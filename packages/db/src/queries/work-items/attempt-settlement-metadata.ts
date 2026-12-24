@@ -1,15 +1,14 @@
+import { workAttempts } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	WorkAttemptRepositorySchema,
 	type WorkAttemptRepositoryLifecycle,
 } from "@tedix/api-contract/schemas/work-attempts";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
-	workAttempts as d1WorkAttempts,
 } from "../../schema/work-attempts";
 import { WorkFactoryError } from "./factory-state";
 
@@ -80,7 +79,6 @@ export async function applySettlementRunnerMetrics(
 	settledAt: string,
 	settlementMetadata: Record<string, JsonValue>,
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const [history] = await db
 		.select({
 			firstAdmittedAt: sql<string>`min(${workAttempts.startedAt})`,

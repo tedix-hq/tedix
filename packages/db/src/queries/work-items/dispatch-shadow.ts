@@ -1,15 +1,13 @@
-import { and, eq, exists, gt, inArray, lte, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, sqliteIndexHint } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
-import { organizations } from "../../schema/organizations";
-import { workDue } from "../../schema/work-due";
 import {
+	organizations,
+	workAttempts,
+	workDue,
+	workItems,
 	workResourcePools,
 	workResourceReservations,
-} from "../../schema/work-factory";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
+} from "../../schema-pg/core";
+import { and, eq, exists, gt, inArray, lte, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { listDispatchableWorkForShadow } from "./dispatcher-health";
 import { listWorkResourcePools } from "./resources";
@@ -28,12 +26,9 @@ function lanePage(db: DbQueryClient, p: Scope) {
 }
 
 function dueRows(db: DbQueryClient, p: Scope, eligibleOnly: boolean) {
-	const due = coreTable(db, workDue);
+	const due = workDue;
 	// SQLite otherwise chooses the global due-time index and visits other tenants.
-	const pending =
-		coreStore(db) === "d1"
-			? sql`${sqliteIndexHint(db, due.status)} = 'pending'`
-			: eq(due.status, "pending");
+	const pending = eq(due.status, "pending");
 	return db
 		.select({
 			kind: due.kind,
@@ -56,11 +51,11 @@ function dueRows(db: DbQueryClient, p: Scope, eligibleOnly: boolean) {
 
 /** Rebuild one bounded organization projection from the current core rows. */
 export async function readDispatchShadowSource(db: DbQueryClient, p: Scope) {
-	const work = coreTable(db, workItems);
-	const attempts = coreTable(db, workAttempts);
-	const pools = coreTable(db, workResourcePools);
-	const reservations = coreTable(db, workResourceReservations);
-	const orgs = coreTable(db, organizations);
+	const work = workItems;
+	const attempts = workAttempts;
+	const pools = workResourcePools;
+	const reservations = workResourceReservations;
+	const orgs = organizations;
 	const [org] = await db
 		.select({ id: orgs.id })
 		.from(orgs)

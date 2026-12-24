@@ -1,4 +1,13 @@
 import {
+	projects,
+	workAttempts,
+	workCaseItems,
+	workCases,
+	workEvents,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
+import {
 	and,
 	asc,
 	count,
@@ -12,25 +21,15 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { WorkDashboardScope } from "@tedix/api-contract/schemas/os-work-dashboard";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { projects } from "../../schema/projects";
-import { workCaseItems, workCases } from "../../schema/work-cases";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workItemRelations, workItems } from "../../schema/work-items";
 import { dependencyBlocks, landedAndUnverified } from "./dependency-readiness";
 
 type Scope = { orgId: string; projectId: string; epicId?: string };
 
-function workWaveRows(
-	db: DbQueryClient,
-	items: ReturnType<typeof coreTable<typeof workItems>>,
-) {
-	const attempts = coreTable(db, workAttempts);
+function workWaveRows(db: DbQueryClient, items: typeof workItems) {
+	const attempts = workAttempts;
 	// Drizzle unqualifies outer columns inside single-table SELECT projections.
 	const itemTable = sql.identifier(getTableName(items));
 	const itemId = sql`${itemTable}.${sql.identifier(items.id.name)}`;
@@ -54,8 +53,8 @@ export async function listEpicWorkWaves(
 	orgId: string,
 	caseId: string,
 ) {
-	const items = coreTable(db, workItems);
-	const links = coreTable(db, workCaseItems);
+	const items = workItems;
+	const links = workCaseItems;
 	return workWaveRows(db, items)
 		.from(links)
 		.innerJoin(
@@ -67,10 +66,10 @@ export async function listEpicWorkWaves(
 }
 
 export async function readWorkProgress(db: DbQueryClient, scope: Scope) {
-	const items = coreTable(db, workItems);
-	const cases = coreTable(db, workCases);
-	const links = coreTable(db, workCaseItems);
-	const relations = coreTable(db, workItemRelations);
+	const items = workItems;
+	const cases = workCases;
+	const links = workCaseItems;
+	const relations = workItemRelations;
 	const blocker = alias(items, "blocker");
 	// Drizzle unqualifies outer columns inside single-table SELECT projections.
 	const itemTable = sql.identifier(getTableName(items));
@@ -199,10 +198,10 @@ export async function readWorkLeadTime(
 	now: Date,
 	excludeProjectId?: string,
 ) {
-	const items = coreTable(db, workItems);
-	const links = coreTable(db, workCaseItems);
-	const areas = coreTable(db, projects);
-	const events = coreTable(db, workEvents);
+	const items = workItems;
+	const links = workCaseItems;
+	const areas = projects;
+	const events = workEvents;
 	const through = now.toISOString();
 	const cutoff = new Date(now.getTime() - 2 * WEEK_MS).toISOString();
 	const split = new Date(now.getTime() - WEEK_MS).toISOString();
@@ -251,10 +250,7 @@ export async function readWorkLeadTime(
 					),
 				)
 			: undefined;
-	const duration =
-		coreStore(db) === "postgres"
-			? sql`extract(epoch from (${items.completedAt}::timestamptz - ${items.acceptedAt}::timestamptz)) * 1000`
-			: sql`round((julianday(${items.completedAt}) - julianday(${items.acceptedAt})) * 86400000)`;
+	const duration = sql`extract(epoch from (${items.completedAt}::timestamptz - ${items.acceptedAt}::timestamptz)) * 1000`;
 	const cohort = db.$with("lead_time_cohort").as(
 		db
 			.select({

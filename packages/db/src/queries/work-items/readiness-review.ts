@@ -1,12 +1,8 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workAttempts, workItems } from "../../schema-pg/core";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { inheritedChildAuthority } from "./child-delegation-authority";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
@@ -19,7 +15,7 @@ export async function currentReviewExecutor(
 	at: string,
 ) {
 	if (!item.reviewWorkItemId || item.disposition !== "accepted") return;
-	const attempts = coreTable(db, d1WorkAttempts);
+	const attempts = workAttempts;
 	const [active] = await db
 		.select({
 			executorId: attempts.executorId,
@@ -57,7 +53,7 @@ export async function openWorkCheck(
 		item.disposition !== "accepted"
 	)
 		return;
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	const [check] = await db
 		.select({
 			id: items.id,
@@ -70,7 +66,7 @@ export async function openWorkCheck(
 				eq(items.id, item.reviewWorkItemId),
 				eq(items.reviewOfWorkItemId, item.id),
 				eq(items.disposition, "accepted"),
-				sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+				sql`${jsonRead(items.metadata, ["reviewStep"])} = 'check'`,
 			),
 		)
 		.limit(1);

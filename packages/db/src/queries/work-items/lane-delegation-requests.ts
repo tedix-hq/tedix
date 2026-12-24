@@ -1,15 +1,12 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workInteractions,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { and, asc, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workInteractions as d1WorkInteractions,
-	workInteractionStoredColumns,
-} from "../../schema/work-interactions";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workInteractionStoredColumns } from "../../schema/work-interactions";
 import { selectedStoredColumns } from "./factory-state";
 
 /** Metadata source of the request a lane raises when Work needs an owner's permission. */
@@ -17,21 +14,16 @@ export const LANE_DELEGATION_SOURCE = "lane-dispatch-blocker";
 
 /** Null-safe equality: SQLite IS, Postgres IS NOT DISTINCT FROM. */
 function same(db: object, left: SQLWrapper, right: SQLWrapper): SQL {
-	return coreStore(db) === "postgres"
-		? sql`(${left} IS NOT DISTINCT FROM ${right})`
-		: sql`(${left} IS ${right})`;
+	return sql`(${left} IS NOT DISTINCT FROM ${right})`;
 }
 
 function laneSql(db: DbQueryClient) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const workItems = coreTable(db, d1WorkItems);
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	// Parenthesized: Postgres parses `'a' || x #>> path` as `('a' || x) #>> path`.
 	const blocker = (column: SQLWrapper, field: string, kind?: "number") =>
-		sql`(${jsonRead(db, column, ["laneBlocker", field], kind)})`;
+		sql`(${jsonRead(column, ["laneBlocker", field], kind)})`;
 	const meta = workInteractions.metadata;
 	const older = sql`older.metadata`;
-	const newline = coreStore(db) === "postgres" ? sql`chr(10)` : sql`char(10)`;
+	const newline = sql`chr(10)`;
 	/**
 	 * The ask is gone when its Work finished, its Work version moved on, or the
 	 * Work is no longer assigned to the lane that asked. Allow is fenced on the
@@ -44,7 +36,7 @@ function laneSql(db: DbQueryClient) {
 	AND ${workItems.version}=${blocker(meta, "workVersion", "number")}
 	AND coalesce(${workItems.executorId},'')=coalesce(${blocker(meta, "executor")},'')
 	AND NOT (coalesce(${blocker(meta, "kind")}, '') = 'execution_hold'
-		AND coalesce(${jsonRead(db, workItems.metadata, ["retryHoldReleasedAtVersion"], "number")}, 0) = ${workItems.version}))`;
+		AND coalesce(${jsonRead(workItems.metadata, ["retryHoldReleasedAtVersion"], "number")}, 0) = ${workItems.version}))`;
 	/** The owner already posted this version's delegation, for example by hand. */
 	const delegated = sql`EXISTS (SELECT 1 FROM ${workItemComments}
 	JOIN ${workItems} ON ${workItems.orgId}=${workItemComments.orgId} AND ${workItems.id}=${workItemComments.workItemId}
@@ -69,8 +61,7 @@ function laneSql(db: DbQueryClient) {
 		laneRequest: sql`${workInteractions.source}=${LANE_DELEGATION_SOURCE}`,
 		superseded: sql`(${askMoved} OR ${delegated} OR ${duplicate})`,
 		storedColumns: selectedStoredColumns(
-			db,
-			d1WorkInteractions,
+			workInteractions,
 			workInteractionStoredColumns,
 		),
 	};

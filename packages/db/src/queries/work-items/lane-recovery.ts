@@ -1,8 +1,7 @@
+import { workItems } from "../../schema-pg/core";
 import { and, asc, isNotNull } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	askLaneFailureDecision,
 	closeStaleLaneFailureDecisions,
@@ -61,7 +60,7 @@ async function releasePreviouslyGrantedChecks(
 	now: string,
 	limit: number,
 ) {
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	const rows = await db
 		.select({ orgId: items.orgId, id: items.id })
 		.from(items)

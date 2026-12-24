@@ -5,7 +5,6 @@ import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { findOrphanRuns } from "./tedi-orphan-runs";
-import { sweepStaleFailedDelegationWorkItems } from "./work-items/stale-delegation-sweep";
 
 const migration = "20261116000545_d1_recovery_read_indexes";
 const now = new Date("2026-11-16T00:00:00.000Z");
@@ -132,27 +131,3 @@ it.each([undefined, "org-1"])(
 		);
 	},
 );
-
-it("seeks stale delegation candidates by disposition and age, with indexed Attempt probes", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	let plan = "";
-	const db = createDbQueryClient(
-		createD1Facade(sqlite, {
-			onPrepare(query) {
-				if (query.startsWith("select") && query.includes('from "work_items"'))
-					plan = sqlite
-						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-						.map((row) => row.detail)
-						.join("\n");
-			},
-		}),
-	);
-	await sweepStaleFailedDelegationWorkItems(db, { now: now.toISOString() });
-	expect(plan).toMatch(
-		/^SEARCH work_items USING (?:COVERING )?INDEX idx_work_items_stale_delegation \(disposition=\? AND <expr><\?\)$/m,
-	);
-	expect(plan).not.toMatch(
-		/SCAN (?:work_items|active_attempt|latest_attempt|any_attempt)\b/,
-	);
-});

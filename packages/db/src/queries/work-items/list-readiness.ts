@@ -8,7 +8,6 @@
 import type { DbQueryClient } from "../../query-client";
 import type { WorkWaitKind } from "@tedix/api-contract/schemas/work-readiness";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { coreStore } from "../../core-store/dialect";
 import type { WorkItemReadiness } from "../../schema/work-item-enums";
 import type { WorkItem } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
@@ -157,11 +156,7 @@ export async function readWorkListReadiness(
 	};
 	const pages = chunkForBoundParams(ids, PROJECTION_PAGE);
 	// Each projection already overlaps reads within the request's small Pg pool.
-	if (coreStore(db) === "postgres") {
-		for (const page of pages) collect(await readPage(page));
-	} else {
-		for (const page of await Promise.all(pages.map(readPage))) collect(page);
-	}
+	for (const page of pages) collect(await readPage(page));
 	return result;
 }
 
@@ -264,13 +259,7 @@ export async function scanWorkListReadiness(
 	if (first.data.length && wanted > first.data.length) {
 		const offsets: number[] = [];
 		for (let o = LIST_PAGE; o < wanted; o += LIST_PAGE) offsets.push(o);
-		if (coreStore(db) === "postgres") {
-			for (const offset of offsets)
-				items.push(...(await listPage(offset)).data);
-		} else {
-			for (const page of await Promise.all(offsets.map(listPage)))
-				items.push(...page.data);
-		}
+		for (const offset of offsets) items.push(...(await listPage(offset)).data);
 	}
 	const readiness = await readWorkListReadiness(db, {
 		orgId: options.orgId,

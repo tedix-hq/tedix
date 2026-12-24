@@ -1,3 +1,4 @@
+import { pgTextArray } from "../../core-store/pg-sql";
 import {
 	and,
 	eq,
@@ -9,7 +10,7 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { pgTextArray } from "../../core-store/dialect";
+
 import {
 	kernelRuntimeRuns as home,
 	skillRuns as skills,

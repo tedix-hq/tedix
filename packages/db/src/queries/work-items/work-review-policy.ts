@@ -1,15 +1,11 @@
+import { workAttempts, workItems } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { getRunnerChecks } from "../runner-policy";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import type { WorkItemRiskLevel } from "../../schema/work-item-enums";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { reviewDue } from "@tedix/db/queries/work-items/review-findings";
@@ -118,8 +114,8 @@ export async function changePendingWorkReviewPolicy(
 		);
 
 	const checks = await getRunnerChecks(db, item.orgId);
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const attempts = workAttempts;
 	const completes = policy === "none";
 	const replacementId = queuesCheck ? crypto.randomUUID() : null;
 	const verification =

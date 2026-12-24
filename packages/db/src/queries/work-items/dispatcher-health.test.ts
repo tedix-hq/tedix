@@ -1,8 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	listDispatcherHealthReports,
 	upsertDispatcherHealthReport,
@@ -145,20 +142,6 @@ const seedBase = `
 		('running','busy','Running','accepted','external_agent','codex',NULL,'${T0}','revision-1');
 `;
 
-function d1Fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => {
-		if (sqlite.isOpen) sqlite.close();
-	});
-	sqlite.exec(seedBase);
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	sqlite.exec(`
-		INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
-		VALUES ('a1','running','busy','tedi','x','running',1,'${T1}','${T1}');
-	`);
-	return sqlite;
-}
-
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
@@ -224,24 +207,6 @@ describe("dispatcher health queries", () => {
 				viewerUserId: "owner",
 			}),
 		).toMatchObject([{ attemptId: "failed" }]);
-	});
-
-	it("D1: looks up dispatcher admissions using the Attempt ID index", async () => {
-		const sqlite = d1Fixture();
-		const statements: string[] = [];
-		const db = createDbQueryClient(
-			createD1Facade(sqlite, { onPrepare: (query) => statements.push(query) }),
-		);
-		await listDispatcherAdmissionReferences(db, {
-			orgId: "busy",
-			attemptIds: new Set(["a1"]),
-		});
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${statements[0]}`)
-			.all("busy", '["a1"]');
-		expect(plan.map((row) => String(row.detail)).join("\n")).toMatch(
-			/SEARCH work_attempts USING INDEX \S+ \(id=\?\)/,
-		);
 	});
 
 	it("round-trips duty status and clears it for a later report without duty", async () => {
@@ -458,70 +423,6 @@ describe("dispatcher health queries", () => {
 		]);
 	});
 
-	it("D1: reads the newest signals by index seek, never a table scan", async () => {
-		const sqlite = d1Fixture();
-		sqlite.exec(`
-			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<22000)
-			INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision)
-			SELECT 'held-'||i,'busy','Held','accepted','external_agent','codex','held',
-				'2026-10-20T00:00:00Z','revision-1' FROM n;
-			ANALYZE work_items;
-		`);
-		const statements: string[] = [];
-		const prepare = sqlite.prepare.bind(sqlite);
-		sqlite.prepare = ((text: string) => {
-			statements.push(text);
-			return prepare(text);
-		}) as typeof sqlite.prepare;
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		await listDispatcherHealthOrgs(db);
-		await readDispatcherActivity(db);
-		const plans = statements
-			.filter((text) => text.includes("kernel_requests"))
-			.map((text) =>
-				(
-					prepare(`EXPLAIN QUERY PLAN ${text}`).all(
-						...Array.from(text.matchAll(/\?/g), () => null),
-					) as { detail: string }[]
-				)
-					.map((row) => row.detail)
-					.join("\n"),
-			);
-		expect(plans).toHaveLength(2);
-		for (const plan of plans) {
-			expect(plan).toContain(
-				"SEARCH a USING COVERING INDEX idx_work_attempt_org_started (org_id=?)",
-			);
-			expect(plan).toContain(
-				"SEARCH k USING COVERING INDEX kernel_requests_updated_idx (organization_id=?)",
-			);
-			expect(plan).toContain(
-				"SEARCH p USING INDEX idx_policy_packs_org (organization_id=?)",
-			);
-			expect(plan).not.toMatch(/SCAN (a|k|p|w|h|m)\b/);
-		}
-		const workSearches = plans[0]?.match(/SEARCH w [^\n]+/g) ?? [];
-		expect(workSearches.length).toBeGreaterThanOrEqual(3);
-		for (const search of workSearches) {
-			expect(search).toContain("idx_work_items_lane_ready");
-		}
-		const start = statements.length;
-		await readDispatcherHealthPage(db, "production", 1);
-		const candidate = statements
-			.slice(start)
-			.find((text) => text.includes("active_alert"))!;
-		const candidatePlan = (
-			prepare(`EXPLAIN QUERY PLAN ${candidate}`).all(
-				...Array.from(candidate.matchAll(/\?/g), () => null),
-			) as { detail: string }[]
-		)
-			.map((row) => row.detail)
-			.join("\n");
-		expect(candidatePlan).toContain("idx_work_items_lane_ready");
-		expect(candidatePlan).not.toMatch(/SCAN (w|x|active_alert)\b/);
-		expect(candidate).not.toMatch(/kernel_requests|policy_packs/);
-	});
-
 	it("exposes only the two platform timestamps", async () => {
 		const { db, engine } = await fixture();
 		expect(await readDispatcherActivity(db)).toEqual({
@@ -536,20 +437,15 @@ describe("dispatcher health queries", () => {
 	});
 });
 
-it("resolves large reference sets with one tenant-scoped statement on both stores", async () => {
-	const sqlite = d1Fixture();
-	const statements: string[] = [];
-	const d1 = createDbQueryClient(
-		createD1Facade(sqlite, { onPrepare: (query) => statements.push(query) }),
-	);
-	const { db: postgres } = await fixture();
+it("resolves large reference sets within one tenant", async () => {
+	const { db } = await fixture();
 	const ids = new Set([
 		"ready",
 		"proposed",
 		...Array.from({ length: 110 }, (_, i) => `missing-${i}`),
 		"ready2",
 	]);
-	for (const db of [d1, postgres]) {
+	{
 		expect(await listDispatcherWorkReferences(db, "idle", ids)).toEqual([]);
 		const refs = await listDispatcherWorkReferences(db, "busy", ids);
 		expect(refs).toHaveLength(2);
@@ -569,5 +465,4 @@ it("resolves large reference sets with one tenant-scoped statement on both store
 			[],
 		);
 	}
-	expect(statements).toHaveLength(2);
 });

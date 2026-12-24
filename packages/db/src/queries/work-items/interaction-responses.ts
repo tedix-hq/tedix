@@ -1,15 +1,20 @@
-/** Record answers to Work interaction requests. */
-import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
-import { answersAsTarget } from "./approval-actors";
-import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
-import { auditWriteTable } from "../audit-delivery/tables";
-import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,
 	jsonParameter,
 	jsonRead,
 	jsonWrite,
-} from "../../core-store/dialect";
+} from "../../core-store/pg-sql";
+import {
+	agentSessionRequests,
+	workInteractionDeliveries,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
+/** Record answers to Work interaction requests. */
+import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
+import { answersAsTarget } from "./approval-actors";
+import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
+import { auditWriteTable } from "../audit-delivery/tables";
 import {
 	interactionAuditTime,
 	interactionColumns,
@@ -31,11 +36,7 @@ import {
 } from "@tedix/api-contract/utils/card-secrets";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { agentSessionRequests as d1AgentSessionRequests } from "../../schema/agent-session-requests";
 import {
-	workInteractionDeliveries as d1WorkInteractionDeliveries,
-	workInteractionResponses as d1WorkInteractionResponses,
-	workInteractions as d1WorkInteractions,
 	type WorkInteractionKind,
 	type WorkInteractionResponse,
 	type WorkInteractionResponseKind,
@@ -89,10 +90,6 @@ export async function respondToWorkInteraction(
 	db: DbQueryClient,
 	p: RespondWorkInteractionParams,
 ): Promise<WorkInteractionResponse> {
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
-	const workInteractionDeliveries = coreTable(db, d1WorkInteractionDeliveries);
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const auditEvents = auditWriteTable(db);
 	if (containsCardSecret([p.body, p.metadata]))
 		throw new WorkControlError("INVALID_TRANSITION", CARD_SECRET_MESSAGE);
@@ -233,13 +230,12 @@ export async function respondToWorkInteraction(
 					artifactDigest: sql<string | null>`${p.artifactDigest ?? null}`.as(
 						"artifact_digest",
 					),
-					resolvesRequest:
-						sql<boolean>`${booleanValue(db, resolvesRequest)}`.as(
-							"resolves_request",
-						),
+					resolvesRequest: sql<boolean>`${booleanValue(resolvesRequest)}`.as(
+						"resolves_request",
+					),
 					metadata: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(db, metadata)}`.as("metadata"),
+					>`${jsonParameter(metadata)}`.as("metadata"),
 					respondedAt: sql<string>`${p.now}`.as("responded_at"),
 				})
 				.from(workInteractions)
@@ -320,7 +316,7 @@ export async function respondToWorkInteraction(
 							actorId: p.responder.id,
 							actorType: p.responder.type,
 						},
-						sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND r.resolution_fence=${resolutionFence} AND r.resolves_request=${booleanValue(db, true)})`,
+						sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND r.resolution_fence=${resolutionFence} AND r.resolves_request=${booleanValue(true)})`,
 					)
 				: []),
 			...(resolvesOrStartsEffect &&
@@ -344,7 +340,7 @@ export async function respondToWorkInteraction(
 									resourceId: workInteractionResponses.interactionId,
 									metadata: sql<
 										Record<string, JsonValue>
-									>`${jsonParameter(db, { responseId: p.id, receipt: request.metadata.delegatedApproval, reason: p.body, cardAction: p.metadata?.cardAction ?? null })}`.as(
+									>`${jsonParameter({ responseId: p.id, receipt: request.metadata.delegatedApproval, reason: p.body, cardAction: p.metadata?.cardAction ?? null })}`.as(
 										"metadata",
 									),
 									timestamp: sql<Date>`${interactionAuditTime(db, p.now)}`.as(
@@ -391,7 +387,6 @@ export async function respondToWorkInteraction(
 								metadata: removeInteractionPaths(
 									db,
 									jsonWrite(
-										db,
 										workInteractions.metadata,
 										["followThrough", "reviewAt"],
 										p.now,
@@ -414,7 +409,6 @@ export async function respondToWorkInteraction(
 							.update(workInteractions)
 							.set({
 								metadata: jsonWrite(
-									db,
 									workInteractions.metadata,
 									["followThrough", "snoozedUntil"],
 									laneAction === "snooze"
@@ -461,7 +455,7 @@ export async function respondToWorkInteraction(
 						eq(workInteractions.orgId, p.orgId),
 						eq(workInteractions.id, p.interactionId),
 						sql`${interactionJsonType(db, workInteractions.metadata, ["followThrough", "receipt"])} IS NOT NULL`,
-						sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND (r.resolves_request=${booleanValue(db, true)} OR ${jsonRead(db, sql`r.metadata`, ["corrects"])} IS NOT NULL))`,
+						sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND (r.resolves_request=${booleanValue(true)} OR ${jsonRead(sql`r.metadata`, ["corrects"])} IS NOT NULL))`,
 					),
 				),
 		]);

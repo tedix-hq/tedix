@@ -1,12 +1,13 @@
+import {
+	externalAgentPrincipals,
+	organizationMembers,
+	organizations,
+	tedis,
+} from "../../schema-pg/core";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { DelegatedApprovalsPolicySchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { tedis as d1Tedis } from "../../schema/tedis";
 import type { WorkInteraction } from "../../schema/work-interactions";
 import { getMemberByCanonicalUserId } from "../member-reads";
 import { getOrganizationById } from "../organizations/records";
@@ -21,8 +22,6 @@ export async function independentApprovalActor(
 ): Promise<boolean> {
 	if (requester.type === decider.type && requester.id === decider.id)
 		return false;
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const credential = async (actor: Pick<InteractionActor, "type" | "id">) => {
 		if (actor.type === "external_agent") {
 			const [principal] = await db
@@ -93,8 +92,6 @@ export async function ownerLeadAgentId(
 	orgId: string,
 	ownerId: string,
 ): Promise<string | null> {
-	const organizations = coreTable(db, d1Organizations);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const [organization] = await db
 		.select({ metadata: organizations.metadata })
 		.from(organizations)
@@ -145,7 +142,6 @@ export async function preferredVerificationDelegate(
 	ownerId: string,
 	stewardId?: string,
 ) {
-	const tedis = coreTable(db, d1Tedis);
 	const lead = await ownerLeadAgentId(db, orgId, ownerId);
 	if (lead) return { type: "external_agent" as const, id: lead };
 	const [tedi] = await db

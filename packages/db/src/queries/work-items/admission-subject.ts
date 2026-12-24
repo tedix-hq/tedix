@@ -128,7 +128,7 @@ export async function loadAdmissionSubject(
 		.limit(1000);
 	const subjectStatement = db
 		.select({
-			...selectedStoredColumns(db, workItems, workItemStoredColumns),
+			...selectedStoredColumns(workItems, workItemStoredColumns),
 			waitsForChildren: workWaitsForChildren(db, workItems).as(
 				"waits_for_children",
 			),

@@ -1,3 +1,5 @@
+import { jsonRead, jsonWrite } from "../core-store/pg-sql";
+import { workAgentSessions } from "../schema-pg/core";
 import { tediCallCosts as callCosts } from "../schema-pg/core";
 import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 /**
@@ -19,16 +21,13 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
+
 import type { DbQueryClient } from "../query-client";
 import {
 	type LaneTelemetry,
 	type WorkAgentSessionHarness,
 	type WorkAgentSessionRow,
 	type WorkAgentSessionState,
-	workAgentSessions,
-	workAgentSessions as schemaWorkAgentSessions,
 } from "../schema/work-agent-sessions";
 import { projects } from "../schema/projects";
 import { workAttempts } from "../schema/work-attempts";
@@ -74,19 +73,15 @@ export async function reportWorkAgentSessionStatus(
 	db: DbQueryClient,
 	params: ReportWorkAgentSessionStatusParams,
 ): Promise<ReportWorkAgentSessionStatusResult> {
-	const workAgentSessions = coreTable(db, schemaWorkAgentSessions);
-	const pg = coreStore(db) === "postgres";
 	const stored = workAgentSessions.telemetry;
 	const incoming = sql`excluded.telemetry`;
 	const heartbeatAt = (telemetry: typeof incoming | typeof stored) =>
-		jsonRead(db, telemetry, ["heartbeatAt"]);
+		jsonRead(telemetry, ["heartbeatAt"]);
 	const source = (telemetry: typeof incoming | typeof stored) =>
-		jsonRead(db, telemetry, ["source"]);
-	const storedBrief = jsonRead(db, stored, ["brief"], "json");
+		jsonRead(telemetry, ["source"]);
+	const storedBrief = jsonRead(stored, ["brief"], "json");
 	// A hook report keeps the wrapper's brief and wrapper source.
-	const wrapperTelemetry = pg
-		? sql`jsonb_set(jsonb_set(${incoming}, '{brief}', coalesce(${storedBrief}, 'null'::jsonb), true), '{source}', '"wrapper"'::jsonb, true)`
-		: sql`json_set(${incoming}, '$.brief', ${storedBrief}, '$.source', 'wrapper')`;
+	const wrapperTelemetry = sql`jsonb_set(jsonb_set(${incoming}, '{brief}', coalesce(${storedBrief}, 'null'::jsonb), true), '{source}', '"wrapper"'::jsonb, true)`;
 	const identity = and(
 		eq(workAgentSessions.organizationId, params.organizationId),
 		eq(workAgentSessions.userId, params.userId),
@@ -483,14 +478,12 @@ export async function recordWorkAgentSessionLesson(
 		lessonStatus: "extracted" | "unavailable";
 	},
 ): Promise<void> {
-	const workAgentSessions = coreTable(db, schemaWorkAgentSessions);
 	const telemetry = workAgentSessions.telemetry;
 	await db
 		.update(workAgentSessions)
 		.set({
 			telemetry: jsonWrite(
-				db,
-				jsonWrite(db, telemetry, ["lesson"], params.lesson),
+				jsonWrite(telemetry, ["lesson"], params.lesson),
 				["lessonStatus"],
 				params.lessonStatus,
 			) as unknown as LaneTelemetry,
@@ -501,8 +494,8 @@ export async function recordWorkAgentSessionLesson(
 				eq(workAgentSessions.userId, params.userId),
 				eq(workAgentSessions.harness, params.harness),
 				eq(workAgentSessions.sessionKey, params.sessionKey),
-				sql`${jsonRead(db, telemetry, ["finishedAt"])} = ${params.finishedAt}`,
-				sql`${jsonRead(db, telemetry, ["lessonStatus"])} = 'pending'`,
+				sql`${jsonRead(telemetry, ["finishedAt"])} = ${params.finishedAt}`,
+				sql`${jsonRead(telemetry, ["lessonStatus"])} = 'pending'`,
 			),
 		);
 }

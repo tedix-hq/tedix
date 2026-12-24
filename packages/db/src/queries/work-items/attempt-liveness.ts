@@ -1,10 +1,7 @@
+import { workAttempts } from "../../schema-pg/core";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
+import { type WorkAttempt } from "../../schema/work-attempts";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 /** A run is live while its Attempt has no outcome and its lease has not expired. */
@@ -26,7 +23,6 @@ export async function findWorkAttemptForSteps(
 	db: DbQueryClient,
 	params: { orgId: string; workItemId: string; attemptId?: string },
 ): Promise<WorkAttempt | null> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const [attempt] = await db
 		.select()
 		.from(workAttempts)

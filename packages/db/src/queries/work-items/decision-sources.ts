@@ -1,4 +1,10 @@
-import { coreTable } from "../../core-store/client";
+import {
+	tediEmailMessages,
+	tediEmailThreads,
+	workItemComments,
+	workItems,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 import { informationalCapture } from "@tedix/api-contract/utils/deck-ask";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import {
@@ -9,17 +15,8 @@ import {
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { DbQueryClient } from "../../query-client";
 
-import {
-	tediEmailMessages as d1TediEmailMessages,
-	tediEmailThreads as d1TediEmailThreads,
-} from "../../schema/tedi-email";
 import { creditBudgetCardCurrent } from "./budgets";
 import { decisionRelevantWorkComment } from "./decision-continuation";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
-import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
 import {
 	laneBlockerAsk,
 	type DecisionSourceRequest,
@@ -57,7 +54,6 @@ async function citedWork(
 	prefetch?: DecisionSourcePrefetch,
 ) {
 	if (prefetch?.commentCounts.has(id)) return prefetch.works.get(id) ?? null;
-	const workItems = coreTable(db, d1WorkItems);
 	const [row] = await db
 		.select({
 			disposition: workItems.disposition,
@@ -185,10 +181,6 @@ async function decisionSourceMatches(
 	reviewedThrough?: string,
 	prefetch?: DecisionSourcePrefetch,
 ): Promise<boolean | { through: string; note: string }> {
-	const tediEmailMessages = coreTable(db, d1TediEmailMessages);
-	const tediEmailThreads = coreTable(db, d1TediEmailThreads);
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	switch (source.kind) {
 		case "work": {
 			const work = await citedWork(db, orgId, source.id, prefetch);

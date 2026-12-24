@@ -1,11 +1,10 @@
+import { projects } from "../../schema-pg/core";
 import { and, eq, inArray } from "drizzle-orm";
 import {
 	ProjectReviewRuleSchema,
 	type ProjectReviewRule,
 } from "@tedix/api-contract/schemas/work-attention";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { projects as d1Projects } from "../../schema/projects";
 
 export async function getProjectReviewRules(
 	db: DbQueryClient,
@@ -18,7 +17,6 @@ export async function getProjectReviewRules(
 			string,
 			{ name: string; rule: ProjectReviewRule | undefined }
 		>();
-	const projects = coreTable(db, d1Projects);
 	const rows = await db
 		.select({
 			id: projects.id,

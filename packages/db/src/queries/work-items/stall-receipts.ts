@@ -1,15 +1,15 @@
-import { and, desc, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
-import { learningInteractionEvents as d1LearningInteractionEvents } from "../../schema/learning-feedback";
-import { learningImprovementProposals as d1LearningImprovementProposals } from "../../schema/learning-feedback-measurements";
+import { alias } from "drizzle-orm/pg-core";
+import { anyIds, jsonRead } from "../../core-store/pg-sql";
 import {
-	workInteractionAttention as d1WorkInteractionAttention,
-	workInteractions as d1WorkInteractions,
-} from "../../schema/work-interactions";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import { type ContinuityScope, stallAlias } from "./stall-recovery";
+	learningImprovementProposals,
+	learningInteractionEvents,
+	workInteractionAttention,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
+import { and, desc, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
+import { type ContinuityScope } from "./stall-recovery";
 
 /** Count canonical completed Work, not model turns or heartbeat traffic. */
 export async function countContinuityResults(
@@ -18,7 +18,6 @@ export async function countContinuityResults(
 	start: string,
 	end: string,
 ): Promise<number> {
-	const workItems = coreTable(db, d1WorkItems);
 	const [row] = await db
 		.select({ count: sql<number>`count(*)`.as("count") })
 		.from(workItems)
@@ -48,7 +47,6 @@ export async function countProjectLandedAndOpen(
 	db: DbQueryClient,
 	p: { orgId: string; projectId: string; start: string; end: string },
 ): Promise<{ landed: number; open: number }> {
-	const workItems = coreTable(db, d1WorkItems);
 	const [row] = await db
 		.select({
 			landed:
@@ -71,7 +69,6 @@ export async function getStallReceipt(
 	orgId: string,
 	clientEventId: string,
 ) {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const [row] = await db
 		.select({ occurredAt: learningInteractionEvents.occurredAt })
 		.from(learningInteractionEvents)
@@ -96,7 +93,6 @@ export async function listStallReceipts(
 	keys: string[],
 	environment: string,
 ) {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	if (!keys.length) return [];
 
 	const target = sql<string>`${learningInteractionEvents.targetType} || ':' || ${learningInteractionEvents.targetId}`;
@@ -124,10 +120,10 @@ export async function listStallReceipts(
 					eq(learningInteractionEvents.organizationId, orgId),
 					eq(learningInteractionEvents.surface, "stall_recovery"),
 					eq(learningInteractionEvents.eventKind, "delivered"),
-					sql`${jsonRead(db, learningInteractionEvents.metadata, ["environment"])} = ${environment}`,
+					sql`${jsonRead(learningInteractionEvents.metadata, ["environment"])} = ${environment}`,
 					eq(learningInteractionEvents.actorType, "service"),
 					eq(learningInteractionEvents.actorId, "stall-recovery"),
-					anyIds(db, target, keys),
+					anyIds(target, keys),
 				),
 			),
 	);
@@ -148,10 +144,6 @@ export async function hasContinuityFix(
 	orgId: string,
 	issueKey: string,
 ) {
-	const learningImprovementProposals = coreTable(
-		db,
-		d1LearningImprovementProposals,
-	);
 	const [row] = await db
 		.select({ id: learningImprovementProposals.id })
 		.from(learningImprovementProposals)
@@ -172,16 +164,13 @@ export async function listContinuityHumanAsks(
 	userId: string,
 	now: string,
 ) {
-	const workInteractionAttention = coreTable(db, d1WorkInteractionAttention);
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const workItems = coreTable(db, d1WorkItems);
-	const i = stallAlias(db, workInteractions, "i");
-	const w = stallAlias(db, workItems, "w");
-	const a = stallAlias(db, workInteractionAttention, "a");
+	const i = alias(workInteractions, "i");
+	const w = alias(workItems, "w");
+	const a = alias(workInteractionAttention, "a");
 	return db
 		.select({
 			id: i.id,
-			need: sql<string>`coalesce(${a.need}, ${jsonRead(db, i.metadata, ["reason"])}, ${i.subject})`.as(
+			need: sql<string>`coalesce(${a.need}, ${jsonRead(i.metadata, ["reason"])}, ${i.subject})`.as(
 				"need",
 			),
 			projectId: sql<
@@ -201,9 +190,7 @@ export async function listContinuityHumanAsks(
 				eq(i.status, "open"),
 				or(isNull(i.expiresAt), gt(i.expiresAt, now)),
 				eq(i.creatorType, "tedi"),
-				coreStore(db) === "d1"
-					? sql`${a.kind} IS NOT 'fyi'`
-					: sql`${a.kind} IS DISTINCT FROM 'fyi'`,
+				sql`${a.kind} IS DISTINCT FROM 'fyi'`,
 				or(
 					ne(i.kind, "coordination"),
 					and(eq(a.kind, "needs_you"), sql`length(trim(${a.need})) > 0`),
@@ -220,7 +207,6 @@ export async function listStallIncidents(
 	orgId: string,
 	issueKey: string,
 ) {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	return db
 		.select({ id: learningInteractionEvents.id })
 		.from(learningInteractionEvents)

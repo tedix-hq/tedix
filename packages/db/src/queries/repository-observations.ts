@@ -98,7 +98,7 @@ export async function pendingRepositoryObservations(
 ) {
 	const workItems = coreTable(db, d1WorkItems);
 	return db
-		.select(selectedStoredColumns(db, d1WorkItems, d1StoredColumns))
+		.select(selectedStoredColumns(workItems, d1StoredColumns))
 		.from(workItems)
 		.where(
 			and(

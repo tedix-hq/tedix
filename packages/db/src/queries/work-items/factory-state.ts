@@ -1,12 +1,8 @@
+import { workItems } from "../../schema-pg/core";
 import { and, eq, getColumns, type Table } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkActorType } from "../../schema/work-item-enums";
-import {
-	type WorkItem,
-	workItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
 
 export const ACTIVE_ATTEMPT_STATES = [
@@ -69,13 +65,12 @@ export class WorkFactoryError extends Error {
 	}
 }
 
-/** The stored columns named by `stored`, taken from the selected store's table. */
+/** The columns of `table` named by `stored`. */
 export function selectedStoredColumns<T extends Table, S extends object>(
-	db: object,
 	table: T,
 	stored: S,
 ): S {
-	const columns = getColumns(coreTable(db, table)) as Record<string, unknown>;
+	const columns = getColumns(table) as Record<string, unknown>;
 	return Object.fromEntries(
 		Object.keys(stored).map((key) => [key, columns[key]]),
 	) as S;
@@ -86,9 +81,9 @@ export function selectScopedWorkItem(
 	orgId: string,
 	workItemId: string,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	return db
-		.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
+		.select(selectedStoredColumns(workItems, workItemStoredColumns))
 		.from(items)
 		.where(and(eq(items.orgId, orgId), eq(items.id, workItemId)))
 		.limit(1);

@@ -1,3 +1,9 @@
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { getRunnerChecks } from "../runner-policy";
 import {
@@ -5,16 +11,9 @@ import {
 	CARD_SECRET_MESSAGE,
 } from "@tedix/api-contract/utils/card-secrets";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import { getWorkRunBlockWait } from "./run-block-waits";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	WorkFactoryError,
@@ -125,8 +124,8 @@ export async function decideEscalatedWorkReview(
 	const priorVersion = isRecord(lastVerdict)
 		? textOf(lastVerdict.version, 1000)
 		: undefined;
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const attempts = workAttempts;
 	const decisionId = crypto.randomUUID();
 	const checkId = recheck ? decisionId : null;
 	const noActiveAttempt = (workItemId: string) => sql`NOT EXISTS (
@@ -138,7 +137,7 @@ export async function decideEscalatedWorkReview(
 			sql`(${attempts.expiresAt} IS NULL OR ${attempts.expiresAt} > ${at})`,
 		)}
 	)`;
-	const changed = sql`${jsonRead(db, items.metadata, ["reviewOwnerDecisionId"])} = ${decisionId}`;
+	const changed = sql`${jsonRead(items.metadata, ["reviewOwnerDecisionId"])} = ${decisionId}`;
 	const [updated] = await db.batch([
 		db
 			.update(items)
@@ -218,7 +217,6 @@ export async function decideEscalatedWorkReview(
 							updatedAt: at,
 							version: heldFix.version + 1,
 							metadata: jsonWrite(
-								db,
 								items.metadata,
 								["reviewOwnerDecisionId"],
 								decisionId,
@@ -264,7 +262,7 @@ export async function openHistoricalWorkCheck(
 	reason?: string,
 ) {
 	const checks = await getRunnerChecks(db, source.orgId);
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	if (source.disposition !== "completed" && source.disposition !== "cancelled")
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -336,7 +334,7 @@ export async function openHistoricalWorkCheck(
 				eq(items.parentWorkItemId, parent.id),
 				eq(items.reviewOfWorkItemId, parent.id),
 				eq(items.disposition, "accepted"),
-				sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+				sql`${jsonRead(items.metadata, ["reviewStep"])} = 'check'`,
 			),
 		)
 		.limit(1);
@@ -374,11 +372,11 @@ export async function sendBackWorkHandIn(
 			"This hand-in is no longer awaiting your review",
 		);
 
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const at = new Date().toISOString();
 	const commentId = crypto.randomUUID();
-	const recorded = sql`${jsonRead(db, items.metadata, ["handInFeedback", "commentId"])} = ${commentId}`;
+	const recorded = sql`${jsonRead(items.metadata, ["handInFeedback", "commentId"])} = ${commentId}`;
 	const [updated] = await db.batch([
 		db
 			.update(items)
@@ -485,8 +483,8 @@ export async function recordOverdueWorkReviews(
 	orgId: string,
 	at: string,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	// Each notice is keyed by its specific review deadline.
 	const overdue = await db
 		.select()
@@ -534,7 +532,7 @@ export async function recordOverdueWorkReviews(
 			check?.disposition === "accepted" &&
 			check.metadata?.reviewStep === "check"
 		) {
-			const attempts = coreTable(db, d1WorkAttempts);
+			const attempts = workAttempts;
 			const [active] = await db
 				.select({ id: attempts.id })
 				.from(attempts)

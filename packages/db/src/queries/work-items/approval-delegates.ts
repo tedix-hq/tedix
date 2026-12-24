@@ -1,11 +1,12 @@
+import {
+	externalAgentPrincipals,
+	organizationMembers,
+	organizations,
+	tedis,
+} from "../../schema-pg/core";
 import { and, eq, isNull } from "drizzle-orm";
 import { DelegatedApprovalsPolicySchema } from "@tedix/api-contract/schemas/delegated-approvals";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { tedis as d1Tedis } from "../../schema/tedis";
 import { independentApprovalActor } from "./approval-actors";
 import type { InteractionActor } from "./interactions";
 
@@ -24,10 +25,6 @@ export async function delegatedApprover(
 		!(await independentApprovalActor(db, p.orgId, p.requester, p.actor))
 	)
 		return null;
-	const organizations = coreTable(db, d1Organizations);
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const tedis = coreTable(db, d1Tedis);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const [organization] = await db
 		.select({ metadata: organizations.metadata })
 		.from(organizations)
@@ -116,8 +113,6 @@ export async function preferredApprovalDelegate(
 	ownerId: string,
 	requester: Pick<InteractionActor, "type" | "id">,
 ) {
-	const organizations = coreTable(db, d1Organizations);
-	const tedis = coreTable(db, d1Tedis);
 	const [organization] = await db
 		.select({ metadata: organizations.metadata })
 		.from(organizations)

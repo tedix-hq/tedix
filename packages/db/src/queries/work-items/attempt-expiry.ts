@@ -1,8 +1,7 @@
+import { anyIds } from "../../core-store/pg-sql";
+import { workAttempts } from "../../schema-pg/core";
 import { and, asc, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import {
 	budgetSettlementValues,
 	buildAttemptExpiryStatements,
@@ -64,7 +63,6 @@ export async function sweepElapsedWorkAttempts(
 ): Promise<SweepElapsedWorkAttemptsResult> {
 	const at = options.now ?? new Date().toISOString();
 	const limit = Math.min(Math.max(Math.trunc(options.limit ?? 100), 1), 200);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const candidates = await db
 		.select({
 			id: workAttempts.id,
@@ -79,9 +77,7 @@ export async function sweepElapsedWorkAttempts(
 		.where(
 			and(
 				// bound-params: internal selector from claimWorkDue, LIMIT 50.
-				options.dueIds
-					? anyIds(db, workAttempts.id, options.dueIds)
-					: undefined,
+				options.dueIds ? anyIds(workAttempts.id, options.dueIds) : undefined,
 				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
 				sql`${workAttempts.expiresAt} IS NOT NULL AND ${workAttempts.expiresAt} <= ${at}`,
 			),

@@ -1,12 +1,9 @@
+import { workInteractions } from "../../schema-pg/core";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workInteractions as d1WorkInteractions,
-	type WorkInteraction,
-} from "../../schema/work-interactions";
+import { type WorkInteraction } from "../../schema/work-interactions";
 import { delegatedApprover } from "./approval-delegates";
 import { interactionColumns } from "./interaction-store";
 import type { InteractionActor } from "./interactions";
@@ -45,7 +42,6 @@ export async function claimDelegatedApproval(
 	if (request.targetType === p.actor.type && request.targetId === p.actor.id)
 		return prior?.actorId === p.actor.id ? { request, receipt } : null;
 	if (request.targetType !== "user") return null;
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const [row] = await db
 		.update(workInteractions)
 		.set({

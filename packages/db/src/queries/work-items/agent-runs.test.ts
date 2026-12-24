@@ -107,76 +107,66 @@ async function agentRunIds(db: DbQueryClient) {
 }
 
 describe("indexed agent run source", () => {
-	it.each(["postgres", "d1"] as const)(
-		"tracks the source and guards the supervision cursor on %s",
-		async (store) => {
-			let db: DbQueryClient;
-			if (store === "postgres") {
-				const fixture = await createMigratedPostgres();
-				onTestFinished(fixture.close);
-				await fixture.engine.exec(seedAgentRunSteward);
-				db = fixture.db;
-			} else {
-				const sqlite = createMigratedSqlite();
-				sqlite.exec(seedAgentRunSteward);
-				db = createDbQueryClient(createD1Facade(sqlite));
-			}
-			const actor = { type: "system", id: "tedix" } as const;
-			const run = await createWorkItem(db, {
-				id: "native-run",
-				orgId: "org",
-				title: "Run work",
-				createdBy: actor,
-				accountableOwnerType: actor.type,
-				accountableOwnerId: actor.id,
-				stewardType: "tedi",
-				stewardId: "tedi-a",
-				executorType: "external_agent",
-				executorId: "codex",
-				sourceSessionKey: "agent:main:chat",
-				metadata: { source: AGENT_RUN_SOURCE },
-				createdAt: earlier,
-			});
-			await acceptWorkItem(db, {
-				orgId: run.orgId,
+	it("tracks the source and guards the supervision cursor", async () => {
+		const fixture = await createMigratedPostgres();
+		onTestFinished(fixture.close);
+		await fixture.engine.exec(seedAgentRunSteward);
+		const db: DbQueryClient = fixture.db;
+		const actor = { type: "system", id: "tedix" } as const;
+		const run = await createWorkItem(db, {
+			id: "native-run",
+			orgId: "org",
+			title: "Run work",
+			createdBy: actor,
+			accountableOwnerType: actor.type,
+			accountableOwnerId: actor.id,
+			stewardType: "tedi",
+			stewardId: "tedi-a",
+			executorType: "external_agent",
+			executorId: "codex",
+			sourceSessionKey: "agent:main:chat",
+			metadata: { source: AGENT_RUN_SOURCE },
+			createdAt: earlier,
+		});
+		await acceptWorkItem(db, {
+			orgId: run.orgId,
+			workItemId: run.id,
+			actor,
+			allowMissingProject: true,
+			acceptanceContract: { version: 1, doneLooksLike: "Run finished" },
+			acceptedAt: earlier,
+		});
+		const listed = { runs: [run.id], supervised: [run.id] };
+		expect(await agentRunIds(db)).toEqual(listed);
+
+		const state = { rounds: 1, lastRoundAt: now, seen: "first tick" };
+		const record = (orgId: string, expectedRounds: number, seen: string) =>
+			recordAgentRunSupervisionRound(db, {
+				orgId,
 				workItemId: run.id,
-				actor,
-				allowMissingProject: true,
-				acceptanceContract: { version: 1, doneLooksLike: "Run finished" },
-				acceptedAt: earlier,
+				expectedRounds,
+				state: { ...state, seen },
 			});
-			const listed = { runs: [run.id], supervised: [run.id] };
-			expect(await agentRunIds(db)).toEqual(listed);
+		expect(await record(run.orgId, 0, state.seen)).toBe(true);
+		expect(await record(run.orgId, 0, "stale tick")).toBe(false);
+		expect(await record("elsewhere", 1, "foreign tick")).toBe(false);
+		const [listedRun] = await listAgentRuns(db, {
+			orgId: run.orgId,
+			at: now,
+		});
+		expect(agentRunSupervisionState(listedRun?.workItem.metadata)).toEqual(
+			state,
+		);
 
-			const state = { rounds: 1, lastRoundAt: now, seen: "first tick" };
-			const record = (orgId: string, expectedRounds: number, seen: string) =>
-				recordAgentRunSupervisionRound(db, {
-					orgId,
-					workItemId: run.id,
-					expectedRounds,
-					state: { ...state, seen },
-				});
-			expect(await record(run.orgId, 0, state.seen)).toBe(true);
-			expect(await record(run.orgId, 0, "stale tick")).toBe(false);
-			expect(await record("elsewhere", 1, "foreign tick")).toBe(false);
-			const [listedRun] = await listAgentRuns(db, {
-				orgId: run.orgId,
-				at: now,
-			});
-			expect(agentRunSupervisionState(listedRun?.workItem.metadata)).toEqual(
-				state,
-			);
-
-			const table = coreTable(db, workItems);
-			await db.update(table).set({ metadata: {} }).where(eq(table.id, run.id));
-			expect(await agentRunIds(db)).toEqual({ runs: [], supervised: [] });
-			await db
-				.update(table)
-				.set({ metadata: { source: AGENT_RUN_SOURCE } })
-				.where(eq(table.id, run.id));
-			expect(await agentRunIds(db)).toEqual(listed);
-		},
-	);
+		const table = coreTable(db, workItems);
+		await db.update(table).set({ metadata: {} }).where(eq(table.id, run.id));
+		expect(await agentRunIds(db)).toEqual({ runs: [], supervised: [] });
+		await db
+			.update(table)
+			.set({ metadata: { source: AGENT_RUN_SOURCE } })
+			.where(eq(table.id, run.id));
+		expect(await agentRunIds(db)).toEqual(listed);
+	});
 
 	it("repairs older native rows and keeps the source on copied rows", async () => {
 		const migrations = corePostgresMigrations();

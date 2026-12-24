@@ -1,16 +1,11 @@
-import { coreTable } from "../../core-store/client";
+import { anyIds } from "../../core-store/pg-sql";
+import { workItemOrgCounts, workItems } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 import { selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { anyIds } from "../../core-store/dialect";
 import type { WorkItemKind } from "../../schema/work-item-enums";
-import {
-	type WorkItem,
-	workItemOrgCounts,
-	workItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { laneRetryGrants } from "./attempt-limit";
 import { buildWorkItemListOrder } from "./work-item-list-clauses";
 import {
@@ -32,9 +27,9 @@ export async function listWorkItems(
 	db: DbQueryClient,
 	options: ListWorkItemsOptions,
 ): Promise<WorkItem[]> {
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkItems = workItems;
 	const rows = await db
-		.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
+		.select(selectedStoredColumns(workItems, workItemStoredColumns))
 		.from(storeWorkItems)
 		.where(
 			and(
@@ -83,8 +78,8 @@ export async function listWorkItemsPage(
 	db: DbQueryClient,
 	options: ListWorkItemsPageOptions,
 ): Promise<ListWorkItemsPageResult> {
-	const storeWorkItems = coreTable(db, workItems);
-	const storeWorkItemOrgCounts = coreTable(db, workItemOrgCounts);
+	const storeWorkItems = workItems;
+	const storeWorkItemOrgCounts = workItemOrgCounts;
 	const limit = Math.min(Math.max(Math.trunc(options.limit ?? 50), 1), 100);
 	const offset = Math.max(Math.trunc(options.offset ?? 0), 0);
 	const { where, filtered, defaultLane } = buildWorkItemListFilters(
@@ -123,7 +118,7 @@ export async function listWorkItemsPage(
 		.as("page");
 	const rows = await db
 		.select({
-			...selectedStoredColumns(db, workItems, workItemStoredColumns),
+			...selectedStoredColumns(workItems, workItemStoredColumns),
 			pageTotal: page.pageTotal,
 			...(options.dispatchReadyOnly
 				? {
@@ -180,7 +175,7 @@ export async function listOpenWorkItemsAcrossProjects(
 		limit?: number;
 	},
 ) {
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkItems = workItems;
 	if (params.projectIds.length === 0) return { items: [], counts: [] };
 	if (params.projectIds.length > 80)
 		throw new Error("At most 80 projects at once");
@@ -189,13 +184,13 @@ export async function listOpenWorkItemsAcrossProjects(
 	const where = and(
 		eq(storeWorkItems.orgId, params.orgId),
 		// bound-params: at most 80 projects, checked above.
-		anyIds(db, storeWorkItems.projectId, params.projectIds),
+		anyIds(storeWorkItems.projectId, params.projectIds),
 		inArray(storeWorkItems.disposition, ["proposed", "accepted"]),
 		titleSubstringFilter(titleContains),
 	);
 	const [rows, counts] = await db.batch([
 		db
-			.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
+			.select(selectedStoredColumns(workItems, workItemStoredColumns))
 			.from(storeWorkItems)
 			.where(where)
 			.orderBy(

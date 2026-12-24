@@ -1,17 +1,14 @@
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	tediEmailMessages,
+	tediEmailThreads,
+	workItemComments,
+	workItems,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 import { and, count, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	tediEmailMessages as d1TediEmailMessages,
-	tediEmailThreads as d1TediEmailThreads,
-} from "../../schema/tedi-email";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
-import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
 import {
 	parsedDecisionSources,
 	prefetchChangedWorkComments,
@@ -35,12 +32,12 @@ export type DecisionSourcePrefetch = {
 	commentCounts: Map<string, number>;
 	outputs: Map<
 		string,
-		Pick<typeof d1WorkspaceOutputIndex.$inferSelect, "status" | "revisionId">
+		Pick<typeof workspaceOutputIndex.$inferSelect, "status" | "revisionId">
 	>;
 	emailThreads: Map<
 		string,
 		Pick<
-			typeof d1TediEmailThreads.$inferSelect,
+			typeof tediEmailThreads.$inferSelect,
 			"tediId" | "updatedAt" | "lastMessageAt"
 		> & { messageCount: number }
 	>;
@@ -55,8 +52,6 @@ export async function prefetchDecisionSources(
 	orgId: string,
 	requests: DecisionSourceRequest[],
 ): Promise<DecisionSourcePrefetch> {
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const workItems = coreTable(db, d1WorkItems);
 	const requestSources = requests.map(parsedDecisionSources);
 	const workIdSet = new Set<string>();
 	const outputIdSet = new Set<string>();
@@ -98,9 +93,7 @@ export async function prefetchDecisionSources(
 						executorId: workItems.executorId,
 					})
 					.from(workItems)
-					.where(
-						and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, ids)),
-					),
+					.where(and(eq(workItems.orgId, orgId), anyIds(workItems.id, ids))),
 			)
 		: -1;
 	const commentsIdx = ids.length
@@ -114,7 +107,7 @@ export async function prefetchDecisionSources(
 					.where(
 						and(
 							eq(workItemComments.orgId, orgId),
-							anyIds(db, workItemComments.workItemId, ids),
+							anyIds(workItemComments.workItemId, ids),
 						),
 					)
 					.groupBy(workItemComments.workItemId),
@@ -123,7 +116,7 @@ export async function prefetchDecisionSources(
 	const outputsIdx = outputIds.length
 		? push(
 				(() => {
-					const outputs = coreTable(db, d1WorkspaceOutputIndex);
+					const outputs = workspaceOutputIndex;
 					return db
 						.select({
 							id: outputs.outputId,
@@ -135,7 +128,7 @@ export async function prefetchDecisionSources(
 							and(
 								eq(outputs.organizationId, orgId),
 								eq(outputs.isCurrent, 1),
-								anyIds(db, outputs.outputId, outputIds),
+								anyIds(outputs.outputId, outputIds),
 							),
 						);
 				})(),
@@ -144,8 +137,8 @@ export async function prefetchDecisionSources(
 	const threadsIdx = threadIds.length
 		? push(
 				(() => {
-					const threads = coreTable(db, d1TediEmailThreads);
-					const messages = coreTable(db, d1TediEmailMessages);
+					const threads = tediEmailThreads;
+					const messages = tediEmailMessages;
 					return db
 						.select({
 							id: threads.id,
@@ -166,7 +159,7 @@ export async function prefetchDecisionSources(
 						.where(
 							and(
 								eq(threads.organizationId, orgId),
-								anyIds(db, threads.id, threadIds),
+								anyIds(threads.id, threadIds),
 							),
 						)
 						.groupBy(
@@ -209,7 +202,7 @@ export async function prefetchDecisionSources(
 	if (outputsIdx >= 0) {
 		const rows = results[outputsIdx] as Array<
 			Pick<
-				typeof d1WorkspaceOutputIndex.$inferSelect,
+				typeof workspaceOutputIndex.$inferSelect,
 				"status" | "revisionId"
 			> & { id: string }
 		>;

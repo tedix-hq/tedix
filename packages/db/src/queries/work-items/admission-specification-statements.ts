@@ -1,14 +1,13 @@
+import { booleanValue } from "../../core-store/pg-sql";
+import {
+	workBudgetEnvelopes,
+	workItems,
+	workResourcePools,
+	workResourceRequirements,
+} from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-readiness";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore } from "../../core-store/dialect";
-import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workResourcePools as d1WorkResourcePools,
-	workResourceRequirements as d1WorkResourceRequirements,
-} from "../../schema/work-factory";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 
 export type ReplaceWorkAdmissionSpecificationParams = {
 	orgId: string;
@@ -27,10 +26,6 @@ export async function buildWorkAdmissionReplacementStatements(
 	db: DbQueryClient,
 	p: ReplaceWorkAdmissionSpecificationParams,
 ) {
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
-	const workItems = coreTable(db, d1WorkItems);
-	const workResourceRequirements = coreTable(db, d1WorkResourceRequirements);
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	const currentSpec = sql`EXISTS (SELECT 1 FROM work_items spec_item WHERE spec_item.org_id=${p.orgId} AND spec_item.id=${p.workItemId} AND spec_item.version=${p.expectedWorkItemVersion} AND spec_item.admission_spec_revision=${p.expectedAdmissionSpecRevision})`;
 	const deleteRequirements = db
 		.delete(workResourceRequirements)
@@ -128,7 +123,7 @@ export async function buildWorkAdmissionReplacementStatements(
 								),
 							currency: sql<"USD">`'USD'`.as("currency"),
 							mode: sql<"alert">`'alert'`.as("mode"),
-							enabled: booleanValue(db, true).as("enabled"),
+							enabled: booleanValue(true).as("enabled"),
 							createdAt: sql<string>`${p.now}`.as("created_at"),
 							updatedAt: sql<null>`NULL`.as("updated_at"),
 							version: sql<number>`1`.as("version"),
@@ -162,10 +157,7 @@ export async function buildWorkAdmissionReplacementStatements(
 		.update(workItems)
 		.set({
 			resourceReadGrants: p.specification.readGrants,
-			admissionSpecRevision:
-				coreStore(db) === "postgres"
-					? sql`gen_random_uuid()::text`
-					: sql`lower(hex(randomblob(16)))`,
+			admissionSpecRevision: sql`gen_random_uuid()::text`,
 			updatedAt: p.now,
 			version: sql`${workItems.version}+1`,
 		})

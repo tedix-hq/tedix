@@ -1,10 +1,7 @@
+import { anyIds } from "../../core-store/pg-sql";
+import { projects, workAdmissions, workItems } from "../../schema-pg/core";
 import { and, desc, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { projects } from "../../schema/projects";
-import { workAdmissions } from "../../schema/work-factory";
-import { workItems } from "../../schema/work-items";
 import type {
 	WorkRecordLinkOwners,
 	WorkRecordSource,
@@ -19,8 +16,8 @@ import {
 } from "./organization-record-sections";
 
 async function readIdentity(db: DbQueryClient, p: WorkRecordScope) {
-	const work = coreTable(db, workItems);
-	const admissions = coreTable(db, workAdmissions);
+	const work = workItems;
+	const admissions = workAdmissions;
 	const [item] = await db
 		.select({
 			id: work.id,
@@ -108,20 +105,20 @@ export async function readWorkRecordLinkOwners(
 	db: DbQueryClient,
 	ids: { workItemIds: string[]; projectIds: string[] },
 ): Promise<WorkRecordLinkOwners> {
-	const items = coreTable(db, workItems);
-	const owners = coreTable(db, projects);
+	const items = workItems;
+	const owners = projects;
 	const [workRows, projectRows] = await Promise.all([
 		ids.workItemIds.length
 			? db
 					.select({ id: items.id, orgId: items.orgId })
 					.from(items)
-					.where(anyIds(db, items.id, ids.workItemIds))
+					.where(anyIds(items.id, ids.workItemIds))
 			: [],
 		ids.projectIds.length
 			? db
 					.select({ id: owners.id, orgId: owners.orgId })
 					.from(owners)
-					.where(anyIds(db, owners.id, ids.projectIds))
+					.where(anyIds(owners.id, ids.projectIds))
 			: [],
 	]);
 	return {

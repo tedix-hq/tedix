@@ -1,3 +1,5 @@
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workAdmissions, workAttempts } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	RepositoryCandidateDescriptor,
@@ -6,13 +8,7 @@ import type {
 import { type WorkAttemptRepository } from "@tedix/api-contract/schemas/work-attempts";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
+import { type WorkAttempt } from "../../schema/work-attempts";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	WorkFactoryError,
@@ -23,7 +19,6 @@ export async function getWorkAttemptRepositorySource(
 	db: DbQueryClient,
 	params: { orgId: string; attemptId: string },
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const [attempt] = await db
 		.select({
 			id: workAttempts.id,
@@ -61,7 +56,6 @@ export async function recordWorkAttemptRepository(
 	},
 ): Promise<WorkAttempt> {
 	const recordedAt = params.recordedAt ?? new Date().toISOString();
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	if (
 		params.repository.workItemId !== params.workItemId ||
 		params.repository.attemptId !== params.attemptId
@@ -76,7 +70,7 @@ export async function recordWorkAttemptRepository(
 		.set({
 			metadata: sql<
 				Record<string, JsonValue>
-			>`${jsonWrite(db, workAttempts.metadata, ["repository"], params.repository)}`,
+			>`${jsonWrite(workAttempts.metadata, ["repository"], params.repository)}`,
 			version: sql`${workAttempts.version} + 1`,
 		})
 		.where(
@@ -117,7 +111,6 @@ export async function getWorkAttemptRepositoryAdmission(
 		attempt.executorType !== "external_agent"
 	)
 		return undefined;
-	const workAdmissions = coreTable(db, d1WorkAdmissions);
 	const [admission] = await db
 		.select()
 		.from(workAdmissions)
@@ -164,13 +157,12 @@ export async function recordWorkAttemptRepositoryCandidate(
 			"NOT_READY",
 			"Candidate provenance does not match the Attempt",
 		);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const [attempt] = await db
 		.update(workAttempts)
 		.set({
 			metadata: sql<
 				Record<string, JsonValue>
-			>`${jsonWrite(db, workAttempts.metadata, ["repositoryCandidate"], descriptor)}`,
+			>`${jsonWrite(workAttempts.metadata, ["repositoryCandidate"], descriptor)}`,
 			version: sql`${workAttempts.version} + 1`,
 		})
 		.where(
@@ -189,8 +181,8 @@ export async function recordWorkAttemptRepositoryCandidate(
 					: isNull(workAttempts.externalSessionKey),
 				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
 				sql`${workAttempts.expiresAt} > ${new Date().toISOString()}`,
-				sql`${jsonRead(db, workAttempts.metadata, ["repositoryCandidate"])} IS NULL`,
-				sql`${jsonRead(db, workAttempts.metadata, ["repository", "repositoryId"])} = ${descriptor.repositoryId}`,
+				sql`${jsonRead(workAttempts.metadata, ["repositoryCandidate"])} IS NULL`,
+				sql`${jsonRead(workAttempts.metadata, ["repository", "repositoryId"])} = ${descriptor.repositoryId}`,
 			),
 		)
 		.returning();
@@ -221,7 +213,6 @@ export async function recordWorkAttemptRepositoryCandidatePublication(
 ): Promise<WorkAttempt | null> {
 	const at = params.at ?? new Date().toISOString(),
 		d = params.record.preparation.descriptor;
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	if (
 		d.organizationId !== params.orgId ||
 		d.workItemId !== params.workItemId ||
@@ -237,17 +228,17 @@ export async function recordWorkAttemptRepositoryCandidatePublication(
 		.set({
 			metadata: sql<
 				Record<string, JsonValue>
-			>`${jsonWrite(db, workAttempts.metadata, ["repositoryCandidatePublication"], params.record)}`,
+			>`${jsonWrite(workAttempts.metadata, ["repositoryCandidatePublication"], params.record)}`,
 			version: sql`${workAttempts.version}+1`,
 		})
 		.where(
 			and(
 				...candidatePublicationFence(db, params, at),
 				eq(workAttempts.admissionId, d.admissionId),
-				sql`${jsonRead(db, workAttempts.metadata, ["repositoryCandidate", "docKey"])}=${d.docKey}`,
-				sql`${jsonRead(db, workAttempts.metadata, ["repositoryCandidate", "selectionDigest"])}=${d.selectionDigest}`,
-				sql`${jsonRead(db, workAttempts.metadata, ["repository", "repositoryId"])}=${d.repositoryId}`,
-				sql`${jsonRead(db, workAttempts.metadata, ["repositoryCandidatePublication"])} IS NULL`,
+				sql`${jsonRead(workAttempts.metadata, ["repositoryCandidate", "docKey"])}=${d.docKey}`,
+				sql`${jsonRead(workAttempts.metadata, ["repositoryCandidate", "selectionDigest"])}=${d.selectionDigest}`,
+				sql`${jsonRead(workAttempts.metadata, ["repository", "repositoryId"])}=${d.repositoryId}`,
+				sql`${jsonRead(workAttempts.metadata, ["repositoryCandidatePublication"])} IS NULL`,
 			),
 		)
 		.returning();
@@ -262,20 +253,19 @@ export async function claimWorkAttemptRepositoryCandidatePublication(
 	},
 ): Promise<WorkAttempt | null> {
 	const at = params.at ?? new Date().toISOString();
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const [row] = await db
 		.update(workAttempts)
 		.set({
 			metadata: sql<
 				Record<string, JsonValue>
-			>`${jsonWrite(db, workAttempts.metadata, ["repositoryCandidatePublication", "attemptedAt"], at)}`,
+			>`${jsonWrite(workAttempts.metadata, ["repositoryCandidatePublication", "attemptedAt"], at)}`,
 			version: sql`${workAttempts.version}+1`,
 		})
 		.where(
 			and(
 				...candidatePublicationFence(db, params, at),
-				sql`${jsonRead(db, workAttempts.metadata, ["repositoryCandidatePublication", "preparation", "preparationDigest"])}=${params.preparationDigest}`,
-				sql`${jsonRead(db, workAttempts.metadata, ["repositoryCandidatePublication", "attemptedAt"])} IS NULL`,
+				sql`${jsonRead(workAttempts.metadata, ["repositoryCandidatePublication", "preparation", "preparationDigest"])}=${params.preparationDigest}`,
+				sql`${jsonRead(workAttempts.metadata, ["repositoryCandidatePublication", "attemptedAt"])} IS NULL`,
 			),
 		)
 		.returning();
@@ -287,7 +277,6 @@ function candidatePublicationFence(
 	params: CandidatePublicationFence,
 	at: string,
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return [
 		eq(workAttempts.id, params.attemptId),
 		eq(workAttempts.orgId, params.orgId),

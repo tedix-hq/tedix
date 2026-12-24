@@ -1,7 +1,6 @@
+import { workEvents } from "../../schema-pg/core";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import type { WorkActorType } from "../../schema/work-item-enums";
 
 /** Creation authority comes from the append-only server ledger, not provenance. */
@@ -13,7 +12,6 @@ export async function workItemCreatedByActor(
 		actor: { type: WorkActorType; id: string };
 	},
 ): Promise<boolean> {
-	const workEvents = coreTable(db, d1WorkEvents);
 	const rows = await db
 		.select({ id: workEvents.id })
 		.from(workEvents)

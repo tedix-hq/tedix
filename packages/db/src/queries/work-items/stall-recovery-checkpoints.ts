@@ -1,8 +1,6 @@
+import { platformCronCheckpoints } from "../../schema-pg/core";
 import { eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
 import {
 	type ContinuityScope,
 	type ContinuityScopeSlice,
@@ -135,7 +133,6 @@ export async function getStallRecoveryCheckpoint(
 	db: DbQueryClient,
 	environment: string,
 ) {
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	const [row] = await db
 		.select()
 		.from(platformCronCheckpoints)
@@ -156,7 +153,6 @@ export async function advanceStallRecoveryCheckpoint(
 	previous: string | null,
 	next: string,
 ) {
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	await db
 		.insert(platformCronCheckpoints)
 		.values({ scheduleId: stallCheckpointKey(db, environment), through: next })
@@ -165,16 +161,12 @@ export async function advanceStallRecoveryCheckpoint(
 			set: { through: next },
 			setWhere:
 				previous === null
-					? coreStore(db) === "d1"
-						? sql`0`
-						: sql`false`
+					? sql`false`
 					: eq(platformCronCheckpoints.through, previous),
 		});
 }
 
 function stallCheckpointKey(db: object, environment: string) {
 	// A D1 rowid continuation cannot resume a Postgres text-ID scan.
-	return coreStore(db) === "d1"
-		? `stall-recovery:${environment}`
-		: `stall-recovery:postgres:${environment}`;
+	return `stall-recovery:postgres:${environment}`;
 }

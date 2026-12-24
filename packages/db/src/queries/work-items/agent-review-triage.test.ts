@@ -1,14 +1,9 @@
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import { sql } from "drizzle-orm";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
 import {
 	createMigratedPostgres,
 	createPostgresSessionStore,
 } from "../../test/test-postgres";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
-	buildAgentReviewsForTriageStatement,
 	claimAgentReviewRetry,
 	listAgentReviewsForTriage,
 	recordAgentReviewTriageNotice,
@@ -21,13 +16,6 @@ const seed = `INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org')
  INSERT INTO tedis(id,organization_id,name,slug) VALUES ('triager','org','Triager','triager');
  INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('reviews','org','REV','Reviews','2026-10-01');
  INSERT INTO tedi_objectives(id,tedi_id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('objective','triager','org','Reviews','2026-10-01','tedi','triager');`;
-
-function d1Fixture() {
-	const sqlite = createMigratedSqlite();
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(seed);
-	return createDbQueryClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-}
 
 async function fixture() {
 	const { db, engine, close, url } = await createMigratedPostgres();
@@ -59,8 +47,8 @@ const review = {
 	nextDay: "2026-10-21T00:00:00.000Z",
 	dailyCap: 2,
 };
-it("atomically caps new reviews in D1, isolates organizations and resets at UTC midnight", async () => {
-	const db = d1Fixture();
+it("atomically caps new reviews, isolates organizations and resets at UTC midnight", async () => {
+	const { db } = await fixture();
 	const results = await Promise.all(
 		Array.from({ length: 12 }, (_, i) =>
 			createAgentReviewWithinDailyCap(db, {
@@ -246,19 +234,13 @@ it("bounds pending selection, retry claims and daily digest without trusting for
 		(await engine.query("SELECT count(*)::int AS n FROM work_events")).rows,
 	).toEqual([{ n: 1 }]);
 });
-it("EXPLAIN uses the project/time index before bounded comment subqueries and excludes old reviews", async () => {
-	const db = d1Fixture();
+it("excludes old reviews", async () => {
+	const { db } = await fixture();
 	await createAgentReviewWithinDailyCap(db, {
 		...review,
 		createdAt: "2026-07-01T00:00:00Z",
 	});
 	expect(await listAgentReviewsForTriage(db, policy)).toEqual([]);
-	const plan = await db.all(
-		sql`EXPLAIN QUERY PLAN ${buildAgentReviewsForTriageStatement(db, policy).getSQL()}`,
-	);
-	expect(JSON.stringify(plan)).toContain(
-		"idx_work_items_org_project_created (org_id=? AND project_id=? AND created_at>?)",
-	);
 });
 it("purges only expired intake reviews, preserving recent reviews, other tenants and derived proposals", async () => {
 	const { db, engine } = await fixture();

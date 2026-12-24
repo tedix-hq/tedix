@@ -1,11 +1,7 @@
+import { organizationMembers, workInteractions } from "../../schema-pg/core";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { organizationMembers } from "../../schema/organization-members";
-import {
-	workInteractions as d1WorkInteractions,
-	workInteractionStoredColumns,
-} from "../../schema/work-interactions";
+import { workInteractionStoredColumns } from "../../schema/work-interactions";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { selectedStoredColumns } from "./factory-state";
 import { requireWorkItem, WorkControlError } from "./factory-validation";
@@ -16,7 +12,7 @@ function ownershipRecipients(
 	orgId: string,
 	userId?: string,
 ) {
-	const members = coreTable(db, organizationMembers);
+	const members = organizationMembers;
 	return db
 		.select({
 			id: members.userId,
@@ -141,7 +137,6 @@ export async function routeWorkOwnershipRequest(
 		orgId,
 		alreadyRouted ? req.targetId! : input.recipientId,
 	).limit(1);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	if (!recipient?.id)
 		throw new WorkControlError(
 			"NOT_ELIGIBLE",
@@ -182,11 +177,7 @@ export async function routeWorkOwnershipRequest(
 			),
 		)
 		.returning(
-			selectedStoredColumns(
-				db,
-				d1WorkInteractions,
-				workInteractionStoredColumns,
-			),
+			selectedStoredColumns(workInteractions, workInteractionStoredColumns),
 		);
 	if (!routed)
 		throw new WorkControlError(

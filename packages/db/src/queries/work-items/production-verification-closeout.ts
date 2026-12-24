@@ -1,12 +1,8 @@
+import { jsonWrite } from "../../core-store/pg-sql";
+import { workItemComments, workItems } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonWrite } from "../../core-store/dialect";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";
 import { getScopedWorkItem } from "./factory-state";
 import {
@@ -31,8 +27,8 @@ export async function completeWorkWaitingOnUnrequiredChecks(
 	db: DbQueryClient,
 	params: CloseoutParams,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const candidates = await listPendingCheckCloseoutCandidates(db, params);
 	if (!candidates.length) return 0;
 	const checks = await getRunnerChecks(db, params.orgId);
@@ -105,7 +101,6 @@ export async function completeWorkWaitingOnUnrequiredChecks(
 					updatedAt: at,
 					version: sql`${items.version} + 1`,
 					metadata: jsonWrite(
-						db,
 						items.metadata,
 						["settleReason"],
 						"replaced by the production verification pass",
@@ -155,8 +150,8 @@ export async function completeLandedWork(
 	db: DbQueryClient,
 	params: CloseoutParams,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const candidates = await listLandedCloseoutCandidates(db, params);
 	if (!candidates.length) return 0;
 	const checks = await getRunnerChecks(db, params.orgId);

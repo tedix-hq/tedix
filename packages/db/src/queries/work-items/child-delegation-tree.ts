@@ -1,13 +1,9 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workItems } from "../../schema-pg/core";
 import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workItems,
-	workItemStoredColumns,
-	type WorkItem,
-} from "../../schema/work-items";
+import { workItemStoredColumns, type WorkItem } from "../../schema/work-items";
 import { laneEnvironmentFailure } from "./attempt-limit";
 import { selectedStoredColumns } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
@@ -28,11 +24,11 @@ export async function workDelegationAncestors(
 	db: DbQueryClient,
 	item: WorkItem,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const rows =
 		item.parentWorkItemId && item.metadata?.childDelegation
 			? await db
-					.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
+					.select(selectedStoredColumns(workItems, workItemStoredColumns))
 					.from(items)
 					.where(
 						and(
@@ -84,7 +80,7 @@ export function rootAttemptBudgetAvailable(
 	const metadata = sql`root_attempt.metadata`;
 	const counted = sql`(root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user'))
 		AND NOT (root_attempt.executor_type = 'external_agent'
-			AND coalesce(${jsonRead(db, metadata, ["lane"], "boolean")} = true, false)
+			AND coalesce(${jsonRead(metadata, ["lane"], "boolean")} = true, false)
 			AND CASE root_attempt.outcome
 				WHEN 'expired' THEN true
 				WHEN 'failed' THEN (${laneEnvironmentFailure(db, metadata)})

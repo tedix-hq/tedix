@@ -1,11 +1,8 @@
+import { workProjectHealthJudgments } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	workProjectHealthJudgments as d1WorkProjectHealthJudgments,
-	type WorkProjectHealthJudgment,
-} from "../../schema/work-cases";
+import { type WorkProjectHealthJudgment } from "../../schema/work-cases";
 import { type WorkHealthStatus } from "../../schema/work-case-status";
 import {
 	requireActivePrincipal,
@@ -53,7 +50,7 @@ export async function recordWorkProjectHealthJudgment(
 	}
 	return (
 		await db
-			.insert(coreTable(db, d1WorkProjectHealthJudgments))
+			.insert(workProjectHealthJudgments)
 			.values({
 				id: p.id,
 				orgId: p.orgId,
@@ -80,7 +77,7 @@ export async function listWorkProjectHealthJudgments(
 		before?: { observedAt: string; id: string };
 	},
 ) {
-	const judgments = coreTable(db, d1WorkProjectHealthJudgments);
+	const judgments = workProjectHealthJudgments;
 	const { before } = p;
 	return db
 		.select()

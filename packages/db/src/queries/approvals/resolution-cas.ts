@@ -117,8 +117,7 @@ export async function executeApprovalResolutionCas(
 		.where(and(...conditions))
 		.returning(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		);
@@ -199,8 +198,7 @@ async function resolvePostgresApproval(
 		.$with(
 			"resolved",
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		)

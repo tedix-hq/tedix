@@ -1,16 +1,15 @@
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	workAdmissions,
+	workAttempts,
+	workBudgetEnvelopes,
+	workItems,
+	workResourcePools,
+	workResourceRequirements,
+} from "../../schema-pg/core";
 import { and, eq } from "drizzle-orm";
 import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-readiness";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import {
-	workAdmissions as d1WorkAdmissions,
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workResourcePools as d1WorkResourcePools,
-	workResourceRequirements as d1WorkResourceRequirements,
-} from "../../schema/work-factory";
 import { chunkForBoundParams } from "../../utils/batch";
 import { WorkControlError, requireWorkItem } from "./factory-validation";
 import { WorkAdmissionSpecificationError } from "./admissions";
@@ -33,9 +32,9 @@ export async function hasWorkAttemptReadGrant(
 		now: string;
 	},
 ): Promise<boolean> {
-	const items = coreTable(db, d1WorkItems);
-	const admissions = coreTable(db, d1WorkAdmissions);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const admissions = workAdmissions;
+	const attempts = workAttempts;
 	const [row] = await db
 		.select({
 			readGrants: items.resourceReadGrants,
@@ -97,9 +96,6 @@ export async function getWorkAdmissionSpecifications(
 	db: DbQueryClient,
 	p: { orgId: string; workItemIds: string[] },
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workResourceRequirements = coreTable(db, d1WorkResourceRequirements);
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	const result = new Map<string, WorkAdmissionSpecificationRow>();
 	for (const ids of chunkForBoundParams([...new Set(p.workItemIds)], 50)) {
 		const rows = await db
@@ -130,7 +126,7 @@ export async function getWorkAdmissionSpecifications(
 					eq(workBudgetEnvelopes.automatic, false),
 				),
 			)
-			.where(and(eq(workItems.orgId, p.orgId), anyIds(db, workItems.id, ids)))
+			.where(and(eq(workItems.orgId, p.orgId), anyIds(workItems.id, ids)))
 			.orderBy(workItems.id, workResourceRequirements.resourceKey);
 		for (const row of rows) {
 			let specification = result.get(row.workItemId);
@@ -182,7 +178,6 @@ export async function replaceWorkAdmissionSpecification(
 	db: DbQueryClient,
 	p: ReplaceWorkAdmissionSpecificationParams,
 ) {
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
 	const duplicate = new Set<string>();
 	for (const resource of p.specification.resources) {
 		if (duplicate.has(resource.resourceKey))
@@ -204,7 +199,7 @@ export async function replaceWorkAdmissionSpecification(
 				and(
 					eq(workResourcePools.orgId, p.orgId),
 					eq(workResourcePools.enabled, true),
-					anyIds(db, workResourcePools.resourceKey, chunk),
+					anyIds(workResourcePools.resourceKey, chunk),
 				),
 			)
 			.limit(chunk.length);

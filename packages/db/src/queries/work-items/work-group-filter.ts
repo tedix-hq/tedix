@@ -1,8 +1,6 @@
+import { workCaseItems, workItems } from "../../schema-pg/core";
 import { and, eq, inArray, notExists, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workCaseItems } from "../../schema/work-cases";
-import { workItems } from "../../schema/work-items";
 
 /** Scope by explicit Work group membership, independent of the item's project. */
 export function workGroupFilter(
@@ -10,8 +8,8 @@ export function workGroupFilter(
 	scope: { orgId: string; epicId?: string; withoutWorkGroup?: boolean },
 ) {
 	if (!scope.epicId && !scope.withoutWorkGroup) return undefined;
-	const memberships = coreTable(db, workCaseItems);
-	const items = coreTable(db, workItems);
+	const memberships = workCaseItems;
+	const items = workItems;
 	return and(
 		// bound-params: The membership subquery binds only the organization ID and group ID.
 		scope.epicId

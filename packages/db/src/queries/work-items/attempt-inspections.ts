@@ -1,3 +1,4 @@
+import { workAttemptInspections, workAttempts } from "../../schema-pg/core";
 /**
  * Bounded live repository inspections for external-agent lane runs. A viewer
  * creates a short-lived request bound to the authoritative Attempt; the runner
@@ -10,13 +11,10 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import {
-	workAttemptInspections as d1WorkAttemptInspections,
 	type WorkAttemptInspectionOperation,
 	type WorkAttemptInspectionRow,
 } from "../../schema/work-attempt-activity";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 export interface RequestWorkAttemptInspectionParams {
@@ -46,8 +44,6 @@ export async function requestWorkAttemptInspection(
 ): Promise<WorkAttemptInspectionRow | null> {
 	const at = params.at ?? new Date().toISOString();
 	const id = crypto.randomUUID();
-	const workAttemptInspections = coreTable(db, d1WorkAttemptInspections);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const insert = db.insert(workAttemptInspections).select(
 		db
 			.select({
@@ -140,7 +136,6 @@ export async function findReusableWorkAttemptInspection(
 	},
 ): Promise<WorkAttemptInspectionRow | null> {
 	const at = params.at ?? new Date().toISOString();
-	const workAttemptInspections = coreTable(db, d1WorkAttemptInspections);
 	const [row] = await db
 		.select()
 		.from(workAttemptInspections)
@@ -178,7 +173,6 @@ export async function getWorkAttemptInspection(
 		inspectionId: string;
 	},
 ): Promise<WorkAttemptInspectionRow | null> {
-	const workAttemptInspections = coreTable(db, d1WorkAttemptInspections);
 	const [row] = await db
 		.select()
 		.from(workAttemptInspections)
@@ -213,7 +207,6 @@ export async function reportWorkAttemptInspection(
 	},
 ): Promise<WorkAttemptInspectionRow | null> {
 	const at = params.at ?? new Date().toISOString();
-	const workAttemptInspections = coreTable(db, d1WorkAttemptInspections);
 	const [row] = await db
 		.update(workAttemptInspections)
 		.set({

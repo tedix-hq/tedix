@@ -1,10 +1,7 @@
+import { workAttempts } from "../../schema-pg/core";
 import { and, desc, eq, lt, or } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
+import { type WorkAttempt } from "../../schema/work-attempts";
 
 import {
 	findAgentApprovalWork as findApprovalWork,
@@ -43,7 +40,6 @@ export async function getWorkItemIdForAttempt(
 	db: DbQueryClient,
 	params: { orgId: string; attemptId: string },
 ): Promise<string | undefined> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const [attempt] = await db
 		.select({ workItemId: workAttempts.workItemId })
 		.from(workAttempts)
@@ -62,7 +58,6 @@ export async function getRecordedWorkItemAttempt(
 	db: DbQueryClient,
 	params: { orgId: string; workItemId: string; attemptId: string },
 ): Promise<WorkAttempt | null> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const [attempt] = await db
 		.select()
 		.from(workAttempts)
@@ -87,7 +82,6 @@ function workItemAttemptPageQuery(
 	},
 ) {
 	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 50)), 100);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return db
 		.select()
 		.from(workAttempts)

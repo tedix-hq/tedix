@@ -1,3 +1,5 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workCaseItems, workEvents, workItems } from "../../schema-pg/core";
 import type { z } from "zod";
 import type { PollWorkStateChangesResultSchema } from "@tedix/api-contract/schemas/mcp-events";
 import {
@@ -15,15 +17,8 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkEvent,
-	workEvents as d1WorkEvents,
-} from "../../schema/work-events";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import { workCaseItems } from "../../schema/work-cases";
+import { type WorkEvent } from "../../schema/work-events";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { excludeWorkItemProject } from "./project-access";
 
@@ -36,8 +31,8 @@ export async function recordObservedWorkDeployments(
 		work: { workItemId: string; commitSha: string }[];
 	},
 ) {
-	const events = coreTable(db, d1WorkEvents);
-	const items = coreTable(db, d1WorkItems);
+	const events = workEvents;
+	const items = workItems;
 	const unique = [
 		...new Map(
 			input.work.map((row) => [`${row.workItemId}:${row.commitSha}`, row]),
@@ -90,8 +85,8 @@ export async function listLiveWorkDeployments(
 	since: string,
 	until: string,
 ) {
-	const events = coreTable(db, d1WorkEvents);
-	const items = coreTable(db, d1WorkItems);
+	const events = workEvents;
+	const items = workItems;
 	const filter = and(
 		eq(events.orgId, orgId),
 		eq(events.eventType, "work.went_live"),
@@ -132,7 +127,6 @@ export async function listWorkItemEvents(
 		limit?: number;
 	},
 ): Promise<WorkEvent[]> {
-	const workEvents = coreTable(db, d1WorkEvents);
 	return db
 		.select()
 		.from(workEvents)
@@ -167,15 +161,12 @@ export async function listWorkItemVersionChanges(
 	}[];
 	truncated: boolean;
 }> {
-	const workEvents = coreTable(db, d1WorkEvents);
 	const workItemVersion = jsonRead(
-		db,
 		workEvents.payload,
 		["workItemVersion"],
 		"number",
 	).mapWith(Number);
 	const changedFields = jsonRead(
-		db,
 		workEvents.payload,
 		["changedFields"],
 		"json",
@@ -246,7 +237,7 @@ export async function readWorkGroupChanges(
 		limit: number;
 	},
 ) {
-	const events = coreTable(db, d1WorkEvents);
+	const events = workEvents;
 	const projectScope = and(
 		eq(events.orgId, p.orgId),
 		eq(events.projectId, p.projectId),
@@ -262,8 +253,8 @@ export async function readWorkGroupChanges(
 	if (after === undefined || after >= through)
 		return { changes: [], afterSequence: after ?? through, hasMore: false };
 
-	const items = coreTable(db, d1WorkItems);
-	const links = coreTable(db, workCaseItems);
+	const items = workItems;
+	const links = workCaseItems;
 	const members = db
 		.select({ id: items.id })
 		.from(links)
@@ -327,7 +318,6 @@ export async function listWorkStateChangeEvents(
 		limit: number;
 	},
 ): Promise<WorkStateChangeEventRow[]> {
-	const workEvents = coreTable(db, d1WorkEvents);
 	return db
 		.select({
 			sequence: workEvents.sequence,
@@ -338,7 +328,7 @@ export async function listWorkStateChangeEvents(
 			occurredAt: workEvents.occurredAt,
 			outcome: sql<
 				string | null
-			>`${jsonRead(db, workEvents.payload, ["outcome"])}`.as("outcome"),
+			>`${jsonRead(workEvents.payload, ["outcome"])}`.as("outcome"),
 		})
 		.from(workEvents)
 		.where(
@@ -452,13 +442,12 @@ export async function listWorkLifecycleEvents(
 		limit: number;
 	},
 ): Promise<WorkLifecycleEventRow[]> {
-	const workEvents = coreTable(db, d1WorkEvents);
-	const executorId = jsonRead(db, workEvents.payload, ["executor", "id"]);
+	const executorId = jsonRead(workEvents.payload, ["executor", "id"]);
 	const created = or(
 		eq(workEvents.eventType, "work.created"),
 		and(
 			eq(workEvents.eventType, "work.accepted"),
-			isNotNull(jsonRead(db, workEvents.payload, ["parentAttemptId"])),
+			isNotNull(jsonRead(workEvents.payload, ["parentAttemptId"])),
 		),
 	);
 	const kindFilter =
@@ -479,21 +468,19 @@ export async function listWorkLifecycleEvents(
 			actorType: workEvents.actorType,
 			actorId: workEvents.actorId,
 			occurredAt: workEvents.occurredAt,
-			executorType: sql<string | null>`${jsonRead(db, workEvents.payload, [
+			executorType: sql<string | null>`${jsonRead(workEvents.payload, [
 				"executor",
 				"type",
 			])}`.as("executor_type"),
 			executorId: sql<string | null>`${executorId}`.as("executor_id"),
-			previousExecutorType: sql<string | null>`${jsonRead(
-				db,
-				workEvents.payload,
-				["previousExecutor", "type"],
-			)}`.as("previous_executor_type"),
-			previousExecutorId: sql<string | null>`${jsonRead(
-				db,
-				workEvents.payload,
-				["previousExecutor", "id"],
-			)}`.as("previous_executor_id"),
+			previousExecutorType: sql<string | null>`${jsonRead(workEvents.payload, [
+				"previousExecutor",
+				"type",
+			])}`.as("previous_executor_type"),
+			previousExecutorId: sql<string | null>`${jsonRead(workEvents.payload, [
+				"previousExecutor",
+				"id",
+			])}`.as("previous_executor_id"),
 		})
 		.from(workEvents)
 		.where(
@@ -524,7 +511,6 @@ export async function getWorkEventHeadSequence(
 	db: DbQueryClient,
 	orgId: string,
 ): Promise<number> {
-	const workEvents = coreTable(db, d1WorkEvents);
 	const [row] = await db
 		.select({ head: max(workEvents.sequence) })
 		.from(workEvents)

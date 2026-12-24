@@ -1,28 +1,23 @@
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workInteractions } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { interactionJsonType } from "./interaction-store";
 /** Once a reminder's original ask leaves open, the reminder is cancelled; metadata stays fenced. */
 export async function withdrawStaleLaneNudges(db: DbQueryClient, now: string) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const rows = await db
 		.update(workInteractions)
 		.set({
 			status: "cancelled",
 			cancelledAt: now,
-			resolutionFence:
-				coreStore(db) === "postgres"
-					? sql`gen_random_uuid()::text`
-					: sql`lower(hex(randomblob(16)))`,
+			resolutionFence: sql`gen_random_uuid()::text`,
 			version: sql`${workInteractions.version}+1`,
 		})
 		.where(
 			and(
 				eq(workInteractions.status, "open"),
 				sql`${interactionJsonType(db, workInteractions.metadata, ["laneNudge", "requestId"])}='text'`,
-				sql`NOT EXISTS (SELECT 1 FROM work_interactions o WHERE o.org_id=${workInteractions.orgId} AND o.id=${jsonRead(db, workInteractions.metadata, ["laneNudge", "requestId"], "text")} AND o.status='open' AND (o.expires_at IS NULL OR o.expires_at>${now}))`,
+				sql`NOT EXISTS (SELECT 1 FROM work_interactions o WHERE o.org_id=${workInteractions.orgId} AND o.id=${jsonRead(workInteractions.metadata, ["laneNudge", "requestId"], "text")} AND o.status='open' AND (o.expires_at IS NULL OR o.expires_at>${now}))`,
 			),
 		)
 		.returning({ id: workInteractions.id });
@@ -36,16 +31,15 @@ export async function nudgeLaneHandoffs(db: DbQueryClient, now: string) {
 	if (hour < 8 || hour >= 12) return 0;
 	const day = now.slice(0, 10);
 	const cutoff = new Date(Date.parse(now) - 86_400_000).toISOString();
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const due = and(
 		eq(workInteractions.status, "open"),
 		eq(workInteractions.targetType, "user"),
 		sql`(${interactionJsonType(db, workInteractions.metadata, ["laneHandoff"])}='object' OR ${interactionJsonType(db, workInteractions.metadata, ["followThrough", "laneHandoff"])}='object')`,
 		sql`${workInteractions.createdAt}<=${cutoff}`,
 		// The reminder is the receipt; changing the original ask violates its metadata guard.
-		sql`NOT EXISTS (SELECT 1 FROM work_interactions n WHERE n.org_id=${workInteractions.orgId} AND n.creator_type='system' AND n.kind='coordination' AND n.created_at>=${day} AND ${jsonRead(db, sql`n.metadata`, ["laneNudge", "requestId"])}=${workInteractions.id} AND ${jsonRead(db, sql`n.metadata`, ["laneNudge", "day"])}=${day})`,
-		sql`coalesce(${jsonRead(db, workInteractions.metadata, ["followThrough", "snoozedUntil"], "text")},'')<=${now}`,
-		sql`${jsonRead(db, workInteractions.metadata, ["followThrough", "reviewAt"], "text")}>${now}`,
+		sql`NOT EXISTS (SELECT 1 FROM work_interactions n WHERE n.org_id=${workInteractions.orgId} AND n.creator_type='system' AND n.kind='coordination' AND n.created_at>=${day} AND ${jsonRead(sql`n.metadata`, ["laneNudge", "requestId"])}=${workInteractions.id} AND ${jsonRead(sql`n.metadata`, ["laneNudge", "day"])}=${day})`,
+		sql`coalesce(${jsonRead(workInteractions.metadata, ["followThrough", "snoozedUntil"], "text")},'')<=${now}`,
+		sql`${jsonRead(workInteractions.metadata, ["followThrough", "reviewAt"], "text")}>${now}`,
 		sql`(${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${now})`,
 		sql`NOT EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.disposition IN ('completed','cancelled'))`,
 	);
@@ -85,24 +79,17 @@ export async function nudgeLaneHandoffs(db: DbQueryClient, now: string) {
 	const input = db.$with("lane_reminders").as(
 		db
 			.select({
-				id: sql<string>`${jsonRead(db, sql`value`, ["id"])}`.as("reminder_id"),
-				requestId: sql<string>`${jsonRead(db, sql`value`, ["requestId"])}`.as(
+				id: sql<string>`${jsonRead(sql`value`, ["id"])}`.as("reminder_id"),
+				requestId: sql<string>`${jsonRead(sql`value`, ["requestId"])}`.as(
 					"request_id",
 				),
-				orgId: sql<string>`${jsonRead(db, sql`value`, ["orgId"])}`.as("org_id"),
-				prompt: sql<string>`${jsonRead(db, sql`value`, ["prompt"])}`.as(
-					"prompt",
+				orgId: sql<string>`${jsonRead(sql`value`, ["orgId"])}`.as("org_id"),
+				prompt: sql<string>`${jsonRead(sql`value`, ["prompt"])}`.as("prompt"),
+				metadata: sql<string>`${jsonRead(sql`value`, ["metadata"], "json")}`.as(
+					"metadata",
 				),
-				metadata:
-					sql<string>`${jsonRead(db, sql`value`, ["metadata"], "json")}`.as(
-						"metadata",
-					),
 			})
-			.from(
-				coreStore(db) === "postgres"
-					? sql`jsonb_array_elements(${jsonParameter(db, reminders)})`
-					: sql`json_each(${JSON.stringify(reminders)})`,
-			),
+			.from(sql`jsonb_array_elements(${jsonParameter(reminders)})`),
 	);
 	const [created] = await db.batch([
 		db

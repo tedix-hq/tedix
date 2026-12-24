@@ -82,7 +82,7 @@ export async function recordCiFailure(
 ) {
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
-	const columns = selectedStoredColumns(db, d1WorkItems, d1StoredColumns);
+	const columns = selectedStoredColumns(items, d1StoredColumns);
 	const org = eq(items.orgId, input.orgId);
 	const sourcePrefix = `repository-observer-ci:${key}`;
 	const [existing] = await selectRepositoryObservation(
@@ -187,7 +187,7 @@ export function selectRepositoryObservation(
 ) {
 	const workItems = coreTable(db, d1WorkItems);
 	return db
-		.select(selectedStoredColumns(db, d1WorkItems, d1StoredColumns))
+		.select(selectedStoredColumns(workItems, d1StoredColumns))
 		.from(workItems)
 		.where(
 			and(

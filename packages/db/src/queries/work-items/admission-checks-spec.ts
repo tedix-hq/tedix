@@ -1,3 +1,4 @@
+import { workItems } from "../../schema-pg/core";
 import { hasRunnerPlacement } from "./idle-reassignment";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import { HUMAN_WAIT_DETAIL } from "./human-wait";
@@ -14,8 +15,6 @@ import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-e
 import { type LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { WorkControlError } from "./factory-validation";
 import { isRunStopHeld, RUN_STOP_HOLD_REASON } from "./factory-state";
 import {
@@ -205,7 +204,6 @@ export async function resolveDelegation(
 		inheritedAuthority: boolean;
 	}>
 > {
-	const workItems = coreTable(db, d1WorkItems);
 	const empty = { item, requirements: [], envelopes: [] };
 	const lane = await loadLanePolicy(db, item);
 	if (lane.rejection)

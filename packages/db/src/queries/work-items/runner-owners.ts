@@ -1,8 +1,7 @@
+import { anyIds } from "../../core-store/pg-sql";
+import { dispatcherHealthReports } from "../../schema-pg/core";
 import { and, asc, eq, gte } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { dispatcherHealthReports as d1DispatcherHealthReports } from "../../schema/dispatcher-health";
 import { externalAgentPrincipals } from "../../schema-pg/core";
 import type { WorkItem } from "../../schema/work-items";
 import { canonicalWorkPartyOwner } from "../external-agent-identity/canonical-party";
@@ -40,7 +39,7 @@ export async function workRunnerOwnerIdsByExecutor(
 	const result = new Map<string, string[]>();
 	if (!executorIds.length) return result;
 	const principals = externalAgentPrincipals;
-	const reports = coreTable(db, d1DispatcherHealthReports);
+	const reports = dispatcherHealthReports;
 	const [principalRows, laneRows] = await Promise.all([
 		db
 			.select({
@@ -51,7 +50,7 @@ export async function workRunnerOwnerIdsByExecutor(
 			.where(
 				and(
 					eq(principals.organizationId, orgId),
-					anyIds(db, principals.id, executorIds),
+					anyIds(principals.id, executorIds),
 				),
 			),
 		db
@@ -63,7 +62,7 @@ export async function workRunnerOwnerIdsByExecutor(
 			.where(
 				and(
 					eq(reports.orgId, orgId),
-					anyIds(db, reports.executor, executorIds),
+					anyIds(reports.executor, executorIds),
 					gte(
 						reports.observedAt,
 						new Date(Date.parse(now) - RUNNER_REPORT_WINDOW_MS).toISOString(),

@@ -1,8 +1,6 @@
+import { projects, tediObjectives } from "../../schema-pg/core";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { projects as d1Projects } from "../../schema/projects";
-import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
 import type { WorkItemClass } from "../../schema/work-item-enums";
 import type { WorkItem } from "../../schema/work-items";
 import {
@@ -55,7 +53,6 @@ export async function assertValidWorkItemProject(
 	db: DbClient,
 	params: { orgId: string; projectId: string },
 ): Promise<{ key: string; objectiveId: string | null }> {
-	const projects = coreTable(db, d1Projects);
 	const rows = await db
 		.select({
 			orgId: projects.orgId,
@@ -86,7 +83,6 @@ export async function requireOrgObjective(
 	db: DbClient,
 	params: { orgId: string; objectiveId: string },
 ): Promise<void> {
-	const tediObjectives = coreTable(db, d1TediObjectives);
 	const row = (
 		await db
 			.select({ orgId: tediObjectives.orgId })
@@ -174,7 +170,6 @@ export async function resolveWorkItemPurpose(
 					: `PURPOSE_CONFLICT: explicit objective ${objectiveId} cannot carry expiry ${params.purposeExceptionExpiresAt}. Omit --class and --expires for objective work.`,
 			);
 		}
-		const tediObjectives = coreTable(db, d1TediObjectives);
 		const rows = await db
 			.select({ orgId: tediObjectives.orgId, status: tediObjectives.status })
 			.from(tediObjectives)

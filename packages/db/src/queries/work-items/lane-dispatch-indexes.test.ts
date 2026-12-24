@@ -2,30 +2,14 @@ import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
 import { previewWorkAdmission } from "./admission-record";
 import { settleRecoveredRepositoryShipObservations } from "../repository-observer-settlement";
-import { readFileSync } from "node:fs";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { type DbQueryClient } from "../../query-client";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import type { ListWorkItemsPageOptions } from "./work-item-list-filters";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { deriveWorkItemReadiness } from "./readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
-
-const migration = "20261022073425_work_items_lane_dispatch_indexes";
-const backfill = "20261115163121_lane_ready_requires_state";
-const executionContract = "20261118053954_work_item_execution_contract";
-// The current Work row reads these generated columns.
-const generatedColumns = "20261118171241_generated_json_columns";
-
-// Build the chain-prefix template at collection, not inside a timed test on a
-// shared machine.
-createMigratedSqlite({
-	beforeMigration: migration,
-	foreignKeys: false,
-}).close();
 
 function dispatchPage(
 	db: DbQueryClient,
@@ -46,143 +30,6 @@ async function dispatchIds(
 ) {
 	return (await dispatchPage(db, options)).data.map(({ id }) => id);
 }
-
-describe("D1 lane dispatch indexes", () => {
-	it("backfills missing plans and searches the ready index after state changes", async () => {
-		const sqlite = createMigratedSqlite({
-			beforeMigration: migration,
-			foreignKeys: false,
-		});
-		sqlite.exec(`
-			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<22000)
-			INSERT INTO work_items(id,org_id,title,disposition,metadata,created_at,admission_spec_revision)
-			SELECT printf('%05d',i),'org-1','Lane','accepted',
-				CASE WHEN i=1 THEN '{"executor":"codex"}'
-				WHEN i=2 THEN '{"executor":"devin","laneDispatch":{"state":"ready"}}'
-				WHEN i=3 THEN '{"executor":"codex","laneDispatch":null}'
-				ELSE '{"executor":"codex","laneDispatch":{"state":"held"}}' END,
-				'2026-10-22T00:00:00Z','revision-1' FROM n;
-			INSERT INTO work_items(id,org_id,title,disposition,metadata,created_at,admission_spec_revision)
-			VALUES('bad','org-2','Malformed','accepted','{"executor":{"kind":"codex"},"laneDispatch":{"state":"later"},"laneExecution":{"delegationDepth":"deep","maxAttempts":99},"budgetShareMicros":"all"}','2026-10-22T00:00:00Z','revision-1');
-			INSERT INTO work_items(id,org_id,title,disposition,metadata,created_at,admission_spec_revision)
-			VALUES('invalid-root','org-2','Invalid roots','accepted',json_object('rootWorkItemId','11111111-1111-4111-8111-111111-11111','rootGoal',printf('%10001s','x')),'2026-10-22T00:00:00Z','revision-1');
-			INSERT INTO work_items(id,org_id,title,disposition,metadata,created_at,admission_spec_revision)
-			VALUES('empty-executor','org-2','Empty executor','accepted',json_object('executor',''),'2026-10-22T00:00:00Z','revision-1');
-			INSERT INTO work_items(id,org_id,title,disposition,metadata,created_at,admission_spec_revision)
-			VALUES('oversized-executor','org-2','Oversized executor','accepted',json_object('executor',printf('%301s','x')),'2026-10-22T00:00:00Z','revision-1');
-			INSERT INTO work_items(id,org_id,title,disposition,metadata,created_at,admission_spec_revision)
-			VALUES('legacy-factory','org-2','Legacy factory','accepted','{"factoryCycle":{"maxAttempts":3}}','2026-10-22T00:00:00Z','revision-1');
-		`);
-		for (const name of [
-			migration,
-			backfill,
-			executionContract,
-			generatedColumns,
-			// Work deferral reads exact-call approvals by Work.
-			"20261122130020_runner_lookup_indexes",
-			"20261128113748_work_priority",
-			"20261130174254_work_review_policy",
-			"20261130203457_melted_lethal_legion",
-		])
-			sqlite.exec(
-				readFileSync(
-					new URL(`../../../drizzle/${name}/migration.sql`, import.meta.url),
-					"utf8",
-				).replaceAll("--> statement-breakpoint", ""),
-			);
-		sqlite.exec("ANALYZE work_items");
-		const queries: string[] = [];
-		const db = createDbQueryClient(
-			createD1Facade(sqlite, {
-				onPrepare: (query) => queries.push(query),
-			}),
-		);
-		for (const [executor, total] of [
-			["codex", 2],
-			[["codex", "devin"], 3],
-		] satisfies [string | string[], number][]) {
-			expect(
-				await dispatchPage(db, {
-					orgId: "org-1",
-					executor,
-					limit: 1,
-				}),
-			).toMatchObject({ total, data: [{ id: "00001" }] });
-		}
-		for (const query of queries) {
-			const plan = (
-				sqlite
-					.prepare(`EXPLAIN QUERY PLAN ${query}`)
-					.all(...Array.from(query.matchAll(/\?/g), () => null)) as {
-					detail: string;
-				}[]
-			)
-				.map((row) => row.detail)
-				.join("\n");
-			expect(plan, query).toContain(
-				"idx_work_items_lane_ready (org_id=? AND disposition=?",
-			);
-			expect(plan).not.toMatch(/SCAN work_items/);
-		}
-		sqlite.exec(
-			`UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready' WHERE id='00004'`,
-		);
-		expect(
-			await dispatchIds(db, { orgId: "org-1", executor: "codex" }),
-		).toEqual(["00001", "00003", "00004"]);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT executor_type,executor_id,dispatch_state,json_extract(metadata,'$.executor') AS legacy_executor,json_extract(metadata,'$.laneDispatch.state') AS legacy_state FROM work_items WHERE id='00001'",
-				)
-				.get(),
-		).toEqual({
-			executor_type: "external_agent",
-			executor_id: "codex",
-			dispatch_state: "ready",
-			legacy_executor: "codex",
-			legacy_state: "ready",
-		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT executor_type,executor_id,dispatch_state,delegation_depth,max_attempts,budget_share_micros,json_extract(metadata,'$.executor') AS legacy_executor FROM work_items WHERE id='bad'",
-				)
-				.get(),
-		).toEqual({
-			executor_type: null,
-			executor_id: null,
-			dispatch_state: null,
-			delegation_depth: null,
-			max_attempts: null,
-			budget_share_micros: null,
-			legacy_executor: '{"kind":"codex"}',
-		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT root_work_item_id,root_goal FROM work_items WHERE id='invalid-root'",
-				)
-				.get(),
-		).toEqual({ root_work_item_id: null, root_goal: null });
-		for (const id of ["empty-executor", "oversized-executor"]) {
-			expect(
-				sqlite
-					.prepare(
-						"SELECT executor_type,executor_id FROM work_items WHERE id=?",
-					)
-					.get(id),
-			).toEqual({ executor_type: null, executor_id: null });
-		}
-		expect(
-			sqlite
-				.prepare(
-					"SELECT max_attempts,json_extract(metadata,'$.factoryCycle.maxAttempts') AS legacy_max_attempts FROM work_items WHERE id='legacy-factory'",
-				)
-				.get(),
-		).toEqual({ max_attempts: 3, legacy_max_attempts: 3 });
-	});
-});
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();

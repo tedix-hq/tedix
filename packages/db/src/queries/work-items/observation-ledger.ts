@@ -1,10 +1,8 @@
+import { alias } from "drizzle-orm/pg-core";
+import { jsonRead } from "../../core-store/pg-sql";
+import { workEvents } from "../../schema-pg/core";
 import { and, eq, notExists, sql, type SQLWrapper } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents } from "../../schema/work-events";
 import { WorkControlError } from "./factory-validation";
 
 export const OBSERVATION_EVENT = "work.observation_recorded";
@@ -30,16 +28,16 @@ export function observationEvent(
 	kind: "verification" | "confirmation",
 ) {
 	return sql`${event.eventType}=${OBSERVATION_EVENT}
-		AND ${jsonRead(db, event.payload, ["schema"])}=${OBSERVATION_SCHEMA}
-		AND ${jsonRead(db, event.payload, ["kind"])}=${kind}
-		AND ${jsonRead(db, event.payload, ["record", "orgId"])}=${event.orgId}
-		AND ${jsonRead(db, event.payload, ["record", "workItemId"])}=${event.workItemId}
+		AND ${jsonRead(event.payload, ["schema"])}=${OBSERVATION_SCHEMA}
+		AND ${jsonRead(event.payload, ["kind"])}=${kind}
+		AND ${jsonRead(event.payload, ["record", "orgId"])}=${event.orgId}
+		AND ${jsonRead(event.payload, ["record", "workItemId"])}=${event.workItemId}
 		AND ((${event.actorType}='system' AND ${event.actorId}='work-observation-migration')
 		 OR (${kind}='confirmation'
-		 AND ((${event.actorType}=${jsonRead(db, event.payload, ["record", "principalType"])}
-		 AND ${event.actorId}=${jsonRead(db, event.payload, ["record", "principalId"])} )
-		 OR (${event.actorType}='system' AND ${jsonRead(db, event.payload, ["record", "principalType"])}='organization'
-		 AND ${event.actorId}='organization:' || (${jsonRead(db, event.payload, ["record", "principalId"])})))))`;
+		 AND ((${event.actorType}=${jsonRead(event.payload, ["record", "principalType"])}
+		 AND ${event.actorId}=${jsonRead(event.payload, ["record", "principalId"])} )
+		 OR (${event.actorType}='system' AND ${jsonRead(event.payload, ["record", "principalType"])}='organization'
+		 AND ${event.actorId}='organization:' || (${jsonRead(event.payload, ["record", "principalId"])})))))`;
 }
 
 /** Append-only corrections keep history; only the latest principal stance is current. */
@@ -47,11 +45,8 @@ export function currentConfirmationEvent(
 	db: DbQueryClient,
 	event: EventColumns,
 ) {
-	const table = coreTable(db, workEvents);
-	const newer =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)(table, "newer_confirmation")
-			: sqliteAlias(table, "newer_confirmation");
+	const table = workEvents;
+	const newer = alias(table, "newer_confirmation");
 	return and(
 		observationEvent(db, event, "confirmation"),
 		notExists(
@@ -62,8 +57,8 @@ export function currentConfirmationEvent(
 					and(
 						observationEvent(db, newer, "confirmation"),
 						sql`${newer.orgId}=${event.orgId} AND ${newer.workItemId}=${event.workItemId} AND ${newer.sequence}>${event.sequence}`,
-						sql`${jsonRead(db, newer.payload, ["record", "principalType"])}=${jsonRead(db, event.payload, ["record", "principalType"])}`,
-						sql`${jsonRead(db, newer.payload, ["record", "principalId"])}=${jsonRead(db, event.payload, ["record", "principalId"])}`,
+						sql`${jsonRead(newer.payload, ["record", "principalType"])}=${jsonRead(event.payload, ["record", "principalType"])}`,
+						sql`${jsonRead(newer.payload, ["record", "principalId"])}=${jsonRead(event.payload, ["record", "principalId"])}`,
 					),
 				),
 		),
@@ -104,7 +99,7 @@ export async function recordWorkConfirmation(
 	db: DbQueryClient,
 	params: AddWorkConfirmationParams,
 ): Promise<{ confirmation: WorkConfirmation; inserted: boolean }> {
-	const events = coreTable(db, workEvents);
+	const events = workEvents;
 	const [previous] = await db
 		.select()
 		.from(events)
@@ -113,8 +108,8 @@ export async function recordWorkConfirmation(
 				eq(events.orgId, params.orgId),
 				eq(events.workItemId, params.workItemId),
 				currentConfirmationEvent(db, events),
-				sql`${jsonRead(db, events.payload, ["record", "principalType"])}=${params.principalType}`,
-				sql`${jsonRead(db, events.payload, ["record", "principalId"])}=${params.principalId}`,
+				sql`${jsonRead(events.payload, ["record", "principalType"])}=${params.principalType}`,
+				sql`${jsonRead(events.payload, ["record", "principalId"])}=${params.principalId}`,
 			),
 		)
 		.limit(1);

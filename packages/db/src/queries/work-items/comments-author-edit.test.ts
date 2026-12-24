@@ -41,53 +41,49 @@ async function seedComment(db: DbClient, recordActivity: boolean) {
 }
 
 describe("author edits and deletes", () => {
-	it.each(["d1", "postgres"] as const)(
-		"edits only as the author and updates the activity JSON on %s",
-		async (store) => {
-			const { db, close } = await createMigratedStore(store);
-			onTestFinished(close);
-			const editedAt = "2026-10-17T11:00:00.000Z";
-			await seedComment(db, true);
-			const edit = (authorId: string) =>
-				editWorkItemComment(db, {
-					...scope,
-					...ada,
-					authorId,
-					body: "Second",
-					editedAt,
-				});
-			expect(await edit("grace")).toBeNull();
-			const activity = coreTable(db, workEvents);
-			expect(
-				await db.select({ payload: activity.payload }).from(activity),
-			).toEqual([
-				{
-					payload: {
-						summary: "First",
-						commentId: scope.commentId,
-						activityKind: "reply",
-					},
-				},
-			]);
-			expect(await edit(ada.authorId)).toMatchObject({
+	it("edits only as the author and updates the activity JSON", async () => {
+		const { db, close } = await createMigratedStore("postgres");
+		onTestFinished(close);
+		const editedAt = "2026-10-17T11:00:00.000Z";
+		await seedComment(db, true);
+		const edit = (authorId: string) =>
+			editWorkItemComment(db, {
+				...scope,
+				...ada,
+				authorId,
 				body: "Second",
-				metadata: { activityKind: "reply", editedAt },
+				editedAt,
 			});
-			expect(
-				await db.select({ payload: activity.payload }).from(activity),
-			).toEqual([
-				{
-					payload: {
-						summary: "Second",
-						commentId: scope.commentId,
-						activityKind: "reply",
-						editedAt,
-					},
+		expect(await edit("grace")).toBeNull();
+		const activity = coreTable(db, workEvents);
+		expect(
+			await db.select({ payload: activity.payload }).from(activity),
+		).toEqual([
+			{
+				payload: {
+					summary: "First",
+					commentId: scope.commentId,
+					activityKind: "reply",
 				},
-			]);
-		},
-		120_000,
-	);
+			},
+		]);
+		expect(await edit(ada.authorId)).toMatchObject({
+			body: "Second",
+			metadata: { activityKind: "reply", editedAt },
+		});
+		expect(
+			await db.select({ payload: activity.payload }).from(activity),
+		).toEqual([
+			{
+				payload: {
+					summary: "Second",
+					commentId: scope.commentId,
+					activityKind: "reply",
+					editedAt,
+				},
+			},
+		]);
+	}, 120_000);
 
 	it("lets only the author delete on Postgres", async () => {
 		const { db, close } = await createMigratedPostgres();

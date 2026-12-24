@@ -127,28 +127,31 @@ for (const store of ["d1", "postgres"] as const) {
 			}
 		});
 
-		it("adds reserved resource quantities numerically when scheduling", async () => {
-			await db.run(
-				sql`INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES ('pool','org','browser','capacity',5,${at})`,
-			);
-			await db.run(
-				sql`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES ('org','work','browser',2,${at},${at})`,
-			);
-			await db.run(
-				sql`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) VALUES ('admission','org','work',1,'revision-1','tedi','drafter','admitted',${at},${later},${at})`,
-			);
-			await db.run(
-				sql`INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES ('reservation','org','admission','work','pool',1,'browser',2,'active',${at},${later})`,
-			);
-			const result = await listReadyWork(db, {
-				orgId: "org",
-				executorType: "tedi",
-				executorId: "drafter",
-				now: at,
-			});
-			expect(result.data).toMatchObject([
-				{ resourceClaims: [{ quantity: 2, capacity: 5, reserved: 2 }] },
-			]);
-		});
+		it.runIf(store === "postgres")(
+			"adds reserved resource quantities numerically when scheduling",
+			async () => {
+				await db.run(
+					sql`INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES ('pool','org','browser','capacity',5,${at})`,
+				);
+				await db.run(
+					sql`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES ('org','work','browser',2,${at},${at})`,
+				);
+				await db.run(
+					sql`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) VALUES ('admission','org','work',1,'revision-1','tedi','drafter','admitted',${at},${later},${at})`,
+				);
+				await db.run(
+					sql`INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES ('reservation','org','admission','work','pool',1,'browser',2,'active',${at},${later})`,
+				);
+				const result = await listReadyWork(db, {
+					orgId: "org",
+					executorType: "tedi",
+					executorId: "drafter",
+					now: at,
+				});
+				expect(result.data).toMatchObject([
+					{ resourceClaims: [{ quantity: 2, capacity: 5, reserved: 2 }] },
+				]);
+			},
+		);
 	});
 }

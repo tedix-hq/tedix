@@ -1,3 +1,12 @@
+import { anyIds, jsonRead, jsonType } from "../../core-store/pg-sql";
+import {
+	tediApprovalRequests,
+	workAdmissions,
+	workApprovalProposals,
+	workAttempts,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	and,
 	eq,
@@ -8,34 +17,17 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	jsonType,
-} from "../../core-store/dialect";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItemRelations,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
-import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
-import { workApprovalProposals } from "../../schema/work-approvals";
-import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
+import { type WorkItem } from "../../schema/work-items";
 
 /** From this many failed Attempts in a row, the task waits before the next one. */
 const FAILURES_BEFORE_WAIT = 4;
 
 /** SQLite's two-argument max(); Postgres spells it greatest(). */
 function latestOf(db: DbQueryClient, a: SQLWrapper, b: SQLWrapper): SQL {
-	return coreStore(db) === "postgres"
-		? sql`greatest(${a}, ${b})`
-		: sql`max(${a}, ${b})`;
+	return sql`greatest(${a}, ${b})`;
 }
 
 /**
@@ -129,8 +121,6 @@ export function buildWorkDeferralHistoryStatement(
 	orgId: string,
 	workItemIds: string[],
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workAdmissions = coreTable(db, d1WorkAdmissions);
 	const ranked = db.$with("readiness_attempt_history").as(
 		db
 			.select({
@@ -156,7 +146,7 @@ export function buildWorkDeferralHistoryStatement(
 			.where(
 				and(
 					eq(workAttempts.orgId, orgId),
-					anyIds(db, workAttempts.workItemId, workItemIds),
+					anyIds(workAttempts.workItemId, workItemIds),
 				),
 			),
 	);
@@ -170,19 +160,17 @@ export function buildWorkDeferralHistoryStatement(
 
 export function workDeferralChangedAt(
 	db: DbQueryClient,
-	item: Pick<WorkItem, "orgId" | "id"> | typeof d1WorkItems,
+	item: Pick<WorkItem, "orgId" | "id"> | typeof workItems,
 ) {
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	const deferred = alias(items, "deferred_item");
 	const dependency = alias(items, "d");
-	const relation = alias(coreTable(db, workItemRelations), "r");
-	const approvals = coreTable(db, workApprovalProposals);
-	const toolApprovals = coreTable(db, d1TediApprovalRequests);
+	const relation = alias(workItemRelations, "r");
+	const approvals = workApprovalProposals;
+	const toolApprovals = tediApprovalRequests;
 	const changes = db
 		.select({
-			at: jsonRead(db, deferred.metadata, ["decisionContinuation", "at"]).as(
-				"at",
-			),
+			at: jsonRead(deferred.metadata, ["decisionContinuation", "at"]).as("at"),
 		})
 		.from(deferred)
 		.where(and(eq(deferred.orgId, item.orgId), eq(deferred.id, item.id)))
@@ -256,23 +244,20 @@ export function workDeferralChangedAt(
 
 /** Undated legacy deferrals hold selection and start even on a fresh dispatcher. */
 export function workUndatedDeferralWait(db: DbQueryClient) {
-	const item = coreTable(db, d1WorkItems);
+	const item = workItems;
 	const metadata = sql`deferred_attempt.metadata`;
-	const reason = jsonRead(db, metadata, ["laneResult", "reason"]);
-	const trimmedReason =
-		coreStore(db) === "postgres"
-			? sql`regexp_replace(${reason}, '[[:space:]]', '', 'g')`
-			: sql`trim(${reason}, char(9,10,11,12,13,32))`;
+	const reason = jsonRead(metadata, ["laneResult", "reason"]);
+	const trimmedReason = sql`regexp_replace(${reason}, '[[:space:]]', '', 'g')`;
 	return sql<string | null>`${sql`(
 		SELECT CASE
 			WHEN deferred_attempt.outcome = 'cancelled'
 				AND deferred_attempt.finished_at IS NOT NULL
 				AND deferred_admission.work_item_version = ${item.version}
-				AND ${jsonRead(db, metadata, ["laneResult", "outcome"])} = 'deferred'
-				AND ${jsonType(db, metadata, ["laneResult", "reason"])} = 'string'
+				AND ${jsonRead(metadata, ["laneResult", "outcome"])} = 'deferred'
+				AND ${jsonType(metadata, ["laneResult", "reason"])} = 'string'
 				AND ${trimmedReason} <> ''
-				AND coalesce(${jsonType(db, metadata, ["laneResult", "notBefore"])}, '') <> 'string'
-				AND coalesce(${jsonType(db, metadata, ["laneResult", "until"])}, '') <> 'string'
+				AND coalesce(${jsonType(metadata, ["laneResult", "notBefore"])}, '') <> 'string'
+				AND coalesce(${jsonType(metadata, ["laneResult", "until"])}, '') <> 'string'
 				AND coalesce(${workDeferralChangedAt(db, item)}, '') <= deferred_attempt.started_at
 			THEN ${reason}
 		END

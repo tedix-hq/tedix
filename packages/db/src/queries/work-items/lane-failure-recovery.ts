@@ -1,3 +1,12 @@
+import { jsonParameter, jsonType } from "../../core-store/pg-sql";
+import {
+	organizationMembers,
+	workAttempts,
+	workEvents,
+	workInteractions,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	and,
 	asc,
@@ -9,19 +18,9 @@ import {
 	notExists,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonType } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 import {
 	laneLatestTaskFailure,
 	laneRetryGrants,
@@ -39,14 +38,14 @@ import { LANE_ATTEMPT_GRANTED } from "./lane-verdict-hold-grants";
 const LANE_REROUTE_SOURCE = "lane-failure-reroute";
 
 function exhaustedLaneWork(db: DbQueryClient, now: string) {
-	const items = coreTable(db, d1WorkItems);
-	const live = alias(coreTable(db, d1WorkAttempts), "live");
+	const items = workItems;
+	const live = alias(workAttempts, "live");
 	return and(
 		eq(items.disposition, "accepted"),
 		eq(items.executorType, "external_agent"),
 		sql`${items.dispatchState} IS NOT NULL AND ${items.dispatchState} <> 'held'`,
 		sql`${items.riskLevel} IN ('low', 'medium')`,
-		sql`${jsonType(db, items.metadata, ["factoryCycle"])} IS NULL`,
+		sql`${jsonType(items.metadata, ["factoryCycle"])} IS NULL`,
 		sql`NOT ${workAttemptLimitAvailable(db)}`,
 		notExists(
 			db
@@ -69,11 +68,11 @@ export async function rerouteAfterFailureLimit(
 	now: string,
 	limit: number,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const events = coreTable(db, d1WorkEvents);
+	const items = workItems;
+	const attempts = workAttempts;
+	const events = workEvents;
 	const existingEvent = alias(events, "e");
-	const comments = coreTable(db, d1WorkItemComments);
+	const comments = workItemComments;
 	const rows = await db
 		.select({
 			orgId: items.orgId,
@@ -104,7 +103,7 @@ export async function rerouteAfterFailureLimit(
 							eventType: sql<string>`${LANE_ATTEMPT_GRANTED}`.as("event_type"),
 							actorType: sql<string>`'system'`.as("actor_type"),
 							actorId: sql<string>`'tedix'`.as("actor_id"),
-							payload: sql<string>`${jsonParameter(db, {
+							payload: sql<string>`${jsonParameter({
 								reason,
 								source: LANE_REROUTE_SOURCE,
 								workItemVersion: row.version,
@@ -186,7 +185,7 @@ export async function closeStaleLaneFailureDecisions(
 	now: string,
 	limit: number,
 ) {
-	const interactions = coreTable(db, d1WorkInteractions);
+	const interactions = workInteractions;
 	const stale = and(
 		eq(interactions.status, "open"),
 		staleLaneFailureDecision(db, now),
@@ -226,11 +225,11 @@ export async function askLaneFailureDecision(
 	now: string,
 	limit: number,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const interactions = coreTable(db, d1WorkInteractions);
+	const items = workItems;
+	const attempts = workAttempts;
+	const interactions = workInteractions;
 	const existing = alias(interactions, "existing");
-	const owner = alias(coreTable(db, d1OrganizationMembers), "owner");
+	const owner = alias(organizationMembers, "owner");
 	const failedAttempt = and(
 		eq(items.orgId, attempts.orgId),
 		eq(items.id, attempts.workItemId),
@@ -280,7 +279,7 @@ export async function askLaneFailureDecision(
 			row.summary?.trim().slice(0, 4000) || "No failure summary was recorded.";
 		const subject = `Allow one more run of “${row.title}”`.slice(0, 300);
 		const prompt = `This Work reached its run failure limit. Last failure: ${lastFailure}`;
-		const metadata = jsonParameter(db, {
+		const metadata = jsonParameter({
 			source: LANE_FAILURE_DECISION_SOURCE,
 			decisionCard: { kind: "decision" },
 			laneRetry: {

@@ -1,3 +1,18 @@
+import {
+	anyIds,
+	booleanValue,
+	jsonParameter,
+	jsonRead,
+	jsonWrite,
+} from "../../core-store/pg-sql";
+import {
+	organizations,
+	workEvents,
+	workInteractionCardRevisions,
+	workInteractionResponses,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { recordPersistedCardCreationEdges } from "../decision-graph-writers/card-creation";
 import { recordPersistedCardResolutionEdges } from "../decision-graph-writers/card-resolution";
 import {
@@ -9,23 +24,6 @@ import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { batchNonEmpty } from "../../utils/batch";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	booleanValue,
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonWrite,
-} from "../../core-store/dialect";
-import { organizations as organizationsTable } from "../../schema/organizations";
-import { workEvents as workEventsTable } from "../../schema/work-events";
-import { workItems as workItemsTable } from "../../schema/work-items";
-import {
-	workInteractions as interactionsTable,
-	workInteractionResponses as responsesTable,
-	workInteractionCardRevisions,
-} from "../../schema/work-interactions";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import {
 	buildCardRevisionLearningStatement,
@@ -35,7 +33,7 @@ import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** A JSON parameter, or SQL NULL; INSERT ... SELECT casts it to the target column. */
 function jsonOrNull(db: object, value: unknown): SQL {
-	return value == null ? sql`${null}` : jsonParameter(db, value);
+	return value == null ? sql`${null}` : jsonParameter(value);
 }
 
 export async function listOutbound(
@@ -44,7 +42,6 @@ export async function listOutbound(
 	projectId: string | undefined,
 	limit: number,
 ) {
-	const workItems = coreTable(db, workItemsTable);
 	const rows = await db
 		.select({
 			id: workItems.id,
@@ -116,26 +113,21 @@ export async function saveOutbound(
 	const nextVersion = p.expectedVersion + 1;
 	if (containsCardSecret([p.state.draft, p.response, p.revisionFeedback]))
 		throw new CardRevisionSecretError();
-	const workItems = coreTable(db, workItemsTable);
-	const workEvents = coreTable(db, workEventsTable);
-	const workInteractions = coreTable(db, interactionsTable);
-	const workInteractionResponses = coreTable(db, responsesTable);
-	const revisions = coreTable(db, workInteractionCardRevisions);
+	const revisions = workInteractionCardRevisions;
 	const transitionId = crypto.randomUUID();
 	const finishingSend = ["sent", "send_unknown", "send_not_started"].includes(
 		p.action,
 	);
-	const changed = sql`EXISTS (SELECT 1 FROM work_items WHERE org_id=${p.orgId} AND id=${p.workItemId} AND version=${nextVersion} AND ${jsonRead(db, sql`metadata`, ["outboundTransitionId"])}=${transitionId})`;
+	const changed = sql`EXISTS (SELECT 1 FROM work_items WHERE org_id=${p.orgId} AND id=${p.workItemId} AND version=${nextVersion} AND ${jsonRead(sql`metadata`, ["outboundTransitionId"])}=${transitionId})`;
 	const changeRequest = (column: string, kind: "text" | "json" = "text") =>
-		sql`(SELECT ${column === "id" ? sql`id` : jsonRead(db, sql`metadata`, [column], kind)} FROM work_interaction_responses WHERE org_id=${p.orgId} AND interaction_id=${p.state.interactionId} AND ${jsonRead(db, sql`metadata`, ["cardAction"])}='ask_changes' ORDER BY resolved_request_version DESC,responded_at DESC,id DESC LIMIT 1)`;
+		sql`(SELECT ${column === "id" ? sql`id` : jsonRead(sql`metadata`, [column], kind)} FROM work_interaction_responses WHERE org_id=${p.orgId} AND interaction_id=${p.state.interactionId} AND ${jsonRead(sql`metadata`, ["cardAction"])}='ask_changes' ORDER BY resolved_request_version DESC,responded_at DESC,id DESC LIMIT 1)`;
 	const statements: BatchItem<"sqlite">[] = [
 		db
 			.update(workItems)
 			.set({
 				workKind: "outbound",
 				metadata: jsonWrite(
-					db,
-					jsonWrite(db, workItems.metadata, ["outbound"], p.state),
+					jsonWrite(workItems.metadata, ["outbound"], p.state),
 					["outboundTransitionId"],
 					transitionId,
 				),
@@ -153,7 +145,7 @@ export async function saveOutbound(
 						? sql`${p.state.stageExpiresAt}>${p.now}`
 						: undefined,
 					finishingSend
-						? sql`${jsonRead(db, workItems.metadata, ["outbound", "status"])}='sending'`
+						? sql`${jsonRead(workItems.metadata, ["outbound", "status"])}='sending'`
 						: p.createInteraction
 							? undefined
 							: sql`EXISTS (SELECT 1 FROM work_interactions q WHERE q.org_id=${p.orgId} AND q.id=${p.state.interactionId} AND q.work_item_id=${p.workItemId} AND q.target_type='user' AND q.target_id=${p.state.ownerUserId} AND q.kind IN ('question','input') AND q.status='open' AND (q.expires_at IS NULL OR q.expires_at>${p.now}))`,
@@ -173,7 +165,7 @@ export async function saveOutbound(
 						"actor_session_id",
 					),
 					payload:
-						sql`${jsonParameter(db, { action: p.action, draftRevision: p.state.draftRevision, connectionInstanceId: p.state.connectionInstanceId, providerReceipt: p.state.providerReceipt })}`.as(
+						sql`${jsonParameter({ action: p.action, draftRevision: p.state.draftRevision, connectionInstanceId: p.state.connectionInstanceId, providerReceipt: p.state.providerReceipt })}`.as(
 							"payload",
 						),
 					occurredAt: sql<string>`${p.now}`.as("occurred_at"),
@@ -225,7 +217,7 @@ export async function saveOutbound(
 							"expires_at",
 						),
 						metadata:
-							sql`${jsonParameter(db, { schema: OUTBOUND_SCHEMA, outboundWorkItemId: p.workItemId, decisionClass: p.state.draft.topic, channel: p.state.draft.channel, personId: p.state.draft.recipient, proposerTediId: p.state.reviewerTediId })}`.as(
+							sql`${jsonParameter({ schema: OUTBOUND_SCHEMA, outboundWorkItemId: p.workItemId, decisionClass: p.state.draft.topic, channel: p.state.draft.channel, personId: p.state.draft.recipient, proposerTediId: p.state.reviewerTediId })}`.as(
 								"metadata",
 							),
 					})
@@ -269,12 +261,12 @@ export async function saveOutbound(
 							),
 						body: sql<string>`${response.body}`.as("body"),
 						resolvesRequest:
-							sql<boolean>`${booleanValue(db, response.resolves)}`.as(
+							sql<boolean>`${booleanValue(response.resolves)}`.as(
 								"resolves_request",
 							),
 						respondedAt: sql<string>`${p.now}`.as("responded_at"),
 						metadata:
-							sql`${jsonParameter(db, { schema: OUTBOUND_SCHEMA, action: p.action, ...(p.action === "feedback" ? { cardAction: "ask_changes", instruction: response.feedback, anchors: response.anchors ?? [], chips: response.chips ?? [], fromRevision: response.fromRevision ?? p.state.draftRevision } : {}), before: response.before, after: response.body, feedback: response.feedback ?? null, draftRevision: p.state.draftRevision, source: "os-outbound" })}`.as(
+							sql`${jsonParameter({ schema: OUTBOUND_SCHEMA, action: p.action, ...(p.action === "feedback" ? { cardAction: "ask_changes", instruction: response.feedback, anchors: response.anchors ?? [], chips: response.chips ?? [], fromRevision: response.fromRevision ?? p.state.draftRevision } : {}), before: response.before, after: response.body, feedback: response.feedback ?? null, draftRevision: p.state.draftRevision, source: "os-outbound" })}`.as(
 								"metadata",
 							),
 					})
@@ -369,7 +361,6 @@ export async function outboundApprovalHistory(
 	orgId: string,
 	ownerUserId: string,
 ) {
-	const workInteractionResponses = coreTable(db, responsesTable);
 	const rows = await db
 		.select({
 			id: workInteractionResponses.id,
@@ -384,8 +375,8 @@ export async function outboundApprovalHistory(
 				eq(workInteractionResponses.orgId, orgId),
 				eq(workInteractionResponses.responderType, "user"),
 				eq(workInteractionResponses.responderId, ownerUserId),
-				sql`${jsonRead(db, workInteractionResponses.metadata, ["schema"])}=${OUTBOUND_SCHEMA}`,
-				sql`${jsonRead(db, workInteractionResponses.metadata, ["action"])} IN ('approve_manual','approve_send')`,
+				sql`${jsonRead(workInteractionResponses.metadata, ["schema"])}=${OUTBOUND_SCHEMA}`,
+				sql`${jsonRead(workInteractionResponses.metadata, ["action"])} IN ('approve_manual','approve_send')`,
 			),
 		)
 		.orderBy(desc(workInteractionResponses.respondedAt))
@@ -399,12 +390,10 @@ export async function sweepStuckOutboundReviews(
 	db: DbQueryClient,
 	p: { now: string; limit: number; scope?: { orgId: string; ids: string[] } },
 ) {
-	const workItems = coreTable(db, workItemsTable);
-	const organizations = coreTable(db, organizationsTable);
 	const outbound = (field: string) =>
-		jsonRead(db, workItems.metadata, ["outbound", field]);
+		jsonRead(workItems.metadata, ["outbound", field]);
 	const requestedAt = sql`coalesce(${outbound("reviewRequestedAt")}, (SELECT max(occurred_at) FROM work_events e WHERE e.org_id=${workItems.orgId} AND e.work_item_id=${workItems.id} AND e.event_type='outbound.action'), ${workItems.updatedAt}, ${workItems.createdAt})`;
-	const timeoutMinutes = sql`coalesce(${jsonRead(db, organizations.metadata, ["outboundReview", "reviewTimeoutMinutes"], "number")}, 30)`;
+	const timeoutMinutes = sql`coalesce(${jsonRead(organizations.metadata, ["outboundReview", "reviewTimeoutMinutes"], "number")}, 30)`;
 	const rows = await db
 		.select({
 			orgId: workItems.orgId,
@@ -419,15 +408,13 @@ export async function sweepStuckOutboundReviews(
 				p.scope
 					? and(
 							eq(workItems.orgId, p.scope.orgId),
-							anyIds(db, workItems.id, p.scope.ids),
+							anyIds(workItems.id, p.scope.ids),
 						)
 					: undefined,
 				eq(workItems.workKind, "outbound"),
 				sql`${workItems.disposition} NOT IN ('completed','cancelled')`,
 				sql`${outbound("status")} IN ('reviewing','feedback')`,
-				coreStore(db) === "postgres"
-					? sql`(${requestedAt})::timestamp + (${timeoutMinutes}) * interval '1 minute' <= (${p.now})::timestamp`
-					: sql`julianday(${requestedAt}) + ${timeoutMinutes} / 1440.0 <= julianday(${p.now})`,
+				sql`(${requestedAt})::timestamp + (${timeoutMinutes}) * interval '1 minute' <= (${p.now})::timestamp`,
 				sql`EXISTS (SELECT 1 FROM work_interactions q WHERE q.org_id=${workItems.orgId} AND q.work_item_id=${workItems.id} AND q.id=${outbound("interactionId")} AND q.target_type='user' AND q.target_id=${outbound("ownerUserId")} AND q.kind IN ('question','input') AND q.status='open' AND (q.expires_at IS NULL OR q.expires_at>${p.now}))`,
 			),
 		)

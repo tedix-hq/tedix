@@ -1,3 +1,9 @@
+import { alias } from "drizzle-orm/pg-core";
+import {
+	osGadgetExecutions,
+	osWorkspaceProjects,
+	workAgentSessions,
+} from "../../schema-pg/core";
 import {
 	and,
 	desc,
@@ -9,22 +15,10 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
-import {
-	type AnySQLiteColumn,
-	type SQLiteTable,
-} from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { type AnyPgColumn, type PgTable } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	anyOsGadgetExecution,
-	osGadgetExecutions as d1OsGadgetExecutions,
-} from "../../schema/os-gadget-executions";
-import { osWorkspaceProjects as d1OsWorkspaceProjects } from "../../schema/os-workspaces";
-import {
-	anyWorkAgentSessionReport,
-	workAgentSessions as d1WorkAgentSessions,
-} from "../../schema/work-agent-sessions";
+import { anyOsGadgetExecution } from "../../schema/os-gadget-executions";
+import { anyWorkAgentSessionReport } from "../../schema/work-agent-sessions";
 import { readContinuityScopeSlicePostgres } from "./continuity-slice-postgres";
 import {
 	continuityPgTime,
@@ -37,7 +31,6 @@ import {
 	type ContinuityScope,
 	type ContinuityScopeSlice,
 	type ContinuitySliceParams,
-	stallAlias,
 } from "./stall-recovery";
 
 /**
@@ -72,110 +65,16 @@ export function readContinuityScopeSlice(
 		recoveryOnly = false,
 	}: ContinuitySliceParams,
 ): Promise<ContinuityScopeSlice[]> {
-	if (coreStore(db) === "postgres")
-		return readContinuityScopeSlicePostgres(db, {
-			after,
-			orgId,
-			environment,
-			scopeLimit,
-			only,
-			workAfter,
-			workLimit,
-			recoveryOnly,
-		});
-	const onlyProject = only?.startsWith("project:") ? only.slice(8) : undefined;
-	const onlyObjective = only?.startsWith("objective:")
-		? only.slice(10)
-		: undefined;
-	const pastWorkAfter = (column: string) =>
-		workAfter === null
-			? sql``
-			: sql`AND ${sql.identifier(column)}.rowid > ${workAfter}`;
-	return db.all<ContinuityScopeSlice>(sql`
- WITH project_page AS MATERIALIZED (
- SELECT 'project:' || p.id AS key, p.id, p.org_id AS orgId, 'project' AS kind, p.name,
- CASE WHEN json_type(p.metadata, '$.continuity') = 'object' THEN json_extract(p.metadata, '$.continuity') END AS policy, p.created_at AS createdAt,
- coalesce(p.lead_tedi_id, o.tedi_id) AS owner, p.objective_id AS objectiveId
- FROM projects p LEFT JOIN tedi_objectives o ON o.id = p.objective_id AND o.org_id = p.org_id AND o.status = 'active'
-  WHERE p.status = 'active'
-  ${
-		recoveryOnly
-			? sql`AND (json_type(p.metadata, '$.continuity') = 'object' OR EXISTS (
-  SELECT 1 FROM work_items w WHERE w.org_id = p.org_id AND w.project_id = p.id AND w.disposition IN ('proposed','accepted')
-  ))`
-			: sql``
-	}
- AND p.id > ${after.startsWith("project:") ? after.slice(8) : ""}
- ${after && !after.startsWith("project:") && after > "project:" ? sql`AND p.id < ${""}` : sql``}
- ${only === undefined ? sql`` : onlyProject === undefined ? sql`AND p.id < ${""}` : sql`AND p.id = ${onlyProject}`}
- ${orgId !== undefined ? sql`AND p.org_id = ${orgId}` : sql``}
- ORDER BY p.id LIMIT ${scopeLimit}
- ), objective_page AS MATERIALIZED (
- SELECT 'objective:' || o.id, o.id, o.org_id, 'objective', o.title,
- CASE WHEN json_type(o.gate_config, '$.continuity') = 'object' THEN json_extract(o.gate_config, '$.continuity') END, o.created_at,
- o.tedi_id, o.id
-  FROM tedi_objectives o WHERE o.status = 'active'
-  ${
-		recoveryOnly
-			? sql`AND (json_type(o.gate_config, '$.continuity') = 'object' OR EXISTS (
-  SELECT 1 FROM work_items w WHERE w.org_id = o.org_id AND w.objective_id = o.id AND w.disposition IN ('proposed','accepted')
-  ))`
-			: sql``
-	}
- AND o.id > ${after.startsWith("objective:") ? after.slice(10) : ""}
- ${after && !after.startsWith("objective:") && after > "objective:" ? sql`AND o.id < ${""}` : sql``}
- ${only === undefined ? sql`` : onlyObjective === undefined ? sql`AND o.id < ${""}` : sql`AND o.id = ${onlyObjective}`}
- ${orgId !== undefined ? sql`AND o.org_id = ${orgId}` : sql``}
- AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.org_id = o.org_id AND p.objective_id = o.id AND p.status = 'active')
- ORDER BY o.id LIMIT ${scopeLimit}
- ), scopes AS (
- SELECT * FROM project_page UNION ALL SELECT * FROM objective_page
- ), scope_page AS MATERIALIZED (
- SELECT * FROM scopes ORDER BY key LIMIT ${scopeLimit}
- ), page AS MATERIALIZED (
- SELECT s.*, CASE s.kind
- WHEN 'project' THEN (SELECT x.rowid FROM work_items x INDEXED BY idx_work_items_project
- WHERE x.project_id = s.id ${pastWorkAfter("x")} ORDER BY x.rowid LIMIT 1 OFFSET ${workLimit - 1})
- ELSE (SELECT x.rowid FROM work_items x INDEXED BY idx_work_items_org_objective
- WHERE x.org_id = s.orgId AND x.objective_id = s.id ${pastWorkAfter("x")} ORDER BY x.rowid LIMIT 1 OFFSET ${workLimit - 1})
- END AS workEnd
- FROM scope_page s
- ), scope_work AS MATERIALIZED (
- SELECT s.key, w.id AS workItemId, w.org_id AS orgId, w.disposition
- FROM page s CROSS JOIN work_items w INDEXED BY idx_work_items_project
- ON w.project_id = s.id ${pastWorkAfter("w")} AND w.rowid <= coalesce(s.workEnd, 9223372036854775807) AND w.org_id = s.orgId
- WHERE s.kind = 'project'
- UNION ALL
- SELECT s.key, w.id, w.org_id, w.disposition
- FROM page s CROSS JOIN work_items w INDEXED BY idx_work_items_org_objective
- ON w.org_id = s.orgId AND w.objective_id = s.id ${pastWorkAfter("w")} AND w.rowid <= coalesce(s.workEnd, 9223372036854775807)
- WHERE s.kind = 'objective'
- ), work_counts AS (
- SELECT key, sum(disposition IN ('proposed','accepted')) AS pendingCount FROM scope_work GROUP BY key
- ), attempt_activity AS MATERIALIZED (
- SELECT w.key, max(julianday(coalesce(a.finished_at, a.heartbeat_at, a.started_at))) AS activity,
- sum(a.outcome = 'failed' AND w.disposition NOT IN ('completed','cancelled')) AS failedCount
- FROM scope_work w CROSS JOIN work_attempts a INDEXED BY uniq_work_attempt_number ON a.work_item_id = w.workItemId AND a.org_id = w.orgId GROUP BY w.key
- ), activity AS (
- SELECT key, activity FROM attempt_activity
- UNION ALL
- SELECT w.key, max(julianday(CASE WHEN r.status IN ('completed','failed','canceled') THEN coalesce(r.completed_at, r.started_at) ELSE coalesce(r.last_reconciled_at, r.started_at) END))
- FROM scope_work w CROSS JOIN skill_runs r ON r.work_item_id = w.workItemId AND r.organization_id = w.orgId
- WHERE r.runtime_environment = ${environment} GROUP BY w.key
- ), latest_activity AS (
- SELECT key, max(activity) AS activity FROM activity GROUP BY key
- )
- SELECT s.key, s.id, s.orgId, s.kind, s.name, s.policy, strftime('%Y-%m-%dT%H:%M:%fZ', s.createdAt) AS createdAt,
- coalesce(t.id, c.id) AS tediId, coalesce(t.slug, c.slug) AS slug, (t.id IS NOT NULL) AS hasOwner,
- strftime('%Y-%m-%dT%H:%M:%fZ', max(julianday(s.createdAt), coalesce(l.activity, julianday(s.createdAt)))) AS lastActivityAt,
- coalesce(w.pendingCount, 0) AS pendingCount, coalesce(a.failedCount, 0) AS failedCount, s.workEnd, s.objectiveId
- FROM page s LEFT JOIN tedis t ON t.id = s.owner AND t.organization_id = s.orgId AND t.status = 'active'
- LEFT JOIN tedis c ON c.id = json_extract(s.policy, '$.coordinatorTediId') AND c.organization_id = s.orgId AND c.status = 'active'
- LEFT JOIN latest_activity l ON l.key = s.key
- LEFT JOIN work_counts w ON w.key = s.key
- LEFT JOIN attempt_activity a ON a.key = s.key
- ORDER BY s.key
- `);
+	return readContinuityScopeSlicePostgres(db, {
+		after,
+		orgId,
+		environment,
+		scopeLimit,
+		only,
+		workAfter,
+		workLimit,
+		recoveryOnly,
+	});
 }
 
 /** Latest activity that does not hang off Work Items, in the inventory's timestamp text. */
@@ -217,7 +116,7 @@ export const historyOwner = (orgId: string, id: string) =>
  */
 function latestInIndex<
 	Column extends string,
-	Table extends Record<Column, AnySQLiteColumn> & SQLiteTable,
+	Table extends Record<Column, AnyPgColumn> & PgTable,
 >(
 	db: DbQueryClient,
 	table: Table,
@@ -228,17 +127,12 @@ function latestInIndex<
 	scope: (table: Table) => SQL | undefined,
 ): SQL {
 	// The aliases differ from `table` in name only.
-	const rows = stallAlias(db, table, name) as unknown as Table;
-	const top = stallAlias(db, table, `${name}_top`) as unknown as Table;
+	const rows = alias(table, name) as unknown as Table;
+	const top = alias(table, `${name}_top`) as unknown as Table;
 	const lastDay = db
 		.select({ day: sql`substr(${top[column]}, 1, 10)`.as("day") })
-		.from(top as SQLiteTable)
-		.where(
-			and(
-				scope(top),
-				coreStore(db) === "d1" ? indexed : isNotNull(top[column]),
-			),
-		)
+		.from(top as PgTable)
+		.where(and(scope(top), isNotNull(top[column])))
 		.orderBy(desc(top[column]))
 		.limit(1);
 	// Aggregating the whole last day can still read hundreds of thousands of
@@ -248,22 +142,18 @@ function latestInIndex<
 	const latest = (start: string, end: string) =>
 		db
 			.select({ value: rows[column] })
-			.from(rows as SQLiteTable)
+			.from(rows as PgTable)
 			.where(
 				and(
 					scope(rows),
-					coreStore(db) === "d1" ? indexed : undefined,
+					undefined,
 					gte(rows[column], sql`(${lastDay}) || ${start}`),
 					lt(rows[column], sql`(${lastDay}) || ${end}`),
 				),
 			)
 			.orderBy(desc(rows[column]))
 			.limit(1);
-	return coreStore(db) === "d1"
-		? sql`(SELECT max(julianday(value)) FROM (
-  SELECT (${latest("T", "U")}) AS value UNION ALL SELECT (${latest(" ", "!")}) AS value
- ))`
-		: sql`(SELECT max(${continuityPgTime(sql`value`)}) FROM (
+	return sql`(SELECT max(${continuityPgTime(sql`value`)}) FROM (
   SELECT (${latest("T00:", "T24:")}) AS value UNION ALL SELECT (${latest(" 00:", " 24:")}) AS value
  ) history_times)`;
 }
@@ -285,9 +175,6 @@ export function readContinuityHistory(
 	environment: string,
 	seenWorkspaces: ContinuityHistorySeen,
 ): Promise<ContinuityHistoryRow[]> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
-	const workAgentSessions = coreTable(db, d1WorkAgentSessions);
 	const page = JSON.stringify(
 		scopes.map((scope) => [
 			scope.key,
@@ -297,26 +184,17 @@ export function readContinuityHistory(
 			scope.objectiveId,
 		]),
 	);
-	const scopePage = () =>
-		coreStore(db) === "d1"
-			? sql`json_each(${page}) AS s`
-			: sql`jsonb_array_elements(${page}::text::jsonb) AS s`;
-	const key = sql<string>`${coreStore(db) === "d1" ? sql`json_extract(s.value, '$[0]')` : sql`s.value ->> 0`}`;
-	const orgId = sql<string>`${coreStore(db) === "d1" ? sql`json_extract(s.value, '$[1]')` : sql`s.value ->> 1`}`;
-	const isProject = sql`${coreStore(db) === "d1" ? sql`json_extract(s.value, '$[2]')` : sql`s.value ->> 2`} = 'project'`;
-	const id = sql<string>`${coreStore(db) === "d1" ? sql`json_extract(s.value, '$[3]')` : sql`s.value ->> 3`}`;
+	const scopePage = () => sql`jsonb_array_elements(${page}::text::jsonb) AS s`;
+	const key = sql<string>`${sql`s.value ->> 0`}`;
+	const orgId = sql<string>`${sql`s.value ->> 1`}`;
+	const isProject = sql`${sql`s.value ->> 2`} = 'project'`;
+	const id = sql<string>`${sql`s.value ->> 3`}`;
 	const unseen = (owners: ContinuityHistorySeen, org: SQL, owner: SQL) =>
-		coreStore(db) === "d1"
-			? sql`NOT EXISTS (SELECT 1 FROM json_each(${`[${[...owners.keys()].join(",")}]`}) AS v
- WHERE json_extract(v.value, '$[0]') = ${org} AND json_extract(v.value, '$[1]') = ${owner})`
-			: sql`NOT EXISTS (SELECT 1 FROM jsonb_array_elements(${`[${[...owners.keys()].join(",")}]`}::text::jsonb) AS v WHERE v.value ->> 0 = ${org} AND v.value ->> 1 = ${owner})`;
+		sql`NOT EXISTS (SELECT 1 FROM jsonb_array_elements(${`[${[...owners.keys()].join(",")}]`}::text::jsonb) AS v WHERE v.value ->> 0 = ${org} AND v.value ->> 1 = ${owner})`;
 	const none = () => sql<string | null>`NULL`;
-	const timestamp = (julian: SQL) =>
-		coreStore(db) === "d1"
-			? sql<string | null>`strftime('%Y-%m-%dT%H:%M:%fZ', ${julian})`
-			: continuityPgTimestamp(julian);
+	const timestamp = (julian: SQL) => continuityPgTimestamp(julian);
 
-	const p = stallAlias(db, osWorkspaceProjects, "p");
+	const p = alias(osWorkspaceProjects, "p");
 	const linked = and(
 		isProject,
 		eq(p.organizationId, orgId),
@@ -481,36 +359,34 @@ export async function listContinuityScopes(
 			if (!workspaceActivity.has(owner)) workspaceActivity.set(owner, null);
 			note(key, workspaceActivity.get(owner)!);
 		}
-		if (coreStore(db) === "postgres") {
-			const byKey = new Map(slices.map((scope) => [scope.key, scope]));
-			let pending = slices.filter((scope) => scope.workEnd !== null);
-			while (pending.length) {
-				const more = await readContinuityScopeSlicePostgres(db, {
-					after: "",
-					orgId,
-					environment,
-					scopeLimit: pending.length,
-					workAfter: null,
-					workLimit: Math.floor(
-						CONTINUITY_WORK_ITEMS_PER_STATEMENT / pending.length,
-					),
-					continuations: pending,
-				});
-				const active = new Set(more.map((scope) => scope.key));
-				for (const scope of pending)
-					if (!active.has(scope.key)) byKey.get(scope.key)!.workEnd = null;
-				for (const next of more) {
-					const scope = byKey.get(next.key)!;
-					scope.pendingCount += next.pendingCount;
-					scope.failedCount += next.failedCount;
-					scope.lastActivityAt = laterActivity(
-						scope.lastActivityAt,
-						next.lastActivityAt,
-					)!;
-					scope.workEnd = next.workEnd;
-				}
-				pending = more.filter((scope) => scope.workEnd !== null);
+		const byKey = new Map(slices.map((scope) => [scope.key, scope]));
+		let pending = slices.filter((scope) => scope.workEnd !== null);
+		while (pending.length) {
+			const more = await readContinuityScopeSlicePostgres(db, {
+				after: "",
+				orgId,
+				environment,
+				scopeLimit: pending.length,
+				workAfter: null,
+				workLimit: Math.floor(
+					CONTINUITY_WORK_ITEMS_PER_STATEMENT / pending.length,
+				),
+				continuations: pending,
+			});
+			const active = new Set(more.map((scope) => scope.key));
+			for (const scope of pending)
+				if (!active.has(scope.key)) byKey.get(scope.key)!.workEnd = null;
+			for (const next of more) {
+				const scope = byKey.get(next.key)!;
+				scope.pendingCount += next.pendingCount;
+				scope.failedCount += next.failedCount;
+				scope.lastActivityAt = laterActivity(
+					scope.lastActivityAt,
+					next.lastActivityAt,
+				)!;
+				scope.workEnd = next.workEnd;
 			}
+			pending = more.filter((scope) => scope.workEnd !== null);
 		}
 		for (const { workEnd, objectiveId: _objectiveId, ...scope } of slices) {
 			for (const activity of history.get(scope.key) ?? [])

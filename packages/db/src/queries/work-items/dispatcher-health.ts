@@ -1,3 +1,14 @@
+import { booleanValue, jsonRead } from "../../core-store/pg-sql";
+import {
+	kernelRequests,
+	organizationMembers,
+	organizations,
+	platformCronCheckpoints,
+	policyPacks,
+	workAttempts,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 /**
  * Alarm facts about Work waiting while admissions or request-tracker activity
  * have gone quiet.
@@ -25,22 +36,7 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonRead,
-	sqliteIndexHint,
-} from "../../core-store/dialect";
-import { policyPacks } from "../../schema/control-plane";
-import { kernelRequests } from "../../schema/kernel-requests";
-import { organizationMembers } from "../../schema/organization-members";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
-import { workInteractions } from "../../schema/work-interactions";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
 import { DISPATCHER_HEALTH_SCHEMA } from "./dispatcher-health-settings";
 
@@ -49,18 +45,17 @@ import { DISPATCHER_HEALTH_SCHEMA } from "./dispatcher-health-settings";
  * Only these organizations run the dispatcher, so only they can stall.
  */
 function trackerEnabled(db: DbQueryClient, orgId: SQLWrapper): SQL {
-	const p = alias(coreTable(db, policyPacks), "p");
+	const p = alias(policyPacks, "p");
 	const enabled = jsonRead(
-		db,
 		p.definition,
 		["kernelRequestCoordinator", "enabled"],
 		"boolean",
 	);
 	// SQLite: `+status` keeps the planner on the (organization_id, version) seek.
-	const active = sql`${sqliteIndexHint(db, p.status)} = 'active'`;
+	const active = sql`${p.status} = 'active'`;
 	return sql`coalesce(${db
 		.select({
-			enabled: sql`CASE WHEN ${enabled} = ${booleanValue(db, true)} THEN 1 ELSE 0 END`,
+			enabled: sql`CASE WHEN ${enabled} = ${booleanValue(true)} THEN 1 ELSE 0 END`,
 		})
 		.from(p)
 		.where(and(eq(p.organizationId, orgId), active))
@@ -69,7 +64,7 @@ function trackerEnabled(db: DbQueryClient, orgId: SQLWrapper): SQL {
 }
 
 function lastAdmission(db: DbQueryClient, orgId: SQLWrapper): SQL {
-	const a = alias(coreTable(db, workAttempts), "a");
+	const a = alias(workAttempts, "a");
 	return sql`${db
 		.select({ startedAt: a.startedAt })
 		.from(a)
@@ -79,7 +74,7 @@ function lastAdmission(db: DbQueryClient, orgId: SQLWrapper): SQL {
 }
 
 function lastTrackerAction(db: DbQueryClient, orgId: SQLWrapper): SQL {
-	const k = alias(coreTable(db, kernelRequests), "k");
+	const k = alias(kernelRequests, "k");
 	return sql`${db
 		.select({ updatedAt: k.updatedAt })
 		.from(k)
@@ -102,7 +97,7 @@ export async function readDispatcherActivity(
 ): Promise<DispatcherActivity> {
 	if (orgIds?.length === 0)
 		return { lastAdmissionAt: null, lastTrackerActionAt: null };
-	const o = alias(coreTable(db, d1Organizations), "o");
+	const o = alias(organizations, "o");
 	const [row] = await db
 		.select({
 			last_admission_at: sql<string | null>`max(${lastAdmission(db, o.id)})`.as(
@@ -167,14 +162,12 @@ type OrgRow = {
 };
 
 function workAlias(db: DbQueryClient) {
-	return alias(coreTable(db, workItems), "w");
+	return alias(workItems, "w");
 }
 
 /** ISO-8601 UTC text for the statement's clock, as stored timestamps are written. */
 function nowIso(db: DbQueryClient): SQL {
-	return coreStore(db) === "postgres"
-		? sql`to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
-		: sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+	return sql`to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 }
 
 function dispatchable(
@@ -183,7 +176,7 @@ function dispatchable(
 	orgId: SQLWrapper,
 	now = nowIso(db),
 ): SQL | undefined {
-	const x = alias(coreTable(db, workAttempts), "x");
+	const x = alias(workAttempts, "x");
 	return and(
 		eq(w.orgId, orgId),
 		eq(w.disposition, "accepted"),
@@ -241,14 +234,14 @@ export async function listDispatcherHealthOrgs(
 	if (orgIds?.length === 0) return [];
 	// The alarm addresses its item to a user; target_type keeps this on an index.
 	const w = workAlias(db);
-	const h = alias(coreTable(db, workInteractions), "h");
+	const h = alias(workInteractions, "h");
 	const alertOf = (orgId: SQLWrapper) =>
 		and(
 			eq(h.orgId, orgId),
 			eq(h.targetType, "user"),
-			sql`${jsonRead(db, h.metadata, ["schema"])} = ${DISPATCHER_HEALTH_SCHEMA}`,
+			sql`${jsonRead(h.metadata, ["schema"])} = ${DISPATCHER_HEALTH_SCHEMA}`,
 		);
-	const o = alias(coreTable(db, d1Organizations), "o");
+	const o = alias(organizations, "o");
 	const c = db.$with("c").as(
 		db
 			.select({
@@ -281,10 +274,10 @@ export async function listDispatcherHealthOrgs(
 			.from(c)
 			.where(or(eq(c.trackerEnabled, 1), isNotNull(c.alertId))),
 	);
-	const m = alias(coreTable(db, organizationMembers), "m");
-	const a = alias(coreTable(db, workInteractions), "a");
+	const m = alias(organizationMembers, "m");
+	const a = alias(workInteractions, "a");
 	const setting = (name: string, kind?: "number") =>
-		jsonRead(db, t.orgMetadata, ["dispatcherHealth", name], kind);
+		jsonRead(t.orgMetadata, ["dispatcherHealth", name], kind);
 	const rows: OrgRow[] = await db
 		.with(c, t)
 		.select({
@@ -391,7 +384,6 @@ export async function readDispatcherHealthPage(
 	environment: string,
 	scheduledTime: number,
 ) {
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	const w = workAlias(db);
 	const scheduleId = `dispatcher-health:${environment}`;
 	const [checkpoint] = await db
@@ -412,8 +404,8 @@ export async function readDispatcherHealthPage(
 			next: null,
 			scheduleId,
 		};
-	const o = alias(coreTable(db, d1Organizations), "o");
-	const alert = alias(coreTable(db, workInteractions), "active_alert");
+	const o = alias(organizations, "o");
+	const alert = alias(workInteractions, "active_alert");
 	const candidates = await db
 		.select({ id: o.id })
 		.from(o)
@@ -436,7 +428,7 @@ export async function readDispatcherHealthPage(
 									eq(alert.orgId, o.id),
 									eq(alert.targetType, "user"),
 									eq(alert.status, "open"),
-									sql`${jsonRead(db, alert.metadata, ["schema"])} = ${DISPATCHER_HEALTH_SCHEMA}`,
+									sql`${jsonRead(alert.metadata, ["schema"])} = ${DISPATCHER_HEALTH_SCHEMA}`,
 								),
 							),
 					),
@@ -523,9 +515,8 @@ export async function advanceDispatcherHealthPage(
 	},
 ) {
 	if (page.next === null) return;
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	// Epoch milliseconds exceed a Postgres integer.
-	const integer = coreStore(db) === "postgres" ? sql`bigint` : sql`integer`;
+	const integer = sql`bigint`;
 	await db.batch([
 		db
 			.insert(platformCronCheckpoints)

@@ -1,3 +1,15 @@
+import {
+	dispatcherHealthReports,
+	projects,
+	tediObjectives,
+	workAttempts,
+	workEvents,
+	workInteractions,
+	workItemComments,
+	workItemRelations,
+	workItems,
+	workResourceReservations,
+} from "../../schema-pg/core";
 /**
  * One read of the organization's live Work for the Work Map: live items with
  * their latest event, comment and Attempt, the epics above them, child
@@ -18,21 +30,8 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { dispatcherHealthReports as d1DispatcherHealthReports } from "../../schema/dispatcher-health";
-import { projects as d1Projects } from "../../schema/projects";
-import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { workResourceReservations as d1WorkResourceReservations } from "../../schema/work-factory";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	workItemComments as d1WorkItemComments,
-	workItemRelations as d1WorkItemRelations,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 
 import { titleSubstringFilter } from "./work-item-search";
 import { workGroupFilter } from "./work-group-filter";
@@ -52,16 +51,9 @@ export async function readWorkMapSnapshot(
 		projectId?: string;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const projects = coreTable(db, d1Projects);
-	const tediObjectives = coreTable(db, d1TediObjectives);
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
-	const dispatcherHealthReports = coreTable(db, d1DispatcherHealthReports);
-	const e = alias(coreTable(db, d1WorkEvents), "e");
-	const c = alias(coreTable(db, d1WorkItemComments), "c");
-	const a = alias(coreTable(db, d1WorkAttempts), "a");
+	const e = alias(workEvents, "e");
+	const c = alias(workItemComments, "c");
+	const a = alias(workAttempts, "a");
 	const child = alias(workItems, "child");
 	const outsideExcludedProject = p.excludeProjectId
 		? or(

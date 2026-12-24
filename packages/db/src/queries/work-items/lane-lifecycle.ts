@@ -1,3 +1,13 @@
+import { anyIds, jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	externalAgentPrincipals,
+	platformCronCheckpoints,
+	tedis,
+	workAttempts,
+	workEvents,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { advancePlatformCronCheckpoint } from "../platform-cron-executions/checkpoints";
 import {
 	and,
@@ -10,20 +20,6 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonParameter,
-	jsonRead,
-} from "../../core-store/dialect";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
-import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import {
 	laneLatestTaskFailure,
@@ -33,15 +29,13 @@ import {
 
 /** Lane Attempts carry metadata.lane = true; SQLite reads JSON true as 1. */
 function isLane(db: object, metadata: SQLWrapper): SQL {
-	const lane = jsonRead(db, metadata, ["lane"], "boolean");
-	return coreStore(db) === "postgres" ? sql`${lane} IS TRUE` : sql`${lane} = 1`;
+	const lane = jsonRead(metadata, ["lane"], "boolean");
+	return sql`${lane} IS TRUE`;
 }
 
 /** A comparable instant: julianday on D1, epoch seconds on Postgres. */
 function instant(db: object, value: SQLWrapper | string): SQL {
-	return coreStore(db) === "postgres"
-		? sql`extract(epoch FROM (${value})::timestamptz)`
-		: sql`julianday(${value})`;
+	return sql`extract(epoch FROM (${value})::timestamptz)`;
 }
 
 export type LaneState =
@@ -60,8 +54,6 @@ export async function readLaneStates(
 ): Promise<Map<string, LaneState | null>> {
 	const states = new Map<string, LaneState | null>();
 	if (attemptIds.length === 0) return states;
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.select({
 			attemptId: sql<string>`${workAttempts.id}`.as("attempt_id"),
@@ -84,10 +76,7 @@ export async function readLaneStates(
 			),
 		)
 		.where(
-			and(
-				eq(workAttempts.orgId, orgId),
-				anyIds(db, workAttempts.id, attemptIds),
-			),
+			and(eq(workAttempts.orgId, orgId), anyIds(workAttempts.id, attemptIds)),
 		);
 	for (const row of rows) states.set(row.attemptId, row.state);
 	return states;
@@ -99,13 +88,11 @@ export async function recordStaleLanes(
 	now: string,
 	scope?: { orgId: string; ids: string[] },
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const due = and(
 		scope
 			? and(
 					eq(workAttempts.orgId, scope.orgId),
-					anyIds(db, workAttempts.id, scope.ids),
+					anyIds(workAttempts.id, scope.ids),
 				)
 			: undefined,
 		eq(workAttempts.executorType, "external_agent"),
@@ -119,10 +106,8 @@ export async function recordStaleLanes(
 		sql`${workAttempts.runtimeState} IN ('queued', 'running', 'waiting', 'retrying')`,
 		// A paused Attempt ('waiting') sends no heartbeats until it resumes.
 		sql`${workAttempts.runtimeState} <> 'waiting'`,
-		coreStore(db) === "postgres"
-			? sql`(${instant(db, workAttempts.heartbeatAt)} + ${instant(db, workAttempts.expiresAt)}) / 2 <= ${instant(db, now)}`
-			: sql`strftime('%Y-%m-%dT%H:%M:%fZ', (julianday(${workAttempts.heartbeatAt}) + julianday(${workAttempts.expiresAt})) / 2) <= ${now}`,
-		sql`NOT EXISTS (SELECT 1 FROM work_events e WHERE e.org_id = ${workAttempts.orgId} AND e.attempt_id = ${workAttempts.id} AND e.event_type = 'lane.stale' AND ${jsonRead(db, sql`e.payload`, ["heartbeatAt"])} = ${workAttempts.heartbeatAt})`,
+		sql`(${instant(db, workAttempts.heartbeatAt)} + ${instant(db, workAttempts.expiresAt)}) / 2 <= ${instant(db, now)}`,
+		sql`NOT EXISTS (SELECT 1 FROM work_events e WHERE e.org_id = ${workAttempts.orgId} AND e.attempt_id = ${workAttempts.id} AND e.event_type = 'lane.stale' AND ${jsonRead(sql`e.payload`, ["heartbeatAt"])} = ${workAttempts.heartbeatAt})`,
 	);
 	const candidates = await db
 		.select({
@@ -149,10 +134,10 @@ export async function recordStaleLanes(
 						eventType: sql<string>`'lane.stale'`.as("event_type"),
 						actorType: sql<string>`'system'`.as("actor_type"),
 						actorId: sql<string>`'tedix'`.as("actor_id"),
-						payload: (coreStore(db) === "postgres"
-							? sql<string>`jsonb_build_object('heartbeatAt', ${workAttempts.heartbeatAt})`
-							: sql<string>`json_object('heartbeatAt', ${workAttempts.heartbeatAt})`
-						).as("payload"),
+						payload:
+							sql<string>`jsonb_build_object('heartbeatAt', ${workAttempts.heartbeatAt})`.as(
+								"payload",
+							),
 						occurredAt: sql<string>`${now}`.as("occurred_at"),
 					})
 					.from(workAttempts)
@@ -198,13 +183,6 @@ export async function notifyStoppedLanes(
 	now: string,
 	options: { wholeLedger?: boolean } = {},
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workEvents = coreTable(db, d1WorkEvents);
-	const workItems = coreTable(db, d1WorkItems);
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const tedis = coreTable(db, d1Tedis);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	const stoppedLaneEvent = sql`${workEvents.eventType} IN ('lane.stale', 'attempt.expired')`;
 	let examinedThrough = 0;
 	if (!options.wholeLedger) {
@@ -240,7 +218,7 @@ export async function notifyStoppedLanes(
 		sql`${workItems.disposition} NOT IN ('completed','cancelled')`,
 		sql`NOT EXISTS (SELECT 1 FROM work_interactions i WHERE i.org_id = ${workEvents.orgId} AND i.id = ${workEvents.id})`,
 		sql`NOT EXISTS (SELECT 1 FROM work_attempts a WHERE a.org_id = ${workAttempts.orgId} AND a.work_item_id = ${workAttempts.workItemId} AND a.attempt_number > ${workAttempts.attemptNumber})`,
-		sql`(${workEvents.eventType} = 'attempt.expired' OR (${jsonRead(db, workEvents.payload, ["heartbeatAt"])} = ${workAttempts.heartbeatAt} AND ${workAttempts.outcome} IS NULL))`,
+		sql`(${workEvents.eventType} = 'attempt.expired' OR (${jsonRead(workEvents.payload, ["heartbeatAt"])} = ${workAttempts.heartbeatAt} AND ${workAttempts.outcome} IS NULL))`,
 	);
 	const rows = await db
 		.select({
@@ -314,7 +292,7 @@ export async function notifyStoppedLanes(
 							),
 						prompt: sql<string>`${prompt}`.as("prompt"),
 						metadata:
-							sql<string>`${jsonParameter(db, { laneLifecycle, reason: "A stopped lane needs machine investigation, not human approval.", evidenceRefs: [`/work/items/${row.workItemId}`], notification: { state: "immediate" } })}`.as(
+							sql<string>`${jsonParameter({ laneLifecycle, reason: "A stopped lane needs machine investigation, not human approval.", evidenceRefs: [`/work/items/${row.workItemId}`], notification: { state: "immediate" } })}`.as(
 								"metadata",
 							),
 						dueAt:

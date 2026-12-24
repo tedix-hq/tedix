@@ -1,11 +1,8 @@
+import { workCases } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workCases as d1WorkCases,
-	type WorkCase,
-} from "../../schema/work-cases";
+import { type WorkCase } from "../../schema/work-cases";
 import { WorkControlError, requireWorkCase } from "./factory-validation";
 
 export interface WorkCaseNote {
@@ -34,7 +31,6 @@ export async function addWorkCaseNote(
 		note: Omit<WorkCaseNote, "caseId">;
 	},
 ): Promise<WorkCaseNote> {
-	const workCases = coreTable(db, d1WorkCases);
 	const prior = await requireWorkCase(db, p.orgId, p.caseId);
 	const note: WorkCaseNote = { ...p.note, caseId: p.caseId };
 	const notes = [...workCaseNotes(prior), note].slice(-WORK_CASE_NOTE_LIMIT);

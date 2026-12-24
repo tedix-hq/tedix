@@ -1,5 +1,6 @@
+import { pgTextArray } from "../../core-store/pg-sql";
 import { workAttemptOutcomes } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
+
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

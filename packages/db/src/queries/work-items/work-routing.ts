@@ -1,3 +1,12 @@
+import { booleanValue, jsonRead } from "../../core-store/pg-sql";
+import {
+	organizations,
+	projects,
+	tedis,
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 /**
  * Work routing facts: accepted non-coding Work that no executor will pick up,
  * with the tedi its organization's stewardship policy names for it. The job in
@@ -18,17 +27,7 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { projects as d1Projects } from "../../schema/projects";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 import { addWorkItemCommentIfAbsent } from "./comments";
 
 export function workRoutingCommentId(workItemId: string): string {
@@ -39,14 +38,13 @@ export function workRoutingCommentId(workItemId: string): string {
 export async function listWorkRoutingOrgs(
 	db: DbQueryClient,
 ): Promise<Array<{ orgId: string; policy: unknown }>> {
-	const organizations = coreTable(db, d1Organizations);
 	const enabled = (path: string[]) =>
-		sql`${jsonRead(db, organizations.metadata, path, "boolean")} = ${booleanValue(db, true)}`;
+		sql`${jsonRead(organizations.metadata, path, "boolean")} = ${booleanValue(true)}`;
 	const rows = await db
 		.select({
 			org_id: organizations.id,
 			// D1 returns JSON text; Postgres returns the parsed jsonb value.
-			policy: sql<unknown>`${jsonRead(db, organizations.metadata, ["workStewardship"], "json")}`,
+			policy: sql<unknown>`${jsonRead(organizations.metadata, ["workStewardship"], "json")}`,
 		})
 		.from(organizations)
 		.where(
@@ -95,19 +93,10 @@ export async function listRoutableWork(
 	},
 ): Promise<RoutableWorkItem[]> {
 	const { policy } = input;
-	const workItems = coreTable(db, d1WorkItems);
-	const projects = coreTable(db, d1Projects);
-	const tedis = coreTable(db, d1Tedis);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const doneWhen = jsonRead(db, workItems.acceptanceContract, [
-		"doneLooksLike",
-	]);
+	const doneWhen = jsonRead(workItems.acceptanceContract, ["doneLooksLike"]);
 	// Policy maps are bound JSON objects keyed by the row's project or Work kind.
 	const steward = (map: Record<string, string>, key: SQLWrapper) =>
-		coreStore(db) === "postgres"
-			? sql`(${JSON.stringify(map)}::text::jsonb ->> ${key})`
-			: sql`json_extract(${JSON.stringify(map)}, '$."' || ${key} || '"')`;
+		sql`(${JSON.stringify(map)}::text::jsonb ->> ${key})`;
 	const rows = await db
 		.select({
 			id: workItems.id,

@@ -1,13 +1,13 @@
+import { coreTable } from "../../core-store/client";
+import { workAttemptSteps as d1WorkAttemptSteps } from "../../schema/work-attempt-activity";
+import { anyIds } from "../../core-store/pg-sql";
+import { workAttemptMessages } from "../../schema-pg/core";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { getLogStores } from "../../log-stores";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttemptMessageRow,
 	type WorkAttemptStepRow,
-	workAttemptMessages as d1WorkAttemptMessages,
-	workAttemptSteps as d1WorkAttemptSteps,
 } from "../../schema/work-attempt-activity";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import { isWorkAttemptHistorySettled } from "./attempt-step-archive";
@@ -38,6 +38,7 @@ export async function readAgentRunActivity(
 		store: DbQueryClient,
 		targets: AgentRunActivityTarget[],
 	) => {
+		// Attempt steps also live in the D1 log partitions.
 		const workAttemptSteps = coreTable(store, d1WorkAttemptSteps);
 		const [first, ...rest] = targets.flatMap(({ attempt, workItem }) =>
 			attempt
@@ -82,7 +83,6 @@ export async function readAgentRunActivity(
 		const current = lastSteps.get(stepAttemptId);
 		if (!current || step.seq > current.seq) lastSteps.set(stepAttemptId, step);
 	}
-	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const waiting = await db
 		.select()
 		.from(workAttemptMessages)
@@ -90,7 +90,7 @@ export async function readAgentRunActivity(
 			and(
 				eq(workAttemptMessages.orgId, orgId),
 				// bound-params: one Attempt per listed run, and the list limit is at most 50.
-				anyIds(db, workAttemptMessages.attemptId, attemptIds),
+				anyIds(workAttemptMessages.attemptId, attemptIds),
 				or(
 					eq(workAttemptMessages.kind, "stop"),
 					isNull(workAttemptMessages.appliedAt),

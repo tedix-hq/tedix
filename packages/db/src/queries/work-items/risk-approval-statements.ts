@@ -1,11 +1,8 @@
+import type { workItems } from "../../schema-pg/core";
+import { workApprovalProposals } from "../../schema-pg/core";
 import { and, eq, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workApprovalProposals as d1WorkApprovalProposals } from "../../schema/work-approvals";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import {
 	matchesWorkApprovalVersion,
 	ownerWorkApprovalIsCurrent,
@@ -13,10 +10,9 @@ import {
 
 export function buildWorkRiskApprovalsStatement(
 	db: DbQueryClient,
-	item: WorkItem | typeof d1WorkItems,
+	item: WorkItem | typeof workItems,
 	now: string,
 ) {
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	return db
 		.select({
 			approverType: workApprovalProposals.approverType,

@@ -1,11 +1,8 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workAttempts } from "../../schema-pg/core";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
+import { type WorkAttempt } from "../../schema/work-attempts";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	WorkFactoryError,
@@ -25,7 +22,6 @@ async function findAuthoritativeWorkItemAttempt(
 	},
 ) {
 	const at = params.at ?? new Date().toISOString();
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return (
 		await db
 			.select()
@@ -120,12 +116,7 @@ export function sameSessionWorkEdits(
 	fromVersion: number,
 	toVersion: number,
 ) {
-	const version = jsonRead(
-		db,
-		sql`edit.payload`,
-		["workItemVersion"],
-		"number",
-	);
+	const version = jsonRead(sql`edit.payload`, ["workItemVersion"], "number");
 	return sql<boolean>`(${attempt.executorType === "external_agent"}
 		AND ${attempt.executorSessionId !== null}
 		AND ${attempt.metadata.dispatchVersion === fromVersion}

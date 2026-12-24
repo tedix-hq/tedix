@@ -1,9 +1,8 @@
+import { workEvidence } from "../../schema-pg/core";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkAttempt } from "../../schema/work-attempts";
-import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
 
 export const textOf = (value: unknown, max: number) =>
 	typeof value === "string" && value.trim()
@@ -34,7 +33,7 @@ export async function submittedVerificationRefs(
 	db: DbQueryClient,
 	attempt: Pick<WorkAttempt, "orgId" | "workItemId" | "id">,
 ) {
-	const evidence = coreTable(db, d1WorkEvidence);
+	const evidence = workEvidence;
 	const rows = await db
 		.select({ id: evidence.id })
 		.from(evidence)

@@ -1,3 +1,6 @@
+import { alias } from "drizzle-orm/pg-core";
+import { jsonRead, unixTime } from "../../core-store/pg-sql";
+import { workEvents, workInteractions } from "../../schema-pg/core";
 import {
 	and,
 	eq,
@@ -9,33 +12,23 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, unixTime } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents } from "../../schema/work-events";
-import { workInteractions } from "../../schema/work-interactions";
 import type { buildVerificationCompletionCohort } from "./verification-completion-cohort";
 
 export function buildVerificationPersonWait(
 	db: DbQueryClient,
 	focused: ReturnType<typeof buildVerificationCompletionCohort>["focused"],
 ) {
-	const events = coreTable(db, workEvents);
-	const interactions = coreTable(db, workInteractions);
+	const events = workEvents;
+	const interactions = workInteractions;
 	const closeTime = focused.completedAt;
 	const capEnd = (value: SQLWrapper) =>
 		unixTime(
-			db,
 			sql`case when ${value} < ${closeTime} then ${value} else ${closeTime} end`,
 		);
 	const requestEnd = sql`coalesce(${interactions.resolvedAt}, ${interactions.cancelledAt},
 		${interactions.expiresAt}, ${interactions.expiredAt}, ${closeTime})`;
-	const nextEvent =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)(events, "next_event")
-			: sqliteAlias(events, "next_event");
+	const nextEvent = alias(events, "next_event");
 	const nextReviewEvent = db
 		.select({ at: min(nextEvent.occurredAt) })
 		.from(nextEvent)
@@ -56,7 +49,7 @@ export function buildVerificationPersonWait(
 		db
 			.select({
 				id: sql<string>`${focused.id}`.as("wait_work_id"),
-				start: sql<number>`${unixTime(db, interactions.createdAt)}`.as(
+				start: sql<number>`${unixTime(interactions.createdAt)}`.as(
 					"start_second",
 				),
 				end: sql<number>`${capEnd(requestEnd)}`.as("end_second"),
@@ -80,7 +73,7 @@ export function buildVerificationPersonWait(
 				db
 					.select({
 						id: focused.id,
-						start: sql<number>`${unixTime(db, events.occurredAt)}`.as(
+						start: sql<number>`${unixTime(events.occurredAt)}`.as(
 							"start_second",
 						),
 						end: sql<number>`${capEnd(sql`coalesce(${nextReviewEvent}, ${closeTime})`)}`.as(
@@ -102,7 +95,7 @@ export function buildVerificationPersonWait(
 								"work.review_policy_changed",
 							]),
 							lte(events.occurredAt, closeTime),
-							eq(jsonRead(db, events.payload, ["reviewPolicy"]), "approval"),
+							eq(jsonRead(events.payload, ["reviewPolicy"]), "approval"),
 						),
 					),
 			),

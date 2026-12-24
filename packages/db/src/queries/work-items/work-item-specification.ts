@@ -1,4 +1,4 @@
-import { coreTable } from "../../core-store/client";
+import { workAttempts, workItems } from "../../schema-pg/core";
 import {
 	type LaneDispatchPlan,
 	isLaneReadyExecutorReference,
@@ -12,7 +12,6 @@ import {
 } from "@tedix/api-contract/schemas/work-attempts";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
 import type {
 	WorkItemAccountabilityPrincipalType,
 	WorkItemClass,
@@ -20,11 +19,7 @@ import type {
 	WorkItemPriority,
 	WorkItemRiskLevel,
 } from "../../schema/work-item-enums";
-import {
-	type WorkItem,
-	workItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
 import {
 	ownerWorkApprovalStatements,
@@ -167,8 +162,8 @@ export async function updateWorkItemSpecification(
 		updatedAt?: string;
 	},
 ): Promise<WorkItem> {
-	const storeWorkAttempts = coreTable(db, workAttempts);
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkAttempts = workAttempts;
+	const storeWorkItems = workItems;
 	const updatedAt = params.updatedAt ?? new Date().toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
 	assertWorkReviewPolicyChange(prior, params.reviewPolicy, params.actor);
@@ -470,7 +465,7 @@ export async function updateWorkItemSpecification(
 				ne(storeWorkItems.disposition, "cancelled"),
 			),
 		)
-		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
+		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
 	const updateEvent = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -613,8 +608,8 @@ export async function restoreWorkItemFiling(
 		updatedAt?: string;
 	},
 ): Promise<WorkItem> {
-	const storeWorkAttempts = coreTable(db, workAttempts);
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkAttempts = workAttempts;
+	const storeWorkItems = workItems;
 	const updatedAt = params.updatedAt ?? new Date().toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
 	const specificationUpdateId = crypto.randomUUID();
@@ -649,7 +644,7 @@ export async function restoreWorkItemFiling(
 				)`,
 			),
 		)
-		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
+		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
 	const event = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,

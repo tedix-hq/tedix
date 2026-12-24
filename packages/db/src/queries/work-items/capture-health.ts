@@ -1,3 +1,12 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+	learningInteractionEvents,
+	organizationMembers,
+	workInteractionReplyDrafts,
+	workInteractions,
+} from "../../schema-pg/core";
 /**
  * Decision-capture health: whether captured agent turns, tedi reply drafts
  * and lesson deliveries are still arriving for a user.
@@ -20,20 +29,8 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../../schema/external-agent-identity";
-import { organizationMembers } from "../../schema/organization-members";
-import { learningInteractionEvents } from "../../schema/learning-feedback";
-import {
-	workInteractionReplyDrafts,
-	workInteractions as d1WorkInteractions,
-} from "../../schema/work-interactions";
 
 const DECISION_CAPTURE_SCHEMA = "tedix.decision-capture.v1";
 /** `metadata.schema` of the "capture may be broken" item. */
@@ -68,10 +65,10 @@ function countQueries(
 	userId: SQLWrapper | string,
 	since: string,
 ) {
-	const t = alias(coreTable(db, d1WorkInteractions), "t");
-	const d = alias(coreTable(db, workInteractionReplyDrafts), "d");
-	const q = alias(coreTable(db, d1WorkInteractions), "q");
-	const e = alias(coreTable(db, learningInteractionEvents), "e");
+	const t = alias(workInteractions, "t");
+	const d = alias(workInteractionReplyDrafts, "d");
+	const q = alias(workInteractions, "q");
+	const e = alias(learningInteractionEvents, "e");
 	return {
 		turns: db
 			.select({ n: sql<number>`count(*)`.as("turns") })
@@ -82,7 +79,7 @@ function countQueries(
 					eq(t.targetType, "user"),
 					eq(t.targetId, userId),
 					gte(t.createdAt, since),
-					sql`${jsonRead(db, t.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
+					sql`${jsonRead(t.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
 				),
 			),
 		drafts: db
@@ -158,7 +155,6 @@ export async function listCaptureHealth(
 	db: DbQueryClient,
 	p: { since: string; activeSince: string; now: string },
 ): Promise<CaptureHealthRow[]> {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const latest = db.$with("latest").as(
 		db
 			.select({
@@ -171,14 +167,14 @@ export async function listCaptureHealth(
 				and(
 					eq(workInteractions.targetType, "user"),
 					gte(workInteractions.createdAt, p.activeSince),
-					sql`${jsonRead(db, workInteractions.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
+					sql`${jsonRead(workInteractions.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
 				),
 			)
 			.groupBy(workInteractions.orgId, workInteractions.targetId),
 	);
-	const c = alias(coreTable(db, d1WorkInteractions), "c");
-	const h = alias(coreTable(db, d1WorkInteractions), "h");
-	const n = alias(coreTable(db, d1WorkInteractions), "n");
+	const c = alias(workInteractions, "c");
+	const h = alias(workInteractions, "h");
+	const n = alias(workInteractions, "n");
 	const queries = countQueries(db, latest.orgId, latest.userId, p.since);
 	const rows: HealthRow[] = await db
 		.with(latest)
@@ -200,11 +196,11 @@ export async function listCaptureHealth(
 							eq(h.orgId, latest.orgId),
 							or(
 								and(eq(h.targetType, "user"), eq(h.targetId, latest.userId)),
-								sql`${jsonRead(db, h.metadata, ["captureUserId"])} = ${latest.userId}`,
+								sql`${jsonRead(h.metadata, ["captureUserId"])} = ${latest.userId}`,
 							),
 							eq(h.status, "open"),
 							or(isNull(h.expiresAt), gt(h.expiresAt, p.now)),
-							sql`${jsonRead(db, h.metadata, ["schema"])} = ${CAPTURE_HEALTH_SCHEMA}`,
+							sql`${jsonRead(h.metadata, ["schema"])} = ${CAPTURE_HEALTH_SCHEMA}`,
 						),
 					),
 			)}`.as("alert_open"),
@@ -223,7 +219,7 @@ export async function listCaptureHealth(
 							eq(n.targetType, "user"),
 							eq(n.targetId, latest.userId),
 							eq(n.createdAt, latest.lastAt),
-							sql`${jsonRead(db, n.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
+							sql`${jsonRead(n.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
 						),
 					)
 					.orderBy(n.id)
@@ -247,10 +243,10 @@ export async function getCaptureHealthAgent(
 	db: DbQueryClient,
 	p: { orgId: string; userId: string; activeSince: string },
 ): Promise<{ id: string; sessionId: string } | null> {
-	const c = alias(coreTable(db, d1WorkInteractions), "capture");
-	const a = coreTable(db, externalAgentPrincipals);
-	const s = coreTable(db, externalAgentSessions);
-	const m = coreTable(db, organizationMembers);
+	const c = alias(workInteractions, "capture");
+	const a = externalAgentPrincipals;
+	const s = externalAgentSessions;
+	const m = organizationMembers;
 	const [agent] = await db
 		.select({ id: a.id, sessionId: s.externalSessionKey })
 		.from(c)
@@ -261,7 +257,7 @@ export async function getCaptureHealthAgent(
 				eq(s.status, "active"),
 				eq(
 					s.externalSessionKey,
-					sql`coalesce(${c.creatorExternalSessionKey}, ${jsonRead(db, c.metadata, ["agentSession"])}, ${jsonRead(db, c.metadata, ["sessionId"])})`,
+					sql`coalesce(${c.creatorExternalSessionKey}, ${jsonRead(c.metadata, ["agentSession"])}, ${jsonRead(c.metadata, ["sessionId"])})`,
 				),
 				or(
 					sql`${c.creatorType} <> 'external_agent'`,
@@ -296,7 +292,7 @@ export async function getCaptureHealthAgent(
 				eq(c.targetType, "user"),
 				eq(c.targetId, p.userId),
 				gte(c.createdAt, p.activeSince),
-				sql`${jsonRead(db, c.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
+				sql`${jsonRead(c.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
 			),
 		)
 		.orderBy(desc(c.createdAt), desc(s.lastSeenAt), s.id)

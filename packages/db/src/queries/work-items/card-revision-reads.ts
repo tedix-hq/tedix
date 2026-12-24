@@ -1,14 +1,13 @@
-import { and, desc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
+import { jsonRead } from "../../core-store/pg-sql";
 import {
-	workInteractionCardRevisions as revisionsTable,
-	workInteractions as interactionsTable,
-	workInteractionStoredColumns,
-	workInteractionResponses as responsesTable,
-} from "../../schema/work-interactions";
-import { workItems as workItemsTable } from "../../schema/work-items";
+	workInteractionCardRevisions,
+	workInteractionResponses,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
+import { and, desc, eq, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
+import { workInteractionStoredColumns } from "../../schema/work-interactions";
 import { selectedStoredColumns } from "./factory-state";
 
 export async function listCardRevisions(
@@ -17,7 +16,7 @@ export async function listCardRevisions(
 	requestId: string,
 	beforeRevision?: number,
 ) {
-	const revisions = coreTable(db, revisionsTable);
+	const revisions = workInteractionCardRevisions;
 	return (
 		await db
 			.select()
@@ -42,7 +41,7 @@ export async function getCardRevision(
 	requestId: string,
 	revision: number,
 ) {
-	const revisions = coreTable(db, revisionsTable);
+	const revisions = workInteractionCardRevisions;
 	return (
 		(
 			await db
@@ -65,7 +64,6 @@ export async function latestCardChangeRequest(
 	orgId: string,
 	requestId: string,
 ) {
-	const workInteractionResponses = coreTable(db, responsesTable);
 	const [response] = await db
 		.select()
 		.from(workInteractionResponses)
@@ -73,7 +71,7 @@ export async function latestCardChangeRequest(
 			and(
 				eq(workInteractionResponses.orgId, orgId),
 				eq(workInteractionResponses.interactionId, requestId),
-				sql`${jsonRead(db, workInteractionResponses.metadata, ["cardAction"])}='ask_changes'`,
+				sql`${jsonRead(workInteractionResponses.metadata, ["cardAction"])}='ask_changes'`,
 			),
 		)
 		.orderBy(
@@ -91,7 +89,7 @@ export async function cardChangeHasRevision(
 	requestId: string,
 	responseId: string,
 ) {
-	const revisions = coreTable(db, revisionsTable);
+	const revisions = workInteractionCardRevisions;
 	const [row] = await db
 		.select({ id: revisions.id })
 		.from(revisions)
@@ -111,18 +109,12 @@ export async function listHandledInternalDecisionCards(
 	db: DbQueryClient,
 	p: { orgId: string; recipientId: string; projectId?: string; limit: number },
 ) {
-	const workInteractions = coreTable(db, interactionsTable);
-	const workItems = coreTable(db, workItemsTable);
 	const project = sql<
 		string | null
 	>`coalesce(${workInteractions.projectId}, (SELECT ${workItems.projectId} FROM ${workItems} WHERE ${workItems.orgId}=${workInteractions.orgId} AND ${workItems.id}=${workInteractions.workItemId}))`;
 	return db
 		.select({
-			...selectedStoredColumns(
-				db,
-				interactionsTable,
-				workInteractionStoredColumns,
-			),
+			...selectedStoredColumns(workInteractions, workInteractionStoredColumns),
 			projectId: project.as("project_id"),
 		})
 		.from(workInteractions)
@@ -133,8 +125,8 @@ export async function listHandledInternalDecisionCards(
 				eq(workInteractions.targetId, p.recipientId),
 				eq(workInteractions.status, "cancelled"),
 				p.projectId ? eq(project, p.projectId) : undefined,
-				sql`${jsonRead(db, workInteractions.metadata, ["curation", "internalTask", "taskId"])} IS NOT NULL`,
-				sql`${jsonRead(db, workInteractions.metadata, ["curation", "revision"], "number")} = ${jsonRead(db, workInteractions.metadata, ["cardRevision"], "number")}`,
+				sql`${jsonRead(workInteractions.metadata, ["curation", "internalTask", "taskId"])} IS NOT NULL`,
+				sql`${jsonRead(workInteractions.metadata, ["curation", "revision"], "number")} = ${jsonRead(workInteractions.metadata, ["cardRevision"], "number")}`,
 			),
 		)
 		.orderBy(desc(workInteractions.cancelledAt), desc(workInteractions.id))

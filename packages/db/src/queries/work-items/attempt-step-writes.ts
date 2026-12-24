@@ -1,18 +1,19 @@
+import { anyIds, jsonRead } from "../../core-store/pg-sql";
+import {
+	workAttemptInspections,
+	workAttemptMessages,
+	workAttemptSteps,
+	workAttempts,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { and, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
 import {
 	type WorkAttemptInspectionRow,
 	type WorkAttemptMessageRow,
 	type WorkAttemptStepKind,
-	workAttemptInspections as d1WorkAttemptInspections,
-	workAttemptMessages as d1WorkAttemptMessages,
-	workAttemptSteps as d1WorkAttemptSteps,
 } from "../../schema/work-attempt-activity";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { getAuthoritativeWorkItemAttempt } from "./attempt-authority";
 import { WorkFactoryError, type WorkExecutor } from "./factory-state";
 import { BEFORE_FIRST_ATTEMPT } from "./attempt-steps";
@@ -91,12 +92,6 @@ export async function appendWorkAttemptSteps(
 			"Ask through a canonical Work Interaction, not a run step",
 		);
 
-	const workAttemptSteps = coreTable(db, d1WorkAttemptSteps);
-	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
-	const workAttemptInspections = coreTable(db, d1WorkAttemptInspections);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = params.steps.map((step) => ({
 		id: crypto.randomUUID(),
 		orgId: params.orgId,
@@ -162,9 +157,7 @@ export async function appendWorkAttemptSteps(
 															workAttemptMessages.workItemId,
 														),
 														eq(
-															jsonRead(db, workInteractions.metadata, [
-																"source",
-															]),
+															jsonRead(workInteractions.metadata, ["source"]),
 															"owner-comment-update",
 														),
 													),
@@ -198,7 +191,7 @@ export async function appendWorkAttemptSteps(
 				isNull(workAttemptMessages.appliedAt),
 				// An empty list matches no row; the statement stays in the batch
 				// so its shape does not depend on the input.
-				anyIds(db, workAttemptMessages.id, appliedIds),
+				anyIds(workAttemptMessages.id, appliedIds),
 			),
 		)
 		.returning({ appliedId: workAttemptMessages.id });

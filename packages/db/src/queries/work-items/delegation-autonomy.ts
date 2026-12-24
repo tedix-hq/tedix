@@ -1,8 +1,7 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workEvents } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { WorkControlError } from "./factory-validation";
@@ -36,7 +35,7 @@ export async function recordDelegationFyi(
 	noteWorkItemChange(input.orgId, input.workItemId);
 	const summary = `Delegated “${input.fyi.task.slice(0, 100)}” to ${input.fyi.tediName}: ${input.fyi.outcome}.`;
 	await db
-		.insert(coreTable(db, d1WorkEvents))
+		.insert(workEvents)
 		.values({
 			id: await delegationEventId(
 				JSON.stringify([
@@ -67,7 +66,6 @@ export async function readDelegationFyi(
 		childRunId?: string;
 	},
 ) {
-	const workEvents = coreTable(db, d1WorkEvents);
 	const [row] = await db
 		.select()
 		.from(workEvents)
@@ -81,7 +79,7 @@ export async function readDelegationFyi(
 				...(input.eventId ? [eq(workEvents.id, input.eventId)] : []),
 				...(input.childRunId
 					? [
-							sql`${jsonRead(db, workEvents.payload, ["delegationFyi", "childRunId"])} = ${input.childRunId}`,
+							sql`${jsonRead(workEvents.payload, ["delegationFyi", "childRunId"])} = ${input.childRunId}`,
 						]
 					: []),
 			),
@@ -112,7 +110,7 @@ export async function recordDelegationAutonomyFeedback(
 		throw new WorkControlError("NOT_FOUND", "Delegation FYI not found");
 	noteWorkItemChange(input.orgId, input.workItemId);
 	await db
-		.insert(coreTable(db, d1WorkEvents))
+		.insert(workEvents)
 		.values({
 			id: await delegationEventId(
 				JSON.stringify(["feedback", source!.id, input.userId]),
@@ -139,10 +137,9 @@ export async function readDelegationAutonomyLessons(
 	db: DbQueryClient,
 	orgId: string,
 ): Promise<string[]> {
-	const workEvents = coreTable(db, d1WorkEvents);
 	const rows = await db
 		.selectDistinct({
-			classId: sql<string>`${jsonRead(db, workEvents.payload, ["classId"])}`,
+			classId: sql<string>`${jsonRead(workEvents.payload, ["classId"])}`,
 		})
 		.from(workEvents)
 		.where(

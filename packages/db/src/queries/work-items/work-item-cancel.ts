@@ -1,17 +1,15 @@
-import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
+import { jsonRead } from "../../core-store/pg-sql";
 import {
-	type WorkItem,
+	workAttempts,
 	workItemComments,
 	workItemRelations,
 	workItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+} from "../../schema-pg/core";
+import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
+import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
 import { settlementVerification } from "./review-verification";
 import { retireDecisionReviews } from "./decision-review-retirement";
@@ -51,10 +49,10 @@ export async function cancelWorkItem(
 			  };
 	},
 ): Promise<WorkItem> {
-	const storeWorkAttempts = coreTable(db, workAttempts);
-	const storeWorkItemComments = coreTable(db, workItemComments);
-	const storeWorkItemRelations = coreTable(db, workItemRelations);
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkAttempts = workAttempts;
+	const storeWorkItemComments = workItemComments;
+	const storeWorkItemRelations = workItemRelations;
+	const storeWorkItems = workItems;
 	const cancelledAt = params.cancelledAt ?? new Date().toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
 	const humanCutoff = params.hygiene
@@ -90,14 +88,14 @@ export async function cancelWorkItem(
 					: undefined,
 				sql`NOT EXISTS (SELECT 1 FROM ${storeWorkAttempts} active_attempt WHERE active_attempt.org_id = ${params.orgId} AND active_attempt.work_item_id = ${params.workItemId} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying') AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ${cancelledAt}))`,
 				params.hygiene
-					? sql`NOT EXISTS (SELECT 1 FROM ${storeWorkItemComments} human_comment WHERE human_comment.org_id = ${params.orgId} AND human_comment.work_item_id = ${params.workItemId} AND human_comment.author_type = 'user' AND (${coreStore(db) === "d1" ? sql`julianday(human_comment.created_at) IS NULL OR julianday(human_comment.created_at) >= julianday(${humanCutoff})` : sql`CASE WHEN pg_input_is_valid(human_comment.created_at, 'timestamp with time zone') THEN (CASE WHEN human_comment.created_at ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN human_comment.created_at::timestamptz ELSE human_comment.created_at::timestamp AT TIME ZONE 'UTC' END) >= ${humanCutoff}::timestamptz ELSE true END`}))`
+					? sql`NOT EXISTS (SELECT 1 FROM ${storeWorkItemComments} human_comment WHERE human_comment.org_id = ${params.orgId} AND human_comment.work_item_id = ${params.workItemId} AND human_comment.author_type = 'user' AND (${sql`CASE WHEN pg_input_is_valid(human_comment.created_at, 'timestamp with time zone') THEN (CASE WHEN human_comment.created_at ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN human_comment.created_at::timestamptz ELSE human_comment.created_at::timestamp AT TIME ZONE 'UTC' END) >= ${humanCutoff}::timestamptz ELSE true END`}))`
 					: undefined,
 				params.hygiene?.noAttempts
 					? sql`NOT EXISTS (SELECT 1 FROM ${storeWorkAttempts} prior_attempt WHERE prior_attempt.org_id = ${params.orgId} AND prior_attempt.work_item_id = ${params.workItemId})`
 					: undefined,
 			),
 		)
-		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
+		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
 	const cancelEvent = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -162,7 +160,7 @@ export async function cancelWorkItem(
 										eq(storeWorkItems.version, prior.version + 1),
 										eq(storeWorkItems.disposition, "cancelled"),
 										params.proposalVerdict
-											? sql`${jsonRead(db, storeWorkItems.metadata, ["proposalDecisionId"])} = ${params.proposalVerdict.id}`
+											? sql`${jsonRead(storeWorkItems.metadata, ["proposalDecisionId"])} = ${params.proposalVerdict.id}`
 											: undefined,
 									),
 								),

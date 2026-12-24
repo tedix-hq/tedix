@@ -1,19 +1,16 @@
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+	organizationMembers,
+	projects,
+	tedis,
+	workCases,
+	workItems,
+} from "../../schema-pg/core";
 import { and, eq, getColumns, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import { selectedStoredColumns } from "./factory-state";
-import {
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-	externalAgentSessions as d1ExternalAgentSessions,
-} from "../../schema/external-agent-identity";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { projects as d1Projects } from "../../schema/projects";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import {
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
-import { workCases as d1WorkCases } from "../../schema/work-cases";
+import { workItemStoredColumns } from "../../schema/work-items";
 
 export class WorkControlError extends Error {
 	constructor(
@@ -40,9 +37,9 @@ export function buildActivePrincipalStatement(
 		id: string;
 	},
 ) {
-	const members = coreTable(db, d1OrganizationMembers);
-	const agents = coreTable(db, d1ExternalAgentPrincipals);
-	const workers = coreTable(db, d1Tedis);
+	const members = organizationMembers;
+	const agents = externalAgentPrincipals;
+	const workers = tedis;
 	if (params.type === "user")
 		return db
 			.select({ id: members.id })
@@ -114,7 +111,7 @@ export function buildExternalSessionStatement(
 		externalSessionKey: string;
 	},
 ) {
-	const sessions = coreTable(db, d1ExternalAgentSessions);
+	const sessions = externalAgentSessions;
 	return db
 		.select({
 			id: sessions.id,
@@ -152,10 +149,9 @@ export async function requireWorkItem(
 	orgId: string,
 	id: string,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const row = (
 		await db
-			.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
+			.select(selectedStoredColumns(workItems, workItemStoredColumns))
 			.from(workItems)
 			.where(and(eq(workItems.orgId, orgId), eq(workItems.id, id)))
 			.limit(1)
@@ -170,7 +166,6 @@ export async function requireProject(
 	orgId: string,
 	id: string,
 ) {
-	const projects = coreTable(db, d1Projects);
 	const row = (
 		await db
 			.select()
@@ -184,8 +179,7 @@ export async function requireProject(
 }
 
 export function workCaseObjective(db: DbQueryClient) {
-	const projects = coreTable(db, d1Projects);
-	const cases = coreTable(db, d1WorkCases);
+	const cases = workCases;
 	const projectObjective = db
 		.select({ objectiveId: projects.objectiveId })
 		.from(projects)
@@ -199,7 +193,7 @@ export function workCaseObjective(db: DbQueryClient) {
 
 export function workCaseColumns(db: DbQueryClient) {
 	return {
-		...getColumns(coreTable(db, d1WorkCases)),
+		...getColumns(workCases),
 		objectiveId: workCaseObjective(db).as("objective_id"),
 	};
 }
@@ -209,7 +203,6 @@ export async function requireWorkCase(
 	orgId: string,
 	id: string,
 ) {
-	const workCases = coreTable(db, d1WorkCases);
 	const row = (
 		await db
 			.select(workCaseColumns(db))

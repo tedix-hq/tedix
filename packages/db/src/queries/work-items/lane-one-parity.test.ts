@@ -133,11 +133,11 @@ const option = (id: string, intent: "approve" | "reject") => ({
 	cost: "None",
 });
 
-describe.each(["d1", "postgres"] as const)("%s", (store) => {
+describe("Work question and deck queries on Postgres", () => {
 	let db: DbClient;
 	let close: (() => void | Promise<void>) | undefined;
 	beforeAll(async () => {
-		({ db, close } = await createMigratedStore(store));
+		({ db, close } = await createMigratedStore("postgres"));
 		await db.insert(coreTable(db, organizations)).values([
 			{
 				id: "orchard",
@@ -453,43 +453,42 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			confirmation: { id: confirmation.id, sessionId: "session" },
 		});
 	});
-	if (store === "postgres")
-		it("reads large graph sets and the shared deck snapshot without mixing organizations", async () => {
-			const cardEdge = {
-				kind: "card_from_work" as const,
-				from: { kind: "deck_card" as const, id: "graph-card" },
-				to: { kind: "work_item" as const, id: "source" },
-				source: "backfill",
+	it("reads large graph sets and the shared deck snapshot without mixing organizations", async () => {
+		const cardEdge = {
+			kind: "card_from_work" as const,
+			from: { kind: "deck_card" as const, id: "graph-card" },
+			to: { kind: "work_item" as const, id: "source" },
+			source: "backfill",
+			occurredAt: at,
+		};
+		await upsertDecisionEdges(db, "orchard", [
+			cardEdge,
+			{
+				kind: "blocks",
+				from: { kind: "work_item", id: "source" },
+				to: { kind: "work_item", id: "waiting" },
+				source: "test",
 				occurredAt: at,
-			};
-			await upsertDecisionEdges(db, "orchard", [
-				cardEdge,
-				{
-					kind: "blocks",
-					from: { kind: "work_item", id: "source" },
-					to: { kind: "work_item", id: "waiting" },
-					source: "test",
-					occurredAt: at,
-				},
-			]);
-			await upsertDecisionEdges(db, "orchard", [
-				{ ...cardEdge, occurredAt: later },
-			]);
-			await upsertDecisionEdges(db, "river", [
-				{ ...cardEdge, to: { kind: "work_item", id: "foreign" } },
-			]);
-			const deck = await getDeckDecisionContexts(
-				db,
-				"orchard",
-				[...missing, "graph-card"].map((id) => ({ id })),
-			);
-			const context = deck.get("graph-card");
-			expect(context?.chain[0]).toMatchObject({
-				node: { id: "source" },
-				edge: { note: "source", occurredAt: at },
-			});
-			expect(context?.blocksCount).toBe(1);
+			},
+		]);
+		await upsertDecisionEdges(db, "orchard", [
+			{ ...cardEdge, occurredAt: later },
+		]);
+		await upsertDecisionEdges(db, "river", [
+			{ ...cardEdge, to: { kind: "work_item", id: "foreign" } },
+		]);
+		const deck = await getDeckDecisionContexts(
+			db,
+			"orchard",
+			[...missing, "graph-card"].map((id) => ({ id })),
+		);
+		const context = deck.get("graph-card");
+		expect(context?.chain[0]).toMatchObject({
+			node: { id: "source" },
+			edge: { note: "source", occurredAt: at },
 		});
+		expect(context?.blocksCount).toBe(1);
+	});
 	it("nudges due handoffs once and withdraws a nudge when its ask closes", async () => {
 		const now = "2026-11-26T09:00:00.000Z";
 		await db.insert(coreTable(db, workInteractions)).values(

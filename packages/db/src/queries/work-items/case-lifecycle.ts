@@ -1,13 +1,8 @@
+import { workCaseItems, workCases, workItems } from "../../schema-pg/core";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkCaseStage } from "../../schema/work-case-status";
-import {
-	workCaseItems as d1WorkCaseItems,
-	workCases as d1WorkCases,
-	type WorkCase,
-} from "../../schema/work-cases";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+import { type WorkCase } from "../../schema/work-cases";
 import type { CreateWorkCaseParams, UpdateWorkCaseParams } from "./case-inputs";
 import {
 	WorkControlError,
@@ -21,7 +16,6 @@ export async function createWorkCase(
 	db: DbQueryClient,
 	p: CreateWorkCaseParams,
 ): Promise<WorkCase> {
-	const workCases = coreTable(db, d1WorkCases);
 	const project = p.projectId
 		? await requireProject(db, p.orgId, p.projectId)
 		: undefined;
@@ -64,9 +58,6 @@ export async function updateWorkCase(
 	db: DbQueryClient,
 	p: UpdateWorkCaseParams,
 ): Promise<WorkCase> {
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
-	const workCases = coreTable(db, d1WorkCases);
-	const workItems = coreTable(db, d1WorkItems);
 	const prior = await requireWorkCase(db, p.orgId, p.caseId);
 	const ownerType = p.accountableOwnerType ?? prior.accountableOwnerType;
 	const ownerId = p.accountableOwnerId ?? prior.accountableOwnerId;
@@ -149,7 +140,6 @@ export async function reopenWorkCase(
 		now: string;
 	},
 ): Promise<WorkCase> {
-	const workCases = coreTable(db, d1WorkCases);
 	await requireWorkCase(db, p.orgId, p.caseId);
 	const cutoff = new Date(
 		Date.parse(p.now) - WORK_CASE_REOPEN_DAYS * 86_400_000,
@@ -190,7 +180,6 @@ export async function moveWorkCase(
 		now: string;
 	},
 ): Promise<WorkCase> {
-	const workCases = coreTable(db, d1WorkCases);
 	await requireWorkCase(db, p.orgId, p.caseId);
 	const project = await requireProject(db, p.orgId, p.projectId);
 	if (project.status === "archived" || project.archivedAt)

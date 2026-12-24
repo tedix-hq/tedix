@@ -1,10 +1,7 @@
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
 import { coreTable } from "../../core-store/client";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workEvidence } from "../../schema/work-evidence";
 import {
 	recordRepositoryCandidatePublicationObservation,
@@ -81,37 +78,6 @@ function facts() {
 	return { preparation, observation, observedBy, metadata };
 }
 
-async function legacyD1Fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const fact = facts();
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,runtime_state,metadata,admission_id,executor_type,executor_id,executor_session_id,attempt_number,started_at,heartbeat_at,expires_at,finished_at,outcome) VALUES (?,?,?,'expired',?,?,'external_agent','writer','writer-session',1,?,?,?,?,'expired')",
-		)
-		.run(
-			attemptId,
-			id,
-			orgId,
-			JSON.stringify(fact.metadata),
-			admissionId,
-			now,
-			now,
-			now,
-			now,
-		);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const original = await recordRepositoryCandidatePublicationObservation(
-		db,
-		fact,
-	);
-	sqlite
-		.prepare("UPDATE work_evidence SET claim_key=? WHERE id=?")
-		.run(legacyKey, original.id);
-	return { sqlite, db, original, ...fact };
-}
-
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
@@ -150,6 +116,19 @@ async function fixture() {
 		[attemptId, id, orgId, fact.metadata, admissionId, startedAt, now],
 	);
 	return { db, engine, ...fact };
+}
+
+async function legacyFixture() {
+	const f = await fixture();
+	const original = await recordRepositoryCandidatePublicationObservation(
+		f.db,
+		f,
+	);
+	await f.engine.query("UPDATE work_evidence SET claim_key=$1 WHERE id=$2", [
+		legacyKey,
+		original.id,
+	]);
+	return { ...f, original };
 }
 
 describe("server-derived historical publication facts", () => {
@@ -276,60 +255,65 @@ describe("server-derived historical publication facts", () => {
 		).toEqual(events);
 	});
 	it.each([
-		["org", "org_id=?", otherId],
-		["work", "work_item_id=?", otherId],
-		["producer", "submitted_by_id=?", "untrusted"],
+		["org", "org_id=$1", otherId],
+		["work", "work_item_id=$1", otherId],
+		["producer", "submitted_by_id=$1", "untrusted"],
 		[
 			"preparation",
-			"metadata=json_set(metadata,'$.preparationDigest',?)",
+			"metadata=jsonb_set(metadata,'{preparationDigest}',to_jsonb($1::text))",
 			"9".repeat(64),
 		],
 	])(
 		"does not repair legacy rows outside the trusted %s identity",
 		async (_identity, assignment, value) => {
-			const f = await legacyD1Fixture();
-			f.sqlite
-				.prepare(`UPDATE work_evidence SET ${assignment} WHERE id=?`)
-				.run(value, f.original.id);
-			const before = f.sqlite
-				.prepare("SELECT * FROM work_evidence WHERE id=?")
-				.get(f.original.id);
+			const f = await legacyFixture();
+			// Foreign identities need no parent rows for this read guard.
+			await f.engine.exec("SET session_replication_role = replica");
+			await f.engine.query(
+				`UPDATE work_evidence SET ${assignment} WHERE id=$2`,
+				[value, f.original.id],
+			);
+			const read = async () =>
+				(
+					await f.engine.query("SELECT * FROM work_evidence WHERE id=$1", [
+						f.original.id,
+					])
+				).rows;
+			const before = await read();
 			await recordRepositoryCandidatePublicationObservation(f.db, f);
-			expect(
-				f.sqlite
-					.prepare("SELECT * FROM work_evidence WHERE id=?")
-					.get(f.original.id),
-			).toEqual(before);
+			expect(await read()).toEqual(before);
 		},
 	);
 	it("does not repair or return a legacy row when the recorded preparation changes before UPDATE", async () => {
-		const f = await legacyD1Fixture();
+		const f = await legacyFixture();
 		// Simulate the recorded preparation changing; the terminal-state guard would refuse it.
-		f.sqlite.exec("DROP TRIGGER work_attempt_admission_update_guard");
-		const facade = createD1Facade(f.sqlite),
-			prepare = facade.prepare.bind(facade);
-		let raced = false;
-		facade.prepare = (query: string) => {
-			if (!raced && query.startsWith('update "work_evidence"')) {
-				raced = true;
-				f.sqlite.prepare("UPDATE work_attempts SET metadata='{}'").run();
-			}
-			return prepare(query);
-		};
+		await f.engine.exec("SET session_replication_role = replica");
+		const update = f.db.update.bind(f.db);
+		vi.spyOn(f.db, "update").mockImplementationOnce(
+			(table) =>
+				({
+					set: (values: never) => ({
+						where: async (condition: never) => {
+							await f.engine.query("UPDATE work_attempts SET metadata='{}'");
+							return update(table).set(values).where(condition);
+						},
+					}),
+				}) as never,
+		);
 		await expect(
-			recordRepositoryCandidatePublicationObservation(
-				createDbQueryClient(facade),
-				f,
-			),
+			recordRepositoryCandidatePublicationObservation(f.db, f),
 		).rejects.toThrow(/unavailable/);
 		expect(
-			f.sqlite
-				.prepare("SELECT claim_key FROM work_evidence WHERE id=?")
-				.get(f.original.id),
-		).toEqual({ claim_key: legacyKey });
+			(
+				await f.engine.query(
+					"SELECT claim_key FROM work_evidence WHERE id=$1",
+					[f.original.id],
+				)
+			).rows,
+		).toEqual([{ claim_key: legacyKey }]);
 		expect(
-			f.sqlite.prepare("SELECT count(*) AS n FROM work_events").get(),
-		).toEqual({ n: 1 });
+			(await f.engine.query("SELECT count(*)::int AS n FROM work_events")).rows,
+		).toEqual([{ n: 1 }]);
 	});
 	it("cannot append facts to a different preparation", async () => {
 		const f = await fixture();

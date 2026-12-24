@@ -1,3 +1,4 @@
+import { workEvents, workItems } from "../../schema-pg/core";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
@@ -25,16 +26,13 @@ import {
 } from "drizzle-orm";
 import { createCommitResolver } from "../git-commit-aliases";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-activity";
 import type { DelegationFyi } from "./delegation-autonomy";
 import { personalWorkFeedPredicate } from "./personal-feed";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import type {
 	WorkItemDisposition,
 	WorkItemKind,
 } from "../../schema/work-item-enums";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 
 /**
  * How a Work Item reached a terminal state, when the event records it.
@@ -114,8 +112,6 @@ export async function listWorkActivity(
 	nextCursor: { at: string; id: string } | null;
 	nextSequence?: number;
 }> {
-	const workEvents = coreTable(db, d1WorkEvents);
-	const workItems = coreTable(db, d1WorkItems);
 	if (params.cursor && params.afterSequence !== undefined)
 		throw new Error("cursor and afterSequence are mutually exclusive");
 	const cap = Math.min(

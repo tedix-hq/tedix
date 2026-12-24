@@ -1,3 +1,11 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workCaseItems,
+	workCases,
+	workEvents,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	and,
 	count,
@@ -11,12 +19,7 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workCaseItems, workCases } from "../../schema/work-cases";
-import { workEvents } from "../../schema/work-events";
-import { workItemRelations, workItems } from "../../schema/work-items";
 import {
 	buildVerificationCompletionCohort,
 	type VerificationOutcomeItemParams,
@@ -28,11 +31,11 @@ export function buildVerificationOutcomeQuery(
 	db: DbQueryClient,
 	input: VerificationOutcomeSummaryParams | VerificationOutcomeItemParams,
 ) {
-	const items = coreTable(db, workItems);
-	const events = coreTable(db, workEvents);
-	const relations = coreTable(db, workItemRelations);
-	const cases = coreTable(db, workCases);
-	const caseLinks = coreTable(db, workCaseItems);
+	const items = workItems;
+	const events = workEvents;
+	const relations = workItemRelations;
+	const cases = workCases;
+	const caseLinks = workCaseItems;
 	const { orgId, observedAt } = input;
 	const workItemId = "workItemId" in input ? input.workItemId : undefined;
 	const { completionEvents, cohort, focused } =
@@ -57,7 +60,7 @@ export function buildVerificationOutcomeQuery(
 				and(
 					eq(items.orgId, focused.orgId),
 					eq(items.reviewOfWorkItemId, focused.id),
-					eq(jsonRead(db, items.metadata, ["reviewStep"]), "fix"),
+					eq(jsonRead(items.metadata, ["reviewStep"]), "fix"),
 					gte(items.createdAt, focused.firstCompletedAt),
 					lte(items.createdAt, observedAt),
 				),
@@ -102,7 +105,7 @@ export function buildVerificationOutcomeQuery(
 								incidentItem,
 								and(
 									eq(relations.toWorkItemId, focused.id),
-									inArray(jsonRead(db, relations.metadata, ["outcome"]), [
+									inArray(jsonRead(relations.metadata, ["outcome"]), [
 										"fix_forward",
 										"revert",
 									]),
@@ -156,7 +159,7 @@ export function buildVerificationOutcomeQuery(
 				id: sql<string>`${focused.id}`.as("observation_work_id"),
 				checked: sql<number>`count(*)`.as("checked"),
 				wouldBlock:
-					sql<number>`sum(case when ${jsonRead(db, events.payload, ["wouldBlock"], "boolean")}
+					sql<number>`sum(case when ${jsonRead(events.payload, ["wouldBlock"], "boolean")}
 				then 1 else 0 end)`.as("would_block"),
 			})
 			.from(focused)
@@ -165,7 +168,7 @@ export function buildVerificationOutcomeQuery(
 				workItemId
 					? undefined
 					: eq(
-							jsonRead(db, events.payload, ["checkWorkItemId"]),
+							jsonRead(events.payload, ["checkWorkItemId"]),
 							focused.observedCheckId,
 						),
 			)

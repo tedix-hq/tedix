@@ -1,10 +1,11 @@
+import { jsonType } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { and, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workAttemptLimitAvailable } from "./attempt-limit";
 import {
 	laneDispatchHasNoSettledResult,
@@ -18,15 +19,15 @@ export const laneFailureDecisionId = (id: string, version: number) =>
 	`lane-failure-decision:${id}:${version}`;
 
 export function laneFailureRetry(db: DbQueryClient, now: string) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const attempts = workAttempts;
 	return and(
 		eq(items.disposition, "accepted"),
 		eq(items.executorType, "external_agent"),
 		eq(items.dispatchState, "ready"),
 		eq(attempts.id, laneLatestTaskFailure(db)),
 		inArray(attempts.outcome, ["failed", "rejected"]).inlineParams(),
-		sql`${jsonType(db, items.metadata, ["factoryCycle"])} IS NULL`,
+		sql`${jsonType(items.metadata, ["factoryCycle"])} IS NULL`,
 		sql`(${items.maxAttempts} IS NULL OR ${items.maxAttempts} BETWEEN 1 AND 20)`,
 		sql`NOT ${workAttemptLimitAvailable(db)}`,
 		laneDispatchHasNoSettledResult(db),
@@ -45,9 +46,9 @@ export function laneFailureRetry(db: DbQueryClient, now: string) {
 
 /** The inbox hides stale decisions immediately, even before the recovery job closes them. */
 export function staleLaneFailureDecision(db: DbQueryClient, now: string) {
-	const requests = coreTable(db, d1WorkInteractions);
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const requests = workInteractions;
+	const items = workItems;
+	const attempts = workAttempts;
 	return and(
 		isNotNull(requests.source),
 		eq(requests.source, LANE_FAILURE_DECISION_SOURCE).inlineParams(),
@@ -89,8 +90,8 @@ export async function readLaneFailureRetry(
 		now: string;
 	},
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const attempts = workAttempts;
 	const [retry] = await db
 		.select({
 			workItemVersion: items.version,

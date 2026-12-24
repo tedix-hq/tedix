@@ -1,10 +1,12 @@
-import { coreTable } from "../../core-store/client";
+import { anyIds, containsText, jsonRead } from "../../core-store/pg-sql";
 import {
-	anyIds,
-	containsText,
-	coreStore,
-	jsonRead,
-} from "../../core-store/dialect";
+	workInteractionAttention,
+	workInteractionDecisionHistory,
+	workInteractionDeliveries,
+	workInteractionResponses,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { interactionJsonType } from "./interaction-store";
 import {
 	and,
@@ -16,7 +18,7 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { BatchItem } from "drizzle-orm/batch";
 import { batchNonEmpty } from "../../utils/batch";
 import {
@@ -39,13 +41,7 @@ import { buildTediDisplayNamesByIdsStatement } from "../tedi-roster";
 import { buildExternalAgentSessionHarnessesByIdsStatement } from "../external-agent-identity/session-state";
 import { buildCardSourceWorkStatement } from "../decision-duplicates";
 import type { DbQueryClient } from "../../query-client";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
-	workInteractionAttention as d1WorkInteractionAttention,
-	workInteractionDeliveries as d1WorkInteractionDeliveries,
-	workInteractionResponses as d1WorkInteractionResponses,
-	workInteractionDecisionHistory as d1WorkInteractionDecisionHistory,
-	workInteractions as d1WorkInteractions,
 	type WorkInteractionKind,
 	type WorkInteractionTargetType,
 } from "../../schema/work-interactions";
@@ -87,11 +83,6 @@ export async function listWorkInteractionInbox(
 		observedAt: string;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workInteractionAttention = coreTable(db, d1WorkInteractionAttention);
-	const workInteractionDeliveries = coreTable(db, d1WorkInteractionDeliveries);
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const {
 		source: _source,
 		delegatedOwnerId: _delegatedOwnerId,
@@ -101,7 +92,7 @@ export async function listWorkInteractionInbox(
 		"open" | "resolved" | "cancelled" | "expired"
 	>`CASE WHEN ${workInteractions.status}='open' AND ${workInteractions.expiresAt} IS NOT NULL AND ${workInteractions.expiresAt}<=${p.observedAt} THEN 'expired' ELSE ${workInteractions.status} END`;
 	const limit = Math.min(p.limit ?? 50, 200);
-	const urgency = sql`CASE WHEN ${jsonRead(db, workInteractions.metadata, ["notification", "state"])}='immediate' THEN 'now' WHEN ${workInteractionAttention.kind}='fyi' THEN 'later' ELSE COALESCE(${jsonRead(db, workInteractions.metadata, ["triage", "urgency"])},'later') END`;
+	const urgency = sql`CASE WHEN ${jsonRead(workInteractions.metadata, ["notification", "state"])}='immediate' THEN 'now' WHEN ${workInteractionAttention.kind}='fyi' THEN 'later' ELSE COALESCE(${jsonRead(workInteractions.metadata, ["triage", "urgency"])},'later') END`;
 	const resolution = alias(workInteractionResponses, "resolution");
 	// Select the page before evaluating related decision history for each result.
 	const inboxPage = db.$with("work_interaction_inbox_page").as(
@@ -126,7 +117,7 @@ export async function listWorkInteractionInbox(
 				and(
 					eq(workInteractions.orgId, p.orgId),
 					p.interactionIds
-						? anyIds(db, workInteractions.id, p.interactionIds)
+						? anyIds(workInteractions.id, p.interactionIds)
 						: undefined,
 					// Review deadlines belong to the Work's executor. Keep old reminders in audit history.
 					p.targetType === "user"
@@ -137,19 +128,18 @@ export async function listWorkInteractionInbox(
 						)`
 						: undefined,
 					p.excludeSessionCapture
-						? sql`${jsonRead(db, workInteractions.metadata, ["schema"])} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} 'tedix.decision-capture.v1'`
+						? sql`${jsonRead(workInteractions.metadata, ["schema"])} ${sql`IS DISTINCT FROM`} 'tedix.decision-capture.v1'`
 						: undefined,
 					sql`(${workInteractions.status}<>'open' OR (NOT ${staleLaneReminder(db, p.observedAt)} AND NOT ${staleLaneFailureDecision(db, p.observedAt)}))`,
 					sql`(${workInteractions.status}<>'open' OR ${workInteractions.id} NOT IN (
-						SELECT ${jsonRead(db, sql`review.metadata`, ["replacesDecisionId"])} FROM work_interactions review
+						SELECT ${jsonRead(sql`review.metadata`, ["replacesDecisionId"])} FROM work_interactions review
 						WHERE review.org_id=${p.orgId}
-						AND ${jsonRead(db, sql`review.metadata`, ["replacesDecisionId"])} IS NOT NULL
-						AND ${jsonRead(db, sql`review.metadata`, ["decisionDeck", "classId"])}='decision-facts-changed'
+						AND ${jsonRead(sql`review.metadata`, ["replacesDecisionId"])} IS NOT NULL
+						AND ${jsonRead(sql`review.metadata`, ["decisionDeck", "classId"])}='decision-facts-changed'
 						AND review.kind='question' AND review.creator_type='system' AND review.creator_id='tedix'
 						AND review.status IN ('resolved','cancelled')))`,
 					p.subjectSearch
 						? containsText(
-								db,
 								sql`lower(${workInteractions.subject})`,
 								p.subjectSearch.toLowerCase(),
 							)
@@ -161,10 +151,10 @@ export async function listWorkInteractionInbox(
 					p.decisionKind === "approval"
 						? sql`(
 					(${interactionJsonType(db, workInteractions.metadata, ["approvalOperation"])}='text'
-					AND length(trim(${jsonRead(db, workInteractions.metadata, ["approvalOperation"])}))>0
+					AND length(trim(${jsonRead(workInteractions.metadata, ["approvalOperation"])}))>0
 					AND ${interactionJsonType(db, workInteractions.metadata, ["approvalTarget"])}='text'
-					AND length(trim(${jsonRead(db, workInteractions.metadata, ["approvalTarget"])}))>0)
-					OR ${jsonRead(db, workInteractions.metadata, ["decisionDeck", "kind"])}='approval'
+					AND length(trim(${jsonRead(workInteractions.metadata, ["approvalTarget"])}))>0)
+					OR ${jsonRead(workInteractions.metadata, ["decisionDeck", "kind"])}='approval'
 				)`
 						: undefined,
 					p.workItemId
@@ -199,10 +189,10 @@ export async function listWorkInteractionInbox(
 									? isNull(workInteractions.targetId)
 									: undefined,
 							p.targetType === "user"
-								? sql`coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`
+								? sql`coalesce(${jsonRead(workInteractions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`
 								: undefined,
 							p.targetType === "user"
-								? sql`(${workInteractions.status}<>'open' OR coalesce(${jsonRead(db, workInteractions.metadata, ["followThrough", "snoozedUntil"])},'')<=${p.observedAt})`
+								? sql`(${workInteractions.status}<>'open' OR coalesce(${jsonRead(workInteractions.metadata, ["followThrough", "snoozedUntil"])},'')<=${p.observedAt})`
 								: undefined,
 						),
 					),
@@ -257,17 +247,17 @@ export async function listWorkInteractionInbox(
 				),
 				source: sql<
 					string | null
-				>`${jsonRead(db, resolution.metadata, ["source"])}`.as(
+				>`${jsonRead(resolution.metadata, ["source"])}`.as(
 					"work_interaction_resolution_source",
 				),
 				sessionId: sql<
 					string | null
-				>`${jsonRead(db, resolution.metadata, ["sessionId"])}`.as(
+				>`${jsonRead(resolution.metadata, ["sessionId"])}`.as(
 					"work_interaction_resolution_session_id",
 				),
 				delivery: sql<
 					string | null
-				>`${jsonRead(db, resolution.metadata, ["delivery"])}`.as(
+				>`${jsonRead(resolution.metadata, ["delivery"])}`.as(
 					"work_interaction_resolution_delivery",
 				),
 				deliveredAt: sql<
@@ -344,43 +334,22 @@ function buildLastRelatedDecisionsStatement(
 	orgId: string,
 	interactionIds: readonly string[],
 ) {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const workInteractionDecisionHistory = coreTable(
-		db,
-		d1WorkInteractionDecisionHistory,
-	);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const prior = alias(workInteractions, "p");
 	const answer = alias(workInteractionResponses, "a");
 	const sources = (metadata: SQLWrapper) =>
-		coreStore(db) === "postgres"
-			? sql`coalesce(nullif(${jsonRead(db, metadata, ["decisionSources"], "json")}, 'null'::jsonb), ${jsonRead(db, metadata, ["decisionDeck", "sources"], "json")})`
-			: sql<string | null>`coalesce(
-		nullif(${metadata} -> '$.decisionSources', 'null'),
-		${metadata} -> '$.decisionDeck.sources')`;
+		sql`coalesce(nullif(${jsonRead(metadata, ["decisionSources"], "json")}, 'null'::jsonb), ${jsonRead(metadata, ["decisionDeck", "sources"], "json")})`;
 	const cards = alias(workInteractions, "c");
 	const candidateAnswer = alias(workInteractionResponses, "candidate_answer");
 	const history = workInteractionDecisionHistory;
 	const cardSources = sources(cards.metadata);
 	const sourceValue = sql`CASE WHEN s.type = 'object' THEN s.value ELSE '{}' END`;
-	const keys =
-		coreStore(db) === "postgres"
-			? sql`(
+	const keys = sql`(
  SELECT jsonb_build_array('work', ${cards.workItemId})::text AS relation_key WHERE ${cards.workItemId} IS NOT NULL
  UNION
  SELECT jsonb_build_array('source', s.value->>'kind', s.value->>'id', s.value->>'tediId')::text
  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${cardSources})='array' THEN ${cardSources} ELSE '[]'::jsonb END) s(value)
  WHERE s.value->>'kind' IS NOT NULL AND s.value->>'id' IS NOT NULL
- ) relation_keys`
-			: sql`(
-		SELECT json_array('work', ${cards.workItemId}) AS relation_key
-		WHERE ${cards.workItemId} IS NOT NULL
-		UNION
-		SELECT json_array('source', ${jsonRead(db, sourceValue, ["kind"])},
-			${jsonRead(db, sourceValue, ["id"])}, ${jsonRead(db, sourceValue, ["tediId"])})
-		FROM json_each(CASE WHEN json_type(${cardSources}) = 'array' THEN ${cardSources} ELSE '[]' END) s
-		WHERE ${jsonRead(db, sourceValue, ["kind"])} IS NOT NULL AND ${jsonRead(db, sourceValue, ["id"])} IS NOT NULL
-	) relation_keys`;
+ ) relation_keys`;
 	// Seek one answer per key, then compare only those winners by answer time.
 	const latestForKey = db
 		.select({ id: history.responseId })
@@ -425,7 +394,7 @@ function buildLastRelatedDecisionsStatement(
 			prior,
 			and(eq(prior.orgId, orgId), eq(prior.id, answer.interactionId)),
 		)
-		.where(and(eq(cards.orgId, orgId), anyIds(db, cards.id, interactionIds)))
+		.where(and(eq(cards.orgId, orgId), anyIds(cards.id, interactionIds)))
 		.limit(interactionIds.length);
 }
 

@@ -1,3 +1,4 @@
+import { workItems as pgWorkItems } from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
@@ -202,7 +203,7 @@ describe("shared Work predicates on Postgres", () => {
 				},
 			},
 		});
-		const table = coreTable(db, workItems);
+		const table = pgWorkItems;
 		const [projection] = await db
 			.select({
 				version: planningApprovalVersion(db, table).as("reviewed_version"),

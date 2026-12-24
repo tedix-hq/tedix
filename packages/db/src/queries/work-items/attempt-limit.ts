@@ -1,3 +1,5 @@
+import { jsonRead, jsonType } from "../../core-store/pg-sql";
+import { workAttempts, workEvents, workItems } from "../../schema-pg/core";
 import {
 	and,
 	count,
@@ -8,16 +10,9 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	workItems as d1WorkItems,
-	type WorkItem,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import {
 	externalLane,
 	laneAgentFailures,
@@ -50,8 +45,7 @@ export {
  * Factory Work counts every Attempt against its cycle cap.
  */
 export function workAttemptLimitAvailable(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const attempts = workAttempts;
 	const prior = alias(attempts, "prior");
 	const priorAttempts = db
 		.select({ count: count() })
@@ -70,7 +64,7 @@ export function workAttemptLimitAvailable(db: DbQueryClient) {
 				),
 			),
 		);
-	const grants = alias(coreTable(db, d1WorkEvents), "grants");
+	const grants = alias(workEvents, "grants");
 	const extraAttempts = db
 		.select({ count: count() })
 		.from(grants)
@@ -94,23 +88,20 @@ export function workAttemptLimitAvailable(db: DbQueryClient) {
 				eq(factoryPrior.workItemId, workItems.id),
 			),
 		);
-	const integerLimit =
-		coreStore(db) === "postgres"
-			? sql`true`
-			: sql`typeof(${workItems.maxAttempts}) = 'integer'`;
+	const integerLimit = sql`true`;
 	// Nest the expression so SELECT projections preserve correlated outer columns.
 	// A missing factory cycle can yield SQL NULL. Return false for both the
 	// readiness read and write predicates that negate this check.
 	return sql<boolean>`${sql`coalesce((
-		(${jsonType(db, workItems.metadata, ["factoryCycle"])} IS NULL AND (
+		(${jsonType(workItems.metadata, ["factoryCycle"])} IS NULL AND (
 			CASE WHEN ${externalLane(db)}
-				OR ${jsonType(db, workItems.metadata, ["laneExecution"])} = 'object'
+				OR ${jsonType(workItems.metadata, ["laneExecution"])} = 'object'
 			THEN
 				(${workItems.maxAttempts} IS NULL OR (${integerLimit} AND ${workItems.maxAttempts} BETWEEN 1 AND 20))
 				AND CASE WHEN ${externalLane(db)}
 					THEN ${laneTaskFailures(db)}
 					ELSE ${laneAgentFailures(db)} END <
-					COALESCE(${workItems.maxAttempts}, ${jsonRead(db, workItems.metadata, ["laneExecution", "maxAttempts"], "number")}, 2)
+					COALESCE(${workItems.maxAttempts}, ${jsonRead(workItems.metadata, ["laneExecution", "maxAttempts"], "number")}, 2)
 					+ ${laneRetryGrants(db)}
 			ELSE ${workItems.maxAttempts} IS NULL OR (
 				${integerLimit}
@@ -118,7 +109,7 @@ export function workAttemptLimitAvailable(db: DbQueryClient) {
 				AND ${priorAttempts} < ${workItems.maxAttempts} + ${extraAttempts}
 			) END
 		)) OR (
-			${jsonType(db, workItems.metadata, ["factoryCycle"])} = 'object'
+			${jsonType(workItems.metadata, ["factoryCycle"])} = 'object'
 			AND ${integerLimit}
 			AND ${workItems.maxAttempts} BETWEEN 1 AND 5
 			AND ${factoryAttempts} < ${workItems.maxAttempts}

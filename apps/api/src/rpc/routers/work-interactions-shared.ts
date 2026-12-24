@@ -220,9 +220,11 @@ export function rowResolution(row: {
 	return row.resolution?.id ? row.resolution : null;
 }
 
-export type ResponseRow = Awaited<
-	ReturnType<typeof listWorkInteractionResponses>
->[number];
+// The store's insertion sequence is not part of a response.
+export type ResponseRow = Omit<
+	Awaited<ReturnType<typeof listWorkInteractionResponses>>[number],
+	"sequence"
+>;
 export function responseOutput(row: ResponseRow) {
 	return {
 		id: row.id,

@@ -1,3 +1,5 @@
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workEvents, workItems } from "../../schema-pg/core";
 import {
 	and,
 	asc,
@@ -11,15 +13,9 @@ import {
 } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ProductionVerificationCadence } from "@tedix/api-contract/schemas/runner-policy";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { getRunnerChecks } from "../runner-policy";
 import { workAcceptanceLabels } from "./acceptance-labels";
@@ -85,8 +81,8 @@ export async function openProductionVerificationPass(
 	},
 ) {
 	const { orgId, now, cadence } = params;
-	const items = coreTable(db, d1WorkItems);
-	const events = coreTable(db, d1WorkEvents);
+	const items = workItems;
+	const events = workEvents;
 	const checks = await getRunnerChecks(db, orgId);
 	// Pending checks that policy no longer asks for, and landed Work that
 	// never completed, join this pass.
@@ -103,7 +99,7 @@ export async function openProductionVerificationPass(
 				eq(events.eventType, PASS_EVENT),
 				lte(events.occurredAt, now),
 				// Hourly and after-release passes keep separate cursors.
-				sql`${jsonRead(db, events.payload, ["cadence"])} = ${cadence}`,
+				sql`${jsonRead(events.payload, ["cadence"])} = ${cadence}`,
 			),
 		)
 		.orderBy(desc(events.occurredAt), desc(events.id))
@@ -169,8 +165,8 @@ export async function openProductionVerificationPass(
 					isNotNull(items.handedInAttemptId),
 					eq(items.reviewPolicy, "none"),
 					sql`${items.reviewOfWorkItemId} IS NULL`,
-					sql`${jsonRead(db, items.metadata, ["reviewStep"])} IS NULL`,
-					sql`${jsonRead(db, items.metadata, ["verificationPass"])} IS NULL`,
+					sql`${jsonRead(items.metadata, ["reviewStep"])} IS NULL`,
+					sql`${jsonRead(items.metadata, ["verificationPass"])} IS NULL`,
 				),
 			)
 			.orderBy(asc(items.completedAt), asc(items.id))
@@ -280,7 +276,7 @@ export async function openProductionVerificationPass(
 					actorType: sql<"system">`'system'`.as("actor_type"),
 					actorId: sql<string>`'production-verification'`.as("actor_id"),
 					actorSessionId: sql<null>`NULL`.as("actor_session_id"),
-					payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+					payload: sql<Record<string, JsonValue>>`${jsonParameter({
 						workItemVersion: 1,
 						cadence,
 						since,

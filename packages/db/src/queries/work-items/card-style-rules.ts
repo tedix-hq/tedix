@@ -1,18 +1,17 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	learningImprovementProposals,
+	memoryFacts,
+	organizationMembers,
+} from "../../schema-pg/core";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { learningImprovementProposals as d1LearningImprovementProposals } from "../../schema/learning-feedback-measurements";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 
 export async function resolveCardStyleOwner(
 	db: DbQueryClient,
 	orgId: string,
 	personId: string,
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const rows = await db
 		.select({
 			subject: organizationMembers.descopeUserId,
@@ -39,7 +38,6 @@ export async function resolveCardReaderUserId(
 	orgId: string,
 	personId: string,
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const rows = await db
 		.select({ userId: organizationMembers.userId })
 		.from(organizationMembers)
@@ -58,12 +56,11 @@ export async function resolveCardReaderUserId(
 }
 
 function scope(db: DbQueryClient, orgId: string, ownerUserId: string) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	return and(
 		eq(memoryFacts.organizationId, orgId),
 		eq(memoryFacts.visibility, "private"),
-		sql`${jsonRead(db, memoryFacts.metadata, ["cardStyle", "version"], "number")}=1`,
-		sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])}=${ownerUserId}`,
+		sql`${jsonRead(memoryFacts.metadata, ["cardStyle", "version"], "number")}=1`,
+		sql`${jsonRead(memoryFacts.metadata, ["learningFeed", "ownerUserId"])}=${ownerUserId}`,
 	);
 }
 export async function listPersonalCardStyleRules(
@@ -71,7 +68,6 @@ export async function listPersonalCardStyleRules(
 	orgId: string,
 	ownerUserId: string,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	return db
 		.select()
 		.from(memoryFacts)
@@ -92,7 +88,6 @@ export async function getPersonalCardStyleRule(
 	ownerUserId: string,
 	id: string,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const [row] = await db
 		.select()
 		.from(memoryFacts)
@@ -107,7 +102,6 @@ export async function reviewPersonalCardStyleRule(
 	id: string,
 	keep: boolean,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const now = new Date().toISOString();
 	const [row] = await db
 		.update(memoryFacts)
@@ -135,10 +129,6 @@ export async function getPersonalCardStyleProposal(
 	ownerUserId: string,
 	eventId: string,
 ) {
-	const learningImprovementProposals = coreTable(
-		db,
-		d1LearningImprovementProposals,
-	);
 	const [row] = await db
 		.select()
 		.from(learningImprovementProposals)

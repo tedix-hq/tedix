@@ -1,3 +1,8 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 /**
  * A user's own past answers to decision-capture questions, as few-shot
  * examples for drafting their next reply.
@@ -14,12 +19,6 @@
 
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
-import {
-	workInteractionResponses,
-	workInteractions as interactionsTable,
-} from "../../schema/work-interactions";
 
 const DECISION_CAPTURE_SCHEMA = "tedix.decision-capture.v1";
 /** Answer sources whose body the target user wrote or chose. */
@@ -86,7 +85,6 @@ export async function listReplyExamples(
 	);
 	if (limit === 0) return [];
 	const repository = p.repository ?? null;
-	const workInteractions = coreTable(db, interactionsTable);
 	const q = db
 		.select({
 			id: workInteractions.id,
@@ -105,32 +103,32 @@ export async function listReplyExamples(
 				eq(workInteractions.status, "resolved"),
 				eq(workInteractions.kind, "question"),
 				ne(workInteractions.id, p.excludeInteractionId),
-				sql`${jsonRead(db, workInteractions.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
+				sql`${jsonRead(workInteractions.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
 			),
 		)
 		.orderBy(desc(workInteractions.createdAt), desc(workInteractions.id))
 		.limit(REPLY_EXAMPLE_CANDIDATE_LIMIT)
 		.as("q");
-	const r = coreTable(db, workInteractionResponses);
-	const source = jsonRead(db, r.metadata, ["source"]);
-	const draftOutcome = jsonRead(db, r.metadata, ["draftOutcome"]);
-	const questionRepository = jsonRead(db, q.metadata, ["repository"]);
+	const r = workInteractionResponses;
+	const source = jsonRead(r.metadata, ["source"]);
+	const draftOutcome = jsonRead(r.metadata, ["draftOutcome"]);
+	const questionRepository = jsonRead(q.metadata, ["repository"]);
 	const rows: ReplyExampleRow[] = await db
 		.select({
 			interaction_id: q.id,
 			created_at: q.createdAt,
 			repository: sql<string | null>`${questionRepository}`.as("repository"),
-			agent_tail: (coreStore(db) === "postgres"
-				? sql<string>`right(${q.prompt}, ${REPLY_EXAMPLE_AGENT_TAIL_CHARS})`
-				: sql<string>`substr(${q.prompt}, -${REPLY_EXAMPLE_AGENT_TAIL_CHARS})`
-			).as("agent_tail"),
+			agent_tail:
+				sql<string>`right(${q.prompt}, ${REPLY_EXAMPLE_AGENT_TAIL_CHARS})`.as(
+					"agent_tail",
+				),
 			reply_body:
 				sql<string>`substr(${r.body}, 1, ${REPLY_EXAMPLE_REPLY_CHARS})`.as(
 					"reply_body",
 				),
 			reply_class: sql<
 				string | null
-			>`${jsonRead(db, r.metadata, ["replyClass"])}`.as("reply_class"),
+			>`${jsonRead(r.metadata, ["replyClass"])}`.as("reply_class"),
 			draft_outcome: sql<string | null>`${draftOutcome}`.as("draft_outcome"),
 			answer_source: sql<string>`${source}`.as("answer_source"),
 		})

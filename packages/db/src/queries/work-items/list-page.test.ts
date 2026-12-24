@@ -479,82 +479,76 @@ it("lists accepted Work with no executor for the any-local lane, never held Work
 	expect((await list("codex")).data).toEqual([]);
 });
 
-it.each(["drizzle", "drizzle-pg"])(
-	"backfills the stored lane default without releasing Work in %s",
-	async (directory) => {
-		const store = directory === "drizzle" ? d1Fixture() : await fixture();
-		const { db, insert } = store;
-		const exec = (command: string) =>
-			"engine" in store
-				? store.engine.exec(command)
-				: store.sqlite.exec(command);
-		await insert({
-			id: "open",
-			disposition: "accepted",
-			workKind: "operations",
-		});
-		await insert({
-			id: "held",
-			disposition: "accepted",
-			workKind: "coding",
-			dispatchState: "held",
-		});
-		await insert({
-			id: "blocked",
-			disposition: "accepted",
-			workKind: "coding",
-		});
-		await insert({
-			id: "assigned",
-			disposition: "accepted",
-			executorId: "codex",
-		});
-		await insert({ id: "predecessor" });
-		await exec(`
+it("backfills the stored lane default without releasing Work", async () => {
+	const store = await fixture();
+	const { db, insert } = store;
+	const exec = (command: string) => store.engine.exec(command);
+	await insert({
+		id: "open",
+		disposition: "accepted",
+		workKind: "operations",
+	});
+	await insert({
+		id: "held",
+		disposition: "accepted",
+		workKind: "coding",
+		dispatchState: "held",
+	});
+	await insert({
+		id: "blocked",
+		disposition: "accepted",
+		workKind: "coding",
+	});
+	await insert({
+		id: "assigned",
+		disposition: "accepted",
+		executorId: "codex",
+	});
+	await insert({ id: "predecessor" });
+	await exec(`
 			INSERT INTO work_item_relations
 				(id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
 			VALUES ('dependency', 'org-1', 'predecessor', 'blocked', 'blocks', '2026-08-20');
 		`);
-		const sql = readMigration(directory, "_backfill-accepted-work-executor");
-		await exec(sql);
-		await exec(sql);
+	const sql = readMigration("drizzle-pg", "_backfill-accepted-work-executor");
+	await exec(sql);
+	await exec(sql);
 
-		const assignments = await listWorkItemsPage(db, {
+	const assignments = await listWorkItemsPage(db, {
+		orgId: ORG,
+		limit: 10,
+	});
+	expect(
+		Object.fromEntries(
+			assignments.data.map((item) => [
+				item.id,
+				[item.executorId, item.dispatchState, item.admissionSpecRevision],
+			]),
+		),
+	).toEqual({
+		assigned: ["codex", null, "test"],
+		blocked: ["any-local", "ready", "test"],
+		held: ["any-local", "held", "test"],
+		open: ["any-local", "ready", "test"],
+		predecessor: [null, null, "test"],
+	});
+
+	const ready = () =>
+		listWorkItemsPage(db, {
 			orgId: ORG,
-			limit: 10,
+			executor: "any-local",
+			executorType: "external_agent",
+			dispatchReadyOnly: true,
 		});
-		expect(
-			Object.fromEntries(
-				assignments.data.map((item) => [
-					item.id,
-					[item.executorId, item.dispatchState, item.admissionSpecRevision],
-				]),
-			),
-		).toEqual({
-			assigned: ["codex", null, "test"],
-			blocked: ["any-local", "ready", "test"],
-			held: ["any-local", "held", "test"],
-			open: ["any-local", "ready", "test"],
-			predecessor: [null, null, "test"],
-		});
-
-		const ready = () =>
-			listWorkItemsPage(db, {
-				orgId: ORG,
-				executor: "any-local",
-				executorType: "external_agent",
-				dispatchReadyOnly: true,
-			});
-		expect((await ready()).data.map((item) => item.id)).toEqual(["open"]);
-		await exec(
-			"UPDATE work_items SET disposition = 'completed' WHERE id = 'predecessor'",
-		);
-		expect((await ready()).data.map((item) => item.id).sort()).toEqual([
-			"blocked",
-			"open",
-		]);
-	},
-);
+	expect((await ready()).data.map((item) => item.id)).toEqual(["open"]);
+	await exec(
+		"UPDATE work_items SET disposition = 'completed' WHERE id = 'predecessor'",
+	);
+	expect((await ready()).data.map((item) => item.id).sort()).toEqual([
+		"blocked",
+		"open",
+	]);
+});
 
 it.each([{ executor: [] }, { executor: Array(11).fill("codex") }])(
 	"rejects an invalid executor filter size",

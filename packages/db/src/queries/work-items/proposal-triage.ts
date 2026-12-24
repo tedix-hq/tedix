@@ -92,7 +92,7 @@ export async function listProposalsToJudge(
 	);
 	const rows = await db
 		.with(scopes)
-		.select(selectedStoredColumns(db, items, workItemStoredColumns))
+		.select(selectedStoredColumns(items, workItemStoredColumns))
 		.from(scopes)
 		.innerJoin(organizations, eq(organizations.id, scopes.orgId))
 		.crossJoin(items)
@@ -469,7 +469,7 @@ export async function reverseProposalVerdict(
 					),
 				),
 			)
-			.returning(selectedStoredColumns(db, items, workItemStoredColumns)),
+			.returning(selectedStoredColumns(items, workItemStoredColumns)),
 		lifecycleEventInsert(db, {
 			orgId: item.orgId,
 			workItemId: item.id,

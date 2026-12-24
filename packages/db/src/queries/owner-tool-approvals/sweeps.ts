@@ -144,8 +144,7 @@ export async function listDueOwnerToolApprovals(
 	return db
 		.select(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		)

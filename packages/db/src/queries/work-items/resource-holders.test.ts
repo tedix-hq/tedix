@@ -6,16 +6,7 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
-import {
-	workResourcePools,
-	workResourceReservations,
-} from "../../schema/work-factory";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { tableDdl } from "../../test/schema-ddl";
 import {
 	listActiveWorkResourceHolders,
 	listWorkResourcePools,
@@ -83,25 +74,6 @@ function seeders(run: Run) {
 		);
 	};
 	return { pool, holder };
-}
-function d1Fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	databases.push(sqlite);
-	for (const table of [
-		workItems,
-		workAttempts,
-		workResourcePools,
-		workResourceReservations,
-	])
-		sqlite.exec(tableDdl(table).join(";"));
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	return {
-		db,
-		...seeders((sql, params) =>
-			sqlite.prepare(sql).run(...(params as string[])),
-		),
-	};
 }
 async function unconstrainedPostgresFixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -238,19 +210,5 @@ describe("current resource holder projections", () => {
 		});
 		expect(page.data.map((row) => row.pool.id)).toEqual(["pool"]);
 		expect(page.nextCursor).toBeNull();
-	});
-	it("keeps holder reads inside D1's parameter limit for a full pool page", async () => {
-		const { db, pool, holder } = d1Fixture();
-		const ids = Array.from({ length: 101 }, (_, n) => `pool-${n}`);
-		for (const id of ids) {
-			await pool(id);
-			await holder(id, { poolId: id });
-		}
-		const rows = await listActiveWorkResourceHolders(db, {
-			orgId: "org-a",
-			poolIds: ids,
-			at: NOW,
-		});
-		expect(rows.map((row) => row.poolId).sort()).toEqual(ids.sort());
 	});
 });

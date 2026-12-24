@@ -1,16 +1,15 @@
-import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
-	workAdmissions as d1WorkAdmissions,
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workResourcePools as d1WorkResourcePools,
-} from "../../schema/work-factory";
-import { workApprovalProposals as d1WorkApprovalProposals } from "../../schema/work-approvals";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
+	workAdmissions,
+	workApprovalProposals,
+	workAttempts,
+	workBudgetEnvelopes,
+	workInteractions,
+	workItems,
+	workResourcePools,
+} from "../../schema-pg/core";
+import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { DbQueryClient } from "../../query-client";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import { effectiveApprovalStatus } from "./approval-reads";
 
@@ -21,13 +20,6 @@ export async function readFleetAggregates(
 	db: DbQueryClient,
 	p: { orgId: string; now: string },
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workAdmissions = coreTable(db, d1WorkAdmissions);
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
 	const newerAdmission = alias(workAdmissions, "newer_admission");
 	// Keep the aggregate in one sequential D1 round trip. Concurrent
 	// statements exceed D1's six simultaneous-connection limit in production.

@@ -1,11 +1,9 @@
+import { anyIds } from "../../core-store/pg-sql";
+import { organizations, workAttempts } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { organizations } from "../../schema/organizations";
-import { workAttempts } from "../../schema/work-attempts";
 import type { WorkItem } from "../../schema/work-items";
 import { workDelegationAncestors } from "./child-delegation-tree";
 import { WorkControlError } from "./factory-validation";
@@ -24,8 +22,8 @@ export async function inheritedChildAuthority(
 	executor?: { type: string; id: string },
 	now = new Date().toISOString(),
 ) {
-	const storeWorkAttempts = coreTable(db, workAttempts);
-	const storeOrganizations = coreTable(db, organizations);
+	const storeWorkAttempts = workAttempts;
+	const storeOrganizations = organizations;
 
 	if (!item.metadata?.childDelegation) return false;
 	const ancestors = await workDelegationAncestors(db, item);
@@ -38,7 +36,6 @@ export async function inheritedChildAuthority(
 				eq(storeWorkAttempts.runtimeState, "running"),
 				sql`${storeWorkAttempts.expiresAt}>${now}`,
 				anyIds(
-					db,
 					storeWorkAttempts.id,
 					ancestors
 						.slice(0, -1)

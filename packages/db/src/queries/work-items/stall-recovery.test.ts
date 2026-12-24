@@ -1,13 +1,4 @@
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import {
-	beforeAll,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-} from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	advanceStallRecoveryCheckpoint,
@@ -16,18 +7,6 @@ import {
 	type StallRecoveryCursor,
 } from "./stall-recovery-checkpoints";
 import { listContinuityScopes } from "./continuity-history";
-
-const sqlite = createMigratedSqlite();
-const queries: string[] = [];
-const d1 = createDbClient(
-	createD1Facade(sqlite, {
-		onPrepare(sql) {
-			queries.push(sql);
-		},
-	}),
-);
-/** The statement that reads the history outside Work, apart from the Work statement. */
-const isHistory = (sql: string) => sql.includes("os_gadget_executions");
 
 async function postgres() {
 	const fixture = await createMigratedPostgres();
@@ -178,44 +157,4 @@ describe("migrated stall recovery", () => {
 		expect(await getStallRecoveryCheckpoint(db, "production")).toBe("wrapped");
 		expect(await getStallRecoveryCheckpoint(db, "staging")).toBeNull();
 	});
-});
-
-describe("stall recovery plans on D1", () => {
-	beforeAll(() => {
-		sqlite.exec("PRAGMA foreign_keys=OFF");
-		sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('owner','fictional-orchard','Owner','owner','active');
-	 INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('a','fictional-orchard','owner','Standalone','2026-10-01','tedi','owner'),('covered','fictional-orchard','owner','Covered','2026-10-01','tedi','owner');
-	 INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES ('a','fictional-orchard','A','Project','covered','2026-10-01'),('z','fictional-forest','Z','Foreign',NULL,'2026-10-01');`);
-	});
-	it.each([
-		{ org: undefined, after: "objective:a", historyReads: 1 },
-		{ org: "fictional-orchard", after: "project:a", historyReads: 0 },
-	])(
-		"seeks indexed scopes after $after with $historyReads history reads",
-		async ({ org, after, historyReads }) => {
-			queries.length = 0;
-			await listContinuityScopes(d1, after, org);
-			expect(queries.filter(isHistory)).toHaveLength(historyReads);
-			const details = queries
-				.flatMap(
-					(query) =>
-						sqlite
-							.prepare(`EXPLAIN QUERY PLAN ${query}`)
-							.all(...Array(query.match(/\?/g)?.length ?? 0).fill("")) as {
-							detail: string;
-						}[],
-				)
-				.map((p) => p.detail)
-				.join("\n");
-			expect(details).not.toMatch(/SCAN (?:p|o|r|g|k|t|c|l)\b/);
-			expect(details).toContain(
-				"idx_projects_" + (org ? "org_status_id" : "status_id"),
-			);
-			expect(details).toContain(
-				"idx_objectives_" + (org ? "org_status_id" : "status_id"),
-			);
-			expect(details).toContain("idx_projects_org_objective_status");
-			expect(details).toContain("idx_skill_runs_org_work_environment");
-		},
-	);
 });

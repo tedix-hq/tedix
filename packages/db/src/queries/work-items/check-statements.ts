@@ -1,23 +1,20 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import { checkPrerequisiteSubject } from "./run-block";
 import { buildBlockInteraction } from "./run-block-statements";
 import { deployWaitDetail, workVerificationTarget } from "./run-block-waits";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
+import { type WorkAttempt } from "../../schema/work-attempts";
+import { type WorkItem } from "../../schema/work-items";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { CHECK_VERDICT_HOLD_REASON } from "./lane-verdict-hold-grants";
 import { reviewDue } from "@tedix/db/queries/work-items/review-findings";
@@ -114,8 +111,8 @@ export function checkRunComment(
 	},
 ) {
 	const { check, parentId, attempt, at, after, body } = params;
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	return db
 		.insert(
 			comments,
@@ -164,7 +161,7 @@ export async function failedCheckRunStatements(
 	},
 ): Promise<BatchItem<"sqlite">[]> {
 	const { check, parent, attempt, at, winner } = params;
-	const attempts = coreTable(db, d1WorkAttempts);
+	const attempts = workAttempts;
 	const [prior] = await db
 		.select({ outcome: attempts.outcome })
 		.from(attempts)
@@ -185,7 +182,7 @@ export async function failedCheckRunStatements(
 		"The run ended before returning a verdict."
 	).slice(0, 1200);
 	const body = `The independent Check ${check.id} ended without a usable verdict. ${reason} ${retry ? "The Check will retry once." : "Automatic retry used. The owner's lead agent can review the result or requeue the Check."}`;
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	return [
 		checkRunComment(db, {
 			check,
@@ -259,7 +256,7 @@ function waitCheckStatements(
 	},
 ): BatchItem<"sqlite">[] {
 	const { check, wait, startedAt, at, fence } = params;
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	const target = wait.kind === "person" ? wait.target : null;
 	const interactionId = target ? crypto.randomUUID() : null;
 	const question = wait.kind === "person" ? wait.question.slice(0, 900) : "";
@@ -311,7 +308,7 @@ function waitCheckStatements(
 						fence: and(
 							eq(items.orgId, check.orgId),
 							eq(items.id, check.id),
-							sql`${jsonRead(db, items.metadata, ["runBlock", "interactionId"])} = ${interactionId}`,
+							sql`${jsonRead(items.metadata, ["runBlock", "interactionId"])} = ${interactionId}`,
 						),
 					}),
 				]
@@ -344,8 +341,8 @@ export async function shareOwnerEvidenceWithParkedChecks(
 		at: string;
 	},
 ): Promise<string[]> {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const columns = {
 		id: items.id,
 		version: items.version,
@@ -355,7 +352,7 @@ export async function shareOwnerEvidenceWithParkedChecks(
 	const openCheck = and(
 		eq(items.orgId, params.orgId),
 		eq(items.disposition, "accepted"),
-		sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+		sql`${jsonRead(items.metadata, ["reviewStep"])} = 'check'`,
 	);
 	// Two index seeks: the commented item itself, and the Checks under it.
 	const [itself, children] = await Promise.all([
@@ -480,8 +477,8 @@ export async function cannotJudgeStatements(
 	},
 ): Promise<BatchItem<"sqlite">[]> {
 	const { check, parent, attempt, at, winner, verdict, checks } = params;
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const deploy = checks.waitForDeploy ? verdict.deploy : undefined;
 	const capability = verdict.missingCapability;
 	const missing =

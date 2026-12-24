@@ -1,0 +1,103 @@
+/** SQL fragments for queries that run only on the core Postgres store. */
+import { sql, type SQL, type SQLWrapper, type Table } from "drizzle-orm";
+
+export function pgTextArray(values: readonly string[]): string {
+	return `{${values.map((value) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join(",")}}`;
+}
+
+/** Prefix ranges need byte ordering. */
+export function byteOrderedText(column: SQLWrapper): SQL {
+	return sql`${column} COLLATE "C"`;
+}
+
+/** Tables using this selector must have an identity sequence. */
+export function insertionSequence(table: Table): SQL<number> {
+	return sql<number>`${table}.sequence`.mapWith(Number);
+}
+
+/** Paths are segments, never caller-supplied SQL or a JSONPath expression. */
+export function jsonRead(
+	column: SQLWrapper,
+	path: readonly string[],
+	kind: "text" | "number" | "boolean" | "json" = "text",
+): SQL {
+	if (!path.length) throw new Error("A JSON path needs at least one segment");
+	// Inline the constant path: a bind parameter gives each use its own
+	// placeholder, so Postgres treats the same read in SELECT and GROUP BY as
+	// different expressions (error 42803).
+	const pathLiteral = sql.raw(`'${pgTextArray(path).replaceAll("'", "''")}'`);
+	const value = sql`${column} ${kind === "json" ? sql`#>` : sql`#>>`} ${pathLiteral}::text[]`;
+	if (kind === "number" || kind === "boolean") {
+		const typed = sql`CASE WHEN jsonb_typeof(${column} #> ${pathLiteral}::text[]) = ${kind} THEN ${kind === "number" ? sql`(${value})::numeric` : sql`(${value})::boolean`} END`;
+		// Decode selected numbers without reducing numeric precision inside SQL.
+		return kind === "number" ? typed.mapWith(Number) : typed;
+	}
+	return value;
+}
+
+/** SQL NULL means absent; JSON null retains its own type. */
+export function jsonType(column: SQLWrapper, path: readonly string[]): SQL {
+	return sql`jsonb_typeof(${jsonRead(column, path, "json")})`;
+}
+
+export function jsonWrite(
+	column: SQLWrapper,
+	path: readonly string[],
+	value: unknown,
+): SQL {
+	if (!path.length) throw new Error("A JSON path needs at least one segment");
+	const json = JSON.stringify(value);
+	if (json === undefined) throw new Error("JSON values must be serializable");
+	let document = sql`coalesce(${column}, '{}'::jsonb)`;
+	for (let length = 1; length < path.length; length++) {
+		const prefix = pgTextArray(path.slice(0, length));
+		document = sql`jsonb_set(${document}, ${prefix}::text[], coalesce(${column} #> ${prefix}::text[], '{}'::jsonb), true)`;
+	}
+	return sql`jsonb_set(${document}, ${pgTextArray(path)}::text[], ${json}::text::jsonb, true)`;
+}
+
+/** One bound array, including empty sets. */
+export function anyIds(column: SQLWrapper, ids: readonly string[]): SQL {
+	return sql`${column} = ANY(${pgTextArray(ids)}::text[])`;
+}
+
+/** One predicate per statement. */
+export function indexedIdPredicates(
+	column: SQLWrapper,
+	ids: readonly string[],
+): SQL[] {
+	return ids.length ? [anyIds(column, ids)] : [];
+}
+
+export function unixTime(value: SQLWrapper): SQL {
+	return sql`floor(extract(epoch FROM ${value}::timestamptz))::bigint`;
+}
+
+export function dateTime(epoch: SQLWrapper): SQL {
+	return sql`to_timestamp(${epoch})`;
+}
+
+/** INSERT…SELECT cannot cast a bound number or text to timestamptz implicitly. */
+export function epochTimestamp(iso: string): SQL {
+	return sql`to_timestamp(${Math.floor(Date.parse(iso) / 1000)})`;
+}
+
+export function containsText(column: SQLWrapper, text: string): SQL {
+	return sql`strpos(${column}, ${text}) > 0`;
+}
+
+/** Fold ASCII only, without locale-specific ILIKE. */
+export function likeText(column: SQLWrapper, pattern: string): SQL {
+	return sql`translate(${column}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${pattern}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`;
+}
+
+export function booleanValue(value: boolean): SQL {
+	return sql`${value}::boolean`;
+}
+
+/** Bind serialized JSON as text so postgres.js does not JSON-encode it again. */
+export function jsonParameter(value: unknown): SQL {
+	const text = JSON.stringify(value);
+	if (text === undefined) throw new Error("JSON values must be serializable");
+	return sql`${text}::text::jsonb`;
+}

@@ -1,20 +1,19 @@
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	externalAgentSessions,
+	workAttemptMessages,
+	workAttemptSteps,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
-import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
 import {
 	type WorkAttemptMessageRow,
 	type WorkAttemptStepRow,
-	workAttemptMessages as d1WorkAttemptMessages,
-	workAttemptSteps as d1WorkAttemptSteps,
 } from "../../schema/work-attempt-activity";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+import { type WorkAttempt } from "../../schema/work-attempts";
 import { mergeLogStoreRows } from "../../utils/log-store";
 import {
 	isWorkAttemptHistorySettled,
@@ -66,7 +65,6 @@ export async function listWorkAttemptSteps(
 	params: ListWorkAttemptStepsParams,
 ): Promise<ListWorkAttemptStepsResult> {
 	const at = params.at ?? new Date().toISOString();
-	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const attempt = await findWorkAttemptForSteps(db, params);
 	if (!attempt) {
 		if (params.attemptId)
@@ -222,10 +220,6 @@ export async function listLiveWorkRuns(
 ) {
 	const at = params.at ?? new Date().toISOString();
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 50), 1), 50);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttemptSteps = coreTable(db, d1WorkAttemptSteps);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const candidates = await db
 		.select({
 			attemptId: workAttempts.id,
@@ -265,18 +259,13 @@ export async function listLiveWorkRuns(
 				isNull(workAttempts.outcome),
 				gt(workAttempts.expiresAt, at),
 				// Apply chat visibility before the limit; hidden projects cannot crowd out visible runs.
-				sql`EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.id} = ${workAttempts.workItemId} AND ${workItems.orgId} = ${params.orgId} ${params.projectIds == null ? sql`` : sql`AND ${anyIds(db, workItems.projectId, params.projectIds)}`})`,
+				sql`EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.id} = ${workAttempts.workItemId} AND ${workItems.orgId} = ${params.orgId} ${params.projectIds == null ? sql`` : sql`AND ${anyIds(workItems.projectId, params.projectIds)}`})`,
 			),
 		)
 		// See listLiveWorkAttemptHolders: `+started_at` keeps the planner on
 		// the state index instead of walking every Attempt by start time.
 		// Postgres orders the text column directly.
-		.orderBy(
-			coreStore(db) === "postgres"
-				? desc(workAttempts.startedAt)
-				: sql`${sqliteIndexHint(db, workAttempts.startedAt)} desc`,
-			desc(workAttempts.id),
-		)
+		.orderBy(desc(workAttempts.startedAt), desc(workAttempts.id))
 		.limit(limit + 1);
 	const complete = candidates.length <= limit;
 	const attempts = candidates.slice(0, limit);
@@ -298,7 +287,6 @@ export async function listLiveWorkRuns(
 					eq(workItems.orgId, params.orgId),
 					// bound-params: at most 50 Attempts, the limit of the read above.
 					anyIds(
-						db,
 						workItems.id,
 						attempts.map((attempt) => attempt.workItemId),
 					),
@@ -317,7 +305,6 @@ export async function listLiveWorkRuns(
 					eq(workAttemptSteps.orgId, params.orgId),
 					// bound-params: at most 50 Attempts, the limit of the read above.
 					anyIds(
-						db,
 						workAttemptSteps.attemptId,
 						attempts.map((attempt) => attempt.attemptId),
 					),

@@ -53,8 +53,7 @@ export async function findPendingAgentToolApproval(
 	const [row] = await db
 		.select(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		)

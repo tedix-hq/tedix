@@ -1,21 +1,22 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	organizations,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { and, asc, eq, or, sql, type SQLWrapper } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { organizations } from "../../schema/organizations";
-import { workInteractions } from "../../schema/work-interactions";
-import { workItems } from "../../schema/work-items";
 
 export const PROPOSAL_DIGEST_SCHEMA = "tedix.work-proposal-digest.v1";
 export const PROPOSAL_TRIAGE_ACTOR = { type: "system", id: "tedix" } as const;
 export const PROPOSAL_DIGEST_RETIREMENT_PREFIX = "proposal-digest-retired:";
 
 export function isProposalDigest(db: DbQueryClient) {
-	const cards = coreTable(db, workInteractions);
+	const cards = workInteractions;
 	return sql`(${cards.kind} = 'coordination'
 		AND ${cards.creatorType} = ${PROPOSAL_TRIAGE_ACTOR.type}
 		AND ${cards.creatorId} = ${PROPOSAL_TRIAGE_ACTOR.id}
-		AND coalesce(${jsonRead(db, cards.metadata, ["schema"])}, '') = ${PROPOSAL_DIGEST_SCHEMA})`;
+		AND coalesce(${jsonRead(cards.metadata, ["schema"])}, '') = ${PROPOSAL_DIGEST_SCHEMA})`;
 }
 
 export function proposalDigestIncludes(
@@ -23,15 +24,13 @@ export function proposalDigestIncludes(
 	key: "proposalVerdictIds" | "proposalWorkItemIds",
 	id: SQLWrapper,
 ) {
-	const cards = coreTable(db, workInteractions);
-	const ids = jsonRead(db, cards.metadata, [key], "json");
-	return coreStore(db) === "postgres"
-		? sql`(${ids}) ? (${id})`
-		: sql`EXISTS (SELECT 1 FROM json_each(${ids}) WHERE value = ${id})`;
+	const cards = workInteractions;
+	const ids = jsonRead(cards.metadata, [key], "json");
+	return sql`(${ids}) ? (${id})`;
 }
 
 function retireProposalDigests(db: DbQueryClient, now: string) {
-	const cards = coreTable(db, workInteractions);
+	const cards = workInteractions;
 	return db.update(cards).set({
 		status: "cancelled",
 		cancelledAt: now,
@@ -51,8 +50,8 @@ export function buildRetireDecidedProposalDigestsStatement(
 		now: string;
 	},
 ) {
-	const cards = coreTable(db, workInteractions);
-	const items = coreTable(db, workItems);
+	const cards = workInteractions;
+	const items = workItems;
 	return retireProposalDigests(db, p.now).where(
 		and(
 			eq(cards.orgId, p.orgId),
@@ -80,14 +79,11 @@ export async function retireStaleProposalDigests(
 	db: DbQueryClient,
 	now: string,
 ) {
-	const cards = coreTable(db, workInteractions);
-	const items = coreTable(db, workItems);
-	const orgs = coreTable(db, organizations);
-	const ids = jsonRead(db, cards.metadata, ["proposalWorkItemIds"], "json");
-	const members =
-		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${ids}) = 'array' THEN ${ids} ELSE '[]'::jsonb END)`
-			: sql`json_each(${ids})`;
+	const cards = workInteractions;
+	const items = workItems;
+	const orgs = organizations;
+	const ids = jsonRead(cards.metadata, ["proposalWorkItemIds"], "json");
+	const members = sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${ids}) = 'array' THEN ${ids} ELSE '[]'::jsonb END)`;
 	const stale = db
 		.select({ id: cards.id })
 		.from(orgs)

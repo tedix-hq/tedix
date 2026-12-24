@@ -1,14 +1,13 @@
+import {
+	organizationMembers,
+	tedis,
+	workApprovalDecisions,
+	workApprovalProposals,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import {
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
-} from "../../schema/work-approvals";
 import type { WorkItem } from "../../schema/work-items";
 import { getActiveOrganizationPolicyPack } from "../kernel-runtime-support";
 import {
@@ -62,7 +61,6 @@ async function resolveRiskApprovalTedi(
 		item.accountableOwnerId === tediId
 	)
 		return null;
-	const tedis = coreTable(db, d1Tedis);
 	const [tedi] = await db
 		.select({ id: tedis.id })
 		.from(tedis)
@@ -87,8 +85,6 @@ async function riskApprovalRequestReason(
 	now: string,
 	escalated: boolean,
 ) {
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
 	const [previous] = await db
 		.select({
 			workItemVersion: workApprovalProposals.workItemVersion,
@@ -178,8 +174,6 @@ export async function ensureWorkRiskApproval(
 		if (statements.length) await db.batch(statements);
 		return true;
 	}
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const existing =
 		snapshot?.riskApprovals ??
 		(await buildWorkRiskApprovalsStatement(db, item, now));
@@ -349,7 +343,6 @@ export async function recordGivenWorkRiskApproval(
 	const { item } = input;
 	if (item.disposition !== "accepted" || item.riskLevel !== "high") return;
 	const authorityKey = "risk:high";
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	const [pending] = await db
 		.select({
 			id: workApprovalProposals.id,

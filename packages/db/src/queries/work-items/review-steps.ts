@@ -1,16 +1,12 @@
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workAttempts, workItems } from "../../schema-pg/core";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { and, desc, eq, getColumns, inArray, sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import type { WorkItemRiskLevel } from "../../schema/work-item-enums";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { WorkFactoryError } from "./factory-state";
 import { checkBrief, REVIEW_DESCRIPTION_LIMIT } from "./review-check-brief";
 import {
@@ -30,7 +26,7 @@ export function noOpenCheck(
 		WHERE open_check.org_id = ${parent.orgId}
 		AND open_check.review_of_work_item_id = ${parent.id}
 		AND open_check.disposition = 'accepted'
-		AND ${jsonRead(db, sql`open_check.metadata`, ["reviewStep"])} = 'check')`;
+		AND ${jsonRead(sql`open_check.metadata`, ["reviewStep"])} = 'check')`;
 }
 
 /** Add the next review or fix to the same transaction as its source settlement. */
@@ -73,7 +69,7 @@ export function createReviewStep(
 			"NOT_READY",
 			"A review step cannot have its own review",
 		);
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	const { checks } = params;
 	const check = params.step === "check";
 	const verb = check ? "Check" : params.rethink ? "Rethink" : "Fix";
@@ -148,17 +144,17 @@ export function createReviewStep(
 					reviewPolicy: sql<"none">`'none'`.as("review_policy"),
 					acceptanceContract: sql<
 						WorkItem["acceptanceContract"]
-					>`${jsonParameter(db, { version: 1, doneLooksLike })}`.as(
+					>`${jsonParameter({ version: 1, doneLooksLike })}`.as(
 						"acceptance_contract",
 					),
 					requiredCapabilities: sql<
 						string[]
-					>`${jsonParameter(db, parent.requiredCapabilities)}`.as(
+					>`${jsonParameter(parent.requiredCapabilities)}`.as(
 						"required_capabilities",
 					),
 					requiredAuthorities: sql<
 						string[]
-					>`${check ? jsonParameter(db, []) : items.requiredAuthorities}`.as(
+					>`${check ? jsonParameter([]) : items.requiredAuthorities}`.as(
 						"required_authorities",
 					),
 					admissionSpecRevision: sql<string>`${params.id}`.as(
@@ -191,7 +187,7 @@ export function createReviewStep(
 						? sql<null>`NULL`.as("review_of_work_item_id")
 						: items.id,
 					deadline: sql<string>`${reviewDue(params.at, checks)}`.as("deadline"),
-					metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+					metadata: sql<Record<string, JsonValue>>`${jsonParameter({
 						...labels,
 						reviewStep: params.step,
 						...(params.detachedFromCheck
@@ -239,8 +235,8 @@ export async function latestReviewDelivery(
 	db: DbQueryClient,
 	parent: WorkItem,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const attempts = workAttempts;
 	// Drive the lookup from the delivery IDs so D1 seeks each Attempt by ID.
 	const [delivery] = await db
 		.select(getColumns(attempts))
@@ -252,7 +248,7 @@ export async function latestReviewDelivery(
 			AND fix.org_id = ${parent.orgId}
 			AND fix.review_of_work_item_id = ${parent.id}
 			AND fix.disposition = 'completed'
-			AND ${jsonRead(db, sql`fix.metadata`, ["reviewStep"])} = 'fix'
+			AND ${jsonRead(sql`fix.metadata`, ["reviewStep"])} = 'fix'
 		) deliveries`)
 		.crossJoin(attempts)
 		.where(

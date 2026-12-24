@@ -1,11 +1,6 @@
+import { anyIds, jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workInteractions } from "../../schema-pg/core";
 /** Create Work interaction requests and read them back. */
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonParameter,
-	jsonRead,
-} from "../../core-store/dialect";
 import {
 	interactionColumns,
 	removeInteractionPaths,
@@ -17,7 +12,6 @@ import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { nextInteractionDigestAt } from "./interaction-digests";
 import {
-	workInteractions as d1WorkInteractions,
 	type WorkInteraction,
 	type WorkInteractionKind,
 	type WorkInteractionTargetType,
@@ -84,7 +78,6 @@ export async function createWorkInteraction(
 	db: DbQueryClient,
 	p: CreateWorkInteractionParams,
 ): Promise<WorkInteraction> {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const isOrganizationSpendNotice =
 		p.creator.type === "system" &&
 		p.kind === "question" &&
@@ -231,20 +224,20 @@ export async function createWorkInteraction(
 		sql`(${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${p.now})`,
 		eq(workInteractions.creatorType, p.creator.type),
 		eq(workInteractions.creatorId, p.creator.id),
-		sql`${workInteractions.creatorSessionId} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${creatorSessionId}`,
-		sql`${workInteractions.creatorExternalSessionKey} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${p.creator.externalSessionKey ?? null}`,
-		sql`${workInteractions.workItemId} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${p.workItemId ?? null}`,
-		sql`${workInteractions.caseId} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${p.caseId ?? null}`,
-		sql`${workInteractions.projectId} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${p.projectId ?? null}`,
+		sql`${workInteractions.creatorSessionId} ${sql`IS NOT DISTINCT FROM`} ${creatorSessionId}`,
+		sql`${workInteractions.creatorExternalSessionKey} ${sql`IS NOT DISTINCT FROM`} ${p.creator.externalSessionKey ?? null}`,
+		sql`${workInteractions.workItemId} ${sql`IS NOT DISTINCT FROM`} ${p.workItemId ?? null}`,
+		sql`${workInteractions.caseId} ${sql`IS NOT DISTINCT FROM`} ${p.caseId ?? null}`,
+		sql`${workInteractions.projectId} ${sql`IS NOT DISTINCT FROM`} ${p.projectId ?? null}`,
 		eq(workInteractions.targetType, p.targetType),
 		eq(workInteractions.targetId, p.targetId),
 		eq(workInteractions.kind, p.kind),
 		eq(workInteractions.subject, p.subject),
 		eq(workInteractions.prompt, p.prompt),
-		sql`${removeInteractionPaths(db, workInteractions.metadata, [["notification"], ["followThrough"]])} = ${removeInteractionPaths(db, jsonParameter(db, metadata), [["notification"], ["followThrough"]])}`,
+		sql`${removeInteractionPaths(db, workInteractions.metadata, [["notification"], ["followThrough"]])} = ${removeInteractionPaths(db, jsonParameter(metadata), [["notification"], ["followThrough"]])}`,
 		p.metadata?.blockerRouting
 			? undefined
-			: sql`${workInteractions.dueAt} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${p.dueAt ?? null} AND ${workInteractions.expiresAt} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${p.expiresAt ?? null}`,
+			: sql`${workInteractions.dueAt} ${sql`IS NOT DISTINCT FROM`} ${p.dueAt ?? null} AND ${workInteractions.expiresAt} ${sql`IS NOT DISTINCT FROM`} ${p.expiresAt ?? null}`,
 	);
 	const dedupe = ["question", "input"].includes(p.kind);
 	const insert = db
@@ -284,7 +277,7 @@ export async function createWorkInteraction(
 					resolutionFence: sql<null>`NULL`.as("resolution_fence"),
 					createdAt: sql<string>`${p.now}`.as("created_at"),
 					version: sql<number>`1`.as("version"),
-					metadata: sql<string>`${jsonParameter(db, metadata)}`.as("metadata"),
+					metadata: sql<string>`${jsonParameter(metadata)}`.as("metadata"),
 				})
 				.from(sql`(SELECT 1)`)
 				.where(
@@ -297,21 +290,20 @@ export async function createWorkInteraction(
 			target: [workInteractions.orgId, workInteractions.id],
 		})
 		.returning(interactionColumns(db));
-	// D1 serializes batches. On Postgres, lock before the insert's READ
-	// COMMITTED snapshot so two equivalent asks cannot both miss each other.
-	const [created] =
-		dedupe && coreStore(db) === "postgres"
-			? (
-					await db.batch([
-						db
-							.select({
-								lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["work-interaction-ask", p.orgId, p.creator.type, p.creator.id, p.targetType, p.targetId, p.kind])}, 0))`,
-							})
-							.from(sql`(SELECT 1) AS ask_lock`),
-						insert,
-					])
-				)[1]
-			: await insert;
+	// Lock before the insert's READ COMMITTED snapshot so two equivalent asks
+	// cannot both miss each other.
+	const [created] = dedupe
+		? (
+				await db.batch([
+					db
+						.select({
+							lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["work-interaction-ask", p.orgId, p.creator.type, p.creator.id, p.targetType, p.targetId, p.kind])}, 0))`,
+						})
+						.from(sql`(SELECT 1) AS ask_lock`),
+					insert,
+				])
+			)[1]
+		: await insert;
 	if (!created && dedupe) {
 		const [existing] = await db
 			.select(interactionColumns(db))
@@ -351,7 +343,6 @@ export async function getWorkInteraction(
 	db: DbQueryClient,
 	p: { orgId: string; interactionId: string },
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return (
 		(
 			await db
@@ -375,14 +366,13 @@ export async function getWorkInteractions(
 ) {
 	const interactionIds = [...new Set(p.interactionIds)];
 	if (interactionIds.length === 0) return [];
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return db
 		.select(interactionColumns(db))
 		.from(workInteractions)
 		.where(
 			and(
 				eq(workInteractions.orgId, p.orgId),
-				anyIds(db, workInteractions.id, interactionIds),
+				anyIds(workInteractions.id, interactionIds),
 			),
 		);
 }
@@ -392,7 +382,7 @@ export function listWorkInteractionRecipientStates(
 	db: DbQueryClient,
 	params: { orgId: string; recipientUserId: string; interactionIds: string[] },
 ) {
-	const requests = coreTable(db, d1WorkInteractions);
+	const requests = workInteractions;
 	return db
 		.select({
 			id: requests.id,
@@ -407,10 +397,7 @@ export function listWorkInteractionRecipientStates(
 				eq(requests.targetType, "user"),
 				eq(requests.targetId, params.recipientUserId),
 				// D1 uses that cardinality to seek exact IDs rather than scan the recipient's history.
-				coreStore(db) === "postgres"
-					? anyIds(db, requests.id, params.interactionIds)
-					: // bound-params: the owner designation permits at most ten IDs.
-						inArray(requests.id, params.interactionIds),
+				anyIds(requests.id, params.interactionIds),
 			),
 		);
 }
@@ -425,7 +412,7 @@ export async function readWorkChatQuestion(
 		now: string;
 	},
 ) {
-	const interactions = coreTable(db, d1WorkInteractions);
+	const interactions = workInteractions;
 	const [request] = await db
 		.select({
 			id: interactions.id,
@@ -445,7 +432,7 @@ export async function readWorkChatQuestion(
 					isNull(interactions.expiresAt),
 					gt(interactions.expiresAt, input.now),
 				),
-				sql`coalesce(${jsonRead(db, interactions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`,
+				sql`coalesce(${jsonRead(interactions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`,
 			),
 		)
 		.orderBy(desc(interactions.createdAt), desc(interactions.id))

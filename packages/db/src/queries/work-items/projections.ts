@@ -1,3 +1,9 @@
+import { alias } from "drizzle-orm/pg-core";
+import {
+	workAttempts,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 import { dependencyBlocks } from "./dependency-readiness";
 import {
 	canonicalSettlementMetadata,
@@ -5,7 +11,6 @@ import {
 	settlementCommitShas,
 } from "../git-commit-aliases";
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import { personalWorkFeedPredicate } from "./personal-feed";
@@ -14,7 +19,6 @@ import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
 	type WorkAttemptRuntimeState,
-	workAttempts as d1WorkAttempts,
 } from "../../schema/work-attempts";
 import type {
 	WorkItemDisposition,
@@ -23,15 +27,10 @@ import type {
 	WorkItemRiskLevel,
 } from "../../schema/work-item-enums";
 import {
-	workItemRelations as d1WorkItemRelations,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
-import {
 	beforeCursor,
 	dispatchHoldReason,
 	itemSummarySelection,
 	pageLimit,
-	projectionAlias,
 	recoveryPredicate,
 } from "./projection-helpers";
 
@@ -96,8 +95,6 @@ export async function listOrgWorkAttempts(
 		limit?: number;
 	},
 ): Promise<ProjectionPage<WorkAttemptProjectionRow>> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
 	const limit = pageLimit(params.limit);
 	const states = params.runtimeStates;
 	// Bound values cannot match SQLite's partial index for active attempts.
@@ -196,16 +193,13 @@ export async function listOrgWorkRecovery(
 		limit?: number;
 	},
 ): Promise<ProjectionPage<WorkRecoveryProjectionRow>> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
-	const workItems = coreTable(db, d1WorkItems);
 	const limit = pageLimit(params.limit);
 	// The latest attempt per item is one seek on uniq_work_attempt_number for
 	// each candidate item. Ranking every attempt of the organization with
 	// ROW_NUMBER read ~11.9M rows (~1 s) per call on 21 Nov 2026 and drove
 	// main D1 into overload.
-	const latest = projectionAlias(db, workAttempts, "latest");
-	const newest = projectionAlias(db, workAttempts, "newest");
+	const latest = alias(workAttempts, "latest");
+	const newest = alias(workAttempts, "newest");
 	const latestAttemptId = db
 		.select({ id: newest.id })
 		.from(newest)
@@ -217,7 +211,7 @@ export async function listOrgWorkRecovery(
 		)
 		.orderBy(desc(newest.attemptNumber))
 		.limit(1);
-	const blocker = projectionAlias(db, workItems, "blocker");
+	const blocker = alias(workItems, "blocker");
 	const blockers = db.$with("blockers").as(
 		db
 			.select({

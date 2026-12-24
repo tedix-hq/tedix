@@ -1,14 +1,12 @@
+import { anyIds } from "../../core-store/pg-sql";
+import { workInteractions, workItems } from "../../schema-pg/core";
 import {
 	OutboundStateSchema,
 	type OutboundRecord,
 	type OutboundState,
 } from "@tedix/api-contract/schemas/outbound";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions as interactionsTable } from "../../schema/work-interactions";
-import { workItems as workItemsTable } from "../../schema/work-items";
 
 export type OutboundInteractionOverlay = {
 	interactionId: string;
@@ -23,8 +21,6 @@ export function buildOutboundInteractionOverlaysStatement(
 	orgId: string,
 	interactionIds: readonly string[],
 ) {
-	const workItems = coreTable(db, workItemsTable);
-	const workInteractions = coreTable(db, interactionsTable);
 	return db
 		.select({
 			interactionId: sql<string>`${workInteractions.id}`.as("interaction_id"),
@@ -45,7 +41,7 @@ export function buildOutboundInteractionOverlaysStatement(
 		.where(
 			and(
 				eq(workInteractions.orgId, orgId),
-				anyIds(db, workInteractions.id, interactionIds),
+				anyIds(workInteractions.id, interactionIds),
 				eq(workItems.workKind, "outbound"),
 			),
 		);

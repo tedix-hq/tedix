@@ -1,10 +1,3 @@
-import {
-	alias as sqliteAlias,
-	type SQLiteTable,
-} from "drizzle-orm/sqlite-core";
-import { alias as pgAlias, type PgTable } from "drizzle-orm/pg-core";
-import { coreStore } from "../../core-store/dialect";
-
 export const CONTINUITY_SCOPE_BATCH_SIZE = 100;
 
 export interface ContinuityScope {
@@ -54,14 +47,4 @@ export interface ContinuitySliceParams {
 	workLimit: number;
 	/** Cron can omit empty, unconfigured scopes; interactive inventory cannot. */
 	recoveryOnly?: boolean;
-}
-
-export function stallAlias<T extends SQLiteTable>(
-	db: object,
-	table: T,
-	name: string,
-): T {
-	return (coreStore(db) === "d1"
-		? sqliteAlias(table, name)
-		: pgAlias(table as unknown as PgTable, name)) as unknown as T;
 }

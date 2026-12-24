@@ -1,16 +1,16 @@
+import { booleanValue, jsonRead } from "../../core-store/pg-sql";
+import {
+	tedis,
+	workApprovalProposals,
+	workEvidence,
+	workInteractionResponses,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvidence } from "../../schema/work-evidence";
-import { workItems, type WorkItem } from "../../schema/work-items";
-import { workApprovalProposals } from "../../schema/work-approvals";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "../../schema/work-interactions";
-import { tedis } from "../../schema/tedis";
+import { type WorkItem } from "../../schema/work-items";
 import { preferredVerificationDelegate } from "./approval-actors";
 import {
 	isEvidenceCheckQuestion,
@@ -20,17 +20,16 @@ import {
 
 /** Shared by the Work board, dispatcher selection and atomic Attempt start. */
 export function workRunBlockWait(db: DbQueryClient, now: string) {
-	const item = coreTable(db, workItems);
-	const items = coreTable(db, workItems);
-	const approvals = coreTable(db, workApprovalProposals);
-	const interactions = coreTable(db, workInteractions);
-	const responses = coreTable(db, workInteractionResponses);
+	const item = workItems;
+	const items = workItems;
+	const approvals = workApprovalProposals;
+	const interactions = workInteractions;
+	const responses = workInteractionResponses;
 	// A Check's prerequisite is also met by evidence its owner posts afterwards.
-	const evidence = coreTable(db, workEvidence);
-	const field = (name: string) =>
-		jsonRead(db, item.metadata, ["runBlock", name]);
+	const evidence = workEvidence;
+	const field = (name: string) => jsonRead(item.metadata, ["runBlock", name]);
 	return sql<string | null>`${sql`CASE
-		WHEN ${jsonRead(db, item.metadata, ["runBlock", "version"], "number")} = ${item.version}
+		WHEN ${jsonRead(item.metadata, ["runBlock", "version"], "number")} = ${item.version}
 		THEN CASE ${field("kind")}
 			WHEN 'work' THEN CASE WHEN NOT EXISTS (
 				SELECT 1 FROM ${items} dependency WHERE dependency.org_id = ${item.orgId}
@@ -52,13 +51,13 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 					AND reply.resolution_fence = request.resolution_fence
 				WHERE request.org_id = ${item.orgId} AND request.work_item_id = ${item.id}
 					AND request.id = ${field("interactionId")} AND request.status = 'resolved'
-					AND reply.resolves_request = ${booleanValue(db, true)}
+					AND reply.resolves_request = ${booleanValue(true)}
 					AND reply.responder_type = request.target_type AND reply.responder_id = request.target_id
 					AND reply.response_kind IN ('answer','input_provided','handoff_accepted')
 					AND lower(trim(reply.body)) <> 'stop'
 			) AND NOT EXISTS (
 				SELECT 1 FROM ${evidence} posted
-				WHERE ${jsonRead(db, item.metadata, ["runBlock", "checkPrerequisite"], "boolean")} = ${booleanValue(db, true)}
+				WHERE ${jsonRead(item.metadata, ["runBlock", "checkPrerequisite"], "boolean")} = ${booleanValue(true)}
 					AND ${item.accountableOwnerType} = 'user'
 					AND posted.org_id = ${item.orgId}
 					AND posted.work_item_id IN (${item.id}, ${item.reviewOfWorkItemId})
@@ -67,7 +66,7 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 					AND posted.submitted_at >= ${field("settledAt")}
 			) THEN ${field("detail")} END
 			WHEN 'deploy' THEN CASE WHEN ${field("liveAt")} IS NULL THEN ${field("detail")} END
-			WHEN 'capability' THEN CASE WHEN ${jsonRead(db, item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(db, false)}
+			WHEN 'capability' THEN CASE WHEN ${jsonRead(item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(false)}
 				OR ${field("handoff")} IS NOT NULL THEN ${field("detail")} END
 			WHEN 'done' THEN ${field("detail")}
 		END
@@ -81,7 +80,7 @@ export async function getWorkRunBlockWait(
 	workItemId: string,
 	now: string,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const [row] = await db
 		.select({ wait: workRunBlockWait(db, now).as("run_block_wait") })
 		.from(items)
@@ -151,7 +150,7 @@ export async function workAccountableHuman(
 	if (item.accountableOwnerType !== "tedi") return null;
 	if (item.stewardType === "user" && item.stewardId)
 		return { type: "user" as const, id: item.stewardId };
-	const table = coreTable(db, tedis);
+	const table = tedis;
 	const [tedi] = await db
 		.select({ ownerUserId: table.ownerUserId })
 		.from(table)

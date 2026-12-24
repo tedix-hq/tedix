@@ -1,17 +1,16 @@
-import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonRead } from "../../core-store/dialect";
+import { booleanValue, jsonRead } from "../../core-store/pg-sql";
+import {
+	agentSessionRequests,
+	tediRuntimeEvents,
+	workAttempts,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 import { interactionColumns } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { agentSessionRequests as d1AgentSessionRequests } from "../../schema/agent-session-requests";
-import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/runtime-event-ledgers";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import {
-	workInteractions as d1WorkInteractions,
-	workInteractionResponses as d1WorkInteractionResponses,
-	type WorkInteraction,
-} from "../../schema/work-interactions";
+import { type WorkInteraction } from "../../schema/work-interactions";
 import { WorkControlError, requireWorkItem } from "./factory-validation";
 import {
 	getDeadlineDecision,
@@ -84,11 +83,6 @@ export async function reviewWorkInteraction(
 	db: DbQueryClient,
 	p: ReviewWorkInteractionParams,
 ) {
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
-	const tediRuntimeEvents = coreTable(db, d1TediRuntimeEvents);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	await validateActor(db, p.orgId, p.actor);
 	const request = await getWorkInteraction(db, p);
 	if (!request)
@@ -120,7 +114,7 @@ export async function reviewWorkInteraction(
 				and(
 					eq(workInteractionResponses.orgId, p.orgId),
 					eq(workInteractionResponses.interactionId, request.id),
-					sql`(${workInteractionResponses.resolvesRequest}=${booleanValue(db, true)} OR ${jsonRead(db, workInteractionResponses.metadata, ["corrects"])} IS NOT NULL)`,
+					sql`(${workInteractionResponses.resolvesRequest}=${booleanValue(true)} OR ${jsonRead(workInteractionResponses.metadata, ["corrects"])} IS NOT NULL)`,
 				),
 			)
 			.orderBy(
@@ -150,7 +144,7 @@ export async function reviewWorkInteraction(
 								eq(tediRuntimeEvents.id, p.evidenceId),
 								eq(tediRuntimeEvents.kind, "tool.completed"),
 								sql`${tediRuntimeEvents.createdAt}>=${answer.respondedAt}`,
-								sql`coalesce(${jsonRead(db, tediRuntimeEvents.payload, ["success"], "boolean")},${booleanValue(db, true)})<>${booleanValue(db, false)}`,
+								sql`coalesce(${jsonRead(tediRuntimeEvents.payload, ["success"], "boolean")},${booleanValue(true)})<>${booleanValue(false)}`,
 							),
 						)
 						.limit(1)

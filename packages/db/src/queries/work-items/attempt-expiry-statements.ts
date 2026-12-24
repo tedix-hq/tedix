@@ -1,22 +1,16 @@
+import { jsonParameter, jsonWrite } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workBudgetEnvelopes,
+	workBudgetReservations,
+	workEvents,
+	workItems,
+	workResourceReservations,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonWrite,
-	sqliteIndexHint,
-} from "../../core-store/dialect";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workBudgetReservations as d1WorkBudgetReservations,
-	workResourceReservations as d1WorkResourceReservations,
-} from "../../schema/work-factory";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import { noteWorkItemChange } from "../../core-store/work-change";
 
@@ -74,7 +68,7 @@ export function unstartedOverdueCheckAttempt(
 	},
 	at: string,
 ): SQL {
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	return sql`(${attempt.runtimeState} = 'queued' AND EXISTS (
 		SELECT 1 FROM ${items} review_parent
 		WHERE review_parent.org_id = ${attempt.orgId}
@@ -105,7 +99,6 @@ export function selectTimedOutAttempt(
 	db: DbQueryClient,
 	params: { orgId: string; workItemId: string; at: string },
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return db
 		.select({
 			id: workAttempts.id,
@@ -162,7 +155,6 @@ export function budgetSettlementValues(
 		fullOnUnknown: boolean;
 	},
 ) {
-	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
 	const fallback = p.fullOnUnknown
 		? sql`${workBudgetReservations.amountMicros}`
 		: sql`0`;
@@ -170,9 +162,9 @@ export function budgetSettlementValues(
 		p.committedMicros === undefined || p.committedMicros === null
 			? sql`CASE WHEN ${workBudgetReservations.consumedMicros} IS NOT NULL THEN ${workBudgetReservations.consumedMicros} ELSE ${fallback} END`
 			: sql`${Math.max(0, Math.trunc(p.committedMicros))}`;
-	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const envelopes = workBudgetEnvelopes;
 	const alert = sql`EXISTS (SELECT 1 FROM ${envelopes} e WHERE e.org_id=${workBudgetReservations.orgId} AND e.id=${workBudgetReservations.envelopeId} AND e.mode='alert')`;
-	const capped = sql`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(${committed}, ${workBudgetReservations.amountMicros})`;
+	const capped = sql`${sql`LEAST`}(${committed}, ${workBudgetReservations.amountMicros})`;
 	const finalMicros = sql`CASE WHEN ${alert} THEN ${p.alertActualMicros ?? null} ELSE NULLIF(${capped}, 0) END`;
 	return {
 		state: sql<
@@ -219,22 +211,13 @@ export function buildAttemptExpiryStatements(
 	const { timedOut, at } = params;
 	noteWorkItemChange(timedOut.orgId, timedOut.workItemId);
 	const nextVersion = timedOut.version + 1;
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
-	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
-	const workEvents = coreTable(db, d1WorkEvents);
 	// A selected Attempt with time left on its lease was picked for the overdue
 	// review. Recheck that condition here: the parent can change independently.
 	const reviewOverdue =
 		params.reapedBy === "admission" &&
 		(timedOut.expiresAt === null || timedOut.expiresAt > at);
 	const metadata = params.runnerMetrics
-		? jsonWrite(
-				db,
-				workAttempts.metadata,
-				["runnerMetrics"],
-				params.runnerMetrics,
-			)
+		? jsonWrite(workAttempts.metadata, ["runnerMetrics"], params.runnerMetrics)
 		: sql`${workAttempts.metadata}`;
 	const expireAttempt = db
 		.update(workAttempts)
@@ -244,7 +227,7 @@ export function buildAttemptExpiryStatements(
 			finishedAt: at,
 			version: sql`${workAttempts.version} + 1`,
 			metadata: sql`CASE WHEN ${workAttempts.executorType} = 'external_agent'
-				THEN ${jsonWrite(db, metadata, ["failureClass"], "environment")}
+				THEN ${jsonWrite(metadata, ["failureClass"], "environment")}
 				ELSE ${metadata} END`,
 		})
 		.where(
@@ -270,9 +253,7 @@ export function buildAttemptExpiryStatements(
 		})
 		.where(
 			and(
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, workResourceReservations.orgId)} = ${timedOut.orgId}`
-					: eq(workResourceReservations.orgId, timedOut.orgId),
+				eq(workResourceReservations.orgId, timedOut.orgId),
 				eq(workResourceReservations.workItemId, timedOut.workItemId),
 				sql`${workResourceReservations.admissionId} = ${timedOut.admissionId}`,
 				eq(workResourceReservations.state, "active"),
@@ -294,9 +275,7 @@ export function buildAttemptExpiryStatements(
 		})
 		.where(
 			and(
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, workBudgetReservations.orgId)} = ${timedOut.orgId}`
-					: eq(workBudgetReservations.orgId, timedOut.orgId),
+				eq(workBudgetReservations.orgId, timedOut.orgId),
 				eq(workBudgetReservations.workItemId, timedOut.workItemId),
 				sql`${workBudgetReservations.admissionId} = ${timedOut.admissionId}`,
 				eq(workBudgetReservations.state, "active"),
@@ -330,7 +309,7 @@ export function buildAttemptExpiryStatements(
 				actorSessionId: sql`${workAttempts.executorSessionId}`
 					.mapWith(workAttempts.executorSessionId)
 					.as("actor_session_id"),
-				payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+				payload: sql<Record<string, JsonValue>>`${jsonParameter({
 					outcome: "expired",
 					reason: reviewOverdue ? "review_overdue" : "lease_elapsed",
 					expiresAt: timedOut.expiresAt,

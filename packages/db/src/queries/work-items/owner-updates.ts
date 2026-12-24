@@ -1,21 +1,20 @@
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { WORK_ATTEMPT_MESSAGE_BODY_MAX } from "@tedix/api-contract/schemas/work-attempt-steps";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,
 	jsonParameter,
 	jsonRead,
 	jsonWrite,
-} from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
+} from "../../core-store/pg-sql";
 import {
-	workInteractions as d1Interactions,
-	workInteractionResponses as d1Responses,
-} from "../../schema/work-interactions";
-import { workAttemptMessages as d1Messages } from "../../schema/work-attempt-activity";
-import { workAttempts as d1Attempts } from "../../schema/work-attempts";
-import { workItems as d1Items } from "../../schema/work-items";
+	workAttemptMessages,
+	workAttempts,
+	workInteractionResponses,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { WORK_ATTEMPT_MESSAGE_BODY_MAX } from "@tedix/api-contract/schemas/work-attempt-steps";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 /**
@@ -42,10 +41,10 @@ export function ownerCommentUpdateStatements(
 		createdAt: string;
 	},
 ) {
-	const attempts = coreTable(db, d1Attempts);
-	const items = coreTable(db, d1Items);
-	const requests = coreTable(db, d1Interactions);
-	const messages = coreTable(db, d1Messages);
+	const attempts = workAttempts;
+	const items = workItems;
+	const requests = workInteractions;
+	const messages = workAttemptMessages;
 	const prompt = ownerUpdatePrompt(p.id, p.body);
 	const liveAttempt = and(
 		eq(attempts.orgId, p.orgId),
@@ -88,7 +87,7 @@ export function ownerCommentUpdateStatements(
 					createdAt: sql<string>`${p.createdAt}`.as("created_at"),
 					metadata: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(db, { source: "owner-comment-update", commentId: p.id })}`.as(
+					>`${jsonParameter({ source: "owner-comment-update", commentId: p.id })}`.as(
 						"metadata",
 					),
 				})
@@ -122,7 +121,7 @@ export function ownerCommentUpdateStatements(
 					body: requests.prompt,
 					senderType: sql<"user">`'user'`.as("sender_type"),
 					senderId: requests.creatorId,
-					interrupt: booleanValue(db, false).as("interrupt"),
+					interrupt: booleanValue(false).as("interrupt"),
 					createdAt: requests.createdAt,
 				})
 				.from(requests)
@@ -142,7 +141,7 @@ export function ownerCommentUpdateStatements(
 		db
 			.update(items)
 			.set({
-				metadata: jsonWrite(db, items.metadata, ["ownerUpdateRevision"], p.id),
+				metadata: jsonWrite(items.metadata, ["ownerUpdateRevision"], p.id),
 			})
 			.where(
 				and(
@@ -165,13 +164,13 @@ export function unacknowledgedOwnerUpdates(
 		externalSessionKey?: string;
 	},
 ) {
-	const requests = coreTable(db, d1Interactions);
-	const responses = coreTable(db, d1Responses);
-	const messages = coreTable(db, d1Messages);
+	const requests = workInteractions;
+	const responses = workInteractionResponses;
+	const messages = workAttemptMessages;
 	return sql`EXISTS (SELECT 1 FROM ${requests} owner_update
 		JOIN ${messages} owner_message ON owner_message.id=owner_update.id AND owner_message.org_id=owner_update.org_id
 		WHERE owner_update.org_id=${p.orgId} AND owner_update.work_item_id=${p.workItemId}
-		AND ${jsonRead(db, sql`owner_update.metadata`, ["source"])}='owner-comment-update'
+		AND ${jsonRead(sql`owner_update.metadata`, ["source"])}='owner-comment-update'
 		AND owner_message.attempt_id=${p.attemptId}
 		AND owner_update.status IN ('open', 'resolved')
 		AND NOT EXISTS (SELECT 1 FROM ${responses} acknowledgment

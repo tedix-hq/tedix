@@ -1,21 +1,20 @@
+import { jsonParameter } from "../../core-store/pg-sql";
+import {
+	decisionEdges,
+	workEvents,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordWorkRelationEdges } from "../decision-graph-writers/work-relations";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
-import { decisionEdges } from "../../schema/decision-graph";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { WorkFactoryError, type WorkActor } from "./factory-state";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents } from "../../schema/work-events";
 import type { WorkItemRelationType } from "../../schema/work-item-enums";
-import {
-	type WorkItemRelation,
-	workItemRelations,
-	workItems,
-} from "../../schema/work-items";
+import { type WorkItemRelation } from "../../schema/work-items";
 
 import {
 	findWorkItemsBlockedBy as readWorkItemsBlockedBy,
@@ -49,8 +48,8 @@ export async function addWorkItemRelation(
 	db: DbQueryClient,
 	params: AddWorkItemRelationParams,
 ): Promise<WorkItemRelation> {
-	const items = coreTable(db, workItems);
-	const relations = coreTable(db, workItemRelations);
+	const items = workItems;
+	const relations = workItemRelations;
 	if (params.fromWorkItemId === params.toWorkItemId)
 		throw new WorkFactoryError(
 			"INVALID_INPUT",
@@ -83,7 +82,7 @@ export async function addWorkItemRelation(
 		.returning();
 	let inserted: WorkItemRelation | undefined;
 	if (actor) {
-		const events = coreTable(db, workEvents);
+		const events = workEvents;
 		// The event selects the row just inserted: a repeated relation inserts none.
 		[[inserted]] = await db.batch([
 			insert,
@@ -101,7 +100,7 @@ export async function addWorkItemRelation(
 						),
 						payload: sql<
 							Record<string, JsonValue>
-						>`${jsonParameter(db, { toWorkItemId: params.toWorkItemId, kind: params.relationType })}`.as(
+						>`${jsonParameter({ toWorkItemId: params.toWorkItemId, kind: params.relationType })}`.as(
 							"payload",
 						),
 						occurredAt: sql<string>`${params.createdAt}`.as("occurred_at"),
@@ -150,7 +149,7 @@ export async function setWorkItemParent(
 		actor: WorkActor;
 	},
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const prior = await getWorkItemById(db, params.workItemId, params.orgId);
 	if (!prior) throw new WorkFactoryError("NOT_FOUND", "Work Item not found");
 	const visited = new Set([prior.id]);
@@ -239,9 +238,9 @@ export async function removeWorkItemRelation(
 		actor: WorkActor;
 	},
 ) {
-	const relations = coreTable(db, workItemRelations);
-	const events = coreTable(db, workEvents);
-	const edges = coreTable(db, decisionEdges);
+	const relations = workItemRelations;
+	const events = workEvents;
+	const edges = decisionEdges;
 	const where = and(
 		eq(relations.orgId, params.orgId),
 		eq(relations.fromWorkItemId, params.workItemId),
@@ -267,7 +266,7 @@ export async function removeWorkItemRelation(
 					>`${params.actor.sessionId ?? null}`.as("actor_session_id"),
 					payload: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(db, { relatedWorkItemId: params.relatedWorkItemId, kind: params.kind })}`.as(
+					>`${jsonParameter({ relatedWorkItemId: params.relatedWorkItemId, kind: params.kind })}`.as(
 						"payload",
 					),
 					occurredAt: sql<string>`${now}`.as("occurred_at"),

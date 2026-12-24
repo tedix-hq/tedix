@@ -1,12 +1,8 @@
+import { anyIds } from "../../core-store/pg-sql";
+import { workApprovalProposals, workItems } from "../../schema-pg/core";
 import { and, eq, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workApprovalProposals as d1WorkApprovalProposals } from "../../schema/work-approvals";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import {
 	matchesWorkApprovalVersion,
 	ownerWorkApprovalIsCurrent,
@@ -46,8 +42,7 @@ export async function loadWorkRiskApprovalSnapshots(
 	);
 	if (!risky.length) return snapshots;
 	const ids = risky.map((item) => item.id);
-	const workItems = coreTable(db, d1WorkItems);
-	const proposals = coreTable(db, d1WorkApprovalProposals);
+	const proposals = workApprovalProposals;
 	const highIds = risky
 		.filter((item) => item.riskLevel === "high")
 		.map((item) => item.id);
@@ -76,7 +71,7 @@ export async function loadWorkRiskApprovalSnapshots(
 			.where(
 				and(
 					eq(proposals.orgId, orgId),
-					anyIds(db, proposals.workItemId, ids),
+					anyIds(proposals.workItemId, ids),
 					or(
 						eq(proposals.workItemVersion, workItems.version),
 						and(
@@ -98,9 +93,7 @@ export async function loadWorkRiskApprovalSnapshots(
 						),
 					})
 					.from(workItems)
-					.where(
-						and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, highIds)),
-					)
+					.where(and(eq(workItems.orgId, orgId), anyIds(workItems.id, highIds)))
 			: Promise.resolve([] as { id: string; delegated: boolean }[]),
 	]);
 	const delegated = new Map(

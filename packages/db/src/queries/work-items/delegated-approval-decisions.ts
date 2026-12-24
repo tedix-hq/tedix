@@ -1,14 +1,13 @@
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	tediApprovalRequests,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
-import {
-	workInteractions as d1WorkInteractions,
-	workInteractionResponses as d1WorkInteractionResponses,
-} from "../../schema/work-interactions";
 import { prefixedColumns } from "../../utils/select";
 import { readAuditEventById } from "../audit-delivery/read";
 import { auditWriteTable } from "../audit-delivery/tables";
@@ -19,9 +18,6 @@ export async function listDecidedForYou(
 	db: DbQueryClient,
 	p: { orgId: string; ownerId: string; limit: number; before?: string },
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const rows = await db
 		.select({
 			source: sql<"interaction">`'interaction'`.as("decision_source"),
@@ -30,7 +26,7 @@ export async function listDecidedForYou(
 			subject: workInteractions.subject,
 			body: workInteractionResponses.body,
 			decision:
-				sql<string>`coalesce(${jsonRead(db, workInteractionResponses.metadata, ["cardAction"], "text")},'Answered')`.as(
+				sql<string>`coalesce(${jsonRead(workInteractionResponses.metadata, ["cardAction"], "text")},'Answered')`.as(
 					"decision_choice",
 				),
 			decidedAt: workInteractionResponses.respondedAt,
@@ -38,7 +34,7 @@ export async function listDecidedForYou(
 			metadata: workInteractions.metadata,
 			undoneAt: sql<
 				string | null
-			>`coalesce(${jsonRead(db, workInteractions.metadata, ["delegatedApprovalUndoneAt"], "text")}, (SELECT ${jsonRead(db, sql`a.metadata`, ["undoneAt"], "text")} FROM audit_events a WHERE a.organization_id=${workInteractions.orgId} AND a.id='delegated-undo:interaction:' || ${workInteractions.orgId} || ':' || ${workInteractions.id}))`.as(
+			>`coalesce(${jsonRead(workInteractions.metadata, ["delegatedApprovalUndoneAt"], "text")}, (SELECT ${jsonRead(sql`a.metadata`, ["undoneAt"], "text")} FROM audit_events a WHERE a.organization_id=${workInteractions.orgId} AND a.id='delegated-undo:interaction:' || ${workInteractions.orgId} || ':' || ${workInteractions.id}))`.as(
 				"undone_at",
 			),
 		})
@@ -84,13 +80,13 @@ export async function listDecidedForYou(
 			),
 			workItemId: sql<
 				string | null
-			>`${jsonRead(db, tediApprovalRequests.payload, ["workItemId"], "text")}`.as(
+			>`${jsonRead(tediApprovalRequests.payload, ["workItemId"], "text")}`.as(
 				"work_item_id",
 			),
 			metadata: tediApprovalRequests.payload,
 			undoneAt: sql<
 				string | null
-			>`${jsonRead(db, tediApprovalRequests.payload, ["delegatedApprovalUndoneAt"], "text")}`.as(
+			>`${jsonRead(tediApprovalRequests.payload, ["delegatedApprovalUndoneAt"], "text")}`.as(
 				"undone_at",
 			),
 		})
@@ -159,7 +155,6 @@ export async function getDelegatedRuntimeApproval(
 	orgId: string,
 	id: string,
 ) {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const [row] = await db
 		.select(prefixedColumns(tediApprovalRequests, "approval"))
 		.from(tediApprovalRequests)
@@ -185,8 +180,6 @@ export async function undoDelegatedApproval(
 	},
 ) {
 	const token = crypto.randomUUID();
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const auditEvents = auditWriteTable(db);
 	const table =
 		p.source === "interaction" ? workInteractions : tediApprovalRequests;
@@ -197,7 +190,7 @@ export async function undoDelegatedApproval(
 	const fence = and(
 		eq(table.orgId, p.orgId),
 		eq(table.id, p.requestId),
-		sql`${jsonRead(db, metadata, ["delegatedApproval", "ownerId"], "text")}=${p.ownerId}`,
+		sql`${jsonRead(metadata, ["delegatedApproval", "ownerId"], "text")}=${p.ownerId}`,
 	);
 	const [prior] = await db
 		.select({ metadata })
@@ -208,7 +201,7 @@ export async function undoDelegatedApproval(
 	if (typeof prior.metadata.delegatedApprovalUndoneAt === "string") return true;
 	const auditId = `delegated-undo:${p.source}:${p.orgId}:${p.requestId}`;
 	if (await readAuditEventById(db, p.orgId, auditId)) return true;
-	const changed = sql`${jsonRead(db, metadata, ["delegatedApprovalUndoId"], "text")}=${token}`;
+	const changed = sql`${jsonRead(metadata, ["delegatedApprovalUndoId"], "text")}=${token}`;
 	const undonePayload = {
 		delegatedApprovalUndoneAt: p.now,
 		delegatedApprovalUndoId: token,
@@ -218,10 +211,7 @@ export async function undoDelegatedApproval(
 			? db
 					.update(workInteractions)
 					.set({
-						metadata:
-							coreStore(db) === "postgres"
-								? sql`${metadata} || ${jsonParameter(db, undonePayload)}`
-								: sql`json_set(${metadata},'$.delegatedApprovalUndoneAt',${p.now},'$.delegatedApprovalUndoId',${token})`,
+						metadata: sql`${metadata} || ${jsonParameter(undonePayload)}`,
 					})
 					.where(
 						and(
@@ -234,10 +224,7 @@ export async function undoDelegatedApproval(
 					.update(tediApprovalRequests)
 					.set({
 						status: "cancelled",
-						payload:
-							coreStore(db) === "postgres"
-								? sql`${metadata} || ${jsonParameter(db, undonePayload)}`
-								: sql`json_set(${metadata},'$.delegatedApprovalUndoneAt',${p.now},'$.delegatedApprovalUndoId',${token})`,
+						payload: sql`${metadata} || ${jsonParameter(undonePayload)}`,
 					})
 					.where(
 						and(
@@ -265,7 +252,7 @@ export async function undoDelegatedApproval(
 						resourceId: table.id,
 						metadata: sql<
 							Record<string, JsonValue>
-						>`${jsonParameter(db, { source: p.source, receipt: prior.metadata.delegatedApproval ?? null, completedEffectsRetained: true, undoneAt: p.now })}`.as(
+						>`${jsonParameter({ source: p.source, receipt: prior.metadata.delegatedApproval ?? null, completedEffectsRetained: true, undoneAt: p.now })}`.as(
 							"metadata",
 						),
 						timestamp: sql<Date>`${interactionAuditTime(db, p.now)}`.as(

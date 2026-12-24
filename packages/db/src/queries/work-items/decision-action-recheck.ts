@@ -1,17 +1,14 @@
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workInteractionResponses,
+	workInteractions,
+	workItemComments,
+	workItemRelations,
+} from "../../schema-pg/core";
 import { and, desc, eq, gt, or, sql } from "drizzle-orm";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workItemComments as d1WorkItemComments,
-	workItemRelations as d1WorkItemRelations,
-} from "../../schema/work-items";
-import {
-	workInteractionResponses as d1WorkInteractionResponses,
-	workInteractions as d1WorkInteractions,
-} from "../../schema/work-interactions";
 import { creditBudgetCardCurrent } from "./budgets";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { decisionRelevantWorkComment } from "./decision-continuation";
@@ -53,12 +50,11 @@ async function answeredReviewThrough(
 	orgId: string,
 	requestId: string,
 ) {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	const [row] = await db
 		.select({
 			reviewedThrough: sql<
 				string | null
-			>`${jsonRead(db, workInteractionResponses.metadata, ["reviewedChangesThrough"])}`,
+			>`${jsonRead(workInteractionResponses.metadata, ["reviewedChangesThrough"])}`,
 		})
 		.from(workInteractionResponses)
 		.where(
@@ -81,9 +77,6 @@ export async function decisionActionChangeDetail(
 	request: Decision,
 	options: { reviewedThrough?: string } = {},
 ): Promise<DecisionActionChange | null> {
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const text = (value: string | null) => (value ? { text: value } : null);
 	if (request.targetType !== "user" || request.kind === "coordination")
 		return null;
@@ -185,14 +178,14 @@ export async function decisionActionChangeDetail(
 					: undefined,
 				gt(workInteractions.createdAt, request.createdAt),
 				// The facts-changed review this card raised is not a rival card.
-				sql`coalesce(${jsonRead(db, workInteractions.metadata, ["replacesDecisionId"])}, '')<>${request.id}`,
+				sql`coalesce(${jsonRead(workInteractions.metadata, ["replacesDecisionId"])}, '')<>${request.id}`,
 				isWorkRunBlock
 					? sameWork
 					: or(
 							sameWork,
 							eq(workInteractions.subject, request.subject),
 							subjectName
-								? sql`${jsonRead(db, workInteractions.metadata, ["cardSubject", "name"])}=${subjectName}`
+								? sql`${jsonRead(workInteractions.metadata, ["cardSubject", "name"])}=${subjectName}`
 								: undefined,
 						),
 			),

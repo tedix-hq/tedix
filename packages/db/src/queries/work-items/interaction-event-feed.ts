@@ -1,11 +1,13 @@
+import type { workInteractions as pgWorkInteractions } from "../../schema-pg/core";
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 /** Identifier-only keyset feeds of interaction requests and responses for MCP events. */
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import { and, asc, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workInteractionResponses as d1WorkInteractionResponses,
-	workInteractions as d1WorkInteractions,
 	type WorkInteraction,
 	type WorkInteractionKind,
 	type WorkInteractionTargetType,
@@ -14,7 +16,7 @@ import { excludeWorkItemProject } from "./project-access";
 
 function excludeInteractionProject(
 	db: DbQueryClient,
-	workInteractions: typeof d1WorkInteractions,
+	workInteractions: typeof pgWorkInteractions,
 	orgId: string,
 	excludeProjectId?: string,
 ) {
@@ -61,7 +63,6 @@ export async function listRequestedWorkInteractionEvents(
 		limit: number;
 	},
 ): Promise<RequestedWorkInteractionEventRow[]> {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return db
 		.select({
 			id: workInteractions.id,
@@ -90,9 +91,9 @@ export async function listRequestedWorkInteractionEvents(
 				p.targetId ? eq(workInteractions.targetId, p.targetId) : undefined,
 				p.kind ? eq(workInteractions.kind, p.kind) : undefined,
 				p.laneRequestsOnly
-					? sql`${workInteractions.kind} = 'handoff' AND ${workInteractions.targetType} = 'user' AND ${workInteractions.workItemId} IS NOT NULL AND ${workInteractions.status} = 'open' AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt} > ${new Date().toISOString()}) AND ${jsonRead(db, workInteractions.metadata, ["laneRequest", "harness"])} IN ('codex','claude-code')`
+					? sql`${workInteractions.kind} = 'handoff' AND ${workInteractions.targetType} = 'user' AND ${workInteractions.workItemId} IS NOT NULL AND ${workInteractions.status} = 'open' AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt} > ${new Date().toISOString()}) AND ${jsonRead(workInteractions.metadata, ["laneRequest", "harness"])} IN ('codex','claude-code')`
 					: undefined,
-				sql`(${workInteractions.targetType}<>'user' OR coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed'))`,
+				sql`(${workInteractions.targetType}<>'user' OR coalesce(${jsonRead(workInteractions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed'))`,
 				p.after
 					? sql`(${workInteractions.createdAt}>${p.after.at} OR (${workInteractions.createdAt}=${p.after.at} AND ${workInteractions.id}>${p.after.id}))`
 					: undefined,
@@ -108,7 +109,6 @@ export async function getLatestWorkInteractionPosition(
 	orgId: string,
 	excludeProjectId?: string,
 ): Promise<{ at: string; id: string } | null> {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const [row] = await db
 		.select({ at: workInteractions.createdAt, id: workInteractions.id })
 		.from(workInteractions)
@@ -140,8 +140,6 @@ export async function listWorkInteractionResponseEvents(
 		limit: number;
 	},
 ) {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return db
 		.select({
 			id: workInteractionResponses.id,
@@ -188,7 +186,6 @@ export async function getLatestWorkInteractionResponsePosition(
 	db: DbQueryClient,
 	orgId: string,
 ): Promise<{ at: string; id: string } | null> {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	const [row] = await db
 		.select({
 			at: workInteractionResponses.respondedAt,

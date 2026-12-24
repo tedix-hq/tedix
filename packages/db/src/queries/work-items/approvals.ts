@@ -1,28 +1,27 @@
+import { jsonParameter } from "../../core-store/pg-sql";
+import {
+	organizationMembers,
+	organizations,
+	workApprovalDecisions,
+	workApprovalProposals,
+	workEvents,
+	workItems,
+} from "../../schema-pg/core";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import {
 	acceptedWorkRiskLevel,
 	workAcceptanceLabels,
 } from "./acceptance-labels";
 import { evaluateOrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 import { recordCardCreationEdges } from "../decision-graph-writers/card-creation";
 import { recordDecisionResolutionEdges } from "../decision-graph-writers/card-resolution";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { WorkItemAcceptanceContractSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
 import { prefixedColumns } from "../../utils/select";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { type WorkItem } from "../../schema/work-items";
 import {
-	workItems as d1WorkItems,
-	type WorkItem,
-} from "../../schema/work-items";
-import {
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
 	type WorkApprovalDecision,
 	type WorkApprovalProposal,
 } from "../../schema/work-approvals";
@@ -210,7 +209,6 @@ export async function proposeWorkApproval(
 	}
 	// One pending proposal per scope (uniq_work_approval_pending_scope). Name
 	// the live one instead of surfacing the index violation as a server error.
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	const requireNoPendingScope = async () => {
 		const [pending] = await db
 			.select({
@@ -331,8 +329,8 @@ export async function readWorkApprovalReceipt(
 	db: DbQueryClient,
 	input: Pick<DecideWorkApprovalParams, "orgId" | "proposalId">,
 ) {
-	const proposals = coreTable(db, d1WorkApprovalProposals);
-	const decisions = coreTable(db, d1WorkApprovalDecisions);
+	const proposals = workApprovalProposals;
+	const decisions = workApprovalDecisions;
 	const [receipt] = await db
 		.select({
 			proposal: prefixedColumns(proposals, "receipt_proposal"),
@@ -399,12 +397,6 @@ export async function decideWorkApproval(
 	db: DbQueryClient,
 	p: DecideWorkApprovalParams,
 ): Promise<WorkApprovalDecision> {
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
-	const workItems = coreTable(db, d1WorkItems);
-	const workEvents = coreTable(db, d1WorkEvents);
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const organizations = coreTable(db, d1Organizations);
 	await requireActivePrincipal(db, {
 		orgId: p.orgId,
 		type: p.deciderType,
@@ -555,7 +547,7 @@ export async function decideWorkApproval(
 						actorSessionId: sql<null>`NULL`.as("actor_session_id"),
 						payload: sql<
 							Record<string, JsonValue>
-						>`${jsonParameter(db, { executor: "api:work-acceptance", proposalId: proposal.id, decisionId: p.id, deciderType: p.deciderType, deciderId: p.deciderId })}`.as(
+						>`${jsonParameter({ executor: "api:work-acceptance", proposalId: proposal.id, decisionId: p.id, deciderType: p.deciderType, deciderId: p.deciderId })}`.as(
 							"payload",
 						),
 						occurredAt: sql<string>`${p.now}`.as("occurred_at"),

@@ -47,9 +47,9 @@ describe("stale delegation sweeps on postgres", () => {
 			[workItems, workItemStoredColumns],
 			[workInteractions, workInteractionStoredColumns],
 		] as const)
-			expect(
-				Object.values(selectedStoredColumns(db, table, stored)),
-			).not.toContain(undefined);
+			expect(Object.values(selectedStoredColumns(table, stored))).not.toContain(
+				undefined,
+			);
 	});
 
 	it("cancels only abandoned delegations and uncontracted children", async () => {

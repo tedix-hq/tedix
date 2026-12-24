@@ -1,11 +1,10 @@
+import { workInteractionAttention } from "../../schema-pg/core";
 /** The stored attention verdict of one Work interaction request. */
 import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractionAttention as d1WorkInteractionAttention } from "../../schema/work-interactions";
 
 export type WorkInteractionAttentionRow =
-	typeof d1WorkInteractionAttention.$inferSelect;
+	typeof workInteractionAttention.$inferSelect;
 
 export interface SetWorkInteractionAttentionParams {
 	orgId: string;
@@ -21,7 +20,6 @@ export async function setWorkInteractionAttention(
 	db: DbQueryClient,
 	p: SetWorkInteractionAttentionParams,
 ): Promise<void> {
-	const workInteractionAttention = coreTable(db, d1WorkInteractionAttention);
 	const values = {
 		kind: p.kind,
 		need: p.need,
@@ -45,7 +43,6 @@ export async function getWorkInteractionAttention(
 	db: DbQueryClient,
 	p: { orgId: string; interactionId: string },
 ): Promise<WorkInteractionAttentionRow | null> {
-	const workInteractionAttention = coreTable(db, d1WorkInteractionAttention);
 	return (
 		(
 			await db

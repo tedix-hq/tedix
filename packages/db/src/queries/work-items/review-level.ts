@@ -1,3 +1,5 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { projects, workAttempts, workEvidence } from "../../schema-pg/core";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
@@ -6,17 +8,12 @@ import {
 	type ProjectReviewRule,
 } from "@tedix/api-contract/schemas/work-attention";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import { normalizeWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
 import type { DbQueryClient } from "../../query-client";
-import { projects as d1Projects } from "../../schema/projects";
 import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
-	workAttempts as d1WorkAttempts,
 } from "../../schema/work-attempts";
-import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
 import type { WorkItem } from "../../schema/work-items";
 
 export type HandInReview = {
@@ -48,9 +45,9 @@ export async function chooseHandInReview(
 	},
 ): Promise<HandInReview> {
 	const { item, attempt } = params;
-	const evidenceRows = coreTable(db, d1WorkEvidence);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const projectRows = coreTable(db, d1Projects);
+	const evidenceRows = workEvidence;
+	const attempts = workAttempts;
+	const projectRows = projects;
 	const [evidence, prior, area] = await Promise.all([
 		db
 			.select({ id: evidenceRows.id })
@@ -76,7 +73,7 @@ export async function chooseHandInReview(
 						eq(attempts.outcome, "landed_unverified"),
 						and(
 							inArray(attempts.outcome, ["failed", "rejected"]),
-							sql`${jsonRead(db, attempts.metadata, ["failureCategory"])} = 'acceptance_failed'`,
+							sql`${jsonRead(attempts.metadata, ["failureCategory"])} = 'acceptance_failed'`,
 						),
 					),
 				),

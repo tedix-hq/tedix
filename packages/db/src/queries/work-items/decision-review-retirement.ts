@@ -1,17 +1,10 @@
+import { anyIds, jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workInteractions } from "../../schema-pg/core";
 import { auditWriteTable } from "../audit-delivery/tables";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonParameter,
-	jsonRead,
-} from "../../core-store/dialect";
 import { interactionColumns, interactionAuditTime } from "./interaction-store";
 import { and, asc, eq, gt, sql, type SQL } from "drizzle-orm";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import type { DbQueryClient } from "../../query-client";
-
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 
 /** Also follows the original card's Work link for project-filed legacy reviews. */
 export async function retireDecisionReviews(
@@ -32,10 +25,9 @@ export async function retireDecisionReviews(
 	},
 ) {
 	const auditEvents = auditWriteTable(db);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const terminal = sql`EXISTS (SELECT 1 FROM work_interactions original
 		WHERE original.org_id=${workInteractions.orgId}
-		AND original.id=${jsonRead(db, workInteractions.metadata, ["replacesDecisionId"])}
+		AND original.id=${jsonRead(workInteractions.metadata, ["replacesDecisionId"])}
 		AND (original.status IN ('resolved','cancelled','expired') OR EXISTS (
 			SELECT 1 FROM work_items w WHERE w.org_id=original.org_id
 			AND w.id=original.work_item_id AND w.disposition IN ('completed','cancelled'))))
@@ -44,19 +36,18 @@ export async function retireDecisionReviews(
 	const scope = and(
 		eq(workInteractions.orgId, p.orgId),
 		eq(workInteractions.status, "open"),
-		sql`${jsonRead(db, workInteractions.metadata, ["decisionDeck", "classId"])}='decision-facts-changed'`,
+		sql`${jsonRead(workInteractions.metadata, ["decisionDeck", "classId"])}='decision-facts-changed'`,
 		p.originalId
-			? sql`${jsonRead(db, workInteractions.metadata, ["replacesDecisionId"])}=${p.originalId}`
+			? sql`${jsonRead(workInteractions.metadata, ["replacesDecisionId"])}=${p.originalId}`
 			: undefined,
 		p.originalIds
 			? anyIds(
-					db,
-					jsonRead(db, workInteractions.metadata, ["replacesDecisionId"]),
+					jsonRead(workInteractions.metadata, ["replacesDecisionId"]),
 					p.originalIds,
 				)
 			: undefined,
 		p.workItemId
-			? sql`(${workInteractions.workItemId}=${p.workItemId} OR EXISTS (SELECT 1 FROM work_interactions original WHERE original.org_id=${p.orgId} AND original.id=${jsonRead(db, workInteractions.metadata, ["replacesDecisionId"])} AND original.work_item_id=${p.workItemId}))`
+			? sql`(${workInteractions.workItemId}=${p.workItemId} OR EXISTS (SELECT 1 FROM work_interactions original WHERE original.org_id=${p.orgId} AND original.id=${jsonRead(workInteractions.metadata, ["replacesDecisionId"])} AND original.work_item_id=${p.workItemId}))`
 			: undefined,
 		p.dismiss
 			? and(
@@ -99,9 +90,7 @@ export async function retireDecisionReviews(
 							scope,
 							eq(workInteractions.id, row.id),
 							eq(workInteractions.version, row.version),
-							coreStore(db) === "postgres"
-								? sql`${workInteractions.metadata}=${jsonParameter(db, row.metadata)}`
-								: sql`json(${workInteractions.metadata})=json(${JSON.stringify(row.metadata)})`,
+							sql`${workInteractions.metadata}=${jsonParameter(row.metadata)}`,
 						),
 					)
 					.returning({ id: workInteractions.id }),
@@ -120,7 +109,7 @@ export async function retireDecisionReviews(
 							resourceType: sql<string>`'work_interaction'`.as("resource_type"),
 							resourceId: workInteractions.id,
 							metadata:
-								sql<string>`${jsonParameter(db, { reason, replacesDecisionId: row.metadata.replacesDecisionId, workItemId: p.workItemId ?? row.workItemId, note: p.dismiss?.note ?? "The earlier decision or its Work closed; this review approves no action." })}`.as(
+								sql<string>`${jsonParameter({ reason, replacesDecisionId: row.metadata.replacesDecisionId, workItemId: p.workItemId ?? row.workItemId, note: p.dismiss?.note ?? "The earlier decision or its Work closed; this review approves no action." })}`.as(
 									"metadata",
 								),
 							timestamp: sql<number>`${interactionAuditTime(db, p.now)}`.as(
@@ -179,7 +168,7 @@ export function buildSupersededDecisionStatements(
 	},
 	reviewClosed: SQL,
 ) {
-	const interactions = coreTable(db, d1WorkInteractions);
+	const interactions = workInteractions;
 	const audit = auditWriteTable(db);
 	const fence = crypto.randomUUID();
 	return [
@@ -210,7 +199,7 @@ export function buildSupersededDecisionStatements(
 					resourceType: sql<string>`'work_interaction'`.as("resource_type"),
 					resourceId: interactions.id,
 					metadata:
-						sql<string>`${jsonParameter(db, { reviewId: p.reviewId, note: "This decision was superseded and its changed facts reviewed; no original action was approved." })}`.as(
+						sql<string>`${jsonParameter({ reviewId: p.reviewId, note: "This decision was superseded and its changed facts reviewed; no original action was approved." })}`.as(
 							"metadata",
 						),
 					timestamp: sql<number>`${interactionAuditTime(db, p.now)}`.as(

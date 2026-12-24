@@ -1,9 +1,7 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workEvents, workItems } from "../../schema-pg/core";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
 import type { VerificationOutcomeItemParams } from "./verification-completion-cohort";
 import { buildVerificationOutcomeQuery } from "./verification-outcome-query";
 
@@ -21,17 +19,17 @@ export async function readWorkVerificationOutcomes(
 		checkObservation,
 		query,
 	} = buildVerificationOutcomeQuery(db, input);
-	const events = coreTable(db, workEvents);
-	const items = coreTable(db, workItems);
+	const events = workEvents;
+	const items = workItems;
 	const observedVerdict = db
-		.select({ verdict: jsonRead(db, events.payload, ["verdict"]) })
+		.select({ verdict: jsonRead(events.payload, ["verdict"]) })
 		.from(events)
 		.where(checkObservation)
 		.orderBy(desc(events.sequence))
 		.limit(1);
 	const completionVerdict = db
 		.select({
-			verdict: jsonRead(db, items.metadata, ["reviewVerdict", "verdict"]),
+			verdict: jsonRead(items.metadata, ["reviewVerdict", "verdict"]),
 		})
 		.from(items)
 		.where(

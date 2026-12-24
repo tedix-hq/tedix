@@ -1,3 +1,14 @@
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	workApprovalDecisions,
+	workApprovalProposals,
+	workAttempts,
+	workBudgetEnvelopes,
+	workCaseItems,
+	workItemRelations,
+	workItems,
+	workResourceRequirements,
+} from "../../schema-pg/core";
 import {
 	and,
 	desc,
@@ -10,26 +21,10 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
-} from "../../schema/work-approvals";
-import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workResourceRequirements as d1WorkResourceRequirements,
-} from "../../schema/work-factory";
-import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import type { WorkItemKind } from "../../schema/work-item-enums";
-import {
-	workItemRelations as d1WorkItemRelations,
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+import { workItemStoredColumns } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { WORK_ADMISSION_APPROVAL_ACTION } from "./admission-approval-policy";
@@ -127,19 +122,8 @@ export async function listWorkItemReadinessProjection(
 }> {
 	const observedAt = params.observedAt ?? new Date().toISOString();
 	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 25)), 50);
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
-	const workResourceRequirements = coreTable(db, d1WorkResourceRequirements);
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
 	// Postgres `enabled` is a real boolean; D1 stores it as 1/0.
-	const enabledPredicate =
-		coreStore(db) === "postgres"
-			? sql`envelope.enabled`
-			: sql`envelope.enabled=1`;
+	const enabledPredicate = sql`envelope.enabled`;
 	const priorityRank = (priority: SQL) =>
 		sql`CASE ${priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
 	const cursor = params.workItemIds ? undefined : params.cursor;
@@ -171,7 +155,7 @@ export async function listWorkItemReadinessProjection(
 			: timelineAfter;
 	const rows = await db
 		.select({
-			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+			...selectedStoredColumns(workItems, workItemStoredColumns),
 			waitsForChildren: workWaitsForChildren(db, workItems).as(
 				"waits_for_children",
 			),
@@ -216,7 +200,7 @@ export async function listWorkItemReadinessProjection(
 				params.workKind ? eq(workItems.workKind, params.workKind) : undefined,
 				params.workItemIds
 					? // bound-params: callers pass at most 50 ids, the projection's page cap.
-						anyIds(db, workItems.id, [...params.workItemIds])
+						anyIds(workItems.id, [...params.workItemIds])
 					: undefined,
 				after,
 			),
@@ -234,11 +218,10 @@ export async function listWorkItemReadinessProjection(
 	if (items.length === 0)
 		return { data: [], nextCursor: null, hasMore: false, observedAt };
 
-	const postgres = coreStore(db) === "postgres";
 	async function readTogether<const T extends readonly PromiseLike<unknown>[]>(
 		reads: T,
 	): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
-		const concurrency = postgres ? PG_READINESS_CONCURRENCY : reads.length;
+		const concurrency = PG_READINESS_CONCURRENCY;
 		const results: unknown[] = [];
 		for (let offset = 0; offset < reads.length; offset += concurrency) {
 			const group = reads
@@ -275,7 +258,7 @@ export async function listWorkItemReadinessProjection(
 					and(
 						eq(workAttempts.orgId, params.orgId),
 						// bound-params: itemIds is derived from this projection's max-50 page.
-						anyIds(db, workAttempts.workItemId, itemIds),
+						anyIds(workAttempts.workItemId, itemIds),
 						inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
 						sql`${workAttempts.expiresAt}>${observedAt}`,
 						sql`NOT ${unstartedOverdueCheckAttempt(db, { orgId: workAttempts.orgId, workItemId: workAttempts.workItemId, runtimeState: workAttempts.runtimeState }, observedAt)}`,
@@ -298,7 +281,7 @@ export async function listWorkItemReadinessProjection(
 					and(
 						eq(workItemRelations.orgId, params.orgId),
 						// bound-params: itemIds is derived from this projection's max-50 page.
-						anyIds(db, workItemRelations.toWorkItemId, itemIds),
+						anyIds(workItemRelations.toWorkItemId, itemIds),
 						eq(workItemRelations.relationType, "blocks"),
 						dependencyBlocks(
 							db,
@@ -323,7 +306,7 @@ export async function listWorkItemReadinessProjection(
 					and(
 						eq(workResourceRequirements.orgId, params.orgId),
 						// bound-params: itemIds is derived from this projection's max-50 page.
-						anyIds(db, workResourceRequirements.workItemId, itemIds),
+						anyIds(workResourceRequirements.workItemId, itemIds),
 					),
 				),
 			db
@@ -333,7 +316,7 @@ export async function listWorkItemReadinessProjection(
 					and(
 						eq(workItems.orgId, params.orgId),
 						// bound-params: itemIds is derived from this projection's max-50 page.
-						anyIds(db, workItems.id, itemIds),
+						anyIds(workItems.id, itemIds),
 						sql`EXISTS (
 							SELECT 1 FROM ${workBudgetEnvelopes} envelope
 							WHERE envelope.org_id=${params.orgId}
@@ -388,7 +371,7 @@ export async function listWorkItemReadinessProjection(
 					and(
 						eq(workApprovalProposals.orgId, params.orgId),
 						// bound-params: readiness pages cap itemIds at 50
-						anyIds(db, workApprovalProposals.workItemId, itemIds),
+						anyIds(workApprovalProposals.workItemId, itemIds),
 						eq(workApprovalProposals.action, WORK_ADMISSION_APPROVAL_ACTION),
 						eq(workApprovalProposals.status, "approved"),
 						sql`${workApprovalProposals.expiresAt}>${observedAt}`,
@@ -420,9 +403,7 @@ export async function listWorkItemReadinessProjection(
 			.where(
 				and(
 					eq(workBudgetEnvelopes.orgId, params.orgId),
-					coreStore(db) === "postgres"
-						? sql`${workBudgetEnvelopes.enabled}`
-						: sql`${workBudgetEnvelopes.enabled}=1`,
+					sql`${workBudgetEnvelopes.enabled}`,
 					eq(workBudgetEnvelopes.currency, CREDIT_BUDGET_CURRENCY),
 					eq(workBudgetEnvelopes.mode, "stop"),
 					sql`${workBudgetEnvelopes.alertedPercent}>=100`,
@@ -500,7 +481,7 @@ export async function listWorkItemReadinessProjection(
 		}),
 	});
 	const data: WorkItemReadinessProjectionRow[] = [];
-	const rowConcurrency = postgres ? PG_READINESS_CONCURRENCY : items.length;
+	const rowConcurrency = PG_READINESS_CONCURRENCY;
 	for (const group of chunkForBoundParams(items, rowConcurrency)) {
 		const offset = data.length;
 		data.push(

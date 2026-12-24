@@ -1,3 +1,5 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workAttempts, workEvents, workItems } from "../../schema-pg/core";
 import {
 	and,
 	asc,
@@ -11,12 +13,7 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
 import {
 	heldLandingAttemptId,
 	heldLandingFinishedAt,
@@ -49,7 +46,7 @@ function hasOpenCheck(
 		WHERE open_check.org_id = ${items.orgId}
 		AND open_check.id = ${items.reviewWorkItemId}
 		AND open_check.disposition = 'accepted'
-		AND ${jsonRead(db, sql`open_check.metadata`, ["reviewStep"])} = 'check')`;
+		AND ${jsonRead(sql`open_check.metadata`, ["reviewStep"])} = 'check')`;
 }
 
 function hasNoActiveAttempt(
@@ -58,7 +55,7 @@ function hasNoActiveAttempt(
 	workItemId: SQLWrapper,
 	now: string,
 ) {
-	const attempts = coreTable(db, workAttempts);
+	const attempts = workAttempts;
 	return sql`NOT EXISTS (SELECT 1 FROM ${attempts} active_attempt
 		WHERE active_attempt.org_id = ${orgId}
 		AND active_attempt.work_item_id = ${workItemId}
@@ -73,7 +70,7 @@ export async function listPendingCheckCloseoutCandidates(
 	db: DbQueryClient,
 	params: CloseoutParams,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	// Org and disposition lead idx_work_items_lane_executor.
 	return db
 		.select({ id: items.id, orgId: items.orgId })
@@ -100,7 +97,7 @@ export async function wasCheckExplicitlyRequested(
 	db: DbQueryClient,
 	item: Pick<typeof workItems.$inferSelect, "orgId" | "id">,
 ) {
-	const events = coreTable(db, workEvents);
+	const events = workEvents;
 	const [handIn] = await db
 		.select({ payload: events.payload })
 		.from(events)
@@ -120,7 +117,7 @@ export async function listLandedCloseoutCandidates(
 	db: DbQueryClient,
 	params: CloseoutParams,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const before = params.workItemId
 		? params.now
 		: new Date(Date.parse(params.now) - LANDED_GRACE_MS).toISOString();

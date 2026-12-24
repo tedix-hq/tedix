@@ -1,14 +1,15 @@
+import { anyIds, jsonRead } from "../../core-store/pg-sql";
+import {
+	workInteractionReplyDrafts,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 import { and, desc, eq, exists, lt, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
 import {
 	type WorkInteractionReplyDraft,
 	type WorkInteractionResponse,
-	workInteractionReplyDrafts as draftsTable,
-	workInteractionResponses as responsesTable,
-	workInteractions as interactionsTable,
 } from "../../schema/work-interactions";
 import { DECISION_CAPTURE_SCHEMA, USER_REPLY_SOURCE } from "./reply-drafts";
 
@@ -22,14 +23,13 @@ export function buildLatestReplyDraftsStatement(
 	orgId: string,
 	interactionIds: readonly string[],
 ) {
-	const workInteractionReplyDrafts = coreTable(db, draftsTable);
 	return db
 		.select()
 		.from(workInteractionReplyDrafts)
 		.where(
 			and(
 				eq(workInteractionReplyDrafts.orgId, orgId),
-				anyIds(db, workInteractionReplyDrafts.interactionId, interactionIds),
+				anyIds(workInteractionReplyDrafts.interactionId, interactionIds),
 				sql`${workInteractionReplyDrafts.id} = (SELECT latest.id FROM work_interaction_reply_drafts latest WHERE latest.org_id = ${orgId} AND latest.interaction_id = ${workInteractionReplyDrafts.interactionId} ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)`,
 			),
 		);
@@ -39,7 +39,6 @@ export async function getLatestReplyDraft(
 	db: DbQueryClient,
 	p: GetLatestReplyDraftParams,
 ): Promise<WorkInteractionReplyDraft | null> {
-	const workInteractionReplyDrafts = coreTable(db, draftsTable);
 	const [row] = await db
 		.select()
 		.from(workInteractionReplyDrafts)
@@ -87,8 +86,8 @@ export async function countConsecutiveAutoReplies(
 ): Promise<number> {
 	if (p.limit <= 0) return 0;
 	const q = sessionQuestions(db);
-	const d = alias(coreTable(db, draftsTable), "d");
-	const r = alias(coreTable(db, responsesTable), "r");
+	const d = alias(workInteractionReplyDrafts, "d");
+	const r = alias(workInteractionResponses, "r");
 	const rows: ConsecutiveRow[] = await db
 		.select({
 			has_auto: sql<number>`${exists(
@@ -113,7 +112,7 @@ export async function countConsecutiveAutoReplies(
 							eq(r.interactionId, q.id),
 							eq(r.responderType, "user"),
 							eq(r.responderId, p.targetUserId),
-							sql`${jsonRead(db, r.metadata, ["source"])} = ${USER_REPLY_SOURCE}`,
+							sql`${jsonRead(r.metadata, ["source"])} = ${USER_REPLY_SOURCE}`,
 						),
 					),
 			)}`.as("user_replied"),
@@ -149,7 +148,7 @@ export async function getPreviousSessionDraftTurnType(
 	p: GetPreviousSessionDraftTurnTypeParams,
 ): Promise<string | null> {
 	const q = sessionQuestions(db);
-	const d = alias(coreTable(db, draftsTable), "d");
+	const d = alias(workInteractionReplyDrafts, "d");
 	const [row] = await db
 		.select({
 			turn_type: sql<string | null>`${db
@@ -166,8 +165,7 @@ export async function getPreviousSessionDraftTurnType(
 	return row?.turn_type ?? null;
 }
 
-const sessionQuestions = (db: object) =>
-	alias(coreTable(db, interactionsTable), "q");
+const sessionQuestions = (db: object) => alias(workInteractions, "q");
 
 /** The session's decision-capture questions before the current one. */
 function earlierSessionQuestions(
@@ -181,8 +179,8 @@ function earlierSessionQuestions(
 		eq(q.targetId, p.targetUserId),
 		eq(q.kind, "question"),
 		ne(q.id, p.interactionId),
-		sql`${jsonRead(db, q.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
-		sql`${jsonRead(db, q.metadata, ["sessionId"])} = ${p.sessionId}`,
+		sql`${jsonRead(q.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
+		sql`${jsonRead(q.metadata, ["sessionId"])} = ${p.sessionId}`,
 		or(
 			lt(q.createdAt, p.createdAt),
 			and(eq(q.createdAt, p.createdAt), lt(q.id, p.interactionId)),
@@ -195,7 +193,6 @@ export async function getAutoReplyResponse(
 	db: DbQueryClient,
 	p: { orgId: string; interactionId: string; draftId: string },
 ): Promise<WorkInteractionResponse | null> {
-	const workInteractionResponses = coreTable(db, responsesTable);
 	const [row] = await db
 		.select()
 		.from(workInteractionResponses)
@@ -204,8 +201,8 @@ export async function getAutoReplyResponse(
 				eq(workInteractionResponses.orgId, p.orgId),
 				eq(workInteractionResponses.interactionId, p.interactionId),
 				eq(workInteractionResponses.responderType, "tedi"),
-				sql`${jsonRead(db, workInteractionResponses.metadata, ["draftId"])}=${p.draftId}`,
-				sql`${jsonRead(db, workInteractionResponses.metadata, ["draftOutcome"])}='auto'`,
+				sql`${jsonRead(workInteractionResponses.metadata, ["draftId"])}=${p.draftId}`,
+				sql`${jsonRead(workInteractionResponses.metadata, ["draftOutcome"])}='auto'`,
 			),
 		)
 		.limit(1);

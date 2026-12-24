@@ -1,15 +1,17 @@
-import { and, eq, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,
 	jsonParameter,
 	jsonRead,
 	jsonType,
-} from "../../core-store/dialect";
+} from "../../core-store/pg-sql";
+import {
+	workAttemptMessages,
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptMessages } from "../../schema/work-attempt-activity";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItemComments, workItems } from "../../schema/work-items";
 
 export function childReportStatements(
 	db: DbQueryClient,
@@ -24,10 +26,10 @@ export function childReportStatements(
 		now: string;
 	},
 ) {
-	const storeWorkItems = coreTable(db, workItems);
-	const storeWorkAttempts = coreTable(db, workAttempts);
-	const storeWorkItemComments = coreTable(db, workItemComments);
-	const storeWorkAttemptMessages = coreTable(db, workAttemptMessages);
+	const storeWorkItems = workItems;
+	const storeWorkAttempts = workAttempts;
+	const storeWorkItemComments = workItemComments;
+	const storeWorkAttemptMessages = workAttemptMessages;
 	const body = `Child Work ${p.workItemId}: ${p.outcome}. ${p.summary ?? "No summary supplied."}`;
 	const winner = and(
 		eq(storeWorkItems.orgId, p.orgId),
@@ -35,7 +37,7 @@ export function childReportStatements(
 		eq(storeWorkAttempts.id, p.attemptId),
 		eq(storeWorkAttempts.version, p.settledVersion),
 		p.winner,
-		sql`${jsonType(db, storeWorkItems.metadata, ["childDelegation", "parentAttemptId"])}='string'`,
+		sql`${jsonType(storeWorkItems.metadata, ["childDelegation", "parentAttemptId"])}='string'`,
 	);
 	return [
 		db
@@ -51,7 +53,7 @@ export function childReportStatements(
 						authorType: sql<"system">`'system'`.as("author_type"),
 						authorId: sql<string>`'child-work'`.as("author_id"),
 						body: sql<string>`${body}`.as("body"),
-						metadata: jsonParameter(db, {
+						metadata: jsonParameter({
 							childWorkItemId: p.workItemId,
 							childAttemptId: p.attemptId,
 						}).as("metadata"),
@@ -78,7 +80,7 @@ export function childReportStatements(
 						workItemId: sql<string>`${storeWorkItems.parentWorkItemId}`.as(
 							"work_item_id",
 						),
-						attemptId: jsonRead(db, storeWorkItems.metadata, [
+						attemptId: jsonRead(storeWorkItems.metadata, [
 							"childDelegation",
 							"parentAttemptId",
 						]).as("attempt_id"),
@@ -86,7 +88,7 @@ export function childReportStatements(
 						body: sql<string>`${body}`.as("body"),
 						senderType: storeWorkAttempts.executorType,
 						senderId: storeWorkAttempts.executorId,
-						interrupt: booleanValue(db, false).as("interrupt"),
+						interrupt: booleanValue(false).as("interrupt"),
 						createdAt: sql<string>`${p.now}`.as("created_at"),
 					})
 					.from(storeWorkItems)

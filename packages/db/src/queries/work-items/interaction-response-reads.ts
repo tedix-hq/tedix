@@ -1,9 +1,8 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workInteractionResponses } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workInteractionResponses as d1WorkInteractionResponses,
 	type WorkInteraction,
 	type WorkInteractionResponse,
 } from "../../schema/work-interactions";
@@ -22,7 +21,6 @@ export async function findAutoReplyToCorrect(
 		request.targetType !== "user"
 	)
 		return null;
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	const [row] = await db
 		.select()
 		.from(workInteractionResponses)
@@ -32,7 +30,7 @@ export async function findAutoReplyToCorrect(
 				eq(workInteractionResponses.interactionId, request.id),
 				eq(workInteractionResponses.resolvesRequest, true),
 				eq(workInteractionResponses.responderType, "tedi"),
-				sql`${jsonRead(db, workInteractionResponses.metadata, ["draftOutcome"])}='auto'`,
+				sql`${jsonRead(workInteractionResponses.metadata, ["draftOutcome"])}='auto'`,
 			),
 		)
 		.limit(1);
@@ -49,7 +47,6 @@ export async function listWorkInteractionResponses(
 		afterId?: string;
 	},
 ) {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	return db
 		.select()
 		.from(workInteractionResponses)

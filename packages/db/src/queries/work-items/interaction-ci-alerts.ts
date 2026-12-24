@@ -1,14 +1,12 @@
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonWrite } from "../../core-store/dialect";
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workInteractions, workItems } from "../../schema-pg/core";
 import { interactionColumns } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordCardCreationEdges } from "../decision-graph-writers/card-creation";
 import { and, eq, inArray, notExists, type SQLWrapper, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
 import { nextInteractionDigestAt } from "./interaction-digests";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { requireActivePrincipal, requireWorkItem } from "./factory-validation";
 import { observerFlag } from "../repository-observer";
 import {
@@ -47,10 +45,10 @@ function repositoryCiScope(
 		eq(w.orgId, p.orgId),
 		eq(w.projectId, p.projectId),
 		sql`${observerFlag(db, w)}=1`,
-		sql`${jsonRead(db, w.metadata, ["event", "kind"])}='ci_red'`,
-		sql`${jsonRead(db, w.metadata, ["event", "repository"])}=${p.repository}`,
-		sql`${jsonRead(db, w.metadata, ["event", "branch"])}=${p.branch}`,
-		sql`${jsonRead(db, w.metadata, ["event", "surface"])}=${p.surface}`,
+		sql`${jsonRead(w.metadata, ["event", "kind"])}='ci_red'`,
+		sql`${jsonRead(w.metadata, ["event", "repository"])}=${p.repository}`,
+		sql`${jsonRead(w.metadata, ["event", "branch"])}=${p.branch}`,
+		sql`${jsonRead(w.metadata, ["event", "surface"])}=${p.surface}`,
 	);
 }
 
@@ -63,8 +61,6 @@ export async function createRepositoryCiAlert(
 		prompt: string;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	await validateActor(db, p.orgId, { type: "tedi", id: p.ownerTediId });
 	await requireActivePrincipal(db, {
 		orgId: p.orgId,
@@ -109,9 +105,7 @@ export async function createRepositoryCiAlert(
 					createdAt: sql<string>`${p.now}`.as("created_at"),
 					metadata: sql<
 						Record<string, JsonValue>
-					>`${coreStore(db) === "postgres" ? sql`${metadata}::text::jsonb` : sql`${metadata}`}`.as(
-						"metadata",
-					),
+					>`${sql`${metadata}::text::jsonb`}`.as("metadata"),
 				})
 				.from(w)
 				.where(
@@ -119,7 +113,7 @@ export async function createRepositoryCiAlert(
 						repositoryCiScope(db, w, p),
 						eq(w.id, p.workItemId),
 						inArray(w.disposition, ["proposed", "accepted"]),
-						sql`${jsonRead(db, w.metadata, ["ciRecoveredAt"])} IS NULL`,
+						sql`${jsonRead(w.metadata, ["ciRecoveredAt"])} IS NULL`,
 						notExists(
 							db
 								.select({ one: sql`1` })
@@ -133,7 +127,7 @@ export async function createRepositoryCiAlert(
 										repositoryCiScope(db, open, p),
 										eq(a.status, "open"),
 										eq(a.kind, "coordination"),
-										sql`${jsonRead(db, a.metadata, ["reason"])}=${ciAlertReason}`,
+										sql`${jsonRead(a.metadata, ["reason"])}=${ciAlertReason}`,
 									),
 								),
 						),
@@ -143,16 +137,14 @@ export async function createRepositoryCiAlert(
 		.onConflictDoNothing();
 	// D1 serializes batches. On Postgres, lock the alert scope before the
 	// insert's READ COMMITTED snapshot so two first alerts cannot both insert.
-	if (coreStore(db) === "postgres")
-		await db.batch([
-			db
-				.select({
-					lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["repository-ci-alert", p.orgId, p.projectId, p.repository, p.branch, p.surface])}, 0))`,
-				})
-				.from(sql`(SELECT 1) AS ci_alert_lock`),
-			insert,
-		]);
-	else await insert;
+	await db.batch([
+		db
+			.select({
+				lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["repository-ci-alert", p.orgId, p.projectId, p.repository, p.branch, p.surface])}, 0))`,
+			})
+			.from(sql`(SELECT 1) AS ci_alert_lock`),
+		insert,
+	]);
 	const created = await getWorkInteraction(db, {
 		orgId: p.orgId,
 		interactionId: p.id,
@@ -176,13 +168,11 @@ export async function refreshRepositoryCiAlerts(
 	db: DbQueryClient,
 	p: RepositoryCiAlertParams & { green: boolean },
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const scope = and(
 		eq(workInteractions.orgId, p.orgId),
 		eq(workInteractions.kind, "coordination"),
 		eq(workInteractions.status, "open"),
-		sql`${jsonRead(db, workInteractions.metadata, ["reason"])}=${ciAlertReason}`,
+		sql`${jsonRead(workInteractions.metadata, ["reason"])}=${ciAlertReason}`,
 		eq(workInteractions.creatorType, "tedi"),
 		eq(workInteractions.creatorId, p.ownerTediId),
 		eq(workInteractions.targetType, "user"),
@@ -198,10 +188,10 @@ export async function refreshRepositoryCiAlerts(
 						eq(workItems.orgId, p.orgId),
 						eq(workItems.projectId, p.projectId),
 						sql`${observerFlag(db, workItems)}=1`,
-						sql`${jsonRead(db, workItems.metadata, ["event", "kind"])}='ci_red'`,
-						sql`${jsonRead(db, workItems.metadata, ["event", "repository"])}=${p.repository}`,
-						sql`${jsonRead(db, workItems.metadata, ["event", "branch"])}=${p.branch}`,
-						sql`${jsonRead(db, workItems.metadata, ["event", "surface"])}=${p.surface}`,
+						sql`${jsonRead(workItems.metadata, ["event", "kind"])}='ci_red'`,
+						sql`${jsonRead(workItems.metadata, ["event", "repository"])}=${p.repository}`,
+						sql`${jsonRead(workItems.metadata, ["event", "branch"])}=${p.branch}`,
+						sql`${jsonRead(workItems.metadata, ["event", "surface"])}=${p.surface}`,
 					),
 				),
 		),
@@ -211,7 +201,6 @@ export async function refreshRepositoryCiAlerts(
 			.update(workInteractions)
 			.set({
 				metadata: jsonWrite(
-					db,
 					workInteractions.metadata,
 					["notification", "refreshedAt"],
 					p.now,

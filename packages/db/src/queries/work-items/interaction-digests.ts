@@ -1,20 +1,11 @@
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	jsonWrite,
-} from "../../core-store/dialect";
+import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workInteractions, workItems } from "../../schema-pg/core";
 import { interactionColumns } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workInteractions as d1WorkInteractions,
-	type WorkInteraction,
-} from "../../schema/work-interactions";
+import { type WorkInteraction } from "../../schema/work-interactions";
 import { WorkControlError } from "./factory-validation";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { nudgeLaneHandoffs } from "./lane-handoffs";
 
 /** Four-hour digests, with overnight preparation held for the 08:00 UTC brief. */
@@ -31,8 +22,6 @@ export async function flushWorkInteractionDigests(
 	db: DbQueryClient,
 	now: string,
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const workItems = coreTable(db, d1WorkItems);
 	await nudgeLaneHandoffs(db, now);
 	const nearDeadline = new Date(Date.parse(now) + 86_400_000).toISOString();
 	const slotStart = new Date(
@@ -63,10 +52,10 @@ export async function flushWorkInteractionDigests(
 			and(
 				eq(workInteractions.status, "open"),
 				eq(workInteractions.targetType, "user"),
-				sql`${jsonRead(db, workInteractions.metadata, ["notification", "state"])}='deferred'`,
+				sql`${jsonRead(workInteractions.metadata, ["notification", "state"])}='deferred'`,
 				sql`(${workInteractions.expiresAt}<=${now} OR ${workInteractions.dueAt}<${nearDeadline}
 					OR EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND (w.disposition IN ('completed','cancelled') OR coalesce(w.deadline,w.due_date)<${nearDeadline}))
-					OR (${jsonRead(db, workInteractions.metadata, ["notification", "deliverAt"])}<=${now} AND NOT EXISTS (SELECT 1 FROM work_interactions digest WHERE digest.org_id=${workInteractions.orgId} AND digest.target_id=${workInteractions.targetId} AND ${jsonRead(db, sql`digest.metadata`, ["notification", "state"])}='digest' AND digest.created_at>=${slotStart})))`,
+					OR (${jsonRead(workInteractions.metadata, ["notification", "deliverAt"])}<=${now} AND NOT EXISTS (SELECT 1 FROM work_interactions digest WHERE digest.org_id=${workInteractions.orgId} AND digest.target_id=${workInteractions.targetId} AND ${jsonRead(sql`digest.metadata`, ["notification", "state"])}='digest' AND digest.created_at>=${slotStart})))`,
 			),
 		)
 		.orderBy(asc(workInteractions.createdAt), asc(workInteractions.id))
@@ -96,9 +85,7 @@ export async function flushWorkInteractionDigests(
 					.update(workInteractions)
 					.set({
 						metadata: jsonWrite(
-							db,
 							jsonWrite(
-								db,
 								workInteractions.metadata,
 								["notification", "state"],
 								obsolete ? "suppressed" : "immediate",
@@ -172,12 +159,12 @@ export async function flushWorkInteractionDigests(
 									"subject",
 								),
 							prompt:
-								sql<string>`${coreStore(db) === "postgres" ? sql`string_agg` : sql`group_concat`}('- ' || ${workInteractions.subject} || ': ' || substr(${workInteractions.prompt},1,500) || ${coreStore(db) === "postgres" ? sql`chr(10)` : sql`char(10)`} || 'Request: ' || ${workInteractions.id}, ${coreStore(db) === "postgres" ? sql`chr(10)` : sql`char(10)`})`.as(
+								sql<string>`${sql`string_agg`}('- ' || ${workInteractions.subject} || ': ' || substr(${workInteractions.prompt},1,500) || ${sql`chr(10)`} || 'Request: ' || ${workInteractions.id}, ${sql`chr(10)`})`.as(
 									"prompt",
 								),
 							metadata: sql<
 								Record<string, JsonValue>
-							>`${coreStore(db) === "postgres" ? sql`jsonb_build_object('notification',jsonb_build_object('state','digest','requestIds',jsonb_agg(${workInteractions.id})))` : sql`json_object('notification',json_object('state','digest','requestIds',json_group_array(${workInteractions.id})))`}`.as(
+							>`${sql`jsonb_build_object('notification',jsonb_build_object('state','digest','requestIds',jsonb_agg(${workInteractions.id})))`}`.as(
 								"metadata",
 							),
 							createdAt: sql<string>`${now}`.as("created_at"),
@@ -188,10 +175,10 @@ export async function flushWorkInteractionDigests(
 								eq(workInteractions.orgId, first.orgId),
 								eq(workInteractions.targetId, first.targetId!),
 								eq(workInteractions.status, "open"),
-								sql`${jsonRead(db, workInteractions.metadata, ["notification", "state"])}='deferred'`,
+								sql`${jsonRead(workInteractions.metadata, ["notification", "state"])}='deferred'`,
 								sql`(${workInteractions.dueAt} IS NULL OR ${workInteractions.dueAt}>=${nearDeadline})`,
 								// bound-params: at most 20 digest members
-								anyIds(db, workInteractions.id, ids),
+								anyIds(workInteractions.id, ids),
 								sql`(${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${now})`,
 								sql`NOT EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND (w.disposition IN ('completed','cancelled') OR coalesce(w.deadline,w.due_date)<${nearDeadline}))`,
 							),
@@ -204,9 +191,7 @@ export async function flushWorkInteractionDigests(
 				.update(workInteractions)
 				.set({
 					metadata: jsonWrite(
-						db,
 						jsonWrite(
-							db,
 							workInteractions.metadata,
 							["notification", "state"],
 							"bundled",
@@ -218,10 +203,10 @@ export async function flushWorkInteractionDigests(
 				.where(
 					and(
 						eq(workInteractions.orgId, first.orgId),
-						anyIds(db, workInteractions.id, ids),
+						anyIds(workInteractions.id, ids),
 						eq(workInteractions.status, "open"),
-						sql`${jsonRead(db, workInteractions.metadata, ["notification", "state"])}='deferred'`,
-						sql`EXISTS (SELECT 1 FROM work_interactions digest, ${coreStore(db) === "postgres" ? sql`jsonb_array_elements_text(${jsonRead(db, sql`digest.metadata`, ["notification", "requestIds"], "json")}) AS member(value)` : sql`json_each(digest.metadata,'$.notification.requestIds') member`} WHERE digest.org_id=${first.orgId} AND digest.id=${id} AND member.value=${workInteractions.id})`,
+						sql`${jsonRead(workInteractions.metadata, ["notification", "state"])}='deferred'`,
+						sql`EXISTS (SELECT 1 FROM work_interactions digest, ${sql`jsonb_array_elements_text(${jsonRead(sql`digest.metadata`, ["notification", "requestIds"], "json")}) AS member(value)`} WHERE digest.org_id=${first.orgId} AND digest.id=${id} AND member.value=${workInteractions.id})`,
 					),
 				),
 		);

@@ -1,3 +1,10 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workAdmissions,
+	workAttempts,
+	workEvents,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	and,
 	count,
@@ -16,22 +23,15 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 
 /** A successful run of this Work version must be closed or explicitly revised. */
 export function laneDispatchHasNoSettledResult(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const attempts = workAttempts;
 	const result = alias(attempts, "result");
 	const newer = alias(attempts, "newer");
-	const admission = alias(coreTable(db, d1WorkAdmissions), "admission");
+	const admission = alias(workAdmissions, "admission");
 	return sql<boolean>`${notExists(
 		db
 			.select({ one: sql`1` })
@@ -55,7 +55,7 @@ export function laneDispatchHasNoSettledResult(db: DbQueryClient) {
 					eq(admission.decision, "admitted").inlineParams(),
 					eq(admission.workItemVersion, workItems.version),
 					eq(admission.admissionSpecRevision, workItems.admissionSpecRevision),
-					sql`coalesce(${jsonRead(db, workItems.metadata, ["decisionContinuation", "at"])}, '') <= coalesce(${result.finishedAt}, '')`,
+					sql`coalesce(${jsonRead(workItems.metadata, ["decisionContinuation", "at"])}, '') <= coalesce(${result.finishedAt}, '')`,
 					notExists(
 						db
 							.select({ one: sql`1` })
@@ -78,12 +78,12 @@ export function laneDispatchHasNoSettledResult(db: DbQueryClient) {
  * runner marks that Attempt's routing so it spends no retry allowance.
  */
 function quotaRefusal(db: object, metadata: SQLWrapper) {
-	return sql`coalesce(${jsonRead(db, metadata, ["routing", "capacityRefused"], "boolean")} = true, false)`;
+	return sql`coalesce(${jsonRead(metadata, ["routing", "capacityRefused"], "boolean")} = true, false)`;
 }
 
 export function laneEnvironmentFailure(db: object, metadata: SQLWrapper) {
-	return sql`coalesce(${jsonRead(db, metadata, ["failureClass"])}, '') = 'environment'
-		OR coalesce(${jsonRead(db, metadata, ["failureSource"])}, '') IN ('runner', 'tedix')
+	return sql`coalesce(${jsonRead(metadata, ["failureClass"])}, '') = 'environment'
+		OR coalesce(${jsonRead(metadata, ["failureSource"])}, '') IN ('runner', 'tedix')
 		OR ${quotaRefusal(db, metadata)}`;
 }
 
@@ -94,24 +94,24 @@ function laneFailureCause(
 	failure: ReturnType<typeof laneFailureTable>,
 ) {
 	const { metadata, outcome } = failure;
-	const source = jsonRead(db, metadata, ["failureSource"]);
+	const source = jsonRead(metadata, ["failureSource"]);
 	return sql`CASE
 		WHEN ${outcome} IS NULL OR ${outcome} = 'expired' THEN 'lease_expired'
 		WHEN ${quotaRefusal(db, metadata)} THEN 'provider_quota'
-		WHEN ${jsonRead(db, metadata, ["failureClass"])} = 'environment'
+		WHEN ${jsonRead(metadata, ["failureClass"])} = 'environment'
 			OR ${source} IN ('runner', 'tedix') THEN coalesce(
-			nullif(${jsonRead(db, metadata, ["failureCategory"])}, 'runner_error'),
-			${jsonRead(db, metadata, ["failureStep"])}, ${source}, 'environment')
+			nullif(${jsonRead(metadata, ["failureCategory"])}, 'runner_error'),
+			${jsonRead(metadata, ["failureStep"])}, ${source}, 'environment')
 		ELSE 'task'
 	END`;
 }
 
 function laneFailureTable(db: DbQueryClient) {
-	return alias(coreTable(db, d1WorkAttempts), "failure");
+	return alias(workAttempts, "failure");
 }
 
 export function laneAgentFailures(db: DbQueryClient) {
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	const failure = laneFailureTable(db);
 	return sql<number>`${db
 		.select({ count: count() })
@@ -122,10 +122,10 @@ export function laneAgentFailures(db: DbQueryClient) {
 				eq(failure.workItemId, items.id),
 				eq(failure.outcome, "failed").inlineParams(),
 				eq(
-					jsonRead(db, failure.metadata, ["dispatchVersion"], "number"),
+					jsonRead(failure.metadata, ["dispatchVersion"], "number"),
 					items.version,
 				),
-				sql`${jsonRead(db, failure.metadata, ["failureSource"])} = 'agent'`,
+				sql`${jsonRead(failure.metadata, ["failureSource"])} = 'agent'`,
 				not(laneEnvironmentFailure(db, failure.metadata)),
 			),
 		)}`;
@@ -134,16 +134,16 @@ export function laneAgentFailures(db: DbQueryClient) {
 // A legacy runner hold advanced the Work version without changing the task.
 // Its release carries forward the previous version's failures and grants.
 function laneRetryVersionMatches(db: object, version: SQL) {
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	return sql`(${version} = ${items.version} OR (
 		${version} = ${items.version} - 1
-		AND ${jsonRead(db, items.metadata, ["retryHoldReleasedAtVersion"], "number")} = ${items.version}
+		AND ${jsonRead(items.metadata, ["retryHoldReleasedAtVersion"], "number")} = ${items.version}
 	))`;
 }
 
 export function laneRetryGrants(db: DbQueryClient) {
-	const items = coreTable(db, d1WorkItems);
-	const grant = alias(coreTable(db, d1WorkEvents), "grant_event");
+	const items = workItems;
+	const grant = alias(workEvents, "grant_event");
 	return sql<number>`${db
 		.select({ count: count() })
 		.from(grant)
@@ -154,14 +154,14 @@ export function laneRetryGrants(db: DbQueryClient) {
 				eq(grant.eventType, "lane.attempt_granted").inlineParams(),
 				laneRetryVersionMatches(
 					db,
-					jsonRead(db, grant.payload, ["workItemVersion"], "number"),
+					jsonRead(grant.payload, ["workItemVersion"], "number"),
 				),
 			),
 		)}`;
 }
 
 export function externalLane(db: object) {
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	return sql`(${items.executorType} = 'external_agent' AND ${items.dispatchState} IS NOT NULL)`;
 }
 
@@ -170,8 +170,8 @@ function laneFailureScope(
 	failure: ReturnType<typeof laneFailureTable>,
 	now?: string,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const admission = alias(coreTable(db, d1WorkAdmissions), "admission");
+	const items = workItems;
+	const admission = alias(workAdmissions, "admission");
 	return {
 		admission,
 		matchAdmission: and(
@@ -185,7 +185,7 @@ function laneFailureScope(
 			eq(failure.executorType, "external_agent").inlineParams(),
 			laneRetryVersionMatches(
 				db,
-				sql`coalesce(${admission.workItemVersion}, ${jsonRead(db, failure.metadata, ["dispatchVersion"], "number")})`,
+				sql`coalesce(${admission.workItemVersion}, ${jsonRead(failure.metadata, ["dispatchVersion"], "number")})`,
 			),
 			now
 				? or(
@@ -257,8 +257,8 @@ export function laneRetryBackoff(db: DbQueryClient, now: string) {
 		.leftJoin(admission, matchAdmission)
 		.where(predicate)
 		.as("retry");
-	const items = coreTable(db, d1WorkItems);
-	const grant = alias(coreTable(db, d1WorkEvents), "retry_grant");
+	const items = workItems;
+	const grant = alias(workEvents, "retry_grant");
 	const manualGrant = exists(
 		db
 			.select({ one: sql`1` })
@@ -272,7 +272,7 @@ export function laneRetryBackoff(db: DbQueryClient, now: string) {
 					inArray(grant.actorType, ["user", "tedi"]).inlineParams(),
 					laneRetryVersionMatches(
 						db,
-						jsonRead(db, grant.payload, ["workItemVersion"], "number"),
+						jsonRead(grant.payload, ["workItemVersion"], "number"),
 					),
 				),
 			),

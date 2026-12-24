@@ -1,12 +1,10 @@
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workInteractions, workItems } from "../../schema-pg/core";
 import { and, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { ownerOnlyAskClass } from "@tedix/api-contract/utils/human-only-ask";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workItems } from "../../schema/work-items";
-import { workInteractions } from "../../schema/work-interactions";
 import { checkPrerequisiteSubject } from "./run-block";
 import { buildBlockInteraction } from "./run-block-statements";
 import {
@@ -36,9 +34,9 @@ export async function reconcileUnassignedRunQuestions(
 		workItemId?: string;
 	} = {},
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const field = (name: string, kind: "text" | "number" = "text") =>
-		jsonRead(db, items.metadata, ["runBlock", name], kind);
+		jsonRead(items.metadata, ["runBlock", name], kind);
 	const pending = and(
 		eq(items.orgId, orgId),
 		workItemId ? eq(items.id, workItemId) : undefined,
@@ -92,7 +90,6 @@ export async function reconcileUnassignedRunQuestions(
 				`Waiting for the ${target.type === "user" ? "Work steward" : "verification delegate"} to review this blocker: ${handoff}`;
 			const id = crypto.randomUUID();
 			const updatedBlock = jsonWrite(
-				db,
 				items.metadata,
 				["runBlock", "interactionId"],
 				id,
@@ -101,12 +98,7 @@ export async function reconcileUnassignedRunQuestions(
 				db
 					.update(items)
 					.set({
-						metadata: jsonWrite(
-							db,
-							updatedBlock,
-							["runBlock", "detail"],
-							detail,
-						),
+						metadata: jsonWrite(updatedBlock, ["runBlock", "detail"], detail),
 					})
 					.where(
 						and(
@@ -163,10 +155,10 @@ export async function rerouteOwnerRunQuestions(
 		workItemId,
 	}: { deadlineMs?: number; workItemId?: string } = {},
 ) {
-	const items = coreTable(db, workItems);
-	const interactions = coreTable(db, workInteractions);
+	const items = workItems;
+	const interactions = workInteractions;
 	const field = (name: string, kind: "text" | "number" = "text") =>
-		jsonRead(db, items.metadata, ["runBlock", name], kind);
+		jsonRead(items.metadata, ["runBlock", name], kind);
 	let moved = 0;
 	for (let after = ""; Date.now() < deadlineMs;) {
 		const rows = await db
@@ -187,7 +179,6 @@ export async function rerouteOwnerRunQuestions(
 					"request_subject",
 				),
 				requestDisposition: sql<string | null>`${jsonRead(
-					db,
 					interactions.metadata,
 					["triage", "disposition"],
 				)}`.as("request_disposition"),
@@ -213,7 +204,7 @@ export async function rerouteOwnerRunQuestions(
 					eq(interactions.creatorType, "system"),
 					eq(interactions.targetType, "user"),
 					sql`${interactions.targetId} = ${items.accountableOwnerId}`,
-					sql`${jsonRead(db, interactions.metadata, ["source"])} = 'work-run-block'`,
+					sql`${jsonRead(interactions.metadata, ["source"])} = 'work-run-block'`,
 					sql`(${interactions.expiresAt} IS NULL OR ${interactions.expiresAt} > ${at})`,
 					gt(items.id, after),
 				),
@@ -268,8 +259,7 @@ export async function rerouteOwnerRunQuestions(
 					.update(items)
 					.set({
 						metadata: jsonWrite(
-							db,
-							jsonWrite(db, items.metadata, ["runBlock", "interactionId"], id),
+							jsonWrite(items.metadata, ["runBlock", "interactionId"], id),
 							["runBlock", "detail"],
 							route.detail,
 						),
@@ -328,7 +318,7 @@ export async function buildExpiredRunQuestionReview(
 		fence: SQL;
 	},
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const [item] = await db
 		.select({
 			orgId: items.orgId,
@@ -336,7 +326,7 @@ export async function buildExpiredRunQuestionReview(
 			accountableOwnerId: items.accountableOwnerId,
 			stewardType: items.stewardType,
 			stewardId: items.stewardId,
-			question: jsonRead(db, items.metadata, ["runBlock", "question"], "text"),
+			question: jsonRead(items.metadata, ["runBlock", "question"], "text"),
 		})
 		.from(items)
 		.where(and(eq(items.orgId, input.orgId), eq(items.id, input.workItemId)));
@@ -368,8 +358,8 @@ export async function buildExpiredRunQuestionReview(
 				eq(items.orgId, input.orgId),
 				eq(items.id, input.workItemId),
 				eq(items.disposition, "accepted"),
-				sql`${jsonRead(db, items.metadata, ["runBlock", "interactionId"])} = ${input.interactionId}
-				AND ${jsonRead(db, items.metadata, ["runBlock", "version"], "number")} = ${items.version}`,
+				sql`${jsonRead(items.metadata, ["runBlock", "interactionId"])} = ${input.interactionId}
+				AND ${jsonRead(items.metadata, ["runBlock", "version"], "number")} = ${items.version}`,
 				input.fence,
 			),
 		}),

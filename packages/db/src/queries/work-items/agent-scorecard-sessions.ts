@@ -1,8 +1,7 @@
+import { anyIds, jsonRead } from "../../core-store/pg-sql";
+import { workAgentSessions } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
-import { workAgentSessions as d1Sessions } from "../../schema/work-agent-sessions";
 import {
 	nullableNumber,
 	SCORECARD_READ_CHUNK,
@@ -26,29 +25,26 @@ export function buildScorecardSessionsQuery(
 	sessionKeys: string[],
 	workItemIds: string[],
 ) {
-	const sessions = coreTable(db, d1Sessions);
+	const sessions = workAgentSessions;
 	return db
 		.select({
 			sessionId: sessions.id,
 			workItemId: sessions.workItemId,
 			harness: sessions.harness,
 			sessionKey: sessions.sessionKey,
-			telemetryStartedAt: jsonRead(db, sessions.telemetry, ["startedAt"]),
-			model: jsonRead(db, sessions.telemetry, ["model"]),
+			telemetryStartedAt: jsonRead(sessions.telemetry, ["startedAt"]),
+			model: jsonRead(sessions.telemetry, ["model"]),
 			inputTokens: jsonRead(
-				db,
 				sessions.telemetry,
 				["usage", "input"],
 				"number",
 			).mapWith(nullableNumber),
 			outputTokens: jsonRead(
-				db,
 				sessions.telemetry,
 				["usage", "output"],
 				"number",
 			).mapWith(nullableNumber),
 			costUsd: jsonRead(
-				db,
 				sessions.telemetry,
 				["estimatedCostUsd"],
 				"number",
@@ -59,8 +55,8 @@ export function buildScorecardSessionsQuery(
 			and(
 				eq(sessions.organizationId, orgId),
 				sql`${sessions.harness} = ${harness}`,
-				anyIds(db, sessions.sessionKey, sessionKeys),
-				anyIds(db, sessions.workItemId, workItemIds),
+				anyIds(sessions.sessionKey, sessionKeys),
+				anyIds(sessions.workItemId, workItemIds),
 			),
 		);
 }

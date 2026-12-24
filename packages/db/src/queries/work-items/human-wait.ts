@@ -1,3 +1,10 @@
+import type { workItems as pgWorkItems } from "../../schema-pg/core";
+import { anyIds, jsonRead } from "../../core-store/pg-sql";
+import {
+	workInteractions,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	and,
 	eq,
@@ -10,23 +17,15 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workItemRelations,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 import { dependencyBlocks } from "./dependency-readiness";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 
 export function isReviewWork(db: object) {
-	const workItems = coreTable(db, d1WorkItems);
 	return sql<boolean>`(
 		${workItems.reviewOfWorkItemId} IS NOT NULL
-		OR COALESCE(${jsonRead(db, workItems.metadata, ["reviewStep"])}, '') IN ('check', 'fix')
+		OR COALESCE(${jsonRead(workItems.metadata, ["reviewStep"])}, '') IN ('check', 'fix')
 	)`;
 }
 
@@ -35,8 +34,7 @@ export function workHasUnresolvedHumanInteraction(
 	db: DbQueryClient,
 	now: string,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const request = alias(coreTable(db, d1WorkInteractions), "human_request");
+	const request = alias(workInteractions, "human_request");
 	return sql<boolean>`${exists(
 		db
 			.select({ one: sql`1` })
@@ -47,10 +45,10 @@ export function workHasUnresolvedHumanInteraction(
 
 function humanInteractionBlocksWork(
 	db: DbQueryClient,
-	workItems: typeof d1WorkItems,
+	workItems: typeof pgWorkItems,
 	request:
-		| typeof d1WorkInteractions
-		| ReturnType<typeof alias<typeof d1WorkInteractions, "human_request">>,
+		| typeof workInteractions
+		| ReturnType<typeof alias<typeof workInteractions, "human_request">>,
 	now: string,
 ) {
 	const source = sql`coalesce(${request.source}, '')`;
@@ -72,14 +70,11 @@ function humanInteractionBlocksWork(
 			and(
 				eq(
 					request.id,
-					jsonRead(db, workItems.metadata, ["runBlock", "interactionId"]),
+					jsonRead(workItems.metadata, ["runBlock", "interactionId"]),
 				),
+				eq(jsonRead(workItems.metadata, ["runBlock", "kind"]), sql`'person'`),
 				eq(
-					jsonRead(db, workItems.metadata, ["runBlock", "kind"]),
-					sql`'person'`,
-				),
-				eq(
-					jsonRead(db, workItems.metadata, ["runBlock", "version"], "number"),
+					jsonRead(workItems.metadata, ["runBlock", "version"], "number"),
 					workItems.version,
 				),
 			),
@@ -101,11 +96,10 @@ export async function listWorkBlockedByInteractions(
 	const blocked = new Map<string, Map<string, { id: string; title: string }>>();
 	if (!interactionIds.length) return blocked;
 
-	const request = coreTable(db, d1WorkInteractions);
-	const work = coreTable(db, d1WorkItems);
-	const edge = coreTable(db, workItemRelations);
+	const request = workInteractions;
+	const work = workItems;
+	const edge = workItemRelations;
 	const dependent = alias(work, "blocked_work");
-	const isPostgres = coreStore(db) === "postgres";
 	const rows = await db
 		.select({
 			interactionId: sql<string>`${request.id}`.as("interaction_id"),
@@ -118,14 +112,10 @@ export async function listWorkBlockedByInteractions(
 			),
 		})
 		// Seek by inbox request and source Work. SQLite otherwise favors the broader org indexes.
-		.from(
-			isPostgres
-				? request
-				: sql`${request} INDEXED BY uniq_work_interactions_org_id`,
-		)
+		.from(request)
 		.innerJoin(work, humanInteractionBlocksWork(db, work, request, now))
 		.leftJoin(
-			isPostgres ? edge : sql`${edge} INDEXED BY uniq_work_item_relation`,
+			edge,
 			and(
 				eq(edge.orgId, work.orgId),
 				eq(edge.fromWorkItemId, work.id),
@@ -150,9 +140,7 @@ export async function listWorkBlockedByInteractions(
 				eq(dependent.disposition, "accepted"),
 			),
 		)
-		.where(
-			and(eq(request.orgId, orgId), anyIds(db, request.id, interactionIds)),
-		)
+		.where(and(eq(request.orgId, orgId), anyIds(request.id, interactionIds)))
 		.orderBy(dependent.title, dependent.id);
 	for (const row of rows) {
 		let items = blocked.get(row.interactionId);

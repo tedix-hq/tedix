@@ -1,10 +1,9 @@
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead } from "../../core-store/dialect";
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workEvents, workItems } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents } from "../../schema/work-events";
 import type {
 	WorkItemAccountabilityPrincipalType,
 	WorkItemClass,
@@ -12,11 +11,7 @@ import type {
 	WorkItemPriority,
 	WorkItemRiskLevel,
 } from "../../schema/work-item-enums";
-import {
-	type WorkItem,
-	workItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
 import {
 	defaultWorkReviewPolicy,
@@ -94,8 +89,8 @@ export async function createWorkItem(
 	db: DbQueryClient,
 	params: CreateWorkItemParams,
 ): Promise<WorkItem> {
-	const storeWorkEvents = coreTable(db, workEvents);
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkEvents = workEvents;
+	const storeWorkItems = workItems;
 	const stewardship = await resolveWorkItemSteward(db, params);
 	const metadata = params.metadata;
 	if (
@@ -112,7 +107,7 @@ export async function createWorkItem(
 				orgId: params.orgId,
 				scope: and(
 					shipStepScope(db, repository),
-					sql`${jsonRead(db, storeWorkItems.metadata, ["failedJob"])} = ${metadata.failedJob}`,
+					sql`${jsonRead(storeWorkItems.metadata, ["failedJob"])} = ${metadata.failedJob}`,
 				),
 				sha: metadata.productSha,
 				runUrl: metadata.runUrl,
@@ -153,7 +148,7 @@ export async function createWorkItem(
 		.onConflictDoNothing({
 			target: [storeWorkItems.orgId, storeWorkItems.sourceIntentId],
 		})
-		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
+		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
 	const rows = createdBy
 		? (
 				await db.batch([
@@ -171,7 +166,7 @@ export async function createWorkItem(
 								actorSessionId: sql<string | null>`${
 									createdBy.sessionId ?? null
 								}`.as("actor_session_id"),
-								payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+								payload: sql<Record<string, JsonValue>>`${jsonParameter({
 									workItemVersion: 1,
 									priority: { from: null, to: params.priority ?? "normal" },
 									// Work created with an executor is also `work.item.assigned`.
@@ -217,7 +212,7 @@ export async function getGoalLoopWorkItemSnapshot(
 	outstandingCount: number;
 	outstandingIds: string[];
 }> {
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkItems = workItems;
 	const previewLimit = Math.max(
 		0,
 		Math.min(Math.trunc(params.outstandingPreviewLimit ?? 100), 500),

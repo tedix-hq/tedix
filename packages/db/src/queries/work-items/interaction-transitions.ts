@@ -1,14 +1,11 @@
+import { jsonWrite } from "../../core-store/pg-sql";
+import { tedis, workInteractions, workItems } from "../../schema-pg/core";
 /** Delegate, cancel or snooze an open Work interaction request without answering it. */
-import { coreTable } from "../../core-store/client";
-import { jsonWrite } from "../../core-store/dialect";
 import { interactionColumns } from "./interaction-store";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { tedis as d1Tedis } from "../../schema/tedis";
 import { WorkControlError, requireActivePrincipal } from "./factory-validation";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import {
@@ -32,8 +29,6 @@ export async function delegateWorkInteraction(
 		via?: "steward";
 	},
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const tedis = coreTable(db, d1Tedis);
 	if (p.actor.type !== "user")
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
@@ -127,8 +122,7 @@ export async function cancelWorkInteraction(
 		now: string;
 	},
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const ownerWork = alias(coreTable(db, d1WorkItems), "owner_work");
+	const ownerWork = alias(workItems, "owner_work");
 	await validateActor(db, p.orgId, p.actor);
 	const resolutionFence = crypto.randomUUID();
 	const isCreator = and(
@@ -229,7 +223,6 @@ export async function snoozeWorkInteraction(
 		now: string;
 	},
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	await validateActor(db, p.orgId, p.actor);
 	if (p.actor.type !== "user")
 		throw new WorkControlError(
@@ -245,7 +238,6 @@ export async function snoozeWorkInteraction(
 		.update(workInteractions)
 		.set({
 			metadata: jsonWrite(
-				db,
 				workInteractions.metadata,
 				["followThrough", "snoozedUntil"],
 				new Date(p.until).toISOString(),

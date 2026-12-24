@@ -1,11 +1,10 @@
+import { workInteractions } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkAttemptRepositoryLifecycle } from "@tedix/api-contract/schemas/work-attempts";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
 import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import type {
 	WorkAttempt,
 	WorkAttemptOutcome,
@@ -57,7 +56,6 @@ async function assertLaneWaitOnThisWork(
 		typeof result.interactionId !== "string"
 	)
 		return;
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const [request] = await db
 		.select({ workItemId: workInteractions.workItemId })
 		.from(workInteractions)

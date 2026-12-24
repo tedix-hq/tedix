@@ -1,8 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { WorkBudgetScope } from "../../schema/work-budget";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite as migrated } from "../../test/migrated-sqlite";
 import { createWorkItem } from "./work-item-create";
 import { acceptWorkItem } from "./work-item-accept";
@@ -501,89 +499,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		);
 		admitWithCapacity(approvalDb);
 		refusesStart(approvalDb, expiry, /approval expired/);
-	});
-
-	it("rejects forged changes during a review wake on D1", async () => {
-		const sqlite = migratedWithTedi();
-		sqlite.exec(
-			"UPDATE work_items SET disposition='accepted',accountable_owner_type='tedi',accountable_owner_id='tedi' WHERE id='work'",
-		);
-		sqlite.exec("UPDATE tedis SET status='active' WHERE id='tedi'");
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const ask = await createWorkInteraction(db, reviewWakeAsk);
-		const now = "2026-08-24T00:00:00.000Z";
-		await recordWorkInteractionReviewWake(db, ask, now, "owner-review-run");
-		for (const change of [
-			"target_id='other'",
-			"version=version+1",
-			"status='resolved'",
-			"prompt='changed'",
-		])
-			expectSqlAbort(
-				sqlite,
-				`UPDATE work_interactions SET ${change},metadata=json_set(metadata,'$.followThrough.reviewRunId','forged') WHERE id='human-ask'`,
-				/interaction/,
-			);
-		expectSqlAbort(
-			sqlite,
-			"UPDATE work_interactions SET metadata=json_set(metadata,'$.reason','changed','$.followThrough.reviewRunId','forged') WHERE id='human-ask'",
-			/interaction/,
-		);
-	});
-
-	it("guards owner follow-through on a human ask with migrated D1 triggers", async () => {
-		const sqlite = migratedWithTedi();
-		sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		await createWorkInteraction(db, {
-			id: "ask",
-			...tediQuestion,
-			subject: "Fictional review",
-			prompt: "Original question or update",
-			now: "2026-08-20T22:00:00.000Z",
-		});
-		const reviewed = await reviewWorkInteraction(db, {
-			orgId: "org",
-			interactionId: "ask",
-			expectedVersion: 1,
-			actor: tediActor,
-			action: "reask",
-			note: "The source still needs a date.",
-			now: "2026-08-24T08:00:00.000Z",
-		});
-		expect(reviewed.version).toBe(2);
-		expect(reviewed.prompt).toBe("Original question or update");
-		expectSqlAbort(
-			sqlite,
-			"UPDATE work_interactions SET creator_id='someone-else',metadata=json_set(metadata,'$.followThrough.note','forged') WHERE id='ask'",
-			/immutable/,
-		);
-		expectSqlAbort(
-			sqlite,
-			"UPDATE work_interactions SET status='resolved',version=3,resolved_at='2026-08-24T08:01:00.000Z',resolution_fence='forged',metadata=json_set(metadata,'$.followThrough.note','forged') WHERE id='ask'",
-			/maintenance transition/,
-		);
-		expectSqlAbort(
-			sqlite,
-			"UPDATE work_interactions SET metadata=json_set(metadata,'$.unrelated','forged') WHERE id='ask'",
-			/delegation/,
-		);
-	});
-
-	it("does not suppress D1 insert guards on interaction creation", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		await createWorkInteraction(db, projectUpdate);
-		sqlite.exec(
-			"CREATE TRIGGER reject_interaction BEFORE INSERT ON work_interactions BEGIN SELECT RAISE(ABORT,'insert rejected'); END",
-		);
-		await expect(
-			createWorkInteraction(db, { ...projectUpdate, id: "new-id" }),
-		).rejects.toThrow();
-		expect(
-			sqlite.prepare("SELECT id,org_id FROM work_interactions").all(),
-		).toEqual([{ id: "shared-id", org_id: "org" }]);
 	});
 });
 

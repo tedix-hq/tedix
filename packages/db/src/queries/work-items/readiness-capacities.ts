@@ -1,25 +1,19 @@
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	workApprovalDecisions,
+	workApprovalProposals,
+	workAttempts,
+	workBudgetEnvelopes,
+	workCaseItems,
+	workItemRelations,
+	workItems,
+	workResourceRequirements,
+} from "../../schema-pg/core";
 import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
-} from "../../schema/work-approvals";
-import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workResourceRequirements as d1WorkResourceRequirements,
-} from "../../schema/work-factory";
-import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItemRelations as d1WorkItemRelations,
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import {
 	decodeOrganizationApprovalPolicy,
@@ -89,17 +83,8 @@ export async function loadReadinessCapacities(
 	params: Omit<ReadinessParams, "workItemId"> & { workItemIds: string[] },
 ): Promise<(ReadinessCapacity | undefined)[]> {
 	const derivedAt = params.derivedAt ?? new Date().toISOString();
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
-	const workResourceRequirements = coreTable(db, d1WorkResourceRequirements);
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
 	// Postgres `enabled` is a real boolean; D1 stores it as 1/0.
-	const enabledPredicate =
-		coreStore(db) === "postgres" ? sql`e.enabled` : sql`e.enabled=1`;
+	const enabledPredicate = sql`e.enabled`;
 	const results: (ReadinessCapacity | undefined)[] = [];
 	for (const ids of chunkForBoundParams(params.workItemIds, 40)) {
 		const approvalRows = db.$with("readiness_approvals").as(
@@ -139,7 +124,7 @@ export async function loadReadinessCapacities(
 				.where(
 					and(
 						eq(workApprovalProposals.orgId, params.orgId),
-						anyIds(db, workApprovalProposals.workItemId, ids),
+						anyIds(workApprovalProposals.workItemId, ids),
 						eq(workApprovalProposals.action, WORK_ADMISSION_APPROVAL_ACTION),
 						eq(workApprovalProposals.status, "approved"),
 						sql`${workApprovalProposals.expiresAt}>${derivedAt}`,
@@ -149,22 +134,19 @@ export async function loadReadinessCapacities(
 		const historyRows = db
 			.$with("readiness_history")
 			.as(buildWorkDeferralHistoryStatement(db, params.orgId, ids));
-		const jsonObject =
-			coreStore(db) === "postgres" ? sql`jsonb_build_object` : sql`json_object`;
-		const jsonArray =
-			coreStore(db) === "postgres" ? sql`jsonb_agg` : sql`json_group_array`;
+		const jsonObject = sql`jsonb_build_object`;
+		const jsonArray = sql`jsonb_agg`;
 		const riskApprovals = buildWorkRiskApprovalsStatement(
 			db,
 			workItems,
 			derivedAt,
 		).as("readiness_risk_approvals");
 		// Postgres aggregates no rows to NULL, and Drizzle skips mapWith for NULL.
-		const emptyArray =
-			coreStore(db) === "postgres" ? sql`'[]'::jsonb` : sql`'[]'`;
+		const emptyArray = sql`'[]'::jsonb`;
 		const rows = await db
 			.with(approvalRows, historyRows)
 			.select({
-				...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+				...selectedStoredColumns(workItems, workItemStoredColumns),
 				approvalPolicyRows: selectOrganizationApprovalPolicyRows(
 					db,
 					params.orgId,
@@ -298,9 +280,7 @@ export async function loadReadinessCapacities(
 			})
 			.from(workItems)
 			// bound-params: 40 Work IDs plus fixed org, currency and time predicates.
-			.where(
-				and(eq(workItems.orgId, params.orgId), anyIds(db, workItems.id, ids)),
-			);
+			.where(and(eq(workItems.orgId, params.orgId), anyIds(workItems.id, ids)));
 		const facts = new Map(
 			rows.map(({ approvalPolicyRows, ...row }) => [
 				row.id,

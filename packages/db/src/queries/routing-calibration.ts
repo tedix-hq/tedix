@@ -21,7 +21,7 @@ import {
 	routingDecisions as d1RoutingDecisions,
 	type RoutingCalibrationAdjustmentRow,
 } from "../schema/routing-mode";
-import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../schema/work-attempts";
+import { workAttemptOutcomes } from "../schema-pg/core";
 import { workItems as d1WorkItems } from "../schema/work-items";
 import { outcomeFailureAttribution } from "./work-items/attempt-failure-attribution";
 
@@ -159,7 +159,7 @@ export async function listRoutingCalibrationAttempts(
 	db: DbQueryClient,
 	params: { organizationId: string; since: string; until: string },
 ) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const outcomes = workAttemptOutcomes;
 	return db
 		.select({
 			decisionId: sql<string>`${jsonRead(db, outcomes.metadata, ["routing", "decisionId"])}`,

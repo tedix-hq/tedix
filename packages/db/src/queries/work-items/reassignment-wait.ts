@@ -1,10 +1,8 @@
+import { booleanValue, jsonRead } from "../../core-store/pg-sql";
+import { workInteractions, workItems } from "../../schema-pg/core";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import { sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions } from "../../schema/work-interactions";
-import { workItems } from "../../schema/work-items";
 import { isReviewWork } from "./human-wait";
 import { isProposalDigest } from "./proposal-digests";
 
@@ -17,12 +15,12 @@ import { isProposalDigest } from "./proposal-digests";
  * session at its usage limit held ready ops Work on any-local the same way.
  */
 export function reassignmentWait(db: DbQueryClient, now: string) {
-	const item = coreTable(db, workItems);
-	const request = coreTable(db, workInteractions);
+	const item = workItems;
+	const request = workInteractions;
 	const capabilityReroute = sql`coalesce((
-		${jsonRead(db, item.metadata, ["runBlock", "version"], "number")} = ${item.version}
-		AND ${jsonRead(db, item.metadata, ["runBlock", "kind"])} = 'capability'
-		AND ${jsonRead(db, item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(db, true)}
+		${jsonRead(item.metadata, ["runBlock", "version"], "number")} = ${item.version}
+		AND ${jsonRead(item.metadata, ["runBlock", "kind"])} = 'capability'
+		AND ${jsonRead(item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(true)}
 	), false)`;
 	return sql<
 		string | null

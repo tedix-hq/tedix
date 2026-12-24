@@ -105,8 +105,7 @@ export async function ensureProvisionalPromotionApprovalRequest(
 		.onConflictDoNothing({ target: tediApprovalRequests.id })
 		.returning(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		);

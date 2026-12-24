@@ -101,8 +101,7 @@ export function buildCreateApprovalRequestStatement(
 		})
 		.returning(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		);
@@ -131,8 +130,7 @@ export async function ensurePaymentBudgetOverrideRequest(
 		.onConflictDoNothing({ target: tediApprovalRequests.id })
 		.returning(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		);
@@ -188,8 +186,7 @@ export async function ensureSkillDraftPromotionApprovalRequest(
 		.onConflictDoNothing({ target: tediApprovalRequests.id })
 		.returning(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		);

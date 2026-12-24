@@ -112,7 +112,7 @@ export async function overdueRepositoryObservations(
 			),
 		})
 		.where(sql`${workItems.id} IN (${candidates})`)
-		.returning(selectedStoredColumns(db, d1WorkItems, d1StoredColumns));
+		.returning(selectedStoredColumns(workItems, d1StoredColumns));
 }
 
 export async function finishRepositoryObserverEscalation(

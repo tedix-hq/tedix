@@ -1,10 +1,7 @@
+import { anyIds, jsonRead, jsonType } from "../../core-store/pg-sql";
+import { workAttempts, workEvents, workItems } from "../../schema-pg/core";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead, jsonType } from "../../core-store/dialect";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { cancelWorkItem } from "./work-item-cancel";
 import { WorkFactoryError } from "./factory-state";
 
@@ -53,8 +50,6 @@ export async function sweepStaleFailedDelegationWorkItems(
 		Date.parse(at) - STALE_FAILED_DELEGATION_AGE_MS,
 	).toISOString();
 	const limit = Math.min(Math.max(Math.trunc(options.limit ?? 100), 1), 100);
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const candidates = await db
 		.select({ id: workItems.id, orgId: workItems.orgId })
 		.from(workItems)
@@ -63,11 +58,11 @@ export async function sweepStaleFailedDelegationWorkItems(
 				options.scope
 					? and(
 							eq(workItems.orgId, options.scope.orgId),
-							anyIds(db, workItems.id, options.scope.ids),
+							anyIds(workItems.id, options.scope.ids),
 						)
 					: undefined,
 				eq(workItems.disposition, "accepted"),
-				sql`${jsonRead(db, workItems.provenance, ["source"])} = 'kernelRuntime.directDelegation'`,
+				sql`${jsonRead(workItems.provenance, ["source"])} = 'kernelRuntime.directDelegation'`,
 				sql`COALESCE(${workItems.updatedAt}, ${workItems.createdAt}) <= ${cutoff}`,
 				sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} active_attempt WHERE active_attempt.org_id = ${workItems.orgId} AND active_attempt.work_item_id = ${workItems.id} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying'))`,
 				sql`EXISTS (SELECT 1 FROM ${workAttempts} latest_attempt WHERE latest_attempt.org_id = ${workItems.orgId} AND latest_attempt.work_item_id = ${workItems.id} AND latest_attempt.runtime_state = 'failed' AND latest_attempt.finished_at <= ${cutoff} AND latest_attempt.attempt_number = (SELECT MAX(any_attempt.attempt_number) FROM ${workAttempts} any_attempt WHERE any_attempt.org_id = ${workItems.orgId} AND any_attempt.work_item_id = ${workItems.id}))`,
@@ -100,13 +95,10 @@ export async function sweepStaleFailedDelegationWorkItems(
 
 /** Open delegated children with no original task contract allocation and no active Attempt. */
 export function uncontractedChildWorkItem(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workEvents = coreTable(db, d1WorkEvents);
 	return and(
 		inArray(workItems.disposition, ["accepted", "proposed"]),
 		isNotNull(workItems.delegationRootId),
-		sql`NOT EXISTS (SELECT 1 FROM ${workEvents} allocation WHERE allocation.org_id=${workItems.orgId} AND allocation.work_item_id=${workItems.id} AND allocation.id=${workItems.id} AND ${jsonType(db, sql`allocation.payload`, ["taskContract"])}='object')`,
+		sql`NOT EXISTS (SELECT 1 FROM ${workEvents} allocation WHERE allocation.org_id=${workItems.orgId} AND allocation.work_item_id=${workItems.id} AND allocation.id=${workItems.id} AND ${jsonType(sql`allocation.payload`, ["taskContract"])}='object')`,
 		sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} active_attempt WHERE active_attempt.org_id=${workItems.orgId} AND active_attempt.work_item_id=${workItems.id} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying'))`,
 	);
 }
@@ -121,7 +113,6 @@ export async function sweepUncontractedChildWorkItems(
 	} = {},
 ): Promise<SweepStaleFailedDelegationsResult> {
 	const at = options.now ?? new Date().toISOString();
-	const workItems = coreTable(db, d1WorkItems);
 	const candidates = await db
 		.select({
 			id: workItems.id,
@@ -134,7 +125,7 @@ export async function sweepUncontractedChildWorkItems(
 				options.scope
 					? and(
 							eq(workItems.orgId, options.scope.orgId),
-							anyIds(db, workItems.id, options.scope.ids),
+							anyIds(workItems.id, options.scope.ids),
 						)
 					: undefined,
 				uncontractedChildWorkItem(db),

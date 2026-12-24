@@ -1,27 +1,23 @@
+import { anyIds, booleanValue, jsonRead } from "../../core-store/pg-sql";
+import {
+	workInteractionDeliveries,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 /**
  * Whether a user's answer reached the agent session that asked. A response is
  * undelivered while it has no delivery row with `delivered_at`; the asking
  * session's own user records delivery (and later acknowledgement) once each.
  */
 import { and, eq, gte, isNull, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	booleanValue,
-	coreStore,
-	jsonRead,
-} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workInteractionDeliveries as d1WorkInteractionDeliveries,
-	workInteractionResponses as d1WorkInteractionResponses,
-	workInteractions as d1WorkInteractions,
 	type WorkInteractionDeliveryVia,
 	type WorkInteractionTargetType,
 } from "../../schema/work-interactions";
 
 export type WorkInteractionDeliveryRow =
-	typeof d1WorkInteractionDeliveries.$inferSelect;
+	typeof workInteractionDeliveries.$inferSelect;
 
 interface DeliveryActor {
 	type: WorkInteractionTargetType;
@@ -30,7 +26,6 @@ interface DeliveryActor {
 
 /** The caller asked the question or was asked it. */
 function callerOwns(db: DbQueryClient, actor: DeliveryActor) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return or(
 		and(
 			eq(workInteractions.creatorType, actor.type),
@@ -65,12 +60,9 @@ export async function listUndeliveredWorkInteractionResponses(
 	db: DbQueryClient,
 	p: ListUndeliveredWorkInteractionResponsesParams,
 ) {
-	const workInteractionDeliveries = coreTable(db, d1WorkInteractionDeliveries);
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const sessionOf = sql<
 		string | null
-	>`coalesce(${jsonRead(db, workInteractions.metadata, ["sessionId"])}, ${workInteractions.creatorExternalSessionKey})`;
+	>`coalesce(${jsonRead(workInteractions.metadata, ["sessionId"])}, ${workInteractions.creatorExternalSessionKey})`;
 	return db
 		.select({
 			responseId: workInteractionResponses.id,
@@ -83,9 +75,7 @@ export async function listUndeliveredWorkInteractionResponses(
 			sessionId: sessionOf.as("delivery_session_id"),
 			host: sql<
 				string | null
-			>`${jsonRead(db, workInteractions.metadata, ["host"])}`.as(
-				"delivery_host",
-			),
+			>`${jsonRead(workInteractions.metadata, ["host"])}`.as("delivery_host"),
 		})
 		.from(workInteractionResponses)
 		.innerJoin(
@@ -109,7 +99,7 @@ export async function listUndeliveredWorkInteractionResponses(
 					? eq(workInteractionResponses.interactionId, p.interactionId)
 					: undefined,
 				callerOwns(db, p.actor),
-				sql`(${workInteractionResponses.resolvesRequest}=${booleanValue(db, true)} OR ${jsonRead(db, workInteractionResponses.metadata, ["corrects"])} IS NOT NULL OR ${jsonRead(db, workInteractionResponses.metadata, ["cardAction"])}='ask_changes')`,
+				sql`(${workInteractionResponses.resolvesRequest}=${booleanValue(true)} OR ${jsonRead(workInteractionResponses.metadata, ["corrects"])} IS NOT NULL OR ${jsonRead(workInteractionResponses.metadata, ["cardAction"])}='ask_changes')`,
 				eq(workInteractionResponses.responderType, "user"),
 				eq(workInteractionResponses.responderId, workInteractions.targetId),
 				isNull(workInteractionDeliveries.deliveredAt),
@@ -117,10 +107,10 @@ export async function listUndeliveredWorkInteractionResponses(
 				sql`${sessionOf} IS NOT NULL`,
 				p.sessionId ? sql`${sessionOf}=${p.sessionId}` : undefined,
 				p.host
-					? sql`${jsonRead(db, workInteractions.metadata, ["host"])}=${p.host}`
+					? sql`${jsonRead(workInteractions.metadata, ["host"])}=${p.host}`
 					: undefined,
-				sql`NOT (COALESCE(${jsonRead(db, workInteractionResponses.metadata, ["source"])},'')='user-reply' AND ${jsonRead(db, workInteractionResponses.metadata, ["sessionId"])} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${sessionOf})`,
-				sql`COALESCE(${jsonRead(db, workInteractionResponses.metadata, ["delivery"])},'')<>'none'`,
+				sql`NOT (COALESCE(${jsonRead(workInteractionResponses.metadata, ["source"])},'')='user-reply' AND ${jsonRead(workInteractionResponses.metadata, ["sessionId"])} ${sql`IS NOT DISTINCT FROM`} ${sessionOf})`,
+				sql`COALESCE(${jsonRead(workInteractionResponses.metadata, ["delivery"])},'')<>'none'`,
 			),
 		)
 		.orderBy(workInteractionResponses.respondedAt, workInteractionResponses.id)
@@ -149,9 +139,6 @@ export async function recordWorkInteractionDeliveries(
 	db: DbQueryClient,
 	p: RecordWorkInteractionDeliveriesParams,
 ): Promise<WorkInteractionDeliveryRow[]> {
-	const workInteractionDeliveries = coreTable(db, d1WorkInteractionDeliveries);
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const ids = [...new Set(p.responseIds)].slice(0, 50);
 	if (!ids.length) return [];
 	const acknowledgedAt = p.acknowledged ? p.now : null;
@@ -189,7 +176,7 @@ export async function recordWorkInteractionDeliveries(
 				.where(
 					and(
 						eq(workInteractionResponses.orgId, p.orgId),
-						anyIds(db, workInteractionResponses.id, ids),
+						anyIds(workInteractionResponses.id, ids),
 						callerOwns(db, p.actor),
 					),
 				),
@@ -216,7 +203,6 @@ export async function listWorkInteractionDeliveries(
 	db: DbQueryClient,
 	p: { orgId: string; interactionId: string },
 ): Promise<WorkInteractionDeliveryRow[]> {
-	const workInteractionDeliveries = coreTable(db, d1WorkInteractionDeliveries);
 	return db
 		.select()
 		.from(workInteractionDeliveries)

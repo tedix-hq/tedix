@@ -1,7 +1,16 @@
-import { coreTable } from "../../core-store/client";
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	organizations,
+	workAdmissions,
+	workAttempts,
+	workCaseItems,
+	workEvents,
+	workItemRelations,
+	workItems,
+	workResourceRequirements,
+} from "../../schema-pg/core";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import { and, eq, sql } from "drizzle-orm";
 import { getAdmittedTaskContract } from "./task-contract";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
@@ -12,20 +21,7 @@ import {
 import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import {
-	workItemRelations,
-	workItems,
-	workItemStoredColumns,
-	type WorkItem,
-} from "../../schema/work-items";
-import {
-	workAdmissions,
-	workResourceRequirements,
-} from "../../schema/work-factory";
-import { workCaseItems } from "../../schema/work-cases";
-import { organizations } from "../../schema/organizations";
+import { workItemStoredColumns, type WorkItem } from "../../schema/work-items";
 import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
 import { workAssignmentPayload } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { selectedStoredColumns, type WorkActor } from "./factory-state";
@@ -54,14 +50,14 @@ export async function createChildWorkItem(
 		now: string;
 	},
 ): Promise<WorkItem | null> {
-	const storeWorkAttempts = coreTable(db, workAttempts);
-	const storeWorkAdmissions = coreTable(db, workAdmissions);
-	const storeOrganizations = coreTable(db, organizations);
-	const storeWorkItems = coreTable(db, workItems);
-	const storeWorkResourceRequirements = coreTable(db, workResourceRequirements);
-	const storeWorkCaseItems = coreTable(db, workCaseItems);
-	const storeWorkItemRelations = coreTable(db, workItemRelations);
-	const storeWorkEvents = coreTable(db, workEvents);
+	const storeWorkAttempts = workAttempts;
+	const storeWorkAdmissions = workAdmissions;
+	const storeOrganizations = organizations;
+	const storeWorkItems = workItems;
+	const storeWorkResourceRequirements = workResourceRequirements;
+	const storeWorkCaseItems = workCaseItems;
+	const storeWorkItemRelations = workItemRelations;
+	const storeWorkEvents = workEvents;
 
 	if (p.actor.type !== "external_agent" && p.actor.type !== "tedi") return null;
 	const parent = p.parent;
@@ -204,14 +200,11 @@ export async function createChildWorkItem(
 			),
 		);
 	// PostgreSQL must serialize descendant allocations before the next statement reads their totals.
-	const rootLock =
-		coreStore(db) === "postgres"
-			? (
-					rootQuery as typeof rootQuery & {
-						for(strength: "update"): typeof rootQuery;
-					}
-				).for("update")
-			: rootQuery;
+	const rootLock = (
+		rootQuery as typeof rootQuery & {
+			for(strength: "update"): typeof rootQuery;
+		}
+	).for("update");
 	const [, rows] = await db
 		.batch([
 			rootLock,
@@ -224,8 +217,8 @@ export async function createChildWorkItem(
 					title: sql`CASE WHEN EXISTS (SELECT 1 FROM work_attempts a JOIN work_items p ON p.id=a.work_item_id AND p.org_id=a.org_id JOIN work_admissions grant_receipt ON grant_receipt.id=a.admission_id AND grant_receipt.admission_spec_revision=p.admission_spec_revision
 				WHERE a.id=${attempt.id} AND a.expires_at>${p.now} AND a.runtime_state='running' AND p.version=${parent.version} AND p.disposition='accepted')
 				AND (SELECT count(*) FROM work_items WHERE ${workTreeContains(parent.orgId, root.id, sql`id`)}) <= ${maxDescendants}
-				AND (SELECT coalesce(sum(${jsonRead(db, sql`allocation.payload`, ["taskContract", "budget", "maxTokens"], "number")}),0) FROM work_events allocation JOIN work_items child ON child.id=allocation.id AND child.org_id=allocation.org_id WHERE child.org_id=${parent.orgId} AND child.parent_work_item_id=${parent.id}) + ${childContract.budget.maxTokens} <= ${parentContract.budget.maxTokens}
-				AND (SELECT coalesce(sum(${jsonRead(db, sql`allocation.payload`, ["taskContract", "budget", "maxCostUsd"], "number")}),0) FROM work_events allocation JOIN work_items child ON child.id=allocation.id AND child.org_id=allocation.org_id WHERE child.org_id=${parent.orgId} AND child.parent_work_item_id=${parent.id}) + ${childContract.budget.maxCostUsd} <= ${parentContract.budget.maxCostUsd}
+				AND (SELECT coalesce(sum(${jsonRead(sql`allocation.payload`, ["taskContract", "budget", "maxTokens"], "number")}),0) FROM work_events allocation JOIN work_items child ON child.id=allocation.id AND child.org_id=allocation.org_id WHERE child.org_id=${parent.orgId} AND child.parent_work_item_id=${parent.id}) + ${childContract.budget.maxTokens} <= ${parentContract.budget.maxTokens}
+				AND (SELECT coalesce(sum(${jsonRead(sql`allocation.payload`, ["taskContract", "budget", "maxCostUsd"], "number")}),0) FROM work_events allocation JOIN work_items child ON child.id=allocation.id AND child.org_id=allocation.org_id WHERE child.org_id=${parent.orgId} AND child.parent_work_item_id=${parent.id}) + ${childContract.budget.maxCostUsd} <= ${parentContract.budget.maxCostUsd}
 				THEN ${input.title} ELSE NULL END`,
 					description: input.description,
 					workKind: input.workKind,
@@ -270,7 +263,7 @@ export async function createChildWorkItem(
 					sourceIntentId: input.sourceIntentId,
 					startAt: input.startAt,
 				})
-				.returning(selectedStoredColumns(db, workItems, workItemStoredColumns)),
+				.returning(selectedStoredColumns(workItems, workItemStoredColumns)),
 			db.insert(storeWorkResourceRequirements).select(
 				db
 					.select({
@@ -292,10 +285,7 @@ export async function createChildWorkItem(
 			db.insert(storeWorkCaseItems).select(
 				db
 					.select({
-						id: (coreStore(db) === "postgres"
-							? sql<string>`gen_random_uuid()::text`
-							: sql<string>`lower(hex(randomblob(16)))`
-						).as("id"),
+						id: sql<string>`gen_random_uuid()::text`.as("id"),
 						orgId: storeWorkCaseItems.orgId,
 						caseId: storeWorkCaseItems.caseId,
 						workItemId: sql<string>`${id}`.as("work_item_id"),

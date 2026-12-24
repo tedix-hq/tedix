@@ -1,3 +1,4 @@
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import type {
 	RepositoryCandidatePreparation,
 	RepositoryCandidatePublicationObservation,
@@ -6,7 +7,6 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
-import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkEvidence } from "../../schema/work-evidence";
 import type { WorkActorType } from "../../schema/work-item-enums";
@@ -145,7 +145,7 @@ export async function submitWorkItemEvidence(
 							version: sql<number>`1`.as("version"),
 							metadata: sql<
 								Record<string, JsonValue>
-							>`${jsonParameter(db, params.metadata ?? {})}`.as("metadata"),
+							>`${jsonParameter(params.metadata ?? {})}`.as("metadata"),
 						})
 						.from(workAttempts)
 						.where(
@@ -287,7 +287,7 @@ export async function recordRepositoryCandidatePublicationObservation(
 		eq(workAttempts.id, d.attemptId),
 		eq(workAttempts.orgId, d.organizationId),
 		eq(workAttempts.workItemId, d.workItemId),
-		sql`${jsonRead(db, workAttempts.metadata, ["repositoryCandidatePublication", "preparation", "preparationDigest"])}=${p.preparationDigest}`,
+		sql`${jsonRead(workAttempts.metadata, ["repositoryCandidatePublication", "preparation", "preparationDigest"])}=${p.preparationDigest}`,
 	);
 	const recordedPreparationExists = exists(
 		db
@@ -311,8 +311,8 @@ export async function recordRepositoryCandidatePublicationObservation(
 		eq(workEvidence.kind, "repository_candidate_publication"),
 		eq(workEvidence.submittedByType, "system"),
 		eq(workEvidence.submittedById, "repository-candidate-publication"),
-		sql`${jsonRead(db, workEvidence.metadata, ["originalAttemptId"])}=${d.attemptId}`,
-		sql`${jsonRead(db, workEvidence.metadata, ["preparationDigest"])}=${p.preparationDigest}`,
+		sql`${jsonRead(workEvidence.metadata, ["originalAttemptId"])}=${d.attemptId}`,
+		sql`${jsonRead(workEvidence.metadata, ["preparationDigest"])}=${p.preparationDigest}`,
 	);
 	// Normalize only this producer's legacy keys; immutable facts and their events remain intact.
 	await db
@@ -385,7 +385,7 @@ export async function recordRepositoryCandidatePublicationObservation(
 					version: sql<number>`1`.as("version"),
 					metadata: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(db, metadata)}`.as("metadata"),
+					>`${jsonParameter(metadata)}`.as("metadata"),
 				})
 				.from(workAttempts)
 				.where(recordedPreparation),
@@ -430,7 +430,7 @@ export async function getRepositoryCandidatePublicationEffect(
 	const { workEvidence } = evidenceTables(db);
 	const rows = await db
 		.select({
-			rank: sql<number>`max(CASE ${jsonRead(db, workEvidence.metadata, ["publication", "effect"])} WHEN 'acknowledged' THEN 2 WHEN 'observed' THEN 1 ELSE 0 END)`.as(
+			rank: sql<number>`max(CASE ${jsonRead(workEvidence.metadata, ["publication", "effect"])} WHEN 'acknowledged' THEN 2 WHEN 'observed' THEN 1 ELSE 0 END)`.as(
 				"rank",
 			),
 		})
@@ -442,8 +442,8 @@ export async function getRepositoryCandidatePublicationEffect(
 				eq(workEvidence.kind, "repository_candidate_publication"),
 				eq(workEvidence.submittedByType, "system"),
 				eq(workEvidence.submittedById, "repository-candidate-publication"),
-				sql`${jsonRead(db, workEvidence.metadata, ["preparationDigest"])}=${p.preparationDigest}`,
-				sql`${jsonRead(db, workEvidence.metadata, ["publication", "effect"])} IN ('acknowledged','observed')`,
+				sql`${jsonRead(workEvidence.metadata, ["preparationDigest"])}=${p.preparationDigest}`,
+				sql`${jsonRead(workEvidence.metadata, ["publication", "effect"])} IN ('acknowledged','observed')`,
 			),
 		);
 	return Number(rows[0]?.rank) === 2

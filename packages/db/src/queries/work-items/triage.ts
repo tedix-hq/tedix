@@ -1,3 +1,5 @@
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workItems } from "../../schema-pg/core";
 /**
  * Triage: a proposed Work Item is in triage, with or without a project. It
  * leaves by being accepted (`acceptWorkItem`), declined, marked a duplicate of
@@ -7,14 +9,8 @@
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { cancelWorkItem } from "./work-item-cancel";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import {
@@ -26,14 +22,11 @@ import {
 import { normalizeWorkItemRow } from "./normalization";
 
 function snoozedUntil(db: DbQueryClient) {
-	return jsonRead(db, coreTable(db, d1WorkItems).metadata, [
-		"triageSnoozedUntil",
-	]);
+	return jsonRead(workItems.metadata, ["triageSnoozedUntil"]);
 }
 
 /** Proposed work whose snooze, if any, has ended: what a triage queue shows. */
 export function inTriageQueue(db: DbQueryClient, now: string) {
-	const workItems = coreTable(db, d1WorkItems);
 	return and(
 		eq(workItems.disposition, "proposed"),
 		sql`(${snoozedUntil(db)} IS NULL OR ${snoozedUntil(db)} <= ${now})`,
@@ -144,13 +137,10 @@ export async function snoozeProposedWorkItem(
 	const until = untilMs === null ? null : new Date(untilMs).toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
 	const expectedVersion = params.expectedWorkItemVersion ?? prior.version;
-	const workItems = coreTable(db, d1WorkItems);
 	const metadata = (
 		until
-			? jsonWrite(db, workItems.metadata, ["triageSnoozedUntil"], until)
-			: coreStore(db) === "postgres"
-				? sql`coalesce(${workItems.metadata}, '{}'::jsonb) - 'triageSnoozedUntil'`
-				: sql`json_remove(coalesce(${workItems.metadata}, '{}'), '$.triageSnoozedUntil')`
+			? jsonWrite(workItems.metadata, ["triageSnoozedUntil"], until)
+			: sql`coalesce(${workItems.metadata}, '{}'::jsonb) - 'triageSnoozedUntil'`
 	) as ReturnType<typeof sql<Record<string, JsonValue>>>;
 	const update = db
 		.update(workItems)
@@ -167,7 +157,7 @@ export async function snoozeProposedWorkItem(
 				eq(workItems.disposition, "proposed"),
 			),
 		)
-		.returning(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns));
+		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
 	const event = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -206,7 +196,6 @@ interface TriageScope {
 }
 
 function triageScope(db: DbQueryClient, params: TriageScope) {
-	const workItems = coreTable(db, d1WorkItems);
 	return and(
 		eq(workItems.orgId, params.orgId),
 		params.excludeProjectId
@@ -232,7 +221,6 @@ export async function listTriageQueue(
 ): Promise<{ data: WorkItem[]; total: number }> {
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 50), 1), 100);
 	const offset = Math.max(Math.trunc(params.offset ?? 0), 0);
-	const workItems = coreTable(db, d1WorkItems);
 	const where = and(
 		triageScope(db, params),
 		params.projectId === null
@@ -241,7 +229,7 @@ export async function listTriageQueue(
 		inTriageQueue(db, params.now),
 	);
 	const rows = await db
-		.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
+		.select(selectedStoredColumns(workItems, workItemStoredColumns))
 		.from(workItems)
 		.where(where)
 		.orderBy(
@@ -273,7 +261,6 @@ export async function countTriageQueues(
 	queues: { projectId: string | null; count: number }[];
 	snoozed: number;
 }> {
-	const workItems = coreTable(db, d1WorkItems);
 	const scope = triageScope(db, params);
 	const queues = await db
 		.select({

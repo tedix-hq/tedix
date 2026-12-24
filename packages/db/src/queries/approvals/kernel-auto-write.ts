@@ -68,8 +68,7 @@ export async function admitKernelAutoWrite(
 			})
 			.returning(
 				selectedStoredColumns(
-					db,
-					d1TediApprovalRequests,
+					coreTable(db, d1TediApprovalRequests),
 					approvalRequestStoredColumns,
 				),
 			),

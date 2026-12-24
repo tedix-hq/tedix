@@ -1,13 +1,7 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import { workItems } from "../../schema-pg/core";
 import { and, eq, lt, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { alias as pgAlias, type PgTable } from "drizzle-orm/pg-core";
-import {
-	alias as sqliteAlias,
-	type SQLiteTable,
-} from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import type {
 	WorkFactoryProjectionCursor,
 	WorkRecoverySignal,
@@ -27,7 +21,6 @@ export function beforeCursor(
 }
 
 export function itemSummarySelection(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
 	return {
 		id: sql`${workItems.id}`.mapWith(workItems.id).as("factory_item_id"),
 		title: sql`${workItems.title}`
@@ -59,10 +52,9 @@ export function itemSummarySelection(db: DbQueryClient) {
 
 /** A runner's hold: a held dispatch state that carries its reason. */
 export function dispatchHoldReason(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
 	return sql<
 		string | null
-	>`CASE WHEN ${workItems.dispatchState} = 'held' THEN ${jsonRead(db, workItems.metadata, ["laneDispatch", "reason"])} END`;
+	>`CASE WHEN ${workItems.dispatchState} = 'held' THEN ${jsonRead(workItems.metadata, ["laneDispatch", "reason"])} END`;
 }
 
 export function recoveryPredicate(
@@ -82,14 +74,4 @@ export function recoveryPredicate(
 	return signal
 		? predicates[signal]
 		: sql`(${sql.join(Object.values(predicates), sql` OR `)})`;
-}
-
-export function projectionAlias<T extends SQLiteTable>(
-	db: DbQueryClient,
-	table: T,
-	name: string,
-): T {
-	return coreStore(db) === "d1"
-		? (sqliteAlias(table, name) as unknown as T)
-		: (pgAlias(table as unknown as PgTable, name) as unknown as T);
 }

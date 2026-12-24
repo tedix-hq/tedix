@@ -1,3 +1,4 @@
+import { pgTextArray } from "../../core-store/pg-sql";
 import { capApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import {
 	LaneExecutionPolicySchema,
@@ -6,7 +7,6 @@ import {
 } from "@tedix/api-contract/schemas/lane-execution";
 import { and, eq, ne, or, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { pgTextArray } from "../../core-store/dialect";
 import {
 	workBudgetEnvelopes,
 	workCaseItems,

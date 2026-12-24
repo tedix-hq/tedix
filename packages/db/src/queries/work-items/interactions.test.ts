@@ -782,35 +782,6 @@ describe("obsolete Work interactions", () => {
 	const openCto = (f: Fixture, states: ("open" | "expired")[]) =>
 		inboxIds(f.db, { targetType: "tedi", targetId: "cto", states });
 
-	it("counts D1 expirations from the receipt write batch", async () => {
-		const sqlite = createMigratedSqlite();
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(`
-			INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org');
-			INSERT INTO work_items (id,org_id,title,admission_spec_revision,created_at)
-			VALUES ('work','org','Work','test','2026-08-01T00:00:00.000Z');
-			INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status)
-			VALUES ('member-human','org','human','human','human@example.test','active');
-			INSERT INTO work_interactions
-				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at)
-			VALUES ('stale','org','work','question','Lunch date','Choose a day','system','tedix','user','human',
-				'2026-08-01T00:00:00.000Z','2026-08-02T00:00:00.000Z');
-		`);
-		const db = createDbClient(createD1Facade(sqlite));
-		expect(
-			await sweepObsoleteWorkInteractions(db, { now: NOW, limit: 100 }),
-		).toMatchObject({ expired: 0, dryRun: 1 });
-		expect(
-			await sweepObsoleteWorkInteractions(db, {
-				now: "2026-08-21T12:01:00.000Z",
-				limit: 100,
-			}),
-		).toMatchObject({ expired: 1, dryRun: 0 });
-		expect((await expiryReceipts(db))[0]?.metadata?.expiredIds).toEqual([
-			"stale",
-		]);
-	});
-
 	it.each(["open", "resolved", "cancelled", "expired"])(
 		"keeps a reminder only while its original ask is open: %s",
 		async (status) => {

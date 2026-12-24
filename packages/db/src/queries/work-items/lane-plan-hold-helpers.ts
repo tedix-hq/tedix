@@ -1,22 +1,21 @@
+import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import {
+	externalAgentSessions,
+	organizations,
+	workAgentSessions,
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { and, asc, eq, exists, gt, inArray, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { workAgentSessions as d1WorkAgentSessions } from "../../schema/work-agent-sessions";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 
 export function planHoldCandidates(db: DbQueryClient) {
-	const items = coreTable(db, d1WorkItems);
-	const reason = jsonRead(db, items.metadata, ["laneDispatch", "reason"]);
+	const items = workItems;
+	const reason = jsonRead(items.metadata, ["laneDispatch", "reason"]);
 	return and(
 		eq(items.disposition, "accepted"),
 		eq(items.dispatchState, "held"),
@@ -35,11 +34,11 @@ export function planHoldCandidates(db: DbQueryClient) {
  * key index.
  */
 export function coordinatorSessionLive(db: DbQueryClient, cutoff: string) {
-	const items = coreTable(db, d1WorkItems);
-	const session = jsonRead(db, items.metadata, ["agentSession"]);
-	const harness = jsonRead(db, items.metadata, ["agentHarness"]);
-	const agent = alias(coreTable(db, d1ExternalAgentSessions), "x");
-	const board = alias(coreTable(db, d1WorkAgentSessions), "b");
+	const items = workItems;
+	const session = jsonRead(items.metadata, ["agentSession"]);
+	const harness = jsonRead(items.metadata, ["agentHarness"]);
+	const agent = alias(externalAgentSessions, "x");
+	const board = alias(workAgentSessions, "b");
 	return sql`(${exists(
 		db
 			.select({ one: sql`1` })
@@ -86,10 +85,9 @@ export async function releasePlanHolds(
 	},
 	options?: { carryRetryHistory: true },
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const events = coreTable(db, d1WorkEvents);
-	const comments = coreTable(db, d1WorkItemComments);
-	const organizations = coreTable(db, d1Organizations);
+	const items = workItems;
+	const events = workEvents;
+	const comments = workItemComments;
 	const carryRetryHistory = options?.carryRetryHistory;
 	const rows = await db
 		.select({
@@ -97,7 +95,7 @@ export async function releasePlanHolds(
 			id: items.id,
 			version: items.version,
 			metadata: items.metadata,
-			coordinator: jsonRead(db, items.metadata, ["agentSession"]).as(
+			coordinator: jsonRead(items.metadata, ["agentSession"]).as(
 				"plan_coordinator",
 			),
 		})
@@ -141,7 +139,6 @@ export async function releasePlanHolds(
 				.map((key) => [key, plan[key]]),
 		);
 		const clearedPlan = jsonWrite(
-			db,
 			items.metadata,
 			["laneDispatch"],
 			Object.keys(kept).length ? kept : null,
@@ -154,7 +151,6 @@ export async function releasePlanHolds(
 					// The legacy hold bumped the Work version without changing the task.
 					metadata: carryRetryHistory
 						? jsonWrite(
-								db,
 								clearedPlan,
 								["retryHoldReleasedAtVersion"],
 								row.version,
@@ -182,7 +178,7 @@ export async function releasePlanHolds(
 						actorType: sql<string>`'system'`.as("actor_type"),
 						actorId: sql<string>`'tedix'`.as("actor_id"),
 						payload:
-							sql<string>`${jsonParameter(db, { reason: body, workItemVersion: row.version, ...(coordinator ? { coordinatorSession: coordinator } : {}) })}`.as(
+							sql<string>`${jsonParameter({ reason: body, workItemVersion: row.version, ...(coordinator ? { coordinatorSession: coordinator } : {}) })}`.as(
 								"payload",
 							),
 						occurredAt: sql<string>`${now}`.as("occurred_at"),

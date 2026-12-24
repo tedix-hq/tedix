@@ -1,8 +1,7 @@
+import { jsonParameter } from "../../core-store/pg-sql";
+import { workInteractions } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { auditWriteTable } from "../audit-delivery/tables";
 import { interactionAuditTime } from "./interaction-store";
 
@@ -18,7 +17,6 @@ export async function retireDecisionSourceCard(
 	},
 ) {
 	const auditEvents = auditWriteTable(db);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const fence = crypto.randomUUID();
 	const [retired] = await db.batch([
 		db
@@ -51,7 +49,7 @@ export async function retireDecisionSourceCard(
 					resourceType: sql<string>`'work_interaction'`.as("resource_type"),
 					resourceId: workInteractions.id,
 					metadata:
-						sql<string>`${jsonParameter(db, { reason: "decision_sources_changed", at: p.now })}`.as(
+						sql<string>`${jsonParameter({ reason: "decision_sources_changed", at: p.now })}`.as(
 							"metadata",
 						),
 					timestamp: sql<number>`${interactionAuditTime(db, p.now)}`.as(

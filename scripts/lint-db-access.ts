@@ -500,6 +500,32 @@ export function analyzeSqliteIndexHints(files: SourceFile[]): string[] {
 	return failures;
 }
 
+// ── Work lifecycle queries are native Postgres ──────────────────────────────
+
+/** Attempt steps also live in the D1 log partitions, so these two follow the handle. */
+const WORK_LOG_STORE_READERS = new Set([
+	"packages/db/src/queries/work-items/agent-run-activity.ts",
+	"packages/db/src/queries/work-items/attempt-step-archive.ts",
+]);
+const WORK_QUERY_RE =
+	/^packages\/db\/src\/queries\/(?:work-items\/|work-attention|work-agent-sessions)/;
+const DUAL_STORE_IMPORT_RE =
+	/from\s+["'](?:\.\.\/)+core-store\/(?:client|dialect)["']/;
+
+export function analyzeNativeWorkQueries(files: SourceFile[]): string[] {
+	return files
+		.filter(
+			(file) =>
+				WORK_QUERY_RE.test(file.path) &&
+				!WORK_LOG_STORE_READERS.has(file.path) &&
+				DUAL_STORE_IMPORT_RE.test(stripComments(file.text)),
+		)
+		.map(
+			(file) =>
+				`${file.path} imports a dual-store helper; Work lifecycle queries use @tedix/db/schema-pg/core and core-store/pg-sql.`,
+		);
+}
+
 function trackedFiles(
 	pathspecs: readonly string[],
 	include = (path: string) => Boolean(path),
@@ -553,6 +579,7 @@ if (import.meta.main) {
 	const architectureFailures = [
 		...analyzeDbArchitecture(dbFiles),
 		...analyzeSqliteIndexHints(sourceFiles),
+		...analyzeNativeWorkQueries(sourceFiles),
 	];
 	if (accessFailures.length > 0) {
 		console.error("database access policy check failed:");

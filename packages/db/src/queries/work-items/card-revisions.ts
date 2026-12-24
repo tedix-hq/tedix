@@ -1,19 +1,19 @@
+import { jsonParameter, jsonWrite } from "../../core-store/pg-sql";
+import {
+	learningInteractionEvents,
+	workInteractionCardPresentations,
+	workInteractionCardRevisions,
+	workInteractions,
+} from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter, jsonWrite } from "../../core-store/dialect";
 import type { DeckCurationState } from "@tedix/api-contract/schemas/deck-curation";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workInteractionCardRevisions as revisionsTable,
-	workInteractions as interactionsTable,
-	workInteractionCardPresentations as presentationsTable,
-} from "../../schema/work-interactions";
+import { type workInteractionCardRevisions as revisionsTable } from "../../schema/work-interactions";
 import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
-import { learningInteractionEvents as learningEventsTable } from "../../schema/learning-feedback";
 import type { WorkProposal } from "@tedix/api-contract/schemas/work-proposals";
 
 import * as reads from "./card-revision-reads";
@@ -69,7 +69,7 @@ export class CardRevisionSecretError extends Error {
 
 /** A JSON parameter, or SQL NULL; INSERT ... SELECT casts it to the target column. */
 function jsonOrNull(db: object, value: unknown): SQL {
-	return value == null ? sql`${null}` : jsonParameter(db, value);
+	return value == null ? sql`${null}` : jsonParameter(value);
 }
 
 /** The training pair commits in the same D1 batch as its immutable revision. */
@@ -78,18 +78,12 @@ export function buildCardRevisionLearningStatement(
 	orgId: string,
 	revisionId: string,
 ) {
-	const revisions = coreTable(db, revisionsTable);
-	const workInteractions = coreTable(db, interactionsTable);
-	const postgres = coreStore(db) === "postgres";
+	const revisions = workInteractionCardRevisions;
 	const before = sql`(SELECT body FROM work_interaction_card_revisions prior WHERE prior.org_id=${revisions.orgId} AND prior.request_id=${revisions.requestId} AND prior.revision=${revisions.revision}-1)`;
-	const keptHunkCount = postgres
-		? sql`CASE WHEN jsonb_typeof(${revisions.keptHunks})='array' THEN jsonb_array_length(${revisions.keptHunks}) ELSE 0 END`
-		: sql`coalesce(json_array_length(${revisions.keptHunks}),0)`;
-	const metadata = postgres
-		? sql`jsonb_build_object('schema','tedix.card-revision-pair.v1','answerSource','card-revision','decisionClass','card-copy','before',${before},'after',${revisions.body},'instruction',${revisions.instruction},'responseId',${revisions.responseId},'revision',${revisions.revision},'cause',${revisions.cause},'fromRevision',${revisions.revision}-1,'field',${revisions.field},'anchors',coalesce(${revisions.anchors},'[]'::jsonb),'summary',${revisions.summary},'keptHunks',coalesce(${revisions.keptHunks},'[]'::jsonb),'learningEventId',${revisions.learningEventId},'parentRevision',${revisions.parentRevision},'actorSessionId',${revisions.actorSessionId},'serverObserved',true)`
-		: sql`json_object('schema','tedix.card-revision-pair.v1','answerSource','card-revision','decisionClass','card-copy','before',${before},'after',${revisions.body},'instruction',${revisions.instruction},'responseId',${revisions.responseId},'revision',${revisions.revision},'cause',${revisions.cause},'fromRevision',${revisions.revision}-1,'field',${revisions.field},'anchors',json(coalesce(${revisions.anchors},'[]')),'summary',${revisions.summary},'keptHunks',json(coalesce(${revisions.keptHunks},'[]')),'learningEventId',${revisions.learningEventId},'parentRevision',${revisions.parentRevision},'actorSessionId',${revisions.actorSessionId},'serverObserved',json('true'))`;
+	const keptHunkCount = sql`CASE WHEN jsonb_typeof(${revisions.keptHunks})='array' THEN jsonb_array_length(${revisions.keptHunks}) ELSE 0 END`;
+	const metadata = sql`jsonb_build_object('schema','tedix.card-revision-pair.v1','answerSource','card-revision','decisionClass','card-copy','before',${before},'after',${revisions.body},'instruction',${revisions.instruction},'responseId',${revisions.responseId},'revision',${revisions.revision},'cause',${revisions.cause},'fromRevision',${revisions.revision}-1,'field',${revisions.field},'anchors',coalesce(${revisions.anchors},'[]'::jsonb),'summary',${revisions.summary},'keptHunks',coalesce(${revisions.keptHunks},'[]'::jsonb),'learningEventId',${revisions.learningEventId},'parentRevision',${revisions.parentRevision},'actorSessionId',${revisions.actorSessionId},'serverObserved',true)`;
 	return db
-		.insert(coreTable(db, learningEventsTable))
+		.insert(learningInteractionEvents)
 		.select(
 			db
 				.select({
@@ -186,9 +180,7 @@ export async function appendCardRevision(
 		])
 	)
 		throw new CardRevisionSecretError();
-	const revisions = coreTable(db, revisionsTable);
-	const workInteractions = coreTable(db, interactionsTable);
-	const workInteractionCardPresentations = coreTable(db, presentationsTable);
+	const revisions = workInteractionCardRevisions;
 	const id = crypto.randomUUID();
 	const learningEventId = p.cause === "initial" ? null : crypto.randomUUID();
 	const insert = db
@@ -269,7 +261,7 @@ export async function appendCardRevision(
 								),
 								requestVersion: workInteractions.version,
 								presentation:
-									sql<DecisionCardPresentation>`${jsonParameter(db, p.presentation)}`.as(
+									sql<DecisionCardPresentation>`${jsonParameter(p.presentation)}`.as(
 										"presentation",
 									),
 								updatedAt: sql<string>`${new Date().toISOString()}`.as(
@@ -322,7 +314,7 @@ export async function appendCardRevision(
 						...(p.curation ? [["curation", p.curation]] : []),
 					] as [string, unknown][]
 				).reduce<SQL>(
-					(document, [key, value]) => jsonWrite(db, document, [key], value),
+					(document, [key, value]) => jsonWrite(document, [key], value),
 					sql`${workInteractions.metadata}`,
 				),
 				version: sql`${workInteractions.version}+1`,

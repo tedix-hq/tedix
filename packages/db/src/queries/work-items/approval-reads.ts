@@ -1,14 +1,13 @@
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	workApprovalDecisions,
+	workApprovalProposals,
+	workItems,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, getColumns, inArray, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
-	type WorkApprovalProposalStatus,
-} from "../../schema/work-approvals";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+import { type WorkApprovalProposalStatus } from "../../schema/work-approvals";
 import { chunkForBoundParams } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
 import {
@@ -38,8 +37,8 @@ export async function getLatestWorkApprovalPosition(
 
 // The ledger records decisions. Closing or revising Work does not create one.
 export function effectiveApprovalStatus(db: DbQueryClient, observedAt: string) {
-	const p = coreTable(db, d1WorkApprovalProposals);
-	const w = coreTable(db, d1WorkItems);
+	const p = workApprovalProposals;
+	const w = workItems;
 	return sql<WorkApprovalProposalStatus>`CASE
 		WHEN ${p.status} <> 'pending' THEN ${p.status}
 		WHEN ${p.expiresAt} <= ${observedAt} THEN 'expired'
@@ -70,8 +69,6 @@ export async function listPendingTediWorkApprovals(
 	input: { observedAt: string; limit?: number; dueIds?: string[] },
 ): Promise<PendingTediWorkApproval[]> {
 	const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workItems = coreTable(db, d1WorkItems);
 	return db
 		.select({
 			id: workApprovalProposals.id,
@@ -103,7 +100,7 @@ export async function listPendingTediWorkApprovals(
 			and(
 				// bound-params: internal selector from claimWorkDue, LIMIT 50.
 				input.dueIds
-					? anyIds(db, workApprovalProposals.id, input.dueIds)
+					? anyIds(workApprovalProposals.id, input.dueIds)
 					: undefined,
 				eq(workApprovalProposals.status, "pending"),
 				eq(workApprovalProposals.approverType, "tedi"),
@@ -120,7 +117,6 @@ export async function getWorkApprovalProposal(
 	db: DbQueryClient,
 	p: { orgId: string; proposalId: string },
 ) {
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	return (
 		(
 			await db
@@ -144,8 +140,6 @@ export async function listTaskMemoryApprovals(
 	db: DbQueryClient,
 	p: { orgId: string; references: string[]; observedAt: string },
 ) {
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workItems = coreTable(db, d1WorkItems);
 	const columns = {
 		id: sql`${workApprovalProposals.id}`
 			.mapWith(workApprovalProposals.id)
@@ -192,7 +186,7 @@ export async function listTaskMemoryApprovals(
 				.where(
 					and(
 						eq(workApprovalProposals.orgId, p.orgId),
-						anyIds(db, workApprovalProposals.workItemId, ids),
+						anyIds(workApprovalProposals.workItemId, ids),
 					),
 				),
 		);
@@ -205,11 +199,7 @@ export async function listTaskMemoryApprovals(
 		// Production statistics otherwise choose a tenant-wide scan for 50 IDs.
 		const direct = await db
 			.select(columns)
-			.from(
-				coreStore(db) === "postgres"
-					? workApprovalProposals
-					: sql`${workApprovalProposals} INDEXED BY sqlite_autoindex_work_approval_proposals_1`,
-			)
+			.from(workApprovalProposals)
 			.innerJoin(
 				workItems,
 				and(
@@ -220,7 +210,7 @@ export async function listTaskMemoryApprovals(
 			.where(
 				and(
 					eq(workApprovalProposals.orgId, p.orgId),
-					anyIds(db, workApprovalProposals.id, ids),
+					anyIds(workApprovalProposals.id, ids),
 				),
 			);
 		result.push(
@@ -253,9 +243,6 @@ export async function listWorkApprovalInbox(
 		observedAt: string;
 	},
 ) {
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
-	const workItems = coreTable(db, d1WorkItems);
 	const asApprover = p.party
 		? and(
 				eq(workApprovalProposals.approverType, p.party.type),

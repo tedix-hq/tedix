@@ -1,13 +1,11 @@
+import { jsonRead, jsonType } from "../../core-store/pg-sql";
+import { workEvents, workItems } from "../../schema-pg/core";
 import { and, eq, gte, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import type {
 	WorkItemReviewPolicy,
 	WorkVerificationMethod,
 } from "@tedix/api-contract/schemas/work-item-verification";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
 
 type VerificationScope = { orgId: string; observedAt: string };
 
@@ -25,8 +23,8 @@ export function buildVerificationCompletionCohort(
 	db: DbQueryClient,
 	input: VerificationOutcomeSummaryParams | VerificationOutcomeItemParams,
 ) {
-	const items = coreTable(db, workItems);
-	const events = coreTable(db, workEvents);
+	const items = workItems;
+	const events = workEvents;
 	const { orgId, observedAt } = input;
 	const window = "since" in input ? input : undefined;
 	const workItemId = "workItemId" in input ? input.workItemId : undefined;
@@ -75,12 +73,10 @@ export function buildVerificationCompletionCohort(
 				),
 				observedCheckId: sql<
 					string | null
-				>`${jsonRead(db, payload, ["reviewWorkItemId"])}`.as(
-					"observed_check_id",
-				),
+				>`${jsonRead(payload, ["reviewWorkItemId"])}`.as("observed_check_id"),
 				completionCheckId: sql<
 					string | null
-				>`${jsonRead(db, payload, ["verification", "reviewWorkItemId"])}`.as(
+				>`${jsonRead(payload, ["verification", "reviewWorkItemId"])}`.as(
 					"completion_check_id",
 				),
 				completedAt:
@@ -98,17 +94,17 @@ export function buildVerificationCompletionCohort(
 					),
 				projectId: sql<
 					string | null
-				>`case when ${jsonType(db, payload, ["projectId"])} is not null
-				then ${jsonRead(db, payload, ["projectId"])} else ${items.projectId} end`.as(
+				>`case when ${jsonType(payload, ["projectId"])} is not null
+				then ${jsonRead(payload, ["projectId"])} else ${items.projectId} end`.as(
 					"cohort_project_id",
 				),
 				reviewPolicy:
-					sql<WorkItemReviewPolicy>`coalesce(${jsonRead(db, payload, ["reviewPolicy"])}, ${items.reviewPolicy})`.as(
+					sql<WorkItemReviewPolicy>`coalesce(${jsonRead(payload, ["reviewPolicy"])}, ${items.reviewPolicy})`.as(
 						"cohort_review_policy",
 					),
 				verificationMethod: sql<
 					WorkVerificationMethod | "unrecorded"
-				>`coalesce(${jsonRead(db, payload, ["verification", "method"])}, 'unrecorded')`.as(
+				>`coalesce(${jsonRead(payload, ["verification", "method"])}, 'unrecorded')`.as(
 					"verification_method",
 				),
 			})

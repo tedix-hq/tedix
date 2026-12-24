@@ -1,14 +1,13 @@
-import { and, asc, desc, eq, exists, gt, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead, jsonType } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { anyIds, jsonRead, jsonType } from "../../core-store/pg-sql";
 import {
-	workCaseItems as d1WorkCaseItems,
-	workCases as d1WorkCases,
-	type WorkCase,
-} from "../../schema/work-cases";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+	workAttempts,
+	workCaseItems,
+	workCases,
+	workItems,
+} from "../../schema-pg/core";
+import { and, asc, desc, eq, exists, gt, inArray, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
+import { type WorkCase } from "../../schema/work-cases";
 import { prefixedColumns } from "../../utils/select";
 import type { WorkActor } from "./factory-state";
 import {
@@ -34,8 +33,6 @@ export async function countWorkCaseItems(
 	>
 > {
 	if (!p.caseIds.length) return new Map();
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.select({
 			caseId: workCaseItems.caseId,
@@ -63,7 +60,7 @@ export async function countWorkCaseItems(
 		.where(
 			and(
 				eq(workCaseItems.orgId, p.orgId),
-				anyIds(db, workCaseItems.caseId, p.caseIds),
+				anyIds(workCaseItems.caseId, p.caseIds),
 			),
 		)
 		.groupBy(workCaseItems.caseId);
@@ -75,17 +72,17 @@ export async function summarizeWorkCaseRunCost(
 	db: DbQueryClient,
 	p: { orgId: string; caseId: string },
 ) {
-	const links = coreTable(db, d1WorkCaseItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const links = workCaseItems;
+	const attempts = workAttempts;
 	const metadata = attempts.metadata;
 	const estimate = (...path: string[]) => {
-		const value = jsonRead(db, metadata, path, "number");
-		return sql`CASE WHEN ${jsonType(db, metadata, path)} = 'number'
+		const value = jsonRead(metadata, path, "number");
+		return sql`CASE WHEN ${jsonType(metadata, path)} = 'number'
 			AND ${value} BETWEEN 0 AND ${Number.MAX_VALUE} THEN ${value} END`;
 	};
 	// Match the Work Item cost display, including legacy estimates and unknown zeroes.
 	const metricsCost = estimate("runnerMetrics", "estimatedCostUsd");
-	const basis = jsonRead(db, metadata, ["runnerMetrics", "costBasis"]);
+	const basis = jsonRead(metadata, ["runnerMetrics", "costBasis"]);
 	const cost = sql`coalesce(
 		CASE WHEN ${basis} = 'unknown' AND ${metricsCost} = 0 THEN NULL ELSE ${metricsCost} END,
 		${estimate("runnerTelemetry", "estimatedCostUsd")},
@@ -117,8 +114,6 @@ export async function listWorkCasesForWorkItem(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string },
 ): Promise<WorkCase[]> {
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
-	const workCases = coreTable(db, d1WorkCases);
 	const rows = await db
 		.select({
 			workCase: {
@@ -150,8 +145,8 @@ export function listWorkItemEpicMemberships(
 	orgId: string,
 	workItemIds: readonly string[],
 ) {
-	const links = coreTable(db, d1WorkCaseItems);
-	const epics = coreTable(db, d1WorkCases);
+	const links = workCaseItems;
+	const epics = workCases;
 	return db
 		.select({ workItemId: links.workItemId, id: epics.id, title: epics.title })
 		.from(links)
@@ -159,9 +154,7 @@ export function listWorkItemEpicMemberships(
 			epics,
 			and(eq(epics.id, links.caseId), eq(epics.orgId, links.orgId)),
 		)
-		.where(
-			and(eq(links.orgId, orgId), anyIds(db, links.workItemId, workItemIds)),
-		);
+		.where(and(eq(links.orgId, orgId), anyIds(links.workItemId, workItemIds)));
 }
 
 export async function linkWorkItemToCase(
@@ -175,7 +168,6 @@ export async function linkWorkItemToCase(
 		discoveredAt: string;
 	},
 ) {
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
 	await Promise.all([
 		requireWorkCase(db, p.orgId, p.caseId),
 		requireWorkItem(db, p.orgId, p.workItemId),
@@ -198,7 +190,6 @@ export async function detachWorkItemFromCase(
 		now: string;
 	},
 ) {
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
 	const [, item] = await Promise.all([
 		requireWorkCase(db, p.orgId, p.caseId),
 		requireWorkItem(db, p.orgId, p.workItemId),
@@ -221,7 +212,7 @@ export async function detachWorkItemFromCase(
 			"NOT_FOUND",
 			`Work Item ${p.workItemId} is not attached to epic ${p.caseId}`,
 		);
-	const storeWorkItems = coreTable(db, d1WorkItems);
+	const storeWorkItems = workItems;
 	const [, deleted] = await db.batch([
 		lifecycleEventInsert(db, {
 			orgId: p.orgId,
@@ -269,7 +260,6 @@ export async function listWorkCaseItems(
 	db: DbQueryClient,
 	p: { orgId: string; caseId: string; cursor?: string; limit?: number },
 ) {
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
 	const limit = Math.min(Math.max(1, Math.trunc(p.limit ?? 100)), 500);
 	const rows = await db
 		.select()

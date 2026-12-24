@@ -1,4 +1,10 @@
 import {
+	workAttempts,
+	workEvents,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
+import {
 	and,
 	eq,
 	exists,
@@ -9,15 +15,9 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { WorkControlError } from "./factory-validation";
 import {
 	laneFailureDecisionId,
@@ -51,11 +51,8 @@ export async function grantLaneAttempt(
 		now: string;
 	},
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const priorGrant = alias(workEvents, "e");
 	noteWorkItemChange(p.orgId, p.workItemId);
-	const workItems = coreTable(db, d1WorkItems);
 	// The unique event ID also deduplicates concurrent grants of the same retry.
 	const grantId = `lane-attempt-grant:${p.attemptId}`;
 	const insertGrant = db
@@ -74,13 +71,9 @@ export async function grantLaneAttempt(
 						"actor_session_id",
 					),
 					payload:
-						coreStore(db) === "postgres"
-							? sql<string>`jsonb_build_object('reason', ${p.reason}::text, 'workItemVersion', ${workItems.version})`.as(
-									"payload",
-								)
-							: sql<string>`json_object('reason', ${p.reason}, 'workItemVersion', ${workItems.version})`.as(
-									"payload",
-								),
+						sql<string>`jsonb_build_object('reason', ${p.reason}::text, 'workItemVersion', ${workItems.version})`.as(
+							"payload",
+						),
 					occurredAt: sql<string>`${p.now}`.as("occurred_at"),
 				})
 				.from(workAttempts)
@@ -143,7 +136,7 @@ export async function grantLaneAttempt(
 			attemptId: workEvents.attemptId,
 			occurredAt: workEvents.occurredAt,
 		});
-	const interactions = coreTable(db, d1WorkInteractions);
+	const interactions = workInteractions;
 	// Close the same decision whether the grant came from the card, Work page, or LEAD.
 	const [grants] = await db.batch([
 		insertGrant,

@@ -1,8 +1,8 @@
+import { containsText, jsonRead, jsonType } from "../../core-store/pg-sql";
+import { workAttempts } from "../../schema-pg/core";
 import { and, eq, getTableName, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { containsText, jsonRead, jsonType } from "../../core-store/dialect";
+
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { workAttemptOutcomes as outcomes } from "../../schema-pg/core";
 
 /**
@@ -37,17 +37,17 @@ const UNREADABLE_RESULTS = ["No final message"];
  */
 export function attemptFailureAttributionOf(
 	db: object,
-	attempts: typeof d1WorkAttempts,
+	attempts: typeof workAttempts,
 ): SQL<AttemptFailureAttribution> {
-	const read = (...path: string[]) => jsonRead(db, attempts.metadata, path);
+	const read = (...path: string[]) => jsonRead(attempts.metadata, path);
 	const source = read("failureSource");
 	const category = read("failureCategory");
 	const reason = read("failureReason");
 	const result = (text: string) =>
-		containsText(db, attempts.summary, `\n\nResult:\n${text}`);
+		containsText(attempts.summary, `\n\nResult:\n${text}`);
 	const any = (checks: SQL[]) => sql.join(checks, sql` or `);
 	return sql<AttemptFailureAttribution>`(case
-		when coalesce(${jsonRead(db, attempts.metadata, ["routing", "capacityRefused"], "boolean")} = true, false)
+		when coalesce(${jsonRead(attempts.metadata, ["routing", "capacityRefused"], "boolean")} = true, false)
 			or ${category} in ('credential_exchange', 'provider_quota', 'provider_setup')
 			or ${read("failureStep")} in ('preparation', 'attempt_limit') then 'dispatch'
 		when ${read("failureClass")} = 'environment'
@@ -59,7 +59,7 @@ export function attemptFailureAttributionOf(
 			or ${any(HARNESS_RESULTS.map(result))} then 'infrastructure'
 		when ${any(UNREADABLE_RESULTS.map(result))} then 'unknown'
 		when ${source} = 'agent'
-			and coalesce(${jsonType(db, attempts.metadata, ["usage"])}, 'null') = 'null' then 'unknown'
+			and coalesce(${jsonType(attempts.metadata, ["usage"])}, 'null') = 'null' then 'unknown'
 		when ${source} = 'agent' or ${attempts.outcome} = 'rejected' then 'model'
 		else 'unknown' end)`;
 }
@@ -72,7 +72,7 @@ export function attemptFailureAttributionOf(
 export function outcomeFailureAttribution(
 	db: DbQueryClient,
 ): SQL<AttemptFailureAttribution | null> {
-	const attempts = coreTable(db, d1WorkAttempts);
+	const attempts = workAttempts;
 	// Name the outer table: a bare "org_id" inside the subquery is its own.
 	const outer = (column: { name: string }) =>
 		sql`${sql.identifier(getTableName(outcomes))}.${sql.identifier(column.name)}`;

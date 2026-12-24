@@ -1,17 +1,13 @@
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workItemComments, workItems } from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import {
 	containsCardSecret,
 	CARD_SECRET_MESSAGE,
 } from "@tedix/api-contract/utils/card-secrets";
 import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { landedAndUnverified } from "./dependency-readiness";
@@ -27,7 +23,7 @@ import { settlementVerification } from "./review-verification";
 async function closableLandedWork(db: DbQueryClient, item: WorkItem) {
 	if (item.metadata?.reviewStep === "check") return false;
 	if (item.handedInAt && workReviewPolicy(item) === "approval") return false;
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	if (item.reviewWorkItemId) {
 		const [open] = await db
 			.select({ id: items.id })
@@ -37,7 +33,7 @@ async function closableLandedWork(db: DbQueryClient, item: WorkItem) {
 					eq(items.orgId, item.orgId),
 					eq(items.id, item.reviewWorkItemId),
 					eq(items.disposition, "accepted"),
-					sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+					sql`${jsonRead(items.metadata, ["reviewStep"])} = 'check'`,
 				),
 			)
 			.limit(1);
@@ -65,10 +61,10 @@ async function closeLandedWork(
 	note: string,
 	at: string,
 ): Promise<WorkItem> {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const completionId = crypto.randomUUID();
-	const after = sql`${jsonRead(db, items.metadata, ["reviewCompletionId"])} = ${completionId}`;
+	const after = sql`${jsonRead(items.metadata, ["reviewCompletionId"])} = ${completionId}`;
 	const target = and(eq(items.orgId, item.orgId), eq(items.id, item.id));
 	const [completed] = await db.batch([
 		db
@@ -81,7 +77,6 @@ async function closeLandedWork(
 				reviewWorkItemId: null,
 				reviewDueAt: null,
 				metadata: jsonWrite(
-					db,
 					items.metadata,
 					["reviewCompletionId"],
 					completionId,
@@ -191,10 +186,10 @@ export async function completeCheckedWork(
 		related.reviewOfWorkItemId === primary.id
 			? related
 			: undefined;
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const completionId = crypto.randomUUID();
-	const after = sql`${jsonRead(db, items.metadata, ["reviewCompletionId"])} = ${completionId}`;
+	const after = sql`${jsonRead(items.metadata, ["reviewCompletionId"])} = ${completionId}`;
 	const inOrg = (target: WorkItem) =>
 		and(eq(items.orgId, item.orgId), eq(items.id, target.id));
 	const cancelsFix = (target: WorkItem) =>
@@ -210,7 +205,6 @@ export async function completeCheckedWork(
 				reviewDueAt: null,
 				reviewWorkItemId: null,
 				metadata: jsonWrite(
-					db,
 					items.metadata,
 					["reviewCompletionId"],
 					completionId,

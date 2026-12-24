@@ -1,11 +1,9 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "../../test/test-postgres";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
@@ -301,49 +299,36 @@ it("reports disabled and missing pools by key when rejecting a specification", a
 	});
 });
 
-it("seeks the exact tool approval on D1", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
+it("finds the exact tool approval the Attempt waits on", async () => {
+	await setup();
 	const wait = { id: "approval", expiresAt: "2026-09-30T12:00:00.000Z" };
 	const attemptId = "fixture-attempt";
-	const approvalScope = { ...scope, workVersion: 1, now: NOW };
-	sqlite
-		.prepare(`INSERT INTO tedi_approval_requests
-		(id,tedi_id,org_id,action_type,description,payload,created_at,expires_at)
-		VALUES (?,'anchor',?,'mcp.tool_call','Exact call',?,?,?)`)
-		.run(
+	// The request is seeded directly: its Attempt and agent are not under test.
+	await engine.exec("SET session_replication_role = replica");
+	await engine.query(
+		`INSERT INTO tedi_approval_requests
+		(id,tedi_id,org_id,action_type,description,payload,created_at,expires_at,work_item_id)
+		VALUES ($1,'anchor',$2,'mcp.tool_call','Exact call',$3,$4,$5,$6)`,
+		[
 			wait.id,
 			ORG,
-			JSON.stringify({
+			{
 				workItemId: ITEM,
 				requestingWorkVersion: 1,
 				requestingAttemptId: attemptId,
 				requestingAgent: { principalId: "agent" },
-			}),
+			},
 			PAST,
 			wait.expiresAt,
-		);
-	const plans: string[] = [];
-	const approvalDb = createDbQueryClient(
-		createD1Facade(sqlite, {
-			onPrepare(query) {
-				if (!query.includes('from "tedi_approval_requests"')) return;
-				plans.push(
-					...sqlite
-						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-						.map((row) => String(row.detail)),
-				);
-			},
-		}),
+			ITEM,
+		],
 	);
 	expect(
-		await findWorkToolApprovalWait(approvalDb, {
-			...approvalScope,
-			attemptId: attemptId,
+		await findWorkToolApprovalWait(db, {
+			...scope,
+			workVersion: 1,
+			now: NOW,
+			attemptId,
 		}),
 	).toEqual(wait);
-	expect(plans.join("\n")).toContain(
-		"USING INDEX idx_approval_requests_org_action_work_status (org_id=? AND action_type=? AND work_item_id=?",
-	);
 });

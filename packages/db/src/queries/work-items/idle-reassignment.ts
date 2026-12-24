@@ -1,3 +1,10 @@
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import type { RunnerRoutingPick } from "@tedix/api-contract/schemas/runner-routing";
 import { and, eq, sql } from "drizzle-orm";
@@ -7,15 +14,7 @@ import {
 } from "@tedix/api-contract/utils/capability-match";
 import { reassignmentWait } from "./reassignment-wait";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
+import { workItemStoredColumns } from "../../schema/work-items";
 import {
 	getScopedWorkItem,
 	selectedStoredColumns,
@@ -60,10 +59,6 @@ export async function reassignIdleWork(
 		now?: string;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const item = await getScopedWorkItem(db, input.orgId, input.workItemId);
 	const now = input.now ?? new Date().toISOString();
 	const age = Date.parse(now) - Date.parse(input.unavailableSince);
@@ -181,11 +176,11 @@ export async function reassignIdleWork(
 					: ["failed", "expired"]
 				).map((outcome) => sql`${outcome}`),
 				sql`, `,
-			)}) AND ${jsonRead(db, workAttempts.metadata, ["dispatchVersion"], "number")} = ${item.version}
+			)}) AND ${jsonRead(workAttempts.metadata, ["dispatchVersion"], "number")} = ${item.version}
 				AND NOT (${workAttempts.outcome} = 'cancelled'
 					AND ${workItems.executorId} = 'any-local'
-					AND coalesce(${jsonRead(db, workItems.metadata, ["runBlock", "kind"])}, '') = 'capability'
-					AND coalesce(${jsonRead(db, workAttempts.metadata, ["laneResult", "blocked", "kind"])}, '') = 'capability'
+					AND coalesce(${jsonRead(workItems.metadata, ["runBlock", "kind"])}, '') = 'capability'
+					AND coalesce(${jsonRead(workAttempts.metadata, ["laneResult", "blocked", "kind"])}, '') = 'capability'
 				))))`,
 		sql`${laneAgentFailures(db)} < 3`,
 		sql`${reassignmentWait(db, now)} IS NULL`,
@@ -207,13 +202,10 @@ export async function reassignIdleWork(
 				executorId: input.executor,
 				updatedAt: now,
 				// Fence stale preparations without resetting revision-based failure holds.
-				admissionSpecRevision:
-					coreStore(db) === "postgres"
-						? sql`gen_random_uuid()::text`
-						: sql`lower(hex(randomblob(16)))`,
+				admissionSpecRevision: sql`gen_random_uuid()::text`,
 			})
 			.where(fence)
-			.returning(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns)),
+			.returning(selectedStoredColumns(workItems, workItemStoredColumns)),
 		// The `work.item.assigned` ledger row, written only with this receipt.
 		db.insert(workEvents).select(
 			db
@@ -226,7 +218,7 @@ export async function reassignIdleWork(
 					actorType: sql<"system">`'system'`.as("actor_type"),
 					actorId: sql<string>`'lane-dispatch'`.as("actor_id"),
 					actorSessionId: sql<null>`NULL`.as("actor_session_id"),
-					payload: sql<Record<string, never>>`${jsonParameter(db, {
+					payload: sql<Record<string, never>>`${jsonParameter({
 						...workAssignmentPayload(
 							{ type: "external_agent", id: input.executor },
 							{
@@ -243,7 +235,7 @@ export async function reassignIdleWork(
 					and(
 						eq(workItems.orgId, input.orgId),
 						eq(workItems.id, item.id),
-						sql`${jsonRead(db, workItems.metadata, ["idleReassignment", "id"])} = ${receiptId}`,
+						sql`${jsonRead(workItems.metadata, ["idleReassignment", "id"])} = ${receiptId}`,
 					),
 				),
 		),
@@ -264,7 +256,7 @@ export async function reassignIdleWork(
 					and(
 						eq(workItems.orgId, input.orgId),
 						eq(workItems.id, item.id),
-						sql`${jsonRead(db, workItems.metadata, ["idleReassignment", "id"])} = ${receiptId}`,
+						sql`${jsonRead(workItems.metadata, ["idleReassignment", "id"])} = ${receiptId}`,
 					),
 				),
 		),

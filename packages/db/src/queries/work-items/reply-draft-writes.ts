@@ -1,17 +1,18 @@
+import {
+	workInteractionDeliveries,
+	workInteractionReplyDrafts,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import {
 	type WorkInteractionDeliveryVia,
 	type WorkInteractionReplyDraft,
 	type WorkInteractionResponse,
 	type WorkInteractionTargetType,
-	workInteractionDeliveries as deliveriesTable,
-	workInteractionReplyDrafts as draftsTable,
-	workInteractionResponses as responsesTable,
-	workInteractions as interactionsTable,
 	workInteractionStoredColumns,
 } from "../../schema/work-interactions";
 import { recordPersistedCardResolutionEdges } from "../decision-graph-writers/card-resolution";
@@ -74,7 +75,7 @@ export async function insertReplyDraft(
 ): Promise<WorkInteractionReplyDraft> {
 	try {
 		const [row] = await db
-			.insert(coreTable(db, draftsTable))
+			.insert(workInteractionReplyDrafts)
 			.values({
 				id: p.id,
 				orgId: p.orgId,
@@ -128,17 +129,9 @@ export async function recordAutoReplyDelivery(
 	db: DbQueryClient,
 	p: RecordAutoReplyDeliveryParams,
 ): Promise<AutoReplyDeliveryResult> {
-	const workInteractions = coreTable(db, interactionsTable);
-	const workInteractionReplyDrafts = coreTable(db, draftsTable);
-	const workInteractionDeliveries = coreTable(db, deliveriesTable);
-	const workInteractionResponses = coreTable(db, responsesTable);
 	const [request] = await db
 		.select(
-			selectedStoredColumns(
-				db,
-				interactionsTable,
-				workInteractionStoredColumns,
-			),
+			selectedStoredColumns(workInteractions, workInteractionStoredColumns),
 		)
 		.from(workInteractions)
 		.where(

@@ -1,3 +1,12 @@
+import { alias } from "drizzle-orm/pg-core";
+import {
+	projects,
+	skillRuns,
+	tediObjectives,
+	tedis,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	and,
 	asc,
@@ -14,14 +23,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { skillRuns as d1SkillRuns } from "../../schema/cognitive";
-import { projects as d1Projects } from "../../schema/projects";
-import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	continuityPgTime,
 	continuityPgTimestamp,
@@ -29,7 +31,6 @@ import {
 import {
 	type ContinuityScopeSlice,
 	type ContinuitySliceParams,
-	stallAlias,
 } from "./stall-recovery";
 
 export function readContinuityScopeSlicePostgres(
@@ -46,12 +47,10 @@ export function readContinuityScopeSlicePostgres(
 		continuations,
 	}: ContinuitySliceParams & { continuations?: ContinuityScopeSlice[] },
 ): Promise<ContinuityScopeSlice[]> {
-	const projects = coreTable(db, d1Projects);
-	const objectives = coreTable(db, d1TediObjectives);
-	const work = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const runs = coreTable(db, d1SkillRuns);
-	const tedis = coreTable(db, d1Tedis);
+	const objectives = tediObjectives;
+	const work = workItems;
+	const attempts = workAttempts;
+	const runs = skillRuns;
 	const policy = (column: SQL) =>
 		sql<
 			string | null
@@ -429,8 +428,8 @@ export function readContinuityScopeSlicePostgres(
 			.from(activity)
 			.groupBy(activity.key),
 	);
-	const owner = stallAlias(db, tedis, "owner"),
-		coordinator = stallAlias(db, tedis, "coordinator");
+	const owner = alias(tedis, "owner"),
+		coordinator = alias(tedis, "coordinator");
 	return db
 		.with(
 			projectPage,

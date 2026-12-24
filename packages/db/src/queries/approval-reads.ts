@@ -107,8 +107,7 @@ export async function listApprovalRequests(
 	const data = await db
 		.select(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		)
@@ -148,8 +147,7 @@ export async function getApprovalRequestById(
 	const results = await db
 		.select(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		)
@@ -172,8 +170,7 @@ export async function getApprovalRequestsByIds(
 		return db
 			.select(
 				selectedStoredColumns(
-					db,
-					d1TediApprovalRequests,
+					coreTable(db, d1TediApprovalRequests),
 					approvalRequestStoredColumns,
 				),
 			)
@@ -218,8 +215,7 @@ export async function listPendingApprovalRequestsForHomeRun(
 	return db
 		.select(
 			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
+				coreTable(db, d1TediApprovalRequests),
 				approvalRequestStoredColumns,
 			),
 		)

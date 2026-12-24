@@ -1,13 +1,12 @@
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workItemComments } from "../../schema-pg/core";
 import {
 	DecisionEnvelopeSchema,
 	DecisionSourcesSchema,
 	type DecisionSource,
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workItemComments as d1WorkItemComments } from "../../schema/work-items";
 import { decisionRelevantWorkCommentFields } from "./decision-continuation";
 import type { DecisionSourcePrefetch } from "./decision-source-prefetch";
 import type { DecisionSourceRequest } from "./decision-source-request";
@@ -37,7 +36,6 @@ export async function prefetchChangedWorkComments(
 	requestSources: readonly DecisionSource[][],
 	prefetch: DecisionSourcePrefetch,
 ) {
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const pins = requests.flatMap((request, requestIndex) => {
 		const sources = requestSources[requestIndex]!;
 		return sources.flatMap((source) =>
@@ -62,31 +60,25 @@ export async function prefetchChangedWorkComments(
 		db
 			.selectDistinct({
 				requestIndex:
-					sql<number>`${jsonRead(db, sql`value`, ["requestIndex"], "number")}`.as(
+					sql<number>`${jsonRead(sql`value`, ["requestIndex"], "number")}`.as(
 						"request_index",
 					),
-				workId: sql<string>`${jsonRead(db, sql`value`, ["workId"])}`.as(
-					"work_id",
-				),
+				workId: sql<string>`${jsonRead(sql`value`, ["workId"])}`.as("work_id"),
 				commentCount:
-					sql<number>`${jsonRead(db, sql`value`, ["commentCount"], "number")}`.as(
+					sql<number>`${jsonRead(sql`value`, ["commentCount"], "number")}`.as(
 						"comment_count",
 					),
 				createdAt: sql<
 					string | null
-				>`${jsonRead(db, sql`value`, ["createdAt"])}`.as("created_at"),
+				>`${jsonRead(sql`value`, ["createdAt"])}`.as("created_at"),
 				creatorType: sql<
 					string | null
-				>`${jsonRead(db, sql`value`, ["creatorType"])}`.as("creator_type"),
+				>`${jsonRead(sql`value`, ["creatorType"])}`.as("creator_type"),
 				creatorId: sql<
 					string | null
-				>`${jsonRead(db, sql`value`, ["creatorId"])}`.as("creator_id"),
+				>`${jsonRead(sql`value`, ["creatorId"])}`.as("creator_id"),
 			})
-			.from(
-				coreStore(db) === "postgres"
-					? sql`jsonb_array_elements(${jsonParameter(db, pins)}) AS pins(value)`
-					: sql`json_each(${JSON.stringify(pins)})`,
-			),
+			.from(sql`jsonb_array_elements(${jsonParameter(pins)}) AS pins(value)`),
 	);
 	const relevant = decisionRelevantWorkCommentFields(db, {
 		createdAt: sql`${input.createdAt}`,
@@ -121,7 +113,7 @@ export async function prefetchChangedWorkComments(
 	const latestComment = db
 		.select({
 			latest:
-				sql<string>`${coreStore(db) === "postgres" ? sql`jsonb_build_object('through', ${workItemComments.createdAt}, 'note', substr(${workItemComments.body}, 1, 600))::text` : sql`json_object('through', ${workItemComments.createdAt}, 'note', substr(${workItemComments.body}, 1, 600))`}`.as(
+				sql<string>`${sql`jsonb_build_object('through', ${workItemComments.createdAt}, 'note', substr(${workItemComments.body}, 1, 600))::text`}`.as(
 					"latest",
 				),
 		})

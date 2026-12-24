@@ -1,8 +1,7 @@
+import { workCases } from "../../schema-pg/core";
 import { and, count, desc, eq, inArray, lt, or } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkCaseStage } from "../../schema/work-case-status";
-import { workCases as d1WorkCases } from "../../schema/work-cases";
 import { requireWorkCase, workCaseColumns } from "./factory-validation";
 
 export async function getWorkCase(
@@ -16,7 +15,7 @@ export async function getProjectWorkGroup(
 	db: DbQueryClient,
 	p: { orgId: string; projectId: string; epicId: string },
 ) {
-	const cases = coreTable(db, d1WorkCases);
+	const cases = workCases;
 	const [group] = await db
 		.select({ id: cases.id, title: cases.title, stage: cases.stage })
 		.from(cases)
@@ -41,7 +40,6 @@ export async function listWorkCases(
 		limit?: number;
 	},
 ) {
-	const workCases = coreTable(db, d1WorkCases);
 	const limit = Math.min(Math.max(1, Math.trunc(p.limit ?? 50)), 100);
 	const scope = and(
 		eq(workCases.orgId, p.orgId),

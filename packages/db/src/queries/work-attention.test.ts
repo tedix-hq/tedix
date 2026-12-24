@@ -9,7 +9,7 @@ import {
 } from "../schema/external-agent-identity";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { osGadgetExecutions } from "../schema/os-gadget-executions";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -186,21 +186,16 @@ it("seeks latest heartbeats per Work Item without scanning Attempt history", asy
 });
 
 it("bounds project activity to its own tenant and ranks red Ship work first", async () => {
-	const sqlite = seededAttemptSqlite();
-	const statements: string[] = [];
-	const db = createDbQueryClient(
-		createD1Facade(sqlite, {
-			onPrepare: (statement) => {
-				statements.push(statement);
-			},
-		}),
-	);
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	// Attempt history is seeded directly instead of replaying each admission.
+	await engine.exec("SET session_replication_role = replica");
 	const project = {
 		key: "DOCS",
 		name: "Documentation",
 		createdAt: "2026-11-20T00:00:00Z",
 	};
-	await db.insert(projects).values([
+	await db.insert(coreTable(db, projects)).values([
 		{ ...project, id: "project-example", orgId: "org-example" },
 		{ ...project, id: "foreign-project", orgId: "other-org" },
 	]);
@@ -210,7 +205,7 @@ it("bounds project activity to its own tenant and ranks red Ship work first", as
 	const since = at(-24 * hour);
 	const liveHeartbeat = at(-hour);
 	const item = { orgId: "org-example", admissionSpecRevision: "test" };
-	await db.insert(workItems).values([
+	await db.insert(coreTable(db, workItems)).values([
 		{
 			...item,
 			id: "item-example",
@@ -235,7 +230,7 @@ it("bounds project activity to its own tenant and ranks red Ship work first", as
 		executorId: "tedi-example",
 		startedAt: at(-36 * hour),
 	} as const;
-	await db.insert(workAttempts).values([
+	await db.insert(coreTable(db, workAttempts)).values([
 		{
 			...attempt,
 			id: "old",
@@ -270,7 +265,6 @@ it("bounds project activity to its own tenant and ranks red Ship work first", as
 	expect(await attentionProjectBriefs(db, "other-org")).toMatchObject([
 		{ id: "foreign-project" },
 	]);
-	statements.length = 0;
 	const { projects: rows, backlog } = await readAttentionSources(
 		db,
 		"org-example",
@@ -285,22 +279,6 @@ it("bounds project activity to its own tenant and ranks red Ship work first", as
 		},
 	]);
 	expect(backlog.map((row) => row.id)).toEqual(["old-red", "newer"]);
-	const query = statements.find((statement) =>
-		/\bfrom "work_attempts".*\bgroup by\b/i.test(statement),
-	);
-	assert(query, "Expected a grouped project activity read");
-	const params = Array.from(
-		{ length: (query.match(/\?/g) ?? []).length },
-		() => "org-example",
-	);
-	const plan = sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${query}`)
-		.all(...params)
-		.map((row) => String(row.detail))
-		.join(" | ");
-	// One range seek over the week's Attempts, never every org Attempt.
-	expect(plan).toContain("idx_work_attempt_org_started");
-	expect(plan).not.toMatch(/SCAN work_attempts\b/);
 });
 
 it("keeps factory links tenant-scoped and private-workspace names owner-only", async () => {

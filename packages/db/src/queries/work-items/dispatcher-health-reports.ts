@@ -1,9 +1,8 @@
+import { dispatcherHealthReports } from "../../schema-pg/core";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { noteWorkItemChange } from "../../core-store/work-change";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
-	dispatcherHealthReports as d1DispatcherHealthReports,
 	type DispatcherHealthReportRow,
 	type NewDispatcherHealthReportRow,
 } from "../../schema/dispatcher-health";
@@ -37,7 +36,6 @@ export async function upsertDispatcherHealthReport(
 	db: DbQueryClient,
 	params: UpsertDispatcherHealthReportParams,
 ): Promise<DispatcherHealthReportRow> {
-	const dispatcherHealthReports = coreTable(db, d1DispatcherHealthReports);
 	const sameLane = and(
 		eq(dispatcherHealthReports.orgId, params.orgId),
 		eq(dispatcherHealthReports.reporterId, params.reporterId),
@@ -95,7 +93,6 @@ export function listDispatcherHealthReports(
 	orgId: string,
 	reportedSince?: string,
 ): Promise<DispatcherHealthReportRow[]> {
-	const dispatcherHealthReports = coreTable(db, d1DispatcherHealthReports);
 	return db
 		.select()
 		.from(dispatcherHealthReports)

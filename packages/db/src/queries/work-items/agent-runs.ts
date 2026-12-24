@@ -1,3 +1,5 @@
+import { anyIds } from "../../core-store/pg-sql";
+import { workAdmissions, workAttempts, workItems } from "../../schema-pg/core";
 /**
  * The agent runs a tedi started from a chat: Work Items it stewards that are
  * assigned to an external agent and carry the conversation they came from.
@@ -7,21 +9,12 @@
 
 import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
 import type {
 	WorkAttemptMessageRow,
 	WorkAttemptStepRow,
 } from "../../schema/work-attempt-activity";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkAttempt } from "../../schema/work-attempts";
+import { type WorkItem } from "../../schema/work-items";
 import { readAgentRunActivity } from "./agent-run-activity";
 import { AGENT_RUN_SOURCE } from "./agent-run-sources";
 import { isWorkAttemptLive } from "./attempt-liveness";
@@ -126,9 +119,6 @@ export async function listAgentRuns(
 	const since = new Date(
 		Date.parse(at) - AGENT_RUN_LIST_WINDOW_DAYS * 86_400_000,
 	).toISOString();
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workAdmissions = coreTable(db, d1WorkAdmissions);
 	const candidates: AgentRunWorkItem[] = await db
 		.select({
 			id: workItems.id,
@@ -184,7 +174,6 @@ export async function listAgentRuns(
 					eq(workAttempts.orgId, params.orgId),
 					// bound-params: sliced to ID_CHUNK (50) Work Items per statement.
 					anyIds(
-						db,
 						workAttempts.workItemId,
 						candidates.slice(offset, offset + ID_CHUNK).map((item) => item.id),
 					),

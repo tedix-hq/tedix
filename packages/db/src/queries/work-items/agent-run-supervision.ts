@@ -1,15 +1,8 @@
+import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { tedis, workItems } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	jsonWrite,
-} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { AGENT_RUN_SOURCE } from "./agent-run-sources";
 
 export interface AgentRunSupervisor {
@@ -28,15 +21,9 @@ export async function listAgentRunSupervisors(
 	db: DbQueryClient,
 	params: { since: string; limit: number; dueIds?: string[] },
 ): Promise<AgentRunSupervisor[]> {
-	const workItems = coreTable(db, d1WorkItems);
-	const tedis = coreTable(db, d1Tedis);
 	return db
 		.select({
-			workItemIds: sql<string>`${
-				coreStore(db) === "postgres"
-					? sql`jsonb_agg(${workItems.id})::text`
-					: sql`json_group_array(${workItems.id})`
-			}`
+			workItemIds: sql<string>`${sql`jsonb_agg(${workItems.id})::text`}`
 				.mapWith((value: string) => JSON.parse(value) as string[])
 				.as("supervised_work_ids"),
 			orgId: workItems.orgId,
@@ -59,7 +46,7 @@ export async function listAgentRunSupervisors(
 				eq(workItems.metadataSource, AGENT_RUN_SOURCE),
 				gt(workItems.createdAt, params.since),
 				// bound-params: internal selector from claimWorkDue, LIMIT 50.
-				params.dueIds ? anyIds(db, workItems.id, params.dueIds) : undefined,
+				params.dueIds ? anyIds(workItems.id, params.dueIds) : undefined,
 				eq(workItems.executorType, "external_agent"),
 				eq(workItems.stewardType, "tedi"),
 				isNotNull(workItems.sourceSessionKey),
@@ -111,19 +98,18 @@ export async function recordAgentRunSupervisionRound(
 		state: AgentRunSupervisionState;
 	},
 ): Promise<boolean> {
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.update(workItems)
 		.set({
 			metadata: sql<
 				Record<string, JsonValue>
-			>`${jsonWrite(db, workItems.metadata, ["agentRunSupervision"], params.state)}`,
+			>`${jsonWrite(workItems.metadata, ["agentRunSupervision"], params.state)}`,
 		})
 		.where(
 			and(
 				eq(workItems.orgId, params.orgId),
 				eq(workItems.id, params.workItemId),
-				sql`COALESCE(${jsonRead(db, workItems.metadata, ["agentRunSupervision", "rounds"], "number")}, 0) = ${params.expectedRounds}`,
+				sql`COALESCE(${jsonRead(workItems.metadata, ["agentRunSupervision", "rounds"], "number")}, 0) = ${params.expectedRounds}`,
 			),
 		)
 		.returning({ id: workItems.id });
@@ -139,19 +125,18 @@ export async function claimAgentRunPersonUpdate(
 	db: DbQueryClient,
 	params: { orgId: string; workItemId: string; at: string; notBefore: string },
 ): Promise<boolean> {
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.update(workItems)
 		.set({
 			metadata: sql<
 				Record<string, JsonValue>
-			>`${jsonWrite(db, workItems.metadata, ["agentRunUpdateAt"], params.at)}`,
+			>`${jsonWrite(workItems.metadata, ["agentRunUpdateAt"], params.at)}`,
 		})
 		.where(
 			and(
 				eq(workItems.orgId, params.orgId),
 				eq(workItems.id, params.workItemId),
-				sql`COALESCE(${jsonRead(db, workItems.metadata, ["agentRunUpdateAt"])}, '') < ${params.notBefore}`,
+				sql`COALESCE(${jsonRead(workItems.metadata, ["agentRunUpdateAt"])}, '') < ${params.notBefore}`,
 			),
 		)
 		.returning({ id: workItems.id });

@@ -1,19 +1,8 @@
-import type { DatabaseSync } from "node:sqlite";
-import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-	vi,
-} from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
 	createMigratedPostgres,
 	createPostgresSessionStore,
 } from "../../test/test-postgres";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import {
 	listUnpricedExpiredAttempts,
@@ -24,79 +13,6 @@ const ORG = "org-1";
 const NOW = "2026-08-25T12:00:00.000Z";
 const PAST = "2026-08-25T11:00:00.000Z";
 const FUTURE = "2026-08-25T13:00:00.000Z";
-
-let sqlite: DatabaseSync;
-
-function seedAttempt(id: string, expiresAt: string) {
-	const workItemId = `work-${id}`;
-	sqlite
-		.prepare(
-			`INSERT OR IGNORE INTO work_items (id, org_id, title, created_at, disposition, admission_spec_revision)
-			 VALUES (?, ?, 'Work', ?, 'accepted', 'test')`,
-		)
-		.run(workItemId, ORG, PAST);
-	sqlite
-		.prepare(
-			`INSERT INTO work_attempts
-			 (id, admission_id, work_item_id, org_id, executor_type, executor_id, executor_session_id,
-			  external_session_key, runtime_state, outcome, attempt_number, started_at, heartbeat_at,
-			  expires_at, finished_at, metadata)
-			 VALUES (?, ?, ?, ?, 'external_agent', 'agent-1', 'session-1', 'key-1', 'running', null,
-			  1, ?, ?, ?, null, '{}')`,
-		)
-		.run(id, `admission-${id}`, workItemId, ORG, PAST, PAST, expiresAt);
-}
-
-function seedReservations(id: string, workItemId: string) {
-	sqlite
-		.prepare(
-			`INSERT INTO work_resource_reservations
-			 (id, org_id, admission_id, work_item_id, pool_id, pool_version, resource_key, quantity, state, reserved_at, expires_at)
-			 VALUES (?, ?, ?, ?, 'pool-1', 1, 'runner', 1, 'active', ?, ?)`,
-		)
-		.run(`resource-${id}`, ORG, `admission-${id}`, workItemId, PAST, NOW);
-	sqlite
-		.prepare(
-			`INSERT INTO work_budget_reservations
-			 (id, org_id, admission_id, work_item_id, envelope_id, envelope_version, amount_micros, state, reserved_at, expires_at)
-			 VALUES (?, ?, ?, ?, 'envelope-1', 1, 5000, 'active', ?, ?)`,
-		)
-		.run(`budget-${id}`, ORG, `admission-${id}`, workItemId, PAST, NOW);
-}
-
-function reservationStates(id: string) {
-	return {
-		resource: sqlite
-			.prepare(
-				"SELECT state, settled_at FROM work_resource_reservations WHERE id = ?",
-			)
-			.get(`resource-${id}`),
-		budget: sqlite
-			.prepare(
-				"SELECT state, consumed_micros, settled_at FROM work_budget_reservations WHERE id = ?",
-			)
-			.get(`budget-${id}`),
-	};
-}
-
-function attemptStates() {
-	return sqlite
-		.prepare(
-			"SELECT id, runtime_state, outcome, finished_at, version FROM work_attempts ORDER BY id",
-		)
-		.all();
-}
-
-function expiryEvents() {
-	return sqlite
-		.prepare(
-			`SELECT attempt_id, actor_type, actor_id,
-		        json_extract(payload, '$.reason') AS reason,
-		        json_extract(payload, '$.reapedBy') AS reaped_by
-		 FROM work_events WHERE event_type = 'attempt.expired'`,
-		)
-		.all();
-}
 
 it("bounds each pass and drains only elapsed, active leases, including the exact expiry instant", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -167,114 +83,6 @@ it("bounds each pass and drains only elapsed, active leases, including the exact
 			SET session_replication_role = origin;`);
 });
 
-describe("D1 sweep plans and atomic batches", () => {
-	beforeEach(() => {
-		sqlite = createMigratedSqlite({ foreignKeys: false });
-		sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-			DROP TRIGGER work_resource_reservation_insert_guard;
-			DROP TRIGGER work_budget_reservation_insert_guard;`);
-		onTestFinished(() => sqlite.close());
-	});
-	it("retires reservations by admission index and records one audit event across retries", async () => {
-		seedAttempt("elapsed", PAST);
-		seedReservations("elapsed", "work-elapsed");
-		seedReservations("other", "work-elapsed");
-		const queries = new Set<string>();
-		const indexed = createDbQueryClient(
-			createD1Facade(sqlite, {
-				onPrepare: (query) => {
-					if (/^update "work_(resource|budget)_reservations"/.test(query))
-						queries.add(query);
-				},
-			}),
-		);
-
-		await sweepElapsedWorkAttempts(indexed, { now: NOW });
-		await sweepElapsedWorkAttempts(indexed, { now: FUTURE });
-
-		expect(reservationStates("elapsed")).toEqual({
-			resource: { state: "expired", settled_at: NOW },
-			budget: { state: "released", consumed_micros: null, settled_at: NOW },
-		});
-		expect(reservationStates("other")).toEqual({
-			resource: { state: "active", settled_at: null },
-			budget: { state: "active", consumed_micros: null, settled_at: null },
-		});
-		expect(expiryEvents()).toEqual([
-			{
-				attempt_id: "elapsed",
-				actor_type: "external_agent",
-				actor_id: "agent-1",
-				reason: "lease_elapsed",
-				reaped_by: "sweeper",
-			},
-		]);
-		expect(queries.size).toBe(2);
-		for (const query of queries) {
-			const plan = sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${query}`)
-				.all(...Array.from(query.matchAll(/\?/g), () => null))
-				.map((row) => String(row.detail))
-				.join("\n");
-			expect(plan).toMatch(
-				/USING INDEX uniq_work_(resource|budget)_reservation_admission_\w+ \(admission_id=\?\)/,
-			);
-		}
-	});
-
-	it("leaves a concurrent winner and its side effects alone", async () => {
-		seedAttempt("raced", PAST);
-		seedReservations("raced", "work-raced");
-		const racing = createDbQueryClient(
-			createD1Facade(sqlite, {
-				onPrepare: (query) => {
-					// Retire the selected lease before the sweep's batch executes.
-					if (/^\s*update\s+"work_attempts"/i.test(query)) {
-						sqlite
-							.prepare(
-								`UPDATE work_attempts SET runtime_state = 'expired', outcome = 'expired',
-						 finished_at = ?, version = version + 1 WHERE id = 'raced' AND version = 1`,
-							)
-							.run(PAST);
-					}
-				},
-			}),
-		);
-		const reservations = reservationStates("raced");
-
-		expect(await sweepElapsedWorkAttempts(racing, { now: NOW })).toEqual({
-			observed: 1,
-			expired: 0,
-			skipped: 1,
-		});
-		expect(attemptStates()).toMatchObject([
-			{ id: "raced", finished_at: PAST, version: 2 },
-		]);
-		expect(reservationStates("raced")).toEqual(reservations);
-		expect(expiryEvents()).toEqual([]);
-		expect(
-			sqlite.prepare("SELECT attempt_id FROM work_attempt_outcomes").all(),
-		).toEqual([]);
-	});
-
-	it("rolls back retirement when the outcome cannot be written", async () => {
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		seedAttempt("elapsed", PAST);
-		seedReservations("elapsed", "work-elapsed");
-		const attempts = attemptStates();
-		const reservations = reservationStates("elapsed");
-		sqlite.exec(`CREATE TRIGGER reject_outcome BEFORE INSERT ON work_attempt_outcomes
-			BEGIN SELECT RAISE(ABORT, 'outcome write failed'); END;`);
-
-		await expect(sweepElapsedWorkAttempts(db, { now: NOW })).rejects.toThrow(
-			"outcome write failed",
-		);
-		expect(attemptStates()).toEqual(attempts);
-		expect(reservationStates("elapsed")).toEqual(reservations);
-		expect(expiryEvents()).toEqual([]);
-	});
-});
-
 async function postgresFixture(
 	metadata: Record<string, unknown> = {},
 	{ reserve = false } = {},
@@ -316,6 +124,25 @@ async function postgresFixture(
 	);
 	return { db, engine, url };
 }
+
+it("retires the admission's reservations and records one audit event across retries", async () => {
+	const { db, engine } = await postgresFixture({}, { reserve: true });
+	await sweepElapsedWorkAttempts(db, { now: NOW });
+	await sweepElapsedWorkAttempts(db, { now: FUTURE });
+	expect(
+		(await engine.query("SELECT state FROM work_resource_reservations")).rows,
+	).toEqual([{ state: "expired" }]);
+	expect(
+		(await engine.query("SELECT state FROM work_budget_reservations")).rows,
+	).toEqual([{ state: "released" }]);
+	expect(
+		(
+			await engine.query(
+				"SELECT attempt_id FROM work_events WHERE event_type='attempt.expired'",
+			)
+		).rows,
+	).toEqual([{ attempt_id: "billable" }]);
+});
 
 it("rolls back the Postgres Attempt, reservations and audit event when the outcome write fails", async () => {
 	const { db, engine } = await postgresFixture({}, { reserve: true });

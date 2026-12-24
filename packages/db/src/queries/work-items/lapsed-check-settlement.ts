@@ -1,14 +1,13 @@
+import { jsonWrite } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { and, asc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
-import { coreStore, jsonWrite } from "../../core-store/dialect";
+import { type WorkItem } from "../../schema/work-items";
 import { getRunnerChecks, listRunnerPolicyOrgs } from "../runner-policy";
 import { createWorkItem } from "./work-item-create";
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
@@ -33,8 +32,7 @@ export async function settleLapsedChecksInAllOrgs(
 	at: string,
 ) {
 	// A small table; work_items has no index for a read across organizations.
-	const orgs =
-		coreStore(db) === "postgres" ? await listRunnerPolicyOrgs(db) : [];
+	const orgs = await listRunnerPolicyOrgs(db);
 	let lapsedChecksSettled = 0;
 	let lapsedCheckOrgErrors = 0;
 	for (const orgId of orgs) {
@@ -77,9 +75,9 @@ export async function settleLapsedChecks(
 	orgId: string,
 	at: string,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const comments = workItemComments;
+	const attempts = workAttempts;
 	const candidates = await db
 		.select()
 		.from(items)
@@ -182,7 +180,6 @@ export async function settleLapsedChecks(
 					reviewDueAt: null,
 					reviewWorkItemId: null,
 					metadata: jsonWrite(
-						db,
 						items.metadata,
 						["reviewCompletionId"],
 						completionId,

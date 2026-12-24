@@ -142,10 +142,10 @@ function tediEvent(
 		id,
 		organizationId,
 		tediId: TEDI,
-		kind,
+		kind: kind as (typeof pgTediRuntimeEvents.$inferInsert)["kind"],
 		conversationId: "conv-1",
 		runId,
-		runtimeBackend: "custom",
+		runtimeBackend: "custom" as const,
 		payload: { id },
 		createdAt,
 	};

@@ -1,11 +1,7 @@
+import { booleanValue, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workItemComments, workItems } from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 
 /**
  * Unclassified notes remain facts; exempt are the asking agent's declared
@@ -35,16 +31,15 @@ export function decisionRelevantWorkCommentFields(
 		creatorId: SQL;
 	},
 ) {
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const answerRecord = sql`(${jsonRead(db, workItemComments.metadata, ["schema"])} = 'tedix.decision-answer.v1' AND ${workItemComments.createdAt} > ${request.createdAt})`;
+	const answerRecord = sql`(${jsonRead(workItemComments.metadata, ["schema"])} = 'tedix.decision-answer.v1' AND ${workItemComments.createdAt} > ${request.createdAt})`;
 	return sql`(${request.createdAt} IS NULL OR NOT coalesce(${answerRecord} OR (
 		${request.creatorType} IN ('tedi', 'external_agent')
 		AND ${request.creatorId} IS NOT NULL
 		AND ${workItemComments.authorType} = ${request.creatorType}
 		AND ${workItemComments.authorId} = ${request.creatorId}
-		AND ${jsonRead(db, workItemComments.metadata, ["decisionImpact"])} = 'progress'
+		AND ${jsonRead(workItemComments.metadata, ["decisionImpact"])} = 'progress'
 		AND ${workItemComments.createdAt} > ${request.createdAt}
-	), ${booleanValue(db, false)}))`;
+	), ${booleanValue(false)}))`;
 }
 
 /** A new decision wakes an existing deferred lane without revising its contract or source pins. */
@@ -61,7 +56,6 @@ export function buildWorkDecisionContinuationStatement(
 	},
 	fence?: ReturnType<typeof sql>,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const signal = {
 		kind: p.kind,
 		requestId: p.requestId,
@@ -72,12 +66,7 @@ export function buildWorkDecisionContinuationStatement(
 	return db
 		.update(workItems)
 		.set({
-			metadata: jsonWrite(
-				db,
-				workItems.metadata,
-				["decisionContinuation"],
-				signal,
-			),
+			metadata: jsonWrite(workItems.metadata, ["decisionContinuation"], signal),
 		})
 		.where(
 			and(
@@ -85,7 +74,7 @@ export function buildWorkDecisionContinuationStatement(
 				eq(workItems.id, p.workItemId),
 				eq(workItems.disposition, "accepted"),
 				fence,
-				sql`coalesce(${jsonRead(db, workItems.metadata, ["decisionContinuation", "at"])}, '') < ${p.at}`,
+				sql`coalesce(${jsonRead(workItems.metadata, ["decisionContinuation", "at"])}, '') < ${p.at}`,
 			),
 		)
 		.returning({ id: workItems.id });

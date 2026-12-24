@@ -159,144 +159,166 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 				});
 			});
 		}
-		it("binds a large candidate set once and preserves organization/project scope", async () => {
-			const ids = Array.from({ length: 300 }, (_, index) => `absent-${index}`);
-			expect(
-				await hasProjectWorkItemReference(db, {
-					orgId: "org",
-					projectId: "project",
-					ids: [...ids, "foreign"],
-				}),
-			).toBe(false);
-			expect(
-				await hasProjectWorkItemReference(db, {
-					orgId: "org",
-					projectId: "project",
-					ids: [...ids, "review"],
-				}),
-			).toBe(true);
-			expect(
-				await hasProjectWorkItemReference(db, {
-					orgId: "org",
-					projectId: "wrong",
-					ids: ["review"],
-				}),
-			).toBe(false);
-			expect(
-				await hasProjectWorkItemReference(db, {
-					orgId: "org",
-					projectId: "project",
-					ids: [],
-				}),
-			).toBe(false);
-		});
-		it("filters and reviews private JSON style rules without crossing owners", async () => {
-			const facts = coreTable(db, memoryFacts);
-			for (const [id, org, owner] of [
-				["mine", "org", "owner"],
-				["theirs", "org", "someone"],
-				["other", "other", "owner"],
-			])
-				await db.insert(facts).values({
-					id: id!,
-					organizationId: org!,
-					content: "Style",
-					factType: "preference",
-					visibility: "private",
-					reviewStatus: "confirmed",
-					usePolicy: "can_use_as_instruction",
-					metadata: {
-						cardStyle: { version: 1 },
-						learningFeed: { ownerUserId: owner! },
-					},
-					updatedAt: at,
+		it.runIf(store === "postgres")(
+			"binds a large candidate set once and preserves organization/project scope",
+			async () => {
+				const ids = Array.from(
+					{ length: 300 },
+					(_, index) => `absent-${index}`,
+				);
+				expect(
+					await hasProjectWorkItemReference(db, {
+						orgId: "org",
+						projectId: "project",
+						ids: [...ids, "foreign"],
+					}),
+				).toBe(false);
+				expect(
+					await hasProjectWorkItemReference(db, {
+						orgId: "org",
+						projectId: "project",
+						ids: [...ids, "review"],
+					}),
+				).toBe(true);
+				expect(
+					await hasProjectWorkItemReference(db, {
+						orgId: "org",
+						projectId: "wrong",
+						ids: ["review"],
+					}),
+				).toBe(false);
+				expect(
+					await hasProjectWorkItemReference(db, {
+						orgId: "org",
+						projectId: "project",
+						ids: [],
+					}),
+				).toBe(false);
+			},
+		);
+		it.runIf(store === "postgres")(
+			"filters and reviews private JSON style rules without crossing owners",
+			async () => {
+				const facts = coreTable(db, memoryFacts);
+				for (const [id, org, owner] of [
+					["mine", "org", "owner"],
+					["theirs", "org", "someone"],
+					["other", "other", "owner"],
+				])
+					await db.insert(facts).values({
+						id: id!,
+						organizationId: org!,
+						content: "Style",
+						factType: "preference",
+						visibility: "private",
+						reviewStatus: "confirmed",
+						usePolicy: "can_use_as_instruction",
+						metadata: {
+							cardStyle: { version: 1 },
+							learningFeed: { ownerUserId: owner! },
+						},
+						updatedAt: at,
+					});
+				expect(
+					(await listPersonalCardStyleRules(db, "org", "owner")).map(
+						(row) => row.id,
+					),
+				).toEqual(["mine"]);
+				expect(
+					await getPersonalCardStyleRule(db, "org", "someone", "mine"),
+				).toBeNull();
+				expect(
+					await reviewPersonalCardStyleRule(
+						db,
+						"org",
+						"owner",
+						"theirs",
+						false,
+					),
+				).toBeNull();
+				expect(
+					(await reviewPersonalCardStyleRule(db, "org", "owner", "mine", false))
+						?.reviewStatus,
+				).toBe("rejected");
+				expect(await listPersonalCardStyleRules(db, "org", "owner")).toEqual(
+					[],
+				);
+				await db.insert(coreTable(db, organizationMembers)).values({
+					id: "member",
+					organizationId: "org",
+					descopeUserId: "subject",
+					userId: "person",
+					email: "person@example.test",
 				});
-			expect(
-				(await listPersonalCardStyleRules(db, "org", "owner")).map(
-					(row) => row.id,
-				),
-			).toEqual(["mine"]);
-			expect(
-				await getPersonalCardStyleRule(db, "org", "someone", "mine"),
-			).toBeNull();
-			expect(
-				await reviewPersonalCardStyleRule(db, "org", "owner", "theirs", false),
-			).toBeNull();
-			expect(
-				(await reviewPersonalCardStyleRule(db, "org", "owner", "mine", false))
-					?.reviewStatus,
-			).toBe("rejected");
-			expect(await listPersonalCardStyleRules(db, "org", "owner")).toEqual([]);
-			await db.insert(coreTable(db, organizationMembers)).values({
-				id: "member",
-				organizationId: "org",
-				descopeUserId: "subject",
-				userId: "person",
-				email: "person@example.test",
-			});
-			expect(await resolveCardStyleOwner(db, "org", "person")).toBe("subject");
-			expect(
-				await getPersonalCardStyleProposal(db, "org", "owner", "missing"),
-			).toBeNull();
-		});
-		it("runs ordered dependent writes once, reads JSON retries and rolls back a later failure", async () => {
-			const claim = {
-				orgId: "org",
-				workItemId: "review",
-				retry: 1,
-				at,
-				tickSlotId: "tick",
-			};
-			expect(await claimAgentReviewRetry(db, claim)).toBe(true);
-			expect(await claimAgentReviewRetry(db, claim)).toBe(false);
-			const rows = await listAgentReviewsForTriage(db, {
-				orgId: "org",
-				projectId: "project",
-				leadTediId: "lead",
-				maxRetries: 1,
-				retryBefore: at,
-				recentAfter: "2026-10-01",
-				limit: 5,
-			});
-			expect(rows).toHaveLength(1);
-			expect(rows[0]).toMatchObject({
-				id: "review",
-				createdAt: at,
-				retries: 1,
-				lastRetry: at,
-			});
-			await recordAgentReviewTriageNotice(db, {
-				orgId: "org",
-				workItemId: "review",
-				state: "digest",
-				projectId: "project",
-				at,
-			});
-			const comments = coreTable(db, workItemComments);
-			await expect(
-				db.batch([
-					db.insert(comments).values({
-						id: "rollback",
-						orgId: "org",
-						workItemId: "review",
-						authorType: "system",
-						body: "Must roll back",
-						createdAt: at,
-					}),
-					db.insert(comments).values({
-						id: "tick",
-						orgId: "org",
-						workItemId: "review",
-						authorType: "system",
-						body: "Duplicate",
-						createdAt: at,
-					}),
-				]),
-			).rejects.toThrow();
-			expect(
-				await db.select().from(comments).where(eq(comments.id, "rollback")),
-			).toEqual([]);
-		});
+				expect(await resolveCardStyleOwner(db, "org", "person")).toBe(
+					"subject",
+				);
+				expect(
+					await getPersonalCardStyleProposal(db, "org", "owner", "missing"),
+				).toBeNull();
+			},
+		);
+		it.runIf(store === "postgres")(
+			"runs ordered dependent writes once, reads JSON retries and rolls back a later failure",
+			async () => {
+				const claim = {
+					orgId: "org",
+					workItemId: "review",
+					retry: 1,
+					at,
+					tickSlotId: "tick",
+				};
+				expect(await claimAgentReviewRetry(db, claim)).toBe(true);
+				expect(await claimAgentReviewRetry(db, claim)).toBe(false);
+				const rows = await listAgentReviewsForTriage(db, {
+					orgId: "org",
+					projectId: "project",
+					leadTediId: "lead",
+					maxRetries: 1,
+					retryBefore: at,
+					recentAfter: "2026-10-01",
+					limit: 5,
+				});
+				expect(rows).toHaveLength(1);
+				expect(rows[0]).toMatchObject({
+					id: "review",
+					createdAt: at,
+					retries: 1,
+					lastRetry: at,
+				});
+				await recordAgentReviewTriageNotice(db, {
+					orgId: "org",
+					workItemId: "review",
+					state: "digest",
+					projectId: "project",
+					at,
+				});
+				const comments = coreTable(db, workItemComments);
+				await expect(
+					db.batch([
+						db.insert(comments).values({
+							id: "rollback",
+							orgId: "org",
+							workItemId: "review",
+							authorType: "system",
+							body: "Must roll back",
+							createdAt: at,
+						}),
+						db.insert(comments).values({
+							id: "tick",
+							orgId: "org",
+							workItemId: "review",
+							authorType: "system",
+							body: "Duplicate",
+							createdAt: at,
+						}),
+					]),
+				).rejects.toThrow();
+				expect(
+					await db.select().from(comments).where(eq(comments.id, "rollback")),
+				).toEqual([]);
+			},
+		);
 		it("composes lazy raw statements and builders with ordered results and atomic rollback", async () => {
 			const table = coreTable(db, workDue);
 			const id = "raw'\\; -- $1 雪";
@@ -487,53 +509,56 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 					.where(likeText(db, comments.body, "QUOTE%")),
 			).toHaveLength(1);
 		});
-		it("keeps a Worker's Check parked until its serving revision is confirmed", async () => {
-			// The stored shape of a Check that returned cannot_judge for one Worker.
-			const commitSha = "6".repeat(40);
-			await db.insert(coreTable(db, workItems)).values({
-				id: "deploy-check",
-				orgId: "org",
-				projectId: "project",
-				title: "Check",
-				workKind: "research",
-				admissionSpecRevision: "test",
-				disposition: "accepted",
-				version: 2,
-				metadata: {
-					runBlock: {
-						kind: "deploy",
-						commitSha,
-						surface: "api",
-						detail: "Waiting for Ship",
-						version: 2,
-						startedAt: at,
-						settledAt: at,
+		it.runIf(store === "postgres")(
+			"keeps a Worker's Check parked until its serving revision is confirmed",
+			async () => {
+				// The stored shape of a Check that returned cannot_judge for one Worker.
+				const commitSha = "6".repeat(40);
+				await db.insert(coreTable(db, workItems)).values({
+					id: "deploy-check",
+					orgId: "org",
+					projectId: "project",
+					title: "Check",
+					workKind: "research",
+					admissionSpecRevision: "test",
+					disposition: "accepted",
+					version: 2,
+					metadata: {
+						runBlock: {
+							kind: "deploy",
+							commitSha,
+							surface: "api",
+							detail: "Waiting for Ship",
+							version: 2,
+							startedAt: at,
+							settledAt: at,
+						},
 					},
-				},
-				createdAt: at,
-				updatedAt: at,
-			});
-			const release = { orgId: "org", liveCommits: [commitSha], now: at };
-			await releaseWorkDeployBlocks(db, { ...release, surface: "all" });
-			await releaseWorkDeployBlocks(db, { ...release, surface: "api" });
-			expect(await getWorkRunBlockWait(db, "org", "deploy-check", at)).toBe(
-				"Waiting for Ship",
-			);
-			expect(
-				await listOpenWorkDeployBlockCommits(db, "org", "api", true),
-			).toEqual([commitSha]);
-			await releaseWorkDeployBlocks(db, {
-				...release,
-				surface: "api",
-				servingRevision: true,
-			});
-			expect(
-				await getWorkRunBlockWait(db, "org", "deploy-check", at),
-			).toBeNull();
-			expect(
-				await listOpenWorkDeployBlockCommits(db, "org", "api", true),
-			).toEqual([]);
-		});
+					createdAt: at,
+					updatedAt: at,
+				});
+				const release = { orgId: "org", liveCommits: [commitSha], now: at };
+				await releaseWorkDeployBlocks(db, { ...release, surface: "all" });
+				await releaseWorkDeployBlocks(db, { ...release, surface: "api" });
+				expect(await getWorkRunBlockWait(db, "org", "deploy-check", at)).toBe(
+					"Waiting for Ship",
+				);
+				expect(
+					await listOpenWorkDeployBlockCommits(db, "org", "api", true),
+				).toEqual([commitSha]);
+				await releaseWorkDeployBlocks(db, {
+					...release,
+					surface: "api",
+					servingRevision: true,
+				});
+				expect(
+					await getWorkRunBlockWait(db, "org", "deploy-check", at),
+				).toBeNull();
+				expect(
+					await listOpenWorkDeployBlockCommits(db, "org", "api", true),
+				).toEqual([]);
+			},
+		);
 		it("lets due timer kinds take turns so one kind's backlog cannot starve another", async () => {
 			const due = coreTable(db, workDue);
 			await db.delete(due);

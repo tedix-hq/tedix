@@ -1,3 +1,5 @@
+import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workItems } from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import {
 	CORE_COPY_DEPLOY_SURFACE,
@@ -6,10 +8,7 @@ import {
 	SHIP_WORKFLOW_DEPLOY_SURFACE,
 } from "@tedix/api-contract/schemas/work-run-block";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workItems } from "../../schema/work-items";
 import { recordObservedWorkDeployments } from "./events";
 
 const independentSurfaces = [
@@ -67,9 +66,8 @@ export async function listOpenWorkDeployBlockCommits(
 	surface = "all",
 	servingRevision = false,
 ) {
-	const items = coreTable(db, workItems);
-	const block = (name: string) =>
-		jsonRead(db, items.metadata, ["runBlock", name]);
+	const items = workItems;
+	const block = (name: string) => jsonRead(items.metadata, ["runBlock", name]);
 	const page = 200;
 	const commits: string[] = [];
 	for (let after = ""; ;) {
@@ -84,7 +82,7 @@ export async function listOpenWorkDeployBlockCommits(
 					eq(items.disposition, "accepted"),
 					sql`${block("kind")} = 'deploy' AND ${block("liveAt")} IS NULL
 						AND ${deployWaitMatches(block("surface"), surface, servingRevision)}
-						AND ${jsonRead(db, items.metadata, ["runBlock", "version"], "number")} = ${items.version}
+						AND ${jsonRead(items.metadata, ["runBlock", "version"], "number")} = ${items.version}
 						AND ${block("commitSha")} > ${after}`,
 				),
 			)
@@ -120,17 +118,17 @@ export async function releaseWorkDeployBlocks(
 		/^[a-f0-9]{40}$/.test(sha),
 	);
 	if (!commits.length) return;
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const metadata = items.metadata;
-	const block = (name: string) => jsonRead(db, metadata, ["runBlock", name]);
+	const block = (name: string) => jsonRead(metadata, ["runBlock", name]);
 	const matches = and(
 		eq(items.orgId, event.orgId),
 		eq(items.disposition, "accepted"),
 		sql`${block("kind")} = 'deploy'
-			AND ${anyIds(db, block("commitSha"), commits)}
+			AND ${anyIds(block("commitSha"), commits)}
 			AND ${deployWaitMatches(block("surface"), event.surface, event.servingRevision)}
 			AND ${block("liveAt")} IS NULL
-			AND ${jsonRead(db, metadata, ["runBlock", "version"], "number")} = ${items.version}`,
+			AND ${jsonRead(metadata, ["runBlock", "version"], "number")} = ${items.version}`,
 	);
 	const waiting = await db
 		.select({
@@ -154,7 +152,7 @@ export async function releaseWorkDeployBlocks(
 	const released = await db
 		.update(items)
 		.set({
-			metadata: jsonWrite(db, metadata, ["runBlock", "liveAt"], event.now),
+			metadata: jsonWrite(metadata, ["runBlock", "liveAt"], event.now),
 		})
 		.where(matches)
 		.returning({ id: items.id });

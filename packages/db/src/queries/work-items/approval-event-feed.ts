@@ -1,10 +1,7 @@
+import { workApprovalProposals } from "../../schema-pg/core";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkApprovalProposal,
-	workApprovalProposals as d1WorkApprovalProposals,
-} from "../../schema/work-approvals";
+import { type WorkApprovalProposal } from "../../schema/work-approvals";
 import { excludeWorkItemProject } from "./project-access";
 
 export type RequestedWorkApprovalEventRow = Pick<
@@ -35,7 +32,6 @@ export async function listRequestedWorkApprovalEvents(
 		limit: number;
 	},
 ): Promise<RequestedWorkApprovalEventRow[]> {
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	return db
 		.select({
 			id: workApprovalProposals.id,
@@ -81,7 +77,6 @@ export async function getLatestWorkApprovalPosition(
 	orgId: string,
 	excludeProjectId?: string,
 ): Promise<{ at: string; id: string } | null> {
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	const [row] = await db
 		.select({
 			at: workApprovalProposals.createdAt,

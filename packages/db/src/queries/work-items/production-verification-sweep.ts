@@ -1,8 +1,6 @@
+import { workEvents } from "../../schema-pg/core";
 import { and, gt, inArray, lte } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import { listRunnerPolicyOrgs } from "../runner-policy";
 import { openProductionVerificationPass } from "./production-verification-pass";
 
@@ -15,7 +13,7 @@ export async function runHourlyProductionVerification(
 	db: DbQueryClient,
 	now: string,
 ) {
-	const events = coreTable(db, d1WorkEvents);
+	const events = workEvents;
 	// Organizations that completed or handed in Work in the last hour
 	// (idx_work_events_occurred), plus those with a runner policy, which is
 	// where Work handed in before this change still waits on checks.
@@ -34,8 +32,7 @@ export async function runHourlyProductionVerification(
 		)
 		.limit(100);
 	const orgIds = new Set(recent.map((row) => row.orgId));
-	if (coreStore(db) === "postgres")
-		for (const orgId of await listRunnerPolicyOrgs(db)) orgIds.add(orgId);
+	for (const orgId of await listRunnerPolicyOrgs(db)) orgIds.add(orgId);
 	let passes = 0;
 	for (const orgId of orgIds) {
 		try {

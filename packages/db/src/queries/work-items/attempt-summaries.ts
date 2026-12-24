@@ -1,41 +1,29 @@
+import { jsonRead, jsonType } from "../../core-store/pg-sql";
+import { workAttempts, workEvidence, workItems } from "../../schema-pg/core";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-attempts";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonRead,
-	jsonType,
-	sqliteIndexHint,
-} from "../../core-store/dialect";
 import { chunkForBoundParams } from "../../utils/batch";
 import {
 	type WorkAttemptOutcome,
 	type WorkAttemptRuntimeState,
-	workAttempts as d1WorkAttempts,
 } from "../../schema/work-attempts";
-import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 function deliverySummaryColumns(db: DbQueryClient) {
-	const attempt = coreTable(db, d1WorkAttempts);
+	const attempt = workAttempts;
 	const prior = alias(attempt, "prior_landing");
-	const evidence = coreTable(db, d1WorkEvidence);
-	const postgres = coreStore(db) === "postgres";
+	const evidence = workEvidence;
 	const refs = jsonRead(
-		db,
 		attempt.metadata,
 		["laneResult", "evidenceRefs"],
 		"json",
 	);
-	const cited = postgres
-		? sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${refs}) = 'array' THEN ${refs} ELSE '[]'::jsonb END)`
-		: sql`json_each(${refs})`;
+	const cited = sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${refs}) = 'array' THEN ${refs} ELSE '[]'::jsonb END)`;
 	const proof = db
 		.select({ id: evidence.id })
 		.from(evidence)
@@ -58,11 +46,11 @@ function deliverySummaryColumns(db: DbQueryClient) {
 				eq(prior.workItemId, attempt.workItemId),
 				sql`${prior.outcome} = 'landed_unverified' AND ${prior.finishedAt} <= ${attempt.finishedAt}`,
 				eq(
-					jsonRead(db, prior.metadata, ["settlement", "commitShas"]),
-					jsonRead(db, attempt.metadata, ["settlement", "commitShas"]),
+					jsonRead(prior.metadata, ["settlement", "commitShas"]),
+					jsonRead(attempt.metadata, ["settlement", "commitShas"]),
 				),
-				sql`COALESCE(${jsonRead(db, prior.metadata, ["settlement", "repository"])}, '') =
-			COALESCE(${jsonRead(db, attempt.metadata, ["settlement", "repository"])}, '')`,
+				sql`COALESCE(${jsonRead(prior.metadata, ["settlement", "repository"])}, '') =
+			COALESCE(${jsonRead(attempt.metadata, ["settlement", "repository"])}, '')`,
 			),
 		)
 		.orderBy(asc(prior.finishedAt))
@@ -78,7 +66,7 @@ function deliverySummaryColumns(db: DbQueryClient) {
 		),
 		remaining: sql<
 			string | null
-		>`COALESCE(${jsonRead(db, attempt.metadata, ["laneResult", "unverified"])}, ${jsonRead(db, attempt.metadata, ["laneResult", "remaining"])})`.as(
+		>`COALESCE(${jsonRead(attempt.metadata, ["laneResult", "unverified"])}, ${jsonRead(attempt.metadata, ["laneResult", "remaining"])})`.as(
 			"delivery_remaining",
 		),
 	};
@@ -119,8 +107,6 @@ export async function listLatestWorkAttemptSummaries(
 		? deliverySummaryColumns(db)
 		: undefined;
 	const ids = [...new Set(params.workItemIds)];
-	const postgres = coreStore(db) === "postgres";
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const settlementPath = ["settlement"];
 	const firstAttempt = alias(workAttempts, "first_attempt");
 	const firstStart = params.includeFirstStart
@@ -137,7 +123,7 @@ export async function listLatestWorkAttemptSummaries(
 				.limit(1)
 		: undefined;
 	// Postgres binds the whole ID set in one pass; D1 keeps 50 per VALUES list.
-	const chunk = postgres ? Math.max(ids.length, 1) : 50;
+	const chunk = Math.max(ids.length, 1);
 	for (let offset = 0; offset < ids.length; offset += chunk) {
 		// Start from the requested IDs so the outer read cannot scan Attempt history.
 		const requested = db
@@ -175,9 +161,9 @@ export async function listLatestWorkAttemptSummaries(
 					? {
 							settlementJson: sql<
 								string | null
-							>`CASE WHEN ${jsonType(db, workAttempts.metadata, settlementPath)} = 'object'
-								THEN ${jsonRead(db, workAttempts.metadata, settlementPath)} END`,
-							mergeRepository: jsonRead(db, workAttempts.metadata, [
+							>`CASE WHEN ${jsonType(workAttempts.metadata, settlementPath)} = 'object'
+								THEN ${jsonRead(workAttempts.metadata, settlementPath)} END`,
+							mergeRepository: jsonRead(workAttempts.metadata, [
 								"repositoryLifecycle",
 								"merge",
 								"repository",
@@ -187,7 +173,6 @@ export async function listLatestWorkAttemptSummaries(
 				...(params.includeCiEvidence
 					? {
 							laneRepositoryProof: jsonRead(
-								db,
 								workAttempts.metadata,
 								["laneResult", "repositoryProof"],
 								"json",
@@ -204,20 +189,15 @@ export async function listLatestWorkAttemptSummaries(
 							),
 						}
 					: {}),
-				workItemVersion: sql<number | null>`${
-					postgres
-						? sql`CASE WHEN jsonb_typeof(${workAttempts.metadata} #> '{dispatchVersion}') = 'number' THEN (${workAttempts.metadata} #>> '{dispatchVersion}')::int END`
-						: sql`json_extract(${workAttempts.metadata}, '$.dispatchVersion')`
-				}`,
+				workItemVersion: sql<
+					number | null
+				>`${sql`CASE WHEN jsonb_typeof(${workAttempts.metadata} #> '{dispatchVersion}') = 'number' THEN (${workAttempts.metadata} #>> '{dispatchVersion}')::int END`}`,
 			})
 			.from(workAttempts)
 			.where(
 				// Materialize the bounded ID set on Postgres: a semi-join can
 				// hash against a sequential scan of the whole Attempt table.
-				postgres
-					? sql`${workAttempts.id} = ANY(ARRAY(${latestIds}))`
-					: // bound-params: VALUES is chunked to 50 IDs; org and LIMIT add at most three binds.
-						inArray(workAttempts.id, latestIds),
+				sql`${workAttempts.id} = ANY(ARRAY(${latestIds}))`,
 			);
 		for (const {
 			workItemId,
@@ -350,7 +330,6 @@ function selectLiveAttemptRows(
 	limit: number,
 	chunk?: string[],
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return (
 		db
 			.select({
@@ -378,11 +357,7 @@ function selectLiveAttemptRows(
 			// organization ever made (17k rows read per call on 7 Nov). With no index
 			// for the sort it filters through idx_work_attempt_org_state_started and
 			// sorts the few live rows (39 read). Postgres orders the text column.
-			.orderBy(
-				coreStore(db) === "postgres"
-					? desc(workAttempts.startedAt)
-					: sql`${sqliteIndexHint(db, workAttempts.startedAt)} desc`,
-			)
+			.orderBy(desc(workAttempts.startedAt))
 			.limit(limit)
 	);
 }
@@ -447,8 +422,6 @@ export async function findAgentApprovalWork(
 		now: string;
 	},
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.select({
 			workItemId: workAttempts.workItemId,

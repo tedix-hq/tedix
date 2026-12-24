@@ -1,10 +1,9 @@
+import { jsonRead, jsonType } from "../../core-store/pg-sql";
+import { workInteractionResponses } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNotNull } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workInteractionResponses as d1WorkInteractionResponses,
 	type WorkInteraction,
 	type WorkInteractionTargetType,
 } from "../../schema/work-interactions";
@@ -18,7 +17,6 @@ export async function hasWorkInteractionDecisionEffect(
 	db: DbQueryClient,
 	p: { orgId: string; interactionId: string },
 ): Promise<boolean> {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	const [response] = await db
 		.select({ id: workInteractionResponses.id })
 		.from(workInteractionResponses)
@@ -27,7 +25,7 @@ export async function hasWorkInteractionDecisionEffect(
 				eq(workInteractionResponses.orgId, p.orgId),
 				eq(workInteractionResponses.interactionId, p.interactionId),
 				isNotNull(
-					jsonRead(db, workInteractionResponses.metadata, ["decisionEffect"]),
+					jsonRead(workInteractionResponses.metadata, ["decisionEffect"]),
 				),
 			),
 		)
@@ -41,7 +39,6 @@ async function hasStartedDecisionEffect(
 	responder: { type: WorkInteractionTargetType; id: string },
 	kind: string,
 ): Promise<boolean> {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	const effectKindPath = ["decisionEffect", "kind"];
 	const [claim] = await db
 		.select({ id: workInteractionResponses.id })
@@ -54,20 +51,17 @@ async function hasStartedDecisionEffect(
 				eq(workInteractionResponses.responderType, responder.type),
 				eq(workInteractionResponses.responderId, responder.id),
 				eq(
-					jsonRead(db, workInteractionResponses.metadata, [
+					jsonRead(workInteractionResponses.metadata, [
 						"decisionEffect",
 						"status",
 					]),
 					"started",
 				),
 				eq(
-					jsonType(db, workInteractionResponses.metadata, effectKindPath),
+					jsonType(workInteractionResponses.metadata, effectKindPath),
 					"string",
 				),
-				eq(
-					jsonRead(db, workInteractionResponses.metadata, effectKindPath),
-					kind,
-				),
+				eq(jsonRead(workInteractionResponses.metadata, effectKindPath), kind),
 			),
 		)
 		.limit(1);

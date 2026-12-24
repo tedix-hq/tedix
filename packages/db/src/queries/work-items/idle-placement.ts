@@ -1,29 +1,22 @@
+import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import {
+	capabilityLinks,
+	externalAgentPrincipals,
+	externalAgentSessions,
+	orgCapabilities,
+	workAttempts,
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	capabilityKeys,
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { and, eq, exists, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonWrite,
-} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { capabilityLinks, orgCapabilities } from "../../schema/capabilities";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../../schema/external-agent-identity";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	type WorkItem,
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { buildExternalSessionStatement } from "./factory-validation";
 import {
 	WORK_ASSIGNED_EVENT_TYPE,
@@ -40,21 +33,17 @@ export async function idleTargetCapabilities(
 	input: { orgId: string; executor: string; required: string[] },
 ): Promise<string[]> {
 	if (!input.required.length) return [];
-	const sessions = coreTable(db, externalAgentSessions);
-	const principals = coreTable(db, externalAgentPrincipals);
-	const capabilities = coreTable(db, orgCapabilities);
-	const links = coreTable(db, capabilityLinks);
+	const sessions = externalAgentSessions;
+	const principals = externalAgentPrincipals;
+	const capabilities = orgCapabilities;
+	const links = capabilityLinks;
 	const rows = await db
 		.select({
 			principal: sql<string>`${principals.id}`.as("capability_principal_id"),
 			id: capabilities.id,
 			slug: capabilities.slug,
 		})
-		.from(
-			coreStore(db) === "postgres"
-				? links
-				: sql`${links} INDEXED BY idx_capability_links_org_entity`,
-		)
+		.from(links)
 		.innerJoin(
 			principals,
 			and(
@@ -130,7 +119,7 @@ function placementReceipt(item: WorkItem) {
 export async function hasRunnerPlacement(db: DbQueryClient, item: WorkItem) {
 	const id = placementReceipt(item);
 	if (!id) return false;
-	const comments = coreTable(db, d1WorkItemComments);
+	const comments = workItemComments;
 	const [receipt] = await db
 		.select({ id: comments.id })
 		.from(comments)
@@ -167,9 +156,9 @@ export async function placementReleaseStatements(
 		...input,
 	});
 	if (!session || session.harness === item.executorId) return [];
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const events = coreTable(db, d1WorkEvents);
+	const items = workItems;
+	const attempts = workAttempts;
+	const events = workEvents;
 	const to = { type: "external_agent", id: "any-local" };
 	const winner = and(
 		eq(attempts.id, input.attemptId),
@@ -182,7 +171,7 @@ export async function placementReleaseStatements(
 			.set({
 				executorId: to.id,
 				updatedAt: input.startedAt,
-				metadata: jsonWrite(db, items.metadata, ["idleReassignment"], null),
+				metadata: jsonWrite(items.metadata, ["idleReassignment"], null),
 			})
 			.where(
 				and(
@@ -190,7 +179,7 @@ export async function placementReleaseStatements(
 					eq(items.id, item.id),
 					eq(items.admissionSpecRevision, item.admissionSpecRevision),
 					eq(items.version, item.version),
-					sql`${jsonRead(db, items.metadata, ["idleReassignment", "id"])} = ${receiptId}`,
+					sql`${jsonRead(items.metadata, ["idleReassignment", "id"])} = ${receiptId}`,
 					exists(db.select({ id: attempts.id }).from(attempts).where(winner)),
 				),
 			),
@@ -207,7 +196,7 @@ export async function placementReleaseStatements(
 					actorSessionId: sql<null>`NULL`.as("actor_session_id"),
 					payload: sql<
 						Record<string, never>
-					>`${jsonParameter(db, { ...workAssignmentPayload(to, item), workItemVersion: item.version, harness: session.harness })}`.as(
+					>`${jsonParameter({ ...workAssignmentPayload(to, item), workItemVersion: item.version, harness: session.harness })}`.as(
 						"payload",
 					),
 					occurredAt: attempts.startedAt,

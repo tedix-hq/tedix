@@ -1,8 +1,7 @@
+import { tedis } from "../../schema-pg/core";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { tedis } from "../../schema/tedis";
 import { draftOutcomes, overriddenDraft } from "./reply-draft-outcome-builders";
 import type {
 	AUTO_REPLY_FOLLOW_CLASSES,
@@ -189,7 +188,7 @@ export async function getReplyDraftLeaderboard(
 	p: GetReplyDraftLeaderboardParams,
 ): Promise<ReplyDraftLeaderboardResult[]> {
 	const o = draftOutcomes(db, p).as("o");
-	const t = alias(coreTable(db, tedis), "t");
+	const t = alias(tedis, "t");
 	const overridden = overriddenDraft(o);
 	const stood = sql`((${o.delivery} = 'auto' AND NOT ${overridden}) OR (coalesce(${o.delivery}, '') <> 'auto' AND ${o.outcome} = 'accepted'))`;
 	const corrected = sql`(${o.outcome} IN ('edited', 'replaced') OR (${o.delivery} = 'auto' AND ${overridden}))`;

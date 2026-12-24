@@ -1,21 +1,20 @@
+import { jsonRead, unixTime } from "../../core-store/pg-sql";
+import {
+	workAttemptOutcomes,
+	workAttempts,
+	workBudgetEnvelopes,
+	workBudgetReservations,
+	workItems,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, unixTime } from "../../core-store/dialect";
 import { realizedTaskFeatures } from "./realized-task-features";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttemptOutcome,
 	type WorkAttemptOutcomeDecider,
 	type WorkAttemptRuntimeState,
-	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workAttempts as d1WorkAttempts,
 } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workBudgetReservations as d1WorkBudgetReservations,
-} from "../../schema/work-factory";
 
 /**
  * The exact terminal write this insert must follow. `version` is the Attempt
@@ -43,44 +42,42 @@ export function buildAttemptOutcomeInsert(
 	db: DbQueryClient,
 	params: AttemptOutcomeInsertFence,
 ) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const items = coreTable(db, d1WorkItems);
-	const budgets = coreTable(db, d1WorkBudgetReservations);
-	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const outcomes = workAttemptOutcomes;
+	const attempts = workAttempts;
+	const items = workItems;
+	const budgets = workBudgetReservations;
+	const envelopes = workBudgetEnvelopes;
 	const committed =
 		params.costMicros === undefined || params.costMicros === null
 			? sql`NULL`
 			: sql`${Math.max(0, Math.trunc(params.costMicros))}`;
 	const jsonObject = (fields: ReturnType<typeof sql>) =>
-		coreStore(db) === "postgres"
-			? sql`jsonb_build_object(${fields})`
-			: sql`json_object(${fields})`;
+		sql`jsonb_build_object(${fields})`;
 	const realized = realizedTaskFeatures(
 		db,
 		attempts.metadata,
-		jsonRead(db, attempts.metadata, ["runnerMetrics", "tokensOut"], "number"),
+		jsonRead(attempts.metadata, ["runnerMetrics", "tokensOut"], "number"),
 		attempts.outcome,
 	);
 	const labels =
 		jsonObject(sql`'difficulty', ${realized.difficulty}, 'area', ${realized.area},
 		'size', ${realized.size}, 'effort', ${realized.effort}`);
-	const fields = sql`'routing', ${jsonRead(db, attempts.metadata, ["routing"], "json")},
-		'rateVersionIds', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")},
-		'costBasis', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "costBasis"])},
-		'usage', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "usage"], "json")},
-		'cachedTokens', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "cachedTokens"], "number")},
-		'reasoningTokens', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "reasoningTokens"], "number")},
-		'cacheWriteTokens', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "cacheWriteTokens"], "number")},
-		'tools', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "tools"], "json")},
-		'subscription', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "subscription"], "json")},
-		'expectedCostUsd', ${jsonRead(db, attempts.metadata, ["expectedCostUsd"], "number")},
-		'expectedCostSource', ${jsonRead(db, attempts.metadata, ["expectedCostSource"])},
-		'actualCostMicros', ${jsonRead(db, attempts.metadata, ["actualCostMicros"], "number")},
-		'costVariance', ${jsonRead(db, attempts.metadata, ["costVariance"], "number")},
+	const fields = sql`'routing', ${jsonRead(attempts.metadata, ["routing"], "json")},
+		'rateVersionIds', ${jsonRead(attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")},
+		'costBasis', ${jsonRead(attempts.metadata, ["runnerMetrics", "costBasis"])},
+		'usage', ${jsonRead(attempts.metadata, ["runnerMetrics", "usage"], "json")},
+		'cachedTokens', ${jsonRead(attempts.metadata, ["runnerMetrics", "cachedTokens"], "number")},
+		'reasoningTokens', ${jsonRead(attempts.metadata, ["runnerMetrics", "reasoningTokens"], "number")},
+		'cacheWriteTokens', ${jsonRead(attempts.metadata, ["runnerMetrics", "cacheWriteTokens"], "number")},
+		'tools', ${jsonRead(attempts.metadata, ["runnerMetrics", "tools"], "json")},
+		'subscription', ${jsonRead(attempts.metadata, ["runnerMetrics", "subscription"], "json")},
+		'expectedCostUsd', ${jsonRead(attempts.metadata, ["expectedCostUsd"], "number")},
+		'expectedCostSource', ${jsonRead(attempts.metadata, ["expectedCostSource"])},
+		'actualCostMicros', ${jsonRead(attempts.metadata, ["actualCostMicros"], "number")},
+		'costVariance', ${jsonRead(attempts.metadata, ["costVariance"], "number")},
 		'workClass', ${items.workClass},
 		'realizedTaskFeatures', ${labels},
-		'workLabels', ${jsonRead(db, attempts.metadata, ["workLabels"], "json")}`;
+		'workLabels', ${jsonRead(attempts.metadata, ["workLabels"], "json")}`;
 	return db
 		.insert(outcomes)
 		.select(
@@ -95,45 +92,45 @@ export function buildAttemptOutcomeInsert(
 					workKind: items.workKind,
 					riskLevel: items.riskLevel,
 					projectId: items.projectId,
-					size: jsonRead(db, items.metadata, ["size"]).as("wao_size"),
+					size: jsonRead(items.metadata, ["size"]).as("wao_size"),
 					tags: sql<
 						string[] | null
-					>`${jsonRead(db, items.metadata, ["tags"], "json")}`.as("wao_tags"),
+					>`${jsonRead(items.metadata, ["tags"], "json")}`.as("wao_tags"),
 					workItemVersion: sql<
 						number | null
-					>`${jsonRead(db, attempts.metadata, ["dispatchVersion"], "number")}`.as(
+					>`${jsonRead(attempts.metadata, ["dispatchVersion"], "number")}`.as(
 						"wao_work_version",
 					),
 					executorType: attempts.executorType,
 					executorId: attempts.executorId,
-					tool: sql<string>`COALESCE(${jsonRead(db, attempts.metadata, ["routing", "executor"])}, ${jsonRead(db, attempts.metadata, ["runnerMetrics", "harness"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "executor"])}, ${jsonRead(db, attempts.metadata, ["runnerMetrics", "tool"])}, ${attempts.executorType})`.as(
+					tool: sql<string>`COALESCE(${jsonRead(attempts.metadata, ["routing", "executor"])}, ${jsonRead(attempts.metadata, ["runnerMetrics", "harness"])}, ${jsonRead(attempts.metadata, ["runnerTelemetry", "executor"])}, ${jsonRead(attempts.metadata, ["runnerMetrics", "tool"])}, ${attempts.executorType})`.as(
 						"wao_tool",
 					),
 					model: sql<
 						string | null
-					>`COALESCE(${jsonRead(db, attempts.metadata, ["runnerMetrics", "modelId"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "model"])}, ${jsonRead(db, attempts.metadata, ["routing", "model"])}, ${jsonRead(db, attempts.metadata, ["routing", "configuredModel"])})`.as(
+					>`COALESCE(${jsonRead(attempts.metadata, ["runnerMetrics", "modelId"])}, ${jsonRead(attempts.metadata, ["runnerTelemetry", "model"])}, ${jsonRead(attempts.metadata, ["routing", "model"])}, ${jsonRead(attempts.metadata, ["routing", "configuredModel"])})`.as(
 						"wao_model",
 					),
 					effort: sql<
 						string | null
-					>`COALESCE(${jsonRead(db, attempts.metadata, ["runnerMetrics", "effort"])}, ${jsonRead(db, attempts.metadata, ["routing", "effort"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "reasoningEffort"])})`.as(
+					>`COALESCE(${jsonRead(attempts.metadata, ["runnerMetrics", "effort"])}, ${jsonRead(attempts.metadata, ["routing", "effort"])}, ${jsonRead(attempts.metadata, ["runnerTelemetry", "reasoningEffort"])})`.as(
 						"wao_effort",
 					),
 					// Which mechanism picked these settings: an exploration draw
 					// (by the rules or after Clef's pick), then a Clef choice that
 					// did not fall back to the rules, then the routing rules.
 					decider:
-						sql<WorkAttemptOutcomeDecider | null>`CASE WHEN ${jsonRead(db, attempts.metadata, ["routing", "exploration"])} IS NOT NULL OR ${jsonRead(db, attempts.metadata, ["routing", "clef", "exploration"])} IS NOT NULL THEN 'explore' WHEN ${jsonRead(db, attempts.metadata, ["routing", "clef"])} IS NOT NULL AND ${jsonRead(db, attempts.metadata, ["routing", "clef", "fallbackReason"])} IS NULL THEN 'clef' WHEN ${jsonRead(db, attempts.metadata, ["routing"])} IS NOT NULL THEN 'rules' END`.as(
+						sql<WorkAttemptOutcomeDecider | null>`CASE WHEN ${jsonRead(attempts.metadata, ["routing", "exploration"])} IS NOT NULL OR ${jsonRead(attempts.metadata, ["routing", "clef", "exploration"])} IS NOT NULL THEN 'explore' WHEN ${jsonRead(attempts.metadata, ["routing", "clef"])} IS NOT NULL AND ${jsonRead(attempts.metadata, ["routing", "clef", "fallbackReason"])} IS NULL THEN 'clef' WHEN ${jsonRead(attempts.metadata, ["routing"])} IS NOT NULL THEN 'rules' END`.as(
 							"wao_decider",
 						),
 					tokensIn: sql<
 						number | null
-					>`${jsonRead(db, attempts.metadata, ["runnerMetrics", "tokensIn"], "number")}`.as(
+					>`${jsonRead(attempts.metadata, ["runnerMetrics", "tokensIn"], "number")}`.as(
 						"wao_tokens_in",
 					),
 					tokensOut: sql<
 						number | null
-					>`${jsonRead(db, attempts.metadata, ["runnerMetrics", "tokensOut"], "number")}`.as(
+					>`${jsonRead(attempts.metadata, ["runnerMetrics", "tokensOut"], "number")}`.as(
 						"wao_tokens_out",
 					),
 					costMicros: sql<
@@ -143,13 +140,13 @@ export function buildAttemptOutcomeInsert(
 					),
 					estimatedCostUsd: sql<
 						number | null
-					>`${jsonRead(db, attempts.metadata, ["runnerMetrics", "estimatedCostUsd"], "number")}`.as(
+					>`${jsonRead(attempts.metadata, ["runnerMetrics", "estimatedCostUsd"], "number")}`.as(
 						"wao_estimated_cost_usd",
 					),
 					startedAt: attempts.startedAt,
 					finishedAt: attempts.finishedAt,
 					wallTimeMs:
-						sql<number>`(${unixTime(db, attempts.finishedAt)} - ${unixTime(db, attempts.startedAt)}) * 1000`.as(
+						sql<number>`(${unixTime(attempts.finishedAt)} - ${unixTime(attempts.startedAt)}) * 1000`.as(
 							"wao_wall_time_ms",
 						),
 					outcome: sql<WorkAttemptOutcome>`${attempts.outcome}`.as(
@@ -198,8 +195,8 @@ export function buildMarkAttemptOutcomesReworked(
 		at: string;
 	},
 ) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const outcomes = workAttemptOutcomes;
+	const attempts = workAttempts;
 	return db
 		.update(outcomes)
 		.set({ reworkedAt: params.at })

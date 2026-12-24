@@ -1,11 +1,9 @@
-import { and, eq, gt, asc, desc, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import type { DbQueryClient } from "../../query-client";
 import { workAttemptSteps as d1WorkAttemptSteps } from "../../schema/work-attempt-activity";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
+import { workAttempts } from "../../schema-pg/core";
+import { and, eq, gt, asc, desc, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
+import { type WorkAttempt } from "../../schema/work-attempts";
 import { ACTIVE_ATTEMPT_STATES, WorkFactoryError } from "./factory-state";
 
 type AttemptStepScope = Pick<WorkAttempt, "orgId" | "workItemId"> & {
@@ -22,6 +20,7 @@ export function isWorkAttemptHistorySettled(
 	);
 }
 
+/** `db` is the core store or a D1 log partition, so the table follows the handle. */
 export function workAttemptStepQueries(
 	db: DbQueryClient,
 	scope: AttemptStepScope,
@@ -69,7 +68,7 @@ export async function copySettledWorkAttemptSteps(
 	logs: DbQueryClient,
 	scope: AttemptStepScope & { afterSeq?: number },
 ) {
-	const attempts = coreTable(core, d1WorkAttempts);
+	const attempts = workAttempts;
 	const [attempt] = await core
 		.select({
 			runtimeState: attempts.runtimeState,

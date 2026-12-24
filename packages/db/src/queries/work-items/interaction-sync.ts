@@ -1,13 +1,12 @@
-import { coreTable } from "../../core-store/client";
+import {
+	workInteractionDeliveries,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 import { interactionColumns } from "./interaction-store";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workInteractionDeliveries as d1WorkInteractionDeliveries,
-	workInteractionResponses as d1WorkInteractionResponses,
-	workInteractions as d1WorkInteractions,
-	type WorkInteractionResponse,
-} from "../../schema/work-interactions";
+import { type WorkInteractionResponse } from "../../schema/work-interactions";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
 	sameCoordinationResponse,
@@ -26,9 +25,9 @@ export async function readWorkInteractionSyncHead(
 	orgId: string,
 	interactionId: string,
 ): Promise<InteractionSyncHead | null> {
-	const requests = coreTable(db, d1WorkInteractions);
-	const responses = coreTable(db, d1WorkInteractionResponses);
-	const deliveries = coreTable(db, d1WorkInteractionDeliveries);
+	const requests = workInteractions;
+	const responses = workInteractionResponses;
+	const deliveries = workInteractionDeliveries;
 	const [parents, responseTotals, latest, deliveryTotals] = await db.batch([
 		db
 			.select(interactionColumns(db))
@@ -92,7 +91,7 @@ export async function listWorkInteractionResponsesByVersion(
 		limit: number;
 	},
 ): Promise<WorkInteractionResponse[]> {
-	const responses = coreTable(db, d1WorkInteractionResponses);
+	const responses = workInteractionResponses;
 	return db
 		.select()
 		.from(responses)
@@ -118,7 +117,7 @@ export async function listWorkInteractionDeliveriesPage(
 		limit: number;
 	},
 ): Promise<WorkInteractionDeliveryRow[]> {
-	const deliveries = coreTable(db, d1WorkInteractionDeliveries);
+	const deliveries = workInteractionDeliveries;
 	return db
 		.select()
 		.from(deliveries)
@@ -139,8 +138,8 @@ export async function readWorkInteractionResponseReceipt(
 	orgId: string,
 	responseId: string,
 ) {
-	const responses = coreTable(db, d1WorkInteractionResponses);
-	const deliveries = coreTable(db, d1WorkInteractionDeliveries);
+	const responses = workInteractionResponses;
+	const deliveries = workInteractionDeliveries;
 	const [found, receipts] = await db.batch([
 		db
 			.select()
@@ -192,7 +191,7 @@ export async function mirrorCoordinationResponse(
 		if (prior.delivery) return;
 		// A response from before receipts shared its batch.
 		await db
-			.insert(coreTable(db, d1WorkInteractionDeliveries))
+			.insert(workInteractionDeliveries)
 			.values({
 				orgId,
 				interactionId: response.interactionId,

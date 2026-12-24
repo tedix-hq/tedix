@@ -1,3 +1,9 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workInteractionReplyDrafts,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
 import {
 	and,
 	asc,
@@ -9,15 +15,8 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workInteractionReplyDrafts as draftsTable,
-	workInteractionResponses as responsesTable,
-	workInteractions as interactionsTable,
-} from "../../schema/work-interactions";
 import {
 	AUTO_REPLY_FOLLOW_CLASSES,
 	AUTO_REPLY_NEUTRAL_CLASSES,
@@ -40,13 +39,13 @@ interface DraftOutcomeScope {
  * how long after the question it landed (`reply_seconds`).
  */
 export function draftOutcomes(db: DbQueryClient, p: DraftOutcomeScope) {
-	const d = alias(coreTable(db, draftsTable), "d");
-	const i = alias(coreTable(db, interactionsTable), "i");
-	const r = alias(coreTable(db, responsesTable), "r");
-	const u = alias(coreTable(db, responsesTable), "u");
-	const n = alias(coreTable(db, interactionsTable), "n");
+	const d = alias(workInteractionReplyDrafts, "d");
+	const i = alias(workInteractions, "i");
+	const r = alias(workInteractionResponses, "r");
+	const u = alias(workInteractionResponses, "u");
+	const n = alias(workInteractions, "n");
 	const outcome = db
-		.select({ outcome: jsonRead(db, r.metadata, ["draftOutcome"]) })
+		.select({ outcome: jsonRead(r.metadata, ["draftOutcome"]) })
 		.from(r)
 		.where(
 			and(
@@ -54,7 +53,7 @@ export function draftOutcomes(db: DbQueryClient, p: DraftOutcomeScope) {
 				eq(r.interactionId, d.interactionId),
 				eq(r.responderType, "user"),
 				eq(r.responderId, i.targetId),
-				sql`${jsonRead(db, r.metadata, ["draftId"])} = ${d.id}`,
+				sql`${jsonRead(r.metadata, ["draftId"])} = ${d.id}`,
 			),
 		)
 		.orderBy(asc(r.respondedAt), asc(r.id))
@@ -68,8 +67,8 @@ export function draftOutcomes(db: DbQueryClient, p: DraftOutcomeScope) {
 				eq(n.targetType, "user"),
 				eq(n.targetId, i.targetId),
 				eq(n.kind, "question"),
-				sql`${jsonRead(db, n.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
-				sql`${jsonRead(db, n.metadata, ["sessionId"])} = ${jsonRead(db, i.metadata, ["sessionId"])}`,
+				sql`${jsonRead(n.metadata, ["schema"])} = ${DECISION_CAPTURE_SCHEMA}`,
+				sql`${jsonRead(n.metadata, ["sessionId"])} = ${jsonRead(i.metadata, ["sessionId"])}`,
 				or(
 					gt(n.createdAt, i.createdAt),
 					and(eq(n.createdAt, i.createdAt), gt(n.id, i.id)),
@@ -80,7 +79,7 @@ export function draftOutcomes(db: DbQueryClient, p: DraftOutcomeScope) {
 		.limit(1);
 	const followup = db
 		.select({
-			replyClass: sql`coalesce(${jsonRead(db, u.metadata, ["replyClass"])}, '')`,
+			replyClass: sql`coalesce(${jsonRead(u.metadata, ["replyClass"])}, '')`,
 		})
 		.from(u)
 		.where(
@@ -88,7 +87,7 @@ export function draftOutcomes(db: DbQueryClient, p: DraftOutcomeScope) {
 				eq(u.orgId, d.orgId),
 				eq(u.responderType, "user"),
 				eq(u.responderId, i.targetId),
-				sql`(${jsonRead(db, u.metadata, ["source"])} = ${USER_REPLY_SOURCE} OR ${jsonRead(db, u.metadata, ["corrects"], "json")} IS NOT NULL)`,
+				sql`(${jsonRead(u.metadata, ["source"])} = ${USER_REPLY_SOURCE} OR ${jsonRead(u.metadata, ["corrects"], "json")} IS NOT NULL)`,
 				sql`${u.interactionId} IN (${d.interactionId}, ${nextSessionQuestion})`,
 			),
 		)
@@ -103,8 +102,8 @@ export function draftOutcomes(db: DbQueryClient, p: DraftOutcomeScope) {
 				eq(n.targetType, "user"),
 				eq(n.targetId, i.targetId),
 				eq(n.kind, "question"),
-				sql`${jsonRead(db, n.metadata, ["priorDraft", "draftId"])} = ${d.id}`,
-				sql`${jsonRead(db, n.metadata, ["priorDraft", "draftOutcome"])} = 'rejected'`,
+				sql`${jsonRead(n.metadata, ["priorDraft", "draftId"])} = ${d.id}`,
+				sql`${jsonRead(n.metadata, ["priorDraft", "draftOutcome"])} = 'rejected'`,
 			),
 		);
 	return db
@@ -115,10 +114,10 @@ export function draftOutcomes(db: DbQueryClient, p: DraftOutcomeScope) {
 			turnType: sql<string | null>`${d.turnType}`.as("turn_type"),
 			drafterId: sql<string>`${d.drafterId}`.as("drafter_id"),
 			createdAt: sql<string>`${d.createdAt}`.as("created_at"),
-			replySeconds: (coreStore(db) === "postgres"
-				? sql<number>`extract(epoch FROM (${d.createdAt})::timestamp - (${i.createdAt})::timestamp)`
-				: sql<number>`(julianday(${d.createdAt}) - julianday(${i.createdAt})) * 86400`
-			).as("reply_seconds"),
+			replySeconds:
+				sql<number>`extract(epoch FROM (${d.createdAt})::timestamp - (${i.createdAt})::timestamp)`.as(
+					"reply_seconds",
+				),
 			outcome: sql<string | null>`${outcome}`.as("outcome"),
 			delivery: sql<ReplyDraftDelivery>`${d.delivery}`.as("delivery"),
 			followup: sql<

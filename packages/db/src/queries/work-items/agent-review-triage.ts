@@ -1,3 +1,5 @@
+import { booleanValue, jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workEvents, workItemComments, workItems } from "../../schema-pg/core";
 import {
 	and,
 	count,
@@ -12,23 +14,11 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 
-import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonRead,
-	jsonParameter,
-} from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** Materialize a bounded recent window before examining comments; never scan the project history. */
@@ -44,23 +34,19 @@ export function buildAgentReviewsForTriageStatement(
 		limit: number;
 	},
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const retry = alias(comments, "retry");
 	const result = alias(comments, "result");
 	const isMarked = (column: SQLWrapper, flag: string) =>
-		eq(jsonRead(db, column, [flag], "boolean"), booleanValue(db, true));
+		eq(jsonRead(column, [flag], "boolean"), booleanValue(true));
 	const recentRows = db
 		.select({
 			id: sql<string>`${items.id}`.as("id"),
 			orgId: sql<string>`${items.orgId}`.as("org_id"),
 			createdAt: sql<string>`${items.createdAt}`.as("created_at"),
 		})
-		.from(
-			coreStore(db) === "d1"
-				? sql`${items} INDEXED BY idx_work_items_org_project_created`
-				: items,
-		)
+		.from(items)
 		.where(
 			and(
 				eq(items.orgId, p.orgId),
@@ -144,7 +130,6 @@ export async function claimAgentReviewRetry(
 		tickSlotId: string;
 	},
 ) {
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const [, attempt] = await db.batch([
 		db
 			.insert(workItemComments)
@@ -174,7 +159,7 @@ export async function claimAgentReviewRetry(
 						),
 						metadata: sql<
 							Record<string, JsonValue>
-						>`${jsonParameter(db, { agentReviewRetry: true, retry: p.retry })}`.as(
+						>`${jsonParameter({ agentReviewRetry: true, retry: p.retry })}`.as(
 							"metadata",
 						),
 						createdAt: sql<string>`${p.at}`.as("created_at"),
@@ -205,7 +190,6 @@ export async function recordAgentReviewTriageNotice(
 	},
 ) {
 	noteWorkItemChange(p.orgId, p.workItemId);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const hash = await sha256Hex(
 		`${p.orgId}:${p.projectId}:agent-review:digest:${p.at.slice(0, 10)}`,
 	);

@@ -1,6 +1,12 @@
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	organizations,
+	platformCronCheckpoints,
+	workInteractions,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { auditWriteTable } from "../audit-delivery/tables";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import {
 	interactionAuditTime,
 	interactionColumns,
@@ -13,16 +19,9 @@ import { and, asc, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { observerFlag } from "../repository-observer";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workItems as d1WorkItems,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
-import {
-	workInteractions as d1WorkInteractions,
 	type WorkInteraction,
 	type WorkInteractionTargetType,
 } from "../../schema/work-interactions";
-import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
-import { organizations as d1Organizations } from "../../schema/organizations";
 
 export const ciAlertReason = "Failing checks need a decision after diagnosis";
 
@@ -39,15 +38,13 @@ function interactionCondition(row: WorkInteraction) {
 }
 
 function clearingCondition(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const kind = sql`CASE WHEN ${interactionJsonType(db, workInteractions.metadata, ["resolveWhen"])} IS NOT NULL
-		THEN ${jsonRead(db, workInteractions.metadata, ["resolveWhen", "kind"])}
+		THEN ${jsonRead(workInteractions.metadata, ["resolveWhen", "kind"])}
 		WHEN ${interactionJsonType(db, workInteractions.metadata, ["blockerWorkItemId"])}='text' THEN 'blocker_resolved'
-		WHEN ${workInteractions.kind}='coordination' AND ${jsonRead(db, workInteractions.metadata, ["reason"])}=${ciAlertReason} THEN 'ci_green' END`;
+		WHEN ${workInteractions.kind}='coordination' AND ${jsonRead(workInteractions.metadata, ["reason"])}=${ciAlertReason} THEN 'ci_green' END`;
 	const workId = sql`CASE WHEN ${interactionJsonType(db, workInteractions.metadata, ["resolveWhen"])} IS NOT NULL
-		THEN ${jsonRead(db, workInteractions.metadata, ["resolveWhen", "workItemId"])}
-		WHEN ${interactionJsonType(db, workInteractions.metadata, ["blockerWorkItemId"])}='text' THEN ${jsonRead(db, workInteractions.metadata, ["blockerWorkItemId"])}
+		THEN ${jsonRead(workInteractions.metadata, ["resolveWhen", "workItemId"])}
+		WHEN ${interactionJsonType(db, workInteractions.metadata, ["blockerWorkItemId"])}='text' THEN ${jsonRead(workInteractions.metadata, ["blockerWorkItemId"])}
 		ELSE ${workInteractions.workItemId} END`;
 	return sql`EXISTS (SELECT 1 FROM ${workItems} cleared_work
 		WHERE cleared_work.org_id=${workInteractions.orgId} AND cleared_work.id=${workId}
@@ -55,7 +52,7 @@ function clearingCondition(db: DbQueryClient) {
 			(${kind}='blocker_resolved' AND cleared_work.disposition='completed')
 			OR (${kind}='ci_green'
 				AND ${observerFlag(db, { repositoryObserver: sql`cleared_work.repository_observer`, metadata: sql`cleared_work.metadata` })}=1
-				AND ${jsonRead(db, sql`cleared_work.metadata`, ["event", "kind"])}='ci_red'
+				AND ${jsonRead(sql`cleared_work.metadata`, ["event", "kind"])}='ci_red'
 				AND ${interactionJsonType(db, sql`cleared_work.metadata`, ["ciRecoveredAt"])}='text')
 		))`;
 }
@@ -67,8 +64,6 @@ function clearedInteractionStatements(
 	now: string,
 	fence: string,
 ) {
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const auditEvents = auditWriteTable(db);
 	const receipt = and(
 		eq(workInteractions.orgId, row.orgId),
@@ -89,7 +84,7 @@ function clearedInteractionStatements(
 					resourceType: sql<string>`'work_interaction'`.as("resourceType"),
 					resourceId: workInteractions.id,
 					metadata:
-						sql<string>`${jsonParameter(db, { note, condition: interactionCondition(row) ?? null, fence })}`.as(
+						sql<string>`${jsonParameter({ note, condition: interactionCondition(row) ?? null, fence })}`.as(
 							"metadata",
 						),
 					timestamp: sql<Date>`${interactionAuditTime(db, now)}`.as(
@@ -113,7 +108,7 @@ function clearedInteractionStatements(
 									"body",
 								),
 								metadata:
-									sql<string>`${jsonParameter(db, { source: "interaction-condition", requestId: row.id, fence })}`.as(
+									sql<string>`${jsonParameter({ source: "interaction-condition", requestId: row.id, fence })}`.as(
 										"metadata",
 									),
 								createdAt: sql<string>`${now}`.as("createdAt"),
@@ -133,7 +128,6 @@ export async function closeClearedInteractions(
 	note?: string,
 	limit = 50,
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const rows = await db
 		.select(interactionColumns(db))
 		.from(workInteractions)
@@ -215,9 +209,6 @@ export async function reconcileWorkInteractionConditions(
 		limit: number;
 	},
 ): Promise<{ closed: number }> {
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
-	const organizations = coreTable(db, d1Organizations);
 	const limit = Math.min(50, Math.max(0, p.limit));
 	if (!limit) return { closed: 0 };
 	if (!p.orgId) {

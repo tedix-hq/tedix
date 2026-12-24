@@ -1,9 +1,7 @@
+import { workAttemptOutcomes, workItems } from "../../schema-pg/core";
 import type { TaskFeatures } from "@tedix/api-contract/schemas/task-features";
 import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import { historicalTaskFeatures } from "./realized-task-features";
 import type {
@@ -19,8 +17,8 @@ export async function summarizeRoutingWindowOutcomes(
 	db: DbQueryClient,
 	params: { orgId: string; viewerUserId?: string; now: number },
 ): Promise<RoutingWindowOutcomeRow[]> {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const items = coreTable(db, d1WorkItems);
+	const outcomes = workAttemptOutcomes;
+	const items = workItems;
 	const day = 86_400_000;
 	const since30 = new Date(params.now - 30 * day).toISOString();
 	const since7 = new Date(params.now - 7 * day).toISOString();

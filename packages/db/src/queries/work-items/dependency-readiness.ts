@@ -1,3 +1,5 @@
+import { booleanValue, jsonRead, jsonType } from "../../core-store/pg-sql";
+import { workAttempts, workEvents, workItems } from "../../schema-pg/core";
 import {
 	and,
 	desc,
@@ -15,18 +17,8 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonRead,
-	jsonType,
-} from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
 
 export const WAITING_FOR_CHILDREN_DETAIL = "Waiting for its children";
 
@@ -42,10 +34,9 @@ export function workWaitsForChildren(
 		SQLWrapper
 	>,
 ) {
-	const child = alias(coreTable(db, workItems), "child");
-	const postgres = coreStore(db) === "postgres";
-	const outcome = sql`lower(coalesce(${jsonRead(db, parent.acceptanceContract, ["doneLooksLike"])}, ''))`;
-	const quote = postgres ? sql`chr(34)` : sql`char(34)`;
+	const child = alias(workItems, "child");
+	const outcome = sql`lower(coalesce(${jsonRead(parent.acceptanceContract, ["doneLooksLike"])}, ''))`;
+	const quote = sql`chr(34)`;
 	const wordsIn = (text: SQL) =>
 		["\n", "\t", ".", ",", ":", ";", "(", ")", "/", "-", "`"].reduce(
 			(words, separator) => sql`replace(${words}, ${separator}, ' ')`,
@@ -53,10 +44,7 @@ export function workWaitsForChildren(
 		);
 	const words = sql`' ' || ${wordsIn(outcome)} || ' '`;
 	const childTitle = sql`trim(${wordsIn(sql`lower(${child.title})`)})`;
-	const contains = (text: SQL, term: SQL) =>
-		postgres
-			? sql`strpos(${text}, ${term}) > 0`
-			: sql`instr(${text}, ${term}) > 0`;
+	const contains = (text: SQL, term: SQL) => sql`strpos(${text}, ${term}) > 0`;
 	const description = sql`lower(ltrim(coalesce(${parent.description}, '')))`;
 	return sql<boolean>`${exists(
 		db
@@ -69,8 +57,8 @@ export function workWaitsForChildren(
 					notInArray(child.disposition, ["completed", "cancelled"]),
 					isNull(child.reviewOfWorkItemId),
 					sql`(
-				(${jsonType(db, parent.metadata, ["umbrella"])} = 'boolean'
-					AND ${jsonRead(db, parent.metadata, ["umbrella"], "boolean")} = TRUE)
+				(${jsonType(parent.metadata, ["umbrella"])} = 'boolean'
+					AND ${jsonRead(parent.metadata, ["umbrella"], "boolean")} = TRUE)
 				OR ${description} LIKE 'epic.%'
 				OR ${description} LIKE 'epic:%'
 				OR ${description} LIKE 'umbrella.%'
@@ -97,7 +85,7 @@ export function landedAndUnverified(
 	orgId: SQLWrapper,
 	workItemId: SQLWrapper,
 ) {
-	return sql`COALESCE(${latestMainLanding(db, orgId, workItemId, (_landing, unverified) => unverified)}, ${booleanValue(db, false)})`;
+	return sql`COALESCE(${latestMainLanding(db, orgId, workItemId, (_landing, unverified) => unverified)}, ${booleanValue(false)})`;
 }
 
 /**
@@ -117,7 +105,7 @@ export function landedResultHolds(
 		workItemId,
 		(landing, unverified) =>
 			sql`(${unverified} AND NOT ${runRequestedAfterLanding(db, landing)})`,
-	)}, ${booleanValue(db, false)})`;
+	)}, ${booleanValue(false)})`;
 }
 
 /** The Attempt behind `landedResultHolds`, or NULL when it does not hold. */
@@ -144,7 +132,7 @@ type LandingAttempt = ReturnType<typeof alias<typeof workAttempts, "landing">>;
  * that a passed Check left for its owner to complete stays held.
  */
 function runRequestedAfterLanding(db: DbQueryClient, landing: LandingAttempt) {
-	const events = coreTable(db, workEvents);
+	const events = workEvents;
 	const request = alias(events, "request");
 	const closeout = alias(events, "closeout");
 	return exists(
@@ -165,8 +153,8 @@ function runRequestedAfterLanding(db: DbQueryClient, landing: LandingAttempt) {
 							).inlineParams(),
 							eq(request.actorType, "user").inlineParams(),
 							or(
-								sql`COALESCE(${jsonRead(db, request.payload, ["ownerStarted"], "boolean")} = true, false)`,
-								isNull(jsonType(db, request.payload, ["planningApproval"])),
+								sql`COALESCE(${jsonRead(request.payload, ["ownerStarted"], "boolean")} = true, false)`,
+								isNull(jsonType(request.payload, ["planningApproval"])),
 							),
 						),
 					),
@@ -214,7 +202,7 @@ export function latestLandingRefuted(
 ) {
 	return sql`COALESCE(${latestMainLanding(db, orgId, workItemId, (landing) =>
 		eq(landing.outcome, "rejected").inlineParams(),
-	)}, ${booleanValue(db, false)})`;
+	)}, ${booleanValue(false)})`;
 }
 
 function latestMainLanding(
@@ -223,8 +211,8 @@ function latestMainLanding(
 	workItemId: SQLWrapper,
 	project: (landing: LandingAttempt, unverified: SQL) => SQL,
 ) {
-	const landing = alias(coreTable(db, workAttempts), "landing");
-	const decision = alias(coreTable(db, workEvents), "decision");
+	const landing = alias(workAttempts, "landing");
+	const decision = alias(workEvents, "decision");
 	const landed = eq(landing.outcome, "landed_unverified").inlineParams();
 	const unverified = sql`${landed} AND ${notExists(
 		db
@@ -250,7 +238,7 @@ function latestMainLanding(
 					landed,
 					and(
 						eq(landing.outcome, "rejected").inlineParams(),
-						sql`${jsonRead(db, landing.metadata, ["failureCategory"])} = 'acceptance_failed'`,
+						sql`${jsonRead(landing.metadata, ["failureCategory"])} = 'acceptance_failed'`,
 					),
 				),
 			),
@@ -260,7 +248,7 @@ function latestMainLanding(
 }
 
 function mainSettlement(db: DbQueryClient, metadata: SQLWrapper) {
-	return sql`${jsonRead(db, metadata, ["settlement", "mode"])}
+	return sql`${jsonRead(metadata, ["settlement", "mode"])}
 		IN ('commit', 'existing_commits', 'repository_commit', 'verified_existing')`;
 }
 
@@ -285,14 +273,11 @@ export function dependencyBlocks(
 		reviewPolicy: SQLWrapper;
 	},
 ) {
-	const dependent = alias(coreTable(db, workItems), "dependent");
-	const requiresVerification =
-		coreStore(db) === "postgres"
-			? sql`${edge.metadata} @> '{"requiresVerification":true}'::jsonb`
-			: sql`json_type(${edge.metadata}, '$.requiresVerification') = 'true'`;
+	const dependent = alias(workItems, "dependent");
+	const requiresVerification = sql`${edge.metadata} @> '{"requiresVerification":true}'::jsonb`;
 	const landed = landedAndUnverified(db, edge.orgId, edge.fromId);
 	return sql`${blocker.disposition} NOT IN ('completed','cancelled') AND (
-		COALESCE(${requiresVerification}, ${booleanValue(db, false)})
+		COALESCE(${requiresVerification}, ${booleanValue(false)})
 		OR NOT (
 			(${blocker.handedInAt} IS NOT NULL AND ${blocker.reviewPolicy} <> 'approval' AND NOT ${landed})
 			OR (

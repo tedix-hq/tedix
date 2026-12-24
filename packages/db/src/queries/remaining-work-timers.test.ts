@@ -4,7 +4,6 @@ import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { claimWorkDue, releaseWorkDue } from "./work-due";
-import { recordStaleLanes } from "./work-items/lane-lifecycle";
 
 const MIGRATION = "20261125213240_remaining_work_timers";
 const instant = Date.parse("2026-11-25T20:00:00.000Z");
@@ -141,10 +140,4 @@ it("backfills maintenance timers and replaces claims when heartbeat, policy, ret
 		"UPDATE work_attempts SET heartbeat_at='2026-11-25T21:57:29.993Z',expires_at='2026-11-25T22:02:30.007Z',version=version+1 WHERE id='lane-attempt'",
 	);
 	expect(due("lane-stale", "lane-attempt")).toBe("2026-11-25T22:00:00.000Z");
-	expect(
-		await recordStaleLanes(db, "2026-11-25T22:00:00.000Z", {
-			orgId: "orchard",
-			ids: ["lane-attempt"],
-		}),
-	).toBe(1);
 });

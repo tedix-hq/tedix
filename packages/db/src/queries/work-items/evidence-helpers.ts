@@ -1,23 +1,20 @@
+import { jsonParameter } from "../../core-store/pg-sql";
+import { workAttempts, workEvents, workEvidence } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	type WorkEvidence,
 	type WorkEvidenceDisposition,
-	workEvidence as d1WorkEvidence,
 } from "../../schema/work-evidence";
 import type { WorkActorType } from "../../schema/work-item-enums";
 import type { WorkActor } from "./factory-state";
 
 export function evidenceTables(db: DbQueryClient) {
 	return {
-		workAttempts: coreTable(db, d1WorkAttempts),
-		workEvidence: coreTable(db, d1WorkEvidence),
-		workEvents: coreTable(db, d1WorkEvents),
+		workAttempts: workAttempts,
+		workEvidence: workEvidence,
+		workEvents: workEvents,
 	};
 }
 
@@ -50,7 +47,7 @@ export function evidenceEventInsert(
 				>`${params.actor.sessionId ?? null}`.as("actor_session_id"),
 				payload: sql<
 					Record<string, JsonValue>
-				>`${jsonParameter(db, params.payload)}`.as("payload"),
+				>`${jsonParameter(params.payload)}`.as("payload"),
 				occurredAt: sql<string>`${params.occurredAt}`.as("occurred_at"),
 			})
 			.from(workEvidence)

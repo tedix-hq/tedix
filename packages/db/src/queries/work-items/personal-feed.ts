@@ -1,3 +1,4 @@
+import { workInteractions, workItems } from "../../schema-pg/core";
 import {
 	and,
 	eq,
@@ -8,18 +9,15 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions } from "../../schema/work-interactions";
-import { workItems } from "../../schema/work-items";
 
 export function visibleWorkItemReference(
 	db: DbQueryClient,
 	reference: { orgId: SQLWrapper; workItemId: SQLWrapper },
 	viewerUserId: string,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	return exists(
 		db
 			.select({ one: sql`1` })
@@ -36,8 +34,8 @@ export function visibleWorkItemReference(
 
 /** Person-owned work belongs to its owner or a requested recipient; team work is shared. */
 export function personalWorkFeedPredicate(db: DbQueryClient, personId: string) {
-	const items = coreTable(db, workItems);
-	const needed = alias(coreTable(db, workInteractions), "needed");
+	const items = workItems;
+	const needed = alias(workInteractions, "needed");
 	return or(
 		isNull(items.accountableOwnerType),
 		ne(items.accountableOwnerType, "user"),

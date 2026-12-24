@@ -1,12 +1,11 @@
+import {
+	routingOutcomeSnapshots,
+	workAttemptOutcomes,
+} from "../../schema-pg/core";
 import { and, eq, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type RoutingOutcomeSummary,
-	routingOutcomeSnapshots as d1RoutingOutcomeSnapshots,
-} from "../../schema/routing-mode";
-import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
+import { type RoutingOutcomeSummary } from "../../schema/routing-mode";
 
 type SnapshotKey = { orgId: string; scopeKey: string };
 
@@ -15,7 +14,7 @@ export async function readRoutingOutcomeSnapshot(
 	db: DbQueryClient,
 	params: SnapshotKey & { budgetMs?: number },
 ) {
-	const snapshots = coreTable(db, d1RoutingOutcomeSnapshots);
+	const snapshots = routingOutcomeSnapshots;
 	const [rows, latestFinishedAt] = await Promise.all([
 		withinStatementBudget(
 			db,
@@ -46,7 +45,7 @@ export async function readLatestRoutingOutcomeFinish(
 	db: DbQueryClient,
 	params: { orgId: string; budgetMs?: number },
 ): Promise<string | null> {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const outcomes = workAttemptOutcomes;
 	const [latest] = await withinStatementBudget(
 		db,
 		db
@@ -67,7 +66,7 @@ export async function requestRoutingOutcomeSnapshotRefresh(
 	db: DbQueryClient,
 	params: SnapshotKey,
 ): Promise<void> {
-	const snapshots = coreTable(db, d1RoutingOutcomeSnapshots);
+	const snapshots = routingOutcomeSnapshots;
 	await db
 		.insert(snapshots)
 		.values({ organizationId: params.orgId, scopeKey: params.scopeKey })
@@ -83,7 +82,7 @@ export async function listRequestedRoutingOutcomeSnapshots(
 	db: DbQueryClient,
 	params: { now: string; limit: number },
 ): Promise<SnapshotKey[]> {
-	const snapshots = coreTable(db, d1RoutingOutcomeSnapshots);
+	const snapshots = routingOutcomeSnapshots;
 	return db
 		.select({
 			orgId: snapshots.organizationId,
@@ -112,7 +111,7 @@ export async function claimRoutingOutcomeSnapshotRefresh(
 	db: DbQueryClient,
 	params: SnapshotKey & { now: string; leaseUntil: string },
 ): Promise<boolean> {
-	const snapshots = coreTable(db, d1RoutingOutcomeSnapshots);
+	const snapshots = routingOutcomeSnapshots;
 	const rows = await db
 		.insert(snapshots)
 		.values({
@@ -141,7 +140,7 @@ export async function saveRoutingOutcomeSnapshot(
 		computedAt: string;
 	},
 ): Promise<void> {
-	const snapshots = coreTable(db, d1RoutingOutcomeSnapshots);
+	const snapshots = routingOutcomeSnapshots;
 	await db
 		.update(snapshots)
 		.set({

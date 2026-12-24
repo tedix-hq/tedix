@@ -1,17 +1,16 @@
+import { jsonParameter, jsonWrite } from "../../core-store/pg-sql";
+import {
+	workApprovalProposals,
+	workInteractions,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
 import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkAttempt } from "../../schema/work-attempts";
-import {
-	workItemRelations,
-	workItems,
-	type WorkItem,
-} from "../../schema/work-items";
-import { workApprovalProposals } from "../../schema/work-approvals";
-import { workInteractions } from "../../schema/work-interactions";
+import { type WorkItem } from "../../schema/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OwnerOnlyAskClass } from "@tedix/api-contract/utils/human-only-ask";
 import { WorkFactoryError } from "./factory-state";
@@ -32,9 +31,9 @@ export async function buildWorkRunBlockStatements(
 	},
 ) {
 	const { item, attempt, block, settledAt, winner } = input;
-	const items = coreTable(db, workItems);
-	const approvals = coreTable(db, workApprovalProposals);
-	const relations = coreTable(db, workItemRelations);
+	const items = workItems;
+	const approvals = workApprovalProposals;
+	const relations = workItemRelations;
 	const workFence = and(
 		eq(items.orgId, item.orgId),
 		eq(items.id, item.id),
@@ -231,7 +230,7 @@ export async function buildWorkRunBlockStatements(
 							relationType: sql<string>`'blocks'`.as("relation_type"),
 							createdAt: sql<string>`${settledAt}`.as("created_at"),
 							metadata:
-								sql`${jsonParameter(db, { requiresVerification: true })}`.as(
+								sql`${jsonParameter({ requiresVerification: true })}`.as(
 									"metadata",
 								),
 						})
@@ -247,7 +246,7 @@ export async function buildWorkRunBlockStatements(
 				}),
 		);
 	}
-	const metadata = jsonWrite(db, items.metadata, ["runBlock"], {
+	const metadata = jsonWrite(items.metadata, ["runBlock"], {
 		...block,
 		detail,
 		version: item.version,
@@ -306,7 +305,7 @@ async function openEquivalentBlockRequest(
 		at: string;
 	},
 ) {
-	const interactions = coreTable(db, workInteractions);
+	const interactions = workInteractions;
 	const [row] = await db
 		.select({ id: interactions.id })
 		.from(interactions)
@@ -346,8 +345,8 @@ export function buildBlockInteraction(
 		fence: SQL | undefined;
 	},
 ) {
-	const items = coreTable(db, workItems);
-	const interactions = coreTable(db, workInteractions);
+	const items = workItems;
+	const interactions = workInteractions;
 	return db.insert(interactions).select(
 		db
 			.select({
@@ -368,7 +367,7 @@ export function buildBlockInteraction(
 				expiresAt: sql<string | null>`${input.expiresAt}`.as("expires_at"),
 				createdAt: sql<string>`${input.at}`.as("created_at"),
 				metadata:
-					sql`${jsonParameter(db, { source: "work-run-block", ...(input.route ? { triage: { ...questionGateRecord(input.route), ...(input.reroutedFrom ? { reroutedFrom: input.reroutedFrom } : {}) } } : {}) })}`.as(
+					sql`${jsonParameter({ source: "work-run-block", ...(input.route ? { triage: { ...questionGateRecord(input.route), ...(input.reroutedFrom ? { reroutedFrom: input.reroutedFrom } : {}) } } : {}) })}`.as(
 						"metadata",
 					),
 			})

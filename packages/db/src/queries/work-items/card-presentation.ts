@@ -1,18 +1,20 @@
-import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
-	coreStore,
 	jsonParameter,
 	jsonRead,
 	jsonType,
-} from "../../core-store/dialect";
+} from "../../core-store/pg-sql";
+import {
+	workInteractionCardPresentations,
+	workInteractions,
+} from "../../schema-pg/core";
+import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
 import {
-	workInteractionCardPresentations as presentationsTable,
-	workInteractions as interactionsTable,
+	type workInteractionCardPresentations as presentationsTable,
+	type workInteractions as interactionsTable,
 } from "../../schema/work-interactions";
 
 /** The new display copy with `copyHistory` set to `history` (a JSON array). */
@@ -21,9 +23,7 @@ function withCopyHistory(
 	presentation: DecisionCardPresentation,
 	history: SQL,
 ): SQL {
-	return coreStore(db) === "postgres"
-		? sql`jsonb_set(${jsonParameter(db, presentation)}, '{copyHistory}', ${history}, true)`
-		: sql`json_set(json(${JSON.stringify(presentation)}), '$.copyHistory', ${history})`;
+	return sql`jsonb_set(${jsonParameter(presentation)}, '{copyHistory}', ${history}, true)`;
 }
 
 function displayCopy(presentation: DecisionCardPresentation) {
@@ -44,11 +44,7 @@ export async function saveDecisionCardPresentation(
 	},
 ) {
 	const updatedAt = new Date().toISOString();
-	const workInteractions = coreTable(db, interactionsTable);
-	const workInteractionCardPresentations = coreTable(db, presentationsTable);
-	const postgres = coreStore(db) === "postgres";
 	const previous = jsonRead(
-		db,
 		workInteractions.metadata,
 		["cardPresentation"],
 		"json",
@@ -66,9 +62,9 @@ export async function saveDecisionCardPresentation(
 					presentation: sql<DecisionCardPresentation>`${withCopyHistory(
 						db,
 						input.presentation,
-						sql`CASE WHEN ${jsonType(db, workInteractions.metadata, ["cardPresentation"])} = 'object'
- THEN ${postgres ? sql`jsonb_build_array(${previous})` : sql`json_array(${previous})`}
- ELSE ${postgres ? sql`'[]'::jsonb` : sql`json('[]')`} END`,
+						sql`CASE WHEN ${jsonType(workInteractions.metadata, ["cardPresentation"])} = 'object'
+ THEN ${sql`jsonb_build_array(${previous})`}
+ ELSE ${sql`'[]'::jsonb`} END`,
 					)}`.as("presentation"),
 					updatedAt: sql<string>`${updatedAt}`.as("updated_at"),
 				})
@@ -100,10 +96,7 @@ export async function saveDecisionCardPresentation(
 				presentation: sql<DecisionCardPresentation>`${withCopyHistory(
 					db,
 					input.presentation,
-					postgres
-						? sql`coalesce(${stored} -> 'copyHistory', '[]'::jsonb) || jsonb_build_array(${stored} - 'copyHistory')`
-						: sql`json_insert(coalesce(json_extract(${stored}, '$.copyHistory'), json('[]')),
- '$[#]', json_remove(${stored}, '$.copyHistory'))`,
+					sql`coalesce(${stored} -> 'copyHistory', '[]'::jsonb) || jsonb_build_array(${stored} - 'copyHistory')`,
 				)}`,
 				updatedAt,
 			},
@@ -122,7 +115,6 @@ export function buildDecisionCardPresentationsStatement(
 		interactionIds: readonly string[];
 	},
 ) {
-	const workInteractionCardPresentations = coreTable(db, presentationsTable);
 	return db
 		.select()
 		.from(workInteractionCardPresentations)
@@ -131,7 +123,6 @@ export function buildDecisionCardPresentationsStatement(
 				eq(workInteractionCardPresentations.orgId, input.orgId),
 				eq(workInteractionCardPresentations.personId, input.personId),
 				anyIds(
-					db,
 					workInteractionCardPresentations.interactionId,
 					input.interactionIds,
 				),

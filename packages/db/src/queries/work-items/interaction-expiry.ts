@@ -1,3 +1,13 @@
+import { anyIds, jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	organizations,
+	platformCronCheckpoints,
+	policyPacks,
+	workInteractionResponses,
+	workInteractions,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { buildExpiredRunQuestionReview } from "./run-question-routing";
 import {
@@ -6,14 +16,7 @@ import {
 	auditReadTable,
 } from "../audit-delivery/tables";
 import { readAuditStores } from "../audit-delivery/read";
-import { coreTable } from "../../core-store/client";
 import { compareTimestampId, mergeLogStoreRows } from "../../utils/log-store";
-import {
-	anyIds,
-	coreStore,
-	jsonParameter,
-	jsonRead,
-} from "../../core-store/dialect";
 import {
 	interactionAuditTime,
 	interactionDay,
@@ -24,16 +27,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workItems as d1WorkItems,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
-import {
-	workInteractionResponses as d1WorkInteractionResponses,
-	workInteractions as d1WorkInteractions,
-	type WorkInteraction,
-} from "../../schema/work-interactions";
-import { policyPacks as d1PolicyPacks } from "../../schema/control-plane";
+import { type WorkInteraction } from "../../schema/work-interactions";
 import {
 	COORDINATION_TTL_DEFAULT_HOURS,
 	COORDINATION_TTL_MAX_HOURS,
@@ -50,8 +44,6 @@ import {
 	DecisionEnvelopeSchema,
 	matchesDeckClass,
 } from "@tedix/api-contract/schemas/os-decision-deck";
-import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
-import { organizations as d1Organizations } from "../../schema/organizations";
 import { WorkControlError, requireWorkItem } from "./factory-validation";
 import {
 	getWorkInteraction,
@@ -73,7 +65,6 @@ export async function expireWorkInteraction(
 		now: string;
 	},
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return (
 		(
 			await db
@@ -103,8 +94,6 @@ export async function expireWorkInteraction(
  * like `parseKernelGovernancePolicy`. Correlated on the outer interaction row.
  */
 function interactionTtlHoursSql(db: DbQueryClient, request = false) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	const policyPacks = coreTable(db, d1PolicyPacks);
 	const field = [
 		"governancePolicy",
 		request ? "requestTtlHours" : "coordinationTtlHours",
@@ -114,8 +103,8 @@ function interactionTtlHoursSql(db: DbQueryClient, request = false) {
 	const fallback = request
 		? REQUEST_TTL_DEFAULT_HOURS
 		: COORDINATION_TTL_DEFAULT_HOURS;
-	const numeric = jsonRead(db, sql`pp.definition`, field, "number");
-	return sql`${coreStore(db) === "postgres" ? sql`least` : sql`min`}(${max}, ${coreStore(db) === "postgres" ? sql`greatest` : sql`max`}(${min}, round(coalesce(
+	const numeric = jsonRead(sql`pp.definition`, field, "number");
+	return sql`${sql`least`}(${max}, ${sql`greatest`}(${min}, round(coalesce(
 		(SELECT ${numeric} FROM ${policyPacks} pp WHERE pp.organization_id = ${workInteractions.orgId} AND pp.status = 'active' ORDER BY pp.version DESC LIMIT 1),
 		(SELECT ${numeric} FROM ${policyPacks} pp WHERE pp.organization_id IS NULL AND pp.scope = 'system' AND pp.slug = 'system-default' AND pp.status = 'active' AND pp.published_at IS NOT NULL ORDER BY pp.version DESC LIMIT 1),
 		${fallback}))))`;
@@ -137,11 +126,10 @@ const OBSOLETE_REQUEST_REASONS = {
 type ObsoleteRequestCause = keyof typeof OBSOLETE_REQUEST_REASONS;
 
 export function staleLaneReminder(db: DbQueryClient, now: string) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
-	return sql`(${interactionJsonType(db, workInteractions.metadata, ["laneNudge"])} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} 'object' AND NOT EXISTS (
+	return sql`(${interactionJsonType(db, workInteractions.metadata, ["laneNudge"])} ${sql`IS NOT DISTINCT FROM`} 'object' AND NOT EXISTS (
 		SELECT 1 FROM work_interactions original
 		WHERE original.org_id=${workInteractions.orgId}
-		AND original.id=${jsonRead(db, workInteractions.metadata, ["laneNudge", "requestId"])}
+		AND original.id=${jsonRead(workInteractions.metadata, ["laneNudge", "requestId"])}
 		AND original.target_type=${workInteractions.targetType} AND original.target_id=${workInteractions.targetId}
 		AND original.status='open' AND (original.expires_at IS NULL OR original.expires_at>${now})
 	))`;
@@ -221,13 +209,7 @@ export async function sweepObsoleteWorkInteractions(
 	db: DbQueryClient,
 	p: { now: string; limit: number; dryRun?: boolean },
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const auditEvents = auditWriteTable(db);
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
-	const organizations = coreTable(db, d1Organizations);
 	const budget = Math.min(100, Math.max(0, Math.floor(p.limit)));
 	const empty = {
 		observed: 0,
@@ -244,7 +226,7 @@ export async function sweepObsoleteWorkInteractions(
 		.limit(1);
 	if (previous && previous.through >= p.now) return empty;
 	const runId = crypto.randomUUID();
-	const gate = sql`EXISTS (SELECT 1 FROM ${platformCronCheckpoints} WHERE ${platformCronCheckpoints.scheduleId}=${EXPIRY_SCAN} AND ${platformCronCheckpoints.through}=${p.now} AND ${jsonRead(db, platformCronCheckpoints.cursor, ["tediId"])}=${runId})`;
+	const gate = sql`EXISTS (SELECT 1 FROM ${platformCronCheckpoints} WHERE ${platformCronCheckpoints.scheduleId}=${EXPIRY_SCAN} AND ${platformCronCheckpoints.through}=${p.now} AND ${jsonRead(platformCronCheckpoints.cursor, ["tediId"])}=${runId})`;
 	const orgs = await db
 		.select({ id: organizations.id })
 		.from(organizations)
@@ -275,7 +257,6 @@ export async function sweepObsoleteWorkInteractions(
 				.where(
 					// bound-params: the organization query above selects at most ten IDs.
 					anyIds(
-						db,
 						platformCronCheckpoints.scheduleId,
 						orgs.map((org) => `${EXPIRY_SCAN}:${org.id}`),
 					),
@@ -291,7 +272,7 @@ export async function sweepObsoleteWorkInteractions(
 	let lastOrg = previous?.cursor?.key ?? "";
 	const unanswered = sql`NOT EXISTS (SELECT 1 FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${workInteractions.orgId} AND ${workInteractionResponses.interactionId}=${workInteractions.id})`;
 	const passedExpiry = sql`(${workInteractions.expiresAt} IS NOT NULL AND ${workInteractions.expiresAt}<=${p.now})`;
-	const staleCoordination = sql`(${workInteractions.kind}='coordination' AND ${workInteractions.targetType}='user' AND ${workInteractions.expiresAt} IS NULL AND ${interactionDay(db, sql`coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "refreshedAt"])}, ${jsonRead(db, workInteractions.metadata, ["refreshedAt"])}, ${workInteractions.createdAt})`)} <= ${interactionDay(db, sql`${p.now}`)} - ${interactionTtlHoursSql(db)} / 24.0)`;
+	const staleCoordination = sql`(${workInteractions.kind}='coordination' AND ${workInteractions.targetType}='user' AND ${workInteractions.expiresAt} IS NULL AND ${interactionDay(db, sql`coalesce(${jsonRead(workInteractions.metadata, ["notification", "refreshedAt"])}, ${jsonRead(workInteractions.metadata, ["refreshedAt"])}, ${workInteractions.createdAt})`)} <= ${interactionDay(db, sql`${p.now}`)} - ${interactionTtlHoursSql(db)} / 24.0)`;
 	const workHandoff = sql`(${workInteractions.kind}='handoff' AND ${workInteractions.workItemId} IS NOT NULL)`;
 	const requestCutoff = sql`${interactionDay(db, sql`${p.now}`)} - ${interactionTtlHoursSql(db, true)} / 24.0`;
 	const usesRequestWindow = sql`${workInteractions.expiresAt} IS NULL AND coalesce(${workInteractions.source}, '') NOT IN ('lane-dispatch-blocker', ${LANE_FAILURE_DECISION_SOURCE})`;
@@ -299,16 +280,13 @@ export async function sweepObsoleteWorkInteractions(
 	const lastResponse = sql`(SELECT max(${workInteractionResponses.respondedAt}) FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${workInteractions.orgId} AND ${workInteractionResponses.interactionId}=${workInteractions.id})`;
 	// Compare stored ISO instants as text: metadata is caller-supplied and a
 	// malformed refresh timestamp must not abort the organization's Postgres sweep.
-	const lastActivity = sql`${coreStore(db) === "postgres" ? sql`greatest` : sql`max`}(${workInteractions.createdAt},
-		coalesce(${lastResponse}, ''), coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "refreshedAt"])}, ''),
-		coalesce(${jsonRead(db, workInteractions.metadata, ["refreshedAt"])}, ''))`;
-	const handoffCutoff =
-		coreStore(db) === "postgres"
-			? sql`to_char((${p.now}::timestamptz - ${interactionTtlHoursSql(db, true)} * interval '1 hour') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
-			: sql`strftime('%Y-%m-%dT%H:%M:%fZ', ${p.now}, '-' || ${interactionTtlHoursSql(db, true)} || ' hours')`;
+	const lastActivity = sql`${sql`greatest`}(${workInteractions.createdAt},
+		coalesce(${lastResponse}, ''), coalesce(${jsonRead(workInteractions.metadata, ["notification", "refreshedAt"])}, ''),
+		coalesce(${jsonRead(workInteractions.metadata, ["refreshedAt"])}, ''))`;
+	const handoffCutoff = sql`to_char((${p.now}::timestamptz - ${interactionTtlHoursSql(db, true)} * interval '1 hour') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 	const staleHandoff = sql`(${workHandoff} AND ${usesRequestWindow} AND ${lastActivity} <= ${handoffCutoff})`;
 	const terminalWork = sql`(${workInteractions.kind} IN ('question','input','handoff') AND EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.orgId}=${workInteractions.orgId} AND ${workItems.id}=${workInteractions.workItemId} AND ${workItems.disposition} IN ('completed','cancelled')))`;
-	const triageUnavailable = sql`(${jsonRead(db, workInteractions.metadata, ["schema"])}='tedix.decision-capture.v1' AND ${jsonRead(db, workInteractions.metadata, ["triage", "status"])} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} 'ok')`;
+	const triageUnavailable = sql`(${jsonRead(workInteractions.metadata, ["schema"])}='tedix.decision-capture.v1' AND ${jsonRead(workInteractions.metadata, ["triage", "status"])} ${sql`IS DISTINCT FROM`} 'ok')`;
 	const obsolete = sql`(${staleHandoff} OR (${workHandoff} AND ${passedExpiry}) OR (${unanswered} AND (${staleLaneReminder(db, p.now)} OR ${passedExpiry} OR ${staleCoordination} OR ${staleAsk} OR ${terminalWork} OR ${triageUnavailable})))`;
 	for (const org of orgs) {
 		if (writes + 2 > budget) break;
@@ -401,9 +379,7 @@ export async function sweepObsoleteWorkInteractions(
 							eq(workInteractions.id, row.id),
 							eq(workInteractions.version, row.version),
 							eq(workInteractions.status, "open"),
-							coreStore(db) === "postgres"
-								? sql`${workInteractions.metadata}=${jsonParameter(db, row.metadata)}`
-								: sql`json(${workInteractions.metadata})=json(${JSON.stringify(row.metadata)})`,
+							sql`${workInteractions.metadata}=${jsonParameter(row.metadata)}`,
 							obsolete,
 						),
 					),
@@ -434,7 +410,7 @@ export async function sweepObsoleteWorkInteractions(
 									"body",
 								),
 								metadata:
-									sql<string>`${jsonParameter(db, { source: "interaction-expiry", requestId: row.id, cause: row.cause, runId })}`.as(
+									sql<string>`${jsonParameter({ source: "interaction-expiry", requestId: row.id, cause: row.cause, runId })}`.as(
 										"metadata",
 									),
 								createdAt: sql<string>`${p.now}`.as("createdAt"),
@@ -477,7 +453,7 @@ export async function sweepObsoleteWorkInteractions(
 							metadata:
 								// Drive exact-ID probes from this bounded page, rather than
 								// scanning all of the organization's expired request history.
-								sql`${coreStore(db) === "postgres" ? sql`jsonb_set(${jsonParameter(db, metadata)}, '{expiredIds}', (SELECT coalesce(jsonb_agg(expired.id), '[]'::jsonb) FROM work_interactions expired WHERE ${anyIds(db, sql`expired.id`, ids)} AND expired.org_id=${org.id} AND expired.resolution_fence=${fence} AND expired.status='expired'))` : sql`json_set(${JSON.stringify(metadata)},'$.expiredIds',json((SELECT json_group_array(expired.id) FROM json_each(${JSON.stringify(ids)}) candidates CROSS JOIN work_interactions expired ON expired.id=candidates.value WHERE expired.org_id=${org.id} AND expired.resolution_fence=${fence} AND expired.status='expired')))`}`.as(
+								sql`${sql`jsonb_set(${jsonParameter(metadata)}, '{expiredIds}', (SELECT coalesce(jsonb_agg(expired.id), '[]'::jsonb) FROM work_interactions expired WHERE ${anyIds(sql`expired.id`, ids)} AND expired.org_id=${org.id} AND expired.resolution_fence=${fence} AND expired.status='expired'))`}`.as(
 									"metadata",
 								),
 							timestamp: sql<number>`${interactionAuditTime(db, p.now)}`.as(
@@ -490,10 +466,10 @@ export async function sweepObsoleteWorkInteractions(
 						),
 				)
 				.returning({
-					expiredCount: (coreStore(db) === "postgres"
-						? sql<number>`jsonb_array_length(${auditEvents.metadata}->'expiredIds')`
-						: sql<number>`json_array_length(${auditEvents.metadata}, '$.expiredIds')`
-					).as("expired_count"),
+					expiredCount:
+						sql<number>`jsonb_array_length(${auditEvents.metadata}->'expiredIds')`.as(
+							"expired_count",
+						),
 				}),
 		);
 		statements.push(
@@ -567,7 +543,6 @@ export async function restoreExpiredWorkInteraction(
 		now: string;
 	},
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	await validateActor(db, p.orgId, p.actor);
 	if (p.actor.type !== "user")
 		throw new WorkControlError(
@@ -644,7 +619,7 @@ export async function restoreExpiredWorkInteraction(
 					targetId: workInteractions.targetId,
 					dueAt: workInteractions.dueAt,
 					createdAt: sql<string>`${p.now}`.as("createdAt"),
-					metadata: sql<string>`${jsonParameter(db, metadata)}`.as("metadata"),
+					metadata: sql<string>`${jsonParameter(metadata)}`.as("metadata"),
 					id: sql<string>`${id}`.as("id"),
 					status: sql<string>`'open'`.as("status"),
 					version: sql<number>`1`.as("version"),
@@ -658,7 +633,7 @@ export async function restoreExpiredWorkInteraction(
 						eq(workInteractions.status, "expired"),
 						eq(workInteractions.resolutionFence, row.resolutionFence!),
 						sql`NOT EXISTS (SELECT 1 FROM work_interaction_responses WHERE org_id=${p.orgId} AND interaction_id=${p.interactionId})`,
-						sql`NOT EXISTS (SELECT 1 FROM work_interactions successor WHERE successor.org_id=${p.orgId} AND ${jsonRead(db, sql`successor.metadata`, ["restoredFrom", "id"])}=${p.interactionId} AND ${jsonRead(db, sql`successor.metadata`, ["restoredFrom", "receiptId"])}=${p.receiptId})`,
+						sql`NOT EXISTS (SELECT 1 FROM work_interactions successor WHERE successor.org_id=${p.orgId} AND ${jsonRead(sql`successor.metadata`, ["restoredFrom", "id"])}=${p.interactionId} AND ${jsonRead(sql`successor.metadata`, ["restoredFrom", "receiptId"])}=${p.receiptId})`,
 						sql`NOT EXISTS (SELECT 1 FROM work_items source WHERE source.org_id=${p.orgId} AND source.id=${row.workItemId} AND source.disposition IN ('completed','cancelled'))`,
 					),
 				),

@@ -1,13 +1,9 @@
+import { anyIds } from "../../core-store/pg-sql";
+import { workItemRelations, workItems } from "../../schema-pg/core";
 import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, sqliteIndexHint } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemDisposition } from "../../schema/work-item-enums";
-import {
-	type WorkItemRelation,
-	workItemRelations,
-	workItems,
-} from "../../schema/work-items";
+import { type WorkItemRelation } from "../../schema/work-items";
 import { dependencyBlocks } from "./dependency-readiness";
 
 export interface WorkItemDependencyRow {
@@ -24,8 +20,8 @@ export async function queryWorkItemBlockers(
 	orgId: string,
 	options?: { blockerWorkItemId: string },
 ): Promise<WorkItemDependencyRow[]> {
-	const items = coreTable(db, workItems);
-	const relations = coreTable(db, workItemRelations);
+	const items = workItems;
+	const relations = workItemRelations;
 	return (
 		db
 			.select({
@@ -67,8 +63,8 @@ export function listActiveWorkItemBlockers(
 	workItemIds: readonly string[],
 	scope?: { projectId: string; limit: number },
 ) {
-	const items = coreTable(db, workItems);
-	const relations = coreTable(db, workItemRelations);
+	const items = workItems;
+	const relations = workItemRelations;
 	return db
 		.select({
 			workItemId: relations.toWorkItemId,
@@ -86,10 +82,8 @@ export function listActiveWorkItemBlockers(
 		.where(
 			and(
 				// For a bounded group page, seek its incoming edges by target.
-				scope
-					? sql`${sqliteIndexHint(db, relations.orgId)} = ${orgId}`
-					: eq(relations.orgId, orgId),
-				anyIds(db, relations.toWorkItemId, workItemIds),
+				scope ? sql`${relations.orgId} = ${orgId}` : eq(relations.orgId, orgId),
+				anyIds(relations.toWorkItemId, workItemIds),
 				scope ? eq(items.projectId, scope.projectId) : undefined,
 				eq(relations.relationType, "blocks"),
 				dependencyBlocks(
@@ -113,8 +107,8 @@ export async function findWorkItemsBlockedBy(
 	blockerWorkItemId: string,
 	orgId: string,
 ): Promise<WorkItemDependencyRow[]> {
-	const items = coreTable(db, workItems);
-	const relations = coreTable(db, workItemRelations);
+	const items = workItems;
+	const relations = workItemRelations;
 	return db
 		.select({
 			id: items.id,
@@ -134,7 +128,7 @@ export async function findWorkItemsBlockedBy(
 				eq(relations.fromWorkItemId, blockerWorkItemId),
 				eq(relations.relationType, "blocks"),
 				// Seek the blocker's edges rather than scanning the tenant's edges.
-				sql`${sqliteIndexHint(db, relations.orgId)} = ${orgId}`,
+				sql`${relations.orgId} = ${orgId}`,
 			),
 		)
 		.orderBy(
@@ -161,8 +155,8 @@ export async function listWorkItemRelations(
 		offset?: number;
 	},
 ): Promise<{ relations: WorkItemRelation[]; truncated: boolean }> {
-	const items = coreTable(db, workItems);
-	const relations = coreTable(db, workItemRelations);
+	const items = workItems;
+	const relations = workItemRelations;
 	const limit = Math.min(500, Math.max(1, params.limit ?? 200));
 	const rows = await db
 		.select()

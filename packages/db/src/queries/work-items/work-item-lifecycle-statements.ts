@@ -1,16 +1,15 @@
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonParameter } from "../../core-store/dialect";
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
 import type { WorkItemDisposition } from "../../schema/work-item-enums";
-import {
-	type WorkItem,
-	workItemComments,
-	workItems,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { getScopedWorkItem, type WorkActor } from "./factory-state";
 import { noteWorkItemChange } from "../../core-store/work-change";
 
@@ -48,8 +47,8 @@ export function lifecycleEventInsert(
 		payload?: Record<string, JsonValue>;
 	},
 ) {
-	const storeWorkEvents = coreTable(db, workEvents);
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkEvents = workEvents;
+	const storeWorkItems = workItems;
 	const eventId = params.eventId ?? crypto.randomUUID();
 	noteWorkItemChange(params.orgId, params.workItemId);
 	return db.insert(storeWorkEvents).select(
@@ -67,7 +66,7 @@ export function lifecycleEventInsert(
 				actorSessionId: sql<
 					string | null
 				>`${params.actor.sessionId ?? null}`.as("actor_session_id"),
-				payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+				payload: sql<Record<string, JsonValue>>`${jsonParameter({
 					...params.payload,
 					...(params.actor.delegatedCompletion
 						? {
@@ -89,10 +88,10 @@ export function lifecycleEventInsert(
 					params.requiresPreviousWrite ? sql`changes() = 1` : undefined,
 					params.proposalDecisionId === undefined
 						? undefined
-						: sql`${jsonRead(db, storeWorkItems.metadata, ["proposalDecisionId"])} = ${params.proposalDecisionId}`,
+						: sql`${jsonRead(storeWorkItems.metadata, ["proposalDecisionId"])} = ${params.proposalDecisionId}`,
 					params.specificationUpdateId === undefined
 						? undefined
-						: sql`${jsonRead(db, storeWorkItems.metadata, ["specificationUpdateId"])}=${params.specificationUpdateId}`,
+						: sql`${jsonRead(storeWorkItems.metadata, ["specificationUpdateId"])}=${params.specificationUpdateId}`,
 				),
 			),
 	);
@@ -105,8 +104,8 @@ export function dispatchReceiptInsert(
 	at: string,
 	receiptId: string,
 ) {
-	const storeWorkItemComments = coreTable(db, workItemComments);
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkItemComments = workItemComments;
+	const storeWorkItems = workItems;
 	return db.insert(storeWorkItemComments).select(
 		db
 			.select({
@@ -126,7 +125,7 @@ export function dispatchReceiptInsert(
 					eq(storeWorkItems.id, item.id),
 					eq(storeWorkItems.version, item.version + 1),
 					eq(storeWorkItems.updatedAt, at),
-					sql`${jsonRead(db, storeWorkItems.metadata, ["laneDispatchReceiptId"])} = ${receiptId}`,
+					sql`${jsonRead(storeWorkItems.metadata, ["laneDispatchReceiptId"])} = ${receiptId}`,
 				),
 			),
 	);
@@ -157,7 +156,7 @@ export async function refusedWorkWriteReason(
 		return `${p.terminal}: it is already ${current.disposition}`;
 	if (current.version !== p.expectedVersion)
 		return `Work changed before it could be ${p.action}: version ${current.version}, expected ${p.expectedVersion}. Read it again`;
-	const storeWorkAttempts = coreTable(db, workAttempts);
+	const storeWorkAttempts = workAttempts;
 	const live = (
 		await db
 			.select({ id: storeWorkAttempts.id })

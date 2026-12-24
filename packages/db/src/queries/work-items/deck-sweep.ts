@@ -1,12 +1,15 @@
-import { dependencyBlocks } from "./dependency-readiness";
-import { coreTable } from "../../core-store/client";
+import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	jsonWrite,
-	sqliteIndexHint,
-} from "../../core-store/dialect";
+	organizationMembers,
+	organizations,
+	projects,
+	tediObjectives,
+	workAttempts,
+	workInteractions,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
+import { dependencyBlocks } from "./dependency-readiness";
 import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type {
 	DeckPipelineConfig,
@@ -17,18 +20,8 @@ import {
 	DeckSweepReceiptSchema,
 } from "@tedix/api-contract/schemas/deck-pipeline";
 import type { DbQueryClient } from "../../query-client";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { projects as d1Projects } from "../../schema/projects";
-import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
 import type { ServedObjective } from "@tedix/api-contract/schemas/organization-purpose";
 import type { DeckSourceWorkFacts } from "@tedix/api-contract/schemas/deck-priority";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import {
-	workItems as d1WorkItems,
-	workItemRelations as d1WorkItemRelations,
-} from "../../schema/work-items";
 
 /** One id-ordered page of organizations that configured decision learning; continue with `afterId`. */
 export async function listDeckSweepOrganizations(
@@ -36,13 +29,12 @@ export async function listDeckSweepOrganizations(
 	limit = 50,
 	afterId?: string,
 ) {
-	const organizations = coreTable(db, d1Organizations);
 	const rows = await db
 		.select({ id: organizations.id })
 		.from(organizations)
 		.where(
 			and(
-				sql`${jsonRead(db, organizations.metadata, ["decisionLearning"])} IS NOT NULL`,
+				sql`${jsonRead(organizations.metadata, ["decisionLearning"])} IS NOT NULL`,
 				afterId === undefined ? undefined : gt(organizations.id, afterId),
 			),
 		)
@@ -57,7 +49,6 @@ export async function listDeckSweepRecipients(
 	orgId: string,
 	limit: number,
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const rows = await db
 		.select({
 			userId: organizationMembers.userId,
@@ -90,7 +81,6 @@ export async function listRecipientCards(
 		limit: number;
 	},
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return db
 		.select({
 			id: workInteractions.id,
@@ -129,9 +119,6 @@ export async function listDeckSourceStates(
 	ids: readonly string[],
 	now: Date,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
 	const result = new Map<string, string>();
 	const unique = [...new Set(ids)];
 	if (unique.length) {
@@ -162,10 +149,8 @@ export async function listDeckSourceStates(
 				and(
 					// Unary plus: prod statistics otherwise walk every Work item of the
 					// organization through a covering org index (30k rows per page).
-					coreStore(db) === "d1"
-						? sql`${sqliteIndexHint(db, workItems.orgId)} = ${orgId}`
-						: eq(workItems.orgId, orgId),
-					anyIds(db, workItems.id, unique),
+					eq(workItems.orgId, orgId),
+					anyIds(workItems.id, unique),
 				),
 			);
 		for (const row of rows) result.set(row.id, row.state);
@@ -178,9 +163,6 @@ function buildDeckSourceObjectivesStatement(
 	orgId: string,
 	unique: readonly string[],
 ) {
-	const projects = coreTable(db, d1Projects);
-	const tediObjectives = coreTable(db, d1TediObjectives);
-	const workItems = coreTable(db, d1WorkItems);
 	const top = db
 		.select({ id: tediObjectives.id })
 		.from(tediObjectives)
@@ -215,7 +197,7 @@ function buildDeckSourceObjectivesStatement(
 				eq(tediObjectives.status, "active"),
 			),
 		)
-		.where(and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, unique)));
+		.where(and(eq(workItems.orgId, orgId), anyIds(workItems.id, unique)));
 }
 
 /**
@@ -248,9 +230,6 @@ function buildDeckSourceWorkFactsStatement(
 	orgId: string,
 	unique: readonly string[],
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
 	const waiting = sql`FROM ${workItemRelations} r JOIN ${workItems} waiting ON waiting.id=r.to_work_item_id AND waiting.org_id=r.org_id WHERE r.org_id=${orgId} AND r.from_work_item_id=${workItems}.${sql.identifier("id")} AND r.relation_type='blocks' AND waiting.disposition='accepted'`;
 	return db
 		.select({
@@ -268,7 +247,7 @@ function buildDeckSourceWorkFactsStatement(
 				),
 		})
 		.from(workItems)
-		.where(and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, unique)));
+		.where(and(eq(workItems.orgId, orgId), anyIds(workItems.id, unique)));
 }
 
 /** Read served objectives and ranking facts for a set of Work items in one batch. */
@@ -309,7 +288,6 @@ export async function listCardStatuses(
 	orgId: string,
 	ids: readonly string[],
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const result = new Map<string, string>();
 	const unique = [...new Set(ids)];
 	if (unique.length) {
@@ -320,7 +298,7 @@ export async function listCardStatuses(
 				and(
 					eq(workInteractions.orgId, orgId),
 					isNotNull(workInteractions.targetId),
-					anyIds(db, workInteractions.id, unique),
+					anyIds(workInteractions.id, unique),
 				),
 			);
 		for (const row of rows) result.set(row.id, row.status);
@@ -329,10 +307,9 @@ export async function listCardStatuses(
 }
 
 export async function getDeckSweepReceipt(db: DbQueryClient, orgId: string) {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({
-			receipt: jsonRead(db, organizations.metadata, ["deckSweep"], "json"),
+			receipt: jsonRead(organizations.metadata, ["deckSweep"], "json"),
 		})
 		.from(organizations)
 		.where(eq(organizations.id, orgId))
@@ -356,12 +333,11 @@ export async function recordDeckSweepReceipt(
 	orgId: string,
 	receipt: DeckSweepReceipt,
 ) {
-	const organizations = coreTable(db, d1Organizations);
 	const parsed = DeckSweepReceiptSchema.parse(receipt);
 	await db
 		.update(organizations)
 		.set({
-			metadata: jsonWrite(db, organizations.metadata, ["deckSweep"], parsed),
+			metadata: jsonWrite(organizations.metadata, ["deckSweep"], parsed),
 		})
 		.where(eq(organizations.id, orgId));
 }
@@ -371,13 +347,12 @@ const deckRulesPath = [...deckPipelinePath, "rules"];
 
 /** The stored rules JSON is an opaque version token, including for older configs. */
 export async function readDeckRules(db: DbQueryClient, orgId: string) {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({
-			pipeline: jsonRead(db, organizations.metadata, deckPipelinePath, "json"),
+			pipeline: jsonRead(organizations.metadata, deckPipelinePath, "json"),
 			version: sql<
 				string | null
-			>`cast(${jsonRead(db, organizations.metadata, deckRulesPath, "json")} as text)`,
+			>`cast(${jsonRead(organizations.metadata, deckRulesPath, "json")} as text)`,
 		})
 		.from(organizations)
 		.where(eq(organizations.id, orgId))
@@ -396,12 +371,11 @@ export async function setDeckRules(
 	rules: DeckPipelineConfig["rules"],
 	expectedVersion: string | null,
 ) {
-	const organizations = coreTable(db, d1Organizations);
-	const version = sql`cast(${jsonRead(db, organizations.metadata, deckRulesPath, "json")} as text)`;
+	const version = sql`cast(${jsonRead(organizations.metadata, deckRulesPath, "json")} as text)`;
 	const [updated] = await db
 		.update(organizations)
 		.set({
-			metadata: jsonWrite(db, organizations.metadata, deckRulesPath, rules),
+			metadata: jsonWrite(organizations.metadata, deckRulesPath, rules),
 		})
 		.where(
 			and(
@@ -420,12 +394,10 @@ export async function setDeckHidingClasses(
 	orgId: string,
 	hidingClasses: DeckPipelineConfig["hidingClasses"],
 ) {
-	const organizations = coreTable(db, d1Organizations);
 	await db
 		.update(organizations)
 		.set({
 			metadata: jsonWrite(
-				db,
 				organizations.metadata,
 				[...deckPipelinePath, "hidingClasses"],
 				hidingClasses,
@@ -448,14 +420,13 @@ export async function findNotUsefulAnswer(
 		projectId?: string | null;
 	},
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	if (!p.workItemId && !p.projectId) return null;
 	const [row] = await db
 		.select({
 			id: workInteractions.id,
 			reason: sql<
 				string | null
-			>`${jsonRead(db, workInteractions.metadata, ["curation", "notUseful", "reason"])}`.as(
+			>`${jsonRead(workInteractions.metadata, ["curation", "notUseful", "reason"])}`.as(
 				"not_useful_reason",
 			),
 			cancelledAt: workInteractions.cancelledAt,
@@ -471,9 +442,7 @@ export async function findNotUsefulAnswer(
 					? eq(workInteractions.workItemId, p.workItemId)
 					: eq(workInteractions.projectId, p.projectId!),
 				sql`lower(trim(${workInteractions.subject}))=${p.subject.trim().toLowerCase()}`,
-				coreStore(db) === "postgres"
-					? sql`jsonb_typeof(${jsonRead(db, workInteractions.metadata, ["curation", "notUseful"], "json")}) = 'object'`
-					: sql`json_type(${workInteractions.metadata},'$.curation.notUseful')='object'`,
+				sql`jsonb_typeof(${jsonRead(workInteractions.metadata, ["curation", "notUseful"], "json")}) = 'object'`,
 			),
 		)
 		.orderBy(desc(workInteractions.createdAt))

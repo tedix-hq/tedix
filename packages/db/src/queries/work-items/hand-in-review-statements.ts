@@ -1,16 +1,15 @@
+import {
+	workItemComments,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkAttempt } from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-	workItemRelations as d1WorkItemRelations,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { checkRunComment, type ReviewVerdict } from "./check-statements";
 import { buildDetachedReviewFixStepStatement } from "./hand-in-detached-review-fix-statement";
 import {
@@ -64,7 +63,7 @@ export function buildHandInReviewStatements(
 	},
 ): { statements: BatchItem<"sqlite">[]; passParent?: WorkItem } {
 	const { item, parent, attempt, checks, at, winner, verdict } = params;
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	const check = verdict !== undefined;
 	const reviewFailed = verdict?.verdict === "fail";
 	const finished = verdict?.verdict === "pass";
@@ -89,7 +88,7 @@ export function buildHandInReviewStatements(
 	const escalated = round > maxRounds;
 	const stepId = finished || (!check && escalated) ? null : crypto.randomUUID();
 	const followUp = check ? "fix" : "check";
-	const comments = coreTable(db, d1WorkItemComments);
+	const comments = workItemComments;
 	const checkRound = parent.reviewRound + 1;
 	const checkedVersion =
 		textOf(item.metadata?.reviewVersion, 1000) ?? verdict?.coversVersion;
@@ -155,7 +154,7 @@ export function buildHandInReviewStatements(
 		);
 	}
 	if (reviewFailed) {
-		const relations = coreTable(db, d1WorkItemRelations);
+		const relations = workItemRelations;
 		if (escalated)
 			statements.push(
 				db

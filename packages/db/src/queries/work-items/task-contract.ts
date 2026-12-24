@@ -1,13 +1,9 @@
-import { coreTable } from "../../core-store/client";
+import { workAttempts, workEvents } from "../../schema-pg/core";
 import { and, eq } from "drizzle-orm";
 import { assertChildTaskContract } from "@tedix/api-contract/utils/task-contract-terms";
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workAttempts as d1WorkAttempts,
-	type WorkAttempt,
-} from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { type WorkAttempt } from "../../schema/work-attempts";
 import type { WorkItem } from "../../schema/work-items";
 
 /** Admission evidence is the source of truth, never caller-supplied Attempt metadata. */
@@ -22,7 +18,6 @@ export async function getAdmittedTaskContractSnapshot(
 	db: DbQueryClient,
 	attempt: Pick<WorkAttempt, "orgId" | "workItemId" | "admissionId">,
 ) {
-	const workEvents = coreTable(db, d1WorkEvents);
 	if (!attempt.admissionId) return null;
 	const [event] = await db
 		.select({ payload: workEvents.payload })
@@ -51,8 +46,6 @@ export async function taskContractRefusal(
 	item: WorkItem,
 	now: string,
 ): Promise<string | undefined> {
-	const workEvents = coreTable(db, d1WorkEvents);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	if (!item.metadata?.childDelegation && !item.acceptanceContract?.taskContract)
 		return;
 	const terms = TaskContractTermsSchema.safeParse(

@@ -1,9 +1,7 @@
+import { anyIds, jsonRead } from "../../core-store/pg-sql";
+import { workAttempts, workItems } from "../../schema-pg/core";
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead, sqliteIndexHint } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
 import { personalWorkFeedPredicate } from "./personal-feed";
 
 /** Resolve active and completed references without exposing another organization's Work. */
@@ -13,7 +11,7 @@ export async function listDispatcherWorkReferences(
 	ids: ReadonlySet<string>,
 ) {
 	if (!ids.size) return [];
-	const w = coreTable(db, workItems);
+	const w = workItems;
 	return db
 		.select({
 			id: w.id,
@@ -26,7 +24,7 @@ export async function listDispatcherWorkReferences(
 		.where(
 			and(
 				eq(w.orgId, orgId),
-				anyIds(db, w.id, [...ids]),
+				anyIds(w.id, [...ids]),
 				inArray(w.disposition, ["accepted", "completed"]),
 			),
 		);
@@ -43,8 +41,8 @@ export async function listDispatcherAdmissionReferences(
 	},
 ) {
 	if (!params.attemptIds.size) return [];
-	const a = coreTable(db, workAttempts);
-	const w = coreTable(db, workItems);
+	const a = workAttempts;
+	const w = workItems;
 	return db
 		.select({
 			attemptId: a.id,
@@ -55,20 +53,20 @@ export async function listDispatcherAdmissionReferences(
 			outcome: a.outcome,
 			reporterId: sql<
 				string | null
-			>`${jsonRead(db, a.metadata, ["machineReporterId"])}`.as(
+			>`${jsonRead(a.metadata, ["machineReporterId"])}`.as(
 				"attempt_reporter_id",
 			),
-			lane: sql<
-				string | null
-			>`${jsonRead(db, a.metadata, ["dispatcherLane"])}`.as("attempt_lane"),
+			lane: sql<string | null>`${jsonRead(a.metadata, ["dispatcherLane"])}`.as(
+				"attempt_lane",
+			),
 		})
 		.from(a)
 		.innerJoin(w, and(eq(w.orgId, a.orgId), eq(w.id, a.workItemId)))
 		.where(
 			and(
 				// D1 otherwise prefers the org/time index to probing the reported IDs.
-				eq(sqliteIndexHint(db, a.orgId), params.orgId),
-				anyIds(db, a.id, [...params.attemptIds]),
+				eq(a.orgId, params.orgId),
+				anyIds(a.id, [...params.attemptIds]),
 				params.excludeProjectId
 					? or(isNull(w.projectId), ne(w.projectId, params.excludeProjectId))
 					: undefined,

@@ -1,14 +1,11 @@
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { workInteractions, workItems } from "../../schema-pg/core";
 import { interactionJsonType } from "./interaction-store";
 import { and, asc, desc, eq, exists, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 
 function supportDraftCandidateSource(db: DbQueryClient) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return and(
 		sql`${interactionJsonType(db, workInteractions.metadata, ["supportTicketId"])} = 'text'`,
 		sql`${interactionJsonType(db, workInteractions.metadata, ["supportVersion"])} = 'integer'`,
@@ -16,10 +13,10 @@ function supportDraftCandidateSource(db: DbQueryClient) {
 			sql`${workInteractions.source} = 'support-draft'`,
 			and(
 				sql`${workInteractions.source} = 'night-source-adapter'`,
-				sql`${jsonRead(db, workInteractions.metadata, ["originalSource"])} = 'support-work-draft'`,
-				sql`${jsonRead(db, workInteractions.metadata, ["sourceKey"])} = 'support-draft:' || (${jsonRead(db, workInteractions.metadata, ["supportTicketId"])}) || ':' || (${jsonRead(db, workInteractions.metadata, ["supportVersion"], "number")})`,
-				sql`${jsonRead(db, workInteractions.metadata, ["decisionDeck", "classId"])} = 'support.reply'`,
-				sql`${jsonRead(db, workInteractions.metadata, ["decisionDeck", "kind"])} = 'outbound'`,
+				sql`${jsonRead(workInteractions.metadata, ["originalSource"])} = 'support-work-draft'`,
+				sql`${jsonRead(workInteractions.metadata, ["sourceKey"])} = 'support-draft:' || (${jsonRead(workInteractions.metadata, ["supportTicketId"])}) || ':' || (${jsonRead(workInteractions.metadata, ["supportVersion"], "number")})`,
+				sql`${jsonRead(workInteractions.metadata, ["decisionDeck", "classId"])} = 'support.reply'`,
+				sql`${jsonRead(workInteractions.metadata, ["decisionDeck", "kind"])} = 'outbound'`,
 			),
 		),
 	);
@@ -30,13 +27,12 @@ function supportDraftSupersession(
 	now: string,
 	supersededBy: string,
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	return {
 		status: "expired" as const,
 		expiredAt: now,
 		resolutionFence: crypto.randomUUID(),
 		version: sql`${workInteractions.version}+1`,
-		metadata: jsonWrite(db, workInteractions.metadata, ["supersession"], {
+		metadata: jsonWrite(workInteractions.metadata, ["supersession"], {
 			reason: "newer_support_draft",
 			supersededBy,
 			at: now,
@@ -49,12 +45,11 @@ export async function supersedeSupportDraftInteractions(
 	db: DbQueryClient,
 	p: { orgId: string; ticketId: string; targetId: string; now: string },
 ) {
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const sameSource = and(
 		eq(workInteractions.orgId, p.orgId),
 		eq(workInteractions.targetType, "user"),
 		eq(workInteractions.targetId, p.targetId),
-		sql`${jsonRead(db, workInteractions.metadata, ["supportTicketId"])} = ${p.ticketId}`,
+		sql`${jsonRead(workInteractions.metadata, ["supportTicketId"])} = ${p.ticketId}`,
 		supportDraftCandidateSource(db),
 	);
 	const [latest] = await db
@@ -63,7 +58,7 @@ export async function supersedeSupportDraftInteractions(
 		.where(and(sameSource, sql`${workInteractions.source} = 'support-draft'`))
 		.orderBy(
 			desc(
-				sql`${jsonRead(db, workInteractions.metadata, ["supportVersion"], "number")}`,
+				sql`${jsonRead(workInteractions.metadata, ["supportVersion"], "number")}`,
 			),
 			desc(workInteractions.id),
 		)
@@ -76,7 +71,7 @@ export async function supersedeSupportDraftInteractions(
 			and(
 				sameSource,
 				eq(workInteractions.status, "open"),
-				sql`${jsonRead(db, workInteractions.metadata, ["supportVersion"], "number")} < ${latest.metadata.supportVersion}`,
+				sql`${jsonRead(workInteractions.metadata, ["supportVersion"], "number")} < ${latest.metadata.supportVersion}`,
 			),
 		)
 		.returning({ id: workInteractions.id });
@@ -93,8 +88,6 @@ export async function sweepSupersededSupportDraftInteractions(
 		limit: number;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const newer = alias(workInteractions, "newer_support_draft");
 	const replacement = db
 		.select({ id: newer.id })
@@ -106,12 +99,12 @@ export async function sweepSupersededSupportDraftInteractions(
 				eq(newer.targetId, p.targetId),
 				sql`${newer.source} = 'support-draft'`,
 				sql`${interactionJsonType(db, newer.metadata, ["supportVersion"])} = 'integer'`,
-				sql`${jsonRead(db, newer.metadata, ["supportTicketId"])} = ${jsonRead(db, workInteractions.metadata, ["supportTicketId"])}`,
-				sql`${jsonRead(db, newer.metadata, ["supportVersion"], "number")} > ${jsonRead(db, workInteractions.metadata, ["supportVersion"], "number")}`,
+				sql`${jsonRead(newer.metadata, ["supportTicketId"])} = ${jsonRead(workInteractions.metadata, ["supportTicketId"])}`,
+				sql`${jsonRead(newer.metadata, ["supportVersion"], "number")} > ${jsonRead(workInteractions.metadata, ["supportVersion"], "number")}`,
 			),
 		)
 		.orderBy(
-			desc(sql`${jsonRead(db, newer.metadata, ["supportVersion"], "number")}`),
+			desc(sql`${jsonRead(newer.metadata, ["supportVersion"], "number")}`),
 			desc(newer.id),
 		)
 		.limit(1);

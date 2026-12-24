@@ -1,18 +1,14 @@
+import { workItemComments, workItems } from "../../schema-pg/core";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import type {
 	WorkAttempt,
 	WorkAttemptOutcome,
 } from "../../schema/work-attempts";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import type { ReviewVerdict } from "./check-statements";
 import { WorkFactoryError } from "./factory-state";
 import {
@@ -38,8 +34,8 @@ function reviewReasonComment(
 	db: DbQueryClient,
 	params: { item: WorkItem; attempt: WorkAttempt; at: string; body: string },
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
+	const items = workItems;
+	const comments = workItemComments;
 	const { item, attempt, at } = params;
 	return db
 		.insert(
@@ -102,7 +98,7 @@ export async function buildHandInItemStatements(
 		verdict,
 		checks,
 	} = params;
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	// A review step is never itself reviewed.
 	const policy = check || reviewOf ? "none" : workReviewPolicy(item);
 	const ownerCloseout =

@@ -1,24 +1,14 @@
+import { anyIds, jsonRead, jsonType, jsonWrite } from "../../core-store/pg-sql";
+import { workEvents, workItemComments, workItems } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
 import { and, asc, count, desc, eq, exists, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	jsonRead,
-	jsonType,
-	jsonWrite,
-} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import type { WorkItemCommentAuthorType } from "../../schema/work-item-enums";
-import {
-	type WorkItemComment,
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkItemComment } from "../../schema/work-items";
 
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { ownerCommentUpdateStatements } from "./owner-updates";
@@ -43,7 +33,6 @@ export async function getWorkItemCommentById(
 	id: string,
 	scope?: { orgId: string; workItemId: string },
 ): Promise<WorkItemComment | null> {
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const byId = eq(workItemComments.id, id);
 	const condition = scope
 		? and(
@@ -62,9 +51,6 @@ export async function addWorkItemComment(
 	db: DbQueryClient,
 	params: AddWorkItemCommentParams,
 ): Promise<WorkItemComment> {
-	const workEvents = coreTable(db, d1WorkEvents);
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const workItems = coreTable(db, d1WorkItems);
 	if (containsCardSecret([params.body, params.metadata]))
 		throw new Error(CARD_SECRET_MESSAGE);
 	const item = (
@@ -146,8 +132,6 @@ export async function editWorkItemComment(
 	},
 ): Promise<WorkItemComment | null> {
 	if (containsCardSecret([params.body])) throw new Error(CARD_SECRET_MESSAGE);
-	const workEvents = coreTable(db, d1WorkEvents);
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const authorComment = and(
 		eq(workItemComments.id, params.commentId),
 		eq(workItemComments.orgId, params.orgId),
@@ -161,7 +145,6 @@ export async function editWorkItemComment(
 			.set({
 				body: params.body,
 				metadata: jsonWrite(
-					db,
 					workItemComments.metadata,
 					["editedAt"],
 					params.editedAt,
@@ -173,8 +156,7 @@ export async function editWorkItemComment(
 			.update(workEvents)
 			.set({
 				payload: jsonWrite(
-					db,
-					jsonWrite(db, workEvents.payload, ["summary"], params.body),
+					jsonWrite(workEvents.payload, ["summary"], params.body),
 					["editedAt"],
 					params.editedAt,
 				),
@@ -210,8 +192,6 @@ export async function deleteWorkItemComment(
 		authorId: string;
 	},
 ): Promise<boolean> {
-	const workEvents = coreTable(db, d1WorkEvents);
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const [deleted] = await db.batch([
 		db
 			.delete(workItemComments)
@@ -272,7 +252,7 @@ export async function listWorkItemCommentPage(
 		oldestFirst?: boolean;
 	},
 ) {
-	const comments = coreTable(db, d1WorkItemComments);
+	const comments = workItemComments;
 	const scope = and(
 		eq(comments.orgId, params.orgId),
 		eq(comments.workItemId, params.workItemId),
@@ -315,11 +295,11 @@ export async function listWorkItemChecklistStates(
 	db: DbQueryClient,
 	params: { orgId: string; workItemId: string; keys: string[] },
 ) {
-	const comments = coreTable(db, d1WorkItemComments);
+	const comments = workItemComments;
 	const keyPath = ["workChecklist", "key"];
 	const checkedPath = ["workChecklist", "checked"];
-	const key = jsonRead(db, comments.metadata, keyPath);
-	const checked = jsonRead(db, comments.metadata, checkedPath, "boolean");
+	const key = jsonRead(comments.metadata, keyPath);
+	const checked = jsonRead(comments.metadata, checkedPath, "boolean");
 	const updates = db
 		.select({
 			key: key.mapWith(String).as("checklist_key"),
@@ -333,9 +313,9 @@ export async function listWorkItemChecklistStates(
 			and(
 				eq(comments.orgId, params.orgId),
 				eq(comments.workItemId, params.workItemId),
-				eq(jsonType(db, comments.metadata, keyPath), "string"),
-				eq(jsonType(db, comments.metadata, checkedPath), "boolean"),
-				anyIds(db, key, params.keys),
+				eq(jsonType(comments.metadata, keyPath), "string"),
+				eq(jsonType(comments.metadata, checkedPath), "boolean"),
+				anyIds(key, params.keys),
 			),
 		)
 		.as("checklist_updates");
@@ -349,7 +329,6 @@ export async function listRecentWorkItemComments(
 	db: DbQueryClient,
 	p: ListRecentWorkItemCommentsParams,
 ) {
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	return db
 		.select({
 			id: workItemComments.id,
@@ -374,7 +353,6 @@ export async function getOldestWorkItemCommentBySource(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string; source: string },
 ): Promise<WorkItemComment | undefined> {
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const [row] = await db
 		.select()
 		.from(workItemComments)
@@ -382,7 +360,7 @@ export async function getOldestWorkItemCommentBySource(
 			and(
 				eq(workItemComments.orgId, p.orgId),
 				eq(workItemComments.workItemId, p.workItemId),
-				eq(jsonRead(db, workItemComments.metadata, ["source"]), p.source),
+				eq(jsonRead(workItemComments.metadata, ["source"]), p.source),
 			),
 		)
 		.orderBy(asc(workItemComments.createdAt), asc(workItemComments.id))
@@ -400,7 +378,6 @@ export async function getLatestWorkItemCommentByAuthor(
 		authorId: string;
 	},
 ) {
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const [row] = await db
 		.select({ body: workItemComments.body })
 		.from(workItemComments)
@@ -435,7 +412,6 @@ export async function listWorkCommentEvents(
 		limit: number;
 	},
 ): Promise<WorkCommentEventRow[]> {
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	return db
 		.select({
 			id: workItemComments.id,
@@ -475,7 +451,6 @@ export async function getLatestWorkCommentPosition(
 	orgId: string,
 	excludeProjectId?: string,
 ): Promise<{ at: string; id: string } | null> {
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const [row] = await db
 		.select({ at: workItemComments.createdAt, id: workItemComments.id })
 		.from(workItemComments)

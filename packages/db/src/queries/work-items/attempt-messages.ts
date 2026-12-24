@@ -1,20 +1,21 @@
-import { and, eq, inArray, or, sql } from "drizzle-orm";
-import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
 	booleanValue,
 	jsonType,
 	jsonWrite,
-} from "../../core-store/dialect";
+} from "../../core-store/pg-sql";
+import {
+	workAttemptMessages,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttemptMessageKind,
 	type WorkAttemptMessageRow,
 	type WorkAttemptMessageSenderType,
-	workAttemptMessages as d1WorkAttemptMessages,
 } from "../../schema/work-attempt-activity";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { ACTIVE_ATTEMPT_STATES, RUN_STOP_HOLD_REASON } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { BEFORE_FIRST_ATTEMPT } from "./attempt-steps";
@@ -45,8 +46,6 @@ export async function queueWorkItemFollowUp(
 		"orgId" | "workItemId" | "body" | "sender" | "at"
 	>,
 ): Promise<WorkAttemptMessageRow | null> {
-	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
-	const workItems = coreTable(db, d1WorkItems);
 	const [message] = await db
 		.insert(workAttemptMessages)
 		.select(
@@ -63,7 +62,7 @@ export async function queueWorkItemFollowUp(
 							"sender_type",
 						),
 					senderId: sql<string>`${params.sender.id}`.as("sender_id"),
-					interrupt: booleanValue(db, false).as("interrupt"),
+					interrupt: booleanValue(false).as("interrupt"),
 					createdAt: sql<string>`${params.at ?? new Date().toISOString()}`.as(
 						"message_created_at",
 					),
@@ -101,9 +100,6 @@ export async function sendWorkAttemptMessage(
 	const at = params.at ?? new Date().toISOString();
 	const id = messageId ?? crypto.randomUUID();
 	const interrupt = params.kind === "follow_up" && params.interrupt === true;
-	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
 	const live = sql`${workAttempts.outcome} IS NULL
 		AND ${inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES)}
 		AND ${workAttempts.expiresAt} > ${at}`;
@@ -120,7 +116,7 @@ export async function sendWorkAttemptMessage(
 					"sender_type",
 				),
 				senderId: sql<string>`${params.sender.id}`.as("sender_id"),
-				interrupt: booleanValue(db, interrupt).as("interrupt"),
+				interrupt: booleanValue(interrupt).as("interrupt"),
 				createdAt: sql<string>`${at}`.as("message_created_at"),
 				deliveredAt: sql<null>`NULL`.as("delivered_at"),
 				appliedAt: sql<null>`NULL`.as("applied_at"),
@@ -167,9 +163,9 @@ export async function sendWorkAttemptMessage(
 			.update(workItems)
 			.set({
 				dispatchState: "held",
-				metadata: sql`CASE WHEN ${jsonType(db, workItems.metadata, ["laneDispatch"])} = 'object'
-					THEN ${jsonWrite(db, workItems.metadata, ["laneDispatch", "reason"], RUN_STOP_HOLD_REASON)}
-					ELSE ${jsonWrite(db, workItems.metadata, ["laneDispatch"], { reason: RUN_STOP_HOLD_REASON })}
+				metadata: sql`CASE WHEN ${jsonType(workItems.metadata, ["laneDispatch"])} = 'object'
+					THEN ${jsonWrite(workItems.metadata, ["laneDispatch", "reason"], RUN_STOP_HOLD_REASON)}
+					ELSE ${jsonWrite(workItems.metadata, ["laneDispatch"], { reason: RUN_STOP_HOLD_REASON })}
 				END`,
 				updatedAt: at,
 				version: sql`${workItems.version} + 1`,
@@ -235,12 +231,12 @@ export async function recordWorkAttemptMessageDelivery(
 	const ids = [...new Set([...params.deliveredIds, ...params.appliedIds])];
 	if (ids.length === 0) return;
 	const at = params.at ?? new Date().toISOString();
-	const messages = coreTable(db, d1WorkAttemptMessages);
+	const messages = workAttemptMessages;
 	await db
 		.update(messages)
 		.set({
 			deliveredAt: sql`coalesce(${messages.deliveredAt}, ${at})`,
-			appliedAt: sql`case when ${anyIds(db, messages.id, params.appliedIds)}
+			appliedAt: sql`case when ${anyIds(messages.id, params.appliedIds)}
 				then coalesce(${messages.appliedAt}, ${at}) else ${messages.appliedAt} end`,
 		})
 		.where(
@@ -248,7 +244,7 @@ export async function recordWorkAttemptMessageDelivery(
 				eq(messages.orgId, params.orgId),
 				eq(messages.workItemId, params.workItemId),
 				eq(messages.attemptId, params.attemptId),
-				anyIds(db, messages.id, ids),
+				anyIds(messages.id, ids),
 			),
 		);
 }

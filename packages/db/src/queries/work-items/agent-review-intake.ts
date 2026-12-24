@@ -1,25 +1,15 @@
+import { booleanValue, jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { workItems } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonParameter,
-	jsonRead,
-} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 
 /** The SQLite index hint is D1-only; Postgres plans the same seek itself. */
 function reviewSource(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
 	return {
 		workItems,
-		recentReviews:
-			coreStore(db) === "postgres"
-				? workItems
-				: sql`${workItems} INDEXED BY ${sql.identifier("idx_work_items_org_project_created")}`,
-		isAgentReview: sql`${jsonRead(db, workItems.metadata, ["agentReview"], "boolean")} = ${booleanValue(db, true)}`,
+		recentReviews: workItems,
+		isAgentReview: sql`${jsonRead(workItems.metadata, ["agentReview"], "boolean")} = ${booleanValue(true)}`,
 	};
 }
 
@@ -49,7 +39,7 @@ export async function createAgentReviewWithinDailyCap(
 		.select({
 			total: sql<number>`count(*)`.as("total"),
 			caller:
-				sql<number>`count(CASE WHEN ${jsonRead(db, workItems.metadata, ["callerOrgId"])} = ${p.metadata.callerOrgId ?? null} THEN 1 END)`.as(
+				sql<number>`count(CASE WHEN ${jsonRead(workItems.metadata, ["callerOrgId"])} = ${p.metadata.callerOrgId ?? null} THEN 1 END)`.as(
 					"caller",
 				),
 		})
@@ -88,34 +78,29 @@ export async function createAgentReviewWithinDailyCap(
 					stewardId: sql<string>`${p.leadTediId}`.as("steward_id"),
 					workClass: sql<"objective">`'objective'`.as("work_class"),
 					metadata: sql<Record<string, JsonValue>>`${jsonParameter(
-						db,
 						p.metadata,
 					)}`.as("metadata"),
 					createdAt: sql<string>`${p.createdAt}`.as("created_at"),
-					admissionSpecRevision: (coreStore(db) === "postgres"
-						? sql<string>`replace(gen_random_uuid()::text, '-', '')`
-						: sql<string>`lower(hex(randomblob(16)))`
-					).as("admission_spec_revision"),
+					admissionSpecRevision:
+						sql<string>`replace(gen_random_uuid()::text, '-', '')`.as(
+							"admission_spec_revision",
+						),
 				})
 				.from(today)
 				.where(and(lt(today.total, p.dailyCap), lt(today.caller, p.dailyCap))),
 		)
 		.returning({ id: workItems.id });
-	if (coreStore(db) === "postgres") {
-		// Acquire the lock before the insert takes its READ COMMITTED snapshot.
-		const capKey = JSON.stringify([
-			"agent-review-daily-cap",
-			p.orgId,
-			p.projectId,
-			p.dayStart,
-		]);
-		const lock = db.run(
-			sql`SELECT pg_advisory_xact_lock(hashtextextended(${capKey}, 0))`,
-		);
-		const [, rows] = await db.batch([lock, insert]);
-		return rows.length === 1;
-	}
-	const rows = await insert;
+	// Acquire the lock before the insert takes its READ COMMITTED snapshot.
+	const capKey = JSON.stringify([
+		"agent-review-daily-cap",
+		p.orgId,
+		p.projectId,
+		p.dayStart,
+	]);
+	const lock = db.run(
+		sql`SELECT pg_advisory_xact_lock(hashtextextended(${capKey}, 0))`,
+	);
+	const [, rows] = await db.batch([lock, insert]);
 	return rows.length === 1;
 }
 

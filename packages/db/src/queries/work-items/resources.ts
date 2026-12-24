@@ -1,16 +1,15 @@
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workBudgetReservations,
+	workItems,
+	workResourcePools,
+	workResourceReservations,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import {
-	workResourcePools as d1WorkResourcePools,
-	workBudgetReservations as d1WorkBudgetReservations,
-	workResourceReservations as d1WorkResourceReservations,
-	type WorkResourcePool,
-} from "../../schema/work-factory";
+import { type WorkResourcePool } from "../../schema/work-factory";
 import { WorkControlError } from "./factory-validation";
 
 export interface CreateWorkResourcePoolParams {
@@ -27,7 +26,6 @@ export async function createWorkResourcePool(
 	db: DbQueryClient,
 	p: CreateWorkResourcePoolParams,
 ): Promise<WorkResourcePool> {
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
 	return (
 		await db
 			.insert(workResourcePools)
@@ -56,8 +54,6 @@ export async function updateWorkResourcePool(
 		now: string;
 	},
 ) {
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
 	const row = (
 		await db
 			.update(workResourcePools)
@@ -97,9 +93,6 @@ export async function releaseWorkAdmissionHolds(
 	db: DbQueryClient,
 	p: { orgId: string; admissionId: string; now: string },
 ) {
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
-	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	// A failed response can follow a committed start. Its holds still belong
 	// to the Attempt and must go through the normal expiry or settlement path.
 	const unusedAdmission = notExists(
@@ -150,7 +143,6 @@ export async function getWorkResourcePoolByKey(
 	db: DbQueryClient,
 	p: { orgId: string; resourceKey: string; includeDisabled?: boolean },
 ) {
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
 	return (
 		(
 			await db
@@ -179,7 +171,6 @@ export async function listWorkResourcePools(
 		limit?: number;
 	},
 ) {
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
 	const limit = Math.min(p.limit ?? 100, 500);
 	const rows = await db
 		.select({
@@ -224,9 +215,6 @@ export async function listActiveWorkResourceHolders(
 	p: { orgId: string; poolIds: string[]; at: string },
 ) {
 	if (p.poolIds.length === 0) return [];
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
 	const ranked = db
 		.select({
 			poolId: workResourceReservations.poolId,
@@ -265,7 +253,7 @@ export async function listActiveWorkResourceHolders(
 		.where(
 			and(
 				eq(workResourceReservations.orgId, p.orgId),
-				anyIds(db, workResourceReservations.poolId, p.poolIds),
+				anyIds(workResourceReservations.poolId, p.poolIds),
 				eq(workResourceReservations.state, "active"),
 				gt(workResourceReservations.expiresAt, p.at),
 			),

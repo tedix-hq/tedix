@@ -1,15 +1,14 @@
-import { coreTable } from "../../core-store/client";
+import { anyIds } from "../../core-store/pg-sql";
+import { projects, workItems } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkExecutorReference } from "@tedix/api-contract/schemas/work-attempts";
 import { and, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
-import { projects } from "../../schema/projects";
 import type {
 	WorkItemClass,
 	WorkItemKind,
 	WorkItemPriority,
 } from "../../schema/work-item-enums";
-import { type WorkItem, workItems } from "../../schema/work-items";
+import { type WorkItem } from "../../schema/work-items";
 import { workGroupFilter } from "./work-group-filter";
 import {
 	buildWorkItemBoardClauses,
@@ -75,13 +74,13 @@ export function buildWorkItemListFilters(
 	db: DbQueryClient,
 	options: ListWorkItemsPageOptions,
 ) {
-	const storeWorkItems = coreTable(db, workItems);
-	const storeProjects = coreTable(db, projects);
+	const storeWorkItems = workItems;
+	const storeProjects = projects;
 	const { clauses: dispatchClauses, defaultLane } =
 		buildWorkItemDispatchClauses(db, options);
 	const filters = [
 		options.workItemIds
-			? anyIds(db, storeWorkItems.id, options.workItemIds)
+			? anyIds(storeWorkItems.id, options.workItemIds)
 			: undefined,
 		workGroupFilter(db, options),
 		options.projectId === undefined
@@ -89,7 +88,7 @@ export function buildWorkItemListFilters(
 			: options.projectId === null
 				? isNull(storeWorkItems.projectId)
 				: options.workItemIds
-					? sql`${sqliteIndexHint(db, storeWorkItems.projectId)} = ${options.projectId}`
+					? sql`${storeWorkItems.projectId} = ${options.projectId}`
 					: eq(storeWorkItems.projectId, options.projectId),
 		options.excludeProjectId
 			? or(
@@ -131,12 +130,7 @@ export function buildWorkItemListFilters(
 		...dispatchClauses,
 		...buildWorkItemBoardClauses(db, options),
 	];
-	// Drive D1 search and targeted refresh from the requested row IDs.
-	const orgFilter =
-		(options.searchText !== undefined || options.workItemIds) &&
-		coreStore(db) === "d1"
-			? sql`${sqliteIndexHint(db, storeWorkItems.orgId)} = ${options.orgId}`
-			: eq(storeWorkItems.orgId, options.orgId);
+	const orgFilter = eq(storeWorkItems.orgId, options.orgId);
 	const where = and(orgFilter, ...filters);
 	return {
 		where,

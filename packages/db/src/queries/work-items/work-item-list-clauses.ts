@@ -1,3 +1,9 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { INTERNAL_WORK_PURPOSE_CONTEXTS } from "@tedix/api-contract/schemas/work-purpose-context";
 import {
@@ -16,12 +22,8 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItemRelations, workItems } from "../../schema/work-items";
 import {
 	laneDispatchHasNoSettledResult,
 	laneRetryBackoff,
@@ -50,7 +52,7 @@ export function buildWorkItemDispatchClauses(
 		"executor" | "executorType" | "dispatchReadyOnly" | "now"
 	>,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const executors = Array.isArray(options.executor)
 		? options.executor
 		: options.executor
@@ -99,9 +101,9 @@ export function buildWorkItemDispatchClauses(
 	if (!options.dispatchReadyOnly)
 		return { defaultLane, clauses: [executorFilter] };
 
-	const relation = alias(coreTable(db, workItemRelations), "relation");
+	const relation = alias(workItemRelations, "relation");
 	const blocker = alias(items, "blocker");
-	const liveAttempt = alias(coreTable(db, workAttempts), "live_attempt");
+	const liveAttempt = alias(workAttempts, "live_attempt");
 	const dispatchNow = options.now ?? new Date().toISOString();
 	const readyState = sql`${items.dispatchState} = 'ready'`;
 
@@ -181,7 +183,7 @@ export function buildWorkItemBoardClauses(
 	db: DbQueryClient,
 	options: ListWorkItemsPageOptions,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	return [
 		options.workKind ? eq(items.workKind, options.workKind) : undefined,
 		options.objectiveId
@@ -202,13 +204,12 @@ export function buildWorkItemBoardClauses(
 		options.priority ? eq(items.priority, options.priority) : undefined,
 		options.customerVisiblePreFilter
 			? and(
-					sql`${jsonRead(db, items.metadata, ["agentSession"])} IS NULL`,
+					sql`${jsonRead(items.metadata, ["agentSession"])} IS NULL`,
 					or(
-						sql`${jsonRead(db, items.metadata, ["purposeContext"])} IS NULL`,
-						notInArray(
-							sql`${jsonRead(db, items.metadata, ["purposeContext"])}`,
-							[...INTERNAL_WORK_PURPOSE_CONTEXTS],
-						),
+						sql`${jsonRead(items.metadata, ["purposeContext"])} IS NULL`,
+						notInArray(sql`${jsonRead(items.metadata, ["purposeContext"])}`, [
+							...INTERNAL_WORK_PURPOSE_CONTEXTS,
+						]),
 					),
 				)
 			: undefined,
@@ -228,7 +229,7 @@ export function buildWorkItemBoardClauses(
 		options.needsProject
 			? and(
 					isNull(items.projectId),
-					sql`${jsonRead(db, items.metadata, ["needsProject"], "boolean")} = ${coreStore(db) === "d1" ? sql`1` : sql`true`}`,
+					sql`${jsonRead(items.metadata, ["needsProject"], "boolean")} = ${sql`true`}`,
 				)
 			: undefined,
 		options.awaitingApprovalBy
@@ -275,13 +276,13 @@ export function buildWorkItemListOrder(
 		"dispatchReadyOnly" | "sortBy" | "searchText"
 	>,
 ) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const priorityOrder = sql`CASE ${items.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
 
 	if (options.dispatchReadyOnly)
 		return [
 			priorityOrder,
-			sql`coalesce(${jsonRead(db, items.metadata, ["source"])}, '') NOT IN ('tedi.start_agent_run', 'os.workspace.start_run')`,
+			sql`coalesce(${jsonRead(items.metadata, ["source"])}, '') NOT IN ('tedi.start_agent_run', 'os.workspace.start_run')`,
 			sql`${items.dueDate} IS NULL`,
 			asc(items.dueDate),
 			asc(items.createdAt),

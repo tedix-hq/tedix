@@ -393,7 +393,7 @@ async function authorityFixture() {
 		requiredAuthorities: ["financial:billing"],
 	});
 	await pg.insert(workApprovalProposals).values({
-		requesterType: "human",
+		requesterType: "user",
 		requesterId: "owner",
 		rationale: "Fixture",
 		createdAt: now,

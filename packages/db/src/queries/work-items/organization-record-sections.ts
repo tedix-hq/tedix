@@ -1,21 +1,16 @@
-import { and, asc, eq, gt, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { byteOrderedText } from "../../core-store/pg-sql";
 import {
-	byteOrderedText,
-	coreStore,
-	sqliteIndexHint,
-} from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
-import { projects } from "../../schema/projects";
-import { workInteractions } from "../../schema/work-interactions";
-import { workItemSources } from "../../schema/work-item-sources";
-import { commitmentWakeOutbox } from "../../schema/commitment-wake-outbox";
-import { workEvents } from "../../schema/work-events";
-import {
+	commitmentWakeOutbox,
+	projects,
+	workEvents,
+	workInteractions,
 	workItemComments,
 	workItemRelations,
+	workItemSources,
 	workItems,
-} from "../../schema/work-items";
+} from "../../schema-pg/core";
+import { and, asc, eq, gt, or, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
 import type {
 	WorkRecordComment,
 	WorkRecordDenied,
@@ -31,13 +26,10 @@ const PAGE = 200;
 export type WorkRecordScope = { orgId: string; workItemId: string };
 
 export async function readComments(db: DbQueryClient, p: WorkRecordScope) {
-	const comments = coreTable(db, workItemComments);
+	const comments = workItemComments;
 	// Without this SQLite may choose the organization index and visit every
 	// comment the organization has; the Work Item index holds only this one's.
-	const sameOrg =
-		coreStore(db) === "d1"
-			? sql`${sqliteIndexHint(db, comments.orgId)} = ${p.orgId}`
-			: eq(comments.orgId, p.orgId);
+	const sameOrg = eq(comments.orgId, p.orgId);
 	const rows: WorkRecordComment[] = [];
 	let after: { createdAt: string; id: string } | undefined;
 	for (;;) {
@@ -82,9 +74,9 @@ export async function readComments(db: DbQueryClient, p: WorkRecordScope) {
  * through its primary key, so no query visits another organization's wakes.
  */
 export async function readWakes(db: DbQueryClient, p: WorkRecordScope) {
-	const outbox = coreTable(db, commitmentWakeOutbox);
-	const events = coreTable(db, workEvents);
-	const requests = coreTable(db, workInteractions);
+	const outbox = commitmentWakeOutbox;
+	const events = workEvents;
+	const requests = workInteractions;
 	const columns = {
 		id: outbox.id,
 		sourceKind: outbox.sourceKind,
@@ -92,7 +84,7 @@ export async function readWakes(db: DbQueryClient, p: WorkRecordScope) {
 		dueAt: outbox.dueAt,
 		completedAt: outbox.completedAt,
 	};
-	const id = byteOrderedText(db, outbox.id);
+	const id = byteOrderedText(outbox.id);
 	const rows: WorkRecordWake[] = [];
 	const collect = async (
 		page: (after: string) => Promise<Omit<WorkRecordWake, "workItemId">[]>,
@@ -171,8 +163,8 @@ export const byId = <T extends { id: string }>(a: T, b: T) =>
  * organization, the same join every readiness query uses.
  */
 export async function readRelations(db: DbQueryClient, p: WorkRecordScope) {
-	const relations = coreTable(db, workItemRelations);
-	const blocker = coreTable(db, workItems);
+	const relations = workItemRelations;
+	const blocker = workItems;
 	const columns = {
 		id: relations.id,
 		orgId: relations.orgId,
@@ -231,8 +223,8 @@ export async function readRelations(db: DbQueryClient, p: WorkRecordScope) {
  * belongs to another organization is reported, not copied.
  */
 export async function readSources(db: DbQueryClient, p: WorkRecordScope) {
-	const sources = coreTable(db, workItemSources);
-	const owners = coreTable(db, projects);
+	const sources = workItemSources;
+	const owners = projects;
 	const copied: WorkRecordSourceRef[] = [];
 	const denied: WorkRecordDenied[] = [];
 	let after = "";

@@ -1,17 +1,10 @@
+import { jsonParameter } from "../../core-store/pg-sql";
+import { workAttempts, workEvents, workItems } from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { type WorkAttempt } from "../../schema/work-attempts";
+import { type WorkItem } from "../../schema/work-items";
 
 export function reviewEvent(
 	db: DbQueryClient,
@@ -29,11 +22,11 @@ export function reviewEvent(
 		changesItem?: false | "matched";
 	},
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const events = coreTable(db, d1WorkEvents);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const events = workEvents;
+	const attempts = workAttempts;
 	const { item, attempt, event, at, after, payload } = params;
-	const payloadJson = jsonParameter(db, {
+	const payloadJson = jsonParameter({
 		...payload,
 		projectId: item.projectId,
 		sourceAttemptId: attempt?.id ?? null,
@@ -42,9 +35,7 @@ export function reviewEvent(
 	const eventPayload =
 		params.changesItem !== "matched"
 			? payloadJson
-			: coreStore(db) === "postgres"
-				? sql`(${payloadJson} || jsonb_build_object('workItemVersion', ${items.version}))`
-				: sql`json_set(${payloadJson}, '$.workItemVersion', ${items.version})`;
+			: sql`(${payloadJson} || jsonb_build_object('workItemVersion', ${items.version}))`;
 	// drizzle renders an undefined value as nothing, which is a syntax error.
 	const actorId = attempt?.executorId ?? params.actorId;
 	if (!actorId) throw new Error(`${event} needs an Attempt or an actorId`);

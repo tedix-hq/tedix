@@ -1,3 +1,17 @@
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	capabilityLinks,
+	orgCapabilities,
+	workApprovalDecisions,
+	workApprovalProposals,
+	workBudgetEnvelopes,
+	workCaseItems,
+	workEvidence,
+	workItemRelations,
+	workItems,
+	workResourcePools,
+	workResourceRequirements,
+} from "../../schema-pg/core";
 import {
 	capabilityKeys,
 	findMissingCapability,
@@ -17,30 +31,8 @@ import { loadWorkRiskApprovalSnapshots } from "./risk-approval-snapshots";
 import { ensureWorkRiskApproval } from "./risk-approvals";
 import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
 import { chunkForBoundParams } from "../../utils/batch";
-import {
-	capabilityLinks as d1CapabilityLinks,
-	orgCapabilities as d1OrgCapabilities,
-} from "../../schema/capabilities";
-import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
-import {
-	workItemRelations as d1WorkItemRelations,
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-	type WorkItem,
-} from "../../schema/work-items";
-import {
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
-} from "../../schema/work-approvals";
-import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workResourcePools as d1WorkResourcePools,
-	workResourceRequirements as d1WorkResourceRequirements,
-} from "../../schema/work-factory";
-import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
+import { workItemStoredColumns, type WorkItem } from "../../schema/work-items";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import { selectedStoredColumns } from "./factory-state";
 import {
@@ -118,7 +110,6 @@ export async function listReadyWork(
 	}
 	const candidateLimit = Math.min(p.candidateLimit ?? 500, 500),
 		edgeLimit = Math.min(candidateLimit * 10, 5000);
-	const workItems = coreTable(db, d1WorkItems);
 	const ineligibleByReason: Record<string, number> = {
 		not_accepted: 0,
 		already_running: 0,
@@ -141,7 +132,7 @@ export async function listReadyWork(
 	const dispatchHeld = sql`coalesce(${workItems.dispatchState}, '') = 'held'`;
 	const candidateRows = await db
 		.select({
-			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+			...selectedStoredColumns(workItems, workItemStoredColumns),
 			attemptLimitAvailable: attemptLimitAvailable.as(
 				"attempt_limit_available",
 			),
@@ -223,16 +214,6 @@ export async function listReadyWork(
 	const approvalPolicy = await getOrganizationApprovalPolicy(db, p.orgId);
 	const ids = candidates.map((x) => x.id),
 		idChunks = chunkForBoundParams(ids, 40);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
-	const capabilityLinks = coreTable(db, d1CapabilityLinks);
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
-	const workResourceRequirements = coreTable(db, d1WorkResourceRequirements);
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
-	const workEvidence = coreTable(db, d1WorkEvidence);
 	const [
 		blockerFacts,
 		graphEdges,
@@ -263,7 +244,7 @@ export async function listReadyWork(
 						and(
 							eq(workItemRelations.orgId, p.orgId),
 							eq(workItemRelations.relationType, "blocks"),
-							anyIds(db, workItemRelations.toWorkItemId, idsChunk),
+							anyIds(workItemRelations.toWorkItemId, idsChunk),
 							dependencyBlocks(
 								db,
 								{
@@ -296,8 +277,8 @@ export async function listReadyWork(
 							and(
 								eq(workItemRelations.orgId, p.orgId),
 								eq(workItemRelations.relationType, "blocks"),
-								anyIds(db, workItemRelations.fromWorkItemId, fromChunk),
-								anyIds(db, workItemRelations.toWorkItemId, toChunk),
+								anyIds(workItemRelations.fromWorkItemId, fromChunk),
+								anyIds(workItemRelations.toWorkItemId, toChunk),
 							),
 						)
 						.limit(edgeLimit + 1),
@@ -357,7 +338,7 @@ export async function listReadyWork(
 					.where(
 						and(
 							eq(workApprovalProposals.orgId, p.orgId),
-							anyIds(db, workApprovalProposals.workItemId, idsChunk),
+							anyIds(workApprovalProposals.workItemId, idsChunk),
 							eq(workApprovalProposals.status, "approved"),
 							sql`${workApprovalProposals.expiresAt}>${p.now}`,
 						),
@@ -395,7 +376,7 @@ export async function listReadyWork(
 					.where(
 						and(
 							eq(workResourceRequirements.orgId, p.orgId),
-							anyIds(db, workResourceRequirements.workItemId, idsChunk),
+							anyIds(workResourceRequirements.workItemId, idsChunk),
 						),
 					)
 					.limit(HARD_FACT_LIMIT + 1),
@@ -436,7 +417,7 @@ export async function listReadyWork(
 					.where(
 						and(
 							eq(workCaseItems.orgId, p.orgId),
-							anyIds(db, workCaseItems.workItemId, idsChunk),
+							anyIds(workCaseItems.workItemId, idsChunk),
 						),
 					)
 					.limit(HARD_FACT_LIMIT + 1),
@@ -453,7 +434,7 @@ export async function listReadyWork(
 					.where(
 						and(
 							eq(workEvidence.orgId, p.orgId),
-							anyIds(db, workEvidence.workItemId, idsChunk),
+							anyIds(workEvidence.workItemId, idsChunk),
 							eq(workEvidence.disposition, "pending"),
 						),
 					)

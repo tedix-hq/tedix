@@ -1,14 +1,9 @@
+import { jsonParameter } from "../../core-store/pg-sql";
+import { workItemComments, workItems } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-	type WorkItem,
-} from "../../schema/work-items";
+import { workItemStoredColumns, type WorkItem } from "../../schema/work-items";
 import { selectedStoredColumns } from "./factory-state";
 
 function deliveryRepairSourceIntent(workItemId: string) {
@@ -30,8 +25,6 @@ export async function proposeWorkDeliveryRepair(
 		now: string;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	const source = p.workItem;
 	const sourceIntentId = deliveryRepairSourceIntent(source.id);
 	const existingRepair = and(
@@ -52,10 +45,7 @@ export async function proposeWorkDeliveryRepair(
 				workKind: source.workKind,
 				workClass: source.workClass,
 				riskLevel: source.riskLevel,
-				admissionSpecRevision:
-					coreStore(db) === "postgres"
-						? sql`gen_random_uuid()::text`
-						: sql`lower(hex(randomblob(16)))`,
+				admissionSpecRevision: sql`gen_random_uuid()::text`,
 				disposition: "proposed",
 				priority: "high",
 				accountableOwnerType: source.accountableOwnerType,
@@ -83,7 +73,7 @@ export async function proposeWorkDeliveryRepair(
 						),
 						metadata: sql<
 							Record<string, JsonValue>
-						>`${jsonParameter(db, { failedAttemptId: p.failedAttemptId, repairOf: source.id })}`.as(
+						>`${jsonParameter({ failedAttemptId: p.failedAttemptId, repairOf: source.id })}`.as(
 							"metadata",
 						),
 						createdAt: sql<string>`${p.now}`.as("created_at"),
@@ -96,7 +86,7 @@ export async function proposeWorkDeliveryRepair(
 	return (
 		(
 			await db
-				.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
+				.select(selectedStoredColumns(workItems, workItemStoredColumns))
 				.from(workItems)
 				.where(existingRepair)
 				.limit(1)

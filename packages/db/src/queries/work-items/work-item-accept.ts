@@ -1,3 +1,4 @@
+import { workItems } from "../../schema-pg/core";
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import {
 	WebsiteAuthorizationSchema,
@@ -11,7 +12,6 @@ import {
 	acceptedWorkRiskLevel,
 	workAcceptanceLabels,
 } from "./acceptance-labels";
-import { coreTable } from "../../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { isLaneReadyExecutorReference } from "@tedix/api-contract/schemas/work-execution";
@@ -21,7 +21,6 @@ import type { WorkItemPriority } from "../../schema/work-item-enums";
 import {
 	type WorkItem,
 	type WorkItemAcceptanceContract,
-	workItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
@@ -83,7 +82,7 @@ export async function acceptWorkItem(
 		applyProjectDispatchDefault?: boolean;
 	},
 ): Promise<WorkItem> {
-	const storeWorkItems = coreTable(db, workItems);
+	const storeWorkItems = workItems;
 	const acceptedAt = params.acceptedAt ?? new Date().toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
 	if (
@@ -265,7 +264,7 @@ export async function acceptWorkItem(
 					: isNotNull(storeWorkItems.projectId),
 			),
 		)
-		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
+		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
 	const acceptEvent = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,

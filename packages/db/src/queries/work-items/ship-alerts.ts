@@ -1,19 +1,13 @@
+import { jsonRead, jsonType, jsonWrite } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { and, desc, eq, getColumns, sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonRead,
-	jsonType,
-	jsonWrite,
-} from "../../core-store/dialect";
-import { workAttempts } from "../../schema/work-attempts";
-import {
-	workItems,
-	workItemComments,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+import { workItemStoredColumns } from "../../schema/work-items";
 
 export function shipRunRepository(runUrl: string) {
 	try {
@@ -28,18 +22,16 @@ export function shipRunRepository(runUrl: string) {
 }
 
 export function shipStepScope(db: DbQueryClient, repository: string) {
-	const items = coreTable(db, workItems);
+	const items = workItems;
 	const prefix = `https://github.com/${repository}/actions/runs/`;
 	return and(
-		sql`${jsonRead(db, items.metadata, ["source"])} IN ('cloud-ops-ship', 'cloud-ops-postdeploy-smoke')`,
-		sql`substr(${jsonRead(db, items.metadata, ["runUrl"])}, 1, ${prefix.length}) = ${prefix}`,
+		sql`${jsonRead(items.metadata, ["source"])} IN ('cloud-ops-ship', 'cloud-ops-postdeploy-smoke')`,
+		sql`substr(${jsonRead(items.metadata, ["runUrl"])}, 1, ${prefix.length}) = ${prefix}`,
 	);
 }
 
 function notAfter(db: DbQueryClient, time: SQL, cutoff: string) {
-	return coreStore(db) === "d1"
-		? sql`julianday(${time}) <= julianday(${cutoff})`
-		: sql`(${time})::timestamptz <= ${cutoff}::timestamptz`;
+	return sql`(${time})::timestamptz <= ${cutoff}::timestamptz`;
 }
 
 /** A retry keeps the incident's owner, diagnosis and repair budget. */
@@ -54,11 +46,11 @@ export async function appendOpenShipAlert(
 		metadata: Record<string, JsonValue>;
 	},
 ) {
-	const items = coreTable(db, workItems);
-	const comments = coreTable(db, workItemComments);
-	const attempts = coreTable(db, workAttempts);
+	const items = workItems;
+	const comments = workItemComments;
+	const attempts = workAttempts;
 	const [row] = await db
-		.select(coreStore(db) === "d1" ? workItemStoredColumns : getColumns(items))
+		.select(getColumns(items))
 		.from(items)
 		.where(
 			and(
@@ -96,7 +88,7 @@ export async function appendOpenShipAlert(
 		db
 			.update(items)
 			.set({
-				metadata: jsonWrite(db, items.metadata, ["latestShipFailure"], {
+				metadata: jsonWrite(items.metadata, ["latestShipFailure"], {
 					...p.metadata,
 					sha: p.sha,
 					runUrl: p.runUrl,
@@ -111,7 +103,7 @@ export async function appendOpenShipAlert(
 					sql`${items.disposition} IN ('proposed','accepted')`,
 					notAfter(
 						db,
-						sql`coalesce(${jsonRead(db, items.metadata, ["latestShipFailure", "occurredAt"])}, ${occurredAt})`,
+						sql`coalesce(${jsonRead(items.metadata, ["latestShipFailure", "occurredAt"])}, ${occurredAt})`,
 						occurredAt,
 					),
 				),
@@ -123,7 +115,7 @@ export async function appendOpenShipAlert(
 				cancelledAt: p.now,
 				updatedAt: p.now,
 				version: sql`${items.version} + 1`,
-				metadata: jsonWrite(db, items.metadata, ["shipSupersededBy"], row.id),
+				metadata: jsonWrite(items.metadata, ["shipSupersededBy"], row.id),
 			})
 			.where(
 				and(
@@ -133,7 +125,7 @@ export async function appendOpenShipAlert(
 					sql`(${items.createdAt} < ${row.createdAt} OR (${items.createdAt} = ${row.createdAt} AND ${items.id} < ${row.id}))`,
 					notAfter(
 						db,
-						sql`coalesce(${jsonRead(db, items.metadata, ["latestShipFailure", "occurredAt"])}, ${jsonRead(db, items.metadata, ["event", "occurredAt"])}, ${items.createdAt})`,
+						sql`coalesce(${jsonRead(items.metadata, ["latestShipFailure", "occurredAt"])}, ${jsonRead(items.metadata, ["event", "occurredAt"])}, ${items.createdAt})`,
 						occurredAt,
 					),
 					sql`NOT EXISTS (SELECT 1 FROM ${attempts} active_attempt WHERE active_attempt.org_id = ${items.orgId} AND active_attempt.work_item_id = ${items.id} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying') AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ${p.now}))`,
@@ -156,10 +148,10 @@ export async function settleShipStepAlerts(
 ) {
 	const repository = shipRunRepository(p.runUrl);
 	if (!repository || (!p.all && !p.steps?.length)) return;
-	const items = coreTable(db, workItems);
-	const attempts = coreTable(db, workAttempts);
+	const items = workItems;
+	const attempts = workAttempts;
 	const failedJob = ["failedJob"];
-	const step = jsonRead(db, items.metadata, failedJob);
+	const step = jsonRead(items.metadata, failedJob);
 	const recovered = p.all
 		? sql`1 = 1`
 		: sql`(${sql.join(
@@ -175,7 +167,7 @@ export async function settleShipStepAlerts(
 			cancelledAt: p.now,
 			updatedAt: p.now,
 			version: sql`${items.version} + 1`,
-			metadata: jsonWrite(db, items.metadata, ["shipRecovery"], {
+			metadata: jsonWrite(items.metadata, ["shipRecovery"], {
 				runUrl: p.runUrl,
 				occurredAt: p.occurredAt ?? p.now,
 			}),
@@ -184,12 +176,12 @@ export async function settleShipStepAlerts(
 			and(
 				eq(items.orgId, p.orgId),
 				shipStepScope(db, repository),
-				sql`${jsonType(db, items.metadata, failedJob)} = 'string' AND trim(${step}) <> ''`,
+				sql`${jsonType(items.metadata, failedJob)} = 'string' AND trim(${step}) <> ''`,
 				recovered,
 				sql`${items.disposition} IN ('proposed','accepted')`,
 				notAfter(
 					db,
-					sql`coalesce(${jsonRead(db, items.metadata, ["latestShipFailure", "occurredAt"])}, ${items.createdAt})`,
+					sql`coalesce(${jsonRead(items.metadata, ["latestShipFailure", "occurredAt"])}, ${items.createdAt})`,
 					p.occurredAt ?? p.now,
 				),
 				sql`NOT EXISTS (SELECT 1 FROM ${attempts} active_attempt WHERE active_attempt.org_id = ${items.orgId} AND active_attempt.work_item_id = ${items.id} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying') AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ${p.now}))`,

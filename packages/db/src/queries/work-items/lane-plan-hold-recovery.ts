@@ -1,3 +1,11 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	workAttempts,
+	workEvents,
+	workInteractions,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	and,
 	eq,
@@ -10,17 +18,8 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
 import {
 	coordinatorSessionLive,
 	planHoldCandidates,
@@ -41,11 +40,11 @@ export async function releaseReasonlessPlanHolds(
 	now: string,
 	limit: number,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const events = alias(coreTable(db, d1WorkEvents), "e");
-	const comments = alias(coreTable(db, d1WorkItemComments), "c");
-	const attempts = alias(coreTable(db, d1WorkAttempts), "a");
-	const interactions = alias(coreTable(db, d1WorkInteractions), "i");
+	const items = workItems;
+	const events = alias(workEvents, "e");
+	const comments = alias(workItemComments, "c");
+	const attempts = alias(workAttempts, "a");
+	const interactions = alias(workInteractions, "i");
 	const cutoff = new Date(
 		Date.parse(now) - REASONLESS_PLAN_HOLD_MS,
 	).toISOString();
@@ -113,15 +112,15 @@ export async function releaseOrphanedPlanHolds(
 	now: string,
 	limit: number,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = alias(coreTable(db, d1WorkAttempts), "a");
+	const items = workItems;
+	const attempts = alias(workAttempts, "a");
 	const cutoff = new Date(
 		Date.parse(now) - COORDINATOR_HEARTBEAT_MS,
 	).toISOString();
-	const session = jsonRead(db, items.metadata, ["agentSession"]);
+	const session = jsonRead(items.metadata, ["agentSession"]);
 	const held = and(
 		planHoldCandidates(db),
-		sql`${session} IS NOT NULL AND ${jsonRead(db, items.metadata, ["agentHarness"])} IS NOT NULL`,
+		sql`${session} IS NOT NULL AND ${jsonRead(items.metadata, ["agentHarness"])} IS NOT NULL`,
 		sql`coalesce(${items.updatedAt}, ${items.createdAt}) <= ${cutoff}`,
 		notExists(
 			db
@@ -148,8 +147,8 @@ export async function releaseFailedResultHolds(
 	now: string,
 	limit: number,
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
+	const items = workItems;
+	const attempts = workAttempts;
 	const prior = alias(attempts, "prior");
 	const latest = alias(attempts, "latest");
 	const latestAttemptNumber = db
@@ -161,7 +160,7 @@ export async function releaseFailedResultHolds(
 		eq(items.dispatchState, "held"),
 		eq(items.executorType, "external_agent"),
 		sql`${items.handedInAt} IS NULL`,
-		sql`${jsonRead(db, items.metadata, ["laneDispatch", "reason"])} =
+		sql`${jsonRead(items.metadata, ["laneDispatch", "reason"])} =
 			'An earlier run already recorded a result for this version of the task, so no agent starts it again.'`,
 		// Match the exact legacy note to the latest canonical Attempt.
 		exists(
@@ -174,8 +173,8 @@ export async function releaseFailedResultHolds(
 						eq(prior.workItemId, items.id),
 						inArray(prior.outcome, ["failed", "rejected"]).inlineParams(),
 						eq(prior.attemptNumber, latestAttemptNumber),
-						sql`${jsonRead(db, prior.metadata, ["dispatchVersion"], "number")} = ${items.version} - 1`,
-						sql`${jsonRead(db, items.metadata, ["laneDispatch", "note"])} =
+						sql`${jsonRead(prior.metadata, ["dispatchVersion"], "number")} = ${items.version} - 1`,
+						sql`${jsonRead(items.metadata, ["laneDispatch", "note"])} =
 				('Admission held: Attempt ' || ${prior.id} || ' already recorded a ' || ${prior.outcome} ||
 				 ' result for Work revision ' || (${items.version} - 1) || '. A new Work revision is dispatched again.')`,
 					),
