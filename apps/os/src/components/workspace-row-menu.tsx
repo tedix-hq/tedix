@@ -28,13 +28,13 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
+import { WorkspaceArchiveDialog } from "@/components/workspace-archive-dialog";
+import { WorkspaceFormDialog } from "@/components/workspace-form-dialog";
+import { WorkspaceInfoDialog } from "@/components/workspace-info-dialog";
 import {
 	useWorkspaceMute,
-	WorkspaceArchiveDialog,
 	WorkspaceMuteDialog,
-	WorkspaceFormDialog,
-} from "@/components/workspace-actions";
-import { WorkspaceInfoDialog } from "@/components/workspace-info-dialog";
+} from "@/components/workspace-mute-dialog";
 import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
 import { cn } from "@/lib/utils";
 import {

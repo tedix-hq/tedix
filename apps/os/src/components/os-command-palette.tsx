@@ -15,7 +15,7 @@ import {
 } from "@/components/os-command-palette-search";
 import { useCommandPaletteGroups } from "@/components/use-command-palette-groups";
 import { useCommandPaletteSources } from "@/components/use-command-palette-sources";
-import { WorkspaceFormDialog } from "@/components/workspace-actions";
+import { WorkspaceFormDialog } from "@/components/workspace-form-dialog";
 import { canvasDocKey } from "@/lib/canvas-search";
 import { desktopShell } from "@/lib/desktop-shell";
 import { matchOsPage } from "@/lib/os-navigation";
