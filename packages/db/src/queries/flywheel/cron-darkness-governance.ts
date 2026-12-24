@@ -1,10 +1,12 @@
 import { resolveEnabledGovernedLearningCronNames } from "@tedix/api-contract/utils/governed-learning";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { booleanValue } from "../../core-store/dialect";
-import { skillEntries, skillSchedules } from "../../schema/cognitive";
-import { policyPacks } from "../../schema/control-plane";
-import { tedis } from "../../schema/tedis";
+import {
+	skillEntries,
+	skillSchedules,
+	policyPacks,
+	tedis,
+} from "../../schema-pg/core";
 import type { FleetCronExecutionRow } from "./cron-darkness-ledger";
 import { COGNITIVE_SKILL_SLUGS } from "./cron-executions";
 
@@ -22,7 +24,6 @@ export async function getEnabledGovernedLearningCronNamesByTedi(
 ): Promise<Map<string, ReadonlySet<string>>> {
 	const tediIds = [...new Set(rows.map((row) => row.tediId))];
 	if (tediIds.length === 0) return new Map();
-	// JSON columns stay raw TEXT for the governed-learning resolver.
 	const governanceRows: FleetCronGovernanceRow[] = await db
 		.select({
 			tediId: sql<string>`${tedis.id}`.as("tediId"),
@@ -50,7 +51,7 @@ export async function getEnabledGovernedLearningCronNamesByTedi(
 			and(
 				eq(skillSchedules.tediId, tedis.id),
 				eq(skillSchedules.organizationId, tedis.organizationId),
-				sql`${skillSchedules.enabled} = ${booleanValue(db, true)}`,
+				eq(skillSchedules.enabled, true),
 			),
 		)
 		.leftJoin(

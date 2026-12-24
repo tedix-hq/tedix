@@ -1,6 +1,5 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
 import {
 	type FlywheelAccess,
 	type LearningCurveCohort,
@@ -106,7 +105,7 @@ export async function getTaskTypeLearningCurves(
 	).toISOString();
 	const rawEpisodes = db
 		.$with("raw_episodes")
-		.as(learningCurveRawEpisodes(access, since, db));
+		.as(learningCurveRawEpisodes(access, since));
 	const filtered = db.$with("filtered_episodes").as(
 		db
 			.select()
@@ -229,14 +228,12 @@ export async function getTaskTypeLearningCurves(
 			cohort: phaseRanked.cohort,
 			taskType: phaseRanked.taskType,
 			// Constant per task type; Postgres needs them aggregated.
-			totalEpisodes:
-				coreStore(db) === "postgres"
-					? sql<number>`max(${phaseRanked.totalEpisodes})`.as("totalEpisodes")
-					: phaseRanked.totalEpisodes,
-			totalTaskTypes:
-				coreStore(db) === "postgres"
-					? sql<number>`max(${phaseRanked.totalTaskTypes})`.as("totalTaskTypes")
-					: phaseRanked.totalTaskTypes,
+			totalEpisodes: sql<number>`max(${phaseRanked.totalEpisodes})`.as(
+				"totalEpisodes",
+			),
+			totalTaskTypes: sql<number>`max(${phaseRanked.totalTaskTypes})`.as(
+				"totalTaskTypes",
+			),
 			phase: phaseRanked.phase,
 			fromEpisode: sql<number>`min(${phaseRanked.episodeNumber})`.as(
 				"fromEpisode",

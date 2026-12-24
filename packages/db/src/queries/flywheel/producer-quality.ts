@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 
 interface FlywheelAccess {
 	tediId: string;
@@ -66,16 +65,8 @@ export async function getBrainProducerQuality(
 	const since = new Date(
 		Date.now() - windowDays * 24 * 60 * 60 * 1000,
 	).toISOString();
-	const pg = coreStore(db) === "postgres";
-	const producer = jsonRead(db, sql`metadata`, ["producer"]);
-	const sourceKind = jsonRead(db, sql`metadata`, ["sourceKind"]);
-	const int = pg ? sql`::int` : sql``;
-	const double = pg ? sql`::double precision` : sql``;
-	// cited_fact_ids walks rationale evidence with json_tree() on D1 and the
-	// equivalent recursive walk on Postgres (path is the container's path, key
-	// the member name).
-	const citedFactIds = pg
-		? sql`tree(key, path, fullkey, value) AS (
+
+	const citedFactIds = sql`tree(key, path, fullkey, value) AS (
 				SELECT NULL::text, '$', '$', rationale.evidence
 				FROM tedi_rationale_records rationale
 				WHERE rationale.tedi_id = ${access.tediId}
@@ -105,30 +96,10 @@ export async function getBrainProducerQuality(
 						OR tree.path LIKE '%used_fact_ids%'
 						OR tree.path LIKE '%factAttributions%'
 					)
-			)`
-		: sql`cited_fact_ids AS (
-				SELECT DISTINCT CAST(tree.value AS TEXT) AS id
-				FROM tedi_rationale_records rationale,
-					json_tree(CASE WHEN json_valid(rationale.evidence)
-						THEN rationale.evidence ELSE '{}' END) tree
-				WHERE rationale.tedi_id = ${access.tediId}
-					AND rationale.org_id = ${access.orgId}
-					AND rationale.created_at >= ${since}
-					AND tree.type = 'text'
-					AND (
-						tree.key IN ('factId', 'fact_id', 'memoryFactId', 'memory_fact_id')
-						OR tree.path LIKE '%factIds%'
-						OR tree.path LIKE '%fact_ids%'
-						OR tree.path LIKE '%retrievedFacts%'
-						OR tree.path LIKE '%retrieved_facts%'
-						OR tree.path LIKE '%usedFactIds%'
-						OR tree.path LIKE '%used_fact_ids%'
-						OR tree.path LIKE '%factAttributions%'
-					)
 			)`;
 	// Stays raw: the producer classification and citation walk.
 	const rows = await db.all<BrainProducerQualityRow>(
-		sql`WITH ${pg ? sql`RECURSIVE ` : sql``}facts AS (
+		sql`WITH RECURSIVE facts AS (
 				SELECT
 					id,
 					confidence,
@@ -152,8 +123,8 @@ export async function getBrainProducerQuality(
 						WHEN source LIKE '%cron%' THEN 'cron'
 						WHEN source LIKE '%conversation%' OR source_session_id IS NOT NULL THEN 'afterTurn'
 						WHEN source_url IS NOT NULL OR source LIKE 'doc://%' OR source LIKE 'http%' THEN 'source-backed'
-						WHEN ${producer} IS NOT NULL THEN ${producer}
-						WHEN ${sourceKind} IS NOT NULL THEN ${sourceKind}
+						WHEN metadata ->> 'producer' IS NOT NULL THEN metadata ->> 'producer'
+						WHEN metadata ->> 'sourceKind' IS NOT NULL THEN metadata ->> 'sourceKind'
 						ELSE COALESCE(source, 'unknown')
 					END AS producer
 				FROM memory_facts
@@ -163,20 +134,20 @@ export async function getBrainProducerQuality(
 			), ${citedFactIds}
 			SELECT
 				producer,
-				count(*)${int} AS "factsLearned",
-				sum(CASE WHEN archived_at IS NULL AND valid_to IS NULL THEN 1 ELSE 0 END)${int} AS "activeFacts",
-				sum(CASE WHEN archived_at IS NOT NULL OR valid_to IS NOT NULL THEN 1 ELSE 0 END)${int} AS "archivedFacts",
-				sum(CASE WHEN status = 'probation' THEN 1 ELSE 0 END)${int} AS "probationFacts",
+				count(*)::int AS "factsLearned",
+				sum(CASE WHEN archived_at IS NULL AND valid_to IS NULL THEN 1 ELSE 0 END)::int AS "activeFacts",
+				sum(CASE WHEN archived_at IS NOT NULL OR valid_to IS NOT NULL THEN 1 ELSE 0 END)::int AS "archivedFacts",
+				sum(CASE WHEN status = 'probation' THEN 1 ELSE 0 END)::int AS "probationFacts",
 				sum(CASE
 					WHEN source IS NOT NULL
 						OR source_session_id IS NOT NULL
 						OR source_url IS NOT NULL
 						OR source_hash IS NOT NULL
-					THEN 1 ELSE 0 END)${int} AS "withProvenance",
-				sum(CASE WHEN access_count > 0 THEN 1 ELSE 0 END)${int} AS "retrievedFacts",
-				sum(CASE WHEN usage_count > 0 THEN 1 ELSE 0 END)${int} AS "feedbackTouchedFacts",
-				sum(CASE WHEN cited_fact_ids.id IS NOT NULL THEN 1 ELSE 0 END)${int} AS "citedFacts",
-				avg(confidence)${double} AS "avgConfidence"
+					THEN 1 ELSE 0 END)::int AS "withProvenance",
+				sum(CASE WHEN access_count > 0 THEN 1 ELSE 0 END)::int AS "retrievedFacts",
+				sum(CASE WHEN usage_count > 0 THEN 1 ELSE 0 END)::int AS "feedbackTouchedFacts",
+				sum(CASE WHEN cited_fact_ids.id IS NOT NULL THEN 1 ELSE 0 END)::int AS "citedFacts",
+				avg(confidence)::double precision AS "avgConfidence"
 			FROM facts
 			LEFT JOIN cited_fact_ids ON cited_fact_ids.id = facts.id
 			GROUP BY producer

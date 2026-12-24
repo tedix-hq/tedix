@@ -1,12 +1,8 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as schemaMemoryFacts } from "../../schema/memory-facts";
-import { tediRationaleRecords as schemaTediRationaleRecords } from "../../schema/rationale-records";
+import { memoryFacts, tediRationaleRecords } from "../../schema-pg/core";
 import { chunkForBoundParams } from "../../utils/batch";
 import { extractFactIdsFromFlywheelEvidence } from "../flywheel/evidence-fact-ids";
-import { evidenceReferencesFactsSql } from "../flywheel/evidence-references-facts";
 
 /** Cap on fact-citing decisions scanned for fact-level repute. */
 export const KNOWLEDGE_MARKET_FACT_DECISION_CAP = 500;
@@ -76,7 +72,6 @@ export async function readFactCitingDecisions(
 	orgId: string,
 	since: string,
 ): Promise<FactCitingDecision[]> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	return db
 		.select({
 			tediId: tediRationaleRecords.tediId,
@@ -87,9 +82,7 @@ export async function readFactCitingDecisions(
 			and(
 				eq(tediRationaleRecords.orgId, orgId),
 				gte(tediRationaleRecords.createdAt, since),
-				coreStore(db) === "postgres"
-					? sql`CAST(${tediRationaleRecords.evidence} AS text) ~* '"(factIds?|fact_ids?|memoryFactIds?|memory_fact_ids?|retrievedFactIds?|retrieved_fact_ids?|retrievedFacts|retrieved_facts|usedFactIds|used_fact_ids|ignoredFactIds|ignored_fact_ids|notUsedFactIds|not_used_fact_ids|failedFactIds|failed_fact_ids)"'`
-					: evidenceReferencesFactsSql(db),
+				sql`CAST(${tediRationaleRecords.evidence} AS text) ~* '"(factIds?|fact_ids?|memoryFactIds?|memory_fact_ids?|retrievedFactIds?|retrieved_fact_ids?|retrievedFacts|retrieved_facts|usedFactIds|used_fact_ids|ignoredFactIds|ignored_fact_ids|notUsedFactIds|not_used_fact_ids|failedFactIds|failed_fact_ids)"'`,
 			),
 		)
 		.orderBy(desc(tediRationaleRecords.createdAt))
@@ -101,7 +94,6 @@ export async function resolveFactCitations(
 	orgId: string,
 	decisions: FactCitingDecision[],
 ) {
-	const memoryFacts = coreTable(db, schemaMemoryFacts);
 	const citedFactIds = new Set<string>();
 	for (const decision of decisions) {
 		for (const factId of safeExtractFactIds(decision.evidence)) {

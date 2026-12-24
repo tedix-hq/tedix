@@ -1,6 +1,6 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { memoryFacts } from "../../schema/memory-facts";
+import { memoryFacts } from "../../schema-pg/core";
 
 export interface FactTierRow {
 	tier: string;
@@ -39,10 +39,10 @@ export async function getFactTierDistribution(
 		WHEN ${memoryFacts.confidence} >= 0.7 THEN 'active_high'
 		WHEN ${memoryFacts.confidence} >= 0.5 THEN 'active_mid'
 		ELSE 'active_low'
-	END`.as("tier");
+	END`;
 	return db
 		.select({
-			tier,
+			tier: tier.as("tier"),
 			cnt: sql<number>`count(*)`.as("cnt"),
 			avgConf: sql<number>`avg(${memoryFacts.confidence})`.as("avgConf"),
 		})
@@ -85,5 +85,5 @@ export async function getFactConfidenceHistogram(
 		.from(memoryFacts)
 		.where(activeFactScope(orgId, tediId))
 		.groupBy(bucket)
-		.orderBy(memoryFacts.confidence);
+		.orderBy(sql`min(${memoryFacts.confidence})`);
 }

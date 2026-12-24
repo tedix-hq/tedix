@@ -5,13 +5,12 @@ import {
 } from "@tedix/api-contract/utils/governed-learning";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import {
-	skillEntries as d1SkillEntries,
-	skillRuns as d1SkillRuns,
-	skillSchedules as d1SkillSchedules,
-} from "../../schema/cognitive";
-import { tediCronExecutions as d1TediCronExecutions } from "../../schema/cron-executions";
+	skillEntries,
+	skillRuns,
+	skillSchedules,
+	tediCronExecutions,
+} from "../../schema-pg/core";
 
 import {
 	buildCronHealthEntry,
@@ -76,7 +75,6 @@ export async function recordCronExecutionStart(
 	access: FlywheelAccess,
 	stamp: CronExecutionStartStamp,
 ): Promise<void> {
-	const tediCronExecutions = coreTable(db, d1TediCronExecutions);
 	await db
 		.insert(tediCronExecutions)
 		.values({
@@ -113,7 +111,6 @@ export async function recordCronExecutionFinish(
 	access: FlywheelAccess,
 	stamp: CronExecutionFinishStamp,
 ): Promise<void> {
-	const tediCronExecutions = coreTable(db, d1TediCronExecutions);
 	await db
 		.insert(tediCronExecutions)
 		.values({
@@ -144,15 +141,12 @@ export async function recordCronExecutionFinish(
 /**
  * Latest execution per cron name across both legacy cron stamps and scheduled
  * skill runs. Ranks rows per cronName by startedAt DESC NULLS LAST so status,
- * finishedAt, mechanism, and runId come from the winning row on both D1 and
- * Postgres (Postgres rejects bare-column GROUP BY with MAX()).
+ * finishedAt, mechanism, and runId come from the winning row.
  */
 export async function getLatestCronExecutions(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<CronExecutionSummaryRow[]> {
-	const tediCronExecutions = coreTable(db, d1TediCronExecutions);
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const executions = db.$with("executions").as(
 		db
 			.select({
@@ -226,8 +220,6 @@ export async function getCronExecutionCounts(
 	access: FlywheelAccess,
 	since: string,
 ): Promise<CronExecutionCountRow[]> {
-	const tediCronExecutions = coreTable(db, d1TediCronExecutions);
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const executions = db.$with("executions").as(
 		db
 			.select({
@@ -295,16 +287,13 @@ export async function getGovernedLearningScheduleStates(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<GovernedLearningScheduleStateRow[]> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
-	const skillEntries = coreTable(db, d1SkillEntries);
 	return db
 		.select({
 			cronName:
 				sql<string>`replace(replace(${skillEntries.slug}, 'platform-', ''), '-dogfood', '')`.as(
 					"cronName",
 				),
-			// Raw 0/1, as the row type allows.
-			enabled: sql<boolean | number>`${skillSchedules.enabled}`.as("enabled"),
+			enabled: skillSchedules.enabled,
 			lastBudgetBlockedAt: skillSchedules.lastBudgetBlockedAt,
 			lastBudgetBlockedReason: skillSchedules.lastBudgetBlockedReason,
 			lastBudgetResetAt: skillSchedules.lastBudgetResetAt,

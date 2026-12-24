@@ -1,9 +1,5 @@
 import { sql } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { booleanValue } from "../core-store/dialect";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	type DarkCognitiveCron,
@@ -226,113 +222,100 @@ it("refreshes one alert as darkness changes and leaves it closed after resolutio
 	]);
 });
 
-async function summaryDb(store: "d1" | "postgres") {
-	if (store === "postgres") return (await fixture()).db;
-	const sqlite = createMigratedSqlite();
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(`INSERT INTO organizations (id, name, slug) VALUES
-		('org-1', 'Example', 'example'), ('org-other', 'Other', 'other')`);
-	return createDbClient(createD1Facade(sqlite));
-}
+it("selects latest scoped cron executions, counts and schedules", async () => {
+	const { db } = await fixture();
+	const access = { tediId: TEDI, orgId: ORG };
 
-it.each(["d1", "postgres"] as const)(
-	"selects latest scoped cron executions, counts and schedules on %s",
-	async (store) => {
-		const db = await summaryDb(store);
-		const access = { tediId: TEDI, orgId: ORG };
-		const enabled = booleanValue(db, true);
-
-		await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug) VALUES
+	await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug) VALUES
 			(${TEDI}, ${ORG}, 'Example', 'example'), ('tedi-other', ${ORG}, 'Peer', 'peer')`);
-		await db.run(sql`INSERT INTO skill_entries (id, organization_id, slug, title, content) VALUES
+	await db.run(sql`INSERT INTO skill_entries (id, organization_id, slug, title, content) VALUES
 			('sk-1', ${ORG}, 'platform-objective-review-dogfood', 'Objective review', 'Fixture'),
 			('sk-2', 'org-other', 'platform-growth-snapshot-dogfood', 'Growth snapshot', 'Fixture'),
 			('sk-3', ${ORG}, 'platform-growth-snapshot-dogfood', 'Growth snapshot', 'Fixture')`);
 
-		await db.run(
-			sql`INSERT INTO tedi_cron_executions (id, tedi_id, org_id, cron_name, run_id, status, started_at, finished_at, fire_key)
+	await db.run(
+		sql`INSERT INTO tedi_cron_executions (id, tedi_id, org_id, cron_name, run_id, status, started_at, finished_at, fire_key)
 			 VALUES
 			 ('leg-1', ${TEDI}, ${ORG}, 'brain-reflection', 'run-old', 'failure', ${hoursAgo(30)}, ${hoursAgo(29)}, 'leg-1'),
 			 ('leg-2', ${TEDI}, ${ORG}, 'brain-reflection', 'run-new', 'success', ${hoursAgo(2)}, ${hoursAgo(1)}, 'leg-2'),
 			 ('leg-3', ${TEDI}, ${ORG}, 'objective-review', 'run-obj-legacy', 'success', ${hoursAgo(5)}, ${hoursAgo(4)}, 'leg-3'),
 			 ('leg-foreign-org', ${TEDI}, 'org-other', 'brain-reflection', 'run-foreign-org', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'leg-foreign-org'),
 			 ('leg-foreign-tedi', 'tedi-other', ${ORG}, 'brain-reflection', 'run-foreign-tedi', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'leg-foreign-tedi')`,
-		);
-		await db.run(
-			sql`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by, skill_id, workflow_instance_id, runtime_environment)
+	);
+	await db.run(
+		sql`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by, skill_id, workflow_instance_id, runtime_environment)
 			 VALUES
 			 ('sr-obj-new', ${ORG}, ${TEDI}, 'platform-objective-review-dogfood', 'failed', ${hoursAgo(1)}, ${hoursAgo(0.5)}, 'schedule', 'sk-1', 'sr-obj-new', 'test'),
 			 ('sr-growth-null', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'running', NULL, NULL, 'schedule', 'sk-3', 'sr-growth-null', 'test'),
 			 ('sr-growth-real', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'completed', ${hoursAgo(30)}, ${hoursAgo(29)}, 'schedule', 'sk-3', 'sr-growth-real', 'test'),
 			 ('sr-foreign-org', 'org-other', ${TEDI}, 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule', 'sk-2', 'sr-foreign-org', 'test'),
 			 ('sr-foreign-tedi', ${ORG}, 'tedi-other', 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule', 'sk-3', 'sr-foreign-tedi', 'test')`,
-		);
-		await db.run(
-			sql`INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, enabled, cron, params, next_fire_at) VALUES
-			 ('sch-1', ${ORG}, 'sk-1', ${TEDI}, ${enabled}, '0 9 * * *', '{}', ${hoursAgo(-1)}),
-			 ('sch-2', 'org-other', 'sk-2', ${TEDI}, ${enabled}, '0 9 * * *', '{}', ${hoursAgo(-1)})`,
-		);
+	);
+	await db.run(
+		sql`INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, enabled, cron, params, next_fire_at) VALUES
+			 ('sch-1', ${ORG}, 'sk-1', ${TEDI}, true, '0 9 * * *', '{}', ${hoursAgo(-1)}),
+			 ('sch-2', 'org-other', 'sk-2', ${TEDI}, true, '0 9 * * *', '{}', ${hoursAgo(-1)})`,
+	);
 
-		const [latest, counts, schedules] = await Promise.all([
-			getLatestCronExecutions(db, access),
-			getCronExecutionCounts(db, access, hoursAgo(24)),
-			getGovernedLearningScheduleStates(db, access),
-		]);
+	const [latest, counts, schedules] = await Promise.all([
+		getLatestCronExecutions(db, access),
+		getCronExecutionCounts(db, access, hoursAgo(24)),
+		getGovernedLearningScheduleStates(db, access),
+	]);
 
-		expect(
-			latest.toSorted((a, b) => a.cronName.localeCompare(b.cronName)),
-		).toEqual([
-			{
-				cronName: "brain-reflection",
-				status: "success",
-				startedAt: hoursAgo(2),
-				finishedAt: hoursAgo(1),
-				mechanism: "legacy_cron",
-				runId: "run-new",
-			},
-			{
-				cronName: "growth-snapshot",
-				status: "success",
-				startedAt: hoursAgo(30),
-				finishedAt: hoursAgo(29),
-				mechanism: "scheduled_skill_workflow",
-				runId: "sr-growth-real",
-			},
-			{
-				cronName: "objective-review",
-				status: "failure",
-				startedAt: hoursAgo(1),
-				finishedAt: hoursAgo(0.5),
-				mechanism: "scheduled_skill_workflow",
-				runId: "sr-obj-new",
-			},
-		]);
-		expect(
-			counts.toSorted((a, b) => a.cronName.localeCompare(b.cronName)),
-		).toEqual([
-			{ cronName: "brain-reflection", cnt: 1 },
-			{ cronName: "objective-review", cnt: 2 },
-		]);
-		expect(schedules).toEqual([
-			expect.objectContaining({
-				cronName: "objective-review",
-				enabled: store === "d1" ? 1 : true,
-			}),
-		]);
+	expect(
+		latest.toSorted((a, b) => a.cronName.localeCompare(b.cronName)),
+	).toEqual([
+		{
+			cronName: "brain-reflection",
+			status: "success",
+			startedAt: hoursAgo(2),
+			finishedAt: hoursAgo(1),
+			mechanism: "legacy_cron",
+			runId: "run-new",
+		},
+		{
+			cronName: "growth-snapshot",
+			status: "success",
+			startedAt: hoursAgo(30),
+			finishedAt: hoursAgo(29),
+			mechanism: "scheduled_skill_workflow",
+			runId: "sr-growth-real",
+		},
+		{
+			cronName: "objective-review",
+			status: "failure",
+			startedAt: hoursAgo(1),
+			finishedAt: hoursAgo(0.5),
+			mechanism: "scheduled_skill_workflow",
+			runId: "sr-obj-new",
+		},
+	]);
+	expect(
+		counts.toSorted((a, b) => a.cronName.localeCompare(b.cronName)),
+	).toEqual([
+		{ cronName: "brain-reflection", cnt: 1 },
+		{ cronName: "objective-review", cnt: 2 },
+	]);
+	expect(schedules).toEqual([
+		expect.objectContaining({
+			cronName: "objective-review",
+			enabled: true,
+		}),
+	]);
 
-		const health = buildCronFlywheelHealth(
-			latest,
-			counts,
-			NOW,
-			schedules,
-			new Set(["growth-snapshot"]),
-		);
-		expect(health.find((row) => row.name === "growth-snapshot")).toMatchObject({
-			state: "healthy",
-			executionsLast24h: 0,
-		});
-		expect(health.find((row) => row.name === "objective-review")?.state).toBe(
-			"disabled",
-		);
-	},
-);
+	const health = buildCronFlywheelHealth(
+		latest,
+		counts,
+		NOW,
+		schedules,
+		new Set(["growth-snapshot"]),
+	);
+	expect(health.find((row) => row.name === "growth-snapshot")).toMatchObject({
+		state: "healthy",
+		executionsLast24h: 0,
+	});
+	expect(health.find((row) => row.name === "objective-review")?.state).toBe(
+		"disabled",
+	);
+});

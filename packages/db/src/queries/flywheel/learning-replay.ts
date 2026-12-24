@@ -1,8 +1,7 @@
 import { and, asc, desc, eq, exists, gt, gte, ne, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { tediRationaleRecords } from "../../schema/rationale-records";
+import { tediRationaleRecords } from "../../schema-pg/core";
 import { extractFactIdsFromFlywheelEvidence } from "./evidence-fact-ids";
 import { evidenceReferencesFactsSql } from "./evidence-references-facts";
 
@@ -78,9 +77,9 @@ export async function getLearningReplayValidation(
 		Date.now() - windowDays * 24 * 60 * 60 * 1000,
 	).toISOString();
 	const records = tediRationaleRecords;
-	const fail = alias(coreTable(db, tediRationaleRecords), "fail");
-	const success = alias(coreTable(db, tediRationaleRecords), "success");
-	const candidate = alias(coreTable(db, tediRationaleRecords), "candidate");
+	const fail = alias(tediRationaleRecords, "fail");
+	const success = alias(tediRationaleRecords, "success");
+	const candidate = alias(tediRationaleRecords, "candidate");
 	const failureScope = and(
 		eq(fail.tediId, access.tediId),
 		eq(fail.orgId, access.orgId),
@@ -103,7 +102,7 @@ export async function getLearningReplayValidation(
 							.mapWith(Number)
 							.as("failures"),
 					withFacts:
-						sql<number>`sum(CASE WHEN ${evidenceReferencesFactsSql(db)} THEN 1 ELSE 0 END)`
+						sql<number>`sum(CASE WHEN ${evidenceReferencesFactsSql()} THEN 1 ELSE 0 END)`
 							.mapWith(Number)
 							.as("withFacts"),
 				})
