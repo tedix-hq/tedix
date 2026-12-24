@@ -80,6 +80,10 @@ import {
 	TEDI_RUNTIME_BACKEND_VALUES,
 	TEDI_RUNTIME_EVENT_KIND_VALUES,
 } from "../schema/cognitive-runtime-enums";
+import type {
+	WorkItemDisposition,
+	WorkItemKind,
+} from "../schema/work-item-enums";
 export const catalogSchema = pgSchema("catalog");
 export const kernelArchivePilotSchema = pgSchema("kernel_archive_pilot");
 export const archiveLakeSchema = pgSchema("archive_lake");
@@ -14050,8 +14054,14 @@ export const workItems = pgTable(
 		orgId: text("org_id").notNull(),
 		title: text("title").notNull(),
 		description: text("description"),
-		disposition: text("disposition").notNull().default("proposed"),
-		workKind: text("work_kind").notNull().default("other"),
+		disposition: text("disposition")
+			.$type<WorkItemDisposition>()
+			.notNull()
+			.default("proposed"),
+		workKind: text("work_kind")
+			.$type<WorkItemKind>()
+			.notNull()
+			.default("other"),
 		riskLevel: text("risk_level").notNull().default("medium"),
 		reviewPolicy: text("review_policy").notNull().default("check"),
 		handedInAt: text("handed_in_at"),

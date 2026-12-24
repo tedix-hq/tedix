@@ -15,21 +15,19 @@ import {
 	notExists,
 	or,
 	sql,
+	type SQLWrapper,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { projects as d1Projects } from "../../schema/projects";
-import { workInteractions as d1Interactions } from "../../schema/work-interactions";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
 import {
-	type WorkItem,
-	workItemRelations,
-	workItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+	organizations,
+	projects,
+	workAttempts as attempts,
+	workEvents as events,
+	workInteractions as interactions,
+	workItemRelations as edges,
+	workItems as items,
+} from "../../schema-pg/core";
+import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import {
 	ACTIVE_ATTEMPT_STATES,
@@ -40,28 +38,29 @@ import {
 import { normalizeWorkItemRow } from "./normalization";
 import {
 	isProposalDigest,
-	proposalDigestIncludes,
 	PROPOSAL_DIGEST_RETIREMENT_PREFIX,
 	PROPOSAL_TRIAGE_ACTOR,
 } from "./proposal-digests";
 import { inTriageQueue } from "./triage";
 
-function organizationAllowsProposalTriage(db: DbQueryClient) {
-	const { metadata } = coreTable(db, d1Organizations);
+function proposalTriageEnabled(metadata: SQLWrapper) {
+	return sql`${metadata} #> '{workProposalTriage,enabled}' IS DISTINCT FROM 'false'::jsonb`;
+}
+
+function organizationAllowsProposalTriage() {
+	const { metadata } = organizations;
 	return and(
-		sql`coalesce(${jsonRead(db, metadata, ["workProposalTriage", "enabled"], "boolean")}, true) = true`,
-		sql`${jsonRead(db, metadata, ["retiredAt"])} IS NULL`,
-		sql`${jsonRead(db, metadata, ["cancelledAt"])} IS NULL`,
+		proposalTriageEnabled(metadata),
+		sql`${metadata}->>'retiredAt' IS NULL`,
+		sql`${metadata}->>'cancelledAt' IS NULL`,
 	);
 }
 
-function currentWorkEvent(db: DbQueryClient) {
-	const events = coreTable(db, workEvents);
-	const items = coreTable(db, workItems);
+function currentWorkEvent() {
 	return and(
 		eq(events.orgId, items.orgId),
 		eq(events.workItemId, items.id),
-		sql`${jsonRead(db, events.payload, ["workItemVersion"], "number")} = ${items.version}`,
+		sql`${events.payload}->'workItemVersion' = to_jsonb(${items.version})`,
 	);
 }
 
@@ -71,12 +70,7 @@ export async function listProposalsToJudge(
 	now: string,
 	limit: number,
 ) {
-	const items = coreTable(db, workItems);
-	const events = coreTable(db, workEvents);
-	const organizations = coreTable(db, d1Organizations);
-	const projects = coreTable(db, d1Projects);
-	// Drive the scan by project scope so D1 seeks the proposed slice of the existing
-	// (org_id, project_id, disposition) index, including one unfiled scope per org.
+	// Include an unfiled scope for each organization alongside its projects.
 	const scopes = db.$with("proposal_scopes").as(
 		db
 			.select({
@@ -93,14 +87,12 @@ export async function listProposalsToJudge(
 						),
 					})
 					.from(projects)
-					.where(
-						sql`coalesce(${jsonRead(db, projects.metadata, ["workProposalTriage", "enabled"], "boolean")}, true) = true`,
-					),
+					.where(proposalTriageEnabled(projects.metadata)),
 			),
 	);
 	const rows = await db
 		.with(scopes)
-		.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
+		.select(selectedStoredColumns(db, items, workItemStoredColumns))
 		.from(scopes)
 		.innerJoin(organizations, eq(organizations.id, scopes.orgId))
 		.crossJoin(items)
@@ -108,15 +100,15 @@ export async function listProposalsToJudge(
 			and(
 				inTriageQueue(db, now),
 				eq(items.orgId, scopes.orgId),
-				sql`${items.projectId} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${scopes.projectId}`,
-				organizationAllowsProposalTriage(db),
+				sql`${items.projectId} IS NOT DISTINCT FROM ${scopes.projectId}`,
+				organizationAllowsProposalTriage(),
 				notExists(
 					db
 						.select({ id: events.id })
 						.from(events)
 						.where(
 							and(
-								currentWorkEvent(db),
+								currentWorkEvent(),
 								inArray(events.eventType, [
 									"work.proposal_held",
 									"work.proposal_reversed",
@@ -136,7 +128,6 @@ export async function listProposalComparisons(
 	item: WorkItem,
 	landedSince: string,
 ) {
-	const items = coreTable(db, workItems);
 	return db
 		.select({
 			id: items.id,
@@ -167,7 +158,6 @@ export async function listProposalPrerequisites(
 	db: DbQueryClient,
 	item: WorkItem,
 ) {
-	const edges = coreTable(db, workItemRelations);
 	return db
 		.select({ id: edges.fromWorkItemId })
 		.from(edges)
@@ -186,21 +176,17 @@ export async function listProposalExamples(
 	item: WorkItem,
 	ownerId: string,
 ) {
-	const items = coreTable(db, workItems);
-	const events = coreTable(db, workEvents);
 	return db
 		.select({
 			title: items.title,
 			workKind: items.workKind,
 			eventType: events.eventType,
-			reason: jsonRead(db, events.payload, ["reason"]).as("example_reason"),
-			reversedDecision: jsonRead(db, events.payload, [
-				"reversedVerdict",
-				"decision",
-			]).as("example_reversed_decision"),
-			triageExit: jsonRead(db, events.payload, ["triageExit"]).as(
-				"example_exit",
-			),
+			reason: sql`${events.payload}->>'reason'`.as("example_reason"),
+			reversedDecision:
+				sql`${events.payload} #>> '{reversedVerdict,decision}'`.as(
+					"example_reversed_decision",
+				),
+			triageExit: sql`${events.payload}->>'triageExit'`.as("example_exit"),
 		})
 		.from(events)
 		.innerJoin(
@@ -219,7 +205,7 @@ export async function listProposalExamples(
 					]),
 					and(
 						eq(events.eventType, "work.cancelled"),
-						sql`${jsonRead(db, events.payload, ["triageExit"])} IN ('declined', 'duplicate')`,
+						sql`${events.payload}->>'triageExit' IN ('declined', 'duplicate')`,
 					),
 				),
 			),
@@ -234,7 +220,6 @@ export async function recordProposalHold(
 	verdict: WorkProposalVerdict,
 	now: string,
 ) {
-	const items = coreTable(db, workItems);
 	const version = item.version + 1;
 	const [rows] = await db.batch([
 		db
@@ -273,16 +258,9 @@ export async function listUndeliveredProposalHolds(
 	db: DbQueryClient,
 	now: string,
 ) {
-	const items = coreTable(db, workItems);
-	const events = coreTable(db, workEvents);
-	const organizations = coreTable(db, d1Organizations);
-	const interactions = coreTable(db, d1Interactions);
-	const verdictId = jsonRead(db, events.payload, ["proposalVerdict", "id"]);
-	const digestAfter = jsonRead(db, events.payload, [
-		"proposalVerdict",
-		"digestAfter",
-	]);
-	const postgres = coreStore(db) === "postgres";
+	const verdictId = sql`${events.payload} #>> '{proposalVerdict,id}'::text[]`;
+	const digestAfter = sql`${events.payload} #>> '{proposalVerdict,digestAfter}'::text[]`;
+	const digestVerdicts = sql`${interactions.metadata} #> '{proposalVerdictIds}'::text[]`;
 	const delivered = db
 		.select({ id: interactions.id })
 		.from(interactions)
@@ -291,10 +269,8 @@ export async function listUndeliveredProposalHolds(
 				eq(interactions.orgId, items.orgId),
 				isProposalDigest(db),
 				sql`coalesce(${interactions.resolutionFence}, '') NOT LIKE ${`${PROPOSAL_DIGEST_RETIREMENT_PREFIX}%`}`,
-				postgres
-					? sql`(${jsonRead(db, interactions.metadata, ["proposalVerdictIds"], "json")}) IS NOT NULL`
-					: undefined,
-				proposalDigestIncludes(db, "proposalVerdictIds", verdictId),
+				sql`(${digestVerdicts}) IS NOT NULL`,
+				sql`(${digestVerdicts}) ? (${verdictId})`,
 			),
 		);
 	return db
@@ -305,7 +281,9 @@ export async function listUndeliveredProposalHolds(
 			title: items.title,
 			ownerType: items.accountableOwnerType,
 			ownerId: items.accountableOwnerId,
-			payload: events.payload,
+			proposalVerdict: sql`${events.payload}->'proposalVerdict'`.as(
+				"proposal_verdict",
+			),
 		})
 		.from(organizations)
 		.crossJoin(events)
@@ -313,15 +291,13 @@ export async function listUndeliveredProposalHolds(
 		.where(
 			and(
 				eq(events.orgId, organizations.id),
-				currentWorkEvent(db),
+				currentWorkEvent(),
 				inTriageQueue(db, now),
-				organizationAllowsProposalTriage(db),
+				organizationAllowsProposalTriage(),
 				// Match the partial due-date index even in a generic plan.
 				sql`${events.eventType} = 'work.proposal_held'`,
 				lte(digestAfter, now),
-				postgres
-					? sql`not exists (${delivered.getSQL()} offset 0)`
-					: notExists(delivered),
+				sql`not exists (${delivered.getSQL()} offset 0)`,
 			),
 		)
 		.orderBy(asc(digestAfter), asc(events.workItemId))
@@ -358,15 +334,19 @@ export async function readProposalVerdictState(
 	db: DbQueryClient,
 	item: WorkItem,
 ): Promise<WorkProposalVerdictState | null> {
-	const events = coreTable(db, workEvents);
-	const attempts = coreTable(db, workAttempts);
 	const [decisions, active] = await Promise.all([
 		db
 			.select({
 				eventType: events.eventType,
 				actorType: events.actorType,
 				actorId: events.actorId,
-				payload: events.payload,
+				proposalVerdict: sql`${events.payload}->'proposalVerdict'`.as(
+					"proposal_verdict",
+				),
+				reversedVerdict: sql`${events.payload}->'reversedVerdict'`.as(
+					"reversed_verdict",
+				),
+				reason: sql`${events.payload}->'reason'`.as("reason"),
 			})
 			.from(events)
 			.where(
@@ -393,11 +373,11 @@ export async function readProposalVerdictState(
 		event.actorType === PROPOSAL_TRIAGE_ACTOR.type &&
 		event.actorId === PROPOSAL_TRIAGE_ACTOR.id &&
 		event.eventType !== "work.proposal_reversed"
-			? WorkProposalVerdictSchema.safeParse(event.payload?.proposalVerdict).data
+			? WorkProposalVerdictSchema.safeParse(event.proposalVerdict).data
 			: undefined;
 	const reversed = (event: (typeof decisions)[number]) =>
 		event.eventType === "work.proposal_reversed"
-			? WorkProposalVerdictSchema.safeParse(event.payload?.reversedVerdict).data
+			? WorkProposalVerdictSchema.safeParse(event.reversedVerdict).data
 			: undefined;
 	const shown = decisions
 		.filter((event) => automatic(event) || reversed(event))
@@ -406,7 +386,7 @@ export async function readProposalVerdictState(
 	const verdict = automatic(shown);
 	const base = { workItemVersion: item.version };
 	if (!verdict) {
-		const reason = shown.payload?.reason;
+		const reason = shown.reason;
 		return {
 			...base,
 			status: "reversed",
@@ -443,9 +423,6 @@ export async function reverseProposalVerdict(
 		now: string;
 	},
 ) {
-	const items = coreTable(db, workItems);
-	const attempts = coreTable(db, workAttempts);
-	const edges = coreTable(db, workItemRelations);
 	const state = await readProposalVerdictState(db, item);
 	const verdict = state?.reversible ? state.verdict : undefined;
 	if (!verdict || item.version !== p.expectedVersion)
@@ -492,7 +469,7 @@ export async function reverseProposalVerdict(
 					),
 				),
 			)
-			.returning(selectedStoredColumns(db, workItems, workItemStoredColumns)),
+			.returning(selectedStoredColumns(db, items, workItemStoredColumns)),
 		lifecycleEventInsert(db, {
 			orgId: item.orgId,
 			workItemId: item.id,
@@ -519,7 +496,7 @@ export async function reverseProposalVerdict(
 								eq(items.orgId, item.orgId),
 								eq(items.id, item.id),
 								eq(items.version, version),
-								sql`${jsonRead(db, items.metadata, ["proposalDecisionId"])} = ${id}`,
+								sql`${items.metadata}->>'proposalDecisionId' = ${id}`,
 							),
 						),
 				),

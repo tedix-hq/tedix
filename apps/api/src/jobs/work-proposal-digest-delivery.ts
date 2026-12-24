@@ -68,9 +68,7 @@ export async function deliverProposalDigests(db: DbClient, tick: number) {
 		}
 	>();
 	for (const item of held) {
-		const verdict = WorkProposalVerdictSchema.safeParse(
-			item.payload.proposalVerdict,
-		);
+		const verdict = WorkProposalVerdictSchema.safeParse(item.proposalVerdict);
 		if (!verdict.success) continue;
 		const projectKey = JSON.stringify([item.orgId, item.projectId]);
 		let projectOwnerId = projectOwnerIds.get(projectKey);
