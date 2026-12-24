@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { createExecutionRefs } from "./codemode-credit-admission";
+import * as gateway from "./gateway-guard";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { withLegacyNamespaceAliases } from "./codemode-namespace-aliases";
 import { buildNamespaceGroups } from "./codemode-namespace-groups";
@@ -86,6 +88,45 @@ describe("platform product namespaces in Code Mode", () => {
 		await expect(
 			tools.describe!.execute({ callable: "agent.list_tedis" }),
 		).rejects.toThrow("not exposed");
+	});
+
+	it("binds the same RPC defaults at approval and direct replay", async () => {
+		const tool = row("tedix__list_work_items", "workItems/list");
+		tool.inputSchema = {
+			type: "object",
+			properties: {
+				min: { type: "integer", default: 0 },
+				max: { type: ["integer", "null"], default: null },
+			},
+		} as AppTool["inputSchema"];
+		const groups = buildNamespaceGroups(
+			{
+				...context,
+				loadedTools: new Map([[tool.toolId, tool]]),
+			} as ServerContext,
+			undefined,
+			createExecutionRefs(),
+		);
+		const admit = vi
+			.spyOn(gateway, "admitGatewayCall")
+			.mockRejectedValue(new Error("stop at admission"));
+		try {
+			const replay = jsonSchemaToInputSchema(tool.inputSchema, {
+				toolId: tool.toolId,
+				lenient: false,
+			});
+			for (const input of [{}, { min: 5 }]) {
+				await expect(
+					groups.get("work")!.fns.list_work_items!(input),
+				).rejects.toThrow("stop at admission");
+				const call = admit.mock.calls.at(-1)![0];
+				const checked = await replay["~standard"].validate(input);
+				expect(checked).toEqual({ value: call.approval?.args });
+				expect(call.args).toEqual(call.approval?.args);
+			}
+		} finally {
+			admit.mockRestore();
+		}
 	});
 
 	it("rejects inputs nested under args and names the wrapper", async () => {

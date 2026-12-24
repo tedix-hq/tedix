@@ -1,3 +1,4 @@
+import { applyInputSchemaDefaults } from "@tedix/mcp-shared/schema-normalization";
 import { hashArguments } from "@tedix/agent-governance/hash";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";
@@ -75,7 +76,13 @@ export async function admitCodeModeInnerTool({
 }) {
 	if (executionRefs.approvalResult)
 		throw new Error("Destructive approval pending");
-	const { _meta, ...toolArgs } = args;
+	const { _meta, ...provided } = args;
+	// Direct MCP replay applies RPC schema defaults. Bind those same values
+	// before policy, approval and execution so the approved call stays exact.
+	const toolArgs =
+		tool.config?.transport === "rpc" && isRecord(tool.inputSchema)
+			? applyInputSchemaDefaults(provided, tool.inputSchema)
+			: provided;
 	const inlineExtra = isRecord(_meta) ? { _meta } : undefined;
 	const callPayloadChars = getJsonSize(toolArgs);
 	if (
