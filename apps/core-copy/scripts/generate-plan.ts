@@ -27,6 +27,7 @@ export interface PlanEntry {
 
 /** Tables the cutover does not copy from D1. */
 const EXCLUDED_TABLES: Record<string, string> = {
+	ship_lock_state: "Postgres-only release coordination; never copy or reset",
 	cms_restore_permits: "durable-object restore state, not copied",
 	cms_restore_fences: "durable-object restore state, not copied",
 	learning_interaction_org_summaries:

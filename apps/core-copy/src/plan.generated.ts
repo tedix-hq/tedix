@@ -7664,6 +7664,10 @@ export const CORE_COPY_SKIPPED: { table: string; reason: string }[] = [
 		"reason": "rebuilt from the exact ledger after copy"
 	},
 	{
+		"table": "ship_lock_state",
+		"reason": "Postgres-only release coordination; never copy or reset"
+	},
+	{
 		"table": "upstream_drift_reports",
 		"reason": "non-core pg schema"
 	},

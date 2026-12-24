@@ -17878,6 +17878,25 @@ export const personalAgentRefreshGrants = pgTable(
 			.onUpdate("no action"),
 	],
 );
+// A release transition and its rollback fence must compare the same locked row.
+export const shipLockState = pgTable(
+	"ship_lock_state",
+	{
+		singleton: boolean("singleton").primaryKey().default(true),
+		active: boolean("active").notNull().default(false),
+		everGranted: boolean("ever_granted").notNull().default(false),
+		holders: jsonb("holders").notNull().default({}),
+	},
+	(t) => [
+		check("ship_lock_singleton", sql`${t.singleton}`),
+		check("ship_lock_rollback_fence", sql`${t.active} OR NOT ${t.everGranted}`),
+		check(
+			"ship_lock_holders",
+			sql`jsonb_typeof(${t.holders}) = 'object' AND (${t.everGranted} OR ${t.holders} = '{}'::jsonb)`,
+		),
+	],
+);
+
 export const personalAgentSessions = pgTable(
 	"personal_agent_sessions",
 	{

@@ -12,6 +12,7 @@ import type postgres from "postgres";
 import { hyperdriveQuery } from "./hyperdrive-query";
 
 export interface CopyPostgresFixture {
+	connectionString: string;
 	exec(text: string): Promise<void>;
 	query<T = Record<string, unknown>>(
 		text: string,
@@ -44,6 +45,7 @@ export function copyPostgresServer() {
 				engine.onNotice?.(notice),
 			);
 			const engine: CopyPostgresFixture = {
+				connectionString: database.url,
 				exec: async (text) => {
 					await client.query(text, []);
 				},

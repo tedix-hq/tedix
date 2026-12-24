@@ -1,4 +1,5 @@
 import { publishBillingPlans } from "./billing-plans.ts";
+import { handleShipLock, shipLockAction } from "./ship-lock.ts";
 import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
@@ -98,6 +99,11 @@ function jsonError(error: unknown): Response {
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url);
+		const action = shipLockAction(url.pathname);
+		if (action && request.method === "POST") {
+			const denied = await requireAdmin(request, env);
+			return denied ?? handleShipLock(action, request, env);
+		}
 		if (url.pathname === "/billing-plans" && request.method === "POST") {
 			const denied = await requireAdmin(request, env);
 			return denied ?? publishBillingPlans(request, env);

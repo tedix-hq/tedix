@@ -1,0 +1,138 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "ae9e64ba-677e-4a28-9ca6-80e07ecb1fb7",
+	"prevIds": ["5a45c2dd-c67a-4d14-aad7-6f49e0cc6a7c"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "ship_lock_state"],
+			"writes": [
+				"s|tbl|public.ship_lock_state",
+				"n|tbl|public.ship_lock_state",
+				"e|tbl|public.ship_lock_state",
+				"n|rel|public.ship_lock_state",
+				"n|type|public.ship_lock_state",
+				"n|rel|public.ship_lock_state_pkey"
+			],
+			"reads": ["n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "ship_lock_state",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "ship_lock_state",
+				"name": "singleton",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "true",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "ship_lock_state",
+				"name": "active",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "false",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "ship_lock_state",
+				"name": "ever_granted",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "false",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "ship_lock_state",
+				"name": "holders",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "'{}'",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "ship_lock_state",
+				"name": "ship_lock_state_pkey",
+				"columns": ["singleton"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "ship_lock_state",
+				"name": "ship_lock_singleton",
+				"value": "\"singleton\"",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "ship_lock_state",
+				"name": "ship_lock_rollback_fence",
+				"value": "\"active\" OR NOT \"ever_granted\"",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "ship_lock_state",
+				"name": "ship_lock_holders",
+				"value": "jsonb_typeof(\"holders\") = 'object' AND (\"ever_granted\" OR \"holders\" = '{}'::jsonb)",
+				"entityType": "checks"
+			}
+		}
+	]
+}
