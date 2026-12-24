@@ -5,20 +5,13 @@ import type { BaseContext } from "../rpc/orpc";
 const ids = {
 	normal: "10000000-0000-4000-8000-000000000001",
 	rig: "10000000-0000-4000-8000-000000000002",
-	promotion: "10000000-0000-4000-8000-000000000003",
 };
 
-const calls: string[] = [];
 const rows = new Map<string, ReturnType<typeof approvalRow>>();
 const mocks = vi.hoisted(() => ({
-	executePromotion: vi.fn(),
 	getApproval: vi.fn(),
-	insertAudit: vi.fn(),
 	listReceipts: vi.fn(),
-	recordLearning: vi.fn(),
 	resolveApproval: vi.fn(),
-	settleHome: vi.fn(),
-	signalWorkflow: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
@@ -38,21 +31,6 @@ vi.mock("@tedix/db/queries/approval-simulations", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/approval-simulations")
 	>()),
 	listApprovalExecutionReceipts: mocks.listReceipts,
-}));
-vi.mock("@tedix/db/queries/audit/write", () => ({
-	insertAuditEvent: mocks.insertAudit,
-}));
-vi.mock("./learning-interaction-recorder", () => ({
-	recordObservedLearningInteraction: mocks.recordLearning,
-	observedLearningActor: () => ({ actorType: "service", actorId: "fixture" }),
-}));
-vi.mock("./provisional-outcome-promotion", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./provisional-outcome-promotion")>()),
-	executeApprovedProvisionalPromotion: mocks.executePromotion,
-}));
-vi.mock("../rpc/routers/kernel/write-approval-settlement", () => ({
-	settleHomeToolWriteApproval: mocks.settleHome,
-	signalApprovalWorkflow: mocks.signalWorkflow,
 }));
 
 import { tediApprovalsContractRouter } from "../rpc/routers/tedi-approvals";
@@ -76,8 +54,8 @@ function approvalRow(overrides: Record<string, unknown> = {}) {
 	};
 }
 
-function context(overrides: Partial<BaseContext> = {}): BaseContext {
-	return {
+function client() {
+	const context = {
 		authType: "apikey",
 		apiKey: {
 			id: "key-1",
@@ -93,38 +71,15 @@ function context(overrides: Partial<BaseContext> = {}): BaseContext {
 			limit: vi.fn(async () => ({ success: true })),
 		} as unknown as RateLimit,
 		url: new URL("https://api.tedix.test/rpc/tedi-approvals"),
-		...overrides,
 	} as BaseContext;
-}
-
-function client(overrides: Partial<BaseContext> = {}) {
-	return createRouterClient(tediApprovalsContractRouter, {
-		context: context(overrides),
-	});
+	return createRouterClient(tediApprovalsContractRouter, { context });
 }
 
 beforeEach(() => {
 	rows.clear();
-	calls.length = 0;
 	for (const mock of Object.values(mocks)) mock.mockReset();
 	mocks.getApproval.mockImplementation(async (_db, id: string) => rows.get(id));
 	mocks.listReceipts.mockResolvedValue([]);
-	mocks.insertAudit.mockResolvedValue("audit-1");
-	mocks.settleHome.mockResolvedValue("not_applicable");
-	mocks.resolveApproval.mockImplementation(async (_db, id, resolution) => {
-		const row = rows.get(id);
-		if (!row || row.status !== "pending") return undefined;
-		calls.push(`resolve:${id}:${resolution.status}:${resolution.resolvedBy}`);
-		const resolved = {
-			...row,
-			status: resolution.status,
-			resolvedAt: "2026-09-22T11:00:00.000Z",
-			resolvedBy: resolution.resolvedBy,
-			resolution: resolution.resolution ?? null,
-		};
-		rows.set(id, resolved as ReturnType<typeof approvalRow>);
-		return resolved;
-	});
 });
 
 describe("ordered approval manifest resolution", () => {
@@ -146,7 +101,7 @@ describe("ordered approval manifest resolution", () => {
 					},
 				],
 			}),
-		).rejects.toThrow("reload the manifest");
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.resolveApproval).not.toHaveBeenCalled();
 	});
 
@@ -174,7 +129,7 @@ describe("ordered approval manifest resolution", () => {
 					decision: "veto" as const,
 				})),
 			}),
-		).rejects.toThrow("authenticated human approver");
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.resolveApproval).not.toHaveBeenCalled();
 	});
 
@@ -216,7 +171,7 @@ describe("delegated recommendation", () => {
 				status: "approved",
 				delegateRecommendation: true,
 			}),
-		).rejects.toThrow("recommendation changed");
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.resolveApproval).not.toHaveBeenCalled();
 	});
 });
