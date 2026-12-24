@@ -19,6 +19,10 @@
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
+import type { MachineToolCallStatus } from "@tedix/api-contract/schemas/machine-tool-calls";
+import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
+import type { MACHINE_STORED_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
+import type { MachineToolCallRequesterType } from "../schema/machines";
 import {
 	pgSchema,
 	pgSequence,
@@ -6130,11 +6134,16 @@ export const machineToolCalls = pgTable(
 		id: text("id").primaryKey(),
 		orgId: text("org_id").notNull(),
 		machineName: text("machine_name").notNull(),
-		tool: text("tool").notNull(),
+		tool: text("tool").$type<StoredMachineToolName>().notNull(),
 		input: text("input").notNull(),
-		requestedByType: text("requested_by_type").notNull(),
+		requestedByType: text("requested_by_type")
+			.$type<MachineToolCallRequesterType>()
+			.notNull(),
 		requestedById: text("requested_by_id").notNull(),
-		status: text("status").notNull().default("pending"),
+		status: text("status")
+			.$type<MachineToolCallStatus>()
+			.notNull()
+			.default("pending"),
 		result: text("result"),
 		error: text("error"),
 		claimedByReporterId: text("claimed_by_reporter_id"),
@@ -6169,9 +6178,13 @@ export const machineToolGrants = pgTable(
 		id: text("id").primaryKey(),
 		orgId: text("org_id").notNull(),
 		machineName: text("machine_name").notNull(),
-		granteeType: text("grantee_type").notNull(),
+		granteeType: text("grantee_type")
+			.$type<MachineToolCallRequesterType>()
+			.notNull(),
 		granteeId: text("grantee_id").notNull(),
-		tool: text("tool").notNull(),
+		tool: text("tool")
+			.$type<(typeof MACHINE_STORED_GRANT_TOOL_VALUES)[number]>()
+			.notNull(),
 		command: text("command"),
 		assignmentId: text("assignment_id"),
 		profileRevision: text("profile_revision"),

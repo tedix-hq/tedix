@@ -13,8 +13,7 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import {
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	type StoredMachineToolName,
@@ -23,15 +22,12 @@ import {
 	MACHINE_TOOL_ERROR_MAX_CHARS,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "@tedix/api-contract/schemas/machine-constants";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	machineToolCalls as schemaMachineToolCalls,
-	machineToolPolls as schemaMachineToolPolls,
-	type MachineToolCallRequesterType,
-	type MachineToolCallRow,
-} from "../../schema/machines";
+	machineToolCalls,
+	machineToolPolls as polls,
+} from "../../schema-pg/core";
+import type { MachineToolCallRequesterType } from "../../schema/machines";
 import { buildSettleOverdueStatement } from "./call-timeouts";
 import { buildRecordPollStatement } from "./polls";
 
@@ -76,6 +72,8 @@ export interface ClaimMachineToolCallsResult {
 	calls: MachineToolCallRow[];
 }
 
+type MachineToolCallRow = typeof machineToolCalls.$inferSelect;
+
 /**
  * One runner's round trip, as a single batch: store the results of calls this
  * reporter claimed, settle the machine's overdue calls, and claim the oldest
@@ -86,14 +84,8 @@ export async function claimMachineToolCalls(
 	db: DbQueryClient,
 	params: ClaimMachineToolCallsParams,
 ): Promise<ClaimMachineToolCallsResult> {
-	const machineToolCalls = coreTable(db, schemaMachineToolCalls);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	const at = params.at ?? new Date().toISOString();
 	const limit = Math.min(Math.max(1, Math.trunc(params.limit)), 10);
-	const polls = coreTable(db, schemaMachineToolPolls);
 	// The poll upsert at the start of this batch locks the same row used by
 	// lease acquisition. The fence therefore holds through the final claim.
 	const connectionFence =
@@ -120,11 +112,7 @@ export async function claimMachineToolCalls(
 		? params.reporterAccount.slice("user:".length)
 		: undefined;
 	const storedField = (input: SQLWrapper, key: string) =>
-		jsonRead(
-			db,
-			coreStore(db) === "postgres" ? sql`(${input}::jsonb)` : input,
-			[key],
-		);
+		sql`(${input}::jsonb ->> ${key}::text)`;
 	const reporterMayUse = (row: {
 		tool: SQLWrapper;
 		input: SQLWrapper;

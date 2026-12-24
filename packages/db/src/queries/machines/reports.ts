@@ -4,10 +4,11 @@ import {
 	MACHINE_STORED_TOOL_NAMES,
 	type StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machine-tool-names";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { dispatcherHealthReports as schemaDispatcherHealthReports } from "../../schema/dispatcher-health";
-import { machineToolPolls as schemaMachineToolPolls } from "../../schema/machines";
+import {
+	dispatcherHealthReports,
+	machineToolPolls,
+} from "../../schema-pg/core";
 
 export interface ListMachinesResult {
 	machineName: string;
@@ -28,8 +29,6 @@ export async function listMachines(
 	db: DbQueryClient,
 	params: { orgId: string; at?: string },
 ): Promise<ListMachinesResult[]> {
-	const dispatcherHealthReports = coreTable(db, schemaDispatcherHealthReports);
-	const machineToolPolls = coreTable(db, schemaMachineToolPolls);
 	const now = Date.parse(params.at ?? new Date().toISOString());
 	const [rows, polls] = await db.batch([
 		db
@@ -108,7 +107,6 @@ export async function listMachineOwners(
 	db: DbQueryClient,
 	params: { orgId: string },
 ): Promise<Map<string, string | null>> {
-	const dispatcherHealthReports = coreTable(db, schemaDispatcherHealthReports);
 	const rows = await db
 		.selectDistinct({
 			machineName: dispatcherHealthReports.machineName,
@@ -147,7 +145,6 @@ export async function isMachineReporter(
 		reportedBy: string;
 	},
 ): Promise<boolean> {
-	const dispatcherHealthReports = coreTable(db, schemaDispatcherHealthReports);
 	const rows = await db
 		.select({ reporterId: dispatcherHealthReports.reporterId })
 		.from(dispatcherHealthReports)

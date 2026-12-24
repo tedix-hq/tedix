@@ -11,27 +11,22 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import { MACHINE_TOOL_CALL_STATUS_VALUES } from "@tedix/api-contract/schemas/machine-tool-calls";
 import {
 	MACHINE_WRITE_TOOL_NAMES,
 	machineCallClaimWindowMs,
 	type StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machine-tool-names";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	machineToolCalls as schemaMachineToolCalls,
-	type MachineToolCallRequesterType,
-	type MachineToolCallRow,
-} from "../../schema/machines";
+import { machineToolCalls } from "../../schema-pg/core";
+import type { MachineToolCallRequesterType } from "../../schema/machines";
 import { buildSettleOverdueStatement } from "./call-timeouts";
 import type { MachineCommandRecovery } from "../durable-sqlite/organization-machine-rpc";
 
 /** How many calls may wait for one machine before new ones are refused. */
 export const MACHINE_TOOL_CALL_MAX_WAITING = 20;
+type MachineToolCallRow = typeof machineToolCalls.$inferSelect;
 
 export interface CreateMachineToolCallParams {
 	id: string;
@@ -52,11 +47,6 @@ export async function createMachineToolCall(
 	db: DbQueryClient,
 	params: CreateMachineToolCallParams,
 ): Promise<MachineToolCallRow | null> {
-	const machineToolCalls = coreTable(db, schemaMachineToolCalls);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	const at = params.at ?? new Date().toISOString();
 	const expiresAt = new Date(
 		Date.parse(at) + machineCallClaimWindowMs(params.tool),
@@ -113,7 +103,6 @@ export async function readMachineToolCall(
 	db: DbQueryClient,
 	params: { orgId: string; id: string; at?: string },
 ): Promise<MachineToolCallRow | null> {
-	const machineToolCalls = coreTable(db, schemaMachineToolCalls);
 	const at = params.at ?? new Date().toISOString();
 	const [, rows] = await db.batch([
 		buildSettleOverdueStatement(db, {
@@ -140,7 +129,7 @@ export async function stopPendingMachineCommand(
 	db: DbQueryClient,
 	params: { orgId: string; id: string; stopExpiredAt?: string },
 ): Promise<boolean> {
-	const calls = coreTable(db, schemaMachineToolCalls);
+	const calls = machineToolCalls;
 	const [stopped] = await db
 		.update(calls)
 		.set({
@@ -175,7 +164,7 @@ export async function recoverMachineCommand(
 ): Promise<boolean> {
 	if (params.at >= params.deadline || params.firstExpiry >= params.at)
 		return false;
-	const calls = coreTable(db, schemaMachineToolCalls);
+	const calls = machineToolCalls;
 	const [recovered] = await db
 		.update(calls)
 		.set({ status: "pending", expiresAt: params.deadline, finishedAt: null })
@@ -236,7 +225,6 @@ export async function listMachineToolCallsInRange(
 		limit: number;
 	},
 ): Promise<ListedMachineToolCallRow[]> {
-	const machineToolCalls = coreTable(db, schemaMachineToolCalls);
 	const { after } = params;
 	const orderBy = params.order === "newest" ? desc : asc;
 	const beyondCursor = params.order === "newest" ? lt : gt;

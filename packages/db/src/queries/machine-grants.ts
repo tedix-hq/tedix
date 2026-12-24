@@ -4,13 +4,11 @@
  */
 
 import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	machineToolGrants as schemaMachineToolGrants,
-	type MachineToolCallRequesterType,
-	type MachineToolGrantRow,
-} from "../schema/machines";
+import { machineToolGrants as grants } from "../schema-pg/core";
+import type { MachineToolCallRequesterType } from "../schema/machines";
+
+type MachineToolGrantRow = typeof grants.$inferSelect;
 
 /** The most grants one list returns. */
 export const MACHINE_TOOL_GRANT_LIST_LIMIT = 200;
@@ -25,7 +23,6 @@ export async function createMachineToolGrants(
 	db: DbQueryClient,
 	params: NewMachineToolGrantParams[],
 ): Promise<MachineToolGrantRow[]> {
-	const grants = coreTable(db, schemaMachineToolGrants);
 	const rows = await db
 		.insert(grants)
 		.values(
@@ -48,7 +45,6 @@ export async function listActiveMachineToolGrantsFor(
 		at: string;
 	},
 ): Promise<MachineToolGrantRow[]> {
-	const grants = coreTable(db, schemaMachineToolGrants);
 	return db
 		.select()
 		.from(grants)
@@ -78,7 +74,6 @@ export async function listMachineToolGrants(
 		granteeId?: string;
 	},
 ): Promise<MachineToolGrantRow[]> {
-	const grants = coreTable(db, schemaMachineToolGrants);
 	return db
 		.select()
 		.from(grants)
@@ -107,7 +102,6 @@ export async function getMachineToolGrant(
 	db: DbQueryClient,
 	params: { orgId: string; id: string },
 ): Promise<MachineToolGrantRow | undefined> {
-	const grants = coreTable(db, schemaMachineToolGrants);
 	const [row] = await db
 		.select()
 		.from(grants)
@@ -127,7 +121,6 @@ export async function revokeMachineToolGrant(
 		at: string;
 	},
 ): Promise<MachineToolGrantRow[]> {
-	const grants = coreTable(db, schemaMachineToolGrants);
 	return db
 		.update(grants)
 		.set({ revokedAt: params.at, revokedBy: params.revokedBy })

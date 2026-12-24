@@ -6,9 +6,8 @@ import {
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 } from "@tedix/api-contract/schemas/machine-constants";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { machineToolCalls as schemaMachineToolCalls } from "../../schema/machines";
+import { machineToolCalls } from "../../schema-pg/core";
 
 /**
  * Settle calls whose time ran out: a waiting call nobody claimed expires, and
@@ -24,7 +23,6 @@ export function buildSettleOverdueStatement(
 		connectionFence?: SQL;
 	},
 ) {
-	const machineToolCalls = coreTable(db, schemaMachineToolCalls);
 	const answerDeadline = new Date(
 		Date.parse(params.at) - MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
 	).toISOString();

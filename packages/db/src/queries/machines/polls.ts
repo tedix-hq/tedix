@@ -1,7 +1,6 @@
 import { lt, lte } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { machineToolPolls as schemaMachineToolPolls } from "../../schema/machines";
+import { machineToolPolls as polls } from "../../schema-pg/core";
 
 /** Note that a machine's runner reached the queue, at most once a minute. */
 export function buildRecordPollStatement(
@@ -9,19 +8,18 @@ export function buildRecordPollStatement(
 	params: { orgId: string; machineName: string },
 	at: string,
 ) {
-	const machineToolPolls = coreTable(db, schemaMachineToolPolls);
 	return db
-		.insert(machineToolPolls)
+		.insert(polls)
 		.values({
 			orgId: params.orgId,
 			machineName: params.machineName.toLowerCase(),
 			lastPolledAt: at,
 		})
 		.onConflictDoUpdate({
-			target: [machineToolPolls.orgId, machineToolPolls.machineName],
+			target: [polls.orgId, polls.machineName],
 			set: { lastPolledAt: at },
 			setWhere: lte(
-				machineToolPolls.lastPolledAt,
+				polls.lastPolledAt,
 				new Date(Date.parse(at) - 60_000).toISOString(),
 			),
 		});
@@ -42,7 +40,6 @@ export async function acquireSharedMachineLease(
 	db: DbQueryClient,
 	params: { orgId: string; machineName: string; epoch: number },
 ): Promise<boolean> {
-	const polls = coreTable(db, schemaMachineToolPolls);
 	const rows = await db
 		.insert(polls)
 		.values({
