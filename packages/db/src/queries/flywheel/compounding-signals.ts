@@ -1,10 +1,6 @@
 import { and, eq, exists, lt, or, sql } from "drizzle-orm";
-import {
-	type AnySQLiteColumn,
-	alias,
-	QueryBuilder,
-} from "drizzle-orm/sqlite-core";
-import { skillUsageEvents } from "../../schema/cognitive";
+import { type AnyPgColumn, alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { skillUsageEvents } from "../../schema-pg/core";
 
 /**
  * SQL predicate: the `skill_usage_events` row `usage` is a REUSE — some other
@@ -13,10 +9,7 @@ import { skillUsageEvents } from "../../schema/cognitive";
  * the strategy-map daily skill-reuse rate.
  */
 export function skillReusePriorEventSql(
-	usage: Record<
-		"id" | "organizationId" | "skillId" | "createdAt",
-		AnySQLiteColumn
-	>,
+	usage: Record<"id" | "organizationId" | "skillId" | "createdAt", AnyPgColumn>,
 ) {
 	const prior = alias(skillUsageEvents, "prior");
 	return exists(

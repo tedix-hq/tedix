@@ -1,14 +1,13 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { jsonRead } from "../../core-store/dialect";
 import {
 	skillEntries,
 	skillUsageEvents,
 	tediMuscleMemory,
-} from "../../schema/cognitive";
-import { memoryFacts } from "../../schema/memory-facts";
-import { tediRationaleRecords } from "../../schema/rationale-records";
-import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
+	memoryFacts,
+	tediRationaleRecords,
+	tediRuntimeEvents,
+} from "../../schema-pg/core";
 
 export interface FlywheelAccess {
 	tediId: string;
@@ -225,11 +224,8 @@ async function getLastMuscle(
 }
 
 /**
- * Get the most recent MCP tool call for a tedi from the canonical D1 runtime
- * ledger (`tedi_runtime_events`), replacing the dead `mcp_telemetry_events`
- * plane. `payload` holds JSON (text on D1, jsonb on Postgres); `jsonRead` reads `name`;
- * `success` maps completed→1 / failed→0 to preserve the integer contract
- * downstream reads (`success === 1`). Uses idx_tedi_runtime_events_kind_created.
+ * Read the latest tool call from the runtime event ledger. Downstream readers
+ * expect success as 1 for a completed call and 0 for a failed call.
  */
 async function getLastToolCall(
 	db: DbClient,
@@ -237,9 +233,9 @@ async function getLastToolCall(
 ): Promise<LastToolCall[]> {
 	return db
 		.select({
-			toolName: sql<
-				string | null
-			>`${jsonRead(db, tediRuntimeEvents.payload, ["name"])}`.as("toolName"),
+			toolName: sql<string | null>`${tediRuntimeEvents.payload} ->> 'name'`.as(
+				"toolName",
+			),
 			success: sql<
 				number | null
 			>`CASE ${tediRuntimeEvents.kind} WHEN 'tool.completed' THEN 1 WHEN 'tool.failed' THEN 0 END`.as(

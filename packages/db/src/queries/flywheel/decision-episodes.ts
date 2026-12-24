@@ -1,10 +1,11 @@
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
-import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
-import { mcpPaymentEvents } from "../../schema/mcp-payments";
-import { tediRationaleRecords } from "../../schema/rationale-records";
-import { workItems } from "../../schema/work-items";
+import {
+	tediRuntimeEvents,
+	mcpPaymentEvents,
+	tediRationaleRecords,
+	workItems,
+} from "../../schema-pg/core";
 import { extractFactIdsFromFlywheelEvidence } from "./evidence-fact-ids";
 
 interface FlywheelAccess {
@@ -193,9 +194,8 @@ export async function getDecisionEpisodeProjections(
 				[inArray(workItems.objectiveId, objectiveIds)]
 			: []),
 	];
-	const postgres = coreStore(db) === "postgres";
 	const mentionColumns = [workItems.provenance, workItems.metadata].map(
-		(column) => (postgres ? sql`cast(${column} as text)` : column),
+		(column) => sql`cast(${column} as text)`,
 	);
 	const mentionPredicates = decisionIds.flatMap((decisionId) =>
 		mentionColumns.map((column) => sql`${column} LIKE ${`%${decisionId}%`}`),

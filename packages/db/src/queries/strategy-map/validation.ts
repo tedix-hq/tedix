@@ -9,15 +9,14 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { skillUsageEvents as schemaSkillUsageEvents } from "../../schema/cognitive";
-import { memoryFacts as schemaMemoryFacts } from "../../schema/memory-facts";
-import { tediRationaleRecords as schemaTediRationaleRecords } from "../../schema/rationale-records";
+import {
+	skillUsageEvents,
+	memoryFacts,
+	tediRationaleRecords,
+} from "../../schema-pg/core";
 import { skillReusePriorEventSql } from "../flywheel/compounding-signals";
-import { evidenceReferencesFactsSql } from "../flywheel/evidence-references-facts";
 import type { FlywheelAccess } from "../flywheel/learning-curve-episodes";
 import {
 	buildStrategyMapValidation,
@@ -49,22 +48,11 @@ export async function getStrategyMapValidation(
 	);
 	const sinceIso = since.toISOString();
 
-	const postgres = coreStore(db) === "postgres";
-	const memoryFacts = coreTable(db, schemaMemoryFacts);
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
-	const usage = alias(coreTable(db, schemaSkillUsageEvents), "usage");
+	const usage = alias(skillUsageEvents, "usage");
 	/** UTC calendar day of an ISO timestamp. */
-	const day = (value: SQLWrapper) =>
-		postgres
-			? sql<string>`substr(${value}, 1, 10)`
-			: sql<string>`date(${value})`;
-	const citesFacts = postgres
-		? sql`CAST(${tediRationaleRecords.evidence} AS text) ~* '"(factIds?|fact_ids?|memoryFactIds?|memory_fact_ids?|retrievedFactIds?|retrieved_fact_ids?|retrievedFacts|retrieved_facts|usedFactIds|used_fact_ids|ignoredFactIds|ignored_fact_ids|notUsedFactIds|not_used_fact_ids|failedFactIds|failed_fact_ids)"'`
-		: evidenceReferencesFactsSql(db);
-	const linkedToolCalls = postgres
-		? sql`CASE WHEN jsonb_typeof(${tediRationaleRecords.toolCallRefs}) = 'array' THEN jsonb_array_length(${tediRationaleRecords.toolCallRefs}) ELSE 0 END > 0`
-		: sql`${tediRationaleRecords.toolCallRefs} IS NOT NULL AND json_valid(${tediRationaleRecords.toolCallRefs})
-							AND json_array_length(${tediRationaleRecords.toolCallRefs}) > 0`;
+	const day = (value: SQLWrapper) => sql<string>`substr(${value}, 1, 10)`;
+	const citesFacts = sql`CAST(${tediRationaleRecords.evidence} AS text) ~* '"(factIds?|fact_ids?|memoryFactIds?|memory_fact_ids?|retrievedFactIds?|retrieved_fact_ids?|retrievedFacts|retrieved_facts|usedFactIds|used_fact_ids|ignoredFactIds|ignored_fact_ids|notUsedFactIds|not_used_fact_ids|failedFactIds|failed_fact_ids)"'`;
+	const linkedToolCalls = sql`CASE WHEN jsonb_typeof(${tediRationaleRecords.toolCallRefs}) = 'array' THEN jsonb_array_length(${tediRationaleRecords.toolCallRefs}) ELSE 0 END > 0`;
 	const factScope = and(
 		eq(memoryFacts.organizationId, access.orgId),
 		or(eq(memoryFacts.tediId, access.tediId), isNull(memoryFacts.tediId)),

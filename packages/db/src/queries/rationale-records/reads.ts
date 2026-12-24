@@ -1,10 +1,8 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type TediRationaleRecord,
-	tediRationaleRecords as schemaTediRationaleRecords,
-} from "../../schema/rationale-records";
+import { tediRationaleRecords } from "../../schema-pg/core";
+
+type TediRationaleRecord = typeof tediRationaleRecords.$inferSelect;
 
 /**
  * Get a single rationale record by ID
@@ -13,7 +11,6 @@ export async function getRationaleRecordById(
 	db: DbClient,
 	id: string,
 ): Promise<TediRationaleRecord | undefined> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const results = await db
 		.select()
 		.from(tediRationaleRecords)
@@ -30,7 +27,6 @@ export async function getRationaleChain(
 	limit = 20,
 	orgId?: string,
 ): Promise<TediRationaleRecord[]> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	return db
 		.select()
 		.from(tediRationaleRecords)
@@ -57,7 +53,6 @@ export async function getRecentCompletedByCategory(
 	category: string,
 	limit = 5,
 ): Promise<TediRationaleRecord[]> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	return db
 		.select()
 		.from(tediRationaleRecords)
@@ -65,7 +60,6 @@ export async function getRecentCompletedByCategory(
 			and(
 				eq(tediRationaleRecords.tediId, tediId),
 				eq(tediRationaleRecords.category, category),
-				// A literal lets SQLite prove the partial-index predicate at prepare time.
 				sql`${tediRationaleRecords.outcomeStatus} <> 'pending'`,
 			),
 		)
@@ -87,7 +81,6 @@ export async function detectApprovalFatigue(
 	totalInWindow: number;
 	fatigueDetected: boolean;
 }> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const recent = await db
 		.select()
 		.from(tediRationaleRecords)
@@ -134,7 +127,6 @@ export async function getRecentFailedByCategory(
 	category: string,
 	limit = 5,
 ): Promise<TediRationaleRecord[]> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	return db
 		.select()
 		.from(tediRationaleRecords)
@@ -158,7 +150,6 @@ export async function getLastAttemptByAction(
 	tediId: string,
 	action: string,
 ): Promise<TediRationaleRecord | null> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const results = await db
 		.select()
 		.from(tediRationaleRecords)

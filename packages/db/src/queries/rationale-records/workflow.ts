@@ -1,10 +1,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, like, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
-import { skillRunArtifacts as schemaSkillRunArtifacts } from "../../schema/cognitive";
-import { tediRationaleRecords as schemaTediRationaleRecords } from "../../schema/rationale-records";
+import { skillRunArtifacts, tediRationaleRecords } from "../../schema-pg/core";
 import { toJsonRecord } from "../../utils/json";
 import type { RationaleProofRef } from "./proof";
 
@@ -177,8 +174,6 @@ export async function reconcileSkillWorkflowDispatchRationale(
 		completedAt?: string;
 	},
 ): Promise<number> {
-	const skillRunArtifacts = coreTable(db, schemaSkillRunArtifacts);
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const terminal = skillWorkflowDispatchOutcome(input);
 	const callArtifacts = await db
 		.select({
@@ -208,7 +203,7 @@ export async function reconcileSkillWorkflowDispatchRationale(
 		.where(
 			and(
 				eq(tediRationaleRecords.runId, input.runId),
-				sql`${jsonRead(db, tediRationaleRecords.evidence, ["kind"])} = 'skill_workflow_dispatch'`,
+				sql`${tediRationaleRecords.evidence} ->> 'kind' = 'skill_workflow_dispatch'`,
 			),
 		)
 		.returning({ id: tediRationaleRecords.id });

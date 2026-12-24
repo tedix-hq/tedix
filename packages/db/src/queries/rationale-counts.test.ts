@@ -1,6 +1,4 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
 import { getMigratedSqliteTemplate } from "../test/migrated-sqlite-template";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
@@ -20,7 +18,7 @@ const parents = `
 `;
 
 describe("D1 maintained rationale totals", () => {
-	it("backfills and tracks inserts, duplicate writes, updates and deletes", async () => {
+	it("backfills and tracks inserts, duplicate writes, updates and deletes", () => {
 		const sqlite = createMigratedSqlite({
 			transformMigration: (sql, name) =>
 				name.endsWith("_main_d1_count_reads")
@@ -28,39 +26,32 @@ describe("D1 maintained rationale totals", () => {
 					: sql,
 		});
 		onTestFinished(() => sqlite.close());
-		const db = createDbClient(createD1Facade(sqlite));
-		const total = async (orgId: string, category?: string) =>
-			(await listRationaleRecords(db, { orgId, category })).total;
-		expect(await total("org-a")).toBe(1);
-		expect(await total("empty")).toBe(0);
+		const counts = sqlite.prepare(
+			"SELECT total FROM rationale_org_counts WHERE org_id=?",
+		);
+		const total = (orgId: string) => counts.get(orgId)?.total ?? 0;
+		expect(total("org-a")).toBe(1);
+		expect(total("empty")).toBe(0);
 		sqlite.exec(seed.replace("'existing'", "'new'"));
 		sqlite.exec(seed.replace("INSERT INTO", "INSERT OR IGNORE INTO"));
-		const [first, second] = await Promise.all([
-			listRationaleRecords(db, { orgId: "org-a", limit: 1 }),
-			listRationaleRecords(db, { orgId: "org-a", limit: 1, offset: 1 }),
-		]);
-		expect(first.total).toBe(2);
-		expect(first.data.map((row) => row.id)).toEqual(["new"]);
-		expect(second.data.map((row) => row.id)).toEqual(["existing"]);
-		expect(await total("org-a", "custom")).toBe(2);
-		expect(await total("org-a", "other")).toBe(0);
+		expect(total("org-a")).toBe(2);
 		expect(() =>
 			sqlite.exec(
 				"UPDATE tedi_rationale_records SET org_id='org-b' WHERE id='new'",
 			),
 		).toThrow("rationale organization is immutable");
-		expect(await total("org-a")).toBe(2);
-		expect(await total("org-b")).toBe(0);
+		expect(total("org-a")).toBe(2);
+		expect(total("org-b")).toBe(0);
 		sqlite.exec(
 			"UPDATE tedi_rationale_records SET outcome='done' WHERE id='existing'",
 		);
-		expect(await total("org-a")).toBe(2);
+		expect(total("org-a")).toBe(2);
 		sqlite.exec("DELETE FROM tedi_rationale_records");
-		expect(await total("org-a")).toBe(0);
-		expect(await total("org-b")).toBe(0);
+		expect(total("org-a")).toBe(0);
+		expect(total("org-b")).toBe(0);
 		sqlite.exec(seed);
 		sqlite.exec("DELETE FROM tedis WHERE id='tedi'");
-		expect(await total("org-a")).toBe(0);
+		expect(total("org-a")).toBe(0);
 		sqlite.exec("DELETE FROM organizations WHERE id='org-a'");
 		expect(sqlite.prepare("SELECT * FROM rationale_org_counts").all()).toEqual(
 			[],

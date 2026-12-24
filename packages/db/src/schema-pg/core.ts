@@ -8,6 +8,7 @@ import type {
 	PrincipalIdentityStatus,
 } from "../schema/principal-identities";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
+import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
 import type {
 	RoutingDecisionDetail,
 	RoutingMode,
@@ -11608,18 +11609,26 @@ export const tediRationaleRecords = pgTable(
 		rationale: text("rationale").notNull(),
 		category: text("category").notNull().default("custom"),
 		confidence: doublePrecision("confidence").notNull().default(0.5),
-		evidence: jsonb("evidence").notNull().default({}),
+		evidence: jsonb("evidence")
+			.$type<RationaleRecord["evidence"]>()
+			.notNull()
+			.default({}),
 		outcome: text("outcome"),
-		outcomeStatus: text("outcome_status").notNull().default("pending"),
+		outcomeStatus: text("outcome_status")
+			.$type<RationaleRecord["outcomeStatus"]>()
+			.notNull()
+			.default("pending"),
 		approvalRequestId: text("approval_request_id"),
 		objectiveId: text("objective_id"),
 		runId: text("run_id"),
 		workItemId: text("work_item_id"),
-		toolCallRefs: jsonb("tool_call_refs"),
-		proofRef: jsonb("proof_ref"),
+		toolCallRefs: jsonb("tool_call_refs").$type<string[]>(),
+		proofRef:
+			jsonb("proof_ref").$type<NonNullable<RationaleRecord["proofRef"]>>(),
 		createdAt: text("created_at").notNull(),
 		completedAt: text("completed_at"),
-		blameChain: jsonb("blame_chain"),
+		blameChain:
+			jsonb("blame_chain").$type<NonNullable<RationaleRecord["blameChain"]>>(),
 	},
 	(t) => [
 		index("idx_rationale_org_created").on(t.orgId, t.createdAt),

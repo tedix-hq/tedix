@@ -1,14 +1,11 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import {
-	type TediRationaleRecord,
-	tediRationaleRecords as schemaTediRationaleRecords,
-} from "../../schema/rationale-records";
+import { tediRationaleRecords } from "../../schema-pg/core";
 import { type RationaleProofRef, resolveOutcomeStatusForProof } from "./proof";
 import { getRationaleRecordById } from "./reads";
+
+type TediRationaleRecord = typeof tediRationaleRecords.$inferSelect;
 
 export interface CreateRationaleRecordParams {
 	id: string;
@@ -73,7 +70,6 @@ export async function createRationaleRecord(
 	db: DbClient,
 	data: CreateRationaleRecordParams,
 ): Promise<TediRationaleRecord> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	assertRationaleExecutionLinked(data);
 	const results = await db
 		.insert(tediRationaleRecords)
@@ -110,7 +106,6 @@ export async function createRationaleRecordIdempotent(
 	db: DbClient,
 	data: CreateRationaleRecordParams,
 ): Promise<{ record: TediRationaleRecord; created: boolean }> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	assertRationaleExecutionLinked(data);
 	const inserted = await db
 		.insert(tediRationaleRecords)
@@ -152,7 +147,6 @@ export async function deleteRationaleRecord(
 	id: string,
 	orgId: string,
 ): Promise<boolean> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const results = await db
 		.delete(tediRationaleRecords)
 		.where(
@@ -170,23 +164,17 @@ export async function closeStalePendingRationaleRecords(
 	db: DbClient,
 	days = 2,
 ): Promise<number> {
-	const postgres = coreStore(db) === "postgres";
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const results = await db
 		.update(tediRationaleRecords)
 		.set({
 			outcomeStatus: "partial",
 			outcome: sql`coalesce(${tediRationaleRecords.outcome}, 'Auto-closed by stale-rationale sweep - pending >48h with no outcome signal')`,
-			completedAt: postgres
-				? sql`coalesce(${tediRationaleRecords.completedAt}, to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))`
-				: sql`coalesce(${tediRationaleRecords.completedAt}, CURRENT_TIMESTAMP)`,
+			completedAt: sql`coalesce(${tediRationaleRecords.completedAt}, to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))`,
 		})
 		.where(
 			and(
 				eq(tediRationaleRecords.outcomeStatus, "pending"),
-				postgres
-					? sql`${tediRationaleRecords.createdAt} < to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC' - make_interval(days => ${days}::int), 'YYYY-MM-DD HH24:MI:SS')`
-					: sql`${tediRationaleRecords.createdAt} < datetime('now', ${`-${days} days`})`,
+				sql`${tediRationaleRecords.createdAt} < to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC' - make_interval(days => ${days}::int), 'YYYY-MM-DD HH24:MI:SS')`,
 			),
 		)
 		.returning({ id: tediRationaleRecords.id });
@@ -206,7 +194,6 @@ export async function completeRationaleRecord(
 	orgId: string,
 	params: CompleteRationaleRecordParams,
 ): Promise<TediRationaleRecord | undefined> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const resolvedStatus = resolveOutcomeStatusForProof(
 		params.outcomeStatus,
 		params.proofRef,
