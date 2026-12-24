@@ -74,7 +74,7 @@ const graphNeutralStatement =
 	/^\s*(?:insert|update|delete|replace|select|with|values|pragma|analyze|reindex|vacuum|begin|commit|end|rollback|savepoint|release|explain|create\s+(?:unique\s+)?index|drop\s+index|create\s+(?:temp(?:orary)?\s+)?trigger|drop\s+trigger|create\s+(?:temp(?:orary)?\s+)?view|drop\s+view)\b/i;
 
 /** Whether `statement` can change the replayed reference graph. */
-export function affectsReferenceGraph(statement: string): boolean {
+function affectsReferenceGraph(statement: string): boolean {
 	const executableSql = statement.replace(sqlCommentsAndStringLiterals, " ");
 	return !graphNeutralStatement.test(executableSql);
 }
@@ -105,7 +105,7 @@ function parseCascadeTargets(
  * A self-reference is excluded: the table is going away regardless, so its own
  * rows are not additional blast radius.
  */
-export function findCascadeChildren(
+function findCascadeChildren(
 	database: DatabaseSync,
 	parent: string,
 ): CascadeReference[] {
