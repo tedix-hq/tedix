@@ -47,6 +47,7 @@ import { ChatReplyDisclosure } from "./chat-reply-disclosure";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { TurnAttachments } from "./workspace-chat-turn-attachments";
 import { TurnPrompt } from "./workspace-chat-turn-prompt";
+import { WorkReportHistory } from "./workspace-chat-work-report-history";
 import {
 	isTurnStopped,
 	machineLabel,
@@ -101,6 +102,7 @@ export function TurnView({
 	onSelectInvestigationOffer,
 	investigationReplyStatus,
 	reports,
+	repeatedReports,
 	unreadDivider,
 	unreadPart,
 	unreadReportTurnId,
@@ -129,6 +131,7 @@ export function TurnView({
 	onSelectInvestigationOffer?: (offerId: string) => boolean;
 	investigationReplyStatus?: ChatTurn["status"];
 	reports: ReadonlyMap<string, ChatTurn[]>;
+	repeatedReports: ReadonlyMap<string, ChatTurn[]>;
 	unreadDivider: ReactNode;
 	unreadPart?: WorkspaceUnreadAnchor["part"] | "report";
 	unreadReportTurnId?: string;
@@ -389,6 +392,7 @@ export function TurnView({
 						)}
 					</div>
 				) : null}
+				<WorkReportHistory reports={repeatedReports.get(turn.turnId)} />
 				{Object.values(turn.workCards ?? {}).map(({ card }) => (
 					<LinkedWorkCard key={card.workItemId} card={card}>
 						{reports.get(card.workItemId)?.map((report) => (
@@ -405,6 +409,9 @@ export function TurnView({
 								<div className="workspace-chat-prose">
 									<ChatMarkdown content={report.reply} />
 								</div>
+								<WorkReportHistory
+									reports={repeatedReports.get(report.turnId)}
+								/>
 							</div>
 						))}
 					</LinkedWorkCard>
@@ -448,15 +455,20 @@ export function TurnView({
 						{[...agentRuns.values()].map((run) => (
 							<AgentRunCard key={run.workItemId} agentRun={run}>
 								{reports.get(run.workItemId)?.map((report) => (
-									<div className="workspace-chat-prose" key={report.turnId}>
+									<div key={report.turnId}>
 										{report.turnId === unreadReportTurnId
 											? unreadDivider
 											: null}
-										{report.plainNotice ? (
-											<p>{report.reply}</p>
-										) : (
-											<ChatMarkdown content={report.reply} />
-										)}
+										<div className="workspace-chat-prose">
+											{report.plainNotice ? (
+												<p>{report.reply}</p>
+											) : (
+												<ChatMarkdown content={report.reply} />
+											)}
+										</div>
+										<WorkReportHistory
+											reports={repeatedReports.get(report.turnId)}
+										/>
 									</div>
 								))}
 							</AgentRunCard>

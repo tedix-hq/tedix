@@ -23,6 +23,8 @@ import type { WorkspaceChatLedgerEvent } from "@/lib/workspace-chat-protocol";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
 import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
+import { WORK_STATE_CHANGED_EVENT } from "@tedix/api-contract/schemas/mcp-events";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 const notifyChatPosted = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
@@ -281,6 +283,162 @@ describe("LinkedWorkCard", () => {
 });
 
 describe("WorkspaceChat", () => {
+	it.each([true, false])(
+		"groups unchanged Work updates during live delivery and replay (linked card: %s)",
+		(linked) => {
+			const launch: WorkspaceChatLedgerEvent[] = linked
+				? [
+						started,
+						{
+							...started,
+							seq: 2,
+							type: "work.card",
+							card: {
+								workItemId: "task",
+								title: "Menus",
+								disposition: "accepted",
+								attempt: null,
+								waiting: null,
+								landed: false,
+								check: null,
+							},
+						},
+					]
+				: [started];
+			const progress = "The task is still accepted.";
+			const update = (
+				minute: number,
+				{
+					workItemId = "task",
+					change = "accepted",
+					changes = {},
+					reply = progress,
+				}: {
+					workItemId?: string;
+					change?: string;
+					changes?: object;
+					reply?: string;
+				} = {},
+			): WorkspaceChatLedgerEvent[] => {
+				const turnId = `update-${minute}`;
+				const at = `2026-11-07T12:${String(minute).padStart(2, "0")}:00.000Z`;
+				const seq = minute * 10;
+				const stamp = { turnId, at, conversationId: "c1" };
+				return [
+					{
+						...started,
+						...stamp,
+						seq,
+						displayText: "Work update",
+						runReport: { workItemId, title: "Menus" },
+						text: `Give a brief update.\n\n${wrapUntrustedInput(
+							JSON.stringify({
+								events: [
+									{
+										name: WORK_STATE_CHANGED_EVENT,
+										eventId: turnId,
+										timestamp: at,
+										data: {
+											organization_id: "org",
+											work_item_id: workItemId,
+											change,
+											disposition: "accepted",
+											attempt_id: null,
+											attempt_outcome: null,
+										},
+									},
+								],
+								changes,
+							}),
+							"work_events",
+						)}`,
+					},
+					{
+						...stamp,
+						seq: seq + 1,
+						type: "assistant.done",
+						messageId: turnId,
+						text: reply,
+					},
+					{
+						...stamp,
+						seq: seq + 2,
+						type: "turn.finished",
+						status: "done",
+						durationMs: 0,
+					},
+				];
+			};
+			const first = [...launch, ...update(1)];
+			const repeated = [...update(2), ...update(3)];
+			const otherTurns: WorkspaceChatLedgerEvent[] = [
+				{
+					...started,
+					seq: 35,
+					turnId: "human",
+					at: "2026-11-07T12:03:30.000Z",
+					text: "Show me the deployment.",
+				},
+				...update(4),
+				...update(5, { workItemId: "another-task" }),
+				...update(6, {
+					changes: { waiting: { prompt: "Choose a release." } },
+					reply: "A decision is needed.",
+				}),
+				...update(7, {
+					change: "lane_stale",
+					reply: "The runner lost contact.",
+				}),
+				...update(8, {
+					changes: { attempt: { id: "new", state: "running" } },
+					reply: "A new run started.",
+				}),
+				...update(9, {
+					change: "attempt_settled",
+					reply: "The test report is ready.",
+				}),
+			];
+			const buttons = () =>
+				[...host.querySelectorAll("button")].filter((button) =>
+					/^\d repeated updates?$/.test(button.textContent ?? ""),
+				);
+			const live = fakeClient("c1");
+			live.feed(first);
+			mount(live);
+			expect(buttons()).toHaveLength(0);
+			act(() => live.feed(repeated.slice(0, 3)));
+			expect(buttons()[0]?.textContent).toBe("1 repeated update");
+			act(() => buttons()[0]?.click());
+			expect(
+				host.querySelector('time[datetime="2026-11-07T12:02:00.000Z"]'),
+			).not.toBeNull();
+			act(() => live.feed([...repeated.slice(3), ...otherTurns]));
+			expect(buttons()).toHaveLength(1);
+			expect(buttons()[0]?.textContent).toBe("2 repeated updates");
+			expect(buttons()[0]?.getAttribute("aria-expanded")).toBe("true");
+			expect(
+				host.querySelector('time[datetime="2026-11-07T12:03:00.000Z"]'),
+			).not.toBeNull();
+
+			act(() => root.unmount());
+			root = createRoot(host);
+			const reload = fakeClient("c1");
+			reload.feed([...first, ...repeated, ...otherTurns]);
+			mount(reload);
+			expect(buttons()).toHaveLength(1);
+			expect(buttons()[0]?.getAttribute("aria-expanded")).toBe("false");
+			expect(host.textContent?.split(progress)).toHaveLength(4);
+			expect(host.textContent).toContain("Show me the deployment.");
+			expect(host.textContent).toContain("A decision is needed.");
+			expect(host.textContent).toContain("The runner lost contact.");
+			expect(host.textContent).toContain("A new run started.");
+			expect(host.textContent).toContain("The test report is ready.");
+			expect(reload.getSnapshot().state.turns).toEqual(
+				live.getSnapshot().state.turns,
+			);
+		},
+	);
+
 	it("replaces the blocked investigation with the read-only search status and reply", () => {
 		const fake = fakeClient("c1");
 		const offerId = "file-search";

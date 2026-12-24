@@ -1,5 +1,6 @@
 import { chatCaption } from "./workspace-chat-caption";
 import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
+import { workReportStatusKey } from "./workspace-chat-report-status";
 import type { ChatTurn } from "./workspace-chat-state";
 
 function newTurn(
@@ -92,6 +93,7 @@ export function startChatTurn(
 			...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
 			focus: event.focus,
 			...(event.runReport ? { runReport: event.runReport } : {}),
+			workReportStatusKey: workReportStatusKey(event),
 			...(event.commandReport ? { commandReport: event.commandReport } : {}),
 			attachments: event.attachments,
 			attachmentSeq: event.seq,
