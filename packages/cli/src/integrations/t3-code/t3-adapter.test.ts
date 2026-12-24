@@ -1,6 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
-import { managedRequestSamples } from "../../managed-request-samples";
+import {
+	managedRequestSamples,
+	managedTurnSamples,
+} from "../../managed-request-samples";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -108,7 +111,8 @@ it("uses only an isolated managed session with exactly matching request counters
 				total,
 				env,
 			);
-		expect(read()).toMatchObject([
+		expect(managedTurnSamples("work", undefined, result, env)).toEqual([total]);
+		expect(managedTurnSamples("work", cwd, result, env)).toMatchObject([
 			{ input: 160000, output: 43, granularity: "request" },
 			{ input: 160000, output: 43, granularity: "request" },
 		]);

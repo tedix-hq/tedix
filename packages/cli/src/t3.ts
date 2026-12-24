@@ -75,6 +75,7 @@ export interface T3Adapter extends AgentAdapter {
 	readRetainedUsage?(
 		threadId: string,
 		turns: readonly T3TurnReceipt[],
+		managed: { workItemId: string; cwd: string | undefined },
 	): Promise<import("./agent-adapter").AgentTurnTelemetry["usageSamples"]>;
 	/** Threads in the requested view; `busy` while a run or request is open. */
 	listThreads?(view?: "archived"): Promise<T3ThreadRow[]>;

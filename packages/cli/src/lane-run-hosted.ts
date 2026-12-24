@@ -4,7 +4,7 @@ import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-tex
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { AgentRuntime } from "./agent-runtime";
 import { runSessionTurn } from "./lane-session";
-import { managedRequestSamples } from "./managed-request-samples";
+import { managedTurnSamples } from "./managed-request-samples";
 import type { hostedAgentAdapters } from "./t3";
 import type { SessionRunDeps } from "./session-run-options";
 import { sessionRunUsage } from "./session-run-usage";
@@ -153,19 +153,12 @@ export async function runHostedLane(
 		throw error;
 	}
 	if (!workItemId) console.log(result.message);
-	if (
-		workItemId &&
-		deps.admitted &&
-		result.nativeUsageSession &&
-		result.usageSamples?.length === 1
-	) {
-		result.usageSamples =
-			managedRequestSamples(
-				workItemId,
-				session.snapshot().cwd,
-				result.nativeUsageSession,
-				result.usageSamples[0]!,
-			) ?? result.usageSamples;
+	if (workItemId && deps.admitted && result.usageSamples) {
+		result.usageSamples = managedTurnSamples(
+			workItemId,
+			session.snapshot().cwd,
+			result,
+		);
 	}
 	const finishedAt = new Date().toISOString();
 	const telemetry: LaneObservation = {

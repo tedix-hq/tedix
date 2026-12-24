@@ -1,3 +1,4 @@
+import { managedTurnSamples } from "../../managed-request-samples";
 import { t3OptionsSchema } from "@tedix/api-contract/schemas/runner-routing";
 import type {
 	AgentSession,
@@ -89,7 +90,7 @@ const adapter: T3Adapter = {
 	}),
 	openSession: openT3Session,
 	stopRetainedTurn: stopRetainedT3Turn,
-	async readRetainedUsage(threadId, turns) {
+	async readRetainedUsage(threadId, turns, managed) {
 		const state = await showT3Thread(threadId, 40);
 		const runIds = new Set<string>();
 		for (const { marker, runId } of turns) {
@@ -102,9 +103,11 @@ const adapter: T3Adapter = {
 		}
 		if (state.thread.activeRunId && runIds.has(state.thread.activeRunId))
 			return;
-		return [...runIds].flatMap(
-			(id) => extractT3RunTelemetry(state, id).usageSamples ?? [],
-		);
+		return [...runIds].flatMap((id) => {
+			const result = extractT3RunTelemetry(state, id);
+			if (runIds.size !== 1) return result.usageSamples ?? [];
+			return managedTurnSamples(managed.workItemId, managed.cwd, result) ?? [];
+		});
 	},
 	async probe() {
 		let config: T3Config;

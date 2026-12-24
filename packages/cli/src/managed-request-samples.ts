@@ -5,6 +5,29 @@ import type { AgentTurnTelemetry } from "./agent-adapter";
 
 type Sample = NonNullable<AgentTurnTelemetry["usageSamples"]>[number];
 
+/** Use the same evidence for live settlement and recovery after expiry. */
+export function managedTurnSamples(
+	workItemId: string,
+	cwd: string | undefined,
+	{
+		nativeUsageSession,
+		usageSamples,
+	}: Pick<AgentTurnTelemetry, "nativeUsageSession" | "usageSamples">,
+	env: NodeJS.ProcessEnv = process.env,
+) {
+	if (!cwd || !nativeUsageSession || usageSamples?.length !== 1)
+		return usageSamples;
+	return (
+		managedRequestSamples(
+			workItemId,
+			cwd,
+			nativeUsageSession,
+			usageSamples[0]!,
+			env,
+		) ?? usageSamples
+	);
+}
+
 /** Only the admitted checkout's single-prompt session can replace its turn totals.
  * Select numeric counters only. Never discover sessions by date or title. */
 export function managedRequestSamples(

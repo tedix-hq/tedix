@@ -53,7 +53,10 @@ export async function recoverRunnerUsage(receipt: Receipt, scope: string[]) {
 	const samples = hosted
 		? await (
 				await hosted.load()
-			).readRetainedUsage?.(session.slice(split + 1), turns)
+			).readRetainedUsage?.(session.slice(split + 1), turns, {
+				workItemId: receipt.itemId,
+				cwd: repo,
+			})
 		: repo
 			? await readRetainedOpenCodeUsage(
 					repo,
