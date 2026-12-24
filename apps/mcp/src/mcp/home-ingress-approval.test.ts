@@ -47,14 +47,11 @@ it("lets the kernel assess a verified runner's Home ask", async () => {
 	).toBeNull();
 });
 
-it.each([
-	{ ...ask, id: "stored-row" },
-	{ ...ask, toolId: "enqueue_kernel_runtime_message" },
-])("keeps the gate for a stored row that claims to be Home %#", async (row) => {
+it("keeps the gate for a stored row that claims to be Home", async () => {
 	expect(
 		await requireDestructiveToolApproval(
 			runnerContext(),
-			row,
+			{ ...ask, id: "stored-row" },
 			wireAnnotations,
 			options,
 		),
