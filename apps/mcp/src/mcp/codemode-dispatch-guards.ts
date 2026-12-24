@@ -23,10 +23,8 @@ import { admitGatewayCall, type recordGatewayRefusal } from "./gateway-guard";
 import type { ToolGatewayRouteState } from "./handler-types";
 import type { AppTool, ServerContext } from "./server-context";
 import { resolveHumanPolicyReplay } from "./tenant-human-replay";
-import {
-	resolveNativePolicyCandidate,
-	tenantMachinePolicyFallbackBlocked,
-} from "./tenant-native-candidate";
+import { resolveNativePolicyCandidate } from "./tenant-native-candidate";
+import { tenantMachinePolicyFallbackBlocked } from "./tenant-policy-fallback";
 import {
 	resolveTenantProfileCandidate,
 	tenantProfileCandidateIsBounded,

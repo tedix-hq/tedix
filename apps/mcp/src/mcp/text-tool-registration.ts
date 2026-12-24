@@ -6,10 +6,8 @@ import {
 import { createMcpLogger } from "../log";
 import { nativeCatalogToolMeta } from "./registration/bootstrap";
 import { resolveHumanPolicyReplay } from "./tenant-human-replay";
-import {
-	resolveNativePolicyCandidate,
-	tenantMachinePolicyFallbackBlocked,
-} from "./tenant-native-candidate";
+import { resolveNativePolicyCandidate } from "./tenant-native-candidate";
+import { tenantMachinePolicyFallbackBlocked } from "./tenant-policy-fallback";
 import {
 	resolveTenantProfileCandidate,
 	tenantProfileCandidateIsBounded,

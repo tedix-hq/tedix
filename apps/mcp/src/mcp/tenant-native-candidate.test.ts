@@ -29,10 +29,8 @@ vi.mock("../external-agent-aih-authority", () => ({
 vi.mock("./codemode-auth", () => ({
 	resolveCodeModeInnerToolScopes: () => [],
 }));
-import {
-	resolveNativePolicyCandidate,
-	tenantMachinePolicyFallbackBlocked,
-} from "./tenant-native-candidate";
+import { resolveNativePolicyCandidate } from "./tenant-native-candidate";
+import { tenantMachinePolicyFallbackBlocked } from "./tenant-policy-fallback";
 import { tenantPolicyDescriptorDigest } from "./tenant-policy-digest";
 import type { AppTool, ServerContext } from "./server-context";
 
