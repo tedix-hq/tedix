@@ -1,0 +1,49 @@
+{
+	"toolId": "get_draft",
+	"toolTypeId": "external",
+	"title": "Get draft status",
+	"description": "Read one Gmail draft by the id returned by create_draft, using the same connected account. Confirm an unsent draft only when the returned id matches and message.labelIds includes DRAFT and excludes SENT.",
+	"inputSchema": {
+		"type": "object",
+		"properties": {
+			"draftId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,256}$" }
+		},
+		"required": ["draftId"],
+		"additionalProperties": false
+	},
+	"outputSchema": {
+		"type": "object",
+		"properties": {
+			"id": { "type": "string" },
+			"message": {
+				"type": "object",
+				"properties": {
+					"labelIds": { "type": "array", "items": { "type": "string" } }
+				}
+			}
+		}
+	},
+	"config": {
+		"transport": "external",
+		"method": "GET",
+		"baseUrl": "https://gmail.googleapis.com",
+		"endpoint": "gmail/v1/users/me/drafts/{draftId}",
+		"paramMap": { "draftId": "draftId" },
+		"staticParams": { "fields": "id,message(labelIds)" },
+		"auth": {
+			"type": "connection",
+			"connectionId": "google-gmail",
+			"scope": "user"
+		},
+		"connectionReadOnly": true
+	},
+	"visibility": "private",
+	"authRequired": true,
+	"writeCapability": "read",
+	"sensitiveData": true,
+	"annotations": {
+		"readOnlyHint": true,
+		"destructiveHint": false,
+		"idempotentHint": true
+	}
+}

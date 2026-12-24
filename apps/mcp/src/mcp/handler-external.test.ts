@@ -2,6 +2,8 @@ import { inspect } from "node:util";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { MAX_MCP_RESPONSE_BYTES } from "@tedix/mcp-shared/bounded-mcp-response";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import getDraft from "../../tool-definitions/gmail/get_draft.json";
+import { executeExternalTransport } from "./handler-external-transport";
 import { ToolHandler } from "./handler";
 import type { ToolExecutionContext } from "./handler-types";
 import { fetchOrgConnectionToken } from "./credential-token-lookup";
@@ -187,6 +189,59 @@ describe("external provider responses", () => {
 			data: { error: expect.stringContaining("Response too large") },
 		});
 		expect(cancel).toHaveBeenCalledOnce();
+	});
+});
+
+it("reads the create_draft ID once in the selected mailbox and returns its labels", async () => {
+	const created = { id: "r-123", threadId: "thread-1", messageId: "message-1" };
+	const account = "00000000-0000-4000-8000-000000000001";
+	const context = {
+		...ctx(getDraft.config),
+		toolId: getDraft.toolId,
+		requestedConnectionInstanceId: account,
+	};
+	const providerFetch = vi.fn(async () =>
+		Response.json({ id: created.id, message: { labelIds: ["DRAFT"] } }),
+	);
+	vi.stubGlobal("fetch", providerFetch);
+	const result = await executeExternalTransport(
+		{ draftId: created.id },
+		context,
+		context.config,
+		context.config.endpoint,
+		{
+			fetchConnectionToken: async (ctx, providerId, scope, scopes) => {
+				expect([
+					providerId,
+					scope,
+					scopes,
+					ctx.requestedConnectionInstanceId,
+				]).toEqual(["google-gmail", "user", undefined, account]);
+				return {
+					token: "test-token",
+					selectedCredential: {
+						organizationId: "org_1",
+						providerId,
+						scope: "user",
+						userId: "user_1",
+						connectionInstanceId: account,
+					},
+				};
+			},
+			fetchOrgConnectionToken: vi.fn(),
+		},
+	);
+	expect(providerFetch).toHaveBeenCalledExactlyOnceWith(
+		"https://gmail.googleapis.com/gmail/v1/users/me/drafts/r-123?fields=id%2Cmessage%28labelIds%29",
+		expect.objectContaining({
+			method: "GET",
+			headers: expect.objectContaining({ Authorization: "Bearer test-token" }),
+		}),
+	);
+	expect(result).toMatchObject({
+		status: 200,
+		data: { id: created.id, message: { labelIds: ["DRAFT"] } },
+		credentialReceipt: { connectionInstanceId: account },
 	});
 });
 
