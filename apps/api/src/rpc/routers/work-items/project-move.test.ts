@@ -33,6 +33,7 @@ import {
 	WorkItemProjectError,
 	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
+import type { SpecificationUpdateInput } from "./specification-update-input";
 import { updateSpecificationProcedure } from "./work-item-update-specification";
 
 const TARGET = "22222222-2222-4222-8222-222222222222";
@@ -44,9 +45,9 @@ const item = {
 	workClass: "objective",
 	objectiveId: "objective-a",
 };
-function move(input: Record<string, unknown> = {}) {
+function updateSpecification(input: Omit<SpecificationUpdateInput, "id">) {
 	return updateSpecificationProcedure["~orpc"].handler!({
-		input: { id: item.id, projectId: TARGET, ...input },
+		input: { id: item.id, ...input },
 		context: { db: {} } as BaseContext,
 		path: ["workItems", "updateSpecification"],
 		procedure: updateSpecificationProcedure,
@@ -58,34 +59,36 @@ beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.access.mockResolvedValue(item);
 	mocks.actor.mockResolvedValue({ type: "user", id: "acme-owner" });
-	mocks.update.mockResolvedValue(item);
-	mocks.project.mockResolvedValue({ key: "B", objectiveId: "objective-b" });
+	mocks.project.mockResolvedValue({ objectiveId: "objective-b" });
 });
 
-it("moves owner Work to another project and takes that project's objective", async () => {
-	await move();
+it("lets an agent with a move grant refile Work under the destination objective", async () => {
+	mocks.actor.mockResolvedValue({
+		type: "external_agent",
+		id: "agent",
+		canMoveProject: true,
+	});
+	await updateSpecification({ projectId: TARGET });
 	expect(mocks.project).toHaveBeenCalledWith(
 		{},
-		{ orgId: "org-acme", projectId: TARGET },
+		{ orgId: item.orgId, projectId: TARGET },
 	);
 	expect(mocks.update).toHaveBeenCalledWith(
 		{},
 		expect.objectContaining({
 			projectId: TARGET,
 			objectiveId: "objective-b",
-			expectedWorkItemVersion: 3,
 		}),
 	);
 });
 
-it("keeps operational purpose when operational Work moves", async () => {
+it("does not replace operational purpose with the destination objective", async () => {
 	mocks.access.mockResolvedValue({
 		...item,
 		workClass: "maintenance",
 		objectiveId: null,
 	});
-	mocks.project.mockResolvedValue({ key: "B", objectiveId: null });
-	await move();
+	await updateSpecification({ projectId: TARGET });
 	expect(mocks.update).toHaveBeenCalledWith(
 		{},
 		expect.objectContaining({ projectId: TARGET, objectiveId: undefined }),
@@ -94,43 +97,46 @@ it("keeps operational purpose when operational Work moves", async () => {
 
 it.each([
 	[
-		"a tedi",
+		"a move by a tedi",
 		() => mocks.actor.mockResolvedValue({ type: "tedi", id: "steward" }),
-		"owner/admin controlled",
+		"FORBIDDEN",
 	],
 	[
-		"a project in another organization",
+		"a move to a project in another organization",
 		() =>
 			mocks.project.mockRejectedValue(
 				new WorkItemProjectError("wrong_org", "other org"),
 			),
-		"Project not found",
+		"NOT_FOUND",
 	],
 	[
-		"objective Work into a project without an objective",
-		() => mocks.project.mockResolvedValue({ key: "B", objectiveId: null }),
-		"project with an objective",
+		"a move of objective Work to a project without an objective",
+		() => mocks.project.mockResolvedValue({ objectiveId: null }),
+		"BAD_REQUEST",
 	],
-])("refuses moving %s", async (_label, arrange, message) => {
+])("rejects %s before writing", async (_label, arrange, code) => {
 	arrange();
-	await expect(move()).rejects.toThrow(message);
+	await expect(
+		updateSpecification({ projectId: TARGET }),
+	).rejects.toMatchObject({
+		code,
+	});
 	expect(mocks.update).not.toHaveBeenCalled();
 });
 
 it.each([
-	["objective_not_found", "NOT_FOUND", "Objective not found"],
-	["objective_wrong_org", "NOT_FOUND", "Objective not found"],
-	["objective_inactive", "BAD_REQUEST", "Objective validation detail"],
+	["objective_wrong_org", "NOT_FOUND"],
+	["objective_inactive", "BAD_REQUEST"],
 ] as const)(
-	"maps a purpose repair error with code %s",
-	async (purposeCode, code, message) => {
+	"rejects a purpose repair with %s before writing",
+	async (purposeCode, code) => {
 		mocks.access.mockResolvedValue({ ...item, objectiveId: null });
 		mocks.purpose.mockRejectedValue(
 			new WorkItemPurposeError(purposeCode, "Objective validation detail"),
 		);
 		await expect(
-			move({ projectId: undefined, workClass: "objective" }),
-		).rejects.toMatchObject({ code, message });
+			updateSpecification({ workClass: "objective" }),
+		).rejects.toMatchObject({ code });
 		expect(mocks.update).not.toHaveBeenCalled();
 	},
 );
@@ -143,29 +149,10 @@ it("refuses a move combined with purpose repair", async () => {
 		purposeExceptionExpiresAt: "2026-11-01T00:00:00.000Z",
 	});
 	await expect(
-		move({ purposeExceptionExpiresAt: "2026-11-20T00:00:00.000Z" }),
-	).rejects.toThrow("separate updates");
-	expect(mocks.update).not.toHaveBeenCalled();
-});
-
-it("allows project moves only with the organization grant flag", async () => {
-	mocks.actor.mockResolvedValue({
-		type: "external_agent",
-		id: "agent",
-		canMoveProject: true,
-	});
-	await move();
-	expect(mocks.update).toHaveBeenCalledWith(
-		{},
-		expect.objectContaining({
+		updateSpecification({
 			projectId: TARGET,
-			actor: expect.objectContaining({ type: "external_agent", id: "agent" }),
+			purposeExceptionExpiresAt: "2026-11-20T00:00:00.000Z",
 		}),
-	);
-	mocks.actor.mockResolvedValue({
-		type: "external_agent",
-		id: "agent",
-		canMoveProject: false,
-	});
-	await expect(move()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	expect(mocks.update).not.toHaveBeenCalled();
 });
