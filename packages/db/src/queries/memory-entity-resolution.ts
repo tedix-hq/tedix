@@ -1,9 +1,7 @@
 import {
-	memoryEntities,
-	memoryEntityResolutionDecisions,
-	memoryEntityResolutionHeads,
-	memoryEntityResolutions,
-} from "../schema-pg/core";
+	type MemoryEntityTables,
+	postgresEntityTables,
+} from "./memory-entity-tables";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
@@ -24,7 +22,9 @@ export async function requireActiveEntity(
 	db: DbClient,
 	tenantScope: TenantScope,
 	entityId: string,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntity> {
+	const { memoryEntities } = tables;
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const [entity] = await db
 		.select()
@@ -55,7 +55,9 @@ export async function getResolutionById(
 	db: DbClient,
 	tenantScope: TenantScope,
 	resolutionId: string | null,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntityResolution | null> {
+	const { memoryEntityResolutions } = tables;
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	if (!resolutionId) return null;
 	const [row] = await db
@@ -99,7 +101,9 @@ export async function readExistingProposal(
 	db: DbClient,
 	tenantScope: TenantScope,
 	clientProposalKey: string,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntityResolutionDecision | null> {
+	const { memoryEntityResolutionDecisions } = tables;
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const [row] = await db
 		.select()
@@ -132,16 +136,23 @@ export async function proposeMemoryEntityResolution(
 		proposedAt: string;
 	} & TenantScope &
 		({ mentionId: string } | { sourceEntityId: string }),
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntityResolutionDecision> {
+	const { memoryEntityResolutionDecisions } = tables;
 	input = { ...input, ...normalizeTenantScope(input) };
 	const mentionId = "mentionId" in input ? input.mentionId : null;
 	const head = mentionId
-		? (await getMentionAndHead(db, input, mentionId)).head
+		? (await getMentionAndHead(db, input, mentionId, tables)).head
 		: null;
-	const target = await requireActiveEntity(db, input, input.targetEntityId);
+	const target = await requireActiveEntity(
+		db,
+		input,
+		input.targetEntityId,
+		tables,
+	);
 	const source =
 		"sourceEntityId" in input
-			? await requireActiveEntity(db, input, input.sourceEntityId)
+			? await requireActiveEntity(db, input, input.sourceEntityId, tables)
 			: null;
 	if (
 		source &&
@@ -162,6 +173,7 @@ export async function proposeMemoryEntityResolution(
 		db,
 		input,
 		head?.currentResolutionId ?? null,
+		tables,
 	);
 	const operation: MemoryEntityResolutionDecision["operation"] = source
 		? "merge_entities"
@@ -206,6 +218,7 @@ export async function proposeMemoryEntityResolution(
 		db,
 		input,
 		input.clientProposalKey,
+		tables,
 	);
 	if (
 		existing &&
@@ -241,7 +254,9 @@ export async function proposeMemoryEntityResolutionRollback(
 		sourceRunId?: string | null;
 		proposedAt: string;
 	} & TenantScope,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntityResolutionDecision> {
+	const { memoryEntityResolutionDecisions } = tables;
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [original] = await db
 		.select()
@@ -268,7 +283,12 @@ export async function proposeMemoryEntityResolutionRollback(
 			"Only an accepted mention resolution can be rolled back",
 		);
 	}
-	const { head } = await getMentionAndHead(db, input, original.mentionId);
+	const { head } = await getMentionAndHead(
+		db,
+		input,
+		original.mentionId,
+		tables,
+	);
 	if (head.lastDecisionId !== original.id) {
 		throw new MemoryEntityGovernanceError(
 			"state_changed",
@@ -277,9 +297,14 @@ export async function proposeMemoryEntityResolutionRollback(
 	}
 	const restore = original.inverse as MemoryEntityResolutionInverse;
 	const target = restore.entityId
-		? await requireActiveEntity(db, input, restore.entityId)
+		? await requireActiveEntity(db, input, restore.entityId, tables)
 		: null;
-	const current = await getResolutionById(db, input, head.currentResolutionId);
+	const current = await getResolutionById(
+		db,
+		input,
+		head.currentResolutionId,
+		tables,
+	);
 	const inverse: MemoryEntityResolutionInverse = {
 		entityId: head.currentEntityId,
 		resolutionId: head.currentResolutionId,
@@ -319,6 +344,7 @@ export async function proposeMemoryEntityResolutionRollback(
 		db,
 		input,
 		input.clientProposalKey,
+		tables,
 	);
 	if (
 		existing &&
@@ -359,7 +385,13 @@ export async function reviewMemoryEntityResolutionProposal(
 		resolutionId?: string;
 		reviewedAt: string;
 	} & TenantScope,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<ReviewMemoryEntityResolutionResult> {
+	const {
+		memoryEntityResolutionDecisions,
+		memoryEntityResolutionHeads,
+		memoryEntityResolutions,
+	} = tables;
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [decision] = await db
 		.select()

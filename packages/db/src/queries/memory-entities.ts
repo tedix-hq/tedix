@@ -1,3 +1,7 @@
+import {
+	type MemoryEntityTables,
+	postgresEntityTables,
+} from "./memory-entity-tables";
 import { memoryEntities } from "../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { and, eq, gt } from "drizzle-orm";
@@ -69,7 +73,9 @@ export async function createMemoryEntity(
 		normalizedName?: string;
 		now: string;
 	} & TenantScope,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntity> {
+	const { memoryEntities } = tables;
 	input = { ...input, ...normalizeTenantScope(input) };
 	const normalizedName =
 		input.normalizedName ?? normalizeMemoryEntitySurface(input.displayName);
@@ -116,7 +122,9 @@ export async function createMemoryEntity(
 export async function getMemoryEntity(
 	db: DbClient,
 	input: { organizationId: string; entityId: string } & TenantScope,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntity | null> {
+	const { memoryEntities } = tables;
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [row] = await db
 		.select()

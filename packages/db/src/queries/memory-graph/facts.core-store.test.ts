@@ -1,3 +1,4 @@
+import { tenantEntityTables } from "../../tenant-store/entity-tables";
 import { eq } from "drizzle-orm";
 import { OrganizationMemoryAdapter } from "./memory-adapter";
 import {
@@ -325,47 +326,64 @@ for (const store of ["d1", "postgres"] as const)
 					relationType: "related_to",
 				},
 			]);
+			const entityTables = store === "d1" ? tenantEntityTables : undefined;
 			const linkedAt = "2026-11-26T00:00:00.000Z";
-			await createMemoryEntity(db, {
-				id: "recall-entity",
-				...org,
-				entityType: "concept",
-				displayName: "Ocean",
-				now: linkedAt,
-			});
-			await recordMemoryEntityMention(db, {
-				id: "recall-mention",
-				...org,
-				occurrenceKey: "recall-mention",
-				sourceFactId: "recall-current",
-				surfaceForm: "Ocean",
-				proposedType: "concept",
-				extractor: "fixture",
-				extractorVersion: "1",
-				confidence: 0.9,
-				createdAt: linkedAt,
-			});
-			await proposeMemoryEntityResolution(db, {
-				id: "recall-decision",
-				...org,
-				clientProposalKey: "recall-decision",
-				mentionId: "recall-mention",
-				targetEntityId: "recall-entity",
-				confidence: 0.9,
-				rationale: "fixture",
-				proposedBy: { type: "system", id: "fixture" },
-				proposedAt: linkedAt,
-			});
-			await reviewMemoryEntityResolutionProposal(db, {
-				...org,
-				decisionId: "recall-decision",
-				expectedDecisionVersion: 0,
-				outcome: "accept",
-				reviewer: { type: "system", id: "reviewer" },
-				reviewRationale: "fixture",
-				resolutionId: "recall-resolution",
-				reviewedAt: linkedAt,
-			});
+			await createMemoryEntity(
+				db,
+				{
+					id: "recall-entity",
+					...org,
+					entityType: "concept",
+					displayName: "Ocean",
+					now: linkedAt,
+				},
+				entityTables,
+			);
+			await recordMemoryEntityMention(
+				db,
+				{
+					id: "recall-mention",
+					...org,
+					occurrenceKey: "recall-mention",
+					sourceFactId: "recall-current",
+					surfaceForm: "Ocean",
+					proposedType: "concept",
+					extractor: "fixture",
+					extractorVersion: "1",
+					confidence: 0.9,
+					createdAt: linkedAt,
+				},
+				entityTables,
+			);
+			await proposeMemoryEntityResolution(
+				db,
+				{
+					id: "recall-decision",
+					...org,
+					clientProposalKey: "recall-decision",
+					mentionId: "recall-mention",
+					targetEntityId: "recall-entity",
+					confidence: 0.9,
+					rationale: "fixture",
+					proposedBy: { type: "system", id: "fixture" },
+					proposedAt: linkedAt,
+				},
+				entityTables,
+			);
+			await reviewMemoryEntityResolutionProposal(
+				db,
+				{
+					...org,
+					decisionId: "recall-decision",
+					expectedDecisionVersion: 0,
+					outcome: "accept",
+					reviewer: { type: "system", id: "reviewer" },
+					reviewRationale: "fixture",
+					resolutionId: "recall-resolution",
+					reviewedAt: linkedAt,
+				},
+				entityTables,
+			);
 			const resolutions = coreTable(db, memoryEntityResolutions);
 			await expect(
 				db.delete(resolutions).where(eq(resolutions.id, "recall-resolution")),

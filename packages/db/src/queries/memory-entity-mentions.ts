@@ -1,8 +1,7 @@
 import {
-	memoryEntityMentions,
-	memoryEntityResolutionHeads,
-	memoryFacts,
-} from "../schema-pg/core";
+	type MemoryEntityTables,
+	postgresEntityTables,
+} from "./memory-entity-tables";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq } from "drizzle-orm";
@@ -25,17 +24,14 @@ export const listMemoryEntityCandidates: typeof mentionReads.listMemoryEntityCan
 	(db, input) => mentionReads.listMemoryEntityCandidates(db, input);
 
 export const getMentionByOccurrence: typeof mentionReads.getMentionByOccurrence =
-	(db, tenantScope, occurrenceKey) =>
-		mentionReads.getMentionByOccurrence(db, tenantScope, occurrenceKey);
+	(...args) => mentionReads.getMentionByOccurrence(...args);
 
 export const getMentionAndHead: typeof mentionReads.getMentionAndHead = (
-	db,
-	tenantScope,
-	mentionId,
-) => mentionReads.getMentionAndHead(db, tenantScope, mentionId);
+	...args
+) => mentionReads.getMentionAndHead(...args);
 
 export const getMemoryEntityMentionState: typeof mentionReads.getMemoryEntityMentionState =
-	(db, input) => mentionReads.getMemoryEntityMentionState(db, input);
+	(...args) => mentionReads.getMemoryEntityMentionState(...args);
 
 export function sameImmutableMention(
 	existing: MemoryEntityMention,
@@ -115,7 +111,10 @@ export async function recordMemoryEntityMention(
 		evidence?: Record<string, JsonValue>;
 		createdAt: string;
 	} & TenantScope,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntityMention> {
+	const { memoryEntityMentions, memoryEntityResolutionHeads, memoryFacts } =
+		tables;
 	input = { ...input, ...normalizeTenantScope(input) };
 	if (input.sourceFactId) {
 		const [sourceFact] = await db
@@ -140,6 +139,7 @@ export async function recordMemoryEntityMention(
 		db,
 		input,
 		input.occurrenceKey,
+		tables,
 	);
 	if (existing) {
 		if (!sameImmutableMention(existing, input)) {
@@ -199,6 +199,7 @@ export async function recordMemoryEntityMention(
 			db,
 			input,
 			input.occurrenceKey,
+			tables,
 		);
 		if (raced && sameImmutableMention(raced, input)) return raced;
 		if (raced) {

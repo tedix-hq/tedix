@@ -11,15 +11,13 @@ import type { TenantStore } from "../../tenant-store/store";
 import type { TenantStorePlane } from "../durable-sqlite/tenant-store";
 import { auditMemoryGraph, type BrainAuditInput } from "../memory-audit";
 import { createMemoryEntity, getMemoryEntity } from "../memory-entities";
-import {
-	recordMemoryEntityMention,
-	getMemoryEntityMentionState,
-} from "../memory-entity-mentions";
+import { recordMemoryEntityMention } from "../memory-entity-mentions";
 import {
 	proposeMemoryEntityResolution,
 	proposeMemoryEntityResolutionRollback,
 	reviewMemoryEntityResolutionProposal,
 } from "../memory-entity-resolution";
+import { getMemoryEntityMentionState } from "../memory-entity-mention-reads";
 import * as facts from "./facts";
 import { browseMemory } from "./browse";
 import * as recall from "./hybrid-recall";
@@ -132,47 +130,70 @@ const operations = {
 		store: Store,
 		scope: TenantScope,
 		input: ScopedInput<typeof createMemoryEntity>,
-	) => createMemoryEntity(store.db, { ...input, ...scope }),
+	) => createMemoryEntity(store.db, { ...input, ...scope }, store.entityTables),
 	getEntity: (
 		store: Store,
 		scope: TenantScope,
 		input: ScopedInput<typeof getMemoryEntity>,
-	) => getMemoryEntity(store.db, { ...input, ...scope }),
+	) => getMemoryEntity(store.db, { ...input, ...scope }, store.entityTables),
 	recordMention: (
 		store: Store,
 		scope: TenantScope,
 		input: ScopedInput<typeof recordMemoryEntityMention>,
-	) => recordMemoryEntityMention(store.db, { ...input, ...scope }),
+	) =>
+		recordMemoryEntityMention(
+			store.db,
+			{ ...input, ...scope },
+			store.entityTables,
+		),
 	proposeResolution: (
 		store: Store,
 		scope: TenantScope,
 		input: ScopedInput<typeof proposeMemoryEntityResolution> & {
 			mentionId: string;
 		},
-	) => proposeMemoryEntityResolution(store.db, { ...input, ...scope }),
+	) =>
+		proposeMemoryEntityResolution(
+			store.db,
+			{ ...input, ...scope },
+			store.entityTables,
+		),
 	proposeRollback: (
 		store: Store,
 		scope: TenantScope,
 		input: ScopedInput<typeof proposeMemoryEntityResolutionRollback>,
 	) =>
-		proposeMemoryEntityResolutionRollback(store.db, {
-			...input,
-			...scope,
-		}),
+		proposeMemoryEntityResolutionRollback(
+			store.db,
+			{
+				...input,
+				...scope,
+			},
+			store.entityTables,
+		),
 	reviewResolution: (
 		store: Store,
 		scope: TenantScope,
 		input: ScopedInput<typeof reviewMemoryEntityResolutionProposal>,
 	) =>
-		reviewMemoryEntityResolutionProposal(store.db, {
-			...input,
-			...scope,
-		}),
+		reviewMemoryEntityResolutionProposal(
+			store.db,
+			{
+				...input,
+				...scope,
+			},
+			store.entityTables,
+		),
 	mentionState: (
 		store: Store,
 		scope: TenantScope,
 		input: ScopedInput<typeof getMemoryEntityMentionState>,
-	) => getMemoryEntityMentionState(store.db, { ...input, ...scope }),
+	) =>
+		getMemoryEntityMentionState(
+			store.db,
+			{ ...input, ...scope },
+			store.entityTables,
+		),
 	autoLinkFacts: (
 		store: Store,
 		scope: TenantScope,

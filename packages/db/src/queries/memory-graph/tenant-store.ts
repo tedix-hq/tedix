@@ -1,4 +1,5 @@
 import { createDbClient, type DbClient } from "../../client";
+import { tenantEntityTables } from "../../tenant-store/entity-tables";
 
 type SqlValue = string | number | null | ArrayBuffer;
 
@@ -95,5 +96,10 @@ export function selectMemoryStore(config: MemoryStorageConfig) {
 		config.plane === "do-local-sqlite"
 			? createTenantMemoryClient(config.storage)
 			: config.db;
-	return { db, auditDb: db.$client };
+	return {
+		db,
+		auditDb: db.$client,
+		entityTables:
+			config.plane === "do-local-sqlite" ? tenantEntityTables : undefined,
+	};
 }

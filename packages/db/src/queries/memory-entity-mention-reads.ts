@@ -1,7 +1,10 @@
 import {
+	type MemoryEntityTables,
+	postgresEntityTables,
+} from "./memory-entity-tables";
+import {
 	memoryEntities,
 	memoryEntityAliases,
-	memoryEntityMentions,
 	memoryEntityResolutionHeads,
 } from "../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
@@ -114,7 +117,9 @@ export async function getMentionByOccurrence(
 	db: DbClient,
 	tenantScope: TenantScope,
 	occurrenceKey: string,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<MemoryEntityMention | null> {
+	const { memoryEntityMentions } = tables;
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const [row] = await db
 		.select()
@@ -133,7 +138,9 @@ export async function getMentionAndHead(
 	db: DbClient,
 	tenantScope: TenantScope,
 	mentionId: string,
+	tables: MemoryEntityTables = postgresEntityTables,
 ) {
+	const { memoryEntityMentions, memoryEntityResolutionHeads } = tables;
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const [mention] = await db
 		.select()
@@ -167,6 +174,7 @@ export async function getMentionAndHead(
 export async function getMemoryEntityMentionState(
 	db: DbClient,
 	input: { organizationId: string; mentionId: string } & TenantScope,
+	tables: MemoryEntityTables = postgresEntityTables,
 ): Promise<{
 	mention: MemoryEntityMention;
 	head: typeof memoryEntityResolutionHeads.$inferSelect;
@@ -175,7 +183,7 @@ export async function getMemoryEntityMentionState(
 	input = { ...input, ...normalizeTenantScope(input) };
 	let row: Awaited<ReturnType<typeof getMentionAndHead>>;
 	try {
-		row = await getMentionAndHead(db, input, input.mentionId);
+		row = await getMentionAndHead(db, input, input.mentionId, tables);
 	} catch (error) {
 		if (
 			error instanceof MemoryEntityGovernanceError &&
@@ -194,6 +202,7 @@ export async function getMemoryEntityMentionState(
 			db,
 			input,
 			row.head.currentResolutionId,
+			tables,
 		),
 	};
 }
