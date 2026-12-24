@@ -12,6 +12,13 @@
  * Anything unrecognized is "change". Nothing here lets a push through.
  */
 
+import {
+	authorizationFailure,
+	gateReportedMachineExhaustion,
+	gateReportedTimeout,
+	WORK_AUTHORIZATION_GATE,
+} from "./push-gate-detectors.ts";
+
 export type GateFailureKind = "change" | "infrastructure" | "main";
 export type GateVerdict = {
 	kind: GateFailureKind;
@@ -21,55 +28,7 @@ export type GateVerdict = {
 	detail?: string;
 };
 
-/** The pre-push gate that checks each commit against a live Work Attempt. */
-export const WORK_AUTHORIZATION_GATE = "Work authorization";
-const AUTHORIZATION_FAILURE =
-	/^pre-push: (?:authorization (failed|unavailable) for ([a-f0-9]{40}): |Work authorization refused: )(.+)$/m;
-
-/**
- * The Work authorization gate's refusal in push output: the denied commit
- * (when a train named one) and the reason, trimmed to one line.
- */
-export function authorizationFailure(
-	output: string,
-): { sha?: string; detail: string; unavailable?: true } | null {
-	const match = output.match(AUTHORIZATION_FAILURE);
-	if (!match) return null;
-	const detail = match[3]!
-		.replace(/^Error: /, "")
-		.replace(/\s+/g, " ")
-		.trim()
-		.slice(0, 400);
-	return {
-		...(match[2] ? { sha: match[2] } : {}),
-		...(match[1] === "unavailable" ? { unavailable: true } : {}),
-		detail,
-	};
-}
-
 const VERDICT_PREFIX = "pre-push-verdict: ";
-
-/** One failed test or suite as vitest (`FAIL`) and bun test (`(fail)`) print it. */
-const FAILED_TEST = /^\s*(?:FAIL\s|\(fail\)\s)/gm;
-/** The line each runner prints once per timed-out test or hook. */
-const TIMED_OUT =
-	/^\s*(?:(?:(?:Test|Hook)Timeout)?Error: (?:Test|Hook) timed out in \d+ ?ms|\^ this test timed out after \d+ ?ms)/gm;
-/**
- * A rejection no timeout explains, whatever else the output holds. A change
- * that makes a test hang reads as a timeout; it still blocks, and the
- * failed push ends the attempt.
- */
-const REJECTED =
-	/AssertionError|\berror TS\d+|^error: expect\(|Unhandled (?:Rejection|Error)|Snapshot .* mismatched/m;
-const MACHINE_EXHAUSTED =
-	/JavaScript heap out of memory|\bENOSPC\b|\bENOMEM\b|\bEMFILE\b|\bENFILE\b|Cannot allocate memory|too many open files/i;
-
-export function gateReportedTimeout(output: string): boolean {
-	if (REJECTED.test(output)) return false;
-	const failed = output.match(FAILED_TEST)?.length ?? 0;
-	const timedOut = output.match(TIMED_OUT)?.length ?? 0;
-	return timedOut > 0 && failed <= timedOut;
-}
 
 /**
  * Why a gate that exited non-zero failed. A timeout only excuses the gate when
@@ -84,9 +43,10 @@ export function gateFailureKind(run: {
 	spawnFailed?: boolean;
 }): "change" | "infrastructure" {
 	if (run.signal || run.spawnFailed) return "infrastructure";
-	if (REJECTED.test(run.output)) return "change";
-	if (gateReportedTimeout(run.output)) return "infrastructure";
-	if (!run.output.match(FAILED_TEST) && MACHINE_EXHAUSTED.test(run.output))
+	if (
+		gateReportedTimeout(run.output) ||
+		gateReportedMachineExhaustion(run.output)
+	)
 		return "infrastructure";
 	return "change";
 }

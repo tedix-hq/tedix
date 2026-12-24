@@ -102,10 +102,10 @@ import {
 } from "./push-range-selection.mjs";
 import { workerConfigShapeWarning } from "./worker-config-shape.mjs";
 import { baseCheckout, markBaseFailures } from "./preflight-baseline.mjs";
+import { gateReportedTimeout } from "../dev/push-gate-detectors.ts";
 import {
 	formatVerdict,
 	gateFailureKind,
-	gateReportedTimeout,
 	overallVerdict,
 } from "../dev/push-gate-failure.ts";
 import {

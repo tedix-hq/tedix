@@ -23,9 +23,11 @@ import {
 } from "./push-timeout";
 import {
 	authorizationFailure,
+	WORK_AUTHORIZATION_GATE,
+} from "./push-gate-detectors";
+import {
 	pushRejection,
 	refusalSentence,
-	WORK_AUTHORIZATION_GATE,
 	type GateVerdict,
 } from "./push-gate-failure";
 import { gateTimedOut, gateTimings } from "./push-gate-timing";

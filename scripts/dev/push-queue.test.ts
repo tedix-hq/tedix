@@ -87,6 +87,7 @@ test.each([
 				"dev/push-authorization.ts",
 				"dev/push-bootstrap.ts",
 				"dev/push-fetch.ts",
+				"dev/push-gate-detectors.ts",
 				"dev/push-gate-failure.ts",
 				"dev/push-gate-timing.ts",
 				"dev/push-queue-history.ts",

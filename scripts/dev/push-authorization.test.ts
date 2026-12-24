@@ -13,7 +13,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { authorizePush, checkQueuedLane } from "./push-authorization";
-import { authorizationFailure, parseVerdict } from "./push-gate-failure";
+import { authorizationFailure } from "./push-gate-detectors";
+import { parseVerdict } from "./push-gate-failure";
 import { detachedGitEnv } from "../oss/git-env";
 
 const roots: string[] = [];
