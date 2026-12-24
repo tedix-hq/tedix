@@ -8,19 +8,13 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import {
-	booleanValue,
-	jsonParameter,
-	unixTime,
-} from "../../core-store/dialect";
-import {
-	type BillingServiceCreditReservation,
-	type BillingServiceKey,
-	type BillingServiceOperationKey,
-	type BillingServiceRateCard,
-	billingServiceCreditReservations as schemaBillingServiceCreditReservations,
-	billingServiceRateCards as schemaBillingServiceRateCards,
+	billingServiceCreditReservations,
+	billingServiceRateCards,
+} from "../../schema-pg/core";
+import type {
+	BillingServiceKey,
+	BillingServiceOperationKey,
 } from "../../schema/billing-service-credits";
 import {
 	creditAdmissionPredicate,
@@ -40,8 +34,7 @@ async function getActiveRateCard(
 	serviceKey: BillingServiceKey,
 	operationKey: BillingServiceOperationKey,
 	now: string,
-): Promise<BillingServiceRateCard | null> {
-	const billingServiceRateCards = coreTable(db, schemaBillingServiceRateCards);
+) {
 	const [row] = await db
 		.select()
 		.from(billingServiceRateCards)
@@ -50,7 +43,7 @@ async function getActiveRateCard(
 				eq(billingServiceRateCards.serviceKey, serviceKey),
 				eq(billingServiceRateCards.operationKey, operationKey),
 				eq(billingServiceRateCards.status, "active"),
-				sql`${unixTime(db, billingServiceRateCards.effectiveAt)} <= ${unixTime(db, sql`${now}`)}`,
+				sql`date_trunc('second', ${billingServiceRateCards.effectiveAt}::timestamptz) <= date_trunc('second', ${now}::timestamptz)`,
 			),
 		)
 		.orderBy(desc(billingServiceRateCards.version))
@@ -74,10 +67,6 @@ export async function reserveBillingServiceCredits(
 		now: string;
 	},
 ): Promise<BillingServiceCreditReservationDecision> {
-	const billingServiceCreditReservations = coreTable(
-		db,
-		schemaBillingServiceCreditReservations,
-	);
 	const tediId = input.tediId ?? null;
 	const snapshot = () =>
 		getBillingServiceCreditSnapshot(
@@ -193,7 +182,10 @@ export async function reserveBillingServiceCredits(
 					expiresAt: sql<string>`${input.expiresAt}`.as("expires_at"),
 					settledAt: sql<null>`NULL`.as("settled_at"),
 					releasedAt: sql<null>`NULL`.as("released_at"),
-					metadata: jsonParameter(db, input.metadata ?? {}).as("metadata"),
+					metadata:
+						sql`${sql.param(input.metadata ?? {}, billingServiceCreditReservations.metadata)}::jsonb`.as(
+							"metadata",
+						),
 					createdAt: sql<string>`${input.now}`.as("created_at"),
 					updatedAt: sql<string>`${input.now}`.as("updated_at"),
 				})
@@ -202,7 +194,7 @@ export async function reserveBillingServiceCredits(
 				.where(
 					and(
 						creditAdmissionPredicate(capacity, { now: input.now, credits }),
-						sql`${service.enabled} = ${booleanValue(db, true)}`,
+						sql`${service.enabled}`,
 						sql`(${service.monthlyCreditLimit} IS NULL
 							OR ${service.serviceUsed} + ${service.serviceReserved} + ${credits} <= ${service.monthlyCreditLimit})`,
 						sql`(CAST(${tediId} AS text) IS NULL OR ${service.perTediMonthlyLimit} IS NULL
@@ -278,11 +270,7 @@ export async function releaseBillingServiceCreditReservation(
 		reason: string;
 		now: string;
 	},
-): Promise<BillingServiceCreditReservation | null> {
-	const billingServiceCreditReservations = coreTable(
-		db,
-		schemaBillingServiceCreditReservations,
-	);
+) {
 	const [row] = await db
 		.update(billingServiceCreditReservations)
 		.set({

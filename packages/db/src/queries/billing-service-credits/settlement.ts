@@ -1,18 +1,15 @@
 /**
  * Settlement records the provider receipt and, when the provider succeeded,
- * draws the reserved credits from the pool in the same D1 batch. D1 rejects
- * BEGIN, so do not replace these batches with Drizzle transactions.
+ * draws the reserved credits from the pool in the same atomic batch.
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import {
-	type BillingServiceCreditReservation,
-	billingServiceCreditReservations as schemaBillingServiceCreditReservations,
-} from "../../schema/billing-service-credits";
-import { billingProviderUsage as schemaBillingProviderUsage } from "../../schema/billing-usage";
+	billingServiceCreditReservations,
+	billingProviderUsage,
+} from "../../schema-pg/core";
 import { buildCreditConsumptionStatements } from "../billing/credit-consumption";
 
 export interface SettleBillingServiceCreditUsageInput {
@@ -43,12 +40,7 @@ export interface SettleBillingServiceCreditUsageInput {
 export async function settleBillingServiceCreditUsage(
 	db: DbClient,
 	input: SettleBillingServiceCreditUsageInput,
-): Promise<BillingServiceCreditReservation> {
-	const billingServiceCreditReservations = coreTable(
-		db,
-		schemaBillingServiceCreditReservations,
-	);
-	const billingProviderUsage = coreTable(db, schemaBillingProviderUsage);
+) {
 	if (
 		!Number.isSafeInteger(input.providerCostMicros) ||
 		input.providerCostMicros < 0

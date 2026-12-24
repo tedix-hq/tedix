@@ -1,19 +1,6 @@
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-} from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { createDbClient, type DbClient } from "../client";
-import { billingAccounts, billingPlanVersions } from "../schema/billing";
-import { billingServiceRateCards } from "../schema/billing-service-credits";
-import { createD1Facade } from "../test/d1-facade";
+import type { DbClient } from "../client";
 import { getCreditPoolSnapshot } from "./billing/credit-pool";
 import { setBillingServiceCreditControls } from "./billing-service-credits/controls";
 import { reserveBillingServiceCredits } from "./billing-service-credits/reservations";
@@ -44,7 +31,7 @@ async function setup() {
 		) VALUES (
 			'seo-research-keywords-v1', 'seo', 'research_keywords', 1, 'active',
 			'dataforseo', '/v3/dataforseo_labs/google/keyword_suggestions/live',
-			4, 10000, 30000, '2026-07-30T00:00:00.000Z', '{}', '${NOW}'
+			4, 10000, 30000, '2026-07-30T04:00:00+02:00', '{}', '${NOW}'
 		);
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'One', 'one');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'One', 'one');
@@ -60,7 +47,7 @@ async function setup() {
 }
 
 async function reserve(
-	db: ReturnType<typeof createDbClient>,
+	db: DbClient,
 	overrides: Partial<Parameters<typeof reserveBillingServiceCredits>[1]> = {},
 ) {
 	return reserveBillingServiceCredits(db, {
@@ -77,7 +64,7 @@ async function reserve(
 }
 
 function settle(
-	db: ReturnType<typeof createDbClient>,
+	db: DbClient,
 	overrides: Partial<
 		Parameters<typeof settleBillingServiceCreditUsage>[1]
 	> = {},
@@ -210,139 +197,79 @@ describe("managed service credits", () => {
 			code: "service_monthly_credit_limit",
 		});
 	});
-});
-
-for (const store of ["d1", "postgres"] as const)
-	describe(`service credits on ${store}`, () => {
-		let db: DbClient;
-		let close: () => void | Promise<void>;
-		beforeAll(async () => {
-			if (store === "postgres") {
-				const fixture = await createMigratedPostgres();
-				db = fixture.db;
-				close = fixture.close;
-			} else {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
-			}
-			await db
-				.insert(coreTable(db, organizations))
-				.values({ id: "org-1", name: "Example", slug: "example" });
-			await db.insert(coreTable(db, billingPlanVersions)).values({
-				id: "parity-plan",
-				planKey: "growth",
-				version: 9001,
-				status: "active",
-				name: "Example",
-				includedMonthlyCredits: 10,
-				maxTedis: 5,
-				maxCronJobsPerTedi: 10,
-				maxIterationsPerTask: 16,
-				effectiveAt: NOW,
-				createdAt: NOW,
-			});
-			await db.insert(coreTable(db, billingAccounts)).values({
-				organizationId: "org-1",
-				planVersionId: "parity-plan",
-				status: "active",
-				billingMode: "stripe",
-				periodStart: PERIOD_START,
-				periodEnd: PERIOD_END,
-				createdAt: NOW,
-				updatedAt: NOW,
-			});
-			await db.insert(coreTable(db, billingServiceRateCards)).values({
-				id: "seo-rate",
-				serviceKey: "seo",
-				operationKey: "research_keywords",
-				version: 9001,
-				status: "active",
-				provider: "example",
-				providerEndpoint: "/keywords",
-				creditCost: 4,
-				customerValueMicros: 10000,
-				providerCostCeilingMicros: 30000,
-				effectiveAt: "2026-07-30T04:00:00+02:00",
-				createdAt: NOW,
-			});
-		}, 60000);
-		afterAll(async () => {
-			await close?.();
+	it("settles once, preserves JSON and tenant scope, and enforces provider spend and disabled controls", async () => {
+		const { db } = await setup();
+		const first = await reserve(db, {
+			tediId: null,
+			metadata: { nested: { enabled: true } },
 		});
-
-		it("settles once, preserves JSON and tenant scope, and enforces provider spend and disabled controls", async () => {
-			const first = await reserve(db, {
+		expect(first).toMatchObject({
+			allowed: true,
+			reservation: { metadata: { nested: { enabled: true } } },
+		});
+		expect(await reserve(db, { id: "replay", tediId: null })).toMatchObject({
+			allowed: true,
+			replayed: true,
+		});
+		const receipt = {
+			id: "service-receipt",
+			reservationId: "reservation-1",
+			organizationId: "org-1",
+			providerUsageId: "service-provider-receipt",
+			provider: "example",
+			model: "keywords",
+			providerCostMicros: 20000,
+			providerCostQuality: "provider_reported" as const,
+			providerSucceeded: true,
+			occurredAt: NOW,
+			now: NOW,
+		};
+		await expect(
+			settleBillingServiceCreditUsage(db, {
+				...receipt,
+				organizationId: "other",
+			}),
+		).rejects.toThrow("not found");
+		expect(await settleBillingServiceCreditUsage(db, receipt)).toMatchObject({
+			status: "settled",
+		});
+		await settleBillingServiceCreditUsage(db, receipt);
+		expect(
+			await getBillingServiceCreditSnapshot(db, "org-1", "seo", NOW),
+		).toMatchObject({
+			usedCredits: 4,
+			reservedCredits: 0,
+			availableCredits: 6,
+			providerCostMicros: 20000,
+		});
+		await setBillingServiceCreditControls(db, {
+			organizationId: "org-1",
+			serviceKey: "seo",
+			enabled: true,
+			monthlyProviderCostLimitMicros: 40000,
+			updatedBy: "owner",
+			now: NOW,
+		});
+		expect(
+			await reserve(db, {
+				id: "blocked",
+				idempotencyKey: "blocked",
 				tediId: null,
-				metadata: { nested: { enabled: true } },
-			});
-			expect(first).toMatchObject({
-				allowed: true,
-				reservation: { metadata: { nested: { enabled: true } } },
-			});
-			expect(await reserve(db, { id: "replay", tediId: null })).toMatchObject({
-				allowed: true,
-				replayed: true,
-			});
-			const receipt = {
-				id: "service-receipt",
-				reservationId: "reservation-1",
-				organizationId: "org-1",
-				providerUsageId: "service-provider-receipt",
-				provider: "example",
-				model: "keywords",
-				providerCostMicros: 20000,
-				providerCostQuality: "provider_reported" as const,
-				providerSucceeded: true,
-				occurredAt: NOW,
-				now: NOW,
-			};
-			await expect(
-				settleBillingServiceCreditUsage(db, {
-					...receipt,
-					organizationId: "other",
-				}),
-			).rejects.toThrow("not found");
-			expect(await settleBillingServiceCreditUsage(db, receipt)).toMatchObject({
-				status: "settled",
-			});
-			await settleBillingServiceCreditUsage(db, receipt);
-			expect(
-				await getBillingServiceCreditSnapshot(db, "org-1", "seo", NOW),
-			).toMatchObject({
-				usedCredits: 4,
-				reservedCredits: 0,
-				availableCredits: 6,
-				providerCostMicros: 20000,
-			});
-			await setBillingServiceCreditControls(db, {
-				organizationId: "org-1",
-				serviceKey: "seo",
-				enabled: true,
-				monthlyProviderCostLimitMicros: 40000,
-				updatedBy: "owner",
-				now: NOW,
-			});
-			expect(
-				await reserve(db, {
-					id: "blocked",
-					idempotencyKey: "blocked",
-					tediId: null,
-				}),
-			).toMatchObject({ allowed: false, code: "provider_cost_limit" });
-			await setBillingServiceCreditControls(db, {
-				organizationId: "org-1",
-				serviceKey: "seo",
-				enabled: false,
-				updatedBy: "owner",
-				now: NOW,
-			});
-			expect(
-				await reserve(db, {
-					id: "disabled",
-					idempotencyKey: "disabled",
-					tediId: null,
-				}),
-			).toMatchObject({ allowed: false, code: "service_disabled" });
+			}),
+		).toMatchObject({ allowed: false, code: "provider_cost_limit" });
+		await setBillingServiceCreditControls(db, {
+			organizationId: "org-1",
+			serviceKey: "seo",
+			enabled: false,
+			updatedBy: "owner",
+			now: NOW,
 		});
+		expect(
+			await reserve(db, {
+				id: "disabled",
+				idempotencyKey: "disabled",
+				tediId: null,
+			}),
+		).toMatchObject({ allowed: false, code: "service_disabled" });
 	});
+});

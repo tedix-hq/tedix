@@ -5,18 +5,15 @@
  */
 
 import { type AnyColumn, and, eq, gt, or, type SQL, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonRead } from "../../core-store/dialect";
 import {
-	type BillingServiceCreditReservation,
-	type BillingServiceKey,
-	type BillingServiceRateCard,
-	billingServiceCreditControls as schemaBillingServiceCreditControls,
-	billingServiceCreditReservations as schemaBillingServiceCreditReservations,
-} from "../../schema/billing-service-credits";
-import { billingProviderUsage as schemaBillingProviderUsage } from "../../schema/billing-usage";
+	billingServiceCreditControls,
+	billingServiceCreditReservations,
+	billingServiceRateCards,
+	billingProviderUsage,
+} from "../../schema-pg/core";
+import type { BillingServiceKey } from "../../schema/billing-service-credits";
 import {
 	type CreditRefusalCode,
 	type CreditPoolCte,
@@ -57,8 +54,8 @@ export type BillingServiceCreditReservationDecision =
 	| {
 			allowed: true;
 			replayed: boolean;
-			reservation: BillingServiceCreditReservation;
-			rateCard: BillingServiceRateCard;
+			reservation: typeof billingServiceCreditReservations.$inferSelect;
+			rateCard: typeof billingServiceRateCards.$inferSelect;
 			snapshot: BillingServiceCreditSnapshot;
 	  }
 	| {
@@ -76,18 +73,9 @@ export function serviceCte(
 	pool: CreditPoolCte,
 	input: { serviceKey: BillingServiceKey; now: string; tediId: string | null },
 ) {
-	const serviceHeld = alias(
-		coreTable(db, schemaBillingServiceCreditReservations),
-		"service_held",
-	);
-	const serviceUsage = alias(
-		coreTable(db, schemaBillingProviderUsage),
-		"service_usage",
-	);
-	const serviceControl = alias(
-		coreTable(db, schemaBillingServiceCreditControls),
-		"service_control",
-	);
+	const serviceHeld = alias(billingServiceCreditReservations, "service_held");
+	const serviceUsage = alias(billingProviderUsage, "service_usage");
+	const serviceControl = alias(billingServiceCreditControls, "service_control");
 	const live = and(
 		eq(serviceHeld.status, "reserved"),
 		gt(serviceHeld.expiresAt, input.now),
@@ -111,7 +99,7 @@ export function serviceCte(
 			and(
 				sql`${serviceUsage.organizationId} = ${pool.organizationId}`,
 				eq(serviceUsage.usageKind, "seo_data"),
-				sql`${jsonRead(db, serviceUsage.metadata, ["credentialMode"])} = 'managed'`,
+				sql`${serviceUsage.metadata}->>'credentialMode' = 'managed'`,
 				sql`${serviceUsage.occurredAt} >= ${pool.periodStart}`,
 				sql`${serviceUsage.occurredAt} < ${pool.periodEnd}`,
 			),
@@ -119,10 +107,9 @@ export function serviceCte(
 	return db.$with("service").as(
 		db
 			.select({
-				enabled:
-					sql<number>`COALESCE(${serviceControl.enabled}, ${booleanValue(db, true)})`.as(
-						"enabled",
-					),
+				enabled: sql<boolean>`COALESCE(${serviceControl.enabled}, true)`.as(
+					"enabled",
+				),
 				monthlyCreditLimit: sql<
 					number | null
 				>`${serviceControl.monthlyCreditLimit}`.as("monthly_credit_limit"),
@@ -209,7 +196,7 @@ export async function getBillingServiceCreditSnapshot(
 		usedCredits: Number(row.serviceUsed ?? 0),
 		reservedCredits: Number(row.serviceReserved ?? 0),
 		availableCredits: Math.max(Number(row.availableCredits ?? 0), 0),
-		enabled: Number(row.enabled) === 1,
+		enabled: row.enabled,
 		monthlyCreditLimit: nullable(row.monthlyCreditLimit),
 		perTediMonthlyLimit: nullable(row.perTediMonthlyLimit),
 		monthlyProviderCostLimitMicros: nullable(row.providerCostLimitMicros),

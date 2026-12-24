@@ -1,11 +1,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type BillingServiceCreditControl,
-	type BillingServiceKey,
-	billingServiceCreditControls as schemaBillingServiceCreditControls,
-} from "../../schema/billing-service-credits";
+import { billingServiceCreditControls } from "../../schema-pg/core";
+import type { BillingServiceKey } from "../../schema/billing-service-credits";
 
 export async function setBillingServiceCreditControls(
 	db: DbClient,
@@ -20,11 +16,7 @@ export async function setBillingServiceCreditControls(
 		metadata?: Record<string, JsonValue>;
 		now: string;
 	},
-): Promise<BillingServiceCreditControl> {
-	const billingServiceCreditControls = coreTable(
-		db,
-		schemaBillingServiceCreditControls,
-	);
+) {
 	for (const value of [
 		input.monthlyCreditLimit,
 		input.perTediMonthlyLimit,

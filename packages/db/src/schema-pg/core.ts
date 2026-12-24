@@ -23,6 +23,12 @@ import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-se
  * swaps one for the other at runtime.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type {
+	BillingServiceCreditReservationStatus,
+	BillingServiceKey,
+	BillingServiceOperationKey,
+	BillingServiceRateCardStatus,
+} from "../schema/billing-service-credits";
 import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
@@ -2351,7 +2357,7 @@ export const billingServiceCreditControls = pgTable(
 	"billing_service_credit_controls",
 	{
 		organizationId: text("organization_id").notNull(),
-		serviceKey: text("service_key").notNull(),
+		serviceKey: text("service_key").$type<BillingServiceKey>().notNull(),
 		enabled: boolean("enabled").notNull().default(true),
 		monthlyCreditLimit: bigint("monthly_credit_limit", { mode: "number" }),
 		perTediMonthlyLimit: bigint("per_tedi_monthly_limit", { mode: "number" }),
@@ -2360,7 +2366,10 @@ export const billingServiceCreditControls = pgTable(
 			{ mode: "number" },
 		),
 		updatedBy: text("updated_by"),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -2399,9 +2408,14 @@ export const billingServiceCreditReservations = pgTable(
 		rateCardId: text("rate_card_id").notNull(),
 		tediId: text("tedi_id"),
 		userId: text("user_id"),
-		serviceKey: text("service_key").notNull(),
-		operationKey: text("operation_key").notNull(),
-		status: text("status").notNull().default("reserved"),
+		serviceKey: text("service_key").$type<BillingServiceKey>().notNull(),
+		operationKey: text("operation_key")
+			.$type<BillingServiceOperationKey>()
+			.notNull(),
+		status: text("status")
+			.$type<BillingServiceCreditReservationStatus>()
+			.notNull()
+			.default("reserved"),
 		creditsReserved: bigint("credits_reserved", { mode: "number" }).notNull(),
 		customerValueMicros: bigint("customer_value_micros", {
 			mode: "number",
@@ -2420,7 +2434,10 @@ export const billingServiceCreditReservations = pgTable(
 		expiresAt: text("expires_at").notNull(),
 		settledAt: text("settled_at"),
 		releasedAt: text("released_at"),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -2488,10 +2505,15 @@ export const billingServiceRateCards = pgTable(
 	"billing_service_rate_cards",
 	{
 		id: text("id").primaryKey(),
-		serviceKey: text("service_key").notNull(),
-		operationKey: text("operation_key").notNull(),
+		serviceKey: text("service_key").$type<BillingServiceKey>().notNull(),
+		operationKey: text("operation_key")
+			.$type<BillingServiceOperationKey>()
+			.notNull(),
 		version: bigint("version", { mode: "number" }).notNull(),
-		status: text("status").notNull().default("draft"),
+		status: text("status")
+			.$type<BillingServiceRateCardStatus>()
+			.notNull()
+			.default("draft"),
 		provider: text("provider").notNull(),
 		providerEndpoint: text("provider_endpoint").notNull(),
 		creditCost: bigint("credit_cost", { mode: "number" }).notNull(),
@@ -2502,7 +2524,10 @@ export const billingServiceRateCards = pgTable(
 			mode: "number",
 		}).notNull(),
 		effectiveAt: text("effective_at").notNull(),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
