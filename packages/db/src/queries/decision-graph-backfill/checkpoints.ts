@@ -1,8 +1,6 @@
+import { organizations, platformCronCheckpoints } from "../../schema-pg/core";
 import { asc, eq, gt } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { organizations } from "../../schema/organizations";
-import { platformCronCheckpoints } from "../../schema/platform-cron-executions";
 import { advancePlatformCronCheckpoint } from "../platform-cron-executions/checkpoints";
 
 const CHECKPOINT = "decision-graph-backfill:v1:";
@@ -11,7 +9,7 @@ export async function getDecisionGraphBackfillCheckpoint(
 	db: DbQueryClient,
 	key: string,
 ) {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
+	const checkpoints = platformCronCheckpoints;
 	const [row] = await db
 		.select()
 		.from(checkpoints)
@@ -39,7 +37,7 @@ export async function nextDecisionGraphBackfillOrganization(
 	db: DbQueryClient,
 	afterId: string,
 ) {
-	const orgs = coreTable(db, organizations);
+	const orgs = organizations;
 	const [row] = await db
 		.select({ id: orgs.id })
 		.from(orgs)

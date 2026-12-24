@@ -1,6 +1,4 @@
 import { type SQLWrapper, sql } from "drizzle-orm";
-import { coreStore } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
 
 const NULL_SOURCE_FIELD = sql`NULL`;
 
@@ -32,12 +30,10 @@ export function userIdField(type: SQLWrapper, id: SQLWrapper) {
 }
 
 export function cancelledCardMetadataField(
-	db: DbQueryClient,
 	status: SQLWrapper,
 	metadata: SQLWrapper,
 ) {
-	const text = coreStore(db) === "postgres" ? sql`${metadata}::text` : metadata;
-	return sql`CASE WHEN ${status}='cancelled' THEN ${text} END`;
+	return sql`CASE WHEN ${status}='cancelled' THEN ${metadata}::text END`;
 }
 
 export function evidenceTargetKindField(workItemId: SQLWrapper) {

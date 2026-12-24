@@ -1,22 +1,14 @@
 import { and, asc, eq, gt, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { tedis as schemaTedis } from "../../schema/tedis";
+import { tedis } from "../../schema-pg/core";
 
-function recentlyActiveTediFilter(
-	db: DbQueryClient,
-	tedis: typeof schemaTedis,
-	params: { since: string },
-) {
+function recentlyActiveTediFilter(params: { since: string }) {
 	// Reflection is off only when `runtime_overrides.memoryReflection` is the
 	// boolean false, matching `memoryReflectionEnabled`.
-	const path = ["memoryReflection"];
-	const reflectionOff = sql`coalesce(${jsonType(db, tedis.runtimeOverrides, path)} = 'boolean' AND ${jsonRead(db, tedis.runtimeOverrides, path, "boolean")} = ${booleanValue(db, false)}, ${booleanValue(db, false)})`;
 	return and(
 		eq(tedis.status, "active"),
 		gt(tedis.lastActivityAt, params.since),
-		sql`NOT ${reflectionOff}`,
+		sql`(${tedis.runtimeOverrides} -> 'memoryReflection') IS DISTINCT FROM 'false'::jsonb`,
 	);
 }
 
@@ -29,7 +21,6 @@ export async function listReflectionTedis(
 	db: DbQueryClient,
 	params: { since: string; limit: number; offset?: number },
 ) {
-	const tedis = coreTable(db, schemaTedis);
 	return db
 		.select({
 			orgId: tedis.organizationId,
@@ -38,7 +29,7 @@ export async function listReflectionTedis(
 			runtimeOverrides: tedis.runtimeOverrides,
 		})
 		.from(tedis)
-		.where(recentlyActiveTediFilter(db, tedis, params))
+		.where(recentlyActiveTediFilter(params))
 		.orderBy(asc(tedis.id))
 		.limit(params.limit)
 		.offset(params.offset ?? 0);
@@ -48,10 +39,9 @@ export async function countReflectionTedis(
 	db: DbQueryClient,
 	params: { since: string },
 ): Promise<number> {
-	const tedis = coreTable(db, schemaTedis);
 	const [row] = await db
 		.select({ total: sql<number>`count(*)`.mapWith(Number) })
 		.from(tedis)
-		.where(recentlyActiveTediFilter(db, tedis, params));
+		.where(recentlyActiveTediFilter(params));
 	return row?.total ?? 0;
 }

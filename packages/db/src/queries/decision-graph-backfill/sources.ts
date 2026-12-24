@@ -1,4 +1,18 @@
 import {
+	tediApprovalRequests,
+	memoryFacts,
+	workspaceOutputIndex,
+	tediRationaleRecords,
+	workApprovalDecisions,
+	workApprovalProposals,
+	workInteractionResponses,
+	workInteractions,
+	workEvidence,
+	workItemComments,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
+import {
 	and,
 	eq,
 	gt,
@@ -8,30 +22,9 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DecisionGraphBackfillCursor } from "@tedix/api-contract/schemas/decision-graph-backfill";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { tediApprovalRequests } from "../../schema/approvals";
-import { memoryFacts } from "../../schema/memory-facts";
-import { workspaceOutputIndex } from "../../schema/workspace-feed";
-import { tediRationaleRecords } from "../../schema/rationale-records";
-import {
-	workApprovalDecisions,
-	workApprovalProposals,
-} from "../../schema/work-approvals";
-import {
-	workInteractionResponses,
-	workInteractions,
-} from "../../schema/work-interactions";
-import { workEvidence } from "../../schema/work-evidence";
-import {
-	workItemComments,
-	workItemRelations,
-	workItems,
-} from "../../schema/work-items";
 import {
 	cancelledCardMetadataField,
 	evidenceTargetKindField,
@@ -46,12 +39,8 @@ export async function readBackfillSources(
 	limit: number,
 ) {
 	// Each statement selects unique output names and binds at most nine values.
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
-	const interactions = coreTable(db, workInteractions);
-	const items = coreTable(db, workItems);
+	const interactions = workInteractions;
+	const items = workItems;
 	const c = alias(interactions, "c");
 	const w = alias(items, "w");
 	const queries = {
@@ -64,7 +53,7 @@ export async function readBackfillSources(
 						subjectId: c.id,
 						targetId: w.id,
 						extraId: userIdField(c.targetType, c.targetId),
-						data: cancelledCardMetadataField(db, c.status, c.metadata),
+						data: cancelledCardMetadataField(c.status, c.metadata),
 					}),
 				)
 				.from(c)
@@ -73,7 +62,7 @@ export async function readBackfillSources(
 				.orderBy(c.id)
 				.limit(limit),
 		responses: () => {
-			const r = coreTable(db, workInteractionResponses);
+			const r = workInteractionResponses;
 			return db
 				.select(
 					sourceFields({
@@ -90,7 +79,7 @@ export async function readBackfillSources(
 					and(
 						eq(r.orgId, org),
 						gt(r.id, after),
-						sql`${r.resolvesRequest}=${booleanValue(db, true)}`,
+						eq(r.resolvesRequest, true),
 						eq(c.status, "resolved"),
 						eq(r.resolvedRequestVersion, c.version),
 					),
@@ -99,8 +88,8 @@ export async function readBackfillSources(
 				.limit(limit);
 		},
 		approvals: () => {
-			const d = coreTable(db, workApprovalDecisions);
-			const p = coreTable(db, workApprovalProposals);
+			const d = workApprovalDecisions;
+			const p = workApprovalProposals;
 			return db
 				.select(
 					sourceFields({
@@ -124,7 +113,7 @@ export async function readBackfillSources(
 				.limit(limit);
 		},
 		tedi_approvals: () => {
-			const a = coreTable(db, tediApprovalRequests);
+			const a = tediApprovalRequests;
 			return db
 				.select(
 					sourceFields({
@@ -138,7 +127,7 @@ export async function readBackfillSources(
 				.leftJoin(
 					w,
 					and(
-						sql`${w.id}=${jsonRead(db, a.payload, ["workItemId"])}`,
+						sql`${w.id}=(${a.payload} ->> 'workItemId')`,
 						eq(w.orgId, a.orgId),
 					),
 				)
@@ -154,7 +143,7 @@ export async function readBackfillSources(
 				.limit(limit);
 		},
 		decisions: () => {
-			const d = coreTable(db, tediRationaleRecords);
+			const d = tediRationaleRecords;
 			return db
 				.select(sourceFields({ id: d.id, at: d.createdAt, subjectId: w.id }))
 				.from(d)
@@ -185,7 +174,7 @@ export async function readBackfillSources(
 				.orderBy(w.id)
 				.limit(limit),
 		relations: () => {
-			const r = coreTable(db, workItemRelations);
+			const r = workItemRelations;
 			const a = alias(items, "a");
 			const b = alias(items, "b");
 			return db
@@ -207,7 +196,7 @@ export async function readBackfillSources(
 				.limit(limit);
 		},
 		comments: () => {
-			const comment = alias(coreTable(db, workItemComments), "c");
+			const comment = alias(workItemComments, "c");
 			return db
 				.select(
 					sourceFields({
@@ -227,8 +216,8 @@ export async function readBackfillSources(
 				.limit(limit);
 		},
 		instructions: () => {
-			const f = alias(coreTable(db, memoryFacts), "f");
-			const comment = alias(coreTable(db, workItemComments), "c");
+			const f = alias(memoryFacts, "f");
+			const comment = alias(workItemComments, "c");
 			return db
 				.select(
 					sourceFields({
@@ -243,7 +232,7 @@ export async function readBackfillSources(
 					comment,
 					and(
 						eq(comment.orgId, f.organizationId),
-						sql`${comment.id}=coalesce(${jsonRead(db, f.metadata, ["workCommentId"])},
+						sql`${comment.id}=coalesce((${f.metadata} ->> 'workCommentId'),
      CASE WHEN substr(${f.source},1,length('work-comment://'))='work-comment://'
       THEN substr(${f.source},length('work-comment://')+1)
       WHEN substr(${f.source},1,length('work-comment:'))='work-comment:'
@@ -254,7 +243,7 @@ export async function readBackfillSources(
 					w,
 					and(
 						eq(w.orgId, f.organizationId),
-						sql`${w.id}=coalesce(${jsonRead(db, f.metadata, ["workItemId"])}, CASE WHEN ${comment.authorType}='user' THEN ${comment.workItemId} END)`,
+						sql`${w.id}=coalesce((${f.metadata} ->> 'workItemId'), CASE WHEN ${comment.authorType}='user' THEN ${comment.workItemId} END)`,
 					),
 				)
 				.where(
@@ -273,13 +262,10 @@ export async function readBackfillSources(
 				.limit(limit);
 		},
 		evidence: () => {
-			const e = coreTable(db, workEvidence);
+			const e = workEvidence;
 			const target = alias(items, "target");
-			const o = coreTable(db, workspaceOutputIndex);
-			const position =
-				coreStore(db) === "postgres"
-					? (expr: SQLWrapper) => sql`strpos(${expr}, '/')`
-					: (expr: SQLWrapper) => sql`instr(${expr}, '/')`;
+			const o = workspaceOutputIndex;
+			const position = (expr: SQLWrapper) => sql`strpos(${expr}, '/')`;
 			const targetId = sql`coalesce(${target.id},${o.outputId})`;
 			return db
 				.select(
@@ -328,7 +314,7 @@ export async function readBackfillSuccessorIds(
 	ids: string[],
 ) {
 	if (!ids.length) return new Set<string>();
-	const interactions = coreTable(db, workInteractions);
+	const interactions = workInteractions;
 	const rows = await db
 		.select({ id: interactions.id })
 		.from(interactions)

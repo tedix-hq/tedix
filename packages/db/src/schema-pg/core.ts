@@ -12294,7 +12294,8 @@ export const tedis = pgTable(
 		runtimeProfileId: text("runtime_profile_id"),
 		policyPackId: text("policy_pack_id"),
 		workspaceTemplateSetId: text("workspace_template_set_id"),
-		runtimeOverrides: jsonb("runtime_overrides"),
+		runtimeOverrides:
+			jsonb("runtime_overrides").$type<Record<string, JsonValue>>(),
 		channels: jsonb("channels"),
 		repoConfig: jsonb("repo_config"),
 		runtimeState: text("runtime_state").notNull().default("standby"),
