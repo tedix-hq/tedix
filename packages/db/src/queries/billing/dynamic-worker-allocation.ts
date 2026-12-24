@@ -5,19 +5,14 @@ import {
 	DYNAMIC_WORKER_COST_USD_MICROS,
 } from "@tedix/api-contract/utils/credit-pricing";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, gte, lt, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import {
-	type BillingProviderUsage,
-	billingProviderUsage as schemaBillingProviderUsage,
-} from "../../schema/billing-usage";
-import { jgetText } from "./json-paths";
+import { billingProviderUsage } from "../../schema-pg/core";
+import { type BillingProviderUsage } from "../../schema/billing-usage";
 
 /**
  * Allocate in one statement: tens of thousands of daily loads must not require
- * one D1 subrequest per row. A row carries `quantity` loads (one row per run
+ * one database request per row. A row carries `quantity` loads (one row per run
  * and identity), so shares are per load unit, not per row. The windowed share
  * key keeps the count and ordered remainder split on the same snapshot,
  * including during late arrivals.
@@ -45,13 +40,10 @@ export async function applyDynamicWorkerCostAllocation(
 			"Dynamic Worker allocation exceeds safe monetary precision",
 		);
 
-	// A bound JS number can arrive as REAL, which would turn the integer share
-	// split into fractions; cast the validated safe integers back.
-	const billedSql = sql`CAST(${billed} AS INTEGER)`;
-	const totalSql = sql`CAST(${input.totalCostMicros} AS INTEGER)`;
-	const unitSql = sql`CAST(${DYNAMIC_WORKER_COST_USD_MICROS} AS INTEGER)`;
-	const pg = coreStore(db) === "postgres";
-	const usage = coreTable(db, schemaBillingProviderUsage);
+	const billedSql = sql`${billed}::bigint`;
+	const totalSql = sql`${input.totalCostMicros}::bigint`;
+	const unitSql = sql`${DYNAMIC_WORKER_COST_USD_MICROS}::bigint`;
+	const usage = billingProviderUsage;
 	const targets = db.$with("worker_targets").as(
 		db
 			.select({
@@ -72,27 +64,12 @@ export async function applyDynamicWorkerCostAllocation(
 					eq(usage.provider, DYNAMIC_WORKER_PROVIDER),
 					sql`${usage.organizationId} IS NOT NULL`,
 					sql`${usage.quantity} > 0`,
-					sql`${jgetText(db, usage.metadata, ["identity"])} = 'anonymous'`,
+					sql`(${usage.metadata}->>'identity') = 'anonymous'`,
 					gte(usage.occurredAt, input.periodStart),
 					lt(usage.occurredAt, input.periodEnd),
 				),
 			),
 	);
-	// SQLite `/` is float division and `%` is fmod; Postgres integer `/` and `%`
-	// truncate, so the share math is spelled out in float8 there. LEAST/GREATEST
-	// replace SQLite's two-argument MIN/MAX.
-	const least = (a: SQLWrapper, b: SQLWrapper) =>
-		pg ? sql`LEAST(${a}, ${b})` : sql`MIN(${a}, ${b})`;
-	const greatest = (a: SQLWrapper, b: SQLWrapper) =>
-		pg ? sql`GREATEST(${a}, ${b})` : sql`MAX(${a}, ${b})`;
-	const shareDiv = (numerator: SQLWrapper, denominator: SQLWrapper) =>
-		pg
-			? sql`(${numerator})::float8 / ${denominator}`
-			: sql`${numerator} / ${denominator}`;
-	const modulo = (value: SQLWrapper, divisor: SQLWrapper) =>
-		pg
-			? sql`(${value} - trunc((${value}) / (${divisor})) * (${divisor}))`
-			: sql`${value} % ${divisor}`;
 	const totals = db.$with("worker_totals").as(
 		db
 			.select({
@@ -102,7 +79,7 @@ export async function applyDynamicWorkerCostAllocation(
 				cumulative: targets.cumulative,
 				n: targets.n,
 				allocated:
-					sql<number>`CASE WHEN ${billedSql} IS NULL THEN 0 ELSE ${shareDiv(sql`${totalSql} * ${least(targets.n, billedSql)}`, billedSql)} END`.as(
+					sql<number>`CASE WHEN ${billedSql} IS NULL THEN 0 ELSE div(${totalSql} * LEAST(${targets.n}, ${billedSql}), ${billedSql}) END`.as(
 						"allocated",
 					),
 			})
@@ -115,8 +92,8 @@ export async function applyDynamicWorkerCostAllocation(
 				// Each load unit gets allocated / n; the first allocated % n units
 				// in id order get one extra micro.
 				cost: sql<number>`CASE WHEN ${billedSql} IS NULL THEN ${unitSql} * ${totals.quantity}
-   ELSE ${totals.quantity} * (${shareDiv(totals.allocated, totals.n)})
-    + ${greatest(sql`0`, sql`${least(totals.cumulative, modulo(totals.allocated, totals.n))} - (${totals.cumulative} - ${totals.quantity})`)} END${pg ? sql`::bigint` : sql``}`.as(
+   ELSE ${totals.quantity} * div(${totals.allocated}, ${totals.n})
+    + GREATEST(0, LEAST(${totals.cumulative}, mod(${totals.allocated}, ${totals.n})) - (${totals.cumulative} - ${totals.quantity})) END::bigint`.as(
 					"cost",
 				),
 				quality: sql<
@@ -124,19 +101,11 @@ export async function applyDynamicWorkerCostAllocation(
 				>`CASE WHEN ${billedSql} IS NULL THEN 'estimated' ELSE 'provider_reconciled' END`.as(
 					"quality",
 				),
-				evidence: pg
-					? sql<
-							Record<string, JsonValue>
-						>`jsonb_set(jsonb_set(${totals.metadata}, '{pricingStatus}', to_jsonb(CASE WHEN ${billedSql} IS NULL THEN 'pending' ELSE 'allocated' END)), '{allocation}', jsonb_build_object(
+				evidence: sql<
+					Record<string, JsonValue>
+				>`jsonb_set(jsonb_set(${totals.metadata}, '{pricingStatus}', to_jsonb(CASE WHEN ${billedSql} IS NULL THEN 'pending' ELSE 'allocated' END)), '{allocation}', jsonb_build_object(
    'basis', 'anonymous_worker_load_share', 'chargePeriod', CAST(${`${input.periodStart}..${input.periodEnd}`} AS text),
    'chargeSourceRef', CAST(${input.evidenceRef} AS text), 'chargeTotalMicros', ${totalSql},
-   'billedQuantity', ${billedSql}, 'recordedQuantity', ${totals.n}
-  ))`.as("evidence")
-					: sql<
-							Record<string, JsonValue>
-						>`json_set(${totals.metadata}, '$.pricingStatus', CASE WHEN ${billedSql} IS NULL THEN 'pending' ELSE 'allocated' END, '$.allocation', json_object(
-   'basis', 'anonymous_worker_load_share', 'chargePeriod', ${`${input.periodStart}..${input.periodEnd}`},
-   'chargeSourceRef', ${input.evidenceRef}, 'chargeTotalMicros', ${totalSql},
    'billedQuantity', ${billedSql}, 'recordedQuantity', ${totals.n}
   ))`.as("evidence"),
 			})
@@ -164,7 +133,7 @@ export async function sumDynamicWorkerAllocatedCost(
 	db: DbClient,
 	input: { periodStart: string; periodEnd: string },
 ) {
-	const usage = coreTable(db, schemaBillingProviderUsage);
+	const usage = billingProviderUsage;
 	const [row] = await db
 		.select({
 			micros: sql<number>`COALESCE(SUM(${usage.providerCostMicros}), 0)`,
@@ -178,7 +147,7 @@ export async function sumDynamicWorkerAllocatedCost(
 				sql`${usage.organizationId} IS NOT NULL`,
 				gte(usage.occurredAt, input.periodStart),
 				lt(usage.occurredAt, input.periodEnd),
-				sql`${jgetText(db, usage.metadata, ["allocation", "chargePeriod"])} = ${`${input.periodStart}..${input.periodEnd}`}`,
+				sql`(${usage.metadata} #>> '{allocation,chargePeriod}') = ${`${input.periodStart}..${input.periodEnd}`}`,
 			),
 		);
 	return { micros: Number(row?.micros ?? 0), rows: Number(row?.rows ?? 0) };

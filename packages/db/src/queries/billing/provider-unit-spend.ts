@@ -2,11 +2,8 @@
 
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type BillingProviderUsage,
-	billingProviderUsage as schemaBillingProviderUsage,
-} from "../../schema/billing-usage";
+import { billingProviderUsage } from "../../schema-pg/core";
+import { type BillingProviderUsage } from "../../schema/billing-usage";
 
 /** Daily provider-unit spend with the same anomaly shape as token spend. */
 export interface DailyProviderUnitSpend {
@@ -45,7 +42,7 @@ export async function getDailyProviderUnitSpend(
 		now.getTime() - lookbackDays * 24 * 60 * 60 * 1000,
 	);
 	const baselineStart = new Date(now.getTime() - 8 * 24 * 60 * 60 * 1000);
-	const usage = coreTable(db, schemaBillingProviderUsage);
+	const usage = billingProviderUsage;
 	const orgFilter = options.organizationId
 		? [eq(usage.organizationId, options.organizationId)]
 		: [];

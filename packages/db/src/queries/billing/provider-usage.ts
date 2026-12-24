@@ -1,14 +1,11 @@
 /** Billing provider-usage row writes and gateway-log reads. */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, sqliteIndexHint } from "../../core-store/dialect";
-import {
-	type BillingProviderUsage,
-	billingProviderUsage as schemaBillingProviderUsage,
-} from "../../schema/billing-usage";
+import { billingProviderUsage } from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/dialect";
+import { type BillingProviderUsage } from "../../schema/billing-usage";
 
 export async function recordBillingProviderUsage(
 	db: DbClient,
@@ -46,7 +43,7 @@ export async function recordBillingProviderUsage(
 			"gatewayLogId or providerUsageId is required for provider usage",
 		);
 	}
-	const usage = coreTable(db, schemaBillingProviderUsage);
+	const usage = billingProviderUsage;
 	const duplicateConditions = [];
 	if (input.gatewayLogId) {
 		duplicateConditions.push(eq(usage.gatewayLogId, input.gatewayLogId));
@@ -112,7 +109,7 @@ export async function listVoiceProviderUsageByGatewayLogIds(
 > {
 	const unique = [...new Set(gatewayLogIds.filter(Boolean))];
 	if (unique.length === 0) return [];
-	const usage = coreTable(db, schemaBillingProviderUsage);
+	const usage = billingProviderUsage;
 	const rows = await db
 		.select({
 			gatewayLogId: usage.gatewayLogId,
@@ -127,12 +124,8 @@ export async function listVoiceProviderUsageByGatewayLogIds(
 		.from(usage)
 		.where(
 			and(
-				anyIds(db, usage.gatewayLogId, unique),
-				// D1 cannot size the id set; `+` keeps it seeking the gateway log index.
-				inArray(sqliteIndexHint(db, usage.usageKind), [
-					"voice_stt",
-					"voice_tts",
-				]),
+				sql`${usage.gatewayLogId} = ANY(${pgTextArray(unique)}::text[])`,
+				inArray(usage.usageKind, ["voice_stt", "voice_tts"]),
 			),
 		);
 	return rows.flatMap((row) =>

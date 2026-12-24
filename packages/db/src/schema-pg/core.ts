@@ -1,6 +1,9 @@
 import { WORK_HEALTH_STATUS_VALUES } from "../schema/work-case-status";
 import type {
 	BillingProviderCostQuality,
+	BillingProviderUsageKind,
+	BillingProviderUsageUnit,
+	BillingUsageQuarantineReason,
 	BillingReservationStatus,
 	BillingUsageQuality,
 	BillingUsageSource,
@@ -2397,20 +2400,24 @@ export const billingProviderUsage = pgTable(
 		providerUsageId: text("provider_usage_id"),
 		provider: text("provider").notNull(),
 		model: text("model").notNull(),
-		usageKind: text("usage_kind").notNull(),
-		unit: text("unit").notNull(),
+		usageKind: text("usage_kind").$type<BillingProviderUsageKind>().notNull(),
+		unit: text("unit").$type<BillingProviderUsageUnit>().notNull(),
 		quantity: bigint("quantity", { mode: "number" }).notNull(),
 		providerCostMicros: bigint("provider_cost_micros", { mode: "number" })
 			.notNull()
 			.default(0),
 		providerCostQuality: text("provider_cost_quality")
+			.$type<BillingProviderCostQuality>()
 			.notNull()
 			.default("estimated"),
 		customerMeteringReady: boolean("customer_metering_ready")
 			.notNull()
 			.default(false),
 		occurredAt: text("occurred_at").notNull(),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -2860,9 +2867,12 @@ export const billingUsageQuarantines = pgTable(
 		id: text("id").primaryKey(),
 		gatewayLogId: text("gateway_log_id").notNull(),
 		organizationId: text("organization_id"),
-		reason: text("reason").notNull(),
+		reason: text("reason").$type<BillingUsageQuarantineReason>().notNull(),
 		sourceSnapshotAt: text("source_snapshot_at").notNull(),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(

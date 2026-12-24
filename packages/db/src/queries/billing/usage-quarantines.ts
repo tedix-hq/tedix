@@ -2,28 +2,24 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { billingUsageQuarantines as schemaBillingUsageQuarantines } from "../../schema/billing-usage";
+import { billingUsageQuarantines } from "../../schema-pg/core";
 
 export async function recordBillingUsageQuarantines(
 	db: DbClient,
 	rows: Array<{
 		gatewayLogId: string;
 		organizationId?: string | null;
-		reason: (typeof schemaBillingUsageQuarantines.$inferInsert)["reason"];
+		reason: (typeof billingUsageQuarantines.$inferInsert)["reason"];
 		sourceSnapshotAt: string;
 		metadata?: Record<string, JsonValue>;
 		createdAt: string;
 	}>,
 ): Promise<number> {
-	const quarantines = coreTable(db, schemaBillingUsageQuarantines);
+	const quarantines = billingUsageQuarantines;
 	let inserted = 0;
-	// Seven bound values per row; ten stays below D1's 100-variable ceiling.
-	const chunkSize = coreStore(db) === "postgres" ? 200 : 10;
+	const chunkSize = 200;
 	for (let offset = 0; offset < rows.length; offset += chunkSize) {
 		const chunk = rows.slice(offset, offset + chunkSize);
-		if (chunk.length === 0) continue;
 		const created = await db
 			.insert(quarantines)
 			.values(

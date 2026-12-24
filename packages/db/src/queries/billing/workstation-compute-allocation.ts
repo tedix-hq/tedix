@@ -3,8 +3,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { billingProviderUsage as schemaBillingProviderUsage } from "../../schema/billing-usage";
+import { billingProviderUsage } from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
 
 /**
@@ -19,7 +18,7 @@ export async function sumWorkstationComputeMicros(
 	periodStart: string,
 	periodEnd: string,
 ): Promise<{ micros: number; rows: number }> {
-	const usage = coreTable(db, schemaBillingProviderUsage);
+	const usage = billingProviderUsage;
 	const [total] = await db
 		.select({
 			micros: sql<number>`COALESCE(SUM(${usage.providerCostMicros}), 0)`,
@@ -55,7 +54,7 @@ export async function listWorkstationComputeForAllocation(
 	db: DbClient,
 	options: { periodStart: string; periodEnd: string; limit: number },
 ): Promise<WorkstationComputeAllocationTarget[]> {
-	const usage = coreTable(db, schemaBillingProviderUsage);
+	const usage = billingProviderUsage;
 	const rows = await db
 		.select({
 			id: usage.id,
@@ -88,9 +87,7 @@ export async function listWorkstationComputeForAllocation(
  * org, tedi, Work Item, and quantity, and it is unique on
  * `provider_usage_id`. Inserting a parallel priced row would double the
  * attributed quantity and break the very reconciliation this feeds.
- *
- * `db.batch()` is the transaction primitive here — D1 rejects `BEGIN`, so
- * `db.transaction()` would fail at runtime while passing every local test.
+
  */
 export async function applyWorkstationComputeCostAllocation(
 	db: DbClient,
@@ -101,10 +98,9 @@ export async function applyWorkstationComputeCostAllocation(
 	}[],
 ): Promise<number> {
 	if (allocations.length === 0) return 0;
-	// Each statement binds 4 parameters, far under D1's 100-per-statement cap;
-	// the chunk exists to keep one batch payload bounded on a backlog replay.
+	// Bound the batch payload on backlog replay.
 	const CHUNK = 25;
-	const usage = coreTable(db, schemaBillingProviderUsage);
+	const usage = billingProviderUsage;
 	let updated = 0;
 	for (let index = 0; index < allocations.length; index += CHUNK) {
 		const chunk = allocations.slice(index, index + CHUNK);

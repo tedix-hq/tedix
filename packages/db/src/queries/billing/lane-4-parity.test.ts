@@ -1,12 +1,13 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
+import {
+	organizations,
+	billingCostRollups,
+	billingProviderCostEvidenceVersions,
+	tediCallCosts,
+} from "../../schema-pg/core";
 import type { DbClient } from "../../client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { organizations } from "../../schema/organizations";
-import { billingCostRollups } from "../../schema/billing-cost-rollups";
-import { billingProviderCostEvidenceVersions } from "../../schema/billing-provider-costs";
-import { tediCallCosts } from "../../schema/tedi-usage";
 import {
 	applyDynamicWorkerCostAllocation,
 	sumDynamicWorkerAllocatedCost,
@@ -37,7 +38,7 @@ describe("lane 4 billing queries", () => {
 	let close: () => void | Promise<void>;
 	beforeAll(async () => {
 		({ db, close } = await createMigratedPostgres());
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "orchard",
 			name: "Orchard",
 			slug: "orchard",
@@ -111,17 +112,17 @@ describe("lane 4 billing queries", () => {
 		await applyDynamicWorkerCostAllocation(db, {
 			periodStart,
 			periodEnd,
-			totalCostMicros: 10000,
+			totalCostMicros: 10004,
 			billedQuantity: 10,
 			evidenceRef: "fictional-invoice",
 		});
 		expect(
 			await sumDynamicWorkerAllocatedCost(db, { periodStart, periodEnd }),
-		).toEqual({ micros: 5000, rows: 2 });
+		).toEqual({ micros: 5002, rows: 2 });
 	});
 
 	it("rebuilds a cost rollup day beside a copied rollup id and folds reads", async () => {
-		await db.insert(coreTable(db, tediCallCosts)).values({
+		await db.insert(tediCallCosts).values({
 			id: "call-rollup-1",
 			orgId: "orchard",
 			gatewayId: "gateway",
@@ -136,7 +137,7 @@ describe("lane 4 billing queries", () => {
 			dataQuality: "ok",
 		});
 		// A row copied from D1 keeps its id; the rebuild must not reuse it.
-		await db.insert(coreTable(db, billingCostRollups)).values({
+		await db.insert(billingCostRollups).values({
 			id: 1,
 			organizationId: "orchard",
 			day: "2026-09-19",
@@ -183,7 +184,7 @@ describe("lane 4 billing queries", () => {
 	});
 
 	it("keeps provider cost evidence append-only with one supersession per version", async () => {
-		const evidence = coreTable(db, billingProviderCostEvidenceVersions);
+		const evidence = billingProviderCostEvidenceVersions;
 		const root = {
 			id: "evidence-1",
 			originalOrgId: "orchard",
@@ -287,7 +288,7 @@ describe("lane 4 billing queries", () => {
 		).toMatch(/immutable cost evidence/);
 		expect(
 			await rejection(
-				db.insert(coreTable(db, tediCallCosts)).values({
+				db.insert(tediCallCosts).values({
 					id: "call-unattributed",
 					gatewayId: "gateway",
 					gatewayLogId: "log-unattributed",
@@ -301,7 +302,7 @@ describe("lane 4 billing queries", () => {
 	});
 
 	it("pages reserved gateway calls in insertion order", async () => {
-		const calls = coreTable(db, tediCallCosts);
+		const calls = tediCallCosts;
 		for (const n of [1, 2, 3])
 			await db.insert(calls).values({
 				id: `call-scan-${n}`,
