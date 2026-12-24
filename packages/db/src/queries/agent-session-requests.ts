@@ -6,20 +6,17 @@
  */
 
 import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { chunkForBoundParams } from "../utils/batch";
-import {
-	type AgentSessionEventKind,
-	type AgentSessionEventRow,
-	agentSessionEvents as d1AgentSessionEvents,
-	type AgentSessionRequestKind,
-	type AgentSessionRequestRow,
-	type AgentSessionRequestStatus,
-	agentSessionRequests as d1AgentSessionRequests,
+import type {
+	AgentSessionEventKind,
+	AgentSessionEventRow,
+	AgentSessionRequestKind,
+	AgentSessionRequestRow,
+	AgentSessionRequestStatus,
 } from "../schema/agent-session-requests";
-import { type WorkAgentSessionHarness } from "../schema/work-agent-sessions";
+import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
+import { anyIds } from "../core-store/pg-sql";
+import { agentSessionEvents, agentSessionRequests } from "../schema-pg/core";
 
 /** Hard ceiling on rows one read returns. */
 export const AGENT_SESSION_REQUEST_LIST_LIMIT = 200;
@@ -30,15 +27,13 @@ export const AGENT_SESSION_REQUEST_ACTIVE_STATUSES = [
 	"waiting_on_user",
 	"dropped_risk",
 ] as const satisfies readonly AgentSessionRequestStatus[];
-/** Rows per multi-row INSERT, under D1's 100 bound parameters. */
-const ROWS_PER_INSERT = 5;
 
 export type AgentSessionEventBody = Pick<
 	AgentSessionEventRow,
 	"body" | "activity" | "lessonReflection"
 >;
 
-/** Application-owned private object storage; D1 retains ordering and ownership. */
+/** Application-owned private object storage; the core store retains ordering and ownership. */
 export interface AgentSessionEventBodyStore {
 	read(
 		owner: { organizationId: string; userId: string },
@@ -102,7 +97,6 @@ export async function recordAgentSessionRequests(
 	db: DbQueryClient,
 	params: RecordAgentSessionRequestsParams,
 ): Promise<AgentSessionRequestRow[]> {
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
 	const rows = params.requests.map((request, index) => ({
 		id: crypto.randomUUID(),
 		organizationId: params.organizationId,
@@ -123,26 +117,18 @@ export async function recordAgentSessionRequests(
 		createdAt: new Date(params.now).toISOString(),
 		updatedAt: params.now,
 	}));
-	const inserted: AgentSessionRequestRow[] = [];
-	// 17 bound parameters per row: five rows stay under D1's 100.
-	for (const chunk of chunkForBoundParams(
-		rows,
-		coreStore(db) === "postgres" ? Math.max(1, rows.length) : ROWS_PER_INSERT,
-	))
-		inserted.push(
-			...(await db
-				.insert(agentSessionRequests)
-				.values(chunk)
-				.onConflictDoNothing({
-					target: [
-						agentSessionRequests.organizationId,
-						agentSessionRequests.userId,
-						agentSessionRequests.sourceKey,
-					],
-				})
-				.returning()),
-		);
-	return inserted;
+	if (!rows.length) return [];
+	return db
+		.insert(agentSessionRequests)
+		.values(rows)
+		.onConflictDoNothing({
+			target: [
+				agentSessionRequests.organizationId,
+				agentSessionRequests.userId,
+				agentSessionRequests.sourceKey,
+			],
+		})
+		.returning();
 }
 
 export interface ListAgentSessionRequestsParams extends AgentSessionRequestOwner {
@@ -161,7 +147,6 @@ export async function listAgentSessionRequests(
 	db: DbQueryClient,
 	params: ListAgentSessionRequestsParams,
 ): Promise<AgentSessionRequestRow[]> {
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
 	return db
 		.select()
 		.from(agentSessionRequests)
@@ -201,31 +186,20 @@ export async function listAgentSessionRequestProjects(
 	db: DbQueryClient,
 	params: AgentSessionRequestOwner & { ids: readonly string[] },
 ): Promise<{ id: string; projectId: string | null }[]> {
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
-	const rows: { id: string; projectId: string | null }[] = [];
-	for (const ids of chunkForBoundParams(
-		[...new Set(params.ids)],
-		coreStore(db) === "postgres" ? Math.max(1, params.ids.length) : 90,
-	)) {
-		rows.push(
-			...(await db
-				.select({
-					id: agentSessionRequests.id,
-					projectId: agentSessionRequests.projectId,
-				})
-				.from(agentSessionRequests)
-				.where(
-					and(
-						coreStore(db) === "postgres"
-							? anyIds(db, agentSessionRequests.id, ids)
-							: inArray(agentSessionRequests.id, ids),
-						eq(agentSessionRequests.organizationId, params.organizationId),
-						eq(agentSessionRequests.userId, params.userId),
-					),
-				)),
+	if (!params.ids.length) return [];
+	return db
+		.select({
+			id: agentSessionRequests.id,
+			projectId: agentSessionRequests.projectId,
+		})
+		.from(agentSessionRequests)
+		.where(
+			and(
+				anyIds(agentSessionRequests.id, params.ids),
+				eq(agentSessionRequests.organizationId, params.organizationId),
+				eq(agentSessionRequests.userId, params.userId),
+			),
 		);
-	}
-	return rows;
 }
 
 export interface RecordAgentSessionEventsParams extends AgentSessionRequestOwner {
@@ -248,7 +222,6 @@ export async function recordAgentSessionEvents(
 	db: DbQueryClient,
 	params: RecordAgentSessionEventsParams,
 ): Promise<number> {
-	const events = coreTable(db, d1AgentSessionEvents);
 	const rows = await Promise.all(
 		params.events.map(async (event) => ({
 			id: crypto.randomUUID(),
@@ -269,20 +242,17 @@ export async function recordAgentSessionEvents(
 			createdAt: new Date(params.now).toISOString(),
 		})),
 	);
-	let inserted = 0;
-	// At most 19 bound parameters per row: five rows stay under D1's 100.
-	for (const chunk of chunkForBoundParams(
-		rows,
-		coreStore(db) === "postgres" ? Math.max(1, rows.length) : ROWS_PER_INSERT,
-	)) {
-		const result = await db
-			.insert(events)
-			.values(chunk)
-			.onConflictDoNothing({
-				target: [events.organizationId, events.userId, events.sourceKey],
-			})
-			.returning({ id: events.id });
-		inserted += result.length;
-	}
-	return inserted;
+	if (!rows.length) return 0;
+	const inserted = await db
+		.insert(agentSessionEvents)
+		.values(rows)
+		.onConflictDoNothing({
+			target: [
+				agentSessionEvents.organizationId,
+				agentSessionEvents.userId,
+				agentSessionEvents.sourceKey,
+			],
+		})
+		.returning({ id: agentSessionEvents.id });
+	return inserted.length;
 }

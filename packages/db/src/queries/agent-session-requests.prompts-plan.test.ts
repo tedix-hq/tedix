@@ -1,12 +1,8 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import {
-	agentSessionEvents,
-	agentSessionRequests,
-} from "../schema/agent-session-requests";
 import { createMemoryEventBodies } from "../test/memory-event-bodies";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getAgentSessionRequestPrompts } from "./agent-session-turn-reads";
+import { agentSessionEvents, agentSessionRequests } from "../schema-pg/core";
 
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const session = {
@@ -70,7 +66,7 @@ it("recovers the scoped prompt body across timestamps, statuses, and ties", asyn
 		event("other-session-turn", "05", { sessionKey: "other", kind: "turn" }),
 	];
 	const eventBodies = createMemoryEventBodies();
-	await db.insert(coreTable(db, agentSessionEvents)).values(
+	await db.insert(agentSessionEvents).values(
 		await Promise.all(
 			events.map(async (row) => ({
 				...row,
@@ -93,7 +89,7 @@ it("recovers the scoped prompt body across timestamps, statuses, and ties", asyn
 		request("other-organization", "06", { organizationId: "org-other" }),
 		request("other-user", "06", { userId: "user-grace" }),
 	];
-	await db.insert(coreTable(db, agentSessionRequests)).values(requests);
+	await db.insert(agentSessionRequests).values(requests);
 
 	const prompts = await getAgentSessionRequestPrompts(db, {
 		...owner,

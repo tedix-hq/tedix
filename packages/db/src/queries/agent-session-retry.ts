@@ -12,20 +12,13 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore } from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
-import { chunkForBoundParams } from "../utils/batch";
-import {
-	agentSessionEvents as d1AgentSessionEvents,
-	agentSessionRequests as d1AgentSessionRequests,
-} from "../schema/agent-session-requests";
-import { type WorkAgentSessionHarness } from "../schema/work-agent-sessions";
-import { sessionAlias } from "./agent-session-request-helpers";
+import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
 import type { AgentSessionRequestOwner } from "./agent-session-requests";
+import { anyIds } from "../core-store/pg-sql";
+import { agentSessionEvents, agentSessionRequests } from "../schema-pg/core";
 
-/** Most events one upload may carry. */
-const AGENT_SESSION_EVENT_BATCH_LIMIT = 20;
 /** A failed event rests this long before the schedule retries it. */
 const FAILED_EVENT_RETRY_REST_MS = 60 * 60_000;
 /** The schedule stops retrying a failed event this long after it happened. */
@@ -41,8 +34,7 @@ const FAILED_EVENT_RETRY_WINDOW_MS = 3 * 24 * 60 * 60_000;
  * in production on 21 Nov 2026).
  */
 function noLaterSettledEvent(db: DbQueryClient) {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	const later = sessionAlias(db, agentSessionEvents, "later_session_event");
+	const later = alias(agentSessionEvents, "later_session_event");
 	return notExists(
 		db
 			.select({ id: later.id })
@@ -70,7 +62,6 @@ function noLaterSettledEvent(db: DbQueryClient) {
  * processed_at) has rested, and it is recent enough to bound the retries.
  */
 export function failedEventDueForRetry(db: DbQueryClient, now: string) {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	const at = Date.parse(now);
 	return and(
 		eq(agentSessionEvents.status, "failed"),
@@ -102,7 +93,6 @@ export async function requeueFailedAgentSessionEvents(
 		session?: { harness: WorkAgentSessionHarness; sessionKey: string };
 	},
 ): Promise<number> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	const rows = await db
 		.update(agentSessionEvents)
 		.set({ status: "pending", claimedAt: null })
@@ -129,7 +119,6 @@ export async function countUnprocessedAgentSessionEvents(
 	db: DbQueryClient,
 	params: AgentSessionRequestOwner,
 ): Promise<number> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	const [row] = await db
 		.select({ count: sql<number>`count(*)`.mapWith(Number) })
 		.from(agentSessionEvents)
@@ -147,36 +136,27 @@ export async function retryFailedAgentSessionEvents(
 	db: DbQueryClient,
 	params: AgentSessionRequestOwner & { sourceKeys: readonly string[] },
 ): Promise<number> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	let retried = 0;
-	for (const keys of chunkForBoundParams(
-		[...params.sourceKeys],
-		coreStore(db) === "postgres"
-			? Math.max(1, params.sourceKeys.length)
-			: AGENT_SESSION_EVENT_BATCH_LIMIT,
-	)) {
-		const rows = await db
-			.update(agentSessionEvents)
-			.set({
-				status: "pending",
-				bodyArchivedAt: null,
-				attempts: 0,
-				claimedAt: null,
-				processedAt: null,
-			})
-			.where(
-				and(
-					eq(agentSessionEvents.organizationId, params.organizationId),
-					eq(agentSessionEvents.userId, params.userId),
-					anyIds(db, agentSessionEvents.sourceKey, keys),
-					eq(agentSessionEvents.status, "failed"),
-					noLaterSettledEvent(db),
-				),
-			)
-			.returning({ id: agentSessionEvents.id });
-		retried += rows.length;
-	}
-	return retried;
+	if (!params.sourceKeys.length) return 0;
+	const rows = await db
+		.update(agentSessionEvents)
+		.set({
+			status: "pending",
+			bodyArchivedAt: null,
+			attempts: 0,
+			claimedAt: null,
+			processedAt: null,
+		})
+		.where(
+			and(
+				eq(agentSessionEvents.organizationId, params.organizationId),
+				eq(agentSessionEvents.userId, params.userId),
+				anyIds(agentSessionEvents.sourceKey, params.sourceKeys),
+				eq(agentSessionEvents.status, "failed"),
+				noLaterSettledEvent(db),
+			),
+		)
+		.returning({ id: agentSessionEvents.id });
+	return rows.length;
 }
 
 export interface RebuildFailedAgentSessionParams extends AgentSessionRequestOwner {
@@ -191,10 +171,8 @@ export async function rebuildFailedAgentSession(
 	db: DbQueryClient,
 	params: RebuildFailedAgentSessionParams,
 ): Promise<number> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
-	const events = sessionAlias(db, agentSessionEvents, "rebuild_event");
-	const requests = sessionAlias(db, agentSessionRequests, "rebuild_request");
+	const events = alias(agentSessionEvents, "rebuild_event");
+	const requests = alias(agentSessionRequests, "rebuild_request");
 	const eventScope = and(
 		eq(events.organizationId, params.organizationId),
 		eq(events.userId, params.userId),
@@ -225,89 +203,40 @@ export async function rebuildFailedAgentSession(
 				.where(and(eventScope, isNotNull(events.claimedAt))),
 		),
 	);
-	if (coreStore(db) === "postgres") {
-		const requestOwner = and(
-			eq(agentSessionRequests.organizationId, params.organizationId),
-			eq(agentSessionRequests.userId, params.userId),
-			eq(agentSessionRequests.harness, params.harness),
-			eq(agentSessionRequests.sessionKey, params.sessionKey),
-		);
-		const eventOwner = and(
-			eq(agentSessionEvents.organizationId, params.organizationId),
-			eq(agentSessionEvents.userId, params.userId),
-			eq(agentSessionEvents.harness, params.harness),
-			eq(agentSessionEvents.sessionKey, params.sessionKey),
-		);
-		const requestCount = db
-			.select({ count: sql<number>`count(*)` })
-			.from(requests)
-			.where(requestScope);
-		// Consume the DELETE receipt in the same statement; Postgres has no changes().
-		const removed = db.$with("removed", { id: agentSessionRequests.id }).as(
-			db
-				.delete(agentSessionRequests)
-				.where(
-					and(
-						requestOwner,
-						ready,
-						sql`(${requestCount}) = ${params.expectedRequests}`,
-					),
-				)
-				.returning({ id: agentSessionRequests.id })
-				.getSQL(),
-		);
-		const removedCount = db
-			.select({ count: sql<number>`count(*)` })
-			.from(removed);
-		const reset = db.$with("reset", { id: agentSessionEvents.id }).as(
-			db
-				.update(agentSessionEvents)
-				.set({
-					status: "pending",
-					bodyArchivedAt: null,
-					attempts: 0,
-					claimedAt: null,
-					processedAt: null,
-				})
-				.where(
-					and(
-						eventOwner,
-						ready,
-						sql`(${requestCount}) = ${params.expectedRequests}`,
-						sql`(${removedCount}) = ${params.expectedRequests}`,
-					),
-				)
-				.returning({ id: agentSessionEvents.id })
-				.getSQL(),
-		);
-		const [result] = await db
-			.with(removed, reset)
-			.select({
-				count:
-					sql<number>`CASE WHEN (${removedCount}) = ${params.expectedRequests} AND count(*) = ${params.expectedEvents} THEN count(*) ELSE 0 END`.mapWith(
-						Number,
-					),
-			})
-			.from(reset);
-		return Number(result?.count ?? 0);
-	}
-	const [removed, reset] = await db.batch([
+	const requestOwner = and(
+		eq(agentSessionRequests.organizationId, params.organizationId),
+		eq(agentSessionRequests.userId, params.userId),
+		eq(agentSessionRequests.harness, params.harness),
+		eq(agentSessionRequests.sessionKey, params.sessionKey),
+	);
+	const eventOwner = and(
+		eq(agentSessionEvents.organizationId, params.organizationId),
+		eq(agentSessionEvents.userId, params.userId),
+		eq(agentSessionEvents.harness, params.harness),
+		eq(agentSessionEvents.sessionKey, params.sessionKey),
+	);
+	const requestCount = db
+		.select({ count: sql<number>`count(*)` })
+		.from(requests)
+		.where(requestScope);
+	// Consume the DELETE receipt in the same statement; Postgres has no changes().
+	const removed = db.$with("removed", { id: agentSessionRequests.id }).as(
 		db
 			.delete(agentSessionRequests)
 			.where(
 				and(
-					eq(agentSessionRequests.organizationId, params.organizationId),
-					eq(agentSessionRequests.userId, params.userId),
-					eq(agentSessionRequests.harness, params.harness),
-					eq(agentSessionRequests.sessionKey, params.sessionKey),
+					requestOwner,
 					ready,
-					sql`(${db
-						.select({ count: sql<number>`count(*)` })
-						.from(requests)
-						.where(requestScope)}) = ${params.expectedRequests}`,
+					sql`(${requestCount}) = ${params.expectedRequests}`,
 				),
 			)
-			.returning({ id: agentSessionRequests.id }),
+			.returning({ id: agentSessionRequests.id })
+			.getSQL(),
+	);
+	const removedCount = db
+		.select({ count: sql<number>`count(*)` })
+		.from(removed);
+	const reset = db.$with("reset", { id: agentSessionEvents.id }).as(
 		db
 			.update(agentSessionEvents)
 			.set({
@@ -319,22 +248,23 @@ export async function rebuildFailedAgentSession(
 			})
 			.where(
 				and(
-					eq(agentSessionEvents.organizationId, params.organizationId),
-					eq(agentSessionEvents.userId, params.userId),
-					eq(agentSessionEvents.harness, params.harness),
-					eq(agentSessionEvents.sessionKey, params.sessionKey),
+					eventOwner,
 					ready,
-					// changes() is the immediately preceding DELETE within the atomic D1 batch.
-					sql`changes() = ${params.expectedRequests}`,
-					notExists(
-						db.select({ id: requests.id }).from(requests).where(requestScope),
-					),
+					sql`(${requestCount}) = ${params.expectedRequests}`,
+					sql`(${removedCount}) = ${params.expectedRequests}`,
 				),
 			)
-			.returning({ id: agentSessionEvents.id }),
-	]);
-	return removed.length === params.expectedRequests &&
-		reset.length === params.expectedEvents
-		? reset.length
-		: 0;
+			.returning({ id: agentSessionEvents.id })
+			.getSQL(),
+	);
+	const [result] = await db
+		.with(removed, reset)
+		.select({
+			count:
+				sql<number>`CASE WHEN (${removedCount}) = ${params.expectedRequests} AND count(*) = ${params.expectedEvents} THEN count(*) ELSE 0 END`.mapWith(
+					Number,
+				),
+		})
+		.from(reset);
+	return Number(result?.count ?? 0);
 }

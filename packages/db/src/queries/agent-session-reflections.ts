@@ -65,12 +65,8 @@ async function storeAgentSessionReflection(
 		.where(
 			and(
 				scope,
-				unchanged(db, agentSessionEvents.bodyR2Key, row.bodyR2Key),
-				unchanged(
-					db,
-					agentSessionEvents.lessonReflection,
-					row.lessonReflection,
-				),
+				unchanged(agentSessionEvents.bodyR2Key, row.bodyR2Key),
+				unchanged(agentSessionEvents.lessonReflection, row.lessonReflection),
 			),
 		)
 		.returning({ id: agentSessionEvents.id });

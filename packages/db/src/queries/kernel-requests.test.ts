@@ -1,12 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
-import { coreTable, postgresClientView } from "../core-store/client";
+import { postgresClientView } from "../core-store/client";
 import { configureLogStore } from "../log-stores";
-import { kernelRequests } from "../schema/kernel-requests";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems } from "../schema/work-items";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
@@ -22,6 +18,12 @@ import {
 	transitionKernelRequest,
 	transitionKernelRequests,
 } from "./kernel-requests/transitions";
+import {
+	kernelRequests,
+	kernelRuntimeRuns,
+	workAttempts,
+	workItems,
+} from "../schema-pg/core";
 
 const now = "2026-10-17T10:00:00.000Z";
 const later = "2026-10-18T10:00:00.000Z";
@@ -196,7 +198,7 @@ describe("kernel request persistence", () => {
 	});
 	it("keeps the due page scoped and joins only eligible Home runs and Attempts", async () => {
 		const { db, engine } = await fixture();
-		await db.insert(coreTable(db, kernelRequests)).values([
+		await db.insert(kernelRequests).values([
 			intake,
 			{ ...intake, id: "matching", sourceId: "matching-run" },
 			{
@@ -219,12 +221,12 @@ describe("kernel request persistence", () => {
 			updatedAt: now,
 		};
 		await db
-			.insert(coreTable(db, kernelRuntimeRuns))
+			.insert(kernelRuntimeRuns)
 			.values([
 				homeRun,
 				{ ...homeRun, id: intake.sourceId, organizationId: "org-other" },
 			]);
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id: "work-one",
 			orgId: scope.organizationId,
 			title: "Example work",
@@ -241,7 +243,7 @@ describe("kernel request persistence", () => {
 			`,
 				[admissionId, scope.organizationId, now, later],
 			);
-			await db.insert(coreTable(db, workAttempts)).values({
+			await db.insert(workAttempts).values({
 				id,
 				admissionId,
 				orgId: scope.organizationId,

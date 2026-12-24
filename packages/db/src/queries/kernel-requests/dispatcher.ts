@@ -1,8 +1,7 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { jsonRead, jsonType } from "../../core-store/pg-sql";
+import { workAttempts } from "../../schema-pg/core";
 
 /** How far back the tick looks for dispatcher settlements not yet tracked. */
 export const DISPATCHER_ATTEMPT_CAPTURE_LOOKBACK_MS = 6 * 3_600_000;
@@ -13,11 +12,10 @@ export const DISPATCHER_ATTEMPT_CAPTURE_LOOKBACK_MS = 6 * 3_600_000;
  * Attempt keeps its last lease expiry).
  */
 function uncapturedDispatcherAttempts(db: DbQueryClient, since: string) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return and(
 		inArray(workAttempts.runtimeState, ["finished", "failed", "expired"]),
 		gte(workAttempts.expiresAt, since),
-		sql`${jsonRead(db, workAttempts.metadata, ["dispatchVersion"])} IS NOT NULL`,
+		sql`${jsonRead(workAttempts.metadata, ["dispatchVersion"])} IS NOT NULL`,
 		sql`NOT EXISTS (SELECT 1 FROM kernel_requests r WHERE r.organization_id = ${workAttempts.orgId} AND r.owner_user_id = ${workAttempts.executorId} AND r.source_kind = 'work_attempt' AND r.source_id = ${workAttempts.id})`,
 	);
 }
@@ -31,7 +29,6 @@ export async function listUncapturedDispatcherAttempts(
 		workItemIds?: string[];
 	},
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	if (p.workItemIds && p.workItemIds.length > 50)
 		throw new Error("Dispatcher verification cohort is limited to 50 Work IDs");
 	return db
@@ -60,18 +57,17 @@ export async function listDispatcherAttemptCaptureOrganizations(
 	db: DbQueryClient,
 	since: string,
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return db
 		.select({ organizationId: workAttempts.orgId })
 		.from(workAttempts)
 		.where(
 			and(
 				uncapturedDispatcherAttempts(db, since),
-				sql`(SELECT ${jsonRead(db, sql`p.definition`, ["kernelRequestCoordinator", "enabled"], "boolean")} = ${coreStore(db) === "postgres" ? sql`true` : sql`1`}
-					AND ${jsonType(db, sql`p.definition`, ["kernelRequestCoordinator", "workAttemptDelivery"])} = 'object'
+				sql`(SELECT ${jsonRead(sql`p.definition`, ["kernelRequestCoordinator", "enabled"], "boolean")}
+					AND ${jsonType(sql`p.definition`, ["kernelRequestCoordinator", "workAttemptDelivery"])} = 'object'
 					FROM policy_packs p
 					WHERE p.organization_id = ${workAttempts.orgId} AND p.status = 'active'
-					ORDER BY p.version DESC LIMIT 1) = ${coreStore(db) === "postgres" ? sql`true` : sql`1`}`,
+					ORDER BY p.version DESC LIMIT 1)`,
 			),
 		)
 		.groupBy(workAttempts.orgId)

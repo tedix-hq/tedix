@@ -23,7 +23,7 @@ export async function getLatestModelsDevSnapshot(db: DbQueryClient) {
 }
 
 /**
- * Store the modelsDevModels as the next snapshot version, unless the newest snapshot
+ * Store the models as the next snapshot version, unless the newest snapshot
  * already has this digest. The snapshot row goes last in one batch, so readers
  * never see a partly stored version.
  */

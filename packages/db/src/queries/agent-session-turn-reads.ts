@@ -4,55 +4,50 @@ import {
 	desc,
 	eq,
 	gt,
-	gte,
 	inArray,
-	isNull,
 	lt,
 	lte,
 	or,
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getLogStores } from "../log-stores";
-import { coreTable } from "../core-store/client";
-import {
-	anyIds,
-	booleanValue,
-	coreStore,
-	insertionSequence,
-	jsonRead,
-} from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { chunkForBoundParams } from "../utils/batch";
 import { mergeLogStoreRows } from "../utils/log-store";
 import {
-	AGENT_SESSION_EVENT_STATUS_VALUES,
 	type AgentSessionEventKind,
 	type AgentSessionEventRow,
 	type AgentSessionEventStatus,
-	agentSessionEvents as d1AgentSessionEvents,
 	type AgentSessionRequestRow,
 	type AgentSessionRequestStatus,
-	agentSessionRequests as d1AgentSessionRequests,
+	AGENT_SESSION_EVENT_STATUS_VALUES,
 } from "../schema/agent-session-requests";
 import { archivedAgentSessionEvents } from "../schema/logs-db";
-import {
-	workAgentSessions as d1WorkAgentSessions,
-	type WorkAgentSessionHarness,
-} from "../schema/work-agent-sessions";
-import { sessionAlias, unchanged } from "./agent-session-request-helpers";
+import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
 import { WORK_ITEM_LINKED_SESSION_LIMIT } from "./work-agent-sessions";
 import {
 	type AgentSessionRequestOwner,
 	hydrateAgentSessionEventBody,
 } from "./agent-session-requests";
+import {
+	anyIds,
+	booleanValue,
+	insertionSequence,
+	jsonRead,
+} from "../core-store/pg-sql";
+import {
+	agentSessionEvents,
+	agentSessionRequests,
+	workAgentSessions,
+} from "../schema-pg/core";
 
 /** One of the caller's own rows, or undefined. */
 export async function getAgentSessionRequest(
 	db: DbQueryClient,
 	params: AgentSessionRequestOwner & { id: string },
 ): Promise<AgentSessionRequestRow | undefined> {
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
 	const [row] = await db
 		.select()
 		.from(agentSessionRequests)
@@ -86,7 +81,6 @@ export async function getPreviousAgentSessionTurn(
 		kind?: AgentSessionEventKind;
 	},
 ): Promise<string | null> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	const [row] = await db
 		.select({
 			body: agentSessionEvents.body,
@@ -128,7 +122,6 @@ export async function listRecentAgentSessionTurns(
 		lessonReflection?: AgentSessionEventRow["lessonReflection"];
 	}>
 > {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	const rows = await db
 		.select({
 			id: agentSessionEvents.id,
@@ -175,35 +168,21 @@ export async function listRecentAgentSessionTurns(
  * Recover each row's original scope without borrowing a later prompt's goals.
  *
  * The prompt is the session's newest one at or before the request, the highest
- * `source_key` breaking a tie. Asked in one statement ("newest first by time
- * and key"), SQLite walked the owner's events of every session backwards from
- * the request and sorted them: 74k rows per call on 9 Nov 2026. The time is
- * found first, once per event status, because the per-session index
- * (`idx_agent_session_events_session_order`) holds the status before the
- * time; each seek stops at the first prompt it meets. The body is then read at
- * exactly that time. The index is named because, left to choose, SQLite takes
- * an owner-wide index on an unanalysed database.
+ * `source_key` breaking a tie. The time is found first, once per event status,
+ * because the per-session index (`idx_agent_session_events_session_order`)
+ * holds the status before the time; each seek stops at the first prompt it
+ * meets. The body is then read at exactly that time.
  */
 export async function getAgentSessionRequestPrompts(
 	db: DbQueryClient,
 	params: AgentSessionRequestOwner & { ids: readonly string[] },
 ): Promise<Array<{ id: string; message: string | null }>> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
-	const result: Array<{ id: string; message: string | null }> = [];
-	const earlier = sessionAlias(
-		db,
-		agentSessionEvents,
-		"request_prompt_time_event",
-	);
+	if (!params.ids.length) return [];
+	const earlier = alias(agentSessionEvents, "request_prompt_time_event");
 	const newestPromptAt = (status: AgentSessionEventStatus) =>
 		sql`coalesce((${db
 			.select({ sourceAt: sql<string>`${earlier.sourceAt}` })
-			.from(
-				coreStore(db) === "postgres"
-					? earlier
-					: sql`${agentSessionEvents} "request_prompt_time_event" INDEXED BY idx_agent_session_events_session_order`,
-			)
+			.from(earlier)
 			.where(
 				and(
 					eq(earlier.organizationId, agentSessionRequests.organizationId),
@@ -217,70 +196,45 @@ export async function getAgentSessionRequestPrompts(
 			)
 			.orderBy(desc(earlier.sourceAt))
 			.limit(1)}), '')`;
-	for (const ids of chunkForBoundParams(
-		[...new Set(params.ids)],
-		coreStore(db) === "postgres" ? Math.max(1, params.ids.length) : 50,
-	)) {
-		result.push(
-			...(await db
+	const result = await db
+		.select({
+			id: sql<string>`${agentSessionRequests.id}`.as("request_id"),
+			message: sql<string | null>`(${db
 				.select({
-					id: sql<string>`${agentSessionRequests.id}`.as("request_id"),
-					message: sql<string | null>`(${db
-						.select({
-							body:
-								coreStore(db) === "postgres"
-									? sql<string>`json_build_object('body', ${agentSessionEvents.body}, 'bodyR2Key', ${agentSessionEvents.bodyR2Key})::text`
-									: sql<string>`json_object('body', ${agentSessionEvents.body}, 'bodyR2Key', ${agentSessionEvents.bodyR2Key})`,
-						})
-						.from(
-							coreStore(db) === "postgres"
-								? agentSessionEvents
-								: sql`${agentSessionEvents} INDEXED BY idx_agent_session_events_session_order`,
-						)
-						.where(
-							and(
-								eq(
-									agentSessionEvents.organizationId,
-									agentSessionRequests.organizationId,
-								),
-								eq(agentSessionEvents.userId, agentSessionRequests.userId),
-								eq(agentSessionEvents.harness, agentSessionRequests.harness),
-								eq(
-									agentSessionEvents.sessionKey,
-									agentSessionRequests.sessionKey,
-								),
-								inArray(agentSessionEvents.status, [
-									...AGENT_SESSION_EVENT_STATUS_VALUES,
-								]),
-								eq(agentSessionEvents.kind, "prompt"),
-								// An empty string matches no event: `source_at` is never empty.
-								sql`${agentSessionEvents.sourceAt} = ${coreStore(db) === "postgres" ? sql`greatest` : sql`max`}(${sql.join(
-									AGENT_SESSION_EVENT_STATUS_VALUES.map(newestPromptAt),
-									sql`, `,
-								)})`,
-							),
-						)
-						.orderBy(desc(agentSessionEvents.sourceKey))
-						.limit(1)})`.as("message"),
+					body: sql<string>`json_build_object('body', ${agentSessionEvents.body}, 'bodyR2Key', ${agentSessionEvents.bodyR2Key})::text`,
 				})
-				// By id: with enough ids SQLite otherwise reads every request of
-				// the owner through an owner index.
-				.from(
-					coreStore(db) === "postgres"
-						? agentSessionRequests
-						: sql`${agentSessionRequests} INDEXED BY sqlite_autoindex_agent_session_requests_1`,
-				)
+				.from(agentSessionEvents)
 				.where(
 					and(
-						eq(agentSessionRequests.organizationId, params.organizationId),
-						eq(agentSessionRequests.userId, params.userId),
-						coreStore(db) === "postgres"
-							? anyIds(db, agentSessionRequests.id, ids)
-							: inArray(agentSessionRequests.id, ids),
+						eq(
+							agentSessionEvents.organizationId,
+							agentSessionRequests.organizationId,
+						),
+						eq(agentSessionEvents.userId, agentSessionRequests.userId),
+						eq(agentSessionEvents.harness, agentSessionRequests.harness),
+						eq(agentSessionEvents.sessionKey, agentSessionRequests.sessionKey),
+						inArray(agentSessionEvents.status, [
+							...AGENT_SESSION_EVENT_STATUS_VALUES,
+						]),
+						eq(agentSessionEvents.kind, "prompt"),
+						// An empty string matches no event: `source_at` is never empty.
+						sql`${agentSessionEvents.sourceAt} = greatest(${sql.join(
+							AGENT_SESSION_EVENT_STATUS_VALUES.map(newestPromptAt),
+							sql`, `,
+						)})`,
 					),
-				)),
+				)
+				.orderBy(desc(agentSessionEvents.sourceKey))
+				.limit(1)})`.as("message"),
+		})
+		.from(agentSessionRequests)
+		.where(
+			and(
+				eq(agentSessionRequests.organizationId, params.organizationId),
+				eq(agentSessionRequests.userId, params.userId),
+				anyIds(agentSessionRequests.id, params.ids),
+			),
 		);
-	}
 	return Promise.all(
 		result.map(async (row) => {
 			if (row.message === null) return row;
@@ -308,7 +262,6 @@ export async function updateAgentSessionRequests(
 		now: string;
 	},
 ): Promise<void> {
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
 	if (!params.updates.length) return;
 	const statements = params.updates.map((update) =>
 		db
@@ -336,7 +289,7 @@ export async function updateAgentSessionRequests(
 					eq(agentSessionRequests.organizationId, params.organizationId),
 					eq(agentSessionRequests.userId, params.userId),
 					eq(agentSessionRequests.id, update.id),
-					sql`NOT EXISTS (SELECT 1 FROM work_interactions i WHERE i.org_id=${agentSessionRequests.organizationId} AND i.target_type='user' AND i.target_id=${agentSessionRequests.userId} AND i.status='open' AND (${jsonRead(db, sql`i.metadata`, ["laneHandoff", "requestId"])}=${agentSessionRequests.id} OR ${agentSessionRequests.evidence}='/work/interactions/' || i.id))`,
+					sql`NOT EXISTS (SELECT 1 FROM work_interactions i WHERE i.org_id=${agentSessionRequests.organizationId} AND i.target_type='user' AND i.target_id=${agentSessionRequests.userId} AND i.status='open' AND (${jsonRead(sql`i.metadata`, ["laneHandoff", "requestId"])}=${agentSessionRequests.id} OR ${agentSessionRequests.evidence}='/work/interactions/' || i.id))`,
 				),
 			),
 	);
@@ -345,7 +298,7 @@ export async function updateAgentSessionRequests(
 }
 
 function timelineFields(
-	events: typeof d1AgentSessionEvents | typeof archivedAgentSessionEvents,
+	events: typeof agentSessionEvents | typeof archivedAgentSessionEvents,
 ) {
 	return {
 		id: events.id,
@@ -381,16 +334,15 @@ export async function copyCompletedAgentSessionEvents(
 		afterSequence?: number;
 	},
 ) {
-	const sessions = coreTable(core, d1WorkAgentSessions);
 	const [session] = await core
-		.select({ state: sessions.state })
-		.from(sessions)
+		.select({ state: workAgentSessions.state })
+		.from(workAgentSessions)
 		.where(
 			and(
-				eq(sessions.organizationId, scope.organizationId),
-				eq(sessions.userId, scope.userId),
-				eq(sessions.harness, scope.harness),
-				eq(sessions.sessionKey, scope.sessionKey),
+				eq(workAgentSessions.organizationId, scope.organizationId),
+				eq(workAgentSessions.userId, scope.userId),
+				eq(workAgentSessions.harness, scope.harness),
+				eq(workAgentSessions.sessionKey, scope.sessionKey),
 			),
 		)
 		.limit(1);
@@ -398,25 +350,24 @@ export async function copyCompletedAgentSessionEvents(
 	if (session.state !== "ended")
 		throw new AgentSessionArchiveScopeError("not_ended");
 
-	const events = coreTable(core, d1AgentSessionEvents);
-	const sequence = insertionSequence(core, events);
+	const sequence = insertionSequence(agentSessionEvents);
 	const rows = await core
 		.select({
-			...timelineFields(events),
-			organizationId: events.organizationId,
-			userId: events.userId,
+			...timelineFields(agentSessionEvents),
+			organizationId: agentSessionEvents.organizationId,
+			userId: agentSessionEvents.userId,
 			sequence,
 		})
-		.from(events)
+		.from(agentSessionEvents)
 		.where(
 			and(
-				eq(events.organizationId, scope.organizationId),
-				eq(events.userId, scope.userId),
-				eq(events.harness, scope.harness),
-				eq(events.sessionKey, scope.sessionKey),
-				eq(events.status, "processed"),
-				lt(events.processedAt, scope.before),
-				lt(events.sourceAt, scope.before),
+				eq(agentSessionEvents.organizationId, scope.organizationId),
+				eq(agentSessionEvents.userId, scope.userId),
+				eq(agentSessionEvents.harness, scope.harness),
+				eq(agentSessionEvents.sessionKey, scope.sessionKey),
+				eq(agentSessionEvents.status, "processed"),
+				lt(agentSessionEvents.processedAt, scope.before),
+				lt(agentSessionEvents.sourceAt, scope.before),
 				gt(sequence, scope.afterSequence ?? 0),
 			),
 		)
@@ -470,7 +421,7 @@ export type AgentSessionActivityScope =
 			}>;
 	  });
 
-/** Three bound parameters per session keep each activity read under D1's 100. */
+/** Keeps a session-scoped activity read to a bounded number of index ranges. */
 function assertSessionScopeBound(sessions: readonly unknown[]) {
 	if (sessions.length > WORK_ITEM_LINKED_SESSION_LIMIT)
 		throw new Error(
@@ -479,7 +430,7 @@ function assertSessionScopeBound(sessions: readonly unknown[]) {
 }
 
 function activityScopeWhere(
-	events: typeof d1AgentSessionEvents | typeof archivedAgentSessionEvents,
+	events: typeof agentSessionEvents | typeof archivedAgentSessionEvents,
 	scope: AgentSessionActivityScope,
 ) {
 	if (!("sessions" in scope))
@@ -517,7 +468,7 @@ export async function listAgentSessionActivity(
 	const limit = Math.min(100, Math.max(1, input.limit ?? 50));
 	const read = (
 		store: DbQueryClient,
-		events: typeof d1AgentSessionEvents | typeof archivedAgentSessionEvents,
+		events: typeof agentSessionEvents | typeof archivedAgentSessionEvents,
 		sequence: SQLWrapper,
 	) =>
 		store
@@ -542,11 +493,10 @@ export async function listAgentSessionActivity(
 			)
 			.orderBy(desc(events.sourceAt), desc(events.id))
 			.limit(limit + 1);
-	const events = coreTable(db, d1AgentSessionEvents);
 	const archive = archivedAgentSessionEvents;
 	const partitions = getLogStores(db)?.partitions ?? [];
 	const [main, ...archived] = await Promise.all([
-		read(db, events, insertionSequence(db, events)),
+		read(db, agentSessionEvents, insertionSequence(agentSessionEvents)),
 		...partitions.map(({ db: logs }) => read(logs, archive, archive.sequence)),
 	]);
 	const data = archived.length
@@ -590,24 +540,23 @@ export async function listAgentSessionActivityCoverage(
 		snapshotId: number;
 	},
 ) {
-	const events = coreTable(db, d1AgentSessionEvents);
-	const sourceDay = sql<string>`substr(${events.sourceAt}, 1, 10)`;
+	const sourceDay = sql<string>`substr(${agentSessionEvents.sourceAt}, 1, 10)`;
 	return db
 		.select({
 			date: sourceDay.as("source_day"),
 			eventCount: sql<number>`count(*)`.mapWith(Number).as("event_count"),
 			activityDigestCount:
-				sql<number>`sum(case when ${events.hasActivity} = ${booleanValue(db, true)} then 1 else 0 end)`
+				sql<number>`sum(case when ${agentSessionEvents.hasActivity} = ${booleanValue(true)} then 1 else 0 end)`
 					.mapWith(Number)
 					.as("activity_digest_count"),
 		})
-		.from(events)
+		.from(agentSessionEvents)
 		.where(
 			and(
-				activityScopeWhere(events, input),
-				gt(events.sourceAt, input.since),
-				lte(events.sourceAt, input.until),
-				lte(insertionSequence(db, events), input.snapshotId),
+				activityScopeWhere(agentSessionEvents, input),
+				gt(agentSessionEvents.sourceAt, input.since),
+				lte(agentSessionEvents.sourceAt, input.until),
+				lte(insertionSequence(agentSessionEvents), input.snapshotId),
 			),
 		)
 		.groupBy(sourceDay)
@@ -619,27 +568,26 @@ export async function getAgentSessionActivitySnapshot(
 	db: DbQueryClient,
 	scope: AgentSessionActivityScope,
 ) {
-	const events = coreTable(db, d1AgentSessionEvents);
 	// A watermark over the listed sessions' owners is still exact for them, and
 	// each owner's max comes from an index, not an organization scan.
-	let where = activityScopeWhere(events, scope);
+	let where = activityScopeWhere(agentSessionEvents, scope);
 	if ("sessions" in scope && scope.sessions.length) {
 		assertSessionScopeBound(scope.sessions);
 		const userIds = [...new Set(scope.sessions.map(({ userId }) => userId))];
 		where = and(
-			eq(events.organizationId, scope.organizationId),
+			eq(agentSessionEvents.organizationId, scope.organizationId),
 			// bound-params: at most WORK_ITEM_LINKED_SESSION_LIMIT (25), checked above.
-			inArray(events.userId, userIds),
+			inArray(agentSessionEvents.userId, userIds),
 		);
 	}
 	const [row] = await db
 		.select({
 			snapshotId:
-				sql<number>`coalesce(max(${insertionSequence(db, events)}), 0)`.mapWith(
+				sql<number>`coalesce(max(${insertionSequence(agentSessionEvents)}), 0)`.mapWith(
 					Number,
 				),
 		})
-		.from(events)
+		.from(agentSessionEvents)
 		.where(where);
 	return row?.snapshotId ?? 0;
 }

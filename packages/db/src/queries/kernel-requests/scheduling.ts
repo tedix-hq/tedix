@@ -1,10 +1,12 @@
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import { pgTextArray } from "../../core-store/pg-sql";
-import { kernelRequests, kernelRuntimeRuns } from "../../schema-pg/core";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+import {
+	kernelRequests,
+	kernelRuntimeRuns,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
 import { prefixedColumns } from "../../utils/select";
 import { scoped } from "./request-guards";
 import type { RearmKernelRequestParams } from "./transition-types";
@@ -43,8 +45,6 @@ export async function listDueKernelRequestsWithHomeRuns(
 	db: DbQueryClient,
 	p: { organizationId: string; now: string; limit: number },
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
 	const work = prefixedColumns(workItems, "home_work");
 	const attempt = prefixedColumns(workAttempts, "home_attempt");
 	const rows = await db

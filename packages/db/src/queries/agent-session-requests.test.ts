@@ -1,16 +1,9 @@
 import { readFileSync } from "node:fs";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
-import {
-	agentSessionRequests,
-	agentSessionEvents,
-} from "../schema/agent-session-requests";
-import { createD1Facade } from "../test/d1-facade";
+import type { DbQueryClient } from "../query-client";
 import { createMemoryEventBodies } from "../test/memory-event-bodies";
 import {
 	listAgentSessionRequests,
@@ -44,6 +37,7 @@ import {
 	hasAgentSessionLessonCoverage,
 	recordAgentSessionLessonCoverage,
 } from "./agent-session-reflections";
+import { agentSessionEvents, agentSessionRequests } from "../schema-pg/core";
 
 const ORG = "org-example";
 const eventBodies = createMemoryEventBodies();
@@ -176,16 +170,16 @@ function setEvents(
 	values: Partial<typeof agentSessionEvents.$inferInsert>,
 ) {
 	return db
-		.update(coreTable(db, agentSessionEvents))
+		.update(agentSessionEvents)
 		.set(values)
-		.where(eq(coreTable(db, agentSessionEvents).sourceKey, sourceKey));
+		.where(eq(agentSessionEvents.sourceKey, sourceKey));
 }
 
 describe("agent session request ledger", () => {
 	it("isolates lesson receipts by organization, owner, harness, session, event and input", async () => {
 		const db = await fixture();
 		await addEvents(db, [{ sourceKey: "event-1" }]);
-		const [event] = await db.select().from(coreTable(db, agentSessionEvents));
+		const [event] = await db.select().from(agentSessionEvents);
 		const scope = {
 			...owner,
 			...session,
@@ -281,9 +275,9 @@ describe("agent session request ledger", () => {
 		const db = await fixture();
 		const [, second] = await record(db);
 		await db
-			.update(coreTable(db, agentSessionRequests))
+			.update(agentSessionRequests)
 			.set({ projectId: "project-docs" })
-			.where(eq(coreTable(db, agentSessionRequests).id, second!.id));
+			.where(eq(agentSessionRequests.id, second!.id));
 		const projects = (userId: string) =>
 			listAgentSessionRequestProjects(db, {
 				organizationId: ORG,
@@ -399,7 +393,7 @@ it("retries only the owner's exact failed events and preserves their source", as
 			sourceKeys: ["failed", "done", "pending"],
 		}),
 	).toBe(1);
-	const all = await db.select().from(coreTable(db, agentSessionEvents));
+	const all = await db.select().from(agentSessionEvents);
 	const own = (r: (typeof all)[number]) =>
 		r.organizationId === ORG && r.userId === USER;
 	const retried = all.find((r) => own(r) && r.sourceKey === "failed")!;
@@ -455,7 +449,7 @@ it("recovers original prompts without later goals or another owner's events", as
 		{ sourceKey: "later", kind: "prompt", sourceAt: T1 },
 	]);
 	await addOutOfScopeEvents(db, "prompt", T0);
-	// Cross D1's insert and prompt lookup limits.
+	// A large batch, written and looked up in one call each.
 	const requests = Array.from({ length: 55 }, (_, i) => ({
 		kind: "request" as const,
 		text: `Review item ${i}`,
@@ -475,115 +469,104 @@ it("recovers original prompts without later goals or another owner's events", as
 	);
 });
 
-for (const store of ["d1", "postgres"] as const)
-	it(`scopes and paginates ${store} activity across late backfills with daily coverage`, async () => {
-		let db: Db;
-		if (store === "d1") {
-			db = createDbQueryClient(createD1Facade(createMigratedSqlite()));
-		} else {
-			const fixture = await createMigratedPostgres();
-			db = fixture.db;
-			onTestFinished(fixture.close);
-		}
-		await db
-			.insert(coreTable(db, organizations))
-			.values([ORG, "other-org"].map((id) => ({ id, name: id, slug: id })));
-		const events = coreTable(db, agentSessionEvents);
-		const reader = { ...owner, eventBodies };
-		const snapshot = () => getAgentSessionActivitySnapshot(db, reader);
-		const dayStart = "2026-10-06T00:00:00.000Z";
-		const dayEnd = "2026-10-07T00:00:00.000Z";
-		const activity = (
-			options: Partial<Parameters<typeof listAgentSessionActivity>[1]> & {
-				snapshotId: number;
-			},
-		) =>
-			listAgentSessionActivity(db, {
-				...reader,
-				since: dayStart,
-				until: T1,
-				...options,
-			});
-		const coverage = (snapshotId: number) =>
-			listAgentSessionActivityCoverage(db, {
-				...reader,
-				since: dayStart,
-				until: dayEnd,
-				snapshotId,
-			});
-		await addEvents(db, [
-			{ sourceKey: "old" },
-			{ sourceKey: "own", sourceAt: T1 },
-			{ sourceKey: "own-same-time", sourceAt: T1, activity: "second digest" },
-		]);
-		await addEvents(db, [{ sourceKey: "other-user", sourceAt: T1 }], {
-			userId: OTHER_USER,
+it("scopes and paginates activity across late backfills with daily coverage", async () => {
+	const db = await fixture();
+	const events = agentSessionEvents;
+	const reader = { ...owner, eventBodies };
+	const snapshot = () => getAgentSessionActivitySnapshot(db, reader);
+	const dayStart = "2026-10-06T00:00:00.000Z";
+	const dayEnd = "2026-10-07T00:00:00.000Z";
+	const activity = (
+		options: Partial<Parameters<typeof listAgentSessionActivity>[1]> & {
+			snapshotId: number;
+		},
+	) =>
+		listAgentSessionActivity(db, {
+			...reader,
+			since: dayStart,
+			until: T1,
+			...options,
 		});
-		await addEvents(db, [{ sourceKey: "other-org", sourceAt: T1 }], {
-			organizationId: "other-org",
-		});
-		const snapshotId = await snapshot();
-		const first = await activity({ snapshotId, limit: 1 });
-		expect(first.data).toHaveLength(1);
-		expect(first.data[0]).not.toHaveProperty("userId");
-		await addEvents(
-			db,
-			[{ sourceKey: "late-backfill", sourceAt: "2026-10-06T10:04:30Z" }],
-			{
-				now: "2026-10-06T10:10:00Z",
-			},
-		);
-		const second = await activity({
+	const coverage = (snapshotId: number) =>
+		listAgentSessionActivityCoverage(db, {
+			...reader,
+			since: dayStart,
+			until: dayEnd,
 			snapshotId,
-			cursor: first.nextCursor!,
-			limit: 2,
 		});
-		expect(
-			[...first.data, ...second.data].map((row) => row.body).sort(),
-		).toEqual(["old", "own", "own-same-time"]);
-		expect(second.nextCursor).toBeNull();
-		await db
-			.update(events)
-			.set({ activity: null, status: "processed" })
-			.where(eq(events.sourceKey, "own-same-time"));
-		const freshSnapshotId = await snapshot();
-		expect(
-			await activity({ snapshotId: freshSnapshotId, limit: 10 }),
-		).toMatchObject({
-			data: expect.arrayContaining([
-				expect.objectContaining({
-					body: "late-backfill",
-					sourceAt: "2026-10-06T10:04:30.000Z",
-				}),
-			]),
-		});
-		expect(await coverage(snapshotId)).toEqual([
-			{ date: "2026-10-06", eventCount: 3, activityDigestCount: 1 },
-		]);
-		expect(await coverage(freshSnapshotId)).toEqual([
-			{ date: "2026-10-06", eventCount: 4, activityDigestCount: 1 },
-		]);
-		await expect(
-			db
-				.update(events)
-				.set({ sequence: sql`${events.sequence} + 100` })
-				.where(eq(events.sourceKey, "late-backfill")),
-		).rejects.toThrow();
-		await db.delete(events).where(eq(events.sourceKey, "late-backfill"));
-		await addEvents(db, [{ sourceKey: "after-deletion" }]);
-		expect(
-			(await activity({ snapshotId: freshSnapshotId })).data
-				.map((row) => row.body)
-				.sort(),
-		).toEqual(["old", "own", "own-same-time"]);
-		expect(
-			await activity({
-				snapshotId,
-				since: T1,
-				until: dayEnd,
-			}),
-		).toEqual({ data: [], nextCursor: null });
+	await addEvents(db, [
+		{ sourceKey: "old" },
+		{ sourceKey: "own", sourceAt: T1 },
+		{ sourceKey: "own-same-time", sourceAt: T1, activity: "second digest" },
+	]);
+	await addEvents(db, [{ sourceKey: "other-user", sourceAt: T1 }], {
+		userId: OTHER_USER,
 	});
+	await addEvents(db, [{ sourceKey: "other-org", sourceAt: T1 }], {
+		organizationId: "other-org",
+	});
+	const snapshotId = await snapshot();
+	const first = await activity({ snapshotId, limit: 1 });
+	expect(first.data).toHaveLength(1);
+	expect(first.data[0]).not.toHaveProperty("userId");
+	await addEvents(
+		db,
+		[{ sourceKey: "late-backfill", sourceAt: "2026-10-06T10:04:30Z" }],
+		{
+			now: "2026-10-06T10:10:00Z",
+		},
+	);
+	const second = await activity({
+		snapshotId,
+		cursor: first.nextCursor!,
+		limit: 2,
+	});
+	expect([...first.data, ...second.data].map((row) => row.body).sort()).toEqual(
+		["old", "own", "own-same-time"],
+	);
+	expect(second.nextCursor).toBeNull();
+	await db
+		.update(events)
+		.set({ activity: null, status: "processed" })
+		.where(eq(events.sourceKey, "own-same-time"));
+	const freshSnapshotId = await snapshot();
+	expect(
+		await activity({ snapshotId: freshSnapshotId, limit: 10 }),
+	).toMatchObject({
+		data: expect.arrayContaining([
+			expect.objectContaining({
+				body: "late-backfill",
+				sourceAt: "2026-10-06T10:04:30.000Z",
+			}),
+		]),
+	});
+	expect(await coverage(snapshotId)).toEqual([
+		{ date: "2026-10-06", eventCount: 3, activityDigestCount: 1 },
+	]);
+	expect(await coverage(freshSnapshotId)).toEqual([
+		{ date: "2026-10-06", eventCount: 4, activityDigestCount: 1 },
+	]);
+	await expect(
+		db
+			.update(events)
+			.set({ sequence: sql`${events.sequence} + 100` })
+			.where(eq(events.sourceKey, "late-backfill")),
+	).rejects.toThrow();
+	await db.delete(events).where(eq(events.sourceKey, "late-backfill"));
+	await addEvents(db, [{ sourceKey: "after-deletion" }]);
+	expect(
+		(await activity({ snapshotId: freshSnapshotId })).data
+			.map((row) => row.body)
+			.sort(),
+	).toEqual(["old", "own", "own-same-time"]);
+	expect(
+		await activity({
+			snapshotId,
+			since: T1,
+			until: dayEnd,
+		}),
+	).toEqual({ data: [], nextCursor: null });
+});
 
 it("rebuilds only the failed owner session and leaves both tables intact if the batch is refused", async () => {
 	const db = await fixture();
@@ -607,15 +590,12 @@ it("rebuilds only the failed owner session and leaves both tables intact if the 
 	for (const [sourceKey, scope] of Object.entries(otherScopes))
 		await record(db, { ...scope, sourceKey });
 	const readEvents = () =>
-		db
-			.select()
-			.from(coreTable(db, agentSessionEvents))
-			.orderBy(coreTable(db, agentSessionEvents).sourceKey);
+		db.select().from(agentSessionEvents).orderBy(agentSessionEvents.sourceKey);
 	const readRequests = () =>
 		db
 			.select()
-			.from(coreTable(db, agentSessionRequests))
-			.orderBy(coreTable(db, agentSessionRequests).sourceKey);
+			.from(agentSessionRequests)
+			.orderBy(agentSessionRequests.sourceKey);
 	const beforeRequests = await readRequests();
 	const options = {
 		...owner,
@@ -675,8 +655,8 @@ it("unblocks a session only after bounded retries, retaining the failed event", 
 	]);
 	const [first, second] = await db
 		.select()
-		.from(coreTable(db, agentSessionEvents))
-		.orderBy(coreTable(db, agentSessionEvents).sourceAt);
+		.from(agentSessionEvents)
+		.orderBy(agentSessionEvents.sourceAt);
 	const claim = (id: string) =>
 		claimAgentSessionEvent(db, { ...owner, id, now: T1 });
 	const owners = (now = T1) => listPendingAgentSessionEventOwners(db, now);
@@ -719,8 +699,8 @@ it("unblocks a session only after bounded retries, retaining the failed event", 
 	expect(
 		await db
 			.select()
-			.from(coreTable(db, agentSessionEvents))
-			.orderBy(coreTable(db, agentSessionEvents).sourceAt),
+			.from(agentSessionEvents)
+			.orderBy(agentSessionEvents.sourceAt),
 	).toEqual([
 		terminal,
 		{ ...second, status: "processed", attempts: 1, processedAt: T1 },
@@ -747,8 +727,8 @@ it("seeks past terminal failures but not pending retries or fresh leases in deep
 	});
 	const [leased] = await db
 		.select()
-		.from(coreTable(db, agentSessionEvents))
-		.where(eq(coreTable(db, agentSessionEvents).sourceKey, "leased-0"));
+		.from(agentSessionEvents)
+		.where(eq(agentSessionEvents.sourceKey, "leased-0"));
 	await setEvents(db, "failed-0", { status: "failed", attempts: 3 });
 	expect(
 		await claimAgentSessionEvent(db, { ...owner, id: leased!.id, now: T1 }),
@@ -782,38 +762,6 @@ it("recovers distinct owners across organizations while excluding fresh leases a
 		{ organizationId: "org-a", userId: "user-a" },
 		{ organizationId: "org-b", userId: "user-b" },
 	]);
-});
-
-it("bounds recursive seeks by owner and session and predecessor reads by source time", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const queries: string[] = [];
-	const db = createDbQueryClient(
-		createD1Facade(sqlite, {
-			onPrepare: (query) => {
-				queries.push(query);
-			},
-		}),
-	);
-	await addEvents(db, [{ sourceKey: "head" }]);
-	queries.length = 0;
-	const [head] = await pending(db);
-	await claimAgentSessionEvent(db, { ...owner, id: head!.id, now: T1 });
-	await listPendingAgentSessionEventOwners(db, T1);
-	const plan = (query: string) =>
-		sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(...Array.from(query.matchAll(/\?/g), () => ""))
-			.map((row) => String(row.detail))
-			.join("\n");
-	const predecessor =
-		"earlier_session_event USING COVERING INDEX idx_agent_session_events_pending_heads (organization_id=? AND user_id=? AND status=? AND harness=? AND session_key=? AND source_at<?)";
-	const listing = plan(queries[0]!);
-	expect(listing).toContain(
-		"idx_agent_session_events_pending_heads (organization_id=? AND user_id=? AND status=? AND harness=? AND session_key>?",
-	);
-	expect(listing).toContain(predecessor);
-	expect(plan(queries[1]!)).toContain(predecessor);
-	expect(plan(queries[2]!)).toContain("organization_id=? AND user_id>?");
 });
 
 it("preserves sparse D1 insertion watermarks during the sequence migration", () => {

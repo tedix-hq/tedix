@@ -1,19 +1,20 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { kernelConversations } from "../schema/kernel-conversations";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { kernelRequests } from "../schema/kernel-requests";
 import type { PersonalHomeOwner } from "./durable-sqlite/personal-home-rpc";
+import {
+	kernelConversations,
+	kernelRequests,
+	kernelRuntimeRuns,
+} from "../schema-pg/core";
 
 /** Only live, no-workspace conversations tied to one personal Home owner are in the pilot. */
 export async function findPersonalHomeOwner(
 	db: DbQueryClient,
 	input: { organizationId: string; conversationId: string },
 ): Promise<PersonalHomeOwner | undefined> {
-	const requests = coreTable(db, kernelRequests);
-	const conversations = coreTable(db, kernelConversations);
-	const runs = coreTable(db, kernelRuntimeRuns);
+	const requests = kernelRequests;
+	const conversations = kernelConversations;
+	const runs = kernelRuntimeRuns;
 	const owners = await db
 		.selectDistinct({ userId: requests.ownerUserId })
 		.from(conversations)
