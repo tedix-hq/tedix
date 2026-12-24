@@ -18,9 +18,10 @@ import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
+import { getLogStores } from "../log-stores";
 import {
 	mergeLogStoreRows,
-	readLogStores,
+	overlappingLogPartitions,
 	type ReadLogStoresOptions,
 } from "../utils/log-store";
 import {
@@ -148,22 +149,37 @@ async function selectProviderExecutionsByIds<T extends { id: string }>(
 ): Promise<T[]> {
 	if (!ids.length) return [];
 	const uniqueIds = [...new Set(ids)];
-	async function read(store: DbQueryClient): Promise<T[]> {
+	async function read(store: DbQueryClient, wanted: string[]): Promise<T[]> {
 		const table = coreTable(store, schemaProviderExecutionAttempts);
 		if (coreStore(store) === "postgres") {
-			return select(store, table, anyIds(store, table.id, uniqueIds));
+			return select(store, table, anyIds(store, table.id, wanted));
 		}
 		// Use primary-key IN lookups and keep each statement within D1's bind limit.
 		const lookups = batchNonEmpty(
-			chunkForBoundParams(uniqueIds, 100).map((chunk) =>
+			chunkForBoundParams(wanted, 100).map((chunk) =>
 				select(store, table, inArray(table.id, chunk)),
 			),
 		);
 		if (lookups.length === 1) return lookups[0];
 		return (await store.batch(lookups)).flat();
 	}
-	const pages = await readLogStores(db, read, options);
-	return pages ? mergeLogStoreRows(pages) : read(db);
+	const stores = getLogStores(db);
+	const rows = await read(stores?.main ?? db, uniqueIds);
+	if (!stores) return rows;
+	// The main copy wins, so only ids it lacks can need a logs partition. Waking
+	// an idle partition takes seconds. Main first also cannot miss a moving row:
+	// it is copied to logs before it leaves main.
+	const found = new Set(rows.map((row) => row.id));
+	const missing = uniqueIds.filter((id) => !found.has(id));
+	if (!missing.length) return rows;
+	const partitions = await overlappingLogPartitions(
+		stores.partitions,
+		options ?? {},
+	);
+	const pages = await Promise.all(
+		partitions.map((partition) => read(partition, missing)),
+	);
+	return mergeLogStoreRows([rows, ...pages]);
 }
 
 /** Private typed preparation; never serialized or supplied as arbitrary request SQL. */

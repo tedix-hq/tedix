@@ -147,21 +147,36 @@ describe("immutable provider execution admission", () => {
 			createDbClient(overlappingBinding),
 			receipt({ id: "sealed" }),
 		);
+		const logStatements: string[] = [];
+		const onPrepare = (query: string) => logStatements.push(query);
 		configureLogStore(mainDb, {
-			LOGS_DB: writerBinding,
-			LOGS_DB_1: overlappingBinding,
-			LOGS_DB_2: createD1Facade(old),
+			LOGS_DB: createD1Facade(writer, { onPrepare }),
+			LOGS_DB_1: createD1Facade(overlapping, { onPrepare }),
+			LOGS_DB_2: createD1Facade(old, { onPrepare }),
 		});
+		await buildProviderExecutionInsertStatement(
+			createDbClient(createD1Facade(main)),
+			receipt({ id: "main", idempotencyKey: "main" }),
+		);
+
+		// Waking an idle partition costs seconds: none is read when main has all.
+		await expect(
+			getGatewayCostExecutionsByIds(mainDb, ["main"], {
+				from: now,
+				to: now,
+			}),
+		).resolves.toMatchObject([{ id: "main" }]);
+		expect(logStatements).toEqual([]);
 
 		const rows = await getGatewayCostExecutionsByIds(
 			mainDb,
-			["writer", "sealed", "sealed"],
+			["writer", "main", "sealed", "sealed"],
 			{ from: now, to: "2026-09-20T07:10:00Z" },
 		);
-		expect(rows.map((row) => row.id)).toEqual(["writer", "sealed"]);
-		expect(rows[1]).toMatchObject({ authorizedAt: now, policy: null });
-		expect(rows[1]).not.toHaveProperty("origin");
-		expect(rows[1]).not.toHaveProperty("idempotencyKey");
+		expect(rows.map((row) => row.id)).toEqual(["main", "writer", "sealed"]);
+		expect(rows[2]).toMatchObject({ authorizedAt: now, policy: null });
+		expect(rows[2]).not.toHaveProperty("origin");
+		expect(rows[2]).not.toHaveProperty("idempotencyKey");
 	});
 
 	function gatewayCostReceipts(fixedId: string, autoId: string) {
