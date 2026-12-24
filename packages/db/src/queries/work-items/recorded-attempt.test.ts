@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { workAttempts } from "../../schema/work-attempts";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getAuthoritativeWorkItemAttempt } from "./attempt-authority";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
+import { workAttempts } from "../../schema-pg/core";
 
 describe("historical Attempt reads", () => {
 	it("reads a settled external Attempt without conferring live authority and keeps tenant and Work fences", async ({
@@ -18,7 +17,7 @@ describe("historical Attempt reads", () => {
 			INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision)
 			VALUES('work','org','Work','2026-01-01T00:00:00.000Z','test');
 		`);
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id: "attempt",
 			orgId: "org",
 			workItemId: "work",

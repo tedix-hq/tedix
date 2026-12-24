@@ -1,9 +1,8 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { workItems } from "../../schema/work-items";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { acceptWorkItem } from "./work-item-accept";
 import { updateWorkItemSpecification } from "./work-item-specification";
+import { workItems } from "../../schema-pg/core";
 
 const owner = {
 	orgId: "org",
@@ -29,7 +28,7 @@ async function fixture() {
 		INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project','org','P','Default','2026-10-18');
 	`);
 	const seed = (overrides: Partial<typeof workItems.$inferInsert> = {}) =>
-		db.insert(coreTable(db, workItems)).values({
+		db.insert(workItems).values({
 			id: owner.workItemId,
 			orgId: owner.orgId,
 			title: "Fictional guide",

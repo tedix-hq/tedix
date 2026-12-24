@@ -1,16 +1,17 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
-import { workInteractions } from "../../schema/work-interactions";
-import { externalAgentPrincipals } from "../../schema/external-agent-identity";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import { readLaneStates, recordStaleLanes } from "./lane-state";
 import { notifyStoppedLanes } from "./lane-stop-notices";
+import {
+	externalAgentPrincipals,
+	workAttempts,
+	workEvents,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
@@ -36,7 +37,7 @@ describe("lane lifecycle on postgres", () => {
 		await fixture.engine.exec("SET session_replication_role = replica");
 		db = fixture.db as unknown as DbQueryClient;
 		close = fixture.close;
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id: "item",
 			orgId: "org-example",
 			title: "Improve search",
@@ -48,7 +49,7 @@ describe("lane lifecycle on postgres", () => {
 			admissionSpecRevision: "test",
 			createdAt: start,
 		});
-		await db.insert(coreTable(db, externalAgentPrincipals)).values({
+		await db.insert(externalAgentPrincipals).values({
 			id: "agent",
 			organizationId: "org-example",
 			key: "agent",
@@ -58,7 +59,7 @@ describe("lane lifecycle on postgres", () => {
 			createdByType: "user",
 			createdById: "user-example",
 		});
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id: "attempt",
 			orgId: "org-example",
 			workItemId: "item",
@@ -87,21 +88,19 @@ describe("lane lifecycle on postgres", () => {
 		expect(await recordStaleLanes(db, stale)).toBe(0);
 
 		expect(await notifyStoppedLanes(db, stale)).toBe(1);
-		const interactions = coreTable(db, workInteractions);
 		const [card] = await db
 			.select({
-				targetId: interactions.targetId,
-				metadata: interactions.metadata,
+				targetId: workInteractions.targetId,
+				metadata: workInteractions.metadata,
 			})
-			.from(interactions);
+			.from(workInteractions);
 		expect(card).toMatchObject({
 			targetId: "agent",
 			metadata: { laneLifecycle: { state: "stale" } },
 		});
-		const items = coreTable(db, workItems);
 		const [item] = await db
-			.select({ dispatchState: items.dispatchState })
-			.from(items);
+			.select({ dispatchState: workItems.dispatchState })
+			.from(workItems);
 		expect(item?.dispatchState).toBe("ready");
 	});
 
@@ -111,7 +110,7 @@ describe("lane lifecycle on postgres", () => {
 				available: workAttemptLimitAvailable(db).as("available"),
 				wait: laneRetryBackoff(db, expiry).as("wait"),
 			})
-			.from(coreTable(db, workItems));
+			.from(workItems);
 		expect(Boolean(row?.available)).toBe(true);
 		expect(row?.wait).toContain("lease_expired");
 	});
@@ -139,7 +138,7 @@ describe("lane lifecycle on postgres", () => {
 		];
 		for (const attempt of candidates) {
 			const workItemId = `item-${attempt.id}`;
-			await db.insert(coreTable(db, workItems)).values({
+			await db.insert(workItems).values({
 				id: workItemId,
 				orgId,
 				title: attempt.id,
@@ -147,7 +146,7 @@ describe("lane lifecycle on postgres", () => {
 				admissionSpecRevision: "test",
 				createdAt: oldestHeartbeat,
 			});
-			await db.insert(coreTable(db, workAttempts)).values({
+			await db.insert(workAttempts).values({
 				...attempt,
 				workItemId,
 				executorSessionId:
@@ -158,14 +157,16 @@ describe("lane lifecycle on postgres", () => {
 		}
 
 		expect(await recordStaleLanes(db, start)).toBe(3);
-		const events = coreTable(db, workEvents);
 		const recorded = await db
-			.select({ attemptId: events.attemptId })
-			.from(events)
+			.select({ attemptId: workEvents.attemptId })
+			.from(workEvents)
 			.where(
-				and(eq(events.eventType, "lane.stale"), eq(events.occurredAt, start)),
+				and(
+					eq(workEvents.eventType, "lane.stale"),
+					eq(workEvents.occurredAt, start),
+				),
 			)
-			.orderBy(events.sequence);
+			.orderBy(workEvents.sequence);
 		expect(recorded.map(({ attemptId }) => attemptId)).toEqual([
 			"oldest",
 			"tie-a",

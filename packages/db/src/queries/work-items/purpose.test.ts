@@ -1,6 +1,4 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { workItems } from "../../schema/work-items";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	acceptanceRenewedPurposeExpiry,
@@ -11,6 +9,7 @@ import {
 	resolveWorkItemPurpose,
 	workItemPurposeFor,
 } from "./purpose";
+import { workItems } from "../../schema-pg/core";
 
 const NOW = "2026-08-20T12:00:00.000Z";
 const FUTURE = "2026-08-27T12:00:00.000Z";
@@ -83,10 +82,9 @@ describe("canonical Work Item purpose", () => {
 				('live-exception','org','Live','accepted',NULL,'hygiene','${FUTURE}','${NOW}','test'),
 				('lapsed-exception','org','Lapsed','accepted',NULL,'hygiene','${NOW}','${NOW}','test');
 		`);
-		const items = coreTable(db, workItems);
 		const admissible = await db
-			.select({ id: items.id })
-			.from(items)
+			.select({ id: workItems.id })
+			.from(workItems)
 			.where(activePurposeContext(NOW));
 		expect(admissible.map((row) => row.id).sort()).toEqual([
 			"live-exception",

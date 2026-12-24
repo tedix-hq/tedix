@@ -1,15 +1,14 @@
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listWorkActivity } from "./activity";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
-import { workEvents } from "../../schema/work-events";
 import {
 	readDelegationAutonomyLessons,
 	readDelegationFyi,
 	recordDelegationAutonomyFeedback,
 	recordDelegationFyi,
 } from "./delegation-autonomy";
+import { workEvents } from "../../schema-pg/core";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -122,7 +121,7 @@ describe("delegation FYI and correction lessons", () => {
 			["delegation.fyi", "system", "other"],
 		] as const) {
 			const id = crypto.randomUUID();
-			await db.insert(coreTable(db, workEvents)).values({
+			await db.insert(workEvents).values({
 				id,
 				orgId: "org",
 				workItemId: "research",

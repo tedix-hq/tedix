@@ -1,12 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { workInteractions } from "../../schema/work-interactions";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { chunkForBoundParams } from "../../utils/batch";
 import { acceptWorkItem } from "./work-item-accept";
@@ -21,6 +15,13 @@ import {
 	recordProposalHold,
 	reverseProposalVerdict,
 } from "./proposal-triage";
+import {
+	organizations,
+	workAttempts,
+	workEvents,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 
 const at = "2026-12-01T10:00:00.000Z";
 const later = "2026-12-01T11:00:00.000Z";
@@ -47,9 +48,9 @@ describe("proposal triage on Postgres", () => {
 		db = fixture.db;
 		close = fixture.close;
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org", name: "Example", slug: "example" });
-		await db.insert(coreTable(db, workItems)).values(
+		await db.insert(workItems).values(
 			["held", "ran"].map((id) => ({
 				id,
 				orgId: "org",
@@ -73,20 +74,25 @@ describe("proposal triage on Postgres", () => {
 		expect(
 			(await listUndeliveredProposalHolds(db, later)).map(({ id }) => id),
 		).toEqual(["held"]);
-		const orgs = coreTable(db, organizations);
 		for (const metadata of [
 			{ retiredAt: at },
 			{ cancelledAt: at },
 			{ workProposalTriage: { enabled: false } },
 		]) {
-			await db.update(orgs).set({ metadata }).where(eq(orgs.id, "org"));
+			await db
+				.update(organizations)
+				.set({ metadata })
+				.where(eq(organizations.id, "org"));
 			expect(
 				await listUndeliveredProposalHolds(db, later),
 				JSON.stringify(metadata),
 			).toEqual([]);
 		}
-		await db.update(orgs).set({ metadata: null }).where(eq(orgs.id, "org"));
-		await db.insert(coreTable(db, workInteractions)).values({
+		await db
+			.update(organizations)
+			.set({ metadata: null })
+			.where(eq(organizations.id, "org"));
+		await db.insert(workInteractions).values({
 			id: "digest",
 			orgId: "org",
 			workItemId: "held",
@@ -122,7 +128,7 @@ describe("proposal triage on Postgres", () => {
 			})),
 			10,
 		))
-			await db.insert(coreTable(db, workEvents)).values(chunk);
+			await db.insert(workEvents).values(chunk);
 		const accepted = await acceptWorkItem(db, {
 			orgId: "org",
 			workItemId: "held",
@@ -135,15 +141,14 @@ describe("proposal triage on Postgres", () => {
 			keepUnfiled: true,
 			applyHumanAcceptanceDefaults: true,
 		});
-		const cards = coreTable(db, workInteractions);
 		const [retired] = await db
 			.select()
-			.from(cards)
-			.where(eq(cards.id, "digest"));
+			.from(workInteractions)
+			.where(eq(workInteractions.id, "digest"));
 		expect(retired).toMatchObject({ status: "cancelled", version: 2 });
 		// Simulate delivery racing the acceptance decision, with the decided
 		// proposal listed after a still-proposed anchor.
-		await db.insert(cards).values({
+		await db.insert(workInteractions).values({
 			id: "late-digest",
 			orgId: "org",
 			workItemId: "ran",
@@ -161,8 +166,8 @@ describe("proposal triage on Postgres", () => {
 		await retireStaleProposalDigests(db, later);
 		const [late] = await db
 			.select()
-			.from(cards)
-			.where(eq(cards.id, "late-digest"));
+			.from(workInteractions)
+			.where(eq(workInteractions.id, "late-digest"));
 		expect(late).toMatchObject({
 			status: "cancelled",
 			version: 2,
@@ -190,10 +195,10 @@ describe("proposal triage on Postgres", () => {
 	it("lets the owner reverse an automatic acceptance once its Attempt ends", async () => {
 		const accept = verdict("22222222-2222-4222-8222-222222222222", "accept");
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ disposition: "accepted", acceptedAt: at, version: 3 })
-			.where(eq(coreTable(db, workItems).id, "ran"));
-		await db.insert(coreTable(db, workEvents)).values({
+			.where(eq(workItems.id, "ran"));
+		await db.insert(workEvents).values({
 			id: "accepted",
 			orgId: "org",
 			workItemId: "ran",
@@ -203,9 +208,8 @@ describe("proposal triage on Postgres", () => {
 			payload: { workItemVersion: 2, proposalVerdict: accept },
 			occurredAt: at,
 		});
-		const attempts = coreTable(db, workAttempts);
 		await skipAdmissionGuard();
-		await db.insert(attempts).values({
+		await db.insert(workAttempts).values({
 			id: "33333333-3333-4333-8333-333333333333",
 			orgId: "org",
 			workItemId: "ran",
@@ -231,23 +235,23 @@ describe("proposal triage on Postgres", () => {
 		});
 		await expect(reverse()).rejects.toMatchObject({ code: "NOT_READY" });
 		await db
-			.update(attempts)
+			.update(workAttempts)
 			.set({
 				runtimeState: "finished",
 				outcome: "succeeded",
 				finishedAt: later,
 				version: 2,
 			})
-			.where(eq(attempts.workItemId, "ran"));
+			.where(eq(workAttempts.workItemId, "ran"));
 		await expect(reverse()).resolves.toMatchObject({
 			disposition: "proposed",
 			version: 4,
 		});
 		expect(
 			await db
-				.select({ runtimeState: attempts.runtimeState })
-				.from(attempts)
-				.where(eq(attempts.workItemId, "ran")),
+				.select({ runtimeState: workAttempts.runtimeState })
+				.from(workAttempts)
+				.where(eq(workAttempts.workItemId, "ran")),
 		).toEqual([{ runtimeState: "finished" }]);
 		expect(await readProposalVerdictState(db, await ran())).toMatchObject({
 			status: "reversed",

@@ -1,6 +1,4 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { workItems } from "../../schema/work-items";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listWorkInteractionInbox } from "./interaction-inbox";
 import { grantLaneAttempt } from "./lane-attempt-grants";
@@ -8,6 +6,7 @@ import { recoverStuckLaneWork } from "./lane-recovery";
 import { CHECK_VERDICT_HOLD_REASON } from "./lane-verdict-hold-grants";
 import { readWorkItemReadiness } from "./readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
+import { workItems } from "../../schema-pg/core";
 
 const now = "2026-12-09T12:00:00.000Z";
 const old = "2026-12-01T12:00:00.000Z";
@@ -139,7 +138,7 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 
 it("recovers an already recorded Check grant only for the latest run of the held version", async () => {
 	const { engine, db, attempt, recover } = await fixture();
-	await db.update(coreTable(db, workItems)).set({
+	await db.update(workItems).set({
 		deadline: now,
 		dispatchState: "held",
 		metadata: {
@@ -169,9 +168,7 @@ it("recovers an already recorded Check grant only for the latest run of the held
 	expect((await recover()).laneCheckHoldsReleased).toBe(1);
 	expect((await recover()).laneCheckHoldsReleased).toBe(0);
 	expect(
-		await db
-			.select({ metadata: coreTable(db, workItems).metadata })
-			.from(coreTable(db, workItems)),
+		await db.select({ metadata: workItems.metadata }).from(workItems),
 	).toEqual([{ metadata: { reviewStep: "check", laneDispatch: {} } }]);
 });
 
@@ -186,7 +183,7 @@ it.each([
 		await attempt(1, { outcome });
 		const reason =
 			"An earlier run already recorded a result for this version of the task, so no agent starts it again.";
-		await db.update(coreTable(db, workItems)).set({
+		await db.update(workItems).set({
 			version: 4,
 			maxAttempts: cap,
 			dispatchState: "held",
@@ -230,7 +227,7 @@ it("asks on high-risk Work without automatically retrying and retires the decisi
 		laneRerouted: 0,
 		laneFailureQuestions: 1,
 	});
-	await db.update(coreTable(db, workItems)).set({ version: 4 });
+	await db.update(workItems).set({ version: 4 });
 	expect((await ownerInbox()).data).toEqual([]);
 	await recover();
 	expect(
@@ -255,7 +252,7 @@ const coordinator = "claude-code:lead-session";
 async function coordinatorFixture(lastEventAt: string) {
 	const setup = await fixture({ risk: "medium" });
 	const { engine, db } = setup;
-	await db.update(coreTable(db, workItems)).set({
+	await db.update(workItems).set({
 		dispatchState: "held",
 		metadata: {
 			agentHarness: "claude-code",

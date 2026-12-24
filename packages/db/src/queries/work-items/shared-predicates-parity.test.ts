@@ -1,23 +1,22 @@
-import { workItems as pgWorkItems } from "../../schema-pg/core";
+import {
+	workItems as pgWorkItems,
+	organizationMembers,
+	organizations,
+	tediApprovalRequests,
+	tedis,
+	workAdmissions,
+	workApprovalDecisions,
+	workApprovalProposals,
+	workAttemptMessages,
+	workAttempts,
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { organizations } from "../../schema/organizations";
-import { organizationMembers } from "../../schema/organization-members";
-import { tedis } from "../../schema/tedis";
-import { tediApprovalRequests } from "../../schema/approvals";
-import { workAttemptMessages } from "../../schema/work-attempt-activity";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workItems, workItemComments } from "../../schema/work-items";
-import { workAdmissions } from "../../schema/work-factory";
-import {
-	workApprovalProposals,
-	workApprovalDecisions,
-} from "../../schema/work-approvals";
 import {
 	workAttemptLimitAvailable,
 	laneDispatchHasNoSettledResult,
@@ -34,6 +33,7 @@ import { childReportStatements } from "./child-delegation-report";
 import { rootAttemptBudgetAvailable } from "./child-delegation-tree";
 import { workDeferralChangedAt } from "./deferral";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
+import { jsonType } from "../../core-store/pg-sql";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2026-11-26T12:00:00.000Z";
@@ -42,7 +42,7 @@ describe("shared Work predicates on Postgres", () => {
 	let close: () => void | Promise<void>;
 	beforeAll(async () => {
 		({ db, close } = await createMigratedPostgres());
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{
 				id: "orchard",
 				name: "Orchard",
@@ -51,13 +51,13 @@ describe("shared Work predicates on Postgres", () => {
 			},
 			{ id: "river", name: "River", slug: "river" },
 		]);
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: "gardener",
 			organizationId: "orchard",
 			name: "Gardener",
 			slug: "gardener",
 		});
-		await db.insert(coreTable(db, organizationMembers)).values({
+		await db.insert(organizationMembers).values({
 			id: "member",
 			organizationId: "orchard",
 			userId: "owner",
@@ -75,7 +75,7 @@ describe("shared Work predicates on Postgres", () => {
 		values: Partial<typeof workItems.$inferInsert> = {},
 	) => {
 		const [row] = await db
-			.insert(coreTable(db, workItems))
+			.insert(workItems)
 			.values({
 				id,
 				orgId: "orchard",
@@ -98,7 +98,7 @@ describe("shared Work predicates on Postgres", () => {
 		attemptNumber = 1,
 	) => {
 		const receipt = `grant-${id}`;
-		await db.insert(coreTable(db, workAdmissions)).values({
+		await db.insert(workAdmissions).values({
 			id: receipt,
 			orgId: "orchard",
 			workItemId,
@@ -111,7 +111,7 @@ describe("shared Work predicates on Postgres", () => {
 			expiresAt: expires,
 			createdAt: at,
 		});
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id,
 			orgId: "orchard",
 			workItemId,
@@ -129,11 +129,10 @@ describe("shared Work predicates on Postgres", () => {
 		});
 	};
 	const readPredicate = async (id: string, predicate: SQL<boolean>) => {
-		const table = coreTable(db, workItems);
 		const [row] = await db
 			.select({ matches: predicate.as("matches") })
-			.from(table)
-			.where(eq(table.id, id));
+			.from(workItems)
+			.where(eq(workItems.id, id));
 		return Boolean(row?.matches);
 	};
 	it("keeps ordinary retry grants distinct from the factory cap and JSON null", async () => {
@@ -151,7 +150,7 @@ describe("shared Work predicates on Postgres", () => {
 		await attempt("factory-cancelled", "factory", "cancelled");
 		expect(await available("ordinary")).toBe(false);
 		expect(await available("factory")).toBe(false);
-		await db.insert(coreTable(db, workEvents)).values(
+		await db.insert(workEvents).values(
 			["ordinary", "factory"].map((id) => ({
 				id: `extra-${id}`,
 				orgId: "orchard",
@@ -172,20 +171,18 @@ describe("shared Work predicates on Postgres", () => {
 	it("blocks a settled current specification until a later decision continuation", async () => {
 		await item("settled");
 		await attempt("settled-run", "settled", "succeeded");
-		const table = coreTable(db, workItems);
 		const read = () =>
 			readPredicate("settled", laneDispatchHasNoSettledResult(db));
 		expect(await read()).toBe(false);
 		await db
-			.update(table)
+			.update(workItems)
 			.set({ metadata: { decisionContinuation: { at: expires } } })
-			.where(eq(table.id, "settled"));
+			.where(eq(workItems.id, "settled"));
 		expect(await read()).toBe(true);
 	});
 	it("honors planning continuity and the exact owner receipt window in correlated projections", async () => {
 		const row = await item("planning", { version: 2 });
-		const events = coreTable(db, workEvents);
-		await db.insert(events).values({
+		await db.insert(workEvents).values({
 			id: "continuity",
 			orgId: row.orgId,
 			workItemId: row.id,
@@ -220,7 +217,7 @@ describe("shared Work predicates on Postgres", () => {
 		const wrongOwner = await item("wrong-owner", {
 			accountableOwnerId: "someone",
 		});
-		await db.insert(events).values({
+		await db.insert(workEvents).values({
 			id: "wrong-receipt",
 			orgId: wrongOwner.orgId,
 			workItemId: wrongOwner.id,
@@ -235,7 +232,7 @@ describe("shared Work predicates on Postgres", () => {
 	it("composes owner approval writes after their lifecycle event and rejects stale owner approvals", async () => {
 		const row = await item("approval", { riskLevel: "high" });
 		await db.batch([
-			db.insert(coreTable(db, workEvents)).values({
+			db.insert(workEvents).values({
 				id: "owner-start",
 				orgId: "orchard",
 				workItemId: row.id,
@@ -247,16 +244,14 @@ describe("shared Work predicates on Postgres", () => {
 			}),
 			...ownerWorkApprovalStatements(db, row, at),
 		]);
-		const proposals = coreTable(db, workApprovalProposals);
-		const decisions = coreTable(db, workApprovalDecisions);
-		expect(await db.select().from(decisions)).toHaveLength(1);
+		expect(await db.select().from(workApprovalDecisions)).toHaveLength(1);
 		const read = (now: string) =>
 			db
-				.select({ id: proposals.id })
-				.from(proposals)
+				.select({ id: workApprovalProposals.id })
+				.from(workApprovalProposals)
 				.where(
 					and(
-						eq(proposals.workItemId, row.id),
+						eq(workApprovalProposals.workItemId, row.id),
 						matchesWorkApprovalVersion(db, row),
 						ownerWorkApprovalIsCurrent(db, row, now),
 					),
@@ -281,18 +276,16 @@ describe("shared Work predicates on Postgres", () => {
 			now: at,
 		};
 		await db.batch(childReportStatements(db, { ...p, settledVersion: 2 }));
-		const comments = coreTable(db, workItemComments);
-		const messages = coreTable(db, workAttemptMessages);
-		expect(await db.select().from(comments)).toHaveLength(0);
+		expect(await db.select().from(workItemComments)).toHaveLength(0);
 		await db.batch(childReportStatements(db, p));
 		await db.batch(childReportStatements(db, p));
-		expect(await db.select().from(comments)).toMatchObject([
+		expect(await db.select().from(workItemComments)).toMatchObject([
 			{
 				workItemId: "parent",
 				metadata: { childWorkItemId: "child", childAttemptId: "child-run" },
 			},
 		]);
-		expect(await db.select().from(messages)).toMatchObject([
+		expect(await db.select().from(workAttemptMessages)).toMatchObject([
 			{ workItemId: "parent", attemptId: "parent-run", interrupt: false },
 		]);
 	});
@@ -302,14 +295,13 @@ describe("shared Work predicates on Postgres", () => {
 			dispatchVersion: 1,
 			approvalWait: { id: "tool-request" },
 		});
-		const requests = coreTable(db, tediApprovalRequests);
 		const payload = {
 			workItemId: "tool",
 			requestingWorkVersion: 1,
 			requestingAgent: { principalId: "gardener" },
 			requestingAttemptId: "tool-run",
 		};
-		await db.insert(requests).values({
+		await db.insert(tediApprovalRequests).values({
 			id: "tool-request",
 			orgId: "orchard",
 			tediId: "gardener",
@@ -333,18 +325,18 @@ describe("shared Work predicates on Postgres", () => {
 			await findWorkToolApprovalWait(db, { ...p, workVersion: 2 }),
 		).toBeUndefined();
 		await db
-			.update(requests)
+			.update(tediApprovalRequests)
 			.set({
 				status: "approved",
 				payload: { ...payload, execution: { status: "executed" } },
 			})
-			.where(eq(requests.id, "tool-request"));
+			.where(eq(tediApprovalRequests.id, "tool-request"));
 		expect(await findWorkToolApprovalWait(db, p)).toBeUndefined();
 		// The decision itself wakes a deferred run, even if execution failed.
 		await db
-			.update(requests)
+			.update(tediApprovalRequests)
 			.set({ resolvedAt: "2030-01-01T00:00:00.000Z" })
-			.where(eq(requests.id, "tool-request"));
+			.where(eq(tediApprovalRequests.id, "tool-request"));
 		const [changed] = await db
 			.select({
 				at: workDeferralChangedAt(db, { orgId: "orchard", id: "tool" }),
@@ -399,7 +391,6 @@ describe("shared Work predicates on Postgres", () => {
 		expect(await budget("spent-root")).toBe(false);
 	});
 	it("distinguishes absent JSON from null and scalar types", async () => {
-		const table = coreTable(db, workItems);
 		await item("json-types", {
 			metadata: {
 				nil: null,
@@ -412,16 +403,16 @@ describe("shared Work predicates on Postgres", () => {
 		});
 		const [row] = await db
 			.select({
-				absent: jsonType(db, table.metadata, ["absent"]).as("absent"),
-				nil: jsonType(db, table.metadata, ["nil"]).as("nil"),
-				string: jsonType(db, table.metadata, ["string"]).as("string"),
-				number: jsonType(db, table.metadata, ["number"]).as("number"),
-				boolean: jsonType(db, table.metadata, ["boolean"]).as("boolean"),
-				object: jsonType(db, table.metadata, ["object"]).as("object"),
-				array: jsonType(db, table.metadata, ["array"]).as("array"),
+				absent: jsonType(workItems.metadata, ["absent"]).as("absent"),
+				nil: jsonType(workItems.metadata, ["nil"]).as("nil"),
+				string: jsonType(workItems.metadata, ["string"]).as("string"),
+				number: jsonType(workItems.metadata, ["number"]).as("number"),
+				boolean: jsonType(workItems.metadata, ["boolean"]).as("boolean"),
+				object: jsonType(workItems.metadata, ["object"]).as("object"),
+				array: jsonType(workItems.metadata, ["array"]).as("array"),
 			})
-			.from(table)
-			.where(eq(table.id, "json-types"));
+			.from(workItems)
+			.where(eq(workItems.id, "json-types"));
 		expect(row).toEqual({
 			absent: null,
 			nil: "null",

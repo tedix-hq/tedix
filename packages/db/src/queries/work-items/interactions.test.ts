@@ -3,18 +3,15 @@ import {
 	createPostgresSessionStore,
 	type PostgresTestEngine,
 } from "../../test/test-postgres";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
-import { workItems } from "../../schema/work-items";
 import { routeWorkOwnershipRequest } from "./route-ownership-request";
-import { auditEvents } from "../../schema/audit-events";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { configureLogStore } from "../../log-stores";
 import { searchAuditEvents } from "../audit/search";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { coreTable, postgresClientView } from "../../core-store/client";
+import type { DbQueryClient } from "../../query-client";
+import { postgresClientView } from "../../core-store/client";
 import { configureAuditDelivery } from "../audit-delivery-context";
 import { drainAuditDeliveryOutbox } from "../audit-delivery/drain";
 import type { OrganizationAuditEvent } from "../durable-sqlite/organization-log-rpc";
@@ -40,6 +37,8 @@ import {
 	sweepObsoleteWorkInteractions,
 	restoreExpiredWorkInteraction,
 } from "@tedix/db/queries/work-items/interaction-expiry";
+import { auditEvents as logAuditEvents } from "../../schema/audit-events";
+import { workItems } from "../../schema-pg/core";
 
 const NOW = "2026-08-21T12:00:00.000Z";
 type Db = DbQueryClient;
@@ -448,50 +447,6 @@ describe("question delegation", () => {
 		tediId: "worker",
 		now: NOW,
 	};
-	it("D1: reports a database overload safely and maps its SQLITE_CONSTRAINT guard error to a race conflict", async () => {
-		const sqlite = createMigratedSqlite();
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(`INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org');
-			INSERT INTO work_items (id,org_id,title,admission_spec_revision,created_at) VALUES ('work','org','Work','test','${NOW}');
-			INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status)
-			VALUES ('member-human','org','human','human','human@example.test','active');
-			INSERT INTO work_interactions (id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-			VALUES ('mine','org','work','question','Mine','?','system','tedix','user','human','${NOW}');`);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const respond = () =>
-			respondToWorkInteraction(db, {
-				...input,
-				id: "reply",
-				responder: input.actor,
-				responseKind: "answer",
-				body: "Yes",
-				resolvesRequest: true,
-			});
-		const batch = vi.spyOn(db, "batch");
-		batch.mockRejectedValueOnce(
-			new Error("Failed query: INSERT INTO work_interaction_responses", {
-				cause: new Error("D1_ERROR: database is overloaded"),
-			}),
-		);
-		const outage = respond();
-		await expect(outage).rejects.toHaveProperty(
-			"message",
-			"Interaction response database temporarily unavailable",
-		);
-		await expect(outage).rejects.not.toHaveProperty("code", "CONFLICT");
-
-		batch.mockRejectedValueOnce(
-			new Error("Failed query: INSERT INTO work_interaction_responses", {
-				cause: new Error(
-					"D1_ERROR: interaction response is stale or unauthorized: SQLITE_CONSTRAINT",
-				),
-			}),
-		);
-		await expect(respond()).rejects.toMatchObject({
-			code: "CONFLICT",
-			message: "CONFLICT: Interaction response lost its resolution race",
-		});
-	});
 	it("reports a reply that loses its resolution race to a concurrent answer as a conflict", async () => {
 		const { db, engine } = await postgresQuestion();
 		const reply = {
@@ -627,7 +582,7 @@ describe("question delegation", () => {
 				(
 					await db
 						.select({ held: workHasUnresolvedHumanInteraction(db, NOW) })
-						.from(coreTable(db, workItems))
+						.from(workItems)
 				)[0]?.held,
 			);
 		const answer = (id: string, version: number, resolves: boolean) =>
@@ -1193,7 +1148,7 @@ describe("obsolete Work interactions", () => {
 		await addMembers(f.engine, "human", "other");
 		const logs = new DatabaseSync(":memory:");
 		onTestFinished(() => logs.close());
-		logs.exec(schemaDdl(auditEvents));
+		logs.exec(schemaDdl(logAuditEvents));
 		const prepareLogs = vi.fn();
 		const bindings = {
 			LOGS_DB: createD1Facade(logs, {

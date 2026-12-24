@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { OutboundState } from "@tedix/api-contract/schemas/outbound";
 import type { DbClient } from "../../client";
-import { createMigratedStore } from "../../test/migrated-stores";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { saveDecisionCardPresentation } from "./card-presentation";
 import { appendCardRevision, listCardRevisions } from "./card-revisions";
 import {
@@ -66,7 +66,7 @@ describe("outbound and card queries", () => {
 	let db: DbClient;
 	let close: () => unknown;
 	beforeAll(async () => {
-		const fixture = await createMigratedStore("postgres");
+		const fixture = await createMigratedPostgres();
 		({ db, close } = fixture);
 		const seed = `
 				INSERT INTO organizations(id,name,slug) VALUES('org','Harbor','harbor');
@@ -82,8 +82,7 @@ describe("outbound and card queries", () => {
 					('q1','org','${WORK}','question','Q1','Ship it?','system','tedix','user','rosa','${NOW}','${QUIET}'),
 					('q2','org','${WORK}','question','Q2','Merge it?','system','tedix','user','rosa','${LATER}','${QUIET}');
 			`;
-		if (fixture.store === "d1") fixture.sqlite.exec(seed);
-		else await fixture.engine.exec(seed);
+		await fixture.engine.exec(seed);
 	});
 	afterAll(() => close?.());
 

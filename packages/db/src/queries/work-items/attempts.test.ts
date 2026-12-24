@@ -1,6 +1,4 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { workAttempts } from "../../schema/work-attempts";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	buildWorkAttemptSettlementMetadata,
@@ -13,6 +11,7 @@ import {
 	recordWorkAttemptRepositoryCandidatePublication,
 	claimWorkAttemptRepositoryCandidatePublication,
 } from "@tedix/db/queries/work-items/attempt-repository";
+import { workAttempts } from "../../schema-pg/core";
 
 const NOW = "2026-10-01T00:00:00.000Z";
 const IDS = {
@@ -40,7 +39,7 @@ async function fixture({ metadata = {}, expiresAt = LEASE } = {}) {
 		INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
 		VALUES ('${IDS.admissionId}','org','${IDS.workItemId}',1,'spec','tedi','worker','admitted','${NOW}','${expiresAt}','${NOW}');
 	`);
-	await db.insert(coreTable(db, workAttempts)).values({
+	await db.insert(workAttempts).values({
 		id: IDS.attemptId,
 		admissionId: IDS.admissionId,
 		workItemId: IDS.workItemId,

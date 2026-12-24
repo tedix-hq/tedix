@@ -1,24 +1,6 @@
 import assert from "node:assert/strict";
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { workAdmissions } from "../schema/work-factory";
-import { workInteractions } from "../schema/work-interactions";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../schema/external-agent-identity";
-import { osWorkspaces } from "../schema/os-workspaces";
-import { osGadgetExecutions } from "../schema/os-gadget-executions";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { projects } from "../schema/projects";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems } from "../schema/work-items";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { kernelConversationGrants } from "../schema/kernel-conversations";
-import { tediObjectives } from "../schema/tedi-objectives";
 import {
 	readAttentionFactoryLinks,
 	readAttentionSources,
@@ -26,13 +8,20 @@ import {
 	attentionProjectExists,
 	listUnattendedObjectives,
 } from "./work-attention";
-
-/** Seeds Attempt history directly instead of replaying each admission. */
-function seededAttemptSqlite() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	return sqlite;
-}
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+	kernelConversationGrants,
+	kernelRuntimeRuns,
+	osGadgetExecutions,
+	osWorkspaces,
+	projects,
+	tediObjectives,
+	workAdmissions,
+	workAttempts,
+	workInteractions,
+	workItems,
+} from "../schema-pg/core";
 
 it("filters snoozed asks before ranking and capping the waiting list", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -92,15 +81,15 @@ it("filters snoozed asks before ranking and capping the waiting list", async () 
 });
 
 it("seeks latest heartbeats per Work Item without scanning Attempt history", async () => {
-	const sqlite = seededAttemptSqlite();
-	let query = "";
-	const db = createDbQueryClient(
-		createD1Facade(sqlite, {
-			onPrepare: (statement) => {
-				query = statement;
-			},
-		}),
+	let last = { query: "", params: [] as unknown[] };
+	const { db, engine, close } = await createMigratedPostgres(
+		(query, params) => {
+			last = { query, params };
+		},
 	);
+	onTestFinished(close);
+	// Attempt history is seeded directly instead of replaying each admission.
+	await engine.exec("SET session_replication_role = replica");
 	const old = "2026-11-20T00:00:00.000Z";
 	const since = "2026-11-22T00:00:00.000Z";
 	for (const [id, orgId, priority, status] of [
@@ -140,24 +129,47 @@ it("seeks latest heartbeats per Work Item without scanning Attempt history", asy
 		title: "Second item",
 		createdAt: old,
 	});
-	const insert = sqlite.prepare(`INSERT INTO work_attempts
-		(id, org_id, work_item_id, executor_type, executor_id, attempt_number,
-		started_at, heartbeat_at, runtime_state, outcome, finished_at)
-		VALUES (?, ?, ?, 'tedi', 'tedi-example', ?, ?, ?, 'finished', 'succeeded', ?)`);
+	const insertAttempt = (
+		id: string,
+		orgId: string,
+		workItemId: string,
+		attemptNumber: number,
+		startedAt: string,
+		heartbeatAt: string,
+	) =>
+		db.insert(workAttempts).values({
+			id,
+			orgId,
+			workItemId,
+			attemptNumber,
+			startedAt,
+			heartbeatAt,
+			executorType: "tedi",
+			executorId: "tedi-example",
+			runtimeState: "finished",
+			outcome: "succeeded",
+			finishedAt: since,
+		});
 	// The most recently started Attempt need not have the latest heartbeat.
 	const latestHeartbeat = "2026-11-21T00:00:00.000Z";
-	insert.run(
+	await insertAttempt(
 		"first",
 		"org-example",
 		"item-old",
 		1,
 		"2026-11-19T00:00:00.000Z",
 		latestHeartbeat,
+	);
+	await insertAttempt("later", "org-example", "item-old", 2, old, old);
+	await insertAttempt("second", "org-example", "second-old", 1, old, old);
+	await insertAttempt(
+		"boundary",
+		"org-example",
+		"item-boundary",
+		1,
+		old,
 		since,
 	);
-	insert.run("later", "org-example", "item-old", 2, old, old, since);
-	insert.run("second", "org-example", "second-old", 1, old, old, since);
-	insert.run("boundary", "org-example", "item-boundary", 1, old, since, since);
 	// Even a foreign Work Item linked to this objective must not affect it.
 	await db.insert(workItems).values({
 		admissionSpecRevision: "test",
@@ -167,22 +179,29 @@ it("seeks latest heartbeats per Work Item without scanning Attempt history", asy
 		title: "Foreign",
 		createdAt: old,
 	});
-	insert.run("foreign", "other-org", "foreign-link", 1, old, since, since);
+	await insertAttempt("foreign", "other-org", "foreign-link", 1, old, since);
 	expect(await listUnattendedObjectives(db, "org-example", since)).toEqual([
 		{ id: "empty", title: "empty", lastAttentionAt: null },
 		{ id: "no-attempt", title: "no-attempt", lastAttentionAt: null },
 		{ id: "old", title: "old", lastAttentionAt: latestHeartbeat },
 	]);
-	const plan = sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${query}`)
-		.all("org-example", "org-example", "org-example", "active", since, 100)
-		.map((row) => String(row.detail))
-		.join(" | ");
-	expect(plan).toContain(
-		"SEARCH a USING COVERING INDEX idx_work_attempt_org_item_heartbeat (org_id=? AND work_item_id=?)",
-	);
-	expect(plan).toContain("idx_work_items_org_objective");
-	expect(plan).not.toMatch(/SCAN a\b|USE TEMP B-TREE FOR ORDER BY.*CORRELATED/);
+	const heartbeatRead = last;
+	// Enough finished history that reading it all would cost more than the seeks.
+	await engine.exec(`
+		INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,attempt_number,
+			started_at,heartbeat_at,runtime_state,outcome,finished_at)
+		SELECT 'history-' || n,'org-example','item-old','tedi','tedi-example',n + 2,
+			'${old}','${old}','finished','succeeded','${since}'
+		FROM generate_series(1,5000) AS n;
+		ANALYZE work_attempts;
+	`);
+	const plan = (
+		await engine.query(`EXPLAIN ${heartbeatRead.query}`, heartbeatRead.params)
+	).rows
+		.map((row) => row["QUERY PLAN"])
+		.join("\n");
+	expect(plan).toContain("idx_work_attempt_org_item_heartbeat");
+	expect(plan).not.toContain("Seq Scan on work_attempts");
 });
 
 it("bounds project activity to its own tenant and ranks red Ship work first", async () => {
@@ -195,7 +214,7 @@ it("bounds project activity to its own tenant and ranks red Ship work first", as
 		name: "Documentation",
 		createdAt: "2026-11-20T00:00:00Z",
 	};
-	await db.insert(coreTable(db, projects)).values([
+	await db.insert(projects).values([
 		{ ...project, id: "project-example", orgId: "org-example" },
 		{ ...project, id: "foreign-project", orgId: "other-org" },
 	]);
@@ -205,7 +224,7 @@ it("bounds project activity to its own tenant and ranks red Ship work first", as
 	const since = at(-24 * hour);
 	const liveHeartbeat = at(-hour);
 	const item = { orgId: "org-example", admissionSpecRevision: "test" };
-	await db.insert(coreTable(db, workItems)).values([
+	await db.insert(workItems).values([
 		{
 			...item,
 			id: "item-example",
@@ -230,7 +249,7 @@ it("bounds project activity to its own tenant and ranks red Ship work first", as
 		executorId: "tedi-example",
 		startedAt: at(-36 * hour),
 	} as const;
-	await db.insert(coreTable(db, workAttempts)).values([
+	await db.insert(workAttempts).values([
 		{
 			...attempt,
 			id: "old",
@@ -292,7 +311,7 @@ it("keeps factory links tenant-scoped and private-workspace names owner-only", a
 		["private", "org-example", "private", "owner-sub"],
 		["foreign", "other-org", "org", null],
 	] as const) {
-		await db.insert(coreTable(db, osWorkspaces)).values({
+		await db.insert(osWorkspaces).values({
 			id,
 			organizationId,
 			name: id,
@@ -301,7 +320,7 @@ it("keeps factory links tenant-scoped and private-workspace names owner-only", a
 			createdByKind: "user",
 			createdById: "owner-sub",
 		});
-		await db.insert(coreTable(db, osGadgetExecutions)).values({
+		await db.insert(osGadgetExecutions).values({
 			id: `execution-${id}`,
 			organizationId,
 			workspaceId: id,
@@ -337,7 +356,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 		await engine.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('org-example','Example','example'),('other-org','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi','org-example','Tedi','tedi'),('foreign-tedi','other-org','Foreign','foreign')",
 		);
-		await db.insert(coreTable(db, tediObjectives)).values([
+		await db.insert(tediObjectives).values([
 			{
 				id: "objective",
 				orgId: "org-example",
@@ -357,7 +376,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 				createdAt: at,
 			},
 		]);
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: "project",
 			orgId: "org-example",
 			key: "EX",
@@ -366,7 +385,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			objectiveId: "objective",
 			metadata: { factory: { slug: "example" } },
 		});
-		await db.insert(coreTable(db, workItems)).values([
+		await db.insert(workItems).values([
 			{
 				id: "item",
 				orgId: "org-example",
@@ -401,7 +420,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			},
 		]);
 		const expiresAt = new Date(Date.now() + 300_000).toISOString();
-		await db.insert(coreTable(db, externalAgentPrincipals)).values({
+		await db.insert(externalAgentPrincipals).values({
 			id: "agent",
 			organizationId: "org-example",
 			key: "agent",
@@ -411,7 +430,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			createdByType: "user",
 			createdById: "owner",
 		});
-		await db.insert(coreTable(db, externalAgentSessions)).values({
+		await db.insert(externalAgentSessions).values({
 			id: "session",
 			organizationId: "org-example",
 			principalId: "agent",
@@ -434,7 +453,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			externalSessionKey: "codex:attention",
 			expiresAt,
 		} as const;
-		await db.insert(coreTable(db, workAdmissions)).values({
+		await db.insert(workAdmissions).values({
 			...executor,
 			id: "admission",
 			workItemVersion: 1,
@@ -443,7 +462,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			decidedAt: at,
 			createdAt: at,
 		});
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			...executor,
 			id: "attempt",
 			admissionId: "admission",
@@ -454,14 +473,14 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 		});
 		// A foreign tenant's own project with a newer heartbeat must stay its own.
 		const foreignHeartbeat = new Date(Date.parse(at) + 60_000).toISOString();
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: "foreign-project",
 			orgId: "other-org",
 			key: "EX",
 			name: "Foreign",
 			createdAt: at,
 		});
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id: "foreign-item",
 			orgId: "other-org",
 			projectId: "foreign-project",
@@ -477,7 +496,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			executorId: "foreign-tedi",
 			expiresAt,
 		} as const;
-		await db.insert(coreTable(db, workAdmissions)).values({
+		await db.insert(workAdmissions).values({
 			...foreignExecutor,
 			id: "foreign-admission",
 			workItemVersion: 1,
@@ -486,7 +505,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			decidedAt: at,
 			createdAt: at,
 		});
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			...foreignExecutor,
 			id: "foreign-attempt",
 			admissionId: "foreign-admission",
@@ -494,14 +513,14 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			startedAt: at,
 			heartbeatAt: foreignHeartbeat,
 		});
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values({
+		await db.insert(kernelRuntimeRuns).values({
 			id: "private-run",
 			organizationId: "org-example",
 			conversationId: "private",
 			createdAt: at,
 			updatedAt: at,
 		});
-		await db.insert(coreTable(db, kernelConversationGrants)).values({
+		await db.insert(kernelConversationGrants).values({
 			id: "grant",
 			organizationId: "org-example",
 			conversationId: "private",
@@ -511,7 +530,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 		await engine.exec(
 			"INSERT INTO users(id,email) VALUES ('person','person@example.test'); INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org-example','person','provider-person','person@example.test','active')",
 		);
-		await db.insert(coreTable(db, workInteractions)).values({
+		await db.insert(workInteractions).values({
 			id: "ask",
 			orgId: "org-example",
 			workItemId: "red",

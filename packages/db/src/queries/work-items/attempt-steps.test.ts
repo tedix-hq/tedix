@@ -1,12 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import {
-	workAttemptMessages,
-	workAttemptSteps,
-} from "../../schema/work-attempt-activity";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
 import { appendWorkAttemptSteps } from "./attempt-step-writes";
 import { isWorkAttemptCurrentAndLive } from "./attempt-liveness";
 import { listWorkAttemptSteps } from "./attempt-step-reads";
@@ -16,6 +9,12 @@ import {
 	sendWorkAttemptMessage,
 } from "./attempt-messages";
 import { addWorkItemComment } from "./comments";
+import {
+	workAttemptMessages,
+	workAttemptSteps,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
 
 const start = "2026-10-01T00:00:00.000Z";
 const during = "2026-10-01T00:01:00.000Z";
@@ -45,7 +44,7 @@ async function fixture() {
 		ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_update_guard;
 		INSERT INTO organizations(id, name, slug) VALUES ('org', 'Example', 'example');
 	`);
-	await db.insert(coreTable(db, workItems)).values({
+	await db.insert(workItems).values({
 		id: "work",
 		orgId: "org",
 		title: "Run log fixture",
@@ -53,7 +52,7 @@ async function fixture() {
 		admissionSpecRevision: "test",
 		createdAt: start,
 	});
-	await db.insert(coreTable(db, workAttempts)).values({
+	await db.insert(workAttempts).values({
 		id: "attempt",
 		orgId: "org",
 		workItemId: "work",
@@ -116,7 +115,7 @@ describe("run steps and steering messages", () => {
 			messages: [{ id: waiting!.id }],
 		});
 
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id: "attempt",
 			orgId: "org",
 			workItemId: "work",
@@ -179,7 +178,7 @@ describe("run steps and steering messages", () => {
 		await engine.exec(
 			`UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='${during}'`,
 		);
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id: "successor",
 			orgId: runner.orgId,
 			workItemId: runner.workItemId,
@@ -201,9 +200,7 @@ describe("run steps and steering messages", () => {
 		await expect(
 			sendWorkAttemptMessage(db, { ...input, at: during }),
 		).resolves.toEqual(original);
-		expect(await db.select().from(coreTable(db, workAttemptMessages))).toEqual([
-			original,
-		]);
+		expect(await db.select().from(workAttemptMessages)).toEqual([original]);
 	});
 
 	it("records exact-Attempt receipts monotonically after settlement", async () => {
@@ -224,7 +221,7 @@ describe("run steps and steering messages", () => {
 			});
 		const delivered = await send("delivered-first");
 		const applied = await send("applied-first");
-		await db.insert(coreTable(db, workAttemptMessages)).values({
+		await db.insert(workAttemptMessages).values({
 			...delivered!,
 			id: "other-attempt-message",
 			attemptId: "another-attempt",
@@ -249,7 +246,7 @@ describe("run steps and steering messages", () => {
 			...receipt,
 			at: "2026-10-01T00:06:00.000Z",
 		});
-		const rows = await db.select().from(coreTable(db, workAttemptMessages));
+		const rows = await db.select().from(workAttemptMessages);
 		expect(rows).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
@@ -376,7 +373,7 @@ describe("run steps and steering messages", () => {
 			INSERT INTO external_agent_principals(id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
 			VALUES ('agent', 'org', 'builder', 'Builder', 'owner_user', 'owner', 'user', 'owner');
 		`);
-		await db.update(coreTable(db, workItems)).set({
+		await db.update(workItems).set({
 			accountableOwnerType: owner.type,
 			accountableOwnerId: owner.id,
 		});
@@ -401,7 +398,7 @@ describe("run steps and steering messages", () => {
 			appliedAt: null,
 		});
 		const successor = (id: string, session: string, attemptNumber: number) =>
-			db.insert(coreTable(db, workAttempts)).values({
+			db.insert(workAttempts).values({
 				id,
 				orgId: "org",
 				workItemId: "work",
@@ -474,7 +471,7 @@ describe("run steps and steering messages", () => {
 			inspections: [],
 		});
 		expect(
-			(await db.select().from(coreTable(db, workAttemptMessages))).filter(
+			(await db.select().from(workAttemptMessages)).filter(
 				(message) => message.appliedAt === null,
 			),
 		).toMatchObject([{ id: update.id, attemptId: runner.attemptId }]);
@@ -497,7 +494,7 @@ describe("run steps and steering messages", () => {
 				caller = { ...runner, sessionId: "other" };
 			if (scenario === "superseded") {
 				await engine.exec("DROP INDEX uniq_work_attempt_active");
-				await db.insert(coreTable(db, workAttempts)).values({
+				await db.insert(workAttempts).values({
 					id: "successor",
 					orgId: "org",
 					workItemId: "work",
@@ -515,13 +512,11 @@ describe("run steps and steering messages", () => {
 			await expect(
 				appendWorkAttemptSteps(db, { ...caller, steps: [step(0)] }),
 			).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
-			expect(await db.select().from(coreTable(db, workAttemptSteps))).toEqual(
-				[],
-			);
+			expect(await db.select().from(workAttemptSteps)).toEqual([]);
 			// The refused caller must not have collected the waiting stop.
-			expect(
-				await db.select().from(coreTable(db, workAttemptMessages)),
-			).toMatchObject([{ deliveredAt: null }]);
+			expect(await db.select().from(workAttemptMessages)).toMatchObject([
+				{ deliveredAt: null },
+			]);
 		},
 	);
 
@@ -556,7 +551,7 @@ describe("run steps and steering messages", () => {
 				at: during,
 			}),
 		).resolves.toBeNull();
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id: "second",
 			orgId: "org",
 			workItemId: "work",
@@ -664,7 +659,7 @@ describe("run steps and steering messages", () => {
 		await engine.exec(
 			`UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='${during}' WHERE id='attempt'`,
 		);
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id: "replacement",
 			orgId: "org",
 			workItemId: "work",

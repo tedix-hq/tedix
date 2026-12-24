@@ -1,16 +1,16 @@
 import { eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbQueryClient } from "../query-client";
-import { organizations, projects } from "../schema-pg/core";
-import { getOrganizationSessionProjectBindings } from "./organizations/policy";
-import { tediCallCosts } from "../schema/tedi-usage";
 import {
-	type LaneTelemetry,
+	organizations,
+	projects,
+	tediCallCosts,
 	workAgentSessions,
-} from "../schema/work-agent-sessions";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems } from "../schema/work-items";
+	workAttempts,
+	workItems,
+} from "../schema-pg/core";
+import { getOrganizationSessionProjectBindings } from "./organizations/policy";
+import type { LaneTelemetry } from "../schema/work-agent-sessions";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listTediLaneSources,
@@ -42,7 +42,7 @@ it("lists tedi lane costs only for the organization's selected runs", async () =
 			(id,admission_id,org_id,work_item_id,attempt_number,executor_type,executor_id,run_id,runtime_state,started_at,heartbeat_at,expires_at)
 		VALUES ('attempt','admission','${ORG}','work',1,'tedi','tedi-example','run','running','${T1}','${T1}','${T2}');
 	`);
-	await db.insert(coreTable(db, tediCallCosts)).values(
+	await db.insert(tediCallCosts).values(
 		[
 			{ id: "selected", orgId: ORG, runId: "run" },
 			{ id: "unrelated", orgId: ORG, runId: "another-run" },
@@ -227,7 +227,7 @@ describe("listWorkAgentSessions", () => {
 				updatedAt: T0,
 			}),
 		);
-		await db.insert(coreTable(db, workAgentSessions)).values(sessions);
+		await db.insert(workAgentSessions).values(sessions);
 		const rows = await listWorkAgentSessions(db, {
 			organizationId: ORG,
 			userId: USER,
@@ -263,7 +263,7 @@ describe("project contributors", () => {
 				createdAt: T0,
 			},
 		]);
-		await db.insert(coreTable(db, workItems)).values([
+		await db.insert(workItems).values([
 			{
 				...projectWork,
 				id: ITEM,
@@ -346,7 +346,7 @@ describe("project contributors", () => {
 			startedAt: T0,
 			expiresAt: T2,
 		} as const;
-		await db.insert(coreTable(db, workAttempts)).values([
+		await db.insert(workAttempts).values([
 			{
 				...attemptDefaults,
 				id: "attempt-1",

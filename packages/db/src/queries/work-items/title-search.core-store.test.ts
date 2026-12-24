@@ -1,17 +1,19 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { workItemRelations, workItems } from "../../schema/work-items";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
+import {
+	organizations,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 
 describe("Work title search on Postgres", () => {
 	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
 	beforeAll(async () => {
 		fixture = await createMigratedPostgres();
 		const { db } = fixture;
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "orchard", name: "Orchard", slug: "orchard" },
 			{ id: "river", name: "River", slug: "river" },
 		]);
@@ -25,7 +27,7 @@ describe("Work title search on Postgres", () => {
 			createdAt: "2026-11-01T00:00:00.000Z",
 		};
 		const title = "Café's 50%_off x\\y";
-		await fixture.db.insert(coreTable(fixture.db, workItems)).values([
+		await fixture.db.insert(workItems).values([
 			{ ...base, id: "literal", title },
 			{ ...base, id: "plain", title: "CAFÉ-50xxoff-xy" },
 			{ ...base, id: "foreign", orgId: "river", title },
@@ -58,7 +60,7 @@ describe("Work title search on Postgres", () => {
 			createdAt: "2026-11-01T00:00:00.000Z",
 			admissionSpecRevision: "search-spec",
 		};
-		await db.insert(coreTable(db, workItems)).values([
+		await db.insert(workItems).values([
 			{ ...base, id: "search-title", title: "Page listing installed skills" },
 			{
 				...base,
@@ -97,16 +99,14 @@ describe("Work title search on Postgres", () => {
 		expect(first.data.map((row) => row.id)).toEqual(["search-title"]);
 		expect(second.data.map((row) => row.id)).toEqual(["search-description"]);
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ description: null })
-			.where(eq(coreTable(db, workItems).id, "search-description"));
+			.where(eq(workItems.id, "search-description"));
 		expect((await search(0)).total).toBe(1);
 	});
 
 	it("excludes dependency-blocked Work before dispatch paging and restores it when the blocker closes", async () => {
 		const { db } = fixture;
-		const items = coreTable(db, workItems);
-		const relations = coreTable(db, workItemRelations);
 		const base = {
 			orgId: "orchard",
 			disposition: "accepted" as const,
@@ -118,7 +118,7 @@ describe("Work title search on Postgres", () => {
 			executorType: "external_agent" as const,
 			dispatchState: "ready" as const,
 		};
-		await db.insert(items).values([
+		await db.insert(workItems).values([
 			{ ...base, id: "blocker", title: "Blocker" },
 			{
 				...base,
@@ -129,7 +129,7 @@ describe("Work title search on Postgres", () => {
 			},
 			{ ...base, ...dispatch, id: "independent", title: "Independent" },
 		]);
-		await db.insert(relations).values({
+		await db.insert(workItemRelations).values({
 			id: "dependency",
 			orgId: base.orgId,
 			fromWorkItemId: "blocker",
@@ -153,9 +153,9 @@ describe("Work title search on Postgres", () => {
 			total: 2,
 		});
 		await db
-			.update(items)
+			.update(workItems)
 			.set({ disposition: "cancelled" })
-			.where(eq(items.id, "blocker"));
+			.where(eq(workItems.id, "blocker"));
 		expect(await list(true)).toMatchObject({
 			data: [{ id: "dependent" }],
 			total: 2,

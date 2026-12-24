@@ -7,18 +7,7 @@ import {
 	expect,
 	it,
 } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../../schema/external-agent-identity";
-import { organizationMembers } from "../../schema/organization-members";
-import { organizations } from "../../schema/organizations";
-import { projects } from "../../schema/projects";
-import { tedis } from "../../schema/tedis";
-import { workCases } from "../../schema/work-cases";
-import { workItems } from "../../schema/work-items";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	requireActivePrincipal,
@@ -28,6 +17,16 @@ import {
 	requireWorkItem,
 	WorkControlError,
 } from "./factory-validation";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+	organizationMembers,
+	organizations,
+	projects,
+	tedis,
+	workCases,
+	workItems,
+} from "../../schema-pg/core";
 
 const ORG = "org-fixture";
 const OTHER_ORG = "org-other";
@@ -47,20 +46,20 @@ describe("factory-validation on Postgres", () => {
 
 	beforeAll(async () => {
 		({ db, close } = await createMigratedPostgres());
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: ORG, name: "Fixture Org", slug: "fixture-org" },
 			{ id: OTHER_ORG, name: "Other Org", slug: "other-org" },
 		]);
 	}, 30_000);
 
 	beforeEach(async () => {
-		await db.delete(coreTable(db, externalAgentSessions));
-		await db.delete(coreTable(db, externalAgentPrincipals));
-		await db.delete(coreTable(db, organizationMembers));
-		await db.delete(coreTable(db, tedis));
-		await db.delete(coreTable(db, workItems));
-		await db.delete(coreTable(db, workCases));
-		await db.delete(coreTable(db, projects));
+		await db.delete(externalAgentSessions);
+		await db.delete(externalAgentPrincipals);
+		await db.delete(organizationMembers);
+		await db.delete(tedis);
+		await db.delete(workItems);
+		await db.delete(workCases);
+		await db.delete(projects);
 	});
 
 	afterAll(async () => {
@@ -72,7 +71,7 @@ describe("factory-validation on Postgres", () => {
 		userId: string,
 		status: "active" | "deactivated",
 	) =>
-		db.insert(coreTable(db, organizationMembers)).values({
+		db.insert(organizationMembers).values({
 			id: `membership-${userId}`,
 			organizationId,
 			userId,
@@ -85,7 +84,7 @@ describe("factory-validation on Postgres", () => {
 		organizationId: string,
 		status: "active" | "suspended",
 	) =>
-		db.insert(coreTable(db, externalAgentPrincipals)).values({
+		db.insert(externalAgentPrincipals).values({
 			id: "principal",
 			organizationId,
 			key: "fixture-executor",
@@ -106,7 +105,7 @@ describe("factory-validation on Postgres", () => {
 					inactive ? "deactivated" : "active",
 				),
 			tedi: (organizationId: string, inactive: boolean) =>
-				db.insert(coreTable(db, tedis)).values({
+				db.insert(tedis).values({
 					id: "principal",
 					organizationId,
 					name: "Fixture worker",
@@ -188,7 +187,7 @@ describe("factory-validation on Postgres", () => {
 		] as const)("checks %s session fence", async (scenario) => {
 			if (scenario !== "missing") {
 				await seedExternalPrincipal(ORG, "active");
-				await db.insert(coreTable(db, externalAgentSessions)).values({
+				await db.insert(externalAgentSessions).values({
 					id: "session",
 					organizationId: ORG,
 					principalId: "principal",
@@ -226,7 +225,7 @@ describe("factory-validation on Postgres", () => {
 			name: "Work Item",
 			require: requireWorkItem,
 			seedInactive: () =>
-				db.insert(coreTable(db, workItems)).values({
+				db.insert(workItems).values({
 					id: "entity",
 					orgId: ORG,
 					title: "Fixture work",
@@ -241,7 +240,7 @@ describe("factory-validation on Postgres", () => {
 			name: "project",
 			require: requireProject,
 			seedInactive: () =>
-				db.insert(coreTable(db, projects)).values({
+				db.insert(projects).values({
 					id: "entity",
 					orgId: ORG,
 					key: "FIXTURE",
@@ -255,8 +254,7 @@ describe("factory-validation on Postgres", () => {
 			name: "case",
 			require: requireWorkCase,
 			seedInactive: async () => {
-				const cases = coreTable(db, workCases);
-				await db.insert(cases).values({
+				await db.insert(workCases).values({
 					id: "entity",
 					orgId: ORG,
 					title: "Fixture case",
@@ -269,7 +267,7 @@ describe("factory-validation on Postgres", () => {
 				});
 				// A case cannot start closed, so close it the way callers do.
 				await db
-					.update(cases)
+					.update(workCases)
 					.set({
 						stage: "closed",
 						closedAt: NOW,
@@ -277,7 +275,7 @@ describe("factory-validation on Postgres", () => {
 						updatedAt: NOW,
 						version: 2,
 					})
-					.where(eq(cases.id, "entity"));
+					.where(eq(workCases.id, "entity"));
 			},
 		},
 	])("require $name", ({ name, require, seedInactive }) => {

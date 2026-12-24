@@ -1,8 +1,6 @@
-import { coreTable } from "../../core-store/client";
-import { workAttemptSteps as d1WorkAttemptSteps } from "../../schema/work-attempt-activity";
 import { anyIds } from "../../core-store/pg-sql";
 import { workAttemptMessages } from "../../schema-pg/core";
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -10,7 +8,11 @@ import {
 	type WorkAttemptStepRow,
 } from "../../schema/work-attempt-activity";
 import type { WorkAttempt } from "../../schema/work-attempts";
-import { isWorkAttemptHistorySettled } from "./attempt-step-archive";
+import {
+	isWorkAttemptHistorySettled,
+	workAttemptStepQueries,
+} from "./attempt-step-archive";
+import { partitionAttemptStepQueries } from "./attempt-step-partitions";
 
 interface AgentRunActivityTarget {
 	workItem: { id: string };
@@ -34,49 +36,29 @@ export async function readAgentRunActivity(
 	const messages = new Map<string, WorkAttemptMessageRow[]>();
 	if (attemptIds.length === 0) return { lastSteps, messages };
 
-	const readLastSteps = (
-		store: DbQueryClient,
-		targets: AgentRunActivityTarget[],
-	) => {
-		// Attempt steps also live in the D1 log partitions.
-		const workAttemptSteps = coreTable(store, d1WorkAttemptSteps);
-		const [first, ...rest] = targets.flatMap(({ attempt, workItem }) =>
+	const stepScopes = (targets: AgentRunActivityTarget[]) =>
+		targets.flatMap(({ attempt, workItem }) =>
 			attempt
-				? [
-						store
-							.select({
-								stepAttemptId: workAttemptSteps.attemptId,
-								seq: workAttemptSteps.seq,
-								at: workAttemptSteps.at,
-								kind: workAttemptSteps.kind,
-								text: workAttemptSteps.text,
-							})
-							.from(workAttemptSteps)
-							.where(
-								and(
-									eq(workAttemptSteps.attemptId, attempt.id),
-									eq(workAttemptSteps.workItemId, workItem.id),
-									eq(workAttemptSteps.orgId, orgId),
-								),
-							)
-							.orderBy(desc(workAttemptSteps.seq))
-							.limit(1),
-					]
+				? [{ orgId, workItemId: workItem.id, attemptId: attempt.id }]
 				: [],
 		);
-		return first ? store.batch([first, ...rest]) : [];
-	};
-	const coreSteps = await readLastSteps(db, selected);
-	const settled = selected.filter(
-		({ attempt }) => attempt && isWorkAttemptHistorySettled(attempt),
+	const [firstCore, ...restCore] = stepScopes(selected).map((scope) =>
+		workAttemptStepQueries(db, scope).last(),
 	);
-	const archived = settled.length
-		? await Promise.all(
-				(getLogStores(db)?.partitions ?? []).map(({ db: partition }) =>
-					readLastSteps(partition, settled),
-				),
-			)
-		: [];
+	const coreSteps = firstCore ? await db.batch([firstCore, ...restCore]) : [];
+	const settled = stepScopes(
+		selected.filter(
+			({ attempt }) => attempt && isWorkAttemptHistorySettled(attempt),
+		),
+	);
+	const archived = await Promise.all(
+		(getLogStores(db)?.partitions ?? []).map(({ db: partition }) => {
+			const [first, ...rest] = settled.map((scope) =>
+				partitionAttemptStepQueries(partition, scope).last(),
+			);
+			return first ? partition.batch([first, ...rest]) : [];
+		}),
+	);
 	for (const [row] of [coreSteps, ...archived].flat()) {
 		if (!row) continue;
 		const { stepAttemptId, ...step } = row;

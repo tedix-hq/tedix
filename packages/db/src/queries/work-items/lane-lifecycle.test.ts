@@ -1,18 +1,19 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
-import { workInteractions } from "../../schema/work-interactions";
 import { readLaneStates, recordStaleLanes } from "./lane-state";
 import { notifyStoppedLanes } from "./lane-stop-notices";
-import { agentSessionRequests } from "../../schema/agent-session-requests";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import { grantLaneAttempt } from "./lane-attempt-grants";
 import { listReadyWork } from "./scheduler";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
+import {
+	agentSessionRequests,
+	workAttempts,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
@@ -38,7 +39,7 @@ async function retryGate(db: DbQueryClient, now: string) {
 			available: workAttemptLimitAvailable(db).as("available"),
 			wait: laneRetryBackoff(db, now).as("wait"),
 		})
-		.from(coreTable(db, workItems));
+		.from(workItems);
 	return { available: Boolean(row?.available), wait: row?.wait };
 }
 
@@ -63,7 +64,7 @@ async function postgresFixture(version = 1) {
 			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
 		VALUES ('admission','org-example','item',${version},'test','external_agent','agent','session','codex:example','admitted','${start}','${expiry}','${start}');
 	`);
-	await db.insert(coreTable(db, workAttempts)).values({
+	await db.insert(workAttempts).values({
 		...initialAttempt,
 		admissionId: "admission",
 		runtimeState: "running",
@@ -99,7 +100,7 @@ describe("server lane lifecycle", () => {
 			1,
 		);
 		await notifyStoppedLanes(db, expiry);
-		const notices = await db.select().from(coreTable(db, workInteractions));
+		const notices = await db.select().from(workInteractions);
 		expect(notices).toMatchObject([
 			{ targetId: "agent", metadata: { laneLifecycle: { state: "stale" } } },
 			{
@@ -112,9 +113,9 @@ describe("server lane lifecycle", () => {
 				},
 			},
 		]);
-		expect(
-			(await db.select().from(coreTable(db, workItems)))[0]?.disposition,
-		).toBe("accepted");
+		expect((await db.select().from(workItems))[0]?.disposition).toBe(
+			"accepted",
+		);
 	});
 	it("backs off repeated environment failures and holds only after task failures on the same revision", async () => {
 		const { db, engine } = await historyFixture(3);
@@ -127,7 +128,7 @@ describe("server lane lifecycle", () => {
 			version: number,
 			failureSource: string,
 		) =>
-			db.insert(coreTable(db, workAttempts)).values({
+			db.insert(workAttempts).values({
 				...initialAttempt,
 				id: `run-${attemptNumber}`,
 				attemptNumber,
@@ -200,7 +201,7 @@ describe("server lane lifecycle", () => {
 			FROM work_admissions WHERE id='admission'`,
 			[expiry, retryExpiry],
 		);
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			...initialAttempt,
 			id: "second-refusal",
 			admissionId: "retry-admission",
@@ -333,7 +334,7 @@ describe("server lane lifecycle", () => {
 			INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at)
 			VALUES ('foreign-item','foreign-org','Foreign','accepted','test','${start}');
 		`);
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			...initialAttempt,
 			id: "foreign-attempt",
 			orgId: "foreign-org",
@@ -354,7 +355,7 @@ describe("server lane lifecycle", () => {
 			INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at)
 			VALUES ('new','org-example','New','accepted','test','${start}');
 		`);
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			...initialAttempt,
 			id: "new-attempt",
 			workItemId: "new",
@@ -409,7 +410,7 @@ describe("server lane lifecycle", () => {
 		expect((await sweepElapsedWorkAttempts(db, { now: expiry })).expired).toBe(
 			1,
 		);
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			...initialAttempt,
 			id: "successor",
 			executorSessionId: "new-session",
@@ -435,7 +436,7 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 	expect(await stateAt(start, "other-org")).toBeUndefined();
 	expect(await stateAt(stale)).toBe("stale");
 	expect(await stateAt(expiry)).toBe("failed");
-	await db.insert(coreTable(db, workInteractions)).values({
+	await db.insert(workInteractions).values({
 		id: "ask",
 		orgId: "org-example",
 		workItemId: "item",
@@ -452,7 +453,7 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 	await engine.exec(`INSERT INTO work_interaction_responses
 			(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
 		VALUES ('reply','org-example','ask',2,'reply','user','user-example','Proceed','answer',true,'2026-10-17T12:00:00.000Z')`);
-	await db.insert(coreTable(db, agentSessionRequests)).values({
+	await db.insert(agentSessionRequests).values({
 		id: "request",
 		organizationId: "org-example",
 		userId: "other-user",
@@ -484,7 +485,7 @@ it.each(["active", "retired", "foreign"])(
 		);
 		await recordStaleLanes(db, stale);
 		await notifyStoppedLanes(db, stale);
-		const [notice] = await db.select().from(coreTable(db, workInteractions));
+		const [notice] = await db.select().from(workInteractions);
 		expect(notice).toMatchObject({
 			targetType: state === "active" ? "tedi" : "external_agent",
 			targetId: state === "active" ? "repair-owner" : "agent",

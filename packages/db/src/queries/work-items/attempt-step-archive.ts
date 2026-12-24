@@ -1,12 +1,12 @@
-import { coreTable } from "../../core-store/client";
-import { workAttemptSteps as d1WorkAttemptSteps } from "../../schema/work-attempt-activity";
-import { workAttempts } from "../../schema-pg/core";
+import { workAttemptSteps as partitionAttemptSteps } from "../../schema/work-attempt-activity";
+import { workAttemptSteps, workAttempts } from "../../schema-pg/core";
 import { and, eq, gt, asc, desc, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkAttempt } from "../../schema/work-attempts";
 import { ACTIVE_ATTEMPT_STATES, WorkFactoryError } from "./factory-state";
+import { partitionAttemptStepQueries } from "./attempt-step-partitions";
 
-type AttemptStepScope = Pick<WorkAttempt, "orgId" | "workItemId"> & {
+export type AttemptStepScope = Pick<WorkAttempt, "orgId" | "workItemId"> & {
 	attemptId: string;
 };
 
@@ -20,40 +20,58 @@ export function isWorkAttemptHistorySettled(
 	);
 }
 
-/** `db` is the core store or a D1 log partition, so the table follows the handle. */
+/** Attempt steps in the Postgres core. Partitions: `partitionAttemptStepQueries`. */
 export function workAttemptStepQueries(
 	db: DbQueryClient,
 	scope: AttemptStepScope,
 ) {
-	const steps = coreTable(db, d1WorkAttemptSteps);
 	const where = and(
-		eq(steps.orgId, scope.orgId),
-		eq(steps.workItemId, scope.workItemId),
-		eq(steps.attemptId, scope.attemptId),
+		eq(workAttemptSteps.orgId, scope.orgId),
+		eq(workAttemptSteps.workItemId, scope.workItemId),
+		eq(workAttemptSteps.attemptId, scope.attemptId),
 	);
 	return {
 		page: (limit: number, snapshot: boolean, afterSeq?: number) =>
 			db
 				.select()
-				.from(steps)
+				.from(workAttemptSteps)
 				.where(
 					and(
 						where,
 						!snapshot && afterSeq !== undefined
-							? gt(steps.seq, afterSeq)
+							? gt(workAttemptSteps.seq, afterSeq)
 							: undefined,
 					),
 				)
-				.orderBy(snapshot ? desc(steps.seq) : asc(steps.seq))
+				.orderBy(
+					snapshot ? desc(workAttemptSteps.seq) : asc(workAttemptSteps.seq),
+				)
 				.limit(limit),
 		bounds: () =>
 			db
 				.select({
-					earliestSeq: sql<number | null>`min(${steps.seq})`.as("earliest_seq"),
-					latestSeq: sql<number | null>`max(${steps.seq})`.as("latest_seq"),
+					earliestSeq: sql<number | null>`min(${workAttemptSteps.seq})`.as(
+						"earliest_seq",
+					),
+					latestSeq: sql<number | null>`max(${workAttemptSteps.seq})`.as(
+						"latest_seq",
+					),
 				})
-				.from(steps)
+				.from(workAttemptSteps)
 				.where(where),
+		last: () =>
+			db
+				.select({
+					stepAttemptId: workAttemptSteps.attemptId,
+					seq: workAttemptSteps.seq,
+					at: workAttemptSteps.at,
+					kind: workAttemptSteps.kind,
+					text: workAttemptSteps.text,
+				})
+				.from(workAttemptSteps)
+				.where(where)
+				.orderBy(desc(workAttemptSteps.seq))
+				.limit(1),
 	};
 }
 
@@ -103,11 +121,11 @@ export async function copySettledWorkAttemptSteps(
 	const page = rows.slice(0, COPY_PAGE_SIZE);
 	for (let offset = 0; offset < page.length; offset += COPY_INSERT_SIZE) {
 		await logs
-			.insert(d1WorkAttemptSteps)
+			.insert(partitionAttemptSteps)
 			.values(page.slice(offset, offset + COPY_INSERT_SIZE))
 			.onConflictDoNothing();
 	}
-	const copied = await workAttemptStepQueries(logs, scope).page(
+	const copied = await partitionAttemptStepQueries(logs, scope).page(
 		page.length + 1,
 		false,
 		scope.afterSeq,

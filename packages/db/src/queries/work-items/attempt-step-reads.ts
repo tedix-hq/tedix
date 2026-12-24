@@ -19,6 +19,7 @@ import {
 	isWorkAttemptHistorySettled,
 	workAttemptStepQueries,
 } from "./attempt-step-archive";
+import { partitionAttemptStepQueries } from "./attempt-step-partitions";
 import { ACTIVE_ATTEMPT_STATES, WorkFactoryError } from "./factory-state";
 import { BEFORE_FIRST_ATTEMPT } from "./attempt-steps";
 import { isWorkAttemptLive, findWorkAttemptForSteps } from "./attempt-liveness";
@@ -122,7 +123,7 @@ export async function listWorkAttemptSteps(
 		: [];
 	const archiveSteps = partitions.map(({ db: partition }) => ({
 		partition,
-		queries: workAttemptStepQueries(partition, scope),
+		queries: partitionAttemptStepQueries(partition, scope),
 	}));
 	const archived = await Promise.all(
 		archiveSteps.map(({ partition, queries }) =>

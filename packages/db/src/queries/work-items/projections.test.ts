@@ -1,11 +1,10 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { gitCommitAliases } from "../../schema/git-commit-aliases";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "../../test/test-postgres";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
+import { gitCommitAliases } from "../../schema-pg/core";
 
 const openedAt = "2026-08-20T10:00:00Z";
 const startedAt = "2026-08-20T12:00:00Z";
@@ -116,7 +115,7 @@ it("resolves 100 distinct commit SHAs in one alias query without rewriting store
 	for (let i = 0; i < 50; i++) {
 		const first = aliasFor(2 * i);
 		const second = aliasFor(2 * i + 1);
-		await db.insert(coreTable(db, gitCommitAliases)).values([first, second]);
+		await db.insert(gitCommitAliases).values([first, second]);
 		const id = `attempt-${i}`;
 		const proof = (firstSha: string, secondSha: string) =>
 			i === 0

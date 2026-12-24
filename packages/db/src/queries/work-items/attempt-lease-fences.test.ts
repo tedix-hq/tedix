@@ -1,30 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { workAttemptMessages } from "../../schema/work-attempt-activity";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workEvidence } from "../../schema/work-evidence";
-import {
-	workItems,
-	workItemComments,
-	workItemRelations,
-} from "../../schema/work-items";
-import { projects } from "../../schema/projects";
-import {
-	workAdmissions,
-	workBudgetReservations,
-	workBudgetEnvelopes,
-	workResourcePools,
-	workResourceRequirements,
-	workResourceReservations,
-} from "../../schema/work-factory";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "../../schema/work-interactions";
 import { addWorkItemComment } from "./comments";
 import {
 	hasWorkAttemptReadGrant,
@@ -63,6 +40,24 @@ import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-cl
 import { appendWorkAttemptSteps } from "./attempt-step-writes";
 import { listWorkAttemptSteps } from "./attempt-step-reads";
 import { sendWorkAttemptMessage } from "./attempt-messages";
+import {
+	projects,
+	workAdmissions,
+	workAttemptMessages,
+	workAttempts,
+	workBudgetEnvelopes,
+	workBudgetReservations,
+	workEvents,
+	workEvidence,
+	workInteractionResponses,
+	workInteractions,
+	workItemComments,
+	workItemRelations,
+	workItems,
+	workResourcePools,
+	workResourceRequirements,
+	workResourceReservations,
+} from "../../schema-pg/core";
 
 const start = "2026-10-01T00:00:00.000Z";
 const expiry = "2026-10-01T00:05:00.000Z";
@@ -117,7 +112,7 @@ async function fixture() {
 		${seedAgents}
 	`);
 	// The area's owners ask for a check on everything handed in under it.
-	await db.insert(coreTable(db, projects)).values({
+	await db.insert(projects).values({
 		id: "area",
 		orgId: "org",
 		key: "AREA",
@@ -125,7 +120,7 @@ async function fixture() {
 		metadata: { reviewRule: { alwaysCheck: true, reason: "Changes invoices" } },
 		createdAt: start,
 	});
-	await db.insert(coreTable(db, workItems)).values({
+	await db.insert(workItems).values({
 		id: "work",
 		orgId: "org",
 		projectId: "area",
@@ -135,7 +130,7 @@ async function fixture() {
 		admissionSpecRevision: "original",
 		createdAt: start,
 	});
-	await db.insert(coreTable(db, workAdmissions)).values({
+	await db.insert(workAdmissions).values({
 		...lease,
 		...agentIdentity,
 		id: "admission",
@@ -146,7 +141,7 @@ async function fixture() {
 		createdAt: start,
 	});
 	const held = { ...lease, admissionId: "admission", reservedAt: start };
-	await db.insert(coreTable(db, workResourcePools)).values({
+	await db.insert(workResourcePools).values({
 		id: "pool",
 		orgId: "org",
 		resourceKey: "executor",
@@ -154,7 +149,7 @@ async function fixture() {
 		capacity: 1,
 		createdAt: start,
 	});
-	await db.insert(coreTable(db, workResourceRequirements)).values({
+	await db.insert(workResourceRequirements).values({
 		orgId: "org",
 		workItemId: "work",
 		resourceKey: "executor",
@@ -162,7 +157,7 @@ async function fixture() {
 		createdAt: start,
 		updatedAt: start,
 	});
-	await db.insert(coreTable(db, workBudgetEnvelopes)).values({
+	await db.insert(workBudgetEnvelopes).values({
 		id: "envelope",
 		orgId: "org",
 		scopeType: "work_item",
@@ -171,7 +166,7 @@ async function fixture() {
 		reservationMicros: 1000,
 		createdAt: start,
 	});
-	await db.insert(coreTable(db, workResourceReservations)).values({
+	await db.insert(workResourceReservations).values({
 		...held,
 		id: "resource",
 		poolId: "pool",
@@ -179,14 +174,14 @@ async function fixture() {
 		resourceKey: "executor",
 		quantity: 1,
 	});
-	await db.insert(coreTable(db, workBudgetReservations)).values({
+	await db.insert(workBudgetReservations).values({
 		...held,
 		id: "budget",
 		envelopeId: "envelope",
 		envelopeVersion: 1,
 		amountMicros: 1000,
 	});
-	await db.insert(coreTable(db, workAttempts)).values({
+	await db.insert(workAttempts).values({
 		...lease,
 		...agentIdentity,
 		id: "attempt",
@@ -220,19 +215,13 @@ const accountableOwner = {
 };
 
 async function readWork(db: Db, id: string) {
-	return (
-		await db
-			.select()
-			.from(coreTable(db, workItems))
-			.where(eq(coreTable(db, workItems).id, id))
-	)[0]!;
+	return (await db.select().from(workItems).where(eq(workItems.id, id)))[0]!;
 }
 async function commentBodies(db: Db, workItemId: string) {
-	const comments = coreTable(db, workItemComments);
 	const rows = await db
-		.select({ body: comments.body })
-		.from(comments)
-		.where(eq(comments.workItemId, workItemId));
+		.select({ body: workItemComments.body })
+		.from(workItemComments)
+		.where(eq(workItemComments.workItemId, workItemId));
 	return rows.map(({ body }) => body);
 }
 function workRow(
@@ -280,7 +269,7 @@ function landedAttemptRow(id: string, workItemId: string) {
 	});
 }
 function insertProof(db: Db) {
-	return db.insert(coreTable(db, workEvidence)).values({
+	return db.insert(workEvidence).values({
 		id: "proof",
 		orgId: "org",
 		workItemId: "work",
@@ -327,9 +316,9 @@ function handIn(
 }
 async function addDependent(db: Db) {
 	await db
-		.insert(coreTable(db, workItems))
+		.insert(workItems)
 		.values(workRow("dependent", { projectId: "area", riskLevel: "low" }));
-	await db.insert(coreTable(db, workItemRelations)).values({
+	await db.insert(workItemRelations).values({
 		id: "dependent-edge",
 		orgId: "org",
 		fromWorkItemId: "work",
@@ -343,14 +332,12 @@ async function settleBlockedLane(
 	blocked: Record<string, JsonValue>,
 	work: Partial<typeof workItems.$inferInsert> = {},
 ) {
-	await db.update(coreTable(db, workItems)).set({
+	await db.update(workItems).set({
 		...accountableOwner,
 		acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
 		...work,
 	});
-	await db
-		.update(coreTable(db, workAttempts))
-		.set({ metadata: { lane: true }, version: 2 });
+	await db.update(workAttempts).set({ metadata: { lane: true }, version: 2 });
 	return settleWorkItemAttempt(db, {
 		...caller,
 		outcome: "cancelled",
@@ -373,9 +360,7 @@ it("limits resource reads to the approved targets on the live admitted revision 
 		now: start,
 	};
 	expect(await hasWorkAttemptReadGrant(db, request)).toBe(false);
-	await db
-		.update(coreTable(db, workItems))
-		.set({ resourceReadGrants: [skill, run] });
+	await db.update(workItems).set({ resourceReadGrants: [skill, run] });
 	expect(await hasWorkAttemptReadGrant(db, request)).toBe(true);
 	expect(await hasWorkAttemptReadGrant(db, { ...request, resource: run })).toBe(
 		true,
@@ -410,19 +395,19 @@ it.each(["session", "other-session"])(
 	async (editSession) => {
 		const { db } = await fixture();
 		// Two edits: the first moves the admission spec, the second the contract.
-		await db.update(coreTable(db, workItems)).set({
+		await db.update(workItems).set({
 			projectId: null,
 			version: 2,
 			admissionSpecRevision: "edited",
 		});
-		await db.update(coreTable(db, workItems)).set({
+		await db.update(workItems).set({
 			version: 3,
 			acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
 		});
 		await db
-			.update(coreTable(db, workAttempts))
+			.update(workAttempts)
 			.set({ metadata: { lane: true, dispatchVersion: 1 }, version: 2 });
-		await db.insert(coreTable(db, workEvents)).values(
+		await db.insert(workEvents).values(
 			[2, 3].map((version) => ({
 				id: `edit-${version}`,
 				orgId: "org",
@@ -451,16 +436,14 @@ it.each(["session", "other-session"])(
 			await expect(result).rejects.toThrow(
 				"Closeout requires admission for the current Work revision",
 			);
-			expect(
-				(await db.select().from(coreTable(db, workAttempts)))[0]?.outcome,
-			).toBeNull();
+			expect((await db.select().from(workAttempts))[0]?.outcome).toBeNull();
 		}
 	},
 );
 
 it("keeps owner-update saving, native delivery and explicit current-session acknowledgment separate before closeout", async () => {
 	const { db } = await fixture();
-	await db.update(coreTable(db, workItems)).set(accountableOwner);
+	await db.update(workItems).set(accountableOwner);
 	const note = (
 		id: string,
 		extra: Partial<Parameters<typeof addWorkItemComment>[1]> = {},
@@ -477,8 +460,8 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 			...extra,
 		});
 	const opened = async () => [
-		(await db.select().from(coreTable(db, workInteractions))).length,
-		(await db.select().from(coreTable(db, workAttemptMessages))).length,
+		(await db.select().from(workInteractions)).length,
+		(await db.select().from(workAttemptMessages)).length,
 	];
 	await note("peer-note", {
 		authorId: "peer",
@@ -487,12 +470,10 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 	});
 	expect(await opened()).toEqual([0, 0]);
 	await note("owner-update", { opensOwnerUpdate: true });
-	const requests = await db.select().from(coreTable(db, workInteractions));
+	const requests = await db.select().from(workInteractions);
 	const [request] = requests;
 	expect(await opened()).toEqual([1, 1]);
-	expect(
-		(await db.select().from(coreTable(db, workAttempts)))[0],
-	).toMatchObject({
+	expect((await db.select().from(workAttempts))[0]).toMatchObject({
 		version: 2,
 		expiresAt: expiry,
 		heartbeatAt: start,
@@ -534,7 +515,7 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 		version: number,
 		session: { sessionId: string; externalSessionKey: string },
 	) =>
-		db.insert(coreTable(db, workInteractionResponses)).values({
+		db.insert(workInteractionResponses).values({
 			id,
 			orgId: "org",
 			interactionId: request!.id,
@@ -563,7 +544,7 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 	// Late owner comments must not revive this terminal Attempt or enqueue more work.
 	await note("late-update", { recordActivity: false, opensOwnerUpdate: true });
 	expect(await opened()).toEqual([1, 1]);
-	expect(await db.select().from(coreTable(db, workAttempts))).toHaveLength(1);
+	expect(await db.select().from(workAttempts)).toHaveLength(1);
 });
 
 describe("Work review on hand-in", () => {
@@ -579,7 +560,7 @@ describe("Work review on hand-in", () => {
 			expect.objectContaining({ gate: "dependencies", evaluation: "passed" }),
 		);
 		await unguarded(engine, () =>
-			db.insert(coreTable(db, workAttempts)).values(
+			db.insert(workAttempts).values(
 				attemptRow("dependent-attempt", "dependent", {
 					executorId: "worker",
 				}),
@@ -609,7 +590,7 @@ describe("Work review on hand-in", () => {
 		} = {},
 	) {
 		const { db, engine } = await fixture();
-		await db.update(coreTable(db, workItems)).set(accountableOwner);
+		await db.update(workItems).set(accountableOwner);
 		if (options.withDependent) await addDependent(db);
 		const { workItem } = await handIn(db, options.outcome);
 		const checkId = workItem.reviewWorkItemId!;
@@ -617,7 +598,7 @@ describe("Work review on hand-in", () => {
 		const startCheck = (number: number) =>
 			unguarded(engine, () =>
 				db
-					.insert(coreTable(db, workAttempts))
+					.insert(workAttempts)
 					.values(
 						attemptRow(attemptId(number), checkId, { attemptNumber: number }),
 					),
@@ -640,10 +621,7 @@ describe("Work review on hand-in", () => {
 			});
 		const original = () => readWork(db, "work");
 		const children = async () =>
-			db
-				.select()
-				.from(coreTable(db, workItems))
-				.where(eq(coreTable(db, workItems).parentWorkItemId, "work"));
+			db.select().from(workItems).where(eq(workItems.parentWorkItemId, "work"));
 		return { db, engine, checkId, startCheck, settleCheck, original, children };
 	}
 
@@ -658,9 +636,9 @@ describe("Work review on hand-in", () => {
 			(label) => `https://example.test/evidence/${label.repeat(1_000)}`,
 		);
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ metadata: { reviewFindings } })
-			.where(eq(coreTable(db, workItems).id, caller.workItemId));
+			.where(eq(workItems.id, caller.workItemId));
 
 		const { workItem } = await settleWorkItemAttempt(db, {
 			...caller,
@@ -677,9 +655,9 @@ describe("Work review on hand-in", () => {
 	it("lets only the accountable owner close after the check following a rethink fails", async () => {
 		const { db, settleCheck, original, children } = await handedInCheck();
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ reviewRound: 3 })
-			.where(eq(coreTable(db, workItems).id, "work"));
+			.where(eq(workItems.id, "work"));
 		await settleCheck(
 			"succeeded",
 			verdictMetadata({ verdict: "fail", findings: ["Still broken"] }),
@@ -822,7 +800,7 @@ describe("Work review on hand-in", () => {
 		expect(await getWorkRunBlockWait(db, "org", checkId, overdue)).toContain(
 			commitSha,
 		);
-		expect(await db.select().from(coreTable(db, workInteractions))).toEqual([]);
+		expect(await db.select().from(workInteractions)).toEqual([]);
 		expect(
 			(await commentBodies(db, "work")).filter((b) =>
 				b.startsWith("Review overdue"),
@@ -862,9 +840,7 @@ describe("Work review on hand-in", () => {
 
 	it("writes the overdue notice when the linked Check is missing", async () => {
 		const { db, checkId } = await handedInCheck({ startAttempt: false });
-		await db
-			.delete(coreTable(db, workItems))
-			.where(eq(coreTable(db, workItems).id, checkId));
+		await db.delete(workItems).where(eq(workItems.id, checkId));
 
 		await recordOverdueWorkReviews(db, "org", overdue);
 
@@ -934,14 +910,14 @@ describe("Work review on hand-in", () => {
 			expiresAt,
 		};
 		await unguarded(engine, async () => {
-			await db.insert(coreTable(db, workAttempts)).values(
+			await db.insert(workAttempts).values(
 				attemptRow("check-queued", checkId, {
 					admissionId: held.admissionId,
 					runtimeState: "queued",
 					expiresAt,
 				}),
 			);
-			await db.insert(coreTable(db, workResourceReservations)).values({
+			await db.insert(workResourceReservations).values({
 				...held,
 				id: "check-resource",
 				poolId: "pool",
@@ -949,7 +925,7 @@ describe("Work review on hand-in", () => {
 				resourceKey: "executor",
 				quantity: 1,
 			});
-			await db.insert(coreTable(db, workBudgetReservations)).values({
+			await db.insert(workBudgetReservations).values({
 				...held,
 				id: "check-budget",
 				envelopeId: "envelope",
@@ -1038,7 +1014,7 @@ describe("Work review on hand-in", () => {
 		) => {
 			const id = `run-${++n}`;
 			await unguarded(engine, () =>
-				db.insert(coreTable(db, workAttempts)).values(
+				db.insert(workAttempts).values(
 					attemptRow(id, workItemId, {
 						executorId: `runner-${n}`,
 						attemptNumber: n + 1,
@@ -1349,7 +1325,7 @@ describe("Work review on hand-in", () => {
 		// Both landed without landedAt; a person asked to run "rerun" again.
 		await unguarded(engine, () =>
 			db
-				.insert(coreTable(db, workAttempts))
+				.insert(workAttempts)
 				.values(
 					["held", "rerun"].map((id) => landedAttemptRow(`${id}-landing`, id)),
 				),
@@ -1585,17 +1561,13 @@ describe("Attempt lease write fences", () => {
 				await engine.exec("DROP INDEX uniq_work_attempt_active");
 				await unguarded(engine, () =>
 					db
-						.insert(coreTable(db, workAttempts))
+						.insert(workAttempts)
 						.values(attemptRow("successor", "work", successor)),
 				);
 			}
-			const before = await db.select().from(coreTable(db, workAttempts));
-			const resources = await db
-				.select()
-				.from(coreTable(db, workResourceReservations));
-			const budgets = await db
-				.select()
-				.from(coreTable(db, workBudgetReservations));
+			const before = await db.select().from(workAttempts);
+			const resources = await db.select().from(workResourceReservations);
+			const budgets = await db.select().from(workBudgetReservations);
 			await expect(
 				heartbeatWorkItemAttempt(db, {
 					...input,
@@ -1610,16 +1582,12 @@ describe("Attempt lease write fences", () => {
 					outcome: "succeeded",
 				}),
 			).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
-			expect(await db.select().from(coreTable(db, workAttempts))).toEqual(
-				before,
+			expect(await db.select().from(workAttempts)).toEqual(before);
+			expect(await db.select().from(workResourceReservations)).toEqual(
+				resources,
 			);
-			expect(
-				await db.select().from(coreTable(db, workResourceReservations)),
-			).toEqual(resources);
-			expect(
-				await db.select().from(coreTable(db, workBudgetReservations)),
-			).toEqual(budgets);
-			expect(await db.select().from(coreTable(db, workEvents))).toEqual([]);
+			expect(await db.select().from(workBudgetReservations)).toEqual(budgets);
+			expect(await db.select().from(workEvents)).toEqual([]);
 			expect((await readWork(db, "work")).disposition).toBe("accepted");
 		},
 	);
@@ -1775,7 +1743,7 @@ describe("Attempt lease write fences", () => {
 				.where(eq(workAttempts.id, caller.attemptId));
 			if (scenario === "superseded") {
 				await unguarded(engine, () =>
-					db.insert(coreTable(db, workAttempts)).values(
+					db.insert(workAttempts).values(
 						attemptRow("successor", "work", {
 							...successor,
 							runtimeState: "expired",

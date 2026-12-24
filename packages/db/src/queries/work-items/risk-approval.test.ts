@@ -1,19 +1,18 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { workItems } from "../../schema/work-items";
-import {
-	type WorkApprovalProposal,
-	workApprovalProposals,
-} from "../../schema/work-approvals";
-import { organizationMembers } from "../../schema/organization-members";
-import { tedis } from "../../schema/tedis";
-import { policyPacks } from "../../schema/control-plane";
+import type { WorkApprovalProposal } from "../../schema/work-approvals";
 import { deriveWorkItemReadiness } from "./readiness";
 import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import { listWorkApprovalInbox } from "./approval-reads";
 import { decideWorkApproval } from "./approvals";
 import { ensureWorkRiskApproval } from "./risk-approvals";
+import {
+	organizationMembers,
+	policyPacks,
+	tedis,
+	workApprovalProposals,
+	workItems,
+} from "../../schema-pg/core";
 
 const now = "2026-10-20T12:00:00.000Z";
 const approverTedi = "approval-tedi";
@@ -40,7 +39,7 @@ async function setup(
 		INSERT INTO users(id,email) VALUES
 			('owner','owner@example.test'),('accountable','accountable@example.test');
 	`);
-	await db.insert(coreTable(db, organizationMembers)).values(
+	await db.insert(organizationMembers).values(
 		(["owner", "accountable"] as const).map((userId) => ({
 			id: `${userId}-member`,
 			organizationId: "org",
@@ -54,7 +53,7 @@ async function setup(
 		})),
 	);
 	if (input.tediStatus !== null) {
-		await db.insert(coreTable(db, tedis)).values([
+		await db.insert(tedis).values([
 			{
 				id: approverTedi,
 				organizationId: "org",
@@ -70,7 +69,7 @@ async function setup(
 				status: "active",
 			},
 		]);
-		await db.insert(coreTable(db, policyPacks)).values({
+		await db.insert(policyPacks).values({
 			id: "pack",
 			organizationId: "org",
 			name: "Fictional pack",
@@ -85,7 +84,7 @@ async function setup(
 		});
 	}
 	const [item] = await db
-		.insert(coreTable(db, workItems))
+		.insert(workItems)
 		.values({
 			id: "work",
 			orgId: "org",
@@ -138,7 +137,7 @@ describe("automatic risk approvals", () => {
 		const { db, item } = await setup({ tediStatus: null });
 		await ensureWorkRiskApproval(db, item, now);
 		const [request] = await pendingProposals(db);
-		await db.update(coreTable(db, workItems)).set({ disposition: "cancelled" });
+		await db.update(workItems).set({ disposition: "cancelled" });
 		expect(await pendingProposals(db)).toEqual([]);
 		await expect(decide(db, request!, "rejected")).rejects.toMatchObject({
 			code: "CONFLICT",
@@ -181,9 +180,9 @@ describe("automatic risk approvals", () => {
 			]);
 			await decide(db, pending[0]!, decision);
 			await ensureWorkRiskApproval(db, item, now);
-			expect(
-				await db.select().from(coreTable(db, workApprovalProposals)),
-			).toMatchObject([{ id: pending[0]!.id, status: decision }]);
+			expect(await db.select().from(workApprovalProposals)).toMatchObject([
+				{ id: pending[0]!.id, status: decision },
+			]);
 		},
 	);
 });
@@ -283,7 +282,7 @@ describe("risk approvals for a designated approval tedi", () => {
 		const [original] = await pendingProposals(db);
 		await decide(db, original!, "approved");
 		const [changed] = await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ version: 2, description: "Also rewrite the dispatcher" })
 			.returning();
 		await ensureWorkRiskApproval(db, changed!, now);

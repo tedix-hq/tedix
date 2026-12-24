@@ -502,11 +502,6 @@ export function analyzeSqliteIndexHints(files: SourceFile[]): string[] {
 
 // ── Work lifecycle queries are native Postgres ──────────────────────────────
 
-/** Attempt steps also live in the D1 log partitions, so these two follow the handle. */
-const WORK_LOG_STORE_READERS = new Set([
-	"packages/db/src/queries/work-items/agent-run-activity.ts",
-	"packages/db/src/queries/work-items/attempt-step-archive.ts",
-]);
 const WORK_QUERY_RE =
 	/^packages\/db\/src\/queries\/(?:work-items\/|work-attention|work-agent-sessions)/;
 const DUAL_STORE_IMPORT_RE =
@@ -517,7 +512,6 @@ export function analyzeNativeWorkQueries(files: SourceFile[]): string[] {
 		.filter(
 			(file) =>
 				WORK_QUERY_RE.test(file.path) &&
-				!WORK_LOG_STORE_READERS.has(file.path) &&
 				DUAL_STORE_IMPORT_RE.test(stripComments(file.text)),
 		)
 		.map(

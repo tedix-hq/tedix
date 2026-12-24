@@ -2,23 +2,6 @@ import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decisi
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonWrite } from "../../core-store/dialect";
-import { createMigratedStore } from "../../test/migrated-stores";
-import { workDue } from "../../schema/work-due";
-import { organizations } from "../../schema/organizations";
-import { organizationMembers } from "../../schema/organization-members";
-import { tedis } from "../../schema/tedis";
-import { projects } from "../../schema/projects";
-import { tediObjectives } from "../../schema/tedi-objectives";
-import { commitmentWakeOutbox } from "../../schema/commitment-wake-outbox";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems, workItemRelations } from "../../schema/work-items";
-import { workAdmissions } from "../../schema/work-factory";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "../../schema/work-interactions";
 import {
 	listWorkInteractionInbox,
 	listWorkInteractionInboxEnrichment,
@@ -50,8 +33,6 @@ import {
 	type DecisionSource,
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DeckSweepReceiptSchema } from "@tedix/api-contract/schemas/deck-pipeline";
-import { tediEmailThreads, tediEmailMessages } from "../../schema/tedi-email";
-import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { flushWorkInteractionDigests } from "./interaction-digests";
 import { reviewWorkInteraction } from "./interaction-reviews";
 import { retireDecisionReviews } from "./decision-review-retirement";
@@ -71,6 +52,26 @@ import { decisionSourcesReview } from "./decision-sources";
 import { decisionActionChangeDetail } from "./decision-action-recheck";
 import { getDeckDecisionContexts } from "../deck-decision-contexts";
 import { upsertDecisionEdges } from "../decision-edges";
+import { jsonWrite } from "../../core-store/pg-sql";
+import {
+	commitmentWakeOutbox,
+	organizationMembers,
+	organizations,
+	projects,
+	tediEmailMessages,
+	tediEmailThreads,
+	tediObjectives,
+	tedis,
+	workAdmissions,
+	workAttempts,
+	workDue,
+	workInteractionResponses,
+	workInteractions,
+	workItemRelations,
+	workItems,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
 
 const at = "2026-11-25T12:00:00.000Z";
 const later = "2026-11-26T08:00:00.000Z";
@@ -137,8 +138,8 @@ describe("Work question and deck queries on Postgres", () => {
 	let db: DbClient;
 	let close: (() => void | Promise<void>) | undefined;
 	beforeAll(async () => {
-		({ db, close } = await createMigratedStore("postgres"));
-		await db.insert(coreTable(db, organizations)).values([
+		({ db, close } = await createMigratedPostgres());
+		await db.insert(organizations).values([
 			{
 				id: "orchard",
 				name: "Orchard",
@@ -150,7 +151,7 @@ describe("Work question and deck queries on Postgres", () => {
 			},
 			{ id: "river", name: "River", slug: "river", metadata: {} },
 		]);
-		await db.insert(coreTable(db, organizationMembers)).values(
+		await db.insert(organizationMembers).values(
 			["reader", "someone"].map((id) => ({
 				id,
 				organizationId: "orchard",
@@ -159,13 +160,13 @@ describe("Work question and deck queries on Postgres", () => {
 				email: `${id}@example.test`,
 			})),
 		);
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: gardener,
 			organizationId: "orchard",
 			name: "Gardener",
 			slug: "gardener",
 		});
-		await db.insert(coreTable(db, tediObjectives)).values({
+		await db.insert(tediObjectives).values({
 			id: "grow",
 			orgId: "orchard",
 			tediId: gardener,
@@ -175,7 +176,7 @@ describe("Work question and deck queries on Postgres", () => {
 			priority: 1,
 			createdAt: at,
 		});
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: "trees",
 			orgId: "orchard",
 			key: "TREES",
@@ -184,7 +185,7 @@ describe("Work question and deck queries on Postgres", () => {
 			createdAt: at,
 		});
 		await db
-			.insert(coreTable(db, workItems))
+			.insert(workItems)
 			.values([
 				work("source", { projectId: "trees", riskLevel: "medium" }),
 				work("waiting", { projectId: "trees" }),
@@ -197,7 +198,7 @@ describe("Work question and deck queries on Postgres", () => {
 			executorId: gardener,
 			expiresAt: never,
 		};
-		await db.insert(coreTable(db, workAdmissions)).values({
+		await db.insert(workAdmissions).values({
 			...executor,
 			id: "admission",
 			workItemVersion: 1,
@@ -206,7 +207,7 @@ describe("Work question and deck queries on Postgres", () => {
 			decidedAt: at,
 			createdAt: at,
 		});
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			...executor,
 			id: "attempt",
 			admissionId: "admission",
@@ -216,7 +217,7 @@ describe("Work question and deck queries on Postgres", () => {
 			heartbeatAt: at,
 		});
 		// A dependency can arrive after the attempt was admitted.
-		await db.insert(coreTable(db, workItemRelations)).values({
+		await db.insert(workItemRelations).values({
 			id: "blocks",
 			orgId: "orchard",
 			fromWorkItemId: "source",
@@ -224,7 +225,7 @@ describe("Work question and deck queries on Postgres", () => {
 			relationType: "blocks",
 			createdAt: at,
 		});
-		await db.insert(coreTable(db, workInteractions)).values([
+		await db.insert(workInteractions).values([
 			interaction("card", {
 				subject: "Harvest?",
 				metadata: { sessionId: "session", host: "codex" },
@@ -241,7 +242,7 @@ describe("Work question and deck queries on Postgres", () => {
 			}),
 		]);
 		await db
-			.insert(coreTable(db, workInteractionResponses))
+			.insert(workInteractionResponses)
 			.values([
 				answer("answer", "card", "reader", "Yes"),
 				answer("private-answer", "private", "someone", "Private"),
@@ -252,16 +253,15 @@ describe("Work question and deck queries on Postgres", () => {
 		await close?.();
 	});
 	const cancel = (id: string, now: string) => {
-		const table = coreTable(db, workInteractions);
 		return db
-			.update(table)
+			.update(workInteractions)
 			.set({
 				status: "cancelled",
 				cancelledAt: now,
 				resolutionFence: `cancel-${id}`,
-				version: sql`${table.version}+1`,
+				version: sql`${workInteractions.version}+1`,
 			})
-			.where(eq(table.id, id));
+			.where(eq(workInteractions.id, id));
 	};
 	const ask = (id: string, kind: "question" | "coordination", now: string) =>
 		createWorkInteraction(db, {
@@ -281,7 +281,7 @@ describe("Work question and deck queries on Postgres", () => {
 		const revisionId = "20000000-0000-4000-8000-000000000800";
 		const threadId = "review-thread";
 		const mailbox = { organizationId: "orchard", tediId: gardener };
-		await db.insert(coreTable(db, tediEmailThreads)).values({
+		await db.insert(tediEmailThreads).values({
 			...mailbox,
 			id: threadId,
 			subjectNorm: "Review",
@@ -299,9 +299,9 @@ describe("Work question and deck queries on Postgres", () => {
 			receivedAt: at,
 		};
 		await db
-			.insert(coreTable(db, tediEmailMessages))
+			.insert(tediEmailMessages)
 			.values({ id: "first-message", ...message });
-		await db.insert(coreTable(db, workspaceOutputIndex)).values({
+		await db.insert(workspaceOutputIndex).values({
 			id: `${outputId}:1`,
 			organizationId: "orchard",
 			workspaceId: "review-space",
@@ -359,7 +359,7 @@ describe("Work question and deck queries on Postgres", () => {
 			}),
 		).toEqual({ current: false });
 		await db
-			.insert(coreTable(db, tediEmailMessages))
+			.insert(tediEmailMessages)
 			.values({ id: "delayed-message", ...message });
 		expect(await decisionSourcesReview(db, "orchard", current)).toEqual({
 			current: false,
@@ -367,7 +367,7 @@ describe("Work question and deck queries on Postgres", () => {
 	});
 	it("keeps comment relevance and continuation fences identical for decision callers", async () => {
 		const workId = "10000000-0000-4000-8000-000000000001";
-		await db.insert(coreTable(db, workItems)).values(work(workId));
+		await db.insert(workItems).values(work(workId));
 		for (const [id, authorId, metadata] of [
 			["progress", "reader", { decisionImpact: "progress" }],
 			["answer-record", "reader", { schema: "tedix.decision-answer.v1" }],
@@ -424,8 +424,10 @@ describe("Work question and deck queries on Postgres", () => {
 		expect(
 			await recordWorkDecisionContinuation(db, { ...signal, orgId: "river" }),
 		).toHaveLength(0);
-		const items = coreTable(db, workItems);
-		const [item] = await db.select().from(items).where(eq(items.id, workId));
+		const [item] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, workId));
 		expect(item).toMatchObject({
 			version: 1,
 			metadata: { decisionContinuation: { responseId: "answer" } },
@@ -491,7 +493,7 @@ describe("Work question and deck queries on Postgres", () => {
 	});
 	it("nudges due handoffs once and withdraws a nudge when its ask closes", async () => {
 		const now = "2026-11-26T09:00:00.000Z";
-		await db.insert(coreTable(db, workInteractions)).values(
+		await db.insert(workInteractions).values(
 			["remind-a", "remind-b", "snoozed"].map((id) =>
 				interaction(id, {
 					creatorType: "system",
@@ -553,7 +555,7 @@ describe("Work question and deck queries on Postgres", () => {
 			reasoning: "Changed facts",
 			options: [option("review", "approve"), option("dismiss", "reject")],
 		});
-		await db.insert(coreTable(db, workInteractions)).values(
+		await db.insert(workInteractions).values(
 			interaction("facts-review", {
 				workItemId: undefined,
 				projectId: "trees",
@@ -657,11 +659,10 @@ describe("Work question and deck queries on Postgres", () => {
 			rules: [],
 		});
 		expect(await getDeckSweepReceipt(db, "orchard")).toEqual(receipt);
-		const table = coreTable(db, organizations);
 		const [row] = await db
-			.select({ metadata: table.metadata })
-			.from(table)
-			.where(eq(table.id, "orchard"));
+			.select({ metadata: organizations.metadata })
+			.from(organizations)
+			.where(eq(organizations.id, "orchard"));
 		expect(row?.metadata).toMatchObject({
 			secretEgressMode: "warn",
 			decisionLearning: { deckPipeline: { rules: [], hidingClasses } },
@@ -669,11 +670,10 @@ describe("Work question and deck queries on Postgres", () => {
 		expect(await getDeckSweepReceipt(db, "river")).toBeNull();
 	});
 	it("treats a malformed deck sweep receipt as missing", async () => {
-		const table = coreTable(db, organizations);
 		await db
-			.update(table)
-			.set({ metadata: jsonWrite(db, table.metadata, ["deckSweep"], "{") })
-			.where(eq(table.id, "river"));
+			.update(organizations)
+			.set({ metadata: jsonWrite(organizations.metadata, ["deckSweep"], "{") })
+			.where(eq(organizations.id, "river"));
 		expect(await getDeckSweepReceipt(db, "river")).toBeNull();
 	});
 	it("writes only owned delivery rows and preserves the first channel and timestamp on acknowledgement", async () => {
@@ -750,9 +750,8 @@ describe("Work question and deck queries on Postgres", () => {
 	it("accepts a decision effect receipt after more than 100 earlier responses", async () => {
 		const interactionId = "long-decision";
 		const citedWorkId = crypto.randomUUID();
-		const works = coreTable(db, workItems);
-		await db.insert(works).values(work(citedWorkId));
-		await db.insert(coreTable(db, workInteractions)).values(
+		await db.insert(workItems).values(work(citedWorkId));
+		await db.insert(workInteractions).values(
 			interaction(interactionId, {
 				metadata: {
 					decisionSources: [
@@ -761,9 +760,8 @@ describe("Work question and deck queries on Postgres", () => {
 				},
 			}),
 		);
-		const responses = coreTable(db, workInteractionResponses);
 		for (let index = 0; index < 101; index++) {
-			await db.insert(responses).values({
+			await db.insert(workInteractionResponses).values({
 				...answer(`earlier-${index}`, interactionId, "reader", "More context"),
 				resolvedRequestVersion: index + 2,
 				resolvesRequest: false,
@@ -785,7 +783,10 @@ describe("Work question and deck queries on Postgres", () => {
 			resolvesRequest: false,
 			metadata: { decisionEffect: { kind, status: "started" } },
 		});
-		await db.update(works).set({ version: 2 }).where(eq(works.id, citedWorkId));
+		await db
+			.update(workItems)
+			.set({ version: 2 })
+			.where(eq(workItems.id, citedWorkId));
 		const receipt = {
 			...response,
 			id: "long-decision-succeeded",
@@ -811,11 +812,9 @@ describe("Work question and deck queries on Postgres", () => {
 	});
 
 	it("guards responses, rolls back a later write failure and maintains related history and wake projections", async () => {
-		const requests = coreTable(db, workInteractions);
-		const responses = coreTable(db, workInteractionResponses);
 		const source = { kind: "output", id: "plan", revisionId: "draft" };
 		const guarded = { orgId: "orchard", interactionId: "guarded" };
-		await db.insert(requests).values(
+		await db.insert(workInteractions).values(
 			interaction("guarded", {
 				subject: "Approve harvest",
 				metadata: { decisionSources: [source] },
@@ -827,23 +826,25 @@ describe("Work question and deck queries on Postgres", () => {
 		};
 		await expect(
 			db
-				.insert(responses)
+				.insert(workInteractionResponses)
 				.values({ ...reply, id: "wrong-reader", responderId: "someone" }),
 		).rejects.toThrow();
 		await expect(
 			db.batch([
-				db.insert(responses).values(reply),
-				db.insert(responses).values({ ...reply, id: "stale-answer" }),
+				db.insert(workInteractionResponses).values(reply),
+				db
+					.insert(workInteractionResponses)
+					.values({ ...reply, id: "stale-answer" }),
 			]),
 		).rejects.toThrow();
 		const state = () => getWorkInteraction(db, guarded);
 		expect(await state()).toMatchObject({ status: "open", version: 1 });
 		const guardedResponses = await db
-			.select({ id: responses.id })
-			.from(responses)
-			.where(eq(responses.interactionId, guarded.interactionId));
+			.select({ id: workInteractionResponses.id })
+			.from(workInteractionResponses)
+			.where(eq(workInteractionResponses.interactionId, guarded.interactionId));
 		expect(guardedResponses).toHaveLength(0);
-		await db.insert(responses).values(reply);
+		await db.insert(workInteractionResponses).values(reply);
 		expect(await state()).toMatchObject({
 			status: "resolved",
 			version: 2,
@@ -851,14 +852,16 @@ describe("Work question and deck queries on Postgres", () => {
 		});
 		await expect(
 			db
-				.update(requests)
+				.update(workInteractions)
 				.set({ prompt: "Changed" })
-				.where(eq(requests.id, "guarded")),
+				.where(eq(workInteractions.id, "guarded")),
 		).rejects.toThrow();
 		await expect(
-			db.delete(responses).where(eq(responses.id, reply.id)),
+			db
+				.delete(workInteractionResponses)
+				.where(eq(workInteractionResponses.id, reply.id)),
 		).rejects.toThrow();
-		await db.insert(requests).values(
+		await db.insert(workInteractions).values(
 			interaction("related", {
 				workItemId: undefined,
 				projectId: "trees",
@@ -882,19 +885,17 @@ describe("Work question and deck queries on Postgres", () => {
 				decision: { requestId: "guarded", body: "Yes" },
 			},
 		]);
-		const due = coreTable(db, workDue);
 		expect(
 			await db
-				.select({ kind: due.kind })
-				.from(due)
-				.where(eq(due.objectId, "guarded")),
+				.select({ kind: workDue.kind })
+				.from(workDue)
+				.where(eq(workDue.objectId, "guarded")),
 		).toContainEqual({ kind: "interaction-review-dispatch" });
-		const outbox = coreTable(db, commitmentWakeOutbox);
 		expect(
 			await db
-				.select({ sourceId: outbox.sourceId })
-				.from(outbox)
-				.where(eq(outbox.sourceId, reply.id)),
+				.select({ sourceId: commitmentWakeOutbox.sourceId })
+				.from(commitmentWakeOutbox)
+				.where(eq(commitmentWakeOutbox.sourceId, reply.id)),
 		).toEqual([{ sourceId: reply.id }]);
 	});
 

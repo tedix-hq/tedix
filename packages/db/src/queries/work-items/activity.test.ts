@@ -1,8 +1,5 @@
 import { readFileSync } from "node:fs";
-import { gitCommitAliases } from "../../schema/git-commit-aliases";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { workEvents } from "../../schema/work-events";
 import {
 	createIsolatedDatabase,
 	createMigratedPostgres,
@@ -10,6 +7,7 @@ import {
 	testPostgresUrl,
 } from "../../test/test-postgres";
 import { listWorkActivity } from "./activity";
+import { gitCommitAliases, workEvents } from "../../schema-pg/core";
 
 async function seed(equalTimes = false, onQuery?: (query: string) => void) {
 	const { db, engine, close } = await createMigratedPostgres(onQuery);
@@ -111,7 +109,7 @@ describe("listWorkActivity", () => {
 		});
 		expect(second.events.map((e) => e.id)).toEqual(["e2", "e3"]);
 		expect(second).toMatchObject({ nextSequence: 3, truncated: false });
-		await db.insert(coreTable(db, workEvents)).values({
+		await db.insert(workEvents).values({
 			id: "late",
 			orgId: "org",
 			workItemId: "sweep",
@@ -226,7 +224,6 @@ it("backfills Postgres activity scope and keeps it current as Work is filed", as
 it("resolves 50 distinct activity commits in one alias statement without changing payloads", async () => {
 	const statements: string[] = [];
 	const db = await seed(false, (query) => statements.push(query));
-	const eventsTable = coreTable(db, workEvents);
 	const expected = new Map<string, string>();
 	const payloads = new Map<string, unknown>();
 	for (let i = 0; i < 50; i++) {
@@ -235,14 +232,14 @@ it("resolves 50 distinct activity commits in one alias statement without changin
 		// An absent alias (including a dropped commit) must remain visible.
 		if (i !== 49)
 			await db
-				.insert(coreTable(db, gitCommitAliases))
+				.insert(gitCommitAliases)
 				.values({ oldSha, newSha, repository: "example/product" });
 		const id = `alias-${i}`;
 		const stored = i % 2 === 0 ? newSha.toUpperCase() : oldSha;
 		const payload = { settlement: { mode: "commit", commitShas: [stored] } };
 		payloads.set(id, payload);
 		expected.set(id, i === 49 ? oldSha : newSha);
-		await db.insert(eventsTable).values({
+		await db.insert(workEvents).values({
 			id,
 			orgId: "org",
 			workItemId: "sweep",
@@ -262,8 +259,8 @@ it("resolves 50 distinct activity commits in one alias statement without changin
 		statements.filter((query) => query.includes('"git_commit_aliases"')),
 	).toHaveLength(1);
 	for (const row of await db
-		.select({ id: eventsTable.id, payload: eventsTable.payload })
-		.from(eventsTable)) {
+		.select({ id: workEvents.id, payload: workEvents.payload })
+		.from(workEvents)) {
 		if (payloads.has(row.id)) expect(row.payload).toEqual(payloads.get(row.id));
 	}
 });

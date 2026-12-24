@@ -1,6 +1,3 @@
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { createDbClient } from "@tedix/db/client";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { call } from "@orpc/server";
 import { expect, it, vi } from "vite-plus/test";
@@ -119,10 +116,12 @@ it.each([
 	},
 );
 
-it("reads executor readiness with resource and budget checks in five D1 statements", async () => {
-	const sqlite = createMigratedSqlite();
-	try {
-		sqlite.exec(`
+it("reads executor readiness with resource and budget checks in five Postgres statements", async () => {
+	const statements: string[] = [];
+	const { db, engine } = await migratedCoreFixture((query) =>
+		statements.push(query),
+	);
+	await engine.exec(`
    INSERT INTO organizations(id,name,slug) VALUES('orchard','Orchard','orchard');
    INSERT INTO users(id,email) VALUES('owner','owner@example.test');
    INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES('owner','orchard','owner','owner','owner@example.test','owner','active');
@@ -137,37 +136,24 @@ it("reads executor readiness with resource and budget checks in five D1 statemen
    INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('orchard','${ITEM}','tools',1,'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
    INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('budget','orchard','work_item','${ITEM}',100,10,'USD','2026-01-01T00:00:00.000Z');
   `);
-		const statements: string[] = [];
-		const db = createDbClient(
-			createD1Facade(sqlite, {
-				maxBoundParams: 100,
-				onPrepare: (query) => {
-					statements.push(query);
-				},
-			}),
-		);
-		const result = await call(
-			getReadinessProcedure,
-			{ id: ITEM },
-			{
-				context: {
-					db,
-					env: {},
-					headers: new Headers({
-						"X-Service-Binding": "true",
-						"X-Tedix-Org-Id": "orchard",
-						"X-Tedix-Tedi-Id": "gardener",
-						"X-Tedix-Tedi-Scopes": "mcp:messaging.write",
-					}),
-				} as BaseContext,
-			},
-		);
-		expect(result).toMatchObject({ state: "ready", ready: true, reasons: [] });
-		expect(result.gates.every((gate) => gate.evaluation === "passed")).toBe(
-			true,
-		);
-		expect(statements).toHaveLength(5);
-	} finally {
-		sqlite.close();
-	}
+	statements.length = 0;
+	const result = await call(
+		getReadinessProcedure,
+		{ id: ITEM },
+		{
+			context: {
+				db,
+				env: {},
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Org-Id": "orchard",
+					"X-Tedix-Tedi-Id": "gardener",
+					"X-Tedix-Tedi-Scopes": "mcp:messaging.write",
+				}),
+			} as BaseContext,
+		},
+	);
+	expect(result).toMatchObject({ state: "ready", ready: true, reasons: [] });
+	expect(result.gates.every((gate) => gate.evaluation === "passed")).toBe(true);
+	expect(statements).toHaveLength(5);
 });

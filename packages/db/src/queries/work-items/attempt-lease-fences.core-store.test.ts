@@ -1,14 +1,5 @@
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../../schema/external-agent-identity";
-import { organizationMembers } from "../../schema/organization-members";
-import { organizations } from "../../schema/organizations";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { appendRunnerPolicyRevision } from "../runner-policy";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
@@ -20,6 +11,14 @@ import { respondToWorkInteraction } from "./interaction-responses";
 import { completeCheckedWork } from "./landed-work-close";
 import { completeWorkItem } from "./work-item-complete";
 import { getWorkItemById } from "./work-item-reads";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+	organizationMembers,
+	organizations,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
 
 const at = "2026-11-28T00:00:00.000Z";
 const finishedAt = "2026-11-28T00:30:00.000Z";
@@ -40,7 +39,7 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 		fixture = await createMigratedPostgres();
 		await fixture.engine.exec("SET session_replication_role = replica");
 		db = fixture.db;
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "org",
 			name: "Org",
 			slug: "org",
@@ -52,7 +51,7 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 		id: string,
 		overrides: Partial<typeof workItems.$inferInsert> = {},
 	) => {
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id,
 			orgId: "org",
 			title: id,
@@ -77,7 +76,7 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 			sessionId: actor.sessionId,
 			externalSessionKey: actor.externalSessionKey,
 		};
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id: identity.attemptId,
 			orgId: identity.orgId,
 			workItemId,
@@ -130,14 +129,14 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 			accountableOwnerId: "owner",
 		});
 		const attempt = await seedAttempt(id, "running");
-		await db.insert(coreTable(db, organizationMembers)).values({
+		await db.insert(organizationMembers).values({
 			id: "owner-member",
 			organizationId: "org",
 			userId: "owner",
 			descopeUserId: "owner",
 			email: "owner@example.test",
 		});
-		await db.insert(coreTable(db, externalAgentPrincipals)).values({
+		await db.insert(externalAgentPrincipals).values({
 			id: actor.id,
 			organizationId: "org",
 			key: "builder",
@@ -147,7 +146,7 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 			createdByType: "user",
 			createdById: "owner",
 		});
-		await db.insert(coreTable(db, externalAgentSessions)).values({
+		await db.insert(externalAgentSessions).values({
 			id: actor.sessionId,
 			organizationId: "org",
 			principalId: actor.id,

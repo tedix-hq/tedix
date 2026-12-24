@@ -2,18 +2,10 @@ import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { configureLogStore } from "../../log-stores";
-import { coreTable, postgresClientView } from "../../core-store/client";
+import { postgresClientView } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
-import { workAdmissions } from "../../schema/work-factory";
-import {
-	workAttemptMessages,
-	workAttemptSteps,
-} from "../../schema/work-attempt-activity";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
 	applyMigrations,
@@ -30,6 +22,14 @@ import {
 import { listAgentRuns } from "./agent-runs";
 import { acceptWorkItem } from "./work-item-accept";
 import { createWorkItem } from "./work-item-create";
+import { workAttemptSteps as partitionAttemptSteps } from "../../schema/work-attempt-activity";
+import {
+	workAdmissions,
+	workAttemptMessages,
+	workAttemptSteps,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
 
 const now = "2026-10-10T12:00:00.000Z";
 const later = "2026-10-10T12:30:00.000Z";
@@ -68,7 +68,7 @@ async function fixture() {
 			createdAt,
 			...extra,
 		}) satisfies typeof workItems.$inferInsert;
-	await db.insert(coreTable(db, workItems)).values([
+	await db.insert(workItems).values([
 		run("waiting", "2026-10-10T10:00:00.000Z"),
 		run("running", "2026-10-10T10:01:00.000Z"),
 		run("failed", "2026-10-10T10:02:00.000Z"),
@@ -157,14 +157,15 @@ describe("indexed agent run source", () => {
 		expect(agentRunSupervisionState(listedRun?.workItem.metadata)).toEqual(
 			state,
 		);
-
-		const table = coreTable(db, workItems);
-		await db.update(table).set({ metadata: {} }).where(eq(table.id, run.id));
+		await db
+			.update(workItems)
+			.set({ metadata: {} })
+			.where(eq(workItems.id, run.id));
 		expect(await agentRunIds(db)).toEqual({ runs: [], supervised: [] });
 		await db
-			.update(table)
+			.update(workItems)
 			.set({ metadata: { source: AGENT_RUN_SOURCE } })
-			.where(eq(table.id, run.id));
+			.where(eq(workItems.id, run.id));
 		expect(await agentRunIds(db)).toEqual(listed);
 	});
 
@@ -224,7 +225,7 @@ async function seedAttempts({
 		expiresAt: later,
 		...extra,
 	});
-	await db.insert(coreTable(db, workAttempts)).values([
+	await db.insert(workAttempts).values([
 		attempt("a-running", "running"),
 		attempt("a-failed-1", "failed", {
 			runtimeState: "failed",
@@ -264,7 +265,7 @@ async function seedActivity({
 	engine,
 }: Awaited<ReturnType<typeof fixture>>) {
 	await db
-		.insert(coreTable(db, workAttemptSteps))
+		.insert(workAttemptSteps)
 		.values([
 			step("a-running", "running", 1),
 			step("a-running", "running", 2),
@@ -287,7 +288,7 @@ async function seedActivity({
 		appliedAt,
 	});
 	await db
-		.insert(coreTable(db, workAttemptMessages))
+		.insert(workAttemptMessages)
 		.values([
 			message("m-applied", "follow_up", earlier),
 			message("m-waiting", "follow_up", null),
@@ -305,7 +306,7 @@ async function seedActivity({
 		...executor,
 		expiresAt: later,
 	};
-	await db.insert(coreTable(db, workAdmissions)).values([
+	await db.insert(workAdmissions).values([
 		{
 			...admission,
 			id: "adm-1",
@@ -328,11 +329,11 @@ async function seedActivity({
 	const archive = new DatabaseSync(":memory:");
 	onTestFinished(() => archive.close());
 	archive.exec("PRAGMA foreign_keys=OFF");
-	archive.exec(schemaDdl(workAttemptSteps));
+	archive.exec(schemaDdl(partitionAttemptSteps));
 	const binding = createD1Facade(archive);
 	configureLogStore(db, { LOGS_DB_1: binding }, [], postgresClientView(db));
 	await createDbQueryClient(binding)
-		.insert(workAttemptSteps)
+		.insert(partitionAttemptSteps)
 		.values([
 			step("a-failed-2", "failed", 3),
 			step("a-failed-2", "failed", 4, "elsewhere"),
@@ -434,11 +435,10 @@ describe("supervision of agent runs", () => {
 				runtimeOverrides: { agentRunSupervision: { enabled: false } },
 			},
 		]);
-		const table = coreTable(db, workItems);
 		await db
-			.update(table)
+			.update(workItems)
 			.set({ disposition: "completed" })
-			.where(eq(table.orgId, "org"));
+			.where(eq(workItems.orgId, "org"));
 		expect(await supervisors()).toEqual([]);
 	});
 });

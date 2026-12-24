@@ -7,7 +7,6 @@ import { taskContractRefusal } from "./task-contract";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { listWorkActivity } from "./activity";
-import { workAgentSessions } from "../../schema/work-agent-sessions";
 import {
 	countWorkCaseItems,
 	detachWorkItemFromCase,
@@ -33,29 +32,12 @@ import {
 import { listStallReceipts } from "./stall-receipts";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
 	applyMigrations,
 	corePostgresMigrations,
 	createTestPostgres,
 } from "../../test/test-postgres";
-import { organizations } from "../../schema/organizations";
-import { projects } from "../../schema/projects";
-import { tedis } from "../../schema/tedis";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import {
-	workItems,
-	workItemComments,
-	workItemRelations,
-} from "../../schema/work-items";
-import {
-	workAdmissions,
-	workResourcePools,
-	workResourceRequirements,
-} from "../../schema/work-factory";
-import { workCases, workCaseItems } from "../../schema/work-cases";
 import {
 	createWorkItem,
 	WorkItemSourceIntentConflictError,
@@ -76,6 +58,22 @@ import {
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
 import { readWorkVerificationOutcomes } from "./verification-outcome-reads";
 import { summarizeWorkVerificationOutcomes } from "./verification-outcome-summary";
+import {
+	organizations,
+	projects,
+	tedis,
+	workAdmissions,
+	workAgentSessions,
+	workAttempts,
+	workCaseItems,
+	workCases,
+	workEvents,
+	workItemComments,
+	workItemRelations,
+	workItems,
+	workResourcePools,
+	workResourceRequirements,
+} from "../../schema-pg/core";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";
@@ -141,7 +139,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 	/** Admits Attempt `n` (default: the Work version) for the gardener tedi. */
 	const admit = (workItemId: string, run: Run = {}) => {
 		const { version = 1, n = version, startedAt = at } = run;
-		return db.insert(coreTable(db, workAdmissions)).values({
+		return db.insert(workAdmissions).values({
 			id: `${workItemId}-admission-${n}`,
 			orgId,
 			workItemId,
@@ -163,7 +161,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 		await admit(workItemId, run);
 		const { version = 1, n = version, startedAt = at } = run;
 		const id = `${workItemId}-attempt-${n}`;
-		await db.insert(coreTable(db, workAttempts)).values({
+		await db.insert(workAttempts).values({
 			id,
 			admissionId: `${workItemId}-admission-${n}`,
 			orgId,
@@ -195,18 +193,18 @@ describe("Work lifecycle and cases on Postgres", () => {
 		await db.run(
 			sql`ALTER TABLE work_items ALTER COLUMN id TYPE text COLLATE "und-x-icu"`,
 		);
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "orchard", name: "Orchard", slug: "orchard" },
 			{ id: "river", name: "River", slug: "river" },
 		]);
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: "gardener",
 			organizationId: "orchard",
 			name: "Gardener",
 			slug: "gardener",
 			status: "active",
 		});
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: "trees",
 			orgId: "orchard",
 			key: "TREES",
@@ -265,11 +263,13 @@ describe("Work lifecycle and cases on Postgres", () => {
 				projectIds: ["trees"],
 			}),
 		).toMatchObject({ counts: [{ projectId: "trees", open: 1 }] });
-		const items = coreTable(db, workItems);
-		await db.update(items).set({ orgId }).where(eq(items.id, "foreign"));
+		await db
+			.update(workItems)
+			.set({ orgId })
+			.where(eq(workItems.id, "foreign"));
 		expect(await total()).toBe(3);
 		expect(await total("river")).toBe(0);
-		await db.delete(items).where(eq(items.id, "foreign"));
+		await db.delete(workItems).where(eq(workItems.id, "foreign"));
 		expect(await total()).toBe(2);
 		const attempts = await listOrgWorkAttempts(db, {
 			orgId,
@@ -296,7 +296,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 
 	it("counts all work groups matching the first project page's filters", async () => {
 		const projectId = "trees";
-		await db.insert(coreTable(db, workCases)).values([
+		await db.insert(workCases).values([
 			...["count-open-1", "count-open-2", "count-closed"].map((id) => ({
 				...caseSeed(id),
 				projectId,
@@ -333,13 +333,10 @@ describe("Work lifecycle and cases on Postgres", () => {
 	});
 
 	it("keeps case closure and retained Work links", async () => {
-		const cases = coreTable(db, workCases),
-			links = coreTable(db, workCaseItems),
-			items = coreTable(db, workItems);
 		await newCase("first");
 		await newCase("second");
 		await expect(
-			db.insert(cases).values({
+			db.insert(workCases).values({
 				...caseSeed("invalid-owner"),
 				accountableOwnerId: "unrecognized",
 			}),
@@ -360,7 +357,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 		await detachWorkItemFromCase(db, { ...link, actor: system, now: at });
 		expect(await waves()).toEqual([]);
 		await linkWorkItemToCase(db, link);
-		await db.insert(items).values({
+		await db.insert(workItems).values({
 			...workSeed("cancelled-epic-item"),
 			disposition: "cancelled",
 			cancelledAt: at,
@@ -380,14 +377,14 @@ describe("Work lifecycle and cases on Postgres", () => {
 		// A case with open Work cannot close.
 		await expect(
 			db
-				.update(cases)
+				.update(workCases)
 				.set({ stage: "closed", closedAt: at, version: 2 })
-				.where(eq(cases.id, "first")),
+				.where(eq(workCases.id, "first")),
 		).rejects.toThrow();
 		await db
-			.update(items)
+			.update(workItems)
 			.set({ disposition: "completed", completedAt: at, version: 2 })
-			.where(eq(items.id, "held"));
+			.where(eq(workItems.id, "held"));
 		expect(await counts()).toEqual({
 			first: {
 				openItemCount: 0,
@@ -408,10 +405,10 @@ describe("Work lifecycle and cases on Postgres", () => {
 		});
 		// A closed case keeps its links and accepts no new ones.
 		await expect(
-			db.delete(links).where(eq(links.id, link.id)),
+			db.delete(workCaseItems).where(eq(workCaseItems.id, link.id)),
 		).rejects.toThrow();
 		await expect(
-			db.insert(links).values(caseLink(link.caseId, "task")),
+			db.insert(workCaseItems).values(caseLink(link.caseId, "task")),
 		).rejects.toThrow();
 		const edit = {
 			...caseScope,
@@ -436,7 +433,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 		});
 	});
 	it("continues bounded recovery pages without losing scopes or reusing a stale checkpoint", async () => {
-		await db.insert(coreTable(db, projects)).values(
+		await db.insert(projects).values(
 			["bulk", "bulk-two"].map((id) => ({
 				id,
 				orgId: "orchard",
@@ -472,7 +469,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 		// ISO and SQL timestamp formats compare as instants; another org's
 		// later session does not count.
 		await db
-			.insert(coreTable(db, workAgentSessions))
+			.insert(workAgentSessions)
 			.values([
 				session("iso", "orchard", "2026-11-25T13:00:00.000Z"),
 				session("sql", "orchard", "2026-11-25 14:00:00"),
@@ -603,7 +600,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 	it("allows quiet cancellation with a legacy SQL timestamp", async () => {
 		const workItemId = "cancel-task";
 		await createWorkItem(db, workSeed(workItemId));
-		await db.insert(coreTable(db, workItemComments)).values({
+		await db.insert(workItemComments).values({
 			id: "quiet-comment",
 			orgId,
 			workItemId,
@@ -628,9 +625,8 @@ describe("Work lifecycle and cases on Postgres", () => {
 		const checkId = "delivery-check";
 		const nextDay = "2026-11-26T12:00:00.000Z";
 		const scope = { orgId, workItemId, observedAt: nextDay };
-		const items = coreTable(db, workItems);
-		await db.insert(items).values(workSeed(workItemId));
-		await db.insert(items).values({
+		await db.insert(workItems).values(workSeed(workItemId));
+		await db.insert(workItems).values({
 			...workSeed(checkId),
 			reviewOfWorkItemId: workItemId,
 			metadata: { reviewStep: "check", reviewVerdict: { verdict: "pass" } },
@@ -644,8 +640,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 			actorId: system.id,
 			occurredAt,
 		});
-		const events = coreTable(db, workEvents);
-		await db.insert(events).values({
+		await db.insert(workEvents).values({
 			...event("delivery-completed", "work.completed", at),
 			payload: {
 				reviewPolicy: "check",
@@ -658,7 +653,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 			observedChecks: 0,
 			reopened: false,
 		});
-		await db.insert(events).values([
+		await db.insert(workEvents).values([
 			{
 				...event("delivery-observed", "work.check_observed", nextDay),
 				payload: { verdict: "fail", wouldBlock: true },
@@ -690,14 +685,11 @@ describe("Work lifecycle and cases on Postgres", () => {
 			},
 			deadline: expires,
 		};
-		const items = coreTable(db, workItems),
-			events = coreTable(db, workEvents),
-			requirements = coreTable(db, workResourceRequirements);
 		await db
-			.update(coreTable(db, organizations))
+			.update(organizations)
 			.set({ metadata: { workDelegation: { approvalMode: "auto" } } })
-			.where(eq(coreTable(db, organizations).id, "orchard"));
-		await db.insert(items).values({
+			.where(eq(organizations.id, "orchard"));
+		await db.insert(workItems).values({
 			...acceptedWork("parent"),
 			acceptanceContract: {
 				version: 1,
@@ -705,7 +697,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 				taskContract: terms,
 			},
 		});
-		await db.insert(events).values({
+		await db.insert(workEvents).values({
 			id: "parent-admission-1",
 			orgId: "orchard",
 			workItemId: "parent",
@@ -716,7 +708,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 			occurredAt: at,
 		});
 		await start("parent");
-		await db.insert(coreTable(db, workResourcePools)).values({
+		await db.insert(workResourcePools).values({
 			id: "basket",
 			orgId: "orchard",
 			resourceKey: "basket",
@@ -724,7 +716,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 			capacity: 10,
 			createdAt: at,
 		});
-		await db.insert(requirements).values({
+		await db.insert(workResourceRequirements).values({
 			orgId: "orchard",
 			workItemId: "parent",
 			resourceKey: "basket",
@@ -767,8 +759,8 @@ describe("Work lifecycle and cases on Postgres", () => {
 		expect(
 			await db
 				.select()
-				.from(requirements)
-				.where(eq(requirements.workItemId, child.id)),
+				.from(workResourceRequirements)
+				.where(eq(workResourceRequirements.workItemId, child.id)),
 		).toMatchObject([{ resourceKey: "basket", quantity: 2 }]);
 		expect(
 			(await listWorkItemEpicMemberships(db, "orchard", [child.id]))
@@ -779,16 +771,16 @@ describe("Work lifecycle and cases on Postgres", () => {
 		expect(
 			await db
 				.select()
-				.from(coreTable(db, workItemRelations))
-				.where(eq(coreTable(db, workItemRelations).toWorkItemId, child.id)),
+				.from(workItemRelations)
+				.where(eq(workItemRelations.toWorkItemId, child.id)),
 		).toHaveLength(2);
 		// A second child would overspend the parent budget: no partial rows.
 		await expect(create()).rejects.toThrow();
 		expect(
 			await db
 				.select()
-				.from(items)
-				.where(eq(items.parentWorkItemId, parent.id)),
+				.from(workItems)
+				.where(eq(workItems.parentWorkItemId, parent.id)),
 		).toMatchObject([{ id: child.id }]);
 	});
 	it("releases a landed dependency, preserves verification-only edges, and records a refutation", async () => {
@@ -796,14 +788,13 @@ describe("Work lifecycle and cases on Postgres", () => {
 		const following = "persist-inventory-results";
 		const destructive = "retire-inventory-source";
 		const notStarted = "read-inventory-results";
-		const items = coreTable(db, workItems);
 		const nextAt = "2026-11-25T12:02:00.000Z";
 		await db
-			.insert(items)
+			.insert(workItems)
 			.values(
 				[workItemId, following, destructive, notStarted].map(maintenanceWork),
 			);
-		await db.insert(coreTable(db, workItemRelations)).values(
+		await db.insert(workItemRelations).values(
 			[following, destructive, notStarted].map((toWorkItemId) => ({
 				id: `inventory-${toWorkItemId}`,
 				orgId,
@@ -844,7 +835,10 @@ describe("Work lifecycle and cases on Postgres", () => {
 			admit(workItemId, { version: 2, startedAt: nextAt }),
 		).rejects.toThrow();
 		const reviewSteps = () =>
-			db.select().from(items).where(eq(items.reviewOfWorkItemId, workItemId));
+			db
+				.select()
+				.from(workItems)
+				.where(eq(workItems.reviewOfWorkItemId, workItemId));
 		const steps = await reviewSteps();
 		expect(steps).toMatchObject([
 			{
@@ -885,8 +879,8 @@ describe("Work lifecycle and cases on Postgres", () => {
 		});
 		const [notice] = await db
 			.select()
-			.from(coreTable(db, workItemComments))
-			.where(eq(coreTable(db, workItemComments).workItemId, following));
+			.from(workItemComments)
+			.where(eq(workItemComments.workItemId, following));
 		expect(notice?.body).toContain(workItemId);
 		expect(notice?.body).toContain(fix!.id);
 		// The fix tracks the repair rather than re-blocking ordinary
@@ -899,9 +893,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 		const lane = { type: "external_agent", id: "t3" } as const;
 		// A landing on version 1 that is no longer handed in for a Check, as
 		// older landings are; owner edits since then moved the Work to version 3.
-		await db
-			.insert(coreTable(db, workItems))
-			.values(maintenanceWork(workItemId));
+		await db.insert(workItems).values(maintenanceWork(workItemId));
 		await settleWorkItemAttempt(db, {
 			orgId,
 			workItemId,
@@ -912,7 +904,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 			metadata: { settlement: { mode: "existing_commits" } },
 		});
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({
 				executorType: lane.type,
 				executorId: lane.id,
@@ -925,7 +917,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 				version: 3,
 				admissionSpecRevision: `${workItemId}-3`,
 			})
-			.where(eq(coreTable(db, workItems).id, workItemId));
+			.where(eq(workItems.id, workItemId));
 		const listed = () => dispatch(workItemId, lane.id);
 		const status = () => readiness(workItemId, "2026-11-25T13:00:00.000Z");
 		const event = (
@@ -933,7 +925,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 			eventType = "work.specification_updated",
 			payload: Record<string, JsonValue> = {},
 		) =>
-			db.insert(coreTable(db, workEvents)).values({
+			db.insert(workEvents).values({
 				id: `${workItemId}-${minute}`,
 				orgId,
 				workItemId,
@@ -965,8 +957,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 	it("keeps legacy capability handoffs out of dispatch and names the blocker in readiness", async () => {
 		const workItemId = "legacy-capability-handoff";
 		const detail = "Waiting for an executor with orchard inventory access";
-		const items = coreTable(db, workItems);
-		await db.insert(items).values({
+		await db.insert(workItems).values({
 			...maintenanceWork(workItemId),
 			projectId: null,
 			executorType: "external_agent",
@@ -989,13 +980,16 @@ describe("Work lifecycle and cases on Postgres", () => {
 		});
 		expect(await dispatch(workItemId)).toEqual([]);
 		// A newer Work version clears the old block.
-		await db.update(items).set({ version: 4 }).where(eq(items.id, workItemId));
+		await db
+			.update(workItems)
+			.set({ version: 4 })
+			.where(eq(workItems.id, workItemId));
 		expect((await readiness(workItemId)).ready).toBe(true);
 		expect(await dispatch(workItemId)).toEqual([workItemId]);
 	});
 	it("reroutes a control gap once, then holds a repeat on the same revision", async () => {
 		const workItemId = "browser-missing";
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			...maintenanceWork(workItemId),
 			executorType: "external_agent",
 			executorId: "t3",
@@ -1032,7 +1026,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 		const workItemId = "capability-blocker";
 		// A title-only contract: runner results echo the title as outcomeText.
 		const outcomeText = "Capability blocker";
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			...acceptedWork(workItemId),
 			title: outcomeText,
 			acceptanceContract: { version: 1 },
@@ -1079,9 +1073,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 			workItemId: string,
 			metadata: Record<string, JsonValue>[],
 		) => {
-			await db
-				.insert(coreTable(db, workItems))
-				.values(acceptedWork(workItemId));
+			await db.insert(workItems).values(acceptedWork(workItemId));
 			for (const [index, entry] of metadata.entries())
 				await start(
 					workItemId,
@@ -1138,7 +1130,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 		const shortId = "abc12349";
 		const id = `${shortId}-0000-4000-8000-000000000001`;
 		const title = "Prefix lookup fixture";
-		await db.insert(coreTable(db, workItems)).values([
+		await db.insert(workItems).values([
 			{ id, orgId, title, createdAt: at, admissionSpecRevision: id },
 			{
 				id: `${shortId}-0000-4000-8000-000000000002`,

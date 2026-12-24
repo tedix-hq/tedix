@@ -1,13 +1,12 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers } from "../../schema/organization-members";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { acceptWorkItem } from "./work-item-accept";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { workCheckRequirement } from "./review-level";
+import { organizationMembers } from "../../schema-pg/core";
 
 async function seeded(rows: Array<[string, string | null, string | null]>) {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -168,7 +167,7 @@ it("raises the accepted risk for sensitive Work and keeps routine deployment out
 	const { db, engine } = await seeded(
 		cases.map(([id]) => [id, "project", "fictional-owner"]),
 	);
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: "owner-membership",
 		organizationId: "org-acme",
 		userId: "fictional-owner",
