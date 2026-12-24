@@ -8,9 +8,8 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import type { AppAdapter, NewAppAdapter } from "../schema/adapters";
-import { appAdapters as schemaAppAdapters } from "../schema/adapters";
+import { appAdapters } from "../schema-pg/core";
 
 // ============================================================================
 // Read Operations
@@ -27,7 +26,6 @@ export async function getAdaptersByAppId(
 	db: DbClient,
 	appId: string,
 ): Promise<AppAdapter[]> {
-	const appAdapters = coreTable(db, schemaAppAdapters);
 	return db
 		.select()
 		.from(appAdapters)
@@ -70,7 +68,6 @@ export async function getEnabledAdapters(
 	db: DbClient,
 	appId: string,
 ): Promise<AppAdapter[]> {
-	const appAdapters = coreTable(db, schemaAppAdapters);
 	return db
 		.select()
 		.from(appAdapters)
@@ -111,7 +108,6 @@ export async function upsertAdapter(
 	db: DbClient,
 	adapter: Omit<NewAppAdapter, "id"> & { id?: string },
 ): Promise<AppAdapter> {
-	const appAdapters = coreTable(db, schemaAppAdapters);
 	const now = new Date().toISOString();
 
 	const id = adapter.id || crypto.randomUUID();
@@ -142,7 +138,6 @@ export async function deleteAdapter(
 	db: DbClient,
 	adapterId: string,
 ): Promise<void> {
-	const appAdapters = coreTable(db, schemaAppAdapters);
 	await db.delete(appAdapters).where(eq(appAdapters.id, adapterId));
 }
 
@@ -158,7 +153,6 @@ export async function toggleAdapterEnabled(
 	adapterId: string,
 	enabled: boolean,
 ): Promise<void> {
-	const appAdapters = coreTable(db, schemaAppAdapters);
 	const now = new Date().toISOString();
 
 	await db
@@ -183,7 +177,6 @@ export async function updateAdapterPriority(
 	adapterId: string,
 	priority: number,
 ): Promise<void> {
-	const appAdapters = coreTable(db, schemaAppAdapters);
 	const now = new Date().toISOString();
 
 	await db

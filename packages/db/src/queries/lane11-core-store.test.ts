@@ -23,7 +23,12 @@ import { getAggregateAppLinkTargets } from "./aggregate-app-links";
 import { getAppsWithGatingByIds } from "./app-gating";
 import { inferCatalogToolOutputSchemas } from "./tools/output-inference";
 import { organizations } from "../schema/organizations";
-import { appCatalog as pgAppCatalog, apps as pgApps } from "../schema-pg/core";
+import {
+	appCatalog as pgAppCatalog,
+	apps as pgApps,
+	appTools as pgAppTools,
+	organizationSecrets as pgOrganizationSecrets,
+} from "../schema-pg/core";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
@@ -162,92 +167,82 @@ for (const store of stores) {
 			await close?.();
 		});
 
-		it("allocates and activates configuration versions atomically without cross-app writes", async () => {
-			const app = coreTable(db, apps);
-			await db.insert(app).values([
-				appRow("version-app", {
-					slug: "versions",
-					latestConfigVersion: 9,
-				}),
-				appRow("other-version-app", {
-					organizationId: "other",
-					slug: "versions",
-				}),
-			]);
-			const first = await createAppConfigVersion(db, {
-				appId: "version-app",
-				config: { nested: [true, null] },
-			});
-			expect(first).toMatchObject({
-				version: 10,
-				config: { nested: [true, null] },
-			});
-			const target = { appId: "version-app", versionId: first.id };
-			await expect(activateAppConfigVersion(db, target)).resolves.toBe(
-				"not_published",
-			);
-			await publishAppConfigVersion(db, target);
-			if (store === "d1") {
-				await db.run(
-					sql`CREATE TRIGGER reject_activation BEFORE UPDATE OF active_config_version_id ON apps BEGIN SELECT RAISE(ABORT, 'reject activation'); END`,
+		postgresIt(
+			"allocates and activates configuration versions atomically without cross-app writes",
+			async () => {
+				const app = pgApps;
+				await db.insert(app).values([
+					appRow("version-app", {
+						slug: "versions",
+						latestConfigVersion: 9,
+					}),
+					appRow("other-version-app", {
+						organizationId: "other",
+						slug: "versions",
+					}),
+				]);
+				const first = await createAppConfigVersion(db, {
+					appId: "version-app",
+					config: { nested: [true, null] },
+				});
+				expect(first).toMatchObject({
+					version: 10,
+					config: { nested: [true, null] },
+				});
+				const target = { appId: "version-app", versionId: first.id };
+				await expect(activateAppConfigVersion(db, target)).resolves.toBe(
+					"not_published",
 				);
-			} else {
+				await publishAppConfigVersion(db, target);
 				await db.run(
 					sql`CREATE FUNCTION reject_activation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'reject activation'; END $$`,
 				);
 				await db.run(
 					sql`CREATE TRIGGER reject_activation BEFORE UPDATE OF active_config_version_id ON apps FOR EACH ROW EXECUTE FUNCTION reject_activation()`,
 				);
-			}
-			try {
-				await expect(activateAppConfigVersion(db, target)).rejects.toThrow();
-				expect(
-					(await listAppConfigVersions(db, "version-app"))[0]?.activatedAt,
-				).toBeNull();
-			} finally {
-				await db.run(
-					sql.raw(
-						store === "d1"
-							? "DROP TRIGGER reject_activation"
-							: "DROP TRIGGER reject_activation ON apps",
-					),
-				);
-				if (store !== "d1")
+				try {
+					await expect(activateAppConfigVersion(db, target)).rejects.toThrow();
+					expect(
+						(await listAppConfigVersions(db, "version-app"))[0]?.activatedAt,
+					).toBeNull();
+				} finally {
+					await db.run(sql`DROP TRIGGER reject_activation ON apps`);
 					await db.run(sql`DROP FUNCTION reject_activation()`);
-			}
-			await activateAppConfigVersion(db, target);
-			await activateAppConfigVersion(db, {
-				...target,
-				appId: "other-version-app",
-			});
-			const concurrent = await Promise.all([
-				createAppConfigVersion(db, { appId: "version-app", config: "first" }),
-				createAppConfigVersion(nativePeer ?? db, {
-					appId: "version-app",
-					config: "second",
-				}),
-			]);
-			expect(concurrent.map((row) => row.version).sort()).toEqual([11, 12]);
-			await expect(
-				createAppConfigVersion(db, {
-					appId: "missing-version-app",
-					config: {},
-				}),
-			).rejects.toThrow();
-			expect(await getAppById(db, "version-app")).toMatchObject({
-				activeConfigVersionId: first.id,
-				latestConfigVersion: 12,
-			});
-			expect(
-				(await getAppById(db, "other-version-app"))?.activeConfigVersionId,
-			).toBeNull();
-		});
+				}
+				await activateAppConfigVersion(db, target);
+				await activateAppConfigVersion(db, {
+					...target,
+					appId: "other-version-app",
+				});
+				const concurrent = await Promise.all([
+					createAppConfigVersion(db, { appId: "version-app", config: "first" }),
+					createAppConfigVersion(nativePeer, {
+						appId: "version-app",
+						config: "second",
+					}),
+				]);
+				expect(concurrent.map((row) => row.version).sort()).toEqual([11, 12]);
+				await expect(
+					createAppConfigVersion(db, {
+						appId: "missing-version-app",
+						config: {},
+					}),
+				).rejects.toThrow();
+				expect(await getAppById(db, "version-app")).toMatchObject({
+					activeConfigVersionId: first.id,
+					latestConfigVersion: 12,
+				});
+				expect(
+					(await getAppById(db, "other-version-app"))?.activeConfigVersionId,
+				).toBeNull();
+			},
+		);
 
 		postgresIt("hydrates only the owner's secrets", async () => {
 			const adapterId = "secret-adapter";
 			const appId = "secret-app";
 			await db
-				.insert(coreTable(db, apps))
+				.insert(pgApps)
 				.values([
 					appRow(appId),
 					appRow("other-secret-app", { organizationId: "other" }),
@@ -280,7 +275,7 @@ for (const store of stores) {
 				keyVersion: 2,
 			});
 			const orgSecret = { name: "TOKEN", createdAt: "now", updatedAt: "now" };
-			await db.insert(coreTable(db, organizationSecrets)).values([
+			await db.insert(pgOrganizationSecrets).values([
 				{
 					...orgSecret,
 					id: "org-secret",
@@ -339,86 +334,89 @@ for (const store of stores) {
 			expect((await getBindingsBatch(db, appId, [adapterId])).size).toBe(0);
 		});
 
-		it("rolls back reference repairs when a write has a stale token", async () => {
-			const app = coreTable(db, apps);
-			const tool = coreTable(db, appTools);
-			await db.insert(app).values(
-				appRow("reference-app", {
-					slug: "references",
-					metadata: {
-						mcpConfig: {
-							aggregateApps: [{ slug: "target" }],
-							connectionProviderId: "old",
+		postgresIt(
+			"rolls back reference repairs when a write has a stale token",
+			async () => {
+				const app = pgApps;
+				const tool = pgAppTools;
+				await db.insert(app).values(
+					appRow("reference-app", {
+						slug: "references",
+						metadata: {
+							mcpConfig: {
+								aggregateApps: [{ slug: "target" }],
+								connectionProviderId: "old",
+							},
+							keep: true,
 						},
-						keep: true,
-					},
-				}),
-			);
-			await db.insert(tool).values({
-				id: "reference-tool",
-				appId: "reference-app",
-				toolTypeId: "mcp",
-				toolId: "read",
-				title: "Read",
-				config: { auth: { connectionId: "old" }, keep: true },
-			});
-			const rename = {
-				kind: "app_slug" as const,
-				appId: "reference-app",
-				before: "references",
-				after: "renamed-references",
-			};
-			const toolWrite = {
-				kind: "app_tool_connection" as const,
-				toolRowId: "reference-tool",
-				before: "old",
-				after: "new",
-			};
-			const [scan] = await listAppsReferencingConnectionProvider(db, "old", {
-				organizationId: "org",
-			});
-			await applyAppReferenceWrites(db, [
-				{
-					kind: "app_metadata",
-					appId: rename.appId,
-					path: AGGREGATE_APPS_PATH,
-					before: scan!.aggregateAppsJson,
-					after: JSON.stringify([{ slug: "target", appId: "target-id" }]),
-					afterIsJson: true,
-				},
-				{
-					kind: "app_metadata",
-					appId: rename.appId,
-					path: CONNECTION_PROVIDER_ID_PATH,
+					}),
+				);
+				await db.insert(tool).values({
+					id: "reference-tool",
+					appId: "reference-app",
+					toolTypeId: "mcp",
+					toolId: "read",
+					title: "Read",
+					config: { auth: { connectionId: "old" }, keep: true },
+				});
+				const rename = {
+					kind: "app_slug" as const,
+					appId: "reference-app",
+					before: "references",
+					after: "renamed-references",
+				};
+				const toolWrite = {
+					kind: "app_tool_connection" as const,
+					toolRowId: "reference-tool",
 					before: "old",
 					after: "new",
-					afterIsJson: false,
-				},
-				rename,
-				toolWrite,
-			]);
-			const changed = await getAppById(db, rename.appId);
-			expect(changed).toMatchObject({
-				slug: rename.after,
-				metadata: {
-					keep: true,
-					mcpConfig: {
-						aggregateApps: [{ slug: "target", appId: "target-id" }],
-						connectionProviderId: "new",
+				};
+				const [scan] = await listAppsReferencingConnectionProvider(db, "old", {
+					organizationId: "org",
+				});
+				await applyAppReferenceWrites(db, [
+					{
+						kind: "app_metadata",
+						appId: rename.appId,
+						path: AGGREGATE_APPS_PATH,
+						before: scan!.aggregateAppsJson,
+						after: JSON.stringify([{ slug: "target", appId: "target-id" }]),
+						afterIsJson: true,
 					},
-				},
-			});
-			expect(await listAppToolsByConnectionProvider(db, "new")).toMatchObject([
-				{ id: toolWrite.toolRowId },
-			]);
-			await expect(
-				applyAppReferenceWrites(db, [
-					{ ...rename, before: rename.after, after: "must-rollback" },
-					{ ...toolWrite, before: "stale", after: "must-rollback" },
-				]),
-			).rejects.toThrow();
-			expect(await getAppById(db, rename.appId)).toEqual(changed);
-		});
+					{
+						kind: "app_metadata",
+						appId: rename.appId,
+						path: CONNECTION_PROVIDER_ID_PATH,
+						before: "old",
+						after: "new",
+						afterIsJson: false,
+					},
+					rename,
+					toolWrite,
+				]);
+				const changed = await getAppById(db, rename.appId);
+				expect(changed).toMatchObject({
+					slug: rename.after,
+					metadata: {
+						keep: true,
+						mcpConfig: {
+							aggregateApps: [{ slug: "target", appId: "target-id" }],
+							connectionProviderId: "new",
+						},
+					},
+				});
+				expect(await listAppToolsByConnectionProvider(db, "new")).toMatchObject(
+					[{ id: toolWrite.toolRowId }],
+				);
+				await expect(
+					applyAppReferenceWrites(db, [
+						{ ...rename, before: rename.after, after: "must-rollback" },
+						{ ...toolWrite, before: "stale", after: "must-rollback" },
+					]),
+				).rejects.toThrow();
+				expect(await getAppById(db, rename.appId)).toEqual(changed);
+			},
+		);
 
 		it("preserves orphan detection and immutable artifact ownership", async () => {
 			await db.insert(coreTable(db, tedis)).values(
@@ -752,18 +750,18 @@ for (const store of stores) {
 		it.skipIf(store !== "postgres")(
 			"binds inferred JSON through the native PostgreSQL driver",
 			async () => {
-				await db.insert(coreTable(db, appCatalog)).values({
+				await db.insert(pgAppCatalog).values({
 					id: "catalog",
 					name: "Catalog",
 					connectorType: "MCP",
 					lastSyncedAt: "2026-11-25T00:00:00.000Z",
 				});
-				await db.insert(coreTable(db, apps)).values(
+				await db.insert(pgApps).values(
 					appRow("inference-app", {
 						catalogAppId: "catalog",
 					}),
 				);
-				const tools = coreTable(db, appTools);
+				const tools = pgAppTools;
 				await db.insert(tools).values({
 					id: "inference-tool",
 					appId: "inference-app",
@@ -905,7 +903,7 @@ for (const store of stores) {
 		);
 
 		postgresIt("preserves gateway scope and restrictions", async () => {
-			const table = coreTable(db, apps);
+			const table = pgApps;
 			const initial = {
 				custom: { keep: true },
 				mcpConfig: {
@@ -966,7 +964,7 @@ for (const store of stores) {
 		});
 
 		postgresIt("retains concurrent CMS gateway links", async () => {
-			const table = coreTable(db, apps);
+			const table = pgApps;
 			const gatewayId = "cms-gateway";
 			const marketing = {
 				appId: "marketing-app",
@@ -1022,85 +1020,91 @@ for (const store of stores) {
 			expect(metadata?.mcpConfig?.aggregateApps).toHaveLength(3);
 		});
 
-		it("hydrates ordered tools with large candidate sets and faithful compact contract schemas", async () => {
-			const appId = "record-app";
-			await db.insert(coreTable(db, apps)).values(appRow(appId));
-			const schema = {
-				type: "object" as const,
-				description: 'a, b "quoted" \u005c path',
-				properties: { id: { type: "string" as const } },
-			};
-			const tools = coreTable(db, appTools);
-			await db.insert(tools).values([
-				rpcToolRow(appId, "read_null", "records/null", {
-					sortOrder: null,
-					createdAt: null,
-					inputSchema: schema,
-				}),
-				rpcToolRow(appId, "read_one", "records/one", {
-					sortOrder: 1,
-					inputSchema: schema,
-				}),
-				rpcToolRow(appId, "read_pending", "records/pending", {
-					reviewState: "pending",
-				}),
-			]);
-			const [contract] = await getAppsBySlugsWithTools(db, [
-				{
-					appId,
-					slug: "ignored",
-					hostOrganizationId: "org",
-					projection: "contract",
-					toolIds: [...missingIds, "read_null", "read_one", "read_pending"],
-				},
-			]);
-			const projection = {
-				inputSchema: { type: "object" },
-				inputSchemaChars: JSON.stringify(schema).length,
-			};
-			expect(contract?.tools).toMatchObject([
-				{ ...projection, toolId: "read_null" },
-				{ ...projection, toolId: "read_one" },
-			]);
-		});
+		postgresIt(
+			"hydrates ordered tools with large candidate sets and faithful compact contract schemas",
+			async () => {
+				const appId = "record-app";
+				await db.insert(pgApps).values(appRow(appId));
+				const schema = {
+					type: "object" as const,
+					description: 'a, b "quoted" \u005c path',
+					properties: { id: { type: "string" as const } },
+				};
+				const tools = pgAppTools;
+				await db.insert(tools).values([
+					rpcToolRow(appId, "read_null", "records/null", {
+						sortOrder: null,
+						createdAt: null,
+						inputSchema: schema,
+					}),
+					rpcToolRow(appId, "read_one", "records/one", {
+						sortOrder: 1,
+						inputSchema: schema,
+					}),
+					rpcToolRow(appId, "read_pending", "records/pending", {
+						reviewState: "pending",
+					}),
+				]);
+				const [contract] = await getAppsBySlugsWithTools(db, [
+					{
+						appId,
+						slug: "ignored",
+						hostOrganizationId: "org",
+						projection: "contract",
+						toolIds: [...missingIds, "read_null", "read_one", "read_pending"],
+					},
+				]);
+				const projection = {
+					inputSchema: { type: "object" },
+					inputSchemaChars: JSON.stringify(schema).length,
+				};
+				expect(contract?.tools).toMatchObject([
+					{ ...projection, toolId: "read_null" },
+					{ ...projection, toolId: "read_one" },
+				]);
+			},
+		);
 
-		it("matches literal endpoint prefixes and slash-delimited descendants", async () => {
-			const appId = "endpoint-prefix-app";
-			await db.insert(coreTable(db, apps)).values(appRow(appId));
-			const endpoints = [
-				["underscore-exact", "/a_b"],
-				["underscore-nested", "/A_B/c"],
-				["underscore-lookalike", "/axb/c"],
-				["outside-segment", "/a_bc/d"],
-				["percent-nested", "/p%/c"],
-				["percent-lookalike", "/path/c"],
-				["escape-nested", "/wow!/c"],
-			] as const;
-			const tools = coreTable(db, appTools);
-			for (const [sortOrder, [toolId, endpoint]] of endpoints.entries()) {
-				await db
-					.insert(tools)
-					.values(rpcToolRow(appId, toolId, endpoint, { sortOrder }));
-			}
+		postgresIt(
+			"matches literal endpoint prefixes and slash-delimited descendants",
+			async () => {
+				const appId = "endpoint-prefix-app";
+				await db.insert(pgApps).values(appRow(appId));
+				const endpoints = [
+					["underscore-exact", "/a_b"],
+					["underscore-nested", "/A_B/c"],
+					["underscore-lookalike", "/axb/c"],
+					["outside-segment", "/a_bc/d"],
+					["percent-nested", "/p%/c"],
+					["percent-lookalike", "/path/c"],
+					["escape-nested", "/wow!/c"],
+				] as const;
+				const tools = pgAppTools;
+				for (const [sortOrder, [toolId, endpoint]] of endpoints.entries()) {
+					await db
+						.insert(tools)
+						.values(rpcToolRow(appId, toolId, endpoint, { sortOrder }));
+				}
 
-			const results = await getAppsBySlugsWithTools(db, [
-				{ slug: appId, endpointPrefixes: ["/a_b"] },
-				{ slug: appId, endpointPrefixes: ["/p%"] },
-				{ slug: appId, endpointPrefixes: ["/wow!"] },
-			]);
-			expect(
-				results.map((result) => result?.tools.map((tool) => tool.toolId)),
-			).toEqual([
-				["underscore-exact", "underscore-nested"],
-				["percent-nested"],
-				["escape-nested"],
-			]);
-		});
+				const results = await getAppsBySlugsWithTools(db, [
+					{ slug: appId, endpointPrefixes: ["/a_b"] },
+					{ slug: appId, endpointPrefixes: ["/p%"] },
+					{ slug: appId, endpointPrefixes: ["/wow!"] },
+				]);
+				expect(
+					results.map((result) => result?.tools.map((tool) => tool.toolId)),
+				).toEqual([
+					["underscore-exact", "underscore-nested"],
+					["percent-nested"],
+					["escape-nested"],
+				]);
+			},
+		);
 
 		it.skipIf(store !== "postgres")(
 			"serializes competing reference renames on separate connections",
 			async () => {
-				const table = coreTable(db, apps);
+				const table = pgApps;
 				const first = appRow("rename-race-a");
 				const second = appRow("rename-race-b", { organizationId: "other" });
 				await db.insert(table).values([first, second]);

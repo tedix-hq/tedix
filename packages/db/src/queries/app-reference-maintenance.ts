@@ -4,24 +4,16 @@
  *
  * Reads project only the JSON subtrees the repair inspects, so a scan never
  * hydrates whole metadata blobs. Every write is a compare-and-set against the
- * value the plan was computed from: a stale value evaluates `json('…')` on a
- * non-JSON literal, which raises inside the D1 batch and rolls the whole batch
+ * value the plan was computed from: a stale value casts a non-JSON literal to
+ * jsonb, which raises inside the batch transaction and rolls the whole batch
  * back (the precedent is `provider-executions.ts`). An applied plan is
  * therefore exactly the returned plan, or nothing.
  */
 
 import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	pgTextArray,
-} from "../core-store/dialect";
-import { apps as schemaApps } from "../schema/apps";
-import { appCatalog as schemaAppCatalog } from "../schema/catalog";
-import { appTools as schemaAppTools } from "../schema/tools";
+import { pgTextArray } from "../core-store/dialect";
+import { appCatalog, apps, appTools } from "../schema-pg/core";
 import { batchNonEmpty } from "../utils/batch";
 import {
 	AGGREGATE_APPS_PATH,
@@ -49,7 +41,7 @@ export {
 
 /**
  * One app's reference-bearing metadata subtrees, as the raw text
- * `json_extract` returns (JSON text for arrays, the bare value for strings).
+ * `#>>` returns (JSON text for arrays, the bare value for strings).
  * The raw text is also the compare-and-set token for writes.
  */
 export type AppReferenceScanRow = {
@@ -68,16 +60,14 @@ export async function listAppsLinkingToApp(
 	db: DbClient,
 	target: { appId: string; slug: string },
 ): Promise<AppReferenceScanRow[]> {
-	const apps = coreTable(db, schemaApps);
 	return db
-		.select(scanColumns(db))
+		.select(scanColumns())
 		.from(apps)
 		.where(
 			and(
-				aggregateArraysPresent(db),
+				aggregateArraysPresent(),
 				anyAggregateEntry(
-					db,
-					sql`(${jsonRead(db, sql`value`, ["appId"])} = ${target.appId} OR ${jsonRead(db, sql`value`, ["slug"])} = ${target.slug})`,
+					sql`(value #>> '{appId}'::text[] = ${target.appId} OR value #>> '{slug}'::text[] = ${target.slug})`,
 				),
 			),
 		)
@@ -90,18 +80,17 @@ export async function listAppsReferencingConnectionProvider(
 	providerId: string,
 	options: { organizationId?: string } = {},
 ): Promise<AppReferenceScanRow[]> {
-	const apps = coreTable(db, schemaApps);
 	return db
-		.select(scanColumns(db))
+		.select(scanColumns())
 		.from(apps)
 		.where(
 			and(
 				options.organizationId
 					? eq(apps.organizationId, options.organizationId)
 					: undefined,
-				sql`(${metadataAt(db, CONNECTION_PROVIDER_ID_PATH)} = ${providerId}
-					OR ${metadataAt(db, OPENAPI_SYNC_CONNECTION_PROVIDER_ID_PATH)} = ${providerId}
-					OR ${anyAggregateEntry(db, sql`${jsonRead(db, sql`value`, ["connectionProviderId"])} = ${providerId}`)})`,
+				sql`(${metadataAt(CONNECTION_PROVIDER_ID_PATH)} = ${providerId}
+					OR ${metadataAt(OPENAPI_SYNC_CONNECTION_PROVIDER_ID_PATH)} = ${providerId}
+					OR ${anyAggregateEntry(sql`value #>> '{connectionProviderId}'::text[] = ${providerId}`)})`,
 			),
 		)
 		.orderBy(apps.id);
@@ -124,7 +113,6 @@ export async function listAppSlugCandidates(
 	db: DbClient,
 	slugs: string[],
 ): Promise<Map<string, AppSlugCandidate[]>> {
-	const apps = coreTable(db, schemaApps);
 	const bySlug = new Map<string, AppSlugCandidate[]>();
 	const unique = [...new Set(slugs.filter(Boolean))];
 	const rows = await db
@@ -134,7 +122,7 @@ export async function listAppSlugCandidates(
 			slug: apps.slug,
 		})
 		.from(apps)
-		.where(anyIds(db, apps.slug, unique))
+		.where(sql`${apps.slug} = ANY(${pgTextArray(unique)}::text[])`)
 		.orderBy(apps.id);
 	for (const row of rows) {
 		const list = bySlug.get(row.slug) ?? [];
@@ -148,7 +136,6 @@ export async function getAppSlugIdentity(
 	db: DbClient,
 	appId: string,
 ): Promise<AppSlugCandidate | null> {
-	const apps = coreTable(db, schemaApps);
 	const rows = await db
 		.select({
 			id: apps.id,
@@ -174,7 +161,6 @@ export async function listCatalogAppsByScanConnection(
 	providerId: string,
 	options: { organizationId?: string } = {},
 ): Promise<CatalogScanConnectionRow[]> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	return db
 		.select({
 			id: appCatalog.id,
@@ -208,14 +194,9 @@ export async function listAppToolsByConnectionProvider(
 	providerId: string,
 	options: { organizationId?: string } = {},
 ): Promise<AppToolConnectionRow[]> {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
-	const toolConnectionId: SQL<string | null> =
-		coreStore(db) === "postgres"
-			? sql<
-					string | null
-				>`${jsonRead(db, appTools.config, ["auth", "connectionId"])}`
-			: sql`CASE WHEN json_valid(${appTools.config}) THEN json_extract(${appTools.config}, '$.auth.connectionId') END`;
+	const toolConnectionId: SQL<string | null> = sql<
+		string | null
+	>`${appTools.config} #>> '{auth,connectionId}'::text[]`;
 	return db
 		.select({
 			id: appTools.id,
@@ -239,7 +220,7 @@ export async function listAppToolsByConnectionProvider(
 
 /**
  * One compare-and-set write. `before` is the exact value the plan read (raw
- * `json_extract` text for metadata paths); a row that no longer holds it
+ * `#>>` text for metadata paths); a row that no longer holds it
  * aborts the batch.
  */
 export type AppReferenceWrite =
@@ -285,33 +266,21 @@ function buildAppReferenceWriteStatement(
 	write: AppReferenceWrite,
 	now: string,
 ) {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const postgres = coreStore(db) === "postgres";
 	// Depend on the row so Postgres cannot evaluate the failing cast while planning.
 	const stale = (id: SQL) =>
-		postgres
-			? sql`(('stale_reference_plan:' || ${id})::jsonb)::text`
-			: sql`json('stale_reference_plan')`;
+		sql`(('stale_reference_plan:' || ${id})::jsonb)::text`;
 	switch (write.kind) {
 		case "app_metadata": {
-			const current = metadataAt(db, write.path);
-			const next = postgres
-				? postgresReferenceValue(
-						apps.metadata,
-						write.path.slice(2).split("."),
-						write.afterIsJson ? JSON.parse(write.after) : write.after,
-					)
-				: write.afterIsJson
-					? sql`json_set(${apps.metadata}, ${write.path}, json(${write.after}))`
-					: sql`json_set(${apps.metadata}, ${write.path}, ${write.after})`;
+			const current = metadataAt(write.path);
+			const next = postgresReferenceValue(
+				apps.metadata,
+				write.path.slice(2).split("."),
+				write.afterIsJson ? JSON.parse(write.after) : write.after,
+			);
 			return db
 				.update(apps)
 				.set({
-					metadata: postgres
-						? sql`CASE WHEN ${apps.metadata} IS NOT NULL AND ${current} IS NOT DISTINCT FROM ${write.before}::text THEN ${next} ELSE (${stale(sql`${apps.id}`)})::jsonb END`
-						: sql`CASE WHEN json_valid(${apps.metadata}) AND ${current} IS ${write.before} THEN ${next} ELSE ${stale(sql`${apps.id}`)} END`,
+					metadata: sql`CASE WHEN ${apps.metadata} IS NOT NULL AND ${current} IS NOT DISTINCT FROM ${write.before}::text THEN ${next} ELSE (${stale(sql`${apps.id}`)})::jsonb END`,
 					updatedAt: now,
 				})
 				.where(eq(apps.id, write.appId));
@@ -338,9 +307,7 @@ function buildAppReferenceWriteStatement(
 			return db
 				.update(appTools)
 				.set({
-					config: postgres
-						? sql`CASE WHEN ${jsonRead(db, appTools.config, ["auth", "connectionId"])} = ${write.before} THEN ${postgresReferenceValue(appTools.config, ["auth", "connectionId"], write.after)} ELSE (${stale(sql`${appTools.id}`)})::jsonb END`
-						: sql`CASE WHEN json_valid(${appTools.config}) AND json_extract(${appTools.config}, '$.auth.connectionId') = ${write.before} THEN json_set(${appTools.config}, '$.auth.connectionId', ${write.after}) ELSE ${stale(sql`${appTools.id}`)} END`,
+					config: sql`CASE WHEN ${appTools.config} #>> '{auth,connectionId}'::text[] = ${write.before} THEN ${postgresReferenceValue(appTools.config, ["auth", "connectionId"], write.after)} ELSE (${stale(sql`${appTools.id}`)})::jsonb END`,
 					updatedAt: now,
 				})
 				.where(eq(appTools.id, write.toolRowId));
@@ -348,14 +315,14 @@ function buildAppReferenceWriteStatement(
 }
 
 /**
- * Most writes one apply may carry. Every apply is a single D1 batch (one
+ * Most writes one apply may carry. Every apply is a single batch (one
  * transaction), and each statement counts toward the per-invocation query
  * budget; a larger plan must be narrowed (for example by organization).
  */
 export const MAX_APP_REFERENCE_WRITES = 500;
 
 /**
- * Apply compare-and-set writes in ONE D1 batch: either every write lands or,
+ * Apply compare-and-set writes in ONE batch: either every write lands or,
  * if any row no longer holds its planned `before`, none does.
  */
 export async function applyAppReferenceWrites(
@@ -371,8 +338,7 @@ export async function applyAppReferenceWrites(
 	const now = new Date().toISOString();
 	await db.batch(
 		batchNonEmpty([
-			...(coreStore(db) === "postgres" &&
-			writes.some((write) => write.kind === "app_slug")
+			...(writes.some((write) => write.kind === "app_slug")
 				? [
 						db
 							.select({

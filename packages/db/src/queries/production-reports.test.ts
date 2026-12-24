@@ -37,80 +37,83 @@ describe.each(["d1", "postgres"] as const)(
 			await close?.();
 		});
 
-		it("counts legacy app metadata and unlabelled live sync logs", async () => {
-			await db.insert(coreTable(db, appCatalog)).values({
-				id: "catalog-1",
-				name: "Catalog",
-				connectorType: "MCP",
-				lastSyncedAt: "2026-01-01T00:00:00Z",
-			});
-			const app = (slug: string, metadata: unknown, extra = {}) => ({
-				id: `app-${slug}`,
-				organizationId: "org-1",
-				name: slug,
-				slug,
-				metadata: metadata as AppMetadata,
-				...extra,
-			});
-			await db.insert(coreTable(db, apps)).values([
-				app("current", {
-					mcpConfig: {
-						autoSync: true,
-						aggregateApps: [{ slug: "a", appId: "app-a" }],
-					},
-				}),
-				app("string", JSON.stringify({ mcpConfig: {} })),
-				app("scope-sync", {
-					mcpConfig: { scopeSync: { syncMethod: "POST" } },
-				}),
-				app("blog", { blogConfig: { language: "de" } }),
-				app("slug-only", {
-					mcpConfig: { inactiveAggregateApps: [{ slug: "b" }] },
-				}),
-				app("base", { mcpConfig: {} }, { catalogAppId: "catalog-1" }),
-				app(
-					"base-current",
-					{ mcpConfig: { autoSync: false } },
-					{ catalogAppId: "catalog-1" },
-				),
-				app("openapi", {
-					mcpConfig: { openApiSync: { specUrl: "x" }, connectionLabel: "L" },
-				}),
-				app("site", { mcpConfig: { connectionLabel: "L" } }),
-				app("empty", null),
-			]);
-			const log = (id: string, source: string | null, details: unknown) => ({
-				id,
-				syncType: "full",
-				source: source as never,
-				startedAt: "2026-01-01T00:00:00Z",
-				details: details as Record<string, never>,
-			});
-			await db.insert(coreTable(db, appCatalogSyncLogs)).values([
-				log("log-legacy", null, { filesProcessed: ["smithery-live"] }),
-				log("log-labelled", null, {
-					source: "smithery",
-					filesProcessed: ["smithery-live"],
-				}),
-				log("log-source", "smithery", { filesProcessed: ["x-live"] }),
-				log("log-plain", null, { filesProcessed: ["smithery.json"] }),
-			]);
+		it.skipIf(store !== "postgres")(
+			"counts legacy app metadata and unlabelled live sync logs",
+			async () => {
+				await db.insert(coreTable(db, appCatalog)).values({
+					id: "catalog-1",
+					name: "Catalog",
+					connectorType: "MCP",
+					lastSyncedAt: "2026-01-01T00:00:00Z",
+				});
+				const app = (slug: string, metadata: unknown, extra = {}) => ({
+					id: `app-${slug}`,
+					organizationId: "org-1",
+					name: slug,
+					slug,
+					metadata: metadata as AppMetadata,
+					...extra,
+				});
+				await db.insert(coreTable(db, apps)).values([
+					app("current", {
+						mcpConfig: {
+							autoSync: true,
+							aggregateApps: [{ slug: "a", appId: "app-a" }],
+						},
+					}),
+					app("string", JSON.stringify({ mcpConfig: {} })),
+					app("scope-sync", {
+						mcpConfig: { scopeSync: { syncMethod: "POST" } },
+					}),
+					app("blog", { blogConfig: { language: "de" } }),
+					app("slug-only", {
+						mcpConfig: { inactiveAggregateApps: [{ slug: "b" }] },
+					}),
+					app("base", { mcpConfig: {} }, { catalogAppId: "catalog-1" }),
+					app(
+						"base-current",
+						{ mcpConfig: { autoSync: false } },
+						{ catalogAppId: "catalog-1" },
+					),
+					app("openapi", {
+						mcpConfig: { openApiSync: { specUrl: "x" }, connectionLabel: "L" },
+					}),
+					app("site", { mcpConfig: { connectionLabel: "L" } }),
+					app("empty", null),
+				]);
+				const log = (id: string, source: string | null, details: unknown) => ({
+					id,
+					syncType: "full",
+					source: source as never,
+					startedAt: "2026-01-01T00:00:00Z",
+					details: details as Record<string, never>,
+				});
+				await db.insert(coreTable(db, appCatalogSyncLogs)).values([
+					log("log-legacy", null, { filesProcessed: ["smithery-live"] }),
+					log("log-labelled", null, {
+						source: "smithery",
+						filesProcessed: ["smithery-live"],
+					}),
+					log("log-source", "smithery", { filesProcessed: ["x-live"] }),
+					log("log-plain", null, { filesProcessed: ["smithery.json"] }),
+				]);
 
-			expect(
-				await readLegacyAppMetadataReport(db as unknown as DbQueryClient),
-			).toEqual({
-				apps: 10,
-				metadataNotJson: 0,
-				metadataJsonString: 1,
-				scopeSyncLegacyKeys: 1,
-				blogConfigLanguage: 1,
-				aggregateEntriesWithoutAppId: 1,
-				catalogBaseAppsWithoutAutoSync: 1,
-				openApiAppsWithConnectionLabel: 1,
-				appsWithConnectionLabel: 2,
-				syncLogsWithLiveFileMarker: 1,
-			});
-		});
+				expect(
+					await readLegacyAppMetadataReport(db as unknown as DbQueryClient),
+				).toEqual({
+					apps: 10,
+					metadataNotJson: 0,
+					metadataJsonString: 1,
+					scopeSyncLegacyKeys: 1,
+					blogConfigLanguage: 1,
+					aggregateEntriesWithoutAppId: 1,
+					catalogBaseAppsWithoutAutoSync: 1,
+					openApiAppsWithConnectionLabel: 1,
+					appsWithConnectionLabel: 2,
+					syncLogsWithLiveFileMarker: 1,
+				});
+			},
+		);
 
 		it("counts skill run fallbacks and distinguishes open from historical records", async () => {
 			const now = new Date("2026-12-15T12:00:00.000Z");

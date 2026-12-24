@@ -1,16 +1,12 @@
 /** Core app record and hydrated-surface queries. */
 
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import { anyIds, coreStore } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
+import { pgTextArray } from "../core-store/dialect";
 import { getInstallationTrustPolicy } from "./installation-trust";
-import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { AppMetadata, NewApp } from "../schema/apps";
-import { apps as schemaApps } from "../schema/apps";
-import { apps as postgresApps } from "../schema-pg/core";
-import { providerInstallations as schemaProviderInstallations } from "../schema/provider-installations";
-import { appTools as schemaAppTools } from "../schema/tools";
+import { apps, appTools, providerInstallations } from "../schema-pg/core";
 import { aggregateAppEntryMatchesSql } from "./aggregate-app-links";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 import { filterAppConnectionResourceTools } from "./app-connection-resource-access";
@@ -44,7 +40,7 @@ export async function getAppById(db: DbClient, id: string) {
  * Get an app only when it belongs to the requested organization.
  *
  * Tenant-facing callers should prefer this over fetching by id and checking
- * ownership afterward: the organization predicate stays in the D1 statement,
+ * ownership afterward: the organization predicate stays in the SQL statement,
  * so a foreign row never crosses the query boundary.
  */
 export async function getAppByIdForOrganization(
@@ -67,8 +63,6 @@ export async function getAppPolicyMountMetadataForOrganization(
 	id: string,
 	organizationId: string,
 ) {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	const [app] = await db
 		.select({
 			id: apps.id,
@@ -113,7 +107,6 @@ export async function getAppByIdWithToolsForOrganization(
 	organizationId: string,
 	options?: ToolSelectionOptions,
 ) {
-	const apps = coreTable(db, schemaApps);
 	const [app] = await db
 		.select()
 		.from(apps)
@@ -132,7 +125,6 @@ export async function getAppBySlugWithTools(
 	slug: string,
 	options?: ToolSelectionOptions,
 ) {
-	const apps = coreTable(db, schemaApps);
 	const app = await readIdentityRoutingValue(
 		db,
 		["app-surface-slug", slug],
@@ -189,8 +181,6 @@ export async function getAppsBySlugsWithTools(
 	db: DbClient,
 	requests: AppSurfaceRequest[],
 ): Promise<AppSurfaceResult[]> {
-	const apps = coreTable(db, schemaApps);
-	const providerInstallations = coreTable(db, schemaProviderInstallations);
 	if (requests.length === 0) return [];
 
 	// ── apps ──────────────────────────────────────────────────────────────
@@ -202,23 +192,14 @@ export async function getAppsBySlugsWithTools(
 	const ids = [
 		...new Set(requests.map((r) => r.appId).filter((id): id is string => !!id)),
 	];
-	const bySlug = slugs.length ? anyIds(db, apps.slug, slugs) : undefined;
-	const byId = ids.length ? anyIds(db, apps.id, ids) : undefined;
-	// D1 can scan apps for an OR over two JSON sets. Find matching IDs
-	// separately so each branch can seek its index, then load those rows once.
-	const matches =
-		bySlug && byId && coreStore(db) === "d1"
-			? // bound-params: one JSON parameter per anyIds() branch in the subquery.
-				inArray(
-					apps.id,
-					db
-						.select({ id: apps.id })
-						.from(apps)
-						.where(bySlug)
-						.unionAll(db.select({ id: apps.id }).from(apps).where(byId)),
-				)
-			: or(bySlug, byId);
-	// Resolve references directly. Caching arbitrary batches puts primary D1
+	const bySlug = slugs.length
+		? sql`${apps.slug} = ANY(${pgTextArray(slugs)}::text[])`
+		: undefined;
+	const byId = ids.length
+		? sql`${apps.id} = ANY(${pgTextArray(ids)}::text[])`
+		: undefined;
+	const matches = or(bySlug, byId);
+	// Resolve references directly. Caching arbitrary batches puts primary
 	// cache-ledger writes on the discovery path.
 	const rows = await db.select().from(apps).where(matches);
 	const slugSet = new Set(slugs);
@@ -259,7 +240,7 @@ export async function getAppsBySlugsWithTools(
 			.where(
 				and(
 					eq(providerInstallations.status, "active"),
-					anyIds(db, providerInstallations.providerOrganizationId, [...orgIds]),
+					sql`${providerInstallations.providerOrganizationId} = ANY(${pgTextArray([...orgIds])}::text[])`,
 				),
 			);
 		for (const row of grants) {
@@ -308,7 +289,6 @@ export async function getAppsBySlugsWithTools(
  */
 export async function getAppByDomain(db: DbClient, domain: string) {
 	return readIdentityRoutingValue(db, ["app-domain", domain], async () => {
-		const apps = coreTable(db, schemaApps);
 		const rows = await db
 			.select()
 			.from(apps)
@@ -327,7 +307,6 @@ export async function listApps(
 	db: DbClient,
 	opts?: { limit?: number; offset?: number },
 ) {
-	const apps = coreTable(db, schemaApps);
 	return db
 		.select()
 		.from(apps)
@@ -347,7 +326,6 @@ export async function createApp(
 	db: DbClient,
 	data: Omit<NewApp, "id" | "createdAt" | "updatedAt">,
 ) {
-	const apps = coreTable(db, schemaApps);
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
@@ -362,7 +340,6 @@ export async function createApp(
 }
 
 export async function createAppWithId(db: DbClient, data: NewApp) {
-	const apps = coreTable(db, schemaApps);
 	await db.insert(apps).values(data);
 	return getAppById(db, data.id);
 }
@@ -375,7 +352,6 @@ export async function updateApp(
 	id: string,
 	data: Partial<Omit<NewApp, "id" | "createdAt">>,
 ) {
-	const apps = coreTable(db, schemaApps);
 	const now = new Date().toISOString();
 
 	await db
@@ -403,7 +379,6 @@ export async function updateApp(
  * Links from other organizations are left alone.
  */
 export async function deleteApp(db: DbClient, id: string): Promise<boolean> {
-	const apps = postgresApps;
 	const [target] = await db
 		.select({
 			id: apps.id,

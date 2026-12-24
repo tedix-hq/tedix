@@ -1,4 +1,3 @@
-import { coreTable } from "../core-store/client";
 import {
 	afterEach,
 	beforeEach,
@@ -12,7 +11,8 @@ import {
 	type PostgresTestEngine,
 } from "../test/test-postgres";
 import type { DbClient } from "../client";
-import { type AppSecret, appSecrets } from "../schema/app-secrets";
+import type { AppSecret } from "../schema/app-secrets";
+import { appSecrets } from "../schema-pg/core";
 import {
 	createAppSecret,
 	deleteAppSecret,
@@ -92,7 +92,7 @@ beforeEach(async () => {
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date(CREATED_AT));
 	await db
-		.insert(coreTable(db, appSecrets))
+		.insert(appSecrets)
 		.values([SECRET_A_SHARED, SECRET_A_ONLY, SECRET_B_SHARED]);
 }, 30_000);
 

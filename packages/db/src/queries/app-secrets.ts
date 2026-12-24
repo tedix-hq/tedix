@@ -5,12 +5,8 @@
 
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import {
-	type AppSecret,
-	appSecrets as schemaAppSecrets,
-	type NewAppSecret,
-} from "../schema/app-secrets";
+import type { AppSecret, NewAppSecret } from "../schema/app-secrets";
+import { appSecrets } from "../schema-pg/core";
 
 // =============================================================================
 // LIST / GET QUERIES
@@ -34,7 +30,6 @@ export async function listAppSecrets(
 		updatedAt: string;
 	}>
 > {
-	const appSecrets = coreTable(db, schemaAppSecrets);
 	const results = await db
 		.select({
 			id: appSecrets.id,
@@ -86,7 +81,6 @@ export async function createAppSecret(
 	db: DbClient,
 	data: Omit<NewAppSecret, "id" | "createdAt" | "updatedAt">,
 ): Promise<AppSecret> {
-	const appSecrets = coreTable(db, schemaAppSecrets);
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
@@ -118,8 +112,6 @@ export async function updateAppSecret(
 		keyVersion?: number;
 	},
 ): Promise<AppSecret | undefined> {
-	const appSecrets = coreTable(db, schemaAppSecrets);
-
 	const now = new Date().toISOString();
 
 	const [updated] = await db
@@ -141,7 +133,6 @@ export async function deleteAppSecret(
 	db: DbClient,
 	secretId: string,
 ): Promise<boolean> {
-	const appSecrets = coreTable(db, schemaAppSecrets);
 	const deleted = await db
 		.delete(appSecrets)
 		.where(eq(appSecrets.id, secretId))

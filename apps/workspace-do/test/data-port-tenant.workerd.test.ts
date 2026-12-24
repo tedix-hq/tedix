@@ -1,12 +1,11 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
 	createDbQueryClient,
 	type DbQueryClient,
 } from "@tedix/db/query-client";
-import { apps } from "@tedix/db/schema/apps";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { connectionProviders } from "@tedix/db/schema/connection-providers";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -28,7 +27,6 @@ import {
 } from "@tedix/db/schema/cognitive";
 import { projects } from "@tedix/db/schema/projects";
 import { tedis } from "@tedix/db/schema/tedis";
-import { appTools } from "@tedix/db/schema/tools";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import {
 	workAttemptMessages,
@@ -43,6 +41,20 @@ import { storeOutputBody } from "../src/data-port-outputs";
 import { TenantDataPort } from "../src/data-port-tenant";
 import { beginOrganizationStorageDeletion } from "@tedix/db/queries/deletion-inventory/storage-fence";
 import { testEnv, workspace } from "./storage-fence-setup";
+import { linkedApps } from "./linked-account-leaves";
+
+vi.mock("@tedix/db/queries/app-reference-maintenance", async (original) => ({
+	...(await original()),
+	...(await import("./linked-account-leaves")).referenceLeaf,
+}));
+vi.mock("@tedix/db/queries/app-records", async (original) => ({
+	...(await original()),
+	...(await import("./linked-account-leaves")).recordLeaf,
+}));
+vi.mock("@tedix/db/queries/tools/discovery", async (original) => ({
+	...(await original()),
+	...(await import("./linked-account-leaves")).discoveryLeaf,
+}));
 
 const scope = {
 	organizationId: "org_port_fixture",
@@ -68,8 +80,9 @@ function port(
 	tenant: TenantStoreDb,
 	activated: boolean,
 	overrides: Partial<ConstructorParameters<typeof TenantDataPort>[0]> = {},
+	Port: typeof TenantDataPort = TenantDataPort,
 ) {
-	return new TenantDataPort({
+	return new Port({
 		...scope,
 		tenant,
 		core,
@@ -564,8 +577,6 @@ describe("workspace agent data storage", () => {
 	});
 
 	test("describes unambiguous read and write tools for the linked account only", async () => {
-		const { DB } = testEnv;
-		const core = createDbQueryClient(DB);
 		const providerId = "fixture-drive";
 		const connectionInstanceId = "fixture-account";
 		const candidates = [
@@ -577,60 +588,66 @@ describe("workspace agent data storage", () => {
 			["f", "write_second", "write", connectionInstanceId],
 			["g", "wrong_account", "read", "other-account"],
 		] as const;
-		await DB.batch([
-			DB.prepare(ddl(apps)),
-			DB.prepare(ddl(appTools)),
-			DB.prepare(
-				"CREATE TABLE app_tool_csp_domains (id TEXT, app_tool_id TEXT, domain_type TEXT, domain_url TEXT, active INTEGER, created_at TEXT)",
-			),
-		]);
 		const inputSchema = {
 			type: "object" as const,
 			properties: { folder: { type: "string" } },
 		};
 		const paths = [["folder"]];
-		for (const [appId, toolId, operation, account] of candidates) {
-			await core.batch([
-				core.insert(apps).values({
-					id: appId,
-					name: appId,
-					slug: appId,
-					organizationId: scope.organizationId,
-					metadata: {
-						mcpConfig: {
-							connectionProviderId: providerId,
-							connectionInstanceId: account,
-							connectionScope: "user",
+		linkedApps.splice(
+			0,
+			linkedApps.length,
+			...candidates.map(([appId, toolId, operation, account]) => ({
+				id: appId,
+				organizationId: scope.organizationId,
+				metadata: {
+					mcpConfig: {
+						connectionProviderId: providerId,
+						connectionInstanceId: account,
+						connectionScope: "user" as const,
+					},
+				},
+				tools: [
+					{
+						toolId,
+						enabled: true,
+						inputSchema,
+						annotations: { readOnlyHint: operation === "read" },
+						config: {
+							endpoint: toolId,
+							transport: "external",
+							auth: {
+								type: "connection",
+								connectionId: providerId,
+								scopes: ["folder"],
+							},
+							connectionReadOnly: operation === "read",
+							personalResourceBinding: {
+								operation,
+								resourceType: "folder",
+								paths,
+							},
 						},
 					},
-				}),
-				core.insert(appTools).values({
-					id: `tool-${appId}`,
-					appId,
-					toolId,
-					title: toolId,
-					toolTypeId: "rpc",
-					enabled: true,
-					inputSchema,
-					annotations: { readOnlyHint: operation === "read" },
-					config: {
-						endpoint: toolId,
-						transport: "external",
-						auth: {
-							type: "connection",
-							connectionId: providerId,
-							scopes: ["folder"],
-						},
-						connectionReadOnly: operation === "read",
-						personalResourceBinding: {
-							operation,
-							resourceType: "folder",
-							paths,
-						},
-					},
-				}),
-			]);
-		}
+				],
+			})),
+		);
+		// A read binding on a tool not marked read-only stays hidden.
+		const [first] = linkedApps;
+		linkedApps.push({
+			...first!,
+			id: "h",
+			tools: [
+				{
+					...first!.tools[0]!,
+					toolId: "unmarked_read",
+					annotations: { readOnlyHint: false },
+				},
+			],
+		});
+		// The worker entry loaded the port before the leaf mocks; reload it.
+		vi.resetModules();
+		const { TenantDataPort: MockedLeavesPort } =
+			await import("../src/data-port-tenant");
 		await runInDurableObject(workspace(scope), async (_instance, state) => {
 			seedTenantWorkspaces(state.storage.sql, scope);
 			state.storage.sql.exec(
@@ -640,7 +657,12 @@ describe("workspace agent data storage", () => {
 				providerId,
 				connectionInstanceId,
 			);
-			const data = port(createTenantStoreDb(state.storage), true, { core });
+			const data = port(
+				createTenantStoreDb(state.storage),
+				true,
+				{},
+				MockedLeavesPort,
+			);
 			const tool = (name: string) => ({
 				name,
 				inputSchema,

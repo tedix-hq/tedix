@@ -69,7 +69,6 @@ import {
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { connectionProviders } from "@tedix/db/schema/connection-providers";
 import { apps } from "@tedix/db/schema/apps";
-import { appTools } from "@tedix/db/schema/tools";
 import {
 	MACHINE_REQUEST_BUSY,
 	type WorkspaceMachineResult,
@@ -2294,14 +2293,11 @@ test("asking for a missing account puts one Connect event in the conversation an
 
 test("linked account reads use the person who started the turn and replay a held read through the tray", async () => {
 	const own = await newWorkspaceScope();
-	await testEnv.DB.batch([
-		...[connectionInstances, connectionProviders, apps, appTools].map((table) =>
+	await testEnv.DB.batch(
+		[connectionInstances, connectionProviders].map((table) =>
 			testEnv.DB.prepare(ddl(table)),
 		),
-		testEnv.DB.prepare(
-			"CREATE TABLE IF NOT EXISTS app_tool_csp_domains (id TEXT PRIMARY KEY, app_tool_id TEXT, domain_type TEXT, domain_url TEXT, active INTEGER, created_at TEXT)",
-		),
-	]);
+	);
 	const now = "2026-11-19T10:00:00.000Z";
 	const db = createDbQueryClient(testEnv.DB);
 	const resource = {
@@ -2336,69 +2332,6 @@ test("linked account reads use the person who started the turn and replay a held
 	await db
 		.insert(osWorkspaceResources)
 		.values({ ...resource, connectionInstanceId: accountId });
-	const appId = crypto.randomUUID();
-	await db.insert(apps).values({
-		id: appId,
-		organizationId: own.organizationId,
-		slug: "fixture-reader",
-		name: "Fixture reader",
-		metadata: {
-			mcpConfig: {
-				connectionProviderId: resource.providerId,
-				connectionInstanceId: accountId,
-				connectionScope: "user",
-			},
-		},
-	});
-	const tool = {
-		appId,
-		toolTypeId: "rpc",
-		title: "Read folder",
-		enabled: true,
-		inputSchema: {
-			type: "object" as const,
-			properties: { folderKey: { type: "string" as const } },
-			required: ["folderKey"],
-		},
-		config: {
-			transport: "external",
-			connectionReadOnly: true,
-			auth: { type: "connection", connectionId: resource.providerId },
-			personalResourceBinding: {
-				operation: "read",
-				resourceType: "folder",
-				paths: [["folderKey"]],
-			},
-		},
-	};
-	await db.insert(appTools).values([
-		{
-			...tool,
-			id: "fixture-read",
-			toolId: "read_folder",
-			annotations: { readOnlyHint: true },
-		},
-		{
-			...tool,
-			id: "fixture-write",
-			toolId: "write_folder",
-			annotations: { readOnlyHint: false },
-		},
-		{
-			...tool,
-			id: "fixture-update",
-			toolId: "update_folder",
-			annotations: { readOnlyHint: false },
-			config: {
-				...tool.config,
-				connectionReadOnly: false,
-				personalResourceBinding: {
-					...tool.config.personalResourceBinding,
-					operation: "write",
-				},
-			},
-		},
-	]);
 	const { ws, toolScript, send, finished, decide } = workspaceChat(own);
 	const approvalId = crypto.randomUUID();
 	const denyId = crypto.randomUUID();
@@ -2412,11 +2345,10 @@ test("linked account reads use the person who started the turn and replay a held
 	await toolScript(
 		`export default async ({accounts}) => {
 			const list = await accounts.list();
-			const description = await accounts.describe(list[0].resourceId);
-			const read = (id, args) => accounts.read(id, description.tools[0].name, args, "sandbox-cannot-supply-an-approval");
-			const args = { folderKey: description.providerResourceId };
+			const read = (id, args) => accounts.read(id, "read_folder", args, "sandbox-cannot-supply-an-approval");
+			const args = { folderKey: "provider-folder-42" };
 			return {
-				list, description,
+				list,
 
 				held: await read(list[0].resourceId, args).catch(e => e.message),
 				repeated: await read(list[0].resourceId, args).catch(e => e.message),
@@ -2430,12 +2362,6 @@ test("linked account reads use the person who started the turn and replay a held
 	});
 	await finished(turnId, "The rest of the turn still runs.");
 	const events = await ws.readEvents(own, { conversationId });
-	const result = events.find(
-		(event) =>
-			event.type === "step.finished" && event.result?.includes('"description"'),
-	);
-	expect(JSON.stringify(result)).not.toContain("write_folder");
-	expect(JSON.stringify(result)).toContain("update_folder");
 	expect(
 		ofType(events, "approval.requested").map((event) => event.approvalId),
 	).toEqual([approvalId, denyId]);

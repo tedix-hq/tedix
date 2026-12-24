@@ -1,10 +1,7 @@
 import { and, desc, eq, exists, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
-import { appConfigVersions as schemaAppConfigVersions } from "../schema/app-config-versions";
-import { apps as schemaApps } from "../schema/apps";
+import { appConfigVersions, apps } from "../schema-pg/core";
 import type { AppConfigVersion } from "../schema/app-config-versions";
 
 export const DEFAULT_APP_CONFIG_VERSION_LIMIT = 50;
@@ -14,7 +11,6 @@ export async function listAppConfigVersions(
 	appId: string,
 	options: { limit?: number } = {},
 ): Promise<AppConfigVersion[]> {
-	const appConfigVersions = coreTable(db, schemaAppConfigVersions);
 	return db
 		.select()
 		.from(appConfigVersions)
@@ -32,13 +28,9 @@ export async function createAppConfigVersion(
 		changeSummary?: string | null;
 	},
 ): Promise<AppConfigVersion> {
-	const apps = coreTable(db, schemaApps);
-	const appConfigVersions = coreTable(db, schemaAppConfigVersions);
 	const now = new Date().toISOString();
 	const id = crypto.randomUUID();
-	const postgres = coreStore(db) === "postgres";
-	const maximum = postgres ? sql`greatest` : sql`max`;
-	const nextVersion = sql<number>`(${maximum}(
+	const nextVersion = sql<number>`(greatest(
 		coalesce((select max(${appConfigVersions.version}) from ${appConfigVersions}
 			where ${appConfigVersions.appId} = ${input.appId}), 0),
 		coalesce(${apps.latestConfigVersion}, 0)) + 1)`;
@@ -47,9 +39,7 @@ export async function createAppConfigVersion(
 		.values({
 			id,
 			appId: input.appId,
-			version: postgres
-				? sql`(select ${apps.latestConfigVersion} from ${apps} where ${apps.id} = ${input.appId})`
-				: sql`(select ${nextVersion} from ${apps} where ${apps.id} = ${input.appId})`,
+			version: sql`(select ${apps.latestConfigVersion} from ${apps} where ${apps.id} = ${input.appId})`,
 			status: "draft",
 			config: input.config,
 			createdBy: input.createdBy ?? null,
@@ -58,21 +48,16 @@ export async function createAppConfigVersion(
 			updatedAt: now,
 		})
 		.returning();
-	// Lock the parent before allocating on Postgres, so concurrent creators use
+	// Lock the parent before allocating, so concurrent creators use
 	// the updated counter. Both statements share one atomic protocol batch.
 	const counter = db
 		.update(apps)
 		.set({
-			latestConfigVersion: postgres
-				? nextVersion
-				: sql<number>`(select ${appConfigVersions.version}
-			from ${appConfigVersions} where ${appConfigVersions.id} = ${id})`,
+			latestConfigVersion: nextVersion,
 			updatedAt: now,
 		})
 		.where(eq(apps.id, input.appId));
-	const createdRows = postgres
-		? (await db.batch([counter, insert]))[1]
-		: (await db.batch([insert, counter]))[0];
+	const [, createdRows] = await db.batch([counter, insert]);
 	const created = createdRows[0];
 	if (!created) throw new Error(`Failed to create app config version: ${id}`);
 	return created;
@@ -86,7 +71,6 @@ export async function publishAppConfigVersion(
 		publishedBy?: string | null;
 	},
 ): Promise<AppConfigVersion | null> {
-	const appConfigVersions = coreTable(db, schemaAppConfigVersions);
 	const now = new Date().toISOString();
 	const [updated] = await db
 		.update(appConfigVersions)
@@ -114,8 +98,6 @@ export async function activateAppConfigVersion(
 		activatedBy?: string | null;
 	},
 ): Promise<AppConfigVersion | "not_published" | null> {
-	const apps = coreTable(db, schemaApps);
-	const appConfigVersions = coreTable(db, schemaAppConfigVersions);
 	const now = new Date().toISOString();
 	const target = and(
 		eq(appConfigVersions.id, input.versionId),
