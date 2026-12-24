@@ -1,3 +1,12 @@
+import type { billingProviderCostEvidenceVersions as d1BillingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
+import type { calendarCoordinatorConfigurations as d1CalendarCoordinatorConfigurations } from "../schema/calendar-coordinator";
+import type { calendarCoordinatorMutations as d1CalendarCoordinatorMutations } from "../schema/calendar-coordinator";
+import type { embeddedContactUsers as d1EmbeddedContactUsers } from "../schema/provider-installations";
+import type { harnessEvalResults as d1HarnessEvalResults } from "../schema/harness-evaluations";
+import type { harnessSubjectTraceBundles as d1HarnessSubjectTraceBundles } from "../schema/harness-trace-bundles";
+import type { mcpEventSubscriptions as d1McpEventSubscriptions } from "../schema/mcp-event-subscriptions";
+import type { opsAlertState as d1OpsAlertState } from "../schema/ops-alert-state";
+import type { traceBundles as d1TraceBundles } from "../schema/harness-trace-bundles";
 import type { docsBuilds as d1DocsBuilds } from "../schema/docs-sites";
 import type { docsChanges as d1DocsChanges } from "../schema/docs-sites";
 import type { docsReleases as d1DocsReleases } from "../schema/docs-sites";
@@ -2571,12 +2580,44 @@ export const billingProviderCostEvidenceVersions = pgTable(
 		reportedCostDecimal: text("reported_cost_decimal"),
 		reportedReporter: text("reported_reporter"),
 		supersedesEvidenceVersionId: text("supersedes_evidence_version_id"),
-		originalSourceSnapshot: jsonb("original_source_snapshot").notNull(),
-		deploymentScope: jsonb("deployment_scope").notNull(),
-		rateCertificateSnapshot: jsonb("rate_certificate_snapshot"),
-		reportedEstimateSnapshot: jsonb("reported_estimate_snapshot"),
-		financialManifestSnapshot: jsonb("financial_manifest_snapshot").notNull(),
-		approvalDecisionSnapshot: jsonb("approval_decision_snapshot").notNull(),
+		originalSourceSnapshot: jsonb("original_source_snapshot")
+			.$type<
+				NonNullable<
+					(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["originalSourceSnapshot"]
+				>
+			>()
+			.notNull(),
+		deploymentScope: jsonb("deployment_scope")
+			.$type<
+				NonNullable<
+					(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["deploymentScope"]
+				>
+			>()
+			.notNull(),
+		rateCertificateSnapshot: jsonb("rate_certificate_snapshot").$type<
+			NonNullable<
+				(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["rateCertificateSnapshot"]
+			>
+		>(),
+		reportedEstimateSnapshot: jsonb("reported_estimate_snapshot").$type<
+			NonNullable<
+				(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["reportedEstimateSnapshot"]
+			>
+		>(),
+		financialManifestSnapshot: jsonb("financial_manifest_snapshot")
+			.$type<
+				NonNullable<
+					(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["financialManifestSnapshot"]
+				>
+			>()
+			.notNull(),
+		approvalDecisionSnapshot: jsonb("approval_decision_snapshot")
+			.$type<
+				NonNullable<
+					(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["approvalDecisionSnapshot"]
+				>
+			>()
+			.notNull(),
 		originalSourceVersion: bigint("original_source_version", {
 			mode: "number",
 		}).notNull(),
@@ -2607,9 +2648,27 @@ export const billingProviderCostEvidenceVersions = pgTable(
 			{ mode: "number" },
 		),
 		nativeUsageKnown: boolean("native_usage_known").notNull(),
-		kind: text("kind").notNull(),
-		currency: text("currency").notNull(),
-		pricingBasis: text("pricing_basis").notNull(),
+		kind: text("kind")
+			.$type<
+				NonNullable<
+					(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["kind"]
+				>
+			>()
+			.notNull(),
+		currency: text("currency")
+			.$type<
+				NonNullable<
+					(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["currency"]
+				>
+			>()
+			.notNull(),
+		pricingBasis: text("pricing_basis")
+			.$type<
+				NonNullable<
+					(typeof d1BillingProviderCostEvidenceVersions.$inferSelect)["pricingBasis"]
+				>
+			>()
+			.notNull(),
 	},
 	(t) => [
 		uniqueIndex("uniq_provider_cost_evidence_idempotency").on(
@@ -4537,7 +4596,14 @@ export const embeddedContactUsers = pgTable(
 		name: text("name"),
 		email: text("email"),
 		role: text("role"),
-		customAttributes: jsonb("custom_attributes").notNull().default({}),
+		customAttributes: jsonb("custom_attributes")
+			.$type<
+				NonNullable<
+					(typeof d1EmbeddedContactUsers.$inferSelect)["customAttributes"]
+				>
+			>()
+			.notNull()
+			.default({}),
 		firstSeenAt: text("first_seen_at").notNull(),
 		lastSeenAt: text("last_seen_at").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull().default(1),
@@ -5378,11 +5444,17 @@ export const harnessEvalResults = pgTable(
 		tediId: text("tedi_id").notNull(),
 		orgId: text("org_id").notNull(),
 		score: doublePrecision("score").notNull(),
-		gates: jsonb("gates").notNull().default({}),
+		gates: jsonb("gates")
+			.$type<NonNullable<(typeof d1HarnessEvalResults.$inferSelect)["gates"]>>()
+			.notNull()
+			.default({}),
 		passed: boolean("passed").notNull().default(false),
 		lane: text("lane"),
 		taskSetId: text("task_set_id"),
-		metadata: jsonb("metadata"),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<(typeof d1HarnessEvalResults.$inferSelect)["metadata"]>
+			>(),
 		archiveBodySha256: text("archive_body_sha256"),
 		archiveBodyBytes: bigint("archive_body_bytes", { mode: "number" }),
 		createdAt: text("created_at")
@@ -5548,21 +5620,58 @@ export const harnessSubjectTraceBundles = pgTable(
 	"harness_subject_trace_bundles",
 	{
 		id: text("id").primaryKey(),
-		subjectKind: text("subject_kind").notNull(),
+		subjectKind: text("subject_kind")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectTraceBundles.$inferSelect)["subjectKind"]
+				>
+			>()
+			.notNull(),
 		subjectId: text("subject_id").notNull(),
 		tediId: text("tedi_id"),
 		orgId: text("org_id"),
 		conversationId: text("conversation_id"),
 		runId: text("run_id").notNull(),
 		harnessVersionId: text("harness_version_id").notNull(),
-		eventIds: jsonb("event_ids").notNull().default([]),
-		rationaleRecordIds: jsonb("rationale_record_ids").notNull().default([]),
-		artifactIds: jsonb("artifact_ids").notNull().default([]),
+		eventIds: jsonb("event_ids")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectTraceBundles.$inferSelect)["eventIds"]
+				>
+			>()
+			.notNull()
+			.default([]),
+		rationaleRecordIds: jsonb("rationale_record_ids")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectTraceBundles.$inferSelect)["rationaleRecordIds"]
+				>
+			>()
+			.notNull()
+			.default([]),
+		artifactIds: jsonb("artifact_ids")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectTraceBundles.$inferSelect)["artifactIds"]
+				>
+			>()
+			.notNull()
+			.default([]),
 		evalResultId: text("eval_result_id"),
 		bundleUri: text("bundle_uri"),
 		summary: text("summary"),
-		outcome: text("outcome"),
-		metadata: jsonb("metadata"),
+		outcome:
+			text("outcome").$type<
+				NonNullable<
+					(typeof d1HarnessSubjectTraceBundles.$inferSelect)["outcome"]
+				>
+			>(),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<
+					(typeof d1HarnessSubjectTraceBundles.$inferSelect)["metadata"]
+				>
+			>(),
 		archiveBodySha256: text("archive_body_sha256"),
 		archiveBodyBytes: bigint("archive_body_bytes", { mode: "number" }),
 		createdAt: text("created_at")
@@ -6996,11 +7105,20 @@ export const mcpEventSubscriptions = pgTable(
 		ownerSubject: text("owner_subject").notNull(),
 		mcpUrl: text("mcp_url").notNull(),
 		eventName: text("event_name").notNull(),
-		arguments: jsonb("arguments").notNull(),
+		arguments: jsonb("arguments")
+			.$type<
+				NonNullable<(typeof d1McpEventSubscriptions.$inferSelect)["arguments"]>
+			>()
+			.notNull(),
 		callbackUrl: text("callback_url").notNull(),
 		sealedCredential: text("sealed_credential").notNull(),
 		cursor: text("cursor").notNull(),
-		status: text("status").notNull().default("active"),
+		status: text("status")
+			.$type<
+				NonNullable<(typeof d1McpEventSubscriptions.$inferSelect)["status"]>
+			>()
+			.notNull()
+			.default("active"),
 		consecutiveFailures: bigint("consecutive_failures", { mode: "number" })
 			.notNull()
 			.default(0),
@@ -7812,7 +7930,10 @@ export const opsAlertState = pgTable(
 		severity: text("severity").notNull(),
 		metricBucket: text("metric_bucket").notNull().default("0"),
 		detail: text("detail").notNull().default(""),
-		status: text("status").notNull().default("open"),
+		status: text("status")
+			.$type<NonNullable<(typeof d1OpsAlertState.$inferSelect)["status"]>>()
+			.notNull()
+			.default("open"),
 		firstSeenAt: text("first_seen_at").notNull(),
 		lastSeenAt: text("last_seen_at").notNull(),
 		lastNotifiedAt: text("last_notified_at"),
@@ -13676,14 +13797,31 @@ export const traceBundles = pgTable(
 		conversationId: text("conversation_id"),
 		runId: text("run_id").notNull(),
 		harnessVersionId: text("harness_version_id").notNull(),
-		eventIds: jsonb("event_ids").notNull().default([]),
-		rationaleRecordIds: jsonb("rationale_record_ids").notNull().default([]),
-		artifactIds: jsonb("artifact_ids").notNull().default([]),
+		eventIds: jsonb("event_ids")
+			.$type<NonNullable<(typeof d1TraceBundles.$inferSelect)["eventIds"]>>()
+			.notNull()
+			.default([]),
+		rationaleRecordIds: jsonb("rationale_record_ids")
+			.$type<
+				NonNullable<(typeof d1TraceBundles.$inferSelect)["rationaleRecordIds"]>
+			>()
+			.notNull()
+			.default([]),
+		artifactIds: jsonb("artifact_ids")
+			.$type<NonNullable<(typeof d1TraceBundles.$inferSelect)["artifactIds"]>>()
+			.notNull()
+			.default([]),
 		evalResultId: text("eval_result_id"),
 		bundleUri: text("bundle_uri"),
 		summary: text("summary"),
-		outcome: text("outcome"),
-		metadata: jsonb("metadata"),
+		outcome:
+			text("outcome").$type<
+				NonNullable<(typeof d1TraceBundles.$inferSelect)["outcome"]>
+			>(),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<(typeof d1TraceBundles.$inferSelect)["metadata"]>
+			>(),
 		archiveBodySha256: text("archive_body_sha256"),
 		archiveBodyBytes: bigint("archive_body_bytes", { mode: "number" }),
 		createdAt: text("created_at")
@@ -18092,7 +18230,13 @@ export const calendarCoordinatorConfigurations = pgTable(
 		workspaceId: text("workspace_id").notNull(),
 		ownerUserId: text("owner_user_id").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
-		mode: text("mode").notNull(),
+		mode: text("mode")
+			.$type<
+				NonNullable<
+					(typeof d1CalendarCoordinatorConfigurations.$inferSelect)["mode"]
+				>
+			>()
+			.notNull(),
 		configuration: text("configuration").notNull(),
 		ownershipSeed: text("ownership_seed").notNull(),
 		leaseId: text("lease_id"),
@@ -18156,7 +18300,13 @@ export const calendarCoordinatorMutations = pgTable(
 		configurationId: text("configuration_id").notNull(),
 		planId: text("plan_id").notNull(),
 		actionId: text("action_id").notNull(),
-		state: text("state").notNull(),
+		state: text("state")
+			.$type<
+				NonNullable<
+					(typeof d1CalendarCoordinatorMutations.$inferSelect)["state"]
+				>
+			>()
+			.notNull(),
 		mutation: text("mutation").notNull(),
 		updatedAt: text("updated_at").notNull(),
 	},

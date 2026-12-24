@@ -1,10 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type HarnessEvalResultRow,
-	harnessEvalResults,
-} from "../../schema/harness-evaluations";
+import type { HarnessEvalResultRow } from "../../schema/harness-evaluations";
+import { harnessEvalResults } from "../../schema-pg/core";
 
 type EvalResultArchiveScope = {
 	organizationId: string;
@@ -37,7 +34,7 @@ export async function getEvalResultForArchive(
 	db: DbQueryClient,
 	scope: EvalResultArchiveScope,
 ) {
-	const table = coreTable(db, harnessEvalResults);
+	const table = harnessEvalResults;
 	return (
 		await db
 			.select({
@@ -57,7 +54,7 @@ export async function publishEvalResultArchive(
 	snapshot: NonNullable<Awaited<ReturnType<typeof getEvalResultForArchive>>>,
 	pointer: Pick<HarnessEvalResultRow, "archiveBodySha256" | "archiveBodyBytes">,
 ) {
-	const table = coreTable(db, harnessEvalResults);
+	const table = harnessEvalResults;
 	const matches = await db
 		.update(table)
 		.set(pointer)

@@ -5,12 +5,12 @@ import {
 	type EmbeddedContactProfilePatch,
 } from "@tedix/api-contract/schemas/embedded-contact";
 import type { DbClient } from "../client";
-import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
+import { anyIds, jsonRead } from "../core-store/pg-sql";
 import {
 	embeddedContactUsers as users,
+	organizations,
 	providerInstallations as installations,
-} from "../schema/provider-installations";
-import { organizations } from "../schema/organizations";
+} from "../schema-pg/core";
 
 const userColumns = {
 	installationId: users.installationId,
@@ -29,19 +29,12 @@ const companyColumns = {
 	companyProfile: installations.companyProfile,
 	fallbackName: organizations.name,
 };
-function companyName(db: object) {
-	return sql<
-		string | null
-	>`CASE WHEN ${installations.companyProfile} IS NULL THEN ${organizations.name} ELSE ${jsonRead(db, installations.companyProfile, ["name"])} END`;
-}
-// `instr`, not LIKE: D1 caps a LIKE/GLOB pattern at 50 bytes, so a 48+
-// character search failed as a D1_ERROR. `instr` takes the bound substring at
-// any length and needs no wildcard escaping; `lower` on both sides keeps
-// LIKE's ASCII case-insensitivity.
-function contains(db: object, column: SQL, search: string) {
-	return coreStore(db) === "postgres"
-		? sql`strpos(lower(${column}), lower(${search}::text)) > 0`
-		: sql`instr(lower(${column}), lower(${search})) > 0`;
+const companyName = sql<
+	string | null
+>`CASE WHEN ${installations.companyProfile} IS NULL THEN ${organizations.name} ELSE ${jsonRead(installations.companyProfile, ["name"])} END`;
+// strpos takes the bound substring at any length and needs no wildcard escaping.
+function contains(column: SQL, search: string) {
+	return sql`strpos(lower(${column}), lower(${search}::text)) > 0`;
 }
 
 export async function resolveProviderContactInstallation(
@@ -168,7 +161,7 @@ export async function identifyEmbeddedContact(
 							input.providerOrganizationId,
 						),
 						current
-							? sql`${jsonRead(db, installations.companyProfile, ["revision"], "number")} = ${current.revision}`
+							? sql`${jsonRead(installations.companyProfile, ["revision"], "number")} = ${current.revision}`
 							: isNull(installations.companyProfile),
 					),
 				)
@@ -273,13 +266,13 @@ export async function listEmbeddedContacts(
 		const filter = and(
 			scope,
 			input.hostUserIds
-				? anyIds(db, users.hostUserId, input.hostUserIds)
+				? anyIds(users.hostUserId, input.hostUserIds)
 				: undefined,
 			input.search
 				? or(
-						contains(db, sql`${users.name}`, input.search),
-						contains(db, sql`${users.email}`, input.search),
-						contains(db, sql`${users.hostUserId}`, input.search),
+						contains(sql`${users.name}`, input.search),
+						contains(sql`${users.email}`, input.search),
+						contains(sql`${users.hostUserId}`, input.search),
 					)
 				: undefined,
 		);
@@ -311,7 +304,7 @@ export async function listEmbeddedContacts(
 								installations.providerOrganizationId,
 								input.providerOrganizationId,
 							),
-							anyIds(db, installations.id, ids),
+							anyIds(installations.id, ids),
 						),
 					)
 			: [];
@@ -321,8 +314,8 @@ export async function listEmbeddedContacts(
 		scope,
 		input.search
 			? or(
-					contains(db, companyName(db), input.search),
-					contains(db, sql`${installations.externalTenantId}`, input.search),
+					contains(companyName, input.search),
+					contains(sql`${installations.externalTenantId}`, input.search),
 				)
 			: undefined,
 	);

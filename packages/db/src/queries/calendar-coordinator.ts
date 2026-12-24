@@ -1,12 +1,11 @@
 import { and, desc, eq, lte, sql } from "drizzle-orm";
-import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	calendarCoordinatorConfigurations as configurations,
-	calendarCoordinatorPlans as plans,
 	calendarCoordinatorMirrors as mirrors,
 	calendarCoordinatorMutations as mutations,
-} from "../schema/calendar-coordinator";
+	calendarCoordinatorPlans as plans,
+} from "../schema-pg/core";
 type Scope = { organizationId: string; configurationId: string };
 const scoped = (s: Scope) =>
 	and(
@@ -338,10 +337,8 @@ export async function getCalendarCoordinatorForSubscription(
 			and(
 				eq(configurations.organizationId, organizationId),
 				eq(configurations.mode, "active"),
-				coreStore(db) === "postgres"
-					? // configuration is a text column on Postgres too.
-						sql`jsonb_typeof(${configurations.configuration}::jsonb -> 'subscriptionIds') = 'array' AND ${configurations.configuration}::jsonb -> 'subscriptionIds' @> jsonb_build_array(${subscriptionId}::text)`
-					: sql`EXISTS(SELECT 1 FROM json_each(json_extract(${configurations.configuration}, '$.subscriptionIds')) WHERE value=${subscriptionId})`,
+				// configuration is a text column.
+				sql`jsonb_typeof(${configurations.configuration}::jsonb -> 'subscriptionIds') = 'array' AND ${configurations.configuration}::jsonb -> 'subscriptionIds' @> jsonb_build_array(${subscriptionId}::text)`,
 			),
 		)
 		.limit(2);

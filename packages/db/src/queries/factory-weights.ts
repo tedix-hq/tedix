@@ -3,9 +3,9 @@ import {
 	type FactoryWeightProposal,
 	FactoryWeightProposalSchema,
 } from "@tedix/api-contract/schemas/os-card-review";
-import { jsonRead, jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { organizations } from "../schema/organizations";
+import { jsonRead, jsonWrite } from "../core-store/pg-sql";
+import { organizations } from "../schema-pg/core";
 
 /** At most this many factory sources keep a latest proposal per organization. */
 const MAX_PROPOSALS = 30;
@@ -17,7 +17,7 @@ export async function listFactoryWeightProposals(
 ): Promise<FactoryWeightProposal[]> {
 	const [row] = await db
 		.select({
-			proposals: sql<unknown>`${jsonRead(db, organizations.metadata, ["factoryWeights"], "json")}`,
+			proposals: sql<unknown>`${jsonRead(organizations.metadata, ["factoryWeights"], "json")}`,
 		})
 		.from(organizations)
 		.where(eq(organizations.id, orgId))
@@ -47,12 +47,7 @@ export async function saveFactoryWeightProposals(
 	await db
 		.update(organizations)
 		.set({
-			metadata: jsonWrite(
-				db,
-				organizations.metadata,
-				["factoryWeights"],
-				parsed,
-			),
+			metadata: jsonWrite(organizations.metadata, ["factoryWeights"], parsed),
 		})
 		.where(eq(organizations.id, orgId));
 }

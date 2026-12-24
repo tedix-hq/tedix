@@ -1,19 +1,14 @@
 import { asc } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { mcpTasks, type NewMcpTask } from "../schema/mcp-tasks";
+import type { NewMcpTask } from "../schema/mcp-tasks";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { pruneExpiredMcpTasks } from "./mcp-tasks";
-
-async function fixture() {
-	const fixture = await createMigratedPostgres();
-	return fixture;
-}
+import { mcpTasks } from "../schema-pg/core";
 
 describe("expired MCP task cleanup", () => {
 	it("deletes only finished rows past the grace period, in bounded batches", async () => {
-		const { db, close } = await fixture();
-		const table = coreTable(db, mcpTasks);
+		const { db, close } = await createMigratedPostgres();
+		const table = mcpTasks;
 		const now = new Date("2026-12-15T12:00:00.000Z");
 		const old = "2026-12-13T12:00:00.000Z";
 		const recent = "2026-12-15T11:00:00.000Z";

@@ -1,7 +1,6 @@
 import { and, asc, inArray, isNotNull, lt } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { mcpTasks as schemaMcpTasks } from "../schema/mcp-tasks";
+import { mcpTasks } from "../schema-pg/core";
 
 /** Finished rows stay readable this long after their TTL before deletion. */
 export const MCP_TASK_DELETE_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -28,33 +27,32 @@ export async function pruneExpiredMcpTasks(
 	now: Date,
 	{ batchSize = 200, maxBatches = 10 }: PruneExpiredMcpTasksOptions = {},
 ): Promise<PruneExpiredMcpTasksResult> {
-	const tasks = coreTable(db, schemaMcpTasks);
 	const cutoff = new Date(
 		now.getTime() - MCP_TASK_DELETE_GRACE_MS,
 	).toISOString();
 	let deletedRows = 0;
 	for (let batch = 1; batch <= maxBatches; batch++) {
 		const deleted = await db
-			.delete(tasks)
+			.delete(mcpTasks)
 			.where(
 				// bound-params: a SQL subquery, not a caller-supplied list.
 				inArray(
-					tasks.id,
+					mcpTasks.id,
 					db
-						.select({ id: tasks.id })
-						.from(tasks)
+						.select({ id: mcpTasks.id })
+						.from(mcpTasks)
 						.where(
 							and(
-								isNotNull(tasks.expiresAt),
-								lt(tasks.expiresAt, cutoff),
-								inArray(tasks.status, ["completed", "failed", "cancelled"]),
+								isNotNull(mcpTasks.expiresAt),
+								lt(mcpTasks.expiresAt, cutoff),
+								inArray(mcpTasks.status, ["completed", "failed", "cancelled"]),
 							),
 						)
-						.orderBy(asc(tasks.expiresAt), asc(tasks.id))
+						.orderBy(asc(mcpTasks.expiresAt), asc(mcpTasks.id))
 						.limit(batchSize),
 				),
 			)
-			.returning({ id: tasks.id });
+			.returning({ id: mcpTasks.id });
 		deletedRows += deleted.length;
 		if (deleted.length < batchSize)
 			return { deletedRows, batches: batch, stoppedBy: "drained" };

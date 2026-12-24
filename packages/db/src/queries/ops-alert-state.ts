@@ -6,19 +6,18 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
-import {
-	type NewOpsAlertStateRow,
-	type OpsAlertStateRow,
-	opsAlertState,
+import type {
+	NewOpsAlertStateRow,
+	OpsAlertStateRow,
 } from "../schema/ops-alert-state";
+import { anyIds } from "../core-store/pg-sql";
+import { opsAlertState } from "../schema-pg/core";
 
 /** All currently-open (firing) alert conditions. */
 export async function listOpenAlertStates(
 	db: DbClient,
 ): Promise<OpsAlertStateRow[]> {
-	const table = coreTable(db, opsAlertState);
+	const table = opsAlertState;
 	return db.select().from(table).where(eq(table.status, "open"));
 }
 
@@ -27,7 +26,7 @@ export async function getAlertState(
 	db: DbClient,
 	conditionKey: string,
 ): Promise<OpsAlertStateRow | null> {
-	const table = coreTable(db, opsAlertState);
+	const table = opsAlertState;
 	const [row] = await db
 		.select()
 		.from(table)
@@ -47,7 +46,7 @@ export async function recordAlertState(
 	db: DbClient,
 	row: NewOpsAlertStateRow,
 ): Promise<void> {
-	const table = coreTable(db, opsAlertState);
+	const table = opsAlertState;
 	await db
 		.insert(table)
 		.values(row)
@@ -74,7 +73,7 @@ export async function markAlertsResolved(
 	resolvedAtIso: string,
 ): Promise<void> {
 	if (conditionKeys.length === 0) return;
-	const table = coreTable(db, opsAlertState);
+	const table = opsAlertState;
 	await db
 		.update(table)
 		.set({
@@ -85,7 +84,7 @@ export async function markAlertsResolved(
 		.where(
 			and(
 				eq(table.status, "open"),
-				anyIds(db, table.conditionKey, [...new Set(conditionKeys)]),
+				anyIds(table.conditionKey, [...new Set(conditionKeys)]),
 			),
 		);
 }

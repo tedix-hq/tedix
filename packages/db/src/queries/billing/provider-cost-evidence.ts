@@ -1,9 +1,8 @@
 import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { tediCallCosts as archivedCallCosts } from "../../schema/tedi-usage";
-import { billingUsageQuarantines as logQuarantines } from "../../schema/billing-usage";
+import { billingUsageQuarantines as partitionQuarantines } from "../../schema/billing-usage";
 import type { billingProviderCostEvidenceVersions as evidenceType } from "../../schema/billing-provider-costs";
 import {
 	billingProviderCostEvidenceVersions as evidence,
@@ -19,6 +18,7 @@ import {
 	workResourceRequirements as requirementsTable,
 	workResourceReservations as reservationsTable,
 } from "../../schema-pg/core";
+import { getLogStores } from "../../log-stores";
 import { readLogStores, mergeLogStoreRows } from "../../utils/log-store";
 import { getProviderExecutionsByIds } from "../provider-executions";
 import {
@@ -211,19 +211,23 @@ export async function getProviderCostEvidenceRelationships(
 				.limit(1);
 		})(),
 		(async () => {
-			const read = (store: DbQueryClient) => {
-				const quarantines =
-					coreStore(store) === "postgres"
-						? billingUsageQuarantines
-						: logQuarantines;
-				return store
+			const readCore = (store: DbQueryClient) =>
+				store
 					.select()
-					.from(quarantines)
-					.where(eq(quarantines.gatewayLogId, source.gatewayLogId))
+					.from(billingUsageQuarantines)
+					.where(eq(billingUsageQuarantines.gatewayLogId, source.gatewayLogId))
 					.limit(1);
-			};
-			const pages = await readLogStores(db, read);
-			return pages ? mergeLogStoreRows(pages) : read(db);
+			const main = getLogStores(db)?.main;
+			const pages = await readLogStores(db, (store) =>
+				store === main
+					? readCore(store)
+					: store
+							.select()
+							.from(partitionQuarantines)
+							.where(eq(partitionQuarantines.gatewayLogId, source.gatewayLogId))
+							.limit(1),
+			);
+			return pages ? mergeLogStoreRows(pages) : readCore(db);
 		})(),
 	]);
 	return {

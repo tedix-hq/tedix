@@ -2,33 +2,28 @@
 
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import {
-	modelsDevModels as schemaModels,
-	modelsDevSnapshots as schemaSnapshots,
-	type NewModelsDevModelRow,
-} from "../schema/models-dev";
+import type { NewModelsDevModelRow } from "../schema/models-dev";
 import { chunkForBoundParams } from "../utils/batch";
+import { modelsDevModels, modelsDevSnapshots } from "../schema-pg/core";
 
 /** Snapshots kept besides the newest; older ones and their rows are deleted. */
 const SNAPSHOTS_KEPT = 4;
-/** 15 bound columns per row; D1 allows 100 bound parameters per statement. */
+/** 15 bound columns per row. */
 const ROWS_PER_INSERT = 6;
 
 export type ModelsDevModelInput = Omit<NewModelsDevModelRow, "version">;
 
 export async function getLatestModelsDevSnapshot(db: DbQueryClient) {
-	const snapshots = coreTable(db, schemaSnapshots);
 	const [row] = await db
 		.select()
-		.from(snapshots)
-		.orderBy(desc(snapshots.version))
+		.from(modelsDevSnapshots)
+		.orderBy(desc(modelsDevSnapshots.version))
 		.limit(1);
 	return row ?? null;
 }
 
 /**
- * Store the models as the next snapshot version, unless the newest snapshot
+ * Store the modelsDevModels as the next snapshot version, unless the newest snapshot
  * already has this digest. The snapshot row goes last in one batch, so readers
  * never see a partly stored version.
  */
@@ -44,23 +39,21 @@ export async function storeModelsDevSnapshot(
 	if (latest?.sourceDigest === params.digest)
 		return { version: latest.version, stored: false };
 	const version = (latest?.version ?? 0) + 1;
-	const models = coreTable(db, schemaModels);
-	const snapshots = coreTable(db, schemaSnapshots);
 	const inserts = chunkForBoundParams(
 		params.models.map((model) => ({ ...model, version })),
 		ROWS_PER_INSERT,
-	).map((chunk) => db.insert(models).values(chunk));
+	).map((chunk) => db.insert(modelsDevModels).values(chunk));
 	const cutoff = version - SNAPSHOTS_KEPT;
 	const statements = [
 		...inserts,
-		db.insert(snapshots).values({
+		db.insert(modelsDevSnapshots).values({
 			version,
 			fetchedAt: params.fetchedAt,
 			sourceDigest: params.digest,
 			modelCount: params.models.length,
 		}),
-		db.delete(models).where(lt(models.version, cutoff)),
-		db.delete(snapshots).where(lt(snapshots.version, cutoff)),
+		db.delete(modelsDevModels).where(lt(modelsDevModels.version, cutoff)),
+		db.delete(modelsDevSnapshots).where(lt(modelsDevSnapshots.version, cutoff)),
 	];
 	await db.batch(statements as [(typeof statements)[0], ...typeof statements]);
 	return { version, stored: true };
@@ -70,16 +63,15 @@ export async function listModelsDevModels(
 	db: DbQueryClient,
 	params: { version: number; providers?: readonly string[] },
 ) {
-	const models = coreTable(db, schemaModels);
 	return db
 		.select()
-		.from(models)
+		.from(modelsDevModels)
 		.where(
 			and(
-				eq(models.version, params.version),
+				eq(modelsDevModels.version, params.version),
 				// bound-params: callers pass provider ids from a small closed list.
 				params.providers?.length
-					? inArray(models.provider, [...params.providers])
+					? inArray(modelsDevModels.provider, [...params.providers])
 					: undefined,
 			),
 		);
@@ -89,16 +81,15 @@ export async function listModelsDevModelsById(
 	db: DbQueryClient,
 	params: { version: number; provider: string; modelIds: string[] },
 ) {
-	const models = coreTable(db, schemaModels);
 	return db
 		.select()
-		.from(models)
+		.from(modelsDevModels)
 		.where(
 			and(
-				eq(models.version, params.version),
-				eq(models.provider, params.provider),
+				eq(modelsDevModels.version, params.version),
+				eq(modelsDevModels.provider, params.provider),
 				// bound-params: callers pass at most two ids (exact and region-stripped).
-				inArray(models.modelId, params.modelIds),
+				inArray(modelsDevModels.modelId, params.modelIds),
 			),
 		);
 }

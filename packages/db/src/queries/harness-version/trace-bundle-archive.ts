@@ -9,14 +9,12 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type HarnessSubjectTraceBundleRow,
-	harnessSubjectTraceBundles,
-	type TraceBundleRow,
-	traceBundles,
+import type {
+	HarnessSubjectTraceBundleRow,
+	TraceBundleRow,
 } from "../../schema/harness-trace-bundles";
+import { harnessSubjectTraceBundles, traceBundles } from "../../schema-pg/core";
 
 type TraceBundleArchiveScope = {
 	organizationId: string;
@@ -45,7 +43,7 @@ export async function getTraceBundleForArchive(
 	db: DbQueryClient,
 	scope: TraceBundleArchiveScope,
 ) {
-	const table = coreTable(db, traceBundles);
+	const table = traceBundles;
 	return (
 		await db
 			.select({
@@ -65,7 +63,7 @@ export async function publishTraceBundleArchive(
 	snapshot: NonNullable<Awaited<ReturnType<typeof getTraceBundleForArchive>>>,
 	pointer: Pick<TraceBundleRow, "archiveBodySha256" | "archiveBodyBytes">,
 ) {
-	const table = coreTable(db, traceBundles);
+	const table = traceBundles;
 	const matches = await db
 		.update(table)
 		.set(pointer)
@@ -98,7 +96,7 @@ export async function listOrganizationTraceBundleBodies(
 	db: DbQueryClient,
 	params: ListOrganizationTraceBundleBodiesParams,
 ) {
-	const table = coreTable(db, traceBundles);
+	const table = traceBundles;
 	const conditions: SQL[] = [eq(table.orgId, params.organizationId)];
 	if (params.afterId !== undefined)
 		conditions.push(gt(table.id, params.afterId));
@@ -133,7 +131,7 @@ export async function clearTraceBundleArchive(
 	scope: TraceBundleArchiveScope,
 	archiveBodySha256: string,
 ) {
-	const table = coreTable(db, traceBundles);
+	const table = traceBundles;
 	const matches = await db
 		.update(table)
 		.set({ archiveBodySha256: null, archiveBodyBytes: null })
@@ -170,7 +168,7 @@ export async function getHarnessSubjectTraceBundleForArchive(
 	db: DbQueryClient,
 	scope: HarnessSubjectTraceBundleArchiveScope,
 ) {
-	const table = coreTable(db, harnessSubjectTraceBundles);
+	const table = harnessSubjectTraceBundles;
 	return (
 		await db
 			.select({
@@ -199,7 +197,7 @@ export async function publishHarnessSubjectTraceBundleArchive(
 		"archiveBodySha256" | "archiveBodyBytes"
 	>,
 ) {
-	const table = coreTable(db, harnessSubjectTraceBundles);
+	const table = harnessSubjectTraceBundles;
 	const matches = await db
 		.update(table)
 		.set(pointer)
@@ -220,7 +218,7 @@ export async function listOrganizationHarnessSubjectTraceBundleBodies(
 	db: DbQueryClient,
 	params: ListOrganizationTraceBundleBodiesParams,
 ) {
-	const table = coreTable(db, harnessSubjectTraceBundles);
+	const table = harnessSubjectTraceBundles;
 	const conditions: SQL[] = [eq(table.orgId, params.organizationId)];
 	if (params.afterId !== undefined)
 		conditions.push(gt(table.id, params.afterId));
@@ -257,7 +255,7 @@ export async function clearHarnessSubjectTraceBundleArchive(
 	scope: HarnessSubjectTraceBundleArchiveScope,
 	archiveBodySha256: string,
 ) {
-	const table = coreTable(db, harnessSubjectTraceBundles);
+	const table = harnessSubjectTraceBundles;
 	const matches = await db
 		.update(table)
 		.set({ archiveBodySha256: null, archiveBodyBytes: null })

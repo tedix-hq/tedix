@@ -1,10 +1,6 @@
-import { coreTable } from "../core-store/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import {
-	mcpEventSubscriptions,
-	type McpEventSubscriptionRow,
-} from "../schema/mcp-event-subscriptions";
+import type { McpEventSubscriptionRow } from "../schema/mcp-event-subscriptions";
 import {
 	claimDueMcpEventSubscriptions,
 	deleteMcpEventSubscription,
@@ -12,6 +8,7 @@ import {
 	recordMcpEventDelivery,
 	upsertMcpEventSubscription,
 } from "./mcp-event-subscriptions";
+import { mcpEventSubscriptions } from "../schema-pg/core";
 
 const T0 = "2026-10-15T12:00:00.000Z";
 const T1 = "2026-10-15T12:01:00.000Z";
@@ -161,9 +158,9 @@ describe("MCP event webhook subscriptions", () => {
 		expect(
 			await getMcpEventSubscription(db, params("competitor")),
 		).not.toBeNull();
-		expect(
-			await db.select().from(coreTable(db, mcpEventSubscriptions)),
-		).toHaveLength(OWNER_LIMIT + 1);
+		expect(await db.select().from(mcpEventSubscriptions)).toHaveLength(
+			OWNER_LIMIT + 1,
+		);
 		expect(
 			await upsertMcpEventSubscription(
 				db,
@@ -219,9 +216,7 @@ describe("MCP event webhook subscriptions", () => {
 			});
 			expect(claimed).toHaveLength(remainingExpired ? 1 : 0);
 			claimedIds.push(...claimed.map((row) => row.id));
-			const remaining = await db
-				.select()
-				.from(coreTable(db, mcpEventSubscriptions));
+			const remaining = await db.select().from(mcpEventSubscriptions);
 			expect(remaining).toHaveLength(remainingExpired + 3);
 			if (remainingExpired === 0)
 				expect(remaining.map((row) => row.id).sort()).toEqual([
