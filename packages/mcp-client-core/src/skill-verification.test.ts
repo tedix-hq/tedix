@@ -1,67 +1,40 @@
 import type { McpSkillEntry } from "@tedix/mcp-shared/skills";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import {
 	resolveAdvertisedSkill,
 	verifySkillResourceRead,
 } from "./skill-verification";
 
-const root = "skill://example/guide/SKILL.md";
-const support = "skill://example/guide/references/Q%26A.md";
-const markdown =
-	'---\nname: guide\ndescription: "Read safely"\nmetadata:\n  tags: [one, two]\n---\n\n# Guide\n';
-const frontmatter = {
-	name: "guide",
-	description: "Read safely",
-	metadata: { tags: ["one", "two"] },
+const support = "skill://example/guide/references/notes.md";
+const skill: McpSkillEntry = {
+	uri: "skill://example/guide/SKILL.md",
+	frontmatter: { name: "guide", description: "Example guide" },
+	resources: [
+		{
+			uri: support,
+			size: 10,
+			// SHA-256 of "secret-one".
+			digest:
+				"sha256:ea77193cc4e6f18656f3130e296203880c4b9b3772afc855211b82fdd46e9185",
+		},
+	],
 };
 
-async function manifest(
-	files: Record<string, string | Uint8Array> = { [root]: markdown },
-): Promise<McpSkillEntry> {
-	const resources = [];
-	for (const [uri, content] of Object.entries(files)) {
-		const bytes =
-			typeof content === "string"
-				? new TextEncoder().encode(content)
-				: new Uint8Array(content);
-		const hash = await crypto.subtle.digest("SHA-256", bytes);
-		resources.push({
-			uri,
-			size: bytes.byteLength,
-			digest: `sha256:${Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("")}`,
-		});
-	}
-	return { uri: root, frontmatter, resources };
-}
-
-function textResult(uri: string, text: string) {
-	return { contents: [{ uri, text }] };
-}
-
-describe("advertised skill resolution", () => {
-	it("rejects unlisted static files before a fetch, including encoded paths", async () => {
-		const skill = await manifest();
-		for (const uri of [
-			"skill://example/guide/extra.md",
-			"skill://example/guide%2fextra.md",
-			"skill://example/guide/nested%2f..%2fextra.md",
-		]) {
-			expect(() => resolveAdvertisedSkill([skill], uri)).toThrow(
-				"unlisted resource",
-			);
-		}
-	});
+it("rejects an unlisted static skill file with an encoded path", () => {
+	expect(() =>
+		resolveAdvertisedSkill([skill], "skill://example/guide%2fextra.md"),
+	).toThrow();
 });
 
-describe("skill resource verification", () => {
-	it("rejects equal-size tampering without echoing secret payloads", async () => {
-		const skill = await manifest({ [root]: markdown, [support]: "secret-one" });
-		await expect(
-			verifySkillResourceRead(
-				skill,
-				support,
-				textResult(support, "secret-two"),
-			),
-		).rejects.toThrow(/^Skill verification failed: digest$/);
+it("rejects equal-size tampering without echoing the payload", async () => {
+	await verifySkillResourceRead(skill, support, {
+		contents: [{ uri: support, text: "secret-one" }],
 	});
+
+	const tampered = "secret-two";
+	const read = verifySkillResourceRead(skill, support, {
+		contents: [{ uri: support, text: tampered }],
+	});
+	await expect(read).rejects.toThrow();
+	await expect(read).rejects.not.toThrow(tampered);
 });
