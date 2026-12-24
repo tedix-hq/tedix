@@ -1,3 +1,4 @@
+import type { Machine } from "@tedix/api-contract/schemas/machines";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { MACHINE_ONLINE_WINDOW_MS } from "@tedix/api-contract/schemas/machine-constants";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../../schema-pg/core";
 
 export interface ListMachinesResult {
+	desktopRoutes?: Machine["desktopRoutes"];
 	machineName: string;
 	executors: string[];
 	lastSeenAt: string;
@@ -35,6 +37,8 @@ export async function listMachines(
 			.select({
 				machineName: dispatcherHealthReports.machineName,
 				executor: dispatcherHealthReports.executor,
+				running: dispatcherHealthReports.running,
+				duty: dispatcherHealthReports.duty,
 				reportedAt: dispatcherHealthReports.reportedAt,
 				cliVersion: dispatcherHealthReports.cliVersion,
 				machineTools: dispatcherHealthReports.machineTools,
@@ -59,7 +63,7 @@ export async function listMachines(
 	for (const row of rows) {
 		if (!row.machineName) continue;
 		const key = row.machineName.toLowerCase();
-		const machine = machines.get(key) ?? {
+		const machine: ListMachinesResult & { key: string } = machines.get(key) ?? {
 			key,
 			machineName: row.machineName,
 			executors: [],
@@ -76,6 +80,24 @@ export async function listMachines(
 			machine.machineTools = [
 				...new Set(row.machineTools.filter((tool) => KNOWN_TOOLS.has(tool))),
 			] as StoredMachineToolName[];
+		if (
+			row.running &&
+			now - Date.parse(row.reportedAt) <= MACHINE_ONLINE_WINDOW_MS &&
+			row.machineTools?.includes("dispatch_work_item")
+		) {
+			for (const route of row.duty?.desktopRoutes ?? []) {
+				const routes = (machine.desktopRoutes ??= []);
+				if (
+					routes.length < 100 &&
+					!routes.some(
+						(r) =>
+							r.executor === route.executor &&
+							r.capability === route.capability,
+					)
+				)
+					routes.push(route);
+			}
+		}
 		// The supervisor's own heartbeat row is not an agent the machine runs.
 		if (
 			row.executor !== "supervisor" &&

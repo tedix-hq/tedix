@@ -77,7 +77,17 @@ export const RevokeMachineDeviceResultSchema = z.object({
 	revokedAt: z.iso.datetime(),
 });
 
+export const DesktopRoutesSchema = z
+	.array(
+		z.object({
+			executor: z.string().min(1).max(64),
+			capability: z.enum(["browser", "computer-use"]),
+		}),
+	)
+	.max(100);
+
 export const MachineSchema = z.object({
+	desktopRoutes: DesktopRoutesSchema.optional(),
 	machineName: MachineNameSchema,
 	/** Present for a Mac linked from the Desktop app. */
 	device: MachineDeviceLinkSchema.optional(),

@@ -95,6 +95,7 @@ const dispatchDone = {
 				{ ...machine, machineName: "Other Mac" },
 				{
 					...machine,
+					desktopRoutes: [{ executor: "codex", capability: "browser" }],
 					device: {
 						deviceId,
 						linkedBy: { userId: "owner", name: null },
@@ -137,6 +138,15 @@ const dispatchDone = {
 			})) as { kind: string }
 		).kind,
 		"agent_run_error",
+	);
+	assert.match(
+		JSON.stringify(
+			await run("start_agent_run", {
+				...args,
+				desktop: { ...desktop, capability: "computer-use" },
+			}),
+		),
+		/no confirmed computer-use/,
 	);
 	assert.equal(created.length, 0);
 	assert.deepEqual(woken, []);

@@ -29,6 +29,8 @@ import { creditUseWithHeadroom } from "./allowance-credit-use";
 import { planForecast } from "./allowance-forecast";
 import { runnerPlanUsage } from "./lane-budget";
 import { parseRoutingPolicy } from "./lane-routing";
+import { agentCapabilities } from "./agent-adapters";
+import { agentTraits } from "./agent-traits";
 import { defaultRoutingPolicy } from "./lane-routing-defaults";
 import type { ExecutorBudgets } from "./scheduler-budget";
 import {
@@ -376,6 +378,52 @@ export function collectDispatcherHealth(
 		}
 		if (!machine) continue;
 		report.machineName = machine.machineName;
+		if (report.running && report.duty) {
+			try {
+				const policy = parseRoutingPolicy(
+					readFileSync(join(root, report.lane, "lane-routing.json"), "utf8"),
+				);
+				const routes: NonNullable<SupervisorDutyHealth["desktopRoutes"]> = [];
+				for (const rule of policy.rules)
+					for (const route of rule.routes) {
+						const executor = route.executor;
+						const traits = agentTraits(executor);
+						if (
+							traits.remoteTurn ||
+							traits.hostedMultiProvider ||
+							!agentCapabilities(executor)
+						)
+							continue;
+						const configured = new Set([
+							...(route.capabilities ?? []),
+							...(policy.tools?.[executor]?.menu ?? []).flatMap(
+								(choice) => choice.capabilities ?? [],
+							),
+						]);
+						for (const capability of ["browser", "computer-use"] as const) {
+							if (
+								capability === "computer-use" &&
+								env.TEDIX_RUNNER_COMPUTER_USE !== "1"
+							)
+								continue;
+							if (
+								!configured.has(capability) &&
+								!(capability === "browser" && configured.has("browser-use"))
+							)
+								continue;
+							if (
+								!routes.some(
+									(r) => r.executor === executor && r.capability === capability,
+								)
+							)
+								routes.push({ executor, capability });
+						}
+					}
+				if (routes.length) report.duty.desktopRoutes = routes.slice(0, 100);
+			} catch {
+				// An absent or unreadable local policy cannot attest a desktop route.
+			}
+		}
 		// Only the organization whose runner answers the calls is offered them.
 		report.machineTools =
 			machine.serving?.organization === report.organization &&

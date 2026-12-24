@@ -1,3 +1,4 @@
+import { DesktopRoutesSchema } from "./machines";
 import * as z from "zod";
 import {
 	CreditUseWithHeadroomSchema,
@@ -409,6 +410,7 @@ export const SupervisorDutyHealthSchema = z.object({
 	skips: DispatcherSkipsSchema.optional(),
 	/** The policy the dispatcher applied. Zero means the platform default. */
 	appliedRoutingRevision: z.int().nonnegative().optional(),
+	desktopRoutes: DesktopRoutesSchema.optional(),
 	providers: z.array(ReportedProviderStatusSchema).max(32).optional(),
 	providerPauses: z.array(ReportedProviderPauseSchema).max(30).optional(),
 	planUsage: z

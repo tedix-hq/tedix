@@ -8072,6 +8072,25 @@
 										"minimum": 0,
 										"maximum": 9007199254740991
 									},
+									"desktopRoutes": {
+										"maxItems": 100,
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"executor": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 64
+												},
+												"capability": {
+													"type": "string",
+													"enum": ["browser", "computer-use"]
+												}
+											},
+											"required": ["executor", "capability"]
+										}
+									},
 									"providers": {
 										"maxItems": 32,
 										"type": "array",

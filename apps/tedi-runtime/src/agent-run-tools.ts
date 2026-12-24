@@ -204,6 +204,17 @@ export function agentRunTools(input: {
 							return refused(
 								"No task was created. The named Mac must be online, linked in Tedix Desktop, and have write tools and a matching runner enabled.",
 							);
+						if (
+							!target.desktopRoutes?.some(
+								(route) =>
+									route.capability === desktop.capability &&
+									(executor === "any-local" || executor === route.executor),
+							)
+						) {
+							return refused(
+								`No task was created. ${desktop.machine} has no confirmed ${desktop.capability} route for ${executor}. Keep this request in the current chat. Ask the operator to connect a runner with ${desktop.capability} on that Mac. A browser cannot control native apps. Do not retry on a different device without permission.`,
+							);
+						}
 					}
 					const deviceId = target?.device?.deviceId;
 					const created = await platform.createWorkItem({
