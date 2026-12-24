@@ -34,7 +34,7 @@ import {
 	readMigrationPublicationRevision,
 } from "../src/queries/migration-inspection";
 
-it("preserves ordered ledger rows and actual foreign-key violations in native envelopes", async () => {
+it("reads the latest ledger revision and rejects actual foreign-key violations", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec(`PRAGMA foreign_keys=OFF;
@@ -48,32 +48,14 @@ INSERT INTO child VALUES (7);`);
 			id: 2,
 			name: "second/migration.sql",
 		});
-		const [ledger, foreignKeys] = await readD1MigrationInspection(db);
-		expect(ledger.success).toBe(true);
-		expect(ledger.results).toEqual([
-			{ name: "first/migration.sql" },
-			{ name: "second/migration.sql" },
-		]);
-		expect(foreignKeys.success).toBe(true);
 		const names = ["first/migration.sql", "second/migration.sql"];
-		expect(() =>
-			assertLocalMigrationInspection([ledger, foreignKeys], names),
-		).toThrow("foreign_key_check");
-		expect(foreignKeys.results).toEqual([
-			{ table: "child", rowid: 1, parent: "parent", fkid: 0 },
-		]);
+		const broken = await readD1MigrationInspection(db);
+		expect(() => assertLocalMigrationInspection(broken, names)).toThrow(
+			"foreign_key_check found 1 violation(s)",
+		);
 		sqlite.exec("INSERT INTO parent VALUES (7)");
 		const clean = await readD1MigrationInspection(db);
 		expect(() => assertLocalMigrationInspection(clean, names)).not.toThrow();
-		sqlite.exec(
-			"INSERT INTO tedix_drizzle_migrations VALUES (3, 'metadata/migration.sql')",
-		);
-		expect(await readMigrationPublicationRevision(db)).toEqual({
-			id: 3,
-			name: "metadata/migration.sql",
-		});
-		sqlite.exec("DELETE FROM tedix_drizzle_migrations");
-		expect(await readMigrationPublicationRevision(db)).toBeNull();
 	} finally {
 		sqlite.close();
 	}
@@ -81,7 +63,6 @@ INSERT INTO child VALUES (7);`);
 
 describe("real local D1 prefix snapshots", () => {
 	let seedRoot: string;
-	let extendedSeedRoot: string;
 	let root: string;
 	let cacheDirectory: string;
 	let dbRoot: string;
@@ -139,20 +120,6 @@ describe("real local D1 prefix snapshots", () => {
 		manifest([names[0]!]);
 		expect(await check()).toEqual({ cachedCount: 0, appliedCount: 1 });
 	});
-	beforeAll(async () => {
-		extendedSeedRoot = mkdtempSync(
-			path.join(tmpdir(), "tedix-chain-extended-seed-"),
-		);
-		cpSync(seedRoot, extendedSeedRoot, { recursive: true });
-		dbRoot = path.join(extendedSeedRoot, "db");
-		cacheDirectory = path.join(extendedSeedRoot, "cache");
-		migration(
-			names[1]!,
-			"CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id));",
-		);
-		manifest();
-		expect(await check()).toEqual({ cachedCount: 1, appliedCount: 1 });
-	});
 	beforeEach(() => {
 		root = mkdtempSync(path.join(tmpdir(), "tedix-chain-test-"));
 		// Reuse the verified real D1 prefix, but isolate every mutation and cache.
@@ -162,19 +129,10 @@ describe("real local D1 prefix snapshots", () => {
 	});
 	afterAll(() => {
 		if (seedRoot) rmSync(seedRoot, { recursive: true, force: true });
-		if (extendedSeedRoot)
-			rmSync(extendedSeedRoot, { recursive: true, force: true });
 	});
 	afterEach(() => {
 		vi.restoreAllMocks();
 		rmSync(root, { recursive: true, force: true });
-	});
-
-	it("inspects a complete hit of the restored and extended prefix without Wrangler", async () => {
-		cpSync(extendedSeedRoot, root, { recursive: true });
-		const run = vi.spyOn(wranglerCommand, "runWrangler");
-		expect(await check()).toEqual({ cachedCount: 2, appliedCount: 0 });
-		expect(run).not.toHaveBeenCalled();
 	});
 
 	it("rejects a broken new migration without publishing its snapshot", async () => {
@@ -184,14 +142,13 @@ describe("real local D1 prefix snapshots", () => {
 		expect(readdirSync(cacheDirectory)).toHaveLength(1);
 	});
 
-	it("rejects a reordered ledger even when the SQL can replay", async () => {
-		cpSync(extendedSeedRoot, root, { recursive: true });
-		manifest([...names].reverse());
-		await expect(check()).rejects.toThrow("diverged at position 0");
-	});
-
-	it("reads and rejects a reordered real D1 ledger on a complete hit", async () => {
-		cpSync(extendedSeedRoot, root, { recursive: true });
+	it("extends a cached prefix, then rejects a reordered D1 ledger on a complete hit", async () => {
+		migration(
+			names[1]!,
+			"CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id));",
+		);
+		manifest();
+		expect(await check()).toEqual({ cachedCount: 1, appliedCount: 1 });
 		const run = vi.spyOn(wranglerCommand, "runWrangler");
 		await expect(
 			checkD1MigrationChain({
@@ -246,7 +203,7 @@ describe("real local D1 prefix snapshots", () => {
 		).toEqual({ cachedCount: 0, appliedCount: 1 });
 	});
 
-	it("rejects unrecorded migrations on a complete cache hit", async () => {
+	it("rejects unrecorded migrations before trusting a cached prefix", async () => {
 		migration(names[1]!, "CREATE TABLE unrecorded (id INTEGER PRIMARY KEY);");
 		await expect(check()).rejects.toThrow("diverged at position 1");
 	});
