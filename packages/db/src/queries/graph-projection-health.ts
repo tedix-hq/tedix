@@ -1,3 +1,20 @@
+import {
+	capabilityLinks,
+	orgCapabilities,
+	knowledgeEntries,
+	skillEntries,
+	memoryEntities,
+	memoryEntityResolutions,
+	memoryDomains,
+	memoryFactOrgCounts,
+	memoryFacts,
+	memoryEdgeOrgCounts,
+	memoryEdges,
+	tediExpertise,
+	platformCronCheckpoints,
+	tediRationaleRecords,
+	tedis,
+} from "../schema-pg/core";
 /**
  * Canonical core-store sample used to assess Neo4j projection coverage and freshness.
  *
@@ -6,50 +23,9 @@
  * resulting ratio as sample coverage.
  */
 
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
-import {
-	and,
-	count,
-	desc,
-	eq,
-	gt,
-	isNotNull,
-	isNull,
-	or,
-	sql,
-} from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
+import { and, count, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import {
-	capabilityLinks as d1CapabilityLinks,
-	orgCapabilities as d1OrgCapabilities,
-} from "../schema/capabilities";
-import {
-	knowledgeEntries as d1KnowledgeEntries,
-	skillEntries as d1SkillEntries,
-} from "../schema/cognitive";
-import {
-	memoryEntities as d1MemoryEntities,
-	memoryEntityResolutions as d1MemoryEntityResolutions,
-} from "../schema/memory-entities";
-import {
-	memoryDomains as d1MemoryDomains,
-	memoryFactOrgCounts as d1MemoryFactOrgCounts,
-	memoryFacts as d1MemoryFacts,
-} from "../schema/memory-facts";
-import {
-	memoryEdgeOrgCounts as d1MemoryEdgeOrgCounts,
-	memoryEdges as d1MemoryEdges,
-} from "../schema/memory-edges";
-import { tediExpertise as d1TediExpertise } from "../schema/tedi-expertise";
-import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../schema/platform-cron-executions";
-import {
-	rationaleOrgCounts as d1RationaleOrgCounts,
-	tediRationaleRecords as d1TediRationaleRecords,
-} from "../schema/rationale-records";
-import { tedis as d1Tedis } from "../schema/tedis";
 import {
 	GRAPH_PROJECTION_EDGE_SAMPLE_LIMIT,
 	GRAPH_PROJECTION_EDGE_SCAN_WINDOW,
@@ -69,19 +45,6 @@ export async function getGraphProjectionCanonicalManagedCounts(
 	db: DbClient,
 	orgId: string,
 ): Promise<GraphProjectionManagedCounts> {
-	const memoryFactOrgCounts = coreTable(db, d1MemoryFactOrgCounts);
-	const memoryEdgeOrgCounts = coreTable(db, d1MemoryEdgeOrgCounts);
-	const memoryDomains = coreTable(db, d1MemoryDomains);
-	const tedis = coreTable(db, d1Tedis);
-	const rationaleOrgCounts = coreTable(db, d1RationaleOrgCounts);
-	const records = coreTable(db, d1TediRationaleRecords);
-	const knowledgeEntries = coreTable(db, d1KnowledgeEntries);
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const tediExpertise = coreTable(db, d1TediExpertise);
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
-	const capabilityLinks = coreTable(db, d1CapabilityLinks);
-	const memoryEntities = coreTable(db, d1MemoryEntities);
-	const memoryEntityResolutions = coreTable(db, d1MemoryEntityResolutions);
 	const [
 		facts,
 		edges,
@@ -118,14 +81,7 @@ export async function getGraphProjectionCanonicalManagedCounts(
 			.select({ value: count() })
 			.from(tedis)
 			.where(eq(tedis.organizationId, orgId)),
-		// Only D1 has triggers that maintain rationale totals.
-		coreStore(db) === "d1"
-			? db
-					.select({ value: rationaleOrgCounts.total })
-					.from(rationaleOrgCounts)
-					.where(eq(rationaleOrgCounts.orgId, orgId))
-					.then(selectedCount)
-			: db.$count(records, eq(records.orgId, orgId)),
+		db.$count(tediRationaleRecords, eq(tediRationaleRecords.orgId, orgId)),
 		db
 			.select({ value: count() })
 			.from(knowledgeEntries)
@@ -225,7 +181,6 @@ export async function getGraphProjectionManagedCountAttempt(
 	db: DbClient,
 	orgId: string,
 ): Promise<GraphProjectionManagedCountAttempt | null> {
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	const [row] = await db
 		.select({ through: platformCronCheckpoints.through })
 		.from(platformCronCheckpoints)
@@ -265,7 +220,6 @@ export async function recordGraphProjectionManagedCountAttempt(
 	orgId: string,
 	attempt: GraphProjectionManagedCountAttempt,
 ): Promise<void> {
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	const through = JSON.stringify(attempt);
 	await db
 		.insert(platformCronCheckpoints)
@@ -280,7 +234,6 @@ export async function clearGraphProjectionManagedCountAttempt(
 	db: DbClient,
 	orgId: string,
 ): Promise<void> {
-	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	await db
 		.delete(platformCronCheckpoints)
 		.where(
@@ -313,7 +266,6 @@ export async function getGraphProjectionCanonicalSample(
 	orgId: string,
 	limit = GRAPH_PROJECTION_SAMPLE_LIMIT,
 ): Promise<GraphProjectionCanonicalFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const requestedLimit = Number.isFinite(limit)
 		? Math.trunc(limit)
 		: GRAPH_PROJECTION_SAMPLE_LIMIT;
@@ -348,24 +300,19 @@ export async function getGraphProjectionCanonicalSample(
 /**
  * Bounded canonical relationship sample for projection parity.
  *
- * Both endpoints must still be current D1 facts in the caller's organization.
+ * Both endpoints must still be current facts in the caller's organization.
  * Neo4j is checked against these exact edge ids; no graph-side count is treated
  * as canonical coverage.
  *
- * Only the newest GRAPH_PROJECTION_EDGE_SCAN_WINDOW edges (by rowid, across
- * all organizations on D1; creation time and id on Postgres) are considered,
- * so an organization with no recent edges
- * gets an empty sample; the hourly managed counts still cover its total. The
- * CROSS JOINs pin the order edges → facts: a regular join let the planner start
- * from every current fact and read 73k rows per check (2026-10-22).
+ * The window is ordered by creation time and id across all organizations.
+ * An organization without recent edges has an empty sample; the separate
+ * managed counts still cover its total.
  */
 export async function getGraphProjectionCanonicalEdgeSample(
 	db: DbClient,
 	orgId: string,
 	limit = GRAPH_PROJECTION_EDGE_SAMPLE_LIMIT,
 ): Promise<GraphProjectionCanonicalEdge[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const memoryEdges = coreTable(db, d1MemoryEdges);
 	const requestedLimit = Number.isFinite(limit)
 		? Math.trunc(limit)
 		: GRAPH_PROJECTION_EDGE_SAMPLE_LIMIT;
@@ -373,10 +320,6 @@ export async function getGraphProjectionCanonicalEdgeSample(
 		1,
 		Math.min(GRAPH_PROJECTION_MAX_SAMPLE_LIMIT, requestedLimit),
 	);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	const sourceFact = alias(memoryFacts, "projection_health_source_fact");
 	const targetFact = alias(memoryFacts, "projection_health_target_fact");
 
@@ -393,12 +336,7 @@ export async function getGraphProjectionCanonicalEdgeSample(
 		.crossJoin(targetFact)
 		.where(
 			and(
-				coreStore(db) === "postgres"
-					? sql`${memoryEdges.id} IN (SELECT id FROM memory_edges ORDER BY created_at DESC, id DESC LIMIT ${GRAPH_PROJECTION_EDGE_SCAN_WINDOW})`
-					: gt(
-							sql`${memoryEdges}.rowid`,
-							sql`(SELECT coalesce(max(rowid), 0) FROM ${memoryEdges}) - ${GRAPH_PROJECTION_EDGE_SCAN_WINDOW}`,
-						),
+				sql`${memoryEdges.id} IN (SELECT id FROM memory_edges ORDER BY created_at DESC, id DESC LIMIT ${GRAPH_PROJECTION_EDGE_SCAN_WINDOW})`,
 				eq(sourceFact.id, memoryEdges.sourceFactId),
 				eq(targetFact.id, memoryEdges.targetFactId),
 				eq(sourceFact.organizationId, orgId),
@@ -424,7 +362,6 @@ export async function getGraphProjectionCanonicalLifecycleSample(
 	orgId: string,
 	limit = GRAPH_PROJECTION_LIFECYCLE_SAMPLE_LIMIT,
 ): Promise<GraphProjectionCanonicalLifecycleFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const requestedLimit = Number.isFinite(limit)
 		? Math.trunc(limit)
 		: GRAPH_PROJECTION_LIFECYCLE_SAMPLE_LIMIT;

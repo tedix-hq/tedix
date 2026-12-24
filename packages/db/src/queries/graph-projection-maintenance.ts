@@ -1,11 +1,10 @@
-import { coreTable } from "../core-store/client";
+import { graphProjectionMaintenanceRuns } from "../schema-pg/core";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	type GraphProjectionMaintenanceEnvironment,
-	type GraphProjectionMaintenanceOperation,
-	type GraphProjectionMaintenanceRun,
-	graphProjectionMaintenanceRuns as d1GraphProjectionMaintenanceRuns,
+import type {
+	GraphProjectionMaintenanceEnvironment,
+	GraphProjectionMaintenanceOperation,
+	GraphProjectionMaintenanceRun,
 } from "../schema/graph-projection";
 import {
 	type CommitGraphProjectionMaintenanceGdsSuccessInput,
@@ -32,10 +31,6 @@ export async function reserveGraphProjectionMaintenanceRun(
 		requestFingerprint: string;
 	},
 ): Promise<{ run: GraphProjectionMaintenanceRun; deduplicated: boolean }> {
-	const graphProjectionMaintenanceRuns = coreTable(
-		db,
-		d1GraphProjectionMaintenanceRuns,
-	);
 	const now = new Date().toISOString();
 	const insert = db
 		.insert(graphProjectionMaintenanceRuns)
@@ -93,10 +88,6 @@ export async function getGraphProjectionMaintenanceRun(
 	organizationId: string,
 	id: string,
 ): Promise<GraphProjectionMaintenanceRun | null> {
-	const graphProjectionMaintenanceRuns = coreTable(
-		db,
-		d1GraphProjectionMaintenanceRuns,
-	);
 	const [run] = await db
 		.select()
 		.from(graphProjectionMaintenanceRuns)
@@ -121,10 +112,6 @@ export async function listActiveGraphProjectionMaintenanceRuns(
 	organizationId: string,
 	limit = 25,
 ): Promise<GraphProjectionMaintenanceRun[]> {
-	const graphProjectionMaintenanceRuns = coreTable(
-		db,
-		d1GraphProjectionMaintenanceRuns,
-	);
 	return db
 		.select()
 		.from(graphProjectionMaintenanceRuns)
@@ -155,10 +142,6 @@ export async function markGraphProjectionMaintenanceRunning(
 	organizationId: string,
 	id: string,
 ): Promise<GraphProjectionMaintenanceRun | null> {
-	const graphProjectionMaintenanceRuns = coreTable(
-		db,
-		d1GraphProjectionMaintenanceRuns,
-	);
 	const now = new Date().toISOString();
 	await db
 		.update(graphProjectionMaintenanceRuns)
@@ -194,10 +177,6 @@ export async function requestGraphProjectionMaintenanceCancel(
 	id: string,
 	reason: string,
 ): Promise<GraphProjectionMaintenanceRun | null> {
-	const graphProjectionMaintenanceRuns = coreTable(
-		db,
-		d1GraphProjectionMaintenanceRuns,
-	);
 	const now = new Date().toISOString();
 	await db
 		.update(graphProjectionMaintenanceRuns)

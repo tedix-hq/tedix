@@ -1,9 +1,6 @@
 import { memoryFacts, memoryEdges } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
 import {
 	getGraphProjectionCanonicalEdgeSample,
 	getGraphProjectionCanonicalLifecycleSample,
@@ -54,76 +51,6 @@ async function fixture() {
 				relationType: input.relationType ?? "related_to",
 				createdAt: input.createdAt ?? baseTime,
 			}),
-	};
-}
-
-function d1Fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(`
-		CREATE TABLE memory_facts (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL,
-			valid_to TEXT,
-			archived_at TEXT,
-			created_at TEXT,
-			updated_at TEXT
-		);
-		CREATE TABLE memory_edges (
-			id TEXT PRIMARY KEY NOT NULL,
-			source_fact_id TEXT NOT NULL,
-			target_fact_id TEXT NOT NULL,
-			relation_type TEXT NOT NULL,
-			strength REAL NOT NULL DEFAULT 0.5,
-			context TEXT,
-			created_at TEXT,
-			UNIQUE(source_fact_id, target_fact_id, relation_type)
-		);
-	`);
-	const insert = sqlite.prepare(
-		`INSERT INTO memory_facts
-			(id, organization_id, valid_to, archived_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-	);
-	const insertEdge = sqlite.prepare(
-		`INSERT INTO memory_edges
-			(id, source_fact_id, target_fact_id, relation_type, created_at)
-		 VALUES (?, ?, ?, ?, ?)`,
-	);
-	return {
-		db: createDbClient(createD1Facade(sqlite)),
-		insertFact(input: {
-			id: string;
-			orgId?: string;
-			validTo?: string | null;
-			archivedAt?: string | null;
-			createdAt?: string;
-			updatedAt?: string | null;
-		}) {
-			insert.run(
-				input.id,
-				input.orgId ?? "org-1",
-				input.validTo ?? null,
-				input.archivedAt ?? null,
-				input.createdAt ?? baseTime,
-				input.updatedAt ?? null,
-			);
-		},
-		insertEdge(input: {
-			id: string;
-			sourceFactId: string;
-			targetFactId: string;
-			relationType?: string;
-			createdAt?: string;
-		}) {
-			insertEdge.run(
-				input.id,
-				input.sourceFactId,
-				input.targetFactId,
-				input.relationType ?? "related_to",
-				input.createdAt ?? baseTime,
-			);
-		},
 	};
 }
 
@@ -179,19 +106,6 @@ describe("graph projection health samples", () => {
 				validTo: null,
 				archivedAt: laterTime,
 			},
-		]);
-	});
-
-	it("orders D1 current rows without an update timestamp after updated rows", async () => {
-		const { db, insertFact } = d1Fixture();
-		insertFact({ id: "z-oldest", createdAt: "2026-07-18T08:00:00.000Z" });
-		insertFact({ id: "older" });
-		insertFact({ id: "newer", updatedAt: laterTime });
-		await expect(
-			getGraphProjectionCanonicalSample(db, "org-1", 2),
-		).resolves.toEqual([
-			{ id: "newer", canonicalUpdatedAt: laterTime },
-			{ id: "older", canonicalUpdatedAt: baseTime },
 		]);
 	});
 
@@ -297,30 +211,6 @@ describe("graph projection health samples", () => {
 			SELECT 'other-' || n, 'foreign', 'target-' || n, 'related_to', '${newestTime}'
 			FROM generate_series(1, 999) AS n;
 		`);
-		const sample = await getGraphProjectionCanonicalEdgeSample(db, "org-1");
-		expect(sample.map((edge) => edge.id)).toEqual(["boundary"]);
-	});
-	it("considers only the last 1,000 D1 edge rows across tenants", async () => {
-		const { db, insertEdge, insertFact } = d1Fixture();
-		insertFact({ id: "a" });
-		insertFact({ id: "b" });
-		insertFact({ id: "foreign", orgId: "org-2" });
-		insertEdge({
-			id: "outside",
-			sourceFactId: "a",
-			targetFactId: "b",
-			createdAt: newestTime,
-		});
-		insertEdge({ id: "boundary", sourceFactId: "b", targetFactId: "a" });
-		for (let index = 0; index < 999; index++) {
-			insertEdge({
-				id: `other-${index}`,
-				sourceFactId: "foreign",
-				targetFactId: "foreign",
-				relationType: `kind-${index}`,
-			});
-		}
-
 		const sample = await getGraphProjectionCanonicalEdgeSample(db, "org-1");
 		expect(sample.map((edge) => edge.id)).toEqual(["boundary"]);
 	});

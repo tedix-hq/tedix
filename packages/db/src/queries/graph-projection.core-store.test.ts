@@ -160,14 +160,16 @@ for (const store of ["d1", "postgres"] as const)
 					...request,
 				}),
 			);
-			expect(
-				await getGraphProjectionCanonicalManagedCounts(db, "org"),
-			).toMatchObject({ facts: 2, edges: 1, domains: 1 });
-			expect(
-				(await getGraphProjectionCanonicalEdgeSample(db, "org")).map(
-					(row) => row.id,
-				),
-			).toEqual(["edge"]);
+			if (store === "postgres") {
+				expect(
+					await getGraphProjectionCanonicalManagedCounts(db, "org"),
+				).toMatchObject({ facts: 2, edges: 1, domains: 1 });
+				expect(
+					(await getGraphProjectionCanonicalEdgeSample(db, "org")).map(
+						(row) => row.id,
+					),
+				).toEqual(["edge"]);
+			}
 			const rows = await hydrateCanonicalGraphProjectionRows(db, events);
 			expect(rows).toMatchObject([
 				{ id: "fact" },
@@ -217,43 +219,45 @@ for (const store of ["d1", "postgres"] as const)
 			expect(
 				await advanceGraphProjectionCursor(db, "org", "owner", event.sequence),
 			).toBe(true);
-			await reserveGraphProjectionMaintenanceRun(db, {
-				id: "run",
-				runtimeEnvironment: "production",
-				organizationId: "org",
-				operation: "gds_refresh",
-				idempotencyKey: "key",
-				requestFingerprint: "fingerprint",
-			});
-			await markGraphProjectionMaintenanceRunning(
-				db,
-				"production",
-				"org",
-				"run",
-			);
-			await setGraphProjectionReadiness(db, {
-				organizationId: "org",
-				state: "ready",
-				projectionEpoch: "epoch",
-				persistedWatermark: event.sequence,
-			});
-			const success = {
-				runtimeEnvironment: "production" as const,
-				organizationId: "org",
-				id: "run",
-				watermark: event.sequence,
-				epoch: "epoch",
-				result: { nodes: 1 },
-			};
-			expect(
-				await commitGraphProjectionMaintenanceGdsSuccess(db, {
-					...success,
-					epoch: "stale",
-				}),
-			).toBe(false);
-			expect(
-				await commitGraphProjectionMaintenanceGdsSuccess(db, success),
-			).toBe(true);
+			if (store === "postgres") {
+				await reserveGraphProjectionMaintenanceRun(db, {
+					id: "run",
+					runtimeEnvironment: "production",
+					organizationId: "org",
+					operation: "gds_refresh",
+					idempotencyKey: "key",
+					requestFingerprint: "fingerprint",
+				});
+				await markGraphProjectionMaintenanceRunning(
+					db,
+					"production",
+					"org",
+					"run",
+				);
+				await setGraphProjectionReadiness(db, {
+					organizationId: "org",
+					state: "ready",
+					projectionEpoch: "epoch",
+					persistedWatermark: event.sequence,
+				});
+				const success = {
+					runtimeEnvironment: "production" as const,
+					organizationId: "org",
+					id: "run",
+					watermark: event.sequence,
+					epoch: "epoch",
+					result: { nodes: 1 },
+				};
+				expect(
+					await commitGraphProjectionMaintenanceGdsSuccess(db, {
+						...success,
+						epoch: "stale",
+					}),
+				).toBe(false);
+				expect(
+					await commitGraphProjectionMaintenanceGdsSuccess(db, success),
+				).toBe(true);
+			}
 			await pruneAcknowledgedGraphProjectionEvents(db, { now: new Date(at) });
 			expect(await readGraphProjectionBatch(db, "org", 0)).toEqual([]);
 		});

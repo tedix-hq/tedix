@@ -1,9 +1,8 @@
 import { eq, inArray, like } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { platformCronCheckpoints } from "../schema/platform-cron-executions";
-import { tediRationaleRecords } from "../schema/rationale-records";
-import { createMigratedStore } from "../test/migrated-stores";
+import { platformCronCheckpoints as checkpoints } from "../schema-pg/core";
+import { tediRationaleRecords as records } from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	type GraphProjectionManagedCountAttempt,
 	clearGraphProjectionManagedCountAttempt,
@@ -13,122 +12,110 @@ import {
 	recordGraphProjectionManagedCountAttempt,
 } from "./graph-projection-health";
 
-describe.each(["d1", "postgres"] as const)(
-	"exact projection inventory on %s",
-	(store) => {
-		it("keeps each organization's decision counts current after inserts and deletes", async () => {
-			const { close, db, engine, sqlite } = await createMigratedStore(store);
-			onTestFinished(close);
-			const seed = `
+describe("exact Postgres projection inventory", () => {
+	it("keeps each organization's decision counts current after inserts and deletes", async () => {
+		const { close, db, engine } = await createMigratedPostgres();
+		onTestFinished(close);
+		const seed = `
 				INSERT INTO organizations (id, name, slug) VALUES
 					('org-example', 'Example', 'example'), ('org-other', 'Other', 'other');
 				INSERT INTO tedis (id, organization_id, name, slug) VALUES
 					('tedi-example', 'org-example', 'Example', 'example'),
 					('tedi-other', 'org-other', 'Other', 'other');
 			`;
-			if (engine) await engine.exec(seed);
-			else sqlite.exec(seed);
-			const records = coreTable(db, tediRationaleRecords);
-			const counts = (orgId: string) =>
-				getGraphProjectionCanonicalManagedCounts(db, orgId);
-			for (const [tenant, length] of [
-				["example", 7],
-				["other", 3],
-			] as const) {
-				await db.insert(records).values(
-					Array.from({ length }, (_, i) => ({
-						id: `${tenant}-${i}`,
-						orgId: `org-${tenant}`,
-						tediId: `tedi-${tenant}`,
-						action: "action",
-						rationale: "why",
-						createdAt: "2026-11-16",
-					})),
-				);
-			}
-			expect(await counts("org-example")).toMatchObject({
-				decisions: 7,
-				decisionOutcomes: 7,
-				decisionOwners: 7,
-				decisionCompletions: 7,
-			});
-			await db
-				.update(records)
-				.set({ outcome: "done" })
-				.where(eq(records.id, "example-1"));
-			await db
-				.delete(records)
-				.where(inArray(records.id, ["example-0", "other-0"]));
-			expect((await counts("org-example")).decisions).toBe(6);
-			expect((await counts("org-other")).decisions).toBe(2);
-			expect((await counts("org-none")).decisions).toBe(0);
+		await engine.exec(seed);
+		const counts = (orgId: string) =>
+			getGraphProjectionCanonicalManagedCounts(db, orgId);
+		for (const [tenant, length] of [
+			["example", 7],
+			["other", 3],
+		] as const) {
+			await db.insert(records).values(
+				Array.from({ length }, (_, i) => ({
+					id: `${tenant}-${i}`,
+					orgId: `org-${tenant}`,
+					tediId: `tedi-${tenant}`,
+					action: "action",
+					rationale: "why",
+					createdAt: "2026-11-16",
+				})),
+			);
+		}
+		expect(await counts("org-example")).toMatchObject({
+			decisions: 7,
+			decisionOutcomes: 7,
+			decisionOwners: 7,
+			decisionCompletions: 7,
 		});
+		await db
+			.update(records)
+			.set({ outcome: "done" })
+			.where(eq(records.id, "example-1"));
+		await db
+			.delete(records)
+			.where(inArray(records.id, ["example-0", "other-0"]));
+		expect((await counts("org-example")).decisions).toBe(6);
+		expect((await counts("org-other")).decisions).toBe(2);
+		expect((await counts("org-none")).decisions).toBe(0);
+	});
 
-		it("keeps one organization's last uncertified inventory until it is cleared", async () => {
-			const { close, db } = await createMigratedStore(store);
-			onTestFinished(close);
-			const checkpoints = coreTable(db, platformCronCheckpoints);
-			const counts = await getGraphProjectionCanonicalManagedCounts(
-				db,
-				"org-example",
-			);
-			const attempt: GraphProjectionManagedCountAttempt = {
-				checkedAt: "2026-11-17T06:00:00.000Z",
-				attempts: 1,
-				canonical: { ...counts, facts: 12 },
-				projected: { ...counts, facts: 11 },
-				compared: true,
-			};
-			await recordGraphProjectionManagedCountAttempt(
-				db,
-				"org-example",
-				attempt,
-			);
-			await recordGraphProjectionManagedCountAttempt(db, "org-example", {
-				...attempt,
-				attempts: 2,
-			});
-			await recordGraphProjectionManagedCountAttempt(db, "org-other", {
-				...attempt,
-				compared: false,
-			});
-			expect(
-				await getGraphProjectionManagedCountAttempt(db, "org-example"),
-			).toEqual({ ...attempt, attempts: 2 });
-			await clearGraphProjectionManagedCountAttempt(db, "org-example");
-			expect(
-				await getGraphProjectionManagedCountAttempt(db, "org-example"),
-			).toBeNull();
+	it("keeps one organization's last uncertified inventory until it is cleared", async () => {
+		const { close, db } = await createMigratedPostgres();
+		onTestFinished(close);
+		const counts = await getGraphProjectionCanonicalManagedCounts(
+			db,
+			"org-example",
+		);
+		const attempt: GraphProjectionManagedCountAttempt = {
+			checkedAt: "2026-11-17T06:00:00.000Z",
+			attempts: 1,
+			canonical: { ...counts, facts: 12 },
+			projected: { ...counts, facts: 11 },
+			compared: true,
+		};
+		await recordGraphProjectionManagedCountAttempt(db, "org-example", attempt);
+		await recordGraphProjectionManagedCountAttempt(db, "org-example", {
+			...attempt,
+			attempts: 2,
+		});
+		await recordGraphProjectionManagedCountAttempt(db, "org-other", {
+			...attempt,
+			compared: false,
+		});
+		expect(
+			await getGraphProjectionManagedCountAttempt(db, "org-example"),
+		).toEqual({ ...attempt, attempts: 2 });
+		await clearGraphProjectionManagedCountAttempt(db, "org-example");
+		expect(
+			await getGraphProjectionManagedCountAttempt(db, "org-example"),
+		).toBeNull();
+		expect(
+			await getGraphProjectionManagedCountAttempt(db, "org-other"),
+		).toEqual({ ...attempt, compared: false });
+
+		// A value that cannot be read back whole counts as nothing stored.
+		for (const through of [
+			"not json",
+			"null",
+			JSON.stringify({ ...attempt, canonical: { facts: 1 } }),
+			JSON.stringify({ ...attempt, attempts: "2" }),
+		]) {
+			await db
+				.update(checkpoints)
+				.set({ through })
+				.where(like(checkpoints.scheduleId, "%org-other"));
 			expect(
 				await getGraphProjectionManagedCountAttempt(db, "org-other"),
-			).toEqual({ ...attempt, compared: false });
-
-			// A value that cannot be read back whole counts as nothing stored.
-			for (const through of [
-				"not json",
-				"null",
-				JSON.stringify({ ...attempt, canonical: { facts: 1 } }),
-				JSON.stringify({ ...attempt, attempts: "2" }),
-			]) {
-				await db
-					.update(checkpoints)
-					.set({ through })
-					.where(like(checkpoints.scheduleId, "%org-other"));
-				expect(
-					await getGraphProjectionManagedCountAttempt(db, "org-other"),
-				).toBeNull();
-			}
-		});
-	},
-);
+			).toBeNull();
+		}
+	});
+});
 
 describe("current fact sample", () => {
-	it.each(["d1", "postgres"] as const)(
-		"preserves tenant scope, ordering and creation-time fallback on %s",
-		async (store) => {
-			const { close, db, engine, sqlite } = await createMigratedStore(store);
-			onTestFinished(close);
-			const seed = `
+	it("preserves tenant scope, ordering and creation-time fallback", async () => {
+		const { close, db, engine } = await createMigratedPostgres();
+		onTestFinished(close);
+		const seed = `
 				INSERT INTO organizations (id, name, slug) VALUES
 					('org-example', 'Example', 'example'), ('org-other', 'Other', 'other');
 				INSERT INTO memory_facts
@@ -145,20 +132,18 @@ describe("current fact sample", () => {
 					('ended', 'org-example', 'fact', 'technical', '2026-11-20', '2026-11-20', NULL, '2026-11-21'),
 					('foreign', 'org-other', 'fact', 'technical', '2026-11-20', '2026-11-20', NULL, NULL);
 			`;
-			if (engine) await engine.exec(seed);
-			else sqlite.exec(seed);
+		await engine.exec(seed);
 
-			await expect(
-				getGraphProjectionCanonicalSample(db, "org-example", 10),
-			).resolves.toEqual([
-				{ id: "c", canonicalUpdatedAt: "2026-11-18" },
-				{ id: "b", canonicalUpdatedAt: "2026-11-18" },
-				{ id: "a", canonicalUpdatedAt: "2026-11-18" },
-				{ id: "updated-without-created", canonicalUpdatedAt: "2026-11-18" },
-				{ id: "legacy", canonicalUpdatedAt: "2026-11-19" },
-				{ id: "z-legacy", canonicalUpdatedAt: "2026-11-16" },
-				{ id: "undated", canonicalUpdatedAt: null },
-			]);
-		},
-	);
+		await expect(
+			getGraphProjectionCanonicalSample(db, "org-example", 10),
+		).resolves.toEqual([
+			{ id: "c", canonicalUpdatedAt: "2026-11-18" },
+			{ id: "b", canonicalUpdatedAt: "2026-11-18" },
+			{ id: "a", canonicalUpdatedAt: "2026-11-18" },
+			{ id: "updated-without-created", canonicalUpdatedAt: "2026-11-18" },
+			{ id: "legacy", canonicalUpdatedAt: "2026-11-19" },
+			{ id: "z-legacy", canonicalUpdatedAt: "2026-11-16" },
+			{ id: "undated", canonicalUpdatedAt: null },
+		]);
+	});
 });

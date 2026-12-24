@@ -1,14 +1,13 @@
+import {
+	graphProjectionConsumers,
+	graphProjectionMaintenanceRuns,
+	graphProjectionOutbox,
+	graphProjectionReadiness,
+} from "../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import {
-	type GraphProjectionMaintenanceEnvironment,
-	graphProjectionConsumers as d1GraphProjectionConsumers,
-	graphProjectionMaintenanceRuns as d1GraphProjectionMaintenanceRuns,
-	graphProjectionOutbox as d1GraphProjectionOutbox,
-	graphProjectionReadiness as d1GraphProjectionReadiness,
-} from "../schema/graph-projection";
+import type { GraphProjectionMaintenanceEnvironment } from "../schema/graph-projection";
 
 export type CommitGraphProjectionMaintenanceGdsSuccessInput = {
 	runtimeEnvironment: GraphProjectionMaintenanceEnvironment;
@@ -31,13 +30,6 @@ export async function writeGraphProjectionMaintenanceGdsSuccess(
 	db: DbClient,
 	input: CommitGraphProjectionMaintenanceGdsSuccessInput,
 ): Promise<boolean> {
-	const graphProjectionMaintenanceRuns = coreTable(
-		db,
-		d1GraphProjectionMaintenanceRuns,
-	);
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
-	const graphProjectionReadiness = coreTable(db, d1GraphProjectionReadiness);
 	const now = new Date().toISOString();
 	const runningGuard = sql`EXISTS (
 		SELECT 1
@@ -129,10 +121,6 @@ export async function writeGraphProjectionMaintenanceFailed(
 	id: string,
 	error: string,
 ): Promise<void> {
-	const graphProjectionMaintenanceRuns = coreTable(
-		db,
-		d1GraphProjectionMaintenanceRuns,
-	);
 	const now = new Date().toISOString();
 	await db
 		.update(graphProjectionMaintenanceRuns)
@@ -161,10 +149,6 @@ export async function writeGraphProjectionMaintenanceCanceled(
 	organizationId: string,
 	id: string,
 ): Promise<void> {
-	const graphProjectionMaintenanceRuns = coreTable(
-		db,
-		d1GraphProjectionMaintenanceRuns,
-	);
 	const now = new Date().toISOString();
 	await db
 		.update(graphProjectionMaintenanceRuns)
