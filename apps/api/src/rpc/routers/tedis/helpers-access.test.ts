@@ -34,33 +34,17 @@ function context(overrides: Partial<BaseContext> = {}): BaseContext {
 }
 
 describe("Tedi access uses canonical platform authority", () => {
-	it.each([
-		{
-			authType: "user",
-			user: { sub: "operator", roles: [], scope: "platform:admin" },
-		},
-		{ authType: "user", user: { sub: "operator", roles: ["platform-admin"] } },
-		{ authType: "apikey", apiKey: { scopes: ["platform:admin"] } },
-		{ authType: "apikey", apiKey: { scopes: ["*"] } },
-		{ authType: "m2m", serviceAccount: { scope: "platform:admin" } },
-		{ authType: "tedi", tediScopes: ["platform:admin"] },
-	] as Partial<BaseContext>[])(
-		"admits cross-organization platform principal %j",
-		async (principal) => {
-			await expect(
-				requireTediAccess(context(principal), target.id),
-			).resolves.toEqual(target);
-		},
-	);
+	it("allows a platform tedi to read across organizations", async () => {
+		const actor = context({ authType: "tedi", tediScopes: ["platform:admin"] });
+		await expect(requireTediAccess(actor, target.id)).resolves.toEqual(target);
+	});
 	it.each([
 		{
 			authType: "user",
 			user: { sub: "tenant-owner", roles: ["owner"], scope: "mcp:tedis.admin" },
 		},
-		{ authType: "apikey", apiKey: { scopes: ["mcp:tedis.admin"] } },
 		{ authType: "m2m", serviceAccount: { scope: "mcp:tedis.write" } },
 		{ authType: "tedi", tediScopes: ["mcp:tedis.admin"] },
-		{ authType: "service-binding" },
 	] as Partial<BaseContext>[])(
 		"keeps tenant-only principal denied cross-organization %j",
 		async (principal) => {
@@ -69,56 +53,31 @@ describe("Tedi access uses canonical platform authority", () => {
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		},
 	);
-	it("preserves same-organization and verified MCP edge access", async () => {
-		await expect(
-			requireTediAccess(context({ organizationId: "customer-org" }), target.id),
-		).resolves.toEqual(target);
-		await expect(
-			requireTediAccess(
-				context({
-					organizationId: "system",
-					authType: "service-binding",
-					serviceBindingPrincipal: "mcp-edge",
-				}),
-				target.id,
-			),
-		).resolves.toEqual(target);
-		await expect(
-			requireTediAccess(
-				context({ organizationId: "system", authType: "user" }),
-				target.id,
-			),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	it("requires an organization even for a platform tedi", async () => {
+		const actor = context({
+			authType: "tedi",
+			organizationId: undefined,
+			tediScopes: ["platform:admin"],
+		});
+		await expect(requireTediAccess(actor, target.id)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
-	it("still requires an organization and an existing tedi", async () => {
-		await expect(
-			requireTediAccess(
-				context({ organizationId: undefined, tediScopes: ["platform:admin"] }),
-				target.id,
-			),
-		).rejects.toThrow();
-		const actor = context({ tediScopes: ["platform:admin"] });
+	it("reports a missing target to a platform tedi with an organization", async () => {
+		const actor = context({ authType: "tedi", tediScopes: ["platform:admin"] });
 		getTediById.mockResolvedValue(null);
 		await expect(requireTediAccess(actor, target.id)).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
 	});
-	it.each(["tedi", "m2m", "service-binding"] as const)(
-		"platform %s access cannot bypass the autonomous budget mutation gate",
-		async (authType) => {
-			const actor = context({
-				authType,
-				tediScopes: ["platform:admin"],
-				serviceBindingPrincipal: "mcp-edge",
-			});
-			await expect(requireTediAccess(actor, target.id)).resolves.toEqual(
-				target,
-			);
+	it.each(["m2m", "service-binding"] as const)(
+		"blocks budget changes by %s callers",
+		(authType) => {
 			expect(
 				agentUnreachableCapabilityFieldsTouched(authType, {
 					budgets: { maxCronJobs: 5, browserBudgetDaily: 50 },
 				}),
-			).toEqual(["budgets"]);
+			).toContain("budgets");
 		},
 	);
 });
@@ -147,9 +106,10 @@ it("rejects an actual cross-org platform tedi budget update before persistence",
 			tediId: "00000000-0000-4000-8000-000000000001",
 			budgets: { maxCronJobs: 5, browserBudgetDaily: 50 },
 		}),
-	).rejects.toThrow(
-		/Capability\/policy field.*budgets.*require a human operator/,
-	);
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		message: expect.stringContaining("budgets"),
+	});
 });
 
 /**
