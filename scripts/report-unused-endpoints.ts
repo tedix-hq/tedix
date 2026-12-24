@@ -69,7 +69,9 @@ export function findUncalled(
 	source: string,
 ): string[] {
 	return keys.filter((key) => {
-		const segments = key.split(".").map((s) => s.replace(/[$]/g, "\\$"));
+		const segments = key
+			.split(".")
+			.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 		const chain = new RegExp(
 			`(?:^|[^\\w$])${segments.join("(?:\\s*(?:\\?\\.|\\.)\\s*|/)")}(?![\\w$])`,
 		);

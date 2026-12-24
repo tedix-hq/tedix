@@ -2,6 +2,13 @@ import type { RunnerProvider } from "../schemas/runner-providers";
 
 type Gateway = NonNullable<RunnerProvider["gateway"]>;
 
+/** Scan the suffix once, leaving any slashes inside the URL alone. */
+export function trimTrailingSlashes(value: string): string {
+	let end = value.length;
+	while (end > 0 && value[end - 1] === "/") end--;
+	return value.slice(0, end);
+}
+
 /**
  * Where a customer gateway answers OpenAI-style chat calls, and which
  * organization secret holds its key. Cloudflare AI Gateway's compat endpoint
@@ -22,7 +29,7 @@ export function gatewayEndpoint(gateway: Gateway): {
 			headerSecretRefs: gateway.headerSecretRefs ?? {},
 		};
 	return {
-		baseUrl: gateway.baseUrl.replace(/\/+$/, ""),
+		baseUrl: trimTrailingSlashes(gateway.baseUrl),
 		secretRef: gateway.keySecretRef,
 		headerSecretRefs: gateway.headerSecretRefs ?? {},
 	};

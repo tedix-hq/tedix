@@ -53,12 +53,49 @@ function words(text: string) {
 	);
 }
 
+function recommendationReason(text: string): string | undefined {
+	// A reason must run to the end on one line. Only scan the whitespace
+	// after each separator; a failed candidate never scans the rest of the text.
+	const finalLineBreak = Math.max(
+		text.lastIndexOf("\n"),
+		text.lastIndexOf("\r"),
+		text.lastIndexOf("\u2028"),
+		text.lastIndexOf("\u2029"),
+	);
+	const separators = /(?<=\s)(?:because|[—–])(?=\s)/gi;
+	const whitespace = /\s+/y;
+	for (const separator of text.matchAll(separators)) {
+		whitespace.lastIndex = separator.index + separator[0].length;
+		whitespace.test(text);
+		const reasonStart = whitespace.lastIndex;
+		if (reasonStart > finalLineBreak && reasonStart < text.length)
+			return text.slice(reasonStart);
+	}
+}
+
+function storySentenceCount(story: string): number {
+	const parts = story.split(/([.!?。！？]+)/u);
+	let count = 0;
+	let consumedWhitespace = 0;
+	for (let index = 0; index + 2 < parts.length; index += 2) {
+		const text = parts[index]!;
+		const next = parts[index + 2]!;
+		// A sentence needs text before the punctuation and consumes one space
+		// after it, so that space cannot also start the next sentence.
+		const matched =
+			text.length > consumedWhitespace && (next === "" || /^\s/u.test(next));
+		if (matched) count++;
+		consumedWhitespace = matched ? 1 : 0;
+	}
+	return count;
+}
+
 /** Dice similarity catches shared phrasing while allowing necessary subject names. */
 function cardCopyOverlap(copy: CardCopy) {
 	// An explicit answer can name the offered action verbatim. Compare the
 	// reason after that action; a recommendation without one is checked whole.
 	const reason = recommendationAction.test(copy.recommendation)
-		? copy.recommendation.match(/(?:\s+because\s+|\s+[—–]\s+)(.+)$/i)?.[1]
+		? recommendationReason(copy.recommendation)
 		: undefined;
 	const fields = [
 		copy.title,
@@ -101,13 +138,12 @@ export function checkDecisionCardCopy(copy: CardCopy) {
 		...Object.values(copy.actionLabels ?? {}),
 	].join(" ");
 	if (copy.story || copy.whyMe) {
-		const sentences =
-			copy.story?.match(/[^.!?。！？]+[.!?。！？]+(?:\s|$)/gu) ?? [];
+		const sentences = storySentenceCount(copy.story ?? "");
 		if (
 			!copy.story ||
 			!/[.!?。！？]$/.test(copy.story.trim()) ||
-			sentences.length < 2 ||
-			sentences.length > 3 ||
+			sentences < 2 ||
+			sentences > 3 ||
 			(copy.story.match(/\S+/gu) ?? []).length > 60
 		)
 			issues.push("story");

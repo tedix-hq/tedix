@@ -10,6 +10,15 @@ const messageFor = (status: number, payload: unknown) =>
 		voiceComposerErrorCode(voiceTranscriptionHttpFailure(status, payload)),
 	);
 
+it.each([
+	["Connection to the microphone timed out", "connection_timeout"],
+	["Connect attempt hit a timeout", "connection_timeout"],
+	["The timeout passed before connect", "service_unavailable"],
+	["Connection closed.\nAnother operation timed out.", "service_unavailable"],
+])("classifies voice timeout messages: %s", (message, code) => {
+	expect(voiceComposerErrorCode(new Error(message))).toBe(code);
+});
+
 describe("voiceTranscriptionHttpFailure", () => {
 	it("explains an oversized recording", () => {
 		expect(messageFor(413, { error: "Audio recording is too large" })).toMatch(

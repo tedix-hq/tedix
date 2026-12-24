@@ -62,8 +62,16 @@ export function voiceComposerErrorCode(value: unknown): VoiceComposerErrorCode {
 		/in use|busy|could not start audio/.test(message)
 	)
 		return "device_busy";
-	if (/connection.*timed out|connect.*timeout/.test(message))
-		return "connection_timeout";
+	for (const line of message.split(/[\r\n\u2028\u2029]/)) {
+		const connection = line.indexOf("connection");
+		const connect = line.indexOf("connect");
+		if (
+			(connection !== -1 &&
+				line.includes("timed out", connection + "connection".length)) ||
+			(connect !== -1 && line.includes("timeout", connect + "connect".length))
+		)
+			return "connection_timeout";
+	}
 	if (/no speech|empty transcript|nothing to transcribe/.test(message))
 		return "empty_transcript";
 	return "service_unavailable";

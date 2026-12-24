@@ -1,4 +1,4 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import {
 	applyGatewayKey,
 	customerGatewayModel,
@@ -13,6 +13,31 @@ it("refuses a private gateway address", () => {
 			authorize: async () => ({ apiKey: "k", record: () => {} }),
 		}),
 	).toThrow();
+});
+
+it("sends completions to the gateway URL without its trailing slashes", async () => {
+	const send = vi.fn(async () =>
+		Response.json({ error: { message: "Gateway refused" } }, { status: 401 }),
+	);
+	vi.stubGlobal("fetch", send);
+	try {
+		const model = customerGatewayModel({
+			baseUrl: "https://models.example/team//v1///",
+			model: "fixture-model",
+			authorize: async () => ({ apiKey: "fixture-key", record: () => {} }),
+		});
+		await expect(
+			model.doGenerate({
+				prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+			}),
+		).rejects.toMatchObject({ statusCode: 401 });
+		expect(send).toHaveBeenCalledExactlyOnceWith(
+			"https://models.example/team//v1/chat/completions",
+			expect.objectContaining({ method: "POST" }),
+		);
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });
 
 it("adds the gateway's extra headers but never lets them replace the key", () => {

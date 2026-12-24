@@ -6,6 +6,7 @@ import {
 	type VendorKeyProvider,
 } from "@tedix/api-contract/schemas/provider-execution";
 import type { RecordGatewayUsageInput } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { trimTrailingSlashes } from "@tedix/api-contract/utils/gateway-endpoint";
 import {
 	assertProviderDispatchReady,
 	type ProviderBeforeDispatch,
@@ -283,7 +284,7 @@ export function customerGatewayModel(input: {
 		signal: AbortSignal | null | undefined;
 	}) => Promise<AdmittedGatewayCall>;
 }) {
-	const baseURL = input.baseUrl.replace(/\/+$/, "");
+	const baseURL = trimTrailingSlashes(input.baseUrl);
 	const expected = `${baseURL}/chat/completions`;
 	const blocked = modelRouteTargetBlockReason(expected);
 	if (blocked) throw new Error(blocked);

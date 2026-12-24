@@ -11,6 +11,7 @@ import {
 	localModelExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
+import { trimTrailingSlashes } from "@tedix/api-contract/utils/gateway-endpoint";
 import {
 	tapGatewayUsage,
 	type GatewayCallUsage,
@@ -75,7 +76,7 @@ export function createGatewayModel(
 	ref: string,
 	baseUrl: string,
 ): ModelPort {
-	const base = baseUrl.replace(/\/+$/, "");
+	const base = trimTrailingSlashes(baseUrl);
 	const blocked = modelRouteTargetBlockReason(`${base}/chat/completions`);
 	if (blocked) throw new Error(blocked);
 	// `gateway/<name>/<the gateway's model id>`

@@ -1277,7 +1277,7 @@ test("credits off runs the member runner only for an unpicked model, keeps an ex
 			admitted.port,
 			"gateway/fixture/model",
 			false,
-			gatewayBaseUrl,
+			`${gatewayBaseUrl}///`,
 		);
 	const kept = admission((input) =>
 		allowed({

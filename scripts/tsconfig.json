@@ -42,6 +42,8 @@
 		"check-package-boundaries.ts",
 		"package-boundary-files.ts",
 		"check-package-exports.ts",
+		"report-unused-endpoints.ts",
+		"report-unused-endpoints.test.ts",
 		"package-export-files.ts",
 		"package-export-specifiers.ts",
 		"../apps/api/scripts/billing/reconcile-stripe.ts",
