@@ -16,11 +16,14 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { policyPacks } from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
+import { policyPacks as postgresPolicyPacks, tedis } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getPolicyPackBySlugForOrganization,
 	listPolicyPacks,
 } from "./control-plane/definitions";
+
+import { listPolicyPackDependents } from "./project-dependents";
 
 const NOW = "2026-08-17T12:00:00.000Z";
 
@@ -88,6 +91,38 @@ async function setup() {
 	`);
 	return db;
 }
+
+it("finds bindings on earlier revisions without including another organization's family", async () => {
+	const db = await setup();
+	await db.insert(postgresPolicyPacks).values({
+		id: "pp-foreign",
+		organizationId: "org-2",
+		slug: "revenue-ops",
+		name: "Other Revenue Ops",
+		version: 4,
+		definition: {},
+		publishedAt: NOW,
+	});
+	await db.insert(tedis).values([
+		{
+			id: "local",
+			organizationId: "org-1",
+			name: "Local",
+			slug: "local",
+			policyPackId: "pp-1",
+		},
+		{
+			id: "foreign",
+			organizationId: "org-2",
+			name: "Foreign",
+			slug: "foreign",
+			policyPackId: "pp-foreign",
+		},
+	]);
+	expect(await listPolicyPackDependents(db, "pp-1-v3")).toMatchObject([
+		{ key: "tedi:local", blocksArchive: true },
+	]);
+});
 
 describe("policy pack slug resolution", () => {
 	it("resolves an org-scoped slug only inside the organization that owns it", async () => {

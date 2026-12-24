@@ -1,6 +1,7 @@
 import { RepositoryObserverConfigSchema } from "@tedix/api-contract/schemas/repository-observer";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
+import { listProjectDependents } from "./project-dependents";
 import {
 	workItems,
 	workProjectHealthJudgments,
@@ -49,6 +50,23 @@ async function fixture(observe?: (query: string, params: unknown[]) => void) {
 			}),
 	};
 }
+
+it("blocks archiving a project with open work only in its organization", async () => {
+	const { db, seedProject } = await fixture();
+	const { id } = await seedProject("ACTIVE");
+	await db.insert(workItems).values({
+		id: "open-task",
+		orgId: ORG,
+		projectId: id,
+		admissionSpecRevision: "r1",
+		title: "Open task",
+		createdAt: NOW,
+	});
+	expect(await listProjectDependents(db, ORG, id)).toMatchObject([
+		{ key: "work:open", blocksArchive: true },
+	]);
+	expect(await listProjectDependents(db, OTHER_ORG, id)).toEqual([]);
+});
 
 it("reads a project only by its ID and organization", async () => {
 	const { db, seedProject } = await fixture();

@@ -1,8 +1,8 @@
+import { eq } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { projects } from "../schema/projects";
-import { organizations } from "../schema/organizations";
+import type { DbQueryClient } from "../query-client";
+import { organizations, projects } from "../schema-pg/core";
 import { getOrganizationSessionProjectBindings } from "./organizations/policy";
 import { tediCallCosts } from "../schema/tedi-usage";
 import {
@@ -11,9 +11,7 @@ import {
 } from "../schema/work-agent-sessions";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
-import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	listTediLaneSources,
 	listWorkAgentSessions,
@@ -62,28 +60,25 @@ it("lists tedi lane costs only for the organization's selected runs", async () =
 	expect(costs.map((cost) => cost.id)).toEqual(["selected"]);
 });
 
-it("validates a full prefix configuration inside the organization and below D1's parameter ceiling", async () => {
-	const db = createDbQueryClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-	);
+it("validates a full prefix configuration and excludes projects in other organizations", async () => {
+	const { db } = await postgresFixture();
 	const bindings = Array.from({ length: 100 }, (_, i) => ({
 		prefix: `TOPIC ${i}`,
 		projectId: `project-${i}`,
 	}));
-	await db.insert(organizations).values({
-		id: ORG,
-		name: "Example",
-		slug: "example",
-		metadata: { sessionProjectBindings: bindings },
-	});
-	for (const [i, binding] of bindings.entries())
-		await db.insert(projects).values({
+	await db
+		.update(organizations)
+		.set({ metadata: { sessionProjectBindings: bindings } })
+		.where(eq(organizations.id, ORG));
+	await db.insert(projects).values(
+		bindings.map((binding, i) => ({
 			id: binding.projectId,
-			orgId: i === 99 ? OTHER_ORG : ORG,
+			orgId: i === bindings.length - 1 ? OTHER_ORG : ORG,
 			name: binding.prefix,
 			key: binding.prefix,
 			createdAt: T0,
-		});
+		})),
+	);
 	expect(await getOrganizationSessionProjectBindings(db, ORG)).toEqual(
 		bindings.slice(0, -1),
 	);
@@ -105,7 +100,7 @@ async function postgresFixture() {
 }
 
 function report(
-	db: ReturnType<typeof createDbQueryClient>,
+	db: DbQueryClient,
 	overrides: Partial<Parameters<typeof reportWorkAgentSessionStatus>[1]> = {},
 ) {
 	return reportWorkAgentSessionStatus(db, {
@@ -250,7 +245,7 @@ describe("project contributors", () => {
 	const OTHER_ITEM = "44444444-4444-4444-8444-444444444444";
 	const SECOND_ITEM = "55555555-5555-4555-8555-555555555555";
 
-	async function seed(db: ReturnType<typeof createDbQueryClient>) {
+	async function seed(db: DbQueryClient) {
 		const workDefaults = { admissionSpecRevision: "test", createdAt: T0 };
 		const projectWork = {
 			...workDefaults,
@@ -258,7 +253,7 @@ describe("project contributors", () => {
 			projectId: PROJECT,
 			disposition: "accepted",
 		} as const;
-		await db.insert(coreTable(db, projects)).values([
+		await db.insert(projects).values([
 			{ id: PROJECT, orgId: ORG, key: "ALPHA", name: "Alpha", createdAt: T0 },
 			{
 				id: OTHER_PROJECT,

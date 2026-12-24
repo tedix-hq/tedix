@@ -1,23 +1,19 @@
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
+import {
+	policyPacks,
+	runtimeProfiles,
+	workspaceTemplateSets,
+	organizations,
+	osWorkspaces,
+	osWorkspaceProjects,
+	projects,
+	tedis,
+	userConfigs,
+	workAgentSessions,
+	workItemSources,
+	workItems,
+} from "../schema-pg/core";
 import type { DbQueryClient } from "../query-client";
-import {
-	policyPacks as d1PolicyPacks,
-	runtimeProfiles as d1RuntimeProfiles,
-	workspaceTemplateSets as d1WorkspaceTemplateSets,
-} from "../schema/control-plane";
-import { organizations as d1Organizations } from "../schema/organizations";
-import {
-	osWorkspaces as d1OsWorkspaces,
-	osWorkspaceProjects as d1OsWorkspaceProjects,
-} from "../schema/os-workspaces";
-import { projects as d1Projects } from "../schema/projects";
-import { tedis as d1Tedis } from "../schema/tedis";
-import { userConfigs as d1UserConfigs } from "../schema/user-configs";
-import { workAgentSessions as d1WorkAgentSessions } from "../schema/work-agent-sessions";
-import { workItemSources as d1WorkItemSources } from "../schema/work-item-sources";
-import { workItems as d1WorkItems } from "../schema/work-items";
-import { chunkForBoundParams } from "../utils/batch";
 import {
 	countLabel,
 	OPEN_WORK_DISPOSITIONS,
@@ -30,14 +26,6 @@ export async function listProjectDependents(
 	orgId: string,
 	projectId: string,
 ): Promise<RowDependent[]> {
-	const workItems = coreTable(db, d1WorkItems);
-	const projects = coreTable(db, d1Projects);
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const workAgentSessions = coreTable(db, d1WorkAgentSessions);
-	const userConfigs = coreTable(db, d1UserConfigs);
-	const organizations = coreTable(db, d1Organizations);
-	const workItemSources = coreTable(db, d1WorkItemSources);
 	const [
 		openWork,
 		projectRow,
@@ -202,9 +190,9 @@ export async function listProjectDependents(
 }
 
 type ControlPlaneRevisionTable =
-	| typeof d1PolicyPacks
-	| typeof d1RuntimeProfiles
-	| typeof d1WorkspaceTemplateSets;
+	| typeof policyPacks
+	| typeof runtimeProfiles
+	| typeof workspaceTemplateSets;
 
 /**
  * Control-plane definitions are immutable revision families keyed by
@@ -213,14 +201,11 @@ type ControlPlaneRevisionTable =
  */
 async function listControlPlaneFamilyDependents(
 	db: DbQueryClient,
-	revisionTable: ControlPlaneRevisionTable,
+	table: ControlPlaneRevisionTable,
 	binding: "policyPackId" | "runtimeProfileId" | "workspaceTemplateSetId",
 	noun: string,
 	revisionId: string,
 ): Promise<RowDependent[]> {
-	const table = coreTable(db, revisionTable);
-	const tedis = coreTable(db, d1Tedis);
-	const organizations = coreTable(db, d1Organizations);
 	const bindingColumn =
 		binding === "policyPackId"
 			? tedis.policyPackId
@@ -237,9 +222,15 @@ async function listControlPlaneFamilyDependents(
 		.where(eq(table.id, revisionId))
 		.limit(1);
 	if (!source) return [];
-	const family = await db
-		.select({ id: table.id })
-		.from(table)
+	const users = await db
+		.select({
+			tediId: tedis.id,
+			tediName: sql<string>`coalesce(${tedis.displayName}, ${tedis.name})`,
+			organizationName: organizations.name,
+		})
+		.from(tedis)
+		.innerJoin(organizations, eq(organizations.id, tedis.organizationId))
+		.innerJoin(table, eq(table.id, bindingColumn))
 		.where(
 			and(
 				eq(table.scope, source.scope),
@@ -247,31 +238,9 @@ async function listControlPlaneFamilyDependents(
 				source.organizationId === null
 					? isNull(table.organizationId)
 					: eq(table.organizationId, source.organizationId),
+				isNull(tedis.retiredAt),
 			),
 		);
-	const revisionIds = family.map((row) => row.id);
-	if (revisionIds.length === 0) return [];
-	const users = (
-		await Promise.all(
-			chunkForBoundParams(revisionIds, 50).map((chunk) =>
-				db
-					.select({
-						tediId: tedis.id,
-						tediName: sql<string>`coalesce(${tedis.displayName}, ${tedis.name})`,
-						organizationName: organizations.name,
-					})
-					.from(tedis)
-					.innerJoin(organizations, eq(organizations.id, tedis.organizationId))
-					.where(
-						and(
-							// bound-params: chunked by chunkForBoundParams
-							inArray(bindingColumn, chunk),
-							isNull(tedis.retiredAt),
-						),
-					),
-			),
-		)
-	).flat();
 	return users.map((row) => ({
 		key: `tedi:${row.tediId}`,
 		kind: "tedi" as const,
@@ -287,7 +256,7 @@ export function listPolicyPackDependents(
 ): Promise<RowDependent[]> {
 	return listControlPlaneFamilyDependents(
 		db,
-		d1PolicyPacks,
+		policyPacks,
 		"policyPackId",
 		"policy pack",
 		packId,
@@ -300,7 +269,7 @@ export function listRuntimeProfileDependents(
 ): Promise<RowDependent[]> {
 	return listControlPlaneFamilyDependents(
 		db,
-		d1RuntimeProfiles,
+		runtimeProfiles,
 		"runtimeProfileId",
 		"runtime profile",
 		profileId,
@@ -313,7 +282,7 @@ export function listWorkspaceTemplateSetDependents(
 ): Promise<RowDependent[]> {
 	return listControlPlaneFamilyDependents(
 		db,
-		d1WorkspaceTemplateSets,
+		workspaceTemplateSets,
 		"workspaceTemplateSetId",
 		"workspace template set",
 		templateSetId,
