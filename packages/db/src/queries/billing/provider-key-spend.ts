@@ -4,10 +4,11 @@ import type {
 } from "@tedix/api-contract/schemas/runner-policy";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import { withinStatementBudget } from "../../core-store/statement-budget";
-import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedi-usage";
+import {
+	providerExecutionAttempts as execution,
+	tediCallCosts as cost,
+} from "../../schema-pg/core";
 import * as attribution from "./provider-key-attribution";
 import type { ProviderKeySpendParams } from "./provider-key-attribution";
 
@@ -43,8 +44,6 @@ export async function readProviderKeyLedger(
 	params: ProviderKeySpendParams,
 	window?: { until: string; deadline: number },
 ) {
-	const cost = coreTable(db, schemaTediCallCosts);
-	const execution = coreTable(db, schemaProviderExecutionAttempts);
 	const day = sql<string>`substr(${cost.snapshotAt}, 1, 10)`;
 	const projection = (count: ReturnType<typeof sql>) => ({
 		day: day.as("usage_day"),
@@ -167,8 +166,6 @@ export async function sumProviderKeySpend(
 	db: DbClient,
 	params: ProviderKeySpendParams,
 ): Promise<{ costUsd: number; calls: number }> {
-	const cost = coreTable(db, schemaTediCallCosts);
-	const execution = coreTable(db, schemaProviderExecutionAttempts);
 	const [row] = await db
 		.select({
 			costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
@@ -209,7 +206,6 @@ export async function hasRelayedAttemptCalls(
 	db: DbClient,
 	params: { organizationId: string; workItemId: string; attemptId: string },
 ): Promise<boolean> {
-	const cost = coreTable(db, schemaTediCallCosts);
 	// Narrow by indexed Work Item, then match the literal relay prefix.
 	// The trailing colon excludes the direct settlement row.
 	const prefix = `${OWN_KEY_ATTEMPT_GATEWAY_ID}:${params.attemptId}:`;

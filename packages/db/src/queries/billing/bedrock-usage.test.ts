@@ -8,13 +8,12 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { providerExecutionAttempts } from "../../schema/provider-executions";
 import {
+	organizations,
+	providerExecutionAttempts,
 	gatewayLogIngestionCursors,
 	tediCallCosts,
-} from "../../schema/tedi-usage";
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	bedrockMeterCoverageId,
@@ -35,15 +34,15 @@ const ACCOUNT = "111122223333";
 const AT = "2026-12-09T11:20:00.000Z";
 
 async function openStore() {
-	const { db, close } = await createMigratedPostgres();
-	await db.insert(coreTable(db, organizations)).values(
+	const { db, pg, close } = await createMigratedPostgres();
+	await pg.insert(organizations).values(
 		["org-customer", "org-runner", "other-org"].map((id) => ({
 			id,
 			name: id,
 			slug: id,
 		})),
 	);
-	return { db, close };
+	return { db, pg, close };
 }
 
 type CostRow = typeof tediCallCosts.$inferInsert;
@@ -64,13 +63,15 @@ function cost(id: string, patch: Partial<CostRow>): CostRow {
 	};
 }
 
-async function seed(db: DbClient) {
+type FixturePg = Awaited<ReturnType<typeof openStore>>["pg"];
+
+async function seed(pg: FixturePg) {
 	for (const table of [
 		tediCallCosts,
 		providerExecutionAttempts,
 		gatewayLogIngestionCursors,
 	])
-		await db.delete(coreTable(db, table));
+		await pg.delete(table);
 	const executions = [
 		["converse", "bedrock-converse", ACCOUNT, "runtime", "us-east-1"],
 		["mantle", "bedrock-messages", ACCOUNT, "mantle", "us-east-1"],
@@ -83,7 +84,7 @@ async function seed(db: DbClient) {
 		],
 		["other-region", "bedrock-converse", ACCOUNT, "runtime", "eu-west-1"],
 	] as const;
-	await db.insert(coreTable(db, providerExecutionAttempts)).values(
+	await pg.insert(providerExecutionAttempts).values(
 		executions.map(([id, apiKind, account, endpoint, region]) => ({
 			id,
 			organizationId: "org-customer",
@@ -120,7 +121,7 @@ async function seed(db: DbClient) {
 		cost("metered", { ...meter, estimatedCostUsd: 2 }),
 		cost("metered-unpriced", { ...meter, estimatedCostUsd: null }),
 	])
-		await db.insert(coreTable(db, tediCallCosts)).values(row);
+		await pg.insert(tediCallCosts).values(row);
 }
 
 const window = {
@@ -146,12 +147,13 @@ const europe = bedrockKey("key/aws-bedrock-europe", "eu-west-1");
 
 describe("Bedrock usage ledger reads", () => {
 	let db: DbClient;
+	let pg: FixturePg;
 	let close: () => void | Promise<void>;
 	beforeAll(async () => {
-		({ db, close } = await openStore());
+		({ db, pg, close } = await openStore());
 	}, 60_000);
 	afterAll(() => close());
-	beforeEach(() => seed(db));
+	beforeEach(() => seed(pg));
 
 	it("reads account spend only through the meter's saved coverage", async () => {
 		const params = {
@@ -161,7 +163,7 @@ describe("Bedrock usage ledger reads", () => {
 			windowStart: "2026-12-09T11:25:00.000Z",
 		};
 		expect(await readBedrockMeterSpend(db, params)).toBeNull();
-		await db.insert(coreTable(db, gatewayLogIngestionCursors)).values({
+		await pg.insert(gatewayLogIngestionCursors).values({
 			gatewayId: bedrockMeterCoverageId("org-runner", ACCOUNT),
 			lastLogCreatedAt: window.to,
 			lastLogId: "meter",
@@ -191,7 +193,7 @@ describe("Bedrock usage ledger reads", () => {
 	});
 
 	it("charges regional keys separately, including an admin test only on the tested key", async () => {
-		await db.insert(coreTable(db, tediCallCosts)).values(
+		await pg.insert(tediCallCosts).values(
 			cost("test-call", {
 				gatewayId: "provider-test",
 				source: "key/aws-bedrock-europe:test",
@@ -225,7 +227,7 @@ describe("Bedrock usage ledger reads", () => {
 			FROM seq
 		`);
 		const until = "2026-12-20T00:00:00.000Z";
-		await db.insert(coreTable(db, tediCallCosts)).values(
+		await pg.insert(tediCallCosts).values(
 			cost("at-window-end", {
 				gatewayId: "provider-key-attempt",
 				source: "key/aws-bedrock:runner",
@@ -263,7 +265,7 @@ describe("Bedrock usage ledger reads", () => {
 				sessionCount: 1,
 				...patch,
 			});
-		await db.insert(coreTable(db, tediCallCosts)).values([
+		await pg.insert(tediCallCosts).values([
 			relayed("ok", "2026-12-09T10:00:00.000Z"),
 			relayed("failed", "2026-12-09T09:00:00.000Z", {
 				success: false,

@@ -7,9 +7,10 @@ import {
 	providerKeyId,
 } from "@tedix/api-contract/utils/runner-providers";
 import { and, eq, gte, isNull, like, lt, or, sql } from "drizzle-orm";
-import type { coreTable } from "../../core-store/client";
-import type { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import type { tediCallCosts as schemaTediCallCosts } from "../../schema/tedi-usage";
+import type {
+	providerExecutionAttempts,
+	tediCallCosts,
+} from "../../schema-pg/core";
 import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
 
 /** Ledger rows of runner Attempts that ran on an organization's own key or gateway. */
@@ -108,7 +109,7 @@ export function providerKeySpendAttribution(
 }
 
 export function ledgerWindowWhere(
-	cost: ReturnType<typeof coreTable<typeof schemaTediCallCosts>>,
+	cost: typeof tediCallCosts,
 	params: ProviderKeySpendParams,
 	until?: string,
 ) {
@@ -121,9 +122,7 @@ export function ledgerWindowWhere(
 }
 
 export function keyExecutionWhere(
-	execution: ReturnType<
-		typeof coreTable<typeof schemaProviderExecutionAttempts>
-	>,
+	execution: typeof providerExecutionAttempts,
 	params: ProviderKeySpendParams,
 ) {
 	const instance = params.keyInstance;
@@ -160,15 +159,12 @@ export function keyExecutionWhere(
 
 // Literal ids, so Postgres can prove each arm is inside the partial index
 // idx_call_costs_org_own_key_calls even under a generic plan.
-function fromGateway(
-	cost: ReturnType<typeof coreTable<typeof schemaTediCallCosts>>,
-	gatewayId: string,
-) {
+function fromGateway(cost: typeof tediCallCosts, gatewayId: string) {
 	return sql`${cost.gatewayId} = ${sql.raw(`'${gatewayId}'`)}`;
 }
 
 export function directCallsWhere(
-	cost: ReturnType<typeof coreTable<typeof schemaTediCallCosts>>,
+	cost: typeof tediCallCosts,
 	params: ProviderKeySpendParams,
 ) {
 	const instance = params.keyInstance;

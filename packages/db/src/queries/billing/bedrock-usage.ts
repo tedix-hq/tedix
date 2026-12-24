@@ -1,8 +1,9 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedi-usage";
+import {
+	providerExecutionAttempts as execution,
+	tediCallCosts as cost,
+} from "../../schema-pg/core";
 import { getGatewayLogIngestionCursor } from "../gateway-log-ingestion";
 
 /** Sentinel gateway of call-cost rows metered from CloudWatch, not AI Gateway logs. */
@@ -39,8 +40,6 @@ export async function listGatewayBedrockConverseUsage(
 	db: DbClient,
 	params: { accountId: string; region: string; from: string; to: string },
 ) {
-	const cost = coreTable(db, schemaTediCallCosts);
-	const execution = coreTable(db, schemaProviderExecutionAttempts);
 	return db
 		.select({
 			model: cost.model,
@@ -92,8 +91,6 @@ export async function sumBedrockAccountLedgerCost(
 		to: string;
 	},
 ): Promise<BedrockAccountLedgerCost> {
-	const cost = coreTable(db, schemaTediCallCosts);
-	const execution = coreTable(db, schemaProviderExecutionAttempts);
 	const totals = {
 		costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`.as(
 			"cost_usd",
