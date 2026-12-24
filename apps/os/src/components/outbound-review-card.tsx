@@ -77,6 +77,12 @@ export function OutboundReviewCard({
 		Date.parse(state.stageExpiresAt) <= Date.now();
 	const open = pending && !expired;
 	const accounts = connections.data ?? [];
+	const authorInbox =
+		state.author.type === "tedi" ? "Authoring tedi’s inbox" : null;
+	const senderMailbox =
+		state.sender === "author_inbox"
+			? "the authoring tedi’s inbox"
+			: "your Gmail account";
 	const actions: DecisionCardAction[] = open
 		? [
 				...(state.draft.channel === "email"
@@ -86,21 +92,26 @@ export function OutboundReviewCard({
 								label: "Send",
 								intent: "approve" as const,
 								disabled: !ready,
-								confirm: `Send this email to ${state.draft.recipient} using your Gmail connection?`,
+								confirm: `Send this email to ${state.draft.recipient} from the selected account?`,
 								confirmDisabled: !account,
 								confirmContent: (
 									<div className="grid gap-3">
 										<Select value={account} onValueChange={setAccount}>
-											<SelectTrigger aria-label="Your Gmail account">
-												<SelectValue placeholder="Choose your Gmail account">
-													{
-														accounts.find(
-															(connection) => connection.id === account,
-														)?.label
-													}
+											<SelectTrigger aria-label="Sender">
+												<SelectValue placeholder="Choose a sender">
+													{account === "author_inbox"
+														? authorInbox
+														: accounts.find(
+																(connection) => connection.id === account,
+															)?.label}
 												</SelectValue>
 											</SelectTrigger>
 											<SelectContent>
+												{authorInbox && (
+													<SelectItem value="author_inbox">
+														{authorInbox}
+													</SelectItem>
+												)}
 												{accounts.map((connection) => (
 													<SelectItem key={connection.id} value={connection.id}>
 														{connection.label}
@@ -116,7 +127,7 @@ export function OutboundReviewCard({
 											/>
 										) : connections.isPending ? (
 											<p role="status">Loading your Gmail connections…</p>
-										) : !accounts.length ? (
+										) : !accounts.length && !authorInbox ? (
 											<p>
 												Connect Gmail and grant compose consent to send here.
 											</p>
@@ -179,7 +190,9 @@ export function OutboundReviewCard({
 						}
 					: {}),
 				...(action === "approve_send" && account
-					? { connectionInstanceId: account }
+					? account === "author_inbox"
+						? { sender: "author_inbox" as const }
+						: { connectionInstanceId: account }
 					: {}),
 			})
 			.catch(async (error: unknown) => {
@@ -189,7 +202,7 @@ export function OutboundReviewCard({
 		await refresh();
 		if (result.outbound.status === "send_unknown")
 			throw new Error(
-				"We could not confirm this was sent. Check Gmail to see whether it went out; sending is paused so it is not sent twice.",
+				"We could not confirm delivery. Check the sending mailbox; sending is paused so it is not sent twice.",
 			);
 		return result;
 	};
@@ -238,13 +251,13 @@ export function OutboundReviewCard({
 							<p>
 								{outcome.data?.status === "replied"
 									? OS_COPY.learning.replied
-									: "Sent through your Gmail account."}
+									: `Sent through ${senderMailbox}.`}
 							</p>
 						) : state.status === "send_unknown" ||
 						  state.status === "sending" ? (
 							<p>
-								Check Gmail to see whether this was sent; sending is paused so
-								it is not sent twice.
+								Check {senderMailbox} to see whether this was sent; sending is
+								paused so it is not sent twice.
 							</p>
 						) : null}
 					</div>
@@ -273,7 +286,7 @@ export function OutboundReviewCard({
 							<p key={risk}>{risk}</p>
 						))}
 						{state.providerReceipt ? (
-							<p>Gmail message ID: {state.providerReceipt}</p>
+							<p>Message ID: {state.providerReceipt}</p>
 						) : null}
 						<Link href={`/work/items/${record.workItemId}`}>View Work</Link>
 					</div>

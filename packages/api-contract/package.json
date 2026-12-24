@@ -423,6 +423,7 @@
 		"./schemas/adapter-config-fields": "./src/schemas/adapter-config-fields.ts",
 		"./schemas/adapters": "./src/schemas/adapters.ts",
 		"./schemas/tedi-email": "./src/schemas/tedi-email.ts",
+		"./schemas/tedi-email-delivery": "./src/schemas/tedi-email-delivery.ts",
 		"./schemas/agent-session-decisions": "./src/schemas/agent-session-decisions.ts",
 		"./schemas/agent-decisions": "./src/schemas/agent-decisions.ts",
 		"./schemas/agent-session-lessons": "./src/schemas/agent-session-lessons.ts",

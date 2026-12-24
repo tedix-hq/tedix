@@ -1,8 +1,11 @@
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
 import { getOutboundPolicy } from "@tedix/db/queries/work-items/outbound-policy";
+import { call } from "@orpc/server";
+import { SendEmailInputSchema } from "@tedix/api-contract/schemas/tedi-email-delivery";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import { hasRequiredScope, userHoldsPermission } from "../orpc-authorization";
 import type {
-	OutboundDraft,
 	OutboundRecord,
 	OutboundState,
 } from "@tedix/api-contract/schemas/outbound";
@@ -117,9 +120,63 @@ export async function checkOutboundOutcome(
 
 export async function prepareOutboundDelivery(
 	context: BaseContext,
-	draft: OutboundDraft,
+	state: OutboundState,
 	connectionInstanceId: string | undefined,
+	sender: OutboundState["sender"],
 ) {
+	const { draft, author } = state;
+	if (sender === "author_inbox") {
+		if (
+			draft.channel !== "email" ||
+			author.type !== "tedi" ||
+			connectionInstanceId
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Only a tedi-authored email can use its author's inbox",
+			);
+		if (
+			!userHoldsPermission(context, "integrations:manage") ||
+			!hasRequiredScope(context, "mcp:messaging.write")
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"You do not have permission to send from this inbox",
+			);
+		const tedi = await getTediByIdForOrganization(
+			context.db,
+			author.id,
+			requireOrgId(context),
+		);
+		if (
+			!context.env.EMAIL ||
+			!tedi?.slug ||
+			tedi.retiredAt ||
+			tedi.status === "paused"
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The author's inbox is unavailable",
+			);
+		const mail = SendEmailInputSchema.safeParse({
+			tediId: author.id,
+			to: [{ email: draft.recipient }],
+			subject: draft.subject,
+			text: draft.body,
+		});
+		if (!mail.success || /[\r\n]/.test(draft.subject))
+			throw createError(
+				ErrorCodes.UNPROCESSABLE_CONTENT,
+				"Confirm one recipient email and a single-line subject before sending",
+			);
+		return {
+			send: async () => {
+				const { sendEmail } = await import("./tedi-email-send");
+				const result = await call(sendEmail, mail.data, { context });
+				return result.ok && result.sent ? result.messageId : undefined;
+			},
+		};
+	}
 	const policy = await getOutboundPolicy(context.db, requireOrgId(context));
 	if (
 		draft.channel !== "email" ||
@@ -136,22 +193,18 @@ export async function prepareOutboundDelivery(
 		policy.gmailProviderId,
 		connectionInstanceId,
 	);
-	return { token, raw, connectionInstanceId };
+	return { send: () => sendOutboundGmail(token, raw) };
 }
 
 export async function deliverOutbound(
 	context: BaseContext,
 	current: OutboundRecord,
 	previous: OutboundState,
-	{
-		token,
-		raw,
-		connectionInstanceId,
-	}: Awaited<ReturnType<typeof prepareOutboundDelivery>>,
+	delivery: Awaited<ReturnType<typeof prepareOutboundDelivery>>,
 ) {
 	let receipt: string | undefined;
 	try {
-		receipt = await sendOutboundGmail(token, raw);
+		receipt = await delivery.send();
 	} catch (error) {
 		if (error instanceof OutboundGmailNotSentError) {
 			// Nothing reached Gmail's send call: reopen the same decision.
@@ -168,7 +221,6 @@ export async function deliverOutbound(
 			...current.outbound,
 			status,
 			providerReceipt: receipt,
-			connectionInstanceId,
 		},
 		status,
 		{

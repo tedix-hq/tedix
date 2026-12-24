@@ -181,34 +181,46 @@ describe("outbound decisions through the shared card", () => {
 		expect(host!.querySelector("script")).toBeNull();
 		expect(host!.textContent).toContain("<script>");
 	});
-	it("keeps Send behind explicit connection consent", async () => {
-		await mountOutbound();
-		await pressButton("Send");
-		expect(actOutbound).not.toHaveBeenCalled();
-		const confirm = [...document.querySelectorAll("button")].find(
-			(element) => element.textContent === "Confirm",
-		)!;
-		expect(confirm.disabled).toBe(true);
-		await act(async () =>
-			document
-				.querySelector<HTMLButtonElement>('[aria-label="Your Gmail account"]')!
-				.click(),
-		);
-		const option = [
-			...document.querySelectorAll<HTMLElement>('[role="option"]'),
-		].find((element) => element.textContent?.includes(gmailAccount.label));
-		await act(async () => option!.click());
-		expect(actOutbound).not.toHaveBeenCalled();
-		await pressButton("Confirm");
-		expect(actOutbound).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({
-				workItemId: LOCAL_OUTBOUND.workItemId,
-				expectedVersion: LOCAL_OUTBOUND.version,
-				action: "approve_send",
-				connectionInstanceId: connectionId,
-			}),
-		);
-	});
+	it.each([false, true])(
+		"requires sender selection and confirmation (author inbox: %s)",
+		async (authorInbox) => {
+			const record = structuredClone(LOCAL_OUTBOUND);
+			if (authorInbox)
+				record.outbound.author = { type: "tedi", id: "fictional-author" };
+			await mountOutbound({ record });
+			await pressButton("Send");
+			expect(actOutbound).not.toHaveBeenCalled();
+			const confirm = [...document.querySelectorAll("button")].find(
+				(element) => element.textContent === "Confirm",
+			)!;
+			expect(confirm.disabled).toBe(true);
+			await act(async () =>
+				document
+					.querySelector<HTMLButtonElement>('[aria-label="Sender"]')!
+					.click(),
+			);
+			const option = [
+				...document.querySelectorAll<HTMLElement>('[role="option"]'),
+			].find((element) =>
+				element.textContent?.includes(
+					authorInbox ? "Authoring tedi’s inbox" : gmailAccount.label,
+				),
+			);
+			await act(async () => option!.click());
+			expect(actOutbound).not.toHaveBeenCalled();
+			await pressButton("Confirm");
+			expect(actOutbound).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					workItemId: LOCAL_OUTBOUND.workItemId,
+					expectedVersion: LOCAL_OUTBOUND.version,
+					action: "approve_send",
+					...(authorInbox
+						? { sender: "author_inbox" }
+						: { connectionInstanceId: connectionId }),
+				}),
+			);
+		},
+	);
 	it("refetches failed Gmail accounts and fills the open Send dialog", async () => {
 		readAccounts
 			.mockRejectedValueOnce(new Error("Accounts unavailable"))
@@ -219,9 +231,7 @@ describe("outbound decisions through the shared card", () => {
 		await vi.waitFor(() => expect(dialog.textContent).toContain("Retry"));
 		await pressButton("Retry");
 		await act(async () =>
-			dialog
-				.querySelector<HTMLButtonElement>('[aria-label="Your Gmail account"]')!
-				.click(),
+			dialog.querySelector<HTMLButtonElement>('[aria-label="Sender"]')!.click(),
 		);
 		await vi.waitFor(() =>
 			expect(document.querySelector('[role="option"]')?.textContent).toContain(

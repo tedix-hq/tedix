@@ -120,6 +120,7 @@ async function fixture(overrides: Partial<OutboundState> = {}) {
 	const queue = vi.fn(
 		async (_event: Extract<AutomationEvent, { kind: "tedi_turn" }>) => {},
 	);
+	const sendMail = vi.fn(async () => ({ messageId: "author-mail-receipt" }));
 	const db = core.db;
 	const client = (who = "rosa", organizationId = ORG, tedi = false) =>
 		createRouterClient(outboundRouter, {
@@ -143,13 +144,14 @@ async function fixture(overrides: Partial<OutboundState> = {}) {
 				url: new URL("https://api.example.test/rpc"),
 				env: {
 					AUTOMATION_EVENTS: { send: queue },
+					EMAIL: { send: sendMail },
 					MEMORY_REFLECTION_WORKFLOW: {
 						create: async () => ({ id: "fictional-reflection" }),
 					},
 				},
 			} as unknown as BaseContext,
 		});
-	return { engine, client, queue };
+	return { engine, client, queue, sendMail };
 }
 
 beforeEach(() => {
@@ -441,6 +443,72 @@ describe("outbound authorization and delivery", () => {
 		const rejected = await client().act({ ...pending, action: "reject" });
 		expect(rejected.outbound.status).toBe("rejected");
 		expect(queue).not.toHaveBeenCalled();
+	});
+	it("sends the exact independently reviewed email from its author only when the addressed owner approves", async () => {
+		const { client, sendMail } = await fixture({
+			author: { type: "tedi", id: OTHER_REVIEWER },
+			status: "reviewing",
+			review: null,
+		});
+		const approve = {
+			...pending,
+			action: "approve_send",
+			sender: "author_inbox",
+		} as const;
+		await expect(client().act(approve)).rejects.toThrow(/exact draft/);
+		const verdict = {
+			...pending,
+			review: {
+				draftRevision: 1,
+				verdict: "ready" as const,
+				notes: "Ready",
+				voice: "Checked",
+				grounding: "Checked",
+				risks: "Checked",
+			},
+		};
+		await expect(
+			client(OTHER_REVIEWER, ORG, true).review(verdict),
+		).rejects.toThrow(/independent reviewer/);
+		const reviewed = await client(REVIEWER, ORG, true).review(verdict);
+		const current = { ...approve, expectedVersion: reviewed.version };
+		await expect(client("lina").act(current)).rejects.toThrow(/another person/);
+		await expect(client().act({ ...current, body: "Changed" })).rejects.toThrow(
+			/exact draft/,
+		);
+		expect(sendMail).not.toHaveBeenCalled();
+		const sent = await client().act(current);
+		expect(sent.outbound).toMatchObject({
+			status: "sent",
+			sender: "author_inbox",
+			providerReceipt: "author-mail-receipt",
+		});
+		expect(sendMail).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				from: expect.objectContaining({ email: "other-reviewer@tedix.tech" }),
+				to: [state.draft.recipient],
+				subject: state.draft.subject,
+				text: state.draft.body,
+			}),
+		);
+		expect(gmail.credential).not.toHaveBeenCalled();
+	});
+	it("locks an unknown author-inbox send even if the owner then selects Gmail", async () => {
+		const { client, sendMail } = await fixture({
+			author: { type: "tedi", id: OTHER_REVIEWER },
+		});
+		sendMail.mockRejectedValueOnce(new Error("Delivery timed out"));
+		const result = await client().act({
+			...pending,
+			action: "approve_send",
+			sender: "author_inbox",
+		});
+		expect(result.outbound.status).toBe("send_unknown");
+		await expect(
+			client().act({ ...approveSend, expectedVersion: result.version }),
+		).rejects.toThrow(/changed/);
+		expect(sendMail).toHaveBeenCalledOnce();
+		expect(gmail.send).not.toHaveBeenCalled();
 	});
 	it("records the Gmail receipt and rejects a repeat approval", async () => {
 		const { client } = await fixture();

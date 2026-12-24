@@ -99,6 +99,7 @@ export const OutboundStateSchema = z.strictObject({
 		reviewedAt: z.string(),
 	}).nullable(),
 	providerReceipt: text.optional(),
+	sender: z.literal("author_inbox").optional(),
 	connectionInstanceId: z.uuid().optional(),
 	styleBefore: z.string().optional(),
 });

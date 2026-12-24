@@ -165,7 +165,7 @@ export async function saveOutbound(
 						"actor_session_id",
 					),
 					payload:
-						sql`${jsonParameter({ action: p.action, draftRevision: p.state.draftRevision, connectionInstanceId: p.state.connectionInstanceId, providerReceipt: p.state.providerReceipt })}`.as(
+						sql`${jsonParameter({ action: p.action, draftRevision: p.state.draftRevision, sender: p.state.sender, connectionInstanceId: p.state.connectionInstanceId, providerReceipt: p.state.providerReceipt })}`.as(
 							"payload",
 						),
 					occurredAt: sql<string>`${p.now}`.as("occurred_at"),

@@ -119,14 +119,18 @@ export async function actOnOutboundDraft(
 		input.action === "approve_send"
 			? await prepareOutboundDelivery(
 					context,
-					state.draft,
+					state,
 					input.connectionInstanceId,
+					input.sender,
 				)
 			: undefined;
 	const nextState: OutboundState = {
 		...state,
 		...(delivery
-			? { connectionInstanceId: delivery.connectionInstanceId }
+			? {
+					connectionInstanceId: input.connectionInstanceId,
+					sender: input.sender,
+				}
 			: {}),
 		status:
 			input.action === "approve_send"

@@ -35,7 +35,14 @@ const outboundActInput = revision
 		restoreRevision: z.number().int().positive().optional(),
 		feedback: z.string().trim().min(1).max(8_000).optional(),
 		connectionInstanceId: z.uuid().optional(),
+		sender: z.literal("author_inbox").optional(),
 	})
+	.refine(
+		(input) =>
+			!input.sender ||
+			(input.action === "approve_send" && !input.connectionInstanceId),
+		"Choose one sender when approving delivery",
+	)
 	.refine(
 		(value) => !containsCardSecret([value.body, value.feedback, value.draft]),
 		CARD_SECRET_MESSAGE,
