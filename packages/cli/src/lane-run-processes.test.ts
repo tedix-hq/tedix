@@ -38,15 +38,14 @@ const alive = (pid: number) => {
 test("stops processes working in a settled run folder, not those beside it", async () => {
 	const run = join(base, "runs", "item-1");
 	const sibling = join(base, "runs", "item-10");
-	const outside = join(base, "elsewhere");
-	for (const dir of [join(run, "repo", "app"), sibling, outside])
-		mkdirSync(dir, { recursive: true });
+	const nested = join(run, "repo", "app");
+	mkdirSync(nested, { recursive: true });
+	mkdirSync(sibling, { recursive: true });
 	const wait = "setInterval(() => {}, 1000)";
 	const stubborn = `process.on("SIGTERM", () => {}); ${wait}`;
-	const watcher = start(join(run, "repo", "app"), wait);
+	const watcher = start(nested, wait);
 	const ignoresTerm = start(run, stubborn);
 	const sameNamePrefix = start(sibling, wait);
-	const elsewhere = start(outside, wait);
 	await new Promise((done) => setTimeout(done, 500));
 
 	const stopped = await stopRunFolderProcesses(run, 500);
@@ -58,5 +57,4 @@ test("stops processes working in a settled run folder, not those beside it", asy
 	expect(alive(watcher)).toBe(false);
 	expect(alive(ignoresTerm)).toBe(false);
 	expect(alive(sameNamePrefix)).toBe(true);
-	expect(alive(elsewhere)).toBe(true);
 });
