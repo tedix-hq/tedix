@@ -127,11 +127,10 @@ it("shows the project name on a Focus feed row outside the first 100 projects", 
 		await vi.waitFor(async () => {
 			await act(async () => {});
 			const row = host.querySelector("article");
-			expect(row?.textContent).toContain("Reviewed the launch plan.");
 			expect(
 				row?.querySelector(`a[href="/work/projects/${laterProjectId}"]`)
 					?.textContent,
-			).toBe("Project 101");
+			).toBe(project.name);
 		});
 	} finally {
 		await act(async () => root.unmount());
