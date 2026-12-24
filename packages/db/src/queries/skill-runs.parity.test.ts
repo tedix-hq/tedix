@@ -235,26 +235,29 @@ for (const store of ["d1", "postgres"] as const)
 			},
 		);
 
-		it("finds the latest tenant run in a large skill set, breaking ties by id", async () => {
-			await db.insert(coreTable(db, skillRuns)).values([
-				completedRun("latest-a", "quiet"),
-				completedRun("latest-b", "quiet"),
-				{
-					...completedRun("foreign-run", "foreign"),
-					organizationId: "other",
-				},
-			]);
-			const ids = [
-				...Array.from({ length: 200 }, (_, index) => `missing-${index}`),
-				"quiet",
-				"foreign",
-			];
-			expect(
-				(await listLatestSkillRunsForSkills(db, "org", ids, env)).map(
-					(row) => row.id,
-				),
-			).toEqual(["latest-b"]);
-		});
+		it.runIf(store === "postgres")(
+			"finds the latest tenant run in a large skill set, breaking ties by id",
+			async () => {
+				await db.insert(coreTable(db, skillRuns)).values([
+					completedRun("latest-a", "quiet"),
+					completedRun("latest-b", "quiet"),
+					{
+						...completedRun("foreign-run", "foreign"),
+						organizationId: "other",
+					},
+				]);
+				const ids = [
+					...Array.from({ length: 200 }, (_, index) => `missing-${index}`),
+					"quiet",
+					"foreign",
+				];
+				expect(
+					(await listLatestSkillRunsForSkills(db, "org", ids, env)).map(
+						(row) => row.id,
+					),
+				).toEqual(["latest-b"]);
+			},
+		);
 
 		it.runIf(store === "postgres")(
 			"surfaces admission failures and fences revocation by execution epoch",

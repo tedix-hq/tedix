@@ -48,6 +48,10 @@ export function boundedRunLimit(
 
 export function skillRunTimestamp(db: DbClient, value: SQL) {
 	return coreStore(db) === "postgres"
-		? sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN date_trunc('second', CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END) END`
+		? postgresSkillRunTimestamp(value)
 		: sql`datetime(${value})`;
+}
+
+export function postgresSkillRunTimestamp(value: SQL) {
+	return sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN date_trunc('second', CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END) END`;
 }

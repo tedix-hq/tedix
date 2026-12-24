@@ -1,26 +1,16 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, gt, isNull, ne, notExists, or, sql } from "drizzle-orm";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
-import {
-	type SkillRunStatus,
-	skillEntries as d1SkillEntries,
-	skillRuns as d1SkillRuns,
-} from "../../schema/cognitive";
+import { pgTextArray } from "../../core-store/dialect";
+import { skillEntries, skillRuns } from "../../schema-pg/core";
 import {
 	skillRunFilterConditions,
 	type SkillRunListFilters,
 	skillRunSummaryProjection,
 	skillRunSummarySelect,
 } from "./list-builders";
-import {
-	boundedRunLimit,
-	skillRunEnvironmentCondition,
-	type SkillRunRuntimeEnvironment,
-} from "./shared";
+import { boundedRunLimit, type SkillRunRuntimeEnvironment } from "./shared";
 
 export interface ListSkillRunsForTediOptions extends SkillRunListFilters {
 	limit?: number;
@@ -41,7 +31,7 @@ export interface SkillRunSummaryRow {
 	executionEpoch: number;
 	restartRequestedAt: string | null;
 	workflowRetiredAt: string | null;
-	status: SkillRunStatus;
+	status: typeof skillRuns.$inferSelect.status;
 	params: Record<string, JsonValue> | null;
 	capabilityManifest: Record<string, JsonValue> | null;
 	skillSlug: string | null;
@@ -71,17 +61,16 @@ export async function listSkillRunsForTedi(
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 	options?: ListSkillRunsForTediOptions,
 ): Promise<SkillRunSummaryRow[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const conditions = [
 		eq(skillRuns.organizationId, organizationId),
 		eq(skillRuns.tediId, tediId),
-		skillRunEnvironmentCondition(db, runtimeEnvironment),
+		eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
 	];
 	if (options?.skillId) conditions.push(eq(skillRuns.skillId, options.skillId));
 	conditions.push(...skillRunFilterConditions(db, options));
 
 	return db
-		.select(skillRunSummaryProjection(db, options?.metadataOnly))
+		.select(skillRunSummaryProjection(options?.metadataOnly))
 		.from(skillRuns)
 		.where(and(...conditions))
 		.orderBy(desc(skillRuns.startedAt), desc(skillRuns.id))
@@ -102,16 +91,15 @@ export async function listSkillRunsForSkill(
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 	options?: ListSkillRunsForSkillOptions,
 ): Promise<SkillRunSummaryRow[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const conditions = [
 		eq(skillRuns.organizationId, organizationId),
 		eq(skillRuns.skillId, skillId),
-		skillRunEnvironmentCondition(db, runtimeEnvironment),
+		eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
 	];
 	conditions.push(...skillRunFilterConditions(db, options));
 
 	return db
-		.select(skillRunSummaryProjection(db, options?.metadataOnly))
+		.select(skillRunSummaryProjection(options?.metadataOnly))
 		.from(skillRuns)
 		.where(and(...conditions))
 		.orderBy(desc(skillRuns.startedAt), desc(skillRuns.id))
@@ -136,18 +124,14 @@ export async function listSkillRunsForOrg(
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 	options?: ListSkillRunsForOrgOptions,
 ): Promise<SkillRunSummaryRow[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const conditions = [
 		eq(skillRuns.organizationId, organizationId),
-		// In D1, keep the cross-epoch lookup on the organization index.
-		options?.matchPreviousEpochs && coreStore(db) === "d1"
-			? sql`CAST(${skillRuns.runtimeEnvironment} AS TEXT) = ${runtimeEnvironment}`
-			: skillRunEnvironmentCondition(db, runtimeEnvironment),
+		eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
 	];
 	conditions.push(...skillRunFilterConditions(db, options));
 
 	return db
-		.select(skillRunSummaryProjection(db, options?.metadataOnly))
+		.select(skillRunSummaryProjection(options?.metadataOnly))
 		.from(skillRuns)
 		.where(and(...conditions))
 		.orderBy(desc(skillRuns.startedAt), desc(skillRuns.id))
@@ -169,18 +153,10 @@ export async function listSkillWorkflowRetryCandidateRuns(
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 	limit?: number,
 ): Promise<SkillRunSummaryRow[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const successfulRun =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)(
-					skillRuns,
-					"successful_skill_run",
-				)
-			: sqliteAlias(skillRuns, "successful_skill_run");
+	const successfulRun = alias(skillRuns, "successful_skill_run");
 
 	return db
-		.select(skillRunSummarySelect(db))
+		.select(skillRunSummarySelect())
 		.from(skillRuns)
 		.innerJoin(
 			skillEntries,
@@ -192,7 +168,7 @@ export async function listSkillWorkflowRetryCandidateRuns(
 		.where(
 			and(
 				eq(skillRuns.organizationId, organizationId),
-				skillRunEnvironmentCondition(db, runtimeEnvironment),
+				eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
 				eq(skillRuns.status, "failed"),
 				isNull(skillRuns.workflowRetiredAt),
 				isNull(skillRuns.restartRequestedAt),
@@ -238,13 +214,12 @@ export async function listLatestSkillRunsForSkills(
 	skillIds: string[],
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 ): Promise<SkillRunSummaryRow[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const ids = [...new Set(skillIds)];
 	if (ids.length === 0) return [];
 	const ranked = db.$with("latest_skill_runs").as(
 		db
 			.select({
-				...skillRunSummarySelect(db),
+				...skillRunSummarySelect(),
 				position:
 					sql<number>`row_number() OVER (PARTITION BY ${skillRuns.skillId} ORDER BY ${skillRuns.startedAt} DESC, ${skillRuns.id} DESC)`.as(
 						"position",
@@ -254,8 +229,8 @@ export async function listLatestSkillRunsForSkills(
 			.where(
 				and(
 					eq(skillRuns.organizationId, organizationId),
-					anyIds(db, skillRuns.skillId, ids),
-					skillRunEnvironmentCondition(db, runtimeEnvironment),
+					sql`${skillRuns.skillId} = ANY(${pgTextArray(ids)}::text[])`,
+					eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
 					sql`${skillRuns.startedAt} IS NOT NULL`,
 				),
 			),
