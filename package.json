@@ -124,6 +124,7 @@
 		"@vitest/utils": "5.1.2",
 		"body-parser": "2.4.0",
 		"chat": "catalog:",
+		"cross-spawn": "7.1.2",
 		"dompurify": "3.5.1",
 		"fast-uri": "4.2.4",
 		"ip-address": "10.7.7",
