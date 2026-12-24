@@ -28,12 +28,18 @@ describe("tenant policy credential identity", () => {
 				...tenant,
 				connectionInstanceId: "00000000-0000-4000-8000-000000000002",
 			},
-			{ organizationId: "org", providerId: "provider", scope: "tenant" },
 		]) {
 			expect(matchesTenantPolicyCredential(tenant, changed, revision)).toBe(
 				false,
 			);
 		}
+	});
+
+	it("rejects a default account even when both selections are identical", () => {
+		const { connectionInstanceId: _, ...unnamed } = tenant;
+		expect(matchesTenantPolicyCredential(unnamed, unnamed, revision)).toBe(
+			false,
+		);
 	});
 
 	it("also binds a personal account to its verified owner", () => {
@@ -48,7 +54,7 @@ describe("tenant policy credential identity", () => {
 				revision,
 			),
 		).toBe(false);
-		expect(matchesTenantPolicyCredential(personal, tenant, revision)).toBe(
+		expect(matchesTenantPolicyCredential(tenant, personal, revision)).toBe(
 			false,
 		);
 	});
