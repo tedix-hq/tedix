@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { redactSupportText } from "@tedix/api-contract/utils/support-report";
 import { app, type BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { DesktopPanel } from "./desktop-panel";
 import type { DesktopRunners } from "./desktop-runners";
@@ -40,6 +41,18 @@ export async function saveClaudePlugin(
 			detail: error instanceof Error ? error.message : String(error),
 		});
 	}
+}
+
+/**
+ * Why linking failed, safe to log. The reason can carry text from the server
+ * or the page, so credentials and any long opaque value are removed first.
+ */
+function linkFailure(error: unknown): string {
+	return redactSupportText(
+		error instanceof Error ? error.message : String(error),
+	)
+		.replace(/\btdx[a-z]*_[\w-]+|[\w-]{32,}/g, "[removed]")
+		.slice(0, 300);
 }
 
 export function registerDesktopSetupIpc({
@@ -182,19 +195,26 @@ export function registerDesktopSetupIpc({
 				return signIn();
 			},
 			linkMac: async () => {
-				const view = windowState.os;
-				if (
-					!view ||
-					view.webContents.isDestroyed() ||
-					!isOsHost(URL.parse(view.webContents.getURL())?.host ?? "")
-				)
-					throw new Error("Open Tedix in this app and sign in first.");
-				const linked = await linkThisMac((script) =>
-					view.webContents.executeJavaScript(script),
-				);
-				// The machine-tools runner sees the link on its next pass.
-				log("link-mac: linked");
-				return linked.name;
+				try {
+					const view = windowState.os;
+					if (
+						!view ||
+						view.webContents.isDestroyed() ||
+						!isOsHost(URL.parse(view.webContents.getURL())?.host ?? "")
+					)
+						throw new Error("Open Tedix in this app and sign in first.");
+					const linked = await linkThisMac((script) =>
+						view.webContents.executeJavaScript(script),
+					);
+					// The machine-tools runner sees the link on its next pass.
+					log("link-mac: linked");
+					return linked.name;
+				} catch (error) {
+					const reason = linkFailure(error);
+					log(`link-mac: failed (${reason})`);
+					// The step logs and shows what is thrown, so it gets the safe reason too.
+					throw new Error(reason);
+				}
 			},
 			openSignIn: (url) => shell.openExternal(url),
 			// Called once an agent was switched on for tasks.
