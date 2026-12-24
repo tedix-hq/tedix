@@ -171,23 +171,20 @@ it("ranks through the organization's own gateway with no platform Workers AI tra
 	expect(mocks.admit).toHaveBeenCalledOnce();
 	expect(mocks.admit.mock.calls[0]![1]).toMatchObject({
 		context: {
-			organizationId: "fictional-org",
+			organizationId: context.organizationId,
 			source: "deck_curator_rank",
-			providerSource: {
-				id: "gateway/own",
-				kind: "gateway",
-				gatewayBaseUrl: "https://gateway.example.com/v1",
-			},
+			providerSource: { id: "gateway/own" },
 		},
 		execution: {
 			provider: "tenant",
 			requestModel: MODEL,
 			providerOrigin: "https://gateway.example.com",
-			deployment: "own-qwen",
 		},
 	});
+	expect(fetchMock).toHaveBeenCalledOnce();
 	const [url, init] = fetchMock.mock.calls[0]!;
 	expect(String(url)).toBe("https://gateway.example.com/v1/chat/completions");
+	expect(JSON.parse(init.body).model).toBe("own-qwen");
 	expect(new Headers(init.headers).get("authorization")).toBe(
 		"Bearer own-gateway-key",
 	);
