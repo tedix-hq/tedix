@@ -1,8 +1,6 @@
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
-import { skillUsageEvents as d1SkillUsageEvents } from "../schema/cognitive";
+import { skillUsageEvents } from "../schema-pg/core";
 import {
 	SKILL_PROVEN_RECENT_WINDOW,
 	type SkillUsageSignals,
@@ -47,7 +45,6 @@ export async function loadSkillUsageSignals(
 	organizationId: string,
 	skillId: string,
 ): Promise<SkillUsageSignals> {
-	const skillUsageEvents = coreTable(db, d1SkillUsageEvents);
 	const scope = and(
 		eq(skillUsageEvents.organizationId, organizationId),
 		eq(skillUsageEvents.skillId, skillId),
@@ -79,14 +76,7 @@ export async function loadSkillUsageSignals(
 					),
 				),
 			)
-			// rowid tiebreak keeps same-millisecond events in insert order on D1;
-			// Postgres has no insertion order for this table, so ties break by id.
-			.orderBy(
-				desc(skillUsageEvents.createdAt),
-				coreStore(db) === "postgres"
-					? desc(skillUsageEvents.id)
-					: sql`rowid DESC`,
-			)
+			.orderBy(desc(skillUsageEvents.createdAt), desc(skillUsageEvents.id))
 			.limit(SKILL_PROVEN_RECENT_WINDOW),
 	]);
 	return {

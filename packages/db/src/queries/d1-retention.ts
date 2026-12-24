@@ -1,11 +1,11 @@
 import { eq, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
+import { d1RetentionPolicies as corePolicies } from "../schema-pg/core";
 import { anyIds, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { auditEvents } from "../schema/audit-events";
 import {
 	D1_RETENTION_MODES,
-	d1RetentionPolicies,
+	d1RetentionPolicies as archivePolicies,
 	type D1RetentionPolicyRow,
 } from "../schema/d1-retention";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
@@ -167,19 +167,20 @@ export function d1RetentionPolicyProblem(
 export async function listActiveD1RetentionPolicies(
 	db: DbQueryClient,
 ): Promise<D1RetentionPolicyRow[]> {
+	const d1RetentionPolicies =
+		coreStore(db) === "postgres" ? corePolicies : archivePolicies;
 	const rows = await db
 		.select()
-		.from(coreTable(db, d1RetentionPolicies))
+		.from(d1RetentionPolicies)
 		.orderBy(d1RetentionPolicies.tableName);
 	return rows.filter((row) => row.mode !== "off");
 }
 
 export async function readCallCostRetentionPolicy(db: DbQueryClient) {
-	const policies = coreTable(db, d1RetentionPolicies);
 	const [policy] = await db
 		.select()
-		.from(policies)
-		.where(eq(policies.tableName, "tedi_call_costs"))
+		.from(corePolicies)
+		.where(eq(corePolicies.tableName, "tedi_call_costs"))
 		.limit(1);
 	return policy ?? null;
 }

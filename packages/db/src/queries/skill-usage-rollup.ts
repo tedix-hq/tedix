@@ -1,10 +1,7 @@
+import { skillEntries } from "../schema-pg/core";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import {
-	type SkillEntry,
-	skillEntries as d1SkillEntries,
-} from "../schema/cognitive";
+import { type SkillEntry } from "../schema/cognitive";
 import {
 	isSkillLifecyclePromotion,
 	skillEvalGateCondition,
@@ -30,7 +27,6 @@ export async function rollUpSkillUsage(
 	},
 ): Promise<void> {
 	const { runId, now, durationMs, promotionEligible } = event;
-	const skillEntries = coreTable(db, d1SkillEntries);
 	// Atomic counter roll — no read-modify-write races between recorders.
 	const updatedRows = await db
 		.update(skillEntries)

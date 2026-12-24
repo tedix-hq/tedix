@@ -1,10 +1,7 @@
 import { and, eq, exists, gte, isNotNull, isNull, sql } from "drizzle-orm";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { skillEntries, skillUsageEvents } from "../../schema/cognitive";
+import { skillEntries, skillUsageEvents } from "../../schema-pg/core";
 
 const SKILL_OWNERSHIP_GROUP_CAP = 200;
 
@@ -19,23 +16,15 @@ export interface SkillOwnershipRow {
 	ownedSkills: number;
 }
 
-function skillInventory(db: DbQueryClient) {
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
-	const skills = alias(coreTable(db, skillEntries), "skills");
-	const unarchivedSkill = sql`coalesce(${skills.lifecycleState}, 'draft') <> 'archived'`;
-	return { alias, skills, unarchivedSkill };
-}
+const skills = alias(skillEntries, "skills");
+const unarchivedSkill = sql`coalesce(${skills.lifecycleState}, 'draft') <> 'archived'`;
 
 export async function readCommonsInventory(
 	db: DbQueryClient,
 	orgId: string,
 	since: string,
 ): Promise<CommonsInventoryRow> {
-	const { alias, skills, unarchivedSkill } = skillInventory(db);
-	const usage = alias(coreTable(db, skillUsageEvents), "usage");
+	const usage = alias(skillUsageEvents, "usage");
 	const windowedUsage = and(
 		eq(usage.organizationId, orgId),
 		gte(usage.createdAt, since),
@@ -66,7 +55,6 @@ export async function readSkillOwnership(
 	db: DbQueryClient,
 	orgId: string,
 ): Promise<SkillOwnershipRow[]> {
-	const { skills, unarchivedSkill } = skillInventory(db);
 	return db
 		.select({
 			tediId: sql<string>`${skills.tediId}`.as("tediId"),

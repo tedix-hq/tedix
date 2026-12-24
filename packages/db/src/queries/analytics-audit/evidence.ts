@@ -1,9 +1,7 @@
+import { tediRationaleRecords, tediRuntimeEvents } from "../../schema-pg/core";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { tediRationaleRecords as d1TediRationaleRecords } from "../../schema/rationale-records";
-import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/runtime-event-ledgers";
+import { pgTextArray } from "../../core-store/dialect";
 import type {
 	AnalyticsRationaleEvidenceRow,
 	AnalyticsRuntimeTraceEvidenceRow,
@@ -14,21 +12,19 @@ export async function listAnalyticsRuntimeTraceEvidence(
 	input: { organizationId: string; traceIds: string[]; limit?: number },
 ): Promise<AnalyticsRuntimeTraceEvidenceRow[]> {
 	if (!input.traceIds.length) return [];
-	const tediRuntimeEvents = coreTable(db, d1TediRuntimeEvents);
 	return db
 		.select({
 			traceId: tediRuntimeEvents.traceId,
 			kind: tediRuntimeEvents.kind,
 			createdAt: tediRuntimeEvents.createdAt,
 			runtimeBackend: tediRuntimeEvents.runtimeBackend,
-			// Driver-native JSON: text on D1, decoded JSONB on Postgres.
 			payload: sql<unknown>`${tediRuntimeEvents.payload}`.as("payload"),
 		})
 		.from(tediRuntimeEvents)
 		.where(
 			and(
 				eq(tediRuntimeEvents.organizationId, input.organizationId),
-				anyIds(db, tediRuntimeEvents.traceId, [...new Set(input.traceIds)]),
+				sql`${tediRuntimeEvents.traceId} = ANY(${pgTextArray([...new Set(input.traceIds)])}::text[])`,
 			),
 		)
 		.orderBy(asc(tediRuntimeEvents.createdAt))
@@ -40,7 +36,6 @@ export async function listAnalyticsRationaleEvidence(
 	input: { organizationId: string; decisionIds: string[] },
 ): Promise<AnalyticsRationaleEvidenceRow[]> {
 	if (!input.decisionIds.length) return [];
-	const tediRationaleRecords = coreTable(db, d1TediRationaleRecords);
 	return db
 		.select({
 			id: tediRationaleRecords.id,
@@ -55,7 +50,7 @@ export async function listAnalyticsRationaleEvidence(
 		.where(
 			and(
 				eq(tediRationaleRecords.orgId, input.organizationId),
-				anyIds(db, tediRationaleRecords.id, [...new Set(input.decisionIds)]),
+				sql`${tediRationaleRecords.id} = ANY(${pgTextArray([...new Set(input.decisionIds)])}::text[])`,
 			),
 		);
 }

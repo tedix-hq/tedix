@@ -1,10 +1,10 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { eq, getColumns, sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { d1RetentionPolicies } from "../schema/d1-retention";
+import { d1RetentionPolicies as archivePolicies } from "../schema/d1-retention";
+import { d1RetentionPolicies as corePolicies } from "../schema-pg/core";
 import {
 	type D1RetentionCutoff,
 	type D1RetentionPolicyCutoff,
@@ -171,8 +171,11 @@ export async function recordD1RetentionRun(
 	db: DbQueryClient,
 	record: D1RetentionRunRecord,
 ): Promise<void> {
+	// An archive replay writes its report back to the source store.
+	const d1RetentionPolicies =
+		coreStore(db) === "postgres" ? corePolicies : archivePolicies;
 	await db
-		.update(coreTable(db, d1RetentionPolicies))
+		.update(d1RetentionPolicies)
 		.set({
 			lastRunAt: record.ranAt,
 			lastReport: record.report,

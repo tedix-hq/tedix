@@ -1,8 +1,7 @@
-import { and, asc, gt, isNull, sql } from "drizzle-orm";
+import { tedis } from "../schema-pg/core";
+import { and, asc, gt, isNull } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
-import { tedis as schemaTedis } from "../schema/tedis";
+
 import {
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyCutoff,
@@ -31,7 +30,7 @@ export async function readRetentionBacklogReport(
 			policy,
 		]),
 	);
-	const store = coreStore(db);
+
 	const rows: RetentionBacklogReportRow[] = [];
 	for (const tableSpec of Object.values(D1_RETENTION_TABLES)) {
 		if (Date.now() >= input.deadline) return { rows, complete: false };
@@ -41,7 +40,7 @@ export async function readRetentionBacklogReport(
 		});
 		const base = {
 			table: tableSpec.tableName,
-			store,
+			store: "postgres" as const,
 			policy: policy ? ("active" as const) : ("none" as const),
 			keepDays,
 		};
@@ -86,7 +85,6 @@ export async function listTediRuntimeTargetsPage(
 	db: DbQueryClient,
 	input: { afterId?: string; limit: number },
 ): Promise<Array<{ id: string; slug: string }>> {
-	const tedis = coreTable(db, schemaTedis);
 	return db
 		.select({ id: tedis.id, slug: tedis.slug })
 		.from(tedis)

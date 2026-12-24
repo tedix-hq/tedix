@@ -1,10 +1,7 @@
 import { and, eq, exists, notExists, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead, unixTime } from "../core-store/dialect";
-import { auditEvents as schemaAuditEvents } from "../schema/audit-events";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { auditEvents, tediRuntimeEvents } from "../schema-pg/core";
 import { buildInsertAuditEventStatement } from "./audit/write";
 import { auditWriteTable } from "./audit-delivery/tables";
 
@@ -28,17 +25,16 @@ function candidates(
 	terminalEventId?: string,
 	limit = 20,
 ) {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
-	const auditEvents = coreTable(db, schemaAuditEvents);
 	const e = alias(tediRuntimeEvents, "e");
 	const done = alias(auditEvents, "done");
 	const attempted = alias(auditEvents, "attempted");
 	const newer = alias(tediRuntimeEvents, "newer");
 	const prior = alias(auditEvents, "prior");
+	const attemptedAt = sql`CASE WHEN jsonb_typeof(${e.runtimeMetadata} -> 'orphanCleanupAttemptedAt') = 'number' THEN (${e.runtimeMetadata} ->> 'orphanCleanupAttemptedAt')::numeric END`;
 	const one = { one: sql`1` };
 	const lastAttempt = db
 		.select({
-			lastAttempt: sql`MAX(${coreStore(db) === "postgres" ? unixTime(db, prior.timestamp) : prior.timestamp})`,
+			lastAttempt: sql`MAX(floor(extract(epoch FROM ${prior.timestamp})))`,
 		})
 		.from(prior)
 		.where(
@@ -63,12 +59,12 @@ function candidates(
 				sql`${e.kind} = 'run.failed'`,
 				sql`${e.runtimeBackend} = 'cloudflare-agents'`,
 				sql`${e.createdAt} <= ${now.toISOString()}`,
-				sql`${jsonRead(db, e.runtimeMetadata, ["source"])} = 'scheduled.sweepOrphanRuns'`,
-				sql`${jsonRead(db, e.runtimeMetadata, ["reason"])} = 'runtime_dropped'`,
+				sql`${e.runtimeMetadata} ->> 'source' = 'scheduled.sweepOrphanRuns'`,
+				sql`${e.runtimeMetadata} ->> 'reason' = 'runtime_dropped'`,
 				sql`${e.runId} LIKE ${e.tediId} || ':mcp:%'`,
 				terminalEventId ? eq(e.id, terminalEventId) : undefined,
-				sql`coalesce(${jsonRead(db, e.runtimeMetadata, ["orphanCleanupConfirmed"], "boolean")}, false) = false`,
-				sql`coalesce(${jsonRead(db, e.runtimeMetadata, ["orphanCleanupAttemptedAt"], "number")}, 0) <= ${Math.floor((now.getTime() - RETRY_MS) / 1000)}`,
+				sql`${e.runtimeMetadata} -> 'orphanCleanupConfirmed' IS DISTINCT FROM 'true'::jsonb`,
+				sql`coalesce(${attemptedAt}, 0) <= ${Math.floor((now.getTime() - RETRY_MS) / 1000)}`,
 				notExists(
 					db
 						.select(one)
@@ -91,7 +87,7 @@ function candidates(
 								eq(attempted.resourceType, RESOURCE),
 								eq(attempted.resourceId, e.id),
 								eq(attempted.action, ATTEMPT_ACTION),
-								sql`${coreStore(db) === "postgres" ? unixTime(db, attempted.timestamp) : attempted.timestamp} > ${Math.floor((now.getTime() - RETRY_MS) / 1000)}`,
+								sql`floor(extract(epoch FROM ${attempted.timestamp})) > ${Math.floor((now.getTime() - RETRY_MS) / 1000)}`,
 							),
 						),
 				),
@@ -112,7 +108,7 @@ function candidates(
 			),
 		)
 		.orderBy(
-			sql`COALESCE(${jsonRead(db, e.runtimeMetadata, ["orphanCleanupAttemptedAt"], "number")}, ${lastAttempt}, 0)`,
+			sql`COALESCE(${attemptedAt}, ${lastAttempt}, 0)`,
 			e.createdAt,
 			e.id,
 		)
@@ -127,14 +123,13 @@ export async function listPendingOrphanWorkflowCleanups(
 	return candidates(db, now);
 }
 
-/** Claim and eligibility recheck are one D1 statement; overlapping ticks cannot double-claim. */
+/** Claim and eligibility recheck are one statement; overlapping ticks cannot double-claim. */
 export async function claimOrphanWorkflowCleanup(
 	db: DbClient,
 	item: OrphanWorkflowCleanup,
 	now = new Date(),
 ) {
 	const auditEvents = auditWriteTable(db);
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	const id = `orphan-native-attempt:${Math.floor(now.getTime() / RETRY_MS)}:${item.terminalEventId}`;
 	const c = candidates(db, now, item.terminalEventId, 1).as("c");
 	const claim = db
@@ -149,11 +144,10 @@ export async function claimOrphanWorkflowCleanup(
 					action: sql<string>`${ATTEMPT_ACTION}`.as("action"),
 					resourceType: sql<string>`${RESOURCE}`.as("resource_type"),
 					resourceId: c.terminalEventId,
-					// Bind each store's physical timestamp representation.
-					timestamp: (coreStore(db) === "postgres"
-						? sql<Date>`to_timestamp(${Math.floor(now.getTime() / 1000)})`
-						: sql<Date>`${Math.floor(now.getTime() / 1000)}`
-					).as("timestamp"),
+					timestamp:
+						sql<Date>`to_timestamp(${Math.floor(now.getTime() / 1000)})`.as(
+							"timestamp",
+						),
 				})
 				.from(c)
 				.where(
@@ -173,10 +167,7 @@ export async function claimOrphanWorkflowCleanup(
 		db
 			.update(tediRuntimeEvents)
 			.set({
-				runtimeMetadata:
-					coreStore(db) === "postgres"
-						? sql`coalesce(${tediRuntimeEvents.runtimeMetadata}, '{}'::jsonb) || jsonb_build_object('orphanCleanupAttemptedAt', ${attemptedAt}::bigint)`
-						: sql`json_set(coalesce(${tediRuntimeEvents.runtimeMetadata}, '{}'), '$.orphanCleanupAttemptedAt', ${attemptedAt})`,
+				runtimeMetadata: sql`coalesce(${tediRuntimeEvents.runtimeMetadata}, '{}'::jsonb) || jsonb_build_object('orphanCleanupAttemptedAt', ${attemptedAt}::bigint)`,
 			})
 			.where(
 				and(
@@ -199,15 +190,11 @@ export async function confirmOrphanWorkflowCleanup(
 	item: OrphanWorkflowCleanup,
 	detail: string,
 ) {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	await db.batch([
 		db
 			.update(tediRuntimeEvents)
 			.set({
-				runtimeMetadata:
-					coreStore(db) === "postgres"
-						? sql`coalesce(${tediRuntimeEvents.runtimeMetadata}, '{}'::jsonb) || '{"orphanCleanupConfirmed":true}'::jsonb`
-						: sql`json_set(coalesce(${tediRuntimeEvents.runtimeMetadata}, '{}'), '$.orphanCleanupConfirmed', json('true'))`,
+				runtimeMetadata: sql`coalesce(${tediRuntimeEvents.runtimeMetadata}, '{}'::jsonb) || '{"orphanCleanupConfirmed":true}'::jsonb`,
 			})
 			.where(
 				and(

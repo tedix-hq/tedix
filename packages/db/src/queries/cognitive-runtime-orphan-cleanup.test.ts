@@ -1,8 +1,7 @@
-import { coreTable } from "../core-store/client";
 import { withAuditDelivery } from "./audit-delivery-context";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { tediRuntimeEvents } from "../schema-pg/core";
 import {
 	claimOrphanWorkflowCleanup,
 	confirmOrphanWorkflowCleanup,
@@ -32,7 +31,7 @@ async function fixture() {
 			reason: "runtime_dropped",
 		},
 	};
-	await db.insert(coreTable(db, tediRuntimeEvents)).values(event);
+	await db.insert(tediRuntimeEvents).values(event);
 	return { db, engine, event };
 }
 it("retries unconfirmed cleanup durably, atomically claims once and never changes the failure", async () => {
@@ -81,7 +80,7 @@ it("excludes unrelated failures and protects later starts and successful/cancele
 		"run.canceled",
 	] as const) {
 		const { db, event } = await fixture();
-		await db.insert(coreTable(db, tediRuntimeEvents)).values({
+		await db.insert(tediRuntimeEvents).values({
 			...event,
 			id: "newer",
 			kind,
@@ -90,7 +89,7 @@ it("excludes unrelated failures and protects later starts and successful/cancele
 		expect(await listPendingOrphanWorkflowCleanups(db, now)).toHaveLength(0);
 	}
 	const { db, event } = await fixture();
-	await db.insert(coreTable(db, tediRuntimeEvents)).values([
+	await db.insert(tediRuntimeEvents).values([
 		{
 			...event,
 			id: "other-org-start",
@@ -111,7 +110,7 @@ it("rechecks eligibility at claim time if an operator restarted after discovery"
 	const { db, event } = await fixture();
 	const [item] = await listPendingOrphanWorkflowCleanups(db, now);
 	if (!item) throw new Error("Expected an orphan cleanup candidate");
-	await db.insert(coreTable(db, tediRuntimeEvents)).values({
+	await db.insert(tediRuntimeEvents).values({
 		...event,
 		id: "new-start",
 		kind: "run.started",
@@ -123,7 +122,7 @@ it("rechecks eligibility at claim time if an operator restarted after discovery"
 it("does not let old unconfirmed batches starve never-attempted orphans", async () => {
 	const { db, event } = await fixture();
 	for (let i = 0; i < 24; i++) {
-		await db.insert(coreTable(db, tediRuntimeEvents)).values({
+		await db.insert(tediRuntimeEvents).values({
 			...event,
 			id: `later-${String(i).padStart(2, "0")}`,
 			runId: `tedi-1:mcp:later-${i}`,

@@ -2,7 +2,7 @@ import { and, desc, eq, gte, lte } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
 import { coreTable } from "../core-store/client";
-import { auditEvents as schemaAuditEvents } from "../schema/audit-events";
+import { auditEvents } from "../schema-pg/core";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tedis as schemaTedis } from "../schema/tedis";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
@@ -96,7 +96,6 @@ export async function listTediObservabilityRows(
 			return page.data;
 		}
 
-		const auditEvents = coreTable(db, schemaAuditEvents);
 		return db
 			.select({
 				id: auditEvents.id,

@@ -1,10 +1,7 @@
+import { skillEntries, skillUsageEvents } from "../../schema-pg/core";
 import { and, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { skillEntries, skillUsageEvents } from "../../schema/cognitive";
 
 /** Cap on (user, owner) flow groups read per report. */
 export const KNOWLEDGE_MARKET_FLOW_GROUP_CAP = 500;
@@ -29,13 +26,9 @@ export interface SkillReputeRow {
 	distinctConsumers: number;
 }
 
-function skillUsageInWindow(db: DbQueryClient, orgId: string, since: string) {
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
-	const usage = alias(coreTable(db, skillUsageEvents), "usage");
-	const skills = alias(coreTable(db, skillEntries), "skills");
+function skillUsageInWindow(orgId: string, since: string) {
+	const usage = alias(skillUsageEvents, "usage");
+	const skills = alias(skillEntries, "skills");
 	const windowedUsage = and(
 		eq(usage.organizationId, orgId),
 		gte(usage.createdAt, since),
@@ -48,7 +41,7 @@ export async function readSkillFlows(
 	orgId: string,
 	since: string,
 ): Promise<SkillFlowRow[]> {
-	const { usage, skills, windowedUsage } = skillUsageInWindow(db, orgId, since);
+	const { usage, skills, windowedUsage } = skillUsageInWindow(orgId, since);
 	return db
 		.select({
 			userTediId: sql<string | null>`${usage.tediId}`.as("userTediId"),
@@ -70,7 +63,7 @@ export async function readSkillRepute(
 	orgId: string,
 	since: string,
 ): Promise<SkillReputeRow[]> {
-	const { usage, skills, windowedUsage } = skillUsageInWindow(db, orgId, since);
+	const { usage, skills, windowedUsage } = skillUsageInWindow(orgId, since);
 	return db
 		.select({
 			ownerTediId: sql<string>`${skills.tediId}`.as("ownerTediId"),

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { createDbQueryClient } from "../query-client";
 import { createDbClient } from "../client";
 import { configureLogStore } from "../log-stores";
@@ -362,9 +363,10 @@ describe("d1 retention statements", () => {
 
 describe("d1 retention policy rows", () => {
 	it("lists active policies only and accumulates run totals", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(
-			"INSERT INTO d1_retention_policies(table_name, mode, keep_days, updated_at) VALUES ('audit_events','dry_run',90,'2026-10-21'), ('tedi_runtime_events','off',30,'2026-10-21')",
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(
+			"DELETE FROM d1_retention_policies; INSERT INTO d1_retention_policies(table_name, mode, keep_days, updated_at) VALUES ('audit_events','dry_run',90,'2026-10-21'), ('tedi_runtime_events','off',30,'2026-10-21')",
 		);
 		const active = await listActiveD1RetentionPolicies(db);
 		expect(active.map((row) => row.tableName)).toEqual(["audit_events"]);
@@ -377,14 +379,13 @@ describe("d1 retention policy rows", () => {
 				deletedRows: deleted,
 			});
 		}
-		const row = sqlite
-			.prepare(
-				"SELECT archived_rows_total AS a, deleted_rows_total AS d, last_report AS r FROM d1_retention_policies WHERE table_name = 'audit_events'",
-			)
-			.get() as { a: number; d: number; r: string };
-		expect(row.a).toBe(42);
-		expect(row.d).toBe(42);
-		expect(JSON.parse(row.r)).toEqual({ mode: "dry_run", deletedRows: 2 });
+		expect(await listActiveD1RetentionPolicies(db)).toMatchObject([
+			{
+				archivedRowsTotal: 42,
+				deletedRowsTotal: 42,
+				lastReport: { mode: "dry_run", deletedRows: 2 },
+			},
+		]);
 	});
 });
 

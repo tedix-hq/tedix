@@ -1,12 +1,10 @@
-import { coreTable } from "../core-store/client";
+import { auditEvents, auditMetadataRefs } from "../schema-pg/core";
 import {
 	type PostgresTestEngine,
 	createMigratedPostgres,
 } from "../test/test-postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { auditEvents } from "../schema/audit-events";
-import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { listRecentAnalyticsAuditActivity } from "./analytics-audit/activity";
 import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import {
@@ -137,13 +135,11 @@ describe("audit evidence insertion", () => {
 			id: "duplicate",
 			metadata: { original: true },
 		});
-		const original = await db.select().from(coreTable(db, auditEvents));
+		const original = await db.select().from(auditEvents);
 		await expect(
 			insertAuditEvent(db, { ...event, id: "duplicate", action: "rewritten" }),
 		).rejects.toThrow();
-		expect(await db.select().from(coreTable(db, auditEvents))).toEqual(
-			original,
-		);
+		expect(await db.select().from(auditEvents)).toEqual(original);
 	});
 
 	it("constructs unexecuted D1 batch statements and ignores redelivery without overwriting", async () => {
@@ -215,7 +211,7 @@ describe("compact MCP telemetry metadata", () => {
 	};
 
 	it("restores historical dictionary refs and repeated-id flags in every reader", async () => {
-		await db.insert(coreTable(db, auditMetadataRefs)).values([
+		await db.insert(auditMetadataRefs).values([
 			{
 				organizationId: "org-first",
 				ref: "app-ref",
