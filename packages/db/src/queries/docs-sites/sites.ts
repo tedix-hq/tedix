@@ -1,12 +1,8 @@
 import { and, desc, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type DocsSite,
-	docsSites as d1DocsSites,
-} from "../../schema/docs-sites";
-import { organizations as d1Organizations } from "../../schema/organizations";
+import type { DocsSite } from "../../schema/docs-sites";
 import { docsNow } from "./clock";
+import { docsSites, organizations } from "../../schema-pg/core";
 
 export interface UpsertDocsSiteParams {
 	id?: string;
@@ -40,7 +36,6 @@ export async function getDocsSiteById(
 	db: DbQueryClient,
 	id: string,
 ): Promise<DocsSite | null> {
-	const docsSites = coreTable(db, d1DocsSites);
 	const [site] = await db
 		.select()
 		.from(docsSites)
@@ -53,8 +48,6 @@ export async function getRuntimeDocsSiteBySlug(
 	db: DbQueryClient,
 	slug: string,
 ): Promise<RuntimeDocsSiteRow | null> {
-	const docsSites = coreTable(db, d1DocsSites);
-	const organizations = coreTable(db, d1Organizations);
 	const [site] = await db
 		.select({
 			id: docsSites.id,
@@ -76,7 +69,6 @@ export function listDocsSites(
 	db: DbQueryClient,
 	orgSlug: string,
 ): Promise<DocsSite[]> {
-	const docsSites = coreTable(db, d1DocsSites);
 	return db
 		.select()
 		.from(docsSites)
@@ -89,10 +81,9 @@ export async function setDocsSiteStatus(
 	db: DbQueryClient,
 	params: { id: string; orgSlug: string; status: DocsSite["status"] },
 ): Promise<DocsSite | null> {
-	const docsSites = coreTable(db, d1DocsSites);
 	const [site] = await db
 		.update(docsSites)
-		.set({ status: params.status, updatedAt: docsNow(db) })
+		.set({ status: params.status, updatedAt: docsNow })
 		.where(
 			and(eq(docsSites.id, params.id), eq(docsSites.orgSlug, params.orgSlug)),
 		)
@@ -104,7 +95,6 @@ export async function upsertDocsSite(
 	db: DbQueryClient,
 	params: UpsertDocsSiteParams,
 ): Promise<DocsSite> {
-	const docsSites = coreTable(db, d1DocsSites);
 	const id = params.id ?? crypto.randomUUID();
 	const [site] = await db
 		.insert(docsSites)
@@ -125,8 +115,8 @@ export async function upsertDocsSite(
 			contentRoot: params.contentRoot,
 			accessMode: params.accessMode,
 			status: "active",
-			createdAt: docsNow(db),
-			updatedAt: docsNow(db),
+			createdAt: docsNow,
+			updatedAt: docsNow,
 		})
 		.onConflictDoUpdate({
 			target: docsSites.id,
@@ -144,7 +134,7 @@ export async function upsertDocsSite(
 				branch: params.branch,
 				contentRoot: params.contentRoot,
 				accessMode: params.accessMode,
-				updatedAt: docsNow(db),
+				updatedAt: docsNow,
 			},
 			setWhere: eq(docsSites.orgSlug, params.orgSlug),
 		})

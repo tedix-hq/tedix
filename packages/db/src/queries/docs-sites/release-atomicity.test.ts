@@ -1,11 +1,5 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import {
-	docsBuilds as d1DocsBuilds,
-	docsSites as d1DocsSites,
-} from "../../schema/docs-sites";
-import { organizations } from "../../schema/organizations";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	activateDocsBuild,
@@ -13,6 +7,7 @@ import {
 	listDocsReleases,
 } from "./releases";
 import { getDocsSiteById } from "./sites";
+import { docsBuilds, docsSites, organizations } from "../../schema-pg/core";
 
 const ACTOR = {
 	type: "external_agent",
@@ -23,9 +18,7 @@ const ACTOR = {
 async function setup() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	const docsSites = coreTable(db, d1DocsSites);
-	const docsBuilds = coreTable(db, d1DocsBuilds);
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: "org-release-test",
 		name: "Release Test",
 		slug: "release-test",

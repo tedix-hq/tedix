@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import {
-	type DocsBuild,
-	docsBuilds,
-	docsChanges,
-	docsSites,
-} from "../../schema/docs-sites";
-import { organizations } from "../../schema/organizations";
+import type { DocsBuild } from "../../schema/docs-sites";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "../../test/test-postgres";
 import { getDocsChange, syncDocsChangeValidation } from "./changes";
+import {
+	docsBuilds,
+	docsChanges,
+	docsSites,
+	organizations,
+} from "../../schema-pg/core";
 
 async function setup(
 	buildStatus: DocsBuild["status"] = "complete",
@@ -31,14 +30,14 @@ async function setup(
 	onTestFinished(store.close);
 	const { db } = store;
 	engine = store.engine;
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: "org-docs",
 		name: "Docs Org",
 		slug: "docs-org",
 		descopeTenantId: "org_docs",
 	});
 	for (const id of ["site-1", "site-2"]) {
-		await db.insert(coreTable(db, docsSites)).values({
+		await db.insert(docsSites).values({
 			id,
 			orgSlug: "docs-org",
 			slug: id,
@@ -48,11 +47,11 @@ async function setup(
 			sourceProvider: "generic",
 		});
 	}
-	await db.insert(coreTable(db, docsBuilds)).values([
+	await db.insert(docsBuilds).values([
 		{ id: "build-a", siteId: buildSiteId, status: buildStatus },
 		{ id: "build-b", siteId: "site-1", status: "queued" },
 	]);
-	await db.insert(coreTable(db, docsChanges)).values({
+	await db.insert(docsChanges).values({
 		id: "change-1",
 		siteId: "site-1",
 		status: "validating",

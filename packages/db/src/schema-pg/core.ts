@@ -1,3 +1,7 @@
+import type { docsBuilds as d1DocsBuilds } from "../schema/docs-sites";
+import type { docsChanges as d1DocsChanges } from "../schema/docs-sites";
+import type { docsReleases as d1DocsReleases } from "../schema/docs-sites";
+import type { docsSites as d1DocsSites } from "../schema/docs-sites";
 import type { mcpTasks as d1McpTasks } from "../schema/mcp-tasks";
 import type { osBlueprintRevisions as d1OsBlueprintRevisions } from "../schema/os-blueprints";
 import type { platformCronExecutions as d1PlatformCronExecutions } from "../schema/platform-cron-executions";
@@ -4305,7 +4309,10 @@ export const docsBuilds = pgTable(
 	{
 		id: text("id").primaryKey(),
 		siteId: text("site_id").notNull(),
-		status: text("status").notNull().default("queued"),
+		status: text("status")
+			.$type<NonNullable<(typeof d1DocsBuilds.$inferSelect)["status"]>>()
+			.notNull()
+			.default("queued"),
 		phase: text("phase").notNull().default("queued"),
 		sourceBranch: text("source_branch"),
 		sourceRevision: text("source_revision"),
@@ -4342,7 +4349,10 @@ export const docsChanges = pgTable(
 	{
 		id: text("id").primaryKey(),
 		siteId: text("site_id").notNull(),
-		status: text("status").notNull().default("proposed"),
+		status: text("status")
+			.$type<NonNullable<(typeof d1DocsChanges.$inferSelect)["status"]>>()
+			.notNull()
+			.default("proposed"),
 		path: text("path").notNull(),
 		message: text("message").notNull(),
 		baseRevision: text("base_revision").notNull(),
@@ -4392,7 +4402,9 @@ export const docsReleases = pgTable(
 		siteId: text("site_id").notNull(),
 		buildId: text("build_id").notNull(),
 		previousBuildId: text("previous_build_id"),
-		action: text("action").notNull(),
+		action: text("action")
+			.$type<NonNullable<(typeof d1DocsReleases.$inferSelect)["action"]>>()
+			.notNull(),
 		actorType: text("actor_type").notNull(),
 		actorId: text("actor_id").notNull(),
 		actorSessionId: text("actor_session_id"),
@@ -4433,15 +4445,29 @@ export const docsSites = pgTable(
 		description: text("description").notNull(),
 		locale: text("locale").notNull().default("en"),
 		canonicalUrl: text("canonical_url").notNull(),
-		sourceProvider: text("source_provider").notNull(),
-		sourceAuthMode: text("source_auth_mode").notNull().default("public"),
-		githubConnection: text("github_connection"),
+		sourceProvider: text("source_provider")
+			.$type<NonNullable<(typeof d1DocsSites.$inferSelect)["sourceProvider"]>>()
+			.notNull(),
+		sourceAuthMode: text("source_auth_mode")
+			.$type<NonNullable<(typeof d1DocsSites.$inferSelect)["sourceAuthMode"]>>()
+			.notNull()
+			.default("public"),
+		githubConnection:
+			text("github_connection").$type<
+				NonNullable<(typeof d1DocsSites.$inferSelect)["githubConnection"]>
+			>(),
 		repositoryUrl: text("repository_url"),
 		artifactsRepository: text("artifacts_repository"),
 		branch: text("branch").notNull().default("main"),
 		contentRoot: text("content_root").notNull().default("docs"),
-		accessMode: text("access_mode").notNull().default("public"),
-		status: text("status").notNull().default("active"),
+		accessMode: text("access_mode")
+			.$type<NonNullable<(typeof d1DocsSites.$inferSelect)["accessMode"]>>()
+			.notNull()
+			.default("public"),
+		status: text("status")
+			.$type<NonNullable<(typeof d1DocsSites.$inferSelect)["status"]>>()
+			.notNull()
+			.default("active"),
 		activeBuildId: text("active_build_id"),
 		latestBuildId: text("latest_build_id"),
 		createdAt: text("created_at")

@@ -1,7 +1,4 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { docsBuilds } from "../../schema/docs-sites";
-import { organizations } from "../../schema/organizations";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
@@ -17,6 +14,7 @@ import {
 	getRuntimeDocsSiteBySlug,
 	upsertDocsSite,
 } from "./sites";
+import { docsBuilds, organizations } from "../../schema-pg/core";
 
 const ACTOR = {
 	type: "external_agent",
@@ -35,7 +33,7 @@ async function setup(
 	onTestFinished(store.close);
 	const { db } = store;
 	engine = store.engine;
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: "org-docs",
 		name: "Docs Org",
 		slug: "docs-org",
@@ -62,7 +60,7 @@ async function setup(
 
 it("binds a docs domain's site slug to the owning identity-provider tenant", async () => {
 	const { db, site } = await setup();
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: "org-other",
 		name: "Other Org",
 		slug: "other-org",
@@ -123,7 +121,7 @@ it("preserves the winning activation without recording a release for the loser",
 				["build-competing", SITE_ID],
 			);
 	});
-	await db.insert(coreTable(db, docsBuilds)).values(
+	await db.insert(docsBuilds).values(
 		["build-target", "build-competing"].map((id) => ({
 			id,
 			siteId: site.id,
