@@ -166,10 +166,16 @@ export function externalAgentProfileSlot(
 	if (repaired) return repaired[0];
 	const first = matching[0];
 	if (first) {
-		if (matching.some(([, p]) => !sameProfileIdentity(first[1], p)))
+		if (matching.some(([, p]) => !sameProfileIdentity(first[1], p))) {
+			// A harness without its own key family (Tedi) has no repair path, and
+			// its earlier sessions are pruned when idle: use the workspace's own
+			// enrollment.
+			if (harness && !family && matching.some(([name]) => name === workspace))
+				return workspace;
 			throw new Error(
 				`Conflicting external-agent enrollments in "${workspace}": ${matching.map(([name]) => name).join(", ")}. Use agent repair with the organization, harness and explicit scopes. Existing sessions were preserved.`,
 			);
+		}
 		return first[0];
 	}
 	const slot =

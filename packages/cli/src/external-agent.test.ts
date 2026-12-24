@@ -574,6 +574,23 @@ describe("one profile shared by parallel harness sessions", () => {
 		);
 	});
 
+	test("a Tedi lane without earlier sessions uses the workspace enrollment", () => {
+		useConfigDir("tedi:new-run");
+		writeExternalAgentProfile("connect@machine", {
+			...profile,
+			key: "opencode-machine",
+			sessions: {},
+		});
+		writeExternalAgentProfile("connect", {
+			...profile,
+			key: "codex-workstation",
+			sessions: {},
+		});
+		expect(externalAgentStatus("connect", ORG, "tedi")).toMatchObject({
+			key: "codex-workstation",
+		});
+	});
+
 	test("aborts the pending exchange during a 503 backoff", async () => {
 		useConfigDir();
 		const phases = newExchangePhases();
