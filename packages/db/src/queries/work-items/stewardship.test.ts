@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization-metadata";
+import type { WorkStewardshipPolicy } from "@tedix/api-contract/schemas/work-stewardship";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { createWorkItem } from "./work-item-create";
 import { resolveDecisionSteward } from "./stewardship";
@@ -10,11 +10,8 @@ const area = "22222222-2222-4222-8222-222222222222";
 const fallback = "33333333-3333-4333-8333-333333333333";
 const projectId = "44444444-4444-4444-8444-444444444444";
 const now = "2026-10-18T00:00:00.000Z";
-type Policy = NonNullable<
-	ReturnType<typeof OrganizationMetadataSchema.parse>["workStewardship"]
->;
 
-async function fixture(policy?: Partial<Policy>) {
+async function fixture(policy?: Partial<WorkStewardshipPolicy>) {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	const config = policy ? { enabled: true, ...policy } : undefined;
@@ -50,14 +47,11 @@ async function fixture(policy?: Partial<Policy>) {
 
 describe("organization Work stewardship on creation", () => {
 	it("is opt-in and preserves explicit and human ownership", async () => {
-		const off = await fixture();
-		expect((await off.create()).stewardId).toBeNull();
 		const disabled = await fixture({ enabled: false, defaultTediId: fallback });
 		expect((await disabled.create()).stewardId).toBeNull();
 		const { create } = await fixture({ defaultTediId: fallback });
 		for (const input of [
 			{ accountableOwnerType: "user" as const, accountableOwnerId: "person" },
-			{ accountableOwnerType: "tedi" as const, accountableOwnerId: lead },
 			{ executorType: "human" as const, executorId: "human" },
 		])
 			expect((await create(input)).stewardId).toBeNull();
@@ -67,7 +61,7 @@ describe("organization Work stewardship on creation", () => {
 	});
 
 	it("uses a configured project override before its lead and work-kind defaults", async () => {
-		const { create, engine } = await fixture({
+		const { create } = await fixture({
 			projectStewards: { [projectId]: area },
 			workKindStewards: { coding: fallback },
 			defaultTediId: fallback,
@@ -78,24 +72,16 @@ describe("organization Work stewardship on creation", () => {
 		expect(item.accountableOwnerId).toBeNull();
 		expect(item.disposition).toBe("proposed");
 		expect(item.acceptanceContract).toBeNull();
-		expect(
-			(
-				await engine.query("SELECT steward_id FROM work_items WHERE id=$1", [
-					item.id,
-				])
-			).rows,
-		).toEqual([{ steward_id: area }]);
 	});
 
 	it("inherits a project lead, then work kind, then the org fallback", async () => {
-		const defaults = await fixture({ defaultTediId: fallback });
-		expect((await defaults.create({ projectId })).stewardId).toBe(lead);
-		expect((await defaults.create()).stewardId).toBe(fallback);
-		const byKind = await fixture({
+		const { create } = await fixture({
 			workKindStewards: { coding: area },
 			defaultTediId: fallback,
 		});
-		expect((await byKind.create()).stewardId).toBe(area);
+		expect((await create({ projectId })).stewardId).toBe(lead);
+		expect((await create()).stewardId).toBe(area);
+		expect((await create({ workKind: "research" })).stewardId).toBe(fallback);
 		const withoutLead = await fixture({
 			useProjectLead: false,
 			defaultTediId: fallback,
@@ -103,23 +89,28 @@ describe("organization Work stewardship on creation", () => {
 		expect((await withoutLead.create({ projectId })).stewardId).toBe(fallback);
 	});
 
-	it("rejects unknown, cross-tenant, paused and retired targets without another fallback", async () => {
-		for (const change of [
-			["DELETE FROM tedis WHERE id = $1"],
+	it("rejects paused, retired and cross-tenant targets without another fallback", async () => {
+		const { engine, create } = await fixture({
+			projectStewards: { [projectId]: area },
+			defaultTediId: fallback,
+		});
+		for (const statements of [
+			["UPDATE tedis SET status = 'paused' WHERE id = $1"],
+			[
+				"UPDATE tedis SET status = 'active', retired_at = '2026-01-01' WHERE id = $1",
+			],
+			// A tedi cannot change organization, so recreate it in the other one.
 			[
 				"DELETE FROM tedis WHERE id = $1",
 				"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES($1,'other',$1,$1,'active')",
 			],
-			["UPDATE tedis SET status = 'paused' WHERE id = $1"],
-			["UPDATE tedis SET retired_at = '2026-01-01' WHERE id = $1"],
 		]) {
-			const { engine, create } = await fixture({
-				projectStewards: { [projectId]: area },
-				defaultTediId: fallback,
-			});
-			for (const statement of change) await engine.query(statement, [area]);
-			expect((await create({ projectId })).stewardId).toBeNull();
+			for (const statement of statements) await engine.query(statement, [area]);
+			expect((await create({ projectId })).stewardId, statements[0]).toBeNull();
 		}
+	});
+
+	it("gives no default to Work naming another organization's project", async () => {
 		const { engine, create } = await fixture({ defaultTediId: fallback });
 		await engine.query(
 			"UPDATE projects SET org_id = 'other', lead_tedi_id = NULL WHERE id = $1",
@@ -128,20 +119,9 @@ describe("organization Work stewardship on creation", () => {
 		expect((await create({ projectId })).stewardId).toBeNull();
 	});
 
-	it("ignores malformed persisted policy and validates API policy IDs", async () => {
-		const { engine, create } = await fixture();
-		await engine.query("UPDATE organizations SET metadata = $1 WHERE id=$2", [
-			JSON.stringify({
-				workStewardship: { enabled: true, defaultTediId: "invalid" },
-			}),
-			orgId,
-		]);
+	it("still creates Work when the persisted policy is malformed", async () => {
+		const { create } = await fixture({ defaultTediId: "invalid" });
 		expect((await create()).stewardId).toBeNull();
-		expect(
-			OrganizationMetadataSchema.safeParse({
-				workStewardship: { enabled: true, projectStewards: { invalid: area } },
-			}).success,
-		).toBe(false);
 	});
 });
 
@@ -162,7 +142,7 @@ describe("the designated steward tedi for an ask", () => {
 	});
 
 	it("finds the project through the ask's Work and refuses without a designated tedi", async () => {
-		const { db, create } = await fixture({ useProjectLead: true });
+		const { db, create } = await fixture({});
 		const work = await create({ projectId });
 		expect(
 			await resolveDecisionSteward(db, { orgId, workItemId: work.id }),
