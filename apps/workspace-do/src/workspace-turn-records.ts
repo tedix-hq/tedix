@@ -72,7 +72,7 @@ export function createWorkspaceTurnRecords(host: WorkspaceTurnRecordsHost) {
 					type: "step.finished",
 					turnId,
 					stepId: String(data.toolCallId),
-					status: data.ok ? "ok" : "error",
+					status: data.unknown ? "unknown" : data.ok ? "ok" : "error",
 					durationMs: Number(data.durationMs ?? 0),
 					...(data.error ? stepFailure(String(data.error)) : {}),
 					...(typeof data.result === "string"

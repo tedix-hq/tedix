@@ -1,19 +1,25 @@
 import { withWorkspaceCoreStore } from "./core-store";
-import type { WorkspaceEnv, WorkspaceScope } from "./env";
+import {
+	usesWorkspacePiPilot,
+	type WorkspaceEnv,
+	type WorkspaceScope,
+} from "./env";
 import {
 	ENDED_CODE_RUN_ERROR,
 	type InvokeBinding,
 	type WorkspaceCodeRun,
 } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
+import type { createBindingJournal } from "./workspace-binding-journal";
 
 export interface WorkspaceSandboxCallHost {
 	readonly env: WorkspaceEnv;
 	readonly ctx: DurableObjectState;
 	bindScope(scope: WorkspaceScope): void;
 	turn(turnId: string): TurnRow | undefined;
-	readonly codeRuns: ReadonlyMap<string, Pick<WorkspaceCodeRun, "id">>;
+	readonly codeRuns: ReadonlyMap<string, WorkspaceCodeRun>;
 	invokeBinding: InvokeBinding;
+	journal: ReturnType<typeof createBindingJournal>;
 }
 
 export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
@@ -26,6 +32,7 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 		input: {
 			turnId: string;
 			runId: string;
+			callKey?: string;
 			binding: string;
 			method: string;
 			args: unknown[];
@@ -36,24 +43,48 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 			const turn = host.turn(input.turnId);
 			if (!turn || turn.status !== "running")
 				return { ok: false, error: "This turn is no longer running" };
-			if (host.codeRuns.get(input.turnId)?.id !== input.runId)
+			const run = host.codeRuns.get(input.turnId);
+			if (!run || run.id !== input.runId)
 				return { ok: false, error: ENDED_CODE_RUN_ERROR };
-			return host.invokeBinding(
-				scope,
-				{
-					turnId: input.turnId,
-					runId: input.runId,
-					conversationId: turn.conversation_id,
-					actor: {
-						id: turn.tedi_id ?? turn.actor_id,
-						kind: turn.tedi_id ? "tedi" : turn.actor_kind,
+			const send = () =>
+				host.invokeBinding(
+					scope,
+					{
+						turnId: input.turnId,
+						runId: input.runId,
+						callKey: input.callKey,
+						conversationId: turn.conversation_id,
+						actor: {
+							id: turn.tedi_id ?? turn.actor_id,
+							kind: turn.tedi_id ? "tedi" : turn.actor_kind,
+						},
+						tediId: turn.tedi_id,
 					},
-					tediId: turn.tedi_id,
+					input.binding,
+					input.method,
+					input.args,
+				);
+			if (!input.callKey) {
+				if (usesWorkspacePiPilot(host.env, scope))
+					return {
+						ok: false,
+						error: "Missing script call identity; nothing was sent.",
+					};
+				return send();
+			}
+			const reply = await host.journal.dispatch(
+				{
+					...input,
+					callKey: input.callKey,
+					conversationId: turn.conversation_id,
 				},
-				input.binding,
-				input.method,
-				input.args,
+				() =>
+					host.codeRuns.get(input.turnId)?.id === input.runId &&
+					host.turn(input.turnId)?.status === "running",
+				send,
 			);
+			if (!reply.ok && reply.unknown) run.unknown = true;
+			return reply;
 		});
 	};
 }

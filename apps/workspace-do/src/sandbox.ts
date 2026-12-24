@@ -58,14 +58,17 @@ function failure(error) {
 // An RPC stub's own fetch is HTTP, so web.fetch travels as fetchPage.
 const RPC_NAMES = Object.assign(Object.create(null), { fetch: "fetchPage" });
 // Each env binding answers { ok, value | error }; the model's code gets a value or a throw.
-function unwrap(env) {
+function unwrap(env, indexedCalls) {
 	const out = {};
+	let sequence = 0;
 	for (const [name, stub] of Object.entries(env)) {
 		out[name] = new Proxy({}, {
 			get(_target, method) {
 				if (typeof method !== "string") return undefined;
 				return async (...args) => {
-					const outcome = await stub[RPC_NAMES[method] ?? method](...args);
+					// Allocate before crossing RPC, including for concurrent calls.
+					const params = indexedCalls ? [{ sequence: ++sequence, args }] : args;
+					const outcome = await stub[RPC_NAMES[method] ?? method](...params);
 					if (outcome && outcome.ok === true) return outcome.value;
 					throw new Error((outcome && outcome.error) || (name + "." + method + " failed"));
 				};
@@ -76,7 +79,7 @@ function unwrap(env) {
 }
 export default class extends WorkerEntrypoint {
 	// Binding stubs arrive as the RPC argument: a loader manifest env cannot carry them.
-	async run(env, timeoutMs, timeoutError) {
+	async run(env, timeoutMs, timeoutError, indexedCalls) {
 		const logs = [];
 		const capture = (...args) => { if (logs.length < MAX_LOGS) logs.push(args.map(show).join(" ")); };
 		for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = capture;
@@ -92,7 +95,7 @@ export default class extends WorkerEntrypoint {
 					try {
 						const { default: main } = await import("./agent.js");
 						if (typeof main !== "function") throw new Error("Module must export default async (env) => …");
-						const result = await main(unwrap(env ?? {}));
+						const result = await main(unwrap(env ?? {}, indexedCalls));
 						return { ok: true, result: result === undefined ? undefined : JSON.parse(JSON.stringify(result)), logs };
 					} catch (error) {
 						return { ok: false, logs, error: failure(error) };
@@ -111,6 +114,7 @@ interface SandboxEntrypoint {
 		env: Record<string, unknown>,
 		timeoutMs: number,
 		timeoutError: string,
+		indexedCalls: boolean,
 	): Promise<Omit<SandboxRunResult, "durationMs">>;
 }
 
@@ -145,6 +149,7 @@ export async function runLoadedSandbox(
 			input.env,
 			timeoutMs,
 			sandboxTimeoutError(timeoutMs),
+			input.indexedCalls === true,
 		);
 		using pendingHandle = disposable(pending);
 		const outcome = await pending;

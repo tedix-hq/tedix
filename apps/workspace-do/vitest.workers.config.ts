@@ -61,6 +61,10 @@ export default defineConfig({
 							),
 					),
 					TEDI_MEMORY_OWNER_PILOT: "fictional-tedi-memory",
+					WORKSPACE_PI_DURABLE_PILOT: JSON.stringify([
+						"org_test",
+						"pilot-scripts",
+					]),
 					WORKSPACE_CONVERSATION_PILOT: JSON.stringify([
 						"org_test",
 						"11111111-1111-4111-8111-111111111111",

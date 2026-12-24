@@ -356,7 +356,7 @@ export type WorkspaceChatLedgerEvent =
 			turnId: string;
 			stepId: string;
 			tool?: string;
-			status: "ok" | "error";
+			status: "ok" | "error" | "unknown";
 			summary?: string;
 			durationMs: number;
 			/** What went wrong in plain words. */

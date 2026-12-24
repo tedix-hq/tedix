@@ -8,6 +8,9 @@
 /** A rejection before the operation could change anything. */
 export class CallNotApplied extends Error {}
 
+export const unknownActionResult =
+	"This action may have happened. Check the affected file or service’s activity history before trying again. Do not retry automatically.";
+
 /** Half of a two-part character such as an emoji: an unpaired UTF-16 surrogate. */
 const HALF_CHARACTER =
 	/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;

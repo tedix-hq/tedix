@@ -33,6 +33,7 @@ export const ENDED_CODE_RUN_ERROR =
 export interface BindingTurn {
 	turnId: string;
 	runId?: string;
+	callKey?: string;
 	conversationId: string;
 	actor: { id: string; kind: ActorKind };
 	tediId?: string | null;
@@ -40,6 +41,7 @@ export interface BindingTurn {
 
 export interface WorkspaceCodeRun {
 	id: string;
+	unknown?: boolean;
 	supportsImages: boolean;
 	files: Array<() => Promise<string>>;
 	imageAttachments: WorkspaceImageAttachment[];
@@ -56,4 +58,6 @@ export type InvokeBinding = (
 	decided?: boolean,
 	fileActionExpected?: WorkspaceFileState,
 	replayStepId?: string,
-) => Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
+) => Promise<
+	{ ok: true; value: unknown } | { ok: false; error: string; unknown?: true }
+>;

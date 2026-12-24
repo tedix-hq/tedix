@@ -510,12 +510,13 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								sandbox: host.sandbox,
 								model: investigationModel ?? modelFor(plan),
 								codeRuns: {
-									env: (runId) =>
+									env: (runId, operationId) =>
 										loopbackEnv(host.ctx.exports.WorkspaceBindingLoopback, {
 											objectName: tenantStoreName(scope),
 											scope,
 											turnId,
 											runId,
+											operationId,
 										}),
 									start: (runId, supportsImages) =>
 										host.startCodeRun(scope, turnId, runId, supportsImages),

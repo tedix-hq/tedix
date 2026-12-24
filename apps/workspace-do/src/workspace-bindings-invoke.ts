@@ -73,7 +73,7 @@ export function createWorkspaceBindingInvoker(
 		const fn = target[method];
 		if (typeof fn !== "function")
 			return { ok: false, error: `${binding}.${method} is not a method` };
-		const stepId = replayStepId ?? crypto.randomUUID();
+		const stepId = replayStepId ?? turn.callKey ?? crypto.randomUUID();
 		const appEffect =
 			binding === "apps" && method === "run"
 				? appOperationEffect(target, args[0])
@@ -133,6 +133,8 @@ export function createWorkspaceBindingInvoker(
 							),
 						);
 			}
+			if (turn.callKey && host.codeRuns.get(turn.turnId)?.id !== turn.runId)
+				throw new Error("The script ended before this binding returned.");
 			const summary = stepSummary(binding, method, args[0], value);
 			host.events.append(turn.conversationId, {
 				type: "step.finished",

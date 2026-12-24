@@ -1,5 +1,6 @@
 import type { ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SandboxRunResult } from "./runtime";
+import { unknownActionResult } from "./call-failure";
 
 export const MAX_TOOL_RESULT_CHARS = 32 * 1024;
 /** The most characters of a step's code or result that go to the chat. */
@@ -13,12 +14,14 @@ export function stepDetail(text: string): string {
 
 export function renderRun(result: SandboxRunResult): string {
 	const parts: string[] = [];
+	if (result.unknown)
+		parts.push(`Action result unknown. ${unknownActionResult}`);
 	if (result.logs.length) parts.push(`console:\n${result.logs.join("\n")}`);
 	if (result.ok) {
 		parts.push(
 			`return value:\n${result.result === undefined ? "(undefined)" : JSON.stringify(result.result, null, 1)}`,
 		);
-	} else {
+	} else if (!result.unknown) {
 		parts.push(`error: ${result.error ?? "unknown"}`);
 	}
 	const text = parts.join("\n\n");

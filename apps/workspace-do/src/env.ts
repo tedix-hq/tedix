@@ -11,6 +11,8 @@ export type WorkspaceEnv = Cloudflare.Env &
 		LOCAL_WORKSPACE_SEED_TOKEN?: string;
 		/** JSON pair [organizationId, workspaceId] selected for the conversation pilot. */
 		WORKSPACE_CONVERSATION_PILOT?: string;
+		/** Exact JSON pair [organizationId, workspaceId]; unset outside the Pi pilot. */
+		WORKSPACE_PI_DURABLE_PILOT?: string;
 		/** JSON pair [organizationId, workspaceId] selected for the feed owner-store pilot. */
 		WORKSPACE_FEED_PILOT?: string;
 		/** JSON pair [organizationId, workspaceId] selected for the calendar owner-store pilot. */
@@ -26,6 +28,16 @@ export type ActorKind = "user" | "tedi" | "external_agent" | "service";
 export interface WorkspaceScope {
 	organizationId: string;
 	workspaceId: string;
+}
+
+export function usesWorkspacePiPilot(
+	env: WorkspaceEnv,
+	scope: WorkspaceScope,
+): boolean {
+	return (
+		env.WORKSPACE_PI_DURABLE_PILOT ===
+		JSON.stringify([scope.organizationId, scope.workspaceId])
+	);
 }
 
 export interface TurnRequest {

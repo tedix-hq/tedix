@@ -8,7 +8,7 @@ import { STAGED_SCHEMA } from "./staged-change-schema";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 7;
+export const WORKSPACE_SCHEMA_VERSION = 8;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -42,6 +42,18 @@ CREATE TABLE IF NOT EXISTS turns (
 	first_seq INTEGER
 );
 CREATE INDEX IF NOT EXISTS turns_conversation ON turns(conversation_id);
+CREATE TABLE IF NOT EXISTS binding_calls (
+	turn_id TEXT NOT NULL REFERENCES turns(turn_id) ON DELETE CASCADE,
+	call_key TEXT NOT NULL,
+	run_id TEXT NOT NULL,
+	conversation_id TEXT NOT NULL,
+	tool TEXT NOT NULL,
+	args_hash TEXT NOT NULL,
+	status TEXT NOT NULL,
+	result TEXT,
+	PRIMARY KEY(turn_id, call_key)
+);
+CREATE INDEX IF NOT EXISTS binding_calls_pending ON binding_calls(run_id) WHERE status = 'claimed';
 CREATE TABLE IF NOT EXISTS approvals (
 	approval_id TEXT PRIMARY KEY,
 	turn_id TEXT NOT NULL,

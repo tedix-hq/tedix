@@ -71,12 +71,13 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 				sandbox: this.#sandbox,
 				model: await this.modelFor(plan),
 				codeRuns: {
-					env: (runId) =>
+					env: (runId, operationId) =>
 						loopbackEnv(this.ctx.exports.WorkspaceBindingLoopback, {
 							objectName,
 							scope: plan.scope,
 							turnId: plan.turnId,
 							runId,
+							operationId,
 						}),
 					start: (runId, supportsImages) =>
 						parent.startCodeRun(plan.scope, plan.turnId, runId, supportsImages),

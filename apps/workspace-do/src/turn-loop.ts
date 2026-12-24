@@ -35,7 +35,7 @@ const MAX_STEPS = 24;
 export interface TurnPorts {
 	model: ModelPort;
 	prepareMessages?(messages: Message[]): Promise<Message[]>;
-	runCode(code: string): Promise<CodeResult>;
+	runCode(code: string, operationId: string): Promise<CodeResult>;
 	emit(event: Omit<WorkspaceEventInput, "turnId">): void | Promise<void>;
 	/** Summarise `messages` into a compaction summary (model call). */
 	summarize(
@@ -390,7 +390,7 @@ export async function runTurn(
 			finalText = text.trim() ? text : streamedText;
 			break;
 		}
-		for (const call of calls) {
+		for (const [index, call] of calls.entries()) {
 			if (ports.signal?.aborted) {
 				await keep(
 					toolResult(call, "Not run: the turn was stopped.", true, now()),
@@ -468,7 +468,7 @@ export async function runTurn(
 			// A run that throws instead of answering fails this call only; the
 			// model reads why and the turn goes on.
 			const run = await ports
-				.runCode(code)
+				.runCode(code, `${steps}:${index}`)
 				.catch((error: unknown): CodeResult => ({
 					ok: false,
 					logs: [],
@@ -486,6 +486,7 @@ export async function runTurn(
 					step: steps,
 					toolCallId: call.id,
 					ok: run.ok,
+					...(run.unknown ? { unknown: true } : {}),
 					durationMs: now() - started,
 					...(run.error ? { error: run.error } : {}),
 					result: stepDetail(rendered),
@@ -494,7 +495,7 @@ export async function runTurn(
 			const result: WorkspaceToolResultMessage = toolResult(
 				call,
 				rendered,
-				!run.ok,
+				!run.ok && !run.unknown,
 				now(),
 			);
 			if (run.imageAttachments?.length)

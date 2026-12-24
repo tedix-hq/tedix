@@ -1,5 +1,6 @@
 import { createWorkspaceApprovals } from "./workspace-approvals";
 import { createWorkspaceBindings } from "./workspace-bindings";
+import { createBindingJournal } from "./workspace-binding-journal";
 import { createWorkspaceStagedCalls } from "./workspace-staged-calls";
 
 type ToolDependencies = Omit<
@@ -18,6 +19,7 @@ type ToolDependencies = Omit<
 	Pick<Parameters<typeof createWorkspaceStagedCalls>[0], "tenantDataPort">;
 
 export function createWorkspaceToolServices(deps: ToolDependencies) {
+	const journal = createBindingJournal(deps);
 	const approvals = createWorkspaceApprovals({
 		...deps,
 		expireStaged: (...args) => stagedCalls.expireStaged(...args),
@@ -26,6 +28,7 @@ export function createWorkspaceToolServices(deps: ToolDependencies) {
 	});
 	const stagedCalls = createWorkspaceStagedCalls({
 		...deps,
+		journal,
 		invokeBinding: (...args) => bindingCalls.invokeBinding(...args),
 		bindings: (...args) => bindingCalls.bindings(...args),
 	});
@@ -34,5 +37,5 @@ export function createWorkspaceToolServices(deps: ToolDependencies) {
 		stagedCalls,
 		approvals,
 	});
-	return { approvals, stagedCalls, bindingCalls };
+	return { approvals, stagedCalls, bindingCalls, journal };
 }

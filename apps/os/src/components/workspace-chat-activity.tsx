@@ -152,7 +152,9 @@ export function Activity({
 			<CollapsibleTrigger className="workspace-chat-activity-summary">
 				<span className="truncate">{summary}</span>
 				<CaretRight aria-hidden className="workspace-chat-caret" />
-				{failed ? (
+				{steps.some((step) => step.status === "unknown") ? (
+					<Badge variant="warning">Result unknown</Badge>
+				) : failed ? (
 					<Badge variant="secondary">Failed</Badge>
 				) : approval ? (
 					<Badge variant={approvalBadge(approval)}>
@@ -202,7 +204,9 @@ export function Activity({
 										{approvalLabel}
 									</Badge>
 								) : null}
-								{!approvalLabel && step.status === "ok" && step.summary ? (
+								{!approvalLabel &&
+								(step.status === "ok" || step.status === "unknown") &&
+								step.summary ? (
 									<Text as="span" role="caption" tone="secondary">
 										{step.summary}
 									</Text>

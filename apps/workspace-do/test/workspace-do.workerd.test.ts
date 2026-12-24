@@ -4464,6 +4464,96 @@ test("with a tedi answering in the person's own workspace, the board covers ever
 	]);
 });
 
+test("parallel binding calls and repeated scripts have distinct reproducible call keys", async () => {
+	const own = { ...scope, workspaceId: "pilot-scripts" };
+	await seedWorkspaceRows([own]);
+	const ws = workspace(own);
+	const code =
+		"export default async env => Promise.all([env.outputs.list(), env.outputs.list()])";
+	const turn = await runFinishedTurn(
+		ws,
+		own,
+		"Check twice.",
+		[{ code }, { code }, { text: "Done." }],
+		{ isolate: true },
+	);
+	const events = await conversationEvents(ws, own, turn.conversationId);
+	const keys = ofType(events, "step.started")
+		.filter((event) => event.tool === "outputs.list")
+		.map((event) => event.stepId);
+	expect(keys.sort()).toEqual(
+		["1:0", "2:0"].flatMap((operation) =>
+			[1, 2].map((sequence) =>
+				JSON.stringify([turn.turnId, operation, sequence]),
+			),
+		),
+	);
+});
+
+test("a script replay reuses the saved result, refuses changed arguments and never resends an uncertain call", async () => {
+	const own = { ...scope, workspaceId: "pilot-scripts" };
+	await seedWorkspaceRows([own]);
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	const turnId = crypto.randomUUID();
+	const conversationId = crypto.randomUUID();
+	await runInDurableObject(ws, async (object, { storage }) => {
+		const instance = object as WorkspaceDO;
+		storage.sql.exec(
+			"INSERT INTO conversations(id, created_at, updated_at) VALUES (?, 'now', 'now')",
+			conversationId,
+		);
+		storage.sql.exec(
+			"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind) VALUES (?, ?, 'now', 'running', 'u1', 'user')",
+			turnId,
+			conversationId,
+		);
+		const call = {
+			turnId,
+			callKey: "op:1",
+			binding: "chat",
+			method: "remind",
+			args: [{ text: "Review the result.", delayMinutes: 2 }],
+		};
+		instance.startCodeRun(own, turnId, "original", false);
+		const first = await instance.callBinding(own, {
+			...call,
+			runId: "original",
+		});
+		expect(first).toMatchObject({ ok: true });
+		await instance.endCodeRun(own, turnId, "original");
+		instance.startCodeRun(own, turnId, "replay", false);
+		const repeated = { ...call, runId: "replay" };
+		expect(await instance.callBinding(own, repeated)).toEqual(first);
+		expect(
+			await instance.callBinding(own, { ...repeated, args: ["different"] }),
+		).toMatchObject({
+			ok: false,
+			error: expect.stringContaining("changed during replay"),
+		});
+		// Preserve the exact identity the sender claimed, but lose its return.
+		storage.sql.exec(
+			"UPDATE binding_calls SET status = 'claimed', result = NULL, run_id = 'replay' WHERE turn_id = ?",
+			turnId,
+		);
+		await instance.endCodeRun(own, turnId, "replay");
+		instance.startCodeRun(own, turnId, "after-timeout", false);
+		expect(
+			await instance.callBinding(own, { ...call, runId: "after-timeout" }),
+		).toMatchObject({
+			ok: false,
+			error: expect.stringContaining("Do not retry automatically"),
+		});
+		const events = instance.readEvents(own, { conversationId });
+		expect(ofType(events, "step.started")).toHaveLength(1);
+		expect(ofType(events, "step.finished").at(-1)).toMatchObject({
+			stepId: call.callKey,
+			status: "unknown",
+		});
+	});
+});
+
 test.each([
 	["model setup", "Facet model request was not propagated"],
 	["model stream", "The model did not receive the expected PNG"],

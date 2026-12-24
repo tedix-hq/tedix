@@ -28,7 +28,7 @@ export type ChatStep = {
 	input?: unknown;
 	startedAt: string;
 	finishedAt: string | null;
-	status: "running" | "ok" | "error";
+	status: "running" | "ok" | "error" | "unknown";
 	summary?: string;
 	durationMs?: number;
 	/** What went wrong in plain words. */

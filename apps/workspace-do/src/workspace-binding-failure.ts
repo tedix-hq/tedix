@@ -50,11 +50,12 @@ export async function handleBindingFailure(
 	// A binding can throw after the service committed the write. Preserve
 	// uncertainty for the approval instead of returning a definite failure.
 	if (
-		decided &&
+		(decided || turn.callKey) &&
 		!(error instanceof CallRefusedError) &&
 		!(error instanceof AccountReadHeld) &&
 		!(error instanceof CallNotApplied)
 	) {
+		if (turn.callKey) throw error; // The journal records the unknown step atomically.
 		host.events.append(turn.conversationId, {
 			type: "step.finished",
 			turnId: turn.turnId,

@@ -92,6 +92,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			codeTimeoutMs: this.codeTimeoutMs.bind(this),
 		});
 		this.svc.approvals.recoverInterrupted();
+		this.svc.journal.markUnknown();
 		this.svc.alarm.wake();
 	}
 
@@ -189,6 +190,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		input: {
 			turnId: string;
 			runId: string;
+			callKey?: string;
 			binding: string;
 			method: string;
 			args: unknown[];
@@ -253,7 +255,9 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		const run = this.svc.codeRuns.get(turnId);
 		if (run?.id !== runId) return;
 		this.svc.codeRuns.delete(turnId);
+		const lostReplies = this.svc.journal.markUnknown(runId);
 		return {
+			...(lostReplies || run.unknown ? { unknown: true } : {}),
 			files: await Promise.all(run.files.map((read) => read())),
 			imageAttachments: run.imageAttachments,
 		};

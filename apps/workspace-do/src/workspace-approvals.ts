@@ -23,6 +23,7 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import { createWorkspaceApprovalStore } from "./workspace-approval-store";
 import { commandFollowupOwnsApproval } from "./workspace-command-summary";
+import { unknownActionResult as unknownResult } from "./call-failure";
 
 /** Gates that run something on the sender's computer. */
 const MACHINE_RESOURCES = new Set([
@@ -83,9 +84,6 @@ interface Host {
 	invokeBinding: InvokeBinding;
 }
 
-const unknownResult =
-	"This action may have happened. Check the affected file or service’s activity history before trying again. Do not retry automatically.";
-
 export function createWorkspaceApprovals(host: Host) {
 	const approvals = createWorkspaceApprovalStore(host.store);
 
@@ -105,7 +103,11 @@ export function createWorkspaceApprovals(host: Host) {
 			applied: false,
 			unknown: true as const,
 			summary: `Approved ${approval.binding}.${approval.method}: ${unknownResult}`,
-			outcome: { ok: false as const, error: unknownResult },
+			outcome: {
+				ok: false as const,
+				unknown: true as const,
+				error: unknownResult,
+			},
 		};
 	}
 

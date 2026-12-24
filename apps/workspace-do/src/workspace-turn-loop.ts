@@ -5,7 +5,7 @@ import {
 	type WorkspaceToolResultMessage,
 	type WorkspaceUserMessage,
 } from "./attachments";
-import type { WorkspaceEnv } from "./env";
+import { usesWorkspacePiPilot, type WorkspaceEnv } from "./env";
 import type { ModelPort } from "./model";
 import type { SandboxRunResult, WorkspaceSandbox } from "./runtime";
 import {
@@ -25,13 +25,14 @@ export type LoopEvent = { type: string; data?: Record<string, unknown> };
  */
 export interface CodeRuns {
 	/** Sandbox `env` for one run: one loopback stub per binding. */
-	env(runId: string): Record<string, unknown>;
+	env(runId: string, operationId?: string): Record<string, unknown>;
 	start(runId: string, supportsImages: boolean): void | Promise<void>;
 	end(runId: string): Promise<CodeRunEffects | undefined>;
 	timeoutMs: number;
 }
 
 export interface CodeRunEffects {
+	unknown?: boolean;
 	files: string[];
 	imageAttachments: WorkspaceImageAttachment[];
 }
@@ -103,6 +104,7 @@ export async function executeTurn(
 	plan: TurnPlan,
 	host: ExecuteTurnHost,
 ): Promise<TurnResult> {
+	const indexedCalls = usesWorkspacePiPilot(host.env, plan.scope);
 	const prepareMessages = (messages: Message[]) =>
 		hydrateWorkspaceImages(
 			messages,
@@ -114,7 +116,7 @@ export async function executeTurn(
 		{
 			model: host.model,
 			prepareMessages,
-			runCode: async (code) => {
+			runCode: async (code, operationId) => {
 				const runId = crypto.randomUUID();
 				await host.codeRuns.start(runId, host.model.supportsImages === true);
 				// However the run ends, its id stops being accepted before the
@@ -125,14 +127,22 @@ export async function executeTurn(
 				try {
 					result = await host.sandbox.run({
 						code,
-						env: host.codeRuns.env(runId),
+						env: host.codeRuns.env(
+							runId,
+							indexedCalls ? operationId : undefined,
+						),
+						indexedCalls,
 						timeoutMs: host.codeRuns.timeoutMs,
 					});
 				} finally {
 					effects = await host.codeRuns.end(runId);
 				}
 				if (effects?.files.length) result.logs.push(...effects.files);
-				return { ...result, imageAttachments: effects?.imageAttachments };
+				return {
+					...result,
+					unknown: effects?.unknown,
+					imageAttachments: effects?.imageAttachments,
+				};
 			},
 			emit: host.emit,
 			save: host.save,

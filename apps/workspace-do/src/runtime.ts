@@ -18,11 +18,15 @@ export interface SandboxRunInput {
 	code: string;
 	/** Sandbox `env`: RPC stubs or plain values, keyed by binding name. */
 	env: Record<string, unknown>;
+	/** Loopback stubs expect a per-script sequence number before the method arguments. */
+	indexedCalls?: boolean;
 	timeoutMs?: number;
 }
 
 export interface SandboxRunResult {
 	ok: boolean;
+	/** A binding may have taken effect even if the script caught its error. */
+	unknown?: boolean;
 	/** JSON-serialisable return value of the module's default export. */
 	result?: unknown;
 	logs: string[];
