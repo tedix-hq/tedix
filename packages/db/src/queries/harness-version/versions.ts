@@ -2,12 +2,9 @@ import type { HarnessPromotionStatus } from "@tedix/api-contract/schemas/harness
 import type { HarnessVersion } from "@tedix/api-contract/schemas/harness-version";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type HarnessVersionRow,
-	harnessVersions,
-} from "../../schema/harness-versions";
+import { type HarnessVersionRow } from "../../schema/harness-versions";
 import { optionalJsonObject } from "./persistence-json";
+import { harnessVersions } from "../../schema-pg/core";
 
 export function serializeHarnessComponents(
 	components: Record<string, string>,
@@ -35,11 +32,15 @@ export async function demoteActiveHarnessVersions(
 	db: DbClient,
 	tediId: string,
 ): Promise<void> {
-	const table = coreTable(db, harnessVersions);
 	await db
-		.update(table)
+		.update(harnessVersions)
 		.set({ promotionStatus: "promoted" })
-		.where(and(eq(table.tediId, tediId), eq(table.promotionStatus, "active")));
+		.where(
+			and(
+				eq(harnessVersions.tediId, tediId),
+				eq(harnessVersions.promotionStatus, "active"),
+			),
+		);
 }
 
 // ============================================================================
@@ -54,12 +55,16 @@ export async function getActiveHarnessVersion(
 	db: DbClient,
 	tediId: string,
 ): Promise<HarnessVersionRow | null> {
-	const table = coreTable(db, harnessVersions);
 	const rows = await db
 		.select()
-		.from(table)
-		.where(and(eq(table.tediId, tediId), eq(table.promotionStatus, "active")))
-		.orderBy(desc(table.createdAt))
+		.from(harnessVersions)
+		.where(
+			and(
+				eq(harnessVersions.tediId, tediId),
+				eq(harnessVersions.promotionStatus, "active"),
+			),
+		)
+		.orderBy(desc(harnessVersions.createdAt))
 		.limit(1);
 	return rows[0] ?? null;
 }
@@ -68,9 +73,12 @@ export async function getHarnessVersionById(
 	db: DbClient,
 	harnessVersionId: string,
 ): Promise<HarnessVersionRow | null> {
-	const table = coreTable(db, harnessVersions);
 	const row = (
-		await db.select().from(table).where(eq(table.id, harnessVersionId)).limit(1)
+		await db
+			.select()
+			.from(harnessVersions)
+			.where(eq(harnessVersions.id, harnessVersionId))
+			.limit(1)
 	)[0];
 	return row ?? null;
 }
@@ -87,19 +95,20 @@ export async function listHarnessVersions(
 	db: DbClient,
 	options: ListHarnessVersionsOptions,
 ): Promise<HarnessVersionRow[]> {
-	const table = coreTable(db, harnessVersions);
-	const conditions = [eq(table.tediId, options.tediId)];
+	const conditions = [eq(harnessVersions.tediId, options.tediId)];
 	if (options.promotionStatus) {
-		conditions.push(eq(table.promotionStatus, options.promotionStatus));
+		conditions.push(
+			eq(harnessVersions.promotionStatus, options.promotionStatus),
+		);
 	}
 	if (options.runtimeKind) {
-		conditions.push(eq(table.runtimeKind, options.runtimeKind));
+		conditions.push(eq(harnessVersions.runtimeKind, options.runtimeKind));
 	}
 	const rows = await db
 		.select()
-		.from(table)
+		.from(harnessVersions)
 		.where(and(...conditions))
-		.orderBy(desc(table.createdAt))
+		.orderBy(desc(harnessVersions.createdAt))
 		.limit(options.limit ?? 50);
 	return rows;
 }
@@ -117,9 +126,8 @@ export async function recordHarnessVersion(
 	db: DbClient,
 	version: HarnessVersion,
 ): Promise<void> {
-	const table = coreTable(db, harnessVersions);
 	await db
-		.insert(table)
+		.insert(harnessVersions)
 		.values({
 			id: version.id,
 			tediId: version.tediId,
@@ -137,5 +145,5 @@ export async function recordHarnessVersion(
 				null,
 			createdAt: version.createdAt,
 		})
-		.onConflictDoNothing({ target: table.id });
+		.onConflictDoNothing({ target: harnessVersions.id });
 }
