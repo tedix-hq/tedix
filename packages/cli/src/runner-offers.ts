@@ -2,6 +2,7 @@ import type { ReportedProviderStatus } from "@tedix/api-contract/schemas/dispatc
 import type { RunnerModelChoice } from "@tedix/api-contract/schemas/runner-routing";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { basename, dirname } from "node:path";
+import { agentTraits } from "./agent-traits";
 import { estimateWeeklySubscriptionUse } from "./lane-attempt-pricing";
 import { assignedExecutor } from "./lane-dispatch-assignment";
 import type { failedRoute } from "./lane-dispatch-attempts";
@@ -35,7 +36,7 @@ import type {
 	BudgetSnapshot,
 	ExecutorBudgets,
 } from "./scheduler-budget";
-import { routingPolicyForOwner } from "./scheduler-pacing";
+import { allowanceForRouting, routingPolicyForOwner } from "./scheduler-pacing";
 import { routeLocalWork } from "./scheduler-placement";
 import { policyForWork } from "./runner-model-upgrades";
 import {
@@ -191,6 +192,44 @@ export class RunnerOffers {
 						: undefined,
 			},
 		);
+	}
+
+	/** The headroom and weekly pace of the subscription one model runs on. */
+	modelAllowance(
+		item: DispatchItem,
+		executor: LocalExecutor,
+		model: string | undefined,
+		policy = this.host.policy,
+	) {
+		const now = Date.now();
+		const ownerPolicy = routingPolicyForOwner(
+			policy,
+			item.accountableOwnerType === "user" ? item.accountableOwnerId : null,
+		);
+		let id: string = executor;
+		let quota = this.host.budgets[executor];
+		let headroom: number | undefined;
+		if (agentTraits(executor).hostedMultiProvider) {
+			const separator = model?.indexOf("/") ?? -1;
+			if (!model || separator < 1) return { headroom, pace: undefined };
+			id = model.slice(0, separator);
+			const name = model.slice(separator + 1);
+			const provider = this.host.availability[executor]?.t3?.providers.find(
+				(row) => row.id === id,
+			);
+			quota = provider?.quota?.(name);
+			headroom = provider?.headroom(name, now, ownerPolicy.signalMaxAgeMs);
+		}
+		const { pace } = allowanceForRouting(
+			ownerPolicy,
+			id,
+			quota,
+			now,
+			headroom,
+			executor,
+			this.host.attemptQuota.get(JSON.stringify([executor, model])),
+		);
+		return { headroom, pace };
 	}
 
 	routeBackoff(

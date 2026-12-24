@@ -6,10 +6,16 @@ import {
 import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
 import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
 import { describe, expect, it } from "bun:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DispatchItem } from "./lane-dispatch-projection";
+import type { Receipt } from "./lane-receipts";
 import {
 	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
 } from "./lane-routing";
+import { routeAdoptedSession } from "./run-adopted-route";
+import { RunnerOffers } from "./runner-offers";
 import { routeLocalWork } from "./scheduler-placement";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import {
@@ -271,6 +277,90 @@ it("migrates a hosted balance only to a unique provider", () => {
 			},
 		}),
 	).toThrow("startup credits are exhausted");
+});
+
+it("resumes a run on the weekly pace of its own subscription", () => {
+	const now = Date.now();
+	const provider = (id: string, usedPercent: number) => ({
+		id,
+		available: true,
+		headroom: () => 100 - usedPercent,
+		quota: () => ({
+			observedAt: now,
+			source: "native" as const,
+			windows: [
+				{
+					name: "Weekly",
+					usedPercent,
+					resetAt: now + 2 * 86_400_000,
+					durationMinutes: 10_080,
+				},
+			],
+		}),
+	});
+	const policy = routingPolicySchema.parse({
+		...testRoutingPolicy,
+		rules: [
+			{
+				name: "general",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{ executor: "t3", model: "codex/gpt-6.2-sol" },
+					{ executor: "t3", model: "claudeAgent/claude-opus-5-6" },
+				],
+			},
+		],
+	});
+	const offers = new RunnerOffers({
+		policy,
+		availability: {
+			t3: {
+				available: true,
+				t3: {
+					environmentId: "test",
+					capabilities: [],
+					providers: [provider("codex", 60), provider("claudeAgent", 7)],
+				},
+			},
+		},
+		budgets: {},
+		attemptQuota: new Map(),
+		ownerEnv: {},
+		deps: {
+			hasRepository: () => true,
+			machineAdmission: { sharedAccountLoad: () => new Map() },
+		},
+		options: { repo: tmpdir() },
+		directory: join(tmpdir(), `tedix-resume-pace-${now}`),
+		reviewExcludedLane: () => undefined,
+		identityApproval: () => undefined,
+		log: () => {},
+	} as unknown as ConstructorParameters<typeof RunnerOffers>[0]);
+	const item = {
+		id: "11111111-1111-4111-8111-111111111111",
+		version: 1,
+		executorType: "external_agent",
+		executorId: "t3",
+	} as DispatchItem;
+	expect(offers.route(item, "t3", policy, { stick: true })).toMatchObject({
+		model: "codex/gpt-6.2-sol",
+		pace: { usedPercent: 60 },
+	});
+	expect(
+		routeAdoptedSession(
+			offers,
+			item,
+			policy,
+			{ model: "claudeAgent/claude-opus-5-6" } as Receipt,
+			"t3",
+		),
+	).toMatchObject({
+		model: "claudeAgent/claude-opus-5-6",
+		headroom: 93,
+		pace: { usedPercent: 7 },
+	});
 });
 
 describe("local capability routing", () => {

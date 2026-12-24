@@ -16,7 +16,7 @@ import type { RunnerOffers } from "./runner-offers";
 
 /** A resumed session keeps the executor its Attempt and lease are bound to. */
 export function routeAdoptedSession(
-	offers: Pick<RunnerOffers, "route">,
+	offers: Pick<RunnerOffers, "route" | "modelAllowance">,
 	item: DispatchItem,
 	policy: RoutingPolicy,
 	adopted: Receipt,
@@ -51,6 +51,7 @@ export function routeAdoptedSession(
 				(route) => route.executor === adoptedExecutor,
 			);
 			return {
+				executor: adoptedExecutor,
 				model: match?.model,
 				effort: match?.effort,
 				permission: match?.permission,
@@ -73,11 +74,16 @@ export function routeAdoptedSession(
 	const supportsModelOptions = adoptedExecutor
 		? agentTraits(adoptedExecutor).supportsModelOptions
 		: false;
+	const model = adopted.model ?? routed.model;
 	return {
 		...routed,
+		// A fresh route can name another subscription than the resumed model's.
+		...(adoptedExecutor &&
+			(model !== routed.model || adoptedExecutor !== routed.executor) &&
+			offers.modelAllowance(item, adoptedExecutor, model, policy)),
 		rule: "restart-resume",
 		executor: adoptedExecutor!,
-		model: adopted.model ?? routed.model,
+		model,
 		...(retainedRouting &&
 			(retainsChoice || supportsModelOptions) &&
 			(supportsModelOptions
