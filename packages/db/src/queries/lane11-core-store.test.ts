@@ -23,6 +23,7 @@ import { getAggregateAppLinkTargets } from "./aggregate-app-links";
 import { getAppsWithGatingByIds } from "./app-gating";
 import { inferCatalogToolOutputSchemas } from "./tools/output-inference";
 import { organizations } from "../schema/organizations";
+import { appCatalog as pgAppCatalog, apps as pgApps } from "../schema-pg/core";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
@@ -794,102 +795,114 @@ for (const store of stores) {
 			},
 		);
 
-		it("resolves app references and inherited logos across large candidate sets", async () => {
-			const proxy = appRow("lookup-proxy", {
-				sourceAppId: "lookup-base",
-				catalogAppId: "lookup-catalog",
-			});
-			const syncEnabled = { mcpConfig: { openApiSync: { enabled: true } } };
-			await db.insert(coreTable(db, appCatalog)).values({
-				id: "lookup-catalog",
-				name: "Lookup",
-				connectorType: "MCP",
-				lastSyncedAt: "now",
-				logoUrl: "https://example.test/logo.png",
-			});
-			await db.insert(coreTable(db, apps)).values([
-				appRow("lookup-base", {
-					slug: "lookup",
-					catalogAppId: "lookup-catalog",
-					metadata: {
-						mcpConfig: { autoSync: true, openApiSync: { enabled: true } },
-					},
-				}),
-				appRow("lookup-foreign", {
-					organizationId: "other",
-					slug: "lookup",
-				}),
-				proxy,
-				appRow("lookup-sync-b", { metadata: syncEnabled }),
-				appRow("lookup-sync-a", { metadata: syncEnabled }),
-			]);
-			expect((await getAppBySlugForOrg(db, "LOOKUP", "other"))?.id).toBe(
-				"lookup-foreign",
-			);
-			expect(Number(await countAutoSyncBaseApps(db))).toBe(1);
-			expect(
-				(await listApiSyncApps(db, { source: "openapi", limit: 2 })).map(
-					(app) => app.id,
-				),
-			).toEqual(["lookup-base", "lookup-sync-a"]);
-			expect(
-				(
-					await listApiSyncApps(db, { source: "openapi", limit: 2, offset: 2 })
-				).map((app) => app.id),
-			).toEqual(["lookup-sync-b"]);
-			const table = coreTable(db, apps);
-			for (const [flag, enabled] of [
-				[1, true],
-				["1", false],
-			] as const) {
-				const metadata = JSON.stringify({
-					mcpConfig: { openApiSync: { enabled: flag } },
-				});
-				await db
-					.update(table)
-					.set({
-						metadata:
-							store === "d1" ? sql`${metadata}` : sql`${metadata}::text::jsonb`,
-					})
-					.where(eq(table.id, "lookup-base"));
-				const syncApps = await listApiSyncApps(db, { source: "openapi" });
-				expect(syncApps.some((app) => app.id === "lookup-base")).toBe(enabled);
-			}
-
-			const ids = [...missingIds, "lookup-base"];
-			expect(await listAppReferenceMetadataByIds(db, ids)).toMatchObject([
-				{ id: "lookup-base" },
-			]);
-			expect(await listPreviewSourceAppsByIds(db, ids)).toMatchObject([
-				{ id: "lookup-base", sourceOrgSlug: "example" },
-			]);
-			expect(await getAggregateAppLinkTargets(db, { ids, slugs: [] })).toEqual([
-				{ id: "lookup-base", slug: "lookup", organizationId: "org" },
-			]);
-			expect(
-				await getAppsWithGatingByIds(db, [...ids, "lookup-foreign"], "org"),
-			).toEqual([{ id: "lookup-base", gatingMetadata: null }]);
-			expect(
-				await listBaseAppsForCatalogApps(db, [...missingIds, "lookup-catalog"]),
-			).toMatchObject([{ id: "lookup-base" }]);
-			const logos = await getInheritedAppLogos(db, [
-				...missingIds.map((id) => ({
-					id,
-					logoUrl: null,
-					sourceAppId: id,
-					catalogAppId: id,
-				})),
-				{
-					id: proxy.id,
-					logoUrl: null,
+		postgresIt(
+			"resolves app references and inherited logos across large candidate sets",
+			async () => {
+				const proxy = appRow("lookup-proxy", {
 					sourceAppId: "lookup-base",
-					catalogAppId: null,
-				},
-			]);
-			expect(logos).toEqual(
-				new Map([[proxy.id, "https://example.test/logo.png"]]),
-			);
-		});
+					catalogAppId: "lookup-catalog",
+				});
+				const syncEnabled = { mcpConfig: { openApiSync: { enabled: true } } };
+				await db.insert(pgAppCatalog).values({
+					id: "lookup-catalog",
+					name: "Lookup",
+					connectorType: "MCP",
+					lastSyncedAt: "now",
+					logoUrl: "https://example.test/logo.png",
+				});
+				await db.insert(pgApps).values([
+					appRow("lookup-base", {
+						slug: "lookup",
+						catalogAppId: "lookup-catalog",
+						metadata: {
+							mcpConfig: { autoSync: true, openApiSync: { enabled: true } },
+						},
+					}),
+					appRow("lookup-foreign", {
+						organizationId: "other",
+						slug: "lookup",
+					}),
+					proxy,
+					appRow("lookup-sync-b", { metadata: syncEnabled }),
+					appRow("lookup-sync-a", { metadata: syncEnabled }),
+				]);
+				expect((await getAppBySlugForOrg(db, "LOOKUP", "other"))?.id).toBe(
+					"lookup-foreign",
+				);
+				expect(Number(await countAutoSyncBaseApps(db))).toBe(1);
+				expect(
+					(await listApiSyncApps(db, { source: "openapi", limit: 2 })).map(
+						(app) => app.id,
+					),
+				).toEqual(["lookup-base", "lookup-sync-a"]);
+				expect(
+					(
+						await listApiSyncApps(db, {
+							source: "openapi",
+							limit: 2,
+							offset: 2,
+						})
+					).map((app) => app.id),
+				).toEqual(["lookup-sync-b"]);
+				for (const [flag, enabled] of [
+					[1, true],
+					["1", false],
+				] as const) {
+					const metadata = {
+						mcpConfig: { openApiSync: { enabled: flag } },
+					};
+					await db
+						.update(pgApps)
+						.set({
+							metadata: sql`${sql.param(metadata, pgApps.metadata)}::jsonb`,
+						})
+						.where(eq(pgApps.id, "lookup-base"));
+					const syncApps = await listApiSyncApps(db, { source: "openapi" });
+					expect(syncApps.some((app) => app.id === "lookup-base")).toBe(
+						enabled,
+					);
+				}
+
+				const ids = [...missingIds, "lookup-base"];
+				expect(await listAppReferenceMetadataByIds(db, ids)).toMatchObject([
+					{ id: "lookup-base" },
+				]);
+				expect(await listPreviewSourceAppsByIds(db, ids)).toMatchObject([
+					{ id: "lookup-base", sourceOrgSlug: "example" },
+				]);
+				expect(
+					await getAggregateAppLinkTargets(db, { ids, slugs: [] }),
+				).toEqual([
+					{ id: "lookup-base", slug: "lookup", organizationId: "org" },
+				]);
+				expect(
+					await getAppsWithGatingByIds(db, [...ids, "lookup-foreign"], "org"),
+				).toEqual([{ id: "lookup-base", gatingMetadata: null }]);
+				expect(
+					await listBaseAppsForCatalogApps(db, [
+						...missingIds,
+						"lookup-catalog",
+					]),
+				).toMatchObject([{ id: "lookup-base" }]);
+				const logos = await getInheritedAppLogos(db, [
+					...missingIds.map((id) => ({
+						id,
+						logoUrl: null,
+						sourceAppId: id,
+						catalogAppId: id,
+					})),
+					{
+						id: proxy.id,
+						logoUrl: null,
+						sourceAppId: "lookup-base",
+						catalogAppId: null,
+					},
+				]);
+				expect(logos).toEqual(
+					new Map([[proxy.id, "https://example.test/logo.png"]]),
+				);
+			},
+		);
 
 		postgresIt("preserves gateway scope and restrictions", async () => {
 			const table = coreTable(db, apps);

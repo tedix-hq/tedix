@@ -41,6 +41,7 @@ import type {
 	SupportStatusSchema,
 } from "@tedix/api-contract/schemas/support";
 import type { WorkItemClass } from "@tedix/api-contract/schemas/work-item-record";
+import type { UpstreamHealthRecord } from "@tedix/api-contract/schemas/upstream-health";
 import type { z } from "zod";
 import {
 	pgSchema,
@@ -59,6 +60,7 @@ import {
 	check,
 } from "drizzle-orm/pg-core";
 import type { CatalogMcpSkillResources } from "../schema/catalog-mcp-content";
+import type { AppMetadata } from "../schema/apps";
 export const catalogSchema = pgSchema("catalog");
 export const kernelArchivePilotSchema = pgSchema("kernel_archive_pilot");
 export const archiveLakeSchema = pgSchema("archive_lake");
@@ -1036,14 +1038,26 @@ export const apps = pgTable(
 		customMcpDomain: text("custom_mcp_domain").unique(),
 		openaiChallengeToken: text("openai_challenge_token"),
 		openaiAppId: text("openai_app_id"),
-		appStoreStatus: text("app_store_status").default("draft"),
-		discoveryStatus: text("discovery_status").default("pending"),
+		appStoreStatus: text("app_store_status", {
+			enum: [
+				"draft",
+				"pending_verification",
+				"pending_review",
+				"approved",
+				"rejected",
+			],
+		}).default("draft"),
+		discoveryStatus: text("discovery_status", {
+			enum: ["pending", "discovered", "scraping", "scraped", "failed"],
+		}).default("pending"),
 		primaryDomain: text("primary_domain"),
-		visibility: text("visibility").default("private"),
+		visibility: text("visibility", {
+			enum: ["public", "private", "disabled"],
+		}).default("private"),
 		logoUrl: text("logo_url"),
-		metadata: jsonb("metadata"),
-		upstreamHealth: jsonb("upstream_health"),
-		gatingMetadata: jsonb("gating_metadata"),
+		metadata: jsonb("metadata").$type<AppMetadata>(),
+		upstreamHealth: jsonb("upstream_health").$type<UpstreamHealthRecord>(),
+		gatingMetadata: jsonb("gating_metadata").$type<Record<string, JsonValue>>(),
 		sourceAppId: text("source_app_id"),
 		catalogAppId: text("catalog_app_id"),
 		activeConfigVersionId: text("active_config_version_id"),

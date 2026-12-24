@@ -8,11 +8,10 @@
  * store both.
  */
 
-import { coreTable } from "../core-store/client";
 import { or, type SQL, sql } from "drizzle-orm";
-import { anyIds } from "../core-store/dialect";
-import type { DbClient } from "../client";
-import { apps as schemaApps } from "../schema/apps";
+import { pgTextArray } from "../core-store/dialect";
+import type { DbQueryClient } from "../query-client";
+import { apps } from "../schema-pg/core";
 
 /**
  * The identity an aggregate entry is matched against. Both keys are required
@@ -69,10 +68,9 @@ export function aggregateAppEntryMatchesSql(target: {
  * entries name by id or slug. Unknown ids/slugs are simply absent.
  */
 export async function getAggregateAppLinkTargets(
-	db: DbClient,
+	db: DbQueryClient,
 	refs: { ids: string[]; slugs: string[] },
 ): Promise<Array<{ id: string; slug: string; organizationId: string }>> {
-	const apps = coreTable(db, schemaApps);
 	const ids = [...new Set(refs.ids)];
 	const slugs = [...new Set(refs.slugs)];
 	if (!ids.length && !slugs.length) return [];
@@ -83,5 +81,10 @@ export async function getAggregateAppLinkTargets(
 			organizationId: apps.organizationId,
 		})
 		.from(apps)
-		.where(or(anyIds(db, apps.id, ids), anyIds(db, apps.slug, slugs)));
+		.where(
+			or(
+				sql`${apps.id} = ANY(${pgTextArray(ids)}::text[])`,
+				sql`${apps.slug} = ANY(${pgTextArray(slugs)}::text[])`,
+			),
+		);
 }
