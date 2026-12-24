@@ -1,4 +1,9 @@
 import {
+	graphProjectionConsumers,
+	graphProjectionOutbox,
+	organizations,
+} from "../../schema-pg/core";
+import {
 	and,
 	asc,
 	count,
@@ -13,13 +18,6 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	graphProjectionConsumers as d1GraphProjectionConsumers,
-	graphProjectionOutbox as d1GraphProjectionOutbox,
-} from "../../schema/graph-projection";
-import { coreStore, jsonRead } from "../../core-store/dialect";
-import { organizations as d1Organizations } from "../../schema/organizations";
 import { getGraphProjectionCursor } from "./lease-cursor";
 
 /**
@@ -73,9 +71,6 @@ export async function listGraphProjectionOrganizations(
 		failedSince?: string;
 	},
 ): Promise<string[]> {
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
-	const organizations = coreTable(db, d1Organizations);
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
 	const wanted = Math.max(1, Math.min(500, Math.trunc(limit)));
 	const consumers = db.$with("projection_candidates").as(
 		db
@@ -158,8 +153,6 @@ export async function listGraphProjectionOrganizations(
  * Activity/lease timestamps deliberately cannot stand in for successful work.
  */
 export async function listGraphProjectionConsumerHealth(db: DbClient) {
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
 	const pendingHead = db
 		.select({ createdAt: graphProjectionOutbox.createdAt })
 		.from(graphProjectionOutbox)
@@ -191,7 +184,6 @@ export async function getGraphProjectionBacklogStats(
 	db: DbClient,
 	organizationId: string,
 ): Promise<GraphProjectionBacklogStats> {
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
 	const cursor = await getGraphProjectionCursor(db, organizationId);
 	const [row] = await db
 		.select({
@@ -228,30 +220,25 @@ export type GraphProjectionBacklogMeasurement = {
 
 /**
  * Bounded backlog size for the given consumers: one indexed range count per
- * organization, each stopping at `cap` rows, composed into one D1 batch.
+ * organization, each stopping at `cap` rows, in one query.
  */
 export async function measureGraphProjectionBacklog(
 	db: DbClient,
 	consumers: readonly { organizationId: string; cursor: number }[],
 	cap = 10_000,
 ): Promise<GraphProjectionBacklogMeasurement> {
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
 	const limit = Math.max(1, Math.min(50_000, Math.trunc(cap)));
 	const bounded = consumers.slice(0, GRAPH_PROJECTION_DISCOVERY_PROBE_CHUNK);
 	if (bounded.length === 0) return { organizations: 0, pending: 0, capped: 0 };
-	const input = JSON.stringify(bounded);
 	const candidates = db.$with("backlog_candidates").as(
 		db
 			.select({
-				organizationId: jsonRead(db, sql`value`, ["organizationId"]).as(
-					"organization_id",
-				),
-				cursor: jsonRead(db, sql`value`, ["cursor"], "number").as("cursor"),
+				organizationId: sql<string>`candidate.org_id`.as("organization_id"),
+				cursor: sql<number>`candidate.sequence`.as("cursor"),
 			})
 			.from(
-				coreStore(db) === "postgres"
-					? sql`jsonb_array_elements(${input}::text::jsonb) AS candidates(value)`
-					: sql`json_each(${input})`,
+				sql`unnest(${sql.param(bounded.map((row) => row.organizationId))}::text[],
+					${sql.param(bounded.map((row) => row.cursor))}::bigint[]) AS candidate(org_id, sequence)`,
 			),
 	);
 	const pendingRows = db
@@ -286,7 +273,6 @@ export async function countPendingGraphProjectionEvents(
 	organizationId: string,
 	afterSequence: number,
 ): Promise<number> {
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
 	const [row] = await db
 		.select({ count: count() })
 		.from(graphProjectionOutbox)

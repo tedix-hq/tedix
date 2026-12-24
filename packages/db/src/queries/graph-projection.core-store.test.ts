@@ -202,17 +202,19 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await readGraphProjectionBatch(db, "org", 0)).toMatchObject([
 				{ eventId: "pending", poisonedAt: expect.any(String) },
 			]);
-			expect(await listGraphProjectionOrganizations(db)).toEqual(["org"]);
-			expect(
-				await measureGraphProjectionBacklog(
-					db,
-					[
-						{ organizationId: "org", cursor: 0 },
-						{ organizationId: "other", cursor: 0 },
-					],
-					1,
-				),
-			).toEqual({ organizations: 2, pending: 1, capped: 1 });
+			if (store === "postgres") {
+				expect(await listGraphProjectionOrganizations(db)).toEqual(["org"]);
+				expect(
+					await measureGraphProjectionBacklog(
+						db,
+						[
+							{ organizationId: "org", cursor: 0 },
+							{ organizationId: "other", cursor: 0 },
+						],
+						1,
+					),
+				).toEqual({ organizations: 2, pending: 1, capped: 1 });
+			}
 			expect(
 				await advanceGraphProjectionCursor(db, "org", "stale", event.sequence),
 			).toBe(false);
@@ -257,9 +259,9 @@ for (const store of ["d1", "postgres"] as const)
 				expect(
 					await commitGraphProjectionMaintenanceGdsSuccess(db, success),
 				).toBe(true);
+				await pruneAcknowledgedGraphProjectionEvents(db, { now: new Date(at) });
+				expect(await readGraphProjectionBatch(db, "org", 0)).toEqual([]);
 			}
-			await pruneAcknowledgedGraphProjectionEvents(db, { now: new Date(at) });
-			expect(await readGraphProjectionBatch(db, "org", 0)).toEqual([]);
 		});
 
 		it("rolls back both failure writes when the consumer write is rejected", async () => {

@@ -1,4 +1,8 @@
 import {
+	graphProjectionOutbox,
+	graphProjectionReadiness,
+} from "../../schema-pg/core";
+import {
 	and,
 	asc,
 	eq,
@@ -12,12 +16,9 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type GraphProjectionReadinessState,
-	type GraphProjectionRepairPhase,
-	graphProjectionOutbox as d1GraphProjectionOutbox,
-	graphProjectionReadiness as d1GraphProjectionReadiness,
+import type {
+	GraphProjectionReadinessState,
+	GraphProjectionRepairPhase,
 } from "../../schema/graph-projection";
 
 export type GraphProjectionReadState = {
@@ -42,7 +43,6 @@ export async function getGraphProjectionReadState(
 	db: DbClient,
 	organizationId: string,
 ): Promise<GraphProjectionReadState | null> {
-	const graphProjectionReadiness = coreTable(db, d1GraphProjectionReadiness);
 	const [row] = await db
 		.select({
 			state: graphProjectionReadiness.state,
@@ -92,7 +92,6 @@ export async function setGraphProjectionReadiness(
 		certified?: boolean;
 	},
 ): Promise<void> {
-	const graphProjectionReadiness = coreTable(db, d1GraphProjectionReadiness);
 	const now = new Date().toISOString();
 	await db
 		.insert(graphProjectionReadiness)
@@ -169,7 +168,6 @@ export async function listGraphProjectionCertificationOrganizations(
 	retryBefore: string,
 	limit = 5,
 ): Promise<string[]> {
-	const graphProjectionReadiness = coreTable(db, d1GraphProjectionReadiness);
 	const rows = await db
 		.select({ organizationId: graphProjectionReadiness.organizationId })
 		.from(graphProjectionReadiness)
@@ -217,8 +215,6 @@ export async function confirmGraphProjectionReadyWithoutBacklog(
 		updatedAt: string;
 	},
 ): Promise<boolean> {
-	const graphProjectionReadiness = coreTable(db, d1GraphProjectionReadiness);
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
 	const [row] = await db
 		.update(graphProjectionReadiness)
 		.set({
