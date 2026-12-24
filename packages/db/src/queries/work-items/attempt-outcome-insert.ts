@@ -65,6 +65,7 @@ export function buildAttemptOutcomeInsert(
 	const fields = sql`'routing', ${jsonRead(attempts.metadata, ["routing"], "json")},
 		'rateVersionIds', ${jsonRead(attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")},
 		'costBasis', ${jsonRead(attempts.metadata, ["runnerMetrics", "costBasis"])},
+		'costTypeSegments', ${jsonRead(attempts.metadata, ["runnerMetrics", "costTypeSegments"], "json")},
 		'usage', ${jsonRead(attempts.metadata, ["runnerMetrics", "usage"], "json")},
 		'cachedTokens', ${jsonRead(attempts.metadata, ["runnerMetrics", "cachedTokens"], "number")},
 		'reasoningTokens', ${jsonRead(attempts.metadata, ["runnerMetrics", "reasoningTokens"], "number")},

@@ -426,12 +426,20 @@ describe("attempt outcome records", () => {
 						modelId: "test-model",
 						costBasis,
 						estimatedCostUsd,
+						costTypeSegments: { cacheRead: 0, cacheWrite: estimatedCostUsd },
 						usage: { input: 8, cached: 3, output: 2, reasoning: 1 },
 					},
 				},
 			});
 		}
-		const { groups, unpriced, projects } = await usage(db);
+		const { groups, unpriced, projects, cacheBreakdown, coverage } =
+			await usage(db);
+		expect(cacheBreakdown).toEqual([
+			{ model: "test-model", runs: 1, cacheReadUsd: 0, cacheWriteUsd: 0 },
+		]);
+		expect(coverage).toEqual([
+			{ reason: "missing_model_or_provider", runs: 1 },
+		]);
 		expect(groups).toHaveLength(2);
 		expect(groups).toEqual(
 			expect.arrayContaining([
@@ -582,6 +590,7 @@ describe("attempt outcome records", () => {
 				usage: { input: 100, output: 20, cached: 10 },
 				costBasis: "metered_rate",
 				estimatedCostUsd: 0.5,
+				costTypeSegments: { cacheRead: 0.05, cacheWrite: 0.3 },
 			},
 		};
 		expect(
@@ -589,7 +598,11 @@ describe("attempt outcome records", () => {
 		).toBe(false);
 		expect(await recordRecoveredRunnerUsage(db, recovered)).toBe(true);
 		expect(await recordRecoveredRunnerUsage(db, recovered)).toBe(false);
-		expect((await usage(db)).groups).toMatchObject([
+		const recoveredReport = await usage(db);
+		expect(recoveredReport.cacheBreakdown).toEqual([
+			{ model: "test-model", runs: 1, cacheReadUsd: 0.05, cacheWriteUsd: 0.3 },
+		]);
+		expect(recoveredReport.groups).toMatchObject([
 			{
 				runs: 1,
 				costUsd: 0.5,
@@ -616,7 +629,9 @@ describe("attempt outcome records", () => {
 					costUsd,
 				],
 			);
-		expect((await usage(db)).groups).toMatchObject([
+		const receiptReport = await usage(db);
+		expect(receiptReport.cacheBreakdown).toEqual([]);
+		expect(receiptReport.groups).toMatchObject([
 			{
 				runs: 1,
 				costUsd: 0.25,
@@ -1498,6 +1513,8 @@ it("reads the same runner usage from Postgres usage facts as from the full Attem
 	const planCostUsd = expect.closeTo(0.933333, 6);
 	// What the report reads from the full metadata documents.
 	const expected = {
+		cacheBreakdown: [],
+		coverage: [{ reason: "no_subscription_allocation", runs: 1 }],
 		groups: [
 			{
 				...group,

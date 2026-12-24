@@ -58,6 +58,26 @@ export const AgentUsageSchema = z.object({
 	to: z.iso.datetime(),
 	/** Always returned; optional so a reader of an older API still validates. */
 	summary: AgentUsageSummarySchema.optional(),
+	/** Subset of metered run costs with both cache components recorded. */
+	cacheBreakdown: z
+		.array(
+			z.object({
+				model: z.string(),
+				cacheReadUsd: z.number().nonnegative(),
+				cacheWriteUsd: z.number().nonnegative(),
+				runs: z.number().int().positive(),
+			}),
+		)
+		.optional(),
+	/** Unpriced run counts across the whole window, independent of pagination. */
+	coverage: z
+		.array(
+			z.object({
+				reason: z.string(),
+				runs: z.number().int().positive(),
+			}),
+		)
+		.optional(),
 	groups: z.array(
 		AgentUsageModelSchema.extend({
 			bucket: z.string(),

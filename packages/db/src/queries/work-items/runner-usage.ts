@@ -274,6 +274,17 @@ export function buildRunnerUsageQueries(
 	const reportedCached = sql`CASE WHEN ${useRelay} THEN ${report.receiptCached}
 		ELSE coalesce(${cachedTokens}, ${report.receiptCached}) END`;
 	const runnerCost = sql`CASE WHEN NOT (${useRelay}) THEN ${runnerEstimate} END`;
+	// Recovery replaces the entire split. Never borrow components from a prior estimate.
+	const segments = sql`(CASE WHEN jsonb_typeof(${outcomes.metadata}->'recoveredRunnerMetrics') = 'object'
+		THEN ${outcomes.metadata} #> '{recoveredRunnerMetrics,costTypeSegments}'
+		ELSE ${outcomes.metadata}->'costTypeSegments' END)`;
+	const component = (key: "cacheRead" | "cacheWrite") =>
+		sql`CASE WHEN jsonb_typeof(${segments}->${key}::text) = 'number'
+			THEN (${segments}->>${key}::text)::numeric END`;
+	const read = component("cacheRead");
+	const write = component("cacheWrite");
+	const hasSplit = sql`${runnerCost} IS NOT NULL AND ${read} >= 0 AND ${write} >= 0
+		AND ${read} + ${write} <= ${runnerCost} + 0.000001`;
 	const confirmedNoTurn = sql`${noTurn} AND ${report.receiptAttemptId} IS NULL
 		AND ${runnerInput} IS NULL AND ${runnerOutput} IS NULL`;
 	const cost = sql`coalesce(${runnerCost}, ${report.receiptCostUsd},
@@ -370,6 +381,19 @@ export function buildRunnerUsageQueries(
 					WHEN ${confirmedNoTurn} THEN 'no_agent_turn' END`.as("usage_basis"),
 				unpricedReason: unpricedReason.as("usage_unpriced_reason"),
 				runs: sql<number>`count(*)`.mapWith(Number).as("usage_runs"),
+				cacheRuns: sql<number>`count(*) FILTER (WHERE ${hasSplit})`
+					.mapWith(Number)
+					.as("usage_cache_runs"),
+				cacheReadUsd: sql<
+					number | null
+				>`sum(${read}) FILTER (WHERE ${hasSplit})`
+					.mapWith(Number)
+					.as("usage_cache_read_usd"),
+				cacheWriteUsd: sql<
+					number | null
+				>`sum(${write}) FILTER (WHERE ${hasSplit})`
+					.mapWith(Number)
+					.as("usage_cache_write_usd"),
 				costUsd: sql<number | null>`sum(${cost})`
 					.mapWith(Number)
 					.as("usage_cost_usd"),
@@ -530,7 +554,32 @@ export async function readRunnerUsage(
 			row.basis,
 			row.unpricedReason,
 		]);
-	const byGroup = new Map(groups.map((group) => [key(group), group]));
+	const cache = new Map<
+		string,
+		{ model: string; runs: number; cacheReadUsd: number; cacheWriteUsd: number }
+	>();
+	const byGroup = new Map(
+		groups.map(({ cacheRuns, cacheReadUsd, cacheWriteUsd, ...group }) => {
+			if (
+				group.model &&
+				cacheRuns &&
+				cacheReadUsd !== null &&
+				cacheWriteUsd !== null
+			) {
+				const row = cache.get(group.model) ?? {
+					model: group.model,
+					runs: 0,
+					cacheReadUsd: 0,
+					cacheWriteUsd: 0,
+				};
+				row.runs += cacheRuns;
+				row.cacheReadUsd += cacheReadUsd;
+				row.cacheWriteUsd += cacheWriteUsd;
+				cache.set(group.model, row);
+			}
+			return [key(group), group] as const;
+		}),
+	);
 	const byProject = new Map(projectGroups.map((row) => [row.projectId, row]));
 	const add = (a: number | null, b: number | null) =>
 		a === null && b === null ? null : (a ?? 0) + (b ?? 0);
@@ -640,8 +689,20 @@ export async function readRunnerUsage(
 		unpriced.length > unpricedPageSize
 			? unpriced[unpricedPageSize - 1]
 			: undefined;
+	const missing = new Map<string, number>();
+	for (const group of byGroup.values()) {
+		if (group.costUsd !== null) continue;
+		const reason = group.unpricedReason ?? "pricing_details_unavailable";
+		missing.set(reason, (missing.get(reason) ?? 0) + group.runs);
+	}
 	return {
 		groups: [...byGroup.values()],
+		cacheBreakdown: [...cache.values()].sort(
+			(a, b) => b.cacheWriteUsd - a.cacheWriteUsd,
+		),
+		coverage: [...missing]
+			.map(([reason, runs]) => ({ reason, runs }))
+			.sort((a, b) => b.runs - a.runs),
 		unpriced: unpriced.slice(0, unpricedPageSize),
 		unpricedNextCursor: lastUnpriced && {
 			to: input.to,
