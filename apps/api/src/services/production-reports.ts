@@ -29,6 +29,7 @@ import {
 } from "./production-reports-core-store";
 import {
 	runLegacyGuestReminders,
+	runSessionEntriesUpgrade,
 	runTediRuntimeLegacyShapes,
 } from "./production-reports-runtime";
 import type {
@@ -85,6 +86,7 @@ const RUNNERS: Record<
 	retention_backlog: runRetentionBacklog,
 	legacy_guest_reminder_targets: runLegacyGuestReminders,
 	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
+	session_entries_upgrade: runSessionEntriesUpgrade,
 	durable_object_inventory: runDurableObjectInventory,
 	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
 	legacy_ledger_timestamps: runLedgerTimestampCensus,

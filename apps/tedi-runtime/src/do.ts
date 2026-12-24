@@ -109,6 +109,10 @@ import {
 import { DoSkillRetrievalCorpusStore } from "./skill-retrieval-corpus-store-do";
 import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
 import { logStorageResetsAtEntries } from "./storage-reset-log";
+import {
+	type SessionStoreUpgrade,
+	upgradeSessionStore,
+} from "./session-store-upgrade";
 
 export class AgentTediDO extends AgentTediDOLifecycle {
 	protected parentTurnsHost(): RuntimeParentTurnsHost {
@@ -170,6 +174,10 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
+	}
+	/** Operator RPC; see `session-store-upgrade.ts`. */
+	upgradeSessionStore(): SessionStoreUpgrade {
+		return upgradeSessionStore(this.ctx.storage);
 	}
 	private requestHost(): RuntimeRequestHost {
 		return requestHost(this);

@@ -297,8 +297,8 @@ describe("production reports", () => {
 
 	function mockRuntimeReads(healthy: object, incomplete: object) {
 		vi.spyOn(targets, "listTediRuntimeTargetsPage").mockResolvedValue([
-			{ id: "one", slug: "one" },
-			{ id: "two", slug: "two" },
+			{ id: "one", slug: "one", isolateAgentId: null },
+			{ id: "two", slug: "two", isolateAgentId: null },
 		]);
 		vi.spyOn(admin, "agentAdminFetch")
 			.mockResolvedValueOnce({

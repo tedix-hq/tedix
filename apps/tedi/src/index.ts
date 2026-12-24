@@ -37,6 +37,7 @@ import { WORKSTATION_LEASE_NOT_FOUND } from "./routes/admin/workstation/constant
 import { isWorkstationRequest } from "./routes/admin/workstation/shared";
 import { canAccessInactiveWorkstation } from "./workstation/inactive-lease-access";
 import { health } from "./routes/health";
+import { sessionStoreUpgrade } from "./routes/session-store-upgrade";
 import { workstationReaper } from "./routes/workstation-reaper";
 import { githubCredentialAuthority } from "./routes/github-credential-authority";
 import { masterKeyFingerprint } from "./routes/master-key-fingerprint";
@@ -251,6 +252,7 @@ app.route("/", health);
 // Fleet-scoped, service-binding-guarded: a reap has no tedi subdomain to
 // resolve, and resolving one would scope it to a single tenant.
 app.route("/", workstationReaper);
+app.route("/", sessionStoreUpgrade);
 app.route("/", githubCredentialAuthority);
 app.route("/", masterKeyFingerprint);
 app.route("/", workspaceAppRuntime);

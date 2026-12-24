@@ -84,9 +84,13 @@ export async function readRetentionBacklogReport(
 export async function listTediRuntimeTargetsPage(
 	db: DbQueryClient,
 	input: { afterId?: string; limit: number },
-): Promise<Array<{ id: string; slug: string }>> {
+): Promise<Array<{ id: string; slug: string; isolateAgentId: string | null }>> {
 	return db
-		.select({ id: tedis.id, slug: tedis.slug })
+		.select({
+			id: tedis.id,
+			slug: tedis.slug,
+			isolateAgentId: tedis.isolateAgentId,
+		})
 		.from(tedis)
 		.where(
 			and(

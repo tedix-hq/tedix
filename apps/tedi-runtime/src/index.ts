@@ -51,6 +51,10 @@ import { TEDI_MCP_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import { handleProtectedResource } from "@tedix/mcp-shared/well-known";
 import { getDescopeAuthServerUrl } from "@tedix/mcp-shared/well-known/oauth";
 import {
+	handleSessionStoreUpgrade,
+	SESSION_STORE_UPGRADE_PATH,
+} from "./session-store-upgrade";
+import {
 	agentStatusPayload,
 	agentWakePayload,
 	cronSyncEdgeDecision,
@@ -176,6 +180,11 @@ const worker = {
 		) {
 			return handleMasterKeyFingerprint(env);
 		}
+
+		// Fleet-scoped operator write: addresses one object by name, so it also
+		// reaches paused and inactive tedis that hostname resolution refuses.
+		if (url.pathname === SESSION_STORE_UPGRADE_PATH)
+			return handleSessionStoreUpgrade(request, env);
 
 		// `/__internal/*` is the DO's privileged control surface. Only a trusted
 		// service-binding hop (apps/api via packages/provisioning, apps/mcp) may

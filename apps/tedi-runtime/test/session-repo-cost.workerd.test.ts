@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { expect, it } from "vite-plus/test";
+import { ensureSessionEntriesTables } from "@tedix/db/session-entries-store/store";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
+import { upgradeSessionStore } from "../src/session-store-upgrade";
 
 const namespace = (env as unknown as { PI_TEST: DurableObjectNamespace })
 	.PI_TEST;
@@ -173,5 +175,36 @@ it("preserves latest-marker ties, scoped boundaries, missing boundaries and glob
 			expect(rows[0]?.content).toBe("newest");
 			expect(["tie-a", "tie-b"]).toContain(rows[1]?.content);
 		}
+	});
+});
+
+it("upgrades an older session table without changing a row, and rolls back one that would", async () => {
+	const stub = namespace.get(namespace.idFromName(crypto.randomUUID()));
+	await runInDurableObject(stub, async (_agent, state) => {
+		const sql = state.storage.sql;
+		sql.exec("DROP TABLE IF EXISTS session_entries");
+		sql.exec("DROP TABLE IF EXISTS __drizzle_migrations");
+		sql.exec(
+			"CREATE TABLE session_entries (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, parent_id TEXT, type TEXT DEFAULT 'message' NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, idempotency_key TEXT, ts INTEGER NOT NULL)",
+		);
+		sql.exec(
+			"INSERT INTO session_entries VALUES ('a','s',NULL,'message','user','hi',NULL,1),('b','s','a','message','assistant','yo','k',2)",
+		);
+		const rows = () =>
+			sql.exec("SELECT * FROM session_entries ORDER BY id").toArray();
+		const before = rows();
+		const rejected = upgradeSessionStore(state.storage, (db) => {
+			ensureSessionEntriesTables(db);
+			sql.exec("UPDATE session_entries SET content = 'x' WHERE id = 'b'");
+		});
+		expect(rejected.state).toBe("not_preserved");
+		expect(rows()).toStrictEqual(before);
+		expect(upgradeSessionStore(state.storage)).toStrictEqual({
+			state: "upgraded",
+			entriesBefore: 2,
+			entriesAfter: 2,
+		});
+		expect(rows()).toMatchObject(before);
+		expect(upgradeSessionStore(state.storage).state).toBe("current");
 	});
 });

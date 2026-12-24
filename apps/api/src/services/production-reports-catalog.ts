@@ -43,6 +43,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: true,
 	},
+	session_entries_upgrade: {
+		title: "Upgrade older tedi session tables (writes)",
+		description:
+			"Writes. Across tedis that are not retired, including paused and inactive ones, moves each session table created before its migration chain onto the chain without waking the agent (approval f6aeee6d). Each store's rows are compared before and after in one transaction that rolls back on any difference. Returns counts only; pages by tedi.",
+		scope: "platform",
+		source: "tedi_runtime",
+		timeLimitMs: 10_000,
+		pages: true,
+	},
 	workspace_store_legacy_shapes: {
 		title: "Workspace store schema and older usage rows",
 		description:
