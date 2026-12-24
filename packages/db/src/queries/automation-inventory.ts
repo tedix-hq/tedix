@@ -1,20 +1,24 @@
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
-import { booleanValue, coreStore, jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { organizations } from "../schema/organizations";
-import { projects } from "../schema/projects";
-import { osGadgets, osGadgetRevisions } from "../schema/os-gadgets";
-import { skillEntries, skillSchedules } from "../schema/cognitive";
-import { mcpEventSubscriptions } from "../schema/mcp-event-subscriptions";
-import { commitmentWakeOutbox } from "../schema/commitment-wake-outbox";
-import { workDue } from "../schema/work-due";
-import { cmsSites } from "../schema/cms-sites";
-import { tenantBundles } from "../schema/tenant-bundles";
 import {
 	AppRuntimeTriggerSchema,
 	appTriggerEnabled,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { listFactoryHealth } from "./factories/health";
+import { booleanValue, jsonRead } from "../core-store/pg-sql";
+import {
+	cmsSites,
+	commitmentWakeOutbox,
+	mcpEventSubscriptions,
+	organizations,
+	osGadgetRevisions,
+	osGadgets,
+	projects,
+	skillEntries,
+	skillSchedules,
+	tenantBundles,
+	workDue,
+} from "../schema-pg/core";
 
 export async function listAutomationInventory(
 	db: DbQueryClient,
@@ -35,9 +39,7 @@ export async function listAutomationInventory(
 		.orderBy(asc(organizations.id))
 		.limit(input.limit + 1);
 	const page = orgs.slice(0, input.limit);
-	const postgres = coreStore(db) === "postgres";
 	const recurringTemplates = jsonRead(
-		db,
 		projects.metadata,
 		["recurringWork"],
 		"json",
@@ -56,18 +58,12 @@ export async function listAutomationInventory(
 			] = await db.batch([
 				db
 					.select({
-						enabled: postgres
-							? sql<number>`count(*) FILTER (WHERE coalesce(template.value->'enabled', 'null'::jsonb) IN ('true'::jsonb, '1'::jsonb, 'null'::jsonb))`
-							: sql<number>`coalesce(sum(coalesce(json_extract(template.value, '$.enabled'), 1) = 1), 0)`,
-						disabled: postgres
-							? sql<number>`count(*) FILTER (WHERE template.value->'enabled' IN ('false'::jsonb, '0'::jsonb))`
-							: sql<number>`coalesce(sum(json_extract(template.value, '$.enabled') = 0), 0)`,
+						enabled: sql<number>`count(*) FILTER (WHERE coalesce(template.value->'enabled', 'null'::jsonb) IN ('true'::jsonb, '1'::jsonb, 'null'::jsonb))`,
+						disabled: sql<number>`count(*) FILTER (WHERE template.value->'enabled' IN ('false'::jsonb, '0'::jsonb))`,
 					})
 					.from(projects)
 					.innerJoin(
-						postgres
-							? sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${recurringTemplates}) = 'array' THEN ${recurringTemplates} ELSE '[]'::jsonb END) AS template(value)`
-							: sql`json_each(${projects.metadata}, '$.recurringWork') AS template`,
+						sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${recurringTemplates}) = 'array' THEN ${recurringTemplates} ELSE '[]'::jsonb END) AS template(value)`,
 						sql`true`,
 					)
 					.where(
@@ -105,14 +101,14 @@ export async function listAutomationInventory(
 					.where(
 						and(
 							eq(cmsSites.organizationId, organizationId),
-							sql`exists (select 1 from ${tenantBundles} where ${tenantBundles.slug} = ${cmsSites.slug} and ${tenantBundles.isActive} = ${booleanValue(db, true)})`,
+							sql`exists (select 1 from ${tenantBundles} where ${tenantBundles.slug} = ${cmsSites.slug} and ${tenantBundles.isActive} = ${booleanValue(true)})`,
 						),
 					),
 				db
 					.select({
 						total: sql<number>`count(*)`.as("total_schedules"),
 						disabled:
-							sql<number>`count(case when ${skillSchedules.enabled} = ${booleanValue(db, false)} then 1 end)`.as(
+							sql<number>`count(case when ${skillSchedules.enabled} = ${booleanValue(false)} then 1 end)`.as(
 								"disabled_schedules",
 							),
 					})
@@ -131,13 +127,13 @@ export async function listAutomationInventory(
                                     and ${skillSchedules.skillId} = ${skillEntries.id})
                                 or exists (select 1 from ${projects}
                                     where ${projects.orgId} = ${organizationId}
-                                    and ${jsonRead(db, projects.metadata, ["factory", "skillId"])} = ${skillEntries.id})
+                                    and ${jsonRead(projects.metadata, ["factory", "skillId"])} = ${skillEntries.id})
                             )`,
 						),
 					),
 				db
 					.select({
-						triggers: sql<string>`coalesce(${jsonRead(db, postgres ? sql`${osGadgetRevisions.manifest}::jsonb` : osGadgetRevisions.manifest, ["config", "triggers"])}, '[]')`,
+						triggers: sql<string>`coalesce(${jsonRead(sql`${osGadgetRevisions.manifest}::jsonb`, ["config", "triggers"])}, '[]')`,
 						choices: osGadgets.triggerEnabled,
 					})
 					.from(osGadgets)

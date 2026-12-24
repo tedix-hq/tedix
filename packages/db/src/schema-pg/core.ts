@@ -1,3 +1,5 @@
+import type { osGadgetRevisions as d1OsGadgetRevisions } from "../schema/os-gadgets";
+import type { osGadgets as d1OsGadgets } from "../schema/os-gadgets";
 import type { artifactReleaseReviews as d1ArtifactReleaseReviews } from "../schema/artifact-releases";
 import type { harnessEvalRuns as d1HarnessEvalRuns } from "../schema/harness-evaluations";
 import type { harnessSubjectEvalResults as d1HarnessSubjectEvalResults } from "../schema/harness-evaluations";
@@ -8678,7 +8680,11 @@ export const osGadgetRevisions = pgTable(
 		revision: bigint("revision", { mode: "number" }).notNull(),
 		manifest: text("manifest").notNull(),
 		sourceArtifactRef: text("source_artifact_ref"),
-		createdByKind: text("created_by_kind").notNull(),
+		createdByKind: text("created_by_kind")
+			.$type<
+				NonNullable<(typeof d1OsGadgetRevisions.$inferSelect)["createdByKind"]>
+			>()
+			.notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -8723,15 +8729,23 @@ export const osGadgets = pgTable(
 		workspaceId: text("workspace_id").notNull(),
 		name: text("name").notNull(),
 		description: text("description"),
-		status: text("status").notNull().default("active"),
+		status: text("status")
+			.$type<NonNullable<(typeof d1OsGadgets.$inferSelect)["status"]>>()
+			.notNull()
+			.default("active"),
 		currentRevisionId: text("current_revision_id"),
 		hasRuntimeTriggers: boolean("has_runtime_triggers")
 			.notNull()
 			.default(false),
 		hasWorkNavigation: boolean("has_work_navigation").notNull().default(false),
-		triggerEnabled: jsonb("trigger_enabled").notNull().default({}),
+		triggerEnabled: jsonb("trigger_enabled")
+			.$type<NonNullable<(typeof d1OsGadgets.$inferSelect)["triggerEnabled"]>>()
+			.notNull()
+			.default({}),
 		sourceBlueprintRevisionId: text("source_blueprint_revision_id"),
-		createdByKind: text("created_by_kind").notNull(),
+		createdByKind: text("created_by_kind")
+			.$type<NonNullable<(typeof d1OsGadgets.$inferSelect)["createdByKind"]>>()
+			.notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()
