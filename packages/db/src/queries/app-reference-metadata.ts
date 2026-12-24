@@ -1,10 +1,10 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import { apps as schemaApps, type App } from "../schema/apps";
-import { organizations as schemaOrganizations } from "../schema/organizations";
+import { apps, organizations } from "../schema-pg/core";
+
+type App = typeof apps.$inferSelect;
 
 /** Look up a routing slug without organization scope. */
 export async function getAppBySlug(
@@ -12,11 +12,12 @@ export async function getAppBySlug(
 	slug: string,
 ): Promise<App | null> {
 	return readIdentityRoutingValue(db, ["app-slug", slug], async () => {
-		return (
-			(await db.query.apps.findFirst({
-				where: { slug: slug.toLowerCase() },
-			})) ?? null
-		);
+		const [row] = await db
+			.select()
+			.from(apps)
+			.where(eq(apps.slug, slug.toLowerCase()))
+			.limit(1);
+		return row ?? null;
 	});
 }
 
@@ -39,11 +40,17 @@ export async function getAppBySlugForOrg(
 		db,
 		["app-org-slug", organizationId, slug],
 		async () => {
-			return (
-				(await db.query.apps.findFirst({
-					where: { slug: slug.toLowerCase(), organizationId },
-				})) ?? null
-			);
+			const [row] = await db
+				.select()
+				.from(apps)
+				.where(
+					and(
+						eq(apps.slug, slug.toLowerCase()),
+						eq(apps.organizationId, organizationId),
+					),
+				)
+				.limit(1);
+			return row ?? null;
 		},
 	);
 }
@@ -53,20 +60,21 @@ export type AppReferenceMetadataRow = Pick<
 	"id" | "slug" | "name" | "organizationId" | "metadata"
 >;
 
+const referenceColumns = {
+	id: apps.id,
+	slug: apps.slug,
+	name: apps.name,
+	organizationId: apps.organizationId,
+	metadata: apps.metadata,
+};
+
 /** Narrow organization-scoped seed projection for app-reference traversal. */
 export async function listAppReferenceMetadataByOrganization(
 	db: DbClient,
 	organizationId: string,
 ): Promise<AppReferenceMetadataRow[]> {
-	const apps = coreTable(db, schemaApps);
 	return db
-		.select({
-			id: apps.id,
-			slug: apps.slug,
-			name: apps.name,
-			organizationId: apps.organizationId,
-			metadata: apps.metadata,
-		})
+		.select(referenceColumns)
 		.from(apps)
 		.where(eq(apps.organizationId, organizationId));
 }
@@ -76,26 +84,14 @@ export async function listAppReferenceMetadataBySlugs(
 	db: DbClient,
 	slugs: string[],
 ): Promise<AppReferenceMetadataRow[]> {
-	const apps = coreTable(db, schemaApps);
-	const rows: AppReferenceMetadataRow[] = [];
 	const normalizedSlugs = [
 		...new Set(slugs.map((slug) => slug.trim().toLowerCase()).filter(Boolean)),
 	];
-	if (normalizedSlugs.length) {
-		rows.push(
-			...(await db
-				.select({
-					id: apps.id,
-					slug: apps.slug,
-					name: apps.name,
-					organizationId: apps.organizationId,
-					metadata: apps.metadata,
-				})
-				.from(apps)
-				.where(anyIds(db, apps.slug, normalizedSlugs))),
-		);
-	}
-	return rows;
+	if (!normalizedSlugs.length) return [];
+	return db
+		.select(referenceColumns)
+		.from(apps)
+		.where(sql`${apps.slug} = ANY(${pgTextArray(normalizedSlugs)}::text[])`);
 }
 
 /**
@@ -106,24 +102,12 @@ export async function listAppReferenceMetadataByIds(
 	db: DbClient,
 	ids: string[],
 ): Promise<AppReferenceMetadataRow[]> {
-	const apps = coreTable(db, schemaApps);
-	const rows: AppReferenceMetadataRow[] = [];
 	const uniqueIds = [...new Set(ids.filter(Boolean))];
-	if (uniqueIds.length) {
-		rows.push(
-			...(await db
-				.select({
-					id: apps.id,
-					slug: apps.slug,
-					name: apps.name,
-					organizationId: apps.organizationId,
-					metadata: apps.metadata,
-				})
-				.from(apps)
-				.where(anyIds(db, apps.id, uniqueIds))),
-		);
-	}
-	return rows;
+	if (!uniqueIds.length) return [];
+	return db
+		.select(referenceColumns)
+		.from(apps)
+		.where(sql`${apps.id} = ANY(${pgTextArray(uniqueIds)}::text[])`);
 }
 
 export type PreviewSourceAppRow = AppReferenceMetadataRow & {
@@ -131,39 +115,33 @@ export type PreviewSourceAppRow = AppReferenceMetadataRow & {
 	sourceOrgTenantId: string | null;
 };
 
+function listPreviewSourceApps(db: DbClient, predicate: SQL) {
+	return db
+		.select({
+			...referenceColumns,
+			sourceOrgSlug: sql<string>`${organizations.slug}`.as("source_org_slug"),
+			sourceOrgTenantId: sql<
+				string | null
+			>`${organizations.descopeTenantId}`.as("source_org_tenant_id"),
+		})
+		.from(apps)
+		.innerJoin(organizations, eq(apps.organizationId, organizations.id))
+		.where(predicate);
+}
+
 /** Resolve aggregate preview sources and their ownership in one set lookup. */
 export async function listPreviewSourceAppsBySlugs(
 	db: DbClient,
 	slugs: string[],
 ): Promise<PreviewSourceAppRow[]> {
-	const apps = coreTable(db, schemaApps);
-	const organizations = coreTable(db, schemaOrganizations);
-	const rows: PreviewSourceAppRow[] = [];
 	const normalizedSlugs = [
 		...new Set(slugs.map((slug) => slug.trim().toLowerCase()).filter(Boolean)),
 	];
-	if (normalizedSlugs.length) {
-		rows.push(
-			...(await db
-				.select({
-					id: apps.id,
-					slug: apps.slug,
-					name: apps.name,
-					organizationId: apps.organizationId,
-					metadata: apps.metadata,
-					sourceOrgSlug: sql<string>`${organizations.slug}`.as(
-						"source_org_slug",
-					),
-					sourceOrgTenantId: sql<
-						string | null
-					>`${organizations.descopeTenantId}`.as("source_org_tenant_id"),
-				})
-				.from(apps)
-				.innerJoin(organizations, eq(apps.organizationId, organizations.id))
-				.where(anyIds(db, apps.slug, normalizedSlugs))),
-		);
-	}
-	return rows;
+	if (!normalizedSlugs.length) return [];
+	return listPreviewSourceApps(
+		db,
+		sql`${apps.slug} = ANY(${pgTextArray(normalizedSlugs)}::text[])`,
+	);
 }
 
 /** {@link listPreviewSourceAppsBySlugs} for entries that link by `appId`. */
@@ -171,30 +149,10 @@ export async function listPreviewSourceAppsByIds(
 	db: DbClient,
 	ids: string[],
 ): Promise<PreviewSourceAppRow[]> {
-	const apps = coreTable(db, schemaApps);
-	const organizations = coreTable(db, schemaOrganizations);
-	const rows: PreviewSourceAppRow[] = [];
 	const uniqueIds = [...new Set(ids.filter(Boolean))];
-	if (uniqueIds.length) {
-		rows.push(
-			...(await db
-				.select({
-					id: apps.id,
-					slug: apps.slug,
-					name: apps.name,
-					organizationId: apps.organizationId,
-					metadata: apps.metadata,
-					sourceOrgSlug: sql<string>`${organizations.slug}`.as(
-						"source_org_slug",
-					),
-					sourceOrgTenantId: sql<
-						string | null
-					>`${organizations.descopeTenantId}`.as("source_org_tenant_id"),
-				})
-				.from(apps)
-				.innerJoin(organizations, eq(apps.organizationId, organizations.id))
-				.where(anyIds(db, apps.id, uniqueIds))),
-		);
-	}
-	return rows;
+	if (!uniqueIds.length) return [];
+	return listPreviewSourceApps(
+		db,
+		sql`${apps.id} = ANY(${pgTextArray(uniqueIds)}::text[])`,
+	);
 }

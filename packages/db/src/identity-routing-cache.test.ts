@@ -612,7 +612,10 @@ for (const store of ["d1", "postgres"] as const)
 					key: await getApiKeyByHash(db, "hash-one"),
 					org: await getOrganizationById(db, "org-one"),
 					member: await getMemberByUserId(db, "org-one", "subject-one"),
-					app: await getAppBySlugForOrg(db, "app", "org-one"),
+					app:
+						store === "postgres"
+							? await getAppBySlugForOrg(db, "app", "org-one")
+							: undefined,
 				}));
 			const original = await read();
 			configureIdentityRoutingCache(db, kv, ledger);
@@ -640,10 +643,11 @@ for (const store of ["d1", "postgres"] as const)
 				"UPDATE organizations SET metadata = '{\"secretEgressMode\":\"block\"}' WHERE id = 'org-one'",
 			);
 			expect((await read()).org?.metadata?.secretEgressMode).toBe("block");
-			await execute("UPDATE apps SET name = 'Updated' WHERE id = 'app-one'");
-			const changed = await read();
-			expect(changed.app?.name).toBe("Updated");
-			expect(await getAppBySlugForOrg(db, "app", "org-two")).toBeNull();
+			if (store === "postgres") {
+				await execute("UPDATE apps SET name = 'Updated' WHERE id = 'app-one'");
+				expect((await read()).app?.name).toBe("Updated");
+				expect(await getAppBySlugForOrg(db, "app", "org-two")).toBeNull();
+			}
 			expect(
 				await getMemberByUserId(db, "org-two", "subject-one"),
 			).toBeUndefined();

@@ -44,7 +44,7 @@ describe("connection reference bulk queries", () => {
 		]);
 	});
 
-	it("binds narrow app metadata projections as one JSON id set", async () => {
+	it("fetches narrow app metadata for a slug set in one query", async () => {
 		const mock = makeReadDb();
 		await listAppReferenceMetadataBySlugs(
 			mock.db,
