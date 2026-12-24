@@ -1,11 +1,11 @@
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { jsonRead, jsonType } from "../core-store/dialect";
-import { kernelRunStoredColumns, runTargetTediId } from "./kernel-run-json";
-import { type KernelRuntimeRun } from "./kernel-runtime-runs";
+import { kernelRuntimeRuns } from "../schema-pg/core";
+import {
+	kernelRuntimeRunColumns,
+	type KernelRuntimeRun,
+} from "./kernel-runtime-runs";
 
 export async function readPendingWorkflowHint(
 	db: DbClient,
@@ -16,7 +16,6 @@ export async function readPendingWorkflowHint(
 	},
 ): Promise<string | null> {
 	try {
-		const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 		const rows = await db
 			.select({
 				id: kernelRuntimeRuns.id,
@@ -60,9 +59,10 @@ export async function readLatestRunAwaitingDelegationApproval(
 		targetTediId?: string;
 	},
 ): Promise<KernelRuntimeRun | null> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
+	const { metadata } = kernelRuntimeRuns;
+	const targetTediId = sql`${metadata} #>> '{homeDelegation,workOrder,targetTediId}'`;
 	const [row] = await db
-		.select(kernelRunStoredColumns(db))
+		.select(kernelRuntimeRunColumns)
 		.from(kernelRuntimeRuns)
 		.where(
 			and(
@@ -72,12 +72,12 @@ export async function readLatestRunAwaitingDelegationApproval(
 				ne(kernelRuntimeRuns.id, input.excludeRunId),
 				isNull(kernelRuntimeRuns.childRunId),
 				input.targetTediId
-					? sql`${runTargetTediId(db)} = ${input.targetTediId}`
+					? sql`${targetTediId} = ${input.targetTediId}`
 					: undefined,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegation", "decision", "mode"])} = 'needs_approval'`,
-				sql`${jsonType(db, kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder"])} = 'object'`,
-				sql`${jsonType(db, kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "targetTediId"])} = 'string' AND length(${runTargetTediId(db)}) > 0`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegation", "resolutionStatus"])} IS NULL`,
+				sql`${metadata} #>> '{homeDelegation,decision,mode}' = 'needs_approval'`,
+				sql`jsonb_typeof(${metadata} #> '{homeDelegation,workOrder}') = 'object'`,
+				sql`jsonb_typeof(${metadata} #> '{homeDelegation,workOrder,targetTediId}') = 'string' AND length(${targetTediId}) > 0`,
+				sql`(${metadata} #>> '{homeDelegation,resolutionStatus}') IS NULL`,
 			),
 		)
 		.orderBy(desc(kernelRuntimeRuns.updatedAt), desc(kernelRuntimeRuns.id))
@@ -93,16 +93,14 @@ export async function findKernelRuntimeRunForOutputRevision(
 	// Status and output are checked here, not in SQL: with a status equality the
 	// planner prefers the (organization_id, status) index while most
 	// output_revision_id values are NULL, and reads every completed run.
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const rows = await db
 		.select({
 			id: kernelRuntimeRuns.id,
 			conversationId: kernelRuntimeRuns.conversationId,
 			status: kernelRuntimeRuns.status,
-			outputId: jsonRead(db, kernelRuntimeRuns.metadata, [
-				"kernelOutputReceipt",
-				"outputId",
-			]),
+			outputId: sql<
+				string | null
+			>`${kernelRuntimeRuns.metadata} #>> '{kernelOutputReceipt,outputId}'`,
 		})
 		.from(kernelRuntimeRuns)
 		.where(

@@ -1,5 +1,3 @@
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -18,9 +16,9 @@ import {
 } from "@tedix/db/queries/kernel-run-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import { kernelRuntimeRuns } from "@tedix/db/schema-pg/core";
 import { workInteractions } from "@tedix/db/schema/work-interactions";
-import { beforeEach, expect, it, onTestFinished } from "vite-plus/test";
+import { beforeEach, expect, it } from "vite-plus/test";
 import { userContext } from "../test-context";
 import { normalizeHomeRunRecord } from "./kernel/run-store-normalization";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
@@ -45,6 +43,7 @@ async function seedRuntimeRun(db: ReturnType<typeof createDbClient>) {
 		organizationId: ORG,
 		conversationId: "example-conversation",
 		status: "requires_approval",
+		...generatedRun,
 		metadata: {
 			workItemId: ID,
 			homeDelegation: { workOrder: { targetTediId: "example-tedi" } },
@@ -150,65 +149,44 @@ it("approval detail and list exclude generated columns", async () => {
 	});
 });
 
-it.each(["D1", "Postgres"])(
-	"runtime reads exclude generated columns (%s)",
-	async (store) => {
-		let coreDb = db;
-		if (store === "D1") {
-			const d1 = createMigratedSqlite({ foreignKeys: false });
-			onTestFinished(() => d1.close());
-			coreDb = createDbClient(createD1Facade(d1));
-			await seedRuntimeRun(coreDb);
-			expect(
-				d1
-					.prepare(
-						"SELECT work_item_id, target_tedi_id FROM kernel_runtime_runs",
-					)
-					.get(),
-			).toMatchObject({ work_item_id: ID, target_tedi_id: "example-tedi" });
-		} else {
-			await seedRuntimeRun(coreDb);
-		}
-		const row = await getKernelRuntimeRun(coreDb, {
-			id: ID,
-			organizationId: ORG,
-		});
-		expect(row).toBeDefined();
+it("runtime reads exclude compatibility columns on Postgres", async () => {
+	await seedRuntimeRun(db);
+	const row = await getKernelRuntimeRun(db, {
+		id: ID,
+		organizationId: ORG,
+	});
+	expect(row).toBeDefined();
+	for (const key of Object.keys(generatedRun))
+		expect(row).not.toHaveProperty(key);
+	const run = normalizeHomeRunRecord(row!);
+	expect(normalizeHomeRunRecord({ ...row!, ...generatedRun })).toEqual(run);
+	validateOutput(
+		"kernelRuntime/readRun",
+		{ run },
+		{ run: { ...run, ...generatedRun } },
+	);
+	const input = { organizationId: ORG, limit: 10 };
+	for (const [proc, rows] of [
+		["readRunSet", await listKernelRuntimeRuns(db, input)],
+		["listPendingHomeDelegations", await listPendingDelegationRuns(db, input)],
+	] as const) {
+		expect(rows).toHaveLength(1);
 		for (const key of Object.keys(generatedRun))
-			expect(row).not.toHaveProperty(key);
-		const run = normalizeHomeRunRecord(row!);
-		expect(normalizeHomeRunRecord({ ...row!, ...generatedRun })).toEqual(run);
+			expect(rows[0], proc).not.toHaveProperty(key);
+		const listed = normalizeHomeRunRecord(rows[0]!);
+		const runSet = {
+			organizationId: ORG,
+			conversationId: "example-conversation",
+			activeRunIds: [ID],
+			runs: [listed],
+		};
 		validateOutput(
-			"kernelRuntime/readRun",
-			{ run },
-			{ run: { ...run, ...generatedRun } },
+			`kernelRuntime/${proc}`,
+			{ runSet },
+			{ runSet: { ...runSet, runs: [{ ...listed, ...generatedRun }] } },
 		);
-		const input = { organizationId: ORG, limit: 10 };
-		for (const [proc, rows] of [
-			["readRunSet", await listKernelRuntimeRuns(coreDb, input)],
-			[
-				"listPendingHomeDelegations",
-				await listPendingDelegationRuns(coreDb, input),
-			],
-		] as const) {
-			expect(rows).toHaveLength(1);
-			for (const key of Object.keys(generatedRun))
-				expect(rows[0], proc).not.toHaveProperty(key);
-			const listed = normalizeHomeRunRecord(rows[0]!);
-			const runSet = {
-				organizationId: ORG,
-				conversationId: "example-conversation",
-				activeRunIds: [ID],
-				runs: [listed],
-			};
-			validateOutput(
-				`kernelRuntime/${proc}`,
-				{ runSet },
-				{ runSet: { ...runSet, runs: [{ ...listed, ...generatedRun }] } },
-			);
-		}
-	},
-);
+	}
+});
 
 it("interaction detail and list exclude generated columns", async () => {
 	expect(

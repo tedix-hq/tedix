@@ -18,6 +18,7 @@
  * swaps one for the other at runtime.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import {
 	LEARNING_CHANGE_KINDS,
 	LEARNING_IMPROVEMENT_STATUSES,
@@ -61,6 +62,11 @@ import {
 } from "drizzle-orm/pg-core";
 import type { CatalogMcpSkillResources } from "../schema/catalog-mcp-content";
 import type { AppMetadata } from "../schema/apps";
+import {
+	TEDI_RUN_STATUS_VALUES,
+	TEDI_RUNTIME_BACKEND_VALUES,
+	TEDI_RUNTIME_EVENT_KIND_VALUES,
+} from "../schema/cognitive-runtime-enums";
 export const catalogSchema = pgSchema("catalog");
 export const kernelArchivePilotSchema = pgSchema("kernel_archive_pilot");
 export const archiveLakeSchema = pgSchema("archive_lake");
@@ -5513,7 +5519,9 @@ export const kernelRuntimeRuns = pgTable(
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		conversationId: text("conversation_id").notNull(),
-		status: text("status").notNull().default("queued"),
+		status: text("status", { enum: TEDI_RUN_STATUS_VALUES })
+			.notNull()
+			.default("queued"),
 		inputMessageId: text("input_message_id"),
 		outputMessageId: text("output_message_id"),
 		delegatedTediId: text("delegated_tedi_id"),
@@ -5522,14 +5530,21 @@ export const kernelRuntimeRuns = pgTable(
 		progressValue: bigint("progress_value", { mode: "number" }),
 		progressLabel: text("progress_label"),
 		progressDetail: text("progress_detail"),
-		latestEventKind: text("latest_event_kind"),
+		latestEventKind: text("latest_event_kind", {
+			enum: TEDI_RUNTIME_EVENT_KIND_VALUES,
+		}),
 		latestEventAt: text("latest_event_at"),
 		preview: text("preview"),
-		runtimeBackend: text("runtime_backend").notNull().default("custom"),
+		runtimeBackend: text("runtime_backend", {
+			enum: TEDI_RUNTIME_BACKEND_VALUES,
+		})
+			.notNull()
+			.default("custom"),
 		runtimeExternalId: text("runtime_external_id"),
 		runtimeExternalUrl: text("runtime_external_url"),
-		runtimeMetadata: jsonb("runtime_metadata"),
-		metadata: jsonb("metadata"),
+		runtimeMetadata:
+			jsonb("runtime_metadata").$type<Record<string, JsonValue>>(),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		workItemId: text("work_item_id"),
 		targetTediId: text("target_tedi_id"),
 		startedAt: text("started_at"),
@@ -5549,7 +5564,9 @@ export const kernelRuntimeRuns = pgTable(
 				),
 			),
 		outputRevisionId: text("output_revision_id"),
-		sensitiveDataLatch: jsonb("sensitive_data_latch"),
+		sensitiveDataLatch: jsonb(
+			"sensitive_data_latch",
+		).$type<SensitiveDataLatch>(),
 	},
 	(t) => [
 		index("idx_kernel_runtime_runs_work_item").on(

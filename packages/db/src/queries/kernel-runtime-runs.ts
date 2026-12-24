@@ -1,15 +1,24 @@
+import { getColumns } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { kernelRuntimeRuns } from "../schema-pg/core";
-import type { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+
+export const {
+	workItemId: _workItemId,
+	targetTediId: _targetTediId,
+	...kernelRuntimeRunColumns
+} = getColumns(kernelRuntimeRuns);
 
 export type KernelRuntimeRun = Omit<
-	typeof d1KernelRuntimeRuns.$inferSelect,
+	typeof kernelRuntimeRuns.$inferSelect,
 	"workItemId" | "targetTediId"
 >;
 export type KernelRuntimeRunUpdate = Partial<
-	Omit<typeof d1KernelRuntimeRuns.$inferInsert, "id" | "organizationId">
+	Omit<NewKernelRuntimeRun, "id" | "organizationId">
 >;
-export type NewKernelRuntimeRun = typeof d1KernelRuntimeRuns.$inferInsert;
+export type NewKernelRuntimeRun = Omit<
+	typeof kernelRuntimeRuns.$inferInsert,
+	"workItemId" | "targetTediId"
+>;
 
 export async function insertKernelRuntimeRunIfAbsent(
 	db: DbClient,

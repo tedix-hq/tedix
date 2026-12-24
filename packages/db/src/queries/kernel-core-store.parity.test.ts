@@ -233,27 +233,30 @@ for (const store of ["d1", "postgres"] as const) {
 			}
 		});
 
-		it("keeps the wake recipient and notification through run metadata updates", async () => {
-			const scope = { id: "wake-reply", organizationId: "org" };
-			const pushRecipient = { descopeUserId: "writer", platformWake: true };
-			await put(kernelRuntimeRuns, {
-				...scope,
-				conversationId: "home",
-				metadata: { pushRecipient },
-			});
-			const sent = { channel: "web_push", result: "accepted" } as const;
-			const to = { recipientId: "writer", recipientName: "A" };
-			const notification = { ...to, ...sent };
-			await recordKernelRunWakeNotification(db, { ...scope, notification });
-			await updateKernelRuntimeRunForOrg(db, {
-				...scope,
-				patch: { metadata: { keep: "reconciled" } },
-			});
-			expect((await getKernelRuntimeRun(db, scope))?.metadata).toEqual({
-				keep: "reconciled",
-				pushRecipient: { ...pushRecipient, notification },
-			});
-		});
+		it.runIf(store === "postgres")(
+			"keeps the wake recipient and notification through run metadata updates",
+			async () => {
+				const scope = { id: "wake-reply", organizationId: "org" };
+				const pushRecipient = { descopeUserId: "writer", platformWake: true };
+				await put(kernelRuntimeRuns, {
+					...scope,
+					conversationId: "home",
+					metadata: { pushRecipient },
+				});
+				const sent = { channel: "web_push", result: "accepted" } as const;
+				const to = { recipientId: "writer", recipientName: "A" };
+				const notification = { ...to, ...sent };
+				await recordKernelRunWakeNotification(db, { ...scope, notification });
+				await updateKernelRuntimeRunForOrg(db, {
+					...scope,
+					patch: { metadata: { keep: "reconciled" } },
+				});
+				expect((await getKernelRuntimeRun(db, scope))?.metadata).toEqual({
+					keep: "reconciled",
+					pushRecipient: { ...pushRecipient, notification },
+				});
+			},
+		);
 
 		it("keeps due ordering and scoped Home/Work joins while projecting only request metadata", async () => {
 			await put(kernelRuntimeRuns, {

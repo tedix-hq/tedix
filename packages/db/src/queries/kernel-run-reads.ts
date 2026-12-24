@@ -1,26 +1,31 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { chatDispatchIdempotency as d1ChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import type { DbClient } from "../client";
-import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
 import {
-	anyIds,
-	jsonRead,
-	jsonType,
-	likeText,
-	unixTime,
-} from "../core-store/dialect";
-import { kernelRunStoredColumns } from "./kernel-run-json";
-import { type KernelRuntimeRun } from "./kernel-runtime-runs";
+	and,
+	desc,
+	eq,
+	inArray,
+	isNull,
+	sql,
+	type SQLWrapper,
+} from "drizzle-orm";
+import type { DbClient } from "../client";
+import { pgTextArray } from "../core-store/dialect";
+import type { DbQueryClient } from "../query-client";
+import { chatDispatchIdempotency, kernelRuntimeRuns } from "../schema-pg/core";
+import {
+	kernelRuntimeRunColumns,
+	type KernelRuntimeRun,
+} from "./kernel-runtime-runs";
+
+function epochSeconds(value: SQLWrapper) {
+	return sql`floor(extract(epoch FROM ${value}::timestamptz))::bigint`;
+}
 
 export async function getKernelRuntimeRun(
 	db: DbClient,
 	input: { id: string; organizationId: string },
 ): Promise<KernelRuntimeRun | undefined> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const [row] = await db
-		.select(kernelRunStoredColumns(db))
+		.select(kernelRuntimeRunColumns)
 		.from(kernelRuntimeRuns)
 		.where(
 			and(
@@ -38,7 +43,6 @@ export async function getKernelRuntimeRunOrganizationId(
 	db: DbClient,
 	id: string,
 ): Promise<string | null> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const [row] = await db
 		.select({ organizationId: kernelRuntimeRuns.organizationId })
 		.from(kernelRuntimeRuns)
@@ -51,18 +55,14 @@ export async function hasUnacceptedChatDispatch(
 	db: DbClient,
 	input: { tediId: string; homeRunId: string },
 ): Promise<boolean> {
-	const chatDispatchIdempotency = coreTable(db, d1ChatDispatchIdempotency);
 	const rows = await db
 		.select({ runId: chatDispatchIdempotency.runId })
 		.from(chatDispatchIdempotency)
 		.where(
 			and(
 				eq(chatDispatchIdempotency.tediId, input.tediId),
-				likeText(
-					db,
-					chatDispatchIdempotency.idempotencyKey,
-					`${input.homeRunId}:%`,
-				),
+				// Match ASCII case only, as with the original idempotency lookup.
+				sql`translate(${chatDispatchIdempotency.idempotencyKey}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${`${input.homeRunId}:%`}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`,
 				isNull(chatDispatchIdempotency.runId),
 			),
 		)
@@ -74,7 +74,6 @@ export async function getKernelRuntimeRunStatus(
 	db: DbClient,
 	input: { id: string; organizationId: string },
 ): Promise<KernelRuntimeRun["status"] | undefined> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const [row] = await db
 		.select({ status: kernelRuntimeRuns.status })
 		.from(kernelRuntimeRuns)
@@ -100,7 +99,6 @@ export async function listKernelRuntimeRuns(
 	},
 ): Promise<KernelRuntimeRun[]> {
 	if (input.childRunIds?.length === 0) return [];
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const conditions = [
 		eq(kernelRuntimeRuns.organizationId, input.organizationId),
 		...(input.conversationId
@@ -108,11 +106,13 @@ export async function listKernelRuntimeRuns(
 			: []),
 		// bound-params: delegated child-run refs of ONE Home run / conversation
 		...(input.childRunIds
-			? [anyIds(db, kernelRuntimeRuns.childRunId, input.childRunIds)]
+			? [
+					sql`${kernelRuntimeRuns.childRunId} = ANY(${pgTextArray(input.childRunIds)}::text[])`,
+				]
 			: []),
 	];
 	const base = db
-		.select(kernelRunStoredColumns(db))
+		.select(kernelRuntimeRunColumns)
 		.from(kernelRuntimeRuns)
 		.where(and(...conditions));
 	const idOrder = desc(kernelRuntimeRuns.id);
@@ -142,17 +142,18 @@ export async function listPendingDelegationRuns(
 		workspaceId?: string;
 	},
 ): Promise<KernelRuntimeRun[]> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
+	const { metadata } = kernelRuntimeRuns;
+	const homeWorkOrder = sql`jsonb_typeof(${metadata} #> '{homeDelegation,workOrder}') = 'object'`;
 	return db
-		.select(kernelRunStoredColumns(db))
+		.select(kernelRuntimeRunColumns)
 		.from(kernelRuntimeRuns)
 		.where(
 			and(
 				eq(kernelRuntimeRuns.organizationId, input.organizationId),
 				eq(kernelRuntimeRuns.status, "requires_approval"),
 				input.kind === "home_delegation"
-					? sql`${jsonType(db, kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder"])} = 'object'`
-					: sql`(${jsonType(db, kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder"])} = 'object' OR ${jsonRead(db, kernelRuntimeRuns.metadata, ["delegationWorkOrder", "kind"])} = 'workstation.attach')`,
+					? homeWorkOrder
+					: sql`(${homeWorkOrder} OR ${metadata} #>> '{delegationWorkOrder,kind}' = 'workstation.attach')`,
 				...(input.cursor
 					? [
 							sql`(${kernelRuntimeRuns.createdAt}, ${kernelRuntimeRuns.id}) < (${input.cursor.at}, ${input.cursor.id})`,
@@ -181,9 +182,8 @@ export async function listQuietDelegatedRuns(
 	db: DbClient,
 	input: { before: string; limit: number; dueIds?: string[] },
 ): Promise<KernelRuntimeRun[]> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	return db
-		.select(kernelRunStoredColumns(db))
+		.select(kernelRuntimeRunColumns)
 		.from(kernelRuntimeRuns)
 		.where(
 			and(
@@ -193,8 +193,8 @@ export async function listQuietDelegatedRuns(
 				sql`${kernelRuntimeRuns.delegatedTediId} IS NOT NULL`,
 				sql`${kernelRuntimeRuns.childRunId} IS NOT NULL`,
 				// Rows carry both ISO and SQLite CURRENT_TIMESTAMP spellings.
-				sql`${unixTime(db, sql`coalesce(${kernelRuntimeRuns.startedAt}, ${kernelRuntimeRuns.createdAt})`)} < ${unixTime(db, sql`${input.before}`)}`,
-				sql`${unixTime(db, kernelRuntimeRuns.updatedAt)} < ${unixTime(db, sql`${input.before}`)}`,
+				sql`${epochSeconds(sql`coalesce(${kernelRuntimeRuns.startedAt}, ${kernelRuntimeRuns.createdAt})`)} < ${epochSeconds(sql`${input.before}`)}`,
+				sql`${epochSeconds(kernelRuntimeRuns.updatedAt)} < ${epochSeconds(sql`${input.before}`)}`,
 			),
 		)
 		.orderBy(kernelRuntimeRuns.updatedAt, kernelRuntimeRuns.id)
@@ -216,7 +216,6 @@ export async function countActiveDelegatedRunsByTedi(
 	db: DbQueryClient,
 	input: CountActiveDelegatedRunsParams,
 ): Promise<Map<string, number>> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const rows = await db
 		.select({
 			tediId: kernelRuntimeRuns.delegatedTediId,
@@ -228,7 +227,7 @@ export async function countActiveDelegatedRunsByTedi(
 				eq(kernelRuntimeRuns.organizationId, input.organizationId),
 				inArray(kernelRuntimeRuns.status, ["queued", "running"]),
 				// Rows carry both ISO and SQLite CURRENT_TIMESTAMP spellings.
-				sql`${unixTime(db, kernelRuntimeRuns.updatedAt)} >= ${unixTime(db, sql`${input.updatedSince}`)}`,
+				sql`${epochSeconds(kernelRuntimeRuns.updatedAt)} >= ${epochSeconds(sql`${input.updatedSince}`)}`,
 				sql`${kernelRuntimeRuns.delegatedTediId} IS NOT NULL`,
 			),
 		)
@@ -242,7 +241,6 @@ export async function listKernelRuntimeRunMetadata(
 	db: DbClient,
 	input: { organizationId: string; conversationId: string; limit: number },
 ): Promise<Array<Pick<KernelRuntimeRun, "metadata">>> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	return db
 		.select({ metadata: kernelRuntimeRuns.metadata })
 		.from(kernelRuntimeRuns)
@@ -261,7 +259,6 @@ export async function listKernelRuntimeRunObjectiveSourcesByIds(
 	input: { organizationId: string; ids: string[] },
 ): Promise<Array<Pick<KernelRuntimeRun, "id" | "metadata" | "preview">>> {
 	if (input.ids.length === 0) return [];
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	return db
 		.select({
 			id: kernelRuntimeRuns.id,
@@ -272,7 +269,7 @@ export async function listKernelRuntimeRunObjectiveSourcesByIds(
 		.where(
 			and(
 				eq(kernelRuntimeRuns.organizationId, input.organizationId),
-				anyIds(db, kernelRuntimeRuns.id, [...new Set(input.ids)]),
+				sql`${kernelRuntimeRuns.id} = ANY(${pgTextArray([...new Set(input.ids)])}::text[])`,
 			),
 		);
 }
@@ -285,9 +282,8 @@ export async function findKernelRuntimeRunByChild(
 		childRunId: string;
 	},
 ): Promise<KernelRuntimeRun | undefined> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const [row] = await db
-		.select(kernelRunStoredColumns(db))
+		.select(kernelRuntimeRunColumns)
 		.from(kernelRuntimeRuns)
 		.where(
 			and(
@@ -309,9 +305,8 @@ export async function getDurableKernelRuntimeRun(
 		childRunId: string;
 	},
 ): Promise<KernelRuntimeRun | undefined> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const [row] = await db
-		.select(kernelRunStoredColumns(db))
+		.select(kernelRuntimeRunColumns)
 		.from(kernelRuntimeRuns)
 		.where(
 			and(
