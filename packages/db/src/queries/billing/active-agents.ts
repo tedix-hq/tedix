@@ -5,13 +5,14 @@
  * per-agent price (pricing note 3fa5ca99: about EUR 15 per active agent).
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { billingPlanVersions as schemaBillingPlanVersions } from "../../schema/billing";
-import { externalAgentPrincipals as schemaExternalAgentPrincipals } from "../../schema/external-agent-identity";
-import { tedis as schemaTedis } from "../../schema/tedis";
+import { pgTextArray } from "../../core-store/dialect";
+import {
+	billingPlanVersions as plans,
+	externalAgentPrincipals as principals,
+	tedis,
+} from "../../schema-pg/core";
 import {
 	activeExternalPrincipalIds,
 	activeTediIds,
@@ -46,7 +47,6 @@ export async function listActiveBillingAgents(
 	const agents: ActiveBillingAgent[] = [];
 	const tediIds = [...tediActivity.keys()];
 	if (tediIds.length) {
-		const tedis = coreTable(db, schemaTedis);
 		const names = await db
 			.select({
 				id: tedis.id,
@@ -57,7 +57,7 @@ export async function listActiveBillingAgents(
 			.where(
 				and(
 					eq(tedis.organizationId, params.organizationId),
-					anyIds(db, tedis.id, tediIds),
+					sql`${tedis.id} = ANY(${pgTextArray(tediIds)}::text[])`,
 				),
 			);
 		const nameById = new Map(
@@ -77,14 +77,13 @@ export async function listActiveBillingAgents(
 
 	const principalIds = [...externalActivity.keys()];
 	if (principalIds.length) {
-		const principals = coreTable(db, schemaExternalAgentPrincipals);
 		const names = await db
 			.select({ id: principals.id, displayName: principals.displayName })
 			.from(principals)
 			.where(
 				and(
 					eq(principals.organizationId, params.organizationId),
-					anyIds(db, principals.id, principalIds),
+					sql`${principals.id} = ANY(${pgTextArray(principalIds)}::text[])`,
 				),
 			);
 		const nameById = new Map(
@@ -133,14 +132,14 @@ export async function getPlanAgentPricing(
 	db: DbClient,
 	planVersionId: string,
 ): Promise<PlanAgentPricing> {
-	const plans = coreTable(db, schemaBillingPlanVersions);
 	const [row] = await db
 		.select({ metadata: plans.metadata })
 		.from(plans)
 		.where(eq(plans.id, planVersionId))
 		.limit(1);
-	const metadata = row?.metadata ?? {};
-	const pricing = isRecord(metadata.pricing) ? metadata.pricing : {};
+	const metadata = row?.metadata;
+	const pricing =
+		isRecord(metadata) && isRecord(metadata.pricing) ? metadata.pricing : {};
 	const volume = isRecord(pricing.activeAgentVolume)
 		? pricing.activeAgentVolume
 		: null;

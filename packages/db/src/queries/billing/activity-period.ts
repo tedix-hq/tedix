@@ -1,9 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
-import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import type { externalAgentAttributions } from "../../schema/external-agent-identity";
-import type { tediCallCosts } from "../../schema/tedi-usage";
+import type {
+	externalAgentAttributions,
+	tediCallCosts,
+} from "../../schema-pg/core";
 
 export interface BillingActivityPeriod {
 	organizationId: string;
@@ -13,33 +13,28 @@ export interface BillingActivityPeriod {
 }
 
 /**
- * Mixed-format timestamp normalized to UTC seconds: `datetime()` on D1,
- * a validity-guarded timestamptz cast on Postgres. Same trade-off as
- * `skillRunTimestamp` — reads both `YYYY-MM-DD HH:MM:SS` and ISO text.
+ * Normalize both legacy UTC text and ISO timestamps to UTC seconds.
  */
-function periodTimestamp(db: DbClient, value: SQL): SQL {
-	return coreStore(db) === "postgres"
-		? sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN date_trunc('second', CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END) END`
-		: sql`datetime(${value})`;
+function periodTimestamp(value: SQL): SQL {
+	return sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN date_trunc('second', CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END) END`;
 }
 
 export function inPeriod(
-	db: DbClient,
 	value: SQL,
 	params: BillingActivityPeriod,
 	normalize: boolean,
 ): SQL[] {
-	const column = normalize ? periodTimestamp(db, value) : value;
+	const column = normalize ? periodTimestamp(value) : value;
 	const start = normalize
-		? periodTimestamp(db, sql`${params.periodStart}`)
+		? periodTimestamp(sql`${params.periodStart}`)
 		: sql`${params.periodStart}`;
 	const end = normalize
-		? periodTimestamp(db, sql`${params.periodEnd}`)
+		? periodTimestamp(sql`${params.periodEnd}`)
 		: sql`${params.periodEnd}`;
 	return [sql`${column} >= ${start}`, sql`${column} < ${end}`];
 }
 
-interface ActivityRow {
+export interface ActivityRow {
 	agentId: string | null;
 	lastAt: string | null;
 }
@@ -68,15 +63,6 @@ export function readLatestAgentActivity(
 	const org = sql.identifier(orgColumn.name);
 	const agent = sql.identifier(agentColumn.name);
 	const time = sql.identifier(timeColumn.name);
-	if (coreStore(store) === "d1") {
-		return store.all<ActivityRow>(sql`
-			SELECT ${agent} AS "agentId", MAX(${time}) AS "lastAt"
-			FROM ${table}
-			WHERE ${org} = ${organizationId}
-				AND ${time} >= ${periodStart} AND ${time} < ${periodEnd}
-			GROUP BY ${agent}
-		`);
-	}
 	// Seek to each distinct agent and its last receipt in the period. Reading
 	// the IDs from receipts also preserves historical IDs absent from the directory.
 	return store.all<ActivityRow>(sql`
