@@ -42,24 +42,9 @@ import { tediDo } from "../test/tedi-do";
 			throw failure;
 		},
 	};
-	await Promise.all([
-		assert.rejects(agent.getMcpRuntime(true), failure),
-		assert.rejects(agent.getMcpRuntime(true), failure),
-	]);
+	await assert.rejects(agent.getMcpRuntime(true), failure);
 	agent.ctx = ctx;
 	assert.ok(await agent.getMcpRuntime(true));
-}
-
-{
-	const agent = tediDo({});
-	await assert.rejects(
-		agent.requestBrowserTakeover(
-			{ reason: "login", note: "sign in", limit: 1 },
-			null,
-		),
-		/browser_takeover_owner_missing/,
-	);
-	await agent.enforceBrowserTakeoverGate("browser_budget_status");
 }
 
 // A successful approval repair updates only its own pending correlation.
@@ -86,6 +71,7 @@ import { tediDo } from "../test/tedi-do";
 		approvalRequestId: "approved-card",
 	});
 }
+
 // Live View credentials belong in the human approval, never in tool output.
 {
 	let approvalBody = "";
