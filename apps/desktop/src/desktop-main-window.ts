@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { desktopUserAgent } from "./channel";
 import {
 	app,
 	clipboard,
@@ -393,7 +394,7 @@ export function createMainWindow({
 			.catch(() => {});
 	});
 	view.webContents.setUserAgent(
-		`${view.webContents.getUserAgent()} TedixDesktop/${app.getVersion()}`,
+		desktopUserAgent(view.webContents.getUserAgent(), app.getVersion()),
 	);
 	navigation.configureOsNavigation(view.webContents);
 	view.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {

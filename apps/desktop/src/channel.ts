@@ -12,3 +12,7 @@ export const desktopName =
 export const desktopProtocol = isolatedDesktop
 	? `tedix-${desktopChannel}`
 	: "tedix";
+
+export function desktopUserAgent(base: string, version: string): string {
+	return `${base} TedixDesktop/${version} TedixChannel/${desktopChannel}`;
+}

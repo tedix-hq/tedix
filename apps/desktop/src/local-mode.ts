@@ -6,6 +6,7 @@ import {
 	session,
 	WebContentsView,
 } from "electron";
+import { desktopUserAgent } from "./channel";
 import {
 	defaultLocalOrigin,
 	localOrigin,
@@ -443,7 +444,7 @@ function loadWorkspace() {
 	const contents = view.webContents;
 	if (bundled)
 		contents.setUserAgent(
-			`${contents.getUserAgent()} TedixDesktop/${app.getVersion()}`,
+			desktopUserAgent(contents.getUserAgent(), app.getVersion()),
 		);
 	const inside = (url: string) => localPageAllowed(url, origin);
 	const guard = (event: Electron.Event, url: string) => {
