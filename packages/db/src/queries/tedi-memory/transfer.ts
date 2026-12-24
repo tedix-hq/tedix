@@ -1,12 +1,9 @@
+import type { TediDocumentTable } from "./documents";
+import { tediMemoryDocuments as sharedDocuments } from "../../schema-pg/core";
 import { and, asc, eq, exists, gt, inArray, notExists, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type TediMemoryDocumentRow,
-	tediMemoryDocuments as schemaTediMemoryDocuments,
-	tediMemoryStoreRoutes as schemaTediMemoryStoreRoutes,
-} from "../../schema/tedi-memory";
-import { tedis as schemaTedis } from "../../schema/tedis";
+import { type TediMemoryDocumentRow } from "../../schema/tedi-memory";
+import { tedis, tediMemoryStoreRoutes as routes } from "../../schema-pg/core";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import { routeLock } from "./routes";
 
@@ -16,7 +13,6 @@ function restoreHolds(
 	organizationId: string,
 	claim: string,
 ) {
-	const routes = coreTable(db, schemaTediMemoryStoreRoutes);
 	return db
 		.select({ held: sql`1`.as("held") })
 		.from(routes)
@@ -37,17 +33,16 @@ export async function clearTediMemoryForRestore(
 	db: DbQueryClient,
 	params: { organizationId: string; claim: string },
 ): Promise<boolean> {
-	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
 	const holds = restoreHolds(db, params.organizationId, params.claim);
 	const results = await db.batch(
 		batchNonEmpty([
 			...routeLock(db, params.organizationId, "write"),
 			restoreHolds(db, params.organizationId, params.claim),
 			db
-				.delete(tediMemoryDocuments)
+				.delete(sharedDocuments)
 				.where(
 					and(
-						eq(tediMemoryDocuments.organizationId, params.organizationId),
+						eq(sharedDocuments.organizationId, params.organizationId),
 						exists(holds),
 					),
 				),
@@ -71,7 +66,6 @@ export async function insertTediMemoryRowsForRestore(
 	if (params.rows.some((row) => row.organizationId !== params.organizationId))
 		throw new Error("Tedi memory row is outside this organization");
 	if (!params.rows.length) return true;
-	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
 	const holds = restoreHolds(db, params.organizationId, params.claim);
 	// Rows inserted after the route moved are removed again by exact id, in
 	// chunks that stay under D1's bound-parameter limit.
@@ -80,14 +74,14 @@ export async function insertTediMemoryRowsForRestore(
 		50,
 	).map((ids) =>
 		db
-			.delete(tediMemoryDocuments)
-			.where(and(inArray(tediMemoryDocuments.id, ids), notExists(holds)))
-			.returning({ undoneId: tediMemoryDocuments.id }),
+			.delete(sharedDocuments)
+			.where(and(inArray(sharedDocuments.id, ids), notExists(holds)))
+			.returning({ undoneId: sharedDocuments.id }),
 	);
 	const results = await db.batch(
 		batchNonEmpty([
 			...routeLock(db, params.organizationId, "write"),
-			...params.rows.map((row) => db.insert(tediMemoryDocuments).values(row)),
+			...params.rows.map((row) => db.insert(sharedDocuments).values(row)),
 			...undo,
 		]),
 	);
@@ -100,20 +94,18 @@ export async function insertTediMemoryRowsForRestore(
 export async function listTediMemoryDocumentPage(
 	db: DbQueryClient,
 	params: { organizationId: string; afterId?: string; limit: number },
+	table: TediDocumentTable = sharedDocuments,
 ): Promise<TediMemoryDocumentRow[]> {
-	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
 	return db
 		.select()
-		.from(tediMemoryDocuments)
+		.from(table)
 		.where(
 			and(
-				eq(tediMemoryDocuments.organizationId, params.organizationId),
-				params.afterId === undefined
-					? undefined
-					: gt(tediMemoryDocuments.id, params.afterId),
+				eq(table.organizationId, params.organizationId),
+				params.afterId === undefined ? undefined : gt(table.id, params.afterId),
 			),
 		)
-		.orderBy(asc(tediMemoryDocuments.id))
+		.orderBy(asc(table.id))
 		.limit(params.limit);
 }
 
@@ -121,12 +113,12 @@ export async function listTediMemoryDocumentPage(
 export async function deleteTediMemoryDocumentsForOrganization(
 	db: DbQueryClient,
 	organizationId: string,
+	table: TediDocumentTable = sharedDocuments,
 ): Promise<number> {
-	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
 	const deleted = await db
-		.delete(tediMemoryDocuments)
-		.where(eq(tediMemoryDocuments.organizationId, organizationId))
-		.returning({ id: tediMemoryDocuments.id });
+		.delete(table)
+		.where(eq(table.organizationId, organizationId))
+		.returning({ id: table.id });
 	return deleted.length;
 }
 
@@ -134,14 +126,14 @@ export async function deleteTediMemoryDocumentsForOrganization(
 export async function insertTediMemoryDocumentRows(
 	db: DbQueryClient,
 	rows: readonly TediMemoryDocumentRow[],
+	table: TediDocumentTable = sharedDocuments,
 ): Promise<number> {
 	const [first, ...rest] = rows;
 	if (!first) return 0;
-	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
 	// One statement per row stays under D1's bound-parameter limit.
 	await db.batch([
-		db.insert(tediMemoryDocuments).values(first),
-		...rest.map((row) => db.insert(tediMemoryDocuments).values(row)),
+		db.insert(table).values(first),
+		...rest.map((row) => db.insert(table).values(row)),
 	]);
 	return rows.length;
 }
@@ -151,7 +143,6 @@ export async function listExistingTediIds(
 	db: DbQueryClient,
 	params: { organizationId: string; tediIds: readonly string[] },
 ): Promise<string[]> {
-	const tedis = coreTable(db, schemaTedis);
 	const found: string[] = [];
 	for (let start = 0; start < params.tediIds.length; start += 50) {
 		const rows = await db

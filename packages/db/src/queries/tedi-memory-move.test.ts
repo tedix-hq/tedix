@@ -1,13 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { createDbClient } from "../client";
-import { organizations } from "../schema/organizations";
 import {
-	tediMemoryDocuments,
-	type TediMemoryDocumentRow,
-} from "../schema/tedi-memory";
-import { tedis } from "../schema/tedis";
+	organizations,
+	tedis,
+	tediMemoryDocuments as sharedDocuments,
+} from "../schema-pg/core";
+import { createDbClient } from "../client";
+import type { TediMemoryDocumentRow } from "../schema/tedi-memory";
+import { tediMemoryDocuments } from "../tenant-store/memory-schema/tedi-memory";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { tenantStoreMigrations } from "../tenant-store/migrations";
@@ -41,11 +41,11 @@ const ORG = "fictional-org";
 async function fixture() {
 	const { db: shared, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	await shared.insert(coreTable(shared, organizations)).values([
+	await shared.insert(organizations).values([
 		{ id: ORG, name: "Fictional", slug: "fictional" },
 		{ id: "fictional-other", name: "Other", slug: "other" },
 	]);
-	await shared.insert(coreTable(shared, tedis)).values(
+	await shared.insert(tedis).values(
 		[
 			["tedi-a", ORG],
 			["tedi-b", ORG],
@@ -106,10 +106,7 @@ async function fixture() {
 		});
 	const input = { organizationId: ORG, actor: "operator:test", shared, owner };
 	const sharedRows = () =>
-		shared
-			.select()
-			.from(coreTable(shared, tediMemoryDocuments))
-			.orderBy(coreTable(shared, tediMemoryDocuments).id);
+		shared.select().from(sharedDocuments).orderBy(sharedDocuments.id);
 	const ownerRows = () =>
 		local.select().from(tediMemoryDocuments).orderBy(tediMemoryDocuments.id);
 	return {

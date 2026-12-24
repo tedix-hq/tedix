@@ -1,4 +1,10 @@
 import type { ContentSourceConfigJson } from "../schema/content-sources";
+import type { MemoryRevision } from "@tedix/agent-governance/types";
+import type {
+	TediMemoryAuthorType,
+	TediMemoryDocumentKind,
+	TediMemoryStorePlane,
+} from "../schema/tedi-memory";
 import type {
 	DecisionGraphEdgeKind,
 	DecisionGraphNodeKind,
@@ -11440,16 +11446,16 @@ export const tediMemoryDocuments = pgTable(
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		tediId: text("tedi_id").notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind").$type<TediMemoryDocumentKind>().notNull(),
 		name: text("name").notNull(),
 		version: bigint("version", { mode: "number" }).notNull(),
-		revision: jsonb("revision"),
-		sections: jsonb("sections"),
+		revision: jsonb("revision").$type<MemoryRevision>(),
+		sections: jsonb("sections").$type<Record<string, string>>(),
 		description: text("description"),
 		content: text("content"),
 		removed: boolean("removed").notNull().default(false),
 		charCount: bigint("char_count", { mode: "number" }).notNull(),
-		authorType: text("author_type").notNull(),
+		authorType: text("author_type").$type<TediMemoryAuthorType>().notNull(),
 		authorId: text("author_id").notNull(),
 		changeSummary: text("change_summary").notNull(),
 		createdAt: text("created_at")
@@ -11489,7 +11495,7 @@ export const tediMemoryStoreRoutes = pgTable(
 	"tedi_memory_store_routes",
 	{
 		organizationId: text("organization_id").primaryKey(),
-		plane: text("plane").notNull(),
+		plane: text("plane").$type<TediMemoryStorePlane>().notNull(),
 		parityDigest: text("parity_digest"),
 		updatedBy: text("updated_by").notNull(),
 		updatedAt: text("updated_at").notNull(),

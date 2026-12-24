@@ -1,11 +1,7 @@
+import { tediMemoryStoreRoutes as routes } from "../../schema-pg/core";
 import { and, eq, ne, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type TediMemoryStorePlane,
-	tediMemoryStoreRoutes as schemaTediMemoryStoreRoutes,
-} from "../../schema/tedi-memory";
+import type { TediMemoryStorePlane } from "../../schema/tedi-memory";
 import { batchNonEmpty } from "../../utils/batch";
 
 /** Thrown, and sent across the owner RPC, while an organization's memory moves stores. */
@@ -16,14 +12,13 @@ export const TEDI_MEMORY_MOVING_MESSAGE =
  * On Postgres, shared document writes hold the organization's route lock in
  * shared mode and route changes hold it alone. A change therefore waits for
  * writes that already passed their route check, and later writes see the new
- * route. D1 runs one batch at a time, so it needs no lock.
+ * route.
  */
 export function routeLock(
 	db: DbQueryClient,
 	organizationId: string,
 	mode: "write" | "move",
 ) {
-	if (coreStore(db) !== "postgres") return [];
 	const lock = sql.raw(
 		mode === "move" ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared",
 	);
@@ -39,7 +34,6 @@ export function routeLock(
 
 /** Shared writes are fenced once the organization leaves the shared plane. */
 export function movedOffShared(db: DbQueryClient, organizationId: string) {
-	const routes = coreTable(db, schemaTediMemoryStoreRoutes);
 	return db
 		.select({ fenced: sql`1`.as("fenced") })
 		.from(routes)
@@ -65,7 +59,6 @@ export async function readTediMemoryStoreRoute(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<TediMemoryStoreRoute> {
-	const routes = coreTable(db, schemaTediMemoryStoreRoutes);
 	const [row] = await db
 		.select({ plane: routes.plane, claim: routes.updatedAt })
 		.from(routes)
@@ -99,7 +92,6 @@ export async function moveTediMemoryStoreRoute(
 		parityDigest?: string | null;
 	},
 ): Promise<boolean> {
-	const routes = coreTable(db, schemaTediMemoryStoreRoutes);
 	const values = {
 		plane: params.to,
 		updatedBy: params.updatedBy,

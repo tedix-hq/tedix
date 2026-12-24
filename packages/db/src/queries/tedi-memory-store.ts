@@ -9,6 +9,7 @@ import type { MemoryRevision } from "@tedix/agent-governance/types";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { DbQueryClient } from "../query-client";
 import type { TediMemoryDocumentKind } from "../schema/tedi-memory";
+import { tediMemoryDocuments as ownerDocuments } from "../tenant-store/memory-schema/tedi-memory";
 import {
 	authorizeMemoryOwner,
 	memoryStoreName,
@@ -24,6 +25,7 @@ import {
 	saveTediMemoryRevisionReview,
 	type AppendTediMemoryVersionParams,
 	type TediMemoryBundleRow,
+	type TediDocumentTable,
 } from "./tedi-memory/documents";
 import {
 	getTediMemoryDocumentVersion,
@@ -38,6 +40,7 @@ export interface TediMemoryStoreScope {
 }
 type Document = { kind: TediMemoryDocumentKind; name: string };
 interface Context {
+	table?: TediDocumentTable;
 	db: DbQueryClient;
 	scope: TediMemoryStoreScope;
 	/** Shared-store writes check the organization's route in the same statement. */
@@ -46,19 +49,19 @@ interface Context {
 
 const operations = {
 	current: (c: Context, input: Document) =>
-		getCurrentTediMemoryDocument(c.db, { ...c.scope, ...input }),
+		getCurrentTediMemoryDocument(c.db, { ...c.scope, ...input }, c.table),
 	version: (c: Context, input: Document & { version: number }) =>
-		getTediMemoryDocumentVersion(c.db, { ...c.scope, ...input }),
+		getTediMemoryDocumentVersion(c.db, { ...c.scope, ...input }, c.table),
 	versions: (c: Context, input: Document & { limit: number }) =>
-		listTediMemoryDocumentVersions(c.db, { ...c.scope, ...input }),
+		listTediMemoryDocumentVersions(c.db, { ...c.scope, ...input }, c.table),
 	history: (c: Context, input: Document) =>
-		listTediMemoryDocumentHistory(c.db, { ...c.scope, ...input }),
+		listTediMemoryDocumentHistory(c.db, { ...c.scope, ...input }, c.table),
 	documents: (c: Context, _input: Record<string, never>) =>
-		listTediMemoryDocumentKeys(c.db, c.scope),
+		listTediMemoryDocumentKeys(c.db, c.scope, c.table),
 	notes: (c: Context, _input: Record<string, never>) =>
-		listCurrentTediMemoryNotes(c.db, c.scope),
+		listCurrentTediMemoryNotes(c.db, c.scope, c.table),
 	revision: (c: Context, input: { revisionId: string; document?: Document }) =>
-		getTediMemoryRevisionRow(c.db, { ...c.scope, ...input }),
+		getTediMemoryRevisionRow(c.db, { ...c.scope, ...input }, c.table),
 	review: (
 		c: Context,
 		input: {
@@ -72,6 +75,7 @@ const operations = {
 			c.db,
 			{ ...c.scope, ...input },
 			{ fenced: c.fenced },
+			c.table,
 		),
 	append: (
 		c: Context,
@@ -81,9 +85,10 @@ const operations = {
 			c.db,
 			{ ...input, ...c.scope },
 			{ fenced: c.fenced },
+			c.table,
 		),
 	importBundle: (c: Context, rows: TediMemoryBundleRow[]) =>
-		insertTediMemoryBundle(c.db, c.scope, rows, { fenced: c.fenced }),
+		insertTediMemoryBundle(c.db, c.scope, rows, { fenced: c.fenced }, c.table),
 };
 
 export type TediMemoryOperation = keyof typeof operations;
@@ -141,7 +146,10 @@ export function localTediMemoryStore(
 ): TediMemoryStore {
 	const bound = { organizationId: scope.organizationId, tediId: scope.tediId };
 	return (query) =>
-		executeTediMemoryQuery({ db, scope: bound, fenced: false }, query);
+		executeTediMemoryQuery(
+			{ db, scope: bound, fenced: false, table: ownerDocuments },
+			query,
+		);
 }
 
 export type OrganizationMemoryOwner = Extract<

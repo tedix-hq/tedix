@@ -13,7 +13,10 @@ import {
 	memoryStoreName,
 	type MemoryOwnerAccess,
 } from "../tenant-store/memory-owner";
-import { tediMemoryOwnerState } from "../tenant-store/memory-schema/tedi-memory";
+import {
+	tediMemoryDocuments as ownerDocuments,
+	tediMemoryOwnerState,
+} from "../tenant-store/memory-schema/tedi-memory";
 import type { TenantStore } from "../tenant-store/store";
 import {
 	deleteTediMemoryDocumentsForOrganization,
@@ -62,7 +65,12 @@ export async function executeOwnedTediMemory(
 	if (state !== "owner" && (state !== "released" || isTediMemoryWrite(query)))
 		throw new Error(TEDI_MEMORY_MOVING_MESSAGE);
 	return executeTediMemoryQuery(
-		{ db, scope: { organizationId, tediId }, fenced: false },
+		{
+			db,
+			scope: { organizationId, tediId },
+			fenced: false,
+			table: ownerDocuments,
+		},
 		query,
 	);
 }
@@ -108,19 +116,27 @@ export async function executeTediMemoryMove(
 			if (hold?.state !== "importing" || hold.claim !== operation.claim)
 				throw new Error("Another tedi memory move holds the owner store");
 			if (operation.kind === "clear")
-				return deleteTediMemoryDocumentsForOrganization(db, organizationId);
+				return deleteTediMemoryDocumentsForOrganization(
+					db,
+					organizationId,
+					ownerDocuments,
+				);
 			if (operation.rows.length > TEDI_MEMORY_MOVE_PAGE)
 				throw new Error(`Copy at most ${TEDI_MEMORY_MOVE_PAGE} rows per call`);
 			if (operation.rows.some((row) => row.organizationId !== organizationId))
 				throw new Error("Tedi memory row is outside this organization");
-			return insertTediMemoryDocumentRows(db, operation.rows);
+			return insertTediMemoryDocumentRows(db, operation.rows, ownerDocuments);
 		}
 		case "page":
-			return listTediMemoryDocumentPage(db, {
-				organizationId,
-				afterId: operation.afterId,
-				limit: TEDI_MEMORY_MOVE_PAGE,
-			});
+			return listTediMemoryDocumentPage(
+				db,
+				{
+					organizationId,
+					afterId: operation.afterId,
+					limit: TEDI_MEMORY_MOVE_PAGE,
+				},
+				ownerDocuments,
+			);
 		case "read":
 			// Parity reads compare a store before it serves, so they skip the state check.
 			if (isTediMemoryWrite(operation.query))
@@ -130,6 +146,7 @@ export async function executeTediMemoryMove(
 					db,
 					scope: { organizationId, tediId: operation.tediId },
 					fenced: false,
+					table: ownerDocuments,
 				},
 				operation.query,
 			);
