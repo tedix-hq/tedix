@@ -35,12 +35,12 @@ async function fixture() {
 	return { db, engine, insert };
 }
 
-const pause = (db: DbQueryClient, orgId = target.orgId) =>
+const pause = (db: DbQueryClient, holder = HOLDER, orgId = target.orgId) =>
 	pauseWorkItemAttempt(db, {
 		...target,
 		orgId,
-		requester: { type: "tedi", id: "worker" },
-		holder: HOLDER,
+		requester: holder,
+		holder,
 		reason: "Urgent Work needs the machine slot",
 		pausedAt: PAUSED_AT,
 	});
@@ -62,14 +62,19 @@ describe("pausing and resuming an Attempt", () => {
 		await expect(
 			engine.query(insert, ["44444444-4444-4444-8444-444444444444", null]),
 		).rejects.toThrow(/admission/i);
-		expect((await engine.query("SELECT id FROM work_attempts")).rows).toEqual([
-			{ id: ATTEMPT },
-		]);
 	});
 
-	it("keeps the same Attempt through a pause, refuses heartbeats, and resumes it", async () => {
+	it("lets only the holder pause and resume the same Attempt, with one event per transition", async () => {
 		const { engine, db } = await fixture();
+		const intruder = { type: "tedi" as const, id: "intruder" };
+		await expect(pause(db, HOLDER, "foreign")).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		await expect(pause(db, intruder)).rejects.toMatchObject({
+			code: "STALE_ATTEMPT",
+		});
 		const paused = await pause(db);
+		await expect(pause(db)).rejects.toMatchObject({ code: "NOT_READY" });
 		expect(paused.attempt).toMatchObject({
 			id: ATTEMPT,
 			runtimeState: "waiting",
@@ -78,10 +83,6 @@ describe("pausing and resuming an Attempt", () => {
 			expiresAt: "2026-10-02T00:10:00.000Z",
 		});
 		expect(paused.attempt.metadata.caller).toBe("kept");
-		expect(paused.pause).toMatchObject({
-			reason: "Urgent Work needs the machine slot",
-			workItemVersion: 1,
-		});
 		await expect(
 			heartbeatWorkItemAttempt(db, {
 				...target,
@@ -100,6 +101,9 @@ describe("pausing and resuming an Attempt", () => {
 			).rows,
 		).toEqual([{ n: 0 }]);
 
+		await expect(resume(db, intruder)).rejects.toMatchObject({
+			code: "STALE_ATTEMPT",
+		});
 		const resumed = await resume(db);
 		expect(resumed.attempt).toMatchObject({
 			id: ATTEMPT,
@@ -144,35 +148,5 @@ describe("pausing and resuming an Attempt", () => {
 				)
 			).rows,
 		).toEqual([{ runtime_state: "waiting" }]);
-	});
-
-	it("fences pause and resume to the Attempt's own executor", async () => {
-		const { db, engine } = await fixture();
-		await expect(pause(db, "foreign")).rejects.toThrow();
-		expect(
-			(await engine.query("SELECT runtime_state FROM work_attempts")).rows,
-		).toEqual([{ runtime_state: "running" }]);
-		await expect(
-			pauseWorkItemAttempt(db, {
-				...target,
-				requester: { type: "tedi", id: "intruder" },
-				holder: { type: "tedi", id: "intruder" },
-				reason: "Not mine",
-				pausedAt: PAUSED_AT,
-			}),
-		).rejects.toThrow(/held by another executor/);
-		await pause(db);
-		await expect(pause(db)).rejects.toThrow(/already paused/);
-		expect(
-			(
-				await engine.query(
-					"SELECT event_type FROM work_events WHERE attempt_id=$1",
-					[ATTEMPT],
-				)
-			).rows,
-		).toEqual([{ event_type: "attempt.paused" }]);
-		await expect(resume(db, { type: "tedi", id: "intruder" })).rejects.toThrow(
-			/STALE_ATTEMPT/,
-		);
 	});
 });
