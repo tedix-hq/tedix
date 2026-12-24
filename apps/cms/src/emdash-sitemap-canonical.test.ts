@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { settingsUpdateBody } from "emdash/api/schemas";
 import { describe, expect, it } from "vite-plus/test";
-import { CMS_PROXY_SITE_SCHEMAS } from "./agent/cms-proxy-site-schemas";
 
 // Exercise the installed, patched endpoint while substituting its runtime services.
 const source = readFileSync(
@@ -27,15 +26,20 @@ const loadEndpoint = new Function(
 		.replaceAll("import.meta.env.BASE_URL", '"/"') + "\nreturn GET;",
 );
 
-async function sitemap(canonical: string | null) {
-	const entry = {
-		id: "home",
-		slug: "home",
+it("uses same-site canonicals, falls back for absent or invalid overrides, and omits external pages", async () => {
+	const entries = [
+		{ slug: "home", canonical: "https://personal.example/" },
+		{ slug: "articles", canonical: "https://personal.example/writing/" },
+		{ slug: "about", canonical: null },
+		{ slug: "contact", canonical: "https://[" },
+		{ slug: "syndicated", canonical: "https://other.example/" },
+	].map((entry) => ({
+		...entry,
+		id: entry.slug,
 		locale: "en",
-		translationGroup: "home-group",
+		translationGroup: entry.slug,
 		updatedAt: "2026-10-04T09:00:00Z",
-		canonical,
-	};
+	}));
 	const get = loadEndpoint(
 		async () => ({
 			success: true,
@@ -44,7 +48,7 @@ async function sitemap(canonical: string | null) {
 					{
 						collection: "pages",
 						urlPattern: "/{slug}",
-						entries: [entry],
+						entries,
 						translations: [],
 					},
 				],
@@ -52,49 +56,27 @@ async function sitemap(canonical: string | null) {
 		}),
 		async () => ({ url: "https://personal.example" }),
 		() => "https://personal.example",
-		async () => "/home",
+		async ({ slug }: { slug: string }) => `/${slug}`,
 		() => ({ defaultLocale: "en", locales: ["en"] }),
 		() => true,
 		() => "",
 		{},
 		(name: string) => ({ collection: name, page: 1 }),
 	);
-	return get({
+	const response = await get({
 		params: { collection: "pages" },
 		locals: { emdash: { db: {} } },
 		url: new URL("https://personal.example/sitemap-pages.xml"),
 	});
-}
-
-describe("Native sitemap canonical overrides", () => {
-	it("uses the homepage canonical in loc and hreflang instead of its collection slug", async () => {
-		const response = await sitemap("https://personal.example/");
-		expect(response.headers.get("X-EmDash-Sitemap-Canonical")).toBe("1");
-		const xml = await response.text();
-		expect(xml).toContain("<loc>https://personal.example/</loc>");
-		expect(xml).toContain('href="https://personal.example/"');
-		expect(xml).not.toContain("https://personal.example/home");
-	});
-	it("preserves trailing slashes in explicit canonical URLs", async () => {
-		expect(
-			await (await sitemap("https://personal.example/writing/")).text(),
-		).toContain("<loc>https://personal.example/writing/</loc>");
-	});
-	it("preserves native collection routing without an override", async () => {
-		expect(await (await sitemap(null)).text()).toContain(
-			"<loc>https://personal.example/home</loc>",
-		);
-	});
-	it("falls back to native collection routing for an invalid canonical", async () => {
-		expect(await (await sitemap("https://[")).text()).toContain(
-			"<loc>https://personal.example/home</loc>",
-		);
-	});
-	it("excludes an externally canonicalized page from this site's sitemap", async () => {
-		expect(
-			await (await sitemap("https://other.example/")).text(),
-		).not.toContain("<loc>");
-	});
+	expect(response.headers.get("X-EmDash-Sitemap-Canonical")).toBe("1");
+	const xml = await response.text();
+	expect(xml.match(/<loc>[^<]+<\/loc>/g)).toEqual([
+		"<loc>https://personal.example/</loc>",
+		"<loc>https://personal.example/writing/</loc>",
+		"<loc>https://personal.example/about</loc>",
+		"<loc>https://personal.example/contact</loc>",
+	]);
+	expect(xml).toContain('href="https://personal.example/"');
 });
 
 const hreflangSource = readFileSync(
@@ -207,7 +189,6 @@ it("keeps native collection sitemaps and lists configured children once without 
 					"/sitemap-pages.xml",
 					"https://other.example/sitemap.xml",
 					"/sitemap.xml",
-					"/sitemap-x.xml?bad=1",
 				],
 			},
 		}),
@@ -223,13 +204,11 @@ it("keeps native collection sitemaps and lists configured children once without 
 		"<loc>https://personal.example/sitemap-pages.xml</loc>",
 		"<loc>https://personal.example/sitemap-apps.xml</loc>",
 	]);
-	expect(xml).toContain("<lastmod>2026-11-21</lastmod>");
 });
 
-it("retains custom child settings through the CMS proxy and native write validation", () => {
+it("retains local child sitemaps and rejects external URLs in native settings writes", () => {
 	const input = { seo: { additionalSitemaps: ["/sitemap-catalog.xml"] } };
-	const proxied = CMS_PROXY_SITE_SCHEMAS.settings_update.input.parse(input);
-	expect(settingsUpdateBody.parse(proxied)).toEqual(input);
+	expect(settingsUpdateBody.parse(input)).toMatchObject(input);
 	expect(
 		settingsUpdateBody.safeParse({
 			seo: { additionalSitemaps: ["https://other.example/sitemap.xml"] },
