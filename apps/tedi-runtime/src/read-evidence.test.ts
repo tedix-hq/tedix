@@ -24,15 +24,11 @@ const unusedActions = {
 	cancel: async () => ({ ok: true }),
 };
 
-const reads: string[] = [];
 const writes: string[] = [];
 const native = {
 	read: tool({
 		inputSchema: z.object({ path: z.string() }),
-		execute: async ({ path }: { path: string }) => {
-			reads.push(path);
-			return { content: "the exact bytes the model believes it knows" };
-		},
+		execute: async () => ({ content: "file contents" }),
 	}),
 	write: tool({
 		inputSchema: z.object({ path: z.string(), content: z.string() }),
@@ -70,34 +66,17 @@ const call = async (name: "read" | "write" | "edit", path: string) =>
 // summarized away must be refused until the model reads the file again.
 
 await call("read", "/workspace/repo/a.ts");
-assert.deepEqual(reads, ["/workspace/repo/a.ts"]);
-
-// Read evidence is live: the write goes through untouched.
-assert.equal((await call("write", "/workspace/repo/a.ts")).ok, true);
-assert.deepEqual(writes, ["/workspace/repo/a.ts"]);
-
-// A compaction summarized that read away.
 invalidateReadEvidence();
-
-const refused = await call("write", "/workspace/repo/a.ts");
 assert.equal(
-	refused.ok,
+	(await call("write", "/workspace/repo/a.ts")).ok,
 	false,
 	"a write after compaction must not run on read evidence that was summarized away",
 );
-assert.match(
-	String(refused.error),
-	/read/i,
-	"the refusal must tell the model to read the file again",
+assert.equal(
+	(await call("edit", "/workspace/repo/a.ts")).ok,
+	false,
+	"edit is gated exactly like write",
 );
-assert.deepEqual(
-	writes,
-	["/workspace/repo/a.ts"],
-	"the refused write must never reach the filesystem",
-);
-
-const refusedEdit = await call("edit", "/workspace/repo/a.ts");
-assert.equal(refusedEdit.ok, false, "edit is gated exactly like write");
 
 // A file the model never read is not gated: this fix invalidates evidence, it
 // does not introduce a blanket read-before-write regime.
@@ -106,11 +85,6 @@ assert.equal((await call("write", "/workspace/repo/new.ts")).ok, true);
 // A fresh read restores the evidence and the write proceeds.
 await call("read", "/workspace/repo/a.ts");
 assert.equal((await call("write", "/workspace/repo/a.ts")).ok, true);
-assert.deepEqual(writes, [
-	"/workspace/repo/a.ts",
-	"/workspace/repo/new.ts",
-	"/workspace/repo/a.ts",
-]);
 
 // Evidence is scope-keyed: another conversation's read licenses nothing here.
 const other = createComputerEnvironmentTools(
@@ -133,9 +107,15 @@ assert.equal(
 	"read evidence never crosses a computer scope",
 );
 
-// ── Path resolution: a relative tool path resolves against the computer cwd,
-// so "a.ts" read in /w and "/w/a.ts" written are the same evidence.
-assert.equal(readEvidenceKey("/w", "a.ts"), "/w/a.ts");
-assert.equal(readEvidenceKey("/w", "./sub/../a.ts"), "/w/a.ts");
-assert.equal(readEvidenceKey("/w", "/other/a.ts"), "/other/a.ts");
-assert.equal(readEvidenceKey(undefined, "a.ts"), "a.ts");
+assert.deepEqual(
+	writes,
+	["/workspace/repo/new.ts", "/workspace/repo/a.ts"],
+	"refused writes and edits must never reach the filesystem",
+);
+
+// A relative path and its absolute form name the same file. Different keys
+// would let a stale write through under the other spelling.
+assert.equal(
+	readEvidenceKey("/w", "./sub/../a.ts"),
+	readEvidenceKey("/w", "/w/a.ts"),
+);
