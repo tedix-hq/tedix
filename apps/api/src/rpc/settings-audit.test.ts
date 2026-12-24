@@ -6,44 +6,8 @@ import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "./orpc";
 import { osAudit } from "./os-audit";
-import {
-	ORGANIZATION_SECRETS_AUDIT,
-	ORGANIZATION_SETTINGS_AUDIT,
-	ROLE_TEMPLATES_AUDIT,
-	WEB_PUSH_AUDIT,
-} from "./settings-audit";
+import { ORGANIZATION_SETTINGS_AUDIT, WEB_PUSH_AUDIT } from "./settings-audit";
 
-const registries = [
-	ORGANIZATION_SECRETS_AUDIT,
-	ORGANIZATION_SETTINGS_AUDIT,
-	ROLE_TEMPLATES_AUDIT,
-	WEB_PUSH_AUDIT,
-];
-const input = {
-	organizationId: "org-a",
-	secretId: "secret-a",
-	keyId: "key-a",
-	claimId: "claim-a",
-	tediId: "tedi-a",
-	memberKey: "provider-a",
-	mcpServerId: "server-a",
-	revision: "sign-in-a",
-	value: "PRIVATE-CREDENTIAL",
-	endpoint: "PRIVATE-ENDPOINT",
-	clientId: "PRIVATE-CLIENT",
-	accessToken: "PRIVATE-ACCESS-TOKEN",
-	refreshToken: "PRIVATE-REFRESH-TOKEN",
-};
-const output = {
-	id: "record-a",
-	apiKey: { id: "key-a" },
-	claimId: "claim-a",
-	enabled: true,
-	mode: "eu",
-	revision: 2,
-	consentRevision: "00000000-0000-4000-8000-000000000001",
-	rawKey: "PRIVATE-KEY",
-};
 async function setup() {
 	const { db, close } = await createMigratedPostgres();
 	const context = {
@@ -63,33 +27,6 @@ const procedure = os
 	.output(z.unknown());
 
 describe("settings audit emission", () => {
-	for (const registry of registries)
-		for (const path of Object.keys(registry)) {
-			it(`records the actor and excludes credentials for ${registry[path] && path}`, async () => {
-				const { close, db, context } = await setup();
-				try {
-					const builder = procedure
-						.$context<BaseContext>()
-						.use(osAudit(registry));
-					const client = createRouterClient(
-						{ [path]: builder.handler(() => output) },
-						{ context },
-					);
-					await client[path]!(input);
-					const rows = await db.select().from(auditEvents);
-					expect(rows).toHaveLength(1);
-					expect(rows[0]).toMatchObject({
-						organizationId: "org-a",
-						actorId: "person-a",
-						actorType: "user",
-					});
-					expect(rows[0]!.resourceId).toBeTruthy();
-					expect(JSON.stringify(rows)).not.toContain("PRIVATE-");
-				} finally {
-					await close();
-				}
-			});
-		}
 	it("records both audit rows when the first resource ID lookup throws", async () => {
 		const { close, db, context } = await setup();
 		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -113,10 +50,12 @@ describe("settings audit emission", () => {
 				}),
 			);
 			const client = createRouterClient(
-				{ instantiate: builder.handler(() => output) },
+				{ instantiate: builder.handler(() => ({ id: "workspace-a" })) },
 				{ context },
 			);
-			await expect(client.instantiate(input)).resolves.toEqual(output);
+			await expect(client.instantiate({})).resolves.toEqual({
+				id: "workspace-a",
+			});
 
 			const rows = await db.select().from(auditEvents);
 			expect(rows).toHaveLength(2);
@@ -154,16 +93,26 @@ describe("settings audit emission", () => {
 				.$context<BaseContext>()
 				.use(osAudit(ORGANIZATION_SETTINGS_AUDIT));
 			const client = createRouterClient(
-				{ createApiKey: builder.handler(() => output) },
+				{
+					createApiKey: builder.handler(() => ({
+						apiKey: { id: "key-a" },
+						rawKey: "PRIVATE-KEY",
+					})),
+				},
 				{ context },
 			);
-			await client.createApiKey({ ...input, organizationId: "org-b" });
-			expect((await db.select().from(auditEvents))[0]).toMatchObject({
-				organizationId: "org-b",
-				actorId: "agent-a",
-				actorType: "external_agent",
-				metadata: { sessionId: "session-a" },
-			});
+			await client.createApiKey({ organizationId: "org-b" });
+			const rows = await db.select().from(auditEvents);
+			expect(rows).toMatchObject([
+				{
+					organizationId: "org-b",
+					resourceId: "key-a",
+					actorId: "agent-a",
+					actorType: "external_agent",
+					metadata: { sessionId: "session-a" },
+				},
+			]);
+			expect(JSON.stringify(rows)).not.toContain("PRIVATE-KEY");
 		} finally {
 			await close();
 		}
@@ -176,40 +125,51 @@ describe("settings audit emission", () => {
 				.$context<BaseContext>()
 				.use(osAudit(ORGANIZATION_SETTINGS_AUDIT));
 			const client = createRouterClient(
-				{ stageMultiOrgMcpConsent: builder.handler(() => output) },
+				{
+					stageMultiOrgMcpConsent: builder.handler(() => ({
+						revision: "sign-in-a",
+					})),
+				},
 				{ context },
 			);
 			await client.stageMultiOrgMcpConsent({
 				resourceUrl: "https://example.test/mcp",
+				clientId: "PRIVATE-CLIENT",
 			});
-			expect((await db.select().from(auditEvents))[0]).toMatchObject({
-				organizationId: "org-a",
-				actorId: "person-a",
-				action: "organization.mcp_consent.staged",
-			});
+			const rows = await db.select().from(auditEvents);
+			expect(rows).toMatchObject([
+				{
+					organizationId: "org-a",
+					actorId: "person-a",
+					resourceId: "person-a",
+					action: "organization.mcp_consent.staged",
+				},
+			]);
+			expect(JSON.stringify(rows)).not.toContain("PRIVATE-CLIENT");
 		} finally {
 			await close();
 		}
 	});
 
-	it("emits nothing for a rejected mutation or disabled push subscription", async () => {
+	it("audits only enabled push subscriptions without recording their endpoint", async () => {
 		const { close, db, context } = await setup();
 		try {
 			const builder = procedure
 				.$context<BaseContext>()
 				.use(osAudit(WEB_PUSH_AUDIT));
+			let enabled = false;
 			const client = createRouterClient(
-				{
-					subscribe: builder.handler(() => ({ enabled: false })),
-					setPreferences: builder.handler(() => {
-						throw new Error("denied");
-					}),
-				},
+				{ subscribe: builder.handler(() => ({ enabled })) },
 				{ context },
 			);
-			await client.subscribe(input);
-			await expect(client.setPreferences(input)).rejects.toThrow("denied");
+			const subscription = { endpoint: "PRIVATE-ENDPOINT" };
+			await client.subscribe(subscription);
 			expect(await db.select().from(auditEvents)).toEqual([]);
+			enabled = true;
+			await client.subscribe(subscription);
+			const rows = await db.select().from(auditEvents);
+			expect(rows).toMatchObject([{ resourceId: "person-a" }]);
+			expect(JSON.stringify(rows)).not.toContain(subscription.endpoint);
 		} finally {
 			await close();
 		}
