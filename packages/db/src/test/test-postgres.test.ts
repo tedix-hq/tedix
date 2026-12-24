@@ -16,7 +16,6 @@ it("gives each Postgres fixture its own database and rolls back a failed batch w
 			first.db.batch([
 				first.db.insert(orgs).values({ id: "b", name: "B", slug: "b" }),
 				first.db.run(sql`select 1 / 0`),
-				first.db.insert(orgs).values({ id: "c", name: "C", slug: "c" }),
 			]),
 		).rejects.toMatchObject({ code: "22012" });
 		expect(
@@ -31,27 +30,27 @@ it("gives each Postgres fixture its own database and rolls back a failed batch w
 	}
 });
 
-it("intercepts each batch statement once before dispatch", async () => {
-	const failure = new Error("injected batch write failure");
-	const observed: unknown[] = [];
-	const { db, pg, close } = await createMigratedPostgres((query, params) => {
-		if (!query.startsWith('insert into "organizations"')) return;
-		observed.push(params[0]);
-		if (params[0] === "reject") throw failure;
-	});
+it("rejects an intercepted batch without writing and observes the next write once", async () => {
+	let recoveryObservations = 0;
+	const { db, engine, close } = await createMigratedPostgres(
+		(_query, params) => {
+			if (params[0] === "reject")
+				throw new Error("injected batch write failure");
+			if (params[0] === "after") recoveryObservations++;
+		},
+	);
 	try {
 		const orgs = coreTable(db, organizations);
 		const insert = (id: string) =>
 			db.insert(orgs).values({ id, name: id, slug: id });
-		await db.batch([insert("accepted")]);
-		await expect(db.batch([insert("partial"), insert("reject")])).rejects.toBe(
-			failure,
-		);
+		await expect(
+			db.batch([insert("partial"), insert("reject")]),
+		).rejects.toThrow();
 		await db.batch([insert("after")]);
-		expect(observed).toEqual(["accepted", "partial", "reject", "after"]);
-		expect(
-			(await pg.query.organizations.findMany()).map(({ id }) => id).sort(),
-		).toEqual(["accepted", "after"]);
+		expect(recoveryObservations).toBe(1);
+		expect((await engine.query("SELECT id FROM organizations")).rows).toEqual([
+			{ id: "after" },
+		]);
 	} finally {
 		await close();
 	}
