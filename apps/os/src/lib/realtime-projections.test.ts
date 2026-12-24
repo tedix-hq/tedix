@@ -1,138 +1,30 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { extname, join, relative, resolve } from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { join, resolve } from "node:path";
+import { expect, it } from "vite-plus/test";
 
-// A domain is either fully generated or fully hand-written. If a component
-// reads one namespace while realtime writes the other, it renders stale forever
-// with no error, retry or refetch.
+// Realtime writes these domains under generated query keys. A reader or writer
+// on a hand-written key for the same domain renders stale forever, with no
+// error, retry or refetch. `scripts/lint-os.ts` rejects such keys only in
+// key-shaped positions; it misses an alias like `const k = ["os-outputs", id]`.
+const HAND_WRITTEN_KEY =
+	/\[\s*["'`]os-(?:home-run-set|home-messages|home-conversations|approvals|outputs?)["'`]/;
 
-const SRC = resolve(process.cwd(), "src");
+// Prose names hand-written keys to explain why they are gone.
+const COMMENT_LINE = /^\s*(?:\/\/|\/?\*).*$/gm;
 
-/** Every product source file, minus tests, generated output, and the factory module. */
-function sourceFiles(directory: string): string[] {
-	return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-		const filePath = join(directory, entry.name);
-		if (filePath === join(SRC, "lib", "query-options")) return [];
-		if (entry.isDirectory()) return sourceFiles(filePath);
-		if (![".ts", ".tsx"].includes(extname(filePath))) return [];
-		if (filePath.includes(".test.")) return [];
-		if (filePath.endsWith("routeTree.gen.ts")) return [];
-		// The shared module defines generated keys; counting it as a
-		// caller would make every domain look generated.
-		if (filePath.endsWith(join("lib", "os-query-options.ts"))) return [];
-		return [filePath];
-	});
-}
-
-/**
- * Whole-line comments removed. Both namespaces are named in prose all over this
- * codebase — including the docblock of the module under test, which has to name
- * the generated factories it deliberately does not call — and prose is not a
- * cache read.
- */
-function codeOf(source: string): string {
-	return source
-		.split("\n")
-		.filter((line) => {
-			const trimmed = line.trimStart();
-			return !(
-				trimmed.startsWith("//") ||
-				trimmed.startsWith("*") ||
-				trimmed.startsWith("/*")
-			);
-		})
-		.join("\n");
-}
-
-/**
- * The four domains `patchQueryCachesFromEvent` writes. Deliberately not every
- * domain in the app: this guard covers what realtime touches, because that is
- * where a namespace split is invisible rather than merely wrong.
- */
-const REALTIME_DOMAINS = [
-	{
-		domain: "Home run set (run.*, approval.*)",
-		writer: "lib/realtime-cache-patchers.ts",
-		legacyHeads: ["os-home-run-set"],
-		generated: [
-			"homeRunSetQueryKey",
-			"homeRunSetQueryOptions",
-			"osQueryKeys.homeRunSet",
-		],
-	},
-	{
-		domain: "Home transcript (message.*)",
-		writer: "lib/realtime-cache-patchers.ts",
-		legacyHeads: ["os-home-messages"],
-		generated: [
-			"homeMessagesQueryKey",
-			"homeMessagesQueryOptions",
-			"osQueryKeys.homeMessages",
-		],
-	},
-	{
-		domain: "Pending approvals (approval.*)",
-		writer: "lib/realtime-cache-patchers.ts",
-		legacyHeads: ["os-approvals"],
-		generated: ["pendingApprovalsQueryOptions", "osQueryKeys.approvals"],
-	},
-	{
-		domain: "Canvas outputs (artifact.created)",
-		writer: "lib/realtime-projections.ts",
-		legacyHeads: ["os-outputs", "os-output"],
-		generated: [
-			"osQueryKeys.outputs",
-			"outputDetailQueryOptions",
-			"canvasOutputsQueryOptions",
-			"activeOutputLibraryQueryOptions",
-			"commandPaletteOutputLibraryQueryOptions",
-		],
-	},
-] as const;
-
-/**
- * A hand-written key is an array literal whose head is the namespace string.
- * Anchoring on `["` is what keeps `outcome.invalidated.push("os-outputs")` — a
- * human-readable label, not a key — out of the result.
- */
-function usesLegacyKey(code: string, heads: readonly string[]): boolean {
-	return heads.some((head) => new RegExp(`\\[\\s*"${head}"`).test(code));
-}
-
-function usesGeneratedKey(code: string, tokens: readonly string[]): boolean {
-	return tokens.some((token) =>
-		new RegExp(`\\b${token.replace(/\./g, "\\.")}\\b`).test(code),
+it("keeps realtime domains off hand-written query keys", () => {
+	const src = resolve(process.cwd(), "src");
+	const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(
+		(path) => /\.tsx?$/.test(path) && !path.includes(".test."),
 	);
-}
 
-describe("one key namespace per realtime domain", () => {
-	const files = sourceFiles(SRC).map((filePath) => ({
-		path: relative(SRC, filePath).split("\\").join("/"),
-		code: codeOf(readFileSync(filePath, "utf8")),
-	}));
-
-	for (const { domain, writer, legacyHeads, generated } of REALTIME_DOMAINS) {
-		it(`keeps ${domain} in exactly one namespace`, () => {
-			const legacyFiles = files
-				.filter((file) => usesLegacyKey(file.code, legacyHeads))
-				.map((file) => file.path);
-			const generatedFiles = files
-				.filter((file) => usesGeneratedKey(file.code, generated))
-				.map((file) => file.path);
-			const participants = [...legacyFiles, ...generatedFiles];
-
-			// Require the realtime writer so a missed key pattern cannot pass.
-			expect(participants).toContain(writer);
-
-			const verdict =
-				legacyFiles.length > 0 && generatedFiles.length > 0
-					? `${domain} is SPLIT across both key namespaces. Hand-written: ${legacyFiles.join(
-							", ",
-						)} | generated: ${generatedFiles.join(
-							", ",
-						)}. Prefix matching cannot cross between them, so whichever half realtime does not write renders stale forever. Move every listed file in ONE commit, or move none.`
-					: `${domain}: one namespace`;
-			expect(verdict).toBe(`${domain}: one namespace`);
-		});
-	}
+	// A broken file walk must not pass as "nothing found".
+	expect(files).toContain(join("lib", "realtime-cache-patchers.ts"));
+	expect(
+		files.filter((path) =>
+			HAND_WRITTEN_KEY.test(
+				readFileSync(join(src, path), "utf8").replace(COMMENT_LINE, ""),
+			),
+		),
+	).toEqual([]);
 });

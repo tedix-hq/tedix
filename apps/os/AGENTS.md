@@ -63,12 +63,12 @@ Enforcement is in two halves, and neither subsumes the other:
   inline `queryKey` literal, including positional `setQueryData` keys and
   literals hidden in a ternary. The former exceptions are fully migrated;
   the rule directly rejects handwritten keys without an allowance ledger.
-- **Runtime:** `src/lib/realtime-projections.test.ts` proves no realtime domain
-  is split.
+- **Test:** `src/lib/realtime-projections.test.ts` fails on any array literal
+  headed by a realtime domain's old hand-written key, including an aliased one.
 
 Known gap, deliberately shipped: the static rule matches key-shaped identifiers,
 so an aliased key (`const k = ["os-thing", id]; useQuery({ queryKey: k })`) is
-not flagged.
+not flagged outside the realtime domains.
 
 **Exact-key writers are why some domains cannot move yet.**
 `src/lib/realtime-cache-patchers.ts` patches with `setQueryData` by exact key, and

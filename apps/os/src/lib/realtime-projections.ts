@@ -68,8 +68,8 @@
  * - Pending approvals — GENERATED. The Activity reader, approval-rule
  *   invalidations, and realtime patches share `pendingApprovalsQueryOptions`.
  *
- * `realtime-projections.test.ts` scans readers and writers for domains split
- * across the two namespaces.
+ * `realtime-projections.test.ts` scans the source for hand-written keys in
+ * these domains.
  */
 
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
