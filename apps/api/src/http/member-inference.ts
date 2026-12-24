@@ -86,10 +86,11 @@ export async function memberInferenceMetadata(env: CloudflareEnv) {
 	);
 }
 
-type MemberInferenceContext = {
+export type MemberInferenceContext = {
 	db: ReturnType<typeof coreDb>;
 	env: CloudflareEnv;
 	organizationId: string;
+	userId: string;
 };
 
 export async function withAuthorizedMemberInference(
@@ -162,10 +163,15 @@ export async function withAuthorizedMemberInference(
 		target !== org.descopeTenantId
 	)
 		return refuse(403, "organization_mismatch");
-	return handle({ db, env, organizationId: org.organizationId });
+	return handle({
+		db,
+		env,
+		organizationId: org.organizationId,
+		userId: grant.data.descopeUserId,
+	});
 }
 
-export async function listMemberInferenceModels({
+export async function memberModels({
 	db,
 	env,
 	organizationId,
@@ -200,5 +206,14 @@ export async function listMemberInferenceModels({
 			created: 0,
 			owned_by: entry.provider,
 		}));
-	return Response.json({ object: "list", data }, { headers });
+	return data;
+}
+
+export async function listMemberInferenceModels(
+	context: MemberInferenceContext,
+) {
+	return Response.json(
+		{ object: "list", data: await memberModels(context) },
+		{ headers },
+	);
 }

@@ -47,6 +47,14 @@ app.get("/v1/models", async (c) => {
 		listMemberInferenceModels,
 	);
 });
+app.post("/v1/chat/completions", async (c) => {
+	const { withAuthorizedMemberInference } =
+		await import("./http/member-inference");
+	return withAuthorizedMemberInference(c.req.raw, c.env, async (context) => {
+		const { memberChat } = await import("./http/member-chat");
+		return memberChat(c.req.raw, context);
+	});
+});
 registerPublicRestRoutes(app, apiRouter);
 registerOpenApiDocs(app);
 registerKernelRoutes(app);
