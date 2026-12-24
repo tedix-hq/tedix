@@ -133,6 +133,8 @@ import type {
 } from "@tedix/api-contract/schemas/support";
 import type { WorkItemClass } from "@tedix/api-contract/schemas/work-item-record";
 import type { UpstreamHealthRecord } from "@tedix/api-contract/schemas/upstream-health";
+import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
+import type { ToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { z } from "zod";
 import {
 	pgSchema,
@@ -1067,6 +1069,7 @@ export const appTools = pgTable(
 		title: text("title").notNull(),
 		description: text("description"),
 		inputSchema: jsonb("input_schema")
+			.$type<ToolInputJsonSchema>()
 			.notNull()
 			.default(
 				sql.raw(
@@ -1085,7 +1088,7 @@ export const appTools = pgTable(
 		icons: jsonb("icons"),
 		executionTaskSupport: text("execution_task_support"),
 		annotations: jsonb("annotations"),
-		writeCapability: text("write_capability"),
+		writeCapability: text("write_capability").$type<ToolWriteCapability>(),
 		actionType: text("action_type"),
 		sensitiveData: boolean("sensitive_data").notNull().default(false),
 		publicEgress: boolean("public_egress").notNull().default(false),

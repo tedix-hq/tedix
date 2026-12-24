@@ -3,13 +3,10 @@
  * Drizzle ORM queries for organization state resolution and app eligibility.
  */
 
-import { coreTable } from "../core-store/client";
 import { and, eq, sql } from "drizzle-orm";
-import type { DbClient } from "../client";
-import { apps as schemaApps } from "../schema/apps";
-import { organizations as schemaOrganizations } from "../schema/organizations";
-import { appTools as schemaAppTools } from "../schema/tools";
-import { anyIds } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
+import type { DbQueryClient } from "../query-client";
+import { apps, appTools, organizations } from "../schema-pg/core";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 
 // =============================================================================
@@ -19,8 +16,7 @@ import { toolDefinitionIsLive } from "./tool-review-visibility";
 /**
  * Fetch non-entitlement organization state used by app gating.
  */
-export async function getOrgForGating(db: DbClient, orgId: string) {
-	const organizations = coreTable(db, schemaOrganizations);
+export async function getOrgForGating(db: DbQueryClient, orgId: string) {
 	return db
 		.select({
 			descopeTenantId: organizations.descopeTenantId,
@@ -35,9 +31,10 @@ export async function getOrgForGating(db: DbClient, orgId: string) {
 /**
  * Fetch enabled tool IDs for an org's installed apps.
  */
-export async function getInstalledToolIdsForOrg(db: DbClient, orgId: string) {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
+export async function getInstalledToolIdsForOrg(
+	db: DbQueryClient,
+	orgId: string,
+) {
 	const rows = await db
 		.select({ toolId: appTools.toolId })
 		.from(appTools)
@@ -61,10 +58,9 @@ export async function getInstalledToolIdsForOrg(db: DbClient, orgId: string) {
  * organization's app reads as missing.
  */
 export async function getAppGatingMetadata(
-	db: DbClient,
+	db: DbQueryClient,
 	params: { appId: string; organizationId: string },
 ) {
-	const apps = coreTable(db, schemaApps);
 	return db
 		.select({ gatingMetadata: apps.gatingMetadata })
 		.from(apps)
@@ -82,8 +78,10 @@ export async function getAppGatingMetadata(
  * Fetch enabled tool IDs for an app. The caller has already resolved the app
  * within its organization.
  */
-export async function getEnabledToolIdsForApp(db: DbClient, appId: string) {
-	const appTools = coreTable(db, schemaAppTools);
+export async function getEnabledToolIdsForApp(
+	db: DbQueryClient,
+	appId: string,
+) {
 	const rows = await db
 		.select({ toolId: appTools.toolId })
 		.from(appTools)
@@ -100,8 +98,7 @@ export async function getEnabledToolIdsForApp(db: DbClient, appId: string) {
 /**
  * Fetch all apps for an org with gating metadata.
  */
-export async function getOrgAppsWithGating(db: DbClient, orgId: string) {
-	const apps = coreTable(db, schemaApps);
+export async function getOrgAppsWithGating(db: DbQueryClient, orgId: string) {
 	return db
 		.select({
 			id: apps.id,
@@ -117,18 +114,17 @@ export async function getOrgAppsWithGating(db: DbClient, orgId: string) {
  * App IDs come from FGA (Descope AuthZ) — caller resolves which apps the tedi operates.
  */
 export async function getAppsWithGatingByIds(
-	db: DbClient,
+	db: DbQueryClient,
 	appIds: string[],
 	orgId: string,
 ) {
-	const apps = coreTable(db, schemaApps);
 	if (appIds.length === 0) return [];
 	return db
 		.select({ id: apps.id, gatingMetadata: apps.gatingMetadata })
 		.from(apps)
 		.where(
 			and(
-				anyIds(db, apps.id, [...new Set(appIds)]),
+				sql`${apps.id} = ANY(${pgTextArray([...new Set(appIds)])}::text[])`,
 				eq(apps.organizationId, orgId),
 			),
 		);
@@ -137,8 +133,10 @@ export async function getAppsWithGatingByIds(
 /**
  * Fetch enabled tools with full details for an app (runtime tools).
  */
-export async function getEnabledToolDetailsForApp(db: DbClient, appId: string) {
-	const appTools = coreTable(db, schemaAppTools);
+export async function getEnabledToolDetailsForApp(
+	db: DbQueryClient,
+	appId: string,
+) {
 	return db
 		.select({
 			toolId: appTools.toolId,
@@ -162,10 +160,9 @@ export async function getEnabledToolDetailsForApp(db: DbClient, appId: string) {
  * inferring safety from a provider-authored profile or a tool name.
  */
 export async function getPortableWebMcpToolAdmissions(
-	db: DbClient,
+	db: DbQueryClient,
 	appId: string,
 ) {
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select({
 			toolId: appTools.toolId,
