@@ -9,16 +9,14 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
 import {
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../../schema/billing";
+	billingAccounts,
+	billingPlanVersions,
+	billingUsageReservations,
+} from "../../schema-pg/core";
 import {
 	type BillingUsageReservation,
 	type BillingUsageSource,
-	billingUsageReservations as schemaBillingUsageReservations,
 } from "../../schema/billing-usage";
 import { estimateAiCredits } from "./ai-credit-estimates";
 import {
@@ -47,8 +45,6 @@ export type BillingReservationDecision =
 
 /** The organization's plan and its pinned credit rate, for pricing a hold. */
 export function billingPlanStatement(db: DbClient, organizationId: string) {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const billingPlanVersions = coreTable(db, schemaBillingPlanVersions);
 	return db
 		.select({
 			id: billingPlanVersions.id,
@@ -86,10 +82,6 @@ export async function reserveBillingUsage(
 		credits?: number;
 	},
 ): Promise<BillingReservationDecision> {
-	const billingUsageReservations = coreTable(
-		db,
-		schemaBillingUsageReservations,
-	);
 	const estimatedTokens =
 		input.estimatedInputTokens + input.estimatedOutputTokens;
 	if (
@@ -189,7 +181,7 @@ export async function reserveBillingUsage(
 			0, ${credits}, capacity.period_start, capacity.period_end,
 			${input.runId ?? null}, ${input.traceId ?? null},
 			${input.idempotencyKey}, NULL, ${input.expiresAt},
-			${jsonParameter(db, input.metadata ?? {})}, ${input.now}, ${input.now}
+			${sql.param(input.metadata ?? {}, billingUsageReservations.metadata)}::jsonb, ${input.now}, ${input.now}
 		FROM capacity
 		WHERE capacity.plan_version_id = ${plan?.id ?? null}
 			AND ${input.expiresAt} > ${input.now}
@@ -251,10 +243,6 @@ export async function releaseBillingReservation(
 		now: string;
 	},
 ): Promise<BillingUsageReservation | null> {
-	const billingUsageReservations = coreTable(
-		db,
-		schemaBillingUsageReservations,
-	);
 	const [row] = await db
 		.update(billingUsageReservations)
 		.set({
@@ -278,10 +266,6 @@ export async function expireBillingReservations(
 	db: DbClient,
 	now: string,
 ): Promise<number> {
-	const billingUsageReservations = coreTable(
-		db,
-		schemaBillingUsageReservations,
-	);
 	const rows = await db
 		.update(billingUsageReservations)
 		.set({ status: "expired", updatedAt: now })

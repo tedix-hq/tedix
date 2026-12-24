@@ -9,27 +9,22 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { aiCreditsForProviderCost } from "@tedix/api-contract/utils/credit-pricing";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonParameter } from "../../core-store/dialect";
 import {
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../../schema/billing";
-import { billingCreditConsumptions as schemaBillingCreditConsumptions } from "../../schema/billing-credits";
-import {
-	type BillingUsageCharge,
-	type BillingUsageSource,
+	billingAccounts,
+	billingPlanVersions,
+	billingCreditConsumptions,
+	billingUsageCharges,
+	billingUsagePeriods,
+	billingUsageReservations,
 	billingCallCostArchiveOutbox,
 	billingUsageQuarantines,
-	billingUsageCharges as schemaBillingUsageCharges,
-	billingUsagePeriods as schemaBillingUsagePeriods,
-	billingUsageReservations as schemaBillingUsageReservations,
+	tediCallCosts,
+} from "../../schema-pg/core";
+import type {
+	BillingUsageCharge,
+	BillingUsageSource,
 } from "../../schema/billing-usage";
-import { tediCallCosts } from "../../schema/tedi-usage";
-import {
-	chargeKeyParameter,
-	findExistingBillingUsageCharge,
-} from "./charge-keys";
+import { findExistingBillingUsageCharge } from "./charge-keys";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { parseCreditFx } from "./credit-pool";
 
@@ -93,19 +88,6 @@ export async function settleBillingUsage(
 		return duplicate;
 	}
 
-	const billingUsageReservations = coreTable(
-		db,
-		schemaBillingUsageReservations,
-	);
-	const billingUsageCharges = coreTable(db, schemaBillingUsageCharges);
-	const billingUsagePeriods = coreTable(db, schemaBillingUsagePeriods);
-	const billingPlanVersions = coreTable(db, schemaBillingPlanVersions);
-	const billingCreditConsumptions = coreTable(
-		db,
-		schemaBillingCreditConsumptions,
-	);
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-
 	const [reservation] = await db
 		.select()
 		.from(billingUsageReservations)
@@ -166,8 +148,7 @@ export async function settleBillingUsage(
 		})
 		.onConflictDoNothing();
 
-	// The guarded INSERT claims the reservation once. D1 serializes the batch,
-	// so every later statement sees exactly this charge or nothing.
+	// The guarded INSERT claims the reservation once.
 	// Raw: an INSERT ... SELECT guarded by the claim, kept on the money path.
 	const insertCharge = db.run(sql`
 		INSERT INTO ${billingUsageCharges} (
@@ -183,17 +164,17 @@ export async function settleBillingUsage(
 			${input.provider}, ${input.model}, ${input.source},
 			${input.inputTokens}, ${input.outputTokens}, 0, 0,
 			${input.providerCostMicros}, 0, 0, ${credits},
-			${input.usageQuality}, ${input.providerCostQuality}, ${booleanValue(db, input.meteringReady)},
+			${input.usageQuality}, ${input.providerCostQuality}, ${input.meteringReady}::boolean,
 			${input.rateCardVersion ?? null}, ${input.occurredAt},
-			${jsonParameter(db, input.metadata ?? {})}, ${input.now}
+			${sql.param(input.metadata ?? {}, billingUsageCharges.metadata)}::jsonb, ${input.now}
 		FROM ${billingUsageReservations} AS reservation
 		WHERE reservation.id = ${reservationId}
 			AND reservation.organization_id = ${input.organizationId}
 			AND reservation.status IN ('reserved', 'expired')
 			AND NOT EXISTS (SELECT 1 FROM ${billingUsageCharges} WHERE reservation_id = reservation.id)
 			AND NOT EXISTS (SELECT 1 FROM ${billingUsageCharges} WHERE
-				(${chargeKeyParameter(db, input.gatewayLogId)} IS NOT NULL AND gateway_log_id = ${chargeKeyParameter(db, input.gatewayLogId)})
-				OR (${chargeKeyParameter(db, input.providerUsageId)} IS NOT NULL AND provider_usage_id = ${chargeKeyParameter(db, input.providerUsageId)}))
+				gateway_log_id = ${input.gatewayLogId ?? null}
+				OR provider_usage_id = ${input.providerUsageId ?? null})
 		ON CONFLICT DO NOTHING
 	`);
 
@@ -326,9 +307,6 @@ export async function recordWalletUsageCharge(
 		archiveCallCostId?: string;
 	},
 ): Promise<void> {
-	const billingUsagePeriods = coreTable(db, schemaBillingUsagePeriods);
-	const billingUsageCharges = coreTable(db, schemaBillingUsageCharges);
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	const periodId = `${input.organizationId}:${input.periodStart}`;
 	await db.batch([
 		db
@@ -389,7 +367,7 @@ export async function recordWalletUsageCharge(
 				AND cost.tedi_id IS NULL AND cost.usage_kind IS NULL
 				AND cost.usage_unit IS NULL AND cost.usage_quantity IS NULL
 				AND cost.source = 'ai-gateway-log' AND cost.provider = 'workers-ai'
-				AND cost.success = ${booleanValue(db, true)} AND cost.data_quality = 'ok'
+				AND cost.success = TRUE AND cost.data_quality = 'ok'
 				AND cost.cost_basis = 'gateway_reported'
 				AND cost.raw_reported_cost_usd >= 0
 				AND cost.raw_reported_cost_usd = cost.estimated_cost_usd

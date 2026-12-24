@@ -1,4 +1,10 @@
 import type {
+	BillingProviderCostQuality,
+	BillingReservationStatus,
+	BillingUsageQuality,
+	BillingUsageSource,
+} from "../schema/billing-usage";
+import type {
 	CreditNoticeDeliveryChannel,
 	CreditNoticeDeliveryStatus,
 } from "../schema/billing-credits";
@@ -2689,7 +2695,7 @@ export const billingUsageCharges = pgTable(
 		providerUsageId: text("provider_usage_id"),
 		provider: text("provider").notNull(),
 		model: text("model").notNull(),
-		source: text("source").notNull(),
+		source: text("source").$type<BillingUsageSource>().notNull(),
 		inputTokens: bigint("input_tokens", { mode: "number" })
 			.notNull()
 			.default(0),
@@ -2712,15 +2718,22 @@ export const billingUsageCharges = pgTable(
 			.notNull()
 			.default(0),
 		credits: bigint("credits", { mode: "number" }).notNull().default(0),
-		usageQuality: text("usage_quality").notNull().default("gateway_reported"),
+		usageQuality: text("usage_quality")
+			.$type<BillingUsageQuality>()
+			.notNull()
+			.default("gateway_reported"),
 		providerCostQuality: text("provider_cost_quality")
+			.$type<BillingProviderCostQuality>()
 			.notNull()
 			.default("estimated"),
 		meteringReady: boolean("metering_ready").notNull().default(false),
 		providerReconciledAt: text("provider_reconciled_at"),
 		rateCardVersion: text("rate_card_version"),
 		occurredAt: text("occurred_at").notNull(),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -2870,8 +2883,11 @@ export const billingUsageReservations = pgTable(
 		organizationId: text("organization_id").notNull(),
 		planVersionId: text("plan_version_id").notNull(),
 		tediId: text("tedi_id"),
-		status: text("status").notNull().default("reserved"),
-		source: text("source").notNull(),
+		status: text("status")
+			.$type<BillingReservationStatus>()
+			.notNull()
+			.default("reserved"),
+		source: text("source").$type<BillingUsageSource>().notNull(),
 		provider: text("provider").notNull(),
 		model: text("model").notNull(),
 		estimatedInputTokens: bigint("estimated_input_tokens", { mode: "number" })
@@ -2894,7 +2910,10 @@ export const billingUsageReservations = pgTable(
 		expiresAt: text("expires_at").notNull(),
 		settledAt: text("settled_at"),
 		releasedAt: text("released_at"),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
