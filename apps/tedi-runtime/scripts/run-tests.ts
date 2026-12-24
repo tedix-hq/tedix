@@ -30,6 +30,7 @@ const vp = join(workspace, "..", "..", "node_modules", ".bin", "vp");
 /** Needs workerd for its provider SDK imports; `test:provider` runs it. */
 const EXCLUDED = new Set(["src/model-generation.test.ts"]);
 const VITEST_TESTS = [
+	"src/session-store-census.test.ts",
 	"src/embedded-capability-adapter.test.ts",
 	"test/email-ingress.test.ts",
 	"test/email-header-parsing.test.ts",

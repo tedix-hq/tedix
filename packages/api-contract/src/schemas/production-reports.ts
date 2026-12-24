@@ -11,6 +11,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"legacy_tedi_runtime_shapes",
 	"session_entries_upgrade",
 	"tedi_session_store_census",
+	"inspect_nonlive_session_stores",
 	"workspace_store_legacy_shapes",
 	"durable_object_inventory",
 	"legacy_ledger_timestamps",

@@ -1,9 +1,9 @@
 /**
- * Read-only census of the AgentTediDO namespace: attributes every stored
- * object to a tedi and reads the session table of live tedis' stores only.
+ * Census of the AgentTediDO namespace: attributes every stored
+ * object to a tedi and reads the session table of live tedis by default.
  *
- * Names become ids with `idFromName`, which opens nothing. A retired, former
- * or unmatched store is never opened: constructing its Agent can migrate the
+ * Names become ids with `idFromName`, which opens nothing. Only a separate operator grant
+ * permits retired and unmatched reads. Constructing an Agent can migrate the
  * SDK's own tables. Live stores are addressed by name, because an object
  * first loaded by id has no `ctx.id.name` for later callers
  * (cloudflare/workerd#8537). Returns counts only.
@@ -14,6 +14,8 @@ import {
 } from "@tedix/db/session-entries-store/store";
 import {
 	durableObjectIdFromName,
+	durableObjectIdFromString,
+	durableObjectNamespace,
 	durableObjectStubByName,
 } from "@tedix/worker-kit/durable-objects";
 import * as z from "zod";
@@ -26,6 +28,12 @@ const OPEN_CONCURRENCY = 20;
 const OPEN_TIMEOUT_MS = 2_000;
 
 const CensusInput = z.object({
+	inspection: z
+		.strictObject({
+			retired: z.int().nonnegative(),
+			unmatched: z.int().nonnegative(),
+		})
+		.optional(),
 	storedIds: z.array(z.string().min(1)).max(10_000),
 	/** Current object names of tedis that are not retired. */
 	live: z.array(z.string().min(1)).max(5_000),
@@ -83,6 +91,8 @@ export function attributeStoredObjects(
 	const former = take(input.former);
 	return {
 		liveNames: live.stored,
+		retiredNames: retired.stored,
+		unmatchedIds: [...left],
 		counts: {
 			storedObjects,
 			liveStores: live.stored.length,
@@ -107,9 +117,27 @@ export async function handleSessionStoreCensus(
 			{ ok: false, error: "Invalid census input" },
 			{ status: 400 },
 		);
-	const { liveNames, counts } = attributeStoredObjects(input.data, (name) =>
-		durableObjectIdFromName(env.TEDI_AGENT, env, name).toString(),
-	);
+	const { liveNames, retiredNames, unmatchedIds, counts } =
+		attributeStoredObjects(input.data, (name) =>
+			durableObjectIdFromName(env.TEDI_AGENT, env, name).toString(),
+		);
+	const expected = input.data.inspection;
+	if (
+		expected &&
+		(expected.retired !== retiredNames.length ||
+			expected.unmatched !== unmatchedIds.length ||
+			counts.liveTedisWithoutStore !== 0)
+	)
+		return Response.json(
+			{ ok: false, error: "Inventory changed" },
+			{ status: 409 },
+		);
+	const targets = expected
+		? [
+				...retiredNames.map((name) => ({ name })),
+				...unmatchedIds.map((id) => ({ id })),
+			]
+		: liveNames.map((name) => ({ name }));
 	const live = {
 		liveWithoutSessionTable: 0,
 		liveCurrent: 0,
@@ -117,8 +145,15 @@ export async function handleSessionStoreCensus(
 		liveUnavailable: 0,
 		liveSessionEntries: 0,
 	};
-	const read = async (name: string): Promise<SessionStoreState | null> => {
-		const stub = durableObjectStubByName(env.TEDI_AGENT, env, name);
+	const read = async (
+		target: { name: string } | { id: string },
+	): Promise<SessionStoreState | null> => {
+		const stub =
+			"name" in target
+				? durableObjectStubByName(env.TEDI_AGENT, env, target.name)
+				: durableObjectNamespace(env.TEDI_AGENT, env).get(
+						durableObjectIdFromString(env.TEDI_AGENT, env, target.id),
+					);
 		using _stub = releaseOnExit(stub);
 		try {
 			return await Promise.race([
@@ -137,9 +172,9 @@ export async function handleSessionStoreCensus(
 			return null;
 		}
 	};
-	for (let at = 0; at < liveNames.length; at += OPEN_CONCURRENCY)
+	for (let at = 0; at < targets.length; at += OPEN_CONCURRENCY)
 		for (const store of await Promise.all(
-			liveNames.slice(at, at + OPEN_CONCURRENCY).map(read),
+			targets.slice(at, at + OPEN_CONCURRENCY).map(read),
 		)) {
 			if (!store) {
 				live.liveUnavailable++;
@@ -150,5 +185,18 @@ export async function handleSessionStoreCensus(
 			else if (store.state === "current") live.liveCurrent++;
 			else live.livePredatingChain++;
 		}
+	if (expected)
+		return Response.json({
+			ok: true,
+			counts: {
+				retiredStores: counts.retiredStores,
+				unmatchedStores: counts.unmatchedStores,
+				withoutSessionTable: live.liveWithoutSessionTable,
+				current: live.liveCurrent,
+				predatingChain: live.livePredatingChain,
+				unavailable: live.liveUnavailable,
+				sessionEntries: live.liveSessionEntries,
+			},
+		});
 	return Response.json({ ok: true, counts: { ...counts, ...live } });
 }

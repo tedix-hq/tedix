@@ -264,6 +264,7 @@ const CENSUS_COUNTS = [
  */
 export async function runTediSessionStoreCensus(
 	input: ProductionReportRunInput,
+	inspection?: { retired: number; unmatched: number },
 ): Promise<ProductionReportRun> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
@@ -284,6 +285,7 @@ export async function runTediSessionStoreCensus(
 				live: names.live,
 				retired: names.retired,
 				former: names.former,
+				inspection,
 			},
 			timeoutMs: Math.max(1, input.deadline - Date.now()),
 		},
@@ -295,6 +297,25 @@ export async function runTediSessionStoreCensus(
 		isRecord(response.json.counts)
 			? response.json.counts
 			: null;
+	if (inspection) {
+		const keys = [
+			"retiredStores",
+			"unmatchedStores",
+			"withoutSessionTable",
+			"current",
+			"predatingChain",
+			"unavailable",
+			"sessionEntries",
+		] as const;
+		if (!counts || keys.some((k) => typeof counts[k] !== "number"))
+			throw new Error("Non-live inspection unavailable or inventory changed");
+		return {
+			rows: [Object.fromEntries(keys.map((k) => [k, counts[k] as number]))],
+			complete: counts.unavailable === 0,
+			nextCursor: null,
+			store: null,
+		};
+	}
 	if (!counts || CENSUS_COUNTS.some((key) => typeof counts[key] !== "number"))
 		throw new Error("Tedi runtime census unavailable");
 	const row = Object.fromEntries(

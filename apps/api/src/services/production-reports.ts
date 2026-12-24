@@ -92,6 +92,14 @@ const RUNNERS: Record<
 	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
 	session_entries_upgrade: runSessionEntriesUpgrade,
 	tedi_session_store_census: runTediSessionStoreCensus,
+	inspect_nonlive_session_stores: (input) => {
+		const expected = productionWriteGrant(
+			"inspect_nonlive_session_stores",
+			input.context.env,
+		)?.inspection;
+		if (!expected) throw new Error("Missing approved inspection counts");
+		return runTediSessionStoreCensus(input, expected);
+	},
 	durable_object_inventory: runDurableObjectInventory,
 	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
 	legacy_ledger_timestamps: runLedgerTimestampCensus,

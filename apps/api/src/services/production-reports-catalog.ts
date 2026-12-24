@@ -55,6 +55,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		writes: true,
 	},
+	inspect_nonlive_session_stores: {
+		title: "Inspect retired and unmatched session stores (may write)",
+		description:
+			"Opening these stores may apply automatic SDK migrations. Checks the approved inventory counts before opening any store. Excludes live and former names. Returns counts only.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 12000,
+		pages: false,
+		writes: true,
+	},
 	tedi_session_store_census: {
 		title: "Every stored tedi object, reconciled",
 		description:

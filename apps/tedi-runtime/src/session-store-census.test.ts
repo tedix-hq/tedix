@@ -1,11 +1,21 @@
 import { expect, it, vi } from "vite-plus/test";
 import { handleSessionStoreCensus } from "./session-store-census";
 
-function census(headers: Record<string, string>) {
+function census(
+	headers: Record<string, string>,
+	inspection?: { retired: number; unmatched: number },
+) {
 	const opened: string[] = [];
 	const env = {
 		SECRETS_MASTER_KEY: "key",
 		TEDI_AGENT: {
+			idFromString: (id: string) => id,
+			get: (id: string) => {
+				opened.push(id);
+				return {
+					readSessionStore: async () => ({ state: "no_table", entries: 0 }),
+				};
+			},
 			idFromName: (name: string) => `id:${name}`,
 			getByName: (name: string) => {
 				opened.push(name);
@@ -26,6 +36,7 @@ function census(headers: Record<string, string>) {
 			method: "POST",
 			headers,
 			body: JSON.stringify({
+				inspection,
 				storedIds: [
 					"id:reused",
 					"id:older",
@@ -34,7 +45,12 @@ function census(headers: Record<string, string>) {
 					"id:before-rebind",
 					"id:nobody",
 				],
-				live: ["reused", "older", "broken", "never-started"],
+				live: [
+					"reused",
+					"older",
+					"broken",
+					...(inspection ? [] : ["never-started"]),
+				],
 				retired: ["reused", "gone"],
 				former: ["reused", "before-rebind", "never-stored"],
 			}),
@@ -73,4 +89,25 @@ it("opens nothing without the operator token", async () => {
 	const { opened, response } = census({ "X-Service-Binding": "true" });
 	expect((await response).status).toBe(403);
 	expect(opened).toStrictEqual([]);
+});
+
+it("checks both inventory counts before opening only retired and unmatched stores", async () => {
+	const headers = { "X-Service-Binding": "true", "X-Tedix-Admin-Token": "key" };
+	const drift = census(headers, { retired: 1, unmatched: 2 });
+	expect((await drift.response).status).toBe(409);
+	expect(drift.opened).toEqual([]);
+	const result = census(headers, { retired: 1, unmatched: 1 });
+	expect(await (await result.response).json()).toEqual({
+		ok: true,
+		counts: {
+			retiredStores: 1,
+			unmatchedStores: 1,
+			withoutSessionTable: 1,
+			current: 1,
+			predatingChain: 0,
+			unavailable: 0,
+			sessionEntries: 2,
+		},
+	});
+	expect(result.opened).toEqual(["gone", "id:nobody"]);
 });
