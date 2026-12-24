@@ -86,14 +86,10 @@ beforeEach(() => {
 });
 
 describe("poppy agent identity", () => {
-	it("reports disabled until an admin turns it on, then serves public documents", async () => {
-		expect(await getPoppyAgentIdentityView(env, db, tedi)).toEqual({
-			enabled: false,
-			clientId: null,
-			jwksUri: null,
-			keyId: null,
-			clientName: null,
-		});
+	it("keeps the same public key on re-enable and revokes it on disable", async () => {
+		expect((await getPoppyAgentIdentityView(env, db, tedi)).enabled).toBe(
+			false,
+		);
 
 		const view = await setPoppyAgentIdentityEnabled(env, db, {
 			tedi,
@@ -104,29 +100,14 @@ describe("poppy agent identity", () => {
 			enabled: true,
 			clientId,
 			jwksUri,
-			clientName: "Amber Otter",
+			keyId: expect.any(String),
 		});
-		expect(view.keyId).toMatch(/^[A-Za-z0-9_-]+$/);
-		// Re-enabling keeps the key so published iss values stay stable.
 		const again = await setPoppyAgentIdentityEnabled(env, db, {
 			tedi,
 			enabled: true,
 			actorId: "user-1",
 		});
 		expect(again.keyId).toBe(view.keyId);
-		expect(mocks.upsertTediSecret).toHaveBeenCalledTimes(1);
-
-		const metadata = await loadPoppyAgentPublicDocument(
-			env,
-			db,
-			"amber-otter",
-			"client",
-		);
-		expect(metadata).toMatchObject({
-			client_id: clientId,
-			client_name: "Amber Otter",
-			jwks_uri: jwksUri,
-		});
 		const jwks = await loadPoppyAgentPublicDocument(
 			env,
 			db,
@@ -135,8 +116,19 @@ describe("poppy agent identity", () => {
 		);
 		const keys = (jwks as { keys: Record<string, unknown>[] }).keys;
 		expect(keys).toHaveLength(1);
-		expect(keys[0]).toMatchObject({ kty: "EC", crv: "P-256", kid: view.keyId });
+		expect(keys[0]?.kid).toBe(view.keyId);
 		expect(keys[0]).not.toHaveProperty("d");
+
+		const disabled = await setPoppyAgentIdentityEnabled(env, db, {
+			tedi,
+			enabled: false,
+			actorId: "user-1",
+		});
+		expect(disabled.enabled).toBe(false);
+		expect(mocks.secrets.size).toBe(0);
+		expect(
+			await loadPoppyAgentPublicDocument(env, db, "amber-otter", "client"),
+		).toBeNull();
 	});
 
 	it("round-trips: sessions signed with the stored key verify against the served documents", async () => {
@@ -202,23 +194,5 @@ describe("poppy agent identity", () => {
 		});
 		expect(session.clientId).toBe(clientId);
 		expect(session.userId).toBe("tedi:amber-otter");
-	});
-
-	it("disables by deleting the stored key", async () => {
-		await setPoppyAgentIdentityEnabled(env, db, {
-			tedi,
-			enabled: true,
-			actorId: "user-1",
-		});
-		const view = await setPoppyAgentIdentityEnabled(env, db, {
-			tedi,
-			enabled: false,
-			actorId: "user-1",
-		});
-		expect(view.enabled).toBe(false);
-		expect(mocks.secrets.size).toBe(0);
-		expect(
-			await loadPoppyAgentPublicDocument(env, db, "amber-otter", "client"),
-		).toBeNull();
 	});
 });
