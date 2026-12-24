@@ -1,11 +1,10 @@
 import type { DbClient } from "@tedix/db/client";
-import { coreTable } from "@tedix/db/core-store/client";
 import {
 	billingAccounts,
 	billingPlanVersions,
 	billingUsageReservations,
 	organizations,
-} from "@tedix/db/schema";
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
@@ -27,9 +26,9 @@ async function seed(
 	}[],
 ) {
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values({ id: "org-1", name: "Org", slug: "org" });
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id: "plan-1",
 		planKey: "business",
 		version: 3,
@@ -42,7 +41,7 @@ async function seed(
 		effectiveAt: "2026-01-01T00:00:00.000Z",
 		createdAt: "2026-01-01T00:00:00.000Z",
 	});
-	await db.insert(coreTable(db, billingAccounts)).values({
+	await db.insert(billingAccounts).values({
 		organizationId: "org-1",
 		planVersionId: "plan-1",
 		status: "active",
@@ -54,7 +53,7 @@ async function seed(
 		updatedAt: "2026-01-01T00:00:00.000Z",
 	});
 	if (reservations.length)
-		await db.insert(coreTable(db, billingUsageReservations)).values(
+		await db.insert(billingUsageReservations).values(
 			reservations.map((r, index) => ({
 				id: `res-${index}`,
 				organizationId: "org-1",

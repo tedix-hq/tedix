@@ -7,8 +7,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
-import { coreTable } from "../../core-store/client";
-import { billingProviderUsage } from "../../schema/billing-usage";
+import { billingProviderUsage } from "../../schema-pg/core";
 
 export interface WalletFlushGroup {
 	/** Stable within one flush: (kind, period, tedi, member). */
@@ -61,7 +60,7 @@ export async function postWalletFlush(
 			}),
 		);
 	const providerStatements = [];
-	const usage = coreTable(db, billingProviderUsage);
+	const usage = billingProviderUsage;
 	for (const group of input.groups) {
 		for (const [identity, quantity] of [
 			["anonymous", group.anonymousLoads],

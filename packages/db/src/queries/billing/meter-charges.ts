@@ -1,8 +1,7 @@
 import type { BillingMeterId } from "@tedix/api-contract/utils/billing-meters";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { billingCreditConsumptions as schemaBillingCreditConsumptions } from "../../schema/billing-credits";
+import { billingCreditConsumptions as consumptions } from "../../schema-pg/core";
 
 /** The credit kind a meter's charges post as. */
 export const METER_CREDIT_KIND = {
@@ -11,12 +10,7 @@ export const METER_CREDIT_KIND = {
 	storage: "service",
 } as const;
 
-function meterChargePredicate(
-	consumptions: ReturnType<
-		typeof coreTable<typeof schemaBillingCreditConsumptions>
-	>,
-	meter: BillingMeterId,
-) {
+function meterChargePredicate(meter: BillingMeterId) {
 	if (meter === "tool_runs")
 		// Wallet flushes charged each run before the meter took over; counting
 		// them keeps a mid-period cutover from billing the allowance twice.
@@ -34,7 +28,6 @@ function meterChargedCreditsQuery(
 	db: DbClient,
 	input: { organizationId: string; periodStart: string; meter: BillingMeterId },
 ) {
-	const consumptions = coreTable(db, schemaBillingCreditConsumptions);
 	return db
 		.select({ total: sql<number>`COALESCE(SUM(${consumptions.credits}), 0)` })
 		.from(consumptions)
@@ -42,7 +35,7 @@ function meterChargedCreditsQuery(
 			and(
 				eq(consumptions.organizationId, input.organizationId),
 				eq(consumptions.periodStart, input.periodStart),
-				meterChargePredicate(consumptions, input.meter),
+				meterChargePredicate(input.meter),
 			),
 		);
 }

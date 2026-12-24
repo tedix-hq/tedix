@@ -2,18 +2,14 @@
 
 import { and, desc, eq, lte } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type BillingPlanVersion,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../../schema/billing";
+import { billingPlanVersions } from "../../schema-pg/core";
+import { type BillingPlanVersion } from "../../schema/billing";
 
 export async function getActiveBillingPlanByKey(
 	db: DbClient,
 	planKey: BillingPlanVersion["planKey"],
 	now: string,
 ): Promise<BillingPlanVersion | null> {
-	const billingPlanVersions = coreTable(db, schemaBillingPlanVersions);
 	const [plan] = await db
 		.select()
 		.from(billingPlanVersions)
@@ -41,7 +37,6 @@ export async function getActiveBillingPlanForStripeCatalog(
 	stripeCatalogVersion: number,
 	now: string,
 ): Promise<BillingPlanVersion | null> {
-	const billingPlanVersions = coreTable(db, schemaBillingPlanVersions);
 	const plans = await db
 		.select()
 		.from(billingPlanVersions)

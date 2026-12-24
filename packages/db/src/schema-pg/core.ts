@@ -1,4 +1,12 @@
 import type {
+	BillingAccountStatus,
+	BillingMode,
+	BillingPlanKey,
+	BillingPlanStatus,
+	BillingInferencePolicyScope,
+} from "../schema/billing";
+import type { CreditFxRate } from "@tedix/api-contract/schemas/billing";
+import type {
 	OrganizationFeatures,
 	OrganizationMetadata,
 } from "../schema/organizations";
@@ -1395,9 +1403,15 @@ export const billingAccounts = pgTable(
 	{
 		organizationId: text("organization_id").primaryKey(),
 		planVersionId: text("plan_version_id").notNull(),
-		status: text("status").notNull().default("trial"),
-		billingMode: text("billing_mode").notNull().default("trial"),
-		stripeEnvironment: text("stripe_environment"),
+		status: text("status")
+			.$type<BillingAccountStatus>()
+			.notNull()
+			.default("trial"),
+		billingMode: text("billing_mode")
+			.$type<BillingMode>()
+			.notNull()
+			.default("trial"),
+		stripeEnvironment: text("stripe_environment").$type<"test" | "live">(),
 		stripeCustomerId: text("stripe_customer_id"),
 		stripeSubscriptionId: text("stripe_subscription_id"),
 		stripeCancelAtPeriodEnd: boolean("stripe_cancel_at_period_end"),
@@ -1419,7 +1433,10 @@ export const billingAccounts = pgTable(
 		entitlementVersion: bigint("entitlement_version", { mode: "number" })
 			.notNull()
 			.default(1),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -2037,10 +2054,12 @@ export const billingInferencePolicies = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		scope: text("scope").notNull(),
+		scope: text("scope").$type<BillingInferencePolicyScope>().notNull(),
 		subjectKey: text("subject_key").notNull(),
 		tediId: text("tedi_id"),
-		allowedModelTiers: jsonb("allowed_model_tiers"),
+		allowedModelTiers: jsonb("allowed_model_tiers").$type<
+			Array<"economy" | "balanced" | "frontier">
+		>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -2155,9 +2174,12 @@ export const billingPlanVersions = pgTable(
 	"billing_plan_versions",
 	{
 		id: text("id").primaryKey(),
-		planKey: text("plan_key").notNull(),
+		planKey: text("plan_key").$type<BillingPlanKey>().notNull(),
 		version: bigint("version", { mode: "number" }).notNull(),
-		status: text("status").notNull().default("draft"),
+		status: text("status")
+			.$type<BillingPlanStatus>()
+			.notNull()
+			.default("draft"),
 		name: text("name").notNull(),
 		currency: text("currency").notNull().default("usd"),
 		monthlyPriceMicros: bigint("monthly_price_micros", { mode: "number" })
@@ -2171,7 +2193,7 @@ export const billingPlanVersions = pgTable(
 		})
 			.notNull()
 			.default(0),
-		creditFx: jsonb("credit_fx"),
+		creditFx: jsonb("credit_fx").$type<CreditFxRate>(),
 		maxTedis: bigint("max_tedis", { mode: "number" }).notNull(),
 		maxCronJobsPerTedi: bigint("max_cron_jobs_per_tedi", {
 			mode: "number",
@@ -2180,7 +2202,10 @@ export const billingPlanVersions = pgTable(
 			mode: "number",
 		}).notNull(),
 		allowOverage: boolean("allow_overage").notNull().default(false),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		effectiveAt: text("effective_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()

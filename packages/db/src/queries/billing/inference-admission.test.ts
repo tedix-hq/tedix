@@ -1,16 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient, type DbClient } from "@tedix/db/client";
-import { coreTable } from "@tedix/db/core-store/client";
+import { type DbClient } from "@tedix/db/client";
 import {
 	billingAccounts,
 	billingInferencePolicies,
 	billingPlanVersions,
 	organizations,
 	tedis,
-} from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { getInferenceAdmissionReads } from "./inference-admission";
 
@@ -18,9 +14,9 @@ const AT = "2026-01-01T00:00:00.000Z";
 
 async function seed(db: DbClient) {
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values({ id: "org-1", name: "Org", slug: "org" });
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id: "plan-1",
 		planKey: "growth",
 		version: 1,
@@ -33,7 +29,7 @@ async function seed(db: DbClient) {
 		effectiveAt: AT,
 		createdAt: AT,
 	});
-	await db.insert(coreTable(db, billingAccounts)).values({
+	await db.insert(billingAccounts).values({
 		organizationId: "org-1",
 		planVersionId: "plan-1",
 		status: "active",
@@ -43,13 +39,13 @@ async function seed(db: DbClient) {
 		createdAt: AT,
 		updatedAt: AT,
 	});
-	await db.insert(coreTable(db, tedis)).values({
+	await db.insert(tedis).values({
 		id: "tedi-1",
 		organizationId: "org-1",
 		name: "Tedi",
 		slug: "tedi",
 	});
-	await db.insert(coreTable(db, billingInferencePolicies)).values({
+	await db.insert(billingInferencePolicies).values({
 		id: "policy-1",
 		organizationId: "org-1",
 		scope: "tedi",
@@ -96,30 +92,4 @@ describe("batched inference admission reads", () => {
 			getInferenceAdmissionReads(fixture.db, "org-missing", "tedi-1"),
 		).resolves.toEqual({ entitlement: null, policies: null });
 	});
-});
-
-// The D1 facade rejects explicit transactions and duplicate batch column names.
-it("builds the same admission batch as a valid D1 batch", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	try {
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				tedis,
-				billingPlanVersions,
-				billingAccounts,
-				billingInferencePolicies,
-			),
-		);
-		const db = createDbClient(createD1Facade(sqlite));
-		await seed(db);
-		const reads = await getInferenceAdmissionReads(db, "org-1", "tedi-1", {
-			billingPlan: true,
-		});
-		expect(reads.policies?.tediFound).toBe(true);
-		expect(reads.billingPlan?.id).toBe("plan-1");
-	} finally {
-		sqlite.close();
-	}
 });

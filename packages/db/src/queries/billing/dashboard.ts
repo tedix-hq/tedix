@@ -1,10 +1,9 @@
 import { and, desc, eq, gte, gt, lt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import {
-	billingCreditConsumptions as schemaConsumptions,
-	billingCreditTopUps as schemaTopUps,
-} from "../../schema/billing-credits";
+	billingCreditConsumptions,
+	billingCreditTopUps,
+} from "../../schema-pg/core";
 
 export async function listDailyCreditUsage(
 	db: DbQueryClient,
@@ -15,7 +14,7 @@ export async function listDailyCreditUsage(
 		periodStart?: string;
 	},
 ) {
-	const consumption = coreTable(db, schemaConsumptions);
+	const consumption = billingCreditConsumptions;
 	const day = sql<string>`substr(${consumption.createdAt}, 1, 10)`;
 	return db
 		.select({
@@ -54,7 +53,7 @@ export async function listCreditUsageBuckets(
 	db: DbQueryClient,
 	input: { organizationId: string; from: string; to: string; hourly: boolean },
 ) {
-	const consumption = coreTable(db, schemaConsumptions);
+	const consumption = billingCreditConsumptions;
 	const bucket = sql<string>`substr(${consumption.createdAt}, 1, ${input.hourly ? sql`13` : sql`10`})`;
 	return db
 		.select({
@@ -80,7 +79,7 @@ export async function listPurchasedCreditPacks(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const pack = coreTable(db, schemaTopUps);
+	const pack = billingCreditTopUps;
 	return db
 		.select({
 			id: pack.id,

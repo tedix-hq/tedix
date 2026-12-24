@@ -3,12 +3,11 @@
 import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi-config";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import {
-	billingAccounts as schemaBillingAccounts,
-	billingInferencePolicies as schemaBillingInferencePolicies,
-} from "../../schema/billing";
-import { tedis as schemaTedis } from "../../schema/tedis";
+	billingAccounts,
+	billingInferencePolicies,
+	tedis,
+} from "../../schema-pg/core";
 
 export interface EffectiveInferencePolicies {
 	organization: AiGatewayAdmissionPolicy;
@@ -26,12 +25,9 @@ export interface UpsertTediInferencePolicyParams {
 export async function upsertTediInferencePolicy(
 	db: DbClient,
 	params: UpsertTediInferencePolicyParams,
-): Promise<typeof schemaBillingInferencePolicies.$inferSelect> {
+): Promise<typeof billingInferencePolicies.$inferSelect> {
 	const now = new Date().toISOString();
-	const billingInferencePolicies = coreTable(
-		db,
-		schemaBillingInferencePolicies,
-	);
+
 	const values = {
 		id: crypto.randomUUID(),
 		organizationId: params.organizationId,
@@ -84,7 +80,7 @@ function policyFromRow(
 	};
 }
 
-type InferencePolicyRow = typeof schemaBillingInferencePolicies.$inferSelect;
+type InferencePolicyRow = typeof billingInferencePolicies.$inferSelect;
 
 /** The explicit policy row for one scope, as a composable statement. */
 export function inferencePolicyQuery(
@@ -93,10 +89,6 @@ export function inferencePolicyQuery(
 	scope: "organization" | "tedi",
 	subjectKey: string,
 ) {
-	const billingInferencePolicies = coreTable(
-		db,
-		schemaBillingInferencePolicies,
-	);
 	return db
 		.select()
 		.from(billingInferencePolicies)
@@ -116,7 +108,6 @@ export function tediOwnershipQuery(
 	organizationId: string,
 	tediId: string,
 ) {
-	const tedis = coreTable(db, schemaTedis);
 	return db
 		.select({ id: tedis.id })
 		.from(tedis)
@@ -144,7 +135,6 @@ export async function getEffectiveInferencePolicies(
 	organizationId: string,
 	tediId?: string | null,
 ): Promise<EffectiveInferencePolicies | null> {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	const [account] = await db
 		.select({ organizationId: billingAccounts.organizationId })
 		.from(billingAccounts)

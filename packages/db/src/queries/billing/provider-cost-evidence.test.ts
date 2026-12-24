@@ -644,7 +644,7 @@ describe("atomic source and authority fences", () => {
 			if (kind === "charge") {
 				await pg.insert(billingPlanVersions).values({
 					id: "plan",
-					planKey: "fixture",
+					planKey: "growth",
 					version: 1,
 					status: "active",
 					name: "Example",

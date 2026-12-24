@@ -3,11 +3,10 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
+import { billingAccounts } from "../../schema-pg/core";
 import {
 	type BillingAccount,
 	type BillingAccountStatus,
-	billingAccounts as schemaBillingAccounts,
 } from "../../schema/billing";
 
 /**
@@ -24,7 +23,6 @@ export async function linkBillingAccountStripeCustomerIfUnbound(
 		now: string;
 	},
 ): Promise<boolean> {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	const [account] = await db
 		.update(billingAccounts)
 		.set({
@@ -64,10 +62,7 @@ type ProvisionBillingAccountValues = {
 	metadata?: Record<string, JsonValue>;
 };
 
-function billingAccountUpdateValues(
-	billingAccounts: typeof schemaBillingAccounts,
-	input: ProvisionBillingAccountValues,
-) {
+function billingAccountUpdateValues(input: ProvisionBillingAccountValues) {
 	return {
 		planVersionId: input.planVersionId,
 		status: input.status,
@@ -93,19 +88,12 @@ function billingAccountUpdateValues(
 /**
  * Build the billing-account upsert as an unexecuted statement.
  *
- * D1 rejects `BEGIN TRANSACTION`/`SAVEPOINT` outright (Cloudflare error 7500),
- * so `db.transaction()` — which Drizzle's D1 driver implements by emitting a
- * literal `begin` — throws against a real database even though it passes under
- * Miniflare's in-memory SQLite. `db.batch()` is the only atomic multi-write
- * primitive on D1, and it needs statements it can execute itself. Callers that
- * must write a billing account atomically alongside other rows compose this
- * builder into their batch.
+ * Callers compose this statement into a batch with the other rows they write.
  */
 export function buildProvisionBillingAccountStatement(
 	db: DbClient,
 	input: ProvisionBillingAccountValues,
 ) {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	return db
 		.insert(billingAccounts)
 		.values({
@@ -125,7 +113,7 @@ export function buildProvisionBillingAccountStatement(
 		})
 		.onConflictDoUpdate({
 			target: billingAccounts.organizationId,
-			set: billingAccountUpdateValues(billingAccounts, input),
+			set: billingAccountUpdateValues(input),
 		})
 		.returning();
 }
@@ -138,11 +126,10 @@ export function buildUpdateStripeBillingAccountStatement(
 	},
 	guard: SQL,
 ) {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	return db
 		.update(billingAccounts)
 		.set({
-			...billingAccountUpdateValues(billingAccounts, input),
+			...billingAccountUpdateValues(input),
 			stripeWebhookCustomerKey: input.stripeWebhookCustomerKey,
 			stripeWebhookEventCreatedAt: input.stripeWebhookEventCreatedAt,
 		})
@@ -162,7 +149,6 @@ export async function activateProviderCustomerBilling(
 		now: string;
 	},
 ): Promise<void> {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	await db
 		.update(billingAccounts)
 		.set({

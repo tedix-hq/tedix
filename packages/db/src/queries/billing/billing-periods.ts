@@ -3,13 +3,12 @@
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { batchNonEmpty } from "../../utils/batch";
 import {
-	type BillingAccount,
-	billingAccounts as schemaBillingAccounts,
-} from "../../schema/billing";
-import { billingUsageReservations as schemaBillingUsageReservations } from "../../schema/billing-usage";
+	billingAccounts,
+	billingUsageReservations,
+} from "../../schema-pg/core";
+import { batchNonEmpty } from "../../utils/batch";
+import { type BillingAccount } from "../../schema/billing";
 import { BillingConflictError } from "./credit-top-ups";
 
 /** A billing period correction refused for its input; safe to show the caller. */
@@ -67,11 +66,7 @@ export async function correctBillingAccountPeriod(
 		throw new BillingPeriodRejectedError(
 			"Billing period must end after it starts",
 		);
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const billingUsageReservations = coreTable(
-		db,
-		schemaBillingUsageReservations,
-	);
+
 	const [account] = await db
 		.select()
 		.from(billingAccounts)
@@ -164,7 +159,6 @@ export async function rollBillingPeriods(
 	db: DbClient,
 	now: string,
 ): Promise<{ renewed: number; suspendedTrials: number }> {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	const expired = await db
 		.select()
 		.from(billingAccounts)

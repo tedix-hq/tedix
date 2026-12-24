@@ -1,12 +1,11 @@
 /** Top-up pack readers: active one-time packs and exact pack versions. */
 
 import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { billingTopUpPackVersions as schemaBillingTopUpPackVersions } from "../../schema/billing-credits";
+import { billingTopUpPackVersions } from "../../schema-pg/core";
 
-function topUpPackColumns(pack: typeof schemaBillingTopUpPackVersions) {
+function topUpPackColumns(pack: typeof billingTopUpPackVersions) {
 	return {
 		id: pack.id,
 		packKey: pack.packKey,
@@ -37,10 +36,6 @@ export async function listActiveTopUpPacks(
 	db: DbClient,
 	input: { stripeEnvironment: "test" | "live"; now: string },
 ): Promise<TopUpPackRow[]> {
-	const billingTopUpPackVersions = coreTable(
-		db,
-		schemaBillingTopUpPackVersions,
-	);
 	const newer = alias(billingTopUpPackVersions, "newer");
 	return db
 		.select(topUpPackColumns(billingTopUpPackVersions))
@@ -76,10 +71,6 @@ export async function getTopUpPackVersion(
 	db: DbClient,
 	input: { id: string; stripeEnvironment: "test" | "live" },
 ): Promise<TopUpPackRow | null> {
-	const billingTopUpPackVersions = coreTable(
-		db,
-		schemaBillingTopUpPackVersions,
-	);
 	const [row] = await db
 		.select(topUpPackColumns(billingTopUpPackVersions))
 		.from(billingTopUpPackVersions)

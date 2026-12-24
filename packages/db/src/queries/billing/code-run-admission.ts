@@ -5,8 +5,7 @@
 
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { billingCreditConsumptions as schemaBillingCreditConsumptions } from "../../schema/billing-credits";
+import { billingCreditConsumptions } from "../../schema-pg/core";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import {
 	type CreditRefusalCode,
@@ -19,10 +18,6 @@ async function creditConsumptionRecorded(
 	db: DbClient,
 	id: string,
 ): Promise<boolean> {
-	const billingCreditConsumptions = coreTable(
-		db,
-		schemaBillingCreditConsumptions,
-	);
 	const rows = await db
 		.select({ id: billingCreditConsumptions.id })
 		.from(billingCreditConsumptions)
@@ -54,10 +49,6 @@ export async function admitCodeRun(
 	db: DbClient,
 	input: CodeRunAdmissionInput,
 ): Promise<CodeRunAdmissionDecision> {
-	const billingCreditConsumptions = coreTable(
-		db,
-		schemaBillingCreditConsumptions,
-	);
 	const [existing] = await db
 		.select({ credits: billingCreditConsumptions.credits })
 		.from(billingCreditConsumptions)
