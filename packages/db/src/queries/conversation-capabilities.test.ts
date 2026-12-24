@@ -7,14 +7,6 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { kernelConversationArtifactPins } from "../schema/conversation-artifact-pins";
-import { kernelConversationCapabilities } from "../schema/conversation-capabilities";
-import { kernelConversationSessionPolicies } from "../schema/conversation-session-policies";
-import { orgCapabilities } from "../schema/capabilities";
-import { organizations } from "../schema/organizations";
-import { tediArtifacts } from "../schema/tedi-artifacts";
-import { tedis } from "../schema/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	attachConversationCapability,
@@ -33,6 +25,15 @@ import {
 	grantConversationSessionPolicy,
 	listConversationSessionPolicies,
 } from "./conversation-session-policies";
+import {
+	kernelConversationArtifactPins,
+	kernelConversationCapabilities,
+	kernelConversationSessionPolicies,
+	orgCapabilities,
+	organizations,
+	tediArtifacts,
+	tedis,
+} from "../schema-pg/core";
 
 describe("conversation references and policies on Postgres", () => {
 	let db: DbClient;
@@ -40,7 +41,7 @@ describe("conversation references and policies on Postgres", () => {
 
 	beforeAll(async () => {
 		({ db, close } = await createMigratedPostgres());
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "org-1", name: "Org 1", slug: "org-1" },
 			{ id: "org-2", name: "Org 2", slug: "org-2" },
 		]);
@@ -52,7 +53,7 @@ describe("conversation references and policies on Postgres", () => {
 
 	describe("capability references", () => {
 		beforeAll(async () => {
-			await db.insert(coreTable(db, orgCapabilities)).values(
+			await db.insert(orgCapabilities).values(
 				(
 					[
 						["cap-a", "org-1"],
@@ -73,7 +74,7 @@ describe("conversation references and policies on Postgres", () => {
 		});
 
 		beforeEach(async () => {
-			await db.delete(coreTable(db, kernelConversationCapabilities));
+			await db.delete(kernelConversationCapabilities);
 		});
 
 		it("lists only the exact tenant and conversation in replay-name order", async () => {
@@ -178,7 +179,7 @@ describe("conversation references and policies on Postgres", () => {
 		};
 
 		beforeAll(async () => {
-			await db.insert(coreTable(db, tedis)).values([
+			await db.insert(tedis).values([
 				{
 					id: "tedi-1",
 					organizationId: "org-1",
@@ -186,7 +187,7 @@ describe("conversation references and policies on Postgres", () => {
 					slug: "tedi-1",
 				},
 			]);
-			await db.insert(coreTable(db, tediArtifacts)).values([
+			await db.insert(tediArtifacts).values([
 				{
 					id: "artifact-1",
 					organizationId: "org-1",
@@ -205,7 +206,7 @@ describe("conversation references and policies on Postgres", () => {
 		});
 
 		beforeEach(async () => {
-			await db.delete(coreTable(db, kernelConversationArtifactPins));
+			await db.delete(kernelConversationArtifactPins);
 		});
 
 		it("scopes list and detach by tenant plus conversation", async () => {
@@ -266,7 +267,7 @@ describe("conversation references and policies on Postgres", () => {
 			});
 
 		beforeEach(async () => {
-			await db.delete(coreTable(db, kernelConversationSessionPolicies));
+			await db.delete(kernelConversationSessionPolicies);
 		});
 
 		it("refreshes a repeat grant instead of adding a row", async () => {

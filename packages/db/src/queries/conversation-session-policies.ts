@@ -1,10 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	type KernelConversationSessionPolicyRow,
-	kernelConversationSessionPolicies as d1KernelConversationSessionPolicies,
-} from "../schema/conversation-session-policies";
+import { kernelConversationSessionPolicies } from "../schema-pg/core";
+
+type KernelConversationSessionPolicyRow =
+	typeof kernelConversationSessionPolicies.$inferSelect;
 
 export interface ConversationSessionPolicyScopeParams {
 	organizationId: string;
@@ -34,10 +33,6 @@ export async function grantConversationSessionPolicy(
 	db: DbQueryClient,
 	params: GrantConversationSessionPolicyParams,
 ): Promise<KernelConversationSessionPolicyRow> {
-	const kernelConversationSessionPolicies = coreTable(
-		db,
-		d1KernelConversationSessionPolicies,
-	);
 	const createdAt = params.now ?? new Date().toISOString();
 	const values = {
 		id: conversationSessionPolicyId(params),
@@ -75,10 +70,6 @@ export async function listConversationSessionPolicies(
 	params: ConversationSessionPolicyScopeParams,
 	options: { now?: string } = {},
 ): Promise<KernelConversationSessionPolicyRow[]> {
-	const kernelConversationSessionPolicies = coreTable(
-		db,
-		d1KernelConversationSessionPolicies,
-	);
 	const now = options.now ?? new Date().toISOString();
 	const rows = await db
 		.select()
@@ -104,10 +95,6 @@ export async function clearConversationSessionPolicies(
 	db: DbQueryClient,
 	params: ConversationSessionPolicyScopeParams,
 ): Promise<void> {
-	const kernelConversationSessionPolicies = coreTable(
-		db,
-		d1KernelConversationSessionPolicies,
-	);
 	await db
 		.delete(kernelConversationSessionPolicies)
 		.where(

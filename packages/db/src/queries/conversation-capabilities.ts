@@ -1,10 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	type KernelConversationCapability,
-	kernelConversationCapabilities as d1KernelConversationCapabilities,
-} from "../schema/conversation-capabilities";
+import { kernelConversationCapabilities } from "../schema-pg/core";
+
+type KernelConversationCapability =
+	typeof kernelConversationCapabilities.$inferSelect;
 
 export class ConversationCapabilityConflictError extends Error {
 	constructor() {
@@ -15,12 +14,8 @@ export class ConversationCapabilityConflictError extends Error {
 
 export async function attachConversationCapability(
 	db: DbQueryClient,
-	input: typeof d1KernelConversationCapabilities.$inferInsert,
+	input: typeof kernelConversationCapabilities.$inferInsert,
 ): Promise<KernelConversationCapability> {
-	const kernelConversationCapabilities = coreTable(
-		db,
-		d1KernelConversationCapabilities,
-	);
 	const rows = await db
 		.insert(kernelConversationCapabilities)
 		.values(input)
@@ -56,10 +51,6 @@ export async function listConversationCapabilities(
 	db: DbQueryClient,
 	input: { organizationId: string; conversationId: string },
 ): Promise<KernelConversationCapability[]> {
-	const kernelConversationCapabilities = coreTable(
-		db,
-		d1KernelConversationCapabilities,
-	);
 	return db
 		.select()
 		.from(kernelConversationCapabilities)
@@ -80,10 +71,6 @@ export async function detachConversationCapability(
 		referenceId: string;
 	},
 ): Promise<KernelConversationCapability | null> {
-	const kernelConversationCapabilities = coreTable(
-		db,
-		d1KernelConversationCapabilities,
-	);
 	const rows = await db
 		.delete(kernelConversationCapabilities)
 		.where(

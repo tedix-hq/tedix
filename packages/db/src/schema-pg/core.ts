@@ -5981,7 +5981,18 @@ export const kernelConversationCapabilities = pgTable(
 		conversationId: text("conversation_id").notNull(),
 		capabilityId: text("capability_id").notNull(),
 		replayName: text("replay_name").notNull(),
-		attachedByType: text("attached_by_type").notNull(),
+		attachedByType: text("attached_by_type")
+			.$type<
+				| "user"
+				| "tedi"
+				| "service"
+				| "external_agent"
+				| "api_key"
+				| "m2m"
+				| "anonymous"
+				| "kernel"
+			>()
+			.notNull(),
 		attachedById: text("attached_by_id").notNull(),
 		createdAt: text("created_at").notNull(),
 	},
@@ -6067,8 +6078,10 @@ export const kernelConversationSessionPolicies = pgTable(
 		organizationId: text("organization_id").notNull(),
 		conversationId: text("conversation_id").notNull(),
 		scopeKey: text("scope_key").notNull(),
-		effect: text("effect").notNull(),
-		grantedByType: text("granted_by_type").notNull(),
+		effect: text("effect").$type<"allow">().notNull(),
+		grantedByType: text("granted_by_type")
+			.$type<"user" | "external_agent" | "api_key" | "service">()
+			.notNull(),
 		grantedById: text("granted_by_id").notNull(),
 		reason: text("reason"),
 		createdAt: text("created_at").notNull(),
