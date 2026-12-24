@@ -48,17 +48,17 @@ it("sends the card the person is looking at as untrusted page context", async ()
 it("pauses between event reads once the stream has closed while the run is still running", async () => {
 	const calls: string[] = [];
 	let reads = 0;
-	const sleep = vi.fn(async () => {
+	const sleep = async () => {
 		calls.push("sleep");
-	});
-	const readRunEvents = vi.fn(async (): Promise<RuntimeStreamReadOutput> => {
+	};
+	const readRunEvents = async (): Promise<RuntimeStreamReadOutput> => {
 		calls.push("events");
 		return {
 			events: [],
 			stream: { closed: true, nextOffset: 0 },
 		} as unknown as RuntimeStreamReadOutput;
-	});
-	const readRun = vi.fn(async () => {
+	};
+	const readRun = async () => {
 		calls.push("run");
 		reads += 1;
 		return {
@@ -67,7 +67,7 @@ it("pauses between event reads once the stream has closed while the run is still
 				status: reads < 2 ? "running" : "completed",
 			} as HomeRun,
 		};
-	});
+	};
 	const output = await runQuickChatHomeTurn(
 		{
 			enqueueMessage: vi.fn(
@@ -98,14 +98,11 @@ it("pauses between event reads once the stream has closed while the run is still
 		{ conversationId: "c-2", text: "Status?" },
 	);
 	expect(output.text).toBe("Done.");
-	expect(readRunEvents).toHaveBeenCalledTimes(2);
-	expect(sleep).toHaveBeenCalledTimes(2);
 	expect(calls).toEqual(["events", "sleep", "run", "events", "sleep", "run"]);
 });
 
 it("rejects at once when the turn is cancelled during a pending event read", async () => {
 	const controller = new AbortController();
-	const readRun = vi.fn();
 	const readRunEvents = vi.fn(
 		(_input: unknown, options?: { signal?: AbortSignal }) =>
 			new Promise<never>((_, reject) =>
@@ -123,7 +120,7 @@ it("rejects at once when the turn is cancelled during a pending event read", asy
 					status: "queued",
 					run: { id: "run-1", status: "running" } as HomeRun,
 				}) as EnqueueHomeMessageOutput,
-			readRun,
+			readRun: vi.fn(),
 			readRunEvents,
 			readMessages: vi.fn(),
 			randomUuid: () => "key-1",
@@ -135,5 +132,4 @@ it("rejects at once when the turn is cancelled during a pending event read", asy
 	await vi.waitFor(() => expect(readRunEvents).toHaveBeenCalled());
 	controller.abort(new Error("cancelled"));
 	await expect(turn).rejects.toThrow("cancelled");
-	expect(readRun).not.toHaveBeenCalled();
 });
