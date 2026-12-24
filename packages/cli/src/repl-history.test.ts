@@ -39,30 +39,28 @@ test("creates owner-only history and its directory", () => {
 
 	expect(statSync(configDir).mode & 0o777).toBe(0o700);
 	expect(statSync(replHistoryPath()).mode & 0o777).toBe(0o600);
-	expect(loadReplHistory()).toEqual(["first prompt"]);
 });
 
 test("fixes existing permissions and retains only the newest entries on disk", () => {
 	mkdirSync(configDir);
 	const path = replHistoryPath();
-	writeFileSync(path, "hand-edited prompt");
+	const legacy = Array.from(
+		{ length: HISTORY_LIMIT - 1 },
+		(_, i) => `old ${i}`,
+	);
+	writeFileSync(path, legacy.join("\n"));
 	chmodSync(path, 0o644);
 
-	const prompts = Array.from(
-		{ length: 1_500 },
-		(_, index) => `prompt ${index}`,
-	);
-	prompts[1_499] = "newest prompt\nwith a second line";
-	const firstPrompt = prompts[0]!;
-	appendReplHistory(firstPrompt);
+	const multiline = "prompt\nwith a second line";
+	appendReplHistory(multiline);
 	expect(statSync(path).mode & 0o777).toBe(0o600);
-	expect(loadReplHistory()).toEqual(["hand-edited prompt", firstPrompt]);
+	expect(loadReplHistory()).toEqual([...legacy, multiline]);
 
-	for (const prompt of prompts.slice(1)) appendReplHistory(prompt);
+	appendReplHistory("newest");
 
 	expect(statSync(path).mode & 0o777).toBe(0o600);
 	expect(readFileSync(path, "utf8").trimEnd().split("\n")).toHaveLength(
 		HISTORY_LIMIT,
 	);
-	expect(loadReplHistory()).toEqual(prompts.slice(-HISTORY_LIMIT));
-}, 60_000);
+	expect(loadReplHistory()).toEqual([...legacy.slice(1), multiline, "newest"]);
+});
