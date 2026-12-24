@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import {
+	beforeAll,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import type { CmsProxyContext, ToolResult } from "./cms-proxy-runtime";
 import { prepareSiteTransferExport } from "./cms-proxy-transfer-export";
 import { createSiteTransferImport } from "./cms-proxy-transfer-import";
@@ -29,17 +37,22 @@ function digest(bytes: Uint8Array): string {
 	return createHash("sha256").update(bytes).digest("hex");
 }
 
-function database(owners: Record<string, string | null>): D1Database {
-	return {
-		prepare: () => ({
-			bind: (slug: string) => ({
-				first: async () =>
-					owners[slug] ? { organizationId: owners[slug] } : null,
-				raw: async () => (owners[slug] ? [[owners[slug], null]] : []),
-			}),
-		}),
-	} as unknown as D1Database;
-}
+let db: Awaited<ReturnType<typeof createMigratedPostgres>>["db"];
+
+beforeAll(async () => {
+	const pg = await createMigratedPostgres();
+	db = pg.db;
+	await pg.engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org_1', 'One', 'one'), ('other_org', 'Other', 'other');
+		INSERT INTO cms_sites (id, organization_id, slug, name, status, canonical_url, template_slug, created_at, updated_at)
+		VALUES
+			('site-source', 'org_1', 'source', 'Source', 'active', 'https://source.test', 'tedix', '2026-01-01', '2026-01-01'),
+			('site-target', 'org_1', 'target', 'Target', 'active', 'https://target.test', 'tedix', '2026-01-01', '2026-01-01'),
+			('site-foreign', 'other_org', 'foreign', 'Foreign', 'active', 'https://foreign.test', 'tedix', '2026-01-01', '2026-01-01');
+	`);
+	return pg.close;
+});
 
 function unexpectedRequest(request: Request): never {
 	throw new Error(`Unexpected ${request.method} ${request.url}`);
@@ -60,7 +73,7 @@ function context({
 		serviceApiKey: undefined,
 		internalAuthToken: undefined,
 		environment: "production",
-		db: database({ source: "org_1", target: "org_1" }),
+		db,
 		loadTransferServiceKey: async (slug) => `ec_pat_${slug}`,
 		cmsDispatch: cmsDispatch as unknown as Fetcher,
 		...overrides,
@@ -206,35 +219,35 @@ function expectFailure(response: ToolResult, message: string) {
 
 describe("same-org Emdash binary transfer bridge", () => {
 	it("rejects non-admin before owner lookup or PAT loading", async () => {
-		const prepare = vi.fn(() => {
-			throw new Error("unexpected DB read");
-		});
+		const select = vi.spyOn(db, "select");
+		onTestFinished(() => select.mockRestore());
 		const loadTransferServiceKey = vi.fn(async () => "ec_pat_test");
 		const ctx = context({
 			isPlatformAdmin: false,
-			db: { prepare } as unknown as D1Database,
 			loadTransferServiceKey,
 		});
 		expectFailure(
 			await prepareSiteTransferExport(ctx, args),
 			"Platform admin required",
 		);
-		expect(prepare).not.toHaveBeenCalled();
+		expect(select).not.toHaveBeenCalled();
 		expect(loadTransferServiceKey).not.toHaveBeenCalled();
 	});
 
-	it.each(["other_org", null])(
-		"rejects target owner %s before PAT loading or dispatch",
-		async (target) => {
+	it.each([
+		{ owner: "other_org", targetSlug: "foreign" },
+		{ owner: null, targetSlug: "missing" },
+	])(
+		"rejects target owner $owner before PAT loading or dispatch",
+		async ({ targetSlug }) => {
 			const loadTransferServiceKey = vi.fn(async () => "ec_pat_test");
 			const fetch = vi.fn(unexpectedRequest);
 			const ctx = context({
-				db: database({ source: "org_1", target }),
 				loadTransferServiceKey,
 				cmsDispatch: { fetch },
 			});
 			expectFailure(
-				await createSiteTransferImport(ctx, args),
+				await createSiteTransferImport(ctx, { ...args, targetSlug }),
 				"same organization",
 			);
 			expect(loadTransferServiceKey).not.toHaveBeenCalled();

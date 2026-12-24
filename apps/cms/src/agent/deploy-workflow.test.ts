@@ -1,3 +1,6 @@
+// Load the D1 client with the file: the first withCoreStore otherwise waits for
+// this import inside a test's own timeout.
+import "@tedix/db/test/register-mocked-d1-client";
 import * as candidates from "./theme-candidate";
 import * as publishing from "./deploy-publish";
 import { getCmsSiteById } from "@tedix/db/queries/cms-sites/records";

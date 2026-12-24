@@ -1,5 +1,14 @@
 import { contentUpdateBody } from "emdash/api/schemas";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { tenantBundles } from "@tedix/db/schema-pg/core";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import { getCmsSiteOverview } from "./cms-proxy-site-overview";
 import type { CmsProxyContext, ToolResult } from "./cms-proxy-runtime";
 import type { ProxyToolSpec } from "./cms-tool-factories";
@@ -151,7 +160,32 @@ describe("plugin REST proxy routes", () => {
 
 describe("get_site_overview", () => {
 	it("shows the authenticated site's bundle source", async () => {
-		const boundSlugs: string[] = [];
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org', 'Org', 'org');
+			INSERT INTO cms_sites (id, organization_id, slug, name, status, canonical_url, template_slug, created_at, updated_at)
+			VALUES
+				('site-tedix', 'org', 'tedix', 'Tedix', 'active', 'https://tedix.dev/apps/insights/', 'marketing', '2026-01-01', '2026-01-01'),
+				('site-other', 'org', 'other', 'Other', 'active', 'https://other.test', 'tedix', '2026-01-01', '2026-01-01');
+		`);
+		await db.insert(tenantBundles).values(
+			[
+				{ slug: "tedix", version: 12, commit: "a" },
+				{ slug: "other", version: 13, commit: "b" },
+			].map(({ slug, version, commit }) => ({
+				id: `bundle-${slug}`,
+				slug,
+				version,
+				r2Prefix: `r2/${slug}/v${version}`,
+				mainModule: "index.mjs",
+				etag: `etag-${version}`,
+				modulesJson: [],
+				sourceRevision: `artifacts-commit:${commit.repeat(40)}`,
+				isActive: true,
+				deployedAt: "2026-11-28T00:00:00.000Z",
+			})),
+		);
 		const ctx = restContext(
 			async (request) =>
 				Response.json({
@@ -161,37 +195,7 @@ describe("get_site_overview", () => {
 				}),
 			{
 				internalAuthToken: "internal_secret",
-				db: {
-					prepare(sql: string) {
-						return {
-							bind(slug: string) {
-								boundSlugs.push(slug);
-								return {
-									raw: async () =>
-										sql.includes("cms_sites")
-											? [["marketing", "https://tedix.dev/apps/insights/"]]
-											: [
-													[
-														"bundle-12",
-														slug,
-														12,
-														`r2/${slug}/v12`,
-														"index.mjs",
-														"etag-12",
-														"{}",
-														`artifacts-commit:${"a".repeat(40)}`,
-														1,
-														"2026-11-28T00:00:00.000Z",
-														"2026-11-28T00:00:00.000Z",
-														null,
-														null,
-													],
-												],
-								};
-							},
-						};
-					},
-				} as unknown as D1Database,
+				db,
 				bundlesBucket: { get: async () => null } as unknown as R2Bucket,
 			},
 		);
@@ -201,7 +205,6 @@ describe("get_site_overview", () => {
 			includePlugins: false,
 		});
 		const payload = JSON.parse(result.content[0]?.text ?? "{}");
-		expect(boundSlugs).toEqual(["tedix", "tedix"]);
 		expect(payload.site).toEqual({
 			templateSlug: "marketing",
 			publicUrl: "https://tedix.dev/apps/insights/",
