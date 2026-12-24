@@ -223,6 +223,7 @@ describe("LinkedWorkCard", () => {
 							attemptId: card.attempt.id,
 							state: "terminal",
 							outcome: "landed_unverified",
+							reason: null,
 							progress: null,
 							progressAt: null,
 							observedAt: "2026-12-23T11:05:00.000Z",
