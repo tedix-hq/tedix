@@ -1,6 +1,10 @@
 import { sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { auditDeliveryOutbox, auditEvents } from "../../schema/audit-events";
+import {
+	auditDeliveryOutbox as coreOutbox,
+	auditEvents as coreEvents,
+} from "../../schema-pg/core";
 import { auditDeliveryBindings } from "../audit-delivery-context";
 
 const outboxReaders = new WeakSet<object>();
@@ -8,6 +12,10 @@ const outboxReaders = new WeakSet<object>();
 /** Mark the dedicated client view used to read pending delivery. */
 export function markAuditOutboxReader(db: object): void {
 	outboxReaders.add(db);
+}
+
+export function coreAuditWriteTable(db: object) {
+	return auditDeliveryBindings(db) ? coreOutbox : coreEvents;
 }
 
 export function auditWriteTable(db: object): typeof auditEvents {

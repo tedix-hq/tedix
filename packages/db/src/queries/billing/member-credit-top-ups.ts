@@ -3,13 +3,13 @@
  * rest of a billing period.
  */
 
-import { auditWriteTable } from "../audit-delivery/tables";
+import { coreAuditWriteTable } from "../audit-delivery/tables";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { epochTimestamp, jsonParameter } from "../../core-store/dialect";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
-import { billingMemberCreditTopUps as schemaBillingMemberCreditTopUps } from "../../schema/billing-credits";
+import {
+	billingAccounts,
+	billingMemberCreditTopUps,
+} from "../../schema-pg/core";
 
 export interface MemberCreditTopUpRow {
 	id: string;
@@ -43,12 +43,8 @@ export async function grantMemberCreditTopUp(
 ): Promise<MemberCreditTopUpRow> {
 	if (!Number.isSafeInteger(input.credits) || input.credits <= 0)
 		throw new Error("Member top-up credits must be a positive integer");
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const billingMemberCreditTopUps = coreTable(
-		db,
-		schemaBillingMemberCreditTopUps,
-	);
-	const auditEvents = auditWriteTable(db);
+
+	const auditEvents = coreAuditWriteTable(db);
 	const auditId = `billing-member-top-up:${input.id}`;
 	const metadata = {
 		memberUserId: input.userId,
@@ -94,14 +90,16 @@ export async function grantMemberCreditTopUp(
 							"resource_type",
 						),
 						resourceId: sql<string>`${input.id}`.as("resource_id"),
-						metadata: sql<string>`${jsonParameter(db, metadata)}`.as(
-							"metadata",
-						),
+						metadata:
+							sql`${sql.param(metadata, auditEvents.metadata)}::jsonb`.as(
+								"metadata",
+							),
 						ipAddress: sql<null>`NULL`.as("ip_address"),
 						userAgent: sql<null>`NULL`.as("user_agent"),
-						timestamp: sql<number>`${epochTimestamp(db, input.now)}`.as(
-							"timestamp",
-						),
+						timestamp:
+							sql<Date>`date_trunc('second', ${input.now}::timestamptz)`.as(
+								"timestamp",
+							),
 					})
 					.from(billingMemberCreditTopUps)
 					.where(eq(billingMemberCreditTopUps.id, input.id)),
@@ -129,10 +127,6 @@ export async function listMemberCreditTopUps(
 		userId?: string;
 	},
 ): Promise<MemberCreditTopUpRow[]> {
-	const billingMemberCreditTopUps = coreTable(
-		db,
-		schemaBillingMemberCreditTopUps,
-	);
 	return db
 		.select()
 		.from(billingMemberCreditTopUps)

@@ -4,18 +4,16 @@
  */
 
 import { readAuditEventById } from "../audit-delivery/read";
-import { auditWriteTable } from "../audit-delivery/tables";
+import { coreAuditWriteTable } from "../audit-delivery/tables";
 import { and, asc, eq, exists, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { epochTimestamp, jsonParameter } from "../../core-store/dialect";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
-	billingCreditNotices as schemaBillingCreditNotices,
-	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
-	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
-	billingUsageResetGrants as schemaBillingUsageResetGrants,
-} from "../../schema/billing-credits";
+	billingAccounts,
+	billingCreditNotices,
+	billingMemberCreditNotices,
+	billingCreditUsageTotals,
+	billingUsageResetGrants,
+} from "../../schema-pg/core";
 import {
 	cutBreakdown,
 	type OrganizationCreditUsageReset,
@@ -36,12 +34,11 @@ export async function resetOrganizationCreditUsage(
 	db: DbClient,
 	input: ResetOrganizationCreditUsageInput,
 ): Promise<OrganizationCreditUsageReset | null> {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const totals = coreTable(db, schemaBillingCreditUsageTotals);
-	const notices = coreTable(db, schemaBillingCreditNotices);
-	const memberNotices = coreTable(db, schemaBillingMemberCreditNotices);
-	const auditEvents = auditWriteTable(db);
-	const grants = coreTable(db, schemaBillingUsageResetGrants);
+	const totals = billingCreditUsageTotals;
+	const notices = billingCreditNotices;
+	const memberNotices = billingMemberCreditNotices;
+	const auditEvents = coreAuditWriteTable(db);
+	const grants = billingUsageResetGrants;
 	const period = and(
 		eq(totals.organizationId, input.organizationId),
 		eq(totals.periodStart, input.periodStart),
@@ -164,14 +161,16 @@ export async function resetOrganizationCreditUsage(
 							"resource_type",
 						),
 						resourceId: sql<string>`${input.organizationId}`.as("resource_id"),
-						metadata: sql<string>`${jsonParameter(db, metadata)}`.as(
-							"metadata",
-						),
+						metadata:
+							sql`${sql.param(metadata, auditEvents.metadata)}::jsonb`.as(
+								"metadata",
+							),
 						ipAddress: sql<null>`NULL`.as("ip_address"),
 						userAgent: sql<null>`NULL`.as("user_agent"),
-						timestamp: sql<number>`${epochTimestamp(db, input.now)}`.as(
-							"timestamp",
-						),
+						timestamp:
+							sql<Date>`date_trunc('second', ${input.now}::timestamptz)`.as(
+								"timestamp",
+							),
 					})
 					.from(billingAccounts)
 					.where(

@@ -6,6 +6,7 @@ import type {
 } from "../schema/billing-usage";
 import type {
 	CreditNoticeDeliveryChannel,
+	BillingCreditSubjectKind,
 	CreditNoticeDeliveryStatus,
 } from "../schema/billing-credits";
 import type {
@@ -1914,7 +1915,9 @@ export const billingCreditUsageTotals = pgTable(
 		organizationId: text("organization_id").notNull(),
 		periodStart: text("period_start").notNull(),
 		periodEnd: text("period_end").notNull(),
-		subjectKind: text("subject_kind").notNull(),
+		subjectKind: text("subject_kind")
+			.$type<BillingCreditSubjectKind>()
+			.notNull(),
 		subjectKey: text("subject_key").notNull(),
 		aiCredits: bigint("ai_credits", { mode: "number" }).notNull().default(0),
 		codeRunCredits: bigint("code_run_credits", { mode: "number" })

@@ -1,20 +1,15 @@
 import { readAuditEventById } from "../audit-delivery/read";
-import { auditWriteTable } from "../audit-delivery/tables";
+import { coreAuditWriteTable } from "../audit-delivery/tables";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import {
-	coreStore,
-	epochTimestamp,
-	jsonParameter,
-	jsonRead,
-} from "../../core-store/dialect";
+	billingAccounts,
+	billingUsageReservations,
+	organizations,
+} from "../../schema-pg/core";
 
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
-import { billingUsageReservations as schemaBillingUsageReservations } from "../../schema/billing-usage";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
-	organizations as schemaOrganizations,
 	type OrganizationFeaturePlanKey,
 } from "../../schema/organizations";
 import { getOrganizationById } from "../organizations/records";
@@ -35,12 +30,8 @@ export async function assignInternalPlan(
 ) {
 	const auditId = `internal-plan:${input.organizationId}:${input.idempotencyKey}`;
 	const request = JSON.stringify(input);
-	const auditEvents = auditWriteTable(db);
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const billingUsageReservations = coreTable(
-		db,
-		schemaBillingUsageReservations,
-	);
+	const auditEvents = coreAuditWriteTable(db);
+
 	const receipt = await readAuditEventById(db, input.organizationId, auditId);
 	if (receipt) {
 		if (receipt.metadata?.request !== request)
@@ -87,7 +78,7 @@ export async function assignInternalPlan(
 	);
 	const assignedAccount = and(
 		eq(billingAccounts.organizationId, input.organizationId),
-		sql`${jsonRead(db, billingAccounts.metadata, ["internalPlanAssignment", "request"])} = ${request}`,
+		sql`(${billingAccounts.metadata} #>> '{internalPlanAssignment,request}') = ${request}`,
 		eq(
 			billingAccounts.entitlementVersion,
 			(current?.account.entitlementVersion ?? 0) + 1,
@@ -99,11 +90,9 @@ export async function assignInternalPlan(
 			.from(billingAccounts)
 			.where(assignedAccount),
 	);
-	// Each dependent write shares the successful account CAS inside D1's atomic batch.
-	const organizations = coreTable(db, schemaOrganizations);
-	const defaults = JSON.stringify(
-		DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[input.planKey],
-	);
+	// Each dependent write shares the successful account CAS in the same atomic batch.
+
+	const defaults = DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[input.planKey];
 	await db.batch([
 		db
 			.insert(billingAccounts)
@@ -137,10 +126,7 @@ export async function assignInternalPlan(
 		db
 			.update(organizations)
 			.set({
-				features:
-					coreStore(db) === "postgres"
-						? sql`(${defaults}::jsonb || CASE WHEN jsonb_typeof(${organizations.features} -> 'os') = 'boolean' THEN jsonb_build_object('os', ${organizations.features} -> 'os') ELSE '{}'::jsonb END)`
-						: sql`json_patch(${defaults}, CASE json_type(${organizations.features}, '$.os') WHEN 'true' THEN '{"os":true}' WHEN 'false' THEN '{"os":false}' ELSE '{}' END)`,
+				features: sql`(${sql.param(defaults, organizations.features)}::jsonb || CASE WHEN jsonb_typeof(${organizations.features} -> 'os') = 'boolean' THEN jsonb_build_object('os', ${organizations.features} -> 'os') ELSE '{}'::jsonb END)`,
 				updatedAt: now,
 			})
 			.where(and(eq(organizations.id, input.organizationId), assigned)),
@@ -160,12 +146,14 @@ export async function assignInternalPlan(
 						resourceType: sql<string>`'billing_account'`.as("resource_type"),
 						resourceId: sql<string>`${input.organizationId}`.as("resource_id"),
 						metadata:
-							sql<string>`${jsonParameter(db, { request, planVersionId: plan.id, previousPlanVersionId: current?.plan.id ?? null, actor, reason: input.reason })}`.as(
+							sql`${sql.param({ request, planVersionId: plan.id, previousPlanVersionId: current?.plan.id ?? null, actor, reason: input.reason }, auditEvents.metadata)}::jsonb`.as(
 								"metadata",
 							),
 						ipAddress: sql<null>`NULL`.as("ip_address"),
 						userAgent: sql<null>`NULL`.as("user_agent"),
-						timestamp: sql<number>`${epochTimestamp(db, now)}`.as("timestamp"),
+						timestamp: sql<Date>`date_trunc('second', ${now}::timestamptz)`.as(
+							"timestamp",
+						),
 					})
 					.from(billingAccounts)
 					.where(assignedAccount),

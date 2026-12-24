@@ -5,18 +5,10 @@
  */
 
 import { readAuditEventById } from "../audit-delivery/read";
-import { auditWriteTable } from "../audit-delivery/tables";
+import { coreAuditWriteTable } from "../audit-delivery/tables";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	epochTimestamp,
-	jsonParameter,
-	jsonRead,
-} from "../../core-store/dialect";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
-import { billingCreditTopUps as schemaBillingCreditTopUps } from "../../schema/billing-credits";
+import { billingAccounts, billingCreditTopUps } from "../../schema-pg/core";
 
 /** A billing change refused because current state conflicts; safe to show the caller. */
 export class BillingConflictError extends Error {
@@ -50,8 +42,8 @@ export async function setPayAsYouGo(
 ): Promise<boolean> {
 	if (input.enabled && input.monthlyCapMicros === null)
 		throw new Error("Pay-as-you-go requires a monthly cap");
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const auditEvents = auditWriteTable(db);
+
+	const auditEvents = coreAuditWriteTable(db);
 	const hardSpendLimitMicros = input.enabled ? input.monthlyCapMicros : null;
 	const metadata = {
 		enabled: input.enabled,
@@ -80,12 +72,15 @@ export async function setPayAsYouGo(
 					resourceId: sql<string>`${billingAccounts.organizationId}`.as(
 						"resource_id",
 					),
-					metadata: sql<string>`${jsonParameter(db, metadata)}`.as("metadata"),
+					metadata: sql`${sql.param(metadata, auditEvents.metadata)}::jsonb`.as(
+						"metadata",
+					),
 					ipAddress: sql<null>`NULL`.as("ip_address"),
 					userAgent: sql<null>`NULL`.as("user_agent"),
-					timestamp: sql<number>`${epochTimestamp(db, input.now)}`.as(
-						"timestamp",
-					),
+					timestamp:
+						sql<Date>`date_trunc('second', ${input.now}::timestamptz)`.as(
+							"timestamp",
+						),
 				})
 				.from(billingAccounts)
 				.where(eq(billingAccounts.organizationId, input.organizationId)),
@@ -117,8 +112,8 @@ export async function setAccountCredits(
 			input.includedCreditsOverride < 0)
 	)
 		throw new Error("Included credits must be a non-negative integer");
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const auditEvents = auditWriteTable(db);
+
+	const auditEvents = coreAuditWriteTable(db);
 	const [current] = await db
 		.select({
 			previous: billingAccounts.includedCreditsOverride,
@@ -165,14 +160,16 @@ export async function setAccountCredits(
 						resourceId: sql<string>`${billingAccounts.organizationId}`.as(
 							"resource_id",
 						),
-						metadata: sql<string>`${jsonParameter(db, metadata)}`.as(
-							"metadata",
-						),
+						metadata:
+							sql`${sql.param(metadata, auditEvents.metadata)}::jsonb`.as(
+								"metadata",
+							),
 						ipAddress: sql<null>`NULL`.as("ip_address"),
 						userAgent: sql<null>`NULL`.as("user_agent"),
-						timestamp: sql<number>`${epochTimestamp(db, input.now)}`.as(
-							"timestamp",
-						),
+						timestamp:
+							sql<Date>`date_trunc('second', ${input.now}::timestamptz)`.as(
+								"timestamp",
+							),
 					})
 					.from(billingAccounts)
 					.where(
@@ -212,8 +209,7 @@ export async function grantTopUpCredits(
 ): Promise<{ id: string; credits: number; expiresAt: string }> {
 	if (!Number.isSafeInteger(input.credits) || input.credits <= 0)
 		throw new Error("Top-up credits must be a positive integer");
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const billingCreditTopUps = coreTable(db, schemaBillingCreditTopUps);
+
 	await db
 		.insert(billingCreditTopUps)
 		.select(
@@ -236,9 +232,10 @@ export async function grantTopUpCredits(
 						"idempotency_key",
 					),
 					expiresAt: sql<string>`${input.expiresAt}`.as("expires_at"),
-					metadata: sql<string>`${jsonParameter(db, input.metadata ?? {})}`.as(
-						"metadata",
-					),
+					metadata:
+						sql`${sql.param(input.metadata ?? {}, billingCreditTopUps.metadata)}::jsonb`.as(
+							"metadata",
+						),
 					createdAt: sql<string>`${input.now}`.as("created_at"),
 					updatedAt: sql<string>`${input.now}`.as("updated_at"),
 				})
@@ -286,22 +283,18 @@ export async function forfeitRefundedTopUp(
 	)
 		throw new Error("Refund amounts must be non-negative integers");
 	const refunded = Math.min(input.amountRefunded, input.amount);
-	const billingCreditTopUps = coreTable(db, schemaBillingCreditTopUps);
+
 	const rows = await db
 		.update(billingCreditTopUps)
 		.set({
-			consumedCredits:
-				coreStore(db) === "postgres"
-					? sql`LEAST(${billingCreditTopUps.credits}, GREATEST(${billingCreditTopUps.consumedCredits},
-						CAST((${billingCreditTopUps.credits} * ${refunded} + ${input.amount} - 1) / ${input.amount} AS BIGINT)))`
-					: sql`MIN(${billingCreditTopUps.credits}, MAX(${billingCreditTopUps.consumedCredits},
-						CAST((${billingCreditTopUps.credits} * ${refunded} + ${input.amount} - 1) / ${input.amount} AS INTEGER)))`,
+			consumedCredits: sql`LEAST(${billingCreditTopUps.credits}, GREATEST(${billingCreditTopUps.consumedCredits},
+						CAST((${billingCreditTopUps.credits} * ${refunded} + ${input.amount} - 1) / ${input.amount} AS BIGINT)))`,
 			updatedAt: input.now,
 		})
 		.where(
 			and(
 				eq(billingCreditTopUps.sourceType, "stripe_checkout"),
-				sql`${jsonRead(db, billingCreditTopUps.metadata, ["paymentIntentId"])} = ${input.paymentIntentId}`,
+				sql`(${billingCreditTopUps.metadata}->>'paymentIntentId') = ${input.paymentIntentId}`,
 			),
 		)
 		.returning({ id: billingCreditTopUps.id });

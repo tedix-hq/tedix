@@ -5,16 +5,14 @@
  */
 
 import { readAuditEventById } from "../audit-delivery/read";
-import { auditWriteTable } from "../audit-delivery/tables";
+import { coreAuditWriteTable } from "../audit-delivery/tables";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { epochTimestamp, jsonParameter } from "../../core-store/dialect";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
-	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
-	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
-} from "../../schema/billing-credits";
+	billingAccounts,
+	billingMemberCreditNotices,
+	billingCreditUsageTotals,
+} from "../../schema-pg/core";
 
 export interface ResetCreditSubjectUsageInput {
 	id: string;
@@ -39,9 +37,8 @@ export async function resetCreditSubjectUsage(
 	db: DbClient,
 	input: ResetCreditSubjectUsageInput,
 ): Promise<{ previousUsedCredits: number } | null> {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const totals = coreTable(db, schemaBillingCreditUsageTotals);
-	const auditEvents = auditWriteTable(db);
+	const totals = billingCreditUsageTotals;
+	const auditEvents = coreAuditWriteTable(db);
 	const subject = and(
 		eq(totals.organizationId, input.organizationId),
 		eq(totals.periodStart, input.periodStart),
@@ -70,7 +67,7 @@ export async function resetCreditSubjectUsage(
 			.from(billingAccounts)
 			.where(periodIsCurrent),
 	);
-	const memberNotices = coreTable(db, schemaBillingMemberCreditNotices);
+	const memberNotices = billingMemberCreditNotices;
 	const auditId = `billing-credit-usage-reset:${input.id}`;
 	const metadata = {
 		subjectKind: input.subjectKind,
@@ -111,14 +108,16 @@ export async function resetCreditSubjectUsage(
 								"resource_type",
 							),
 						resourceId: sql<string>`${input.subjectKey}`.as("resource_id"),
-						metadata: sql<string>`${jsonParameter(db, metadata)}`.as(
-							"metadata",
-						),
+						metadata:
+							sql`${sql.param(metadata, auditEvents.metadata)}::jsonb`.as(
+								"metadata",
+							),
 						ipAddress: sql<null>`NULL`.as("ip_address"),
 						userAgent: sql<null>`NULL`.as("user_agent"),
-						timestamp: sql<number>`${epochTimestamp(db, input.now)}`.as(
-							"timestamp",
-						),
+						timestamp:
+							sql<Date>`date_trunc('second', ${input.now}::timestamptz)`.as(
+								"timestamp",
+							),
 					})
 					.from(billingAccounts)
 					.where(periodIsCurrent),

@@ -7,14 +7,15 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable, postgresClientView } from "../../core-store/client";
-import { billingAccounts, billingPlanVersions } from "../../schema/billing";
-import { billingUsageReservations } from "../../schema/billing-usage";
+import { postgresClientView } from "../../core-store/client";
 import {
+	billingAccounts,
+	billingPlanVersions,
+	billingUsageReservations,
 	organizations,
-	type OrganizationFeatures,
-} from "../../schema/organizations";
-import { organizationMembers } from "../../schema/organization-members";
+	organizationMembers,
+} from "../../schema-pg/core";
+import type { OrganizationFeatures } from "../../schema/organizations";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { configureAuditDelivery } from "../audit-delivery-context";
 import { getOrganizationFeatures } from "../organizations/features";
@@ -45,13 +46,13 @@ interface Fixture {
 }
 
 async function seed(db: DbClient) {
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: "org-1",
 		name: "Example",
 		slug: "example",
 		features: { os: true, maxTeamMembers: 2 } as OrganizationFeatures,
 	});
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id: "enterprise-1",
 		planKey: "enterprise",
 		version: 1,
@@ -65,7 +66,7 @@ async function seed(db: DbClient) {
 		effectiveAt: "2026-01-01T00:00:00.000Z",
 		createdAt: "2026-01-01T00:00:00.000Z",
 	});
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: "invite-1",
 		organizationId: "org-1",
 		descopeUserId: "pending:invite-1",
@@ -73,7 +74,7 @@ async function seed(db: DbClient) {
 		role: "admin",
 		status: "invited",
 	});
-	await db.insert(coreTable(db, billingAccounts)).values({
+	await db.insert(billingAccounts).values({
 		organizationId: "org-1",
 		planVersionId: "enterprise-1",
 		status: "trial",
@@ -234,7 +235,7 @@ describe("complimentary internal plan assignment", () => {
 
 	it("refuses a plan change while inference reservations are live", async () => {
 		const { db } = fixture;
-		await db.insert(coreTable(db, billingUsageReservations)).values({
+		await db.insert(billingUsageReservations).values({
 			id: "reservation",
 			organizationId: "org-1",
 			planVersionId: "enterprise-1",
