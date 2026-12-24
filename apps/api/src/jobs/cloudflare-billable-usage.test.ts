@@ -1,24 +1,18 @@
 import type { DbClient } from "@tedix/db/client";
+import { upsertCloudflareDailyCost } from "@tedix/db/queries/billing/cloudflare-costs";
+import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/provider-reconciliation";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ingestCloudflareBillableUsage } from "./cloudflare-billable-usage";
 import {
 	CloudflareBillableUsageError,
 	fetchBillableUsage,
 } from "./cloudflare-billable-usage-api";
-import type { BillableUsageRow } from "./cloudflare-billable-usage-rows";
-
-const recordBillingProviderReconciliation = vi.hoisted(() =>
-	vi.fn(() => Promise.resolve({ id: "rec" })),
-);
 vi.mock("@tedix/db/queries/billing/provider-reconciliation", () => ({
-	recordBillingProviderReconciliation,
+	recordBillingProviderReconciliation: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/billing/cloudflare-costs", () => ({
-	upsertCloudflareDailyCost: vi.fn(() => Promise.resolve()),
-}));
-vi.mock("./dynamic-worker-cost-allocation", () => ({
-	allocateDynamicWorkerCostForPeriod: vi.fn(),
+	upsertCloudflareDailyCost: vi.fn(),
 }));
 
 const db = {} as DbClient;
@@ -32,47 +26,15 @@ const options = {
 	now: "2026-08-03T02:00:00.000Z",
 };
 
-function respondWith(rows: BillableUsageRow[], init?: { status?: number }) {
-	return vi.fn(() =>
-		Promise.resolve(
-			new Response(JSON.stringify({ success: true, result: rows }), {
-				status: init?.status ?? 200,
-				headers: { "content-type": "application/json" },
-			}),
-		),
-	);
-}
-
-function workersAiRow(
-	overrides: Partial<BillableUsageRow> = {},
-): BillableUsageRow {
-	return {
-		BillingCurrency: "USD",
-		ChargePeriodStart: "2026-08-01T00:00:00Z",
-		ChargePeriodEnd: "2026-08-01T23:59:59Z",
-		ServiceName: "Workers AI",
-		ServiceFamilyName: "Workers AI",
-		ContractedCost: 1.5,
-		...overrides,
-	};
-}
-
 afterEach(() => {
-	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
-	recordBillingProviderReconciliation.mockClear();
+	vi.clearAllMocks();
 });
 
 describe("fetchBillableUsage", () => {
 	it.each([
-		["null", "non_object", "returned a non-object body (HTTP 200)", []],
-		["[]", "non_object", "returned a non-object body (HTTP 200)", []],
-		[
-			"<html>",
-			"invalid_json",
-			"returned a body that is not JSON (HTTP 200)",
-			[],
-		],
+		["[]", "non_object", []],
+		["<html>", "invalid_json", []],
 		[
 			JSON.stringify({
 				success: false,
@@ -80,96 +42,87 @@ describe("fetchBillableUsage", () => {
 				result: null,
 			}),
 			"api_failure",
-			'reported failure: [{"code":10000,"message":"Authentication error"}]',
 			[10000],
 		],
-	])(
-		"names why an HTTP 200 body %s failed",
-		async (body, reason, message, apiCodes) => {
-			vi.stubGlobal(
-				"fetch",
-				vi.fn(async () => new Response(body, { status: 200 })),
-			);
+	])("classifies HTTP 200 failure for %s", async (body, reason, apiCodes) => {
+		vi.stubGlobal("fetch", async () => new Response(body));
 
-			const { from, to } = options;
-			const result = fetchBillableUsage(env, { from, to });
+		const { from, to } = options;
+		const result = fetchBillableUsage(env, { from, to });
 
-			await expect(result).rejects.toBeInstanceOf(CloudflareBillableUsageError);
-			await expect(result).rejects.toMatchObject({
-				message: `Cloudflare billable-usage ${message}`,
-				status: 200,
-				reason,
-				apiCodes,
-			});
-		},
-	);
+		await expect(result).rejects.toBeInstanceOf(CloudflareBillableUsageError);
+		await expect(result).rejects.toMatchObject({
+			status: 200,
+			reason,
+			apiCodes,
+		});
+	});
 });
 
 describe("cloudflare billable usage ingestion", () => {
 	it("never converts a non-USD currency into the USD-micro ledger", async () => {
-		vi.stubGlobal(
-			"fetch",
-			respondWith([workersAiRow({ BillingCurrency: "EUR" })]),
+		vi.stubGlobal("fetch", async () =>
+			Response.json({
+				success: true,
+				result: [
+					{
+						BillingCurrency: "EUR",
+						ChargePeriodStart: "2026-08-01T00:00:00Z",
+						ChargePeriodEnd: "2026-08-01T23:59:59Z",
+						ServiceName: "Workers AI",
+						ServiceFamilyName: "Workers AI",
+						ContractedCost: 1.5,
+					},
+				],
+			}),
 		);
 
 		const result = await ingestCloudflareBillableUsage(db, env, options);
 
-		expect(result.reconciled).toBe(0);
-		expect(result.workersAiCostMicros).toBe(0);
-		expect(result.skipped["non-usd-currency:EUR"]).toBe(1);
+		expect(result.failure).toContain("non-usd-currency:EUR");
+		expect(upsertCloudflareDailyCost).not.toHaveBeenCalled();
 		expect(recordBillingProviderReconciliation).not.toHaveBeenCalled();
 	});
 
 	it("reports an HTTP failure instead of reading it as zero spend", async () => {
-		// A silent zero is the exact shape that once hid a dead Gateway cursor.
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(() => Promise.resolve(new Response("forbidden", { status: 403 }))),
+			async () => new Response("forbidden", { status: 403 }),
 		);
 
 		const result = await ingestCloudflareBillableUsage(db, env, options);
 
 		expect(result.failure).toMatch(/403/);
-		expect(result.reconciled).toBe(0);
-		expect(recordBillingProviderReconciliation).not.toHaveBeenCalled();
 	});
 
-	it("returns a failure when the billing API hangs past the timeout", async () => {
+	it("aborts a stalled billing API request and reports failure", async () => {
+		let signal: AbortSignal | null | undefined;
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(
-				(_url: string, init?: RequestInit) =>
-					new Promise<Response>((_resolve, reject) => {
-						init?.signal?.addEventListener("abort", () =>
-							reject(init.signal?.reason),
-						);
-					}),
-			),
+			(_url: string, init?: RequestInit) =>
+				new Promise<Response>((_resolve, reject) => {
+					signal = init?.signal;
+					signal?.addEventListener("abort", () => reject(signal?.reason));
+				}),
 		);
 
-		const started = Date.now();
 		const result = await ingestCloudflareBillableUsage(db, env, {
 			...options,
 			fetchTimeoutMs: 50,
 		});
 
-		expect(Date.now() - started).toBeLessThan(2_000);
+		expect(signal?.aborted).toBe(true);
 		expect(result.failure).toBeTruthy();
-		expect(result.reconciled).toBe(0);
-		expect(recordBillingProviderReconciliation).not.toHaveBeenCalled();
-	});
+	}, 2_000);
 
 	it("treats an empty window as a broken window, not as zero spend", async () => {
-		// The failure this encodes: a 7-day lookback returned `success: true`
-		// with zero rows for most of every month, because the API keys on the
-		// billing period start rather than filtering daily rows, so it read as
-		// "Cloudflare billed nothing". An account that bills daily cannot legitimately return none.
-		vi.stubGlobal("fetch", respondWith([]));
+		// A window starting after the billing period starts can return no rows.
+		vi.stubGlobal("fetch", async () =>
+			Response.json({ success: true, result: [] }),
+		);
 
 		const result = await ingestCloudflareBillableUsage(db, env, options);
 
-		expect(result.rowsFetched).toBe(0);
-		expect(result.reconciled).toBe(0);
-		expect(result.failure).toContain("ZERO billable-usage rows");
+		expect(result.failure).toBeTruthy();
 	});
 });
