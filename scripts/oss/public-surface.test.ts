@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import {
-	type PublicSurfaceManifest,
-	type WorkspaceCandidate,
-	publicWorkspaceRoots,
-	validatePublicSurface,
-} from "./public-surface";
+import { publicWorkspaceRoots, validatePublicSurface } from "./public-surface";
+import type {
+	PublicSurfaceManifest,
+	WorkspaceCandidate,
+} from "./public-surface-discovery";
 
 const manifest: PublicSurfaceManifest = JSON.parse(
 	readFileSync(new URL("./public-surface.json", import.meta.url), "utf8"),
