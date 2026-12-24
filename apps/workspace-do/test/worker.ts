@@ -28,6 +28,7 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { Message, StopReason } from "@earendil-works/pi-ai";
 import { WorkspaceDO as ProductionWorkspaceDO } from "../src/do";
+import { WorkspacePiFacet as ProductionWorkspacePiFacet } from "../src/workspace-pi-facet";
 import { TurnFacet as ProductionTurnFacet } from "../src/workspace-turn-facet";
 import type { TurnPlan } from "../src/workspace-plan-types";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
@@ -209,6 +210,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	scriptModel(scope: WorkspaceScope, steps: ScriptStep[]) {
 		this.bindScope(scope);
 		this.#script = steps;
+		this.ctx.storage.kv.put("test:piScript", steps);
 	}
 
 	// Workspace tests never run a background model.
@@ -224,6 +226,32 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	readScript(scope: WorkspaceScope): ScriptStep[] {
 		this.bindScope(scope);
 		return this.#script;
+	}
+
+	readPiScript(scope: WorkspaceScope): ScriptStep[] {
+		this.bindScope(scope);
+		return this.ctx.storage.kv.get<ScriptStep[]>("test:piScript") ?? [];
+	}
+
+	notePiFacet(scope: WorkspaceScope, turnId: string, facetId: string) {
+		this.bindScope(scope);
+		const calls =
+			this.ctx.storage.kv.get<Record<string, string>>("test:piFacetCalls") ??
+			{};
+		this.ctx.storage.kv.put("test:piFacetCalls", {
+			...calls,
+			[turnId]: facetId,
+		});
+	}
+
+	async takePiInterruption(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.ctx.storage.delete("test:interruptPiScript");
+	}
+
+	enablePiInTest(value?: string) {
+		if (value === undefined) delete this.env.WORKSPACE_PI_DURABLE_PILOT;
+		else this.env.WORKSPACE_PI_DURABLE_PILOT = value;
 	}
 
 	#codeTimeoutMs: number | null = null;
@@ -528,6 +556,66 @@ export class TurnFacet extends ProductionTurnFacet {
 				return model.stream(context, options);
 			},
 		};
+	}
+}
+
+export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
+	protected override async modelFor(plan: TurnPlan): Promise<ModelPort> {
+		const parent = durableObjectStubByName(
+			this.env.WORKSPACE,
+			this.env,
+			tenantStoreName(plan.scope),
+		) as unknown as {
+			readPiScript(scope: WorkspaceScope): Promise<ScriptStep[]>;
+			notePiFacet(
+				scope: WorkspaceScope,
+				turnId: string,
+				facetId: string,
+			): Promise<void>;
+			noteModelCall(scope: WorkspaceScope, userTexts: string[]): Promise<void>;
+		};
+		const id =
+			this.ctx.storage.kv.get<string>("test:facetId") ?? crypto.randomUUID();
+		this.ctx.storage.kv.put("test:facetId", id);
+		await parent.notePiFacet(plan.scope, plan.turnId, id);
+
+		const key = `test:piModelCalls:${plan.turnId}`;
+		const offset = this.ctx.storage.kv.get<number>(key) ?? 0;
+		const model = scriptedModel(
+			(await parent.readPiScript(plan.scope)).slice(offset),
+			plan.modelId,
+		);
+		return {
+			...model,
+			stream: (context, options) => {
+				this.ctx.storage.kv.put(
+					key,
+					(this.ctx.storage.kv.get<number>(key) ?? 0) + 1,
+				);
+				this.ctx.waitUntil(
+					parent.noteModelCall(plan.scope, userTexts(context.messages)),
+				);
+				return model.stream(context, options);
+			},
+		};
+	}
+
+	protected override async runScript(
+		plan: TurnPlan,
+		code: string,
+		operationId: string,
+	) {
+		const result = await super.runScript(plan, code, operationId);
+		const parent = durableObjectStubByName(
+			this.env.WORKSPACE,
+			this.env,
+			tenantStoreName(plan.scope),
+		) as unknown as {
+			takePiInterruption(scope: WorkspaceScope): Promise<boolean>;
+		};
+		if (await parent.takePiInterruption(plan.scope))
+			this.ctx.abort("Pi script interrupted before result commit");
+		return result;
 	}
 }
 

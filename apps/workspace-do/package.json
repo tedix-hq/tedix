@@ -21,7 +21,9 @@
 		"test:ci": "bun run test:run"
 	},
 	"dependencies": {
+		"@earendil-works/chord": "catalog:",
 		"@earendil-works/pi-ai": "catalog:",
+		"@earendil-works/pi-durable": "catalog:",
 		"@earendil-works/pi-schema": "catalog:",
 		"@tedix/agent-governance": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
@@ -33,6 +35,7 @@
 		"@tedix/worker-kit": "workspace:*",
 		"@tedix/workers-ai": "workspace:*",
 		"@tedix/workspace-feed": "workspace:*",
+		"agents": "catalog:",
 		"drizzle-orm": "catalog:",
 		"zod": "catalog:"
 	},

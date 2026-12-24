@@ -100,6 +100,38 @@ function summaryTranscript(
 	return lines.join("\n");
 }
 
+export async function runTurnCode(
+	sandbox: WorkspaceSandbox,
+	codeRuns: CodeRuns,
+	supportsImages: boolean,
+	code: string,
+	operationId?: string,
+) {
+	const runId = crypto.randomUUID();
+	await codeRuns.start(runId, supportsImages);
+	// However the run ends, its id stops being accepted before the
+	// model reads the result: code still executing after a timeout
+	// cannot change anything behind the model's back.
+	let result: SandboxRunResult | undefined;
+	let effects: CodeRunEffects | undefined;
+	try {
+		result = await sandbox.run({
+			code,
+			env: codeRuns.env(runId, operationId),
+			indexedCalls: operationId !== undefined,
+			timeoutMs: codeRuns.timeoutMs,
+		});
+	} finally {
+		effects = await codeRuns.end(runId);
+	}
+	if (effects?.files.length) result.logs.push(...effects.files);
+	return {
+		...result,
+		unknown: effects?.unknown,
+		imageAttachments: effects?.imageAttachments,
+	};
+}
+
 export async function executeTurn(
 	plan: TurnPlan,
 	host: ExecuteTurnHost,
@@ -116,34 +148,14 @@ export async function executeTurn(
 		{
 			model: host.model,
 			prepareMessages,
-			runCode: async (code, operationId) => {
-				const runId = crypto.randomUUID();
-				await host.codeRuns.start(runId, host.model.supportsImages === true);
-				// However the run ends, its id stops being accepted before the
-				// model reads the result: code still executing after a timeout
-				// cannot change anything behind the model's back.
-				let result: SandboxRunResult | undefined;
-				let effects: CodeRunEffects | undefined;
-				try {
-					result = await host.sandbox.run({
-						code,
-						env: host.codeRuns.env(
-							runId,
-							indexedCalls ? operationId : undefined,
-						),
-						indexedCalls,
-						timeoutMs: host.codeRuns.timeoutMs,
-					});
-				} finally {
-					effects = await host.codeRuns.end(runId);
-				}
-				if (effects?.files.length) result.logs.push(...effects.files);
-				return {
-					...result,
-					unknown: effects?.unknown,
-					imageAttachments: effects?.imageAttachments,
-				};
-			},
+			runCode: (code, operationId) =>
+				runTurnCode(
+					host.sandbox,
+					host.codeRuns,
+					host.model.supportsImages === true,
+					code,
+					indexedCalls ? operationId : undefined,
+				),
 			emit: host.emit,
 			save: host.save,
 			beforeModel: host.beforeModel,

@@ -48,6 +48,7 @@ import { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
 import { createWorkspaceTurnServices } from "./workspace-do-turns";
 import { createFollowFile } from "./workspace-follow-file";
 import { createViewAppSlug } from "./workspace-view-app";
+import { createWorkspaceAlarmDeadlines } from "./workspace-pi-alarm";
 const KEEPALIVE_MS = 60_000;
 
 export type WorkspaceServices = ReturnType<typeof wireWorkspaceDo>;
@@ -80,12 +81,8 @@ export function wireWorkspaceDo(
 	const waiters = new Map<string, Array<() => void>>();
 	const viewAppSlug = createViewAppSlug(env);
 
-	function scheduleAlarm(due: number): Promise<void> {
-		return ctx.storage.transaction(async (storage) => {
-			const alarm = await storage.getAlarm();
-			if (alarm === null || alarm > due) await storage.setAlarm(due);
-		});
-	}
+	const alarmDeadlines = createWorkspaceAlarmDeadlines(ctx, env);
+	const { scheduleAlarm } = alarmDeadlines;
 
 	function diagnostics(more?: () => Partial<WorkspaceLogFields>) {
 		const objectId = ctx.id.toString();
@@ -615,6 +612,8 @@ export function wireWorkspaceDo(
 		forgetBrowserView,
 		forgetTurnConnections: dataPorts.forgetTurnConnections,
 		resumeInterruptedTurn: turnExecution.resumeInterruptedTurn,
+		resumeInterruptedPiTurn: turnExecution.resumeInterruptedPiTurn,
+		piCheckpoint: turnExecution.piCheckpoint,
 		saveProgress: turnRecords.saveProgress,
 		showOpenAppDrafts: dataPorts.showOpenAppDrafts,
 		scheduleAlarm,
@@ -656,6 +655,7 @@ export function wireWorkspaceDo(
 		turnRecords,
 		turnPlanning,
 		turnIntake,
+		alarmDeadlines,
 		alarm,
 		running,
 		deciding,

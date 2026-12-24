@@ -24,9 +24,15 @@ import type {
 	ChangeRecord,
 	MemoryRevision,
 } from "@tedix/agent-governance/types";
-import type { WorkspaceEnv, WorkspaceScope } from "./env";
+import {
+	usesWorkspacePiPilot,
+	type WorkspaceEnv,
+	type WorkspaceScope,
+} from "./env";
 import type { ModelPort } from "./model";
 import type { BackgroundModelRoute } from "./model-catalog";
+import type { PiApprovalWait } from "./workspace-pi-alarm";
+import { piCheckpointKey } from "./workspace-pi-checkpoint";
 import type { RunnerTurnPort } from "./runner-model";
 import type { TurnPlan } from "./workspace-plan-types";
 import type { TurnProgress } from "./turn-loop";
@@ -236,13 +242,17 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			throw new Error(
 				"This reply only reports results: it cannot run code. Write the reply.",
 			);
-		if (turn?.status === "running")
+		if (turn?.status === "running") {
+			const previous = this.svc.codeRuns.get(turnId);
+			if (previous && previous.id !== runId)
+				this.svc.journal.markUnknown(previous.id);
 			this.svc.codeRuns.set(turnId, {
 				id: runId,
 				supportsImages,
 				files: [],
 				imageAttachments: [],
 			});
+		}
 	}
 
 	/** The turn stopped waiting for this run: its later calls are refused. */
@@ -275,7 +285,87 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		this.svc.turnRecords.emitLoopEvent(turn.conversation_id, turnId, event);
 	}
 
+	/** Internal callbacks for the per-conversation Pi facet. */
+	scheduleWorkspacePiWake(
+		scope: WorkspaceScope,
+		conversationId: string,
+		due: number | null,
+	) {
+		this.bindScope(scope);
+		return this.svc.alarmDeadlines.schedulePiWake(
+			conversationId,
+			usesWorkspacePiPilot(this.env, scope) ? due : null,
+		);
+	}
+
+	async assertWorkspacePiTurn(scope: WorkspaceScope, turnId: string) {
+		this.bindScope(scope);
+		await this.svc.turnExecution.waitForPiResume(turnId);
+		if (
+			!usesWorkspacePiPilot(this.env, scope) ||
+			this.#turn(turnId)?.status !== "running" ||
+			this.ctx.storage.kv.get(piCheckpointKey(turnId)) === undefined
+		)
+			throw new Error("Workspace Pi turn is no longer admitted");
+	}
+
+	async workspacePiApprovalProgress(
+		scope: WorkspaceScope,
+		turnId: string,
+		wait: PiApprovalWait,
+		reply: string,
+	) {
+		await this.assertWorkspacePiTurn(scope, turnId);
+		const state = this.svc.approvals.piApprovalProgress(
+			this.#turn(turnId)!,
+			wait,
+			reply,
+		);
+		if (!state.pending) await this.svc.scheduleAlarm(Date.now());
+		return state;
+	}
+
+	async workspacePiRunnerQueue(
+		scope: WorkspaceScope,
+		turnId: string,
+		turn: Parameters<RunnerTurnPort["queue"]>[0],
+	) {
+		await this.assertWorkspacePiTurn(scope, turnId);
+		return this.runnerTurnPort(
+			this.svc.turnExecution.piCheckpoint(turnId)!.plan,
+		).queue(turn);
+	}
+
+	async workspacePiRunnerRead(
+		scope: WorkspaceScope,
+		turnId: string,
+		callId: string,
+	) {
+		await this.assertWorkspacePiTurn(scope, turnId);
+		return this.runnerTurnPort(
+			this.svc.turnExecution.piCheckpoint(turnId)!.plan,
+		).read(callId);
+	}
+
+	async workspacePiRunnerState(
+		scope: WorkspaceScope,
+		turnId: string,
+		machine: string,
+		state: "waiting" | "answering",
+	) {
+		await this.assertWorkspacePiTurn(scope, turnId);
+		this.svc.events.append(this.#turn(turnId)!.conversation_id, {
+			type: "turn.runner",
+			turnId,
+			machine,
+			state,
+		});
+	}
+
 	override async alarm(alarmInfo?: AlarmInvocationInfo) {
+		await this.svc.alarmDeadlines.dispatch(
+			this.svc.store.get<WorkspaceScope>("activity-scope"),
+		);
 		return this.svc.alarm.alarm(alarmInfo);
 	}
 

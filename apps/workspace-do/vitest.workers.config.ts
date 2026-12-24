@@ -17,6 +17,7 @@ export default defineConfig({
 			additionalExports: {
 				InternalEntrypoint: "WorkerEntrypoint",
 				TurnFacet: "DurableObject",
+				WorkspacePiFacet: "DurableObject",
 				WorkspaceOutputReadEntrypoint: "WorkerEntrypoint",
 			},
 			miniflare: {

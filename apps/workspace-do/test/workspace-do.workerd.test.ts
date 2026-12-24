@@ -4424,13 +4424,192 @@ test("parallel binding calls and repeated scripts have distinct reproducible cal
 	const keys = ofType(events, "step.started")
 		.filter((event) => event.tool === "outputs.list")
 		.map((event) => event.stepId);
-	expect(keys.sort()).toEqual(
-		["1:0", "2:0"].flatMap((operation) =>
-			[1, 2].map((sequence) =>
-				JSON.stringify([turn.turnId, operation, sequence]),
-			),
+	const calls = keys.map((key) => JSON.parse(key) as [string, string, number]);
+	expect(calls).toHaveLength(4);
+	const operations = [...new Set(calls.map(([, operation]) => operation))];
+	expect(operations).toHaveLength(2);
+	for (const operation of operations)
+		expect(
+			calls
+				.filter((call) => call[1] === operation)
+				.map((call) => [call[0], call[2]]),
+		).toEqual([
+			[turn.turnId, 1],
+			[turn.turnId, 2],
+		]);
+});
+
+test("Workspace Pi keeps both histories when the pilot is unset", async () => {
+	const own = { ...scope, workspaceId: "pilot-scripts" };
+	await seedWorkspaceRows([own]);
+	const ws = workspace(own);
+	const first = await runFinishedTurn(ws, own, "First message", [
+		{ text: "First answer" },
+	]);
+	expect(
+		(await ws.readMessages(own, first.conversationId)).map(
+			(message) => message.role,
 		),
+	).toEqual(["user", "assistant"]);
+	const second = await runFinishedTurn(
+		ws,
+		own,
+		"Second message",
+		[{ text: "Second answer", expectedPreviousReply: "First answer" }],
+		{ conversationId: first.conversationId },
 	);
+	await runInDurableObject(ws, (instance) => {
+		expect(second.conversationId).toBe(first.conversationId);
+		(instance as unknown as { enablePiInTest(): void }).enablePiInTest();
+	});
+	try {
+		await runFinishedTurn(
+			ws,
+			own,
+			"Third message",
+			[{ text: "Old loop answer", expectedPreviousReply: "Second answer" }],
+			{ conversationId: first.conversationId },
+		);
+		await runInDurableObject(ws, (_instance, state) => {
+			const calls =
+				state.storage.kv.get<Record<string, string>>("test:piFacetCalls") ?? {};
+			expect(Object.keys(calls)).toEqual([first.turnId, second.turnId]);
+			expect(new Set(Object.values(calls)).size).toBe(1);
+		});
+
+		const messages = await ws.readMessages(own, first.conversationId);
+		expect(
+			messages.map((message) =>
+				typeof message.content === "string"
+					? message.content
+					: message.content
+							.flatMap((part) => (part.type === "text" ? [part.text] : []))
+							.join(""),
+			),
+		).toEqual([
+			"First message",
+			"First answer",
+			"Second message",
+			"Second answer",
+			"Third message",
+			"Old loop answer",
+		]);
+	} finally {
+		await runInDurableObject(ws, (instance) =>
+			(
+				instance as unknown as { enablePiInTest(value: string): void }
+			).enablePiInTest(JSON.stringify([own.organizationId, own.workspaceId])),
+		);
+	}
+});
+
+test("Workspace Pi resumes an interrupted script and never sends either claimed action again", async () => {
+	const own = { ...scope, workspaceId: "pilot-scripts" };
+	await seedWorkspaceRows([own]);
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	await runInDurableObject(ws, (instance, state) => {
+		const { bindingCalls, store } = (instance as WorkspaceDO)["svc"];
+		state.storage.kv.put("test:interruptPiScript", true);
+		const invoke = bindingCalls.invokeBinding;
+		bindingCalls.invokeBinding = async (...args) => {
+			const [, , binding, method] = args;
+			if (binding !== "chat" || method !== "remind") return invoke(...args);
+			const count = (store.get<number>("test:reminderSends") ?? 0) + 1;
+			store.put("test:reminderSends", count);
+			const result = await invoke(...args);
+			if (count === 2)
+				throw new Error("Injected lost reply after reminder write");
+			return result;
+		};
+	});
+	await ws.scriptModel(own, [
+		{
+			code: `export default async ({ chat }) => {
+			const saved = await chat.remind({ text: "First reminder", delayMinutes: 2 });
+			const unknown = await chat.remind({ text: "Second reminder", delayMinutes: 2 }).catch(error => error.message);
+			return { saved, unknown };
+		}`,
+		},
+		{ text: "Continued after the script." },
+	]);
+	const turn = await sendUserTurn(ws, own, "Set two reminders.");
+	await expectFinished(ws, own, turn.turnId, "Continued after the script.");
+	expect(await ws.listPersonSchedules(own, "u1")).toHaveLength(2);
+	await runInDurableObject(ws, (instance) =>
+		expect(
+			(instance as WorkspaceDO)["svc"].store.get("test:reminderSends"),
+		).toBe(2),
+	);
+	const messages = await ws.readMessages(own, turn.conversationId);
+	expect(
+		messages.filter((message) => message.role === "toolResult"),
+	).toHaveLength(1);
+	expect(JSON.stringify(messages)).toContain("Do not retry automatically");
+});
+
+test("Workspace Pi stays parked for approval while a reminder fires, then finishes the same turn", async () => {
+	const own = { ...scope, workspaceId: "pilot-scripts" };
+	await seedWorkspaceRows([own]);
+	await privateTo(own, "u1");
+	const { ws, run, chatEvents, decide } = workspaceChat(own);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	await ws.outputQuery(own, { op: "initialize" });
+	const started = await run(
+		"Set a reminder and stage a document.",
+		`export default async ({ chat, outputs }) => {
+		await chat.remind({ text: "Keep both alarm deadlines", delayMinutes: 2 });
+		return outputs.create({ title: "Pilot document", content: { kind: "document", blocks: [{ type: "paragraph", text: "Draft" }] } });
+	}`,
+	);
+	const [card] = ofType(
+		await chatEvents(started.conversationId),
+		"approval.requested",
+	);
+	expect(card).toBeDefined();
+	await ws.scriptModel(own, [
+		{
+			waitForApprovalId: card!.approvalId,
+			reply: "I’ll continue after approval.",
+		},
+		{ text: "The document is ready." },
+	]);
+	const paused = await sendUserTurn(ws, own, "Wait for the approval.", {
+		conversationId: started.conversationId,
+	});
+	await expect
+		.poll(async () =>
+			(await chatEvents(started.conversationId)).some(
+				(event) =>
+					event.type === "assistant.delta" &&
+					event.turnId === paused.turnId &&
+					event.text === "I’ll continue after approval.",
+			),
+		)
+		.toBe(true);
+	await runInDurableObject(ws, (instance, state) => {
+		state.storage.sql.exec("UPDATE chat_schedules SET due_at = ?", Date.now());
+		return (instance as WorkspaceDO)["svc"].scheduleAlarm(Date.now());
+	});
+	await runDurableObjectAlarm(ws);
+	expect(
+		ofType(await chatEvents(started.conversationId), "reminder.posted"),
+	).toHaveLength(1);
+	expect(await ws.readTurn(own, paused.turnId)).toMatchObject({
+		status: "running",
+	});
+	await expect
+		.poll(() =>
+			runInDurableObject(ws, (instance) =>
+				(instance as WorkspaceDO)["svc"].running.has(paused.turnId),
+			),
+		)
+		.toBe(false);
+	await evictDurableObject(ws);
+	expect(await decide(card!.approvalId)).toMatchObject({ applied: true });
+	await expectFinished(ws, own, paused.turnId, "The document is ready.");
+	expect(await ws.outputQuery(own, { op: "list" })).toHaveLength(1);
 });
 
 test("a script replay reuses the saved result, refuses changed arguments and never resends an uncertain call", async () => {

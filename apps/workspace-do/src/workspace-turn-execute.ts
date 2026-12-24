@@ -7,7 +7,23 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceImageAttachment } from "./attachments";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceDoHost } from "./workspace-do-host";
-import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
+import {
+	usesWorkspacePiPilot,
+	type TurnRequest,
+	type WorkspaceEnv,
+	type WorkspaceScope,
+} from "./env";
+import {
+	piApprovalKey,
+	workspacePiFacet,
+	type PiApprovalRegistration,
+} from "./workspace-pi-alarm";
+import {
+	deletePiCheckpoint,
+	piCheckpointKey,
+	readPiCheckpoint,
+	writePiCheckpoint,
+} from "./workspace-pi-checkpoint";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { ModelPort } from "./model";
@@ -66,13 +82,24 @@ interface TurnCheckpoint {
 	focus?: WorkspaceChatFocus;
 }
 
+interface PiCheckpoint {
+	plan: TurnPlan;
+	input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] };
+	onRunner: boolean;
+	reportIncludesRead: boolean;
+	selectionUsage?: TurnResult["usage"];
+}
+
 interface WorkspaceTurnExecutionHost {
 	readonly store: Pick<
 		WorkspaceStorage,
 		"get" | "delete" | "exec" | "put" | "run"
 	>;
 	readonly events: Pick<SqlEventLedger, "ofTurn" | "append" | "latestSeq">;
-	readonly running: Pick<Map<string, AbortController>, "set" | "delete">;
+	readonly running: Pick<
+		Map<string, AbortController>,
+		"set" | "delete" | "has"
+	>;
 	readonly diagnostics: (
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
@@ -159,6 +186,70 @@ interface WorkspaceTurnExecutionHost {
 export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 	const { creditsOff, runnerModelFor } = host.models;
 	const { emitLoopEvent, saveProgress, persist } = host.records;
+	const resumeChecks = new Map<string, Promise<void>>();
+
+	async function verifyResume(scope: WorkspaceScope, input: TurnRequest) {
+		const session = {
+			scope,
+			actorId: input.actorId,
+			actorKind: input.actorKind,
+			scopes: null,
+		};
+		if (!(await workspaceSessionAllowed(host.env, session, true)))
+			throw new Error(
+				"Chat could not resume because workspace access could not be verified.",
+			);
+		await assertWorkspaceGuestTedi(host.env, session, input.tediId);
+	}
+
+	function piCheckpoint(turnId: string) {
+		return readPiCheckpoint<PiCheckpoint>(
+			host.ctx.storage,
+			piCheckpointKey(turnId),
+		);
+	}
+
+	function waitForPiResume(
+		turnId: string,
+		checkpoint?: PiCheckpoint,
+		scope?: WorkspaceScope,
+	) {
+		const existing = resumeChecks.get(turnId);
+		if (existing) return existing;
+		if (host.running.has(turnId) && !checkpoint) return undefined;
+		const prior = checkpoint ?? piCheckpoint(turnId);
+		if (!prior) return undefined;
+		const check = verifyResume(scope ?? prior.plan.scope, prior.input);
+		resumeChecks.set(turnId, check);
+		return check;
+	}
+
+	function resumeInterruptedPiTurn(scope: WorkspaceScope, row: TurnRow) {
+		const checkpoint = piCheckpoint(row.turn_id);
+		if (!checkpoint || !usesWorkspacePiPilot(host.env, scope)) return false;
+		if (
+			host.running.has(row.turn_id) ||
+			host.store.get<PiApprovalRegistration>(piApprovalKey(row.turn_id))
+				?.pending
+		)
+			return true;
+		const controller = new AbortController();
+		host.running.set(row.turn_id, controller);
+		void waitForPiResume(row.turn_id, checkpoint, scope);
+		host.ctx.waitUntil(
+			execute(
+				scope,
+				row.turn_id,
+				row.conversation_id,
+				checkpoint.input,
+				controller,
+				false,
+				undefined,
+				checkpoint,
+			),
+		);
+		return true;
+	}
 
 	function resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean {
 		const turnId = row.turn_id;
@@ -222,6 +313,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		controller: AbortController,
 		explicitModelPick: boolean,
 		resumeStep?: number,
+		recoveredPi?: PiCheckpoint,
 	) {
 		return withWorkspaceCoreStore(
 			host.env,
@@ -229,23 +321,14 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 			async () => {
 				const startedAt = Date.now();
 				let answered = false;
+				let keepPi = false;
 				let handOff: HandOff | undefined;
 				const report = Boolean(input.runReport || input.commandReport);
 				try {
-					if (resumeStep !== undefined || input.checkoutContinuation) {
-						const session = {
-							scope,
-							actorId: input.actorId,
-							actorKind: input.actorKind,
-							scopes: null,
-						};
-						if (!(await workspaceSessionAllowed(host.env, session, true)))
-							throw new Error(
-								"Chat could not resume because workspace access could not be verified.",
-							);
-						await assertWorkspaceGuestTedi(host.env, session, input.tediId);
-						controller.signal.throwIfAborted();
-					}
+					if (recoveredPi) await resumeChecks.get(turnId);
+					else if (resumeStep !== undefined || input.checkoutContinuation)
+						await verifyResume(scope, input);
+					controller.signal.throwIfAborted();
 					const stillRunning = () =>
 						!controller.signal.aborted &&
 						host.turn(turnId)?.status === "running";
@@ -334,45 +417,48 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							text: `${input.text}\n\nSaved file read:\n${result.text}`,
 						};
 					}
-					let plan = await host.plan(
-						scope,
-						turnId,
-						conversationId,
-						input.runReport?.lessonAttemptId
-							? {
-									...input,
-									text: withRunLessonInstruction(
-										input.text,
-										// Without the policy, ask for no lesson rather than guess.
-										await readWorkspaceMemoryPolicy(
-											host.env,
-											scope,
-											input.tediId,
-										).catch(() => ({
-											...MEMORY_POLICY_DEFAULTS,
-											learnFromRunReports: false,
-										})),
-									),
-								}
-							: input,
-					);
+					let plan =
+						recoveredPi?.plan ??
+						(await host.plan(
+							scope,
+							turnId,
+							conversationId,
+							input.runReport?.lessonAttemptId
+								? {
+										...input,
+										text: withRunLessonInstruction(
+											input.text,
+											// Without the policy, ask for no lesson rather than guess.
+											await readWorkspaceMemoryPolicy(
+												host.env,
+												scope,
+												input.tediId,
+											).catch(() => ({
+												...MEMORY_POLICY_DEFAULTS,
+												learnFromRunReports: false,
+											})),
+										),
+									}
+								: input,
+						));
 					const local = isLocalChatModelId(plan.modelId);
 					const onRunner =
-						local ||
-						usesMemberRunnerForWorkspaceTurn(
-							await creditsOff(scope.organizationId),
-							explicitModelPick,
-						);
+						recoveredPi?.onRunner ??
+						(local ||
+							usesMemberRunnerForWorkspaceTurn(
+								await creditsOff(scope.organizationId),
+								explicitModelPick,
+							));
 					const modelFor = (current: TurnPlan) =>
 						onRunner
 							? runnerModelFor(current, conversationId)
 							: host.modelFor(current);
-					let selectionUsage: TurnResult["usage"] | undefined;
-					let reportIncludesRead = false;
+					let selectionUsage = recoveredPi?.selectionUsage;
+					let reportIncludesRead = recoveredPi?.reportIncludesRead ?? false;
 					const { commandInvestigation, readOnlyInvestigation } = input;
 					const investigation = commandInvestigation ?? readOnlyInvestigation;
 					const investigationModel = investigation ? modelFor(plan) : undefined;
-					if (investigation && investigationModel) {
+					if (investigation && investigationModel && !recoveredPi) {
 						const allowed = () =>
 							host.canInvestigate(scope, conversationId, input);
 						let evidence =
@@ -469,7 +555,9 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					}
 					// A run's report stays here, where its code is refused, and leaves
 					// what the person writes meanwhile to a turn of its own.
+					const pilot = !report && usesWorkspacePiPilot(host.env, scope);
 					const isolate =
+						!pilot &&
 						!onRunner &&
 						!report &&
 						(input.isolate ?? plan.history.length > ISOLATE_AFTER_MESSAGES);
@@ -497,55 +585,85 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								)[0]?.bytes ?? 0,
 						})),
 					});
-					const result = isolate
-						? await runIsolated(
-								host.ctx,
+					async function runPi() {
+						if (!recoveredPi)
+							writePiCheckpoint(host.ctx.storage, piCheckpointKey(turnId), {
 								plan,
-								controller.signal,
-								(progress, sequence) =>
-									saveProgress(conversationId, turnId, progress, sequence),
-							)
-						: await executeTurn(plan, {
-								env: host.env,
-								sandbox: host.sandbox,
-								model: investigationModel ?? modelFor(plan),
-								codeRuns: {
-									env: (runId, operationId) =>
-										loopbackEnv(host.ctx.exports.WorkspaceBindingLoopback, {
-											objectName: tenantStoreName(scope),
-											scope,
-											turnId,
-											runId,
-											operationId,
-										}),
-									start: (runId, supportsImages) =>
-										host.startCodeRun(scope, turnId, runId, supportsImages),
-									end: (runId) => host.endCodeRun(scope, turnId, runId),
-									timeoutMs: host.codeTimeoutMs(),
-								},
-								emit: (event) => {
-									if (!report || event.type !== "text_delta")
-										emitLoopEvent(conversationId, turnId, event);
-								},
-								save: (progress) => {
-									if (!report) saveProgress(conversationId, turnId, progress);
-								},
-								takeAdded: () =>
-									report || local ? [] : host.takeQueuedMessages(scope, turnId),
-								beforeModel: canCheckpoint
-									? (step) =>
-											host.store.put(`turn-checkpoint:${turnId}`, {
-												step,
-												seq: host.events.latestSeq(),
-												text: input.text,
-												modelId: input.modelId,
-												explicitModelPick,
-												focus: input.focus,
-											} satisfies TurnCheckpoint)
-									: undefined,
-								resumeStep,
-								signal: controller.signal,
-							});
+								input,
+								onRunner,
+								reportIncludesRead,
+								selectionUsage,
+							} satisfies PiCheckpoint);
+						await host.scheduleAlarm(Date.now());
+						controller.signal.throwIfAborted();
+						const result = await Promise.resolve(
+							workspacePiFacet(host.ctx, conversationId).run(plan, onRunner),
+						).catch((error: unknown) => {
+							keepPi = true;
+							throw error;
+						});
+						if (result.stopReason === "failed") throw new Error(result.error);
+						return result;
+					}
+					const result = pilot
+						? await runPi()
+						: isolate
+							? await runIsolated(
+									host.ctx,
+									plan,
+									controller.signal,
+									(progress, sequence) =>
+										saveProgress(conversationId, turnId, progress, sequence),
+								)
+							: await executeTurn(plan, {
+									env: host.env,
+									sandbox: host.sandbox,
+									model: investigationModel ?? modelFor(plan),
+									codeRuns: {
+										env: (runId, operationId) =>
+											loopbackEnv(host.ctx.exports.WorkspaceBindingLoopback, {
+												objectName: tenantStoreName(scope),
+												scope,
+												turnId,
+												runId,
+												operationId,
+											}),
+										start: (runId, supportsImages) =>
+											host.startCodeRun(scope, turnId, runId, supportsImages),
+										end: (runId) => host.endCodeRun(scope, turnId, runId),
+										timeoutMs: host.codeTimeoutMs(),
+									},
+									emit: (event) => {
+										if (!report || event.type !== "text_delta")
+											emitLoopEvent(conversationId, turnId, event);
+									},
+									save: (progress) => {
+										if (!report) saveProgress(conversationId, turnId, progress);
+									},
+									takeAdded: () =>
+										report || local
+											? []
+											: host.takeQueuedMessages(scope, turnId),
+									beforeModel: canCheckpoint
+										? (step) =>
+												host.store.put(`turn-checkpoint:${turnId}`, {
+													step,
+													seq: host.events.latestSeq(),
+													text: input.text,
+													modelId: input.modelId,
+													explicitModelPick,
+													focus: input.focus,
+												} satisfies TurnCheckpoint)
+										: undefined,
+									resumeStep,
+									signal: controller.signal,
+								});
+					if (result.stopReason === "parked") {
+						keepPi = true;
+						// Also covers a person deciding while the park is committing.
+						await host.scheduleAlarm(Date.now());
+						return;
+					}
 					if (host.turn(turnId)?.status !== "running") return;
 					if (selectionUsage !== undefined)
 						result.usage = investigationUsage(selectionUsage, result.usage);
@@ -658,6 +776,10 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				} catch (error) {
 					const turn = host.turn(turnId);
 					if (turn?.status !== "running") return;
+					if (keepPi && !controller.signal.aborted) {
+						await host.scheduleAlarm(Date.now() + 1_000);
+						return;
+					}
 					if (hasTurnFacet(host.ctx, turnId)) {
 						// The sender could not be reached. Keep this turn open until
 						// the workspace alarm has recovered its last message batch.
@@ -716,19 +838,26 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						});
 				} finally {
 					host.running.delete(turnId);
-					host.forgetBrowserView(conversationId, turnId);
-					host.stagedReceipts.delete(turnId);
-					host.codeRuns.delete(turnId);
-					host.forgetTurnConnections(turnId);
-					host.viewsShown.delete(turnId);
-					host.toolImagesShown.delete(turnId);
-					host.turnPolicies.delete(turnId);
-					host.store.delete(`turn-checkpoint:${turnId}`);
-					host.store.delete(`approve-all:${turnId}`);
-					handOff = host.store.get<HandOff>(`hand-off:${turnId}`);
-					if (handOff) host.store.delete(`hand-off:${turnId}`);
-					for (const wake of host.waiters.get(turnId) ?? []) wake();
-					host.waiters.delete(turnId);
+					if (!keepPi || host.turn(turnId)?.status !== "running") {
+						if (host.turn(turnId)?.status !== "running") {
+							resumeChecks.delete(turnId);
+							deletePiCheckpoint(host.ctx.storage, piCheckpointKey(turnId));
+							host.store.delete(piApprovalKey(turnId));
+						}
+						host.forgetBrowserView(conversationId, turnId);
+						host.stagedReceipts.delete(turnId);
+						host.codeRuns.delete(turnId);
+						host.forgetTurnConnections(turnId);
+						host.viewsShown.delete(turnId);
+						host.toolImagesShown.delete(turnId);
+						host.turnPolicies.delete(turnId);
+						host.store.delete(`turn-checkpoint:${turnId}`);
+						host.store.delete(`approve-all:${turnId}`);
+						handOff = host.store.get<HandOff>(`hand-off:${turnId}`);
+						if (handOff) host.store.delete(`hand-off:${turnId}`);
+						for (const wake of host.waiters.get(turnId) ?? []) wake();
+						host.waiters.delete(turnId);
+					}
 				}
 				// A hand-off answers next; what the person sent too late for this turn
 				// starts the turn after. A stopped turn handed its unread messages back.
@@ -781,5 +910,11 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		);
 	}
 
-	return { resumeInterruptedTurn, execute };
+	return {
+		resumeInterruptedTurn,
+		resumeInterruptedPiTurn,
+		piCheckpoint,
+		execute,
+		waitForPiResume,
+	};
 }

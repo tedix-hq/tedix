@@ -18,12 +18,23 @@ import type { StagedChanges, StagedRow } from "./staged-change-store";
 import type { AccountService } from "./accounts";
 import { type MachineService, workspaceMachine } from "./machine";
 import { CommandRules, commandRuleScope } from "./command-rules";
-import { boundedEventInput, type SqlEventLedger } from "./event-ledger";
+import {
+	boundedEventText,
+	boundedEventInput,
+	type SqlEventLedger,
+} from "./event-ledger";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import { createWorkspaceApprovalStore } from "./workspace-approval-store";
 import { commandFollowupOwnsApproval } from "./workspace-command-summary";
 import { unknownActionResult as unknownResult } from "./call-failure";
+import {
+	piApprovalKey,
+	workspacePiFacet,
+	type PiApprovalWait,
+	type PiApprovalRegistration,
+} from "./workspace-pi-alarm";
+import { usesWorkspacePiPilot } from "./env";
 
 /** Gates that run something on the sender's computer. */
 const MACHINE_RESOURCES = new Set([
@@ -87,6 +98,75 @@ interface Host {
 export function createWorkspaceApprovals(host: Host) {
 	const approvals = createWorkspaceApprovalStore(host.store);
 
+	function notifyPiApproval(approval: ApprovalRow) {
+		const scope = host.store.get<WorkspaceScope>("activity-scope");
+		if (!scope || !usesWorkspacePiPilot(host.env, scope)) return false;
+		const running = host.runningTurnIn(approval.conversation_id);
+		if (!running) return false;
+		const wait = host.store.get<PiApprovalWait>(piApprovalKey(running.turn_id));
+		if (wait?.approvalId !== approval.approval_id) return false;
+		host.ctx.waitUntil(
+			Promise.resolve(
+				workspacePiFacet(host.ctx, approval.conversation_id).notifyApproval(
+					running.turn_id,
+					wait,
+				),
+			).catch(() => {
+				// Pi's durable deadline will read the same decision if this delivery is lost.
+			}),
+		);
+		return true;
+	}
+
+	function piApprovalProgress(
+		turn: TurnRow,
+		wait: PiApprovalWait,
+		reply: string,
+	) {
+		const approval = approvals.findInConversation(
+			wait.approvalId,
+			turn.conversation_id,
+		);
+		const staged = approval && host.staged.get(approval.approval_id);
+		const origin = approval && host.turn(approval.turn_id);
+		if (
+			!approval ||
+			!staged ||
+			origin?.actor_id !== turn.actor_id ||
+			origin.tedi_id !== turn.tedi_id
+		)
+			return { error: "No staged approval for this sender and conversation." };
+		const key = piApprovalKey(turn.turn_id);
+		const registration = host.store.get<PiApprovalRegistration>(key);
+		if (
+			approval.status === "pending" ||
+			approval.status === "sending" ||
+			approval.status === "approved"
+		) {
+			host.ctx.storage.transactionSync(() => {
+				host.store.put(key, { ...wait, pending: true });
+				if (registration?.taskId !== wait.taskId)
+					host.events.append(turn.conversation_id, {
+						type: "assistant.delta",
+						turnId: turn.turn_id,
+						messageId: turn.turn_id,
+						text: boundedEventText(reply),
+					});
+			});
+			return { pending: true };
+		}
+		if (registration?.taskId === wait.taskId)
+			host.store.put(key, { ...wait, pending: false });
+		if (approval.status === "applied")
+			return {
+				text: `Approved. The staged change was applied.${staged.result_id ? ` Saved output ID: ${staged.result_id}.` : ""}`,
+			};
+		if (approval.status === "unknown") return { text: unknownResult };
+		return {
+			text: `The approval finished as ${approval.status}. The change did not apply. Do not retry it automatically.`,
+		};
+	}
+
 	function recordUnknown(approval: ApprovalRow) {
 		const approvalId = approval.approval_id;
 		approvals.recordExecution(approvalId, "unknown");
@@ -114,6 +194,7 @@ export function createWorkspaceApprovals(host: Host) {
 	function recoverInterrupted() {
 		for (const approval of approvals.interrupted()) {
 			const result = recordUnknown(approval);
+			if (notifyPiApproval(approval)) continue;
 			host.queue.queueDecisionNote(approval.conversation_id, {
 				by: approval.decided_by ?? approval.actor_id,
 				tediId: approval.tedi_id,
@@ -289,7 +370,7 @@ export function createWorkspaceApprovals(host: Host) {
 					"checkoutContinuation" in value &&
 					value.checkoutContinuation === true;
 				if (
-					outcome.unknown ||
+					(outcome.unknown && !notifyPiApproval(approval)) ||
 					((!staged || (waitingTurnId && outcome.applied)) &&
 						!checkoutWillContinue &&
 						!commandFollowupOwnsApproval(host.store, approval))
@@ -707,6 +788,7 @@ export function createWorkspaceApprovals(host: Host) {
 			summary = `Denied by ${input.by}${input.note ? `: ${input.note}` : ""}. Do not retry this action.`;
 		}
 		approvals.saveReceipt(approvalId, { applied });
+		notifyPiApproval(approval);
 		if (staged) {
 			if (!applied) approvals.clearWaitingTurn(approvalId);
 			else if (!approvals.waitingTurn(approvalId)) {
@@ -726,6 +808,7 @@ export function createWorkspaceApprovals(host: Host) {
 		decideApproval,
 		approveAllLike,
 		decideApprovals,
+		piApprovalProgress,
 		waitForStagedApproval,
 		settleApproval,
 	};

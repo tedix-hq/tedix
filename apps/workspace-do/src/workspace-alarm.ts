@@ -1,7 +1,18 @@
 import type { SqlActivityRecords } from "./activity-records";
 import type { SqlAccountabilityAdapter } from "./accountability-adapter";
+import {
+	piApprovalKey,
+	workspacePiFacet,
+	type PiApprovalRegistration,
+} from "./workspace-pi-alarm";
+import { deletePiCheckpoint, piCheckpointKey } from "./workspace-pi-checkpoint";
+import type { createWorkspaceTurnExecution } from "./workspace-turn-execute";
 import { withWorkspaceCoreStore } from "./core-store";
-import type { WorkspaceEnv, WorkspaceScope } from "./env";
+import {
+	usesWorkspacePiPilot,
+	type WorkspaceEnv,
+	type WorkspaceScope,
+} from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
@@ -71,6 +82,8 @@ interface Host {
 	forgetBrowserView(conversationId: string, turnId: string): void;
 	forgetTurnConnections(turnId: string): void;
 	resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean;
+	piCheckpoint: ReturnType<typeof createWorkspaceTurnExecution>["piCheckpoint"];
+	resumeInterruptedPiTurn(scope: WorkspaceScope, row: TurnRow): boolean;
 	saveProgress: ReturnType<typeof createWorkspaceTurnRecords>["saveProgress"];
 	showOpenAppDrafts(conversationId: string, turnId: string): void;
 	scheduleAlarm(due: number): Promise<void>;
@@ -86,7 +99,11 @@ export function createWorkspaceAlarm(host: Host) {
 			"SELECT * FROM turns WHERE status = 'running'",
 		)) {
 			interrupted += 1;
-			if (hasTurnFacet(host.ctx, row.turn_id)) {
+			if (scope && host.resumeInterruptedPiTurn(scope, row)) continue;
+			if (
+				host.piCheckpoint(row.turn_id) ||
+				hasTurnFacet(host.ctx, row.turn_id)
+			) {
 				host.ctx.waitUntil(host.scheduleAlarm(Date.now()));
 				continue;
 			}
@@ -119,6 +136,7 @@ export function createWorkspaceAlarm(host: Host) {
 	}
 
 	async function runAlarm() {
+		const scope = host.store.get<WorkspaceScope>("activity-scope");
 		for (const turn of host.store.exec<TurnRow>(
 			"SELECT * FROM turns WHERE status = 'running'",
 		)) {
@@ -126,13 +144,45 @@ export function createWorkspaceAlarm(host: Host) {
 				"SELECT max(at) AS at FROM events WHERE turn_id = ?",
 				turn.turn_id,
 			);
-			const reason = !host.running.has(turn.turn_id)
-				? "no_executor"
-				: Date.now() - Date.parse(last?.at ?? turn.started_at) >=
-					  TURN_IDLE_TIMEOUT_MS
-					? "idle"
-					: null;
+			const pi = host.piCheckpoint(turn.turn_id);
+			const pendingReview = host.store.get<PiApprovalRegistration>(
+				piApprovalKey(turn.turn_id),
+			)?.pending;
+			const idle =
+				!pendingReview &&
+				Date.now() - Date.parse(last?.at ?? turn.started_at) >=
+					TURN_IDLE_TIMEOUT_MS;
+			const noExecutor = !host.running.has(turn.turn_id);
+			const reason =
+				pi && idle ? "idle" : noExecutor ? "no_executor" : idle ? "idle" : null;
 			if (!reason) continue;
+			if (pi && scope && !usesWorkspacePiPilot(host.env, scope)) {
+				try {
+					await workspacePiFacet(
+						host.ctx,
+						turn.conversation_id,
+					).recoverProjection(turn.turn_id);
+					if (host.turn(turn.turn_id)?.status === "running")
+						stopTurn(
+							turn,
+							"The workspace Pi pilot was switched off.",
+							"failed",
+						);
+				} catch (error) {
+					workspaceLog.warn("Workspace Pi rollback projection will retry", {
+						event: "workspace.pi_rollback_pending",
+						error,
+					});
+					await host.scheduleAlarm(Date.now() + host.keepaliveMs);
+				}
+				continue;
+			}
+			if (
+				reason === "no_executor" &&
+				scope &&
+				host.resumeInterruptedPiTurn(scope, turn)
+			)
+				continue;
 			if (hasTurnFacet(host.ctx, turn.turn_id) && reason === "no_executor") {
 				await recoverFacetProgress(
 					host.ctx,
@@ -161,7 +211,6 @@ export function createWorkspaceAlarm(host: Host) {
 			);
 		}
 		// A turn that failed or was cut off left its unread messages behind.
-		const scope = host.store.get<WorkspaceScope>("activity-scope");
 		if (scope)
 			for (const row of host.store.exec<{ conversation_id: string }>(
 				"SELECT DISTINCT conversation_id FROM queued_messages WHERE status IN ('queued', 'next')",
@@ -253,6 +302,19 @@ export function createWorkspaceAlarm(host: Host) {
 		replyThroughSeq?: number,
 	) {
 		host.running.get(turn.turn_id)?.abort(new Error(reason));
+		const checkpoint = host.piCheckpoint(turn.turn_id);
+		if (checkpoint) {
+			deletePiCheckpoint(host.ctx.storage, piCheckpointKey(turn.turn_id));
+			host.store.delete(piApprovalKey(turn.turn_id));
+			// A disabled pilot must not re-open old inference. New pilot turns
+			// abort the former operation before reusing its conversation facet.
+			if (usesWorkspacePiPilot(host.env, checkpoint.plan.scope))
+				host.ctx.waitUntil(
+					Promise.resolve(
+						workspacePiFacet(host.ctx, turn.conversation_id).stop(turn.turn_id),
+					).catch(() => {}),
+				);
+		}
 		if (hasTurnFacet(host.ctx, turn.turn_id))
 			releaseTurnFacet(host.ctx, turn.turn_id);
 		const now = new Date().toISOString();
