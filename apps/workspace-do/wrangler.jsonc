@@ -41,6 +41,8 @@
 		"AI_GATEWAY_AUTO_ALLOWED_MODELS": "",
 		// The one organization whose coordination requests use its own store. Empty = none.
 		"ORGANIZATION_INTERACTION_PILOT": "",
+		// The one [organizationId, workspaceId] JSON pair whose chat runs on Pi Durable. Empty = none.
+		"WORKSPACE_PI_DURABLE_PILOT": "",
 	},
 	"secrets": {
 		"required": ["CF_AI_GATEWAY_TOKEN"],
@@ -153,6 +155,8 @@
 				"AI_GATEWAY_BINDING_PROVIDERS": "",
 				"AI_GATEWAY_AUTO_ALLOWED_MODELS": "",
 				"ORGANIZATION_INTERACTION_PILOT": "",
+				// The one [organizationId, workspaceId] JSON pair whose chat runs on Pi Durable. Empty = none.
+				"WORKSPACE_PI_DURABLE_PILOT": "",
 			},
 			"worker_loaders": [
 				{

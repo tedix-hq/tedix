@@ -250,8 +250,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	}
 
 	enablePiInTest(value?: string) {
-		if (value === undefined) delete this.env.WORKSPACE_PI_DURABLE_PILOT;
-		else this.env.WORKSPACE_PI_DURABLE_PILOT = value;
+		this.env.WORKSPACE_PI_DURABLE_PILOT = value ?? "";
 	}
 
 	#codeTimeoutMs: number | null = null;
