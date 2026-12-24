@@ -1,7 +1,6 @@
-/// <reference types="node" />
-import { DatabaseSync } from "node:sqlite";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DYNAMIC_WORKER_PROVIDER } from "@tedix/api-contract/utils/credit-pricing";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
 	afterAll,
 	beforeAll,
@@ -10,16 +9,12 @@ import {
 	expect,
 	it,
 } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { jsonParameter } from "../../core-store/dialect";
-import { billingCreditConsumptions } from "../../schema/billing-credits";
+import type { DbClient } from "../../client";
 import {
 	billingUsageCharges,
 	billingUsageReservations,
-} from "../../schema/billing-usage";
-import { createD1Facade } from "../../test/d1-facade";
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { schemaDdl } from "../../test/schema-ddl";
 import { sumRunCredits, sumRunCreditsByRun } from "./spending";
 
 const from = "2026-10-01T00:00:00.000Z";
@@ -30,24 +25,6 @@ const pgSeed = `
 	 VALUES ('plan','starter',1,'Starter',10,10,10,'${from}');
 	INSERT INTO billing_usage_periods(id,organization_id,plan_version_id,period_start,period_end)
 	 VALUES ('period','own','plan','${from}','${to}'),('other-period','other','plan','${from}','${to}');`;
-
-function d1Fixture(onPrepare?: (query: string) => void) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			{ expressionIndexes: true },
-			billingUsageReservations,
-			billingUsageCharges,
-			billingCreditConsumptions,
-		),
-	);
-	return {
-		sqlite,
-		db: createDbClient(createD1Facade(sqlite, { onPrepare })),
-		close: () => sqlite.close(),
-	};
-}
 
 describe("credits per run", () => {
 	let db: DbClient;
@@ -76,7 +53,7 @@ describe("credits per run", () => {
 	});
 
 	/**
-	 * A settled charge. A pre-wallet charge names its run through its D1 hold;
+	 * A settled charge. A pre-wallet charge names its run through its hold;
 	 * a wallet-settled one (`hold: null`) carries the run and request metadata.
 	 */
 	async function charge(
@@ -85,25 +62,39 @@ describe("credits per run", () => {
 		{
 			org = "own",
 			hold = "hold" as string | null,
-			metadata = {} as Record<string, unknown>,
+			metadata = {} as Record<string, JsonValue>,
 			occurredAt = from,
 			provider = "fictional",
 		} = {},
 	) {
 		const periodId = org === "own" ? "period" : "other-period";
-		await db.run(
-			sql`INSERT INTO billing_usage_charges(id,organization_id,reservation_id,usage_period_id,provider,model,source,credit_applied_micros,customer_charge_micros,provider_cost_micros,credits,rate_card_version,occurred_at,metadata,created_at)
-				 VALUES (${id},${org},${hold},${periodId},${provider},'fictional-model','kernel',999,999,999,${credits},'price-1',${occurredAt},${jsonParameter(db, metadata)},${from})`,
-		);
+		await db.insert(billingUsageCharges).values({
+			id,
+			organizationId: org,
+			reservationId: hold,
+			usagePeriodId: periodId,
+			provider,
+			model: "fictional-model",
+			source: "kernel",
+			creditAppliedMicros: 999,
+			customerChargeMicros: 999,
+			providerCostMicros: 999,
+			credits,
+			rateCardVersion: "price-1",
+			occurredAt,
+			metadata,
+			createdAt: from,
+		});
 	}
 
 	async function setReservationMetadata(
 		id: string,
-		metadata: Record<string, unknown>,
+		metadata: Record<string, JsonValue>,
 	) {
-		await db.run(
-			sql`UPDATE billing_usage_reservations SET metadata = ${jsonParameter(db, metadata)} WHERE id = ${id}`,
-		);
+		await db
+			.update(billingUsageReservations)
+			.set({ metadata })
+			.where(eq(billingUsageReservations.id, id));
 	}
 
 	it("scopes workspace chat charges to its settled turns and billing period", async () => {
@@ -240,39 +231,6 @@ describe("credits per run (postgres plan)", () => {
 			expect(plan).not.toContain("idx_billing_charge_org_occurred");
 		} finally {
 			await f.close();
-		}
-	});
-});
-
-describe("credits per run (d1 plan)", () => {
-	it("seeks reservation and wallet runs instead of scanning organization charges", async () => {
-		const queries: string[] = [];
-		const f = d1Fixture((query) => queries.push(query));
-		try {
-			await sumRunCreditsByRun(f.db, {
-				organizationId: "own",
-				runIds: Array.from({ length: 28 }, (_, i) => `run-${i}`),
-				workspaceChat: { workspaceId: "workspace", periodStart: from },
-			});
-			const query = queries.at(-1)!;
-			const plan = f.sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${query}`)
-				.all(...Array.from(query.matchAll(/\?/g), () => "own"))
-				.map((row) => String(row.detail))
-				.join("\n");
-			expect(plan).toContain("MULTI-INDEX OR");
-			expect(plan).toContain(
-				"idx_billing_charge_reservation (reservation_id=?)",
-			);
-			expect(plan).toContain(
-				"idx_billing_reservation_org_run (organization_id=? AND run_id=?)",
-			);
-			expect(plan).toContain(
-				"idx_billing_charge_org_run (organization_id=? AND <expr>=?)",
-			);
-			expect(plan).not.toContain("idx_billing_charge_org_occurred");
-		} finally {
-			f.close();
 		}
 	});
 });

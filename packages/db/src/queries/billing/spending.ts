@@ -1,19 +1,13 @@
 import { DYNAMIC_WORKER_PROVIDER } from "@tedix/api-contract/utils/credit-pricing";
-import { and, eq, inArray, or, type SQLWrapper, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { and, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	sqliteIndexHint,
-} from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import {
-	billingUsageCharges as schemaBillingUsageCharges,
-	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing-usage";
+	billingUsageCharges as charge,
+	billingUsageReservations as reservation,
+} from "../../schema-pg/core";
 
 export type RunCreditTotal = { credits: number; chargeCount: number };
 
@@ -25,7 +19,7 @@ type RunCreditParams = {
 
 /**
  * Tedix credits recorded for AI calls of `runIds`, per run, from each call's
- * settled charge. A pre-wallet charge names its run through its D1
+ * settled charge. A pre-wallet charge names its run through its
  * reservation; a wallet-settled charge carries the run and the hold's request
  * metadata itself. Runs with no charge are left out: absent is never a known
  * zero.
@@ -37,55 +31,47 @@ export async function sumRunCreditsByRun(
 ): Promise<Map<string, RunCreditTotal>> {
 	const byRun = new Map<string, RunCreditTotal>();
 	const workspaceChat = input.workspaceChat;
-	const charge = coreTable(db, schemaBillingUsageCharges);
-	const reservation = coreTable(db, schemaBillingUsageReservations);
 	const runId = sql<
 		string | null
-	>`COALESCE(${reservation.runId}, ${jsonRead(db, charge.metadata, ["runId"])})`;
+	>`COALESCE(${reservation.runId}, ${charge.metadata} #>> '{runId}'::text[])`;
 	const requestField = (field: string) =>
-		sql`COALESCE(${jsonRead(db, reservation.metadata, [field])}, ${jsonRead(db, charge.metadata, ["reservation", field])})`;
+		sql`COALESCE(${reservation.metadata} ->> ${field}, ${charge.metadata} #>> ${pgTextArray(["reservation", field])}::text[])`;
 	// The run IDs bind as one set in each branch, so one read covers them all.
-	const runIds = [...new Set(input.runIds)];
+	const runIds = pgTextArray([...new Set(input.runIds)]);
+	const matchesRun = (run: SQLWrapper) => sql`${run} = ANY(${runIds}::text[])`;
 	const reservations = db
 		.select({ id: reservation.id })
 		.from(reservation)
 		.where(
 			and(
 				eq(reservation.organizationId, input.organizationId),
-				anyIds(db, reservation.runId, runIds),
+				matchesRun(reservation.runId),
 			),
 		);
 	const walletRun = (organizationId: SQLWrapper, metadata: SQLWrapper) =>
 		and(
 			sql`${organizationId} = ${input.organizationId}`,
-			anyIds(db, jsonRead(db, metadata, ["runId"]), runIds),
+			matchesRun(sql`${metadata} #>> '{runId}'::text[]`),
 		);
 	// Postgres cannot combine a subquery IN with an index OR, so it scanned
 	// every charge of the organization's period (about 780,000 rows per call,
 	// 18 Dec 2026). Each branch seeks its own index and only the union is read.
 	const candidate = alias(charge, "run_charge");
-	const runCharges =
-		coreStore(db) === "postgres"
-			? // bound-params: SQL subqueries; their run IDs bind as one set.
-				inArray(
-					charge.id,
-					db
-						.select({ id: candidate.id })
-						.from(candidate)
-						// bound-params: SQL subquery.
-						.where(inArray(candidate.reservationId, reservations))
-						.unionAll(
-							db
-								.select({ id: candidate.id })
-								.from(candidate)
-								.where(walletRun(candidate.organizationId, candidate.metadata)),
-						),
-				)
-			: or(
-					// bound-params: SQL subquery; its run IDs bind as one set.
-					inArray(charge.reservationId, reservations),
-					walletRun(charge.organizationId, charge.metadata),
-				);
+	// bound-params: SQL subqueries; their run IDs bind as one set.
+	const runCharges = inArray(
+		charge.id,
+		db
+			.select({ id: candidate.id })
+			.from(candidate)
+			// bound-params: SQL subquery.
+			.where(inArray(candidate.reservationId, reservations))
+			.unionAll(
+				db
+					.select({ id: candidate.id })
+					.from(candidate)
+					.where(walletRun(candidate.organizationId, candidate.metadata)),
+			),
+	);
 	const matched = db
 		.select({
 			runId: runId.as("effective_run_id"),
@@ -102,16 +88,14 @@ export async function sumRunCreditsByRun(
 		)
 		.where(
 			and(
-				// Keep the outer tenant guard out of index selection: the OR
-				// branches seek by reservation or wallet run, never the whole org.
-				sql`${sqliteIndexHint(db, charge.organizationId)} = ${input.organizationId}`,
+				eq(charge.organizationId, input.organizationId),
 				runCharges,
 				sql`${charge.provider} <> ${DYNAMIC_WORKER_PROVIDER}`,
-				anyIds(db, runId, runIds),
+				matchesRun(runId),
 				workspaceChat
 					? and(
 							// Filter the period after seeking runs, not via an org-period scan.
-							sql`${sqliteIndexHint(db, charge.occurredAt)} >= ${workspaceChat.periodStart}`,
+							sql`${charge.occurredAt} >= ${workspaceChat.periodStart}`,
 							sql`${requestField("source")} = 'workspace_chat'`,
 							sql`${requestField("workspaceId")} = ${workspaceChat.workspaceId}`,
 						)
