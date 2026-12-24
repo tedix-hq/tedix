@@ -1,10 +1,11 @@
-import {
-	createModels,
-	type Api,
-	type AssistantMessageEvent,
-	type Context,
-	type Model,
+import type {
+	Api,
+	AssistantMessageEvent,
+	Context,
+	Model,
 } from "@earendil-works/pi-ai";
+// The package root loses this module's initializer in the bundled Worker.
+import { createModels } from "@earendil-works/pi-ai/models";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { ModelPort } from "./model";
 

@@ -11,11 +11,9 @@ import {
 	type EntryRecord,
 	type TaskId,
 } from "@earendil-works/pi-durable";
-import {
-	createModels,
-	type Context,
-	type Message,
-} from "@earendil-works/pi-ai";
+import type { Context, Message } from "@earendil-works/pi-ai";
+// The package root loses this module's initializer in the bundled Worker.
+import { createModels } from "@earendil-works/pi-ai/models";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { str } from "@earendil-works/pi-schema";
 import type { PiApprovalWait } from "./workspace-pi-alarm";
@@ -29,6 +27,7 @@ import {
 } from "./attachments";
 import { callFailureText } from "./call-failure";
 import { usesWorkspacePiPilot, type WorkspaceEnv } from "./env";
+import { workspaceLog } from "./log";
 import type { ModelPort } from "./model";
 import { describeBinding } from "./binding-declarations";
 import {
@@ -139,6 +138,13 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 						compaction: { enabled: false },
 					},
 					onWake,
+					// Pi answers "faulted" without the cause; keep it in the log.
+					onReport: ({ error, kind }) =>
+						workspaceLog.warn("Workspace Pi reported a problem", {
+							event: "workspace.pi_report",
+							reason: kind,
+							error,
+						}),
 				},
 				context,
 			),
