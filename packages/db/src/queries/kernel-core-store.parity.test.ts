@@ -1,8 +1,10 @@
+import { DatabaseSync } from "node:sqlite";
 import { eq, type InferInsertModel } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import { coreTable, postgresClientView } from "../core-store/client";
+import { configureLogStore } from "../log-stores";
 import { agentSessionRequests } from "../schema/agent-session-requests";
 import { auditEvents } from "../schema/audit-events";
 import {
@@ -10,6 +12,7 @@ import {
 	kernelConversations,
 } from "../schema/kernel-conversations";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeEvents as coreKernelRuntimeEvents } from "../schema-pg/core";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { kernelWakeQueue } from "../schema/kernel-child-run-coordination";
 import { policyPacks } from "../schema/control-plane";
@@ -21,6 +24,7 @@ import { workAdmissions } from "../schema/work-factory";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { workstations, workstationLeases } from "../schema/workstations";
+import { createD1Facade } from "../test/d1-facade";
 import { createMigratedStore } from "../test/migrated-stores";
 import {
 	listKernelConversationOpeningTurns,
@@ -667,27 +671,57 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await stamp("human")).toEqual([]);
 		});
 
-		it("finds steering withdrawals across bounded chunks without crossing conversation scope", async () => {
-			const ids = Array.from({ length: 105 }, (_, i) => `message-${i}`);
-			const scope = { organizationId: "org", conversationId: "home" };
-			const event = {
-				...scope,
-				kind: "message.progress" as const,
-				createdAt: now,
-			};
-			for (const [id, messageId] of [
-				...ids.map((m) => [steeringWithdrawalEventId("org", m), m] as const),
-				["unrelated-progress", "unrelated"] as const,
-			])
-				await put(kernelRuntimeEvents, { ...event, id, messageId });
-			const input = { ...scope, messageIds: [...ids, ids[0]!, "unrelated"] };
-			expect(new Set(await listWithdrawnSteeringMessageIds(db, input))).toEqual(
-				new Set(ids),
-			);
-			for (const wrong of [{ conversationId: "x" }, { organizationId: "x" }])
-				expect(
-					await listWithdrawnSteeringMessageIds(db, { ...input, ...wrong }),
-				).toEqual([]);
-		});
+		it.runIf(store === "postgres")(
+			"merges core and partition steering withdrawals without crossing conversation scope",
+			async () => {
+				const ids = Array.from({ length: 105 }, (_, i) => `message-${i}`);
+				const scope = { organizationId: "org", conversationId: "home" };
+				const event = {
+					...scope,
+					kind: "message.progress" as const,
+					createdAt: now,
+				};
+				await db.insert(coreKernelRuntimeEvents).values([
+					{
+						...event,
+						id: steeringWithdrawalEventId("org", "core"),
+						messageId: "core",
+					},
+					{ ...event, id: "unrelated-progress", messageId: "unrelated" },
+				]);
+				using logs = new DatabaseSync(":memory:");
+				logs.exec(`CREATE TABLE kernel_runtime_events (
+				id TEXT PRIMARY KEY, organization_id TEXT, conversation_id TEXT,
+				kind TEXT, message_id TEXT
+			)`);
+				const insert = logs.prepare(
+					"INSERT INTO kernel_runtime_events VALUES (?, ?, ?, ?, ?)",
+				);
+				for (const messageId of [...ids, "core"])
+					insert.run(
+						steeringWithdrawalEventId("org", messageId),
+						"org",
+						"home",
+						"message.progress",
+						messageId,
+					);
+				const reader = postgresClientView(db);
+				configureLogStore(reader, { LOGS_DB: createD1Facade(logs) }, [], db);
+				const input = {
+					...scope,
+					messageIds: [...ids, "core", "core", "unrelated"],
+				};
+				const result = await listWithdrawnSteeringMessageIds(reader, input);
+				expect(result).toHaveLength(ids.length + 1);
+				expect(new Set(result)).toEqual(new Set([...ids, "core"]));
+				for (const wrong of [{ conversationId: "x" }, { organizationId: "x" }])
+					expect(
+						await listWithdrawnSteeringMessageIds(reader, {
+							...input,
+							...wrong,
+						}),
+					).toEqual([]);
+			},
+		);
 	});
 }

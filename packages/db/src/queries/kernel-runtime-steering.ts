@@ -1,9 +1,9 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { anyIds } from "../core-store/pg-sql";
+import { getLogStores } from "../log-stores";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { chunkForBoundParams } from "../utils/batch";
-import { readLogStores } from "../utils/log-store";
+import { kernelRuntimeEvents } from "../schema-pg/core";
+import { readPartitionSteeringWithdrawals } from "./kernel-runtime-events/steering-partition-reads";
 
 export function steeringWithdrawalEventId(
 	organizationId: string,
@@ -20,33 +20,37 @@ export async function listWithdrawnSteeringMessageIds(
 		messageIds: string[];
 	},
 ): Promise<string[]> {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	if (!input.messageIds.length) return [];
-	const pages = await readLogStores(db, (store) =>
-		listWithdrawnSteeringMessageIds(store, input),
+	const { organizationId, conversationId } = input;
+	const eventIds = [...new Set(input.messageIds)].map((id) =>
+		steeringWithdrawalEventId(organizationId, id),
 	);
-	if (pages) return [...new Set(pages.flat())];
-	const withdrawn: string[] = [];
-	for (const ids of chunkForBoundParams([...new Set(input.messageIds)], 50)) {
-		const rows = await db
+	const stores = getLogStores(db);
+	const [coreRows, ...partitionIds] = await Promise.all([
+		(stores?.main ?? db)
 			.select({ messageId: kernelRuntimeEvents.messageId })
 			.from(kernelRuntimeEvents)
 			.where(
 				and(
-					eq(kernelRuntimeEvents.organizationId, input.organizationId),
-					eq(kernelRuntimeEvents.conversationId, input.conversationId),
+					eq(kernelRuntimeEvents.organizationId, organizationId),
+					eq(kernelRuntimeEvents.conversationId, conversationId),
 					eq(kernelRuntimeEvents.kind, "message.progress"),
-					inArray(
-						kernelRuntimeEvents.id,
-						ids.map((id) =>
-							steeringWithdrawalEventId(input.organizationId, id),
-						),
-					),
+					anyIds(kernelRuntimeEvents.id, eventIds),
 				),
-			);
-		withdrawn.push(
-			...rows.flatMap((row) => (row.messageId ? [row.messageId] : [])),
-		);
-	}
-	return withdrawn;
+			),
+		...(stores?.partitions ?? []).map(({ db: partition }) =>
+			readPartitionSteeringWithdrawals(
+				partition,
+				organizationId,
+				conversationId,
+				eventIds,
+			),
+		),
+	]);
+	return [
+		...new Set([
+			...coreRows.flatMap(({ messageId }) => (messageId ? [messageId] : [])),
+			...partitionIds.flat(),
+		]),
+	];
 }

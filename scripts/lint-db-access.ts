@@ -548,6 +548,7 @@ const SQLITE_QUERY_STORES: Record<string, string> = {
 	"external-agent-identity/attribution.ts": "D1 log partitions",
 	"factories/email-delivery.ts": "D1 log partitions",
 	"kernel-requests/requests.ts": "D1 log partitions",
+	"kernel-runtime-events/steering-partition-reads.ts": "D1 log partitions",
 	"log-partitions.ts": "D1 log partitions",
 	"provider-executions.ts": "D1 log partitions",
 	"tedi-runtime-event-partitions.ts": "D1 log partitions",
