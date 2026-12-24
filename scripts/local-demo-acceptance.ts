@@ -17,7 +17,10 @@ import {
 	LOCAL_DEMO_TOKEN,
 } from "../packages/auth/src/local-demo";
 import { runLocalPostgresSql } from "@tedix/db/test/local-postgres";
-import { localCoreDatabaseUrl } from "./lib/local-core-postgres";
+import {
+	LOCAL_CORE_DATABASE_URL_ENV,
+	localCoreDatabaseUrl,
+} from "./lib/local-core-postgres";
 
 function assert(condition: unknown, message: string): asserts condition {
 	if (!condition) throw new Error(message);
@@ -31,8 +34,6 @@ assert(
 	"TEDIX_LOCAL_RUN_MODE must be start or demo",
 );
 const demo = runMode === "demo";
-const coreDatabaseUrl = localCoreDatabaseUrl();
-const coreStore = coreDatabaseUrl ? "Postgres" : "D1";
 assert(
 	(restartMarker === "" && restartPhase === "") ||
 		(restartMarker !== "" &&
@@ -244,7 +245,7 @@ const proofWorkspace = existingProof
 		).workspace;
 const proofDescription = restartMarker
 	? `Restart certification marker ${restartMarker}`
-	: `Written through Tedix OS and committed by the isolated API to ${coreStore}.`;
+	: `Written through Tedix OS and committed by the isolated API to Postgres.`;
 if (restartPhase !== "read") {
 	await osClient.osWorkspaces.workspaces.update({
 		workspaceId: proofWorkspace.id,
@@ -273,17 +274,20 @@ assert(
 	),
 	"Direct API readback did not observe the OS favorite written to the core store",
 );
-if (coreDatabaseUrl) {
-	const [stored] = await runLocalPostgresSql(
-		coreDatabaseUrl,
-		"SELECT description FROM os_workspaces WHERE id = $1",
-		[proofWorkspace.id],
-	);
-	assert(
-		stored?.description === proofDescription,
-		"The Workspace written through Tedix OS is not in the local Postgres core store",
-	);
-}
+const coreDatabaseUrl = localCoreDatabaseUrl();
+assert(
+	coreDatabaseUrl,
+	`Local acceptance needs ${LOCAL_CORE_DATABASE_URL_ENV}`,
+);
+const [stored] = await runLocalPostgresSql(
+	coreDatabaseUrl,
+	"SELECT description FROM os_workspaces WHERE id = $1",
+	[proofWorkspace.id],
+);
+assert(
+	stored?.description === proofDescription,
+	"The Workspace written through Tedix OS is not in the local Postgres core store",
+);
 const osPreferences = await osClient.userSettings.getPreferences({});
 assert(
 	osPreferences.preferences.theme === "system",
@@ -360,7 +364,7 @@ console.log(
 				? tedis.data.find((tedi) => tedi.id === LOCAL_DEMO_TEDI_ID)?.slug
 				: tedis.data[0]?.slug,
 			workspace: directWorkspace.workspace.name,
-			persistence: `OS proxy write -> API/${coreStore} -> direct API readback`,
+			persistence: "OS proxy write -> API/Postgres -> direct API readback",
 			collaborationSeed: demo ? "Local Shared Draft" : "not seeded",
 			inference,
 			restart:
@@ -369,7 +373,8 @@ console.log(
 					: {
 							phase: restartPhase,
 							marker: restartMarker,
-							persistence: `unique first-boot ${coreStore} marker and favorite observed through second-boot API readback`,
+							persistence:
+								"unique first-boot Postgres marker and favorite observed through second-boot API readback",
 						},
 		},
 		null,

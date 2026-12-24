@@ -18,12 +18,12 @@ checks this before building).
 
 ## Choose A Lane
 
-| I want to...                      | Command                              | What I get                                                                         |
-| --------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| Try the product                   | `bun run-local`                      | Built OS Worker and real API on `localhost:3030`, persistent local D1, local owner |
-| Iterate on UI against fixtures    | `cd apps/os && bun run dev:fixtures` | Fast SPA on `localhost:3010`, no login, no persistence                             |
-| Work on platform services         | `bun dev`                            | Full local stack with local Wrangler state; OS stays fixture-backed                |
-| Run fixture OS plus local API/MCP | `bun run dev:os-stack`               | Focused processes and logs                                                         |
+| I want to...                      | Command                              | What I get                                                                               |
+| --------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Try the product                   | `bun run-local`                      | Built OS Worker and real API on `localhost:3030`, persistent local Postgres, local owner |
+| Iterate on UI against fixtures    | `cd apps/os && bun run dev:fixtures` | Fast SPA on `localhost:3010`, no login, no persistence                                   |
+| Work on platform services         | `bun dev`                            | Full local stack with local Wrangler state; OS stays fixture-backed                      |
+| Run fixture OS plus local API/MCP | `bun run dev:os-stack`               | Focused processes and logs                                                               |
 
 ## Try The Product
 

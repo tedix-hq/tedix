@@ -23,7 +23,10 @@ import {
 	LOCAL_WORKERS_AI_MODEL,
 	LOCAL_WORKSPACE_WORKERS_AI_MODELS,
 } from "./lib/local-workers-ai-model";
-import { localCoreDatabaseUrl } from "./lib/local-core-postgres";
+import {
+	LOCAL_SEED_PERSIST_ENV,
+	localCoreDatabaseUrl,
+} from "./lib/local-core-postgres";
 
 type JsonObject = Record<string, unknown>;
 
@@ -356,16 +359,24 @@ function alignLocalServiceIdentities(config: JsonObject): void {
 	}
 }
 
-// Keep the local key across restarts: it also encrypts stored secrets.
+// Keep the local key across restarts: it also encrypts stored secrets, so it
+// belongs beside them. The Mac app replaces the source directory on an update.
 // Never inherit a deployment's key.
 function localMasterKey(apiDirectory: string): string {
-	const keyPath = join(apiDirectory, ".wrangler/local-master-key");
+	const sourceKeyPath = join(apiDirectory, ".wrangler/local-master-key");
+	const keyPath = explicitLocalPersistTo
+		? join(resolve(explicitLocalPersistTo), "local-master-key")
+		: sourceKeyPath;
 	mkdirSync(dirname(keyPath), { recursive: true });
 	try {
-		writeFileSync(keyPath, randomBytes(32).toString("base64"), {
-			flag: "wx",
-			mode: 0o600,
-		});
+		writeFileSync(
+			keyPath,
+			// Where the key was kept before it moved beside the data.
+			keyPath !== sourceKeyPath && existsSync(sourceKeyPath)
+				? readFileSync(sourceKeyPath, "utf8").trim()
+				: randomBytes(32).toString("base64"),
+			{ flag: "wx", mode: 0o600 },
+		);
 	} catch (error) {
 		if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
 			throw error;
@@ -385,6 +396,9 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 	const coreDatabaseUrl = localCoreDatabaseUrl();
 	if (coreDatabaseUrl && isObject(config.vars) && "CORE_STORE" in config.vars) {
 		config.vars.CORE_STORE = "postgres";
+		// Local D1 holds no core tables, so the deletion ledger moves along.
+		if ("DELETION_LEDGER_STORE" in config.vars)
+			config.vars.DELETION_LEDGER_STORE = "postgres";
 		config.vars.CORE_DATABASE_URL = coreDatabaseUrl;
 	}
 	alignLocalServiceIdentities(config);
@@ -597,6 +611,16 @@ export function resolveLocalPersistPath(
 		: resolve(cwd, "../../.wrangler/state");
 }
 
+/**
+ * D1 commands build the seed rows `bun run-local` copies into Postgres. It
+ * keeps them away from the state directory, where a D1 file from before
+ * Postgres may still hold someone's data.
+ */
+export function resolveLocalSeedPath(cwd = process.cwd()): string {
+	const explicit = process.env[LOCAL_SEED_PERSIST_ENV]?.trim();
+	return explicit ? resolve(explicit) : resolveLocalPersistPath(cwd);
+}
+
 async function run(): Promise<void> {
 	const rawArguments = process.argv.slice(2);
 	const requested =
@@ -614,7 +638,7 @@ async function run(): Promise<void> {
 				LOCAL_D1_DATABASE_ID,
 				"--local",
 				"--persist-to",
-				resolveLocalPersistPath(),
+				resolveLocalSeedPath(),
 				`--sql=${readFileSync(join(import.meta.dir, "local-demo-seed.sql"), "utf8")}`,
 			]
 		: requested;
@@ -682,7 +706,10 @@ async function run(): Promise<void> {
 			if (args[1] !== "dev" || localInferenceBackend !== "workers-ai") {
 				args.push("--local");
 			}
-			args.push("--persist-to", resolveLocalPersistPath());
+			args.push(
+				"--persist-to",
+				args[1] === "d1" ? resolveLocalSeedPath() : resolveLocalPersistPath(),
+			);
 			// Several stacks run on this machine at once; Wrangler's fixed default
 			// devtools port (9229) makes the second one fail to boot. 0 picks a
 			// free port.

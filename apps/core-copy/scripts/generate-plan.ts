@@ -93,15 +93,7 @@ export interface BuiltPlan {
 }
 
 /** Rebuilds the plan from the live schemas; the freshness test calls this. */
-export async function buildCoreCopyPlan(
-	options: {
-		/**
-		 * Plan tables in named Postgres schemas (catalog) as well. Production
-		 * fills those outside the cutover copy; a local install copies them.
-		 */
-		namedSchemas?: boolean;
-	} = {},
-): Promise<BuiltPlan> {
+export async function buildCoreCopyPlan(): Promise<BuiltPlan> {
 	// The D1 schema index does not re-export every domain file, so load each
 	// schema module directly; the is(SQLiteTable) filter keeps helpers out.
 	const SQLITE_SCHEMA_DIR = fileURLToPath(
@@ -136,7 +128,7 @@ export async function buildCoreCopyPlan(
 		if (!is(value, PgTable)) continue;
 		const config = getTableConfig(value);
 		const name = config.name;
-		if (config.schema && !options.namedSchemas) {
+		if (config.schema) {
 			raw.push({
 				entry: { table: name, keys: [], columns: {} },
 				dependsOn: new Set(),

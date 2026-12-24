@@ -98,6 +98,11 @@ folder to see the new choices.
   Gateway name if you use one. Cloudflare may charge that account for chat
   requests. Prompts and content used for the reply go to Cloudflare.
 
+The local workspace keeps its data on this Mac, in a database that comes with
+the app, so you do not need Docker. If you used the local workspace in an
+earlier version, its data moves to that database the first time you open it.
+The old files stay where they are.
+
 Choose **Back to setup** or close the window to return to sign-in.
 
 ## Use Tedix Cloud

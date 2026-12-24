@@ -6,13 +6,13 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 
-export async function downloadBun(
+export async function downloadArchive(
 	url: string,
 	digest: string | undefined,
 	cacheDirectory: string,
 ): Promise<Buffer> {
 	if (!digest || !/^sha256:[a-f0-9]{64}$/.test(digest))
-		throw new Error("Bun release is missing its SHA-256 digest.");
+		throw new Error("The download needs a SHA-256 digest.");
 	const matches = (bytes: Buffer) =>
 		`sha256:${createHash("sha256").update(bytes).digest("hex")}` === digest;
 	const cached = join(cacheDirectory, `${digest.slice(7)}.zip`);
@@ -26,7 +26,7 @@ export async function downloadBun(
 	await mkdir(cacheDirectory, { recursive: true });
 	const temporary = await mkdtemp(join(cacheDirectory, ".download-"));
 	try {
-		const archive = join(temporary, "bun.zip");
+		const archive = join(temporary, "archive.zip");
 		// curl works on the Mac runners where Bun's archive fetch has failed.
 		await exec("/usr/bin/curl", [
 			"--fail",
@@ -42,7 +42,7 @@ export async function downloadBun(
 			url,
 		]);
 		const bytes = await readFile(archive);
-		if (!matches(bytes)) throw new Error("Bun download failed its checksum.");
+		if (!matches(bytes)) throw new Error("The download failed its checksum.");
 		// Publish only complete, verified archives; jobs extract their own executables.
 		await rename(archive, cached);
 		return bytes;

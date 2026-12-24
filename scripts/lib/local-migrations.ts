@@ -135,9 +135,15 @@ async function applyPending(options: {
 	environment: Record<string, string>;
 	progress?: (applied: number, total: number) => void;
 	groupSize: number;
+	through?: string;
 }): Promise<void> {
-	const { dbRoot, environment, progress, groupSize } = options;
+	const { dbRoot, environment, progress, groupSize, through } = options;
 	const plan = readLocalMigrationPlan(dbRoot);
+	if (through) {
+		if (!plan.names.includes(through))
+			throw new Error(`Unknown D1 migration ${through}`);
+		plan.names = plan.names.filter((name) => name <= through);
+	}
 	const ledger = appliedNames(
 		await dev(
 			dbRoot,
@@ -180,12 +186,15 @@ export async function applyLocalMigrations(options: {
 	environment?: Record<string, string>;
 	progress?: (applied: number, total: number) => void;
 	groupSize?: number;
+	/** Stop after this migration. */
+	through?: string;
 }): Promise<void> {
 	const settings = {
 		dbRoot: options.dbRoot,
 		environment: options.environment ?? {},
 		progress: options.progress,
 		groupSize: options.groupSize ?? LOCAL_MIGRATION_GROUP_SIZE,
+		through: options.through,
 	};
 	for (let attempt = 1; ; attempt++) {
 		try {

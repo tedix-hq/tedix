@@ -7,6 +7,8 @@ import {
 	statSync,
 } from "node:fs";
 import {
+	constants,
+	copyFile,
 	mkdir,
 	mkdtemp,
 	readFile,
@@ -116,6 +118,25 @@ async function unpack(
 }
 
 /**
+ * Earlier versions kept the key that decrypts stored secrets inside the
+ * runtime, so save it beside the data before that runtime goes.
+ */
+async function removeRuntime(name: string): Promise<void> {
+	const state = localData();
+	const workspace = join(state, "workspace");
+	if (name.startsWith("runtime-") && existsSync(workspace))
+		await copyFile(
+			join(state, name, "apps/api/.wrangler/local-master-key"),
+			join(workspace, "local-master-key"),
+			constants.COPYFILE_EXCL,
+		).catch((error: NodeJS.ErrnoException) => {
+			// No key was made, or a newer one is already in place.
+			if (error.code !== "ENOENT" && error.code !== "EEXIST") throw error;
+		});
+	await rm(join(state, name), { recursive: true, force: true });
+}
+
+/**
  * Deletes the Local Workspace runtimes of earlier builds (gigabytes
  * each). Runs once at every start, so an update frees the space even when
  * Local Workspace is never opened again.
@@ -125,7 +146,7 @@ export async function removeOldRuntimes(): Promise<void> {
 	const current = runtimeName();
 	for (const name of await readdir(state).catch(() => []))
 		if (name.startsWith("runtime-") && name !== current) {
-			await rm(join(state, name), { recursive: true, force: true });
+			await removeRuntime(name);
 			log(`local: removed the old runtime ${name}`);
 		}
 }
@@ -151,9 +172,7 @@ function prepareRuntime(
 								(name.startsWith("runtime-") && name !== current) ||
 								name.startsWith("install-"),
 						)
-						.map((name) =>
-							rm(join(state, name), { recursive: true, force: true }),
-						),
+						.map(removeRuntime),
 				),
 			)
 			.catch(() => {});
@@ -359,11 +378,9 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 				TMPDIR: process.env.TMPDIR,
 				PATH: `${join(runtime, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`,
 				TEDIX_LOCAL_PERSIST_TO: join(state, "workspace"),
-				// Keep the core store in the state directory's local D1, where the
-				// app has always kept it. `bun run-local` defaults to Postgres in
-				// Docker, which a Mac without developer tools does not have and
-				// which this PATH cannot reach, so no app data lives there.
-				TEDIX_LOCAL_CORE_STORE: "d1",
+				// The Postgres this build bundles. Without it the launcher looks for
+				// Docker, which a Mac without developer tools does not have.
+				TEDIX_LOCAL_POSTGRES_DIR: join(runtime, "postgres"),
 				TEDIX_BUILD_SHA: sourceSha,
 				...(local
 					? {
@@ -399,6 +416,16 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		let tail = "";
 		let phase = -1;
 		const milestones = [
+			[
+				"Starting local Postgres",
+				"database",
+				"Starting the database on this Mac",
+			],
+			[
+				"Carrying your existing local data",
+				"database",
+				"Moving your existing data to the new database",
+			],
 			[
 				"Applying isolated local database migrations",
 				"database",
@@ -455,7 +482,10 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 					counted = "";
 					progress(message, stageDetail(stage, unpacking));
 				}
-			const migrations = phase === 0 ? migrationProgress(tail) : undefined;
+			const migrations =
+				milestones[phase]?.[1] === "database"
+					? migrationProgress(tail)
+					: undefined;
 			if (migrations) {
 				const text = `${migrations.applied} of ${migrations.total}`;
 				if (text !== counted) {
@@ -477,7 +507,9 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		child.once("close", () =>
 			finish(
 				new LocalStartError(
-					"Tedix on this Mac stopped while starting. Try again in a moment.",
+					output.includes("Could not carry your local data forward")
+						? "Tedix couldn’t move your existing data to this version. Your data is unchanged. Try again in a moment."
+						: "Tedix on this Mac stopped while starting. Try again in a moment.",
 					`${startupFailureReason(output)} The full log is in ${join(state, "startup.log")}.`,
 				),
 			),

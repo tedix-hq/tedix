@@ -1,4 +1,4 @@
-import { and, desc, eq, getColumns, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns, isNull, ne, sql } from "drizzle-orm";
 import {
 	type OsOutputRevisionRow,
 	type OsOutputRow,
@@ -116,6 +116,50 @@ export async function replaceOsOutputRevisionBody(
 		)
 		.returning({ id: osOutputRevisions.id });
 	return changed.length === 1;
+}
+
+/** Revisions stored inline before every body had a digest and an R2 key. */
+export async function listUnaddressedOsOutputRevisions(
+	db: TenantStoreDb,
+	params: { organizationId: string },
+): Promise<Array<{ id: string; content: string }>> {
+	return db
+		.select({ id: osOutputRevisions.id, content: osOutputRevisions.content })
+		.from(osOutputRevisions)
+		.where(
+			and(
+				eq(osOutputRevisions.organizationId, params.organizationId),
+				isNull(osOutputRevisions.bodyR2Key),
+				ne(osOutputRevisions.content, ""),
+			),
+		);
+}
+
+/** Records the address of a body that stays inline; the content is not changed. */
+export async function addressInlineOsOutputRevision(
+	db: TenantStoreDb,
+	params: {
+		organizationId: string;
+		revisionId: string;
+		bodyR2Key: string;
+		contentSha256: string;
+		contentBytes: number;
+	},
+): Promise<void> {
+	await db
+		.update(osOutputRevisions)
+		.set({
+			bodyR2Key: params.bodyR2Key,
+			contentSha256: params.contentSha256,
+			contentBytes: params.contentBytes,
+		})
+		.where(
+			and(
+				eq(osOutputRevisions.organizationId, params.organizationId),
+				eq(osOutputRevisions.id, params.revisionId),
+				isNull(osOutputRevisions.bodyR2Key),
+			),
+		);
 }
 
 export type OsOutputRevisionMetadataRow = Omit<OsOutputRevisionRow, "content">;

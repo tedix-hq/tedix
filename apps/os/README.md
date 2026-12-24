@@ -114,10 +114,10 @@ workspaces and memory facts. Dates are shifted onto today when the server
 starts, and a pack older than a week is rebuilt. The shell shows a **Sample
 data** badge, and sending or scheduling is refused with a clear message
 (`@tedix/api-contract/utils/demo-sending-gate`). `bun run-local --demo` seeds
-the same pack into local D1 and sets `TEDIX_DEMO_SENDING_OFF` on the API. Set
+the same pack into the local Postgres and sets `TEDIX_DEMO_SENDING_OFF` on the API. Set
 `TEDIX_OS_FIXTURE_PACK=classic` to get the original fixtures back.
 
-For isolated API and D1 behavior, run `bun run-local` from the repository root.
+For isolated API and database behavior, run `bun run-local` from the repository root.
 Its default mode uses local state and no model credentials.
 
 The chat inside a workspace talks to that workspace's own object over a

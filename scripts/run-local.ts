@@ -18,13 +18,14 @@ import {
 	localModelConfig,
 	type LocalModelEnv,
 } from "@tedix/api-contract/schemas/local-model";
-import type { LocalPostgres } from "@tedix/db/test/local-postgres";
 import { applyLocalMigrations } from "./lib/local-migrations";
 import {
-	applyLocalCoreSchema,
 	copyLocalSeedsToPostgres,
 	LOCAL_CORE_DATABASE_URL_ENV,
+	LOCAL_SEED_PERSIST_ENV,
+	type LocalCorePostgres,
 	localCoreDatabaseUrl,
+	prepareLocalCoreStore,
 	removeLocalCorePostgres,
 	startLocalCorePostgres,
 } from "./lib/local-core-postgres";
@@ -42,9 +43,10 @@ Start Tedix OS with isolated, persistent local data and a local owner identity.
 No Tedix account or cloud credentials are required for the default offline mode.
 Requires Bun and genuine Node.js 22.23.4+, 24.22+, or 26.12+ on PATH (within those majors),
 and a running Docker: the core store is a local PostgreSQL 17 server, one
-container and volume per state directory. Set TEDIX_LOCAL_CORE_DATABASE_URL to
-use a loopback Postgres you run instead, or TEDIX_LOCAL_CORE_STORE=d1 to keep
-the core store on local D1.
+container and volume per state directory. Without Docker, set
+TEDIX_LOCAL_POSTGRES_DIR to a PostgreSQL 17 installation (the folder that holds
+bin/postgres) to run it from there, with its data in the state directory, or
+TEDIX_LOCAL_CORE_DATABASE_URL to use a loopback Postgres you run yourself.
 
   --inference                       Enable paid Workers AI using your Wrangler login
   --workers-ai-account=<account-id>  Explicit 32-character Cloudflare billing account
@@ -589,37 +591,40 @@ async function main(): Promise<void> {
 		Date.now() - statSync(statePath).birthtimeMs > DEMO_STATE_MAX_AGE_MS
 	) {
 		console.log("→ Rebuilding the sample company (older than a week)");
-		rmSync(statePath, { recursive: true, force: true });
 		removeLocalCorePostgres(statePath);
+		rmSync(statePath, { recursive: true, force: true });
 	}
-	// The core store runs on Postgres, as in production: one Docker container
-	// and volume per state directory, or a loopback server you name.
-	let corePostgres: LocalPostgres | null = null;
-	let coreDatabaseUrl = localCoreDatabaseUrl();
-	if (process.env.TEDIX_LOCAL_CORE_STORE === "d1") {
-		coreDatabaseUrl = null;
-		console.log(
-			"→ Keeping the core store on local D1 (TEDIX_LOCAL_CORE_STORE=d1)",
-		);
-	} else if (coreDatabaseUrl) {
-		console.log("→ Installing the core schema on your local Postgres");
-		applyLocalCoreSchema(coreDatabaseUrl);
-	} else {
-		console.log("→ Starting local Postgres for the core store (Docker)");
-		corePostgres = await startLocalCorePostgres(statePath);
-		coreDatabaseUrl = corePostgres.url;
-	}
+	// The core store runs on Postgres, as in production: one server per state
+	// directory, or a loopback server you name.
+	let corePostgres: LocalCorePostgres | null = null;
 	// Runs on every exit, failures included. A stopped server keeps its data
 	// for the next start; a temporary smoke state's server is removed.
 	process.once("exit", () =>
 		corePostgres?.stop({ remove: temporarySmokeState !== null }),
 	);
+	// Until the servers run, a stop signal has nothing else to wait for. Without
+	// this it would end the process without stopping Postgres.
+	const quit = () => process.exit(130);
+	process.once("SIGINT", quit);
+	process.once("SIGTERM", quit);
+	let coreDatabaseUrl = localCoreDatabaseUrl();
+	if (!coreDatabaseUrl) {
+		console.log("→ Starting local Postgres for the core store");
+		corePostgres = await startLocalCorePostgres(statePath);
+		coreDatabaseUrl = corePostgres.url;
+	}
+	const seedPath = join(statePath, "core-seed");
+	await prepareLocalCoreStore({
+		statePath,
+		url: coreDatabaseUrl,
+		environment: inferenceEnvironment,
+	});
 	const localEnvironment = {
 		...inferenceEnvironment,
 		TEDIX_LOCAL_PERSIST_TO: statePath,
 		TEDIX_LOCAL_RUN_MODE: options.demo ? "demo" : "start",
-		// Empty masks an ambient value when the core store stays on D1.
-		[LOCAL_CORE_DATABASE_URL_ENV]: coreDatabaseUrl ?? "",
+		[LOCAL_CORE_DATABASE_URL_ENV]: coreDatabaseUrl,
+		[LOCAL_SEED_PERSIST_ENV]: seedPath,
 		// A known port lets the launcher wait for workspace storage, which the
 		// API calls during onboarding.
 		TEDIX_LOCAL_WORKSPACE_PORT: String(
@@ -673,20 +678,18 @@ async function main(): Promise<void> {
 	} else {
 		console.log("→ Keeping product state blank for first-run onboarding");
 	}
-	if (coreDatabaseUrl) {
-		console.log("→ Copying the seeded core rows into Postgres");
-		copyLocalSeedsToPostgres(statePath, coreDatabaseUrl);
-		await run(
-			"bun",
-			["scripts/local-installation-seed.ts", "--core-postgres"],
-			false,
-			localEnvironment,
-		);
-	}
+	console.log("→ Copying the seeded core rows into Postgres");
+	copyLocalSeedsToPostgres(seedPath, coreDatabaseUrl);
+	await run(
+		"bun",
+		["scripts/local-installation-seed.ts", "--core-postgres"],
+		false,
+		localEnvironment,
+	);
 	console.log("→ Building the Tedix OS Worker and assets");
 	// Build the gateway before starting the services. On a clean Mac, Vite's
 	// dev dependency scan can consume the whole readiness window. Both builds
-	// use isolated development bindings, including the selected core store.
+	// use isolated development bindings, including the local core store.
 	await run(
 		"bunx",
 		["vp", "run", "--filter", "@tedix/mcp", "build:local"],
@@ -771,6 +774,8 @@ async function main(): Promise<void> {
 		stopping = true;
 		for (const stage of stages) stopProcessGroup(stage);
 	};
+	process.off("SIGINT", quit);
+	process.off("SIGTERM", quit);
 	process.once("SIGINT", stop);
 	process.once("SIGTERM", stop);
 
@@ -816,7 +821,7 @@ async function main(): Promise<void> {
 		console.log(LOCAL_LOOPBACK_MESSAGE);
 		if (corePostgres)
 			console.log(
-				`  Core data: Postgres container ${corePostgres.container} ${temporarySmokeState ? "(removed on exit)" : "(stops with this terminal, kept for the next start)"}`,
+				`  Core data: ${corePostgres.description} ${temporarySmokeState ? "(removed on exit)" : "(stops with this terminal, kept for the next start)"}`,
 			);
 		console.log(
 			options.inference === "local"

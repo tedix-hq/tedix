@@ -65,6 +65,15 @@ PostgreSQL server you already run on this computer, set
 PostgreSQL data, remove its container and volume: both are named
 `tedix-local-core-…` (`docker ps -a --filter label=dev.tedix.local-postgres`).
 
+To run without Docker, set `TEDIX_LOCAL_POSTGRES_DIR` to the folder of a
+PostgreSQL 17 installation, the one that holds `bin/postgres`. The launcher
+then starts its own server from it, with the data in the `postgres` folder of
+the data folder. The Mac app works this way, with a PostgreSQL it brings along.
+
+A data folder from before Tedix used PostgreSQL kept the same data in SQLite.
+The first start copies it over once and leaves the old files as they were. If
+that fails, the launcher stops and says so, and the next start tries again.
+
 Every server answers on this machine only (loopback), so other devices on your
 network cannot reach the local stack.
 
@@ -98,8 +107,8 @@ TEDIX_LOCAL_API_PORT=8890 TEDIX_LOCAL_OS_PORT=3042 TEDIX_LOCAL_MCP_PORT=3043 bun
 Stop each stack with `Ctrl+C` in its terminal.
 
 The local API generates its own key for app sessions and stored secrets, saved
-in `apps/api/.wrangler/local-master-key` for reuse after a restart. Keep that file
-with your local data; deleting it invalidates sessions and stored secrets.
+as `local-master-key` in the data folder for reuse after a restart. Deleting it
+invalidates sessions and stored secrets.
 
 The [Tedix CLI](./cli.md) wraps this launcher: `tedix setup` runs it in a
 checkout, or clones the source release matching your CLI version when one is

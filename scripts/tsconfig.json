@@ -87,6 +87,7 @@
 		"lib/local-workers-ai-model.ts",
 		"lib/local-core-postgres.ts",
 		"lib/local-migrations.ts",
+		"lib/native-postgres.ts",
 		"lib/remote-d1.ts",
 		"lib/remote-d1.test.ts",
 		"local-demo-pack-ids.ts",

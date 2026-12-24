@@ -103,7 +103,7 @@ await waitForLauncherPortsToClose();
 
 console.log("→ Second boot: read the same marker without rewriting it");
 const secondStartedAt = Date.now();
-const secondBoot = await runBoot("read", marker, statePath);
+await runBoot("read", marker, statePath);
 const secondBootMs = Date.now() - secondStartedAt;
 await waitForLauncherPortsToClose();
 
@@ -113,7 +113,6 @@ console.log(
 			status: "passed",
 			marker,
 			boots: 2,
-			coreStore: secondBoot.includes("API/Postgres") ? "postgres" : "d1",
 			firstBootMs,
 			secondBootMs,
 			totalMs: Date.now() - startedAt,

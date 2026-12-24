@@ -11,7 +11,8 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { downloadBun } from "./download-bun";
+import { downloadArchive } from "./download-archive";
+import { packagePostgres } from "./package-postgres";
 import { packageScratch } from "./package-scratch";
 
 const arch = process.argv[2];
@@ -29,6 +30,7 @@ const rootPackage = JSON.parse(
 const bunVersion = rootPackage.packageManager.replace(/^bun@/, "");
 const nodeVersion = "26.13.1";
 const nodeName = `node-v${nodeVersion}-darwin-${arch}`;
+const archiveCache = join(homedir(), ".cache", "tedix", "bun-archives");
 const bunName = `bun-darwin-${arch === "arm64" ? "aarch64" : "x64"}`;
 
 function run(executable: string, args: string[], cwd = work) {
@@ -105,10 +107,10 @@ try {
 	};
 	const asset = metadata.assets.find((item) => item.name === bunArchive);
 	if (!asset) throw new Error("Bun release is missing the Mac binary.");
-	const bun = await downloadBun(
+	const bun = await downloadArchive(
 		asset.browser_download_url,
 		asset.digest,
-		join(homedir(), ".cache", "tedix", "bun-archives"),
+		archiveCache,
 	);
 	writeFileSync(join(work, bunArchive), bun);
 	run("/usr/bin/unzip", ["-q", bunArchive]);
@@ -121,6 +123,13 @@ try {
 		),
 	);
 
+	await packagePostgres({
+		arch,
+		work,
+		target: join(runtime, "postgres"),
+		cacheDirectory: archiveCache,
+	});
+
 	const selectedPackages = [
 		"tedix",
 		"api",
@@ -130,6 +139,7 @@ try {
 		"tedi-runtime",
 		"mcp-ui",
 		"db",
+		"core-copy",
 	];
 	run(
 		process.execPath,

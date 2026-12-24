@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import {
 	localModelConfig,
@@ -163,8 +162,8 @@ if (import.meta.main) {
 				: undefined,
 	};
 	if (process.argv.includes("--core-postgres")) {
-		// After the D1 seed rows are copied: the policy packs are core tables,
-		// and the model catalog update must reach the store the Workers read.
+		// The policy packs get a new id each time, so they are written only
+		// here, never copied from the D1 seed rows beside a pack that exists.
 		const coreDatabaseUrl = localCoreDatabaseUrl();
 		if (!coreDatabaseUrl)
 			throw new Error(`--core-postgres needs ${LOCAL_CORE_DATABASE_URL_ENV}`);
@@ -174,33 +173,21 @@ if (import.meta.main) {
 		);
 		process.exit(0);
 	}
-	const directory = mkdtempSync(join(tmpdir(), "tedix-local-installation-"));
-	const file = join(directory, "seed.sql");
-	try {
-		writeFileSync(
-			file,
-			localInstallationSeedSql(seedOptions) +
-				readFileSync(
-					new URL("./local-app-catalog.generated.sql", import.meta.url),
-					"utf8",
-				),
-		);
-		const run = spawnSync(
-			"bun",
-			[
-				"../../scripts/dev-local.ts",
-				"--",
-				"wrangler",
-				"d1",
-				"execute",
-				"DB",
-				"--file",
-				file,
-			],
-			{ cwd: resolve(import.meta.dirname, "../apps/api"), stdio: "inherit" },
-		);
-		if (run.status !== 0) process.exitCode = run.status ?? 1;
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
+	const run = spawnSync(
+		"bun",
+		[
+			"../../scripts/dev-local.ts",
+			"--",
+			"wrangler",
+			"d1",
+			"execute",
+			"DB",
+			"--file",
+			fileURLToPath(
+				new URL("./local-app-catalog.generated.sql", import.meta.url),
+			),
+		],
+		{ cwd: resolve(import.meta.dirname, "../apps/api"), stdio: "inherit" },
+	);
+	if (run.status !== 0) process.exitCode = run.status ?? 1;
 }

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { downloadBun } from "./download-bun";
+import { downloadArchive } from "./download-archive";
 
 test("only verified Bun archives are reused, and corrupt cache entries are replaced", async () => {
 	const cache = await mkdtemp(join(tmpdir(), "tedix-bun-cache-test-"));
@@ -21,17 +21,26 @@ test("only verified Bun archives are reused, and corrupt cache entries are repla
 	});
 	try {
 		await assert.rejects(
-			downloadBun(server.url.href, digest, cache),
+			downloadArchive(server.url.href, digest, cache),
 			/checksum/,
 		);
 		assert.deepEqual(await readdir(cache), []);
 		body = bytes;
-		assert.deepEqual(await downloadBun(server.url.href, digest, cache), bytes);
+		assert.deepEqual(
+			await downloadArchive(server.url.href, digest, cache),
+			bytes,
+		);
 		const [archive] = await readdir(cache);
 		await writeFile(join(cache, archive), "corrupt archive");
-		assert.deepEqual(await downloadBun(server.url.href, digest, cache), bytes);
+		assert.deepEqual(
+			await downloadArchive(server.url.href, digest, cache),
+			bytes,
+		);
 		await server.stop(true);
-		assert.deepEqual(await downloadBun(server.url.href, digest, cache), bytes);
+		assert.deepEqual(
+			await downloadArchive(server.url.href, digest, cache),
+			bytes,
+		);
 	} finally {
 		server.stop(true);
 		await rm(cache, { recursive: true, force: true });

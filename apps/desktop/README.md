@@ -281,6 +281,12 @@ builds to the same CLI release. Use `--file path` in its place to bundle a
 separately built CLI. Set `DESKTOP_SOURCE_SHA` to the product commit when
 the package should include the bundled local workspace.
 
+The local workspace brings its own Node.js, Bun and PostgreSQL 17, so **On
+this Mac** needs no Docker or developer tools. PostgreSQL starts and stops with
+the local workspace, listens on this Mac only, and keeps its data in
+`Local Workspace/workspace/postgres` in the app's data folder.
+`scripts/package-postgres.ts` pins the build it downloads.
+
 Packaging writes `dist/nightly/mac-arm64/Tedix Nightly.app` and
 `dist/nightly/mac/Tedix Nightly.app`. Omit `--dir` to also generate DMGs.
 These are ad-hoc signed inputs. For publication, sign and notarize the app,

@@ -105,3 +105,9 @@ License: Apache-2.0 AND MIT, Copyright (c) 2024-2025 Model Context Protocol a Se
 Includes modified debugging and test-audit agent skill instructions from OpenClaw at revision c8931b32d3d, Copyright (c) 2026 OpenClaw Foundation, under the MIT License. They live in .agents/skills/debug-tedix-run/SKILL.md and .agents/skills/test-audit/SKILL.md.
 
 License: MIT (`LICENSES/third-party/openclaw-MIT.txt`)
+
+## postgres-macos-programs
+
+The Tedix Mac app bundles EnterpriseDB's macOS build of PostgreSQL 17.12, packaged by zonkyio, with the OpenSSL, ICU, MIT Kerberos, libxml2, Zstandard, LZ4, zlib and GNU libiconv libraries it loads. This repository holds only the script that downloads them, apps/desktop/scripts/package-postgres.ts.
+
+License: PostgreSQL License and each library's own license (`LICENSES/third-party/postgres-macos.txt`)
