@@ -1,11 +1,9 @@
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, likeText } from "../../core-store/dialect";
-import { skillRuns as d1SkillRuns } from "../../schema/cognitive";
+import { skillRuns } from "../../schema-pg/core";
 import {
-	skillRunEnvironmentCondition,
+	skillRunAdmissionError,
 	type SkillRunRuntimeEnvironment,
 } from "./shared";
 
@@ -29,7 +27,6 @@ export async function retireSkillRunForRevocation(
 		reason?: string | null;
 	},
 ): Promise<boolean> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const now = new Date().toISOString();
 	const reason = args.reason?.trim() ?? "";
 	const error = reason ? `REVOKED: ${reason}` : "REVOKED";
@@ -45,7 +42,7 @@ export async function retireSkillRunForRevocation(
 			and(
 				eq(skillRuns.id, args.runId),
 				eq(skillRuns.organizationId, args.organizationId),
-				skillRunEnvironmentCondition(db, args.runtimeEnvironment),
+				eq(skillRuns.runtimeEnvironment, args.runtimeEnvironment),
 				eq(skillRuns.executionEpoch, args.expectedExecutionEpoch),
 				inArray(skillRuns.status, ["completed", "failed", "canceled"]),
 				isNull(skillRuns.restartRequestedAt),
@@ -53,11 +50,8 @@ export async function retireSkillRunForRevocation(
 					isNull(skillRuns.error),
 					and(
 						sql`${skillRuns.error} <> 'REVOKED'`,
-						coreStore(db) === "postgres"
-							? sql`left(${skillRuns.error}, 8) <> 'REVOKED:'`
-							: sql`${skillRuns.error} NOT GLOB 'REVOKED:*'`,
-						sql`NOT (${likeText(db, skillRuns.error, "WORKFLOW_ADMISSION_PENDING:%")})`,
-						sql`NOT (${likeText(db, skillRuns.error, "WORKFLOW_ADMISSION_CREATE_FAILED:%")})`,
+						sql`left(${skillRuns.error}, 8) <> 'REVOKED:'`,
+						sql`NOT ${skillRunAdmissionError}`,
 					),
 				),
 			),
@@ -80,7 +74,6 @@ export async function setSkillRunCostSummary(
 	expectedExecutionEpoch: number,
 	costSummary: SkillRunCostSummary,
 ): Promise<boolean> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const updated = await db
 		.update(skillRuns)
 		.set({ costSummary })
@@ -88,7 +81,7 @@ export async function setSkillRunCostSummary(
 			and(
 				eq(skillRuns.id, runId),
 				eq(skillRuns.organizationId, orgId),
-				skillRunEnvironmentCondition(db, runtimeEnvironment),
+				eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
 				eq(skillRuns.executionEpoch, expectedExecutionEpoch),
 				inArray(skillRuns.status, ["completed", "failed"]),
 				isNull(skillRuns.restartRequestedAt),
@@ -97,9 +90,7 @@ export async function setSkillRunCostSummary(
 					isNull(skillRuns.error),
 					and(
 						sql`${skillRuns.error} <> 'REVOKED'`,
-						coreStore(db) === "postgres"
-							? sql`left(${skillRuns.error}, 8) <> 'REVOKED:'`
-							: sql`${skillRuns.error} NOT GLOB 'REVOKED:*'`,
+						sql`left(${skillRuns.error}, 8) <> 'REVOKED:'`,
 					),
 				),
 				isNull(skillRuns.costSummary),

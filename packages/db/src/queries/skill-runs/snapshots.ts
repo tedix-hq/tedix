@@ -1,18 +1,15 @@
 import { and, asc, desc, eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
-import {
-	type SkillRun,
-	type SkillRunStatus,
-	skillRuns as d1SkillRuns,
-} from "../../schema/cognitive";
+import { pgTextArray } from "../../core-store/dialect";
+import { skillRuns } from "../../schema-pg/core";
 import {
 	boundedRunLimit,
 	pinnedWorkflowSource,
-	skillRunEnvironmentCondition,
 	type SkillRunRuntimeEnvironment,
 } from "./shared";
+
+type SkillRun = typeof skillRuns.$inferSelect;
+type SkillRunStatus = SkillRun["status"];
 
 export interface ReportedSkillRunRow {
 	id: string;
@@ -41,8 +38,9 @@ export async function getLatestReportedSkillRun(
 		skippedResultStatuses: readonly string[];
 	},
 ): Promise<ReportedSkillRunRow | undefined> {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const resultStatus = sql`coalesce(${jsonRead(db, skillRuns.result, ["status"])}, '')`;
+	const { result } = skillRuns;
+	const resultStatus = sql`coalesce(${result} ->> 'status', '')`;
+	const cards = sql`CASE WHEN jsonb_typeof(${result} -> 'cards') = 'number' THEN (${result} ->> 'cards')::numeric END`;
 	const [row] = await db
 		.select({
 			id: skillRuns.id,
@@ -50,28 +48,16 @@ export async function getLatestReportedSkillRun(
 			status: skillRuns.status,
 			startedAt: skillRuns.startedAt,
 			completedAt: skillRuns.completedAt,
-			cards: (coreStore(db) === "postgres"
-				? sql<
-						number | null
-					>`CASE WHEN ${jsonRead(db, skillRuns.result, ["cards"], "number")} = trunc(${jsonRead(db, skillRuns.result, ["cards"], "number")}) THEN ${jsonRead(db, skillRuns.result, ["cards"], "number")} END`.mapWith(
-						Number,
-					)
-				: sql<number | null>`case
-				when json_type(${skillRuns.result}, '$.cards') = 'integer'
-				then json_extract(${skillRuns.result}, '$.cards')
-				else null
-			end`
-			).as("reported_cards"),
-			summary: (coreStore(db) === "postgres"
-				? sql<
-						string | null
-					>`CASE WHEN jsonb_typeof(${jsonRead(db, skillRuns.result, ["summary"], "json")}) = 'string' THEN substr(${jsonRead(db, skillRuns.result, ["summary"])}, 1, 600) END`
-				: sql<string | null>`case
-				when json_type(${skillRuns.result}, '$.summary') = 'text'
-				then substr(json_extract(${skillRuns.result}, '$.summary'), 1, 600)
-				else null
-			end`
-			).as("reported_summary"),
+			cards: sql<
+				number | null
+			>`CASE WHEN ${cards} = trunc(${cards}) THEN ${cards} END`
+				.mapWith(Number)
+				.as("reported_cards"),
+			summary: sql<
+				string | null
+			>`CASE WHEN jsonb_typeof(${result} -> 'summary') = 'string' THEN substr(${result} ->> 'summary', 1, 600) END`.as(
+				"reported_summary",
+			),
 			error: sql<string | null>`substr(${skillRuns.error}, 1, 600)`.as(
 				"reported_error",
 			),
@@ -81,13 +67,11 @@ export async function getLatestReportedSkillRun(
 			and(
 				eq(skillRuns.organizationId, params.organizationId),
 				eq(skillRuns.skillId, params.skillId),
-				skillRunEnvironmentCondition(db, params.runtimeEnvironment),
+				eq(skillRuns.runtimeEnvironment, params.runtimeEnvironment),
 				inArray(skillRuns.status, ["completed", "failed"]),
-				...(params.skippedResultStatuses.length > 0
-					? [
-							sql`NOT (${anyIds(db, resultStatus, params.skippedResultStatuses)})`,
-						]
-					: []),
+				params.skippedResultStatuses.length > 0
+					? sql`${resultStatus} <> ALL(${pgTextArray(params.skippedResultStatuses)}::text[])`
+					: undefined,
 			),
 		)
 		.orderBy(
@@ -118,11 +102,10 @@ export async function listSkillRunSnapshotsForSkill(
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 	options?: ListSkillRunSnapshotsOptions,
 ): Promise<SkillRun[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const conditions = [
 		eq(skillRuns.organizationId, organizationId),
 		eq(skillRuns.skillId, skillId),
-		skillRunEnvironmentCondition(db, runtimeEnvironment),
+		eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
 	];
 	if (options?.tediId) conditions.push(eq(skillRuns.tediId, options.tediId));
 	if (options?.status) conditions.push(eq(skillRuns.status, options.status));
@@ -158,7 +141,6 @@ export async function listFailedSkillRunEvents(
 		limit: number;
 	},
 ): Promise<FailedSkillRunEventRow[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const rows = await db
 		.select({
 			id: skillRuns.id,
@@ -196,7 +178,6 @@ export async function getLatestFailedSkillRunPosition(
 	db: DbClient,
 	organizationId: string,
 ): Promise<{ at: string; id: string } | null> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const [row] = await db
 		.select({ at: skillRuns.completedAt, id: skillRuns.id })
 		.from(skillRuns)

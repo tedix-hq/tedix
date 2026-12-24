@@ -20,7 +20,11 @@ import {
 	skillWorkflowSources,
 } from "../../schema-pg/core";
 import { toJsonValue } from "../../utils/json";
-import { boundedRunLimit, type SkillRunRuntimeEnvironment } from "./shared";
+import {
+	boundedRunLimit,
+	skillRunAdmissionError,
+	type SkillRunRuntimeEnvironment,
+} from "./shared";
 
 type SkillRun = typeof skillRuns.$inferSelect;
 
@@ -104,7 +108,6 @@ function openSkillRunCondition(input: {
 	runtimeEnvironment: SkillRunRuntimeEnvironment;
 	since: string;
 }): SQL {
-	const normalizedError = sql`translate(${skillRuns.error}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
 	return and(
 		eq(skillRuns.organizationId, input.organizationId),
 		eq(skillRuns.skillId, input.skillId),
@@ -113,13 +116,7 @@ function openSkillRunCondition(input: {
 		isNull(skillRuns.workflowRetiredAt),
 		or(
 			inArray(skillRuns.status, ["queued", "running", "paused"]),
-			and(
-				eq(skillRuns.status, "failed"),
-				or(
-					sql`${normalizedError} LIKE 'workflow_admission_pending:%' ESCAPE ''`,
-					sql`${normalizedError} LIKE 'workflow_admission_create_failed:%' ESCAPE ''`,
-				),
-			),
+			and(eq(skillRuns.status, "failed"), skillRunAdmissionError),
 		),
 	)!;
 }

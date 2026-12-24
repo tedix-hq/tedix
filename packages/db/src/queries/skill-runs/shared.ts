@@ -3,12 +3,19 @@ import * as z from "zod";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import type { DbClient } from "../../client";
+import { skillRuns } from "../../schema-pg/core";
 import {
 	SKILL_RUN_STATUSES,
 	skillRuns as d1SkillRuns,
 } from "../../schema/cognitive";
 
 export const SkillRunStatusSchema = z.enum(SKILL_RUN_STATUSES);
+
+const normalizedError = sql`translate(${skillRuns.error}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
+export const skillRunAdmissionError = sql`(
+	${normalizedError} LIKE 'workflow_admission_pending:%' ESCAPE ''
+	OR ${normalizedError} LIKE 'workflow_admission_create_failed:%' ESCAPE ''
+)`;
 
 // Explicit qualifiers survive Drizzle's single-table projection normalization.
 export const pinnedWorkflowSource = sql<

@@ -173,64 +173,67 @@ for (const store of ["d1", "postgres"] as const)
 			},
 		);
 
-		it("reports typed JSON summaries and applies tags, trigger, time and privacy filters", async () => {
-			await db.insert(coreTable(db, skillRuns)).values([
-				{
-					...completedRun("reported"),
-					certification: true,
-					params: { privateInput: "hidden" },
-					capabilityManifest: {},
-					result: {
-						status: "delivered",
-						workItemId: "work",
-						summary: "Delivered",
-						cards: 2,
+		it.runIf(store === "postgres")(
+			"reports typed JSON summaries and applies tags, trigger, time and privacy filters",
+			async () => {
+				await db.insert(coreTable(db, skillRuns)).values([
+					{
+						...completedRun("reported"),
+						certification: true,
+						params: { privateInput: "hidden" },
+						capabilityManifest: {},
+						result: {
+							status: "delivered",
+							workItemId: "work",
+							summary: "Delivered",
+							cards: 2,
+						},
 					},
-				},
-				{
-					...completedRun("old-report"),
-					certification: true,
-					startedAt: "2026-11-19T12:00:00.000Z",
-					completedAt: "2026-11-19T12:00:00.000Z",
-				},
-			]);
-			const options = {
-				skillTag: "tag",
-				trigger: "test" as const,
-				startedAfter: at,
-			};
-			expect(
-				await listSkillRunsForTedi(db, "org", "tedi", env, options),
-			).toMatchObject([
-				{
-					id: "reported",
-					outcome: "delivered",
-					trigger: "test",
-					resultSummary: "Delivered",
-					workItemId: "work",
-				},
-			]);
-			expect(
-				await listSkillRunsForOrg(db, "org", env, {
-					...options,
-					metadataOnly: true,
-				}),
-			).toMatchObject([{ params: null, capabilityManifest: null }]);
-			expect(
-				await listSkillRunsForSkill(db, "org", "skill", env, {
-					skillTag: "wrong",
-				}),
-			).toEqual([]);
-			expect(await listSkillRunsForOrg(db, "other", env)).toEqual([]);
-			expect(
-				await getLatestReportedSkillRun(db, {
-					organizationId: "org",
-					skillId: "skill",
-					runtimeEnvironment: env,
-					skippedResultStatuses: ["skipped"],
-				}),
-			).toMatchObject({ cards: 2, summary: "Delivered" });
-		});
+					{
+						...completedRun("old-report"),
+						certification: true,
+						startedAt: "2026-11-19T12:00:00.000Z",
+						completedAt: "2026-11-19T12:00:00.000Z",
+					},
+				]);
+				const options = {
+					skillTag: "tag",
+					trigger: "test" as const,
+					startedAfter: at,
+				};
+				expect(
+					await listSkillRunsForTedi(db, "org", "tedi", env, options),
+				).toMatchObject([
+					{
+						id: "reported",
+						outcome: "delivered",
+						trigger: "test",
+						resultSummary: "Delivered",
+						workItemId: "work",
+					},
+				]);
+				expect(
+					await listSkillRunsForOrg(db, "org", env, {
+						...options,
+						metadataOnly: true,
+					}),
+				).toMatchObject([{ params: null, capabilityManifest: null }]);
+				expect(
+					await listSkillRunsForSkill(db, "org", "skill", env, {
+						skillTag: "wrong",
+					}),
+				).toEqual([]);
+				expect(await listSkillRunsForOrg(db, "other", env)).toEqual([]);
+				expect(
+					await getLatestReportedSkillRun(db, {
+						organizationId: "org",
+						skillId: "skill",
+						runtimeEnvironment: env,
+						skippedResultStatuses: ["skipped"],
+					}),
+				).toMatchObject({ cards: 2, summary: "Delivered" });
+			},
+		);
 
 		it("finds the latest tenant run in a large skill set, breaking ties by id", async () => {
 			await db.insert(coreTable(db, skillRuns)).values([
@@ -253,52 +256,55 @@ for (const store of ["d1", "postgres"] as const)
 			).toEqual(["latest-b"]);
 		});
 
-		it("surfaces admission failures and fences revocation by execution epoch", async () => {
-			const runs = coreTable(db, skillRuns);
-			await db.insert(runs).values({
-				...completedRun("retry", "quiet"),
-				status: "failed",
-				result: { summary: 123, cards: 1.5 },
-				error: "WORKFLOW_ADMISSION_CREATE_FAILED: unavailable",
-			});
-			expect(await listSkillRunsAwaitingReconcile(db, env, 10)).toMatchObject([
-				{ id: "retry" },
-			]);
-			expect(
-				await listSkillWorkflowRetryCandidateRuns(db, "org", env),
-			).toMatchObject([{ id: "retry" }]);
-			expect(
-				await getLatestReportedSkillRun(db, {
-					organizationId: "org",
-					skillId: "quiet",
-					runtimeEnvironment: env,
-					skippedResultStatuses: [],
-				}),
-			).toMatchObject({ cards: null, summary: null });
-			expect(
-				await listFailedSkillRunEvents(db, {
-					organizationId: "org",
-					after: null,
-					limit: 10,
-				}),
-			).toMatchObject([{ id: "retry", errorClass: "admission" }]);
-			await db
-				.update(runs)
-				.set({ error: "Execution error" })
-				.where(eq(runs.id, "retry"));
-			const retire = (expectedExecutionEpoch: number) =>
-				retireSkillRunForRevocation(db, {
-					runId: "retry",
-					organizationId: "org",
-					runtimeEnvironment: env,
-					expectedExecutionEpoch,
+		it.runIf(store === "postgres")(
+			"surfaces admission failures and fences revocation by execution epoch",
+			async () => {
+				const runs = coreTable(db, skillRuns);
+				await db.insert(runs).values({
+					...completedRun("retry", "quiet"),
+					status: "failed",
+					result: { summary: 123, cards: 1.5 },
+					error: "WORKFLOW_ADMISSION_CREATE_FAILED: unavailable",
 				});
-			expect(await retire(1)).toBe(false);
-			expect(await retire(0)).toBe(true);
-			expect(await listSkillWorkflowRetryCandidateRuns(db, "org", env)).toEqual(
-				[],
-			);
-		});
+				expect(await listSkillRunsAwaitingReconcile(db, env, 10)).toMatchObject(
+					[{ id: "retry" }],
+				);
+				expect(
+					await listSkillWorkflowRetryCandidateRuns(db, "org", env),
+				).toMatchObject([{ id: "retry" }]);
+				expect(
+					await getLatestReportedSkillRun(db, {
+						organizationId: "org",
+						skillId: "quiet",
+						runtimeEnvironment: env,
+						skippedResultStatuses: [],
+					}),
+				).toMatchObject({ cards: null, summary: null });
+				expect(
+					await listFailedSkillRunEvents(db, {
+						organizationId: "org",
+						after: null,
+						limit: 10,
+					}),
+				).toMatchObject([{ id: "retry", errorClass: "admission" }]);
+				await db
+					.update(runs)
+					.set({ error: "Execution error" })
+					.where(eq(runs.id, "retry"));
+				const retire = (expectedExecutionEpoch: number) =>
+					retireSkillRunForRevocation(db, {
+						runId: "retry",
+						organizationId: "org",
+						runtimeEnvironment: env,
+						expectedExecutionEpoch,
+					});
+				expect(await retire(1)).toBe(false);
+				expect(await retire(0)).toBe(true);
+				expect(
+					await listSkillWorkflowRetryCandidateRuns(db, "org", env),
+				).toEqual([]);
+			},
+		);
 
 		it("records terminal wake effects once per epoch and rolls them back with the source batch", async () => {
 			const runs = coreTable(db, skillRuns);
