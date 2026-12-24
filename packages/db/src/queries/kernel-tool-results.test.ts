@@ -1,8 +1,6 @@
 import { asc, isNotNull, isNull } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { kernelConversations } from "../schema/kernel-conversations";
-import { kernelToolResults } from "../schema/kernel-tool-results";
+import { kernelConversations, kernelToolResults } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getReadableKernelToolResultBySource,
@@ -18,8 +16,8 @@ async function fixture() {
 	`);
 	return {
 		db,
-		conversations: coreTable(db, kernelConversations),
-		results: coreTable(db, kernelToolResults),
+		conversations: kernelConversations,
+		results: kernelToolResults,
 	};
 }
 

@@ -5667,7 +5667,9 @@ export const kernelToolResults = pgTable(
 		organizationId: text("organization_id").notNull(),
 		conversationId: text("conversation_id").notNull(),
 		runId: text("run_id"),
-		sourceKind: text("source_kind").notNull(),
+		sourceKind: text("source_kind", {
+			enum: ["direct_read", "approved_write"],
+		}).notNull(),
 		sourceId: text("source_id").notNull(),
 		objectKey: text("object_key").notNull(),
 		sha256: text("sha256").notNull(),
@@ -5676,7 +5678,9 @@ export const kernelToolResults = pgTable(
 		createdAt: text("created_at").notNull(),
 		expiresAt: text("expires_at").notNull(),
 		evictedAt: text("evicted_at"),
-		evictionReason: text("eviction_reason"),
+		evictionReason: text("eviction_reason", {
+			enum: ["expired", "count", "bytes", "conversation_deleted"],
+		}),
 	},
 	(t) => [
 		uniqueIndex("uniq_kernel_tool_results_object_key").on(t.objectKey),

@@ -1,12 +1,12 @@
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { kernelConversations } from "../schema/kernel-conversations";
 import {
-	kernelToolResults,
-	type KernelToolResult,
-	type NewKernelToolResult,
-} from "../schema/kernel-tool-results";
+	kernelConversations as conversations,
+	kernelToolResults as table,
+} from "../schema-pg/core";
+
+type KernelToolResult = typeof table.$inferSelect;
+type NewKernelToolResult = typeof table.$inferInsert;
 
 const KERNEL_TOOL_RESULT_MAX_COUNT = 20;
 const KERNEL_TOOL_RESULT_MAX_CONVERSATION_BYTES = 2 * 1024 * 1024;
@@ -25,7 +25,6 @@ function rankedRetentionRows(
 		now: string;
 	},
 ) {
-	const table = coreTable(db, kernelToolResults);
 	// Expired rows are evicted independently of the count and byte budgets.
 	const retentionOrder = sql`
 		PARTITION BY ${lte(table.expiresAt, input.now)}
@@ -53,7 +52,7 @@ function rankedRetentionRows(
 		.as("ranked");
 }
 
-/** One D1 transaction: the insert must succeed before retention can commit. */
+/** The insert and retention updates commit together. */
 export async function insertKernelToolResultWithRetention(
 	db: DbQueryClient,
 	input: NewKernelToolResult & { now: string },
@@ -62,8 +61,6 @@ export async function insertKernelToolResultWithRetention(
 	evicted: EvictedKernelToolResult[];
 }> {
 	const { now, ...row } = input;
-	const table = coreTable(db, kernelToolResults);
-	const conversations = coreTable(db, kernelConversations);
 	const insert = db
 		.insert(table)
 		.select(
@@ -83,7 +80,7 @@ export async function insertKernelToolResultWithRetention(
 					sourceId: sql<string>`${row.sourceId}`.as("source_id"),
 					objectKey: sql<string>`${row.objectKey}`.as("object_key"),
 					sha256: sql<string>`${row.sha256}`.as("sha256"),
-					byteSize: sql<number>`${row.byteSize}`.as("byte_size"),
+					byteSize: sql<number>`${row.byteSize}::bigint`.as("byte_size"),
 					contentType: sql<string>`${row.contentType ?? "application/json"}`.as(
 						"content_type",
 					),
@@ -149,7 +146,6 @@ export async function getKernelToolResultById(
 	db: DbQueryClient,
 	input: { organizationId: string; conversationId: string; id: string },
 ): Promise<KernelToolResult | null> {
-	const table = coreTable(db, kernelToolResults);
 	const [row] = await db
 		.select()
 		.from(table)
@@ -174,7 +170,6 @@ export async function getReadableKernelToolResultBySource(
 		now: string;
 	},
 ): Promise<KernelToolResult | null> {
-	const table = coreTable(db, kernelToolResults);
 	const [row] = await db
 		.select()
 		.from(table)
@@ -202,7 +197,6 @@ export async function getReadableKernelToolResult(
 		now: string;
 	},
 ): Promise<KernelToolResult | null> {
-	const table = coreTable(db, kernelToolResults);
 	const [row] = await db
 		.select()
 		.from(table)
@@ -228,7 +222,6 @@ export function buildEvictConversationToolResultsStatement(
 		evictedAt: string;
 	},
 ) {
-	const table = coreTable(db, kernelToolResults);
 	return db
 		.update(table)
 		.set({ evictedAt: input.evictedAt, evictionReason: "conversation_deleted" })
@@ -254,7 +247,6 @@ export async function listKernelToolResultsForCleanup(
 	db: DbQueryClient,
 	input: { now: string; limit: number },
 ): Promise<EvictedKernelToolResult[]> {
-	const table = coreTable(db, kernelToolResults);
 	const expire = db
 		.update(table)
 		.set({ evictedAt: input.now, evictionReason: "expired" })
@@ -289,7 +281,6 @@ export async function deleteEvictedKernelToolResult(
 	db: DbQueryClient,
 	input: { id: string; objectKey: string; evictedAt: string },
 ): Promise<boolean> {
-	const table = coreTable(db, kernelToolResults);
 	const rows = await db
 		.delete(table)
 		.where(
