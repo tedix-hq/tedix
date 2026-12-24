@@ -1,4 +1,3 @@
-import { coreTable } from "../core-store/client";
 import {
 	afterEach,
 	beforeEach,
@@ -13,8 +12,7 @@ import {
 	createPostgresSessionStore,
 } from "../test/test-postgres";
 import type { DbClient } from "../client";
-import { appSecrets } from "../schema/app-secrets";
-import { organizationSecrets } from "../schema/organization-secrets";
+import { appSecrets, organizationSecrets } from "../schema-pg/core";
 import { setBinding } from "./app-adapter-secret-bindings/mutations";
 import {
 	getBindingsBatch,
@@ -173,7 +171,7 @@ describe("adapter secret binding upserts", () => {
 	});
 
 	it("reads scoped metadata without selecting encrypted or decrypted values", async () => {
-		await db.insert(coreTable(db, appSecrets)).values({
+		await db.insert(appSecrets).values({
 			id: "shared-secret-id",
 			appId: "app-a",
 			name: "App token",
@@ -182,7 +180,7 @@ describe("adapter secret binding upserts", () => {
 			createdAt: CREATED_AT,
 			updatedAt: CREATED_AT,
 		});
-		await db.insert(coreTable(db, organizationSecrets)).values({
+		await db.insert(organizationSecrets).values({
 			id: "shared-secret-id",
 			organizationId: "org-a",
 			name: "Organization token",

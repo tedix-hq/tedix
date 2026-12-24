@@ -302,7 +302,9 @@ export const appAdapterSecretBindings = pgTable(
 		appId: text("app_id").notNull(),
 		configPath: text("config_path").notNull(),
 		secretId: text("secret_id").notNull(),
-		secretScope: text("secret_scope").notNull(),
+		secretScope: text("secret_scope", {
+			enum: ["app", "organization"],
+		}).notNull(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(

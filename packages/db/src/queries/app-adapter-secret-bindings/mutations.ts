@@ -1,13 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import {
-	type AppAdapterSecretBinding,
-	appAdapterSecretBindings as schemaAppAdapterSecretBindings,
-	type SecretScope,
-} from "../../schema/app-adapter-secret-bindings";
-import { apps as schemaApps } from "../../schema/apps";
+	appAdapterSecretBindings as bindings,
+	apps,
+} from "../../schema-pg/core";
+import type { SecretScope } from "../../schema/app-adapter-secret-bindings";
 import { adapterOwnsBinding } from "./reads";
+
+type AppAdapterSecretBinding = typeof bindings.$inferSelect;
 
 /** Create a binding or update the secret reference for an existing config path. */
 export async function setBinding(
@@ -18,14 +18,10 @@ export async function setBinding(
 	secretId: string,
 	secretScope: SecretScope,
 ): Promise<AppAdapterSecretBinding> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
 	const now = new Date().toISOString();
 
 	const [binding] = await db
-		.insert(appAdapterSecretBindings)
+		.insert(bindings)
 		.values({
 			id: crypto.randomUUID(),
 			adapterId,
@@ -37,11 +33,8 @@ export async function setBinding(
 			updatedAt: now,
 		})
 		.onConflictDoUpdate({
-			target: [
-				appAdapterSecretBindings.adapterId,
-				appAdapterSecretBindings.configPath,
-			],
-			setWhere: eq(appAdapterSecretBindings.appId, appId),
+			target: [bindings.adapterId, bindings.configPath],
+			setWhere: eq(bindings.appId, appId),
 			set: { secretId, secretScope, updatedAt: now },
 		})
 		.returning();
@@ -60,7 +53,6 @@ export async function deleteBinding(
 		| { configPath: string }
 	),
 ) {
-	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
 	const [deleted] = await db
 		.delete(bindings)
 		.where(
@@ -90,8 +82,6 @@ export async function listAdaptersUsingSecret(
 		| { secretScope: "organization" }
 	),
 ): Promise<string[]> {
-	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
-	const apps = coreTable(db, schemaApps);
 	const results = await db
 		.selectDistinct({ adapterId: bindings.adapterId })
 		.from(bindings)

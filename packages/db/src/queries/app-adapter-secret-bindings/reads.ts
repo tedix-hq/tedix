@@ -1,25 +1,22 @@
 import { and, eq, exists, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
 import {
-	type AppAdapterSecretBinding,
-	appAdapterSecretBindings as schemaAppAdapterSecretBindings,
-	type SafeBindingMetadata,
-} from "../../schema/app-adapter-secret-bindings";
-import { appAdapters as schemaAppAdapters } from "../../schema/adapters";
-import { apps as schemaApps } from "../../schema/apps";
-import { appSecrets as schemaAppSecrets } from "../../schema/app-secrets";
-import { organizationSecrets as schemaOrganizationSecrets } from "../../schema/organization-secrets";
+	appAdapterSecretBindings as bindings,
+	appAdapters as adapters,
+	apps,
+	appSecrets,
+	organizationSecrets,
+} from "../../schema-pg/core";
+import type { SafeBindingMetadata } from "../../schema/app-adapter-secret-bindings";
+
+type AppAdapterSecretBinding = typeof bindings.$inferSelect;
 
 /** Resolve secret labels inside the authorized app and its organization. */
 export async function listBindingsForApp(
 	db: DbClient,
 	params: { appId: string; organizationId: string; adapterId?: string },
 ): Promise<SafeBindingMetadata[]> {
-	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
-	const appSecrets = coreTable(db, schemaAppSecrets);
-	const orgSecrets = coreTable(db, schemaOrganizationSecrets);
 	// Look up only the selected owner by primary key. The same id may exist in both tables.
 	const metadata = (field: "name" | "hint") => {
 		const app = db
@@ -32,12 +29,12 @@ export async function listBindingsForApp(
 				),
 			);
 		const org = db
-			.select({ value: orgSecrets[field] })
-			.from(orgSecrets)
+			.select({ value: organizationSecrets[field] })
+			.from(organizationSecrets)
 			.where(
 				and(
-					eq(orgSecrets.id, bindings.secretId),
-					eq(orgSecrets.organizationId, params.organizationId),
+					eq(organizationSecrets.id, bindings.secretId),
+					eq(organizationSecrets.organizationId, params.organizationId),
 				),
 			);
 		return sql<string | null>`CASE ${bindings.secretScope}
@@ -68,26 +65,20 @@ export async function getBindingsBatch(
 	appId: string,
 	adapterIds: string[],
 ): Promise<Map<string, AppAdapterSecretBinding[]>> {
-	const appAdapterSecretBindings = coreTable(
-		db,
-		schemaAppAdapterSecretBindings,
-	);
 	if (adapterIds.length === 0) return new Map();
 
 	// Group by adapter ID
 	const map = new Map<string, AppAdapterSecretBinding[]>();
-	const bindings = await db
+	const rows = await db
 		.select()
-		.from(appAdapterSecretBindings)
+		.from(bindings)
 		.where(
 			and(
-				eq(appAdapterSecretBindings.appId, appId),
-				anyIds(db, appAdapterSecretBindings.adapterId, [
-					...new Set(adapterIds),
-				]),
+				eq(bindings.appId, appId),
+				sql`${bindings.adapterId} = ANY(${pgTextArray(adapterIds)}::text[])`,
 			),
 		);
-	for (const binding of bindings) {
+	for (const binding of rows) {
 		const existing = map.get(binding.adapterId) || [];
 		existing.push(binding);
 		map.set(binding.adapterId, existing);
@@ -102,8 +93,6 @@ export async function getBindingScope(
 	organizationId: string,
 	bindingId: string,
 ) {
-	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
-	const apps = coreTable(db, schemaApps);
 	const [scope] = await db
 		.select({ appId: bindings.appId, adapterId: bindings.adapterId })
 		.from(bindings)
@@ -121,8 +110,6 @@ export async function getBindingScope(
 
 /** Check that the adapter and its binding belong to the same app. */
 export function adapterOwnsBinding(db: DbClient) {
-	const bindings = coreTable(db, schemaAppAdapterSecretBindings);
-	const adapters = coreTable(db, schemaAppAdapters);
 	return exists(
 		db
 			.select({ id: adapters.id })
@@ -157,7 +144,6 @@ export async function fetchAppSecretsForHydration(
 	appId: string,
 	secretIds: string[],
 ): Promise<EncryptedSecretRecord[]> {
-	const appSecrets = coreTable(db, schemaAppSecrets);
 	if (secretIds.length === 0) return [];
 
 	return db
@@ -166,7 +152,7 @@ export async function fetchAppSecretsForHydration(
 		.where(
 			and(
 				eq(appSecrets.appId, appId),
-				anyIds(db, appSecrets.id, [...new Set(secretIds)]),
+				sql`${appSecrets.id} = ANY(${pgTextArray(secretIds)}::text[])`,
 			),
 		);
 }
@@ -184,7 +170,6 @@ export async function fetchOrgSecretsForHydration(
 	orgId: string,
 	secretIds: string[],
 ): Promise<EncryptedSecretRecord[]> {
-	const organizationSecrets = coreTable(db, schemaOrganizationSecrets);
 	if (secretIds.length === 0) return [];
 
 	return db
@@ -196,7 +181,7 @@ export async function fetchOrgSecretsForHydration(
 		.where(
 			and(
 				eq(organizationSecrets.organizationId, orgId),
-				anyIds(db, organizationSecrets.id, [...new Set(secretIds)]),
+				sql`${organizationSecrets.id} = ANY(${pgTextArray(secretIds)}::text[])`,
 			),
 		);
 }

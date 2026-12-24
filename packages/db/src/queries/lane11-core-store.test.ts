@@ -242,7 +242,7 @@ for (const store of stores) {
 			).toBeNull();
 		});
 
-		it("hydrates large secret sets without exposing another tenant's values", async () => {
+		postgresIt("hydrates only the owner's secrets", async () => {
 			const adapterId = "secret-adapter";
 			const appId = "secret-app";
 			await db
