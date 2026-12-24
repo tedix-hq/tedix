@@ -591,6 +591,7 @@ describe("attempt outcome records", () => {
 				usage: { input: 100, output: 20, cached: 10 },
 				costBasis: "metered_rate",
 				estimatedCostUsd: 0.5,
+				pricingVersion: 2,
 				costTypeSegments: { cacheRead: 0.05, cacheWrite: 0.3 },
 			},
 		};
@@ -714,6 +715,7 @@ describe("attempt outcome records", () => {
 			orgId: "org",
 			costBasis: "metered_rate",
 			estimatedCostUsd: 0.25,
+			pricingVersion: 2,
 			rateVersionIds: [],
 			costTypeSegments: null,
 		});
@@ -752,7 +754,7 @@ describe("attempt outcome records", () => {
 	it("uses outcome-only usage and plan readings while leaving missing receipts unresolved", async () => {
 		const { db, engine, seedWork } = await postgresFixture();
 		const { at, iso } = clock();
-		for (const id of ["plan", "missing", "metered"]) {
+		for (const id of ["plan", "missing", "metered", "historical"]) {
 			await seedWork(id);
 			await run(db, id, {
 				startedAt: iso(0),
@@ -788,7 +790,19 @@ describe("attempt outcome records", () => {
 				},
 			],
 		);
+		await engine.query(
+			`UPDATE work_attempt_outcomes SET tool = 't3', estimated_cost_usd = 22,
+				tokens_in = 500000, metadata = metadata || $1::jsonb WHERE work_item_id = 'historical'`,
+			[{ costBasis: "metered_rate", rateVersionIds: ["absent"] }],
+		);
 		const report = await usage(db, { from: iso(0), to: iso(10) });
+		expect(report.groups).toContainEqual(
+			expect.objectContaining({
+				input: 500000,
+				costUsd: null,
+				unpricedReason: "missing_request_usage",
+			}),
+		);
 		expect(report.groups).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
@@ -813,7 +827,7 @@ describe("attempt outcome records", () => {
 			]),
 		);
 		expect(report.projects).toMatchObject([
-			{ runs: 3, unpricedRuns: 2, costUsd: expect.closeTo(1.4) },
+			{ runs: 4, unpricedRuns: 3, costUsd: expect.closeTo(1.4) },
 		]);
 	});
 

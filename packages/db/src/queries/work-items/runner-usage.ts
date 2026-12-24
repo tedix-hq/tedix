@@ -29,6 +29,7 @@ import {
 import type { DbQueryClient } from "../../query-client";
 import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "../billing/provider-key-spend";
 import { allocateSubscriptionCosts } from "./subscription-costs";
+import { checkedOutcomeCost } from "./observed-cost";
 
 type RunnerUsageInput = {
 	orgId: string;
@@ -48,7 +49,7 @@ const unpricedPageSize = 50;
 /** The report's usage group, unpriced run, plan run and project statements. */
 export function buildRunnerUsageQueries(
 	db: DbQueryClient,
-	input: Omit<RunnerUsageInput, "groupsDeadline" | "attemptPricing">,
+	input: Omit<RunnerUsageInput, "attemptPricing">,
 ) {
 	const attempts = workAttempts;
 	const items = workItems;
@@ -292,7 +293,13 @@ export function buildRunnerUsageQueries(
 	const useRelay = sql`${report.executorType} = 'external_agent' AND ${report.receiptAttemptId} IS NOT NULL`;
 	const reportedCached = sql`CASE WHEN ${useRelay} THEN ${report.receiptCached}
 		ELSE coalesce(${cachedTokens}, ${report.receiptCached}) END`;
-	const runnerCost = sql`CASE WHEN NOT (${useRelay}) THEN ${runnerEstimate} END`;
+	// Spend enforcement keeps the original charge until a replacement receipt
+	// exists. Analytics must not present an unverified tier as measured spend.
+	const estimate =
+		input.groupsDeadline === undefined
+			? checkedOutcomeCost(runnerEstimate)
+			: runnerEstimate;
+	const runnerCost = sql`CASE WHEN NOT (${useRelay}) THEN ${estimate} END`;
 	// Recovery replaces the entire split. Never borrow components from a prior estimate.
 	const segments = sql`(CASE WHEN jsonb_typeof(${outcomes.metadata}->'recoveredRunnerMetrics') = 'object'
 		THEN ${outcomes.metadata} #> '{recoveredRunnerMetrics,costTypeSegments}'
@@ -318,6 +325,7 @@ export function buildRunnerUsageQueries(
 		: undefined;
 	const missingCostReason = sql<string>`CASE
 		WHEN ${report.receiptAttemptId} IS NOT NULL THEN 'provider_receipt_unpriced'
+		WHEN ${runnerEstimate} IS NOT NULL THEN 'missing_request_usage'
 		WHEN ${nativeRun} THEN 'missing_provider_receipt'
 		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL AND ${report.outcome} = 'expired' THEN 'expired_without_usage'
 		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL THEN 'missing_usage'

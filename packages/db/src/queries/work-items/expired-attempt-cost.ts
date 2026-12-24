@@ -63,6 +63,7 @@ export async function recordExpiredAttemptCost(
 			pricingVersion: params.pricingVersion ?? null,
 			rateVersionIds: params.rateVersionIds,
 			costTypeSegments: params.costTypeSegments,
+			expiryEstimate: true,
 		},
 		outcomes.metadata,
 	)}::jsonb`;

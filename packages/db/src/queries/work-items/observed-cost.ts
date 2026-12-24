@@ -35,7 +35,10 @@ export function checkedOutcomeCost(amount: SQL) {
 // its estimate. That earlier spend is independent of the later rate choice.
 function withExpirySpend(cost: SQL) {
 	return sql`CASE WHEN ${outcomes.outcome} = 'expired'
-		AND ${outcomes.metadata} -> 'costTypeSegments' IS NOT NULL
+		AND (${outcomes.metadata} -> 'expiryEstimate' = 'true'::jsonb
+			OR (${outcomes.metadata} -> 'costTypeSegments' IS NOT NULL
+				AND ${outcomes.metadata} -> 'harness' IS NULL
+				AND ${outcomes.metadata} -> 'pricingVersion' IS NULL))
 		AND ${outcomes.costMicros} IS NOT NULL AND ${recovered} IS NULL
 		AND ${costBasis} = 'metered_rate'
 		THEN ${outcomes.costMicros} ELSE ${cost} END`;
