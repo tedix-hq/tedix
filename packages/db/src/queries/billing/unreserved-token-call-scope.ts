@@ -29,11 +29,10 @@ import {
 	sql,
 	type SQL,
 } from "drizzle-orm";
-import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedi-usage";
+import {
+	providerExecutionAttempts as executions,
+	tediCallCosts as calls,
+} from "../../schema-pg/core";
 import { VERTEX_DIRECT_GATEWAY_ID } from "../tedi-usage";
 import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
 import {
@@ -130,12 +129,7 @@ export interface UnreservedTokenCallOrganization {
 	newestSnapshotAt: string | null;
 }
 
-export function unreservedCallScope(
-	db: DbQueryClient,
-	window: UnreservedTokenCallWindow,
-) {
-	const calls = coreTable(db, schemaTediCallCosts);
-	const executions = coreTable(db, schemaProviderExecutionAttempts);
+export function unreservedCallScope(window: UnreservedTokenCallWindow) {
 	const declaredByPath = sql`(${calls.executionId} IS NULL AND (${calls.gatewayId} IN (${literalList(
 		[
 			...ORGANIZATION_KEY_GATEWAY_IDS,
@@ -165,9 +159,5 @@ export function unreservedCallScope(
 			? lt(calls.createdAt, window.untilExclusive)
 			: undefined,
 	)!;
-	const from =
-		coreStore(db) === "d1"
-			? sql`${calls} INDEXED BY idx_call_costs_created_id`
-			: calls;
-	return { calls, executions, admission, declaredFree, where, from };
+	return { calls, executions, admission, declaredFree, where };
 }

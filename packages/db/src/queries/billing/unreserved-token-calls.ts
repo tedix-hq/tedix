@@ -31,10 +31,8 @@ export async function readUnreservedTokenCallTotals(
 	newestSnapshotAt: string | null;
 	newestUndeclaredSnapshotAt: string | null;
 }> {
-	const { calls, executions, declaredFree, where, from } = unreservedCallScope(
-		db,
-		window,
-	);
+	const { calls, executions, declaredFree, where } =
+		unreservedCallScope(window);
 	const [row] = await db
 		.select({
 			calls: count(calls.id).as("calls"),
@@ -50,7 +48,7 @@ export async function readUnreservedTokenCallTotals(
 				"newest_undeclared_snapshot_at",
 			),
 		})
-		.from(from)
+		.from(calls)
 		.leftJoin(executions, eq(executions.id, calls.executionId))
 		.where(where);
 	const total = Number(row?.calls ?? 0);
@@ -75,16 +73,12 @@ export async function listUnreservedTokenCallGroups(
 	window: UnreservedTokenCallWindow,
 	options: { limit: number },
 ): Promise<{ groups: UnreservedTokenCallGroup[]; totalGroups: number }> {
-	const { calls, executions, admission, where, from } = unreservedCallScope(
-		db,
-		window,
-	);
+	const { calls, executions, admission, where } = unreservedCallScope(window);
 	const rows = await db
 		.select({
-			// Wrapped: the D1 index hint hides the table from column selection.
-			source: sql<string>`${calls.source}`.as("source"),
-			sessionType: sql<string>`${calls.sessionType}`.as("session_type"),
-			provider: sql<string | null>`${calls.provider}`.as("provider"),
+			source: calls.source,
+			sessionType: calls.sessionType,
+			provider: calls.provider,
 			admission: admission.as("admission"),
 			calls: count(calls.id).as("calls"),
 			organizations: countDistinct(calls.orgId).as("organizations"),
@@ -96,7 +90,7 @@ export async function listUnreservedTokenCallGroups(
 				.mapWith(Number)
 				.as("total_groups"),
 		})
-		.from(from)
+		.from(calls)
 		.leftJoin(executions, eq(executions.id, calls.executionId))
 		.where(where)
 		.groupBy(calls.source, calls.sessionType, calls.provider, admission)
@@ -133,10 +127,8 @@ export async function listUnreservedTokenCallOrganizations(
 	organizations: UnreservedTokenCallOrganization[];
 	totalOrganizations: number;
 }> {
-	const { calls, executions, declaredFree, where, from } = unreservedCallScope(
-		db,
-		window,
-	);
+	const { calls, executions, declaredFree, where } =
+		unreservedCallScope(window);
 	const free = sql<number>`SUM(CASE WHEN ${declaredFree} THEN 1 ELSE 0 END)`;
 	const undeclared = sql<number>`SUM(CASE WHEN ${declaredFree} THEN 0 ELSE 1 END)`;
 	const rows = await db
@@ -149,7 +141,7 @@ export async function listUnreservedTokenCallOrganizations(
 				.mapWith(Number)
 				.as("total_organizations"),
 		})
-		.from(from)
+		.from(calls)
 		.leftJoin(executions, eq(executions.id, calls.executionId))
 		.where(where)
 		.groupBy(calls.orgId)

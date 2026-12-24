@@ -1,9 +1,10 @@
+import {
+	organizations,
+	providerExecutionAttempts,
+	tediCallCosts,
+} from "../../schema-pg/core";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { providerExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedi-usage";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	listUnreservedTokenCallGroups,
@@ -21,7 +22,7 @@ describe("unreserved token calls", () => {
 		db = fixture.db;
 		close = fixture.close;
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org", name: "Org", slug: "org" });
 		const identity = {
 			provider: "azure-openai" as const,
@@ -34,7 +35,7 @@ describe("unreserved token calls", () => {
 			providerOrigin: "https://resource.openai.azure.com",
 			deployment: "custom",
 		};
-		await db.insert(coreTable(db, providerExecutionAttempts)).values({
+		await db.insert(providerExecutionAttempts).values({
 			...identity,
 			id: "own-key-execution",
 			organizationId: "org",
@@ -55,7 +56,7 @@ describe("unreserved token calls", () => {
 			snapshotAt: "2026-12-01T00:00:00.000Z",
 			createdAt: "2026-12-01 00:00:01",
 		};
-		await db.insert(coreTable(db, tediCallCosts)).values([
+		await db.insert(tediCallCosts).values([
 			{
 				...call,
 				id: "own-key",
@@ -64,7 +65,7 @@ describe("unreserved token calls", () => {
 			},
 			{ ...call, id: "leak", gatewayLogId: "log-leak" },
 		]);
-		await db.insert(coreTable(db, tediCallCosts)).values([
+		await db.insert(tediCallCosts).values([
 			{
 				...call,
 				id: "own-key-runner",
