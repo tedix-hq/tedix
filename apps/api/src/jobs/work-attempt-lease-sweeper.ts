@@ -5,7 +5,7 @@ import { reconcileWorkInteractionConditions } from "@tedix/db/queries/work-items
 import { sweepObsoleteWorkInteractions } from "@tedix/db/queries/work-items/interaction-expiry";
 import { flushWorkInteractionDigests } from "@tedix/db/queries/work-items/interaction-digests";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
-import { notifyStoppedLanes } from "@tedix/db/queries/work-items/lane-lifecycle";
+import { notifyStoppedLanes } from "@tedix/db/queries/work-items/lane-stop-notices";
 import { recoverStuckLaneWork } from "@tedix/db/queries/work-items/lane-recovery";
 import { runHourlyProductionVerification } from "@tedix/db/queries/work-items/production-verification-sweep";
 import { settleLapsedChecksInAllOrgs } from "@tedix/db/queries/work-items/lapsed-check-settlement";

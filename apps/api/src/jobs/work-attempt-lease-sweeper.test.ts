@@ -25,7 +25,7 @@ vi.mock("@tedix/db/queries/work-items/interaction-expiry", () => ({
 		.fn()
 		.mockResolvedValue({ expired: 1, candidates: 2, writes: 1, dryRun: 0 }),
 }));
-vi.mock("@tedix/db/queries/work-items/lane-lifecycle", () => ({
+vi.mock("@tedix/db/queries/work-items/lane-stop-notices", () => ({
 	notifyStoppedLanes: vi.fn().mockResolvedValue(3),
 }));
 vi.mock("@tedix/db/queries/work-items/lane-recovery", () => ({

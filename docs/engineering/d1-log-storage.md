@@ -80,7 +80,8 @@ complete safe subset:
   from `work.created`, and `mcp-governance.ts` joins authorization receipts
   and revocations in the same database. These rows must remain in main.
 - `work-items/lane-attempt-grants.ts`, `work-items/lane-failure-decisions.ts`,
-  `work-items/lane-verdict-hold-grants.ts`, `work-items/lane-lifecycle.ts`,
+  `work-items/lane-verdict-hold-grants.ts`, `work-items/lane-state.ts`,
+  `work-items/lane-stop-notices.ts`,
   `support.ts` and `personal-agent-outbound.ts` use event existence to guard
   actions. Moving a guard receipt can make an old action eligible again or
   hide an existing grant. The stopped-lane notifier also has a whole-ledger

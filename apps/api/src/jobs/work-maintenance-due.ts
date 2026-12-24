@@ -34,7 +34,7 @@ export async function dispatchMaintenanceDue(
 			switch (kind) {
 				case "lane-stale": {
 					const { recordStaleLanes } =
-						await import("@tedix/db/queries/work-items/lane-lifecycle");
+						await import("@tedix/db/queries/work-items/lane-state");
 					result = { lanesStale: await recordStaleLanes(db, now, scope) };
 					break;
 				}

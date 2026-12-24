@@ -9,7 +9,7 @@ const calls = vi.hoisted(() => ({
 	repository: vi.fn().mockResolvedValue({ settled: 1 }),
 }));
 vi.mock("@tedix/db/core-store/scope", () => ({ coreQueryDb: () => "db" }));
-vi.mock("@tedix/db/queries/work-items/lane-lifecycle", () => ({
+vi.mock("@tedix/db/queries/work-items/lane-state", () => ({
 	recordStaleLanes: calls.lane,
 }));
 vi.mock("@tedix/db/queries/work-items/outbound", () => ({

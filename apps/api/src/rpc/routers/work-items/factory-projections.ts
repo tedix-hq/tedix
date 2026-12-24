@@ -28,7 +28,7 @@ import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/re
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
 import { authOs } from "./work-authorization";
-import { readLaneStates } from "@tedix/db/queries/work-items/lane-lifecycle";
+import { readLaneStates } from "@tedix/db/queries/work-items/lane-state";
 
 const DAY_MS = 86_400_000;
 

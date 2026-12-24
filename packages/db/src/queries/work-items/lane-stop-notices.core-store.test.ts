@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { notifyStoppedLanes } from "./lane-lifecycle";
+import { notifyStoppedLanes } from "./lane-stop-notices";
 
 const ORG = "org-example";
 const OTHER_ORG = "org-other";

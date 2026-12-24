@@ -9,11 +9,8 @@ import { workItems } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-interactions";
 import { externalAgentPrincipals } from "../../schema/external-agent-identity";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
-import {
-	notifyStoppedLanes,
-	readLaneStates,
-	recordStaleLanes,
-} from "./lane-lifecycle";
+import { readLaneStates, recordStaleLanes } from "./lane-state";
+import { notifyStoppedLanes } from "./lane-stop-notices";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";

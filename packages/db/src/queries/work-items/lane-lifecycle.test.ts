@@ -5,11 +5,8 @@ import type { DbQueryClient } from "../../query-client";
 import { workAttempts } from "../../schema/work-attempts";
 import { workItems } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-interactions";
-import {
-	recordStaleLanes,
-	notifyStoppedLanes,
-	readLaneStates,
-} from "./lane-lifecycle";
+import { readLaneStates, recordStaleLanes } from "./lane-state";
+import { notifyStoppedLanes } from "./lane-stop-notices";
 import { agentSessionRequests } from "../../schema/agent-session-requests";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
