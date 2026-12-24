@@ -171,4 +171,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261223103022_catalog_health_uptime_index",
 	"20261223143357_work_due_writer_triggers",
 	"20261223224042_provider_execution_member",
+	"20261224140103_memory_entity_recall_pool_index",
 ];

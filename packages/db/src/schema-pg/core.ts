@@ -16760,6 +16760,14 @@ export const memoryEntities = pgTable(
 		})
 			.onDelete("restrict")
 			.onUpdate("no action"),
+		// Covers lexical recall's entity pool, which reads up to 512 names in id
+		// order: one heap page per name otherwise, as ids are random.
+		index("idx_memory_entities_recall_pool").on(
+			t.organizationId,
+			t.id,
+			t.status,
+			t.displayName,
+		),
 		index("idx_memory_entities_recall_name_gin").using(
 			"gin",
 			sql`to_tsvector('simple'::regconfig, display_name)`,

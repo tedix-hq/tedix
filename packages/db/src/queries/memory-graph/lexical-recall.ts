@@ -61,6 +61,10 @@ export async function lexicalRecall(
 		// toward the read limit but contribute no vector. Partial names
 		// outside the pool can be missed; the graph arm seeks exact names
 		// independently of this pool.
+		// idx_memory_entities_recall_pool holds every column read here. Without
+		// it each of the 512 names was its own heap page, and on a cold cache
+		// that alone could spend the arm budget (57014 on 24 Dec 2026). A new
+		// column in this pool must join the index.
 		const entity = memoryEntities;
 		const organizationId = scope.organizationId;
 		const entityPool = db

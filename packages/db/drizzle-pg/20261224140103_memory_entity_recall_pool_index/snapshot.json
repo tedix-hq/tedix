@@ -1,0 +1,78 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "5a45c2dd-c67a-4d14-aad7-6f49e0cc6a7c",
+	"prevIds": ["bd48463e-e7e8-4845-b26f-8b64b460fdea"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_entities",
+				"idx_memory_entities_recall_pool"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_entities_recall_pool",
+				"n|idx|public.idx_memory_entities_recall_pool",
+				"e|idx|public.idx_memory_entities_recall_pool",
+				"n|rel|public.idx_memory_entities_recall_pool"
+			],
+			"reads": [
+				"n|tbl|public.memory_entities",
+				"n|sch|public",
+				"n|col|public.memory_entities.organization_id",
+				"n|col|public.memory_entities.id",
+				"n|col|public.memory_entities.status",
+				"n|col|public.memory_entities.display_name"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_entities",
+				"name": "idx_memory_entities_recall_pool",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "status",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "display_name",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "idx_memory_entities_recall_pool" ON "memory_entities" ("organization_id","id","status","display_name");
