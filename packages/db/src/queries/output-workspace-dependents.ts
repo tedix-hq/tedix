@@ -1,21 +1,16 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { organizations as d1Organizations } from "../schema/organizations";
-import { osCollaborationProposals as d1OsCollaborationProposals } from "../schema/os-collaboration-proposals";
-import { osGadgets as d1OsGadgets } from "../schema/os-gadgets";
 import {
-	osWorkspaces as d1OsWorkspaces,
-	osWorkspaceProjects as d1OsWorkspaceProjects,
-} from "../schema/os-workspaces";
-import {
-	osReviewBatches as d1OsReviewBatches,
-	osShareLinks as d1OsShareLinks,
-} from "../schema/os-shares";
-import { projects as d1Projects } from "../schema/projects";
-import { providerInstallations as d1ProviderInstallations } from "../schema/provider-installations";
-import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../schema/workspace-feed";
+	organizations,
+	osCollaborationProposals,
+	osGadgets,
+	osReviewBatches,
+	osShareLinks,
+	osWorkspaceProjects,
+	projects,
+	providerInstallations,
+	workspaceOutputIndex,
+} from "../schema-pg/core";
 import { countLabel } from "../utils/row-dependent-helpers";
 import { loadGadgetDependentCounts } from "./gadget-dependent-counts";
 import type { RowDependent } from "./row-dependents";
@@ -25,10 +20,6 @@ export async function listOutputDependents(
 	orgId: string,
 	outputId: string,
 ): Promise<RowDependent[]> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
-	const projects = coreTable(db, d1Projects);
-	const osReviewBatches = coreTable(db, d1OsReviewBatches);
 	const [shares, openProposals, factoryProjects, reviewBatches] =
 		await db.batch([
 			db
@@ -57,17 +48,16 @@ export async function listOutputDependents(
 				.select({
 					id: projects.id,
 					name: projects.name,
-					factoryName: jsonRead(db, projects.metadata, ["factory", "name"]),
+					factoryName: sql<
+						string | null
+					>`${projects.metadata} #>> '{factory,name}'`,
 				})
 				.from(projects)
 				.where(
 					and(
 						eq(projects.orgId, orgId),
 						eq(projects.status, "active"),
-						eq(
-							jsonRead(db, projects.metadata, ["factory", "output", "id"]),
-							outputId,
-						),
+						eq(sql`${projects.metadata} #>> '{factory,output,id}'`, outputId),
 					),
 				),
 			db
@@ -125,15 +115,6 @@ export async function listWorkspaceDependents(
 	orgId: string,
 	workspaceId: string,
 ): Promise<RowDependent[]> {
-	const providerInstallations = coreTable(db, d1ProviderInstallations);
-	const organizations = coreTable(db, d1Organizations);
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
-	const projects = coreTable(db, d1Projects);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
-	const osGadgets = coreTable(db, d1OsGadgets);
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	const [
 		installations,
 		linkedProjects,
@@ -231,7 +212,9 @@ export async function listWorkspaceDependents(
 			.select({
 				id: projects.id,
 				name: projects.name,
-				factoryName: jsonRead(db, projects.metadata, ["factory", "name"]),
+				factoryName: sql<
+					string | null
+				>`${projects.metadata} #>> '{factory,name}'`,
 			})
 			.from(projects)
 			.where(
@@ -239,7 +222,7 @@ export async function listWorkspaceDependents(
 					eq(projects.orgId, orgId),
 					eq(projects.status, "active"),
 					eq(
-						jsonRead(db, projects.metadata, ["factory", "workspaceId"]),
+						sql`${projects.metadata} #>> '{factory,workspaceId}'`,
 						workspaceId,
 					),
 				),
