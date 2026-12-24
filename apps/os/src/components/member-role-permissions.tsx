@@ -1,8 +1,8 @@
+import type { describeRolePermissions } from "@tedix/auth/rbac";
 import {
-	type describeRolePermissions,
 	PERMISSION_GROUPS,
 	type PermissionGroup,
-} from "@tedix/auth/rbac";
+} from "@tedix/auth/rbac-definitions";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,

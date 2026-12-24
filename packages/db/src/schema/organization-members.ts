@@ -59,7 +59,7 @@ export const organizationMembers = sqliteTable(
 			.default("member"),
 
 		// Custom permission overrides (JSON). Canonical RBAC vocabulary lives in
-		// `@tedix/auth/rbac` (`Permission`), mirrored on the wire by
+		// `@tedix/auth/rbac-definitions` (`Permission`), mirrored on the wire by
 		// `OrganizationPermission` in `@tedix/api-contract`. An override is a list
 		// of those permission grants layered on top of the member's role.
 		customPermissions: text("custom_permissions", {

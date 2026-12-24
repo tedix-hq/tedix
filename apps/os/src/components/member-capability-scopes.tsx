@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { browserMcpScopes } from "@tedix/auth/browser-mcp-scopes";
-import type { Permission } from "@tedix/auth/rbac";
+import type { Permission } from "@tedix/auth/rbac-definitions";
 import { LoadError } from "@/components/kumo/alert";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";

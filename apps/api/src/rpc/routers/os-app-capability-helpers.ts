@@ -59,7 +59,8 @@ export async function guestCapability(
 			}).allowed
 		)
 			throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
-		const { ROLE_PERMISSION_GRANTS } = await import("@tedix/auth/rbac");
+		const { ROLE_PERMISSION_GRANTS } =
+			await import("@tedix/auth/rbac-definitions");
 		const { readWorkspaceAppSkill } =
 			await import("../../services/os-app-skill-read");
 		const acting: BaseContext = {

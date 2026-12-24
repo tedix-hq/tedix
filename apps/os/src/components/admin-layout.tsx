@@ -1,6 +1,6 @@
 import { LoadError } from "@/components/kumo/alert";
 import { RestrictedNotice } from "@/components/restricted-notice";
-import type { Permission } from "@tedix/auth/rbac";
+import type { Permission } from "@tedix/auth/rbac-definitions";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useContext } from "react";

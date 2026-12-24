@@ -37,7 +37,7 @@ import {
 	BROWSER_MCP_POLICY_VERSION,
 	browserMcpScopes,
 } from "@tedix/auth/browser-mcp-scopes";
-import { ALL_PERMISSIONS } from "@tedix/auth/rbac";
+import { ALL_PERMISSIONS } from "@tedix/auth/rbac-definitions";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getActivePurposeCharter } from "@tedix/db/queries/organization-purpose/charter-revisions";
 import {

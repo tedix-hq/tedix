@@ -20,7 +20,10 @@ import {
 	appTriggerEnabled,
 	type AppRuntimeTrigger,
 } from "@tedix/api-contract/schemas/os-app-runtime";
-import { ROLE_PERMISSION_GRANTS, type Role } from "@tedix/auth/rbac";
+import {
+	ROLE_PERMISSION_GRANTS,
+	type Role,
+} from "@tedix/auth/rbac-definitions";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";

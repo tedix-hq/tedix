@@ -10,7 +10,7 @@
  */
 
 import type { McpGranularCapabilityScopeName } from "@tedix/api-contract/schemas/mcp-capability-scopes";
-import type { Permission } from "./rbac";
+import type { Permission } from "./rbac-definitions";
 
 export const BROWSER_MCP_POLICY_VERSION = 1;
 

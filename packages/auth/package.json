@@ -38,6 +38,7 @@
 		"./connection-providers": "./src/connection-providers.ts",
 		"./types": "./src/types.ts",
 		"./rbac": "./src/rbac.ts",
+		"./rbac-definitions": "./src/rbac-definitions.ts",
 		"./browser-mcp-scopes": "./src/browser-mcp-scopes.ts",
 		"./utils": "./src/utils.ts",
 		"./scope-sync": "./src/scope-sync.ts",

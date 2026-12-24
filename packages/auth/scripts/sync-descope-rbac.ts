@@ -3,7 +3,7 @@
 /**
  * Provision Descope roles + permissions from the canonical RBAC model.
  *
- * The single source of truth is `@tedix/auth/rbac` (`ALL_PERMISSIONS`,
+ * The single source of truth is `@tedix/auth/rbac-definitions` (`ALL_PERMISSIONS`,
  * `ROLE_PERMISSION_GRANTS`). Historically these were hand-maintained in the
  * Descope Console and only mirrored in code; this script inverts that so the
  * Console is provisioned FROM code.

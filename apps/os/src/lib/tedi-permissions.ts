@@ -1,4 +1,4 @@
-import type { Permission } from "@tedix/auth/rbac";
+import type { Permission } from "@tedix/auth/rbac-definitions";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 function useHasPermission(permission: Permission): boolean {

@@ -5,7 +5,7 @@ import {
 	ROLE_METADATA,
 	ROLE_PERMISSION_GRANTS,
 	TENANT_GRANTABLE_PERMISSIONS,
-} from "@tedix/auth/rbac";
+} from "@tedix/auth/rbac-definitions";
 import {
 	getMemberByIdForOrganization,
 	listMemberRepresentatives,

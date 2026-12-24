@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { planRoleSync } from "./descope-rbac-sync";
 import { readDescopeRbacSnapshot } from "./descope-rbac-sync-client";
-import { ROLE_PERMISSION_GRANTS } from "./rbac";
+import { ROLE_PERMISSION_GRANTS } from "./rbac-definitions";
 
 describe("planRoleSync", () => {
 	it("adds canonical grants without removing console grants", () => {

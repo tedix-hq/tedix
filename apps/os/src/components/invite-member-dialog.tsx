@@ -3,7 +3,7 @@ import type {
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
 import { useMutation } from "@tanstack/react-query";
-import { ROLE_METADATA } from "@tedix/auth/rbac";
+import { ROLE_METADATA } from "@tedix/auth/rbac-definitions";
 import {
 	useId,
 	useState,

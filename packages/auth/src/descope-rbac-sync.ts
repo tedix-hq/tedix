@@ -2,13 +2,14 @@
  * @tedix/auth - Descope RBAC Provisioning Sync
  *
  * Provisions Descope's project-level roles and permissions FROM CODE, so the
- * canonical RBAC model in `./rbac` (`ALL_PERMISSIONS`, `ROLE_PERMISSION_GRANTS`)
- * is the single source of truth instead of hand-maintained Console rows.
+ * canonical RBAC model in `./rbac-definitions` (`ALL_PERMISSIONS`,
+ * `ROLE_PERMISSION_GRANTS`) is the single source of truth instead of
+ * hand-maintained Console rows.
  *
  * The model here is a pure, dry-run-first read-modify-write:
  *
  *   1. Read the current Descope permissions + roles (`loadAll`).
- *   2. Diff against the desired state derived from `./rbac`.
+ *   2. Diff against the desired state derived from `./rbac-definitions`.
  *   3. Produce a PLAN of create/update operations.
  *   4. (Optionally) apply the plan.
  *
@@ -36,13 +37,13 @@ import type {
 	DescopeRbacSnapshot,
 	DescopeRoleSnapshot,
 } from "./descope-rbac-snapshot";
+import { findUnusableDescopePermissions } from "./rbac";
 import {
 	ALL_PERMISSIONS,
-	findUnusableDescopePermissions,
 	type Permission,
 	type Role,
 	ROLE_PERMISSION_GRANTS,
-} from "./rbac";
+} from "./rbac-definitions";
 
 // =============================================================================
 // PLAN TYPES
@@ -283,7 +284,7 @@ export function planIsEmpty(plan: DescopeRbacPlan): boolean {
 /** Human-readable, deterministic rendering of a plan for dry-run output. */
 export function formatDescopeRbacPlan(plan: DescopeRbacPlan): string {
 	if (planIsEmpty(plan)) {
-		return "Descope RBAC is in sync with @tedix/auth/rbac — no changes.";
+		return "Descope RBAC is in sync with @tedix/auth/rbac-definitions — no changes.";
 	}
 
 	const lines: string[] = [];

@@ -1,12 +1,12 @@
 import { OrganizationPermissionSchema } from "@tedix/api-contract/schemas/user-settings";
 import { describe, expect, it } from "vite-plus/test";
+import { hasPermission } from "./rbac";
 import {
 	ALL_PERMISSIONS,
 	ASSIGNABLE_ROLES,
-	hasPermission,
 	ROLE_METADATA,
 	ROLE_PERMISSION_GRANTS,
-} from "./rbac";
+} from "./rbac-definitions";
 import type { JWTPayload } from "./types";
 
 function makeJwtUser(

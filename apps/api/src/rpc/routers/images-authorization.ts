@@ -1,10 +1,7 @@
 import { implement } from "@orpc/server";
 import { imagesContract } from "@tedix/api-contract/contracts/images";
-import {
-	hasPermission,
-	type Permission,
-	roleImpliesPermission,
-} from "@tedix/auth/rbac";
+import { hasPermission, roleImpliesPermission } from "@tedix/auth/rbac";
+import type { Permission } from "@tedix/auth/rbac-definitions";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";

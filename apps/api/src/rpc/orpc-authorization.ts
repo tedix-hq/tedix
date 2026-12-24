@@ -1,9 +1,9 @@
 import {
 	hasPermission,
 	isTenantGrantablePermission,
-	type Permission,
 	roleImpliesPermission,
 } from "@tedix/auth/rbac";
+import type { Permission } from "@tedix/auth/rbac-definitions";
 import { getTenantRoles, isPlatformPrincipal } from "@tedix/auth/types";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import type { BaseContext } from "./context";

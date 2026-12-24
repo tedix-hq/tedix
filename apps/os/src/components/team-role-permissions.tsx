@@ -3,8 +3,9 @@
  *
  * Static roles and permissions reference content:
  *
- *  - `RolePermissionsMatrix` renders the CANONICAL model from `@tedix/auth/rbac`
- *    — the same `ROLE_PERMISSION_GRANTS` every API guard evaluates.
+ *  - `RolePermissionsMatrix` renders the CANONICAL model from
+ *    `@tedix/auth/rbac-definitions` — the same `ROLE_PERMISSION_GRANTS`
+ *    every API guard evaluates.
  *  - `CapabilityScopeReference` renders `CAPABILITY_SCOPE_METADATA` from
  *    `@tedix/mcp-shared`, which lives beside the `CAPABILITY_SCOPES` the MCP
  *    edge enforces, so the page cannot drift from the real model.
@@ -12,13 +13,13 @@
  */
 
 import type { MemberRole } from "@tedix/api-contract/schemas/organization";
+import { describeRolePermissions } from "@tedix/auth/rbac";
 import {
 	ASSIGNABLE_ROLES,
-	describeRolePermissions,
 	PERMISSION_GROUPS,
 	type PermissionGroup,
 	ROLE_METADATA,
-} from "@tedix/auth/rbac";
+} from "@tedix/auth/rbac-definitions";
 import {
 	CAPABILITY_SCOPE_METADATA,
 	CAPABILITY_SCOPES,

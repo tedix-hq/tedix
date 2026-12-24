@@ -268,7 +268,7 @@ bounced at login.
 
 Descope is the RBAC source of truth; `roles[]` and `permissions[]` arrive in the
 JWT and are enforced by `withPermission()` plus UI gating.
-`ROLE_PERMISSION_GRANTS` (`packages/auth/src/rbac.ts`) is the baseline that
+`ROLE_PERMISSION_GRANTS` (`packages/auth/src/rbac-definitions.ts`) is the baseline that
 `bun packages/auth/scripts/sync-descope-rbac.ts --apply` provisions and the fallback used when a token has no
 `permissions` claim; editing it grants nothing until synced. The sync only adds,
 so `controlPlane.getDescopeRbacDrift` reports only what Descope lacks. Tenant

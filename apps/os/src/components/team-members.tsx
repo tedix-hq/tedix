@@ -18,7 +18,7 @@ import type {
 	Member,
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
-import type { Permission } from "@tedix/auth/rbac";
+import type { Permission } from "@tedix/auth/rbac-definitions";
 import { ArrowsClockwise, UserPlus } from "@phosphor-icons/react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { InviteMemberDialog } from "@/components/invite-member-dialog";

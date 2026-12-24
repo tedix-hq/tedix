@@ -1,11 +1,11 @@
 import type { MemberRole } from "@tedix/api-contract/schemas/organization";
+import { describeRolePermissions } from "@tedix/auth/rbac";
 import {
-	describeRolePermissions,
 	PERMISSION_METADATA,
 	type Permission,
 	ROLE_METADATA,
 	TENANT_GRANTABLE_PERMISSIONS,
-} from "@tedix/auth/rbac";
+} from "@tedix/auth/rbac-definitions";
 import { useState } from "react";
 import { Alert } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";

@@ -340,10 +340,10 @@ export type OsUserPreferencesState = z.infer<
 /**
  * The closed set of tenant RBAC permissions the API's guards evaluate.
  *
- * Mirrors `Permission` in `@tedix/auth/rbac`, which this package cannot import
- * (the dependency runs the other way). `packages/auth/src/rbac.test.ts` asserts
- * the two sets are identical, so a permission added there without being added
- * here fails a test instead of silently disappearing from every projection.
+ * Mirrors `Permission` in `@tedix/auth/rbac-definitions`, which this package
+ * cannot import (the dependency runs the other way).
+ * `packages/auth/src/rbac.test.ts` asserts the two sets are identical, so a
+ * permission added there without being added here fails a test instead of silently disappearing from every projection.
  */
 export const OrganizationPermissionSchema = z.enum([
 	"apps:create",

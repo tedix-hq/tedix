@@ -198,7 +198,7 @@ export type EffectiveAppConfig = z.infer<typeof EffectiveAppConfigSchema>;
 
 /**
  * Divergence between the LIVE Descope role/permission state and the canonical
- * model in `@tedix/auth/rbac`.
+ * model in `@tedix/auth/rbac-definitions`.
  *
  * Descope mints the role and permission claims every API guard authorizes
  * against, and the provisioning sync that keeps the two aligned is run by hand.

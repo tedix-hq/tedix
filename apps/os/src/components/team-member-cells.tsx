@@ -2,7 +2,7 @@ import type {
 	Member,
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
-import { ASSIGNABLE_ROLES, ROLE_METADATA } from "@tedix/auth/rbac";
+import { ASSIGNABLE_ROLES, ROLE_METADATA } from "@tedix/auth/rbac-definitions";
 import { DotsThree, ShieldCheck, Trash } from "@phosphor-icons/react";
 import { useRef } from "react";
 import { EntityAvatar } from "@/shared/entity-avatar";
