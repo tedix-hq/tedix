@@ -17,6 +17,7 @@
  * the same table name, column keys and physical column names; `coreTable()`
  * swaps one for the other at runtime.
  */
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
 import {
 	pgSchema,
@@ -8569,7 +8570,7 @@ export const projects = pgTable(
 		ownerUserId: text("owner_user_id"),
 		objectiveId: text("objective_id"),
 		targetDate: text("target_date"),
-		metadata: jsonb("metadata").default({}),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>().default({}),
 		createdAt: text("created_at").notNull(),
 		updatedAt: text("updated_at"),
 		archivedAt: text("archived_at"),
@@ -9342,9 +9343,9 @@ export const siteReconciliationFindings = pgTable(
 		organizationId: text("organization_id").notNull(),
 		siteId: text("site_id").notNull(),
 		siteSlug: text("site_slug").notNull(),
-		siteType: text("site_type").notNull(),
+		siteType: text("site_type", { enum: ["cms", "docs"] }).notNull(),
 		code: text("code").notNull(),
-		severity: text("severity").notNull(),
+		severity: text("severity", { enum: ["warning", "error"] }).notNull(),
 		detail: text("detail").notNull(),
 		firstDetectedAt: text("first_detected_at").notNull(),
 		lastDetectedAt: text("last_detected_at").notNull(),
@@ -9391,7 +9392,7 @@ export const siteReconciliationRuns = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		source: text("source").notNull(),
+		source: text("source", { enum: ["manual", "scheduled"] }).notNull(),
 		startedAt: text("started_at").notNull(),
 		completedAt: text("completed_at").notNull(),
 		sitesChecked: bigint("sites_checked", { mode: "number" }).notNull(),

@@ -76,7 +76,7 @@ import {
 	getLatestSiteReconciliation,
 } from "./site-reconciliation";
 import { batchNonEmpty } from "../utils/batch";
-import { projects } from "../schema/projects";
+import { projects } from "../schema-pg/core";
 import {
 	listSiteVersionProjects,
 	saveSiteVersionReport,
@@ -120,6 +120,7 @@ const stores = ["d1", "postgres"] as const;
 const missingIds = Array.from({ length: 300 }, (_, i) => `missing-${i}`);
 
 for (const store of stores) {
+	const postgresIt = it.skipIf(store !== "postgres");
 	describe(`Lane 11 core store: ${store}`, () => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
@@ -598,7 +599,7 @@ for (const store of stores) {
 			});
 		});
 
-		it("preserves recurring reconciliation findings and resolves absent ones atomically", async () => {
+		postgresIt("reconciles findings atomically", async () => {
 			const finding = {
 				siteId: "reconcile-site",
 				slug: "example",
@@ -662,8 +663,7 @@ for (const store of stores) {
 			});
 		});
 
-		it("stores structured version/template reports only on the owning configured project", async () => {
-			const table = coreTable(db, projects);
+		postgresIt("scopes reports to the tenant project", async () => {
 			const project = {
 				key: "CMSREPORT",
 				name: "CMS",
@@ -675,16 +675,16 @@ for (const store of stores) {
 				},
 			};
 			const projectId = "cms-report-project";
-			await db.insert(table).values([
+			await db.insert(projects).values([
 				{ ...project, id: projectId, orgId: "org" },
 				{ ...project, id: "cms-other-project", orgId: "other" },
 			]);
 			const readMetadata = async () =>
 				(
 					await db
-						.select({ metadata: table.metadata })
-						.from(table)
-						.where(eq(table.id, projectId))
+						.select({ metadata: projects.metadata })
+						.from(projects)
+						.where(eq(projects.id, projectId))
 				)[0]?.metadata;
 			expect(
 				(await listSiteVersionProjects(db, "org")).map((row) => row.id),

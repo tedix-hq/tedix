@@ -1,13 +1,12 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds, jsonRead } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
 import { batchNonEmpty } from "../utils/batch";
-import { organizations as schemaOrganizations } from "../schema/organizations";
 import {
-	siteReconciliationFindings as schemaFindings,
-	siteReconciliationRuns as schemaRuns,
-} from "../schema/site-reconciliation";
+	organizations,
+	siteReconciliationFindings,
+	siteReconciliationRuns,
+} from "../schema-pg/core";
 
 export interface SiteFindingInput {
 	siteId: string;
@@ -23,13 +22,12 @@ export async function listSiteReconciliationOrganizations(
 	limit = 100,
 	afterId?: string,
 ) {
-	const organizations = coreTable(db, schemaOrganizations);
 	return db
 		.select({ id: organizations.id, slug: organizations.slug })
 		.from(organizations)
 		.where(
 			and(
-				sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
+				sql`${organizations.metadata} ->> 'retiredAt' IS NULL`,
 				afterId ? gt(organizations.id, afterId) : undefined,
 			),
 		)
@@ -49,8 +47,6 @@ export async function recordSiteReconciliation(
 		findings: SiteFindingInput[];
 	},
 ) {
-	const siteReconciliationFindings = coreTable(db, schemaFindings);
-	const siteReconciliationRuns = coreTable(db, schemaRuns);
 	const open = await db
 		.select()
 		.from(siteReconciliationFindings)
@@ -89,9 +85,7 @@ export async function recordSiteReconciliation(
 					and(
 						eq(siteReconciliationFindings.organizationId, input.organizationId),
 						isNull(siteReconciliationFindings.resolvedAt),
-						activeIds.length
-							? sql`NOT (${anyIds(db, siteReconciliationFindings.id, activeIds)})`
-							: sql`1 = 1`,
+						sql`${siteReconciliationFindings.id} <> ALL(${pgTextArray(activeIds)}::text[])`,
 					),
 				),
 		);
@@ -136,8 +130,6 @@ export async function getLatestSiteReconciliation(
 	db: DbClient,
 	organizationId: string,
 ) {
-	const siteReconciliationFindings = coreTable(db, schemaFindings);
-	const siteReconciliationRuns = coreTable(db, schemaRuns);
 	const [run] = await db
 		.select()
 		.from(siteReconciliationRuns)

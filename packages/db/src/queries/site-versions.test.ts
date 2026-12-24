@@ -10,6 +10,8 @@ it("lists active configured projects and finds upgrade Work only in its organiza
 	);
 	await engine.exec(`INSERT INTO projects (id, org_id, key, name, metadata, archived_at, created_at) VALUES
 		('site-project', 'org-a', 'SITE', 'Site', '{"siteVersionCheck":{"enabled":true}}', NULL, '2026-01-01'),
+		('legacy-enabled', 'org-a', 'LEGACY', 'Legacy enabled', '{"siteVersionCheck":{"enabled":1}}', NULL, '2026-01-01'),
+		('string-enabled', 'org-a', 'STRING', 'String enabled', '{"siteVersionCheck":{"enabled":"true"}}', NULL, '2026-01-01'),
 		('disabled', 'org-a', 'OFF', 'Disabled', '{}', NULL, '2026-01-01'),
 		('archived', 'org-a', 'OLD', 'Archived', '{"siteVersionCheck":{"enabled":true}}', '2026-01-01', '2026-01-01');`);
 	await engine.exec(`INSERT INTO work_items (id, org_id, project_id, title, created_at, admission_spec_revision) VALUES
@@ -33,5 +35,5 @@ it("lists active configured projects and finds upgrade Work only in its organiza
 	).toBeNull();
 	expect(
 		(await listSiteVersionProjects(db, "org-a")).map((project) => project.id),
-	).toEqual(["site-project"]);
+	).toEqual(["legacy-enabled", "site-project"]);
 });
