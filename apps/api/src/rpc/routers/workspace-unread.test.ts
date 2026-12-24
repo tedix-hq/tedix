@@ -9,14 +9,14 @@ import { createRouterClient } from "@orpc/server";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
-import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import {
+	osWorkspaceAccessEdges,
+	osWorkspaces,
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
 	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
+} from "@tedix/db/schema-pg/core";
 import { savePushConfig } from "@tedix/db/queries/web-push";
 import {
 	getWorkspaceReadMarker,

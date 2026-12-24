@@ -1,14 +1,14 @@
 import { createRouterClient } from "@orpc/server";
 import { coreDb, coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { deletePushConfig, savePushConfig } from "@tedix/db/queries/web-push";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { tedis } from "@tedix/db/schema/tedis";
 import {
+	organizationMembers,
+	osWorkspaces,
+	tedis,
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
-} from "@tedix/db/schema/workspace-feed";
+} from "@tedix/db/schema-pg/core";
 import {
 	afterEach,
 	beforeEach,

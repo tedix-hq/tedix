@@ -12804,7 +12804,7 @@ export const userConfigs = pgTable(
 		userId: text("user_id").notNull(),
 		namespace: text("namespace").notNull(),
 		key: text("key").notNull(),
-		value: jsonb("value").notNull(),
+		value: jsonb("value").$type<Record<string, JsonValue>>().notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull().default(0),
 		createdAt: text("created_at").default(
 			sql.raw(

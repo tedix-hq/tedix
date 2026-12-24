@@ -1,10 +1,9 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
 import {
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
-} from "../schema/workspace-feed";
+} from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getWorkspaceReadMarker,
@@ -47,12 +46,12 @@ async function event(
 		actorId: row.actorId,
 		changeRecordId: `record-${row.seq}`,
 	};
-	await db.insert(coreTable(db, workspaceFeedLedger)).values({
+	await db.insert(workspaceFeedLedger).values({
 		...shared,
 		summary: JSON.stringify({ marker: row.seq }),
 		at: "2026-11-12T10:00:00.000Z",
 	});
-	await db.insert(coreTable(db, workspaceActivity)).values({
+	await db.insert(workspaceActivity).values({
 		...shared,
 		title: `Title ${row.seq}`,
 		occurredAt: "2026-11-12T10:00:00.000Z",
@@ -179,7 +178,7 @@ describe("workspace unread feed", () => {
 
 	it("reads feed positions for the asked workspaces of one organization", async () => {
 		const { db } = await setup();
-		await db.insert(coreTable(db, workspaceFeedCursors)).values([
+		await db.insert(workspaceFeedCursors).values([
 			{
 				workspaceId: "ws-1",
 				organizationId: "org-a",

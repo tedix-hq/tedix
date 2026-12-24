@@ -8,14 +8,15 @@
  */
 
 import { and, asc, desc, eq, gt, inArray, notInArray, sql } from "drizzle-orm";
+import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { userConfigs } from "../schema/user-configs";
 import {
+	userConfigs,
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
-} from "../schema/workspace-feed";
-import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
+} from "../schema-pg/core";
+import { batchNonEmpty } from "../utils/batch";
 import { buildUpsertUserConfigStatement } from "./user-configs";
 
 /**
@@ -182,24 +183,20 @@ export async function listWorkspaceFeedPositions(
 	organizationId: string,
 	workspaceIds: readonly string[],
 ): Promise<Map<string, number>> {
-	const positions = new Map<string, number>();
-	for (const chunk of chunkForBoundParams([...new Set(workspaceIds)], 50)) {
-		const rows = await db
-			.select({
-				workspaceId: workspaceFeedCursors.workspaceId,
-				lastSeq: workspaceFeedCursors.lastSeq,
-			})
-			.from(workspaceFeedCursors)
-			.where(
-				and(
-					// bound-params: chunked by chunkForBoundParams
-					inArray(workspaceFeedCursors.workspaceId, chunk),
-					eq(workspaceFeedCursors.organizationId, organizationId),
-				),
-			);
-		for (const row of rows) positions.set(row.workspaceId, row.lastSeq);
-	}
-	return positions;
+	if (!workspaceIds.length) return new Map();
+	const rows = await db
+		.select({
+			workspaceId: workspaceFeedCursors.workspaceId,
+			lastSeq: workspaceFeedCursors.lastSeq,
+		})
+		.from(workspaceFeedCursors)
+		.where(
+			and(
+				eq(workspaceFeedCursors.organizationId, organizationId),
+				sql`${workspaceFeedCursors.workspaceId} = ANY(${pgTextArray(workspaceIds)}::text[])`,
+			),
+		);
+	return new Map(rows.map((row) => [row.workspaceId, row.lastSeq]));
 }
 
 export interface WorkspaceUnreadFeedRow {

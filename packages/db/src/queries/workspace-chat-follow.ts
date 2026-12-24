@@ -6,9 +6,10 @@
  * remembers how far the person's own posts were read from the activity feed.
  */
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { userConfigs } from "../schema/user-configs";
+import { userConfigs } from "../schema-pg/core";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { upsertUserConfig } from "./user-configs";
 import type { WorkspaceUnreadScope } from "./workspace-unread";
@@ -112,8 +113,8 @@ export async function joinWorkspaceChats(
 ): Promise<void> {
 	const now = new Date().toISOString();
 	const namespace = followNamespace(scope.organizationId, workspaceId);
-	// Eight bound values per row.
-	for (const chunk of chunkForBoundParams([...new Set(conversationIds)], 12))
+	// Bound large imports below Postgres's parameter limit (eight values per row).
+	for (const chunk of chunkForBoundParams([...new Set(conversationIds)], 1000))
 		await db
 			.insert(userConfigs)
 			.values(
@@ -171,28 +172,26 @@ export async function listWorkspaceChatFollowSyncs(
 	scope: WorkspaceUnreadScope,
 	workspaceIds: readonly string[],
 ): Promise<Map<string, number>> {
-	const synced = new Map<string, number>();
-	for (const chunk of chunkForBoundParams([...new Set(workspaceIds)], 50)) {
-		const rows = await db
-			.select({ key: userConfigs.key, value: userConfigs.value })
-			.from(userConfigs)
-			.where(
-				and(
-					eq(userConfigs.userId, scope.userId),
-					eq(userConfigs.namespace, syncNamespace(scope.organizationId)),
-					// bound-params: chunked by chunkForBoundParams
-					inArray(userConfigs.key, chunk),
-				),
-			);
-		for (const row of rows) {
-			const seq = row.value.seq;
-			synced.set(
-				row.key,
+	if (!workspaceIds.length) return new Map();
+	const rows = await db
+		.select({ key: userConfigs.key, value: userConfigs.value })
+		.from(userConfigs)
+		.where(
+			and(
+				eq(userConfigs.userId, scope.userId),
+				eq(userConfigs.namespace, syncNamespace(scope.organizationId)),
+				sql`${userConfigs.key} = ANY(${pgTextArray(workspaceIds)}::text[])`,
+			),
+		);
+	return new Map(
+		rows.map(({ key, value }) => {
+			const seq = value.seq;
+			return [
+				key,
 				typeof seq === "number" && Number.isInteger(seq) && seq >= 0 ? seq : 0,
-			);
-		}
-	}
-	return synced;
+			];
+		}),
+	);
 }
 
 export async function saveWorkspaceChatFollowSync(
