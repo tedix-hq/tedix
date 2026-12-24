@@ -6,17 +6,13 @@
 
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonParameter } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import {
-	machineDevices as schemaMachineDevices,
-	type MachineDeviceRow,
-} from "../schema/machines";
+import { machineDevices } from "../schema-pg/core";
 import { buildInsertAuditEventStatement } from "./audit/write";
 import { auditWriteTable } from "./audit-delivery/tables";
 
 const NAME_MAX = 100;
+type MachineDeviceRow = typeof machineDevices.$inferSelect;
 
 /** The first of `name`, `name (2)`, `name (3)`… that no active device uses. */
 export function freeMachineDeviceName(
@@ -51,7 +47,6 @@ export async function createMachineDevice(
 	db: DbClient,
 	params: CreateMachineDeviceParams,
 ): Promise<MachineDeviceRow> {
-	const machineDevices = coreTable(db, schemaMachineDevices);
 	for (let attempt = 0; ; attempt++) {
 		const active = await db
 			.select({ nameKey: machineDevices.nameKey })
@@ -104,9 +99,11 @@ export async function createMachineDevice(
 function isActiveNameConflict(error: unknown): boolean {
 	for (let cause = error; cause;) {
 		if (
-			/UNIQUE constraint failed: machine_devices\.org_id, machine_devices\.name_key\b|duplicate key value violates unique constraint "uq_machine_devices_active_name"/i.test(
-				String(cause),
-			)
+			typeof cause === "object" &&
+			"code" in cause &&
+			cause.code === "23505" &&
+			"constraint" in cause &&
+			cause.constraint === "uq_machine_devices_active_name"
 		)
 			return true;
 		cause = cause instanceof Error ? cause.cause : undefined;
@@ -119,7 +116,6 @@ export async function listMachineDevices(
 	db: DbQueryClient,
 	params: { orgId: string },
 ): Promise<MachineDeviceRow[]> {
-	const machineDevices = coreTable(db, schemaMachineDevices);
 	return db
 		.select()
 		.from(machineDevices)
@@ -137,7 +133,6 @@ export async function getMachineDevice(
 	db: DbQueryClient,
 	params: { orgId: string; deviceId: string },
 ): Promise<MachineDeviceRow | undefined> {
-	const machineDevices = coreTable(db, schemaMachineDevices);
 	const rows = await db
 		.select()
 		.from(machineDevices)
@@ -160,7 +155,6 @@ export async function listMachineDeviceNames(
 	db: DbQueryClient,
 	params: { orgId: string },
 ): Promise<Map<string, MachineDeviceRow>> {
-	const machineDevices = coreTable(db, schemaMachineDevices);
 	const rows = await db
 		.select()
 		.from(machineDevices)
@@ -183,7 +177,6 @@ export async function findMachineDeviceForName(
 	db: DbQueryClient,
 	params: { orgId: string; machineName: string },
 ): Promise<MachineDeviceRow | undefined> {
-	const machineDevices = coreTable(db, schemaMachineDevices);
 	const rows = await db
 		.select()
 		.from(machineDevices)
@@ -212,7 +205,6 @@ export async function revokeMachineDevice(
 		at: string;
 	},
 ): Promise<boolean> {
-	const machineDevices = coreTable(db, schemaMachineDevices);
 	const revoke = db
 		.update(machineDevices)
 		.set({ revokedAt: params.at, revokedByUserId: params.revokedByUserId })
@@ -224,26 +216,16 @@ export async function revokeMachineDevice(
 			),
 		)
 		.returning({ id: machineDevices.id });
-	const audit = sql`
+	// Only the row returned by this update can produce the audit event.
+	const rows = await db.all<{ id: string }>(sql`
+		WITH revoked AS (${revoke.getSQL()})
 		INSERT INTO ${auditWriteTable(db)}
 			(id, organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata, timestamp)
 		SELECT ${crypto.randomUUID()}, ${params.orgId}, ${params.revokedByUserId}, 'user',
 			'machine_device.revoked', 'machine_device', ${params.deviceId},
-			${jsonParameter(db, { name: params.deviceName })},`;
-	const seconds = Date.parse(params.at) / 1000;
-	if (coreStore(db) === "postgres") {
-		// Only the row returned by this update can produce the audit event.
-		const rows = await db.all<{ id: string }>(sql`
-			WITH revoked AS (${revoke.getSQL()})
-			${audit} to_timestamp(${seconds}) FROM revoked
-			RETURNING id`);
-		return rows.length > 0;
-	}
-	// In the D1 batch, changes() refers to the immediately preceding update.
-	const [rows] = await db.batch([
-		revoke,
-		db.run(sql`${audit} ${Math.floor(seconds)} WHERE changes() = 1`),
-	]);
+			jsonb_build_object('name', ${params.deviceName}::text),
+			to_timestamp(${Date.parse(params.at) / 1000}) FROM revoked
+		RETURNING id`);
 	return rows.length > 0;
 }
 
@@ -252,7 +234,6 @@ export async function touchMachineDevice(
 	db: DbQueryClient,
 	params: { orgId: string; deviceId: string; at: string },
 ): Promise<void> {
-	const machineDevices = coreTable(db, schemaMachineDevices);
 	const minuteAgo = new Date(Date.parse(params.at) - 60_000).toISOString();
 	await db
 		.update(machineDevices)

@@ -1,33 +1,19 @@
-import { readFileSync } from "node:fs";
 import { getTableName, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
-import { auditEvents } from "../schema-pg/core";
-import { pgTableDdl } from "../test/pg-schema-ddl";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { organizations } from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	createMachineDevice,
 	listMachineDevices,
 	revokeMachineDevice,
 } from "./machine-devices";
 
-let pg: Awaited<ReturnType<typeof createPGliteFacade>>;
+let pg: Awaited<ReturnType<typeof createMigratedPostgres>>;
 beforeAll(async () => {
-	pg = await createPGliteFacade();
-	const migrations = [
-		"20261214073003_machine_devices",
-		"20261214114804_machine-devices-active-name",
-	].map((migration) =>
-		readFileSync(
-			new URL(`../../drizzle-pg/${migration}/migration.sql`, import.meta.url),
-			"utf8",
-		),
-	);
-	await pg.engine.exec(`
-		CREATE TABLE organizations (id text PRIMARY KEY);
-		INSERT INTO organizations (id) VALUES ('org');
-		${migrations.join("\n")}
-		${pgTableDdl(auditEvents).join(";\n")};
-	`);
+	pg = await createMigratedPostgres();
+	await pg.pg
+		.insert(organizations)
+		.values({ id: "org", name: "Example", slug: "example" });
 });
 
 afterAll(() => pg?.close());
