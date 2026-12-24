@@ -213,11 +213,33 @@ describe("LinkedWorkCard", () => {
 		expect(host.textContent).not.toContain("Done");
 
 		act(() =>
-			root.render(<LinkedWorkCard card={{ ...card, check: "pass" }} />),
+			root.render(
+				<LinkedWorkCard
+					card={{
+						...card,
+						check: "pass",
+						status: {
+							workItemId: card.workItemId,
+							attemptId: card.attempt.id,
+							state: "terminal",
+							outcome: "landed_unverified",
+							progress: null,
+							progressAt: null,
+							observedAt: "2026-12-23T11:05:00.000Z",
+							explanation:
+								"The change reached main and is waiting for verification.",
+							nextAction: "Open Work",
+							delivery: null,
+							availableSlots: null,
+						},
+					}}
+				/>,
+			),
 		);
 		expect(host.textContent).toContain("Done");
 		expect(host.querySelector('[role="status"]')?.textContent).toBe("Landed");
 		expect(host.textContent).toContain("Check · Passed");
+		expect(host.textContent).not.toContain("waiting for verification");
 	});
 
 	it("marks Work updates written before a lease expired as earlier", () => {

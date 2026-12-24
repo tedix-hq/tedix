@@ -3674,6 +3674,23 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 		state: "running",
 		progressAt: startedAt,
 	});
+	const landed = {
+		...base,
+		attempt: {
+			...attempt,
+			outcome: "landed_unverified" as const,
+			finishedAt: sampleAt,
+		},
+	};
+	expect(projectConversationWorkStatus(landed).explanation).toContain(
+		"waiting for verification",
+	);
+	expect(
+		projectConversationWorkStatus({
+			...landed,
+			item: { ...item, disposition: "completed", completedAt: sampleAt },
+		}).explanation,
+	).not.toContain("waiting for verification");
 	const diagnostic = (
 		state: "provider_stalled" | "approval_wait",
 		at = sampleAt,

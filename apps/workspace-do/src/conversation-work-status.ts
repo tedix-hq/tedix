@@ -291,7 +291,8 @@ export function projectConversationWorkStatus({
 						? "Work was cancelled."
 						: outcome === "succeeded"
 							? "The run succeeded."
-							: outcome === "landed_unverified"
+							: outcome === "landed_unverified" &&
+								  item.disposition !== "completed"
 								? "The change reached main and is waiting for verification."
 								: outcome === "failed" || outcome === "rejected"
 									? "The run ended without an accepted result."

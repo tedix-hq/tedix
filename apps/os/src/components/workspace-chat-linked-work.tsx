@@ -97,7 +97,14 @@ export function LinkedWorkCard({
 		: status
 			? RUN_STATUS_LABELS[status.state]
 			: "Run status unknown";
-	const reason = card.waiting?.prompt || status?.explanation;
+	// Stored cards can still describe the original landing after its check passed.
+	const verifiedLanding =
+		card.disposition === "completed" && landedUnverified && checkPassed;
+	const reason =
+		card.waiting?.prompt ||
+		(verifiedLanding && status?.delivery !== "failed"
+			? undefined
+			: status?.explanation);
 	const showWaitReason =
 		(!status && card.waiting) ||
 		status?.state === "blocked" ||
