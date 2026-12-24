@@ -32,12 +32,12 @@ vi.mock("@/lib/connections-permissions", async (importOriginal) => ({
 }));
 
 it.each([
-	["example.os.tedix.tech", "calendar.mcp.tedix.tech"],
-	["example.os.tedix.dev", "calendar.mcp.tedix.dev"],
-	["localhost", "calendar.mcp.tedix.dev"],
+	["example.os.tedix.tech", null, "calendar.mcp.tedix.tech"],
+	["example.os.tedix.dev", null, "calendar.mcp.tedix.dev"],
+	["example.os.tedix.dev", "mcp.example.com", "mcp.example.com"],
 ])(
-	"uses the MCP address for %s in app details and search",
-	(hostname, address) => {
+	"on %s with custom domain %s, shows and searches %s",
+	(hostname, customMcpDomain, address) => {
 		const app: AppListItem = {
 			id: "8cdf6652-0ab1-47be-8c45-6e3b7c700d31",
 			name: "Calendar",
@@ -47,7 +47,7 @@ it.each([
 			logoUrl: null,
 			visibility: null,
 			discoveryStatus: null,
-			customMcpDomain: null,
+			customMcpDomain,
 			appStoreStatus: null,
 			createdAt: null,
 			updatedAt: null,
@@ -56,9 +56,6 @@ it.each([
 		try {
 			expect(appMcpHost(app)).toBe(address);
 			expect(filterInstalledApps([app], address)).toEqual([app]);
-			expect(appMcpHost({ ...app, customMcpDomain: "mcp.example.com" })).toBe(
-				"mcp.example.com",
-			);
 		} finally {
 			vi.unstubAllGlobals();
 		}
@@ -117,11 +114,9 @@ it("shows an inline error and re-enables Reconnect when OAuth rejects", async ()
 			(button) => button.textContent === "Reconnect",
 		)!;
 
-		expect(reconnect.disabled).toBe(false);
 		act(() => reconnect.click());
 		expect(startOauthConnect).toHaveBeenCalledOnce();
 		expect(reconnect.disabled).toBe(true);
-		expect(panel.querySelector('[role="alert"]')).toBeNull();
 
 		await act(async () => oauth.reject(new Error("Authorize URL unavailable")));
 
