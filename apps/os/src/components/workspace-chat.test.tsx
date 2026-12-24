@@ -701,7 +701,16 @@ describe("WorkspaceChat", () => {
 				...started,
 				seq: 3,
 				type: "work.card",
-				card: { ...card, workItemId: "web-task", title: "Review web menus" },
+				card: {
+					...card,
+					workItemId: "web-task",
+					title: "Review web menus",
+					disposition: "completed",
+					attempt: null,
+					landed: true,
+					deployment: "deployed",
+					check: "pass",
+				},
 			},
 		]);
 		queryClient.setQueryData(
@@ -742,7 +751,14 @@ describe("WorkspaceChat", () => {
 		expect(
 			work.querySelectorAll('[aria-label="Linked Work Item"]'),
 		).toHaveLength(2);
-		expect(work.textContent).toContain("Run status unknown");
+		expect(
+			work.querySelector('[aria-label="In progress"]')?.textContent,
+		).toContain("Run status unknown");
+		const checked = work.querySelector('[aria-label="Checked results"]');
+		expect(checked?.textContent).toContain("Review web menus");
+		expect(checked?.textContent).toContain(
+			"Landed · Deployed · Live verification unknown",
+		);
 		expect(work.textContent).not.toContain("Run controls");
 		expect(
 			work.querySelector('a[href="/work/items/desktop-task"]'),
@@ -769,9 +785,9 @@ describe("WorkspaceChat", () => {
 		expect(
 			work.querySelectorAll('[aria-label="Linked Work Item"]'),
 		).toHaveLength(2);
-		expect(work.querySelector("details")?.textContent).toContain(
-			"Review desktop menus",
-		);
+		expect(
+			work.querySelector('[aria-label="Other linked work"]')?.textContent,
+		).toContain("Review desktop menus");
 		await act(async () =>
 			document
 				.querySelector<HTMLButtonElement>('[aria-label="Needs you"] button')!

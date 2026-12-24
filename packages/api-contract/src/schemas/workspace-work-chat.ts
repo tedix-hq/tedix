@@ -47,6 +47,7 @@ export interface ConversationWorkCard {
 	disposition: string;
 	attempt: { id: string; state: string; outcome: string | null } | null;
 	landed: boolean;
+	deployment?: "deployed" | "failed" | "not_deployed";
 	check: string | null;
 	waiting: { prompt: string | null } | null;
 	/** Optional on events stored before the status projection was introduced. */

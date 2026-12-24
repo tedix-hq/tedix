@@ -2,7 +2,10 @@ import {
 	WORK_STATE_CHANGED_EVENT,
 	type PollWorkStateChangesResultSchema,
 } from "@tedix/api-contract/schemas/mcp-events";
-import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
+import {
+	WorkAttemptRepositoryLifecycleSchema,
+	WorkAttemptSettlementSchema,
+} from "@tedix/api-contract/schemas/work-attempts";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type {
 	ConversationWorkCard,
@@ -168,6 +171,9 @@ export async function readConversationWorkCard(
 	const settlement = WorkAttemptSettlementSchema.safeParse(
 		attempt?.metadata?.settlement,
 	).data;
+	const deployment = WorkAttemptRepositoryLifecycleSchema.safeParse(
+		attempt?.metadata?.repositoryLifecycle,
+	).data?.deployment.status;
 	const findings = item.metadata?.reviewFindings;
 	return {
 		reconcileAt,
@@ -189,6 +195,7 @@ export async function readConversationWorkCard(
 				settlement?.mode === "existing_commits" ||
 				settlement?.mode === "repository_commit" ||
 				settlement?.mode === "verified_existing",
+			...(deployment ? { deployment } : {}),
 			check,
 			waiting: question
 				? { prompt: question.prompt?.slice(0, 1000) ?? null }

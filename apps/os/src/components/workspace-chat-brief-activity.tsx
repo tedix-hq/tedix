@@ -57,14 +57,58 @@ export function WorkspaceChatBriefActivity({
 	const work = latestLinkedWork(
 		turns.filter((turn) => turn.conversationId === conversationId),
 	);
-	const active = work.filter(
-		(card) =>
+	const groups = {
+		"Needs your decision": [] as typeof work,
+		"In progress": [] as typeof work,
+		"Checked results": [] as typeof work,
+		"Other linked work": [] as typeof work,
+	};
+	for (const card of work) {
+		const status =
+			card.status?.workItemId === card.workItemId ? card.status : undefined;
+		if (
 			card.disposition === "accepted" &&
-			(card.waiting || !card.attempt?.outcome),
-	);
-	const otherWork = work.filter((card) => !active.includes(card));
+			(card.waiting ||
+				status?.reason === "waiting_on_user" ||
+				card.attempt?.outcome === "waiting_on_user")
+		)
+			groups["Needs your decision"].push(card);
+		else if (
+			card.disposition === "accepted" &&
+			(status
+				? status.state === "running" || status.state === "preparing"
+				: card.attempt?.state === "running" && !card.attempt.outcome)
+		)
+			groups["In progress"].push(card);
+		else if (
+			card.disposition === "completed" &&
+			card.check === "pass" &&
+			card.deployment !== "failed"
+		)
+			groups["Checked results"].push(card);
+		else groups["Other linked work"].push(card);
+	}
 	const renderCard = (card: (typeof work)[number]) => (
-		<LinkedWorkCard key={card.workItemId} card={card} />
+		<div key={card.workItemId} className="grid gap-1">
+			<LinkedWorkCard card={card} />
+			{(card.landed || card.deployment) && (
+				<Text role="caption" tone="secondary">
+					{[
+						card.landed && "Landed",
+						card.deployment === "deployed"
+							? "Deployed"
+							: card.deployment === "failed"
+								? "Deployment failed"
+								: card.deployment === "not_deployed"
+									? "Not deployed"
+									: "Deployment unknown",
+						"Live verification unknown",
+					]
+						.filter(Boolean)
+						.join(" · ")}
+				</Text>
+			)}
+		</div>
 	);
 	return (
 		<>
@@ -97,33 +141,35 @@ export function WorkspaceChatBriefActivity({
 			</section>
 			{conversationId && (
 				<section className="grid gap-2" aria-label="Work in this chat">
-					<Text as="h3" role="label">
-						Active work in this chat
-					</Text>
 					{catchingUp ? (
 						<Text role="caption" tone="secondary">
 							Loading linked work…
 						</Text>
-					) : active.length ? (
-						active.slice(0, PREVIEW_LIMIT).map(renderCard)
-					) : (
+					) : !work.length ? (
 						<Text role="caption" tone="secondary">
-							No active linked work in loaded messages.
+							No linked work in loaded messages.
 						</Text>
-					)}
-					{active.length > PREVIEW_LIMIT && (
-						<details>
-							<summary>More active work</summary>
-							<div className="mt-2 grid gap-2">
-								{active.slice(PREVIEW_LIMIT).map(renderCard)}
-							</div>
-						</details>
-					)}
-					{otherWork.length > 0 && (
-						<details>
-							<summary>Other linked work</summary>
-							<div className="mt-2 grid gap-2">{otherWork.map(renderCard)}</div>
-						</details>
+					) : (
+						Object.entries(groups).map(([label, cards]) =>
+							cards.length ? (
+								<section key={label} aria-label={label} className="grid gap-2">
+									<Text as="h3" role="label">
+										{label} ({cards.length})
+									</Text>
+									{cards.slice(0, PREVIEW_LIMIT).map(renderCard)}
+									{cards.length > PREVIEW_LIMIT && (
+										<details>
+											<summary>
+												Show {cards.length - PREVIEW_LIMIT} more
+											</summary>
+											<div className="mt-2 grid gap-2">
+												{cards.slice(PREVIEW_LIMIT).map(renderCard)}
+											</div>
+										</details>
+									)}
+								</section>
+							) : null,
+						)
 					)}
 					{hasEarlier && loadEarlier && (
 						<Button size="sm" variant="ghost" onClick={loadEarlier}>
