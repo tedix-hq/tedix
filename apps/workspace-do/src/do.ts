@@ -265,14 +265,19 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		scope: WorkspaceScope,
 		turnId: string,
 		runId: string,
+		operationId?: string,
 	): Promise<CodeRunEffects | undefined> {
 		this.bindScope(scope);
 		const run = this.svc.codeRuns.get(turnId);
 		if (run?.id !== runId) return;
 		this.svc.codeRuns.delete(turnId);
-		const lostReplies = this.svc.journal.markUnknown(runId);
+		const unknownCalls = this.svc.journal.unknownCalls(
+			turnId,
+			runId,
+			operationId,
+		);
 		return {
-			...(lostReplies || run.unknown ? { unknown: true } : {}),
+			...(unknownCalls.length ? { unknownCalls } : {}),
 			files: await Promise.all(run.files.map((read) => read())),
 			imageAttachments: run.imageAttachments,
 		};

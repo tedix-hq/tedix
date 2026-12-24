@@ -453,7 +453,8 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					}),
 				start: (runId, supportsImages) =>
 					parent.startCodeRun(plan.scope, plan.turnId, runId, supportsImages),
-				end: (runId) => parent.endCodeRun(plan.scope, plan.turnId, runId),
+				end: (runId, operationId) =>
+					parent.endCodeRun(plan.scope, plan.turnId, runId, operationId),
 				timeoutMs: await this.codeTimeoutMs(plan),
 			},
 			this.#modelForTurn().supportsImages === true,
@@ -479,13 +480,14 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 				logs: [],
 				error: callFailureText(error),
 				durationMs: Date.now() - started,
-				unknown: false,
+				unknownCalls: undefined,
 				imageAttachments: undefined,
 			}),
 		);
 		if (run.imageAttachments?.length)
 			this.ctx.storage.kv.put(images(callId), run.imageAttachments);
 		const rendered = renderRun(run);
+		const unknown = Boolean(run.unknownCalls?.length);
 		await this.#emit(plan, {
 			type: run.error?.startsWith("Approval required")
 				? "approval_required"
@@ -493,7 +495,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			data: {
 				toolCallId: callId,
 				ok: run.ok,
-				unknown: run.unknown,
+				...(unknown ? { unknown: true } : {}),
 				error: run.error,
 				durationMs: Date.now() - started,
 				result: stepDetail(rendered),
@@ -501,7 +503,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		});
 		return {
 			output: [{ type: "text" as const, text: rendered }],
-			isError: !run.ok && !run.unknown,
+			isError: !run.ok && !unknown,
 		};
 	}
 

@@ -125,6 +125,7 @@ export interface WorkspaceDoHost {
 		scope: WorkspaceScope,
 		turnId: string,
 		runId: string,
+		operationId?: string,
 	): Promise<CodeRunEffects | undefined>;
 	takeQueuedMessages(scope: WorkspaceScope, turnId: string): AddedMessage[];
 	db: TenantStoreDb;

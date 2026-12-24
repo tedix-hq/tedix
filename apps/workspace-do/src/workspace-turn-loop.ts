@@ -27,12 +27,12 @@ export interface CodeRuns {
 	/** Sandbox `env` for one run: one loopback stub per binding. */
 	env(runId: string, operationId?: string): Record<string, unknown>;
 	start(runId: string, supportsImages: boolean): void | Promise<void>;
-	end(runId: string): Promise<CodeRunEffects | undefined>;
+	end(runId: string, operationId?: string): Promise<CodeRunEffects | undefined>;
 	timeoutMs: number;
 }
 
 export interface CodeRunEffects {
-	unknown?: boolean;
+	unknownCalls?: SandboxRunResult["unknownCalls"];
 	files: string[];
 	imageAttachments: WorkspaceImageAttachment[];
 }
@@ -122,12 +122,12 @@ export async function runTurnCode(
 			timeoutMs: codeRuns.timeoutMs,
 		});
 	} finally {
-		effects = await codeRuns.end(runId);
+		effects = await codeRuns.end(runId, operationId);
 	}
 	if (effects?.files.length) result.logs.push(...effects.files);
 	return {
 		...result,
-		unknown: effects?.unknown,
+		unknownCalls: effects?.unknownCalls,
 		imageAttachments: effects?.imageAttachments,
 	};
 }

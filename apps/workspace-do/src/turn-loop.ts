@@ -480,13 +480,14 @@ export async function runTurn(
 			const refused = run.error?.startsWith("Approval required");
 			if (refused) approvalsRequested += 1;
 			const rendered = renderRun(run);
+			const unknown = Boolean(run.unknownCalls?.length);
 			await ports.emit({
 				type: refused ? "approval_required" : "code_finished",
 				data: {
 					step: steps,
 					toolCallId: call.id,
 					ok: run.ok,
-					...(run.unknown ? { unknown: true } : {}),
+					...(unknown ? { unknown: true } : {}),
 					durationMs: now() - started,
 					...(run.error ? { error: run.error } : {}),
 					result: stepDetail(rendered),
@@ -495,7 +496,7 @@ export async function runTurn(
 			const result: WorkspaceToolResultMessage = toolResult(
 				call,
 				rendered,
-				!run.ok && !run.unknown,
+				!run.ok && !unknown,
 				now(),
 			);
 			if (run.imageAttachments?.length)

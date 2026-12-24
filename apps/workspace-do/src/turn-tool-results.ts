@@ -14,14 +14,20 @@ export function stepDetail(text: string): string {
 
 export function renderRun(result: SandboxRunResult): string {
 	const parts: string[] = [];
-	if (result.unknown)
-		parts.push(`Action result unknown. ${unknownActionResult}`);
+	if (result.unknownCalls?.length) {
+		const calls = result.unknownCalls.map(
+			({ tool, count }) => `${tool}: ${count}`,
+		);
+		parts.push(
+			`Action result unknown. ${unknownActionResult}\nUnknown calls by tool: ${calls.join(", ")}.`,
+		);
+	}
 	if (result.logs.length) parts.push(`console:\n${result.logs.join("\n")}`);
 	if (result.ok) {
 		parts.push(
 			`return value:\n${result.result === undefined ? "(undefined)" : JSON.stringify(result.result, null, 1)}`,
 		);
-	} else if (!result.unknown) {
+	} else if (!result.unknownCalls?.length) {
 		parts.push(`error: ${result.error ?? "unknown"}`);
 	}
 	const text = parts.join("\n\n");

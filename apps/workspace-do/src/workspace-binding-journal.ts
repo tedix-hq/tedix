@@ -90,7 +90,7 @@ export function createBindingJournal(host: Host) {
 	// On wake all in-memory senders are gone. At the end of a script only
 	// its outstanding calls have lost their receiver.
 	function markUnknown(runId?: string, callKey?: string) {
-		return host.ctx.storage.transactionSync(() => {
+		host.ctx.storage.transactionSync(() => {
 			const rows = host.store.exec<{
 				call_key: string;
 				turn_id: string;
@@ -113,9 +113,23 @@ export function createBindingJournal(host: Host) {
 					durationMs: 0,
 					summary: `${row.tool}: ${unknownActionResult}`,
 				});
-			return rows.length;
 		});
 	}
 
-	return { dispatch, markUnknown };
+	function unknownCalls(turnId: string, runId: string, operationId?: string) {
+		markUnknown(runId);
+		// An interrupted script can leave unknown calls under an earlier run ID.
+		// Match the stable part of the loopback's [turn, operation, sequence] key.
+		const prefix = `${JSON.stringify([turnId, operationId]).slice(0, -1)},`;
+		return host.store.exec<{ tool: string; count: number }>(
+			`SELECT tool, COUNT(*) AS count FROM binding_calls
+			 WHERE turn_id = ? AND status = 'unknown'
+			 AND ${operationId === undefined ? "run_id = ?" : "instr(call_key, ?) = 1"}
+			 GROUP BY tool ORDER BY tool`,
+			turnId,
+			operationId === undefined ? runId : prefix,
+		);
+	}
+
+	return { dispatch, markUnknown, unknownCalls };
 }

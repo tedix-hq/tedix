@@ -41,7 +41,6 @@ export interface BindingTurn {
 
 export interface WorkspaceCodeRun {
 	id: string;
-	unknown?: boolean;
 	supportsImages: boolean;
 	files: Array<() => Promise<string>>;
 	imageAttachments: WorkspaceImageAttachment[];

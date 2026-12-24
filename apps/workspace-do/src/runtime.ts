@@ -25,8 +25,8 @@ export interface SandboxRunInput {
 
 export interface SandboxRunResult {
 	ok: boolean;
-	/** A binding may have taken effect even if the script caught its error. */
-	unknown?: boolean;
+	/** Calls that may have taken effect even if the script caught their errors. */
+	unknownCalls?: { tool: string; count: number }[];
 	/** JSON-serialisable return value of the module's default export. */
 	result?: unknown;
 	logs: string[];

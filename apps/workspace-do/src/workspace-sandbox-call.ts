@@ -72,7 +72,7 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 					};
 				return send();
 			}
-			const reply = await host.journal.dispatch(
+			return host.journal.dispatch(
 				{
 					...input,
 					callKey: input.callKey,
@@ -83,8 +83,6 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 					host.turn(input.turnId)?.status === "running",
 				send,
 			);
-			if (!reply.ok && reply.unknown) run.unknown = true;
-			return reply;
 		});
 	};
 }

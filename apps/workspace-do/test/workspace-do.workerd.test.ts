@@ -4508,7 +4508,7 @@ test("Workspace Pi keeps both histories when the pilot is unset", async () => {
 	}
 });
 
-test("Workspace Pi resumes an interrupted script and never sends either claimed action again", async () => {
+test("Workspace Pi reports unknown call counts after an interrupted script without resending actions", async () => {
 	const own = { ...scope, workspaceId: "pilot-scripts" };
 	await seedWorkspaceRows([own]);
 	await privateTo(own, "u1");
@@ -4520,11 +4520,13 @@ test("Workspace Pi resumes an interrupted script and never sends either claimed 
 		const invoke = bindingCalls.invokeBinding;
 		bindingCalls.invokeBinding = async (...args) => {
 			const [, , binding, method] = args;
+			if (binding === "chat" && method === "listSchedules")
+				throw new Error("Injected lost reply while listing reminders");
 			if (binding !== "chat" || method !== "remind") return invoke(...args);
 			const count = (store.get<number>("test:reminderSends") ?? 0) + 1;
 			store.put("test:reminderSends", count);
 			const result = await invoke(...args);
-			if (count === 2)
+			if (count > 1)
 				throw new Error("Injected lost reply after reminder write");
 			return result;
 		};
@@ -4532,26 +4534,38 @@ test("Workspace Pi resumes an interrupted script and never sends either claimed 
 	await ws.scriptModel(own, [
 		{
 			code: `export default async ({ chat }) => {
-			const saved = await chat.remind({ text: "First reminder", delayMinutes: 2 });
-			const unknown = await chat.remind({ text: "Second reminder", delayMinutes: 2 }).catch(error => error.message);
-			return { saved, unknown };
+			await chat.remind({ text: "First reminder", delayMinutes: 2 });
+			await chat.remind({ text: "Second reminder", delayMinutes: 2 }).catch(() => {});
+			await chat.remind({ text: "Third reminder", delayMinutes: 2 }).catch(() => {});
+			await chat.listSchedules().catch(() => {});
+			return "Script finished.";
 		}`,
 		},
+		{ code: `export default async () => "Next script finished."` },
 		{ text: "Continued after the script." },
 	]);
-	const turn = await sendUserTurn(ws, own, "Set two reminders.");
+	const turn = await sendUserTurn(ws, own, "Set three reminders.");
 	await expectFinished(ws, own, turn.turnId, "Continued after the script.");
-	expect(await ws.listPersonSchedules(own, "u1")).toHaveLength(2);
+	expect(await ws.listPersonSchedules(own, "u1")).toHaveLength(3);
 	await runInDurableObject(ws, (instance) =>
 		expect(
 			(instance as WorkspaceDO)["svc"].store.get("test:reminderSends"),
-		).toBe(2),
+		).toBe(3),
 	);
 	const messages = await ws.readMessages(own, turn.conversationId);
-	expect(
-		messages.filter((message) => message.role === "toolResult"),
-	).toHaveLength(1);
-	expect(JSON.stringify(messages)).toContain("Do not retry automatically");
+	const results = messages.filter((message) => message.role === "toolResult");
+	expect(results).toHaveLength(2);
+	const interrupted = JSON.stringify(results[0]?.content);
+	expect(interrupted).toContain(
+		"Unknown calls by tool: chat.listSchedules: 1, chat.remind: 2.",
+	);
+	expect(interrupted).toContain("Do not retry automatically");
+	expect(interrupted).not.toMatch(
+		/First reminder|Second reminder|Third reminder/,
+	);
+	expect(JSON.stringify(results[1]?.content)).not.toContain(
+		"Unknown calls by tool",
+	);
 });
 
 test("Workspace Pi stays parked for approval while a reminder fires, then finishes the same turn", async () => {
@@ -4902,9 +4916,10 @@ test("a script replay reuses the saved result, refuses changed arguments and nev
 			turnId,
 			conversationId,
 		);
+		const operationId = "op";
 		const call = {
 			turnId,
-			callKey: "op:1",
+			callKey: JSON.stringify([turnId, operationId, 1]),
 			binding: "chat",
 			method: "remind",
 			args: [{ text: "Review the result.", delayMinutes: 2 }],
@@ -4930,7 +4945,9 @@ test("a script replay reuses the saved result, refuses changed arguments and nev
 			"UPDATE binding_calls SET status = 'claimed', result = NULL, run_id = 'replay' WHERE turn_id = ?",
 			turnId,
 		);
-		await instance.endCodeRun(own, turnId, "replay");
+		expect(
+			await instance.endCodeRun(own, turnId, "replay", operationId),
+		).toMatchObject({ unknownCalls: [{ tool: "chat.remind", count: 1 }] });
 		instance.startCodeRun(own, turnId, "after-timeout", false);
 		expect(
 			await instance.callBinding(own, { ...call, runId: "after-timeout" }),
@@ -4938,6 +4955,9 @@ test("a script replay reuses the saved result, refuses changed arguments and nev
 			ok: false,
 			error: expect.stringContaining("Do not retry automatically"),
 		});
+		expect(
+			await instance.endCodeRun(own, turnId, "after-timeout", operationId),
+		).toMatchObject({ unknownCalls: [{ tool: "chat.remind", count: 1 }] });
 		const events = instance.readEvents(own, { conversationId });
 		expect(ofType(events, "step.started")).toHaveLength(1);
 		expect(ofType(events, "step.finished").at(-1)).toMatchObject({

@@ -653,7 +653,8 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 											}),
 										start: (runId, supportsImages) =>
 											host.startCodeRun(scope, turnId, runId, supportsImages),
-										end: (runId) => host.endCodeRun(scope, turnId, runId),
+										end: (runId, operationId) =>
+											host.endCodeRun(scope, turnId, runId, operationId),
 										timeoutMs: host.codeTimeoutMs(),
 									},
 									emit: (event) => {

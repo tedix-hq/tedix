@@ -81,7 +81,8 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 						}),
 					start: (runId, supportsImages) =>
 						parent.startCodeRun(plan.scope, plan.turnId, runId, supportsImages),
-					end: (runId) => parent.endCodeRun(plan.scope, plan.turnId, runId),
+					end: (runId, operationId) =>
+						parent.endCodeRun(plan.scope, plan.turnId, runId, operationId),
 					timeoutMs: await this.codeTimeoutMs(plan),
 				},
 				emit: (event) => parent.appendTurnEvent(plan.scope, plan.turnId, event),
