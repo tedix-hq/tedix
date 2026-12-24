@@ -7,6 +7,7 @@ import { AgentsBody } from "./desktop-agents-body";
 import { CopyButton } from "./desktop-settings-panel-parts";
 import { SessionsPanel } from "./desktop-sessions-panel";
 import { ThisMacBody } from "./desktop-this-mac";
+import { ThisMacAccess } from "./desktop-this-mac-access";
 
 const macState = {
 	status: {
@@ -66,6 +67,20 @@ function buttonNamed(label: string) {
 		(button) => button.textContent?.trim() === label,
 	);
 }
+
+test("a bundled local workspace still allows linking after desktop sign-in", () => {
+	const state = {
+		...macState,
+		app: { ...macState.app, localWorkspace: true },
+		setup: { ...macState.setup, signedIn: true },
+	};
+	render(<ThisMacAccess api={bridge()} state={state} />);
+	expect(buttonNamed("Link this Mac")).toBeUndefined();
+
+	state.setup.app = { ...state.setup.app, state: "in" };
+	render(<ThisMacAccess api={bridge()} state={state} />);
+	expect(buttonNamed("Link this Mac")?.disabled).toBe(false);
+});
 
 test("This Mac announces runner action failures", () => {
 	const lastOutput = "Could not pause runners: Permission denied";

@@ -70,7 +70,10 @@ export function ThisMacAccess({
 		state.busy ||
 		Object.values(state.setup.steps).some((step) => Boolean(step.working));
 	const showAccess = state.setup.signedIn && !state.app.localWorkspace;
+	// Packaged apps include a local workspace even when signed in to Tedix Cloud.
+	const showLink = state.setup.signedIn && state.setup.app.state === "in";
 	if (!(
+		showLink ||
 		showAccess ||
 		(organizations && !state.app.localWorkspace) ||
 		state.openAtLogin !== undefined
@@ -145,9 +148,7 @@ export function ThisMacAccess({
 					]}
 				/>
 			) : null}
-			{showAccess && state.setup.app.state === "in" ? (
-				<LinkedMacItem api={api} state={state} />
-			) : null}
+			{showLink ? <LinkedMacItem api={api} state={state} /> : null}
 			{state.openAtLogin !== undefined ? (
 				<SettingsRow
 					description="Turned on when you enable tasks on this Mac."
