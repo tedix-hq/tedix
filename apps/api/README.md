@@ -178,8 +178,10 @@ reports and replay still work.
 
 ## Azure startup credits
 
-Use a dedicated USD billing profile whose credits match one existing enabled
-provider pool. Confirm the grant amount and expiry with the owner. Leave the
+Use a dedicated billing profile whose USD credits match one existing enabled
+provider pool. Invoices can use another currency. The job reads the `CostUSD`
+measure and treats pending eligible charges as deductions regardless of sign.
+Confirm the grant amount and expiry with the owner. Leave the
 budget unset unless the owner has chosen one. The fleet job on Postgres checks
 every three hours for balances at least 12 hours old or missing.
 

@@ -119,11 +119,11 @@ beforeEach(() => {
 
 describe("refreshProviderCreditBalances", () => {
 	it.each([
-		[60, 80],
-		[94.123, 94.13],
+		[60, 80, "USD", 25],
+		[94.123, 94.13, "EUR", -25],
 	])(
 		"reads only the bound Azure profile and reconciles $%d with prior spend",
-		async (billed, expected) => {
+		async (billed, expected, billingCurrency, pending) => {
 			const providerId = "opencode/azure";
 			const pool = {
 				originalUsd: 1000,
@@ -159,6 +159,7 @@ describe("refreshProviderCreditBalances", () => {
 			});
 			const usd = (value: number) => ({ value, currency: "USD" });
 			let partial = true;
+			let measure = "PreTaxCost";
 			const request = vi.fn(async (url: string, init: RequestInit) => {
 				if (url.startsWith("https://login.microsoftonline.com/"))
 					return Response.json({ access_token: "fixture" });
@@ -169,23 +170,25 @@ describe("refreshProviderCreditBalances", () => {
 					return Response.json({
 						properties: {
 							creditCurrency: "USD",
-							billingCurrency: "USD",
-							pendingEligibleCharges: usd(25),
+							billingCurrency,
+							pendingEligibleCharges: usd(pending),
 							balanceSummary: {
 								currentBalance: usd(800),
 								estimatedBalance: usd(810),
 							},
 						},
 					});
-				expect(JSON.parse(String(init.body)).timePeriod).toEqual({
+				const query = JSON.parse(String(init.body));
+				expect(query.dataset.aggregation.totalCost.name).toBe("CostUSD");
+				expect(query.timePeriod).toEqual({
 					from: "2026-12-14T00:00:00.000Z",
 					to: NOW.toISOString(),
 				});
 				return Response.json({
 					properties: {
 						nextLink: partial ? "more" : null,
-						columns: [{ name: "Currency" }, { name: "PreTaxCost" }],
-						rows: [["USD", billed]],
+						columns: [{ name: "Currency" }, { name: measure }],
+						rows: [[billingCurrency, billed]],
 					},
 				});
 			});
@@ -208,6 +211,8 @@ describe("refreshProviderCreditBalances", () => {
 				expect(request).not.toHaveBeenCalled();
 				await expect(refresh("org")).rejects.toThrow("last balances kept");
 				partial = false;
+				await expect(refresh("org")).rejects.toThrow("last balances kept");
+				measure = "CostUSD";
 				await expect(refresh("org")).resolves.toMatchObject({ refreshed: 1 });
 				const [latest] = await listRunnerPolicyRevisions(db, "org", 1);
 				expect(latest!.revision).toBe(2);

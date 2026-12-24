@@ -40,9 +40,9 @@ const usd = z.object({
 const summary = z.object({
 	properties: z.object({
 		creditCurrency: z.literal("USD"),
-		billingCurrency: z.literal("USD"),
+		billingCurrency: z.string().regex(/^[A-Z]{3}$/),
 		balanceSummary: z.object({ currentBalance: usd, estimatedBalance: usd }),
-		pendingEligibleCharges: usd,
+		pendingEligibleCharges: usd.extend({ value: z.number() }),
 	}),
 });
 const costs = z.object({
@@ -97,12 +97,12 @@ export async function readAzureCredits(p: Profile, from: string, to: string) {
 				timeframe: "Custom",
 				timePeriod: { from, to },
 				dataset: {
-					aggregation: { totalCost: { name: "PreTaxCost", function: "Sum" } },
+					aggregation: { totalCost: { name: "CostUSD", function: "Sum" } },
 				},
 			}),
 		}),
 	]);
-	const { balanceSummary, pendingEligibleCharges } =
+	const { balanceSummary, pendingEligibleCharges, billingCurrency } =
 		summary.parse(credit).properties;
 	const { columns, rows } = costs.parse(usage).properties;
 	const row = rows[0]!;
@@ -110,9 +110,10 @@ export async function readAzureCredits(p: Profile, from: string, to: string) {
 		.number()
 		.nonnegative()
 		.max(10_000_000)
-		.parse(row[columns.findIndex((c) => c.name === "PreTaxCost")]);
+		.parse(row[columns.findIndex((c) => c.name === "CostUSD")]);
+	// Currency describes the invoice even when the requested measure is CostUSD.
 	if (
-		row[columns.findIndex((c) => c.name === "Currency")] !== "USD" ||
+		row[columns.findIndex((c) => c.name === "Currency")] !== billingCurrency ||
 		balanceSummary.currentBalance.value > p.originalUsd ||
 		balanceSummary.estimatedBalance.value > p.originalUsd
 	)
@@ -122,7 +123,8 @@ export async function readAzureCredits(p: Profile, from: string, to: string) {
 			0,
 			Math.min(
 				balanceSummary.estimatedBalance.value,
-				balanceSummary.currentBalance.value - pendingEligibleCharges.value,
+				balanceSummary.currentBalance.value -
+					Math.abs(pendingEligibleCharges.value),
 			),
 		),
 		spent,
