@@ -976,6 +976,69 @@ it("seeds a new route from its family and paces its shared subscription", async 
 	expect(judge).not.toHaveBeenCalled();
 });
 
+it("opens the hard Claude route to general Work only while its allowance would go unused", async () => {
+	const { choose } = await routingSetup();
+	const general = { model: "opencode/azure/gpt-6.2-sol", unitCost: 0.13 };
+	const hard = {
+		model: "claudeAgent/claude-opus-5-6",
+		options: { effort: "high" },
+		difficulty: "hard" as const,
+	};
+	const pick = async (projectedLeftAtResetPercent: number, size?: string) => {
+		const resetsAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
+		return choose({
+			size,
+			allowancePacing: true,
+			tools: [
+				threadTool([general, hard], {
+					load: {
+						running: 0,
+						waiting: 0,
+						allowanceLeftPercent: null,
+						resetsAt: null,
+						recent: null,
+						providerCapacity: [
+							capacity("opencode/azure"),
+							capacity("claudeAgent", {
+								allowance: {
+									state: "within_pace",
+									observedAt: new Date().toISOString(),
+									summary: "Weekly within pace",
+									windows: [
+										{
+											window: "Weekly",
+											state: "within_pace",
+											usedPercent: 8,
+											resetsAt,
+											reservePercent: 15,
+											todaySharePercent: 23,
+											forecastTodayPercent: 1,
+											burnPercentPerHour: 0.05,
+											burnBasis: "blended",
+											projectedLeftAtResetPercent,
+											daysShort: 0,
+											modelSpecific: false,
+										},
+									],
+								},
+							}),
+						],
+					},
+				}),
+			],
+		});
+	};
+	expect((await pick(88)).selectedModel).toBe(hard.model);
+	const reserved = {
+		selectedModel: general.model,
+		routeReason: {
+			refused: [{ why: expect.stringContaining("reserved for hard Work") }],
+		},
+	};
+	expect(await pick(20)).toMatchObject(reserved);
+	expect(await pick(88, "small")).toMatchObject(reserved);
+});
+
 it("reserves the hard route for hard Work and prices it on Clef's cold menu", async () => {
 	const { context, choose } = await routingSetup();
 	const workItemId = "tiered-work";

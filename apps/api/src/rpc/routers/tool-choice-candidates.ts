@@ -20,7 +20,10 @@ import type {
 	RouteReason,
 } from "@tedix/api-contract/schemas/work-tool-choice";
 import { creditPoolReading } from "@tedix/api-contract/utils/credit-pool-pacing";
-import type { ChoiceAllowance } from "@tedix/api-contract/utils/routing-allowance";
+import {
+	type ChoiceAllowance,
+	forecastSurplus,
+} from "@tedix/api-contract/utils/routing-allowance";
 import { routeRefMatches } from "@tedix/api-contract/utils/routing-profile";
 import { vendorModelName } from "@tedix/api-contract/utils/routing-route";
 import {
@@ -129,10 +132,25 @@ export async function normalizeToolCandidates({
 						});
 						return [];
 					}
-					if (
+					const capacity = tool.load?.providerCapacity?.[index];
+					const reservedForHard =
 						!askingJev &&
 						settings?.difficulty === "hard" &&
-						workTier !== "hard"
+						workTier !== "hard";
+					// General Work may use the route while its subscription would
+					// otherwise reset with allowance unused.
+					if (
+						reservedForHard &&
+						!(
+							allowancePacing &&
+							workTier === "general" &&
+							capacity?.allowance &&
+							routeProvider(providers, {
+								tool: tool.executor,
+								model: settings.model,
+							})?.provider.kind === "subscription" &&
+							forecastSurplus({ subscription: true, ...capacity.allowance })
+						)
 					) {
 						refused.push({
 							route: refusedRouteName(tool.executor, settings),
@@ -167,7 +185,6 @@ export async function normalizeToolCandidates({
 						});
 						return [];
 					}
-					const capacity = tool.load?.providerCapacity?.[index];
 					if (
 						capacity?.backoffUntil &&
 						Date.parse(capacity.backoffUntil) > now
@@ -194,7 +211,11 @@ export async function normalizeToolCandidates({
 						: Promise.resolve(tool.executor);
 					return [
 						key.then(
-							(id) => [id, { tool, settings, provider, capacity }] as const,
+							(id) =>
+								[
+									id,
+									{ tool, settings, provider, capacity, reservedForHard },
+								] as const,
 						),
 					];
 				}),
@@ -211,7 +232,7 @@ export async function normalizeToolCandidates({
 	}
 	const choiceEntries = await Promise.all(
 		Array.from(choices, async ([key, route]) => {
-			const { tool, settings, provider, capacity } = route;
+			const { tool, settings, provider, capacity, reservedForHard } = route;
 			// Pricing is configured per t3 provider instance, so
 			// "opencode/azure" prices as "opencode".
 			const inferredProvider =
@@ -369,6 +390,7 @@ export async function normalizeToolCandidates({
 				pace,
 				...(tool.load && { runnerLoad: tool.load.running + tool.load.waiting }),
 				...(allowance ? { allowance } : {}),
+				...(reservedForHard && { reservedForHard }),
 				...(unitCost !== undefined ? { unitCost } : {}),
 				...(orgPricing?.basis === "subscription_share" || subscription
 					? { costBasis: "subscription_share" as const }

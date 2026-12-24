@@ -233,11 +233,11 @@ export function pickRoute(input: {
 	/** Hard Work, which a model's own allowance window is kept for. */
 	hardWork?: boolean;
 	/**
-	 * Let Claude subscription allowance forecast to go unused at reset go before
-	 * credits. For first Attempts on Work other than Checks, where a retry can
-	 * still use the strongest route. ChatGPT keeps its own stricter pacing.
+	 * Let a barely tried route whose allowance would go unused sit further below
+	 * the best estimate. For first Attempts on Work other than Checks, where a
+	 * retry can still use the strongest route.
 	 */
-	spendSurplus?: boolean;
+	exploreSurplus?: boolean;
 	/** Let policy-ranked daily credit pools compete more closely with metered routes for routine coding. */
 	preferBudgetedCredits?: boolean;
 	/** Results on this kind of Work. */
@@ -298,8 +298,26 @@ export function pickRoute(input: {
 				))
 				? `ChatGPT subscription held: ${plan.windows.length ? (plan.summary ?? plan.state ?? "missing allowance") : (plan.summary ?? "no weekly forecast")}`
 				: undefined;
+		// Claude allowance forecast to go unused at reset goes before credits.
+		// ChatGPT keeps its own stricter pacing.
+		const overShare = shareReason(choice, recentPicks, profile.maxRouteShare);
+		const surplus =
+			input.allowancePacing && !chatGpt && forecastSurplus(plan) && !overShare
+				? {
+						explore:
+							input.exploreSurplus === true &&
+							scored.attempts < EXPLORED_ROUTE_RESULTS &&
+							(!input.hardWork ||
+								randomStream(`${seed}:surplus`)() < HARD_EXPLORE_SHARE),
+					}
+				: undefined;
+		const reservedHold =
+			choice.reservedForHard && !input.hardWork && !surplus
+				? `${routeLabel(choice)} reserved for hard Work${overShare ? `: ${overShare}` : ""}`
+				: undefined;
 		const creditHold =
 			subscriptionHold ??
+			reservedHold ??
 			(pool &&
 				(pool.constraint !== "available"
 					? describeCreditPool(pool)
@@ -320,19 +338,6 @@ export function pickRoute(input: {
 		const allowancePace = input.allowancePacing
 			? null
 			: paceReason(choice, seed, now);
-		const surplus =
-			input.allowancePacing &&
-			input.spendSurplus &&
-			!chatGpt &&
-			forecastSurplus(plan) &&
-			!shareReason(choice, recentPicks, profile.maxRouteShare)
-				? {
-						explore:
-							scored.attempts < EXPLORED_ROUTE_RESULTS &&
-							(!input.hardWork ||
-								randomStream(`${seed}:surplus`)() < HARD_EXPLORE_SHARE),
-					}
-				: undefined;
 		return {
 			// Absent keys, not undefined ones, so the stored receipt matches.
 			choice: {
@@ -346,10 +351,7 @@ export function pickRoute(input: {
 			hasPacedAllowance: input.allowancePacing
 				? subscriptionTier(choice.allowance) <= 1
 				: !!choice.pace && Date.parse(choice.pace.resetsAt) > now,
-			paced: input.allowancePacing
-				? null
-				: (allowancePace ??
-					shareReason(choice, recentPicks, profile.maxRouteShare)),
+			paced: input.allowancePacing ? null : (allowancePace ?? overShare),
 			familyAttempts,
 			allowance: choice.allowance,
 			runnerLoad: choice.runnerLoad,

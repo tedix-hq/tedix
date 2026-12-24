@@ -1224,7 +1224,10 @@ are spending history, not a credit balance.
 
 Clef reserves individual menu choices marked `hard` for hard Work. For example,
 marking Bedrock Opus `hard` keeps it out of general Work without excluding other
-Bedrock models. Without allowance pacing, Clef can sample a route from recorded
+Bedrock models. With allowance pacing, a Claude subscription choice marked
+`hard` also opens to general Work while the forecast leaves its allowance
+unused. The reservation returns once the forecast is back on pace. Small and
+routine tasks never use it. Without allowance pacing, Clef can sample a route from recorded
 route or model-family results and choose a route with a lower
 expected cost per landed Work whose estimated success is within five
 percentage points of that pick. Cost per landed Work is the average cost per
@@ -1266,12 +1269,12 @@ order:
 1. Subscription allowance that would otherwise expire unused at reset. Early
    in the week, a Claude route also counts here, ahead of credit pools, when
    every window that limits it is forecast to reset with at least 10 points
-   left above the reserve. This applies to the first Attempt on Work other
-   than Checks, and only while the model is within the profile's route share
-   limit. Until the route has 20 results of its own, it may sit up to 15
-   points below the best expected success, on every general task and on about
-   half of hard tasks. After that, its own results decide within the usual
-   five points. ChatGPT keeps its stricter pacing.
+   left above the reserve, and only while the model is within the profile's
+   route share limit. Its expected success must be within the usual five
+   points of the best. On the first Attempt of Work other than Checks, a route
+   with fewer than 20 results of its own may sit up to 15 points below, on
+   every general task and on about half of hard tasks. ChatGPT keeps its
+   stricter pacing.
 2. Subscription allowance whose forecast fits today's share. A route with its
    own spare window, such as Fable, comes first for hard Work and last for
    other Work, unless that window would otherwise expire. Then the route with

@@ -27,6 +27,8 @@ export interface ScoringChoice {
 	/** The runner's allowance forecast; subscription routes without one count as missing. */
 	allowance?: ChoiceAllowance;
 	runnerLoad?: number;
+	/** Reserved for hard Work; other Work may use it only to spend surplus allowance. */
+	reservedForHard?: boolean;
 }
 
 /** Recorded results for one tool, model and effort on a kind of Work. */

@@ -337,7 +337,7 @@ export async function decideTool(
 		allowancePacing: input.allowancePacing,
 		hardWork: workTier === "hard",
 		preferBudgetedCredits: input.workKind === "coding",
-		spendSurplus: firstAttempt && workIsCheck === false,
+		exploreSurplus: firstAttempt && workIsCheck === false,
 	});
 	mark("scoring");
 	const decider = askingJev ? "Jev" : "Clef";

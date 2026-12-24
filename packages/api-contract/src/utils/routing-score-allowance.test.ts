@@ -300,7 +300,7 @@ describe("allowance pacing", () => {
 			...claude,
 			model: "claudeAgent/claude-sonnet-5-6",
 		} satisfies ScoringChoice;
-		const spend = { spendSurplus: true, outcomes };
+		const spend = { exploreSurplus: true, outcomes };
 
 		it("tries a barely measured route ahead of funded credits", () => {
 			const score = choose([funded, untried], spend);
@@ -315,8 +315,7 @@ describe("allowance pacing", () => {
 		});
 
 		it("goes before a comparable credit pool only while the surplus lasts", () => {
-			const pick = (choice: ScoringChoice) =>
-				choose([funded, choice], { spendSurplus: true }).chosen;
+			const pick = (choice: ScoringChoice) => choose([funded, choice]).chosen;
 			expect(pick(claude)).toBe(claude.key);
 			expect(pick(plan({ ...unused, projectedLeftAtResetPercent: 20 }))).toBe(
 				funded.key,
@@ -327,7 +326,6 @@ describe("allowance pacing", () => {
 		it("judges a route on its own results once it has enough", () => {
 			expect(
 				choose([funded, claude], {
-					spendSurplus: true,
 					outcomes: [outcome(bedrock, 40), outcome(claude, 34)],
 				}).chosen,
 			).toBe(funded.key);
@@ -356,15 +354,33 @@ describe("allowance pacing", () => {
 			).toBe(funded.key);
 		});
 
+		it("opens a route reserved for hard Work only while the surplus lasts", () => {
+			const pick = (
+				choice: ScoringChoice,
+				options?: Parameters<typeof choose>[1],
+			) =>
+				choose([funded, { ...choice, reservedForHard: true }], options).chosen;
+			const spent = plan({ ...unused, projectedLeftAtResetPercent: 20 });
+			expect(pick(claude)).toBe(claude.key);
+			expect(pick(spent)).toBe(funded.key);
+			expect(choose([{ ...spent, reservedForHard: true }]).chosen).toBeNull();
+			expect(
+				pick(claude, {
+					recentPicks: new Map([
+						[routeShareKey(claude), 60],
+						[routeShareKey(azure), 40],
+					]),
+				}),
+			).toBe(funded.key);
+		});
+
 		it("leaves ChatGPT behind funded credits", () => {
 			const chatGpt = {
 				...claude,
 				model: "codex/gpt-6.2-sol",
 				allowance: { ...claude.allowance!, plan: "codex" },
 			};
-			expect(choose([funded, chatGpt], { spendSurplus: true }).chosen).toBe(
-				funded.key,
-			);
+			expect(choose([funded, chatGpt]).chosen).toBe(funded.key);
 		});
 	});
 
