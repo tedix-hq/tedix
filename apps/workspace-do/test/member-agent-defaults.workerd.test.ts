@@ -104,7 +104,9 @@ test("only the opted-in member and organization can use personal chat, backgroun
 				(frame) => frame.type === "turn.accepted" && frame.turnId === turnId,
 			)!;
 			const conversationId = String(receipt.conversationId);
-			await ws.awaitTurn(scope, turnId, 20_000);
+			expect(await ws.awaitTurn(scope, turnId, 20_000)).toMatchObject({
+				status: "finished",
+			});
 			const events = await ws.readEvents(scope, { conversationId });
 			expect(ofType(events, "turn.started")[0]).toMatchObject({
 				memberChat: true,

@@ -648,6 +648,10 @@ export async function seedCore() {
 	];
 	await testEnv.DB.batch([
 		...tables.map((table) => testEnv.DB.prepare(ddl(table))),
+		// No activation row: read identity and policy directly from the fixture DB.
+		testEnv.DB.prepare(
+			"CREATE TABLE IF NOT EXISTS auth_context_cache_state (id INTEGER PRIMARY KEY, version TEXT NOT NULL)",
+		),
 		// A Work title search reads its candidates from the trigram index.
 		...WORK_ITEM_TITLE_SEARCH_DDL.map((statement) =>
 			testEnv.DB.prepare(
