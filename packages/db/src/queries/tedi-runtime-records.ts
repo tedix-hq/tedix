@@ -1,18 +1,19 @@
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	type NewTediRuntimeSnapshot,
-	type TediRuntimeSnapshot,
-	tediRuntimeSnapshots,
+import type {
+	NewTediRuntimeSnapshot,
+	TediRuntimeSnapshot,
 } from "../schema/tedi-runtime";
 import {
 	type NewTediUsageEvent,
 	type TediUsageEvent,
 } from "../schema/tedi-usage";
-import { tediUsageEvents } from "../schema-pg/core";
-import { tedis } from "../schema/tedis";
+import {
+	tediUsageEvents,
+	tediRuntimeSnapshots,
+	tedis,
+} from "../schema-pg/core";
 import { chunkForBoundParams } from "../utils/batch";
 import { getAffectedRows } from "../utils/d1-result";
 
@@ -98,29 +99,27 @@ export async function cleanupOldSnapshots(
 	db: DbQueryClient,
 	olderThanDays: number = 7,
 ): Promise<number> {
-	const snapshots = coreTable(db, tediRuntimeSnapshots);
-	const tediTable = coreTable(db, tedis);
 	const batchSize = 2_000;
 	const maxBatches = 10;
 	const cutoff = new Date(
 		Date.now() - olderThanDays * 24 * 60 * 60 * 1000,
 	).toISOString();
-	// Every snapshot belongs to a tedi. Including its key lets SQLite use
+	// Every snapshot belongs to a tedi. Including its key lets Postgres use
 	// the (tedi_id, observed_at) index for the age filter.
-	const tediIds = db.select({ id: tediTable.id }).from(tediTable);
+	const tediIds = db.select({ id: tedis.id }).from(tedis);
 	const eligibleIds = db
-		.select({ id: snapshots.id })
-		.from(snapshots)
+		.select({ id: tediRuntimeSnapshots.id })
+		.from(tediRuntimeSnapshots)
 		.where(
 			and(
-				sql`${snapshots.tediId} IN ${tediIds}`,
-				lt(snapshots.observedAt, cutoff),
+				sql`${tediRuntimeSnapshots.tediId} IN ${tediIds}`,
+				lt(tediRuntimeSnapshots.observedAt, cutoff),
 			),
 		)
 		.limit(batchSize);
 	const statement = db
-		.delete(snapshots)
-		.where(sql`${snapshots.id} IN ${eligibleIds}`);
+		.delete(tediRuntimeSnapshots)
+		.where(sql`${tediRuntimeSnapshots.id} IN ${eligibleIds}`);
 
 	let deleted = 0;
 	for (let batch = 0; batch < maxBatches; batch += 1) {

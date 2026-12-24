@@ -1,20 +1,17 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	skillEntries as d1SkillEntries,
-	skillSchedules as d1SkillSchedules,
-} from "../schema/cognitive";
-import {
-	type Organization,
-	organizations as d1Organizations,
-} from "../schema/organizations";
-import { osWorkspaces as d1OsWorkspaces } from "../schema/os-workspaces";
-import { projects as d1Projects } from "../schema/projects";
-import { providerInstallations as d1ProviderInstallations } from "../schema/provider-installations";
+import type { Organization } from "../schema/organizations";
 import { chunkForBoundParams } from "../utils/batch";
 import { countLabel } from "../utils/row-dependent-helpers";
 import type { RowDependent } from "./row-dependents";
+import {
+	organizations,
+	osWorkspaces,
+	projects,
+	providerInstallations,
+	skillEntries,
+	skillSchedules,
+} from "../schema-pg/core";
 
 const DEPENDENT_LIST_LIMIT = 10;
 const dependentTotal = sql<number>`count(*) over ()`
@@ -26,7 +23,6 @@ export function buildTediWorkspaceReferencesStatement(
 	orgId: string,
 	tediId: string,
 ) {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	return db
 		.select({
 			id: osWorkspaces.id,
@@ -50,7 +46,6 @@ export function buildTediProjectReferencesStatement(
 	orgId: string,
 	tediId: string,
 ) {
-	const projects = coreTable(db, d1Projects);
 	return db
 		.select({
 			id: projects.id,
@@ -74,8 +69,6 @@ export function buildTediInstallationReferencesStatement(
 	orgId: string,
 	tediId: string,
 ) {
-	const providerInstallations = coreTable(db, d1ProviderInstallations);
-	const organizations = coreTable(db, d1Organizations);
 	return db
 		.select({
 			id: providerInstallations.id,
@@ -104,8 +97,6 @@ export function buildTediScheduleReferencesStatement(
 	orgId: string,
 	tediId: string,
 ) {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
-	const skillEntries = coreTable(db, d1SkillEntries);
 	return db
 		.select({
 			id: skillSchedules.id,
@@ -166,7 +157,6 @@ export function buildTediOrganizationReferencesStatement(
 	db: DbQueryClient,
 	orgId: string,
 ) {
-	const organizations = coreTable(db, d1Organizations);
 	return db
 		.select({ metadata: organizations.metadata })
 		.from(organizations)
@@ -199,7 +189,6 @@ export async function appendTediOrganizationReferences(
 	const ownedChannel = metadata?.ownedChannel;
 	const isChannelPublisher = ownedChannel?.publisherTediId === tediId;
 	if (stewardedProjectIds.length > 0 || stewardedKindEntries.length > 0) {
-		const projects = coreTable(db, d1Projects);
 		const stewardedProjects = (
 			await Promise.all(
 				chunkForBoundParams(stewardedProjectIds, 50).map((chunk) =>

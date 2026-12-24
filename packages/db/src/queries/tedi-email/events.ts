@@ -6,8 +6,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { tediEmailEvents as schemaEvents } from "../../schema/tedi-email";
+import { tediEmailEvents } from "../../schema-pg/core";
 
 export async function recordTediEmailEvent(
 	db: DbClient,
@@ -21,7 +20,7 @@ export async function recordTediEmailEvent(
 		payload?: Record<string, JsonValue> | null;
 	},
 ): Promise<void> {
-	await db.insert(coreTable(db, schemaEvents)).values({
+	await db.insert(tediEmailEvents).values({
 		id: crypto.randomUUID(),
 		tediId: input.tediId,
 		organizationId: input.organizationId,
@@ -61,7 +60,6 @@ export async function recordTediEmailOutcome(
 	db: DbClient,
 	input: TediEmailOutcomeInput,
 ): Promise<{ id: string; duplicate: boolean }> {
-	const tediEmailEvents = coreTable(db, schemaEvents);
 	const eventType =
 		input.kind === "worker_dispatch"
 			? "worker_dispatch_outcome"

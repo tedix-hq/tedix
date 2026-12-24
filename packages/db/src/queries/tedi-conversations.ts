@@ -1,19 +1,18 @@
 import { Buffer } from "node:buffer";
 import { and, desc, eq, isNotNull, notExists, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { tediSessionStates as schemaTediSessionStates } from "../schema/tedi-sessions";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+import { getLogStores } from "../log-stores";
 import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
+import { listPartitionTranscriptRows } from "./tedi-runtime-event-partitions";
 import {
 	runtimeRowsBefore,
 	type TediRuntimeEventCursor,
 	type TediRuntimeEventRow,
 } from "./tedi-runtime-event-writes";
 import type { DbQueryClient } from "../query-client";
+import { tediRuntimeEvents, tediSessionStates } from "../schema-pg/core";
 
 export type TediConversationCompactionEventRow = Pick<
 	TediRuntimeEventRow,
@@ -24,7 +23,6 @@ export async function listTediRunConversationHints(
 	db: DbClient,
 	input: { tediId: string; runId: string; limit: number } & TenantScope,
 ): Promise<Array<Pick<TediRuntimeEventRow, "conversationId" | "kind">>> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
 	return db
 		.select({
@@ -52,8 +50,6 @@ export async function listTediConversationIndexRows(
 		limit: number;
 	} & TenantScope,
 ): Promise<TediRuntimeEventRow[]> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
-	const tediSessionStates = coreTable(db, schemaTediSessionStates);
 	const newer = alias(tediRuntimeEvents, "newer_event");
 	input = { ...input, ...normalizeTenantScope(input) };
 	return db
@@ -105,7 +101,6 @@ export async function isTediConversationDeleted(
 	db: DbClient,
 	input: { organizationId: string; tediId: string; conversationId: string },
 ): Promise<boolean> {
-	const tediSessionStates = coreTable(db, schemaTediSessionStates);
 	const rows = await db
 		.select({ one: sql`1` })
 		.from(tediSessionStates)
@@ -130,11 +125,14 @@ export async function listTediConversationTranscriptRows(
 		limit: number;
 	} & TenantScope,
 ): Promise<TediRuntimeEventRow[]> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
+	const main = getLogStores(db)?.main;
 	const pages = await readLogStores(
 		db,
-		(store) => listTediConversationTranscriptRows(store, input),
+		(store) =>
+			store === main
+				? listTediConversationTranscriptRows(store, input)
+				: listPartitionTranscriptRows(store, input),
 		{
 			to:
 				typeof input.before === "string"
@@ -150,13 +148,10 @@ export async function listTediConversationTranscriptRows(
 				Buffer.compare(Buffer.from(b.id), Buffer.from(a.id)),
 			limit: input.limit,
 		});
-	const order =
-		coreStore(db) === "postgres"
-			? {
-					createdAt: sql`${tediRuntimeEvents.createdAt} COLLATE "C"`,
-					id: sql`${tediRuntimeEvents.id} COLLATE "C"`,
-				}
-			: tediRuntimeEvents;
+	const order = {
+		createdAt: sql`${tediRuntimeEvents.createdAt} COLLATE "C"`,
+		id: sql`${tediRuntimeEvents.id} COLLATE "C"`,
+	};
 	return db
 		.select()
 		.from(tediRuntimeEvents)
@@ -182,7 +177,6 @@ export async function getLatestTediConversationCompactionEvent(
 	db: DbClient,
 	input: { tediId: string; conversationId: string } & TenantScope,
 ): Promise<TediConversationCompactionEventRow | null> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [row] = await db
 		.select({

@@ -8,18 +8,16 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { type AnySQLiteColumn, alias } from "drizzle-orm/sqlite-core";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
-import { chatDispatchIdempotency as schemaChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import {
 	insertTediRuntimeEvent,
 	type TediRuntimeEventInsert,
 	type TediRuntimeEventRow,
 } from "./tedi-runtime-event-writes";
+import { anyIds, jsonRead } from "../core-store/pg-sql";
+import { chatDispatchIdempotency, tediRuntimeEvents } from "../schema-pg/core";
 
 export type OrphanRunCandidate = {
 	tediId: string;
@@ -47,7 +45,7 @@ const ORPHAN_DEFAULT_LOOKBACK_DAYS = 7;
 
 type RuntimeEventAlias = Record<
 	"tediId" | "runId" | "kind" | "payload" | "createdAt",
-	AnySQLiteColumn
+	AnyPgColumn
 >;
 
 export async function findOrphanRuns(
@@ -62,8 +60,6 @@ export async function findOrphanRuns(
 		limit?: number;
 	} = {},
 ): Promise<OrphanRunCandidate[]> {
-	const chatDispatchIdempotency = coreTable(db, schemaChatDispatchIdempotency);
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	const now = options.now ?? new Date();
 	const orphanAgeMinutes =
 		options.orphanAgeMinutes ?? ORPHAN_DEFAULT_AGE_MINUTES;
@@ -86,16 +82,16 @@ export async function findOrphanRuns(
 	const map = alias(chatDispatchIdempotency, "map");
 	const mappedTerm = alias(tediRuntimeEvents, "mapped_term");
 	const mappedAct = alias(tediRuntimeEvents, "mapped_act");
-	const sameOrganization = (correlated: AnySQLiteColumn) =>
+	const sameOrganization = (correlated: AnyPgColumn) =>
 		organizationId ? eq(correlated, run.organizationId) : undefined;
 	const sameRun = (correlated: RuntimeEventAlias) =>
 		and(eq(correlated.tediId, run.tediId), eq(correlated.runId, run.runId));
 	const successfulCompletion = (event: RuntimeEventAlias) =>
 		and(
 			sql`${event.kind} = 'message.completed'`,
-			sql`COALESCE(LOWER(${jsonRead(db, event.payload, ["status"])}), '')
+			sql`COALESCE(LOWER(${jsonRead(event.payload, ["status"])}), '')
 				NOT IN ('failed', 'error', 'canceled', 'cancelled')`,
-			sql`${jsonRead(db, event.payload, ["error"])} IS NULL`,
+			sql`${jsonRead(event.payload, ["error"])} IS NULL`,
 		);
 	const recentActivity = (event: RuntimeEventAlias) =>
 		and(
@@ -145,17 +141,11 @@ export async function findOrphanRuns(
 				.mapWith(Number)
 				.as("succeeded_lost"),
 		})
-		.from(
-			coreStore(db) === "postgres" || options.dueIds
-				? run
-				: organizationId
-					? sql`${run} INDEXED BY idx_tedi_runtime_events_org_unfinished`
-					: sql`${run} INDEXED BY idx_tedi_runtime_events_unfinished`,
-		)
+		.from(run)
 		.where(
 			and(
 				// bound-params: internal selector from claimWorkDue, LIMIT 50.
-				options.dueIds ? anyIds(db, run.id, options.dueIds) : undefined,
+				options.dueIds ? anyIds(run.id, options.dueIds) : undefined,
 				sql`${run.kind} = 'run.started'`,
 				eq(run.terminalSeen, 0),
 				isNotNull(run.runId),
@@ -199,7 +189,7 @@ export async function findOrphanRuns(
 								sameRun(own),
 								sameOrganization(own.organizationId),
 								sql`${own.kind} = 'step.retry'`,
-								sql`${jsonRead(db, own.payload, ["retryOwnedUntil"])} > ${nowIso}`,
+								sql`${jsonRead(own.payload, ["retryOwnedUntil"])} > ${nowIso}`,
 							),
 						),
 				),

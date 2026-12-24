@@ -4,15 +4,11 @@
 
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
-import {
-	type TediEmailAttachment,
-	tediEmailAttachments,
-	tediEmailMessages,
-} from "../../schema/tedi-email";
+import type { TediEmailAttachment } from "../../schema/tedi-email";
 import { prefixedColumns } from "../../utils/select";
 import type { NormalizedTediEmailMessage } from "./recipients";
 import { normalizeStoredMessage } from "./storage-normalization";
+import { tediEmailAttachments, tediEmailMessages } from "../../schema-pg/core";
 
 export async function getTediEmailAttachment(
 	db: DbClient,
@@ -21,10 +17,8 @@ export async function getTediEmailAttachment(
 	attachment: TediEmailAttachment;
 	message: NormalizedTediEmailMessage;
 } | null> {
-	// Attachments and messages both have `id` and `created_at`. Unaliased, D1
-	// collapses each pair into one output column, so the message fields shift left
-	// and the attachment's id/timestamp are returned as the message's — with the
-	// json recipient columns falling off the end as `"undefined" is not valid JSON`.
+	// Attachments and messages both have `id` and `created_at`;
+	// the prefixes keep both in a batch result.
 	const rows = await db
 		.select({
 			attachment: prefixedColumns(tediEmailAttachments, "attachment"),
@@ -150,14 +144,11 @@ export async function countRecentInboundTediEmailMessages(
 	const exclude = [
 		...new Set(input.excludeFromAddrs?.map((entry) => entry.toLowerCase())),
 	];
-	// Bind the entire allowlist as one value to stay within D1's parameter limit.
+	// Bind the entire allowlist as one value.
 	const entries = JSON.stringify(exclude);
-	const allowedSenders =
-		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements_text(${entries}::text::jsonb) AS sender(value)`
-			: sql`json_each(${entries}) AS sender`;
+	const allowedSenders = sql`jsonb_array_elements_text(${entries}::text::jsonb) AS sender(value)`;
 	const from = sql`lower(${tediEmailMessages.fromAddr})`;
-	// Compare literal suffixes because D1 caps LIKE patterns at 50 bytes.
+	// Compare literal suffixes so wildcard characters stay literal.
 	const suffix = sql`substr(${from}, length(${from}) - length(sender.value) + 1)`;
 	const rows = await db
 		.select({ total: sql<number>`count(*)` })

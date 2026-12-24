@@ -1,15 +1,10 @@
 import { createExecutionContext, env } from "cloudflare:test";
-import { describe, expect, test } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
+import { describe, expect, inject, test } from "vite-plus/test";
+import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { sharedTediMemoryStore } from "@tedix/db/queries/tedi-memory-store";
 import { TediMemoryAdapter } from "@tedix/db/queries/tedi-memory-adapter";
-import {
-	tediMemoryDocuments,
-	tediMemoryStoreRoutes,
-} from "@tedix/db/schema/tedi-memory";
-import { tedis } from "@tedix/db/schema/tedis";
+import { organizations, tedis } from "@tedix/db/schema-pg/core";
 import { MemoryOwnerOrganizationRefusal } from "@tedix/db/tenant-store/memory-owner";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { InternalEntrypoint } from "../src/index";
 import type { WorkspaceEnv } from "../src/env";
 import { createTediMemoryOwnerPort } from "../src/tedi-memory-move";
@@ -92,30 +87,34 @@ describe("memory through the runtime service entrypoint", () => {
 	});
 
 	test("moves one organization's tedi memory to its owner object and back", async () => {
-		for (const table of [tedis, tediMemoryDocuments, tediMemoryStoreRoutes])
-			for (const ddl of tableDdl(table, { foreignKeys: false }))
-				await env.DB.prepare(ddl).run();
+		const coreEnv = {
+			...env,
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: inject("coreDatabaseUrl"),
+		} as unknown as WorkspaceEnv;
 		const organizationId = "fictional-tedi-memory";
 		const scope = { organizationId, tediId: "tedi-a" };
-		const shared = createDbQueryClient(env.DB);
-		await shared
-			.insert(tedis)
-			.values({ id: "tedi-a", organizationId, name: "A", slug: "tedi-a" });
-		await new TediMemoryAdapter(
-			sharedTediMemoryStore(shared, scope),
-			scope,
-		).write({
-			key: "deploys",
-			value: { description: "Deploys", content: "Staging first." },
-			provenance: {
-				actor: { id: "tedi-a", kind: "tedi", organizationId },
-				source: { surface: "tedi_memory" },
-			},
+		await withCoreStore(coreEnv, async () => {
+			const shared = coreQueryDb(coreEnv);
+			await shared
+				.insert(organizations)
+				.values({ id: organizationId, name: "Memory", slug: organizationId });
+			await shared
+				.insert(tedis)
+				.values({ id: "tedi-a", organizationId, name: "A", slug: "tedi-a" });
+			await new TediMemoryAdapter(
+				sharedTediMemoryStore(shared, scope),
+				scope,
+			).write({
+				key: "deploys",
+				value: { description: "Deploys", content: "Staging first." },
+				provenance: {
+					actor: { id: "tedi-a", kind: "tedi", organizationId },
+					source: { surface: "tedi_memory" },
+				},
+			});
 		});
-		const runtime = new InternalEntrypoint(
-			createExecutionContext(),
-			env as unknown as WorkspaceEnv,
-		);
+		const runtime = new InternalEntrypoint(createExecutionContext(), coreEnv);
 		const owner = { kind: "organization", organizationId } as const;
 		const access = {
 			organizationId,

@@ -1,14 +1,11 @@
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { organizationMembers } from "../schema/organization-members";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
 import {
 	listCallableTedisBySlugs,
 	listTediRuntimeMetaBySlugs,
 } from "./tedi-slug-lookups";
+import { organizationMembers, organizations, tedis } from "../schema-pg/core";
 
 /**
  * Minimal drizzle double: `select().from().where()` resolves to `rows`.
@@ -40,11 +37,11 @@ describe("listCallableTedisBySlugs", () => {
 	it("returns organization tedis to the organization and a personal tedi only to its owner", async () => {
 		const { db, close } = await createMigratedPostgres();
 		onTestFinished(close);
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "org-1", name: "One", slug: "one" },
 			{ id: "org-2", name: "Two", slug: "two" },
 		]);
-		await db.insert(coreTable(db, organizationMembers)).values([
+		await db.insert(organizationMembers).values([
 			{
 				id: "m-owner",
 				organizationId: "org-1",
@@ -112,7 +109,7 @@ describe("listCallableTedisBySlugs", () => {
 				ownerUserId: "user-owner",
 			}),
 		])
-			await db.insert(coreTable(db, tedis)).values(row);
+			await db.insert(tedis).values(row);
 		const slugs = [
 			"shared",
 			"mine",

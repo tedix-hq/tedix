@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { tediEmailMessages, tediEmailThreads } from "../../schema/tedi-email";
 import { createMailboxFixture } from "../../test/tedi-email";
 import { recordTediEmailOutcome } from "./events";
 import {
@@ -8,6 +6,7 @@ import {
 	findUniqueInboundTediEmailMessageIdentityByHeader,
 	getInboundTediEmailMessageIdentity,
 } from "./messages";
+import { tediEmailMessages, tediEmailThreads } from "../../schema-pg/core";
 
 async function fixture() {
 	const { db, engine } = await createMailboxFixture();
@@ -28,7 +27,7 @@ async function fixture() {
 			...overrides,
 		};
 		await db
-			.insert(coreTable(db, tediEmailThreads))
+			.insert(tediEmailThreads)
 			.values({
 				id: message.threadId,
 				organizationId: message.organizationId,
@@ -37,7 +36,7 @@ async function fixture() {
 				lastMessageAt: "2026-01-01T00:01:00Z",
 			})
 			.onConflictDoNothing();
-		await db.insert(coreTable(db, tediEmailMessages)).values(message);
+		await db.insert(tediEmailMessages).values(message);
 	}
 	return { db, engine, insert };
 }

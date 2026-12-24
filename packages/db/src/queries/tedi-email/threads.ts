@@ -1,13 +1,7 @@
 import type { SQL } from "drizzle-orm";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { anyIds, coreStore } from "../../core-store/dialect";
-import {
-	type TediEmailMessage,
-	tediEmailAttachments,
-	tediEmailMessages,
-	tediEmailThreads,
-} from "../../schema/tedi-email";
+import type { TediEmailMessage } from "../../schema/tedi-email";
 import {
 	type NormalizedTediEmailThread,
 	normalizeEmailSubject,
@@ -24,6 +18,12 @@ import {
 	normalizeStoredMessage,
 	normalizeStoredThread,
 } from "./storage-normalization";
+import { anyIds } from "../../core-store/pg-sql";
+import {
+	tediEmailAttachments,
+	tediEmailMessages,
+	tediEmailThreads,
+} from "../../schema-pg/core";
 
 // Keep existing mailbox callers on this module's import path.
 export {
@@ -70,12 +70,9 @@ export async function listTediEmailThreads(
 		);
 	}
 	if (input.query?.trim()) {
-		// `instr`, not LIKE: D1 caps a LIKE/GLOB pattern at 50 bytes, so a 48+
-		// character subject search failed as a D1_ERROR.
+		// `strpos`, not LIKE: the search text is literal, wildcards included.
 		conditions.push(
-			coreStore(db) === "postgres"
-				? sql`strpos(lower(${tediEmailThreads.subjectNorm}), lower(${normalizeEmailSubject(input.query)})) > 0`
-				: sql`instr(lower(${tediEmailThreads.subjectNorm}), lower(${normalizeEmailSubject(input.query)})) > 0`,
+			sql`strpos(lower(${tediEmailThreads.subjectNorm}), lower(${normalizeEmailSubject(input.query)})) > 0`,
 		);
 	}
 
@@ -96,7 +93,6 @@ export async function listTediEmailThreads(
 						eq(tediEmailMessages.organizationId, input.organizationId),
 						eq(tediEmailMessages.tediId, input.tediId),
 						anyIds(
-							db,
 							tediEmailMessages.threadId,
 							page.map((thread) => thread.id),
 						),
@@ -137,7 +133,6 @@ async function attachMessages(
 		.from(tediEmailAttachments)
 		.where(
 			anyIds(
-				db,
 				tediEmailAttachments.messageId,
 				messages.map((message) => message.id),
 			),

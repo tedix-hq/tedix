@@ -1,13 +1,13 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { type Tedi, tedis } from "../schema/tedis";
+import type { Tedi } from "../schema/tedis";
+import { tedis } from "../schema-pg/core";
 
 /**
  * Get tedi by ID.
  *
  * Deliberately resolves retired tedis too. Retirement keeps the worker's
- * memory, rationale and artifacts in D1; audit reads, the retired-estate list
+ * memory, rationale and artifacts; audit reads, the retired-estate list
  * and any future restore all need the parent row to still be reachable by id.
  * Callers that must not act on a retired worker check `retiredAt`.
  */
@@ -15,11 +15,10 @@ export async function getTediById(
 	db: DbClient,
 	tediId: string,
 ): Promise<Tedi | undefined> {
-	const table = coreTable(db, tedis);
 	const [row] = await db
 		.select()
-		.from(table)
-		.where(eq(table.id, tediId))
+		.from(tedis)
+		.where(eq(tedis.id, tediId))
 		.limit(1);
 	return row;
 }
@@ -31,19 +30,18 @@ export async function listPersonalTediIdsOwnedBy(
 	ownerUserId: string,
 	limit: number,
 ): Promise<string[]> {
-	const table = coreTable(db, tedis);
 	const rows = await db
-		.select({ id: table.id })
-		.from(table)
+		.select({ id: tedis.id })
+		.from(tedis)
 		.where(
 			and(
-				eq(table.organizationId, organizationId),
-				eq(table.scope, "personal"),
-				eq(table.ownerUserId, ownerUserId),
-				isNull(table.retiredAt),
+				eq(tedis.organizationId, organizationId),
+				eq(tedis.scope, "personal"),
+				eq(tedis.ownerUserId, ownerUserId),
+				isNull(tedis.retiredAt),
 			),
 		)
-		.orderBy(asc(table.createdAt))
+		.orderBy(asc(tedis.createdAt))
 		.limit(limit);
 	return rows.map((row) => row.id);
 }

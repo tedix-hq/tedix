@@ -1,13 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { findOrphanRuns } from "./tedi-orphan-runs";
 
 const migration = "20261116000545_d1_recovery_read_indexes";
-const now = new Date("2026-11-16T00:00:00.000Z");
 const startedAt = "2026-11-15T23:00:00.000Z";
 
 function insertEvent(sqlite: ReturnType<typeof createMigratedSqlite>) {
@@ -78,56 +73,5 @@ it.each(["run.completed", "run.failed", "run.canceled"])(
 			{ id: "start-first", terminal_seen: 1 },
 			{ id: "start-second", terminal_seen: 1 },
 		]);
-	},
-);
-
-it.each([undefined, "org-1"])(
-	"visits only unfinished starts among 2,000 completed runs (scope %s)",
-	async (organizationId) => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		const event = insertEvent(sqlite);
-		for (let i = 0; i < 2000; i++) {
-			event(`start-${i}`, `run-${i}`);
-			event(`end-${i}`, `run-${i}`, "run.completed");
-		}
-		event("pending-1", "pending-1");
-		event("pending-2", "pending-2");
-		let visits = 0;
-		sqlite.function("visit_candidate", (value) => {
-			visits++;
-			return value;
-		});
-		let plan = "";
-		const db = createDbClient(
-			createD1Facade({
-				prepare(query) {
-					if (!query.startsWith("select")) return sqlite.prepare(query);
-					plan = sqlite
-						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-						.map((row) => row.detail)
-						.join("\n");
-					const instrumented = query.replace(
-						'"tedi_runtime_events"."run_id" is not null',
-						'visit_candidate("tedi_runtime_events"."run_id") is not null',
-					);
-					expect(instrumented).not.toBe(query);
-					return sqlite.prepare(instrumented);
-				},
-				exec: (query) => sqlite.exec(query),
-			}),
-		);
-		expect(
-			(await findOrphanRuns(db, { now, organizationId })).map(
-				(row) => row.runId,
-			),
-		).toEqual(["pending-1", "pending-2"]);
-		expect(visits).toBe(2);
-		expect(plan).toContain(
-			`SEARCH tedi_runtime_events USING INDEX idx_tedi_runtime_events_${organizationId ? "org_" : ""}unfinished`,
-		);
-		expect(plan).not.toMatch(
-			/SCAN (?:tedi_runtime_events|term|act|own|ar|res|ok|mapped_term|mapped_act)\b/,
-		);
 	},
 );

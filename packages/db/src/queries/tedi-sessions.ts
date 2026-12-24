@@ -1,11 +1,9 @@
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead } from "../core-store/dialect";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { tediSessionStates as schemaTediSessionStates } from "../schema/tedi-sessions";
+import { jsonRead } from "../core-store/pg-sql";
+import { tediRuntimeEvents, tediSessionStates } from "../schema-pg/core";
 
-export type TediSessionState = typeof schemaTediSessionStates.$inferSelect;
+export type TediSessionState = typeof tediSessionStates.$inferSelect;
 
 export async function getTediSessionState(
 	db: DbClient,
@@ -16,7 +14,6 @@ export async function getTediSessionState(
 		sessionKey: string;
 	},
 ): Promise<TediSessionState | null> {
-	const tediSessionStates = coreTable(db, schemaTediSessionStates);
 	const [row] = await db
 		.select()
 		.from(tediSessionStates)
@@ -56,7 +53,6 @@ export async function upsertTediSessionState(
 		lastSeenAt?: number;
 	},
 ): Promise<TediSessionState | null> {
-	const tediSessionStates = coreTable(db, schemaTediSessionStates);
 	const now = new Date().toISOString();
 	const hasTitle = input.title !== undefined;
 	const normalizedDerivedTitle = derivedTitle(input.derivedTitle);
@@ -128,7 +124,6 @@ export async function listTediSessionStates(
 	db: DbClient,
 	input: { organizationId: string; tediId: string; userId: string },
 ): Promise<TediSessionState[]> {
-	const tediSessionStates = coreTable(db, schemaTediSessionStates);
 	return db
 		.select()
 		.from(tediSessionStates)
@@ -149,7 +144,6 @@ export async function listTediConversationActivity(
 	db: DbClient,
 	input: { organizationId: string; tediId: string },
 ): Promise<Array<{ id: string; lastActivityIso: string | null }>> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	const rows = await db
 		.select({
 			conversationId: tediRuntimeEvents.conversationId,
@@ -180,30 +174,26 @@ export async function bulkSoftDeleteTediSessionStates(
 		sessionKeys: string[];
 	},
 ): Promise<number> {
-	const tediSessionStates = coreTable(db, schemaTediSessionStates);
 	const now = new Date().toISOString();
 	const keys = [...new Set(input.sessionKeys)];
 	if (!keys.length) return 0;
 	const entries = JSON.stringify(
 		keys.map((sessionKey) => ({ id: crypto.randomUUID(), sessionKey })),
 	);
-	const source =
-		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements(${entries}::text::jsonb) AS entry(value)`
-			: sql`json_each(${entries}) AS entry`;
+	const source = sql`jsonb_array_elements(${entries}::text::jsonb) AS entry(value)`;
 	await db
 		.insert(tediSessionStates)
 		.select(
 			db
 				.select({
-					id: sql<string>`${jsonRead(db, sql`entry.value`, ["id"])}`.as("id"),
+					id: sql<string>`${jsonRead(sql`entry.value`, ["id"])}`.as("id"),
 					organizationId: sql<string>`${input.organizationId}`.as(
 						"organization_id",
 					),
 					tediId: sql<string>`${input.tediId}`.as("tedi_id"),
 					userId: sql<string>`${input.userId}`.as("user_id"),
 					sessionKey:
-						sql<string>`${jsonRead(db, sql`entry.value`, ["sessionKey"])}`.as(
+						sql<string>`${jsonRead(sql`entry.value`, ["sessionKey"])}`.as(
 							"session_key",
 						),
 					title: sql<string | null>`null`.as("title"),

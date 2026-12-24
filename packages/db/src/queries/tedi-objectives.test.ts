@@ -9,13 +9,7 @@ import {
 	expect,
 	it,
 } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { auditDeliveryOutbox } from "../schema/audit-events";
-import { organizations } from "../schema/organizations";
-import { tediObjectives } from "../schema/tedi-objectives";
-import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
+import type { DbClient } from "../client";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { withAuditDelivery } from "./audit-delivery-context";
@@ -31,6 +25,12 @@ import {
 } from "./tedi-objectives";
 import { createWorkCase } from "./work-items/case-lifecycle";
 import { getWorkCase } from "./work-items/case-reads";
+import {
+	auditDeliveryOutbox,
+	organizations,
+	tediObjectives,
+	tedis,
+} from "../schema-pg/core";
 
 const baseParams = {
 	orgId: "org-1",
@@ -38,7 +38,7 @@ const baseParams = {
 	createdAt: "2026-07-16T00:00:00.000Z",
 } as const;
 
-it("backfills legacy goal ownership without losing project, Work or task links in D1", async () => {
+it("backfills legacy goal ownership without losing project, Work or task links in D1", () => {
 	const migration = "20261208013755_goal-accountable-owner";
 	using sqlite = createMigratedSqlite({ beforeMigration: migration });
 	sqlite.exec(`
@@ -59,11 +59,16 @@ it("backfills legacy goal ownership without losing project, Work or task links i
 	);
 	sqlite.exec(`BEGIN; ${sql} COMMIT;`);
 
-	const db = createDbClient(createD1Facade(sqlite));
-	expect(await getObjectiveById(db, "goal")).toMatchObject({
-		tediId: "tedi",
-		accountableOwnerType: "tedi",
-		accountableOwnerId: "tedi",
+	expect(
+		sqlite
+			.prepare(
+				"SELECT tedi_id, accountable_owner_type, accountable_owner_id FROM tedi_objectives WHERE id='goal'",
+			)
+			.get(),
+	).toMatchObject({
+		tedi_id: "tedi",
+		accountable_owner_type: "tedi",
+		accountable_owner_id: "tedi",
 	});
 	expect(
 		sqlite
@@ -83,7 +88,7 @@ it("backfills legacy goal ownership without losing project, Work or task links i
 	expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });
 
-describe("tedi objectives on Postgres", () => {
+describe("tedi objectives", () => {
 	let db: DbClient;
 	let close: () => void | Promise<void>;
 
@@ -91,18 +96,18 @@ describe("tedi objectives on Postgres", () => {
 		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		close = fixture.close;
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "org-1", name: "Org 1", slug: "org-1" },
 			{ id: "org-2", name: "Org 2", slug: "org-2" },
 		]);
-		await db.insert(coreTable(db, tedis)).values([
+		await db.insert(tedis).values([
 			{ id: "tedi-1", organizationId: "org-1", name: "Tedi 1", slug: "tedi-1" },
 			{ id: "tedi-2", organizationId: "org-1", name: "Tedi 2", slug: "tedi-2" },
 		]);
 	}, 120_000);
 
 	beforeEach(async () => {
-		await db.delete(coreTable(db, tediObjectives));
+		await db.delete(tediObjectives);
 	});
 
 	afterAll(async () => {
@@ -150,11 +155,10 @@ describe("tedi objectives on Postgres", () => {
 			...assignedObjective,
 			id: "old-domains",
 		});
-		const objectives = coreTable(db, tediObjectives);
 		await db
-			.update(objectives)
+			.update(tediObjectives)
 			.set({ linkedDomains: ["historical"] })
-			.where(eq(objectives.id, id));
+			.where(eq(tediObjectives.id, id));
 		const heartbeat = {
 			progress: { step: 2 },
 			updatedAt: "2026-11-02T00:00:00.000Z",
@@ -171,9 +175,9 @@ describe("tedi objectives on Postgres", () => {
 		expect(current).not.toHaveProperty("linkedDomains");
 		await expect(
 			db
-				.select({ linkedDomains: objectives.linkedDomains })
-				.from(objectives)
-				.where(eq(objectives.id, id)),
+				.select({ linkedDomains: tediObjectives.linkedDomains })
+				.from(tediObjectives)
+				.where(eq(tediObjectives.id, id)),
 		).resolves.toEqual([{ linkedDomains: ["historical"] }]);
 	});
 
@@ -219,11 +223,10 @@ describe("tedi objectives on Postgres", () => {
 		expect((await getObjectiveById(db, objective.id))?.gateConfig).toEqual(
 			input.gateConfig,
 		);
-		const outbox = coreTable(db, auditDeliveryOutbox);
 		const rows = await db
 			.select()
-			.from(outbox)
-			.where(eq(outbox.resourceId, objective.id));
+			.from(auditDeliveryOutbox)
+			.where(eq(auditDeliveryOutbox.resourceId, objective.id));
 		expect(rows).toMatchObject([
 			{
 				action: "tedi_objective.autonomy_graduated",

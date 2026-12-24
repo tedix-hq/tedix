@@ -27,7 +27,7 @@ import {
 } from "./kernel-runtime-events/writes";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import { insertTediRuntimeEvent } from "./tedi-runtime-event-writes";
-import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
+import { listPartitionTediRuntimeEvents } from "./tedi-runtime-event-partitions";
 import {
 	findKernelRuntimeRunByChild,
 	getKernelRuntimeRun,
@@ -369,7 +369,7 @@ describe("run-scoped runtime event reads under production statistics", () => {
 		const { db, sqlite } = fixture();
 		seedProductionRuntimeEventStatistics(sqlite);
 		const statements = captureStatements(sqlite);
-		await listTediRuntimeEventsForRouter(db, {
+		await listPartitionTediRuntimeEvents(db, {
 			organizationId: "org-1",
 			tediId: "tedi-1",
 			runId: "run-1",
@@ -434,10 +434,10 @@ describe("run-scoped runtime event reads under production statistics", () => {
 			kinds: ["message.completed"],
 			order: "desc",
 			limit: 1,
-		} satisfies Parameters<typeof listTediRuntimeEventsForRouter>[1];
+		} satisfies Parameters<typeof listPartitionTediRuntimeEvents>[1];
 		for (const read of [
 			listTediRuntimeEvents,
-			listTediRuntimeEventsForRouter,
+			listPartitionTediRuntimeEvents,
 		]) {
 			await expect(read(db, input)).resolves.toMatchObject([{ id: "e-2" }]);
 			expect(statements).toHaveLength(1);
@@ -462,7 +462,7 @@ describe("run-scoped runtime event reads under production statistics", () => {
 			createdAt,
 		});
 		const statements = captureStatements(sqlite);
-		const rows = await listTediRuntimeEventsForRouter(db, {
+		const rows = await listPartitionTediRuntimeEvents(db, {
 			organizationId: "org-1",
 			tediId: "tedi-1",
 			conversationId,
@@ -488,16 +488,16 @@ it.each([
 			"run.completed",
 			"run.failed",
 			"run.canceled",
-		] satisfies Parameters<typeof listTediRuntimeEventsForRouter>[1]["kinds"],
+		] satisfies Parameters<typeof listPartitionTediRuntimeEvents>[1]["kinds"],
 	},
 	{ label: "no kind filter", kinds: undefined },
 ])(
-	"pins the conversation index for router reads with $label",
+	"pins the conversation index for partition reads with $label",
 	async ({ kinds }) => {
 		const { db, sqlite } = fixture();
 		seedProductionRuntimeEventStatistics(sqlite);
 		const statements = captureStatements(sqlite);
-		await listTediRuntimeEventsForRouter(db, {
+		await listPartitionTediRuntimeEvents(db, {
 			organizationId: "org-1",
 			tediId: "tedi-1",
 			conversationId: "conversation-1",

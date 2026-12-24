@@ -1,12 +1,8 @@
 import { and, eq, ne, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	tediMemoryStoreRoutes,
-	type TediMemoryStorePlane,
-} from "../../schema/tedi-memory";
+import type { TediMemoryStorePlane } from "../../schema/tedi-memory";
 import { batchNonEmpty } from "../../utils/batch";
+import { tediMemoryStoreRoutes } from "../../schema-pg/core";
 
 /** Thrown, and sent across the owner RPC, while an organization's memory moves stores. */
 export const TEDI_MEMORY_MOVING_MESSAGE =
@@ -23,7 +19,6 @@ export function routeLock(
 	organizationId: string,
 	mode: "write" | "move",
 ) {
-	if (coreStore(db) !== "postgres") return [];
 	const lock = sql.raw(
 		mode === "move" ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared",
 	);
@@ -39,14 +34,13 @@ export function routeLock(
 
 /** Shared writes are fenced once the organization leaves the shared plane. */
 export function movedOffShared(db: DbQueryClient, organizationId: string) {
-	const routes = coreTable(db, tediMemoryStoreRoutes);
 	return db
 		.select({ fenced: sql`1`.as("fenced") })
-		.from(routes)
+		.from(tediMemoryStoreRoutes)
 		.where(
 			and(
-				eq(routes.organizationId, organizationId),
-				ne(routes.plane, "shared"),
+				eq(tediMemoryStoreRoutes.organizationId, organizationId),
+				ne(tediMemoryStoreRoutes.plane, "shared"),
 			),
 		);
 }
@@ -65,11 +59,13 @@ export async function readTediMemoryStoreRoute(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<TediMemoryStoreRoute> {
-	const routes = coreTable(db, tediMemoryStoreRoutes);
 	const [row] = await db
-		.select({ plane: routes.plane, claim: routes.updatedAt })
-		.from(routes)
-		.where(eq(routes.organizationId, organizationId))
+		.select({
+			plane: tediMemoryStoreRoutes.plane,
+			claim: tediMemoryStoreRoutes.updatedAt,
+		})
+		.from(tediMemoryStoreRoutes)
+		.where(eq(tediMemoryStoreRoutes.organizationId, organizationId))
 		.limit(1);
 	return row ?? { plane: "shared", claim: null };
 }
@@ -99,7 +95,6 @@ export async function moveTediMemoryStoreRoute(
 		parityDigest?: string | null;
 	},
 ): Promise<boolean> {
-	const routes = coreTable(db, tediMemoryStoreRoutes);
 	const values = {
 		plane: params.to,
 		updatedBy: params.updatedBy,
@@ -110,26 +105,26 @@ export async function moveTediMemoryStoreRoute(
 	const change =
 		params.from !== "shared"
 			? db
-					.update(routes)
+					.update(tediMemoryStoreRoutes)
 					.set(values)
 					.where(
 						and(
-							eq(routes.organizationId, params.organizationId),
-							eq(routes.plane, params.from),
-							eq(routes.updatedAt, params.fromClaim!),
+							eq(tediMemoryStoreRoutes.organizationId, params.organizationId),
+							eq(tediMemoryStoreRoutes.plane, params.from),
+							eq(tediMemoryStoreRoutes.updatedAt, params.fromClaim!),
 						),
 					)
-					.returning({ organizationId: routes.organizationId })
+					.returning({ organizationId: tediMemoryStoreRoutes.organizationId })
 			: // No row is the shared plane, so only a move from it may create one.
 				db
-					.insert(routes)
+					.insert(tediMemoryStoreRoutes)
 					.values({ organizationId: params.organizationId, ...values })
 					.onConflictDoUpdate({
-						target: routes.organizationId,
+						target: tediMemoryStoreRoutes.organizationId,
 						set: values,
-						setWhere: eq(routes.plane, "shared"),
+						setWhere: eq(tediMemoryStoreRoutes.plane, "shared"),
 					})
-					.returning({ organizationId: routes.organizationId });
+					.returning({ organizationId: tediMemoryStoreRoutes.organizationId });
 	const results = await db.batch(
 		batchNonEmpty([...routeLock(db, params.organizationId, "move"), change]),
 	);

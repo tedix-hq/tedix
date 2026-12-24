@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { TediSessionStatePatchSchema } from "@tedix/api-contract/schemas/tedi-sessions";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
-import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getTediSessionState,
@@ -13,6 +9,7 @@ import {
 	listTediConversationActivity,
 	bulkSoftDeleteTediSessionStates,
 } from "./tedi-sessions";
+import { organizations, tediRuntimeEvents, tedis } from "../schema-pg/core";
 
 describe("conversation state", () => {
 	let db: DbClient;
@@ -22,11 +19,11 @@ describe("conversation state", () => {
 		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		close = fixture.close;
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "org", name: "Example", slug: "example" },
 			{ id: "other", name: "Other", slug: "other" },
 		]);
-		await db.insert(coreTable(db, tedis)).values([
+		await db.insert(tedis).values([
 			{ id: "tedi", organizationId: "org", name: "Example", slug: "example" },
 			{ id: "other", organizationId: "other", name: "Other", slug: "other" },
 		]);
@@ -67,7 +64,7 @@ describe("conversation state", () => {
 	});
 
 	it("returns the latest conversation activity within scope", async () => {
-		await db.insert(coreTable(db, tediRuntimeEvents)).values([
+		await db.insert(tediRuntimeEvents).values([
 			{
 				id: "one",
 				organizationId: "org",

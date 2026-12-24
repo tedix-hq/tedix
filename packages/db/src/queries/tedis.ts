@@ -8,20 +8,14 @@
 
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { unixTime } from "../core-store/dialect";
-import {
-	type NewTedi,
-	type Tedi,
-	tedis,
-	tedis as schemaTedis,
-} from "../schema/tedis";
-import {
-	type NewTediCustomDomain,
-	type TediCustomDomain,
-	tediCustomDomains,
+import type { NewTedi, Tedi } from "../schema/tedis";
+import type {
+	NewTediCustomDomain,
+	TediCustomDomain,
 } from "../schema/tedi-custom-domains";
 import { canonicalTediOwner, getTediById } from "./tedi-reads";
+import { unixTime } from "../core-store/pg-sql";
+import { tediCustomDomains, tedis } from "../schema-pg/core";
 
 // ============================================================================
 // Write Operations
@@ -87,7 +81,7 @@ export interface RetireTediParams {
  * cognitive state the product promises survives. Retiring keeps the parent row
  * so the cascade never fires.
  *
- * One conditional UPDATE, not a transaction (D1 rejects BEGIN): the
+ * One conditional UPDATE, not a transaction: the
  * `retired_at IS NULL` predicate makes this a CAS, so a concurrent or repeated
  * retire returns `undefined` instead of overwriting the first retirement stamp
  * or double-renaming the slug. It performs four things at once:
@@ -161,7 +155,6 @@ export async function updateTediHeartbeat(
 		runtimeStatus === "sleeping" ||
 		runtimeStatus === "unknown" ||
 		runtimeStatus === "error";
-	const tedis = coreTable(db, schemaTedis);
 
 	await db
 		.update(tedis)
@@ -179,7 +172,7 @@ export async function updateTediHeartbeat(
 					? sql`NOT (
 							${tedis.runtimeStatus} IN ('running', 'starting')
 							AND ${tedis.lastSeenAt} IS NOT NULL
-							AND ${unixTime(db, sql`replace(${tedis.lastSeenAt}, 'T', ' ')`)} > ${unixTime(db, sql`replace(${observedAt}, 'T', ' ')`)}
+							AND ${unixTime(sql`replace(${tedis.lastSeenAt}, 'T', ' ')`)} > ${unixTime(sql`replace(${observedAt}, 'T', ' ')`)}
 						)`
 					: sql`1 = 1`,
 			),
@@ -275,13 +268,12 @@ export async function updateTediRuntimeActivity(
 	timestamp: string,
 	opts: { heartbeat?: boolean } = {},
 ): Promise<void> {
-	const table = coreTable(db, schemaTedis);
-	const clock = opts.heartbeat ? table.lastHeartbeatAt : table.lastActivityAt;
+	const clock = opts.heartbeat ? tedis.lastHeartbeatAt : tedis.lastActivityAt;
 	const windowStart = new Date(
 		Date.parse(timestamp) - TEDI_ACTIVITY_WRITE_WINDOW_MS,
 	).toISOString();
 	await db
-		.update(table)
+		.update(tedis)
 		.set({
 			...(opts.heartbeat
 				? { lastHeartbeatAt: timestamp }
@@ -289,6 +281,6 @@ export async function updateTediRuntimeActivity(
 			updatedAt: sql`(CURRENT_TIMESTAMP)`,
 		})
 		.where(
-			and(eq(table.id, tediId), or(isNull(clock), lte(clock, windowStart))),
+			and(eq(tedis.id, tediId), or(isNull(clock), lte(clock, windowStart))),
 		);
 }

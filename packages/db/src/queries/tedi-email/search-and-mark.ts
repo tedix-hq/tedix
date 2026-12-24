@@ -1,8 +1,6 @@
 import type { SQL } from "drizzle-orm";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
-import { tediEmailMessages, tediEmailThreads } from "../../schema/tedi-email";
 import { toJsonRecord } from "../../utils/json";
 import { prefixedColumns } from "../../utils/select";
 import { recordTediEmailEvent } from "./events";
@@ -16,6 +14,7 @@ import {
 	normalizeStoredMessage,
 	normalizeStoredThread,
 } from "./storage-normalization";
+import { tediEmailMessages, tediEmailThreads } from "../../schema-pg/core";
 
 export function emailThreadMatch() {
 	return and(
@@ -74,23 +73,18 @@ export async function searchTediEmail(
 	}>
 > {
 	const limit = clampLimit(input.limit);
-	// `instr`, not LIKE: D1 caps a LIKE/GLOB pattern at 50 bytes, so a 48+
-	// character search (a pasted subject line) failed as a D1_ERROR.
+	// `strpos`, not LIKE: the search text is literal, wildcards included.
 	const q = input.query.trim().toLowerCase();
-	// An empty needle matches every row (`instr(x, '')` is 1), so a
+	// An empty needle matches every row (`strpos(x, '')` is 1), so a
 	// whitespace-only search returns no results instead.
 	if (q.length === 0) return [];
 	// Address lists are jsonb on Postgres; search their serialized text.
 	const contains = (column: SQL) =>
-		coreStore(db) === "postgres"
-			? sql`strpos(lower((${column})::text), ${q}) > 0`
-			: sql`instr(lower(${column}), ${q}) > 0`;
+		sql`strpos(lower((${column})::text), ${q}) > 0`;
 	// `prefixedColumns`, not the bare tables: selecting both under distinct TS
 	// keys still emits their raw column names, so `id`, `organization_id`,
-	// `tedi_id`, `status`, `created_at` and `updated_at` appeared twice and D1
-	// collapsed them — search hits came back with the thread's id and status on
-	// the message, and the thread's `participants_json` shifted off the end and
-	// threw `"undefined" is not valid JSON`.
+	// `tedi_id`, `status`, `created_at` and `updated_at` would appear
+	// twice and collapse in a batch result.
 	const rows = await db
 		.select({
 			message: prefixedColumns(tediEmailMessages, "message"),

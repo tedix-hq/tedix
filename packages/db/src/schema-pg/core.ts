@@ -12921,11 +12921,24 @@ export const tedis = pgTable(
 			>()
 			.notNull()
 			.default("standard"),
-		toolPolicy: jsonb("tool_policy"),
-		selfImprovementPolicy: jsonb("self_improvement_policy"),
-		budgets: jsonb("budgets"),
-		quietHours: jsonb("quiet_hours"),
-		governanceOverride: jsonb("governance_override"),
+		toolPolicy:
+			jsonb("tool_policy").$type<
+				NonNullable<(typeof d1Tedis.$inferSelect)["toolPolicy"]>
+			>(),
+		selfImprovementPolicy: jsonb("self_improvement_policy").$type<
+			NonNullable<(typeof d1Tedis.$inferSelect)["selfImprovementPolicy"]>
+		>(),
+		budgets:
+			jsonb("budgets").$type<
+				NonNullable<(typeof d1Tedis.$inferSelect)["budgets"]>
+			>(),
+		quietHours:
+			jsonb("quiet_hours").$type<
+				NonNullable<(typeof d1Tedis.$inferSelect)["quietHours"]>
+			>(),
+		governanceOverride: jsonb("governance_override").$type<
+			NonNullable<(typeof d1Tedis.$inferSelect)["governanceOverride"]>
+		>(),
 		runtimeProfileId: text("runtime_profile_id"),
 		policyPackId: text("policy_pack_id"),
 		workspaceTemplateSetId: text("workspace_template_set_id"),

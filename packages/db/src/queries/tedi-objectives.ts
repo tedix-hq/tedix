@@ -8,34 +8,29 @@
 import { DEFAULT_STANDING_OBJECTIVE_GATE_CONFIG } from "@tedix/api-contract/contracts/tedi-objectives";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, getColumns } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	type OrganizationPurposeCharter,
-	organizationPurposeCharters as d1OrganizationPurposeCharters,
-} from "../schema/organization-purpose";
-import {
-	type ObjectiveRiskLevel,
-	type ObjectiveStatus,
-	type ObjectiveType,
-	type TediObjective,
-	tediObjectives as d1TediObjectives,
+import type { OrganizationPurposeCharter } from "../schema/organization-purpose";
+import type {
+	ObjectiveRiskLevel,
+	ObjectiveStatus,
+	ObjectiveType,
+	TediObjective,
 } from "../schema/tedi-objectives";
 import {
 	isEmptyGateConfig,
 	readObjectiveGateConfig as readGateConfig,
 	saveObjectiveGateProgress as saveGateProgress,
 } from "./tedi-objective-gates";
+import { organizationPurposeCharters, tediObjectives } from "../schema-pg/core";
 
 // Preserve the existing objective query imports for callers.
 export const readObjectiveGateConfig = readGateConfig;
 export const saveObjectiveGateProgress = saveGateProgress;
 
 // The column remains in storage until its historical values can be reviewed.
-function objectiveColumns(db: DbQueryClient) {
-	const { linkedDomains: _linkedDomains, ...columns } = getColumns(
-		coreTable(db, d1TediObjectives),
-	);
+function objectiveColumns() {
+	const { linkedDomains: _linkedDomains, ...columns } =
+		getColumns(tediObjectives);
 	return columns;
 }
 
@@ -104,8 +99,7 @@ export async function listObjectives(
 	db: DbQueryClient,
 	options: ListObjectivesOptions,
 ): Promise<{ data: TediObjective[]; total: number }> {
-	const tediObjectives = coreTable(db, d1TediObjectives);
-	const columns = objectiveColumns(db);
+	const columns = objectiveColumns();
 	const { limit = 50, offset = 0 } = options;
 
 	const conditions: ReturnType<typeof eq>[] = [];
@@ -149,9 +143,8 @@ export async function getObjectiveById(
 	id: string,
 	orgId?: string,
 ): Promise<TediObjective | undefined> {
-	const tediObjectives = coreTable(db, d1TediObjectives);
 	const results = await db
-		.select(objectiveColumns(db))
+		.select(objectiveColumns())
 		.from(tediObjectives)
 		.where(
 			and(
@@ -170,11 +163,6 @@ export async function createObjective(
 	db: DbQueryClient,
 	data: CreateObjectiveParams,
 ): Promise<TediObjective> {
-	const tediObjectives = coreTable(db, d1TediObjectives);
-	const organizationPurposeCharters = coreTable(
-		db,
-		d1OrganizationPurposeCharters,
-	);
 	// WS6 gate↔objective coupling: standing objectives are gated by default.
 	// An explicit gateConfig always wins; an omitted/empty one gets the
 	// first_n(3) default so processGateGraduation governs real work.
@@ -232,7 +220,7 @@ export async function createObjective(
 			budgetConfig: data.budgetConfig ?? {},
 			createdAt: data.createdAt,
 		})
-		.returning(objectiveColumns(db));
+		.returning(objectiveColumns());
 	return results[0]!;
 }
 
@@ -242,7 +230,6 @@ export async function updateObjective(
 	params: UpdateObjectiveParams,
 	orgId?: string,
 ): Promise<TediObjective | undefined> {
-	const tediObjectives = coreTable(db, d1TediObjectives);
 	const set: Record<string, unknown> = { updatedAt: params.updatedAt };
 	if (params.owner) {
 		set.accountableOwnerType = params.owner.accountableOwnerType;
@@ -275,7 +262,7 @@ export async function updateObjective(
 				orgId === undefined ? undefined : eq(tediObjectives.orgId, orgId),
 			),
 		)
-		.returning(objectiveColumns(db));
+		.returning(objectiveColumns());
 	return results[0];
 }
 
@@ -284,7 +271,6 @@ export async function deleteObjective(
 	id: string,
 	retiredAt: string,
 ): Promise<boolean> {
-	const tediObjectives = coreTable(db, d1TediObjectives);
 	// Objectives are audit/purpose anchors. A hard delete would invoke legacy
 	// ON DELETE SET NULL references and turn objective-class Work Items into
 	// invalid, purpose-less rows. Preserve the anchor and retire it instead.
@@ -296,6 +282,6 @@ export async function deleteObjective(
 			completedAt: retiredAt,
 		})
 		.where(eq(tediObjectives.id, id))
-		.returning(objectiveColumns(db));
+		.returning(objectiveColumns());
 	return results.length > 0;
 }

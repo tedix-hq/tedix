@@ -1,28 +1,25 @@
 import { and, asc, desc, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	tediMemoryDocuments as sharedDocuments,
-	type TediMemoryDocumentKind,
-	type TediMemoryDocumentRow,
+import type {
+	TediMemoryDocumentKind,
+	TediMemoryDocumentRow,
 } from "../../schema/tedi-memory";
 import {
 	documentScope,
 	type TediDocumentTable,
 	type TediMemoryDocumentParams,
 } from "./documents";
+import { tediMemoryDocuments } from "../../schema-pg/core";
 
 export async function getTediMemoryDocumentVersion(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams & { version: number },
-	table: TediDocumentTable = coreTable(db, sharedDocuments),
+	table: TediDocumentTable = tediMemoryDocuments,
 ): Promise<TediMemoryDocumentRow | null> {
 	const [row] = await db
 		.select()
 		.from(table)
-		.where(
-			and(documentScope(db, params, table), eq(table.version, params.version)),
-		)
+		.where(and(documentScope(params, table), eq(table.version, params.version)))
 		.limit(1);
 	return row ?? null;
 }
@@ -31,12 +28,12 @@ export async function getTediMemoryDocumentVersion(
 export async function listTediMemoryDocumentVersions(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams & { limit: number },
-	table: TediDocumentTable = coreTable(db, sharedDocuments),
+	table: TediDocumentTable = tediMemoryDocuments,
 ): Promise<TediMemoryDocumentRow[]> {
 	return db
 		.select()
 		.from(table)
-		.where(documentScope(db, params, table))
+		.where(documentScope(params, table))
 		.orderBy(desc(table.version))
 		.limit(params.limit);
 }
@@ -45,12 +42,12 @@ export async function listTediMemoryDocumentVersions(
 export async function listTediMemoryDocumentHistory(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams,
-	table: TediDocumentTable = coreTable(db, sharedDocuments),
+	table: TediDocumentTable = tediMemoryDocuments,
 ): Promise<TediMemoryDocumentRow[]> {
 	return db
 		.select()
 		.from(table)
-		.where(documentScope(db, params, table))
+		.where(documentScope(params, table))
 		.orderBy(asc(table.version));
 }
 
@@ -58,7 +55,7 @@ export async function listTediMemoryDocumentHistory(
 export async function listTediMemoryDocumentKeys(
 	db: DbQueryClient,
 	params: { organizationId: string; tediId: string },
-	table: TediDocumentTable = coreTable(db, sharedDocuments),
+	table: TediDocumentTable = tediMemoryDocuments,
 ): Promise<{ kind: TediMemoryDocumentKind; name: string }[]> {
 	return db
 		.selectDistinct({

@@ -1,19 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { tedis } from "../../schema/tedis";
-import {
-	tediEmailAttachments,
-	tediEmailMessages,
-	tediEmailThreads,
-} from "../../schema/tedi-email";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	getTediEmailThread,
 	listTediEmailThreads,
 	searchTediEmail,
 } from "./threads";
+import {
+	organizations,
+	tediEmailAttachments,
+	tediEmailMessages,
+	tediEmailThreads,
+	tedis,
+} from "../../schema-pg/core";
 
 const SCOPE = { tediId: "tedi-1", organizationId: "org-1" };
 const AT = "2026-10-01T00:00:00Z";
@@ -26,9 +25,9 @@ describe("tedi email search and hydration", () => {
 		db = fixture.db;
 		close = fixture.close;
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: SCOPE.organizationId, name: "Example", slug: "example" });
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: SCOPE.tediId,
 			organizationId: SCOPE.organizationId,
 			name: "Tedi",
@@ -40,14 +39,14 @@ describe("tedi email search and hydration", () => {
 	});
 
 	async function insert(id: string, subject: string, body: string) {
-		await db.insert(coreTable(db, tediEmailThreads)).values({
+		await db.insert(tediEmailThreads).values({
 			id,
 			...SCOPE,
 			subjectNorm: subject.toLowerCase(),
 			participants: [],
 			lastMessageAt: AT,
 		});
-		await db.insert(coreTable(db, tediEmailMessages)).values({
+		await db.insert(tediEmailMessages).values({
 			id: `m-${id}`,
 			threadId: id,
 			...SCOPE,
@@ -61,7 +60,7 @@ describe("tedi email search and hydration", () => {
 		});
 	}
 
-	// D1 rejects LIKE patterns beyond 50 bytes; Postgres needs strpos and JSON casts.
+	// Search text is literal, and recipient lists are jsonb.
 	it("lists threads by a long subject query", async () => {
 		const subject =
 			"Re: Quarterly reconciliation of the Northwind receivables ledger for Fabrikam";
@@ -110,13 +109,13 @@ describe("tedi email search and hydration", () => {
 	it("hydrates latest messages and ordered attachments with constant query counts", async () => {
 		await insert("hydrate-a", "hydrate", "body");
 		await insert("hydrate-b", "hydrate", "body");
-		await db.insert(coreTable(db, tediEmailThreads)).values({
+		await db.insert(tediEmailThreads).values({
 			id: "hydrate-empty",
 			...SCOPE,
 			subjectNorm: "hydrate",
 			lastMessageAt: AT,
 		});
-		await db.insert(coreTable(db, tediEmailMessages)).values([
+		await db.insert(tediEmailMessages).values([
 			{
 				id: "latest-a",
 				subject: "hydrate",
@@ -140,7 +139,7 @@ describe("tedi email search and hydration", () => {
 				createdAt: "2026-10-01T12:00:00Z",
 			},
 		]);
-		await db.insert(coreTable(db, tediEmailAttachments)).values([
+		await db.insert(tediEmailAttachments).values([
 			{
 				id: "later",
 				messageId: "latest-a",

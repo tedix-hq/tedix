@@ -1,19 +1,17 @@
 import { type SQL, type SQLWrapper, and, eq, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
 import { getLogStores } from "../log-stores";
 import type { DbQueryClient } from "../query-client";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { findLogArchiveRow } from "../utils/log-archive";
 import { overlappingLogPartitions } from "../utils/log-store";
 import { d1RetentionCutoff } from "./d1-retention";
 import { D1_RETENTION_TABLES } from "./d1-retention-tables";
+import { tediRuntimeEvents as logTediRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { tediRuntimeEvents } from "../schema-pg/core";
 
-export type TediRuntimeEventRow = typeof schemaTediRuntimeEvents.$inferSelect;
-export type TediRuntimeEventInsert =
-	typeof schemaTediRuntimeEvents.$inferInsert;
+export type TediRuntimeEventRow = typeof tediRuntimeEvents.$inferSelect;
+export type TediRuntimeEventInsert = typeof tediRuntimeEvents.$inferInsert;
 export type TediRuntimeEventKind = TediRuntimeEventInsert["kind"];
 export type TediRuntimeEventCursor = Pick<
 	TediRuntimeEventRow,
@@ -39,7 +37,7 @@ export function recentTediRuntimeEventPrimary(
 	since: string | undefined,
 ): DbQueryClient | undefined {
 	const stores = getLogStores(db);
-	if (!stores || !since || coreStore(db) !== "postgres") return undefined;
+	if (!stores || !since) return undefined;
 	if (!Number.isFinite(Date.parse(since))) return undefined;
 	const retention = D1_RETENTION_TABLES.tedi_runtime_events!;
 	const cutoff = d1RetentionCutoff(
@@ -54,7 +52,6 @@ export async function insertTediRuntimeEvent(
 	db: DbClient,
 	input: TediRuntimeEventInsert & TenantScope,
 ): Promise<TediRuntimeEventRow | null> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const metadataTraceId = input.runtimeMetadata?.traceId;
 	const [row] = await db
@@ -78,29 +75,37 @@ export async function getTediRuntimeEventById(
 	options: { since?: string } = {},
 ): Promise<TediRuntimeEventRow | null> {
 	scope = { ...scope, ...normalizeTenantScope(scope) };
-	const read = (store: DbQueryClient) => {
-		const tediRuntimeEvents = coreTable(store, schemaTediRuntimeEvents);
-		return store
-			.select()
-			.from(tediRuntimeEvents)
-			.where(
-				and(
-					eq(tediRuntimeEvents.id, id),
-					eq(tediRuntimeEvents.organizationId, scope.organizationId),
-					scope.tediId ? eq(tediRuntimeEvents.tediId, scope.tediId) : undefined,
-				),
-			)
-			.limit(1);
-	};
+	const matches = (
+		table: typeof tediRuntimeEvents | typeof logTediRuntimeEvents,
+	) =>
+		and(
+			eq(table.id, id),
+			eq(table.organizationId, scope.organizationId),
+			scope.tediId ? eq(table.tediId, scope.tediId) : undefined,
+		);
 	const stores = getLogStores(db);
 	// Idempotency checks usually find the row in the primary; only a miss
 	// needs every historical partition.
-	const primary = (await read(stores?.main ?? db))[0];
+	const [primary] = await (stores?.main ?? db)
+		.select()
+		.from(tediRuntimeEvents)
+		.where(matches(tediRuntimeEvents))
+		.limit(1);
 	if (primary) return primary;
 	if (recentTediRuntimeEventPrimary(db, options.since)) return null;
 	if (stores) {
 		const partitions = await overlappingLogPartitions(stores.partitions, {});
-		const found = (await Promise.all(partitions.map(read))).flat()[0];
+		const found = (
+			await Promise.all(
+				partitions.map((partition) =>
+					partition
+						.select()
+						.from(logTediRuntimeEvents)
+						.where(matches(logTediRuntimeEvents))
+						.limit(1),
+				),
+			)
+		).flat()[0];
 		if (found) return found;
 	}
 	return (
@@ -119,7 +124,6 @@ export async function updateTediRuntimeEventPayload(
 		payload: TediRuntimeEventInsert["payload"];
 	} & TenantScope,
 ): Promise<TediRuntimeEventRow | null> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [row] = await db
 		.update(tediRuntimeEvents)

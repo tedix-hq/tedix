@@ -1,10 +1,7 @@
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
-import { coreTable } from "../core-store/client";
-import { auditEvents } from "../schema-pg/core";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { tedis as schemaTedis } from "../schema/tedis";
+import { auditEvents, tediRuntimeEvents, tedis } from "../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import {
 	compareCreatedAtId,
@@ -13,6 +10,7 @@ import {
 } from "../utils/log-store";
 import { searchAuditEvents } from "./audit/search";
 import { auditDeliveryBindings } from "./audit-delivery-context";
+import { listPartitionObservabilityRows } from "./tedi-runtime-event-partitions";
 import type { TediRuntimeEventRow } from "./tedi-runtime-event-writes";
 import type { DbQueryClient } from "../query-client";
 
@@ -44,11 +42,10 @@ export async function listTediObservabilityRows(
 	runtimeTruncated: boolean;
 	auditTruncated: boolean;
 }> {
-	const tedis = coreTable(db, schemaTedis);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const rowLimit = input.limit + 1;
+	const main = getLogStores(db)?.main;
 	const readRuntimeRows = (store: DbQueryClient) => {
-		const tediRuntimeEvents = coreTable(store, schemaTediRuntimeEvents);
 		return store
 			.select({
 				id: tediRuntimeEvents.id,
@@ -127,7 +124,13 @@ export async function listTediObservabilityRows(
 	const [runtimePages, auditRows] = await Promise.all([
 		readLogStores(
 			db,
-			async (store) => await readRuntimeRows(store),
+			async (store) =>
+				store === main
+					? await readRuntimeRows(store)
+					: await listPartitionObservabilityRows(store, {
+							...input,
+							limit: rowLimit,
+						}),
 			input,
 		).then((pages) => pages ?? readRuntimeRows(db).then((rows) => [rows])),
 		readAuditRows(),

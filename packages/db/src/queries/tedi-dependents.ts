@@ -1,10 +1,5 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { skillEntries as d1SkillEntries } from "../schema/cognitive";
-import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
-import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
-import { workItems as d1WorkItems } from "../schema/work-items";
 import {
 	countLabel,
 	LIVE_EXECUTION_STATES,
@@ -20,6 +15,12 @@ import {
 	buildTediScheduleReferencesStatement,
 	buildTediWorkspaceReferencesStatement,
 } from "./tedi-dependent-references";
+import {
+	osGadgetExecutions,
+	skillEntries,
+	workAttempts,
+	workItems,
+} from "../schema-pg/core";
 
 const LIVE_ATTEMPT_STATES = [
 	"queued",
@@ -33,10 +34,6 @@ export async function listTediDependents(
 	orgId: string,
 	tediId: string,
 ): Promise<RowDependent[]> {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
-	const skillEntries = coreTable(db, d1SkillEntries);
 	const [
 		defaultWorkspaces,
 		ledProjects,

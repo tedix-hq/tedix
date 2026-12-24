@@ -126,7 +126,7 @@ async function runtimeSplit() {
 
 describe("partition-aware query callers", () => {
 	it("reuses sealed analytics ranges across requests after the active range expires", async () => {
-		const { main, active, old, bindings } = await split(store());
+		const { main, active, old, bindings } = await runtimeSplit();
 		await active.db.insert(tediRuntimeEvents).values({
 			id: "start",
 			organizationId: ORG,
@@ -147,8 +147,8 @@ describe("partition-aware query callers", () => {
 		});
 
 		clock.mockReturnValue(now + 30_001);
-		const nextRequest = createDbClient(main.binding);
-		configureLogStore(nextRequest, bindings);
+		const nextRequest = postgresClientView(main.db);
+		configureLogStore(nextRequest, bindings, [], postgresClientView(main.db));
 		using oldPrepare = vi.spyOn(old.binding, "prepare");
 		using activePrepare = vi.spyOn(active.binding, "prepare");
 		for (const filter of [

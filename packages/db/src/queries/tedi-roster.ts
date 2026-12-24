@@ -12,18 +12,17 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { tediRoleAssignments as schemaTediRoleAssignments } from "../schema/earned-delegation-roles";
-import { type Tedi, tedis as schemaTedis } from "../schema/tedis";
+import type { Tedi } from "../schema/tedis";
 import { type TediStatus } from "../schema/tedi-status";
+import { anyIds } from "../core-store/pg-sql";
+import { tediRoleAssignments, tedis } from "../schema-pg/core";
 
 /**
  * List an organization's live tedis.
  *
  * Retired tedis are excluded by default. Retirement is a soft delete — the row
- * (and every tediId-scoped cognitive table hanging off it) stays in D1 — so
+ * (and every tediId-scoped cognitive table hanging off it) stays stored — so
  * every caller that means "the workers this org currently operates" must not
  * see them. Pass `includeRetired` only for recovery/audit reads that
  * deliberately want the retired estate.
@@ -33,7 +32,6 @@ export async function getTedisByOrganization(
 	organizationId: string,
 	options?: { includeRetired?: boolean },
 ): Promise<Tedi[]> {
-	const tedis = coreTable(db, schemaTedis);
 	return db
 		.select()
 		.from(tedis)
@@ -48,18 +46,15 @@ export async function getTedisByOrganization(
 }
 
 /** Complete tenant-scoped roster search with a bounded page and matching total. */
-function rosterOrder(
-	tedis: typeof schemaTedis,
-	options: {
-		includeRetired?: boolean;
-		sort?: "name" | "status" | "lastActivity";
-		order?: "asc" | "desc";
-	},
-): SQL[] {
+function rosterOrder(options: {
+	includeRetired?: boolean;
+	sort?: "name" | "status" | "lastActivity";
+	order?: "asc" | "desc";
+}): SQL[] {
 	if (options.includeRetired) return [desc(tedis.retiredAt)];
 	if (!options.sort) return [asc(tedis.slug)];
 	const direction = options.order === "desc" ? sql`desc` : sql`asc`;
-	// Rows without a value sort last in both directions, on SQLite and Postgres.
+	// Rows without a value sort last in both directions.
 	const column =
 		options.sort === "name"
 			? sql`lower(coalesce(${tedis.displayName}, ${tedis.name}))`
@@ -86,12 +81,8 @@ export async function listTediRoster(
 		order?: "asc" | "desc";
 	},
 ): Promise<{ data: Tedi[]; total: number }> {
-	const tedis = coreTable(db, schemaTedis);
-	const tediRoleAssignments = coreTable(db, schemaTediRoleAssignments);
 	const contains = (column: SQLWrapper, term: string) =>
-		coreStore(db) === "postgres"
-			? sql`strpos(lower(${column}), lower(${term})) > 0`
-			: sql`instr(lower(${column}), lower(${term})) > 0`;
+		sql`strpos(lower(${column}), lower(${term})) > 0`;
 	const conditions: SQL[] = [
 		eq(tedis.organizationId, options.organizationId),
 		options.includeRetired
@@ -105,7 +96,7 @@ export async function listTediRoster(
 				: eq(tedis.status, options.status),
 		);
 	}
-	// Each term adds multiple parameters to both queries. Stay under D1's limit.
+	// Each term adds multiple parameters to both queries.
 	const searchTerms = options.search?.trim().split(/\s+/).filter(Boolean) ?? [];
 	for (const term of searchTerms.slice(0, 6)) {
 		const matchingRole = db
@@ -137,7 +128,7 @@ export async function listTediRoster(
 		.select()
 		.from(tedis)
 		.where(where)
-		.orderBy(...rosterOrder(tedis, options), asc(tedis.id))
+		.orderBy(...rosterOrder(options), asc(tedis.id))
 		.limit(options.limit)
 		.offset(options.offset);
 	const total = await db.$count(tedis, where);
@@ -148,19 +139,18 @@ export function buildTediDisplayNamesByIdsStatement(
 	db: DbQueryClient,
 	input: { organizationId: string; ids: readonly string[] },
 ) {
-	const storeTedis = coreTable(db, schemaTedis);
 	return db
 		.select({
-			id: storeTedis.id,
-			name: storeTedis.name,
-			displayName: storeTedis.displayName,
-			slug: storeTedis.slug,
+			id: tedis.id,
+			name: tedis.name,
+			displayName: tedis.displayName,
+			slug: tedis.slug,
 		})
-		.from(storeTedis)
+		.from(tedis)
 		.where(
 			and(
-				eq(storeTedis.organizationId, input.organizationId),
-				anyIds(db, storeTedis.id, input.ids),
+				eq(tedis.organizationId, input.organizationId),
+				anyIds(tedis.id, input.ids),
 			),
 		);
 }

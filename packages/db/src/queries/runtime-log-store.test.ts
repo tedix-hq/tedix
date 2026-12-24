@@ -269,7 +269,7 @@ describe("merged runtime event reads", () => {
 	});
 
 	it("fills a tedi archive page with matching events before the requested cursor", async () => {
-		const main = store();
+		const main = await postgresMain();
 		const createdAt = "2026-09-01T00:00:00.000Z";
 		const match = {
 			createdAt,
@@ -278,32 +278,37 @@ describe("merged runtime event reads", () => {
 			runId: "run-1",
 			kind: "message.completed",
 		};
-		configureLogStore(main.db, {}, [
-			archiveSource(async <T>({ cursor }: LogArchiveReadRequest) => {
-				switch (cursor) {
-					case `${createdAt}\u0000z`:
-						return {
-							rows: [
-								{ ...match, id: "e", tediId: "other-tedi" },
-								{ ...match, id: "d", runId: "other-run" },
-							] as T[],
-							nextCursor: "older",
-							hasMore: true,
-						};
-					case "older":
-						return {
-							rows: [
-								{ ...match, id: "c" },
-								{ ...match, id: "b", kind: "run.started" },
-								{ ...match, id: "a" },
-							] as T[],
-							hasMore: false,
-						};
-					default:
-						return { rows: [], hasMore: false };
-				}
-			}),
-		]);
+		configureLogStore(
+			main.db,
+			{},
+			[
+				archiveSource(async <T>({ cursor }: LogArchiveReadRequest) => {
+					switch (cursor) {
+						case `${createdAt}\u0000z`:
+							return {
+								rows: [
+									{ ...match, id: "e", tediId: "other-tedi" },
+									{ ...match, id: "d", runId: "other-run" },
+								] as T[],
+								nextCursor: "older",
+								hasMore: true,
+							};
+						case "older":
+							return {
+								rows: [
+									{ ...match, id: "c" },
+									{ ...match, id: "b", kind: "run.started" },
+									{ ...match, id: "a" },
+								] as T[],
+								hasMore: false,
+							};
+						default:
+							return { rows: [], hasMore: false };
+					}
+				}),
+			],
+			main.view,
+		);
 		const rows = await listTediRuntimeEventsForRouter(main.db, {
 			...scope,
 			conversationId: "conv-1",

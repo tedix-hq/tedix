@@ -1,11 +1,8 @@
 import { and, desc, eq, getColumns, sql } from "drizzle-orm";
-import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type TediEmailSenderTrust,
-	type TediEmailThread,
-	tediEmailMessages,
-	tediEmailThreads,
+import type {
+	TediEmailSenderTrust,
+	TediEmailThread,
 } from "../../schema/tedi-email";
 import {
 	type NormalizedTediEmailThread,
@@ -18,6 +15,8 @@ import {
 	unique,
 	uniqueRecipients,
 } from "./storage-normalization";
+import { anyIds } from "../../core-store/pg-sql";
+import { tediEmailMessages, tediEmailThreads } from "../../schema-pg/core";
 
 /**
  * In-Reply-To, References and the subject are all written by the sender, so
@@ -49,7 +48,7 @@ export async function findThreadForInbound(
 					eq(tediEmailMessages.organizationId, input.organizationId),
 					eq(tediEmailMessages.tediId, input.tediId),
 					eq(tediEmailThreads.senderTrust, input.senderTrust),
-					anyIds(db, tediEmailMessages.messageIdHeader, referenceIds),
+					anyIds(tediEmailMessages.messageIdHeader, referenceIds),
 				),
 			)
 			.orderBy(

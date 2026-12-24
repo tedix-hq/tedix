@@ -95,6 +95,7 @@ export default defineConfig({
 		}),
 	],
 	test: {
+		globalSetup: ["./test/core-postgres-global-setup.ts"],
 		setupFiles: ["./test/storage-fence-setup.ts"],
 		include: ["test/**/*.workerd.test.ts"],
 		testTimeout: 30_000,

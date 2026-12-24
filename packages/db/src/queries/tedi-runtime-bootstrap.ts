@@ -1,7 +1,6 @@
 /** Runtime bootstrap reads; JSON stays text for the runtime's existing parsers. */
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
 import {
 	apiKeys,
 	billingAccounts,
@@ -12,7 +11,6 @@ import {
 	tediSecrets,
 	tedis,
 } from "../schema-pg/core";
-import { tedis as sqliteTedis } from "../schema/tedis";
 
 export interface TediRuntimeRouteRow {
 	id: string;
@@ -47,7 +45,7 @@ export async function getTediEmailIngressRouteBySlug(
 ): Promise<{ agentId: string } | null> {
 	return (
 		(await db.get<{ agentId: string }>(sql`
-  SELECT coalesce(isolate_agent_id, slug) AS "agentId" FROM ${coreTable(db, sqliteTedis)}
+  SELECT coalesce(isolate_agent_id, slug) AS "agentId" FROM ${tedis}
   WHERE slug = ${slug} AND retired_at IS NULL AND (status IS NULL OR status != 'paused') LIMIT 1`)) ??
 		null
 	);
