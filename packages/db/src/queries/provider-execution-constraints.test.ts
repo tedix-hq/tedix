@@ -103,44 +103,7 @@ function receipt(id: string, identity: ProviderExecutionIdentity) {
 	};
 }
 
-it("rehearses the proposed Azure and TypeSafe write checks on migrated Postgres", async () => {
-	const { db, engine, close } = await createMigratedPostgres();
-	try {
-		await engine.exec(addConstraint);
-		for (const [id, identity] of Object.entries(valid))
-			await buildProviderExecutionInsertStatement(db, receipt(id, identity));
-
-		// Raw writes bypass application validation and must hit the database CHECK.
-		const invalid = [
-			["azure-https", "deployment", null],
-			["azure-https", "deployment", "different"],
-			["azure-https", "transport_kind", "anything"],
-			["azure-binding", "gateway_id", null],
-			["azure-direct", "gateway_account_id", "fake"],
-			["azure-direct", "provider_origin", null],
-			["typesafe-direct", "gateway_id", "fake"],
-			["typesafe-direct", "gateway_account_id", "fake"],
-			["typesafe-direct", "provider_origin", "https://wrong.test"],
-			["typesafe-direct", "provider_origin", null],
-			["typesafe-cloudflare", "provider_origin", "https://api.typesafe.ai"],
-			["typesafe-cloudflare", "gateway_account_id", null],
-			["typesafe-cloudflare", "request_model", "jev-1.13.0"],
-		] as const;
-		for (const [id, column, value] of invalid)
-			await expect(
-				engine.query(
-					`UPDATE provider_execution_attempts SET ${column} = $1 WHERE id = $2`,
-					[value, id],
-				),
-				`${id}: ${column} = ${value}`,
-			).rejects.toMatchObject(violation);
-		await engine.exec(validateConstraint);
-	} finally {
-		await close();
-	}
-});
-
-it("finds historical violations before validating the proposed CHECK", async () => {
+it("enforces new Azure and TypeSafe writes while a historical violation awaits repair", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	try {
 		await buildProviderExecutionInsertStatement(
@@ -160,6 +123,33 @@ it("finds historical violations before validating the proposed CHECK", async () 
 		]);
 
 		await engine.exec(addConstraint);
+		for (const [id, identity] of Object.entries(valid))
+			await buildProviderExecutionInsertStatement(db, receipt(id, identity));
+
+		// Raw writes bypass application validation and must hit the database CHECK.
+		const invalid = [
+			["azure-https", "deployment", null],
+			["azure-https", "deployment", "different"],
+			["azure-https", "transport_kind", "anything"],
+			["azure-binding", "gateway_id", null],
+			["azure-direct", "gateway_account_id", "fake"],
+			["azure-direct", "provider_origin", null],
+			["typesafe-direct", "gateway_id", "fake"],
+			["typesafe-direct", "gateway_account_id", "fake"],
+			["typesafe-direct", "provider_origin", "https://wrong.test"],
+			["typesafe-cloudflare", "provider_origin", "https://api.typesafe.ai"],
+			["typesafe-cloudflare", "gateway_account_id", null],
+			["typesafe-cloudflare", "request_model", "jev-1.13.0"],
+		] as const;
+		for (const [id, column, value] of invalid)
+			await expect(
+				engine.query(
+					`UPDATE provider_execution_attempts SET ${column} = $1 WHERE id = $2`,
+					[value, id],
+				),
+				`${id}: ${column} = ${value}`,
+			).rejects.toMatchObject(violation);
+
 		await expect(engine.exec(validateConstraint)).rejects.toMatchObject(
 			violation,
 		);
