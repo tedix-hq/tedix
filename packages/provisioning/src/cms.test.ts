@@ -53,6 +53,32 @@ describe("Manifest-listed native auth chunk verification", () => {
 		readModule: async (name: string) => (name === module ? chunk : null),
 	});
 
+	it("accepts long unrelated comments and quoted text in a reviewed graph", async () => {
+		const padding = "theme details ".repeat(16 * 1024);
+		await expect(
+			hasReviewedCmsHumanAuth(
+				`/* ${padding} */\n${emittedHumanAuthRoot}`,
+				graph(`const theme = "${padding}";\n${emittedHumanAuthChunk}`),
+			),
+		).resolves.toBe(true);
+	});
+
+	it.each([
+		["import {", "authenticate$1Example"],
+		["export {", "authenticate as example"],
+	])(
+		"rejects hidden %s authority after a long comment span",
+		async (start, end) => {
+			const padding = "theme details ".repeat(16 * 1024);
+			await expect(
+				hasReviewedCmsHumanAuth(
+					emittedHumanAuthRoot,
+					graph(`${emittedHumanAuthChunk}\n// ${start}${padding}${end}`),
+				),
+			).resolves.toBe(false);
+		},
+	);
+
 	it("rejects dispatch and verifier tampering", async () => {
 		for (const chunk of [
 			emittedHumanAuthChunk.replace(

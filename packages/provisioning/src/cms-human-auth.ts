@@ -22,6 +22,63 @@ export const CMS_HUMAN_AUTH_MODULE_MAX_BYTES = 1024 * 1024;
 // Shared chunks include theme dependencies; the reviewed marketing artifact is 1.58 MB.
 export const CMS_HUMAN_AUTH_CHUNK_MAX_BYTES = 2 * 1024 * 1024;
 
+function containsAuthority(text: string): boolean {
+	if (
+		/async function authenticate(?:HumanAssertion)?\(|var authenticate = authenticate\$1;|await authenticate\(request, authMode\.config\)/.test(
+			text,
+		)
+	)
+		return true;
+
+	return text.split("\n").some((line) => {
+		const importStart = line.indexOf("import {");
+		const exportStart = line.indexOf("export {");
+		return (
+			(importStart >= 0 &&
+				line.includes("authenticate$1", importStart + "import {".length)) ||
+			(exportStart >= 0 &&
+				line.includes("authenticate as ", exportStart + "export {".length))
+		);
+	});
+}
+
+// Scan the emitted bundle for comments and quoted examples, not declarations.
+function hasHiddenAuthority(text: string): boolean {
+	const openers = /\/\*|\/\/|["'`]/g;
+	const lastBlockClose = text.lastIndexOf("*/");
+	const unclosedQuotes = new Map<string, number>();
+	for (let opener = openers.exec(text); opener; opener = openers.exec(text)) {
+		const delimiter = opener[0];
+		let end = openers.lastIndex;
+		if (delimiter === "/*") {
+			if (end > lastBlockClose) continue;
+			end = text.indexOf("*/", end) + 2;
+		} else if (delimiter === "//") {
+			const newline = text.indexOf("\n", end);
+			end = newline === -1 ? text.length : newline;
+		} else {
+			if (opener.index < (unclosedQuotes.get(delimiter) ?? 0)) continue;
+			while (end < text.length && text[end] !== delimiter) {
+				if (text[end] === "\\") {
+					if (/[\r\n\u2028\u2029]/.test(text[end + 1] ?? "")) break;
+					end++;
+				}
+				end++;
+			}
+			if (text[end] !== delimiter) {
+				// A later opener of the same kind in this span cannot close either.
+				// Remember where the scan stopped rather than rereading the span.
+				unclosedQuotes.set(delimiter, end);
+				continue;
+			}
+			end++;
+		}
+		if (containsAuthority(text.slice(opener.index, end))) return true;
+		openers.lastIndex = end;
+	}
+	return false;
+}
+
 /**
  * True when a compiled middleware graph resolves exactly the reviewed human
  * assertion verifier and auth dispatch. This is the one compatibility check
@@ -43,16 +100,7 @@ export async function hasReviewedCmsHumanAuth(
 	if (graph && new Set(graph.modules).size !== graph.modules.length)
 		return false;
 	if (!graph) return false;
-	// Emitted imports/functions cannot be declarations hidden in comments or quoted examples.
-	const quotedOrComment =
-		/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g;
-	const hiddenAuthority = (text: string) =>
-		[...text.matchAll(quotedOrComment)].some((match) =>
-			/(?:async function authenticate(?:HumanAssertion)?\(|var authenticate = authenticate\$1;|await authenticate\(request, authMode\.config\)|import \{[^\n]*authenticate\$1|export \{[^\n]*authenticate as )/.test(
-				match[0],
-			),
-		);
-	if (hiddenAuthority(source)) return false;
+	if (hasHiddenAuthority(source)) return false;
 	const binding = "var authenticate = authenticate$1;";
 	const invocation = "await authenticate(request, authMode.config)";
 	if (
@@ -96,7 +144,7 @@ export async function hasReviewedCmsHumanAuth(
 		new TextEncoder().encode(chunk).byteLength > CMS_HUMAN_AUTH_CHUNK_MAX_BYTES
 	)
 		return false;
-	if (hiddenAuthority(chunk)) return false;
+	if (hasHiddenAuthority(chunk)) return false;
 	const exportedName = specs[0]!.split(" as ")[0]!;
 	const exports = [...chunk.matchAll(/^export \{ ([^{}\n]+) \};$/gm)];
 	if (

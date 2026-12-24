@@ -11,7 +11,7 @@ export function aihClientSecretNames(target: string): {
 	const suffix = target
 		.toUpperCase()
 		.replace(/[^A-Z0-9]+/g, "_")
-		.replace(/^_+|_+$/g, "");
+		.replace(/^_|_$/g, "");
 	if (!suffix) {
 		return {
 			clientIdName: AIH_CLIENT_ID_SECRET_NAME,

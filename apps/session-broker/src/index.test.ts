@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BrokerEnv } from "./env";
 import brokerWorker from "./index";
 import type { SessionIntentOwner } from "./intent-owner";
+import { startOutboundConnect } from "./outbound-connect";
 import type {
 	RotateSessionInput,
 	SessionRotationOwner,
@@ -534,6 +535,29 @@ describe("public Worker isolation", () => {
 			"default-src 'none'",
 		);
 		expect(await response.text()).not.toContain(intentId);
+	});
+
+	it("trims a long trailing slash run without changing the configured path", async () => {
+		const { intent } = await pendingIntent(outboundIntent);
+		const fetchMock = stubFetch(async () =>
+			Response.json({ url: "https://provider.example/authorize" }),
+		);
+		const baseUrl = "https://auth.tedix.dev/custom//base";
+
+		const response = await startOutboundConnect(
+			authorizeRequest(intent.intentId),
+			{
+				...env,
+				DESCOPE_BASE_URL: `${baseUrl}${"/".repeat(64 * 1024)}`,
+			},
+			intent,
+			"refresh-outbound",
+		);
+
+		expect(response.status).toBe(302);
+		expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+			`${baseUrl}/v1/outbound/oauth/connect`,
+		);
 	});
 
 	it("redirects to the outbound provider and consumes its return once", async () => {
