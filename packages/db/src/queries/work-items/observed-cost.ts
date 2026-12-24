@@ -1,19 +1,8 @@
 import { sql } from "drizzle-orm";
-import { jsonRead } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
-import type { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
-
-export function observedCostMicros(
-	db: DbQueryClient,
-	outcomes: typeof d1WorkAttemptOutcomes,
-) {
-	const costBasis = jsonRead(db, outcomes.metadata, ["costBasis"]);
-	const actual = jsonRead(
-		db,
-		outcomes.metadata,
-		["actualCostMicros"],
-		"number",
-	);
+import { workAttemptOutcomes as outcomes } from "../../schema-pg/core";
+export function observedCostMicros() {
+	const costBasis = sql`${outcomes.metadata} #>> '{costBasis}'`;
+	const actual = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{actualCostMicros}') = 'number' THEN (${outcomes.metadata} #>> '{actualCostMicros}')::numeric END`;
 	return sql`CASE WHEN ${costBasis} IN ('metered_rate', 'subscription_share')
 		THEN COALESCE(${actual}, ${outcomes.costMicros}, ROUND(${outcomes.estimatedCostUsd} * 1000000)) END`;
 }

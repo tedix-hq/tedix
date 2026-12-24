@@ -1,3 +1,8 @@
+import {
+	workAttemptOutcomes,
+	workEvents,
+	workItems,
+} from "../../schema-pg/core";
 import type { TaskFeatures } from "@tedix/api-contract/schemas/task-features";
 import {
 	and,
@@ -10,14 +15,9 @@ import {
 	sql,
 	type SQL,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import type { WorkItemKind } from "../../schema/work-item-enums";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import type { RoutingOutcomeSummary } from "../../schema/routing-mode";
 import {
 	type AttemptFailureAttribution,
@@ -87,20 +87,19 @@ export async function summarizeRoutingOutcomes(
 		budgetMs?: number;
 	},
 ): Promise<RoutingOutcomeSummary[]> {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const items = coreTable(db, d1WorkItems);
-	const cost = observedCostMicros(db, outcomes);
-	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
-	const events = coreTable(db, d1WorkEvents);
-	const postgres = coreStore(db) === "postgres";
+	const outcomes = workAttemptOutcomes;
+	const items = workItems;
+	const cost = observedCostMicros();
+	const provider = sql`${outcomes.metadata} #>> '{routing,providerKey}'`;
+	const events = workEvents;
 	// Correlated references name their table: without a join, Drizzle may
 	// render a bare "attempt_id", which inside the subquery means its own column.
 	const outer = (column: { name: string }) =>
 		sql`${sql.identifier(getTableName(outcomes))}.${sql.identifier(column.name)}`;
-	// D1 needs the per-item index. Postgres can seek by item, type and time;
+	// Postgres can seek by item, type and time;
 	// keep the probe correlated so it cannot pre-scan all events of that type.
 	const eventField = (name: "event_type" | "occurred_at") =>
-		sql`later_event.${sql.identifier(name)}${postgres ? sql`` : sql` || ''`}`;
+		sql`later_event.${sql.identifier(name)}`;
 	const laterEvent = (type: string, extra?: SQL) =>
 		sql`exists (select 1 from ${events} later_event
 			where later_event.org_id = ${outer(outcomes.orgId)}
@@ -109,13 +108,11 @@ export async function summarizeRoutingOutcomes(
 				and ${eventField("occurred_at")} >= ${outer(outcomes.finishedAt)}
 				and ${eventField("occurred_at")} <= ${params.until}
 				${extra ? sql`and ${extra}` : sql``}
-				${postgres ? sql`offset 0` : sql``})`;
+				offset 0)`;
 	// Seek by Attempt and filter its events. In Postgres, keep type and time
 	// out of index selection so each probe cannot walk the org's event history.
-	const sendBackEvents = postgres
-		? sql`${events} sent_back`
-		: sql`${events} sent_back indexed by idx_work_events_attempt_sequence`;
-	const sendBackFilter = postgres ? sql` || ''` : sql``;
+	const sendBackEvents = sql`${events} sent_back`;
+	const sendBackFilter = sql` || ''`;
 	// A landing is refuted when a person sent it back, a Check failed it or a
 	// later Attempt reworked it, and confirmed when its Work completed through
 	// a Check, review or approval. Until then it is only self-reported.
@@ -130,22 +127,20 @@ export async function summarizeRoutingOutcomes(
 				and sent_back.org_id = ${outer(outcomes.orgId)}
 				and sent_back.event_type${sendBackFilter} = 'work.hand_in_sent_back'
 				and sent_back.occurred_at${sendBackFilter} <= ${params.until}
-				${postgres ? sql`offset 0` : sql``}) then 'failed'
+				offset 0) then 'failed'
 		when ${laterEvent("work.review_failed")} then 'failed'
 		when ${laterEvent(
 			"work.completed",
-			sql`${jsonRead(db, sql`later_event.payload`, ["verification", "method"])} in ('check', 'review', 'approval')`,
+			sql`later_event.payload #>> '{verification,method}' in ('check', 'review', 'approval')`,
 		)} then 'verified'
 		else 'self_reported' end)`;
-	const ageDays = postgres
-		? sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`
-		: sql`julianday(${params.until}) - julianday(${outcomes.finishedAt})`;
+	const ageDays = sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`;
 	const weight = sql`pow(2, -(${ageDays}) / 7.0)`;
 	// Failures outside the model's control are counted beside the route's
 	// results, never in them. Grouped like the evidence, so it is read once.
 	const attribution = sql<AttemptFailureAttribution | null>`case
 		when ${outcomes.outcome} = 'expired' then 'infrastructure'
-		else ${outcomeFailureAttribution(db, outcomes)} end`;
+		else ${outcomeFailureAttribution(db)} end`;
 	const { viewerUserId, checks } = params;
 	// The Work row is read by key as a scalar subquery. As an EXISTS or a join,
 	// Postgres took the feature filter for about one row and scanned every Work
@@ -155,7 +150,7 @@ export async function summarizeRoutingOutcomes(
 		eq(items.orgId, outcomes.orgId),
 		eq(items.id, outcomes.workItemId),
 	);
-	const isCheck = sql`coalesce(${jsonRead(db, items.metadata, ["reviewStep"])}, '') = 'check'`;
+	const isCheck = sql`coalesce(${items.metadata} #>> '{reviewStep}', '') = 'check'`;
 	const matchingItem = db
 		.select({ one: sql`1`.as("matching_item") })
 		.from(items)
@@ -338,9 +333,9 @@ export async function sumRoutingSpendSince(
 		budgetMs?: number;
 	},
 ) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
-	const cost = observedCostMicros(db, outcomes);
+	const outcomes = workAttemptOutcomes;
+	const provider = sql`${outcomes.metadata} #>> '{routing,providerKey}'`;
+	const cost = observedCostMicros();
 	const query = db
 		.select({
 			tool: outcomes.tool,
@@ -360,7 +355,7 @@ export async function sumRoutingSpendSince(
 				eq(outcomes.orgId, params.orgId),
 				gt(outcomes.finishedAt, params.since),
 				lte(outcomes.finishedAt, params.until),
-				sql`${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'metered_rate'`,
+				sql`${outcomes.metadata} #>> '{costBasis}' = 'metered_rate'`,
 			),
 		)
 		.groupBy(

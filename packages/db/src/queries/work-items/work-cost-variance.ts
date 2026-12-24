@@ -1,9 +1,6 @@
+import { workBudgetEnvelopes, workAttemptOutcomes } from "../../schema-pg/core";
 import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workBudgetEnvelopes as d1WorkBudgetEnvelopes } from "../../schema/work-factory";
-import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
 import type { WorkItemKind } from "../../schema/work-item-enums";
 import { observedCostMicros } from "./observed-cost";
 import { visibleWorkItemReference } from "./personal-feed";
@@ -12,14 +9,9 @@ export async function listWorkOverEstimate(
 	db: DbQueryClient,
 	input: { orgId: string; from: string; to: string },
 ) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const actual = observedCostMicros(db, outcomes);
-	const expected = jsonRead(
-		db,
-		outcomes.metadata,
-		["expectedCostUsd"],
-		"number",
-	);
+	const outcomes = workAttemptOutcomes;
+	const actual = observedCostMicros();
+	const expected = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{expectedCostUsd}') = 'number' THEN (${outcomes.metadata} #>> '{expectedCostUsd}')::numeric END`;
 	const actualUsd = sql<number>`SUM(${actual}) / 1000000.0`;
 	const expectedUsd = sql<number>`SUM(${expected})`;
 	return db
@@ -53,12 +45,12 @@ export async function estimateObservedWorkCost(
 		since: string;
 	},
 ) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const outcomes = workAttemptOutcomes;
 	const [row] = await db
 		.select({
 			expectedCostUsd: sql<
 				number | null
-			>`AVG(${observedCostMicros(db, outcomes)}) / 1000000.0`
+			>`AVG(${observedCostMicros()}) / 1000000.0`
 				.mapWith(Number)
 				.as("expected_cost_usd"),
 		})
@@ -88,15 +80,10 @@ export async function summarizeWorkCostVariance(
 	},
 ) {
 	const limit = Math.min(Math.max(Math.trunc(p.limit ?? 500), 1), 500);
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const actual = observedCostMicros(db, outcomes);
-	const expected = jsonRead(
-		db,
-		outcomes.metadata,
-		["expectedCostUsd"],
-		"number",
-	);
+	const outcomes = workAttemptOutcomes;
+	const envelopes = workBudgetEnvelopes;
+	const actual = observedCostMicros();
+	const expected = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{expectedCostUsd}') = 'number' THEN (${outcomes.metadata} #>> '{expectedCostUsd}')::numeric END`;
 	const cohort = db.$with("cost_variance_attempts").as(
 		db
 			.select({

@@ -9,16 +9,17 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead, unixTime } from "../../core-store/dialect";
-import { kernelRuntimeRuns as d1Home } from "../../schema/kernel-runtime-runs";
-import { skillRuns as d1Skills } from "../../schema/cognitive";
-import { machineToolCalls as d1Machines } from "../../schema/machines";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import { tediCallCosts as d1Costs } from "../../schema/tedi-usage";
-import { billingUsageCharges as d1Charges } from "../../schema/billing-usage";
-import { workAttempts as d1Attempts } from "../../schema/work-attempts";
-import { workItems as d1Work } from "../../schema/work-items";
+import { pgTextArray } from "../../core-store/dialect";
+import {
+	kernelRuntimeRuns as home,
+	skillRuns as skills,
+	machineToolCalls as machines,
+	tedis,
+	tediCallCosts as costs,
+	billingUsageCharges as charges,
+	workAttempts as attempts,
+	workItems as work,
+} from "../../schema-pg/core";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import {
 	nullableNumber,
@@ -31,7 +32,6 @@ function scorecardVisibleWork(
 	input: Omit<ScorecardScope, "since" | "now">,
 	workId: SQLWrapper,
 ) {
-	const work = coreTable(db, d1Work);
 	return exists(
 		db
 			.select({ id: work.id })
@@ -42,7 +42,7 @@ function scorecardVisibleWork(
 					eq(work.id, workId),
 					input.projectId ? eq(work.projectId, input.projectId) : undefined,
 					input.projectIds
-						? anyIds(db, work.projectId, input.projectIds)
+						? sql`${work.projectId} = ANY(${pgTextArray(input.projectIds)}::text[])`
 						: undefined,
 					input.viewerUserId
 						? personalWorkFeedPredicate(db, input.viewerUserId)
@@ -57,7 +57,6 @@ export function buildScorecardActivityAttemptsQuery(
 	db: DbQueryClient,
 	input: ScorecardScope,
 ) {
-	const attempts = coreTable(db, d1Attempts);
 	return db
 		.select({
 			attemptId: attempts.id,
@@ -68,22 +67,24 @@ export function buildScorecardActivityAttemptsQuery(
 		.where(
 			and(
 				eq(attempts.orgId, input.orgId),
-				activityWindow(db, input, attempts.startedAt),
+				activityWindow(input, attempts.startedAt),
 				scorecardVisibleWork(db, input, attempts.workItemId),
 			),
 		);
 }
 
 /** The 24 h window; the raw date range stays available to indexes for mixed ISO/SQLite timestamps. */
-function activityWindow(
-	db: DbQueryClient,
-	input: ScorecardScope,
-	at: SQLWrapper,
-) {
+function activityWindow(input: ScorecardScope, at: SQLWrapper) {
 	return and(
 		gte(at, input.since.slice(0, 10)),
-		gte(unixTime(db, at), Math.ceil(Date.parse(input.since) / 1000)),
-		lte(unixTime(db, at), Math.floor(Date.parse(input.now) / 1000)),
+		gte(
+			sql`floor(extract(epoch FROM ${at}::timestamptz))::bigint`,
+			Math.ceil(Date.parse(input.since) / 1000),
+		),
+		lte(
+			sql`floor(extract(epoch FROM ${at}::timestamptz))::bigint`,
+			Math.floor(Date.parse(input.now) / 1000),
+		),
 	);
 }
 
@@ -103,8 +104,7 @@ export function buildScorecardHomeRunsQuery(
 	db: DbQueryClient,
 	input: ScorecardScope,
 ) {
-	const home = coreTable(db, d1Home);
-	const window = (at: SQLWrapper) => activityWindow(db, input, at);
+	const window = (at: SQLWrapper) => activityWindow(input, at);
 	const scope = (workId: SQLWrapper) => activityScope(db, input, workId);
 	return db
 		.select({
@@ -139,8 +139,7 @@ export function buildScorecardCodeRunsQuery(
 	input: ScorecardScope,
 	agentIds: string[],
 ) {
-	const skills = coreTable(db, d1Skills);
-	const window = (at: SQLWrapper) => activityWindow(db, input, at);
+	const window = (at: SQLWrapper) => activityWindow(input, at);
 	const scope = (workId: SQLWrapper) => activityScope(db, input, workId);
 	return db
 		.select({
@@ -154,7 +153,7 @@ export function buildScorecardCodeRunsQuery(
 		.where(
 			and(
 				eq(skills.organizationId, input.orgId),
-				anyIds(db, skills.tediId, agentIds),
+				sql`${skills.tediId} = ANY(${pgTextArray(agentIds)}::text[])`,
 				window(skills.startedAt),
 				scope(skills.workItemId),
 			),
@@ -168,15 +167,16 @@ export function buildScorecardCodeRunsQuery(
  * attributes and deduplicates what is read.
  */
 function attributableUsage(
-	db: DbQueryClient,
 	agentIds: string[],
 	runIds: string[],
 	tediId: SQLWrapper,
 	runId: SQLWrapper,
 ) {
 	return or(
-		anyIds(db, tediId, agentIds),
-		runIds.length ? anyIds(db, runId, runIds) : undefined,
+		sql`${tediId} = ANY(${pgTextArray(agentIds)}::text[])`,
+		runIds.length
+			? sql`${runId} = ANY(${pgTextArray(runIds)}::text[])`
+			: undefined,
 	);
 }
 
@@ -184,7 +184,6 @@ export function buildScorecardAgentsQuery(
 	db: DbQueryClient,
 	input: ScorecardScope,
 ) {
-	const tedis = coreTable(db, d1Tedis);
 	return db
 		.select({
 			id: tedis.id,
@@ -210,7 +209,6 @@ export function buildScorecardMachineCallsQuery(
 	input: ScorecardScope,
 	agentIds: string[],
 ) {
-	const machines = coreTable(db, d1Machines);
 	return db
 		.select({
 			id: machines.id,
@@ -224,8 +222,8 @@ export function buildScorecardMachineCallsQuery(
 			and(
 				eq(machines.orgId, input.orgId),
 				eq(machines.requestedByType, "tedi"),
-				anyIds(db, machines.requestedById, agentIds),
-				activityWindow(db, input, machines.createdAt),
+				sql`${machines.requestedById} = ANY(${pgTextArray(agentIds)}::text[])`,
+				activityWindow(input, machines.createdAt),
 			),
 		);
 }
@@ -236,11 +234,9 @@ export async function readScorecardUsage(
 	agentIds: string[],
 	runIds: string[],
 ) {
-	const costs = coreTable(db, d1Costs);
-	const charges = coreTable(db, d1Charges);
 	const scope = (workId: SQLWrapper) => activityScope(db, input, workId);
-	const window = (at: SQLWrapper) => activityWindow(db, input, at);
-	const ledgerRunId = jsonRead(db, charges.metadata, ["runId"]);
+	const window = (at: SQLWrapper) => activityWindow(input, at);
+	const ledgerRunId = sql`${charges.metadata} ->> 'runId'`;
 	const usage = await db
 		.select({
 			id: costs.gatewayLogId,
@@ -259,7 +255,7 @@ export async function readScorecardUsage(
 				eq(costs.orgId, input.orgId),
 				window(costs.snapshotAt),
 				scope(costs.workItemId),
-				attributableUsage(db, agentIds, runIds, costs.tediId, costs.runId),
+				attributableUsage(agentIds, runIds, costs.tediId, costs.runId),
 			),
 		);
 	// A charge counts through its Gateway call too. Ids, not a correlated
@@ -287,11 +283,11 @@ export async function readScorecardUsage(
 			and(
 				eq(charges.organizationId, input.orgId),
 				window(charges.occurredAt),
-				scope(jsonRead(db, charges.metadata, ["workItemId"])),
+				scope(sql`${charges.metadata} ->> 'workItemId'`),
 				or(
-					attributableUsage(db, agentIds, runIds, charges.tediId, ledgerRunId),
+					attributableUsage(agentIds, runIds, charges.tediId, ledgerRunId),
 					usageIds.length
-						? anyIds(db, charges.gatewayLogId, usageIds)
+						? sql`${charges.gatewayLogId} = ANY(${pgTextArray(usageIds)}::text[])`
 						: undefined,
 				),
 			),

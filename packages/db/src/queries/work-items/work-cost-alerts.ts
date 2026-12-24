@@ -1,12 +1,11 @@
-import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import type { DbQueryClient } from "../../query-client";
 import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workBudgetReservations as d1WorkBudgetReservations,
-} from "../../schema/work-factory";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workItemComments as d1WorkItemComments } from "../../schema/work-items";
+	workBudgetEnvelopes,
+	workBudgetReservations,
+	workEvents,
+	workItemComments,
+} from "../../schema-pg/core";
+import { and, eq, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
 
 /** Post once when this settlement takes cumulative Work spend over the limit. */
 export function buildWorkCostAlertComment(
@@ -20,10 +19,10 @@ export function buildWorkCostAlertComment(
 		settledAt: string;
 	},
 ) {
-	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const reservations = coreTable(db, d1WorkBudgetReservations);
-	const events = coreTable(db, d1WorkEvents);
-	const comments = coreTable(db, d1WorkItemComments);
+	const envelopes = workBudgetEnvelopes;
+	const reservations = workBudgetReservations;
+	const events = workEvents;
+	const comments = workItemComments;
 	const total = sql`(SELECT SUM(r.consumed_micros) FROM ${reservations} r
 		WHERE r.org_id=${p.orgId} AND r.envelope_id="work_budget_envelopes"."id"
 		AND r.work_item_id=${p.workItemId} AND r.state='consumed')`;

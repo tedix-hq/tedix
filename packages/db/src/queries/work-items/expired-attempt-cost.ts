@@ -1,12 +1,7 @@
+import { workAttemptOutcomes, workAttempts } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonType, jsonWrite } from "../../core-store/dialect";
-import {
-	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
 
 /**
  * Outcome rows of expired Attempts whose last runner sample carried token
@@ -19,8 +14,8 @@ export async function listUnpricedExpiredAttempts(
 	db: DbQueryClient,
 	params: { since: string; until: string; limit: number },
 ) {
-	const attempts = coreTable(db, d1WorkAttempts);
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const attempts = workAttempts;
+	const outcomes = workAttemptOutcomes;
 	return db
 		.select({
 			id: attempts.id,
@@ -34,9 +29,9 @@ export async function listUnpricedExpiredAttempts(
 				eq(attempts.runtimeState, "expired"),
 				sql`${attempts.expiresAt} > ${params.since} AND ${attempts.expiresAt} <= ${params.until}`,
 				sql`${outcomes.estimatedCostUsd} IS NULL`,
-				sql`${jsonType(db, outcomes.metadata, ["usage"])} = 'object'`,
-				sql`${jsonRead(db, outcomes.metadata, ["costBasis"])} IS NULL`,
-				sql`${jsonRead(db, outcomes.metadata, ["recoveredRunnerMetrics"], "json")} IS NULL`,
+				sql`jsonb_typeof(${outcomes.metadata} #> '{usage}') = 'object'`,
+				sql`${outcomes.metadata} #>> '{costBasis}' IS NULL`,
+				sql`${outcomes.metadata} #> '{recoveredRunnerMetrics}' IS NULL`,
 			),
 		)
 		.orderBy(asc(attempts.expiresAt), asc(attempts.id))
@@ -59,15 +54,16 @@ export async function recordExpiredAttemptCost(
 		costTypeSegments: JsonValue;
 	},
 ) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	let metadata = sql`${outcomes.metadata}`;
-	for (const [key, value] of [
-		["costBasis", params.costBasis],
-		["costReason", params.costReason ?? null],
-		["rateVersionIds", params.rateVersionIds],
-		["costTypeSegments", params.costTypeSegments],
-	] as const)
-		metadata = jsonWrite(db, metadata, [key], value);
+	const outcomes = workAttemptOutcomes;
+	const metadata = sql`${outcomes.metadata} || ${sql.param(
+		{
+			costBasis: params.costBasis,
+			costReason: params.costReason ?? null,
+			rateVersionIds: params.rateVersionIds,
+			costTypeSegments: params.costTypeSegments,
+		},
+		outcomes.metadata,
+	)}::jsonb`;
 	await db
 		.update(outcomes)
 		.set({ estimatedCostUsd: params.estimatedCostUsd, metadata })
@@ -76,8 +72,8 @@ export async function recordExpiredAttemptCost(
 				eq(outcomes.attemptId, params.attemptId),
 				eq(outcomes.orgId, params.orgId),
 				sql`${outcomes.estimatedCostUsd} IS NULL`,
-				sql`${jsonRead(db, outcomes.metadata, ["costBasis"])} IS NULL`,
-				sql`${jsonType(db, outcomes.metadata, ["recoveredRunnerMetrics"])} IS NULL`,
+				sql`${outcomes.metadata} #>> '{costBasis}' IS NULL`,
+				sql`jsonb_typeof(${outcomes.metadata} #> '{recoveredRunnerMetrics}') IS NULL`,
 			),
 		);
 }
@@ -92,17 +88,12 @@ export async function recordRecoveredRunnerUsage(
 		metrics: Record<string, JsonValue>;
 	},
 ) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const outcomes = workAttemptOutcomes;
 	const { metrics } = input;
 	const [row] = await db
 		.update(outcomes)
 		.set({
-			metadata: jsonWrite(
-				db,
-				outcomes.metadata,
-				["recoveredRunnerMetrics"],
-				metrics,
-			),
+			metadata: sql`${outcomes.metadata} || ${sql.param({ recoveredRunnerMetrics: metrics }, outcomes.metadata)}::jsonb`,
 			tokensIn: Number(metrics.tokensIn),
 			tokensOut: Number(metrics.tokensOut),
 			estimatedCostUsd:
@@ -117,7 +108,7 @@ export async function recordRecoveredRunnerUsage(
 				eq(outcomes.attemptId, input.attemptId),
 				sql`${outcomes.outcome} IN ('expired', 'failed')`,
 				eq(outcomes.executorType, "external_agent"),
-				sql`${jsonType(db, outcomes.metadata, ["recoveredRunnerMetrics"])} IS NULL`,
+				sql`jsonb_typeof(${outcomes.metadata} #> '{recoveredRunnerMetrics}') IS NULL`,
 			),
 		)
 		.returning({ id: outcomes.id });

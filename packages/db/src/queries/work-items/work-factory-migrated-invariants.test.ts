@@ -467,32 +467,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		);
 	});
 
-	it("rolls back a D1 budget update when the revision trigger aborts", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const created = await createItemBudget(db);
-		sqlite.exec(
-			"CREATE TRIGGER reject_budget_spec_bump BEFORE UPDATE ON work_items BEGIN SELECT RAISE(ABORT,'reject bump'); END",
-		);
-		await expect(
-			updateWorkBudgetEnvelope(db, {
-				orgId: "org",
-				envelopeId: created.id,
-				expectedVersion: created.version,
-				limitMicros: 130,
-				now: "2026-08-20T03:00:00.000Z",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT limit_micros,version FROM work_budget_envelopes WHERE id='budget'",
-				)
-				.get(),
-		).toEqual({ limit_micros: 100, version: 1 });
-	});
-
 	it("revalidates expiry, resource pool, capabilities, and approvals at attempt start", () => {
 		const expiry = "2026-08-20T02:00:00.000Z";
 		const refusesStart = (
@@ -1537,6 +1511,29 @@ describe("Work lifecycle guards on migrated Postgres", () => {
 });
 
 describe("Work factory queries on migrated Postgres", () => {
+	it("rolls back a budget update when the revision trigger aborts", async () => {
+		const { db, engine } = await postgresFixture();
+		const created = await createItemBudget(db);
+		await engine.exec(`CREATE FUNCTION reject_budget_spec_bump() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'reject bump'; END $$;
+ CREATE TRIGGER reject_budget_spec_bump BEFORE UPDATE ON work_items FOR EACH ROW EXECUTE FUNCTION reject_budget_spec_bump()`);
+		await expect(
+			updateWorkBudgetEnvelope(db, {
+				orgId: "org",
+				envelopeId: created.id,
+				expectedVersion: created.version,
+				limitMicros: 130,
+				now: "2026-08-20T03:00:00.000Z",
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(
+			(
+				await engine.query(
+					"SELECT limit_micros::int, version::int FROM work_budget_envelopes WHERE id='budget'",
+				)
+			).rows,
+		).toEqual([{ limit_micros: 100, version: 1 }]);
+	});
+
 	it("advances the Work version and admission revision on budget creation and update", async () => {
 		const { db, engine } = await postgresFixture();
 		const readVersion = async () =>

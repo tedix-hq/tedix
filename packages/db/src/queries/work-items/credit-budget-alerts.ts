@@ -1,3 +1,9 @@
+import {
+	projects,
+	tediObjectives,
+	workCases,
+	workItems,
+} from "../../schema-pg/core";
 /**
  * Tell owners and admins when a credit budget reaches 80% or 100% of its
  * limit: one Deck card each, once per limit. A used-up stop budget's card
@@ -12,12 +18,7 @@
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { projects as d1Projects } from "../../schema/projects";
-import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import { workCases as d1WorkCases } from "../../schema/work-cases";
 import { type WorkBudgetEnvelope } from "../../schema/work-factory";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	creditNoticeCardId,
 	noticeProjectId,
@@ -57,10 +58,6 @@ async function scopeName(
 	envelope: WorkBudgetEnvelope,
 ): Promise<string> {
 	const { orgId, scopeId } = envelope;
-	const workItems = coreTable(db, d1WorkItems);
-	const projects = coreTable(db, d1Projects);
-	const workCases = coreTable(db, d1WorkCases);
-	const tediObjectives = coreTable(db, d1TediObjectives);
 	const named = async (rows: Promise<Array<{ name: string }>>, kind: string) =>
 		`${kind} “${(await rows)[0]?.name ?? scopeId}”`;
 	switch (envelope.scopeType) {
@@ -229,7 +226,6 @@ export async function deliverCreditBudgetAlert(
 	]);
 	// Filed on the project, not the Work: the budget outlives the Work, and an
 	// ended Attempt or finished Work must not withdraw the raise card.
-	const workItems = coreTable(db, d1WorkItems);
 	const [work] = alert.workItemId
 		? await db
 				.select({ projectId: workItems.projectId })

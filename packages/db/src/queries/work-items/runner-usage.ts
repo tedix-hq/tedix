@@ -1,3 +1,11 @@
+import {
+	projects,
+	tediCallCosts,
+	workAttemptOutcomes,
+	workAttempts,
+	workAttemptUsageFacts,
+	workItems,
+} from "../../schema-pg/core";
 import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
 import { MAX_SUBSCRIPTION_WINDOW_MINUTES } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
@@ -14,26 +22,11 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	byteOrderedText,
-	coreStore,
-	jsonRead,
-	jsonType,
-} from "../../core-store/dialect";
 import {
 	withinStatementBudget,
 	withoutJit,
 } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
-import { projects as d1Projects } from "../../schema/projects";
-import { workAttemptUsageFacts } from "../../schema-pg/core";
-import { tediCallCosts as d1TediCallCosts } from "../../schema/tedi-usage";
-import {
-	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "../billing/provider-key-spend";
 import { allocateSubscriptionCosts } from "./subscription-costs";
 
@@ -57,20 +50,16 @@ export function buildRunnerUsageQueries(
 	db: DbQueryClient,
 	input: Omit<RunnerUsageInput, "groupsDeadline" | "attemptPricing">,
 ) {
-	const attempts = coreTable(db, d1WorkAttempts);
-	const items = coreTable(db, d1WorkItems);
-	const projects = coreTable(db, d1Projects);
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const calls = coreTable(db, d1TediCallCosts);
+	const attempts = workAttempts;
+	const items = workItems;
+	const outcomes = workAttemptOutcomes;
+	const calls = tediCallCosts;
 	// Postgres reads each Attempt's report fields from its narrow facts row,
 	// not the ~13 KB metadata; a missing row falls back to the metadata. A new
 	// metadata path read below must also be copied by work_attempt_usage_facts()
 	// in a drizzle-pg migration, or Postgres reads it as missing.
-	const postgres = coreStore(db) === "postgres";
 	const factsOf = sql`${workAttemptUsageFacts.attemptId} = ${attempts.id}`;
-	const usageMetadata = postgres
-		? sql`coalesce(${workAttemptUsageFacts.facts}, work_attempt_usage_facts(${attempts.metadata}))`
-		: sql`${attempts.metadata}`;
+	const usageMetadata = sql`coalesce(${workAttemptUsageFacts.facts}, work_attempt_usage_facts(${attempts.metadata}))`;
 	const settledScope = and(
 		eq(attempts.orgId, input.orgId),
 		lt(attempts.startedAt, input.to),
@@ -106,7 +95,7 @@ export function buildRunnerUsageQueries(
 		sql`CASE WHEN ${left} = ${right} THEN 1 END = 1`;
 	// The ':' to ';' prefix range needs the same byte order as its index.
 	const relayBase = sql`${OWN_KEY_ATTEMPT_GATEWAY_ID} || ':' || ${attempts.id}`;
-	const relayLogId = byteOrderedText(db, calls.gatewayLogId);
+	const relayLogId = sql`${calls.gatewayLogId} COLLATE "C"`;
 	const runnerRelay = sql`${attempts.executorType} = 'external_agent'
 		AND ${relayLogId} >= (${relayBase} || ':')
 		AND ${relayLogId} < (${relayBase} || ';')`;
@@ -118,7 +107,7 @@ export function buildRunnerUsageQueries(
 		executorType: "tedi" | "external_agent",
 		match: SQL,
 	) => {
-		const query = db
+		return db
 			.select({
 				id: attempts.id,
 				orgId: attempts.orgId,
@@ -153,15 +142,10 @@ export function buildRunnerUsageQueries(
 					THEN MIN(${calls.model}) END`.as("receipt_model"),
 			})
 			.from(attempts)
-			.$dynamic();
-		if (postgres) query.leftJoin(sql`${workAttemptUsageFacts}`, factsOf);
-		return query
+			.leftJoin(workAttemptUsageFacts, factsOf)
 			.leftJoin(calls, and(filterOnly(calls.orgId, attempts.orgId), match))
 			.where(and(startedInReport, eq(attempts.executorType, executorType)))
-			.groupBy(
-				attempts.id,
-				...(postgres ? [workAttemptUsageFacts.attemptId] : []),
-			);
+			.groupBy(attempts.id, workAttemptUsageFacts.attemptId);
 	};
 	// The executor types are disjoint. Separate joins let each use its receipt key.
 	const report = db.$with("runner_usage_attempts").as(
@@ -198,28 +182,33 @@ export function buildRunnerUsageQueries(
 			SQLWrapper
 		>,
 	) => {
-		const recoveredPath = ["recoveredRunnerMetrics"];
-		const recovered = sql`${jsonType(db, outcomes.metadata, recoveredPath)} = 'object'`;
+		const recoveredMetrics = sql`(${outcomes.metadata} -> 'recoveredRunnerMetrics')`;
+		const sample = sql`(${a.metadata} -> 'runnerMetrics')`;
+		const recovered = sql`jsonb_typeof(${recoveredMetrics}) = 'object'`;
 		const metric = (key: string) =>
-			sql`coalesce(${jsonRead(db, outcomes.metadata, [...recoveredPath, key])},
-			${jsonRead(db, a.metadata, ["runnerMetrics", key])})`;
-		const numeric = (...path: string[]) =>
-			sql`coalesce(${jsonRead(db, outcomes.metadata, [...recoveredPath, ...path], "number")},
-			${jsonRead(db, a.metadata, ["runnerMetrics", ...path], "number")})`;
+			sql`coalesce(${recoveredMetrics} ->> ${key}::text, ${sample} ->> ${key}::text)`;
+		const numeric = (...path: string[]) => {
+			const value = (metrics: SQL) => {
+				const field = sql`jsonb_extract_path(${metrics}, ${sql.join(
+					path.map((key) => sql`${key}::text`),
+					sql`, `,
+				)})`;
+				return sql`CASE WHEN jsonb_typeof(${field}) = 'number' THEN (${field})::numeric END`;
+			};
+			return sql`coalesce(${value(recoveredMetrics)}, ${value(sample)})`;
+		};
 		const basis = metric("costBasis");
 		const expiryCost = sql`CASE WHEN NOT coalesce(${recovered}, false)
-		AND ${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'metered_rate'
+		AND ${outcomes.metadata} #>> '{costBasis}' = 'metered_rate'
 		AND ${outcomes.estimatedCostUsd} >= 0 THEN ${outcomes.estimatedCostUsd} END`;
 		const runnerEstimate = sql`coalesce(CASE WHEN ${basis} = 'metered_rate'
 		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END,
 		${expiryCost})`;
-		const noTurnField = ["agentTurnStarted"];
-		const noTurn = sql`${jsonType(db, a.metadata, noTurnField)} = 'boolean'
-		AND ${jsonRead(db, a.metadata, noTurnField, "boolean")} = false`;
+		const noTurn = sql`${a.metadata} -> 'agentTurnStarted' IS NOT DISTINCT FROM 'false'::jsonb`;
 		const nativeRun = sql`${a.executorType} = 'tedi' AND ${a.runId} IS NOT NULL`;
 		const provider = sql<string | null>`coalesce(
-		${jsonRead(db, a.metadata, ["routing", "modelProvider"])},
-		${jsonRead(db, a.metadata, ["runnerTelemetry", "provider"])}
+		${a.metadata} #>> '{routing,modelProvider}',
+		${a.metadata} #>> '{runnerTelemetry,provider}'
 	)`;
 		const planProvider = sql`${provider} IN ('codex', 'openai', 'claudeAgent', 'anthropic', 'claude-code')`;
 		// Older settlement code could fall back to API prices on subscription runs.
@@ -227,24 +216,24 @@ export function buildRunnerUsageQueries(
 		// usage sample) takes its share of the plan's observed movement.
 		const subscription = sql`(NOT (${nativeRun}) AND
 		(${basis} = 'subscription_share' OR
-		(${jsonRead(db, a.metadata, ["runnerCostBasis"])} = 'subscription_share'
+		(${a.metadata} #>> '{runnerCostBasis}' = 'subscription_share'
 		AND (coalesce(${basis}, 'unknown') = 'unknown' OR ${planProvider})) OR
 		(coalesce(${basis}, 'unknown') = 'unknown' AND ${expiryCost} IS NULL
 		AND ${planProvider})))`;
 		const harness = sql<string>`coalesce(
 		${metric("harness")},
-		${jsonRead(db, a.metadata, ["routing", "executor"])},
-		${jsonRead(db, a.metadata, ["runnerTelemetry", "executor"])},
+		${a.metadata} #>> '{routing,executor}',
+		${a.metadata} #>> '{runnerTelemetry,executor}',
 		${metric("tool")},
-		${jsonRead(db, a.metadata, ["agentHarness"])},
+		${a.metadata} #>> '{agentHarness}',
 		${a.executorType}
 	)`;
 		const recordedModel = sql<
 			string | null
 		>`coalesce(${metric("modelId")}, ${outcomes.model},
-		${jsonRead(db, a.metadata, ["runnerTelemetry", "model"])},
-		${jsonRead(db, a.metadata, ["routing", "model"])},
-		${jsonRead(db, a.metadata, ["routing", "configuredModel"])})`;
+		${a.metadata} #>> '{runnerTelemetry,model}',
+		${a.metadata} #>> '{routing,model}',
+		${a.metadata} #>> '{routing,configuredModel}')`;
 		return {
 			metric,
 			numeric,
@@ -303,7 +292,7 @@ export function buildRunnerUsageQueries(
 		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL AND ${report.outcome} = 'expired' THEN 'expired_without_usage'
 		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL THEN 'missing_usage'
 		WHEN ${model} IS NULL OR ${provider} IS NULL THEN 'missing_model_or_provider'
-		ELSE coalesce(${metric("costReason")}, ${jsonRead(db, outcomes.metadata, ["costReason"])}, 'pricing_details_unavailable')
+		ELSE coalesce(${metric("costReason")}, ${outcomes.metadata} #>> '{costReason}', 'pricing_details_unavailable')
 	END`;
 	const unpricedReason = sql<
 		string | null
@@ -311,16 +300,16 @@ export function buildRunnerUsageQueries(
 	const plan = usageOf({ ...attempts, metadata: usageMetadata });
 	const before = input.unpricedBefore;
 	const planRunsQuery = () => {
-		const query = db
+		return db
 			.select({
 				attemptId: attempts.id,
 				workItemId: attempts.workItemId,
 				startedAt: attempts.startedAt,
 				finishedAt: attempts.finishedAt,
-				turnFinishedAt: jsonRead(db, usageMetadata, [
-					"runnerTelemetry",
-					"finishedAt",
-				]).as("subscription_turn_finished"),
+				turnFinishedAt:
+					sql`${usageMetadata} #>> '{runnerTelemetry,finishedAt}'`.as(
+						"subscription_turn_finished",
+					),
 				harness: plan.harness.as("subscription_harness"),
 				model: plan.recordedModel.as("subscription_model"),
 				provider: plan.provider.as("subscription_provider"),
@@ -333,18 +322,12 @@ export function buildRunnerUsageQueries(
 				cached: sql<number | null>`${plan.cachedTokens}`
 					.mapWith(Number)
 					.as("subscription_cached"),
-				reading: jsonRead(
-					db,
-					usageMetadata,
-					["runnerMetrics", "subscription"],
-					"json",
-				).as("subscription_reading"),
-				launch: jsonRead(
-					db,
-					usageMetadata,
-					["runnerMetrics", "planUsageAtStart"],
-					"json",
-				).as("subscription_launch"),
+				reading: sql`${usageMetadata} #> '{runnerMetrics,subscription}'`.as(
+					"subscription_reading",
+				),
+				launch: sql`${usageMetadata} #> '{runnerMetrics,planUsageAtStart}'`.as(
+					"subscription_launch",
+				),
 				settledCostUsd: sql<
 					number | null
 				>`CASE WHEN ${plan.basis} = 'subscription_share'
@@ -359,9 +342,7 @@ export function buildRunnerUsageQueries(
 				),
 			})
 			.from(attempts)
-			.$dynamic();
-		if (postgres) query.leftJoin(sql`${workAttemptUsageFacts}`, factsOf);
-		return query
+			.leftJoin(workAttemptUsageFacts, factsOf)
 			.leftJoin(items, plan.workOf)
 			.leftJoin(projects, projectOf)
 			.leftJoin(outcomes, plan.outcomeOf)
@@ -501,22 +482,15 @@ export async function readRunnerUsage(
 	};
 	const [groups, unpriced, subscriptionRuns, projectGroups] =
 		deadline === undefined
-			? coreStore(db) === "postgres"
-				? await db
-						.batch([
-							withoutJit(db),
-							groupQuery,
-							unpricedQuery,
-							subscriptionQuery,
-							projectQuery,
-						])
-						.then(([, ...rows]) => rows)
-				: await db.batch([
+			? await db
+					.batch([
+						withoutJit(db),
 						groupQuery,
 						unpricedQuery,
 						subscriptionQuery,
 						projectQuery,
 					])
+					.then(([, ...rows]) => rows)
 			: ([
 					await withinStatementBudget(
 						db,

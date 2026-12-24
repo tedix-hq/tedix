@@ -2,10 +2,8 @@ import { and, eq, getTableName, sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { containsText, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workAttemptOutcomes as outcomes } from "../../schema-pg/core";
 
 /**
  * Who a failed or rejected Attempt's failure belongs to.
@@ -73,7 +71,6 @@ export function attemptFailureAttributionOf(
  */
 export function outcomeFailureAttribution(
 	db: DbQueryClient,
-	outcomes: typeof d1WorkAttemptOutcomes,
 ): SQL<AttemptFailureAttribution | null> {
 	const attempts = coreTable(db, d1WorkAttempts);
 	// Name the outer table: a bare "org_id" inside the subquery is its own.

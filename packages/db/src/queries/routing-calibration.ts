@@ -167,7 +167,7 @@ export async function listRoutingCalibrationAttempts(
 			workKind: outcomes.workKind,
 			outcome: outcomes.outcome,
 			reworkedAt: outcomes.reworkedAt,
-			failureAttribution: outcomeFailureAttribution(db, outcomes).as(
+			failureAttribution: outcomeFailureAttribution(db).as(
 				"failure_attribution",
 			),
 		})

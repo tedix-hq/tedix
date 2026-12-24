@@ -1,22 +1,20 @@
+import {
+	tediObjectives,
+	workAttempts,
+	workItems,
+	workBudgetEnvelopes,
+	workCaseItems,
+} from "../../schema-pg/core";
 import { and, asc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
 import { listRunnerPolicyRevisions } from "../runner-policy";
-import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import {
 	CREDIT_BUDGET_CURRENCY,
 	type WorkBudgetMode,
 	type WorkBudgetScope,
 } from "../../schema/work-budget";
-import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	type WorkBudgetEnvelope,
-} from "../../schema/work-factory";
-import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
+import { type WorkBudgetEnvelope } from "../../schema/work-factory";
 import {
 	WorkControlError,
 	requireProject,
@@ -39,7 +37,6 @@ async function validateScope(
 	else if (p.scopeType === "case")
 		await requireWorkCase(db, p.orgId, p.scopeId);
 	else if (p.scopeType === "objective") {
-		const tediObjectives = coreTable(db, d1TediObjectives);
 		const [objective] = await db
 			.select({ id: tediObjectives.id })
 			.from(tediObjectives)
@@ -70,7 +67,7 @@ export async function ensureWorkCostAlertEnvelope(
 		now: string;
 	},
 ) {
-	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const envelopes = workBudgetEnvelopes;
 	const existing = (
 		await db
 			.select({
@@ -102,10 +99,9 @@ export async function ensureWorkCostAlertEnvelope(
 	)
 		return;
 
-	const [revision] =
-		reservationMicros && coreStore(db) === "postgres"
-			? await listRunnerPolicyRevisions(db, p.orgId, 1)
-			: [];
+	const [revision] = reservationMicros
+		? await listRunnerPolicyRevisions(db, p.orgId, 1)
+		: [];
 	const limitMicros = Math.round(
 		reservationMicros * (revision?.policy.workCostAlertHeadroom ?? 2),
 	);
@@ -157,8 +153,6 @@ export async function createWorkBudgetEnvelope(
 	db: DbQueryClient,
 	p: CreateWorkBudgetEnvelopeParams,
 ): Promise<WorkBudgetEnvelope> {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const workItems = coreTable(db, d1WorkItems);
 	await validateScope(db, p);
 	const create = db
 		.insert(workBudgetEnvelopes)
@@ -177,10 +171,7 @@ export async function createWorkBudgetEnvelope(
 	const bump = db
 		.update(workItems)
 		.set({
-			admissionSpecRevision:
-				coreStore(db) === "postgres"
-					? sql`gen_random_uuid()::text`
-					: sql`lower(hex(randomblob(16)))`,
+			admissionSpecRevision: sql`gen_random_uuid()::text`,
 			updatedAt: p.now,
 			version: sql`${workItems.version}+1`,
 		})
@@ -217,8 +208,6 @@ export async function updateWorkBudgetEnvelope(
 		now: string;
 	},
 ) {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const workItems = coreTable(db, d1WorkItems);
 	const prior = (
 		await db
 			.select()
@@ -272,10 +261,7 @@ export async function updateWorkBudgetEnvelope(
 	const bump = db
 		.update(workItems)
 		.set({
-			admissionSpecRevision:
-				coreStore(db) === "postgres"
-					? sql`gen_random_uuid()::text`
-					: sql`lower(hex(randomblob(16)))`,
+			admissionSpecRevision: sql`gen_random_uuid()::text`,
 			updatedAt: p.now,
 			version: sql`${workItems.version}+1`,
 		})
@@ -308,7 +294,6 @@ export async function getWorkBudgetEnvelopeByScope(
 		includeDisabled?: boolean;
 	},
 ) {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	return (
 		(
 			await db
@@ -332,7 +317,6 @@ export async function getWorkBudgetEnvelopeById(
 	db: DbQueryClient,
 	p: { orgId: string; envelopeId: string },
 ) {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	return (
 		(
 			await db
@@ -363,7 +347,6 @@ export async function markCreditBudgetAlerted(
 		percent: number;
 	},
 ) {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	const [row] = await db
 		.update(workBudgetEnvelopes)
 		.set({
@@ -396,7 +379,6 @@ export async function listWorkBudgetEnvelopes(
 		limit?: number;
 	},
 ) {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	const limit = Math.min(p.limit ?? 100, 500);
 	const rows = await db
 		.select({
@@ -473,9 +455,6 @@ export async function getCreditBudgetsForWorkItem(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string },
 ): Promise<CreditBudget[]> {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const workItems = coreTable(db, d1WorkItems);
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
 	const items: string[] = [];
 	const projects = new Set<string>();
 	const objectives = new Set<string>();
@@ -502,7 +481,7 @@ export async function getCreditBudgetsForWorkItem(
 			? and(
 					eq(workBudgetEnvelopes.scopeType, type),
 					// bound-params: at most CREDIT_BUDGET_ANCESTOR_DEPTH + 1 ids
-					anyIds(db, workBudgetEnvelopes.scopeId, ids),
+					inArray(workBudgetEnvelopes.scopeId, ids),
 				)
 			: undefined;
 	return db
@@ -558,7 +537,6 @@ export async function findSessionWorkItem(
 	db: DbQueryClient,
 	p: { orgId: string; sessionId: string },
 ): Promise<string | null> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const rows = await db
 		.select({ workItemId: workAttempts.workItemId })
 		.from(workAttempts)
@@ -582,7 +560,6 @@ export async function findSpentCreditBudget(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string },
 ): Promise<CreditBudget | null> {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	const [any] = await db
 		.select({ id: workBudgetEnvelopes.id })
 		.from(workBudgetEnvelopes)

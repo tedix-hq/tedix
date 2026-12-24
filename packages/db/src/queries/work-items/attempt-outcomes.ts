@@ -18,16 +18,14 @@
  */
 
 import { and, desc, eq, gte, lte, ne, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, unixTime } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
 import {
-	type WorkAttemptOutcomeRow,
-	workAttemptOutcomes as d1WorkAttemptOutcomes,
-} from "../../schema/work-attempts";
+	workAttemptOutcomes as outcomes,
+	workItems as items,
+	workInteractions as interactions,
+} from "../../schema-pg/core";
+import type { DbQueryClient } from "../../query-client";
+import type { WorkAttemptOutcomeRow } from "../../schema/work-attempts";
 import type { WorkItemKind } from "../../schema/work-item-enums";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { outcomeFailureAttribution } from "./attempt-failure-attribution";
 import { visibleWorkItemReference } from "./personal-feed";
 
@@ -125,24 +123,16 @@ export async function summarizeWorkAttemptOutcomes(
 		includeProjectCosts?: boolean;
 	},
 ): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const items = coreTable(db, d1WorkItems);
-	const interactions = coreTable(db, d1WorkInteractions);
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
 	const reportedCostMicros = sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
-	const headroom = jsonRead(
-		db,
-		outcomes.metadata,
-		["routing", "headroom"],
-		"number",
-	);
+	const headroom = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{routing,headroom}') = 'number' THEN (${outcomes.metadata} #>> '{routing,headroom}')::numeric END`;
 	const weight = params.recentSince
 		? sql`(case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight ?? 0.5} end)`
 		: sql`1.0`;
 	const verified = sql`(${outcomes.outcome}='succeeded' and ${outcomes.reworkedAt} is null)`;
 	// Assign a request to the Attempt in progress when it was created. Its
 	// resolution may come later, including after a waiting Attempt settles.
-	const waitSeconds = sql`${unixTime(db, interactions.resolvedAt)} - ${unixTime(db, interactions.createdAt)}`;
+	const waitSeconds = sql`floor(extract(epoch FROM ${interactions.resolvedAt}::timestamptz))::bigint - floor(extract(epoch FROM ${interactions.createdAt}::timestamptz))::bigint`;
 	const personRequests = (aggregate: SQL) =>
 		db.select({ value: aggregate }).from(interactions).where(sql`
 				${interactions.orgId} = ${outcomes.orgId}
@@ -274,7 +264,7 @@ export async function summarizeWorkAttemptOutcomes(
 				params.excludeInfrastructure
 					? and(
 							ne(outcomes.outcome, "expired"),
-							sql`coalesce(${outcomeFailureAttribution(db, outcomes)}, 'model') = 'model'`,
+							sql`coalesce(${outcomeFailureAttribution(db)}, 'model') = 'model'`,
 						)
 					: undefined,
 				params.projectId ? eq(outcomes.projectId, params.projectId) : undefined,
@@ -295,12 +285,7 @@ export async function summarizeWorkAttemptOutcomes(
 					: undefined,
 				params.policyRevision !== undefined
 					? eq(
-							jsonRead(
-								db,
-								outcomes.metadata,
-								["routing", "policyRevision"],
-								"number",
-							),
+							sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{routing,policyRevision}') = 'number' THEN (${outcomes.metadata} #>> '{routing,policyRevision}')::numeric END`,
 							params.policyRevision,
 						)
 					: undefined,
