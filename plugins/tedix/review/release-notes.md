@@ -1,3 +1,10 @@
+Tedix 0.2.17 — use your organization's models in OpenCode.
+
+Choose Tedix in OpenCode's provider list, sign in and select one organization.
+OpenCode lists the models you can use and renews your sign-in automatically.
+Model access requires separate consent from the Tedix tools connection.
+Installing this update grants no additional access.
+
 Tedix 0.2.16 — app starters and a richer app toolkit.
 
 The app-building skill now starts from ready-made starters: an analytics
