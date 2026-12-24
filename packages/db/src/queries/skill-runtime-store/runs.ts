@@ -1,64 +1,61 @@
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { skillRuns } from "../../schema/cognitive";
+import { skillRuns } from "../../schema-pg/core";
 
 export async function loadSkillRunSnapshotRow(db: DbClient, runId: string) {
-	const t = coreTable(db, skillRuns);
 	const [row] = await db
 		.select({
-			skill_id: t.skillId,
-			tedi_id: t.tediId,
-			organization_id: t.organizationId,
-			params: sql<string | null>`cast(${t.params} as text)`,
-			execution_epoch: t.executionEpoch,
-			runtime_environment: t.runtimeEnvironment,
-			workflow_retired_at: t.workflowRetiredAt,
-			error: t.error,
-			started_at: t.startedAt,
-			skill_slug: t.skillSlug,
-			skill_revision: t.skillRevision,
-			workflow_source: t.workflowSource,
-			skill_doc: t.skillDoc,
+			skill_id: skillRuns.skillId,
+			tedi_id: skillRuns.tediId,
+			organization_id: skillRuns.organizationId,
+			params: sql<string | null>`cast(${skillRuns.params} as text)`,
+			execution_epoch: skillRuns.executionEpoch,
+			runtime_environment: skillRuns.runtimeEnvironment,
+			workflow_retired_at: skillRuns.workflowRetiredAt,
+			error: skillRuns.error,
+			started_at: skillRuns.startedAt,
+			skill_slug: skillRuns.skillSlug,
+			skill_revision: skillRuns.skillRevision,
+			workflow_source: skillRuns.workflowSource,
+			skill_doc: skillRuns.skillDoc,
 			capability_manifest: sql<
 				string | null
-			>`cast(${t.capabilityManifest} as text)`,
+			>`cast(${skillRuns.capabilityManifest} as text)`,
 			resource_access_envelope: sql<
 				string | null
-			>`cast(${t.resourceAccessEnvelope} as text)`,
-			certification: t.certification,
-			created_by: t.createdBy,
-			work_item_id: t.workItemId,
-			origin_tedi_run_id: t.originTediRunId,
+			>`cast(${skillRuns.resourceAccessEnvelope} as text)`,
+			certification: skillRuns.certification,
+			created_by: skillRuns.createdBy,
+			work_item_id: skillRuns.workItemId,
+			origin_tedi_run_id: skillRuns.originTediRunId,
 		})
-		.from(t)
-		.where(eq(t.id, runId))
+		.from(skillRuns)
+		.where(eq(skillRuns.id, runId))
 		.limit(1);
 	return row ?? null;
 }
 
 export async function getSkillRunRow(db: DbClient, runId: string) {
-	const t = coreTable(db, skillRuns);
 	const [row] = await db
 		.select({
-			id: t.id,
-			skill_id: t.skillId,
-			tedi_id: t.tediId,
-			organization_id: t.organizationId,
-			workflow_instance_id: t.workflowInstanceId,
-			execution_epoch: t.executionEpoch,
-			restart_requested_at: t.restartRequestedAt,
-			restart_command_id: t.restartCommandId,
-			workflow_retired_at: t.workflowRetiredAt,
-			runtime_environment: t.runtimeEnvironment,
-			status: t.status,
-			error: t.error,
-			started_at: t.startedAt,
-			completed_at: t.completedAt,
-			paused_at: t.pausedAt,
+			id: skillRuns.id,
+			skill_id: skillRuns.skillId,
+			tedi_id: skillRuns.tediId,
+			organization_id: skillRuns.organizationId,
+			workflow_instance_id: skillRuns.workflowInstanceId,
+			execution_epoch: skillRuns.executionEpoch,
+			restart_requested_at: skillRuns.restartRequestedAt,
+			restart_command_id: skillRuns.restartCommandId,
+			workflow_retired_at: skillRuns.workflowRetiredAt,
+			runtime_environment: skillRuns.runtimeEnvironment,
+			status: skillRuns.status,
+			error: skillRuns.error,
+			started_at: skillRuns.startedAt,
+			completed_at: skillRuns.completedAt,
+			paused_at: skillRuns.pausedAt,
 		})
-		.from(t)
-		.where(eq(t.id, runId))
+		.from(skillRuns)
+		.where(eq(skillRuns.id, runId))
 		.limit(1);
 	return row ?? null;
 }

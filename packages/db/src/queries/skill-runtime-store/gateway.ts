@@ -1,16 +1,10 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { apps, tedis } from "../../schema-pg/core";
-import { coreStore, pgTextArray } from "../../core-store/dialect";
-
-function requireGatewayPostgres(db: DbClient) {
-	if (coreStore(db) !== "postgres")
-		throw new Error("Skill gateway lookups require CORE_STORE=postgres");
-}
+import { pgTextArray } from "../../core-store/pg-sql";
 
 export async function listRuntimeAppSlugs(db: DbClient, slugs: string[]) {
 	if (!slugs.length) return [];
-	requireGatewayPostgres(db);
 	return db
 		.select({ slug: apps.slug })
 		.from(apps)
@@ -22,7 +16,6 @@ export async function getRuntimeTediSlug(
 	organizationId: string,
 	tediId: string,
 ) {
-	requireGatewayPostgres(db);
 	const [row] = await db
 		.select({ slug: tedis.slug })
 		.from(tedis)
@@ -36,7 +29,6 @@ export async function listRuntimeGatewayApps(
 	organizationId: string,
 ) {
 	const limit = 500;
-	requireGatewayPostgres(db);
 	const rows = await db
 		.select({
 			organization_id: apps.organizationId,

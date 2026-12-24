@@ -22,9 +22,8 @@ import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { skillRunArtifacts as d1SkillRunArtifacts } from "../schema/cognitive";
 import { artifactRunScope } from "./artifact-scope";
+import { skillRunArtifacts } from "../schema-pg/core";
 
 /**
  * Cascade-delete all artifacts for a run. Called by `revoke_skill_run` after
@@ -35,7 +34,6 @@ export async function deleteRunArtifacts(
 	tenantScope: TenantScope,
 	runId: string,
 ): Promise<number> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	tenantScope = normalizeTenantScope(tenantScope);
 	const deleted = await db
 		.delete(skillRunArtifacts)

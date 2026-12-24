@@ -4,10 +4,9 @@ import { getAgentByName } from "agents";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
-import { skillRuns, skillWorkflowSources } from "@tedix/db/schema/cognitive";
+import type { SkillRun } from "@tedix/db/schema/cognitive";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { workItems } from "@tedix/db/schema/work-items";
-import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { admittedTediDo } from "../tedi-do";
@@ -44,17 +43,23 @@ vi.mock("../../src/artifacts-git-read", async (load) => ({
 	}),
 }));
 
+// evaluation-admission.test.ts reads the stored run from Postgres. These
+// dispatch checks only need the pinned run the caller already owns.
+const pinnedRuns = vi.hoisted(() => new Map<string, SkillRun>());
+vi.mock("@tedix/db/queries/skill-runs/reports", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/skill-runs/reports")>()),
+	getSkillRun: async (_db: unknown, id: string, orgId: string) => {
+		const run = pinnedRuns.get(id);
+		return run?.organizationId === orgId ? run : undefined;
+	},
+}));
+
 const { DB, PI_SYNTHESIS } = env as unknown as {
 	DB: D1Database;
 	PI_SYNTHESIS: DurableObjectNamespace<PiSynthesisFixture>;
 };
 beforeAll(async () => {
-	for (const table of [
-		skillRuns,
-		skillWorkflowSources,
-		workItems,
-		workAttempts,
-	])
+	for (const table of [workItems, workAttempts])
 		for (const ddl of tableDdl(table, { foreignKeys: false }))
 			await DB.prepare(
 				ddl
@@ -111,31 +116,27 @@ for (const failure of [undefined, "artifact", "wrong-owner"] as const) {
 		const skillId = `skill-${id}`;
 		const workflowSource = "export default function workflow() {}";
 		const workflowSourceHash = await sha256Hex(workflowSource);
-		await db.batch([
-			db.insert(skillWorkflowSources).values({
-				skillId,
-				sha256: workflowSourceHash,
-				workflowSource,
-			}),
-			db.insert(skillRuns).values({
-				id,
-				skillId,
-				tediId: owner.tediId,
-				organizationId: owner.orgId,
-				workflowInstanceId: id,
-				runtimeEnvironment: "production",
-				status: "running",
-				certification: true,
-				skillRevision: 1,
-				workflowSourceHash,
-				workItemId: workId,
-				params,
-			}),
-		]);
+		const run = {
+			id,
+			skillId,
+			tediId: owner.tediId,
+			organizationId: owner.orgId,
+			workflowInstanceId: id,
+			runtimeEnvironment: "production",
+			status: "running",
+			certification: true,
+			executionEpoch: 0,
+			skillRevision: 1,
+			workflowSource,
+			workflowSourceHash,
+			workItemId: workId,
+			params,
+		} as unknown as SkillRun;
+		pinnedRuns.set(id, run);
 		const admission = {
 			...authorizeEvaluation({
 				request,
-				run: await getSkillRun(db, id, owner.orgId, "production"),
+				run,
 				...owner,
 				workflowRunId: id,
 				executionEpoch: 0,

@@ -1,10 +1,9 @@
 import { summarizeRunError } from "@tedix/api-contract/utils/run-error";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { and, desc, eq, like, notLike, or, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { skillRunArtifacts, skillRuns } from "../schema/cognitive";
+import { anyIds } from "../core-store/pg-sql";
+import { skillRunArtifacts, skillRuns } from "../schema-pg/core";
 
 export interface SkillRunPastEpoch {
 	executionEpoch: number;
@@ -68,53 +67,53 @@ export async function listWorkflowRunEpochEvidence(
 ): Promise<Map<string, RunEpochHistory>> {
 	const result = new Map<string, RunEpochHistory>();
 	if (runIds.length === 0) return result;
-	const runs = coreTable(db, skillRuns);
-	const artifacts = coreTable(db, skillRunArtifacts);
 	const rows = await db
 		.select({
-			runId: artifacts.runId,
-			executionEpoch: runs.executionEpoch,
-			error: sql<string | null>`substr(${runs.error}, 1, 1200)`.as("run_error"),
-			path: artifacts.path,
-			outcome: artifacts.outcome,
-			content: artifacts.contentInline,
-			key: artifacts.contentR2Key,
-			size: artifacts.sizeBytes,
-			at: artifacts.createdAt,
+			runId: skillRunArtifacts.runId,
+			executionEpoch: skillRuns.executionEpoch,
+			error: sql<string | null>`substr(${skillRuns.error}, 1, 1200)`.as(
+				"run_error",
+			),
+			path: skillRunArtifacts.path,
+			outcome: skillRunArtifacts.outcome,
+			content: skillRunArtifacts.contentInline,
+			key: skillRunArtifacts.contentR2Key,
+			size: skillRunArtifacts.sizeBytes,
+			at: skillRunArtifacts.createdAt,
 		})
-		.from(artifacts)
-		.crossJoin(runs)
+		.from(skillRunArtifacts)
+		.crossJoin(skillRuns)
 		.where(
 			and(
-				eq(runs.id, artifacts.runId),
-				eq(runs.organizationId, orgId),
-				sql`coalesce(${runs.error}, '') <> 'REVOKED' AND substr(coalesce(${runs.error}, ''), 1, 8) <> 'REVOKED:'`,
-				anyIds(db, artifacts.runId, runIds),
+				eq(skillRuns.id, skillRunArtifacts.runId),
+				eq(skillRuns.organizationId, orgId),
+				sql`coalesce(${skillRuns.error}, '') <> 'REVOKED' AND substr(coalesce(${skillRuns.error}, ''), 1, 8) <> 'REVOKED:'`,
+				anyIds(skillRunArtifacts.runId, runIds),
 				or(
 					and(
-						eq(artifacts.outcome, "success"),
+						eq(skillRunArtifacts.outcome, "success"),
 						or(
-							like(artifacts.path, "epochs/%/started.json"),
-							like(artifacts.path, "epochs/%/completed.json"),
-							like(artifacts.path, "epochs/%/failed.json"),
-							like(artifacts.path, "epochs/%/history.json"),
+							like(skillRunArtifacts.path, "epochs/%/started.json"),
+							like(skillRunArtifacts.path, "epochs/%/completed.json"),
+							like(skillRunArtifacts.path, "epochs/%/failed.json"),
+							like(skillRunArtifacts.path, "epochs/%/history.json"),
 						),
 					),
 					and(
-						eq(artifacts.outcome, "failure"),
-						like(artifacts.path, "outputs/x:%.error.json"),
+						eq(skillRunArtifacts.outcome, "failure"),
+						like(skillRunArtifacts.path, "outputs/x:%.error.json"),
 					),
 					and(
-						like(artifacts.path, "epochs/%/steps/x:%/attempts/%.json"),
-						notLike(artifacts.path, "epochs/%/steps/x:%/attempts/%/%"),
+						like(skillRunArtifacts.path, "epochs/%/steps/x:%/attempts/%.json"),
+						notLike(skillRunArtifacts.path, "epochs/%/steps/x:%/attempts/%/%"),
 					),
 				),
 			),
 		)
 		.orderBy(
-			desc(artifacts.createdAt),
-			desc(artifacts.attempt),
-			desc(artifacts.path),
+			desc(skillRunArtifacts.createdAt),
+			desc(skillRunArtifacts.attempt),
+			desc(skillRunArtifacts.path),
 		);
 
 	const evidence = new Map<string, RunEvidence>();

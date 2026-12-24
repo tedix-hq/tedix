@@ -14,11 +14,6 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	skillRuns as d1SkillRuns,
-	skillWorkflowSources as d1SkillWorkflowSources,
-} from "../../schema/cognitive";
 import {
 	skillEntries,
 	skillRuns,
@@ -61,7 +56,7 @@ export async function createPinnedSkillRun(
 	const hash = input.workflowSource
 		? await sha256Hex(input.workflowSource)
 		: null;
-	const run = db.insert(coreTable(db, d1SkillRuns)).values({
+	const run = db.insert(skillRuns).values({
 		id: input.runId,
 		skillId: input.skillId,
 		tediId: input.tediId,
@@ -90,7 +85,7 @@ export async function createPinnedSkillRun(
 	if (hash && input.workflowSource) {
 		await db.batch([
 			db
-				.insert(coreTable(db, d1SkillWorkflowSources))
+				.insert(skillWorkflowSources)
 				.values({
 					skillId: input.skillId,
 					sha256: hash,

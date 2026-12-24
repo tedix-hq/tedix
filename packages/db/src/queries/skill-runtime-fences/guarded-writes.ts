@@ -8,10 +8,9 @@ import {
 	type SQL,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { skillRunArtifacts, skillRuns } from "../../schema/cognitive";
 import { artifactSizeBytes, byteLength } from "./artifact-size";
 import { operatorAbortedRestart, runEnterable } from "./predicates";
+import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
 
 type ArtifactOutcome = "pending" | "success" | "failure";
 
@@ -33,10 +32,8 @@ async function insertGuardedArtifact(
 	outcome: ArtifactOutcome,
 	guard: SQL | undefined,
 ): Promise<boolean> {
-	const r = coreTable(db, skillRuns);
-	const a = coreTable(db, skillRunArtifacts);
 	const rows = await db
-		.insert(a)
+		.insert(skillRunArtifacts)
 		.select(
 			db
 				.select({
@@ -44,17 +41,19 @@ async function insertGuardedArtifact(
 					runId: sql<string>`${input.runId}`.as("run_id"),
 					path: sql<string>`${input.path}`.as("path"),
 					mimeType: sql<string>`'application/json'`.as("mime_type"),
-					sizeBytes: artifactSizeBytes(db, input.content).as("size_bytes"),
+					sizeBytes: artifactSizeBytes(input.content).as("size_bytes"),
 					contentInline: sql<string>`${input.content}`.as("content_inline"),
 					attempt: sql<number>`1`.as("attempt"),
 					outcome: sql<ArtifactOutcome>`${outcome}`.as("outcome"),
 					createdAt: sql<string>`${input.createdAt}`.as("created_at"),
 				})
-				.from(r)
-				.where(and(eq(r.id, input.runId), runEnterable(db), guard)),
+				.from(skillRuns)
+				.where(and(eq(skillRuns.id, input.runId), runEnterable(), guard)),
 		)
-		.onConflictDoNothing({ target: [a.runId, a.path] })
-		.returning({ id: a.id });
+		.onConflictDoNothing({
+			target: [skillRunArtifacts.runId, skillRunArtifacts.path],
+		})
+		.returning({ id: skillRunArtifacts.id });
 	return rows.length > 0;
 }
 
@@ -76,7 +75,6 @@ export function insertSkillRunEpochOutcomeFence(
 	db: DbClient,
 	input: GuardedArtifactInput & { outcomePaths: readonly [string, string] },
 ): Promise<boolean> {
-	const a = coreTable(db, skillRunArtifacts);
 	return insertGuardedArtifact(
 		db,
 		input,
@@ -85,12 +83,15 @@ export function insertSkillRunEpochOutcomeFence(
 			notExists(operatorAbortedRestart(db, input.runId)),
 			notExists(
 				db
-					.select({ id: a.id })
-					.from(a)
+					.select({ id: skillRunArtifacts.id })
+					.from(skillRunArtifacts)
 					.where(
 						and(
-							eq(a.runId, input.runId),
-							inArray(a.path, [input.outcomePaths[0], input.outcomePaths[1]]),
+							eq(skillRunArtifacts.runId, input.runId),
+							inArray(skillRunArtifacts.path, [
+								input.outcomePaths[0],
+								input.outcomePaths[1],
+							]),
 						),
 					),
 			),
@@ -103,13 +104,12 @@ export function insertSkillRunRestartReceipt(
 	db: DbClient,
 	input: GuardedArtifactInput,
 ): Promise<boolean> {
-	const r = coreTable(db, skillRuns);
 	return insertGuardedArtifact(
 		db,
 		input,
 		"pending",
 		and(
-			isNull(r.restartRequestedAt),
+			isNull(skillRuns.restartRequestedAt),
 			notExists(operatorAbortedRestart(db, input.runId)),
 		),
 	);
@@ -120,15 +120,14 @@ export function insertSkillRunApprovalReceipt(
 	db: DbClient,
 	input: GuardedArtifactInput & { executionEpoch: number },
 ): Promise<boolean> {
-	const r = coreTable(db, skillRuns);
 	return insertGuardedArtifact(
 		db,
 		input,
 		"pending",
 		and(
-			eq(r.executionEpoch, input.executionEpoch),
-			isNull(r.restartRequestedAt),
-			sql`${r.status} NOT IN ('completed','failed','canceled')`,
+			eq(skillRuns.executionEpoch, input.executionEpoch),
+			isNull(skillRuns.restartRequestedAt),
+			sql`${skillRuns.status} NOT IN ('completed','failed','canceled')`,
 		),
 	);
 }
@@ -149,9 +148,8 @@ export async function compareAndSetSkillRunPendingReceipt(
 		absentSuccessPaths?: readonly [string, string, string];
 	},
 ): Promise<boolean> {
-	const a = coreTable(db, skillRunArtifacts);
 	const rows = await db
-		.update(a)
+		.update(skillRunArtifacts)
 		.set({
 			contentInline: input.content,
 			sizeBytes: byteLength(input.content),
@@ -159,30 +157,30 @@ export async function compareAndSetSkillRunPendingReceipt(
 		})
 		.where(
 			and(
-				eq(a.runId, input.runId),
-				eq(a.path, input.path),
-				eq(a.contentInline, input.expectedContent),
-				eq(a.outcome, "pending"),
+				eq(skillRunArtifacts.runId, input.runId),
+				eq(skillRunArtifacts.path, input.path),
+				eq(skillRunArtifacts.contentInline, input.expectedContent),
+				eq(skillRunArtifacts.outcome, "pending"),
 				input.absentSuccessPaths
 					? notExists(
 							db
-								.select({ id: a.id })
-								.from(a)
+								.select({ id: skillRunArtifacts.id })
+								.from(skillRunArtifacts)
 								.where(
 									and(
-										eq(a.runId, input.runId),
-										inArray(a.path, [
+										eq(skillRunArtifacts.runId, input.runId),
+										inArray(skillRunArtifacts.path, [
 											input.absentSuccessPaths[0],
 											input.absentSuccessPaths[1],
 											input.absentSuccessPaths[2],
 										]),
-										eq(a.outcome, "success"),
+										eq(skillRunArtifacts.outcome, "success"),
 									),
 								),
 						)
 					: undefined,
 			),
 		)
-		.returning({ id: a.id });
+		.returning({ id: skillRunArtifacts.id });
 	return rows.length === 1;
 }

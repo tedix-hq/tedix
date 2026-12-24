@@ -1,17 +1,11 @@
 import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
-import {
-	skillEntries as d1SkillEntries,
-	skillRuns as d1SkillRuns,
-	skillUsageEvents as d1SkillUsageEvents,
-} from "../schema/cognitive";
 import { DEFAULT_PACE_LAYER_POLICY } from "../schema/control-plane";
 import { chunkForBoundParams } from "../utils/batch";
 import { hasBlockingSkillUser } from "./cognitive/skill-users";
 import { freshReadMarkExists, unusedReportNote } from "./read-marks";
 import { paceLayerForLifecycle, skillPolicyKnob } from "./skill-pace-layer";
+import { skillEntries, skillRuns, skillUsageEvents } from "../schema-pg/core";
 
 /** Days an eligible draft survives before the TTL sweep archives it. */
 const SKILL_DRAFT_TTL_DAYS = 14;
@@ -52,7 +46,7 @@ export interface SweepExpiredDraftSkillsResult {
  * A flow run is usage by definition, so applying the ordinary zero-use rule to
  * `flow-ephemeral` skills would retain every successful one forever. Promotion
  * removes a skill from `draft`, which is the explicit keep path. Archived, not
- * deleted — D1 history is the archive.
+ * deleted — its row history is the archive.
  */
 export async function sweepExpiredDraftSkills(
 	db: DbClient,
@@ -67,29 +61,18 @@ export async function sweepExpiredDraftSkills(
 	const cutoff = new Date(
 		now.getTime() - olderThanDays * 24 * 60 * 60 * 1000,
 	).toISOString();
-
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillUsageEvents = coreTable(db, d1SkillUsageEvents);
-	const postgres = coreStore(db) === "postgres";
 	// A CASE of bound values alone resolves to text on Postgres.
-	const days = (value: number) =>
-		postgres ? sql`${value}::numeric` : sql`${value}`;
-	const layerTtl = sql`${postgres ? sql`greatest` : sql`max`}(0, coalesce(${skillPolicyKnob(db, sql`${skillEntries.paceLayer}`, "draftTtlDays")},
+	const days = (value: number) => sql`${value}::numeric`;
+	const layerTtl = sql`greatest(0, coalesce(${skillPolicyKnob(sql`${skillEntries.paceLayer}`, "draftTtlDays")},
         case ${skillEntries.paceLayer} when 'innovation' then ${days(DEFAULT_PACE_LAYER_POLICY.innovation.draftTtlDays ?? olderThanDays)}
         when 'differentiation' then ${days(DEFAULT_PACE_LAYER_POLICY.differentiation.draftTtlDays ?? olderThanDays)}
         when 'record' then ${days(DEFAULT_PACE_LAYER_POLICY.record.draftTtlDays ?? olderThanDays)}
         else ${days(olderThanDays)} end))`;
-	const layerCutoff = postgres
-		? sql`(${now.toISOString()}::timestamptz - (${layerTtl})::float8 * interval '1 day')`
-		: sql`datetime(${now.toISOString()}, '-' || ${layerTtl} || ' days')`;
+	const layerCutoff = sql`(${now.toISOString()}::timestamptz - (${layerTtl})::float8 * interval '1 day')`;
 	// Stored times are ISO text or `YYYY-MM-DD HH:MM:SS`; both read as UTC.
 	const storedTime = (value: SQL) =>
-		postgres
-			? sql`CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END`
-			: sql`datetime(${value})`;
-	const tags = postgres
-		? sql`jsonb_array_elements_text(coalesce(${skillEntries.tags}, '[]'::jsonb))`
-		: sql`json_each(coalesce(${skillEntries.tags}, '[]'))`;
+		sql`CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END`;
+	const tags = sql`jsonb_array_elements_text(coalesce(${skillEntries.tags}, '[]'::jsonb))`;
 	const isEphemeralFlow = sql<boolean>`exists (
 		select 1
 		from ${tags}
@@ -115,9 +98,7 @@ export async function sweepExpiredDraftSkills(
 		organizationId: skillEntries.organizationId,
 		kind: "skill",
 		rowId: skillEntries.id,
-		sinceDate: postgres
-			? sql`to_char(${layerCutoff} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
-			: sql`date(${layerCutoff})`,
+		sinceDate: sql`to_char(${layerCutoff} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
 	})}`;
 	const conditions = [
 		eq(skillEntries.lifecycleState, "draft"),
@@ -128,8 +109,8 @@ export async function sweepExpiredDraftSkills(
 			? and(
 					ordinaryDraftIsExpired,
 					isNull(skillEntries.lastUsedAt),
-					sql`NOT EXISTS (SELECT 1 FROM ${d1SkillRuns}
-						WHERE ${d1SkillRuns.skillId} = ${skillEntries.id})`,
+					sql`NOT EXISTS (SELECT 1 FROM ${skillRuns}
+						WHERE ${skillRuns.skillId} = ${skillEntries.id})`,
 					sql`NOT ${hasBlockingSkillUser(db, now)}`,
 				)
 			: or(ordinaryDraftIsExpired, ephemeralFlowIsExpired),
@@ -187,7 +168,7 @@ export async function sweepExpiredDraftSkills(
 	const savedArchiveState = options.review
 		? sql`, 'content', ${skillEntries.content}, 'paceLayer', ${skillEntries.paceLayer}`
 		: sql``;
-	// Leave room under D1's 100-parameter cap for the repeated TTL predicates.
+	// Keep each statement small; the TTL predicates repeat their parameters.
 	const archivedIds = new Set<string>();
 	for (const ids of chunkForBoundParams(
 		rows.map((row) => row.id),
@@ -198,11 +179,9 @@ export async function sweepExpiredDraftSkills(
 			.set({
 				lifecycleState: "archived",
 				paceLayer: paceLayerForLifecycle("archived"),
-				archivedFrom: postgres
-					? sql`jsonb_build_object('lifecycleState', 'draft', 'revision', ${skillEntries.revision} + 1${savedArchiveState})`
-					: sql`json_object('lifecycleState', 'draft', 'revision', ${skillEntries.revision} + 1${savedArchiveState})`,
+				archivedFrom: sql`jsonb_build_object('lifecycleState', 'draft', 'revision', ${skillEntries.revision} + 1${savedArchiveState})`,
 				revision: sql`${skillEntries.revision} + 1`,
-				revisionReasoning: sql`CASE WHEN ${skillEntries.revisionReasoning} IS NULL OR ${skillEntries.revisionReasoning} = '' THEN ${note} ELSE ${skillEntries.revisionReasoning} || ${postgres ? sql`chr(10)` : sql`char(10)`} || ${note} END`,
+				revisionReasoning: sql`CASE WHEN ${skillEntries.revisionReasoning} IS NULL OR ${skillEntries.revisionReasoning} = '' THEN ${note} ELSE ${skillEntries.revisionReasoning} || chr(10) || ${note} END`,
 				updatedAt: now.toISOString(),
 			})
 			.where(and(inArray(skillEntries.id, ids), ...conditions))

@@ -9,14 +9,14 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
 import {
 	skillEntries,
 	skillRunArtifacts as artifacts,
 	skillRuns,
 } from "../../schema-pg/core";
 import type { SkillRunSummaryRow, SkillRunTrigger } from "./list";
-import { postgresSkillRunTimestamp } from "./shared";
+import { skillRunTimestamp } from "./shared";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 function asciiLower(column: SQLWrapper) {
 	return sql`translate(${column}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
@@ -165,7 +165,7 @@ export function skillRunFilterConditions(
 	// started_at holds both `YYYY-MM-DD HH:MM:SS` and ISO text.
 	if (options?.startedAfter)
 		conditions.push(
-			sql`${postgresSkillRunTimestamp(sql`${skillRuns.startedAt}`)} >= ${postgresSkillRunTimestamp(sql`${options.startedAfter}`)}`,
+			sql`${skillRunTimestamp(sql`${skillRuns.startedAt}`)} >= ${skillRunTimestamp(sql`${options.startedAfter}`)}`,
 		);
 	return conditions;
 }

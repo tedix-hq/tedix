@@ -1,24 +1,23 @@
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { skillRunArtifacts, skillRuns } from "../../schema/cognitive";
+import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
 
 export async function getSkillRunArtifactStorageRow(
 	db: DbClient,
 	runId: string,
 	path: string,
 ) {
-	const t = coreTable(db, skillRunArtifacts);
 	const [row] = await db
 		.select({
-			id: t.id,
-			size_bytes: t.sizeBytes,
-			content_r2_key: t.contentR2Key,
-			sha256: t.sha256,
+			id: skillRunArtifacts.id,
+			size_bytes: skillRunArtifacts.sizeBytes,
+			content_r2_key: skillRunArtifacts.contentR2Key,
+			sha256: skillRunArtifacts.sha256,
 		})
-		.from(t)
-		.where(and(eq(t.runId, runId), eq(t.path, path)))
+		.from(skillRunArtifacts)
+		.where(
+			and(eq(skillRunArtifacts.runId, runId), eq(skillRunArtifacts.path, path)),
+		)
 		.limit(1);
 	return row ?? null;
 }
@@ -38,15 +37,14 @@ export async function insertSkillRunArtifactOnce(
 		outcome: string;
 	},
 ): Promise<boolean> {
-	const t = coreTable(db, skillRunArtifacts);
 	const rows = await db
-		.insert(t)
+		.insert(skillRunArtifacts)
 		.values({
 			...input,
-			outcome: input.outcome as typeof t.$inferSelect.outcome,
+			outcome: input.outcome as typeof skillRunArtifacts.$inferSelect.outcome,
 		})
 		.onConflictDoNothing()
-		.returning({ id: t.id });
+		.returning({ id: skillRunArtifacts.id });
 	return rows.length > 0;
 }
 
@@ -63,29 +61,24 @@ export async function listWorkflowCallReceiptStorage(
 		content_r2_key: string | null;
 	}>
 > {
-	const a = coreTable(db, skillRunArtifacts);
-	const r = coreTable(db, skillRuns);
-	const pathPattern =
-		coreStore(db) === "postgres"
-			? sql`${a.path} LIKE ${`epochs/${executionEpoch}/steps/%/calls/%.json`}`
-			: sql`${a.path} GLOB ${`epochs/${executionEpoch}/steps/*/calls/*.json`}`;
+	const pathPattern = sql`${skillRunArtifacts.path} LIKE ${`epochs/${executionEpoch}/steps/%/calls/%.json`}`;
 	return db
 		.select({
-			path: a.path,
-			content_inline: a.contentInline,
-			content_r2_key: a.contentR2Key,
+			path: skillRunArtifacts.path,
+			content_inline: skillRunArtifacts.contentInline,
+			content_r2_key: skillRunArtifacts.contentR2Key,
 		})
-		.from(a)
-		.innerJoin(r, eq(r.id, a.runId))
+		.from(skillRunArtifacts)
+		.innerJoin(skillRuns, eq(skillRuns.id, skillRunArtifacts.runId))
 		.where(
 			and(
-				eq(a.runId, runId),
+				eq(skillRunArtifacts.runId, runId),
 				pathPattern,
-				gt(a.path, after),
-				eq(r.organizationId, organizationId),
+				gt(skillRunArtifacts.path, after),
+				eq(skillRuns.organizationId, organizationId),
 			),
 		)
-		.orderBy(asc(a.path))
+		.orderBy(asc(skillRunArtifacts.path))
 		.limit(200);
 }
 
@@ -94,11 +87,12 @@ export async function getRuntimeArtifactInlineContent(
 	runId: string,
 	path: string,
 ) {
-	const t = coreTable(db, skillRunArtifacts);
 	const [row] = await db
-		.select({ content_inline: t.contentInline })
-		.from(t)
-		.where(and(eq(t.runId, runId), eq(t.path, path)))
+		.select({ content_inline: skillRunArtifacts.contentInline })
+		.from(skillRunArtifacts)
+		.where(
+			and(eq(skillRunArtifacts.runId, runId), eq(skillRunArtifacts.path, path)),
+		)
 		.limit(1);
 	return row ?? null;
 }

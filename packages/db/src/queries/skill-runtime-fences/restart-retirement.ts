@@ -8,11 +8,10 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, likeText } from "../../core-store/dialect";
-import { skillRunArtifacts, skillRuns } from "../../schema/cognitive";
 import { artifactSizeBytes } from "./artifact-size";
 import { receiptField, runEnterable } from "./predicates";
+import { likeText } from "../../core-store/pg-sql";
+import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
 
 /** The accepted restart receipt that reserved this exact epoch. */
 export async function findAcceptedSkillRunRestartReceipt(
@@ -20,23 +19,19 @@ export async function findAcceptedSkillRunRestartReceipt(
 	runId: string,
 	executionEpoch: number,
 ): Promise<{ path: string; content_inline: string | null } | null> {
-	const t = coreTable(db, skillRunArtifacts);
-	// D1 keeps its historical unguarded json_extract; Postgres cannot cast
-	// non-JSON text, so it reads only JSON content.
-	const field = (path: readonly string[], kind?: "number") =>
-		coreStore(db) === "postgres"
-			? receiptField(db, path, kind)
-			: jsonRead(db, t.contentInline, path);
 	const [row] = await db
-		.select({ path: t.path, content_inline: t.contentInline })
-		.from(t)
+		.select({
+			path: skillRunArtifacts.path,
+			content_inline: skillRunArtifacts.contentInline,
+		})
+		.from(skillRunArtifacts)
 		.where(
 			and(
-				eq(t.runId, runId),
-				likeText(db, t.path, "controls/restarts/%"),
-				eq(t.outcome, "success"),
-				sql`${field(["status"])} = 'accepted'`,
-				sql`${field(["executionEpoch"], "number")} = ${executionEpoch}`,
+				eq(skillRunArtifacts.runId, runId),
+				likeText(skillRunArtifacts.path, "controls/restarts/%"),
+				eq(skillRunArtifacts.outcome, "success"),
+				sql`${receiptField(["status"])} = 'accepted'`,
+				sql`${receiptField(["executionEpoch"], "number")} = ${executionEpoch}`,
 			),
 		)
 		.limit(1);
@@ -57,22 +52,20 @@ export async function getSkillRunRestartRetirementEvidence(
 	content_inline: string | null;
 	workflow_retired_at: string | null;
 } | null> {
-	const a = coreTable(db, skillRunArtifacts);
-	const r = coreTable(db, skillRuns);
 	const [row] = await db
 		.select({
-			content_inline: a.contentInline,
-			workflow_retired_at: r.workflowRetiredAt,
+			content_inline: skillRunArtifacts.contentInline,
+			workflow_retired_at: skillRuns.workflowRetiredAt,
 		})
-		.from(a)
-		.innerJoin(r, eq(r.id, a.runId))
+		.from(skillRunArtifacts)
+		.innerJoin(skillRuns, eq(skillRuns.id, skillRunArtifacts.runId))
 		.where(
 			and(
-				eq(a.runId, input.runId),
-				eq(a.path, input.path),
-				eq(r.organizationId, input.organizationId),
-				sql`${r.runtimeEnvironment} = ${input.runtimeEnvironment}`,
-				eq(r.executionEpoch, input.executionEpoch),
+				eq(skillRunArtifacts.runId, input.runId),
+				eq(skillRunArtifacts.path, input.path),
+				eq(skillRuns.organizationId, input.organizationId),
+				sql`${skillRuns.runtimeEnvironment} = ${input.runtimeEnvironment}`,
+				eq(skillRuns.executionEpoch, input.executionEpoch),
 			),
 		)
 		.limit(1);
@@ -101,44 +94,42 @@ export async function retireUnstartedSkillRunRestart(
 		evidence: { id: string; path: string; content: string; sha256: string };
 	},
 ): Promise<{ retired: boolean; recorded: boolean }> {
-	const r = coreTable(db, skillRuns);
-	const a = coreTable(db, skillRunArtifacts);
 	const runMatches = and(
-		eq(r.id, input.runId),
-		eq(r.organizationId, input.organizationId),
-		sql`${r.runtimeEnvironment} = ${input.runtimeEnvironment}`,
-		eq(r.executionEpoch, input.executionEpoch),
-		eq(r.restartCommandId, input.restartId),
+		eq(skillRuns.id, input.runId),
+		eq(skillRuns.organizationId, input.organizationId),
+		sql`${skillRuns.runtimeEnvironment} = ${input.runtimeEnvironment}`,
+		eq(skillRuns.executionEpoch, input.executionEpoch),
+		eq(skillRuns.restartCommandId, input.restartId),
 	);
 	const tombstone = db
-		.update(r)
+		.update(skillRuns)
 		.set({ workflowRetiredAt: input.retiredAt })
 		.where(
 			and(
 				runMatches,
-				isNotNull(r.restartRequestedAt),
-				runEnterable(db),
+				isNotNull(skillRuns.restartRequestedAt),
+				runEnterable(),
 				exists(
 					db
-						.select({ id: a.id })
-						.from(a)
+						.select({ id: skillRunArtifacts.id })
+						.from(skillRunArtifacts)
 						.where(
 							and(
-								eq(a.runId, input.runId),
-								eq(a.path, input.acceptedPath),
-								eq(a.contentInline, input.acceptedContent),
-								eq(a.outcome, "success"),
+								eq(skillRunArtifacts.runId, input.runId),
+								eq(skillRunArtifacts.path, input.acceptedPath),
+								eq(skillRunArtifacts.contentInline, input.acceptedContent),
+								eq(skillRunArtifacts.outcome, "success"),
 							),
 						),
 				),
 				notExists(
 					db
-						.select({ id: a.id })
-						.from(a)
+						.select({ id: skillRunArtifacts.id })
+						.from(skillRunArtifacts)
 						.where(
 							and(
-								eq(a.runId, input.runId),
-								inArray(a.path, [
+								eq(skillRunArtifacts.runId, input.runId),
+								inArray(skillRunArtifacts.path, [
 									input.epochPaths[0],
 									input.epochPaths[1],
 									input.epochPaths[2],
@@ -149,15 +140,12 @@ export async function retireUnstartedSkillRunRestart(
 				),
 			),
 		)
-		.returning({ retired_run_id: r.id });
-	// "This batch's UPDATE changed the row": changes() on D1's shared batch
-	// connection; on Postgres the row version was written by this transaction.
-	const tombstonedHere =
-		coreStore(db) === "postgres"
-			? sql`${r}.xmin = pg_current_xact_id()::xid`
-			: sql`changes() = 1`;
+		.returning({ retired_run_id: skillRuns.id });
+	// "This batch's UPDATE changed the row": its version was written by this
+	// transaction.
+	const tombstonedHere = sql`${skillRuns}.xmin = pg_current_xact_id()::xid`;
 	const evidence = db
-		.insert(a)
+		.insert(skillRunArtifacts)
 		.select(
 			db
 				.select({
@@ -165,9 +153,7 @@ export async function retireUnstartedSkillRunRestart(
 					runId: sql<string>`${input.runId}`.as("run_id"),
 					path: sql<string>`${input.evidence.path}`.as("path"),
 					mimeType: sql<string>`'application/json'`.as("mime_type"),
-					sizeBytes: artifactSizeBytes(db, input.evidence.content).as(
-						"size_bytes",
-					),
+					sizeBytes: artifactSizeBytes(input.evidence.content).as("size_bytes"),
 					contentInline: sql<string>`${input.evidence.content}`.as(
 						"content_inline",
 					),
@@ -176,17 +162,19 @@ export async function retireUnstartedSkillRunRestart(
 					outcome: sql<"success">`'success'`.as("outcome"),
 					createdAt: sql<string>`${input.retiredAt}`.as("created_at"),
 				})
-				.from(r)
+				.from(skillRuns)
 				.where(
 					and(
 						tombstonedHere,
 						runMatches,
-						eq(r.workflowRetiredAt, input.retiredAt),
+						eq(skillRuns.workflowRetiredAt, input.retiredAt),
 					),
 				),
 		)
-		.onConflictDoNothing({ target: [a.runId, a.path] })
-		.returning({ retirement_artifact_id: a.id });
+		.onConflictDoNothing({
+			target: [skillRunArtifacts.runId, skillRunArtifacts.path],
+		})
+		.returning({ retirement_artifact_id: skillRunArtifacts.id });
 	const [retired, recorded] = await db.batch([tombstone, evidence]);
 	return { retired: retired.length === 1, recorded: recorded.length === 1 };
 }

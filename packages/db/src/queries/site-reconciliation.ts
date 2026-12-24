@@ -1,12 +1,12 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/dialect";
 import { batchNonEmpty } from "../utils/batch";
 import {
 	organizations,
 	siteReconciliationFindings,
 	siteReconciliationRuns,
 } from "../schema-pg/core";
+import { pgTextArray } from "../core-store/pg-sql";
 
 export interface SiteFindingInput {
 	siteId: string;

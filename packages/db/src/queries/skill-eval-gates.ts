@@ -1,15 +1,7 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead } from "../core-store/dialect";
-import {
-	type SkillEntry,
-	type SkillPaceLayer,
-	skillEntries as d1SkillEntries,
-	skillRunArtifacts as d1SkillRunArtifacts,
-	skillRuns as d1SkillRuns,
-} from "../schema/cognitive";
+import type { SkillEntry, SkillPaceLayer } from "../schema/cognitive";
 import { DEFAULT_PACE_LAYER_POLICY } from "../schema/control-plane";
 import { SkillLifecycleTransitionError } from "./skill-lifecycle-rules";
 import {
@@ -17,6 +9,8 @@ import {
 	type SkillLifecycleState,
 } from "./skill-lifecycle-types";
 import { skillPolicyKnob } from "./skill-pace-layer";
+import { jsonRead } from "../core-store/pg-sql";
+import { skillEntries, skillRunArtifacts, skillRuns } from "../schema-pg/core";
 
 export function isSkillLifecyclePromotion(
 	current: SkillEntry["lifecycleState"],
@@ -46,17 +40,13 @@ export function isSkillReturnFromArchive(
 	);
 }
 
-function certificationPassed(db: DbClient) {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const passed =
-		coreStore(db) === "postgres"
-			? sql`(${jsonRead(db, skillRuns.result, ["certification", "passed"], "boolean")} is true
-    or ${jsonRead(db, skillRuns.result, ["certification", "passed"], "number")} = 1)`
-			: sql`${jsonRead(db, skillRuns.result, ["certification", "passed"])} = 1`;
+function certificationPassed() {
+	const passed = sql`(${jsonRead(skillRuns.result, ["certification", "passed"], "boolean")} is true
+    or ${jsonRead(skillRuns.result, ["certification", "passed"], "number")} = 1)`;
 	return sql<boolean>`(
     ${passed}
-    or ${jsonRead(db, skillRuns.result, ["certification", "status"])} = 'passed'
-    or ${jsonRead(db, skillRuns.result, ["certification", "overallStatus"])} = 'passed'
+    or ${jsonRead(skillRuns.result, ["certification", "status"])} = 'passed'
+    or ${jsonRead(skillRuns.result, ["certification", "overallStatus"])} = 'passed'
 )`;
 }
 
@@ -68,19 +58,11 @@ function certificationPassed(db: DbClient) {
  * step (`…/attempts/2.json`) succeeded. A failure inside an attempt that
  * itself succeeded still counts: the workflow carried on past a failed call.
  */
-function unrecoveredFailedCall(db: DbClient) {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
+function unrecoveredFailedCall() {
 	const laterStepAttempt = alias(skillRunArtifacts, "later_step_attempt");
-	const postgres = coreStore(db) === "postgres";
-	const failedCallPath = postgres
-		? sql`(${skillRunArtifacts.path} ~ 'calls/run/[0-9].*[.]json$'
-        or ${skillRunArtifacts.path} ~ 'calls/compensate/[0-9].*[.]json$')`
-		: sql`(${skillRunArtifacts.path} glob '*calls/run/[0-9]*.json'
-        or ${skillRunArtifacts.path} glob '*calls/compensate/[0-9]*.json')`;
-	const attemptsAt = postgres
-		? sql`strpos(${skillRunArtifacts.path}, '/attempts/')`
-		: sql`instr(${skillRunArtifacts.path}, '/attempts/')`;
+	const failedCallPath = sql`(${skillRunArtifacts.path} ~ 'calls/run/[0-9].*[.]json$'
+        or ${skillRunArtifacts.path} ~ 'calls/compensate/[0-9].*[.]json$')`;
+	const attemptsAt = sql`strpos(${skillRunArtifacts.path}, '/attempts/')`;
 	return sql<boolean>`(
     ${skillRunArtifacts.runId} = ${skillRuns.id}
     and ${skillRunArtifacts.outcome} = 'failure'
@@ -103,20 +85,17 @@ export function skillEvalGateCondition(
 	layer: SkillPaceLayer,
 	allowRecordedEval = true,
 ): SQL<boolean> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	return sql<boolean>`(
-        coalesce(${skillPolicyKnob(db, layer, "evalRequired")}, ${DEFAULT_PACE_LAYER_POLICY[layer].evalRequired ? 1 : 0}) = 0
+        coalesce(${skillPolicyKnob(layer, "evalRequired")}, ${DEFAULT_PACE_LAYER_POLICY[layer].evalRequired ? 1 : 0}) = 0
         or (${allowRecordedEval ? 1 : 0} = 1 and exists (
             select 1 from ${skillRuns}
             where ${skillRuns.skillId} = ${skillEntries.id}
             and ${skillRuns.organizationId} = ${skillEntries.organizationId}
             and ${skillRuns.skillRevision} = ${skillEntries.revision}
             and ${skillRuns.status} = 'completed'
-            and ${certificationPassed(db)}
+            and ${certificationPassed()}
             and not exists (
-                select 1 from ${skillRunArtifacts} where ${unrecoveredFailedCall(db)}
+                select 1 from ${skillRunArtifacts} where ${unrecoveredFailedCall()}
             )
         ))
     )`;
@@ -130,18 +109,15 @@ async function describeMissingSkillEval(
 ): Promise<string> {
 	if (!allowRecordedEval)
 		return "This change also edits the skill, and a certification run only covers the revision it ran on. Save the edit first, run certification on the new revision, then promote.";
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	const runs = await db
 		.select({
 			runId: skillRuns.id,
 			runStatus: skillRuns.status,
 			entryRevision: skillEntries.revision,
-			passed: sql<number>`case when ${certificationPassed(db)} then 1 else 0 end`,
+			passed: sql<number>`case when ${certificationPassed()} then 1 else 0 end`,
 			failedCall: sql<
 				string | null
-			>`(select min(${skillRunArtifacts.path}) from ${skillRunArtifacts} where ${unrecoveredFailedCall(db)})`,
+			>`(select min(${skillRunArtifacts.path}) from ${skillRunArtifacts} where ${unrecoveredFailedCall()})`,
 		})
 		.from(skillRuns)
 		.innerJoin(
@@ -175,7 +151,6 @@ export async function assertSkillPaceLayerEval(
 	allowRecordedEval = true,
 	target?: SkillLifecycleState,
 ): Promise<void> {
-	const skillEntries = coreTable(db, d1SkillEntries);
 	const [allowed] = await db
 		.select({ id: skillEntries.id })
 		.from(skillEntries)

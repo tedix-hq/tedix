@@ -1,14 +1,8 @@
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import {
-	skillEntries,
-	skillRuns,
-	skillWorkflowSources,
-} from "../schema/cognitive";
-import { type NewTediCallCost, tediCallCosts } from "../schema/tedi-usage";
+import type { NewTediCallCost } from "../schema/tedi-usage";
 import {
 	createPinnedSkillRun,
 	createPinnedSkillRunWithinCap,
@@ -31,6 +25,12 @@ import {
 	retireSkillRunForRevocation,
 	setSkillRunCostSummary,
 } from "./skill-runs/lifecycle";
+import {
+	skillEntries,
+	skillRuns,
+	skillWorkflowSources,
+	tediCallCosts,
+} from "../schema-pg/core";
 
 type RunFixture = Pick<typeof skillRuns.$inferInsert, "id"> &
 	Partial<typeof skillRuns.$inferInsert>;
@@ -61,7 +61,7 @@ async function fixture() {
 		lifecycleState: (typeof skillEntries.$inferInsert)["lifecycleState"] = "active",
 		tags: string[] = [],
 	) =>
-		db.insert(coreTable(db, skillEntries)).values({
+		db.insert(skillEntries).values({
 			id,
 			organizationId: "org-1",
 			title: id,
@@ -76,7 +76,7 @@ async function fixture() {
 				 VALUES ($1, $2, $1, '') ON CONFLICT (id) DO NOTHING`,
 				[row.skillId ?? "skill-1", row.organizationId ?? "org-1"],
 			);
-			await db.insert(coreTable(db, skillRuns)).values({
+			await db.insert(skillRuns).values({
 				organizationId: "org-1",
 				skillId: "skill-1",
 				tediId: "tedi-1",
@@ -130,7 +130,7 @@ it("groups scheduled receipt coverage and spend by skill without cross-tenant or
 		{ ...scheduled, id: "test", certification: true },
 		{ ...scheduled, id: "old", startedAt: "2026-07-10 12:00:00" },
 	);
-	await db.insert(coreTable(db, tediCallCosts)).values(
+	await db.insert(tediCallCosts).values(
 		[
 			{ runId: "paid", estimatedCostUsd: 0 },
 			{ runId: "partial", estimatedCostUsd: 0.25 },
@@ -240,7 +240,7 @@ describe("skill run history", () => {
 				id: "manual",
 				status: "completed",
 				skillRevision: 2,
-				// D1's own timestamp shape: later than the ISO cut-off below, and
+				// The space-separated timestamp shape: later than the ISO cut-off below, and
 				// sorted as text below the ISO run of the same day.
 				startedAt: "2026-07-12 09:00:00",
 				createdBy: "user:person-1",
@@ -659,11 +659,11 @@ it("stores workflow source once per skill/hash and resolves legacy and reference
 		runtimeEnvironment: "production",
 		workflowSource: legacy,
 	});
-	expect(await db.$count(coreTable(db, skillWorkflowSources))).toBe(2);
+	expect(await db.$count(skillWorkflowSources)).toBe(2);
 	expect(
 		await db
 			.select({ source: skillRuns.workflowSource })
-			.from(coreTable(db, skillRuns))
+			.from(skillRuns)
 			.where(eq(skillRuns.id, "pinned-1")),
 	).toEqual([{ source: null }]);
 	const snapshots = await listSkillRunSnapshotsForSkill(
@@ -693,7 +693,7 @@ it("never resolves a missing source from a different skill", async () => {
 		runtimeEnvironment: "production",
 		workflowSourceHash: "example-hash",
 	});
-	await db.insert(coreTable(db, skillWorkflowSources)).values({
+	await db.insert(skillWorkflowSources).values({
 		skillId: "skill-other",
 		sha256: "example-hash",
 		workflowSource: "private source",
@@ -740,7 +740,7 @@ it("refuses the run that would exceed the open-run cap of a skill", async () => 
 	await expect(watch("refused")).resolves.toBe(false);
 	expect(await read("refused", "production")).toBeUndefined();
 	await db
-		.update(coreTable(db, skillRuns))
+		.update(skillRuns)
 		.set({ status: "canceled" })
 		.where(eq(skillRuns.id, "running"));
 	await expect(watch("refused")).resolves.toBe(true);

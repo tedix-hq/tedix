@@ -9,15 +9,8 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, likeText } from "../../core-store/dialect";
-import {
-	type SkillRun,
-	skillRunAwaitingReconcile,
-	skillRunReconcileOrder,
-	skillRuns as d1SkillRuns,
-} from "../../schema/cognitive";
-import { tediCallCosts as calls } from "../../schema-pg/core";
+import { type SkillRun, skillRunReconcileOrder } from "../../schema/cognitive";
+import { tediCallCosts as calls, skillRuns } from "../../schema-pg/core";
 import {
 	effectiveCallCostsRelation,
 	effectiveCostKnown,
@@ -31,12 +24,12 @@ import {
 } from "./shared";
 
 import * as snapshots from "./snapshots";
+import { booleanValue, likeText } from "../../core-store/pg-sql";
 
 export async function getPinnedSkillWorkflowSource(
 	db: DbClient,
 	runId: string,
 ): Promise<string | null> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const [row] = await db
 		.select({ source: pinnedWorkflowSource })
 		.from(skillRuns)
@@ -51,7 +44,6 @@ export async function getSkillRun(
 	orgId: string,
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 ): Promise<SkillRun | undefined> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const rows = await db
 		.select({ ...getColumns(skillRuns), workflowSource: pinnedWorkflowSource })
 		.from(skillRuns)
@@ -59,7 +51,7 @@ export async function getSkillRun(
 			and(
 				eq(skillRuns.id, runId),
 				eq(skillRuns.organizationId, orgId),
-				skillRunEnvironmentCondition(db, runtimeEnvironment),
+				skillRunEnvironmentCondition(runtimeEnvironment),
 			),
 		)
 		.limit(1);
@@ -78,29 +70,28 @@ export async function listScheduledWorkflowUsageBySkill(
 		limit: number;
 	},
 ) {
-	const runs = coreTable(db, d1SkillRuns);
-	const started = skillRunTimestamp(db, sql`${runs.startedAt}`);
+	const started = skillRunTimestamp(sql`${skillRuns.startedAt}`);
 	const scheduled = db.$with("scheduled_workflow_runs").as(
 		db
 			.select({
-				id: runs.id,
-				skillId: runs.skillId,
-				organizationId: runs.organizationId,
+				id: skillRuns.id,
+				skillId: skillRuns.skillId,
+				organizationId: skillRuns.organizationId,
 			})
-			.from(runs)
+			.from(skillRuns)
 			.where(
 				and(
-					eq(runs.organizationId, params.organizationId),
-					eq(runs.runtimeEnvironment, params.runtimeEnvironment),
-					eq(runs.createdBy, "schedule"),
+					eq(skillRuns.organizationId, params.organizationId),
+					eq(skillRuns.runtimeEnvironment, params.runtimeEnvironment),
+					eq(skillRuns.createdBy, "schedule"),
 					or(
-						isNull(runs.certification),
-						eq(runs.certification, booleanValue(db, false)),
+						isNull(skillRuns.certification),
+						eq(skillRuns.certification, booleanValue(false)),
 					),
-					inArray(runs.status, ["completed", "failed", "canceled"]),
-					params.tediId ? eq(runs.tediId, params.tediId) : undefined,
-					sql`${started} >= ${skillRunTimestamp(db, sql`${params.from}`)}`,
-					sql`${started} <= ${skillRunTimestamp(db, sql`${params.to}`)}`,
+					inArray(skillRuns.status, ["completed", "failed", "canceled"]),
+					params.tediId ? eq(skillRuns.tediId, params.tediId) : undefined,
+					sql`${started} >= ${skillRunTimestamp(sql`${params.from}`)}`,
+					sql`${started} <= ${skillRunTimestamp(sql`${params.to}`)}`,
 				),
 			),
 	);
@@ -194,7 +185,6 @@ export async function listSkillRunsAwaitingReconcile(
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 	limit: number,
 ): Promise<SkillRunAwaitingReconcileResult[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	return db
 		.select({
 			id: skillRuns.id,
@@ -213,35 +203,21 @@ export async function listSkillRunsAwaitingReconcile(
 		.from(skillRuns)
 		.where(
 			and(
-				skillRunEnvironmentCondition(db, runtimeEnvironment),
-				coreStore(db) === "d1"
-					? skillRunAwaitingReconcile
-					: and(
-							isNull(skillRuns.workflowRetiredAt),
-							or(
-								inArray(skillRuns.status, ["queued", "running", "paused"]),
-								sql`${skillRuns.restartRequestedAt} IS NOT NULL`,
-								and(
-									eq(skillRuns.status, "failed"),
-									or(
-										likeText(
-											db,
-											skillRuns.error,
-											"WORKFLOW_ADMISSION_CREATE_FAILED:%",
-										),
-										likeText(
-											db,
-											skillRuns.error,
-											"WORKFLOW_ADMISSION_PENDING:%",
-										),
-									),
-								),
-							),
+				skillRunEnvironmentCondition(runtimeEnvironment),
+				isNull(skillRuns.workflowRetiredAt),
+				or(
+					inArray(skillRuns.status, ["queued", "running", "paused"]),
+					sql`${skillRuns.restartRequestedAt} IS NOT NULL`,
+					and(
+						eq(skillRuns.status, "failed"),
+						or(
+							likeText(skillRuns.error, "WORKFLOW_ADMISSION_CREATE_FAILED:%"),
+							likeText(skillRuns.error, "WORKFLOW_ADMISSION_PENDING:%"),
 						),
+					),
+				),
 				sql`coalesce(${skillRuns.error}, '') <> 'REVOKED'`,
-				coreStore(db) === "postgres"
-					? sql`left(coalesce(${skillRuns.error}, ''), 8) <> 'REVOKED:'`
-					: sql`coalesce(${skillRuns.error}, '') NOT GLOB 'REVOKED:*'`,
+				sql`left(coalesce(${skillRuns.error}, ''), 8) <> 'REVOKED:'`,
 			),
 		)
 		.orderBy(asc(skillRunReconcileOrder), asc(skillRuns.startedAt))

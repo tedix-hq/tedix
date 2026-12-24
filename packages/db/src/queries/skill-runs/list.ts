@@ -2,7 +2,6 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, gt, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
 import { skillEntries, skillRuns } from "../../schema-pg/core";
 import {
 	skillRunFilterConditions,
@@ -11,6 +10,7 @@ import {
 	skillRunSummarySelect,
 } from "./list-builders";
 import { boundedRunLimit, type SkillRunRuntimeEnvironment } from "./shared";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 export interface ListSkillRunsForTediOptions extends SkillRunListFilters {
 	limit?: number;

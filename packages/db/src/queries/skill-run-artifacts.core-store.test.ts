@@ -1,11 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { skillEntries, skillRuns } from "../schema/cognitive";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { type DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { deleteRunArtifacts } from "./skill-run-artifacts";
 import { getRunArtifact, listRunArtifacts } from "./artifact-reads";
@@ -15,182 +9,170 @@ import {
 } from "./artifact-workflow-reads";
 import { recordRunArtifact } from "./artifact-writes";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-
-const stores = ["d1", "postgres"] as const;
+import {
+	organizations,
+	skillEntries,
+	skillRuns,
+	tedis,
+} from "../schema-pg/core";
 const scope = { organizationId: "org" };
 
-for (const store of stores) {
-	describe(`skill run artifacts core store: ${store}`, () => {
-		let db: DbClient;
-		let close: () => void | Promise<void>;
-		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createMigratedPostgres();
-				db = fixture.db;
-				close = fixture.close;
-			}
-			await db.insert(coreTable(db, organizations)).values([
-				{ id: "org", name: "Org", slug: "org" },
-				{ id: "other", name: "Other", slug: "other" },
-			]);
-			await db.insert(coreTable(db, tedis)).values({
-				id: "tedi",
-				organizationId: "org",
-				name: "Tedi",
-				slug: "tedi",
-			});
-			await db.insert(coreTable(db, skillEntries)).values({
-				id: "skill",
-				organizationId: "org",
-				title: "Skill",
-				content: "Procedure",
-				slug: "skill",
-				lifecycleState: "active",
-			});
-			await db.insert(coreTable(db, skillRuns)).values({
-				id: "run-1",
-				organizationId: "org",
-				skillId: "skill",
-				tediId: "tedi",
-				workflowInstanceId: "run-1",
-				runtimeEnvironment: "development",
-				status: "running",
-			});
-			await db.insert(coreTable(db, skillRuns)).values({
-				id: "run-2",
-				organizationId: "org",
-				skillId: "skill",
-				tediId: "tedi",
-				workflowInstanceId: "run-2",
-				runtimeEnvironment: "development",
-				status: "running",
-			});
-		}, 30_000);
-		afterAll(async () => {
-			await close?.();
+describe(`skill run artifacts core store: postgres`, () => {
+	let db: DbClient;
+	let close: () => void | Promise<void>;
+	beforeAll(async () => {
+		const fixture = await createMigratedPostgres();
+		db = fixture.db;
+		close = fixture.close;
+		await db.insert(organizations).values([
+			{ id: "org", name: "Org", slug: "org" },
+			{ id: "other", name: "Other", slug: "other" },
+		]);
+		await db.insert(tedis).values({
+			id: "tedi",
+			organizationId: "org",
+			name: "Tedi",
+			slug: "tedi",
 		});
-
-		it("upserts inline and R2-pointer artifacts and reads them back", async () => {
-			const inline = await recordRunArtifact(db, scope, {
-				runId: "run-1",
-				path: "timeline.json",
-				value: { step: 1 },
-			});
-			expect(inline.contentInline).toBe('{"step":1}');
-			expect(inline.contentR2Key).toBeNull();
-			expect(inline.sha256).toBe(await sha256Hex('{"step":1}'));
-
-			// Same (runId, path) upserts in place and re-addresses the content.
-			const rewritten = await recordRunArtifact(db, scope, {
-				runId: "run-1",
-				path: "timeline.json",
-				value: { step: 2 },
-			});
-			expect(rewritten.id).toBe(inline.id);
-			expect(rewritten.contentInline).toBe('{"step":2}');
-			expect(rewritten.sha256).not.toBe(inline.sha256);
-
-			// An R2 spill is a pointer row: no inline body, caller digest kept.
-			const digest = await sha256Hex("large-body");
-			const spilled = await recordRunArtifact(db, scope, {
-				runId: "run-1",
-				path: "evidence/blob.bin",
-				value: null,
-				mimeType: "application/octet-stream",
-				r2Key: "run-1/bodies/blob-1",
-				sizeBytes: 9,
-				sha256: digest,
-			});
-			expect(spilled.contentInline).toBeNull();
-			expect(spilled.contentR2Key).toBe("run-1/bodies/blob-1");
-			expect(spilled.sizeBytes).toBe(9);
-			expect(spilled.sha256).toBe(digest);
-
-			// Re-writing the pointer path replaces the key — the upsert covers
-			// R2 evidence, not just inline summaries.
-			await recordRunArtifact(db, scope, {
-				runId: "run-1",
-				path: "evidence/blob.bin",
-				value: null,
-				mimeType: "application/octet-stream",
-				r2Key: "run-1/bodies/blob-2",
-				sizeBytes: 10,
-				sha256: digest,
-			});
-			const read = await getRunArtifact(
-				db,
-				scope,
-				"run-1",
-				"evidence/blob.bin",
-			);
-			expect(read).toMatchObject({
-				id: spilled.id,
-				contentR2Key: "run-1/bodies/blob-2",
-				sizeBytes: 10,
-				sha256: digest,
-			});
-			expect(
-				await getRunArtifact(db, scope, "run-1", "missing.json"),
-			).toBeNull();
+		await db.insert(skillEntries).values({
+			id: "skill",
+			organizationId: "org",
+			title: "Skill",
+			content: "Procedure",
+			slug: "skill",
+			lifecycleState: "active",
 		});
-
-		it("scopes artifact creation, replacement, reads and deletion to the run owner", async () => {
-			const other = { organizationId: "other" };
-			const artifact = {
-				runId: "run-1",
-				path: "tenant-check.json",
-				value: { owner: true },
-			};
-			await expect(recordRunArtifact(db, other, artifact)).rejects.toThrow(
-				"outside the tenant scope",
-			);
-			const saved = await recordRunArtifact(db, scope, artifact);
-			await expect(
-				recordRunArtifact(db, other, { ...artifact, value: null }),
-			).rejects.toThrow("outside the tenant scope");
-			expect(
-				await getRunArtifact(db, other, artifact.runId, artifact.path),
-			).toBeNull();
-			expect(await deleteRunArtifacts(db, other, artifact.runId)).toBe(0);
-			expect(
-				await getRunArtifact(db, scope, artifact.runId, artifact.path),
-			).toEqual(saved);
+		await db.insert(skillRuns).values({
+			id: "run-1",
+			organizationId: "org",
+			skillId: "skill",
+			tediId: "tedi",
+			workflowInstanceId: "run-1",
+			runtimeEnvironment: "development",
+			status: "running",
 		});
-
-		it("lists, filters and deletes a run's workflow artifacts", async () => {
-			const attempt = "steps/x:alpha/1/attempts/1.json";
-			const call = "epochs/3/steps/x:alpha/2/calls/1.json";
-			const sleep = "steps/x:beta/sleep.json";
-			const paths = [attempt, call, sleep];
-			for (const path of paths) {
-				await recordRunArtifact(db, scope, { runId: "run-2", path, value: {} });
-			}
-
-			const all = await listRunArtifacts(db, scope, "run-2");
-			expect(all.map((row) => row.path).sort()).toEqual(paths.toSorted());
-
-			// stepName filtering exercises the store-specific path predicate
-			// (SQLite GLOB vs Postgres regex) for both step layouts.
-			// Step listing excludes nested call receipts unless kind=tool_call.
-			const steps = await listRunWorkflowStepArtifacts(db, scope, "run-2", {
-				stepName: "alpha",
-			});
-			expect(steps.map((row) => row.path)).toEqual([attempt]);
-			const calls = await listRunWorkflowCallArtifacts(db, scope, "run-2", {
-				stepName: "alpha",
-			});
-			expect(calls.map((row) => row.path)).toEqual([call]);
-			const sleeps = await listRunWorkflowStepArtifacts(db, scope, "run-2", {
-				kind: "sleep",
-			});
-			expect(sleeps.map((row) => row.path)).toEqual([sleep]);
-
-			expect(await deleteRunArtifacts(db, scope, "run-2")).toBe(paths.length);
-			expect(await listRunArtifacts(db, scope, "run-2")).toEqual([]);
+		await db.insert(skillRuns).values({
+			id: "run-2",
+			organizationId: "org",
+			skillId: "skill",
+			tediId: "tedi",
+			workflowInstanceId: "run-2",
+			runtimeEnvironment: "development",
+			status: "running",
 		});
+	}, 30_000);
+	afterAll(async () => {
+		await close?.();
 	});
-}
+
+	it("upserts inline and R2-pointer artifacts and reads them back", async () => {
+		const inline = await recordRunArtifact(db, scope, {
+			runId: "run-1",
+			path: "timeline.json",
+			value: { step: 1 },
+		});
+		expect(inline.contentInline).toBe('{"step":1}');
+		expect(inline.contentR2Key).toBeNull();
+		expect(inline.sha256).toBe(await sha256Hex('{"step":1}'));
+
+		// Same (runId, path) upserts in place and re-addresses the content.
+		const rewritten = await recordRunArtifact(db, scope, {
+			runId: "run-1",
+			path: "timeline.json",
+			value: { step: 2 },
+		});
+		expect(rewritten.id).toBe(inline.id);
+		expect(rewritten.contentInline).toBe('{"step":2}');
+		expect(rewritten.sha256).not.toBe(inline.sha256);
+
+		// An R2 spill is a pointer row: no inline body, caller digest kept.
+		const digest = await sha256Hex("large-body");
+		const spilled = await recordRunArtifact(db, scope, {
+			runId: "run-1",
+			path: "evidence/blob.bin",
+			value: null,
+			mimeType: "application/octet-stream",
+			r2Key: "run-1/bodies/blob-1",
+			sizeBytes: 9,
+			sha256: digest,
+		});
+		expect(spilled.contentInline).toBeNull();
+		expect(spilled.contentR2Key).toBe("run-1/bodies/blob-1");
+		expect(spilled.sizeBytes).toBe(9);
+		expect(spilled.sha256).toBe(digest);
+
+		// Re-writing the pointer path replaces the key — the upsert covers
+		// R2 evidence, not just inline summaries.
+		await recordRunArtifact(db, scope, {
+			runId: "run-1",
+			path: "evidence/blob.bin",
+			value: null,
+			mimeType: "application/octet-stream",
+			r2Key: "run-1/bodies/blob-2",
+			sizeBytes: 10,
+			sha256: digest,
+		});
+		const read = await getRunArtifact(db, scope, "run-1", "evidence/blob.bin");
+		expect(read).toMatchObject({
+			id: spilled.id,
+			contentR2Key: "run-1/bodies/blob-2",
+			sizeBytes: 10,
+			sha256: digest,
+		});
+		expect(await getRunArtifact(db, scope, "run-1", "missing.json")).toBeNull();
+	});
+
+	it("scopes artifact creation, replacement, reads and deletion to the run owner", async () => {
+		const other = { organizationId: "other" };
+		const artifact = {
+			runId: "run-1",
+			path: "tenant-check.json",
+			value: { owner: true },
+		};
+		await expect(recordRunArtifact(db, other, artifact)).rejects.toThrow(
+			"outside the tenant scope",
+		);
+		const saved = await recordRunArtifact(db, scope, artifact);
+		await expect(
+			recordRunArtifact(db, other, { ...artifact, value: null }),
+		).rejects.toThrow("outside the tenant scope");
+		expect(
+			await getRunArtifact(db, other, artifact.runId, artifact.path),
+		).toBeNull();
+		expect(await deleteRunArtifacts(db, other, artifact.runId)).toBe(0);
+		expect(
+			await getRunArtifact(db, scope, artifact.runId, artifact.path),
+		).toEqual(saved);
+	});
+
+	it("lists, filters and deletes a run's workflow artifacts", async () => {
+		const attempt = "steps/x:alpha/1/attempts/1.json";
+		const call = "epochs/3/steps/x:alpha/2/calls/1.json";
+		const sleep = "steps/x:beta/sleep.json";
+		const paths = [attempt, call, sleep];
+		for (const path of paths) {
+			await recordRunArtifact(db, scope, { runId: "run-2", path, value: {} });
+		}
+
+		const all = await listRunArtifacts(db, scope, "run-2");
+		expect(all.map((row) => row.path).sort()).toEqual(paths.toSorted());
+
+		// stepName filtering exercises the store-specific path predicate for both step layouts.
+		// Step listing excludes nested call receipts unless kind=tool_call.
+		const steps = await listRunWorkflowStepArtifacts(db, scope, "run-2", {
+			stepName: "alpha",
+		});
+		expect(steps.map((row) => row.path)).toEqual([attempt]);
+		const calls = await listRunWorkflowCallArtifacts(db, scope, "run-2", {
+			stepName: "alpha",
+		});
+		expect(calls.map((row) => row.path)).toEqual([call]);
+		const sleeps = await listRunWorkflowStepArtifacts(db, scope, "run-2", {
+			kind: "sleep",
+		});
+		expect(sleeps.map((row) => row.path)).toEqual([sleep]);
+
+		expect(await deleteRunArtifacts(db, scope, "run-2")).toBe(paths.length);
+		expect(await listRunArtifacts(db, scope, "run-2")).toEqual([]);
+	});
+});

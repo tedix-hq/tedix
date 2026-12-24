@@ -11,14 +11,10 @@
  * The effective layer is the required stored `pace_layer` column.
  */
 
-import { coreTable } from "../core-store/client";
 import { and, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	SKILL_PACE_LAYERS,
-	type SkillPaceLayer,
-	skillEntries as d1SkillEntries,
-} from "../schema/cognitive";
+import { SKILL_PACE_LAYERS, type SkillPaceLayer } from "../schema/cognitive";
+import { skillEntries } from "../schema-pg/core";
 
 /** Healthy pace-layer share envelope (record/differentiation/innovation). */
 const SKILL_PORTFOLIO_HEALTHY_ENVELOPE: Record<SkillPaceLayer, number> = {
@@ -63,10 +59,7 @@ function round(value: number): number {
  * portfolio (same population rule as knowledge-market commons — fixes the
  * 51-vs-6 envelope audit item).
  */
-function portfolioConditions(
-	skillEntries: typeof d1SkillEntries,
-	organizationId: string,
-) {
+function portfolioConditions(organizationId: string) {
 	return [
 		sql`${skillEntries.organizationId} = ${organizationId}`,
 		sql`coalesce(${skillEntries.lifecycleState}, 'draft') <> 'archived'`,
@@ -120,8 +113,7 @@ export async function getSkillPortfolioBalance(
 	organizationId: string,
 	options: GetSkillPortfolioBalanceOptions = {},
 ): Promise<SkillPortfolioBalance> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const conditions = portfolioConditions(skillEntries, organizationId);
+	const conditions = portfolioConditions(organizationId);
 	if (options.tediId) {
 		conditions.push(sql`${skillEntries.tediId} = ${options.tediId}`);
 	}
@@ -152,7 +144,6 @@ export async function getSkillPortfolioBalanceByTedi(
 	db: DbClient,
 	organizationId: string,
 ): Promise<Map<string, SkillPortfolioBalance>> {
-	const skillEntries = coreTable(db, d1SkillEntries);
 	const rows = await db
 		.select({
 			tediId: skillEntries.tediId,
@@ -162,7 +153,7 @@ export async function getSkillPortfolioBalanceByTedi(
 		.from(skillEntries)
 		.where(
 			and(
-				...portfolioConditions(skillEntries, organizationId),
+				...portfolioConditions(organizationId),
 				sql`${skillEntries.tediId} IS NOT NULL`,
 			),
 		)

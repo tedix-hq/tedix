@@ -11,15 +11,10 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonParameter } from "../core-store/dialect";
 import { auditWriteTable } from "./audit-delivery/tables";
-import {
-	type SkillSchedule,
-	skillEntries as d1SkillEntries,
-	skillRuns as d1SkillRuns,
-	skillSchedules as d1SkillSchedules,
-} from "../schema/cognitive";
+import type { SkillSchedule } from "../schema/cognitive";
+import { jsonParameter } from "../core-store/pg-sql";
+import { skillEntries, skillRuns, skillSchedules } from "../schema-pg/core";
 
 /** Run states that still execute, or wait to, under the run's tedi. */
 const IN_FLIGHT_RUN_STATUSES = ["queued", "running", "paused"] as const;
@@ -36,7 +31,6 @@ export async function listInFlightSkillRuns(
 	db: DbClient,
 	params: { organizationId: string; skillId: string; limit?: number },
 ): Promise<InFlightSkillRun[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	return db
 		.select({
 			id: skillRuns.id,
@@ -78,7 +72,7 @@ export interface MoveSkillToTediResult {
 }
 
 /**
- * Move a skill's ownership and its schedule to another tedi in one D1 batch.
+ * Move a skill's ownership and its schedule to another tedi in one batch.
  * The schedule keeps its cron, params, enabled state and next fire; only its
  * tedi changes. `moved` is false when the owner was no longer `fromTediId`.
  */
@@ -86,8 +80,6 @@ export async function moveSkillToTedi(
 	db: DbClient,
 	params: MoveSkillToTediParams,
 ): Promise<MoveSkillToTediResult> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	const now = params.now ?? new Date();
 	const updatedAt = now.toISOString();
 	const epoch = Math.floor(now.getTime() / 1000);
@@ -135,15 +127,12 @@ export async function moveSkillToTedi(
 					action: sql<string>`${params.audit.action}`.as("action"),
 					resourceType: sql<string>`'skill'`.as("resource_type"),
 					resourceId: skillEntries.id,
-					metadata: sql<string>`${jsonParameter(db, params.audit.metadata)}`.as(
+					metadata: sql<string>`${jsonParameter(params.audit.metadata)}`.as(
 						"metadata",
 					),
 					ipAddress: sql<null>`NULL`.as("ip_address"),
 					userAgent: sql<null>`NULL`.as("user_agent"),
-					timestamp: (coreStore(db) === "postgres"
-						? sql<number>`to_timestamp(${epoch})`
-						: sql<number>`${epoch}`
-					).as("timestamp"),
+					timestamp: sql<number>`to_timestamp(${epoch})`.as("timestamp"),
 				})
 				.from(skillEntries)
 				.where(movedSkill),

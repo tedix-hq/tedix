@@ -1,12 +1,14 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { skillEntries, skillRuns } from "../schema/cognitive";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
-import { createMigratedStore } from "../test/migrated-stores";
 import { listSkillRunsAwaitingReconcile } from "./skill-runs/reports";
+import {
+	organizations,
+	skillEntries,
+	skillRuns,
+	tedis,
+} from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
 
 const at = (minute: number) =>
 	new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString();
@@ -32,18 +34,17 @@ function run(
 
 async function seedRuns(db: DbClient) {
 	const orgIds = ["org-example", "org-other"];
-	const runs = coreTable(db, skillRuns);
 	await db.batch([
 		db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values(orgIds.map((id) => ({ id, name: id, slug: id }))),
-		db.insert(coreTable(db, tedis)).values(
+		db.insert(tedis).values(
 			orgIds.map((organizationId) => {
 				const id = `tedi-${organizationId}`;
 				return { id, organizationId, name: id, slug: id };
 			}),
 		),
-		db.insert(coreTable(db, skillEntries)).values(
+		db.insert(skillEntries).values(
 			orgIds.map((organizationId) => {
 				const id = `skill-${organizationId}`;
 				return { id, organizationId, title: id, slug: id, content: "Steps" };
@@ -105,7 +106,7 @@ async function seedRuns(db: DbClient) {
 				error: "REVOKED",
 				restartRequestedAt: at(11),
 			}),
-		].map((row) => db.insert(runs).values(row)),
+		].map((row) => db.insert(skillRuns).values(row)),
 	]);
 }
 
@@ -122,65 +123,51 @@ const productionOrder = [
 	"restart-failed",
 ];
 
-for (const store of ["d1", "postgres"] as const)
-	describe(`runs awaiting the reconciler on ${store}`, () => {
-		it("returns eligible runs for the requested environment in reconciliation order", async ({
-			onTestFinished,
-		}) => {
-			const { db, close } = await createMigratedStore(store);
-			onTestFinished(close);
-			await seedRuns(db);
+describe("runs awaiting the reconciler", () => {
+	it("returns eligible runs for the requested environment in reconciliation order", async ({
+		onTestFinished,
+	}) => {
+		const { db, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await seedRuns(db);
 
-			const all = await listSkillRunsAwaitingReconcile(db, "production", 50);
-			expect(all.map((row) => row.id)).toEqual(productionOrder);
-			const staging = await listSkillRunsAwaitingReconcile(db, "staging", 1);
-			expect(staging.map((row) => row.id)).toEqual(["staging-running"]);
-			expect(all.find((row) => row.id === "admission-create")).toMatchObject({
-				organizationId: "org-example",
-				skillId: "skill-org-example",
-				tediId: "tedi-org-example",
-				workflowInstanceId: "wf-admission-create",
-				params: { n: 1 },
-				status: "failed",
-				error: "WORKFLOW_ADMISSION_CREATE_FAILED: timeout",
-			});
-		});
-
-		it("moves a visited run to the back and removes a completed run", async ({
-			onTestFinished,
-		}) => {
-			const { db, close } = await createMigratedStore(store);
-			onTestFinished(close);
-			await seedRuns(db);
-			const runs = coreTable(db, skillRuns);
-			const pendingIds = async () =>
-				(await listSkillRunsAwaitingReconcile(db, "production", 50)).map(
-					(row) => row.id,
-				);
-
-			await db
-				.update(runs)
-				.set({ lastReconciledAt: at(17) })
-				.where(eq(runs.id, "running"));
-			const rotated = [...productionOrder.slice(1), "running"];
-			expect(await pendingIds()).toEqual(rotated);
-
-			await db
-				.update(runs)
-				.set({ status: "completed" })
-				.where(eq(runs.id, "queued"));
-			expect(await pendingIds()).toEqual(rotated.slice(1));
+		const all = await listSkillRunsAwaitingReconcile(db, "production", 50);
+		expect(all.map((row) => row.id)).toEqual(productionOrder);
+		const staging = await listSkillRunsAwaitingReconcile(db, "staging", 1);
+		expect(staging.map((row) => row.id)).toEqual(["staging-running"]);
+		expect(all.find((row) => row.id === "admission-create")).toMatchObject({
+			organizationId: "org-example",
+			skillId: "skill-org-example",
+			tediId: "tedi-org-example",
+			workflowInstanceId: "wf-admission-create",
+			params: { n: 1 },
+			status: "failed",
+			error: "WORKFLOW_ADMISSION_CREATE_FAILED: timeout",
 		});
 	});
 
-it("returns the same eligible runs on SQLite without the pending index", async ({
-	onTestFinished,
-}) => {
-	const { db, sqlite, close } = await createMigratedStore("d1");
-	onTestFinished(close);
-	if (!sqlite) throw new Error("Expected a SQLite fixture");
-	await seedRuns(db);
-	sqlite.exec("DROP INDEX idx_skill_runs_reconcile_pending");
-	const rows = await listSkillRunsAwaitingReconcile(db, "production", 50);
-	expect(rows.map((row) => row.id)).toEqual(productionOrder);
+	it("moves a visited run to the back and removes a completed run", async ({
+		onTestFinished,
+	}) => {
+		const { db, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await seedRuns(db);
+		const pendingIds = async () =>
+			(await listSkillRunsAwaitingReconcile(db, "production", 50)).map(
+				(row) => row.id,
+			);
+
+		await db
+			.update(skillRuns)
+			.set({ lastReconciledAt: at(17) })
+			.where(eq(skillRuns.id, "running"));
+		const rotated = [...productionOrder.slice(1), "running"];
+		expect(await pendingIds()).toEqual(rotated);
+
+		await db
+			.update(skillRuns)
+			.set({ status: "completed" })
+			.where(eq(skillRuns.id, "queued"));
+		expect(await pendingIds()).toEqual(rotated.slice(1));
+	});
 });

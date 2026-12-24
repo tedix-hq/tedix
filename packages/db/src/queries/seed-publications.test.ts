@@ -1,10 +1,9 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { agentTurnDefaults } from "@tedix/api-contract/test/agent-turn-defaults";
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { policyPacks } from "../schema/control-plane";
 import { getAgentTurnDefaults } from "./agent-turn-defaults";
 import { getWorkOnboarding } from "./work-onboarding";
+import { policyPacks } from "../schema-pg/core";
 
 const cases = [
 	{
@@ -26,7 +25,7 @@ it.each(cases)(
 		const { db, close } = await createMigratedPostgres();
 		onTestFinished(close);
 		async function publish(version: number, snapshot: unknown) {
-			await db.insert(coreTable(db, policyPacks)).values({
+			await db.insert(policyPacks).values({
 				id: `example-${version}`,
 				name: "Example",
 				slug,

@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
 import { skillRuns } from "../../schema-pg/core";
 import {
 	boundedRunLimit,
 	pinnedWorkflowSource,
 	type SkillRunRuntimeEnvironment,
 } from "./shared";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 type SkillRun = typeof skillRuns.$inferSelect;
 type SkillRunStatus = SkillRun["status"];
