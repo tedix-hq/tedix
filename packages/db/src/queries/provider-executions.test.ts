@@ -10,13 +10,12 @@ import {
 	HistoricalExposureInputSchema,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { historicalRequestHash } from "./billing/historical-request-hash";
-import { registerCoreStore } from "../core-store/dialect";
-import { Param, sql } from "drizzle-orm";
+import { postgresClientView } from "../core-store/client";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import {
-	providerExecutionAttempts,
 	type NewProviderExecutionAttemptRow,
+	providerExecutionAttempts as logProviderExecutionAttempts,
 } from "../schema/provider-executions";
 import { configureLogStore } from "../log-stores";
 import { logPartition } from "../schema/logs-db";
@@ -30,7 +29,6 @@ import {
 import {
 	assertProviderExecutionMatches,
 	buildProviderExecutionInsertStatement,
-	compactAdmissionPredicate,
 	findProviderExecutionAdmission,
 	getGatewayCostExecutionsByIds,
 	getProviderExecutionsByIds,
@@ -38,6 +36,7 @@ import {
 	prepareKernelAutoRoutingAdmission,
 	type ProviderExecutionAdmissionGuard,
 } from "./provider-executions";
+import { providerExecutionAttempts } from "../schema-pg/core";
 const now = "2026-09-20T07:00:00.000Z";
 function receipt(
 	overrides: Partial<NewProviderExecutionAttemptRow> = {},
@@ -120,12 +119,12 @@ describe("immutable provider execution admission", () => {
 	});
 
 	it("prunes a cold sealed partition before querying execution data", async () => {
-		using main = new DatabaseSync(":memory:");
+		const { db: mainDb } = await setup();
 		using writer = new DatabaseSync(":memory:");
 		using overlapping = new DatabaseSync(":memory:");
 		using old = new DatabaseSync(":memory:");
-		for (const sqlite of [main, writer, overlapping])
-			sqlite.exec(schemaDdl(providerExecutionAttempts));
+		for (const sqlite of [writer, overlapping])
+			sqlite.exec(schemaDdl(logProviderExecutionAttempts));
 		// No execution table in the old binding: it must only read the directory.
 		for (const [sqlite, to] of [
 			[overlapping, now],
@@ -136,26 +135,26 @@ describe("immutable provider execution admission", () => {
 				.prepare("INSERT INTO log_partition VALUES (?, ?, ?, ?, ?)")
 				.run("sealed", "sealed", "2026-09-01T00:00:00Z", to, now);
 		}
-		const mainDb = createDbClient(createD1Facade(main));
-		const writerBinding = createD1Facade(writer);
-		const overlappingBinding = createD1Facade(overlapping);
-		await buildProviderExecutionInsertStatement(
-			createDbClient(writerBinding),
-			receipt({ id: "writer", idempotencyKey: "writer" }),
-		);
-		await buildProviderExecutionInsertStatement(
-			createDbClient(overlappingBinding),
-			receipt({ id: "sealed" }),
-		);
+		await createDbClient(createD1Facade(writer))
+			.insert(logProviderExecutionAttempts)
+			.values(receipt({ id: "writer", idempotencyKey: "writer" }));
+		await createDbClient(createD1Facade(overlapping))
+			.insert(logProviderExecutionAttempts)
+			.values(receipt({ id: "sealed" }));
 		const logStatements: string[] = [];
 		const onPrepare = (query: string) => logStatements.push(query);
-		configureLogStore(mainDb, {
-			LOGS_DB: createD1Facade(writer, { onPrepare }),
-			LOGS_DB_1: createD1Facade(overlapping, { onPrepare }),
-			LOGS_DB_2: createD1Facade(old, { onPrepare }),
-		});
+		configureLogStore(
+			mainDb,
+			{
+				LOGS_DB: createD1Facade(writer, { onPrepare }),
+				LOGS_DB_1: createD1Facade(overlapping, { onPrepare }),
+				LOGS_DB_2: createD1Facade(old, { onPrepare }),
+			},
+			[],
+			postgresClientView(mainDb),
+		);
 		await buildProviderExecutionInsertStatement(
-			createDbClient(createD1Facade(main)),
+			mainDb,
 			receipt({ id: "main", idempotencyKey: "main" }),
 		);
 
@@ -236,12 +235,11 @@ describe("immutable provider execution admission", () => {
 		] as const;
 	}
 
-	it("uses primary-key seeks within the D1 bind limit for large execution lookups", async () => {
-		using sqlite = createMigratedSqlite();
+	it("uses primary-key seeks within the D1 bind limit for large log-partition lookups", async () => {
+		const { db } = await setup();
+		using sqlite = new DatabaseSync(":memory:");
+		sqlite.exec(schemaDdl(logProviderExecutionAttempts));
 		const statements: string[] = [];
-		const db = createDbClient(
-			createD1Facade(sqlite, { onPrepare: (query) => statements.push(query) }),
-		);
 		const ids = Array.from(
 			{ length: 105 },
 			(_, index) => `execution-'${index}`,
@@ -249,14 +247,23 @@ describe("immutable provider execution admission", () => {
 		const first = ids[0]!;
 		const last = ids.at(-1)!;
 		const [fixed, auto] = gatewayCostReceipts(first, last);
-		await db
-			.insert(providerExecutionAttempts)
+		await createDbClient(createD1Facade(sqlite))
+			.insert(logProviderExecutionAttempts)
 			.values([
 				fixed,
 				auto,
 				receipt({ id: "unrequested", idempotencyKey: "unrequested" }),
 			]);
-		statements.length = 0;
+		configureLogStore(
+			db,
+			{
+				LOGS_DB: createD1Facade(sqlite, {
+					onPrepare: (query) => statements.push(query),
+				}),
+			},
+			[],
+			postgresClientView(db),
+		);
 
 		const rows = await getGatewayCostExecutionsByIds(db, [...ids, first], {
 			from: now,
@@ -282,38 +289,6 @@ describe("immutable provider execution admission", () => {
 				),
 			]);
 		}
-	});
-
-	it("preserves SQLite Param codec values in a compacted admission predicate", async () => {
-		const sqlite = createMigratedSqlite();
-		const db = createDbClient(createD1Facade(sqlite));
-		const boolean = new Param(
-			true,
-			{ mapToDriverValue: (value: boolean) => value },
-			(value) => (value ? 1 : 0),
-		);
-		const json = new Param(
-			{ accepted: true },
-			{ mapToDriverValue: (value: { accepted: boolean }) => value },
-			(value) => JSON.stringify(value),
-		);
-		const timestamp = new Param(
-			new Date("2026-09-20T07:00:00.000Z"),
-			{ mapToDriverValue: (value: Date) => value.toISOString() },
-			(value) => `timestamp:${value}`,
-		);
-		const nullable = new Param(
-			"discarded",
-			{ mapToDriverValue: (value: string) => value },
-			() => null,
-		);
-		const predicate = compactAdmissionPredicate(
-			sql`${boolean} = 1 AND json_extract(${json}, '$.accepted') = 1 AND ${timestamp} = 'timestamp:2026-09-20T07:00:00.000Z' AND ${nullable} IS NULL`,
-		);
-
-		await expect(db.get(sql`SELECT ${predicate} AS matched`)).resolves.toEqual({
-			matched: 1,
-		});
 	});
 
 	it("defers the insert until awaited, and retains exact identity", async () => {
@@ -357,7 +332,7 @@ describe("immutable provider execution admission", () => {
 	it("D1 migration CHECK rejects null Azure deployment and unknown transports", async () => {
 		using sqlite = createMigratedSqlite();
 		const db = createDbClient(createD1Facade(sqlite));
-		await buildProviderExecutionInsertStatement(db, receipt());
+		await db.insert(logProviderExecutionAttempts).values(receipt());
 		expect(() =>
 			sqlite.exec("UPDATE provider_execution_attempts SET deployment=NULL"),
 		).toThrow();
@@ -494,8 +469,7 @@ it("enforces the D1 TypeSafe transport constraints", async () => {
 		providerResource: null,
 		deployment: null,
 	};
-	await buildProviderExecutionInsertStatement(
-		db,
+	await db.insert(logProviderExecutionAttempts).values(
 		receipt({
 			...identity,
 			deploymentScope: providerDeploymentScope(identity),
@@ -564,8 +538,7 @@ it("D1 rejects managed settlement for a Workers AI call on an organization accou
 		model: "@cf/openai/gpt-oss-120b",
 	});
 	await expect(
-		buildProviderExecutionInsertStatement(
-			db,
+		db.insert(logProviderExecutionAttempts).values(
 			receipt({
 				...identity,
 				id: "managed",
@@ -916,8 +889,6 @@ async function depthAdmission(branch: "gen0" | "root" | "leaf") {
 			from: () => ({ where: () => ({ orderBy: () => Promise.resolve(rows) }) }),
 		}),
 	};
-	// Preparation picks the SQL dialect from the handle it reads through.
-	registerCoreStore(preparationDb, "postgres");
 	return prepareProviderExecutionAdmission(
 		preparationDb as never,
 		receipt({

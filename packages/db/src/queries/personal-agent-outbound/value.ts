@@ -1,14 +1,14 @@
 import type { PersonalAgentEnrollment } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import { and, eq, exists, gte, lt, type SQL, sql } from "drizzle-orm";
-import { coreStore } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
+import { directUserAnswer, jsonRead } from "./predicates";
 import {
+	workEvents,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema/work-interactions";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
-import { directUserAnswer, jsonRead, outboundAlias } from "./predicates";
+	workItems,
+} from "../../schema-pg/core";
 
 /** Captured-finding cohort, exact [start,end) window; each external key contributes once. */
 export async function getPersonalAgentValue(
@@ -17,32 +17,32 @@ export async function getPersonalAgentValue(
 	start: string,
 	end: string,
 ) {
-	const w = outboundAlias(db, workItems, "w");
-	const o = outboundAlias(db, d1WorkEvents, "o");
-	const i = outboundAlias(db, workInteractions, "i");
-	const r = outboundAlias(db, workInteractionResponses, "r");
+	const w = alias(workItems, "w");
+	const o = alias(workEvents, "o");
+	const i = alias(workInteractions, "i");
+	const r = alias(workInteractionResponses, "r");
 	const cohort = db.$with("cohort").as(
 		db
 			.select({
 				id: sql<string>`min(${w.id})`.as("id"),
-				kind: sql<string | null>`${
-					coreStore(db) === "postgres"
-						? sql`(array_agg(${jsonRead(db, w.provenance, ["personalAgentContribution", "kind"])} ORDER BY ${w.id}))[1]`
-						: jsonRead(db, w.provenance, ["personalAgentContribution", "kind"])
-				}`.as("kind"),
+				kind: sql<
+					string | null
+				>`(array_agg(${jsonRead(w.provenance, ["personalAgentContribution", "kind"])} ORDER BY ${w.id}))[1]`.as(
+					"kind",
+				),
 			})
 			.from(w)
 			.where(
 				and(
 					eq(w.orgId, e.orgId),
-					sql`${jsonRead(db, w.provenance, ["personalAgentContribution", "sourceAgentId"])}=${e.id}`,
-					sql`${jsonRead(db, w.provenance, ["personalAgentContribution", "representedUserId"])}=${e.representedUserId}`,
+					sql`${jsonRead(w.provenance, ["personalAgentContribution", "sourceAgentId"])}=${e.id}`,
+					sql`${jsonRead(w.provenance, ["personalAgentContribution", "representedUserId"])}=${e.representedUserId}`,
 					gte(w.createdAt, start),
 					lt(w.createdAt, end),
 				),
 			)
 			.groupBy(
-				jsonRead(db, w.provenance, [
+				jsonRead(w.provenance, [
 					"personalAgentContribution",
 					"externalFindingId",
 				]),
@@ -75,23 +75,23 @@ export async function getPersonalAgentValue(
 			.select({ n: count })
 			.from(outcomes)
 			.where(
-				sql`${jsonRead(db, outcomes.payload, ["execution", "state"])}=${state}`,
+				sql`${jsonRead(outcomes.payload, ["execution", "state"])}=${state}`,
 			);
-	const a = outboundAlias(db, d1WorkEvents, "a");
+	const a = alias(workEvents, "a");
 	const acknowledgements = (selection: SQL<number>) =>
 		db
 			.select({ n: selection })
 			.from(a)
 			.innerJoin(outcomes, sql`${a.id}=${outcomes.id} || ':ack'`)
 			.where(and(eq(a.orgId, e.orgId), lt(a.occurredAt, end)));
-	const d = outboundAlias(db, d1WorkEvents, "d");
+	const d = alias(workEvents, "d");
 	const deckCard = and(
 		eq(i.orgId, e.orgId),
 		eq(i.workItemId, cohort.id),
 		eq(i.targetType, "user"),
 		eq(i.targetId, e.representedUserId),
-		sql`${coreStore(db) === "postgres" ? jsonRead(db, i.metadata, ["source"]) : i.source}='personal-agent-inbound'`,
-		sql`${jsonRead(db, i.metadata, ["decisionDeck"])} IS NOT NULL`,
+		sql`${jsonRead(i.metadata, ["source"])}='personal-agent-inbound'`,
+		sql`${jsonRead(i.metadata, ["decisionDeck"])} IS NOT NULL`,
 		lt(i.createdAt, end),
 	);
 	// A grouped CTE has no natural single row, so the aggregate over cohort
@@ -128,9 +128,9 @@ export async function getPersonalAgentValue(
 						.where(
 							and(
 								deckCard,
-								directUserAnswer(db, e.representedUserId),
+								directUserAnswer(e.representedUserId),
 								lt(r.respondedAt, end),
-								sql`${jsonRead(db, r.metadata, ["cardAction"])} IS NOT NULL`,
+								sql`${jsonRead(r.metadata, ["cardAction"])} IS NOT NULL`,
 							),
 						),
 				),
@@ -153,7 +153,7 @@ export async function getPersonalAgentValue(
 				.where(
 					and(
 						eq(d.orgId, e.orgId),
-						sql`${jsonRead(db, d.payload, ["status"])}='sent'`,
+						sql`${jsonRead(d.payload, ["status"])}='sent'`,
 						lt(d.occurredAt, end),
 					),
 				)}`
@@ -163,7 +163,7 @@ export async function getPersonalAgentValue(
 				.mapWith(Number)
 				.as("acknowledgedOutcomes"),
 			agentReportedReminderRetirements: sql<number>`${acknowledgements(
-				sql<number>`count(DISTINCT ${jsonRead(db, a.payload, ["reminderId"])})`,
+				sql<number>`count(DISTINCT ${jsonRead(a.payload, ["reminderId"])})`,
 			)}`
 				.mapWith(Number)
 				.as("agentReportedReminderRetirements"),

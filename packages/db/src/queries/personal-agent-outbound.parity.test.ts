@@ -4,21 +4,7 @@ import type {
 	PersonalAgentEnrollment,
 	PersonalAgentOutcome,
 } from "@tedix/api-contract/schemas/personal-agent-inbound";
-import { coreTable } from "../core-store/client";
 import { type DbQueryClient } from "../query-client";
-import { userConfigs } from "../schema/user-configs";
-import { organizationMembers } from "../schema/organization-members";
-import { tediEmailAddresses } from "../schema/tedi-email";
-import { tedis } from "../schema/tedis";
-import { organizations } from "../schema/organizations";
-import { projects } from "../schema/projects";
-import { workEvents } from "../schema/work-events";
-import { workEvidence } from "../schema/work-evidence";
-import { workItems, workItemComments } from "../schema/work-items";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "../schema/work-interactions";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	claimPersonalAgentEmail,
@@ -33,6 +19,20 @@ import {
 } from "./personal-agent-outbound/outcomes";
 import { listPersonalAgentOutcomeSources } from "./personal-agent-outbound/sources";
 import { getPersonalAgentValue } from "./personal-agent-outbound/value";
+import {
+	organizationMembers,
+	organizations,
+	projects,
+	tediEmailAddresses,
+	tedis,
+	userConfigs,
+	workEvents,
+	workEvidence,
+	workInteractionResponses,
+	workInteractions,
+	workItemComments,
+	workItems,
+} from "../schema-pg/core";
 
 const at = "2026-11-20T12:00:00.000Z";
 const enrollment: PersonalAgentEnrollment = {
@@ -99,22 +99,22 @@ describe("personal outbound", () => {
 				`);
 		};
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org", name: "Org", slug: "org" });
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: "project",
 			orgId: "org",
 			key: "TEST",
 			name: "Project",
 			createdAt: at,
 		});
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",
 			slug: "tedi",
 		});
-		await db.insert(coreTable(db, organizationMembers)).values([
+		await db.insert(organizationMembers).values([
 			{
 				id: "person-member",
 				organizationId: "org",
@@ -136,7 +136,7 @@ describe("personal outbound", () => {
 				role: "member",
 			},
 		]);
-		await db.insert(coreTable(db, tediEmailAddresses)).values({
+		await db.insert(tediEmailAddresses).values({
 			id: "sender",
 			organizationId: "org",
 			tediId: "tedi",
@@ -147,14 +147,14 @@ describe("personal outbound", () => {
 			status: "active",
 			createdBy: "person",
 		});
-		await db.insert(coreTable(db, userConfigs)).values({
+		await db.insert(userConfigs).values({
 			id: "config",
 			userId: "person",
 			namespace: "personal-agent-inbound.v1",
 			key: `org:${enrollment.id}`,
 			value: enrollment,
 		});
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id: "work",
 			orgId: "org",
 			projectId: "project",
@@ -174,7 +174,7 @@ describe("personal outbound", () => {
 				},
 			},
 		});
-		await db.insert(coreTable(db, workInteractions)).values({
+		await db.insert(workInteractions).values({
 			id: "interaction",
 			orgId: "org",
 			workItemId: "work",
@@ -191,7 +191,7 @@ describe("personal outbound", () => {
 				decisionDeck: { version: 1 },
 			},
 		});
-		await db.insert(coreTable(db, workInteractionResponses)).values({
+		await db.insert(workInteractionResponses).values({
 			id: "response",
 			orgId: "org",
 			interactionId: "interaction",
@@ -232,11 +232,10 @@ describe("personal outbound", () => {
 	it("records an outcome and comment once and rolls back if the comment fails", async () => {
 		await recordPersonalAgentOutcome(db, owner.orgId, outcome);
 		await recordPersonalAgentOutcome(db, owner.orgId, outcome);
-		const workComments = coreTable(db, workItemComments);
 		const comments = await db
-			.select({ metadata: workComments.metadata })
-			.from(workComments)
-			.where(eq(workComments.workItemId, outcome.workItemId));
+			.select({ metadata: workItemComments.metadata })
+			.from(workItemComments)
+			.where(eq(workItemComments.workItemId, outcome.workItemId));
 		expect(comments).toMatchObject([
 			{
 				metadata: {
@@ -304,7 +303,7 @@ describe("personal outbound", () => {
 	});
 
 	it("keeps boolean verification observations and evidence-version comparisons in the backlog", async () => {
-		await db.insert(coreTable(db, workEvidence)).values({
+		await db.insert(workEvidence).values({
 			id: "evidence",
 			orgId: "org",
 			workItemId: "work",
@@ -321,7 +320,7 @@ describe("personal outbound", () => {
 			{ id: "stale", evidenceVersion: "1", matchesClaim: true },
 			{ id: "mismatch", evidenceVersion: "2", matchesClaim: false },
 		];
-		await db.insert(coreTable(db, workEvents)).values(
+		await db.insert(workEvents).values(
 			observations.map(({ id, evidenceVersion, matchesClaim }) => ({
 				id: `work-observation:verification:${id}`,
 				orgId: "org",
@@ -373,9 +372,9 @@ describe("personal outbound", () => {
 
 	it("stops new outbound writes when the enrollment becomes inactive", async () => {
 		await db
-			.update(coreTable(db, userConfigs))
+			.update(userConfigs)
 			.set({ value: { ...enrollment, active: false } })
-			.where(eq(coreTable(db, userConfigs).id, "config"));
+			.where(eq(userConfigs.id, "config"));
 		const late = { ...outcome, id: "inactive" };
 		await recordPersonalAgentOutcome(db, owner.orgId, late);
 		expect(await listPersonalAgentOutcomes(db, owner)).toMatchObject([

@@ -1,13 +1,14 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import {
-	platformCronCheckpoints,
-	platformCronExecutions,
-} from "../schema/platform-cron-executions";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
+import type { DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	advancePlatformCronCheckpoint,
@@ -21,6 +22,10 @@ import {
 	terminalizeAbandonedPlatformCronExecutions,
 } from "./platform-cron-executions/executions";
 import { withPlatformCronWriteBatch } from "./platform-cron-executions/write-batch";
+import {
+	platformCronCheckpoints,
+	platformCronExecutions,
+} from "../schema-pg/core";
 
 const start = {
 	id: "receipt",
@@ -38,18 +43,17 @@ const finish = {
 };
 const summaryTime = new Date("2026-08-09T02:00:00.000Z");
 
-it("uses indexed D1 receipt lookups and excludes old failures from daily counts", async () => {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(`
-		WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 10000)
+it("reads the latest receipt and excludes old failures from daily counts", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO platform_cron_executions (id, schedule_id, cron, scheduled_at, started_at, status)
 		SELECT 'old-' || n, 'billing', '* * * * *',
-			strftime('%Y-%m-%dT%H:%M:%fZ', '2026-01-01', '+' || n || ' minutes'), '2026-01-01', 'failure'
-		FROM history;
+			to_char(timestamp '2026-01-01' + n * interval '1 minute', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+			'2026-01-01', 'failure'
+		FROM generate_series(1, 10000) AS history(n);
 	`);
-	const db = createDbClient(createD1Facade(sqlite));
-	const executions = coreTable(db, platformCronExecutions);
-	await db.insert(executions).values([
+	await db.insert(platformCronExecutions).values([
 		{
 			...finish,
 			id: "failed-first",
@@ -69,12 +73,8 @@ it("uses indexed D1 receipt lookups and excludes old failures from daily counts"
 	]);
 
 	const scheduleIds = ["billing", "weekly", "missing", "billing"];
-	let summarySql = "";
-	const summaryDb = createDbClient(
-		createD1Facade(sqlite, { onPrepare: (query) => (summarySql = query) }),
-	);
 	await expect(
-		listPlatformCronExecutionSummaries(summaryDb, scheduleIds, summaryTime),
+		listPlatformCronExecutionSummaries(db, scheduleIds, summaryTime),
 	).resolves.toEqual([
 		expect.objectContaining({
 			scheduleId: "billing",
@@ -90,36 +90,13 @@ it("uses indexed D1 receipt lookups and excludes old failures from daily counts"
 			countsLast24h: { running: 0, success: 0, failure: 0 },
 		}),
 	]);
-	const plan = sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${summarySql}`)
-		.all(
-			JSON.stringify(scheduleIds),
-			"2026-08-08T02:00:00.000Z",
-			summaryTime.toISOString(),
-		)
-		.map((row) => row.detail);
-	// The daily window and latest receipt each need an index seek over retained history.
-	expect(plan).toEqual(
-		expect.arrayContaining([
-			expect.stringMatching(
-				/SEARCH .*idx_platform_cron_executions_fire \(schedule_id=\? AND scheduled_at>\? AND scheduled_at<\?\)/,
-			),
-			expect.stringMatching(
-				/SEARCH .*idx_platform_cron_executions_fire \(schedule_id=\?\)/,
-			),
-		]),
-	);
 });
 
-describe.each(["d1", "postgres"])("migrated cron %s", (store) => {
+describe("migrated cron", () => {
 	let db: DbClient;
 	let close: (() => Promise<void>) | undefined;
 	beforeAll(async () => {
-		if (store === "d1") {
-			db = createDbClient(createD1Facade(createMigratedSqlite()));
-		} else {
-			({ db, close } = await createMigratedPostgres());
-		}
+		({ db, close } = await createMigratedPostgres());
 	}, 30_000);
 	afterAll(async () => {
 		await close?.();
@@ -140,18 +117,15 @@ describe.each(["d1", "postgres"])("migrated cron %s", (store) => {
 			status: "failure",
 			error: "duplicate delivery",
 		});
-
-		const executions = coreTable(db, platformCronExecutions);
 		expect(
 			await db
 				.select()
-				.from(executions)
-				.where(eq(executions.scheduleId, start.scheduleId)),
+				.from(platformCronExecutions)
+				.where(eq(platformCronExecutions.scheduleId, start.scheduleId)),
 		).toMatchObject([{ ...finish, error: null }]);
 	});
 
 	it("recovers abandoned receipts in bounded batches without touching the cutoff or terminal rows", async () => {
-		const executions = coreTable(db, platformCronExecutions);
 		const receipts = [
 			["oldest", "2026-01-01T00:00:00.000Z", "running"],
 			["older", "2026-01-02T00:00:00.000Z", "running"],
@@ -160,7 +134,7 @@ describe.each(["d1", "postgres"])("migrated cron %s", (store) => {
 			["succeeded", "2026-01-03T00:00:00.000Z", "success"],
 			["failed", "2026-01-04T00:00:00.000Z", "failure"],
 		] as const;
-		await db.insert(executions).values(
+		await db.insert(platformCronExecutions).values(
 			receipts.map(([id, startedAt, status]) => ({
 				id,
 				scheduleId: "retention",
@@ -173,9 +147,9 @@ describe.each(["d1", "postgres"])("migrated cron %s", (store) => {
 		const read = () =>
 			db
 				.select()
-				.from(executions)
-				.where(eq(executions.scheduleId, "retention"))
-				.orderBy(executions.startedAt);
+				.from(platformCronExecutions)
+				.where(eq(platformCronExecutions.scheduleId, "retention"))
+				.orderBy(platformCronExecutions.startedAt);
 		const before = await read();
 		const now = "2026-08-09T12:00:00.000Z";
 		const recover = () =>
@@ -217,12 +191,11 @@ describe.each(["d1", "postgres"])("migrated cron %s", (store) => {
 				cursor: nextCursor,
 			});
 		}
-		const checkpoints = coreTable(db, platformCronCheckpoints);
 		expect(
 			await db
 				.select()
-				.from(checkpoints)
-				.where(eq(checkpoints.scheduleId, "cas")),
+				.from(platformCronCheckpoints)
+				.where(eq(platformCronCheckpoints.scheduleId, "cas")),
 		).toEqual([{ scheduleId: "cas", through: "third", cursor }]);
 	});
 

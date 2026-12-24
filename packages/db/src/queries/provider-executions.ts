@@ -12,11 +12,9 @@ import {
 	type FiniteExecutionAuthorization,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { nativeExecutionEligibilityPredicate } from "./billing/historical-exposure";
-import { and, eq, inArray, sql, SQL, Param } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { RunnableQuery } from "drizzle-orm/runnable-query";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore } from "../core-store/dialect";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { getLogStores } from "../log-stores";
 import {
@@ -25,15 +23,17 @@ import {
 	type ReadLogStoresOptions,
 } from "../utils/log-store";
 import {
-	providerExecutionAttempts as schemaProviderExecutionAttempts,
 	type NewProviderExecutionAttemptRow,
 	type ProviderExecutionAttemptRow,
+	providerExecutionAttempts as logProviderExecutionAttempts,
 } from "../schema/provider-executions";
 import { readProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	assertProviderExecutionMatches as assertAdmissionMatch,
 	buildProviderExecutionInsertStatement as buildAdmissionInsertStatement,
 } from "./provider-execution-admission";
+import { anyIds } from "../core-store/pg-sql";
+import { providerExecutionAttempts } from "../schema-pg/core";
 
 export function buildProviderExecutionInsertStatement(
 	db: DbQueryClient,
@@ -51,10 +51,6 @@ export async function findProviderExecutionAdmission(
 	idempotencyKey: string,
 	guard?: ProviderExecutionAdmissionGuard,
 ) {
-	const providerExecutionAttempts = coreTable(
-		db,
-		schemaProviderExecutionAttempts,
-	);
 	const [row] = await db
 		.select()
 		.from(providerExecutionAttempts)
@@ -62,7 +58,7 @@ export async function findProviderExecutionAdmission(
 			and(
 				eq(providerExecutionAttempts.organizationId, organizationId),
 				eq(providerExecutionAttempts.idempotencyKey, idempotencyKey),
-				guard ? providerExecutionRetryPredicate(guard, db) : undefined,
+				guard ? providerExecutionRetryPredicate(guard) : undefined,
 			),
 		)
 		.limit(1);
@@ -80,9 +76,12 @@ export async function getProviderExecutionsByIds(
 	db: DbQueryClient,
 	ids: string[],
 ): Promise<ProviderExecutionAttemptRow[]> {
-	return selectProviderExecutionsByIds(db, ids, (store, table, predicate) =>
-		store.select().from(table).where(predicate),
-	);
+	return selectProviderExecutionsByIds(db, ids, {
+		core: (store, predicate) =>
+			store.select().from(providerExecutionAttempts).where(predicate),
+		logs: (store, predicate) =>
+			store.select().from(logProviderExecutionAttempts).where(predicate),
+	});
 }
 
 /** Trusted cross-tenant lookup for Gateway log authentication and cost attribution. */
@@ -94,43 +93,59 @@ export function getGatewayCostExecutionsByIds(
 	return selectProviderExecutionsByIds(
 		db,
 		ids,
-		(store, table, predicate) =>
-			store
-				.select({
-					id: table.id,
-					organizationId: table.organizationId,
-					tediId: table.tediId,
-					source: table.source,
-					runId: table.runId,
-					workItemId: table.workItemId,
-					settlementMode: table.settlementMode,
-					billingReservationId: table.billingReservationId,
-					provider: table.provider,
-					requestModel: table.requestModel,
-					gatewayAccountId: table.gatewayAccountId,
-					gatewayId: table.gatewayId,
-					transportKind: table.transportKind,
-					apiKind: table.apiKind,
-					providerResource: table.providerResource,
-					providerOrigin: table.providerOrigin,
-					deployment: table.deployment,
-					deploymentScope: table.deploymentScope,
-					authorizedAt: table.authorizedAt,
-					sendBefore: table.sendBefore,
-					// Only Cloudflare Auto authenticates Gateway logs against its stored policy.
-					policy:
-						sql`case when ${table.requestModel} = 'cloudflare/auto' then ${table.policy} end`
-							.mapWith(table.policy)
-							.as("policy"),
-					policyHash: table.policyHash,
-					providerKeyId: table.providerKeyId,
-					embeddedAttribution: table.embeddedAttribution,
-				})
-				.from(table)
-				.where(predicate),
+		{
+			core: (store, predicate) =>
+				store
+					.select(gatewayCostColumns(providerExecutionAttempts))
+					.from(providerExecutionAttempts)
+					.where(predicate),
+			logs: (store, predicate) =>
+				store
+					.select(gatewayCostColumns(logProviderExecutionAttempts))
+					.from(logProviderExecutionAttempts)
+					.where(predicate),
+		},
 		// Look up cold sealed ranges before issuing any execution queries there.
 		{ ...authorizedRange, searchWriter: true },
 	);
+}
+
+/** Gateway cost facts, read alike from the core table and the D1 log partitions. */
+function gatewayCostColumns<
+	T extends
+		| typeof providerExecutionAttempts
+		| typeof logProviderExecutionAttempts,
+>(table: T) {
+	return {
+		id: table.id,
+		organizationId: table.organizationId,
+		tediId: table.tediId,
+		source: table.source,
+		runId: table.runId,
+		workItemId: table.workItemId,
+		settlementMode: table.settlementMode,
+		billingReservationId: table.billingReservationId,
+		provider: table.provider,
+		requestModel: table.requestModel,
+		gatewayAccountId: table.gatewayAccountId,
+		gatewayId: table.gatewayId,
+		transportKind: table.transportKind,
+		apiKind: table.apiKind,
+		providerResource: table.providerResource,
+		providerOrigin: table.providerOrigin,
+		deployment: table.deployment,
+		deploymentScope: table.deploymentScope,
+		authorizedAt: table.authorizedAt,
+		sendBefore: table.sendBefore,
+		// Only Cloudflare Auto authenticates Gateway logs against its stored policy.
+		policy:
+			sql`case when ${table.requestModel} = 'cloudflare/auto' then ${table.policy} end`
+				.mapWith(table.policy)
+				.as("policy"),
+		policyHash: table.policyHash,
+		providerKeyId: table.providerKeyId,
+		embeddedAttribution: table.embeddedAttribution,
+	};
 }
 
 export type GatewayCostExecutionResult = Awaited<
@@ -140,31 +155,22 @@ export type GatewayCostExecutionResult = Awaited<
 async function selectProviderExecutionsByIds<T extends { id: string }>(
 	db: DbQueryClient,
 	ids: string[],
-	select: (
-		store: DbQueryClient,
-		table: typeof schemaProviderExecutionAttempts,
-		predicate: SQL,
-	) => RunnableQuery<T[], "sqlite"> & PromiseLike<T[]>,
+	read: {
+		core: (store: DbQueryClient, predicate: SQL) => PromiseLike<T[]>;
+		logs: (
+			store: DbQueryClient,
+			predicate: SQL,
+		) => RunnableQuery<T[], "sqlite"> & PromiseLike<T[]>;
+	},
 	options?: ReadLogStoresOptions,
 ): Promise<T[]> {
 	if (!ids.length) return [];
 	const uniqueIds = [...new Set(ids)];
-	async function read(store: DbQueryClient, wanted: string[]): Promise<T[]> {
-		const table = coreTable(store, schemaProviderExecutionAttempts);
-		if (coreStore(store) === "postgres") {
-			return select(store, table, anyIds(store, table.id, wanted));
-		}
-		// Use primary-key IN lookups and keep each statement within D1's bind limit.
-		const lookups = batchNonEmpty(
-			chunkForBoundParams(wanted, 100).map((chunk) =>
-				select(store, table, inArray(table.id, chunk)),
-			),
-		);
-		if (lookups.length === 1) return lookups[0];
-		return (await store.batch(lookups)).flat();
-	}
 	const stores = getLogStores(db);
-	const rows = await read(stores?.main ?? db, uniqueIds);
+	const rows = await read.core(
+		stores?.main ?? db,
+		anyIds(providerExecutionAttempts.id, uniqueIds),
+	);
 	if (!stores) return rows;
 	// The main copy wins, so only ids it lacks can need a logs partition. Waking
 	// an idle partition takes seconds. Main first also cannot miss a moving row:
@@ -177,7 +183,16 @@ async function selectProviderExecutionsByIds<T extends { id: string }>(
 		options ?? {},
 	);
 	const pages = await Promise.all(
-		partitions.map((partition) => read(partition, missing)),
+		partitions.map(async (partition) => {
+			// Use primary-key IN lookups and keep each statement within D1's bind limit.
+			const lookups = batchNonEmpty(
+				chunkForBoundParams(missing, 100).map((chunk) =>
+					read.logs(partition, inArray(logProviderExecutionAttempts.id, chunk)),
+				),
+			);
+			if (lookups.length === 1) return lookups[0];
+			return (await partition.batch(lookups)).flat();
+		}),
 	);
 	return mergeLogStoreRows([rows, ...pages]);
 }
@@ -256,11 +271,7 @@ export async function prepareProviderExecutionAdmission(
 	guards.set(guard, {
 		execution: snapshot,
 		pin: JSON.stringify(snapshot),
-		// Postgres has no D1 parameter cap; keep the subquery shape compaction gives D1.
-		predicate:
-			coreStore(db) === "postgres"
-				? sql`(SELECT ${predicate})`
-				: compactAdmissionPredicate(predicate),
+		predicate: sql`(SELECT ${predicate})`,
 	});
 	return { execution, guard };
 }
@@ -300,7 +311,7 @@ export async function prepareKernelAutoRoutingAdmission(
 	guards.set(guard, {
 		execution: snapshot,
 		pin: JSON.stringify(snapshot),
-		predicate: compactAdmissionPredicate(sql`1=1`),
+		predicate: sql`(SELECT 1=1)`,
 	});
 	return { execution, guard };
 }
@@ -330,15 +341,10 @@ export function providerExecutionGuardPredicate(
 }
 export function providerExecutionRetryPredicate(
 	guard: ProviderExecutionAdmissionGuard,
-	db: object,
 ): SQL {
 	const { execution: e, predicate } = guardFacts(guard);
-	const postgres = coreStore(db) === "postgres";
-	// SQLite's `IS` takes any operand; Postgres needs IS NOT DISTINCT FROM.
 	const same = (column: string, value: string | null | undefined) =>
-		postgres
-			? sql`${sql.identifier(column)} IS NOT DISTINCT FROM ${value ?? null}::text`
-			: sql`${sql.identifier(column)} IS ${value ?? null}`;
+		sql`${sql.identifier(column)} IS NOT DISTINCT FROM ${value ?? null}::text`;
 	const identity = balancedConjunction([
 		sql`organization_id=${e.organizationId}`,
 		sql`idempotency_key=${e.idempotencyKey}`,
@@ -356,15 +362,11 @@ export function providerExecutionRetryPredicate(
 			: sql`origin_hash=${e.originHash}`,
 		e.origin == null
 			? sql`origin IS NULL`
-			: postgres
-				? sql`origin=${JSON.stringify(e.origin)}::text::jsonb`
-				: sql`json(origin)=json(${JSON.stringify(e.origin)})`,
+			: sql`origin=${JSON.stringify(e.origin)}::text::jsonb`,
 		same("policy_hash", e.policyHash),
 		e.policy == null
 			? sql`policy IS NULL`
-			: postgres
-				? sql`policy=${JSON.stringify(e.policy)}::text::jsonb`
-				: sql`policy IS ${JSON.stringify(e.policy)}`,
+			: sql`policy=${JSON.stringify(e.policy)}::text::jsonb`,
 		sql`authorized_at=${e.authorizedAt}`,
 		sql`send_before=${e.sendBefore}`,
 		sql`provider=${e.provider}`,
@@ -379,8 +381,8 @@ export function providerExecutionRetryPredicate(
 		sql`deployment_scope=${e.deploymentScope}`,
 	]);
 	// Materialize the original eligibility independently of the correlated receipt
-	// identity. Balanced terms keep both direct and reservation retries within D1's
-	// expression-depth limit without changing the owning admission predicate.
+	// identity. Balanced terms keep the expression shallow without changing the
+	// owning admission predicate.
 	return sql`(WITH __provider_eligibility(eligible) AS MATERIALIZED ${predicate}
  SELECT ${identity} AND eligible FROM __provider_eligibility)`;
 }
@@ -392,36 +394,4 @@ function balancedConjunction(conditions: readonly [SQL, ...SQL[]]): SQL {
 		return sql`(${combine(start, midpoint)} AND ${combine(midpoint, end)})`;
 	};
 	return combine(0, conditions.length);
-}
-
-/** Bind the captured SQL policy once; the D1 100-parameter limit also covers its outer batch statements. */
-export function compactAdmissionPredicate(predicate: SQL): SQL {
-	const values: unknown[] = [];
-	const visit = (statement: SQL): SQL =>
-		new SQL(
-			statement.queryChunks.map((chunk) => {
-				if (chunk instanceof SQL) return visit(chunk);
-				if (
-					chunk instanceof Param ||
-					chunk === null ||
-					["string", "number", "boolean"].includes(typeof chunk)
-				) {
-					const index = values.length;
-					if (chunk instanceof Param) {
-						const value =
-							chunk.value === null
-								? null
-								: chunk.encoder.mapToDriverValue(chunk.value);
-						values.push(chunk.codec ? chunk.codec(value) : value);
-					} else values.push(chunk);
-					// sql.raw keeps the JSON path a literal; binding it would spend the params this compacts.
-					return sql`json_extract(__provider_policy.value, ${sql.raw(`'$[${index}]'`)})`;
-				}
-				return chunk;
-			}),
-		);
-	const captured = visit(predicate);
-	// Without bound values the subquery reads nothing, which also keeps it valid on Postgres.
-	if (!values.length) return sql`(SELECT ${captured})`;
-	return sql`(SELECT ${captured} FROM json_each(${JSON.stringify([values])}) AS __provider_policy)`;
 }

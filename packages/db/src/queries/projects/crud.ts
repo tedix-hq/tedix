@@ -1,4 +1,3 @@
-import { pgTextArray } from "../../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
 import { projects, workItems } from "../../schema-pg/core";
@@ -10,6 +9,7 @@ import {
 } from "../../schema/projects";
 import { buildProjectMetadataUpdate } from "./metadata";
 import { ProjectPurposeError, validateProjectPurposeChange } from "./purpose";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 export interface CreateProjectParams {
 	id: string;

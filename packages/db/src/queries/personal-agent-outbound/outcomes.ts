@@ -1,19 +1,16 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { PersonalAgentOutcome } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { userConfigs } from "../../schema/user-configs";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import { workItemComments as d1WorkItemComments } from "../../schema/work-items";
+import { activeEnrollment, jsonRead, jsonText } from "./predicates";
+import { jsonParameter } from "../../core-store/pg-sql";
 import {
-	activeEnrollment,
-	jsonRead,
-	jsonText,
-	outboundAlias,
-} from "./predicates";
+	userConfigs,
+	workEvents,
+	workItemComments,
+} from "../../schema-pg/core";
 
 /** Outcome and its always-on Work comment commit together. Deterministic ids fence races. */
 export async function recordPersonalAgentOutcome(
@@ -21,10 +18,8 @@ export async function recordPersonalAgentOutcome(
 	orgId: string,
 	outcome: PersonalAgentOutcome,
 ) {
-	const cfg = outboundAlias(db, userConfigs, "cfg");
-	const workEvents = coreTable(db, d1WorkEvents);
+	const cfg = alias(userConfigs, "cfg");
 	noteWorkItemChange(orgId, outcome.workItemId);
-	const workItemComments = coreTable(db, d1WorkItemComments);
 	await db.batch([
 		db
 			.insert(workEvents)
@@ -41,13 +36,12 @@ export async function recordPersonalAgentOutcome(
 						actorId: sql<string>`'personal-agent-outbound'`.as("actor_id"),
 						payload: sql<
 							Record<string, JsonValue>
-						>`${jsonParameter(db, outcome)}`.as("payload"),
+						>`${jsonParameter(outcome)}`.as("payload"),
 						occurredAt: sql<string>`${outcome.recordedAt}`.as("occurred_at"),
 					})
 					.from(cfg)
 					.where(
 						activeEnrollment(
-							db,
 							outcome.decidedBy,
 							`${orgId}:${outcome.sourceAgentId}`,
 						),
@@ -64,12 +58,12 @@ export async function recordPersonalAgentOutcome(
 						workItemId: workEvents.workItemId,
 						authorType: sql<"system">`'system'`.as("author_type"),
 						authorId: sql<string>`'personal-agent-outbound'`.as("author_id"),
-						body: jsonText(db, workEvents.payload).as("body"),
-						metadata: sql<Record<string, JsonValue>>`${
-							coreStore(db) === "postgres"
-								? sql`jsonb_build_object('personalAgentOutcome', ${workEvents.payload})`
-								: sql`json_object('personalAgentOutcome',json(${workEvents.payload}))`
-						}`.as("metadata"),
+						body: jsonText(workEvents.payload).as("body"),
+						metadata: sql<
+							Record<string, JsonValue>
+						>`jsonb_build_object('personalAgentOutcome', ${workEvents.payload})`.as(
+							"metadata",
+						),
 						createdAt: workEvents.occurredAt,
 					})
 					.from(workEvents)
@@ -93,11 +87,10 @@ export function listPersonalAgentOutcomes(
 		newestFirst?: boolean;
 	},
 ) {
-	const workEvents = coreTable(db, d1WorkEvents);
-	const d = outboundAlias(db, d1WorkEvents, "delivery");
-	const a = outboundAlias(db, d1WorkEvents, "acknowledgement");
+	const d = alias(workEvents, "delivery");
+	const a = alias(workEvents, "acknowledgement");
 	const delivery = db
-		.select({ status: jsonRead(db, d.payload, ["status"]).as("status") })
+		.select({ status: jsonRead(d.payload, ["status"]).as("status") })
 		.from(d)
 		.where(
 			and(
@@ -132,8 +125,8 @@ export function listPersonalAgentOutcomes(
 			and(
 				eq(workEvents.orgId, p.orgId),
 				eq(workEvents.eventType, "personal_agent.outcome_recorded"),
-				sql`${jsonRead(db, workEvents.payload, ["sourceAgentId"])}=${p.enrollmentId}`,
-				sql`${jsonRead(db, workEvents.payload, ["decidedBy"])}=${p.userId}`,
+				sql`${jsonRead(workEvents.payload, ["sourceAgentId"])}=${p.enrollmentId}`,
+				sql`${jsonRead(workEvents.payload, ["decidedBy"])}=${p.userId}`,
 				p.workItemId ? eq(workEvents.workItemId, p.workItemId) : undefined,
 				gt(workEvents.sequence, p.after ?? 0),
 			),
@@ -154,8 +147,7 @@ export async function acknowledgePersonalAgentOutcome(
 		reminderId?: string;
 	},
 ) {
-	const workEvents = coreTable(db, d1WorkEvents);
-	const cfg = outboundAlias(db, userConfigs, "cfg");
+	const cfg = alias(userConfigs, "cfg");
 	const rows = await db
 		.select({ workItemId: workEvents.workItemId })
 		.from(workEvents)
@@ -164,8 +156,8 @@ export async function acknowledgePersonalAgentOutcome(
 				eq(workEvents.orgId, p.orgId),
 				eq(workEvents.id, p.outcomeId),
 				eq(workEvents.eventType, "personal_agent.outcome_recorded"),
-				sql`${jsonRead(db, workEvents.payload, ["sourceAgentId"])}=${p.enrollmentId}`,
-				sql`${jsonRead(db, workEvents.payload, ["decidedBy"])}=${p.userId}`,
+				sql`${jsonRead(workEvents.payload, ["sourceAgentId"])}=${p.enrollmentId}`,
+				sql`${jsonRead(workEvents.payload, ["decidedBy"])}=${p.userId}`,
 			),
 		)
 		.limit(1);
@@ -188,7 +180,7 @@ export async function acknowledgePersonalAgentOutcome(
 					),
 					payload: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(db, { outcomeId: p.outcomeId, sourceAgentId: p.enrollmentId, reminderId: p.reminderId ?? null, evidenceSource: "agent_report" })}`.as(
+					>`${jsonParameter({ outcomeId: p.outcomeId, sourceAgentId: p.enrollmentId, reminderId: p.reminderId ?? null, evidenceSource: "agent_report" })}`.as(
 						"payload",
 					),
 					occurredAt: sql<string>`${new Date().toISOString()}`.as(
@@ -196,7 +188,7 @@ export async function acknowledgePersonalAgentOutcome(
 					),
 				})
 				.from(cfg)
-				.where(activeEnrollment(db, p.userId, `${p.orgId}:${p.enrollmentId}`)),
+				.where(activeEnrollment(p.userId, `${p.orgId}:${p.enrollmentId}`)),
 		)
 		.onConflictDoNothing({ target: workEvents.id });
 	return true;

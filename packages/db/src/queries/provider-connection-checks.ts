@@ -1,8 +1,8 @@
 import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { and, eq, sql } from "drizzle-orm";
-import { coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { organizations } from "../schema/organizations";
+import { jsonRead, jsonWrite } from "../core-store/pg-sql";
+import { organizations } from "../schema-pg/core";
 
 type ProviderCheck = {
 	providerId: string;
@@ -75,7 +75,6 @@ export async function listDueProviderConnectionChecks(
 	dueAt: string,
 	limit: number,
 ) {
-	if (coreStore(db) !== "postgres") return [];
 	return db.all<DueProvider>(sql`
 		${currentProviders()}
 		SELECT "organizationId", "providerId", provider, "secretId", "secretUpdatedAt", "secretVersion", target
@@ -92,7 +91,6 @@ export async function listProviderConnectionChecks(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	if (coreStore(db) !== "postgres") return [];
 	return db.all<ProviderCheck>(sql`
 		${currentProviders(organizationId)}
 		SELECT "providerId", check_result ->> 'checkedAt' AS "checkedAt",
@@ -108,15 +106,15 @@ export async function deferProviderConnectionCheck(
 	deferredAt: string,
 ) {
 	const path = [deferralsKey, providerId];
-	const previous = jsonRead(db, organizations.metadata, path);
-	const checked = jsonRead(db, organizations.metadata, [
+	const previous = jsonRead(organizations.metadata, path);
+	const checked = jsonRead(organizations.metadata, [
 		checksKey,
 		providerId,
 		"checkedAt",
 	]);
 	await db
 		.update(organizations)
-		.set({ metadata: jsonWrite(db, organizations.metadata, path, deferredAt) })
+		.set({ metadata: jsonWrite(organizations.metadata, path, deferredAt) })
 		.where(
 			and(
 				eq(organizations.id, organizationId),
@@ -132,13 +130,13 @@ export async function saveProviderConnectionCheck(
 	{ checkedAt, ok }: Omit<ProviderCheck, "providerId">,
 ) {
 	const path = [checksKey, providerId];
-	const previous = jsonRead(db, organizations.metadata, [...path, "checkedAt"]);
+	const previous = jsonRead(organizations.metadata, [...path, "checkedAt"]);
 	// A delayed tick cannot overwrite newer evidence. Readers only see results
 	// for the credential and endpoint currently configured on the organization.
 	await db
 		.update(organizations)
 		.set({
-			metadata: jsonWrite(db, organizations.metadata, path, {
+			metadata: jsonWrite(organizations.metadata, path, {
 				target,
 				checkedAt,
 				ok,

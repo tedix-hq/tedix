@@ -5,11 +5,9 @@
  * live in the sibling report modules.
  */
 
-import type { CoreStore } from "../core-store/dialect";
-
 export interface RetentionBacklogReportRow {
 	table: string;
-	store: CoreStore;
+	store: "d1" | "postgres";
 	/** "active" when a retention policy row runs on the table. */
 	policy: "active" | "none";
 	keepDays: number;

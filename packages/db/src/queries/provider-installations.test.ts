@@ -1,14 +1,6 @@
-import { createDbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import {
-	type NewProviderInstallation,
-	providerInstallations,
-} from "../schema/provider-installations";
-import { schemaDdl } from "../test/schema-ddl";
+import type { NewProviderInstallation } from "../schema/provider-installations";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createD1Facade } from "../test/d1-facade";
 import {
 	getProviderInstallation,
 	createProviderInstallationIfAbsent,
@@ -23,6 +15,7 @@ import {
 	setProviderInstallationPaused,
 } from "./provider-installations";
 import { listTediDependents } from "./tedi-dependents";
+import { providerInstallations } from "../schema-pg/core";
 
 async function fixture(existing?: NewProviderInstallation) {
 	const { db, close, engine } = await createMigratedPostgres();
@@ -75,7 +68,7 @@ describe("provider installations", () => {
 		const ids = Array.from({ length: 201 }, (_, index) => {
 			return `installation-${String(index).padStart(3, "0")}`;
 		});
-		await db.insert(coreTable(db, providerInstallations)).values([
+		await db.insert(providerInstallations).values([
 			...ids.map((id, index) =>
 				installation({
 					id,
@@ -109,28 +102,6 @@ describe("provider installations", () => {
 			reconciledIds.push(row.installationId);
 		}
 		expect(reconciledIds).toEqual(ids);
-	});
-
-	it("uses the organization and update index for the D1 listing", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(providerInstallations));
-		const listPlans: string[][] = [];
-		const listDb = createDbClient(
-			createD1Facade(sqlite, {
-				onPrepare(query) {
-					const plan = sqlite
-						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all("acme-org", 200);
-					listPlans.push(plan.map((row) => String(row.detail)));
-				},
-			}),
-		);
-		await listProviderPortableWebMcpConfigurations(listDb, "acme-org");
-		const indexSeek = expect.stringContaining(
-			"SEARCH provider_installations USING INDEX idx_provider_installation_org_updated_id (provider_organization_id=?)",
-		);
-		expect(listPlans).toEqual([[indexSeek]]);
 	});
 
 	it("lists an installation as a dependency in the primary tedi's customer organization", async () => {

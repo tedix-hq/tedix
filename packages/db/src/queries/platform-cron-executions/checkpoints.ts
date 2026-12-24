@@ -1,34 +1,31 @@
 import { eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { booleanValue } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { platformCronCheckpoints as d1Checkpoints } from "../../schema/platform-cron-executions";
 import { jsonRows, rowField } from "./json-rows";
 import { type CheckpointAdvance, cronWrites } from "./write-context";
+import { booleanValue } from "../../core-store/pg-sql";
+import { platformCronCheckpoints } from "../../schema-pg/core";
 
 export function buildPlatformCronCheckpointStatement(
 	db: DbQueryClient,
 	advances: CheckpointAdvance[],
 ) {
 	// JSON rows keep the parameter count independent of chunk length.
-	const platformCronCheckpoints = coreTable(db, d1Checkpoints);
+
 	const incoming = (field: string) =>
-		sql`(SELECT ${rowField(db, field)} FROM ${jsonRows(db, advances)} WHERE ${rowField(db, "scheduleId")} = excluded.schedule_id LIMIT 1)`;
+		sql`(SELECT ${rowField(field)} FROM ${jsonRows(advances)} WHERE ${rowField("scheduleId")} = excluded.schedule_id LIMIT 1)`;
 	return db
 		.insert(platformCronCheckpoints)
 		.select(
 			db
 				.select({
-					scheduleId: sql<string>`${rowField(db, "scheduleId")}`.as(
-						"schedule_id",
-					),
-					through: sql<string>`${rowField(db, "through")}`.as("through"),
+					scheduleId: sql<string>`${rowField("scheduleId")}`.as("schedule_id"),
+					through: sql<string>`${rowField("through")}`.as("through"),
 					cursor: sql<
-						typeof d1Checkpoints.$inferSelect.cursor
-					>`${rowField(db, "cursor", "json")}`.as("cursor"),
+						typeof platformCronCheckpoints.$inferSelect.cursor
+					>`${rowField("cursor", "json")}`.as("cursor"),
 				})
-				.from(jsonRows(db, advances))
-				.where(booleanValue(db, true)),
+				.from(jsonRows(advances))
+				.where(booleanValue(true)),
 		)
 		.onConflictDoUpdate({
 			target: platformCronCheckpoints.scheduleId,
@@ -40,7 +37,7 @@ export function buildPlatformCronCheckpointStatement(
 			WHEN 'newer' THEN ${platformCronCheckpoints.through} < excluded.through
 			WHEN 'numeric' THEN CAST(${platformCronCheckpoints.through} AS BIGINT) < CAST(excluded.through AS BIGINT)
 			WHEN 'cas' THEN ${platformCronCheckpoints.through} = ${incoming("previous")}
-			ELSE ${booleanValue(db, false)} END`,
+			ELSE ${booleanValue(false)} END`,
 		});
 }
 
@@ -80,7 +77,6 @@ export async function getPlatformCronCheckpoint(
 	db: DbQueryClient,
 	scheduleId: string,
 ): Promise<string | null> {
-	const platformCronCheckpoints = coreTable(db, d1Checkpoints);
 	const [row] = await db
 		.select({ through: platformCronCheckpoints.through })
 		.from(platformCronCheckpoints)
@@ -94,7 +90,6 @@ export async function putPlatformCronCheckpoint(
 	scheduleId: string,
 	through: string,
 ): Promise<void> {
-	const platformCronCheckpoints = coreTable(db, d1Checkpoints);
 	await db
 		.insert(platformCronCheckpoints)
 		.values({ scheduleId, through })

@@ -549,58 +549,66 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await visible("person")).toContain("private");
 		});
 
-		it("reuses only exact review identities and fences provisional transitions and expiry", async () => {
-			await createProvisionalOutcome(db, {
-				id: "draft",
-				orgId: "org",
-				tediId: "tedi",
-				kind: "draft",
-				title: "Draft",
-				payload: { count: 1 },
-				createdAt: old,
-			});
-			expect(await listProvisionalOutcomes(db, { orgId: "other" })).toEqual([]);
-			const ensure = async (provisionalOutcomeHash = "hash") =>
-				(
-					await ensureProvisionalPromotionApprovalRequest(db, {
-						id: "promotion",
-						provisionalOutcomeId: "draft",
-						provisionalOutcomeHash,
-						orgId: "org",
-						tediId: "tedi",
-						description: "Promote",
-						createdAt: old,
-						expiresAt: future,
-						workflowId: "workflow",
-					})
-				).created;
-			expect(await ensure()).toBe(true);
-			expect(await ensure()).toBe(false);
-			await expect(ensure("other")).rejects.toThrow();
-			const transition = {
-				id: "draft",
-				orgId: "org",
-				actorId: "person",
-				at: now,
-				approvalRequestId: "promotion",
-			};
-			expect(
-				await promoteProvisionalOutcome(db, { ...transition, orgId: "other" }),
-			).toBeUndefined();
-			expect(await promoteProvisionalOutcome(db, transition)).toMatchObject({
-				payload: { count: 1 },
-				state: "promoted",
-			});
-			const withdrawn = { ...transition, reason: "Withdrawn" };
-			expect(await rollbackProvisionalOutcome(db, withdrawn)).toMatchObject({
-				state: "rolled_back",
-			});
-			await insert(request("expired", { expiresAt: old }));
-			const expire = (organizationId: string) =>
-				expireStaleApprovals(db, { organizationId, dueIds: ["expired"] });
-			expect(await expire("other")).toBe(0);
-			expect(await expire("org")).toBe(1);
-		});
+		it.skipIf(store === "d1")(
+			"reuses only exact review identities and fences provisional transitions and expiry",
+			async () => {
+				await createProvisionalOutcome(db, {
+					id: "draft",
+					orgId: "org",
+					tediId: "tedi",
+					kind: "draft",
+					title: "Draft",
+					payload: { count: 1 },
+					createdAt: old,
+				});
+				expect(await listProvisionalOutcomes(db, { orgId: "other" })).toEqual(
+					[],
+				);
+				const ensure = async (provisionalOutcomeHash = "hash") =>
+					(
+						await ensureProvisionalPromotionApprovalRequest(db, {
+							id: "promotion",
+							provisionalOutcomeId: "draft",
+							provisionalOutcomeHash,
+							orgId: "org",
+							tediId: "tedi",
+							description: "Promote",
+							createdAt: old,
+							expiresAt: future,
+							workflowId: "workflow",
+						})
+					).created;
+				expect(await ensure()).toBe(true);
+				expect(await ensure()).toBe(false);
+				await expect(ensure("other")).rejects.toThrow();
+				const transition = {
+					id: "draft",
+					orgId: "org",
+					actorId: "person",
+					at: now,
+					approvalRequestId: "promotion",
+				};
+				expect(
+					await promoteProvisionalOutcome(db, {
+						...transition,
+						orgId: "other",
+					}),
+				).toBeUndefined();
+				expect(await promoteProvisionalOutcome(db, transition)).toMatchObject({
+					payload: { count: 1 },
+					state: "promoted",
+				});
+				const withdrawn = { ...transition, reason: "Withdrawn" };
+				expect(await rollbackProvisionalOutcome(db, withdrawn)).toMatchObject({
+					state: "rolled_back",
+				});
+				await insert(request("expired", { expiresAt: old }));
+				const expire = (organizationId: string) =>
+					expireStaleApprovals(db, { organizationId, dueIds: ["expired"] });
+				expect(await expire("other")).toBe(0);
+				expect(await expire("org")).toBe(1);
+			},
+		);
 
 		it.skipIf(store === "d1")(
 			"re-batches exact catalog snapshots and activates held JSON definitions only when hashes match",

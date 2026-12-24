@@ -1,4 +1,3 @@
-import { coreTable } from "../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordApprovalCardCreation } from "@tedix/db/queries/approval-internals";
 import { and, desc, eq } from "drizzle-orm";
@@ -7,11 +6,13 @@ import { selectedStoredColumns } from "./work-items/factory-state";
 import {
 	type TediApprovalRequest,
 	type TediProvisionalOutcome,
-	tediApprovalRequests as d1TediApprovalRequests,
 	approvalRequestStoredColumns,
-	tediProvisionalOutcomes as d1TediProvisionalOutcomes,
 } from "../schema/approvals";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import {
+	tediApprovalRequests,
+	tediProvisionalOutcomes,
+} from "../schema-pg/core";
 
 export interface CreateProvisionalOutcomeParams {
 	id: string;
@@ -48,7 +49,6 @@ export async function listProvisionalOutcomes(
 	db: DbClient,
 	input: { orgId: string; tediId?: string; limit?: number },
 ): Promise<TediProvisionalOutcome[]> {
-	const tediProvisionalOutcomes = coreTable(db, d1TediProvisionalOutcomes);
 	const conditions = [eq(tediProvisionalOutcomes.orgId, input.orgId)];
 	if (input.tediId) {
 		conditions.push(eq(tediProvisionalOutcomes.tediId, input.tediId));
@@ -65,7 +65,6 @@ export async function getProvisionalOutcomeById(
 	db: DbClient,
 	id: string,
 ): Promise<TediProvisionalOutcome | undefined> {
-	const tediProvisionalOutcomes = coreTable(db, d1TediProvisionalOutcomes);
 	const rows = await db
 		.select()
 		.from(tediProvisionalOutcomes)
@@ -82,7 +81,6 @@ export async function ensureProvisionalPromotionApprovalRequest(
 	db: DbClient,
 	data: EnsureProvisionalPromotionApprovalParams,
 ): Promise<{ request: TediApprovalRequest; created: boolean }> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const payload = {
 		kind: "provisional_outcome_promotion_v2",
 		provisionalOutcomeId: data.provisionalOutcomeId,
@@ -104,10 +102,7 @@ export async function ensureProvisionalPromotionApprovalRequest(
 		})
 		.onConflictDoNothing({ target: tediApprovalRequests.id })
 		.returning(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		);
 	if (rows[0]) {
 		await recordApprovalCardCreation(db, rows[0]);
@@ -135,7 +130,6 @@ export async function createProvisionalOutcome(
 	db: DbClient,
 	data: CreateProvisionalOutcomeParams,
 ): Promise<TediProvisionalOutcome> {
-	const tediProvisionalOutcomes = coreTable(db, d1TediProvisionalOutcomes);
 	const rows = await db
 		.insert(tediProvisionalOutcomes)
 		.values({
@@ -154,7 +148,6 @@ export async function promoteProvisionalOutcome(
 	db: DbClient,
 	params: TransitionProvisionalOutcomeParams & { approvalRequestId: string },
 ): Promise<TediProvisionalOutcome | undefined> {
-	const tediProvisionalOutcomes = coreTable(db, d1TediProvisionalOutcomes);
 	const rows = await db
 		.update(tediProvisionalOutcomes)
 		.set({
@@ -178,7 +171,6 @@ export async function rollbackProvisionalOutcome(
 	db: DbClient,
 	params: TransitionProvisionalOutcomeParams & { reason: string },
 ): Promise<TediProvisionalOutcome | undefined> {
-	const tediProvisionalOutcomes = coreTable(db, d1TediProvisionalOutcomes);
 	const rows = await db
 		.update(tediProvisionalOutcomes)
 		.set({

@@ -11,16 +11,16 @@ import {
 	inArray,
 	desc,
 } from "drizzle-orm";
-import { jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { chunkForBoundParams } from "../utils/batch";
 import type { ConnectionOwner } from "./connection-instances";
+import { jsonRead } from "../core-store/pg-sql";
 import {
-	providerEventSubscriptions as subscriptions,
+	apps,
 	providerEventChannels as channels,
 	providerEventDeliveries as deliveries,
-} from "../schema/provider-events";
-import { apps } from "../schema/apps";
+	providerEventSubscriptions as subscriptions,
+} from "../schema-pg/core";
 /** Revoke every subscription for the exact disconnected account, across personal workspaces. */
 export async function disableProviderEventSubscriptionsByConnection(
 	db: DbQueryClient,
@@ -395,7 +395,7 @@ export async function hasEarlierPendingProviderEventDelivery(
 						// Queue updates first when a poll records both in the same millisecond.
 						or(
 							lt(deliveries.id, terminal.id),
-							sql`coalesce(${jsonRead(db, deliveries.payload, ["followFinished"], "boolean")}, false) = false`,
+							sql`coalesce(${jsonRead(deliveries.payload, ["followFinished"], "boolean")}, false) = false`,
 						),
 					),
 				),

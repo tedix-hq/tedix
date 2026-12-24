@@ -14,9 +14,6 @@ import {
 	siteReconciliationFindings,
 } from "../schema/site-reconciliation";
 import { tediCallCosts } from "../schema/tedi-usage";
-import { getProviderExecutionsByIds } from "./provider-executions";
-import { getProviderCostEvidenceRelationships } from "./billing/provider-cost-evidence";
-import { getLatestSiteReconciliation } from "./site-reconciliation";
 import { auditEvents } from "../schema/audit-events";
 import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { d1RetentionPolicies } from "../schema/d1-retention";
@@ -891,28 +888,6 @@ describe("billing and site history retention", () => {
 					await deleteD1RetentionRows(main.db, spec, selected.rows, cutoff),
 				).toBe(selected.rows.length);
 			}
-			expect(
-				(await getProviderExecutionsByIds(main.db, ["old", "pinned", "old"]))
-					.map((row) => row.id)
-					.sort(),
-			).toEqual(["old", "pinned"]);
-			const source = {
-				executionId: "old",
-				gatewayLogId: "old",
-				billingReservationId: null,
-			} as typeof tediCallCosts.$inferSelect;
-			expect(
-				await getProviderCostEvidenceRelationships(main.db, source),
-			).toMatchObject({
-				executionSnapshot: { id: "old" },
-				quarantineSnapshot: { id: "old" },
-			});
-			expect(await getLatestSiteReconciliation(main.db, "org")).toMatchObject({
-				run: { id: "recent" },
-			});
-			expect(await getLatestSiteReconciliation(main.db, "other")).toMatchObject(
-				{ run: { id: "sole" } },
-			);
 			expect(getD1RetentionTableSpec("billing_usage_reservations")).toBeNull();
 		} finally {
 			main.sqlite.close();

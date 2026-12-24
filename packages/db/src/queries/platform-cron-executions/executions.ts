@@ -1,15 +1,7 @@
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonParameter,
-} from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
-import { platformCronExecutions as d1Executions } from "../../schema/platform-cron-executions";
 import { jsonRows, rowField } from "./json-rows";
 import type {
 	PlatformCronExecutionFinish,
@@ -17,6 +9,8 @@ import type {
 	PlatformCronExecutionSummary,
 } from "./types";
 import { cronWrites } from "./write-context";
+import { booleanValue, jsonParameter } from "../../core-store/pg-sql";
+import { platformCronExecutions } from "../../schema-pg/core";
 
 // Leave a generous margin for slow cron jobs before treating a lost finish as abandoned.
 const PLATFORM_CRON_RUNNING_ABANDONED_HOURS = 6;
@@ -25,39 +19,32 @@ export function buildPlatformCronExecutionFinishStatement(
 	db: DbQueryClient,
 	receipts: PlatformCronExecutionFinish[],
 ) {
-	const platformCronExecutions = coreTable(db, d1Executions);
 	return db
 		.insert(platformCronExecutions)
 		.select(
 			db
 				.select({
-					id: sql<string>`${rowField(db, "id")}`.as("id"),
-					scheduleId: sql<string>`${rowField(db, "scheduleId")}`.as(
-						"schedule_id",
-					),
-					cron: sql<string>`${rowField(db, "cron")}`.as("cron"),
-					scheduledAt: sql<string>`${rowField(db, "scheduledAt")}`.as(
+					id: sql<string>`${rowField("id")}`.as("id"),
+					scheduleId: sql<string>`${rowField("scheduleId")}`.as("schedule_id"),
+					cron: sql<string>`${rowField("cron")}`.as("cron"),
+					scheduledAt: sql<string>`${rowField("scheduledAt")}`.as(
 						"scheduled_at",
 					),
-					startedAt: sql<string>`${rowField(db, "startedAt")}`.as("started_at"),
-					finishedAt: sql<string>`${rowField(db, "finishedAt")}`.as(
-						"finished_at",
-					),
-					status: sql<"success" | "failure">`${rowField(db, "status")}`.as(
+					startedAt: sql<string>`${rowField("startedAt")}`.as("started_at"),
+					finishedAt: sql<string>`${rowField("finishedAt")}`.as("finished_at"),
+					status: sql<"success" | "failure">`${rowField("status")}`.as(
 						"status",
 					),
-					durationMs: sql<number>`${rowField(db, "durationMs", "number")}`.as(
+					durationMs: sql<number>`${rowField("durationMs", "number")}`.as(
 						"duration_ms",
 					),
 					affectedRowCounts: sql<
 						Record<string, number>
-					>`${rowField(db, "affectedRowCounts", "json")}`.as(
-						"affected_row_counts",
-					),
-					error: sql<string | null>`${rowField(db, "error")}`.as("error"),
+					>`${rowField("affectedRowCounts", "json")}`.as("affected_row_counts"),
+					error: sql<string | null>`${rowField("error")}`.as("error"),
 				})
-				.from(jsonRows(db, receipts))
-				.where(booleanValue(db, true)),
+				.from(jsonRows(receipts))
+				.where(booleanValue(true)),
 		)
 		.onConflictDoUpdate({
 			target: [
@@ -81,22 +68,13 @@ export async function listPlatformCronExecutionSummaries(
 	scheduleIds: readonly string[],
 	now = new Date(),
 ): Promise<PlatformCronExecutionSummary[]> {
-	const platformCronExecutions = coreTable(db, d1Executions);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	const since = new Date(now.getTime() - 86_400_000).toISOString();
 	const requested = db
 		.$with("requested")
 		.as(
 			db
 				.selectDistinct({ scheduleId: sql<string>`value`.as("schedule_id") })
-				.from(
-					coreStore(db) === "postgres"
-						? sql`jsonb_array_elements_text(${jsonParameter(db, scheduleIds)})`
-						: jsonRows(db, scheduleIds),
-				),
+				.from(sql`jsonb_array_elements_text(${jsonParameter(scheduleIds)})`),
 		);
 	const r = alias(platformCronExecutions, "r");
 	// Drive the time range from the catalog so retained history is never scanned.
@@ -198,7 +176,6 @@ export async function recordPlatformCronExecutionStart(
 	db: DbClient,
 	stamp: PlatformCronExecutionStart,
 ): Promise<boolean> {
-	const platformCronExecutions = coreTable(db, d1Executions);
 	const result = await db
 		.insert(platformCronExecutions)
 		.values({ ...stamp, status: "running", affectedRowCounts: {} })
@@ -233,8 +210,6 @@ export async function recordPlatformCronExecutionFinish(
 			writes.receipts.push(stamp);
 		return;
 	}
-
-	const platformCronExecutions = coreTable(db, d1Executions);
 	await db
 		.insert(platformCronExecutions)
 		.values(stamp)
@@ -261,7 +236,6 @@ export async function terminalizeAbandonedPlatformCronExecutions(
 	batchSize = 5_000,
 	maxBatches = 10,
 ): Promise<number> {
-	const platformCronExecutions = coreTable(db, d1Executions);
 	const startedBefore = new Date(
 		Date.parse(now) - PLATFORM_CRON_RUNNING_ABANDONED_HOURS * 3_600_000,
 	).toISOString();

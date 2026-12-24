@@ -5,15 +5,16 @@ import type {
 } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
-import { booleanValue, jsonParameter, jsonRead } from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
-import { projects as schemaProjects } from "../schema/projects";
-import { userConfigs as schemaUserConfigs } from "../schema/user-configs";
-import { workEvents as schemaWorkEvents } from "../schema/work-events";
-import { workItems as schemaWorkItems } from "../schema/work-items";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
+import { booleanValue, jsonParameter, jsonRead } from "../core-store/pg-sql";
+import {
+	projects,
+	userConfigs,
+	workEvents,
+	workItems,
+} from "../schema-pg/core";
 
 export const PERSONAL_AGENT_NAMESPACE = "personal-agent-inbound.v1";
 export function personalAgentConfigKey(orgId: string, id: string) {
@@ -33,10 +34,8 @@ export async function capturePersonalAgentFinding(
 ) {
 	const { enrollment: e, finding: f, contribution: c } = input;
 	const id = crypto.randomUUID();
-	const workItems = coreTable(db, schemaWorkItems);
-	const workEvents = coreTable(db, schemaWorkEvents);
-	const cfg = alias(coreTable(db, schemaUserConfigs), "cfg");
-	const p = alias(coreTable(db, schemaProjects), "p");
+	const cfg = alias(userConfigs, "cfg");
+	const p = alias(projects, "p");
 	await db.batch([
 		db
 			.insert(workItems)
@@ -67,12 +66,12 @@ export async function capturePersonalAgentFinding(
 						),
 						provenance: sql<
 							Record<string, JsonValue>
-						>`${jsonParameter(db, { personalAgentContribution: c })}`.as(
+						>`${jsonParameter({ personalAgentContribution: c })}`.as(
 							"provenance",
 						),
-						metadata: sql<
-							Record<string, JsonValue>
-						>`${jsonParameter(db, {})}`.as("metadata"),
+						metadata: sql<Record<string, JsonValue>>`${jsonParameter({})}`.as(
+							"metadata",
+						),
 						createdAt: sql<string>`${c.capturedAt}`.as("created_at"),
 					})
 					.from(cfg)
@@ -83,7 +82,7 @@ export async function capturePersonalAgentFinding(
 							eq(cfg.namespace, PERSONAL_AGENT_NAMESPACE),
 							eq(cfg.key, personalAgentConfigKey(e.orgId, e.id)),
 							eq(cfg.revision, input.revision),
-							sql`${jsonRead(db, cfg.value, ["active"], "boolean")} = ${booleanValue(db, true)}`,
+							sql`${jsonRead(cfg.value, ["active"], "boolean")} = ${booleanValue(true)}`,
 							eq(p.status, "active"),
 							isNotNull(p.objectiveId),
 						),
@@ -105,7 +104,7 @@ export async function capturePersonalAgentFinding(
 					actorId: sql<string>`${`personal-agent:${e.id}`}`.as("actor_id"),
 					payload: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(db, { summary: f.title, personalAgentContribution: c })}`.as(
+					>`${jsonParameter({ summary: f.title, personalAgentContribution: c })}`.as(
 						"payload",
 					),
 					occurredAt: sql<string>`${c.capturedAt}`.as("occurred_at"),

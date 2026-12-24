@@ -4,47 +4,52 @@ import type {
 	PersonalAgentOutcome,
 } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import { and, asc, eq, isNotNull, ne, notExists, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers } from "../../schema/organization-members";
-import { tediEmailAddresses } from "../../schema/tedi-email";
-import { userConfigs } from "../../schema/user-configs";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	activeEnrollment,
 	ENROLLMENT_NAMESPACE,
 	enrollmentActive,
 	jsonRead,
 	jsonText,
-	outboundAlias,
 } from "./predicates";
+import { jsonParameter } from "../../core-store/pg-sql";
+import {
+	organizationMembers,
+	tediEmailAddresses,
+	userConfigs,
+	workEvents,
+} from "../../schema-pg/core";
 
 export async function getPersonalAgentEmailDestination(
 	db: DbQueryClient,
 	e: PersonalAgentEnrollment,
 ) {
 	if (!e.delivery?.email) return null;
-	const m = coreTable(db, organizationMembers);
-	const a = coreTable(db, tediEmailAddresses);
 	const [row] = await db
-		.select({ to: m.email, from: a.address })
-		.from(m)
+		.select({ to: organizationMembers.email, from: tediEmailAddresses.address })
+		.from(organizationMembers)
 		.innerJoin(
-			a,
-			and(eq(a.organizationId, m.organizationId), eq(a.status, "active")),
+			tediEmailAddresses,
+			and(
+				eq(
+					tediEmailAddresses.organizationId,
+					organizationMembers.organizationId,
+				),
+				eq(tediEmailAddresses.status, "active"),
+			),
 		)
 		.where(
 			and(
-				eq(m.organizationId, e.orgId),
-				eq(m.id, e.delivery.email.memberId),
-				eq(m.kind, "external_agent"),
-				eq(m.status, "active"),
-				eq(m.representedUserId, e.representedUserId),
-				isNotNull(m.userId),
-				ne(m.userId, e.representedUserId),
-				eq(a.id, e.delivery.email.senderAddressId),
+				eq(organizationMembers.organizationId, e.orgId),
+				eq(organizationMembers.id, e.delivery.email.memberId),
+				eq(organizationMembers.kind, "external_agent"),
+				eq(organizationMembers.status, "active"),
+				eq(organizationMembers.representedUserId, e.representedUserId),
+				isNotNull(organizationMembers.userId),
+				ne(organizationMembers.userId, e.representedUserId),
+				eq(tediEmailAddresses.id, e.delivery.email.senderAddressId),
 			),
 		)
 		.limit(1);
@@ -57,8 +62,7 @@ export async function claimPersonalAgentEmail(
 	outcome: PersonalAgentOutcome,
 ) {
 	noteWorkItemChange(e.orgId, outcome.workItemId);
-	const workEvents = coreTable(db, d1WorkEvents);
-	const cfg = outboundAlias(db, userConfigs, "cfg");
+	const cfg = alias(userConfigs, "cfg");
 	const rows = await db
 		.insert(workEvents)
 		.select(
@@ -74,7 +78,7 @@ export async function claimPersonalAgentEmail(
 					actorId: sql<string>`'personal-agent-outbound'`.as("actor_id"),
 					payload: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(db, { outcomeId: outcome.id, status: "sending_or_unknown" })}`.as(
+					>`${jsonParameter({ outcomeId: outcome.id, status: "sending_or_unknown" })}`.as(
 						"payload",
 					),
 					occurredAt: sql<string>`${new Date().toISOString()}`.as(
@@ -84,9 +88,9 @@ export async function claimPersonalAgentEmail(
 				.from(cfg)
 				.where(
 					and(
-						activeEnrollment(db, e.representedUserId, `${e.orgId}:${e.id}`),
-						sql`${jsonRead(db, cfg.value, ["delivery", "email", "memberId"])}=${e.delivery?.email?.memberId ?? null}`,
-						sql`${jsonRead(db, cfg.value, ["delivery", "email", "senderAddressId"])}=${e.delivery?.email?.senderAddressId ?? null}`,
+						activeEnrollment(e.representedUserId, `${e.orgId}:${e.id}`),
+						sql`${jsonRead(cfg.value, ["delivery", "email", "memberId"])}=${e.delivery?.email?.memberId ?? null}`,
+						sql`${jsonRead(cfg.value, ["delivery", "email", "senderAddressId"])}=${e.delivery?.email?.senderAddressId ?? null}`,
 					),
 				),
 		)
@@ -104,7 +108,6 @@ export async function finishPersonalAgentEmail(
 		messageId?: string;
 	},
 ) {
-	const workEvents = coreTable(db, d1WorkEvents);
 	await db
 		.update(workEvents)
 		.set({
@@ -117,22 +120,22 @@ export async function finishPersonalAgentEmail(
 }
 
 export function listPendingPersonalAgentEmails(db: DbQueryClient, limit = 50) {
-	const o = outboundAlias(db, d1WorkEvents, "o");
-	const cfg = outboundAlias(db, userConfigs, "cfg");
-	const d = outboundAlias(db, d1WorkEvents, "d");
+	const o = alias(workEvents, "o");
+	const cfg = alias(userConfigs, "cfg");
+	const d = alias(workEvents, "d");
 	return db
 		.select({
 			orgId: sql<string>`${o.orgId}`.as("orgId"),
-			payload: jsonText(db, o.payload).as("payload"),
-			enrollment: jsonText(db, cfg.value).as("enrollment"),
+			payload: jsonText(o.payload).as("payload"),
+			enrollment: jsonText(cfg.value).as("enrollment"),
 		})
 		.from(o)
 		.innerJoin(
 			cfg,
 			and(
 				eq(cfg.namespace, ENROLLMENT_NAMESPACE),
-				sql`${cfg.userId}=${jsonRead(db, o.payload, ["decidedBy"])}`,
-				sql`${cfg.key}=${o.orgId} || ':' || ${jsonRead(db, o.payload, ["sourceAgentId"])}`,
+				sql`${cfg.userId}=${jsonRead(o.payload, ["decidedBy"])}`,
+				sql`${cfg.key}=${o.orgId} || ':' || ${jsonRead(o.payload, ["sourceAgentId"])}`,
 			),
 		)
 		.where(
@@ -140,8 +143,8 @@ export function listPendingPersonalAgentEmails(db: DbQueryClient, limit = 50) {
 				// Literal, not a bound value: only then can the planner use the
 				// partial idx_work_events_personal_outcome_sequence.
 				sql`${o.eventType} = 'personal_agent.outcome_recorded'`,
-				enrollmentActive(db, cfg.value),
-				sql`${jsonRead(db, cfg.value, ["delivery", "email"])} IS NOT NULL`,
+				enrollmentActive(cfg.value),
+				sql`${jsonRead(cfg.value, ["delivery", "email"])} IS NOT NULL`,
 				notExists(
 					db
 						.select({ one: sql`1` })
