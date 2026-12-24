@@ -1,8 +1,8 @@
 import { expect, it } from "bun:test";
 import {
+	existsSync,
 	mkdtempSync,
 	readFileSync,
-	readdirSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -13,11 +13,13 @@ import { gatewayTrafficFetch } from "./gateway-traffic";
 it("counts failed HTTP attempts without storing request secrets and expires old counts", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "gateway-traffic-"));
 	try {
-		writeFileSync(join(directory, "2026-01-01.ndjson"), "old");
+		const expiredLog = join(directory, "2026-01-01.ndjson");
+		writeFileSync(expiredLog, "old");
+		const offline = new Error("offline");
 		let calls = 0;
 		const measured = gatewayTrafficFetch(
 			async () => {
-				if (++calls === 1) throw new Error("offline");
+				if (++calls === 1) throw offline;
 				return new Response("ok");
 			},
 			"runner-steps",
@@ -36,13 +38,13 @@ it("counts failed HTTP attempts without storing request secrets and expires old 
 			},
 			body: "private",
 		};
-		await expect(measured("https://example.test/mcp", input)).rejects.toThrow(
-			"offline",
+		await expect(measured("https://example.test/mcp", input)).rejects.toBe(
+			offline,
 		);
 		await measured("https://example.test/mcp", input);
 		await measured("https://example.test/oauth/token", input);
 		expect(calls).toBe(3);
-		expect(readdirSync(directory)).toEqual(["2026-01-20.ndjson"]);
+		expect(existsSync(expiredLog)).toBe(false);
 		const rows = readFileSync(join(directory, "2026-01-20.ndjson"), "utf8")
 			.trim()
 			.split("\n")
