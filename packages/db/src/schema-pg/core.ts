@@ -132,6 +132,7 @@ import type {
 	WorkAdmissionDecision,
 } from "../schema/work-factory";
 import type { WorkExecutorType } from "../schema/work-item-enums";
+import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { AdapterConfig, AdapterType } from "../schema/adapters";
 import type { AppConfigVersionStatus } from "../schema/app-config-versions";
@@ -10778,7 +10779,9 @@ export const tediCallCosts = pgTable(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
 			),
 		),
-		embeddedAttribution: jsonb("embedded_attribution"),
+		embeddedAttribution: jsonb(
+			"embedded_attribution",
+		).$type<EmbeddedUsageAttribution>(),
 	},
 	(t) => [
 		index("idx_call_costs_org").on(t.orgId, t.snapshotAt),
@@ -13327,7 +13330,7 @@ export const workApprovalProposals = pgTable(
 		requesterId: text("requester_id").notNull(),
 		requesterSessionId: text("requester_session_id"),
 		requesterExternalSessionKey: text("requester_external_session_key"),
-		approverType: text("approver_type").notNull(),
+		approverType: text("approver_type").$type<"user" | "tedi">().notNull(),
 		approverId: text("approver_id").notNull(),
 		status: text("status").notNull().default("pending"),
 		rationale: text("rationale").notNull(),
@@ -14528,7 +14531,10 @@ export const workItems = pgTable(
 			.default(0),
 		acceptanceContract: jsonb("acceptance_contract"),
 		requiredCapabilities: jsonb("required_capabilities").notNull().default([]),
-		requiredAuthorities: jsonb("required_authorities").notNull().default([]),
+		requiredAuthorities: jsonb("required_authorities")
+			.$type<string[]>()
+			.notNull()
+			.default([]),
 		admissionSpecRevision: text("admission_spec_revision").notNull(),
 		resourceReadGrants: jsonb("resource_read_grants"),
 		legacyPriority: text("priority").notNull().default("medium"),

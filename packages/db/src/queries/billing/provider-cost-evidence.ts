@@ -1,27 +1,25 @@
 import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import { coreStore, pgTextArray } from "../../core-store/dialect";
+import type { tediCallCosts as archivedCallCosts } from "../../schema/tedi-usage";
+import { billingUsageQuarantines as logQuarantines } from "../../schema/billing-usage";
+import type { billingProviderCostEvidenceVersions as evidenceType } from "../../schema/billing-provider-costs";
+import {
+	billingProviderCostEvidenceVersions as evidence,
+	billingUsageQuarantines,
+	billingUsageReservations,
+	providerExecutionAttempts,
+	tediCallCosts,
+	workAdmissions,
+	workApprovalDecisions as decisions,
+	workApprovalProposals as proposals,
+	workAttempts as attemptsTable,
+	workItems as items,
+	workResourceRequirements as requirementsTable,
+	workResourceReservations as reservationsTable,
+} from "../../schema-pg/core";
 import { readLogStores, mergeLogStoreRows } from "../../utils/log-store";
 import { getProviderExecutionsByIds } from "../provider-executions";
-import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
-import {
-	billingUsageReservations,
-	billingUsageQuarantines,
-} from "../../schema/billing-usage";
-import { providerExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedi-usage";
-import {
-	workApprovalDecisions,
-	workApprovalProposals,
-} from "../../schema/work-approvals";
-import {
-	workAdmissions,
-	workResourceRequirements,
-	workResourceReservations,
-} from "../../schema/work-factory";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems, workItemStoredColumns } from "../../schema/work-items";
 import {
 	castTo,
 	type CoreTable,
@@ -30,23 +28,22 @@ import {
 } from "./snapshot-json-sql";
 import type { DbQueryClient } from "../../query-client";
 
-export type NewProviderCostEvidenceRow = typeof evidence.$inferInsert;
+export type NewProviderCostEvidenceRow = typeof evidenceType.$inferInsert;
 
 export async function getProviderCostEvidenceSource(
 	db: DbClient,
 	organizationId: string,
 	sourceCallId: string,
 ) {
-	const tediCallCostsTable = coreTable(db, tediCallCosts);
 	return (
 		(
 			await db
 				.select()
-				.from(tediCallCostsTable)
+				.from(tediCallCosts)
 				.where(
 					and(
-						eq(tediCallCostsTable.orgId, organizationId),
-						eq(tediCallCostsTable.id, sourceCallId),
+						eq(tediCallCosts.orgId, organizationId),
+						eq(tediCallCosts.id, sourceCallId),
 					),
 				)
 				.limit(1)
@@ -60,8 +57,6 @@ export async function getProviderCostEvidenceApproval(
 	proposalId: string,
 	decisionId: string,
 ) {
-	const proposals = coreTable(db, workApprovalProposals);
-	const decisions = coreTable(db, workApprovalDecisions);
 	const rows = await db
 		.select({
 			proposal: proposals,
@@ -86,14 +81,16 @@ export async function getProviderCostEvidenceAuthorityBundle(
 	workId: string,
 	attemptId: string | null,
 ) {
-	const items = coreTable(db, workItems);
-	const attemptsTable = coreTable(db, workAttempts);
-	const requirementsTable = coreTable(db, workResourceRequirements);
-	const admissionsTable = coreTable(db, workAdmissions);
-	const reservationsTable = coreTable(db, workResourceReservations);
 	const [work, attempts, requirements] = await Promise.all([
 		db
-			.select(workItemStoredColumns)
+			.select({
+				id: items.id,
+				orgId: items.orgId,
+				version: items.version,
+				disposition: items.disposition,
+				admissionSpecRevision: items.admissionSpecRevision,
+				requiredAuthorities: items.requiredAuthorities,
+			})
 			.from(items)
 			.where(and(eq(items.orgId, organizationId), eq(items.id, workId)))
 			.limit(1),
@@ -125,11 +122,11 @@ export async function getProviderCostEvidenceAuthorityBundle(
 		? await Promise.all([
 				db
 					.select()
-					.from(admissionsTable)
+					.from(workAdmissions)
 					.where(
 						and(
-							eq(admissionsTable.orgId, organizationId),
-							eq(admissionsTable.id, attempt.admissionId),
+							eq(workAdmissions.orgId, organizationId),
+							eq(workAdmissions.id, attempt.admissionId),
 						),
 					)
 					.limit(1),
@@ -157,16 +154,15 @@ export async function getProviderCostEvidenceByIdempotency(
 	organizationId: string,
 	idempotencyDigest: string,
 ) {
-	const versions = coreTable(db, evidence);
 	return (
 		(
 			await db
 				.select()
-				.from(versions)
+				.from(evidence)
 				.where(
 					and(
-						eq(versions.originalOrgId, organizationId),
-						eq(versions.idempotencyDigest, idempotencyDigest),
+						eq(evidence.originalOrgId, organizationId),
+						eq(evidence.idempotencyDigest, idempotencyDigest),
 					),
 				)
 				.limit(1)
@@ -178,17 +174,16 @@ export async function getProviderCostEvidenceCurrent(
 	organizationId: string,
 	sourceCallId: string,
 ) {
-	const versions = coreTable(db, evidence);
 	return (
 		(
 			await db
 				.select()
-				.from(versions)
+				.from(evidence)
 				.where(
 					and(
-						eq(versions.originalOrgId, organizationId),
-						eq(versions.sourceCallId, sourceCallId),
-						sql`NOT EXISTS (SELECT 1 FROM billing_provider_cost_evidence_versions child WHERE child.supersedes_evidence_version_id = ${versions.id})`,
+						eq(evidence.originalOrgId, organizationId),
+						eq(evidence.sourceCallId, sourceCallId),
+						sql`NOT EXISTS (SELECT 1 FROM billing_provider_cost_evidence_versions child WHERE child.supersedes_evidence_version_id = ${evidence.id})`,
 					),
 				)
 				.limit(1)
@@ -197,7 +192,10 @@ export async function getProviderCostEvidenceCurrent(
 }
 export async function getProviderCostEvidenceRelationships(
 	db: DbClient,
-	source: typeof tediCallCosts.$inferSelect,
+	source: Pick<
+		typeof archivedCallCosts.$inferSelect,
+		"executionId" | "billingReservationId" | "gatewayLogId"
+	>,
 ) {
 	const [execution, reservation, quarantine] = await Promise.all([
 		source.executionId
@@ -205,16 +203,18 @@ export async function getProviderCostEvidenceRelationships(
 			: [],
 		(() => {
 			if (!source.billingReservationId) return [];
-			const reservations = coreTable(db, billingUsageReservations);
 			return db
 				.select()
-				.from(reservations)
-				.where(eq(reservations.id, source.billingReservationId))
+				.from(billingUsageReservations)
+				.where(eq(billingUsageReservations.id, source.billingReservationId))
 				.limit(1);
 		})(),
 		(async () => {
 			const read = (store: DbQueryClient) => {
-				const quarantines = coreTable(store, billingUsageQuarantines);
+				const quarantines =
+					coreStore(store) === "postgres"
+						? billingUsageQuarantines
+						: logQuarantines;
 				return store
 					.select()
 					.from(quarantines)
@@ -262,22 +262,25 @@ export interface AppendProviderCostEvidenceParams {
 	externalSessionKey: string;
 	requestDeadlineAt: string;
 	/** Complete source and relationship rows read by this same database client. */
-	source: typeof tediCallCosts.$inferSelect;
+	source:
+		| typeof archivedCallCosts.$inferSelect
+		| typeof tediCallCosts.$inferSelect;
 	executionSnapshot: Record<string, unknown> | null;
 	reservationSnapshot: Record<string, unknown> | null;
 	quarantineSnapshot: Record<string, unknown> | null;
 }
 
-/** One statement per record. All predicates execute at INSERT time on the same D1. */
+/** One statement per record. Every fence is checked at INSERT time. */
 export function buildAppendProviderCostEvidenceStatement(
 	db: DbClient,
 	p: AppendProviderCostEvidenceParams,
 ) {
 	const columns = getColumns(evidence);
-	const sourceColumns = getColumns(tediCallCosts);
+	// Retained source snapshots can predate the Postgres sequence.
+	const { sequence: _sequence, ...sourceColumns } = getColumns(tediCallCosts);
 	if (Object.keys(sourceColumns).some((key) => !Object.hasOwn(p.source, key)))
 		throw new Error("Incomplete original source snapshot");
-	const payload = JSON.stringify({
+	const payload = {
 		row: p.row,
 		source: p.source,
 		execution: p.executionSnapshot,
@@ -291,38 +294,25 @@ export function buildAppendProviderCostEvidenceStatement(
 		clientRecordId: p.clientRecordId,
 		externalSessionKey: p.externalSessionKey,
 		requestDeadlineAt: p.requestDeadlineAt,
-	});
-	const postgres = coreStore(db) === "postgres";
-	const document = postgres ? sql`payload.value::jsonb` : sql`payload.value`;
-	// Paths are generated solely from static schema property names. One JSON bind
-	// avoids exceeding D1's 100-parameter limit while retaining every raw fence.
+	};
+	const document = sql`payload.value`;
+	// Paths are generated solely from static schema property names.
 	const j = (path: string) => {
 		if (!/^\$\.[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/.test(path))
 			throw new Error("Invalid internal snapshot path");
-		if (!postgres)
-			return sql`json_extract(payload.value, ${sql.raw(`'${path}'`)})`;
 		return sql`(${document} #>> ${pgTextArray(path.slice(2).split("."))}::text[])`;
 	};
-	/** `j(path)` cast to a physical type, for typed columns and INSERT values. */
-	const jCast = (path: string, type: string) =>
-		postgres ? castTo(j(path), type) : j(path);
+	const jCast = (path: string, type: string) => castTo(j(path), type);
 	const jColumn = (path: string, table: CoreTable, key: string) => {
-		if (!postgres) return j(path);
-		const type = pgCast(pgColumnType(db, table, key));
+		const type = pgCast(pgColumnType(table, key));
 		return type ? castTo(j(path), type) : j(path);
 	};
-	/** SQLite `IS` is NULL-safe equality; Postgres spells it IS NOT DISTINCT FROM. */
 	const nullSafeEq = (
 		left: ReturnType<typeof sql>,
 		right: ReturnType<typeof sql>,
-	) =>
-		postgres
-			? sql`${left} IS NOT DISTINCT FROM ${right}`
-			: sql`${left} IS ${right}`;
+	) => sql`${left} IS NOT DISTINCT FROM ${right}`;
 	const afterNow = (value: ReturnType<typeof sql>) =>
-		postgres
-			? sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN CASE WHEN ${value} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END END > now()`
-			: sql`julianday(${value}) > julianday('now')`;
+		sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN CASE WHEN ${value} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END END > now()`;
 	const relationship = (
 		table:
 			| typeof providerExecutionAttempts
@@ -357,8 +347,7 @@ export function buildAppendProviderCostEvidenceStatement(
 		),
 		sql` AND `,
 	);
-	// Raw: one JSON-bound CTE feeds a conditional INSERT ... SELECT whose fences use
-	// json_each and literal paths (D1's 100-parameter limit); Drizzle cannot build it.
+	// Drizzle cannot build this conditional INSERT ... SELECT with the payload CTE.
 	const names = sql.join(
 		Object.values(columns).map((c) => sql.identifier(c.name)),
 		sql`, `,
@@ -367,13 +356,9 @@ export function buildAppendProviderCostEvidenceStatement(
 		Object.keys(columns).map((key) => jColumn(`$.row.${key}`, evidence, key)),
 		sql`, `,
 	);
-	const requiredAuthority = postgres
-		? sql`jsonb_array_elements_text(work.required_authorities) AS required_authority(value)`
-		: sql`json_each(work.required_authorities) required_authority`;
-	const proposalMatch = postgres
-		? sql`proposal.proposal = ${jCast("$.rawProposal", "jsonb")}`
-		: sql`proposal.proposal = ${j("$.rawProposal")}`;
-	return db.run(sql`WITH payload(value) AS (SELECT ${payload})
+	const requiredAuthority = sql`jsonb_array_elements_text(work.required_authorities) AS required_authority(value)`;
+	const proposalMatch = sql`proposal.proposal = ${jCast("$.rawProposal", "jsonb")}`;
+	return db.run(sql`WITH payload(value) AS (SELECT ${sql.param(payload, evidence.originalSourceSnapshot)}::jsonb)
 	INSERT INTO billing_provider_cost_evidence_versions (${names}) SELECT ${values} FROM payload
 	WHERE ${j("$.row.createdByActorType")} = 'external_agent' AND ${afterNow(j("$.requestDeadlineAt"))} AND ${afterNow(j("$.row.financialManifestSnapshot.expiresAt"))} AND EXISTS (SELECT 1 FROM tedi_call_costs source WHERE ${sourceFence}
 	AND source.org_id = ${j("$.row.originalOrgId")} AND source.id = ${j("$.row.sourceCallId")}
@@ -429,7 +414,7 @@ export function buildAppendProviderCostEvidenceStatement(
 	AND NOT EXISTS (SELECT 1 FROM billing_provider_cost_evidence_versions child WHERE child.supersedes_evidence_version_id = parent.id)))`);
 }
 
-/** Execute only preconstructed, fully validated records through the D1 batch owner. */
+/** Execute only preconstructed, fully validated records in one atomic batch. */
 export function executeProviderCostEvidenceBatch(
 	db: DbClient,
 	statements: ReturnType<typeof buildAppendProviderCostEvidenceStatement>[],

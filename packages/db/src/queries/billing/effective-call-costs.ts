@@ -4,13 +4,13 @@ import {
 	ProviderCostEvidenceProjectionSchema,
 	type ProviderCostEvidenceProjection,
 } from "@tedix/api-contract/schemas/provider-cost-evidence";
-import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
-import { tediCallCosts } from "../../schema/tedi-usage";
+import { tediCallCosts as archiveCallCosts } from "../../schema/tedi-usage";
+import { tediCallCosts } from "../../schema-pg/core";
 import { snapshotValue } from "./snapshot-json-sql";
 
 export function normalizeEffectiveCallCost<
-	T extends typeof tediCallCosts.$inferSelect,
+	T extends typeof archiveCallCosts.$inferSelect,
 >(
 	row: T & { providerCostEvidence: string | null; sourceRetired: number },
 ): Omit<T, "providerCostEvidence" | "sourceRetired"> & {
@@ -33,14 +33,15 @@ export function normalizeEffectiveCallCost<
 
 /** One row per original call, including retained snapshots whose source was deleted. */
 export function effectiveCallCostsRelation(
-	archivedRows: readonly (typeof tediCallCosts.$inferSelect)[] | undefined,
+	archivedRows: readonly (typeof archiveCallCosts.$inferSelect)[] | undefined,
 	db: object,
 	runScope?: { organizationId: string; runIds: SQL },
 ) {
 	const postgres = coreStore(db) === "postgres";
-	// The store's own columns: Postgres adds `sequence`, which callers that
-	// spread the core table's columns select from this relation.
-	const fields = getColumns(coreTable(db, tediCallCosts));
+	// The D1 recovery reader has the original SQLite columns. The core
+	// ledger has authored Postgres columns, including its generated sequence.
+	const table = postgres ? tediCallCosts : archiveCallCosts;
+	const fields = getColumns(table);
 	const columns = Object.entries(fields);
 	const original = sql.join(
 		columns.map(
@@ -56,7 +57,7 @@ export function effectiveCallCostsRelation(
 	const retired = sql.join(
 		columns.map(
 			([key, c]) =>
-				sql`${snapshotValue(db, document, tediCallCosts, key)} AS ${sql.identifier(c.name)}`,
+				sql`${snapshotValue(db, document, table, key)} AS ${sql.identifier(c.name)}`,
 		),
 		sql`, `,
 	);
@@ -69,7 +70,7 @@ export function effectiveCallCostsRelation(
 				? sql`(SELECT ${sql.join(
 						columns.map(
 							([key, c]) =>
-								sql`${snapshotValue(db, sql`value`, tediCallCosts, key)} AS ${sql.identifier(c.name)}`,
+								sql`${snapshotValue(db, sql`value`, table, key)} AS ${sql.identifier(c.name)}`,
 						),
 						sql`, `,
 					)} FROM jsonb_array_elements(${JSON.stringify(archivedRows)}::text::jsonb) AS archived(value))`
@@ -97,7 +98,7 @@ export function effectiveCallCostsRelation(
 		? sql`AND version.original_org_id = ${runScope.organizationId}`
 		: sql.empty();
 	const retiredScope = runScope
-		? sql`AND ${snapshotValue(db, document, tediCallCosts, "runId")} IN (${runScope.runIds})`
+		? sql`AND ${snapshotValue(db, document, table, "runId")} IN (${runScope.runIds})`
 		: sql.empty();
 	const evidenceJson = postgres
 		? sql`(jsonb_build_object('versionId',leaf.id,'pricingBasis',leaf.pricing_basis,'providerEstimatedCostMicros',leaf.provider_estimated_cost_micros,'basisFactsDigest',leaf.basis_facts_digest,'sourceSnapshotDigest',leaf.original_source_digest,'effectiveCostBasis','reviewed_provider_estimate','originalCostBasis',${snapshotField("costBasis")},'originalCostReason',${snapshotField("costReason")},'originalDataQuality',${snapshotField("dataQuality")},'originalEstimatedCostUsd',${snapshotField("estimatedCostUsd")}))::text`

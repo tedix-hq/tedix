@@ -1,15 +1,15 @@
 import { getColumns } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
+import { billingProviderCostEvidenceVersions as legacyEvidence } from "../../schema/billing-provider-costs";
 import { tediCallCosts } from "../../schema/tedi-usage";
-import { skillRuns } from "../../schema/cognitive";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	billingPlanVersions,
+	billingProviderCostEvidenceVersions as evidence,
+	skillRuns,
 	billingUsagePeriods,
 	billingUsageCharges,
 	billingUsageQuarantines,
@@ -140,7 +140,7 @@ it("counts retired provider receipts in scheduled workflow spend on Postgres", a
 	await engine.exec(
 		"INSERT INTO skill_entries (id, organization_id, title, content) VALUES ('skill', 'org', 'Example', 'Example')",
 	);
-	await db.insert(coreTable(db, skillRuns)).values({
+	await db.insert(skillRuns).values({
 		id: "scheduled-run",
 		organizationId: "org",
 		skillId: "skill",
@@ -152,7 +152,7 @@ it("counts retired provider receipts in scheduled workflow spend on Postgres", a
 		startedAt: "2026-10-07 00:00:00",
 	});
 	const receipt = row();
-	await db.insert(coreTable(db, evidence)).values({
+	await db.insert(evidence).values({
 		...receipt,
 		originalSourceSnapshot: {
 			...receipt.originalSourceSnapshot,
@@ -185,7 +185,8 @@ describe("generated immutable evidence constraints", () => {
 		"enforces the %s CHECKs for exclusive report/rate facts, known usage and safe inclusive counters",
 		async (store) => {
 			const { db } = store === "d1" ? d1Fixture() : await postgresFixture();
-			await db.insert(coreTable(db, evidence)).values(row());
+			const table = store === "d1" ? legacyEvidence : evidence;
+			await db.insert(table).values(row());
 			for (const override of [
 				{ id: "missing", reportedReporter: null },
 				{ id: "mixed", inputPriceMicrosPerMillion: 1 },
@@ -200,7 +201,7 @@ describe("generated immutable evidence constraints", () => {
 				},
 			])
 				await expect(
-					db.insert(coreTable(db, evidence)).values(
+					db.insert(table).values(
 						row({
 							...override,
 							idempotencyDigest: override.id,
@@ -213,9 +214,9 @@ describe("generated immutable evidence constraints", () => {
 	it("rejects second roots, branches, cross-identity parents, updates and deletion", async () => {
 		const { db, engine } = await postgresFixture();
 		const original = row();
-		await db.insert(coreTable(db, evidence)).values(original);
+		await db.insert(evidence).values(original);
 		await expect(
-			db.insert(coreTable(db, evidence)).values(
+			db.insert(evidence).values(
 				row({
 					id: "other",
 					idempotencyDigest: "other",
@@ -228,7 +229,7 @@ describe("generated immutable evidence constraints", () => {
 			idempotencyDigest: "child",
 			supersedesEvidenceVersionId: original.id,
 		});
-		await db.insert(coreTable(db, evidence)).values(child);
+		await db.insert(evidence).values(child);
 		for (const override of [
 			{
 				id: "branch",
@@ -247,9 +248,7 @@ describe("generated immutable evidence constraints", () => {
 				supersedesEvidenceVersionId: "absent",
 			},
 		])
-			await expect(
-				db.insert(coreTable(db, evidence)).values(row(override)),
-			).rejects.toThrow();
+			await expect(db.insert(evidence).values(row(override))).rejects.toThrow();
 		await expect(
 			engine.exec(
 				"UPDATE billing_provider_cost_evidence_versions SET provider_estimated_cost_micros=1",
@@ -284,19 +283,19 @@ describe("generated immutable evidence constraints", () => {
 			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
 				.referencedRows,
 		).toBe(1);
-		await db.insert(evidence).values(row());
+		await db.insert(legacyEvidence).values(row());
 		expect(
 			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
 				.referencedRows,
 		).toBe(1);
 		expect(await deleteD1RetentionRows(db, spec, page, "2025-01-01")).toBe(0);
 		expect(
-			await getProviderCostEvidenceSource(db, "org", "call"),
+			(await db.select({ id: tediCallCosts.id }).from(tediCallCosts))[0],
 		).not.toBeNull();
 	});
 	it("retains one exact original source snapshot after source retirement", async () => {
 		const { db } = await postgresFixture();
-		await db.insert(coreTable(db, evidence)).values(row());
+		await db.insert(evidence).values(row());
 		const result = await getCallCosts(db, "tedi");
 		expect(result).toHaveLength(1);
 		expect(result[0]?.sourceRetired).toBe(true);

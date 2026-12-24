@@ -1,5 +1,4 @@
 import { getColumns, getTableName, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 
 /** Cast target for a JSON-extracted value, matching the physical column type. */
@@ -55,13 +54,9 @@ export function castTo(
 
 export type CoreTable = Parameters<typeof getTableName>[0];
 
-/** `getSQLType()` of the Postgres column behind a SQLite schema table. */
-export function pgColumnType(
-	db: object,
-	table: CoreTable,
-	key: string,
-): string | null {
-	const columns = getColumns(coreTable(db, table)) as Record<
+/** Physical SQL type of an authored Postgres column. */
+export function pgColumnType(table: CoreTable, key: string): string | null {
+	const columns = getColumns(table) as Record<
 		string,
 		{ getSQLType?: () => string }
 	>;
@@ -81,9 +76,7 @@ export function snapshotValue(
 			? sql`${document} -> ${key}`
 			: sql`${document} ->> ${key}`;
 		const cast =
-			asJson || table === undefined
-				? null
-				: pgCast(pgColumnType(db, table, key));
+			asJson || table === undefined ? null : pgCast(pgColumnType(table, key));
 		return cast ? castTo(read, cast) : read;
 	}
 	return sql`json_extract(${document}, ${sql.raw(`'$.${key}'`)})`;
