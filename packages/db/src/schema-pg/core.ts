@@ -5236,7 +5236,7 @@ export const kernelConversationGrants = pgTable(
 		organizationId: text("organization_id").notNull(),
 		conversationId: text("conversation_id").notNull(),
 		granteeDescopeUserId: text("grantee_descope_user_id").notNull(),
-		access: text("access").notNull(),
+		access: text("access", { enum: ["read", "edit", "owner"] }).notNull(),
 		createdByDescopeUserId: text("created_by_descope_user_id"),
 		createdAt: text("created_at")
 			.notNull()
@@ -5313,11 +5313,13 @@ export const kernelConversations = pgTable(
 		organizationId: text("organization_id").notNull(),
 		conversationId: text("conversation_id").notNull(),
 		title: text("title"),
-		titleSource: text("title_source"),
+		titleSource: text("title_source", {
+			enum: ["rename", "autoTitle", "provisional"],
+		}),
 		channel: text("channel"),
-		origin: text("origin"),
+		origin: text("origin", { enum: ["human", "agent"] }),
 		workspaceId: text("workspace_id"),
-		workpieceKind: text("workpiece_kind"),
+		workpieceKind: text("workpiece_kind", { enum: ["gadget", "output"] }),
 		workpieceId: text("workpiece_id"),
 		lastMessageAt: text("last_message_at").notNull(),
 		messageCount: bigint("message_count", { mode: "number" })

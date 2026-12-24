@@ -1,12 +1,8 @@
 import { and, desc, eq, isNull, lt, ne, notLike, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type KernelConversation,
-	kernelConversations,
-} from "../../schema/kernel-conversations";
+import { kernelConversations as conversations } from "../../schema-pg/core";
 
-export type KernelConversationRow = KernelConversation;
+export type KernelConversationRow = typeof conversations.$inferSelect;
 export interface KernelConversationCursor {
 	lastMessageAt: string;
 	conversationId: string;
@@ -15,15 +11,14 @@ export interface KernelConversationCursor {
 export async function getKernelConversation(
 	db: DbClient,
 	input: { organizationId: string; conversationId: string },
-): Promise<KernelConversation | undefined> {
-	const table = coreTable(db, kernelConversations);
+): Promise<KernelConversationRow | undefined> {
 	const [row] = await db
 		.select()
-		.from(table)
+		.from(conversations)
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				eq(table.conversationId, input.conversationId),
+				eq(conversations.organizationId, input.organizationId),
+				eq(conversations.conversationId, input.conversationId),
 			),
 		)
 		.limit(1);
@@ -45,43 +40,45 @@ export async function listKernelConversationPage(
 		 */
 		hiddenPrefixes?: readonly string[];
 	},
-): Promise<KernelConversation[]> {
-	const table = coreTable(db, kernelConversations);
+): Promise<KernelConversationRow[]> {
 	const hiddenPrefixes = input.hiddenPrefixes ?? [];
 	const isHidden = (conversationId: string) =>
 		hiddenPrefixes.some((prefix) => conversationId.startsWith(prefix));
 	const cursorCondition = input.cursor
 		? or(
-				lt(table.lastMessageAt, input.cursor.lastMessageAt),
+				lt(conversations.lastMessageAt, input.cursor.lastMessageAt),
 				and(
-					eq(table.lastMessageAt, input.cursor.lastMessageAt),
-					lt(table.conversationId, input.cursor.conversationId),
+					eq(conversations.lastMessageAt, input.cursor.lastMessageAt),
+					lt(conversations.conversationId, input.cursor.conversationId),
 				),
 			)
 		: undefined;
 	const rows = await db
 		.select()
-		.from(table)
+		.from(conversations)
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				isNull(table.deletedAt),
-				input.includeArchived ? undefined : isNull(table.archivedAt),
+				eq(conversations.organizationId, input.organizationId),
+				isNull(conversations.deletedAt),
+				input.includeArchived ? undefined : isNull(conversations.archivedAt),
 				input.excludeAutomated
-					? or(isNull(table.origin), ne(table.origin, "agent"))
+					? or(isNull(conversations.origin), ne(conversations.origin, "agent"))
 					: undefined,
 				input.workspaceId
-					? eq(table.workspaceId, input.workspaceId)
+					? eq(conversations.workspaceId, input.workspaceId)
 					: undefined,
 				// LIKE has no wildcards to escape here: every prefix is literal
 				// `[a-z-]` plus `:`, so a caller cannot smuggle in `%` or `_`.
 				...hiddenPrefixes.map((prefix) =>
-					notLike(table.conversationId, `${prefix}%`),
+					notLike(conversations.conversationId, `${prefix}%`),
 				),
 				cursorCondition,
 			),
 		)
-		.orderBy(desc(table.lastMessageAt), desc(table.conversationId))
+		.orderBy(
+			desc(conversations.lastMessageAt),
+			desc(conversations.conversationId),
+		)
 		.limit(input.limit);
 	return rows.filter((row) => !row.deletedAt && !isHidden(row.conversationId));
 }

@@ -1,12 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import {
-	type KernelConversationGrant,
-	kernelConversationGrants,
-} from "../schema/kernel-conversations";
+import { kernelConversationGrants as grants } from "../schema-pg/core";
+
+type KernelConversationGrant = typeof grants.$inferSelect;
 
 export async function listKernelConversationGrants(
 	db: DbClient,
@@ -17,17 +15,16 @@ export async function listKernelConversationGrants(
 		limit?: number;
 	},
 ): Promise<KernelConversationGrant[]> {
-	const table = coreTable(db, kernelConversationGrants);
 	return db
 		.select()
-		.from(table)
+		.from(grants)
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				eq(table.conversationId, input.conversationId),
+				eq(grants.organizationId, input.organizationId),
+				eq(grants.conversationId, input.conversationId),
 				input.granteeDescopeUserId === undefined
 					? undefined
-					: eq(table.granteeDescopeUserId, input.granteeDescopeUserId),
+					: eq(grants.granteeDescopeUserId, input.granteeDescopeUserId),
 			),
 		)
 		.limit(input.limit ?? 50);
@@ -37,14 +34,13 @@ export async function hasKernelConversationGrants(
 	db: DbQueryClient,
 	input: { organizationId: string; conversationId: string },
 ): Promise<boolean> {
-	const table = coreTable(db, kernelConversationGrants);
 	const [grant] = await db
-		.select({ id: table.id })
-		.from(table)
+		.select({ id: grants.id })
+		.from(grants)
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				eq(table.conversationId, input.conversationId),
+				eq(grants.organizationId, input.organizationId),
+				eq(grants.conversationId, input.conversationId),
 			),
 		)
 		.limit(1);
@@ -58,14 +54,13 @@ export async function listKernelConversationGrantsByConversation(
 ): Promise<Map<string, KernelConversationGrant[]>> {
 	const grouped = new Map<string, KernelConversationGrant[]>();
 	if (input.conversationIds.length === 0) return grouped;
-	const table = coreTable(db, kernelConversationGrants);
 	const rows = await db
 		.select()
-		.from(table)
+		.from(grants)
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				anyIds(db, table.conversationId, input.conversationIds),
+				eq(grants.organizationId, input.organizationId),
+				sql`${grants.conversationId} = ANY(${pgTextArray(input.conversationIds)}::text[])`,
 			),
 		);
 	for (const row of rows) {

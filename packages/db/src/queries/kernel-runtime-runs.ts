@@ -1,6 +1,6 @@
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import { kernelRuntimeRuns } from "../schema-pg/core";
+import type { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 
 export type KernelRuntimeRun = Omit<
 	typeof d1KernelRuntimeRuns.$inferSelect,
@@ -15,7 +15,6 @@ export async function insertKernelRuntimeRunIfAbsent(
 	db: DbClient,
 	value: NewKernelRuntimeRun,
 ): Promise<void> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	await db
 		.insert(kernelRuntimeRuns)
 		.values(value)

@@ -1,10 +1,7 @@
 import { isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type KernelConversationOrigin,
-	kernelConversations,
-} from "../../schema/kernel-conversations";
+import { kernelConversations as conversations } from "../../schema-pg/core";
+import type { KernelConversationOrigin } from "../../schema/kernel-conversations";
 import { kernelConversationRowId } from "./row-id";
 
 /**
@@ -17,10 +14,9 @@ import { kernelConversationRowId } from "./row-id";
  *   pre-column rows that read as human, and reclassifying them would delete
  *   real chats from the operator's view.
  */
-function originConflictValue(db: DbClient, origin: KernelConversationOrigin) {
-	const table = coreTable(db, kernelConversations);
+function originConflictValue(origin: KernelConversationOrigin) {
 	if (origin === "human") return sql`'human'`;
-	return sql`CASE WHEN ${table.origin} IS NOT NULL THEN ${table.origin} WHEN ${table.messageCount} = 0 THEN 'agent' ELSE NULL END`;
+	return sql`CASE WHEN ${conversations.origin} IS NOT NULL THEN ${conversations.origin} WHEN ${conversations.messageCount} = 0 THEN 'agent' ELSE NULL END`;
 }
 
 export interface RecordKernelConversationMessageParams {
@@ -58,9 +54,8 @@ export function buildRecordKernelConversationMessageStatement(
 ) {
 	const updatedAt = new Date().toISOString();
 	const origin = input.origin ?? null;
-	const table = coreTable(db, kernelConversations);
 	return db
-		.insert(table)
+		.insert(conversations)
 		.values({
 			id: kernelConversationRowId(input.organizationId, input.conversationId),
 			organizationId: input.organizationId,
@@ -79,15 +74,15 @@ export function buildRecordKernelConversationMessageStatement(
 			updatedAt,
 		})
 		.onConflictDoUpdate({
-			target: table.id,
+			target: conversations.id,
 			// A permanent-delete tombstone is terminal. Late runtime frames must
 			// not repopulate its content-free projection.
-			where: isNull(table.deletedAt),
+			setWhere: isNull(conversations.deletedAt),
 			set: {
-				lastMessageAt: sql`CASE WHEN ${table.lastMessageAt} < ${input.createdAt} THEN ${input.createdAt} ELSE ${table.lastMessageAt} END`,
-				messageCount: sql`${table.messageCount} + 1`,
-				channel: sql`COALESCE(${input.channel}, ${table.channel})`,
-				...(origin ? { origin: originConflictValue(db, origin) } : {}),
+				lastMessageAt: sql`CASE WHEN ${conversations.lastMessageAt} < ${input.createdAt} THEN ${input.createdAt} ELSE ${conversations.lastMessageAt} END`,
+				messageCount: sql`${conversations.messageCount} + 1`,
+				channel: sql`COALESCE(${input.channel}, ${conversations.channel})`,
+				...(origin ? { origin: originConflictValue(origin) } : {}),
 				...(input.workpieceKind
 					? {
 							workpieceKind: input.workpieceKind,
@@ -96,8 +91,8 @@ export function buildRecordKernelConversationMessageStatement(
 					: {}),
 				...(input.provisionalTitle
 					? {
-							title: sql`CASE WHEN ${table.title} IS NULL AND ${table.titleSource} IS NULL AND ${table.messageCount} = 0 THEN ${input.provisionalTitle} ELSE ${table.title} END`,
-							titleSource: sql`CASE WHEN ${table.title} IS NULL AND ${table.titleSource} IS NULL AND ${table.messageCount} = 0 THEN 'provisional' ELSE ${table.titleSource} END`,
+							title: sql`CASE WHEN ${conversations.title} IS NULL AND ${conversations.titleSource} IS NULL AND ${conversations.messageCount} = 0 THEN ${input.provisionalTitle} ELSE ${conversations.title} END`,
+							titleSource: sql`CASE WHEN ${conversations.title} IS NULL AND ${conversations.titleSource} IS NULL AND ${conversations.messageCount} = 0 THEN 'provisional' ELSE ${conversations.titleSource} END`,
 						}
 					: {}),
 				updatedAt,
@@ -115,9 +110,8 @@ export async function recordKernelConversationDeleted(
 	},
 ): Promise<void> {
 	const updatedAt = new Date().toISOString();
-	const table = coreTable(db, kernelConversations);
 	await db
-		.insert(table)
+		.insert(conversations)
 		.values({
 			id: kernelConversationRowId(input.organizationId, input.conversationId),
 			organizationId: input.organizationId,
@@ -131,9 +125,9 @@ export async function recordKernelConversationDeleted(
 			updatedAt,
 		})
 		.onConflictDoUpdate({
-			target: table.id,
+			target: conversations.id,
 			set: {
-				deletedAt: sql`COALESCE(${table.deletedAt}, ${input.deletedAt})`,
+				deletedAt: sql`COALESCE(${conversations.deletedAt}, ${input.deletedAt})`,
 				updatedAt,
 			},
 		});
@@ -150,9 +144,8 @@ export async function recordKernelConversationPinned(
 ): Promise<void> {
 	const updatedAt = new Date().toISOString();
 	const pinnedAt = input.pinned ? input.createdAt : null;
-	const table = coreTable(db, kernelConversations);
 	await db
-		.insert(table)
+		.insert(conversations)
 		.values({
 			id: kernelConversationRowId(input.organizationId, input.conversationId),
 			organizationId: input.organizationId,
@@ -164,7 +157,7 @@ export async function recordKernelConversationPinned(
 			updatedAt,
 		})
 		.onConflictDoUpdate({
-			target: table.id,
+			target: conversations.id,
 			set: { pinnedAt, updatedAt },
 		});
 }
@@ -180,9 +173,8 @@ export async function recordKernelConversationArchived(
 ): Promise<void> {
 	const updatedAt = new Date().toISOString();
 	const archivedAt = input.archived ? input.createdAt : null;
-	const table = coreTable(db, kernelConversations);
 	await db
-		.insert(table)
+		.insert(conversations)
 		.values({
 			id: kernelConversationRowId(input.organizationId, input.conversationId),
 			organizationId: input.organizationId,
@@ -194,7 +186,7 @@ export async function recordKernelConversationArchived(
 			updatedAt,
 		})
 		.onConflictDoUpdate({
-			target: table.id,
+			target: conversations.id,
 			set: { archivedAt, updatedAt },
 		});
 }
@@ -210,7 +202,6 @@ export async function recordKernelConversationTitle(
 	},
 ): Promise<void> {
 	const updatedAt = new Date().toISOString();
-	const table = coreTable(db, kernelConversations);
 	const values = {
 		id: kernelConversationRowId(input.organizationId, input.conversationId),
 		organizationId: input.organizationId,
@@ -224,22 +215,22 @@ export async function recordKernelConversationTitle(
 	};
 	if (input.titleSource === "rename") {
 		await db
-			.insert(table)
+			.insert(conversations)
 			.values(values)
 			.onConflictDoUpdate({
-				target: table.id,
+				target: conversations.id,
 				set: { title: input.title, titleSource: input.titleSource, updatedAt },
 			});
 		return;
 	}
 	await db
-		.insert(table)
+		.insert(conversations)
 		.values(values)
 		.onConflictDoUpdate({
-			target: table.id,
+			target: conversations.id,
 			set: {
-				title: sql`CASE WHEN ${table.titleSource} = 'rename' THEN ${table.title} ELSE ${input.title} END`,
-				titleSource: sql`CASE WHEN ${table.titleSource} = 'rename' THEN ${table.titleSource} ELSE 'autoTitle' END`,
+				title: sql`CASE WHEN ${conversations.titleSource} = 'rename' THEN ${conversations.title} ELSE ${input.title} END`,
+				titleSource: sql`CASE WHEN ${conversations.titleSource} = 'rename' THEN ${conversations.titleSource} ELSE 'autoTitle' END`,
 				updatedAt,
 			},
 		});
