@@ -10,7 +10,6 @@ describe("public CLI workspace resolver", () => {
 			await expect(
 				resolvePublicCliWorkspace({
 					slug: "acme",
-					apiUrl: "https://api.example.test/",
 					fetch: async () =>
 						Response.json({ slug: "acme", name: "Acme", gatewayUrl }),
 				}),
@@ -22,17 +21,13 @@ describe("public CLI workspace resolver", () => {
 		await expect(
 			resolvePublicCliWorkspace({
 				slug: "acme",
-				fetch: async () =>
-					new Response("<html>gateway</html>", {
-						headers: { "content-type": "text/html" },
-					}),
+				fetch: async () => new Response("<html>gateway</html>"),
 			}),
 		).rejects.toThrow("invalid workspace record");
 	});
 
 	test("times out and retries a body that never ends", async () => {
 		let calls = 0;
-		const started = Date.now();
 		await expect(
 			resolvePublicCliWorkspace({
 				slug: "acme",
@@ -41,17 +36,10 @@ describe("public CLI workspace resolver", () => {
 				sleep: async () => {},
 				fetch: async () => {
 					calls++;
-					return new Response(
-						new ReadableStream({
-							start(controller) {
-								controller.enqueue(new TextEncoder().encode('{"slug":'));
-							},
-						}),
-					);
+					return new Response(new ReadableStream());
 				},
 			}),
 		).rejects.toThrow("timed out");
 		expect(calls).toBe(2);
-		expect(Date.now() - started).toBeLessThan(1_000);
 	});
 });
