@@ -1,11 +1,7 @@
 import { desc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { booleanValue } from "../core-store/dialect";
+import { mcpInboundClientAttempts } from "../schema-pg/core";
 import type { DbQueryClient } from "../query-client";
-import {
-	mcpInboundClientAttempts as d1McpInboundClientAttempts,
-	type McpInboundClientAttemptRow,
-} from "../schema/mcp-consent";
+import { type McpInboundClientAttemptRow } from "../schema/mcp-consent";
 
 /** Rows an admin inventory returns at most, newest first. */
 export const MAX_MCP_INBOUND_CLIENT_INVENTORY = 200;
@@ -33,7 +29,6 @@ export async function recordMcpInboundClientAttempt(
 	db: DbQueryClient,
 	input: RecordMcpInboundClientAttemptParams,
 ) {
-	const mcpInboundClientAttempts = coreTable(db, d1McpInboundClientAttempts);
 	const denied = input.allowed ? 0 : 1;
 	const since = new Date(
 		Date.parse(input.at) - input.minIntervalSeconds * 1000,
@@ -70,7 +65,7 @@ export async function recordMcpInboundClientAttempt(
 				deniedCount: sql`${mcpInboundClientAttempts.deniedCount} + ${denied}`,
 				lastSeenAt: input.at,
 			},
-			setWhere: sql`${mcpInboundClientAttempts.lastSeenAt} < ${since} OR ${mcpInboundClientAttempts.lastStage} <> ${input.stage} OR ${mcpInboundClientAttempts.lastMode} <> ${input.mode} OR ${mcpInboundClientAttempts.lastListed} <> ${booleanValue(db, input.listed)} OR ${mcpInboundClientAttempts.lastAllowed} <> ${booleanValue(db, input.allowed)}`,
+			setWhere: sql`${mcpInboundClientAttempts.lastSeenAt} < ${since} OR ${mcpInboundClientAttempts.lastStage} <> ${input.stage} OR ${mcpInboundClientAttempts.lastMode} <> ${input.mode} OR ${mcpInboundClientAttempts.lastListed} <> ${input.listed}::boolean OR ${mcpInboundClientAttempts.lastAllowed} <> ${input.allowed}::boolean`,
 		});
 }
 
@@ -79,7 +74,6 @@ export async function listMcpInboundClientAttempts(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<McpInboundClientAttemptRow[]> {
-	const mcpInboundClientAttempts = coreTable(db, d1McpInboundClientAttempts);
 	return db
 		.select()
 		.from(mcpInboundClientAttempts)

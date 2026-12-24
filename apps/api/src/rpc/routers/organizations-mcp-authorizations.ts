@@ -2,8 +2,6 @@
 import { ORPCError } from "@orpc/server";
 import { osAudit } from "../os-audit";
 import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
-import { createDbSession } from "@tedix/db/client";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { listMcpConsentGrantClientsForTenant } from "@tedix/db/queries/mcp-consent/grants";
 import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
@@ -184,12 +182,7 @@ export const revokeMcpInstallationContract =
 		.use(osAudit(ORGANIZATION_SETTINGS_AUDIT))
 		.handler(async ({ input, context }) => {
 			try {
-				const primary = {
-					db: isD1CoreStore(context.env)
-						? createDbSession(context.env.DB, null, "first-primary").db
-						: coreDb(context.env),
-				};
-				return await revokeMcpInstallation(primary.db, context.env, input);
+				return await revokeMcpInstallation(context.db, context.env, input);
 			} catch (error) {
 				if (error instanceof ORPCError && CLIENT_ERROR_CODES.has(error.code))
 					throw error;

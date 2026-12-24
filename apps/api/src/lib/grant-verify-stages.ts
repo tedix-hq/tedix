@@ -54,7 +54,6 @@ export function startGrantVerificationTiming() {
 		last = now;
 	};
 	const route = {
-		replica: false,
 		lastKnown: false,
 		snapshotCache: "cold",
 		snapshotReads: 0,
@@ -72,11 +71,7 @@ export function startGrantVerificationTiming() {
 				_tr: "mcp_grant_timing",
 				total_ms: Date.now() - started,
 				...stages,
-				d1: route.lastKnown
-					? "last_known"
-					: route.replica
-						? "replica"
-						: "primary",
+				d1: route.lastKnown ? "last_known" : "primary",
 				inherited,
 				organizations,
 				explicit_target: explicitTarget,
@@ -97,7 +92,6 @@ export async function verifyHumanMcpGrantStages(
 	input: VerifySignedHumanMcpGrantInput,
 	mark: (stage: string) => void,
 	defer: ((promise: Promise<unknown>) => void) | undefined,
-	replicaDb: (() => DbClient) | undefined,
 	route: ReturnType<typeof startGrantVerificationTiming>["route"],
 	{
 		deny,
@@ -129,7 +123,7 @@ export async function verifyHumanMcpGrantStages(
 	// No match (or an ambiguous one) reads the whole selection once more, so
 	// every refusal stays what it was.
 	let narrowed = input.targetOrganization !== undefined;
-	// Only a read D1 could not answer (timeout or transient overload) may be
+	// Only a read the database could not answer (timeout or transient overload) may be
 	// replaced by the last known snapshot; any other failure stays a refusal.
 	let unanswerableOnly = true;
 	const readLedger = async (from: DbClient, label: string) => {
@@ -170,11 +164,6 @@ export async function verifyHumanMcpGrantStages(
 		}
 		return state;
 	};
-	// The primary answers first, so a revoke is seen on the next request.
-	// When the primary cannot answer at all, a replica (well under a second
-	// behind) keeps existing installations working instead of refusing every
-	// call. Only an allow can come from it, and it never writes: see
-	// `verifyHumanMcpGrant` and `judgeLedger`.
 	const snapshotKey = grantSnapshotKey(input);
 	const hadSnapshot = lastGrantSnapshots.has(snapshotKey);
 	const warmSnapshot = requireLiveFacts
@@ -185,10 +174,9 @@ export async function verifyHumanMcpGrantStages(
 		: hadSnapshot
 			? "expired"
 			: "cold";
-	// D1 retains its replica fallback. Postgres can run the final check on
-	// another connection if the snapshot statement is still in flight.
-	const snapshotBudgetMs =
-		warmSnapshot && !replicaDb ? WARM_GRANT_SNAPSHOT_BUDGET_MS : undefined;
+	const snapshotBudgetMs = warmSnapshot
+		? WARM_GRANT_SNAPSHOT_BUDGET_MS
+		: undefined;
 	const startProviderUserRead = () => {
 		const started = Date.now();
 		const deadline = started + PROVIDER_BUDGET_MS;
@@ -222,18 +210,9 @@ export async function verifyHumanMcpGrantStages(
 	let ledger = await readLedger(db, "snapshot");
 	const fresh = ledger !== undefined;
 	if (fresh) lastGrantSnapshots.delete(snapshotKey);
-	if (ledger === undefined && replicaDb && !requireLiveFacts) {
-		const replica = replicaDb();
-		ledger = await readLedger(replica, "snapshot_replica");
-		if (ledger !== undefined) {
-			db = replica;
-			route.replica = true;
-			mark("replica");
-		}
-	}
 	if (ledger === undefined && unanswerableOnly && !requireLiveFacts) {
 		// This isolate allowed this exact grant from the primary within the
-		// last few minutes. Serve that snapshot rather than refuse while D1
+		// last few minutes. Serve that snapshot rather than refuse while the database
 		// stalls; the provider is still asked and the final grant check still
 		// runs, and a refusal from it stays "unavailable" (see above).
 		const last = recallGrantSnapshot(snapshotKey);
@@ -379,7 +358,7 @@ export async function verifyHumanMcpGrantStages(
 		ceiling,
 		mark,
 		defer,
-		route.replica || route.lastKnown,
+		route.lastKnown,
 		narrowed,
 	);
 	if (fresh && decision.allowed)

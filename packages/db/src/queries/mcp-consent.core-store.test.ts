@@ -1,12 +1,10 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { apps } from "../schema/apps";
-import { mcpConsentGrants } from "../schema/mcp-consent";
-import { organizationMembers } from "../schema/organization-members";
-import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import {
+	apps,
+	mcpConsentGrants,
+	organizationMembers,
+	organizations,
+} from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	finalizeMcpConsentGrant,
@@ -33,32 +31,24 @@ import {
 	recordMcpInboundClientAttempt,
 } from "./mcp-inbound-client-attempts";
 
-async function fixture(store: "d1" | "postgres"): Promise<DbClient> {
-	let db: DbClient;
-	if (store === "d1") {
-		const sqlite = createMigratedSqlite();
-		onTestFinished(() => sqlite.close());
-		db = createDbClient(createD1Facade(sqlite));
-	} else {
-		const pg = await createMigratedPostgres();
-		onTestFinished(pg.close);
-		db = pg.db;
-	}
-	await db.insert(coreTable(db, organizations)).values({
+async function fixture() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db.insert(organizations).values({
 		id: "org",
 		name: "Example",
 		slug: "example",
 		descopeTenantId: "tenant",
 		metadata: { mcpInboundClientPolicy: { mode: "audit", entries: [] } },
 	});
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: "member",
 		organizationId: "org",
 		descopeUserId: "person",
 		email: "person@example.test",
 		status: "active",
 	});
-	await db.insert(coreTable(db, apps)).values({
+	await db.insert(apps).values({
 		id: "app",
 		organizationId: "org",
 		name: "Example",
@@ -90,9 +80,9 @@ const activeInstall = {
 };
 const verifyInstall = { ...install, selectedTenantIds: ["tenant"] };
 
-describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
+describe("MCP consent on Postgres", () => {
 	it("reads grant, membership, gateway and audience state and stamps use", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		await replaceMcpConsentSelection(db, {
 			...activeInstall,
 			clientName: "Agent",
@@ -168,10 +158,10 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 	});
 
 	it("leaves member gateways unresolved for a single-tenant resource", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		// example-unified would answer the member org's gateway probe; a
 		// resource without multiOrgConsent must not evaluate it.
-		await db.insert(coreTable(db, apps)).values({
+		await db.insert(apps).values({
 			id: "single-app",
 			organizationId: "org",
 			name: "Single",
@@ -193,16 +183,16 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 	});
 
 	it("resolves the gateway per membership for a multi-org resource", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		// A selected organization without any gateway app keeps a null slug
 		// while a sibling membership still resolves its own.
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "org-b",
 			name: "Other",
 			slug: "other",
 			descopeTenantId: "tenant-b",
 		});
-		await db.insert(coreTable(db, organizationMembers)).values({
+		await db.insert(organizationMembers).values({
 			id: "member-b",
 			organizationId: "org-b",
 			descopeUserId: "person",
@@ -230,10 +220,10 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 	});
 
 	it("adds a step-up install, expires idle sign-ins and fences a disable", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		await replaceMcpConsentSelection(db, activeInstall);
 		// Idle past the TTL in both stored text formats.
-		await db.insert(coreTable(db, mcpConsentGrants)).values(
+		await db.insert(mcpConsentGrants).values(
 			[
 				{ revision: "idle-iso", createdAt: "2020-01-01T00:00:00.000Z" },
 				{ revision: "idle-sqlite", createdAt: "2020-01-01 00:00:00" },
@@ -324,7 +314,7 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 	});
 
 	it("skips an identical inbound decision inside the interval and records a changed one", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		const base = {
 			organizationId: "org",
 			mcpServerId: "resource",

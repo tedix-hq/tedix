@@ -1,16 +1,14 @@
 import { and, desc, eq, gt, sql, type SQLWrapper } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
 import {
-	mcpConsentGrants as d1McpConsentGrants,
-	mcpConsentPending as d1McpConsentPending,
-	mcpConsentSelections as d1McpConsentSelections,
-	type McpConsentGrantRow,
-} from "../../schema/mcp-consent";
+	mcpConsentGrants,
+	mcpConsentPending,
+	mcpConsentSelections,
+	organizations,
+	organizationMembers,
+} from "../../schema-pg/core";
+import type { DbQueryClient } from "../../query-client";
+import { type McpConsentGrantRow } from "../../schema/mcp-consent";
 import { MAX_MCP_INBOUND_CLIENT_INVENTORY } from "../mcp-inbound-client-attempts";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 import {
 	grantKeyCondition,
 	grantLiveCondition,
@@ -21,14 +19,8 @@ import {
 export const MAX_MCP_CONSENT_GRANTS_PER_CLIENT = 20;
 
 /** The grant's selected tenant ids (a JSON string array) include one tenant. */
-function selectsTenant(
-	db: object,
-	column: SQLWrapper,
-	descopeTenantId: string,
-) {
-	return coreStore(db) === "postgres"
-		? sql`${column} @> jsonb_build_array(${descopeTenantId}::text)`
-		: sql`EXISTS (SELECT 1 FROM json_each(${column}) WHERE json_each.value = ${descopeTenantId})`;
+function selectsTenant(column: SQLWrapper, descopeTenantId: string) {
+	return sql`${column} @> jsonb_build_array(${descopeTenantId}::text)`;
 }
 
 /** Remove one installation and its unactivated candidate. */
@@ -36,9 +28,6 @@ export async function revokeMcpConsentGrant(
 	db: DbQueryClient,
 	key: McpConsentSelectionKey & { revision: string },
 ) {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
-	const mcpConsentSelections = coreTable(db, d1McpConsentSelections);
-	const mcpConsentPending = coreTable(db, d1McpConsentPending);
 	await db.batch([
 		db
 			.update(mcpConsentSelections)
@@ -60,7 +49,7 @@ export async function revokeMcpConsentGrant(
 			.delete(mcpConsentGrants)
 			.where(
 				and(
-					grantKeyCondition(db, key),
+					grantKeyCondition(key),
 					eq(mcpConsentGrants.revision, key.revision),
 				),
 			),
@@ -100,7 +89,6 @@ export function buildMcpConsentGrantStatement(
 	db: DbQueryClient,
 	key: McpConsentSelectionKey & { revision: string },
 ) {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
 	return db
 		.select({
 			appId: sql`${mcpConsentGrants.appId}`
@@ -128,9 +116,9 @@ export function buildMcpConsentGrantStatement(
 		.from(mcpConsentGrants)
 		.where(
 			and(
-				grantKeyCondition(db, key),
+				grantKeyCondition(key),
 				eq(mcpConsentGrants.revision, key.revision),
-				grantLiveCondition(db),
+				grantLiveCondition(),
 			),
 		)
 		.limit(1);
@@ -143,15 +131,14 @@ export async function finalizeMcpConsentGrant(
 	touchDue: boolean,
 ): Promise<McpConsentGrantResult | null> {
 	if (!touchDue) return getMcpConsentGrant(db, key);
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
 	const [row] = await db
 		.update(mcpConsentGrants)
 		.set({ lastUsedAt: new Date().toISOString() })
 		.where(
 			and(
-				grantKeyCondition(db, key),
+				grantKeyCondition(key),
 				eq(mcpConsentGrants.revision, key.revision),
-				grantLiveCondition(db),
+				grantLiveCondition(),
 			),
 		)
 		.returning({
@@ -171,11 +158,10 @@ export async function listMcpConsentGrants(
 	db: DbQueryClient,
 	key: McpConsentSelectionKey,
 ): Promise<McpConsentGrantRow[]> {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
 	return db
 		.select()
 		.from(mcpConsentGrants)
-		.where(and(grantKeyCondition(db, key), grantLiveCondition(db)))
+		.where(and(grantKeyCondition(key), grantLiveCondition()))
 		.orderBy(desc(mcpConsentGrants.createdAt), desc(mcpConsentGrants.revision));
 }
 
@@ -187,8 +173,6 @@ export async function isMcpConsentAppInUse(
 	db: DbQueryClient,
 	key: { descopeUserId: string; appId: string },
 ): Promise<boolean> {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
-	const mcpConsentPending = coreTable(db, d1McpConsentPending);
 	const [grants, pending] = await db.batch([
 		db
 			.select({ grantRevision: mcpConsentGrants.revision })
@@ -197,7 +181,7 @@ export async function isMcpConsentAppInUse(
 				and(
 					eq(mcpConsentGrants.descopeUserId, key.descopeUserId),
 					eq(mcpConsentGrants.appId, key.appId),
-					grantLiveCondition(db),
+					grantLiveCondition(),
 				),
 			)
 			.limit(1),
@@ -222,14 +206,13 @@ export async function listMcpConsentSignIns(
 	descopeUserId: string,
 	input: { limit: number; offset: number },
 ) {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
 	return db
 		.select()
 		.from(mcpConsentGrants)
 		.where(
 			and(
 				eq(mcpConsentGrants.descopeUserId, descopeUserId),
-				grantLiveCondition(db),
+				grantLiveCondition(),
 			),
 		)
 		.orderBy(desc(mcpConsentGrants.createdAt), desc(mcpConsentGrants.revision))
@@ -246,9 +229,7 @@ export async function listMcpConsentSignInsForTenant(
 	descopeTenantId: string,
 	input: { limit: number; offset: number },
 ) {
-	const grants = coreTable(db, d1McpConsentGrants);
-	const organizations = coreTable(db, d1Organizations);
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
+	const grants = mcpConsentGrants;
 	return db
 		.select({
 			descopeUserId: grants.descopeUserId,
@@ -279,8 +260,8 @@ export async function listMcpConsentSignInsForTenant(
 		)
 		.where(
 			and(
-				selectsTenant(db, grants.selectedTenantIds, descopeTenantId),
-				grantLiveCondition(db),
+				selectsTenant(grants.selectedTenantIds, descopeTenantId),
+				grantLiveCondition(),
 			),
 		)
 		.orderBy(desc(grants.createdAt), desc(grants.revision))
@@ -296,7 +277,6 @@ export async function listMcpConsentGrantClientsForTenant(
 	db: DbQueryClient,
 	descopeTenantId: string,
 ) {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
 	return db
 		.select({
 			mcpServerId: mcpConsentGrants.mcpServerId,
@@ -310,8 +290,8 @@ export async function listMcpConsentGrantClientsForTenant(
 		.from(mcpConsentGrants)
 		.where(
 			and(
-				selectsTenant(db, mcpConsentGrants.selectedTenantIds, descopeTenantId),
-				grantLiveCondition(db),
+				selectsTenant(mcpConsentGrants.selectedTenantIds, descopeTenantId),
+				grantLiveCondition(),
 			),
 		)
 		.groupBy(mcpConsentGrants.mcpServerId, mcpConsentGrants.clientId)

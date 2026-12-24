@@ -6519,9 +6519,9 @@ export const mcpConsentGrants = pgTable(
 		appId: text("app_id").notNull(),
 		clientName: text("client_name"),
 		device: text("device"),
-		selectedTenantIds: jsonb("selected_tenant_ids").notNull(),
-		approvedScopes: jsonb("approved_scopes").notNull(),
-		selectedTools: jsonb("selected_tools"),
+		selectedTenantIds: jsonb("selected_tenant_ids").$type<string[]>().notNull(),
+		approvedScopes: jsonb("approved_scopes").$type<string[]>().notNull(),
+		selectedTools: jsonb("selected_tools").$type<string[]>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -6548,9 +6548,9 @@ export const mcpConsentPending = pgTable(
 		device: text("device"),
 		revision: text("revision").notNull(),
 		expectedActiveRevision: text("expected_active_revision"),
-		selectedTenantIds: jsonb("selected_tenant_ids").notNull(),
-		approvedScopes: jsonb("approved_scopes").notNull(),
-		selectedTools: jsonb("selected_tools"),
+		selectedTenantIds: jsonb("selected_tenant_ids").$type<string[]>().notNull(),
+		approvedScopes: jsonb("approved_scopes").$type<string[]>().notNull(),
+		selectedTools: jsonb("selected_tools").$type<string[]>(),
 		expiresAt: text("expires_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -6576,10 +6576,10 @@ export const mcpConsentSelections = pgTable(
 		clientName: text("client_name"),
 		device: text("device"),
 		revision: text("revision").notNull(),
-		status: text("status").notNull(),
-		selectedTenantIds: jsonb("selected_tenant_ids").notNull(),
-		approvedScopes: jsonb("approved_scopes").notNull(),
-		selectedTools: jsonb("selected_tools"),
+		status: text("status", { enum: ["active", "revoked"] }).notNull(),
+		selectedTenantIds: jsonb("selected_tenant_ids").$type<string[]>().notNull(),
+		approvedScopes: jsonb("approved_scopes").$type<string[]>().notNull(),
+		selectedTools: jsonb("selected_tools").$type<string[]>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -6656,8 +6656,10 @@ export const mcpInboundClientAttempts = pgTable(
 		mcpServerId: text("mcp_server_id").notNull(),
 		clientId: text("client_id").notNull(),
 		clientName: text("client_name"),
-		lastStage: text("last_stage").notNull(),
-		lastMode: text("last_mode").notNull(),
+		lastStage: text("last_stage", { enum: ["consent", "grant"] }).notNull(),
+		lastMode: text("last_mode", {
+			enum: ["none", "audit", "enforce", "invalid"],
+		}).notNull(),
 		lastListed: boolean("last_listed").notNull(),
 		lastAllowed: boolean("last_allowed").notNull(),
 		attemptCount: bigint("attempt_count", { mode: "number" })

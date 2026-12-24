@@ -1,11 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { mcpConsentGrants, mcpConsentSelections } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	mcpConsentGrants as d1McpConsentGrants,
-	mcpConsentSelections as d1McpConsentSelections,
-	type McpConsentSelectionRow,
-} from "../../schema/mcp-consent";
+import { type McpConsentSelectionRow } from "../../schema/mcp-consent";
 import {
 	grantKeyCondition,
 	type McpConsentSelectionKey,
@@ -23,7 +19,7 @@ export interface ReplaceMcpConsentSelectionParams extends McpConsentSelectionKey
 }
 
 /**
- * One D1 batch swaps the latest revision and replaces every grant for the key:
+ * One atomic batch swaps the latest revision and replaces every grant for the key:
  * a revocation removes all of them, an active replacement leaves only itself.
  * The API generates a fresh revision before every replacement or revocation.
  */
@@ -31,8 +27,6 @@ export async function replaceMcpConsentSelection(
 	db: DbQueryClient,
 	input: ReplaceMcpConsentSelectionParams,
 ): Promise<McpConsentSelectionRow> {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
-	const mcpConsentSelections = coreTable(db, d1McpConsentSelections);
 	const now = new Date().toISOString();
 	const upsert = db
 		.insert(mcpConsentSelections)
@@ -56,7 +50,7 @@ export async function replaceMcpConsentSelection(
 			},
 		})
 		.returning();
-	const clear = db.delete(mcpConsentGrants).where(grantKeyCondition(db, input));
+	const clear = db.delete(mcpConsentGrants).where(grantKeyCondition(input));
 	const [[row]] =
 		input.status === "active"
 			? await db.batch([
@@ -85,7 +79,6 @@ export async function getMcpConsentSelection(
 	db: DbQueryClient,
 	key: McpConsentSelectionKey,
 ): Promise<McpConsentSelectionRow | null> {
-	const mcpConsentSelections = coreTable(db, d1McpConsentSelections);
 	const [row] = await db
 		.select()
 		.from(mcpConsentSelections)
@@ -110,7 +103,6 @@ export async function listMcpConsentSelections(
 		offset: number;
 	},
 ) {
-	const mcpConsentSelections = coreTable(db, d1McpConsentSelections);
 	return db
 		.select()
 		.from(mcpConsentSelections)
@@ -138,8 +130,6 @@ export async function disableMcpConsentSelection(
 		revision: string;
 	},
 ) {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
-	const mcpConsentSelections = coreTable(db, d1McpConsentSelections);
 	const disable = db
 		.update(mcpConsentSelections)
 		.set({
@@ -162,7 +152,7 @@ export async function disableMcpConsentSelection(
 		.delete(mcpConsentGrants)
 		.where(
 			and(
-				grantKeyCondition(db, input),
+				grantKeyCondition(input),
 				sql`EXISTS (SELECT 1 FROM ${mcpConsentSelections} WHERE ${mcpConsentSelections.descopeUserId} = ${input.descopeUserId} AND ${mcpConsentSelections.mcpServerId} = ${input.mcpServerId} AND ${mcpConsentSelections.clientId} = ${input.clientId} AND ${mcpConsentSelections.revision} = ${input.revision} AND ${mcpConsentSelections.status} = 'revoked')`,
 			),
 		);

@@ -25,11 +25,6 @@ export async function verifyHumanMcpGrant(
 		defer?: (promise: Promise<unknown>) => void;
 		/** Paid inference needs fresh membership, client and consent on every call. */
 		liveResourceUrl?: string;
-		/**
-		 * A replica-backed client, used only when the primary cannot answer the
-		 * ledger read. See `verifyHumanMcpGrantStages`.
-		 */
-		replicaDb?: () => DbClient;
 	} = {},
 ): Promise<HumanMcpGrantDecision> {
 	const { mark, route, logTiming } = startGrantVerificationTiming();
@@ -38,12 +33,7 @@ export async function verifyHumanMcpGrant(
 	let signed: VerifySignedHumanMcpGrantInput | undefined;
 	try {
 		if (inherited) {
-			const found = await inheritExistingGrant(
-				db,
-				env,
-				input,
-				options.replicaDb,
-			);
+			const found = await inheritExistingGrant(db, env, input);
 			mark("inherit");
 			if ("denied" in found) {
 				decision = deny(found.denied);
@@ -59,16 +49,15 @@ export async function verifyHumanMcpGrant(
 			signed,
 			mark,
 			options.defer,
-			options.replicaDb,
+
 			route,
 			{ deny, judgeLedger },
 			options.liveResourceUrl,
 		);
-		// A replica may not have a consent made moments ago, and a last known
-		// snapshot may be minutes old, so either can only confirm access. Any
-		// refusal stays a retryable "unavailable".
+		// A last-known snapshot cannot establish a fresh refusal.
+
 		if (
-			(route.replica || route.lastKnown) &&
+			route.lastKnown &&
 			!decision.allowed &&
 			decision.reason !== "grant_store_busy" &&
 			decision.reason !== "provider_timeout"

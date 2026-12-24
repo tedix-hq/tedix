@@ -1,18 +1,17 @@
 import { createMigratedPostgres } from "../test/test-postgres";
-import { coreTable } from "../core-store/client";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
-import { appCatalog } from "../schema/catalog";
-import { apps } from "../schema/apps";
-import { organizationMembers } from "../schema/organization-members";
-import { organizations } from "../schema/organizations";
 import {
+	apps,
+	organizationMembers,
+	organizations,
 	mcpConsentGrants,
 	mcpConsentSelections,
 	mcpConsentPending,
-} from "../schema/mcp-consent";
+} from "../schema-pg/core";
+import { mcpConsentSelections as legacySelections } from "../schema/mcp-consent";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
@@ -47,23 +46,21 @@ const GRANTS_MIGRATION = readFileSync(
 	"utf8",
 ).replaceAll("--> statement-breakpoint", "");
 
-function d1Fixture(options: { grants?: boolean } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(mcpConsentSelections));
-	if (options.grants !== false) sqlite.exec(schemaDdl(mcpConsentGrants));
-	sqlite.exec(schemaDdl(mcpConsentPending));
-	sqlite.exec(schemaDdl(organizations));
-	sqlite.exec(schemaDdl(organizationMembers));
-	sqlite.exec(schemaDdl(appCatalog));
-	sqlite.exec(schemaDdl({ expressionIndexes: true }, apps));
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
-}
-
 async function fixture() {
-	const result = await createMigratedPostgres();
+	const statements: { query: string; params: unknown[] }[] = [];
+	const result = await createMigratedPostgres((query, params) =>
+		statements.push({ query, params }),
+	);
 	onTestFinished(result.close);
-	return result;
+	async function planFor(index: number) {
+		const statement = statements[index]!;
+		const { rows } = await result.engine.query<{ "QUERY PLAN": string }>(
+			`EXPLAIN ${statement.query}`,
+			statement.params,
+		);
+		return rows.map((row) => row["QUERY PLAN"]).join("\n");
+	}
+	return { ...result, statements, planFor };
 }
 
 function freezeDate(value: string) {
@@ -175,7 +172,7 @@ it("isolates subject/resource pagination and current revision disable", async ()
 
 it("resolves exact configured audience and owning tenant, rejecting unknown and duplicate resources", async () => {
 	const { db } = await fixture();
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: "org",
 		name: "One",
 		slug: "one",
@@ -193,7 +190,7 @@ it("resolves exact configured audience and owning tenant, rejecting unknown and 
 			},
 		},
 	};
-	await db.insert(coreTable(db, apps)).values(app);
+	await db.insert(apps).values(app);
 	expect(
 		await getMcpConsentResource(db, {
 			resourceUrl: "https://configured.example/mcp",
@@ -211,7 +208,7 @@ it("resolves exact configured audience and owning tenant, rejecting unknown and 
 	expect(
 		await getMcpConsentResource(db, { mcpServerId: "unknown" }),
 	).toBeNull();
-	await db.insert(coreTable(db, apps)).values({
+	await db.insert(apps).values({
 		...app,
 		id: "duplicate",
 		name: "Duplicate",
@@ -252,7 +249,7 @@ describe("pending MCP consent activation on migrated Postgres", () => {
 	};
 	it("does not authorize or resurrect selection-only or idle grants", async () => {
 		const { db } = await fixture();
-		await db.insert(coreTable(db, mcpConsentSelections)).values(active);
+		await db.insert(mcpConsentSelections).values(active);
 		expect(await getMcpConsentGrant(db, active)).toBeNull();
 		const staged = await stageMcpConsentPending(db, {
 			...pending,
@@ -264,7 +261,7 @@ describe("pending MCP consent activation on migrated Postgres", () => {
 		});
 
 		await db
-			.update(coreTable(db, mcpConsentGrants))
+			.update(mcpConsentGrants)
 			.set({ createdAt: "2000-01-01T00:00:00.000Z" });
 		expect(await getMcpConsentGrant(db, staged)).toBeNull();
 		expect(await finalizeMcpConsentGrant(db, staged, true)).toBeNull();
@@ -283,12 +280,12 @@ describe("pending MCP consent activation on migrated Postgres", () => {
 	it("counts a person's staged and live installs as using an app until revoked", async () => {
 		const { db } = await fixture();
 		const app = { descopeUserId: key.descopeUserId, appId: authority.appId };
-		await db.insert(coreTable(db, mcpConsentGrants)).values([
+		await db.insert(mcpConsentGrants).values([
 			{ ...active, revision: "idle", createdAt: "2000-01-01T00:00:00.000Z" },
 			{ ...active, descopeUserId: "someone-else", revision: "other" },
 		]);
 		await db
-			.insert(coreTable(db, mcpConsentPending))
+			.insert(mcpConsentPending)
 			.values({ ...pending, expiresAt: "2000-01-01T00:00:00.000Z" });
 		expect(await isMcpConsentAppInUse(db, app)).toBe(false);
 		const staged = await stageMcpConsentPending(db, {
@@ -440,10 +437,10 @@ describe("pending MCP consent activation on migrated Postgres", () => {
 			await getMcpConsentGrant(db, { ...key, revision: "old" }),
 		).not.toBeNull();
 		await db
-			.update(coreTable(db, mcpConsentGrants))
+			.update(mcpConsentGrants)
 			.set({ lastUsedAt: "2026-12-31T00:00:00.000Z" });
 		vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
-		await db.insert(coreTable(db, mcpConsentGrants)).values({
+		await db.insert(mcpConsentGrants).values({
 			...active,
 			revision: "idle",
 			createdAt: "2026-10-01T00:00:00.000Z",
@@ -465,10 +462,12 @@ describe("pending MCP consent activation on migrated Postgres", () => {
 		).toBeNull();
 	});
 
-	it("D1 migration keeps an existing active selection valid and the next install additive", async () => {
-		freezeDate("2026-10-02T00:00:00.000Z");
-		const { sqlite, db } = d1Fixture({ grants: false });
-		await db.insert(coreTable(db, mcpConsentSelections)).values([
+	it("D1 grant migration copies active selections and excludes revoked clients", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(legacySelections));
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		await db.insert(legacySelections).values([
 			{ ...active, updatedAt: "2026-10-01T00:00:00.000Z" },
 			{
 				...active,
@@ -478,38 +477,22 @@ describe("pending MCP consent activation on migrated Postgres", () => {
 			},
 		]);
 		sqlite.exec(GRANTS_MIGRATION);
-		// The other fixture tables already have these current columns.
-		for (const migration of [
-			"20261126002804_mcp-consent-sign-in-labels",
-			"20261201100034_mcp-consent-selected-tools",
-		]) {
-			const statements = readFileSync(
-				new URL(`../../drizzle/${migration}/migration.sql`, import.meta.url),
-				"utf8",
-			);
-			sqlite.exec(
-				statements
-					.split("--> statement-breakpoint")
-					.filter((statement) => statement.includes("`mcp_consent_grants`"))
-					.join("\n"),
-			);
-		}
-		expect(await listMcpConsentGrants(db, key)).toMatchObject([
+		expect(
+			sqlite
+				.prepare(
+					"SELECT client_id, revision, app_id, selected_tenant_ids, approved_scopes, created_at FROM mcp_consent_grants",
+				)
+				.all(),
+		).toEqual([
 			{
+				client_id: key.clientId,
 				revision: "old",
-				appId: "app",
-				selectedTenantIds: ["tenant"],
-				approvedScopes: active.approvedScopes,
-				createdAt: "2026-10-01T00:00:00.000Z",
+				app_id: "app",
+				selected_tenant_ids: JSON.stringify(["tenant"]),
+				approved_scopes: JSON.stringify(active.approvedScopes),
+				created_at: "2026-10-01T00:00:00.000Z",
 			},
 		]);
-		expect(
-			await listMcpConsentGrants(db, { ...key, clientId: "revoked-client" }),
-		).toEqual([]);
-		await stageMcpConsentPending(db, pending);
-		expect(await promoteMcpConsentPending(db, pending)).toBe(true);
-		expect(await getMcpConsentGrant(db, active)).not.toBeNull();
-		expect(await getMcpConsentGrant(db, pending)).not.toBeNull();
 	});
 
 	it("serializes activation against a concurrent revoke and blocks later replay", async () => {
@@ -608,21 +591,21 @@ async function seedGateway(
 ) {
 	const organizationId = `org-${index}`;
 	const slug = `example-${index}`;
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: organizationId,
 		name: "Example",
 		slug,
 		descopeTenantId: `tenant-${index}`,
 		metadata: { mcpInboundClientPolicy: { mode: "audit", entries: [] } },
 	});
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: `member-${index}`,
 		organizationId,
 		descopeUserId: verificationKey.descopeUserId,
 		email: "person@example.test",
 		status: "active",
 	});
-	await db.insert(coreTable(db, apps)).values({
+	await db.insert(apps).values({
 		id: `app-${index}`,
 		organizationId,
 		name: "Example",
@@ -639,26 +622,8 @@ async function seedGateway(
 	});
 }
 
-function measureQueries(sqlite: DatabaseSync) {
-	const statements: string[] = [];
-	const measured = createDbQueryClient(
-		createD1Facade(sqlite, {
-			maxBoundParams: 100,
-			onPrepare: (query) => statements.push(query),
-		}),
-	);
-	return { measured, statements };
-}
-
-function queryPlan(sqlite: DatabaseSync, statement: string) {
-	const rows = sqlite.prepare(`EXPLAIN QUERY PLAN ${statement}`).all() as {
-		detail: string;
-	}[];
-	return rows.map((row) => row.detail).join("\n");
-}
-
-it("verifies a live sign-in in two D1 statements and rejects it after revocation", async () => {
-	const { sqlite, db } = d1Fixture();
+it("verifies a live sign-in in two Postgres statements and rejects it after revocation", async () => {
+	const { db, engine, statements, planFor } = await fixture();
 	await seedGateway(db, 0);
 	const input = { ...verificationKey, selectedTenantIds: ["tenant-0"] };
 	await replaceMcpConsentSelection(db, {
@@ -667,8 +632,9 @@ it("verifies a live sign-in in two D1 statements and rejects it after revocation
 		status: "active",
 		approvedScopes: ["mcp:apps.read"],
 	});
-	const { measured, statements } = measureQueries(sqlite);
-	const state = await getMcpConsentVerificationState(measured, input);
+	await engine.exec("SET enable_seqscan = off");
+	statements.length = 0;
+	const state = await getMcpConsentVerificationState(db, input);
 	expect(state).toMatchObject({
 		current: { revision: "install", approvedScopes: ["mcp:apps.read"] },
 		pending: null,
@@ -677,7 +643,7 @@ it("verifies a live sign-in in two D1 statements and rejects it after revocation
 				organizationId: "org-0",
 				descopeTenantId: "tenant-0",
 				status: "active",
-				inboundClientPolicyJson: JSON.stringify({ mode: "audit", entries: [] }),
+				inboundClientPolicyJson: expect.any(String),
 				gatewaySlug: "example-0-unified",
 			},
 		],
@@ -687,20 +653,24 @@ it("verifies a live sign-in in two D1 statements and rejects it after revocation
 		},
 		touchDue: true,
 	});
-	expect(await finalizeMcpConsentGrant(measured, input, true)).toMatchObject({
+	expect(JSON.parse(state!.memberships[0]!.inboundClientPolicyJson!)).toEqual({
+		mode: "audit",
+		entries: [],
+	});
+	expect(await finalizeMcpConsentGrant(db, input, true)).toMatchObject({
 		revision: "install",
 	});
 	expect(statements).toHaveLength(2);
-	const plan = queryPlan(sqlite, statements[0]!);
+	const plan = await planFor(0);
 	expect(plan).toContain("idx_app_mcp_descope_resource");
 	expect(plan).toContain("idx_app_mcp_audience");
-	expect(plan).not.toMatch(/SCAN (apps|audience_owner|owner_org)/);
+	expect(plan).not.toMatch(/Seq Scan on (apps|organizations)/);
 
 	statements.length = 0;
-	expect(await getMcpConsentVerificationState(measured, input)).toMatchObject({
+	expect(await getMcpConsentVerificationState(db, input)).toMatchObject({
 		touchDue: false,
 	});
-	expect(await finalizeMcpConsentGrant(measured, input, false)).not.toBeNull();
+	expect(await finalizeMcpConsentGrant(db, input, false)).not.toBeNull();
 	expect(statements).toHaveLength(2);
 
 	await revokeMcpConsentGrant(db, input);
@@ -711,9 +681,9 @@ it("verifies a live sign-in in two D1 statements and rejects it after revocation
 });
 
 it("loads only the selected organization matched by an explicit target", async () => {
-	const { sqlite, db } = d1Fixture();
+	const { db, engine, statements, planFor } = await fixture();
 	for (const index of [0, 1, 2]) await seedGateway(db, index);
-	await db.insert(coreTable(db, apps)).values([
+	await db.insert(apps).values([
 		{
 			id: "unrelated-app",
 			organizationId: "org-1",
@@ -734,7 +704,8 @@ it("loads only the selected organization matched by an explicit target", async (
 			},
 		},
 	]);
-	const { measured, statements } = measureQueries(sqlite);
+	await engine.exec("SET enable_seqscan = off");
+	statements.length = 0;
 	for (const targetOrganization of [
 		"tenant-0",
 		"org-0",
@@ -742,7 +713,7 @@ it("loads only the selected organization matched by an explicit target", async (
 		"example-0",
 	]) {
 		statements.length = 0;
-		const state = await getMcpConsentVerificationState(measured, {
+		const state = await getMcpConsentVerificationState(db, {
 			...verificationKey,
 			selectedTenantIds: ["tenant-0", "tenant-1", "tenant-2"],
 			targetOrganization,
@@ -753,9 +724,7 @@ it("loads only the selected organization matched by an explicit target", async (
 		expect(state?.gateways.get("org-0")?.slug).toBe("example-0-unified");
 		expect(statements).toHaveLength(1);
 	}
-	expect(queryPlan(sqlite, statements[0]!)).not.toMatch(
-		/SCAN (apps|target_gateway)/,
-	);
+	expect(await planFor(0)).not.toMatch(/Seq Scan on apps/);
 	expect(
 		await getMcpConsentVerificationState(db, {
 			...verificationKey,

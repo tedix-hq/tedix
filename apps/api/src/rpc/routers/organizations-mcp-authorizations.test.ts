@@ -1,14 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { McpRevocationProofError } from "@tedix/auth/mcp-installation-revocation";
-import { createDbClient } from "@tedix/db/client";
-import { coreTable } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { apps } from "@tedix/db/schema/apps";
-import { appCatalog } from "@tedix/db/schema/catalog";
-import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { getMcpConsentGrant } from "@tedix/db/queries/mcp-consent/grants";
 import { replaceMcpConsentSelection } from "@tedix/db/queries/mcp-consent/selections";
 import {
@@ -17,11 +9,8 @@ import {
 } from "@tedix/db/queries/mcp-consent-pending";
 import {
 	mcpConsentGrants,
-	mcpConsentSelections,
-	mcpConsentPending,
-} from "@tedix/db/schema/mcp-consent";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+	auditDeliveryOutbox,
+} from "@tedix/db/schema-pg/core";
 import {
 	beforeEach,
 	describe,
@@ -136,68 +125,9 @@ beforeEach(() => {
 	});
 });
 
-/** A primary that answers every query with D1's overload error. */
-const overloaded: D1Database = (() => {
-	const statement: D1PreparedStatement = new Proxy({} as D1PreparedStatement, {
-		get: (_, key) =>
-			key === "bind"
-				? () => statement
-				: async () => {
-						throw new Error("D1_ERROR: D1 DB is overloaded");
-					},
-	});
-	return {
-		prepare: () => statement,
-		batch: async () => {
-			throw new Error("D1_ERROR: D1 DB is overloaded");
-		},
-	} as unknown as D1Database;
-})();
-
 const seedResource = `INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('00000000-0000-4000-8000-000000000001', 'Example', 'example', 'tenant-example');
 	INSERT INTO organization_members (id, organization_id, descope_user_id, email, status) VALUES ('member', '00000000-0000-4000-8000-000000000001', 'user-example', 'person@example.test', 'active');
 	INSERT INTO apps (id, organization_id, name, slug, metadata) VALUES ('resource-example', '00000000-0000-4000-8000-000000000001', 'Example', 'example-unified', '{"mcpConfig":{"multiOrgConsent":true,"descopeResourceId":"server-example","expectedAudience":"https://example.test/mcp","authMode":"authenticated","codeMode":true}}');`;
-
-function d1Fixture({ primaryDown = false } = {}) {
-	const views = [new DatabaseSync(":memory:"), new DatabaseSync(":memory:")];
-	onTestFinished(() => views.forEach((view) => view.close()));
-	for (const view of views) {
-		for (const table of [
-			organizations,
-			organizationMembers,
-			appCatalog,
-			apps,
-			mcpConsentGrants,
-			mcpConsentSelections,
-			mcpConsentPending,
-		])
-			view.exec(schemaDdl(table));
-		view.exec(seedResource);
-	}
-	const [replica, primary] = views.map((view) => createD1Facade(view));
-	const writer = primaryDown ? overloaded : primary!;
-	const withSession = vi.fn((constraint: string) => {
-		let source = constraint === "first-primary" ? writer : replica!;
-		return {
-			prepare: (sql: string) => {
-				if (!/^\s*select\b/i.test(sql)) source = writer;
-				return source.prepare(sql);
-			},
-			batch: (statements: D1PreparedStatement[]) => {
-				source = writer;
-				return writer.batch(statements);
-			},
-			getBookmark: () => null,
-		};
-	});
-	const binding = { ...primary!, withSession } as D1Database;
-	return {
-		client: grantClient({ ...providerEnv, DB: binding } as CloudflareEnv),
-		withSession,
-		primary: createDbClient(primary!),
-		replica: createDbClient(replica!),
-	};
-}
 
 const providerEnv = {
 	DESCOPE_PROJECT_ID: "project-example",
@@ -295,7 +225,7 @@ describe("MCP authorization on Postgres", () => {
 			...input,
 			consentRevision: "00000000-0000-4000-8000-000000000003",
 		};
-		await db.insert(coreTable(db, mcpConsentGrants)).values([
+		await db.insert(mcpConsentGrants).values([
 			{ ...selection, revision: second.consentRevision },
 			{
 				...selection,
@@ -333,7 +263,7 @@ describe("MCP authorization on Postgres", () => {
 			revoked: true,
 			consentRevision: input.consentRevision,
 		});
-		const audit = await db.select().from(coreTable(db, auditDeliveryOutbox));
+		const audit = await db.select().from(auditDeliveryOutbox);
 		expect(audit).toHaveLength(1);
 		expect(audit[0]).toMatchObject({
 			organizationId: "00000000-0000-4000-8000-000000000001",
@@ -458,62 +388,6 @@ describe("MCP authorization on Postgres", () => {
 		const { client, db } = await postgresFixture();
 		await replaceMcpConsentSelection(db, selection);
 		mocks.loadUser.mockRejectedValue(new Error("Provider unavailable"));
-		await expect(client.verify(input)).resolves.toMatchObject({
-			allowed: false,
-			reason: "provider_unavailable",
-		});
-	});
-});
-
-describe("grant verification across D1 replica lag", () => {
-	it.each(["missing", "expired pending"])(
-		"verifies a fresh primary grant when the replica has %s consent",
-		async (state) => {
-			const { client, primary, replica, withSession } = d1Fixture();
-			await replaceMcpConsentSelection(primary, selection);
-			if (state === "expired pending") {
-				await stageMcpConsentPending(replica, {
-					...selection,
-					expectedActiveRevision: null,
-					expiresAt: "2000-01-01T00:00:00.000Z",
-				});
-			}
-			await expect(client.verify(input)).resolves.toMatchObject({
-				allowed: true,
-				reason: "active",
-			});
-			expect(withSession.mock.calls.map(([constraint]) => constraint)).toEqual([
-				"first-unconstrained",
-				"first-primary",
-			]);
-		},
-	);
-
-	it("refuses a removed grant the replica still allows after only one primary retry", async () => {
-		const { client, replica, withSession } = d1Fixture();
-		await replaceMcpConsentSelection(replica, selection);
-		await expect(client.verify(input)).resolves.toMatchObject({
-			allowed: false,
-			reason: "consent_obsolete",
-		});
-		expect(withSession.mock.calls.map(([constraint]) => constraint)).toEqual([
-			"first-unconstrained",
-			"first-primary",
-		]);
-	});
-
-	it("keeps an existing installation working on the replica while the primary is overloaded, without writing", async () => {
-		const { client, replica } = d1Fixture({ primaryDown: true });
-		await replaceMcpConsentSelection(replica, selection);
-		// The touch and any pending activation would write to the primary and fail.
-		await expect(client.verify(input)).resolves.toMatchObject({
-			allowed: true,
-			reason: "active",
-		});
-	});
-
-	it("answers retryable unavailable, never a refusal, when only the replica can answer", async () => {
-		const { client } = d1Fixture({ primaryDown: true });
 		await expect(client.verify(input)).resolves.toMatchObject({
 			allowed: false,
 			reason: "provider_unavailable",

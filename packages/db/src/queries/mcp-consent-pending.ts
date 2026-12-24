@@ -8,16 +8,14 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonParameter } from "../core-store/dialect";
-import type { DbQueryClient } from "../query-client";
+import { alias } from "drizzle-orm/pg-core";
 import {
-	mcpConsentGrants as d1McpConsentGrants,
-	mcpConsentSelections as d1McpConsentSelections,
-	mcpConsentPending as d1McpConsentPending,
-	type NewMcpConsentPendingRow,
-} from "../schema/mcp-consent";
+	mcpConsentGrants,
+	mcpConsentSelections,
+	mcpConsentPending,
+} from "../schema-pg/core";
+import type { DbQueryClient } from "../query-client";
+import { type NewMcpConsentPendingRow } from "../schema/mcp-consent";
 import {
 	grantIdleCondition,
 	type McpConsentSelectionKey,
@@ -43,7 +41,6 @@ export async function stageMcpConsentPending(
 			),
 		]),
 	].sort();
-	const mcpConsentPending = coreTable(db, d1McpConsentPending);
 	const [row] = await db
 		.insert(mcpConsentPending)
 		.values({ ...input, approvedScopes })
@@ -56,7 +53,6 @@ export async function getMcpConsentPending(
 	db: DbQueryClient,
 	key: McpConsentSelectionKey & { revision: string },
 ) {
-	const mcpConsentPending = coreTable(db, d1McpConsentPending);
 	const [row] = await db
 		.select()
 		.from(mcpConsentPending)
@@ -73,7 +69,7 @@ export async function getMcpConsentPending(
 }
 
 /**
- * One D1 batch adds the immutable candidate as another active grant. The
+ * One atomic batch adds the immutable candidate as another active grant. The
  * predecessor fence passes while the revision seen at staging is still the
  * latest decision or still an active grant, so concurrent installs of one
  * client can each activate; a revocation since staging removed every grant and
@@ -91,9 +87,9 @@ export async function promoteMcpConsentPending(
 	},
 ) {
 	const now = new Date().toISOString();
-	const pg = coreStore(db) === "postgres";
-	const selections = coreTable(db, d1McpConsentSelections);
-	const grants = coreTable(db, d1McpConsentGrants);
+
+	const selections = mcpConsentSelections;
+	const grants = mcpConsentGrants;
 	const selectionKey = and(
 		eq(selections.descopeUserId, input.descopeUserId),
 		eq(selections.mcpServerId, input.mcpServerId),
@@ -131,7 +127,7 @@ export async function promoteMcpConsentPending(
 				),
 			),
 		);
-	const p = alias(coreTable(db, d1McpConsentPending), "p");
+	const p = alias(mcpConsentPending, "p");
 	const a = alias(selections, "a");
 	const sameClient = and(
 		eq(a.descopeUserId, p.descopeUserId),
@@ -165,17 +161,13 @@ export async function promoteMcpConsentPending(
 						eq(p.clientId, input.clientId),
 						eq(p.appId, input.appId),
 						eq(p.revision, input.revision),
-						pg
-							? sql`${p.expectedActiveRevision} IS NOT DISTINCT FROM ${input.expectedActiveRevision}::text`
-							: sql`${p.expectedActiveRevision} IS ${input.expectedActiveRevision}`,
+						sql`${p.expectedActiveRevision} IS NOT DISTINCT FROM ${input.expectedActiveRevision}::text`,
 						gt(p.expiresAt, now),
-						sql`${p.selectedTenantIds} = ${jsonParameter(db, [...input.selectedTenantIds].sort())}`,
-						sql`${p.approvedScopes} = ${jsonParameter(db, [...input.approvedScopes].sort())}`,
+						sql`${p.selectedTenantIds} = ${sql.param([...input.selectedTenantIds].sort(), p.selectedTenantIds)}::jsonb`,
+						sql`${p.approvedScopes} = ${sql.param([...input.approvedScopes].sort(), p.approvedScopes)}::jsonb`,
 						or(
 							and(
-								pg
-									? sql`${input.expectedActiveRevision}::text IS NULL`
-									: sql`${input.expectedActiveRevision} IS NULL`,
+								sql`${input.expectedActiveRevision}::text IS NULL`,
 								notExists(
 									db
 										.select({ one: sql`1` })
@@ -244,10 +236,10 @@ export async function promoteMcpConsentPending(
 		.onConflictDoNothing();
 	// Sign-ins idle past the TTL are removed instead of pruned by count; an
 	// active installation keeps refreshing last_used_at so it never lapses.
-	const expire = db.delete(grants).where(and(grantKey, grantIdleCondition(db)));
+	const expire = db.delete(grants).where(and(grantKey, grantIdleCondition()));
 	// An activated candidate is no longer staged; left behind, it would count
 	// as in use and keep the provider consent after the app is disabled.
-	const pending = coreTable(db, d1McpConsentPending);
+	const pending = mcpConsentPending;
 	const consumed = db.delete(pending).where(
 		and(
 			eq(pending.descopeUserId, input.descopeUserId),

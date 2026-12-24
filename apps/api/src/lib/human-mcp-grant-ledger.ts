@@ -53,7 +53,6 @@ export async function inheritExistingGrant(
 	db: DbClient,
 	env: CloudflareEnv,
 	input: Extract<VerifyHumanMcpGrantInput, { inheritExistingGrant: true }>,
-	replicaDb: (() => DbClient) | undefined,
 ): Promise<
 	| { input: VerifySignedHumanMcpGrantInput }
 	| {
@@ -68,20 +67,12 @@ export async function inheritExistingGrant(
 		mcpServerId: input.mcpServerId,
 		clientId: input.clientId,
 	};
-	const primary = await readGrantState("inherit", () =>
+	const grants = await readGrantState("inherit", () =>
 		listMcpConsentGrants(db, key),
 	).catch(() => undefined);
-	// Like the ledger read, a replica may confirm a grant but never deny one.
-	const grants =
-		primary ??
-		(replicaDb
-			? await readGrantState("inherit_replica", () =>
-					listMcpConsentGrants(replicaDb(), key),
-				).catch(() => undefined)
-			: undefined);
 	const newest = grants?.[0];
 	if (!newest) {
-		if (!primary) return { denied: "provider_unavailable" };
+		if (!grants) return { denied: "provider_unavailable" };
 		return {
 			denied: (await releaseTokenConsent(db, env, input))
 				? "provider_consent_missing"
