@@ -139,7 +139,7 @@ export async function readWorkMapSnapshot(
 					inArray(workItems.disposition, ["proposed", "accepted"]),
 					outsideExcludedProject,
 					workGroupFilter(db, p),
-					titleSubstringFilter(db, p.titleContains?.toLowerCase()),
+					titleSubstringFilter(p.titleContains?.toLowerCase()),
 					p.projectId ? eq(workItems.projectId, p.projectId) : undefined,
 				),
 			)

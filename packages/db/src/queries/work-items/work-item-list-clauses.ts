@@ -196,9 +196,9 @@ export function buildWorkItemBoardClauses(
 			: options.objectiveLinked
 				? isNotNull(items.objectiveId)
 				: isNull(items.objectiveId),
-		workItemIdFilter(db, options.idPrefix),
-		titleSubstringFilter(db, options.titleContains?.toLowerCase()),
-		workTextFilter(db, options.searchText),
+		workItemIdFilter(options.idPrefix),
+		titleSubstringFilter(options.titleContains?.toLowerCase()),
+		workTextFilter(options.searchText),
 		options.priority ? eq(items.priority, options.priority) : undefined,
 		options.customerVisiblePreFilter
 			? and(
@@ -293,7 +293,7 @@ export function buildWorkItemListOrder(
 			desc(items.id),
 		];
 	return [
-		...workTitleRank(db, options.searchText),
+		...workTitleRank(options.searchText),
 		priorityOrder,
 		desc(items.createdAt),
 		desc(items.id),

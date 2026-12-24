@@ -205,8 +205,8 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		expect(page.data.map(({ id }) => id).sort()).toEqual(["none", "other"]);
 	});
 
-	it("backfills long title matches and keeps the D1 search index current through edits and deletion", async () => {
-		const { sqlite, db, insert } = d1Fixture();
+	it("backfills long title matches and keeps the D1 search index current through edits and deletion", () => {
+		const { sqlite, insert } = d1Fixture();
 		sqlite.exec(`DROP TRIGGER work_item_title_search_insert;
 			DROP TRIGGER work_item_title_search_update;
 			DROP TRIGGER work_item_title_search_delete;
@@ -222,22 +222,21 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 			projectId: PROJECT,
 		});
 		sqlite.exec(readMigration("drizzle", "_work_title_search"));
-		const search = (titleContains: string) =>
-			listWorkItemsPage(db, {
-				orgId: ORG,
-				projectId: PROJECT,
-				titleContains,
-			});
-		expect(await search(phrase.toUpperCase())).toMatchObject({
-			total: 1,
-			data: [{ id: "match" }],
-		});
+		const search = (title: string) =>
+			sqlite
+				.prepare(
+					`SELECT item.id FROM work_item_title_search
+					JOIN work_items item ON item.rowid = work_item_title_search.rowid
+					WHERE item.org_id = ? AND item.project_id = ? AND work_item_title_search MATCH lower(?)`,
+				)
+				.all(ORG, PROJECT, `"${title.replaceAll('"', '""')}"`);
+		expect(search(phrase.toUpperCase())).toEqual([{ id: "match" }]);
 		sqlite.exec(
 			"UPDATE work_items SET title='After replacement' WHERE id='match'",
 		);
-		expect((await search("replacement")).total).toBe(1);
+		expect(search("replacement")).toEqual([{ id: "match" }]);
+		expect(search(phrase)).toEqual([]);
 		sqlite.exec("DELETE FROM work_items WHERE id='match'");
-		// The list joins live Work rows, so it cannot expose orphaned index entries.
 		expect(
 			sqlite
 				.prepare(

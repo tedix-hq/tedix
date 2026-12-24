@@ -191,7 +191,7 @@ export async function listOpenWorkItemsAcrossProjects(
 		// bound-params: at most 80 projects, checked above.
 		anyIds(db, storeWorkItems.projectId, params.projectIds),
 		inArray(storeWorkItems.disposition, ["proposed", "accepted"]),
-		titleSubstringFilter(db, titleContains),
+		titleSubstringFilter(titleContains),
 	);
 	const [rows, counts] = await db.batch([
 		db

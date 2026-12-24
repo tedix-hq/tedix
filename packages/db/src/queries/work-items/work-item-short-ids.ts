@@ -1,7 +1,6 @@
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { and, eq, or } from "drizzle-orm";
-import { workItems } from "../../schema/work-items";
+import { workItems } from "../../schema-pg/core";
 import { workItemIdStartsWith } from "./work-item-search";
 
 export function normalizeWorkItemShortIds(
@@ -16,14 +15,13 @@ export function buildWorkItemTitlesByShortIdsStatement(
 	db: DbQueryClient,
 	params: { orgId: string; shortIds: readonly string[] },
 ) {
-	const storeWorkItems = coreTable(db, workItems);
 	return db
-		.select({ id: storeWorkItems.id, title: storeWorkItems.title })
-		.from(storeWorkItems)
+		.select({ id: workItems.id, title: workItems.title })
+		.from(workItems)
 		.where(
 			and(
-				eq(storeWorkItems.orgId, params.orgId),
-				or(...params.shortIds.map((id) => workItemIdStartsWith(db, id))),
+				eq(workItems.orgId, params.orgId),
+				or(...params.shortIds.map((id) => workItemIdStartsWith(id))),
 			),
 		)
 		.limit(params.shortIds.length * 2);

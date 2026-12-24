@@ -1,9 +1,9 @@
 import { and, eq, gte, lte, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptOutcomes } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
+import {
+	workAttemptOutcomes as outcomes,
+	workItems as items,
+} from "../../schema-pg/core";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import {
 	historicalTaskFeatures,
@@ -16,19 +16,15 @@ export async function summarizeTaskLabels(
 ) {
 	const since = new Date(input.now - 30 * 86_400_000).toISOString();
 	const until = new Date(input.now).toISOString();
-	const outcomes = coreTable(db, workAttemptOutcomes);
-	const items = coreTable(db, workItems);
 	const realized = historicalTaskFeatures(db);
 	const predicted = (key: string) =>
 		sql<
 			string | null
-		>`${jsonRead(db, outcomes.metadata, ["routing", "clef", "features", key])}`;
+		>`(${outcomes.metadata} #> '{routing,clef,features}') ->> ${key}::text`;
 	const rows = await db
 		.select({
 			workKind: outcomes.workKind,
-			workClass: sql<
-				string | null
-			>`${jsonRead(db, outcomes.metadata, ["workClass"])}`.as(
+			workClass: sql<string | null>`${outcomes.metadata} ->> 'workClass'`.as(
 				"class_at_settlement",
 			),
 			predictedDifficulty: predicted("difficulty").as("predicted_difficulty"),
