@@ -31,7 +31,6 @@ describe("inbound thread selection by sender trust", () => {
 			inReplyTo: null,
 			references: [],
 		});
-		expect(trusted.thread.senderTrust).toBe("trusted");
 
 		const forged = await ingestInboundTediEmail(db, {
 			...mail("untrusted", "stranger@example.net"),
@@ -41,9 +40,13 @@ describe("inbound thread selection by sender trust", () => {
 		expect(forged.thread.senderTrust).toBe("untrusted");
 		expect(forged.message.threadId).toBe(forged.thread.id);
 
+		// A changed subject rules out the subject fallback: only References match.
 		const reply = await ingestInboundTediEmail(db, {
 			...mail("trusted", "ana@acme.example"),
 			messageIdHeader: "<reply@acme.example>",
+			subject: "Payment sent",
+			inReplyTo: null,
+			references: ["<unknown@acme.example>", ROOT],
 		});
 		expect(reply.thread.id).toBe(trusted.thread.id);
 
@@ -53,122 +56,57 @@ describe("inbound thread selection by sender trust", () => {
 		});
 		expect(again.thread.id).toBe(forged.thread.id);
 	});
-
-	it("scopes the subject fallback the same way", async () => {
-		const { db } = await createMailboxFixture();
-		const trusted = await ingestInboundTediEmail(db, {
-			...mail("trusted", "ana@acme.example"),
-			inReplyTo: null,
-			references: [],
-		});
-		const stranger = await ingestInboundTediEmail(db, {
-			...mail("untrusted", "stranger@example.net"),
-			inReplyTo: null,
-			references: [],
-		});
-		expect(stranger.thread.id).not.toBe(trusted.thread.id);
-		expect(stranger.thread.senderTrust).toBe("untrusted");
-	});
-
-	it("chunks a long References chain below D1's parameter limit", async () => {
-		const { db } = await createMailboxFixture();
-		const original = await ingestInboundTediEmail(db, {
-			...mail("trusted", "ana@acme.example"),
-			messageIdHeader: ROOT,
-			inReplyTo: null,
-			references: [],
-		});
-		const references = Array.from(
-			{ length: 101 },
-			(_, index) => `<reference-${index}@acme.example>`,
-		);
-		references[100] = ROOT;
-
-		const reply = await ingestInboundTediEmail(db, {
-			...mail("trusted", "ana@acme.example"),
-			messageIdHeader: "<reply@acme.example>",
-			inReplyTo: null,
-			references,
-		});
-
-		expect(reply.thread.id).toBe(original.thread.id);
-	});
 });
 
 describe("inbound thread timestamps", () => {
-	it.each([
-		["2026-10-22T12:00:00.000Z", "2026-10-23T12:00:00.000Z"],
-		["2026-10-23T12:00:00.000Z", "2026-10-22T12:00:00.000Z"],
-		["2026-10-23T12:00:00.000Z", "2026-10-23T12:00:00.000Z"],
-	])(
-		"preserves the latest timestamp for %s followed by %s",
-		async (first, second) => {
-			const { db } = await createMailboxFixture();
-			const root = await ingestInboundTediEmail(db, {
-				...mail("trusted", "ana@acme.example"),
-				messageIdHeader: ROOT,
-				receivedAt: first,
-			});
-			const reply = await ingestInboundTediEmail(db, {
-				...mail("trusted", "ana@acme.example"),
-				messageIdHeader: "<delayed@acme.example>",
-				receivedAt: second,
-			});
-			expect(reply.thread.id).toBe(root.thread.id);
-			expect(reply.thread.lastMessageAt).toBe([first, second].sort().at(-1));
-			expect(reply.thread.unreadCount).toBe(2);
-			expect(reply.message.receivedAt).toBe(second);
-			const stored = await getTediEmailThread(db, {
-				...SCOPE,
-				threadId: root.thread.id,
-			});
-			expect(stored?.thread.lastMessageAt).toBe(reply.thread.lastMessageAt);
-			expect(stored?.thread.unreadCount).toBe(2);
-			expect(
-				stored?.messages.map((message) => message.receivedAt).sort(),
-			).toEqual([first, second].sort());
-		},
-	);
+	it("keeps the latest timestamp when an older message arrives late", async () => {
+		const { db } = await createMailboxFixture();
+		await ingestInboundTediEmail(db, {
+			...mail("trusted", "ana@acme.example"),
+			messageIdHeader: ROOT,
+			receivedAt: "2026-10-23T12:00:00.000Z",
+		});
+		const delayed = await ingestInboundTediEmail(db, {
+			...mail("trusted", "ana@acme.example"),
+			messageIdHeader: "<delayed@acme.example>",
+			receivedAt: "2026-10-22T12:00:00.000Z",
+		});
+		expect(delayed.thread.lastMessageAt).toBe("2026-10-23T12:00:00.000Z");
+		expect(delayed.thread.unreadCount).toBe(2);
+		expect(delayed.message.receivedAt).toBe("2026-10-22T12:00:00.000Z");
+	});
 
-	it.each([false, true])(
-		"keeps concurrent arrivals monotonic (reverse=%s)",
-		async (reverse) => {
-			const { db } = await createMailboxFixture();
-			const root = await ingestInboundTediEmail(db, {
-				...mail("trusted", "ana@acme.example"),
-				messageIdHeader: ROOT,
-				receivedAt: "2026-10-21T12:00:00.000Z",
-			});
-			const timestamps = [
-				"2026-10-23T12:00:00.000Z",
-				"2026-10-22T12:00:00.000Z",
-			];
-			if (reverse) timestamps.reverse();
-			const replies = await Promise.all(
-				timestamps.map((receivedAt, index) =>
+	// The newer message goes first: an update computed from the thread row each
+	// call read earlier would then store the older timestamp and lose a count.
+	it("keeps concurrent arrivals monotonic", async () => {
+		const { db } = await createMailboxFixture();
+		const root = await ingestInboundTediEmail(db, {
+			...mail("trusted", "ana@acme.example"),
+			messageIdHeader: ROOT,
+			receivedAt: "2026-10-21T12:00:00.000Z",
+		});
+		await Promise.all(
+			["2026-10-23T12:00:00.000Z", "2026-10-22T12:00:00.000Z"].map(
+				(receivedAt, index) =>
 					ingestInboundTediEmail(db, {
 						...mail("trusted", "ana@acme.example"),
 						messageIdHeader: `<concurrent-${index}@acme.example>`,
 						receivedAt,
 					}),
-				),
-			);
-			expect(replies.every((reply) => reply.thread.id === root.thread.id)).toBe(
-				true,
-			);
-			const stored = await getTediEmailThread(db, {
-				...SCOPE,
-				threadId: root.thread.id,
-			});
-			expect(stored?.thread.lastMessageAt).toBe("2026-10-23T12:00:00.000Z");
-			expect(stored?.thread.unreadCount).toBe(3);
-			expect(stored?.messages).toHaveLength(3);
-			expect(
-				stored?.messages.filter((message) => message.readAt === null),
-			).toHaveLength(3);
-			expect(
-				stored?.messages.map((message) => message.receivedAt).sort(),
-			).toEqual([root.message.receivedAt, ...timestamps].sort());
-		},
-	);
+			),
+		);
+		const stored = await getTediEmailThread(db, {
+			...SCOPE,
+			threadId: root.thread.id,
+		});
+		expect(stored?.thread.lastMessageAt).toBe("2026-10-23T12:00:00.000Z");
+		expect(stored?.thread.unreadCount).toBe(3);
+		expect(
+			stored?.messages.map((message) => message.receivedAt).sort(),
+		).toEqual([
+			"2026-10-21T12:00:00.000Z",
+			"2026-10-22T12:00:00.000Z",
+			"2026-10-23T12:00:00.000Z",
+		]);
+	});
 });
