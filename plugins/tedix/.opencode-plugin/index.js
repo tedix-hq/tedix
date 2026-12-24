@@ -1,6 +1,7 @@
 /**
  * Tedix for OpenCode: the remote MCP connection, the shared skills, the
- * session's Agent-Session identity and the Tedix lifecycle hooks.
+ * session's Agent-Session identity, the Tedix lifecycle hooks and, in
+ * `inference.js`, the organization's models with their own sign-in.
  *
  * One default export serves both plugin APIs: OpenCode 1 (1.18.29 and newer)
  * calls `server()`, OpenCode 2 calls `setup()`. Configure this directory, not
@@ -13,13 +14,20 @@
  * support, each hook adds nothing and never blocks a turn.
  *
  * Options: `{ "hooks": false }` keeps only MCP, skills and identity;
- * `{ "mcp": false }` leaves the MCP entry to your own configuration.
+ * `{ "mcp": false }` leaves the MCP entry to your own configuration;
+ * `{ "models": false }` leaves out the Tedix models provider.
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+	inferenceHooks,
+	OAUTH_CLIENT_ID,
+	OAUTH_REDIRECT_URI,
+	setupInference,
+} from "./inference.js";
 
 const MANIFEST = JSON.parse(
 	readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
@@ -27,10 +35,6 @@ const MANIFEST = JSON.parse(
 const MCP_URL = JSON.parse(
 	readFileSync(new URL("../mcp.json", import.meta.url), "utf8"),
 ).mcpServers.tedix.url;
-const OAUTH_CLIENT_ID =
-	"https://os.tedix.dev/.well-known/oauth-client/opencode.json";
-/** The client's only registered redirect; OpenCode 2 otherwise picks a random port. */
-const OAUTH_REDIRECT_URI = "http://127.0.0.1:19876/mcp/oauth/callback";
 const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 const CONTEXT_LIMIT = 10_100;
 /** OpenCode tool (1 and 2) -> the host tool name `situational-recall` matches. */
@@ -382,7 +386,10 @@ async function server({ directory, client }, options = {}) {
 					})
 			: undefined;
 
+	const inference =
+		options.models === false ? undefined : inferenceHooks(client);
 	const plugin = {
+		...(inference && { auth: inference.auth }),
 		config: async (config) => {
 			if (options.mcp !== false) {
 				config.mcp ??= {};
@@ -397,6 +404,7 @@ async function server({ directory, client }, options = {}) {
 				const paths = config.skills.paths ?? [];
 				if (!paths.includes(SKILLS)) config.skills.paths = [...paths, SKILLS];
 			}
+			await inference?.config(config);
 		},
 		event: async ({ event }) => {
 			const info = event.properties?.info;
@@ -535,6 +543,10 @@ async function setup(ctx) {
 		await ctx.skill.transform((editor) => {
 			for (const skill of skills) if (!editor.get(skill.id)) editor.add(skill);
 		});
+	const inference =
+		options.models !== false && ctx.integration?.transform
+			? await setupInference(ctx)
+			: undefined;
 
 	await ctx.session.hook("context", (event) => {
 		tedix.remember(event.sessionID, {
@@ -603,6 +615,7 @@ async function setup(ctx) {
 
 	const controller = new AbortController();
 	const handle = async (event) => {
+		inference?.event(event);
 		const data = event.data ?? {};
 		const id = data.sessionID;
 		// Cancellation can skip both shell creation and execute.after.
@@ -672,6 +685,7 @@ async function setup(ctx) {
 	})();
 	return () => {
 		controller.abort();
+		inference?.close();
 		shells.clear();
 		shellCalls.clear();
 		tedix.close();

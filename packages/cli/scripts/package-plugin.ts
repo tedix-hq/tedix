@@ -255,7 +255,11 @@ export function packageFiles(
 		if (host === "devin") {
 			files.set(".devin-plugin/plugin.json", json(hostManifest(root, "devin")));
 			if (local) addFiles(root, files, ["hooks.json"]);
-		} else addFiles(root, files, [".opencode-plugin/index.js"]);
+		} else
+			addFiles(root, files, [
+				".opencode-plugin/index.js",
+				".opencode-plugin/inference.js",
+			]);
 		return files;
 	}
 	const manifest = readJson(root, "plugin.json");

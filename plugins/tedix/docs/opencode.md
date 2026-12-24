@@ -47,6 +47,35 @@ opencode api GET /api/mcp -H "x-opencode-directory:$PWD"
 `opencode mcp auth tedix` opens the shared Tedix consent page. Complete it
 yourself; installing the plugin grants no access.
 
+## Use your organization's models
+
+You can chat in OpenCode with the models your organization allows, without an
+account at a model vendor. This is a second sign-in, separate from the Tedix
+tools connection above. Signing in to one never gives access to the other.
+
+1. Start the sign-in. In OpenCode 1, run
+   `opencode auth login --provider tedix`. In OpenCode 2, run
+   `opencode auth login tedix`, or connect **Tedix** from the app's provider list.
+2. In the browser, choose one organization and select the model permission.
+3. Restart OpenCode 1. OpenCode 2 shows the models right away.
+
+The models appear under **Tedix**. To check the list, run `opencode models`. An
+owner decides which models are allowed, and each request counts toward your
+organization's usage and limits. To sign out, run `opencode auth logout`.
+
+If the browser page or OpenCode reports a problem:
+
+| Message                                 | What to do                                                                              |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| This sign-in does not allow models      | Sign in again and select the model permission on the Tedix page.                        |
+| single organization grant required      | Sign in again and choose exactly one organization.                                      |
+| Another sign-in is using port 19876     | Finish or close the other sign-in, such as `opencode mcp auth tedix`, then try again.   |
+| Sign in to Tedix models again           | The sign-in ended or was revoked. Start again from step 1.                              |
+| No **Tedix** models after you signed in | In OpenCode 1, restart, then look for "Tedix models are unavailable" in OpenCode's log. |
+
+The models accept text only. To leave this provider out, set `"models": false`
+in the plugin options below.
+
 ## Running a manual check from a script
 
 When the prompt is an argument and you have no input to pipe, close stdin:
@@ -118,6 +147,7 @@ Options use OpenCode 1's tuple form, which OpenCode 2 also reads:
 
 `"hooks": false` keeps the MCP connection, skills and identity without any
 CLI hook. `"mcp": false` leaves the MCP entry to your own configuration.
+`"models": false` leaves out the Tedix models provider.
 
 ## OAuth
 
@@ -128,3 +158,8 @@ redirect is OpenCode's default callback,
 `http://127.0.0.1:19876/mcp/oauth/callback`. Keep OpenCode's default
 `callbackPort`. The client must appear as a verified client of the selected
 MCP resource before Tedix can save consent.
+
+The models sign-in uses the same client and callback, with its own issuer,
+consent and refresh token. It asks for `https://api.tedix.dev/v1` and only
+`inference.invoke`, and the plugin refuses any broader token. OpenCode keeps
+these tokens under the `tedix` provider, apart from its MCP tokens.

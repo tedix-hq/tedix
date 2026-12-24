@@ -1252,6 +1252,11 @@ To check that OpenCode can really read from Tedix, run
 OpenCode's own Tedix sign-in and prints the account it read as; if the read
 fails, sign in again with `opencode mcp auth tedix`.
 
+To chat with your organization's models in OpenCode, use a separate sign-in:
+run `opencode auth login --provider tedix` in OpenCode 1 or
+`opencode auth login tedix` in OpenCode 2. Choose one organization and select
+the model permission in the browser. You need no account at a model vendor.
+
 ## Antigravity
 
 Open **Settings → Agents** in the Tedix desktop app and connect Antigravity,

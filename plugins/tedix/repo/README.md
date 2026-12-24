@@ -53,6 +53,9 @@ Complete the MCP sign-in in Devin. Each host keeps its own OAuth grant.
 Add `<absolute-path-to-this-checkout>/.opencode-plugin` to the `plugin` list
 in your OpenCode configuration, restart, then run `opencode mcp auth tedix`.
 Keep the complete checkout: the adapter uses its shared `skills/` directory.
+To also use your organization's models, run
+`opencode auth login --provider tedix` in OpenCode 1 or
+`opencode auth login tedix` in OpenCode 2.
 
 **Skills only, for any agent that reads Agent Skills**
 
