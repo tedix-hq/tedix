@@ -26,6 +26,7 @@ import type {
 	OrganizationFeatures,
 	OrganizationMetadata,
 } from "../schema/organizations";
+import type { CommitmentWakeSource } from "../schema/commitment-wake-outbox";
 import { createdByKinds } from "../schema/os-actor-kinds";
 import type {
 	PrincipalType,
@@ -3302,14 +3303,18 @@ export const commitmentWakeOutbox = pgTable(
 	"commitment_wake_outbox",
 	{
 		id: text("id").primaryKey(),
-		kind: text("kind").notNull(),
+		kind: text("kind").$type<"commitment_wake">().notNull(),
 		orgId: text("org_id").notNull(),
-		sourceKind: text("source_kind").notNull(),
+		sourceKind: text("source_kind").$type<CommitmentWakeSource>().notNull(),
 		sourceId: text("source_id").notNull(),
 		changeKey: text("change_key"),
 		dueAt: text("due_at").notNull(),
 		nextSendAt: text("next_send_at").notNull(),
-		cursor: jsonb("cursor"),
+		cursor: jsonb("cursor").$type<{
+			changedAt: string;
+			key: string;
+			tediId: string;
+		}>(),
 		completedAt: text("completed_at"),
 	},
 	(t) => [
@@ -8720,7 +8725,11 @@ export const platformCronCheckpoints = pgTable(
 	{
 		scheduleId: text("schedule_id").primaryKey(),
 		through: text("through").notNull(),
-		cursor: jsonb("cursor"),
+		cursor: jsonb("cursor").$type<{
+			changedAt: string;
+			key: string;
+			tediId: string;
+		}>(),
 	},
 	(t) => [],
 );

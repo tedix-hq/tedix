@@ -11,20 +11,18 @@ import {
 	sql,
 	type SQL,
 } from "drizzle-orm";
-import { type SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
-import { memoryFacts } from "../../schema/memory-facts";
-import { organizationMembers } from "../../schema/organization-members";
-import { tedis } from "../../schema/tedis";
-import { workInteractions } from "../../schema/work-interactions";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
+import {
+	memoryFacts as mf,
+	organizationMembers as m,
+	tedis as t,
+	workAttempts as a,
+	workInteractions as wi,
+	workItems as w,
+} from "../../schema-pg/core";
 import {
 	type CommitmentChange,
 	binary,
-	indexedBy,
 	twoDaysAfter,
 } from "./commitment-changes";
 import {
@@ -58,14 +56,8 @@ export async function listCommitmentChanges(
 		rawOrder,
 		builderPageFilter,
 		matchesSource,
-	} = commitmentChangeFilters(db, source, page?.cursor);
-	const outcome = jsonRead(db, sql`e.payload`, ["outcome"]);
-	// SQLite needs CROSS JOIN to fix the loop order; Postgres rejects CROSS JOIN ... ON.
-	const orderedJoin =
-		coreStore(db) === "postgres" ? sql`JOIN` : sql`CROSS JOIN`;
-	const attemptNumberIndex = indexedBy(db, "uniq_work_attempt_number");
-	const resolved = sql`r.resolves_request = ${booleanValue(db, true)}`;
-	// D1 rejects the eight-term compound scan; keep each statement to four terms.
+	} = commitmentChangeFilters(source, page?.cursor);
+	const outcome = sql`e.payload->>'outcome'`;
 	// Raw: these compound scans need AS MATERIALIZED windows and a fixed join order, which Drizzle cannot emit.
 	const statements = [
 		sql`
@@ -81,20 +73,16 @@ export async function listCommitmentChanges(
 				'work' AS kind, w.id AS "objectId",
 				CASE WHEN e.event_type = 'attempt.settled' THEN ${outcome} ELSE e.event_type END AS state,
 				e.occurred_at AS "changedAt"
-			-- CROSS JOIN fixes the loop order: the two-minute event window drives
-			-- the Work Item seek, then the tenant's tedis. A plain JOIN let SQLite
-			-- start from every tedi of every tenant and walk each tenant's whole
-			-- work_items index per tedi (273k rows read per window on 23 Oct 2026).
-			FROM recent_work_events e ${orderedJoin} work_items w ON w.id = e.work_item_id AND w.org_id = e.org_id
-			${orderedJoin} tedis t ON t.organization_id = w.org_id AND t.status = 'active'
+			FROM recent_work_events e JOIN work_items w ON w.id = e.work_item_id AND w.org_id = e.org_id
+			JOIN tedis t ON t.organization_id = w.org_id AND t.status = 'active'
 				AND ((w.accountable_owner_type = 'tedi' AND w.accountable_owner_id = t.id)
 				OR (w.steward_type = 'tedi' AND w.steward_id = t.id)
 				OR EXISTS (SELECT 1 FROM projects p WHERE p.org_id = w.org_id AND p.id = w.project_id AND p.lead_tedi_id = t.id)
-				OR EXISTS (SELECT 1 FROM work_attempts a${attemptNumberIndex} WHERE a.org_id = w.org_id AND a.work_item_id = w.id AND a.executor_type = 'tedi' AND a.executor_id = t.id))
+				OR EXISTS (SELECT 1 FROM work_attempts a WHERE a.org_id = w.org_id AND a.work_item_id = w.id AND a.executor_type = 'tedi' AND a.executor_id = t.id))
 			WHERE w.disposition NOT IN ('completed', 'cancelled')
 				AND NOT (e.actor_type = 'tedi' AND e.actor_id = t.id)
 				AND (e.event_type NOT IN ('lane.stale', 'attempt.expired') OR NOT EXISTS (
-					SELECT 1 FROM work_attempts a${attemptNumberIndex}
+					SELECT 1 FROM work_attempts a
 					WHERE a.org_id = w.org_id AND a.work_item_id = w.id
 						AND a.runtime_state = 'running' AND a.expires_at > ${through}
 						AND a.heartbeat_at > e.occurred_at))
@@ -107,7 +95,7 @@ export async function listCommitmentChanges(
 				'approval', p.id, p.status, p.resolved_at
 			FROM resolved_work_approvals p JOIN work_approval_decisions d ON d.proposal_id = p.id
 			JOIN tedis t ON t.organization_id = p.org_id AND t.status = 'active' AND p.requester_type = 'tedi' AND p.requester_id = t.id
-			JOIN work_items w${indexedBy(db, "uniq_work_items_org_id")} ON w.id = p.work_item_id AND w.org_id = p.org_id
+			JOIN work_items w ON w.id = p.work_item_id AND w.org_id = p.org_id
 			WHERE p.resolved_at > ${after} AND p.resolved_at <= ${through} AND p.status IN ('approved', 'rejected')
 				AND w.disposition NOT IN ('completed', 'cancelled') AND NOT (d.decider_type = 'tedi' AND d.decider_id = t.id)
 			UNION ALL
@@ -134,7 +122,7 @@ export async function listCommitmentChanges(
 				'interaction' AS kind, i.id AS "objectId", 'answered' AS state, r.responded_at AS "changedAt"
 			FROM recent_responses r JOIN work_interactions i ON i.id = r.interaction_id AND i.org_id = r.org_id
 			JOIN tedis t ON t.organization_id = i.org_id AND t.status = 'active' AND i.creator_type = 'tedi' AND i.creator_id = t.id
-			WHERE r.responded_at > ${after} AND r.responded_at <= ${through} AND ${resolved}
+			WHERE r.responded_at > ${after} AND r.responded_at <= ${through} AND r.resolves_request
 				AND NOT (r.responder_type = 'tedi' AND r.responder_id = t.id)
 				AND (i.work_item_id IS NULL OR EXISTS (SELECT 1 FROM work_items w WHERE w.id = i.work_item_id AND w.org_id = i.org_id AND w.disposition NOT IN ('completed', 'cancelled')))
 			UNION ALL
@@ -168,8 +156,7 @@ export async function listCommitmentChanges(
 		WITH overdue_work AS MATERIALIZED (
 			SELECT * FROM work_items WHERE deadline > ${after} AND deadline <= ${through} AND ${sourceFilter("work_item", "org_id")}
 			UNION ALL
-			-- A plain OR lets SQLite scan every NULL deadline instead of seeking due_date.
-			SELECT * FROM work_items${indexedBy(db, "idx_work_items_due_date")}
+			SELECT * FROM work_items
 			WHERE due_date > ${after} AND due_date <= ${through} AND deadline IS NULL AND ${sourceFilter("work_item", "org_id")}
 		), changes AS (
 			SELECT 'overdue:' || w.id || ':' || coalesce(w.deadline, w.due_date) AS key, w.org_id AS "orgId", t.id AS "tediId", t.slug,
@@ -181,22 +168,11 @@ export async function listCommitmentChanges(
 		SELECT DISTINCT key, "orgId", "tediId", slug, kind, "objectId", state, "changedAt" FROM changes
 		`,
 	];
-	const t = coreTable(db, tedis);
-	const m = coreTable(db, organizationMembers);
-	const w = coreTable(db, workItems);
-	const a = coreTable(db, workAttempts);
-	const wi = coreTable(db, workInteractions);
-	const mf = coreTable(db, memoryFacts);
-	const hinted = <T extends SQLiteTable>(table: T, index: string): T | SQL =>
-		source || coreStore(db) === "postgres"
-			? table
-			: sql`${table}${indexedBy(db, index)}`;
 	const personalMembers = and(
 		eq(m.organizationId, t.organizationId),
 		eq(m.userId, t.ownerUserId),
 		eq(m.status, "active"),
 	);
-	const memberWork = hinted(w, "idx_work_items_accountable_owner");
 	const memberOwnsWork = and(
 		eq(w.orgId, m.organizationId),
 		eq(w.accountableOwnerType, "user"),
@@ -221,7 +197,7 @@ export async function listCommitmentChanges(
 			)
 			.from(t)
 			.innerJoin(m, personalMembers)
-			.innerJoin(memberWork, memberOwnsWork)
+			.innerJoin(w, memberOwnsWork)
 			.where(
 				and(
 					eq(t.scope, "personal"),
@@ -240,12 +216,12 @@ export async function listCommitmentChanges(
 					"work",
 					w.id,
 					sql`'idle'`,
-					twoDaysAfter(db, workTouched),
+					twoDaysAfter(workTouched),
 				),
 			)
 			.from(t)
 			.innerJoin(m, personalMembers)
-			.innerJoin(memberWork, memberOwnsWork)
+			.innerJoin(w, memberOwnsWork)
 			.where(
 				and(
 					eq(t.scope, "personal"),
@@ -257,7 +233,7 @@ export async function listCommitmentChanges(
 					notExists(
 						db
 							.select({ one: sql`1` })
-							.from(hinted(a, "uniq_work_attempt_number"))
+							.from(a)
 							.where(
 								and(
 									eq(a.orgId, w.orgId),
@@ -277,13 +253,13 @@ export async function listCommitmentChanges(
 					"interaction",
 					wi.id,
 					sql`'idle'`,
-					twoDaysAfter(db, wi.createdAt),
+					twoDaysAfter(wi.createdAt),
 				),
 			)
 			.from(t)
 			.innerJoin(m, personalMembers)
 			.innerJoin(
-				hinted(wi, "idx_work_interactions_target_status"),
+				wi,
 				and(
 					eq(wi.orgId, m.organizationId),
 					eq(wi.targetType, "user"),
@@ -325,10 +301,10 @@ export async function listCommitmentChanges(
 					"memory",
 					mf.id,
 					sql`'overdue'`,
-					jsonRead(db, mf.metadata, ["dueAt"]),
+					sql`${mf.metadata}->>'dueAt'`,
 				),
 			)
-			.from(hinted(mf, "idx_memory_facts_type"))
+			.from(mf)
 			.innerJoin(
 				t,
 				and(
@@ -345,8 +321,8 @@ export async function listCommitmentChanges(
 					isNull(mf.archivedAt),
 					isNull(mf.validTo),
 					notInArray(mf.reviewStatus, ["rejected", "superseded", "disputed"]),
-					sql`${jsonRead(db, mf.metadata, ["dueAt"])} > ${after}`,
-					sql`${jsonRead(db, mf.metadata, ["dueAt"])} <= ${through}`,
+					sql`${mf.metadata}->>'dueAt' > ${after}`,
+					sql`${mf.metadata}->>'dueAt' <= ${through}`,
 				),
 			),
 	];
@@ -381,9 +357,9 @@ export async function listCommitmentChanges(
 				.from(changes)
 				.where(builderPageFilter(changes))
 				.orderBy(
-					binary(db, changes.changedAt),
-					binary(db, changes.key),
-					binary(db, changes.tediId),
+					binary(changes.changedAt),
+					binary(changes.key),
+					binary(changes.tediId),
 				)
 				.limit(limit),
 		);

@@ -6,7 +6,6 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -379,42 +378,32 @@ describe("commitment wake coalescing", () => {
 		});
 	});
 
-	// A transient D1 read failure, and D1's limit on compound scan terms, exist
-	// only on that store.
+	// Run events live in the D1 logs store, so its transient failures remain.
 	it("defers instead of failing when the D1 run-state read is unavailable", async () => {
+		const f = await fixture();
+		await insertWorkChanges(f.seed, ["change-0"]);
+		await advanceCommitmentWakeCheckpoint(f.db, after);
 		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		sqlite.exec(`${seededRows}
-			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('change-0','org-1','work-1','work.accepted','user','owner','${changedAt}')`);
-		const binding = createD1Facade({
+		const logs = createD1Facade({
 			prepare(query) {
-				// Live D1 rejects scans with too many compound terms.
-				expect((query.match(/\bUNION\b/gi) ?? []).length).toBeLessThan(4);
 				if (/from "tedi_runtime_events"/.test(query))
 					throw new Error("D1_ERROR: D1 DB is overloaded. Too many requests");
 				return sqlite.prepare(query);
 			},
 			exec: (query) => sqlite.exec(query),
 		});
-		const db = createDbClient(binding);
-		await advanceCommitmentWakeCheckpoint(db, after);
 		const fetch = vi.fn(async () => accepted());
 		expect(
-			await processCommitmentWakePage(
-				{
-					DB: binding,
-					ENVIRONMENT: "test",
-					TEDI_SERVICE: { fetch },
-				} as unknown as CloudflareEnv,
-				now,
-				{ minWakeIntervalMs: 0 },
-			),
+			await wakePage({ ...f.env(fetch), LOGS_DB: logs }, now, {
+				minWakeIntervalMs: 0,
+			}),
 		).toMatchObject({
 			deferred: 1,
 			runStateUnavailable: 1,
 			failed: 0,
 		});
 		expect(fetch).not.toHaveBeenCalled();
-		expect(await lastCommitmentWakeCheckpoint(db)).toBe(after);
+		expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
 	});
 
 	it("ignores another tenant's terminal evidence for the same run", async () => {

@@ -1,5 +1,4 @@
 import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import type { DbClient } from "../../client";
 import type { CommitmentWakeSource } from "../../schema/commitment-wake-outbox";
 import { binary, type CommitmentChange } from "./commitment-changes";
 import type { CommitmentWakeCursor } from "./commitment-wake-cursor";
@@ -37,7 +36,6 @@ export function commitmentChangeProjection(tedi: {
 }
 
 export function commitmentChangeFilters(
-	db: DbClient,
 	source: CommitmentChangeSource | undefined,
 	cursor: CommitmentWakeCursor | null | undefined,
 ) {
@@ -51,7 +49,7 @@ export function commitmentChangeFilters(
 		changedAt: sql.identifier("changedAt"),
 		tediId: sql.identifier("tediId"),
 	};
-	const rawOrder = sql`${binary(db, columns.changedAt)}, ${binary(db, columns.key)}, ${binary(db, columns.tediId)}`;
+	const rawOrder = sql`${binary(columns.changedAt)}, ${binary(columns.key)}, ${binary(columns.tediId)}`;
 	const rawPageFilter = sql`WHERE ${source?.changeKey ? sql`${columns.key} = ${source.changeKey}` : sql`TRUE`}
 		AND ${sessionTedi ? sql`${columns.tediId} = ${sessionTedi}` : sql`TRUE`}
 		AND ${cursor ? sql`(${rawOrder}) > (${cursor.changedAt}, ${cursor.key}, ${cursor.tediId})` : sql`TRUE`}`;

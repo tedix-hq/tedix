@@ -10,20 +10,16 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead } from "../../core-store/dialect";
+import { commitmentWakeOutbox as outbox } from "../../schema-pg/core";
 import { chunkForBoundParams } from "../../utils/batch";
-import {
-	commitmentWakeOutbox,
-	type CommitmentWakeSource,
-} from "../../schema/commitment-wake-outbox";
+import type { CommitmentWakeSource } from "../../schema/commitment-wake-outbox";
 import { type CommitmentChange, binary } from "./commitment-changes";
 import {
 	type CommitmentWakeCursor,
 	commitmentWakeCursorBefore,
 } from "./commitment-wake-cursor";
 
-export type CommitmentWakeDueRow = typeof commitmentWakeOutbox.$inferSelect;
+export type CommitmentWakeDueRow = typeof outbox.$inferSelect;
 
 function commitmentWakeSource(change: CommitmentChange): {
 	sourceKind: CommitmentWakeSource;
@@ -56,7 +52,6 @@ export async function retainCommitmentWakeChanges(
 	db: DbClient,
 	changes: CommitmentChange[],
 ) {
-	const outbox = coreTable(db, commitmentWakeOutbox);
 	const rows = changes.map((change) => {
 		const source = commitmentWakeSource(change);
 		const changeKey =
@@ -73,7 +68,6 @@ export async function retainCommitmentWakeChanges(
 			nextSendAt: new Date(Date.parse(change.changedAt) + 30_000).toISOString(),
 		};
 	});
-	// Stay below D1's 100-parameter limit, including the revision key.
 	for (let at = 0; at < rows.length; at += 10)
 		await db
 			.insert(outbox)
@@ -81,10 +75,7 @@ export async function retainCommitmentWakeChanges(
 			.onConflictDoNothing();
 }
 
-function commitmentWakeEnvironment(
-	outbox: typeof commitmentWakeOutbox,
-	environment: string,
-) {
+function commitmentWakeEnvironment(environment: string) {
 	return sql`(${outbox.sourceKind} NOT IN ('gadget', 'skill')
 		OR (${outbox.sourceKind} = 'gadget' AND EXISTS (SELECT 1 FROM os_gadget_executions g WHERE g.id = ${outbox.sourceId} AND g.organization_id = ${outbox.orgId} AND g.runtime_environment = ${environment}))
 		OR (${outbox.sourceKind} = 'skill' AND EXISTS (SELECT 1 FROM skill_runs s WHERE s.id = ${outbox.sourceId} AND s.organization_id = ${outbox.orgId} AND s.runtime_environment = ${environment})))`;
@@ -95,7 +86,6 @@ export async function listDueCommitmentWakes(
 	now: string,
 	environment: string,
 ) {
-	const outbox = coreTable(db, commitmentWakeOutbox);
 	return db
 		.select()
 		.from(outbox)
@@ -103,7 +93,7 @@ export async function listDueCommitmentWakes(
 			and(
 				isNull(outbox.completedAt),
 				lte(outbox.nextSendAt, now),
-				commitmentWakeEnvironment(outbox, environment),
+				commitmentWakeEnvironment(environment),
 			),
 		)
 		.orderBy(outbox.nextSendAt, outbox.id)
@@ -115,7 +105,6 @@ export async function getDueCommitmentWake(
 	id: string,
 	environment: string,
 ) {
-	const outbox = coreTable(db, commitmentWakeOutbox);
 	const [row] = await db
 		.select()
 		.from(outbox)
@@ -123,7 +112,7 @@ export async function getDueCommitmentWake(
 			and(
 				eq(outbox.id, id),
 				isNull(outbox.completedAt),
-				commitmentWakeEnvironment(outbox, environment),
+				commitmentWakeEnvironment(environment),
 			),
 		)
 		.limit(1);
@@ -135,7 +124,6 @@ export async function recordCommitmentWakesQueued(
 	ids: string[],
 	now: string,
 ) {
-	const outbox = coreTable(db, commitmentWakeOutbox);
 	for (const chunk of chunkForBoundParams(ids, 50))
 		await db
 			.update(outbox)
@@ -149,7 +137,6 @@ export async function recordCommitmentWakeProgress(
 	cursor: CommitmentWakeCursor | null,
 	now: string,
 ) {
-	const outbox = coreTable(db, commitmentWakeOutbox);
 	const [updated] = await db
 		.update(outbox)
 		.set(cursor ? { cursor } : { completedAt: now })
@@ -161,9 +148,9 @@ export async function recordCommitmentWakeProgress(
 				eq(outbox.dueAt, row.dueAt),
 				// A duplicate queue delivery cannot move the page cursor backwards.
 				cursor
-					? commitmentWakeCursorBefore(db, outbox.cursor, cursor)
+					? commitmentWakeCursorBefore(outbox.cursor, cursor)
 					: row.cursor
-						? sql`${outbox.cursor} = ${jsonParameter(db, row.cursor)}`
+						? eq(outbox.cursor, row.cursor)
 						: isNull(outbox.cursor),
 			),
 		)
@@ -186,7 +173,6 @@ export async function coalesceCommitmentSessionWake(
 	db: DbClient,
 	params: { orgId: string; tediId: string; changedAt: string; now: string },
 ) {
-	const outbox = coreTable(db, commitmentWakeOutbox);
 	const { orgId, tediId, changedAt, now } = params;
 	const pending = sql`${outbox.completedAt} IS NULL`;
 	await db
@@ -205,8 +191,8 @@ export async function coalesceCommitmentSessionWake(
 		.onConflictDoUpdate({
 			target: outbox.id,
 			set: {
-				dueAt: sql`CASE WHEN ${pending} AND ${binary(db, outbox.dueAt)} > ${changedAt} THEN ${outbox.dueAt} ELSE excluded.due_at END`,
-				cursor: sql`CASE WHEN ${pending} AND ${outbox.cursor} IS NOT NULL AND ${binary(db, jsonRead(db, outbox.cursor, ["changedAt"]))} <= ${changedAt} THEN ${outbox.cursor} ELSE excluded.cursor END`,
+				dueAt: sql`CASE WHEN ${pending} AND ${binary(outbox.dueAt)} > ${changedAt} THEN ${outbox.dueAt} ELSE excluded.due_at END`,
+				cursor: sql`CASE WHEN ${pending} AND ${outbox.cursor} IS NOT NULL AND ${binary(sql`${outbox.cursor}->>'changedAt'`)} <= ${changedAt} THEN ${outbox.cursor} ELSE excluded.cursor END`,
 				nextSendAt: sql`CASE WHEN ${pending} THEN ${outbox.nextSendAt} ELSE excluded.next_send_at END`,
 				completedAt: null,
 			},
@@ -217,7 +203,6 @@ export async function pruneCommitmentWakeReceipts(
 	db: DbClient,
 	before: string,
 ) {
-	const outbox = coreTable(db, commitmentWakeOutbox);
 	const expired = db
 		.select({ id: outbox.id })
 		.from(outbox)

@@ -1,24 +1,22 @@
 import { eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import {
-	platformCronCheckpoints,
-	platformCronExecutions,
-} from "../../schema/platform-cron-executions";
+	platformCronCheckpoints as checkpoints,
+	platformCronExecutions as executions,
+} from "../../schema-pg/core";
 import { binary } from "./commitment-changes";
 
 export type CommitmentWakeCursor = NonNullable<
-	typeof platformCronCheckpoints.$inferSelect.cursor
+	typeof checkpoints.$inferSelect.cursor
 >;
 
 /** A stored page cursor that is absent or strictly before the next one. */
 export function commitmentWakeCursorBefore(
-	db: object,
 	column: SQLWrapper,
 	cursor: CommitmentWakeCursor,
 ): SQL {
-	const field = (name: string) => binary(db, jsonRead(db, column, [name]));
+	const field = (name: "changedAt" | "key" | "tediId") =>
+		binary(sql`${column}->>${sql.raw(`'${name}'`)}`);
 	return sql`(${column} IS NULL OR (${field("changedAt")}, ${field("key")}, ${field("tediId")}) < (${cursor.changedAt}, ${cursor.key}, ${cursor.tediId}))`;
 }
 
@@ -26,7 +24,6 @@ export async function getCommitmentWakeCursor(
 	db: DbClient,
 	after: string,
 ): Promise<CommitmentWakeCursor | null> {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
 	const [row] = await db
 		.select({ cursor: checkpoints.cursor })
 		.from(checkpoints)
@@ -42,17 +39,14 @@ export async function advanceCommitmentWakeCursor(
 	after: string,
 	cursor: CommitmentWakeCursor,
 ): Promise<void> {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
 	await db.update(checkpoints).set({ cursor }).where(sql`
 		${checkpoints.scheduleId} = 'commitment-wakes' AND ${checkpoints.through} = ${after}
-		AND ${commitmentWakeCursorBefore(db, checkpoints.cursor, cursor)}`);
+		AND ${commitmentWakeCursorBefore(checkpoints.cursor, cursor)}`);
 }
 
 export async function lastCommitmentWakeCheckpoint(
 	db: DbClient,
 ): Promise<string | null> {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	const executions = coreTable(db, platformCronExecutions);
 	const [cursor] = await db
 		.select()
 		.from(checkpoints)
@@ -84,7 +78,6 @@ export async function advanceCommitmentWakeCheckpoint(
 	db: DbClient,
 	through: string,
 ): Promise<void> {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
 	await db
 		.insert(checkpoints)
 		.values({ scheduleId: "commitment-wakes", through })

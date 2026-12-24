@@ -6,7 +6,7 @@ import {
 	onTestFinished,
 	vi,
 } from "vite-plus/test";
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import { createDbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -30,57 +30,28 @@ const seededRows = `INSERT INTO organizations(id,name,slug) VALUES ('org-one','O
 	 INSERT INTO work_items(admission_spec_revision,id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id)
 	 VALUES ('test-spec','work','org-one','Commitment','${after}','${after}','accepted','tedi','worker');`;
 
-/**
- * The outbox on the migrated core. `store: "d1"` keeps the cases that exist
- * only there: the SQLite plan of the outbox read under D1's bound-parameter
- * limit, and a transient D1 read failure.
- */
-async function fixture(
-	store: "postgres" | "d1" = "postgres",
-	bindings: Partial<CloudflareEnv> = {},
-) {
+/** A logs partition whose run-state reads fail the way an overloaded D1 does. */
+function unavailableRunState() {
+	const logs = createMigratedSqlite({ foreignKeys: false });
+	onTestFinished(() => logs.close());
+	return createD1Facade({
+		prepare(query) {
+			if (/from "tedi_runtime_events"/.test(query))
+				throw new Error("D1_ERROR: D1 DB is overloaded. Too many requests");
+			return logs.prepare(query);
+		},
+		exec: (query) => logs.exec(query),
+	});
+}
+
+async function fixture(bindings: Partial<CloudflareEnv> = {}) {
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-	const plans: string[] = [];
-	let db: DbClient;
-	/** Writer triggers fill the outbox from these rows on both stores. */
-	let seed: (sql: string) => Promise<void>;
-	let core: Partial<CloudflareEnv>;
-	let failRunStateReads = () => {};
-	if (store === "d1") {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		onTestFinished(() => sqlite.close());
-		let unavailable = false;
-		failRunStateReads = () => {
-			unavailable = true;
-		};
-		const binding = createD1Facade(
-			{
-				prepare(query) {
-					if (unavailable && /from "tedi_runtime_events"/.test(query))
-						throw new Error("D1_ERROR: D1 DB is overloaded. Too many requests");
-					if (/^select\b.*from "commitment_wake_outbox"/i.test(query))
-						plans.push(
-							...sqlite
-								.prepare(`EXPLAIN QUERY PLAN ${query}`)
-								.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-								.map((row) => String(row.detail)),
-						);
-					return sqlite.prepare(query);
-				},
-			},
-			{ maxBoundParams: 100 },
-		);
-		db = createDbClient(binding);
-		seed = async (sql) => sqlite.exec(sql);
-		core = { DB: binding };
-	} else {
-		const fixture = await migratedCoreFixture();
-		db = fixture.db;
-		seed = (sql) => fixture.engine.exec(sql);
-		core = { CORE_STORE: "postgres", CORE_DATABASE_URL: fixture.url };
-	}
+	const core = await migratedCoreFixture();
+	const { db } = core;
+	/** Writer triggers fill the outbox from these rows. */
+	const seed = (sql: string) => core.engine.exec(sql);
 	await seed(seededRows);
 	const sendBatch = vi.fn(
 		async (_batch: { body: { kind: string; id?: string } }[]) => {},
@@ -89,7 +60,8 @@ async function fixture(
 		Response.json({ accepted: true, run_id: "accepted" }),
 	);
 	const env = {
-		...core,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
 		...bindings,
 		ENVIRONMENT: "production",
 		AUTOMATION_EVENTS: { sendBatch },
@@ -111,8 +83,6 @@ async function fixture(
 		db,
 		sendBatch,
 		fetch,
-		plans,
-		failRunStateReads,
 		publish,
 		recordAcceptance,
 		handle,
@@ -121,14 +91,10 @@ async function fixture(
 
 afterEach(() => vi.restoreAllMocks());
 
-const stores = ["postgres", "d1"] as const;
-
 describe("commitment writer outbox", () => {
-	it.each(stores)(
-		"wakes the Work owner with the Work ID when the lane event also identifies another runner's request on %s",
-		async (store) => {
-			const f = await fixture(store);
-			await f.seed(`
+	it("wakes the Work owner with the Work ID when the lane event also identifies another runner's request", async () => {
+		const f = await fixture();
+		await f.seed(`
 			INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
 			VALUES ('runner','org-one','runner','Runner','aih_m2m','fixture','platform','fixture');
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at)
@@ -136,73 +102,60 @@ describe("commitment writer outbox", () => {
 			INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
 			VALUES ('stale-event','org-one','work','coordination','Lane stale','Check the lease','system','tedix','external_agent','runner','${changed}');
 		`);
-			const [wake] = await f.publish();
-			expect(wake).toEqual({
-				kind: "commitment_wake",
-				id: `work_event:stale-event:${changed}`,
-			});
-			await f.handle(wake);
-			const [request] = f.fetch.mock.lastCall!;
-			const { text, metadata } = (await request.json()) as {
-				text: string;
-				metadata: Record<string, unknown>;
-			};
-			expect(text).toContain('"workItemId":"work"');
-			expect(JSON.stringify({ text, metadata })).not.toContain("stale-event");
-		},
-	);
+		const [wake] = await f.publish();
+		expect(wake).toEqual({
+			kind: "commitment_wake",
+			id: `work_event:stale-event:${changed}`,
+		});
+		await f.handle(wake);
+		const [request] = f.fetch.mock.lastCall!;
+		const { text, metadata } = (await request.json()) as {
+			text: string;
+			metadata: Record<string, unknown>;
+		};
+		expect(text).toContain('"workItemId":"work"');
+		expect(JSON.stringify({ text, metadata })).not.toContain("stale-event");
+	});
 
-	it.each(stores)(
-		"publishes IDs without delivery, retries failed sends, and keeps receipt deduplication across catch-up on %s",
-		async (store) => {
-			const f = await fixture(store);
-			await f.recordAcceptance();
-			await advanceCommitmentWakeCheckpoint(f.db, after);
-			f.sendBatch.mockRejectedValueOnce(new Error("queue unavailable"));
-			await expect(f.publish()).rejects.toThrow("queue unavailable");
-			const [wake, catchup] = await f.publish();
-			expect(wake).toEqual({
-				kind: "commitment_wake",
-				id: `work_event:event:${changed}`,
-			});
-			expect(catchup?.kind).toBe("commitment_wake_catchup");
-			expect(f.fetch).not.toHaveBeenCalled();
-			if (store === "d1")
-				expect(f.plans).toContainEqual(
-					expect.stringMatching(/\bSEARCH commitment_wake_outbox\b/),
-				);
-			expect(await f.handle(wake)).toBe("ack");
-			expect(f.fetch).toHaveBeenCalledOnce();
-			expect(await f.handle(wake)).toBe("ack");
-			expect(await f.handle(catchup)).toBe("ack");
-			expect(await f.publish(now + 600_000)).not.toContainEqual(wake);
-			expect(f.fetch).toHaveBeenCalledOnce();
-		},
-	);
+	it("publishes IDs without delivery, retries failed sends, and keeps receipt deduplication across catch-up", async () => {
+		const f = await fixture();
+		await f.recordAcceptance();
+		await advanceCommitmentWakeCheckpoint(f.db, after);
+		f.sendBatch.mockRejectedValueOnce(new Error("queue unavailable"));
+		await expect(f.publish()).rejects.toThrow("queue unavailable");
+		const [wake, catchup] = await f.publish();
+		expect(wake).toEqual({
+			kind: "commitment_wake",
+			id: `work_event:event:${changed}`,
+		});
+		expect(catchup?.kind).toBe("commitment_wake_catchup");
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(await f.handle(wake)).toBe("ack");
+		expect(f.fetch).toHaveBeenCalledOnce();
+		expect(await f.handle(wake)).toBe("ack");
+		expect(await f.handle(catchup)).toBe("ack");
+		expect(await f.publish(now + 600_000)).not.toContainEqual(wake);
+		expect(f.fetch).toHaveBeenCalledOnce();
+	});
 
-	it.each(stores)(
-		"acknowledges a queued successful settlement after its Work closes without delivering it on %s",
-		async (store) => {
-			const f = await fixture(store);
-			await f.seed(
-				`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES ('settled','org-one','work','attempt.settled','external_agent','runner','{"outcome":"succeeded"}','${changed}');`,
-			);
-			const [wake] = await f.publish();
-			expect(wake?.kind).toBe("commitment_wake");
-			await f.seed(
-				"UPDATE work_items SET disposition='completed' WHERE id='work'",
-			);
-			expect(await f.handle(wake)).toBe("ack");
-			expect(f.fetch).not.toHaveBeenCalled();
-			expect(await f.publish(now + 600_000)).not.toContainEqual(wake);
-		},
-	);
+	it("acknowledges a queued successful settlement after its Work closes without delivering it", async () => {
+		const f = await fixture();
+		await f.seed(
+			`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES ('settled','org-one','work','attempt.settled','external_agent','runner','{"outcome":"succeeded"}','${changed}');`,
+		);
+		const [wake] = await f.publish();
+		expect(wake?.kind).toBe("commitment_wake");
+		await f.seed(
+			"UPDATE work_items SET disposition='completed' WHERE id='work'",
+		);
+		expect(await f.handle(wake)).toBe("ack");
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(await f.publish(now + 600_000)).not.toContainEqual(wake);
+	});
 
-	it.each(stores)(
-		"retains deadline, idle, and current memory wakes on insert and update on %s",
-		async (store) => {
-			const f = await fixture(store);
-			await f.seed(`
+	it("retains deadline, idle, and current memory wakes on insert and update", async () => {
+		const f = await fixture();
+		await f.seed(`
 				INSERT INTO work_items(admission_spec_revision,id,org_id,title,disposition,accountable_owner_type,accountable_owner_id,created_at,accepted_at,due_date)
 				VALUES ('test-spec','owned','org-one','Owned work','accepted','user','human','${after}','${after}','${changed}');
 				UPDATE work_items SET deadline='${through}', updated_at='${changed}' WHERE id='owned';
@@ -214,56 +167,51 @@ describe("commitment writer outbox", () => {
 				UPDATE memory_facts SET metadata='{"dueAt":"${through}"}' WHERE id='promise';
 				UPDATE memory_facts SET archived_at='${through}', metadata='{"dueAt":"${after}"}' WHERE id='promise';
 			`);
-			const wakes = await listDueCommitmentWakes(
-				f.db,
-				"2026-10-25T00:00:00.000Z",
-				"production",
-			);
-			expect(
-				wakes.map(({ id, dueAt, nextSendAt }) => [id, dueAt, nextSendAt]),
-			).toEqual([
-				[`memory:promise:${changed}`, changed, "2026-10-22T08:01:30.000Z"],
-				[`work_item:owned:${changed}`, changed, "2026-10-22T08:01:30.000Z"],
-				[`memory:promise:${through}`, through, "2026-10-22T08:02:30.000Z"],
-				[`work_item:owned:${through}`, through, "2026-10-22T08:02:30.000Z"],
-				[
-					"work_item:owned:2026-10-24T08:00:00.000Z",
-					"2026-10-24T08:00:00.000Z",
-					"2026-10-24T08:00:30.000Z",
-				],
-				[
-					"work_item:owned:2026-10-24T08:01:00.000Z",
-					"2026-10-24T08:01:00.000Z",
-					"2026-10-24T08:01:30.000Z",
-				],
-			]);
-		},
-	);
+		const wakes = await listDueCommitmentWakes(
+			f.db,
+			"2026-10-25T00:00:00.000Z",
+			"production",
+		);
+		expect(
+			wakes.map(({ id, dueAt, nextSendAt }) => [id, dueAt, nextSendAt]),
+		).toEqual([
+			[`memory:promise:${changed}`, changed, "2026-10-22T08:01:30.000Z"],
+			[`work_item:owned:${changed}`, changed, "2026-10-22T08:01:30.000Z"],
+			[`memory:promise:${through}`, through, "2026-10-22T08:02:30.000Z"],
+			[`work_item:owned:${through}`, through, "2026-10-22T08:02:30.000Z"],
+			[
+				"work_item:owned:2026-10-24T08:00:00.000Z",
+				"2026-10-24T08:00:00.000Z",
+				"2026-10-24T08:00:30.000Z",
+			],
+			[
+				"work_item:owned:2026-10-24T08:01:00.000Z",
+				"2026-10-24T08:01:00.000Z",
+				"2026-10-24T08:01:30.000Z",
+			],
+		]);
+	});
 
-	it.each(stores)(
-		"publishes human-resolved tedi approvals and skips policy decisions on %s",
-		async (store) => {
-			const f = await fixture(store);
-			await f.seed(`
+	it("publishes human-resolved tedi approvals and skips policy decisions", async () => {
+		const f = await fixture();
+		await f.seed(`
 				INSERT INTO tedi_approval_requests(id,tedi_id,org_id,action_type,description,payload,status,created_at,expires_at,resolved_at,resolved_by)
 				VALUES ('resolved','personal','org-one','mcp.tool_call','Send email','{}','approved','${after}','${through}','${changed}','human'),
 					('pending','personal','org-one','mcp.tool_call','Send email','{}','pending','${after}','${through}',null,null),
 					('policy','personal','org-one','mcp.tool_call','Report status','{}','approved','${after}','${through}','${changed}','policy');
 				UPDATE tedi_approval_requests SET status='rejected', resolved_at='${changed}', resolved_by='human' WHERE id='pending';
 			`);
-			expect(
-				(await f.publish()).filter(({ kind }) => kind === "commitment_wake"),
-			).toEqual([
-				{ kind: "commitment_wake", id: `tedi_approval:pending:${changed}` },
-				{ kind: "commitment_wake", id: `tedi_approval:resolved:${changed}` },
-			]);
-		},
-	);
+		expect(
+			(await f.publish()).filter(({ kind }) => kind === "commitment_wake"),
+		).toEqual([
+			{ kind: "commitment_wake", id: `tedi_approval:pending:${changed}` },
+			{ kind: "commitment_wake", id: `tedi_approval:resolved:${changed}` },
+		]);
+	});
 
 	it("reschedules a wake when D1 run state cannot be read and drops it after the age limit", async () => {
-		const f = await fixture("d1");
+		const f = await fixture({ LOGS_DB: unavailableRunState() });
 		await f.recordAcceptance();
-		f.failRunStateReads();
 
 		const [wake] = await f.publish();
 		expect(await f.handle(wake)).toBe("ack");
@@ -306,7 +254,7 @@ describe("commitment writer outbox", () => {
 		const partition = createD1Facade(logs);
 		const prepare = vi.spyOn(partition, "prepare");
 		const logDb = createDbClient(partition);
-		const f = await fixture("postgres", { LOGS_DB: partition });
+		const f = await fixture({ LOGS_DB: partition });
 		const later = "2026-10-22T08:01:30.000Z";
 		await f.recordAcceptance();
 		await f.seed(

@@ -10,18 +10,17 @@ import {
 	notInArray,
 	or,
 	sql,
-	type SQL,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import { chunkForBoundParams } from "../../utils/batch";
-import { organizationMembers } from "../../schema/organization-members";
-import { tedis } from "../../schema/tedis";
-import { workInteractions } from "../../schema/work-interactions";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
+import {
+	organizationMembers,
+	tedis,
+	workAttempts,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { type CommitmentChange } from "./commitment-changes";
 
 /** Recheck canonical ownership/state before creating an operator-visible ask. */
@@ -39,10 +38,10 @@ export async function getCommitmentFollowupTarget(
 } | null> {
 	if (!["overdue", "idle"].includes(change.state)) return null;
 	if (change.kind === "interaction") {
-		const i = alias(coreTable(db, workInteractions), "i");
-		const m = alias(coreTable(db, organizationMembers), "m");
-		const t = alias(coreTable(db, tedis), "t");
-		const w = alias(coreTable(db, workItems), "w");
+		const i = alias(workInteractions, "i");
+		const m = alias(organizationMembers, "m");
+		const t = alias(tedis, "t");
+		const w = alias(workItems, "w");
 		const [interaction] = await db
 			.select({
 				id: sql<string>`coalesce(${i.workItemId},${i.id})`.as("id"),
@@ -108,10 +107,10 @@ export async function getCommitmentFollowupTarget(
 		return interaction ? { ...interaction, targetType: "user" } : null;
 	}
 	if (change.kind !== "work") return null;
-	const w = alias(coreTable(db, workItems), "w");
-	const m = alias(coreTable(db, organizationMembers), "m");
-	const t = alias(coreTable(db, tedis), "t");
-	const a = alias(coreTable(db, workAttempts), "a");
+	const w = alias(workItems, "w");
+	const m = alias(organizationMembers, "m");
+	const t = alias(tedis, "t");
+	const a = alias(workAttempts, "a");
 	const [work] = await db
 		.select({
 			id: w.id,
@@ -177,20 +176,22 @@ export async function getCommitmentFollowupTarget(
 		)
 		.limit(1);
 	if (!work) return null;
-	const interactions = coreTable(db, workInteractions);
 	const [open] = await db
-		.select({ id: interactions.id })
-		.from(interactions)
+		.select({ id: workInteractions.id })
+		.from(workInteractions)
 		.where(
 			and(
-				eq(interactions.orgId, change.orgId),
-				eq(interactions.workItemId, work.id),
-				sql`${jsonRead(db, interactions.metadata, ["digestDate"])} IS NULL`,
-				eq(interactions.status, "open"),
-				or(isNull(interactions.expiresAt), gt(interactions.expiresAt, now)),
+				eq(workInteractions.orgId, change.orgId),
+				eq(workInteractions.workItemId, work.id),
+				sql`${workInteractions.metadata}->>'digestDate' IS NULL`,
+				eq(workInteractions.status, "open"),
+				or(
+					isNull(workInteractions.expiresAt),
+					gt(workInteractions.expiresAt, now),
+				),
 			),
 		)
-		.orderBy(sql`${interactions.createdAt} DESC`, interactions.id)
+		.orderBy(sql`${workInteractions.createdAt} DESC`, workInteractions.id)
 		.limit(1);
 	return { ...work, openInteractionId: open?.id ?? null };
 }
@@ -200,7 +201,7 @@ export async function listTediReadableInteractionIds(
 	db: DbClient,
 	p: { orgId: string; tediId: string; ids: string[] },
 ): Promise<Set<string>> {
-	const i = coreTable(db, workInteractions);
+	const i = workInteractions;
 	const readable = new Set<string>();
 	for (const ids of chunkForBoundParams(p.ids, 50))
 		for (const row of await db
@@ -224,8 +225,8 @@ export async function listCommitmentDigestItems(
 	db: DbClient,
 	p: { orgId: string; ownerId: string; now: string },
 ) {
-	const w = coreTable(db, workItems);
-	const a = coreTable(db, workAttempts);
+	const w = workItems;
+	const a = workAttempts;
 	return db
 		.select({ id: w.id, title: w.title })
 		.from(w)
@@ -276,7 +277,7 @@ export async function insertCommitmentDigest(
 		now: string;
 	},
 ): Promise<string> {
-	const i = coreTable(db, workInteractions);
+	const i = workInteractions;
 	await db
 		.insert(i)
 		.values({
@@ -312,21 +313,16 @@ export async function recordCommitmentFollowupAttention(
 		decisionClass: "deadline.owner.commitment" | "personal.proposal.commitment";
 	},
 ): Promise<void> {
-	const i = coreTable(db, workInteractions);
-	const metadata = [
-		["commitmentKey", p.commitmentKey],
-		["dedupeKey", p.dedupeKey],
-		["decisionClass", p.decisionClass],
-	].reduce<SQL>(
-		(document, [key, value]) => jsonWrite(db, document, [key!], value),
-		sql`${i.metadata}`,
-	);
-	await db.update(i).set({ metadata, version: sql`${i.version} + 1` })
-		.where(sql`${i.orgId} = ${p.orgId} AND ${i.id} = ${p.interactionId}
-		AND ${i.status} = 'open' AND coalesce(${jsonRead(db, i.metadata, ["dedupeKey"])}, '') <> ${p.dedupeKey}
+	const i = workInteractions;
+	const added = sql`jsonb_build_object('commitmentKey', ${p.commitmentKey}::text, 'dedupeKey', ${p.dedupeKey}::text, 'decisionClass', ${p.decisionClass}::text)`;
+	await db.update(i).set({
+		metadata: sql`coalesce(${i.metadata}, '{}'::jsonb) || ${added}`,
+		version: sql`${i.version} + 1`,
+	}).where(sql`${i.orgId} = ${p.orgId} AND ${i.id} = ${p.interactionId}
+		AND ${i.status} = 'open' AND coalesce(${i.metadata}->>'dedupeKey', '') <> ${p.dedupeKey}
 		AND ${i.kind} = 'question'
 		AND (${p.commitmentKey} LIKE 'interaction:%' OR ${i.subject} LIKE 'Follow up:%'
-		 OR ${jsonRead(db, i.metadata, ["commitmentKey"])} IS NOT NULL)
-		AND coalesce(${jsonRead(db, i.metadata, ["decisionDeck", "kind"])}, '') <> 'approval'
-		AND ${jsonRead(db, i.metadata, ["approvalOperation"])} IS NULL`);
+		 OR ${i.metadata}->>'commitmentKey' IS NOT NULL)
+		AND coalesce(${i.metadata}->'decisionDeck'->>'kind', '') <> 'approval'
+		AND ${i.metadata}->>'approvalOperation' IS NULL`);
 }

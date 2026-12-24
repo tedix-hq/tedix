@@ -1,16 +1,16 @@
 import { and, eq, exists, inArray, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import {
 	COMMITMENT_REMINDER_CLOSING_EVENTS,
 	COMMITMENT_REMINDER_SOURCE,
 } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions } from "../../schema/work-interactions";
-import { workEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
-import { tedis } from "../../schema/tedis";
+import {
+	tedis,
+	workEvents,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import { chunkForBoundParams } from "../../utils/batch";
 
 const isReminder = sql`${workInteractions.source} = ${COMMITMENT_REMINDER_SOURCE}`;
@@ -25,8 +25,8 @@ export async function routeEngineeringCommitmentReminders(
 	limit = 100,
 	now = new Date().toISOString(),
 ) {
-	const w = alias(coreTable(db, workItems), "w");
-	const t = alias(coreTable(db, tedis), "t");
+	const w = alias(workItems, "w");
+	const t = alias(tedis, "t");
 	const rows = await db
 		.select({
 			id: workInteractions.id,
@@ -63,9 +63,9 @@ export async function routeEngineeringCommitmentReminders(
 				eq(workInteractions.targetType, "user"),
 				eq(workInteractions.kind, "question"),
 				sql`(${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${now})`,
-				sql`${jsonRead(db, workInteractions.metadata, ["delegation"])} IS NULL`,
-				sql`${jsonRead(db, workInteractions.metadata, ["decisionDeck"])} IS NULL`,
-				sql`${jsonRead(db, workInteractions.metadata, ["approvalOperation"])} IS NULL`,
+				sql`${workInteractions.metadata}->>'delegation' IS NULL`,
+				sql`${workInteractions.metadata}->>'decisionDeck' IS NULL`,
+				sql`${workInteractions.metadata}->>'approvalOperation' IS NULL`,
 			),
 		)
 		.limit(Math.max(1, Math.min(200, limit)));
@@ -148,8 +148,8 @@ export async function closeSettledCommitmentReminders(
 	db: DbQueryClient,
 	p: { now: string; limit?: number },
 ): Promise<string[]> {
-	const w = alias(coreTable(db, workItems), "w");
-	const e = alias(coreTable(db, workEvents), "e");
+	const w = alias(workItems, "w");
+	const e = alias(workEvents, "e");
 	const due = db
 		.select({ id: workInteractions.id })
 		.from(workInteractions)
@@ -157,7 +157,7 @@ export async function closeSettledCommitmentReminders(
 			and(
 				eq(workInteractions.status, "open"),
 				isReminder,
-				sql`${jsonRead(db, workInteractions.metadata, ["digestDate"])} IS NULL`,
+				sql`${workInteractions.metadata}->>'digestDate' IS NULL`,
 				exists(
 					db
 						.select({ one: sql`1` })
