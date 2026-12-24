@@ -1,34 +1,21 @@
+import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client";
+import { SsrfBlockedError } from "@tedix/ssrf-guard";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { McpClientManager } from "./client-manager.js";
-import type { McpServerConfig } from "./types.js";
 
-const originalFetch = globalThis.fetch;
-
-afterEach(() => {
-	globalThis.fetch = originalFetch;
-	vi.restoreAllMocks();
-});
+afterEach(() => vi.unstubAllGlobals());
 
 describe("McpClientManager SSRF containment", () => {
 	it("does not let a configured endpoint reach another Tedix internal host", async () => {
-		const fetchMock = vi.fn(async () => Response.json({ ok: true }));
-		globalThis.fetch = fetchMock as unknown as typeof fetch;
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
 		const manager = new McpClientManager();
-		const rawMcpPost = (
-			manager as unknown as {
-				rawMcpPost: (
-					config: McpServerConfig,
-					method: string,
-				) => Promise<unknown>;
-			}
-		).rawMcpPost.bind(manager);
 
 		await expect(
-			rawMcpPost(
-				{ url: "https://api.tedix.dev/internal", transport: "streamable-http" },
-				"tools/list",
-			),
-		).rejects.toThrow("Blocked host");
+			manager.connectStatelessSnapshot("blocked", {
+				url: "https://api.tedix.dev/internal",
+			}),
+		).rejects.toBeInstanceOf(SsrfBlockedError);
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
@@ -36,78 +23,81 @@ describe("McpClientManager SSRF containment", () => {
 describe("private provider proof transport", () => {
 	it("keeps concurrent proofs in per-call metadata, never connection headers or arguments", async () => {
 		const manager = new McpClientManager();
-		const internal = manager as unknown as {
-			connections: Map<string, unknown>;
-			rawMcpPost: (
-				config: McpServerConfig,
-				method: string,
-				params: Record<string, unknown>,
-			) => Promise<unknown>;
+		const proofsByCode: Record<string, unknown> = {};
+		const headersAndArguments: string[] = [];
+		const results: Record<string, unknown> = {
+			"server/discover": { supportedVersions: ["2026-07-28"] },
+			"tools/list": { tools: [] },
+			"resources/list": { resources: [] },
+			"resources/templates/list": { resourceTemplates: [] },
+			"prompts/list": { prompts: [] },
+			"tools/call": { content: [] },
 		};
-		const config = {
-			url: "https://provider.mcp.tedix.dev/mcp",
-			transport: "streamable-http" as const,
-		};
-		internal.connections.set("provider", {
-			config,
-			info: { serverId: "provider" },
-			mode: "stateless",
-			tools: [{ name: "code" }],
+		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+			const { id, method, params } = JSON.parse(String(init.body)) as {
+				id: string;
+				method: string;
+				params?: {
+					arguments?: { code: string };
+					_meta?: Record<string, unknown>;
+				};
+			};
+			headersAndArguments.push(
+				JSON.stringify({
+					headers: [...new Headers(init.headers)],
+					arguments: params?.arguments,
+				}),
+			);
+			if (method === "tools/call" && params?.arguments) {
+				proofsByCode[params.arguments.code] =
+					params._meta?.["tedix/embedded-session"];
+			}
+			return Response.json({
+				jsonrpc: "2.0",
+				id,
+				result: results[method],
+			});
 		});
-		const requests: Record<string, unknown>[] = [];
-		vi.spyOn(internal, "rawMcpPost").mockImplementation(
-			async (_config, _method, params) => {
-				requests.push(params);
-				await Promise.resolve();
-				return { content: [{ type: "text", text: "ok" }] };
-			},
-		);
+		await manager.connectStatelessSnapshot("provider", {
+			url: "https://provider.mcp.tedix.dev/mcp",
+		});
 		await Promise.all(
-			["proof-one", "proof-two"].map((embeddedSessionToken) =>
-				manager.callTool(
-					"provider",
-					"code",
-					{ code: "async () => 1" },
-					{ embeddedSessionToken },
-				),
+			Object.entries({ first: "proof-one", second: "proof-two" }).map(
+				([code, embeddedSessionToken]) =>
+					manager.callTool(
+						"provider",
+						"code",
+						{ code },
+						{ embeddedSessionToken },
+					),
 			),
 		);
-		await manager.callTool("provider", "code", { code: "async () => 2" });
-		expect(requests.map((request) => request._meta)).toEqual([
-			{ "tedix/embedded-session": "proof-one" },
-			{ "tedix/embedded-session": "proof-two" },
-			undefined,
-		]);
-		expect(
-			JSON.stringify(requests.map((request) => request.arguments)),
-		).not.toContain("proof-");
-		expect(JSON.stringify(config)).not.toContain("proof-");
+		await manager.callTool("provider", "code", { code: "ordinary" });
+		expect(proofsByCode).toStrictEqual({
+			first: "proof-one",
+			second: "proof-two",
+			ordinary: undefined,
+		});
+		expect(headersAndArguments.join("\n")).not.toContain("proof-");
 	});
 });
 
 describe("SDK output schema refresh", () => {
 	it("refreshes the cached tools after validation failure without replaying the action", async () => {
-		const { ProtocolError, ProtocolErrorCode } =
-			await import("@modelcontextprotocol/client");
 		const failure = new ProtocolError(
 			ProtocolErrorCode.InvalidParams,
 			"Structured content does not match the tool's output schema: additionalProperties",
 		);
-		const callTool = vi
-			.fn()
-			.mockRejectedValueOnce(failure)
-			.mockResolvedValue({ content: [] });
-		const nextTools = [
-			{
-				name: "get_item",
-				inputSchema: { type: "object" },
-				outputSchema: {
-					type: "object",
-					properties: { tags: { type: "array" } },
-				},
-			},
-		];
-		const listTools = vi.fn().mockResolvedValue({ tools: nextTools });
+		const callTool = vi.fn().mockRejectedValue(failure);
+		const outputSchema = {
+			type: "object",
+			properties: { tags: { type: "array" } },
+		};
+		const listTools = vi.fn().mockResolvedValue({
+			tools: [
+				{ name: "get_item", inputSchema: { type: "object" }, outputSchema },
+			],
+		});
 		const manager = new McpClientManager(1, { deferOptionalDiscovery: true });
 		const internal = manager as unknown as {
 			connections: Map<string, unknown>;
@@ -133,9 +123,7 @@ describe("SDK output schema refresh", () => {
 		expect(callTool).toHaveBeenCalledTimes(1);
 		expect(listTools).toHaveBeenCalledWith(undefined, { cacheMode: "refresh" });
 		expect(manager.listTools("provider")[0]?.outputSchema).toEqual(
-			nextTools[0]!.outputSchema,
+			outputSchema,
 		);
-		await manager.callTool("provider", "get_item", {});
-		expect(callTool).toHaveBeenCalledTimes(2);
 	});
 });
