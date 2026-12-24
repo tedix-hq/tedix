@@ -1,5 +1,3 @@
-import type { tediMemoryDocuments as ownerDocuments } from "../../tenant-store/memory-schema/tedi-memory";
-import { tediMemoryDocuments as sharedDocuments } from "../../schema-pg/core";
 /** A tedi's own memory: one core document and named notes, kept as versions. */
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import {
@@ -13,13 +11,17 @@ import {
 	notExists,
 	sql,
 } from "drizzle-orm";
+import { coreTable } from "../../core-store/client";
+import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
+	tediMemoryDocuments as sharedDocuments,
 	type NewTediMemoryDocumentRow,
 	type TediMemoryAuthorType,
 	type TediMemoryDocumentKind,
 	type TediMemoryDocumentRow,
 } from "../../schema/tedi-memory";
+import type { tediMemoryDocuments as ownerDocuments } from "../../tenant-store/memory-schema/tedi-memory";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import {
 	getTediMemoryStoreRoute,
@@ -43,7 +45,7 @@ export interface TediMemoryDocumentParams {
 export function documentScope(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams,
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ) {
 	return and(
 		eq(table.organizationId, params.organizationId),
@@ -56,7 +58,7 @@ export function documentScope(
 function oldestDocumentVersion(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams,
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable,
 ) {
 	return db
 		.select({ oldestVersion: sql`min(${table.version})`.as("oldest_version") })
@@ -68,9 +70,10 @@ function oldestDocumentVersion(
 function documentCreationLock(
 	db: DbQueryClient,
 	scope: { organizationId: string; tediId: string },
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable,
 ) {
-	if (table !== sharedDocuments) return [];
+	if (coreStore(db) !== "postgres" || table !== coreTable(db, sharedDocuments))
+		return [];
 	const key = `tedi-memory-create:${scope.organizationId}:${scope.tediId}`;
 	return [
 		db
@@ -88,7 +91,7 @@ function documentCreationLock(
 export async function getCurrentTediMemoryDocument(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams,
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<TediMemoryDocumentRow | null> {
 	const [row] = await db
 		.select()
@@ -111,7 +114,7 @@ export interface TediMemoryNoteSummary {
 export async function listCurrentTediMemoryNotes(
 	db: DbQueryClient,
 	params: { organizationId: string; tediId: string },
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<TediMemoryNoteSummary[]> {
 	const rows = await db
 		.select({
@@ -177,7 +180,7 @@ export async function appendTediMemoryDocumentVersion(
 	db: DbQueryClient,
 	params: AppendTediMemoryVersionParams,
 	options: { fenced: boolean } = { fenced: false },
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<boolean> {
 	const version = params.baseVersion + 1;
 	const fence = movedOffShared(db, params.organizationId);
@@ -251,7 +254,7 @@ export async function insertTediMemoryBundle(
 	scope: { organizationId: string; tediId: string },
 	rows: TediMemoryBundleRow[],
 	options: { fenced: boolean },
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<void> {
 	if (!rows.length) return;
 	const seen = new Set<string>();
@@ -305,7 +308,7 @@ export interface TediMemoryRevisionParams {
 function revisionScope(
 	db: DbQueryClient,
 	params: TediMemoryRevisionParams,
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable,
 ) {
 	return and(
 		params.document
@@ -321,7 +324,7 @@ function revisionScope(
 export async function getTediMemoryRevisionRow(
 	db: DbQueryClient,
 	params: TediMemoryRevisionParams,
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<TediMemoryDocumentRow | null> {
 	const [row] = await db
 		.select()
@@ -342,7 +345,7 @@ export async function saveTediMemoryRevisionReview(
 		next: MemoryRevision;
 	},
 	options: { fenced: boolean },
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<boolean> {
 	const save = db
 		.update(table)

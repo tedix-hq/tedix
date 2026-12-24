@@ -1,7 +1,11 @@
-import { tediMemoryStoreRoutes as routes } from "../../schema-pg/core";
 import { and, eq, ne, sql } from "drizzle-orm";
+import { coreTable } from "../../core-store/client";
+import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import type { TediMemoryStorePlane } from "../../schema/tedi-memory";
+import {
+	tediMemoryStoreRoutes,
+	type TediMemoryStorePlane,
+} from "../../schema/tedi-memory";
 import { batchNonEmpty } from "../../utils/batch";
 
 /** Thrown, and sent across the owner RPC, while an organization's memory moves stores. */
@@ -19,6 +23,7 @@ export function routeLock(
 	organizationId: string,
 	mode: "write" | "move",
 ) {
+	if (coreStore(db) !== "postgres") return [];
 	const lock = sql.raw(
 		mode === "move" ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared",
 	);
@@ -34,6 +39,7 @@ export function routeLock(
 
 /** Shared writes are fenced once the organization leaves the shared plane. */
 export function movedOffShared(db: DbQueryClient, organizationId: string) {
+	const routes = coreTable(db, tediMemoryStoreRoutes);
 	return db
 		.select({ fenced: sql`1`.as("fenced") })
 		.from(routes)
@@ -59,6 +65,7 @@ export async function readTediMemoryStoreRoute(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<TediMemoryStoreRoute> {
+	const routes = coreTable(db, tediMemoryStoreRoutes);
 	const [row] = await db
 		.select({ plane: routes.plane, claim: routes.updatedAt })
 		.from(routes)
@@ -92,6 +99,7 @@ export async function moveTediMemoryStoreRoute(
 		parityDigest?: string | null;
 	},
 ): Promise<boolean> {
+	const routes = coreTable(db, tediMemoryStoreRoutes);
 	const values = {
 		plane: params.to,
 		updatedBy: params.updatedBy,

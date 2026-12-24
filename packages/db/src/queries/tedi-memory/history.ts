@@ -1,17 +1,21 @@
-import type { TediDocumentTable } from "./documents";
-import { tediMemoryDocuments as sharedDocuments } from "../../schema-pg/core";
 import { and, asc, desc, eq } from "drizzle-orm";
+import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
+	tediMemoryDocuments as sharedDocuments,
 	type TediMemoryDocumentKind,
 	type TediMemoryDocumentRow,
 } from "../../schema/tedi-memory";
-import { documentScope, type TediMemoryDocumentParams } from "./documents";
+import {
+	documentScope,
+	type TediDocumentTable,
+	type TediMemoryDocumentParams,
+} from "./documents";
 
 export async function getTediMemoryDocumentVersion(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams & { version: number },
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<TediMemoryDocumentRow | null> {
 	const [row] = await db
 		.select()
@@ -27,7 +31,7 @@ export async function getTediMemoryDocumentVersion(
 export async function listTediMemoryDocumentVersions(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams & { limit: number },
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<TediMemoryDocumentRow[]> {
 	return db
 		.select()
@@ -41,7 +45,7 @@ export async function listTediMemoryDocumentVersions(
 export async function listTediMemoryDocumentHistory(
 	db: DbQueryClient,
 	params: TediMemoryDocumentParams,
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<TediMemoryDocumentRow[]> {
 	return db
 		.select()
@@ -54,7 +58,7 @@ export async function listTediMemoryDocumentHistory(
 export async function listTediMemoryDocumentKeys(
 	db: DbQueryClient,
 	params: { organizationId: string; tediId: string },
-	table: TediDocumentTable = sharedDocuments,
+	table: TediDocumentTable = coreTable(db, sharedDocuments),
 ): Promise<{ kind: TediMemoryDocumentKind; name: string }[]> {
 	return db
 		.selectDistinct({
