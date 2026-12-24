@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { apps } from "../schema-pg/core";
 
 export async function listMcpSubscriptionTargetsForCatalogApp(

@@ -12,7 +12,7 @@
 
 import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { appCatalog, apps, appTools } from "../schema-pg/core";
 import { batchNonEmpty } from "../utils/batch";
 import {

@@ -12,7 +12,7 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogApp } from "../../schema/catalog";
 import { appCatalog } from "../../schema-pg/core";
 import { listActiveProviderCatalogApps } from "./catalog-health-apps";

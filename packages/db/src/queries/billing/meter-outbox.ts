@@ -3,7 +3,7 @@ import { billingCreditMeterOutbox } from "../../schema-pg/core";
 
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 /** One queued export of pay-as-you-go credits to the Stripe meter. */
 export type CreditMeterOutboxRow = typeof billingCreditMeterOutbox.$inferSelect;

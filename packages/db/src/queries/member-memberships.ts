@@ -1,7 +1,7 @@
 import { apps, organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { isOrganizationOffboarding } from "./organizations/policy";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type {

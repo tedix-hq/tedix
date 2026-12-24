@@ -1,7 +1,7 @@
 /** Core app record and hydrated-surface queries. */
 
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { getInstallationTrustPolicy } from "./installation-trust";
 import { and, desc, eq, exists, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";

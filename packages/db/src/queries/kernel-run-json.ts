@@ -3,7 +3,8 @@ import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runti
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead, pgTextArray } from "../core-store/dialect";
+import { coreStore, jsonRead } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 
 export type StoreDb = DbClient | DbQueryClient;
 

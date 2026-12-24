@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { externalAgentSessions, workAttempts } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type ExternalAgentSession } from "../../schema/external-agent-identity";
 

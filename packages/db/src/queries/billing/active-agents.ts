@@ -7,7 +7,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import {
 	billingPlanVersions as plans,
 	externalAgentPrincipals as principals,

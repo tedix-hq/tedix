@@ -3,7 +3,7 @@
  */
 
 import { and, eq, exists, gt, isNotNull, isNull, sql } from "drizzle-orm";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogApp } from "../../schema/catalog";
 import { appCatalog, apps } from "../../schema-pg/core";
 import { catalogNow } from "./clock";

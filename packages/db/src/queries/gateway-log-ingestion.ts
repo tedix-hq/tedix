@@ -6,7 +6,7 @@ import {
 	tedis,
 } from "../schema-pg/core";
 import type { NewGatewayLogIngestionCursor } from "../schema/tedi-usage";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 
 export async function loadKnownGatewayAttributionIds(
 	db: DbClient,

@@ -1,6 +1,6 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { apps, organizations } from "../schema-pg/core";
 

@@ -9,7 +9,7 @@ import {
 	skillEntries,
 	workInteractionResponses,
 } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";
 import { personalConnectionGrantsKey } from "../personal-connection-grants";

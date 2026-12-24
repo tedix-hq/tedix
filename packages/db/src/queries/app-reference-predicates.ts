@@ -1,5 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { apps } from "../schema-pg/core";
 
 export const AGGREGATE_APPS_PATH = "$.mcpConfig.aggregateApps";

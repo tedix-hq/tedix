@@ -1,6 +1,6 @@
 import { and, isNull, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { appCatalogSyncLogs as logs, apps } from "../schema-pg/core";
 import { aggregateEntryMissingAppId } from "./app-reference-maintenance";
 import type { LegacyAppMetadataReport } from "./production-reports";

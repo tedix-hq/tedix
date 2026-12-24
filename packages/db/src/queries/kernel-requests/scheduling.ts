@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { kernelRequests, kernelRuntimeRuns } from "../../schema-pg/core";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { workItems as d1WorkItems } from "../../schema/work-items";

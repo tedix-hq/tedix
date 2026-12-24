@@ -8,7 +8,7 @@ import type {
 } from "@tedix/api-contract/schemas/tools";
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogToolSource } from "../../schema/catalog";
 import type { CatalogMcpTool } from "../../schema/catalog-mcp";
 import { batchNonEmpty } from "../../utils/batch";

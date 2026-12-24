@@ -1,6 +1,6 @@
 import { and, eq, exists, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import {
 	appAdapterSecretBindings as bindings,
 	appAdapters as adapters,

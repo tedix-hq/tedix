@@ -14,7 +14,7 @@ import {
 	billingMemberCreditNotices,
 	organizationMembers,
 } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { CREDIT_NOTICE_DELIVERY_CHANNELS } from "../../schema/billing-credits";
 import {
 	type PlanCreditNoticeDeliveriesResult,

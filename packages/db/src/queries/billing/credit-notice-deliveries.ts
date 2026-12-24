@@ -22,7 +22,7 @@ import {
 	organizationMembers,
 	organizations,
 } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { type BillingCreditNoticeDelivery } from "../../schema/billing-credits";
 
 /** Ten tries with backoff capped at six hours span about two days. */

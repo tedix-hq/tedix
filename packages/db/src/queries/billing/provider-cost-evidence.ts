@@ -1,6 +1,7 @@
 import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore, pgTextArray } from "../../core-store/dialect";
+import { coreStore } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { tediCallCosts as archivedCallCosts } from "../../schema/tedi-usage";
 import { billingUsageQuarantines as logQuarantines } from "../../schema/billing-usage";
 import type { billingProviderCostEvidenceVersions as evidenceType } from "../../schema/billing-provider-costs";

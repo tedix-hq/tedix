@@ -3,7 +3,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { billingUsageReservations } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 /** Admitted token estimates, for pricing a call whose provider usage was lost. */
 export async function getBillingReservationTokenEstimates(

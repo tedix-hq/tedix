@@ -1,4 +1,4 @@
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import {
 	externalAgentBindingCleanup,
 	externalAgentMcpCredentials,

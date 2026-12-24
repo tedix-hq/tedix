@@ -1,7 +1,7 @@
 import { tediRationaleRecords, tediRuntimeEvents } from "../../schema-pg/core";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type {
 	AnalyticsRationaleEvidenceRow,
 	AnalyticsRuntimeTraceEvidenceRow,

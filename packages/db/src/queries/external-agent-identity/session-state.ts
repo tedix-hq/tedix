@@ -1,4 +1,4 @@
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { externalAgentSessions } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";

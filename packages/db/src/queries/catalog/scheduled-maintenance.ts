@@ -16,7 +16,7 @@ import {
 	sql,
 	type SQL,
 } from "drizzle-orm";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { appCatalog } from "../../schema-pg/core";
 import { getAffectedRows } from "../../utils/d1-result";
 import { catalogNow } from "./clock";

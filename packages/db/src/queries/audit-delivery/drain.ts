@@ -3,7 +3,7 @@ import { asc, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { configureLogStore, getLogStores } from "../../log-stores";
 import { postgresClientView } from "../../core-store/client";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { auditDeliveryOutbox as outbox } from "../../schema-pg/core";
 import { auditEvents } from "../../schema/audit-events";
 import { chunkForBoundParams } from "../../utils/batch";

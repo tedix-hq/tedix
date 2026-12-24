@@ -2,7 +2,7 @@ import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { and, eq, sql, isNull } from "drizzle-orm";
 import type { OrganizationMember } from "../schema/organization-members";
 

@@ -8,7 +8,7 @@ import {
 	organizationMembers,
 	users,
 } from "../schema-pg/core";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadTable } from "./audit-delivery/tables";

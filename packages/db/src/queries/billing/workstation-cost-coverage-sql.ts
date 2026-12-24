@@ -1,5 +1,5 @@
 import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 function readJson(doc: SQLWrapper, path: readonly string[]): SQL {
 	return sql`${doc} #> ${pgTextArray(path)}::text[]`;

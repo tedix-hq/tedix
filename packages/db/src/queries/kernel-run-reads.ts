@@ -8,7 +8,7 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { chatDispatchIdempotency, kernelRuntimeRuns } from "../schema-pg/core";
 import {

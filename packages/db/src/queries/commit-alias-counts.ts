@@ -8,7 +8,8 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import { observerFlag } from "./repository-observer";
-import { coreStore, pgTextArray } from "../core-store/dialect";
+import { coreStore } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
 import { workAttempts } from "../schema/work-attempts";

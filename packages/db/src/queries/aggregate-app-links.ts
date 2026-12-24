@@ -9,7 +9,7 @@
  */
 
 import { or, type SQL, sql } from "drizzle-orm";
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { apps } from "../schema-pg/core";
 

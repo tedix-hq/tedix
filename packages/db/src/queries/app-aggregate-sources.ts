@@ -1,6 +1,6 @@
 /** Aggregate source ownership rule for cross-organization app links. */
 
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import type { InstallationTrustPolicy } from "@tedix/api-contract/schemas/installation-trust";
 import { getInstallationTrustPolicy } from "./installation-trust";
 import { and, eq, sql } from "drizzle-orm";

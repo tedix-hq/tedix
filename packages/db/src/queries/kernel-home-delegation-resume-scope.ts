@@ -6,7 +6,8 @@ import { workItems as d1WorkItems } from "../schema/work-items";
 import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-submissions";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import { jsonRead, pgTextArray } from "../core-store/dialect";
+import { jsonRead } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { type StoreDb, postgres } from "./kernel-run-json";
 import {
 	type ApprovedHomeDelegationApprovalEventSet,

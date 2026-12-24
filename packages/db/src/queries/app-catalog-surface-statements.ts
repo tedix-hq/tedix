@@ -1,6 +1,6 @@
 /** Statement builders and catalog row grouping for app surface hydration. */
 
-import { pgTextArray } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/pg-sql";
 import { and, asc, eq, getColumns, exists, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type {

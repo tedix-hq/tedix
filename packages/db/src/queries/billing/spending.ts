@@ -2,7 +2,7 @@ import { DYNAMIC_WORKER_PROVIDER } from "@tedix/api-contract/utils/credit-pricin
 import { and, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import {
 	billingUsageCharges as charge,

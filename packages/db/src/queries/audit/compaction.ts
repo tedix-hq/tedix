@@ -1,6 +1,6 @@
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, desc, eq, or, sql } from "drizzle-orm";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { auditEvents } from "../../schema/audit-events";

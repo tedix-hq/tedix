@@ -12,7 +12,7 @@ import {
 	type ToolTestInputSource,
 	type ToolTestType,
 } from "../../schema/catalog-mcp";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import {
 	appCatalog,
 	appCatalogMcpTools,

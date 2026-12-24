@@ -1,4 +1,4 @@
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { externalAgentPrincipals } from "../../schema-pg/core";
 /**
  * Canonical accountable PARTY for separation-of-duties comparisons.

@@ -10,7 +10,7 @@ import {
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { auditDeliveryOutbox as outbox } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { auditEvents } from "../../schema/audit-events";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { OrganizationAuditEvent } from "../durable-sqlite/organization-log-rpc";

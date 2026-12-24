@@ -4,7 +4,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { billingProviderUsage } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/pg-sql";
 import { type BillingProviderUsage } from "../../schema/billing-usage";
 
 export async function recordBillingProviderUsage(
