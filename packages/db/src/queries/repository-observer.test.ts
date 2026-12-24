@@ -1,4 +1,3 @@
-import { coreTable } from "../core-store/client";
 import { createWorkItem } from "./work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
@@ -6,7 +5,6 @@ import {
 	createMigratedPostgres,
 	createPostgresSessionStore,
 } from "../test/test-postgres";
-import { gitCommitAliases } from "../schema/git-commit-aliases";
 import { createCommitResolver } from "./git-commit-aliases";
 import {
 	findRepositoryPushObservations,
@@ -15,8 +13,6 @@ import {
 	stampWorkItemsLandedAt,
 } from "./repository-push-observations";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems, workItemComments } from "../schema/work-items";
 import {
 	createRepositoryObservation,
 	getRepositoryObservation,
@@ -33,6 +29,12 @@ import {
 	settleAgedRepositoryPushObservations,
 	settleRecoveredRepositoryShipObservations,
 } from "./repository-observer-settlement";
+import {
+	gitCommitAliases,
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../schema-pg/core";
 async function fixture() {
 	const fixture = await createMigratedPostgres();
 	onTestFinished(fixture.close);
@@ -386,7 +388,7 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 		["legacy-decision", "accepted", "cloud-ops-ship"],
 		["after-release-decision", "proposed", "cloud-ops-schema-after-release"],
 	] as const)
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id,
 			orgId: event.orgId,
 			projectId: event.projectId,
@@ -487,7 +489,7 @@ it("consolidates older Ship alerts within their tenant and failure scope", async
 			"2026-10-17T12:00:00Z",
 		],
 	] as const)
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id,
 			orgId,
 			projectId: event.projectId,
@@ -496,7 +498,7 @@ it("consolidates older Ship alerts within their tenant and failure scope", async
 			metadata,
 			createdAt,
 		});
-	await db.insert(coreTable(db, workAttempts)).values({
+	await db.insert(workAttempts).values({
 		id: "busy-attempt",
 		orgId: event.orgId,
 		workItemId: "older-busy",
@@ -675,7 +677,7 @@ it("ages reported and unreported pushes, excludes red follow-ups and other work,
 		"UPDATE work_items SET disposition = 'proposed', cancelled_at = NULL",
 	);
 	const expiresAt = "2026-10-18T12:05:00.000Z";
-	await db.insert(coreTable(db, workAttempts)).values({
+	await db.insert(workAttempts).values({
 		id: "attempt",
 		orgId: event.orgId,
 		workItemId: "active",
@@ -888,7 +890,7 @@ it("matches two-hop settlement aliases in both push readers without rewriting st
 	const oldSha = "a".repeat(40),
 		midSha = "e".repeat(40),
 		newSha = "b".repeat(40);
-	await db.insert(coreTable(db, gitCommitAliases)).values([
+	await db.insert(gitCommitAliases).values([
 		{ oldSha, newSha: midSha, repository: "example/product" },
 		{ oldSha: midSha, newSha, repository: "example/product" },
 	]);
@@ -959,7 +961,7 @@ it("resolves a dropped commit through an alias chain", async () => {
 	const old = "a".repeat(40);
 	const mid = "b".repeat(40);
 	const dropped = "0".repeat(40);
-	await db.insert(coreTable(db, gitCommitAliases)).values([
+	await db.insert(gitCommitAliases).values([
 		{ oldSha: old, newSha: mid, repository: "example/product" },
 		{ oldSha: mid, newSha: dropped, repository: "example/product" },
 	]);
@@ -1017,9 +1019,9 @@ it("preserves observer diagnosis, tenant fences and retry claims on migrated Pos
 		const row = await getRepositoryObservation(db, event.orgId, event.id);
 		expect(row?.metadata?.report).toEqual(report.report);
 		expect(row?.disposition).toBe("cancelled");
-		expect(
-			await db.select().from(coreTable(db, workItemComments)),
-		).toMatchObject([{ body: report.body }]);
+		expect(await db.select().from(workItemComments)).toMatchObject([
+			{ body: report.body },
+		]);
 		expect(
 			await overdueRepositoryObservations(db, "2026-10-17T12:36:00Z"),
 		).toEqual([]);

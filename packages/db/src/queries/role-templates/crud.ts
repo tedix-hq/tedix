@@ -1,22 +1,20 @@
 import { and, asc, count, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type NewRoleTemplate,
-	type RoleTemplate,
-	roleTemplates as schemaRoleTemplates,
+import type {
+	NewRoleTemplate,
+	RoleTemplate,
 } from "../../schema/role-templates";
 import type {
 	CreateRoleTemplateParams,
 	ListRoleTemplatesOptions,
 	UpdateRoleTemplateParams,
 } from "./types";
+import { roleTemplates } from "../../schema-pg/core";
 
 export async function createRoleTemplate(
 	db: DbClient,
 	params: CreateRoleTemplateParams,
 ): Promise<RoleTemplate> {
-	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const values: NewRoleTemplate = {
 		id: params.id ?? crypto.randomUUID(),
 		orgId: params.orgId ?? null,
@@ -42,7 +40,6 @@ export async function copyPlatformRoleTemplate(
 	db: DbClient,
 	params: { sourceId: string; orgId: string; now?: string },
 ): Promise<RoleTemplate | undefined> {
-	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const id = crypto.randomUUID();
 	const now = params.now ?? new Date().toISOString();
 	const rows = await db
@@ -88,7 +85,6 @@ export async function getRoleTemplateByKey(
 	db: DbClient,
 	params: { key: string; orgId: string | null },
 ): Promise<RoleTemplate | undefined> {
-	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const ownerCondition =
 		params.orgId === null
 			? isNull(roleTemplates.orgId)
@@ -109,7 +105,6 @@ export async function listRoleTemplates(
 	db: DbClient,
 	options: ListRoleTemplatesOptions = {},
 ): Promise<{ data: RoleTemplate[]; total: number }> {
-	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const { limit = 50, offset = 0, includeArchived = false } = options;
 	const scopeCondition =
 		options.orgId != null
@@ -143,7 +138,6 @@ export async function getRoleTemplateByIdForOrganization(
 	id: string,
 	organizationId: string,
 ): Promise<RoleTemplate | undefined> {
-	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const rows = await db
 		.select()
 		.from(roleTemplates)
@@ -168,7 +162,6 @@ export async function updateRoleTemplate(
 	db: DbClient,
 	params: { id: string; orgId: string } & UpdateRoleTemplateParams,
 ): Promise<RoleTemplate | undefined> {
-	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const { id, orgId, updatedAt, ...fields } = params;
 	const changes = Object.fromEntries(
 		Object.entries(fields).filter(([, value]) => value !== undefined),
@@ -188,7 +181,6 @@ export async function archiveRoleTemplate(
 	archivedAt: string,
 	orgId?: string,
 ): Promise<RoleTemplate | undefined> {
-	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const rows = await db
 		.update(roleTemplates)
 		.set({ archivedAt, updatedAt: archivedAt })
@@ -206,7 +198,6 @@ export async function restoreRoleTemplate(
 	db: DbClient,
 	params: { id: string; orgId: string; now?: string },
 ): Promise<RoleTemplate | undefined> {
-	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const rows = await db
 		.update(roleTemplates)
 		.set({

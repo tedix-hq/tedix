@@ -1,15 +1,11 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-	workItemStoredColumns as d1StoredColumns,
-} from "../schema/work-items";
+import { workItemStoredColumns as d1StoredColumns } from "../schema/work-items";
 import { observationTime, observerFlag } from "./repository-observer";
 import { selectedStoredColumns } from "./work-items/factory-state";
+import { jsonRead, jsonWrite } from "../core-store/pg-sql";
+import { workItemComments, workItems } from "../schema-pg/core";
 
 export type ObservationInput = {
 	id: string;
@@ -29,7 +25,6 @@ export function insertObservation(
 	input: ObservationInput,
 	sourceIntentId: string,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const kind =
 		input.metadata.repositoryObserver === 1
 			? (input.metadata.event as { kind?: string } | undefined)?.kind
@@ -80,10 +75,8 @@ export async function recordCiFailure(
 	key: string,
 	failure: { sha: string; runUrl: string; occurredAt: string },
 ) {
-	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
-	const columns = selectedStoredColumns(items, d1StoredColumns);
-	const org = eq(items.orgId, input.orgId);
+	const columns = selectedStoredColumns(workItems, d1StoredColumns);
+	const org = eq(workItems.orgId, input.orgId);
 	const sourcePrefix = `repository-observer-ci:${key}`;
 	const [existing] = await selectRepositoryObservation(
 		db,
@@ -92,9 +85,14 @@ export async function recordCiFailure(
 	);
 	if (existing) return existing;
 	const [replayed] = await db
-		.select({ workItemId: comments.workItemId })
-		.from(comments)
-		.where(and(eq(comments.orgId, input.orgId), eq(comments.id, input.id)))
+		.select({ workItemId: workItemComments.workItemId })
+		.from(workItemComments)
+		.where(
+			and(
+				eq(workItemComments.orgId, input.orgId),
+				eq(workItemComments.id, input.id),
+			),
+		)
 		.limit(1);
 	if (replayed) {
 		const [original] = await selectRepositoryObservation(
@@ -106,20 +104,17 @@ export async function recordCiFailure(
 	}
 
 	// The range uses adjacent punctuation in byte order, as SQLite does.
-	const sourceIntentOrder =
-		coreStore(db) === "postgres"
-			? sql`${items.sourceIntentId} COLLATE "C"`
-			: items.sourceIntentId;
+	const sourceIntentOrder = sql`${workItems.sourceIntentId} COLLATE "C"`;
 	const [latest] = await db
 		.select(columns)
-		.from(items)
+		.from(workItems)
 		.where(
 			and(
 				org,
 				sql`${sourceIntentOrder} >= ${`${sourcePrefix}:`} AND ${sourceIntentOrder} < ${`${sourcePrefix};`}`,
 			),
 		)
-		.orderBy(desc(items.createdAt), desc(items.id))
+		.orderBy(desc(workItems.createdAt), desc(workItems.id))
 		.limit(1);
 	let incident = latest;
 	if (!latest || !["proposed", "accepted"].includes(latest.disposition)) {
@@ -142,15 +137,15 @@ export async function recordCiFailure(
 		);
 		[incident] = await db
 			.select(columns)
-			.from(items)
-			.where(and(org, eq(items.sourceIntentId, sourceIntent)))
+			.from(workItems)
+			.where(and(org, eq(workItems.sourceIntentId, sourceIntent)))
 			.limit(1);
 	}
 	if (!incident || incident.id === input.id) return incident ?? null;
 
 	await db.batch([
 		db
-			.insert(comments)
+			.insert(workItemComments)
 			.values({
 				id: input.id,
 				orgId: input.orgId,
@@ -163,17 +158,17 @@ export async function recordCiFailure(
 			})
 			.onConflictDoNothing(),
 		db
-			.update(items)
+			.update(workItems)
 			.set({
-				metadata: jsonWrite(db, items.metadata, ["latestCiFailure"], failure),
+				metadata: jsonWrite(workItems.metadata, ["latestCiFailure"], failure),
 				updatedAt: input.now,
 			})
 			.where(
 				and(
 					org,
-					eq(items.id, incident.id),
-					sql`${items.disposition} IN ('proposed','accepted')`,
-					sql`${observationTime(db, sql`coalesce(${jsonRead(db, items.metadata, ["latestCiFailure", "occurredAt"])}, ${items.createdAt})`)} <= ${observationTime(db, sql`${failure.occurredAt}`)}`,
+					eq(workItems.id, incident.id),
+					sql`${workItems.disposition} IN ('proposed','accepted')`,
+					sql`${observationTime(sql`coalesce(${jsonRead(workItems.metadata, ["latestCiFailure", "occurredAt"])}, ${workItems.createdAt})`)} <= ${observationTime(sql`${failure.occurredAt}`)}`,
 				),
 			),
 	]);
@@ -185,7 +180,6 @@ export function selectRepositoryObservation(
 	orgId: string,
 	id: string,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	return db
 		.select(selectedStoredColumns(workItems, d1StoredColumns))
 		.from(workItems)

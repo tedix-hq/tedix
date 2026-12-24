@@ -1,20 +1,17 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	osWorkspaces as schemaOsWorkspaces,
-	osWorkspaceProjects as schemaOsWorkspaceProjects,
-} from "../../schema/os-workspaces";
-import { tediObjectives as schemaTediObjectives } from "../../schema/tedi-objectives";
-import { workItems as schemaWorkItems } from "../../schema/work-items";
 import type { AgentSessionRequestOwner } from "../agent-session-requests";
+import {
+	osWorkspaceProjects,
+	osWorkspaces,
+	tediObjectives,
+	workItems,
+} from "../../schema-pg/core";
 
 export async function filingWorkspaceBriefs(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
 ) {
-	const osWorkspaces = coreTable(db, schemaOsWorkspaces);
-	const osWorkspaceProjects = coreTable(db, schemaOsWorkspaceProjects);
 	return db
 		.select({
 			id: osWorkspaces.id,
@@ -42,7 +39,6 @@ export async function filingWorkspaceBriefs(
 }
 
 export async function filingRecentWork(db: DbQueryClient, orgId: string) {
-	const workItems = coreTable(db, schemaWorkItems);
 	return db
 		.select({
 			id: workItems.id,
@@ -57,7 +53,6 @@ export async function filingRecentWork(db: DbQueryClient, orgId: string) {
 }
 
 export async function filingObjectiveBriefs(db: DbQueryClient, orgId: string) {
-	const tediObjectives = coreTable(db, schemaTediObjectives);
 	return db
 		.select({
 			id: tediObjectives.id,

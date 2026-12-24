@@ -6,10 +6,7 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { tedis } from "../schema/tedis";
 import type { DbClient } from "../client";
 import { applyRoleTemplate } from "./role-templates/apply";
 import {
@@ -24,6 +21,7 @@ import {
 } from "./role-templates/crud";
 import type { CreateRoleTemplateParams } from "./role-templates/types";
 import { listObjectives } from "./tedi-objectives";
+import { organizations, tedis } from "../schema-pg/core";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -59,7 +57,7 @@ const EXAMPLE_ROLE_TEMPLATE: CreateRoleTemplateParams = {
 };
 
 function seedOrganizations(db: DbClient) {
-	return db.insert(coreTable(db, organizations)).values([
+	return db.insert(organizations).values([
 		{ id: ORG, name: "Example", slug: "example" },
 		{ id: OTHER_ORG, name: "Other", slug: "other" },
 	]);
@@ -79,7 +77,7 @@ function seedTedi(
 	tags: string[] = [],
 ) {
 	return db
-		.insert(coreTable(db, tedis))
+		.insert(tedis)
 		.values({ id, organizationId: orgId, name: id, slug: id, tags });
 }
 

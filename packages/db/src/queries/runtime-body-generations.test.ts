@@ -8,11 +8,7 @@ import {
 } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
-import { workstationLeases, workstations } from "../schema/workstations";
 import {
 	armRuntimeBodyGeneration,
 	readRuntimeBodyGeneration,
@@ -22,6 +18,12 @@ import {
 	touchRuntimeBodyGenerationHeartbeat,
 	updateRuntimeBodyGenerationStatus,
 } from "./runtime-body-generations";
+import {
+	organizations,
+	tedis,
+	workstationLeases,
+	workstations,
+} from "../schema-pg/core";
 
 const NOW = "2026-10-22T08:00:00.000Z";
 const LATER = "2026-10-22T08:01:00.000Z";
@@ -42,9 +44,9 @@ describe("Postgres runtime body generations", () => {
 		db = fixture.db;
 		close = fixture.close;
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org-a", name: "Fixture", slug: "fixture" });
-		await db.insert(coreTable(db, workstations)).values({
+		await db.insert(workstations).values({
 			id: "station-1",
 			profileId: "general",
 			status: "ready",
@@ -64,8 +66,7 @@ describe("Postgres runtime body generations", () => {
 				id: kind === "tedi" ? "tedi-1" : "lease-1",
 				tediId: "tedi-1",
 			};
-			const ownerTable = () =>
-				coreTable(db, kind === "tedi" ? tedis : workstationLeases);
+			const ownerTable = () => (kind === "tedi" ? tedis : workstationLeases);
 
 			async function readOwner() {
 				const table = ownerTable();
@@ -80,14 +81,14 @@ describe("Postgres runtime body generations", () => {
 				const table = ownerTable();
 				await db.delete(table).where(eq(table.id, record.id));
 				if (kind === "tedi") {
-					await db.insert(coreTable(db, tedis)).values({
+					await db.insert(tedis).values({
 						id: record.id,
 						organizationId: "org-a",
 						name: "Fixture worker",
 						slug: "fixture-worker",
 					});
 				} else {
-					await db.insert(coreTable(db, workstationLeases)).values({
+					await db.insert(workstationLeases).values({
 						id: record.id,
 						workstationId: "station-1",
 						profileId: "general",

@@ -1,13 +1,11 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { tediRuntimeEvents } from "../schema-pg/core";
 
 export async function getTediSubmissionInputEvent(
 	db: DbClient,
 	input: { organizationId: string; tediId: string; runId: string },
 ) {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	const [row] = await db
 		.select({
 			conversationId: tediRuntimeEvents.conversationId,

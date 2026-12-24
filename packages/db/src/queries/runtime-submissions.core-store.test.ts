@@ -1,11 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
-import { runtimeSubmissions } from "../schema/runtime-submissions";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { type DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { admitSubmission } from "./runtime-submissions/admission";
 import {
@@ -24,233 +19,223 @@ import {
 	listPendingReservedSubmissions,
 } from "./runtime-submissions/read-models";
 import { settleSubmission } from "./runtime-submissions/settlement";
+import { organizations, runtimeSubmissions } from "../schema-pg/core";
 
-const stores = ["d1", "postgres"] as const;
+describe("runtime submissions", () => {
+	let db: DbClient;
+	let close: () => void | Promise<void>;
+	beforeAll(async () => {
+		const fixture = await createMigratedPostgres();
+		db = fixture.db;
+		close = fixture.close;
+		await db.insert(organizations).values([
+			{ id: "org", name: "Org", slug: "org" },
+			{ id: "other", name: "Other", slug: "other" },
+		]);
+	}, 30_000);
+	afterAll(async () => {
+		await close?.();
+	});
 
-for (const store of stores) {
-	describe(`runtime submissions core store: ${store}`, () => {
-		let db: DbClient;
-		let close: () => void | Promise<void>;
-		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createMigratedPostgres();
-				db = fixture.db;
-				close = fixture.close;
-			}
-			await db.insert(coreTable(db, organizations)).values([
-				{ id: "org", name: "Org", slug: "org" },
-				{ id: "other", name: "Other", slug: "other" },
-			]);
-		}, 30_000);
-		afterAll(async () => {
-			await close?.();
+	const base = {
+		organizationId: "org",
+		subjectKind: "kernel" as const,
+		subjectId: "kernel:org",
+		sourceKind: "home" as const,
+	};
+
+	it("admits idempotently and opens a first attempt through the batch statements", async () => {
+		const first = await admitSubmission(db, {
+			id: "sub:admit-1",
+			...base,
+			conversationId: "conv-1",
 		});
-
-		const base = {
-			organizationId: "org",
-			subjectKind: "kernel" as const,
-			subjectId: "kernel:org",
-			sourceKind: "home" as const,
-		};
-
-		it("admits idempotently and opens a first attempt through the batch statements", async () => {
-			const first = await admitSubmission(db, {
-				id: "sub:admit-1",
-				...base,
-				conversationId: "conv-1",
-			});
-			const again = await admitSubmission(db, {
-				id: "sub:admit-1",
-				...base,
-			});
-			expect(again).toMatchObject({
-				id: first.id,
-				conversationId: "conv-1",
-				status: "admitted",
-				phase: "admitted",
-			});
-			expect(await getSubmissionById(db, first.id, "other")).toBeUndefined();
-
-			// The unexecuted first-attempt statements compose into db.batch, the
-			// same path openKernelRuntimeTurn uses.
-			await db.batch(
-				buildStartFirstAttemptStatements(db, {
-					submissionId: first.id,
-					organizationId: "org",
-					attemptId: "attempt:first",
-				}) as never,
-			);
-			const running = await getSubmissionById(db, first.id, "org");
-			expect(running).toMatchObject({
-				status: "running",
-				currentAttemptId: "attempt:first",
-				attemptCount: 1,
-			});
-			expect(await listAttemptsBySubmission(db, first.id)).toEqual([
-				expect.objectContaining({
-					id: "attempt:first",
-					attemptNo: 1,
-					status: "started",
-				}),
-			]);
+		const again = await admitSubmission(db, {
+			id: "sub:admit-1",
+			...base,
 		});
+		expect(again).toMatchObject({
+			id: first.id,
+			conversationId: "conv-1",
+			status: "admitted",
+			phase: "admitted",
+		});
+		expect(await getSubmissionById(db, first.id, "other")).toBeUndefined();
 
-		it("advances the phase monotonically and stamps input/abort once", async () => {
-			const sub = await admitSubmission(db, { id: "sub:phase", ...base });
-			await startAttempt(db, { submissionId: sub.id, organizationId: "org" });
+		// The unexecuted first-attempt statements compose into db.batch, the
+		// same path openKernelRuntimeTurn uses.
+		await db.batch(
+			buildStartFirstAttemptStatements(db, {
+				submissionId: first.id,
+				organizationId: "org",
+				attemptId: "attempt:first",
+			}) as never,
+		);
+		const running = await getSubmissionById(db, first.id, "org");
+		expect(running).toMatchObject({
+			status: "running",
+			currentAttemptId: "attempt:first",
+			attemptCount: 1,
+		});
+		expect(await listAttemptsBySubmission(db, first.id)).toEqual([
+			expect.objectContaining({
+				id: "attempt:first",
+				attemptNo: 1,
+				status: "started",
+			}),
+		]);
+	});
 
-			expect(
-				await advanceSubmissionPhase(db, {
-					submissionId: sub.id,
-					organizationId: "org",
-					phase: "provider_started",
-				}),
-			).toEqual({ advanced: true });
-			// Regression and duplicate events are inert.
-			expect(
-				await advanceSubmissionPhase(db, {
-					submissionId: sub.id,
-					organizationId: "org",
-					phase: "admitted",
-				}),
-			).toEqual({ advanced: false });
-			expect(
-				await advanceSubmissionPhase(db, {
-					submissionId: sub.id,
-					organizationId: "org",
-					phase: "tool_request_recorded",
-				}),
-			).toEqual({ advanced: true });
-			expect((await getSubmissionById(db, sub.id, "org"))?.phase).toBe(
-				"tool_request_recorded",
-			);
+	it("advances the phase monotonically and stamps input/abort once", async () => {
+		const sub = await admitSubmission(db, { id: "sub:phase", ...base });
+		await startAttempt(db, { submissionId: sub.id, organizationId: "org" });
 
-			expect(
-				await stampInputApplied(db, {
-					submissionId: sub.id,
-					organizationId: "org",
-					appliedAtIso: "2026-11-27T00:00:00.000Z",
-				}),
-			).toEqual({ stamped: true });
-			expect(
-				await stampInputApplied(db, {
-					submissionId: sub.id,
-					organizationId: "org",
-					appliedAtIso: "2026-11-27T00:01:00.000Z",
-				}),
-			).toEqual({ stamped: false });
-
-			const abort = await requestSubmissionAbort(db, {
+		expect(
+			await advanceSubmissionPhase(db, {
 				submissionId: sub.id,
 				organizationId: "org",
-				reason: "operator cancel",
-			});
-			expect(abort.requested).toBe(true);
-			expect(
-				await requestSubmissionAbort(db, {
-					submissionId: sub.id,
-					organizationId: "org",
-				}),
-			).toMatchObject({ requested: false });
-			expect(
-				(await getSubmissionById(db, sub.id, "org"))?.metadata?.abortReason,
-			).toBe("operator cancel");
+				phase: "provider_started",
+			}),
+		).toEqual({ advanced: true });
+		// Regression and duplicate events are inert.
+		expect(
+			await advanceSubmissionPhase(db, {
+				submissionId: sub.id,
+				organizationId: "org",
+				phase: "admitted",
+			}),
+		).toEqual({ advanced: false });
+		expect(
+			await advanceSubmissionPhase(db, {
+				submissionId: sub.id,
+				organizationId: "org",
+				phase: "tool_request_recorded",
+			}),
+		).toEqual({ advanced: true });
+		expect((await getSubmissionById(db, sub.id, "org"))?.phase).toBe(
+			"tool_request_recorded",
+		);
+
+		expect(
+			await stampInputApplied(db, {
+				submissionId: sub.id,
+				organizationId: "org",
+				appliedAtIso: "2026-11-27T00:00:00.000Z",
+			}),
+		).toEqual({ stamped: true });
+		expect(
+			await stampInputApplied(db, {
+				submissionId: sub.id,
+				organizationId: "org",
+				appliedAtIso: "2026-11-27T00:01:00.000Z",
+			}),
+		).toEqual({ stamped: false });
+
+		const abort = await requestSubmissionAbort(db, {
+			submissionId: sub.id,
+			organizationId: "org",
+			reason: "operator cancel",
+		});
+		expect(abort.requested).toBe(true);
+		expect(
+			await requestSubmissionAbort(db, {
+				submissionId: sub.id,
+				organizationId: "org",
+			}),
+		).toMatchObject({ requested: false });
+		expect(
+			(await getSubmissionById(db, sub.id, "org"))?.metadata?.abortReason,
+		).toBe("operator cancel");
+	});
+
+	it("settles only the current epoch once and preserves its attempt across restart retries", async () => {
+		const sub = await admitSubmission(db, {
+			id: "sub:settle",
+			...base,
+			metadata: { workflowExecutionEpoch: 2 },
+		});
+		const key = { submissionId: sub.id, organizationId: "org" };
+		const { attempt } = await startAttempt(db, key);
+
+		// The epoch fence refuses a mismatched settle before touching status.
+		const fenced = await settleSubmission(db, {
+			...key,
+			outcome: "settled",
+			expectedWorkflowExecutionEpoch: 1,
+		});
+		expect(fenced.settled).toBe(false);
+		expect(fenced.submission?.status).toBe("running");
+
+		const first = await settleSubmission(db, {
+			...key,
+			outcome: "settled",
+			attemptId: attempt?.id,
+			expectedWorkflowExecutionEpoch: 2,
+		});
+		expect(first.settled).toBe(true);
+
+		// Duplicate settle is inert even with a different outcome.
+		const second = await settleSubmission(db, { ...key, outcome: "failed" });
+		expect(second.settled).toBe(false);
+		expect(second.submission).toMatchObject({
+			status: "settled",
+			phase: "committed",
 		});
 
-		it("settles only the current epoch once and preserves its attempt across restart retries", async () => {
-			const sub = await admitSubmission(db, {
-				id: "sub:settle",
-				...base,
-				metadata: { workflowExecutionEpoch: 2 },
-			});
-			const key = { submissionId: sub.id, organizationId: "org" };
-			const { attempt } = await startAttempt(db, key);
-
-			// The epoch fence refuses a mismatched settle before touching status.
-			const fenced = await settleSubmission(db, {
-				...key,
-				outcome: "settled",
-				expectedWorkflowExecutionEpoch: 1,
-			});
-			expect(fenced.settled).toBe(false);
-			expect(fenced.submission?.status).toBe("running");
-
-			const first = await settleSubmission(db, {
-				...key,
-				outcome: "settled",
-				attemptId: attempt?.id,
-				expectedWorkflowExecutionEpoch: 2,
-			});
-			expect(first.settled).toBe(true);
-
-			// Duplicate settle is inert even with a different outcome.
-			const second = await settleSubmission(db, { ...key, outcome: "failed" });
-			expect(second.settled).toBe(false);
-			expect(second.submission).toMatchObject({
-				status: "settled",
-				phase: "committed",
-			});
-
-			const restart = { ...key, restartId: "restart-1", executionEpoch: 3 };
-			const reopened = await reopenSubmissionForOperatorRestart(db, restart);
-			expect(reopened.reopened).toBe(true);
-			expect(reopened.submission?.status).toBe("running");
-			expect(
-				await reopenSubmissionForOperatorRestart(db, restart),
-			).toMatchObject({
+		const restart = { ...key, restartId: "restart-1", executionEpoch: 3 };
+		const reopened = await reopenSubmissionForOperatorRestart(db, restart);
+		expect(reopened.reopened).toBe(true);
+		expect(reopened.submission?.status).toBe("running");
+		expect(await reopenSubmissionForOperatorRestart(db, restart)).toMatchObject(
+			{
 				reopened: false,
 				alreadyRunning: true,
-			});
-			expect(await listAttemptsBySubmission(db, sub.id)).toEqual([
-				expect.objectContaining({
-					id: attempt?.id,
-					attemptNo: 1,
-					status: "settled",
-				}),
-				expect.objectContaining({
-					id: reopened.attempt?.id,
-					attemptNo: 2,
-					status: "started",
-				}),
-			]);
-		});
-
-		it("recovers the recorded outcome after a crash during settlement", async () => {
-			const stranded = await admitSubmission(db, {
-				id: "sub:reserved",
-				...base,
-			});
-			await startAttempt(db, {
-				submissionId: stranded.id,
-				organizationId: "org",
-			});
-			const submissions = coreTable(db, runtimeSubmissions);
-			await db
-				.update(submissions)
-				.set({
-					status: "reserved",
-					metadata: { reservedOutcome: "failed" },
-					updatedAt: "2000-01-01 00:00:00",
-				})
-				.where(eq(submissions.id, stranded.id));
-			expect(
-				(await listPendingReservedSubmissions(db, "org", "2026-01-01")).map(
-					(row) => row.id,
-				),
-			).toContain(stranded.id);
-
-			const redriven = await settleSubmission(db, {
-				submissionId: stranded.id,
-				organizationId: "org",
-				outcome: "settled",
-			});
-			// The recorded reservedOutcome wins over the caller's outcome.
-			expect(redriven.settled).toBe(true);
-			expect(redriven.submission?.status).toBe("failed");
-		});
+			},
+		);
+		expect(await listAttemptsBySubmission(db, sub.id)).toEqual([
+			expect.objectContaining({
+				id: attempt?.id,
+				attemptNo: 1,
+				status: "settled",
+			}),
+			expect.objectContaining({
+				id: reopened.attempt?.id,
+				attemptNo: 2,
+				status: "started",
+			}),
+		]);
 	});
-}
+
+	it("recovers the recorded outcome after a crash during settlement", async () => {
+		const stranded = await admitSubmission(db, {
+			id: "sub:reserved",
+			...base,
+		});
+		await startAttempt(db, {
+			submissionId: stranded.id,
+			organizationId: "org",
+		});
+		await db
+			.update(runtimeSubmissions)
+			.set({
+				status: "reserved",
+				metadata: { reservedOutcome: "failed" },
+				updatedAt: "2000-01-01 00:00:00",
+			})
+			.where(eq(runtimeSubmissions.id, stranded.id));
+		expect(
+			(await listPendingReservedSubmissions(db, "org", "2026-01-01")).map(
+				(row) => row.id,
+			),
+		).toContain(stranded.id);
+
+		const redriven = await settleSubmission(db, {
+			submissionId: stranded.id,
+			organizationId: "org",
+			outcome: "settled",
+		});
+		// The recorded reservedOutcome wins over the caller's outcome.
+		expect(redriven.settled).toBe(true);
+		expect(redriven.submission?.status).toBe("failed");
+	});
+});

@@ -11,7 +11,6 @@ import {
 	tedixCreditsOff,
 	withExplicitSourceOrder,
 } from "@tedix/api-contract/utils/runner-provider-order";
-import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { organizationSecrets } from "../schema-pg/core";
 import { runnerPolicyRevisions as revisions } from "../schema-pg/runner-policy";
@@ -34,7 +33,6 @@ export async function listRunnerPolicyOrgs(db: DbQueryClient) {
 
 /** The latest provider configuration of each organization with a saved policy. */
 export async function listCurrentProviderPolicies(db: DbQueryClient) {
-	if (coreStore(db) !== "postgres") return [];
 	const pg = db as unknown as PostgresJsDatabase;
 	return pg
 		.selectDistinctOn([revisions.organizationId], {
@@ -118,7 +116,6 @@ export async function readCurrentRunnerPolicy(
 		const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
 		return current;
 	}
-
 	const pg = db as unknown as PostgresJsDatabase;
 	// The primary-key index covers this lookup. Fetch the policy in the same
 	// snapshot when the revision differs, without a second network round trip.
@@ -155,10 +152,7 @@ export async function getRunnerChecks(
 	orgId: string,
 ): Promise<RunnerChecks> {
 	// Organization runner policy revisions are stored in the Postgres core.
-	const [current] =
-		coreStore(db) === "postgres"
-			? await listRunnerPolicyRevisions(db, orgId, 1)
-			: [];
+	const [current] = await listRunnerPolicyRevisions(db, orgId, 1);
 	return { ...defaultRunnerChecks, ...current?.policy.checks };
 }
 
@@ -178,10 +172,9 @@ export async function getOrganizationRunnerPolicy(
 	organizationId: string | null,
 ): Promise<OrganizationRunnerPolicy | undefined> {
 	// Organization runner policy revisions are stored in the Postgres core.
-	const [current] =
-		organizationId && coreStore(db) === "postgres"
-			? await listRunnerPolicyRevisions(db, organizationId, 1)
-			: [];
+	const [current] = organizationId
+		? await listRunnerPolicyRevisions(db, organizationId, 1)
+		: [];
 	return current?.policy;
 }
 
@@ -191,7 +184,6 @@ export async function getTedixCreditsOff(
 	organizationId: string,
 ): Promise<boolean> {
 	// Organization runner policy revisions are stored in the Postgres core.
-	if (coreStore(db) !== "postgres") return false;
 	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
 	return tedixCreditsOff(current?.policy);
 }
@@ -200,7 +192,6 @@ export async function getMachineWritesOff(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<boolean> {
-	if (coreStore(db) !== "postgres") return false;
 	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
 	return current?.policy.machineWriteMode === "off";
 }

@@ -1,7 +1,4 @@
 import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	countUnfiledRequests,
@@ -117,26 +114,6 @@ const EVENTS: Row[] = [
 	filingEvent("pending-other-owner", "grace", "open-new", true, LATER),
 ];
 
-async function seedSqlite() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	for (const [table, columns, rows] of [
-		["agent_session_requests", REQUEST_COLUMNS, REQUESTS],
-		["learning_interaction_events", EVENT_COLUMNS, EVENTS],
-	] as const) {
-		const insert = sqlite.prepare(
-			`INSERT INTO ${table} (${columns}) VALUES (${rows[0]!.map(() => "?").join(", ")})`,
-		);
-		for (const row of rows) insert.run(...(row as never[]));
-	}
-	return {
-		db: createDbQueryClient(createD1Facade(sqlite)),
-		exec: async (sql: string, params: unknown[] = []) => {
-			sqlite.prepare(sql.replace(/\$\d+/g, "?")).run(...(params as never[]));
-		},
-		close: async () => sqlite.close(),
-	};
-}
-
 async function seedPostgres() {
 	const { db, engine, close } = await createMigratedPostgres();
 	await engine.query(
@@ -172,55 +149,50 @@ async function seedPostgres() {
 	};
 }
 
-for (const [store, seed] of [
-	["D1", seedSqlite],
-	["Postgres", seedPostgres],
-] as const) {
-	it(`lists, counts and probes an owner's unfiled requests on ${store}`, async () => {
-		const { db, exec, close } = await seed();
-		const owner = { organizationId: ORG, userId: OWNER };
-		try {
-			const listed = await listUnfiledRequests(db, owner);
-			expect(listed.map((row) => row.id)).toEqual([
-				"open-new",
-				"reproposed",
-				"waiting",
-				"open-old",
-			]);
-			// The count does not apply the pending-filing fence.
-			await expect(countUnfiledRequests(db, owner)).resolves.toBe(5);
-			await expect(hasUnfiledRequests(db, owner)).resolves.toBe(true);
+it("lists, counts and probes an owner's unfiled requests", async () => {
+	const { db, exec, close } = await seedPostgres();
+	const owner = { organizationId: ORG, userId: OWNER };
+	try {
+		const listed = await listUnfiledRequests(db, owner);
+		expect(listed.map((row) => row.id)).toEqual([
+			"open-new",
+			"reproposed",
+			"waiting",
+			"open-old",
+		]);
+		// The count does not apply the pending-filing fence.
+		await expect(countUnfiledRequests(db, owner)).resolves.toBe(5);
+		await expect(hasUnfiledRequests(db, owner)).resolves.toBe(true);
 
-			// Ownership isolation across user and organization boundaries.
-			for (const [organizationId, userId, expected] of [
-				[ORG, "nobody", false],
-				["org-none", OWNER, false],
-				[ORG, "grace", true],
-				["org-other", OWNER, true],
-			] as const) {
-				await expect(
-					hasUnfiledRequests(db, { organizationId, userId }),
-				).resolves.toBe(expected);
-			}
-
-			// Another owner's pending ledger entry does not hide the owner's row.
-			await exec(
-				`DELETE FROM agent_session_requests WHERE id IN ('open-old', 'waiting', 'reproposed')`,
-			);
-			await expect(hasUnfiledRequests(db, owner)).resolves.toBe(true);
-
-			// Only 'proposed' remains, behind a current pending entry.
-			await exec(`DELETE FROM agent_session_requests WHERE id = 'open-new'`);
-			await expect(hasUnfiledRequests(db, owner)).resolves.toBe(false);
-
-			// Updating the row past the pending entry makes it eligible again.
-			await exec(
-				`UPDATE agent_session_requests SET updated_at = $1 WHERE id = $2`,
-				["2026-11-04T22:00:00.000Z", "proposed"],
-			);
-			await expect(hasUnfiledRequests(db, owner)).resolves.toBe(true);
-		} finally {
-			await close();
+		// Ownership isolation across user and organization boundaries.
+		for (const [organizationId, userId, expected] of [
+			[ORG, "nobody", false],
+			["org-none", OWNER, false],
+			[ORG, "grace", true],
+			["org-other", OWNER, true],
+		] as const) {
+			await expect(
+				hasUnfiledRequests(db, { organizationId, userId }),
+			).resolves.toBe(expected);
 		}
-	});
-}
+
+		// Another owner's pending ledger entry does not hide the owner's row.
+		await exec(
+			`DELETE FROM agent_session_requests WHERE id IN ('open-old', 'waiting', 'reproposed')`,
+		);
+		await expect(hasUnfiledRequests(db, owner)).resolves.toBe(true);
+
+		// Only 'proposed' remains, behind a current pending entry.
+		await exec(`DELETE FROM agent_session_requests WHERE id = 'open-new'`);
+		await expect(hasUnfiledRequests(db, owner)).resolves.toBe(false);
+
+		// Updating the row past the pending entry makes it eligible again.
+		await exec(
+			`UPDATE agent_session_requests SET updated_at = $1 WHERE id = $2`,
+			["2026-11-04T22:00:00.000Z", "proposed"],
+		);
+		await expect(hasUnfiledRequests(db, owner)).resolves.toBe(true);
+	} finally {
+		await close();
+	}
+});

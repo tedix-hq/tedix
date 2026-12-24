@@ -5,7 +5,6 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreStore } from "../core-store/dialect";
 import {
 	buildScorecardActivityAttemptsQuery,
 	buildScorecardCodeRunsQuery,
@@ -24,21 +23,10 @@ export async function explainReportQuery(
 	db: DbQueryClient,
 	query: { getSQL(): SQL },
 ): Promise<string[]> {
-	if (coreStore(db) === "postgres") {
-		const rows = (await db.all(
-			sql`EXPLAIN (COSTS TRUE, FORMAT TEXT) ${query.getSQL()}`,
-		)) as Array<Record<string, unknown>>;
-		return rows.map((row) => String(row["QUERY PLAN"] ?? ""));
-	}
 	const rows = (await db.all(
-		sql`EXPLAIN QUERY PLAN ${query.getSQL()}`,
-	)) as Array<{ id: number; parent: number; detail: string }>;
-	const depth = new Map<number, number>();
-	return rows.map((row) => {
-		const level = (depth.get(Number(row.parent)) ?? -1) + 1;
-		depth.set(Number(row.id), level);
-		return `${"  ".repeat(level)}${row.detail}`;
-	});
+		sql`EXPLAIN (COSTS TRUE, FORMAT TEXT) ${query.getSQL()}`,
+	)) as Array<Record<string, unknown>>;
+	return rows.map((row) => String(row["QUERY PLAN"] ?? ""));
 }
 
 /**
@@ -150,21 +138,15 @@ export async function estimatedTableRows(
 	tableName: string,
 	table: (typeof D1_RETENTION_TABLES)[string]["table"],
 ): Promise<number | null> {
-	if (coreStore(db) === "postgres") {
-		const [row] =
-			(await db.all(sql`SELECT coalesce(sum(greatest(c.reltuples, 0)), 0) AS estimated_rows
+	const [row] =
+		(await db.all(sql`SELECT coalesce(sum(greatest(c.reltuples, 0)), 0) AS estimated_rows
 			FROM pg_class c
 			WHERE c.oid = to_regclass(${tableName})
 				OR c.oid IN (SELECT i.inhrelid FROM pg_inherits i WHERE i.inhparent = to_regclass(${tableName}))`)) as Array<{
-				estimated_rows: number | string | null;
-			}>;
-		const value = Number(row?.estimated_rows ?? Number.NaN);
-		return Number.isFinite(value) ? Math.round(value) : null;
-	}
-	const [row] = (await db.all(
-		sql`SELECT (SELECT max(rowid) FROM ${table}) - (SELECT min(rowid) FROM ${table}) + 1 AS estimated_rows`,
-	)) as Array<{ estimated_rows: number | null }>;
-	return row?.estimated_rows == null ? 0 : Number(row.estimated_rows);
+			estimated_rows: number | string | null;
+		}>;
+	const value = Number(row?.estimated_rows ?? Number.NaN);
+	return Number.isFinite(value) ? Math.round(value) : null;
 }
 
 export function utcDay(value: unknown): string | null {

@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import type { DbClient } from "@tedix/db/client";
 import type { CommitAliasRewriteInput } from "@tedix/api-contract/schemas/commit-alias-counts";
 import {
 	migratedCoreFixture,
@@ -201,27 +199,25 @@ it("stops at a refused update and rolls back its audit and update together", asy
 });
 
 // D1 only: an overloaded D1 batch is not retried, and D1 rolls the batch back.
-it("stops at a D1 refusal and rolls back its audit and update together", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		`INSERT INTO git_commit_aliases(old_sha,new_sha,repository) VALUES ('${old}','${canonical}','${repository}');
-		INSERT INTO work_items(id,org_id,title,metadata,created_at,admission_spec_revision) VALUES ('observer','org','Example','${JSON.stringify({ ...observer, repositoryObserver: true })}','2026-01-01','test')`,
-	);
-	const facade = createD1Facade(sqlite);
-	const db = createDbClient(facade);
-	const batch = vi.spyOn(facade, "batch");
-	sqlite.exec(
-		"CREATE TRIGGER refuse_rewrite BEFORE UPDATE ON work_items BEGIN SELECT RAISE(ABORT,'D1_ERROR: overloaded'); END",
-	);
-	const first = await rewrite(db);
-	await expect(rewrite(db, first.cursor!)).rejects.toThrow(/overloaded/);
-	expect(batch).toHaveBeenCalledTimes(1);
+it("stops at a database refusal and rolls back its audit and update together", async () => {
+	const f = await fixture();
+	await f.addWork("observer");
+	await f.engine.exec(`
+		CREATE FUNCTION refuse_rewrite() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'overloaded'; END $$;
+		CREATE TRIGGER refuse_rewrite BEFORE UPDATE ON work_items FOR EACH ROW EXECUTE FUNCTION refuse_rewrite();
+	`);
+	const first = await rewrite(f.db);
+	f.sent.length = 0;
+	await expect(rewrite(f.db, first.cursor!)).rejects.toThrow();
+	expect(f.batches()).toHaveLength(1);
+	expect(await f.auditCount()).toBe(0);
 	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM audit_events").get()?.n,
-	).toBe(0);
-	expect(sqlite.prepare("SELECT version FROM work_items").get()).toEqual({
-		version: 1,
-	});
+		(
+			await f.engine.query<{ version: number }>(
+				"SELECT version::int FROM work_items WHERE id='observer'",
+			)
+		).rows,
+	).toEqual([{ version: 1 }]);
 });
 
 it("stops on a concurrent metadata change without overwriting or auditing it", async () => {

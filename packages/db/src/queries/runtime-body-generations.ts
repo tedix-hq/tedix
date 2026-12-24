@@ -1,8 +1,6 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { tedis } from "../schema/tedis";
-import { workstationLeases } from "../schema/workstations";
+import { tedis, workstationLeases } from "../schema-pg/core";
 
 export type RuntimeBodyGenerationStatus =
 	| "armed"
@@ -39,10 +37,7 @@ export async function readRuntimeBodyGeneration(
 	db: DbQueryClient,
 	record: RuntimeBodyGenerationRecord,
 ): Promise<RuntimeBodyGenerationRow | null> {
-	const table = coreTable(
-		db,
-		record.kind === "workstationLease" ? workstationLeases : tedis,
-	);
+	const table = record.kind === "workstationLease" ? workstationLeases : tedis;
 	const [row] = await db
 		.select({
 			bodyGenerationId: table.bodyGenerationId,
@@ -66,10 +61,7 @@ export async function armRuntimeBodyGeneration(
 	now: string,
 	expectedGenerationId?: string | null,
 ): Promise<boolean> {
-	const table = coreTable(
-		db,
-		record.kind === "workstationLease" ? workstationLeases : tedis,
-	);
+	const table = record.kind === "workstationLease" ? workstationLeases : tedis;
 	const rows = await db
 		.update(table)
 		.set({
@@ -107,10 +99,7 @@ export async function updateRuntimeBodyGenerationStatus(
 		at: string;
 	},
 ): Promise<boolean> {
-	const table = coreTable(
-		db,
-		record.kind === "workstationLease" ? workstationLeases : tedis,
-	);
+	const table = record.kind === "workstationLease" ? workstationLeases : tedis;
 	const rows = await db
 		.update(table)
 		.set({
@@ -138,10 +127,7 @@ export async function touchRuntimeBodyGenerationHeartbeat(
 	record: RuntimeBodyGenerationRecord,
 	input: { generationId: string; externalId: string; at: string },
 ): Promise<boolean> {
-	const table = coreTable(
-		db,
-		record.kind === "workstationLease" ? workstationLeases : tedis,
-	);
+	const table = record.kind === "workstationLease" ? workstationLeases : tedis;
 	const rows = await db
 		.update(table)
 		.set({
@@ -167,10 +153,7 @@ export async function terminateRuntimeBodyGeneration(
 	record: RuntimeBodyGenerationRecord,
 	input: { generationId: string; at: string },
 ): Promise<void> {
-	const table = coreTable(
-		db,
-		record.kind === "workstationLease" ? workstationLeases : tedis,
-	);
+	const table = record.kind === "workstationLease" ? workstationLeases : tedis;
 	await db
 		.update(table)
 		.set({

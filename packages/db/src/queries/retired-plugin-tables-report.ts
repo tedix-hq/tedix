@@ -1,12 +1,11 @@
 import { asc, getTableName, gt } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import {
-	tediPluginEvents as schemaTediPluginEvents,
-	tediPluginInstalls as schemaTediPluginInstalls,
-	tediPlugins as schemaTediPlugins,
-} from "../schema/plugins";
 import type { RetiredPluginTableReportRow } from "./production-reports";
+import {
+	tediPluginEvents,
+	tediPluginInstalls,
+	tediPlugins,
+} from "../schema-pg/core";
 
 const PAGE = 500;
 
@@ -36,17 +35,17 @@ async function sha256(lines: string[]): Promise<string> {
 /**
  * Parity evidence before dropping the plugin tables (Work b38a97b2): per
  * table and organization, the row count and a SHA-256 over the rows in id
- * order, each row with sorted keys and JSON columns parsed, so a D1 and a
- * Postgres copy of the same rows hash alike. Returns no stored value.
+ * order, each row with sorted keys and JSON columns parsed. Returns no
+ * stored value.
  */
 export async function readRetiredPluginTablesReport(
 	db: DbQueryClient,
 	input: { deadline: number },
 ): Promise<{ rows: RetiredPluginTableReportRow[]; complete: boolean }> {
 	const tables = [
-		{ table: coreTable(db, schemaTediPlugins), org: "authorOrgId" },
-		{ table: coreTable(db, schemaTediPluginInstalls), org: "orgId" },
-		{ table: coreTable(db, schemaTediPluginEvents), org: "orgId" },
+		{ table: tediPlugins, org: "authorOrgId" },
+		{ table: tediPluginInstalls, org: "orgId" },
+		{ table: tediPluginEvents, org: "orgId" },
 	] as const;
 	const rows: RetiredPluginTableReportRow[] = [];
 	for (const { table, org } of tables) {

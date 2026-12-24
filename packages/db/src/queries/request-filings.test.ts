@@ -1,9 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { projects } from "../schema/projects";
-import { osWorkspaces, osWorkspaceProjects } from "../schema/os-workspaces";
-import { workspaceOutputIndex } from "../schema/workspace-feed";
 import { recordAgentSessionRequests } from "./agent-session-requests";
 import { getAgentSessionRequest } from "./agent-session-turn-reads";
 import {
@@ -15,6 +11,12 @@ import {
 	listSharedFilingExamples,
 } from "./request-filings/events";
 import { recordRequestFiling } from "./request-filings/record";
+import {
+	osWorkspaceProjects,
+	osWorkspaces,
+	projects,
+	workspaceOutputIndex,
+} from "../schema-pg/core";
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const now = "2026-10-10T10:00:00.000Z";
 async function fixture() {
@@ -49,7 +51,7 @@ async function fixture() {
 		metadata: { autoCreated: true },
 		createdAt: now,
 	};
-	await db.insert(coreTable(db, projects)).values(project);
+	await db.insert(projects).values(project);
 	return { db, row: row!, project };
 }
 async function seedFilingWorkspace(
@@ -57,7 +59,7 @@ async function seedFilingWorkspace(
 	project: Awaited<ReturnType<typeof fixture>>["project"],
 ) {
 	const workspaceId = "workspace-docs";
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		id: workspaceId,
 		organizationId: owner.organizationId,
 		name: project.name,
@@ -68,7 +70,7 @@ async function seedFilingWorkspace(
 		createdAt: now,
 		updatedAt: now,
 	});
-	await db.insert(coreTable(db, osWorkspaceProjects)).values({
+	await db.insert(osWorkspaceProjects).values({
 		id: "workspace-project-docs",
 		organizationId: owner.organizationId,
 		workspaceId,
@@ -237,11 +239,11 @@ it("preserves a workspace with only an archived, non-current output revision of 
 		revisionCreatedAt: now,
 		updatedAt: now,
 	};
-	await db.insert(coreTable(db, workspaceOutputIndex)).values(output);
+	await db.insert(workspaceOutputIndex).values(output);
 	expect(
 		await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
 	).toEqual([{ id: workspaceId, name: project.name }]);
-	await db.insert(coreTable(db, workspaceOutputIndex)).values({
+	await db.insert(workspaceOutputIndex).values({
 		...output,
 		id: "own:1",
 		outputId: "own",

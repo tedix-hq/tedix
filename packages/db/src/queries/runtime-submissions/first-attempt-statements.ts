@@ -1,12 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	runtimeSubmissionAttempts as schemaRuntimeSubmissionAttempts,
-	runtimeSubmissions as schemaRuntimeSubmissions,
-} from "../../schema/runtime-submissions";
 import type { BuildStartFirstAttemptParams } from "./attempts";
 import { submissionNow } from "./clock";
+import {
+	runtimeSubmissionAttempts,
+	runtimeSubmissions,
+} from "../../schema-pg/core";
 
 /**
  * Prepare statements for a freshly admitted submission (`attemptCount` 0)
@@ -19,11 +18,6 @@ export function buildFirstAttemptStatements(
 	db: DbClient,
 	params: BuildStartFirstAttemptParams,
 ) {
-	const runtimeSubmissionAttempts = coreTable(
-		db,
-		schemaRuntimeSubmissionAttempts,
-	);
-	const runtimeSubmissions = coreTable(db, schemaRuntimeSubmissions);
 	return [
 		db
 			.insert(runtimeSubmissionAttempts)
@@ -41,7 +35,7 @@ export function buildFirstAttemptStatements(
 				status: "running",
 				currentAttemptId: params.attemptId,
 				attemptCount: 1,
-				updatedAt: submissionNow(db),
+				updatedAt: submissionNow(),
 			})
 			.where(
 				and(

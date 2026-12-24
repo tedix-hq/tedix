@@ -1,21 +1,15 @@
 import { sql, type SQLWrapper } from "drizzle-orm";
-import { coreStore, jsonRead, pgTextArray } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 export const FILING_SURFACE = "request_filing";
 
-/** Literal paths keep both stores' expression and partial indexes usable. */
-export function ledgerOwner(db: DbQueryClient, metadata: SQLWrapper) {
-	return coreStore(db) === "postgres"
-		? sql`(${metadata} #>> '{ledgerOwnerId}')`
-		: jsonRead(db, metadata, ["ledgerOwnerId"]);
+/** Literal paths keep the expression and partial indexes usable. */
+export function ledgerOwner(metadata: SQLWrapper) {
+	return sql`(${metadata} #>> '{ledgerOwnerId}')`;
 }
 export function metadataFlag(
-	db: DbQueryClient,
 	metadata: SQLWrapper,
 	key: "pending" | "actionable" | "autoCreated",
 ) {
-	return coreStore(db) === "postgres"
-		? sql`${metadata} #> ${pgTextArray([key])}::text[] = 'true'::jsonb`
-		: sql`${jsonRead(db, metadata, [key])} = 1`;
+	return sql`${metadata} #> ${pgTextArray([key])}::text[] = 'true'::jsonb`;
 }

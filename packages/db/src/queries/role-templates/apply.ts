@@ -28,13 +28,11 @@ import {
 } from "@tedix/context-core/mission-text";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import type { RoleTemplate } from "../../schema/role-templates";
 import {
 	MCP_CAPABILITY_PROFILE_VALUES,
 	type McpCapabilityProfile,
 } from "../../schema/tedi-status";
-import { tedis as schemaTedis } from "../../schema/tedis";
 import { assignInitialRoleTrack } from "../earned-delegation/role-assignments";
 import {
 	createObjective,
@@ -48,6 +46,7 @@ import {
 	type ApplyRoleTemplateSummary,
 	RoleTemplateError,
 } from "./types";
+import { tedis } from "../../schema-pg/core";
 
 /**
  * Resolve the effective, non-archived template for an org+key: an org-scoped
@@ -76,7 +75,6 @@ export async function applyRoleTemplate(
 	db: DbClient,
 	params: ApplyRoleTemplateParams,
 ): Promise<ApplyRoleTemplateSummary> {
-	const tedis = coreTable(db, schemaTedis);
 	// 1. Load + cross-org guard the target tedi. A narrow core select (id/org/
 	// tags) — the write below reuses the canonical `updateTedi` writer.
 	const tediRows = await db

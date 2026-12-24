@@ -1,15 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { billingAccounts, billingPlanVersions } from "../schema/billing";
-import { organizations } from "../schema/organizations";
 import {
 	getRuntimeEntitlement,
 	runtimeEntitlementQuery,
 	runtimeEntitlementFromRow,
 	runtimeEntitlementIsActive,
 } from "./runtime-entitlements";
+import {
+	billingAccounts,
+	billingPlanVersions,
+	organizations,
+} from "../schema-pg/core";
 
 const START = "2026-08-01T00:00:00.000Z";
 const END = "2026-09-01T00:00:00.000Z";
@@ -26,7 +28,7 @@ describe("runtime entitlements", () => {
 		await close?.();
 	});
 	it("projects only provider-neutral runtime fields from the temporary backing tables", async () => {
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{
 				id: "org-1",
 				name: "Acme",
@@ -35,7 +37,7 @@ describe("runtime entitlements", () => {
 				updatedAt: START,
 			},
 		]);
-		await db.insert(coreTable(db, billingPlanVersions)).values({
+		await db.insert(billingPlanVersions).values({
 			id: "profile-1",
 			planKey: "starter",
 			version: 7,
@@ -48,7 +50,7 @@ describe("runtime entitlements", () => {
 			effectiveAt: START,
 			createdAt: START,
 		});
-		await db.insert(coreTable(db, billingAccounts)).values({
+		await db.insert(billingAccounts).values({
 			organizationId: "org-1",
 			planVersionId: "profile-1",
 			status: "active",

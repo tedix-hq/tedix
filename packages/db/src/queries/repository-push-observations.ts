@@ -11,14 +11,12 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import { noteWorkItemChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
-import { workEvents as d1WorkEvents } from "../schema/work-events";
-import { workItems as d1WorkItems } from "../schema/work-items";
 import { createCommitResolver } from "./git-commit-aliases";
 import { observerFlag } from "./repository-observer";
+import { anyIds, jsonRead } from "../core-store/pg-sql";
+import { workEvents, workItems } from "../schema-pg/core";
 
 export interface RepositoryPushRecord {
 	id: string;
@@ -64,7 +62,6 @@ export async function findRepositoryPushObservations(
 	db: DbQueryClient,
 	p: { orgId: string; projectId: string; shas: string[]; since: string },
 ): Promise<RepositoryPushRecord[]> {
-	const workItems = coreTable(db, d1WorkItems);
 	const resolver = createCommitResolver(db);
 	const requested = [...new Set(p.shas)].slice(0, 30);
 	await resolver.resolveMany(requested);
@@ -86,8 +83,8 @@ export async function findRepositoryPushObservations(
 				eq(workItems.projectId, p.projectId),
 				gte(workItems.createdAt, p.since),
 				sql`${observerFlag(db)} = 1`,
-				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
-				sql`(${anyIds(db, jsonRead(db, workItems.metadata, ["event", "sha"]), shas)} OR EXISTS (SELECT 1 FROM ${coreStore(db) === "d1" ? sql`json_each(${workItems.metadata}, '$.event.commitShas')` : sql`jsonb_array_elements_text(coalesce(${jsonRead(db, workItems.metadata, ["event", "commitShas"], "json")}, '[]'::jsonb))`} c WHERE ${anyIds(db, sql`c.value`, shas)}))`,
+				sql`${jsonRead(workItems.metadata, ["event", "kind"])} = 'push'`,
+				sql`(${anyIds(jsonRead(workItems.metadata, ["event", "sha"]), shas)} OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(${jsonRead(workItems.metadata, ["event", "commitShas"], "json")}, '[]'::jsonb)) c WHERE ${anyIds(sql`c.value`, shas)}))`,
 			),
 		)
 		.orderBy(asc(workItems.createdAt), asc(workItems.id))
@@ -110,7 +107,6 @@ export async function listRepositoryPushObservations(
 		limit: number;
 	},
 ): Promise<RepositoryPushRecord[]> {
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.select({
 			id: workItems.id,
@@ -124,7 +120,7 @@ export async function listRepositoryPushObservations(
 				eq(workItems.projectId, p.projectId),
 				gte(workItems.createdAt, p.since),
 				sql`${observerFlag(db)} = 1`,
-				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
+				sql`${jsonRead(workItems.metadata, ["event", "kind"])} = 'push'`,
 				// The plain upper bound keeps the index range ordered, so a page
 				// never sorts the rest of the lookback window.
 				p.before ? lte(workItems.createdAt, p.before.createdAt) : undefined,
@@ -205,7 +201,6 @@ export async function findWorkImplementationPushes(
 		since: string;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const resolver = createCommitResolver(db);
 	const requested = [...new Set(params.commitShas)].slice(0, 30);
 	await resolver.resolveMany(requested);
@@ -226,10 +221,10 @@ export async function findWorkImplementationPushes(
 				eq(workItems.orgId, params.orgId),
 				gte(workItems.createdAt, params.since),
 				sql`${observerFlag(db)} = 1`,
-				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
-				sql`${jsonRead(db, workItems.metadata, ["event", "branch"])} = 'main'`,
-				sql`${jsonRead(db, workItems.metadata, ["event", "workItemId"])} = ${params.workItemId}`,
-				anyIds(db, jsonRead(db, workItems.metadata, ["event", "sha"]), shas),
+				sql`${jsonRead(workItems.metadata, ["event", "kind"])} = 'push'`,
+				sql`${jsonRead(workItems.metadata, ["event", "branch"])} = 'main'`,
+				sql`${jsonRead(workItems.metadata, ["event", "workItemId"])} = ${params.workItemId}`,
+				anyIds(jsonRead(workItems.metadata, ["event", "sha"]), shas),
 			),
 		)
 		.limit(30);
@@ -246,8 +241,6 @@ export async function stampWorkItemsLandedAt(
 	params: { orgId: string; workItemIds: readonly string[]; landedAt: string },
 ) {
 	const ids = [...new Set(params.workItemIds)];
-	const workItems = coreTable(db, d1WorkItems);
-	const events = coreTable(db, d1WorkEvents);
 	for (let offset = 0; offset < ids.length; offset += 50) {
 		const match = and(
 			eq(workItems.orgId, params.orgId),
@@ -256,7 +249,7 @@ export async function stampWorkItemsLandedAt(
 		);
 		const [, rows] = await db.batch([
 			db
-				.insert(events)
+				.insert(workEvents)
 				.select(
 					db
 						.select({

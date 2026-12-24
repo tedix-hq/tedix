@@ -1,7 +1,5 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	admitSubmission,
@@ -23,6 +21,7 @@ import {
 	listPendingReservedSubmissions,
 } from "./runtime-submissions/read-models";
 import { settleSubmission } from "./runtime-submissions/settlement";
+import { organizations } from "../schema-pg/core";
 
 const key = { submissionId: "sub:turn", organizationId: "org-1" };
 const admission = {
@@ -36,7 +35,7 @@ const admission = {
 async function setup(options: Pick<AdmitSubmissionArgs, "maxRetry"> = {}) {
 	const { db, close, engine } = await createMigratedPostgres();
 	onTestFinished(close);
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: key.organizationId,
 		name: "Org",
 		slug: "org",

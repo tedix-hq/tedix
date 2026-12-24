@@ -2,17 +2,18 @@
 
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type RuntimeSubmission,
-	type RuntimeSubmissionStatus,
-	runtimeSubmissionAttempts as schemaRuntimeSubmissionAttempts,
-	runtimeSubmissions as schemaRuntimeSubmissions,
+import type {
+	RuntimeSubmission,
+	RuntimeSubmissionStatus,
 } from "../../schema/runtime-submissions";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import { submissionNow } from "./clock";
 import { toJsonRecord } from "../../utils/json";
 import { getSubmissionById } from "./read-models";
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	runtimeSubmissionAttempts,
+	runtimeSubmissions,
+} from "../../schema-pg/core";
 
 export type { RuntimeSubmissionStatus };
 
@@ -84,7 +85,6 @@ export async function settleSubmission(
 	db: DbClient,
 	args: SettleSubmissionArgs,
 ): Promise<SettleSubmissionResult> {
-	const runtimeSubmissions = coreTable(db, schemaRuntimeSubmissions);
 	// Pre-read once: lets us short-circuit already-terminal rows, merge metadata
 	// without clobbering, and recover an already-reserved row by re-driving Step B.
 	const current = await getSubmissionById(
@@ -145,7 +145,6 @@ export async function settleSubmission(
 		reservedOutcome: args.outcome,
 	});
 	const workflowEpoch = jsonRead(
-		db,
 		runtimeSubmissions.metadata,
 		["workflowExecutionEpoch"],
 		"number",
@@ -155,7 +154,7 @@ export async function settleSubmission(
 		.set({
 			status: "reserved",
 			metadata: reservedMetadata,
-			updatedAt: submissionNow(db),
+			updatedAt: submissionNow(),
 		})
 		.where(
 			and(
@@ -243,11 +242,6 @@ async function finalizeReservedSubmission(
 		error?: string | null;
 	},
 ): Promise<SettleSubmissionResult> {
-	const runtimeSubmissionAttempts = coreTable(
-		db,
-		schemaRuntimeSubmissionAttempts,
-	);
-	const runtimeSubmissions = coreTable(db, schemaRuntimeSubmissions);
 	const [submission] = await db
 		.update(runtimeSubmissions)
 		.set({
@@ -256,8 +250,8 @@ async function finalizeReservedSubmission(
 			// guard below (status = 'reserved') is the exactly-once witness and is
 			// unchanged; phase is purely a recovery/observability marker.
 			phase: "committed",
-			settledAt: submissionNow(db),
-			updatedAt: submissionNow(db),
+			settledAt: submissionNow(),
+			updatedAt: submissionNow(),
 		})
 		.where(
 			and(
@@ -280,7 +274,7 @@ async function finalizeReservedSubmission(
 			.set({
 				status: args.outcome,
 				error: args.error ?? null,
-				completedAt: submissionNow(db),
+				completedAt: submissionNow(),
 			})
 			.where(
 				and(

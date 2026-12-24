@@ -1,17 +1,16 @@
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	agentSessionRequests as schemaAgentSessionRequests,
-	type AgentSessionRequestRow,
-} from "../../schema/agent-session-requests";
-import { learningInteractionEvents as schemaLearningInteractionEvents } from "../../schema/learning-feedback";
-import { projects as schemaProjects } from "../../schema/projects";
-import { workEvents as schemaWorkEvents } from "../../schema/work-events";
-import { workItems as schemaWorkItems } from "../../schema/work-items";
+import type { AgentSessionRequestRow } from "../../schema/agent-session-requests";
 import type { AgentSessionRequestOwner } from "../agent-session-requests";
 import { FILING_SURFACE } from "./filing-sql";
+import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	agentSessionRequests,
+	learningInteractionEvents,
+	projects,
+	workEvents,
+	workItems,
+} from "../../schema-pg/core";
 
 /** Audit and compare-and-swap move commit together; a stale classifier cannot undo a correction. */
 export async function recordRequestFiling(
@@ -32,14 +31,6 @@ export async function recordRequestFiling(
 		shareCorrection?: boolean;
 	},
 ) {
-	const agentSessionRequests = coreTable(db, schemaAgentSessionRequests);
-	const learningInteractionEvents = coreTable(
-		db,
-		schemaLearningInteractionEvents,
-	);
-	const projects = coreTable(db, schemaProjects);
-	const workEvents = coreTable(db, schemaWorkEvents);
-	const workItems = coreTable(db, schemaWorkItems);
 	const eventId = crypto.randomUUID();
 	const shared =
 		input.by === "correction" &&
@@ -84,25 +75,19 @@ export async function recordRequestFiling(
 		factoryProposal: input.factoryProposal ?? false,
 		workItemId: input.workItemId ?? null,
 	};
-	// The filing event inserted first in this batch commits the move. D1 reads
-	// that from changes(); Postgres checks for the event row this batch inserted.
-	const postgres = coreStore(db) === "postgres";
-	const filedHere = postgres
-		? exists(
-				db
-					.select({ id: learningInteractionEvents.id })
-					.from(learningInteractionEvents)
-					.where(
-						and(
-							eq(
-								learningInteractionEvents.organizationId,
-								input.organizationId,
-							),
-							eq(learningInteractionEvents.id, eventId),
-						),
-					),
-			)
-		: sql`changes() = 1`;
+	// The filing event inserted first in this batch commits the move, so
+	// check for the event row this batch inserted.
+	const filedHere = exists(
+		db
+			.select({ id: learningInteractionEvents.id })
+			.from(learningInteractionEvents)
+			.where(
+				and(
+					eq(learningInteractionEvents.organizationId, input.organizationId),
+					eq(learningInteractionEvents.id, eventId),
+				),
+			),
+	);
 	const moveProposal = [
 		db
 			.update(workItems)
@@ -115,16 +100,14 @@ export async function recordRequestFiling(
 					: null,
 				updatedAt: filingAt,
 				version: sql`${workItems.version} + 1`,
-				admissionSpecRevision: postgres
-					? sql`replace(gen_random_uuid()::text, '-', '')`
-					: sql`lower(hex(randomblob(16)))`,
+				admissionSpecRevision: sql`replace(gen_random_uuid()::text, '-', '')`,
 			})
 			.where(
 				and(
 					eq(workItems.orgId, input.organizationId),
 					eq(workItems.sourceIntentId, `request-filing:${input.row.id}`),
 					eq(workItems.disposition, "proposed"),
-					sql`${jsonRead(db, workItems.provenance, ["source"])} = 'request-ledger'`,
+					sql`${jsonRead(workItems.provenance, ["source"])} = 'request-ledger'`,
 					filedHere,
 				),
 			),
@@ -139,7 +122,7 @@ export async function recordRequestFiling(
 					actorId: sql<string>`${input.userId}`.as("actor_id"),
 					payload: sql<
 						Record<string, string | null>
-					>`${jsonParameter(db, { requestId: input.row.id, previousProjectId: input.row.projectId, projectId: input.projectId, by: input.by })}`.as(
+					>`${jsonParameter({ requestId: input.row.id, previousProjectId: input.row.projectId, projectId: input.projectId, by: input.by })}`.as(
 						"payload",
 					),
 					occurredAt: sql<string>`${filingAt}`.as("occurred_at"),
@@ -150,9 +133,7 @@ export async function recordRequestFiling(
 						eq(workItems.orgId, input.organizationId),
 						eq(workItems.sourceIntentId, `request-filing:${input.row.id}`),
 						// The proposal update above changed this row.
-						postgres
-							? sql`${workItems}.xmin = pg_current_xact_id()::xid`
-							: sql`changes() = 1`,
+						sql`${workItems}.xmin = pg_current_xact_id()::xid`,
 					),
 				),
 		),
@@ -190,7 +171,7 @@ export async function recordRequestFiling(
 						surface: sql<string>`${FILING_SURFACE}`.as("surface"),
 						targetType: sql<string>`'request'`.as("target_type"),
 						targetId: agentSessionRequests.id,
-						metadata: sql<typeof metadata>`${jsonParameter(db, metadata)}`.as(
+						metadata: sql<typeof metadata>`${jsonParameter(metadata)}`.as(
 							"metadata",
 						),
 						occurredAt: sql<string>`${filingAt}`.as("occurred_at"),

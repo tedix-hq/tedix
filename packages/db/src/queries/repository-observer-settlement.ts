@@ -1,11 +1,7 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { RepositoryEventSchema } from "@tedix/api-contract/schemas/repository-observer";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
-import { workItems as d1WorkItems } from "../schema/work-items";
 import {
 	observationTime,
 	observerFlag,
@@ -19,46 +15,34 @@ import {
 	settleShipStepAlerts,
 	shipRunRepository,
 } from "./work-items/ship-alerts";
+import { anyIds, jsonRead, jsonWrite } from "../core-store/pg-sql";
+import { workAttempts, workItems } from "../schema-pg/core";
 
 const PUSH_OBSERVATION_RETENTION_HOURS = 24;
 
-export function unappliedLesson(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
-	return coreStore(db) === "d1"
-		? sql`EXISTS (SELECT 1 FROM json_each(${workItems.metadata}, '$.latestReport.lessons') lesson WHERE json_extract(lesson.value, '$.verdict') = 'not_applied')`
-		: sql`EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(${jsonRead(db, workItems.metadata, ["latestReport", "lessons"], "json")}, '[]'::jsonb)) lesson(value) WHERE lesson.value ->> 'verdict' = 'not_applied')`;
+export function unappliedLesson() {
+	return sql`EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(${jsonRead(workItems.metadata, ["latestReport", "lessons"], "json")}, '[]'::jsonb)) lesson(value) WHERE lesson.value ->> 'verdict' = 'not_applied')`;
 }
 
 /** Settled advisory records can still receive bounded reviews for one day. */
-export function pendingObservation(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
-	return sql`(${workItems.disposition} IN ('proposed','accepted') OR (${workItems.disposition} = 'cancelled' AND ${jsonRead(db, workItems.metadata, ["settleReason"])} = 'advisory push observation' AND ${observationTime(db, sql`${workItems.createdAt}`)} >= ${observationTime(db, sql`${new Date(Date.now() - 24 * 60 * 60_000).toISOString()}`)}))`;
+export function pendingObservation() {
+	return sql`(${workItems.disposition} IN ('proposed','accepted') OR (${workItems.disposition} = 'cancelled' AND ${jsonRead(workItems.metadata, ["settleReason"])} = 'advisory push observation' AND ${observationTime(sql`${workItems.createdAt}`)} >= ${observationTime(sql`${new Date(Date.now() - 24 * 60 * 60_000).toISOString()}`)}))`;
 }
 
 export function settleableObservation(db: DbQueryClient, now: string) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return and(
 		sql`${observerFlag(db)} = 1`,
 		sql`${workItems.disposition} IN ('proposed','accepted')`,
 		sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} active_attempt WHERE active_attempt.org_id = ${workItems.orgId} AND active_attempt.work_item_id = ${workItems.id} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying') AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ${now}))`,
 	);
 }
-export function settlementValues(
-	db: DbQueryClient,
-	now: string,
-	reason: string | SQL,
-) {
-	const workItems = coreTable(db, d1WorkItems);
+export function settlementValues(now: string, reason: string | SQL) {
 	return {
 		disposition: "cancelled" as const,
 		cancelledAt: now,
 		updatedAt: now,
 		version: sql`${workItems.version} + 1`,
-		metadata:
-			coreStore(db) === "d1"
-				? sql`json_set(${workItems.metadata}, '$.settleReason', ${reason}, '$.settledAt', ${now})`
-				: sql`${workItems.metadata} || jsonb_build_object('settleReason', ${reason}::text, 'settledAt', ${now}::text)`,
+		metadata: sql`${workItems.metadata} || jsonb_build_object('settleReason', ${reason}::text, 'settledAt', ${now}::text)`,
 	};
 }
 export async function settleRecoveredRepositoryShipObservations(
@@ -82,28 +66,22 @@ export async function settleRecoveredRepositoryShipObservations(
 		now: string;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	if (p.pushObservationId && p.green !== undefined) {
 		const [push] = await db
 			.update(workItems)
 			.set({
-				metadata: jsonWrite(
-					db,
-					workItems.metadata,
-					["shipResults", p.surface],
-					{
-						green: p.green,
-						occurredAt: p.occurredAt ?? p.now,
-						evidenceUrl: p.evidenceUrl ?? null,
-					},
-				),
+				metadata: jsonWrite(workItems.metadata, ["shipResults", p.surface], {
+					green: p.green,
+					occurredAt: p.occurredAt ?? p.now,
+					evidenceUrl: p.evidenceUrl ?? null,
+				}),
 			})
 			.where(
 				and(
 					eq(workItems.orgId, p.orgId),
 					eq(workItems.projectId, p.projectId),
 					eq(workItems.id, p.pushObservationId),
-					sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
+					sql`${jsonRead(workItems.metadata, ["event", "kind"])} = 'push'`,
 				),
 			)
 			.returning({ metadata: workItems.metadata });
@@ -169,16 +147,16 @@ export async function settleRecoveredRepositoryShipObservations(
 	);
 	return db
 		.update(workItems)
-		.set(settlementValues(db, p.now, "no action needed: ship_green recovery"))
+		.set(settlementValues(p.now, "no action needed: ship_green recovery"))
 		.where(
 			and(
 				eq(workItems.orgId, p.orgId),
 				eq(workItems.projectId, p.projectId),
-				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])}='ship_red'`,
-				sql`${jsonRead(db, workItems.metadata, ["event", "repository"])}=${p.repository}`,
-				sql`${jsonRead(db, workItems.metadata, ["event", "branch"])}=${p.branch}`,
-				sql`${jsonRead(db, workItems.metadata, ["event", "surface"])}=${p.surface}`,
-				sql`${observationTime(db, sql`coalesce(${jsonRead(db, workItems.metadata, ["latestShipFailure", "occurredAt"])}, ${jsonRead(db, workItems.metadata, ["event", "occurredAt"])}, ${workItems.createdAt})`)} <= ${observationTime(db, sql`${p.occurredAt ?? p.now}`)}`,
+				sql`${jsonRead(workItems.metadata, ["event", "kind"])}='ship_red'`,
+				sql`${jsonRead(workItems.metadata, ["event", "repository"])}=${p.repository}`,
+				sql`${jsonRead(workItems.metadata, ["event", "branch"])}=${p.branch}`,
+				sql`${jsonRead(workItems.metadata, ["event", "surface"])}=${p.surface}`,
+				sql`${observationTime(sql`coalesce(${jsonRead(workItems.metadata, ["latestShipFailure", "occurredAt"])}, ${jsonRead(workItems.metadata, ["event", "occurredAt"])}, ${workItems.createdAt})`)} <= ${observationTime(sql`${p.occurredAt ?? p.now}`)}`,
 				settleableObservation(db, p.now),
 			),
 		)
@@ -197,36 +175,34 @@ export async function settleRecoveredRepositoryCiObservations(
 		now: string;
 	},
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const scope = and(
 		eq(workItems.orgId, p.orgId),
 		eq(workItems.projectId, p.projectId),
 		sql`${observerFlag(db)}=1`,
-		sql`${jsonRead(db, workItems.metadata, ["event", "kind"])}='ci_red'`,
-		sql`${jsonRead(db, workItems.metadata, ["event", "repository"])}=${p.repository}`,
-		sql`${jsonRead(db, workItems.metadata, ["event", "branch"])}=${p.branch}`,
-		sql`${jsonRead(db, workItems.metadata, ["event", "surface"])}=${p.surface}`,
-		sql`${observationTime(db, sql`coalesce(${jsonRead(db, workItems.metadata, ["latestCiFailure", "occurredAt"])}, ${jsonRead(db, workItems.metadata, ["event", "occurredAt"])}, ${workItems.createdAt})`)} <= ${observationTime(db, sql`${p.occurredAt ?? p.now}`)}`,
+		sql`${jsonRead(workItems.metadata, ["event", "kind"])}='ci_red'`,
+		sql`${jsonRead(workItems.metadata, ["event", "repository"])}=${p.repository}`,
+		sql`${jsonRead(workItems.metadata, ["event", "branch"])}=${p.branch}`,
+		sql`${jsonRead(workItems.metadata, ["event", "surface"])}=${p.surface}`,
+		sql`${observationTime(sql`coalesce(${jsonRead(workItems.metadata, ["latestCiFailure", "occurredAt"])}, ${jsonRead(workItems.metadata, ["event", "occurredAt"])}, ${workItems.createdAt})`)} <= ${observationTime(sql`${p.occurredAt ?? p.now}`)}`,
 	);
 	return db.batch([
 		// Active attempts keep their lifecycle, but their late reports cannot reopen alerts.
 		// Stamp each alert once: readers only test presence, and re-stamping
-		// every recovered alert on each green run held the D1 writer for
-		// about a second per run.
+		// every recovered alert on each green run locked them all.
 		db
 			.update(workItems)
 			.set({
-				metadata: jsonWrite(db, workItems.metadata, ["ciRecoveredAt"], p.now),
+				metadata: jsonWrite(workItems.metadata, ["ciRecoveredAt"], p.now),
 			})
 			.where(
 				and(
 					scope,
-					sql`${jsonRead(db, workItems.metadata, ["ciRecoveredAt"])} IS NULL`,
+					sql`${jsonRead(workItems.metadata, ["ciRecoveredAt"])} IS NULL`,
 				),
 			),
 		db
 			.update(workItems)
-			.set(settlementValues(db, p.now, "no action needed: ci_green recovery"))
+			.set(settlementValues(p.now, "no action needed: ci_green recovery"))
 			.where(and(scope, settleableObservation(db, p.now)))
 			.returning({ id: workItems.id }),
 	]);
@@ -238,7 +214,6 @@ export async function settleAgedRepositoryPushObservations(
 	now: string,
 	scope?: { orgId: string; ids: string[] },
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const cutoff = new Date(
 		Date.parse(now) - PUSH_OBSERVATION_RETENTION_HOURS * 60 * 60_000,
 	).toISOString();
@@ -254,18 +229,18 @@ export async function settleAgedRepositoryPushObservations(
 				scope
 					? and(
 							eq(workItems.orgId, scope.orgId),
-							anyIds(db, workItems.id, scope.ids),
+							anyIds(workItems.id, scope.ids),
 						)
 					: undefined,
 				// Implied by the settleable check; stated so SQLite may use the
 				// open-observation index instead of walking every Work Item.
 				openObservation(db),
 				settleableObservation(db, now),
-				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
-				sql`NOT (${unappliedLesson(db)})`,
-				sql`${observationTime(db, sql`${workItems.createdAt}`)} < ${observationTime(db, sql`${cutoff}`)}`,
-				sql`coalesce(${reportFlag(db, workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(db, workItems.metadata, ["report", "stillRed"])}, 0) = 0`,
-				sql`NOT EXISTS (SELECT 1 FROM work_items red WHERE red.org_id = ${workItems.orgId} AND red.project_id = ${workItems.projectId} AND ${observerFlag(db, red)} = 1 AND red.disposition IN ('proposed','accepted') AND ${jsonRead(db, red.metadata, ["event", "kind"])} IN ('ship_red','ci_red') AND ${jsonRead(db, red.metadata, ["event", "repository"])} = ${jsonRead(db, workItems.metadata, ["event", "repository"])} AND ${jsonRead(db, red.metadata, ["event", "branch"])} = ${jsonRead(db, workItems.metadata, ["event", "branch"])} AND ${jsonRead(db, red.metadata, ["event", "sha"])} = ${jsonRead(db, workItems.metadata, ["event", "sha"])})`,
+				sql`${jsonRead(workItems.metadata, ["event", "kind"])} = 'push'`,
+				sql`NOT (${unappliedLesson()})`,
+				sql`${observationTime(sql`${workItems.createdAt}`)} < ${observationTime(sql`${cutoff}`)}`,
+				sql`coalesce(${reportFlag(workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(workItems.metadata, ["report", "stillRed"])}, 0) = 0`,
+				sql`NOT EXISTS (SELECT 1 FROM work_items red WHERE red.org_id = ${workItems.orgId} AND red.project_id = ${workItems.projectId} AND ${observerFlag(db, red)} = 1 AND red.disposition IN ('proposed','accepted') AND ${jsonRead(red.metadata, ["event", "kind"])} IN ('ship_red','ci_red') AND ${jsonRead(red.metadata, ["event", "repository"])} = ${jsonRead(workItems.metadata, ["event", "repository"])} AND ${jsonRead(red.metadata, ["event", "branch"])} = ${jsonRead(workItems.metadata, ["event", "branch"])} AND ${jsonRead(red.metadata, ["event", "sha"])} = ${jsonRead(workItems.metadata, ["event", "sha"])})`,
 			),
 		)
 		.orderBy(workItems.createdAt, workItems.id)
@@ -274,7 +249,6 @@ export async function settleAgedRepositoryPushObservations(
 		.update(workItems)
 		.set(
 			settlementValues(
-				db,
 				now,
 				`no action needed: push observation older than ${PUSH_OBSERVATION_RETENTION_HOURS} hours with no red follow-up`,
 			),

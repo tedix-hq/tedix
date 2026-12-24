@@ -1,11 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
 import { getTediSubmissionInputEvent } from "./runtime-submission-bridge";
+import { organizations, tediRuntimeEvents, tedis } from "../schema-pg/core";
 
 describe("submission input", () => {
 	let db: DbClient;
@@ -14,11 +11,11 @@ describe("submission input", () => {
 		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		close = fixture.close;
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "org-a", name: "A", slug: "a" },
 			{ id: "org-b", name: "B", slug: "b" },
 		]);
-		await db.insert(coreTable(db, tedis)).values([
+		await db.insert(tedis).values([
 			{ id: "tedi-a", organizationId: "org-a", name: "A", slug: "a" },
 			{ id: "tedi-b", organizationId: "org-a", name: "B", slug: "b" },
 		]);
@@ -37,7 +34,7 @@ describe("submission input", () => {
 			payload: { content: "original", nested: { enabled: true } },
 			createdAt: "2026-08-01T00:00:00.000Z",
 		};
-		await db.insert(coreTable(db, tediRuntimeEvents)).values([
+		await db.insert(tediRuntimeEvents).values([
 			{ ...base, id: "other-org", organizationId: "org-b" },
 			{ ...base, id: "other-tedi", tediId: "tedi-b" },
 			{ ...base, id: "other-run", runId: "run-b" },

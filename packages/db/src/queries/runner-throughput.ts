@@ -1,9 +1,8 @@
 import type { z } from "zod";
 import type { ReportRunnerThroughputInputSchema } from "@tedix/api-contract/schemas/runner-throughput";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { runnerThroughput } from "../schema/runner-throughput";
+import { runnerThroughput } from "../schema-pg/core";
 
 export async function saveRunnerThroughput(
 	db: DbQueryClient,
@@ -14,9 +13,8 @@ export async function saveRunnerThroughput(
 		hours,
 	}: z.infer<typeof ReportRunnerThroughputInputSchema>,
 ) {
-	const table = coreTable(db, runnerThroughput);
 	await db
-		.insert(table)
+		.insert(runnerThroughput)
 		.values(
 			hours.map(({ hour, revision, ...snapshot }) => ({
 				organizationId,
@@ -29,16 +27,16 @@ export async function saveRunnerThroughput(
 		)
 		.onConflictDoUpdate({
 			target: [
-				table.organizationId,
-				table.machineName,
-				table.hour,
-				table.sourceId,
+				runnerThroughput.organizationId,
+				runnerThroughput.machineName,
+				runnerThroughput.hour,
+				runnerThroughput.sourceId,
 			],
 			set: {
 				revision: sql`excluded.revision`,
 				snapshot: sql`excluded.snapshot`,
 			},
-			setWhere: lt(table.revision, sql`excluded.revision`),
+			setWhere: lt(runnerThroughput.revision, sql`excluded.revision`),
 		});
 }
 
@@ -49,17 +47,19 @@ export function readRunnerThroughput(
 	since: Date,
 	until: Date,
 ) {
-	const table = coreTable(db, runnerThroughput);
 	return db
-		.select({ hour: table.hour, snapshot: table.snapshot })
-		.from(table)
+		.select({
+			hour: runnerThroughput.hour,
+			snapshot: runnerThroughput.snapshot,
+		})
+		.from(runnerThroughput)
 		.where(
 			and(
-				eq(table.organizationId, organizationId),
-				eq(table.machineName, machineName),
-				gte(table.hour, since),
-				lt(table.hour, until),
+				eq(runnerThroughput.organizationId, organizationId),
+				eq(runnerThroughput.machineName, machineName),
+				gte(runnerThroughput.hour, since),
+				lt(runnerThroughput.hour, until),
 			),
 		)
-		.orderBy(desc(table.hour));
+		.orderBy(desc(runnerThroughput.hour));
 }

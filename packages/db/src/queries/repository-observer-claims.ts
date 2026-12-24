@@ -1,19 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { RepositoryObserverConfig } from "@tedix/api-contract/schemas/repository-observer";
-import { coreTable } from "../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	jsonWrite,
-	sqliteIndexHint,
-} from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { projects as d1Projects } from "../schema/projects";
-import {
-	workItems as d1WorkItems,
-	workItemStoredColumns as d1StoredColumns,
-} from "../schema/work-items";
+import { workItemStoredColumns as d1StoredColumns } from "../schema/work-items";
 import { getRepositoryObservation } from "./repository-observations";
 import {
 	observerFlag,
@@ -21,6 +9,8 @@ import {
 	reportFlag,
 } from "./repository-observer";
 import { selectedStoredColumns } from "./work-items/factory-state";
+import { anyIds, jsonRead, jsonWrite } from "../core-store/pg-sql";
+import { projects, workItems } from "../schema-pg/core";
 
 /** One repair recipe may win per incident, including overlapping requests for different lessons. */
 export async function claimRepositoryRepair(
@@ -31,15 +21,12 @@ export async function claimRepositoryRepair(
 	recipeKey = lessonId,
 	kind = "source_patch",
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.update(workItems)
 		.set({
 			metadata: jsonWrite(
-				db,
 				jsonWrite(
-					db,
-					jsonWrite(db, workItems.metadata, ["repairLessonId"], lessonId),
+					jsonWrite(workItems.metadata, ["repairLessonId"], lessonId),
 					["repairKey"],
 					recipeKey,
 				),
@@ -51,7 +38,7 @@ export async function claimRepositoryRepair(
 			and(
 				eq(workItems.orgId, orgId),
 				eq(workItems.id, id),
-				sql`${jsonRead(db, workItems.metadata, ["repairLessonId"])} IS NULL`,
+				sql`${jsonRead(workItems.metadata, ["repairLessonId"])} IS NULL`,
 				sql`${observerFlag(db)} = 1`,
 			),
 		)
@@ -72,7 +59,6 @@ export async function overdueRepositoryObservations(
 	now: string,
 	scope?: { orgId: string; ids: string[] },
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const candidates = db
 		.select({ id: workItems.id })
 		.from(workItems)
@@ -81,21 +67,19 @@ export async function overdueRepositoryObservations(
 				scope
 					? and(
 							eq(workItems.orgId, scope.orgId),
-							anyIds(db, workItems.id, scope.ids),
+							anyIds(workItems.id, scope.ids),
 						)
 					: undefined,
 				openObservation(db),
-				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'ship_red'`,
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, workItems.deadline)} <= ${now}`
-					: sql`${workItems.deadline} <= ${now}`,
-				sql`coalesce(${reportFlag(db, workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(db, workItems.metadata, ["report", "stillRed"])}, 1) = 1`,
-				sql`${jsonRead(db, workItems.metadata, ["observerEscalatedAt"])} IS NULL`,
-				sql`coalesce(${jsonRead(db, workItems.metadata, ["observerRetryAt"])}, '') <= ${now}`,
+				sql`${jsonRead(workItems.metadata, ["event", "kind"])} = 'ship_red'`,
+				sql`${workItems.deadline} <= ${now}`,
+				sql`coalesce(${reportFlag(workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(workItems.metadata, ["report", "stillRed"])}, 1) = 1`,
+				sql`${jsonRead(workItems.metadata, ["observerEscalatedAt"])} IS NULL`,
+				sql`coalesce(${jsonRead(workItems.metadata, ["observerRetryAt"])}, '') <= ${now}`,
 			),
 		)
 		.orderBy(
-			sql`coalesce(${jsonRead(db, workItems.metadata, ["observerRetryAt"])}, '')`,
+			sql`coalesce(${jsonRead(workItems.metadata, ["observerRetryAt"])}, '')`,
 			workItems.deadline,
 			workItems.id,
 		)
@@ -105,8 +89,7 @@ export async function overdueRepositoryObservations(
 		.update(workItems)
 		.set({
 			metadata: jsonWrite(
-				db,
-				jsonWrite(db, workItems.metadata, ["observerRetryAt"], retryAt),
+				jsonWrite(workItems.metadata, ["observerRetryAt"], retryAt),
 				["observerMaintenanceReason"],
 				"in_progress",
 			),
@@ -121,20 +104,17 @@ export async function finishRepositoryObserverEscalation(
 	now: string,
 	reason: string,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	return db
 		.update(workItems)
 		.set({
 			metadata:
 				reason === "delivered"
 					? jsonWrite(
-							db,
-							jsonWrite(db, workItems.metadata, ["observerEscalatedAt"], now),
+							jsonWrite(workItems.metadata, ["observerEscalatedAt"], now),
 							["observerMaintenanceReason"],
 							reason,
 						)
 					: jsonWrite(
-							db,
 							workItems.metadata,
 							["observerMaintenanceReason"],
 							reason,
@@ -149,12 +129,10 @@ export async function claimRepositoryRetryDelivery(
 	orgId: string,
 	id: string,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.update(workItems)
 		.set({
 			metadata: jsonWrite(
-				db,
 				workItems.metadata,
 				["repairDeliveredAt"],
 				new Date().toISOString(),
@@ -164,14 +142,14 @@ export async function claimRepositoryRetryDelivery(
 			and(
 				eq(workItems.orgId, orgId),
 				eq(workItems.id, id),
-				sql`${jsonRead(db, workItems.metadata, ["repairKind"])} = 'retry'`,
-				sql`${jsonRead(db, workItems.metadata, ["repairDeliveredAt"])} IS NULL`,
-				sql`coalesce(${reportFlag(db, workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(db, workItems.metadata, ["report", "stillRed"])}) = 1`,
+				sql`${jsonRead(workItems.metadata, ["repairKind"])} = 'retry'`,
+				sql`${jsonRead(workItems.metadata, ["repairDeliveredAt"])} IS NULL`,
+				sql`coalesce(${reportFlag(workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(workItems.metadata, ["report", "stillRed"])}) = 1`,
 			),
 		)
 		.returning({
 			evidenceUrl:
-				sql<string>`${jsonRead(db, workItems.metadata, ["event", "evidenceUrl"])}`.as(
+				sql<string>`${jsonRead(workItems.metadata, ["event", "evidenceUrl"])}`.as(
 					"evidence_url",
 				),
 		});
@@ -183,11 +161,10 @@ export async function claimRepositoryObserverWake(
 	db: DbQueryClient,
 	p: { orgId: string; id: string; now: string },
 ): Promise<boolean> {
-	const workItems = coreTable(db, d1WorkItems);
 	const rows = await db
 		.update(workItems)
 		.set({
-			metadata: jsonWrite(db, workItems.metadata, ["observerWokenAt"], p.now),
+			metadata: jsonWrite(workItems.metadata, ["observerWokenAt"], p.now),
 		})
 		.where(
 			and(
@@ -205,14 +182,10 @@ export async function releaseRepositoryObserverWake(
 	db: DbQueryClient,
 	p: { orgId: string; id: string },
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	await db
 		.update(workItems)
 		.set({
-			metadata:
-				coreStore(db) === "d1"
-					? sql`json_remove(${workItems.metadata}, '$.observerWokenAt')`
-					: sql`${workItems.metadata} - 'observerWokenAt'`,
+			metadata: sql`${workItems.metadata} - 'observerWokenAt'`,
 		})
 		.where(and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.id)));
 }
@@ -225,16 +198,10 @@ export async function configureRepositoryObserver(
 	config: RepositoryObserverConfig,
 	now: string,
 ) {
-	const projects = coreTable(db, d1Projects);
 	const rows = await db
 		.update(projects)
 		.set({
-			metadata: jsonWrite(
-				db,
-				projects.metadata,
-				["repositoryObserver"],
-				config,
-			),
+			metadata: jsonWrite(projects.metadata, ["repositoryObserver"], config),
 			updatedAt: now,
 		})
 		.where(and(eq(projects.orgId, orgId), eq(projects.id, projectId)))

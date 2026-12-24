@@ -29,6 +29,13 @@ beforeAll(async () => {
  status TEXT, version INTEGER, published_at TEXT, published_by TEXT, definition TEXT
  )`)
 		.run();
+	// Runtime admission reads the organization's runner policy; none is saved.
+	await db
+		.prepare(`CREATE TABLE IF NOT EXISTS runner_policy_revisions (
+ organization_id TEXT, revision INTEGER, policy TEXT, updated_at TEXT,
+ updated_by TEXT, reason TEXT
+ )`)
+		.run();
 	const modelCatalog = modelCatalogConfig([
 		modelCatalogEntry("workers-ai/@cf/example/scripted"),
 		modelCatalogEntry("azure-openai/gpt-5.6-terra"),

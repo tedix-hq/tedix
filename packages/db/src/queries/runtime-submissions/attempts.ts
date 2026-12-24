@@ -4,18 +4,19 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { TediRuntimeBackend } from "../../schema/cognitive-runtime-enums";
-import {
-	type RuntimeSubmission,
-	type RuntimeSubmissionAttempt,
-	runtimeSubmissionAttempts as schemaRuntimeSubmissionAttempts,
-	runtimeSubmissions as schemaRuntimeSubmissions,
+import type {
+	RuntimeSubmission,
+	RuntimeSubmissionAttempt,
 } from "../../schema/runtime-submissions";
-import { coreTable } from "../../core-store/client";
 import { submissionNow } from "./clock";
 import { toJsonRecord } from "../../utils/json";
 import { buildFirstAttemptStatements } from "./first-attempt-statements";
 import { getSubmissionById } from "./read-models";
 import { isTerminalSubmissionStatus } from "./settlement";
+import {
+	runtimeSubmissionAttempts,
+	runtimeSubmissions,
+} from "../../schema-pg/core";
 
 export interface StartAttemptArgs {
 	submissionId: string;
@@ -60,11 +61,6 @@ export async function startAttempt(
 	db: DbClient,
 	args: StartAttemptArgs,
 ): Promise<StartAttemptResult> {
-	const runtimeSubmissionAttempts = coreTable(
-		db,
-		schemaRuntimeSubmissionAttempts,
-	);
-	const runtimeSubmissions = coreTable(db, schemaRuntimeSubmissions);
 	const current = await getSubmissionById(
 		db,
 		args.submissionId,
@@ -101,7 +97,7 @@ export async function startAttempt(
 			...(attemptWon ? { currentAttemptId: attemptId } : {}),
 			attemptCount: attemptNo,
 			runtimeBackend: args.runtimeBackend ?? current.runtimeBackend ?? null,
-			updatedAt: submissionNow(db),
+			updatedAt: submissionNow(),
 		})
 		.where(
 			and(
@@ -142,11 +138,6 @@ export async function reopenSubmissionForOperatorRestart(
 	db: DbClient,
 	args: ReopenSubmissionForRestartArgs,
 ): Promise<ReopenSubmissionForRestartResult> {
-	const runtimeSubmissionAttempts = coreTable(
-		db,
-		schemaRuntimeSubmissionAttempts,
-	);
-	const runtimeSubmissions = coreTable(db, schemaRuntimeSubmissions);
 	const current = await getSubmissionById(
 		db,
 		args.submissionId,

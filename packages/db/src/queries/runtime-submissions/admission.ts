@@ -3,15 +3,14 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
 import type { TediRuntimeBackend } from "../../schema/cognitive-runtime-enums";
-import {
-	type NewRuntimeSubmission,
-	type RuntimeSubmission,
-	type RuntimeSubmissionSourceKind,
-	type RuntimeSubmissionSubjectKind,
-	runtimeSubmissions as schemaRuntimeSubmissions,
+import type {
+	NewRuntimeSubmission,
+	RuntimeSubmission,
+	RuntimeSubmissionSourceKind,
+	RuntimeSubmissionSubjectKind,
 } from "../../schema/runtime-submissions";
-import { coreTable } from "../../core-store/client";
 import { getSubmissionById } from "./read-models";
+import { runtimeSubmissions } from "../../schema-pg/core";
 
 export interface AdmitSubmissionArgs {
 	id?: string;
@@ -44,7 +43,6 @@ export async function admitSubmission(
 	db: DbClient,
 	args: AdmitSubmissionArgs,
 ): Promise<RuntimeSubmission> {
-	const runtimeSubmissions = coreTable(db, schemaRuntimeSubmissions);
 	const id = args.id ?? crypto.randomUUID();
 	const values: NewRuntimeSubmission = {
 		id,
