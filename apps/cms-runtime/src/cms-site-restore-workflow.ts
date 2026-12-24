@@ -13,7 +13,6 @@ import {
 	releaseCmsRestoreFence,
 } from "@tedix/db/queries/cms-restore-fences/fences";
 import { captureCmsRecovery } from "./cms-recovery-capture";
-import type { CmsRecoveryManifestV2 } from "./cms-recovery-manifest";
 import {
 	cmsRecoveryPrefix,
 	readVerifiedCmsRecoveryCapture,
@@ -470,11 +469,7 @@ export async function runCmsSiteRestore(
 	}
 	await step.do("verify-release-parity", async () => {
 		await assertExactFence(env, identity);
-		await assertSql(
-			env,
-			identity,
-			(finalCapture.manifest as CmsRecoveryManifestV2).databaseDigest,
-		);
+		await assertSql(env, identity, finalCapture.manifest.databaseDigest);
 		await assertSourceMediaMatches({
 			...mediaSource(env, identity.slug),
 			records: finalCapture.records,

@@ -1,10 +1,7 @@
 import { getCmsRestoreFenceState } from "@tedix/db/queries/cms-restore-fences/fences";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { readRecoveryAuthority } from "./cms-recovery-authority";
-import type {
-	CmsRecoveryManifest,
-	CmsRecoveryManifestV2,
-} from "./cms-recovery-manifest";
+import type { CmsRecoveryManifest } from "./cms-recovery-manifest";
 import type {
 	CmsSiteRestoreIdentity,
 	CmsSiteRestoreReceipt,
@@ -40,9 +37,7 @@ export function restoreStub(env: Env, slug: string): CmsSiteRestoreStub {
 	) as unknown as CmsSiteRestoreStub;
 }
 
-export function requireV2(
-	value: CmsRecoveryManifest,
-): asserts value is CmsRecoveryManifestV2 {
+export function requireV2(value: CmsRecoveryManifest): void {
 	if (value.version !== 2)
 		throw new Error("CMS restore requires a verified v2 capture");
 }

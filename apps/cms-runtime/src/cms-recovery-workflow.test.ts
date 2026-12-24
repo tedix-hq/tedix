@@ -131,7 +131,9 @@ function runWorkflow(env: unknown, step: unknown = checkpointedStep()) {
 function manifest(overrides: Record<string, unknown> = {}) {
 	const capturedAt = new Date().toISOString();
 	return {
-		version: 1,
+		version: 2,
+		digestAlgorithm: CMS_RECOVERY_DIGEST_ALGORITHM,
+		databaseDigest,
 		...identity,
 		capturedAt,
 		retainUntil: new Date(Date.parse(capturedAt) + 29 * day).toISOString(),
@@ -308,26 +310,20 @@ describe("CMS recovery workflow", () => {
 		expect(snapshot).toHaveBeenCalledTimes(3);
 	});
 
-	it("accepts v1 and v2 manifests and rejects foreign, expired-window or malformed ones", () => {
+	it("accepts only v2 manifests and rejects foreign, expired-window or malformed ones", () => {
 		expect(
 			isCmsRecoveryControl(control, { ...identity, siteId: "other" }),
 		).toBe(false);
-		const v1 = manifest();
-		const v2 = {
-			...v1,
-			version: 2,
-			digestAlgorithm: CMS_RECOVERY_DIGEST_ALGORITHM,
-			databaseDigest,
-		};
+		const v2 = manifest();
 		for (const valid of [
-			v1,
 			v2,
 			{ ...v2, media: { ...v2.media, count: 10_000, pageCount: 1000 } },
 		])
 			expect(isCmsRecoveryManifest(valid, identity)).toBe(true);
 		for (const invalid of [
-			{ ...v1, siteId: "other-site" },
-			{ ...v1, retainUntil: "invalid" },
+			{ ...v2, version: 1 },
+			{ ...v2, siteId: "other-site" },
+			{ ...v2, retainUntil: "invalid" },
 			{ ...v2, databaseDigest: undefined },
 			{ ...v2, databaseDigest: "a".repeat(63) },
 			{ ...v2, digestAlgorithm: "cms-site-sqlite-v1" },

@@ -11,7 +11,7 @@ export interface CmsRecoveryParams {
 
 export const CMS_RECOVERY_DIGEST_ALGORITHM = "cms-site-sqlite-v2" as const;
 
-interface CmsRecoveryManifestBase {
+export interface CmsRecoveryManifest {
 	siteId: string;
 	slug: string;
 	captureId: string;
@@ -25,19 +25,10 @@ interface CmsRecoveryManifestBase {
 		sourceInventorySha256: string;
 		pageCount: number;
 	};
-}
-
-export interface CmsRecoveryManifestV1 extends CmsRecoveryManifestBase {
-	version: 1;
-}
-
-export interface CmsRecoveryManifestV2 extends CmsRecoveryManifestBase {
 	version: 2;
 	digestAlgorithm: typeof CMS_RECOVERY_DIGEST_ALGORITHM;
 	databaseDigest: string;
 }
-
-export type CmsRecoveryManifest = CmsRecoveryManifestV1 | CmsRecoveryManifestV2;
 
 export type CmsRecoveryControlState =
 	| "queued"
@@ -65,17 +56,12 @@ export function isCmsRecoveryManifest(
 	identity: { siteId: string; slug: string; captureId: string },
 ): value is CmsRecoveryManifest {
 	if (!value || typeof value !== "object") return false;
-	const m = value as Partial<CmsRecoveryManifestBase> & {
-		version?: unknown;
-		digestAlgorithm?: unknown;
-		databaseDigest?: unknown;
-	};
+	const m = value as Partial<CmsRecoveryManifest>;
 	return (
-		(m.version === 1 ||
-			(m.version === 2 &&
-				m.digestAlgorithm === CMS_RECOVERY_DIGEST_ALGORITHM &&
-				typeof m.databaseDigest === "string" &&
-				/^[0-9a-f]{64}$/.test(m.databaseDigest))) &&
+		m.version === 2 &&
+		m.digestAlgorithm === CMS_RECOVERY_DIGEST_ALGORITHM &&
+		typeof m.databaseDigest === "string" &&
+		/^[0-9a-f]{64}$/.test(m.databaseDigest) &&
 		m.siteId === identity.siteId &&
 		m.slug === identity.slug &&
 		m.captureId === identity.captureId &&

@@ -1,6 +1,7 @@
 import "@tedix/db/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+vi.mock("./core-store", () => ({ cmsDb: () => ({}) }));
 const dependencies = vi.hoisted(() => ({
 	getCmsSiteBySlug: vi.fn(),
 	readRecoveryAuthority: vi.fn(),

@@ -10,7 +10,6 @@ import {
 	isCmsRecoveryControl,
 	isCmsRecoveryManifest,
 	type CmsRecoveryManifest,
-	type CmsRecoveryManifestV2,
 	type CmsRecoveryParams,
 } from "./cms-recovery-manifest";
 import {
@@ -198,7 +197,7 @@ export async function captureCmsRecovery(
 	).toISOString();
 	if (Date.now() >= Date.parse(retainUntil))
 		throw new Error("CMS recovery bookmark expired before publication");
-	const manifest: CmsRecoveryManifestV2 = {
+	const manifest: CmsRecoveryManifest = {
 		version: 2,
 		siteId: params.siteId,
 		slug: params.slug,
