@@ -1,13 +1,8 @@
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { changedRows, containsText } from "../../core-store/dialect";
+import { containsText } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type NewOsGadgetRow,
-	type OsGadgetRow,
-	osGadgets as d1OsGadgets,
-} from "../../schema/os-gadgets";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
+import { osGadgets, osWorkspaces } from "../../schema-pg/core";
+import type { NewOsGadgetRow, OsGadgetRow } from "../../schema/os-gadgets";
 import {
 	osWorkspaceVisibleToPredicate,
 	type OsWorkspaceViewer,
@@ -35,7 +30,6 @@ export async function createOsGadget(
 	db: DbQueryClient,
 	gadget: NewOsGadgetRow,
 ): Promise<OsGadgetRow> {
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const [row] = await db.insert(osGadgets).values(gadget).returning();
 	if (!row) {
 		throw new Error("OS gadget insert returned no row");
@@ -47,7 +41,6 @@ export async function getOsGadget(
 	db: DbQueryClient,
 	params: OsGadgetScopeParams,
 ): Promise<OsGadgetRow | undefined> {
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const [row] = await db
 		.select()
 		.from(osGadgets)
@@ -66,7 +59,6 @@ export async function listOsGadgets(
 	organizationId: string,
 	options: ListOsGadgetsOptions = {},
 ): Promise<OsGadgetRow[]> {
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const conditions = [eq(osGadgets.organizationId, organizationId)];
 	if (options.workspaceId) {
 		conditions.push(eq(osGadgets.workspaceId, options.workspaceId));
@@ -89,39 +81,37 @@ export function searchOsWorkspaceApps(
 	viewer: OsWorkspaceViewer,
 	options: { query: string; limit: number },
 ) {
-	const gadgets = coreTable(db, d1OsGadgets);
-	const workspaces = coreTable(db, d1OsWorkspaces);
-	const name = sql`lower(${gadgets.name})`;
-	const text = sql`lower(${gadgets.name} || ' workspace app ' || ${workspaces.name} || ' ' || coalesce(${gadgets.description}, ''))`;
+	const name = sql`lower(${osGadgets.name})`;
+	const text = sql`lower(${osGadgets.name} || ' workspace app ' || ${osWorkspaces.name} || ' ' || coalesce(${osGadgets.description}, ''))`;
 	const terms = options.query.toLowerCase().split(/\s+/).filter(Boolean);
-	const nameMatch = and(...terms.map((term) => containsText(db, name, term)));
+	const nameMatch = and(...terms.map((term) => containsText(name, term)));
 	return db
 		.select({
-			id: gadgets.id,
-			name: gadgets.name,
-			description: gadgets.description,
-			workspaceId: gadgets.workspaceId,
-			workspaceName: sql<string>`${workspaces.name}`.as("workspace_name"),
+			id: osGadgets.id,
+			name: osGadgets.name,
+			description: osGadgets.description,
+			workspaceId: osGadgets.workspaceId,
+			workspaceName: sql<string>`${osWorkspaces.name}`.as("workspace_name"),
 		})
-		.from(gadgets)
-		.innerJoin(workspaces, eq(workspaces.id, gadgets.workspaceId))
+		.from(osGadgets)
+		.innerJoin(osWorkspaces, eq(osWorkspaces.id, osGadgets.workspaceId))
 		.where(
 			and(
-				eq(gadgets.organizationId, organizationId),
-				eq(workspaces.organizationId, organizationId),
-				eq(gadgets.status, "active"),
-				isNotNull(gadgets.currentRevisionId),
-				eq(workspaces.status, "active"),
-				osWorkspaceVisibleToPredicate(viewer, db),
-				...terms.map((term) => containsText(db, text, term)),
+				eq(osGadgets.organizationId, organizationId),
+				eq(osWorkspaces.organizationId, organizationId),
+				eq(osGadgets.status, "active"),
+				isNotNull(osGadgets.currentRevisionId),
+				eq(osWorkspaces.status, "active"),
+				osWorkspaceVisibleToPredicate(viewer),
+				...terms.map((term) => containsText(text, term)),
 			),
 		)
 		.orderBy(
 			desc(
 				sql`case when ${name} = ${terms.join(" ")} then 2 when ${nameMatch} then 1 else 0 end`,
 			),
-			asc(gadgets.name),
-			asc(gadgets.id),
+			asc(osGadgets.name),
+			asc(osGadgets.id),
 		)
 		.limit(options.limit);
 }
@@ -131,7 +121,6 @@ export async function updateOsGadget(
 	params: OsGadgetScopeParams,
 	patch: UpdateOsGadgetPatch,
 ): Promise<OsGadgetRow | undefined> {
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const [row] = await db
 		.update(osGadgets)
 		.set({ ...patch, updatedAt: new Date().toISOString() })
@@ -149,7 +138,6 @@ export async function restoreOsGadget(
 	db: DbQueryClient,
 	params: OsGadgetScopeParams,
 ): Promise<OsGadgetRow | undefined> {
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const [row] = await db
 		.update(osGadgets)
 		.set({ status: "active", updatedAt: new Date().toISOString() })
@@ -168,7 +156,6 @@ export async function deleteOsGadget(
 	db: DbQueryClient,
 	params: OsGadgetScopeParams,
 ): Promise<boolean> {
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const result = await db
 		.delete(osGadgets)
 		.where(
@@ -178,5 +165,5 @@ export async function deleteOsGadget(
 			),
 		)
 		.returning({ id: osGadgets.id });
-	return changedRows(result) > 0;
+	return result.length > 0;
 }

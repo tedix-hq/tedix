@@ -1,62 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { osGadgets, osGadgetRevisions } from "../../schema/os-gadgets";
-import { osWorkspaces } from "../../schema/os-workspaces";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { createOsGadgetRevision } from "./gadget-revisions";
 import { listTriggeredRuntimeApps } from "./app-triggers";
 import { getOsGadget } from "./gadgets";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			{ foreignKeys: false },
-			osWorkspaces,
-			osGadgets,
-			osGadgetRevisions,
-		),
-	);
-	sqlite.exec(`INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id, created_at, updated_at)
-		VALUES ('ws', 'org', 'Apps', 'user', 'ada', '2026-11-23', '2026-11-23'),
-		('ws-other', 'other', 'Apps', 'user', 'grace', '2026-11-23', '2026-11-23'),
-		('ws-archived', 'org', 'Old apps', 'user', 'ada', '2026-11-23', '2026-11-23');`);
-	const queries: string[] = [];
-	const db = createDbQueryClient(
-		createD1Facade(sqlite, {
-			onPrepare: (query) => {
-				queries.push(query);
-			},
-		}),
-	);
-	return { sqlite, db, queries };
-}
-
-function seed(
-	sqlite: DatabaseSync,
-	id: string,
-	manifest: string,
-	flag: boolean,
-	workspace = "ws",
-	organization = "org",
-) {
-	sqlite
-		.prepare(`INSERT INTO os_gadgets
-		(id, organization_id, workspace_id, name, current_revision_id, has_runtime_triggers, created_by_kind, created_by_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, 'user', 'ada', '2026-11-23', '2026-11-23')`)
-		.run(id, organization, workspace, id, `${id}-r1`, flag ? 1 : 0);
-	sqlite
-		.prepare(`INSERT INTO os_gadget_revisions
-		(id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at)
-		VALUES (?, ?, ?, 1, ?, 'user', 'ada', '2026-11-23')`)
-		.run(`${id}-r1`, organization, id, manifest);
-}
-
-async function postgresFixture() {
+async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(`INSERT INTO organizations(id, name, slug) VALUES ('org', 'Org', 'org');
@@ -74,42 +22,8 @@ async function postgresFixture() {
 const TRIGGERED = '{"entry":"tedix:runtime/v1","config":{"triggers":[]}}';
 
 describe("runtime trigger candidates", () => {
-	it("bounds SQLite trigger candidate lookups before and after ANALYZE", async () => {
-		const { sqlite, db, queries } = fixture();
-		onTestFinished(() => sqlite.close());
-		for (let i = 0; i < 6000; i++) seed(sqlite, `plain-${i}`, "{}", false);
-		seed(sqlite, "trigger-a", TRIGGERED, true);
-		seed(sqlite, "trigger-b", TRIGGERED, true, "ws-other", "other");
-		seed(sqlite, "archived", TRIGGERED, true);
-		seed(sqlite, "hidden", TRIGGERED, true, "ws-archived");
-		sqlite.exec(`UPDATE os_gadgets SET status = 'archived' WHERE id = 'archived';
-			UPDATE os_workspaces SET status = 'archived' WHERE id = 'ws-archived';`);
-		expect(
-			(await listTriggeredRuntimeApps(db, { limit: 500 })).map(
-				({ gadget }) => gadget.id,
-			),
-		).toEqual(["trigger-a", "trigger-b"]);
-
-		for (const phase of ["before ANALYZE", "after ANALYZE"]) {
-			if (phase === "after ANALYZE") sqlite.exec("ANALYZE");
-			const plan = sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${queries.at(-1)!}`)
-				.all("active", "active", 1, 500)
-				.map((row) => row.detail)
-				.join("\n");
-			expect(plan, phase).toMatch(
-				/SEARCH os_gadgets .* \(has_runtime_triggers=\? AND status=\?\)/,
-			);
-			expect(plan, phase).toMatch(/SEARCH os_gadget_revisions .* \(id=\?\)/);
-			expect(plan, phase).toMatch(
-				/SEARCH os_workspaces .* \(organization_id=\? AND id=\?\)/,
-			);
-			expect(plan, phase).not.toMatch(/SCAN |TEMP B-TREE/);
-		}
-	});
-
-	it("lists trigger apps across organizations but excludes archived apps and workspaces on Postgres", async () => {
-		const { db, engine } = await postgresFixture();
+	it("lists trigger apps across organizations but excludes archived apps and workspaces", async () => {
+		const { db, engine } = await fixture();
 		await engine.exec(`INSERT INTO organizations (id, name, slug)
 			VALUES ('other', 'Other', 'other');
 			INSERT INTO os_workspaces (id, organization_id, name, status, created_by_kind, created_by_id)
@@ -140,7 +54,7 @@ describe("runtime trigger candidates", () => {
 	});
 
 	it("moves trigger membership with the current revision and leaves it intact on a stale save", async () => {
-		const { db } = await postgresFixture();
+		const { db } = await fixture();
 		const revision = {
 			organizationId: "org",
 			gadgetId: "app",
@@ -177,49 +91,5 @@ describe("runtime trigger candidates", () => {
 		expect(
 			await getOsGadget(db, { organizationId: "org", gadgetId: "app" }),
 		).toMatchObject({ currentRevisionId: "r3" });
-	});
-
-	// Replays the D1 backfill migration; Postgres core was created with the column.
-	it("backfills only current runtime trigger arrays in the same organization and app", () => {
-		const { sqlite } = fixture();
-		try {
-			seed(sqlite, "trigger", TRIGGERED, false);
-			seed(sqlite, "plain", "{}", false);
-			seed(
-				sqlite,
-				"wrong-entry",
-				'{"entry":"other","config":{"triggers":[]}}',
-				false,
-			);
-			seed(
-				sqlite,
-				"wrong-type",
-				'{"entry":"tedix:runtime/v1","config":{"triggers":{}}}',
-				false,
-			);
-			seed(sqlite, "old", TRIGGERED, false);
-			sqlite.exec(
-				`UPDATE os_gadgets SET current_revision_id = 'plain-r1' WHERE id = 'old';`,
-			);
-			sqlite.exec(
-				"DROP INDEX os_gadgets_triggers_status_created_idx; ALTER TABLE os_gadgets DROP COLUMN has_runtime_triggers;",
-			);
-			sqlite.exec(
-				readFileSync(
-					new URL(
-						"../../../drizzle/20261123150711_app-trigger-seek/migration.sql",
-						import.meta.url,
-					),
-					"utf8",
-				),
-			);
-			expect(
-				sqlite
-					.prepare("SELECT id FROM os_gadgets WHERE has_runtime_triggers = 1")
-					.all(),
-			).toEqual([{ id: "trigger" }]);
-		} finally {
-			sqlite.close();
-		}
 	});
 });

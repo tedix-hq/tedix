@@ -1,6 +1,4 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { osShareSessions } from "../schema/os-shares";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	createOsShareLink,
@@ -10,6 +8,7 @@ import {
 	restrictOsShareLink,
 	revokeOsShareLink,
 } from "./os-shares";
+import { osShareSessions } from "../schema-pg/core";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -130,7 +129,7 @@ describe("os share links", () => {
 	it("keeps policy ceilings monotonic and revokes sessions only on tightening", async () => {
 		const { db } = await fixture();
 		await createOsShareLink(db, link("s-1", { role: "build" }));
-		await db.insert(coreTable(db, osShareSessions)).values({
+		await db.insert(osShareSessions).values({
 			id: "session-1",
 			shareLinkId: "s-1",
 			sessionTokenHash: "session-hash-1",
@@ -152,7 +151,7 @@ describe("os share links", () => {
 			revokedSessionCount: 1,
 		});
 
-		await db.insert(coreTable(db, osShareSessions)).values({
+		await db.insert(osShareSessions).values({
 			id: "session-2",
 			shareLinkId: "s-1",
 			sessionTokenHash: "session-hash-2",

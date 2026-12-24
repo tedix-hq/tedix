@@ -2,36 +2,13 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, test, vi } from "vite-plus/test";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
-import {
-	createDbQueryClient,
-	type DbQueryClient,
-} from "@tedix/db/query-client";
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
-import { connectionProviders } from "@tedix/db/schema/connection-providers";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
-import {
-	osWorkspaceProjects,
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	workAttemptMessages,
-	workAttemptSteps,
-} from "@tedix/db/schema/work-attempt-activity";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workItems } from "@tedix/db/schema/work-items";
-import { getTableColumns, getTableName } from "drizzle-orm";
-import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { type DbQueryClient } from "@tedix/db/query-client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { storeOutputBody } from "../src/data-port-outputs";
 import { TenantDataPort } from "../src/data-port-tenant";
+import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { beginOrganizationStorageDeletion } from "@tedix/db/queries/deletion-inventory/storage-fence";
-import { testEnv, workspace } from "./storage-fence-setup";
+import { testEnv, workspace, coreSql, fixtureSql } from "./storage-fence-setup";
 import { linkedApps } from "./linked-account-leaves";
 
 vi.mock("@tedix/db/queries/app-reference-maintenance", async (original) => ({
@@ -57,15 +34,6 @@ const unused = () => {
 const core = new Proxy({} as DbQueryClient, { get: unused });
 const bucket = { get: unused, put: unused };
 const unavailableTenant = new Proxy({} as TenantStoreDb, { get: unused });
-
-function ddl(table: SQLiteTable): string {
-	const columns = Object.values(getTableColumns(table)).map((column) => {
-		const parts = [`"${column.name}"`, column.getSQLType()];
-		if (column.primary) parts.push("PRIMARY KEY");
-		return parts.join(" ");
-	});
-	return `CREATE TABLE IF NOT EXISTS "${getTableName(table)}" (${columns.join(", ")})`;
-}
 
 function port(
 	tenant: TenantStoreDb,
@@ -105,7 +73,6 @@ function seedTenantWorkspaces(
 }
 
 async function liveRunFixture() {
-	const { DB } = testEnv;
 	const organizationId = scope.organizationId;
 	const workspaceId = crypto.randomUUID();
 	const conversationId = "run-chat";
@@ -114,25 +81,17 @@ async function liveRunFixture() {
 	const now = new Date();
 	const timestamp = now.toISOString();
 	const expiresAt = new Date(now.getTime() + 60_000).toISOString();
-	await DB.batch([
-		...[
-			organizationMembers,
-			osWorkspaces,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			workItems,
-			workAttempts,
-			workAttemptSteps,
-			workAttemptMessages,
-		].map((table) => DB.prepare(ddl(table))),
-		DB.prepare(
-			"INSERT INTO os_workspaces (id, organization_id, status, visibility, owner_user_id) VALUES (?, ?, 'active', 'private', ?)",
-		).bind(workspaceId, organizationId, userId),
+	await coreSql.batch([
+		fixtureSql(
+			"INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id, status, visibility, owner_user_id) VALUES (?, ?, 'Runs', 'user', 'run-owner', 'active', 'private', ?)",
+			workspaceId,
+			organizationId,
+			userId,
+		),
 	]);
 	const data = port(unavailableTenant, true, {
 		workspaceId,
-		core: createDbQueryClient(DB),
+		core: coreSql.db,
 		actingUserId: userId,
 		conversationId,
 		agentTurnId: "run-chat-turn",
@@ -140,13 +99,17 @@ async function liveRunFixture() {
 	async function seedRun(harness: "devin" | "codex") {
 		const workItemId = crypto.randomUUID();
 		const attemptId = crypto.randomUUID();
-		await DB.batch([
-			DB.prepare(
-				"INSERT INTO work_items (id, org_id, disposition, executor_type, executor_id, accountable_owner_type, accountable_owner_id, source_session_key) VALUES (?, ?, 'accepted', 'external_agent', ?, 'user', ?, ?)",
-			).bind(workItemId, organizationId, harness, userId, sourceSessionKey),
-			DB.prepare(
-				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at, metadata) VALUES (?, ?, ?, 'external_agent', ?, 'running', 1, ?, ?, ?, ?)",
-			).bind(
+		await coreSql.batch([
+			fixtureSql(
+				"INSERT INTO work_items (admission_spec_revision, title, created_at, id, org_id, disposition, executor_type, executor_id, accountable_owner_type, accountable_owner_id, source_session_key) VALUES ('seed', 'Run', '2026-11-18', ?, ?, 'accepted', 'external_agent', ?, 'user', ?, ?)",
+				workItemId,
+				organizationId,
+				harness,
+				userId,
+				sourceSessionKey,
+			),
+			fixtureSql(
+				"INSERT INTO work_attempts (executor_session_id, external_session_key, id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at, metadata) VALUES ('session', 'codex:fixture', ?, ?, ?, 'external_agent', ?, 'running', 1, ?, ?, ?, ?)",
 				attemptId,
 				workItemId,
 				organizationId,
@@ -167,7 +130,7 @@ describe("workspace agent data storage", () => {
 		const organizationId = "org_output_fence_fixture";
 		// A pre-fence write would let this isolate reuse its fence check for ten minutes.
 		await beginOrganizationStorageDeletion(
-			createDbQueryClient(env.DB),
+			postgresDeletionLedger(coreSql.db),
 			organizationId,
 		);
 		await expect(
@@ -318,15 +281,12 @@ describe("workspace agent data storage", () => {
 	});
 
 	test("a source says how it is connected and whether the acting person has its account, and names no owner", async () => {
-		const { DB } = testEnv;
 		const sources = {
 			organizationId: "org_port_sources",
 			workspaceId: "workspace_port_sources",
 		};
-		for (const table of [connectionInstances, connectionProviders])
-			await DB.prepare(ddl(table)).run();
-		await DB.prepare(
-			"INSERT OR REPLACE INTO connection_providers (id, name, description, icon, category, type, recommended_scope, supported_scopes, required_scopes) VALUES ('drive', 'Example Drive', '', '', 'storage', 'oauth', 'user', '[]', '[]')",
+		await fixtureSql(
+			"INSERT INTO connection_providers (id, name, description, icon, category, type, recommended_scope, supported_scopes, required_scopes) VALUES ('drive', 'Example Drive', '', '', 'storage', 'oauth', 'user', '[]', '[]') ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description, icon = excluded.icon, category = excluded.category, type = excluded.type, recommended_scope = excluded.recommended_scope, supported_scopes = excluded.supported_scopes, required_scopes = excluded.required_scopes",
 		).run();
 		// [id, organization, owner, provider, holds a grant]
 		for (const [id, organizationId, owner, providerId, granted] of [
@@ -338,19 +298,16 @@ describe("workspace agent data storage", () => {
 			["org-mail", sources.organizationId, "ben", "mail", false],
 			["other-org-mail", "org_port_other", "ben", "mail", true],
 		] as const)
-			await DB.prepare(
-				"INSERT OR REPLACE INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, token_ids, token_sub, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '2026-11-18', '2026-11-18')",
-			)
-				.bind(
-					id,
-					owner,
-					organizationId,
-					providerId,
-					id,
-					granted ? '["grant"]' : "[]",
-					granted ? "subject" : null,
-				)
-				.run();
+			await fixtureSql(
+				"INSERT INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, token_ids, token_sub, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '2026-11-18', '2026-11-18') ON CONFLICT (id) DO UPDATE SET owner_user_id = excluded.owner_user_id, organization_id = excluded.organization_id, provider_id = excluded.provider_id, label = excluded.label, token_ids = excluded.token_ids, token_sub = excluded.token_sub, created_at = excluded.created_at, updated_at = excluded.updated_at",
+				id,
+				owner,
+				organizationId,
+				providerId,
+				id,
+				granted ? '["grant"]' : "[]",
+				granted ? "subject" : null,
+			).run();
 		await runInDurableObject(workspace(sources), async (_instance, state) => {
 			seedTenantWorkspaces(state.storage.sql, sources);
 			// [id, slot, provider, scope, owner, account, access]
@@ -402,7 +359,7 @@ describe("workspace agent data storage", () => {
 					id,
 				);
 			const tenant = createTenantStoreDb(state.storage);
-			const core = createDbQueryClient(DB);
+			const core = coreSql.db;
 			const list = (actingUserId: string | null) =>
 				port(tenant, true, {
 					...sources,
@@ -450,6 +407,106 @@ describe("workspace agent data storage", () => {
 			expect(shown).not.toContain("grant");
 			expect(shown).not.toContain("subject");
 		});
+	});
+
+	test("an agent turn's saves stay the person's and record the turn", async () => {
+		await runInDurableObject(workspace(scope), async (_instance, state) => {
+			seedTenantWorkspaces(state.storage.sql, scope);
+			const tenant = createTenantStoreDb(state.storage);
+			const data = (agentTurnId?: string) =>
+				port(tenant, true, {
+					bucket: testEnv.R2_BUCKET,
+					agentTurnId,
+					commitOutput: (_outputId, write) => write(),
+					notifyOutputRevision: async () => {},
+				});
+			const created = await data("turn-1").createOutput({
+				title: "Notes",
+				content: { kind: "document", blocks: [] },
+				actorId: "person-1",
+			});
+			await data("turn-2").reviseOutput({
+				outputId: created.id,
+				content: {
+					kind: "document",
+					blocks: [{ type: "paragraph", text: "From the agent" }],
+				},
+				expectedRevision: 1,
+				actorId: "person-1",
+			});
+			await data().reviseOutput({
+				outputId: created.id,
+				content: {
+					kind: "document",
+					blocks: [{ type: "paragraph", text: "Typed by the person" }],
+				},
+				expectedRevision: 2,
+				actorId: "person-1",
+			});
+			expect(
+				state.storage.sql
+					.exec(
+						"SELECT revision, created_by_kind, created_by_id, agent_turn_id FROM os_output_revisions WHERE output_id = ? ORDER BY revision",
+						created.id,
+					)
+					.toArray(),
+			).toEqual([
+				{
+					revision: 1,
+					created_by_kind: "user",
+					created_by_id: "person-1",
+					agent_turn_id: "turn-1",
+				},
+				{
+					revision: 2,
+					created_by_kind: "user",
+					created_by_id: "person-1",
+					agent_turn_id: "turn-2",
+				},
+				{
+					revision: 3,
+					created_by_kind: "user",
+					created_by_id: "person-1",
+					agent_turn_id: null,
+				},
+			]);
+		});
+	});
+
+	test("limits step and message text returned by readRun", async () => {
+		const { data, seedRun, userId, now } = await liveRunFixture();
+		const { workItemId, attemptId } = await seedRun("codex");
+		const prefix = "a".repeat(2_000);
+		const step = prefix + "b".repeat(100 * 1024 - prefix.length);
+		const message = prefix.slice(1) + "😀" + "more";
+
+		await coreSql.batch([
+			fixtureSql(
+				"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('large-step', ?, ?, ?, 1, ?, 'progress', ?)",
+				scope.organizationId,
+				workItemId,
+				attemptId,
+				now.getTime(),
+				step,
+			),
+			fixtureSql(
+				"INSERT INTO work_attempt_messages (id, org_id, work_item_id, attempt_id, kind, body, sender_type, sender_id, interrupt, created_at) VALUES ('large-message', ?, ?, ?, 'follow_up', ?, 'user', ?, FALSE, ?)",
+				scope.organizationId,
+				workItemId,
+				attemptId,
+				message,
+				userId,
+				now.toISOString(),
+			),
+		]);
+
+		const run = await data.readRun({ workItemId });
+		expect(run.steps.map(({ text }) => text)).toEqual([
+			`<<<external_agent_run>>>\n${prefix}\n<<<end_external_agent_run>>>`,
+		]);
+		expect(run.messages.map(({ body }) => body)).toEqual([
+			`<<<external_agent_run>>>\n${prefix.slice(1)}\n<<<end_external_agent_run>>>`,
+		]);
 	});
 
 	test("describes unambiguous read and write tools for the linked account only", async () => {
@@ -521,6 +578,8 @@ describe("workspace agent data storage", () => {
 			],
 		});
 		// The worker entry loaded the port before the leaf mocks; reload it.
+		// Last in this file: modules imported after a reset do not know the core
+		// clients that earlier ones registered.
 		vi.resetModules();
 		const { TenantDataPort: MockedLeavesPort } =
 			await import("../src/data-port-tenant");
@@ -550,102 +609,5 @@ describe("workspace agent data storage", () => {
 				writeTools: [tool("write_first"), tool("write_second")],
 			});
 		});
-	});
-
-	test("an agent turn's saves stay the person's and record the turn", async () => {
-		await runInDurableObject(workspace(scope), async (_instance, state) => {
-			seedTenantWorkspaces(state.storage.sql, scope);
-			const tenant = createTenantStoreDb(state.storage);
-			const data = (agentTurnId?: string) =>
-				port(tenant, true, {
-					bucket: testEnv.R2_BUCKET,
-					agentTurnId,
-					commitOutput: (_outputId, write) => write(),
-					notifyOutputRevision: async () => {},
-				});
-			const created = await data("turn-1").createOutput({
-				title: "Notes",
-				content: { kind: "document", blocks: [] },
-				actorId: "person-1",
-			});
-			await data("turn-2").reviseOutput({
-				outputId: created.id,
-				content: {
-					kind: "document",
-					blocks: [{ type: "paragraph", text: "From the agent" }],
-				},
-				expectedRevision: 1,
-				actorId: "person-1",
-			});
-			await data().reviseOutput({
-				outputId: created.id,
-				content: {
-					kind: "document",
-					blocks: [{ type: "paragraph", text: "Typed by the person" }],
-				},
-				expectedRevision: 2,
-				actorId: "person-1",
-			});
-			expect(
-				state.storage.sql
-					.exec(
-						"SELECT revision, created_by_kind, created_by_id, agent_turn_id FROM os_output_revisions WHERE output_id = ? ORDER BY revision",
-						created.id,
-					)
-					.toArray(),
-			).toEqual([
-				{
-					revision: 1,
-					created_by_kind: "user",
-					created_by_id: "person-1",
-					agent_turn_id: "turn-1",
-				},
-				{
-					revision: 2,
-					created_by_kind: "user",
-					created_by_id: "person-1",
-					agent_turn_id: "turn-2",
-				},
-				{
-					revision: 3,
-					created_by_kind: "user",
-					created_by_id: "person-1",
-					agent_turn_id: null,
-				},
-			]);
-		});
-	});
-
-	test("limits step and message text returned by readRun", async () => {
-		const { DB } = testEnv;
-		const { data, seedRun, userId, now } = await liveRunFixture();
-		const { workItemId, attemptId } = await seedRun("codex");
-		const prefix = "a".repeat(2_000);
-		const step = prefix + "b".repeat(100 * 1024 - prefix.length);
-		const message = prefix.slice(1) + "😀" + "more";
-
-		await DB.batch([
-			DB.prepare(
-				"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('large-step', ?, ?, ?, 1, ?, 'progress', ?)",
-			).bind(scope.organizationId, workItemId, attemptId, now.getTime(), step),
-			DB.prepare(
-				"INSERT INTO work_attempt_messages (id, org_id, work_item_id, attempt_id, kind, body, sender_type, sender_id, interrupt, created_at) VALUES ('large-message', ?, ?, ?, 'follow_up', ?, 'user', ?, 0, ?)",
-			).bind(
-				scope.organizationId,
-				workItemId,
-				attemptId,
-				message,
-				userId,
-				now.toISOString(),
-			),
-		]);
-
-		const run = await data.readRun({ workItemId });
-		expect(run.steps.map(({ text }) => text)).toEqual([
-			`<<<external_agent_run>>>\n${prefix}\n<<<end_external_agent_run>>>`,
-		]);
-		expect(run.messages.map(({ body }) => body)).toEqual([
-			`<<<external_agent_run>>>\n${prefix.slice(1)}\n<<<end_external_agent_run>>>`,
-		]);
 	});
 });

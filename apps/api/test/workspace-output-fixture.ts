@@ -2,10 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { and, eq } from "drizzle-orm";
 import { env } from "cloudflare:workers";
 import { onTestFinished } from "vite-plus/test";
-import {
-	executeWorkspaceSkillCollaboration,
-	type WorkspaceSkillCollaborationRuntime,
-} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import { executeWorkspaceSkillCollaboration } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { coreStore } from "@tedix/db/core-store/dialect";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";

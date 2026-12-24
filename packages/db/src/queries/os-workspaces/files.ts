@@ -1,15 +1,12 @@
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	osWorkspaceResources as d1OsWorkspaceResources,
-	type NewOsWorkspaceResourceRow,
-} from "../../schema/os-workspaces";
-import {
-	type NewOsOutputRow,
-	type NewOsOutputRevisionRow,
+import { osWorkspaceResources } from "../../schema-pg/core";
+import type { NewOsWorkspaceResourceRow } from "../../schema/os-workspaces";
+import type {
+	NewOsOutputRow,
+	NewOsOutputRevisionRow,
 } from "../../tenant-store/outputs-schema";
 
-/** Resource metadata stays in shared D1; document rows belong to the workspace object. */
+/** Resource metadata stays in core Postgres; document rows belong to the workspace object. */
 export async function confirmOsWorkspaceFile(
 	db: DbQueryClient,
 	params: {
@@ -18,7 +15,6 @@ export async function confirmOsWorkspaceFile(
 		revision?: NewOsOutputRevisionRow;
 	},
 ) {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	if (params.output || params.revision)
 		throw new Error(
 			"File document writes require the workspace object service",

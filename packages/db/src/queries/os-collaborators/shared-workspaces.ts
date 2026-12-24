@@ -1,10 +1,7 @@
 import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type OsWorkspaceCollaboratorRow,
-	osWorkspaceCollaborators as d1OsWorkspaceCollaborators,
-} from "../../schema/os-collaborators";
+import { osWorkspaceCollaborators } from "../../schema-pg/core";
+import type { OsWorkspaceCollaboratorRow } from "../../schema/os-collaborators";
 import type { OsWorkspaceGraphScopeParams } from "./permission-graph";
 
 /** Stamp an open so the workspace lists for the collaborator, with cached labels. */
@@ -17,7 +14,6 @@ export async function recordOsWorkspaceCollaboratorOpen(
 		now: string;
 	},
 ): Promise<void> {
-	const osWorkspaceCollaborators = coreTable(db, d1OsWorkspaceCollaborators);
 	await db
 		.update(osWorkspaceCollaborators)
 		.set({
@@ -49,7 +45,6 @@ export async function recordOsWorkspaceShareNotice(
 		ownerName: string | null;
 	},
 ): Promise<void> {
-	const osWorkspaceCollaborators = coreTable(db, d1OsWorkspaceCollaborators);
 	await db
 		.update(osWorkspaceCollaborators)
 		.set({
@@ -78,7 +73,6 @@ export async function listOsSharedWorkspacesForUser(
 	db: DbQueryClient,
 	params: { userId: string; limit: number },
 ): Promise<OsWorkspaceCollaboratorRow[]> {
-	const osWorkspaceCollaborators = coreTable(db, d1OsWorkspaceCollaborators);
 	return db
 		.select()
 		.from(osWorkspaceCollaborators)
@@ -104,7 +98,6 @@ export async function dismissOsSharedWorkspace(
 	db: DbQueryClient,
 	params: { workspaceId: string; userId: string; now: string },
 ): Promise<void> {
-	const osWorkspaceCollaborators = coreTable(db, d1OsWorkspaceCollaborators);
 	await db
 		.update(osWorkspaceCollaborators)
 		.set({ dismissedAt: params.now })

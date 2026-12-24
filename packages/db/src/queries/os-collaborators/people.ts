@@ -1,9 +1,7 @@
 import { and, asc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { tedis as d1Tedis } from "../../schema/tedis";
+import { organizationMembers, tedis } from "../../schema-pg/core";
 
 export interface TedixPersonResult {
 	principalKind: "user" | "tedi";
@@ -17,7 +15,6 @@ export async function findTedixPersonByEmail(
 	db: DbQueryClient,
 	email: string,
 ): Promise<TedixPersonResult | undefined> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const [row] = await db
 		.select({
 			userId: organizationMembers.descopeUserId,
@@ -40,7 +37,6 @@ export async function findWorkspaceTedi(
 	db: DbQueryClient,
 	params: { organizationId: string; tediId: string },
 ): Promise<TedixPersonResult | undefined> {
-	const tedis = coreTable(db, d1Tedis);
 	const [row] = await db
 		.select({
 			userId: tedis.id,
@@ -74,7 +70,6 @@ export async function listTedixPersonMemberships(
 	db: DbQueryClient,
 	descopeUserId: string,
 ): Promise<TedixPersonMembershipResult[]> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const rows = await db
 		.select({
 			organizationId: organizationMembers.organizationId,
@@ -102,7 +97,6 @@ export async function listTedixPeople(
 	db: DbQueryClient,
 	userIds: readonly string[],
 ): Promise<TedixPersonResult[]> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	if (!userIds.length) return [];
 	const rows = await db
 		.select({
@@ -112,9 +106,7 @@ export async function listTedixPeople(
 			name: organizationMembers.name,
 		})
 		.from(organizationMembers)
-		.where(
-			anyIds(db, organizationMembers.descopeUserId, [...new Set(userIds)]),
-		);
+		.where(anyIds(organizationMembers.descopeUserId, [...new Set(userIds)]));
 	const seen = new Map<string, TedixPersonResult>();
 	for (const row of rows) if (!seen.has(row.userId)) seen.set(row.userId, row);
 	return [...seen.values()];
@@ -133,8 +125,6 @@ export async function searchOrganizationPeople(
 		limit: number;
 	},
 ): Promise<TedixPersonResult[]> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const tedis = coreTable(db, d1Tedis);
 	// The typed text is matched as written: % and _ are not wildcards.
 	const pattern = `%${params.query
 		.trim()
@@ -201,7 +191,6 @@ export async function listOsWorkspaceOrganizationMemberRoles(
 	db: DbQueryClient,
 	params: { organizationId: string; userIds: readonly string[] },
 ): Promise<OrganizationMemberRoleResult[]> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	if (!params.userIds.length) return [];
 	return db
 		.select({
@@ -212,9 +201,7 @@ export async function listOsWorkspaceOrganizationMemberRoles(
 		.where(
 			and(
 				eq(organizationMembers.organizationId, params.organizationId),
-				anyIds(db, organizationMembers.descopeUserId, [
-					...new Set(params.userIds),
-				]),
+				anyIds(organizationMembers.descopeUserId, [...new Set(params.userIds)]),
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
 			),

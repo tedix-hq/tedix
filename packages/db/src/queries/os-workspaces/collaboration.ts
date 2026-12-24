@@ -1,11 +1,10 @@
 import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
-import {
-	type NewOsCollaborationProposalRow,
-	type OsCollaborationProposalRow,
-	osCollaborationProposals as d1OsCollaborationProposals,
+import { anyIds } from "../../core-store/pg-sql";
+import { osCollaborationProposals } from "../../schema-pg/core";
+import type {
+	NewOsCollaborationProposalRow,
+	OsCollaborationProposalRow,
 } from "../../schema/os-collaboration-proposals";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 
@@ -29,7 +28,6 @@ async function createOsCollaborationProposalUnannounced(
 	db: DbQueryClient,
 	proposal: NewOsCollaborationProposalRow,
 ): Promise<OsCollaborationProposalRow> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const [row] = await db
 		.insert(osCollaborationProposals)
 		.values(proposal)
@@ -57,7 +55,6 @@ export async function getOsCollaborationProposal(
 	db: DbQueryClient,
 	params: OsCollaborationProposalScope,
 ): Promise<OsCollaborationProposalRow | undefined> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const [row] = await db
 		.select()
 		.from(osCollaborationProposals)
@@ -76,7 +73,6 @@ export async function listOsCollaborationProposals(
 	organizationId: string,
 	options: ListOsCollaborationProposalsOptions = {},
 ): Promise<OsCollaborationProposalRow[]> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const conditions = [
 		eq(osCollaborationProposals.organizationId, organizationId),
 	];
@@ -126,7 +122,6 @@ export async function listOsIdsWithCollaborationProposals(
 	db: DbQueryClient,
 	params: { organizationId: string; by: "workspace" | "output"; ids: string[] },
 ): Promise<Set<string>> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const column =
 		params.by === "workspace"
 			? osCollaborationProposals.workspaceId
@@ -140,7 +135,7 @@ export async function listOsIdsWithCollaborationProposals(
 				params.by === "output"
 					? eq(osCollaborationProposals.documentType, "output")
 					: undefined,
-				anyIds(db, column, params.ids),
+				anyIds(column, params.ids),
 			),
 		);
 	return new Set(rows.map((row) => row.id));
@@ -148,40 +143,29 @@ export async function listOsIdsWithCollaborationProposals(
 
 // Editing or rebasing a blueprint draft must retain its server-recorded release,
 // and an edit can never add one.
-function appDraftPreviewContent(db: DbQueryClient, content: string) {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
-	if (coreStore(db) === "postgres") {
-		// Postgres folds casts of bound values while planning, so parse the
-		// incoming draft here and keep its text as sent, as json_set does on D1.
-		let draft: unknown;
-		try {
-			draft = JSON.parse(content);
-		} catch {
-			return sql<string>`${content}`;
-		}
-		if (!draft || typeof draft !== "object" || Array.isArray(draft))
-			return sql<string>`${content}`;
-		const { sourceBlueprintRevisionId: _, ...rest } = draft as Record<
-			string,
-			unknown
-		>;
-		const unpinned = JSON.stringify(rest);
-		const head = unpinned === "{}" ? "{" : `${unpinned.slice(0, -1)},`;
-		const pin = sql`${osCollaborationProposals.content}::jsonb -> 'sourceBlueprintRevisionId'`;
-		return sql<string>`case when pg_input_is_valid(${osCollaborationProposals.content}, 'jsonb') then
+function appDraftPreviewContent(content: string) {
+	// Postgres folds casts of bound values while planning, so parse the
+	// incoming draft here and keep its text as sent.
+	let draft: unknown;
+	try {
+		draft = JSON.parse(content);
+	} catch {
+		return sql<string>`${content}`;
+	}
+	if (!draft || typeof draft !== "object" || Array.isArray(draft))
+		return sql<string>`${content}`;
+	const { sourceBlueprintRevisionId: _, ...rest } = draft as Record<
+		string,
+		unknown
+	>;
+	const unpinned = JSON.stringify(rest);
+	const head = unpinned === "{}" ? "{" : `${unpinned.slice(0, -1)},`;
+	const pin = sql`${osCollaborationProposals.content}::jsonb -> 'sourceBlueprintRevisionId'`;
+	return sql<string>`case when pg_input_is_valid(${osCollaborationProposals.content}, 'jsonb') then
 			case when jsonb_typeof(${pin}) = 'string'
 				then ${`${head}"sourceBlueprintRevisionId":`}::text || (${pin})::text || '}'
 				else ${unpinned}::text end
 			else ${unpinned}::text end`;
-	}
-	return sql<string>`case
-		when json_valid(${osCollaborationProposals.content}) and
-			json_type(${osCollaborationProposals.content}, '$.sourceBlueprintRevisionId') = 'text'
-		then json_set(${content}, '$.sourceBlueprintRevisionId',
-			json_extract(${osCollaborationProposals.content}, '$.sourceBlueprintRevisionId'))
-		when json_valid(${content})
-		then json_remove(${content}, '$.sourceBlueprintRevisionId')
-		else ${content} end`;
 }
 
 async function updateOsCollaborationProposalPreviewUnannounced(
@@ -193,11 +177,10 @@ async function updateOsCollaborationProposalPreviewUnannounced(
 		sourceId: string;
 	},
 ): Promise<OsCollaborationProposalRow | undefined> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const [row] = await db
 		.update(osCollaborationProposals)
 		.set({
-			content: appDraftPreviewContent(db, params.content),
+			content: appDraftPreviewContent(params.content),
 			sequence: sql`${osCollaborationProposals.sequence} + 1`,
 			updatedAt: new Date().toISOString(),
 		})
@@ -248,11 +231,10 @@ async function rebaseOsAppDraftUnannounced(
 		content: string;
 	},
 ): Promise<OsCollaborationProposalRow | undefined> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const [row] = await db
 		.update(osCollaborationProposals)
 		.set({
-			content: appDraftPreviewContent(db, params.content),
+			content: appDraftPreviewContent(params.content),
 			baseRevisionId: params.baseRevisionId,
 			baseRevision: params.baseRevision,
 			status: "open",
@@ -312,7 +294,6 @@ export async function takeOverOsAppDraft(
 		content: string;
 	},
 ): Promise<OsCollaborationProposalRow | undefined> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const [row] = await db
 		.update(osCollaborationProposals)
 		.set({

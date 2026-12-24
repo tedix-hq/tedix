@@ -2,24 +2,20 @@ import { osGadgetHasWorkNavigation } from "./gadget-navigation";
 import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import {
-	type OsCollaborationProposalRow,
-	osCollaborationProposals as d1OsCollaborationProposals,
-} from "../../schema/os-collaboration-proposals";
-import {
-	type OsGadgetRevisionRow,
-	osGadgetRevisions as d1OsGadgetRevisions,
-	osGadgets as d1OsGadgets,
-} from "../../schema/os-gadgets";
-import { osGadgetExecutions as d1OsGadgetExecutions } from "../../schema/os-gadget-executions";
-import { osBlueprintRevisions as d1OsBlueprintRevisions } from "../../schema/os-blueprints";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
-import { type OsOutputRevisionRow } from "../../tenant-store/outputs-schema";
+	osBlueprintRevisions,
+	osCollaborationProposals,
+	osGadgetExecutions,
+	osGadgetRevisions,
+	osGadgets,
+	osWorkspaces,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
+import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
+import type { OsGadgetRevisionRow } from "../../schema/os-gadgets";
+import type { OsOutputRevisionRow } from "../../tenant-store/outputs-schema";
 import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
-import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
 import { mergeOsOutputAccessEnvelopes } from "../../utils/os-output-access-envelope";
 import {
 	buildOsGadgetRevisionCodeStatements,
@@ -76,13 +72,6 @@ export async function mergeOsCollaborationProposalUnannounced(
 	commitOutput?: CommitCollaborationOutput,
 	catchUp?: { from: OsCollaborationProposalRow; to: RebasedAppProposal },
 ): Promise<MergeOsCollaborationProposalResult> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
-	const osGadgets = coreTable(db, d1OsGadgets);
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
-	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const proposal = await getOsCollaborationProposal(db, params);
 	if (
 		!proposal ||
@@ -124,20 +113,14 @@ export async function mergeOsCollaborationProposalUnannounced(
 		const sourceBlueprintRevisionId = code
 			? getAppDraftSourceBlueprintRevisionId(publishing.content)
 			: undefined;
-		const revisionWritten =
-			coreStore(db) === "postgres"
-				? sql`exists (select 1 from ${osGadgetRevisions}
+		const revisionWritten = sql`exists (select 1 from ${osGadgetRevisions}
 				where ${osGadgetRevisions.id} = ${params.revisionId}
 				and ${osGadgetRevisions.organizationId} = ${params.organizationId}
-				and ${osGadgetRevisions.gadgetId} = ${proposal.documentId})`
-				: sql`changes() = 1`;
-		const pointerAdvanced =
-			coreStore(db) === "postgres"
-				? sql`exists (select 1 from ${osGadgets}
+				and ${osGadgetRevisions.gadgetId} = ${proposal.documentId})`;
+		const pointerAdvanced = sql`exists (select 1 from ${osGadgets}
 				where ${osGadgets.id} = ${proposal.documentId}
 				and ${osGadgets.organizationId} = ${params.organizationId}
-				and ${osGadgets.currentRevisionId} = ${params.revisionId})`
-				: sql`changes() = 1`;
+				and ${osGadgets.currentRevisionId} = ${params.revisionId})`;
 		// The pin only moves forward: accepting an older release's draft still
 		// applies its files (the merge is fenced on the app's current revision)
 		// but leaves the app on the newer release it already follows.
@@ -239,38 +222,32 @@ export async function mergeOsCollaborationProposalUnannounced(
 					createdAt: now,
 				})
 			: null;
-		const locks =
-			coreStore(db) === "postgres"
-				? [
-						db
-							.select({ id: osGadgets.id })
-							.from(osGadgets)
-							.where(
-								and(
-									eq(osGadgets.id, proposal.documentId),
-									eq(osGadgets.organizationId, params.organizationId),
-								),
-							),
-						db
-							.select({ id: osCollaborationProposals.id })
-							.from(osCollaborationProposals)
-							.where(
-								and(
-									eq(osCollaborationProposals.id, proposal.id),
-									eq(
-										osCollaborationProposals.organizationId,
-										params.organizationId,
-									),
-								),
-							),
-					].map((query) =>
-						(
-							query as typeof query & {
-								for(strength: "update"): typeof query;
-							}
-						).for("update"),
-					)
-				: [];
+		const locks = [
+			db
+				.select({ id: osGadgets.id })
+				.from(osGadgets)
+				.where(
+					and(
+						eq(osGadgets.id, proposal.documentId),
+						eq(osGadgets.organizationId, params.organizationId),
+					),
+				),
+			db
+				.select({ id: osCollaborationProposals.id })
+				.from(osCollaborationProposals)
+				.where(
+					and(
+						eq(osCollaborationProposals.id, proposal.id),
+						eq(osCollaborationProposals.organizationId, params.organizationId),
+					),
+				),
+		].map((query) =>
+			(
+				query as typeof query & {
+					for(strength: "update"): typeof query;
+				}
+			).for("update"),
+		);
 		const results = await db.batch([
 			...locks,
 			insertRevision,

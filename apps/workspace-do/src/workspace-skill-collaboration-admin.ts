@@ -1,18 +1,23 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
-	buildRestoreWorkspaceSkillCollaborationStatements,
 	compareWorkspaceSkillCollaboration,
 	executeWorkspaceSkillCollaboration,
 	importWorkspaceSkillCollaboration,
 	readWorkspaceSkillCollaborationOwner,
+} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
+import {
+	buildRestoreWorkspaceSkillCollaborationStatements,
+	executeCoreSkillCollaboration,
 	readWorkspaceSkillCollaborationSource,
+} from "@tedix/db/queries/os-workspaces/skill-collaboration";
+import {
 	SkillCollaborationPilotLimitError,
 	type SkillCollaborationOperation,
 	type SkillCollaborationQuery,
 	type SkillCollaborationResult,
-} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
-import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
+} from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
@@ -92,7 +97,7 @@ export class WorkspaceSkillCollaborationAdmin {
 						store.get(SKILL_COLLABORATION_RESTORED) ||
 						!skillCollaborationPilotSelected(env, scope)
 					)
-						return executeWorkspaceSkillCollaboration<K>(source, scope, query);
+						return executeCoreSkillCollaboration<K>(source, scope, query);
 
 					const snapshot = await readWorkspaceSkillCollaborationSource(
 						source,

@@ -1,8 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { osWorkspaces } from "../../schema/os-workspaces";
 import { confirmOsWorkspaceFile } from "./files";
+import { osWorkspaces } from "../../schema-pg/core";
 
 describe("file resource persistence", () => {
 	it("retains resource-only confirmations idempotently without document tables", async () => {
@@ -25,7 +24,7 @@ describe("file resource persistence", () => {
 			createdAt: "2026-11-12",
 			updatedAt: "2026-11-12",
 		};
-		await db.insert(coreTable(db, osWorkspaces)).values({
+		await db.insert(osWorkspaces).values({
 			id: "ws-1",
 			organizationId: "org-1",
 			name: "Files",

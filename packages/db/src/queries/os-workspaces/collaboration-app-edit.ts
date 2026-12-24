@@ -4,11 +4,8 @@ import {
 } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { and, count, eq, inArray, ne, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	type OsCollaborationProposalRow,
-	osCollaborationProposals as d1OsCollaborationProposals,
-} from "../../schema/os-collaboration-proposals";
+import { osCollaborationProposals } from "../../schema-pg/core";
+import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import {
 	listOsCollaborationProposals,
 	updateOsCollaborationProposalPreview,
@@ -39,7 +36,6 @@ export async function countOsAppDraftsFromElsewhere(
 		conversationId?: string;
 	},
 ): Promise<number> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const [row] = await db
 		.select({ count: count() })
 		.from(osCollaborationProposals)
@@ -101,7 +97,6 @@ export async function proposeOsAppFileEdits(
 	},
 	validate: (content: OsAppDraftContent) => Promise<void>,
 ) {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const pending = await getOsAppEditDraft(db, input);
 	if (
 		pending &&

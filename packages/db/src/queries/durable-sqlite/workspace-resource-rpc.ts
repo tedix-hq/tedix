@@ -1,6 +1,6 @@
 import type { TenantStoreDb } from "./tenant-store";
 import type { OsWorkspaceScopeParams } from "../os-workspaces/workspaces";
-import * as resources from "../os-workspaces/resources";
+import * as resources from "./workspace-resources";
 
 const operations = {
 	ensure: resources.ensureOsWorkspaceResource,

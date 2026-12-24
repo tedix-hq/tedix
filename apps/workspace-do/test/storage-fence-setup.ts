@@ -1,68 +1,7 @@
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osWorkspaceCollaborators,
-	osWorkspaceAccessEdges,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
 import { runInDurableObject, env, reset } from "cloudflare:test";
-import { getTableColumns, getTableName } from "drizzle-orm";
-import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
-import {
-	osGadgets,
-	osGadgetRevisions,
-	osGadgetCode,
-	osGadgetCodeBlobs,
-} from "@tedix/db/schema/os-gadgets";
-import {
-	osWorkspaceProjects,
-	osWorkspaceResources,
-	osWorkspaceSummaries,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import type { WorkspaceMachineResult } from "@tedix/api-contract/schemas/workspace-machine";
 import { type ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { tedis } from "@tedix/db/schema/tedis";
-import { organizations } from "@tedix/db/schema/organizations";
-import {
-	workspaceFeedLedger,
-	workspaceFeedCursors,
-	workspaceActivity,
-	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
-import { projects } from "@tedix/db/schema/projects";
-import { osShareLinks, osReviewBatches } from "@tedix/db/schema/os-shares";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "@tedix/db/schema/work-interactions";
-import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
-import {
-	workApprovalDecisions,
-	workApprovalProposals,
-} from "@tedix/db/schema/work-approvals";
-import {
-	workAdmissions,
-	workBudgetEnvelopes,
-	workResourceRequirements,
-} from "@tedix/db/schema/work-factory";
-import { workCaseItems } from "@tedix/db/schema/work-cases";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import {
-	osApprovalPolicyRevisions,
-	osApprovalRules,
-} from "@tedix/db/schema/os-approval-rules";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workEvents } from "@tedix/db/schema/work-events";
-import { workEvidence } from "@tedix/db/schema/work-evidence";
-import {
-	workItemComments,
-	workItems,
-	workItemRelations,
-	WORK_ITEM_TITLE_SEARCH_DDL,
-} from "@tedix/db/schema/work-items";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { storeOutputBody } from "../src/data-port-outputs";
@@ -78,29 +17,16 @@ import {
 	type ScriptStep,
 	type WorkspaceDO as FixtureWorkspaceDO,
 } from "./worker";
-import {
-	organizationStorageDeletions,
-	organizationStorageWrites,
-} from "@tedix/db/schema/deletion-inventory";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
-import { memoryPolicyRevisions } from "@tedix/db/schema/memory-policy";
+import { workerCorePostgres } from "@tedix/db/test/worker-postgres";
+
+export const coreSql = workerCorePostgres(
+	(env as unknown as { CORE_DATABASE_URL: string }).CORE_DATABASE_URL,
+);
 
 beforeEach(async () => {
 	// Worker Vitest isolates each file; scenarios in a file reuse fixture IDs.
 	await reset();
-	const statements = [
-		organizationStorageDeletions,
-		organizationStorageWrites,
-	].flatMap((table) => tableDdl(table));
-	await env.DB.batch(
-		statements.map((statement) =>
-			env.DB.prepare(
-				statement
-					.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ")
-					.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS "),
-			),
-		),
-	);
+	await coreSql.reset();
 });
 
 // Opt-in fixtures for suites that exercise workspace RPC and chat.
@@ -235,7 +161,7 @@ function sendFromNotes(ws: Stub, scope: WorkspaceScope, text: string) {
 }
 
 export function fixtureSql(query: string, ...parameters: unknown[]) {
-	return testEnv.DB.prepare(query).bind(...parameters);
+	return coreSql.statement(query, ...parameters);
 }
 
 export async function runScriptedTurn(
@@ -494,16 +420,7 @@ export async function seedUpload(
 	return { resourceId, key };
 }
 
-export async function seedAppStorage() {
-	await testEnv.DB.batch([
-		...[osGadgetRevisions, osGadgetCode, osGadgetCodeBlobs].map((table) =>
-			testEnv.DB.prepare(ddl(table)),
-		),
-		testEnv.DB.prepare(
-			"CREATE UNIQUE INDEX IF NOT EXISTS test_app_blob_key ON os_gadget_code_blobs (organization_id, sha256)",
-		),
-	]);
-}
+export async function seedAppStorage() {}
 
 export async function openWorkspaceSocket(
 	ws: Stub,
@@ -588,95 +505,16 @@ export async function rejectedSocketTurn(
 	}
 }
 
-/** CREATE TABLE from the Drizzle definition, so inserts can use every column. */
-export function ddl(table: SQLiteTable): string {
-	const columns = Object.values(getTableColumns(table)).map((column) => {
-		const parts = [`"${column.name}"`, column.getSQLType()];
-		if (column.primary) parts.push("PRIMARY KEY");
-		else if (column.notNull && !column.hasDefault) parts.push("NOT NULL");
-		return parts.join(" ");
-	});
-	for (const key of getTableConfig(table).primaryKeys)
-		columns.push(
-			`PRIMARY KEY (${key.columns.map((c) => `"${c.name}"`).join(", ")})`,
-		);
-	return `CREATE TABLE IF NOT EXISTS "${getTableName(table)}" (${columns.join(", ")})`;
-}
-
 export async function seedCore() {
 	const now = "2026-11-07T10:00:00.000Z";
-	const tables = [
-		organizations,
-		organizationMembers,
-		osWorkspaceCollaborators,
-		osWorkspaceAccessEdges,
-		osWorkspaceShareLinks,
-		osWorkspaces,
-		workspaceFeedLedger,
-		workspaceFeedCursors,
-		workspaceActivity,
-		workspaceOutputIndex,
-		osWorkspaceProjects,
-		osWorkspaceResources,
-		osWorkspaceSummaries,
-		osGadgets,
-		tedis,
-		projects,
-		workItems,
-		workAttempts,
-		workInteractions,
-		workInteractionResponses,
-		workItemRelations,
-		workEvents,
-		dispatcherHealthReports,
-		workApprovalDecisions,
-		workApprovalProposals,
-		workAdmissions,
-		workBudgetEnvelopes,
-		workResourceRequirements,
-		workCaseItems,
-		tediApprovalRequests,
-		osApprovalPolicyRevisions,
-		osApprovalRules,
-		osShareLinks,
-		osReviewBatches,
-		osCollaborationProposals,
-		kernelRuntimeRuns,
-		workEvidence,
-		workItemComments,
-		memoryPolicyRevisions,
-	];
-	await testEnv.DB.batch([
-		...tables.map((table) => testEnv.DB.prepare(ddl(table))),
-		// No activation row: read identity and policy directly from the fixture DB.
-		testEnv.DB.prepare(
-			"CREATE TABLE IF NOT EXISTS auth_context_cache_state (id INTEGER PRIMARY KEY, version TEXT NOT NULL)",
-		),
-		// A Work title search reads its candidates from the trigram index.
-		...WORK_ITEM_TITLE_SEARCH_DDL.map((statement) =>
-			testEnv.DB.prepare(
-				statement.replace(
-					/^CREATE (VIRTUAL TABLE|TRIGGER)/,
-					"CREATE $1 IF NOT EXISTS",
-				),
-			),
-		),
-		testEnv.DB.prepare(
-			"CREATE UNIQUE INDEX IF NOT EXISTS os_workspace_collaborators_workspace_user_unique ON os_workspace_collaborators(workspace_id, user_id)",
-		),
-		testEnv.DB.prepare(
-			"CREATE UNIQUE INDEX IF NOT EXISTS os_workspace_access_edges_unique ON os_workspace_access_edges(workspace_id, target_user_id, edge_key)",
-		),
-		testEnv.DB.prepare(
-			"CREATE UNIQUE INDEX IF NOT EXISTS uniq_work_items_org_source_intent ON work_items(org_id, source_intent_id)",
-		),
+	await coreSql.batch([
 		fixtureSql(
-			"INSERT OR REPLACE INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human')",
+			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, descope_user_id = excluded.descope_user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
 			`fixture-u1-${scope.organizationId}`,
 			scope.organizationId,
 		),
 		fixtureSql(
-			`INSERT OR REPLACE INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at, visibility) VALUES (?, ?, ?, ?, 'active', 'user', 'u1', ?, ?, 'org')`,
+			`INSERT INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at, visibility) VALUES (?, ?, ?, ?, 'active', 'user', 'u1', ?, ?, 'org') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, name = excluded.name, description = excluded.description, status = excluded.status, created_by_kind = excluded.created_by_kind, created_by_id = excluded.created_by_id, created_at = excluded.created_at, updated_at = excluded.updated_at, visibility = excluded.visibility`,
 			scope.workspaceId,
 			scope.organizationId,
 			"Programme workspace",
@@ -685,7 +523,7 @@ export async function seedCore() {
 			now,
 		),
 		fixtureSql(
-			`INSERT OR REPLACE INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES ('wp1', ?, ?, 'proj1', 'active', 'user', 'u1', ?)`,
+			`INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES ('wp1', ?, ?, 'proj1', 'active', 'user', 'u1', ?) ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, workspace_id = excluded.workspace_id, project_id = excluded.project_id, status = excluded.status, created_by_kind = excluded.created_by_kind, created_by_id = excluded.created_by_id, created_at = excluded.created_at`,
 			scope.organizationId,
 			scope.workspaceId,
 			now,
@@ -698,7 +536,7 @@ export async function seedCore() {
 			["w5", "Dropped", "cancelled"],
 		].map(([id, title, disposition]) =>
 			fixtureSql(
-				`INSERT OR REPLACE INTO work_items (id, org_id, project_id, title, disposition, work_kind, created_at, updated_at) VALUES (?, ?, 'proj1', ?, ?, 'coding', ?, ?)`,
+				`INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, disposition, work_kind, created_at, updated_at) VALUES ('seed', ?, ?, 'proj1', ?, ?, 'coding', ?, ?) ON CONFLICT (id) DO UPDATE SET org_id = excluded.org_id, project_id = excluded.project_id, title = excluded.title, disposition = excluded.disposition, work_kind = excluded.work_kind, created_at = excluded.created_at, updated_at = excluded.updated_at`,
 				id,
 				scope.organizationId,
 				title,
@@ -708,13 +546,13 @@ export async function seedCore() {
 			),
 		),
 		fixtureSql(
-			`INSERT OR REPLACE INTO projects (id, org_id, key, name, objective_id, created_at, updated_at) VALUES ('proj1', ?, 'PRG', 'Programme', 'obj1', ?, ?)`,
+			`INSERT INTO projects (id, org_id, key, name, objective_id, created_at, updated_at) VALUES ('proj1', ?, 'PRG', 'Programme', 'obj1', ?, ?) ON CONFLICT (id) DO UPDATE SET org_id = excluded.org_id, key = excluded.key, name = excluded.name, objective_id = excluded.objective_id, created_at = excluded.created_at, updated_at = excluded.updated_at`,
 			scope.organizationId,
 			now,
 			now,
 		),
 		fixtureSql(
-			`INSERT OR REPLACE INTO tedis (id, organization_id, name, slug, scope, isolate_agent_id, created_at, updated_at) VALUES ('tedi1', ?, 'Guest', 'guest', 'organization', 'tedi-object-1', ?, ?)`,
+			`INSERT INTO tedis (id, organization_id, name, slug, scope, isolate_agent_id, created_at, updated_at) VALUES ('tedi1', ?, 'Guest', 'guest', 'organization', 'tedi-object-1', ?, ?) ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, name = excluded.name, slug = excluded.slug, scope = excluded.scope, isolate_agent_id = excluded.isolate_agent_id, created_at = excluded.created_at, updated_at = excluded.updated_at`,
 			scope.organizationId,
 			now,
 			now,
@@ -735,28 +573,39 @@ export async function adoptStoreDirectory(
 		"SELECT * FROM os_workspace_resources WHERE organization_id = ? AND workspace_id = ?",
 		workspaceScope.organizationId,
 		workspaceScope.workspaceId,
-	).all<Record<string, string | number | null>>();
-	await insertRows(ws, { table: "os_workspace_resources", rows: results });
+	).all();
+	// The object keeps JSON as text.
+	const rows = results.map((row) =>
+		Object.fromEntries(
+			Object.entries(row).map(([column, value]) => [
+				column,
+				value !== null && typeof value === "object"
+					? JSON.stringify(value)
+					: (value as string | number | null),
+			]),
+		),
+	);
+	await insertRows(ws, { table: "os_workspace_resources", rows });
 }
 
 export async function seedWorkspaceRows(scopes: WorkspaceScope[]) {
 	const now = "2026-11-07T10:00:00.000Z";
-	await testEnv.DB.batch(
+	await coreSql.batch(
 		[...new Set(scopes.map((s) => s.organizationId))].map((organizationId) =>
 			fixtureSql(
-				"INSERT OR REPLACE INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human')",
+				"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, descope_user_id = excluded.descope_user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
 				`fixture-u1-${organizationId}`,
 				organizationId,
 			),
 		),
 	);
-	await testEnv.DB.batch(
-		scopes.map((workspaceScope, index) =>
+	await coreSql.batch(
+		scopes.map((workspaceScope) =>
 			fixtureSql(
-				`INSERT OR REPLACE INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at, visibility) VALUES (?, ?, ?, '', 'active', 'service', 'load-test', ?, ?, 'org')`,
+				`INSERT INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at, visibility) VALUES (?, ?, ?, '', 'active', 'service', 'load-test', ?, ?, 'org') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, name = excluded.name, description = excluded.description, status = excluded.status, created_by_kind = excluded.created_by_kind, created_by_id = excluded.created_by_id, created_at = excluded.created_at, updated_at = excluded.updated_at, visibility = excluded.visibility`,
 				workspaceScope.workspaceId,
 				workspaceScope.organizationId,
-				`Load workspace ${index}`,
+				`Load workspace ${workspaceScope.workspaceId}`,
 				now,
 				now,
 			),
@@ -785,7 +634,7 @@ export async function privateTo(
 export async function seedOutputs(ws: Stub, outputScope = scope) {
 	const now = "2026-11-07T10:00:00.000Z";
 	await fixtureSql(
-		"INSERT OR IGNORE INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at, visibility) VALUES (?, ?, 'Fixture workspace', '', 'active', 'user', 'u1', ?, ?, 'org')",
+		"INSERT INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at, visibility) VALUES (?, ?, 'Fixture workspace', '', 'active', 'user', 'u1', ?, ?, 'org') ON CONFLICT DO NOTHING",
 		outputScope.workspaceId,
 		outputScope.organizationId,
 		now,
@@ -880,7 +729,7 @@ export async function seedEditableApp(appScope = scope, appId = "editable") {
 		"server.js": "export class App {}",
 		"client.js": "export default () => 'Before';",
 	};
-	const db = createDbQueryClient(testEnv.DB);
+	const db = coreSql.db;
 	const initial = await createOsGadgetRevision(db, {
 		id: appId === "editable" ? "app-before" : crypto.randomUUID(),
 		organizationId: appScope.organizationId,

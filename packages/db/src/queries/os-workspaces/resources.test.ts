@@ -1,7 +1,4 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { osWorkspaces } from "../../schema/os-workspaces";
-import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	createOsWorkspaceResource,
@@ -16,6 +13,7 @@ import {
 	restoreOsWorkspaceResource,
 	updateOsWorkspaceResourceMetadata,
 } from "./resources";
+import { osWorkspaces, workspaceOutputIndex } from "../../schema-pg/core";
 
 const scope = { organizationId: "org-1", workspaceId: "ws-1" };
 const otherTenant = { ...scope, organizationId: "org-2" };
@@ -29,7 +27,7 @@ async function seed() {
 	await engine.exec(
 		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'One', 'one'), ('org-2', 'Two', 'two')",
 	);
-	await db.insert(coreTable(db, osWorkspaces)).values([
+	await db.insert(osWorkspaces).values([
 		{
 			...creator,
 			organizationId: scope.organizationId,
@@ -320,7 +318,7 @@ describe("OS Workspace resources", () => {
 		const { db, resource } = await seed();
 		// Each file's current status comes from the workspace feed's index.
 		const output = (id: string, status: "active" | "archived") =>
-			db.insert(coreTable(db, workspaceOutputIndex)).values({
+			db.insert(workspaceOutputIndex).values({
 				id: `${id}:1`,
 				...scope,
 				outputId: id,

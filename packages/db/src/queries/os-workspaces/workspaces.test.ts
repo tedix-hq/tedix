@@ -1,12 +1,4 @@
-import { osWorkspaceShareLinks } from "../../schema/os-collaborators";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { kernelConversations } from "../../schema/kernel-conversations";
-import { kernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
-import { osGadgets } from "../../schema/os-gadgets";
-import { osWorkspaceResources } from "../../schema/os-workspaces";
-import { userConfigs } from "../../schema/user-configs";
-import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	createOsWorkspace,
@@ -24,6 +16,15 @@ import {
 	updateOsWorkspace,
 	type OsWorkspaceViewer,
 } from "./workspaces";
+import {
+	kernelConversations,
+	kernelRuntimeRuns,
+	osGadgets,
+	osWorkspaceResources,
+	osWorkspaceShareLinks,
+	userConfigs,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -129,9 +130,7 @@ describe("os workspaces", () => {
 			visibility: "private",
 			ownerUserId: "u-1",
 		});
-		await db
-			.insert(coreTable(db, workspaceOutputIndex))
-			.values(indexRow("doc", workspace.id));
+		await db.insert(workspaceOutputIndex).values(indexRow("doc", workspace.id));
 		await expect(
 			deleteOsWorkspace(db, {
 				organizationId: "org-1",
@@ -144,10 +143,9 @@ describe("os workspaces", () => {
 				workspaceId: workspace.id,
 			}),
 		).toBeDefined();
-		expect(
-			(await db.select().from(coreTable(db, workspaceOutputIndex)))[0]
-				?.workspaceId,
-		).toBe(workspace.id);
+		expect((await db.select().from(workspaceOutputIndex))[0]?.workspaceId).toBe(
+			workspace.id,
+		);
 	});
 
 	it("keeps the private workspace if a restrictive reference prevents deletion", async () => {
@@ -182,14 +180,14 @@ describe("os workspaces", () => {
 		const { db } = await fixture();
 		await createOsWorkspace(db, workspace);
 		const createdBy = { createdByKind: "user" as const, createdById: "u-1" };
-		await db.insert(coreTable(db, osGadgets)).values({
+		await db.insert(osGadgets).values({
 			id: "app-1",
 			organizationId: "org-1",
 			workspaceId: "ws-1",
 			name: "Scratch app",
 			...createdBy,
 		});
-		await db.insert(coreTable(db, osWorkspaceResources)).values({
+		await db.insert(osWorkspaceResources).values({
 			id: "res-1",
 			organizationId: "org-1",
 			workspaceId: "ws-1",
@@ -201,9 +199,7 @@ describe("os workspaces", () => {
 			...createdBy,
 		});
 		// Output rows live in the workspace object; the core keeps their index.
-		await db
-			.insert(coreTable(db, workspaceOutputIndex))
-			.values(indexRow("out-1", "ws-1"));
+		await db.insert(workspaceOutputIndex).values(indexRow("out-1", "ws-1"));
 
 		expect(
 			await deleteOsWorkspace(db, {
@@ -211,13 +207,11 @@ describe("os workspaces", () => {
 				workspaceId: "ws-1",
 			}),
 		).toBe(true);
-		expect(await db.select().from(coreTable(db, osGadgets))).toHaveLength(0);
-		expect(
-			await db.select().from(coreTable(db, osWorkspaceResources)),
-		).toHaveLength(0);
-		expect(
-			await db.select().from(coreTable(db, workspaceOutputIndex)),
-		).toMatchObject([{ outputId: "out-1", workspaceId: "ws-1" }]);
+		expect(await db.select().from(osGadgets)).toHaveLength(0);
+		expect(await db.select().from(osWorkspaceResources)).toHaveLength(0);
+		expect(await db.select().from(workspaceOutputIndex)).toMatchObject([
+			{ outputId: "out-1", workspaceId: "ws-1" },
+		]);
 	});
 
 	it("deletes every user's presentation preference in the same D1 batch", async () => {
@@ -229,7 +223,7 @@ describe("os workspaces", () => {
 				workspaceId: "ws-1",
 			}),
 		).toBe(false);
-		await db.insert(coreTable(db, userConfigs)).values([
+		await db.insert(userConfigs).values([
 			{
 				id: "pref-1",
 				userId: "u-1",
@@ -252,7 +246,7 @@ describe("os workspaces", () => {
 				preferenceNamespace: "tedix-os-workspaces:org-1",
 			}),
 		).toBe(true);
-		expect(await db.select().from(coreTable(db, userConfigs))).toHaveLength(0);
+		expect(await db.select().from(userConfigs)).toHaveLength(0);
 	});
 
 	it("keeps private workspaces owner-only in reads and search, with no role bypass", async () => {
@@ -320,7 +314,7 @@ describe("save a conversation as a workspace", () => {
 			conversationId: string;
 		},
 	) {
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values({
+		await db.insert(kernelRuntimeRuns).values({
 			id: `run-${input.id}`,
 			organizationId: "org-1",
 			conversationId: input.conversationId,
@@ -328,7 +322,7 @@ describe("save a conversation as a workspace", () => {
 		});
 		if (input.workspaceId)
 			await db
-				.insert(coreTable(db, workspaceOutputIndex))
+				.insert(workspaceOutputIndex)
 				.values(indexRow(input.id, input.workspaceId));
 	}
 
@@ -364,7 +358,7 @@ describe("save a conversation as a workspace", () => {
 			workspaceId: null,
 			conversationId: "home:os:b",
 		});
-		await db.insert(coreTable(db, kernelConversations)).values({
+		await db.insert(kernelConversations).values({
 			id: "org-1:home:os:a",
 			organizationId: "org-1",
 			conversationId: "home:os:a",
@@ -408,17 +402,16 @@ describe("save a conversation as a workspace", () => {
 			name: "Launch plan",
 		});
 		const placement = Object.fromEntries(
-			(await db.select().from(coreTable(db, workspaceOutputIndex))).map(
-				(row) => [row.outputId, row.workspaceId],
-			),
+			(await db.select().from(workspaceOutputIndex)).map((row) => [
+				row.outputId,
+				row.workspaceId,
+			]),
 		);
 		expect(placement).toEqual({
 			"out-general": "ws-general",
 			"out-placed": "ws-other",
 		});
-		const [conversation] = await db
-			.select()
-			.from(coreTable(db, kernelConversations));
+		const [conversation] = await db.select().from(kernelConversations);
 		expect(conversation?.workspaceId).toBeNull();
 	});
 
@@ -473,7 +466,7 @@ describe("save a conversation as a workspace", () => {
 		await choosePersonalOsWorkspace(db, { ...lookup, workspaceId: "ws-chats" });
 		expect((await getPersonalOsWorkspace(db, lookup))?.id).toBe("ws-chats");
 		// Shared with someone else, it stops holding private chats.
-		await db.insert(coreTable(db, osWorkspaceShareLinks)).values({
+		await db.insert(osWorkspaceShareLinks).values({
 			id: "link-1",
 			organizationId: "org-1",
 			workspaceId: "ws-chats",
@@ -497,13 +490,13 @@ describe("save a conversation as a workspace", () => {
 			updatedAt: at,
 		});
 		await db
-			.insert(coreTable(db, kernelConversations))
+			.insert(kernelConversations)
 			.values([
 				conversation("home:os:opened", "ws-chat"),
 				conversation("home:main", "ws-chat"),
 				conversation("home:global"),
 			]);
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
+		await db.insert(kernelRuntimeRuns).values([
 			{
 				id: "run-opened",
 				organizationId: "org-1",

@@ -1,18 +1,11 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import {
-	osShareEmailCodes as d1OsShareEmailCodes,
-	osShareLinks as d1OsShareLinks,
-} from "../schema/os-shares";
+import { osShareEmailCodes, osShareLinks } from "../schema-pg/core";
 
 export async function reserveOsShareEmailCode(
 	db: DbQueryClient,
-	params: typeof d1OsShareEmailCodes.$inferInsert & { windowStart: string },
+	params: typeof osShareEmailCodes.$inferInsert & { windowStart: string },
 ): Promise<boolean> {
-	const osShareEmailCodes = coreTable(db, d1OsShareEmailCodes);
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const { windowStart, ...code } = params;
 	const reserve = db
 		.insert(osShareEmailCodes)
@@ -43,26 +36,23 @@ export async function reserveOsShareEmailCode(
 				),
 		)
 		.returning({ id: osShareEmailCodes.id });
-	// D1 serializes writers. Postgres needs transaction-held locks before the
-	// reservation statement takes its snapshot; both limits share one batch.
-	const rows =
-		coreStore(db) === "postgres"
-			? (
-					await db.batch([
-						db
-							.select({
-								lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["share-email", code.shareLinkId, code.email])}, 0))`,
-							})
-							.from(sql`(select 1) as lock_scope`),
-						db
-							.select({
-								lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["share-ip", code.ipHash])}, 0))`,
-							})
-							.from(sql`(select 1) as lock_scope`),
-						reserve,
-					])
-				)[2]
-			: await reserve;
+	// Take transaction-held locks before the reservation statement takes its
+	// snapshot; both limits share one batch.
+	const rows = (
+		await db.batch([
+			db
+				.select({
+					lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["share-email", code.shareLinkId, code.email])}, 0))`,
+				})
+				.from(sql`(select 1) as lock_scope`),
+			db
+				.select({
+					lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["share-ip", code.ipHash])}, 0))`,
+				})
+				.from(sql`(select 1) as lock_scope`),
+			reserve,
+		])
+	)[2];
 	return rows.length === 1;
 }
 
@@ -70,7 +60,6 @@ export async function consumeOsShareEmailCode(
 	db: DbQueryClient,
 	params: { linkId: string; email: string; codeHash: string; now: string },
 ): Promise<boolean> {
-	const osShareEmailCodes = coreTable(db, d1OsShareEmailCodes);
 	const latest = db
 		.select({ id: osShareEmailCodes.id })
 		.from(osShareEmailCodes)

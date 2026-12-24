@@ -1,12 +1,10 @@
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
-import {
-	type NewOsGadgetExecutionRow,
-	type OsGadgetExecutionRow,
-	osGadgetExecutions as d1OsGadgetExecutions,
+import { osGadgetExecutions } from "../../schema-pg/core";
+import type {
+	NewOsGadgetExecutionRow,
+	OsGadgetExecutionRow,
 } from "../../schema/os-gadget-executions";
 import type { OsGadgetExecutionScopeParams } from "./execution-types";
 
@@ -22,7 +20,6 @@ export async function createOsGadgetExecution(
 	db: DbQueryClient,
 	execution: NewOsGadgetExecutionRow,
 ): Promise<OsGadgetExecutionRow> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const [row] = await db
 		.insert(osGadgetExecutions)
 		.values(execution)
@@ -43,7 +40,6 @@ export async function settleOsAppCallExecution(
 		error?: string;
 	},
 ): Promise<OsGadgetExecutionRow | undefined> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const [row] = await db
 		.update(osGadgetExecutions)
 		.set({
@@ -69,7 +65,6 @@ export async function getOsGadgetExecution(
 	db: DbQueryClient,
 	params: OsGadgetExecutionScopeParams,
 ): Promise<OsGadgetExecutionRow | undefined> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const [row] = await db
 		.select()
 		.from(osGadgetExecutions)
@@ -87,7 +82,6 @@ export async function getOsGadgetExecutionByRunId(
 	db: DbQueryClient,
 	params: { organizationId: string; tediId?: string; runId: string },
 ): Promise<OsGadgetExecutionRow | undefined> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const rows = await db
 		.select()
 		.from(osGadgetExecutions)
@@ -109,20 +103,13 @@ export async function listOsGadgetExecutions(
 	params: { organizationId: string; gadgetId: string },
 	options: ListOsGadgetExecutionsOptions = {},
 ): Promise<OsGadgetExecutionRow[]> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const trace = sql`coalesce(${osGadgetExecutions.traceMetadata}, ${osGadgetExecutions.output})`;
 	const pgTrace = sql`(${trace})::jsonb`;
-	const finalTrace =
-		coreStore(db) === "postgres"
-			? sql`CASE jsonb_typeof(${pgTrace} #> '{events,0,live}')
+	const finalTrace = sql`CASE jsonb_typeof(${pgTrace} #> '{events,0,live}')
 			WHEN 'boolean' THEN NOT (${pgTrace} #>> '{events,0,live}')::boolean
 			WHEN 'number' THEN (${pgTrace} #>> '{events,0,live}')::numeric = 0
-			ELSE (${pgTrace} #> '{events,0,live}') IS NULL OR (${pgTrace} #> '{events,0,live}') = 'null'::jsonb END`
-			: sql`coalesce(json_extract(${trace}, '$.events[0].live'), 0) = 0`;
-	const sequence =
-		coreStore(db) === "postgres"
-			? sql`CASE WHEN jsonb_typeof(${pgTrace} #> '{events,0,sequence}') = 'number' THEN (${pgTrace} #>> '{events,0,sequence}')::numeric END`
-			: sql`json_extract(${trace}, '$.events[0].sequence')`;
+			ELSE (${pgTrace} #> '{events,0,live}') IS NULL OR (${pgTrace} #> '{events,0,live}') = 'null'::jsonb END`;
+	const sequence = sql`CASE WHEN jsonb_typeof(${pgTrace} #> '{events,0,sequence}') = 'number' THEN (${pgTrace} #>> '{events,0,sequence}')::numeric END`;
 	const conditions = [
 		eq(osGadgetExecutions.organizationId, params.organizationId),
 		eq(osGadgetExecutions.gadgetId, params.gadgetId),
@@ -131,11 +118,7 @@ export async function listOsGadgetExecutions(
 		conditions.push(eq(osGadgetExecutions.status, options.status));
 	}
 	if (options.callId) {
-		conditions.push(
-			coreStore(db) === "postgres"
-				? sql`${pgTrace} ->> 'callId' = ${options.callId}`
-				: sql`json_extract(${trace}, '$.callId') = ${options.callId}`,
-		);
+		conditions.push(sql`${pgTrace} ->> 'callId' = ${options.callId}`);
 		conditions.push(eq(osGadgetExecutions.createdById, "workspace-app-host"));
 	}
 	if (options.includeTraces === false)
@@ -147,12 +130,7 @@ export async function listOsGadgetExecutions(
 			.where(and(...conditions))
 			.orderBy(
 				...(options.callId
-					? [
-							desc(finalTrace),
-							coreStore(db) === "postgres"
-								? sql`${sequence} DESC NULLS LAST`
-								: desc(sequence),
-						]
+					? [desc(finalTrace), sql`${sequence} DESC NULLS LAST`]
 					: []),
 				desc(osGadgetExecutions.createdAt),
 				desc(osGadgetExecutions.id),

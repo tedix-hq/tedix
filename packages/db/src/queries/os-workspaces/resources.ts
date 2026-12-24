@@ -9,36 +9,30 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import type { TenantStoreDb } from "../durable-sqlite/tenant-store";
-import { skillEntries as d1SkillEntries } from "../../schema/cognitive";
-import { projects as d1Projects } from "../../schema/projects";
-import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
 import {
-	type NewOsWorkspaceResourceRow,
-	type OsWorkspaceResourceRow,
-	osWorkspaceProjects as d1OsWorkspaceProjects,
-	osWorkspaceResources as d1OsWorkspaceResources,
+	osWorkspaceProjects,
+	osWorkspaceResources,
+	osWorkspaceSkillDraftGrants,
+	osWorkspaceSkillDraftProposals,
+	projects,
+	skillEntries,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
+import type {
+	NewOsWorkspaceResourceRow,
+	OsWorkspaceResourceRow,
 } from "../../schema/os-workspaces";
-import {
-	osWorkspaceSkillDraftGrants as d1OsWorkspaceSkillDraftGrants,
-	osWorkspaceSkillDraftProposals as d1OsWorkspaceSkillDraftProposals,
-} from "../../schema/os-workspace-skill-drafts";
 
 export interface OsWorkspaceSkillDraftGrantIdentity extends OsWorkspaceResourceIdentity {
 	memberId: string;
 }
 
 export async function getOsWorkspaceSkillDraftGrant(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsWorkspaceSkillDraftGrantIdentity,
 ) {
-	const osWorkspaceSkillDraftGrants = coreTable(
-		db,
-		d1OsWorkspaceSkillDraftGrants,
-	);
 	const [row] = await db
 		.select()
 		.from(osWorkspaceSkillDraftGrants)
@@ -55,13 +49,9 @@ export async function getOsWorkspaceSkillDraftGrant(
 }
 
 export async function setOsWorkspaceSkillDraftGrant(
-	db: DbQueryClient | TenantStoreDb,
-	grant: typeof d1OsWorkspaceSkillDraftGrants.$inferInsert,
+	db: DbQueryClient,
+	grant: typeof osWorkspaceSkillDraftGrants.$inferInsert,
 ) {
-	const osWorkspaceSkillDraftGrants = coreTable(
-		db,
-		d1OsWorkspaceSkillDraftGrants,
-	);
 	const [row] = await db
 		.insert(osWorkspaceSkillDraftGrants)
 		.values(grant)
@@ -92,16 +82,12 @@ export interface OsWorkspaceResourceScope {
 }
 
 export async function getOsWorkspaceSkillDraftProposal(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	input: OsWorkspaceResourceIdentity & {
 		proposalId: string;
 		memberId?: string;
 	},
 ) {
-	const osWorkspaceSkillDraftProposals = coreTable(
-		db,
-		d1OsWorkspaceSkillDraftProposals,
-	);
 	const [row] = await db
 		.select()
 		.from(osWorkspaceSkillDraftProposals)
@@ -121,13 +107,9 @@ export async function getOsWorkspaceSkillDraftProposal(
 }
 
 export async function createOsWorkspaceSkillDraftProposal(
-	db: DbQueryClient | TenantStoreDb,
-	proposal: typeof d1OsWorkspaceSkillDraftProposals.$inferInsert,
+	db: DbQueryClient,
+	proposal: typeof osWorkspaceSkillDraftProposals.$inferInsert,
 ) {
-	const osWorkspaceSkillDraftProposals = coreTable(
-		db,
-		d1OsWorkspaceSkillDraftProposals,
-	);
 	await db
 		.insert(osWorkspaceSkillDraftProposals)
 		.values(proposal)
@@ -139,13 +121,9 @@ export async function createOsWorkspaceSkillDraftProposal(
 }
 
 export async function listOsWorkspaceSkillDraftProposals(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	input: OsWorkspaceResourceIdentity & { memberId?: string },
 ) {
-	const osWorkspaceSkillDraftProposals = coreTable(
-		db,
-		d1OsWorkspaceSkillDraftProposals,
-	);
 	const fields = {
 		id: osWorkspaceSkillDraftProposals.id,
 		memberId: osWorkspaceSkillDraftProposals.memberId,
@@ -154,8 +132,8 @@ export async function listOsWorkspaceSkillDraftProposals(
 		createdAt: osWorkspaceSkillDraftProposals.createdAt,
 		status: osWorkspaceSkillDraftProposals.status,
 	};
-	const select = "batch" in db ? db.select(fields) : db.select(fields);
-	return select
+	return db
+		.select(fields)
 		.from(osWorkspaceSkillDraftProposals)
 		.where(
 			and(
@@ -175,16 +153,12 @@ export async function listOsWorkspaceSkillDraftProposals(
 }
 
 export async function withdrawOsWorkspaceSkillDraftProposal(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	input: OsWorkspaceSkillDraftGrantIdentity & {
 		proposalId: string;
 		now: string;
 	},
 ) {
-	const osWorkspaceSkillDraftProposals = coreTable(
-		db,
-		d1OsWorkspaceSkillDraftProposals,
-	);
 	await db
 		.update(osWorkspaceSkillDraftProposals)
 		.set({ status: "withdrawn", withdrawnAt: input.now })
@@ -206,10 +180,9 @@ export interface OsWorkspaceResourceIdentity extends OsWorkspaceResourceScope {
 }
 
 export async function createOsWorkspaceResource(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	resource: NewOsWorkspaceResourceRow,
 ): Promise<OsWorkspaceResourceRow> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const [row] = await db
 		.insert(osWorkspaceResources)
 		.values(resource)
@@ -219,10 +192,9 @@ export async function createOsWorkspaceResource(
 }
 
 export async function getOsWorkspaceResource(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsWorkspaceResourceIdentity,
 ): Promise<OsWorkspaceResourceRow | undefined> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const [row] = await db
 		.select()
 		.from(osWorkspaceResources)
@@ -245,9 +217,7 @@ export async function getOsWorkspaceResource(
  * Files live in their workspace's own store; the feed's index carries each
  * file's current status here.
  */
-function referencesInactiveOutput(db: DbQueryClient) {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
+function referencesInactiveOutput() {
 	return sql`(
 	${osWorkspaceResources.providerId} = 'tedix'
 	and (
@@ -280,7 +250,6 @@ export async function listOsWorkspaceResources(
 		hideInactiveOutputs?: boolean;
 	},
 ): Promise<OsWorkspaceResourceRow[]> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const conditions = [
 		eq(osWorkspaceResources.organizationId, params.organizationId),
 		eq(osWorkspaceResources.workspaceId, params.workspaceId),
@@ -293,7 +262,7 @@ export async function listOsWorkspaceResources(
 		conditions.push(inArray(osWorkspaceResources.slot, params.slots));
 	}
 	if (params.hideInactiveOutputs) {
-		conditions.push(sql`not ${referencesInactiveOutput(db)}`);
+		conditions.push(sql`not ${referencesInactiveOutput()}`);
 	}
 	return db
 		.select()
@@ -314,7 +283,6 @@ export async function listOsWorkspaceUserProviderIdsInSlots(
 	params: OsWorkspaceResourceScope & { slots: string[] },
 ): Promise<string[]> {
 	if (!params.slots.length) return [];
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const rows = await db
 		.selectDistinct({ providerId: osWorkspaceResources.providerId })
 		.from(osWorkspaceResources)
@@ -339,7 +307,6 @@ export async function listOsWorkspaceIdsLinkingSkill(
 	db: DbQueryClient,
 	params: { organizationId: string; skillId: string },
 ): Promise<string[]> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const rows = await db
 		.select({ workspaceId: osWorkspaceResources.workspaceId })
 		.from(osWorkspaceResources)
@@ -357,14 +324,13 @@ export async function listOsWorkspaceIdsLinkingSkill(
 }
 
 export async function updateOsWorkspaceResourceMetadata(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsWorkspaceResourceIdentity & {
 		metadata: string;
 		expectedUpdatedAt: string;
 		now: string;
 	},
 ): Promise<OsWorkspaceResourceRow | undefined> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const [row] = await db
 		.update(osWorkspaceResources)
 		.set({ metadata: params.metadata, updatedAt: params.now })
@@ -381,7 +347,7 @@ export async function updateOsWorkspaceResourceMetadata(
 }
 
 export async function renameOsWorkspaceResource(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsWorkspaceResourceIdentity & {
 		name?: string;
 		slot?: string | null;
@@ -389,7 +355,6 @@ export async function renameOsWorkspaceResource(
 		now: string;
 	},
 ): Promise<OsWorkspaceResourceRow | undefined> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const [row] = await db
 		.update(osWorkspaceResources)
 		.set({
@@ -412,7 +377,7 @@ export async function renameOsWorkspaceResource(
 
 /** Change only the credential requirement for one active, exact provider object. */
 export async function rebindOsWorkspaceResource(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsWorkspaceResourceIdentity & {
 		connectionScope: OsWorkspaceResourceRow["connectionScope"];
 		personalOwnerUserId?: string | null;
@@ -423,7 +388,6 @@ export async function rebindOsWorkspaceResource(
 		now: string;
 	},
 ): Promise<OsWorkspaceResourceRow | undefined> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const [row] = await db
 		.update(osWorkspaceResources)
 		.set({
@@ -450,13 +414,12 @@ export async function rebindOsWorkspaceResource(
 }
 
 export async function removeOsWorkspaceResource(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsWorkspaceResourceIdentity & {
 		expectedUpdatedAt: string;
 		now: string;
 	},
 ): Promise<OsWorkspaceResourceRow | undefined> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const [row] = await db
 		.update(osWorkspaceResources)
 		.set({ status: "removed", removedAt: params.now, updatedAt: params.now })
@@ -475,14 +438,13 @@ export async function removeOsWorkspaceResource(
 
 /** The organization-scoped reference to one provider object in a Workspace, in any status. */
 export async function findOsWorkspaceTenantResource(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsWorkspaceResourceScope & {
 		providerId: string;
 		resourceType: string;
 		providerResourceId: string;
 	},
 ): Promise<OsWorkspaceResourceRow | undefined> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const [row] = await db
 		.select()
 		.from(osWorkspaceResources)
@@ -508,7 +470,7 @@ export async function findOsWorkspaceTenantResource(
  * another reference fails the update as a unique constraint error.
  */
 export async function restoreOsWorkspaceResource(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsWorkspaceResourceIdentity & {
 		now: string;
 		replace?: Pick<
@@ -517,7 +479,6 @@ export async function restoreOsWorkspaceResource(
 		>;
 	},
 ): Promise<OsWorkspaceResourceRow | undefined> {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	const [row] = await db
 		.update(osWorkspaceResources)
 		.set({
@@ -558,15 +519,8 @@ export async function listOsWorkspaceSkillLinkCandidates(
 	db: DbQueryClient,
 	params: OsWorkspaceResourceScope,
 ): Promise<OsWorkspaceSkillLinkCandidate[]> {
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
-	const projects = coreTable(db, d1Projects);
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
-	const factorySkillId = jsonRead(db, projects.metadata, [
-		"factory",
-		"skillId",
-	]);
-	const factoryWorkspaceId = jsonRead(db, projects.metadata, [
+	const factorySkillId = jsonRead(projects.metadata, ["factory", "skillId"]);
+	const factoryWorkspaceId = jsonRead(projects.metadata, [
 		"factory",
 		"workspaceId",
 	]);
@@ -640,7 +594,6 @@ export async function projectOsWorkspaceResource(
 	db: DbQueryClient,
 	row: OsWorkspaceResourceRow,
 ) {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	await db
 		.insert(osWorkspaceResources)
 		.values(row)
@@ -649,10 +602,9 @@ export async function projectOsWorkspaceResource(
 
 /** A confirmed upload or replayed Blueprint retains the original resource row. */
 export async function ensureOsWorkspaceResource(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	resource: NewOsWorkspaceResourceRow,
 ) {
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	await db.insert(osWorkspaceResources).values(resource).onConflictDoNothing();
 	return getOsWorkspaceResource(db, {
 		organizationId: resource.organizationId,

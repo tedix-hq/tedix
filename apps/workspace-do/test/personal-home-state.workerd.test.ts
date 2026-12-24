@@ -1,18 +1,19 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { createDbClient } from "@tedix/db/client";
 import type { PersonalHomeRows } from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
 import {
 	acknowledgeKernelWake,
 	listPendingKernelWakes,
 } from "@tedix/db/queries/kernel-do-storage";
 import { findPersonalHomeOwner } from "@tedix/db/queries/kernel-home-pilot";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { kernelWakeQueue } from "@tedix/db/schema/kernel-child-run-coordination";
-import { kernelRequests } from "@tedix/db/schema/kernel-requests";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
+import {
+	kernelConversations,
+	kernelRequests,
+	kernelRuntimeRuns,
+	kernelWakeQueue,
+} from "@tedix/db/schema-pg/core";
 import { expect, test } from "vite-plus/test";
 import { personChatsName } from "../src/person-chats";
+import { coreSql } from "./storage-fence-setup";
 
 const owner = { organizationId: "interaction-pilot", userId: "owner" };
 const now = "2026-12-01T12:00:00.000Z";
@@ -68,15 +69,7 @@ test("the personal owner replaces canonical artifact pages without inheriting th
 });
 
 test("only live, personal no-workspace Home conversations select the user object", async () => {
-	for (const table of [
-		kernelConversations,
-		kernelRuntimeRuns,
-		kernelRequests,
-	]) {
-		for (const ddl of tableDdl(table, { foreignKeys: false }))
-			await env.DB.prepare(ddl).run();
-	}
-	const db = createDbClient(env.DB);
+	const db = coreSql.db;
 	const scope = {
 		organizationId: owner.organizationId,
 		conversationId: "chat",
@@ -135,9 +128,7 @@ test("only live, personal no-workspace Home conversations select the user object
 });
 
 test("wake pages continue past acknowledged rows and an exact retry keeps the first receipt", async () => {
-	for (const ddl of tableDdl(kernelWakeQueue, { foreignKeys: false }))
-		await env.DB.prepare(ddl).run();
-	const db = createDbClient(env.DB);
+	const db = coreSql.db;
 	const organizationId = owner.organizationId;
 	const conversationId = "parent";
 	const wakes = Array.from({ length: 51 }, (_, index) => ({

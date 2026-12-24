@@ -1,48 +1,32 @@
-import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { skillEntries } from "../../schema/cognitive";
-import { osWorkspaceProjects, osWorkspaces } from "../../schema/os-workspaces";
-import { workspaceOutputIndex } from "../../schema/workspace-feed";
-import { projects } from "../../schema/projects";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listOsWorkspaceSkillLinkCandidates } from "./resources";
+import {
+	osWorkspaceProjects,
+	osWorkspaces,
+	projects,
+	skillEntries,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 
 const at = "2026-10-01T00:00:00.000Z";
-async function fixture(store: "d1" | "postgres") {
+async function fixture() {
 	let db: DbQueryClient;
 	let close: () => void | Promise<void>;
-	if (store === "postgres") {
-		const fixture = await createMigratedPostgres();
-		db = fixture.db;
-		close = fixture.close;
-		await fixture.engine.exec(
-			"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org'),('org-2','Other','other')",
-		);
-	} else {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(
-			schemaDdl(
-				projects,
-				skillEntries,
-				osWorkspaces,
-				osWorkspaceProjects,
-				workspaceOutputIndex,
-			),
-		);
-		db = createDbQueryClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-		close = () => sqlite.close();
-	}
+	const fixture = await createMigratedPostgres();
+	db = fixture.db;
+	close = fixture.close;
+	await fixture.engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org'),('org-2','Other','other')",
+	);
+
 	for (const [id, organizationId] of [
 		["ws-1", "org-1"],
 		["ws-2", "org-1"],
 		["ws-other", "org-2"],
 	] as const)
-		await db.insert(coreTable(db, osWorkspaces)).values({
+		await db.insert(osWorkspaces).values({
 			id,
 			organizationId,
 			name: id,
@@ -56,7 +40,7 @@ async function fixture(store: "d1" | "postgres") {
 		["skill-other-org", "org-2", "Other org lane"],
 		["skill-unrelated", "org-1", "Unrelated"],
 	] as const)
-		await db.insert(coreTable(db, skillEntries)).values({
+		await db.insert(skillEntries).values({
 			id,
 			organizationId,
 			title,
@@ -68,7 +52,7 @@ async function fixture(store: "d1" | "postgres") {
 		["p-elsewhere", "org-1", "ELS", "Elsewhere", "skill-unrelated", "ws-2"],
 		["p-other-org", "org-2", "OTH", "Other", "skill-other-org", "ws-1"],
 	] as const)
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id,
 			orgId,
 			key,
@@ -83,7 +67,7 @@ async function fixture(store: "d1" | "postgres") {
 				},
 			},
 		});
-	await db.insert(coreTable(db, osWorkspaceProjects)).values({
+	await db.insert(osWorkspaceProjects).values({
 		id: "link-1",
 		organizationId: "org-1",
 		workspaceId: "ws-1",
@@ -102,7 +86,7 @@ async function fixture(store: "d1" | "postgres") {
 		["foreign-skill", "skill-other-org", "org-1", "ws-1", 0],
 		["other-workspace", "skill-unrelated", "org-1", "ws-2", 0],
 	] as const)
-		await db.insert(coreTable(db, workspaceOutputIndex)).values({
+		await db.insert(workspaceOutputIndex).values({
 			id,
 			organizationId,
 			workspaceId,
@@ -125,47 +109,45 @@ async function fixture(store: "d1" | "postgres") {
 	return { db, close };
 }
 
-for (const store of ["d1", "postgres"] as const) {
-	describe(`listOsWorkspaceSkillLinkCandidates: ${store}`, () => {
-		let db: DbQueryClient;
-		let close: () => void | Promise<void>;
-		beforeAll(async () => {
-			({ db, close } = await fixture(store));
-		}, 30000);
-		afterAll(async () => {
-			await close?.();
-		});
-		it("finds factory skills and historical indexed writers without cross-tenant skills", async () => {
-			expect(
-				await listOsWorkspaceSkillLinkCandidates(db, {
-					organizationId: "org-1",
-					workspaceId: "ws-1",
-				}),
-			).toEqual([
-				{
-					skillId: "skill-lane",
-					title: "Daily research",
-					reason: "factory_project",
-				},
-				{
-					skillId: "skill-linked-project",
-					title: "Weekly digest",
-					reason: "factory_project",
-				},
-				{
-					skillId: "skill-writer",
-					title: "Card writer",
-					reason: "wrote_outputs",
-				},
-			]);
-		});
-		it("returns nothing for a Workspace in another organization", async () => {
-			expect(
-				await listOsWorkspaceSkillLinkCandidates(db, {
-					organizationId: "org-2",
-					workspaceId: "ws-9",
-				}),
-			).toEqual([]);
-		});
+describe("listOsWorkspaceSkillLinkCandidates", () => {
+	let db: DbQueryClient;
+	let close: () => void | Promise<void>;
+	beforeAll(async () => {
+		({ db, close } = await fixture());
+	}, 30000);
+	afterAll(async () => {
+		await close?.();
 	});
-}
+	it("finds factory skills and historical indexed writers without cross-tenant skills", async () => {
+		expect(
+			await listOsWorkspaceSkillLinkCandidates(db, {
+				organizationId: "org-1",
+				workspaceId: "ws-1",
+			}),
+		).toEqual([
+			{
+				skillId: "skill-lane",
+				title: "Daily research",
+				reason: "factory_project",
+			},
+			{
+				skillId: "skill-linked-project",
+				title: "Weekly digest",
+				reason: "factory_project",
+			},
+			{
+				skillId: "skill-writer",
+				title: "Card writer",
+				reason: "wrote_outputs",
+			},
+		]);
+	});
+	it("returns nothing for a Workspace in another organization", async () => {
+		expect(
+			await listOsWorkspaceSkillLinkCandidates(db, {
+				organizationId: "org-2",
+				workspaceId: "ws-9",
+			}),
+		).toEqual([]);
+	});
+});

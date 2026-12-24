@@ -9,14 +9,9 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type OsGadgetExecutionRow,
-	osGadgetExecutions as d1OsGadgetExecutions,
-} from "../../schema/os-gadget-executions";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
+import { osGadgetExecutions, osWorkspaces } from "../../schema-pg/core";
+import type { OsGadgetExecutionRow } from "../../schema/os-gadget-executions";
 
 /** Publish or clear against the exact receipt version which was archived. */
 export async function cutOverOsGadgetExecutionOutput(
@@ -25,8 +20,6 @@ export async function cutOverOsGadgetExecutionOutput(
 	sha256: string,
 	phase: "publish" | "clear" | "archiveDetached",
 ): Promise<boolean> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const archiveDetached = phase === "archiveDetached";
 	const attachableWorkspace = db
 		.select({ id: osWorkspaces.id })
@@ -82,12 +75,11 @@ export async function cutOverOsGadgetExecutionOutput(
 	return updated !== undefined;
 }
 
-/** Keep receipt metadata in main; only immutable terminal bodies leave D1. */
+/** Keep receipt metadata in core; only immutable terminal bodies move out. */
 export function listOsGadgetExecutionBodiesToOffload(
 	db: DbQueryClient,
 	cutoff: string,
 ) {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	return db
 		.select()
 		.from(osGadgetExecutions)
@@ -113,26 +105,19 @@ export async function offloadOsGadgetExecutionBody(
 	bodyBytes: number,
 	cutoff: string,
 ): Promise<boolean> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const output = sql`${osGadgetExecutions.output}::jsonb`;
-	const traceMetadata =
-		coreStore(db) === "postgres"
-			? sql`CASE WHEN ${osGadgetExecutions.createdById} = 'workspace-app-host'
+	const traceMetadata = sql`CASE WHEN ${osGadgetExecutions.createdById} = 'workspace-app-host'
 			AND pg_input_is_valid(${osGadgetExecutions.output}, 'jsonb')
 			THEN jsonb_build_object('callId', ${output} -> 'callId', 'events',
 				jsonb_build_array(jsonb_build_object(
 					'live', CASE jsonb_typeof(${output} #> '{events,0,live}')
 						WHEN 'boolean' THEN to_jsonb(CASE WHEN (${output} #>> '{events,0,live}')::boolean THEN 1 ELSE 0 END)
 						ELSE ${output} #> '{events,0,live}' END,
-					'sequence', ${output} #> '{events,0,sequence}')))::text ELSE NULL END`
-			: sql`CASE WHEN ${osGadgetExecutions.createdById} = 'workspace-app-host' AND json_valid(${osGadgetExecutions.output}) THEN json_object('callId', json_extract(${osGadgetExecutions.output}, '$.callId'), 'events', json_array(json_object('live', json_extract(${osGadgetExecutions.output}, '$.events[0].live'), 'sequence', json_extract(${osGadgetExecutions.output}, '$.events[0].sequence')))) ELSE NULL END`;
+					'sequence', ${output} #> '{events,0,sequence}')))::text ELSE NULL END`;
 	const same = (
 		column: typeof osGadgetExecutions.output,
 		value: string | null,
-	) =>
-		coreStore(db) === "postgres"
-			? sql`${column} IS NOT DISTINCT FROM ${value}`
-			: sql`${column} IS ${value}`;
+	) => sql`${column} IS NOT DISTINCT FROM ${value}`;
 	const updated = await db
 		.update(osGadgetExecutions)
 		.set({

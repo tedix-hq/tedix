@@ -1,16 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { projects } from "../../schema/projects";
-import {
-	osWorkspaceProjects,
-	osWorkspaceResources,
-	osWorkspaces,
-} from "../../schema/os-workspaces";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { batchNonEmpty } from "../../utils/batch";
 import {
@@ -18,38 +8,28 @@ import {
 	getBlueprintApplyReceipt,
 	type BlueprintProvisioningRows,
 } from "./provisioning";
+import {
+	osWorkspaceProjects,
+	osWorkspaceResources,
+	osWorkspaces,
+	projects,
+} from "../../schema-pg/core";
 
 const at = "2026-11-20T12:00:00.000Z";
 const closers: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
 	for (const close of closers.splice(0)) await close();
 });
-async function fixture(store: "d1" | "postgres"): Promise<DbQueryClient> {
+async function fixture(): Promise<DbQueryClient> {
 	let db: DbQueryClient;
-	if (store === "postgres") {
-		const fixture = await createMigratedPostgres();
-		closers.push(fixture.close);
-		db = fixture.db;
-		await fixture.engine.exec(
-			"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')",
-		);
-	} else {
-		const sqlite = new DatabaseSync(":memory:");
-		closers.push(() => sqlite.close());
-		sqlite.exec(
-			"PRAGMA foreign_keys=ON; CREATE TABLE organizations(id TEXT PRIMARY KEY); CREATE TABLE tedis(id TEXT PRIMARY KEY); CREATE TABLE tedi_objectives(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org'),('other')",
-		);
-		sqlite.exec(
-			schemaDdl(
-				projects,
-				osWorkspaces,
-				osWorkspaceProjects,
-				osWorkspaceResources,
-			),
-		);
-		db = createDbQueryClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-	}
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	const fixture = await createMigratedPostgres();
+	closers.push(fixture.close);
+	db = fixture.db;
+	await fixture.engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')",
+	);
+
+	await db.insert(osWorkspaces).values({
 		id: "workspace",
 		organizationId: "org",
 		name: "Workspace",
@@ -87,71 +67,67 @@ function provisioningRows(count: number): BlueprintProvisioningRows {
 	};
 }
 
-for (const store of ["d1", "postgres"] as const) {
-	describe(`blueprint provisioning: ${store}`, () => {
-		it("writes large related sets within D1 limits and reads receipts only in scope", async () => {
-			const db = await fixture(store);
-			const statements = buildBlueprintProvisioningStatements(
-				db,
-				provisioningRows(140),
-			);
-			if (store === "postgres") expect(statements).toHaveLength(2);
-			await db.batch(batchNonEmpty(statements));
-			expect(
-				(
-					await db
-						.select({ count: sql<number>`count(*)`.mapWith(Number) })
-						.from(coreTable(db, projects))
-				)[0]?.count,
-			).toBe(140);
-			expect(
-				(
-					await db
-						.select({ count: sql<number>`count(*)`.mapWith(Number) })
-						.from(coreTable(db, osWorkspaceProjects))
-				)[0]?.count,
-			).toBe(140);
-			await db.insert(coreTable(db, osWorkspaceResources)).values({
-				id: "receipt",
-				organizationId: "org",
-				workspaceId: "workspace",
-				providerId: "tedix",
-				connectionScope: "tenant",
-				resourceType: "receipt",
-				providerResourceId: "receipt",
-				slot: "blueprint-apply-receipt",
-				name: "Receipt",
-				metadata: '{"applied":true}',
-				createdByKind: "user",
-				createdById: "owner",
-			});
-			expect(await getBlueprintApplyReceipt(db, "org", "workspace")).toBe(
-				'{"applied":true}',
-			);
-			expect(
-				await getBlueprintApplyReceipt(db, "other", "workspace"),
-			).toBeUndefined();
+describe("blueprint provisioning", () => {
+	it("writes large related sets within D1 limits and reads receipts only in scope", async () => {
+		const db = await fixture();
+		const statements = buildBlueprintProvisioningStatements(
+			db,
+			provisioningRows(140),
+		);
+		expect(statements).toHaveLength(2);
+
+		await db.batch(batchNonEmpty(statements));
+		expect(
+			(
+				await db
+					.select({ count: sql<number>`count(*)`.mapWith(Number) })
+					.from(projects)
+			)[0]?.count,
+		).toBe(140);
+		expect(
+			(
+				await db
+					.select({ count: sql<number>`count(*)`.mapWith(Number) })
+					.from(osWorkspaceProjects)
+			)[0]?.count,
+		).toBe(140);
+		await db.insert(osWorkspaceResources).values({
+			id: "receipt",
+			organizationId: "org",
+			workspaceId: "workspace",
+			providerId: "tedix",
+			connectionScope: "tenant",
+			resourceType: "receipt",
+			providerResourceId: "receipt",
+			slot: "blueprint-apply-receipt",
+			name: "Receipt",
+			metadata: '{"applied":true}',
+			createdByKind: "user",
+			createdById: "owner",
 		});
-		it("rolls back projects and links when a later statement fails", async () => {
-			const db = await fixture(store);
-			const rows = provisioningRows(1);
-			await expect(
-				db.batch(
-					batchNonEmpty([
-						...buildBlueprintProvisioningStatements(db, rows),
-						db
-							.insert(coreTable(db, projects))
-							.values({ ...rows.projects[0]!, key: "Duplicate" }),
-					]),
-				),
-			).rejects.toThrow();
-			const table = coreTable(db, projects);
-			expect(
-				await db.select().from(table).where(eq(table.id, "project-0")),
-			).toEqual([]);
-			expect(
-				await db.select().from(coreTable(db, osWorkspaceProjects)),
-			).toEqual([]);
-		});
+		expect(await getBlueprintApplyReceipt(db, "org", "workspace")).toBe(
+			'{"applied":true}',
+		);
+		expect(
+			await getBlueprintApplyReceipt(db, "other", "workspace"),
+		).toBeUndefined();
 	});
-}
+	it("rolls back projects and links when a later statement fails", async () => {
+		const db = await fixture();
+		const rows = provisioningRows(1);
+		await expect(
+			db.batch(
+				batchNonEmpty([
+					...buildBlueprintProvisioningStatements(db, rows),
+					db
+						.insert(projects)
+						.values({ ...rows.projects[0]!, key: "Duplicate" }),
+				]),
+			),
+		).rejects.toThrow();
+		expect(
+			await db.select().from(projects).where(eq(projects.id, "project-0")),
+		).toEqual([]);
+		expect(await db.select().from(osWorkspaceProjects)).toEqual([]);
+	});
+});

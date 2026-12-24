@@ -1,21 +1,5 @@
-import { calendarCoordinatorConfigurations } from "../schema/calendar-coordinator";
-import { projects } from "../schema/projects";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
-import { skillEntries, skillSchedules } from "../schema/cognitive";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbQueryClient } from "../query-client";
-import { createDbQueryClient } from "../query-client";
-import { oidcSessions } from "../schema/oidc-sessions";
-import { organizationMembers } from "../schema/organization-members";
-import { organizations } from "../schema/organizations";
-import { principalIdentities } from "../schema/principal-identities";
-import { users } from "../schema/users";
-import { osWorkspaceEvents } from "../schema/os-collaborators";
-import { osWorkspaceResources, osWorkspaces } from "../schema/os-workspaces";
-import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { searchOrganizationPeople } from "./os-collaborators/people";
 import {
@@ -30,12 +14,6 @@ import {
 	readWorkspaceRuntimeRole,
 	readWorkspaceSessionRole,
 } from "./os-workspace-access/roles";
-
-const migration = (name: string) =>
-	readFileSync(
-		new URL(`../../drizzle/${name}/migration.sql`, import.meta.url),
-		"utf8",
-	);
 
 const seed = (visibility: "private" | "org") => `
   INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at) VALUES ('workspace', 'org', 'Planning', '${visibility}', 'owner', 'user', 'owner', '2026-01-01', '2026-01-01');
@@ -80,57 +58,6 @@ async function fixture(visibility: "private" | "org" = "private") {
 	return { ...helpers(db), exec: engine.exec, queries };
 }
 
-// These cases replay D1 data migrations (the backfills have no Postgres
-// counterpart: the Postgres core schema starts after them), so they stay on D1.
-function d1Fixture(visibility: "private" | "org" = "private") {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			{ foreignKeys: false },
-			organizationMembers,
-			osWorkspaces,
-			osWorkspaceEvents,
-			tedis,
-			skillEntries,
-			skillSchedules,
-			projects,
-			calendarCoordinatorConfigurations,
-			osWorkspaceResources,
-			organizations,
-			principalIdentities,
-			oidcSessions,
-			users,
-		),
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261025180038_os-workspace-collaborators/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261119111534_workspace_tedi_principals/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	// Every check below runs through the role cache and its fence, so each
-	// raw UPDATE in a test must be seen by the very next check.
-	sqlite.exec(migration("20261119100738_auth_context_cache"));
-	sqlite.exec(migration("20261119182503_auth_cache_organization_fields"));
-	sqlite.exec(migration("20261120121558_workspace_access_role_fence"));
-	sqlite.exec(seed(visibility));
-	return { sqlite, ...helpers(createDbQueryClient(createD1Facade(sqlite))) };
-}
-
 describe("tedi workspace principals", () => {
 	it.each(["private", "org"] as const)(
 		"filters %s lists using the runtime role, including a personal override",
@@ -152,70 +79,6 @@ describe("tedi workspace principals", () => {
 			expect(await listWorkspaceTediBuildIds(f.db, "org", "team")).toEqual([]);
 		},
 	);
-	it.each(["private", "org"] as const)(
-		"backfills configured %s executors without restoring removed grants",
-		async (visibility) => {
-			const f = d1Fixture(visibility);
-			f.sqlite.exec(
-				`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES ('resource', 'org', 'workspace', 'tedix', 'tenant', 'tedi', 'team', 'Research', 'user', 'owner', '2026-01-01', '2026-01-01');`,
-			);
-			f.sqlite
-				.exec(`INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES ('removed', 'org', 'Removed', 'removed', 'active', 'organization');
-    INSERT INTO os_workspace_collaborators (id, organization_id, workspace_id, user_id, principal_kind) VALUES ('prior-invite','org','workspace','removed','tedi');
-    UPDATE os_workspaces SET default_tedi_id = 'removed';`);
-			f.sqlite.exec(migration("20261126120924_workspace_executor_roles"));
-			expect(await f.role("team")).toBe("build");
-			expect(await f.role("removed")).toBeNull();
-			await f.grant("personal", "use");
-			f.sqlite.exec("UPDATE os_workspaces SET default_tedi_id = 'personal'");
-			f.sqlite.exec(migration("20261126120924_workspace_executor_roles"));
-			expect(await f.role("personal")).toBe("use");
-		},
-	);
-
-	it("backfills calendar, factory and scheduled executors from their stored workspace bindings", async () => {
-		const f = d1Fixture("org");
-		f.sqlite.exec(`
-   INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES ('calendar','org','Calendar','calendar','active','organization'), ('factory','org','Factory','factory','active','organization');
-   INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('scheduled-skill','org','team','Scheduled','Task'), ('factory-skill','org','factory','Factory','Task');
-   INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, next_fire_at) VALUES ('schedule','org','scheduled-skill','team','0 7 * * *','{"workspaceId":"workspace"}','2026-11-01');
-   INSERT INTO calendar_coordinator_configurations (id, organization_id, workspace_id, owner_user_id, revision, mode, configuration, ownership_seed, updated_at) VALUES ('calendar-config','org','workspace','owner',1,'active','{"tediId":"calendar"}','seed','2026-11-01');
-   INSERT INTO projects (id, org_id, key, name, metadata, created_at) VALUES ('project','org','FACT','Factory','{"factory":{"workspaceId":"workspace","skillId":"factory-skill"}}','2026-11-01');
-  `);
-		f.sqlite.exec(migration("20261126120924_workspace_executor_roles"));
-		for (const id of ["team", "calendar", "factory"])
-			expect(await f.role(id)).toBe("build");
-	});
-
-	it.each(["private", "org"] as const)(
-		"backfills linked skill executors in a %s workspace",
-		async (visibility) => {
-			const f = d1Fixture(visibility);
-			f.sqlite.exec(`
-   ALTER TABLE os_workspace_collaborators DROP COLUMN principal_kind;
-   INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('skill', 'org', 'team', 'Research', 'Research');
-   INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at)
-   VALUES ('resource', 'org', 'workspace', 'tedix', 'tenant', 'skill', 'skill', 'Research', 'user', 'owner', '2026-01-01', '2026-01-01');
-  `);
-			const migration = readFileSync(
-				new URL(
-					"../../drizzle/20261119111534_workspace_tedi_principals/migration.sql",
-					import.meta.url,
-				),
-				"utf8",
-			);
-			f.sqlite.exec(migration);
-			expect(await f.role("team")).toBe("build");
-			expect(
-				f.sqlite
-					.prepare(
-						"SELECT principal_kind FROM os_workspace_collaborators WHERE user_id = 'team'",
-					)
-					.get(),
-			).toMatchObject({ principal_kind: "tedi" });
-		},
-	);
-
 	it("revokes a cached tedi role even in an organization-visible workspace", async () => {
 		const f = await fixture("org");
 		expect(await f.role("team")).toBeNull();

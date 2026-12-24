@@ -3,12 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import fc from "fast-check";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import {
 	osOutputs,
 	osOutputRevisions,
 } from "../../tenant-store/outputs-schema";
-import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { createDurableSqliteFixture } from "../../test/durable-sqlite-fixture";
 import { schemaDdl } from "../../test/schema-ddl";
 import { createMigratedPostgres } from "../../test/test-postgres";
@@ -21,6 +19,7 @@ import {
 } from "./collaboration";
 import { decideOsCollaborationProposal } from "./collaboration-decision";
 import { mergeOsCollaborationProposal } from "./collaboration-catch-up";
+import { workspaceOutputIndex } from "../../schema-pg/core";
 
 const actions = [
 	"edit",
@@ -89,7 +88,7 @@ async function runSequence({ db, engine }: Core, sequence: Action[]) {
 				...author,
 			})
 			.run();
-		await db.insert(coreTable(db, workspaceOutputIndex)).values({
+		await db.insert(workspaceOutputIndex).values({
 			id: "file:1",
 			organizationId: scope.organizationId,
 			workspaceId: "workspace",

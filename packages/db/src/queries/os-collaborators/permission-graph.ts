@@ -1,18 +1,17 @@
 import { and, desc, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
-	type OsWorkspaceAccessEdgeRow,
-	type OsWorkspaceCollaboratorRow,
-	type OsWorkspaceShareLinkRow,
-	osWorkspaceAccessEdges as d1OsWorkspaceAccessEdges,
-	osWorkspaceCollaborators as d1OsWorkspaceCollaborators,
-	osWorkspaceShareLinks as d1OsWorkspaceShareLinks,
+	osWorkspaceAccessEdges,
+	osWorkspaceCollaborators,
+	osWorkspaceShareLinks,
+	osWorkspaces,
+} from "../../schema-pg/core";
+import type {
+	OsWorkspaceAccessEdgeRow,
+	OsWorkspaceCollaboratorRow,
+	OsWorkspaceShareLinkRow,
 } from "../../schema/os-collaborators";
-import {
-	type OsWorkspaceRow,
-	osWorkspaces as d1OsWorkspaces,
-} from "../../schema/os-workspaces";
+import type { OsWorkspaceRow } from "../../schema/os-workspaces";
 
 export type OsCollaboratorRole = "use" | "build";
 
@@ -30,7 +29,6 @@ export async function getOsWorkspaceForCollaboration(
 	db: DbQueryClient,
 	params: { workspaceId: string },
 ): Promise<OsWorkspaceRow | undefined> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const [row] = await db
 		.select()
 		.from(osWorkspaces)
@@ -53,9 +51,6 @@ export async function loadOsWorkspacePermissionRows(
 		collaborators?: boolean;
 	},
 ): Promise<OsWorkspacePermissionRows> {
-	const osWorkspaceAccessEdges = coreTable(db, d1OsWorkspaceAccessEdges);
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
-	const osWorkspaceCollaborators = coreTable(db, d1OsWorkspaceCollaborators);
 	const edgeRows = db
 		.select()
 		.from(osWorkspaceAccessEdges)

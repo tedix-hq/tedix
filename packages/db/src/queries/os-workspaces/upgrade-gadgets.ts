@@ -1,15 +1,13 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { coreTable } from "../../core-store/client";
-import { booleanValue } from "../../core-store/dialect";
+import { booleanValue } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
-	type OsGadgetRevisionRow,
-	type OsGadgetRow,
-	osGadgetRevisions as d1OsGadgetRevisions,
-	osGadgets as d1OsGadgets,
-} from "../../schema/os-gadgets";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
+	osGadgetRevisions,
+	osGadgets,
+	osWorkspaces,
+} from "../../schema-pg/core";
+import type { OsGadgetRevisionRow, OsGadgetRow } from "../../schema/os-gadgets";
 import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
@@ -19,9 +17,6 @@ export function buildBlueprintUpgradeGadgetStatements(
 	db: DbQueryClient,
 	params: ApplyOsBlueprintUpgradeParams,
 ) {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const osGadgets = coreTable(db, d1OsGadgets);
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	// Gadget writes and the final workspace update share this old-pin predicate.
 	const pinnedWorkspace = and(
 		eq(osWorkspaces.id, params.workspaceId),
@@ -61,11 +56,9 @@ export function buildBlueprintUpgradeGadgetStatements(
 								string | null
 							>`${gadget.currentRevisionId ?? null}`.as("current_revision_id"),
 							hasWorkNavigation: booleanValue(
-								db,
 								osGadgetHasWorkNavigation(revision.manifest),
 							).as("has_work_navigation"),
 							hasRuntimeTriggers: booleanValue(
-								db,
 								osGadgetHasRuntimeTriggers(revision.manifest),
 							).as("has_runtime_triggers"),
 							sourceBlueprintRevisionId: sql<

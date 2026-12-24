@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
@@ -11,8 +11,17 @@ const signingKey = generateKeyPairSync("ed25519")
 
 // Isolated from production bindings: every binding here is a local fixture.
 export default defineConfig({
+	resolve: {
+		alias: {
+			// Only the global setup uses postgres.js, and it runs in Node; the Worker
+			// conditions of this config would pick the build for Cloudflare sockets.
+			postgres: createRequire(
+				path.resolve(import.meta.dirname, "../../packages/db/package.json"),
+			).resolve("postgres"),
+		},
+	},
 	plugins: [
-		cloudflareTest({
+		cloudflareTest(({ inject }) => ({
 			main: path.resolve(import.meta.dirname, "test/worker.ts"),
 			additionalExports: {
 				InternalEntrypoint: "WorkerEntrypoint",
@@ -24,43 +33,15 @@ export default defineConfig({
 				compatibilityDate: "2026-05-14",
 				compatibilityFlags: ["nodejs_compat"],
 				workerLoaders: { LOADER: {} },
-				d1Databases: ["DB"],
 				r2Buckets: ["R2_BUCKET", "SKILL_ARTIFACTS"],
 				bindings: {
 					DO_JURISDICTION: "",
 					ENVIRONMENT: "test",
+					CORE_STORE: "postgres",
+					DELETION_LEDGER_STORE: "postgres",
+					CORE_DATABASE_URL: inject("coreDatabaseUrl"),
 					ORGANIZATION_INTERACTION_PILOT: "interaction-pilot",
 					ORGANIZATION_DISPATCH_SHADOW: "interaction-pilot,other-organization",
-					APPROVAL_TEST_TRIGGERS: JSON.stringify(
-						readFileSync(
-							path.resolve(
-								import.meta.dirname,
-								"../../packages/db/drizzle/20260821020828_work_factory_external_session_fences/migration.sql",
-							),
-							"utf8",
-						)
-							.split("--> statement-breakpoint")
-							.filter((statement) =>
-								/CREATE TRIGGER `work_approval_decision_(insert_guard|apply)`/.test(
-									statement,
-								),
-							),
-					),
-					INTERACTION_TEST_TRIGGERS: JSON.stringify(
-						readFileSync(
-							path.resolve(
-								import.meta.dirname,
-								"../../packages/db/drizzle/20261010144722_auto_reply_resolves_question/migration.sql",
-							),
-							"utf8",
-						)
-							.split("--> statement-breakpoint")
-							.filter((statement) =>
-								/CREATE TRIGGER `work_interaction_response_(insert_guard|apply)`/.test(
-									statement,
-								),
-							),
-					),
 					TEDI_MEMORY_OWNER_PILOT: "fictional-tedi-memory",
 					WORKSPACE_PI_DURABLE_PILOT: JSON.stringify([
 						"org_test",
@@ -92,10 +73,12 @@ export default defineConfig({
 					},
 				},
 			},
-		}),
+		})),
 	],
 	test: {
-		globalSetup: ["./test/core-postgres-global-setup.ts"],
+		globalSetup: ["../../packages/db/src/test/worker-postgres-global-setup.ts"],
+		// The files share one core database.
+		fileParallelism: false,
 		setupFiles: ["./test/storage-fence-setup.ts"],
 		include: ["test/**/*.workerd.test.ts"],
 		testTimeout: 30_000,

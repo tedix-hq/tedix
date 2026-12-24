@@ -1,5 +1,3 @@
-import type { osGadgetRevisions as d1OsGadgetRevisions } from "../schema/os-gadgets";
-import type { osGadgets as d1OsGadgets } from "../schema/os-gadgets";
 import type { artifactReleaseReviews as d1ArtifactReleaseReviews } from "../schema/artifact-releases";
 import type { harnessEvalRuns as d1HarnessEvalRuns } from "../schema/harness-evaluations";
 import type { harnessSubjectEvalResults as d1HarnessSubjectEvalResults } from "../schema/harness-evaluations";
@@ -20,7 +18,6 @@ import type { docsChanges as d1DocsChanges } from "../schema/docs-sites";
 import type { docsReleases as d1DocsReleases } from "../schema/docs-sites";
 import type { docsSites as d1DocsSites } from "../schema/docs-sites";
 import type { mcpTasks as d1McpTasks } from "../schema/mcp-tasks";
-import type { osBlueprintRevisions as d1OsBlueprintRevisions } from "../schema/os-blueprints";
 import type { platformCronExecutions as d1PlatformCronExecutions } from "../schema/platform-cron-executions";
 import type { providerEventChannels as d1ProviderEventChannels } from "../schema/provider-events";
 import type { providerEventDeliveries as d1ProviderEventDeliveries } from "../schema/provider-events";
@@ -73,6 +70,43 @@ import type {
 	AgentSessionEventStatus,
 } from "../schema/agent-session-requests";
 import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
+import type { kernelConversations as d1KernelConversations } from "../schema/kernel-conversations";
+import type { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+import type { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
+import type {
+	osBlueprintRevisions as d1OsBlueprintRevisions,
+	osBlueprints as d1OsBlueprints,
+} from "../schema/os-blueprints";
+import type { osCollaborationProposals as d1OsCollaborationProposals } from "../schema/os-collaboration-proposals";
+import type {
+	osGadgetRevisions as d1OsGadgetRevisions,
+	osGadgets as d1OsGadgets,
+} from "../schema/os-gadgets";
+import type { osGadgetStateMutations as d1OsGadgetStateMutations } from "../schema/os-gadget-state";
+import type {
+	osWorkspaceAccessEdges as d1OsWorkspaceAccessEdges,
+	osWorkspaceCollaborators as d1OsWorkspaceCollaborators,
+	osWorkspaceEvents as d1OsWorkspaceEvents,
+	osWorkspaceShareLinks as d1OsWorkspaceShareLinks,
+} from "../schema/os-collaborators";
+import type {
+	osWorkspaceProjects as d1OsWorkspaceProjects,
+	osWorkspaceResources as d1OsWorkspaceResources,
+} from "../schema/os-workspaces";
+import type { osWorkspaceSkillDraftProposals as d1OsWorkspaceSkillDraftProposals } from "../schema/os-workspace-skill-drafts";
+import type { projects as d1Projects } from "../schema/projects";
+import type {
+	skillRuns as d1SkillRuns,
+	skillSchedules as d1SkillSchedules,
+} from "../schema/cognitive";
+import type { userConfigs as d1UserConfigs } from "../schema/user-configs";
+import type { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../schema/workspace-feed";
+import type { apiKeys as d1ApiKeys } from "../schema/api-keys";
+import type { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../schema/external-agent-identity";
+import type {
+	osShareLinkInvitees as d1OsShareLinkInvitees,
+	osShareLinks as d1OsShareLinks,
+} from "../schema/os-shares";
 import type { agentSessionRequests as d1AgentSessionRequests } from "../schema/agent-session-requests";
 import type {
 	capabilityLinks as d1CapabilityLinks,
@@ -8327,13 +8361,26 @@ export const osBlueprints = pgTable(
 		organizationId: text("organization_id").notNull(),
 		name: text("name").notNull(),
 		description: text("description"),
-		status: text("status").notNull().default("draft"),
-		visibility: text("visibility").notNull().default("org"),
-		archivedFrom: jsonb("archived_from"),
+		status: text("status")
+			.$type<NonNullable<(typeof d1OsBlueprints.$inferSelect)["status"]>>()
+			.notNull()
+			.default("draft"),
+		visibility: text("visibility")
+			.$type<NonNullable<(typeof d1OsBlueprints.$inferSelect)["visibility"]>>()
+			.notNull()
+			.default("org"),
+		archivedFrom:
+			jsonb("archived_from").$type<
+				NonNullable<(typeof d1OsBlueprints.$inferSelect)["archivedFrom"]>
+			>(),
 		currentRevisionId: text("current_revision_id"),
 		lineage: text("lineage"),
 		featuredAt: text("featured_at"),
-		createdByKind: text("created_by_kind").notNull(),
+		createdByKind: text("created_by_kind")
+			.$type<
+				NonNullable<(typeof d1OsBlueprints.$inferSelect)["createdByKind"]>
+			>()
+			.notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -8367,19 +8414,42 @@ export const osCollaborationProposals = pgTable(
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		workspaceId: text("workspace_id").notNull(),
-		documentType: text("document_type").notNull(),
+		documentType: text("document_type")
+			.$type<
+				NonNullable<
+					(typeof d1OsCollaborationProposals.$inferSelect)["documentType"]
+				>
+			>()
+			.notNull(),
 		documentId: text("document_id").notNull(),
 		baseRevisionId: text("base_revision_id").notNull(),
 		baseRevision: bigint("base_revision", { mode: "number" }).notNull(),
-		status: text("status").notNull().default("open"),
-		sourceKind: text("source_kind").notNull(),
+		status: text("status")
+			.$type<
+				NonNullable<(typeof d1OsCollaborationProposals.$inferSelect)["status"]>
+			>()
+			.notNull()
+			.default("open"),
+		sourceKind: text("source_kind")
+			.$type<
+				NonNullable<
+					(typeof d1OsCollaborationProposals.$inferSelect)["sourceKind"]
+				>
+			>()
+			.notNull(),
 		sourceId: text("source_id").notNull(),
 		sourceAttestationVersion: bigint("source_attestation_version", {
 			mode: "number",
 		}),
 		content: text("content").notNull(),
 		sequence: bigint("sequence", { mode: "number" }).notNull().default(0),
-		createdByKind: text("created_by_kind").notNull(),
+		createdByKind: text("created_by_kind")
+			.$type<
+				NonNullable<
+					(typeof d1OsCollaborationProposals.$inferSelect)["createdByKind"]
+				>
+			>()
+			.notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -8399,12 +8469,22 @@ export const osCollaborationProposals = pgTable(
 		decisionEvidenceRefs: text("decision_evidence_refs")
 			.notNull()
 			.default("[]"),
-		decidedByKind: text("decided_by_kind"),
+		decidedByKind:
+			text("decided_by_kind").$type<
+				NonNullable<
+					(typeof d1OsCollaborationProposals.$inferSelect)["decidedByKind"]
+				>
+			>(),
 		decidedById: text("decided_by_id"),
 		decidedAt: text("decided_at"),
 		mergeRationale: text("merge_rationale"),
 		mergeEvidenceRefs: text("merge_evidence_refs").notNull().default("[]"),
-		mergedByKind: text("merged_by_kind"),
+		mergedByKind:
+			text("merged_by_kind").$type<
+				NonNullable<
+					(typeof d1OsCollaborationProposals.$inferSelect)["mergedByKind"]
+				>
+			>(),
 		mergedById: text("merged_by_id"),
 		mergedAt: text("merged_at"),
 		resultRevisionId: text("result_revision_id"),
@@ -8904,7 +8984,11 @@ export const osShareLinkInvitees = pgTable(
 		email: text("email"),
 		userId: text("user_id"),
 		name: text("name"),
-		addedByKind: text("added_by_kind").notNull(),
+		addedByKind: text("added_by_kind")
+			.$type<
+				NonNullable<(typeof d1OsShareLinkInvitees.$inferSelect)["addedByKind"]>
+			>()
+			.notNull(),
 		addedById: text("added_by_id").notNull(),
 		addedAt: text("added_at")
 			.notNull()
@@ -8941,20 +9025,42 @@ export const osShareLinks = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		resourceType: text("resource_type").notNull(),
+		resourceType: text("resource_type")
+			.$type<
+				NonNullable<(typeof d1OsShareLinks.$inferSelect)["resourceType"]>
+			>()
+			.notNull(),
 		resourceId: text("resource_id").notNull(),
 		publicId: text("public_id"),
 		tokenHash: text("token_hash").notNull(),
-		access: text("access").notNull().default("anyone_with_link"),
-		role: text("role").notNull().default("viewer"),
-		revisionMode: text("revision_mode").notNull().default("living"),
+		access: text("access")
+			.$type<NonNullable<(typeof d1OsShareLinks.$inferSelect)["access"]>>()
+			.notNull()
+			.default("anyone_with_link"),
+		role: text("role")
+			.$type<NonNullable<(typeof d1OsShareLinks.$inferSelect)["role"]>>()
+			.notNull()
+			.default("viewer"),
+		revisionMode: text("revision_mode")
+			.$type<
+				NonNullable<(typeof d1OsShareLinks.$inferSelect)["revisionMode"]>
+			>()
+			.notNull()
+			.default("living"),
 		pinnedRevisionId: text("pinned_revision_id"),
 		pinnedSnapshot: text("pinned_snapshot"),
 		note: text("note"),
-		policyMaxRole: text("policy_max_role"),
+		policyMaxRole:
+			text("policy_max_role").$type<
+				NonNullable<(typeof d1OsShareLinks.$inferSelect)["policyMaxRole"]>
+			>(),
 		policyReason: text("policy_reason"),
 		policyRestrictedAt: text("policy_restricted_at"),
-		createdByKind: text("created_by_kind").notNull(),
+		createdByKind: text("created_by_kind")
+			.$type<
+				NonNullable<(typeof d1OsShareLinks.$inferSelect)["createdByKind"]>
+			>()
+			.notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -9130,17 +9236,39 @@ export const osWorkspaceResources = pgTable(
 		workspaceId: text("workspace_id").notNull(),
 		slot: text("slot"),
 		providerId: text("provider_id").notNull(),
-		connectionScope: text("connection_scope").notNull(),
+		connectionScope: text("connection_scope")
+			.$type<
+				NonNullable<
+					(typeof d1OsWorkspaceResources.$inferSelect)["connectionScope"]
+				>
+			>()
+			.notNull(),
 		personalOwnerUserId: text("personal_owner_user_id"),
 		connectionInstanceId: text("connection_instance_id"),
-		providerAccess: jsonb("provider_access"),
+		providerAccess:
+			jsonb("provider_access").$type<
+				NonNullable<
+					(typeof d1OsWorkspaceResources.$inferSelect)["providerAccess"]
+				>
+			>(),
 		requiredScopes: text("required_scopes").notNull().default("[]"),
 		resourceType: text("resource_type").notNull(),
 		providerResourceId: text("provider_resource_id").notNull(),
 		name: text("name").notNull(),
 		metadata: text("metadata").notNull().default("{}"),
-		status: text("status").notNull().default("active"),
-		createdByKind: text("created_by_kind").notNull(),
+		status: text("status")
+			.$type<
+				NonNullable<(typeof d1OsWorkspaceResources.$inferSelect)["status"]>
+			>()
+			.notNull()
+			.default("active"),
+		createdByKind: text("created_by_kind")
+			.$type<
+				NonNullable<
+					(typeof d1OsWorkspaceResources.$inferSelect)["createdByKind"]
+				>
+			>()
+			.notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -9230,12 +9358,29 @@ export const osWorkspaceSkillDraftProposals = pgTable(
 		skillId: text("skill_id").notNull(),
 		sourceRevision: bigint("source_revision", { mode: "number" }).notNull(),
 		baseContent: text("base_content").notNull(),
-		baseFiles: jsonb("base_files"),
+		baseFiles:
+			jsonb("base_files").$type<
+				NonNullable<
+					(typeof d1OsWorkspaceSkillDraftProposals.$inferSelect)["baseFiles"]
+				>
+			>(),
 		content: text("content").notNull(),
-		files: jsonb("files"),
+		files:
+			jsonb("files").$type<
+				NonNullable<
+					(typeof d1OsWorkspaceSkillDraftProposals.$inferSelect)["files"]
+				>
+			>(),
 		reason: text("reason").notNull(),
 		payloadDigest: text("payload_digest").notNull(),
-		status: text("status").notNull().default("pending"),
+		status: text("status")
+			.$type<
+				NonNullable<
+					(typeof d1OsWorkspaceSkillDraftProposals.$inferSelect)["status"]
+				>
+			>()
+			.notNull()
+			.default("pending"),
 		withdrawnAt: text("withdrawn_at"),
 		createdAt: text("created_at").notNull(),
 	},
@@ -17953,7 +18098,11 @@ export const osGadgetStateMutations = pgTable(
 		gadgetId: text("gadget_id").notNull(),
 		idempotencyKey: text("idempotency_key").notNull(),
 		digest: text("digest").notNull(),
-		status: text("status").notNull(),
+		status: text("status")
+			.$type<
+				NonNullable<(typeof d1OsGadgetStateMutations.$inferSelect)["status"]>
+			>()
+			.notNull(),
 		result: text("result"),
 		createdAt: text("created_at").notNull(),
 	},
@@ -17985,11 +18134,17 @@ export const osWorkspaceAccessEdges = pgTable(
 		organizationId: text("organization_id").notNull(),
 		workspaceId: text("workspace_id").notNull(),
 		targetUserId: text("target_user_id").notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind")
+			.$type<
+				NonNullable<(typeof d1OsWorkspaceAccessEdges.$inferSelect)["kind"]>
+			>()
+			.notNull(),
 		edgeKey: text("edge_key").notNull(),
 		sharerUserId: text("sharer_user_id"),
 		linkId: text("link_id"),
-		role: text("role"),
+		role: text("role").$type<
+			NonNullable<(typeof d1OsWorkspaceAccessEdges.$inferSelect)["role"]>
+		>(),
 		note: text("note"),
 		createdAt: text("created_at")
 			.notNull()
@@ -18021,7 +18176,14 @@ export const osWorkspaceCollaborators = pgTable(
 		organizationId: text("organization_id").notNull(),
 		workspaceId: text("workspace_id").notNull(),
 		userId: text("user_id").notNull(),
-		principalKind: text("principal_kind").notNull().default("user"),
+		principalKind: text("principal_kind")
+			.$type<
+				NonNullable<
+					(typeof d1OsWorkspaceCollaborators.$inferSelect)["principalKind"]
+				>
+			>()
+			.notNull()
+			.default("user"),
 		email: text("email"),
 		name: text("name"),
 		createdAt: text("created_at")
@@ -18060,7 +18222,9 @@ export const osWorkspaceEvents = pgTable(
 			.primaryKey(),
 		organizationId: text("organization_id"),
 		workspaceId: text("workspace_id").notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind")
+			.$type<NonNullable<(typeof d1OsWorkspaceEvents.$inferSelect)["kind"]>>()
+			.notNull(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -18110,7 +18274,11 @@ export const osWorkspaceShareLinks = pgTable(
 		organizationId: text("organization_id").notNull(),
 		workspaceId: text("workspace_id").notNull(),
 		creatorUserId: text("creator_user_id").notNull(),
-		role: text("role").notNull(),
+		role: text("role")
+			.$type<
+				NonNullable<(typeof d1OsWorkspaceShareLinks.$inferSelect)["role"]>
+			>()
+			.notNull(),
 		label: text("label"),
 		createdAt: text("created_at")
 			.notNull()

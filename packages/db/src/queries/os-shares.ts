@@ -1,18 +1,18 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, changedRows, coreStore } from "../core-store/dialect";
-import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
-import type { TenantStoreDb } from "./durable-sqlite/tenant-store";
+import { anyIds } from "../core-store/pg-sql";
+import { batchNonEmpty } from "../utils/batch";
 import type { DbQueryClient } from "../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 import {
-	type NewOsShareLinkRow,
-	type OsShareLinkRow,
-	type OsShareSessionRow,
-	osShareLinks as d1OsShareLinks,
-	osShareSessions as d1OsShareSessions,
-	osShareSkillReadGrants as d1OsShareSkillReadGrants,
-	type NewOsShareSkillReadGrantRow,
+	organizationMembers,
+	osShareLinks,
+	osShareSessions,
+	osShareSkillReadGrants,
+} from "../schema-pg/core";
+import type {
+	NewOsShareLinkRow,
+	OsShareLinkRow,
+	OsShareSessionRow,
+	NewOsShareSkillReadGrantRow,
 } from "../schema/os-shares";
 
 export interface OsShareLinkScopeParams {
@@ -31,8 +31,6 @@ function buildOsShareLinkLockStatements(
 	db: DbQueryClient,
 	params: { shareLinkId: string; organizationId?: string },
 ) {
-	if (coreStore(db) !== "postgres") return [];
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const scope = and(
 		eq(osShareLinks.id, params.shareLinkId),
 		params.organizationId === undefined
@@ -53,7 +51,6 @@ export async function getOsShareGrantApprover(
 	organizationId: string,
 	userId: string,
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const [row] = await db
 		.select()
 		.from(organizationMembers)
@@ -68,14 +65,13 @@ export async function getOsShareGrantApprover(
 }
 
 export async function getOsShareSkillReadGrant(
-	db: DbQueryClient | TenantStoreDb,
+	db: DbQueryClient,
 	params: OsShareLinkScopeParams & {
 		workspaceId?: string;
 		gadgetId: string;
 		slot: string;
 	},
 ) {
-	const osShareSkillReadGrants = coreTable(db, d1OsShareSkillReadGrants);
 	const [row] = await db
 		.select()
 		.from(osShareSkillReadGrants)
@@ -95,12 +91,11 @@ export async function getOsShareSkillReadGrant(
 	return row;
 }
 
-export function buildSetOsShareSkillReadGrantStatements(
-	db: DbQueryClient | TenantStoreDb,
+/** Check each grant against the link and keep one per revision and slot, the last given. */
+export function uniqueOsShareSkillReadGrants(
 	scope: OsShareLinkScopeParams & { workspaceId?: string },
 	grants: readonly NewOsShareSkillReadGrantRow[],
-) {
-	const osShareSkillReadGrants = coreTable(db, d1OsShareSkillReadGrants);
+): NewOsShareSkillReadGrantRow[] {
 	if (
 		grants.some(
 			(grant) =>
@@ -129,41 +124,7 @@ export function buildSetOsShareSkillReadGrantStatements(
 				: grant,
 		);
 	}
-	const size = coreStore(db) === "postgres" ? Math.max(unique.size, 1) : 6;
-	return [
-		db
-			.update(osShareSkillReadGrants)
-			.set({ revokedAt: new Date().toISOString() })
-			.where(
-				and(
-					eq(osShareSkillReadGrants.organizationId, scope.organizationId),
-					eq(osShareSkillReadGrants.shareLinkId, scope.shareLinkId),
-					scope.workspaceId === undefined
-						? undefined
-						: eq(osShareSkillReadGrants.workspaceId, scope.workspaceId),
-				),
-			),
-		...chunkForBoundParams([...unique.values()], size).map((rows) =>
-			db
-				.insert(osShareSkillReadGrants)
-				.values(rows)
-				.onConflictDoUpdate({
-					target: [
-						osShareSkillReadGrants.organizationId,
-						osShareSkillReadGrants.shareLinkId,
-						osShareSkillReadGrants.revisionId,
-						osShareSkillReadGrants.slot,
-					],
-					set: {
-						resourceId: sql`excluded.resource_id`,
-						providerResourceId: sql`excluded.provider_resource_id`,
-						approvedByUserId: sql`excluded.approved_by_user_id`,
-						approvedAt: sql`excluded.approved_at`,
-						revokedAt: null,
-					},
-				}),
-		),
-	] as const;
+	return [...unique.values()];
 }
 
 export async function setOsShareSkillReadGrants(
@@ -171,14 +132,50 @@ export async function setOsShareSkillReadGrants(
 	scope: OsShareLinkScopeParams & { workspaceId?: string },
 	grants: readonly NewOsShareSkillReadGrantRow[],
 ) {
-	await db.batch(buildSetOsShareSkillReadGrantStatements(db, scope, grants));
+	const unique = uniqueOsShareSkillReadGrants(scope, grants);
+	const revoke = db
+		.update(osShareSkillReadGrants)
+		.set({ revokedAt: new Date().toISOString() })
+		.where(
+			and(
+				eq(osShareSkillReadGrants.organizationId, scope.organizationId),
+				eq(osShareSkillReadGrants.shareLinkId, scope.shareLinkId),
+				scope.workspaceId === undefined
+					? undefined
+					: eq(osShareSkillReadGrants.workspaceId, scope.workspaceId),
+			),
+		);
+	if (!unique.length) {
+		await revoke;
+		return;
+	}
+	await db.batch([
+		revoke,
+		db
+			.insert(osShareSkillReadGrants)
+			.values(unique)
+			.onConflictDoUpdate({
+				target: [
+					osShareSkillReadGrants.organizationId,
+					osShareSkillReadGrants.shareLinkId,
+					osShareSkillReadGrants.revisionId,
+					osShareSkillReadGrants.slot,
+				],
+				set: {
+					resourceId: sql`excluded.resource_id`,
+					providerResourceId: sql`excluded.provider_resource_id`,
+					approvedByUserId: sql`excluded.approved_by_user_id`,
+					approvedAt: sql`excluded.approved_at`,
+					revokedAt: null,
+				},
+			}),
+	]);
 }
 
 export async function createOsShareLink(
 	db: DbQueryClient,
 	link: NewOsShareLinkRow,
 ): Promise<OsShareLinkRow> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const [row] = await db.insert(osShareLinks).values(link).returning();
 	if (!row) {
 		throw new Error("OS share link insert returned no row");
@@ -191,7 +188,6 @@ export async function listOsShareLinks(
 	db: DbQueryClient,
 	params: OsShareResourceScopeParams,
 ): Promise<OsShareLinkRow[]> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	return db
 		.select()
 		.from(osShareLinks)
@@ -214,7 +210,6 @@ export async function listOsShareResourceIdsWithActiveLinks(
 		resourceIds: string[];
 	},
 ): Promise<Set<string>> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	if (!params.resourceIds.length) return new Set();
 	const rows = await db
 		.selectDistinct({ resourceId: osShareLinks.resourceId })
@@ -223,7 +218,7 @@ export async function listOsShareResourceIdsWithActiveLinks(
 			and(
 				eq(osShareLinks.organizationId, params.organizationId),
 				eq(osShareLinks.resourceType, params.resourceType),
-				anyIds(db, osShareLinks.resourceId, params.resourceIds),
+				anyIds(osShareLinks.resourceId, params.resourceIds),
 				isNull(osShareLinks.revokedAt),
 			),
 		);
@@ -239,8 +234,6 @@ export async function revokeOsShareLink(
 	db: DbQueryClient,
 	params: OsShareLinkScopeParams,
 ): Promise<OsShareLinkRow | undefined> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osShareSessions = coreTable(db, d1OsShareSessions);
 	const now = new Date().toISOString();
 	const updateLink = db
 		.update(osShareLinks)
@@ -279,8 +272,7 @@ export async function revokeOsShareLink(
 
 const SHARE_ROLE_RANK = { viewer: 0, use: 1, edit: 2, build: 3 } as const;
 
-function effectiveShareRoleRankSql(db: DbQueryClient) {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
+function effectiveShareRoleRankSql() {
 	return sql<number>`case
 		when ${osShareLinks.policyMaxRole} = 'viewer' then 0
 		when ${osShareLinks.policyMaxRole} = 'use' then 1
@@ -296,7 +288,7 @@ function effectiveShareRoleRankSql(db: DbQueryClient) {
 /**
  * Apply a stay-or-tighten policy ceiling and revoke sessions only when the
  * effective role becomes narrower. Both statements carry the same monotonic
- * predicate and run in one D1 batch, so concurrent writers cannot clear or
+ * predicate and run in one batch, so concurrent writers cannot clear or
  * widen a ceiling and redemption cannot retain a pre-tightening session.
  */
 export async function restrictOsShareLink(
@@ -307,14 +299,12 @@ export async function restrictOsShareLink(
 		now?: string;
 	},
 ): Promise<{ share: OsShareLinkRow; revokedSessionCount: number } | undefined> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osShareSessions = coreTable(db, d1OsShareSessions);
 	const requestedRank = SHARE_ROLE_RANK[params.maxRole];
 	const now = params.now ?? new Date().toISOString();
 	const canStayOrTighten = and(
 		eq(osShareLinks.organizationId, params.organizationId),
 		eq(osShareLinks.id, params.shareLinkId),
-		sql`${requestedRank} <= ${effectiveShareRoleRankSql(db)}`,
+		sql`${requestedRank} <= ${effectiveShareRoleRankSql()}`,
 	);
 	const revokeSessions = db
 		.update(osShareSessions)
@@ -327,7 +317,7 @@ export async function restrictOsShareLink(
 				sql`exists (
 					select 1 from ${osShareLinks}
 					where ${canStayOrTighten}
-						and ${requestedRank} < ${effectiveShareRoleRankSql(db)}
+						and ${requestedRank} < ${effectiveShareRoleRankSql()}
 				)`,
 			),
 		)
@@ -373,8 +363,6 @@ export async function updateOsShareLinkSettings(
 		now?: string;
 	},
 ): Promise<{ share: OsShareLinkRow; revokedSessionCount: number } | undefined> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osShareSessions = coreTable(db, d1OsShareSessions);
 	const now = params.now ?? new Date().toISOString();
 	const activeLink = and(
 		eq(osShareLinks.organizationId, params.organizationId),
@@ -428,7 +416,6 @@ export async function getOsShareLinkByTokenHash(
 	db: DbQueryClient,
 	tokenHash: string,
 ): Promise<OsShareLinkRow | undefined> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const [row] = await db
 		.select()
 		.from(osShareLinks)
@@ -446,7 +433,6 @@ export async function getOsShareLinkByPublicId(
 	db: DbQueryClient,
 	publicId: string,
 ): Promise<OsShareLinkRow | undefined> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const [row] = await db
 		.select()
 		.from(osShareLinks)
@@ -460,7 +446,6 @@ export async function getOsShareLinkById(
 	db: DbQueryClient,
 	shareLinkId: string,
 ): Promise<OsShareLinkRow | undefined> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const [row] = await db
 		.select()
 		.from(osShareLinks)
@@ -473,7 +458,6 @@ export async function getScopedOsShareLink(
 	db: DbQueryClient,
 	params: OsShareLinkScopeParams,
 ): Promise<OsShareLinkRow | undefined> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const [row] = await db
 		.select()
 		.from(osShareLinks)
@@ -491,7 +475,6 @@ export async function deleteOsShareLink(
 	db: DbQueryClient,
 	params: OsShareLinkScopeParams,
 ): Promise<boolean> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const result = await db
 		.delete(osShareLinks)
 		.where(
@@ -501,13 +484,13 @@ export async function deleteOsShareLink(
 			),
 		)
 		.returning({ id: osShareLinks.id });
-	return changedRows(result) > 0;
+	return result.length > 0;
 }
 
 /**
  * Mint a hash-only viewer session only while its link is live.
  * The INSERT..SELECT predicate makes link validation and session creation one
- * D1 statement, so revocation cannot interleave between them.
+ * statement, so revocation cannot interleave between them.
  */
 export async function createOsShareSession(
 	db: DbQueryClient,
@@ -523,8 +506,6 @@ export async function createOsShareSession(
 		now: string;
 	},
 ): Promise<OsShareSessionRow | undefined> {
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osShareSessions = coreTable(db, d1OsShareSessions);
 	const insertSession = db
 		.insert(osShareSessions)
 		.select(
@@ -550,7 +531,7 @@ export async function createOsShareSession(
 						isNull(osShareLinks.revokedAt),
 						isNull(osShareLinks.disabledAt),
 						sql`(${osShareLinks.expiresAt} is null or ${osShareLinks.expiresAt} > ${params.now})`,
-						sql`${SHARE_ROLE_RANK[params.expectedEffectiveRole]} = ${effectiveShareRoleRankSql(db)}`,
+						sql`${SHARE_ROLE_RANK[params.expectedEffectiveRole]} = ${effectiveShareRoleRankSql()}`,
 					),
 				),
 		)

@@ -1,21 +1,22 @@
 import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, changedRows } from "../core-store/dialect";
+import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { apiKeys as d1ApiKeys } from "../schema/api-keys";
-import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../schema/external-agent-identity";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
-import { osWorkspaceCollaborators as d1OsWorkspaceCollaborators } from "../schema/os-collaborators";
-import { tedis as d1Tedis } from "../schema/tedis";
 import {
-	type NewOsShareLinkInviteeRow,
-	type OsShareLinkInviteeRow,
-	type OsShareLinkRow,
-	type OsShareSessionRow,
-	osShareLinkInvitees as d1OsShareLinkInvitees,
-	osShareLinks as d1OsShareLinks,
-	osShareSessions as d1OsShareSessions,
-	type osShareEmailCodes as d1OsShareEmailCodes,
+	apiKeys,
+	externalAgentPrincipals,
+	organizationMembers,
+	osShareLinkInvitees,
+	osShareLinks,
+	osShareSessions,
+	osWorkspaceCollaborators,
+	tedis,
+} from "../schema-pg/core";
+import type {
+	NewOsShareLinkInviteeRow,
+	OsShareLinkInviteeRow,
+	OsShareLinkRow,
+	OsShareSessionRow,
+	osShareEmailCodes as d1OsShareEmailCodes,
 } from "../schema/os-shares";
 import {
 	consumeOsShareEmailCode as consumeEmailCode,
@@ -29,7 +30,6 @@ export async function touchOsShareSession(
 	sessionTokenHash: string,
 	now: string,
 ): Promise<OsShareSessionRow | undefined> {
-	const osShareSessions = coreTable(db, d1OsShareSessions);
 	const [row] = await db
 		.update(osShareSessions)
 		.set({ lastSeenAt: now })
@@ -53,7 +53,6 @@ export async function getLiveOsShareSession(
 	sessionId: string,
 	now: string,
 ): Promise<OsShareSessionRow | undefined> {
-	const osShareSessions = coreTable(db, d1OsShareSessions);
 	const [row] = await db
 		.select()
 		.from(osShareSessions)
@@ -73,7 +72,6 @@ export async function listOsShareLinkInvitees(
 	db: DbQueryClient,
 	params: OsShareLinkScopeParams,
 ): Promise<OsShareLinkInviteeRow[]> {
-	const osShareLinkInvitees = coreTable(db, d1OsShareLinkInvitees);
 	return db
 		.select()
 		.from(osShareLinkInvitees)
@@ -89,13 +87,12 @@ export async function listOsShareLinkInvitees(
 /**
  * Add a person to a link's invite list. A repeat for the same email keeps the
  * existing row (and its earlier `added_at`); the insert and the read-back run
- * in one D1 batch.
+ * in one batch.
  */
 export async function addOsShareLinkInvitee(
 	db: DbQueryClient,
 	invitee: NewOsShareLinkInviteeRow & { email: string },
 ): Promise<OsShareLinkInviteeRow> {
-	const osShareLinkInvitees = coreTable(db, d1OsShareLinkInvitees);
 	const [, rows] = await db.batch([
 		db.insert(osShareLinkInvitees).values(invitee).onConflictDoNothing(),
 		db
@@ -118,7 +115,6 @@ export async function removeOsShareLinkInvitee(
 	db: DbQueryClient,
 	params: OsShareLinkScopeParams & { inviteeId: string },
 ): Promise<boolean> {
-	const osShareLinkInvitees = coreTable(db, d1OsShareLinkInvitees);
 	const result = await db
 		.delete(osShareLinkInvitees)
 		.where(
@@ -129,7 +125,7 @@ export async function removeOsShareLinkInvitee(
 			),
 		)
 		.returning({ id: osShareLinkInvitees.id });
-	return changedRows(result) > 0;
+	return result.length > 0;
 }
 
 /**
@@ -145,8 +141,6 @@ export async function isOsShareLinkInvitee(
 		email: string | null;
 	},
 ): Promise<boolean> {
-	const osShareLinkInvitees = coreTable(db, d1OsShareLinkInvitees);
-	const osWorkspaceCollaborators = coreTable(db, d1OsWorkspaceCollaborators);
 	const email = params.email?.trim().toLowerCase() || null;
 	const invitee = db
 		.select({ inviteeId: osShareLinkInvitees.id })
@@ -192,10 +186,6 @@ export async function getOsShareCreatorName(
 	>,
 	options: { personOnly?: boolean } = {},
 ): Promise<string | null> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const tedis = coreTable(db, d1Tedis);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const apiKeys = coreTable(db, d1ApiKeys);
 	if (options.personOnly && link.createdByKind !== "user") return null;
 	const scope = { organizationId: link.organizationId, id: link.createdById };
 	if (link.createdByKind === "user") {
@@ -262,7 +252,6 @@ export async function countActiveOsShareSessions(
 	shareLinkId: string,
 	now: string,
 ): Promise<number> {
-	const osShareSessions = coreTable(db, d1OsShareSessions);
 	const [row] = await db
 		.select({ value: count() })
 		.from(osShareSessions)
@@ -298,7 +287,6 @@ export async function isOsShareEmailInvited(
 	linkId: string,
 	email: string,
 ): Promise<boolean> {
-	const osShareLinkInvitees = coreTable(db, d1OsShareLinkInvitees);
 	const rows = await db
 		.select({ id: osShareLinkInvitees.id })
 		.from(osShareLinkInvitees)
@@ -317,8 +305,6 @@ export async function listOsShareEmailOpens(
 	db: DbQueryClient,
 	params: OsShareLinkScopeParams,
 ) {
-	const osShareSessions = coreTable(db, d1OsShareSessions);
-	const osShareLinks = coreTable(db, d1OsShareLinks);
 	return db
 		.select({
 			email: osShareSessions.verifiedEmail,
@@ -347,9 +333,6 @@ export async function listOsShareSessionPeople(
 	db: DbQueryClient,
 	params: { organizationId: string; sessionIds: readonly string[] },
 ): Promise<Map<string, { email: string; name: string | null }>> {
-	const osShareSessions = coreTable(db, d1OsShareSessions);
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const people = new Map<string, { email: string; name: string | null }>();
 	if (params.sessionIds.length) {
 		const rows = await db
@@ -371,7 +354,7 @@ export async function listOsShareSessionPeople(
 			.where(
 				and(
 					eq(osShareLinks.organizationId, params.organizationId),
-					anyIds(db, osShareSessions.id, [...new Set(params.sessionIds)]),
+					anyIds(osShareSessions.id, [...new Set(params.sessionIds)]),
 				),
 			);
 		for (const row of rows) {

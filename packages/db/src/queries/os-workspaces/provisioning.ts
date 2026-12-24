@@ -1,20 +1,20 @@
 import { and, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { projects } from "../../schema/projects";
-import { workItems, workItemRelations } from "../../schema/work-items";
-import { workCaseItems, workCases } from "../../schema/work-cases";
-import { skillSchedules } from "../../schema/cognitive";
+import type {
+	osOutputs,
+	osOutputRevisions,
+} from "../../tenant-store/outputs-schema";
 import {
 	osWorkspaceProjects,
 	osWorkspaceResources,
-} from "../../schema/os-workspaces";
-import {
-	type osOutputs,
-	type osOutputRevisions,
-} from "../../tenant-store/outputs-schema";
+	projects,
+	skillSchedules,
+	workCaseItems,
+	workCases,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
 
 export interface BlueprintProvisioningRows {
 	projects: (typeof projects.$inferInsert)[];
@@ -28,38 +28,6 @@ export interface BlueprintProvisioningRows {
 	schedules: (typeof skillSchedules.$inferInsert)[];
 }
 
-type ProvisioningStatement = BatchItem<"sqlite"> & {
-	toSQL(): { params: unknown[] };
-};
-
-/** Group by the actual bound values: wide Work rows need smaller D1 chunks. */
-function provisioningInserts<T>(
-	db: DbQueryClient,
-	rows: T[],
-	insert: (rows: T[]) => ProvisioningStatement,
-): ProvisioningStatement[] {
-	if (!rows.length) return [];
-	if (coreStore(db) === "postgres") return [insert(rows)];
-	const statements: ProvisioningStatement[] = [];
-	let group: T[] = [];
-	let pending: ProvisioningStatement | undefined;
-	for (const row of rows) {
-		const next = insert([...group, row]);
-		if (next.toSQL().params.length > 100 && pending) {
-			statements.push(pending);
-			group = [row];
-			pending = insert(group);
-		} else {
-			group.push(row);
-			pending = next;
-		}
-		if (pending.toSQL().params.length > 100)
-			throw new Error("A blueprint provisioning row exceeds the D1 bind limit");
-	}
-	if (pending) statements.push(pending);
-	return statements;
-}
-
 /** Every table's set inserts are constructed before submitting the owning batch. */
 export function buildBlueprintProvisioningStatements(
 	db: DbQueryClient,
@@ -69,35 +37,24 @@ export function buildBlueprintProvisioningStatements(
 		throw new Error(
 			"Blueprint document writes require the workspace object service",
 		);
-	const projectsTable = coreTable(db, projects);
-	const projectLinks = coreTable(db, osWorkspaceProjects);
-	const cases = coreTable(db, workCases);
-	const items = coreTable(db, workItems);
-	const relations = coreTable(db, workItemRelations);
-	const caseItems = coreTable(db, workCaseItems);
-	const schedules = coreTable(db, skillSchedules);
 	return [
-		...provisioningInserts(db, rows.projects, (values) =>
-			db.insert(projectsTable).values(values),
-		),
-		...provisioningInserts(db, rows.projectLinks, (values) =>
-			db.insert(projectLinks).values(values),
-		),
-		...provisioningInserts(db, rows.epics, (values) =>
-			db.insert(cases).values(values),
-		),
-		...provisioningInserts(db, rows.items, (values) =>
-			db.insert(items).values(values),
-		),
-		...provisioningInserts(db, rows.relations, (values) =>
-			db.insert(relations).values(values),
-		),
-		...provisioningInserts(db, rows.epicItems, (values) =>
-			db.insert(caseItems).values(values),
-		),
-		...provisioningInserts(db, rows.schedules, (values) =>
-			db.insert(schedules).values(values),
-		),
+		...(rows.projects.length
+			? [db.insert(projects).values(rows.projects)]
+			: []),
+		...(rows.projectLinks.length
+			? [db.insert(osWorkspaceProjects).values(rows.projectLinks)]
+			: []),
+		...(rows.epics.length ? [db.insert(workCases).values(rows.epics)] : []),
+		...(rows.items.length ? [db.insert(workItems).values(rows.items)] : []),
+		...(rows.relations.length
+			? [db.insert(workItemRelations).values(rows.relations)]
+			: []),
+		...(rows.epicItems.length
+			? [db.insert(workCaseItems).values(rows.epicItems)]
+			: []),
+		...(rows.schedules.length
+			? [db.insert(skillSchedules).values(rows.schedules)]
+			: []),
 	];
 }
 
@@ -106,15 +63,14 @@ export async function getBlueprintApplyReceipt(
 	organizationId: string,
 	workspaceId: string,
 ) {
-	const osWorkspaceResourcesTable = coreTable(db, osWorkspaceResources);
 	const [row] = await db
-		.select({ metadata: osWorkspaceResourcesTable.metadata })
-		.from(osWorkspaceResourcesTable)
+		.select({ metadata: osWorkspaceResources.metadata })
+		.from(osWorkspaceResources)
 		.where(
 			and(
-				eq(osWorkspaceResourcesTable.organizationId, organizationId),
-				eq(osWorkspaceResourcesTable.workspaceId, workspaceId),
-				eq(osWorkspaceResourcesTable.slot, "blueprint-apply-receipt"),
+				eq(osWorkspaceResources.organizationId, organizationId),
+				eq(osWorkspaceResources.workspaceId, workspaceId),
+				eq(osWorkspaceResources.slot, "blueprint-apply-receipt"),
 			),
 		)
 		.limit(1);

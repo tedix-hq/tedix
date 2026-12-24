@@ -1,29 +1,38 @@
 import { and, eq, gt, isNotNull, lte, or } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { skillRuns } from "../../schema/cognitive";
 import {
 	osConnectionDeliveries,
 	osConnectionSubscriptions,
-} from "../../schema/os-gadgets";
+	skillRuns,
+} from "../../schema-pg/core";
 
 export type ConnectionSubscription =
 	typeof osConnectionSubscriptions.$inferSelect;
 export type ConnectionDelivery = typeof osConnectionDeliveries.$inferSelect;
 
 export async function getConnectionSubscription(db: DbQueryClient, id: string) {
-	const table = coreTable(db, osConnectionSubscriptions);
-	const [row] = await db.select().from(table).where(eq(table.id, id)).limit(1);
+	const [row] = await db
+		.select()
+		.from(osConnectionSubscriptions)
+		.where(eq(osConnectionSubscriptions.id, id))
+		.limit(1);
 	return row;
 }
 
 export function listConnectionPolls(db: DbQueryClient) {
-	const table = coreTable(db, osConnectionSubscriptions);
 	return db
 		.select()
-		.from(table)
-		.where(and(eq(table.enabled, true), isNotNull(table.pollSkillId)))
-		.orderBy(table.pollCheckedAt, table.id)
+		.from(osConnectionSubscriptions)
+		.where(
+			and(
+				eq(osConnectionSubscriptions.enabled, true),
+				isNotNull(osConnectionSubscriptions.pollSkillId),
+			),
+		)
+		.orderBy(
+			osConnectionSubscriptions.pollCheckedAt,
+			osConnectionSubscriptions.id,
+		)
 		.limit(50);
 }
 
@@ -32,30 +41,29 @@ export function listConnectionPollResults(
 	subscription: ConnectionSubscription,
 	environment: "production" | "staging" | "development",
 ) {
-	const table = coreTable(db, skillRuns);
 	return db
 		.select({
-			id: table.id,
-			completedAt: table.completedAt,
-			result: table.result,
+			id: skillRuns.id,
+			completedAt: skillRuns.completedAt,
+			result: skillRuns.result,
 		})
-		.from(table)
+		.from(skillRuns)
 		.where(
 			and(
-				eq(table.organizationId, subscription.organizationId),
-				eq(table.skillId, subscription.pollSkillId!),
-				eq(table.runtimeEnvironment, environment),
-				eq(table.status, "completed"),
+				eq(skillRuns.organizationId, subscription.organizationId),
+				eq(skillRuns.skillId, subscription.pollSkillId!),
+				eq(skillRuns.runtimeEnvironment, environment),
+				eq(skillRuns.status, "completed"),
 				or(
-					gt(table.completedAt, subscription.pollCursorAt),
+					gt(skillRuns.completedAt, subscription.pollCursorAt),
 					and(
-						eq(table.completedAt, subscription.pollCursorAt),
-						gt(table.id, subscription.pollCursorId),
+						eq(skillRuns.completedAt, subscription.pollCursorAt),
+						gt(skillRuns.id, subscription.pollCursorId),
 					),
 				),
 			),
 		)
-		.orderBy(table.completedAt, table.id)
+		.orderBy(skillRuns.completedAt, skillRuns.id)
 		.limit(10);
 }
 
@@ -65,9 +73,8 @@ export function advanceConnectionPoll(
 	checkedAt: string,
 	cursor: { completedAt: string; id: string },
 ) {
-	const table = coreTable(db, osConnectionSubscriptions);
 	return db
-		.update(table)
+		.update(osConnectionSubscriptions)
 		.set({
 			pollCheckedAt: checkedAt,
 			pollCursorAt: cursor.completedAt,
@@ -75,10 +82,10 @@ export function advanceConnectionPoll(
 		})
 		.where(
 			and(
-				eq(table.id, subscription.id),
-				eq(table.pollCheckedAt, subscription.pollCheckedAt),
-				eq(table.pollCursorAt, subscription.pollCursorAt),
-				eq(table.pollCursorId, subscription.pollCursorId),
+				eq(osConnectionSubscriptions.id, subscription.id),
+				eq(osConnectionSubscriptions.pollCheckedAt, subscription.pollCheckedAt),
+				eq(osConnectionSubscriptions.pollCursorAt, subscription.pollCursorAt),
+				eq(osConnectionSubscriptions.pollCursorId, subscription.pollCursorId),
 			),
 		);
 }
@@ -87,19 +94,15 @@ export function enqueueConnectionDeliveries(
 	db: DbQueryClient,
 	rows: (typeof osConnectionDeliveries.$inferInsert)[],
 ) {
-	return db
-		.insert(coreTable(db, osConnectionDeliveries))
-		.values(rows)
-		.onConflictDoNothing();
+	return db.insert(osConnectionDeliveries).values(rows).onConflictDoNothing();
 }
 
 export function listDueConnectionDeliveries(db: DbQueryClient, now: string) {
-	const table = coreTable(db, osConnectionDeliveries);
 	return db
 		.select()
-		.from(table)
-		.where(lte(table.nextAttemptAt, now))
-		.orderBy(table.nextAttemptAt, table.id)
+		.from(osConnectionDeliveries)
+		.where(lte(osConnectionDeliveries.nextAttemptAt, now))
+		.orderBy(osConnectionDeliveries.nextAttemptAt, osConnectionDeliveries.id)
 		.limit(25);
 }
 
@@ -109,9 +112,8 @@ export async function updateConnectionDelivery(
 	next: Pick<ConnectionDelivery, "attempts" | "nextAttemptAt">,
 ) {
 	if (expected.nextAttemptAt === null) return;
-	const table = coreTable(db, osConnectionDeliveries);
 	const [row] = await db
-		.update(table)
+		.update(osConnectionDeliveries)
 		.set({
 			...next,
 			// Keep the event ID tombstone for dedupe while discarding its payload.
@@ -119,9 +121,9 @@ export async function updateConnectionDelivery(
 		})
 		.where(
 			and(
-				eq(table.id, expected.id),
-				eq(table.attempts, expected.attempts),
-				eq(table.nextAttemptAt, expected.nextAttemptAt),
+				eq(osConnectionDeliveries.id, expected.id),
+				eq(osConnectionDeliveries.attempts, expected.attempts),
+				eq(osConnectionDeliveries.nextAttemptAt, expected.nextAttemptAt),
 			),
 		)
 		.returning();

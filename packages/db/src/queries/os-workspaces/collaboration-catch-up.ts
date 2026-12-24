@@ -5,12 +5,8 @@ import {
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	type OsCollaborationProposalRow,
-	osCollaborationProposals as d1OsCollaborationProposals,
-} from "../../schema/os-collaboration-proposals";
-import { osGadgets as d1OsGadgets } from "../../schema/os-gadgets";
+import { osCollaborationProposals, osGadgets } from "../../schema-pg/core";
+import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import {
 	rebaseStaleAppProposal,
@@ -34,38 +30,36 @@ export async function catchUpOsAppDrafts(
 	scope: { organizationId: string; workspaceId: string; gadgetId: string },
 	hooks: AppDraftCatchUpHooks = {},
 ): Promise<void> {
-	const gadgets = coreTable(db, d1OsGadgets);
-	const proposals = coreTable(db, d1OsCollaborationProposals);
 	const gadgetScope = and(
-		eq(gadgets.id, scope.gadgetId),
-		eq(gadgets.organizationId, scope.organizationId),
-		eq(gadgets.workspaceId, scope.workspaceId),
-		eq(gadgets.status, "active"),
+		eq(osGadgets.id, scope.gadgetId),
+		eq(osGadgets.organizationId, scope.organizationId),
+		eq(osGadgets.workspaceId, scope.workspaceId),
+		eq(osGadgets.status, "active"),
 	);
 	for (;;) {
 		const [gadget] = await db
-			.select({ currentRevisionId: gadgets.currentRevisionId })
-			.from(gadgets)
+			.select({ currentRevisionId: osGadgets.currentRevisionId })
+			.from(osGadgets)
 			.where(gadgetScope);
 		const currentId = gadget?.currentRevisionId;
 		if (!currentId) break;
 		const waiting = await db
 			.select()
-			.from(proposals)
+			.from(osCollaborationProposals)
 			.where(
 				and(
-					eq(proposals.organizationId, scope.organizationId),
-					eq(proposals.workspaceId, scope.workspaceId),
-					eq(proposals.documentType, "gadget"),
-					eq(proposals.documentId, scope.gadgetId),
-					inArray(proposals.status, ["accepted", "open"]),
-					ne(proposals.baseRevisionId, currentId),
+					eq(osCollaborationProposals.organizationId, scope.organizationId),
+					eq(osCollaborationProposals.workspaceId, scope.workspaceId),
+					eq(osCollaborationProposals.documentType, "gadget"),
+					eq(osCollaborationProposals.documentId, scope.gadgetId),
+					inArray(osCollaborationProposals.status, ["accepted", "open"]),
+					ne(osCollaborationProposals.baseRevisionId, currentId),
 				),
 			)
 			.orderBy(
-				asc(proposals.status),
-				asc(proposals.decidedAt),
-				asc(proposals.id),
+				asc(osCollaborationProposals.status),
+				asc(osCollaborationProposals.decidedAt),
+				asc(osCollaborationProposals.id),
 			);
 		let refresh = false;
 		for (const proposal of waiting) {
@@ -120,7 +114,7 @@ export async function catchUpOsAppDrafts(
 				update = rebased;
 			}
 			const [updated] = await db
-				.update(proposals)
+				.update(osCollaborationProposals)
 				.set({
 					...update,
 					sequence: proposal.sequence + 1,
@@ -128,17 +122,20 @@ export async function catchUpOsAppDrafts(
 				})
 				.where(
 					and(
-						eq(proposals.id, proposal.id),
-						eq(proposals.organizationId, scope.organizationId),
-						eq(proposals.sequence, proposal.sequence),
-						eq(proposals.status, proposal.status),
-						eq(proposals.baseRevisionId, proposal.baseRevisionId),
-						eq(proposals.content, proposal.content),
-						sql`exists (select 1 from ${gadgets} where ${gadgetScope}
-						and ${gadgets.currentRevisionId} = ${currentId})`,
+						eq(osCollaborationProposals.id, proposal.id),
+						eq(osCollaborationProposals.organizationId, scope.organizationId),
+						eq(osCollaborationProposals.sequence, proposal.sequence),
+						eq(osCollaborationProposals.status, proposal.status),
+						eq(
+							osCollaborationProposals.baseRevisionId,
+							proposal.baseRevisionId,
+						),
+						eq(osCollaborationProposals.content, proposal.content),
+						sql`exists (select 1 from ${osGadgets} where ${gadgetScope}
+						and ${osGadgets.currentRevisionId} = ${currentId})`,
 					),
 				)
-				.returning({ id: proposals.id });
+				.returning({ id: osCollaborationProposals.id });
 			if (!updated) {
 				refresh = true;
 				break;

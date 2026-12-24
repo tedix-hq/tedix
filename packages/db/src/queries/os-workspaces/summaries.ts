@@ -11,16 +11,15 @@
  */
 
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { kernelConversations as d1KernelConversations } from "../../schema/kernel-conversations";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import {
-	type OsWorkspaceSummaryRow,
-	osWorkspaceProjects as d1OsWorkspaceProjects,
-	osWorkspaceSummaries as d1OsWorkspaceSummaries,
-	osWorkspaces as d1OsWorkspaces,
-} from "../../schema/os-workspaces";
+	kernelConversations,
+	kernelRuntimeRuns,
+	osWorkspaceProjects,
+	osWorkspaceSummaries,
+	osWorkspaces,
+} from "../../schema-pg/core";
+import type { OsWorkspaceSummaryRow } from "../../schema/os-workspaces";
 import {
 	type OsWorkspaceRunStatusSummary,
 	type OsWorkspaceSummaryPayload,
@@ -42,8 +41,7 @@ export { parseOsWorkspaceSummaryPayload };
 
 /** Marks a usage rollup the workspace object reported from its own chat. */
 const OBJECT_USAGE_SOURCE = '"source":"workspace_object"';
-function objectOwnsUsage(db: DbQueryClient) {
-	const osWorkspaceSummaries = coreTable(db, d1OsWorkspaceSummaries);
+function objectOwnsUsage() {
 	return sql`${osWorkspaceSummaries.usage} LIKE ${`%${OBJECT_USAGE_SOURCE}%`}`;
 }
 
@@ -63,7 +61,6 @@ export async function applyOsWorkspaceSummary(
 		appliedAt: string;
 	},
 ): Promise<OsWorkspaceSummaryRow | undefined> {
-	const osWorkspaceSummaries = coreTable(db, d1OsWorkspaceSummaries);
 	const [row] = await db
 		.insert(osWorkspaceSummaries)
 		.values({
@@ -85,8 +82,8 @@ export async function applyOsWorkspaceSummary(
 				revision: params.revision,
 				// Chat counts a workspace object reported stay: the core's own
 				// count reads kernel rows, which that workspace's chat never writes.
-				usage: sql`CASE WHEN ${objectOwnsUsage(db)} THEN ${osWorkspaceSummaries.usage} ELSE excluded.usage END`,
-				runStatus: sql`CASE WHEN ${objectOwnsUsage(db)} THEN ${osWorkspaceSummaries.runStatus} ELSE excluded.run_status END`,
+				usage: sql`CASE WHEN ${objectOwnsUsage()} THEN ${osWorkspaceSummaries.usage} ELSE excluded.usage END`,
+				runStatus: sql`CASE WHEN ${objectOwnsUsage()} THEN ${osWorkspaceSummaries.runStatus} ELSE excluded.run_status END`,
 				workLinks: params.workLinks,
 				publishedAt: params.publishedAt,
 				appliedAt: params.appliedAt,
@@ -102,7 +99,6 @@ export async function getOsWorkspaceSummary(
 	db: DbQueryClient,
 	params: OsWorkspaceSummaryScopeParams,
 ): Promise<OsWorkspaceSummaryRow | undefined> {
-	const osWorkspaceSummaries = coreTable(db, d1OsWorkspaceSummaries);
 	const [row] = await db
 		.select()
 		.from(osWorkspaceSummaries)
@@ -121,7 +117,6 @@ export async function listOsWorkspaceSummaries(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<OsWorkspaceSummaryRow[]> {
-	const osWorkspaceSummaries = coreTable(db, d1OsWorkspaceSummaries);
 	return db
 		.select()
 		.from(osWorkspaceSummaries)
@@ -132,7 +127,6 @@ function listActiveOsWorkspaceWorkLinks(
 	db: DbQueryClient,
 	params: OsWorkspaceSummaryScopeParams,
 ): Promise<OsWorkspaceWorkLink[]> {
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
 	return db
 		.select({
 			id: osWorkspaceProjects.id,
@@ -171,8 +165,6 @@ export async function applyOsWorkspaceObjectUsage(
 		publishedAt: string;
 	},
 ): Promise<boolean> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const osWorkspaceSummaries = coreTable(db, d1OsWorkspaceSummaries);
 	const usage = `{${OBJECT_USAGE_SOURCE},${JSON.stringify(params.usage).slice(1)}`;
 	const reported = {
 		usage,
@@ -235,8 +227,6 @@ export async function computeOsWorkspaceSummary(
 	db: DbQueryClient,
 	params: OsWorkspaceSummaryScopeParams,
 ): Promise<OsWorkspaceSummaryPayload> {
-	const kernelConversations = coreTable(db, d1KernelConversations);
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const links = await listActiveOsWorkspaceWorkLinks(db, params);
 
 	const [latestRun] = await db

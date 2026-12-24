@@ -6,9 +6,11 @@ import { getAppByIdWithToolsForOrganization } from "@tedix/db/queries/app-record
 import { listAppsReferencingConnectionProvider } from "@tedix/db/queries/app-reference-maintenance";
 import { listConnectedAccounts } from "@tedix/db/queries/connection-instances";
 import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
-import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
+import {
+	getOsWorkspaceResource,
+	listWorkspaceResourceSummaries,
+} from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import { listOsWorkspaceProjects } from "@tedix/db/queries/os-workspaces/projects";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools/discovery";
 import type { ResourceSummary, WorkspaceSnapshot } from "./data-port";

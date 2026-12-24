@@ -1,13 +1,12 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { osWorkspaceEvents as d1OsWorkspaceEvents } from "../../schema/os-collaborators";
 import {
-	type OsGadgetExecutionRow,
-	osGadgetExecutions as d1OsGadgetExecutions,
-} from "../../schema/os-gadget-executions";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
+	osGadgetExecutions,
+	osWorkspaceEvents,
+	osWorkspaces,
+} from "../../schema-pg/core";
+import type { OsGadgetExecutionRow } from "../../schema/os-gadget-executions";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import type {
 	ClaimApprovedOsGadgetExecutionParams,
@@ -43,7 +42,6 @@ export async function claimApprovedOsGadgetExecution(
 	db: DbQueryClient,
 	params: ClaimApprovedOsGadgetExecutionParams,
 ): Promise<OsGadgetExecutionRow | undefined> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const [row] = await db
 		.update(osGadgetExecutions)
 		.set({
@@ -74,7 +72,6 @@ export async function recordOsGadgetDispatch(
 	db: DbQueryClient,
 	params: RecordOsGadgetDispatchParams,
 ): Promise<OsGadgetExecutionRow | undefined> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const terminal =
 		params.status === "completed" ||
 		params.status === "failed" ||
@@ -106,7 +103,6 @@ export async function settleAwaitingApprovalOsGadgetExecution(
 	db: DbQueryClient,
 	params: SettleAwaitingApprovalOsGadgetExecutionParams,
 ): Promise<OsGadgetExecutionRow | undefined> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const [row] = await db
 		.update(osGadgetExecutions)
 		.set({
@@ -132,7 +128,6 @@ export async function failClaimedOsGadgetExecution(
 	db: DbQueryClient,
 	params: FailClaimedOsGadgetExecutionParams,
 ): Promise<OsGadgetExecutionRow | undefined> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const [row] = await db
 		.update(osGadgetExecutions)
 		.set({
@@ -166,9 +161,6 @@ export async function settleOsGadgetExecutionFromRun(
 	db: DbQueryClient,
 	params: SettleOsGadgetExecutionFromRunParams,
 ): Promise<OsGadgetExecutionRow[]> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
-	const osWorkspaceEvents = coreTable(db, d1OsWorkspaceEvents);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const terminal =
 		params.status === "completed" ||
 		params.status === "failed" ||
@@ -212,7 +204,7 @@ export async function settleOsGadgetExecutionFromRun(
 					.where(
 						and(
 							eq(osWorkspaces.organizationId, params.organizationId),
-							anyIds(db, osWorkspaces.id, [
+							anyIds(osWorkspaces.id, [
 								...new Set(rows.map((row) => row.workspaceId)),
 							]),
 						),

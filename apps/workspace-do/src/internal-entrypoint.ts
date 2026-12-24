@@ -16,7 +16,7 @@ import type {
 	SkillCollaborationOperation,
 	SkillCollaborationQuery,
 	SkillCollaborationResult,
-} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+} from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import type {
 	DocumentTransfer,
 	DocumentTransferPackage,

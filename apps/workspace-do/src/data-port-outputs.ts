@@ -20,7 +20,7 @@ import {
 	sheetBlockManifest,
 	type SheetBlockManifest,
 } from "@tedix/workspace-feed/sheet-block-manifest";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResource } from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import type {
 	OsOutputRevisionRow,
 	OsOutputRow,

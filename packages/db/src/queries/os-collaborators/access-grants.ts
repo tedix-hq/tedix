@@ -1,18 +1,16 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	osWorkspaceAccessEdges as d1OsWorkspaceAccessEdges,
-	osWorkspaceCollaborators as d1OsWorkspaceCollaborators,
-} from "../../schema/os-collaborators";
 import { chunkForBoundParams } from "../../utils/batch";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import type {
 	OsCollaboratorRole,
 	OsWorkspaceGraphScopeParams,
 } from "./permission-graph";
+import {
+	osWorkspaceAccessEdges,
+	osWorkspaceCollaborators,
+} from "../../schema-pg/core";
 
 type Batch = [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]];
 
@@ -40,8 +38,6 @@ export function buildOsWorkspaceGrantStatements(
 	edges: readonly OsWorkspaceEdgeInput[],
 	now: string,
 ): BatchItem<"sqlite">[] {
-	const osWorkspaceCollaborators = coreTable(db, d1OsWorkspaceCollaborators);
-	const osWorkspaceAccessEdges = coreTable(db, d1OsWorkspaceAccessEdges);
 	const people = new Map<
 		string,
 		typeof osWorkspaceCollaborators.$inferInsert
@@ -83,8 +79,7 @@ export function buildOsWorkspaceGrantStatements(
 	}
 	if (!people.size) return [];
 	// Six rows fit even if every column is bound. Pg accepts the complete set.
-	const size =
-		coreStore(db) === "postgres" ? Math.max(people.size, grants.size) : 6;
+	const size = Math.max(people.size, grants.size);
 	return [
 		...chunkForBoundParams([...people.values()], size).map((rows) =>
 			db
@@ -146,20 +141,19 @@ export async function updateOsWorkspaceDirectGrantRole(
 		role: OsCollaboratorRole;
 	},
 ): Promise<boolean> {
-	const edges = coreTable(db, d1OsWorkspaceAccessEdges);
 	const updated = await db
-		.update(edges)
+		.update(osWorkspaceAccessEdges)
 		.set({ role: params.role })
 		.where(
 			and(
-				eq(edges.organizationId, params.organizationId),
-				eq(edges.workspaceId, params.workspaceId),
-				eq(edges.targetUserId, params.targetUserId),
-				eq(edges.sharerUserId, params.sharerUserId),
-				ne(edges.kind, "link"),
+				eq(osWorkspaceAccessEdges.organizationId, params.organizationId),
+				eq(osWorkspaceAccessEdges.workspaceId, params.workspaceId),
+				eq(osWorkspaceAccessEdges.targetUserId, params.targetUserId),
+				eq(osWorkspaceAccessEdges.sharerUserId, params.sharerUserId),
+				ne(osWorkspaceAccessEdges.kind, "link"),
 			),
 		)
-		.returning({ edgeKey: edges.edgeKey });
+		.returning({ edgeKey: osWorkspaceAccessEdges.edgeKey });
 	if (updated.length === 0) return false;
 	await announceOsWorkspaceChange(db, params.workspaceId, "access");
 	return true;
@@ -180,7 +174,6 @@ export async function severOsWorkspaceUserAccess(
 		now: string;
 	},
 ): Promise<void> {
-	const osWorkspaceAccessEdges = coreTable(db, d1OsWorkspaceAccessEdges);
 	const sever = db
 		.delete(osWorkspaceAccessEdges)
 		.where(

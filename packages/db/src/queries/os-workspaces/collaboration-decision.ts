@@ -1,11 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	type OsCollaborationProposalRow,
-	osCollaborationProposals as d1OsCollaborationProposals,
-} from "../../schema/os-collaboration-proposals";
-import { osGadgets as d1OsGadgets } from "../../schema/os-gadgets";
+import { osCollaborationProposals, osGadgets } from "../../schema-pg/core";
+import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import {
 	rebaseStaleAppProposal,
@@ -27,8 +23,6 @@ async function decideOsCollaborationProposalUnannounced(
 		decidedById: string;
 	},
 ): Promise<OsCollaborationProposalRow | StaleProposalResult | undefined> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
-	const osGadgets = coreTable(db, d1OsGadgets);
 	let acceptance:
 		| Pick<
 				OsCollaborationProposalRow,

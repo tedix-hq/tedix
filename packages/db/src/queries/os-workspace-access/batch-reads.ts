@@ -1,17 +1,14 @@
 import type { OsCollaboratorRole } from "@tedix/api-contract/schemas/os-collaborators";
 import { computeEffectiveRoles } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
-	osWorkspaceAccessEdges as d1Edges,
-	osWorkspaceShareLinks as d1Links,
-} from "../../schema/os-collaborators";
-import {
-	osWorkspaces as d1OsWorkspaces,
-	type OsWorkspaceRow,
-} from "../../schema/os-workspaces";
+	osWorkspaceAccessEdges,
+	osWorkspaceShareLinks,
+	osWorkspaces,
+} from "../../schema-pg/core";
+import type { OsWorkspaceRow } from "../../schema/os-workspaces";
 import { getMemberAccessByUserId } from "../member-reads";
 import { listOsWorkspaceOrganizationMemberRoles } from "../os-collaborators/people";
 import { ORG_ROLE, toWorkspacePermissionGraph } from "./graph";
@@ -96,40 +93,35 @@ async function readWorkspaceAccessMany(
 			: undefined;
 	if (actorKind === "tedi" && (!tedi || tedi.status !== "active"))
 		return result;
-	const workspaces = coreTable(database, d1OsWorkspaces);
-	const edges = coreTable(database, d1Edges);
-	const links = coreTable(database, d1Links);
 	const [workspaceRows, edgeRows, linkRows] = await database.batch([
 		database
 			.select()
-			.from(workspaces)
+			.from(osWorkspaces)
 			.where(
 				and(
-					eq(workspaces.organizationId, organizationId),
+					eq(osWorkspaces.organizationId, organizationId),
+					workspaceIds ? anyIds(osWorkspaces.id, workspaceIds) : undefined,
+				),
+			),
+		database
+			.select()
+			.from(osWorkspaceAccessEdges)
+			.where(
+				and(
+					eq(osWorkspaceAccessEdges.organizationId, organizationId),
 					workspaceIds
-						? anyIds(database, workspaces.id, workspaceIds)
+						? anyIds(osWorkspaceAccessEdges.workspaceId, workspaceIds)
 						: undefined,
 				),
 			),
 		database
 			.select()
-			.from(edges)
+			.from(osWorkspaceShareLinks)
 			.where(
 				and(
-					eq(edges.organizationId, organizationId),
+					eq(osWorkspaceShareLinks.organizationId, organizationId),
 					workspaceIds
-						? anyIds(database, edges.workspaceId, workspaceIds)
-						: undefined,
-				),
-			),
-		database
-			.select()
-			.from(links)
-			.where(
-				and(
-					eq(links.organizationId, organizationId),
-					workspaceIds
-						? anyIds(database, links.workspaceId, workspaceIds)
+						? anyIds(osWorkspaceShareLinks.workspaceId, workspaceIds)
 						: undefined,
 				),
 			),

@@ -24,7 +24,7 @@ import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
 import type { Message } from "@earendil-works/pi-ai";
 import type { ConversationProjection } from "./conversation-projection";
 import type { WorkspaceCurrentOutput } from "./app-output-read";
-import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import type {
 	SkillCollaborationMoveAction,
 	SkillCollaborationMoveReport,

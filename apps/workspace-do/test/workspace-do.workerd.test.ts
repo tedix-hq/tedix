@@ -4,14 +4,6 @@ import { projectConversationWorkStatus } from "../src/conversation-work-status";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { TurnFacet } from "../src/workspace-turn-facet";
-import {
-	kernelConversationGrants,
-	kernelConversations,
-} from "@tedix/db/schema/kernel-conversations";
-import {
-	auditDeliveryOutbox,
-	auditEvents,
-} from "@tedix/db/schema/audit-events";
 import worker, {
 	InternalEntrypoint,
 	type WorkspaceOutputReadEntrypoint,
@@ -20,7 +12,6 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	createExecutionContext,
-	env,
 	evictDurableObject,
 	runDurableObjectAlarm,
 	runInDurableObject,
@@ -36,17 +27,14 @@ import {
 	vi,
 } from "vite-plus/test";
 import {
+	apps,
 	osGadgets,
-	osGadgetRevisions,
-	osGadgetCode,
-	osGadgetCodeBlobs,
-} from "@tedix/db/schema/os-gadgets";
-import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
-import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
-import {
+	osShareLinks,
+	osShareSkillReadGrants,
+	osWorkspaceResources,
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-} from "@tedix/db/schema/os-workspace-skill-drafts";
+} from "@tedix/db/schema-pg/core";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import {
 	advanceGadgetStateEpoch,
@@ -66,9 +54,6 @@ import {
 	getOsWorkspaceSummary,
 	parseOsWorkspaceSummaryPayload,
 } from "@tedix/db/queries/os-workspaces/summaries";
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
-import { connectionProviders } from "@tedix/db/schema/connection-providers";
-import { apps } from "@tedix/db/schema/apps";
 import {
 	MACHINE_REQUEST_BUSY,
 	type WorkspaceMachineResult,
@@ -77,20 +62,11 @@ import {
 	type ApprovalMode,
 	COMPUTER_ACCESS_OFF,
 } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { externalAgentSessions } from "@tedix/db/schema/external-agent-identity";
 import {
 	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
 	workspaceRoomName,
 } from "@tedix/api-contract/utils/workspace-room";
-import {
-	osShareLinks,
-	osShareSkillReadGrants,
-} from "@tedix/db/schema/os-shares";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
-import { workAttemptSteps } from "@tedix/db/schema/work-attempt-activity";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workItemComments } from "@tedix/db/schema/work-items";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	getWorkspaceOutputIndexCurrent,
 	listWorkspaceActivity,
@@ -119,6 +95,7 @@ import {
 	restoreGadgetPilot,
 } from "../src/gadget-definition-pilot";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
+import { withWorkspaceCoreStore } from "../src/core-store";
 import type { WorkspaceDO } from "../src/do";
 import type { WorkspaceRpc } from "../src/workspace-rpc";
 import { type ScriptStep, workSubscriptionKey } from "./worker";
@@ -162,7 +139,6 @@ import {
 	collectFrames,
 	socketFramesUntil,
 	rejectedSocketTurn,
-	ddl,
 	adoptStoreDirectory,
 	seedWorkspaceRows,
 	newWorkspaceScope,
@@ -170,6 +146,7 @@ import {
 	seedOutputs,
 	seedEditableApp,
 	seedCore,
+	coreSql,
 } from "./storage-fence-setup";
 
 beforeEach(seedCore);
@@ -200,21 +177,12 @@ function personIndex(userId: string) {
 }
 
 test("projects a kernel conversation when the caller has the last of 60 grants", async () => {
-	const db = testEnv.DB;
 	const conversationId = "many-grants";
 	const projectionInput = { conversationId, userId: "u1", includePins: false };
 	const read = () =>
 		workspace(scope).readKernelConversationProjection(scope, projectionInput);
 
-	await db.batch([
-		db.prepare(
-			"CREATE TABLE IF NOT EXISTS auth_context_cache_state (id INTEGER PRIMARY KEY, version TEXT NOT NULL)",
-		),
-		db.prepare(ddl(kernelConversations)),
-		db.prepare(ddl(kernelConversationGrants)),
-		db.prepare(
-			"CREATE UNIQUE INDEX IF NOT EXISTS idx_kernel_conversation_grants_unique_user ON kernel_conversation_grants(organization_id, conversation_id, grantee_descope_user_id)",
-		),
+	await coreSql.batch([
 		fixtureSql(
 			"INSERT INTO kernel_conversations (id, organization_id, conversation_id, workspace_id, last_message_at) VALUES (?, ?, ?, ?, ?)",
 			`${scope.organizationId}:${conversationId}`,
@@ -234,7 +202,7 @@ test("projects a kernel conversation when the caller has the last of 60 grants",
 			conversationId,
 			userId,
 		);
-	await db.batch(
+	await coreSql.batch(
 		Array.from({ length: 59 }, (_, index) => grant(`other-${index}`)),
 	);
 	expect(await read()).toBeNull();
@@ -300,14 +268,7 @@ test("the named internal binding exposes inherited organization RPC methods", as
 test("moves skill collaboration receipts once and fences revoked replay after eviction", async () => {
 	const pilot = { ...scope, workspaceId: "skill-collaboration-pilot" };
 	await seedWorkspaceRows([pilot]);
-	await testEnv.DB.batch(
-		[
-			osWorkspaceSkillDraftGrants,
-			osWorkspaceSkillDraftProposals,
-			osShareSkillReadGrants,
-		].map((table) => testEnv.DB.prepare(ddl(table))),
-	);
-	const db = createDbQueryClient(testEnv.DB);
+	const db = coreSql.db;
 	const grant = {
 		...pilot,
 		memberId: "contributor",
@@ -499,14 +460,7 @@ test("skill collaboration parity reports ordered scoped totals and incomplete co
 		workspaceId: "parity-foreign-workspace",
 	};
 	await seedWorkspaceRows([last, foreign, first, overflow]);
-	await testEnv.DB.batch(
-		[
-			osWorkspaceSkillDraftGrants,
-			osWorkspaceSkillDraftProposals,
-			osShareSkillReadGrants,
-		].map((table) => testEnv.DB.prepare(ddl(table))),
-	);
-	const db = createDbQueryClient(testEnv.DB);
+	const db = coreSql.db;
 	const proposal = {
 		id: "last-proposal",
 		resourceId: "test-resource",
@@ -592,9 +546,7 @@ test("skill collaboration parity reports ordered scoped totals and incomplete co
 	])
 		expect(serialized).not.toContain(privateValue);
 
-	await testEnv.DB.prepare(
-		"DROP TABLE os_workspace_skill_draft_proposals",
-	).run();
+	await fixtureSql("DROP TABLE os_workspace_skill_draft_proposals").run();
 	expect(
 		await internal.reportWorkspaceSkillCollaborationParity(last, "operator"),
 	).toEqual({ ...last, status: "unavailable" });
@@ -836,7 +788,7 @@ test("agent reads browser revisions from the workspace owner and refuses unverif
 	await create("legacy-browser");
 	await ws.failNextProjection(scope);
 	await create("object-browser");
-	const db = createDbQueryClient(testEnv.DB);
+	const db = coreSql.db;
 	expect(
 		await getWorkspaceOutputIndexCurrent(db, {
 			organizationId: scope.organizationId,
@@ -1053,23 +1005,23 @@ test.each([
 		await ws.awaitTurn(own, started.turnId, 20000);
 		const events = await conversationEvents(ws, own, started.conversationId);
 		if (scenario.actorKind === "service") {
-			await runInDurableObject(ws, async (instance) => {
+			await runInDurableObject(ws, async (instance, ctx) => {
 				// Check the recorded sender even when policy says a person sent it.
-				const port = (instance as unknown as WorkspaceDO)[
-					"svc"
-				].dataPorts.tenantDataPort(own, "service", started, {
-					mode: "auto",
-					personSent: true,
-					shared: false,
-				});
-				await expect(
-					port.publishAppDraft({
-						appId,
-						proposalId: crypto.randomUUID(),
-						expectedSequence: 0,
-						rationale: "Update the screen",
-					}),
-				).rejects.toThrow(
+				const publish = withWorkspaceCoreStore(testEnv, ctx, () =>
+					(instance as unknown as WorkspaceDO)["svc"].dataPorts
+						.tenantDataPort(own, "service", started, {
+							mode: "auto",
+							personSent: true,
+							shared: false,
+						})
+						.publishAppDraft({
+							appId,
+							proposalId: crypto.randomUUID(),
+							expectedSequence: 0,
+							rationale: "Update the screen",
+						}),
+				);
+				await expect(publish).rejects.toThrow(
 					"Only a person's own message can publish an app draft without asking.",
 				);
 			});
@@ -1347,7 +1299,7 @@ test("chat file edits share one pinned draft, reject without publishing, merge o
 	const restored = await data.getAppCode({ appId: "editable" });
 	expect(restored.revision).toBe(3);
 	expect(restored.files).toEqual(files);
-	await testEnv.DB.prepare(
+	await fixtureSql(
 		"UPDATE os_gadgets SET workspace_id = 'another-workspace' WHERE id = 'editable'",
 	).run();
 	await expect(
@@ -1517,7 +1469,7 @@ test("two out-of-date changes that overlap each other and the app are finished f
 test("app creation validates source before asking and registers schedules disabled", async () => {
 	await seedAppStorage();
 	const ws = workspace();
-	const db = createDbQueryClient(testEnv.DB);
+	const db = coreSql.db;
 	const apps = () =>
 		db
 			.select()
@@ -1845,7 +1797,7 @@ test.each(["auto", "ask_for_changes", "read_only"] as const)(
 
 test("staged Doc edits stay private and publish together at the pinned base", async () => {
 	await fixtureSql(
-		"INSERT OR REPLACE INTO organizations (id, name, slug) VALUES (?, 'Blue Harbor', 'blueharbor')",
+		"INSERT INTO organizations (id, name, slug) VALUES (?, 'Blue Harbor', 'blueharbor') ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug",
 		scope.organizationId,
 	).run();
 	const { ws, played, chatEvents, decide } = workspaceChat(scope);
@@ -2193,31 +2145,28 @@ test("approving several stops at the first change that fails and leaves the rest
 });
 
 test("sandbox views use their own gateway and stop at three per turn", async () => {
-	await testEnv.DB.prepare(ddl(apps)).run();
-	await createDbQueryClient(testEnv.DB)
-		.insert(apps)
-		.values(
-			[
-				{
-					id: "view-gateway-platform",
-					organizationId: "platform-org",
-					slug: "tedix-unified",
-				},
-				{
-					id: "view-gateway-own",
-					organizationId: scope.organizationId,
-					slug: "acme-unified",
-				},
-			].map((app) => ({
-				...app,
-				name: app.slug,
-				metadata: {
-					mcpConfig: { authMode: "authenticated", codeMode: true },
-				},
-			})),
-		);
+	await coreSql.db.insert(apps).values(
+		[
+			{
+				id: "view-gateway-platform",
+				organizationId: "platform-org",
+				slug: "tedix-unified",
+			},
+			{
+				id: "view-gateway-own",
+				organizationId: scope.organizationId,
+				slug: "acme-unified",
+			},
+		].map((app) => ({
+			...app,
+			name: app.slug,
+			metadata: {
+				mcpConfig: { authMode: "authenticated", codeMode: true },
+			},
+		})),
+	);
 	onTestFinished(async () => {
-		await testEnv.DB.prepare(
+		await fixtureSql(
 			"DELETE FROM apps WHERE id IN ('view-gateway-platform', 'view-gateway-own')",
 		).run();
 	});
@@ -2241,18 +2190,15 @@ test("sandbox views use their own gateway and stop at three per turn", async () 
 
 test("asking for a missing account puts one Connect event in the conversation and changes nothing", async () => {
 	const sources = await newWorkspaceScope();
-	await testEnv.DB.batch([
-		testEnv.DB.prepare(ddl(connectionInstances)),
-		testEnv.DB.prepare(ddl(connectionProviders)),
-	]);
 	const now = "2026-11-18T10:00:00.000Z";
-	await testEnv.DB.batch([
-		testEnv.DB.prepare(
-			"INSERT OR REPLACE INTO connection_providers (id, name, description, icon, category, type, recommended_scope, supported_scopes, required_scopes) VALUES ('drive', 'Example Drive', '', '', 'storage', 'oauth', 'user', '[]', '[]')",
+	await coreSql.batch([
+		fixtureSql(
+			"INSERT INTO connection_providers (id, name, description, icon, category, type, recommended_scope, supported_scopes, required_scopes) VALUES ('drive', 'Example Drive', '', '', 'storage', 'oauth', 'user', '[]', '[]') ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description, icon = excluded.icon, category = excluded.category, type = excluded.type, recommended_scope = excluded.recommended_scope, supported_scopes = excluded.supported_scopes, required_scopes = excluded.required_scopes",
 		),
 		// Only the colleague has an account.
 		fixtureSql(
-			`INSERT OR REPLACE INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, token_ids, token_sub, created_at, updated_at) VALUES ('colleague-drive', 'u2', NULL, 'drive', 'Drive', '["grant"]', 'subject', ?1, ?1)`,
+			`INSERT INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, token_ids, token_sub, created_at, updated_at) VALUES ('colleague-drive', 'u2', NULL, 'drive', 'Drive', '["grant"]', 'subject', ?, ?) ON CONFLICT (id) DO UPDATE SET owner_user_id = excluded.owner_user_id, organization_id = excluded.organization_id, provider_id = excluded.provider_id, label = excluded.label, token_ids = excluded.token_ids, token_sub = excluded.token_sub, created_at = excluded.created_at, updated_at = excluded.updated_at`,
+			now,
 			now,
 		),
 		fixtureSql(
@@ -2298,13 +2244,8 @@ test("asking for a missing account puts one Connect event in the conversation an
 
 test("linked account reads use the person who started the turn and replay a held read through the tray", async () => {
 	const own = await newWorkspaceScope();
-	await testEnv.DB.batch(
-		[connectionInstances, connectionProviders].map((table) =>
-			testEnv.DB.prepare(ddl(table)),
-		),
-	);
 	const now = "2026-11-19T10:00:00.000Z";
-	const db = createDbQueryClient(testEnv.DB);
+	const db = coreSql.db;
 	const resource = {
 		...own,
 		id: crypto.randomUUID(),
@@ -2321,7 +2262,7 @@ test("linked account reads use the person who started the turn and replay a held
 		updatedAt: now,
 	};
 	const accountId = crypto.randomUUID();
-	await testEnv.DB.batch([
+	await coreSql.batch([
 		fixtureSql(
 			"INSERT INTO connection_providers (id, name, description, icon, category, type, recommended_scope, supported_scopes, required_scopes) VALUES (?, 'Fixture Storage', '', '', 'storage', 'oauth', 'user', '[]', '[]')",
 			resource.providerId,
@@ -2642,7 +2583,7 @@ describe("a guest tedi's own skills and tools", () => {
 	};
 	const setup = async () => {
 		const fixture = await newWorkspace();
-		await testEnv.DB.prepare(
+		await fixtureSql(
 			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
 		).run();
 		return fixture;
@@ -3069,7 +3010,6 @@ test("a workspace approval resumes the held web read, which fetches only once ap
 });
 
 test("filing a Work Item stages it; a comment on it depends on it, and rejecting it rejects the comment", async () => {
-	await testEnv.DB.prepare(ddl(workItemComments)).run();
 	const { ws, run, chatEvents, decide } = workspaceChat(scope);
 	const FILE = `export default async (env) => { const item = await env.work.create({ title: "Make the Work tab live", description: "Show live Work in the monitor app." }); const comment = await env.work.comment({ workItemId: item.id, body: "Start with the board" }); const read = await env.work.get(item.id); return { id: item.id, comment, disposition: read.disposition }; }`;
 	const { turnId, conversationId } = await run(
@@ -3153,16 +3093,11 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 });
 
 test("desktop runs identify the lease holder and limit only visible projects", async () => {
-	await testEnv.DB.batch(
-		[workAttempts, workAttemptSteps, externalAgentSessions].map((table) =>
-			testEnv.DB.prepare(ddl(table)),
-		),
-	);
 	const prefix = "live-run-" + crypto.randomUUID();
 	const now = new Date().toISOString();
 	const expires = new Date(Date.now() + 3_600_000).toISOString();
 	onTestFinished(async () => {
-		await testEnv.DB.batch([
+		await coreSql.batch([
 			fixtureSql("DELETE FROM work_attempts WHERE id LIKE ?", prefix + "%"),
 			fixtureSql("DELETE FROM work_items WHERE id LIKE ?", prefix + "%"),
 			fixtureSql("DELETE FROM external_agent_sessions WHERE id = ?", prefix),
@@ -3170,9 +3105,9 @@ test("desktop runs identify the lease holder and limit only visible projects", a
 	});
 	async function addRun(index: number, project: string, started: string) {
 		const id = prefix + index;
-		await testEnv.DB.batch([
+		await coreSql.batch([
 			fixtureSql(
-				"INSERT INTO work_items (id, org_id, project_id, title, executor_id, created_at) VALUES (?, ?, ?, ?, 'claude-code', ?)",
+				"INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, executor_id, created_at) VALUES ('seed', ?, ?, ?, ?, 'claude-code', ?)",
 				id,
 				scope.organizationId,
 				project,
@@ -3255,7 +3190,7 @@ test("desktop runs identify the lease holder and limit only visible projects", a
 });
 
 test("MCP Work changes reach the linked card and tedi once, and skip unlinked items", async () => {
-	await testEnv.DB.prepare(
+	await fixtureSql(
 		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
 	).run();
 	const ws = workspace();
@@ -3279,13 +3214,11 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 	expect(link).toEqual({ ...scope, conversationId, workItemId: "w1" });
 	const now = new Date().toISOString();
 	const summary = "Published the paging examples.";
-	await testEnv.DB.batch([
+	await coreSql.batch([
 		fixtureSql(
-			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, summary, attempt_number, started_at, heartbeat_at, expires_at) VALUES ('finished-attempt', 'w1', ?, 'external_agent', 'codex', 'settled', 'succeeded', ?, 1, ?, ?, ?)",
+			"INSERT INTO work_attempts (executor_session_id, external_session_key, id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, summary, attempt_number, started_at, heartbeat_at, expires_at, finished_at) VALUES ('session', 'codex:fixture', 'finished-attempt', 'w1', ?1, 'external_agent', 'codex', 'finished', 'succeeded', ?2, 1, ?3, ?3, ?3, ?3)",
 			scope.organizationId,
 			summary,
-			now,
-			now,
 			now,
 		),
 		fixtureSql(
@@ -3304,7 +3237,7 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 	expect(firstReport).toBeDefined();
 	await expectFinished(ws, scope, firstReport!.turnId!);
 	for (const id of ["w1", "w2"]) {
-		await testEnv.DB.batch([
+		await coreSql.batch([
 			fixtureSql(
 				"UPDATE work_items SET disposition = 'completed' WHERE org_id = ? AND id = ?",
 				scope.organizationId,
@@ -3381,7 +3314,7 @@ function projectRow(
 function proposedItem(id: string, projectId: string, title: string) {
 	const now = new Date().toISOString();
 	return fixtureSql(
-		"INSERT INTO work_items (id, org_id, project_id, title, disposition, work_kind, created_at, updated_at) VALUES (?, ?, ?, ?, 'proposed', 'coding', ?, ?)",
+		"INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, disposition, work_kind, created_at, updated_at) VALUES ('seed', ?, ?, ?, ?, 'proposed', 'coding', ?, ?)",
 		id,
 		scope.organizationId,
 		projectId,
@@ -3398,7 +3331,7 @@ test.each(["shared", "private"])(
 		const unlinked = crypto.randomUUID();
 		const picked = crypto.randomUUID();
 		const now = new Date().toISOString();
-		await testEnv.DB.batch([
+		await coreSql.batch([
 			...[unlinked, picked].map((id) =>
 				projectRow(scope.organizationId, { id, key: id, name: id }),
 			),
@@ -3457,9 +3390,9 @@ test.each(["shared", "private"])(
 			"SELECT project_id, acceptance_contract FROM work_items WHERE org_id = ? AND id = ?",
 			scope.organizationId,
 			offer.offerId,
-		).first<{ project_id: string; acceptance_contract: string }>();
+		).first<{ project_id: string; acceptance_contract: object }>();
 		expect(item?.project_id).toBe(picked);
-		expect(JSON.parse(item!.acceptance_contract)).toMatchObject({
+		expect(item?.acceptance_contract).toMatchObject({
 			doneLooksLike: "Publish examples for first and last pages",
 		});
 	},
@@ -3794,7 +3727,7 @@ test("a structured background task starts once and recovers a missed settlement 
 	const own = await newWorkspaceScope();
 	const projectId = crypto.randomUUID();
 	await privateTo(own, "u1");
-	await testEnv.DB.batch([
+	await coreSql.batch([
 		fixtureSql(
 			"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
 			own.organizationId,
@@ -3862,10 +3795,10 @@ test("a structured background task starts once and recovers a missed settlement 
 			description: task.backgroundTask.brief,
 			work_kind: "research",
 			dispatch_state: "ready",
-			acceptance_contract: expect.stringContaining(
-				task.backgroundTask.doneWhen,
-			),
-			metadata: expect.stringContaining('"requiresRepository":true'),
+			acceptance_contract: expect.objectContaining({
+				doneLooksLike: task.backgroundTask.doneWhen,
+			}),
+			metadata: expect.objectContaining({ requiresRepository: true }),
 		}),
 	]);
 	await ws.setApprovalMode(own, {
@@ -3893,7 +3826,7 @@ test("a structured background task starts once and recovers a missed settlement 
 	const now = new Date().toISOString();
 	const leaseEnd = new Date(Date.now() + 120_000).toISOString();
 	await fixtureSql(
-		"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at) VALUES (?, ?, ?, 'external_agent', 'codex', 'running', 1, ?4, ?4, ?5)",
+		"INSERT INTO work_attempts (executor_session_id, external_session_key, id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at) VALUES ('session', 'codex:fixture', ?, ?, ?, 'external_agent', 'codex', 'running', 1, ?4, ?4, ?5)",
 		attemptId,
 		workItemId,
 		own.organizationId,
@@ -3913,7 +3846,7 @@ test("a structured background task starts once and recovers a missed settlement 
 		progressAt: now,
 	});
 	const lesson = "Stop after processing the final cursor.";
-	await testEnv.DB.batch([
+	await coreSql.batch([
 		fixtureSql(
 			"UPDATE work_items SET disposition = 'completed' WHERE id = ?",
 			workItemId,
@@ -4063,10 +3996,13 @@ test("a builder starts a run in the linked project and its result notice retries
 	const attemptId = crypto.randomUUID();
 	const now = new Date().toISOString();
 	await fixtureSql(
-		"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, expires_at, finished_at, metadata) VALUES (?, ?, ?, 'external_agent', 'codex', 'finished', 'succeeded', 1, ?4, ?4, ?4, ?4, '{}')",
+		"INSERT INTO work_attempts (executor_session_id, external_session_key, id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, expires_at, finished_at, metadata) VALUES ('session', 'codex:fixture', ?, ?, ?, 'external_agent', 'codex', 'finished', 'succeeded', 1, ?, ?, ?, ?, '{}')",
 		attemptId,
 		workItemId,
 		scope.organizationId,
+		now,
+		now,
+		now,
 		now,
 	).run();
 	// The completed run stays succeeded while its separate report retries.
@@ -4196,12 +4132,11 @@ test("a builder starts a run in the linked project and its result notice retries
 test.each([false, true])(
 	"a person starts a read-only run from a private workspace in a project it does not link (repository: %s)",
 	async (requiresRepository) => {
-		await testEnv.DB.prepare(ddl(workItemComments)).run();
 		const own = await newWorkspaceScope();
 		const projectId = crypto.randomUUID();
 		const now = new Date().toISOString();
 		await privateTo(own, "u1");
-		await testEnv.DB.batch([
+		await coreSql.batch([
 			fixtureSql(
 				"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
 				own.organizationId,
@@ -4258,7 +4193,7 @@ test.each([false, true])(
 		) as { workItemId: string };
 		expect(
 			await fixtureSql(
-				"SELECT executor_id, project_id, work_kind, accountable_owner_id, disposition, dispatch_state, json_extract(metadata, '$.source') AS source, json_extract(metadata, '$.approvalMode') AS approval_mode, json_extract(metadata, '$.requiresRepository') AS requires_repository FROM work_items WHERE id = ?",
+				"SELECT executor_id, project_id, work_kind, accountable_owner_id, disposition, dispatch_state, metadata ->> 'source' AS source, metadata ->> 'approvalMode' AS approval_mode, metadata -> 'requiresRepository' AS requires_repository FROM work_items WHERE id = ?",
 				run.workItemId,
 			).first(),
 		).toEqual({
@@ -4270,7 +4205,7 @@ test.each([false, true])(
 			dispatch_state: "ready",
 			source: "os.workspace.start_run",
 			approval_mode: "ask_for_changes",
-			requires_repository: requiresRepository ? 1 : 0,
+			requires_repository: requiresRepository,
 		});
 		expect((await ws.readMachineCalls(own))[1]).toMatchObject({
 			userId: "u1",
@@ -4293,7 +4228,7 @@ test("Work reaches the person's other projects only in a workspace nobody else c
 	await privateTo(own, "u1");
 	const projectId = crypto.randomUUID();
 	const itemId = crypto.randomUUID();
-	await testEnv.DB.batch([
+	await coreSql.batch([
 		projectRow(scope.organizationId, {
 			id: projectId,
 			key: `E${projectId.slice(0, 6)}`,
@@ -4356,7 +4291,7 @@ test("with a tedi answering in the person's own workspace, the board covers ever
 		id: crypto.randomUUID(),
 		projectId: project!.id,
 	}));
-	await testEnv.DB.batch([
+	await coreSql.batch([
 		...[first, second, archived].map((project, index) =>
 			projectRow(scope.organizationId, {
 				...project!,
@@ -4401,12 +4336,12 @@ test("with a tedi answering in the person's own workspace, the board covers ever
 	expect(run).toContain(`${first!.key} Led 0`);
 	expect(run).toContain(`${second!.key} Led 1`);
 	expect(run).not.toContain(archived!.key);
-	await testEnv.DB.batch([
+	await coreSql.batch([
 		fixtureSql(
 			`DELETE FROM work_items WHERE id IN (${items.map(() => "?").join(", ")})`,
 			...items.map((item) => item.id),
 		),
-		testEnv.DB.prepare(
+		fixtureSql(
 			"UPDATE projects SET lead_tedi_id = NULL WHERE lead_tedi_id = 'tedi1'",
 		),
 	]);
@@ -4716,7 +4651,7 @@ test.each([
 					`workspace-pi-deadline:${paused.conversationId}`,
 				),
 			);
-		await testEnv.DB.exec(`ALTER TABLE ${table} RENAME TO offline_access`);
+		await fixtureSql(`ALTER TABLE ${table} RENAME TO offline_access`).run();
 		try {
 			await wake();
 			await expect
@@ -4737,7 +4672,7 @@ test.each([
 			expect(ofType(after, "turn.finished")).toEqual([]);
 			await expect.poll(deadline).toBeLessThan(Date.now() + 5_000);
 		} finally {
-			await testEnv.DB.exec(`ALTER TABLE offline_access RENAME TO ${table}`);
+			await fixtureSql(`ALTER TABLE offline_access RENAME TO ${table}`).run();
 		}
 		// A short durable retry rechecks access and restores the normal wait.
 		await expect
@@ -5070,7 +5005,7 @@ test.each([
 function tediRow(organizationId: string, id: string, name: string, owner = "") {
 	const now = "2026-11-20T10:00:00.000Z";
 	return fixtureSql(
-		`INSERT OR REPLACE INTO tedis (id, organization_id, name, slug, scope, owner_user_id, status, isolate_agent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+		`INSERT INTO tedis (id, organization_id, name, slug, scope, owner_user_id, status, isolate_agent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?) ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, name = excluded.name, slug = excluded.slug, scope = excluded.scope, owner_user_id = excluded.owner_user_id, status = excluded.status, isolate_agent_id = excluded.isolate_agent_id, created_at = excluded.created_at, updated_at = excluded.updated_at`,
 		id,
 		organizationId,
 		name,
@@ -5095,7 +5030,7 @@ test("fresh chats keep an eligible default tedi on slow profiles and retry", asy
 			tediId,
 			workspaceId,
 		);
-	await testEnv.DB.batch([
+	await coreSql.batch([
 		tediRow(organizationId, "org-helper", "Helper"),
 		tediRow(organizationId, "u2-personal", "Sam's tedi", "u2"),
 		setDefault(ownChat.workspaceId, "org-helper"),
@@ -5204,7 +5139,7 @@ describe("handing the conversation to a tedi", () => {
 			workspaceId: crypto.randomUUID(),
 		};
 		await seedWorkspaceRows([own]);
-		await testEnv.DB.batch([
+		await coreSql.batch([
 			tediRow(own.organizationId, "builder", "Builder"),
 			tediRow(own.organizationId, "writer", "Writer"),
 			tediRow(own.organizationId, "u2-personal", "Sam's tedi", "u2"),
@@ -5542,7 +5477,7 @@ test.each(["workspace attachment", "chat attachment", "unattached Output"])(
 		};
 		if (chatOnly) {
 			await fixtureSql(
-				"INSERT OR REPLACE INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'other', 'other@example.test', 'admin', 'active', 'human')",
+				"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'other', 'other@example.test', 'admin', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, descope_user_id = excluded.descope_user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
 				`fixture-other-${fileScope.organizationId}`,
 				fileScope.organizationId,
 			).run();
@@ -6350,7 +6285,7 @@ test("clears a save's search text when the save stores no revision, and keeps it
 	await ws.retryProjections(scope);
 	expect(await text("excerpt-r2")).toBeUndefined();
 	expect(
-		await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {
+		await getWorkspaceOutputIndexCurrent(coreSql.db, {
 			organizationId: scope.organizationId,
 			outputId: id,
 		}),
@@ -6438,7 +6373,7 @@ test.each(["before", "after"] as const)(
 test("a workspace chat reaches the core's workspace summary and survives a core snapshot", async () => {
 	const summaryScope = await newWorkspaceScope();
 	await linkFixtureProject(summaryScope);
-	const core = createDbQueryClient(testEnv.DB);
+	const core = coreSql.db;
 	const read = async () =>
 		parseOsWorkspaceSummaryPayload(
 			(await getOsWorkspaceSummary(core, summaryScope))!,
@@ -6727,7 +6662,7 @@ test("resumes an output transfer after a lost reply and repoints every indexed r
 	await from.retryProjections(source);
 	expect(await readOutput(from, source, outputId)).toBeUndefined();
 	const destinationActivity = await listWorkspaceActivity(
-		createDbQueryClient(testEnv.DB),
+		coreSql.db,
 		{ organizationId: target.organizationId, viewer: { userIds: ["u1"] } },
 		{ workspaceId: target.workspaceId, kinds: ["output"] },
 	);
@@ -6751,7 +6686,7 @@ test("resumes an output transfer after a lost reply and repoints every indexed r
 	).resolves.toMatchObject({ title: "Moved file" });
 	await from.retryProjections(source);
 	expect(
-		await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {
+		await getWorkspaceOutputIndexCurrent(coreSql.db, {
 			organizationId: source.organizationId,
 			outputId,
 		}),
@@ -6792,7 +6727,7 @@ test("groups workspace-store auto-saves while indexing every revision and recove
 		if (revision === 3) await evictDurableObject(ws);
 	}
 	await ws.retryProjections(scope);
-	const db = createDbQueryClient(testEnv.DB);
+	const db = coreSql.db;
 	const activity = await listWorkspaceActivity(
 		db,
 		{ organizationId: scope.organizationId, viewer: { userIds: ["u1"] } },
@@ -6955,7 +6890,7 @@ describe("stopped, failed and interrupted turns", () => {
 
 	test("a fresh guest reply resumes after a restart during model planning", async () => {
 		await privateTo(scope, "u1");
-		await testEnv.DB.prepare(
+		await fixtureSql(
 			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
 		).run();
 		const ws = workspace();
@@ -7073,7 +7008,7 @@ describe("stopped, failed and interrupted turns", () => {
 /** u1's private workspace, shared to fictional-builder (build) and fictional-user (use). */
 async function sharedPrivateWorkspace() {
 	const { own: privateScope, ws } = await newWorkspace("private");
-	await grantOsWorkspaceAccess(createDbQueryClient(testEnv.DB), {
+	await grantOsWorkspaceAccess(coreSql.db, {
 		...privateScope,
 		now: "2026-11-15T00:00:00Z",
 		edges: (
@@ -7183,9 +7118,9 @@ describe("workspace transport authorization", () => {
 		const socket = await open(ws, privateScope, "u1");
 		const draft = "Unsent draft";
 		const clientTurnId = crypto.randomUUID();
-		await testEnv.DB.exec(
+		await fixtureSql(
 			"ALTER TABLE os_workspaces RENAME TO offline_workspaces",
-		);
+		).run();
 		try {
 			const upgrade = await ws.fetch(
 				new Request("https://workspace.test/subscribe", {
@@ -7213,11 +7148,11 @@ describe("workspace transport authorization", () => {
 			});
 			expect(await ws.readTurn(privateScope, clientTurnId)).toBeNull();
 		} finally {
-			socket.close(1000, "test complete");
-			await testEnv.DB.exec(
+			await fixtureSql(
 				"ALTER TABLE offline_workspaces RENAME TO os_workspaces",
-			);
+			).run();
 		}
+		socket.close(1000, "test complete");
 		expect(await ws.readTurn(privateScope, existing.turnId)).toBeTruthy();
 		const recovered = await open(ws, privateScope, "u1");
 		recovered.accept();
@@ -7226,11 +7161,9 @@ describe("workspace transport authorization", () => {
 
 	test("an admin's recorded inspection reads the chat and sends nothing", async () => {
 		const { ws, privateScope } = await fixture();
-		await testEnv.DB.batch([
-			testEnv.DB.prepare(ddl(auditEvents)),
-			testEnv.DB.prepare(ddl(auditDeliveryOutbox)),
+		await coreSql.batch([
 			fixtureSql(
-				"INSERT OR REPLACE INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES ('fixture-admin', ?, 'fictional-admin', 'admin@example.test', 'admin', 'active', 'human')",
+				"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES ('fixture-admin', ?, 'fictional-admin', 'admin@example.test', 'admin', 'active', 'human') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, descope_user_id = excluded.descope_user_id, email = excluded.email, role = excluded.role, status = excluded.status, kind = excluded.kind",
 				privateScope.organizationId,
 			),
 			fixtureSql(
@@ -7238,7 +7171,7 @@ describe("workspace transport authorization", () => {
 				crypto.randomUUID(),
 				privateScope.organizationId,
 				privateScope.workspaceId,
-				Math.floor(Date.now() / 1000),
+				new Date().toISOString(),
 			),
 		]);
 		const started = await runScriptedTurn(
@@ -8147,7 +8080,7 @@ describe("managing conversations", () => {
 
 	test("plain chat messages keep the selected tedi across a reconnect until the person switches", async () => {
 		const { ws, privateScope } = await fixture();
-		await testEnv.DB.prepare(
+		await fixtureSql(
 			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
 		).run();
 		const send = async (
@@ -8377,7 +8310,7 @@ describe("document transfer primitive", () => {
 		).rejects.toThrow("index is not repointed");
 		const { repointDocumentTransferIndex } =
 			await import("@tedix/db/queries/workspace-feed/document-transfer");
-		const core = createDbQueryClient(testEnv.DB);
+		const core = coreSql.db;
 		await repointDocumentTransferIndex(core, source.organizationId, payload);
 		await repointDocumentTransferIndex(core, source.organizationId, payload);
 		await from.prepareDocumentTransfer(source, transfer);
@@ -8523,8 +8456,7 @@ test("copies execution output idempotently and rejects another workspace", async
 });
 
 test("copies only the settled receipt and checks its shared page position after eviction", async () => {
-	await testEnv.DB.prepare(ddl(osGadgetExecutions)).run();
-	const db = createDbQueryClient(testEnv.DB);
+	const db = coreSql.db;
 	const ws = workspace();
 	const executionId = crypto.randomUUID();
 	const gadgetId = crypto.randomUUID();
@@ -8564,7 +8496,6 @@ test("copies only the settled receipt and checks its shared page position after 
 		createdAt: "2026-11-07T10:00:00Z",
 	});
 	const input = {
-		db,
 		bucket: testEnv.R2_BUCKET,
 		scope,
 		gadgetId,
@@ -8572,7 +8503,7 @@ test("copies only the settled receipt and checks its shared page position after 
 		environment: "test",
 	};
 	const proof = await runInDurableObject(ws, async (_instance, { storage }) => {
-		const copy = { ...input, storage, phase: "copy" } as const;
+		const copy = { ...input, db: coreSql.db, storage, phase: "copy" } as const;
 		await expect(
 			checkGadgetExecutionReceiptPilot({
 				...copy,
@@ -8591,7 +8522,12 @@ test("copies only the settled receipt and checks its shared page position after 
 	});
 	await evictDurableObject(ws);
 	await runInDurableObject(ws, async (_instance, { storage }) => {
-		const verify = { ...input, storage, phase: "verify" } as const;
+		const verify = {
+			...input,
+			db: coreSql.db,
+			storage,
+			phase: "verify",
+		} as const;
 		expect(await checkGadgetExecutionReceiptPilot(verify)).toEqual(proof);
 		expect(
 			Array.from(
@@ -8722,14 +8658,9 @@ test("workspace recovery cannot target a normal workspace object", async () => {
 });
 
 test("recovers gadget code from retained source for both current and pinned revisions", async () => {
-	await testEnv.DB.batch(
-		[osGadgetRevisions, osGadgetCode, osGadgetCodeBlobs].map((table) =>
-			testEnv.DB.prepare(ddl(table)),
-		),
-	);
 	const ws = workspace();
 	await runInDurableObject(ws, async (_instance, { storage }) => {
-		const db = createDbQueryClient(testEnv.DB);
+		const db = coreSql.db;
 		const bucket = testEnv.R2_BUCKET;
 		const app = await prepareGadgetPilot(db, storage, bucket, scope, "agent");
 		const id = app.definition.id;
@@ -8908,7 +8839,7 @@ test("first creation requires a directory row, initializes the store and survive
 	});
 	await ws.refreshOutputProjection(fresh, outputId);
 	expect(
-		await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {
+		await getWorkspaceOutputIndexCurrent(coreSql.db, {
 			organizationId: fresh.organizationId,
 			outputId,
 		}),
@@ -9228,7 +9159,7 @@ test("automatic workspace lessons require a supported sentence from a successful
 		const attemptId = crypto.randomUUID();
 		const now = new Date().toISOString();
 		await fixtureSql(
-			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, expires_at, finished_at, metadata, summary) VALUES (?, ?, ?, 'external_agent', 'codex', 'finished', ?, ?, ?6, ?6, ?6, ?6, '{}', ?7)",
+			"INSERT INTO work_attempts (executor_session_id, external_session_key, id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, expires_at, finished_at, metadata, summary) VALUES ('session', 'codex:fixture', ?, ?, ?, 'external_agent', 'codex', 'finished', ?, ?, ?6, ?6, ?6, ?6, '{}', ?7)",
 			attemptId,
 			workItemId,
 			own.organizationId,
@@ -10370,11 +10301,8 @@ describe("approval modes and computer access", () => {
 				ws,
 				scenario.decision ? "ask_every_time" : "auto",
 			);
-			await testEnv.DB.batch([
+			await coreSql.batch([
 				fixtureSql("UPDATE tedis SET status = 'active' WHERE id = 'tedi1'"),
-				testEnv.DB.prepare(
-					"CREATE TABLE IF NOT EXISTS auth_context_cache_state (id INTEGER PRIMARY KEY, version TEXT NOT NULL)",
-				),
 			]);
 			const sibling = await runScriptedTurn(ws, own, "Other chat", [
 				{ text: "Ready." },
@@ -10692,11 +10620,8 @@ describe("approval modes and computer access", () => {
 		async ({ changed }) => {
 			const { own, ws } = await setup("private");
 			await seedWorkspaceApprovalPreference(ws, "auto");
-			await testEnv.DB.batch([
+			await coreSql.batch([
 				fixtureSql("UPDATE tedis SET status = 'active' WHERE id = 'tedi1'"),
-				testEnv.DB.prepare(
-					"CREATE TABLE IF NOT EXISTS auth_context_cache_state (id INTEGER PRIMARY KEY, version TEXT NOT NULL)",
-				),
 			]);
 			const at = new Date().toISOString();
 			const readOnly: WorkspaceMachineResult = {
@@ -11156,7 +11081,7 @@ describe("approval modes and computer access", () => {
 	test("the organization's default mode applies until a person picks one, capped by the workspace's highest", async () => {
 		const organizationId = "org_default_mode";
 		await fixtureSql(
-			"INSERT OR REPLACE INTO organizations (id, name, slug, metadata) VALUES (?, 'Blue Harbor', 'blue-harbor-modes', ?)",
+			"INSERT INTO organizations (id, name, slug, metadata) VALUES (?, 'Blue Harbor', 'blue-harbor-modes', ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug, metadata = excluded.metadata",
 			organizationId,
 			JSON.stringify({ defaultApprovalMode: "auto" }),
 		).run();
@@ -11246,7 +11171,7 @@ describe("approval modes and computer access", () => {
 
 		const on = await setup("org");
 		await fixtureSql(
-			"UPDATE os_workspaces SET machine_access = 1 WHERE id = ?",
+			"UPDATE os_workspaces SET machine_access = TRUE WHERE id = ?",
 			on.own.workspaceId,
 		).run();
 		await on.ws.scriptMachine(on.own, [

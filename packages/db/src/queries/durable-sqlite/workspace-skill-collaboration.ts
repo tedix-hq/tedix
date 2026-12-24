@@ -1,139 +1,74 @@
-import { asc, eq } from "drizzle-orm";
+/** Skill collaboration for a workspace whose object owns the rows. */
+import { and, eq, type SQLWrapper } from "drizzle-orm";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { coreTable } from "../../core-store/client";
-import type { DbQueryClient } from "../../query-client";
-import { osShareSkillReadGrants } from "../../schema/os-shares";
-import { osWorkspaces } from "../../schema/os-workspaces";
 import {
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-} from "../../schema/os-workspace-skill-drafts";
+	tenantShareSkillReadGrants,
+} from "../../tenant-store/skill-collaboration-schema";
+import {
+	checkSkillCollaborationPilotLimit,
+	runSkillCollaborationQuery,
+	SKILL_GRANT_PILOT_LIMIT,
+	SKILL_PROPOSAL_PILOT_LIMIT,
+	type SkillCollaborationOperation,
+	type SkillCollaborationOperations,
+	type SkillCollaborationQuery,
+	submitSkillDraftProposal,
+	type WorkspaceSkillCollaborationSnapshot,
+} from "../os-workspaces/skill-collaboration-rpc";
 import type { OsWorkspaceScopeParams } from "../os-workspaces/workspaces";
 import type { TenantStoreDb } from "./tenant-store";
 import {
-	operations,
-	workspacePredicate,
-} from "./workspace-skill-collaboration-operations";
+	countWorkspaceShareSkillReadGrants,
+	createOsWorkspaceSkillDraftProposal,
+	getOsShareSkillReadGrant,
+	getOsWorkspaceSkillDraftGrant,
+	getOsWorkspaceSkillDraftProposal,
+	listOsWorkspaceSkillDraftProposals,
+	setOsShareSkillReadGrants,
+	setOsWorkspaceSkillDraftGrant,
+	withdrawOsWorkspaceSkillDraftProposal,
+} from "./workspace-skill-grants";
 
-type Db = DbQueryClient | TenantStoreDb;
 type Scope = OsWorkspaceScopeParams;
 
-export type SkillCollaborationOperation = keyof typeof operations;
-export type SkillCollaborationQuery<
-	K extends SkillCollaborationOperation = SkillCollaborationOperation,
-> = {
-	[Op in K]: {
-		operation: Op;
-		params: Parameters<(typeof operations)[Op]>[1] & Scope;
-	} & (Op extends "setShareGrants"
-		? { grants: Parameters<typeof operations.setShareGrants>[2] }
-		: unknown);
-}[K];
-type SkillCollaborationResults = {
-	[Op in SkillCollaborationOperation]: Awaited<
-		ReturnType<(typeof operations)[Op]>
-	>;
+const operations: SkillCollaborationOperations<TenantStoreDb> = {
+	getGrant: getOsWorkspaceSkillDraftGrant,
+	setGrant: setOsWorkspaceSkillDraftGrant,
+	getProposal: getOsWorkspaceSkillDraftProposal,
+	listProposals: listOsWorkspaceSkillDraftProposals,
+	withdrawProposal: withdrawOsWorkspaceSkillDraftProposal,
+	submitProposal: (db, params) =>
+		submitSkillDraftProposal(
+			{
+				getGrant: getOsWorkspaceSkillDraftGrant,
+				getProposal: getOsWorkspaceSkillDraftProposal,
+				createProposal: createOsWorkspaceSkillDraftProposal,
+			},
+			db,
+			params,
+		),
+	getShareGrant: getOsShareSkillReadGrant,
+	countShareGrants: countWorkspaceShareSkillReadGrants,
+	setShareGrants: setOsShareSkillReadGrants,
 };
-export type SkillCollaborationResult<K extends SkillCollaborationOperation> =
-	SkillCollaborationResults[K];
 
-export interface WorkspaceSkillCollaborationRuntime {
-	workspaceSkillCollaboration<K extends SkillCollaborationOperation>(
-		scope: Scope,
-		query: SkillCollaborationQuery<K>,
-	): Promise<SkillCollaborationResult<K>>;
-}
-
-export async function executeWorkspaceSkillCollaboration<
+export function executeWorkspaceSkillCollaboration<
 	K extends SkillCollaborationOperation,
->(
-	db: Db,
-	scope: Scope,
-	query: SkillCollaborationQuery<K>,
-): Promise<SkillCollaborationResult<K>> {
-	const operation = query as SkillCollaborationQuery;
-	if (
-		operation.params.organizationId !== scope.organizationId ||
-		operation.params.workspaceId !== scope.workspaceId
-	)
-		throw new Error("Skill collaboration query is outside this workspace");
-	return execute(db, operation) as Promise<SkillCollaborationResult<K>>;
+>(db: TenantStoreDb, scope: Scope, query: SkillCollaborationQuery<K>) {
+	return runSkillCollaborationQuery(operations, db, scope, query);
 }
 
-async function execute(db: Db, query: SkillCollaborationQuery) {
-	switch (query.operation) {
-		case "getGrant":
-			return operations.getGrant(db, query.params);
-		case "setGrant":
-			return operations.setGrant(db, query.params);
-		case "getProposal":
-			return operations.getProposal(db, query.params);
-		case "listProposals":
-			return operations.listProposals(db, query.params);
-		case "withdrawProposal":
-			return operations.withdrawProposal(db, query.params);
-		case "submitProposal":
-			return operations.submitProposal(db, query.params);
-		case "getShareGrant":
-			return operations.getShareGrant(db, query.params);
-		case "countShareGrants":
-			return operations.countShareGrants(db, query.params);
-		case "setShareGrants":
-			return operations.setShareGrants(db, query.params, query.grants);
-	}
-}
-
-const GRANT_PILOT_LIMIT = 250;
-const PROPOSAL_PILOT_LIMIT = 10;
-
-export class SkillCollaborationPilotLimitError extends Error {}
-
-function checkSkillCollaborationPilotLimit(
-	snapshot: WorkspaceSkillCollaborationSnapshot,
-) {
-	if (
-		snapshot.grantRows.length > GRANT_PILOT_LIMIT ||
-		snapshot.proposalRows.length > PROPOSAL_PILOT_LIMIT ||
-		snapshot.shareRows.length > GRANT_PILOT_LIMIT
-	)
-		throw new SkillCollaborationPilotLimitError(
-			"Workspace skill collaboration exceeds the pilot migration limit",
-		);
-}
-
-export async function readWorkspaceSkillCollaborationSource(
-	source: DbQueryClient,
+function workspacePredicate(
+	table: { organizationId: SQLWrapper; workspaceId: SQLWrapper },
 	scope: Scope,
 ) {
-	const grants = coreTable(source, osWorkspaceSkillDraftGrants);
-	const proposals = coreTable(source, osWorkspaceSkillDraftProposals);
-	const shares = coreTable(source, osShareSkillReadGrants);
-	// A pilot is deliberately bounded. Larger workspaces need a paged migration.
-	const [grantRows, proposalRows, shareRows] = await source.batch([
-		source
-			.select()
-			.from(grants)
-			.where(workspacePredicate(grants, scope))
-			.limit(GRANT_PILOT_LIMIT + 1),
-		source
-			.select()
-			.from(proposals)
-			.where(workspacePredicate(proposals, scope))
-			.limit(PROPOSAL_PILOT_LIMIT + 1),
-		source
-			.select()
-			.from(shares)
-			.where(workspacePredicate(shares, scope))
-			.limit(GRANT_PILOT_LIMIT + 1),
-	]);
-	const snapshot = { grantRows, proposalRows, shareRows };
-	checkSkillCollaborationPilotLimit(snapshot);
-	return snapshot;
+	return and(
+		eq(table.organizationId, scope.organizationId),
+		eq(table.workspaceId, scope.workspaceId),
+	);
 }
-
-export type WorkspaceSkillCollaborationSnapshot = Awaited<
-	ReturnType<typeof readWorkspaceSkillCollaborationSource>
->;
 
 const grantKey = [
 	osWorkspaceSkillDraftGrants.organizationId,
@@ -161,9 +96,9 @@ export function importWorkspaceSkillCollaboration(
 			})
 			.run();
 	for (const row of snapshot.shareRows)
-		db.insert(osShareSkillReadGrants)
+		db.insert(tenantShareSkillReadGrants)
 			.values(row)
-			.onConflictDoUpdate({ target: osShareSkillReadGrants.id, set: row })
+			.onConflictDoUpdate({ target: tenantShareSkillReadGrants.id, set: row })
 			.run();
 }
 
@@ -177,7 +112,7 @@ export function readWorkspaceSkillCollaborationOwner(
 		T extends
 			| typeof osWorkspaceSkillDraftGrants
 			| typeof osWorkspaceSkillDraftProposals
-			| typeof osShareSkillReadGrants,
+			| typeof tenantShareSkillReadGrants,
 	>(table: T, limit: number) {
 		const query = db
 			.select()
@@ -186,53 +121,15 @@ export function readWorkspaceSkillCollaborationOwner(
 		return (mode === "pilot-report" ? query.limit(limit + 1) : query).all();
 	}
 	const snapshot = {
-		grantRows: rows(osWorkspaceSkillDraftGrants, GRANT_PILOT_LIMIT),
-		proposalRows: rows(osWorkspaceSkillDraftProposals, PROPOSAL_PILOT_LIMIT),
-		shareRows: rows(osShareSkillReadGrants, GRANT_PILOT_LIMIT),
+		grantRows: rows(osWorkspaceSkillDraftGrants, SKILL_GRANT_PILOT_LIMIT),
+		proposalRows: rows(
+			osWorkspaceSkillDraftProposals,
+			SKILL_PROPOSAL_PILOT_LIMIT,
+		),
+		shareRows: rows(tenantShareSkillReadGrants, SKILL_GRANT_PILOT_LIMIT),
 	};
 	if (mode === "pilot-report") checkSkillCollaborationPilotLimit(snapshot);
 	return snapshot;
-}
-
-/**
- * Restore statements that copy owner rows back into core, owner wins by
- * primary key. Core rows absent from the owner are left for parity to report.
- */
-export function buildRestoreWorkspaceSkillCollaborationStatements(
-	source: DbQueryClient,
-	snapshot: WorkspaceSkillCollaborationSnapshot,
-) {
-	const grants = coreTable(source, osWorkspaceSkillDraftGrants);
-	const proposals = coreTable(source, osWorkspaceSkillDraftProposals);
-	const shares = coreTable(source, osShareSkillReadGrants);
-	return [
-		...snapshot.grantRows.map((row) =>
-			source
-				.insert(grants)
-				.values(row)
-				.onConflictDoUpdate({
-					target: [
-						grants.organizationId,
-						grants.memberId,
-						grants.workspaceId,
-						grants.resourceId,
-					],
-					set: row,
-				}),
-		),
-		...snapshot.proposalRows.map((row) =>
-			source
-				.insert(proposals)
-				.values(row)
-				.onConflictDoUpdate({ target: proposals.id, set: row }),
-		),
-		...snapshot.shareRows.map((row) =>
-			source
-				.insert(shares)
-				.values(row)
-				.onConflictDoUpdate({ target: shares.id, set: row }),
-		),
-	];
 }
 
 export interface SkillCollaborationTableParity {
@@ -288,25 +185,6 @@ export async function compareWorkspaceSkillCollaboration(
 	);
 }
 
-/** Every workspace of the organization, for an organization-wide parity run. */
-export async function listSkillCollaborationPilotWorkspaceIds(
-	source: DbQueryClient,
-	organizationId: string,
-) {
-	const workspaces = coreTable(source, osWorkspaces);
-	const rows = await source
-		.select({ id: workspaces.id })
-		.from(workspaces)
-		.where(eq(workspaces.organizationId, organizationId))
-		.orderBy(asc(workspaces.id))
-		.limit(501);
-	if (rows.length > 500)
-		throw new SkillCollaborationPilotLimitError(
-			"Organization exceeds the skill collaboration pilot limit",
-		);
-	return rows.map((row) => row.id);
-}
-
 export function purgeWorkspaceSkillCollaboration(
 	db: TenantStoreDb,
 	scope: Scope,
@@ -314,7 +192,7 @@ export function purgeWorkspaceSkillCollaboration(
 	for (const table of [
 		osWorkspaceSkillDraftGrants,
 		osWorkspaceSkillDraftProposals,
-		osShareSkillReadGrants,
+		tenantShareSkillReadGrants,
 	]) {
 		db.delete(table).where(workspacePredicate(table, scope)).run();
 	}

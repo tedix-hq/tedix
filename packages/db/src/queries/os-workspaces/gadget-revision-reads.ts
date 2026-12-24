@@ -1,13 +1,13 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { sqliteIndexHint } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	type OsGadgetCodeRow,
-	type OsGadgetRevisionRow,
-	osGadgetCode as d1OsGadgetCode,
-	osGadgetCodeBlobs as d1OsGadgetCodeBlobs,
-	osGadgetRevisions as d1OsGadgetRevisions,
+	osGadgetCode,
+	osGadgetCodeBlobs,
+	osGadgetRevisions,
+} from "../../schema-pg/core";
+import type {
+	OsGadgetCodeRow,
+	OsGadgetRevisionRow,
 } from "../../schema/os-gadgets";
 import type { OsGadgetScopeParams } from "./gadgets";
 
@@ -15,7 +15,6 @@ export async function getOsGadgetRevision(
 	db: DbQueryClient,
 	params: { organizationId: string; revisionId: string },
 ): Promise<OsGadgetRevisionRow | undefined> {
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	const [row] = await db
 		.select()
 		.from(osGadgetRevisions)
@@ -35,14 +34,12 @@ export async function listOsGadgetRevisionsByIds(
 	params: { organizationId: string; revisionIds: string[] },
 ): Promise<Map<string, OsGadgetRevisionRow>> {
 	if (params.revisionIds.length === 0) return new Map();
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	const rows = await db
 		.select()
 		.from(osGadgetRevisions)
 		.where(
 			and(
-				// Unary plus keeps SQLite on the primary key instead of the org index.
-				sql`${sqliteIndexHint(db, osGadgetRevisions.organizationId)} = ${params.organizationId}`,
+				eq(osGadgetRevisions.organizationId, params.organizationId),
 				// bound-params: callers pass at most one revision id per listed gadget (limit 50)
 				inArray(osGadgetRevisions.id, params.revisionIds),
 			),
@@ -58,8 +55,6 @@ export async function getOsGadgetCode(
 	db: DbQueryClient,
 	params: { organizationId: string; revisionId: string },
 ): Promise<OsGadgetCodeRow | undefined> {
-	const osGadgetCode = coreTable(db, d1OsGadgetCode);
-	const osGadgetCodeBlobs = coreTable(db, d1OsGadgetCodeBlobs);
 	const [row] = await db
 		.select({
 			revisionId: osGadgetCode.revisionId,
@@ -111,7 +106,6 @@ export async function getOsGadgetCodeHash(
 	  }
 	| undefined
 > {
-	const osGadgetCode = coreTable(db, d1OsGadgetCode);
 	const [row] = await db
 		.select({
 			gadgetId: osGadgetCode.gadgetId,
@@ -135,7 +129,6 @@ export async function listOsGadgetRevisions(
 	params: OsGadgetScopeParams,
 	options: { limit?: number } = {},
 ): Promise<OsGadgetRevisionRow[]> {
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	return db
 		.select()
 		.from(osGadgetRevisions)

@@ -1,7 +1,17 @@
 /** Workspace-owned documents with R2 bodies and atomic SQLite writes. */
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import type { DbQueryClient } from "../../query-client";
+import {
+	and,
+	desc,
+	eq,
+	inArray,
+	isNull,
+	notInArray,
+	or,
+	type SQL,
+	type SQLWrapper,
+	sql,
+} from "drizzle-orm";
 import { type OsWorkspaceRow, osWorkspaces } from "../../schema/os-workspaces";
 import {
 	type NewOsOutputRevisionRow,
@@ -13,11 +23,44 @@ import {
 	tenantOsWorkspaceResources,
 } from "../../tenant-store/outputs-schema";
 import { prefixedColumns } from "../../utils/select";
-import {
-	type OsWorkspaceViewer,
-	osWorkspaceChildVisibleToPredicate,
-} from "../os-workspaces/workspaces";
+import type { OsWorkspaceViewer } from "../os-workspaces/workspaces";
 import type { TenantStoreDb } from "./tenant-store";
+
+const inIds = (column: SQLWrapper, ids: readonly string[]) =>
+	sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+
+/**
+ * The object's copy of `osWorkspaceChildVisibleToPredicate`: true unless the
+ * file belongs to a private workspace the viewer cannot see.
+ */
+function workspaceChildVisibleToPredicate(
+	db: TenantStoreDb,
+	organizationId: string,
+	viewer: OsWorkspaceViewer,
+): SQL | undefined {
+	const workspaceId = osOutputs.workspaceId;
+	if (viewer.onlyWorkspaceIds)
+		return or(isNull(workspaceId), inIds(workspaceId, viewer.onlyWorkspaceIds));
+	const hidden = db
+		.select({ id: osWorkspaces.id })
+		.from(osWorkspaces)
+		.where(
+			and(
+				eq(osWorkspaces.organizationId, organizationId),
+				eq(osWorkspaces.visibility, "private"),
+				viewer.userIds.length
+					? or(
+							isNull(osWorkspaces.ownerUserId),
+							sql`NOT (${inIds(osWorkspaces.ownerUserId, viewer.userIds)})`,
+						)
+					: undefined,
+				viewer.workspaceIds?.length
+					? sql`NOT (${inIds(osWorkspaces.id, viewer.workspaceIds)})`
+					: undefined,
+			),
+		);
+	return or(isNull(workspaceId), notInArray(workspaceId, hidden));
+}
 
 /** The directory row and authority marker commit together in WorkspaceDO. */
 export function initializeWorkspaceDirectory(
@@ -193,15 +236,7 @@ export async function listOsOutputs(
 	const conditions = [
 		eq(osOutputs.organizationId, organizationId),
 		outputFileNotRemoved(),
-		// The db argument only constructs the hidden-workspace subquery; the SQL
-		// it emits is client-agnostic, so the platform predicate signature is
-		// satisfied with this module's client.
-		osWorkspaceChildVisibleToPredicate(
-			db as unknown as DbQueryClient,
-			organizationId,
-			osOutputs.workspaceId,
-			viewer,
-		),
+		workspaceChildVisibleToPredicate(db, organizationId, viewer),
 	];
 	if (options.workspaceId) {
 		conditions.push(eq(osOutputs.workspaceId, options.workspaceId));

@@ -1,10 +1,9 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { workstationLeases } from "@tedix/db/schema/workstations";
+import { workstationLeases } from "@tedix/db/schema-pg/core";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
+import { coreSql } from "./storage-fence-setup";
 
 const orgId = "interaction-pilot";
 const at = "2026-12-01T12:00:00.000Z";
@@ -277,8 +276,6 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		epoch: 3,
 		at,
 	});
-	for (const ddl of tableDdl(workstationLeases, { foreignKeys: false }))
-		await env.DB.prepare(ddl).run();
 	const body = {
 		orgId,
 		leaseId: "lease-1",
@@ -291,7 +288,7 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	};
 	const revision = await source.saveWorkstationLeaseRefs(body);
 	expect(await source.saveWorkstationLeaseRefs(body)).toBe(revision);
-	await createDbQueryClient(env.DB).insert(workstationLeases).values({
+	await coreSql.db.insert(workstationLeases).values({
 		orgId,
 		id: "lease-1",
 		workstationId: "station",

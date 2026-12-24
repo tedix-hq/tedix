@@ -1,25 +1,20 @@
 import { and, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import {
-	type NewOsGadgetRevisionRow,
-	type NewOsGadgetRow,
-	type OsGadgetRevisionRow,
-	type OsGadgetRow,
-	osGadgets as d1OsGadgets,
+import { osGadgets, osWorkspaces } from "../../schema-pg/core";
+import type {
+	NewOsGadgetRevisionRow,
+	NewOsGadgetRow,
+	OsGadgetRevisionRow,
+	OsGadgetRow,
 } from "../../schema/os-gadgets";
-import {
-	type OsWorkspaceRow,
-	osWorkspaces as d1OsWorkspaces,
-} from "../../schema/os-workspaces";
+import type { OsWorkspaceRow } from "../../schema/os-workspaces";
 import { buildBlueprintUpgradeGadgetStatements } from "./upgrade-gadgets";
 
 /**
  * Blueprint upgrade application: re-pin one workspace onto a newer revision of
  * the blueprint it came from and reconcile its gadgets to that revision, in a
- * single D1 batch.
+ * single batch.
  *
  * CONCURRENCY. The whole operation is a compare-and-swap on the pin the plan
  * was computed against. Every statement is fenced on that OLD pin still being
@@ -99,8 +94,6 @@ export async function applyOsBlueprintUpgrade(
 	db: DbQueryClient,
 	params: ApplyOsBlueprintUpgradeParams,
 ): Promise<ApplyOsBlueprintUpgradeResult> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const { pinnedWorkspace, statements, syncOffsets } =
 		buildBlueprintUpgradeGadgetStatements(db, params);
 
@@ -122,36 +115,33 @@ export async function applyOsBlueprintUpgrade(
 	);
 
 	// Serialize pin changes and gadget revision writers inside the same batch.
-	const locks =
-		coreStore(db) === "postgres"
-			? [
-					db
-						.select({ id: osWorkspaces.id })
-						.from(osWorkspaces)
-						.where(
-							and(
-								eq(osWorkspaces.id, params.workspaceId),
-								eq(osWorkspaces.organizationId, params.organizationId),
-							),
-						),
-					db
-						.select({ id: osGadgets.id })
-						.from(osGadgets)
-						.where(
-							and(
-								eq(osGadgets.workspaceId, params.workspaceId),
-								eq(osGadgets.organizationId, params.organizationId),
-							),
-						)
-						.orderBy(osGadgets.id),
-				].map((query) =>
-					(
-						query as typeof query & {
-							for(strength: "update"): typeof query;
-						}
-					).for("update"),
-				)
-			: [];
+	const locks = [
+		db
+			.select({ id: osWorkspaces.id })
+			.from(osWorkspaces)
+			.where(
+				and(
+					eq(osWorkspaces.id, params.workspaceId),
+					eq(osWorkspaces.organizationId, params.organizationId),
+				),
+			),
+		db
+			.select({ id: osGadgets.id })
+			.from(osGadgets)
+			.where(
+				and(
+					eq(osGadgets.workspaceId, params.workspaceId),
+					eq(osGadgets.organizationId, params.organizationId),
+				),
+			)
+			.orderBy(osGadgets.id),
+	].map((query) =>
+		(
+			query as typeof query & {
+				for(strength: "update"): typeof query;
+			}
+		).for("update"),
+	);
 	const results = (
 		(await db.batch([...locks, ...statements] as [
 			BatchItem<"sqlite">,
@@ -199,7 +189,6 @@ export async function recordOsWorkspaceBlueprintDecision(
 	db: DbQueryClient,
 	params: RecordOsWorkspaceBlueprintDecisionParams,
 ): Promise<OsWorkspaceRow | undefined> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const [row] = await db
 		.update(osWorkspaces)
 		.set({

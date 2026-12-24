@@ -4,13 +4,12 @@ import {
 } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { type OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import {
-	osGadgetRevisions as d1OsGadgetRevisions,
-	osGadgetCode as d1OsGadgetCode,
-	osGadgetCodeBlobs as d1OsGadgetCodeBlobs,
-} from "../../schema/os-gadgets";
+	osGadgetCode,
+	osGadgetCodeBlobs,
+	osGadgetRevisions,
+} from "../../schema-pg/core";
+import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import { normalizeStoredJsonText } from "../../utils/json";
 import { getOsGadgetRevision } from "./gadget-revisions";
 
@@ -28,9 +27,6 @@ export async function rebaseStaleAppProposal(
 ): Promise<
 	RebasedAppProposal | (StaleProposalResult & { conflictingPaths?: string[] })
 > {
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
-	const osGadgetCode = coreTable(db, d1OsGadgetCode);
-	const osGadgetCodeBlobs = coreTable(db, d1OsGadgetCodeBlobs);
 	const stale = { reason: "stale_base" } as const;
 	const current = await getOsGadgetRevision(db, {
 		organizationId: proposal.organizationId,

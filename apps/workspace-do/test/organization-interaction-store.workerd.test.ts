@@ -2,61 +2,36 @@ import { env, runInDurableObject } from "cloudflare:test";
 import type { DurableObject } from "cloudflare:workers";
 import type { WorkInteraction } from "@tedix/db/schema/work-interactions";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { beforeEach, expect, test } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
 import { pilotAttemptHeartbeat } from "../src/interaction-store-attempts";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizations } from "@tedix/db/schema/organizations";
-import { workDue } from "@tedix/db/schema/work-due";
-import { eq } from "drizzle-orm";
-import { tedis } from "@tedix/db/schema/tedis";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { commitmentWakeOutbox } from "@tedix/db/schema/commitment-wake-outbox";
 import {
-	workAttemptMessages,
-	workAttemptSteps,
-} from "@tedix/db/schema/work-attempt-activity";
-import {
-	workAttemptOutcomes,
-	workAttempts,
-} from "@tedix/db/schema/work-attempts";
-import { workEvents } from "@tedix/db/schema/work-events";
-import { workEvidence } from "@tedix/db/schema/work-evidence";
-import {
-	workItemComments,
-	workItems,
-	workItemRelations,
-} from "@tedix/db/schema/work-items";
-import { projects } from "@tedix/db/schema/projects";
-import { workItemSources } from "@tedix/db/schema/work-item-sources";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "@tedix/db/schema/external-agent-identity";
-import {
+	commitmentWakeOutbox,
+	organizationMembers,
+	organizations,
+	projects,
 	workAdmissions,
-	workBudgetEnvelopes,
-	workBudgetReservations,
-	workResourceReservations,
-	workResourcePools,
-} from "@tedix/db/schema/work-factory";
-import {
 	workApprovalDecisions,
 	workApprovalProposals,
-} from "@tedix/db/schema/work-approvals";
-import {
+	workAttempts,
+	workDue,
+	workEvents,
 	workInteractions,
-	workInteractionResponses,
-	workInteractionDeliveries,
-	workInteractionReplyDrafts,
-} from "@tedix/db/schema/work-interactions";
+	workItemComments,
+	workItemRelations,
+	workItemSources,
+	workItems,
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "@tedix/db/schema-pg/core";
+import { eq, sql } from "drizzle-orm";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
+import { coreSql, fixtureSql } from "./storage-fence-setup";
 
 const now = "2026-12-01T12:00:00.000Z";
 const orgId = "interaction-pilot";
@@ -110,84 +85,31 @@ function store(owner: string) {
 
 const all = { limit: 201 };
 
-async function createTables(...tables: Parameters<typeof tableDdl>[0][]) {
-	for (const table of tables) {
-		for (const ddl of tableDdl(table, { foreignKeys: false }))
-			await env.DB.prepare(ddl).run();
-	}
-}
-
 async function addMember(userId: string) {
-	await createDbQueryClient(env.DB)
-		.insert(organizationMembers)
-		.values({
-			id: `${userId}-membership`,
-			organizationId: orgId,
-			userId,
-			descopeUserId: `${userId}-sub`,
-			email: `${userId}@example.test`,
-			role: "member",
-			status: "active",
-		});
+	await coreSql.seed.insert(organizationMembers).values({
+		id: `${userId}-membership`,
+		organizationId: orgId,
+		userId,
+		descopeUserId: `${userId}-sub`,
+		email: `${userId}@example.test`,
+		role: "member",
+		status: "active",
+	});
 }
-
-beforeEach(async () => {
-	await createTables(
-		workItems,
-		workAttempts,
-		workEvents,
-		workItemComments,
-		workAttemptMessages,
-		workAttemptOutcomes,
-		workAttemptSteps,
-		workAdmissions,
-		workBudgetEnvelopes,
-		workResourceReservations,
-		workBudgetReservations,
-		workApprovalProposals,
-		workApprovalDecisions,
-		workInteractions,
-		workInteractionResponses,
-		workInteractionDeliveries,
-		workInteractionReplyDrafts,
-		organizationMembers,
-		tedis,
-		externalAgentPrincipals,
-		externalAgentSessions,
-	);
-	const bindings = env as unknown as Record<
-		"APPROVAL_TEST_TRIGGERS" | "INTERACTION_TEST_TRIGGERS",
-		string
-	>;
-	for (const source of [
-		bindings.APPROVAL_TEST_TRIGGERS,
-		bindings.INTERACTION_TEST_TRIGGERS,
-	]) {
-		for (const trigger of JSON.parse(source) as string[])
-			await env.DB.prepare(trigger).run();
-	}
-});
 
 test("dispatch shadow counts only its organization and refuses an old summary", async () => {
-	await createTables(
-		organizations,
-		workDue,
-		workEvidence,
-		workItemRelations,
-		workResourcePools,
-		tediApprovalRequests,
-	);
-	const db = createDbQueryClient(env.DB);
+	const db = coreSql.db;
 	const next = "2026-12-01T12:02:00.000Z";
 	const future = "2026-12-01T12:10:00.000Z";
-	await db
+	await coreSql.seed
 		.insert(organizations)
 		.values([orgId, otherOrg].map((id) => ({ id, name: id, slug: id })));
-	await db.insert(workItems).values(
+	await coreSql.seed.insert(workItems).values(
 		[orgId, otherOrg].map((id) => ({
 			id: `work-${id}`,
 			orgId: id,
 			title: "Work",
+			admissionSpecRevision: "seed",
 			disposition: "accepted" as const,
 			executorType: "external_agent" as const,
 			executorId: "lane",
@@ -195,7 +117,7 @@ test("dispatch shadow counts only its organization and refuses an old summary", 
 			createdAt: now,
 		})),
 	);
-	await db.insert(workDue).values(
+	await coreSql.seed.insert(workDue).values(
 		[orgId, otherOrg].map((id) => ({
 			orgId: id,
 			kind: "lane-stale" as const,
@@ -241,12 +163,13 @@ test("dispatch shadow counts only its organization and refuses an old summary", 
 });
 
 test("rebuilds the exact approval receipt after a retry and keeps the inbox in sync", async () => {
-	const db = createDbQueryClient(env.DB);
+	const db = coreSql.db;
 	await addMember("approver");
-	await db.insert(workItems).values({
+	await coreSql.seed.insert(workItems).values({
 		id: "work",
 		orgId,
 		title: "Review Work",
+		admissionSpecRevision: "seed",
 		version: 1,
 		createdAt: now,
 	});
@@ -266,7 +189,7 @@ test("rebuilds the exact approval receipt after a retry and keeps the inbox in s
 		createdAt: now,
 		expiresAt: "2026-12-02T12:00:00.000Z",
 	} satisfies typeof workApprovalProposals.$inferInsert;
-	await db.insert(workApprovalProposals).values(proposal);
+	await coreSql.seed.insert(workApprovalProposals).values(proposal);
 	const owner = store(orgId);
 	const input = {
 		id: "receipt",
@@ -466,9 +389,9 @@ test("commits one response and delivery, replays it, and restores exact tenant h
 });
 
 test("serves shared history of any length, mirrors the local CAS with its receipt, and restores a lost copy", async () => {
-	const db = createDbQueryClient(env.DB);
+	const db = coreSql.db;
 	await addMember("respondent");
-	await db.insert(workInteractions).values(
+	await coreSql.seed.insert(workInteractions).values(
 		["live-request", "cancel-race", "faulty", "long"].map((id) => ({
 			...interaction,
 			id,
@@ -521,7 +444,10 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 		"pending",
 	]);
 	const published = await shared(input.interactionId);
-	expect(published.responses).toEqual(recovered.responses);
+	// Only the shared rows carry their insertion sequence.
+	expect(published.responses).toEqual(
+		recovered.responses.map((row) => expect.objectContaining(row)),
+	);
 	expect(
 		published.deliveries.map(({ responseId }) => responseId).sort(),
 	).toEqual(["live-response", "pending"]);
@@ -546,9 +472,14 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 	});
 
 	// A failed receipt write rolls the response back; an exact retry succeeds.
-	await env.DB.prepare(
-		"CREATE TRIGGER receipt_fault BEFORE INSERT ON work_interaction_deliveries BEGIN SELECT RAISE(ABORT, 'receipt fault'); END",
-	).run();
+	await coreSql.db.batch([
+		coreSql.db.run(
+			sql`CREATE FUNCTION receipt_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'receipt fault'; END $$`,
+		),
+		coreSql.db.run(
+			sql`CREATE TRIGGER receipt_fault BEFORE INSERT ON work_interaction_deliveries FOR EACH ROW EXECUTE FUNCTION receipt_fault()`,
+		),
+	]);
 	const faulty = { ...input, id: "faulty-response", interactionId: "faulty" };
 	await runInDurableObject(owner, async (instance) => {
 		await expect(
@@ -556,7 +487,7 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 		).rejects.toThrow();
 	});
 	expect(await shared("faulty")).toEqual({ responses: [], deliveries: [] });
-	await env.DB.prepare("DROP TRIGGER receipt_fault").run();
+	await fixtureSql("DROP FUNCTION receipt_fault CASCADE").run();
 	const fixed = await owner.pilotRespond(orgId, faulty);
 	expect(fixed.request.version).toBe(2);
 	expect(await shared("faulty")).toMatchObject({
@@ -564,11 +495,10 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 		deliveries: [{ responseId: faulty.id }],
 	});
 	// A response saved before receipts shared its batch gets one on retry.
-	await env.DB.prepare(
+	await fixtureSql(
 		"DELETE FROM work_interaction_deliveries WHERE response_id = ?",
-	)
-		.bind(faulty.id)
-		.run();
+		faulty.id,
+	).run();
 	expect((await owner.pilotRespond(orgId, faulty)).replayed).toBe(true);
 	expect((await shared("faulty")).deliveries).toHaveLength(1);
 
@@ -636,6 +566,41 @@ const leaseEnd = "2026-12-01T12:05:00.000Z";
 const stale = { error: expect.objectContaining({ code: "STALE_ATTEMPT" }) };
 const notReady = { error: expect.objectContaining({ code: "NOT_READY" }) };
 
+/** Attempt writes check that their holder's session is active. */
+async function seedExecutor() {
+	const db = coreSql.seed;
+	await db
+		.insert(externalAgentPrincipals)
+		.values({
+			id: lease.executorId,
+			organizationId: orgId,
+			key: lease.executorId,
+			displayName: "Agent",
+			credentialBindingType: "owner_user",
+			credentialBindingId: "owner",
+			createdByType: "user",
+			createdById: "owner",
+		})
+		.onConflictDoNothing();
+	await db
+		.insert(externalAgentSessions)
+		.values({
+			id: lease.sessionId,
+			organizationId: orgId,
+			principalId: lease.executorId,
+			externalSessionKey: lease.externalSessionKey,
+			harness: "codex",
+			harnessVersion: "1",
+			modelProvider: "fixture",
+			modelId: "fixture",
+			modelVersion: "1",
+			identitySource: "explicit",
+			startedAt: now,
+			lastSeenAt: now,
+		})
+		.onConflictDoNothing();
+}
+
 function heldBy(workItemId: string, attemptId: string, executorId: string) {
 	return {
 		orgId,
@@ -648,15 +613,17 @@ function heldBy(workItemId: string, attemptId: string, executorId: string) {
 }
 
 async function seedAttempt(id: string, attemptId: string) {
-	const db = createDbQueryClient(env.DB);
-	await db.insert(workItems).values({
+	await seedExecutor();
+	const db = coreSql.db;
+	await coreSql.seed.insert(workItems).values({
 		id,
 		orgId,
 		title: id,
+		admissionSpecRevision: "seed",
 		version: 1,
 		createdAt: now,
 	});
-	await db.insert(workAttempts).values({
+	await coreSql.seed.insert(workAttempts).values({
 		id: attemptId,
 		orgId,
 		workItemId: id,
@@ -775,7 +742,7 @@ test("a heartbeat for a non-current Attempt is refused before the shared store o
 				operation: (db: ReturnType<typeof createDbQueryClient>) => Promise<T>,
 			) => {
 				shared += 1;
-				const db = createDbQueryClient(env.DB);
+				const db = coreSql.db;
 				return operation(db);
 			},
 			transactionSync: <T>(operation: () => T) =>
@@ -800,7 +767,7 @@ test("a heartbeat for a non-current Attempt is refused before the shared store o
 
 test("a settlement is written once, including after its organization receipt was lost", async () => {
 	const owner = store(orgId);
-	const db = createDbQueryClient(env.DB);
+	const db = coreSql.db;
 	const events = async () => (await db.select().from(workEvents)).length;
 	const retry = await claimConfirmed(owner, "retry");
 	const settle = {
@@ -988,7 +955,7 @@ test("a failed reservation insert rolls back the whole replacement", async () =>
 
 test("a paused Attempt keeps its lease until its own holder resumes it on the same Work version", async () => {
 	const owner = store(orgId);
-	const db = createDbQueryClient(env.DB);
+	const db = coreSql.db;
 	const attemptId = "pause-attempt";
 	await seedAttempt("pause", attemptId);
 	const fence = await claim(owner, "pause");
@@ -1139,24 +1106,15 @@ test("session revocation outlives the store instance and ended sessions never re
 	).toEqual({ ok: { state: "ended" } });
 });
 
-function createWorkRecordTables() {
-	return createTables(
-		commitmentWakeOutbox,
-		workItemRelations,
-		workItemSources,
-		projects,
-	);
-}
-
 test("Work identity, comments and wakes agree with the shared store across restore and replay", async () => {
-	await createWorkRecordTables();
-	const db = createDbQueryClient(env.DB);
+	const db = coreSql.db;
 	const later = "2026-12-01T12:05:00.000Z";
-	await db.insert(workItems).values([
+	await coreSql.seed.insert(workItems).values([
 		{
 			id: "record",
 			orgId,
 			title: "Pilot Work",
+			admissionSpecRevision: "seed",
 			disposition: "accepted",
 			executorType: "external_agent",
 			executorId: "lane",
@@ -1164,9 +1122,15 @@ test("Work identity, comments and wakes agree with the shared store across resto
 			version: 2,
 			createdAt: now,
 		},
-		{ id: "foreign", orgId: otherOrg, title: "Other", createdAt: now },
+		{
+			id: "foreign",
+			orgId: otherOrg,
+			title: "Other",
+			admissionSpecRevision: "seed",
+			createdAt: now,
+		},
 	]);
-	await db.insert(workAdmissions).values({
+	await coreSql.seed.insert(workAdmissions).values({
 		id: "admission-1",
 		orgId,
 		workItemId: "record",
@@ -1174,12 +1138,14 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		admissionSpecRevision: "spec",
 		executorType: "external_agent",
 		executorId: "lane",
+		executorSessionId: "session",
+		externalSessionKey: "codex:one",
 		decision: "admitted",
 		decidedAt: now,
 		expiresAt: later,
 		createdAt: now,
 	});
-	await db.insert(workItemComments).values([
+	await coreSql.seed.insert(workItemComments).values([
 		{
 			id: "comment-1",
 			orgId,
@@ -1208,7 +1174,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 			createdAt: now,
 		},
 	]);
-	await db.insert(workEvents).values({
+	await coreSql.seed.insert(workEvents).values({
 		id: "event-accepted",
 		orgId,
 		workItemId: "record",
@@ -1217,7 +1183,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		actorId: "owner",
 		occurredAt: now,
 	});
-	await db.insert(workInteractions).values({
+	await coreSql.seed.insert(workInteractions).values({
 		...interaction,
 		id: "owner-update",
 		workItemId: "record",
@@ -1231,7 +1197,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		dueAt,
 		nextSendAt: dueAt,
 	});
-	await db.insert(commitmentWakeOutbox).values([
+	await coreSql.seed.insert(commitmentWakeOutbox).values([
 		wake("work_item", "record", later),
 		{ ...wake("work_event", "event-accepted", now), completedAt: now },
 		wake("interaction", "owner-update", later),
@@ -1256,7 +1222,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		.update(workItems)
 		.set({ executorId: "other-lane", version: 3 })
 		.where(eq(workItems.id, "record"));
-	await db.insert(workAdmissions).values({
+	await coreSql.seed.insert(workAdmissions).values({
 		id: "admission-2",
 		orgId,
 		workItemId: "record",
@@ -1264,6 +1230,8 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		admissionSpecRevision: "spec",
 		executorType: "external_agent",
 		executorId: "other-lane",
+		executorSessionId: "session",
+		externalSessionKey: "codex:one",
 		decision: "admitted",
 		decidedAt: later,
 		expiresAt: later,
@@ -1274,7 +1242,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		.set({ body: "First note, edited", metadata: { editedAt: later } })
 		.where(eq(workItemComments.id, "comment-1"));
 	await db.delete(workItemComments).where(eq(workItemComments.id, "comment-2"));
-	await db.insert(workItemComments).values({
+	await coreSql.seed.insert(workItemComments).values({
 		id: "comment-3",
 		orgId,
 		workItemId: "record",
@@ -1387,17 +1355,17 @@ test("Work identity, comments and wakes agree with the shared store across resto
 });
 
 test("blocker readiness, source visibility and cross-organization denial agree before and after restore", async () => {
-	await createWorkRecordTables();
-	const db = createDbQueryClient(env.DB);
+	const db = coreSql.db;
 	const later = "2026-12-01T12:05:00.000Z";
 	const item = (id: string, owner = orgId) => ({
 		id,
 		orgId: owner,
 		title: id,
+		admissionSpecRevision: "seed",
 		disposition: "accepted" as const,
 		createdAt: now,
 	});
-	await db
+	await coreSql.seed
 		.insert(workItems)
 		.values([
 			item("dependent"),
@@ -1406,7 +1374,7 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 			item("related"),
 			item("foreign", otherOrg),
 		]);
-	await db.insert(projects).values([
+	await coreSql.seed.insert(projects).values([
 		{ id: "project", orgId, key: "P", name: "Pilot", createdAt: now },
 		{
 			id: "project-foreign",
@@ -1429,7 +1397,7 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		relationType,
 		createdAt: now,
 	});
-	await db.insert(workItemRelations).values([
+	await coreSql.seed.insert(workItemRelations).values([
 		relation("blocks-open", "blocker", "dependent"),
 		relation("blocks-finished", "finished", "dependent"),
 		relation("references", "dependent", "related", "references"),
@@ -1449,7 +1417,7 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		createdAt: now,
 		...extra,
 	});
-	await db
+	await coreSql.seed
 		.insert(workItemSources)
 		.values([
 			source("source-live", { projectId: "project", title: "Brief" }),
@@ -1480,14 +1448,14 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 	await db
 		.delete(workItemRelations)
 		.where(eq(workItemRelations.id, "references"));
-	await db
+	await coreSql.seed
 		.insert(workItemRelations)
 		.values(relation("blocks-new", "related", "dependent"));
 	await db
 		.update(workItemSources)
 		.set({ state: "tombstoned", tombstonedAt: later, updatedAt: later })
 		.where(eq(workItemSources.id, "source-live"));
-	await db.insert(workItemSources).values(source("source-new"));
+	await coreSql.seed.insert(workItemSources).values(source("source-new"));
 	const drift = await owner.pilotWorkRecordParity(dependent);
 	expect(drift.mismatches).toEqual(
 		expect.arrayContaining([

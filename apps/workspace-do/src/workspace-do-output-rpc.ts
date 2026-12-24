@@ -14,7 +14,7 @@ import type {
 	SkillCollaborationOperation,
 	SkillCollaborationQuery,
 	SkillCollaborationResult,
-} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+} from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import type { WorkspaceCurrentOutput } from "./app-output-read";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceServices } from "./workspace-do-wiring";

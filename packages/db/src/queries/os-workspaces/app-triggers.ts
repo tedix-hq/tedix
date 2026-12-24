@@ -1,22 +1,15 @@
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
-import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonRead,
-	jsonWrite,
-	sqliteIndexHint,
-} from "../../core-store/dialect";
+import { booleanValue, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import {
-	osGadgetRevisions as d1OsGadgetRevisions,
-	osGadgets as d1OsGadgets,
-} from "../../schema/os-gadgets";
-import { osGadgetExecutions as d1OsGadgetExecutions } from "../../schema/os-gadget-executions";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
 import { prefixedColumns } from "../../utils/select";
 import type { OsGadgetScopeParams } from "./gadgets";
+import {
+	osGadgetExecutions,
+	osGadgetRevisions,
+	osGadgets,
+	osWorkspaces,
+} from "../../schema-pg/core";
 
 /** Update one switch without overwriting a concurrent choice for another trigger. */
 export async function setOsAppTriggerEnabled(
@@ -31,7 +24,6 @@ export async function setOsAppTriggerEnabled(
 		cron?: string;
 	},
 ) {
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const now = Date.now();
 	const nextRunAt =
 		params.enabled && params.cron
@@ -43,13 +35,12 @@ export async function setOsAppTriggerEnabled(
 		nextRunAt,
 	};
 	const alreadyScheduled = and(
-		matchingEnabledAppTrigger(db, osGadgets.triggerEnabled, params),
+		matchingEnabledAppTrigger(osGadgets.triggerEnabled, params),
 		isNotNull(
-			jsonRead(db, osGadgets.triggerEnabled, [params.triggerId, "nextRunAt"]),
+			jsonRead(osGadgets.triggerEnabled, [params.triggerId, "nextRunAt"]),
 		),
 	);
 	const updated = jsonWrite(
-		db,
 		osGadgets.triggerEnabled,
 		[params.triggerId],
 		choice,
@@ -76,18 +67,14 @@ export async function setOsAppTriggerEnabled(
 }
 
 function matchingEnabledAppTrigger(
-	db: DbQueryClient,
-	column: typeof d1OsGadgets.triggerEnabled,
+	column: typeof osGadgets.triggerEnabled,
 	params: { triggerId: string; definition: string },
 ) {
 	return and(
+		eq(jsonRead(column, [params.triggerId, "definition"]), params.definition),
 		eq(
-			jsonRead(db, column, [params.triggerId, "definition"]),
-			params.definition,
-		),
-		eq(
-			jsonRead(db, column, [params.triggerId, "enabled"], "boolean"),
-			booleanValue(db, true),
+			jsonRead(column, [params.triggerId, "enabled"], "boolean"),
+			booleanValue(true),
 		),
 	);
 }
@@ -103,14 +90,12 @@ export async function setOsAppScheduleNextRun(
 		nextRunAt: string;
 	},
 ): Promise<boolean> {
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const path = [params.triggerId, "nextRunAt"];
-	const current = jsonRead(db, osGadgets.triggerEnabled, path);
+	const current = jsonRead(osGadgets.triggerEnabled, path);
 	const [row] = await db
 		.update(osGadgets)
 		.set({
 			triggerEnabled: jsonWrite(
-				db,
 				osGadgets.triggerEnabled,
 				path,
 				params.nextRunAt,
@@ -122,7 +107,7 @@ export async function setOsAppScheduleNextRun(
 				eq(osGadgets.id, params.gadgetId),
 				eq(osGadgets.currentRevisionId, params.revisionId),
 				eq(osGadgets.status, "active"),
-				matchingEnabledAppTrigger(db, osGadgets.triggerEnabled, params),
+				matchingEnabledAppTrigger(osGadgets.triggerEnabled, params),
 				params.expectedNextRunAt === undefined
 					? isNull(current)
 					: eq(current, params.expectedNextRunAt),
@@ -136,11 +121,7 @@ export async function lastOsAppTriggerRuns(
 	db: DbQueryClient,
 	params: OsGadgetScopeParams,
 ) {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
-	const triggerId =
-		coreStore(db) === "postgres"
-			? sql<string>`${osGadgetExecutions.policyDecision}::jsonb #>> '{trigger,id}'`
-			: sql<string>`json_extract(${osGadgetExecutions.policyDecision}, '$.trigger.id')`;
+	const triggerId = sql<string>`${osGadgetExecutions.policyDecision}::jsonb #>> '{trigger,id}'`;
 	return db
 		.select({
 			triggerId,
@@ -166,9 +147,6 @@ export async function listTriggeredRuntimeApps(
 	db: DbQueryClient,
 	params: { limit: number; organizationId?: string; offset?: number },
 ) {
-	const osGadgets = coreTable(db, d1OsGadgets);
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	return db
 		.select({
 			gadget: prefixedColumns(osGadgets, "gadget"),
@@ -188,7 +166,7 @@ export async function listTriggeredRuntimeApps(
 				eq(osGadgetRevisions.id, osGadgets.currentRevisionId),
 				eq(osGadgetRevisions.organizationId, osGadgets.organizationId),
 				// Keep the revision-id seek: an app's revision history is unbounded.
-				sql`${sqliteIndexHint(db, osGadgetRevisions.gadgetId)} = ${osGadgets.id}`,
+				sql`${osGadgetRevisions.gadgetId} = ${osGadgets.id}`,
 			),
 		)
 		.where(

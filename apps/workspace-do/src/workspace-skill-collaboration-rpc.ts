@@ -61,11 +61,10 @@ export async function reportOrganizationSkillCollaborationParity(
 		throw new Error(
 			"A skill collaboration parity report names one organization",
 		);
-	const {
-		listSkillCollaborationPilotWorkspaceIds,
-		SkillCollaborationPilotLimitError,
-	} =
-		await import("@tedix/db/queries/durable-sqlite/workspace-skill-collaboration");
+	const { listSkillCollaborationPilotWorkspaceIds } =
+		await import("@tedix/db/queries/os-workspaces/skill-collaboration");
+	const { SkillCollaborationPilotLimitError } =
+		await import("@tedix/db/queries/os-workspaces/skill-collaboration-rpc");
 	let inventory: "complete" | "workspace_limit_exceeded" | "unavailable" =
 		"complete";
 	let workspaceIds: string[] = [];
@@ -122,7 +121,7 @@ export async function moveOrganizationSkillCollaboration(
 			"This organization is not selected for the skill collaboration pilot",
 		);
 	const { listSkillCollaborationPilotWorkspaceIds } =
-		await import("@tedix/db/queries/durable-sqlite/workspace-skill-collaboration");
+		await import("@tedix/db/queries/os-workspaces/skill-collaboration");
 	const workspaceIds = await withWorkspaceCoreStore(env, ctx, () =>
 		listSkillCollaborationPilotWorkspaceIds(coreQueryDb(env), organizationId),
 	);

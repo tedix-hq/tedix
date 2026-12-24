@@ -1,8 +1,6 @@
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
 import type { DbClient } from "../client";
-import { osShareSessions } from "../schema/os-shares";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
@@ -15,6 +13,7 @@ import {
 	revokeOsShareLink,
 	updateOsShareLinkSettings,
 } from "./os-shares";
+import { osShareSessions } from "../schema-pg/core";
 
 const roles = ["viewer", "use", "edit", "build"] as const;
 const actions = [
@@ -154,7 +153,7 @@ async function runSequence(
 			expect(Boolean(share.revokedAt)).toBe(model.revoked);
 			expect(Boolean(share.disabledAt)).toBe(model.disabled);
 		}
-		const sessions = await db.select().from(coreTable(db, osShareSessions));
+		const sessions = await db.select().from(osShareSessions);
 		expect(sessions).toHaveLength(model.sessions.size);
 		for (const session of sessions)
 			expect(session.revokedAt === null).toBe(model.sessions.get(session.id));

@@ -28,8 +28,8 @@ import { z } from "zod";
 import {
 	ensureOsWorkspaceResource,
 	findOsWorkspaceTenantResource,
-	projectOsWorkspaceResource,
-} from "@tedix/db/queries/os-workspaces/resources";
+} from "@tedix/db/queries/durable-sqlite/workspace-resources";
+import { projectOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import type { CreateAppInput, CreatedApp } from "./data-port";
 import { getAppCode } from "./data-port-app-queries";
 import type { TenantDataPortDeps } from "./data-port-tenant";

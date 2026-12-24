@@ -4,8 +4,7 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import { expect, it } from "vite-plus/test";
-import { coreTable, createCoreStore } from "../../core-store/client";
-import { osWorkspaces } from "../../schema/os-workspaces";
+import { createCoreStore } from "../../core-store/client";
 import {
 	organizations as pgOrganizations,
 	osBlueprintRevisions as pgOsBlueprintRevisions,
@@ -113,7 +112,7 @@ it(
 					`INSERT INTO organizations(id, name, slug) VALUES ('org-wire', 'Wire Org', 'org-wire')`,
 				),
 			);
-			await db.insert(coreTable(db, osWorkspaces)).values({
+			await db.insert(pgOsWorkspaces).values({
 				id: "ws-wire",
 				organizationId: "org-wire",
 				name: "Wire Workspace",

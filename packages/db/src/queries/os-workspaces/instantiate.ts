@@ -10,41 +10,41 @@ import {
 } from "./provisioning";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { chunkForBoundParams } from "../../utils/batch";
 import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import {
 	buildEnsureOsGadgetCodeBlobStatement,
 	splitOsGadgetCodeRow,
 } from "./gadget-code";
 import {
-	type NewOsBlueprintRevisionRow,
-	type NewOsBlueprintRow,
-	type OsBlueprintRevisionRow,
-	type OsBlueprintRow,
-	osBlueprintRevisions as d1OsBlueprintRevisions,
-	osBlueprints as d1OsBlueprints,
+	osBlueprintRevisions,
+	osBlueprints,
+	osGadgetCode,
+	osGadgetRevisions,
+	osGadgets,
+	osWorkspaceResources,
+	osWorkspaces,
+} from "../../schema-pg/core";
+import type {
+	NewOsBlueprintRevisionRow,
+	NewOsBlueprintRow,
+	OsBlueprintRevisionRow,
+	OsBlueprintRow,
 } from "../../schema/os-blueprints";
-import {
-	type NewOsGadgetRevisionRow,
-	type NewOsGadgetRow,
-	type OsGadgetRevisionRow,
-	type OsGadgetRow,
-	osGadgetCode as d1OsGadgetCode,
-	osGadgetRevisions as d1OsGadgetRevisions,
-	osGadgets as d1OsGadgets,
+import type {
+	NewOsGadgetRevisionRow,
+	NewOsGadgetRow,
+	OsGadgetRevisionRow,
+	OsGadgetRow,
 } from "../../schema/os-gadgets";
-import {
-	type NewOsWorkspaceRow,
-	type NewOsWorkspaceResourceRow,
-	type OsWorkspaceRow,
-	type OsWorkspaceResourceRow,
-	osWorkspaces as d1OsWorkspaces,
-	osWorkspaceResources as d1OsWorkspaceResources,
+import type {
+	NewOsWorkspaceRow,
+	NewOsWorkspaceResourceRow,
+	OsWorkspaceRow,
+	OsWorkspaceResourceRow,
 } from "../../schema/os-workspaces";
-import {
-	type osOutputs,
-	type osOutputRevisions,
+import type {
+	osOutputs,
+	osOutputRevisions,
 } from "../../tenant-store/outputs-schema";
 
 /**
@@ -71,7 +71,7 @@ export interface InstantiateOsBlueprintParams {
 	resources?: NewOsWorkspaceResourceRow[];
 	outputs?: (typeof osOutputs.$inferInsert)[];
 	outputRevisions?: (typeof osOutputRevisions.$inferInsert)[];
-	code?: (typeof d1OsGadgetCode.$inferInsert)[];
+	code?: (typeof osGadgetCode.$inferInsert)[];
 	provisioning?: BlueprintProvisioningRows;
 }
 
@@ -87,21 +87,11 @@ export interface InstantiateOsBlueprintResult {
 	resources: OsWorkspaceResourceRow[];
 }
 
-/**
- * D1 caps a statement at 100 bound parameters; a gadget row binds 15 columns
- * and a revision row 9, so multi-row inserts are chunked well under the cap.
- * The chunks stay inside one `db.batch()`, which D1 rolls back as a unit.
- */
-const GADGETS_PER_STATEMENT = 6;
-const REVISIONS_PER_STATEMENT = 8;
-const RESOURCES_PER_STATEMENT = 5;
-
 /** Retain a retryable directory without publishing a successful apply receipt. */
 export async function prepareOsBlueprintWorkspace(
 	db: DbQueryClient,
 	input: NewOsWorkspaceRow,
 ) {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	let conflict: unknown;
 	try {
 		await db
@@ -147,9 +137,8 @@ export async function prepareOsBlueprintWorkspace(
  * All ids are caller-generated fresh UUIDs, so unlike the append path there is
  * no CAS to guard: gadget rows are inserted with `current_revision_id` already
  * pointing at their revision-1 row, and a copied blueprint row with its pointer
- * already on its revision-1 row. The whole materialization is one `db.batch()`
- * (D1 has no `BEGIN`; `batch` IS the transaction primitive), so a lost
- * unique-name race on EITHER the blueprint name or the workspace name fails the
+ * already on its revision-1 row. The whole materialization is one
+ * `db.batch()`, which is one transaction, so a lost unique-name race on EITHER the blueprint name or the workspace name fails the
  * batch and leaves nothing behind — no orphan blueprint, no partial gadgets.
  * The caller maps the violation to CONFLICT. A prepared directory is retained
  * across failed object writes; provisioning and its receipt still commit together.
@@ -159,13 +148,6 @@ export async function instantiateOsBlueprint(
 	params: InstantiateOsBlueprintParams,
 	preparedWorkspace?: OsWorkspaceRow,
 ): Promise<InstantiateOsBlueprintResult> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const osBlueprints = coreTable(db, d1OsBlueprints);
-	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
-	const osGadgets = coreTable(db, d1OsGadgets);
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
-	const osGadgetCode = coreTable(db, d1OsGadgetCode);
-	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
 	if (params.outputs?.length || params.outputRevisions?.length)
 		throw new Error(
 			"Blueprint document writes require the workspace object service",
@@ -175,26 +157,20 @@ export async function instantiateOsBlueprint(
 	const revisionsById = new Map(
 		params.revisions.map((revision) => [revision.id, revision]),
 	);
-	const gadgetChunks = chunkForBoundParams(
-		params.gadgets.map((gadget) => ({
-			...gadget,
-			hasRuntimeTriggers: osGadgetHasRuntimeTriggers(
-				revisionsById.get(gadget.currentRevisionId ?? "")?.manifest ?? "{}",
-			),
-			hasWorkNavigation: osGadgetHasWorkNavigation(
-				revisionsById.get(gadget.currentRevisionId ?? "")?.manifest ?? "{}",
-			),
-		})),
-		GADGETS_PER_STATEMENT,
-	);
-	const revisionChunks = chunkForBoundParams(
-		params.revisions,
-		REVISIONS_PER_STATEMENT,
-	);
-	const resourceChunks = chunkForBoundParams(
-		params.resources ?? [],
-		RESOURCES_PER_STATEMENT,
-	);
+	const gadgetRows = params.gadgets.map((gadget) => ({
+		...gadget,
+		hasRuntimeTriggers: osGadgetHasRuntimeTriggers(
+			revisionsById.get(gadget.currentRevisionId ?? "")?.manifest ?? "{}",
+		),
+		hasWorkNavigation: osGadgetHasWorkNavigation(
+			revisionsById.get(gadget.currentRevisionId ?? "")?.manifest ?? "{}",
+		),
+	}));
+	const resourceRows = params.resources ?? [];
+	// An insert refuses an empty list, so each table takes zero or one statement.
+	const resourceWidth = resourceRows.length ? 1 : 0;
+	const gadgetWidth = gadgetRows.length ? 1 : 0;
+	const revisionWidth = params.revisions.length ? 1 : 0;
 	const copy = params.blueprintCopy;
 	// Apps that share the same files share one blob; each keeps its own pointer.
 	const code = await Promise.all((params.code ?? []).map(splitOsGadgetCodeRow));
@@ -219,15 +195,15 @@ export async function instantiateOsBlueprint(
 						),
 					)
 			: db.insert(osWorkspaces).values(params.workspace).returning(),
-		...resourceChunks.map((rows) =>
-			db.insert(osWorkspaceResources).values(rows).returning(),
-		),
-		...gadgetChunks.map((rows) =>
-			db.insert(osGadgets).values(rows).returning(),
-		),
-		...revisionChunks.map((rows) =>
-			db.insert(osGadgetRevisions).values(rows).returning(),
-		),
+		...(resourceWidth
+			? [db.insert(osWorkspaceResources).values(resourceRows).returning()]
+			: []),
+		...(gadgetWidth
+			? [db.insert(osGadgets).values(gadgetRows).returning()]
+			: []),
+		...(revisionWidth
+			? [db.insert(osGadgetRevisions).values(params.revisions).returning()]
+			: []),
 		...[...blobs.values()].map((blob) =>
 			buildEnsureOsGadgetCodeBlobStatement(db, blob),
 		),
@@ -243,19 +219,16 @@ export async function instantiateOsBlueprint(
 	if (!workspace) {
 		throw new Error("OS blueprint instantiation returned no workspace row");
 	}
-	const resources = results
-		.slice(copyWidth + 1, copyWidth + 1 + resourceChunks.length)
-		.flat() as OsWorkspaceResourceRow[];
-	const gadgetStart = copyWidth + 1 + resourceChunks.length;
-	const gadgets = results
-		.slice(gadgetStart, gadgetStart + gadgetChunks.length)
-		.flat() as OsGadgetRow[];
-	const revisions = results
-		.slice(
-			gadgetStart + gadgetChunks.length,
-			gadgetStart + gadgetChunks.length + revisionChunks.length,
-		)
-		.flat() as OsGadgetRevisionRow[];
+	const resourceStart = copyWidth + 1;
+	const gadgetStart = resourceStart + resourceWidth;
+	const revisionStart = gadgetStart + gadgetWidth;
+	const resources = (
+		resourceWidth ? results[resourceStart] : []
+	) as OsWorkspaceResourceRow[];
+	const gadgets = (gadgetWidth ? results[gadgetStart] : []) as OsGadgetRow[];
+	const revisions = (
+		revisionWidth ? results[revisionStart] : []
+	) as OsGadgetRevisionRow[];
 	let blueprintCopy: InstantiateOsBlueprintResult["blueprintCopy"];
 	if (copy) {
 		const blueprintRow = (results[0] as OsBlueprintRow[])[0];

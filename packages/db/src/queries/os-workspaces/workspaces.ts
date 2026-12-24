@@ -12,25 +12,24 @@ import {
 	type SQL,
 } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { coreTable } from "../../core-store/client";
-import { anyIds, containsText, coreStore } from "../../core-store/dialect";
+import { anyIds, containsText } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { getUserConfig, upsertUserConfig } from "../user-configs";
-import { kernelConversations as d1KernelConversations } from "../../schema/kernel-conversations";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import {
-	type NewOsWorkspaceRow,
-	type OsWorkspaceRow,
-	osWorkspaces as d1OsWorkspaces,
+	kernelConversations,
+	kernelRuntimeRuns,
+	osWorkspaceAccessEdges,
+	osWorkspaceCollaborators,
+	osWorkspaceShareKeys,
+	osWorkspaceShareLinks,
+	osWorkspaces,
+	userConfigs,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
+import type {
+	NewOsWorkspaceRow,
+	OsWorkspaceRow,
 } from "../../schema/os-workspaces";
-import {
-	osWorkspaceAccessEdges as d1OsWorkspaceAccessEdges,
-	osWorkspaceCollaborators as d1OsWorkspaceCollaborators,
-	osWorkspaceShareKeys as d1OsWorkspaceShareKeys,
-	osWorkspaceShareLinks as d1OsWorkspaceShareLinks,
-} from "../../schema/os-collaborators";
-import { userConfigs as d1UserConfigs } from "../../schema/user-configs";
-import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
 
 export interface OsWorkspaceScopeParams {
 	organizationId: string;
@@ -59,21 +58,17 @@ export function isOsWorkspaceVisibleTo(
 }
 
 /** SQL twin of `isOsWorkspaceVisibleTo` over `os_workspaces`. */
-export function osWorkspaceVisibleToPredicate(
-	viewer: OsWorkspaceViewer,
-	db: DbQueryClient,
-): SQL {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
+export function osWorkspaceVisibleToPredicate(viewer: OsWorkspaceViewer): SQL {
 	if (viewer.onlyWorkspaceIds)
 		return viewer.onlyWorkspaceIds.length
-			? anyIds(db, osWorkspaces.id, viewer.onlyWorkspaceIds)
+			? anyIds(osWorkspaces.id, viewer.onlyWorkspaceIds)
 			: sql`0 = 1`;
 	const userIds = [...new Set(viewer.userIds)];
 	const workspaceIds = [...new Set(viewer.workspaceIds ?? [])];
 	return or(
 		eq(osWorkspaces.visibility, "org"),
-		userIds.length ? anyIds(db, osWorkspaces.ownerUserId, userIds) : undefined,
-		workspaceIds.length ? anyIds(db, osWorkspaces.id, workspaceIds) : undefined,
+		userIds.length ? anyIds(osWorkspaces.ownerUserId, userIds) : undefined,
+		workspaceIds.length ? anyIds(osWorkspaces.id, workspaceIds) : undefined,
 	) as SQL;
 }
 
@@ -92,10 +87,9 @@ export function osWorkspaceChildVisibleToPredicate(
 		return or(
 			isNull(workspaceIdColumn),
 			viewer.onlyWorkspaceIds.length
-				? anyIds(db, workspaceIdColumn as never, viewer.onlyWorkspaceIds)
+				? anyIds(workspaceIdColumn as never, viewer.onlyWorkspaceIds)
 				: sql`0 = 1`,
 		) as SQL;
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const userIds = [...new Set(viewer.userIds)];
 	const workspaceIds = [...new Set(viewer.workspaceIds ?? [])];
 	const hidden = db
@@ -109,11 +103,11 @@ export function osWorkspaceChildVisibleToPredicate(
 					? undefined
 					: or(
 							isNull(osWorkspaces.ownerUserId),
-							sql`NOT (${anyIds(db, osWorkspaces.ownerUserId, userIds)})`,
+							sql`NOT (${anyIds(osWorkspaces.ownerUserId, userIds)})`,
 						),
 				workspaceIds.length === 0
 					? undefined
-					: sql`NOT (${anyIds(db, osWorkspaces.id, workspaceIds)})`,
+					: sql`NOT (${anyIds(osWorkspaces.id, workspaceIds)})`,
 			),
 		);
 	return or(
@@ -146,7 +140,6 @@ export async function createOsWorkspace(
 	db: DbQueryClient,
 	workspace: NewOsWorkspaceRow,
 ): Promise<OsWorkspaceRow> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const [row] = await db.insert(osWorkspaces).values(workspace).returning();
 	if (!row) {
 		throw new Error("OS workspace insert returned no row");
@@ -158,7 +151,6 @@ export async function getOsWorkspace(
 	db: DbQueryClient,
 	params: OsWorkspaceScopeParams,
 ): Promise<OsWorkspaceRow | undefined> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const [row] = await db
 		.select()
 		.from(osWorkspaces)
@@ -176,7 +168,6 @@ export async function getOsWorkspaceByName(
 	db: DbQueryClient,
 	params: { organizationId: string; name: string },
 ): Promise<OsWorkspaceRow | undefined> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const [row] = await db
 		.select()
 		.from(osWorkspaces)
@@ -205,9 +196,6 @@ function personalWorkspaceWhere(
 	db: DbQueryClient,
 	params: { organizationId: string; ownerUserId: string },
 ) {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const osWorkspaceAccessEdges = coreTable(db, d1OsWorkspaceAccessEdges);
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
 	return and(
 		eq(osWorkspaces.organizationId, params.organizationId),
 		eq(osWorkspaces.visibility, "private"),
@@ -250,7 +238,6 @@ export async function listPersonalOsWorkspaces(
 		names?: readonly [primary: string, fallback: string];
 	},
 ): Promise<OsWorkspaceRow[]> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const { names } = params;
 	return db
 		.select()
@@ -269,7 +256,6 @@ async function getQualifyingPersonalOsWorkspace(
 	db: DbQueryClient,
 	params: { organizationId: string; ownerUserId: string; workspaceId: string },
 ): Promise<OsWorkspaceRow | undefined> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const [row] = await db
 		.select()
 		.from(osWorkspaces)
@@ -348,7 +334,6 @@ export async function saveConversationAsOsWorkspace(
 	db: DbQueryClient,
 	params: SaveConversationAsOsWorkspaceParams,
 ): Promise<SaveConversationAsOsWorkspaceResult> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	await db.batch([
 		db
 			.insert(osWorkspaces)
@@ -379,8 +364,6 @@ export async function listConversationWorkspaceDocuments(
 		fromWorkspaceIds: readonly string[];
 	},
 ) {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	if (!params.fromWorkspaceIds.length) return [];
 	return db
 		.selectDistinct({
@@ -402,7 +385,7 @@ export async function listConversationWorkspaceDocuments(
 			and(
 				eq(workspaceOutputIndex.organizationId, params.organizationId),
 				eq(kernelRuntimeRuns.conversationId, params.conversationId),
-				anyIds(db, workspaceOutputIndex.workspaceId, params.fromWorkspaceIds),
+				anyIds(workspaceOutputIndex.workspaceId, params.fromWorkspaceIds),
 			),
 		)
 		.orderBy(asc(workspaceOutputIndex.outputId));
@@ -414,26 +397,20 @@ export async function listOsWorkspaces(
 	viewer: OsWorkspaceViewer,
 	options: ListOsWorkspacesOptions = {},
 ): Promise<OsWorkspaceRow[]> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const conditions = [
 		eq(osWorkspaces.organizationId, organizationId),
-		osWorkspaceVisibleToPredicate(viewer, db),
+		osWorkspaceVisibleToPredicate(viewer),
 	];
 	if (options.status) {
 		conditions.push(eq(osWorkspaces.status, options.status));
 	}
 	const search = options.search?.trim();
 	if (search) {
-		// Substring search avoids D1's LIKE pattern cap. Fold ASCII only on both
-		// stores so Unicode names retain SQLite's existing behavior.
+		// Fold ASCII only: Unicode names have always matched case-sensitively.
 		const text = sql`${osWorkspaces.name} || ' ' || coalesce(${osWorkspaces.description}, '')`;
-		const folded =
-			coreStore(db) === "postgres"
-				? sql`translate(${text}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`
-				: sql`lower(${text})`;
+		const folded = sql`translate(${text}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
 		conditions.push(
 			containsText(
-				db,
 				folded,
 				search.replace(/[A-Z]/g, (char) => char.toLowerCase()),
 			),
@@ -453,7 +430,6 @@ export async function updateOsWorkspace(
 	params: OsWorkspaceScopeParams & { expectedIconUrl?: string | null },
 	patch: UpdateOsWorkspacePatch,
 ): Promise<OsWorkspaceRow | undefined> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const { expectedIconUrl } = params;
 	const iconMatches =
 		expectedIconUrl === null
@@ -479,7 +455,6 @@ async function listWorkspaceDocuments(
 	db: DbQueryClient,
 	params: OsWorkspaceScopeParams,
 ) {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	return db
 		.selectDistinct({
 			outputId: workspaceOutputIndex.outputId,
@@ -502,12 +477,6 @@ export async function deleteOsWorkspace(
 		expectedOwnerUserId?: string;
 	},
 ): Promise<boolean> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const osWorkspaceAccessEdges = coreTable(db, d1OsWorkspaceAccessEdges);
-	const osWorkspaceCollaborators = coreTable(db, d1OsWorkspaceCollaborators);
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
-	const osWorkspaceShareKeys = coreTable(db, d1OsWorkspaceShareKeys);
-	const userConfigs = coreTable(db, d1UserConfigs);
 	const workspace = await getOsWorkspace(db, params);
 	if (!workspace) return false;
 	if (
@@ -600,8 +569,6 @@ export async function findHomeTurnForKernelRun(
 	db: DbQueryClient,
 	params: { organizationId: string; runId: string },
 ): Promise<{ conversationId: string; workspaceId: string | null } | null> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	const kernelConversations = coreTable(db, d1KernelConversations);
 	const [row] = await db
 		.select({
 			workspaceId: kernelConversations.workspaceId,
@@ -647,7 +614,6 @@ export async function listOrganizationWorkspaceDeletionCandidates(
 	organizationId: string,
 	afterId?: string,
 ) {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	return db
 		.select({ id: osWorkspaces.id })
 		.from(osWorkspaces)
@@ -668,7 +634,6 @@ export async function deleteWorkspaceDocumentIndex(
 	db: DbQueryClient,
 	scope: OsWorkspaceScopeParams,
 ) {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	await db.batch([
 		db
 			.delete(workspaceOutputIndex)

@@ -2,20 +2,6 @@ import { eq } from "drizzle-orm";
 import { createOsBlueprintRevision } from "./blueprints";
 import { createOsGadgetRevision } from "./gadget-revisions";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import {
-	osBlueprints as d1OsBlueprints,
-	osBlueprintRevisions as d1OsBlueprintRevisions,
-} from "../../schema/os-blueprints";
-import {
-	osGadgets as d1OsGadgets,
-	osGadgetCode as d1OsGadgetCode,
-	osGadgetCodeBlobs as d1OsGadgetCodeBlobs,
-} from "../../schema/os-gadgets";
-import {
-	osWorkspaceResources as d1OsWorkspaceResources,
-	osWorkspaces as d1OsWorkspaces,
-} from "../../schema/os-workspaces";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	installWorkspaceApp,
@@ -24,6 +10,15 @@ import {
 	linkWorkspaceOutputEditor,
 	type InstallWorkspaceAppParams,
 } from "./install-app";
+import {
+	osBlueprintRevisions,
+	osBlueprints,
+	osGadgetCode,
+	osGadgetCodeBlobs,
+	osGadgets,
+	osWorkspaceResources,
+	osWorkspaces,
+} from "../../schema-pg/core";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -84,7 +79,7 @@ async function fixture() {
 			name: "Doc",
 		},
 	};
-	await db.insert(coreTable(db, d1OsWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		id: "workspace",
 		name: "Docs",
 		...base,
@@ -92,12 +87,6 @@ async function fixture() {
 	return {
 		db,
 		params,
-		osBlueprints: coreTable(db, d1OsBlueprints),
-		osBlueprintRevisions: coreTable(db, d1OsBlueprintRevisions),
-		osGadgets: coreTable(db, d1OsGadgets),
-		osGadgetCode: coreTable(db, d1OsGadgetCode),
-		osGadgetCodeBlobs: coreTable(db, d1OsGadgetCodeBlobs),
-		osWorkspaceResources: coreTable(db, d1OsWorkspaceResources),
 	};
 }
 
@@ -145,13 +134,12 @@ function authorTemplate(
 }
 
 async function currentTemplate(db: Db) {
-	return (await db.select().from(coreTable(db, d1OsBlueprints)))[0]
-		?.currentRevisionId;
+	return (await db.select().from(osBlueprints))[0]?.currentRevisionId;
 }
 
 describe("workspace app installation", () => {
 	it("allocates bundle revisions after custom edits and preserves same-version custom publication on retry", async () => {
-		const { db, params, osBlueprintRevisions, osGadgets } = await fixture();
+		const { db, params } = await fixture();
 		await installWorkspaceApp(db, params);
 		const custom = templateDefinition(1, true);
 		expect((await authorTemplate(db, "custom-2", custom, 1)).ok).toBe(true);
@@ -181,7 +169,7 @@ describe("workspace app installation", () => {
 		expect(await currentTemplate(db)).toBe("custom-4");
 	});
 	it("does not regress publication when an older bundle is first encountered after a newer historical bundle", async () => {
-		const { db, params, osBlueprintRevisions } = await fixture();
+		const { db, params } = await fixture();
 		await installWorkspaceApp(db, params);
 		await publishWorkspaceAppTemplate(db, publication(params, 3));
 		expect(
@@ -212,7 +200,7 @@ describe("workspace app installation", () => {
 		expect(await currentTemplate(db)).toBe("custom-after-hidden-history");
 	});
 	it("links an output editor only from the current revision of an active gadget in the expected slot", async () => {
-		const { db, params, osGadgets, osWorkspaceResources } = await fixture();
+		const { db, params } = await fixture();
 		await installWorkspaceApp(db, params);
 		const link = {
 			organizationId: "org",
@@ -260,14 +248,7 @@ describe("workspace app installation", () => {
 		expect(await linkWorkspaceOutputEditor(db, link)).toBeUndefined();
 	});
 	it("installs the template, code and capability atomically, retries by stable identity, and finds the editor only in its tenant and slot", async () => {
-		const {
-			db,
-			params,
-			osBlueprintRevisions,
-			osGadgets,
-			osGadgetCode,
-			osWorkspaceResources,
-		} = await fixture();
+		const { db, params } = await fixture();
 		params.revision.manifest = JSON.stringify({
 			entry: "tedix:runtime/v1",
 			config: { triggers: [], settings: { slot: "document" } },
@@ -300,7 +281,7 @@ describe("workspace app installation", () => {
 		).toBeUndefined();
 	});
 	it("adds only a pointer when another output gets the same editor", async () => {
-		const { db, params, osGadgetCode, osGadgetCodeBlobs } = await fixture();
+		const { db, params } = await fixture();
 		await installWorkspaceApp(db, params);
 		await installWorkspaceApp(db, {
 			...params,
@@ -327,15 +308,7 @@ describe("workspace app installation", () => {
 		]);
 	});
 	it("rolls back every app and template row when the output slot conflicts", async () => {
-		const {
-			db,
-			params,
-			osBlueprints,
-			osGadgets,
-			osGadgetCode,
-			osGadgetCodeBlobs,
-			osWorkspaceResources,
-		} = await fixture();
+		const { db, params } = await fixture();
 		await db.insert(osWorkspaceResources).values({
 			...params.resource!,
 			id: "other",

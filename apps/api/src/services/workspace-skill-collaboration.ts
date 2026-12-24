@@ -3,7 +3,7 @@ import type {
 	SkillCollaborationOperation,
 	SkillCollaborationQuery,
 	WorkspaceSkillCollaborationRuntime,
-} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+} from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 
 export function workspaceSkillCollaboration<
 	K extends SkillCollaborationOperation,

@@ -1,11 +1,10 @@
 import { and, asc, eq, gt, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
-	osGadgetCode as d1OsGadgetCode,
-	osGadgetCodeBlobs as d1OsGadgetCodeBlobs,
-	osGadgetRevisions as d1OsGadgetRevisions,
-} from "../../schema/os-gadgets";
+	osGadgetCode,
+	osGadgetCodeBlobs,
+	osGadgetRevisions,
+} from "../../schema-pg/core";
 
 /**
  * Runtime app source files are stored once per organization and content in
@@ -42,7 +41,6 @@ export function buildEnsureOsGadgetCodeBlobStatement(
 	db: DbQueryClient,
 	params: OsGadgetCodeBlobParams,
 ) {
-	const osGadgetCodeBlobs = coreTable(db, d1OsGadgetCodeBlobs);
 	return db
 		.insert(osGadgetCodeBlobs)
 		.values({
@@ -58,8 +56,7 @@ export function buildEnsureOsGadgetCodeBlobStatement(
 /**
  * The two statements that record a revision's code inside a batch which also
  * writes that revision: the blob (skipped when the content exists) and the
- * pointer row. For a D1 CAS chain, write the pointer first with the preceding
- * write's changes() fence, then fence the blob on that pointer insert.
+ * pointer row. Neither lands when the revision was not written.
  */
 export function buildOsGadgetRevisionCodeStatements(
 	db: DbQueryClient,
@@ -67,18 +64,10 @@ export function buildOsGadgetRevisionCodeStatements(
 		revisionId: string;
 		sha256: string;
 		createdAt: string;
-		/** The preceding D1 statement must have changed one row. */
-		guardD1PreviousWrite?: boolean;
 	},
 ) {
-	const osGadgetCode = coreTable(db, d1OsGadgetCode);
-	const osGadgetCodeBlobs = coreTable(db, d1OsGadgetCodeBlobs);
-	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
-	const fromRevision = and(
-		eq(osGadgetRevisions.id, params.revisionId),
-		params.guardD1PreviousWrite ? sql`changes() = 1` : undefined,
-	);
-	const statements = [
+	const fromRevision = eq(osGadgetRevisions.id, params.revisionId);
+	return [
 		db
 			.insert(osGadgetCodeBlobs)
 			.select(
@@ -109,9 +98,6 @@ export function buildOsGadgetRevisionCodeStatements(
 				.where(fromRevision),
 		),
 	] as const;
-	return params.guardD1PreviousWrite
-		? ([statements[1], statements[0]] as const)
-		: statements;
 }
 
 /** One organization's code blobs in hash order, for an operator's paced move to R2. */
@@ -119,7 +105,6 @@ export async function listOrganizationOsGadgetCodeBlobs(
 	db: DbQueryClient,
 	params: { organizationId: string; afterSha256?: string; limit: number },
 ) {
-	const osGadgetCodeBlobs = coreTable(db, d1OsGadgetCodeBlobs);
 	return db
 		.select({
 			sha256: osGadgetCodeBlobs.sha256,
@@ -145,10 +130,10 @@ export async function listOrganizationOsGadgetCodeBlobs(
  * this package call this before their batch.
  */
 export async function splitOsGadgetCodeRow(
-	row: typeof d1OsGadgetCode.$inferInsert,
+	row: typeof osGadgetCode.$inferInsert,
 ): Promise<{
 	blob: OsGadgetCodeBlobParams;
-	code: typeof d1OsGadgetCode.$inferInsert;
+	code: typeof osGadgetCode.$inferInsert;
 }> {
 	const sha256 = await osGadgetCodeSha256(row.files);
 	return {

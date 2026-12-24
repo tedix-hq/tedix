@@ -1,15 +1,16 @@
 import { and, asc, eq, gt, not, or, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore } from "../../core-store/dialect";
+import { booleanValue } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
-	osGadgetState as d1OsGadgetState,
-	osGadgetStateMutations as d1OsGadgetStateMutations,
-	type OsGadgetStateRow,
-	type OsGadgetStateMutationRow,
+	osGadgetState,
+	osGadgetStateMutations,
+	osGadgets,
+	osWorkspaces,
+} from "../../schema-pg/core";
+import type {
+	OsGadgetStateRow,
+	OsGadgetStateMutationRow,
 } from "../../schema/os-gadget-state";
-import { osGadgets as d1OsGadgets } from "../../schema/os-gadgets";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
 import {
 	GADGET_STATE_RECEIPT_PRUNE_BATCH_SIZE as receiptPruneBatchSize,
 	hasLiveGadgetStateFence as checkLiveFence,
@@ -60,11 +61,10 @@ export async function getGadgetState(
 	scope: GadgetStateScope,
 	key: string,
 ): Promise<OsGadgetStateRow | undefined> {
-	const osGadgetState = coreTable(db, d1OsGadgetState);
 	const [row] = await db
 		.select()
 		.from(osGadgetState)
-		.where(and(scopeWhere(db, scope), eq(osGadgetState.key, key)))
+		.where(and(scopeWhere(scope), eq(osGadgetState.key, key)))
 		.limit(1);
 	return row;
 }
@@ -74,13 +74,12 @@ export async function listGadgetState(
 	scope: GadgetStateScope,
 	input: { prefix?: string; after?: string; limit: number },
 ): Promise<OsGadgetStateRow[]> {
-	const osGadgetState = coreTable(db, d1OsGadgetState);
 	return db
 		.select()
 		.from(osGadgetState)
 		.where(
 			and(
-				scopeWhere(db, scope),
+				scopeWhere(scope),
 				input.prefix
 					? sql`substr(${osGadgetState.key}, 1, ${input.prefix.length}) = ${input.prefix}`
 					: undefined,
@@ -106,12 +105,10 @@ export async function mutateGadgetState(
 	db: DbQueryClient,
 	p: MutateGadgetStateParams,
 ): Promise<OsGadgetStateMutationRow> {
-	const osGadgetState = coreTable(db, d1OsGadgetState);
-	const osGadgets = coreTable(db, d1OsGadgets);
 	const mutationId = crypto.randomUUID();
-	const pending = pendingReceipt(db, p);
+	const pending = pendingReceipt(p);
 	const reserve = reserveStatement(db, p);
-	const fence = liveFence(db, p);
+	const fence = liveFence(p);
 	const gadgetScope = sql`organization_id=${p.organizationId} AND gadget_id=${p.gadgetId}`;
 	const keyExists = sql`EXISTS (SELECT 1 FROM ${osGadgetState} WHERE ${gadgetScope} AND key=${p.key})`;
 	// Tombstones still occupy a key. Bound the scan even for apps already over the cap.
@@ -132,7 +129,7 @@ export async function mutateGadgetState(
 					key: sql<string>`${p.key}`.as("key"),
 					revision: sql<number>`${p.expectedRevision + 1}`.as("revision"),
 					value: sql<string | null>`${p.value}`.as("value"),
-					deleted: booleanValue(db, p.deleted).as("deleted"),
+					deleted: booleanValue(p.deleted).as("deleted"),
 					accessEnvelope: sql<string>`${p.accessEnvelope}`.as(
 						"access_envelope",
 					),
@@ -178,16 +175,14 @@ export async function mutateGadgetState(
 		mutationId,
 		hasCapacity && and(fence, not(keyExists), not(hasCapacity)),
 	);
-	// D1 already serializes batches. On Postgres, lock before the insert's
-	// READ COMMITTED snapshot so concurrent new keys cannot share the last slot.
-	const lock =
-		hasCapacity && coreStore(db) === "postgres"
-			? db
-					.select({
-						lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["gadget-state-keys", p.organizationId, p.gadgetId])}, 0))`,
-					})
-					.from(sql`(SELECT 1) AS gadget_state_lock`)
-			: undefined;
+	// Lock before the insert's READ COMMITTED snapshot so concurrent new keys cannot share the last slot.
+	const lock = hasCapacity
+		? db
+				.select({
+					lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["gadget-state-keys", p.organizationId, p.gadgetId])}, 0))`,
+				})
+				.from(sql`(SELECT 1) AS gadget_state_lock`)
+		: undefined;
 	const statements = [reserve, value, settle, result] as const;
 	const rows = lock
 		? (await db.batch([lock, ...statements]))[4]
@@ -205,9 +200,8 @@ interface ReceiptParams {
 	now: string;
 }
 function reserveStatement(db: DbQueryClient, p: ReceiptParams) {
-	const receipts = coreTable(db, d1OsGadgetStateMutations);
 	return db
-		.insert(receipts)
+		.insert(osGadgetStateMutations)
 		.values({
 			organizationId: p.organizationId,
 			gadgetId: p.gadgetId,
@@ -218,9 +212,9 @@ function reserveStatement(db: DbQueryClient, p: ReceiptParams) {
 		})
 		.onConflictDoUpdate({
 			target: [
-				receipts.organizationId,
-				receipts.gadgetId,
-				receipts.idempotencyKey,
+				osGadgetStateMutations.organizationId,
+				osGadgetStateMutations.gadgetId,
+				osGadgetStateMutations.idempotencyKey,
 			],
 			set: { status: "pending" },
 			// Postgres locks the conflicting row even when the update is skipped,
@@ -228,8 +222,7 @@ function reserveStatement(db: DbQueryClient, p: ReceiptParams) {
 			setWhere: sql`false`,
 		});
 }
-function pendingReceipt(db: DbQueryClient, p: ReceiptParams) {
-	const osGadgetStateMutations = coreTable(db, d1OsGadgetStateMutations);
+function pendingReceipt(p: ReceiptParams) {
 	return sql`EXISTS (SELECT 1 FROM ${osGadgetStateMutations} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND idempotency_key=${p.idempotencyKey} AND digest=${p.digest} AND status='pending')`;
 }
 /** Settle the pending receipt from what the CAS statement did, then read it back. */
@@ -239,8 +232,6 @@ function settleStatements(
 	mutationId: string,
 	keyLimitReached?: SQL,
 ) {
-	const osGadgetState = coreTable(db, d1OsGadgetState);
-	const osGadgetStateMutations = coreTable(db, d1OsGadgetStateMutations);
 	const receiptWhere = and(
 		eq(osGadgetStateMutations.organizationId, p.organizationId),
 		eq(osGadgetStateMutations.gadgetId, p.gadgetId),
@@ -248,10 +239,7 @@ function settleStatements(
 	);
 	// The idempotency key can be reused after expiry; only this write counts.
 	const applied = sql`EXISTS (SELECT 1 FROM ${osGadgetState} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND key=${p.key} AND last_mutation_id=${mutationId})`;
-	const stateResult =
-		coreStore(db) === "postgres"
-			? sql`jsonb_build_object('key',key,'revision',revision,'value',value::jsonb,'deleted',deleted,'accessEnvelope',access_envelope::jsonb,'executionId',execution_id,'updatedAt',updated_at)::text`
-			: sql`json_object('key',key,'revision',revision,'value',json(value),'deleted',json(CASE WHEN deleted=1 THEN 'true' ELSE 'false' END),'accessEnvelope',json(access_envelope),'executionId',execution_id,'updatedAt',updated_at)`;
+	const stateResult = sql`jsonb_build_object('key',key,'revision',revision,'value',value::jsonb,'deleted',deleted,'accessEnvelope',access_envelope::jsonb,'executionId',execution_id,'updatedAt',updated_at)::text`;
 	const settle = db
 		.update(osGadgetStateMutations)
 		.set({
@@ -287,9 +275,6 @@ export async function deleteGadgetStateAsPerson(
 	db: DbQueryClient,
 	p: DeleteGadgetStateAsPersonParams,
 ): Promise<OsGadgetStateMutationRow> {
-	const osGadgetState = coreTable(db, d1OsGadgetState);
-	const osGadgets = coreTable(db, d1OsGadgets);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const mutationId = crypto.randomUUID();
 	const active = sql`EXISTS (SELECT 1 FROM ${osGadgets} JOIN ${osWorkspaces} ON ${osWorkspaces.id} = ${osGadgets.workspaceId} AND ${osWorkspaces.organizationId} = ${osGadgets.organizationId}
  WHERE ${osGadgets.id} = ${p.gadgetId} AND ${osGadgets.organizationId} = ${p.organizationId} AND ${osGadgets.workspaceId} = ${p.workspaceId}
@@ -305,11 +290,11 @@ export async function deleteGadgetStateAsPerson(
 		})
 		.where(
 			and(
-				scopeWhere(db, p),
+				scopeWhere(p),
 				eq(osGadgetState.key, p.key),
 				eq(osGadgetState.revision, p.expectedRevision),
 				eq(osGadgetState.deleted, false),
-				pendingReceipt(db, p),
+				pendingReceipt(p),
 				active,
 			),
 		);

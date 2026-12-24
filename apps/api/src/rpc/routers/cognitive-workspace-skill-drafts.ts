@@ -1,7 +1,7 @@
 import { validateSkillInput } from "@tedix/db/queries/cognitive/skill-validation";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
-import type { SkillCollaborationQuery } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import type { SkillCollaborationQuery } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import { auditActor, emitAuditEvent } from "../audit-helpers";

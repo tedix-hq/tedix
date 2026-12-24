@@ -1,15 +1,16 @@
 import { and, asc, desc, eq, getColumns, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { changedRows, coreStore, jsonRead } from "../../core-store/dialect";
+import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { organizations as d1Organizations } from "../../schema/organizations";
 import {
-	type NewOsBlueprintRevisionRow,
-	type NewOsBlueprintRow,
-	type OsBlueprintRevisionRow,
-	type OsBlueprintRow,
-	osBlueprintRevisions as d1OsBlueprintRevisions,
-	osBlueprints as d1OsBlueprints,
+	organizations,
+	osBlueprintRevisions,
+	osBlueprints,
+} from "../../schema-pg/core";
+import type {
+	NewOsBlueprintRevisionRow,
+	NewOsBlueprintRow,
+	OsBlueprintRevisionRow,
+	OsBlueprintRow,
 } from "../../schema/os-blueprints";
 import { prefixedColumns } from "../../utils/select";
 
@@ -83,7 +84,6 @@ export async function createOsBlueprint(
 	db: DbQueryClient,
 	blueprint: NewOsBlueprintRow,
 ): Promise<OsBlueprintRow> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const [row] = await db.insert(osBlueprints).values(blueprint).returning();
 	if (!row) {
 		throw new Error("OS blueprint insert returned no row");
@@ -95,7 +95,6 @@ export async function getOsBlueprint(
 	db: DbQueryClient,
 	params: OsBlueprintScopeParams,
 ): Promise<OsBlueprintRow | undefined> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const [row] = await db
 		.select()
 		.from(osBlueprints)
@@ -114,7 +113,6 @@ export async function listOsBlueprints(
 	organizationId: string,
 	options: ListOsBlueprintsOptions = {},
 ): Promise<OsBlueprintRow[]> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const conditions = [eq(osBlueprints.organizationId, organizationId)];
 	if (options.status) {
 		conditions.push(eq(osBlueprints.status, options.status));
@@ -132,11 +130,7 @@ export async function updateOsBlueprint(
 	params: OsBlueprintScopeParams,
 	patch: UpdateOsBlueprintPatch,
 ): Promise<OsBlueprintRow | undefined> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
-	const archivedFrom =
-		coreStore(db) === "postgres"
-			? sql`jsonb_build_object('status', ${osBlueprints.status}, 'visibility', ${osBlueprints.visibility})`
-			: sql`json_object('status', ${osBlueprints.status}, 'visibility', ${osBlueprints.visibility})`;
+	const archivedFrom = sql`jsonb_build_object('status', ${osBlueprints.status}, 'visibility', ${osBlueprints.visibility})`;
 	const [row] = await db
 		.update(osBlueprints)
 		.set({
@@ -162,12 +156,11 @@ export async function restoreOsBlueprint(
 	db: DbQueryClient,
 	params: OsBlueprintScopeParams,
 ): Promise<OsBlueprintRow | undefined> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const [row] = await db
 		.update(osBlueprints)
 		.set({
-			status: jsonRead(db, osBlueprints.archivedFrom, ["status"]),
-			visibility: jsonRead(db, osBlueprints.archivedFrom, ["visibility"]),
+			status: jsonRead(osBlueprints.archivedFrom, ["status"]),
+			visibility: jsonRead(osBlueprints.archivedFrom, ["visibility"]),
 			archivedFrom: null,
 			updatedAt: new Date().toISOString(),
 		})
@@ -187,7 +180,6 @@ export async function deleteOsBlueprint(
 	db: DbQueryClient,
 	params: OsBlueprintScopeParams,
 ): Promise<boolean> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const result = await db
 		.delete(osBlueprints)
 		.where(
@@ -197,7 +189,7 @@ export async function deleteOsBlueprint(
 			),
 		)
 		.returning({ id: osBlueprints.id });
-	return changedRows(result) > 0;
+	return result.length > 0;
 }
 
 export interface ImportOsBlueprintParams {
@@ -210,8 +202,7 @@ export interface ImportOsBlueprintParams {
 /**
  * Persist an imported blueprint and its revision 1 atomically.
  *
- * Both rows ride ONE `db.batch()` (D1 has no `BEGIN`; `batch` IS the
- * transaction primitive), so a lost unique-name race fails the batch and leaves
+ * Both rows ride ONE `db.batch()`, which is one transaction, so a lost unique-name race fails the batch and leaves
  * nothing behind — never an empty blueprint with no revision. The caller maps
  * the violation to CONFLICT. `definition` must already be the serialization of a
  * PARSED definition; this statement owns storage, not validation.
@@ -220,8 +211,6 @@ export async function importOsBlueprint(
 	db: DbQueryClient,
 	params: ImportOsBlueprintParams,
 ): Promise<{ blueprint: OsBlueprintRow; revision: OsBlueprintRevisionRow }> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
-	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
 	const [blueprintRows, revisionRows] = await db.batch([
 		db.insert(osBlueprints).values(params.blueprint).returning(),
 		db.insert(osBlueprintRevisions).values(params.revision).returning(),
@@ -238,7 +227,6 @@ export async function getOsBlueprintRevision(
 	db: DbQueryClient,
 	params: { organizationId: string; revisionId: string },
 ): Promise<OsBlueprintRevisionRow | undefined> {
-	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
 	const [row] = await db
 		.select()
 		.from(osBlueprintRevisions)
@@ -257,7 +245,6 @@ export async function listOsBlueprintRevisions(
 	params: OsBlueprintScopeParams,
 	options: { limit?: number } = {},
 ): Promise<OsBlueprintRevisionRow[]> {
-	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
 	return db
 		.select()
 		.from(osBlueprintRevisions)
@@ -273,18 +260,16 @@ export async function listOsBlueprintRevisions(
 
 /**
  * Append the next blueprint revision and advance `current_revision_id`,
- * atomically, mirroring `createOsGadgetRevision`: one `db.batch()` whose
- * insert is an `INSERT ... SELECT` sourced from the blueprint row (existence +
- * tenant scope + optional expected-revision CAS all inside the statement), and
- * whose pointer update is fenced on `changes() = 1`. A CAS miss is a typed
- * result, not a throw.
+ * atomically, mirroring `createOsGadgetRevision`: one `db.batch()` that locks
+ * the blueprint row and then runs an `INSERT ... SELECT` sourced from the blueprint row (existence +
+ * tenant scope + optional expected-revision CAS all inside the statement). The
+ * pointer update in the same statement selects the inserted row. A CAS miss is
+ * a typed result, not a throw.
  */
 export async function createOsBlueprintRevision(
 	db: DbQueryClient,
 	params: CreateOsBlueprintRevisionParams,
 ): Promise<CreateOsBlueprintRevisionResult> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
-	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
 	const now = new Date().toISOString();
 	const currentMaxRevision = sql<number>`coalesce((select max(${osBlueprintRevisions.revision}) from ${osBlueprintRevisions} where ${osBlueprintRevisions.blueprintId} = ${params.blueprintId} and ${osBlueprintRevisions.organizationId} = ${params.organizationId}), 0)`;
 	const selectedRevision = sql<number>`coalesce((select ${osBlueprintRevisions.revision} from ${osBlueprintRevisions} where ${osBlueprintRevisions.id} = ${osBlueprints.currentRevisionId} and ${osBlueprintRevisions.blueprintId} = ${osBlueprints.id} and ${osBlueprintRevisions.organizationId} = ${osBlueprints.organizationId}), 0)`;
@@ -320,68 +305,43 @@ export async function createOsBlueprintRevision(
 				.where(and(...sourceConditions)),
 		)
 		.returning();
-	if (coreStore(db) === "postgres") {
-		const inserted = db
-			.$with("inserted", getColumns(osBlueprintRevisions))
-			.as(insertRevision.getSQL());
-		const advanced = db.$with("advanced", { id: osBlueprints.id }).as(
-			db
-				.update(osBlueprints)
-				.set({ currentRevisionId: params.id, updatedAt: now })
-				.from(inserted)
-				.where(
-					and(
-						eq(osBlueprints.id, inserted.blueprintId),
-						eq(osBlueprints.organizationId, inserted.organizationId),
-					),
-				)
-				.returning({ id: osBlueprints.id })
-				.getSQL(),
-		);
-		const lockQuery = db
-			.select({ id: osBlueprints.id })
-			.from(osBlueprints)
+	const inserted = db
+		.$with("inserted", getColumns(osBlueprintRevisions))
+		.as(insertRevision.getSQL());
+	const advanced = db.$with("advanced", { id: osBlueprints.id }).as(
+		db
+			.update(osBlueprints)
+			.set({ currentRevisionId: params.id, updatedAt: now })
+			.from(inserted)
 			.where(
 				and(
-					eq(osBlueprints.id, params.blueprintId),
-					eq(osBlueprints.organizationId, params.organizationId),
+					eq(osBlueprints.id, inserted.blueprintId),
+					eq(osBlueprints.organizationId, inserted.organizationId),
 				),
-			);
-		const lock = (
-			lockQuery as typeof lockQuery & {
-				for(strength: "update"): typeof lockQuery;
-			}
-		).for("update");
-		const [, revisions] = await db.batch([
-			lock,
-			db.with(inserted, advanced).select().from(inserted),
-		]);
-		if (revisions[0]) return { ok: true, revision: revisions[0] };
-		const blueprint = await getOsBlueprint(db, params);
-		return {
-			ok: false,
-			reason: blueprint ? "revision_conflict" : "blueprint_not_found",
-		};
-	}
-	const advancePointer = db
-		.update(osBlueprints)
-		.set({ currentRevisionId: params.id, updatedAt: now })
+			)
+			.returning({ id: osBlueprints.id })
+			.getSQL(),
+	);
+	const lockQuery = db
+		.select({ id: osBlueprints.id })
+		.from(osBlueprints)
 		.where(
 			and(
 				eq(osBlueprints.id, params.blueprintId),
 				eq(osBlueprints.organizationId, params.organizationId),
-				sql`changes() = 1`,
 			),
 		);
-	const [revisionRows] = await db.batch([insertRevision, advancePointer]);
-	const revision = revisionRows[0];
-	if (revision) {
-		return { ok: true, revision };
-	}
-	const blueprint = await getOsBlueprint(db, {
-		organizationId: params.organizationId,
-		blueprintId: params.blueprintId,
-	});
+	const lock = (
+		lockQuery as typeof lockQuery & {
+			for(strength: "update"): typeof lockQuery;
+		}
+	).for("update");
+	const [, revisions] = await db.batch([
+		lock,
+		db.with(inserted, advanced).select().from(inserted),
+	]);
+	if (revisions[0]) return { ok: true, revision: revisions[0] };
+	const blueprint = await getOsBlueprint(db, params);
 	return {
 		ok: false,
 		reason: blueprint ? "revision_conflict" : "blueprint_not_found",
@@ -390,9 +350,8 @@ export async function createOsBlueprintRevision(
 
 /**
  * Mark one revision published and move the blueprint to `published` with its
- * pointer on that revision. One `db.batch()`: the revision stamp lands first,
- * and the blueprint update is fenced on `changes() = 1` so it applies only
- * when the revision exists in this organization under this blueprint.
+ * pointer on that revision, in one statement behind a lock on the blueprint
+ * row. The blueprint update reads the stamped revision, so it applies only when the revision exists in this organization under this blueprint.
  */
 export async function publishOsBlueprintRevision(
 	db: DbQueryClient,
@@ -402,8 +361,6 @@ export async function publishOsBlueprintRevision(
 		revisionId: string;
 	},
 ): Promise<PublishOsBlueprintRevisionResult> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
-	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
 	const now = new Date().toISOString();
 	const stampRevision = db
 		.update(osBlueprintRevisions)
@@ -415,66 +372,43 @@ export async function publishOsBlueprintRevision(
 				eq(osBlueprintRevisions.id, params.revisionId),
 			),
 		);
-	if (coreStore(db) === "postgres") {
-		const stamped = db
-			.$with("stamped", getColumns(osBlueprintRevisions))
-			.as(stampRevision.returning().getSQL());
-		const write = db
-			.with(stamped)
-			.update(osBlueprints)
-			.set({
-				status: "published",
-				currentRevisionId: params.revisionId,
-				updatedAt: now,
-			})
-			.from(stamped)
-			.where(
-				and(
-					eq(osBlueprints.id, stamped.blueprintId),
-					eq(osBlueprints.organizationId, stamped.organizationId),
-				),
-			)
-			.returning();
-		const lockQuery = db
-			.select({ id: osBlueprints.id })
-			.from(osBlueprints)
-			.where(
-				and(
-					eq(osBlueprints.id, params.blueprintId),
-					eq(osBlueprints.organizationId, params.organizationId),
-				),
-			);
-		const lock = (
-			lockQuery as typeof lockQuery & {
-				for(strength: "update"): typeof lockQuery;
-			}
-		).for("update");
-		const [, blueprints] = await db.batch([lock, write]);
-		return blueprints[0]
-			? { ok: true, blueprint: blueprints[0] }
-			: { ok: false, reason: "revision_not_found" };
-	}
-	const publishBlueprint = db
+	const stamped = db
+		.$with("stamped", getColumns(osBlueprintRevisions))
+		.as(stampRevision.returning().getSQL());
+	const write = db
+		.with(stamped)
 		.update(osBlueprints)
 		.set({
 			status: "published",
 			currentRevisionId: params.revisionId,
 			updatedAt: now,
 		})
+		.from(stamped)
 		.where(
 			and(
-				eq(osBlueprints.organizationId, params.organizationId),
-				eq(osBlueprints.id, params.blueprintId),
-				sql`changes() = 1`,
+				eq(osBlueprints.id, stamped.blueprintId),
+				eq(osBlueprints.organizationId, stamped.organizationId),
 			),
 		)
 		.returning();
-	const [, blueprintRows] = await db.batch([stampRevision, publishBlueprint]);
-	const blueprint = blueprintRows[0];
-	if (!blueprint) {
-		return { ok: false, reason: "revision_not_found" };
-	}
-	return { ok: true, blueprint };
+	const lockQuery = db
+		.select({ id: osBlueprints.id })
+		.from(osBlueprints)
+		.where(
+			and(
+				eq(osBlueprints.id, params.blueprintId),
+				eq(osBlueprints.organizationId, params.organizationId),
+			),
+		);
+	const lock = (
+		lockQuery as typeof lockQuery & {
+			for(strength: "update"): typeof lockQuery;
+		}
+	).for("update");
+	const [, blueprints] = await db.batch([lock, write]);
+	return blueprints[0]
+		? { ok: true, blueprint: blueprints[0] }
+		: { ok: false, reason: "revision_not_found" };
 }
 
 /**
@@ -487,7 +421,6 @@ export async function setOsBlueprintVisibility(
 	params: OsBlueprintScopeParams,
 	visibility: OsBlueprintVisibility,
 ): Promise<OsBlueprintRow | undefined> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const [row] = await db
 		.update(osBlueprints)
 		.set({ visibility, updatedAt: new Date().toISOString() })
@@ -508,31 +441,19 @@ export async function setOsBlueprintVisibility(
  * every selected field is safe to show to any authenticated tenant.
  *
  * The join select uses `prefixedColumns` plus explicit aliases so no two
- * output columns share a name (the D1 batch-composition rule).
+ * output columns share a name (the batch-composition rule).
  */
 export async function listCatalogOsBlueprints(
 	db: DbQueryClient,
 	options: { limit?: number } = {},
 ): Promise<CatalogOsBlueprintListing[]> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
-	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
-	const organizations = coreTable(db, d1Organizations);
 	const gadgets = sql`${osBlueprintRevisions.definition}::jsonb -> 'gadgets'`;
 	const gadgetArray = sql`CASE WHEN jsonb_typeof(${gadgets}) = 'array' THEN ${gadgets} ELSE '[]'::jsonb END`;
-	const gadgetCount =
-		coreStore(db) === "postgres"
-			? sql<number>`jsonb_array_length(${gadgetArray})`
-			: sql<number>`coalesce(json_array_length(${osBlueprintRevisions.definition}, '$.gadgets'), 0)`;
-	const previewAppNames =
-		coreStore(db) === "postgres"
-			? sql<string>`(SELECT coalesce(jsonb_agg(preview.name ORDER BY preview.ordinal), '[]'::jsonb)::text
+	const gadgetCount = sql<number>`jsonb_array_length(${gadgetArray})`;
+	const previewAppNames = sql<string>`(SELECT coalesce(jsonb_agg(preview.name ORDER BY preview.ordinal), '[]'::jsonb)::text
 			FROM (SELECT gadget.value -> 'name' AS name, gadget.ordinal
 				FROM jsonb_array_elements(${gadgetArray}) WITH ORDINALITY AS gadget(value, ordinal)
-				ORDER BY gadget.ordinal LIMIT ${CATALOG_PREVIEW_APP_LIMIT}) AS preview)`
-			: sql<string>`(select coalesce(json_group_array(preview.name), '[]')
-				from (select json_extract(gadget.value, '$.name') as name
-					from json_each(${osBlueprintRevisions.definition}, '$.gadgets') as gadget
-					order by gadget.key limit ${CATALOG_PREVIEW_APP_LIMIT}) as preview)`;
+				ORDER BY gadget.ordinal LIMIT ${CATALOG_PREVIEW_APP_LIMIT}) AS preview)`;
 	const rows = await db
 		.select({
 			blueprint: prefixedColumns(osBlueprints, "blueprint"),
@@ -582,8 +503,6 @@ export async function getCatalogOsBlueprint(
 	db: DbQueryClient,
 	blueprintId: string,
 ): Promise<CatalogOsBlueprintSource | undefined> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({
 			blueprint: prefixedColumns(osBlueprints, "blueprint"),
@@ -621,7 +540,6 @@ export async function setCatalogOsBlueprintFeatured(
 	blueprintId: string,
 	featured: boolean,
 ): Promise<OsBlueprintRow | undefined> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const [row] = await db
 		.update(osBlueprints)
 		.set({
@@ -645,7 +563,6 @@ export async function findOsBlueprintIdByName(
 	db: DbQueryClient,
 	params: { organizationId: string; name: string },
 ): Promise<string | null> {
-	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const [row] = await db
 		.select({ id: osBlueprints.id })
 		.from(osBlueprints)

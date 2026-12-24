@@ -1,12 +1,11 @@
 import { and, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
-import {
-	type NewOsGadgetExecutionRow,
-	type OsGadgetExecutionRow,
-	osGadgetExecutions as d1OsGadgetExecutions,
+import { osGadgetExecutions } from "../../schema-pg/core";
+import type {
+	NewOsGadgetExecutionRow,
+	OsGadgetExecutionRow,
 } from "../../schema/os-gadget-executions";
 import { getOsGadgetExecution } from "./executions";
 
@@ -21,7 +20,6 @@ export async function listOsAppClientErrorRevisions(
 	db: DbQueryClient,
 	params: { organizationId: string; gadgetId: string; revisionId?: string },
 ): Promise<{ revision: number; receipts: number }[]> {
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const rows = await db
 		.select({
 			receiptRevision: osGadgetExecutions.revision,
@@ -53,7 +51,6 @@ export async function listOsGadgetExecutionsByIds(
 	params: { organizationId: string; executionIds: string[] },
 ): Promise<OsGadgetExecutionRow[]> {
 	if (params.executionIds.length === 0) return [];
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	return db
 		.select()
 		.from(osGadgetExecutions)
@@ -93,7 +90,6 @@ export async function recordOsAppClientErrorReceipt(
 ): Promise<"created" | "counted"> {
 	let existing = known;
 	if (!existing) {
-		const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 		const [inserted] = await db
 			.insert(osGadgetExecutions)
 			.values(receipt)
@@ -109,7 +105,6 @@ export async function recordOsAppClientErrorReceipt(
 		});
 		if (!existing) return "counted";
 	}
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const previous = parseClientErrorReceiptOutput(existing.output);
 	const next = {
 		...previous,

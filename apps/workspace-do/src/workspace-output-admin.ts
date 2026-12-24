@@ -17,10 +17,8 @@ import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-stor
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { initializeWorkspaceDirectory } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import {
-	ensureOsWorkspaceResource,
-	findOsWorkspaceTenantResource,
-} from "@tedix/db/queries/os-workspaces/resources";
+import { ensureOsWorkspaceResource } from "@tedix/db/queries/durable-sqlite/workspace-resources";
+import { findOsWorkspaceTenantResource } from "@tedix/db/queries/os-workspaces/resources";
 import {
 	type TenantStoreImportBatch,
 	type TenantStoreImportResult,

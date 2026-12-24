@@ -1,21 +1,15 @@
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import {
-	auditEvents,
-	auditDeliveryOutbox,
-} from "@tedix/db/schema/audit-events";
 import { expect, test } from "vite-plus/test";
 import {
 	collectFrames,
-	ddl,
 	fixtureSql,
 	ofType,
 	openWorkspaceSocket,
 	privateTo,
 	seedCore,
 	seedWorkspaceRows,
-	testEnv,
 	workspace,
+	coreSql,
 } from "./storage-fence-setup";
 
 test("only the opted-in member and organization can use personal chat, background and private learning defaults", async () => {
@@ -29,11 +23,6 @@ test("only the opted-in member and organization can use personal chat, backgroun
 		})),
 	);
 	await seedWorkspaceRows(pairs.map((pair) => pair.scope));
-	await testEnv.DB.batch(
-		[userConfigs, auditEvents, auditDeliveryOutbox].map((table) =>
-			testEnv.DB.prepare(ddl(table)),
-		),
-	);
 	const first = pairs[0]!;
 	for (const organizationId of orgs)
 		await fixtureSql(
@@ -55,7 +44,7 @@ test("only the opted-in member and organization can use personal chat, backgroun
 	).run();
 	for (const pair of pairs) {
 		const { actorId, scope } = pair;
-		await testEnv.DB.batch([
+		await coreSql.batch([
 			fixtureSql(
 				"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES (?, ?, ?, ?, ?, 'owner', 'active', 'human')",
 				crypto.randomUUID(),

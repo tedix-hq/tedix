@@ -1,13 +1,11 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	type OsWorkspaceShareLinkRow,
-	osWorkspaceShareKeys as d1OsWorkspaceShareKeys,
-	osWorkspaceShareLinks as d1OsWorkspaceShareLinks,
-} from "../../schema/os-collaborators";
+	osWorkspaceShareKeys,
+	osWorkspaceShareLinks,
+} from "../../schema-pg/core";
+import type { OsWorkspaceShareLinkRow } from "../../schema/os-collaborators";
 import { batchNonEmpty } from "../../utils/batch";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import {
@@ -33,8 +31,6 @@ export async function revokeOsWorkspaceShareLink(
 		now: string;
 	},
 ): Promise<void> {
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
-	const osWorkspaceShareKeys = coreTable(db, d1OsWorkspaceShareKeys);
 	const scoped = and(
 		eq(osWorkspaceShareLinks.organizationId, params.organizationId),
 		eq(osWorkspaceShareLinks.workspaceId, params.workspaceId),
@@ -76,8 +72,6 @@ export async function createOsWorkspaceShareLink(
 		now: string;
 	},
 ): Promise<OsWorkspaceShareLinkRow> {
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
-	const osWorkspaceShareKeys = coreTable(db, d1OsWorkspaceShareKeys);
 	const [links] = await db.batch([
 		db
 			.insert(osWorkspaceShareLinks)
@@ -118,8 +112,6 @@ export async function createOrReuseOsWorkspaceDefaultShareLink(
 		now: string;
 	},
 ): Promise<OsWorkspaceShareLinkRow> {
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
-	const osWorkspaceShareKeys = coreTable(db, d1OsWorkspaceShareKeys);
 	const isDefault = and(
 		eq(osWorkspaceShareLinks.organizationId, params.organizationId),
 		eq(osWorkspaceShareLinks.workspaceId, params.workspaceId),
@@ -132,18 +124,14 @@ export async function createOrReuseOsWorkspaceDefaultShareLink(
 		asc(osWorkspaceShareLinks.createdAt),
 		asc(osWorkspaceShareLinks.id),
 	] as const;
-	// Serialize default-link creation for this owner/role, as D1 does for
-	// writes. Keep the lock and all dependent statements in one round trip.
-	const lock =
-		coreStore(db) === "postgres"
-			? [
-					db
-						.select({
-							lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["workspace-default-share", params.organizationId, params.workspaceId, params.creatorUserId, params.role])}, 0))`,
-						})
-						.from(sql`(select 1) as lock_scope`),
-				]
-			: [];
+	// Serialize default-link creation for this owner/role. Keep the lock and all dependent statements in one round trip.
+	const lock = [
+		db
+			.select({
+				lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["workspace-default-share", params.organizationId, params.workspaceId, params.creatorUserId, params.role])}, 0))`,
+			})
+			.from(sql`(select 1) as lock_scope`),
+	];
 	const results = await db.batch(
 		batchNonEmpty([
 			...lock,
@@ -198,7 +186,6 @@ export async function updateOsWorkspaceShareLink(
 		set: { role?: OsCollaboratorRole; label?: string | null };
 	},
 ): Promise<OsWorkspaceShareLinkRow | undefined> {
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
 	const [row] = await db
 		.update(osWorkspaceShareLinks)
 		.set(params.set)
@@ -224,8 +211,6 @@ export async function addOsWorkspaceShareKey(
 		now: string;
 	},
 ): Promise<boolean> {
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
-	const osWorkspaceShareKeys = coreTable(db, d1OsWorkspaceShareKeys);
 	const result = await db
 		.insert(osWorkspaceShareKeys)
 		.select(
@@ -254,8 +239,6 @@ export async function getActiveOsWorkspaceShareLinkByKeyHash(
 	db: DbQueryClient,
 	params: { workspaceId: string; keyHash: string },
 ): Promise<OsWorkspaceShareLinkRow | undefined> {
-	const osWorkspaceShareLinks = coreTable(db, d1OsWorkspaceShareLinks);
-	const osWorkspaceShareKeys = coreTable(db, d1OsWorkspaceShareKeys);
 	const [row] = await db
 		.select({ link: osWorkspaceShareLinks })
 		.from(osWorkspaceShareKeys)

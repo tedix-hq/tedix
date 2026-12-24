@@ -1,14 +1,12 @@
 import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { tedis as d1Tedis } from "../../schema/tedis";
+import { tedis } from "../../schema-pg/core";
 
 export async function readWorkspaceTedi(
 	database: DbQueryClient,
 	organizationId: string,
 	tediId: string,
 ) {
-	const tedis = coreTable(database, d1Tedis);
 	const [tedi] = await database
 		.select({
 			status: tedis.status,
