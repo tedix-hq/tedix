@@ -1,34 +1,21 @@
 import { and, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
 import {
-	osReviewBatches as d1OsReviewBatches,
-	osReviewFeedback as d1OsReviewFeedback,
-	osShareLinks as d1OsShareLinks,
-	osShareSessions as d1OsShareSessions,
-	type OsReviewBatchRow,
-	type OsReviewFeedbackRow,
+	osGadgets,
+	osReviewBatches,
+	osReviewFeedback,
+	osShareLinks,
+	osShareSessions,
+} from "../schema-pg/core";
+import type {
+	OsReviewBatchRow,
+	OsReviewFeedbackRow,
 } from "../schema/os-shares";
-import { osGadgets as d1OsGadgets } from "../schema/os-gadgets";
 
-/** Aliases must be built per client: the Postgres core store swaps table objects. */
-function reviewAlias<T extends Parameters<typeof sqliteAlias>[0]>(
-	db: DbQueryClient,
-	table: T,
-	name: string,
-) {
-	const core = coreTable(db, table);
-	return coreStore(db) === "postgres"
-		? (pgAlias as unknown as typeof sqliteAlias)(core, name)
-		: sqliteAlias(core, name);
-}
-
-function reviewLinkTables(db: DbQueryClient) {
-	const l = reviewAlias(db, d1OsShareLinks, "l");
-	const g = reviewAlias(db, d1OsGadgets, "g");
+function reviewLinkTables() {
+	const l = alias(osShareLinks, "l");
+	const g = alias(osGadgets, "g");
 	const linkedGadget = and(
 		eq(g.id, l.resourceId),
 		eq(g.organizationId, l.organizationId),
@@ -47,11 +34,10 @@ function reviewLinkTables(db: DbQueryClient) {
 
 export async function createOsReviewBatch(
 	db: DbQueryClient,
-	row: typeof d1OsReviewBatches.$inferInsert,
+	row: typeof osReviewBatches.$inferInsert,
 	now: string,
 ) {
-	const osReviewBatches = coreTable(db, d1OsReviewBatches);
-	const { l, g, linkedGadget, usableGadgetLink } = reviewLinkTables(db);
+	const { l, g, linkedGadget, usableGadgetLink } = reviewLinkTables();
 	// l.id and g.id are primary keys: the join yields at most the one row the
 	// former EXISTS checked for.
 	const [batch] = await db
@@ -102,7 +88,6 @@ export async function getOsReviewBatch(
 	shareLinkId: string,
 	batchId?: string,
 ): Promise<OsReviewBatchRow | undefined> {
-	const osReviewBatches = coreTable(db, d1OsReviewBatches);
 	const [row] = await db
 		.select()
 		.from(osReviewBatches)
@@ -123,7 +108,6 @@ export async function listOsReviewBatchRounds(
 	organizationId: string,
 	shareLinkId: string,
 ) {
-	const osReviewBatches = coreTable(db, d1OsReviewBatches);
 	return db
 		.select({
 			id: osReviewBatches.id,
@@ -149,9 +133,7 @@ export async function getActiveOsReviewBatchForGadget(
 	db: DbQueryClient,
 	p: { organizationId: string; gadgetId: string; now: string },
 ): Promise<OsReviewBatchRow | undefined> {
-	const osReviewBatches = coreTable(db, d1OsReviewBatches);
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const { usableGadgetLink } = reviewLinkTables(db);
+	const { usableGadgetLink } = reviewLinkTables();
 	const [row] = await db
 		.select()
 		.from(osReviewBatches)
@@ -171,7 +153,6 @@ export async function listOsReviewFeedback(
 	batchId: string,
 	reviewerId?: string,
 ) {
-	const osReviewFeedback = coreTable(db, d1OsReviewFeedback);
 	return db
 		.select()
 		.from(osReviewFeedback)
@@ -208,11 +189,8 @@ export async function saveOsReviewFeedback(
 		now: string;
 	},
 ) {
-	const osReviewBatches = coreTable(db, d1OsReviewBatches);
-	const osReviewFeedback = coreTable(db, d1OsReviewFeedback);
-	const osShareSessions = coreTable(db, d1OsShareSessions);
-	const b = reviewAlias(db, d1OsReviewBatches, "b");
-	const { l, g, linkedGadget, usableGadgetLink } = reviewLinkTables(db);
+	const b = alias(osReviewBatches, "b");
+	const { l, g, linkedGadget, usableGadgetLink } = reviewLinkTables();
 	const caller =
 		p.access.kind === "share"
 			? sql`${l.id}=${p.access.shareId} and exists(select 1 from ${osShareSessions} s where s.share_link_id=${l.id} and s.session_token_hash=${p.access.sessionHash} and s.revoked_at is null and s.expires_at>${p.now})`
@@ -228,9 +206,7 @@ export async function saveOsReviewFeedback(
 		sql`${g.status}='active'`,
 		// Table-valued JSON expansion has no builder form; the element shape is
 		// a cards array in both stores.
-		coreStore(db) === "postgres"
-			? sql`exists(select 1 from jsonb_array_elements(case when jsonb_typeof(${b.cards}::jsonb)='array' then ${b.cards}::jsonb else '[]'::jsonb end) c where c.value->>'id'=${p.cardId})`
-			: sql`exists(select 1 from json_each(${b.cards}) c where json_extract(c.value,'$.id')=${p.cardId})`,
+		sql`exists(select 1 from jsonb_array_elements(case when jsonb_typeof(${b.cards}::jsonb)='array' then ${b.cards}::jsonb else '[]'::jsonb end) c where c.value->>'id'=${p.cardId})`,
 	);
 	const active = exists(
 		db

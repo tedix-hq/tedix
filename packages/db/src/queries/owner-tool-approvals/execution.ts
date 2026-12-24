@@ -1,14 +1,8 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonWrite,
-} from "../../core-store/dialect";
-import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
+import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import { runtimeReceiptPolicyFence } from "../approval-internals";
+import { tediApprovalRequests } from "../../schema-pg/core";
 
 /** The recorded outcome of an approved gateway call the platform ran itself. */
 export interface OwnerToolApprovalExecution {
@@ -51,14 +45,11 @@ export async function dismissOwnerToolApprovalExecution(
 		staleBefore: string;
 	},
 ): Promise<boolean> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const rows = await db
 		.update(tediApprovalRequests)
 		.set({
 			payload: jsonWrite(
-				db,
 				jsonWrite(
-					db,
 					tediApprovalRequests.payload,
 					["execution", "dismissedAt"],
 					input.now,
@@ -77,7 +68,7 @@ export async function dismissOwnerToolApprovalExecution(
 				sql`(
 					${tediApprovalRequests.executionStatus} IN ('queued', 'failed')
 					OR (${tediApprovalRequests.executionStatus} = 'running'
-						AND ${jsonRead(db, tediApprovalRequests.payload, ["execution", "startedAt"])} < ${input.staleBefore})
+						AND ${jsonRead(tediApprovalRequests.payload, ["execution", "startedAt"])} < ${input.staleBefore})
 				)`,
 			),
 		)
@@ -105,7 +96,6 @@ export async function reclaimOwnerToolApprovalExecution(
 		attempt: number;
 	},
 ): Promise<boolean> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const execution: OwnerToolApprovalExecution = {
 		status: "running",
 		startedAt: input.now,
@@ -116,10 +106,7 @@ export async function reclaimOwnerToolApprovalExecution(
 		.update(tediApprovalRequests)
 		.set({
 			// Retain the deferral marker so a cut-off automatic retry can be recovered.
-			payload:
-				coreStore(db) === "postgres"
-					? sql`${tediApprovalRequests.payload} || jsonb_build_object('execution', ${jsonParameter(db, execution)} || jsonb_build_object('nextAttemptAt', ${jsonRead(db, tediApprovalRequests.payload, ["execution", "nextAttemptAt"])}))`
-					: sql`json_set(${tediApprovalRequests.payload}, '$.execution', json(json_set(${JSON.stringify(execution)}, '$.nextAttemptAt', ${jsonRead(db, tediApprovalRequests.payload, ["execution", "nextAttemptAt"])})))`,
+			payload: sql`${tediApprovalRequests.payload} || jsonb_build_object('execution', ${jsonParameter(execution)} || jsonb_build_object('nextAttemptAt', ${jsonRead(tediApprovalRequests.payload, ["execution", "nextAttemptAt"])}))`,
 		})
 		.where(
 			and(
@@ -131,9 +118,9 @@ export async function reclaimOwnerToolApprovalExecution(
 				sql`(
 					${tediApprovalRequests.executionStatus} = 'failed'
 					OR (${tediApprovalRequests.executionStatus} = 'queued'
-						AND ${jsonRead(db, tediApprovalRequests.payload, ["execution", "nextAttemptAt"])} <= ${input.now})
+						AND ${jsonRead(tediApprovalRequests.payload, ["execution", "nextAttemptAt"])} <= ${input.now})
 					OR (${tediApprovalRequests.executionStatus} = 'running'
-						AND ${jsonRead(db, tediApprovalRequests.payload, ["execution", "startedAt"])} < ${input.staleBefore})
+						AND ${jsonRead(tediApprovalRequests.payload, ["execution", "startedAt"])} < ${input.staleBefore})
 				)`,
 				isNull(tediApprovalRequests.consumedAt),
 				isNull(tediApprovalRequests.executionDismissedAt),
@@ -152,7 +139,6 @@ export async function claimOwnerToolApprovalExecution(
 	db: DbClient,
 	input: { id: string; organizationId: string; now: string },
 ): Promise<boolean> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const execution: OwnerToolApprovalExecution = {
 		status: "running",
 		startedAt: input.now,
@@ -161,7 +147,6 @@ export async function claimOwnerToolApprovalExecution(
 		.update(tediApprovalRequests)
 		.set({
 			payload: jsonWrite(
-				db,
 				tediApprovalRequests.payload,
 				["execution"],
 				execution,
@@ -175,9 +160,9 @@ export async function claimOwnerToolApprovalExecution(
 				runtimeReceiptPolicyFence(db),
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
 				gt(tediApprovalRequests.expiresAt, input.now),
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["kind"])} = 'mcp_tool_call'`,
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["fingerprint"])} IS NOT NULL`,
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["execution"])} IS NULL`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["kind"])} = 'mcp_tool_call'`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["fingerprint"])} IS NOT NULL`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["execution"])} IS NULL`,
 				isNull(tediApprovalRequests.consumedAt),
 			),
 		)
@@ -194,7 +179,6 @@ export async function queueOwnerToolApprovalExecution(
 	db: DbClient,
 	input: { id: string; organizationId: string; now: string },
 ): Promise<boolean> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const execution: OwnerToolApprovalExecution = {
 		status: "queued",
 		startedAt: input.now,
@@ -204,7 +188,6 @@ export async function queueOwnerToolApprovalExecution(
 		.update(tediApprovalRequests)
 		.set({
 			payload: jsonWrite(
-				db,
 				tediApprovalRequests.payload,
 				["execution"],
 				execution,
@@ -217,9 +200,9 @@ export async function queueOwnerToolApprovalExecution(
 				eq(tediApprovalRequests.status, "approved"),
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
 				gt(tediApprovalRequests.expiresAt, input.now),
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["kind"])} = 'mcp_tool_call'`,
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["fingerprint"])} IS NOT NULL`,
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["execution"])} IS NULL`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["kind"])} = 'mcp_tool_call'`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["fingerprint"])} IS NOT NULL`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["execution"])} IS NULL`,
 				isNull(tediApprovalRequests.consumedAt),
 			),
 		)
@@ -248,14 +231,10 @@ export async function continueOwnerToolApprovalExecution(
 		continuation: Record<string, unknown>;
 	},
 ): Promise<boolean> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const rows = await db
 		.update(tediApprovalRequests)
 		.set({
-			payload:
-				coreStore(db) === "postgres"
-					? sql`(${tediApprovalRequests.payload} - 'consumedAt') || jsonb_build_object('args', ${jsonParameter(db, input.args)}, 'execution', ${jsonParameter(db, input.execution)}, 'continuation', ${jsonParameter(db, input.continuation)})`
-					: sql`json_set(json_remove(${tediApprovalRequests.payload}, '$.consumedAt'), '$.args', json(${JSON.stringify(input.args)}), '$.execution', json(${JSON.stringify(input.execution)}), '$.continuation', json(${JSON.stringify(input.continuation)}))`,
+			payload: sql`(${tediApprovalRequests.payload} - 'consumedAt') || jsonb_build_object('args', ${jsonParameter(input.args)}, 'execution', ${jsonParameter(input.execution)}, 'continuation', ${jsonParameter(input.continuation)})`,
 		})
 		.where(
 			and(
@@ -265,7 +244,7 @@ export async function continueOwnerToolApprovalExecution(
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
 				gt(tediApprovalRequests.expiresAt, input.now),
 				sql`${tediApprovalRequests.executionStatus} = 'running'`,
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["execution", "startedAt"])} = ${input.startedAt}`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["execution", "startedAt"])} = ${input.startedAt}`,
 				sql`${tediApprovalRequests.consumedAt} IS NOT NULL`,
 				isNull(tediApprovalRequests.executionDismissedAt),
 			),
@@ -285,7 +264,6 @@ export async function recordOwnerToolApprovalExecution(
 		credentialFailureBeforeDispatch?: boolean;
 	},
 ): Promise<OwnerToolApprovalExecution | null> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const releaseCredentialFailure =
 		input.credentialFailureBeforeDispatch === true &&
 		input.execution.status === "failed" &&
@@ -293,19 +271,14 @@ export async function recordOwnerToolApprovalExecution(
 	const rows = await db
 		.update(tediApprovalRequests)
 		.set({
-			payload:
-				coreStore(db) === "postgres"
-					? sql`(CASE WHEN ${releaseCredentialFailure} THEN ${tediApprovalRequests.payload} - 'consumedAt' ELSE ${tediApprovalRequests.payload} END) || jsonb_build_object('execution', CASE WHEN ${releaseCredentialFailure} THEN ${jsonParameter(db, { ...input.execution, retryable: true })} WHEN ${tediApprovalRequests.consumedAt} IS NOT NULL THEN ${jsonParameter(db, { ...input.execution, retryable: false })} ELSE ${jsonParameter(db, input.execution)} END)`
-					: releaseCredentialFailure
-						? sql`json_set(json_remove(${tediApprovalRequests.payload}, '$.consumedAt'), '$.execution', json(${JSON.stringify({ ...input.execution, retryable: true })}))`
-						: sql`json_set(${tediApprovalRequests.payload}, '$.execution', json(CASE WHEN ${tediApprovalRequests.consumedAt} IS NOT NULL THEN json_set(${JSON.stringify(input.execution)}, '$.retryable', json('false')) ELSE ${JSON.stringify(input.execution)} END))`,
+			payload: sql`(CASE WHEN ${releaseCredentialFailure} THEN ${tediApprovalRequests.payload} - 'consumedAt' ELSE ${tediApprovalRequests.payload} END) || jsonb_build_object('execution', CASE WHEN ${releaseCredentialFailure} THEN ${jsonParameter({ ...input.execution, retryable: true })} WHEN ${tediApprovalRequests.consumedAt} IS NOT NULL THEN ${jsonParameter({ ...input.execution, retryable: false })} ELSE ${jsonParameter(input.execution)} END)`,
 		})
 		.where(
 			and(
 				eq(tediApprovalRequests.id, input.id),
 				eq(tediApprovalRequests.orgId, input.organizationId),
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["execution", "startedAt"])} = ${input.execution.startedAt}`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["execution", "startedAt"])} = ${input.execution.startedAt}`,
 				...(releaseCredentialFailure
 					? [sql`${tediApprovalRequests.executionStatus} = 'running'`]
 					: []),

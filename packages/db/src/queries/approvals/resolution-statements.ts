@@ -1,88 +1,61 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonType,
-} from "../../core-store/dialect";
+import { jsonParameter, jsonRead, jsonType } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
-import { decisionEdges as d1DecisionEdges } from "../../schema/decision-graph";
-import { workItems as d1WorkItems } from "../../schema/work-items";
 import { auditWriteTable } from "../audit-delivery/tables";
 import type { ResolveKernelPolicyApprovalParams } from "./resolution-cas";
+import {
+	decisionEdges,
+	type tediApprovalRequests as TediApprovalRequests,
+	workItems,
+} from "../../schema-pg/core";
 
 export function buildKernelPolicyAuditStatement(
 	db: DbQueryClient,
 	decisionId: string,
 	resolvedAt: string,
 	audit: ResolveKernelPolicyApprovalParams,
-	resolved?: typeof d1TediApprovalRequests,
+	resolved: typeof TediApprovalRequests,
 ) {
-	const approval = resolved ?? coreTable(db, d1TediApprovalRequests);
-	const metadata = jsonParameter(db, audit.metadata);
+	const metadata = jsonParameter(audit.metadata);
 	return db.insert(auditWriteTable(db)).select(
 		db
 			.select({
 				id: sql<string>`${decisionId}`.as("id"),
-				organizationId: approval.orgId,
+				organizationId: resolved.orgId,
 				actorId: sql<string>`'policy'`.as("actor_id"),
 				actorType: sql<string>`'service'`.as("actor_type"),
 				action: sql<string>`'approval.approved'`.as("action"),
 				resourceType: sql<string>`'approval_request'`.as("resource_type"),
-				resourceId: approval.id,
-				metadata: (resolved
-					? sql<
-							Record<string, JsonValue>
-						>`${metadata} || jsonb_build_object('actionType', ${approval.actionType}, 'tediId', ${approval.tediId})`
-					: sql<
-							Record<string, JsonValue>
-						>`json_set(${metadata}, '$.actionType', ${approval.actionType}, '$.tediId', ${approval.tediId})`
-				).as("metadata"),
-				timestamp: (resolved
-					? sql<Date>`${resolvedAt}::timestamptz`
-					: sql<Date>`${Math.floor(Date.parse(resolvedAt) / 1000)}`
-				).as("timestamp"),
+				resourceId: resolved.id,
+				metadata: sql<
+					Record<string, JsonValue>
+				>`${metadata} || jsonb_build_object('actionType', ${resolved.actionType}, 'tediId', ${resolved.tediId})`.as(
+					"metadata",
+				),
+				timestamp: sql<Date>`${resolvedAt}::timestamptz`.as("timestamp"),
 			})
-			.from(approval)
-			.where(
-				resolved
-					? undefined
-					: and(
-							eq(approval.id, audit.id),
-							eq(approval.orgId, audit.organizationId),
-							sql`changes() = 1`,
-						),
-			),
+			.from(resolved),
 	);
 }
 
-/** On D1, follow the CAS or its conditional one-row policy audit without intervening writes. */
+/** Both statements here select from `resolved`, the row the CAS returned. */
 export function buildApprovalResolutionEdgesStatement(
 	db: DbQueryClient,
 	p: { id: string; resolvedAt: string; note: string },
-	resolved?: typeof d1TediApprovalRequests,
+	tediApprovalRequests: typeof TediApprovalRequests,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const tediApprovalRequests =
-		resolved ?? coreTable(db, d1TediApprovalRequests);
-	const decisionEdges = coreTable(db, d1DecisionEdges);
 	const note = containsCardSecret([p.note])
 		? "Recorded decision"
 		: p.note.replace(/\s+/g, " ").trim().slice(0, 280);
-	const workId = sql<string>`${jsonRead(db, tediApprovalRequests.payload, ["workItemId"])}`;
+	const workId = sql<string>`${jsonRead(tediApprovalRequests.payload, ["workItemId"])}`;
 	return db
 		.insert(decisionEdges)
 		.select(
 			db
 				.select({
-					id: (coreStore(db) === "postgres"
-						? sql<string>`gen_random_uuid()::text`
-						: sql<string>`lower(hex(randomblob(16)))`
-					).as("id"),
+					id: sql<string>`gen_random_uuid()::text`.as("id"),
 					orgId: tediApprovalRequests.orgId,
 					fromKind: sql<"deck_card" | "work_item">`edge.from_kind`.as(
 						"from_kind",
@@ -111,7 +84,7 @@ export function buildApprovalResolutionEdgesStatement(
 					union all select 'deck_card', 'decided_by'
 					union all select 'work_item', 'decided_by') edge`,
 					sql`edge.from_kind = 'deck_card' or (
-					${jsonType(db, tediApprovalRequests.payload, ["workItemId"])} = 'string'
+					${jsonType(tediApprovalRequests.payload, ["workItemId"])} = 'string'
 					and exists (select 1 from ${workItems}
 						where ${workItems.orgId} = ${tediApprovalRequests.orgId}
 							and ${workItems.id} = ${workId})
@@ -119,10 +92,8 @@ export function buildApprovalResolutionEdgesStatement(
 				)
 				.where(
 					and(
-						resolved ? undefined : eq(tediApprovalRequests.id, p.id),
 						inArray(tediApprovalRequests.status, ["approved", "rejected"]),
 						eq(tediApprovalRequests.resolvedAt, p.resolvedAt),
-						resolved ? undefined : sql`changes() = 1`,
 					),
 				),
 		)
@@ -140,10 +111,7 @@ export function buildApprovalResolutionEdgesStatement(
 				confidence: sql`excluded.confidence`,
 				evidenceRef: sql`excluded.evidence_ref`,
 				note: sql`excluded.note`,
-				occurredAt:
-					coreStore(db) === "postgres"
-						? sql`least(${decisionEdges.occurredAt}, excluded.occurred_at)`
-						: sql`min(${decisionEdges.occurredAt}, excluded.occurred_at)`,
+				occurredAt: sql`least(${decisionEdges.occurredAt}, excluded.occurred_at)`,
 				updatedAt: sql`excluded.updated_at`,
 			},
 		});

@@ -1,21 +1,14 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
-import { type SQL, type SQLWrapper, and, eq, sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, and, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonWrite,
-} from "../../core-store/dialect";
+import { jsonParameter, jsonWrite } from "../../core-store/pg-sql";
+import { decisionEdges, tediApprovalRequests } from "../../schema-pg/core";
 import {
 	type TediApprovalRequest,
-	tediApprovalRequests as d1TediApprovalRequests,
 	approvalRequestStoredColumns,
 } from "../../schema/approvals";
-import { decisionEdges as d1DecisionEdges } from "../../schema/decision-graph";
 import { auditWriteTable } from "../audit-delivery/tables";
 import { selectedStoredColumns } from "../work-items/factory-state";
 import {
@@ -62,13 +55,11 @@ export async function executeApprovalResolutionCas(
 	policyAudit?: ResolveKernelPolicyApprovalParams,
 ): Promise<TediApprovalRequest | undefined> {
 	const { id, decisionId, resolvedAt } = resolution;
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const approvedPayload =
 		params.status === "approved"
 			? jsonWrite(
-					db,
 					params.payload
-						? jsonParameter(db, params.payload)
+						? jsonParameter(params.payload)
 						: tediApprovalRequests.payload,
 					["approvalPolicyRevision"],
 					policyRevision!,
@@ -85,7 +76,6 @@ export async function executeApprovalResolutionCas(
 				? {
 						payload: params.machineWriteScope
 							? jsonWrite(
-									db,
 									approvedPayload,
 									["approvalScope"],
 									params.machineWriteScope,
@@ -96,11 +86,8 @@ export async function executeApprovalResolutionCas(
 			...(params.delegatedApproval
 				? {
 						payload: jsonWrite(
-							db,
 							jsonWrite(
-								db,
 								jsonWrite(
-									db,
 									tediApprovalRequests.payload,
 									["delegatedApproval"],
 									params.delegatedApproval,
@@ -116,72 +103,9 @@ export async function executeApprovalResolutionCas(
 		})
 		.where(and(...conditions))
 		.returning(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		);
-	if (coreStore(db) === "postgres") {
-		return resolvePostgresApproval(db, update, params, resolution, policyAudit);
-	}
-	const edges =
-		params.status === "cancelled"
-			? []
-			: [buildApprovalResolutionEdgesStatement(db, resolution)];
-	if (policyAudit) {
-		const [rows] = await db.batch([
-			update,
-			buildKernelPolicyAuditStatement(db, decisionId, resolvedAt, policyAudit),
-			...edges,
-		]);
-		return rows[0];
-	}
-	const results = params.delegatedApproval
-		? (
-				await db.batch([
-					update,
-					...edges,
-					db.insert(auditWriteTable(db)).select(
-						db
-							.select({
-								id: sql<string>`${decisionId}`.as("id"),
-								organizationId: tediApprovalRequests.orgId,
-								actorId: sql<string>`${params.delegatedApproval.actorId}`.as(
-									"actor_id",
-								),
-								actorType:
-									sql<string>`${params.delegatedApproval.actorType}`.as(
-										"actor_type",
-									),
-								action: sql<string>`'approval_request.delegated_decision'`.as(
-									"action",
-								),
-								resourceType: sql<string>`'approval_request'`.as(
-									"resource_type",
-								),
-								resourceId: tediApprovalRequests.id,
-								metadata: sql<
-									Record<string, JsonValue>
-								>`${JSON.stringify({ status: params.status, receipt: params.delegatedApproval })}`.as(
-									"metadata",
-								),
-								timestamp:
-									sql<Date>`${Math.floor(Date.parse(resolvedAt) / 1000)}`.as(
-										"timestamp",
-									),
-							})
-							.from(tediApprovalRequests)
-							.where(
-								and(
-									eq(tediApprovalRequests.id, id),
-									sql`${jsonRead(db, tediApprovalRequests.payload, ["delegatedDecisionId"])}=${decisionId}`,
-								),
-							),
-					),
-				])
-			)[0]
-		: (await db.batch([update, ...edges]))[0];
-	return results[0];
+	return resolvePostgresApproval(db, update, params, resolution, policyAudit);
 }
 
 /** RETURNING fences dependent writes to this CAS, including same-time retries. */
@@ -192,24 +116,19 @@ async function resolvePostgresApproval(
 	p: ApprovalResolution,
 	policyAudit?: ResolveKernelPolicyApprovalParams,
 ) {
-	const table = coreTable(db, d1TediApprovalRequests);
-	const edges = coreTable(db, d1DecisionEdges);
 	const resolved = db
 		.$with(
 			"resolved",
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		)
 		.as(update.getSQL());
-	const recordedEdges = db.$with("recorded_edges", { id: edges.id }).as(
+	const recordedEdges = db.$with("recorded_edges", { id: decisionEdges.id }).as(
 		buildApprovalResolutionEdgesStatement(
 			db,
 			{ id: p.id, resolvedAt: p.resolvedAt, note: p.note },
-			resolved as unknown as typeof d1TediApprovalRequests,
+			resolved as unknown as typeof tediApprovalRequests,
 		)
-			.returning({ id: edges.id })
+			.returning({ id: decisionEdges.id })
 			.getSQL(),
 	);
 	const auditTable = auditWriteTable(db);
@@ -221,7 +140,7 @@ async function resolvePostgresApproval(
 						p.decisionId,
 						p.resolvedAt,
 						policyAudit,
-						resolved as unknown as typeof d1TediApprovalRequests,
+						resolved as unknown as typeof tediApprovalRequests,
 					)
 						.returning({ id: auditTable.id })
 						.getSQL(),
@@ -253,7 +172,7 @@ async function resolvePostgresApproval(
 											"resource_type",
 										),
 										resourceId: resolved.id,
-										metadata: jsonParameter(db, {
+										metadata: jsonParameter({
 											status: params.status,
 											receipt: params.delegatedApproval,
 										}).as("metadata"),

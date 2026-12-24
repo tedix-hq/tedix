@@ -1,11 +1,8 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { eq, gt } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type TediApprovalRequest,
-	tediApprovalRequests as d1TediApprovalRequests,
-} from "../../schema/approvals";
+import { tediApprovalRequests } from "../../schema-pg/core";
+import type { TediApprovalRequest } from "../../schema/approvals";
 import { runtimePolicyResolutionGate } from "../approval-internals";
 import { getApprovalRequestById } from "../approval-reads";
 import {
@@ -40,7 +37,6 @@ async function resolveApproval(
 	params: ResolveApprovalRequestParams,
 	policyAudit?: ResolveKernelPolicyApprovalParams,
 ): Promise<TediApprovalRequest | undefined> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const resolvedAt = new Date().toISOString();
 	const conditions = [
 		eq(tediApprovalRequests.id, id),

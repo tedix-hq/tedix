@@ -1,11 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import {
-	pendingApproval,
-	tediApprovalRequests as d1TediApprovalRequests,
-} from "../../schema/approvals";
+import { anyIds } from "../../core-store/pg-sql";
+import { tediApprovalRequests } from "../../schema-pg/core";
+import { pendingApproval } from "../../schema/approvals";
 
 /**
  * Mark expired pending requests as "expired", optionally for one organization.
@@ -19,7 +16,6 @@ export async function expireStaleApprovals(
 		dueIds?: string[];
 	} = {},
 ): Promise<number> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const now = new Date().toISOString();
 	const result = await db
 		.update(tediApprovalRequests)
@@ -40,7 +36,7 @@ export async function expireStaleApprovals(
 				pendingApproval,
 				// bound-params: internal selector from claimWorkDue, LIMIT 50.
 				options.dueIds
-					? anyIds(db, tediApprovalRequests.id, options.dueIds)
+					? anyIds(tediApprovalRequests.id, options.dueIds)
 					: undefined,
 				sql`${tediApprovalRequests.expiresAt} <= ${now}`,
 				options.organizationId

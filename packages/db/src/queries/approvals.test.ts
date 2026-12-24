@@ -1,9 +1,6 @@
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { eq, sql } from "drizzle-orm";
-import { apps } from "../schema/apps";
-import { appTools } from "../schema/tools";
 import { getAppByIdWithToolsForOrganization } from "./app-records";
 import { createOsApprovalRule } from "./os-approval-rules";
 import {
@@ -46,6 +43,7 @@ import {
 	getPendingToolReviewApprovalId,
 	supersedeToolReviewApprovals,
 } from "@tedix/db/queries/tool-review-approvals";
+import { appTools, apps } from "../schema-pg/core";
 
 async function setup() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -61,7 +59,7 @@ async function setup() {
 
 it("keeps an approved tool live during review and applies the held definition on approval", async () => {
 	const { db } = await setup();
-	await db.insert(coreTable(db, apps)).values({
+	await db.insert(apps).values({
 		id: "app-held",
 		organizationId: "org-1",
 		name: "Held App",
@@ -71,7 +69,7 @@ it("keeps an approved tool live during review and applies the held definition on
 		type: "object" as const,
 		properties: { query: { type: "string" } },
 	};
-	await db.insert(coreTable(db, appTools)).values({
+	await db.insert(appTools).values({
 		id: "held-row",
 		appId: "app-held",
 		toolId: "search_records",
@@ -144,9 +142,9 @@ it("keeps an approved tool live during review and applies the held definition on
 async function setupToolReview() {
 	const { db } = await setup();
 	await db
-		.insert(coreTable(db, apps))
+		.insert(apps)
 		.values({ id: "app", organizationId: "org-1", name: "App", slug: "app" });
-	await db.insert(coreTable(db, appTools)).values(
+	await db.insert(appTools).values(
 		["a", "b"].map((key) => ({
 			id: key,
 			appId: "app",
@@ -225,10 +223,7 @@ it.each([
 	async (_, rowId, change) => {
 		const { db, input } = await setupToolReview();
 		const [old] = await reconcileToolReviewApproval(db, input);
-		await db
-			.update(coreTable(db, appTools))
-			.set(change)
-			.where(eq(coreTable(db, appTools).id, rowId));
+		await db.update(appTools).set(change).where(eq(appTools.id, rowId));
 		const approve = (id: string) =>
 			resolveToolCatalogApprovalRequest(db, id, {
 				status: "approved",
@@ -249,7 +244,7 @@ it("leaves another tenant's tool review alone, even after its pending tools are 
 	const foreign = { ...input, organizationId: "org-2" };
 	expect(await reconcileToolReviewApproval(db, foreign)).toEqual([]);
 	expect(await getPendingToolReviewApprovalId(db, foreign)).toBeNull();
-	await db.update(coreTable(db, appTools)).set({ reviewState: "live" });
+	await db.update(appTools).set({ reviewState: "live" });
 	await reconcileToolReviewApproval(db, foreign);
 	await supersedeToolReviewApprovals(db, foreign);
 	expect(await getApprovalRequestById(db, card!.id)).toMatchObject({

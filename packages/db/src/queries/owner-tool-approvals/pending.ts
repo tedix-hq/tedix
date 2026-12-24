@@ -1,17 +1,15 @@
 import { type SQL, and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
-import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { tediApprovalRequests } from "../../schema-pg/core";
 
 /** Cancel one still-pending request that can no longer run. */
 export async function cancelPendingApprovalRequest(
 	db: DbClient,
 	input: { id: string; organizationId: string; resolution: string },
 ): Promise<boolean> {
-	const table = coreTable(db, d1TediApprovalRequests);
 	const rows = await db
-		.update(table)
+		.update(tediApprovalRequests)
 		.set({
 			status: "cancelled",
 			resolvedAt: new Date().toISOString(),
@@ -19,12 +17,12 @@ export async function cancelPendingApprovalRequest(
 		})
 		.where(
 			and(
-				eq(table.id, input.id),
-				eq(table.orgId, input.organizationId),
-				eq(table.status, "pending"),
+				eq(tediApprovalRequests.id, input.id),
+				eq(tediApprovalRequests.orgId, input.organizationId),
+				eq(tediApprovalRequests.status, "pending"),
 			),
 		)
-		.returning({ id: table.id });
+		.returning({ id: tediApprovalRequests.id });
 	return rows.length === 1;
 }
 
@@ -44,26 +42,25 @@ export async function rebindPendingAgentToolApproval(
 		requestingWorkScopeDigest: string;
 	},
 ): Promise<boolean> {
-	const table = coreTable(db, d1TediApprovalRequests);
-	let payload: SQL = sql`${table.payload}`;
+	let payload: SQL = sql`${tediApprovalRequests.payload}`;
 	for (const [key, value] of [
 		["fingerprint", input.fingerprint],
 		["requestingAttemptId", input.requestingAttemptId],
 		["requestingWorkVersion", input.requestingWorkVersion],
 		["requestingWorkScopeDigest", input.requestingWorkScopeDigest],
 	] as const)
-		payload = jsonWrite(db, payload, [key], value);
+		payload = jsonWrite(payload, [key], value);
 	const rows = await db
-		.update(table)
+		.update(tediApprovalRequests)
 		.set({ payload })
 		.where(
 			and(
-				eq(table.id, input.id),
-				eq(table.orgId, input.organizationId),
-				eq(table.status, "pending"),
-				sql`${jsonRead(db, table.payload, ["fingerprint"])} = ${input.fromFingerprint}`,
+				eq(tediApprovalRequests.id, input.id),
+				eq(tediApprovalRequests.orgId, input.organizationId),
+				eq(tediApprovalRequests.status, "pending"),
+				sql`${jsonRead(tediApprovalRequests.payload, ["fingerprint"])} = ${input.fromFingerprint}`,
 			),
 		)
-		.returning({ id: table.id });
+		.returning({ id: tediApprovalRequests.id });
 	return rows.length === 1;
 }

@@ -15,28 +15,24 @@ import {
 	organizationApprovalRisk,
 	type OrganizationApprovalPolicy,
 } from "@tedix/api-contract/utils/organization-approval-policy";
-import { coreTable } from "../core-store/client";
-import { changedRows, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { aggregateScalarRows } from "../utils/select";
-import {
-	type NewOsApprovalRuleRow,
-	type OsApprovalRuleRow,
-	osApprovalRules as d1OsApprovalRules,
-	osApprovalPolicyRevisions as d1OsApprovalPolicyRevisions,
+import { osApprovalPolicyRevisions, osApprovalRules } from "../schema-pg/core";
+import type {
+	NewOsApprovalRuleRow,
+	OsApprovalRuleRow,
 } from "../schema/os-approval-rules";
 
 /** The policy is read whole; more enabled rules than this cannot be decoded. */
 export const MAX_ENABLED_OS_APPROVAL_RULES = 1000;
 
 function bumpPolicyRevision(db: DbQueryClient, organizationId: string) {
-	const revisions = coreTable(db, d1OsApprovalPolicyRevisions);
 	return db
-		.insert(revisions)
+		.insert(osApprovalPolicyRevisions)
 		.values({ organizationId, revision: 1 })
 		.onConflictDoUpdate({
-			target: revisions.organizationId,
-			set: { revision: sql`${revisions.revision}+1` },
+			target: osApprovalPolicyRevisions.organizationId,
+			set: { revision: sql`${osApprovalPolicyRevisions.revision}+1` },
 		});
 }
 
@@ -45,32 +41,31 @@ export function approvalPolicyRevisionFence(
 	organizationId: string | SQLWrapper,
 	revision: number | SQLWrapper,
 ) {
-	const revisions = coreTable(db, d1OsApprovalPolicyRevisions);
-	return sql`COALESCE((SELECT ${revisions.revision} FROM ${revisions} WHERE ${revisions.organizationId}=${organizationId}),0)=${revision}`;
+	return sql`COALESCE((SELECT ${osApprovalPolicyRevisions.revision} FROM ${osApprovalPolicyRevisions} WHERE ${osApprovalPolicyRevisions.organizationId}=${organizationId}),0)=${revision}`;
 }
 
 function buildOrganizationApprovalPolicyRows(
 	db: DbQueryClient,
 	organizationId: string | SQLWrapper,
 ) {
-	const revisions = coreTable(db, d1OsApprovalPolicyRevisions);
-	const rules = coreTable(db, d1OsApprovalRules);
 	return db
 		.select({
-			revision: sql<number>`COALESCE(${revisions.revision},0)`.as(
-				"policy_revision",
-			),
-			...getColumns(rules),
+			revision:
+				sql<number>`COALESCE(${osApprovalPolicyRevisions.revision},0)`.as(
+					"policy_revision",
+				),
+			...getColumns(osApprovalRules),
 		})
 		.from(sql`(SELECT 1) AS policy_snapshot`)
-		.leftJoin(revisions, eq(revisions.organizationId, organizationId))
 		.leftJoin(
-			rules,
+			osApprovalPolicyRevisions,
+			eq(osApprovalPolicyRevisions.organizationId, organizationId),
+		)
+		.leftJoin(
+			osApprovalRules,
 			and(
-				eq(rules.organizationId, organizationId),
-				coreStore(db) === "postgres"
-					? sql`${rules.enabled}`
-					: sql`${rules.enabled}=1`,
+				eq(osApprovalRules.organizationId, organizationId),
+				sql`${osApprovalRules.enabled}`,
 			),
 		)
 		.limit(MAX_ENABLED_OS_APPROVAL_RULES + 1);
@@ -98,8 +93,7 @@ export function decodeOrganizationApprovalPolicy(
 	const rules = snapshot.flatMap(({ revision: _revision, ...rule }) => {
 		// A nonempty ID means the left join found the stored rule.
 		if (!rule.id) return [];
-		// D1 JSON aggregates return the stored integer for enabled.
-		return [{ ...rule, enabled: Boolean(rule.enabled) } as OsApprovalRuleRow];
+		return [rule as OsApprovalRuleRow];
 	});
 	if (rules.length > MAX_ENABLED_OS_APPROVAL_RULES)
 		throw new Error("Approval policy exceeds the complete-read limit");
@@ -166,7 +160,6 @@ export async function createOsApprovalRule(
 	db: DbQueryClient,
 	rule: NewOsApprovalRuleRow,
 ): Promise<OsApprovalRuleRow> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	OrganizationApprovalRuleSchema.parse({
 		subject: "runtime",
 		riskLevel: null,
@@ -194,7 +187,6 @@ export async function countEnabledOsApprovalRules(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<number> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	const [row] = await db
 		.select({ total: sql<number>`count(*)`.mapWith(Number) })
 		.from(osApprovalRules)
@@ -213,7 +205,6 @@ export async function findEnabledOsApprovalRuleByScope(
 	organizationId: string,
 	scope: { actionKind: string; toolSlug?: string; verb?: string },
 ): Promise<OsApprovalRuleRow | undefined> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	const [row] = await db
 		.select()
 		.from(osApprovalRules)
@@ -243,7 +234,6 @@ export async function listOsApprovalRules(
 	organizationId: string,
 	options: ListOsApprovalRulesOptions = {},
 ): Promise<OsApprovalRuleRow[]> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	return db
 		.select()
 		.from(osApprovalRules)
@@ -256,7 +246,6 @@ export async function getOsApprovalRule(
 	db: DbQueryClient,
 	params: OsApprovalRuleScopeParams,
 ): Promise<OsApprovalRuleRow | undefined> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	const [row] = await db
 		.select()
 		.from(osApprovalRules)
@@ -281,7 +270,6 @@ export async function setOsApprovalRuleEnabled(
 	enabled: boolean,
 	expiresAt?: string | null,
 ): Promise<OsApprovalRuleRow | undefined> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	const update = db
 		.update(osApprovalRules)
 		.set({
@@ -311,7 +299,6 @@ export async function recordOsApprovalRuleUse(
 	db: DbQueryClient,
 	params: OsApprovalRuleScopeParams & { usedAt: string },
 ): Promise<void> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	await db
 		.update(osApprovalRules)
 		.set({ lastUsedAt: params.usedAt })
@@ -331,7 +318,6 @@ export async function deleteOsApprovalRule(
 	db: DbQueryClient,
 	params: OsApprovalRuleScopeParams,
 ): Promise<boolean> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	const remove = db
 		.delete(osApprovalRules)
 		.where(
@@ -345,5 +331,5 @@ export async function deleteOsApprovalRule(
 		remove,
 		bumpPolicyRevision(db, params.organizationId),
 	]);
-	return changedRows(result) > 0;
+	return result.length > 0;
 }

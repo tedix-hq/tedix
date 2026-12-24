@@ -1,13 +1,11 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { jsonRead } from "../../core-store/pg-sql";
+import { tediApprovalRequests, tedis } from "../../schema-pg/core";
 import {
 	approvalRequestStoredColumns,
 	type TediApprovalRequest,
-	tediApprovalRequests as d1TediApprovalRequests,
 } from "../../schema/approvals";
-import { tedis as d1Tedis } from "../../schema/tedis";
 import { selectedStoredColumns } from "../work-items/factory-state";
 
 /** The open request for this exact gateway call, so a retry never parks twice. */
@@ -15,7 +13,6 @@ export async function findPendingOwnerToolApproval(
 	db: DbClient,
 	input: { organizationId: string; fingerprint: string; now: string },
 ): Promise<{ id: string } | undefined> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const [row] = await db
 		.select({ id: tediApprovalRequests.id })
 		.from(tediApprovalRequests)
@@ -25,7 +22,7 @@ export async function findPendingOwnerToolApproval(
 				eq(tediApprovalRequests.status, "pending"),
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
 				gt(tediApprovalRequests.expiresAt, input.now),
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["fingerprint"])} = ${input.fingerprint}`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["fingerprint"])} = ${input.fingerprint}`,
 			),
 		)
 		.orderBy(desc(tediApprovalRequests.createdAt))
@@ -49,29 +46,24 @@ export async function findPendingAgentToolApproval(
 		now: string;
 	},
 ): Promise<TediApprovalRequest | undefined> {
-	const table = coreTable(db, d1TediApprovalRequests);
 	const [row] = await db
 		.select(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		)
-		.from(table)
+		.from(tediApprovalRequests)
 		.where(
 			and(
-				eq(table.orgId, input.organizationId),
-				eq(table.actionType, "mcp.tool_call"),
-				eq(table.workItemId, input.workItemId),
-				eq(table.status, "pending"),
-				gt(table.expiresAt, input.now),
-				sql`${jsonRead(db, table.payload, ["requestingAgent", "principalId"])} = ${input.principalId}`,
-				sql`${jsonRead(db, table.payload, ["appSlug"])} = ${input.appSlug}`,
-				sql`${jsonRead(db, table.payload, ["toolId"])} = ${input.toolId}`,
+				eq(tediApprovalRequests.orgId, input.organizationId),
+				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
+				eq(tediApprovalRequests.workItemId, input.workItemId),
+				eq(tediApprovalRequests.status, "pending"),
+				gt(tediApprovalRequests.expiresAt, input.now),
+				sql`${jsonRead(tediApprovalRequests.payload, ["requestingAgent", "principalId"])} = ${input.principalId}`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["appSlug"])} = ${input.appSlug}`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["toolId"])} = ${input.toolId}`,
 			),
 		)
-		// No ORDER BY: sorting on created_at steers D1 to the org+status index
-		// and every pending request of the organization. Retries keep one card.
+		// Unordered: retries keep one card.
 		.limit(1);
 	return row;
 }
@@ -80,25 +72,28 @@ export async function findPersonalConnectionReadApproval(
 	db: DbClient,
 	input: { organizationId: string; fingerprint: string; now: string },
 ) {
-	const table = coreTable(db, d1TediApprovalRequests);
 	const [row] = await db
 		.select({
-			id: table.id,
-			status: table.status,
-			resolvedBy: table.resolvedBy,
+			id: tediApprovalRequests.id,
+			status: tediApprovalRequests.status,
+			resolvedBy: tediApprovalRequests.resolvedBy,
 		})
-		.from(table)
+		.from(tediApprovalRequests)
 		.where(
 			and(
-				eq(table.orgId, input.organizationId),
-				eq(table.actionType, "connection.personal_read"),
-				inArray(table.status, ["pending", "approved", "rejected"]),
-				gt(table.expiresAt, input.now),
-				isNull(table.consumedAt),
-				sql`${jsonRead(db, table.payload, ["fingerprint"])} = ${input.fingerprint}`,
+				eq(tediApprovalRequests.orgId, input.organizationId),
+				eq(tediApprovalRequests.actionType, "connection.personal_read"),
+				inArray(tediApprovalRequests.status, [
+					"pending",
+					"approved",
+					"rejected",
+				]),
+				gt(tediApprovalRequests.expiresAt, input.now),
+				isNull(tediApprovalRequests.consumedAt),
+				sql`${jsonRead(tediApprovalRequests.payload, ["fingerprint"])} = ${input.fingerprint}`,
 			),
 		)
-		.orderBy(desc(table.createdAt))
+		.orderBy(desc(tediApprovalRequests.createdAt))
 		.limit(1);
 	return row;
 }
@@ -109,7 +104,6 @@ export async function getApprovalAnchor(
 	organizationId: string,
 	approverUserId?: string | null,
 ): Promise<{ id: string } | undefined> {
-	const tedis = coreTable(db, d1Tedis);
 	const [row] = await db
 		.select({ id: tedis.id })
 		.from(tedis)

@@ -1,62 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { expect, it } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { tediApprovalRequests } from "../schema/approvals";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
 import { createPGliteFacade } from "../test/pglite-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { organizations, tediApprovalRequests, tedis } from "../schema-pg/core";
 
 const PG_MIGRATIONS_DIR = fileURLToPath(
 	new URL("../../drizzle-pg", import.meta.url),
 );
-
-it("indexes approval execution state and recomputes consumption and dismissal", () => {
-	const sqlite = new DatabaseSync(":memory:");
-	try {
-		sqlite.exec(schemaDdl(tediApprovalRequests));
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(`INSERT INTO tedi_approval_requests
-			(id,tedi_id,org_id,action_type,description,payload,status,created_at,expires_at)
-			VALUES ('one','tedi','org','mcp.tool_call','Example','{"execution":{"status":"queued"}}','approved','2026-11-18','2026-11-19')`);
-		const query = `SELECT id FROM tedi_approval_requests
-			WHERE org_id='org' AND status='approved' AND action_type='mcp.tool_call'
-				AND execution_dismissed_at IS NULL AND execution_status IN ('queued', 'running', 'failed')
-				AND expires_at>'2026-11-18'`;
-		const attention = sqlite.prepare(query);
-		expect(attention.all()).toEqual([{ id: "one" }]);
-		expect(
-			sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${query}`)
-				.all()
-				.map((row) => String(row.detail)),
-		).toContainEqual(
-			expect.stringContaining(
-				"USING INDEX idx_approval_requests_execution_attention",
-			),
-		);
-		sqlite.exec(
-			`UPDATE tedi_approval_requests SET payload=json_set(payload,'$.execution.status','running','$.consumedAt','2026-11-18','$.execution.dismissedAt','2026-11-18')`,
-		);
-		expect(attention.all()).toEqual([]);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT execution_status, execution_dismissed_at, consumed_at FROM tedi_approval_requests",
-				)
-				.get(),
-		).toEqual({
-			execution_status: "running",
-			execution_dismissed_at: "2026-11-18",
-			consumed_at: "2026-11-18",
-		});
-	} finally {
-		sqlite.close();
-	}
-});
 
 it("backfills and synchronizes Postgres approval fields and uses their partial indexes", async () => {
 	const fixture = await createPGliteFacade();
@@ -79,9 +30,9 @@ it("backfills and synchronizes Postgres approval fields and uses their partial i
 		await applyMigrations(0, splitIndex);
 
 		await fixture.db
-			.insert(coreTable(fixture.db, organizations))
+			.insert(organizations)
 			.values({ id: "org", name: "Org", slug: "org" });
-		await fixture.db.insert(coreTable(fixture.db, tedis)).values({
+		await fixture.db.insert(tedis).values({
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",
@@ -143,8 +94,7 @@ it("backfills and synchronizes Postgres approval fields and uses their partial i
 			delegated_owner_id: "owner-pre",
 		});
 
-		const table = coreTable(fixture.db, tediApprovalRequests);
-		await fixture.db.insert(table).values({
+		await fixture.db.insert(tediApprovalRequests).values({
 			id: "inserted",
 			tediId: "tedi",
 			orgId: "org",
@@ -169,7 +119,7 @@ it("backfills and synchronizes Postgres approval fields and uses their partial i
 		});
 
 		await fixture.db
-			.update(table)
+			.update(tediApprovalRequests)
 			.set({
 				payload: {
 					workItemId: "wi-updated",
@@ -181,7 +131,7 @@ it("backfills and synchronizes Postgres approval fields and uses their partial i
 					delegatedApproval: { ownerId: "owner-updated" },
 				},
 			})
-			.where(eq(table.id, "inserted"));
+			.where(eq(tediApprovalRequests.id, "inserted"));
 		expect(await readDerivedFields("inserted")).toEqual({
 			work_item_id: "wi-updated",
 			execution_status: "running",
@@ -199,9 +149,9 @@ it("backfills and synchronizes Postgres approval fields and uses their partial i
 		});
 
 		await fixture.db
-			.update(table)
+			.update(tediApprovalRequests)
 			.set({ payload: { workItemId: true } })
-			.where(eq(table.id, "inserted"));
+			.where(eq(tediApprovalRequests.id, "inserted"));
 		expect(await readDerivedFields("inserted")).toEqual({
 			work_item_id: null,
 			execution_status: null,

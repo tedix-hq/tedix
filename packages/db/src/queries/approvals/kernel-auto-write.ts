@@ -1,12 +1,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite, jsonParameter } from "../../core-store/dialect";
-import {
-	tediApprovalRequests as d1TediApprovalRequests,
-	approvalRequestStoredColumns,
-} from "../../schema/approvals";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
+import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { kernelRuntimeRuns, tediApprovalRequests } from "../../schema-pg/core";
+import { approvalRequestStoredColumns } from "../../schema/approvals";
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
@@ -40,8 +36,6 @@ export async function admitKernelAutoWrite(
 			.automaticApprovalAllowed
 	)
 		return false;
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	if (input.approval.expiresAt <= input.resolvedAt)
 		throw new Error("Auto approval expired before execution");
 	// A strict approval PK insert is the replay fence. Never ignore a collision:
@@ -57,8 +51,7 @@ export async function admitKernelAutoWrite(
 				resolvedBy: "policy",
 				resolvedAt: input.resolvedAt,
 				payload: jsonWrite(
-					db,
-					jsonParameter(db, input.approval.payload),
+					jsonParameter(input.approval.payload),
 					["approvalPolicyRevision"],
 					policy.revision,
 				),
@@ -68,7 +61,7 @@ export async function admitKernelAutoWrite(
 			})
 			.returning(
 				selectedStoredColumns(
-					coreTable(db, d1TediApprovalRequests),
+					tediApprovalRequests,
 					approvalRequestStoredColumns,
 				),
 			),
@@ -81,7 +74,7 @@ export async function admitKernelAutoWrite(
 					eq(kernelRuntimeRuns.organizationId, input.approval.orgId),
 					eq(kernelRuntimeRuns.status, "running"),
 					isNull(
-						sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["kernelWriteExecutedAt"])}`,
+						sql`${jsonRead(kernelRuntimeRuns.metadata, ["kernelWriteExecutedAt"])}`,
 					),
 				),
 			)

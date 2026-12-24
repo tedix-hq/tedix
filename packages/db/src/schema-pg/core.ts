@@ -107,6 +107,14 @@ import type {
 	osShareLinkInvitees as d1OsShareLinkInvitees,
 	osShareLinks as d1OsShareLinks,
 } from "../schema/os-shares";
+import type { decisionEdges as d1DecisionEdges } from "../schema/decision-graph";
+import type {
+	osApprovalRules as d1OsApprovalRules,
+	runtimeApprovalPolicyDecisions as d1RuntimeApprovalPolicyDecisions,
+} from "../schema/os-approval-rules";
+import type { osReviewFeedback as d1OsReviewFeedback } from "../schema/os-shares";
+import type { tediApprovalExecutionReceipts as d1TediApprovalExecutionReceipts } from "../schema/approval-simulations";
+import type { tediApprovalRequests as d1TediApprovalRequests } from "../schema/approvals";
 import type { agentSessionRequests as d1AgentSessionRequests } from "../schema/agent-session-requests";
 import type {
 	capabilityLinks as d1CapabilityLinks,
@@ -8274,16 +8282,32 @@ export const osApprovalRules = pgTable(
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		actionKind: text("action_kind").notNull(),
-		subject: text("subject").notNull().default("runtime"),
-		riskLevel: text("risk_level"),
+		subject: text("subject")
+			.$type<NonNullable<(typeof d1OsApprovalRules.$inferSelect)["subject"]>>()
+			.notNull()
+			.default("runtime"),
+		riskLevel:
+			text("risk_level").$type<
+				NonNullable<(typeof d1OsApprovalRules.$inferSelect)["riskLevel"]>
+			>(),
 		authorityKey: text("authority_key"),
-		approverType: text("approver_type"),
+		approverType:
+			text("approver_type").$type<
+				NonNullable<(typeof d1OsApprovalRules.$inferSelect)["approverType"]>
+			>(),
 		approverId: text("approver_id"),
 		toolSlug: text("tool_slug"),
 		verb: text("verb"),
-		decision: text("decision").notNull().default("approve"),
+		decision: text("decision")
+			.$type<NonNullable<(typeof d1OsApprovalRules.$inferSelect)["decision"]>>()
+			.notNull()
+			.default("approve"),
 		enabled: boolean("enabled").notNull().default(true),
-		createdByKind: text("created_by_kind").notNull(),
+		createdByKind: text("created_by_kind")
+			.$type<
+				NonNullable<(typeof d1OsApprovalRules.$inferSelect)["createdByKind"]>
+			>()
+			.notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -8926,7 +8950,11 @@ export const osReviewFeedback = pgTable(
 		cardId: text("card_id").notNull(),
 		reviewerId: text("reviewer_id").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
-		decision: text("decision").notNull(),
+		decision: text("decision")
+			.$type<
+				NonNullable<(typeof d1OsReviewFeedback.$inferSelect)["decision"]>
+			>()
+			.notNull(),
 		editedReply: text("edited_reply").notNull(),
 		reason: text("reason").notNull(),
 		updatedAt: text("updated_at").notNull(),
@@ -10345,7 +10373,13 @@ export const runtimeApprovalPolicyDecisions = pgTable(
 		approvalId: text("approval_id").notNull(),
 		policyRevision: bigint("policy_revision", { mode: "number" }).notNull(),
 		ruleId: text("rule_id").notNull(),
-		deciderType: text("decider_type").notNull(),
+		deciderType: text("decider_type")
+			.$type<
+				NonNullable<
+					(typeof d1RuntimeApprovalPolicyDecisions.$inferSelect)["deciderType"]
+				>
+			>()
+			.notNull(),
 		deciderId: text("decider_id").notNull(),
 		decidedAt: text("decided_at").notNull(),
 	},
@@ -11228,11 +11262,39 @@ export const tediApprovalExecutionReceipts = pgTable(
 		idempotencyKey: text("idempotency_key").notNull(),
 		canonicalInputHash: text("canonical_input_hash").notNull(),
 		recordHash: text("record_hash").notNull(),
-		baselineFenceOutcome: text("baseline_fence_outcome").notNull(),
-		outcome: text("outcome").notNull(),
-		observedResult: jsonb("observed_result"),
-		observedError: jsonb("observed_error"),
-		providerReceiptRefs: jsonb("provider_receipt_refs").notNull(),
+		baselineFenceOutcome: text("baseline_fence_outcome")
+			.$type<
+				NonNullable<
+					(typeof d1TediApprovalExecutionReceipts.$inferSelect)["baselineFenceOutcome"]
+				>
+			>()
+			.notNull(),
+		outcome: text("outcome")
+			.$type<
+				NonNullable<
+					(typeof d1TediApprovalExecutionReceipts.$inferSelect)["outcome"]
+				>
+			>()
+			.notNull(),
+		observedResult:
+			jsonb("observed_result").$type<
+				NonNullable<
+					(typeof d1TediApprovalExecutionReceipts.$inferSelect)["observedResult"]
+				>
+			>(),
+		observedError:
+			jsonb("observed_error").$type<
+				NonNullable<
+					(typeof d1TediApprovalExecutionReceipts.$inferSelect)["observedError"]
+				>
+			>(),
+		providerReceiptRefs: jsonb("provider_receipt_refs")
+			.$type<
+				NonNullable<
+					(typeof d1TediApprovalExecutionReceipts.$inferSelect)["providerReceiptRefs"]
+				>
+			>()
+			.notNull(),
 		executedAt: text("executed_at").notNull(),
 		createdAt: text("created_at").notNull(),
 	},

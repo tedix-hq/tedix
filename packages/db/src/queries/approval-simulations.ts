@@ -2,15 +2,16 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, gt, or, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
 import {
-	type ApprovalExecutionError,
-	type ApprovalExecutionProviderReceiptRef,
-	type TediApprovalExecutionReceipt,
-	tediApprovalExecutionReceipts as d1TediApprovalExecutionReceipts,
+	tediApprovalExecutionReceipts,
+	tediApprovalRequests,
+} from "../schema-pg/core";
+import type {
+	ApprovalExecutionError,
+	ApprovalExecutionProviderReceiptRef,
+	TediApprovalExecutionReceipt,
 } from "../schema/approval-simulations";
-import { tediApprovalRequests as d1TediApprovalRequests } from "../schema/approvals";
 
 export class ApprovalSimulationScopeError extends Error {
 	constructor(message: string) {
@@ -56,7 +57,6 @@ async function requireApprovalRequest(
 	organizationId: string,
 	approvalRequestId: string,
 ): Promise<void> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const rows = await db
 		.select({ id: tediApprovalRequests.id })
 		.from(tediApprovalRequests)
@@ -96,10 +96,6 @@ export async function listApprovalExecutionReceiptPage(
 	records: TediApprovalExecutionReceipt[];
 	nextCursor: { timestamp: string; id: string } | null;
 }> {
-	const tediApprovalExecutionReceipts = coreTable(
-		db,
-		d1TediApprovalExecutionReceipts,
-	);
 	const limit = provenancePageLimit(options.limit);
 	const cursor = options.cursor;
 	const rows = await db
@@ -145,11 +141,6 @@ export function buildInsertApprovalExecutionReceiptStatement(
 	db: DbQueryClient,
 	input: RecordApprovalExecutionReceiptParams,
 ) {
-	const tediApprovalExecutionReceipts = coreTable(
-		db,
-		d1TediApprovalExecutionReceipts,
-	);
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	if (input.baselineFenceOutcome !== "not_checked")
 		throw new Error(
 			"Batched Home receipt requires an unchecked baseline fence",
@@ -176,10 +167,6 @@ export async function recordApprovalExecutionReceipt(
 	db: DbQueryClient,
 	input: RecordApprovalExecutionReceiptParams,
 ): Promise<TediApprovalExecutionReceipt> {
-	const tediApprovalExecutionReceipts = coreTable(
-		db,
-		d1TediApprovalExecutionReceipts,
-	);
 	if (input.baselineFenceOutcome === "stale" && input.outcome === "succeeded") {
 		throw new Error(
 			"A stale baseline fence cannot produce a successful receipt",
@@ -224,10 +211,6 @@ export async function listApprovalExecutionReceipts(
 	db: DbQueryClient,
 	input: { organizationId: string; approvalRequestId: string },
 ): Promise<TediApprovalExecutionReceipt[]> {
-	const tediApprovalExecutionReceipts = coreTable(
-		db,
-		d1TediApprovalExecutionReceipts,
-	);
 	return db
 		.select()
 		.from(tediApprovalExecutionReceipts)

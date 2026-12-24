@@ -1,9 +1,8 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
+import { tediApprovalRequests } from "../../schema-pg/core";
 import {
 	type TediApprovalRequest,
-	tediApprovalRequests as d1TediApprovalRequests,
 	approvalRequestStoredColumns,
 } from "../../schema/approvals";
 import { recordApprovalCardCreation } from "../approval-internals";
@@ -57,7 +56,7 @@ export async function createApprovalRequest(
 }
 
 /**
- * Create a pending approval request and its audit row in one D1 batch: both
+ * Create a pending approval request and its audit row in one batch: both
  * land or neither does.
  */
 export async function createApprovalRequestWithAudit(
@@ -81,7 +80,6 @@ export function buildCreateApprovalRequestStatement(
 	db: DbClient,
 	data: CreateApprovalRequestParams,
 ) {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	return db
 		.insert(tediApprovalRequests)
 		.values({
@@ -100,10 +98,7 @@ export function buildCreateApprovalRequestStatement(
 			workflowId: data.workflowId ?? null,
 		})
 		.returning(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		);
 }
 
@@ -112,7 +107,6 @@ export async function ensurePaymentBudgetOverrideRequest(
 	db: DbClient,
 	data: CreateApprovalRequestParams,
 ): Promise<{ request: TediApprovalRequest; created: boolean }> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	if (
 		data.actionType !== "payment_budget_override" ||
 		data.payload.kind !== "payment_budget_override" ||
@@ -129,10 +123,7 @@ export async function ensurePaymentBudgetOverrideRequest(
 		})
 		.onConflictDoNothing({ target: tediApprovalRequests.id })
 		.returning(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		);
 	if (created) {
 		await recordApprovalCardCreation(db, created);
@@ -161,7 +152,6 @@ export async function ensureSkillDraftPromotionApprovalRequest(
 	db: DbClient,
 	data: EnsureSkillDraftPromotionApprovalParams,
 ): Promise<{ request: TediApprovalRequest; created: boolean }> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const rows = await db
 		.insert(tediApprovalRequests)
 		.values({
@@ -185,10 +175,7 @@ export async function ensureSkillDraftPromotionApprovalRequest(
 		})
 		.onConflictDoNothing({ target: tediApprovalRequests.id })
 		.returning(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		);
 	if (rows[0]) {
 		await recordApprovalCardCreation(db, rows[0]);

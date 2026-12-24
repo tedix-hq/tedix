@@ -2,13 +2,12 @@ import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-c
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { jsonRead } from "../core-store/dialect";
+import { jsonRead } from "../core-store/pg-sql";
 import {
-	type TediApprovalRequest,
-	tediApprovalRequests as d1TediApprovalRequests,
-} from "../schema/approvals";
-import { runtimeApprovalPolicyDecisions as d1RuntimeApprovalPolicyDecisions } from "../schema/os-approval-rules";
+	runtimeApprovalPolicyDecisions,
+	tediApprovalRequests,
+} from "../schema-pg/core";
+import type { TediApprovalRequest } from "../schema/approvals";
 import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
 import { recordCardCreationEdges } from "./decision-graph-writers/card-creation";
 import { areSameWorkParty } from "./external-agent-identity/canonical-party";
@@ -45,11 +44,10 @@ export async function recordApprovalCardCreation(
 }
 
 export function runtimeReceiptPolicyFence(db: DbClient) {
-	const approvals = coreTable(db, d1TediApprovalRequests);
 	return approvalPolicyRevisionFence(
 		db,
-		approvals.orgId,
-		sql`COALESCE(${jsonRead(db, approvals.payload, ["approvalPolicyRevision"], "number")},0)`,
+		tediApprovalRequests.orgId,
+		sql`COALESCE(${jsonRead(tediApprovalRequests.payload, ["approvalPolicyRevision"], "number")},0)`,
 	);
 }
 
@@ -60,7 +58,6 @@ export async function runtimePolicyResolutionGate(
 	resolvedAt: string,
 	organizationId?: string,
 ) {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const conditions: ReturnType<typeof approvalPolicyRevisionFence>[] = [];
 	let policyRevision: number | undefined;
 	const policyApproval =
@@ -101,7 +98,6 @@ export async function runtimePolicyResolutionGate(
 			// Editing the approved action needs a new request and fresh votes.
 			if (params.payload || params.delegatedApproval)
 				return { allowed: false, conditions };
-			const votes = coreTable(db, d1RuntimeApprovalPolicyDecisions);
 			const digest = Array.from(
 				new Uint8Array(
 					await crypto.subtle.digest(
@@ -161,7 +157,7 @@ export async function runtimePolicyResolutionGate(
 				);
 				const [firstVote, ...otherVotes] = matching.map((requirement) =>
 					db
-						.insert(votes)
+						.insert(runtimeApprovalPolicyDecisions)
 						.values({
 							id: voteId(requirement.ruleId!),
 							organizationId: policyApproval.orgId,
@@ -179,12 +175,15 @@ export async function runtimePolicyResolutionGate(
 			}
 			const recorded = await db
 				.select()
-				.from(votes)
+				.from(runtimeApprovalPolicyDecisions)
 				.where(
 					and(
-						eq(votes.organizationId, policyApproval.orgId),
-						eq(votes.approvalId, id),
-						eq(votes.policyRevision, policy.revision),
+						eq(
+							runtimeApprovalPolicyDecisions.organizationId,
+							policyApproval.orgId,
+						),
+						eq(runtimeApprovalPolicyDecisions.approvalId, id),
+						eq(runtimeApprovalPolicyDecisions.policyRevision, policy.revision),
 					),
 				)
 				.limit(1001);

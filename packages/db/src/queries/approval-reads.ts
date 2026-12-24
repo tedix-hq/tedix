@@ -1,16 +1,13 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
-import { chunkForBoundParams } from "../utils/batch";
-import { prefixedColumns } from "../utils/select";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
-import { and, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { anyIds, jsonRead } from "../core-store/pg-sql";
+import { and, desc, eq, gt, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { osWorkspaceChildVisibleToPredicate } from "./os-workspaces/workspaces";
 import { selectedStoredColumns } from "./work-items/factory-state";
+import { tediApprovalRequests } from "../schema-pg/core";
 import {
 	type ApprovalStatus,
 	type TediApprovalRequest,
-	tediApprovalRequests as d1TediApprovalRequests,
 	approvalRequestStoredColumns,
 } from "../schema/approvals";
 
@@ -39,7 +36,6 @@ export async function listApprovalRequests(
 	db: DbClient,
 	options: ListApprovalRequestsOptions,
 ): Promise<{ data: TediApprovalRequest[]; total: number }> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const { orgId, limit = 50, offset = 0 } = options;
 	const now = new Date().toISOString();
 
@@ -83,8 +79,8 @@ export async function listApprovalRequests(
 			gt(tediApprovalRequests.expiresAt, now),
 		);
 	}
-	const conversationId = sql`COALESCE(${jsonRead(db, tediApprovalRequests.payload, ["homeConversationId"])}, ${jsonRead(db, tediApprovalRequests.payload, ["conversationId"])}, (SELECT conversation_id FROM kernel_runtime_runs WHERE organization_id = ${tediApprovalRequests.orgId} AND id = ${jsonRead(db, tediApprovalRequests.payload, ["homeRunId"])}))`;
-	const workspaceId = sql`COALESCE(${jsonRead(db, tediApprovalRequests.payload, ["workspaceId"])}, (SELECT workspace_id FROM kernel_conversations WHERE organization_id = ${tediApprovalRequests.orgId} AND conversation_id = ${conversationId}))`;
+	const conversationId = sql`COALESCE(${jsonRead(tediApprovalRequests.payload, ["homeConversationId"])}, ${jsonRead(tediApprovalRequests.payload, ["conversationId"])}, (SELECT conversation_id FROM kernel_runtime_runs WHERE organization_id = ${tediApprovalRequests.orgId} AND id = ${jsonRead(tediApprovalRequests.payload, ["homeRunId"])}))`;
+	const workspaceId = sql`COALESCE(${jsonRead(tediApprovalRequests.payload, ["workspaceId"])}, (SELECT workspace_id FROM kernel_conversations WHERE organization_id = ${tediApprovalRequests.orgId} AND conversation_id = ${conversationId}))`;
 	if (options.workspaceId) {
 		if (!orgId) return { data: [], total: 0 };
 		conditions.push(sql`${workspaceId} = ${options.workspaceId}`);
@@ -93,7 +89,7 @@ export async function listApprovalRequests(
 		if (!orgId) return { data: [], total: 0 };
 		const personId = options.viewerUserId;
 		conditions.push(
-			sql`(${jsonRead(db, tediApprovalRequests.payload, ["approverUserId"])} IS NULL OR ${jsonRead(db, tediApprovalRequests.payload, ["approverUserId"])} = ${personId})`,
+			sql`(${jsonRead(tediApprovalRequests.payload, ["approverUserId"])} IS NULL OR ${jsonRead(tediApprovalRequests.payload, ["approverUserId"])} = ${personId})`,
 			sql`(${tediApprovalRequests.actionType} = ${HOME_MACHINE_WRITE_ACTION} OR NOT EXISTS (SELECT 1 FROM tedis AS personal WHERE personal.id = ${tediApprovalRequests.tediId} AND personal.organization_id = ${tediApprovalRequests.orgId} AND personal.scope = 'personal' AND (personal.owner_user_id IS NULL OR personal.owner_user_id <> ${personId})))`,
 			sql`(NOT EXISTS (SELECT 1 FROM kernel_conversation_grants AS grants WHERE grants.organization_id = ${tediApprovalRequests.orgId} AND grants.conversation_id = ${conversationId}) OR EXISTS (SELECT 1 FROM kernel_conversation_grants AS mine WHERE mine.organization_id = ${tediApprovalRequests.orgId} AND mine.conversation_id = ${conversationId} AND mine.grantee_descope_user_id = ${personId}))`,
 			osWorkspaceChildVisibleToPredicate(db, orgId, workspaceId, {
@@ -106,10 +102,7 @@ export async function listApprovalRequests(
 
 	const data = await db
 		.select(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		)
 		.from(tediApprovalRequests)
 		.where(whereClause)
@@ -143,13 +136,9 @@ export async function getApprovalRequestById(
 	id: string,
 	orgId?: string,
 ): Promise<TediApprovalRequest | undefined> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const results = await db
 		.select(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		)
 		.from(tediApprovalRequests)
 		.where(
@@ -165,41 +154,17 @@ export async function getApprovalRequestsByIds(
 	db: DbClient,
 	p: { orgId: string; ids: string[] },
 ): Promise<TediApprovalRequest[]> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
-	if (coreStore(db) === "postgres") {
-		return db
-			.select(
-				selectedStoredColumns(
-					coreTable(db, d1TediApprovalRequests),
-					approvalRequestStoredColumns,
-				),
-			)
-			.from(tediApprovalRequests)
-			.where(
-				and(
-					eq(tediApprovalRequests.orgId, p.orgId),
-					anyIds(db, tediApprovalRequests.id, p.ids),
-				),
-			);
-	}
-	const rows: TediApprovalRequest[] = [];
-	// Production statistics otherwise choose an organization-only scan for 50 IDs.
-	for (const ids of chunkForBoundParams([...new Set(p.ids)], 50)) {
-		rows.push(
-			...(await db
-				.select(prefixedColumns(tediApprovalRequests, "runtime_approval"))
-				.from(
-					sql`${tediApprovalRequests} INDEXED BY sqlite_autoindex_tedi_approval_requests_1`,
-				)
-				.where(
-					and(
-						eq(tediApprovalRequests.orgId, p.orgId),
-						inArray(tediApprovalRequests.id, ids),
-					),
-				)),
+	return db
+		.select(
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
+		)
+		.from(tediApprovalRequests)
+		.where(
+			and(
+				eq(tediApprovalRequests.orgId, p.orgId),
+				anyIds(tediApprovalRequests.id, p.ids),
+			),
 		);
-	}
-	return rows;
 }
 
 /**
@@ -211,20 +176,16 @@ export async function listPendingApprovalRequestsForHomeRun(
 	db: DbClient,
 	input: { orgId: string; homeRunId: string },
 ): Promise<TediApprovalRequest[]> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	return db
 		.select(
-			selectedStoredColumns(
-				coreTable(db, d1TediApprovalRequests),
-				approvalRequestStoredColumns,
-			),
+			selectedStoredColumns(tediApprovalRequests, approvalRequestStoredColumns),
 		)
 		.from(tediApprovalRequests)
 		.where(
 			and(
 				eq(tediApprovalRequests.orgId, input.orgId),
 				eq(tediApprovalRequests.status, "pending"),
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["homeRunId"])} = ${input.homeRunId}`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["homeRunId"])} = ${input.homeRunId}`,
 			),
 		);
 }
@@ -240,23 +201,22 @@ export async function findHomeMachineWriteGrant(
 		now: string;
 	},
 ): Promise<TediApprovalRequest | undefined> {
-	const approvals = coreTable(db, d1TediApprovalRequests);
 	const [row] = await db
 		.select()
-		.from(approvals)
+		.from(tediApprovalRequests)
 		.where(
 			and(
-				eq(approvals.orgId, input.orgId),
-				eq(approvals.tediId, input.tediId),
-				eq(approvals.actionType, HOME_MACHINE_WRITE_ACTION),
-				eq(approvals.status, "approved"),
-				eq(approvals.resolvedBy, `user:${input.ownerId}`),
-				gt(approvals.expiresAt, input.now),
-				sql`${jsonRead(db, approvals.payload, ["grantKey"])} = ${input.grantKey}`,
-				sql`${jsonRead(db, approvals.payload, ["approvalScope"])} = 'grant'`,
+				eq(tediApprovalRequests.orgId, input.orgId),
+				eq(tediApprovalRequests.tediId, input.tediId),
+				eq(tediApprovalRequests.actionType, HOME_MACHINE_WRITE_ACTION),
+				eq(tediApprovalRequests.status, "approved"),
+				eq(tediApprovalRequests.resolvedBy, `user:${input.ownerId}`),
+				gt(tediApprovalRequests.expiresAt, input.now),
+				sql`${jsonRead(tediApprovalRequests.payload, ["grantKey"])} = ${input.grantKey}`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["approvalScope"])} = 'grant'`,
 			),
 		)
-		.orderBy(desc(approvals.createdAt))
+		.orderBy(desc(tediApprovalRequests.createdAt))
 		.limit(1);
 	return row;
 }
