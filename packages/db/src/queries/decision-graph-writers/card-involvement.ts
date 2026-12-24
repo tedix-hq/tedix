@@ -1,10 +1,11 @@
+import {
+	memoryEntities,
+	organizationMembers,
+	organizationSecrets,
+} from "../../schema-pg/core";
 import type { DecisionGraphNode } from "@tedix/api-contract/schemas/decision-graph";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { memoryEntities } from "../../schema/memory-entities";
-import { organizationMembers } from "../../schema/organization-members";
-import { organizationSecrets } from "../../schema/organization-secrets";
 import type { WorkInteraction } from "../../schema/work-interactions";
 import type { WorkItem } from "../../schema/work-items";
 import { jsonRecord, metadataIds } from "./edge-inputs";
@@ -77,12 +78,12 @@ export async function findCardInvolvement(
 		0,
 		CARD_NAME_MATCH_TEXT_LIMIT,
 	);
-	// One sequential D1 round trip: a bounded, index-ordered candidate
+	// One batch: a bounded, index-ordered candidate
 	// window plus the metadata id list per table. The secrets reads select
 	// metadata only, never encryptedValue or hint.
-	const entities = coreTable(db, memoryEntities);
-	const members = coreTable(db, organizationMembers);
-	const secrets = coreTable(db, organizationSecrets);
+	const entities = memoryEntities;
+	const members = organizationMembers;
+	const secrets = organizationSecrets;
 	const [
 		entityWindow,
 		memberWindow,

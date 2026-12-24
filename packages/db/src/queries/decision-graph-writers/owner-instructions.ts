@@ -1,12 +1,13 @@
+import {
+	learningInteractionEvents,
+	workInteractions,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
 import type { DecisionGraphNode } from "@tedix/api-contract/schemas/decision-graph";
-import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { learningInteractionEvents } from "../../schema/learning-feedback";
 import type { MemoryFact } from "../../schema/memory-facts";
-import { workInteractions } from "../../schema/work-interactions";
-import { workItemComments, workItems } from "../../schema/work-items";
 import type { DecisionEdgeInput } from "../decision-edges";
 import {
 	warnDecisionEdgeWriteSkipped,
@@ -36,10 +37,10 @@ export async function recordOwnerInstructionEdgesForFacts(
 	);
 	if (!eligible.length) return;
 	try {
-		const items = coreTable(db, workItems);
-		const interactions = coreTable(db, workInteractions);
-		const learningEvents = coreTable(db, learningInteractionEvents);
-		const comments = coreTable(db, workItemComments);
+		const items = workItems;
+		const interactions = workInteractions;
+		const learningEvents = learningInteractionEvents;
+		const comments = workItemComments;
 		const inputs = eligible.map((fact) => {
 			const feed = jsonRecord(fact.metadata?.learningFeed);
 			const evidence = jsonRecord(feed.evidence);
@@ -73,9 +74,9 @@ export async function recordOwnerInstructionEdgesForFacts(
 					and(
 						eq(learningEvents.organizationId, organizationId),
 						eq(learningEvents.actorType, "user"),
-						anyIds(db, learningEvents.id, [
+						sql`${learningEvents.id} = ANY(${sql.param([
 							...new Set(inputs.flatMap((input) => [...input.ids])),
-						]),
+						])}::text[])`,
 					),
 				)
 				.orderBy(learningEvents.occurredAt, learningEvents.id),
@@ -90,11 +91,7 @@ export async function recordOwnerInstructionEdgesForFacts(
 					and(
 						eq(comments.orgId, organizationId),
 						eq(comments.authorType, "user"),
-						anyIds(
-							db,
-							comments.id,
-							inputs.flatMap((input) => input.commentId ?? []),
-						),
+						sql`${comments.id} = ANY(${sql.param(inputs.flatMap((input) => input.commentId ?? []))}::text[])`,
 					),
 				),
 		]);
@@ -152,11 +149,11 @@ export async function recordOwnerInstructionEdgesForFacts(
 				and(
 					eq(interactions.orgId, organizationId),
 					eq(interactions.targetType, "user"),
-					anyIds(db, interactions.id, [
+					sql`${interactions.id} = ANY(${sql.param([
 						...new Set(
 							candidates.filter((c) => c.kind === "deck_card").map((c) => c.id),
 						),
-					]),
+					])}::text[])`,
 				),
 			);
 		const cardsById = new Map(cards.map((card) => [card.id, card]));
@@ -166,14 +163,14 @@ export async function recordOwnerInstructionEdgesForFacts(
 			.where(
 				and(
 					eq(items.orgId, organizationId),
-					anyIds(db, items.id, [
+					sql`${items.id} = ANY(${sql.param([
 						...new Set([
 							...candidates
 								.filter((c) => c.kind === "work_item")
 								.map((c) => c.id),
 							...cards.flatMap((card) => card.workItemId ?? []),
 						]),
-					]),
+					])}::text[])`,
 				),
 			);
 		const validWorkIds = new Set(works.map((work) => work.id));

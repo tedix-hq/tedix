@@ -1,3 +1,4 @@
+import { decisionEdges } from "../schema-pg/core";
 import {
 	DECISION_GRAPH_EDGE_ENDPOINTS,
 	type DecisionGraphEdge,
@@ -5,18 +6,11 @@ import {
 	type DecisionGraphNode,
 } from "@tedix/api-contract/schemas/decision-graph";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import {
-	type DecisionEdgeRow,
-	decisionEdges as d1DecisionEdges,
-} from "../schema/decision-graph";
+import type { DecisionEdgeRow } from "../schema/decision-graph";
 
 /** Max edges per upsert call. */
 export const DECISION_EDGE_UPSERT_LIMIT = 500;
-/** 14 bound values per row; 6 rows keeps each statement under 100. */
-const UPSERT_ROWS_PER_STATEMENT = 6;
 /** Max ids bound into one `IN (...)` list. */
 export const FRONTIER_LIMIT = 50;
 /** Max edges read per traversal round or lookup. */
@@ -115,7 +109,6 @@ export async function upsertDecisionEdges(
 	orgId: string,
 	edges: readonly DecisionEdgeInput[],
 ): Promise<UpsertDecisionEdgesResult> {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
 	if (edges.length > DECISION_EDGE_UPSERT_LIMIT) {
 		throw new DecisionEdgeValidationError(
 			`At most ${DECISION_EDGE_UPSERT_LIMIT} edges per call`,
@@ -146,37 +139,28 @@ export async function upsertDecisionEdges(
 		updatedAt: now,
 	}));
 
-	const statements = [];
-	for (let i = 0; i < rows.length; i += UPSERT_ROWS_PER_STATEMENT) {
-		statements.push(
-			db
-				.insert(decisionEdges)
-				.values(rows.slice(i, i + UPSERT_ROWS_PER_STATEMENT))
-				.onConflictDoUpdate({
-					target: [
-						decisionEdges.orgId,
-						decisionEdges.fromId,
-						decisionEdges.fromKind,
-						decisionEdges.kind,
-						decisionEdges.toId,
-						decisionEdges.toKind,
-					],
-					set: {
-						source: sql`excluded.source`,
-						confidence: sql`excluded.confidence`,
-						evidenceRef: sql`excluded.evidence_ref`,
-						note: sql`excluded.note`,
-						occurredAt:
-							coreStore(db) === "postgres"
-								? sql`least(${decisionEdges.occurredAt}, excluded.occurred_at)`
-								: sql`min(${decisionEdges.occurredAt}, excluded.occurred_at)`,
-						updatedAt: sql`excluded.updated_at`,
-					},
-				}),
-		);
-	}
-	const [first, ...rest] = statements;
-	await db.batch([first!, ...rest]);
+	const upsert = db
+		.insert(decisionEdges)
+		.values(rows)
+		.onConflictDoUpdate({
+			target: [
+				decisionEdges.orgId,
+				decisionEdges.fromId,
+				decisionEdges.fromKind,
+				decisionEdges.kind,
+				decisionEdges.toId,
+				decisionEdges.toKind,
+			],
+			set: {
+				source: sql`excluded.source`,
+				confidence: sql`excluded.confidence`,
+				evidenceRef: sql`excluded.evidence_ref`,
+				note: sql`excluded.note`,
+				occurredAt: sql`least(${decisionEdges.occurredAt}, excluded.occurred_at)`,
+				updatedAt: sql`excluded.updated_at`,
+			},
+		});
+	await db.batch([upsert]);
 	return { written: rows.length };
 }
 
@@ -196,7 +180,6 @@ export function toEdge(row: DecisionEdgeRow): DecisionGraphEdge {
 }
 
 export function selectEdges(db: DbQueryClient) {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
 	return db.select().from(decisionEdges);
 }
 
@@ -209,7 +192,6 @@ export async function getDecisionEdgeForProjection(
 	db: DbQueryClient,
 	input: { organizationId: string; edgeId: string },
 ): Promise<DecisionEdgeRow | null> {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
 	const [row] = await selectEdges(db)
 		.where(
 			and(

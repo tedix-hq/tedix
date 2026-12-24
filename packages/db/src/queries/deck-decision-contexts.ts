@@ -1,24 +1,12 @@
+import { decisionEdges, workItems } from "../schema-pg/core";
 import type {
 	DecisionContext,
 	DecisionGraphChainStep,
 	DecisionGraphNode,
 } from "@tedix/api-contract/schemas/decision-graph";
 import { and, desc, eq, getColumns, inArray, sql } from "drizzle-orm";
-import {
-	alias as sqliteAlias,
-	union as sqliteUnion,
-} from "drizzle-orm/sqlite-core";
-import { alias as pgAlias, union as pgUnion } from "drizzle-orm/pg-core";
-import { coreTable } from "../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	sqliteIndexHint,
-} from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
-import { decisionEdges as d1DecisionEdges } from "../schema/decision-graph";
-import { workItems as d1WorkItems } from "../schema/work-items";
 import {
 	boundedIds,
 	CHAIN_EDGE_KINDS,
@@ -33,32 +21,16 @@ export async function getDeckDecisionContexts(
 	orgId: string,
 	cards: readonly { id: string; workItemId?: string | null }[],
 ): Promise<Map<string, DecisionContext>> {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
-	const workItems = coreTable(db, d1WorkItems);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
-	const union =
-		coreStore(db) === "postgres"
-			? (pgUnion as unknown as typeof sqliteUnion)
-			: sqliteUnion;
 	const contexts = new Map<string, DecisionContext>();
 	if (!cards.length) return contexts;
-	// JSON binds the set once, including decks larger than D1's parameter limit.
+	// Read the deck as one parameter, regardless of the number of cards.
 	const input = db.$with("deck_cards").as(
 		db
 			.select({
-				id: sql<string>`${jsonRead(db, sql`value`, ["id"])}`.as("id"),
-				workId: sql<string>`${jsonRead(db, sql`value`, ["workItemId"])}`.as(
-					"work_id",
-				),
+				id: sql<string>`value ->> 'id'`.as("id"),
+				workId: sql<string>`value ->> 'workItemId'`.as("work_id"),
 			})
-			.from(
-				coreStore(db) === "postgres"
-					? sql`jsonb_array_elements(${jsonParameter(db, cards)})`
-					: sql`json_each(${JSON.stringify(cards)})`,
-			),
+			.from(sql`jsonb_array_elements(${JSON.stringify(cards)}::jsonb)`),
 	);
 	const seed = db.$with<string>("deck_hop_0").as(
 		db
@@ -94,45 +66,45 @@ export async function getDeckDecisionContexts(
 			),
 		);
 	}
-	// D1 permits at most five SELECT terms in each compound statement.
-	const reachable = db
-		.$with("deck_reachable")
-		.as(
-			union(
-				db.select({ id: seed.id }).from(seed),
-				db.select({ id: hops[1]!.id }).from(hops[1]!),
-				...hops.slice(2).map((hop) => db.select({ id: hop.id }).from(hop)),
-			),
-		);
+
+	const reachableIds = db.select({ id: seed.id }).from(seed);
+	for (const hop of hops.slice(1)) {
+		reachableIds.union(db.select({ id: hop.id }).from(hop));
+	}
+	const reachable = db.$with("deck_reachable").as(reachableIds);
 	const subjects = db.$with("deck_subjects").as(
-		union(
-			db.select({ id: input.workId }).from(input),
-			db
-				.select({ id: decisionEdges.toId })
-				.from(input)
-				.crossJoin(decisionEdges)
-				.where(
-					and(
-						eq(decisionEdges.orgId, orgId),
-						eq(decisionEdges.fromId, input.id),
-						eq(decisionEdges.fromKind, "deck_card"),
-						eq(decisionEdges.kind, "same_as"),
+		db
+			.select({ id: input.workId })
+			.from(input)
+			.union(
+				db
+					.select({ id: decisionEdges.toId })
+					.from(input)
+					.crossJoin(decisionEdges)
+					.where(
+						and(
+							eq(decisionEdges.orgId, orgId),
+							eq(decisionEdges.fromId, input.id),
+							eq(decisionEdges.fromKind, "deck_card"),
+							eq(decisionEdges.kind, "same_as"),
+						),
 					),
-				),
-			db
-				.select({ id: decisionEdges.fromId })
-				.from(input)
-				.crossJoin(decisionEdges)
-				.where(
-					and(
-						eq(decisionEdges.orgId, orgId),
-						eq(decisionEdges.toId, input.id),
-						eq(decisionEdges.toKind, "deck_card"),
-						eq(decisionEdges.kind, "same_as"),
+			)
+			.union(
+				db
+					.select({ id: decisionEdges.fromId })
+					.from(input)
+					.crossJoin(decisionEdges)
+					.where(
+						and(
+							eq(decisionEdges.orgId, orgId),
+							eq(decisionEdges.toId, input.id),
+							eq(decisionEdges.toKind, "deck_card"),
+							eq(decisionEdges.kind, "same_as"),
+						),
 					),
-				),
-			db.select({ id: reachable.id }).from(reachable),
-		),
+			)
+			.union(db.select({ id: reachable.id }).from(reachable)),
 	);
 	const matched = alias(decisionEdges, "matched");
 	const rows = await db
@@ -155,37 +127,33 @@ export async function getDeckDecisionContexts(
 		)
 		.where(
 			and(
-				// The id list below is already organization-scoped; the unary plus
-				// keeps the planner on the primary key instead of the org prefix.
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, decisionEdges.orgId)} = ${orgId}`
-					: eq(decisionEdges.orgId, orgId),
+				eq(decisionEdges.orgId, orgId),
 				// One seek per subject and per card; an OR across from_id and to_id
 				// made the planner scan every edge in the organization.
 				// bound-params: CTE subquery; all card IDs use one JSON parameter.
 				inArray(
 					decisionEdges.id,
-					union(
-						db
-							.select({ id: matched.id })
-							.from(subjects)
-							.crossJoin(matched)
-							.where(
-								and(eq(matched.orgId, orgId), eq(matched.fromId, subjects.id)),
-							),
-						db
-							.select({ id: matched.id })
-							.from(input)
-							.crossJoin(matched)
-							.where(
-								and(
-									eq(matched.orgId, orgId),
-									eq(matched.toId, input.id),
-									eq(matched.toKind, "deck_card"),
-									inArray(matched.kind, ["same_as", "supersedes"]),
+					db
+						.select({ id: matched.id })
+						.from(subjects)
+						.crossJoin(matched)
+						.where(
+							and(eq(matched.orgId, orgId), eq(matched.fromId, subjects.id)),
+						)
+						.union(
+							db
+								.select({ id: matched.id })
+								.from(input)
+								.crossJoin(matched)
+								.where(
+									and(
+										eq(matched.orgId, orgId),
+										eq(matched.toId, input.id),
+										eq(matched.toKind, "deck_card"),
+										inArray(matched.kind, ["same_as", "supersedes"]),
+									),
 								),
-							),
-					),
+						),
 				),
 			),
 		)

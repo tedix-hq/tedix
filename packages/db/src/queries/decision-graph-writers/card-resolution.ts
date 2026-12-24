@@ -1,13 +1,10 @@
-import { and, eq, getColumns } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
 import {
 	workInteractions,
-	workInteractionStoredColumns,
 	workInteractionResponses,
-} from "../../schema/work-interactions";
-import { workItems } from "../../schema/work-items";
+	workItems,
+} from "../../schema-pg/core";
+import { and, eq } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
 import type { DecisionEdgeInput } from "../decision-edges";
 import {
 	warnDecisionEdgeWriteSkipped,
@@ -21,8 +18,8 @@ export async function recordPersistedCardResolutionEdges(
 	responseId: string,
 ) {
 	try {
-		const responses = coreTable(db, workInteractionResponses);
-		const interactions = coreTable(db, workInteractions);
+		const responses = workInteractionResponses;
+		const interactions = workInteractions;
 		const [response] = await db
 			.select()
 			.from(responses)
@@ -36,11 +33,7 @@ export async function recordPersistedCardResolutionEdges(
 			.limit(1);
 		if (!response) return;
 		const [card] = await db
-			.select(
-				coreStore(db) === "d1"
-					? workInteractionStoredColumns
-					: getColumns(interactions),
-			)
+			.select({ id: interactions.id, workItemId: interactions.workItemId })
 			.from(interactions)
 			.where(
 				and(
@@ -93,7 +86,7 @@ export async function recordDecisionResolutionEdges(
 	];
 	try {
 		if (p.workItemId) {
-			const items = coreTable(db, workItems);
+			const items = workItems;
 			const [work] = await db
 				.select({ id: items.id })
 				.from(items)

@@ -1,15 +1,12 @@
+import { decisionEdges, workItems } from "../schema-pg/core";
 import {
 	DECISION_GRAPH_MAX_HOPS,
 	type DecisionContext,
 	type DecisionGraphChainStep,
 	type DecisionGraphNode,
 } from "@tedix/api-contract/schemas/decision-graph";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { decisionEdges as d1DecisionEdges } from "../schema/decision-graph";
-import { workItems as d1WorkItems } from "../schema/work-items";
 import {
 	countBlockedFrom,
 	findDuplicateCards,
@@ -37,8 +34,6 @@ export async function getDecisionContext(
 	cardId: string,
 	options: GetDecisionContextOptions = {},
 ): Promise<DecisionContext> {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
-	const workItems = coreTable(db, d1WorkItems);
 	const maxHops = Math.max(
 		1,
 		Math.min(
@@ -62,7 +57,7 @@ export async function getDecisionContext(
 			.where(
 				and(
 					eq(decisionEdges.orgId, orgId),
-					anyIds(db, decisionEdges.fromId, ids),
+					sql`${decisionEdges.fromId} = ANY(${sql.param(ids)}::text[])`,
 					inArray(decisionEdges.kind, CHAIN_EDGE_KINDS),
 				),
 			)
@@ -93,7 +88,10 @@ export async function getDecisionContext(
 					.select({ id: workItems.id, title: workItems.title })
 					.from(workItems)
 					.where(
-						and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, workIds)),
+						and(
+							eq(workItems.orgId, orgId),
+							sql`${workItems.id} = ANY(${sql.param(workIds)}::text[])`,
+						),
 					)
 					.limit(FRONTIER_LIMIT)
 			).map((row) => [row.id, row.title]),

@@ -1,18 +1,7 @@
+import { workInteractions, workItems } from "../../schema-pg/core";
 import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";
-import { and, eq, getColumns } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workInteractions,
-	workInteractionStoredColumns,
-	type WorkInteraction,
-} from "../../schema/work-interactions";
-import {
-	workItems,
-	workItemStoredColumns,
-	type WorkItem,
-} from "../../schema/work-items";
 import {
 	warnDecisionEdgeWriteSkipped,
 	writeDecisionEdgesBestEffort,
@@ -26,13 +15,9 @@ export async function recordPersistedCardCreationEdges(
 	cardId: string,
 ) {
 	try {
-		const interactions = coreTable(db, workInteractions);
+		const interactions = workInteractions;
 		const [card] = await db
-			.select(
-				coreStore(db) === "d1"
-					? workInteractionStoredColumns
-					: getColumns(interactions),
-			)
+			.select()
 			.from(interactions)
 			.where(and(eq(interactions.orgId, orgId), eq(interactions.id, cardId)))
 			.limit(1);
@@ -45,7 +30,7 @@ export async function recordPersistedCardCreationEdges(
 export async function recordCardCreationEdges(
 	db: DbQueryClient,
 	card: Pick<
-		WorkInteraction,
+		typeof workInteractions.$inferSelect,
 		| "targetType"
 		| "kind"
 		| "id"
@@ -56,16 +41,17 @@ export async function recordCardCreationEdges(
 		| "createdAt"
 		| "metadata"
 	>,
-	work?: WorkItem | void,
+	work?: Pick<
+		typeof workItems.$inferSelect,
+		"id" | "title" | "metadata"
+	> | void,
 ) {
 	if (card.targetType !== "user" || card.kind === "coordination") return;
 	if (!work && card.workItemId) {
 		try {
-			const items = coreTable(db, workItems);
+			const items = workItems;
 			[work] = await db
-				.select(
-					coreStore(db) === "d1" ? workItemStoredColumns : getColumns(items),
-				)
+				.select({ id: items.id, title: items.title, metadata: items.metadata })
 				.from(items)
 				.where(and(eq(items.orgId, card.orgId), eq(items.id, card.workItemId)))
 				.limit(1);

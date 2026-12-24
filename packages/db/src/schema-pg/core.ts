@@ -1,5 +1,9 @@
 import type { ContentSourceConfigJson } from "../schema/content-sources";
 import type {
+	DecisionGraphEdgeKind,
+	DecisionGraphNodeKind,
+} from "@tedix/api-contract/schemas/decision-graph";
+import type {
 	GraphProjectionEntityKind,
 	GraphProjectionMaintenanceEnvironment,
 	GraphProjectionMaintenanceOperation,
@@ -3925,10 +3929,10 @@ export const decisionEdges = pgTable(
 	{
 		id: text("id").primaryKey(),
 		orgId: text("org_id").notNull(),
-		fromKind: text("from_kind").notNull(),
+		fromKind: text("from_kind").$type<DecisionGraphNodeKind>().notNull(),
 		fromId: text("from_id").notNull(),
-		kind: text("kind").notNull(),
-		toKind: text("to_kind").notNull(),
+		kind: text("kind").$type<DecisionGraphEdgeKind>().notNull(),
+		toKind: text("to_kind").$type<DecisionGraphNodeKind>().notNull(),
 		toId: text("to_id").notNull(),
 		source: text("source").notNull(),
 		confidence: doublePrecision("confidence").notNull().default(1),

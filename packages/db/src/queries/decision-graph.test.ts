@@ -1,17 +1,11 @@
 import { createMigratedPostgres } from "../test/test-postgres";
-import { DatabaseSync } from "node:sqlite";
 import { DeckPipelineConfigSchema } from "@tedix/api-contract/schemas/deck-pipeline";
 import {
 	planDeckSweep,
 	type SweepCard,
 } from "@tedix/api-contract/utils/deck-pipeline";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { createDbQueryClient } from "../query-client";
-import { decisionEdges } from "../schema/decision-graph";
-import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { decisionEdges } from "../schema-pg/core";
 import { getDeckDecisionContexts } from "./deck-decision-contexts";
 import { explainChain } from "./decision-chain-text";
 import {
@@ -43,6 +37,24 @@ const card = (id: string) => ({ kind: "deck_card" as const, id });
 const work = (id: string) => ({ kind: "work_item" as const, id });
 
 describe("decision graph", () => {
+	it("matches every card in a full deck to its own answer", async () => {
+		const { db } = await fixture();
+		const cards = Array.from({ length: 86 }, (_, i) => card(`ask-${i}`));
+		await upsertDecisionEdges(
+			db,
+			ORG,
+			cards.map((from) => ({
+				kind: "card_answers",
+				from,
+				to: { kind: "decision", id: `answer-${from.id}` },
+				source: "deck",
+			})),
+		);
+		const contexts = await getDeckDecisionContexts(db, ORG, cards);
+		expect(contexts.size).toBe(cards.length);
+		for (const { id } of cards)
+			expect(contexts.get(id)?.priorDecision?.node.id).toBe(`answer-${id}`);
+	});
 	it("qualifies linked cards without using another organization's answer", async () => {
 		const f = await fixture();
 		await f.engine.query(
@@ -160,14 +172,8 @@ describe("decision graph", () => {
 		expect(context.priorDecision).toBeUndefined();
 	});
 
-	it("upserts within SQLite's 100-bind ceiling and keeps the earliest date on retry", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(schemaDdl(organizations, decisionEdges));
-		sqlite
-			.prepare("INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)")
-			.run(ORG, "Lighthouse", "lighthouse");
-		const db = createDbQueryClient(createD1Facade(sqlite));
+	it("upserts a batch and keeps the earliest date on retry", async () => {
+		const { db } = await fixture();
 		const edges: DecisionEdgeInput[] = Array.from({ length: 40 }, (_, i) => ({
 			kind: "card_answers",
 			from: card(`card-${i}`),
@@ -217,7 +223,7 @@ describe("decision graph", () => {
 				upsertDecisionEdges(f.db, ORG, [valid, edge]),
 			).rejects.toThrow(DecisionEdgeValidationError);
 		}
-		expect(await f.db.$count(coreTable(f.db, decisionEdges))).toBe(0);
+		expect(await f.db.$count(decisionEdges)).toBe(0);
 	});
 
 	it("finds the latest prior decision and never crosses organizations", async () => {

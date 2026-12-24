@@ -1,10 +1,7 @@
+import { decisionEdges, workItems } from "../schema-pg/core";
 import type { DecisionGraphLink } from "@tedix/api-contract/schemas/decision-graph";
 import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { decisionEdges as d1DecisionEdges } from "../schema/decision-graph";
-import { workItems as d1WorkItems } from "../schema/work-items";
 import {
 	boundedIds,
 	DECISION_EDGE_KINDS,
@@ -19,14 +16,13 @@ export async function findPriorDecision(
 	orgId: string,
 	subjectNodeIds: readonly string[],
 ): Promise<DecisionGraphLink | null> {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
 	const subjects = boundedIds(subjectNodeIds);
 	if (subjects.length === 0) return null;
 	const [row] = await selectEdges(db)
 		.where(
 			and(
 				eq(decisionEdges.orgId, orgId),
-				anyIds(db, decisionEdges.fromId, subjects),
+				sql`${decisionEdges.fromId} = ANY(${sql.param(subjects)}::text[])`,
 				inArray(decisionEdges.kind, DECISION_EDGE_KINDS),
 			),
 		)
@@ -42,7 +38,6 @@ export function buildCardSourceWorkStatement(
 	orgId: string,
 	cardIds: readonly string[],
 ) {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
 	const ranked = db.$with("ranked_card_work").as(
 		db
 			.select({
@@ -57,7 +52,7 @@ export function buildCardSourceWorkStatement(
 				and(
 					eq(decisionEdges.orgId, orgId),
 					eq(decisionEdges.fromKind, "deck_card"),
-					anyIds(db, decisionEdges.fromId, [...new Set(cardIds)]),
+					sql`${decisionEdges.fromId} = ANY(${sql.param([...new Set(cardIds)])}::text[])`,
 					eq(decisionEdges.kind, "card_from_work"),
 					eq(decisionEdges.toKind, "work_item"),
 				),
@@ -76,7 +71,6 @@ export async function findDuplicateCards(
 	orgId: string,
 	cardId: string,
 ): Promise<string[]> {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
 	const [outgoing, incoming] = await db.batch([
 		selectEdges(db)
 			.where(
@@ -111,8 +105,6 @@ export async function countBlockedFrom(
 	orgId: string,
 	nodeIds: readonly string[],
 ) {
-	const decisionEdges = coreTable(db, d1DecisionEdges);
-	const workItems = coreTable(db, d1WorkItems);
 	const ids = boundedIds(nodeIds);
 	if (ids.length === 0) return 0;
 	const [row] = await db
@@ -128,7 +120,7 @@ export async function countBlockedFrom(
 		.where(
 			and(
 				eq(decisionEdges.orgId, orgId),
-				anyIds(db, decisionEdges.fromId, ids),
+				sql`${decisionEdges.fromId} = ANY(${sql.param(ids)}::text[])`,
 				eq(decisionEdges.kind, "blocks"),
 				eq(decisionEdges.toKind, "work_item"),
 				notInArray(workItems.disposition, ["completed", "cancelled"]),
@@ -147,7 +139,6 @@ export async function terminalWorkItemIds(
 	orgId: string,
 	ids: readonly string[],
 ): Promise<Set<string>> {
-	const workItems = coreTable(db, d1WorkItems);
 	const terminal = new Set<string>();
 	if (!ids.length) return terminal;
 	const rows = await db
@@ -156,7 +147,7 @@ export async function terminalWorkItemIds(
 		.where(
 			and(
 				eq(workItems.orgId, orgId),
-				anyIds(db, workItems.id, ids),
+				sql`${workItems.id} = ANY(${sql.param(ids)}::text[])`,
 				inArray(workItems.disposition, ["completed", "cancelled"]),
 			),
 		);
