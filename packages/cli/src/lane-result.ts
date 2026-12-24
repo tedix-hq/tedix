@@ -75,82 +75,86 @@ export async function verifyRepositoryLaneResult(
 	const { commitSha, runId, workflowName } = repositoryProof;
 	const readGitHub = async (path: string): Promise<unknown> =>
 		JSON.parse(await run("gh", ["api", `repos/${target}/${path}`]));
-	let proof: z.infer<typeof ciRunSchema>;
-	let latest: z.infer<typeof ciRunSchema>;
-	let main: string;
-	try {
-		if (runId === undefined) {
-			const { workflow_runs } = z
-				.object({ workflow_runs: z.array(ciRunSchema) })
-				.parse(
-					await readGitHub(
-						`actions/runs?branch=main&head_sha=${commitSha}&status=success&per_page=100`,
-					),
-				);
-			const discovered = workflow_runs.find(
-				(candidate) =>
-					candidate.head_sha === commitSha &&
-					candidate.head_branch === "main" &&
-					candidate.status === "completed" &&
-					candidate.conclusion === "success" &&
-					(workflowName === undefined || candidate.name === workflowName),
-			);
-			if (!discovered)
-				throw new Error(
-					`No successful main workflow run found for ${commitSha}`,
-				);
-			proof = discovered;
-		} else {
-			proof = ciRunSchema.parse(await readGitHub(`actions/runs/${runId}`));
+	const contains = async (descendant: string, ancestor: string) => {
+		try {
+			const { status } = z
+				.object({
+					status: z.enum(["ahead", "identical", "behind", "diverged"]),
+				})
+				.parse(await readGitHub(`compare/${ancestor}...${descendant}`));
+			return status === "ahead" || status === "identical";
+		} catch (error) {
+			throw new LaneOutcomeReadError(String(error));
 		}
-		latest = z
-			.object({ workflow_runs: z.array(ciRunSchema).length(1) })
+	};
+	const readRuns = async (query: string) =>
+		z
+			.object({ workflow_runs: z.array(ciRunSchema) })
 			.parse(
 				await readGitHub(
-					`actions/workflows/${proof.workflow_id}/runs?branch=main&per_page=1`,
+					`actions/runs?branch=main&${query}status=success&per_page=100`,
 				),
-			).workflow_runs[0]!;
+			).workflow_runs;
+	const isGreenMainRun = (candidate: z.infer<typeof ciRunSchema>) =>
+		candidate.head_branch === "main" &&
+		candidate.status === "completed" &&
+		candidate.conclusion === "success" &&
+		(workflowName === undefined || candidate.name === workflowName);
+
+	let main: string;
+	try {
 		main = z
 			.object({ object: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }) })
 			.parse(await readGitHub("git/ref/heads/main")).object.sha;
 	} catch (error) {
 		throw new LaneOutcomeReadError(String(error));
 	}
-	if (
-		(runId !== undefined && proof.id !== runId) ||
-		(workflowName !== undefined && proof.name !== workflowName) ||
-		proof.status !== "completed" ||
-		proof.conclusion !== "success" ||
-		proof.head_branch !== "main" ||
-		latest.id !== proof.id ||
-		latest.run_attempt !== proof.run_attempt ||
-		latest.status !== "completed" ||
-		latest.conclusion !== "success" ||
-		latest.head_sha !== proof.head_sha
-	)
-		throw new Error(
-			"Repository proof is not the latest successful main workflow run",
-		);
-	for (const [ancestor, descendant] of [
-		[commitSha, proof.head_sha],
-		[proof.head_sha, main],
-	]) {
+	if (!(await contains(main, commitSha)))
+		throw new Error("Repository proof commit is not on target main");
+
+	// Newer runs never invalidate a green run: main moves while a lane settles.
+	let proof: z.infer<typeof ciRunSchema> | undefined;
+	if (runId === undefined) {
+		let recent: z.infer<typeof ciRunSchema>[] = [];
 		try {
-			z
-				.object({ status: z.enum(["ahead", "identical"]) })
-				.parse(
-					JSON.parse(
-						await run("gh", [
-							"api",
-							`repos/${target}/compare/${ancestor}...${descendant}`,
-						]),
-					),
-				).status;
+			proof = (await readRuns(`head_sha=${commitSha}&`)).find(
+				(candidate) =>
+					candidate.head_sha === commitSha && isGreenMainRun(candidate),
+			);
+			if (!proof) recent = await readRuns("");
 		} catch (error) {
-			if (error instanceof z.ZodError)
-				throw new Error("Repository proof commits are not on target main");
 			throw new LaneOutcomeReadError(String(error));
 		}
+		// A fork branch can also be called main, so check a few heads, newest first.
+		const heads = new Map<string, z.infer<typeof ciRunSchema>>();
+		for (const candidate of recent)
+			if (isGreenMainRun(candidate) && !heads.has(candidate.head_sha))
+				heads.set(candidate.head_sha, candidate);
+		for (const [head, candidate] of [...heads].slice(0, 5)) {
+			if ((await contains(head, commitSha)) && (await contains(main, head))) {
+				proof = candidate;
+				break;
+			}
+		}
+		if (!proof)
+			throw new LaneOutcomeReadError(
+				`No successful main workflow run contains ${commitSha}`,
+			);
+	} else {
+		try {
+			proof = ciRunSchema.parse(await readGitHub(`actions/runs/${runId}`));
+		} catch (error) {
+			throw new LaneOutcomeReadError(String(error));
+		}
+		if (proof.id !== runId || !isGreenMainRun(proof))
+			throw new Error("Repository proof is not a successful main workflow run");
+		if (
+			!(await contains(proof.head_sha, commitSha)) ||
+			!(await contains(main, proof.head_sha))
+		)
+			throw new Error(
+				"Repository proof run does not contain the commit on target main",
+			);
 	}
 	return {
 		mode: "repository_commit" as const,

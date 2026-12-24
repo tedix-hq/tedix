@@ -365,21 +365,53 @@ describe("target repository results", () => {
 			commitSha: proof.head_sha,
 		},
 	};
-	function github(compareStatus = "ahead") {
+	const newer = {
+		...proof,
+		id: 124,
+		status: "in_progress",
+		conclusion: null,
+		head_sha: "d".repeat(40),
+	};
+	/** GitHub with main at c → d → e; runs are listed newest first. */
+	function github(runs: (typeof proof | typeof newer)[] = [proof]) {
+		const main = ["c", "d", "e"].map((letter) => letter.repeat(40));
 		return async (executable: string, args: string[]) => {
 			if (executable === "git") return "git@github.com:example/product.git";
-			const path = args[1]!;
-			if (path.includes("/actions/runs/")) return JSON.stringify(proof);
-			if (
-				path.includes("/actions/runs?") ||
-				path.includes("/actions/workflows/")
-			)
-				return JSON.stringify({ workflow_runs: [proof] });
-			if (path.includes("/git/ref/heads/main"))
-				return JSON.stringify({ object: { sha: "d".repeat(40) } });
-			if (path.includes("/compare/"))
-				return JSON.stringify({ status: compareStatus });
-			throw new Error(`Unexpected command: ${path}`);
+			const { pathname, searchParams } = new URL(
+				args[1]!,
+				"https://api.github.com",
+			);
+			const id = /\/actions\/runs\/(\d+)$/.exec(pathname)?.[1];
+			if (id) return JSON.stringify(runs.find((run) => run.id === Number(id)));
+			if (pathname.endsWith("/runs")) {
+				const head = searchParams.get("head_sha");
+				const success = searchParams.get("status") === "success";
+				return JSON.stringify({
+					workflow_runs: runs
+						.filter(
+							(run) =>
+								(!head || run.head_sha === head) &&
+								(!success || run.conclusion === "success"),
+						)
+						.slice(0, Number(searchParams.get("per_page"))),
+				});
+			}
+			if (pathname.endsWith("/git/ref/heads/main"))
+				return JSON.stringify({ object: { sha: main.at(-1) } });
+			const [from, to] = pathname
+				.split("/compare/")[1]!
+				.split("...")
+				.map((sha) => main.indexOf(sha));
+			return JSON.stringify({
+				status:
+					from! < 0 || to! < 0
+						? "diverged"
+						: from === to
+							? "identical"
+							: from! < to!
+								? "ahead"
+								: "behind",
+			});
 		};
 	}
 
@@ -431,8 +463,61 @@ describe("target repository results", () => {
 			),
 		).rejects.toThrow("allowed GitHub owner");
 		await expect(
-			verifyRepositoryLaneResult("/fictional", result, github("diverged")),
+			verifyRepositoryLaneResult(
+				"/fictional",
+				{
+					...result,
+					repositoryProof: {
+						...result.repositoryProof,
+						commitSha: "f".repeat(40),
+					},
+				},
+				github([{ ...proof, head_sha: "f".repeat(40) }]),
+			),
 		).rejects.toThrow("not on target main");
+	});
+
+	it("accepts a green run on or after the commit while newer runs exist", async () => {
+		const verify = (
+			runs: Parameters<typeof github>[0],
+			fields: { commitSha?: string; runId?: number } = {},
+		) =>
+			verifyRepositoryLaneResult(
+				"/fictional",
+				{
+					...result,
+					repositoryProof: { ...result.repositoryProof, ...fields },
+				},
+				github(runs),
+			);
+		const failed = { ...proof, id: 125, conclusion: "failure" };
+		const later = { ...proof, id: 126, head_sha: "d".repeat(40) };
+		const fork = { ...proof, id: 127, head_sha: "f".repeat(40) };
+
+		for (const fields of [{}, { runId: proof.id }])
+			await expect(
+				verify([later, newer, proof], fields),
+			).resolves.toMatchObject({ runId: proof.id });
+		for (const fields of [{}, { runId: later.id }])
+			await expect(
+				verify([newer, fork, later, failed], fields),
+			).resolves.toMatchObject({
+				commitSha: proof.head_sha,
+				runId: later.id,
+				runCommitSha: later.head_sha,
+			});
+
+		// A green run from before the commit, or a run that is not green, proves nothing.
+		const afterProof = { commitSha: "d".repeat(40) };
+		await expect(verify([newer, proof], afterProof)).rejects.toThrow(
+			"No successful main workflow run contains",
+		);
+		await expect(
+			verify([newer, proof], { ...afterProof, runId: proof.id }),
+		).rejects.toThrow("does not contain the commit");
+		await expect(verify([newer, proof], { runId: newer.id })).rejects.toThrow(
+			"not a successful main workflow run",
+		);
 	});
 });
 
