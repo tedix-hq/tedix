@@ -276,7 +276,10 @@ export async function priceLaneTelemetryUsage(
 			foundScopedRates ||= rates.length > 0;
 			const priced = estimateLaneUsage(telemetry, rates, {
 				allowBaseTierFallback: params.allowBaseTierFallback,
+				aggregateByDefault: params.executors?.includes("t3"),
 			});
+			if ("costReason" in priced)
+				return { ...unknown, costReason: priced.costReason };
 			if (priced.costUsd !== null) {
 				return {
 					costUsd: priced.costUsd,
@@ -431,7 +434,10 @@ export function estimateLaneUsage(
 		"model" | "usage" | "usageSamples"
 	>,
 	rates: Awaited<ReturnType<typeof listEffectiveProviderModelRates>>,
-	options: { allowBaseTierFallback?: boolean } = {},
+	options: {
+		allowBaseTierFallback?: boolean;
+		aggregateByDefault?: boolean;
+	} = {},
 ) {
 	const unknown = {
 		costUsd: null,
@@ -456,6 +462,15 @@ export function estimateLaneUsage(
 		) {
 			samples = [
 				{ model: modelRates[0]!.modelId, ...input.usage, cacheWrite: 0 },
+			];
+		} else if (options.aggregateByDefault && baseTierRates.length === 1) {
+			samples = [
+				{
+					model: baseTierRates[0]!.modelId,
+					...input.usage,
+					cacheWrite: 0,
+					granularity: "aggregate",
+				},
 			];
 		} else if (options.allowBaseTierFallback && baseTierRates.length === 1) {
 			const baseRate = { ...baseTierRates[0]!, inputTokenMax: null };
@@ -488,6 +503,13 @@ export function estimateLaneUsage(
 		);
 		if (matches.length !== 1) return unknown;
 		const rate = matches[0]!;
+		// Older clients sent unmarked turn totals. Below the first boundary
+		// every constituent request must fit the base tier.
+		const aggregate =
+			sample.granularity === "aggregate" ||
+			(options.aggregateByDefault && sample.granularity === undefined);
+		if (aggregate && rate.inputTokenMin > 0)
+			return { ...unknown, costReason: "missing_request_usage" };
 		const hourWrites = sample.cacheWrite1h ?? 0;
 		const searches = sample.webSearchRequests ?? 0;
 		if (

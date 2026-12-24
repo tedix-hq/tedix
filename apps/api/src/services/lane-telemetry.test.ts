@@ -97,6 +97,49 @@ it("allocates the subscription price over recent attempts", () => {
 });
 
 describe("lane list-price estimates", () => {
+	it("requires request evidence when turn totals reach a higher tier", () => {
+		const options = { aggregateByDefault: true, allowBaseTierFallback: true };
+		const usage = { input: 180, cached: 160, output: 20, reasoning: 10 };
+		const sample = { ...shortSample, ...usage };
+		for (const usageSamples of [
+			undefined,
+			[sample],
+			[{ ...sample, granularity: "aggregate" as const }],
+		]) {
+			expect(
+				estimateLaneUsage(
+					{ model: sample.model, usage, usageSamples },
+					rates,
+					options,
+				),
+			).toMatchObject({
+				costUsd: null,
+				costReason: "missing_request_usage",
+				rateVersionIds: [],
+			});
+		}
+		expect(
+			estimateLaneUsage(
+				{ usage, usageSamples: [shortSample, shortSample] },
+				rates,
+				options,
+			),
+		).toMatchObject({ costUsd: 0.000256, rateVersionIds: ["short"] });
+		expect(
+			estimateLaneUsage(
+				{
+					...mixedTiers,
+					usageSamples: mixedTiers.usageSamples.map((s) => ({
+						...s,
+						granularity: "request" as const,
+					})),
+				},
+				rates,
+				options,
+			),
+		).toMatchObject({ costUsd: 0.000374, rateVersionIds: ["short", "long"] });
+	});
+
 	it("aggregates different request tiers without double-counting token subsets", () => {
 		expect(estimateLaneUsage(mixedTiers, rates)).toMatchObject({
 			costUsd: 0.000374,
@@ -372,6 +415,7 @@ describe("lane list-price estimates", () => {
 				}),
 			).toMatchObject({
 				costBasis: "metered_rate",
+				pricingVersion: 2,
 				rateVersionIds: ["azure-configured"],
 				estimatedCostUsd: 0.000558,
 			});

@@ -152,6 +152,11 @@ export async function attemptRunnerMetrics(
 		tools,
 		costBasis,
 		costReason,
+		// Distinguish tier-safe estimates from older T3 turn-based prices.
+		...(executors.includes("t3") &&
+			costBasis === "metered_rate" && {
+				pricingVersion: 2,
+			}),
 		estimatedCostUsd,
 		costTypeSegments,
 		rateVersionIds,

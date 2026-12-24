@@ -87,6 +87,8 @@ export function extractT3RunTelemetry(
 				.unwrap()
 				.element.safeParse({
 					model: sampleModel,
+					// Neither T3 turn counter establishes a single provider request.
+					granularity: "aggregate",
 					input,
 					cached,
 					output,

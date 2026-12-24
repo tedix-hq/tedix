@@ -110,6 +110,7 @@ export const LaneTelemetryInputSchema = z
 			.array(
 				z.strictObject({
 					model: z.string().max(200),
+					granularity: z.enum(["request", "aggregate"]).optional(),
 					input: z.number().int().nonnegative(),
 					cached: z.number().int().nonnegative(),
 					output: z.number().int().nonnegative(),

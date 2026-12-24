@@ -19,7 +19,7 @@ import {
 	t3Endpoint,
 } from "./t3-endpoint";
 import { t3Quota } from "./t3-quota";
-import { t3TurnResult } from "./t3-run-result";
+import { extractT3RunTelemetry, t3TurnResult } from "./t3-run-result";
 import { stopRetainedT3Turn, T3_INTERRUPT_STALE_MS } from "./t3-retained-turn";
 import { configSchema, type T3ThreadState } from "./t3-schemas";
 import { normalizeT3ThreadId } from "./t3-threads";
@@ -51,6 +51,30 @@ function threadState(
 		error: null,
 	};
 }
+
+it("keeps T3 turn totals separate from request-level token counts", () => {
+	const state = threadState();
+	state.providerTurns = [
+		{
+			id: "a",
+			runAttemptId: "run-1",
+			turnTokenUsage: {
+				inputTokens: 400000,
+				cachedInputTokens: 320000,
+				cacheCreationTokens: 4000,
+			},
+			tokenUsage: { inputTokens: 20000 },
+		},
+		{ id: "b", runAttemptId: "run-1", tokenUsage: { inputTokens: 1000 } },
+	];
+	expect(extractT3RunTelemetry(state, "run-1")).toMatchObject({
+		usage: { input: 401000, cached: 320000 },
+		usageSamples: [
+			{ granularity: "aggregate", input: 400000, cacheWrite: 4000 },
+			{ granularity: "aggregate", input: 1000 },
+		],
+	});
+});
 
 it("ignores malformed T3 quota reset times without losing valid reset times", () => {
 	const resetsAt = "2026-12-19T00:00:00Z";

@@ -49,6 +49,7 @@ export interface LaneTelemetry {
 	} | null;
 	usageSamples?: Array<{
 		model: string;
+		granularity?: "request" | "aggregate";
 		input: number;
 		cached: number;
 		output: number;
