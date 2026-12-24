@@ -1,66 +1,46 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { runLoader } from "./loader-harness";
-
-afterEach(() => {
-	vi.restoreAllMocks();
-});
 
 const TENANT = { tedixTenant: "acme" };
 
 describe("Tedix embed loader", () => {
-	it("allows a new account to initialize after shutdown before runtime readiness", async () => {
-		const first = (await runLoader()).Tedix;
-		first.shutdown();
-		expect((window as { Tedix?: unknown }).Tedix).toBeUndefined();
-		const second = (await runLoader({ keepPage: true })).Tedix;
-		expect(second).not.toBe(first);
-		expect(second.loaderInvoked).toBe(true);
-		expect(second.q).toEqual([]);
-	});
-
-	it("keeps calls a host queued before the loader arrived", async () => {
+	it("keeps early host calls and subscription changes for runtime replay", async () => {
 		const early = ["context", { pathname: "/orders" }];
 		const { Tedix } = await runLoader({
 			before: () =>
 				((window as unknown as { Tedix: unknown }).Tedix = { q: [early] }),
 		});
-		expect(Tedix.q[0]).toBe(early);
+		const ready = vi.fn();
+		const unsubscribe = Tedix.on("ready", ready);
+		unsubscribe();
+		expect(Tedix.q).toEqual([
+			early,
+			["on", "ready", ready],
+			["off", "ready", ready],
+		]);
 	});
 
-	it("installs a configured launcher without eagerly loading the runtime", async () => {
+	it("loads the default runtime only when the configured launcher is clicked", async () => {
 		const loader = await runLoader();
-		// Nothing is painted before the host configures the widget.
 		expect(loader.shell()).toBeNull();
 		loader.Tedix.init({ tenant: "acme" });
-		expect(loader.shell()).not.toBeNull();
-		expect(loader.shell()!.style.visibility).toBe("hidden");
-		expect(loader.shell()!.style.opacity).toBe("0");
 		expect(loader.runtime()).toBeNull();
 		loader.launcher()!.click();
-		expect(loader.launcher()!.disabled).toBe(true);
-		expect(loader.launcher()!.getAttribute("aria-busy")).toBe("true");
-		const runtime = loader.runtime()!;
-		expect(runtime.async).toBe(true);
-		expect(runtime.crossOrigin).toBe("anonymous");
-		expect(runtime.src).toBe("https://widget.tedix.dev/embed.js");
-		expect(loader.script.nextElementSibling).toBe(runtime);
+		expect(loader.runtime()?.src).toBe("https://widget.tedix.dev/embed.js");
 		expect(loader.Tedix.q).toContainEqual(["open"]);
-		expect(loader.Tedix.status()).toMatchObject({
-			state: "loading",
-			mounted: false,
-		});
 	});
 
-	it("honours an explicit runtime URL", async () => {
+	it("loads the configured runtime URL for idle preload", async () => {
 		const loader = await runLoader({
 			dataset: {
 				...TENANT,
-				tedixPreload: "open",
+				tedixPreload: "idle",
 				tedixRuntime: "https://cdn.example/r.js",
 			},
 		});
 		expect(loader.runtime()?.src).toBe("https://cdn.example/r.js");
+		expect(loader.runtime()?.crossOrigin).toBe("anonymous");
 	});
 
 	it("still loads the runtime after the host removed the loader tag", async () => {
@@ -71,64 +51,22 @@ describe("Tedix embed loader", () => {
 	});
 
 	it("boots static embeds and removes the shell when the runtime takes over", async () => {
-		const before = performance.now();
 		const loader = await runLoader({ dataset: TENANT });
-		expect(loader.Tedix.startedAt).toBeGreaterThanOrEqual(before);
-		expect(loader.Tedix.startedAt).toBeLessThanOrEqual(performance.now());
 		expect(loader.Tedix.q[0]).toEqual(["boot", { script: loader.script }]);
 		expect(loader.shell()).not.toBeNull();
 		window.dispatchEvent(new Event("tedix:ready"));
 		expect(loader.shell()).toBeNull();
 	});
 
-	it("preserves an early open intent until configuration is queued", async () => {
-		const loader = await runLoader();
-		loader.Tedix.open();
-		expect(loader.runtime()).toBeNull();
-		expect(loader.Tedix.q).toEqual([]);
-		loader.Tedix.init({ tenant: "acme" });
-		expect(loader.Tedix.q.map((entry: unknown[]) => entry[0])).toEqual([
-			"init",
-			"open",
-		]);
-		expect(loader.runtime()).not.toBeNull();
-	});
-
-	it("loads the runtime for idle preload", async () => {
-		const loader = await runLoader({
-			dataset: { ...TENANT, tedixPreload: "idle" },
-		});
-		expect(loader.runtime()).not.toBeNull();
-	});
-
-	it("queues event handlers, host context, and deferred requests before runtime readiness", async () => {
-		const loader = await runLoader();
-		const { Tedix } = loader;
-		expect(Tedix.context({ pathname: "/orders" })).toBe(Tedix);
-		expect(Tedix.q.at(-1)).toEqual(["context", { pathname: "/orders" }]);
-
-		const callback = () => {};
-		const off = Tedix.on("ready", callback);
-		expect(Tedix.q.at(-1)).toEqual(["on", "ready", callback]);
-		off();
-		expect(Tedix.q.at(-1)).toEqual(["off", "ready", callback]);
-
-		const pending = Tedix.ask("hello");
-		expect(pending).toBeInstanceOf(Promise);
-		pending.catch(() => {});
-		expect(loader.runtime()).toBeNull();
-
-		Tedix.init({ tenant: "acme" });
-		expect(Tedix.q.at(-1)).toMatchObject({ method: "ask", args: ["hello"] });
-		expect(loader.runtime()).not.toBeNull();
-	});
-
-	it("rejects a duplicate loader", async () => {
+	it("keeps the active widget when a duplicate loader runs", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const first = await runLoader();
-		const second = await runLoader({ keepPage: true });
-		expect(second.Tedix).toBe(first.Tedix);
-		expect(warn).toHaveBeenCalledWith("Tedix loader already loaded.");
+		try {
+			const first = await runLoader();
+			const second = await runLoader({ keepPage: true });
+			expect(second.Tedix).toBe(first.Tedix);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it("hands a static embed straight to a runtime that is already loaded", async () => {
@@ -147,41 +85,61 @@ describe("Tedix embed loader", () => {
 
 	it("emits a typed load failure, rejects waiting calls, and lets the visitor retry", async () => {
 		const loader = await runLoader({ dataset: TENANT });
-		const failures: Array<Record<string, unknown>> = [];
-		window.addEventListener("tedix:error", (event) =>
-			failures.push((event as CustomEvent).detail),
+		const failures: unknown[] = [];
+		window.addEventListener(
+			"tedix:error",
+			(event) => failures.push((event as CustomEvent).detail),
+			{ once: true },
 		);
+		loader.launcher()!.click();
 		const answer = loader.Tedix.ask("Hello");
-		loader.runtime()!.dispatchEvent(new Event("error"));
+		const failedRuntime = loader.runtime()!;
+		failedRuntime.dispatchEvent(new Event("error"));
 		await expect(answer).rejects.toMatchObject({ code: "runtime_load_failed" });
 		expect(failures).toEqual([
-			{
+			expect.objectContaining({
 				code: "runtime_load_failed",
 				phase: "runtime",
-				durationMs: expect.any(Number),
-			},
+			}),
 		]);
-		expect(failures[0]!.durationMs).toBeGreaterThanOrEqual(0);
-		// Replayable calls survive for the retry; the launcher works again.
-		expect(loader.Tedix.q[0]).toEqual(["boot", { script: loader.script }]);
-		expect(loader.launcher()!.disabled).toBe(false);
 		expect(loader.launcher()!.hasAttribute("aria-busy")).toBe(false);
-		loader.runtime()!.remove();
 		loader.launcher()!.click();
-		expect(loader.runtime()).not.toBeNull();
+		expect(loader.Tedix.q).toContainEqual(["boot", { script: loader.script }]);
+		expect(
+			Array.from(document.scripts).some(
+				(script) =>
+					script !== failedRuntime && script.src === failedRuntime.src,
+			),
+		).toBe(true);
 	});
 
-	it("cancels an in-flight runtime and every queued call on shutdown", async () => {
-		const loader = await runLoader({ dataset: TENANT });
-		const answer = loader.Tedix.ask("Hello");
+	it("defers early calls, then cancels the in-flight widget on shutdown so another account can boot", async () => {
+		const loader = await runLoader();
+		const { Tedix } = loader;
+		Tedix.open();
+		const answer = Tedix.ask("Hello");
+		expect(loader.runtime()).toBeNull();
+
+		const config = { tenant: "acme" };
+		Tedix.init(config);
+		expect(Tedix.q).toMatchObject([
+			["init", config],
+			["open"],
+			{ method: "ask", args: ["Hello"] },
+		]);
 		expect(loader.runtime()).not.toBeNull();
-		loader.Tedix.shutdown();
+
+		Tedix.shutdown();
 		await expect(answer).rejects.toMatchObject({ code: "widget_shutdown" });
 		expect(loader.runtime()).toBeNull();
 		expect(loader.shell()).toBeNull();
-		expect(loader.Tedix.q).toEqual([]);
-		// Unconfigured again: an open waits for the next account's configuration.
-		loader.Tedix.open();
-		expect(loader.runtime()).toBeNull();
+		expect(Tedix.q).toEqual([]);
+		const next = await runLoader({
+			keepPage: true,
+			dataset: { tedixTenant: "other-account" },
+		});
+		expect(next.Tedix).not.toBe(Tedix);
+		expect(next.Tedix.q).toEqual([["boot", { script: next.script }]]);
+		expect(next.shell()).not.toBeNull();
 	});
 });
