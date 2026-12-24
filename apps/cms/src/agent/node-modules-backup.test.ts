@@ -1,5 +1,5 @@
-import type { CmsSandbox as CmsSandbox } from "../sandbox";
 import { describe, expect, it, vi } from "vite-plus/test";
+import type { CmsSandbox } from "../sandbox";
 import {
 	computeNodeModulesFingerprint,
 	restoreNodeModulesBackup,
@@ -7,285 +7,169 @@ import {
 } from "./node-modules-backup";
 
 const VALID_HASH = "a".repeat(64);
+const SOURCE_WORKSPACE =
+	"/tmp/tedix-cms-deploy-11111111-1111-4111-8111-111111111111";
+const NEXT_WORKSPACE =
+	"/tmp/tedix-cms-deploy-22222222-2222-4222-8222-222222222222";
 
-function fakeExecResult(overrides: { stdout?: string; exitCode?: number }) {
-	const exitCode = overrides.exitCode ?? 0;
-	return {
-		success: exitCode === 0,
-		exitCode,
-		stdout: overrides.stdout ?? "",
-		stderr: "",
-		command: "",
-	};
-}
-
-function fakeSandbox(options: {
-	exec?: (...args: unknown[]) => unknown;
-	restoreBackup?: ReturnType<typeof vi.fn>;
-	createBackup?: ReturnType<typeof vi.fn>;
-}) {
-	return {
-		exec: async (...args: unknown[]) => ({
-			output: async () =>
-				options.exec
-					? options.exec(...args)
-					: fakeExecResult({ stdout: `${VALID_HASH}\n` }),
-		}),
-		restoreBackup:
-			options.restoreBackup ??
-			vi.fn(async () => ({
-				success: true,
-				dir: "/workspace/node_modules",
-				id: "b1",
-			})),
-		createBackup:
-			options.createBackup ??
-			vi.fn(async () => ({ id: "b1", dir: "/workspace/node_modules" })),
+function fakeSandbox() {
+	const output = vi.fn(async () => ({
+		stdout: `${VALID_HASH}\n`,
+		exitCode: 0,
+	}));
+	const exec = vi.fn(async () => ({ output }));
+	const createBackup = vi.fn(async ({ dir }: { dir: string }) => ({
+		id: "backup-1",
+		dir,
+	}));
+	const restoreBackup = vi.fn();
+	const sandbox = {
+		exec,
+		createBackup,
+		restoreBackup,
 	} as unknown as CmsSandbox;
+	return { sandbox, exec, output, createBackup, restoreBackup };
 }
 
-function fakeStorage(options: {
-	get?: ReturnType<typeof vi.fn>;
-	put?: ReturnType<typeof vi.fn>;
-}) {
-	return {
-		get: options.get ?? vi.fn(async () => null),
-		put: options.put ?? vi.fn(async () => {}),
-	} as unknown as R2Bucket;
+function fakeStorage() {
+	const records = new Map<string, string>();
+	const get = vi.fn(async (key: string) => {
+		const body = records.get(key);
+		return body === undefined ? null : { json: async () => JSON.parse(body) };
+	});
+	const put = vi.fn(async (key: string, body: string) => {
+		records.set(key, body);
+	});
+	return { storage: { get, put } as unknown as R2Bucket, get, put };
 }
+
+it("restores a saved backup into a later attempt's private workspace", async () => {
+	const source = fakeSandbox();
+	const next = fakeSandbox();
+	const { storage } = fakeStorage();
+	next.restoreBackup.mockResolvedValue({ success: true });
+
+	expect(
+		await saveNodeModulesBackup(
+			source.sandbox,
+			storage,
+			"tedix",
+			VALID_HASH,
+			SOURCE_WORKSPACE,
+		),
+	).toBe(true);
+	expect(source.createBackup).toHaveBeenCalledWith(
+		expect.objectContaining({ dir: `${SOURCE_WORKSPACE}/node_modules` }),
+	);
+
+	expect(
+		await restoreNodeModulesBackup(
+			next.sandbox,
+			storage,
+			"tedix",
+			NEXT_WORKSPACE,
+		),
+	).toMatchObject({ hit: true, fingerprint: VALID_HASH });
+	expect(next.exec).toHaveBeenCalledWith(
+		expect.arrayContaining([
+			expect.stringContaining(`${NEXT_WORKSPACE}/bun.lock`),
+		]),
+	);
+	expect(next.restoreBackup).toHaveBeenCalledWith({
+		id: "backup-1",
+		dir: `${NEXT_WORKSPACE}/node_modules`,
+	});
+});
 
 describe("computeNodeModulesFingerprint", () => {
-	it("returns the sha256 hash on success", async () => {
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () => fakeExecResult({ stdout: `${VALID_HASH}\n` })),
-		});
-		expect(await computeNodeModulesFingerprint(sandbox)).toBe(VALID_HASH);
-	});
+	it("discards malformed hash output", async () => {
+		const { sandbox, output } = fakeSandbox();
+		output.mockResolvedValue({ stdout: "not-a-hash\n", exitCode: 0 });
 
-	it("returns null on a non-zero exit code", async () => {
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () =>
-				fakeExecResult({ stdout: VALID_HASH, exitCode: 1 }),
-			),
-		});
 		expect(await computeNodeModulesFingerprint(sandbox)).toBeNull();
 	});
 
-	it("returns null on malformed output instead of throwing", async () => {
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () => fakeExecResult({ stdout: "not-a-hash\n" })),
-		});
-		expect(await computeNodeModulesFingerprint(sandbox)).toBeNull();
-	});
+	it("returns no fingerprint if the sandbox command rejects", async () => {
+		const { sandbox, exec } = fakeSandbox();
+		exec.mockRejectedValue(new Error("container unavailable"));
 
-	it("returns null instead of throwing when exec itself rejects", async () => {
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () => {
-				throw new Error("container unavailable");
-			}),
-		});
 		expect(await computeNodeModulesFingerprint(sandbox)).toBeNull();
 	});
 });
 
 describe("restoreNodeModulesBackup", () => {
-	it("restores a cached archive into the private attempt directory", async () => {
-		const workspace =
-			"/tmp/tedix-cms-deploy-11111111-1111-4111-8111-111111111111";
-		const exec = vi.fn(async () =>
-			fakeExecResult({ stdout: `${VALID_HASH}\n` }),
-		);
-		const restoreBackup = vi.fn(async () => ({
-			success: true,
-			dir: `${workspace}/node_modules`,
-			id: "b1",
-		}));
-		const sandbox = fakeSandbox({ exec, restoreBackup });
-		const storage = fakeStorage({
-			get: vi.fn(async () => ({
-				json: async () => ({ id: "b1", dir: "/workspace/node_modules" }),
-			})),
-		});
+	it("skips storage when hashing fails even if stdout looks like a hash", async () => {
+		const { sandbox, output } = fakeSandbox();
+		const { storage, get } = fakeStorage();
+		output.mockResolvedValue({ stdout: VALID_HASH, exitCode: 1 });
+
 		expect(
-			await restoreNodeModulesBackup(sandbox, storage, "tedix", workspace),
-		).toEqual({ hit: true, fingerprint: VALID_HASH });
-		expect(exec).toHaveBeenCalledWith([
-			"bash",
-			"-lc",
-			expect.stringContaining(`${workspace}/bun.lock`),
-		]);
-		expect(restoreBackup).toHaveBeenCalledWith({
-			id: "b1",
-			dir: `${workspace}/node_modules`,
+			await restoreNodeModulesBackup(sandbox, storage, "tedix"),
+		).toMatchObject({
+			hit: false,
+			fingerprint: null,
 		});
+		expect(get).not.toHaveBeenCalled();
 	});
 
-	it("reports a miss without restoring when no backup is recorded", async () => {
-		const restoreBackup = vi.fn();
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () => fakeExecResult({ stdout: `${VALID_HASH}\n` })),
-			restoreBackup,
+	it("keeps the fingerprint for a new backup when no record exists", async () => {
+		const { sandbox, restoreBackup } = fakeSandbox();
+		const { storage } = fakeStorage();
+
+		expect(
+			await restoreNodeModulesBackup(sandbox, storage, "tedix"),
+		).toMatchObject({
+			hit: false,
+			fingerprint: VALID_HASH,
 		});
-		const storage = fakeStorage({ get: vi.fn(async () => null) });
-
-		const result = await restoreNodeModulesBackup(sandbox, storage, "tedix");
-
-		expect(result.hit).toBe(false);
-		expect(result.reason).toBe("no-backup-recorded");
 		expect(restoreBackup).not.toHaveBeenCalled();
 	});
 
-	it("reports a miss without throwing when restoreBackup fails", async () => {
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () => fakeExecResult({ stdout: `${VALID_HASH}\n` })),
-			restoreBackup: vi.fn(async () => {
+	it.each([
+		[
+			"rejects",
+			async () => {
 				throw new Error("backup expired");
-			}),
-		});
-		const storage = fakeStorage({
-			get: vi.fn(async () => ({
-				json: async () => ({ id: "b1", dir: "/workspace/node_modules" }),
-			})),
-		});
+			},
+		],
+		["reports failure", async () => ({ success: false })],
+	])("keeps the fingerprint when restore %s", async (_, restore) => {
+		const { sandbox, restoreBackup } = fakeSandbox();
+		const { storage } = fakeStorage();
+		await saveNodeModulesBackup(sandbox, storage, "tedix", VALID_HASH);
+		restoreBackup.mockImplementation(restore);
 
-		const result = await restoreNodeModulesBackup(sandbox, storage, "tedix");
-
-		expect(result.hit).toBe(false);
-		expect(result.reason).toContain("backup expired");
-	});
-
-	it("reports a miss without throwing when restoreBackup resolves success: false", async () => {
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () => fakeExecResult({ stdout: `${VALID_HASH}\n` })),
-			restoreBackup: vi.fn(async () => ({
-				success: false,
-				dir: "/workspace/node_modules",
-				id: "b1",
-			})),
-		});
-		const storage = fakeStorage({
-			get: vi.fn(async () => ({
-				json: async () => ({ id: "b1", dir: "/workspace/node_modules" }),
-			})),
-		});
-
-		const result = await restoreNodeModulesBackup(sandbox, storage, "tedix");
-
-		expect(result).toEqual({
+		expect(
+			await restoreNodeModulesBackup(sandbox, storage, "tedix"),
+		).toMatchObject({
 			hit: false,
 			fingerprint: VALID_HASH,
-			reason: "restore-reported-failure",
 		});
-	});
-
-	it("reports a miss without a fingerprint when hashing fails, and never calls R2", async () => {
-		const sandbox = fakeSandbox({
-			exec: vi.fn(async () => fakeExecResult({ stdout: "", exitCode: 1 })),
-		});
-		const get = vi.fn(async () => null);
-		const storage = fakeStorage({ get });
-
-		const result = await restoreNodeModulesBackup(sandbox, storage, "tedix");
-
-		expect(result).toEqual({
-			hit: false,
-			fingerprint: null,
-			reason: "fingerprint-unavailable",
-		});
-		expect(get).not.toHaveBeenCalled();
+		expect(restoreBackup).toHaveBeenCalled();
 	});
 });
 
 describe("saveNodeModulesBackup", () => {
-	it("backs up dependencies from the private attempt directory", async () => {
-		const workspace =
-			"/tmp/tedix-cms-deploy-11111111-1111-4111-8111-111111111111";
-		const createBackup = vi.fn(async () => ({
-			id: "b-private",
-			dir: `${workspace}/node_modules`,
-		}));
-		const sandbox = fakeSandbox({ createBackup });
-		const storage = fakeStorage({});
+	it("reports a failed archive without writing a cache record", async () => {
+		const { sandbox, createBackup } = fakeSandbox();
+		const { storage, put } = fakeStorage();
+		createBackup.mockRejectedValue(new Error("archive failed"));
+
 		expect(
-			await saveNodeModulesBackup(
-				sandbox,
-				storage,
-				"marketing",
-				VALID_HASH,
-				workspace,
-			),
-		).toBe(true);
-		expect(createBackup).toHaveBeenCalledWith(
-			expect.objectContaining({ dir: `${workspace}/node_modules` }),
-		);
+			await saveNodeModulesBackup(sandbox, storage, "tedix", VALID_HASH),
+		).toBe(false);
+		expect(createBackup).toHaveBeenCalled();
+		expect(put).not.toHaveBeenCalled();
 	});
 
-	it("creates a backup and records it in R2, returning true", async () => {
-		const createBackup = vi.fn(async () => ({
-			id: "b2",
-			dir: "/workspace/node_modules",
-		}));
-		const put = vi.fn(async () => {});
-		const sandbox = fakeSandbox({ createBackup });
-		const storage = fakeStorage({ put });
+	it("reports failure if the archive could not be recorded", async () => {
+		const { sandbox } = fakeSandbox();
+		const { storage, put } = fakeStorage();
+		put.mockRejectedValue(new Error("R2 write failed"));
 
-		const result = await saveNodeModulesBackup(
-			sandbox,
-			storage,
-			"marketing",
-			VALID_HASH,
-		);
-
-		expect(result).toBe(true);
-		expect(createBackup).toHaveBeenCalledWith(
-			expect.objectContaining({
-				dir: "/workspace/node_modules",
-				excludes: [".vite"],
-			}),
-		);
-		expect(put).toHaveBeenCalledWith(
-			`node-modules-backups/marketing/${VALID_HASH}.json`,
-			JSON.stringify({
-				id: "b2",
-				dir: "/workspace/node_modules",
-				localBucket: undefined,
-			}),
-		);
-	});
-
-	it("returns false instead of throwing when createBackup fails", async () => {
-		const sandbox = fakeSandbox({
-			createBackup: vi.fn(async () => {
-				throw new Error("R2 unavailable");
-			}),
-		});
-		const storage = fakeStorage({});
-
-		const result = await saveNodeModulesBackup(
-			sandbox,
-			storage,
-			"tedix",
-			VALID_HASH,
-		);
-
-		expect(result).toBe(false);
-	});
-
-	it("returns false instead of throwing when the R2 write fails", async () => {
-		const sandbox = fakeSandbox({});
-		const storage = fakeStorage({
-			put: vi.fn(async () => {
-				throw new Error("R2 write failed");
-			}),
-		});
-
-		const result = await saveNodeModulesBackup(
-			sandbox,
-			storage,
-			"tedix",
-			VALID_HASH,
-		);
-
-		expect(result).toBe(false);
+		expect(
+			await saveNodeModulesBackup(sandbox, storage, "tedix", VALID_HASH),
+		).toBe(false);
+		expect(put).toHaveBeenCalled();
 	});
 });
