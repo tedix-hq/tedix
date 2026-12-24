@@ -10,17 +10,19 @@
  */
 
 import { and, eq, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
-import { skillEntries, skillRuns, skillSchedules } from "../schema/cognitive";
-import { osBlueprints } from "../schema/os-blueprints";
-import { osGadgetExecutions } from "../schema/os-gadget-executions";
-import { osWorkspaces } from "../schema/os-workspaces";
-import { workspaceOutputIndex } from "../schema/workspace-feed";
-import { tedis } from "../schema/tedis";
-import { workItems } from "../schema/work-items";
+import {
+	osBlueprints,
+	osGadgetExecutions,
+	osWorkspaces,
+	skillEntries,
+	skillRuns,
+	skillSchedules,
+	tedis,
+	workItems,
+	workspaceOutputIndex,
+} from "../schema-pg/core";
 import { aggregateFactoryScoreboard } from "./factory-scoreboard-aggregation";
 
 const FACTORY_WINDOW_DAYS = 7;
@@ -63,16 +65,12 @@ const daysBefore = (now: Date, days: number) =>
 	new Date(now.getTime() - days * 86_400_000).toISOString();
 
 /** Timestamps mix `YYYY-MM-DD HH:MM:SS` and ISO; normalize to the former (UTC). */
-const normalizedTime = (db: DbQueryClient, column: SQLWrapper) =>
-	coreStore(db) === "postgres"
-		? sql`to_char((${column})::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`
-		: sql`datetime(${column})`;
-const onOrAfter = (db: DbQueryClient, column: SQLWrapper, at: string) =>
-	coreStore(db) === "postgres"
-		? sql`(${column})::timestamptz >= (${at})::timestamptz`
-		: sql`datetime(${column}) >= datetime(${at})`;
+const normalizedTime = (column: SQLWrapper) =>
+	sql`to_char((${column})::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`;
+const onOrAfter = (column: SQLWrapper, at: string) =>
+	sql`(${column})::timestamptz >= (${at})::timestamptz`;
 
-/** The whole scoreboard in one D1 round trip. */
+/** The whole scoreboard in one batch. */
 export async function listFactoryScoreboard(
 	db: DbQueryClient,
 	params: ListFactoryScoreboardParams,
@@ -101,7 +99,7 @@ export async function listFactoryScoreboard(
 				eq(osGadgetExecutions.organizationId, orgId),
 				isNotNull(osGadgetExecutions.runId),
 				isNotNull(osWorkspaces.sourceBlueprintId),
-				onOrAfter(db, osGadgetExecutions.createdAt, lookback),
+				onOrAfter(osGadgetExecutions.createdAt, lookback),
 			),
 		)
 		.as("factory_blueprint_runs");
@@ -125,24 +123,21 @@ export async function listFactoryScoreboard(
 		.where(
 			and(
 				eq(skillRuns.organizationId, orgId),
-				onOrAfter(db, skillRuns.startedAt, lookback),
+				onOrAfter(skillRuns.startedAt, lookback),
 			),
 		)
 		.as("factory_runs");
 
-	const currentOutput = alias(
-		coreTable(db, workspaceOutputIndex),
-		"current_output",
-	);
+	const currentOutput = alias(workspaceOutputIndex, "current_output");
 	const outputRanked = db
 		.select({
 			key: sql<string>`${factoryRuns.key}`.as("last_output_key"),
 			id: sql<string>`${currentOutput.outputId}`.as("last_output_id"),
 			title: sql<string>`${currentOutput.title}`.as("last_output_title"),
-			at: sql<string>`${normalizedTime(db, workspaceOutputIndex.revisionCreatedAt)}`.as(
+			at: sql<string>`${normalizedTime(workspaceOutputIndex.revisionCreatedAt)}`.as(
 				"last_output_at",
 			),
-			rank: sql<number>`row_number() OVER (PARTITION BY ${factoryRuns.key} ORDER BY ${normalizedTime(db, workspaceOutputIndex.revisionCreatedAt)} DESC, ${workspaceOutputIndex.revisionId} DESC)`.as(
+			rank: sql<number>`row_number() OVER (PARTITION BY ${factoryRuns.key} ORDER BY ${normalizedTime(workspaceOutputIndex.revisionCreatedAt)} DESC, ${workspaceOutputIndex.revisionId} DESC)`.as(
 				"last_output_rank",
 			),
 		})
@@ -162,7 +157,7 @@ export async function listFactoryScoreboard(
 		.where(
 			and(
 				eq(workspaceOutputIndex.organizationId, orgId),
-				onOrAfter(db, workspaceOutputIndex.revisionCreatedAt, lookback),
+				onOrAfter(workspaceOutputIndex.revisionCreatedAt, lookback),
 			),
 		)
 		.as("factory_last_output");
@@ -171,10 +166,10 @@ export async function listFactoryScoreboard(
 			key: sql<string>`${factoryRuns.key}`.as("last_work_key"),
 			id: sql<string>`${workItems.id}`.as("last_work_id"),
 			title: sql<string>`${workItems.title}`.as("last_work_title"),
-			at: sql<string>`${normalizedTime(db, workItems.completedAt)}`.as(
+			at: sql<string>`${normalizedTime(workItems.completedAt)}`.as(
 				"last_work_at",
 			),
-			rank: sql<number>`row_number() OVER (PARTITION BY ${factoryRuns.key} ORDER BY ${normalizedTime(db, workItems.completedAt)} DESC, ${workItems.id} DESC)`.as(
+			rank: sql<number>`row_number() OVER (PARTITION BY ${factoryRuns.key} ORDER BY ${normalizedTime(workItems.completedAt)} DESC, ${workItems.id} DESC)`.as(
 				"last_work_rank",
 			),
 		})
@@ -184,7 +179,7 @@ export async function listFactoryScoreboard(
 			and(
 				eq(workItems.orgId, orgId),
 				eq(workItems.disposition, "completed"),
-				onOrAfter(db, workItems.completedAt, lookback),
+				onOrAfter(workItems.completedAt, lookback),
 			),
 		)
 		.as("factory_last_work");
@@ -247,10 +242,10 @@ export async function listFactoryScoreboard(
 				),
 				lastRunAt: sql<
 					string | null
-				>`max(${normalizedTime(db, factoryRuns.startedAt)})`.as("run_last_at"),
+				>`max(${normalizedTime(factoryRuns.startedAt)})`.as("run_last_at"),
 			})
 			.from(factoryRuns)
-			.where(onOrAfter(db, factoryRuns.startedAt, since))
+			.where(onOrAfter(factoryRuns.startedAt, since))
 			.groupBy(factoryRuns.key),
 		db
 			.select({
@@ -267,7 +262,7 @@ export async function listFactoryScoreboard(
 			.where(
 				and(
 					eq(workspaceOutputIndex.organizationId, orgId),
-					onOrAfter(db, workspaceOutputIndex.revisionCreatedAt, since),
+					onOrAfter(workspaceOutputIndex.revisionCreatedAt, since),
 				),
 			)
 			.groupBy(factoryRuns.key),
@@ -282,7 +277,7 @@ export async function listFactoryScoreboard(
 				and(
 					eq(workItems.orgId, orgId),
 					eq(workItems.disposition, "completed"),
-					onOrAfter(db, workItems.completedAt, since),
+					onOrAfter(workItems.completedAt, since),
 				),
 			)
 			.groupBy(factoryRuns.key),

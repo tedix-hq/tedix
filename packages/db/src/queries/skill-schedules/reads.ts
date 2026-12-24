@@ -1,21 +1,13 @@
-import { and, asc, eq, getColumns, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import {
-	type SkillEntry,
-	type SkillSchedule,
-	skillEntries as d1SkillEntries,
-	skillSchedules as d1SkillSchedules,
-} from "../../schema/cognitive";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+import { skillEntries, skillSchedules, workItems } from "../../schema-pg/core";
+import type { SkillEntry, SkillSchedule } from "../../schema/cognitive";
 
 export async function getSkillSchedule(
 	db: DbClient,
 	skillId: string,
 	organizationId?: string,
 ): Promise<SkillSchedule | undefined> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	const [row] = await db
 		.select()
 		.from(skillSchedules)
@@ -36,29 +28,17 @@ export async function getSkillSchedule(
  * it — trip the collection-read review guard; leave them out for callers
  * without access so one private schedule cannot refuse the whole list.
  */
-function paramsReferenceExclusion(db: DbClient, referenceId: string) {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
-	const workItems = coreTable(db, d1WorkItems);
-	const params =
-		coreStore(db) === "postgres"
-			? sql`coalesce(${skillSchedules.params}::text, '')`
-			: sql`coalesce(${skillSchedules.params}, '')`;
+function paramsReferenceExclusion(referenceId: string) {
+	const params = sql`coalesce(${skillSchedules.params}::text, '')`;
 	return [
-		sql`${position(db, params, referenceId)} = 0`,
+		sql`strpos(${params}, ${referenceId}) = 0`,
 		sql`NOT EXISTS (
 			SELECT 1 FROM ${workItems}
 			WHERE ${workItems.orgId} = ${skillSchedules.organizationId}
 				AND ${workItems.projectId} = ${referenceId}
-				AND ${position(db, params, workItems.id)} > 0
+				AND strpos(${params}, ${workItems.id}) > 0
 		)`,
 	];
-}
-
-/** 1-based substring position; 0 when absent. */
-function position(db: DbClient, text: SQLWrapper, part: SQLWrapper | string) {
-	return coreStore(db) === "postgres"
-		? sql`strpos(${text}, ${part})`
-		: sql`instr(${text}, ${part})`;
 }
 
 export async function listSkillSchedules(
@@ -73,15 +53,13 @@ export async function listSkillSchedules(
 		excludeParamsReferenceId?: string;
 	},
 ): Promise<SkillSchedule[]> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	const conditions = [
 		eq(skillSchedules.organizationId, organizationId),
 		sql`not exists (select 1 from ${skillEntries} where ${skillEntries.id} = ${skillSchedules.skillId} and ${skillEntries.organizationId} = ${skillSchedules.organizationId} and ${skillEntries.lifecycleState} = 'archived')`,
 	];
 	if (options.excludeParamsReferenceId) {
 		conditions.push(
-			...paramsReferenceExclusion(db, options.excludeParamsReferenceId),
+			...paramsReferenceExclusion(options.excludeParamsReferenceId),
 		);
 	}
 	if (options.skillId)
@@ -119,15 +97,13 @@ export async function listSkillSchedulesPage(
 	})[];
 	total: number;
 }> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	const conditions = [
 		eq(skillSchedules.organizationId, organizationId),
 		sql`not exists (select 1 from ${skillEntries} where ${skillEntries.id} = ${skillSchedules.skillId} and ${skillEntries.organizationId} = ${skillSchedules.organizationId} and ${skillEntries.lifecycleState} = 'archived')`,
 	];
 	if (options.excludeParamsReferenceId) {
 		conditions.push(
-			...paramsReferenceExclusion(db, options.excludeParamsReferenceId),
+			...paramsReferenceExclusion(options.excludeParamsReferenceId),
 		);
 	}
 	if (options.enabled !== undefined) {
@@ -141,18 +117,15 @@ export async function listSkillSchedulesPage(
 	}
 	const query = options.query?.trim().toLowerCase();
 	if (query) {
-		// A substring position, not LIKE: D1 caps a LIKE/GLOB pattern at 50 bytes, so a
-		// 48+ character search failed as a D1_ERROR. The position takes the bound
-		// substring at any length and needs no wildcard escaping.
 		conditions.push(sql`(
-			${position(db, sql`lower(${skillSchedules.cron})`, query)} > 0
+			strpos(lower(${skillSchedules.cron}), ${query}) > 0
 			OR EXISTS (
 				SELECT 1 FROM ${skillEntries}
 				WHERE ${skillEntries.id} = ${skillSchedules.skillId}
 				AND (
-					${position(db, sql`lower(${skillEntries.title})`, query)} > 0
-					OR ${position(db, sql`lower(coalesce(${skillEntries.slug}, ''))`, query)} > 0
-					OR ${position(db, sql`lower(coalesce(${skillEntries.description}, ''))`, query)} > 0
+					strpos(lower(${skillEntries.title}), ${query}) > 0
+					OR strpos(lower(coalesce(${skillEntries.slug}, '')), ${query}) > 0
+					OR strpos(lower(coalesce(${skillEntries.description}, '')), ${query}) > 0
 				)
 			)
 		)`);

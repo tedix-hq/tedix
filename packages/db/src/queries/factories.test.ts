@@ -1,8 +1,11 @@
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { skillEntries, skillRuns, skillSchedules } from "../schema/cognitive";
-import { projects } from "../schema/projects";
-import { workItems } from "../schema/work-items";
+import {
+	projects,
+	skillEntries,
+	skillRuns,
+	skillSchedules,
+	workItems,
+} from "../schema-pg/core";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
@@ -33,7 +36,7 @@ function binding(slug: string, skillId: string, health: string) {
 }
 
 async function seed() {
-	const { db, close, engine } = await createMigratedPostgres();
+	const { db, pg, close, engine } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(`
 		INSERT INTO organizations (id, name, slug)
@@ -83,11 +86,11 @@ async function seed() {
 			('foreign', 'org-other', 'r-docs-0', '2026-10-14 06:22:00', 1, 'i3', 'ws', 'out-f', 1, 'doc', 'Out', 'active', 'user', 'u', '2026-10-14', 'user', 'u', '2026-10-14'),
 			('old', '${ORG}', 'r-docs-0', '2026-09-01 06:22:00', 0, 'i4', 'ws', 'out-old', 1, 'doc', 'Out', 'active', 'user', 'u', '2026-09-01', 'user', 'u', '2026-09-01');
 	`);
-	return db;
+	return { db, pg };
 }
 
 it("repairs the bound health item's missing purpose once across scheduled runs", async () => {
-	const db = await seed();
+	const { db, pg } = await seed();
 	await db.run(
 		sql`UPDATE work_items SET objective_id = 'obj-docs' WHERE id = 'wi-docs-health'`,
 	);
@@ -99,16 +102,16 @@ it("repairs the bound health item's missing purpose once across scheduled runs",
 	};
 	await renewFactoryHealthPurpose(db, params);
 	await renewFactoryHealthPurpose(db, params);
-	const repaired = await db
+	const repaired = await pg
 		.select({ id: workItems.id, version: workItems.version })
-		.from(coreTable(db, workItems))
+		.from(workItems)
 		.where(sql`${workItems.workClass} = 'objective'`);
 	expect(repaired).toEqual([{ id: "wi-docs-health", version: 2 }]);
 });
 
 describe("listFactoryHealth", () => {
 	it("keeps a two-day-old weekly factory pending until its first run is due", async () => {
-		const db = await seed();
+		const { db } = await seed();
 		const nextFireAt = "2026-10-20T12:00:00.000Z";
 		await db.run(
 			sql`UPDATE skill_entries SET lifecycle_state = 'active' WHERE id = 'sk-new'`,
@@ -132,7 +135,7 @@ describe("listFactoryHealth", () => {
 	it.each(["off_slot", "skipped"])(
 		"reports %s results as skipped rather than completed",
 		async (status) => {
-			const db = await seed();
+			const { db } = await seed();
 			await db.run(
 				sql`UPDATE skill_runs SET result = ${{ status, summary: "Outside the local slot window" }} WHERE id = 'r-radar-1'`,
 			);
@@ -173,7 +176,7 @@ describe("listFactoryHealth", () => {
 	])(
 		"shows the run's decision or blocker without inventing delivery: %j",
 		async (result, expectedReason) => {
-			const db = await seed();
+			const { db } = await seed();
 			await db.run(
 				sql`UPDATE skill_runs SET result = ${result} WHERE id = 'r-radar-1'`,
 			);
@@ -187,7 +190,7 @@ describe("listFactoryHealth", () => {
 	);
 
 	it("attributes scheduled delivery without treating failed proof runs as schedule failures", async () => {
-		const db = await seed();
+		const { db } = await seed();
 		await db.run(sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
 			('proof-failure', ${ORG}, 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'proof failed', '2026-10-15 10:00:00', '2026-10-15 10:01:00', 'user-1', 'proof-failure', 'production'),
 			('foreign-proof', 'org-other', 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'private', '2026-10-15 11:00:00', '2026-10-15 11:01:00', 'user-2', 'foreign-proof', 'production')`);
@@ -240,7 +243,7 @@ describe("listFactoryHealth", () => {
 	});
 
 	it("credits an email-only run for accepted sends, including R2-backed receipts", async () => {
-		const db = await seed();
+		const { db } = await seed();
 		const runId = "r-radar-1";
 		const sent = JSON.stringify({
 			kind: "workflow_mcp_call",
@@ -288,7 +291,7 @@ describe("listFactoryHealth", () => {
 });
 
 it("shows historical manual failures even when no runs fall in the health window", async () => {
-	const db = await seed();
+	const { db } = await seed();
 	await db.run(
 		sql`UPDATE skill_schedules SET next_fire_at = '2026-10-15T04:11:00.000Z', last_fire_at = NULL WHERE id = 's-qa'`,
 	);
@@ -413,7 +416,7 @@ describe("factoryVerdict", () => {
 
 describe("loadFactoryBuildState", () => {
 	it("falls back to the project key for a factory that has not been built", async () => {
-		const db = await seed();
+		const { db } = await seed();
 		const fresh = await loadFactoryBuildState(db, {
 			orgId: ORG,
 			slug: "missing",
@@ -428,12 +431,12 @@ describe("loadFactoryBuildState", () => {
 	});
 
 	it("loads only the selected skill's schedule when an archived skill holds the factory slug", async () => {
-		const db = await seed();
-		await db
-			.update(coreTable(db, skillEntries))
+		const { db, pg } = await seed();
+		await pg
+			.update(skillEntries)
 			.set({ slug: "docs-2" })
 			.where(sql`${skillEntries.id} = 'sk-docs'`);
-		await db.insert(coreTable(db, skillEntries)).values({
+		await pg.insert(skillEntries).values({
 			id: "sk-docs-archived",
 			organizationId: ORG,
 			tediId: "tedi-nova",
@@ -443,7 +446,7 @@ describe("loadFactoryBuildState", () => {
 			revision: 3,
 			content: "",
 		});
-		await db.insert(coreTable(db, skillSchedules)).values({
+		await pg.insert(skillSchedules).values({
 			id: "s-docs-archived",
 			organizationId: ORG,
 			skillId: "sk-docs-archived",
@@ -461,8 +464,8 @@ describe("loadFactoryBuildState", () => {
 			healthWorkItemId: "wi-docs-health",
 		});
 
-		await db
-			.delete(coreTable(db, skillSchedules))
+		await pg
+			.delete(skillSchedules)
 			.where(sql`${skillSchedules.skillId} = 'sk-docs'`);
 		expect(await loadFactoryBuildState(db, params)).toMatchObject({
 			skill: { id: "sk-docs" },
@@ -568,12 +571,12 @@ describe("factory improvement context", () => {
 
 it("resolves factory bindings and credits delivery separately from probes on faithful Postgres DDL", async () => {
 	const fixture = await createMigratedPostgres();
-	const { db, engine } = fixture;
+	const { db, engine, pg } = fixture;
 	try {
 		await engine.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Example','example'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi-nova','org-1','Nova','nova')",
 		);
-		await db.insert(coreTable(db, skillEntries)).values({
+		await pg.insert(skillEntries).values({
 			id: "sk-docs",
 			organizationId: ORG,
 			tediId: "tedi-nova",
@@ -583,7 +586,7 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 			lifecycleState: "active",
 			revision: 2,
 		});
-		await db.insert(coreTable(db, projects)).values({
+		await pg.insert(projects).values({
 			id: "p-docs",
 			orgId: ORG,
 			key: "DOCS",
@@ -591,7 +594,7 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 			createdAt: "2026-10-01",
 			metadata: JSON.parse(binding("docs", "sk-docs", "health")),
 		});
-		await db.insert(coreTable(db, skillSchedules)).values({
+		await pg.insert(skillSchedules).values({
 			id: "schedule",
 			organizationId: ORG,
 			tediId: "tedi-nova",
@@ -602,7 +605,7 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 			nextFireAt: "2026-10-16T06:17:00.000Z",
 			createdAt: "2026-10-01",
 		});
-		await db.insert(coreTable(db, workItems)).values([
+		await pg.insert(workItems).values([
 			{
 				id: "health",
 				orgId: ORG,
@@ -625,7 +628,7 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 			["scheduled", false, "2026-10-15 06:17:05"],
 			["proof", true, "2026-10-15T07:17:05.000Z"],
 		] as const)
-			await db.insert(coreTable(db, skillRuns)).values({
+			await pg.insert(skillRuns).values({
 				id,
 				organizationId: ORG,
 				tediId: "tedi-nova",

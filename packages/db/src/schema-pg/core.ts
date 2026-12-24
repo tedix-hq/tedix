@@ -5920,7 +5920,7 @@ export const learningInteractionEvents = pgTable(
 		targetId: text("target_id"),
 		threadId: text("thread_id"),
 		runId: text("run_id"),
-		metadata: jsonb("metadata"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		occurredAt: text("occurred_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -8570,7 +8570,9 @@ export const projects = pgTable(
 		key: text("key").notNull(),
 		name: text("name").notNull(),
 		description: text("description"),
-		status: text("status").notNull().default("active"),
+		status: text("status", { enum: ["active", "paused", "archived", "done"] })
+			.notNull()
+			.default("active"),
 		leadTediId: text("lead_tedi_id"),
 		ownerUserId: text("owner_user_id"),
 		objectiveId: text("objective_id"),
@@ -8579,7 +8581,9 @@ export const projects = pgTable(
 		createdAt: text("created_at").notNull(),
 		updatedAt: text("updated_at"),
 		archivedAt: text("archived_at"),
-		archivedFromStatus: text("archived_from_status"),
+		archivedFromStatus: text("archived_from_status", {
+			enum: ["active", "paused", "done"],
+		}),
 	},
 	(t) => [
 		uniqueIndex("uniq_projects_org_id").on(t.orgId, t.id),
@@ -9742,7 +9746,7 @@ export const skillSchedules = pgTable(
 		skillId: text("skill_id").notNull(),
 		tediId: text("tedi_id").notNull(),
 		cron: text("cron").notNull(),
-		params: jsonb("params").notNull(),
+		params: jsonb("params").$type<Record<string, JsonValue>>().notNull(),
 		enabled: boolean("enabled").notNull().default(true),
 		nextFireAt: text("next_fire_at").notNull(),
 		lastFireAt: text("last_fire_at"),
@@ -9751,7 +9755,9 @@ export const skillSchedules = pgTable(
 		lastBudgetBlockedAt: text("last_budget_blocked_at"),
 		lastBudgetBlockedReason: text("last_budget_blocked_reason"),
 		lastBudgetResetAt: text("last_budget_reset_at"),
-		lastBudgetAdmissionClass: text("last_budget_admission_class"),
+		lastBudgetAdmissionClass: text("last_budget_admission_class").$type<
+			"background" | "governed_learning"
+		>(),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",

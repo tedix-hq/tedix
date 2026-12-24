@@ -1,21 +1,13 @@
 import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type SkillEntry,
-	type SkillSchedule,
-	skillEntries as d1SkillEntries,
-	skillRuns as d1SkillRuns,
-	skillSchedules as d1SkillSchedules,
-} from "../../schema/cognitive";
+import { skillEntries, skillRuns, skillSchedules } from "../../schema-pg/core";
+import type { SkillEntry, SkillSchedule } from "../../schema/cognitive";
 
 export async function listDueSkillSchedules(
 	db: DbClient,
 	now: string,
 	limit = 50,
 ): Promise<SkillSchedule[]> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	return db
 		.select()
 		.from(skillSchedules)
@@ -36,7 +28,6 @@ export async function advanceSkillScheduleToSlot(
 	schedule: SkillSchedule,
 	nextFireAt: string,
 ): Promise<void> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	await db
 		.update(skillSchedules)
 		.set({ nextFireAt, updatedAt: new Date().toISOString() })
@@ -55,7 +46,6 @@ export async function migrateFactorySlotGuard(
 	skill: Pick<SkillEntry, "id" | "organizationId" | "revision" | "files">,
 	files: NonNullable<SkillEntry["files"]>,
 ): Promise<boolean> {
-	const skillEntries = coreTable(db, d1SkillEntries);
 	const applied = await db
 		.update(skillEntries)
 		.set({
@@ -84,7 +74,6 @@ export async function recordSkillScheduleDispatch(
 		runId: string;
 	},
 ): Promise<void> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	await db
 		.update(skillSchedules)
 		.set({
@@ -128,7 +117,6 @@ export async function recordSkillScheduleSuppressed(
 		admissionClass: "background" | "governed_learning";
 	},
 ): Promise<void> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	await db
 		.update(skillSchedules)
 		.set({
@@ -155,8 +143,6 @@ export async function listSchedulesWithFailedLastRun(
 	since: string,
 	limit = 50,
 ) {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	return db
 		.select({
 			schedule: skillSchedules,
@@ -187,7 +173,6 @@ export async function recordSkillScheduleRetry(
 	db: DbClient,
 	input: { scheduleId: string; failedRunId: string; runId: string },
 ): Promise<void> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	await db
 		.update(skillSchedules)
 		.set({
@@ -209,7 +194,6 @@ export async function recordSkillScheduleError(
 	error: string,
 	nextFireAt?: string,
 ): Promise<void> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	await db
 		.update(skillSchedules)
 		.set({

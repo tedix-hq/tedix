@@ -1,9 +1,7 @@
 import { and, desc, eq, notExists, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
-import { jsonRead } from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
-import { learningInteractionEvents } from "../schema/learning-feedback";
+import { learningInteractionEvents as events } from "../schema-pg/core";
 
 export async function listPendingFactoryCardRevisions(
 	db: DbQueryClient,
@@ -11,7 +9,6 @@ export async function listPendingFactoryCardRevisions(
 	outputId: string,
 	personId: string,
 ) {
-	const events = coreTable(db, learningInteractionEvents);
 	const paired = alias(events, "paired");
 	return db
 		.select()
@@ -23,7 +20,7 @@ export async function listPendingFactoryCardRevisions(
 				eq(events.scopeId, personId),
 				eq(events.targetId, outputId),
 				eq(
-					jsonRead(db, events.metadata, ["schema"]),
+					sql`${events.metadata} ->> 'schema'`,
 					"tedix.factory-card-change.v1",
 				),
 				notExists(

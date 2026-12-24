@@ -10,20 +10,17 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias as pgAlias, type PgTable } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
 import {
-	skillEntries as d1SkillEntries,
-	skillSchedules as d1SkillSchedules,
-} from "../../schema/cognitive";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
-import { projects as d1Projects } from "../../schema/projects";
-import { tediObjectives as d1Objectives } from "../../schema/tedi-objectives";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+	osWorkspaces,
+	projects,
+	skillEntries,
+	skillSchedules,
+	tediObjectives as objectives,
+	workAttempts as attempts,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	type FactoryBinding,
 	factoryHealthIntentId,
@@ -40,12 +37,9 @@ export async function renewFactoryHealthPurpose(
 		now: string;
 	},
 ): Promise<void> {
-	const projects = coreTable(db, d1Projects);
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const objectives = coreTable(db, d1Objectives);
+	const items = workItems;
 	const binding = (key: string) =>
-		jsonRead(db, projects.metadata, ["factory", key]);
+		sql`${projects.metadata} -> 'factory' ->> ${key}::text`;
 	const objectiveId = sql<string>`coalesce(${projects.objectiveId}, ${binding("objectiveId")})`;
 	await db
 		.update(items)
@@ -114,20 +108,8 @@ export async function resolveFactoryRunContext(
 	db: DbQueryClient,
 	params: { orgId: string; skillId: string },
 ): Promise<FactoryRunContext | null> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const projects = coreTable(db, d1Projects);
-	const bindingSkillId = jsonRead(db, projects.metadata, [
-		"factory",
-		"skillId",
-	]);
-	const sourceSkill =
-		coreStore(db) === "d1"
-			? sqliteAlias(skillEntries, "factory_source_skill")
-			: (pgAlias(
-					skillEntries as unknown as PgTable,
-					"factory_source_skill",
-				) as unknown as typeof skillEntries);
+	const bindingSkillId = sql`${projects.metadata} #>> '{factory,skillId}'`;
+	const sourceSkill = alias(skillEntries, "factory_source_skill");
 	const rows = await db
 		.select({
 			projectId: projects.id,
@@ -154,7 +136,7 @@ export async function resolveFactoryRunContext(
 						eq(sourceSkill.tediId, skillEntries.tediId),
 						eq(sourceSkill.revision, skillEntries.sourceRevision),
 						eq(skillEntries.lifecycleState, "draft"),
-						sql`exists (select 1 from ${coreStore(db) === "d1" ? sql`json_each(${skillEntries.tags})` : sql`jsonb_array_elements_text(${skillEntries.tags})`} as factory_proposal_tag where factory_proposal_tag.value = 'workflow-improvement')`,
+						sql`${skillEntries.tags} @> '["workflow-improvement"]'::jsonb`,
 					),
 				),
 			),
@@ -221,24 +203,17 @@ export interface FactoryBuildState {
 	} | null;
 	schedule: { cron: string; enabled: boolean; nextFireAt: string } | null;
 	/** The project already bound to this slug, else the project with the key. */
-	project: typeof d1Projects.$inferSelect | null;
+	project: typeof projects.$inferSelect | null;
 	healthWorkItemId: string | null;
 }
 
-/** Everything an idempotent factory build needs to know, in one D1 batch. */
+/** Everything an idempotent factory build needs to know, in one batch. */
 export async function loadFactoryBuildState(
 	db: DbQueryClient,
 	params: { orgId: string; slug: string; projectKey: string },
 ): Promise<FactoryBuildState> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillSchedules = coreTable(db, d1SkillSchedules);
-	const projects = coreTable(db, d1Projects);
-	const workItems = coreTable(db, d1WorkItems);
-	const bindingSlug = jsonRead(db, projects.metadata, ["factory", "slug"]);
-	const bindingSkillId = jsonRead(db, projects.metadata, [
-		"factory",
-		"skillId",
-	]);
+	const bindingSlug = sql`${projects.metadata} #>> '{factory,slug}'`;
+	const bindingSkillId = sql`${projects.metadata} #>> '{factory,skillId}'`;
 	const { orgId, slug } = params;
 	// Include the bound skill ID so a lane with a suffixed slug can still
 	// be found when an archived skill holds the requested slug.

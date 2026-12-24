@@ -21,21 +21,17 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	skillEntries as d1SkillEntries,
-	skillRuns as d1SkillRuns,
-	skillSchedules as d1SkillSchedules,
-} from "../../schema/cognitive";
-import { projects as d1Projects } from "../../schema/projects";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import {
-	workItemComments as d1WorkItemComments,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
-import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
+	projects,
+	skillEntries,
+	skillRuns,
+	skillSchedules,
+	tedis,
+	workItemComments,
+	workItems,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 import { type FactoryBinding, readFactoryBinding } from "./binding";
 import { countFactoryEmailSends } from "./email-delivery";
 import {
@@ -52,12 +48,10 @@ const FACTORY_HEALTH_LOOKBACK_DAYS = 14;
 /** Row caps for the windowed Work and comment reads. */
 const FACTORY_DELIVERY_ROW_CAP = 2000;
 
-const factoryTime = (db: DbQueryClient, column: SQLWrapper) =>
-	coreStore(db) === "d1"
-		? sql`datetime(${column})`
-		: sql`date_trunc('second', ${column}::timestamptz)`;
-const onOrAfter = (db: DbQueryClient, column: SQLWrapper, at: string) =>
-	sql`${factoryTime(db, column)} >= ${factoryTime(db, sql`${at}`)}`;
+const factoryTime = (column: SQLWrapper) =>
+	sql`date_trunc('second', ${column}::timestamptz)`;
+const onOrAfter = (column: SQLWrapper, at: string) =>
+	sql`${factoryTime(column)} >= ${factoryTime(sql`${at}`)}`;
 
 export interface ListFactoryHealthParams {
 	orgId: string;
@@ -72,27 +66,17 @@ export async function listFactoryHealth(
 	db: DbQueryClient,
 	params: ListFactoryHealthParams,
 ): Promise<FactoryHealthEntry[]> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const skillSchedules = coreTable(db, d1SkillSchedules);
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
-	const projects = coreTable(db, d1Projects);
-	const tedis = coreTable(db, d1Tedis);
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const workItems = coreTable(db, d1WorkItems);
-	const bindingSlug = jsonRead(db, projects.metadata, ["factory", "slug"]);
-	const bindingSkillId = jsonRead(db, projects.metadata, [
-		"factory",
-		"skillId",
-	]);
+	const bindingSlug = sql`${projects.metadata} #>> '{factory,slug}'`;
+	const bindingSkillId = sql`${projects.metadata} #>> '{factory,skillId}'`;
 	const { orgId, now } = params;
 	const lookback = new Date(
 		now.getTime() - FACTORY_HEALTH_LOOKBACK_DAYS * 86_400_000,
 	).toISOString();
-	const probeFlag =
-		coreStore(db) === "d1"
-			? sql<number>`coalesce(${jsonRead(db, skillRuns.params, ["probe"])}, 0)`
-			: sql<number>`coalesce(${jsonRead(db, skillRuns.params, ["probe"], "number")}, CASE ${jsonRead(db, skillRuns.params, ["probe"], "boolean")} WHEN true THEN 1 WHEN false THEN 0 END, 0)`;
+	const probe = sql`${skillRuns.params} -> 'probe'`;
+	const probeFlag = sql<number>`CASE jsonb_typeof(${probe})
+		WHEN 'number' THEN (${probe})::numeric
+		WHEN 'boolean' THEN CASE WHEN (${probe})::boolean THEN 1 ELSE 0 END
+		ELSE 0 END`;
 	const boundSkillIds = db
 		.select({ skillId: sql<string>`${bindingSkillId}`.as("bound_skill_id") })
 		.from(projects)
@@ -107,7 +91,7 @@ export async function listFactoryHealth(
 			skillId: sql<string>`${skillRuns.skillId}`.as("ranked_skill_id"),
 			executionEpoch: skillRuns.executionEpoch,
 			status: sql<string>`CASE WHEN ${skillRuns.status} = 'completed'
-				AND ${jsonRead(db, skillRuns.result, ["status"])} IN ('off_slot', 'skipped')
+				AND ${skillRuns.result} ->> 'status' IN ('off_slot', 'skipped')
 				THEN 'skipped' ELSE ${skillRuns.status} END`.as("ranked_status"),
 			startedAt: sql<string | null>`${skillRuns.startedAt}`.as(
 				"ranked_started_at",
@@ -123,15 +107,15 @@ export async function listFactoryHealth(
 				"ranked_error",
 			),
 			resultSummary: sql<string | null>`substr(coalesce(
-				${jsonRead(db, skillRuns.result, ["noResultReason"])},
-				${jsonRead(db, skillRuns.result, ["backgroundOutcome", "summary"])},
-				CASE WHEN ${coreStore(db) === "d1" ? sql`json_type(${skillRuns.result}, '$.summary') = 'text'` : sql`jsonb_typeof(${jsonRead(db, skillRuns.result, ["summary"], "json")}) = 'string'`}
-					THEN ${jsonRead(db, skillRuns.result, ["summary"])} END,
-				${jsonRead(db, skillRuns.result, ["report"])},
-				${jsonRead(db, skillRuns.result, ["scorecard"])},
-				${jsonRead(db, skillRuns.result, ["reason"])}
+				${skillRuns.result} ->> 'noResultReason',
+				${skillRuns.result} #>> '{backgroundOutcome,summary}',
+				CASE WHEN jsonb_typeof(${skillRuns.result} -> 'summary') = 'string'
+					THEN ${skillRuns.result} ->> 'summary' END,
+				${skillRuns.result} ->> 'report',
+				${skillRuns.result} ->> 'scorecard',
+				${skillRuns.result} ->> 'reason'
 			), 1, 1500)`.as("ranked_result_summary"),
-			rank: sql<number>`row_number() OVER (PARTITION BY ${skillRuns.skillId}, ${probeFlag} ORDER BY ${factoryTime(db, skillRuns.startedAt)} DESC, ${skillRuns.id} DESC)`.as(
+			rank: sql<number>`row_number() OVER (PARTITION BY ${skillRuns.skillId}, ${probeFlag} ORDER BY ${factoryTime(skillRuns.startedAt)} DESC, ${skillRuns.id} DESC)`.as(
 				"ranked_rank",
 			),
 		})
@@ -149,7 +133,7 @@ export async function listFactoryHealth(
 			completedAt: sql<string | null>`${skillRuns.completedAt}`.as(
 				"probe_completed_at",
 			),
-			rank: sql<number>`row_number() OVER (PARTITION BY ${skillRuns.skillId} ORDER BY ${factoryTime(db, skillRuns.startedAt)} DESC, ${skillRuns.id} DESC)`.as(
+			rank: sql<number>`row_number() OVER (PARTITION BY ${skillRuns.skillId} ORDER BY ${factoryTime(skillRuns.startedAt)} DESC, ${skillRuns.id} DESC)`.as(
 				"probe_rank",
 			),
 		})
@@ -258,7 +242,7 @@ export async function listFactoryHealth(
 					eq(workItems.orgId, orgId),
 					// bound-params: a SQL subquery, not a bound list.
 					inArray(workItems.projectId, boundProjectIds),
-					onOrAfter(db, workItems.createdAt, lookback),
+					onOrAfter(workItems.createdAt, lookback),
 				),
 			)
 			.orderBy(desc(workItems.createdAt))
@@ -285,7 +269,7 @@ export async function listFactoryHealth(
 					eq(workItemComments.orgId, orgId),
 					// bound-params: a SQL subquery, not a bound list.
 					inArray(workItems.projectId, boundProjectIds),
-					onOrAfter(db, workItemComments.createdAt, lookback),
+					onOrAfter(workItemComments.createdAt, lookback),
 				),
 			)
 			.orderBy(desc(workItemComments.createdAt))
@@ -302,7 +286,7 @@ export async function listFactoryHealth(
 				and(
 					eq(workspaceOutputIndex.organizationId, orgId),
 					isNotNull(workspaceOutputIndex.skillRunId),
-					onOrAfter(db, workspaceOutputIndex.revisionCreatedAt, lookback),
+					onOrAfter(workspaceOutputIndex.revisionCreatedAt, lookback),
 				),
 			)
 			.groupBy(workspaceOutputIndex.skillRunId),

@@ -4,12 +4,8 @@ import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule
 import { and, eq } from "drizzle-orm";
 import { parseDocument } from "yaml";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type SkillEntry,
-	type SkillSchedule,
-	skillSchedules as d1SkillSchedules,
-} from "../../schema/cognitive";
+import { skillSchedules } from "../../schema-pg/core";
+import type { SkillEntry, SkillSchedule } from "../../schema/cognitive";
 import { toJsonRecord } from "../../utils/json";
 
 /** Persist the pause in the manifest so restoring a skill cannot resume it. */
@@ -41,7 +37,6 @@ export async function upsertSkillSchedule(
 		nextFireAt: string;
 	},
 ): Promise<SkillSchedule> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	const now = new Date().toISOString();
 	await db
 		.insert(skillSchedules)
@@ -92,7 +87,6 @@ export async function insertActivatedSkillSchedule(
 	>,
 	now: number = Date.now(),
 ): Promise<boolean> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	if (!entry.tediId || entry.tags?.includes("workflow-improvement"))
 		return false;
 	const { schedule, issues } = validateSkillSchedulePolicy(entry.content ?? "");
@@ -130,7 +124,6 @@ export async function pauseSkillSchedule(
 	skillId: string,
 	organizationId: string,
 ): Promise<void> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	await db
 		.update(skillSchedules)
 		.set({ enabled: false, updatedAt: new Date().toISOString() })
@@ -147,7 +140,6 @@ export async function deleteSkillSchedule(
 	skillId: string,
 	organizationId?: string,
 ): Promise<void> {
-	const skillSchedules = coreTable(db, d1SkillSchedules);
 	await db
 		.delete(skillSchedules)
 		.where(
