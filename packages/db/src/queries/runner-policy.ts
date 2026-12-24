@@ -1,3 +1,4 @@
+import { coreStore } from "../core-store/dialect";
 import { and, desc, eq, gt, lt, lte, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
@@ -152,8 +153,8 @@ export async function getRunnerChecks(
 	orgId: string,
 ): Promise<RunnerChecks> {
 	// Organization runner policy revisions are stored in the Postgres core.
-	const [current] = await listRunnerPolicyRevisions(db, orgId, 1);
-	return { ...defaultRunnerChecks, ...current?.policy.checks };
+	const policy = await getOrganizationRunnerPolicy(db, orgId);
+	return { ...defaultRunnerChecks, ...policy?.checks };
 }
 
 /** The organization's providers; the platform's when it has no policy of its own. */
@@ -172,9 +173,10 @@ export async function getOrganizationRunnerPolicy(
 	organizationId: string | null,
 ): Promise<OrganizationRunnerPolicy | undefined> {
 	// Organization runner policy revisions are stored in the Postgres core.
-	const [current] = organizationId
-		? await listRunnerPolicyRevisions(db, organizationId, 1)
-		: [];
+	const [current] =
+		organizationId && coreStore(db) === "postgres"
+			? await listRunnerPolicyRevisions(db, organizationId, 1)
+			: [];
 	return current?.policy;
 }
 
@@ -184,16 +186,15 @@ export async function getTedixCreditsOff(
 	organizationId: string,
 ): Promise<boolean> {
 	// Organization runner policy revisions are stored in the Postgres core.
-	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
-	return tedixCreditsOff(current?.policy);
+	return tedixCreditsOff(await getOrganizationRunnerPolicy(db, organizationId));
 }
 
 export async function getMachineWritesOff(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<boolean> {
-	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
-	return current?.policy.machineWriteMode === "off";
+	const policy = await getOrganizationRunnerPolicy(db, organizationId);
+	return policy?.machineWriteMode === "off";
 }
 
 export async function appendRunnerPolicyRevision(
