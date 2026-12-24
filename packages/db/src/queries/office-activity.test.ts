@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -7,22 +6,6 @@ import {
 	OfficeActivityRowSchema,
 } from "@tedix/api-contract/schemas/office-activity";
 import { createDbQueryClient } from "../query-client";
-import { workAttempts } from "../schema/work-attempts";
-import { workEvents } from "../schema/work-events";
-import { workItems } from "../schema/work-items";
-import { workAgentSessions } from "../schema/work-agent-sessions";
-import { organizationMembers } from "../schema/organization-members";
-import { organizations } from "../schema/organizations";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../schema/external-agent-identity";
-import { workAdmissions } from "../schema/work-factory";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "../schema/work-interactions";
-import { userConfigs } from "../schema/user-configs";
 
 import {
 	recordOfficeObservation,
@@ -34,6 +17,20 @@ import {
 	officeReplyReference,
 	readOfficeCanonicalSources,
 } from "./office-activity/reads";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+	organizationMembers,
+	organizations,
+	userConfigs,
+	workAdmissions,
+	workAgentSessions,
+	workAttempts,
+	workEvents,
+	workInteractionResponses,
+	workInteractions,
+	workItems,
+} from "../schema-pg/core";
 
 async function fixture() {
 	const fixture = await createMigratedPostgres();
@@ -51,7 +48,7 @@ async function seedOrganizations(
 	ids: string[],
 ) {
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values(ids.map((id) => ({ id, name: id, slug: id })));
 }
 
@@ -99,7 +96,7 @@ describe("private bounded Office history", () => {
 		expect(
 			await readOfficeObservations(db, { ...owner, organizationId: "other" }),
 		).toHaveLength(1);
-		await db.insert(coreTable(db, userConfigs)).values({
+		await db.insert(userConfigs).values({
 			id: "preferences",
 			userId: "ada",
 			namespace: "other.preferences",
@@ -112,9 +109,9 @@ describe("private bounded Office history", () => {
 		).toBe(1);
 		expect(
 			await db
-				.select({ id: coreTable(db, userConfigs).id })
-				.from(coreTable(db, userConfigs))
-				.where(eq(coreTable(db, userConfigs).namespace, "other.preferences")),
+				.select({ id: userConfigs.id })
+				.from(userConfigs)
+				.where(eq(userConfigs.namespace, "other.preferences")),
 		).toEqual([{ id: "preferences" }]);
 		await close();
 	});
@@ -205,7 +202,7 @@ describe("private bounded Office history", () => {
 		const at = "2026-11-25T00:00:00.000Z";
 		try {
 			await seedOrganizations(db, ["example", "other"]);
-			await db.insert(coreTable(db, organizationMembers)).values([
+			await db.insert(organizationMembers).values([
 				{
 					id: "member-ada",
 					organizationId: "example",
@@ -234,7 +231,7 @@ describe("private bounded Office history", () => {
 				["someone", "example", "someone", "codex", "hook"],
 				["tenant", "other", "ada", "codex", "hook"],
 			] as const) {
-				await db.insert(coreTable(db, workItems)).values({
+				await db.insert(workItems).values({
 					id: `work-${id}`,
 					orgId,
 					title: "Example",
@@ -242,7 +239,7 @@ describe("private bounded Office history", () => {
 					createdAt: at,
 					updatedAt: at,
 				});
-				await db.insert(coreTable(db, workInteractions)).values({
+				await db.insert(workInteractions).values({
 					id,
 					orgId,
 					workItemId: `work-${id}`,
@@ -256,7 +253,7 @@ describe("private bounded Office history", () => {
 					createdAt: at,
 					metadata: { sessionId: "session", host },
 				});
-				await db.insert(coreTable(db, workInteractionResponses)).values({
+				await db.insert(workInteractionResponses).values({
 					id: `response-${id}`,
 					orgId,
 					interactionId: id,
@@ -311,7 +308,7 @@ describe("private bounded Office history", () => {
 		const expiresAt = "2026-11-25T01:00:00.000Z";
 		try {
 			await seedOrganizations(db, ["example"]);
-			await db.insert(coreTable(db, workAgentSessions)).values(
+			await db.insert(workAgentSessions).values(
 				[
 					{ id: "session", userId: "ada" },
 					{ id: "grace-session", userId: "grace" },
@@ -325,7 +322,7 @@ describe("private bounded Office history", () => {
 					lastEventAt: at,
 				})),
 			);
-			await db.insert(coreTable(db, externalAgentPrincipals)).values({
+			await db.insert(externalAgentPrincipals).values({
 				id: "agent",
 				organizationId: "example",
 				key: "agent",
@@ -340,7 +337,7 @@ describe("private bounded Office history", () => {
 				["wrong", "claude-code:session"],
 				["grace-prefixed", "codex:grace-session"],
 			] as const) {
-				await db.insert(coreTable(db, workItems)).values({
+				await db.insert(workItems).values({
 					id,
 					orgId: "example",
 					title: id,
@@ -349,7 +346,7 @@ describe("private bounded Office history", () => {
 					createdAt: at,
 					updatedAt: at,
 				});
-				await db.insert(coreTable(db, externalAgentSessions)).values({
+				await db.insert(externalAgentSessions).values({
 					id: `executor-session-${id}`,
 					organizationId: "example",
 					principalId: "agent",
@@ -363,7 +360,7 @@ describe("private bounded Office history", () => {
 					startedAt: at,
 					lastSeenAt: at,
 				});
-				await db.insert(coreTable(db, workAdmissions)).values({
+				await db.insert(workAdmissions).values({
 					id: `admission-${id}`,
 					orgId: "example",
 					workItemId: id,
@@ -378,7 +375,7 @@ describe("private bounded Office history", () => {
 					expiresAt,
 					createdAt: at,
 				});
-				await db.insert(coreTable(db, workAttempts)).values({
+				await db.insert(workAttempts).values({
 					id: `attempt-${id}`,
 					admissionId: `admission-${id}`,
 					expiresAt,
@@ -396,7 +393,7 @@ describe("private bounded Office history", () => {
 					finishedAt: at,
 					summary: "done",
 				});
-				await db.insert(coreTable(db, workEvents)).values({
+				await db.insert(workEvents).values({
 					id: `event-${id}`,
 					orgId: "example",
 					workItemId: id,
@@ -406,7 +403,7 @@ describe("private bounded Office history", () => {
 					occurredAt: at,
 				});
 			}
-			await db.insert(coreTable(db, workEvents)).values(
+			await db.insert(workEvents).values(
 				[
 					{ id: "settled", occurredAt: at },
 					{ id: "old", occurredAt: "2026-11-24T23:59:59.000Z" },

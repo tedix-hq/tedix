@@ -1,22 +1,15 @@
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import { and, eq, sql } from "drizzle-orm";
 import type { OfficeActivityRow } from "@tedix/api-contract/schemas/office-activity";
 import type { DbQueryClient } from "../../query-client";
-import { userConfigs as schemaUserConfigs } from "../../schema/user-configs";
 import { OFFICE_SNAPSHOT_NAMESPACE, officeSnapshotKey } from "./snapshot-key";
+import { userConfigs } from "../../schema-pg/core";
 
 /** Supervisor reply rows keep their own share, so busy hooks cannot evict them. */
 const OFFICE_HOOK_LIMIT = 150;
 const OFFICE_SUPERVISOR_LIMIT = 50;
 export const OFFICE_HISTORY_MS = 24 * 60 * 60 * 1000;
 
-function postgresObservationValue(
-	db: DbQueryClient,
-	row: OfficeActivityRow,
-	cutoff: string,
-) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
+function observationValue(row: OfficeActivityRow, cutoff: string) {
 	const sameReport =
 		row.source === "hook"
 			? sql`value->>'source' = 'hook' AND value->>'host' = ${row.host}
@@ -62,26 +55,8 @@ export async function recordOfficeObservation(
 	row: OfficeActivityRow,
 	now: string,
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	const key = officeSnapshotKey(owner);
 	const cutoff = new Date(Date.parse(now) - OFFICE_HISTORY_MS).toISOString();
-	const stored = sql`json_each(${userConfigs.value}, '$.rows')`;
-	const field = (alias: string, path: string) =>
-		sql`json_extract(${sql.identifier(alias)}.value, ${`$.${path}`})`;
-	const sameReport = (alias: string) =>
-		row.source === "hook"
-			? sql`(${field(alias, "source")} = 'hook' AND ${field(alias, "host")} = ${row.host} AND ${field(alias, "sessionKey")} = ${row.sessionKey} AND ${field(alias, "trigger")} = ${row.trigger} AND COALESCE(${field(alias, "reportedState")}, '') = ${row.reportedState ?? ""} AND ${field(alias, "at")} >= ${cutoff})`
-			: sql`0`;
-	const duplicate = sql`EXISTS (SELECT 1 FROM ${stored} dup WHERE ${field("dup", "id")} = ${row.id})`;
-	const incoming = sql`json_extract(excluded.value, '$.rows[0]')`;
-	const merged =
-		row.source !== "hook"
-			? incoming
-			: sql`json_set(${incoming},
- '$.occurrences', MIN(1000000, ${row.occurrences} + COALESCE((SELECT SUM(${field("m", "occurrences")}) FROM ${stored} m WHERE ${sameReport("m")}), 0)),
- '$.firstAt', MIN(${row.firstAt ?? row.at}, COALESCE((SELECT MIN(COALESCE(${field("m", "firstAt")}, ${field("m", "at")})) FROM ${stored} m WHERE ${sameReport("m")}), ${row.at})),
- '$.at', MAX(${row.at}, COALESCE((SELECT MAX(${field("m", "at")}) FROM ${stored} m WHERE ${sameReport("m")}), ''))
-)`;
 	await db
 		.insert(userConfigs)
 		.values({
@@ -95,21 +70,7 @@ export async function recordOfficeObservation(
 		.onConflictDoUpdate({
 			target: [userConfigs.userId, userConfigs.namespace, userConfigs.key],
 			set: {
-				value:
-					coreStore(db) === "postgres"
-						? postgresObservationValue(db, row, cutoff)
-						: sql`json_object('rows', json((SELECT json_group_array(json(value)) FROM (
- SELECT value FROM (
- SELECT value, json_extract(value, '$.source') AS source, ROW_NUMBER() OVER (
- PARTITION BY json_extract(value, '$.source') = 'supervisor'
- ORDER BY json_extract(value, '$.at') DESC, json_extract(value, '$.id') DESC
- ) AS position FROM (
- SELECT old.value AS value FROM ${stored} old WHERE ${duplicate} OR NOT ${sameReport("old")}
- UNION ALL SELECT ${merged} AS value WHERE NOT ${duplicate}
- ) WHERE json_extract(value, '$.at') >= ${cutoff}
- ) WHERE position <= CASE WHEN source = 'supervisor' THEN ${OFFICE_SUPERVISOR_LIMIT} ELSE ${OFFICE_HOOK_LIMIT} END
- ORDER BY json_extract(value, '$.at') DESC, json_extract(value, '$.id') DESC
-))))`,
+				value: observationValue(row, cutoff),
 				revision: sql`${userConfigs.revision} + 1`,
 				updatedAt: now,
 			},
@@ -122,7 +83,6 @@ export async function pruneOfficeObservations(
 	owner: { userId: string; organizationId: string },
 	now: string,
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	await db
 		.delete(userConfigs)
 		.where(
@@ -140,7 +100,6 @@ export async function pruneExpiredOfficeSnapshots(
 	db: DbQueryClient,
 	now: string,
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	const rows = await db
 		.delete(userConfigs)
 		.where(sql`${userConfigs.id} IN (

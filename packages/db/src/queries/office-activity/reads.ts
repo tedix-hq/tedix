@@ -1,17 +1,16 @@
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, sqliteIndexHint } from "../../core-store/dialect";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { getUserConfig } from "../user-configs";
-import {
-	workInteractions as schemaWorkInteractions,
-	workInteractionResponses as schemaWorkInteractionResponses,
-	workInteractionDeliveries as schemaWorkInteractionDeliveries,
-} from "../../schema/work-interactions";
-import { workAgentSessions as schemaWorkAgentSessions } from "../../schema/work-agent-sessions";
-import { workAttempts as schemaWorkAttempts } from "../../schema/work-attempts";
-import { workEvents as schemaWorkEvents } from "../../schema/work-events";
 import { officeSnapshotKey } from "./snapshot-key";
+import {
+	workAgentSessions,
+	workAttempts,
+	workEvents,
+	workInteractionDeliveries,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/core";
+import { jsonRead } from "../../core-store/pg-sql";
 
 export async function readOfficeObservations(
 	db: DbQueryClient,
@@ -30,11 +29,6 @@ export async function officeReplyReference(
 		responseId?: string;
 	},
 ) {
-	const workInteractions = coreTable(db, schemaWorkInteractions);
-	const workInteractionResponses = coreTable(
-		db,
-		schemaWorkInteractionResponses,
-	);
 	if (!input.requestId || !input.responseId) return null;
 	const native = input.sessionKey.replace(new RegExp(`^${input.host}:`), "");
 	const [row] = await db
@@ -59,8 +53,8 @@ export async function officeReplyReference(
 					owner.userId,
 					owner.descopeUserId,
 				]),
-				sql`${jsonRead(db, workInteractions.metadata, ["sessionId"])} IN (${input.sessionKey}, ${native})`,
-				sql`${jsonRead(db, workInteractions.metadata, ["host"])} = ${input.host}`,
+				sql`${jsonRead(workInteractions.metadata, ["sessionId"])} IN (${input.sessionKey}, ${native})`,
+				sql`${jsonRead(workInteractions.metadata, ["host"])} = ${input.host}`,
 			),
 		)
 		.limit(1);
@@ -73,26 +67,8 @@ export async function readOfficeCanonicalSources(
 	owner: { organizationId: string; userId: string; descopeUserId: string },
 	since: string,
 ) {
-	const workInteractions = coreTable(db, schemaWorkInteractions);
-	const workInteractionResponses = coreTable(
-		db,
-		schemaWorkInteractionResponses,
-	);
-	const workInteractionDeliveries = coreTable(
-		db,
-		schemaWorkInteractionDeliveries,
-	);
-	const workAgentSessions = coreTable(db, schemaWorkAgentSessions);
-	const workEvents = coreTable(db, schemaWorkEvents);
-	const workAttempts = coreTable(db, schemaWorkAttempts);
-	const sessionSeparator =
-		coreStore(db) === "d1"
-			? sql`instr(own_attempt.external_session_key, ':')`
-			: sql`strpos(own_attempt.external_session_key, ':')`;
-	const sessionHarness =
-		coreStore(db) === "d1"
-			? sql`substr(own_attempt.external_session_key, 1, ${sessionSeparator} - 1)`
-			: sql`split_part(own_attempt.external_session_key, ':', 1)`;
+	const sessionSeparator = sql`strpos(own_attempt.external_session_key, ':')`;
+	const sessionHarness = sql`split_part(own_attempt.external_session_key, ':', 1)`;
 	const replies = await db
 		.select({
 			responseId: sql<string>`${workInteractionResponses.id}`.as(
@@ -102,12 +78,12 @@ export async function readOfficeCanonicalSources(
 			workItemId: workInteractions.workItemId,
 			sessionKey: sql<
 				string | null
-			>`${jsonRead(db, workInteractions.metadata, ["sessionId"])}`.as(
+			>`${jsonRead(workInteractions.metadata, ["sessionId"])}`.as(
 				"office_reply_session",
 			),
 			host: sql<
 				string | null
-			>`${jsonRead(db, workInteractions.metadata, ["host"])}`.as(
+			>`${jsonRead(workInteractions.metadata, ["host"])}`.as(
 				"office_reply_host",
 			),
 			savedAt: workInteractionResponses.respondedAt,
@@ -141,8 +117,8 @@ export async function readOfficeCanonicalSources(
 					owner.descopeUserId,
 				]),
 				gte(workInteractionResponses.respondedAt, since),
-				sql`${jsonRead(db, workInteractions.metadata, ["sessionId"])} IS NOT NULL`,
-				sql`COALESCE(${jsonRead(db, workInteractionResponses.metadata, ["delivery"])}, '') <> 'none'`,
+				sql`${jsonRead(workInteractions.metadata, ["sessionId"])} IS NOT NULL`,
+				sql`COALESCE(${jsonRead(workInteractionResponses.metadata, ["delivery"])}, '') <> 'none'`,
 			),
 		)
 		.orderBy(
@@ -173,9 +149,7 @@ export async function readOfficeCanonicalSources(
 			workAttempts,
 			and(
 				eq(workAttempts.orgId, workEvents.orgId),
-				// `+started_at` keeps the lookup on the (org, item) key instead of an
-				// org-wide started_at range.
-				sql`(${workAttempts.id} = ${workEvents.attemptId} OR (${workEvents.eventType} = 'work.completed' AND ${workEvents.attemptId} IS NULL AND ${workAttempts.id} = (SELECT latest.id FROM ${workAttempts} latest WHERE latest.org_id = ${workEvents.orgId} AND latest.work_item_id = ${workEvents.workItemId} AND ${coreStore(db) === "d1" ? sql`+latest.started_at` : sql`latest.started_at`} <= ${workEvents.occurredAt} ORDER BY latest.attempt_number DESC LIMIT 1)))`,
+				sql`(${workAttempts.id} = ${workEvents.attemptId} OR (${workEvents.eventType} = 'work.completed' AND ${workEvents.attemptId} IS NULL AND ${workAttempts.id} = (SELECT latest.id FROM ${workAttempts} latest WHERE latest.org_id = ${workEvents.orgId} AND latest.work_item_id = ${workEvents.workItemId} AND latest.started_at <= ${workEvents.occurredAt} ORDER BY latest.attempt_number DESC LIMIT 1)))`,
 			),
 		)
 		.where(
@@ -188,15 +162,7 @@ export async function readOfficeCanonicalSources(
 				sql`EXISTS (SELECT 1 FROM ${workAttempts} own_attempt JOIN ${workAgentSessions} s ON s.organization_id = own_attempt.org_id AND s.user_id = ${owner.userId} AND s.harness = ${sessionHarness} AND s.session_key = substr(own_attempt.external_session_key, ${sessionSeparator} + 1) WHERE own_attempt.org_id = ${owner.organizationId} AND own_attempt.work_item_id = ${workEvents.workItemId} AND ${sessionSeparator} > 0)`,
 			),
 		)
-		// Do not trade the event-type/time range for the org-wide ordering index.
-		.orderBy(
-			desc(
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, workEvents.occurredAt)}`
-					: workEvents.occurredAt,
-			),
-			desc(workEvents.id),
-		)
+		.orderBy(desc(workEvents.occurredAt), desc(workEvents.id))
 		.limit(100);
 	return { replies, events };
 }
