@@ -1,14 +1,12 @@
 import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { apiKeys } from "../../schema-pg/core";
 import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type ApiKey,
 	type ApiKeyEnvironment,
 	type ApiKeyStatus,
-	apiKeys,
 } from "../../schema/api-keys";
 
 export async function getApiKeyById(
@@ -54,17 +52,16 @@ export async function getApiKeyByPreviousHash(
 		["api-key-previous-hash", keyHash],
 		async () => {
 			const now = new Date().toISOString();
-			const keys = coreTable(db, apiKeys);
-			const { metadata: _metadata, ...columns } = getColumns(keys);
+			const { metadata: _metadata, ...columns } = getColumns(apiKeys);
 			const [result] = await db
 				.select(columns)
-				.from(keys)
+				.from(apiKeys)
 				.where(
 					and(
-						eq(keys.previousKeyHash, keyHash),
-						eq(keys.status, "active"),
-						sql`${keys.previousKeyExpiresAt} IS NOT NULL`,
-						sql`${keys.previousKeyExpiresAt} > ${now}`,
+						eq(apiKeys.previousKeyHash, keyHash),
+						eq(apiKeys.status, "active"),
+						sql`${apiKeys.previousKeyExpiresAt} IS NOT NULL`,
+						sql`${apiKeys.previousKeyExpiresAt} > ${now}`,
 					),
 				)
 				.limit(1);
@@ -72,23 +69,6 @@ export async function getApiKeyByPreviousHash(
 		},
 		(value) =>
 			value?.previousKeyExpiresAt ? Date.parse(value.previousKeyExpiresAt) : 0,
-	);
-}
-
-/**
- * Exclude legacy IDs so key actions stay contract-valid. Share this WHERE
- * predicate between the page and count. D1 limits LIKE/GLOB patterns to 50
- * bytes, so use short positional checks for the v1–v5 UUID pattern.
- */
-function apiKeyUuidId(db: object) {
-	if (coreStore(db) === "postgres")
-		return sql`lower(${apiKeys.id}) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'`;
-	return and(
-		sql`lower(${apiKeys.id}) GLOB '????????-????-????-????-????????????'`,
-		sql`lower(${apiKeys.id}) NOT GLOB '*[^0-9a-f-]*'`,
-		sql`length(replace(${apiKeys.id}, '-', '')) = 32`,
-		sql`substr(lower(${apiKeys.id}), 15, 1) BETWEEN '1' AND '5'`,
-		sql`substr(lower(${apiKeys.id}), 20, 1) IN ('8', '9', 'a', 'b')`,
 	);
 }
 
@@ -115,7 +95,7 @@ export async function listApiKeysPage(
 		eq(apiKeys.organizationId, organizationId),
 		opts?.status ? eq(apiKeys.status, opts.status) : undefined,
 		opts?.environment ? eq(apiKeys.environment, opts.environment) : undefined,
-		apiKeyUuidId(db),
+		sql`lower(${apiKeys.id}) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'`,
 	);
 	const limit = opts?.limit ?? 50;
 	const offset = opts?.offset ?? 0;

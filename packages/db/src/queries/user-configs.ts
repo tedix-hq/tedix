@@ -1,16 +1,14 @@
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { userConfigs } from "../schema-pg/core";
+import { pgTextArray } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { UserConfig } from "../schema/user-configs";
-import { userConfigs as schemaUserConfigs } from "../schema/user-configs";
 
 export async function getUserConfig(
 	db: DbQueryClient,
 	input: { userId: string; namespace: string; key: string },
 ): Promise<UserConfig | null> {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	const rows = await db
 		.select()
 		.from(userConfigs)
@@ -33,7 +31,6 @@ export async function listUserConfigsByKeys(
 ): Promise<UserConfig[]> {
 	const uniqueKeys = [...new Set(input.keys.filter(Boolean))];
 	if (!uniqueKeys.length) return [];
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	return db
 		.select()
 		.from(userConfigs)
@@ -41,7 +38,7 @@ export async function listUserConfigsByKeys(
 			and(
 				eq(userConfigs.userId, input.userId),
 				eq(userConfigs.namespace, input.namespace),
-				anyIds(db, userConfigs.key, uniqueKeys),
+				sql`${userConfigs.key} = ANY(${pgTextArray(uniqueKeys)}::text[])`,
 			),
 		);
 }
@@ -51,7 +48,6 @@ export async function listUserConfigs(
 	db: DbQueryClient,
 	input: { userId: string; namespace: string; limit?: number },
 ): Promise<UserConfig[]> {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	return db
 		.select()
 		.from(userConfigs)
@@ -74,7 +70,6 @@ export function buildUpsertUserConfigStatement(
 		value: Record<string, JsonValue>;
 	},
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	const now = new Date().toISOString();
 	return db
 		.insert(userConfigs)
@@ -140,7 +135,6 @@ export async function putUserConfig(
 		expectedRevision: number;
 	},
 ): Promise<PutUserConfigResult> {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	const now = new Date().toISOString();
 	const rows =
 		input.expectedRevision === 0

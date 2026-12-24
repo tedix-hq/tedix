@@ -1,10 +1,10 @@
+import { apiKeys } from "../../schema-pg/core";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type ApiKey,
 	type ApiKeyEnvironment,
 	type ApiKeyScope,
-	apiKeys,
 	generateApiKey,
 	hashApiKey,
 } from "../../schema/api-keys";
@@ -68,7 +68,7 @@ export async function createApiKey(
 
 /**
  * Revoke an API key
- * Note: This only updates D1 status. Caller is responsible for deleting Descope M2M client.
+ * Note: This only updates the stored status. Caller is responsible for deleting Descope M2M client.
  *
  * @param db - Database client
  * @param id - API key ID
@@ -104,7 +104,7 @@ export async function revokeApiKey(
 /**
  * Delete an API key (hard delete)
  * Consider revokeApiKey for audit trail
- * Note: This only deletes from D1. Caller is responsible for deleting Descope M2M client.
+ * Note: This only deletes the stored key. Caller is responsible for deleting Descope M2M client.
  *
  * @param db - Database client
  * @param id - API key ID

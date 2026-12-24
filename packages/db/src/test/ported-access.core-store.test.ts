@@ -1,3 +1,4 @@
+import { apiKeys as pgApiKeys } from "../schema-pg/core";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
@@ -82,101 +83,104 @@ for (const store of ["d1", "postgres"] as const)
 			await close?.();
 		});
 
-		describe("api-keys", () => {
-			beforeAll(async () => {
-				await seedOrganizations(db, "ak-org", "ak-list");
-			});
-
-			it("creates, reads, rotates and revokes a key", async () => {
-				const { rawKey, apiKey } = await createApiKey(db, {
-					organizationId: "ak-org",
-					name: "primary",
-				});
-				const hash = await hashApiKey(rawKey);
-				await expect(getApiKeyByHash(db, hash)).resolves.toMatchObject({
-					id: apiKey.id,
+		if (store === "postgres")
+			describe("api-keys", () => {
+				beforeAll(async () => {
+					await seedOrganizations(db, "ak-org", "ak-list");
 				});
 
-				const { rawKey: rotatedKey } = await rotateApiKey(db, apiKey.id);
-				await expect(
-					getApiKeyByHash(db, await hashApiKey(rotatedKey)),
-				).resolves.toMatchObject({ id: apiKey.id });
-				await expect(getApiKeyByPreviousHash(db, hash)).resolves.toMatchObject({
-					id: apiKey.id,
-				});
-				await revokeApiKey(db, apiKey.id, "descope-admin");
-				const authority = await getApiKeyAuthorityById(db, apiKey.id);
-				expect(authority).toMatchObject({ id: apiKey.id, status: "revoked" });
-				expect(authority).not.toHaveProperty("metadata");
-			});
+				it("creates, reads, rotates and revokes a key", async () => {
+					const { rawKey, apiKey } = await createApiKey(db, {
+						organizationId: "ak-org",
+						name: "primary",
+					});
+					const hash = await hashApiKey(rawKey);
+					await expect(getApiKeyByHash(db, hash)).resolves.toMatchObject({
+						id: apiKey.id,
+					});
 
-			it("lists new keys but excludes unsupported IDs from the page and total", async () => {
-				const { apiKey } = await createApiKey(db, {
-					organizationId: "ak-list",
-					name: "listable",
+					const { rawKey: rotatedKey } = await rotateApiKey(db, apiKey.id);
+					await expect(
+						getApiKeyByHash(db, await hashApiKey(rotatedKey)),
+					).resolves.toMatchObject({ id: apiKey.id });
+					await expect(
+						getApiKeyByPreviousHash(db, hash),
+					).resolves.toMatchObject({
+						id: apiKey.id,
+					});
+					await revokeApiKey(db, apiKey.id, "descope-admin");
+					const authority = await getApiKeyAuthorityById(db, apiKey.id);
+					expect(authority).toMatchObject({ id: apiKey.id, status: "revoked" });
+					expect(authority).not.toHaveProperty("metadata");
 				});
-				const v7 = "018f3c2a-7b4d-7e8f-9a1b-2c3d4e5f6a7b";
-				await db.insert(coreTable(db, apiKeys)).values(
-					[v7, "legacy-key-1"].map((id) => ({
-						id,
+
+				it("lists new keys but excludes unsupported IDs from the page and total", async () => {
+					const { apiKey } = await createApiKey(db, {
 						organizationId: "ak-list",
-						name: id,
-						keyHash: `hash-${id}`,
-						keyPreview: "...key",
-					})),
-				);
-				const page = await listApiKeysPage(db, "ak-list");
-				expect(page.data.map((row) => row.id)).toEqual([apiKey.id]);
-				expect(page.total).toBe(1);
-			});
+						name: "listable",
+					});
+					const v7 = "018f3c2a-7b4d-7e8f-9a1b-2c3d4e5f6a7b";
+					await db.insert(pgApiKeys).values(
+						[v7, "legacy-key-1"].map((id) => ({
+							id,
+							organizationId: "ak-list",
+							name: id,
+							keyHash: `hash-${id}`,
+							keyPreview: "...key",
+						})),
+					);
+					const page = await listApiKeysPage(db, "ak-list");
+					expect(page.data.map((row) => row.id)).toEqual([apiKey.id]);
+					expect(page.total).toBe(1);
+				});
 
-			it("counts queued API-key usage once across overlapping deliveries", async () => {
-				const { apiKey } = await createApiKey(db, {
-					organizationId: "ak-org",
-					name: "metered",
+				it("counts queued API-key usage once across overlapping deliveries", async () => {
+					const { apiKey } = await createApiKey(db, {
+						organizationId: "ak-org",
+						name: "metered",
+					});
+					await db
+						.update(pgApiKeys)
+						.set({
+							requestsThisMonth: null,
+							totalRequests: null,
+						})
+						.where(eq(pgApiKeys.id, apiKey.id));
+					const observedAt = "2026-11-29T10:00:00.000Z";
+					const older = {
+						id: crypto.randomUUID(),
+						observedAt,
+						userAgent: "older",
+					};
+					const newest = {
+						id: crypto.randomUUID(),
+						observedAt: "2026-11-29T10:01:00.000Z",
+						userAgent: "newest",
+						ipAddress: "127.0.0.1",
+					};
+					const after = {
+						id: crypto.randomUUID(),
+						observedAt: "2026-11-29T10:00:30.000Z",
+					};
+					const now = new Date("2026-11-29T10:02:00.000Z");
+					await recordApiKeyUsageBatch(db, apiKey, [newest, newest], now);
+					await Promise.all([
+						recordApiKeyUsageBatch(db, apiKey, [newest, older], now),
+						recordApiKeyUsageBatch(db, apiKey, [older, after], now),
+					]);
+					const row = await getApiKeyById(db, apiKey.id);
+					expect(row).toMatchObject({
+						lastUsedAt: newest.observedAt,
+						totalRequests: 3,
+						requestsThisMonth: 3,
+						metadata: { lastUserAgent: "newest", lastIpAddress: "127.0.0.1" },
+					});
+					const expired = new Date("2027-01-01T10:02:00.000Z");
+					expect(await pruneApiKeyUsageReceipts(db, expired)).toBe(3);
+					await recordApiKeyUsageBatch(db, apiKey, [newest], expired);
+					expect(await getApiKeyById(db, apiKey.id)).toEqual(row);
 				});
-				await db
-					.update(coreTable(db, apiKeys))
-					.set({
-						requestsThisMonth: null,
-						totalRequests: null,
-					})
-					.where(eq(coreTable(db, apiKeys).id, apiKey.id));
-				const observedAt = "2026-11-29T10:00:00.000Z";
-				const older = {
-					id: crypto.randomUUID(),
-					observedAt,
-					userAgent: "older",
-				};
-				const newest = {
-					id: crypto.randomUUID(),
-					observedAt: "2026-11-29T10:01:00.000Z",
-					userAgent: "newest",
-					ipAddress: "127.0.0.1",
-				};
-				const after = {
-					id: crypto.randomUUID(),
-					observedAt: "2026-11-29T10:00:30.000Z",
-				};
-				const now = new Date("2026-11-29T10:02:00.000Z");
-				await recordApiKeyUsageBatch(db, apiKey, [newest, newest], now);
-				await Promise.all([
-					recordApiKeyUsageBatch(db, apiKey, [newest, older], now),
-					recordApiKeyUsageBatch(db, apiKey, [older, after], now),
-				]);
-				const row = await getApiKeyById(db, apiKey.id);
-				expect(row).toMatchObject({
-					lastUsedAt: newest.observedAt,
-					totalRequests: 3,
-					requestsThisMonth: 3,
-					metadata: { lastUserAgent: "newest", lastIpAddress: "127.0.0.1" },
-				});
-				const expired = new Date("2027-01-01T10:02:00.000Z");
-				expect(await pruneApiKeyUsageReceipts(db, expired)).toBe(3);
-				await recordApiKeyUsageBatch(db, apiKey, [newest], expired);
-				expect(await getApiKeyById(db, apiKey.id)).toEqual(row);
 			});
-		});
 
 		describe("embedded-contacts", () => {
 			const installationId = "22222222-2222-4222-8222-222222222222";

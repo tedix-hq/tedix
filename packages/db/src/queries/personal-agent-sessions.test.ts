@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
+import { organizations, personalAgentSessions } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { organizations } from "../schema/organizations";
-import { personalAgentSessions } from "../schema/personal-agent-sessions";
 import {
 	claimPersonalAgentOAuthProof,
 	consumePersonalAgentClientRate,
@@ -17,7 +15,7 @@ afterEach(async () => {
 async function fixture() {
 	const fixture = await createMigratedPostgres();
 	close = fixture.close;
-	await fixture.db.insert(coreTable(fixture.db, organizations)).values([
+	await fixture.db.insert(organizations).values([
 		{ id: "org-example", name: "Example", slug: "example" },
 		{ id: "other-org", name: "Other", slug: "other" },
 	]);
@@ -76,7 +74,7 @@ describe("personal agent sessions", () => {
 	it("retains ended tombstones and isolates organizations, clients and users", async () => {
 		const { db } = await fixture();
 		const { now, ...identity } = session;
-		await db.insert(coreTable(db, personalAgentSessions)).values({
+		await db.insert(personalAgentSessions).values({
 			...identity,
 			createdAt: now,
 			endedAt: now,

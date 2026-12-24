@@ -1,8 +1,9 @@
 import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { apiKeys, apiKeyUsageReceipts } from "../../schema/api-keys";
+import {
+	apiKeys as keys,
+	apiKeyUsageReceipts as receipts,
+} from "../../schema-pg/core";
 import { chunkForBoundParams } from "../../utils/batch";
 
 // Keep receipts longer than the source queue's 14-day maximum retention.
@@ -25,9 +26,8 @@ export async function recordApiKeyUsageBatch(
 		now.getTime() - API_KEY_USAGE_RECEIPT_TTL_MS,
 	).toISOString();
 	const recent = observations.filter((item) => item.observedAt >= cutoff);
-	const keys = coreTable(db, apiKeys);
-	const receipts = coreTable(db, apiKeyUsageReceipts);
-	// Three parameters per receipt, under D1's 100-parameter limit.
+
+	// Keep each atomic receipt batch bounded.
 	for (const batch of chunkForBoundParams(recent, 30)) {
 		const latest = batch.reduce((a, b) =>
 			a.observedAt >= b.observedAt ? a : b,
@@ -43,10 +43,7 @@ export async function recordApiKeyUsageBatch(
 			...(latest.ipAddress && { lastIpAddress: latest.ipAddress }),
 		};
 		// Guard against historical double-encoded or oversized Postgres metadata.
-		const merged =
-			coreStore(db) === "postgres"
-				? sql`(CASE WHEN jsonb_typeof(${keys.metadata}) = 'object' AND pg_column_size(${keys.metadata}) < 8192 THEN ${keys.metadata} ELSE '{}'::jsonb END) || ${JSON.stringify(usage)}::text::jsonb`
-				: sql`json_patch(coalesce(${keys.metadata}, '{}'), ${JSON.stringify(usage)})`;
+		const merged = sql`(CASE WHEN jsonb_typeof(${keys.metadata}) = 'object' AND pg_column_size(${keys.metadata}) < 8192 THEN ${keys.metadata} ELSE '{}'::jsonb END) || ${sql.param(usage, keys.metadata)}::jsonb`;
 		// Both statements commit together. Only IDs first seen by this batch
 		// increment the counters, even after an ambiguous acknowledgement.
 		await db.batch([
@@ -81,7 +78,6 @@ export async function recordApiKeyUsageBatch(
 }
 
 export async function pruneApiKeyUsageReceipts(db: DbQueryClient, now: Date) {
-	const receipts = coreTable(db, apiKeyUsageReceipts);
 	const cutoff = new Date(
 		now.getTime() - API_KEY_USAGE_RECEIPT_TTL_MS,
 	).toISOString();

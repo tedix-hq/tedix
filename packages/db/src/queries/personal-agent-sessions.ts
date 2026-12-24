@@ -1,13 +1,12 @@
 import { and, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
 import {
-	personalAgentClientRates as schemaPersonalAgentClientRates,
-	personalAgentDeviceGrants as schemaPersonalAgentDeviceGrants,
-	personalAgentOAuthClaims as schemaPersonalAgentOAuthClaims,
-	personalAgentRefreshGrants as schemaPersonalAgentRefreshGrants,
-	personalAgentSessions as schemaPersonalAgentSessions,
-} from "../schema/personal-agent-sessions";
+	personalAgentClientRates,
+	personalAgentDeviceGrants,
+	personalAgentOAuthClaims,
+	personalAgentRefreshGrants,
+	personalAgentSessions,
+} from "../schema-pg/core";
 
 interface PersonalAgentSessionParams {
 	organizationId: string;
@@ -20,13 +19,11 @@ interface PersonalAgentSessionParams {
 }
 
 function sessionWhere(
-	db: DbQueryClient,
 	p: Pick<
 		PersonalAgentSessionParams,
 		"organizationId" | "clientId" | "sessionId" | "userId"
 	>,
 ) {
-	const personalAgentSessions = coreTable(db, schemaPersonalAgentSessions);
 	return and(
 		eq(personalAgentSessions.organizationId, p.organizationId),
 		eq(personalAgentSessions.clientId, p.clientId),
@@ -40,10 +37,6 @@ export async function consumePersonalAgentClientRate(
 	db: DbQueryClient,
 	p: { organizationId: string; clientId: string; now: number; limit: number },
 ) {
-	const personalAgentClientRates = coreTable(
-		db,
-		schemaPersonalAgentClientRates,
-	);
 	const windowStart = Math.floor(p.now / 60_000) * 60_000;
 	const [row] = await db
 		.insert(personalAgentClientRates)
@@ -72,7 +65,6 @@ export async function continuePersonalAgentSession(
 	db: DbQueryClient,
 	p: PersonalAgentSessionParams,
 ) {
-	const personalAgentSessions = coreTable(db, schemaPersonalAgentSessions);
 	const [created, rows] = await db.batch([
 		db
 			.insert(personalAgentSessions)
@@ -87,7 +79,7 @@ export async function continuePersonalAgentSession(
 			})
 			.onConflictDoNothing()
 			.returning({ sessionId: personalAgentSessions.sessionId }),
-		db.select().from(personalAgentSessions).where(sessionWhere(db, p)).limit(1),
+		db.select().from(personalAgentSessions).where(sessionWhere(p)).limit(1),
 	]);
 	const row = rows[0];
 	if (!row || row.endedAt !== null) return "session_ended" as const;
@@ -107,7 +99,7 @@ export async function claimPersonalAgentOAuthProof(
 	},
 ): Promise<boolean> {
 	if (input.expiresAt <= input.now) return false;
-	const claims = coreTable(db, schemaPersonalAgentOAuthClaims);
+	const claims = personalAgentOAuthClaims;
 	const prune = db
 		.delete(claims)
 		.where(
@@ -127,7 +119,7 @@ export async function claimPersonalAgentOAuthProof(
 		.returning({ digest: claims.digest });
 	const refresh = input.refreshGrant;
 	if (refresh) {
-		const grants = coreTable(db, schemaPersonalAgentRefreshGrants);
+		const grants = personalAgentRefreshGrants;
 		// Require both writes before returning tokens. Existing code claims still
 		// prevent redemption after an upgrade from access-only exchanges.
 		const [, inserted, created] = await db.batch([
@@ -161,7 +153,7 @@ interface PersonalAgentRefreshPosition {
 }
 
 function activeRefreshGrant(
-	grants: typeof schemaPersonalAgentRefreshGrants,
+	grants: typeof personalAgentRefreshGrants,
 	input: PersonalAgentRefreshPosition,
 ) {
 	return and(
@@ -178,7 +170,7 @@ export async function rotatePersonalAgentRefreshGrant(
 	db: DbQueryClient,
 	input: PersonalAgentRefreshPosition,
 ) {
-	const grants = coreTable(db, schemaPersonalAgentRefreshGrants);
+	const grants = personalAgentRefreshGrants;
 	const [row] = await db
 		.update(grants)
 		.set({
@@ -195,7 +187,7 @@ export async function revokePersonalAgentRefreshGrant(
 	db: DbQueryClient,
 	input: PersonalAgentRefreshPosition,
 ) {
-	const grants = coreTable(db, schemaPersonalAgentRefreshGrants);
+	const grants = personalAgentRefreshGrants;
 	await db
 		.update(grants)
 		.set({ revokedAt: input.now })
@@ -204,10 +196,10 @@ export async function revokePersonalAgentRefreshGrant(
 
 export async function createPersonalAgentDeviceGrant(
 	db: DbQueryClient,
-	input: typeof schemaPersonalAgentDeviceGrants.$inferInsert,
+	input: typeof personalAgentDeviceGrants.$inferInsert,
 	now: number,
 ) {
-	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const grants = personalAgentDeviceGrants;
 	const [, inserted] = await db.batch([
 		db
 			.delete(grants)
@@ -230,7 +222,7 @@ export async function findPersonalAgentDeviceConsent(
 	userDigest: string,
 	now: number,
 ) {
-	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const grants = personalAgentDeviceGrants;
 	const [row] = await db
 		.select({ consent: grants.consent })
 		.from(grants)
@@ -253,7 +245,7 @@ interface DeviceGrantKey {
 }
 
 function deviceGrantWhere(
-	grants: typeof schemaPersonalAgentDeviceGrants,
+	grants: typeof personalAgentDeviceGrants,
 	input: DeviceGrantKey,
 ) {
 	return and(
@@ -267,7 +259,7 @@ export async function getPersonalAgentDeviceGrant(
 	db: DbQueryClient,
 	input: DeviceGrantKey,
 ) {
-	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const grants = personalAgentDeviceGrants;
 	const [row] = await db
 		.select()
 		.from(grants)
@@ -280,7 +272,7 @@ export async function decidePersonalAgentDeviceGrant(
 	db: DbQueryClient,
 	input: DeviceGrantKey & { now: number; subject: string | null },
 ) {
-	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const grants = personalAgentDeviceGrants;
 	const [row] = await db
 		.update(grants)
 		.set({ decidedAt: input.now, subject: input.subject })
@@ -304,7 +296,7 @@ export async function recordPersonalAgentDevicePoll(
 		previousNextPollAt: number;
 	},
 ) {
-	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const grants = personalAgentDeviceGrants;
 	const [row] = await db
 		.update(grants)
 		.set({

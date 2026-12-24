@@ -2,13 +2,14 @@ import {
 	CONNECTION_ACCOUNT_RESOURCE,
 	CONNECTION_ACCOUNT_USED,
 } from "@tedix/api-contract/utils/connection-account-audit";
-import { and, eq, isNotNull, isNull, max } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, jsonRead } from "../core-store/dialect";
+import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
+import {
+	connectionInstances,
+	organizationMembers,
+	users,
+} from "../schema-pg/core";
+import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { connectionInstances as d1ConnectionInstances } from "../schema/connection-instances";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
-import { users as d1Users } from "../schema/users";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadTable } from "./audit-delivery/tables";
 
@@ -47,20 +48,16 @@ export async function listOrganizationAccountAccessFacts(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const members = coreTable(db, d1OrganizationMembers);
-	const users = coreTable(db, d1Users);
-	const accounts = coreTable(db, d1ConnectionInstances);
+	const members = organizationMembers;
+	const accounts = connectionInstances;
 	const [owners, instances] = await db.batch([
 		db
 			.select({
 				userId: users.id,
 				subject: members.descopeUserId,
-				consumerGrants: jsonRead(
-					db,
-					users.metadata,
-					["connectionConsumerGrants"],
-					"json",
-				).as("consumer_grants"),
+				consumerGrants: sql`${users.metadata} -> 'connectionConsumerGrants'`.as(
+					"consumer_grants",
+				),
 			})
 			.from(members)
 			.innerJoin(users, eq(users.id, members.userId))
@@ -96,8 +93,8 @@ export async function listMemberAccountSlots(
 	accountIds: string[],
 ) {
 	if (!accountIds.length) return [];
-	const members = coreTable(db, d1OrganizationMembers);
-	const accounts = coreTable(db, d1ConnectionInstances);
+	const members = organizationMembers;
+	const accounts = connectionInstances;
 	return db
 		.select({
 			id: accounts.id,
@@ -115,7 +112,7 @@ export async function listMemberAccountSlots(
 				eq(members.status, "active"),
 				isNull(accounts.organizationId),
 				isNotNull(accounts.tokenSub),
-				anyIds(db, accounts.id, accountIds),
+				sql`${accounts.id} = ANY(${pgTextArray(accountIds)}::text[])`,
 			),
 		);
 }

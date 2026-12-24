@@ -1,3 +1,4 @@
+import type { ApiKeyScope, ApiKeyMetadata } from "../schema/api-keys";
 import { WORK_HEALTH_STATUS_VALUES } from "../schema/work-case-status";
 import type {
 	BillingProviderCostQuality,
@@ -351,20 +352,26 @@ export const apiKeys = pgTable(
 		organizationId: text("organization_id").notNull(),
 		name: text("name").notNull(),
 		description: text("description"),
-		purpose: text("purpose").notNull().default("general"),
+		purpose: text("purpose", { enum: ["general", "external_agent_bootstrap"] })
+			.notNull()
+			.default("general"),
 		keyHash: text("key_hash").notNull().unique(),
 		keyPreview: text("key_preview").notNull(),
-		scopes: jsonb("scopes"),
-		environment: text("environment").default("test"),
+		scopes: jsonb("scopes").$type<ApiKeyScope[]>(),
+		environment: text("environment", { enum: ["test", "live"] }).default(
+			"test",
+		),
 		lastUsedAt: text("last_used_at"),
 		requestsThisMonth: bigint("requests_this_month", {
 			mode: "number",
 		}).default(0),
 		totalRequests: bigint("total_requests", { mode: "number" }).default(0),
-		ipAllowlist: jsonb("ip_allowlist"),
+		ipAllowlist: jsonb("ip_allowlist").$type<string[]>(),
 		expiresAt: text("expires_at"),
 		rateLimit: bigint("rate_limit", { mode: "number" }),
-		status: text("status").default("active"),
+		status: text("status", { enum: ["active", "revoked", "expired"] }).default(
+			"active",
+		),
 		rotatedAt: text("rotated_at"),
 		rotationScheduleDays: bigint("rotation_schedule_days", { mode: "number" }),
 		previousKeyHash: text("previous_key_hash"),
@@ -372,7 +379,7 @@ export const apiKeys = pgTable(
 		revokedAt: text("revoked_at"),
 		revokedBy: text("revoked_by"),
 		revokeReason: text("revoke_reason"),
-		metadata: jsonb("metadata"),
+		metadata: jsonb("metadata").$type<ApiKeyMetadata>(),
 		createdBy: text("created_by"),
 		createdAt: text("created_at").default(
 			sql.raw(
@@ -3505,7 +3512,7 @@ export const connectionInstances = pgTable(
 		ownerTeam: text("owner_team"),
 		justification: text("justification"),
 		dataSensitivity: text("data_sensitivity"),
-		tokenIds: jsonb("token_ids").notNull(),
+		tokenIds: jsonb("token_ids").$type<string[]>().notNull(),
 		tokenSub: text("token_sub"),
 		allowedResources: jsonb("allowed_resources"),
 		createdAt: text("created_at").notNull(),

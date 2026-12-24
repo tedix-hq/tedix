@@ -11,19 +11,12 @@
  * and `-unified` semantics must not be duplicated. CMS sites are listed per site
  * by `sites.list`; an organization can have several, so the directory has no
  * single CMS entry.
- *
- * D1 safety: organization-id fan-out is chunked below the bound-parameter cap,
- * and every select uses distinct output column names so a later batch
- * composition cannot collapse duplicate keys.
  */
 
-import { inArray } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { organizations } from "../schema/organizations";
-import { chunkForBoundParams } from "../utils/batch";
-
-/** Maximum organization ids per D1 statement (bound-parameter cap is 100). */
-const ORG_ID_CHUNK = 50;
+import { organizations } from "../schema-pg/core";
+import { pgTextArray } from "../core-store/dialect";
 
 export interface OrganizationSurfaceSignals {
 	/** `organizations.features.os === true` — org-level OS provisioning. */
@@ -41,18 +34,17 @@ export async function getOrganizationSurfaceSignals(
 ): Promise<Map<string, OrganizationSurfaceSignals>> {
 	const result = new Map<string, OrganizationSurfaceSignals>();
 	const unique = Array.from(new Set(organizationIds));
-	for (const ids of chunkForBoundParams(unique, ORG_ID_CHUNK)) {
-		const orgRows = await db
-			.select({
-				organizationId: organizations.id,
-				features: organizations.features,
-			})
-			.from(organizations)
-			.where(inArray(organizations.id, ids));
-		for (const row of orgRows) {
-			if (row.features?.os === true) {
-				result.set(row.organizationId, { os: true });
-			}
+	if (!unique.length) return result;
+	const orgRows = await db
+		.select({
+			organizationId: organizations.id,
+			features: organizations.features,
+		})
+		.from(organizations)
+		.where(sql`${organizations.id} = ANY(${pgTextArray(unique)}::text[])`);
+	for (const row of orgRows) {
+		if (row.features?.os === true) {
+			result.set(row.organizationId, { os: true });
 		}
 	}
 	return result;
