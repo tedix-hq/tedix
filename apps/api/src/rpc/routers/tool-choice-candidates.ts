@@ -327,7 +327,6 @@ export async function normalizeToolCandidates({
 							executors: [tool.executor],
 							occurredAt: until,
 							costBasisHint: "metered_rate",
-							allowBaseTierFallback: true,
 						});
 						const priced = pricing && (await pricing);
 						if (priced && priced.costUsd !== null) unitCost = priced.costUsd;

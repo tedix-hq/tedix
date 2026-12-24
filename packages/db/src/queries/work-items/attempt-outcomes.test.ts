@@ -25,6 +25,7 @@ import {
 	summarizeRoutingOutcomes,
 	sumRoutingSpendSince,
 } from "./routing-outcome-summaries";
+import { summarizeRoutingWindowOutcomes } from "./routing-outcome-windows";
 import { buildRunnerUsageQueries, readRunnerUsage } from "./runner-usage";
 import { summarizeTaskLabels } from "./task-label-report";
 import { summarizeWorkCostVariance } from "./work-cost-variance";
@@ -1319,6 +1320,69 @@ describe("attempt outcome records", () => {
 			{ attemptId: second.attempt.id, reworkedAt: null },
 		]);
 	});
+});
+
+it("keeps T3 turn evidence but excludes unverifiable tier charges from Work and routing", async () => {
+	const { db, engine, insertOutcomes } = await postgresFixture();
+	await engine.exec(`INSERT INTO provider_model_rate_versions
+		(id,provider,model_id,deployment_scope,input_token_min,effective_from,
+		input_microusd_per_million,output_microusd_per_million,cache_read_microusd_per_million,
+		cache_write_microusd_per_million,currency,evidence_uri,evidence_digest,verified_at,
+		published_at,published_by,change_reason)
+		SELECT id,'example','model','test',minimum,'${NOW}',1,1,1,1,'USD','test','test',
+		'${NOW}','${NOW}','test','test' FROM (VALUES ('base',0),('high',1000)) rates(id,minimum)`);
+	await insertOutcomes(
+		[
+			{ rateVersionIds: ["base"] },
+			{ rateVersionIds: ["high"] },
+			{ rateVersionIds: ["base", "high"] },
+			{ rateVersionIds: ["missing"] },
+			{ rateVersionIds: [] },
+			{ rateVersionIds: ["high"], pricingVersion: 2 },
+		].map(({ rateVersionIds, pricingVersion }, i) => ({
+			id: `turn-${i}`,
+			workItemId: "turns",
+			attemptNumber: i + 1,
+			tool: "t3",
+			model: "model",
+			executorType: "external_agent" as const,
+			tokensIn: 2000,
+			costMicros: 2000000,
+			estimatedCostUsd: 2,
+			metadata: {
+				costBasis: "metered_rate",
+				actualCostMicros: 2000000,
+				pricingVersion: pricingVersion ?? null,
+				rateVersionIds,
+			},
+		})),
+	);
+	expect(await routing(db)).toMatchObject([
+		{ attempts: 6, pricedAttempts: 2, costMicros: 4000000, tokensIn: 12000 },
+	]);
+	expect(
+		(await summarizeWorkAttemptOutcomes(db, { orgId: "org" })).rows,
+	).toMatchObject([
+		{ succeeded: 6, pricedAttempts: 2, costPerSuccessMicros: null },
+	]);
+	expect(
+		await summarizeRoutingWindowOutcomes(db, {
+			orgId: "org",
+			now: Date.parse(LATER),
+		}),
+	).toMatchObject([
+		{ days7: { costMicros: null }, days30: { costMicros: null } },
+	]);
+	expect(
+		(
+			await sumWorkItemRunCosts(db, { orgId: "org", workItemIds: ["turns"] })
+		).get("turns"),
+	).toEqual({ runs: 6, usd: 4, unreported: 4 });
+	expect(
+		(await db.select().from(workAttemptOutcomes)).map(
+			(row) => row.estimatedCostUsd,
+		),
+	).toEqual([2, 2, 2, 2, 2, 2]);
 });
 
 it("reads only metered tenant spend after the balance and splits out the new budget window", async () => {

@@ -42,6 +42,10 @@ export type RoutingOutcomeScope = {
 	features?: TaskFeatures;
 };
 
+// Old snapshots contain tier charges that cannot be checked after aggregation.
+// Request a fresh summary while still letting queued legacy refreshes finish.
+const COST_VERSION = 2;
+
 function scopeKeyOf(scope: RoutingOutcomeScope) {
 	return JSON.stringify([
 		scope.workKind ?? null,
@@ -54,6 +58,7 @@ function scopeKeyOf(scope: RoutingOutcomeScope) {
 					scope.features.size ?? null,
 				]
 			: null,
+		COST_VERSION,
 	]);
 }
 
@@ -68,6 +73,7 @@ const ScopeKeySchema = z.tuple([
 			z.enum(TASK_SIZES).nullable(),
 		])
 		.nullable(),
+	z.literal(COST_VERSION).optional(),
 ]);
 
 function scopeOf(orgId: string, scopeKey: string): RoutingOutcomeScope | null {

@@ -1,8 +1,58 @@
-import { sql } from "drizzle-orm";
-import { workAttemptOutcomes as outcomes } from "../../schema-pg/core";
+import { sql, type SQL } from "drizzle-orm";
+import {
+	providerModelRateVersions,
+	workAttemptOutcomes as outcomes,
+} from "../../schema-pg/core";
+
+const recovered = sql`${outcomes.metadata} -> 'recoveredRunnerMetrics'`;
+const metrics = sql`coalesce(${recovered}, ${outcomes.metadata})`;
+const costBasis = sql`${metrics} ->> 'costBasis'`;
+
+/**
+ * T3 turns can span requests. Before pricing v2 checked request boundaries,
+ * only base rates were safe across splits. Check the original rate versions,
+ * never today's rates. Settlement could copy one estimate into both committed
+ * and actual micros, so filter the entire price without changing the record.
+ */
+export function checkedOutcomeCost(amount: SQL) {
+	const versions = sql`${metrics} -> 'rateVersionIds'`;
+	return sql`CASE
+		WHEN ${costBasis} = 'unknown' THEN NULL
+		WHEN (${outcomes.tool} = 't3' OR ${metrics} ->> 'harness' = 't3')
+			AND (${costBasis}) IS DISTINCT FROM 'subscription_share'
+			AND (${metrics} -> 'pricingVersion') IS DISTINCT FROM '2'::jsonb
+			AND (${outcomes.estimatedCostUsd} IS NOT NULL OR ${outcomes.tokensIn} > 0
+				OR ${metrics} ->> 'actualCostMicros' IS NOT NULL OR ${metrics} ->> 'usage' IS NOT NULL)
+		THEN CASE WHEN jsonb_typeof(${versions}) = 'array' THEN
+			CASE WHEN (SELECT bool_and(coalesce(rate.input_token_min = 0, false))
+				FROM jsonb_array_elements_text(${versions}) AS receipt(version_id)
+				LEFT JOIN ${providerModelRateVersions} AS rate ON rate.id = receipt.version_id)
+			THEN ${amount} END END
+		ELSE ${amount} END`;
+}
+
+// An expiry sweep commits the budget before recordExpiredAttemptCost adds
+// its estimate. That earlier spend is independent of the later rate choice.
+function withExpirySpend(cost: SQL) {
+	return sql`CASE WHEN ${outcomes.outcome} = 'expired'
+		AND ${outcomes.metadata} -> 'costTypeSegments' IS NOT NULL
+		AND ${outcomes.costMicros} IS NOT NULL AND ${recovered} IS NULL
+		AND ${costBasis} = 'metered_rate'
+		THEN ${outcomes.costMicros} ELSE ${cost} END`;
+}
+
+export function reportedOutcomeCostMicros() {
+	return withExpirySpend(
+		checkedOutcomeCost(sql`COALESCE(
+		CASE WHEN ${recovered} IS NULL THEN ${outcomes.costMicros} END,
+		${outcomes.estimatedCostUsd} * 1000000)`),
+	);
+}
+
 export function observedCostMicros() {
-	const costBasis = sql`${outcomes.metadata} #>> '{costBasis}'`;
-	const actual = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{actualCostMicros}') = 'number' THEN (${outcomes.metadata} #>> '{actualCostMicros}')::numeric END`;
-	return sql`CASE WHEN ${costBasis} IN ('metered_rate', 'subscription_share')
-		THEN COALESCE(${actual}, ${outcomes.costMicros}, ROUND(${outcomes.estimatedCostUsd} * 1000000)) END`;
+	const actual = sql`CASE WHEN jsonb_typeof(${metrics} #> '{actualCostMicros}') = 'number' THEN (${metrics} #>> '{actualCostMicros}')::numeric END`;
+	return withExpirySpend(
+		checkedOutcomeCost(sql`CASE WHEN ${costBasis} IN ('metered_rate', 'subscription_share')
+		THEN COALESCE(${actual}, CASE WHEN ${recovered} IS NULL THEN ${outcomes.costMicros} END, ROUND(${outcomes.estimatedCostUsd} * 1000000)) END`),
+	);
 }

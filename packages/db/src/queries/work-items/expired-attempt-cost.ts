@@ -49,6 +49,7 @@ export async function recordExpiredAttemptCost(
 		orgId: string;
 		costBasis: string;
 		costReason?: JsonValue;
+		pricingVersion?: number;
 		estimatedCostUsd: number | null;
 		rateVersionIds: string[];
 		costTypeSegments: JsonValue;
@@ -59,6 +60,7 @@ export async function recordExpiredAttemptCost(
 		{
 			costBasis: params.costBasis,
 			costReason: params.costReason ?? null,
+			pricingVersion: params.pricingVersion ?? null,
 			rateVersionIds: params.rateVersionIds,
 			costTypeSegments: params.costTypeSegments,
 		},

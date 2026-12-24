@@ -3,6 +3,7 @@ import { workAttemptOutcomes } from "../../schema-pg/core";
 
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { checkedOutcomeCost } from "./observed-cost";
 
 /**
  * What the finished runs of each Work Item cost together, for the Work list.
@@ -22,9 +23,9 @@ export async function sumWorkItemRunCosts(
 	if (!ids.length) return totals;
 	const outcomes = workAttemptOutcomes;
 	const estimate = outcomes.estimatedCostUsd;
-	const reported = sql`CASE WHEN ${estimate} < 0 THEN NULL
-		WHEN ${estimate} = 0 AND ${outcomes.metadata} #>> '{costBasis}' = 'unknown' THEN NULL
-		ELSE ${estimate} END`;
+	const reported = checkedOutcomeCost(
+		sql`CASE WHEN ${estimate} >= 0 THEN ${estimate} END`,
+	);
 	const rows = await db
 		.select({
 			workItemId: outcomes.workItemId,
