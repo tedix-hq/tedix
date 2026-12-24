@@ -1,9 +1,6 @@
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { apps, appTools, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { apps } from "../schema/apps";
-import { appTools } from "../schema/tools";
 import { propagateTools } from "./catalog/fork-propagation";
 import { getToolsByAppId, upsertTool } from "./tools/app-tools";
 
@@ -13,9 +10,9 @@ async function setup() {
 	const { db, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values(["example-org"].map((id) => ({ id, name: id, slug: id })));
-	await db.insert(coreTable(db, apps)).values({
+	await db.insert(apps).values({
 		id: APP_ID,
 		organizationId: "example-org",
 		name: "Source",
@@ -35,7 +32,7 @@ const base = {
 it("creates each new tool once when propagation repeats a target app ID", async () => {
 	const db = await setup();
 	const targetAppId = "5eed0021-0000-4000-8000-000000000021";
-	await db.insert(coreTable(db, apps)).values({
+	await db.insert(apps).values({
 		id: targetAppId,
 		organizationId: "example-org",
 		name: "Fork",
@@ -63,7 +60,7 @@ it("creates each new tool once when propagation repeats a target app ID", async 
 describe("a new tool row states its class", () => {
 	it("refuses copying a write without a tier into a fork", async () => {
 		const db = await setup();
-		await db.insert(coreTable(db, appTools)).values({
+		await db.insert(appTools).values({
 			...base,
 			id: "source-tool",
 			toolId: "tidy_notes",
@@ -76,7 +73,7 @@ describe("a new tool row states its class", () => {
 				dryRun: false,
 			}),
 		).rejects.toThrow("has no risk tier");
-		expect(await db.select().from(coreTable(db, appTools))).toHaveLength(1);
+		expect(await db.select().from(appTools)).toHaveLength(1);
 	});
 
 	it("refuses a new tool with no write class", async () => {
@@ -146,7 +143,7 @@ describe("a new tool row states its class", () => {
 			}),
 		).rejects.toThrow("has no risk tier");
 		await db
-			.insert(coreTable(db, appTools))
+			.insert(appTools)
 			.values({ ...base, id: "legacy", toolId: "legacy_tool" } as never);
 		await expect(
 			upsertTool(db, { ...base, toolId: "legacy_tool", title: "Renamed" }),

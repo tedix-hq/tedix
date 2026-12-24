@@ -1,16 +1,14 @@
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { expect, it, onTestFinished } from "vite-plus/test";
+import { apps, appTools, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { apps } from "../schema/apps";
-import { appTools, type NewAppTool } from "../schema/tools";
+import type { NewAppTool } from "../schema/tools";
 import { listComposerToolsForOrganization } from "./tools/discovery";
 
 it("offers only enabled, explicit composer tools from this tenant", async () => {
 	const { db, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values(["org-one", "org-two"].map((id) => ({ id, name: id, slug: id })));
 	for (const [id, organizationId, visibility] of [
 		["sample", "org-one", "public"],
@@ -18,7 +16,7 @@ it("offers only enabled, explicit composer tools from this tenant", async () => 
 		["disabled", "org-one", "disabled"],
 	] as const) {
 		await db
-			.insert(coreTable(db, apps))
+			.insert(apps)
 			.values({ id, organizationId, visibility, name: id, slug: id });
 	}
 	const rows: Array<
@@ -45,7 +43,7 @@ it("offers only enabled, explicit composer tools from this tenant", async () => 
 		{ id: "disabled", appId: "disabled", config: { composer: true } },
 	];
 	for (const row of rows) {
-		await db.insert(coreTable(db, appTools)).values([
+		await db.insert(appTools).values([
 			{
 				toolId: row.id === "write" ? "send_message" : row.id,
 				title: "Send",

@@ -1,9 +1,6 @@
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { apps, appTools, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { appTools } from "../schema/tools";
-import { apps } from "../schema/apps";
 import { findWorkspaceConnectionTool } from "./tools/discovery";
 
 const APP_ID = "5eed0020-0000-4000-8000-000000000020";
@@ -14,7 +11,7 @@ describe("findWorkspaceConnectionTool", () => {
 		const { db, close } = await createMigratedPostgres();
 		onTestFinished(close);
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values(["org-1", "org-2"].map((id) => ({ id, name: id, slug: id })));
 		const metadata = {
 			mcpConfig: {
@@ -23,7 +20,7 @@ describe("findWorkspaceConnectionTool", () => {
 				connectionScope: "tenant" as const,
 			},
 		};
-		await db.insert(coreTable(db, apps)).values([
+		await db.insert(apps).values([
 			{
 				id: APP_ID,
 				organizationId: "org-1",
@@ -39,7 +36,7 @@ describe("findWorkspaceConnectionTool", () => {
 				metadata,
 			},
 		]);
-		await db.insert(coreTable(db, appTools)).values([
+		await db.insert(appTools).values([
 			{
 				id: "tool-1",
 				appId: APP_ID,
@@ -76,14 +73,14 @@ describe("findWorkspaceConnectionTool", () => {
 			expect(
 				await findWorkspaceConnectionTool(db, { ...input, ...change }),
 			).toBeUndefined();
-		await db.insert(coreTable(db, apps)).values({
+		await db.insert(apps).values({
 			id: "duplicate-app",
 			organizationId: "org-1",
 			name: "Duplicate reader",
 			slug: "duplicate-reader",
 			metadata,
 		});
-		await db.insert(coreTable(db, appTools)).values({
+		await db.insert(appTools).values({
 			id: "duplicate-tool",
 			title: "List events",
 			appId: "duplicate-app",

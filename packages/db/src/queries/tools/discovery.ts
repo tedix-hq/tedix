@@ -4,15 +4,8 @@ import type {
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	booleanValue,
-	jsonRead,
-	jsonType,
-} from "../../core-store/dialect";
-import { apps as schemaApps } from "../../schema/apps";
-import { appTools as schemaAppTools } from "../../schema/tools";
+import { pgTextArray } from "../../core-store/dialect";
+import { apps, appTools } from "../../schema-pg/core";
 
 /** Resolve an exact tool name within the resource's tenant and connection route.
  * Two matches are enough to refuse an ambiguous name without loading an inventory.
@@ -27,8 +20,6 @@ export async function findWorkspaceConnectionTool(
 		connectionScope: "user" | "tenant";
 	},
 ) {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	const rows = await db
 		.select({ appId: appTools.appId, toolId: appTools.toolId })
 		.from(appTools)
@@ -37,9 +28,9 @@ export async function findWorkspaceConnectionTool(
 			and(
 				eq(apps.organizationId, input.organizationId),
 				eq(appTools.toolId, input.toolName),
-				sql`${jsonRead(db, apps.metadata, ["mcpConfig", "connectionProviderId"])} = ${input.providerId}`,
-				sql`${jsonRead(db, apps.metadata, ["mcpConfig", "connectionInstanceId"])} = ${input.connectionInstanceId}`,
-				sql`${jsonRead(db, apps.metadata, ["mcpConfig", "connectionScope"])} = ${input.connectionScope}`,
+				sql`${apps.metadata} #>> '{mcpConfig,connectionProviderId}' = ${input.providerId}`,
+				sql`${apps.metadata} #>> '{mcpConfig,connectionInstanceId}' = ${input.connectionInstanceId}`,
+				sql`${apps.metadata} #>> '{mcpConfig,connectionScope}' = ${input.connectionScope}`,
 			),
 		)
 		.limit(2);
@@ -51,8 +42,6 @@ export async function listComposerToolsForOrganization(
 	db: DbClient,
 	organizationId: string,
 ) {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select({
 			appSlug: apps.slug,
@@ -68,8 +57,7 @@ export async function listComposerToolsForOrganization(
 				ne(apps.visibility, "disabled"),
 				eq(appTools.enabled, true),
 				ne(appTools.visibility, "private"),
-				sql`${jsonType(db, appTools.config, ["composer"])} = 'boolean'`,
-				sql`${jsonRead(db, appTools.config, ["composer"], "boolean")} = ${booleanValue(db, true)}`,
+				sql`${appTools.config} -> 'composer' = 'true'::jsonb`,
 			),
 		)
 		.orderBy(asc(apps.slug), asc(appTools.toolId));
@@ -80,8 +68,6 @@ export async function listSetupToolsForOrganization(
 	db: DbClient,
 	organizationId: string,
 ) {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select({
 			id: appTools.id,
@@ -114,8 +100,6 @@ export async function listToolInvocationLabelsForOrganization(
 	db: DbClient,
 	organizationId: string,
 ): Promise<ToolInvocationLabelRow[]> {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select({
 			toolId: appTools.toolId,
@@ -153,7 +137,6 @@ export async function listConnectionToolPoliciesByAppIds(
 	db: DbClient,
 	appIds: string[],
 ): Promise<ConnectionToolPolicyRow[]> {
-	const appTools = coreTable(db, schemaAppTools);
 	const ids = [...new Set(appIds.filter(Boolean))];
 	if (!ids.length) return [];
 	return db
@@ -162,24 +145,27 @@ export async function listConnectionToolPoliciesByAppIds(
 			toolId: appTools.toolId,
 			title: appTools.title,
 			meta: appTools.meta,
-			authType: sql<
-				string | null
-			>`${jsonRead(db, appTools.config, ["auth", "type"])}`.as("auth_type"),
+			authType: sql<string | null>`${appTools.config} #>> '{auth,type}'`.as(
+				"auth_type",
+			),
 			connectionId: sql<
 				string | null
-			>`${jsonRead(db, appTools.config, ["auth", "connectionId"])}`.as(
-				"connection_id",
-			),
+			>`${appTools.config} #>> '{auth,connectionId}'`.as("connection_id"),
 			connectionScope: sql<string | null>`coalesce(
-				${jsonRead(db, appTools.config, ["auth", "credentialScope"])},
-				${jsonRead(db, appTools.config, ["auth", "scope"])}
+				${appTools.config} #>> '{auth,credentialScope}',
+				${appTools.config} #>> '{auth,scope}'
 			)`.as("connection_scope"),
 			connectionInstanceId: sql<
 				string | null
-			>`${jsonRead(db, appTools.config, ["auth", "connectionInstanceId"])}`.as(
+			>`${appTools.config} #>> '{auth,connectionInstanceId}'`.as(
 				"connection_instance_id",
 			),
 		})
 		.from(appTools)
-		.where(and(anyIds(db, appTools.appId, ids), eq(appTools.enabled, true)));
+		.where(
+			and(
+				sql`${appTools.appId} = ANY(${pgTextArray(ids)}::text[])`,
+				eq(appTools.enabled, true),
+			),
+		);
 }

@@ -1,9 +1,6 @@
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { apps, appTools, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { apps } from "../schema/apps";
-import { appTools } from "../schema/tools";
 import { listSetupToolsForOrganization } from "./tools/discovery";
 
 describe("setup tool inventory", () => {
@@ -11,18 +8,18 @@ describe("setup tool inventory", () => {
 		const { db, close } = await createMigratedPostgres();
 		onTestFinished(close);
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values(
 				["org-one", "other-org"].map((id) => ({ id, name: id, slug: id })),
 			);
 		for (let i = 0; i < 55; i++) {
-			await db.insert(coreTable(db, apps)).values({
+			await db.insert(apps).values({
 				id: `app-${i}`,
 				organizationId: i === 54 ? "other-org" : "org-one",
 				name: `App ${i}`,
 				slug: `app-${i}`,
 			});
-			await db.insert(coreTable(db, appTools)).values({
+			await db.insert(appTools).values({
 				id: `tool-${i}`,
 				appId: `app-${i}`,
 				toolId: "read_data",

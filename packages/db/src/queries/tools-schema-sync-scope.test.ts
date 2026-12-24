@@ -1,9 +1,6 @@
-import { apps } from "../schema/apps";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { apps, appTools, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { appTools } from "../schema/tools";
 import {
 	getToolById,
 	listToolTypesByAppAndIds,
@@ -36,9 +33,9 @@ async function setup(
 	const { db, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values(["org"].map((id) => ({ id, name: id, slug: id })));
-	await db.insert(coreTable(db, apps)).values(
+	await db.insert(apps).values(
 		[APP_ID, OTHER_APP_ID].map((id) => ({
 			id,
 			organizationId: "org",
@@ -47,7 +44,7 @@ async function setup(
 		})),
 	);
 	for (const row of rows) {
-		await db.insert(coreTable(db, appTools)).values({
+		await db.insert(appTools).values({
 			id: row.id,
 			appId: row.appId ?? APP_ID,
 			toolId: row.toolId,

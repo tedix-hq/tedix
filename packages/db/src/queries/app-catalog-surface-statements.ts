@@ -1,17 +1,21 @@
 /** Statement builders and catalog row grouping for app surface hydration. */
 
-import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
+import { pgTextArray } from "../core-store/dialect";
 import { and, asc, eq, getColumns, exists, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { appCatalog as schemaAppCatalog } from "../schema/catalog";
-import {
+import type {
 	appCatalogMcpPrompts as schemaAppCatalogMcpPrompts,
 	appCatalogMcpResources as schemaAppCatalogMcpResources,
 	appCatalogMcpResourceTemplates as schemaAppCatalogMcpResourceTemplates,
 } from "../schema/catalog-mcp";
-import { appToolCspDomains as schemaAppToolCspDomains } from "../schema/configuration";
-import { appTools as schemaAppTools } from "../schema/tools";
+import {
+	appCatalog,
+	appCatalogMcpPrompts,
+	appCatalogMcpResources,
+	appCatalogMcpResourceTemplates,
+	appToolCspDomains,
+	appTools,
+} from "../schema-pg/core";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 
 import type { ToolSelectionOptions } from "./app-catalog-surface";
@@ -54,13 +58,6 @@ export function buildCatalogMcpSurfaceStatements(
 	db: DbClient,
 	catalogAppIds: string[],
 ) {
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogMcpPrompts = coreTable(db, schemaAppCatalogMcpPrompts);
-	const appCatalogMcpResources = coreTable(db, schemaAppCatalogMcpResources);
-	const appCatalogMcpResourceTemplates = coreTable(
-		db,
-		schemaAppCatalogMcpResourceTemplates,
-	);
 	return [
 		db
 			.select({
@@ -73,13 +70,15 @@ export function buildCatalogMcpSurfaceStatements(
 				scanConnectionTemplate: appCatalog.scanConnectionTemplate,
 			})
 			.from(appCatalog)
-			.where(anyIds(db, appCatalog.id, catalogAppIds)),
+			.where(
+				sql`${appCatalog.id} = ANY(${pgTextArray(catalogAppIds)}::text[])`,
+			),
 		db
 			.select()
 			.from(appCatalogMcpResources)
 			.where(
 				and(
-					anyIds(db, appCatalogMcpResources.catalogAppId, catalogAppIds),
+					sql`${appCatalogMcpResources.catalogAppId} = ANY(${pgTextArray(catalogAppIds)}::text[])`,
 					isNull(appCatalogMcpResources.removedAt),
 				),
 			)
@@ -92,11 +91,7 @@ export function buildCatalogMcpSurfaceStatements(
 			.from(appCatalogMcpResourceTemplates)
 			.where(
 				and(
-					anyIds(
-						db,
-						appCatalogMcpResourceTemplates.catalogAppId,
-						catalogAppIds,
-					),
+					sql`${appCatalogMcpResourceTemplates.catalogAppId} = ANY(${pgTextArray(catalogAppIds)}::text[])`,
 					isNull(appCatalogMcpResourceTemplates.removedAt),
 				),
 			)
@@ -109,7 +104,7 @@ export function buildCatalogMcpSurfaceStatements(
 			.from(appCatalogMcpPrompts)
 			.where(
 				and(
-					anyIds(db, appCatalogMcpPrompts.catalogAppId, catalogAppIds),
+					sql`${appCatalogMcpPrompts.catalogAppId} = ANY(${pgTextArray(catalogAppIds)}::text[])`,
 					isNull(appCatalogMcpPrompts.removedAt),
 				),
 			)
@@ -120,11 +115,12 @@ export function buildCatalogMcpSurfaceStatements(
 	] as const;
 }
 
-export type CatalogMcpSurfaceRows = {
-	[K in keyof ReturnType<typeof buildCatalogMcpSurfaceStatements>]: Awaited<
-		ReturnType<typeof buildCatalogMcpSurfaceStatements>[K]
-	>;
-};
+export type CatalogMcpSurfaceRows = readonly [
+	Array<NonNullable<CatalogMcpSurface["catalogMcp"]>>,
+	CatalogMcpSurface["catalogResources"],
+	CatalogMcpSurface["catalogResourceTemplates"],
+	CatalogMcpSurface["catalogPrompts"],
+];
 
 /** Group the rows of {@link buildCatalogMcpSurfaceStatements} by catalog id. */
 export function groupCatalogMcpSurfaces(
@@ -158,26 +154,21 @@ function buildToolSelectionConditions(
 	db: DbClient,
 	options?: ToolSelectionOptions,
 ) {
-	const appTools = coreTable(db, schemaAppTools);
 	const conditions = [eq(appTools.enabled, true), toolDefinitionIsLive()];
 	const toolIds = options?.toolIds?.filter(Boolean) ?? [];
 	const endpointPrefixes = options?.endpointPrefixes?.filter(Boolean) ?? [];
 
 	if (toolIds.length > 0) {
-		conditions.push(anyIds(db, appTools.toolId, toolIds));
+		conditions.push(
+			sql`${appTools.toolId} = ANY(${pgTextArray(toolIds)}::text[])`,
+		);
 	}
 
 	if (endpointPrefixes.length > 0) {
-		const endpoint = jsonRead(db, appTools.config, ["endpoint"]);
-		const prefixes =
-			coreStore(db) === "postgres"
-				? sql`jsonb_array_elements_text(${JSON.stringify(endpointPrefixes)}::text::jsonb) AS prefix(value)`
-				: sql`json_each(${JSON.stringify(endpointPrefixes)}) AS prefix`;
+		const endpoint = sql`${appTools.config} ->> 'endpoint'`;
+		const prefixes = sql`jsonb_array_elements_text(${JSON.stringify(endpointPrefixes)}::text::jsonb) AS prefix(value)`;
 		const nestedPattern = sql`replace(replace(replace(prefix.value, '!', '!!'), '%', '!%'), '_', '!_') || '/%'`;
-		const nested =
-			coreStore(db) === "postgres"
-				? sql`translate(${endpoint}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${nestedPattern}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE '!'`
-				: sql`${endpoint} LIKE ${nestedPattern} ESCAPE '!'`;
+		const nested = sql`translate(${endpoint}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${nestedPattern}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE '!'`;
 		conditions.push(
 			exists(
 				db
@@ -197,7 +188,6 @@ export function buildAppSurfaceToolsStatement(
 	appIds: string[],
 	options: ToolSelectionOptions,
 ) {
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select(
 			options.projection === "contract"
@@ -207,14 +197,11 @@ export function buildAppSurfaceToolsStatement(
 							? {}
 							: {
 									inputSchemaChars:
-										sql<number>`${coreStore(db) === "postgres" ? sql`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))` : sql`length(${appTools.inputSchema})`}`
+										sql<number>`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))`
 											.mapWith(Number)
 											.as("input_schema_chars"),
 								}),
-						inputSchema: (coreStore(db) === "postgres"
-							? sql`'{"type":"object"}'::jsonb`
-							: sql`'{"type":"object"}'`
-						)
+						inputSchema: sql`'{"type":"object"}'::jsonb`
 							.mapWith(appTools.inputSchema)
 							.as("input_schema"),
 						outputSchema: sql<null>`null`.as("output_schema"),
@@ -227,7 +214,7 @@ export function buildAppSurfaceToolsStatement(
 		.from(appTools)
 		.where(
 			and(
-				anyIds(db, appTools.appId, appIds),
+				sql`${appTools.appId} = ANY(${pgTextArray(appIds)}::text[])`,
 				...buildToolSelectionConditions(db, options),
 			),
 		)
@@ -239,11 +226,9 @@ export function buildAppSurfaceToolsStatement(
 
 /** CSP rows of every tool of `appIds`; tool count never adds a statement. */
 export function buildAppSurfaceCspStatement(db: DbClient, appIds: string[]) {
-	const appToolCspDomains = coreTable(db, schemaAppToolCspDomains);
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select(getColumns(appToolCspDomains))
 		.from(appToolCspDomains)
 		.innerJoin(appTools, eq(appTools.id, appToolCspDomains.appToolId))
-		.where(anyIds(db, appTools.appId, appIds));
+		.where(sql`${appTools.appId} = ANY(${pgTextArray(appIds)}::text[])`);
 }

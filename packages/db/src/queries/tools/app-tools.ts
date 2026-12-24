@@ -3,11 +3,9 @@ import { EMPTY_TOOL_INPUT_SCHEMA } from "@tedix/api-contract/schemas/tools";
 import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared-class";
 import { and, asc, count, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
-import { apps as schemaApps } from "../../schema/apps";
+import { pgTextArray } from "../../core-store/dialect";
 import type { AppTool, NewAppTool } from "../../schema/tools";
-import { appTools as schemaAppTools } from "../../schema/tools";
+import { apps, appTools } from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
 import {
@@ -23,7 +21,6 @@ export async function getToolsByAppId(
 	db: DbClient,
 	appId: string,
 ): Promise<AppTool[]> {
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select()
 		.from(appTools)
@@ -37,11 +34,15 @@ export async function listToolTypesByAppAndIds(
 	toolIds: readonly string[],
 ) {
 	if (toolIds.length === 0) return [];
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select({ id: appTools.id, toolTypeId: appTools.toolTypeId })
 		.from(appTools)
-		.where(and(eq(appTools.appId, appId), anyIds(db, appTools.id, toolIds)));
+		.where(
+			and(
+				eq(appTools.appId, appId),
+				sql`${appTools.id} = ANY(${pgTextArray(toolIds)}::text[])`,
+			),
+		);
 }
 
 /**
@@ -53,7 +54,6 @@ export async function listPendingToolReviewsForApp(
 	appId: string,
 	options: { limit?: number } = {},
 ) {
-	const appTools = coreTable(db, schemaAppTools);
 	const query = db
 		.select({
 			rowId: appTools.id,
@@ -61,7 +61,7 @@ export async function listPendingToolReviewsForApp(
 			// A held change is reviewed by the hash of its new definition.
 			schemaSourceHash: sql<
 				string | null
-			>`coalesce(${jsonRead(db, appTools.reviewPending, ["schemaSourceHash"])}, ${appTools.schemaSourceHash})`,
+			>`coalesce(${appTools.reviewPending} ->> 'schemaSourceHash', ${appTools.schemaSourceHash})`,
 			diff: appTools.reviewDiff,
 			reviewBatchId: appTools.reviewBatchId,
 		})
@@ -102,8 +102,7 @@ export async function listToolsPage(
 	appId: string,
 	options: ListToolsPageOptions,
 ): Promise<ListToolsPageResult> {
-	const appTools = coreTable(db, schemaAppTools);
-	const search = toolSearchCondition(db, appTools, options.query);
+	const search = toolSearchCondition(options.query);
 	const filteredWhere = search
 		? and(eq(appTools.appId, appId), search)
 		: eq(appTools.appId, appId);
@@ -155,13 +154,12 @@ export async function listToolsForScopePreviewByAppIds(
 	db: DbClient,
 	appIds: string[],
 ): Promise<ToolScopePreviewResult[]> {
-	const appTools = coreTable(db, schemaAppTools);
 	const ids = [...new Set(appIds.filter(Boolean))];
 	if (!ids.length) return [];
 	return db
-		.select(scopePreviewColumns(appTools))
+		.select(scopePreviewColumns())
 		.from(appTools)
-		.where(anyIds(db, appTools.appId, ids))
+		.where(sql`${appTools.appId} = ANY(${pgTextArray(ids)}::text[])`)
 		.orderBy(asc(appTools.sortOrder), asc(appTools.createdAt));
 }
 
@@ -195,8 +193,6 @@ export async function getToolByIdForOrganization(
 	db: DbClient,
 	input: { organizationId: string; toolId: string },
 ): Promise<AppTool | undefined> {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	const [row] = await db
 		.select(prefixedColumns(appTools, "tool"))
 		.from(appTools)
@@ -216,8 +212,6 @@ export async function getToolByAppAndToolIdForOrganization(
 	db: DbClient,
 	input: { organizationId: string; appId: string; toolId: string },
 ): Promise<AppTool | undefined> {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	const [row] = await db
 		.select(prefixedColumns(appTools, "tool"))
 		.from(appTools)
@@ -271,7 +265,6 @@ export async function upsertTool(
 		inputSchema?: NewAppTool["inputSchema"] | null;
 	},
 ): Promise<AppTool> {
-	const appTools = coreTable(db, schemaAppTools);
 	// Enforce: no plaintext secrets in tool configs
 	validateNoPlaintextSecrets(tool.config);
 
@@ -339,7 +332,6 @@ export async function upsertTool(
  * @param toolId - Tool primary key ID to delete
  */
 export async function deleteTool(db: DbClient, toolId: string): Promise<void> {
-	const appTools = coreTable(db, schemaAppTools);
 	await db.delete(appTools).where(eq(appTools.id, toolId));
 }
 
@@ -355,7 +347,6 @@ export async function toggleToolEnabled(
 	toolId: string,
 	enabled: boolean,
 ): Promise<void> {
-	const appTools = coreTable(db, schemaAppTools);
 	const now = new Date().toISOString();
 
 	await db
@@ -378,7 +369,6 @@ export async function bulkUpdateToolSortOrders(
 	db: DbClient,
 	updates: Array<{ toolId: string; sortOrder: number }>,
 ): Promise<void> {
-	const appTools = coreTable(db, schemaAppTools);
 	if (updates.length === 0) return;
 
 	const now = new Date().toISOString();

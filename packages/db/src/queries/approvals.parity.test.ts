@@ -602,90 +602,100 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await expire("org")).toBe(1);
 		});
 
-		it("re-batches exact catalog snapshots and activates held JSON definitions only when hashes match", async () => {
-			const tools = coreTable(db, appTools);
-			await db
-				.insert(coreTable(db, apps))
-				.values({ id: "app", organizationId: "org", name: "App", slug: "app" });
-			const inputSchema = {
-				type: "object" as const,
-				properties: { query: { type: "string" } },
-			};
-			const held: ToolReviewPendingDefinition = {
-				toolTypeId: "mcp",
-				title: "Read",
-				description: "Changed",
-				inputSchema,
-				config: { transport: "mcp" },
-				schemaSourceHash: "new",
-				writeCapability: "read",
-				annotations: { readOnlyHint: true },
-				outputSchema: null,
-				icons: null,
-				executionTaskSupport: null,
-				meta: null,
-				schemaDialect: "json-schema-2020-12",
-				schemaSource: "mcp",
-				schemaSourceRef: null,
-				schemaSyncedAt: now,
-			};
-			await db.insert(tools).values({
-				...held,
-				id: "tool",
-				appId: "app",
-				toolId: "read_records",
-				description: "Old",
-				inputSchema: { type: "object", properties: {} },
-				config: {},
-				schemaSourceHash: "old",
-				writeCapability: null,
-				annotations: null,
-				reviewState: "pending",
-				reviewDiff: {
-					source: "upstream_mcp",
-					before: null,
-					after: {
-						description: "Changed",
-						inputSchema,
-						outputSchema: null,
-						schemaSourceHash: "new",
-					},
-				},
-				reviewPending: held,
-			});
-			const hold = (reviewPending: ToolReviewPendingDefinition) =>
-				db.update(tools).set({ reviewPending }).where(eq(tools.id, "tool"));
-			const resolve = (id: string) =>
-				resolveToolCatalogApprovalRequest(db, id, {
-					status: "approved",
-					resolvedBy: "person",
-				});
-			const reconcile = () =>
-				reconcileToolReviewApproval(db, {
+		it.skipIf(store === "d1")(
+			"re-batches exact catalog snapshots and activates held JSON definitions only when hashes match",
+			async () => {
+				const tools = coreTable(db, appTools);
+				await db.insert(coreTable(db, apps)).values({
+					id: "app",
 					organizationId: "org",
-					appId: "app",
-					appName: "App",
-					tediId: "tedi",
-					createdAt: old,
-					expiresAt: future,
+					name: "App",
+					slug: "app",
 				});
-			const [stale] = await reconcile();
-			expect(stale?.payload).toMatchObject({
-				expectedCount: 1,
-				changes: [{ rowId: "tool", schemaSourceHash: "new" }],
-			});
-			await hold({ ...held, schemaSourceHash: "changed" });
-			expect(await resolve(stale!.id)).toBeUndefined();
-			await hold(held);
-			const [current] = await reconcile();
-			expect(await getApprovalRequestById(db, stale!.id)).toMatchObject({
-				status: "cancelled",
-				payload: { supersededBy: current!.id },
-			});
-			expect(await resolve(current!.id)).toMatchObject({ status: "approved" });
-			expect(
-				await db.select().from(tools).where(eq(tools.id, "tool")),
-			).toMatchObject([{ ...held, reviewState: "live", reviewPending: null }]);
-		});
+				const inputSchema = {
+					type: "object" as const,
+					properties: { query: { type: "string" } },
+				};
+				const held: ToolReviewPendingDefinition = {
+					toolTypeId: "mcp",
+					title: "Read",
+					description: "Changed",
+					inputSchema,
+					config: { transport: "mcp" },
+					schemaSourceHash: "new",
+					writeCapability: "read",
+					annotations: { readOnlyHint: true },
+					outputSchema: null,
+					icons: null,
+					executionTaskSupport: null,
+					meta: null,
+					schemaDialect: "json-schema-2020-12",
+					schemaSource: "mcp",
+					schemaSourceRef: null,
+					schemaSyncedAt: now,
+				};
+				await db.insert(tools).values({
+					...held,
+					id: "tool",
+					appId: "app",
+					toolId: "read_records",
+					description: "Old",
+					inputSchema: { type: "object", properties: {} },
+					config: {},
+					schemaSourceHash: "old",
+					writeCapability: null,
+					annotations: null,
+					reviewState: "pending",
+					reviewDiff: {
+						source: "upstream_mcp",
+						before: null,
+						after: {
+							description: "Changed",
+							inputSchema,
+							outputSchema: null,
+							schemaSourceHash: "new",
+						},
+					},
+					reviewPending: held,
+				});
+				const hold = (reviewPending: ToolReviewPendingDefinition) =>
+					db.update(tools).set({ reviewPending }).where(eq(tools.id, "tool"));
+				const resolve = (id: string) =>
+					resolveToolCatalogApprovalRequest(db, id, {
+						status: "approved",
+						resolvedBy: "person",
+					});
+				const reconcile = () =>
+					reconcileToolReviewApproval(db, {
+						organizationId: "org",
+						appId: "app",
+						appName: "App",
+						tediId: "tedi",
+						createdAt: old,
+						expiresAt: future,
+					});
+				const [stale] = await reconcile();
+				expect(stale?.payload).toMatchObject({
+					expectedCount: 1,
+					changes: [{ rowId: "tool", schemaSourceHash: "new" }],
+				});
+				await hold({ ...held, schemaSourceHash: "changed" });
+				expect(await resolve(stale!.id)).toBeUndefined();
+				await hold(held);
+				const [current] = await reconcile();
+				expect(await getApprovalRequestById(db, stale!.id)).toMatchObject({
+					status: "cancelled",
+					payload: { supersededBy: current!.id },
+				});
+				expect(await resolve(current!.id)).toMatchObject({
+					status: "approved",
+				});
+				expect(
+					await db.select().from(tools).where(eq(tools.id, "tool")),
+				).toMatchObject([
+					{ ...held, reviewState: "live", reviewPending: null },
+				]);
+			},
+		);
 	});
 }

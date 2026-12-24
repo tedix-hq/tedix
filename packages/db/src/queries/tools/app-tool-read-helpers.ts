@@ -1,7 +1,5 @@
 import { and, sql } from "drizzle-orm";
-import { containsText } from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
-import type { appTools as schemaAppTools } from "../../schema/tools";
+import { appTools } from "../../schema-pg/core";
 
 function toolSearchTerms(query: string | undefined): string[] {
 	return [
@@ -18,20 +16,16 @@ function toolSearchTerms(query: string | undefined): string[] {
 	];
 }
 
-// Match every normalized term; containsText treats "%" as a literal character.
-export function toolSearchCondition(
-	db: DbQueryClient,
-	appTools: typeof schemaAppTools,
-	query: string | undefined,
-) {
+// Match every normalized term; strpos treats "%" as a literal character.
+export function toolSearchCondition(query: string | undefined) {
 	const terms = toolSearchTerms(query);
 	if (terms.length === 0) return undefined;
 
 	const searchable = sql`lower(replace(replace(${appTools.toolId} || ' ' || ${appTools.title} || ' ' || coalesce(${appTools.description}, ''), '_', ' '), '-', ' '))`;
-	return and(...terms.map((term) => containsText(db, searchable, term)));
+	return and(...terms.map((term) => sql`strpos(${searchable}, ${term}) > 0`));
 }
 
-export function scopePreviewColumns(appTools: typeof schemaAppTools) {
+export function scopePreviewColumns() {
 	return {
 		id: appTools.id,
 		appId: appTools.appId,

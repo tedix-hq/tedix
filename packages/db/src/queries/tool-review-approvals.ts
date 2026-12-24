@@ -1,11 +1,4 @@
-import { coreTable } from "../core-store/client";
-import {
-	coreStore,
-	jsonRead,
-	jsonWrite,
-	jsonParameter,
-	jsonType,
-} from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
 import {
@@ -13,24 +6,35 @@ import {
 	runtimePolicyResolutionGate,
 } from "@tedix/db/queries/approval-internals";
 import { recordDecisionResolutionEdges } from "./decision-graph-writers/card-resolution";
-import { type AnyColumn, and, desc, eq, gt, sql } from "drizzle-orm";
-import type { DbClient } from "../client";
-import { apps as d1Apps } from "../schema/apps";
-import { appTools as d1AppTools } from "../schema/tools";
-import { selectedStoredColumns } from "./work-items/factory-state";
 import {
-	type ApprovalStatus,
-	type TediApprovalRequest,
-	tediApprovalRequests as d1TediApprovalRequests,
-	approvalRequestStoredColumns,
-} from "../schema/approvals";
+	type AnyColumn,
+	and,
+	desc,
+	eq,
+	getColumns,
+	gt,
+	sql,
+} from "drizzle-orm";
+import type { DbClient } from "../client";
+import type { ApprovalStatus, TediApprovalRequest } from "../schema/approvals";
+import { apps, appTools, tediApprovalRequests } from "../schema-pg/core";
+
+const {
+	sequence: _sequence,
+	workItemId: _workItemId,
+	executionStatus: _executionStatus,
+	executionDismissedAt: _executionDismissedAt,
+	consumedAt: _consumedAt,
+	delegatedOwnerId: _delegatedOwnerId,
+	...storedColumns
+} = getColumns(tediApprovalRequests);
+
+const payloadAppId = sql`${tediApprovalRequests.payload} ->> 'appId'`;
 
 export async function supersedeToolReviewApprovals(
 	db: DbClient,
 	input: { organizationId: string; appId: string },
 ) {
-	const appTools = coreTable(db, d1AppTools);
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	return db
 		.update(tediApprovalRequests)
 		.set({
@@ -44,17 +48,11 @@ export async function supersedeToolReviewApprovals(
 				eq(tediApprovalRequests.orgId, input.organizationId),
 				eq(tediApprovalRequests.actionType, "mcp.tool_catalog_change"),
 				eq(tediApprovalRequests.status, "pending"),
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["appId"])} = ${input.appId}`,
+				sql`${payloadAppId} = ${input.appId}`,
 				sql`not exists (select 1 from ${appTools} where ${appTools.appId} = ${input.appId} and ${appTools.reviewState} = 'pending')`,
 			),
 		)
-		.returning(
-			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
-				approvalRequestStoredColumns,
-			),
-		);
+		.returning(storedColumns);
 }
 
 /** The open review card for an app's held upstream tool changes, if any. */
@@ -62,7 +60,6 @@ export async function getPendingToolReviewApprovalId(
 	db: DbClient,
 	input: { organizationId: string; appId: string },
 ): Promise<string | null> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const [row] = await db
 		.select({ id: tediApprovalRequests.id })
 		.from(tediApprovalRequests)
@@ -71,7 +68,7 @@ export async function getPendingToolReviewApprovalId(
 				eq(tediApprovalRequests.orgId, input.organizationId),
 				eq(tediApprovalRequests.actionType, "mcp.tool_catalog_change"),
 				eq(tediApprovalRequests.status, "pending"),
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["appId"])} = ${input.appId}`,
+				sql`${payloadAppId} = ${input.appId}`,
 			),
 		)
 		.orderBy(desc(tediApprovalRequests.createdAt))
@@ -79,7 +76,7 @@ export async function getPendingToolReviewApprovalId(
 	return row?.id ?? null;
 }
 
-/** Snapshot, re-batch and replace the app's queue in one D1 transaction. */
+/** Snapshot, re-batch and replace the app's queue in one batch. */
 export async function reconcileToolReviewApproval(
 	db: DbClient,
 	input: {
@@ -91,9 +88,6 @@ export async function reconcileToolReviewApproval(
 		expiresAt: string;
 	},
 ) {
-	const apps = coreTable(db, d1Apps);
-	const appTools = coreTable(db, d1AppTools);
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const id = crypto.randomUUID();
 	const batchId = crypto.randomUUID();
 	const ownedApp = sql`exists (select 1 from ${apps} where ${apps.id} = ${input.appId} and ${apps.organizationId} = ${input.organizationId})`;
@@ -117,17 +111,14 @@ export async function reconcileToolReviewApproval(
 				resolvedAt: input.createdAt,
 				resolution:
 					"Superseded: upstream tools changed. Review the latest card; no tools were approved.",
-				payload:
-					coreStore(db) === "postgres"
-						? sql`${tediApprovalRequests.payload} || jsonb_build_object('supersededBy', case when ${count} > 0 then ${id}::text else null end)`
-						: sql`json_set(${tediApprovalRequests.payload}, '$.supersededBy', case when ${count} > 0 then ${id} else null end)`,
+				payload: sql`${tediApprovalRequests.payload} || jsonb_build_object('supersededBy', case when ${count} > 0 then ${id}::text else null end)`,
 			})
 			.where(
 				and(
 					eq(tediApprovalRequests.orgId, input.organizationId),
 					eq(tediApprovalRequests.actionType, "mcp.tool_catalog_change"),
 					eq(tediApprovalRequests.status, "pending"),
-					sql`${jsonRead(db, tediApprovalRequests.payload, ["appId"])} = ${input.appId}`,
+					sql`${payloadAppId} = ${input.appId}`,
 					ownedApp,
 				),
 			),
@@ -146,14 +137,11 @@ export async function reconcileToolReviewApproval(
 							sql<string>`'Review ' || ${count} || ' upstream tool change' || case when ${count} = 1 then '' else 's' end || ' for ' || ${input.appName}`.as(
 								"description",
 							),
-						payload: (coreStore(db) === "postgres"
-							? sql<
-									Record<string, JsonValue>
-								>`jsonb_build_object('kind', 'mcp_tool_catalog_change', 'appId', ${input.appId}::text, 'reviewBatchId', ${batchId}::text, 'expectedCount', ${count}, 'changes', (select coalesce(jsonb_agg(jsonb_build_object('rowId', pending.id, 'toolId', pending.tool_id, 'schemaSourceHash', coalesce(pending.review_pending->>'schemaSourceHash', pending.schema_source_hash), 'diff', pending.review_diff)), '[]'::jsonb) from ${appTools} pending where ${pending}))`
-							: sql<
-									Record<string, JsonValue>
-								>`json_object('kind', 'mcp_tool_catalog_change', 'appId', ${input.appId}, 'reviewBatchId', ${batchId}, 'expectedCount', ${count}, 'changes', json((select json_group_array(json_object('rowId', pending.id, 'toolId', pending.tool_id, 'schemaSourceHash', coalesce(json_extract(pending.review_pending, '$.schemaSourceHash'), pending.schema_source_hash), 'diff', json(pending.review_diff))) from ${appTools} pending where ${pending})))`
-						).as("payload"),
+						payload: sql<
+							Record<string, JsonValue>
+						>`jsonb_build_object('kind', 'mcp_tool_catalog_change', 'appId', ${input.appId}::text, 'reviewBatchId', ${batchId}::text, 'expectedCount', ${count}, 'changes', (select coalesce(jsonb_agg(jsonb_build_object('rowId', pending.id, 'toolId', pending.tool_id, 'schemaSourceHash', coalesce(pending.review_pending->>'schemaSourceHash', pending.schema_source_hash), 'diff', pending.review_diff)), '[]'::jsonb) from ${appTools} pending where ${pending}))`.as(
+							"payload",
+						),
 						status: sql<ApprovalStatus>`'pending'`.as("status"),
 						createdAt: sql<string>`${input.createdAt}`.as("created_at"),
 						expiresAt: sql<string>`${input.expiresAt}`.as("expires_at"),
@@ -167,13 +155,7 @@ export async function reconcileToolReviewApproval(
 						),
 					),
 			)
-			.returning(
-				selectedStoredColumns(
-					db,
-					d1TediApprovalRequests,
-					approvalRequestStoredColumns,
-				),
-			),
+			.returning(storedColumns),
 	]);
 	if (created[0]) await recordApprovalCardCreation(db, created[0]);
 	return created;
@@ -183,14 +165,15 @@ export async function reconcileToolReviewApproval(
  * Copy a held upstream definition onto the row being approved. Rows without
  * one (new tools) already carry their reviewed definition and keep it.
  */
-function approvedPendingDefinition(db: DbClient) {
-	const appTools = coreTable(db, d1AppTools);
+function approvedPendingDefinition() {
 	const field = (
 		column: AnyColumn,
 		key: string,
 		kind: "text" | "json" = "text",
-	) =>
-		sql`case when ${appTools.reviewPending} is null then ${column} else ${jsonRead(db, appTools.reviewPending, [key], kind)} end`;
+	) => {
+		const path = sql.raw(`'${pgTextArray([key]).replaceAll("'", "''")}'`);
+		return sql`case when ${appTools.reviewPending} is null then ${column} else ${appTools.reviewPending} ${kind === "json" ? sql`#>` : sql`#>>`} ${path}::text[] end`;
+	};
 	return {
 		toolTypeId: field(appTools.toolTypeId, "toolTypeId"),
 		config: field(appTools.config, "config", "json"),
@@ -222,9 +205,6 @@ export async function resolveToolCatalogApprovalRequest(
 		status: "approved";
 	},
 ): Promise<TediApprovalRequest | undefined> {
-	const apps = coreTable(db, d1Apps);
-	const appTools = coreTable(db, d1AppTools);
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const resolvedAt = new Date().toISOString();
 	const policyGate = await runtimePolicyResolutionGate(
 		db,
@@ -233,6 +213,16 @@ export async function resolveToolCatalogApprovalRequest(
 		resolvedAt,
 	);
 	if (!policyGate.allowed) return policyGate.pending;
+	const payload = tediApprovalRequests.payload;
+	const payloadBatchId = sql`${payload} ->> 'reviewBatchId'`;
+	// Guarded so a non-numeric value never reaches the numeric cast.
+	const expectedCount = sql`CASE WHEN jsonb_typeof(${payload} -> 'expectedCount') = 'number' THEN (${payload} ->> 'expectedCount')::numeric END`;
+	const policyRevision = JSON.stringify(policyGate.policyRevision!);
+	if (policyRevision === undefined)
+		throw new Error("JSON values must be serializable");
+	const basePayload = params.payload
+		? sql`${JSON.stringify(params.payload)}::text::jsonb`
+		: payload;
 	const resolutionStatement = db
 		.update(tediApprovalRequests)
 		.set({
@@ -240,14 +230,7 @@ export async function resolveToolCatalogApprovalRequest(
 			resolvedBy: params.resolvedBy,
 			resolvedAt,
 			resolution: params.resolution ?? null,
-			payload: jsonWrite(
-				db,
-				params.payload
-					? jsonParameter(db, params.payload)
-					: tediApprovalRequests.payload,
-				["approvalPolicyRevision"],
-				policyGate.policyRevision!,
-			),
+			payload: sql`jsonb_set(coalesce(${basePayload}, '{}'::jsonb), ${pgTextArray(["approvalPolicyRevision"])}::text[], ${policyRevision}::text::jsonb, true)`,
 		})
 		.where(
 			and(
@@ -256,56 +239,38 @@ export async function resolveToolCatalogApprovalRequest(
 				eq(tediApprovalRequests.actionType, "mcp.tool_catalog_change"),
 				...policyGate.conditions,
 				gt(tediApprovalRequests.expiresAt, resolvedAt),
-				sql`${jsonType(db, tediApprovalRequests.payload, ["appId"])} = 'string'`,
-				sql`${jsonType(db, tediApprovalRequests.payload, ["reviewBatchId"])} = 'string'`,
-				coreStore(db) === "postgres"
-					? sql`${jsonType(db, tediApprovalRequests.payload, ["expectedCount"])} = 'number' AND ${jsonRead(db, tediApprovalRequests.payload, ["expectedCount"], "number")} = trunc(${jsonRead(db, tediApprovalRequests.payload, ["expectedCount"], "number")})`
-					: sql`json_type(${tediApprovalRequests.payload}, '$.expectedCount') = 'integer'`,
-				sql`${jsonRead(db, tediApprovalRequests.payload, ["expectedCount"], "number")} > 0`,
+				sql`jsonb_typeof(${payload} -> 'appId') = 'string'`,
+				sql`jsonb_typeof(${payload} -> 'reviewBatchId') = 'string'`,
+				sql`jsonb_typeof(${payload} -> 'expectedCount') = 'number' AND ${expectedCount} = trunc(${expectedCount})`,
+				sql`${expectedCount} > 0`,
 				sql`exists (
 					select 1 from ${apps}
-					where ${apps.id} = ${jsonRead(db, tediApprovalRequests.payload, ["appId"])}
+					where ${apps.id} = ${payloadAppId}
 						and ${apps.organizationId} = ${tediApprovalRequests.orgId}
 				)`,
 				sql`(
 					select count(*) from ${appTools} pending
-					where pending.app_id = ${jsonRead(db, tediApprovalRequests.payload, ["appId"])}
+					where pending.app_id = ${payloadAppId}
 						and pending.review_state = 'pending'
-				) = ${jsonRead(db, tediApprovalRequests.payload, ["expectedCount"], "number")}`,
-				coreStore(db) === "postgres"
-					? sql`not exists (
+				) = ${expectedCount}`,
+				sql`not exists (
 					select 1 from ${appTools} pending
-					where pending.app_id = ${jsonRead(db, tediApprovalRequests.payload, ["appId"])}
+					where pending.app_id = ${payloadAppId}
 						and pending.review_state = 'pending'
-						and (pending.review_batch_id IS DISTINCT FROM ${jsonRead(db, tediApprovalRequests.payload, ["reviewBatchId"])}
-							or not exists (select 1 from jsonb_array_elements(CASE WHEN jsonb_typeof(${tediApprovalRequests.payload}->'changes')='array' THEN ${tediApprovalRequests.payload}->'changes' ELSE '[]'::jsonb END) change(value)
+						and (pending.review_batch_id IS DISTINCT FROM ${payloadBatchId}
+							or not exists (select 1 from jsonb_array_elements(CASE WHEN jsonb_typeof(${payload}->'changes')='array' THEN ${payload}->'changes' ELSE '[]'::jsonb END) change(value)
 								where change.value->>'rowId' = pending.id
 									and change.value->>'schemaSourceHash' = coalesce(pending.review_pending->>'schemaSourceHash', pending.schema_source_hash)))
-				)`
-					: sql`not exists (
-					select 1 from ${appTools} pending
-					where pending.app_id = ${jsonRead(db, tediApprovalRequests.payload, ["appId"])}
-						and pending.review_state = 'pending'
-						and (pending.review_batch_id is not ${jsonRead(db, tediApprovalRequests.payload, ["reviewBatchId"])}
-							or not exists (select 1 from json_each(${tediApprovalRequests.payload}, '$.changes') change
-								where json_extract(change.value, '$.rowId') = pending.id
-									and json_extract(change.value, '$.schemaSourceHash') = coalesce(json_extract(pending.review_pending, '$.schemaSourceHash'), pending.schema_source_hash)))
 				)`,
 			),
 		)
-		.returning(
-			selectedStoredColumns(
-				db,
-				d1TediApprovalRequests,
-				approvalRequestStoredColumns,
-			),
-		);
+		.returning(storedColumns);
 	const [resolvedRows] = await db.batch([
 		resolutionStatement,
 		db
 			.update(appTools)
 			.set({
-				...approvedPendingDefinition(db),
+				...approvedPendingDefinition(),
 				reviewState: "live",
 				reviewDiff: null,
 				reviewBatchId: null,
@@ -315,8 +280,8 @@ export async function resolveToolCatalogApprovalRequest(
 			.where(
 				and(
 					eq(appTools.reviewState, "pending"),
-					sql`${appTools.appId} = (select ${jsonRead(db, sql`approved.payload`, ["appId"])} from ${tediApprovalRequests} approved where approved.id = ${id} and approved.status = 'approved' and approved.resolved_at = ${resolvedAt})`,
-					sql`${appTools.reviewBatchId} = (select ${jsonRead(db, sql`approved.payload`, ["reviewBatchId"])} from ${tediApprovalRequests} approved where approved.id = ${id} and approved.status = 'approved' and approved.resolved_at = ${resolvedAt})`,
+					sql`${appTools.appId} = (select approved.payload ->> 'appId' from ${tediApprovalRequests} approved where approved.id = ${id} and approved.status = 'approved' and approved.resolved_at = ${resolvedAt})`,
+					sql`${appTools.reviewBatchId} = (select approved.payload ->> 'reviewBatchId' from ${tediApprovalRequests} approved where approved.id = ${id} and approved.status = 'approved' and approved.resolved_at = ${resolvedAt})`,
 				),
 			)
 			.returning({ id: appTools.id }),

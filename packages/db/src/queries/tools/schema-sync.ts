@@ -1,9 +1,8 @@
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
 import type { AppTool } from "../../schema/tools";
-import { appTools as schemaAppTools } from "../../schema/tools";
+import { appTools } from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
 
 /** Tool inventory ordered by its stable public identifier for schema sync. */
@@ -11,7 +10,6 @@ export async function listToolsForSchemaSync(
 	db: DbClient,
 	appId: string,
 ): Promise<AppTool[]> {
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select()
 		.from(appTools)
@@ -30,7 +28,6 @@ export async function listToolIdsForSchemaSync(
 	db: DbClient,
 	appId: string,
 ): Promise<string[]> {
-	const appTools = coreTable(db, schemaAppTools);
 	const rows = await db
 		.select({ toolId: appTools.toolId })
 		.from(appTools)
@@ -55,7 +52,6 @@ export async function listToolsForSchemaSyncScoped(
 	appId: string,
 	scope: { toolIds?: string[]; endpoints?: string[] },
 ): Promise<AppTool[]> {
-	const appTools = coreTable(db, schemaAppTools);
 	const toolIds = [...new Set((scope.toolIds ?? []).filter(Boolean))];
 	const endpoints = [...new Set((scope.endpoints ?? []).filter(Boolean))];
 	if (toolIds.length === 0 && endpoints.length === 0) return [];
@@ -67,8 +63,8 @@ export async function listToolsForSchemaSyncScoped(
 			and(
 				eq(appTools.appId, appId),
 				or(
-					anyIds(db, appTools.toolId, toolIds),
-					anyIds(db, jsonRead(db, appTools.config, ["endpoint"]), endpoints),
+					sql`${appTools.toolId} = ANY(${pgTextArray(toolIds)}::text[])`,
+					sql`${appTools.config} ->> 'endpoint' = ANY(${pgTextArray(endpoints)}::text[])`,
 				),
 			),
 		)
@@ -80,14 +76,13 @@ export async function deleteRpcToolsByEndpoints(
 	appId: string,
 	endpoints: readonly string[],
 ): Promise<number> {
-	const appTools = coreTable(db, schemaAppTools);
 	const deleted = await db
 		.delete(appTools)
 		.where(
 			and(
 				eq(appTools.appId, appId),
-				eq(jsonRead(db, appTools.config, ["transport"]), "rpc"),
-				anyIds(db, jsonRead(db, appTools.config, ["endpoint"]), endpoints),
+				sql`${appTools.config} ->> 'transport' = 'rpc'`,
+				sql`${appTools.config} ->> 'endpoint' = ANY(${pgTextArray(endpoints)}::text[])`,
 			),
 		)
 		.returning({ id: appTools.id });
@@ -104,7 +99,6 @@ export async function updateToolSchemaProjection(
 		now: string;
 	},
 ): Promise<void> {
-	const appTools = coreTable(db, schemaAppTools);
 	await db
 		.update(appTools)
 		.set({
@@ -143,7 +137,6 @@ export async function refreshToolSchemaProvenance(
 		now: string;
 	},
 ): Promise<void> {
-	const appTools = coreTable(db, schemaAppTools);
 	const touchIds = [...new Set(input.touchIds)];
 	const queries = [
 		...(touchIds.length
@@ -151,7 +144,7 @@ export async function refreshToolSchemaProvenance(
 					db
 						.update(appTools)
 						.set({ schemaSyncedAt: input.now })
-						.where(anyIds(db, appTools.id, touchIds)),
+						.where(sql`${appTools.id} = ANY(${pgTextArray(touchIds)}::text[])`),
 				]
 			: []),
 		...input.certify.map((row) =>
@@ -188,16 +181,11 @@ export async function listToolContractHashesForSchemaSync(
 	db: DbClient,
 	appId: string,
 ): Promise<ToolContractHashResult[]> {
-	const appTools = coreTable(db, schemaAppTools);
 	return db
 		.select({
 			toolId: appTools.toolId,
-			transport: sql<
-				string | null
-			>`${jsonRead(db, appTools.config, ["transport"])}`,
-			endpoint: sql<
-				string | null
-			>`${jsonRead(db, appTools.config, ["endpoint"])}`,
+			transport: sql<string | null>`${appTools.config} ->> 'transport'`,
+			endpoint: sql<string | null>`${appTools.config} ->> 'endpoint'`,
 			contractHash: appTools.contractHash,
 		})
 		.from(appTools)
@@ -214,7 +202,6 @@ export async function recordToolContractHashes(
 	db: DbClient,
 	rows: Array<{ id: string; contractHash: string }>,
 ): Promise<void> {
-	const appTools = coreTable(db, schemaAppTools);
 	if (rows.length === 0) return;
 	await db.batch(
 		batchNonEmpty(
