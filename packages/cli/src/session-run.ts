@@ -6,7 +6,6 @@ import {
 	effortSchema,
 	permissionSchema,
 	executionSettings,
-	laneLimitsSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { randomUUID } from "node:crypto";
@@ -20,7 +19,11 @@ import { AcpLaneSession } from "./acp-lane-session";
 import { AgentStallMonitor } from "./agent-runtime";
 import { turnProcessBusy } from "./process-facts";
 import { acpAgentRow } from "./acp-agents";
-import { hasUsageLimits, laneLimitReason } from "./lane-limits";
+import {
+	hasUsageLimits,
+	laneLimitReason,
+	runLimitsSchema,
+} from "./lane-limits";
 import { laneTranscriptReader } from "./lane-telemetry";
 import { hostedAgentAdapters } from "./t3";
 import { openCodeProviderFailureNote } from "./lane-routing";
@@ -136,7 +139,7 @@ async function runSessionProcessWithReporter(
 
 	const projectId = options.get("--project");
 	if (!projectId) throw new Error("--project is required");
-	const limits = laneLimitsSchema.parse(deps.limits ?? {});
+	const limits = runLimitsSchema.parse(deps.limits ?? {});
 	const usageLimits = hasUsageLimits(limits);
 	if (usageLimits && !traits.usageLimits)
 		throw new Error(
@@ -303,7 +306,9 @@ async function runSessionProcessWithReporter(
 		let limitRead: Promise<void> | undefined;
 		const initialTurns = limitState.turns;
 		const initialTokens = limitState.tokens;
+		const initialCachedTokens = limitState.cachedTokens ?? 0;
 		let turnTokens = 0;
+		let turnCachedTokens = 0;
 		function receiveStderr(chunk: Buffer) {
 			process.stderr.write(chunk);
 			devinStderr = (devinStderr + chunk.toString()).slice(-24000);
@@ -420,9 +425,11 @@ async function runSessionProcessWithReporter(
 			stepLogPath,
 			() => telemetry,
 			observeNativeActivity,
-			(tokens) => {
+			(tokens, cachedTokens) => {
 				turnTokens += tokens;
+				turnCachedTokens += cachedTokens;
 				limitState.tokens = initialTokens + turnTokens;
+				limitState.cachedTokens = initialCachedTokens + turnCachedTokens;
 				limitState.turns = initialTurns + 1;
 				checkLimit();
 			},

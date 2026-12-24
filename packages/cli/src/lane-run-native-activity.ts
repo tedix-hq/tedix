@@ -288,7 +288,7 @@ export function createAcpEventReceiver(
 	stepLogPath: string | undefined,
 	getTelemetry: () => LaneObservation,
 	observeNativeActivity: ReturnType<typeof createNativeActivityObserver>,
-	accountUsage: (tokens: number) => void,
+	accountUsage: (tokens: number, cachedTokens: number) => void,
 ) {
 	const emitStep = (kind: LaneStep["kind"], value: unknown) => {
 		const text = stepText(value);
@@ -350,7 +350,7 @@ export function createAcpEventReceiver(
 				cached: (telemetry.usage?.cached ?? 0) + usage.cached,
 				reasoning: (telemetry.usage?.reasoning ?? 0) + usage.reasoning,
 			};
-			accountUsage(usage.input + usage.output);
+			accountUsage(usage.input + usage.output, usage.cached);
 			const model = event.model ?? telemetry.model;
 			if (model)
 				telemetry.usageSamples = [

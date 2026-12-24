@@ -209,6 +209,20 @@ against admission evidence before changing the outcome. Replacing current Work
 terms or sending a different snapshot cannot weaken the admitted checks. Existing
 nondelegating Work can continue to use its plain accepted outcome.
 
+A local runner shows the agent the required output in its brief. The agent
+returns that output as `taskOutput` in its result, and the runner adds what it
+measured for that Attempt:
+
+- `usage.tokens` counts new input, cache writes and output. Input read from the
+  provider's cache does not count, because every model call reads the whole
+  conversation again. It still adds to `usage.costUsd`. The runner uses the same
+  count when it stops a run at `budget.maxTokens`.
+- `errors` counts earlier Attempts on the same Work version that failed because
+  of the agent. Runner and service failures do not count.
+
+A missing or wrong output gets one correction turn. If it is still wrong, or
+token use or cost could not be measured, Tedix refuses the result.
+
 `executeTaskContract` passes that contract and signed approvals to an injected
 external gateway with the contract digest as its idempotency key. The external
 runtime owns its hierarchy and model calls through its own gateway/LiteLLM.

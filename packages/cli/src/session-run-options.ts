@@ -1,11 +1,10 @@
-import type { LaneLimits } from "@tedix/api-contract/schemas/runner-routing";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { AgentFailure, AgentSessionSnapshot } from "./agent-adapter";
 import type { CodexProviderRequest } from "./codex-lane-thread";
 import type { LaneAgent, LaneAgentTurnResult } from "./lane-agent";
 import type { DevinWorkBridge } from "./devin-work-bridge";
 import type { AcpLaneState } from "./acp-lane-session";
-import type { LaneLimitState } from "./lane-limits";
+import type { LaneLimitState, RunLimits } from "./lane-limits";
 import type { LaneObservation } from "./lane-telemetry";
 import type { LaneSessionDelivery, ManagedLaneSession } from "./lane-session";
 import type { LaneStep } from "./lane-step-text";
@@ -15,7 +14,7 @@ import { resolveCliSelectors } from "./organization-target";
 export interface SessionRunDeps {
 	report?: ReturnType<typeof createLaneReporter>["report"];
 	heartbeatMs?: number;
-	limits?: LaneLimits;
+	limits?: RunLimits;
 	limitState?: LaneLimitState;
 	onLimitState?: (state: LaneLimitState) => void;
 	sessionKey?: string;

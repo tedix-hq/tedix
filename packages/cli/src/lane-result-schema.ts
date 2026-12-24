@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 
 const contractVersionSchema = z.number().int().positive();
@@ -44,6 +45,11 @@ const existingCommits = {
 		.max(10)
 		.optional(),
 };
+const taskOutput = {
+	// The output a Work's task contract asks for. The runner sends it with the
+	// usage it measured; the agent never reports its own usage.
+	taskOutput: z.record(z.string(), JsonValueSchema).optional(),
+};
 const checkEvidenceText = z.string().trim().min(1).max(1800);
 const checkEvidence = z.union([
 	checkEvidenceText,
@@ -74,6 +80,7 @@ export const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 		...proof,
 		...repositoryProof,
 		...existingCommits,
+		...taskOutput,
 		outcome: z.literal("completed"),
 	}),
 	z.strictObject({
@@ -142,6 +149,7 @@ export const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 		),
 	z.strictObject({
 		...commonFields,
+		...taskOutput,
 		outcome: z.literal("already_satisfied"),
 		// Retain older receipts so one missing approval cannot stop the whole dispatcher.
 		ciApprovalId: z.uuid().optional(),

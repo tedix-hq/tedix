@@ -184,9 +184,11 @@ leaving Work open.
 `timeoutSec` applies to every executor. Codex, Claude Code, OpenCode, Cursor,
 Antigravity and Devin support turn, token and estimated cost limits. For those
 executors, the accepted task contract can lower the token and cost limits.
+A task contract's token limit counts new input, cache writes and output, not
+input read from the provider's cache. A route's `maxTokens` counts all of them.
 Positive cost limits use the configured blended `usdPerMillionTokens` estimate
-on input plus output tokens, including cached input. A zero token or cost budget
-stops the Attempt before the first turn.
+on input plus output tokens, including cached input. A zero cost budget
+stops the Attempt before the first turn; a zero token limit is ignored.
 
 Codex and Claude transcripts are checked once per second. OpenCode reports usage
 after each step. Devin reports usage when the ACP prompt returns, so a prompt can

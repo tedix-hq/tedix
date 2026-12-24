@@ -215,8 +215,9 @@ test("an ACP response from a different native session fails settlement", async (
 
 test.each([
 	{
-		budget: { maxTokens: 200, maxCostUsd: 1 },
-		reason: "Attempt token limit reached (200 tokens)",
+		budget: { maxTokens: 180, maxCostUsd: 1 },
+		reason:
+			"Task contract token limit reached (180 tokens, not counting cache reads)",
 	},
 	{
 		budget: { maxTokens: 1000, maxCostUsd: 0.02 },

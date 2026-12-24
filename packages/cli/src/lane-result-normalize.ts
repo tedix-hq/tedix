@@ -43,6 +43,10 @@ export const codexResultVariants = laneResultDeclarationSchema.options.map(
 				delete jsonSchema.default;
 			},
 		});
+		// Structured Outputs cannot describe an object whose fields differ per
+		// Work, so the output travels as JSON text and is parsed on arrival.
+		if (variant.properties?.taskOutput)
+			variant.properties.taskOutput = { type: "string" };
 		for (const property of Object.values(variant.properties ?? {}))
 			requireNestedProperties(property);
 		return variant;
@@ -65,7 +69,7 @@ export const codexResultKeys = [
 	),
 ];
 export const laneResultKeyInstruction = [
-	`Use only these result keys. All outcomes can use ${Object.keys(commonFields).join(", ")}, and outcome. The optional note and summary strings are included in the Attempt summary. outcomeText echoes the accepted outcome.`,
+	`Use only these result keys. All outcomes can use ${Object.keys(commonFields).join(", ")}, and outcome. Use taskOutput only when this brief describes a task contract. The optional note and summary strings are included in the Attempt summary. outcomeText echoes the accepted outcome.`,
 	...codexResultVariants.map(({ properties }) => {
 		const fields = properties!;
 		const outcome = (fields.outcome as { const: string }).const;

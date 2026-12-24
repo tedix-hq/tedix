@@ -10,6 +10,10 @@ import { dirname, join } from "node:path";
 import { freshPlanReading, runnerPlanUsage } from "./lane-budget";
 import { ruleFor } from "./lane-route-pool";
 import { withTaskBudget } from "./lane-limits";
+import {
+	governingTaskContract,
+	taskOutputInstruction,
+} from "./lane-task-contract";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import {
 	createLaneProviderRequestBridge,
@@ -239,7 +243,22 @@ TEDIX_LANE_RESULT {"outcome":"completed"}
 Use "completed" only when you met the accepted outcome.
 If work remains, use "incomplete" and add "remaining" with what still needs doing. For any outcome, include links to saved evidence in "evidenceRefs".
 If waiting on an existing canonical user request, use "waiting_on_user" and include its interactionId, requestVersion, orgId and userId. For a known blocker, use "blocked" and include the blocker object. For an explicit future start use "deferred" with reason and notBefore (UTC). Follow the standing rules for requests and approvals.`;
-	const resultInstruction = `${verificationInstruction}\n\n${localResearch ? localResultInstruction : (checkResultInstruction ?? standardResultInstruction)}\n\n${laneResultKeyInstruction}`;
+	const taskContract = governingTaskContract(item);
+	const resultInstruction = [
+		verificationInstruction,
+		localResearch
+			? localResultInstruction
+			: (checkResultInstruction ?? standardResultInstruction),
+		...(taskContract
+			? [
+					taskOutputInstruction(
+						taskContract,
+						agentTraits(executor).schemaResult === true,
+					),
+				]
+			: []),
+		laneResultKeyInstruction,
+	].join("\n\n");
 	// A continued session already has the task; it only learns why it stopped.
 	let firstBrief =
 		adopted && !adopted.firstTurnPending
@@ -384,6 +403,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		sentBy,
 		steps,
 		stopAgent,
+		taskContract,
 		turnEnded,
 		writesSource,
 	};

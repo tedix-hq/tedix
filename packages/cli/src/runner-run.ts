@@ -135,6 +135,7 @@ export async function prepareAndRun(
 					pendingTurnEnd,
 					pushConflictFollowUps: adopted.pushConflictFollowUps,
 					resultCorrectionRequested: adopted.resultCorrectionRequested,
+					taskOutputCorrectionRequested: adopted.taskOutputCorrectionRequested,
 					unfinishedTurnFollowUp: adopted.unfinishedTurnFollowUp,
 					answerBeforeResultCorrection: adopted.answerBeforeResultCorrection,
 					tediTurn: adopted.tediTurn,

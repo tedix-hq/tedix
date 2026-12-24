@@ -1,5 +1,4 @@
 import type { resolveAttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
-import type { LaneLimits } from "@tedix/api-contract/schemas/runner-routing";
 import type { WorkItemWaitCursorSchema as WorkWaitCursorSchema } from "@tedix/api-contract/schemas/work-wait";
 import type {
 	RuntimeAppArtifact,
@@ -22,7 +21,7 @@ import type { BudgetSnapshot } from "./scheduler-budget";
 import type { T3TurnReceipt } from "./t3";
 import type { AgentSessionSnapshot } from "./agent-adapter";
 import type { LaneAgentTurnResult } from "./lane-agent";
-import type { LaneLimitState } from "./lane-limits";
+import type { LaneLimitState, RunLimits } from "./lane-limits";
 import type { RunMessage, RunStepQueue } from "./lane-steps";
 import type { LaneObservation } from "./lane-telemetry";
 import type { WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
@@ -127,7 +126,7 @@ export interface Receipt {
 	quotaStartedAt?: number;
 	inheritedProviderSession?: boolean;
 	subscriptionUsage?: SubscriptionUsage;
-	limits?: LaneLimits;
+	limits?: RunLimits;
 	limitState?: LaneLimitState;
 	/** Next reconciliation of an uncertain admission, settlement, or declared wait. */
 	recheckAt?: number;
@@ -174,6 +173,7 @@ export interface Receipt {
 	laneResult?: LaneResult;
 	pushConflictFollowUps?: number;
 	resultCorrectionRequested?: boolean;
+	taskOutputCorrectionRequested?: boolean;
 	unfinishedTurnFollowUp?: boolean;
 	answerBeforeResultCorrection?: string;
 	resultFormatError?: boolean;

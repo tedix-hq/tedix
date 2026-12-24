@@ -1,4 +1,6 @@
 import { recordRouteResult } from "./lane-route-health";
+import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
+import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
 import { describe, expect, it, spyOn } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -1409,6 +1411,130 @@ describe("dispatcher admission", () => {
 		);
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
+});
+
+describe("Work with a task contract", () => {
+	const taskContract: TaskContractTerms = {
+		version: 2,
+		goal: "Report pending runs",
+		successCriterion: [{ path: ["outcome"], equals: "done" }],
+		// The fixture's turn uses 100 input tokens, 40 of them cached, and 30 output.
+		budget: { maxTokens: 100, maxCostUsd: 1 },
+		remainingDepth: 0,
+		errorAllowance: 1,
+		returnFormat: {
+			type: "object",
+			properties: { outcome: { type: "string" } },
+			required: ["outcome"],
+			additionalProperties: false,
+		},
+		deadline: "2099-01-01T00:00:00.000Z",
+	};
+
+	/** Settles through the same contract check Tedix runs, not a scripted reply. */
+	function contractedFixture(executor: "codex" | "claude-code") {
+		const f = fixture({ executor });
+		const work = f.items[0]!;
+		work.acceptanceContract = { ...work.acceptanceContract!, taskContract };
+		f.deps.observe = async () => ({
+			session: { telemetry: { estimatedCostUsd: 0.25 } },
+		});
+		const launch = f.deps.launch!;
+		f.deps.launch = async (args, deps) => {
+			const exit = await launch(args, deps);
+			await deps!.report!({ state: "working" }, []);
+			return exit;
+		};
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			const response = await cli<T>(args, env);
+			if (
+				args[5] === "settle" &&
+				args[args.indexOf("--outcome") + 1] === "succeeded"
+			) {
+				const { metadata } = JSON.parse(args[args.indexOf("--input") + 1]!);
+				try {
+					validateTaskReturnedValue(taskContract, metadata.taskResult);
+				} catch (error) {
+					throw new CliReadError(`NOT_READY: ${String(error)}`, "CONFLICT");
+				}
+			}
+			return response;
+		};
+		return f;
+	}
+	const reply = (taskOutput?: unknown) =>
+		`TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), taskOutput })}`;
+
+	it.each([
+		{
+			case: "a missing output is corrected",
+			executor: "claude-code",
+			first: undefined,
+			second: { outcome: "done" },
+			settled: "succeeded",
+		},
+		{
+			case: "a wrong output is corrected through the Codex result file",
+			executor: "codex",
+			first: JSON.stringify({ outcome: "pending" }),
+			second: JSON.stringify({ outcome: "done" }),
+			settled: "succeeded",
+		},
+		{
+			case: "an output that stays wrong is refused",
+			executor: "claude-code",
+			first: { outcome: "pending" },
+			second: { outcome: "pending" },
+			settled: "failed",
+		},
+	] as const)(
+		"$case and settles $settled",
+		async ({ executor, first, second, settled }) => {
+			const f = contractedFixture(executor);
+			f.control.finalMessage = reply(first);
+			await f.dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			// Only the agent's own failure on this Work version is an error.
+			const { version } = f.items[0]!;
+			exposeLiveAttempt(f);
+			f.control.history.data.push(
+				...[
+					["agent", version],
+					["agent", version - 1],
+					["runner", version],
+				].map(([failureSource, dispatchVersion], index) => ({
+					id: `earlier-${index}`,
+					outcome: "failed",
+					metadata: { failureSource, dispatchVersion },
+				})),
+			);
+			f.releases[0]!();
+			await until(() => f.releases.length === 2);
+			f.control.finalMessage = reply(second);
+			f.releases[1]!();
+			await f.dispatcher.drain();
+
+			expect(f.briefs).toHaveLength(2);
+			expect(f.briefs[0]).toContain('"outcome" equals "done"');
+			expect(f.briefs[1]).toContain("return outcome=incomplete");
+			const settles = f.events.filter((event) => event.verb === "settle");
+			const last = settles.at(-1)!;
+			expect(last.args[last.args.indexOf("--outcome") + 1]).toBe(settled);
+			if (settled === "succeeded")
+				expect(last.input!.metadata).toMatchObject({
+					taskResult: {
+						output: { outcome: "done" },
+						usage: { tokens: 90, costUsd: 0.25 },
+						errors: 1,
+					},
+				});
+			else
+				expect(last.args[last.args.indexOf("--note") + 1]).toContain(
+					"Task success criterion failed",
+				);
+		},
+	);
 });
 
 describe("structured dispatcher outcomes", () => {

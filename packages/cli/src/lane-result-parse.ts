@@ -71,6 +71,14 @@ function parseResult(
 				record = { ...rest, evidenceRefs: evidenceRefs ?? alias.data };
 		}
 	}
+	const { taskOutput } = record as Record<string, unknown>;
+	if (typeof taskOutput === "string") {
+		try {
+			record = { ...record, taskOutput: JSON.parse(taskOutput) };
+		} catch {
+			// The schema refuses text that is not JSON and names the field.
+		}
+	}
 	const ignored: string[] = [];
 	const fields = Object.entries(record)
 		.filter(([key, field]) => {

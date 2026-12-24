@@ -57,3 +57,18 @@ test.each([
 		expect(laneLimitReason(limits, { ...initial, tokens: cap })).toBeDefined();
 	},
 );
+
+test("cache reads count against a route token cap but not a task contract", () => {
+	const usage = { ...initial, tokens: 620_000, cachedTokens: 550_000 };
+	const budget = { maxTokens: 400_000, maxCostUsd: 5 };
+	expect(laneLimitReason(withTaskBudget({}, budget), usage)).toBeUndefined();
+	expect(
+		laneLimitReason(withTaskBudget({ maxTokens: 400_000 }, budget), usage),
+	).toBeDefined();
+	expect(
+		laneLimitReason(
+			withTaskBudget({}, { ...budget, maxTokens: 70_000 }),
+			usage,
+		),
+	).toContain("70000");
+});

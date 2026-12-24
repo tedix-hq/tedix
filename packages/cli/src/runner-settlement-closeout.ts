@@ -12,6 +12,7 @@ import { recordUnlandedCommits } from "./lane-retained-checkout";
 import { isSettlementOutcome } from "./lane-retry-state";
 import { isMissingAgentSession } from "./lease-renewer";
 import { leaseWritesStopped } from "./runner-leases";
+import { readTaskResult } from "./lane-task-contract";
 import { completeWork } from "./runner-settlement-completion";
 import { settlementEvidence } from "./runner-settlement-evidence";
 import { settlementNote, settlementOutcome } from "./runner-settlement-helpers";
@@ -76,6 +77,7 @@ export async function closeoutAttempt(
 	// the dedicated completion path keeps the owner review guarded.
 	let sentComplete = complete;
 	let settled = false;
+	let task: Awaited<ReturnType<typeof readTaskResult>> = {};
 	const note = settlementNote(receipt);
 	const summary = `Result:\n${unlanded}${note}`.slice(0, 2000).trim();
 	const outcome = settlementOutcome(receipt);
@@ -91,10 +93,14 @@ export async function closeoutAttempt(
 		JSON.stringify({
 			...(settlement ? { settlement } : {}),
 			...(sentComplete ? { complete: sentComplete } : {}),
-			metadata: settlementMetadata(receipt, failureClass, runnerChanges),
+			metadata: {
+				...settlementMetadata(receipt, failureClass, runnerChanges),
+				...(task.taskResult ? { taskResult: task.taskResult } : {}),
+			},
 		}),
 	];
 	try {
+		task = await readTaskResult(host, receipt);
 		let result: z.infer<typeof WorkAttemptCloseoutResultSchema> | undefined;
 		const closeout = () =>
 			host.call<z.infer<typeof WorkAttemptCloseoutResultSchema>>(
@@ -247,7 +253,11 @@ export async function closeoutAttempt(
 			error instanceof CliReadError &&
 			/\bNOT_READY:/.test(error.message)
 		)
-			throw new LaneResultRefusedError(resultRefusalReason(error.message));
+			throw new LaneResultRefusedError(
+				[resultRefusalReason(error.message), task.unmeasured]
+					.filter(Boolean)
+					.join(" "),
+			);
 		if (
 			complete &&
 			error instanceof CliReadError &&

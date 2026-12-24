@@ -29,6 +29,7 @@ export async function createLaneLimitUsage(
 			tokens:
 				(parsed.telemetry.usage?.input ?? 0) +
 				(parsed.telemetry.usage?.output ?? 0),
+			cachedTokens: parsed.telemetry.usage?.cached ?? 0,
 		};
 	};
 	if (usageLimits && !limitState.transcriptBaseline) {
@@ -45,6 +46,10 @@ export async function createLaneLimitUsage(
 		limitState.tokens = Math.max(
 			limitState.tokens,
 			usage.tokens - baseline.tokens,
+		);
+		limitState.cachedTokens = Math.max(
+			limitState.cachedTokens ?? 0,
+			usage.cachedTokens - (baseline.cachedTokens ?? 0),
 		);
 		deps.onLimitState?.(limitState);
 	};

@@ -54,7 +54,14 @@ export function validateTaskReturnedValue(
 		throw new Error("Task result exceeds budget");
 	if (result.errors > contract.errorAllowance)
 		throw new Error("Task error allowance exceeded");
-	const output = result.output;
+	validateTaskOutput(contract, result.output);
+}
+
+/** The part of the check an agent can still correct before its run settles. */
+export function validateTaskOutput(
+	contract: Pick<TaskContractTerms, "returnFormat" | "successCriterion">,
+	output: unknown,
+): void {
 	if (output === null || typeof output !== "object" || Array.isArray(output))
 		throw new Error("Task return format requires an object");
 	const format = contract.returnFormat;

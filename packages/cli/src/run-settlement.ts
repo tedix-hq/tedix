@@ -25,6 +25,7 @@ import type { PreparedRunState } from "./runner-run";
 import type { SteerRunResult } from "./run-steering";
 import { bindRunOwnKey, createRunTurn } from "./run-turn";
 import { createRunResultReader, mapRunOutcome } from "./run-outcome";
+import { taskOutputProblem } from "./lane-task-contract";
 
 /** Runs the agent's turns and follow-ups, then prepares the result for settlement. */
 export async function settleRun(
@@ -57,6 +58,7 @@ export async function settleRun(
 		subscriptionLedger,
 		supportsFollowUps,
 		syncLeaseCost,
+		taskContract,
 		thread,
 		turnEnded,
 		writesSource,
@@ -238,15 +240,26 @@ export async function settleRun(
 					).slice(0, 1800);
 				runner.save(path, receipt);
 			} else {
-				if (
+				const outputProblem = receipt.taskOutputCorrectionRequested
+					? undefined
+					: taskOutputProblem(taskContract, declaration);
+				if (outputProblem) {
+					correction = `${outputProblem} If the accepted outcome holds, send your result again with the correct taskOutput and do not repeat the work. If it does not hold, return outcome=incomplete with what remains. Never write a value that is not true to pass the check. ${resultFormat}`;
+					receipt.taskOutputCorrectionRequested = true;
+					receipt.answerBeforeResultCorrection ??= activityOutcomeText(
+						turnMessage(),
+					).slice(0, 1800);
+					runner.save(path, receipt);
+				} else if (
 					!landsSource ||
 					declaration.workItemId !== item.id ||
 					!isPushConflict(declaration) ||
 					(receipt.pushConflictFollowUps ?? 0) >= MAX_PUSH_CONFLICT_FOLLOW_UPS
 				)
 					break;
-				conflictRecovery =
-					"The push was refused because this change conflicts with origin/main. Fetch origin/main, rebase your existing commits onto it, resolve the conflicts while preserving both changes, run the focused checks, and run bun run push again. If the push is refused, report its current one-sentence reason as remaining in your incomplete result.";
+				else
+					conflictRecovery =
+						"The push was refused because this change conflicts with origin/main. Fetch origin/main, rebase your existing commits onto it, resolve the conflicts while preserving both changes, run the focused checks, and run bun run push again. If the push is refused, report its current one-sentence reason as remaining in your incomplete result.";
 			}
 		}
 		if (conflictRecovery) {
