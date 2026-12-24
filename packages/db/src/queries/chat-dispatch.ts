@@ -1,17 +1,16 @@
 import { and, eq, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+
 import type { DbQueryClient } from "../query-client";
-import { chatDispatchIdempotency as schemaChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
-import { kernelRuntimeRuns as schemaKernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+
 import { prefixedColumns } from "../utils/select";
 import type { KernelRuntimeRunRow } from "./cognitive-runtime";
+import { chatDispatchIdempotency, kernelRuntimeRuns } from "../schema-pg/core";
 
 export async function upsertChatDispatchIdempotency(
 	db: DbClient,
-	input: typeof schemaChatDispatchIdempotency.$inferInsert,
+	input: typeof chatDispatchIdempotency.$inferInsert,
 ): Promise<void> {
-	const chatDispatchIdempotency = coreTable(db, schemaChatDispatchIdempotency);
 	await db
 		.insert(chatDispatchIdempotency)
 		.values(input)
@@ -22,7 +21,6 @@ export async function updateChatDispatchRunId(
 	db: DbClient,
 	input: { idempotencyKey: string; runId: string; mappedAt: string },
 ): Promise<void> {
-	const chatDispatchIdempotency = coreTable(db, schemaChatDispatchIdempotency);
 	await db
 		.update(chatDispatchIdempotency)
 		.set({ runId: input.runId, mappedAt: input.mappedAt })
@@ -42,23 +40,25 @@ export async function preserveChatDispatchRunId(
 		mappedAt: string;
 	},
 ): Promise<boolean> {
-	const table = coreTable(db, schemaChatDispatchIdempotency);
 	const rows = await db
-		.insert(table)
+		.insert(chatDispatchIdempotency)
 		.values(input)
 		.onConflictDoUpdate({
-			target: table.idempotencyKey,
+			target: chatDispatchIdempotency.idempotencyKey,
 			set: { runId: input.runId, mappedAt: input.mappedAt },
 			setWhere: and(
 				or(
-					isNull(table.organizationId),
-					eq(table.organizationId, input.organizationId),
+					isNull(chatDispatchIdempotency.organizationId),
+					eq(chatDispatchIdempotency.organizationId, input.organizationId),
 				),
-				eq(table.tediId, input.tediId),
-				or(isNull(table.runId), eq(table.runId, input.runId)),
+				eq(chatDispatchIdempotency.tediId, input.tediId),
+				or(
+					isNull(chatDispatchIdempotency.runId),
+					eq(chatDispatchIdempotency.runId, input.runId),
+				),
 			),
 		})
-		.returning({ idempotencyKey: table.idempotencyKey });
+		.returning({ idempotencyKey: chatDispatchIdempotency.idempotencyKey });
 	return rows.length > 0;
 }
 
@@ -66,7 +66,6 @@ export async function findDirectKernelParentRun(
 	db: DbClient,
 	input: { organizationId: string; childRunId: string },
 ): Promise<KernelRuntimeRunRow | null> {
-	const kernelRuntimeRuns = coreTable(db, schemaKernelRuntimeRuns);
 	const rows = await db
 		.select(prefixedColumns(kernelRuntimeRuns, "run"))
 		.from(kernelRuntimeRuns)
@@ -84,7 +83,6 @@ export async function getChatDispatchMappingByIdempotencyKey(
 	db: DbQueryClient,
 	idempotencyKey: string,
 ) {
-	const chatDispatchIdempotency = coreTable(db, schemaChatDispatchIdempotency);
 	const [row] = await db
 		.select()
 		.from(chatDispatchIdempotency)

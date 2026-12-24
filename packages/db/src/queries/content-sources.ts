@@ -3,20 +3,21 @@
  * CRUD operations for the content_sources table
  */
 
-import { and, desc, eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, changedRows } from "../core-store/dialect";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { apps as d1Apps, type App } from "../schema/apps";
 import {
-	contentSourceDocuments as d1ContentSourceDocuments,
-	contentSources as d1ContentSources,
-	type ContentSourceDocument,
-	type ContentSource,
-	type NewContentSourceDocument,
-	type NewContentSource,
-} from "../schema/content-sources";
+	apps,
+	contentSourceDocuments,
+	contentSources,
+} from "../schema-pg/core";
 import { prefixedColumns } from "../utils/select";
+
+type App = typeof apps.$inferSelect;
+type ContentSource = typeof contentSources.$inferSelect;
+type NewContentSource = typeof contentSources.$inferInsert;
+type ContentSourceDocument = typeof contentSourceDocuments.$inferSelect;
+type NewContentSourceDocument = typeof contentSourceDocuments.$inferInsert;
 
 type AppWithContentSources = Pick<App, "id" | "name" | "slug" | "metadata"> & {
 	sources: ContentSource[];
@@ -26,8 +27,6 @@ export async function listAppsWithContentSources(
 	db: DbQueryClient,
 	appId?: string,
 ): Promise<AppWithContentSources[]> {
-	const apps = coreTable(db, d1Apps);
-	const contentSources = coreTable(db, d1ContentSources);
 	const rows = await db
 		.select({
 			app: {
@@ -62,7 +61,6 @@ export async function listContentSources(
 	db: DbQueryClient,
 	appId: string,
 ): Promise<ContentSource[]> {
-	const contentSources = coreTable(db, d1ContentSources);
 	return db
 		.select()
 		.from(contentSources)
@@ -77,7 +75,6 @@ export async function getContentSource(
 	db: DbQueryClient,
 	sourceId: string,
 ): Promise<ContentSource | undefined> {
-	const contentSources = coreTable(db, d1ContentSources);
 	const rows = await db
 		.select()
 		.from(contentSources)
@@ -93,7 +90,6 @@ export async function createContentSource(
 	db: DbQueryClient,
 	source: NewContentSource,
 ): Promise<ContentSource> {
-	const contentSources = coreTable(db, d1ContentSources);
 	const [result] = await db.insert(contentSources).values(source).returning();
 	return result!;
 }
@@ -106,14 +102,13 @@ export async function deleteContentSource(
 	sourceId: string,
 	appId: string,
 ): Promise<boolean> {
-	const contentSources = coreTable(db, d1ContentSources);
 	const deleted = await db
 		.delete(contentSources)
 		.where(
 			and(eq(contentSources.id, sourceId), eq(contentSources.appId, appId)),
 		)
 		.returning({ id: contentSources.id });
-	return changedRows(deleted) > 0;
+	return deleted.length > 0;
 }
 
 /**
@@ -128,7 +123,6 @@ export async function updateContentSourceIngestStatus(
 		lastError?: string | null;
 	},
 ): Promise<void> {
-	const contentSources = coreTable(db, d1ContentSources);
 	const now = new Date().toISOString();
 	await db
 		.update(contentSources)
@@ -148,7 +142,6 @@ export async function upsertContentSourceDocument(
 	db: DbQueryClient,
 	document: NewContentSourceDocument,
 ): Promise<ContentSourceDocument> {
-	const contentSourceDocuments = coreTable(db, d1ContentSourceDocuments);
 	const now = new Date().toISOString();
 	const [saved] = await db
 		.insert(contentSourceDocuments)
@@ -187,7 +180,6 @@ export async function updateContentSourceDocumentProjection(
 		aiSearchError?: string | null;
 	},
 ): Promise<void> {
-	const contentSourceDocuments = coreTable(db, d1ContentSourceDocuments);
 	await db
 		.update(contentSourceDocuments)
 		.set({ ...projection, updatedAt: new Date().toISOString() })
@@ -201,14 +193,14 @@ export async function listContentSourceDocumentsByObjectKeys(
 ): Promise<ContentSourceDocument[]> {
 	const uniqueKeys = [...new Set(objectKeys)];
 	if (uniqueKeys.length === 0) return [];
-	const contentSourceDocuments = coreTable(db, d1ContentSourceDocuments);
+
 	return db
 		.select()
 		.from(contentSourceDocuments)
 		.where(
 			and(
 				eq(contentSourceDocuments.appId, appId),
-				anyIds(db, contentSourceDocuments.objectKey, uniqueKeys),
+				sql`${contentSourceDocuments.objectKey} = ANY(${pgTextArray(uniqueKeys)}::text[])`,
 			),
 		);
 }

@@ -1,3 +1,4 @@
+import type { ContentSourceConfigJson } from "../schema/content-sources";
 import type {
 	GraphProjectionEntityKind,
 	GraphProjectionMaintenanceEnvironment,
@@ -3797,13 +3798,18 @@ export const contentSourceDocuments = pgTable(
 		sourceId: text("source_id"),
 		canonicalUrl: text("canonical_url").notNull(),
 		sourceRevision: text("source_revision").notNull(),
-		visibility: text("visibility").notNull(),
+		visibility: text("visibility")
+			.$type<"public" | "private" | "disabled">()
+			.notNull(),
 		objectKey: text("object_key").notNull(),
 		digest: text("digest").notNull(),
 		title: text("title").notNull(),
 		contentType: text("content_type").notNull(),
 		aiSearchItemId: text("ai_search_item_id"),
-		aiSearchStatus: text("ai_search_status").notNull().default("pending"),
+		aiSearchStatus: text("ai_search_status")
+			.$type<"pending" | "completed" | "failed">()
+			.notNull()
+			.default("pending"),
 		aiSearchError: text("ai_search_error"),
 		createdAt: text("created_at")
 			.notNull()
@@ -3852,13 +3858,17 @@ export const contentSources = pgTable(
 	{
 		id: text("id").primaryKey(),
 		appId: text("app_id").notNull(),
-		sourceType: text("source_type").notNull(),
+		sourceType: text("source_type")
+			.$type<"webpage" | "website" | "sitemap" | "rss" | "manual" | "pdf">()
+			.notNull(),
 		sourceUrl: text("source_url").notNull(),
 		title: text("title"),
 		lastIngestedAt: text("last_ingested_at"),
-		lastIngestStatus: text("last_ingest_status").default("pending"),
+		lastIngestStatus: text("last_ingest_status")
+			.$type<"pending" | "success" | "failed" | "stale">()
+			.default("pending"),
 		documentCount: bigint("document_count", { mode: "number" }).default(0),
-		config: jsonb("config"),
+		config: jsonb("config").$type<ContentSourceConfigJson>(),
 		lastError: text("last_error"),
 		createdAt: text("created_at").default(
 			sql.raw(
@@ -5515,7 +5525,18 @@ export const kernelConversationArtifactPins = pgTable(
 		artifactName: text("artifact_name").notNull(),
 		artifactKind: text("artifact_kind").notNull(),
 		mimeType: text("mime_type"),
-		attachedByType: text("attached_by_type").notNull(),
+		attachedByType: text("attached_by_type")
+			.$type<
+				| "user"
+				| "tedi"
+				| "service"
+				| "external_agent"
+				| "api_key"
+				| "m2m"
+				| "anonymous"
+				| "kernel"
+			>()
+			.notNull(),
 		attachedById: text("attached_by_id").notNull(),
 		createdAt: text("created_at").notNull(),
 	},

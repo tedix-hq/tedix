@@ -1,13 +1,14 @@
 import { and, desc, eq, gt, ne, notInArray, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
+
 import type { DbQueryClient } from "../query-client";
-import { userConfigs as schemaUserConfigs } from "../schema/user-configs";
+
 import {
 	buildUpsertUserConfigStatement,
 	upsertUserConfig,
 } from "./user-configs";
-import { anyIds, likeText } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { userConfigs } from "../schema-pg/core";
 
 const pushNamespace = (organizationId: string) => `os.push:${organizationId}`;
 export async function savePushConfig(
@@ -31,12 +32,11 @@ export async function savePushVisibility(
 	key: `visible:${string}`,
 	conversationId: string,
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	const namespace = pushNamespace(scope.organizationId);
 	const otherVisibilityRows = and(
 		eq(userConfigs.userId, scope.userId),
 		eq(userConfigs.namespace, namespace),
-		likeText(db, userConfigs.key, "visible:%"),
+		sql`translate(${userConfigs.key}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${"visible:%"}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`,
 		ne(userConfigs.key, key),
 	);
 	const newestOtherKeys = db
@@ -68,7 +68,6 @@ export async function listPushConfigs(
 	scope: { organizationId: string; userId: string },
 	prefix: string,
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	return db
 		.select()
 		.from(userConfigs)
@@ -76,7 +75,7 @@ export async function listPushConfigs(
 			and(
 				eq(userConfigs.userId, scope.userId),
 				eq(userConfigs.namespace, pushNamespace(scope.organizationId)),
-				likeText(db, userConfigs.key, `${prefix}%`),
+				sql`translate(${userConfigs.key}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${`${prefix}%`}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`,
 			),
 		)
 		.limit(100);
@@ -86,7 +85,6 @@ export async function listPushSubscriptionKeys(
 	db: DbQueryClient,
 	scope: { organizationId: string; userId: string },
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	return db
 		.select({
 			key: userConfigs.key,
@@ -98,7 +96,7 @@ export async function listPushSubscriptionKeys(
 			and(
 				eq(userConfigs.userId, scope.userId),
 				eq(userConfigs.namespace, pushNamespace(scope.organizationId)),
-				likeText(db, userConfigs.key, "subscription:%"),
+				sql`translate(${userConfigs.key}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${"subscription:%"}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`,
 			),
 		)
 		.orderBy(
@@ -113,14 +111,14 @@ export async function deletePushConfigs(
 	keys: string[],
 ) {
 	if (!keys.length) return;
-	const userConfigs = coreTable(db, schemaUserConfigs);
+
 	await db
 		.delete(userConfigs)
 		.where(
 			and(
 				eq(userConfigs.userId, scope.userId),
 				eq(userConfigs.namespace, pushNamespace(scope.organizationId)),
-				anyIds(db, userConfigs.key, keys),
+				sql`${userConfigs.key} = ANY(${pgTextArray(keys)}::text[])`,
 			),
 		);
 }
@@ -129,7 +127,6 @@ export async function deletePushConfig(
 	scope: { organizationId: string; userId: string },
 	key: string,
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	await db
 		.delete(userConfigs)
 		.where(
@@ -146,7 +143,6 @@ export async function hasVisiblePushConversation(
 	conversationId: string,
 	now: number,
 ) {
-	const userConfigs = coreTable(db, schemaUserConfigs);
 	const rows = await db
 		.select({ value: userConfigs.value })
 		.from(userConfigs)
@@ -154,7 +150,7 @@ export async function hasVisiblePushConversation(
 			and(
 				eq(userConfigs.userId, scope.userId),
 				eq(userConfigs.namespace, pushNamespace(scope.organizationId)),
-				likeText(db, userConfigs.key, "visible:%"),
+				sql`translate(${userConfigs.key}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${"visible:%"}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`,
 				gt(userConfigs.updatedAt, new Date(now - 60_000).toISOString()),
 			),
 		)

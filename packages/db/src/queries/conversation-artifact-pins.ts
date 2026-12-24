@@ -1,10 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
+
 import type { DbQueryClient } from "../query-client";
-import {
-	type KernelConversationArtifactPin,
-	kernelConversationArtifactPins as d1KernelConversationArtifactPins,
-} from "../schema/conversation-artifact-pins";
+import { kernelConversationArtifactPins } from "../schema-pg/core";
+
+type KernelConversationArtifactPin =
+	typeof kernelConversationArtifactPins.$inferSelect;
 
 export class ConversationArtifactPinConflictError extends Error {
 	constructor() {
@@ -17,12 +17,8 @@ export class ConversationArtifactPinConflictError extends Error {
 
 export async function attachConversationArtifactPin(
 	db: DbQueryClient,
-	input: typeof d1KernelConversationArtifactPins.$inferInsert,
+	input: typeof kernelConversationArtifactPins.$inferInsert,
 ): Promise<KernelConversationArtifactPin> {
-	const kernelConversationArtifactPins = coreTable(
-		db,
-		d1KernelConversationArtifactPins,
-	);
 	const rows = await db
 		.insert(kernelConversationArtifactPins)
 		.values(input)
@@ -51,10 +47,6 @@ export async function listConversationArtifactPins(
 	db: DbQueryClient,
 	input: { organizationId: string; conversationId: string; limit?: number },
 ): Promise<KernelConversationArtifactPin[]> {
-	const kernelConversationArtifactPins = coreTable(
-		db,
-		d1KernelConversationArtifactPins,
-	);
 	const query = db
 		.select()
 		.from(kernelConversationArtifactPins)
@@ -72,10 +64,6 @@ export async function detachConversationArtifactPin(
 	db: DbQueryClient,
 	input: { organizationId: string; conversationId: string; pinId: string },
 ): Promise<KernelConversationArtifactPin | null> {
-	const kernelConversationArtifactPins = coreTable(
-		db,
-		d1KernelConversationArtifactPins,
-	);
 	const rows = await db
 		.delete(kernelConversationArtifactPins)
 		.where(

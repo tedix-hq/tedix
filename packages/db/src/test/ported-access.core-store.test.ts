@@ -1,5 +1,7 @@
 import {
 	apiKeys as pgApiKeys,
+	apps as pgApps,
+	contentSources,
 	organizationMembers as pgOrganizationMembers,
 	organizations as pgOrganizations,
 	tedis as pgTedis,
@@ -9,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
 	createContentSource,
+	getContentSource,
 	deleteContentSource,
 	listAppsWithContentSources,
 	listContentSourceDocumentsByObjectKeys,
@@ -55,7 +58,6 @@ import {
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { apps } from "../schema/apps";
-import { contentSources } from "../schema/content-sources";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { tedis } from "../schema/tedis";
 import {
@@ -467,107 +469,113 @@ for (const store of ["d1", "postgres"] as const)
 				});
 			});
 
-		it("loads only apps with content sources and groups their newest sources first", async () => {
-			await seedOrganizations(db, "sync-org");
-			const metadata = { contentConfig: { syncInterval: "weekly" as const } };
-			await db.insert(coreTable(db, apps)).values(
-				["sync-app-a", "sync-app-b", "sync-app-empty"].map((id) => ({
-					id,
-					organizationId: "sync-org",
-					name: id,
-					slug: id,
-					metadata,
-				})),
-			);
-			await db.insert(coreTable(db, contentSources)).values(
-				[
+		if (store === "postgres") {
+			it("loads only apps with content sources and groups their newest sources first", async () => {
+				await seedOrganizations(db, "sync-org");
+				const metadata = { contentConfig: { syncInterval: "weekly" as const } };
+				await db.insert(pgApps).values(
+					["sync-app-a", "sync-app-b", "sync-app-empty"].map((id) => ({
+						id,
+						organizationId: "sync-org",
+						name: id,
+						slug: id,
+						metadata,
+					})),
+				);
+				await db.insert(contentSources).values(
+					[
+						{
+							id: "older",
+							appId: "sync-app-a",
+							createdAt: "2026-11-01T00:00:00.000Z",
+						},
+						{ id: "newer", appId: "sync-app-a", createdAt: now },
+						{ id: "other", appId: "sync-app-b", createdAt: now },
+					].map((source) => ({
+						...source,
+						sourceType: "website" as const,
+						sourceUrl: `https://example.test/${source.id}`,
+					})),
+				);
+				expect(await listAppsWithContentSources(db)).toMatchObject([
 					{
-						id: "older",
-						appId: "sync-app-a",
-						createdAt: "2026-11-01T00:00:00.000Z",
+						id: "sync-app-a",
+						metadata,
+						sources: [{ id: "newer" }, { id: "older" }],
 					},
-					{ id: "newer", appId: "sync-app-a", createdAt: now },
-					{ id: "other", appId: "sync-app-b", createdAt: now },
-				].map((source) => ({
-					...source,
-					sourceType: "website" as const,
-					sourceUrl: `https://example.test/${source.id}`,
-				})),
-			);
-			expect(await listAppsWithContentSources(db)).toMatchObject([
-				{
-					id: "sync-app-a",
-					metadata,
-					sources: [{ id: "newer" }, { id: "older" }],
-				},
-				{ id: "sync-app-b", sources: [{ id: "other" }] },
-			]);
-			expect(await listAppsWithContentSources(db, "sync-app-b")).toMatchObject([
-				{ id: "sync-app-b", sources: [{ id: "other" }] },
-			]);
-		});
+					{ id: "sync-app-b", sources: [{ id: "other" }] },
+				]);
+				expect(
+					await listAppsWithContentSources(db, "sync-app-b"),
+				).toMatchObject([{ id: "sync-app-b", sources: [{ id: "other" }] }]);
+			});
 
-		it("fences app content and resets stale search projections", async () => {
-			await seedOrganizations(db, "source-org");
-			await db.insert(coreTable(db, apps)).values(
-				["app-1", "app-2"].map((id) => ({
-					id,
-					organizationId: "source-org",
-					name: id,
-					slug: id,
-				})),
-			);
-			await createContentSource(db, {
-				id: "source",
-				appId: "app-1",
-				sourceType: "website",
-				sourceUrl: "https://example.test/docs",
-			});
-			expect(await deleteContentSource(db, "source", "app-2")).toBe(false);
+			it("fences app content and resets stale search projections", async () => {
+				await seedOrganizations(db, "source-org");
+				await db.insert(pgApps).values(
+					["app-1", "app-2"].map((id) => ({
+						id,
+						organizationId: "source-org",
+						name: id,
+						slug: id,
+					})),
+				);
+				await createContentSource(db, {
+					id: "source",
+					appId: "app-1",
+					sourceType: "website",
+					sourceUrl: "https://example.test/docs",
+					config: { includePaths: ["/docs/*"] },
+				});
+				expect(await deleteContentSource(db, "source", "app-2")).toBe(false);
+				expect((await getContentSource(db, "source"))?.config).toEqual({
+					includePaths: ["/docs/*"],
+				});
 
-			const document = {
-				id: "doc-1",
-				appId: "app-1",
-				sourceId: null,
-				canonicalUrl: "https://example.test/docs",
-				sourceRevision: "first",
-				visibility: "private" as const,
-				objectKey: "sources/docs.md",
-				digest: "first",
-				title: "Docs",
-				contentType: "docs",
-			};
-			await upsertContentSourceDocument(db, document);
-			await updateContentSourceDocumentProjection(db, document.id, {
-				aiSearchItemId: "item-1",
-				aiSearchStatus: "completed",
-			});
-			const updated = await upsertContentSourceDocument(db, {
-				...document,
-				id: "replacement",
-				sourceRevision: "second",
-				digest: "second",
-			});
-			expect(updated).toMatchObject({
-				id: document.id,
-				digest: "second",
-				aiSearchItemId: null,
-				aiSearchStatus: "pending",
-			});
-			await upsertContentSourceDocument(db, {
-				...document,
-				id: "doc-2",
-				appId: "app-2",
-			});
-			expect(
-				(
-					await listContentSourceDocumentsByObjectKeys(db, "app-1", [
-						document.objectKey,
-					])
-				).map(({ id }) => id),
-			).toEqual([document.id]);
-			expect(await deleteContentSource(db, "source", "app-1")).toBe(true);
-		}, 30_000);
+				const document = {
+					id: "doc-1",
+					appId: "app-1",
+					sourceId: null,
+					canonicalUrl: "https://example.test/docs",
+					sourceRevision: "first",
+					visibility: "private" as const,
+					objectKey: "sources/docs.md",
+					digest: "first",
+					title: "Docs",
+					contentType: "docs",
+				};
+				await upsertContentSourceDocument(db, document);
+				await updateContentSourceDocumentProjection(db, document.id, {
+					aiSearchItemId: "item-1",
+					aiSearchStatus: "completed",
+				});
+				const updated = await upsertContentSourceDocument(db, {
+					...document,
+					id: "replacement",
+					sourceRevision: "second",
+					digest: "second",
+				});
+				expect(updated).toMatchObject({
+					id: document.id,
+					digest: "second",
+					aiSearchItemId: null,
+					aiSearchStatus: "pending",
+				});
+				await upsertContentSourceDocument(db, {
+					...document,
+					id: "doc-2",
+					appId: "app-2",
+				});
+				expect(
+					(
+						await listContentSourceDocumentsByObjectKeys(db, "app-1", [
+							document.objectKey,
+						])
+					).map(({ id }) => id),
+				).toEqual([document.id]);
+				expect(await deleteContentSource(db, "source", "app-1")).toBe(true);
+			}, 30_000);
+		}
 
 		it("keeps workspace reports tenant-scoped and rejects stale snapshots", async () => {
 			await seedOrganizations(db, "summary-org", "other-summary-org");
