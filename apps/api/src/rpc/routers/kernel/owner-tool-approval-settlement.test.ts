@@ -649,6 +649,11 @@ describe("owner tool approval settlement", () => {
 	);
 	it.each([
 		{ patch: {}, allowed: true },
+		// A call raised under a person's own login runs on their own approval,
+		// never on another owner's.
+		{ patch: {}, raisedBy: "reviewer", allowed: true },
+		{ patch: {}, raisedBy: "owner-1", allowed: false },
+		{ patch: { userRole: "member" }, raisedBy: "reviewer", allowed: false },
 		{ patch: { userRole: "member" }, allowed: false },
 		{
 			patch: { user: { sub: "reviewer", scope: "mcp:apps.read" } },
@@ -665,12 +670,14 @@ describe("owner tool approval settlement", () => {
 		{ patch: { organizationId: "other-org" }, allowed: false },
 	])(
 		"uses the OS approver's live connection permission: %j",
-		async ({ patch, allowed }) => {
+		async ({ patch, raisedBy, allowed }) => {
 			const row = approval({
 				resolvedBy: "user:reviewer",
 				payload: {
 					...payload,
-					requestingAgent: { principalId: "agent" },
+					...(raisedBy
+						? { initiatedByUserId: raisedBy }
+						: { requestingAgent: { principalId: "agent" } }),
 					target: { transport: "mcp" },
 				},
 			});
@@ -694,7 +701,7 @@ describe("owner tool approval settlement", () => {
 						verifiedHumanBearerToken: "approver-session",
 						payload: expect.objectContaining({
 							initiatedByUserId: "reviewer",
-							approvalRequesterUserId: "owner-1",
+							...(!raisedBy && { approvalRequesterUserId: "owner-1" }),
 						}),
 					}),
 				);

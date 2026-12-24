@@ -141,10 +141,10 @@ export function hasVerifiedRequesterGrant(
 		((Array.isArray(context.user.scopes) &&
 			context.user.scopes.includes("connections.execute")) ||
 			// Product sessions carry tenant permissions, not OAuth scopes. Only
-			// the human's exact approval may delegate their live connection access;
-			// an OAuth client remains bounded by its own consented scopes.
-			(Boolean(payload.requestingAgent) &&
-				context.organizationId === organizationId &&
+			// the human's exact approval may delegate their live connection access,
+			// for an agent's call or one raised under their own login; an OAuth
+			// client remains bounded by its own consented scopes.
+			(context.organizationId === organizationId &&
 				!context.serviceBindingPrincipal &&
 				!isOAuthClientToken(context.user) &&
 				extractJwtScopes(context.user).length === 0 &&

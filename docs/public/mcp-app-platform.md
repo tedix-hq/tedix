@@ -140,6 +140,18 @@ Changing any of those voids it, and the agent has to ask again. When an
 approved call does not run, the approval shows why, and Tedix adds a comment
 to the Work and wakes the agent that is waiting for the result.
 
+When an agent session works under your own login, a call through a connected
+provider can also wait for your approval. Approving it yourself in Tedix OS
+runs that call with your current connection access. If another owner approves
+it, it does not run, because an approver never lends their access to your call.
+When an approved call shows that the requester has to send it again, nothing
+reached the provider. To send it again safely:
+
+1. Dismiss the failed request in Tedix OS.
+2. Read the current state from the provider, and build the call from that.
+3. Send the call as a new request, and approve it as the person who sent it.
+4. Read the provider again to confirm the change.
+
 The call's result stays private to the person who started it. The agent that
 asked can also read it while it holds the current Attempt of that Work, so
 the Attempt that resumes after the approval continues from the result
