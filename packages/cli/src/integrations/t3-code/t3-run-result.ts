@@ -130,7 +130,12 @@ export function extractT3RunTelemetry(
 			})
 		: null;
 
+	const nativeUsageSession =
+		state.attempts?.length === 1 && state.attempts[0]?.runId === runId
+			? state.attempts[0].nativeThreadId
+			: undefined;
 	return {
+		...(nativeUsageSession && { nativeUsageSession }),
 		usage: usageParsed?.success ? usageParsed.data : null,
 		...(samples.length ? { usageSamples: samples } : {}),
 		tools,

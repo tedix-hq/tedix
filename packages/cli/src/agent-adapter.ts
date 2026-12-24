@@ -45,6 +45,8 @@ export interface AgentFailure {
 }
 
 export interface AgentTurnTelemetry {
+	/** Local receipt reference only. Never include in reported telemetry. */
+	nativeUsageSession?: string;
 	usage: LaneObservation["usage"];
 	usageSamples?: NonNullable<LaneObservation["usageSamples"]>;
 	tools: Record<string, number>;

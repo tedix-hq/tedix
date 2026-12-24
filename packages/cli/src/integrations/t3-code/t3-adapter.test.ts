@@ -1,4 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
+import { Database } from "bun:sqlite";
+import { managedRequestSamples } from "../../managed-request-samples";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -51,6 +53,83 @@ function threadState(
 		error: null,
 	};
 }
+
+it("uses only an isolated managed session with exactly matching request counters", () => {
+	const root = mkdtempSync(join(tmpdir(), "runner-counters-"));
+	dirs.push(root);
+	const env = { TEDIX_CONFIG_DIR: root, XDG_DATA_HOME: root };
+	const cwd = join(root, "dispatchers", "runner", "runs", "work-2", "repo");
+	const session = "ses_0123456789abABCDEFGHIJKLMN";
+	mkdirSync(join(root, "opencode"));
+	const db = new Database(join(root, "opencode", "opencode.db"));
+	try {
+		db.exec(`CREATE TABLE session_v2(id TEXT PRIMARY KEY,directory TEXT,parent_id TEXT,fork_session_id TEXT);
+			CREATE TABLE session_message(session_id TEXT,seq INTEGER,type TEXT,data TEXT);`);
+		db.run("INSERT INTO session_v2 VALUES(?,?,NULL,NULL)", [session, cwd]);
+		db.run("INSERT INTO session_message VALUES(?,1,'user',NULL)", [session]);
+		for (const seq of [2, 3])
+			db.run("INSERT INTO session_message VALUES(?,?,'assistant',?)", [
+				session,
+				seq,
+				JSON.stringify({
+					model: { providerID: "azure", id: "test" },
+					tokens: {
+						input: 1,
+						cache: { read: 149999, write: 10000 },
+						output: 40,
+						reasoning: 3,
+					},
+				}),
+			]);
+		const state = threadState({ model: "azure/test" });
+		state.attempts = [
+			{ id: "attempt", runId: "run-1", nativeThreadId: session },
+		];
+		state.providerTurns = [
+			{
+				id: "turn",
+				runAttemptId: "attempt",
+				turnTokenUsage: {
+					inputTokens: 320000,
+					cachedInputTokens: 299998,
+					cacheCreationTokens: 20000,
+					outputTokens: 86,
+					reasoningTokens: 6,
+				},
+			},
+		];
+		const result = extractT3RunTelemetry(state, "run-1");
+		const total = result.usageSamples![0]!;
+		const read = () =>
+			managedRequestSamples(
+				"work",
+				cwd,
+				result.nativeUsageSession!,
+				total,
+				env,
+			);
+		expect(read()).toMatchObject([
+			{ input: 160000, output: 43, granularity: "request" },
+			{ input: 160000, output: 43, granularity: "request" },
+		]);
+		expect(
+			managedRequestSamples("another", cwd, session, total, env),
+		).toBeUndefined();
+		expect(
+			managedRequestSamples("work", cwd, session, { ...total, cached: 0 }, env),
+		).toBeUndefined();
+		db.run("UPDATE session_v2 SET directory = ?", [root]);
+		expect(read()).toBeUndefined();
+		expect(
+			managedRequestSamples("work", root, session, total, env),
+		).toBeUndefined();
+		db.run("UPDATE session_v2 SET directory = ?", [cwd]);
+		db.run("INSERT INTO session_message VALUES(?,4,'user',NULL)", [session]);
+		expect(read()).toBeUndefined();
+	} finally {
+		db.close();
+	}
+});
 
 it("keeps T3 turn totals separate from request-level token counts", () => {
 	const state = threadState();

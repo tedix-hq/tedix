@@ -74,6 +74,7 @@ export type T3Config = z.infer<typeof configSchema>;
 const t3AttemptSchema = z.object({
 	id: z.string().max(400),
 	runId: runIdSchema.nullish(),
+	nativeThreadId: z.string().max(200).nullish().catch(undefined),
 	status: z.string().optional(),
 });
 
