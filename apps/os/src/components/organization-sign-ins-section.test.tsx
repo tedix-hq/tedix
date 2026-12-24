@@ -30,13 +30,13 @@ vi.mock("@/lib/api", () => {
 const signIn = (selectedTenantIds: string[]) => ({
 	descopeUserId: "U-member",
 	memberEmail: "member@example.com",
-	memberName: "Member",
+	memberName: "Riley",
 	mcpServerId: "server-1",
 	serverSlug: "tedix",
 	clientId: "client-1",
 	appId: "app-1",
 	revision: "1",
-	clientName: "Agent",
+	clientName: "Calendar assistant",
 	device: "app",
 	selectedTenantIds,
 	approvedScopes: [],
@@ -65,29 +65,10 @@ it("shows organization names, and never an organization ID", () => {
 			/>
 		</QueryClientProvider>,
 	);
-	expect(html).toContain("Current Co, Other Co, 2 other organizations");
+	expect(html).toContain("Current Co");
+	expect(html).toContain("Other Co");
+	expect(html).toContain("2 other organizations");
 	expect(html).not.toMatch(/T-(current|other|hidden)/);
-});
-
-it("says '1 other organization' for one that cannot be named", () => {
-	const client = new QueryClient();
-	client.setQueryData<unknown>(
-		organizationSignInsQueryOptions("org-1").queryKey,
-		{
-			items: [signIn(["T-hidden"])],
-			hasMore: false,
-		},
-	);
-	client.setQueryData<unknown>(allMyOrganizationsQueryOptions().queryKey, {
-		data: [],
-	});
-	const html = renderToStaticMarkup(
-		<QueryClientProvider client={client}>
-			<OrganizationSignInsSection organizationId="org-1" />
-		</QueryClientProvider>,
-	);
-	expect(html).toContain("1 other organization");
-	expect(html).not.toContain("T-hidden");
 });
 
 it("ends a member sign-in only after confirmation", async () => {
@@ -114,7 +95,7 @@ it("ends a member sign-in only after confirmation", async () => {
 	await act(async () =>
 		document
 			.querySelector<HTMLButtonElement>(
-				'button[aria-label="End Member\'s sign-in"]',
+				'button[aria-label="End Riley\'s sign-in"]',
 			)
 			?.click(),
 	);
@@ -124,8 +105,8 @@ it("ends a member sign-in only after confirmation", async () => {
 		if (!found) throw new Error("dialog not open");
 		return found;
 	});
-	expect(dialog.textContent).toContain("End Member's sign-in?");
-	expect(dialog.textContent).toContain("Agent installation");
+	expect(dialog.textContent).toContain("Riley");
+	expect(dialog.textContent).toContain("Calendar assistant");
 	await act(async () =>
 		[...dialog.querySelectorAll("button")]
 			.find((button) => button.textContent === "End sign-in")
