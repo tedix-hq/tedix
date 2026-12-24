@@ -64,6 +64,8 @@ export function recordRouteResult(
 		(outcome === "failed" &&
 			(failure?.source === "runner" || failure?.source === "tedix"));
 	if (routing?.capacityRefused === true) return; // Provider capacity has its own backoff.
+	// The run finished; Tedix refusing its result says nothing about the route.
+	if (failure?.step === "settlement_refused") return;
 	if (
 		failed &&
 		(failure?.category === "credential_exchange" ||

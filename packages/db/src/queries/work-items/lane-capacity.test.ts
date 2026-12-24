@@ -879,6 +879,9 @@ it("pins task terms, rejects excess child limits and invalid results, and caps h
 			}),
 		).rejects.toThrow();
 	}
+	await expect(
+		f.settle(run.attempt, "succeeded", { settledAt: now }),
+	).rejects.toThrow("Task result is missing or invalid");
 	expect(
 		(
 			await f.engine.query(

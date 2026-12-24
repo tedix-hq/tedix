@@ -1,3 +1,4 @@
+import { resultRefusalReason } from "./lane-result-proof-helpers";
 import { describe, expect, it } from "bun:test";
 import * as z from "zod";
 import {
@@ -433,4 +434,14 @@ describe("target repository results", () => {
 			verifyRepositoryLaneResult("/fictional", result, github("diverged")),
 		).rejects.toThrow("not on target main");
 	});
+});
+
+it("keeps the whole reason Tedix gave for refusing a result", () => {
+	const issue =
+		'NOT_READY: [\n  {\n    "path": ["output"],\n    "message": "expected object"\n  }\n]';
+	const error = `Tedix CLI read failed (exit 2): ${JSON.stringify({ message: `MCP tool error: CONFLICT: ${issue}`, reason: "WORK_ERROR" })}`;
+	expect(resultRefusalReason(error)).toBe(
+		'NOT_READY: [ { "path": ["output"], "message": "expected object" } ]',
+	);
+	expect(resultRefusalReason(error.slice(0, -40))).toContain("output");
 });

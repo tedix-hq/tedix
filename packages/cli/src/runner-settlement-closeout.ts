@@ -7,6 +7,7 @@ import {
 	LaneResultRefusedError,
 	LaneResultRevisionError,
 } from "./lane-result-proof";
+import { resultRefusalReason } from "./lane-result-proof-helpers";
 import { recordUnlandedCommits } from "./lane-retained-checkout";
 import { isSettlementOutcome } from "./lane-retry-state";
 import { isMissingAgentSession } from "./lease-renewer";
@@ -246,11 +247,7 @@ export async function closeoutAttempt(
 			error instanceof CliReadError &&
 			/\bNOT_READY:/.test(error.message)
 		)
-			throw new LaneResultRefusedError(
-				(error.message.match(/NOT_READY:[^"\\{]*/)?.[0] ?? error.message)
-					.replace(/[\s—-]+$/, "")
-					.slice(0, 600),
-			);
+			throw new LaneResultRefusedError(resultRefusalReason(error.message));
 		if (
 			complete &&
 			error instanceof CliReadError &&

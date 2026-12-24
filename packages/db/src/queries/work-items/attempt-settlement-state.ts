@@ -4,6 +4,7 @@ import type { WorkAttemptRepositoryLifecycle } from "@tedix/api-contract/schemas
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
 import { and, eq } from "drizzle-orm";
+import * as z from "zod";
 import type { DbQueryClient } from "../../query-client";
 import type {
 	WorkAttempt,
@@ -140,7 +141,11 @@ export async function validateSettlementTaskResult(
 	} catch (error) {
 		throw new WorkFactoryError(
 			"NOT_READY",
-			error instanceof Error ? error.message : "Invalid task result",
+			error instanceof z.ZodError
+				? `Task result is missing or invalid. ${z.prettifyError(error)}`
+				: error instanceof Error
+					? error.message
+					: "Invalid task result",
 		);
 	}
 	if ((params.costMicros ?? 0) > contract.budget.maxCostUsd * 1_000_000)

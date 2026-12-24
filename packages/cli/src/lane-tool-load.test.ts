@@ -99,6 +99,20 @@ it("shares backoff across local runners, isolated by model, until expiry or a su
 		},
 	};
 	recordRouteResult(second, credentialFailure, now + minute);
+	// Tedix refused a finished run's result; the route itself worked.
+	recordRouteResult(
+		second,
+		{
+			...receipt,
+			attemptId: "refused-result",
+			failure: {
+				source: "runner",
+				step: "settlement_refused",
+				category: "runner_error",
+			},
+		},
+		now + minute,
+	);
 	recordRouteResult(
 		second,
 		{
