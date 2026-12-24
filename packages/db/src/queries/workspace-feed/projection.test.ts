@@ -3,21 +3,15 @@ import {
 	publishWorkspaceAction,
 	WORKSPACE_ACTION_PROJECTION_CHUNK,
 } from "./action-publication";
-import { DatabaseSync } from "node:sqlite";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import type { WorkspaceChangeEvent } from "@tedix/api-contract/schemas/workspace-feed";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { osWorkspaces, osWorkspaceResources } from "../../schema/os-workspaces";
+import { onTestFinished, describe, expect, it, vi } from "vite-plus/test";
 import {
+	osWorkspaces,
+	osWorkspaceResources,
 	workspaceActivity,
-	workspaceFeedCursors,
-	workspaceFeedLedger,
 	workspaceOutputIndex,
-} from "../../schema/workspace-feed";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+} from "../../schema-pg/core";
 import { appendWorkspaceFeedLedger, listWorkspaceFeedLedger } from "./ledger";
 import {
 	applyWorkspaceChangeEvents,
@@ -33,39 +27,14 @@ const OUTPUT = "00000000-0000-4000-8000-000000000010";
 const WORK = "00000000-0000-4000-8000-000000000020";
 const viewer = { userIds: ["user-1"] };
 
-async function createFixture(store: "d1" | "postgres") {
-	let db;
-	let close: () => void | Promise<void>;
-	if (store === "postgres") {
-		const fixture = await createMigratedPostgres();
-		db = fixture.db;
-		close = fixture.close;
-		await fixture.engine.query(
-			"INSERT INTO organizations(id,name,slug) VALUES ($1,'Org','org')",
-			[ORG],
-		);
-	} else {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = ON;");
-		sqlite.exec(
-			"CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL); INSERT INTO organizations VALUES ('" +
-				ORG +
-				"');",
-		);
-		sqlite.exec(
-			schemaDdl(
-				osWorkspaces,
-				osWorkspaceResources,
-				workspaceFeedLedger,
-				workspaceFeedCursors,
-				workspaceActivity,
-				workspaceOutputIndex,
-			),
-		);
-		db = createDbQueryClient(createD1Facade(sqlite));
-		close = () => sqlite.close();
-	}
-	await db.insert(coreTable(db, osWorkspaces)).values({
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES ($1,'Org','org')",
+		[ORG],
+	);
+	await db.insert(osWorkspaces).values({
 		id: WS,
 		organizationId: ORG,
 		name: "Finance",
@@ -76,7 +45,7 @@ async function createFixture(store: "d1" | "postgres") {
 		createdAt: "2026-11-07T09:00:00.000Z",
 		updatedAt: "2026-11-07T09:00:00.000Z",
 	});
-	return { db, close };
+	return db;
 }
 
 function event(
@@ -98,23 +67,14 @@ function event(
 	};
 }
 
-for (const store of ["d1", "postgres"] as const) {
-	const closers: (() => void | Promise<void>)[] = [];
-	afterEach(async () => {
-		for (const close of closers.splice(0)) await close();
-	});
-	async function fixture() {
-		const fixture = await createFixture(store);
-		closers.push(fixture.close);
-		return fixture.db;
-	}
-	describe(`applyWorkspaceChangeEvents: ${store}`, () => {
+describe("workspace feed", () => {
+	describe("applyWorkspaceChangeEvents", () => {
 		it("hides removed uploads from the library and search even with an active output index", async () => {
 			const db = await fixture();
 			await applyWorkspaceChangeEvents(db, [
 				event(1, { summary: { title: "Photo.png", outputKind: "document" } }),
 			]);
-			await db.insert(coreTable(db, osWorkspaceResources)).values({
+			await db.insert(osWorkspaceResources).values({
 				...scope,
 				id: OUTPUT,
 				providerId: "tedix",
@@ -306,7 +266,7 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 	});
 
-	describe(`activity coverage: ${store}`, () => {
+	describe("activity coverage", () => {
 		it("rolls back all projections and the cursor after a later event fails", async () => {
 			const db = await fixture();
 			await expect(
@@ -317,12 +277,8 @@ for (const store of ["d1", "postgres"] as const) {
 				]),
 			).rejects.toThrow();
 			expect(await getWorkspaceFeedCursor(db, scope)).toBe(0);
-			expect(await db.select().from(coreTable(db, workspaceActivity))).toEqual(
-				[],
-			);
-			expect(
-				await db.select().from(coreTable(db, workspaceOutputIndex)),
-			).toEqual([]);
+			expect(await db.select().from(workspaceActivity)).toEqual([]);
+			expect(await db.select().from(workspaceOutputIndex)).toEqual([]);
 		});
 
 		it("accepts legacy link metadata in one batch and treats search wildcards literally", async () => {
@@ -461,7 +417,7 @@ for (const store of ["d1", "postgres"] as const) {
 		it("excludes orphaned workspace scopes and keeps equal timestamp/sequence pages complete", async () => {
 			const db = await fixture();
 			const second = "00000000-0000-4000-8000-000000000003";
-			await db.insert(coreTable(db, osWorkspaces)).values({
+			await db.insert(osWorkspaces).values({
 				id: second,
 				organizationId: ORG,
 				name: "Other",
@@ -509,11 +465,9 @@ for (const store of ["d1", "postgres"] as const) {
 		await applyWorkspaceChangeEvents(db, saves);
 		await applyWorkspaceChangeEvents(db, saves);
 		expect(
-			(await db.select().from(coreTable(db, workspaceActivity))).map(
-				(row) => row.revision,
-			),
+			(await db.select().from(workspaceActivity)).map((row) => row.revision),
 		).toEqual([1, 4]);
-		const index = await db.select().from(coreTable(db, workspaceOutputIndex));
+		const index = await db.select().from(workspaceOutputIndex);
 		expect(index.map((row) => row.revision)).toEqual([1, 2, 3, 4]);
 		expect(index.filter((row) => row.isCurrent)).toMatchObject([
 			{ revision: 4 },
@@ -530,9 +484,7 @@ for (const store of ["d1", "postgres"] as const) {
 			event(3, { ...same, summary: { title: "Renamed" } }),
 		]);
 		expect(
-			(await db.select().from(coreTable(db, workspaceActivity))).map(
-				(row) => row.seq,
-			),
+			(await db.select().from(workspaceActivity)).map((row) => row.seq),
 		).toEqual([1, 3]);
 		expect(await getWorkspaceFeedCursor(db, scope)).toBe(3);
 	});
@@ -561,7 +513,7 @@ for (const store of ["d1", "postgres"] as const) {
 			event(5, { ...archived, summary: { title: "Plan" } }),
 		]);
 		expect(
-			(await db.select().from(coreTable(db, workspaceActivity)))
+			(await db.select().from(workspaceActivity))
 				.sort((a, b) => a.seq - b.seq)
 				.map((row) => [row.seq, row.summary]),
 		).toEqual([
@@ -587,9 +539,7 @@ for (const store of ["d1", "postgres"] as const) {
 			}),
 		]);
 		expect(
-			(await db.select().from(coreTable(db, workspaceActivity)))
-				.map((row) => row.seq)
-				.sort(),
+			(await db.select().from(workspaceActivity)).map((row) => row.seq).sort(),
 		).toEqual([1, 2]);
 	});
-}
+});

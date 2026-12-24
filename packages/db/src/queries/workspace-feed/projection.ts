@@ -18,14 +18,12 @@ import type {
 	WorkspaceChangeSummary,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { and, eq, ne, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workspaceActivity as d1WorkspaceActivity,
-	workspaceFeedCursors as d1WorkspaceFeedCursors,
-	workspaceOutputIndex as d1WorkspaceOutputIndex,
-} from "../../schema/workspace-feed";
+	workspaceActivity,
+	workspaceFeedCursors,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 
 export type WorkspaceChangeOutcome = "applied" | "duplicate" | "gap";
 
@@ -55,7 +53,6 @@ export async function getWorkspaceFeedCursor(
 	db: DbQueryClient,
 	scope: Pick<WorkspaceChangeEvent, "organizationId" | "workspaceId">,
 ): Promise<number> {
-	const workspaceFeedCursors = coreTable(db, d1WorkspaceFeedCursors);
 	const [row] = await db
 		.select({
 			organizationId: workspaceFeedCursors.organizationId,
@@ -77,7 +74,6 @@ export async function applyWorkspaceChangeEvents(
 	events: readonly WorkspaceChangeEvent[],
 	options: { appliedAt?: string } = {},
 ): Promise<ApplyWorkspaceChangeEventsResult> {
-	const workspaceFeedCursors = coreTable(db, d1WorkspaceFeedCursors);
 	const outcomes = new Map<number, WorkspaceChangeOutcome>();
 	const first = events[0];
 	if (!first) return { outcomes, applied: 0, lastSeq: 0 };
@@ -150,7 +146,6 @@ function projectionStatements(
 	event: WorkspaceChangeEvent,
 	appliedAt: string,
 ): BatchStatement[] {
-	const workspaceActivity = coreTable(db, d1WorkspaceActivity);
 	const summary = event.summary;
 	const statements: BatchStatement[] = [];
 	if (event.kind !== "output" || !summary.continuesBurst) {
@@ -185,14 +180,8 @@ function projectionStatements(
 		if (event.kind === "output") {
 			const sameChange = sql`earlier.organization_id = ${event.organizationId} AND earlier.workspace_id = ${event.workspaceId} AND earlier.seq < ${event.seq} AND earlier.kind = 'output' AND earlier.entity_id = ${event.id} AND earlier.revision = ${event.revision} AND earlier.change_record_id = ${event.changeRecordId} AND earlier.occurred_at = ${event.at}`;
 			const described = clip(summary.description, 500) !== null;
-			const sameTitle =
-				coreStore(db) === "postgres"
-					? sql`earlier.title IS NOT DISTINCT FROM ${title}`
-					: sql`earlier.title IS ${title}`;
-			const sameSummary =
-				coreStore(db) === "postgres"
-					? sql`earlier.summary IS NOT DISTINCT FROM ${clip(summary.description, 500)}`
-					: sql`earlier.summary IS ${clip(summary.description, 500)}`;
+			const sameTitle = sql`earlier.title IS NOT DISTINCT FROM ${title}`;
+			const sameSummary = sql`earlier.summary IS NOT DISTINCT FROM ${clip(summary.description, 500)}`;
 			statements.push(
 				db
 					.delete(workspaceActivity)
@@ -225,7 +214,6 @@ function outputStatements(
 	db: DbQueryClient,
 	event: WorkspaceChangeEvent,
 ): BatchStatement[] {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	const summary = event.summary;
 	const createdBy = summary.createdBy ?? event.actor;
 	const searchText = searchTextOf(summary);

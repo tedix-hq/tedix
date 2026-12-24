@@ -34,6 +34,11 @@ import type {
 	BillingServiceOperationKey,
 	BillingServiceRateCardStatus,
 } from "../schema/billing-service-credits";
+import type {
+	WorkspaceChangeActor,
+	WorkspaceChangeKind,
+	WorkspaceChangeSummary,
+} from "@tedix/api-contract/schemas/workspace-feed";
 import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
@@ -14423,10 +14428,12 @@ export const workspaceActivity = pgTable(
 		organizationId: text("organization_id").notNull(),
 		workspaceId: text("workspace_id").notNull(),
 		seq: bigint("seq", { mode: "number" }).notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind").$type<WorkspaceChangeKind>().notNull(),
 		entityId: text("entity_id").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
-		actorKind: text("actor_kind").notNull(),
+		actorKind: text("actor_kind")
+			.$type<WorkspaceChangeActor["kind"]>()
+			.notNull(),
 		actorId: text("actor_id").notNull(),
 		changeRecordId: text("change_record_id").notNull(),
 		title: text("title"),
@@ -14478,10 +14485,12 @@ export const workspaceFeedLedger = pgTable(
 		organizationId: text("organization_id").notNull(),
 		workspaceId: text("workspace_id").notNull(),
 		seq: bigint("seq", { mode: "number" }).notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind").$type<WorkspaceChangeKind>().notNull(),
 		entityId: text("entity_id").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
-		actorKind: text("actor_kind").notNull(),
+		actorKind: text("actor_kind")
+			.$type<WorkspaceChangeActor["kind"]>()
+			.notNull(),
 		actorId: text("actor_id").notNull(),
 		changeRecordId: text("change_record_id").notNull(),
 		summary: text("summary").notNull().default("{}"),
@@ -14519,15 +14528,23 @@ export const workspaceOutputIndex = pgTable(
 		revision: bigint("revision", { mode: "number" }).notNull(),
 		revisionId: text("revision_id").notNull(),
 		isCurrent: bigint("is_current", { mode: "number" }).notNull().default(0),
-		outputKind: text("output_kind").notNull(),
+		outputKind: text("output_kind")
+			.$type<NonNullable<WorkspaceChangeSummary["outputKind"]>>()
+			.notNull(),
 		title: text("title").notNull(),
-		status: text("status").notNull(),
+		status: text("status")
+			.$type<NonNullable<WorkspaceChangeSummary["status"]>>()
+			.notNull(),
 		searchText: text("search_text").notNull().default(""),
 		note: text("note"),
-		outputCreatedByKind: text("output_created_by_kind").notNull(),
+		outputCreatedByKind: text("output_created_by_kind")
+			.$type<WorkspaceChangeActor["kind"]>()
+			.notNull(),
 		outputCreatedById: text("output_created_by_id").notNull(),
 		outputCreatedAt: text("output_created_at").notNull(),
-		revisionCreatedByKind: text("revision_created_by_kind").notNull(),
+		revisionCreatedByKind: text("revision_created_by_kind")
+			.$type<WorkspaceChangeActor["kind"]>()
+			.notNull(),
 		revisionCreatedById: text("revision_created_by_id").notNull(),
 		revisionCreatedAt: text("revision_created_at").notNull(),
 		skillRunId: text("skill_run_id"),
@@ -14575,6 +14592,10 @@ export const workspaceOutputIndex = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export type WorkspaceActivityRow = typeof workspaceActivity.$inferSelect;
+export type WorkspaceFeedLedgerRow = typeof workspaceFeedLedger.$inferSelect;
+export type WorkspaceOutputIndexRow = typeof workspaceOutputIndex.$inferSelect;
+
 export const workspaceTemplateSets = pgTable(
 	"workspace_template_sets",
 	{

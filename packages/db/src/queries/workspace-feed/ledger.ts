@@ -12,12 +12,11 @@ import type {
 	WorkspaceChangeInput,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { and, asc, eq, gte, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkspaceFeedLedgerRow,
-	workspaceFeedLedger as d1WorkspaceFeedLedger,
-} from "../../schema/workspace-feed";
+	workspaceFeedLedger,
+} from "../../schema-pg/core";
 
 const APPEND_ATTEMPTS = 64;
 
@@ -37,8 +36,7 @@ function toEvent(row: WorkspaceFeedLedgerRow): WorkspaceChangeEvent {
 }
 
 /**
- * Append one change and allocate its `seq`. D1 has no transactions, so the
- * next sequence is computed and inserted in one statement. A concurrent writer
+ * Append one change and allocate its `seq` in one statement. A concurrent writer
  * that took the same number makes the insert a no-op (`ON CONFLICT DO
  * NOTHING`) instead of a unique-key error, and the append retries. Every
  * round commits at least one contender, so the attempt budget covers a burst
@@ -48,7 +46,6 @@ export async function appendWorkspaceFeedLedger(
 	db: DbQueryClient,
 	input: WorkspaceChangeInput,
 ): Promise<WorkspaceChangeEvent> {
-	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
 	const summary = input.summary ?? {};
 	const nextSeq = sql`COALESCE(MAX(${workspaceFeedLedger.seq}), 0) + 1`;
 	for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt += 1) {
@@ -97,7 +94,6 @@ export async function listWorkspaceFeedLedger(
 		limit?: number;
 	},
 ): Promise<WorkspaceChangeEvent[]> {
-	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
 	const rows = await db
 		.select()
 		.from(workspaceFeedLedger)

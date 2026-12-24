@@ -3,13 +3,9 @@ import {
 	type WorkspaceChangeInput,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { and, eq, inArray } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { chunkForBoundParams } from "../../utils/batch";
-import {
-	workspaceActivity as d1WorkspaceActivity,
-	workspaceFeedLedger as d1WorkspaceFeedLedger,
-} from "../../schema/workspace-feed";
+import { workspaceActivity, workspaceFeedLedger } from "../../schema-pg/core";
 import { appendWorkspaceFeedLedger, listWorkspaceFeedLedger } from "./ledger";
 import {
 	applyWorkspaceChangeEvents,
@@ -21,8 +17,6 @@ export async function publishWorkspaceAction(
 	db: DbQueryClient,
 	input: WorkspaceChangeInput,
 ): Promise<void> {
-	const workspaceActivity = coreTable(db, d1WorkspaceActivity);
-	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
 	if (input.kind !== "run" || !input.summary?.action)
 		throw new Error("Workspace action metadata required");
 	WorkspaceActionSchema.parse(input.summary.action);
@@ -86,8 +80,6 @@ export async function listProjectedWorkspaceActionIds(
 		changeRecordIds: readonly string[];
 	},
 ): Promise<Set<string>> {
-	const workspaceActivity = coreTable(db, d1WorkspaceActivity);
-	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
 	const projected = new Set<string>();
 	for (const ids of chunkForBoundParams(
 		[...new Set(params.changeRecordIds)],

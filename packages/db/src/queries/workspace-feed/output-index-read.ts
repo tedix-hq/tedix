@@ -1,10 +1,9 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkspaceOutputIndexRow,
-	workspaceOutputIndex as d1WorkspaceOutputIndex,
-} from "../../schema/workspace-feed";
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 
 /**
  * Current sheet rows from `workspace_output_index` for already-authorized
@@ -27,7 +26,6 @@ export async function listWorkspaceOutputIndexSheets(
 		{ items: WorkspaceOutputIndexRow[]; truncated: boolean }
 	>();
 	if (uniqueIds.length === 0) return result;
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	const perWorkspace = Math.min(Math.max(limitPerWorkspace, 1), 500);
 	const buildQuery = (workspaceId: string) =>
 		db
@@ -70,7 +68,6 @@ export async function getWorkspaceOutputLocation(
 	db: DbQueryClient,
 	params: { organizationId: string; outputId: string },
 ) {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	const [index] = await db
 		.select({ workspaceId: workspaceOutputIndex.workspaceId })
 		.from(workspaceOutputIndex)
@@ -92,7 +89,6 @@ export async function getWorkspaceOutputIndexCurrent(
 	db: DbQueryClient,
 	params: { organizationId: string; outputId: string },
 ): Promise<WorkspaceOutputIndexRow | undefined> {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	const [row] = await db
 		.select()
 		.from(workspaceOutputIndex)
@@ -111,7 +107,6 @@ export async function getWorkspaceOutputIndexRevision(
 	db: DbQueryClient,
 	params: { organizationId: string; revisionId: string },
 ): Promise<WorkspaceOutputIndexRow | undefined> {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	const [row] = await db
 		.select()
 		.from(workspaceOutputIndex)
@@ -129,7 +124,6 @@ export async function listWorkspaceOutputIndexRevisionAccess(
 	db: DbQueryClient,
 	params: { organizationId: string; revisionIds: readonly string[] },
 ) {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	const statements = [];
 	for (let offset = 0; offset < params.revisionIds.length; offset += 50) {
 		statements.push(
@@ -167,7 +161,6 @@ export async function listWorkspaceOutputIndexCurrent(
 	db: DbQueryClient,
 	params: { organizationId: string; workspaceId: string; limit?: number },
 ): Promise<WorkspaceOutputIndexRow[]> {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	return db
 		.select()
 		.from(workspaceOutputIndex)

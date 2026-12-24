@@ -4,21 +4,17 @@
  */
 
 import { and, desc, eq, exists, inArray, lt, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import type { WorkspaceChangeKind } from "@tedix/api-contract/schemas/workspace-feed";
 import type { DbQueryClient } from "../../query-client";
 import {
-	osWorkspaces as d1OsWorkspaces,
-	osWorkspaceResources as d1OsWorkspaceResources,
-} from "../../schema/os-workspaces";
-import {
+	osWorkspaces,
+	osWorkspaceResources as uploadedFile,
 	type WorkspaceActivityRow,
-	type WorkspaceChangeKind,
 	type WorkspaceOutputIndexRow,
-	workspaceActivity as d1WorkspaceActivity,
-	workspaceFeedLedger as d1WorkspaceFeedLedger,
-	workspaceOutputIndex as d1WorkspaceOutputIndex,
-} from "../../schema/workspace-feed";
+	workspaceActivity,
+	workspaceFeedLedger,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 import { prefixedColumns } from "../../utils/select";
 import {
 	type OsWorkspaceViewer,
@@ -70,8 +66,6 @@ export async function listWorkspaceActivity(
 	params: { organizationId: string; viewer: OsWorkspaceViewer },
 	options: ListWorkspaceActivityOptions = {},
 ): Promise<WorkspaceActivityRow[]> {
-	const workspaceActivity = coreTable(db, d1WorkspaceActivity);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const conditions = [
 		eq(workspaceActivity.organizationId, params.organizationId),
 		or(
@@ -145,7 +139,7 @@ export interface ListWorkspaceOutputLibraryOptions {
 	offset?: number;
 }
 
-/** D1 caps LIKE patterns; longer terms are cut, never rejected. */
+/** Keep substring searches bounded; longer terms are cut, never rejected. */
 const LIKE_TERM_MAX = 20;
 
 function likePattern(term: string): string {
@@ -166,9 +160,6 @@ export async function listWorkspaceOutputLibrary(
 	params: { organizationId: string; viewer: OsWorkspaceViewer },
 	options: ListWorkspaceOutputLibraryOptions = {},
 ): Promise<WorkspaceOutputLibraryRow[]> {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	const uploadedFile = coreTable(db, d1OsWorkspaceResources);
 	const conditions = [
 		eq(workspaceOutputIndex.organizationId, params.organizationId),
 		eq(workspaceOutputIndex.isCurrent, 1),
@@ -191,10 +182,7 @@ export async function listWorkspaceOutputLibrary(
 	const term = options.search?.trim();
 	if (term) {
 		const pattern = likePattern(term);
-		const title =
-			coreStore(db) === "postgres"
-				? sql`translate(${workspaceOutputIndex.title}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`
-				: sql`lower(${workspaceOutputIndex.title})`;
+		const title = sql`translate(${workspaceOutputIndex.title}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
 		conditions.push(
 			or(
 				sql`${title} LIKE ${pattern} ESCAPE '\\'`,
@@ -263,7 +251,6 @@ export async function retireWorkspaceOutputIndex(
 	db: DbQueryClient,
 	params: { organizationId: string; outputId: string },
 ): Promise<void> {
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	await db
 		.update(workspaceOutputIndex)
 		.set({ isCurrent: 0 })
@@ -285,7 +272,6 @@ export async function getWorkspaceActivitySource(
 		changeRecordId: string;
 	},
 ) {
-	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
 	const [row] = await db
 		.select({ summary: workspaceFeedLedger.summary })
 		.from(workspaceFeedLedger)
