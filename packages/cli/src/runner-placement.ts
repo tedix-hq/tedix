@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/work-execution";
 import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -337,11 +338,16 @@ export class RunnerToolChoice {
 				.digest("hex");
 		if (!refusedMove && hold?.menu === menu && now < hold.retryAt) return null;
 		if (candidates.length === 0) {
+			const requirements = runnerRequirements(item);
+			const nativeRequirement = requirements?.includes("computer-use")
+				? ` Requires native computer-use${requirements.includes("demo-desktop") ? " and a prepared demo-desktop environment" : ""}.`
+				: "";
 			const reason =
-				(!refusedMove && this.toolsUnavailable(item)?.text) ||
-				(item.workKind === "browser"
-					? "No browser-capable route with eligible model settings and available capacity was offered."
-					: "No route with eligible model settings and available capacity was offered.");
+				((!refusedMove && this.toolsUnavailable(item)?.text) ||
+					(item.workKind === "browser"
+						? "No browser-capable route with eligible model settings and available capacity was offered."
+						: "No route with eligible model settings and available capacity was offered.")) +
+				nativeRequirement;
 			await this.routingHolds.record(
 				item,
 				menu,

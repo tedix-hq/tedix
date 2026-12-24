@@ -23,6 +23,8 @@ export interface RoutingWork {
 	priority?: string;
 	deadline?: string;
 	capabilities?: string[];
+	/** This dispatcher has verified native computer-use controls. */
+	nativeComputerUse?: boolean;
 	/** Operator-confirmed QA surfaces available on this runner, not account data. */
 	demoSurfaces?: string[];
 	requiredCapabilities?: readonly string[];

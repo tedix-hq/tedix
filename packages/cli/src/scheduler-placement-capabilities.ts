@@ -24,6 +24,9 @@ export function placementCapabilitiesFor(
 		...(route.capabilities ?? []),
 		...(choice?.capabilities ?? []),
 	]);
+	// Shared route settings describe the model/harness, not the local host.
+	if (!work.nativeComputerUse || traits.remoteTurn)
+		capabilities.delete("computer-use");
 	// An organization-wide route declaration alone does not establish
 	// that this machine has a dedicated, authorized demo environment.
 	for (const surface of ["web", "desktop"]) {

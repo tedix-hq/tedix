@@ -1182,6 +1182,10 @@ can control the computer and resume the session. A route or model menu
 entry can declare `computer-use`, `browser`, `persistent-reasoning`,
 `long-context`, `resume`, `interrupt` and `secrets`. The runner checks
 resume and interrupt support with the agent adapter when available.
+For `computer-use`, the dispatcher also needs `TEDIX_RUNNER_COMPUTER_USE=1`
+on a host where the declared routes have verified native controls. Independent
+Checks inherit explicit requirements, including the `qa:desktop` tag for
+checks that also need a dedicated Mac test environment.
 Declaring `secrets` does not give the agent access to a secret.
 
 Use `metadata.runnerCapabilities` to request capabilities such as

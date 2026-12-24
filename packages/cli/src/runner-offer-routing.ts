@@ -111,6 +111,7 @@ export function offerWork(
 		required: laneDispatchModelRequirement(metadata.laneDispatch),
 		...placementWorkLabels(item),
 		capabilities: [...new Set(capabilities)],
+		nativeComputerUse: context.ownerEnv.TEDIX_RUNNER_COMPUTER_USE === "1",
 		demoSurfaces: context.ownerEnv.TEDIX_QA_SURFACES?.split(",").map((s) =>
 			s.trim(),
 		),

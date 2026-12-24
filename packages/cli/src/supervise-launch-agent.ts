@@ -61,6 +61,12 @@ export function launchAgentPlist(
 		PATH: env.PATH || "/usr/bin:/bin",
 		...(env.TEDIX_CONFIG_DIR ? { TEDIX_CONFIG_DIR: env.TEDIX_CONFIG_DIR } : {}),
 		...(env.CODEX_HOME ? { CODEX_HOME: env.CODEX_HOME } : {}),
+		...(env.TEDIX_RUNNER_COMPUTER_USE === "1"
+			? { TEDIX_RUNNER_COMPUTER_USE: "1" }
+			: {}),
+		...(env.TEDIX_QA_SURFACES
+			? { TEDIX_QA_SURFACES: env.TEDIX_QA_SURFACES }
+			: {}),
 	};
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

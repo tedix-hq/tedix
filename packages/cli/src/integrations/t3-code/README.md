@@ -46,12 +46,16 @@ put that instance in backoff.
 
 Use `metadata.requiredCapabilities` to name route requirements. Declare
 `browser` or `computer-use` on the routes that can provide them.
+Set `TEDIX_RUNNER_COMPUTER_USE=1` in a dispatcher's environment only after
+verifying native controls on that host for the routes that declare `computer-use`.
+For a macOS background service, supply the variables when installing the host agent.
 For end-to-end QA, tag Work `qa:web` or `qa:desktop`. A web route needs
 `browser` and `demo-web`; a Mac desktop route needs `computer-use` and
 `demo-desktop`. After verifying the dedicated test environment on a runner,
 set `TEDIX_QA_SURFACES` to `web`, `desktop`, or `web,desktop` there.
-Remove the surface if access lapses. This is an operator readiness signal,
-not a login or an access grant. Check-only settings remain Check-only.
+Independent Checks keep these routing requirements. Remove the corresponding
+setting if native controls or the test environment stop working. These settings
+describe host readiness; they do not grant access.
 Report missing controls as `browser` or `computer-use` for one alternate
 placement. Missing access or an unknown capability waits for review.
 Use `metadata.runnerCapabilities` for machine-specific requirements:

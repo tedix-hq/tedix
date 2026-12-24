@@ -625,6 +625,36 @@ describe("Work review on hand-in", () => {
 		return { db, engine, checkId, startCheck, settleCheck, original, children };
 	}
 
+	it("preserves explicit Desktop routing requirements on an independent Check", async () => {
+		const { db } = await fixture();
+		await db
+			.update(workItems)
+			.set({
+				metadata: {
+					tags: ["qa:desktop", "mechanical"],
+					requiredCapabilities: ["computer-use"],
+					runnerCapabilities: ["demo-desktop"],
+					laneDispatch: { executor: "codex" },
+					localDesktop: { deviceId: "delivery-device" },
+				},
+			})
+			.where(eq(workItems.id, caller.workItemId));
+
+		const { workItem } = await handIn(db);
+		const check = await readWork(db, workItem.reviewWorkItemId!);
+		expect(check).toMatchObject({
+			executorId: "any-local",
+			metadata: {
+				tags: ["qa:desktop"],
+				requiredCapabilities: ["computer-use"],
+				runnerCapabilities: ["demo-desktop"],
+				reviewExcludedSessionId: caller.sessionId,
+			},
+		});
+		expect(check.metadata).not.toHaveProperty("laneDispatch");
+		expect(check.metadata).not.toHaveProperty("localDesktop");
+	});
+
 	it("preserves recorded evidence when prior findings exceed the Check description limit", async () => {
 		const { db } = await fixture();
 		const reviewFindings = Array.from({ length: 30 }, (_, index) => ({

@@ -28,6 +28,7 @@ import {
 	readOrganizationRoutingProfile,
 } from "./runner-policy-client";
 import { placementCapabilitiesFor } from "./scheduler-placement-capabilities";
+import { offerWork } from "./runner-offer-routing";
 
 it("names a missing provider permission instead of reporting a sign-in failure", () => {
 	// OpenCode labels Bedrock's Marketplace refusal provider.auth (status 401).
@@ -404,6 +405,82 @@ describe("local capability routing", () => {
 		expect(check(web, ["web"]).reason).toBeUndefined();
 		expect(check(desktop, ["web", "desktop"]).reason).toBeDefined();
 		expect(runnerRequirements({ title: "Fix desktop app layout" })).toEqual([]);
+	});
+
+	it("only schedules a Desktop Check on a route and host equipped for native QA", () => {
+		const policy = routingPolicySchema.parse({
+			...reviewPolicy,
+			rules: [
+				{
+					...reviewPolicy.rules[0],
+					routes: [
+						reviewPolicy.rules[0]!.routes[0],
+						{
+							executor: "claude-code",
+							model: "review-example",
+							capabilities: ["computer-use", "demo-desktop"],
+						},
+					],
+				},
+			],
+		});
+		const check: DispatchItem = {
+			id: "desktop-check",
+			title: "Check: Verify the published app",
+			description: null,
+			workKind: "research",
+			disposition: "accepted",
+			startAt: null,
+			projectId: null,
+			acceptanceContract: null,
+			accountableOwnerType: null,
+			accountableOwnerId: null,
+			attemptGrantCount: 0,
+			executorId: "any-local",
+			executorType: "external_agent",
+			metadata: { reviewStep: "check", tags: ["qa:desktop"] },
+			version: 1,
+		};
+		const route = (
+			ownerEnv: NodeJS.ProcessEnv,
+			item = check,
+			eligible: typeof available | Pick<typeof available, "codex"> = available,
+		) =>
+			routeLocalWork(
+				offerWork(item, item.executorId!, {
+					ownerEnv,
+					machineWritesOff: false,
+					hasRepository: () => false,
+				}),
+				policy,
+				eligible,
+				{},
+			);
+		const controls = { TEDIX_RUNNER_COMPUTER_USE: "1" };
+		const prepared = { ...controls, TEDIX_QA_SURFACES: "desktop" };
+		expect(() => route(prepared, check, { codex: ready })).toThrow(
+			/lacks required capability (computer-use|demo-desktop)/,
+		);
+		expect(() => route(controls)).toThrow(
+			/lacks required capability demo-desktop/,
+		);
+		if (process.platform === "darwin") {
+			expect(() => route({ TEDIX_QA_SURFACES: "desktop" })).toThrow(
+				/lacks required capability computer-use/,
+			);
+			expect(route(prepared).executor).toBe("claude-code");
+		}
+		// After assignment, a principal capability grant still does not equip a host.
+		const assigned = {
+			...check,
+			executorId: "claude-code",
+			metadata: { reviewStep: "check" },
+			requiredCapabilities: ["computer_use"],
+		};
+		expect(() => route({}, assigned)).toThrow(
+			/lacks required capability computer-use/,
+		);
+		expect(route(controls, assigned).executor).toBe("claude-code");
 	});
 
 	it("learns a reported control for this revision without dropping earlier needs", () => {

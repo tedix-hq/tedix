@@ -72,6 +72,11 @@ export function createReviewStep(
 	const items = workItems;
 	const { checks } = params;
 	const check = params.step === "check";
+	const { requiredCapabilities, runnerCapabilities, tags } =
+		parent.metadata ?? {};
+	const qaTags = Array.isArray(tags)
+		? tags.filter((tag) => tag === "qa:desktop" || tag === "qa:web")
+		: [];
 	const verb = check ? "Check" : params.rethink ? "Rethink" : "Fix";
 	const description = check
 		? checkBrief(parent, { ...params, waitForDeploy: checks.waitForDeploy })
@@ -189,6 +194,15 @@ export function createReviewStep(
 					deadline: sql<string>`${reviewDue(params.at, checks)}`.as("deadline"),
 					metadata: sql<Record<string, JsonValue>>`${jsonParameter({
 						...labels,
+						...(check && {
+							// Carry routing requirements, without inheriting the delivery
+							// session's assignment, target bindings, or blockers.
+							...(requiredCapabilities !== undefined && {
+								requiredCapabilities,
+							}),
+							...(runnerCapabilities !== undefined && { runnerCapabilities }),
+							...(qaTags.length > 0 && { tags: qaTags }),
+						}),
 						reviewStep: params.step,
 						...(params.detachedFromCheck
 							? { sourceCheckWorkItemId: params.detachedFromCheck }

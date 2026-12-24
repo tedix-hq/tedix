@@ -3,6 +3,7 @@ import {
 	runnerCapabilitySchema,
 	type RunnerCapability,
 } from "../schemas/runner-routing";
+import { capabilityKeys } from "./capability-match";
 import { isRecord } from "./is-record";
 
 /** Only concrete equipment gaps can trigger automatic placement on another route. */
@@ -24,6 +25,7 @@ export function runnerRequirements(item: {
 	title?: string | null;
 	version?: number | null;
 	metadata?: Record<string, unknown> | null;
+	requiredCapabilities?: readonly string[];
 }) {
 	const metadata = item.metadata ?? {};
 	const declared = runnerCapabilitiesSchema.safeParse(
@@ -31,6 +33,11 @@ export function runnerRequirements(item: {
 	);
 	if (!declared.success) return null;
 	const needs = new Set<RunnerCapability>(declared.data);
+	// Native controls and the demo environment must exist on the selected host
+	// even when the admission capability is already granted to its principal.
+	const admission = capabilityKeys(item.requiredCapabilities ?? []);
+	for (const native of ["computer-use", "demo-desktop"] as const)
+		if (admission.has(native)) needs.add(native);
 	if (Array.isArray(metadata.runnerCapabilities)) {
 		for (const value of metadata.runnerCapabilities) {
 			const parsed = runnerCapabilitySchema.safeParse(value);
