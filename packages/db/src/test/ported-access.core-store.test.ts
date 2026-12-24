@@ -1,4 +1,10 @@
-import { apiKeys as pgApiKeys } from "../schema-pg/core";
+import {
+	apiKeys as pgApiKeys,
+	organizationMembers as pgOrganizationMembers,
+	organizations as pgOrganizations,
+	tedis as pgTedis,
+	workInteractionResponses as pgWorkInteractionResponses,
+} from "../schema-pg/core";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
@@ -349,116 +355,117 @@ for (const store of ["d1", "postgres"] as const)
 			});
 		});
 
-		it("routes access to the owner and requires an approval receipt for a single grant", async () => {
-			const tediId = "55555555-5555-4555-8555-555555555555";
-			const otherTediId = "44444444-4444-4444-8444-444444444444";
-			const organizationId = "ca-org";
-			const providerId = "provider-app";
-			const ownerUserId = "user-1";
-			const grantKey = `${providerId}:`;
-			const orgs = coreTable(db, organizations);
-			await seedOrganizations(db, "ca-other-org");
-			await db.insert(orgs).values({
-				id: organizationId,
-				name: organizationId,
-				slug: organizationId,
-				metadata: {
-					connectionConsumerGrants: {
-						[grantKey]: {
-							mode: "selected",
-							tediIds: [],
-							skills: [],
+		if (store === "postgres")
+			it("routes access to the owner and requires an approval receipt for a single grant", async () => {
+				const tediId = "55555555-5555-4555-8555-555555555555";
+				const otherTediId = "44444444-4444-4444-8444-444444444444";
+				const organizationId = "ca-org";
+				const providerId = "provider-app";
+				const ownerUserId = "user-1";
+				const grantKey = `${providerId}:`;
+				const orgs = pgOrganizations;
+				await seedOrganizations(db, "ca-other-org");
+				await db.insert(orgs).values({
+					id: organizationId,
+					name: organizationId,
+					slug: organizationId,
+					metadata: {
+						connectionConsumerGrants: {
+							[grantKey]: {
+								mode: "selected",
+								tediIds: [],
+								skills: [],
+							},
 						},
 					},
-				},
-			});
-			await db.insert(coreTable(db, tedis)).values([
-				{
-					id: tediId,
+				});
+				await db.insert(pgTedis).values([
+					{
+						id: tediId,
+						organizationId,
+						name: "Ada",
+						slug: "ca-ada",
+					},
+					{
+						id: otherTediId,
+						organizationId: "ca-other-org",
+						name: "Other",
+						slug: "ca-other",
+					},
+				]);
+				await db.insert(pgOrganizationMembers).values({
+					id: "ca-m1",
 					organizationId,
-					name: "Ada",
-					slug: "ca-ada",
-				},
-				{
-					id: otherTediId,
-					organizationId: "ca-other-org",
-					name: "Other",
-					slug: "ca-other",
-				},
-			]);
-			await db.insert(coreTable(db, organizationMembers)).values({
-				id: "ca-m1",
-				organizationId,
-				userId: ownerUserId,
-				descopeUserId: "descope-owner",
-				email: "owner@example.com",
-				role: "owner",
-				kind: "human",
-				status: "active",
-			});
-			await expect(
-				getConnectionAccessOwner(db, { organizationId, providerId }),
-			).resolves.toBe(ownerUserId);
+					userId: ownerUserId,
+					descopeUserId: "descope-owner",
+					email: "owner@example.com",
+					role: "owner",
+					kind: "human",
+					status: "active",
+				});
+				await expect(
+					getConnectionAccessOwner(db, { organizationId, providerId }),
+				).resolves.toBe(ownerUserId);
 
-			const input = {
-				organizationId,
-				providerId,
-				scope: "tenant" as const,
-				ownerUserId,
-				tediId,
-			};
-			const interaction = await createConnectionAccessRequest(db, input);
-			expect(interaction).toMatchObject({
-				kind: "handoff",
-				targetType: "user",
-				targetId: ownerUserId,
-			});
-			await expect(
-				createConnectionAccessRequest(db, input),
-			).resolves.toMatchObject({ id: interaction!.id });
-			await expect(
-				createConnectionAccessRequest(db, { ...input, tediId: otherTediId }),
-			).resolves.toBeUndefined();
+				const input = {
+					organizationId,
+					providerId,
+					scope: "tenant" as const,
+					ownerUserId,
+					tediId,
+				};
+				const interaction = await createConnectionAccessRequest(db, input);
+				expect(interaction).toMatchObject({
+					kind: "handoff",
+					targetType: "user",
+					targetId: ownerUserId,
+				});
+				await expect(
+					createConnectionAccessRequest(db, input),
+				).resolves.toMatchObject({ id: interaction!.id });
+				await expect(
+					createConnectionAccessRequest(db, { ...input, tediId: otherTediId }),
+				).resolves.toBeUndefined();
 
-			const readGrant = async () => {
-				const [org] = await db
-					.select({ metadata: orgs.metadata })
-					.from(orgs)
-					.where(eq(orgs.id, organizationId));
-				return org?.metadata;
-			};
-			const receiptId = "ca-resp-1";
-			const { statements } = await buildConnectionAccessGrantStatements(
-				db,
-				interaction!,
-				receiptId,
-				{ type: "user", id: ownerUserId },
-			);
-			await db.batch(statements as never);
-			expect(await readGrant()).toMatchObject({
-				connectionConsumerGrants: { [grantKey]: { tediIds: [] } },
-			});
+				const readGrant = async () => {
+					const [org] = await db
+						.select({ metadata: orgs.metadata })
+						.from(orgs)
+						.where(eq(orgs.id, organizationId));
+					return org?.metadata;
+				};
+				const receiptId = "ca-resp-1";
+				const { statements } = await buildConnectionAccessGrantStatements(
+					db,
+					interaction!,
+					receiptId,
+					{ type: "user", id: ownerUserId },
+				);
+				await db.batch(statements as never);
+				expect(await readGrant()).toMatchObject({
+					connectionConsumerGrants: { [grantKey]: { tediIds: [] } },
+				});
 
-			await db.insert(coreTable(db, workInteractionResponses)).values({
-				id: receiptId,
-				orgId: organizationId,
-				interactionId: interaction!.id,
-				resolvedRequestVersion: interaction!.version + 1,
-				resolutionFence: "fence-1",
-				responderType: "user",
-				responderId: ownerUserId,
-				body: "approved",
-				responseKind: "handoff_accepted",
-				resolvesRequest: true,
-				respondedAt: now,
-			});
+				await db.insert(pgWorkInteractionResponses).values({
+					id: receiptId,
+					orgId: organizationId,
+					interactionId: interaction!.id,
+					resolvedRequestVersion: interaction!.version + 1,
+					resolutionFence: "fence-1",
+					responderType: "user",
+					responderId: ownerUserId,
+					body: "approved",
+					responseKind: "handoff_accepted",
+					resolvesRequest: true,
+					respondedAt: now,
+				});
 
-			await db.batch(statements as never);
-			await db.batch(statements as never);
-			expect(await readGrant()).toMatchObject({
-				connectionConsumerGrants: { [grantKey]: { tediIds: [tediId] } },
+				await db.batch(statements as never);
+				await db.batch(statements as never);
+				expect(await readGrant()).toMatchObject({
+					connectionConsumerGrants: { [grantKey]: { tediIds: [tediId] } },
+				});
 			});
-		});
 
 		it("loads only apps with content sources and groups their newest sources first", async () => {
 			await seedOrganizations(db, "sync-org");

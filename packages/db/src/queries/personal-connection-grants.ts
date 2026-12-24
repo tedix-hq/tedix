@@ -1,27 +1,17 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
 	ConnectionConsumerGrantsSchema,
 	type ConnectionConsumerGrants,
 } from "@tedix/api-contract/schemas/connection-credentials";
 import type { DbQueryClient } from "../query-client";
-import { users as schemaUsers } from "../schema/users";
-import { coreTable } from "../core-store/client";
-import { jsonRead, jsonWrite } from "../core-store/dialect";
+import { users } from "../schema-pg/core";
 
-function personalConnectionGrantsKey(
+export function personalConnectionGrantsKey(
 	organizationId: string,
 	providerId: string,
 	instanceId?: string,
 ) {
 	return `${encodeURIComponent(organizationId)}:${encodeURIComponent(providerId)}:${encodeURIComponent(instanceId ?? "")}`;
-}
-
-export function personalConnectionGrantsPath(
-	organizationId: string,
-	providerId: string,
-	instanceId?: string,
-) {
-	return `$.connectionConsumerGrants."${personalConnectionGrantsKey(organizationId, providerId, instanceId)}"`;
 }
 
 export async function readPersonalConnectionConsumerPolicy(
@@ -31,18 +21,9 @@ export async function readPersonalConnectionConsumerPolicy(
 	providerId: string,
 	instanceId?: string,
 ): Promise<ConnectionConsumerGrants | null> {
-	const users = coreTable(db, schemaUsers);
 	const [row] = await db
 		.select({
-			policy: jsonRead(
-				db,
-				users.metadata,
-				[
-					"connectionConsumerGrants",
-					personalConnectionGrantsKey(organizationId, providerId, instanceId),
-				],
-				"json",
-			),
+			policy: sql`${users.metadata} -> 'connectionConsumerGrants' -> ${personalConnectionGrantsKey(organizationId, providerId, instanceId)}::text`,
 		})
 		.from(users)
 		.where(eq(users.id, userId))
@@ -81,20 +62,11 @@ export async function setPersonalConnectionConsumerGrants(
 	policy: ConnectionConsumerGrants,
 	instanceId?: string,
 ) {
-	const users = coreTable(db, schemaUsers);
 	const validated = ConnectionConsumerGrantsSchema.parse(policy);
 	const [row] = await db
 		.update(users)
 		.set({
-			metadata: jsonWrite(
-				db,
-				users.metadata,
-				[
-					"connectionConsumerGrants",
-					personalConnectionGrantsKey(organizationId, providerId, instanceId),
-				],
-				validated,
-			),
+			metadata: sql`jsonb_set(coalesce(${users.metadata}, '{}'::jsonb), '{connectionConsumerGrants}', coalesce(${users.metadata} -> 'connectionConsumerGrants', '{}'::jsonb) || jsonb_build_object(${personalConnectionGrantsKey(organizationId, providerId, instanceId)}::text, ${sql.param(validated, users.metadata)}::jsonb))`,
 			updatedAt: new Date().toISOString(),
 		})
 		.where(eq(users.id, userId))
@@ -106,15 +78,12 @@ export async function readPersonalConnectionPolicies(
 	db: DbQueryClient,
 	userId: string,
 ) {
-	const users = coreTable(db, schemaUsers);
 	const [row] = await db
 		.select({
-			policies: jsonRead(
-				db,
-				users.metadata,
-				["connectionConsumerGrants"],
-				"json",
-			),
+			policies: sql<Record<
+				string,
+				unknown
+			> | null>`${users.metadata} -> 'connectionConsumerGrants'`,
 		})
 		.from(users)
 		.where(eq(users.id, userId))

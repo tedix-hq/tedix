@@ -7528,12 +7528,20 @@ export const organizationPurposeCharters = pgTable(
 		id: text("id").primaryKey(),
 		orgId: text("org_id").notNull(),
 		version: bigint("version", { mode: "number" }).notNull(),
-		status: text("status").notNull().default("active"),
+		status: text("status", { enum: ["active", "superseded"] })
+			.notNull()
+			.default("active"),
 		purpose: text("purpose").notNull(),
-		principles: jsonb("principles").notNull().default([]),
-		strategicTheses: jsonb("strategic_theses").notNull().default([]),
-		nonGoals: jsonb("non_goals").notNull().default([]),
-		evidenceRefs: jsonb("evidence_refs").notNull().default([]),
+		principles: jsonb("principles").$type<string[]>().notNull().default([]),
+		strategicTheses: jsonb("strategic_theses")
+			.$type<string[]>()
+			.notNull()
+			.default([]),
+		nonGoals: jsonb("non_goals").$type<string[]>().notNull().default([]),
+		evidenceRefs: jsonb("evidence_refs")
+			.$type<string[]>()
+			.notNull()
+			.default([]),
 		reviewCadenceDays: bigint("review_cadence_days", { mode: "number" })
 			.notNull()
 			.default(30),
@@ -14288,7 +14296,11 @@ export const workItems = pgTable(
 		admissionSpecRevision: text("admission_spec_revision").notNull(),
 		resourceReadGrants: jsonb("resource_read_grants"),
 		legacyPriority: text("priority").notNull().default("medium"),
-		priority: text("priority_level").notNull().default("normal"),
+		priority: text("priority_level", {
+			enum: ["low", "normal", "high", "urgent"],
+		})
+			.notNull()
+			.default("normal"),
 		accountableOwnerType: text("accountable_owner_type"),
 		accountableOwnerId: text("accountable_owner_id"),
 		stewardType: text("steward_type"),
@@ -16578,9 +16590,9 @@ export const personalResourceDelegations = pgTable(
 		providerResourceId: text("provider_resource_id").notNull(),
 		accountSubject: text("account_subject").notNull(),
 		grantFingerprint: text("grant_fingerprint").notNull(),
-		requiredScopes: jsonb("required_scopes").notNull(),
-		operations: jsonb("operations").notNull(),
-		toolIds: jsonb("tool_ids").notNull(),
+		requiredScopes: jsonb("required_scopes").$type<string[]>().notNull(),
+		operations: jsonb("operations").$type<string[]>().notNull(),
+		toolIds: jsonb("tool_ids").$type<string[]>().notNull(),
 		createdAt: text("created_at").notNull(),
 		expiresAt: text("expires_at").notNull(),
 		revokedAt: text("revoked_at"),

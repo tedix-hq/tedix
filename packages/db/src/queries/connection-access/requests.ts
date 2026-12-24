@@ -3,13 +3,14 @@ import {
 	ConnectionAccessRequestSchema,
 	type ConnectionAccessRequest,
 } from "@tedix/api-contract/schemas/connection-credentials";
-import { coreTable } from "../../core-store/client";
+import {
+	organizationMembers,
+	connectionInstances,
+	connectionProviders,
+	tedis,
+	skillEntries,
+} from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { connectionInstances as d1ConnectionInstances } from "../../schema/connection-instances";
-import { connectionProviders as d1ConnectionProviders } from "../../schema/connection-providers";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import { skillEntries as d1SkillEntries } from "../../schema/cognitive";
 import { createWorkItem } from "../work-items/work-item-create";
 import { getWorkItemById } from "../work-items/work-item-reads";
 import {
@@ -26,8 +27,6 @@ export async function getConnectionAccessOwner(
 		personalUserId?: string;
 	},
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const connectionInstances = coreTable(db, d1ConnectionInstances);
 	const instance = input.connectionInstanceId
 		? (
 				await db
@@ -73,11 +72,6 @@ export async function createConnectionAccessRequest(
 	input: ConnectionAccessRequest,
 	workItemId?: string | null,
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const connectionInstances = coreTable(db, d1ConnectionInstances);
-	const connectionProviders = coreTable(db, d1ConnectionProviders);
-	const tedis = coreTable(db, d1Tedis);
-	const skillEntries = coreTable(db, d1SkillEntries);
 	const request = ConnectionAccessRequestSchema.parse(input);
 	const [tedi] = await db
 		.select({ name: tedis.name })

@@ -1,11 +1,10 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import type { DbQueryClient } from "../../query-client";
 import {
-	type OrganizationPurposeCharter,
-	organizationPurposeCharters as d1OrganizationPurposeCharters,
-} from "../../schema/organization-purpose";
-import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
+	organizationPurposeCharters,
+	tediObjectives,
+} from "../../schema-pg/core";
+import type { DbQueryClient } from "../../query-client";
+import { type OrganizationPurposeCharter } from "../../schema/organization-purpose";
 
 export interface CreatePurposeCharterRevisionParams {
 	id: string;
@@ -25,10 +24,6 @@ export async function getActivePurposeCharter(
 	db: DbQueryClient,
 	orgId: string,
 ): Promise<OrganizationPurposeCharter | undefined> {
-	const organizationPurposeCharters = coreTable(
-		db,
-		d1OrganizationPurposeCharters,
-	);
 	const rows = await db
 		.select()
 		.from(organizationPurposeCharters)
@@ -47,10 +42,6 @@ export async function getPurposeCharterById(
 	id: string,
 	orgId: string,
 ): Promise<OrganizationPurposeCharter | undefined> {
-	const organizationPurposeCharters = coreTable(
-		db,
-		d1OrganizationPurposeCharters,
-	);
 	const rows = await db
 		.select()
 		.from(organizationPurposeCharters)
@@ -69,10 +60,6 @@ export async function listPurposeCharterRevisions(
 	orgId: string,
 	limit = 20,
 ): Promise<OrganizationPurposeCharter[]> {
-	const organizationPurposeCharters = coreTable(
-		db,
-		d1OrganizationPurposeCharters,
-	);
 	return db
 		.select()
 		.from(organizationPurposeCharters)
@@ -89,11 +76,6 @@ export async function createPurposeCharterRevision(
 	db: DbQueryClient,
 	data: CreatePurposeCharterRevisionParams,
 ): Promise<OrganizationPurposeCharter> {
-	const organizationPurposeCharters = coreTable(
-		db,
-		d1OrganizationPurposeCharters,
-	);
-	const tediObjectives = coreTable(db, d1TediObjectives);
 	const [current, versionRows] = await Promise.all([
 		getActivePurposeCharter(db, data.orgId),
 		db

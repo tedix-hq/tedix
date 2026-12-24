@@ -1,8 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { users } from "../schema/users";
+import { users } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getPersonalConnectionConsumerGrants,
@@ -16,7 +15,7 @@ describe("personal connection grants", () => {
 		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		close = fixture.close;
-		await db.insert(coreTable(db, users)).values([
+		await db.insert(users).values([
 			{
 				id: "owner",
 				email: "owner@example.test",
@@ -84,7 +83,7 @@ describe("personal connection grants", () => {
 				"account/one",
 			),
 		).toEqual({ mode: "all" });
-		const table = coreTable(db, users);
+		const table = users;
 		const [owner] = await db.select().from(table).where(eq(table.id, "owner"));
 		expect(owner?.metadata?.theme).toBe("dark");
 		await setPersonalConnectionConsumerGrants(

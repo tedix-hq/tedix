@@ -1,42 +1,28 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { ConnectionAccessRequestSchema } from "@tedix/api-contract/schemas/connection-credentials";
-import { coreTable } from "../../core-store/client";
 import {
-	booleanValue,
-	coreStore,
-	jsonRead,
-	jsonWrite,
-	pgTextArray,
-} from "../../core-store/dialect";
+	organizationMembers,
+	connectionInstances,
+	organizations,
+	users,
+	tedis,
+	skillEntries,
+	workInteractionResponses,
+} from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import { connectionInstances as d1ConnectionInstances } from "../../schema/connection-instances";
-import { organizations as d1Organizations } from "../../schema/organizations";
-import { users as d1Users } from "../../schema/users";
-import { tedis as d1Tedis } from "../../schema/tedis";
-import { skillEntries as d1SkillEntries } from "../../schema/cognitive";
-import {
-	workInteractionResponses as d1WorkInteractionResponses,
-	type WorkInteraction,
-} from "../../schema/work-interactions";
-import { personalConnectionGrantsPath } from "../personal-connection-grants";
+import { type WorkInteraction } from "../../schema/work-interactions";
+import { personalConnectionGrantsKey } from "../personal-connection-grants";
 import { WorkControlError } from "../work-items/factory-validation";
 import { getConnectionAccessOwner } from "./requests";
 
-/** Run in the same D1 batch as the winning inbox response. */
+/** Run in the same batch as the winning inbox response. */
 export async function buildConnectionAccessGrantStatements(
 	db: DbQueryClient,
 	request: WorkInteraction,
 	responseId: string,
 	responder: { type: string; id: string },
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const connectionInstances = coreTable(db, d1ConnectionInstances);
-	const organizations = coreTable(db, d1Organizations);
-	const users = coreTable(db, d1Users);
-	const tedis = coreTable(db, d1Tedis);
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	const input = ConnectionAccessRequestSchema.parse(
 		request.metadata.connectionAccess,
 	);
@@ -86,79 +72,54 @@ export async function buildConnectionAccessGrantStatements(
 		? sql`EXISTS (SELECT 1 FROM ${connectionInstances} WHERE ${connectionInstances.id}=${input.connectionInstanceId} AND ${connectionInstances.providerId}=${input.providerId} AND ${connectionInstances.ownerUserId}=${member.subject} AND ${input.scope === "user" ? sql`${connectionInstances.organizationId} IS NULL` : sql`${connectionInstances.organizationId}=${input.organizationId}`})`
 		: sql`1=1`;
 	const valid = and(liveConsumer, liveSkill, liveOwner, liveAccount)!;
-	const receipt = sql`EXISTS (SELECT 1 FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${request.orgId} AND ${workInteractionResponses.id}=${responseId} AND ${workInteractionResponses.interactionId}=${request.id} AND ${workInteractionResponses.responderType}='user' AND ${workInteractionResponses.responderId}=${input.ownerUserId} AND ${workInteractionResponses.responseKind}='handoff_accepted' AND ${workInteractionResponses.resolvesRequest}=${booleanValue(db, true)})`;
+	const receipt = sql`EXISTS (SELECT 1 FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${request.orgId} AND ${workInteractionResponses.id}=${responseId} AND ${workInteractionResponses.interactionId}=${request.id} AND ${workInteractionResponses.responderType}='user' AND ${workInteractionResponses.responderId}=${input.ownerUserId} AND ${workInteractionResponses.responseKind}='handoff_accepted' AND ${workInteractionResponses.resolvesRequest}=true)`;
 	const table = input.scope === "user" ? users : organizations;
 	const capacities: SQL[] = [];
 	const statements = [
 		undefined,
 		...(input.connectionInstanceId ? [input.connectionInstanceId] : []),
 	].map((instanceId) => {
-		const path =
+		const key =
 			input.scope === "user"
-				? personalConnectionGrantsPath(
+				? personalConnectionGrantsKey(
 						input.organizationId,
 						input.providerId,
 						instanceId,
 					)
-				: `$.connectionConsumerGrants."${encodeURIComponent(input.providerId)}:${encodeURIComponent(instanceId ?? "")}"`;
+				: `${encodeURIComponent(input.providerId)}:${encodeURIComponent(instanceId ?? "")}`;
 		const arrayKey = input.skill ? "skills" : "tediIds";
-		const arrayPath = `${path}.${arrayKey}`;
 		const consumer = input.skill
-			? JSON.stringify(input.skill)
-			: JSON.stringify(input.tediId);
+			? sql`${sql.param(input.skill, table.metadata)}::jsonb`
+			: sql`to_jsonb(${input.tediId}::text)`;
 		const ownerId =
 			input.scope === "user" ? input.ownerUserId : input.organizationId;
-		const grant = [
-			"connectionConsumerGrants",
-			path.slice(path.indexOf('"') + 1, -1),
-		];
-		const mode = jsonRead(db, table.metadata, [...grant, "mode"]);
+		const grant = ["connectionConsumerGrants", key];
+		const mode = sql`${table.metadata} #>> ${pgTextArray([...grant, "mode"])}::text[]`;
 		const createMissing =
 			input.scope === "user" ? sql`${mode} IS NULL` : sql`false`;
-		const initial = jsonWrite(db, table.metadata, grant, {
+		const policy = {
 			mode: "selected",
 			tediIds: input.skill ? [] : [input.tediId],
 			skills: input.skill ? [input.skill] : [],
-		});
+		};
+		const initial = sql`jsonb_set(coalesce(${table.metadata}, '{}'::jsonb), '{connectionConsumerGrants}', coalesce(${table.metadata} -> 'connectionConsumerGrants', '{}'::jsonb) || jsonb_build_object(${key}::text, ${sql.param(policy, table.metadata)}::jsonb))`;
 		const writable = sql`(${mode}='selected' OR ${createMissing})`;
-		if (coreStore(db) === "postgres") {
-			const list = jsonRead(db, table.metadata, [...grant, arrayKey], "json");
-			const listPath = pgTextArray([...grant, arrayKey]);
-			const same = input.skill
-				? sql`value ->> 'id' = ${input.skill.id}::text AND value -> 'revision' = to_jsonb(${input.skill.revision}::bigint)`
-				: sql`value = to_jsonb(${input.tediId}::text)`;
-			const elements = sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${list}) = 'array' THEN ${list} ELSE '[]'::jsonb END) AS value`;
-			// json_array_length() is NULL for an absent or JSON-null list and 0 for a non-array.
-			const length = sql`CASE WHEN coalesce(jsonb_typeof(${list}), 'null') = 'null' THEN NULL WHEN jsonb_typeof(${list}) = 'array' THEN jsonb_array_length(${list}) ELSE 0 END`;
-			capacities.push(
-				sql`EXISTS (SELECT 1 FROM ${table} WHERE ${table.id}=${ownerId} AND (${mode} IS NULL OR ${mode}='all' OR (${length}<100 OR EXISTS (SELECT 1 FROM ${elements} WHERE ${same}))))`,
-			);
-			return db
-				.update(table)
-				.set({
-					metadata: sql`CASE WHEN ${createMissing} THEN ${initial} ELSE jsonb_set(${table.metadata}, ${listPath}::text[], CASE WHEN jsonb_typeof(${list}) = 'array' THEN ${list} || jsonb_build_array(${consumer}::text::jsonb) WHEN ${list} IS NULL THEN jsonb_build_array(${consumer}::text::jsonb) ELSE ${list} END, true) END`,
-					updatedAt: new Date().toISOString(),
-				})
-				.where(
-					and(
-						eq(table.id, ownerId),
-						receipt,
-						valid,
-						writable,
-						sql`NOT EXISTS (SELECT 1 FROM ${elements} WHERE ${same})`,
-					),
-				);
-		}
+
+		const listPath = pgTextArray([...grant, arrayKey]);
+		const list = sql`${table.metadata} #> ${listPath}::text[]`;
 		const same = input.skill
-			? sql`json_extract(value, '$.id')=${input.skill.id} AND json_extract(value, '$.revision')=${input.skill.revision}`
-			: sql`value=${input.tediId}`;
+			? sql`value ->> 'id' = ${input.skill.id}::text AND value -> 'revision' = to_jsonb(${input.skill.revision}::bigint)`
+			: sql`value = to_jsonb(${input.tediId}::text)`;
+		const elements = sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${list}) = 'array' THEN ${list} ELSE '[]'::jsonb END) AS value`;
+		// json_array_length() is NULL for an absent or JSON-null list and 0 for a non-array.
+		const length = sql`CASE WHEN coalesce(jsonb_typeof(${list}), 'null') = 'null' THEN NULL WHEN jsonb_typeof(${list}) = 'array' THEN jsonb_array_length(${list}) ELSE 0 END`;
 		capacities.push(
-			sql`EXISTS (SELECT 1 FROM ${table} WHERE ${table.id}=${ownerId} AND (json_extract(${table.metadata}, ${`${path}.mode`}) IS NULL OR json_extract(${table.metadata}, ${`${path}.mode`})='all' OR (json_array_length(json_extract(${table.metadata}, ${arrayPath}))<100 OR EXISTS (SELECT 1 FROM json_each(json_extract(${table.metadata}, ${arrayPath})) WHERE ${same}))))`,
+			sql`EXISTS (SELECT 1 FROM ${table} WHERE ${table.id}=${ownerId} AND (${mode} IS NULL OR ${mode}='all' OR (${length}<100 OR EXISTS (SELECT 1 FROM ${elements} WHERE ${same}))))`,
 		);
 		return db
 			.update(table)
 			.set({
-				metadata: sql`CASE WHEN ${createMissing} THEN ${initial} ELSE json_insert(${table.metadata}, ${`${arrayPath}[#]`}, json(${consumer})) END`,
+				metadata: sql`CASE WHEN ${createMissing} THEN ${initial} ELSE jsonb_set(${table.metadata}, ${listPath}::text[], CASE WHEN jsonb_typeof(${list}) = 'array' THEN ${list} || jsonb_build_array(${consumer}) WHEN ${list} IS NULL THEN jsonb_build_array(${consumer}) ELSE ${list} END, true) END`,
 				updatedAt: new Date().toISOString(),
 			})
 			.where(
@@ -167,7 +128,7 @@ export async function buildConnectionAccessGrantStatements(
 					receipt,
 					valid,
 					writable,
-					sql`NOT EXISTS (SELECT 1 FROM json_each(json_extract(${table.metadata}, ${arrayPath})) WHERE ${same})`,
+					sql`NOT EXISTS (SELECT 1 FROM ${elements} WHERE ${same})`,
 				),
 			);
 	});

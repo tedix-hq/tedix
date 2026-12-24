@@ -1,13 +1,7 @@
 import { and, desc, eq, gt, gte, inArray, isNull, lte } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { tediObjectives, workItems } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
-import { selectedStoredColumns } from "../work-items/factory-state";
+
 import type {
 	OrganizationOwnerBrief,
 	OwnerAttentionItem,
@@ -15,10 +9,25 @@ import type {
 } from "./attention-types";
 import { getActivePurposeCharter } from "./charter-revisions";
 
+const briefColumns = {
+	id: workItems.id,
+	title: workItems.title,
+	priority: workItems.priority,
+	objectiveId: workItems.objectiveId,
+	projectId: workItems.projectId,
+	updatedAt: workItems.updatedAt,
+	completedAt: workItems.completedAt,
+	createdAt: workItems.createdAt,
+	disposition: workItems.disposition,
+	metadata: workItems.metadata,
+	workClass: workItems.workClass,
+	purposeExceptionExpiresAt: workItems.purposeExceptionExpiresAt,
+};
+
 const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
 
 function attentionRow(
-	row: WorkItem,
+	row: Pick<typeof workItems.$inferSelect, keyof typeof briefColumns>,
 	kind: OwnerAttentionKind,
 	reason: string,
 	blocking: boolean,
@@ -142,8 +151,6 @@ export async function getOrganizationOwnerBrief(
 	db: DbQueryClient,
 	params: { orgId: string; now: string; outcomeWindowDays?: number },
 ): Promise<OrganizationOwnerBrief> {
-	const tediObjectives = coreTable(db, d1TediObjectives);
-	const workItems = coreTable(db, d1WorkItems);
 	const outcomeWindowDays = params.outcomeWindowDays ?? 7;
 	const outcomeCutoff = new Date(
 		Date.parse(params.now) - outcomeWindowDays * 86_400_000,
@@ -175,7 +182,7 @@ export async function getOrganizationOwnerBrief(
 				),
 			),
 		db
-			.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
+			.select(briefColumns)
 			.from(workItems)
 			.where(
 				and(
@@ -186,7 +193,7 @@ export async function getOrganizationOwnerBrief(
 			.orderBy(desc(workItems.updatedAt), desc(workItems.createdAt))
 			.limit(500),
 		db
-			.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
+			.select(briefColumns)
 			.from(workItems)
 			.where(
 				and(

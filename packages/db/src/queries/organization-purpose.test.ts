@@ -1,9 +1,8 @@
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
-import { tediObjectives } from "../schema/tedi-objectives";
-import { workItems } from "../schema/work-items";
+import { tediObjectives } from "../schema-pg/core";
+import { workItems } from "../schema-pg/core";
 import { createPurposeCharterRevision } from "./organization-purpose/charter-revisions";
 import { getOrganizationOwnerBrief } from "./organization-purpose/owner-brief";
 import { createObjective } from "./tedi-objectives";
@@ -32,7 +31,7 @@ const ACTIVE_EXPIRY = new Date(
 describe("organization purpose", () => {
 	it("surfaces marketing results without turning weak outcomes into owner blockers", async () => {
 		const db = await fixture();
-		await db.insert(coreTable(db, tediObjectives)).values({
+		await db.insert(tediObjectives).values({
 			id: "objective-marketing",
 			orgId: ORG,
 			title: "Marketing",
@@ -41,7 +40,7 @@ describe("organization purpose", () => {
 			createdAt: NOW,
 			updatedAt: NOW,
 		});
-		await db.insert(coreTable(db, workItems)).values([
+		await db.insert(workItems).values([
 			{
 				id: "evaluation-zero",
 				orgId: ORG,
@@ -132,7 +131,7 @@ describe("organization purpose", () => {
 
 	it("counts an exception at the exact expiry boundary only as expired", async () => {
 		const db = await fixture();
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id: "expiry-boundary",
 			orgId: ORG,
 			admissionSpecRevision: "r1",
@@ -224,19 +223,19 @@ describe("organization purpose", () => {
 			createdAt: NOW,
 		});
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ disposition: "accepted", acceptedAt: NOW, updatedAt: NOW })
 			.where(eq(workItems.id, "review-1"));
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ disposition: "accepted", acceptedAt: NOW, updatedAt: NOW })
 			.where(eq(workItems.id, "review-noise"));
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ disposition: "accepted", acceptedAt: NOW, updatedAt: NOW })
 			.where(eq(workItems.id, "blocked-1"));
 		await db
-			.update(coreTable(db, workItems))
+			.update(workItems)
 			.set({ disposition: "completed", updatedAt: NOW, completedAt: NOW })
 			.where(eq(workItems.id, "done-1"));
 
