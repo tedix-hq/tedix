@@ -11,21 +11,20 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import {
-	routingDecisions as d1RoutingDecisions,
-	type RoutingDecisionRow,
-} from "../../schema/routing-mode";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+	routingDecisions as decisions,
+	workAttempts as attempts,
+} from "../../schema-pg/core";
+
+type RoutingDecisionRow = typeof decisions.$inferSelect;
 
 export async function insertRoutingDecision(
 	db: DbQueryClient,
-	row: typeof d1RoutingDecisions.$inferInsert,
+	row: typeof decisions.$inferInsert,
 ): Promise<void> {
-	await db.insert(coreTable(db, d1RoutingDecisions)).values(row);
+	await db.insert(decisions).values(row);
 }
 
 export async function listRecentRoutingDecisions(
@@ -37,22 +36,17 @@ export async function listRecentRoutingDecisions(
 		since?: string;
 	},
 ): Promise<RoutingDecisionRow[]> {
-	const routingDecisions = coreTable(db, d1RoutingDecisions);
 	return db
 		.select()
-		.from(routingDecisions)
+		.from(decisions)
 		.where(
 			and(
-				eq(routingDecisions.organizationId, params.organizationId),
-				params.workItemsOnly
-					? isNotNull(routingDecisions.workItemId)
-					: undefined,
-				params.since
-					? gte(routingDecisions.createdAt, params.since)
-					: undefined,
+				eq(decisions.organizationId, params.organizationId),
+				params.workItemsOnly ? isNotNull(decisions.workItemId) : undefined,
+				params.since ? gte(decisions.createdAt, params.since) : undefined,
 			),
 		)
-		.orderBy(desc(routingDecisions.createdAt))
+		.orderBy(desc(decisions.createdAt))
 		.limit(Math.min(Math.max(params.limit, 1), 100));
 }
 
@@ -67,7 +61,6 @@ export async function listRoutingPicksSince(
 		budgetMs?: number;
 	},
 ) {
-	const decisions = coreTable(db, d1RoutingDecisions);
 	const query = db
 		.select({
 			id: decisions.id,
@@ -104,14 +97,13 @@ export async function countRoutingPicksByRoute(
 		budgetMs?: number;
 	},
 ) {
-	const decisions = coreTable(db, d1RoutingDecisions);
-	const pickKey = sql<string>`case when ${decisions.workItemId} is null then ${decisions.id} else ${decisions.workItemId} || ':' || coalesce(${decisions.workVersion} || '', '') || ':' || coalesce(${jsonRead(db, decisions.detail, ["afterAttemptId"])}, '') end`;
+	const pickKey = sql<string>`case when ${decisions.workItemId} is null then ${decisions.id} else ${decisions.workItemId} || ':' || coalesce(${decisions.workVersion}::text, '') || ':' || coalesce(${decisions.detail} ->> 'afterAttemptId', '') end`;
 	const latest = db
 		.select({
 			tool: sql<string | null>`${decisions.executor}`.as("pick_tool"),
-			model: sql<
-				string | null
-			>`${jsonRead(db, decisions.detail, ["selectedModel"])}`.as("pick_model"),
+			model: sql<string | null>`${decisions.detail} ->> 'selectedModel'`.as(
+				"pick_model",
+			),
 			recency:
 				sql<number>`row_number() over (partition by ${pickKey} order by ${decisions.createdAt} desc, ${decisions.id} desc)`.as(
 					"pick_recency",
@@ -124,8 +116,8 @@ export async function countRoutingPicksByRoute(
 				eq(decisions.status, "ok"),
 				or(isNull(decisions.decider), eq(decisions.decider, "Clef")),
 				gte(decisions.createdAt, params.since),
-				sql`${jsonRead(db, decisions.detail, ["chosenKey"])} is not null`,
-				sql`${jsonRead(db, decisions.detail, ["shadow"], "boolean")} is not true`,
+				sql`${decisions.detail} ->> 'chosenKey' is not null`,
+				sql`${decisions.detail} -> 'shadow' is distinct from 'true'::jsonb`,
 			),
 		)
 		.as("latest_picks");
@@ -155,7 +147,6 @@ export async function listRoutingHistory(
 		limit: number;
 	},
 ) {
-	const decisions = coreTable(db, d1RoutingDecisions);
 	const decider = sql<"Clef" | "Jev" | null>`coalesce(${decisions.decider}, case
 		when ${decisions.model} = 'typesafe/jev' then 'Jev'
 		when ${decisions.model} = 'clef' or ${decisions.model} like 'clef/%' then 'Clef'
@@ -239,14 +230,8 @@ export async function listRoutingHistory(
 					filter,
 					// Fingerprints exist only on Work Item decisions; matching the
 					// items first keeps this on the per-item index.
-					anyIds(db, decisions.workItemId, [
-						...new Set(grouped.map((row) => row.workItemId!)),
-					]),
-					anyIds(
-						db,
-						decisions.fingerprint,
-						grouped.map((row) => row.fingerprint!),
-					),
+					sql`${decisions.workItemId} = ANY(${sql.param([...new Set(grouped.map((row) => row.workItemId))])}::text[])`,
+					sql`${decisions.fingerprint} = ANY(${sql.param(grouped.map((row) => row.fingerprint))}::text[])`,
 				),
 			);
 		for (const row of repeats) {
@@ -272,8 +257,12 @@ export async function listRoutingDecisionAttempts(
 	decisions: Pick<RoutingDecisionRow, "id" | "workItemId">[],
 ) {
 	if (decisions.length === 0) return [];
-	const attempts = coreTable(db, d1WorkAttempts);
-	const decisionId = sql<string>`${jsonRead(db, attempts.metadata, ["routing", "decisionId"])}`;
+	const decisionId = sql<string>`${attempts.metadata} #>> '{routing,decisionId}'`;
+	const workItemIds = [
+		...new Set(
+			decisions.flatMap((row) => (row.workItemId ? [row.workItemId] : [])),
+		),
+	];
 	return db
 		.select({
 			decisionId: decisionId.as("routing_decision_id"),
@@ -287,18 +276,8 @@ export async function listRoutingDecisionAttempts(
 		.where(
 			and(
 				eq(attempts.orgId, organizationId),
-				anyIds(db, attempts.workItemId, [
-					...new Set(
-						decisions.flatMap((row) =>
-							row.workItemId ? [row.workItemId] : [],
-						),
-					),
-				]),
-				anyIds(
-					db,
-					decisionId,
-					decisions.map((row) => row.id),
-				),
+				sql`${attempts.workItemId} = ANY(${sql.param(workItemIds)}::text[])`,
+				sql`${decisionId} = ANY(${sql.param(decisions.map((row) => row.id))}::text[])`,
 			),
 		)
 		.orderBy(desc(attempts.attemptNumber));

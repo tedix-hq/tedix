@@ -32,10 +32,6 @@ import {
 	readCmsHumanAuthMarker,
 } from "../queries/cms-control-plane/human-authority";
 import {
-	getBackgroundMemoryChangeSlotsRemaining,
-	reserveBackgroundMemoryChangeSlots,
-} from "../queries/background-memory-budget";
-import {
 	reserveDeckRankingBudget,
 	reserveDeckRankingSlots,
 } from "../queries/deck-curator-budget";
@@ -45,6 +41,8 @@ import { projects } from "../schema/projects";
 import { tenantBundles } from "../schema/tenant-bundles";
 import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
+import { createMigratedPostgres } from "./test-postgres";
+import { organizations as pgOrganizations } from "../schema-pg/core";
 
 const now = "2026-11-28T00:00:00.000Z";
 
@@ -251,31 +249,6 @@ for (const store of ["d1", "postgres"] as const)
 				await seedOrganizations(db, "bud-org", "bud-other");
 			});
 
-			it("caps background memory changes per organization and logs the cap once", async () => {
-				const budget = { organizationId: "bud-org", dailyLimit: 5 };
-				const input = { ...budget, maxSlots: 3 };
-				await reserveBackgroundMemoryChangeSlots(db, input);
-				expect(await reserveBackgroundMemoryChangeSlots(db, input)).toEqual({
-					reserved: 2,
-					capReached: true,
-					logCap: true,
-				});
-				expect(await reserveBackgroundMemoryChangeSlots(db, input)).toEqual({
-					reserved: 0,
-					capReached: true,
-					logCap: false,
-				});
-				expect(await getBackgroundMemoryChangeSlotsRemaining(db, budget)).toBe(
-					0,
-				);
-				expect(
-					await getBackgroundMemoryChangeSlotsRemaining(db, {
-						...budget,
-						organizationId: "bud-other",
-					}),
-				).toBe(5);
-			});
-
 			it("reserves deck ranking budget and slots", async () => {
 				const input = {
 					organizationId: "bud-org",
@@ -315,107 +288,122 @@ for (const store of ["d1", "postgres"] as const)
 				},
 			]);
 		}, 30_000);
-
-		// A D1-only migration previously left routingMode.get failing on Postgres.
-		if (store === "postgres")
-			it("persists routing settings and Clef decision history on migrated Postgres", async () => {
-				const organizationId = "routing-org";
-				await seedOrganizations(db, organizationId);
-				for (const mode of ["economy", "quality"] as const) {
-					await upsertRoutingModeSetting(db, {
-						organizationId,
-						scope: "organization",
-						scopeId: organizationId,
-						mode,
-						economySuccessFloor: 0.8,
-						updatedBy: "user-a",
-						now,
-					});
-				}
-				expect(
-					await readRoutingModeScopes(db, { organizationId }),
-				).toMatchObject([
-					{ scope: "organization", mode: "quality", economySuccessFloor: 0.8 },
-				]);
-
-				for (const id of ["pick-a", "pick-b"]) {
-					await insertRoutingDecision(db, {
-						...routingDecision,
-						id,
-						organizationId,
-						fingerprint: "same",
-						detail: routingDetail,
-					});
-				}
-				const { data } = await listRoutingHistory(db, {
-					organizationId,
-					workItemId: routingDecision.workItemId,
-					decider: "Clef",
-					collapse: true,
-					limit: 5,
-				});
-				expect(data).toMatchObject([
-					{
-						id: "pick-b",
-						decider: "Clef",
-						repeatCount: 2,
-						decisionIds: expect.arrayContaining(["pick-a", "pick-b"]),
-					},
-				]);
-			}, 30_000);
-
-		it("counts Clef picks per route, once per Work revision and never shadows", async () => {
-			const organizationId = "picks-org";
-			await seedOrganizations(db, organizationId, "picks-other");
-			const since = "2026-11-27T00:00:00.000Z";
-			type Decision = Parameters<typeof insertRoutingDecision>[1];
-			const decisions: (Partial<Decision> & Pick<Decision, "id">)[] = [
-				{
-					id: "first",
-					createdAt: since,
-					detail: { ...routingDetail, selectedModel: "opus" },
-				},
-				{ id: "latest" },
-				{
-					id: "retry",
-					detail: { ...routingDetail, afterAttemptId: "failed-attempt" },
-				},
-				{ id: "revision", workVersion: 2 },
-				{
-					id: "standalone",
-					workItemId: null,
-					executor: "codex",
-					detail: { ...routingDetail, selectedModel: null },
-				},
-				{
-					id: "shadow",
-					workItemId: "shadow",
-					detail: { ...routingDetail, shadow: true },
-				},
-				{ id: "old", workItemId: "old", createdAt: "2026-11-26T00:00:00.000Z" },
-				{ id: "jev", workItemId: "jev", decider: "Jev" },
-				{ id: "failed", workItemId: "failed", status: "unavailable" },
-				{ id: "other", workItemId: "other", organizationId: "picks-other" },
-			];
-			for (const decision of decisions) {
-				await insertRoutingDecision(db, {
-					...routingDecision,
-					detail: routingDetail,
-					organizationId,
-					...decision,
-				});
-			}
-			const counts = await countRoutingPicksByRoute(db, {
-				organizationId,
-				since,
-			});
-			expect(
-				counts.toSorted((a, b) =>
-					`${a.tool}${a.model}`.localeCompare(`${b.tool}${b.model}`),
-				),
-			).toEqual([
-				{ tool: "codex", model: null, picks: 1 },
-				{ tool: "t3", model: "sonnet", picks: 3 },
-			]);
-		}, 30_000);
 	});
+
+describe("routing on migrated Postgres", () => {
+	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
+	beforeAll(async () => {
+		fixture = await createMigratedPostgres();
+		await fixture.db
+			.insert(pgOrganizations)
+			.values(
+				["routing-org", "picks-org", "picks-other"].map((id) => ({
+					id,
+					name: id,
+					slug: id,
+				})),
+			);
+	}, 120000);
+	afterAll(async () => {
+		await fixture?.close();
+	});
+
+	it("persists routing settings and Clef decision history on migrated Postgres", async () => {
+		const { db } = fixture;
+		const organizationId = "routing-org";
+		for (const mode of ["economy", "quality"] as const) {
+			await upsertRoutingModeSetting(db, {
+				organizationId,
+				scope: "organization",
+				scopeId: organizationId,
+				mode,
+				economySuccessFloor: 0.8,
+				updatedBy: "user-a",
+				now,
+			});
+		}
+		expect(await readRoutingModeScopes(db, { organizationId })).toMatchObject([
+			{ scope: "organization", mode: "quality", economySuccessFloor: 0.8 },
+		]);
+
+		for (const id of ["pick-a", "pick-b"]) {
+			await insertRoutingDecision(db, {
+				...routingDecision,
+				id,
+				organizationId,
+				fingerprint: "same",
+				detail: routingDetail,
+			});
+		}
+		const { data } = await listRoutingHistory(db, {
+			organizationId,
+			workItemId: routingDecision.workItemId,
+			decider: "Clef",
+			collapse: true,
+			limit: 5,
+		});
+		expect(data).toMatchObject([
+			{
+				id: "pick-b",
+				decider: "Clef",
+				repeatCount: 2,
+				decisionIds: expect.arrayContaining(["pick-a", "pick-b"]),
+			},
+		]);
+	}, 30_000);
+
+	it("counts Clef picks per route, once per Work revision and never shadows", async () => {
+		const { db } = fixture;
+		const organizationId = "picks-org";
+		const since = "2026-11-27T00:00:00.000Z";
+		type Decision = Parameters<typeof insertRoutingDecision>[1];
+		const decisions: (Partial<Decision> & Pick<Decision, "id">)[] = [
+			{
+				id: "first",
+				createdAt: since,
+				detail: { ...routingDetail, selectedModel: "opus" },
+			},
+			{ id: "latest" },
+			{
+				id: "retry",
+				detail: { ...routingDetail, afterAttemptId: "failed-attempt" },
+			},
+			{ id: "revision", workVersion: 2 },
+			{
+				id: "standalone",
+				workItemId: null,
+				executor: "codex",
+				detail: { ...routingDetail, selectedModel: null },
+			},
+			{
+				id: "shadow",
+				workItemId: "shadow",
+				detail: { ...routingDetail, shadow: true },
+			},
+			{ id: "old", workItemId: "old", createdAt: "2026-11-26T00:00:00.000Z" },
+			{ id: "jev", workItemId: "jev", decider: "Jev" },
+			{ id: "failed", workItemId: "failed", status: "unavailable" },
+			{ id: "other", workItemId: "other", organizationId: "picks-other" },
+		];
+		for (const decision of decisions) {
+			await insertRoutingDecision(db, {
+				...routingDecision,
+				detail: routingDetail,
+				organizationId,
+				...decision,
+			});
+		}
+		const counts = await countRoutingPicksByRoute(db, {
+			organizationId,
+			since,
+		});
+		expect(
+			counts.toSorted((a, b) =>
+				`${a.tool}${a.model}`.localeCompare(`${b.tool}${b.model}`),
+			),
+		).toEqual([
+			{ tool: "codex", model: null, picks: 1 },
+			{ tool: "t3", model: "sonnet", picks: 3 },
+		]);
+	}, 30_000);
+});

@@ -3,9 +3,8 @@ import type {
 	RoutingProfileScope,
 } from "@tedix/api-contract/schemas/routing-profile";
 import { and, eq, lte } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { routingProfiles } from "../../schema/routing-mode";
+import { routingProfiles as settings } from "../../schema-pg/core";
 
 type ProfileScope = { scope: RoutingProfileScope; scopeId: string };
 
@@ -27,7 +26,6 @@ export async function readRoutingProfileLayers(
 	organizationId: string,
 	scopes: ProfileScope[],
 ) {
-	const settings = coreTable(db, routingProfiles);
 	return Promise.all(
 		scopes.map(async (scope) => {
 			const [setting] = await db
@@ -52,7 +50,6 @@ export async function saveRoutingProfile(
 	patch: RoutingProfilePatch | null,
 	updatedAt: string,
 ) {
-	const settings = coreTable(db, routingProfiles);
 	await db
 		.insert(settings)
 		.values({ organizationId, ...scope, patch, updatedAt })

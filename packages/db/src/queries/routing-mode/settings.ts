@@ -1,11 +1,8 @@
 import { and, desc, eq, or } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	routingModeSettings,
-	type RoutingModeSettingRow,
-} from "../../schema/routing-mode";
+import { routingModeSettings } from "../../schema-pg/core";
 
+type RoutingModeSettingRow = typeof routingModeSettings.$inferSelect;
 type Scope = RoutingModeSettingRow["scope"];
 type Mode = RoutingModeSettingRow["mode"];
 
@@ -81,9 +78,8 @@ export async function upsertRoutingModeSetting(
 			? { economySuccessFloor: params.economySuccessFloor }
 			: {}),
 	};
-	const settings = coreTable(db, routingModeSettings);
 	await db
-		.insert(settings)
+		.insert(routingModeSettings)
 		.values({
 			organizationId: params.organizationId,
 			scope: params.scope,
@@ -91,7 +87,11 @@ export async function upsertRoutingModeSetting(
 			...values,
 		})
 		.onConflictDoUpdate({
-			target: [settings.organizationId, settings.scope, settings.scopeId],
+			target: [
+				routingModeSettings.organizationId,
+				routingModeSettings.scope,
+				routingModeSettings.scopeId,
+			],
 			set: values,
 		});
 }

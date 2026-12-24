@@ -165,7 +165,7 @@ describe("decision learning on Postgres", () => {
 	it("round-trips the tenant config without clobbering other metadata", async () => {
 		await db
 			.update(organizations)
-			.set({ metadata: { keep: true } })
+			.set({ metadata: { industryVertical: "fictional" } })
 			.where(sql`id = 'org'`);
 		await setDecisionLearningConfig(
 			db,
@@ -178,7 +178,7 @@ describe("decision learning on Postgres", () => {
 			.from(organizations)
 			.where(sql`id = 'org'`);
 		expect(row?.metadata).toMatchObject({
-			keep: true,
+			industryVertical: "fictional",
 			decisionLearning: { enabled: true },
 		});
 	});

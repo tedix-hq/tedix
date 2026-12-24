@@ -9,6 +9,16 @@ import type {
 } from "../schema/principal-identities";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import type {
+	RoutingDecisionDetail,
+	RoutingMode,
+	RoutingModeScope,
+	RoutingModeSource,
+} from "@tedix/api-contract/schemas/routing-mode";
+import type {
+	RoutingProfileScope,
+	RoutingProfilePatch,
+} from "@tedix/api-contract/schemas/routing-profile";
+import type {
 	DecisionSnapshot,
 	DecisionExposureInput,
 	DecisionOutcome,
@@ -15048,17 +15058,17 @@ export const routingDecisions = pgTable(
 		organizationId: text("organization_id").notNull(),
 		workItemId: text("work_item_id"),
 		workTitle: text("work_title"),
-		mode: text("mode").notNull(),
-		modeSource: text("mode_source").notNull(),
-		status: text("status").notNull(),
+		mode: text("mode").$type<RoutingMode>().notNull(),
+		modeSource: text("mode_source").$type<RoutingModeSource>().notNull(),
+		status: text("status", { enum: ["ok", "unavailable"] }).notNull(),
 		executor: text("executor"),
 		likelihood: doublePrecision("likelihood"),
-		offered: jsonb("offered").notNull(),
+		offered: jsonb("offered").$type<string[]>().notNull(),
 		model: text("model").notNull(),
 		latencyMs: bigint("latency_ms", { mode: "number" }).notNull(),
-		decider: text("decider"),
+		decider: text("decider", { enum: ["Clef", "Jev"] }),
 		workVersion: bigint("work_version", { mode: "number" }),
-		detail: jsonb("detail"),
+		detail: jsonb("detail").$type<RoutingDecisionDetail>(),
 		fingerprint: text("fingerprint"),
 		reason: text("reason"),
 		createdAt: text("created_at").notNull(),
@@ -15087,9 +15097,9 @@ export const routingModeSettings = pgTable(
 	"routing_mode_settings",
 	{
 		organizationId: text("organization_id").notNull(),
-		scope: text("scope").notNull(),
+		scope: text("scope").$type<RoutingModeScope>().notNull(),
 		scopeId: text("scope_id").notNull(),
-		mode: text("mode").notNull(),
+		mode: text("mode").$type<RoutingMode>().notNull(),
 		economySuccessFloor: doublePrecision("economy_success_floor"),
 		label: text("label"),
 		updatedBy: text("updated_by"),
@@ -15141,9 +15151,9 @@ export const routingProfiles = pgTable(
 	"routing_profiles",
 	{
 		organizationId: text("organization_id").notNull(),
-		scope: text("scope").notNull(),
+		scope: text("scope").$type<RoutingProfileScope>().notNull(),
 		scopeId: text("scope_id").notNull(),
-		patch: jsonb("patch"),
+		patch: jsonb("patch").$type<RoutingProfilePatch>(),
 		updatedAt: text("updated_at").notNull(),
 	},
 	(t) => [
