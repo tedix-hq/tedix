@@ -1,9 +1,6 @@
 import { sql } from "drizzle-orm";
-import { coreStore } from "../../core-store/dialect";
 
-/** Catalog timestamps retain the existing UTC text format on both stores. */
-export function catalogNow(db: object) {
-	return coreStore(db) === "postgres"
-		? sql`to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`
-		: sql`datetime('now')`;
+/** Catalog timestamps keep the UTC `YYYY-MM-DD HH24:MI:SS` text format. */
+export function catalogNow() {
+	return sql`to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`;
 }

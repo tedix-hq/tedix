@@ -4,13 +4,10 @@
  */
 
 import { and, desc, eq } from "drizzle-orm";
-import {
-	type AppCatalogChange,
-	appCatalogChanges as schemaAppCatalogChanges,
-	type NewAppCatalogChange,
-} from "../../schema/catalog-sync";
-import { coreTable } from "../../core-store/client";
-import type { DbClient as Database } from "../../client";
+import type { DbQueryClient as Database } from "../../query-client";
+import { appCatalogChanges } from "../../schema-pg/core";
+
+type NewAppCatalogChange = typeof appCatalogChanges.$inferInsert;
 
 // =============================================================================
 // CATALOG CHANGE TRACKING
@@ -20,7 +17,6 @@ export async function recordCatalogChange(
 	db: Database,
 	change: NewAppCatalogChange,
 ) {
-	const appCatalogChanges = coreTable(db, schemaAppCatalogChanges);
 	const rows = await db.insert(appCatalogChanges).values(change).returning();
 	return rows[0];
 }
@@ -33,22 +29,7 @@ export async function recordCatalogChanges(
 	changes: NewAppCatalogChange[],
 ) {
 	if (changes.length === 0) return [];
-	const appCatalogChanges = coreTable(db, schemaAppCatalogChanges);
-	// D1 caps bound parameters at 100/query (not SQLite's 999 default).
-	// appCatalogChanges binds up to 9 columns/row; 50 rows (450 params) was
-	// silently failing every multi-change catalog sync. 10 rows (90 params)
-	// is the safe margin. See packages/db/src/queries/tedi-usage.ts for the
-	// same bug class (tedi_call_costs).
-	const BATCH_SIZE = 10;
-	const inserted: AppCatalogChange[] = [];
-
-	for (let i = 0; i < changes.length; i += BATCH_SIZE) {
-		const chunk = changes.slice(i, i + BATCH_SIZE);
-		const rows = await db.insert(appCatalogChanges).values(chunk).returning();
-		inserted.push(...rows);
-	}
-
-	return inserted;
+	return db.insert(appCatalogChanges).values(changes).returning();
 }
 
 /**
@@ -59,7 +40,6 @@ export async function getCatalogAppChanges(
 	catalogAppId: string,
 	limit = 50,
 ) {
-	const appCatalogChanges = coreTable(db, schemaAppCatalogChanges);
 	return db
 		.select()
 		.from(appCatalogChanges)
@@ -76,14 +56,13 @@ export async function getRecentCatalogChanges(
 	options: { limit?: number; changeType?: string } = {},
 ) {
 	const { limit: lim = 100, changeType } = options;
-	const appCatalogChanges = coreTable(db, schemaAppCatalogChanges);
 
 	const conditions = [];
 	if (changeType) {
 		conditions.push(
 			eq(
 				appCatalogChanges.changeType,
-				changeType as "added" | "removed" | "updated" | "version_bump",
+				changeType as NewAppCatalogChange["changeType"],
 			),
 		);
 	}

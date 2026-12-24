@@ -1,8 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
-import type { DbClient as Database } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { apps as schemaApps } from "../../schema/apps";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
+import type { DbQueryClient as Database } from "../../query-client";
+import { appCatalog, apps } from "../../schema-pg/core";
 import { catalogNow } from "./clock";
 import {
 	isTemplatedMcpEndpoint,
@@ -106,7 +104,6 @@ export async function domainQualifiedCatalogSlug(
 	baseSlug: string,
 	website: string | null | undefined,
 ): Promise<string | null> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const domain = registrableVendorDomain(website);
 	if (!domain) return null;
 	// A same-vendor or unknown-domain holder makes the rows siblings, not namesakes.
@@ -151,7 +148,6 @@ export async function releaseRetiredCatalogSlug(
 	slug: string,
 	excludeId?: string,
 ): Promise<boolean> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const [holder] = await db
 		.select({ id: appCatalog.id, status: appCatalog.status })
 		.from(appCatalog)
@@ -164,7 +160,6 @@ export async function releaseRetiredCatalogSlug(
 		.limit(1);
 	if (!holder) return true;
 	if (holder.status !== "DISABLED") return false;
-	const apps = coreTable(db, schemaApps);
 	const [builtFrom] = await db
 		.select({ id: apps.id })
 		.from(apps)
@@ -175,7 +170,7 @@ export async function releaseRetiredCatalogSlug(
 		.update(appCatalog)
 		.set({
 			slug: `${slug}-retired-${holder.id.slice(0, 8)}`,
-			updatedAt: catalogNow(db),
+			updatedAt: catalogNow(),
 		})
 		.where(eq(appCatalog.id, holder.id));
 	return true;

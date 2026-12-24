@@ -1,6 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { appCatalogStoreListings as schemaStoreListings } from "../../schema/catalog";
+import { appCatalogStoreListings } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	ensureCatalogSnapshotSyncLog,
@@ -16,7 +15,7 @@ async function realDb() {
 			('app', 'App', 'MCP', '2026-09-19T00:00:00Z', 'ENABLED'),
 			('hidden', 'Hidden', 'MCP', '2026-09-19T00:00:00Z', 'SUPPRESSED')`,
 	);
-	return { db, appCatalogStoreListings: coreTable(db, schemaStoreListings) };
+	return { db, appCatalogStoreListings };
 }
 describe("catalog snapshot persistence", () => {
 	it("does not overwrite the owner or completion of an existing snapshot", async () => {

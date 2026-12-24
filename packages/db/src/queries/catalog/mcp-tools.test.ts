@@ -13,7 +13,14 @@ import {
 	syncCatalogMcpTools,
 } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { listInstalledMcpCatalogApps } from "./catalog-health-apps";
-import { catalogTables } from "./catalog-tables";
+import {
+	appCatalog,
+	appCatalogMcpPrompts,
+	appCatalogMcpResources,
+	appCatalogMcpResourceTemplates,
+	appCatalogMcpTools,
+	apps,
+} from "../../schema-pg/core";
 import { getLatestDriftReports, saveDriftReport } from "./drift-reports";
 import { getCatalogAppById } from "./get-app";
 import { checkUpstreamDrift } from "./upstream-drift";
@@ -31,14 +38,14 @@ const catalogDefaults = {
 async function setup() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	return { db, engine, ...catalogTables(db) };
+	return { db, engine };
 }
 
 async function setupCatalog(
 	overrides: Pick<NewCatalogApp, "mcpToolCount" | "hasWrites"> = {},
 ) {
 	const fixture = await setup();
-	await fixture.db.insert(fixture.appCatalog).values({
+	await fixture.db.insert(appCatalog).values({
 		...catalogDefaults,
 		id: CATALOG_APP_ID,
 		slug: "example",
@@ -48,7 +55,7 @@ async function setupCatalog(
 }
 
 it("pages through enabled upstream catalog entries once regardless of install count", async () => {
-	const { db, engine, appCatalog, apps } = await setup();
+	const { db, engine } = await setup();
 	await engine.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org')",
 	);
@@ -106,7 +113,7 @@ it("keeps active tools and the open drift report when upstream lists no tools", 
 });
 
 it("counts multiple drift entries for one tool once and reconciles the snapshot", async () => {
-	const { db, appCatalogMcpTools } = await setupCatalog();
+	const { db } = await setupCatalog();
 	await syncCatalogMcpTools(db, CATALOG_APP_ID, [
 		{ name: "search_pages", description: "Search", title: "Search" },
 		{ name: "get_page", description: "Read a page" },
@@ -176,7 +183,7 @@ it("counts multiple drift entries for one tool once and reconciles the snapshot"
 
 describe("syncCatalogMcpTools", () => {
 	it("persists output-only drift and reports it only when the schema changes", async () => {
-		const { db, appCatalogMcpTools } = await setupCatalog();
+		const { db } = await setupCatalog();
 		const before = {
 			type: "object",
 			additionalProperties: false,
@@ -224,7 +231,7 @@ describe("syncCatalogMcpTools", () => {
 	});
 
 	it("stores only ToolAnnotations keys and parks upstream extras in _meta", async () => {
-		const { db, appCatalogMcpTools } = await setupCatalog();
+		const { db } = await setupCatalog();
 		const cost = { usd: 0.02, unit: "call" };
 		const annotations = { readOnlyHint: false, cost };
 		await syncCatalogMcpTools(db, CATALOG_APP_ID, [
@@ -277,12 +284,7 @@ it("repairs a stale positive count with no snapshot rows", async () => {
 });
 
 it("preserves resource, resource template, and prompt metadata", async () => {
-	const {
-		db,
-		appCatalogMcpResources,
-		appCatalogMcpResourceTemplates,
-		appCatalogMcpPrompts,
-	} = await setupCatalog();
+	const { db } = await setupCatalog();
 	const metadata = {
 		icons: [{ src: "https://example.test/icon.svg", sizes: ["48x48"] }],
 		annotations: { audience: ["assistant"], priority: 0.7 },

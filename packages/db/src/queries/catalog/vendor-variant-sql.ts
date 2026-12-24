@@ -1,34 +1,22 @@
-import { type SQL, sql } from "drizzle-orm";
-import { alias as pgAlias, type PgTable } from "drizzle-orm/pg-core";
-import {
-	alias as sqliteAlias,
-	type SQLiteTable,
-} from "drizzle-orm/sqlite-core";
-import { coreStore } from "../../core-store/dialect";
-import type { appCatalog } from "../../schema/catalog";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { alias, type PgTable } from "drizzle-orm/pg-core";
 
-type VendorIdentityColumns = Pick<typeof appCatalog, "website" | "name">;
-type CatalogInventoryColumns = Pick<
-	typeof appCatalog,
+type Columns<K extends string> = Record<K, SQLWrapper>;
+type VendorIdentityColumns = Columns<"website" | "name">;
+type CatalogInventoryColumns = Columns<
 	"mcpToolCount" | "mcpResourceCount" | "mcpPromptCount"
 >;
 type CatalogRunnableColumns = CatalogInventoryColumns &
-	Pick<
-		typeof appCatalog,
-		"connectorType" | "baseUrl" | "mcpEndpointNormalized"
-	>;
+	Columns<"connectorType" | "baseUrl" | "mcpEndpointNormalized">;
 
 /**
  * SQL mirror of `extractVendorDomain(website)`: lowercased host without a
  * scheme, path, query, fragment, port or leading `www.`; NULL when empty.
  */
-function vendorDomainSql(db: object, table: VendorIdentityColumns): SQL {
-	const postgres = coreStore(db) === "postgres";
+function vendorDomainSql(table: VendorIdentityColumns): SQL {
 	const unschemed = sql`replace(replace(lower(trim(${table.website})), 'https://', ''), 'http://', '')`;
 	const delimited = sql`replace(replace(replace(${unschemed}, '?', '/'), '#', '/'), ':', '/')`;
-	const host = postgres
-		? sql`substr(${delimited}, 1, strpos(${delimited} || '/', '/') - 1)`
-		: sql`substr(${delimited}, 1, instr(${delimited} || '/', '/') - 1)`;
+	const host = sql`substr(${delimited}, 1, strpos(${delimited} || '/', '/') - 1)`;
 	return sql`nullif(substr(${host}, CASE WHEN ${host} LIKE 'www.%' THEN 5 ELSE 1 END), '')`;
 }
 
@@ -36,10 +24,8 @@ function vendorDomainSql(db: object, table: VendorIdentityColumns): SQL {
  * SQL mirror of `normalizeVendorName(name)`: trimmed, lowercased, internal
  * whitespace collapsed (runs of up to 16 characters); NULL when empty.
  */
-function vendorNameSql(db: object, table: VendorIdentityColumns): SQL {
-	const postgres = coreStore(db) === "postgres";
-	const chr = (code: number) =>
-		postgres ? sql`chr(${code})` : sql`char(${code})`;
+function vendorNameSql(table: VendorIdentityColumns): SQL {
+	const chr = (code: number) => sql`chr(${code})`;
 	let collapsed = sql`replace(replace(replace(lower(${table.name}), ${chr(9)}, ' '), ${chr(10)}, ' '), ${chr(13)}, ' ')`;
 	for (let pass = 0; pass < 4; pass += 1) {
 		collapsed = sql`replace(${collapsed}, '  ', ' ')`;
@@ -48,11 +34,8 @@ function vendorNameSql(db: object, table: VendorIdentityColumns): SQL {
 }
 
 /** `domain|name` vendor key, NULL when either half is missing. */
-export function catalogVendorKeySql(
-	db: object,
-	table: VendorIdentityColumns,
-): SQL {
-	return sql`(${vendorDomainSql(db, table)} || '|' || ${vendorNameSql(db, table)})`;
+export function catalogVendorKeySql(table: VendorIdentityColumns): SQL {
+	return sql`(${vendorDomainSql(table)} || '|' || ${vendorNameSql(table)})`;
 }
 
 /** Discovered MCP tools + resources + prompts. */
@@ -72,12 +55,6 @@ export function catalogRunnableSql(table: CatalogRunnableColumns): SQL {
 	return sql`(${connector} <> 'FIRST_PARTY_ECOSYSTEM' AND (${inventory} > 0 OR (${connector} = 'MCP' AND ${hasEndpoint})))`;
 }
 
-export function catalogAlias<T extends SQLiteTable>(
-	db: object,
-	table: T,
-	name: string,
-): T {
-	return (coreStore(db) === "d1"
-		? sqliteAlias(table, name)
-		: pgAlias(table as unknown as PgTable, name)) as unknown as T;
+export function catalogAlias<T extends object>(table: T, name: string): T {
+	return alias(table as unknown as PgTable, name) as unknown as T;
 }

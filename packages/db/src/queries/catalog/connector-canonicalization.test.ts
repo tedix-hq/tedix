@@ -1,9 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { apps as schemaApps } from "../../schema/apps";
-import { organizations } from "../../schema/organizations";
+import { apps, organizations } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { checkCatalogIntegrity } from "./catalog-integrity";
 import { normalizeMcpEndpoint } from "./endpoint-normalization";
@@ -201,8 +199,7 @@ describe("connector canonicalization", () => {
 	it("moves the orphan's listing and app reference only when the merge is applied", async () => {
 		const orphan = (await syncCatalogAppFromStore(db, brokeredGitHub))!.app;
 		const canonical = (await syncCatalogAppFromStore(db, officialGitHub))!.app;
-		const apps = coreTable(db, schemaApps);
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "org-fictional",
 			name: "Fictional Co",
 			slug: "fictional-co",

@@ -6,7 +6,6 @@ import type {
 	Category,
 	NewCatalogApp,
 } from "../../schema/catalog";
-import { catalogTables } from "./catalog-tables";
 import { catalogNow } from "./clock";
 import { recordCatalogChange } from "./change-tracking";
 import {
@@ -27,6 +26,7 @@ import { catalogFeedKey, SNAPSHOT_FEED_MARKER } from "./sync-logs";
 import { updateCatalogAppFromStore } from "./sync-update-existing";
 import type { DbClient as Database } from "../../client";
 import { normalizeRichContent, toISODate } from "./catalog-content";
+import { appCatalog } from "../../schema-pg/core";
 
 /**
  * Sync a catalog app from a store source
@@ -47,7 +47,6 @@ export async function syncCatalogAppFromStore(
 	created: boolean;
 	storeListing: CatalogStoreListing;
 } | null> {
-	const { appCatalog } = catalogTables(db);
 	const now = new Date().toISOString();
 	const allowCreate = options.allowCreate ?? true;
 	const feedKey =
@@ -173,7 +172,7 @@ export async function syncCatalogAppFromStore(
 		catalogApp = existingApp;
 		await db
 			.update(appCatalog)
-			.set({ lastSyncedAt: now, updatedAt: catalogNow(db) })
+			.set({ lastSyncedAt: now, updatedAt: catalogNow() })
 			.where(eq(appCatalog.id, existingApp.id));
 	} else if (existingApp) {
 		await updateCatalogAppFromStore(db, existingApp, input, {

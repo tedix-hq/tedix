@@ -1,11 +1,10 @@
 import { and, desc, eq, lt } from "drizzle-orm";
 import type { DbClient as Database } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	type AppCatalogSyncLog,
-	appCatalogSyncLogs as schemaAppCatalogSyncLogs,
-	type NewAppCatalogSyncLog,
+import type {
+	AppCatalogSyncLog,
+	NewAppCatalogSyncLog,
 } from "../../schema/catalog-sync";
+import { appCatalogSyncLogs } from "../../schema-pg/core";
 import { archivedCatalogSyncLogs } from "../../schema/logs-db";
 import { getAffectedRows } from "../../utils/d1-result";
 import { mergeLogStoreRows } from "../../utils/log-store";
@@ -35,7 +34,6 @@ export async function createAppCatalogSyncLog(
 	db: Database,
 	log: Omit<NewAppCatalogSyncLog, "id">,
 ): Promise<AppCatalogSyncLog> {
-	const appCatalogSyncLogs = coreTable(db, schemaAppCatalogSyncLogs);
 	const id = crypto.randomUUID();
 
 	await db.insert(appCatalogSyncLogs).values({
@@ -62,7 +60,6 @@ export async function updateAppCatalogSyncLog(
 	id: string,
 	update: Partial<Omit<NewAppCatalogSyncLog, "id" | "syncType" | "startedAt">>,
 ): Promise<AppCatalogSyncLog | null> {
-	const appCatalogSyncLogs = coreTable(db, schemaAppCatalogSyncLogs);
 	await db
 		.update(appCatalogSyncLogs)
 		.set(update)
@@ -84,7 +81,6 @@ export async function failRunningAppCatalogSyncLog(
 	error: string,
 	completedAt: string,
 ) {
-	const appCatalogSyncLogs = coreTable(db, schemaAppCatalogSyncLogs);
 	const result = await db
 		.update(appCatalogSyncLogs)
 		.set({ status: "failed", error, completedAt })
@@ -104,21 +100,22 @@ export async function getRecentAppCatalogSyncLogs(
 	db: Database,
 	limit = 10,
 ): Promise<AppCatalogSyncLog[]> {
-	const appCatalogSyncLogs = coreTable(db, schemaAppCatalogSyncLogs);
-	const read = (
-		store: Database,
-		table: typeof appCatalogSyncLogs | typeof archivedCatalogSyncLogs,
-	): Promise<AppCatalogSyncLog[]> =>
-		store
-			.select()
-			.from(table)
-			.orderBy(desc(table.startedAt), desc(table.id))
-			.limit(limit);
 	const partitions = catalogHistoryPartitions(db);
 	const [main, ...archived] = await Promise.all([
-		read(db, appCatalogSyncLogs),
-		...partitions.map((store) =>
-			read(store as unknown as Database, archivedCatalogSyncLogs),
+		db
+			.select()
+			.from(appCatalogSyncLogs)
+			.orderBy(desc(appCatalogSyncLogs.startedAt), desc(appCatalogSyncLogs.id))
+			.limit(limit),
+		...partitions.map((store): Promise<AppCatalogSyncLog[]> =>
+			store
+				.select()
+				.from(archivedCatalogSyncLogs)
+				.orderBy(
+					desc(archivedCatalogSyncLogs.startedAt),
+					desc(archivedCatalogSyncLogs.id),
+				)
+				.limit(limit),
 		),
 	]);
 	if (!archived.length) return main;
@@ -142,7 +139,6 @@ export async function failStaleAppCatalogSyncLogs(
 	cutoff: string,
 	completedAt: string,
 ): Promise<number> {
-	const appCatalogSyncLogs = coreTable(db, schemaAppCatalogSyncLogs);
 	const result = await db
 		.update(appCatalogSyncLogs)
 		.set({

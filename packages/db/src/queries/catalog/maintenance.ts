@@ -4,24 +4,20 @@
  */
 
 import { and, inArray, lt, type SQL, sql } from "drizzle-orm";
-import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { appCatalogToolTests as schemaAppCatalogToolTests } from "../../schema/catalog-mcp";
 import {
-	appCatalogChanges as schemaAppCatalogChanges,
-	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
-} from "../../schema/catalog-sync";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { skillUsageEvents } from "../../schema/cognitive";
-import { tediCronExecutions } from "../../schema/cron-executions";
-import {
+	appCatalogChanges,
+	appCatalogHealthHistory,
+	appCatalogToolTests,
 	harnessEvalResults,
 	harnessEvalRuns,
-} from "../../schema/harness-evaluations";
-import { traceBundles } from "../../schema/harness-trace-bundles";
-import { learningInteractionEvents } from "../../schema/learning-feedback";
-import { runtimeSubmissions } from "../../schema/runtime-submissions";
+	learningInteractionEvents,
+	runtimeSubmissions,
+	skillUsageEvents,
+	tediCronExecutions,
+	traceBundles,
+} from "../../schema-pg/core";
 import { getAffectedRows } from "../../utils/d1-result";
 
 /**
@@ -29,10 +25,9 @@ import { getAffectedRows } from "../../utils/d1-result";
  * Returns number of deleted records.
  */
 export async function deleteOldHealthHistory(db: DbClient, days = 30) {
-	const appCatalogHealthHistory = coreTable(db, schemaAppCatalogHealthHistory);
 	const result = await db
 		.delete(appCatalogHealthHistory)
-		.where(lt(appCatalogHealthHistory.checkedAt, dtCutoff(db, days)));
+		.where(lt(appCatalogHealthHistory.checkedAt, dtCutoff(days)));
 	return getAffectedRows(result);
 }
 
@@ -41,10 +36,9 @@ export async function deleteOldHealthHistory(db: DbClient, days = 30) {
  * Returns number of deleted records.
  */
 export async function deleteOldToolTests(db: DbClient, days = 30) {
-	const appCatalogToolTests = coreTable(db, schemaAppCatalogToolTests);
 	const result = await db
 		.delete(appCatalogToolTests)
-		.where(lt(appCatalogToolTests.testedAt, dtCutoff(db, days)));
+		.where(lt(appCatalogToolTests.testedAt, dtCutoff(days)));
 	return getAffectedRows(result);
 }
 
@@ -55,20 +49,19 @@ export async function deleteOldToolTests(db: DbClient, days = 30) {
 
 /**
  * Shared batched-retention primitive (the `DELETE ... WHERE id IN (SELECT ... LIMIT n)` idiom).
- * Deletes rows older than `cutoff` in bounded batches via the portable SQLite
- * idiom `DELETE ... WHERE id IN (SELECT id ... LIMIT n)` (D1 has no
+ * Deletes rows older than `cutoff` in bounded batches via
+ * `DELETE ... WHERE id IN (SELECT id ... LIMIT n)` (Postgres has no
  * `DELETE ... LIMIT`); `maxBatches` caps work per cron tick so a historical
  * backlog drains over successive nights. The IN-subquery binds zero per-row
- * params (immune to D1's 100-bound-param limit). `cutoff` MUST match the
- * column's stored format: an ISO string for columns the writer stamps via
- * toISOString(), or a `datetime('now', '-N days')` SQL fragment for columns left
- * on the CURRENT_TIMESTAMP (space-format) default — mixing formats mis-sorts.
+ * params. `cutoff` MUST match the column's stored format: an ISO string for
+ * columns the writer stamps via toISOString(), or a `dtCutoff` space-format
+ * fragment for columns left on the default timestamp — mixing formats mis-sorts.
  */
 async function deleteOldRowsBatched(
 	db: DbClient,
-	table: SQLiteTable,
-	idColumn: AnySQLiteColumn,
-	tsColumn: AnySQLiteColumn,
+	table: PgTable,
+	idColumn: AnyPgColumn,
+	tsColumn: AnyPgColumn,
 	cutoff: SQL | string,
 	batchSize = 5_000,
 	maxBatches = 40,
@@ -90,10 +83,8 @@ async function deleteOldRowsBatched(
 
 const isoCutoff = (days: number) =>
 	new Date(Date.now() - days * 86_400_000).toISOString();
-const dtCutoff = (db: DbClient, days: number): SQL =>
-	coreStore(db) === "postgres"
-		? sql`to_char((CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - ${days} * interval '1 day', 'YYYY-MM-DD HH24:MI:SS')`
-		: sql`datetime('now', ${`-${days} days`})`;
+const dtCutoff = (days: number): SQL =>
+	sql`to_char((CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - ${days} * interval '1 day', 'YYYY-MM-DD HH24:MI:SS')`;
 
 // --- ISO timestamp column (writer stamps toISOString()) -> ISO cutoff ---
 
@@ -180,9 +171,9 @@ export function deleteOldCatalogChanges(
 ) {
 	return deleteOldRowsBatched(
 		db,
-		coreTable(db, schemaAppCatalogChanges),
-		coreTable(db, schemaAppCatalogChanges).id,
-		coreTable(db, schemaAppCatalogChanges).detectedAt,
+		appCatalogChanges,
+		appCatalogChanges.id,
+		appCatalogChanges.detectedAt,
 		isoCutoff(days),
 		batchSize,
 		maxBatches,
@@ -201,7 +192,7 @@ export function deleteOldCronExecutions(db: DbClient, days = 90) {
 		tediCronExecutions,
 		tediCronExecutions.id,
 		tediCronExecutions.createdAt,
-		dtCutoff(db, days),
+		dtCutoff(days),
 	);
 }
 
@@ -216,12 +207,12 @@ export function deleteOldRuntimeSubmissions(db: DbClient, days = 90) {
 		runtimeSubmissions,
 		runtimeSubmissions.id,
 		runtimeSubmissions.createdAt,
-		dtCutoff(db, days),
+		dtCutoff(days),
 		5_000,
 		40,
 		and(
 			inArray(runtimeSubmissions.status, ["settled", "failed", "canceled"]),
-			lt(runtimeSubmissions.updatedAt, dtCutoff(db, days)),
+			lt(runtimeSubmissions.updatedAt, dtCutoff(days)),
 		),
 	);
 }
@@ -237,6 +228,6 @@ export function deleteOldLearningInteractionEvents(db: DbClient, days = 180) {
 		learningInteractionEvents,
 		learningInteractionEvents.id,
 		learningInteractionEvents.createdAt,
-		dtCutoff(db, days),
+		dtCutoff(days),
 	);
 }

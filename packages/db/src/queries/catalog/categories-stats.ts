@@ -6,19 +6,15 @@
 import { mergeCatalogCategoryCounts } from "@tedix/api-contract/utils/catalog-categories";
 import { and, count, desc, eq, gt, or, sql, type SQL } from "drizzle-orm";
 import {
-	appCatalog as schemaAppCatalog,
-	appCatalogBrowseTotals as schemaAppCatalogBrowseTotals,
-	appCatalogCategoryTotals as schemaAppCatalogCategoryTotals,
-	appCatalogStoreListings as schemaAppCatalogStoreListings,
-} from "../../schema/catalog";
-import { coreTable } from "../../core-store/client";
-import { booleanValue } from "../../core-store/dialect";
+	appCatalog,
+	appCatalogBrowseTotals,
+	appCatalogCategoryTotals,
+	appCatalogStoreListings,
+} from "../../schema-pg/core";
 import type { DbClient as Database } from "../../client";
 
-type CatalogTable = typeof schemaAppCatalog;
-
 /** The exact cohort exposed by unauthenticated catalog list endpoints. */
-function publicCatalogCondition(appCatalog: CatalogTable): SQL | undefined {
+function publicCatalogCondition(): SQL | undefined {
 	return and(
 		eq(appCatalog.isDiscoverable, true),
 		eq(appCatalog.status, "ENABLED"),
@@ -41,10 +37,6 @@ function publicCatalogCondition(appCatalog: CatalogTable): SQL | undefined {
 export async function getCatalogCategories(
 	db: Database,
 ): Promise<{ name: string; label: string; count: number }[]> {
-	const appCatalogCategoryTotals = coreTable(
-		db,
-		schemaAppCatalogCategoryTotals,
-	);
 	const result = await db
 		.select({
 			name: appCatalogCategoryTotals.category,
@@ -65,7 +57,6 @@ export async function getCatalogSyncStatus(db: Database): Promise<{
 	appsCount: number;
 	syncSource: string | null;
 }> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const [latestApp, appsCount] = await Promise.all([
 		// Get the most recent sync time
 		db
@@ -100,12 +91,7 @@ export async function getCatalogStats(
 	withWrites: number;
 	sourceBreakdown: { source: string; count: number }[];
 }> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogBrowseTotals = coreTable(db, schemaAppCatalogBrowseTotals);
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
-	const baseCondition = includeUntrusted
-		? undefined
-		: publicCatalogCondition(appCatalog);
+	const baseCondition = includeUntrusted ? undefined : publicCatalogCondition();
 
 	const [totalResult, capabilityResult] = await db.batch([
 		includeUntrusted
@@ -195,16 +181,14 @@ export async function getCatalogStats(
 
 /** Compare trigger-maintained totals in one batch snapshot; never hide drift. */
 export async function checkCatalogBrowseTotals(db: Database) {
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogBrowseTotals = coreTable(db, schemaAppCatalogBrowseTotals);
 	const [expected, stored] = await db.batch([
 		db
 			.select({
 				total: count(),
-				exploreTotal: sql<number>`coalesce(sum(case when ${appCatalog.exploreShadowed} = ${booleanValue(db, false)} then 1 else 0 end), 0)`,
+				exploreTotal: sql<number>`coalesce(sum(case when ${appCatalog.exploreShadowed} = false then 1 else 0 end), 0)`,
 			})
 			.from(appCatalog)
-			.where(publicCatalogCondition(appCatalog)),
+			.where(publicCatalogCondition()),
 		db
 			.select({
 				total: appCatalogBrowseTotals.total,

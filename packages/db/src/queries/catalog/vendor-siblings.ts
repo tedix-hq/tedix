@@ -17,7 +17,7 @@ import { type CatalogApp, type Source } from "../../schema/catalog";
 import { listBaseAppsForCatalogApps } from "../apps";
 import { batchNonEmpty } from "../../utils/batch";
 import { catalogNow } from "./clock";
-import { catalogTables } from "./catalog-tables";
+import { appCatalog, appCatalogChanges, apps } from "../../schema-pg/core";
 import {
 	extractVendorDomain,
 	normalizeVendorName,
@@ -132,7 +132,6 @@ async function rankCatalogVendorSiblings(
 	const domain = extractVendorDomain(params.website);
 	const name = normalizeVendorName(params.name);
 	if (!domain || !name) return [];
-	const { appCatalog } = catalogTables(db);
 
 	const candidates = await db
 		.select()
@@ -272,7 +271,6 @@ export async function planCatalogPlainSlugReassignment(
 		return plan;
 	}
 
-	const { apps } = catalogTables(db);
 	const [builtFrom] = await db
 		.select({ id: apps.id })
 		.from(apps)
@@ -323,7 +321,6 @@ export async function applyCatalogPlainSlugReassignment(
 		throw new Error(`Plan for ${plan.slug} is not a reassignment`);
 	}
 	const holderId = plan.holder.catalogAppId;
-	const { appCatalog, appCatalogChanges } = catalogTables(db);
 	const now = new Date().toISOString();
 	const slugChange = (catalogAppId: string, from: string | null, to: string) =>
 		db.insert(appCatalogChanges).values({
@@ -338,7 +335,7 @@ export async function applyCatalogPlainSlugReassignment(
 	const setSlug = (catalogAppId: string, slug: string) =>
 		db
 			.update(appCatalog)
-			.set({ slug, updatedAt: catalogNow(db) })
+			.set({ slug, updatedAt: catalogNow() })
 			.where(eq(appCatalog.id, catalogAppId));
 
 	const parkedSlug = `${plan.slug}-reassigning-${holderId.slice(0, 8)}`;

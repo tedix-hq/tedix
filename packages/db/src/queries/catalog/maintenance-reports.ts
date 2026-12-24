@@ -1,8 +1,7 @@
 import { and, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { jsonRead } from "../../core-store/dialect";
 import { isAutoSyncableDrift, readAutoSyncPolicy } from "./catalog-auto-sync";
-import { catalogTables } from "./catalog-tables";
+import { appCatalog, apps } from "../../schema-pg/core";
 import {
 	collectDuplicateSlugIssues,
 	collectLeakageIssues,
@@ -113,7 +112,6 @@ export async function runCatalogDriftDetection(
 ) {
 	const limit = options.limit ?? 50;
 	const autoSync = options.autoSync ?? true;
-	const { appCatalog, apps } = catalogTables(db);
 	const reader = db;
 	const catalogApps: CatalogDriftCandidate[] = await reader
 		.select({
@@ -148,8 +146,8 @@ export async function runCatalogDriftDetection(
 				ELSE 3
 			END`,
 			sql`COALESCE(
-				${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])},
-				${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])},
+				${appCatalog.mcpMetadata} #>> '{"lastScannedAt"}'::text[],
+				${appCatalog.healthData} #>> '{"lastCheckedAt"}'::text[],
 				'1970-01-01T00:00:00.000Z'
 			)`,
 			appCatalog.slug,

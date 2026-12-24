@@ -1,16 +1,14 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import {
-	appCatalog as schemaAppCatalog,
-	appCatalogStoreListings as schemaAppCatalogStoreListings,
-	type Source,
-} from "../../schema/catalog";
-import {
-	type AppCatalogSyncLog,
-	appCatalogSyncLogs as schemaAppCatalogSyncLogs,
-	type NewAppCatalogSyncLog,
+import type { Source } from "../../schema/catalog";
+import type {
+	AppCatalogSyncLog,
+	NewAppCatalogSyncLog,
 } from "../../schema/catalog-sync";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
+import {
+	appCatalog,
+	appCatalogStoreListings,
+	appCatalogSyncLogs,
+} from "../../schema-pg/core";
 import { archivedCatalogSyncLogs } from "../../schema/logs-db";
 import { catalogHistoryPartitions } from "./history-archive";
 import { getAffectedRows } from "../../utils/d1-result";
@@ -43,7 +41,7 @@ export function catalogFeedKey(value: string): string {
  * Mark store listings as removed if not in current sync
  * Used during full sync to detect apps removed from a specific store
  *
- * Uses a batched approach to avoid D1/SQLite NOT IN clause limits:
+ * Uses a batched approach to keep NOT IN lists bounded:
  * 1. Fetches all existing source app IDs for this source
  * 2. Computes the difference in JavaScript
  * 3. Deletes orphaned listings in batches of 50
@@ -63,8 +61,6 @@ export async function markStoreListingsAsRemoved(
 		return 0;
 	}
 
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	// Step 1: Get existing source app IDs for this source. Listings a snapshot
 	// feed owns are reconciled only by that feed, never by a registry sync.
 	// A suppressed entry's listing is its re-import key, so it is never removed.
@@ -125,15 +121,13 @@ export async function markStoreListingsAsRemoved(
  * Disable catalog apps that have no remaining store listings
  * Call this after markStoreListingsAsRemoved to clean up orphaned apps
  *
- * Uses batched updates to avoid D1/SQLite IN clause limits.
+ * Uses batched updates to keep IN lists bounded.
  *
  * @returns Count of apps disabled
  */
 export async function disableOrphanedCatalogApps(
 	db: Database,
 ): Promise<number> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	// Find apps with no store listings
 	const orphanedApps = await db
 		.select({ id: appCatalog.id })
@@ -164,7 +158,7 @@ export async function disableOrphanedCatalogApps(
 			.update(appCatalog)
 			.set({
 				status: "DISABLED",
-				updatedAt: catalogNow(db),
+				updatedAt: catalogNow(),
 			})
 			.where(inArray(appCatalog.id, batch));
 
@@ -197,7 +191,6 @@ export async function ensureCatalogSnapshotSyncLog(
 	db: Database,
 	log: NewAppCatalogSyncLog,
 ): Promise<AppCatalogSyncLog> {
-	const appCatalogSyncLogs = coreTable(db, schemaAppCatalogSyncLogs);
 	const existing = await db
 		.select()
 		.from(appCatalogSyncLogs)
@@ -223,7 +216,7 @@ export async function ensureCatalogSnapshotSyncLog(
 	return rows[0];
 }
 
-const snapshotWorkflowStarted = ["snapshotWorkflowStarted"] as const;
+const snapshotWorkflowStarted = sql`${appCatalogSyncLogs.details} #>> '{"snapshotWorkflowStarted"}'::text[]`;
 
 /** A late dispatch error must not overwrite a run another request started. */
 export async function failCatalogSnapshotDispatch(
@@ -232,34 +225,32 @@ export async function failCatalogSnapshotDispatch(
 	error: string,
 	completedAt: string,
 ) {
-	const logs = coreTable(db, schemaAppCatalogSyncLogs);
 	await db
-		.update(logs)
+		.update(appCatalogSyncLogs)
 		.set({ status: "failed", error, completedAt })
 		.where(
 			and(
-				eq(logs.id, id),
-				eq(logs.status, "running"),
-				isNull(jsonRead(db, logs.details, snapshotWorkflowStarted)),
+				eq(appCatalogSyncLogs.id, id),
+				eq(appCatalogSyncLogs.status, "running"),
+				isNull(snapshotWorkflowStarted),
 			),
 		);
 }
 
 export async function startCatalogSnapshotSyncLog(db: Database, id: string) {
-	const logs = coreTable(db, schemaAppCatalogSyncLogs);
 	await db
-		.update(logs)
+		.update(appCatalogSyncLogs)
 		.set({
 			status: "running",
 			error: null,
 			completedAt: null,
-			details: jsonWrite(db, logs.details, snapshotWorkflowStarted, true),
+			details: sql`jsonb_set(coalesce(${appCatalogSyncLogs.details}, '{}'::jsonb), '{"snapshotWorkflowStarted"}'::text[], 'true'::jsonb, true)`,
 		})
 		.where(
 			and(
-				eq(logs.id, id),
-				inArray(logs.status, ["running", "failed"]),
-				isNull(jsonRead(db, logs.details, snapshotWorkflowStarted)),
+				eq(appCatalogSyncLogs.id, id),
+				inArray(appCatalogSyncLogs.status, ["running", "failed"]),
+				isNull(snapshotWorkflowStarted),
 			),
 		);
 }
@@ -273,8 +264,6 @@ export async function markStaleFeedStoreListingsAsRemoved(
 ): Promise<number> {
 	if (currentSourceAppIds.length === 0) return 0;
 
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	const existingListings = await db
 		.select({
 			sourceAppId: appCatalogStoreListings.sourceAppId,

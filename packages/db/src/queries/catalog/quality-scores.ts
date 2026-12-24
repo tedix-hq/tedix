@@ -5,10 +5,8 @@
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
-import { appCatalogMcpTools as schemaAppCatalogMcpTools } from "../../schema/catalog-mcp";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
+import { appCatalog, appCatalogMcpTools } from "../../schema-pg/core";
 import type { DbClient as Database } from "../../client";
 
 // =============================================================================
@@ -174,8 +172,7 @@ export async function calculateAndUpdateScores(
 	db: Database,
 	limit = 50,
 ): Promise<number> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogMcpTools = coreTable(db, schemaAppCatalogMcpTools);
+	const lastCalculatedAt = sql`${appCatalog.scores} #>> '{"lastCalculatedAt"}'::text[]`;
 	// Get apps that have been scanned (have tool data)
 	const apps = await db
 		.select({
@@ -205,8 +202,8 @@ export async function calculateAndUpdateScores(
 		)
 		.orderBy(
 			// Prioritize: never scored > oldest scores
-			sql`CASE WHEN ${jsonRead(db, appCatalog.scores, ["lastCalculatedAt"])} IS NULL THEN 0 ELSE 1 END`,
-			jsonRead(db, appCatalog.scores, ["lastCalculatedAt"]),
+			sql`CASE WHEN ${lastCalculatedAt} IS NULL THEN 0 ELSE 1 END`,
+			lastCalculatedAt,
 		)
 		.limit(limit);
 
@@ -229,7 +226,7 @@ export async function calculateAndUpdateScores(
 					.from(appCatalogMcpTools)
 					.where(
 						and(
-							anyIds(db, appCatalogMcpTools.catalogAppId, appIds),
+							sql`${appCatalogMcpTools.catalogAppId} = ANY(${pgTextArray(appIds)}::text[])`,
 							isNull(appCatalogMcpTools.removedAt),
 						),
 					);

@@ -3,7 +3,11 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbClient as Database } from "../../client";
 import { batchNonEmpty } from "../../utils/batch";
-import { catalogTables } from "./catalog-tables";
+import {
+	appCatalogMcpPrompts,
+	appCatalogMcpResourceTemplates,
+	appCatalogMcpResources,
+} from "../../schema-pg/core";
 
 /**
  * Sync MCP resources for a catalog app (from scan results)
@@ -31,7 +35,6 @@ export async function syncCatalogMcpResources(
 		_meta?: Record<string, JsonValue>;
 	}>,
 ): Promise<{ added: number; updated: number; removed: number }> {
-	const { appCatalogMcpResources } = catalogTables(db);
 	const now = new Date().toISOString();
 	let added = 0;
 	let updated = 0;
@@ -134,7 +137,6 @@ export async function syncCatalogMcpResourceTemplates(
 		_meta?: Record<string, JsonValue>;
 	}>,
 ): Promise<{ added: number; updated: number; removed: number }> {
-	const { appCatalogMcpResourceTemplates } = catalogTables(db);
 	const now = new Date().toISOString();
 	let added = 0;
 	let updated = 0;
@@ -240,7 +242,6 @@ export async function syncCatalogMcpPrompts(
 		_meta?: Record<string, JsonValue>;
 	}>,
 ): Promise<{ added: number; updated: number; removed: number }> {
-	const { appCatalogMcpPrompts } = catalogTables(db);
 	const now = new Date().toISOString();
 	let added = 0;
 	let updated = 0;

@@ -1,8 +1,6 @@
 import { and, eq, exists, gt, inArray, or, sql } from "drizzle-orm";
 import type { DbClient as Database } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
+import { appCatalog } from "../../schema-pg/core";
 import { catalogVisibilityConditions } from "./catalog-visibility";
 import {
 	catalogAlias,
@@ -32,47 +30,32 @@ function buildRefreshCatalogShadowedVariantsStatements(
 	if (catalogAppIds.length > REFRESH_PAGE_SIZE) {
 		throw new Error("Catalog shadow refresh exceeds its 80-row page");
 	}
-	const postgres = coreStore(db) === "postgres";
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	// bound-params: the guard caps IDs at 80; flag/clear add two booleans (82 total).
 	const scope = inArray(appCatalog.id, catalogAppIds);
-	const vendorKey = catalogVendorKeySql(db, appCatalog);
+	const vendorKey = catalogVendorKeySql(appCatalog);
 	const keys = db
 		.update(appCatalog)
 		.set({ vendorKey })
 		.where(
-			and(
-				scope,
-				postgres
-					? sql`${appCatalog.vendorKey} IS DISTINCT FROM ${vendorKey}`
-					: sql`${appCatalog.vendorKey} IS NOT ${vendorKey}`,
-			),
+			and(scope, sql`${appCatalog.vendorKey} IS DISTINCT FROM ${vendorKey}`),
 		);
-	const sibling = catalogAlias(db, appCatalog, "vendor_sibling");
+	const sibling = catalogAlias(appCatalog, "vendor_sibling");
 	const inventory = catalogInventorySql(appCatalog);
 	const siblingInventory = catalogInventorySql(sibling);
-	// SQLite orders NULL before false for the nullable slug's GLOB result.
-	const slugRank = postgres
-		? sql`coalesce((${appCatalog.slug} ~ '-[0-9]')::int, -1)`
-		: sql`coalesce(${appCatalog.slug} GLOB '*-[0-9]*', -1)`;
-	const siblingSlugRank = postgres
-		? sql`coalesce((${sibling.slug} ~ '-[0-9]')::int, -1)`
-		: sql`coalesce(${sibling.slug} GLOB '*-[0-9]*', -1)`;
+	// A NULL slug ranks before a plain slug.
+	const slugRank = sql`coalesce((${appCatalog.slug} ~ '-[0-9]')::int, -1)`;
+	const siblingSlugRank = sql`coalesce((${sibling.slug} ~ '-[0-9]')::int, -1)`;
 	// The old two window scans read 393k rows for a 12k-row catalog. Seek only
 	// this row's vendor group and stop at the first sibling that outranks it.
-	const visible = and(...catalogVisibilityConditions(db, appCatalog));
+	const visible = and(...catalogVisibilityConditions(appCatalog));
 	const outranks = exists(
 		db
 			.select({ present: sql`1` })
-			.from(
-				postgres
-					? sibling
-					: sql`${appCatalog} AS "vendor_sibling" INDEXED BY app_catalog_vendor_key_idx`,
-			)
+			.from(sibling)
 			.where(
 				and(
 					eq(sibling.vendorKey, appCatalog.vendorKey),
-					...catalogVisibilityConditions(db, sibling),
+					...catalogVisibilityConditions(sibling),
 					sql`(
 						(NOT ${catalogRunnableSql(appCatalog)} AND ${catalogRunnableSql(sibling)})
 						OR (${inventory} <= 0 AND ${siblingInventory} > 0)
@@ -87,9 +70,7 @@ function buildRefreshCatalogShadowedVariantsStatements(
 				),
 			),
 	);
-	const shadowed = postgres
-		? sql`coalesce((${visible}), false) AND ${outranks}`
-		: sql`coalesce((${visible}), 0) AND ${outranks}`;
+	const shadowed = sql`coalesce((${visible}), false) AND ${outranks}`;
 	const flag = db
 		.update(appCatalog)
 		.set({ exploreShadowed: true })
@@ -135,7 +116,6 @@ export async function refreshCatalogShadowedVariantChunk(
 	phase: ShadowRefreshPhase,
 	afterId: string,
 ) {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const result = { flagged: 0, cleared: 0 };
 	for (let page = 0; page < 8; page++) {
 		const rows = await db
@@ -184,13 +164,12 @@ async function findVendorGroupPages(db: Database, catalogAppIds: string[]) {
 	if (catalogAppIds.length === 0) return [];
 	if (catalogAppIds.length > 5)
 		throw new Error("Catalog vendor refresh supports at most five anchors");
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	// bound-params: at most five guarded IDs plus ten old/fresh vendor keys.
 	const anchorScope = inArray(appCatalog.id, catalogAppIds);
 	const anchors = await db
 		.select({
 			key: appCatalog.vendorKey,
-			freshKey: catalogVendorKeySql(db, appCatalog).as("fresh_key"),
+			freshKey: catalogVendorKeySql(appCatalog).as("fresh_key"),
 		})
 		.from(appCatalog)
 		.where(anchorScope);

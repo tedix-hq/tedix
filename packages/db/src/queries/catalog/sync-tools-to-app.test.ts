@@ -1,14 +1,13 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
-import { appCatalogMcpTools as schemaAppCatalogMcpTools } from "../../schema/catalog-mcp";
-import { connectionProviders as schemaConnectionProviders } from "../../schema/connection-providers";
 import {
-	apps as schemaApps,
-	appTools as schemaAppTools,
-} from "../../schema/index";
+	appCatalog,
+	appCatalogMcpTools,
+	apps,
+	appTools,
+	connectionProviders,
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { batchNonEmpty } from "../../utils/batch";
 import { getEnabledToolIdsForApp } from "../app-gating";
@@ -16,24 +15,12 @@ import { buildCatalogMcpConnectionAuth } from "./catalog-mcp-auth";
 import { createBaseAppFromCatalog } from "./create-base-app";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";
 
-// The Postgres tables behind the D1 schema; setup() binds them.
-let appCatalog = schemaAppCatalog;
-let appCatalogMcpTools = schemaAppCatalogMcpTools;
-let apps = schemaApps;
-let appTools = schemaAppTools;
-let connectionProviders = schemaConnectionProviders;
-
 async function setup() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('platform-org','Platform','platform-org')",
 	);
-	appCatalog = coreTable(db, schemaAppCatalog);
-	appCatalogMcpTools = coreTable(db, schemaAppCatalogMcpTools);
-	apps = coreTable(db, schemaApps);
-	appTools = coreTable(db, schemaAppTools);
-	connectionProviders = coreTable(db, schemaConnectionProviders);
 	const batch = vi.spyOn(db, "batch");
 	return {
 		db,
@@ -43,8 +30,8 @@ async function setup() {
 }
 
 type Db = DbClient;
-type CatalogRow = typeof schemaAppCatalog.$inferInsert;
-type AppRow = typeof schemaApps.$inferInsert;
+type CatalogRow = typeof appCatalog.$inferInsert;
+type AppRow = typeof apps.$inferInsert;
 type SyncOptions = Parameters<typeof syncCatalogToolsToApp>[1];
 
 const AT = "2026-08-18T00:00:00.000Z";

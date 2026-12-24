@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { apps, appTools, skillEntries } from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
 import type { diffCatalogTools } from "./sync-tools-diff";
 import type { loadCatalogToolSync } from "./sync-tools-load";
@@ -10,7 +11,6 @@ export async function writeCatalogToolChanges(
 	db: Database,
 	{ appId, dryRun }: SyncCatalogToolsToAppOptions,
 	{
-		tables: { apps, appTools, skillEntries },
 		targetMetadata,
 		targetStoredMcpConfig,
 		existingTools,

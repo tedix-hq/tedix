@@ -1,9 +1,7 @@
 // @ts-nocheck - package test type dependencies are not part of the db tsconfig.
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { apps } from "../../schema/apps";
-import { organizations } from "../../schema/organizations";
+import { apps, organizations } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCatalogAppById, updateCatalogApp } from "./get-app";
 import { syncCatalogAppFromStore } from "./upsert-sync";
@@ -134,14 +132,14 @@ describe("plain-slug reassignment", () => {
 		const db = await migratedDb();
 		const { brokered } = await seedVendor(db);
 		const now = new Date().toISOString();
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "org-fictional",
 			name: "Fictional Co",
 			slug: "fictional-co",
 			createdAt: now,
 			updatedAt: now,
 		});
-		await db.insert(coreTable(db, apps)).values({
+		await db.insert(apps).values({
 			id: "app-on-holder",
 			organizationId: "org-fictional",
 			name: "Pipewise",

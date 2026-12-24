@@ -1,11 +1,10 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { appCatalog } from "../../schema/catalog";
 import {
+	appCatalog,
 	appCatalogMcpTools,
 	appCatalogToolTests,
-} from "../../schema/catalog-mcp";
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	getToolsNeedingTest,
@@ -22,7 +21,7 @@ async function realDb() {
 }
 
 async function seed(db: DbClient) {
-	await db.insert(coreTable(db, appCatalog)).values([
+	await db.insert(appCatalog).values([
 		{
 			id: "global-app",
 			name: "Global first",
@@ -40,7 +39,7 @@ async function seed(db: DbClient) {
 			lastSyncedAt: STAMP,
 		},
 	]);
-	await db.insert(coreTable(db, appCatalogMcpTools)).values([
+	await db.insert(appCatalogMcpTools).values([
 		{
 			id: "global-never-tested",
 			catalogAppId: "global-app",
@@ -131,9 +130,7 @@ it("pages one app's tests for one tool past 1000 rows with a real total", async 
 		success: true,
 	}));
 	for (let start = 0; start < rows.length; start += 14) {
-		await db
-			.insert(coreTable(db, appCatalogToolTests))
-			.values(rows.slice(start, start + 14));
+		await db.insert(appCatalogToolTests).values(rows.slice(start, start + 14));
 	}
 
 	const page = await getToolTestsForApp(db, "target-app", {

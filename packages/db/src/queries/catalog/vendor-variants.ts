@@ -1,8 +1,6 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbClient as Database } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
+import { appCatalog } from "../../schema-pg/core";
 import {
 	type CatalogVisibilityOptions,
 	catalogVisibilityConditions,
@@ -37,11 +35,6 @@ export async function listCatalogVendorVariants(
 	options: CatalogVisibilityOptions = {},
 ): Promise<CatalogVendorVariantRow[]> {
 	if (app.vendorKey === null) return [];
-	const postgres = coreStore(db) === "postgres";
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const storeListings = postgres
-		? sql`catalog.app_catalog_store_listings`
-		: sql`app_catalog_store_listings`;
 	const rows = await db
 		.select({
 			id: appCatalog.id,
@@ -55,7 +48,7 @@ export async function listCatalogVendorVariants(
 			mcpResourceCount: appCatalog.mcpResourceCount,
 			mcpPromptCount: appCatalog.mcpPromptCount,
 			primarySource: sql<string | null>`(
-				SELECT source FROM ${storeListings}
+				SELECT source FROM catalog.app_catalog_store_listings
 				WHERE catalog_app_id = ${sql.identifier("app_catalog")}.${sql.identifier("id")}
 				ORDER BY CASE source
 					WHEN 'official' THEN 0 WHEN 'tedix' THEN 1 WHEN 'chatgpt' THEN 2
@@ -71,7 +64,7 @@ export async function listCatalogVendorVariants(
 		.where(
 			and(
 				ne(appCatalog.id, app.id),
-				...catalogVisibilityConditions(db, appCatalog, options),
+				...catalogVisibilityConditions(appCatalog, options),
 				eq(appCatalog.vendorKey, app.vendorKey),
 			),
 		)

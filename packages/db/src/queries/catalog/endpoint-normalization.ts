@@ -4,12 +4,9 @@
  */
 
 import { and, eq, isNotNull, isNull, like, sql } from "drizzle-orm";
-import {
-	appCatalog as schemaAppCatalog,
-	type CatalogApp,
-} from "../../schema/catalog";
-import { coreTable } from "../../core-store/client";
-import type { DbClient as Database } from "../../client";
+import type { DbQueryClient as Database } from "../../query-client";
+import type { CatalogApp } from "../../schema/catalog";
+import { appCatalog } from "../../schema-pg/core";
 
 // =============================================================================
 // MCP ENDPOINT NORMALIZATION
@@ -72,7 +69,6 @@ export async function getCatalogAppByMcpEndpointHash(
 	db: Database,
 	hash: string,
 ): Promise<CatalogApp | null> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const result = await db
 		.select()
 		.from(appCatalog)
@@ -152,8 +148,6 @@ export async function getCanonicalCatalogAppForConnector(
 	const domain = extractVendorDomain(input.website);
 	const name = normalizeVendorName(input.name);
 	if (!domain || !name) return null;
-	const appCatalog = coreTable(db, schemaAppCatalog);
-
 	// Domain is compared with the same www-stripping applied on both sides so
 	// `www.github.com` and `github.com` match.
 	const endpointShape = input.templateEndpoint

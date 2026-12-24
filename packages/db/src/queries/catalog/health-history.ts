@@ -4,15 +4,13 @@
  */
 
 import { and, count, eq, gte, inArray, lt, min, sql } from "drizzle-orm";
-import {
-	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
-	type CatalogHealthHistory,
-	type NewCatalogHealthHistory,
-} from "../../schema/catalog-sync";
-import { coreTable } from "../../core-store/client";
+import { appCatalogHealthHistory } from "../../schema-pg/core";
 import { archivedCatalogHealthHistory } from "../../schema/logs-db";
 import { catalogHistoryPartitions } from "./history-archive";
-import type { DbClient as Database } from "../../client";
+import type { DbQueryClient as Database } from "../../query-client";
+
+type CatalogHealthHistory = typeof appCatalogHealthHistory.$inferSelect;
+type NewCatalogHealthHistory = typeof appCatalogHealthHistory.$inferInsert;
 
 // =============================================================================
 // HEALTH HISTORY OPERATIONS
@@ -26,20 +24,10 @@ export async function insertCatalogHealthHistory(
 	record: Omit<NewCatalogHealthHistory, "id">,
 ): Promise<CatalogHealthHistory> {
 	const id = crypto.randomUUID();
-	const appCatalogHealthHistory = coreTable(db, schemaAppCatalogHealthHistory);
-
-	await db.insert(appCatalogHealthHistory).values({
-		id,
-		...record,
-	});
-
-	const result = await db
-		.select()
-		.from(appCatalogHealthHistory)
-		.where(eq(appCatalogHealthHistory.id, id))
-		.limit(1);
-
-	const created = result[0];
+	const [created] = await db
+		.insert(appCatalogHealthHistory)
+		.values({ id, ...record })
+		.returning();
 	if (!created)
 		throw new Error(`Failed to create catalog health history entry: ${id}`);
 	return created;
@@ -55,7 +43,6 @@ export async function calculateCatalogAppUptime(
 	catalogAppId: string,
 	days: number = 30,
 ): Promise<number | null> {
-	const appCatalogHealthHistory = coreTable(db, schemaAppCatalogHealthHistory);
 	const cutoffIso = days
 		? new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
 		: null;

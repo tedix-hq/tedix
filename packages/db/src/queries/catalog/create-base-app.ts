@@ -5,8 +5,7 @@
 
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
 import { and, eq, isNull } from "drizzle-orm";
-import { apps as schemaApps } from "../../schema/apps";
-import { coreTable } from "../../core-store/client";
+import { apps } from "../../schema-pg/core";
 import type { FirstPartyRelease } from "./catalog-mcp-auth";
 import { generateSlug, getCatalogAppById } from "./get-app";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";
@@ -89,7 +88,6 @@ export async function createBaseAppFromCatalog(
 			"NOT_FOUND",
 			`Catalog app not found: ${catalogAppId}`,
 		);
-	const apps = coreTable(db, schemaApps);
 
 	const catalogEndpoint =
 		catalogApp.mcpEndpointNormalized || catalogApp.baseUrl;

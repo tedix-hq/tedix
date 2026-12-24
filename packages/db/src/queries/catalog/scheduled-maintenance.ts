@@ -16,33 +16,24 @@ import {
 	sql,
 	type SQL,
 } from "drizzle-orm";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
-import { coreTable } from "../../core-store/client";
-import { coreStore, anyIds, jsonRead } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
+import { appCatalog } from "../../schema-pg/core";
 import { getAffectedRows } from "../../utils/d1-result";
 import { catalogNow } from "./clock";
 import type { DbClient as Database } from "../../client";
 
-/** `healthData.lastCheckedAt` older than `days` days, in each store's clock. */
-function staleHealthCheck(
-	db: Database,
-	appCatalog: typeof schemaAppCatalog,
-	days: number,
-): SQL {
-	return coreStore(db) === "postgres"
-		? sql`(${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])})::timestamptz < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - ${days} * interval '1 day'`
-		: sql`datetime(json_extract(${appCatalog.healthData}, '$.lastCheckedAt')) < datetime('now', ${`-${days} days`})`;
+const lastCheckedAt = sql`${appCatalog.healthData} #>> '{"lastCheckedAt"}'::text[]`;
+const lastScannedAt = sql`${appCatalog.mcpMetadata} #>> '{"lastScannedAt"}'::text[]`;
+const consecutiveFailures = sql`CASE WHEN jsonb_typeof(${appCatalog.healthData} #> '{"consecutiveFailures"}'::text[]) = 'number' THEN (${appCatalog.healthData} #>> '{"consecutiveFailures"}'::text[])::numeric END`;
+
+/** `healthData.lastCheckedAt` older than `days` days. */
+function staleHealthCheck(days: number): SQL {
+	return sql`(${lastCheckedAt})::timestamptz < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - ${days} * interval '1 day'`;
 }
 
-/** `lastSyncedAt` older than `days` days; both stores store the UTC text form. */
-function staleLastSynced(
-	db: Database,
-	appCatalog: typeof schemaAppCatalog,
-	days: number,
-): SQL {
-	return coreStore(db) === "postgres"
-		? sql`${appCatalog.lastSyncedAt} < to_char((CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - ${days} * interval '1 day', 'YYYY-MM-DD HH24:MI:SS')`
-		: sql`${appCatalog.lastSyncedAt} < datetime('now', ${`-${days} days`})`;
+/** `lastSyncedAt` older than `days` days, in its UTC text form. */
+function staleLastSynced(days: number): SQL {
+	return sql`${appCatalog.lastSyncedAt} < to_char((CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - ${days} * interval '1 day', 'YYYY-MM-DD HH24:MI:SS')`;
 }
 
 // =============================================================================
@@ -58,7 +49,6 @@ export async function getStaleUnhealthyAppCount(
 	db: Database,
 	days = 14,
 ): Promise<number> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const row = await db
 		.select({
 			staleCount: sql<number>`COUNT(*)`,
@@ -67,7 +57,7 @@ export async function getStaleUnhealthyAppCount(
 		.where(
 			and(
 				eq(appCatalog.healthStatus, "unhealthy"),
-				staleHealthCheck(db, appCatalog, days),
+				staleHealthCheck(days),
 				eq(appCatalog.isDiscoverable, true),
 			),
 		)
@@ -85,18 +75,17 @@ export async function autoHideUnhealthyCatalogApps(
 	db: Database,
 	days = 30,
 ): Promise<number> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const result = await db
 		.update(appCatalog)
 		// Visibility flip is a state change, and the sibling policy-timer write in
 		// this same cron block (autoDisableDeadMcpCatalogApps) already bumps. The
 		// selection predicate never reads updatedAt and the write clears its own
 		// guard, so this fires at most once per app.
-		.set({ isDiscoverable: false, updatedAt: catalogNow(db) })
+		.set({ isDiscoverable: false, updatedAt: catalogNow() })
 		.where(
 			and(
 				eq(appCatalog.healthStatus, "unhealthy"),
-				staleHealthCheck(db, appCatalog, days),
+				staleHealthCheck(days),
 				eq(appCatalog.isDiscoverable, true),
 			),
 		);
@@ -126,7 +115,6 @@ export async function autoDisableDeadMcpCatalogApps(
 	const cutoff = new Date(
 		Date.now() - minLastScanAgeHours * 60 * 60 * 1000,
 	).toISOString();
-	const appCatalog = coreTable(db, schemaAppCatalog);
 
 	const candidates = await db
 		.select({ id: appCatalog.id })
@@ -139,19 +127,11 @@ export async function autoDisableDeadMcpCatalogApps(
 				eq(appCatalog.mcpToolCount, 0),
 				eq(appCatalog.mcpResourceCount, 0),
 				eq(appCatalog.mcpPromptCount, 0),
-				sql`COALESCE(${jsonRead(db, appCatalog.healthData, ["consecutiveFailures"], "number")}, 0) >= ${minConsecutiveFailures}`,
-				or(
-					sql`${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} IS NULL`,
-					sql`${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} < ${cutoff}`,
-				),
+				sql`COALESCE(${consecutiveFailures}, 0) >= ${minConsecutiveFailures}`,
+				or(sql`${lastScannedAt} IS NULL`, sql`${lastScannedAt} < ${cutoff}`),
 			),
 		)
-		.orderBy(
-			desc(
-				sql`COALESCE(${jsonRead(db, appCatalog.healthData, ["consecutiveFailures"], "number")}, 0)`,
-			),
-			asc(jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])),
-		)
+		.orderBy(desc(sql`COALESCE(${consecutiveFailures}, 0)`), asc(lastScannedAt))
 		.limit(limit);
 
 	const appIds = candidates.map((candidate) => candidate.id);
@@ -164,9 +144,9 @@ export async function autoDisableDeadMcpCatalogApps(
 		.set({
 			status: "DISABLED",
 			isDiscoverable: false,
-			updatedAt: catalogNow(db),
+			updatedAt: catalogNow(),
 		})
-		.where(anyIds(db, appCatalog.id, appIds));
+		.where(sql`${appCatalog.id} = ANY(${pgTextArray(appIds)}::text[])`);
 
 	return {
 		disabled: getAffectedRows(result),
@@ -184,17 +164,10 @@ export async function autoDelistStaleCatalogAppsWithStats(
 	options: { keepManual?: boolean; keepAuthGated?: boolean } = {},
 ): Promise<{ delisted: number; skippedProtected: number }> {
 	const { keepManual = true, keepAuthGated = true } = options;
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const postgres = coreStore(db) === "postgres";
-	const listingsTable = postgres
-		? sql`catalog.app_catalog_store_listings`
-		: sql`app_catalog_store_listings`;
-	const authTypeOverlap = postgres
-		? sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(${appCatalog.authTypes}) AS auth_type(value) WHERE auth_type.value IN ('OAUTH', 'API_KEY'))`
-		: sql`EXISTS (SELECT 1 FROM json_each(${appCatalog.authTypes}) WHERE json_each.value IN ('OAUTH', 'API_KEY'))`;
+	const authTypeOverlap = sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(${appCatalog.authTypes}) AS auth_type(value) WHERE auth_type.value IN ('OAUTH', 'API_KEY'))`;
 	const protection = or(
 		keepManual
-			? sql`EXISTS (SELECT 1 FROM ${listingsTable} WHERE catalog_app_id = ${appCatalog.id} AND source = 'manual')`
+			? sql`EXISTS (SELECT 1 FROM catalog.app_catalog_store_listings WHERE catalog_app_id = ${appCatalog.id} AND source = 'manual')`
 			: undefined,
 		keepAuthGated
 			? or(
@@ -208,10 +181,7 @@ export async function autoDelistStaleCatalogAppsWithStats(
 			: undefined,
 	);
 	const staleEnabled = () =>
-		and(
-			staleLastSynced(db, appCatalog, days),
-			eq(appCatalog.status, "ENABLED"),
-		);
+		and(staleLastSynced(days), eq(appCatalog.status, "ENABLED"));
 
 	let skippedProtected = 0;
 	if (protection) {
@@ -232,7 +202,7 @@ export async function autoDelistStaleCatalogAppsWithStats(
 		.set({
 			status: "DELISTED",
 			isDiscoverable: false,
-			updatedAt: catalogNow(db),
+			updatedAt: catalogNow(),
 		})
 		.where(and(staleEnabled(), protection ? not(protection) : undefined));
 
@@ -246,7 +216,6 @@ export async function autoDelistStaleCatalogAppsWithStats(
 export async function getCatalogSnapshotStats(
 	db: Database,
 ): Promise<{ total: number; mcpCount: number; enabledCount: number }> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const row = await db
 		.select({
 			total: sql<number>`COUNT(*)`,
@@ -279,7 +248,6 @@ export async function listEnabledCatalogAppsForVectorSync(
 		updatedSince?: string;
 	},
 ) {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	return db
 		.select({
 			id: appCatalog.id,

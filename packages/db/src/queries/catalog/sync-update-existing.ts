@@ -1,7 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { CatalogApp, Category, NewCatalogApp } from "../../schema/catalog";
 import type { NewAppCatalogChange } from "../../schema/catalog-sync";
-import { catalogTables } from "./catalog-tables";
 import { catalogNow } from "./clock";
 import { recordCatalogChanges } from "./change-tracking";
 import { isTemplatedMcpEndpoint } from "./endpoint-normalization";
@@ -18,6 +17,7 @@ import {
 	mergeRichContent,
 	toISODate,
 } from "./catalog-content";
+import { appCatalog } from "../../schema-pg/core";
 
 export async function updateCatalogAppFromStore(
 	db: Database,
@@ -37,7 +37,6 @@ export async function updateCatalogAppFromStore(
 		mcpEndpointHash: string | null;
 	},
 ): Promise<void> {
-	const { appCatalog } = catalogTables(db);
 	const isHostedAsset = (url: unknown) =>
 		isTedixCatalogAssetUrl(url, assetBaseUrl);
 	const isUsableLogo = (url: unknown) =>
@@ -305,7 +304,7 @@ export async function updateCatalogAppFromStore(
 					existingApp.firstSeen?.inDirectoryAt ??
 					(input.seenInDirectory ? now : null),
 			},
-			updatedAt: catalogNow(db),
+			updatedAt: catalogNow(),
 		})
 		.where(eq(appCatalog.id, existingApp.id));
 }

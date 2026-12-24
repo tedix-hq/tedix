@@ -1,18 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { asc } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import {
-	appCatalog as schemaAppCatalog,
-	appCatalogStoreListings as schemaStoreListings,
-} from "../../schema/catalog";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
-import {
-	createMigratedPostgres,
-	type PostgresTestEngine,
-} from "../../test/test-postgres";
+import { appCatalog, appCatalogStoreListings } from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	autoDelistStaleCatalogAppsWithStats,
 	autoHideUnhealthyCatalogApps,
@@ -23,29 +12,13 @@ import { markCatalogListingsSeen } from "./store-listings";
 
 const STALE = "2000-01-01T00:00:00.000Z";
 
-type CatalogApp = typeof schemaAppCatalog.$inferInsert;
+type CatalogApp = typeof appCatalog.$inferInsert;
 
-async function realDb(
-	apps: CatalogApp[],
-	store: "d1" | "postgres" = "postgres",
-) {
-	let db: DbClient;
-	let engine: PostgresTestEngine | undefined;
-	if (store === "d1") {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(schemaDdl(schemaAppCatalog, schemaStoreListings));
-		db = createDbClient(createD1Facade(sqlite));
-	} else {
-		const fixture = await createMigratedPostgres();
-		onTestFinished(fixture.close);
-		db = fixture.db;
-		engine = fixture.engine;
-	}
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogStoreListings = coreTable(db, schemaStoreListings);
+async function realDb(apps: CatalogApp[]) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	for (const app of apps) await db.insert(appCatalog).values(app);
-	return { db, engine: engine!, appCatalog, appCatalogStoreListings };
+	return { db, engine };
 }
 
 function catalogApp(id: string, overrides?: Partial<CatalogApp>): CatalogApp {
@@ -121,78 +94,71 @@ it("includes vector-sync apps written at the cutoff and excludes older writes", 
 	expect(changed.map((app) => app.id)).toEqual(["new"]);
 });
 
-// The D1 leg keeps the 100-bound-variable limit covered; the facade rejects more.
-it.each(["d1", "postgres"] as const)(
-	"refreshes only matching listings and apps above the D1 bind limit without changing updatedAt (%s)",
-	async (store) => {
-		const updatedAt = "2026-11-01 00:00:00";
-		const { db, appCatalog, appCatalogStoreListings } = await realDb(
-			[
-				catalogApp("seen-app", { updatedAt }),
-				catalogApp("other-app", { updatedAt }),
-			],
-			store,
-		);
-		const sourceAppIds = Array.from(
-			{ length: 101 },
-			(_, index) => `id-${100 + index}`,
-		);
-		const listing = (
-			id: string,
-			catalogAppId: string,
-			source: "chatgpt" | "claude",
-			sourceAppId: string,
-		) => ({ id, catalogAppId, source, sourceAppId, lastSyncedAt: STALE });
-		for (const id of sourceAppIds)
-			await db
-				.insert(appCatalogStoreListings)
-				.values(listing(id, "seen-app", "chatgpt", id));
+it("refreshes only matching listings and apps without changing updatedAt", async () => {
+	const updatedAt = "2026-11-01 00:00:00";
+	const { db } = await realDb([
+		catalogApp("seen-app", { updatedAt }),
+		catalogApp("other-app", { updatedAt }),
+	]);
+	const sourceAppIds = Array.from(
+		{ length: 101 },
+		(_, index) => `id-${100 + index}`,
+	);
+	const listing = (
+		id: string,
+		catalogAppId: string,
+		source: "chatgpt" | "claude",
+		sourceAppId: string,
+	) => ({ id, catalogAppId, source, sourceAppId, lastSyncedAt: STALE });
+	for (const id of sourceAppIds)
 		await db
 			.insert(appCatalogStoreListings)
-			.values([
-				listing("unseen", "other-app", "chatgpt", "unseen"),
-				listing("wrong-store", "other-app", "claude", "id-100"),
-			]);
-
-		const seenAt = "2026-11-18T02:00:00.000Z";
-		await markCatalogListingsSeen(
-			db,
-			sourceAppIds.map((sourceAppId) => ({ source: "chatgpt", sourceAppId })),
-			seenAt,
-		);
-
-		expect(
-			await db
-				.select({
-					id: appCatalogStoreListings.id,
-					seen: appCatalogStoreListings.lastSyncedAt,
-				})
-				.from(appCatalogStoreListings)
-				.orderBy(asc(appCatalogStoreListings.id)),
-		).toEqual([
-			...sourceAppIds.map((id) => ({ id, seen: seenAt })),
-			{ id: "unseen", seen: STALE },
-			{ id: "wrong-store", seen: STALE },
+			.values(listing(id, "seen-app", "chatgpt", id));
+	await db
+		.insert(appCatalogStoreListings)
+		.values([
+			listing("unseen", "other-app", "chatgpt", "unseen"),
+			listing("wrong-store", "other-app", "claude", "id-100"),
 		]);
-		expect(
-			await db
-				.select({
-					id: appCatalog.id,
-					seen: appCatalog.lastSyncedAt,
-					updated: appCatalog.updatedAt,
-				})
-				.from(appCatalog)
-				.orderBy(asc(appCatalog.id)),
-		).toEqual([
-			{ id: "other-app", seen: STALE, updated: updatedAt },
-			{ id: "seen-app", seen: seenAt, updated: updatedAt },
-		]);
-	},
-);
+
+	const seenAt = "2026-11-18T02:00:00.000Z";
+	await markCatalogListingsSeen(
+		db,
+		sourceAppIds.map((sourceAppId) => ({ source: "chatgpt", sourceAppId })),
+		seenAt,
+	);
+
+	expect(
+		await db
+			.select({
+				id: appCatalogStoreListings.id,
+				seen: appCatalogStoreListings.lastSyncedAt,
+			})
+			.from(appCatalogStoreListings)
+			.orderBy(asc(appCatalogStoreListings.id)),
+	).toEqual([
+		...sourceAppIds.map((id) => ({ id, seen: seenAt })),
+		{ id: "unseen", seen: STALE },
+		{ id: "wrong-store", seen: STALE },
+	]);
+	expect(
+		await db
+			.select({
+				id: appCatalog.id,
+				seen: appCatalog.lastSyncedAt,
+				updated: appCatalog.updatedAt,
+			})
+			.from(appCatalog)
+			.orderBy(asc(appCatalog.id)),
+	).toEqual([
+		{ id: "other-app", seen: STALE, updated: updatedAt },
+		{ id: "seen-app", seen: seenAt, updated: updatedAt },
+	]);
+});
 
 it("delists stale enabled apps while honoring manual and auth protections unless disabled", async () => {
 	const fresh = new Date().toISOString();
-	const { db, engine, appCatalogStoreListings } = await realDb([
+	const { db, engine } = await realDb([
 		catalogApp("manual-stale"),
 		catalogApp("auth-stale", { healthStatus: "requires_auth" }),
 		catalogApp("oauth-stale", { authTypes: ["OAUTH"] }),

@@ -1,13 +1,11 @@
 import { and, eq, ne, notExists } from "drizzle-orm";
-import {
-	appCatalog as schemaAppCatalog,
-	appCatalogStoreListings as schemaAppCatalogStoreListings,
-	type CatalogApp,
-	type CatalogStoreListing,
-	type NewCatalogApp,
-	type NewCatalogStoreListing,
+import type {
+	CatalogApp,
+	CatalogStoreListing,
+	NewCatalogApp,
+	NewCatalogStoreListing,
 } from "../../schema/catalog";
-import { coreTable } from "../../core-store/client";
+import { appCatalog, appCatalogStoreListings } from "../../schema-pg/core";
 import { catalogNow } from "./clock";
 import {
 	domainQualifiedCatalogSlug,
@@ -30,7 +28,12 @@ export async function getCatalogAppById(
 	db: Database,
 	id: string,
 ): Promise<CatalogApp | null> {
-	return (await db.query.appCatalog.findFirst({ where: { id } })) ?? null;
+	const [row] = await db
+		.select()
+		.from(appCatalog)
+		.where(eq(appCatalog.id, id))
+		.limit(1);
+	return row ?? null;
 }
 
 /**
@@ -41,7 +44,6 @@ export async function getCatalogAppBySlug(
 	db: Database,
 	slug: string,
 ): Promise<CatalogApp | null> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const result = await db
 		.select()
 		.from(appCatalog)
@@ -52,20 +54,19 @@ export async function getCatalogAppBySlug(
 }
 
 /**
- * Claim a slug if no other row holds it. The predicate arbitrates competing
- * writes on D1. On Postgres, concurrent writers can share a snapshot, so the
- * unique constraint arbitrates and a losing claim can try the next candidate.
+ * Claim a slug if no other row holds it. Concurrent writers can share a
+ * snapshot, so the unique constraint arbitrates and a losing claim can try the
+ * next candidate.
  */
 export async function claimCatalogAppSlug(
 	db: Database,
 	id: string,
 	slug: string,
 ): Promise<boolean> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	try {
 		const claimed = await db
 			.update(appCatalog)
-			.set({ slug, updatedAt: catalogNow(db) })
+			.set({ slug, updatedAt: catalogNow() })
 			.where(
 				and(
 					eq(appCatalog.id, id),
@@ -150,12 +151,11 @@ export async function updateCatalogAppScanAuth(
 	id: string,
 	encryptedHeaders: string | null,
 ): Promise<void> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	await db
 		.update(appCatalog)
 		.set({
 			scanAuthHeaders: encryptedHeaders,
-			updatedAt: catalogNow(db),
+			updatedAt: catalogNow(),
 		})
 		.where(eq(appCatalog.id, id));
 }
@@ -170,7 +170,6 @@ export async function updateCatalogAppScanConnection(
 		organizationId: string;
 	},
 ): Promise<void> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	await db
 		.update(appCatalog)
 		.set({
@@ -178,7 +177,7 @@ export async function updateCatalogAppScanConnection(
 			scanConnectionHeader: connection.connectionHeader,
 			scanConnectionTemplate: connection.connectionTemplate,
 			scanOrganizationId: connection.organizationId,
-			updatedAt: catalogNow(db),
+			updatedAt: catalogNow(),
 		})
 		.where(eq(appCatalog.id, id));
 }
@@ -207,8 +206,6 @@ export async function updateCatalogApp(
 	id: string,
 	data: Partial<NewCatalogApp>,
 ): Promise<CatalogApp | null> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	const existing = await getCatalogAppById(db, id);
 	if (!existing) return null;
 
@@ -217,7 +214,7 @@ export async function updateCatalogApp(
 		.set({
 			...data,
 			...(data.status === "SUPPRESSED" ? SUPPRESSED_APP_SCRUB : {}),
-			updatedAt: catalogNow(db),
+			updatedAt: catalogNow(),
 		})
 		.where(eq(appCatalog.id, id));
 	if (data.status === "SUPPRESSED") {
@@ -240,7 +237,6 @@ export async function updateCatalogStoreListing(
 	id: string,
 	data: Partial<NewCatalogStoreListing>,
 ): Promise<CatalogStoreListing | null> {
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	const existing = await db
 		.select()
 		.from(appCatalogStoreListings)
@@ -268,7 +264,6 @@ export async function deleteCatalogApp(
 	db: Database,
 	id: string,
 ): Promise<{ deleted: boolean; name: string | null }> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	const existing = await getCatalogAppById(db, id);
 	if (!existing) return { deleted: false, name: null };
 

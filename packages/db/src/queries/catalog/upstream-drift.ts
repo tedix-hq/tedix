@@ -1,8 +1,11 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { jsonWrite } from "../../core-store/dialect";
 import { batchNonEmpty } from "../../utils/batch";
-import { catalogTables } from "./catalog-tables";
+import {
+	appCatalog,
+	appCatalogMcpTools,
+	upstreamDriftReports,
+} from "../../schema-pg/core";
 import { getCatalogAppById } from "./get-app";
 import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";
@@ -14,6 +17,10 @@ import type { DbClient as Database } from "../../client";
 import { shouldProjectCatalogToolsFromBaseApp } from "./tool-source-policy";
 import type { ToolDriftReportItem } from "./drift-reports";
 import { diffUpstreamTools, type UpstreamTool } from "./upstream-drift-diff";
+
+function withLastScannedAt(at: string): SQL {
+	return sql`jsonb_set(coalesce(${appCatalog.mcpMetadata}, '{}'::jsonb), '{lastScannedAt}', ${JSON.stringify(at)}::text::jsonb, true)`;
+}
 
 export type ListCatalogUpstreamTools = (
 	url: string,
@@ -39,8 +46,6 @@ export async function checkUpstreamDrift(
 	drifts: ToolDriftReportItem[];
 }> {
 	const empty = { addedTools: 0, removedTools: 0, changedTools: 0, drifts: [] };
-	const { appCatalog, appCatalogMcpTools, upstreamDriftReports } =
-		catalogTables(db);
 
 	// 1. Fetch the catalog app
 	const catalogApp = await getCatalogAppById(db, catalogAppId);
@@ -79,12 +84,7 @@ export async function checkUpstreamDrift(
 			.update(appCatalog)
 			.set({
 				healthStatus: "requires_auth",
-				mcpMetadata: jsonWrite(
-					db,
-					appCatalog.mcpMetadata,
-					["lastScannedAt"],
-					new Date().toISOString(),
-				),
+				mcpMetadata: withLastScannedAt(new Date().toISOString()),
 			})
 			.where(eq(appCatalog.id, catalogAppId));
 		console.log(
@@ -183,12 +183,7 @@ export async function checkUpstreamDrift(
 		db
 			.update(appCatalog)
 			.set({
-				mcpMetadata: jsonWrite(
-					db,
-					appCatalog.mcpMetadata,
-					["lastScannedAt"],
-					now,
-				),
+				mcpMetadata: withLastScannedAt(now),
 			})
 			.where(eq(appCatalog.id, catalogAppId)),
 	);

@@ -1,8 +1,5 @@
 import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCatalogCategories, getCatalogStats } from "./categories-stats";
 
@@ -164,52 +161,6 @@ it("counts public apps and capabilities across indexed listing pages even when t
 		expect(plan).not.toContain("Seq Scan");
 	}
 	expect(plans.some((plan) => /Index Cond: \(id > /.test(plan))).toBe(true);
-});
-
-it("leaves out a listing whose catalog app no longer exists", async () => {
-	// Stays on D1: Postgres foreign keys cannot hold a listing without its app.
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(`
-		CREATE TABLE app_catalog (
-			id TEXT PRIMARY KEY,
-			name TEXT NOT NULL,
-			connector_type TEXT NOT NULL,
-			developer_type TEXT,
-			status TEXT,
-			review_status TEXT,
-			is_discoverable INTEGER,
-			category TEXT,
-			has_interactive INTEGER,
-			has_writes INTEGER,
-			explore_shadowed INTEGER NOT NULL DEFAULT 0
-		);
-		CREATE TABLE app_catalog_store_listings (
-			id TEXT PRIMARY KEY,
-			catalog_app_id TEXT NOT NULL,
-			source TEXT NOT NULL
-		);
-		INSERT INTO app_catalog (id, name, connector_type, developer_type, status, review_status, is_discoverable, category)
-		VALUES ('public', 'public', 'MCP', 'OAI', 'ENABLED', 'RELEASED', 1, 'BUSINESS');
-		INSERT INTO app_catalog_store_listings (id, catalog_app_id, source) VALUES
-			('listing', 'public', 'official'),
-			('orphan', 'missing', 'orphan');
-	`);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../../drizzle/20261012225830_catalog-browse-totals/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
-	for (const includeUntrusted of [false, true]) {
-		expect(
-			(await getCatalogStats(db, includeUntrusted)).sourceBreakdown,
-		).toEqual([{ source: "official", count: 1 }]);
-	}
 });
 
 it("backfills category totals and keeps them current through app changes", async () => {

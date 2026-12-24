@@ -1,7 +1,7 @@
 import type { ToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { eq } from "drizzle-orm";
 import { getConnectionProviderByDescopeAppId } from "../connection-providers";
-import { catalogTables } from "./catalog-tables";
+import { apps, appTools } from "../../schema-pg/core";
 import { getCatalogMcpTools } from "./catalog-tool-sync";
 import { getCatalogAppById } from "./get-app";
 import type { SyncCatalogToolsToAppOptions } from "./sync-tools-to-app";
@@ -30,8 +30,6 @@ export async function loadCatalogToolSync(
 		existingToolsOverride,
 	} = options;
 
-	const tables = catalogTables(db);
-	const { apps, appTools } = tables;
 	const catalogApp = await getCatalogAppById(db, catalogAppId);
 	if (!catalogApp) {
 		throw new Error(`Catalog app not found: ${catalogAppId}`);
@@ -101,7 +99,6 @@ export async function loadCatalogToolSync(
 				(await db.select().from(appTools).where(eq(appTools.appId, appId))));
 
 	return {
-		tables,
 		catalogApp,
 		targetApp,
 		catalogTools,

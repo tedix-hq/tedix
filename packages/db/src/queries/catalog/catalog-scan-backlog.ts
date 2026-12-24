@@ -2,13 +2,31 @@
  * App Catalog Queries — MCP scan backlog selection and summary.
  */
 
-import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
-import { coreStore, jsonRead, likeText } from "../../core-store/dialect";
+import {
+	and,
+	eq,
+	inArray,
+	notInArray,
+	or,
+	type SQL,
+	type SQLWrapper,
+	sql,
+} from "drizzle-orm";
+import { pgTextArray } from "../../core-store/dialect";
 import type { CatalogApp } from "../../schema/catalog";
-import { chunkForBoundParams } from "../../utils/batch";
+import { appCatalog } from "../../schema-pg/core";
 import { listActiveProviderCatalogApps } from "./catalog-health-apps";
-import { catalogTables } from "./catalog-tables";
 import type { DbClient as Database } from "../../client";
+
+const lastCheckedAt = sql`${appCatalog.healthData} #>> '{"lastCheckedAt"}'::text[]`;
+const lastScannedAt = sql`${appCatalog.mcpMetadata} #>> '{"lastScannedAt"}'::text[]`;
+const metadataEndpoint = sql`${appCatalog.mcpMetadata} #>> '{"endpoint"}'::text[]`;
+const consecutiveFailures = sql`CASE WHEN jsonb_typeof(${appCatalog.healthData} #> '{"consecutiveFailures"}'::text[]) = 'number' THEN (${appCatalog.healthData} #>> '{"consecutiveFailures"}'::text[])::numeric END`;
+
+/** ASCII-only case folding, without locale-specific ILIKE. */
+function asciiLike(column: SQLWrapper, pattern: string): SQL {
+	return sql`translate(${column}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${pattern}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`;
+}
 
 /**
  * Get catalog apps that need scanning
@@ -34,30 +52,21 @@ export async function getCatalogAppsNeedingScan(
 		catalogAppIds,
 		catalogAppSlugs,
 	} = options;
-	const { appCatalog } = catalogTables(db);
 
 	// Targeted rescan: bypass age filter, just fetch the requested apps.
-	// Chunked: D1 caps bound parameters at 100 per statement.
 	if (catalogAppIds?.length || catalogAppSlugs?.length) {
-		const targeted = new Map<string, CatalogApp>();
-		for (const [column, values] of [
-			[appCatalog.id, catalogAppIds ?? []],
-			[appCatalog.slug, catalogAppSlugs ?? []],
-		] as const) {
-			for (const chunk of chunkForBoundParams([...new Set(values)], 50)) {
-				const rows = await db
-					.select()
-					.from(appCatalog)
-					.where(
-						and(
-							inArray(column, chunk),
-							sql`${appCatalog.mcpEndpointNormalized} IS NOT NULL`,
-						),
-					);
-				for (const row of rows) targeted.set(row.id, row);
-			}
-		}
-		return [...targeted.values()];
+		return db
+			.select()
+			.from(appCatalog)
+			.where(
+				and(
+					or(
+						sql`${appCatalog.id} = ANY(${pgTextArray(catalogAppIds ?? [])}::text[])`,
+						sql`${appCatalog.slug} = ANY(${pgTextArray(catalogAppSlugs ?? [])}::text[])`,
+					),
+					sql`${appCatalog.mcpEndpointNormalized} IS NOT NULL`,
+				),
+			);
 	}
 
 	if (options.frequentProviderSlugs?.length) {
@@ -90,7 +99,7 @@ export async function getCatalogAppsNeedingScan(
 		AND ${appCatalog.mcpToolCount} = 0
 		AND ${appCatalog.mcpResourceCount} = 0
 		AND ${appCatalog.mcpPromptCount} = 0
-		AND COALESCE(${jsonRead(db, appCatalog.healthData, ["consecutiveFailures"], "number")}, 0) >= 3
+		AND COALESCE(${consecutiveFailures}, 0) >= 3
 	`;
 
 	return db
@@ -103,11 +112,11 @@ export async function getCatalogAppsNeedingScan(
 				or(
 					// Never checked
 					eq(appCatalog.healthStatus, "unknown"),
-					sql`${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} IS NULL`,
+					sql`${lastCheckedAt} IS NULL`,
 					// Known auth/blocked endpoints: weekly cadence
 					and(
 						inArray(appCatalog.healthStatus, ["requires_auth", "blocked"]),
-						sql`${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} < ${gatedCutoff}`,
+						sql`${lastCheckedAt} < ${gatedCutoff}`,
 					),
 					// Auth-gated zero-inventory endpoints still need a lighter manifest
 					// discovery pass. A recent failed auth handshake should not block
@@ -118,21 +127,21 @@ export async function getCatalogAppsNeedingScan(
 						eq(appCatalog.mcpResourceCount, 0),
 						eq(appCatalog.mcpPromptCount, 0),
 						or(
-							sql`${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} IS NULL`,
-							sql`${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} < ${standardCutoff}`,
+							sql`${lastScannedAt} IS NULL`,
+							sql`${lastScannedAt} < ${standardCutoff}`,
 						),
 					),
 					// Repeated unhealthy zero-inventory endpoints are low-value; revisit
 					// weekly so active/healthy provider inventory is not starved.
 					and(
 						repeatedUnhealthyZeroInventory,
-						sql`${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} < ${gatedCutoff}`,
+						sql`${lastCheckedAt} < ${gatedCutoff}`,
 					),
 					// Everything else: standard cadence
 					and(
 						notInArray(appCatalog.healthStatus, ["requires_auth", "blocked"]),
 						sql`NOT (${repeatedUnhealthyZeroInventory})`,
-						sql`${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} < ${standardCutoff}`,
+						sql`${lastCheckedAt} < ${standardCutoff}`,
 					),
 				),
 			),
@@ -142,9 +151,9 @@ export async function getCatalogAppsNeedingScan(
 			// backlog. This changes ordering only: age and auth cadence gates above
 			// still decide whether a Tedix-owned endpoint is due.
 			sql`CASE
-				WHEN ${likeText(db, jsonRead(db, appCatalog.mcpMetadata, ["endpoint"]), "%.tedix.dev/%")}
-					OR ${likeText(db, appCatalog.mcpEndpointNormalized, "%.tedix.dev/%")}
-					OR ${likeText(db, appCatalog.mcpEndpointNormalized, "https://tedix.dev/%")}
+				WHEN ${asciiLike(metadataEndpoint, "%.tedix.dev/%")}
+					OR ${asciiLike(appCatalog.mcpEndpointNormalized, "%.tedix.dev/%")}
+					OR ${asciiLike(appCatalog.mcpEndpointNormalized, "https://tedix.dev/%")}
 					THEN 0
 				WHEN EXISTS (
 					SELECT 1 FROM apps
@@ -165,7 +174,7 @@ export async function getCatalogAppsNeedingScan(
 				WHEN ${appCatalog.healthStatus} = 'blocked' THEN 7
 				ELSE 8
 			END`,
-			sql`COALESCE(${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])}, ${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])}, '1970-01-01T00:00:00.000Z')`,
+			sql`COALESCE(${lastScannedAt}, ${lastCheckedAt}, '1970-01-01T00:00:00.000Z')`,
 		)
 		.limit(limit);
 }
@@ -202,7 +211,6 @@ export async function getCatalogScanBacklogSummary(
 	db: Database,
 	options: { maxAgeHours?: number } = {},
 ): Promise<CatalogScanBacklogSummary> {
-	const { appCatalog } = catalogTables(db);
 	const { maxAgeHours = 24 } = options;
 	const standardCutoff = new Date(
 		Date.now() - maxAgeHours * 60 * 60 * 1000,
@@ -221,7 +229,7 @@ export async function getCatalogScanBacklogSummary(
 		AND ${appCatalog.mcpToolCount} = 0
 		AND ${appCatalog.mcpResourceCount} = 0
 		AND ${appCatalog.mcpPromptCount} = 0
-		AND COALESCE(${jsonRead(db, appCatalog.healthData, ["consecutiveFailures"], "number")}, 0) >= 3
+		AND COALESCE(${consecutiveFailures}, 0) >= 3
 	`;
 
 	const [row] = await db
@@ -229,10 +237,10 @@ export async function getCatalogScanBacklogSummary(
 			totalEnabledMcp: sql<number>`COUNT(*)`.as("total_enabled_mcp"),
 			dueNow: sql<number>`SUM(CASE WHEN (
 				${appCatalog.healthStatus} = 'unknown'
-				OR ${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} IS NULL
+				OR ${lastCheckedAt} IS NULL
 				OR (
 					${appCatalog.healthStatus} IN ('requires_auth', 'blocked')
-					AND ${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} < ${gatedCutoff}
+					AND ${lastCheckedAt} < ${gatedCutoff}
 				)
 				OR (
 					${appCatalog.healthStatus} IN ('requires_auth', 'blocked')
@@ -240,33 +248,33 @@ export async function getCatalogScanBacklogSummary(
 					AND ${appCatalog.mcpResourceCount} = 0
 					AND ${appCatalog.mcpPromptCount} = 0
 					AND (
-						${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} IS NULL
-						OR ${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} < ${standardCutoff}
+						${lastScannedAt} IS NULL
+						OR ${lastScannedAt} < ${standardCutoff}
 					)
 				)
 				OR (
 					${repeatedUnhealthyZeroInventory}
-					AND ${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} < ${gatedCutoff}
+					AND ${lastCheckedAt} < ${gatedCutoff}
 				)
 				OR (
 					${appCatalog.healthStatus} NOT IN ('requires_auth', 'blocked')
 					AND NOT (${repeatedUnhealthyZeroInventory})
-					AND ${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} < ${standardCutoff}
+					AND ${lastCheckedAt} < ${standardCutoff}
 				)
 			) THEN 1 ELSE 0 END)`.as("due_now"),
 			staleOver24h: sql<number>`SUM(CASE WHEN (
-				${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} IS NULL
-				OR ${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} < ${stale24hCutoff}
+				${lastScannedAt} IS NULL
+				OR ${lastScannedAt} < ${stale24hCutoff}
 			) THEN 1 ELSE 0 END)`.as("stale_over_24h"),
 			staleOver7d: sql<number>`SUM(CASE WHEN (
-				${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} IS NULL
-				OR ${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} < ${stale7dCutoff}
+				${lastScannedAt} IS NULL
+				OR ${lastScannedAt} < ${stale7dCutoff}
 			) THEN 1 ELSE 0 END)`.as("stale_over_7d"),
 			skippedRequiresAuth: sql<number>`SUM(CASE WHEN (
 				${appCatalog.healthStatus} = 'requires_auth'
 				AND (
-					${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} IS NULL
-					OR ${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} < ${standardCutoff}
+					${lastScannedAt} IS NULL
+					OR ${lastScannedAt} < ${standardCutoff}
 				)
 				AND NOT (
 					${appCatalog.mcpToolCount} = 0
@@ -274,15 +282,15 @@ export async function getCatalogScanBacklogSummary(
 					AND ${appCatalog.mcpPromptCount} = 0
 				)
 				AND (
-					${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} IS NOT NULL
-					AND ${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} >= ${gatedCutoff}
+					${lastCheckedAt} IS NOT NULL
+					AND ${lastCheckedAt} >= ${gatedCutoff}
 				)
 			) THEN 1 ELSE 0 END)`.as("skipped_requires_auth"),
 			skippedBlocked: sql<number>`SUM(CASE WHEN (
 				${appCatalog.healthStatus} = 'blocked'
 				AND (
-					${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} IS NULL
-					OR ${jsonRead(db, appCatalog.mcpMetadata, ["lastScannedAt"])} < ${standardCutoff}
+					${lastScannedAt} IS NULL
+					OR ${lastScannedAt} < ${standardCutoff}
 				)
 				AND NOT (
 					${appCatalog.mcpToolCount} = 0
@@ -290,8 +298,8 @@ export async function getCatalogScanBacklogSummary(
 					AND ${appCatalog.mcpPromptCount} = 0
 				)
 				AND (
-					${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} IS NOT NULL
-					AND ${jsonRead(db, appCatalog.healthData, ["lastCheckedAt"])} >= ${gatedCutoff}
+					${lastCheckedAt} IS NOT NULL
+					AND ${lastCheckedAt} >= ${gatedCutoff}
 				)
 			) THEN 1 ELSE 0 END)`.as("skipped_blocked"),
 			blockedZeroToolCandidates: sql<number>`SUM(CASE WHEN (
@@ -299,21 +307,17 @@ export async function getCatalogScanBacklogSummary(
 				AND ${appCatalog.mcpToolCount} = 0
 				AND ${appCatalog.mcpResourceCount} = 0
 				AND ${appCatalog.mcpPromptCount} = 0
-				AND COALESCE(${jsonRead(db, appCatalog.healthData, ["consecutiveFailures"], "number")}, 0) >= 3
+				AND COALESCE(${consecutiveFailures}, 0) >= 3
 			) THEN 1 ELSE 0 END)`.as("blocked_zero_tool_candidates"),
 			unhealthyZeroToolCandidates: sql<number>`SUM(CASE WHEN (
 				${appCatalog.healthStatus} = 'unhealthy'
 				AND ${appCatalog.mcpToolCount} = 0
 				AND ${appCatalog.mcpResourceCount} = 0
 				AND ${appCatalog.mcpPromptCount} = 0
-				AND COALESCE(${jsonRead(db, appCatalog.healthData, ["consecutiveFailures"], "number")}, 0) >= 3
+				AND COALESCE(${consecutiveFailures}, 0) >= 3
 			) THEN 1 ELSE 0 END)`.as("unhealthy_zero_tool_candidates"),
 		})
-		.from(
-			coreStore(db) === "d1"
-				? sql`${appCatalog} INDEXED BY app_catalog_mcp_endpoint_idx`
-				: appCatalog,
-		)
+		.from(appCatalog)
 		.where(
 			and(
 				eq(appCatalog.status, "ENABLED"),

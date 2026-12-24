@@ -1,7 +1,6 @@
 import { and, asc, ne, sql } from "drizzle-orm";
-import { coreStore } from "../../core-store/dialect";
-import { catalogTables } from "./catalog-tables";
 import type { DbClient as Database } from "../../client";
+import { appCatalog } from "../../schema-pg/core";
 import {
 	buildHideShadowedVariantsCondition,
 	catalogVisibilityConditions,
@@ -10,17 +9,12 @@ import {
 export async function listPublicCatalogSitemapSlugs(
 	db: Database,
 ): Promise<string[]> {
-	const { appCatalog } = catalogTables(db);
 	const rows = await db
 		.select({ slug: sql<string>`${appCatalog.slug}`.as("slug") })
-		.from(
-			coreStore(db) === "postgres"
-				? appCatalog
-				: sql`${appCatalog} INDEXED BY app_catalog_explore_name_idx`,
-		)
+		.from(appCatalog)
 		.where(
 			and(
-				...catalogVisibilityConditions(db, appCatalog),
+				...catalogVisibilityConditions(appCatalog),
 				buildHideShadowedVariantsCondition(db),
 				ne(appCatalog.connectorType, "FIRST_PARTY_ECOSYSTEM"),
 				ne(appCatalog.slug, ""),

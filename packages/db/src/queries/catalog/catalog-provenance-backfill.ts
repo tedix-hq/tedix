@@ -3,7 +3,6 @@ import { and, asc, count, eq, inArray, isNull, or } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
-import { catalogTables } from "./catalog-tables";
 import { fallbackCatalogSchemaSource } from "./catalog-tool-schema-policy";
 import {
 	catalogMcpToolSourceHash,
@@ -19,6 +18,12 @@ import {
 	normalizeToolIcons,
 	normalizeToolMeta,
 } from "./tool-metadata";
+import {
+	appCatalog,
+	appCatalogMcpTools,
+	appTools,
+	apps,
+} from "../../schema-pg/core";
 
 export interface BackfillCatalogToolProvenanceOptions {
 	catalogAppId?: string;
@@ -58,7 +63,6 @@ export async function backfillCatalogToolProvenance(
 ): Promise<BackfillCatalogToolProvenanceResult> {
 	const dryRun = options.dryRun ?? true;
 	const limit = Math.min(Math.max(options.limit ?? 500, 1), 10_000);
-	const { appCatalog, appCatalogMcpTools, apps, appTools } = catalogTables(db);
 	const missingWhere = and(
 		isNull(appCatalogMcpTools.removedAt),
 		options.catalogAppId

@@ -1,14 +1,13 @@
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
-import { coreStore, jsonRead } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
 import type {
 	ConnectorType,
 	DeveloperType,
 	HealthStatus,
 	Source,
 } from "../../schema/catalog";
-import { chunkForBoundParams } from "../../utils/batch";
+import { appCatalog } from "../../schema-pg/core";
 import { catalogCategoryFilterValues } from "./category-filters";
-import { catalogTables } from "./catalog-tables";
 import type { DbClient as Database } from "../../client";
 import {
 	buildHideShadowedVariantsCondition,
@@ -109,18 +108,10 @@ export function buildCatalogListCriteria(
 		includeUnreleased = false,
 		hideShadowedVariants = false,
 	} = options;
-	const postgres = coreStore(db) === "postgres";
-	const { appCatalog, appCatalogMcpTools } = catalogTables(db);
-	const mcpToolsTable = postgres
-		? sql`catalog.app_catalog_mcp_tools`
-		: sql`app_catalog_mcp_tools`;
-	const storeListingsTable = postgres
-		? sql`catalog.app_catalog_store_listings`
-		: sql`app_catalog_store_listings`;
+	const storeListingsTable = sql`catalog.app_catalog_store_listings`;
 
 	// Default: only trusted, discoverable, enabled, RELEASED apps
 	const conditions: Array<SQL | undefined> = catalogVisibilityConditions(
-		db,
 		appCatalog,
 		{ includeAll, includeUnreleased },
 	);
@@ -132,65 +123,27 @@ export function buildCatalogListCriteria(
 	}
 
 	// Search filter — searches across all discoverable text fields
-	// Use LOWER() + LIKE for case-insensitive search in SQLite (D1 doesn't support ILIKE)
-	// JSON array fields (keywords, categories) are cast to text and matched with LIKE
 	const normalizedSearch = search?.trim().toLowerCase() ?? "";
 	const normalizedSemanticMatches = (semanticMatches ?? []).filter(
 		(match) => match.id && Number.isFinite(match.score),
 	);
-	const semanticMatchesJson =
-		normalizedSemanticMatches.length > 0
-			? JSON.stringify(normalizedSemanticMatches)
-			: null;
+	const semanticIds = normalizedSemanticMatches.map((match) => match.id);
 	if (normalizedSearch) {
 		const searchPattern = `%${normalizedSearch}%`;
 		// Postgres matches the folded texts. A trigram index narrows a term of
 		// three or more characters; a shorter one reads every text once, which
 		// still costs less than matching each column (Work d73a062b).
-		const lexicalCondition = postgres
-			? sql`${appCatalog.id} IN (
-					SELECT "id" FROM catalog.app_catalog AS search_app
-					WHERE ${APP_SEARCH_TEXT} LIKE ${searchPattern}
-					UNION ${postgresToolMatches(TOOL_NAME_TEXT, searchPattern)}
-					UNION ${postgresToolMatches(TOOL_DESCRIPTION_TEXT, searchPattern)}
-				)`
-			: or(
-					lowerLike(db, appCatalog.name, searchPattern),
-					lowerLike(db, appCatalog.description, searchPattern),
-					lowerLike(db, appCatalog.developer, searchPattern),
-					lowerLike(db, appCatalog.slug, searchPattern),
-					lowerLike(db, appCatalog.modelDescription, searchPattern),
-					lowerLike(db, appCatalog.seoDescription, searchPattern),
-					lowerLike(
-						db,
-						asText(db, appCatalog.keywordsForDiscovery),
-						searchPattern,
-					),
-					lowerLike(
-						db,
-						asText(db, appCatalog.keywordsForTriggering),
-						searchPattern,
-					),
-					lowerLike(db, asText(db, appCatalog.categories), searchPattern),
-					lowerLike(db, asText(db, appCatalog.subCategories), searchPattern),
-					sql`EXISTS (
-					SELECT 1 FROM ${mcpToolsTable}
-					WHERE ${appCatalogMcpTools.catalogAppId} = ${appCatalog.id}
-						AND ${appCatalogMcpTools.removedAt} IS NULL
-						AND (
-							${lowerLike(db, appCatalogMcpTools.toolName, searchPattern)}
-							OR ${lowerLike(db, appCatalogMcpTools.title, searchPattern)}
-							OR ${lowerLike(db, appCatalogMcpTools.description, searchPattern)}
-						)
-				)`,
-				);
-		const semanticIds = normalizedSemanticMatches.map((match) => match.id);
-		const semanticIdChunks = chunkForBoundParams(semanticIds, 50);
+		const lexicalCondition = sql`${appCatalog.id} IN (
+				SELECT "id" FROM catalog.app_catalog AS search_app
+				WHERE ${APP_SEARCH_TEXT} LIKE ${searchPattern}
+				UNION ${postgresToolMatches(TOOL_NAME_TEXT, searchPattern)}
+				UNION ${postgresToolMatches(TOOL_DESCRIPTION_TEXT, searchPattern)}
+			)`;
 		conditions.push(
-			semanticMatchesJson && semanticIdChunks.length > 0
+			semanticIds.length > 0
 				? or(
 						lexicalCondition,
-						...semanticIdChunks.map((chunk) => inArray(appCatalog.id, chunk)),
+						sql`${appCatalog.id} = ANY(${pgTextArray(semanticIds)}::text[])`,
 					)
 				: lexicalCondition,
 		);
@@ -241,9 +194,7 @@ export function buildCatalogListCriteria(
 	// Region filter — store_listings owns the per-store regions
 	if (region) {
 		conditions.push(
-			postgres
-				? sql`EXISTS (SELECT 1 FROM ${storeListingsTable} WHERE catalog_app_id = ${appCatalog.id} AND jsonb_array_length(regions) > 0 AND regions::text LIKE ${`%"${region}"%`})`
-				: sql`EXISTS (SELECT 1 FROM ${storeListingsTable} WHERE catalog_app_id = ${appCatalog.id} AND json_array_length(regions) > 0 AND regions LIKE ${`%"${region}"%`})`,
+			sql`EXISTS (SELECT 1 FROM ${storeListingsTable} WHERE catalog_app_id = ${appCatalog.id} AND jsonb_array_length(regions) > 0 AND regions::text LIKE ${`%"${region}"%`})`,
 		);
 	}
 
@@ -254,9 +205,7 @@ export function buildCatalogListCriteria(
 
 	// Tag filter - search within the categories JSON array
 	if (tag) {
-		conditions.push(
-			sql`${asText(db, appCatalog.categories)} LIKE ${`%"${tag}"%`}`,
-		);
+		conditions.push(sql`${asText(appCatalog.categories)} LIKE ${`%"${tag}"%`}`);
 	}
 
 	const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -270,48 +219,31 @@ export function buildCatalogListCriteria(
 		[];
 	// COALESCE so apps without source_created_at (NATIVE, SERVICE, Claude entries
 	// missing createdOn) sort by first_seen_at instead of falling to the bottom.
-	const effectiveDate = sql`COALESCE(${appCatalog.sourceCreatedAt}, ${jsonRead(db, appCatalog.firstSeen, ["at"])})`;
+	const effectiveDate = sql`COALESCE(${appCatalog.sourceCreatedAt}, ${appCatalog.firstSeen} #>> '{"at"}'::text[])`;
 	switch (effectiveSortBy) {
 		case "relevance": {
 			const exact = normalizedSearch;
 			const prefix = `${normalizedSearch}%`;
 			const contains = `%${normalizedSearch}%`;
-			const toolNameMatch = postgres
-				? sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_NAME_TEXT, contains)})`
-				: sql`EXISTS (
-						SELECT 1 FROM ${mcpToolsTable}
-						WHERE ${appCatalogMcpTools.catalogAppId} = ${appCatalog.id}
-							AND ${appCatalogMcpTools.removedAt} IS NULL
-							AND (
-								${lowerLike(db, appCatalogMcpTools.toolName, contains)}
-								OR ${lowerLike(db, appCatalogMcpTools.title, contains)}
-							)
-					)`;
-			const toolDescriptionMatch = postgres
-				? sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_DESCRIPTION_TEXT, contains)})`
-				: sql`EXISTS (
-						SELECT 1 FROM ${mcpToolsTable}
-						WHERE ${appCatalogMcpTools.catalogAppId} = ${appCatalog.id}
-							AND ${appCatalogMcpTools.removedAt} IS NULL
-							AND ${lowerLike(db, appCatalogMcpTools.description, contains)}
-					)`;
+			const toolNameMatch = sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_NAME_TEXT, contains)})`;
+			const toolDescriptionMatch = sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_DESCRIPTION_TEXT, contains)})`;
 			const lexicalRank = sql`(
 				CASE
-					WHEN ${lowerEq(db, appCatalog.name, exact)} THEN 1000
-					WHEN ${lowerEq(db, appCatalog.slug, exact)} THEN 950
-					WHEN ${lowerLike(db, appCatalog.name, prefix)} THEN 850
-					WHEN ${lowerEq(db, appCatalog.developer, exact)} THEN 780
-					WHEN ${lowerLike(db, appCatalog.slug, prefix)} THEN 740
-					WHEN ${lowerLike(db, appCatalog.developer, prefix)} THEN 700
-					WHEN ${lowerLike(db, appCatalog.name, contains)} THEN 620
-					WHEN ${lowerLike(db, appCatalog.category, contains)} THEN 560
-					WHEN ${lowerLike(db, appCatalog.developer, contains)} THEN 520
+					WHEN ${lowerEq(appCatalog.name, exact)} THEN 1000
+					WHEN ${lowerEq(appCatalog.slug, exact)} THEN 950
+					WHEN ${lowerLike(appCatalog.name, prefix)} THEN 850
+					WHEN ${lowerEq(appCatalog.developer, exact)} THEN 780
+					WHEN ${lowerLike(appCatalog.slug, prefix)} THEN 740
+					WHEN ${lowerLike(appCatalog.developer, prefix)} THEN 700
+					WHEN ${lowerLike(appCatalog.name, contains)} THEN 620
+					WHEN ${lowerLike(appCatalog.category, contains)} THEN 560
+					WHEN ${lowerLike(appCatalog.developer, contains)} THEN 520
 					WHEN ${toolNameMatch} THEN 460
-					WHEN ${lowerLike(db, asText(db, appCatalog.keywordsForTriggering), contains)} THEN 420
-					WHEN ${lowerLike(db, asText(db, appCatalog.keywordsForDiscovery), contains)} THEN 380
-					WHEN ${lowerLike(db, appCatalog.seoDescription, contains)} THEN 300
-					WHEN ${lowerLike(db, appCatalog.description, contains)} THEN 260
-					WHEN ${lowerLike(db, appCatalog.modelDescription, contains)} THEN 220
+					WHEN ${lowerLike(asText(appCatalog.keywordsForTriggering), contains)} THEN 420
+					WHEN ${lowerLike(asText(appCatalog.keywordsForDiscovery), contains)} THEN 380
+					WHEN ${lowerLike(appCatalog.seoDescription, contains)} THEN 300
+					WHEN ${lowerLike(appCatalog.description, contains)} THEN 260
+					WHEN ${lowerLike(appCatalog.modelDescription, contains)} THEN 220
 					WHEN ${toolDescriptionMatch} THEN 180
 					ELSE 0
 				END
@@ -320,21 +252,12 @@ export function buildCatalogListCriteria(
 			)`;
 			// Postgres looks each id up in one object instead of scanning the
 			// candidate array once per matching app.
-			const semanticRank = semanticMatchesJson
-				? postgres
-					? sql`COALESCE((${JSON.stringify(
-							Object.fromEntries(
-								normalizedSemanticMatches.map((match) => [
-									match.id,
-									match.score,
-								]),
-							),
-						)}::text::jsonb ->> ${appCatalog.id})::double precision * 500, 0)`
-					: sql`COALESCE((
-						SELECT CAST(json_extract(value, '$.score') AS REAL) * 500
-						FROM json_each(${semanticMatchesJson})
-						WHERE json_extract(value, '$.id') = ${appCatalog.id}
-					), 0)`
+			const semanticRank = semanticIds.length
+				? sql`COALESCE((${JSON.stringify(
+						Object.fromEntries(
+							normalizedSemanticMatches.map((match) => [match.id, match.score]),
+						),
+					)}::text::jsonb ->> ${appCatalog.id})::double precision * 500, 0)`
 				: sql`0`;
 			const searchRank = sql`(${lexicalRank} + ${semanticRank})`;
 			orderBy = [desc(searchRank), asc(appCatalog.name)];

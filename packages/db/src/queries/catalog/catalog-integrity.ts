@@ -7,7 +7,6 @@ import {
 	getCatalogIntegritySnapshot,
 } from "./catalog-integrity-snapshot";
 import { backfillCatalogToolProvenance } from "./catalog-provenance-backfill";
-import { catalogTables } from "./catalog-tables";
 import { catalogToolSourcePolicy } from "./catalog-tool-schema-policy";
 import { catalogNow } from "./clock";
 import {
@@ -15,6 +14,7 @@ import {
 	normalizeVendorName,
 } from "./endpoint-normalization";
 import type { DbClient as Database } from "../../client";
+import { appCatalog } from "../../schema-pg/core";
 
 export interface CheckCatalogIntegrityOptions {
 	catalogAppId?: string;
@@ -245,7 +245,6 @@ export async function checkCatalogIntegrity(
 	db: Database,
 	options: CheckCatalogIntegrityOptions = {},
 ): Promise<CheckCatalogIntegrityResult> {
-	const { appCatalog } = catalogTables(db);
 	const apply = options.apply ?? false;
 	const initialSnapshot = await getCatalogIntegritySnapshot(db, options);
 	const initialIssues = buildCatalogIntegrityIssues(initialSnapshot);
@@ -279,7 +278,7 @@ export async function checkCatalogIntegrity(
 					.set({
 						// GROUP BY yields no row when the active snapshot is empty.
 						mcpToolCount: stats?.activeTools ?? 0,
-						updatedAt: catalogNow(db),
+						updatedAt: catalogNow(),
 					})
 					.where(eq(appCatalog.id, issue.catalogAppId)),
 			);

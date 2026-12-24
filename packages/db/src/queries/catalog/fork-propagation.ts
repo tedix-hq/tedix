@@ -1,10 +1,9 @@
 import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared-class";
-import { eq, inArray } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { apps as schemaApps } from "../../schema/apps";
-import { appTools as schemaAppTools } from "../../schema/tools";
-import { coreTable } from "../../core-store/client";
-import { chunkForBoundParams, batchNonEmpty } from "../../utils/batch";
+import { pgTextArray } from "../../core-store/dialect";
+import { apps, appTools } from "../../schema-pg/core";
+import { batchNonEmpty } from "../../utils/batch";
 import { CatalogProxyAppToolMutationError } from "./tool-source-policy";
 import type { DbClient as Database } from "../../client";
 import { hasAggregateAppOverlay } from "./app-mcp-config";
@@ -69,8 +68,6 @@ export async function propagateTools(
 			"removed_tool",
 		],
 	);
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 
 	// 1. Get source app
 	const sourceAppRows = await db
@@ -96,19 +93,20 @@ export async function propagateTools(
 	}
 	const sourceToolsByToolId = new Map(sourceTools.map((t) => [t.toolId, t]));
 
-	// 3. Get all target apps and their tools (eliminates N+1 per-target
-	// queries). The id lists are chunked: D1 caps bound parameters at 100 per
-	// statement.
-	const targetApps: (typeof apps.$inferSelect)[] = [];
-	const allTargetTools: (typeof appTools.$inferSelect)[] = [];
-	for (const chunk of chunkForBoundParams([...targetAppIds], 50)) {
-		const [chunkApps, chunkTools] = await Promise.all([
-			db.select().from(apps).where(inArray(apps.id, chunk)),
-			db.select().from(appTools).where(inArray(appTools.appId, chunk)),
-		]);
-		targetApps.push(...chunkApps);
-		allTargetTools.push(...chunkTools);
-	}
+	// 3. Get all target apps and their tools (eliminates N+1 per-target queries).
+	const targetIds = pgTextArray([...targetAppIds]);
+	const [targetApps, allTargetTools] = targetAppIds.size
+		? await Promise.all([
+				db
+					.select()
+					.from(apps)
+					.where(sql`${apps.id} = ANY(${targetIds}::text[])`),
+				db
+					.select()
+					.from(appTools)
+					.where(sql`${appTools.appId} = ANY(${targetIds}::text[])`),
+			])
+		: [[], []];
 	const targetAppsById = new Map(targetApps.map((a) => [a.id, a]));
 	const proxyTargets = targetApps.filter(hasAggregateAppOverlay);
 	if (proxyTargets.length > 0) {

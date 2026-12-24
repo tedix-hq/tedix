@@ -2,15 +2,14 @@
  * App Catalog Queries — Catalog health summary and quality scorecard.
  */
 
-import { count, type SQL, sql } from "drizzle-orm";
-import { coreStore, jsonRead } from "../../core-store/dialect";
+import { count, sql } from "drizzle-orm";
 import { prefixedColumns } from "../../utils/select";
 import {
 	type CatalogScanBacklogSummary,
 	getCatalogScanBacklogSummary,
 	isTedixOwnedMcpEndpoint,
 } from "./catalog-scan-backlog";
-import { catalogTables } from "./catalog-tables";
+import { appCatalog } from "../../schema-pg/core";
 import type { DbClient as Database } from "../../client";
 
 const TEDIX_OWNED_PROTOCOL_SAMPLE_LIMIT = 25;
@@ -59,7 +58,6 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 	};
 	scanBacklog: CatalogScanBacklogSummary;
 }> {
-	const { appCatalog } = catalogTables(db);
 	const columns = prefixedColumns(appCatalog, "catalog");
 	const [result, protocolRows, scanBacklog] = await Promise.all([
 		db
@@ -67,11 +65,7 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 				status: columns.healthStatus,
 				count: count(),
 			})
-			.from(
-				coreStore(db) === "d1"
-					? sql`${appCatalog} INDEXED BY app_catalog_mcp_endpoint_idx`
-					: appCatalog,
-			)
+			.from(appCatalog)
 			.where(sql`${appCatalog.mcpEndpointNormalized} IS NOT NULL`)
 			.groupBy(appCatalog.healthStatus),
 		db
@@ -81,22 +75,18 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 				protocolVersion: columns.protocolVersion,
 				healthStatus: columns.healthStatus,
 				status: columns.status,
-				transportUsed: (
-					jsonRead(db, appCatalog.healthData, ["transportUsed"]) as SQL<
-						string | null
-					>
-				).as("catalog_health_transport_used"),
-				protocolObservedAt: (
-					jsonRead(db, appCatalog.mcpMetadata, ["protocolObservedAt"]) as SQL<
-						string | null
-					>
-				).as("catalog_mcp_protocol_observed_at"),
+				transportUsed: sql<
+					string | null
+				>`${appCatalog.healthData} #>> '{"transportUsed"}'::text[]`.as(
+					"catalog_health_transport_used",
+				),
+				protocolObservedAt: sql<
+					string | null
+				>`${appCatalog.mcpMetadata} #>> '{"protocolObservedAt"}'::text[]`.as(
+					"catalog_mcp_protocol_observed_at",
+				),
 			})
-			.from(
-				coreStore(db) === "d1"
-					? sql`${appCatalog} INDEXED BY app_catalog_mcp_endpoint_idx`
-					: appCatalog,
-			)
+			.from(appCatalog)
 			.where(sql`${appCatalog.mcpEndpointNormalized} IS NOT NULL`),
 		getCatalogScanBacklogSummary(db),
 	]);

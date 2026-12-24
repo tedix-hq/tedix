@@ -512,11 +512,9 @@ it("returns NOT_FOUND when the target catalog app is missing", async () => {
 
 it("returns a generic 500 when a catalog merge lookup fails", async () => {
 	const { db, context } = await setup();
-	const query = vi
-		.spyOn(db.query.appCatalog, "findFirst")
-		.mockImplementationOnce(() => {
-			throw new Error("internal database failure");
-		});
+	const query = vi.spyOn(db, "select").mockImplementationOnce(() => {
+		throw new Error("internal database failure");
+	});
 	onTestFinished(() => {
 		query.mockRestore();
 	});

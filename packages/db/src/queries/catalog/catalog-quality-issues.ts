@@ -7,12 +7,20 @@ import {
 	notExists,
 	or,
 	sql,
+	type Column,
 	type SQLWrapper,
 } from "drizzle-orm";
-import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
-import { catalogTables } from "./catalog-tables";
+import {
+	appCatalog,
+	appCatalogMcpPrompts,
+	appCatalogMcpResources,
+	appCatalogMcpResourceTemplates,
+	appCatalogMcpTools,
+	appCatalogStoreListings,
+	apps,
+	appTools,
+} from "../../schema-pg/core";
 
 export type RunCatalogIntegrityOptions = {
 	apply?: boolean;
@@ -78,9 +86,7 @@ export const QUALITY_ISSUE_LIMIT = 200;
 export const DEFAULT_STALE_LAST_SEEN_DAYS = 14;
 const MIN_PUBLIC_DESCRIPTION_LENGTH = 80;
 
-const catalogQualityFields = (
-	appCatalog: ReturnType<typeof catalogTables>["appCatalog"],
-) => ({
+const catalogQualityFields = () => ({
 	id: appCatalog.id,
 	name: appCatalog.name,
 	slug: appCatalog.slug,
@@ -89,7 +95,7 @@ const catalogQualityFields = (
 
 /** `(?1 IS NULL OR column = ?1)`: only a supplied catalog app ID narrows. */
 export function scopedToCatalogApp(
-	column: AnySQLiteColumn,
+	column: Column,
 	catalogAppId: string | undefined,
 ) {
 	return catalogAppId === undefined || catalogAppId === null
@@ -97,7 +103,7 @@ export function scopedToCatalogApp(
 		: eq(column, catalogAppId);
 }
 
-const blankText = (column: AnySQLiteColumn) =>
+const blankText = (column: Column) =>
 	or(isNull(column), sql`trim(${column}) = ''`);
 
 function isTedixHostedCatalogAsset(url: string | null | undefined): boolean {
@@ -154,10 +160,9 @@ export async function collectMissingCatalogFieldIssues(
 	db: DbClient,
 	options: RunCatalogIntegrityOptions,
 ): Promise<CatalogQualityIssue[]> {
-	const { appCatalog } = catalogTables(db);
 	const rows = await db
 		.select({
-			...catalogQualityFields(appCatalog),
+			...catalogQualityFields(),
 			description: appCatalog.description,
 			logoUrl: appCatalog.logoUrl,
 		})
@@ -233,24 +238,17 @@ export async function collectPublicPresentationIssues(
 	db: DbClient,
 	options: RunCatalogIntegrityOptions,
 ): Promise<CatalogQualityIssue[]> {
-	const { appCatalog } = catalogTables(db);
-	const screenshotUrl = jsonRead(db, appCatalog.richContent, ["screenshotUrl"]);
-	const logoAssetStatus = jsonRead(db, appCatalog.rawData, [
-		"quality",
-		"logoStatus",
-	]);
-	const screenshotAssetStatus = jsonRead(db, appCatalog.rawData, [
-		"quality",
-		"screenshotStatus",
-	]);
+	const screenshotUrl = sql`${appCatalog.richContent} #>> '{"screenshotUrl"}'::text[]`;
+	const logoAssetStatus = sql`${appCatalog.rawData} #>> '{"quality","logoStatus"}'::text[]`;
+	const screenshotAssetStatus = sql`${appCatalog.rawData} #>> '{"quality","screenshotStatus"}'::text[]`;
 	const rows = await db
 		.select({
-			...catalogQualityFields(appCatalog),
+			...catalogQualityFields(),
 			description: appCatalog.description,
 			logoUrl: appCatalog.logoUrl,
 			svgLogo: sql<
 				string | null
-			>`${jsonRead(db, appCatalog.systemHints, ["svgLogo"])}`.as("svgLogo"),
+			>`${appCatalog.systemHints} #>> '{"svgLogo"}'::text[]`.as("svgLogo"),
 			screenshotUrl: sql<string | null>`${screenshotUrl}`.as("screenshotUrl"),
 			logoAssetStatus: sql<string | null>`${logoAssetStatus}`.as(
 				"logoAssetStatus",
@@ -347,10 +345,9 @@ export async function collectMissingSourceIdIssues(
 	db: DbClient,
 	options: RunCatalogIntegrityOptions,
 ): Promise<CatalogQualityIssue[]> {
-	const { appCatalog, appCatalogStoreListings } = catalogTables(db);
 	const blankSourceRows = await db
 		.select({
-			...catalogQualityFields(appCatalog),
+			...catalogQualityFields(),
 			count: sql<number>`count(*)`.as("count"),
 		})
 		.from(appCatalogStoreListings)
@@ -370,7 +367,7 @@ export async function collectMissingSourceIdIssues(
 		.limit(QUALITY_ISSUE_LIMIT);
 
 	const missingListingRows = await db
-		.select(catalogQualityFields(appCatalog))
+		.select(catalogQualityFields())
 		.from(appCatalog)
 		.where(
 			and(
@@ -413,11 +410,10 @@ export async function collectLeakageIssues(
 	db: DbClient,
 	options: RunCatalogIntegrityOptions,
 ): Promise<CatalogQualityIssue[]> {
-	const { appCatalog, apps, appTools } = catalogTables(db);
 	const exposedUrls = sql`lower(coalesce(${appCatalog.baseUrl}, '') || ' ' || coalesce(${appCatalog.mcpEndpointNormalized}, '') || ' ' || coalesce(${appCatalog.website}, ''))`;
 	const endpointRows = await db
 		.select({
-			...catalogQualityFields(appCatalog),
+			...catalogQualityFields(),
 			baseUrl: appCatalog.baseUrl,
 			mcpEndpointNormalized: appCatalog.mcpEndpointNormalized,
 			website: appCatalog.website,
@@ -446,7 +442,7 @@ export async function collectLeakageIssues(
 
 	const proxyToolRows = await db
 		.select({
-			...catalogQualityFields(appCatalog),
+			...catalogQualityFields(),
 			appId: sql<string>`${apps.id}`.as("appId"),
 			appSlug: sql<string | null>`${apps.slug}`.as("appSlug"),
 			count: sql<number>`count(${appTools.id})`.as("count"),
@@ -467,7 +463,7 @@ export async function collectLeakageIssues(
 
 	const publicProxyRows = await db
 		.select({
-			...catalogQualityFields(appCatalog),
+			...catalogQualityFields(),
 			appId: sql<string>`${apps.id}`.as("appId"),
 			appSlug: sql<string | null>`${apps.slug}`.as("appSlug"),
 		})
@@ -526,12 +522,8 @@ export async function collectDuplicateSlugIssues(
 	db: DbClient,
 	options: RunCatalogIntegrityOptions,
 ): Promise<CatalogQualityIssue[]> {
-	const postgres = coreStore(db) === "postgres";
-	const { appCatalog } = catalogTables(db);
 	const concat = (expr: SQLWrapper, separator: string) =>
-		postgres
-			? sql`string_agg(${expr}, ${separator})`
-			: sql`group_concat(${expr}, ${separator})`;
+		sql`string_agg(${expr}, ${separator})`;
 	const normalized = db.$with("normalized").as(
 		db
 			.select({
@@ -604,25 +596,21 @@ export async function collectStaleLastSeenIssues(
 		Math.max(options.staleLastSeenDays ?? DEFAULT_STALE_LAST_SEEN_DAYS, 1),
 		365,
 	);
-	const postgres = coreStore(db) === "postgres";
-	const threshold = `-${staleLastSeenDays} days`;
-	const tables = catalogTables(db);
 	const surfaces = [
-		{ table: tables.appCatalogMcpTools, entity: "tool" },
-		{ table: tables.appCatalogMcpResources, entity: "resource" },
+		{ table: appCatalogMcpTools, entity: "tool" },
+		{ table: appCatalogMcpResources, entity: "resource" },
 		{
-			table: tables.appCatalogMcpResourceTemplates,
+			table: appCatalogMcpResourceTemplates,
 			entity: "resource_template",
 		},
-		{ table: tables.appCatalogMcpPrompts, entity: "prompt" },
+		{ table: appCatalogMcpPrompts, entity: "prompt" },
 	] as const;
-	const { appCatalog } = tables;
 	const issues: CatalogQualityIssue[] = [];
 
 	for (const { table: surface, entity } of surfaces) {
 		const rows = await db
 			.select({
-				...catalogQualityFields(appCatalog),
+				...catalogQualityFields(),
 				count: sql<number>`count(${surface.id})`.as("count"),
 				oldestLastSeenAt: sql<string | null>`min(${surface.lastSeenAt})`.as(
 					"oldestLastSeenAt",
@@ -637,10 +625,8 @@ export async function collectStaleLastSeenIssues(
 				and(
 					eq(appCatalog.status, "ENABLED"),
 					isNull(surface.removedAt),
-					// Match SQLite's elapsed days across daylight-saving changes.
-					postgres
-						? sql`${surface.lastSeenAt}::timestamptz < now() - ${staleLastSeenDays} * interval '24 hours'`
-						: sql`julianday(${surface.lastSeenAt}) < julianday('now', ${threshold})`,
+					// Elapsed days, unaffected by daylight-saving changes.
+					sql`${surface.lastSeenAt}::timestamptz < now() - ${staleLastSeenDays} * interval '24 hours'`,
 					scopedToCatalogApp(appCatalog.id, options.catalogAppId),
 				),
 			)

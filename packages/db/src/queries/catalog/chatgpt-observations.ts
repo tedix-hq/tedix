@@ -1,8 +1,23 @@
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
-import { coreStore, jsonRead } from "../../core-store/dialect";
-import { catalogTables } from "./catalog-tables";
+import { pgTextArray } from "../../core-store/dialect";
+import {
+	appCatalog,
+	appCatalogStoreListings as listings,
+} from "../../schema-pg/core";
 import { catalogFeedKey } from "./sync-logs";
-import type { DbClient as Database } from "../../client";
+import type { DbQueryClient as Database } from "../../query-client";
+
+/** A constant JSON path literal, so SELECT and ORDER BY reads stay identical. */
+function jsonPath(segments: readonly string[]): SQL {
+	return sql.raw(`'${pgTextArray(segments).replaceAll("'", "''")}'::text[]`);
+}
+
+function jsonNumber(document: SQL, field: string): SQL<number> {
+	const path = jsonPath([field]);
+	return sql<number>`CASE WHEN jsonb_typeof(${document} #> ${path}) = 'number' THEN (${document} #>> ${path})::numeric END`.mapWith(
+		Number,
+	);
+}
 
 /** Dated observations on publicly visible ChatGPT listings. Counts belong to
  * individual sweeps and cannot be summed into a shared query population. */
@@ -12,36 +27,19 @@ export async function listPublicChatgptObservations(
 	offset: number,
 	limit: number,
 ) {
-	const postgres = coreStore(db) === "postgres";
-	const { appCatalog, appCatalogStoreListings: listings } = catalogTables(db);
-	// Bound as a parameter; catalogFeedKey also admits only a plain identifier.
+	// catalogFeedKey admits only a plain identifier.
 	const key = catalogFeedKey(feedKey);
-	const observation = jsonRead(
-		db,
-		listings.rawData,
-		[key, "searchObservation"],
-		"json",
-	);
+	const observation = sql`${listings.rawData} #> ${jsonPath([key, "searchObservation"])}`;
 	const listingName = sql<
 		string | null
-	>`nullif(${jsonRead(db, observation, ["name"])}, '')`;
+	>`nullif(${observation} #>> ${jsonPath(["name"])}, '')`;
 	const browsable = and(
 		eq(appCatalog.status, "ENABLED"),
 		eq(appCatalog.isDiscoverable, true),
 	);
-	const matchedCount = jsonRead(
-		db,
-		observation,
-		["matchedCount"],
-		"number",
-	) as unknown as SQL<number>;
-	const checkedAt = jsonRead(db, observation, ["checkedAt"]) as SQL<string>;
-	const queryCount = jsonRead(
-		db,
-		observation,
-		["queryCount"],
-		"number",
-	) as unknown as SQL<number>;
+	const matchedCount = jsonNumber(observation, "matchedCount");
+	const checkedAt = sql<string>`${observation} #>> ${jsonPath(["checkedAt"])}`;
+	const queryCount = jsonNumber(observation, "queryCount");
 	return db
 		.select({
 			name: sql<string>`coalesce(${listingName}, ${appCatalog.name})`.as(
@@ -71,7 +69,7 @@ export async function listPublicChatgptObservations(
 					"THIRD_PARTY",
 				]),
 				inArray(appCatalog.status, ["ENABLED", "DISABLED"]),
-				sql`coalesce(${jsonRead(db, listings.rawData, [key, "visibility"])}, 'public') <> 'private'`,
+				sql`coalesce(${listings.rawData} #>> ${jsonPath([key, "visibility"])}, 'public') <> 'private'`,
 				// Health maintenance can hide or disable a connector while its native
 				// store listing still has a public, dated search observation.
 				or(
@@ -83,9 +81,7 @@ export async function listPublicChatgptObservations(
 				),
 				sql`${matchedCount} >= 0`,
 				sql`${queryCount} > 0`,
-				postgres
-					? sql`${checkedAt} ~ '^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}'`
-					: sql`datetime(${checkedAt}) IS NOT NULL`,
+				sql`${checkedAt} ~ '^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}'`,
 			),
 		)
 		.orderBy(desc(matchedCount), asc(listings.sourceAppId))

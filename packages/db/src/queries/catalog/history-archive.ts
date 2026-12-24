@@ -8,12 +8,11 @@
 
 import { and, asc, eq, gt, inArray, isNotNull, lt, or } from "drizzle-orm";
 import { getLogStores } from "../../log-stores";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
-	appCatalogHealthHistory as schemaHealthHistory,
-	appCatalogSyncLogs as schemaSyncLogs,
-} from "../../schema/catalog-sync";
+	appCatalogHealthHistory as coreHealthHistory,
+	appCatalogSyncLogs as coreSyncLogs,
+} from "../../schema-pg/core";
 import {
 	archivedCatalogHealthHistory,
 	archivedCatalogSyncLogs,
@@ -72,7 +71,7 @@ export async function copyCompletedCatalogSyncLogs(
 	scope: CatalogSyncLogCopyScope,
 	historical: readonly DbQueryClient[] = historicalCatalogPartitions(core),
 ): Promise<CatalogHistoryCopyResult<{ startedAt: string; id: string }>> {
-	const source = coreTable(core, schemaSyncLogs);
+	const source = coreSyncLogs;
 	const cursor = scope.after;
 	const rows = await core
 		.select()
@@ -156,7 +155,7 @@ export async function copyCatalogHealthHistory(
 	scope: CatalogHealthHistoryCopyScope,
 	historical: readonly DbQueryClient[] = historicalCatalogPartitions(core),
 ): Promise<CatalogHistoryCopyResult<{ checkedAt: string; id: string }>> {
-	const source = coreTable(core, schemaHealthHistory);
+	const source = coreHealthHistory;
 	const cursor = scope.after;
 	const rows = await core
 		.select()

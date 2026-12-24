@@ -21,24 +21,19 @@
 
 import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { apps as schemaApps } from "../../schema/apps";
 import {
-	appCatalog as schemaAppCatalog,
-	appCatalogStoreListings as schemaAppCatalogStoreListings,
-} from "../../schema/catalog";
-import {
-	appCatalogMcpPrompts as schemaAppCatalogMcpPrompts,
-	appCatalogMcpResources as schemaAppCatalogMcpResources,
-	appCatalogMcpResourceTemplates as schemaAppCatalogMcpResourceTemplates,
-	appCatalogMcpTools as schemaAppCatalogMcpTools,
-	appCatalogToolTests as schemaAppCatalogToolTests,
-} from "../../schema/catalog-mcp";
-import {
-	appCatalogChanges as schemaAppCatalogChanges,
-	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
-	upstreamDriftReports as schemaUpstreamDriftReports,
-} from "../../schema/catalog-sync";
-import { coreTable } from "../../core-store/client";
+	appCatalog,
+	appCatalogChanges,
+	appCatalogHealthHistory,
+	appCatalogMcpPrompts,
+	appCatalogMcpResources,
+	appCatalogMcpResourceTemplates,
+	appCatalogMcpTools,
+	appCatalogStoreListings,
+	appCatalogToolTests,
+	apps,
+	upstreamDriftReports,
+} from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
 import { getCatalogAppById } from "./get-app";
 import type { DbClient as Database } from "../../client";
@@ -114,21 +109,6 @@ export async function mergeCatalogApps(
 		);
 	}
 
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogChanges = coreTable(db, schemaAppCatalogChanges);
-	const appCatalogHealthHistory = coreTable(db, schemaAppCatalogHealthHistory);
-	const appCatalogMcpPrompts = coreTable(db, schemaAppCatalogMcpPrompts);
-	const appCatalogMcpResources = coreTable(db, schemaAppCatalogMcpResources);
-	const appCatalogMcpResourceTemplates = coreTable(
-		db,
-		schemaAppCatalogMcpResourceTemplates,
-	);
-	const appCatalogMcpTools = coreTable(db, schemaAppCatalogMcpTools);
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
-	const appCatalogToolTests = coreTable(db, schemaAppCatalogToolTests);
-	const upstreamDriftReports = coreTable(db, schemaUpstreamDriftReports);
-	const apps = coreTable(db, schemaApps);
-
 	// Inventory the work before touching anything (also the dry-run report).
 	const listings = await db
 		.select({ id: appCatalogStoreListings.id })
@@ -141,13 +121,13 @@ export async function mergeCatalogApps(
 
 	const countRows = async (
 		table:
-			| typeof schemaAppCatalogMcpTools
-			| typeof schemaAppCatalogMcpResources
-			| typeof schemaAppCatalogMcpResourceTemplates
-			| typeof schemaAppCatalogMcpPrompts
-			| typeof schemaAppCatalogHealthHistory
-			| typeof schemaAppCatalogToolTests
-			| typeof schemaUpstreamDriftReports,
+			| typeof appCatalogMcpTools
+			| typeof appCatalogMcpResources
+			| typeof appCatalogMcpResourceTemplates
+			| typeof appCatalogMcpPrompts
+			| typeof appCatalogHealthHistory
+			| typeof appCatalogToolTests
+			| typeof upstreamDriftReports,
 	): Promise<number> => {
 		const rows = await db
 			.select({ id: table.id })

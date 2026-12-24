@@ -14,12 +14,17 @@ import type {
 	HealthStatus,
 } from "../../schema/catalog";
 import { chunkForBoundParams } from "../../utils/batch";
-import { catalogTables } from "./catalog-tables";
 import {
 	extractVendorDomain,
 	normalizeVendorName,
 } from "./endpoint-normalization";
 import type { DbClient as Database } from "../../client";
+import {
+	appCatalog,
+	appCatalogMcpTools,
+	apps,
+	upstreamDriftReports,
+} from "../../schema-pg/core";
 
 export interface CatalogIntegritySnapshot {
 	apps: Array<{
@@ -63,8 +68,6 @@ export async function getCatalogIntegritySnapshot(
 	db: Database,
 	options: { catalogAppId?: string; limit?: number },
 ): Promise<CatalogIntegritySnapshot> {
-	const { appCatalog, appCatalogMcpTools, apps, upstreamDriftReports } =
-		catalogTables(db);
 	const limit = Math.min(Math.max(options.limit ?? 1000, 1), 10_000);
 	const appWhere = and(
 		eq(appCatalog.status, "ENABLED"),

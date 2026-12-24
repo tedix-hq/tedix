@@ -1,9 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { apps } from "../../schema/apps";
-import { appCatalog, type AppStatus } from "../../schema/catalog";
-import { organizations } from "../../schema/organizations";
+import type { AppStatus } from "../../schema/catalog";
+import { appCatalog, apps, organizations } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	assignUniqueCatalogAppSlug,
@@ -44,7 +42,7 @@ async function insertCatalogApp(
 		website?: string | null;
 	},
 ) {
-	await db.insert(coreTable(db, appCatalog)).values({
+	await db.insert(appCatalog).values({
 		id: row.id,
 		slug: row.slug ?? null,
 		name: row.id,
@@ -93,12 +91,12 @@ describe("assignUniqueCatalogAppSlug", () => {
 				status: builtFrom ? "DISABLED" : "ENABLED",
 			});
 			if (builtFrom) {
-				await db.insert(coreTable(db, organizations)).values({
+				await db.insert(organizations).values({
 					id: "org-fixture",
 					name: "Org Fixture",
 					slug: "org-fixture",
 				});
-				await db.insert(coreTable(db, apps)).values({
+				await db.insert(apps).values({
 					id: "app-fixture",
 					organizationId: "org-fixture",
 					name: "Fixture",

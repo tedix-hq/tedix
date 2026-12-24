@@ -3,16 +3,14 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
-import { and, desc, eq, inArray } from "drizzle-orm";
-import {
-	appCatalog as schemaAppCatalog,
-	appCatalogStoreListings as schemaAppCatalogStoreListings,
-	type CatalogStoreListing,
-	type NewCatalogStoreListing,
-	type Source,
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import type {
+	CatalogStoreListing,
+	NewCatalogStoreListing,
+	Source,
 } from "../../schema/catalog";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
+import { appCatalog, appCatalogStoreListings } from "../../schema-pg/core";
 import type { DbClient as Database } from "../../client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 
@@ -28,7 +26,6 @@ export async function getCatalogStoreListingBySourceId(
 	source: Source,
 	sourceAppId: string,
 ): Promise<CatalogStoreListing | null> {
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	const result = await db
 		.select()
 		.from(appCatalogStoreListings)
@@ -50,7 +47,6 @@ export async function upsertCatalogStoreListing(
 	db: Database,
 	listing: NewCatalogStoreListing,
 ): Promise<CatalogStoreListing> {
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	const result = await db
 		.insert(appCatalogStoreListings)
 		.values(listing)
@@ -92,7 +88,6 @@ export async function getCatalogStoreListings(
 	db: Database,
 	catalogAppId: string,
 ): Promise<CatalogStoreListing[]> {
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	return db
 		.select()
 		.from(appCatalogStoreListings)
@@ -105,11 +100,12 @@ export async function listCatalogStoreListingsByAppIds(
 	appIds: string[],
 ): Promise<CatalogStoreListing[]> {
 	if (appIds.length === 0) return [];
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	return db
 		.select()
 		.from(appCatalogStoreListings)
-		.where(anyIds(db, appCatalogStoreListings.catalogAppId, appIds));
+		.where(
+			sql`${appCatalogStoreListings.catalogAppId} = ANY(${pgTextArray(appIds)}::text[])`,
+		);
 }
 
 /**
@@ -123,8 +119,6 @@ export async function markCatalogListingsSeen(
 	listings: { source: Source; sourceAppId: string }[],
 	seenAt: string,
 ): Promise<void> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogStoreListings = coreTable(db, schemaAppCatalogStoreListings);
 	const bySource = new Map<Source, string[]>();
 	for (const listing of listings) {
 		const ids = bySource.get(listing.source) ?? [];
@@ -133,10 +127,10 @@ export async function markCatalogListingsSeen(
 	}
 	const statements = [];
 	for (const [source, ids] of bySource) {
-		// The id set binds as one array parameter on both stores.
+		// The id set binds as one array parameter.
 		const seen = and(
 			eq(appCatalogStoreListings.source, source),
-			anyIds(db, appCatalogStoreListings.sourceAppId, ids),
+			sql`${appCatalogStoreListings.sourceAppId} = ANY(${pgTextArray(ids)}::text[])`,
 		);
 		statements.push(
 			db

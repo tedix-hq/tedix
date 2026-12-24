@@ -5,18 +5,19 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, count, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
 import {
-	appCatalogMcpTools as schemaAppCatalogMcpTools,
-	appCatalogToolTests as schemaAppCatalogToolTests,
 	type CatalogMcpTool,
 	type CatalogToolTest,
 	type ToolTestErrorClass,
 	type ToolTestInputSource,
 	type ToolTestType,
 } from "../../schema/catalog-mcp";
-import { anyIds } from "../../core-store/dialect";
-import { catalogTables } from "./catalog-tables";
+import { pgTextArray } from "../../core-store/dialect";
+import {
+	appCatalog,
+	appCatalogMcpTools,
+	appCatalogToolTests,
+} from "../../schema-pg/core";
 import type { DbClient as Database } from "../../client";
 
 // =============================================================================
@@ -72,41 +73,35 @@ export async function insertToolTest(
 	db: Database,
 	input: InsertToolTestInput,
 ): Promise<CatalogToolTest> {
-	const { appCatalogToolTests } = catalogTables(db);
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
 	// Truncate output to a safe JSON preview if needed.
 	const outputReceived = createToolTestOutputPreview(input.outputReceived);
 
-	await db.insert(appCatalogToolTests).values({
-		id,
-		catalogAppId: input.catalogAppId,
-		toolName: input.toolName,
-		testedAt: now,
-		testType: input.testType,
-		inputSource: input.inputSource,
-		success: input.success,
-		latencyMs: input.latencyMs ?? null,
-		errorMessage: input.errorMessage ?? null,
-		errorClass: input.errorClass ?? null,
-		inputUsed: input.inputUsed ?? null,
-		outputReceived: outputReceived ?? null,
-		outputValid: input.outputValid ?? null,
-		aiModel: input.aiModel ?? null,
-		aiPromptUsed: input.aiPromptUsed ?? null,
-		aiToolSelectionCorrect: input.aiToolSelectionCorrect ?? null,
-		aiOutputQualityScore: input.aiOutputQualityScore ?? null,
-		aiTokensUsed: input.aiTokensUsed ?? null,
-	});
-
-	const result = await db
-		.select()
-		.from(appCatalogToolTests)
-		.where(eq(appCatalogToolTests.id, id))
-		.limit(1);
-
-	const created = result[0];
+	const [created] = await db
+		.insert(appCatalogToolTests)
+		.values({
+			id,
+			catalogAppId: input.catalogAppId,
+			toolName: input.toolName,
+			testedAt: now,
+			testType: input.testType,
+			inputSource: input.inputSource,
+			success: input.success,
+			latencyMs: input.latencyMs ?? null,
+			errorMessage: input.errorMessage ?? null,
+			errorClass: input.errorClass ?? null,
+			inputUsed: input.inputUsed ?? null,
+			outputReceived: outputReceived ?? null,
+			outputValid: input.outputValid ?? null,
+			aiModel: input.aiModel ?? null,
+			aiPromptUsed: input.aiPromptUsed ?? null,
+			aiToolSelectionCorrect: input.aiToolSelectionCorrect ?? null,
+			aiOutputQualityScore: input.aiOutputQualityScore ?? null,
+			aiTokensUsed: input.aiTokensUsed ?? null,
+		})
+		.returning();
 	if (!created) throw new Error(`Failed to create catalog tool test: ${id}`);
 	return created;
 }
@@ -131,7 +126,6 @@ export async function getToolTests(
 	toolName: string,
 	options: GetToolTestsOptions = {},
 ): Promise<CatalogToolTest[]> {
-	const { appCatalogToolTests } = catalogTables(db);
 	const { limit = 100, offset = 0, testType, successOnly, days } = options;
 
 	const conditions = [
@@ -170,7 +164,6 @@ export async function updateToolTestMetrics(
 	catalogAppId: string,
 	toolName: string,
 ): Promise<void> {
-	const { appCatalogMcpTools, appCatalogToolTests } = catalogTables(db);
 	// Get tests from last 30 days for success rate
 	const thirtyDaysAgo = new Date(
 		Date.now() - 30 * 24 * 60 * 60 * 1000,
@@ -268,7 +261,6 @@ export async function getToolsNeedingTest(
 		"id" | "catalogAppId" | "toolName" | "description" | "inputSchema"
 	>[]
 > {
-	const { appCatalog, appCatalogMcpTools } = catalogTables(db);
 	const {
 		limit = 50,
 		maxAgeHours = 24,
@@ -295,10 +287,14 @@ export async function getToolsNeedingTest(
 		conditions.push(inArray(appCatalog.healthStatus, ["healthy", "degraded"]));
 	}
 	if (catalogAppIds && catalogAppIds.length > 0) {
-		conditions.push(anyIds(db, appCatalogMcpTools.catalogAppId, catalogAppIds));
+		conditions.push(
+			sql`${appCatalogMcpTools.catalogAppId} = ANY(${pgTextArray(catalogAppIds)}::text[])`,
+		);
 	}
 	if (toolNames && toolNames.length > 0) {
-		conditions.push(anyIds(db, appCatalogMcpTools.toolName, toolNames));
+		conditions.push(
+			sql`${appCatalogMcpTools.toolName} = ANY(${pgTextArray(toolNames)}::text[])`,
+		);
 	}
 
 	// Filter to tools needing test
@@ -361,8 +357,6 @@ export interface ToolTestStats {
  * Get overall tool test statistics
  */
 export async function getToolTestStats(db: Database): Promise<ToolTestStats> {
-	const { appCatalog, appCatalogMcpTools, appCatalogToolTests } =
-		catalogTables(db);
 	const [
 		totalToolsResult,
 		testedToolsResult,
@@ -482,7 +476,6 @@ export async function getToolTestsForApp(
 	catalogAppId: string,
 	options: GetToolTestsOptions & { toolName?: string } = {},
 ): Promise<{ tests: CatalogToolTest[]; total: number }> {
-	const { appCatalogToolTests } = catalogTables(db);
 	const {
 		limit = 100,
 		offset = 0,
@@ -536,7 +529,6 @@ export async function getLatestToolTests(
 	db: Database,
 	options: GetToolTestsOptions & { toolName?: string } = {},
 ): Promise<{ tests: CatalogToolTest[]; total: number }> {
-	const { appCatalogToolTests } = catalogTables(db);
 	const {
 		limit = 100,
 		offset = 0,

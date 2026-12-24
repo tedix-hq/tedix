@@ -8,11 +8,11 @@ import type {
 } from "@tedix/api-contract/schemas/tools";
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { anyIds, booleanValue, jsonRead } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
 import type { CatalogToolSource } from "../../schema/catalog";
 import type { CatalogMcpTool } from "../../schema/catalog-mcp";
 import { batchNonEmpty } from "../../utils/batch";
-import { catalogTables } from "./catalog-tables";
+import { appCatalog, appCatalogMcpTools } from "../../schema-pg/core";
 import {
 	catalogToolSourcePolicy as getSchemaPolicy,
 	fallbackCatalogSchemaSource as getFallbackSchemaSource,
@@ -74,15 +74,15 @@ export async function getCatalogMcpTools(
 	options: { includeRemoved?: boolean; toolNames?: string[] } = {},
 ): Promise<CatalogMcpTool[]> {
 	const { includeRemoved = false } = options;
-	const { appCatalogMcpTools } = catalogTables(db);
-
 	const conditions = [eq(appCatalogMcpTools.catalogAppId, catalogAppId)];
 
 	if (!includeRemoved) {
 		conditions.push(isNull(appCatalogMcpTools.removedAt));
 	}
 	if (options.toolNames) {
-		conditions.push(anyIds(db, appCatalogMcpTools.toolName, options.toolNames));
+		conditions.push(
+			sql`${appCatalogMcpTools.toolName} = ANY(${pgTextArray(options.toolNames)}::text[])`,
+		);
 	}
 
 	return db
@@ -115,7 +115,6 @@ export async function syncCatalogMcpTools(
 	let removed = 0;
 	const drifts: ToolDriftReportItem[] = [];
 	const writes: BatchItem<"sqlite">[] = [];
-	const { appCatalog, appCatalogMcpTools } = catalogTables(db);
 
 	// Get existing tools
 	const existingTools = await getCatalogMcpTools(db, catalogAppId, {
@@ -364,21 +363,18 @@ export async function syncCatalogMcpTools(
 		}
 	}
 
-	// A large official MCP surface can expose dozens or hundreds of tools. Each
-	// sequential D1 write consumes an invocation subrequest, so the old loop
-	// failed partway through DataForSEO's inventory. D1 batch is the supported
-	// transaction primitive and collapses the entire reconciliation to one
-	// database round trip.
+	// One batch keeps a large tool inventory to a single round trip.
 	if (writes.length > 0) {
 		await db.batch(batchNonEmpty(writes));
 	}
 
 	// Derive labels from the active snapshot, including rows retained by a
 	// partial sync. Missing readOnlyHint means potentially mutating in MCP.
+	const readOnlyHint = sql`CASE WHEN jsonb_typeof(${appCatalogMcpTools.annotations} #> '{"readOnlyHint"}'::text[]) = 'boolean' THEN (${appCatalogMcpTools.annotations} #>> '{"readOnlyHint"}'::text[])::boolean END`;
 	const [inventory] = await db
 		.select({
 			toolCount: count(),
-			writeCount: sql<number>`coalesce(sum(case when ${jsonRead(db, appCatalogMcpTools.annotations, ["readOnlyHint"], "boolean")} = ${booleanValue(db, true)} then 0 else 1 end), 0)`,
+			writeCount: sql<number>`coalesce(sum(case when ${readOnlyHint} = true then 0 else 1 end), 0)`,
 		})
 		.from(appCatalogMcpTools)
 		.where(

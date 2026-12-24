@@ -22,10 +22,8 @@ import {
 	type ToolAnnotations,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
-import type { DbClient } from "../../client";
-import { apps as schemaApps } from "../../schema/apps";
-import { appTools as schemaAppTools } from "../../schema/tools";
-import { coreTable } from "../../core-store/client";
+import type { DbQueryClient } from "../../query-client";
+import { apps, appTools } from "../../schema-pg/core";
 
 /**
  * Why a tool is unclassified. Determines who can fix it and how:
@@ -83,11 +81,9 @@ const MAX_LIMIT = 5000;
 
 /** List every tool whose write capability nobody has declared. */
 export async function reportUnclassifiedWriteCapability(
-	db: DbClient,
+	db: DbQueryClient,
 	options: ReportUnclassifiedWriteCapabilityOptions = {},
 ): Promise<UnclassifiedWriteCapabilityReport> {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	const limit = Math.min(
 		Math.max(options.limit ?? DEFAULT_LIMIT, 1),
 		MAX_LIMIT,

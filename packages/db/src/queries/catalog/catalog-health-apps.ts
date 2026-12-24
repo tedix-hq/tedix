@@ -2,20 +2,10 @@
  * App Catalog Queries — Health metrics update and MCP app listings.
  */
 
-import {
-	and,
-	eq,
-	exists,
-	gt,
-	inArray,
-	isNotNull,
-	isNull,
-	sql,
-} from "drizzle-orm";
-import { coreStore } from "../../core-store/dialect";
+import { and, eq, exists, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { pgTextArray } from "../../core-store/dialect";
 import type { CatalogApp } from "../../schema/catalog";
-import { chunkForBoundParams } from "../../utils/batch";
-import { catalogTables } from "./catalog-tables";
+import { appCatalog, apps } from "../../schema-pg/core";
 import { catalogNow } from "./clock";
 import { getCatalogAppById } from "./get-app";
 import type { McpScanResult } from "./health-metrics";
@@ -28,27 +18,19 @@ export async function listActiveProviderCatalogApps(
 	slugs: readonly string[],
 ): Promise<Array<{ id: string; slug: string }>> {
 	if (slugs.length === 0) return [];
-	const { appCatalog } = catalogTables(db);
-	const results: Array<{ id: string; slug: string }> = [];
-	// D1 caps bound parameters at 100 per statement; chunk the slug IN() list.
-	for (const chunk of chunkForBoundParams([...new Set(slugs)], 50)) {
-		const rows = await db
-			.select({ id: appCatalog.id, slug: appCatalog.slug })
-			.from(appCatalog)
-			.where(
-				and(
-					inArray(appCatalog.slug, chunk),
-					eq(appCatalog.status, "ENABLED"),
-					isNotNull(appCatalog.mcpEndpointNormalized),
-				),
-			);
-		results.push(
-			...rows.flatMap((row) =>
-				row.slug ? [{ id: row.id, slug: row.slug }] : [],
+	const rows = await db
+		.select({ id: appCatalog.id, slug: appCatalog.slug })
+		.from(appCatalog)
+		.where(
+			and(
+				sql`${appCatalog.slug} = ANY(${pgTextArray([...new Set(slugs)])}::text[])`,
+				eq(appCatalog.status, "ENABLED"),
+				isNotNull(appCatalog.mcpEndpointNormalized),
 			),
 		);
-	}
-	return results;
+	return rows.flatMap((row) =>
+		row.slug ? [{ id: row.id, slug: row.slug }] : [],
+	);
 }
 
 /**
@@ -59,7 +41,6 @@ export async function updateCatalogAppHealthMetrics(
 	catalogAppId: string,
 	result: McpScanResult,
 ): Promise<CatalogApp | null> {
-	const { appCatalog } = catalogTables(db);
 	// Calculate consecutive failures
 	const app = await getCatalogAppById(db, catalogAppId);
 	if (!app) return null;
@@ -134,7 +115,7 @@ export async function updateCatalogAppHealthMetrics(
 			supportsPrompts: result.supportsPrompts ?? app.supportsPrompts,
 			supportsSampling: result.supportsSampling ?? app.supportsSampling,
 			supportsRoots: result.supportsRoots ?? app.supportsRoots,
-			...(observedChange ? { updatedAt: catalogNow(db) } : {}),
+			...(observedChange ? { updatedAt: catalogNow() } : {}),
 		})
 		.where(eq(appCatalog.id, catalogAppId));
 
@@ -146,7 +127,6 @@ export function listInstalledMcpCatalogApps(
 	afterId: string,
 	limit: number,
 ) {
-	const { appCatalog, apps } = catalogTables(db);
 	const eligible = and(
 		eq(appCatalog.status, "ENABLED"),
 		eq(appCatalog.toolSource, "upstream_mcp"),
@@ -158,11 +138,7 @@ export function listInstalledMcpCatalogApps(
 		.where(
 			and(
 				gt(appCatalog.id, afterId),
-				// Keep D1 on the ordered ID seek. A secondary catalog index
-				// would read and sort the remaining cohort on every page.
-				coreStore(db) === "postgres"
-					? eligible
-					: sql`CASE WHEN ${eligible} THEN 1 END = 1`,
+				eligible,
 				exists(
 					db
 						.select({ id: apps.id })

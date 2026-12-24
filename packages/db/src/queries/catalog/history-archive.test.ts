@@ -3,11 +3,11 @@ import { lt } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { configureLogStore } from "../../log-stores";
-import { coreTable, postgresClientView } from "../../core-store/client";
+import { postgresClientView } from "../../core-store/client";
 import {
-	appCatalogHealthHistory as schemaHealthHistory,
-	appCatalogSyncLogs as schemaSyncLogs,
-} from "../../schema/catalog-sync";
+	appCatalogHealthHistory,
+	appCatalogSyncLogs,
+} from "../../schema-pg/core";
 import {
 	archivedCatalogHealthHistory,
 	archivedCatalogSyncLogs,
@@ -54,8 +54,8 @@ async function stores() {
 		core,
 		writer: writer.db,
 		old: old.db,
-		appCatalogSyncLogs: coreTable(core, schemaSyncLogs),
-		appCatalogHealthHistory: coreTable(core, schemaHealthHistory),
+		appCatalogSyncLogs,
+		appCatalogHealthHistory,
 	};
 }
 

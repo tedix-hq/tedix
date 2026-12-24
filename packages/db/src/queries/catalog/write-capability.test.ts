@@ -1,8 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { apps } from "../../schema/apps";
-import { appTools } from "../../schema/tools";
+import { apps, appTools } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { reportUnclassifiedWriteCapability } from "./write-capability";
 
@@ -16,7 +14,7 @@ async function setup() {
 }
 
 async function seedApp(db: DbClient, id: string, slug: string) {
-	await db.insert(coreTable(db, apps)).values({
+	await db.insert(apps).values({
 		id,
 		organizationId: "org-1",
 		name: slug,
@@ -33,7 +31,7 @@ async function seedTool(
 		toolId: string;
 	},
 ) {
-	await db.insert(coreTable(db, appTools)).values({
+	await db.insert(appTools).values({
 		title: values.toolId,
 		toolTypeId: "mcp",
 		enabled: true,

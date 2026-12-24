@@ -1,69 +1,37 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { appCatalog } from "../../schema/catalog";
-import { appCatalogMcpTools } from "../../schema/catalog-mcp";
-import { createD1Facade } from "../../test/d1-facade";
-import {
-	duplicateOutputColumns,
-	outputColumnNames,
-} from "../../test/output-columns";
-import { schemaDdl } from "../../test/schema-ddl";
+import { eq } from "drizzle-orm";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { appCatalog, appCatalogMcpTools } from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { calculateAndUpdateScores } from "./quality-scores";
 
 const NOW = "2026-10-20T12:00:00.000Z";
-const databases: DatabaseSync[] = [];
 
-afterEach(() => {
-	for (const sqlite of databases.splice(0)) sqlite.close();
-});
+it("scores scanned MCP apps from their active tools", async () => {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db.insert(appCatalog).values({
+		id: "app",
+		name: "App",
+		slug: "app",
+		connectorType: "MCP",
+		mcpToolCount: 1,
+		lastSyncedAt: NOW,
+	});
+	await db.insert(appCatalogMcpTools).values({
+		id: "tool",
+		catalogAppId: "app",
+		toolName: "get_record",
+		detectedAt: NOW,
+		lastSeenAt: NOW,
+	});
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(appCatalog, appCatalogMcpTools));
-	const queries: string[] = [];
-	const db = createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare: (query) => {
-				queries.push(query);
-			},
-		}),
-	);
-	const seedApp = (id: string) =>
-		db.insert(appCatalog).values({
-			id,
-			name: id,
-			slug: id,
-			connectorType: "MCP",
-			mcpToolCount: 1,
-			lastSyncedAt: NOW,
-		});
-	const seedTool = (id: string) =>
-		db.insert(appCatalogMcpTools).values({
-			id,
-			catalogAppId: "app",
-			toolName: "get_record",
-			detectedAt: NOW,
-			lastSeenAt: NOW,
-		});
-	return { db, queries, seedApp, seedTool };
-}
-
-describe("calculateAndUpdateScores", () => {
-	// D1-only: D1 batch results are object rows that collapse duplicate output names.
-	it("uses unique output column names in both reads for D1 batch safety", async () => {
-		const { db, seedApp, seedTool, queries } = setup();
-		await seedApp("app");
-		await seedTool("tool");
-		queries.length = 0;
-		await calculateAndUpdateScores(db);
-		const selects = queries.filter((query) => query.startsWith("select "));
-		expect(selects).toHaveLength(2);
-		for (const query of selects) {
-			expect(outputColumnNames(query).length).toBeGreaterThan(0);
-			expect(duplicateOutputColumns(query)).toEqual([]);
-		}
+	expect(await calculateAndUpdateScores(db)).toBe(1);
+	const [row] = await db
+		.select({ scores: appCatalog.scores })
+		.from(appCatalog)
+		.where(eq(appCatalog.id, "app"));
+	expect(row?.scores).toMatchObject({
+		missingOutputSchemaTools: ["get_record"],
+		lastCalculatedAt: expect.any(String),
 	});
 });

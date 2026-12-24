@@ -1,15 +1,14 @@
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient as Database } from "../../client";
-import { jsonWrite } from "../../core-store/dialect";
 import type { CatalogToolSource } from "../../schema/catalog";
+import { appCatalog, apps, appTools } from "../../schema-pg/core";
 import { toolDefinitionIsLive } from "../tool-review-visibility";
 import {
 	syncCatalogMcpPrompts as syncPrompts,
 	syncCatalogMcpResources as syncResources,
 	syncCatalogMcpResourceTemplates as syncResourceTemplates,
 } from "./catalog-resource-prompt-sync";
-import { catalogTables } from "./catalog-tables";
 import { catalogNow } from "./clock";
 import { getCatalogAppById } from "./get-app";
 import {
@@ -64,8 +63,6 @@ export async function projectCatalogToolsFromBaseApp(
 	if (!catalogApp) {
 		throw new Error(`Catalog app not found: ${catalogAppId}`);
 	}
-	const { appCatalog, apps, appTools } = catalogTables(db);
-
 	const baseApps = await db
 		.select()
 		.from(apps)
@@ -129,19 +126,14 @@ export async function projectCatalogToolsFromBaseApp(
 		.update(appCatalog)
 		.set({
 			mcpToolCount: sourceTools.length,
-			mcpMetadata: jsonWrite(
-				db,
-				jsonWrite(db, appCatalog.mcpMetadata, ["lastScannedAt"], now),
-				["serverName"],
-				baseApp.name,
-			),
+			mcpMetadata: sql`jsonb_set(jsonb_set(coalesce(${appCatalog.mcpMetadata}, '{}'::jsonb), '{lastScannedAt}', ${JSON.stringify(now)}::text::jsonb, true), '{serverName}', ${JSON.stringify(baseApp.name)}::text::jsonb, true)`,
 			healthData: {
 				...catalogApp.healthData,
 				lastCheckedAt: now,
 				errorMessage: null,
 			},
 			lastSyncedAt: now,
-			updatedAt: catalogNow(db),
+			updatedAt: catalogNow(),
 		})
 		.where(eq(appCatalog.id, catalogAppId));
 

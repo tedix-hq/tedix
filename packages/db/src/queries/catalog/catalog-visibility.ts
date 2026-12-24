@@ -1,8 +1,6 @@
 import { and, type SQL, sql } from "drizzle-orm";
 import type { DbClient as Database } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
+import { appCatalog } from "../../schema-pg/core";
 import {
 	catalogAlias,
 	catalogInventorySql,
@@ -11,7 +9,7 @@ import {
 } from "./vendor-variant-sql";
 
 type CatalogVisibilityColumns = Pick<
-	typeof schemaAppCatalog,
+	typeof appCatalog,
 	"developerType" | "isDiscoverable" | "status" | "reviewStatus"
 >;
 
@@ -22,25 +20,18 @@ export interface CatalogVisibilityOptions {
 	includeUnreleased?: boolean;
 }
 
-/** Literal booleans keep SQLite's partial-index proofs working under INDEXED BY. */
-function boolLiteral(db: Database, value: boolean): SQL {
-	if (coreStore(db) === "postgres") return value ? sql`true` : sql`false`;
-	return value ? sql`1` : sql`0`;
-}
-
 /** The public catalog visibility filter used by list browsing. */
 export function catalogVisibilityConditions(
-	db: Database,
 	table: CatalogVisibilityColumns,
 	options: CatalogVisibilityOptions = {},
 ): SQL[] {
 	const conditions: SQL[] = [];
 	if (!options.includeAll) {
-		// Fixed literals let SQLite match the public browse partial indexes.
+		// Fixed literals let Postgres match the public browse partial indexes.
 		conditions.push(
 			sql`${table.developerType} IN ('TRUSTED_PARTNER', 'OAI', 'THIRD_PARTY')`,
 		);
-		conditions.push(sql`${table.isDiscoverable} = ${boolLiteral(db, true)}`);
+		conditions.push(sql`${table.isDiscoverable} = true`);
 		conditions.push(sql`${table.status} = 'ENABLED'`);
 	}
 	if (!options.includeUnreleased) {
@@ -62,18 +53,13 @@ function shadowedCatalogIdsQuery(
 	db: Database,
 	options: CatalogVisibilityOptions = {},
 ) {
-	const postgres = coreStore(db) === "postgres";
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const sibling = catalogAlias(db, appCatalog, "vendor_sibling");
-	const key = catalogVendorKeySql(db, sibling);
+	const sibling = catalogAlias(appCatalog, "vendor_sibling");
+	const key = catalogVendorKeySql(sibling);
 	const inventory = catalogInventorySql(sibling);
 	const runnable = sql`(CASE WHEN ${catalogRunnableSql(sibling)} THEN 1 ELSE 0 END)`;
 	const stocked = sql`(CASE WHEN ${inventory} > 0 THEN 1 ELSE 0 END)`;
-	// SQLite GLOB is NULL on a NULL slug and sorts before 0; Postgres ~ is
-	// boolean, so NULLS FIRST keeps the same rank order.
-	const slugPattern = postgres
-		? sql`(${sibling.slug} ~ '-[0-9]')`
-		: sql`(${sibling.slug} GLOB '*-[0-9]*')`;
+	// A NULL slug sorts first, ahead of plain slugs.
+	const slugPattern = sql`(${sibling.slug} ~ '-[0-9]')`;
 	const grouped = db
 		.select({
 			id: sql<string>`${sibling.id}`.as("grouped_id"),
@@ -86,7 +72,7 @@ function shadowedCatalogIdsQuery(
 			groupStocked: sql<number>`max(${stocked}) OVER (PARTITION BY ${key})`.as(
 				"group_stocked",
 			),
-			rank: sql<number>`row_number() OVER (PARTITION BY ${key} ORDER BY ${stocked} DESC, ${slugPattern} ASC${postgres ? sql` NULLS FIRST` : sql``}, ${inventory} DESC, ${sibling.id} ASC)`.as(
+			rank: sql<number>`row_number() OVER (PARTITION BY ${key} ORDER BY ${stocked} DESC, ${slugPattern} ASC NULLS FIRST, ${inventory} DESC, ${sibling.id} ASC)`.as(
 				"group_rank",
 			),
 		})
@@ -94,7 +80,7 @@ function shadowedCatalogIdsQuery(
 		.where(
 			and(
 				sql`${key} IS NOT NULL`,
-				...catalogVisibilityConditions(db, sibling, options),
+				...catalogVisibilityConditions(sibling, options),
 			),
 		)
 		.as("vendor_grouped");
@@ -116,9 +102,8 @@ export function buildHideShadowedVariantsCondition(
 	db: Database,
 	options: CatalogVisibilityOptions = {},
 ): SQL {
-	const appCatalog = coreTable(db, schemaAppCatalog);
 	if (!options.includeAll && !options.includeUnreleased) {
-		return sql`${appCatalog.exploreShadowed} = ${boolLiteral(db, false)}`;
+		return sql`${appCatalog.exploreShadowed} = false`;
 	}
 	return sql`${appCatalog.id} NOT IN ${shadowedCatalogIdsQuery(db, options)}`;
 }
