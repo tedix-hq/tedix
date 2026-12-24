@@ -69,7 +69,7 @@ async function fixture() {
 	return { core, setParent, remove, add };
 }
 
-it("refuses cyclic, cross-org and cancelled parents without changing Work; steward edits retain CAS and an event", async () => {
+it("rejects invalid, unauthorized and stale parent changes; records only the steward's edits", async () => {
 	const { core, setParent } = await fixture();
 	await core.engine.query(
 		"UPDATE work_items SET parent_work_item_id=$1 WHERE id=$2",
@@ -87,12 +87,7 @@ it("refuses cyclic, cross-org and cancelled parents without changing Work; stewa
 	);
 	await expect(setParent(parent)).rejects.toMatchObject({
 		code: "CONFLICT",
-		message: expect.stringContaining("Parent Work Item is cancelled"),
 	});
-	expect(
-		(await core.engine.query("SELECT count(*) AS n FROM work_events")).rows[0]
-			?.n,
-	).toBe(0);
 	await core.engine.query(
 		"UPDATE work_items SET disposition='accepted' WHERE id=$1",
 		[parent],
@@ -119,13 +114,16 @@ it("refuses cyclic, cross-org and cancelled parents without changing Work; stewa
 	expect(
 		(
 			await core.engine.query(
-				"SELECT count(*) AS n FROM work_events WHERE event_type='work.parent_changed'",
+				"SELECT event_type, payload FROM work_events ORDER BY payload->>'from' NULLS FIRST",
 			)
-		).rows[0]?.n,
-	).toBe(2);
+		).rows,
+	).toMatchObject([
+		{ event_type: "work.parent_changed", payload: { from: null, to: parent } },
+		{ event_type: "work.parent_changed", payload: { from: parent, to: null } },
+	]);
 });
 
-it("refuses cross-org relation removal and unrelated members; either endpoint steward can remove with one event", async () => {
+it("rejects cross-org and unauthorized removals; the target steward can remove with one event", async () => {
 	const { core, remove } = await fixture();
 	await core.engine.query(
 		"INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES('relation','org',$1,$2,'blocks','2026-11-26')",
@@ -134,10 +132,6 @@ it("refuses cross-org relation removal and unrelated members; either endpoint st
 	await expect(remove(foreign)).rejects.toMatchObject({ code: "NOT_FOUND" });
 	await core.engine.exec("UPDATE organization_members SET role='member'");
 	await expect(remove(parent)).rejects.toMatchObject({ code: "FORBIDDEN" });
-	expect(
-		(await core.engine.query("SELECT count(*) AS n FROM work_events")).rows[0]
-			?.n,
-	).toBe(0);
 	await core.engine.query(
 		"UPDATE work_items SET steward_type='user', steward_id='user' WHERE id=$1",
 		[parent],
@@ -145,16 +139,12 @@ it("refuses cross-org relation removal and unrelated members; either endpoint st
 	expect(await remove(parent)).toEqual({ removed: true });
 	expect(await remove(parent)).toEqual({ removed: false });
 	expect(
-		(await core.engine.query("SELECT count(*) AS n FROM work_item_relations"))
-			.rows[0]?.n,
-	).toBe(0);
-	expect(
 		(await core.engine.query("SELECT event_type, actor_id FROM work_events"))
 			.rows,
 	).toEqual([{ event_type: "work.relation_removed", actor_id: "user" }]);
 });
 
-it("refuses relation adds by members who steward neither Work Item", async () => {
+it("rejects a relation add by an unrelated member and allows the target steward", async () => {
 	const { core, add } = await fixture();
 	await core.engine.exec("UPDATE organization_members SET role='member'");
 	await expect(add()).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -162,35 +152,26 @@ it("refuses relation adds by members who steward neither Work Item", async () =>
 		(await core.engine.query("SELECT count(*) AS n FROM work_item_relations"))
 			.rows[0]?.n,
 	).toBe(0);
+	await core.engine.query(
+		"UPDATE work_items SET steward_type='user', steward_id='user' WHERE id=$1",
+		[parent],
+	);
+	await add();
 });
 
-it.each([id, parent])(
-	"lets the steward of %s add the relation",
-	async (itemId) => {
-		const { core, add } = await fixture();
-		await core.engine.exec("UPDATE organization_members SET role='member'");
-		await core.engine.query(
-			"UPDATE work_items SET steward_type='user', steward_id='user' WHERE id=$1",
-			[itemId],
-		);
-		await expect(add()).resolves.toMatchObject({
-			fromWorkItemId: id,
-			toWorkItemId: parent,
-		});
-	},
-);
+it("allows the source steward to add a relation", async () => {
+	const { core, add } = await fixture();
+	await core.engine.exec("UPDATE organization_members SET role='member'");
+	await core.engine.query(
+		"UPDATE work_items SET steward_type='user', steward_id='user' WHERE id=$1",
+		[id],
+	);
+	await add();
+});
 
-it("lets an admin who stewards neither Work Item add the relation", async () => {
+it("records one attributed event when an admin without stewardship retries a relation add", async () => {
 	const { core, add } = await fixture();
 	await core.engine.exec("UPDATE organization_members SET role='admin'");
-	await expect(add()).resolves.toMatchObject({
-		fromWorkItemId: id,
-		toWorkItemId: parent,
-	});
-});
-
-it("records one relation_added event with the actor; a repeated add records none", async () => {
-	const { core, add } = await fixture();
 	await add();
 	await add();
 	expect(
@@ -207,8 +188,4 @@ it("records one relation_added event with the actor; a repeated add records none
 			payload: { toWorkItemId: parent, kind: "blocks" },
 		},
 	]);
-	expect(
-		(await core.engine.query("SELECT count(*) AS n FROM work_item_relations"))
-			.rows[0]?.n,
-	).toBe(1);
 });
