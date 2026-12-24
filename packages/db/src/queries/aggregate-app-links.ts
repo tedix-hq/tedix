@@ -10,7 +10,7 @@
 
 import { coreTable } from "../core-store/client";
 import { or, type SQL, sql } from "drizzle-orm";
-import { anyIds, jsonRead, jsonType } from "../core-store/dialect";
+import { anyIds } from "../core-store/dialect";
 import type { DbClient } from "../client";
 import { apps as schemaApps } from "../schema/apps";
 
@@ -54,17 +54,14 @@ export function aggregateAppLink(app: { id: string; slug: string }): {
 }
 
 /**
- * SQL predicate over a `json_each` row (`value`) equivalent to
+ * SQL predicate over a gateway JSONB array element (`value`) equivalent to
  * {@link aggregateAppEntryMatches} for a target that has an id.
  */
-export function aggregateAppEntryMatchesSql(
-	db: DbClient,
-	target: {
-		appId: string;
-		slug: string;
-	},
-): SQL {
-	return sql`(case when ${jsonType(db, sql`value`, ["appId"])} = 'string' then ${jsonRead(db, sql`value`, ["appId"])} = ${target.appId} else ${jsonRead(db, sql`value`, ["slug"])} = ${target.slug} end)`;
+export function aggregateAppEntryMatchesSql(target: {
+	appId: string;
+	slug: string;
+}): SQL {
+	return sql`(case when jsonb_typeof(value -> 'appId') = 'string' then value ->> 'appId' = ${target.appId} else value ->> 'slug' = ${target.slug} end)`;
 }
 
 /**

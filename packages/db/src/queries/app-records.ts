@@ -1,18 +1,14 @@
 /** Core app record and hydrated-surface queries. */
 
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import {
-	anyIds,
-	coreStore,
-	jsonType,
-	pgTextArray,
-} from "../core-store/dialect";
+import { anyIds, coreStore } from "../core-store/dialect";
 import { coreTable } from "../core-store/client";
 import { getInstallationTrustPolicy } from "./installation-trust";
 import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { AppMetadata, NewApp } from "../schema/apps";
 import { apps as schemaApps } from "../schema/apps";
+import { apps as postgresApps } from "../schema-pg/core";
 import { providerInstallations as schemaProviderInstallations } from "../schema/provider-installations";
 import { appTools as schemaAppTools } from "../schema/tools";
 import { aggregateAppEntryMatchesSql } from "./aggregate-app-links";
@@ -407,7 +403,7 @@ export async function updateApp(
  * Links from other organizations are left alone.
  */
 export async function deleteApp(db: DbClient, id: string): Promise<boolean> {
-	const apps = coreTable(db, schemaApps);
+	const apps = postgresApps;
 	const [target] = await db
 		.select({
 			id: apps.id,
@@ -422,41 +418,36 @@ export async function deleteApp(db: DbClient, id: string): Promise<boolean> {
 		await remove;
 		return true;
 	}
-	const matches = aggregateAppEntryMatchesSql(db, {
+	const matches = aggregateAppEntryMatchesSql({
 		appId: target.id,
 		slug: target.slug,
 	});
 	const now = new Date().toISOString();
-	const scrub = (path: string) => {
-		const keys = path.slice(2).split(".");
-		const array = aggregateArrayRead(db, apps.metadata, keys);
-		const filtered = aggregateArrayCollect(db, array, sql`not ${matches}`);
+	const scrub = (key: "aggregateApps" | "inactiveAggregateApps") => {
+		const array = aggregateArrayRead(key);
+		const filtered = aggregateArrayCollect(array, sql`not ${matches}`);
 		return db
 			.update(apps)
 			.set({
-				metadata:
-					coreStore(db) === "postgres"
-						? sql`jsonb_set(${apps.metadata}, ${pgTextArray(keys)}::text[], ${filtered}, true)`
-						: sql`json_set(${apps.metadata}, ${path}, json(${filtered}))`,
+				metadata: sql`jsonb_set(${apps.metadata}, ARRAY['mcpConfig', ${key}::text], ${filtered})`,
 				updatedAt: now,
 			})
 			.where(
 				and(
 					eq(apps.organizationId, target.organizationId),
 					sql`${apps.id} != ${target.id}`,
-					sql`${jsonType(db, apps.metadata, keys)} = 'array'`,
 					exists(
 						db
 							.select({ one: sql`1` })
-							.from(aggregateArrayRows(db, array))
+							.from(aggregateArrayRows(array))
 							.where(matches),
 					),
 				),
 			);
 	};
 	await db.batch([
-		scrub("$.mcpConfig.aggregateApps"),
-		scrub("$.mcpConfig.inactiveAggregateApps"),
+		scrub("aggregateApps"),
+		scrub("inactiveAggregateApps"),
 		remove,
 	]);
 	return true;

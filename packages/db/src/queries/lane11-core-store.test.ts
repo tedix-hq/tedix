@@ -891,7 +891,7 @@ for (const store of stores) {
 			);
 		});
 
-		it("preserves gateway restrictions and tenant boundaries through toggles and deletion", async () => {
+		postgresIt("preserves gateway scope and restrictions", async () => {
 			const table = coreTable(db, apps);
 			const initial = {
 				custom: { keep: true },
@@ -952,7 +952,7 @@ for (const store of stores) {
 			);
 		});
 
-		it("keeps both CMS gateway links and their routing fields when written concurrently", async () => {
+		postgresIt("retains concurrent CMS gateway links", async () => {
 			const table = coreTable(db, apps);
 			const gatewayId = "cms-gateway";
 			const marketing = {
