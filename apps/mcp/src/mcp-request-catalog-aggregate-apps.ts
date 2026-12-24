@@ -19,7 +19,7 @@ import {
 	filterAggregateAppsForCodeNamespaces,
 	selectDiscoveryMounts,
 } from "./codemode-targeting";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import type { McpRequestEnvelope } from "./mcp-request-trace";
 import type { CachedAppData } from "./mcp/app-context-cache";
 import { isNativeCatalogTool } from "./mcp/native-catalog-tools";

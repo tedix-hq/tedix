@@ -2,7 +2,7 @@ import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
 import { collectAdvertisedScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import { jwtTenantMatchesApp } from "./lib/tenant-match";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import { enforceMcpAccessScopes } from "./mcp-access-scopes";

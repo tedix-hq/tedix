@@ -19,7 +19,7 @@ import {
 } from "./aggregate-surface-cache";
 import { compactCodeModeTools } from "./codemode-fast-paths";
 import { modernDiscoverInstructions } from "./mcp-discover-instructions";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import {
 	decorateModernFastPathResult,
 	jsonRpcEnvelopeResponse,

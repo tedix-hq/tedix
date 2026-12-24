@@ -2,7 +2,7 @@ import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { readBoundedJson } from "@tedix/mcp-shared/transport-body";
 import { gatewayAuthError } from "./gateway-auth-error";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import { createMcpLogger } from "./log";
 import {
 	extractPolicyRequiredScopes,

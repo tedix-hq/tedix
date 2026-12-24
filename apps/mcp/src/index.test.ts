@@ -16,6 +16,7 @@ import { McpSubscriptionDurableObject } from "./subscription-durable-object";
 import { resolveAihM2mClientScopeContext } from "./aih-m2m-scope-context";
 import { validateAuth } from "./auth-helpers";
 import { resolveHumanMcpSelection } from "./human-mcp-grant";
+import { humanMcpGrantFailureResponse } from "./human-mcp-grant-cache";
 import * as aggregateSurface from "./aggregate-surface";
 // Load the registration graph during collection so the request timing covers
 // serving the resource rather than compiling the server's lazy imports.
@@ -561,7 +562,7 @@ it.each([
 			grantConfig,
 		);
 		if (result.ok) throw new Error("Unavailable grant check allowed access");
-		const response = grant.humanMcpGrantFailureResponse(
+		const response = humanMcpGrantFailureResponse(
 			result,
 			new URL(grantAudience).hostname,
 		);

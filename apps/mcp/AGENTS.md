@@ -257,7 +257,7 @@ organization's policy fence presence from the primary. The candidate and
 fallback checks reuse that result for the same organization, avoiding a
 separate API invocation. A missing result still requires the standalone check.
 
-The human grant check (`src/human-mcp-grant.ts`) keeps up to 200 verified
+The human grant cache (`src/human-mcp-grant-cache.ts`) keeps up to 200 verified
 selections per API binding. A call to a known read-only tool can use the
 selection immediately while the gateway refreshes it with `waitUntil` after
 five seconds. Refresh failures keep the last verified selection for up to five

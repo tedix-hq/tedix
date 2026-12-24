@@ -5,7 +5,7 @@ import {
 	externalAgentValidationFailureResponse,
 	recordExternalAgentValidation,
 } from "./external-agent-validation";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import { gatewayReadBinding } from "./lib/gateway-read-cache";
 import { hedgeSlowCheck } from "./lib/hedge-slow-check";
 import { withStepBudget } from "./lib/step-budget";

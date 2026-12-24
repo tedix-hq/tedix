@@ -2,7 +2,7 @@ import { resolveDefaultCallableTedis } from "./aggregate-default-tedis";
 import { withSelfTediSkills } from "./aggregate-self-tedi";
 import { extractDirectlyCalledCodeModeNamespaces } from "./codemode-request-extractors";
 import { filterAggregateTedisForCodeNamespaces } from "./codemode-targeting";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import { hydrateRequestAggregateApps } from "./mcp-request-catalog-aggregate-apps";
 import type { prepareMcpRequestCatalog } from "./mcp-request-catalog-prepare";
 import { hydrateAggregateRuntimeKinds } from "./mcp-request-tedis";

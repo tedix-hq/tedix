@@ -5,7 +5,7 @@ import {
 	resolveConnectOrganization,
 } from "./connect-organization";
 import { resolveRequestHostname } from "./hostname";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import { enforceMcpAccess } from "./mcp-access";
 import { extractMcpToolCallName } from "./mcp-request-inspection";
 import type { McpRequestEnvelope } from "./mcp-request-trace";

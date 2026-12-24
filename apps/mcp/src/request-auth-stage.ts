@@ -4,7 +4,7 @@ import {
 } from "@tedix/worker-kit/request-auth";
 import { rejectExpiredJwt } from "./auth-descope";
 import { extractAppFromHostname, type HostnameInfo } from "./hostname";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import type { requestPhaseTimings } from "./mcp/phase-timings";
 import {
 	recordMcpAccessDenial,

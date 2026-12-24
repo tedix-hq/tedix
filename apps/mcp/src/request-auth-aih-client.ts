@@ -7,7 +7,7 @@ import {
 import type { AihM2mClientScopeContext } from "./aih-m2m-client-registration";
 import type { OAuthUserContext } from "./auth-descope";
 import { externalAgentValidationFailureResponse } from "./external-agent-validation";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import { createMcpLogger } from "./log";
 import {
 	decideM2mAudiencePolicy,

@@ -5,7 +5,7 @@ import {
 	extractRequestedCodeModeNamespaces,
 } from "./codemode-request-extractors";
 import { directToolCallNamespaces } from "./codemode-targeting";
-import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import type { McpRequestEnvelope } from "./mcp-request-trace";
 import type { CallerIdentity } from "./mcp/caller-identity";
 import {

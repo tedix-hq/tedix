@@ -1,9 +1,9 @@
 import type { OAuthUserContext } from "./auth-descope";
+import { resolveHumanMcpSelection } from "./human-mcp-grant";
 import {
 	humanMcpGrantFailureResponse,
-	resolveHumanMcpSelection,
 	type MultiOrgMcpSelection,
-} from "./human-mcp-grant";
+} from "./human-mcp-grant-cache";
 import {
 	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
 	PRE_TOOL_REFUSAL_RESERVE_MS,
