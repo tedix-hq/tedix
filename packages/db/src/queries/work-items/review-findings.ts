@@ -28,9 +28,11 @@ const findingKey = (text: string) =>
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
 		.trim();
 
-const PRE_EXISTING_TAG = /^\s*\[?\s*pre-?existing\s*\]?\s*[:\-–]?\s*/i;
+const PRE_EXISTING_TAG =
+	/^\s*(?:\[\s*)?pre-?existing\s*(?:\]\s*)?(?:[:\-–]\s*)?/i;
 
-const FINDING_REF = /^\s*\[?\s*(F\d{1,3})\s*\]?(?=[\s:\-–]|$)\s*[:\-–]?\s*/i;
+const FINDING_REF =
+	/^\s*(?:\[\s*)?(F\d{1,3})(?:\s*\](?=[\s:\-–]|$)|(?=[\s:\-–]|$))\s*(?:[:\-–]\s*)?/i;
 
 export function postedReviewFindings(
 	item: Pick<WorkItem, "metadata">,
@@ -76,14 +78,15 @@ export function classifyReviewFindings(
 		let pre = false;
 		let ref: string | undefined;
 		for (let i = 0; i < 2; i++) {
-			if (PRE_EXISTING_TAG.test(text)) {
+			const tag = PRE_EXISTING_TAG.exec(text);
+			if (tag) {
 				pre = true;
-				text = text.replace(PRE_EXISTING_TAG, "");
+				text = text.slice(tag[0].length);
 			}
 			const match = FINDING_REF.exec(text);
 			if (match) {
 				ref = match[1]!.toUpperCase();
-				text = text.replace(FINDING_REF, "");
+				text = text.slice(match[0].length);
 			}
 		}
 		text = text.trim();

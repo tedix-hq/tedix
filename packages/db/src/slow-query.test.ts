@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { withD1Ledger } from "./d1-ledger";
+import { d1SqlShape } from "./d1-sql-shape";
 import { observeD1 } from "./slow-query";
 import { withTransientD1ReadRetry } from "./utils/d1-retry";
 import { logQueryFailure } from "./utils/query-failure";
@@ -84,6 +85,29 @@ describe("slow D1 observation", () => {
 			}),
 		);
 		expect(JSON.stringify(log.mock.calls)).not.toContain("private-id");
+	});
+
+	it("logs valid Postgres type mismatches and omits long malformed ones", () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const message =
+			'column "value" is of type public.amount[] but expression is of type double precision';
+		for (const text of [message, `${message}${" ".repeat(100_000)}!`]) {
+			logQueryFailure(
+				Object.assign(new Error(text), { code: "42804" }),
+				"postgres.query",
+			);
+		}
+		expect(log).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining({ dbMessage: message, column: "value" }),
+		);
+		expect(log).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({
+				dbMessage: "Postgres error message omitted",
+				sqlState: "42804",
+			}),
+		);
 	});
 
 	it("names a postgres.js connection error by class and driver code without its message", () => {
@@ -176,6 +200,23 @@ describe("slow D1 observation", () => {
 		expect(errorLog).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ dbMessage: "Database error message omitted" }),
 		);
+	});
+});
+
+describe("D1 SQL shape", () => {
+	it("preserves quoted identifiers and redacts complete literals and comments", () => {
+		const sql =
+			"SELECT [id 1], `a``2`, \"b\"\"3\", X'01', 'a''4', 0xFF, 1.25e-2, col9 -- note\r\n/* note */";
+		expect(d1SqlShape(sql)).toBe(
+			'SELECT [id 1], `a``2`, "b""3", ?, ?, ?, ?, col9 ?\r\n?',
+		);
+	});
+
+	it("leaves long unclosed tokens unchanged while redacting subsequent values", () => {
+		const word = "a".repeat(100_000);
+		for (const opener of ["[", "/*", '"', "`", "'"]) {
+			expect(d1SqlShape(`${opener}${word} 42`)).toBe(`${opener}${word} ?`);
+		}
 	});
 });
 

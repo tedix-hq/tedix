@@ -34,7 +34,21 @@ export function hasLoggedQueryFailure(error: unknown): boolean {
 // SQLSTATE alone cannot make arbitrary server text safe: e.g. 22P02 echoes
 // the invalid value, and a trigger can put row contents in its primary message.
 const PG_SCHEMA_ERROR =
-	/^(?:(?:column|relation|table|type|schema|constraint) "[a-z_][\w$.]*"(?: of relation "[a-z_][\w$.]*")? does not exist|column (?:[a-z_][\w$]*\.)?[a-z_][\w$]* does not exist|column reference "[a-z_][\w$.]*" is ambiguous|column "[a-z_][\w$.]*" is of type [a-z_][\w. [\]]* but expression is of type [a-z_][\w. [\]]*|(?:duplicate key value violates unique constraint|violates not-null constraint) "[a-z_][\w$.]*"|null value in column "[a-z_][\w$.]*" of relation "[a-z_][\w$.]*" violates not-null constraint)$/i;
+	/^(?:(?:column|relation|table|type|schema|constraint) "[a-z_][\w$.]*"(?: of relation "[a-z_][\w$.]*")? does not exist|column (?:[a-z_][\w$]*\.)?[a-z_][\w$]* does not exist|column reference "[a-z_][\w$.]*" is ambiguous|(?:duplicate key value violates unique constraint|violates not-null constraint) "[a-z_][\w$.]*"|null value in column "[a-z_][\w$.]*" of relation "[a-z_][\w$.]*" violates not-null constraint)$/i;
+const PG_TYPE_MISMATCH_PREFIX = /^column "[a-z_][\w$.]*" is of type /i;
+
+function isPgTypeMismatch(message: string): boolean {
+	const prefix = PG_TYPE_MISMATCH_PREFIX.exec(message);
+	if (!prefix) return false;
+	const types = message.slice(prefix[0].length);
+	// The separator contains characters also allowed in type names. Validate
+	// the whole tail once rather than retrying the suffix at every separator.
+	return (
+		/^[a-z_][\w. [\]]*$/i.test(types) &&
+		/ but expression is of type [a-z_]/i.test(types)
+	);
+}
+
 const PG_PARAMETER_ERROR =
 	/^(?:could not determine data type of parameter|inconsistent types deduced for parameter) \$(\d+)$/;
 const PG_INVALID_INPUT = /^invalid input syntax for type ([a-z_][\w. ]*): /i;
@@ -128,6 +142,7 @@ function diagnostics(error: unknown, timedOut: boolean) {
 			const safeMessage =
 				PG_PARAMETER_ERROR.test(message) ||
 				PG_SCHEMA_ERROR.test(message) ||
+				isPgTypeMismatch(message) ||
 				(code === "58000" && HYPERDRIVE_ERROR.test(message));
 			const invalidInput =
 				code === "22P02" && PG_INVALID_INPUT.exec(message)?.[0];
