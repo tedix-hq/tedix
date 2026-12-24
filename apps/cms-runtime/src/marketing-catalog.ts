@@ -1,8 +1,6 @@
 import type { cmsDb } from "./core-store";
-import {
-	cachedCatalogResponse,
-	catalogApiResponse,
-} from "./marketing-catalog-readers";
+import { catalogApiResponse } from "./marketing-catalog-api";
+import { cachedCatalogResponse } from "./marketing-catalog-cache";
 import type { MarketingEnv } from "./marketing-env";
 
 export async function marketingCatalogResponse(
