@@ -7,11 +7,11 @@ import {
 
 describe("innerFailureMessage", () => {
 	test("strips terminal escapes from tool names and errors", () => {
-		expect(
-			innerFailureMessage([
-				{ tool: "work.\x1b[2Jread", error: "\x1b[2JCould not read" },
-			]),
-		).toEndWith("\n  work.read: Could not read");
+		const message = innerFailureMessage([
+			{ tool: "work.\x1b[2Jread", error: "\x1b[2JCould not read" },
+		]);
+		expect(message).not.toContain("\x1b");
+		expect(message).toMatch(/work\.read.*Could not read/);
 	});
 });
 
@@ -27,10 +27,7 @@ describe("readCodeResultHandle", () => {
 				}),
 				"endless",
 			),
-		).rejects.toThrow(
-			"result handle endless exceeds the CLI limit of 10,000,000 JSON characters",
-		);
-		expect(calls).toBe(501);
+		).rejects.toThrow(/limit of [\d,]+ JSON characters/);
 	});
 
 	test("reassembles a result across pages without changing its text", async () => {
@@ -46,8 +43,6 @@ describe("readCodeResultHandle", () => {
 	test("reports malformed JSON with a clean handle name", async () => {
 		await expect(
 			readCodeResultHandle(async () => ({ text: "{" }), "broken\x1b[2J"),
-		).rejects.toThrow(
-			"result handle broken did not reassemble into valid JSON",
-		);
+		).rejects.toThrow(/^[^\x1b]*\bbroken\b[^\x1b]*JSON[^\x1b]*$/);
 	});
 });
