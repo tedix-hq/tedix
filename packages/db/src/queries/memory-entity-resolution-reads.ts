@@ -1,17 +1,17 @@
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
-import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
-import { and, desc, eq, gte, lt, or, sql } from "drizzle-orm";
-import type { DbClient } from "../client";
 import {
-	type MemoryEntity,
-	type MemoryEntityMention,
-	type MemoryEntityResolutionDecision,
-	memoryEntities as memoryEntitiesTable,
-	memoryEntityMentions as memoryEntityMentionsTable,
-	memoryEntityResolutionDecisions as memoryEntityResolutionDecisionsTable,
+	memoryEntities,
+	memoryEntityMentions,
+	memoryEntityResolutionDecisions,
+	memoryFacts,
+} from "../schema-pg/core";
+import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+import { inArray, and, desc, eq, gte, lt, or, sql } from "drizzle-orm";
+import type { DbClient } from "../client";
+import type {
+	MemoryEntity,
+	MemoryEntityMention,
+	MemoryEntityResolutionDecision,
 } from "../schema/memory-entities";
-import { memoryFacts as memoryFactsTable } from "../schema/memory-facts";
 import { clampPageLimit, type MemoryEntityPageCursor } from "./memory-entities";
 
 export interface MemoryEntityResolutionProposal {
@@ -38,38 +38,47 @@ export async function listMemoryEntityResolutionProposals(
 	proposals: MemoryEntityResolutionProposal[];
 	next: MemoryEntityPageCursor | null;
 }> {
-	const decisionsTable = coreTable(db, memoryEntityResolutionDecisionsTable);
-	const memoryEntityMentions = coreTable(db, memoryEntityMentionsTable);
-	const memoryEntities = coreTable(db, memoryEntitiesTable);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const limit = clampPageLimit(input.limit);
 	const rows = await db
 		.select()
-		.from(decisionsTable)
+		.from(memoryEntityResolutionDecisions)
 		.where(
 			and(
-				eq(decisionsTable.organizationId, input.organizationId),
+				eq(
+					memoryEntityResolutionDecisions.organizationId,
+					input.organizationId,
+				),
 				input.mergeHistoryEntityId
 					? and(
-							eq(decisionsTable.operation, "merge_entities"),
+							eq(memoryEntityResolutionDecisions.operation, "merge_entities"),
 							or(
-								eq(decisionsTable.sourceEntityId, input.mergeHistoryEntityId),
-								eq(decisionsTable.targetEntityId, input.mergeHistoryEntityId),
+								eq(
+									memoryEntityResolutionDecisions.sourceEntityId,
+									input.mergeHistoryEntityId,
+								),
+								eq(
+									memoryEntityResolutionDecisions.targetEntityId,
+									input.mergeHistoryEntityId,
+								),
 							),
 						)
-					: eq(decisionsTable.status, "proposed"),
+					: eq(memoryEntityResolutionDecisions.status, "proposed"),
 				input.before
 					? or(
-							lt(decisionsTable.proposedAt, input.before.at),
+							lt(memoryEntityResolutionDecisions.proposedAt, input.before.at),
 							and(
-								eq(decisionsTable.proposedAt, input.before.at),
-								lt(decisionsTable.id, input.before.id),
+								eq(memoryEntityResolutionDecisions.proposedAt, input.before.at),
+								lt(memoryEntityResolutionDecisions.id, input.before.id),
 							),
 						)
 					: undefined,
 			),
 		)
-		.orderBy(desc(decisionsTable.proposedAt), desc(decisionsTable.id))
+		.orderBy(
+			desc(memoryEntityResolutionDecisions.proposedAt),
+			desc(memoryEntityResolutionDecisions.id),
+		)
 		.limit(limit + 1);
 	const decisions = rows.slice(0, limit);
 	const mentionIds = [
@@ -94,7 +103,7 @@ export async function listMemoryEntityResolutionProposals(
 				.where(
 					and(
 						eq(memoryEntityMentions.organizationId, input.organizationId),
-						anyIds(db, memoryEntityMentions.id, mentionIds),
+						inArray(memoryEntityMentions.id, mentionIds),
 					),
 				)
 		: [];
@@ -105,7 +114,7 @@ export async function listMemoryEntityResolutionProposals(
 				.where(
 					and(
 						eq(memoryEntities.organizationId, input.organizationId),
-						anyIds(db, memoryEntities.id, entityIds),
+						inArray(memoryEntities.id, entityIds),
 					),
 				)
 		: [];
@@ -138,10 +147,6 @@ export async function listMemoryEntityResolutionDecisions(
 		limit?: number;
 	} & TenantScope,
 ): Promise<MemoryEntityResolutionDecision[]> {
-	const memoryEntityResolutionDecisions = coreTable(
-		db,
-		memoryEntityResolutionDecisionsTable,
-	);
 	input = { ...input, ...normalizeTenantScope(input) };
 	return db
 		.select()
@@ -164,8 +169,6 @@ export async function listRecentPeopleFacts(
 	db: DbClient,
 	input: { organizationId: string; since: string } & TenantScope,
 ) {
-	const memoryEntityMentions = coreTable(db, memoryEntityMentionsTable);
-	const memoryFacts = coreTable(db, memoryFactsTable);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const candidates = await db
 		.select()
@@ -187,8 +190,7 @@ export async function listRecentPeopleFacts(
 				eq(memoryEntityMentions.organizationId, input.organizationId),
 				eq(memoryEntityMentions.proposedType, "person"),
 				// bound-params: candidates comes from the indexed LIMIT 50 above.
-				anyIds(
-					db,
+				inArray(
 					memoryEntityMentions.sourceFactId,
 					candidates.map((fact) => fact.id),
 				),

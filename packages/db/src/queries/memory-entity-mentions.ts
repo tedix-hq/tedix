@@ -1,15 +1,16 @@
-import { coreTable } from "../core-store/client";
+import {
+	memoryEntityMentions,
+	memoryEntityResolutionHeads,
+	memoryFacts,
+} from "../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	type MemoryEntityMention,
-	type MemoryEntityType,
-	memoryEntityMentions as memoryEntityMentionsTable,
-	memoryEntityResolutionHeads as memoryEntityResolutionHeadsTable,
+import type {
+	MemoryEntityMention,
+	MemoryEntityType,
 } from "../schema/memory-entities";
-import { memoryFacts as memoryFactsTable } from "../schema/memory-facts";
 import {
 	MemoryEntityGovernanceError,
 	normalizeMemoryEntitySurface,
@@ -115,12 +116,6 @@ export async function recordMemoryEntityMention(
 		createdAt: string;
 	} & TenantScope,
 ): Promise<MemoryEntityMention> {
-	const memoryEntityMentions = coreTable(db, memoryEntityMentionsTable);
-	const memoryEntityResolutionHeads = coreTable(
-		db,
-		memoryEntityResolutionHeadsTable,
-	);
-	const memoryFacts = coreTable(db, memoryFactsTable);
 	input = { ...input, ...normalizeTenantScope(input) };
 	if (input.sourceFactId) {
 		const [sourceFact] = await db

@@ -1,4 +1,19 @@
 import type { ApiKeyScope, ApiKeyMetadata } from "../schema/api-keys";
+import { MEMORY_FACT_TYPES } from "@tedix/api-contract/constants/enums";
+import {
+	FACT_PRIORITIES,
+	FACT_VISIBILITIES,
+	MEMORY_REVIEW_STATUSES,
+	MEMORY_SCOPES,
+	MEMORY_USE_POLICIES,
+} from "../schema/memory-fact-policy";
+import type { MemoryPolicyOverrides } from "@tedix/api-contract/schemas/memory-policy";
+import type {
+	MemoryEntityType,
+	MemoryEntityActorType,
+	MemoryEntityResolutionInverse,
+	MemoryEntityResolutionOperation,
+} from "../schema/memory-entities";
 import { WORK_HEALTH_STATUS_VALUES } from "../schema/work-case-status";
 import type {
 	BillingProviderCostQuality,
@@ -7205,7 +7220,7 @@ export const memoryFacts = pgTable(
 		domainId: text("domain_id"),
 		content: text("content").notNull(),
 		summary: text("summary"),
-		factType: text("fact_type").notNull(),
+		factType: text("fact_type", { enum: MEMORY_FACT_TYPES }).notNull(),
 		confidence: doublePrecision("confidence").notNull().default(0.8),
 		validFrom: text("valid_from").default(
 			sql.raw(
@@ -7213,19 +7228,25 @@ export const memoryFacts = pgTable(
 			),
 		),
 		validTo: text("valid_to"),
-		status: text("status").default("active"),
+		status: text("status", { enum: ["probation", "active"] }).default("active"),
 		source: text("source"),
 		sourceSessionId: text("source_session_id"),
 		sourceUrl: text("source_url"),
 		sourceHash: text("source_hash"),
 		embeddingId: text("embedding_id"),
 		topicKey: text("topic_key"),
-		memoryScope: text("memory_scope").default("tedi"),
-		usePolicy: text("use_policy").default("can_use_as_evidence"),
-		reviewStatus: text("review_status").default("pending"),
-		metadata: jsonb("metadata"),
-		priority: text("priority").default("active"),
-		visibility: text("visibility").default("private"),
+		memoryScope: text("memory_scope", { enum: MEMORY_SCOPES }).default("tedi"),
+		usePolicy: text("use_policy", { enum: MEMORY_USE_POLICIES }).default(
+			"can_use_as_evidence",
+		),
+		reviewStatus: text("review_status", {
+			enum: MEMORY_REVIEW_STATUSES,
+		}).default("pending"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
+		priority: text("priority", { enum: FACT_PRIORITIES }).default("active"),
+		visibility: text("visibility", { enum: FACT_VISIBILITIES }).default(
+			"private",
+		),
 		promotedFrom: text("promoted_from"),
 		promotedAt: text("promoted_at"),
 		lastVerifiedAt: text("last_verified_at"),
@@ -15357,10 +15378,12 @@ export const memoryPolicyRevisions = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		scopeKind: text("scope_kind").notNull(),
+		scopeKind: text("scope_kind", {
+			enum: ["organization", "workspace", "tedi"],
+		}).notNull(),
 		scopeId: text("scope_id").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
-		overrides: jsonb("overrides").notNull(),
+		overrides: jsonb("overrides").$type<MemoryPolicyOverrides>().notNull(),
 		changeSummary: text("change_summary"),
 		rollbackOfRevisionId: text("rollback_of_revision_id"),
 		createdBy: text("created_by").notNull(),
@@ -15792,10 +15815,12 @@ export const memoryEntities = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		entityType: text("entity_type").notNull(),
+		entityType: text("entity_type").$type<MemoryEntityType>().notNull(),
 		displayName: text("display_name").notNull(),
 		normalizedName: text("normalized_name").notNull(),
-		status: text("status").notNull().default("active"),
+		status: text("status", { enum: ["active", "merged", "deprecated"] })
+			.notNull()
+			.default("active"),
 		mergedIntoEntityId: text("merged_into_entity_id"),
 		version: bigint("version", { mode: "number" }).notNull().default(0),
 		createdAt: text("created_at")
@@ -15939,7 +15964,7 @@ export const memoryEntityMentions = pgTable(
 		sourceRunId: text("source_run_id"),
 		surfaceForm: text("surface_form").notNull(),
 		normalizedForm: text("normalized_form").notNull(),
-		proposedType: text("proposed_type").notNull(),
+		proposedType: text("proposed_type").$type<MemoryEntityType>().notNull(),
 		charStart: bigint("char_start", { mode: "number" }),
 		charEnd: bigint("char_end", { mode: "number" }),
 		extractor: text("extractor").notNull(),
@@ -15947,7 +15972,10 @@ export const memoryEntityMentions = pgTable(
 		modelId: text("model_id"),
 		harnessVersionId: text("harness_version_id"),
 		confidence: doublePrecision("confidence").notNull(),
-		evidence: jsonb("evidence").notNull().default({}),
+		evidence: jsonb("evidence")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -16005,18 +16033,27 @@ export const memoryEntityResolutionDecisions = pgTable(
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		clientProposalKey: text("client_proposal_key").notNull(),
-		operation: text("operation").notNull(),
+		operation: text("operation")
+			.$type<MemoryEntityResolutionOperation>()
+			.notNull(),
 		mentionId: text("mention_id"),
 		aliasId: text("alias_id"),
 		sourceEntityId: text("source_entity_id"),
 		targetEntityId: text("target_entity_id"),
-		status: text("status").notNull().default("proposed"),
+		status: text("status", { enum: ["proposed", "accepted", "rejected"] })
+			.notNull()
+			.default("proposed"),
 		confidence: doublePrecision("confidence").notNull(),
 		rationale: text("rationale").notNull(),
-		evidence: jsonb("evidence").notNull().default({}),
-		proposedByType: text("proposed_by_type").notNull(),
+		evidence: jsonb("evidence")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
+		proposedByType: text("proposed_by_type")
+			.$type<MemoryEntityActorType>()
+			.notNull(),
 		proposedById: text("proposed_by_id").notNull(),
-		reviewedByType: text("reviewed_by_type"),
+		reviewedByType: text("reviewed_by_type").$type<MemoryEntityActorType>(),
 		reviewedById: text("reviewed_by_id"),
 		reviewRationale: text("review_rationale"),
 		sourceRunId: text("source_run_id"),
@@ -16030,7 +16067,7 @@ export const memoryEntityResolutionDecisions = pgTable(
 		version: bigint("version", { mode: "number" }).notNull().default(0),
 		supersedesDecisionId: text("supersedes_decision_id"),
 		rollbackOfDecisionId: text("rollback_of_decision_id"),
-		inverse: jsonb("inverse").notNull(),
+		inverse: jsonb("inverse").$type<MemoryEntityResolutionInverse>().notNull(),
 		proposedAt: text("proposed_at")
 			.notNull()
 			.default(
@@ -16196,8 +16233,12 @@ export const memoryEntityResolutions = pgTable(
 		mentionId: text("mention_id").notNull(),
 		entityId: text("entity_id"),
 		decisionId: text("decision_id").notNull(),
-		resolutionKind: text("resolution_kind").notNull(),
-		status: text("status").notNull().default("active"),
+		resolutionKind: text("resolution_kind", {
+			enum: ["linked", "unresolved"],
+		}).notNull(),
+		status: text("status", { enum: ["active", "revoked"] })
+			.notNull()
+			.default("active"),
 		confidence: doublePrecision("confidence").notNull(),
 		validFrom: text("valid_from").notNull(),
 		validTo: text("valid_to"),

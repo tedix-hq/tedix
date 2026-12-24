@@ -1,12 +1,11 @@
-import { coreTable } from "../core-store/client";
+import { memoryEntities } from "../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { and, eq, gt } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	type MemoryEntity,
-	type MemoryEntityActorType,
-	type MemoryEntityType,
-	memoryEntities as memoryEntitiesTable,
+import type {
+	MemoryEntity,
+	MemoryEntityActorType,
+	MemoryEntityType,
 } from "../schema/memory-entities";
 
 export type MemoryEntityGovernanceErrorReason =
@@ -71,7 +70,6 @@ export async function createMemoryEntity(
 		now: string;
 	} & TenantScope,
 ): Promise<MemoryEntity> {
-	const memoryEntities = coreTable(db, memoryEntitiesTable);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const normalizedName =
 		input.normalizedName ?? normalizeMemoryEntitySurface(input.displayName);
@@ -119,7 +117,6 @@ export async function getMemoryEntity(
 	db: DbClient,
 	input: { organizationId: string; entityId: string } & TenantScope,
 ): Promise<MemoryEntity | null> {
-	const memoryEntities = coreTable(db, memoryEntitiesTable);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [row] = await db
 		.select()
@@ -159,7 +156,6 @@ export async function listMemoryEntities(
 		afterId?: string;
 	} & TenantScope,
 ): Promise<{ entities: MemoryEntity[]; nextAfterId: string | null }> {
-	const memoryEntities = coreTable(db, memoryEntitiesTable);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const limit = clampPageLimit(input.limit);
 	const rows = await db

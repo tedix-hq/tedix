@@ -1,11 +1,8 @@
 import type { MemoryPolicyOverrides } from "@tedix/api-contract/schemas/memory-policy";
 import { and, desc, eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
+import { memoryPolicyRevisions } from "../schema-pg/core";
 import type { DbQueryClient } from "../query-client";
-import {
-	memoryPolicyRevisions,
-	type MemoryPolicyRevisionRow,
-} from "../schema/memory-policy";
+export type MemoryPolicyRevisionRow = typeof memoryPolicyRevisions.$inferSelect;
 
 export type MemoryPolicyScopeKind = MemoryPolicyRevisionRow["scopeKind"];
 
@@ -17,14 +14,11 @@ export interface MemoryPolicyScopeParams {
 
 const HISTORY_LIMIT = 20;
 
-function scopeWhere(
-	table: typeof memoryPolicyRevisions,
-	params: MemoryPolicyScopeParams,
-) {
+function scopeWhere(params: MemoryPolicyScopeParams) {
 	return and(
-		eq(table.organizationId, params.organizationId),
-		eq(table.scopeKind, params.scopeKind),
-		eq(table.scopeId, params.scopeId),
+		eq(memoryPolicyRevisions.organizationId, params.organizationId),
+		eq(memoryPolicyRevisions.scopeKind, params.scopeKind),
+		eq(memoryPolicyRevisions.scopeId, params.scopeId),
 	);
 }
 
@@ -33,12 +27,11 @@ export async function listMemoryPolicyRevisions(
 	db: DbQueryClient,
 	params: MemoryPolicyScopeParams & { limit?: number },
 ): Promise<MemoryPolicyRevisionRow[]> {
-	const table = coreTable(db, memoryPolicyRevisions);
 	return db
 		.select()
-		.from(table)
-		.where(scopeWhere(table, params))
-		.orderBy(desc(table.revision))
+		.from(memoryPolicyRevisions)
+		.where(scopeWhere(params))
+		.orderBy(desc(memoryPolicyRevisions.revision))
 		.limit(Math.min(params.limit ?? HISTORY_LIMIT, HISTORY_LIMIT));
 }
 
@@ -61,11 +54,12 @@ export async function getMemoryPolicyRevision(
 	db: DbQueryClient,
 	params: MemoryPolicyScopeParams & { revisionId: string },
 ): Promise<MemoryPolicyRevisionRow | undefined> {
-	const table = coreTable(db, memoryPolicyRevisions);
 	const [row] = await db
 		.select()
-		.from(table)
-		.where(and(scopeWhere(table, params), eq(table.id, params.revisionId)))
+		.from(memoryPolicyRevisions)
+		.where(
+			and(scopeWhere(params), eq(memoryPolicyRevisions.id, params.revisionId)),
+		)
 		.limit(1);
 	return row;
 }
@@ -85,7 +79,6 @@ export async function appendMemoryPolicyRevision(
 		now: string;
 	},
 ): Promise<MemoryPolicyRevisionRow | null> {
-	const table = coreTable(db, memoryPolicyRevisions);
 	const row: MemoryPolicyRevisionRow = {
 		id: crypto.randomUUID(),
 		organizationId: params.organizationId,
@@ -99,9 +92,9 @@ export async function appendMemoryPolicyRevision(
 		createdAt: params.now,
 	};
 	const inserted = await db
-		.insert(table)
+		.insert(memoryPolicyRevisions)
 		.values(row)
 		.onConflictDoNothing()
-		.returning({ id: table.id });
+		.returning({ id: memoryPolicyRevisions.id });
 	return inserted.length ? row : null;
 }

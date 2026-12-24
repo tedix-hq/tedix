@@ -1,17 +1,18 @@
-import { coreTable } from "../core-store/client";
+import {
+	memoryEntities,
+	memoryEntityResolutionDecisions,
+	memoryEntityResolutionHeads,
+	memoryEntityResolutions,
+} from "../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	type MemoryEntity,
-	type MemoryEntityResolution,
-	type MemoryEntityResolutionDecision,
-	type MemoryEntityResolutionInverse,
-	memoryEntities as memoryEntitiesTable,
-	memoryEntityResolutionDecisions as memoryEntityResolutionDecisionsTable,
-	memoryEntityResolutionHeads as memoryEntityResolutionHeadsTable,
-	memoryEntityResolutions as memoryEntityResolutionsTable,
+import type {
+	MemoryEntity,
+	MemoryEntityResolution,
+	MemoryEntityResolutionDecision,
+	MemoryEntityResolutionInverse,
 } from "../schema/memory-entities";
 import {
 	MemoryEntityGovernanceError,
@@ -24,7 +25,6 @@ export async function requireActiveEntity(
 	tenantScope: TenantScope,
 	entityId: string,
 ): Promise<MemoryEntity> {
-	const memoryEntities = coreTable(db, memoryEntitiesTable);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const [entity] = await db
 		.select()
@@ -56,7 +56,6 @@ export async function getResolutionById(
 	tenantScope: TenantScope,
 	resolutionId: string | null,
 ): Promise<MemoryEntityResolution | null> {
-	const memoryEntityResolutions = coreTable(db, memoryEntityResolutionsTable);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	if (!resolutionId) return null;
 	const [row] = await db
@@ -101,10 +100,6 @@ export async function readExistingProposal(
 	tenantScope: TenantScope,
 	clientProposalKey: string,
 ): Promise<MemoryEntityResolutionDecision | null> {
-	const memoryEntityResolutionDecisions = coreTable(
-		db,
-		memoryEntityResolutionDecisionsTable,
-	);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const [row] = await db
 		.select()
@@ -138,10 +133,6 @@ export async function proposeMemoryEntityResolution(
 	} & TenantScope &
 		({ mentionId: string } | { sourceEntityId: string }),
 ): Promise<MemoryEntityResolutionDecision> {
-	const memoryEntityResolutionDecisions = coreTable(
-		db,
-		memoryEntityResolutionDecisionsTable,
-	);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const mentionId = "mentionId" in input ? input.mentionId : null;
 	const head = mentionId
@@ -251,10 +242,6 @@ export async function proposeMemoryEntityResolutionRollback(
 		proposedAt: string;
 	} & TenantScope,
 ): Promise<MemoryEntityResolutionDecision> {
-	const memoryEntityResolutionDecisions = coreTable(
-		db,
-		memoryEntityResolutionDecisionsTable,
-	);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [original] = await db
 		.select()
@@ -373,15 +360,6 @@ export async function reviewMemoryEntityResolutionProposal(
 		reviewedAt: string;
 	} & TenantScope,
 ): Promise<ReviewMemoryEntityResolutionResult> {
-	const memoryEntityResolutionDecisions = coreTable(
-		db,
-		memoryEntityResolutionDecisionsTable,
-	);
-	const memoryEntityResolutionHeads = coreTable(
-		db,
-		memoryEntityResolutionHeadsTable,
-	);
-	const memoryEntityResolutions = coreTable(db, memoryEntityResolutionsTable);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [decision] = await db
 		.select()

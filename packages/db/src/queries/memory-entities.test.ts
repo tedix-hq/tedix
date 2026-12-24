@@ -1,12 +1,8 @@
 import { sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { memoryFacts } from "../schema/memory-facts";
-import { memoryEntityAliases } from "../schema/memory-entities";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { memoryFacts, memoryEntityAliases } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import type { DbClient } from "../client";
 import {
 	createMemoryEntity,
 	getMemoryEntity,
@@ -29,17 +25,9 @@ import {
 	reviewMemoryEntityResolutionProposal,
 } from "./memory-entity-resolution";
 
-async function fixture(store: "d1" | "postgres") {
-	let db: DbClient;
-	if (store === "d1") {
-		const sqlite = createMigratedSqlite();
-		onTestFinished(() => sqlite.close());
-		db = createDbClient(createD1Facade(sqlite));
-	} else {
-		const fixture = await createMigratedPostgres();
-		onTestFinished(fixture.close);
-		db = fixture.db;
-	}
+async function fixture() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	await db.run(
 		sql`INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'Org', 'org-1'), ('org-2', 'Other', 'org-2')`,
 	);
@@ -119,11 +107,9 @@ function reviewInput(decisionId: string, reviewedAt: string) {
 	};
 }
 
-const stores = ["d1", "postgres"] as const;
-
-describe.each(stores)("entity evidence (%s)", (store) => {
+describe("entity evidence", () => {
 	it("keeps mentions immutable and idempotent", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		const first = await seedMention(db);
 		await expect(seedMention(db, first.id, { createdAt: T1 })).resolves.toEqual(
 			first,
@@ -133,11 +119,7 @@ describe.each(stores)("entity evidence (%s)", (store) => {
 			db.run(
 				sql`UPDATE memory_entity_mentions SET surface_form = 'Changed' WHERE id = ${first.id}`,
 			),
-		).rejects.toMatchObject(
-			store === "d1"
-				? { cause: { message: expect.stringMatching(/immutable/) } }
-				: { message: expect.stringMatching(/immutable/) },
-		);
+		).rejects.toMatchObject({ message: expect.stringMatching(/immutable/) });
 		await expect(
 			seedMention(db, first.id, { surfaceForm: "Different" }),
 		).rejects.toMatchObject<Partial<MemoryEntityGovernanceError>>({
@@ -146,7 +128,7 @@ describe.each(stores)("entity evidence (%s)", (store) => {
 	});
 
 	it("reuses an entity on retry and finds its names only within its tenant", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		const input = {
 			id: "entity-cf",
 			organizationId: "org-1",
@@ -163,7 +145,7 @@ describe.each(stores)("entity evidence (%s)", (store) => {
 				sql`SELECT event_id FROM graph_projection_outbox WHERE entity_kind = 'entity' AND entity_id = 'entity-cf'`,
 			),
 		).toHaveLength(1);
-		await db.insert(coreTable(db, memoryEntityAliases)).values({
+		await db.insert(memoryEntityAliases).values({
 			id: "alias-cf",
 			organizationId: "org-1",
 			entityId: "entity-cf",
@@ -203,9 +185,9 @@ describe.each(stores)("entity evidence (%s)", (store) => {
 	});
 });
 
-describe.each(stores)("temporal resolution (%s)", (store) => {
+describe("temporal resolution", () => {
 	it("pages only this tenant's pending proposals and entities", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		await seedEntity(db, "entity-b");
 		await seedEntity(db, "entity-a");
 		await seedEntity(db, "entity-x", "org-2");
@@ -272,7 +254,7 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 	});
 
 	it("requires independent review and preserves history through reassignment and rollback", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		await seedEntity(db, "entity-a");
 		await seedEntity(db, "entity-b");
 		await seedMention(db);
@@ -360,15 +342,9 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 			db.run(
 				sql`UPDATE memory_entity_resolution_decisions SET rationale = 'rewrite' WHERE id = 'decision-2'`,
 			),
-		).rejects.toMatchObject(
-			store === "d1"
-				? {
-						cause: {
-							message: expect.stringMatching(/terminal.*immutable/),
-						},
-					}
-				: { message: expect.stringMatching(/terminal.*immutable/) },
-		);
+		).rejects.toMatchObject({
+			message: expect.stringMatching(/terminal.*immutable/),
+		});
 
 		const events = await db.all<{
 			entity_id: string;
@@ -393,7 +369,7 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 	});
 
 	it("leaves the winning resolution intact and the stale proposal pending", async () => {
-		const db = await fixture(store);
+		const db = await fixture();
 		await seedEntity(db, "entity-a");
 		await seedEntity(db, "entity-b");
 		await seedMention(db);
@@ -441,14 +417,14 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 });
 
 it("recalls recent Postgres people facts without crossing tenant boundaries", async () => {
-	const db = await fixture("postgres");
+	const db = await fixture();
 	for (const [id, organizationId, proposedType, updatedAt] of [
 		["person", "org-1", "person", T2],
 		["old", "org-1", "person", T0],
 		["tool", "org-1", "tool", T2],
 		["foreign", "org-2", "person", T4],
 	] as const) {
-		await db.insert(coreTable(db, memoryFacts)).values({
+		await db.insert(memoryFacts).values({
 			id,
 			organizationId,
 			content: id,

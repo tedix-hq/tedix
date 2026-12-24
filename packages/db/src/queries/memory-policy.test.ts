@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
+import { organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	appendMemoryPolicyRevision,
@@ -23,9 +22,7 @@ describe("memory policy revisions", () => {
 		db = fixture.db;
 		close = fixture.close;
 		for (const id of ["policy-example", "policy-other"])
-			await db
-				.insert(coreTable(db, organizations))
-				.values({ id, name: id, slug: id });
+			await db.insert(organizations).values({ id, name: id, slug: id });
 	});
 	afterAll(() => close());
 

@@ -14,10 +14,10 @@ import {
 	appendMemoryPolicyRevision,
 	getMemoryPolicyRevision,
 	listMemoryPolicyRevisions,
+	type MemoryPolicyRevisionRow,
 	type MemoryPolicyScopeParams,
 } from "@tedix/db/queries/memory-policy";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import type { MemoryPolicyRevisionRow } from "@tedix/db/schema/memory-policy";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { requireOrgId } from "../org-scope";

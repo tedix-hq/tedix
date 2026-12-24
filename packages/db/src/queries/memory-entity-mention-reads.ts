@@ -1,17 +1,17 @@
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
-import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import type { DbClient } from "../client";
 import {
-	type MemoryEntity,
-	type MemoryEntityMention,
-	type MemoryEntityResolution,
-	type MemoryEntityType,
-	memoryEntities as memoryEntitiesTable,
-	memoryEntityAliases as memoryEntityAliasesTable,
-	memoryEntityMentions as memoryEntityMentionsTable,
-	memoryEntityResolutionHeads as memoryEntityResolutionHeadsTable,
+	memoryEntities,
+	memoryEntityAliases,
+	memoryEntityMentions,
+	memoryEntityResolutionHeads,
+} from "../schema-pg/core";
+import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+import { inArray, and, eq, isNull, sql } from "drizzle-orm";
+import type { DbClient } from "../client";
+import type {
+	MemoryEntity,
+	MemoryEntityMention,
+	MemoryEntityResolution,
+	MemoryEntityType,
 } from "../schema/memory-entities";
 import {
 	MemoryEntityGovernanceError,
@@ -38,8 +38,6 @@ export async function listMemoryEntityCandidates(
 		limit?: number;
 	} & TenantScope,
 ): Promise<MemoryEntityCandidate[]> {
-	const memoryEntities = coreTable(db, memoryEntitiesTable);
-	const memoryEntityAliases = coreTable(db, memoryEntityAliasesTable);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const normalized = normalizeMemoryEntitySurface(input.surface);
 	const limit = Math.max(1, Math.min(100, Math.trunc(input.limit ?? 25)));
@@ -95,7 +93,7 @@ export async function listMemoryEntityCandidates(
 			.where(
 				and(
 					eq(memoryEntities.organizationId, input.organizationId),
-					anyIds(db, memoryEntities.id, aliasEntityIds),
+					inArray(memoryEntities.id, aliasEntityIds),
 					eq(memoryEntities.status, "active"),
 					entityTypeCondition,
 				),
@@ -117,7 +115,6 @@ export async function getMentionByOccurrence(
 	tenantScope: TenantScope,
 	occurrenceKey: string,
 ): Promise<MemoryEntityMention | null> {
-	const memoryEntityMentions = coreTable(db, memoryEntityMentionsTable);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const [row] = await db
 		.select()
@@ -137,11 +134,6 @@ export async function getMentionAndHead(
 	tenantScope: TenantScope,
 	mentionId: string,
 ) {
-	const memoryEntityMentions = coreTable(db, memoryEntityMentionsTable);
-	const memoryEntityResolutionHeads = coreTable(
-		db,
-		memoryEntityResolutionHeadsTable,
-	);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const [mention] = await db
 		.select()
@@ -177,7 +169,7 @@ export async function getMemoryEntityMentionState(
 	input: { organizationId: string; mentionId: string } & TenantScope,
 ): Promise<{
 	mention: MemoryEntityMention;
-	head: typeof memoryEntityResolutionHeadsTable.$inferSelect;
+	head: typeof memoryEntityResolutionHeads.$inferSelect;
 	currentResolution: MemoryEntityResolution | null;
 } | null> {
 	input = { ...input, ...normalizeTenantScope(input) };
