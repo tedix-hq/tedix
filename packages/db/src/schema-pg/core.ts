@@ -1308,7 +1308,7 @@ export const auditDeliveryOutbox = pgTable(
 		action: text("action").notNull(),
 		resourceType: text("resource_type").notNull(),
 		resourceId: text("resource_id"),
-		metadata: jsonb("metadata"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		ipAddress: text("ip_address"),
 		userAgent: text("user_agent"),
 		timestamp: timestamp("timestamp", {
@@ -1345,7 +1345,7 @@ export const auditEvents = pgTable(
 		action: text("action").notNull(),
 		resourceType: text("resource_type").notNull(),
 		resourceId: text("resource_id"),
-		metadata: jsonb("metadata"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		ipAddress: text("ip_address"),
 		userAgent: text("user_agent"),
 		timestamp: timestamp("timestamp", {

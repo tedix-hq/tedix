@@ -27,6 +27,7 @@ import {
 	testPostgresUrl,
 } from "../test/test-postgres";
 import { auditDeliveryOutbox, auditEvents } from "../schema/audit-events";
+import { auditEvents as coreEvents } from "../schema-pg/core";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
@@ -83,6 +84,22 @@ function logStores() {
 }
 
 const coreDialects = ["d1", "postgres"] as const;
+
+async function compactionStores(
+	onTestFinished: (cleanup: () => void | Promise<void>) => void,
+) {
+	const main = await createMigratedPostgres();
+	onTestFinished(main.close);
+	const logs = store();
+	onTestFinished(() => logs.sqlite.close());
+	configureLogStore(
+		main.db,
+		{ LOGS_DB: logs.binding },
+		[],
+		postgresClientView(main.db),
+	);
+	return { main, logs };
+}
 type CoreDialect = (typeof coreDialects)[number];
 
 async function auditCore(dialect: CoreDialect) {
@@ -92,54 +109,37 @@ async function auditCore(dialect: CoreDialect) {
 }
 
 async function scopedCoreBindings(
-	dialect: CoreDialect,
 	onTestFinished: (cleanup: () => void | Promise<void>) => void,
 ) {
-	if (dialect === "postgres") {
-		const database = await createIsolatedDatabase(
-			testPostgresUrl(),
-			await migratedTemplate(),
-		);
-		onTestFinished(database.drop);
-		return { CORE_STORE: dialect, CORE_DATABASE_URL: database.url };
-	}
-	const main = store();
-	onTestFinished(() => main.sqlite.close());
-	main.sqlite.exec(schemaDdl(organizations));
-	return { CORE_STORE: dialect, DB: main.binding };
+	const database = await createIsolatedDatabase(
+		testPostgresUrl(),
+		await migratedTemplate(),
+	);
+	onTestFinished(database.drop);
+	return { CORE_STORE: "postgres" as const, CORE_DATABASE_URL: database.url };
 }
 
 async function failOutboxOperation(
 	db: DbClient,
-	dialect: CoreDialect,
 	operation: "INSERT" | "DELETE",
 ) {
 	const table = "audit_delivery_outbox";
 	const trigger = `fail_outbox_${operation.toLowerCase()}`;
 	const message = `outbox ${operation.toLowerCase()} unavailable`;
-	if (dialect === "postgres") {
-		await db.run(
-			sql.raw(`
+	await db.run(
+		sql.raw(`
 			CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN RAISE EXCEPTION '${message}'; END;
 			$$
 		`),
-		);
-		await db.run(
-			sql.raw(`
+	);
+	await db.run(
+		sql.raw(`
 			CREATE TRIGGER ${trigger} BEFORE ${operation} ON ${table}
 			FOR EACH ROW EXECUTE FUNCTION ${trigger}()
 		`),
-		);
-		return () => db.run(sql.raw(`DROP TRIGGER ${trigger} ON ${table}`));
-	}
-	await db.run(
-		sql.raw(`
-		CREATE TRIGGER ${trigger} BEFORE ${operation} ON ${table}
-		BEGIN SELECT RAISE(ABORT, '${message}'); END
-	`),
 	);
-	return () => db.run(sql.raw(`DROP TRIGGER ${trigger}`));
+	return () => db.run(sql.raw(`DROP TRIGGER ${trigger} ON ${table}`));
 }
 
 async function coreRowCount(
@@ -224,8 +224,10 @@ describe("optional audit log store", () => {
 		expect(resource.map(({ id }) => id)).toEqual(["5"]);
 	});
 
-	it("routes policy approvals and drains atomic receipts without losing rows on failure or replay", async () => {
-		const { main, logs } = logStores();
+	it("routes policy approvals and drains atomic receipts without losing rows on failure or replay", async ({
+		onTestFinished,
+	}) => {
+		const { main, logs } = await compactionStores(onTestFinished);
 		const policy = {
 			...event,
 			action: "approval.approved",
@@ -258,9 +260,7 @@ describe("optional audit log store", () => {
 			"CREATE TRIGGER fail_copy BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'copy failed'); END",
 		);
 		await expect(moveRoutineAuditEventsToLogs(main.db)).rejects.toThrow();
-		expect(
-			main.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-		).toEqual({ n: 4 });
+		expect(await main.pg.$count(coreEvents)).toBe(4);
 		logs.sqlite.exec("DROP TRIGGER fail_copy");
 		await insertAuditEvent(logs.db, {
 			...atomic,
@@ -269,28 +269,28 @@ describe("optional audit log store", () => {
 		await expect(moveRoutineAuditEventsToLogs(main.db)).rejects.toThrow(
 			"copy mismatch",
 		);
-		expect(
-			main.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-		).toEqual({ n: 4 });
+		expect(await main.pg.$count(coreEvents)).toBe(4);
 		logs.sqlite.exec("DELETE FROM audit_events WHERE id='atomic'");
 		// A semantically identical copy can have a different JSON key order.
 		await insertAuditEvent(logs.db, {
 			...atomic,
 			metadata: { approvalReason: "Tenant rule", resolvedBy: "policy" },
 		});
-		main.sqlite.exec(
-			"CREATE TRIGGER fail_delete BEFORE DELETE ON audit_events BEGIN SELECT RAISE(ABORT,'delete failed'); END",
-		);
+		await main.engine.exec(`
+			CREATE FUNCTION fail_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'delete failed'; END; $$;
+			CREATE TRIGGER fail_delete BEFORE DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION fail_delete();
+		`);
 		await expect(moveRoutineAuditEventsToLogs(main.db)).rejects.toThrow();
 		expect(
 			logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
 		).toEqual({ n: 4 });
-		main.sqlite.exec("DROP TRIGGER fail_delete");
+		await main.engine.exec("DROP TRIGGER fail_delete ON audit_events");
 		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(3);
 		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(0);
-		expect(main.sqlite.prepare("SELECT id FROM audit_events").all()).toEqual([
-			{ id: "human" },
-		]);
+		expect(
+			await main.pg.select({ id: coreEvents.id }).from(coreEvents),
+		).toEqual([{ id: "human" }]);
 		const rows = await searchAuditEvents(main.db, {
 			organizationId: event.organizationId,
 			action: "approval.approved",
@@ -300,12 +300,12 @@ describe("optional audit log store", () => {
 			"direct",
 			"human",
 		]);
-		main.sqlite.close();
-		logs.sqlite.close();
 	});
 
-	it("moves fresh approvals and expiry receipts before either historical backlog", async () => {
-		const { main, logs } = logStores();
+	it("moves fresh approvals and expiry receipts before either historical backlog", async ({
+		onTestFinished,
+	}) => {
+		const { main, logs } = await compactionStores(onTestFinished);
 		const old = new Date("2026-10-27T10:00:00Z");
 		const fresh = new Date("2026-11-26T09:00:00Z");
 		await insertAuditEventsBatch(main.db, [
@@ -343,8 +343,6 @@ describe("optional audit log store", () => {
 				.prepare("SELECT id FROM audit_events WHERE timestamp = ? ORDER BY id")
 				.all(fresh.getTime() / 1000),
 		).toEqual([{ id: "fresh-approval" }, { id: "fresh-expiry" }]);
-		main.sqlite.close();
-		logs.sqlite.close();
 	});
 
 	it("persists access denials with full attribution when the dictionary is overloaded", async () => {
@@ -618,295 +616,243 @@ it("finds an audit event by ID beyond the newest archive page", async () => {
 	}
 });
 
-it.for(coreDialects)(
-	"keeps %s core audit delivery atomic and pending until both stores confirm",
-	async (dialect, { onTestFinished }) => {
-		const coreBindings = await scopedCoreBindings(dialect, onTestFinished);
-		const logs = store();
-		onTestFinished(() => logs.sqlite.close());
-		const delivered = new Map<string, Map<string, OrganizationAuditEvent>>();
-		let unavailable = true;
-		const bindings = {
-			...coreBindings,
-			LOGS_DB: logs.binding,
-			WORKSPACE_RUNTIME: {
-				async organizationAuditAppend(
-					org: string,
-					events: OrganizationAuditEvent[],
-				) {
-					if (unavailable) throw new Error("Store unavailable");
-					const records =
-						delivered.get(org) ?? new Map<string, OrganizationAuditEvent>();
-					for (const item of events)
-						records.set(item.id, structuredClone(item));
-					delivered.set(org, records);
-					return { status: "live" as const, value: events };
-				},
-			},
-		};
-		await withCoreStore(bindings, async () => {
-			const db = coreDb(bindings);
-			await db.insert(coreTable(db, organizations)).values({
-				id: event.organizationId,
-				name: "Before",
-				slug: "example",
-			});
-			const audit = {
-				...event,
-				id: "atomic",
-				action: "approval.approved",
-				occurredAt: new Date("2026-11-26T00:00:00Z"),
-			};
-			const restoreInsert = await failOutboxOperation(db, dialect, "INSERT");
-			await expect(
-				updateOrganization(db, event.organizationId, { name: "After" }, audit),
-			).rejects.toThrow("outbox insert unavailable");
-			expect((await getOrganizationById(db, event.organizationId))?.name).toBe(
-				"Before",
-			);
-			await restoreInsert();
-			await expect(
-				updateOrganization(db, event.organizationId, { name: "After" }, audit),
-			).resolves.toMatchObject({ name: "After" });
-			await insertAuditEvent(db, {
-				...event,
-				id: "denied",
-				action: "mcp.access.denied",
-			});
-			await insertAuditEventsBatch(db, [
-				{ ...event, id: "batch", organizationId: "org-other" },
-			]);
-			expect(
-				await readAuditEventById(db, event.organizationId, "atomic"),
-			).toMatchObject({ id: "atomic" });
-			expect(
-				await readAuditEventById(db, "org-other", "atomic"),
-			).toBeUndefined();
-			expect(
-				await listGovernanceAuditEvents(db, event.organizationId),
-			).toHaveLength(1);
-			expect(
-				await listHomeOperatorDecisionAuditEvents(db, {
-					organizationId: event.organizationId,
-					since: new Date(0),
-					actions: [audit.action],
-					limit: 10,
-				}),
-			).toHaveLength(1);
-			await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
-				"pending",
-			);
-			expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(3);
-			unavailable = false;
-			const restoreDelete = await failOutboxOperation(db, dialect, "DELETE");
-			await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
-				"pending",
-			);
-			await restoreDelete();
-			expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(3);
-			await insertAuditEvent(db, {
-				...audit,
-				ignoreDuplicates: true,
-				occurredAt: new Date("2026-11-27T00:00:00Z"),
-			});
-			expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(1);
-			expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(0);
-			expect(delivered.get(event.organizationId)?.size).toBe(2);
-			expect(delivered.get("org-other")?.size).toBe(1);
-			expect(delivered.get(event.organizationId)?.get("atomic")).toMatchObject({
-				actorId: event.actorId,
-				timestamp: 1795651200,
-			});
-			expect(
-				(
-					await searchAuditEvents(db, {
-						organizationId: event.organizationId,
-					})
-				).data,
-			).toHaveLength(2);
-			expect(await coreRowCount(db, auditEvents)).toBe(0);
-			expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(0);
-			expect(
-				logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-			).toEqual({ n: 3 });
-			await insertAuditEventsBatch(db, [{ ...event, id: "moving" }]);
-			let moved = false;
-			const duringDelivery = await readAuditStores(db, async (store) => {
-				const table = auditReadTable(store);
-				const rows = await store
-					.select(auditReadColumns(store))
-					.from(table)
-					.where(eq(table.id, "moving"));
-				if (!rows.length && !moved) {
-					moved = true;
-					await drainAuditDeliveryOutbox(db, bindings);
-				}
-				return rows;
-			});
-			expect(duringDelivery?.flat().some((row) => row.id === "moving")).toBe(
-				true,
-			);
-		});
-		if (dialect === "d1") {
-			const workflowDb = coreDb(bindings);
-			await insertAuditEvent(workflowDb, { ...event, id: "workflow" });
-			expect(await drainAuditDeliveryOutbox(workflowDb, bindings)).toBe(1);
-			expect(await coreRowCount(workflowDb, auditEvents)).toBe(0);
-		}
-	},
-);
-
-it.each(coreDialects)(
-	"delivers older %s expiry receipts before newer events with smaller IDs",
-	async (dialect) => {
-		const { db, close } = await auditCore(dialect);
-		const logs = store();
-		const append = vi.fn(
-			async (_org: string, events: OrganizationAuditEvent[]) => ({
-				status: "live" as const,
-				value: events,
-			}),
-		);
-		const bindings = {
-			LOGS_DB: logs.binding,
-			WORKSPACE_RUNTIME: { organizationAuditAppend: append },
-		};
-		try {
-			configureAuditDelivery(db, bindings);
-			const expiry = {
-				...event,
-				id: "z-expiry",
-				action: "interaction.expiry.run",
-				occurredAt: new Date("2026-11-01T00:00:00Z"),
-			};
-			const newerAt = new Date("2026-11-02T00:00:00Z");
-			const newer = Array.from({ length: 500 }, (_, index) => ({
-				...event,
-				id: `a-newer-${String(index).padStart(3, "0")}`,
-				occurredAt: newerAt,
-			}));
-			// D1 uses insertion order; Postgres must deliver the older event even if queued last.
-			await insertAuditEventsBatch(
-				db,
-				dialect === "postgres" ? [...newer, expiry] : [expiry, ...newer],
-			);
-			// One organization is capped at 100 slots of the 500-row page.
-			expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(100);
-			expect(append.mock.calls[0]![1][0]?.id).toBe("z-expiry");
-			expect(
-				logs.sqlite
-					.prepare("SELECT id FROM audit_events WHERE id = 'z-expiry'")
-					.get(),
-			).toEqual({ id: "z-expiry" });
-			expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(401);
-			expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(100);
-			expect(append.mock.calls[1]![1][0]?.id).toBe("a-newer-099");
-		} finally {
-			logs.sqlite.close();
-			await close();
-		}
-	},
-);
-
-it.each([
-	{ dialect: "d1", backlog: 600 },
-	{ dialect: "postgres", backlog: 150 },
-] as const)(
-	"caps a failing organization's share of the $dialect drain page",
-	async ({ dialect, backlog }) => {
-		const { db, close } = await auditCore(dialect);
-		const logs = store();
-		const delivered = new Map<string, OrganizationAuditEvent[]>();
-		let unavailable = true;
-		const append = vi.fn(
-			async (org: string, events: OrganizationAuditEvent[]) => {
-				if (org === "org-bad" && unavailable)
-					throw new Error("Store unavailable");
-				const rows = delivered.get(org) ?? [];
-				rows.push(...events.map((row) => structuredClone(row)));
-				delivered.set(org, rows);
+it("keeps core audit delivery atomic and pending until both stores confirm", async ({
+	onTestFinished,
+}) => {
+	const coreBindings = await scopedCoreBindings(onTestFinished);
+	const logs = store();
+	onTestFinished(() => logs.sqlite.close());
+	const delivered = new Map<string, Map<string, OrganizationAuditEvent>>();
+	let unavailable = true;
+	const bindings = {
+		...coreBindings,
+		LOGS_DB: logs.binding,
+		WORKSPACE_RUNTIME: {
+			async organizationAuditAppend(
+				org: string,
+				events: OrganizationAuditEvent[],
+			) {
+				if (unavailable) throw new Error("Store unavailable");
+				const records =
+					delivered.get(org) ?? new Map<string, OrganizationAuditEvent>();
+				for (const item of events) records.set(item.id, structuredClone(item));
+				delivered.set(org, records);
 				return { status: "live" as const, value: events };
 			},
-		);
-		const bindings = {
-			LOGS_DB: logs.binding,
-			WORKSPACE_RUNTIME: { organizationAuditAppend: append },
-		};
-		const stuckIds = Array.from(
-			{ length: backlog },
-			(_, i) => `stuck-${String(i).padStart(4, "0")}`,
-		);
-		const healthyIds = Array.from(
-			{ length: 60 },
-			(_, i) => `healthy-${String(i).padStart(4, "0")}`,
-		);
-		const pending = [
-			...stuckIds.map((id) => ({ ...event, id, organizationId: "org-bad" })),
-			...healthyIds.map((id) => ({ ...event, id, organizationId: "org-good" })),
-		];
-
-		try {
-			configureAuditDelivery(db, bindings);
-			await insertAuditEventsBatch(db, pending);
-
-			await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
-				"pending",
-			);
-			const failedAttempt = append.mock.calls.find(
-				([org]) => org === "org-bad",
-			);
-			expect(failedAttempt?.[1].map((row) => row.id)).toEqual(
-				stuckIds.slice(0, 100),
-			);
-			expect(
-				delivered
-					.get("org-good")
-					?.map((row) => row.id)
-					.sort(),
-			).toEqual(healthyIds);
-			expect(
-				logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
-			).toEqual({ n: 60 });
-
-			unavailable = false;
-			for (let remaining = backlog; remaining > 0; remaining -= 100)
-				expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(
-					Math.min(100, remaining),
-				);
-			expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(0);
-			expect(delivered.get("org-bad")?.map((row) => row.id)).toEqual(stuckIds);
-		} finally {
-			logs.sqlite.close();
-			await close();
-		}
-	},
-);
-
-it("reaches healthy tenants queued behind a capped head page", async () => {
-	const main = store();
-	const logs = store();
-	const bulk = Array.from({ length: 450 }, (_, i) => ({
-		...event,
-		id: `bulk-${i}`,
-		organizationId: "org-bulk",
-	}));
-	const tail = Array.from({ length: 60 }, (_, i) => ({
-		...event,
-		id: `tail-${i}`,
-		organizationId: "org-tail",
-	}));
-	try {
-		configureAuditDelivery(main.db, {
-			LOGS_DB: logs.binding,
-			WORKSPACE_RUNTIME: {},
+		},
+	};
+	await withCoreStore(bindings, async () => {
+		const db = coreDb(bindings);
+		await db.insert(coreTable(db, organizations)).values({
+			id: event.organizationId,
+			name: "Before",
+			slug: "example",
 		});
-		await insertAuditEventsBatch(main.db, [...bulk, ...tail]);
-		expect((await readAuditDrainPage(main.db)).map(({ id }) => id)).toEqual(
-			[...bulk.slice(0, 100), ...tail].map(({ id }) => id),
+		const audit = {
+			...event,
+			id: "atomic",
+			action: "approval.approved",
+			occurredAt: new Date("2026-11-26T00:00:00Z"),
+		};
+		const restoreInsert = await failOutboxOperation(db, "INSERT");
+		await expect(
+			updateOrganization(db, event.organizationId, { name: "After" }, audit),
+		).rejects.toThrow("outbox insert unavailable");
+		expect((await getOrganizationById(db, event.organizationId))?.name).toBe(
+			"Before",
 		);
+		await restoreInsert();
+		await expect(
+			updateOrganization(db, event.organizationId, { name: "After" }, audit),
+		).resolves.toMatchObject({ name: "After" });
+		await insertAuditEvent(db, {
+			...event,
+			id: "denied",
+			action: "mcp.access.denied",
+		});
+		await insertAuditEventsBatch(db, [
+			{ ...event, id: "batch", organizationId: "org-other" },
+		]);
+		expect(
+			await readAuditEventById(db, event.organizationId, "atomic"),
+		).toMatchObject({ id: "atomic" });
+		expect(await readAuditEventById(db, "org-other", "atomic")).toBeUndefined();
+		expect(
+			await listGovernanceAuditEvents(db, event.organizationId),
+		).toHaveLength(1);
+		expect(
+			await listHomeOperatorDecisionAuditEvents(db, {
+				organizationId: event.organizationId,
+				since: new Date(0),
+				actions: [audit.action],
+				limit: 10,
+			}),
+		).toHaveLength(1);
+		await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
+			"pending",
+		);
+		expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(3);
+		unavailable = false;
+		const restoreDelete = await failOutboxOperation(db, "DELETE");
+		await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
+			"pending",
+		);
+		await restoreDelete();
+		expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(3);
+		await insertAuditEvent(db, {
+			...audit,
+			ignoreDuplicates: true,
+			occurredAt: new Date("2026-11-27T00:00:00Z"),
+		});
+		expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(1);
+		expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(0);
+		expect(delivered.get(event.organizationId)?.size).toBe(2);
+		expect(delivered.get("org-other")?.size).toBe(1);
+		expect(delivered.get(event.organizationId)?.get("atomic")).toMatchObject({
+			actorId: event.actorId,
+			timestamp: 1795651200,
+		});
+		expect(
+			(
+				await searchAuditEvents(db, {
+					organizationId: event.organizationId,
+				})
+			).data,
+		).toHaveLength(2);
+		expect(await coreRowCount(db, auditEvents)).toBe(0);
+		expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(0);
+		expect(
+			logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
+		).toEqual({ n: 3 });
+		await insertAuditEventsBatch(db, [{ ...event, id: "moving" }]);
+		let moved = false;
+		const duringDelivery = await readAuditStores(db, async (store) => {
+			const table = auditReadTable(store);
+			const rows = await store
+				.select(auditReadColumns(store))
+				.from(table)
+				.where(eq(table.id, "moving"));
+			if (!rows.length && !moved) {
+				moved = true;
+				await drainAuditDeliveryOutbox(db, bindings);
+			}
+			return rows;
+		});
+		expect(duringDelivery?.flat().some((row) => row.id === "moving")).toBe(
+			true,
+		);
+	});
+});
+
+it("delivers older expiry receipts before newer events with smaller IDs", async () => {
+	const { db, close } = await createMigratedPostgres();
+	const logs = store();
+	const append = vi.fn(
+		async (_org: string, events: OrganizationAuditEvent[]) => ({
+			status: "live" as const,
+			value: events,
+		}),
+	);
+	const bindings = {
+		LOGS_DB: logs.binding,
+		WORKSPACE_RUNTIME: { organizationAuditAppend: append },
+	};
+	try {
+		configureAuditDelivery(db, bindings);
+		const expiry = {
+			...event,
+			id: "z-expiry",
+			action: "interaction.expiry.run",
+			occurredAt: new Date("2026-11-01T00:00:00Z"),
+		};
+		const newerAt = new Date("2026-11-02T00:00:00Z");
+		const newer = Array.from({ length: 500 }, (_, index) => ({
+			...event,
+			id: `a-newer-${String(index).padStart(3, "0")}`,
+			occurredAt: newerAt,
+		}));
+		await insertAuditEventsBatch(db, [...newer, expiry]);
+		// One organization is capped at 100 slots of the 500-row page.
+		expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(100);
+		expect(append.mock.calls[0]![1][0]?.id).toBe("z-expiry");
+		expect(
+			logs.sqlite
+				.prepare("SELECT id FROM audit_events WHERE id = 'z-expiry'")
+				.get(),
+		).toEqual({ id: "z-expiry" });
+		expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(401);
+		expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(100);
+		expect(append.mock.calls[1]![1][0]?.id).toBe("a-newer-099");
 	} finally {
-		main.sqlite.close();
 		logs.sqlite.close();
+		await close();
+	}
+});
+
+it("caps a failing organization's share of the drain page", async () => {
+	const backlog = 600;
+	const { db, close } = await createMigratedPostgres();
+	const logs = store();
+	const delivered = new Map<string, OrganizationAuditEvent[]>();
+	let unavailable = true;
+	const append = vi.fn(
+		async (org: string, events: OrganizationAuditEvent[]) => {
+			if (org === "org-bad" && unavailable)
+				throw new Error("Store unavailable");
+			const rows = delivered.get(org) ?? [];
+			rows.push(...events.map((row) => structuredClone(row)));
+			delivered.set(org, rows);
+			return { status: "live" as const, value: events };
+		},
+	);
+	const bindings = {
+		LOGS_DB: logs.binding,
+		WORKSPACE_RUNTIME: { organizationAuditAppend: append },
+	};
+	const stuckIds = Array.from(
+		{ length: backlog },
+		(_, i) => `stuck-${String(i).padStart(4, "0")}`,
+	);
+	const healthyIds = Array.from(
+		{ length: 60 },
+		(_, i) => `healthy-${String(i).padStart(4, "0")}`,
+	);
+	const pending = [
+		...stuckIds.map((id) => ({ ...event, id, organizationId: "org-bad" })),
+		...healthyIds.map((id) => ({ ...event, id, organizationId: "org-good" })),
+	];
+
+	try {
+		configureAuditDelivery(db, bindings);
+		await insertAuditEventsBatch(db, pending);
+
+		await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
+			"pending",
+		);
+		const failedAttempt = append.mock.calls.find(([org]) => org === "org-bad");
+		expect(failedAttempt?.[1].map((row) => row.id)).toEqual(
+			stuckIds.slice(0, 100),
+		);
+		expect(
+			delivered
+				.get("org-good")
+				?.map((row) => row.id)
+				.sort(),
+		).toEqual(healthyIds);
+		expect(
+			logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
+		).toEqual({ n: 60 });
+
+		unavailable = false;
+		for (let remaining = backlog; remaining > 0; remaining -= 100)
+			expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(
+				Math.min(100, remaining),
+			);
+		expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(0);
+		expect(delivered.get("org-bad")?.map((row) => row.id)).toEqual(stuckIds);
+	} finally {
+		logs.sqlite.close();
+		await close();
 	}
 });
 
@@ -1059,7 +1005,7 @@ it("moves Postgres routine receipts whose milliseconds and trace_id LOGS_DB cann
 			[],
 			postgresClientView(pg.db),
 		);
-		await pg.db.insert(coreTable(pg.db, auditEvents)).values({
+		await pg.pg.insert(coreEvents).values({
 			...event,
 			id: "policy-approval",
 			action: "approval.approved",

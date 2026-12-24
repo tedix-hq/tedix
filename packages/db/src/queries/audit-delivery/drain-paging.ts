@@ -9,9 +9,9 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { auditDeliveryOutbox, auditEvents } from "../../schema/audit-events";
+import { auditDeliveryOutbox as outbox } from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/dialect";
+import type { auditEvents } from "../../schema/audit-events";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { OrganizationAuditEvent } from "../durable-sqlite/organization-log-rpc";
 
@@ -57,9 +57,8 @@ const SKIP_SCAN_STEPS = 32;
  */
 export async function organizationSharePage(
 	db: DbClient,
-	orderKey: SQL.Aliased<Date | number>,
+	orderKey: SQL.Aliased<Date>,
 ) {
-	const outbox = coreTable(db, auditDeliveryOutbox);
 	const organizations: string[] = [];
 	for (let found = SKIP_SCAN_STEPS; found === SKIP_SCAN_STEPS;) {
 		const next = await queuedOrganizations(db, organizations.at(-1));
@@ -98,11 +97,7 @@ export async function organizationSharePage(
 		.select(columns)
 		.from(outbox)
 		.where(
-			anyIds(
-				db,
-				outbox.id,
-				pages.flat().map((row) => row.id),
-			),
+			sql`${outbox.id} = ANY(${pgTextArray(pages.flat().map((row) => row.id))}::text[])`,
 		)
 		.orderBy(asc(outbox.timestamp), asc(outbox.id))
 		.limit(DRAIN_PAGE_LIMIT);
@@ -118,7 +113,6 @@ async function queuedOrganizations(
 	db: DbClient,
 	after: string | undefined,
 ): Promise<string[]> {
-	const outbox = coreTable(db, auditDeliveryOutbox);
 	const step = (index: number, previous?: SQLWrapper | string) =>
 		db.$with(`drain_skip_${index}`).as(
 			db

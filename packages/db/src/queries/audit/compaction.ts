@@ -1,10 +1,10 @@
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { and, desc, eq, or } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { indexedIdPredicates, jsonRead } from "../../core-store/dialect";
+import { and, desc, eq, or, sql } from "drizzle-orm";
+import { pgTextArray } from "../../core-store/dialect";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { auditEvents } from "../../schema/audit-events";
+import { auditEvents as coreEvents } from "../../schema-pg/core";
 import { chunkForBoundParams } from "../../utils/batch";
 import { toJsonValue } from "../../utils/json";
 import { readProjectedAuditEventsByIds } from "../audit-delivery/read";
@@ -31,7 +31,6 @@ export async function moveRoutineAuditEventsToLogs(
 ): Promise<number> {
 	const logs = getLogStores(db)?.logs;
 	if (!logs) return 0;
-	const table = coreTable(db, auditEvents);
 	// Separate action seeks keep old expiry receipts from starving approvals.
 	// New receipts move first; spare capacity drains the historical backlog.
 	const rows = (
@@ -39,23 +38,20 @@ export async function moveRoutineAuditEventsToLogs(
 			["approval.approved", "interaction.expiry.run"].map((action) =>
 				db
 					.select()
-					.from(table)
+					.from(coreEvents)
 					.where(
 						and(
-							eq(table.action, action),
+							eq(coreEvents.action, action),
 							action === "approval.approved"
 								? or(
-										eq(table.actorId, "policy"),
-										eq(jsonRead(db, table.metadata, ["resolvedBy"]), "policy"),
-										eq(
-											jsonRead(db, table.metadata, ["resolverProvenance"]),
-											"policy",
-										),
+										eq(coreEvents.actorId, "policy"),
+										sql`${coreEvents.metadata}->>'resolvedBy' = 'policy'`,
+										sql`${coreEvents.metadata}->>'resolverProvenance' = 'policy'`,
 									)
 								: undefined,
 						),
 					)
-					.orderBy(desc(table.timestamp))
+					.orderBy(desc(coreEvents.timestamp))
 					.limit(250),
 			),
 		)
@@ -82,14 +78,8 @@ export async function moveRoutineAuditEventsToLogs(
 		)
 			throw new Error(`Routine audit log copy mismatch: ${row.id}`);
 	}
-	const [deleteFirst, ...deleteRest] = indexedIdPredicates(
-		db,
-		table.id,
-		ids,
-	).map((predicate) => db.delete(table).where(predicate));
-	if (deleteFirst) {
-		if (deleteRest.length) await db.batch([deleteFirst, ...deleteRest]);
-		else await deleteFirst;
-	}
+	await db
+		.delete(coreEvents)
+		.where(sql`${coreEvents.id} = ANY(${pgTextArray(ids)}::text[])`);
 	return rows.length;
 }
