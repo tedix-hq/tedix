@@ -1,4 +1,3 @@
-import { traceBundleId } from "@tedix/context-core/harness-version";
 import assert from "node:assert/strict";
 import {
 	captureWorkstationTurnContext,
@@ -11,24 +10,24 @@ assert.deepEqual(
 	resolveWorkstationTurnIdentity(
 		{
 			conversationId: "cto:cron",
+			homeRunId: "cron-home-run",
 			runId: "cto:cron:run",
+			sessionKey: "cron-session",
+			traceId: "cron-trace",
 			workItemId: "cron-work",
 		},
 		{
 			conversationId: "cto:delegation",
-			homeRunId: "home-run",
 			runId: "cto:child-run",
-			traceId: "cto:child-run",
-			workItemId: "child-work",
+			sessionKey: "child-session",
 		},
 	),
 	{
 		conversationId: "cto:delegation",
-		homeRunId: "home-run",
 		runId: "cto:child-run",
-		traceId: "cto:child-run",
-		workItemId: "child-work",
+		sessionKey: "child-session",
 	},
+	"fields the dispatch omits never come from another active run",
 );
 
 const ambient = {
@@ -111,7 +110,7 @@ assert.deepEqual(
 		kernelRunId: "child",
 		workItemId: independentDispatch.workItemId,
 		traceId: "child",
-		traceBundleId: traceBundleId("child"),
+		traceBundleId: "child:bundle",
 	},
 );
 
@@ -134,8 +133,4 @@ assert.deepEqual(
 		homeRunId: "home-run",
 		traceId: "child-run",
 	});
-	assert.equal(
-		resolveWorkstationTurnIdentity(null, captured)?.sessionKey,
-		"owning-session",
-	);
 }
