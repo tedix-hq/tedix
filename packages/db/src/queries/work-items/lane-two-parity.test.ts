@@ -1,49 +1,48 @@
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import type { DbQueryClient } from "../../query-client";
-import { createMigratedPostgres } from "../../test/test-postgres";
-import { organizations } from "../../schema/organizations";
-import { projects } from "../../schema/projects";
-import { tedis } from "../../schema/tedis";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-} from "../../schema/external-agent-identity";
-import {
+	organizations,
+	projects,
+	tedis,
 	workAdmissions,
+	workAttempts,
 	workBudgetReservations,
-} from "../../schema/work-factory";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workItemComments, workItems } from "../../schema/work-items";
-import { getWorkApprovalProposal } from "./approval-reads";
-import { reassignIdleWork } from "./idle-reassignment";
-import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
-import { deriveWorkItemReadiness, readWorkItemReadiness } from "./readiness";
-import { grantLaneAttempt } from "./lane-attempt-grants";
-import { readWorkListReadiness } from "./list-readiness";
-import { listWorkItemReadinessProjection } from "./readiness-projection";
-import { listReadyWork } from "./scheduler";
-import { listWorkItemsPage } from "./work-item-lists";
-import { appendWorkAttemptSteps } from "./attempt-step-writes";
-import { listWorkAttemptSteps } from "./attempt-step-reads";
-import { sendWorkAttemptMessage } from "./attempt-messages";
-import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
-import { settleWorkItemAttempt } from "./attempt-settlement";
-import { startWorkItemAttempt } from "./attempts";
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/core";
+
+import type { DbQueryClient } from "../../query-client";
+import { createMigratedPostgres } from "../../test/test-postgres";
+
 import {
 	listLiveWorkAttemptHolders,
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempt-reads";
+import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
+import { getWorkApprovalProposal } from "./approval-reads";
+import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { sendWorkAttemptMessage } from "./attempt-messages";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { listWorkAttemptSteps } from "./attempt-step-reads";
+import { appendWorkAttemptSteps } from "./attempt-step-writes";
+import { startWorkItemAttempt } from "./attempts";
 import {
 	createWorkBudgetEnvelope,
-	getWorkBudgetEnvelopeByScope,
 	ensureWorkCostAlertEnvelope,
+	getWorkBudgetEnvelopeByScope,
 	listWorkBudgetEnvelopes,
 	markCreditBudgetAlerted,
 	updateWorkBudgetEnvelope,
 } from "./budgets";
+import { getScopedWorkItem } from "./factory-state";
+import { reassignIdleWork } from "./idle-reassignment";
+import { grantLaneAttempt } from "./lane-attempt-grants";
+import { readWorkListReadiness } from "./list-readiness";
+import { deriveWorkItemReadiness, readWorkItemReadiness } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 import {
 	createWorkResourcePool,
 	getWorkResourcePoolByKey,
@@ -51,9 +50,10 @@ import {
 	listWorkResourcePools,
 	updateWorkResourcePool,
 } from "./resources";
+import { listReadyWork } from "./scheduler";
 import { readWorkWaitPage } from "./wait";
-import { getScopedWorkItem } from "./factory-state";
 import { summarizeWorkCostVariance } from "./work-cost-variance";
+import { listWorkItemsPage } from "./work-item-lists";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";
@@ -87,7 +87,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 		id: string,
 		values: Partial<typeof workItems.$inferInsert> = {},
 	) =>
-		db.insert(coreTable(db, workItems)).values({
+		db.insert(workItems).values({
 			id,
 			orgId,
 			projectId: "trees",
@@ -101,7 +101,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 		principalId: string,
 		sessions: ReadonlyArray<[id: string, harness: string, model: string]>,
 	) =>
-		db.insert(coreTable(db, externalAgentSessions)).values(
+		db.insert(externalAgentSessions).values(
 			sessions.map(([id, harness, modelId]) => ({
 				id,
 				organizationId: orgId,
@@ -118,7 +118,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 			})),
 		);
 	const insertPrincipal = (id: string) =>
-		db.insert(coreTable(db, externalAgentPrincipals)).values({
+		db.insert(externalAgentPrincipals).values({
 			id,
 			organizationId: orgId,
 			key: id,
@@ -171,16 +171,16 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 		postgresClient = fixture.pg.$client;
 		close = fixture.close;
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: orgId, name: "Orchard", slug: orgId });
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: executor.id,
 			organizationId: orgId,
 			name: "Gardener",
 			slug: executor.id,
 			status: "active",
 		});
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: "trees",
 			orgId,
 			key: "TREES",
@@ -217,7 +217,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 		};
 		for (const attemptNumber of [1, 2]) {
 			const admissionId = `${workItemId}-admission-${attemptNumber}`;
-			await db.insert(coreTable(db, workAdmissions)).values({
+			await db.insert(workAdmissions).values({
 				...identity,
 				id: admissionId,
 				workItemVersion: 1,
@@ -227,7 +227,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 				expiresAt: expires,
 				createdAt: at,
 			});
-			await db.insert(coreTable(db, workAttempts)).values({
+			await db.insert(workAttempts).values({
 				...identity,
 				id: `${workItemId}-attempt-${attemptNumber}`,
 				admissionId,
@@ -304,13 +304,13 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 			expect(historyQueries).toBe(2);
 		} finally {
 			spy.mockRestore();
-			const items = coreTable(db, workItems);
+			const items = workItems;
 			await db.delete(items).where(inArray(items.id, workItemIds));
 		}
 	});
 
 	it("waits for umbrella children in readiness, dispatch and Attempt start", async () => {
-		const items = coreTable(db, workItems);
+		const items = workItems;
 		const parentId = "umbrella-parent";
 		const groupedId = "grouped-parent";
 		const childId = "umbrella-child";
@@ -588,7 +588,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 			});
 		const startAs = (harness: string, admission: Admission) =>
 			start(workItemId, admission, { executor: runner, ...session(harness) });
-		const items = coreTable(db, workItems);
+		const items = workItems;
 		const setWork = (values: Partial<typeof workItems.$inferInsert>) =>
 			db.update(items).set(values).where(eq(items.id, workItemId));
 		return {
@@ -671,7 +671,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 		expect(started.attempt.executorSessionId).toBe(
 			lane.session("codex").sessionId,
 		);
-		const events = coreTable(db, workEvents);
+		const events = workEvents;
 		const rows = await db
 			.select({ payload: events.payload })
 			.from(events)
@@ -763,7 +763,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 				actualCostMicros: 5_000_000,
 			},
 		]);
-		const reservations = coreTable(db, workBudgetReservations);
+		const reservations = workBudgetReservations;
 		expect(
 			await db
 				.select({
@@ -777,7 +777,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 			{ cost: 5_000_000, state: "consumed" },
 			{ cost: null, state: "released" },
 		]);
-		const comments = coreTable(db, workItemComments);
+		const comments = workItemComments;
 		expect(
 			await db
 				.select({ body: comments.body })

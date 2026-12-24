@@ -1,3 +1,22 @@
+import type { RoutingCalibrationAdjustmentRow } from "../schema/routing-mode";
+import type {
+	OptimizationSignalSource,
+	OptimizationSignalStatus,
+	OptimizationSignalType,
+} from "../schema/tedi-optimization-signals";
+import type { ExpertiseLevel } from "../schema/tedi-expertise";
+import type {
+	CuriositySource,
+	CuriosityStatus,
+} from "../schema/tedi-curiosity-queue";
+import type { TediArtifact, TediArtifactKind } from "../schema/tedi-artifacts";
+import type { MuscleMemoryKind, MuscleMemoryOrigin } from "../schema/cognitive";
+import type {
+	AgentSessionEventKind,
+	AgentSessionEventRow,
+	AgentSessionEventStatus,
+} from "../schema/agent-session-requests";
+import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
 import type { agentSessionRequests as d1AgentSessionRequests } from "../schema/agent-session-requests";
 import type {
 	capabilityLinks as d1CapabilityLinks,
@@ -195,7 +214,7 @@ import type {
 	D1RetentionMode,
 	D1RetentionPolicyRow,
 } from "../schema/d1-retention";
-import type { SkillEntry, SkillUsageOutcome } from "../schema/cognitive";
+import type { SkillUsageOutcome } from "../schema/cognitive";
 import type { WorkBudgetMode, WorkBudgetScope } from "../schema/work-budget";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { AdapterConfig, AdapterType } from "../schema/adapters";
@@ -353,10 +372,10 @@ export const agentSessionEvents = pgTable(
 		id: text("id").notNull().unique(),
 		organizationId: text("organization_id").notNull(),
 		userId: text("user_id").notNull(),
-		harness: text("harness").notNull(),
+		harness: text("harness").$type<WorkAgentSessionHarness>().notNull(),
 		sessionKey: text("session_key").notNull(),
 		repository: text("repository"),
-		kind: text("kind").notNull(),
+		kind: text("kind").$type<AgentSessionEventKind>().notNull(),
 		body: text("body").notNull(),
 		bodyR2Key: text("body_r2_key"),
 		hasActivity: boolean("has_activity").notNull().default(false),
@@ -364,11 +383,14 @@ export const agentSessionEvents = pgTable(
 		activity: text("activity"),
 		sourceAt: text("source_at").notNull(),
 		sourceKey: text("source_key").notNull(),
-		status: text("status").notNull(),
+		status: text("status").$type<AgentSessionEventStatus>().notNull(),
 		attempts: bigint("attempts", { mode: "number" }).notNull().default(0),
 		claimedAt: text("claimed_at"),
 		processedAt: text("processed_at"),
-		lessonReflection: jsonb("lesson_reflection"),
+		lessonReflection:
+			jsonb("lesson_reflection").$type<
+				NonNullable<AgentSessionEventRow["lessonReflection"]>
+			>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -6210,7 +6232,7 @@ export const knowledgeEntries = pgTable(
 		title: text("title").notNull(),
 		content: text("content").notNull(),
 		entryType: text("entry_type").notNull(),
-		sourceFactIds: jsonb("source_fact_ids"),
+		sourceFactIds: jsonb("source_fact_ids").$type<string[]>(),
 		sourceCount: bigint("source_count", { mode: "number" })
 			.notNull()
 			.default(0),
@@ -10853,13 +10875,15 @@ export const tediArtifacts = pgTable(
 		conversationId: text("conversation_id"),
 		runId: text("run_id"),
 		messageId: text("message_id"),
-		kind: text("kind").notNull(),
+		kind: text("kind").$type<TediArtifactKind>().notNull(),
 		name: text("name").notNull(),
 		mimeType: text("mime_type"),
 		uri: text("uri"),
 		sizeBytes: bigint("size_bytes", { mode: "number" }),
-		metadata: jsonb("metadata"),
-		accessClassification: text("access_classification"),
+		metadata: jsonb("metadata").$type<NonNullable<TediArtifact["metadata"]>>(),
+		accessClassification: text("access_classification").$type<
+			NonNullable<TediArtifact["accessClassification"]>
+		>(),
 		contentDigest: text("content_digest"),
 		producerExecutionId: text("producer_execution_id"),
 		accessEnvelope: text("access_envelope"),
@@ -11117,8 +11141,8 @@ export const tediCuriosityQueue = pgTable(
 		domain: text("domain").notNull(),
 		reason: text("reason").notNull(),
 		priority: doublePrecision("priority").notNull().default(0.5),
-		source: text("source").notNull(),
-		status: text("status").notNull().default("queued"),
+		source: text("source").$type<CuriositySource>().notNull(),
+		status: text("status").$type<CuriosityStatus>().notNull().default("queued"),
 		factsLearned: bigint("facts_learned", { mode: "number" })
 			.notNull()
 			.default(0),
@@ -11597,7 +11621,10 @@ export const tediExpertise = pgTable(
 		domainId: text("domain_id").notNull(),
 		factCount: bigint("fact_count", { mode: "number" }).notNull().default(0),
 		avgConfidence: doublePrecision("avg_confidence").notNull().default(0),
-		expertiseLevel: text("expertise_level").notNull().default("novice"),
+		expertiseLevel: text("expertise_level")
+			.$type<ExpertiseLevel>()
+			.notNull()
+			.default("novice"),
 		lastActivityAt: text("last_activity_at"),
 		createdAt: text("created_at").default(
 			sql.raw(
@@ -11638,7 +11665,9 @@ export const tediGrowthSnapshots = pgTable(
 		tediId: text("tedi_id").notNull(),
 		orgId: text("org_id").notNull(),
 		snapshotDate: text("snapshot_date").notNull(),
-		metrics: jsonb("metrics").notNull(),
+		metrics: jsonb("metrics")
+			.$type<import("../schema/tedi-growth-snapshots").GrowthSnapshotMetrics>()
+			.notNull(),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -11740,7 +11769,7 @@ export const tediMuscleMemory = pgTable(
 		id: text("id").primaryKey(),
 		tediId: text("tedi_id").notNull(),
 		organizationId: text("organization_id").notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind").$type<MuscleMemoryKind>().notNull(),
 		name: text("name").notNull(),
 		description: text("description"),
 		r2Path: text("r2_path"),
@@ -11752,11 +11781,11 @@ export const tediMuscleMemory = pgTable(
 			.notNull()
 			.default(0),
 		lastUsedAt: text("last_used_at"),
-		origin: text("origin").notNull(),
+		origin: text("origin").$type<MuscleMemoryOrigin>().notNull(),
 		version: bigint("version", { mode: "number" }).notNull().default(1),
 		sourceSkillId: text("source_skill_id"),
 		codeModule: text("code_module"),
-		allowedNamespaces: jsonb("allowed_namespaces"),
+		allowedNamespaces: jsonb("allowed_namespaces").$type<string[]>(),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -11880,15 +11909,18 @@ export const tediOptimizationSignals = pgTable(
 		id: text("id").primaryKey(),
 		tediId: text("tedi_id").notNull(),
 		organizationId: text("organization_id").notNull(),
-		type: text("type").notNull(),
-		source: text("source").notNull(),
+		type: text("type").$type<OptimizationSignalType>().notNull(),
+		source: text("source").$type<OptimizationSignalSource>().notNull(),
 		domain: text("domain").notNull(),
-		evidence: jsonb("evidence").notNull(),
+		evidence: jsonb("evidence").$type<string[]>().notNull(),
 		suggestedAction: text("suggested_action").notNull(),
 		estimatedImpact: doublePrecision("estimated_impact").notNull().default(0.5),
 		estimatedEffort: doublePrecision("estimated_effort").notNull().default(0.5),
 		roi: doublePrecision("roi").notNull().default(1),
-		status: text("status").notNull().default("detected"),
+		status: text("status")
+			.$type<OptimizationSignalStatus>()
+			.notNull()
+			.default("detected"),
 		resolvedAt: text("resolved_at"),
 		createdAt: text("created_at").default(
 			sql.raw(
@@ -16039,7 +16071,9 @@ export const routingCalibrationAdjustments = pgTable(
 		organizationId: text("organization_id").notNull(),
 		route: text("route").notNull(),
 		workKind: text("work_kind").notNull(),
-		action: text("action").notNull(),
+		action: text("action")
+			.$type<NonNullable<RoutingCalibrationAdjustmentRow["action"]>>()
+			.notNull(),
 		offset: doublePrecision("success_offset").notNull(),
 		previousOffset: doublePrecision("previous_success_offset").notNull(),
 		sampleCount: bigint("sample_count", { mode: "number" }).notNull(),

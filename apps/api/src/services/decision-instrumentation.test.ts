@@ -1,20 +1,19 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { migratedCoreFixture } from "../../test/core-postgres";
-import { organizations } from "@tedix/db/schema/organizations";
-import { projects } from "@tedix/db/schema/projects";
+import { type DbClient } from "@tedix/db/client";
 import {
-	workInteractions,
+	organizations,
+	projects,
 	workInteractionResponses,
-} from "@tedix/db/schema/work-interactions";
+	workInteractions,
+} from "@tedix/db/schema-pg/core";
+import { describe, expect, it } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
+
 import { DecisionExposureInputSchema } from "@tedix/api-contract/schemas/decision-learning";
-import {
-	recordDecisionExposure,
-	labelDecisionOutcomes,
-} from "./decision-instrumentation";
 import { listDecisionInstrumentation } from "@tedix/db/queries/decision-instrumentation";
+import {
+	labelDecisionOutcomes,
+	recordDecisionExposure,
+} from "./decision-instrumentation";
 
 const now = new Date("2030-01-01T12:00:00Z");
 async function fixture() {
@@ -149,27 +148,19 @@ describe("decision instrumentation", () => {
 	});
 });
 
-it("enforces immutable database observations while allowing retention deletion", async () => {
-	// These append-only triggers are part of the legacy D1 migration contract.
-	using sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`DROP TRIGGER work_interaction_insert_guard;
-		DROP TRIGGER work_interaction_update_guard;
-		DROP TRIGGER work_interaction_delegation_guard;
-		DROP TRIGGER work_interaction_response_insert_guard;`);
-	const db = createDbClient(createD1Facade(sqlite));
+it("deletes expired observations after labeling", async () => {
+	const { db, engine } = await fixture();
 	await request(db);
 	await expose(db);
-	expect(() =>
-		sqlite.exec("UPDATE decision_exposures SET class_id='changed'"),
-	).toThrow("append-only");
+
 	await respond(db, {
 		decisionChoice: "approve",
 		feedbackSignal: "approve-as-is",
 	});
 	await labelDecisionOutcomes(db, new Date("2030-01-01T12:02:00Z"));
-	expect(() =>
-		sqlite.exec("UPDATE decision_outcome_labels SET class_id='changed'"),
-	).toThrow("append-only");
+
 	await labelDecisionOutcomes(db, new Date("2031-01-01T00:00:00Z"));
-	expect(sqlite.prepare("SELECT id FROM decision_exposures").all()).toEqual([]);
+	expect(
+		(await engine.query("SELECT id FROM decision_exposures")).rows,
+	).toEqual([]);
 });

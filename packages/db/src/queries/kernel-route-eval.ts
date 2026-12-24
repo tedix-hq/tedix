@@ -1,4 +1,3 @@
-import type { KernelRuntimeRun } from "../schema/kernel-runtime-runs";
 import {
 	and,
 	asc,
@@ -12,42 +11,30 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import {
+	harnessSubjectEvalResults,
 	kernelRuntimeEvents,
-	tediRuntimeEvents,
-} from "../schema/runtime-event-ledgers";
-import {
 	kernelRuntimeRuns,
-	kernelRuntimeRunStoredColumns,
-} from "../schema/kernel-runtime-runs";
-import { harnessSubjectEvalResults } from "../schema/harness-evaluations";
-import { chunkForBoundParams } from "../utils/batch";
-/**
- * D1 stores JSON as text, and one malformed row would fail the whole query
- * under a bare json_extract, so D1 reads check json_valid first. Postgres
- * jsonb is always valid.
- */
-function validJsonRead(
-	db: object,
-	column: Parameters<typeof jsonRead>[1],
-	path: readonly string[],
-) {
-	const value = jsonRead(db, column, path);
-	return coreStore(db) === "d1"
-		? sql`CASE WHEN json_valid(${column}) THEN ${value} ELSE NULL END`
-		: value;
-}
+	tediRuntimeEvents,
+} from "../schema-pg/core";
 
-/** D1 caps bound parameters at 100 per statement; keep IN() lists ≤50. */
-const D1_IN_LIST_CHUNK = 50;
+import { getColumns } from "drizzle-orm";
+
+import { chunkForBoundParams } from "../utils/batch";
+
+// Keep generated lookup columns out of correction results.
+const {
+	workItemId: _workItemId,
+	targetTediId: _targetTediId,
+	...kernelRuntimeRunStoredColumns
+} = getColumns(kernelRuntimeRuns);
+const EVENT_PAGE_SIZE = 50;
 
 export async function listSettledKernelRunsForEvaluation(
 	db: DbClient,
 	input: { organizationId: string; cutoff: string; limit: number },
 ) {
-	const table = coreTable(db, kernelRuntimeRuns);
+	const table = kernelRuntimeRuns;
 	return db
 		.select({
 			id: table.id,
@@ -80,30 +67,20 @@ export async function listExistingKernelEvalResultIds(
 		resultIds: string[];
 	},
 ) {
-	const table = coreTable(db, harnessSubjectEvalResults);
-	// SQLite can scan a harness version's history instead of seeking by id.
-	const source =
-		coreStore(db) === "postgres"
-			? table
-			: sql`${table} INDEXED BY sqlite_autoindex_harness_subject_eval_results_1`;
-	const rows: Array<{ id: string }> = [];
-	// 80 IDs plus four scope parameters stay under D1's 100-parameter cap.
-	for (const chunk of chunkForBoundParams([...new Set(input.resultIds)], 80)) {
-		const matches = await db
-			.select({ id: sql<string>`${table.id}`.as("id") })
-			.from(source)
-			.where(
-				and(
-					eq(table.orgId, input.organizationId),
-					eq(table.subjectKind, "kernel"),
-					eq(table.subjectId, input.subjectId),
-					eq(table.harnessVersionId, input.harnessVersionId),
-					inArray(table.id, chunk),
-				),
-			);
-		rows.push(...matches);
-	}
-	return rows;
+	const table = harnessSubjectEvalResults;
+	if (!input.resultIds.length) return [];
+	return db
+		.select({ id: sql<string>`${table.id}`.as("id") })
+		.from(table)
+		.where(
+			and(
+				eq(table.orgId, input.organizationId),
+				eq(table.subjectKind, "kernel"),
+				eq(table.subjectId, input.subjectId),
+				eq(table.harnessVersionId, input.harnessVersionId),
+				sql`${table.id} = ANY(${sql.param(input.resultIds)}::text[])`,
+			),
+		);
 }
 
 /** A late base grade must not revive a run already corrected on a newer run.
@@ -113,11 +90,11 @@ export async function listCorrectedKernelRunIds(
 	input: { organizationId: string; runIds: string[] },
 ): Promise<string[]> {
 	if (input.runIds.length === 0) return [];
-	const table = coreTable(db, harnessSubjectEvalResults);
+	const table = harnessSubjectEvalResults;
 	const ids = [...new Set(input.runIds)];
 	const metadata = table.metadata;
-	const runId = sql<string>`${validJsonRead(db, metadata, ["runId"])}`;
-	const source = validJsonRead(db, metadata, ["source"]);
+	const runId = sql<string>`${metadata} ->> 'runId'`;
+	const source = sql`${metadata} ->> 'source'`;
 	const rows = await db
 		.select({ runId })
 		.from(table)
@@ -127,7 +104,7 @@ export async function listCorrectedKernelRunIds(
 				eq(table.subjectKind, "kernel"),
 				eq(table.subjectId, `kernel:${input.organizationId}`),
 				sql`${source} = 'kernel-route-correction'`,
-				anyIds(db, runId, ids),
+				sql`${runId} = ANY(${sql.param(ids)}::text[])`,
 			),
 		)
 		.groupBy(runId)
@@ -144,7 +121,7 @@ export async function listKernelEvaluationEvents(
 	},
 ) {
 	if (input.runIds.length === 0) return [];
-	const table = coreTable(db, kernelRuntimeEvents);
+	const table = kernelRuntimeEvents;
 	const selectChunk = (chunk: string[]) =>
 		db
 			.select({
@@ -162,7 +139,7 @@ export async function listKernelEvaluationEvents(
 	const rows: Awaited<ReturnType<typeof selectChunk>> = [];
 	for (const chunk of chunkForBoundParams(
 		[...new Set(input.runIds)],
-		D1_IN_LIST_CHUNK,
+		EVENT_PAGE_SIZE,
 	)) {
 		rows.push(
 			...(input.limitPerChunk
@@ -183,8 +160,8 @@ export async function listKernelRouteCorrectionEvents(
 		after?: { createdAt: string; id: string };
 	},
 ) {
-	const table = coreTable(db, kernelRuntimeEvents);
-	const validAction = validJsonRead(db, table.payload, ["action"]);
+	const table = kernelRuntimeEvents;
+	const validAction = sql`${table.payload} ->> 'action'`;
 	return db
 		.select({
 			id: table.id,
@@ -220,14 +197,14 @@ export async function listKernelRunsForCorrection(
 	input: { organizationId: string; runIds: string[] },
 ) {
 	if (input.runIds.length === 0) return [];
-	const table = coreTable(db, kernelRuntimeRuns);
+	const table = kernelRuntimeRuns;
 	return db
 		.select(kernelRuntimeRunStoredColumns)
 		.from(table)
 		.where(
 			and(
 				eq(table.organizationId, input.organizationId),
-				anyIds(db, table.id, [...new Set(input.runIds)]),
+				sql`${table.id} = ANY(${sql.param([...new Set(input.runIds)])}::text[])`,
 			),
 		);
 }
@@ -237,8 +214,8 @@ export async function listKernelEvalResultsForPriorRun(
 	db: DbClient,
 	input: { organizationId: string; runId: string },
 ) {
-	const table = coreTable(db, harnessSubjectEvalResults);
-	const runId = sql<string>`${validJsonRead(db, table.metadata, ["runId"])}`;
+	const table = harnessSubjectEvalResults;
+	const runId = sql<string>`${table.metadata} ->> 'runId'`;
 	return db
 		.select()
 		.from(table)
@@ -262,7 +239,7 @@ export async function getKernelCorrectionEvalRevision(
 	db: DbClient,
 	input: { organizationId: string; id: string },
 ) {
-	const table = coreTable(db, harnessSubjectEvalResults);
+	const table = harnessSubjectEvalResults;
 	return (
 		await db
 			.select()
@@ -283,7 +260,7 @@ export async function listChildTurnEvidenceEvents(
 	input: { organizationId: string; runIds: string[] },
 ) {
 	if (input.runIds.length === 0) return [];
-	const table = coreTable(db, tediRuntimeEvents);
+	const table = tediRuntimeEvents;
 	const selectChunk = (chunk: string[]) =>
 		db
 			.select({
@@ -303,7 +280,7 @@ export async function listChildTurnEvidenceEvents(
 	const rows: Awaited<ReturnType<typeof selectChunk>> = [];
 	for (const chunk of chunkForBoundParams(
 		[...new Set(input.runIds)],
-		D1_IN_LIST_CHUNK,
+		EVENT_PAGE_SIZE,
 	)) {
 		rows.push(...(await selectChunk(chunk)));
 	}

@@ -13,16 +13,16 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead } from "../core-store/dialect";
-import type { DbQueryClient } from "../query-client";
 import {
-	routingCalibrationAdjustments as d1RoutingCalibrationAdjustments,
-	routingDecisions as d1RoutingDecisions,
-	type RoutingCalibrationAdjustmentRow,
-} from "../schema/routing-mode";
-import { workAttemptOutcomes } from "../schema-pg/core";
-import { workItems as d1WorkItems } from "../schema/work-items";
+	routingCalibrationAdjustments,
+	routingDecisions,
+	workAttemptOutcomes,
+	workItems,
+} from "../schema-pg/core";
+
+import type { DbQueryClient } from "../query-client";
+import { type RoutingCalibrationAdjustmentRow } from "../schema/routing-mode";
+
 import { outcomeFailureAttribution } from "./work-items/attempt-failure-attribution";
 
 /** Organizations with a pick in the window. */
@@ -30,7 +30,7 @@ export async function listRoutingCalibrationOrganizations(
 	db: DbQueryClient,
 	params: { since: string; until: string },
 ) {
-	const decisions = coreTable(db, d1RoutingDecisions);
+	const decisions = routingDecisions;
 	const rows = await db
 		.selectDistinct({ organizationId: decisions.organizationId })
 		.from(decisions)
@@ -72,29 +72,17 @@ const CHOICE_FIELDS = [
  * exhausts a Worker's memory.
  */
 function chosenChoice(db: DbQueryClient, detail: SQLWrapper): SQL {
-	if (coreStore(db) === "postgres") {
-		const fields = sql.join(
-			CHOICE_FIELDS.map((field) =>
-				sql.raw(`'${field}', choice.value -> '${field}'`),
-			),
-			sql`, `,
-		);
-		return sql`(SELECT jsonb_build_object(${fields})
-			FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${jsonRead(db, detail, ["scoring", "choices"], "json")}) = 'array'
-				THEN ${jsonRead(db, detail, ["scoring", "choices"], "json")} ELSE '[]'::jsonb END) AS choice(value)
-			WHERE choice.value ->> 'key' = ${jsonRead(db, detail, ["scoring", "chosen"])}
-			LIMIT 1)`;
-	}
 	const fields = sql.join(
 		CHOICE_FIELDS.map((field) =>
-			sql.raw(`'${field}', json_extract(choice.value, '$.${field}')`),
+			sql.raw(`'${field}', choice.value -> '${field}'`),
 		),
 		sql`, `,
 	);
-	return sql`(SELECT json_object(${fields})
-		FROM json_each(${jsonRead(db, detail, ["scoring", "choices"])}) AS choice
-		WHERE json_extract(choice.value, '$.key') = ${jsonRead(db, detail, ["scoring", "chosen"])}
-		LIMIT 1)`;
+	return sql`(SELECT jsonb_build_object(${fields})
+			FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${detail} #> '{scoring,choices}') = 'array'
+				THEN ${detail} #> '{scoring,choices}' ELSE '[]'::jsonb END) AS choice(value)
+			WHERE choice.value ->> 'key' = ${detail} #>> '{scoring,chosen}'
+			LIMIT 1)`;
 }
 
 /**
@@ -112,7 +100,7 @@ export async function listRoutingCalibrationPickPage(
 		limit: number;
 	},
 ) {
-	const decisions = coreTable(db, d1RoutingDecisions);
+	const decisions = routingDecisions;
 	const rows = await db
 		.select({
 			id: decisions.id,
@@ -162,7 +150,7 @@ export async function listRoutingCalibrationAttempts(
 	const outcomes = workAttemptOutcomes;
 	return db
 		.select({
-			decisionId: sql<string>`${jsonRead(db, outcomes.metadata, ["routing", "decisionId"])}`,
+			decisionId: sql<string>`${outcomes.metadata} #>> '{routing,decisionId}'`,
 			organizationId: outcomes.orgId,
 			workKind: outcomes.workKind,
 			outcome: outcomes.outcome,
@@ -177,7 +165,7 @@ export async function listRoutingCalibrationAttempts(
 				eq(outcomes.orgId, params.organizationId),
 				gte(outcomes.finishedAt, params.since),
 				lte(outcomes.finishedAt, params.until),
-				isNotNull(jsonRead(db, outcomes.metadata, ["routing", "decisionId"])),
+				isNotNull(sql`${outcomes.metadata} #>> '{routing,decisionId}'`),
 				notInArray(outcomes.outcome, ["cancelled", "expired"]),
 			),
 		);
@@ -191,14 +179,12 @@ export async function listOpenRoutingCalibrationProposals(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const items = coreTable(db, d1WorkItems);
+	const items = workItems;
 	return db
 		.select({
 			id: items.id,
 			version: items.version,
-			key: sql<
-				string | null
-			>`${jsonRead(db, items.metadata, ["calibrationKey"])}`.as(
+			key: sql<string | null>`${items.metadata} #>> '{calibrationKey}'`.as(
 				"calibration_key",
 			),
 		})
@@ -207,13 +193,13 @@ export async function listOpenRoutingCalibrationProposals(
 			and(
 				eq(items.orgId, organizationId),
 				inArray(items.disposition, ["proposed", "accepted"]),
-				eq(jsonRead(db, items.metadata, ["source"]), "routing-calibration"),
+				eq(sql`${items.metadata} #>> '{source}'`, "routing-calibration"),
 			),
 		);
 }
 
 /** Where no later row for the same organization, route and kind of Work exists. */
-function latestAdjustment(table: typeof d1RoutingCalibrationAdjustments) {
+function latestAdjustment(table: typeof routingCalibrationAdjustments) {
 	return sql`not exists (select 1 from ${table} later_adjustment
 		where later_adjustment.organization_id = ${table.organizationId}
 			and later_adjustment.work_kind = ${table.workKind}
@@ -227,7 +213,7 @@ function latestAdjustment(table: typeof d1RoutingCalibrationAdjustments) {
 export async function listCurrentRoutingCalibrationAdjustments(
 	db: DbQueryClient,
 ) {
-	const adjustments = coreTable(db, d1RoutingCalibrationAdjustments);
+	const adjustments = routingCalibrationAdjustments;
 	return db
 		.select({
 			organizationId: adjustments.organizationId,
@@ -246,7 +232,7 @@ export async function readRoutingCalibrationOffsets(
 	db: DbQueryClient,
 	params: { organizationId: string; workKind: string },
 ): Promise<Map<string, number>> {
-	const adjustments = coreTable(db, d1RoutingCalibrationAdjustments);
+	const adjustments = routingCalibrationAdjustments;
 	const rows = await db
 		.select({ route: adjustments.route, offset: adjustments.offset })
 		.from(adjustments)
@@ -269,5 +255,5 @@ export async function insertRoutingCalibrationAdjustment(
 	db: DbQueryClient,
 	row: RoutingCalibrationAdjustmentRow,
 ) {
-	await db.insert(coreTable(db, d1RoutingCalibrationAdjustments)).values(row);
+	await db.insert(routingCalibrationAdjustments).values(row);
 }

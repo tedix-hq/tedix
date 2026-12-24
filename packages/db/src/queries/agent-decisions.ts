@@ -1,3 +1,8 @@
+import { sql } from "drizzle-orm";
+import {
+	learningInteractionEvents,
+	organizationMembers,
+} from "../schema-pg/core";
 /**
  * Agent decision journal reads. Records live in `learning_interaction_events`
  * on surface `agent_decision`: a decision is an event of kind `decided`; an
@@ -6,19 +11,14 @@
  */
 
 import { and, count, desc, eq, gte, or, type SQL } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, jsonRead } from "../core-store/dialect";
+
 import type { DbQueryClient } from "../query-client";
-import {
-	type LearningInteractionEventRow,
-	learningInteractionEvents as d1LearningInteractionEvents,
-} from "../schema/learning-feedback";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
+import { type LearningInteractionEventRow } from "../schema/learning-feedback";
 
 export const AGENT_DECISION_SURFACE = "agent_decision";
 export const AGENT_DECISION_TARGET_TYPE = "agent_decision";
 
-/** `created_at` is stored as UTC `YYYY-MM-DD HH:MM:SS` text on D1 and Postgres. */
+/** `created_at` is stored as UTC `YYYY-MM-DD HH:MM:SS` text on Postgres. */
 function utcTimestampText(iso: string): string {
 	return new Date(iso).toISOString().slice(0, 19).replace("T", " ");
 }
@@ -28,7 +28,6 @@ export async function countAgentDecisionsRecordedSince(
 	db: DbQueryClient,
 	input: { organizationId: string; agentSession: string; since: string },
 ): Promise<number> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const [row] = await db
 		.select({ total: count() })
 		.from(learningInteractionEvents)
@@ -50,7 +49,6 @@ export async function getAgentDecisionEvent(
 	db: DbQueryClient,
 	input: { organizationId: string; decisionId: string },
 ): Promise<LearningInteractionEventRow | null> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const [row] = await db
 		.select()
 		.from(learningInteractionEvents)
@@ -91,7 +89,6 @@ export async function listAgentDecisionJournal(
 		decisionClass?: string;
 	},
 ): Promise<LearningInteractionEventRow[]> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	let scope: SQL | undefined;
 	if (input.recordedBy) {
 		const predicates: SQL[] = [];
@@ -110,14 +107,14 @@ export async function listAgentDecisionJournal(
 		for (const [actorType, ids] of actorIdsByType) {
 			const match = and(
 				eq(learningInteractionEvents.actorType, actorType),
-				anyIds(db, learningInteractionEvents.actorId, [...ids]),
+				sql`${learningInteractionEvents.actorId} = ANY(${sql.param([...ids])}::text[])`,
 			);
 			if (match) predicates.push(match);
 		}
 		const threadIds = [...new Set(input.recordedBy.threadIds ?? [])];
 		if (threadIds.length > 0) {
 			predicates.push(
-				anyIds(db, learningInteractionEvents.threadId, threadIds),
+				sql`${learningInteractionEvents.threadId} = ANY(${sql.param(threadIds)}::text[])`,
 			);
 		}
 		if (predicates.length === 0) return [];
@@ -139,9 +136,7 @@ export async function listAgentDecisionJournal(
 					: undefined,
 				input.decisionClass
 					? eq(
-							jsonRead(db, learningInteractionEvents.metadata, [
-								"decisionClass",
-							]),
+							sql`${learningInteractionEvents.metadata} #>> '{decisionClass}'`,
 							input.decisionClass,
 						)
 					: undefined,
@@ -164,7 +159,7 @@ export async function listAgentDecisionJournal(
 				eq(learningInteractionEvents.scopeKind, "organization"),
 				eq(learningInteractionEvents.scopeId, input.organizationId),
 				eq(learningInteractionEvents.targetType, AGENT_DECISION_TARGET_TYPE),
-				anyIds(db, learningInteractionEvents.targetId, decisionIds),
+				sql`${learningInteractionEvents.targetId} = ANY(${sql.param(decisionIds)}::text[])`,
 			),
 		)
 		.orderBy(desc(learningInteractionEvents.occurredAt))
@@ -183,7 +178,7 @@ export async function listAgentDecisionsWithOutcome(
 ): Promise<Set<string>> {
 	const ids = [...new Set(input.decisionIds)];
 	if (ids.length === 0) return new Set();
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
+
 	const rows = await db
 		.selectDistinct({ targetId: learningInteractionEvents.targetId })
 		.from(learningInteractionEvents)
@@ -192,7 +187,7 @@ export async function listAgentDecisionsWithOutcome(
 				eq(learningInteractionEvents.organizationId, input.organizationId),
 				eq(learningInteractionEvents.surface, AGENT_DECISION_SURFACE),
 				eq(learningInteractionEvents.targetType, AGENT_DECISION_TARGET_TYPE),
-				anyIds(db, learningInteractionEvents.targetId, ids),
+				sql`${learningInteractionEvents.targetId} = ANY(${sql.param(ids)}::text[])`,
 			),
 		)
 		.limit(ids.length);
@@ -209,7 +204,6 @@ export async function listAgentDecisionRecorders(
 	db: DbQueryClient,
 	input: { since: string; limit: number },
 ): Promise<Array<{ organizationId: string; userId: string }>> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const rows = await db
 		.selectDistinct({
 			organizationId: learningInteractionEvents.organizationId,
@@ -240,7 +234,6 @@ export async function getActiveMemberUserIdForSubject(
 	db: DbQueryClient,
 	input: { organizationId: string; subject: string },
 ): Promise<string | null> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const [row] = await db
 		.select({ userId: organizationMembers.userId })
 		.from(organizationMembers)

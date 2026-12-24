@@ -1,20 +1,13 @@
 import { and, asc, desc, eq, getColumns, gt, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, sqliteIndexHint } from "../core-store/dialect";
 import {
 	decisionExposures,
 	decisionOutcomeLabels,
-} from "../schema/learning-feedback";
-import {
-	workInteractions,
-	workInteractionStoredColumns,
-} from "../schema/work-interactions";
-import { workApprovalProposals } from "../schema/work-approvals";
-import { workItems, workItemStoredColumns } from "../schema/work-items";
-import {
 	tediApprovalRequests,
-	approvalRequestStoredColumns,
-} from "../schema/approvals";
+	workApprovalProposals,
+	workInteractions,
+	workItems,
+} from "../schema-pg/core";
+
 import type { DbQueryClient } from "../query-client";
 
 export async function listDecisionInstrumentationSources(
@@ -26,21 +19,20 @@ export async function listDecisionInstrumentationSources(
 		mayReadApprovals: boolean;
 	},
 ) {
-	const postgres = coreStore(db) === "postgres";
-	const cards = coreTable(db, workInteractions);
-	const proposalRows = coreTable(db, workApprovalProposals);
-	const approvalRows = coreTable(db, tediApprovalRequests);
-	const itemsTable = coreTable(db, workItems);
+	const cards = workInteractions;
+	const proposalRows = workApprovalProposals;
+	const approvalRows = tediApprovalRequests;
+	const itemsTable = workItems;
 	const [interactions, proposals, approvals] = await db.batch([
 		db
-			.select(postgres ? getColumns(cards) : workInteractionStoredColumns)
+			.select(getColumns(cards))
 			.from(cards)
 			.where(
 				and(
 					eq(cards.orgId, p.organizationId),
 					eq(cards.targetType, "user"),
 					eq(cards.targetId, p.actorId),
-					anyIds(db, cards.id, p.cardIds),
+					sql`${cards.id} = ANY(${sql.param(p.cardIds)}::text[])`,
 				),
 			),
 		db
@@ -51,32 +43,26 @@ export async function listDecisionInstrumentationSources(
 					eq(proposalRows.orgId, p.organizationId),
 					eq(proposalRows.approverType, "user"),
 					eq(proposalRows.approverId, p.actorId),
-					anyIds(
-						db,
-						proposalRows.id,
+					sql`${proposalRows.id} = ANY(${sql.param(
 						p.cardIds
 							.filter((id) => id.startsWith("work-approval:"))
 							.map((id) => id.slice(14)),
-					),
+					)}::text[])`,
 				),
 			),
 		db
-			.select(
-				postgres ? getColumns(approvalRows) : approvalRequestStoredColumns,
-			)
+			.select(getColumns(approvalRows))
 			.from(approvalRows)
 			.where(
 				and(
 					eq(approvalRows.orgId, p.organizationId),
-					anyIds(
-						db,
-						approvalRows.id,
+					sql`${approvalRows.id} = ANY(${sql.param(
 						p.mayReadApprovals
 							? p.cardIds
 									.filter((id) => id.startsWith("approval:"))
 									.map((id) => id.slice(9))
 							: [],
-					),
+					)}::text[])`,
 				),
 			),
 	]);
@@ -87,12 +73,12 @@ export async function listDecisionInstrumentationSources(
 		]),
 	];
 	const items = await db
-		.select(postgres ? getColumns(itemsTable) : workItemStoredColumns)
+		.select(getColumns(itemsTable))
 		.from(itemsTable)
 		.where(
 			and(
 				eq(itemsTable.orgId, p.organizationId),
-				anyIds(db, itemsTable.id, ids),
+				sql`${itemsTable.id} = ANY(${sql.param(ids)}::text[])`,
 			),
 		);
 
@@ -103,7 +89,7 @@ export async function insertDecisionExposure(
 	db: DbQueryClient,
 	row: typeof decisionExposures.$inferInsert,
 ) {
-	const exposures = coreTable(db, decisionExposures);
+	const exposures = decisionExposures;
 	await db.insert(exposures).values(row).onConflictDoNothing();
 	return db
 		.select()
@@ -129,14 +115,12 @@ export async function listDecisionInstrumentation(
 		limit: number;
 	},
 ) {
-	const exposures = coreTable(db, decisionExposures);
-	const labels = coreTable(db, decisionOutcomeLabels);
+	const exposures = decisionExposures;
+	const labels = decisionOutcomeLabels;
 	const scope = and(
 		// This tautology offers the ordered index only to the list, preserving
 		// receipt lookups through the narrower tenant/person/card index.
-		coreStore(db) === "d1"
-			? sql`${sqliteIndexHint(db, exposures.occurredAt)} >= ''`
-			: sql`${exposures.occurredAt} >= ''`,
+		sql`${exposures.occurredAt} >= ''`,
 		eq(exposures.organizationId, p.organizationId),
 		eq(exposures.actorId, p.actorId),
 		gt(exposures.expiresAt, p.now),

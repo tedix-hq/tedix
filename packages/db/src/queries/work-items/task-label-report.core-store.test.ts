@@ -1,12 +1,15 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { tedis } from "../../schema/tedis";
-import { workAdmissions } from "../../schema/work-factory";
-import { workAttemptOutcomes, workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
+import {
+	organizations,
+	tedis,
+	workAdmissions,
+	workAttemptOutcomes,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
+
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
 import { summarizeRoutingOutcomes } from "./routing-outcome-summaries";
@@ -37,16 +40,16 @@ describe("task label report on Postgres", () => {
 			size: "large",
 		} as const;
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: orgId, name: orgId, slug: orgId });
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: "task-label-worker",
 			organizationId: orgId,
 			name: "Worker",
 			slug: "worker",
 		});
 		const expiresAt = "2099-01-01T00:00:00.000Z";
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id: workItemId,
 			orgId,
 			title: "Work",
@@ -65,7 +68,7 @@ describe("task label report on Postgres", () => {
 				executorId: "task-label-worker",
 				expiresAt,
 			} as const;
-			await db.insert(coreTable(db, workAdmissions)).values({
+			await db.insert(workAdmissions).values({
 				...identity,
 				id: admissionId,
 				workItemVersion: 1,
@@ -74,7 +77,7 @@ describe("task label report on Postgres", () => {
 				decidedAt: now,
 				createdAt: now,
 			});
-			await db.insert(coreTable(db, workAttempts)).values({
+			await db.insert(workAttempts).values({
 				...identity,
 				id: attemptId,
 				admissionId,
@@ -99,7 +102,7 @@ describe("task label report on Postgres", () => {
 				outcome: "succeeded",
 				finishedAt: now,
 			});
-			const outcomes = coreTable(db, workAttemptOutcomes);
+			const outcomes = workAttemptOutcomes;
 			const [persisted] = await db
 				.select({ metadata: outcomes.metadata })
 				.from(outcomes)

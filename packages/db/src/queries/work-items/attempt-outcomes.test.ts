@@ -1,6 +1,9 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
+import { workAttemptOutcomes } from "../../schema-pg/core";
+
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import type { DbQueryClient } from "../../query-client";
+import { type NewWorkAttemptOutcomeRow } from "../../schema/work-attempts";
 import {
 	applyMigrations,
 	corePostgresMigrations,
@@ -9,28 +12,23 @@ import {
 	createPostgresSessionStore,
 	testPostgresUrl,
 } from "../../test/test-postgres";
-import {
-	workAttemptOutcomes,
-	type NewWorkAttemptOutcomeRow,
-} from "../../schema/work-attempts";
+import { listRoutingCalibrationAttempts } from "../routing-calibration";
+import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
 import { listWorkItemAttempts } from "./attempt-reads";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
-import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import {
 	recordExpiredAttemptCost,
 	recordRecoveredRunnerUsage,
 } from "./expired-attempt-cost";
-import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
-import { buildRunnerUsageQueries, readRunnerUsage } from "./runner-usage";
-import { summarizeWorkCostVariance } from "./work-cost-variance";
-import { sumWorkItemRunCosts } from "./work-run-costs";
-import { summarizeTaskLabels } from "./task-label-report";
 import {
 	summarizeRoutingOutcomes,
 	sumRoutingSpendSince,
 } from "./routing-outcome-summaries";
-import { listRoutingCalibrationAttempts } from "../routing-calibration";
+import { buildRunnerUsageQueries, readRunnerUsage } from "./runner-usage";
+import { summarizeTaskLabels } from "./task-label-report";
+import { summarizeWorkCostVariance } from "./work-cost-variance";
+import { sumWorkItemRunCosts } from "./work-run-costs";
 
 type Db = DbQueryClient;
 type StartParams = Parameters<typeof startWorkItemAttempt>[1];
@@ -154,7 +152,7 @@ async function postgresFixture(
 		rows: (Partial<NewWorkAttemptOutcomeRow> & { id: string })[],
 	) =>
 		detached(() =>
-			db.insert(coreTable(db, workAttemptOutcomes)).values(
+			db.insert(workAttemptOutcomes).values(
 				rows.map((row): NewWorkAttemptOutcomeRow => ({
 					orgId: "org",
 					workItemId: row.id,
@@ -676,9 +674,7 @@ describe("attempt outcome records", () => {
 			"UPDATE work_budget_reservations SET consumed_micros=1200, version=2 WHERE id='budget'",
 		);
 		await sweepElapsedWorkAttempts(db, { now: iso(5) });
-		const expiredRows = await db
-			.select()
-			.from(coreTable(db, workAttemptOutcomes));
+		const expiredRows = await db.select().from(workAttemptOutcomes);
 		expect(expiredRows).toHaveLength(2);
 		expect(
 			expiredRows.find((row) => row.attemptId === "attempt-expired-bedrock"),
@@ -974,9 +970,7 @@ describe("attempt outcome records", () => {
 				},
 			},
 		});
-		expect(
-			await db.select().from(coreTable(db, workAttemptOutcomes)),
-		).toMatchObject([
+		expect(await db.select().from(workAttemptOutcomes)).toMatchObject([
 			{
 				attemptId: attempt.id,
 				projectId: "alpha",
@@ -1292,8 +1286,8 @@ describe("attempt outcome records", () => {
 		const outcomeRows = () =>
 			db
 				.select()
-				.from(coreTable(db, workAttemptOutcomes))
-				.orderBy(coreTable(db, workAttemptOutcomes).attemptNumber);
+				.from(workAttemptOutcomes)
+				.orderBy(workAttemptOutcomes.attemptNumber);
 		expect(await outcomeRows()).toMatchObject([
 			{ attemptId: rejected.id, reworkedAt: retriedAt },
 		]);
