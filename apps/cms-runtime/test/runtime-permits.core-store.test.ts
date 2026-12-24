@@ -5,7 +5,6 @@
  * deprovision queries through the runtime code that issues them.
  */
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreTable } from "@tedix/db/core-store/client";
 import type { DbClient } from "@tedix/db/client";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
@@ -24,9 +23,11 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
-import { cmsSites } from "../../../packages/db/src/schema/cms-sites";
-import { organizations } from "../../../packages/db/src/schema/organizations";
-import { tenantBundles } from "../../../packages/db/src/schema/tenant-bundles";
+import {
+	cmsSites,
+	organizations,
+	tenantBundles,
+} from "../../../packages/db/src/schema-pg/core";
 import { withCmsCoreStore, type CmsCoreStoreEnv } from "../src/core-store";
 import {
 	queryWithRestorePermit,
@@ -80,7 +81,7 @@ beforeAll(async () => {
 	db = fixture.db;
 	factory.create.mockImplementation(() => ({ db, close: async () => {} }));
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values({ id: "org", slug: "permits", name: "Permits" });
 }, 30_000);
 afterAll(async () => {
@@ -95,7 +96,7 @@ type Status = "active" | "paused" | "provisioning";
 async function site(status: Status = "active") {
 	const siteId = crypto.randomUUID();
 	const identity = { siteId, slug: `tenant-${siteId}`, restoreEpoch: 0 };
-	await db.insert(coreTable(db, cmsSites)).values({
+	await db.insert(cmsSites).values({
 		id: siteId,
 		organizationId: "org",
 		slug: identity.slug,
@@ -454,7 +455,7 @@ describe("CMS recovery capture purge admission on migrated Postgres", () => {
 		expect(missing.storage.get).not.toHaveBeenCalled();
 		await deprovisionReceipt(identity.siteId, identity.slug, "succeeded");
 		// A new site reusing the slug does not revoke the old site's receipt.
-		await db.insert(coreTable(db, cmsSites)).values({
+		await db.insert(cmsSites).values({
 			id: crypto.randomUUID(),
 			organizationId: "org",
 			slug: identity.slug,
@@ -587,6 +588,79 @@ describe("CMS media bucket administration on migrated Postgres", () => {
 		expect((await pending)?.status).toBe(200);
 		expect(await releaseCmsRestoreFence(queryDb(), closed)).toBe(true);
 	});
+
+	test.each([
+		[
+			"definite rejection",
+			"create",
+			0,
+			() =>
+				Response.json(
+					{ success: false, result: null, errors: [{ message: "denied" }] },
+					{ status: 403 },
+				),
+		],
+		[
+			"lost connection",
+			"repair",
+			1,
+			() => {
+				throw new Error("connection reset");
+			},
+		],
+		["invalid JSON", "create", 1, () => new Response("incomplete JSON")],
+		["unrecognized response", "create", 1, () => Response.json({})],
+	] as const)(
+		"%s during R2 %s leaves %i in-flight permit(s)",
+		async (_reason, intent, inFlight, createResponse) => {
+			const identity = await site(
+				intent === "create" ? "provisioning" : "active",
+			);
+			const fetch = vi.fn(async (_input: string, init?: RequestInit) =>
+				init?.method === "POST"
+					? createResponse()
+					: Response.json(
+							{
+								success: false,
+								result: null,
+								errors: [{ message: "missing" }],
+							},
+							{ status: 404 },
+						),
+			);
+			vi.stubGlobal("fetch", fetch);
+			expect((await provision(identity, intent))?.status).toBe(502);
+			expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+				true,
+			);
+			expect(
+				(await getCmsRestoreFenceState(queryDb(), identity)).inFlight,
+			).toBe(inFlight);
+		},
+	);
+
+	test("provider failure releases a repair permit while another site stays fenced", async () => {
+		const identity = await site();
+		const other = await site();
+		const closed = fence(other);
+		expect(await closeCmsRestoreFence(queryDb(), closed)).toBe(true);
+		const fetch = vi
+			.fn()
+			.mockResolvedValue(
+				Response.json(
+					{ success: false, result: null, errors: [{ message: "failed" }] },
+					{ status: 500 },
+				),
+			);
+		vi.stubGlobal("fetch", fetch);
+		expect((await provision(identity, "repair"))?.status).toBe(502);
+		expect((await getCmsRestoreFenceState(queryDb(), identity)).inFlight).toBe(
+			0,
+		);
+		expect((await provision(other, "repair"))?.status).toBe(503);
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(await releaseCmsRestoreFence(queryDb(), closed)).toBe(true);
+	});
 });
 
 test("recovery bundle lookup rejects duplicate active rows", async () => {
@@ -602,9 +676,7 @@ test("recovery bundle lookup rejects duplicate active rows", async () => {
 		isActive: true,
 		deployedAt: "2026-01-01T00:00:00.000Z",
 	});
-	await db
-		.insert(coreTable(db, tenantBundles))
-		.values([bundle(83, "old"), bundle(84, "new")]);
+	await db.insert(tenantBundles).values([bundle(83, "old"), bundle(84, "new")]);
 	const lookup = () =>
 		withCmsCoreStore(env, () => lookupUniqueRecoveryBundle(env as never, slug));
 	expect(await lookup()).toBeNull();

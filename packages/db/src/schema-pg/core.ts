@@ -85,6 +85,8 @@ import type {
  * swaps one for the other at runtime.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { AdapterConfig, AdapterType } from "../schema/adapters";
+import type { AppConfigVersionStatus } from "../schema/app-config-versions";
 import type {
 	McpPaymentAccountStatus,
 	McpPaymentCustodyMode,
@@ -124,6 +126,35 @@ import type { MachineToolCallStatus } from "@tedix/api-contract/schemas/machine-
 import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { MACHINE_STORED_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
 import type { MachineToolCallRequesterType } from "../schema/machines";
+import type { CmsSiteConfig } from "../schema/cms-sites";
+import type {
+	AppStatus as CatalogAppStatus,
+	AuthType as CatalogAuthType,
+	CatalogToolSource,
+	Category as CatalogCategory,
+	ConnectorType as CatalogConnectorType,
+	DeveloperType as CatalogDeveloperType,
+	DistributionChannel as CatalogDistributionChannel,
+	FirstSeen as CatalogFirstSeen,
+	HealthData as CatalogHealthData,
+	HealthStatus as CatalogHealthStatus,
+	McpMetadata as CatalogMcpMetadata,
+	ReviewStatus as CatalogReviewStatus,
+	RichContent as CatalogRichContent,
+	Scores as CatalogScores,
+	Source as CatalogSource,
+	SystemHints as CatalogSystemHints,
+} from "../schema/catalog";
+import type {
+	ErrorClass as CatalogErrorClass,
+	ToolDriftReportItem as CatalogToolDriftReportItem,
+	TransportType as CatalogTransportType,
+} from "../schema/catalog-sync";
+import type {
+	ToolTestErrorClass as CatalogToolTestErrorClass,
+	ToolTestInputSource as CatalogToolTestInputSource,
+	ToolTestType as CatalogToolTestType,
+} from "../schema/catalog-mcp";
 import type {
 	SupportAnswerSchema,
 	SupportConfiguration,
@@ -133,8 +164,27 @@ import type {
 } from "@tedix/api-contract/schemas/support";
 import type { WorkItemClass } from "@tedix/api-contract/schemas/work-item-record";
 import type { UpstreamHealthRecord } from "@tedix/api-contract/schemas/upstream-health";
-import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
-import type { ToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type {
+	ToolExecutionTaskSupport,
+	ToolIcon,
+	ToolInputJsonSchema,
+	ToolJsonSchema,
+	ToolSchemaDialect,
+	ToolSchemaSource,
+	ToolVisibility,
+} from "@tedix/api-contract/schemas/tools";
+import type {
+	ToolAnnotations,
+	ToolInvocationStatus,
+	ToolWriteCapability,
+} from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
+import type {
+	ToolReviewDiff,
+	ToolReviewPendingDefinition,
+	ToolReviewState,
+} from "../schema/tools";
+import type { ApprovalStatus } from "../schema/approvals";
 import type { z } from "zod";
 import {
 	pgSchema,
@@ -481,10 +531,10 @@ export const appAdapters = pgTable(
 		appId: text("app_id").notNull(),
 		name: text("name").notNull(),
 		displayName: text("display_name"),
-		adapterType: text("adapter_type").notNull(),
-		config: jsonb("config"),
-		fieldMappings: jsonb("field_mappings"),
-		verticals: jsonb("verticals"),
+		adapterType: text("adapter_type").$type<AdapterType>().notNull(),
+		config: jsonb("config").$type<AdapterConfig>(),
+		fieldMappings: jsonb("field_mappings").$type<Record<string, string>>(),
+		verticals: jsonb("verticals").$type<string[]>(),
 		enabled: boolean("enabled").default(true),
 		priority: bigint("priority", { mode: "number" }).default(0),
 		createdAt: text("created_at").default(
@@ -521,11 +571,15 @@ export const appCatalog = catalogSchema.table(
 		baseUrl: text("base_url"),
 		mcpEndpointNormalized: text("mcp_endpoint_normalized"),
 		mcpEndpointHash: text("mcp_endpoint_hash"),
-		connectorType: text("connector_type").notNull(),
-		distributionChannel: text("distribution_channel"),
-		developerType: text("developer_type"),
-		status: text("status").default("ENABLED"),
-		category: text("category"),
+		connectorType: text("connector_type")
+			.$type<CatalogConnectorType>()
+			.notNull(),
+		distributionChannel: text(
+			"distribution_channel",
+		).$type<CatalogDistributionChannel>(),
+		developerType: text("developer_type").$type<CatalogDeveloperType>(),
+		status: text("status").$type<CatalogAppStatus>().default("ENABLED"),
+		category: text("category").$type<CatalogCategory>(),
 		developer: text("developer"),
 		website: text("website"),
 		privacyPolicy: text("privacy_policy"),
@@ -535,22 +589,26 @@ export const appCatalog = catalogSchema.table(
 		service: text("service"),
 		logoUrl: text("logo_url"),
 		logoUrlDark: text("logo_url_dark"),
-		keywordsForDiscovery: jsonb("keywords_for_discovery"),
-		keywordsForTriggering: jsonb("keywords_for_triggering"),
+		keywordsForDiscovery: jsonb("keywords_for_discovery").$type<
+			string[] | null
+		>(),
+		keywordsForTriggering: jsonb("keywords_for_triggering").$type<
+			string[] | null
+		>(),
 		version: text("version"),
 		versionId: text("version_id"),
 		versionNotes: text("version_notes"),
-		reviewStatus: text("review_status"),
+		reviewStatus: text("review_status").$type<CatalogReviewStatus>(),
 		seoDescription: text("seo_description"),
-		screenshots: jsonb("screenshots"),
-		categories: jsonb("categories"),
-		subCategories: jsonb("sub_categories"),
+		screenshots: jsonb("screenshots").$type<string[] | null>(),
+		categories: jsonb("categories").$type<string[] | null>(),
+		subCategories: jsonb("sub_categories").$type<string[] | null>(),
 		hasWrites: boolean("has_writes").default(false),
 		hasInteractive: boolean("has_interactive").default(false),
 		hasFileSearch: boolean("has_file_search").default(false),
 		hasDeepResearch: boolean("has_deep_research").default(false),
 		hasSync: boolean("has_sync").default(false),
-		authTypes: jsonb("auth_types"),
+		authTypes: jsonb("auth_types").$type<CatalogAuthType[]>(),
 		supportsFullActions: boolean("supports_full_actions"),
 		mcpToolCount: bigint("mcp_tool_count", { mode: "number" }).default(0),
 		mcpResourceCount: bigint("mcp_resource_count", { mode: "number" }).default(
@@ -562,14 +620,16 @@ export const appCatalog = catalogSchema.table(
 		supportsPrompts: boolean("supports_prompts").default(false),
 		supportsSampling: boolean("supports_sampling").default(false),
 		supportsRoots: boolean("supports_roots").default(false),
-		healthStatus: text("health_status").default("unknown"),
+		healthStatus: text("health_status")
+			.$type<CatalogHealthStatus>()
+			.default("unknown"),
 		safetyStatus: text("safety_status"),
-		mcpMetadata: jsonb("mcp_metadata"),
-		healthData: jsonb("health_data"),
-		scores: jsonb("scores"),
-		systemHints: jsonb("system_hints"),
-		firstSeen: jsonb("first_seen"),
-		richContent: jsonb("rich_content"),
+		mcpMetadata: jsonb("mcp_metadata").$type<CatalogMcpMetadata>(),
+		healthData: jsonb("health_data").$type<CatalogHealthData>(),
+		scores: jsonb("scores").$type<CatalogScores>(),
+		systemHints: jsonb("system_hints").$type<CatalogSystemHints>(),
+		firstSeen: jsonb("first_seen").$type<CatalogFirstSeen>(),
+		richContent: jsonb("rich_content").$type<CatalogRichContent>(),
 		documentationUrl: text("documentation_url"),
 		supportUrl: text("support_url"),
 		scanAuthHeaders: text("scan_auth_headers"),
@@ -578,11 +638,14 @@ export const appCatalog = catalogSchema.table(
 		scanConnectionTemplate: text("scan_connection_template"),
 		scanOrganizationId: text("scan_organization_id"),
 		scanClientCredentialsTokenUrl: text("scan_client_credentials_token_url"),
-		rawData: jsonb("raw_data"),
+		rawData: jsonb("raw_data").$type<Record<string, JsonValue>>(),
 		sourceCreatedAt: text("source_created_at"),
 		lastSyncedAt: text("last_synced_at").notNull(),
 		syncSource: text("sync_source").default("api"),
-		toolSource: text("tool_source").notNull().default("upstream_mcp"),
+		toolSource: text("tool_source")
+			.$type<CatalogToolSource>()
+			.notNull()
+			.default("upstream_mcp"),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -647,7 +710,9 @@ export const appCatalogChanges = catalogSchema.table(
 	{
 		id: text("id").primaryKey(),
 		catalogAppId: text("catalog_app_id").notNull(),
-		changeType: text("change_type").notNull(),
+		changeType: text("change_type")
+			.$type<"added" | "removed" | "updated" | "version_bump">()
+			.notNull(),
 		fieldName: text("field_name"),
 		oldValue: text("old_value"),
 		newValue: text("new_value"),
@@ -680,17 +745,17 @@ export const appCatalogHealthHistory = catalogSchema.table(
 		id: text("id").primaryKey(),
 		catalogAppId: text("catalog_app_id").notNull(),
 		checkedAt: text("checked_at").notNull(),
-		status: text("status").notNull(),
+		status: text("status").$type<CatalogHealthStatus>().notNull(),
 		connectTimeMs: bigint("connect_time_ms", { mode: "number" }),
 		totalTimeMs: bigint("total_time_ms", { mode: "number" }),
-		transportUsed: text("transport_used"),
-		authState: text("auth_state"),
+		transportUsed: text("transport_used").$type<CatalogTransportType>(),
+		authState: text("auth_state").$type<"none" | "required" | "failed">(),
 		serverVersion: text("server_version"),
 		toolCount: bigint("tool_count", { mode: "number" }),
 		resourceCount: bigint("resource_count", { mode: "number" }),
 		promptCount: bigint("prompt_count", { mode: "number" }),
 		errorMessage: text("error_message"),
-		errorClass: text("error_class"),
+		errorClass: text("error_class").$type<CatalogErrorClass>(),
 	},
 	(t) => [
 		index("health_history_checked_idx").on(t.checkedAt),
@@ -825,19 +890,22 @@ export const appCatalogMcpTools = catalogSchema.table(
 		title: text("title"),
 		description: text("description"),
 		inputSchema: jsonb("input_schema")
+			.$type<ToolInputJsonSchema>()
 			.notNull()
 			.default(
 				sql.raw(
 					'\'{"type":"object","properties":{},"additionalProperties":false}\'',
 				),
 			),
-		outputSchema: jsonb("output_schema"),
-		icons: jsonb("icons"),
-		executionTaskSupport: text("execution_task_support"),
-		annotations: jsonb("annotations"),
-		meta: jsonb("meta"),
-		schemaDialect: text("schema_dialect"),
-		schemaSource: text("schema_source"),
+		outputSchema: jsonb("output_schema").$type<ToolJsonSchema | null>(),
+		icons: jsonb("icons").$type<ToolIcon[] | null>(),
+		executionTaskSupport: text(
+			"execution_task_support",
+		).$type<ToolExecutionTaskSupport | null>(),
+		annotations: jsonb("annotations").$type<ToolAnnotations | null>(),
+		meta: jsonb("meta").$type<Record<string, JsonValue> | null>(),
+		schemaDialect: text("schema_dialect").$type<ToolSchemaDialect>(),
+		schemaSource: text("schema_source").$type<ToolSchemaSource>(),
 		schemaSourceRef: text("schema_source_ref"),
 		schemaSourceHash: text("schema_source_hash"),
 		schemaSyncedAt: text("schema_synced_at"),
@@ -849,8 +917,8 @@ export const appCatalogMcpTools = catalogSchema.table(
 		testSuccessRate: doublePrecision("test_success_rate"),
 		avgLatencyMs: bigint("avg_latency_ms", { mode: "number" }),
 		testCount: bigint("test_count", { mode: "number" }).default(0),
-		exampleInput: jsonb("example_input"),
-		exampleOutput: jsonb("example_output"),
+		exampleInput: jsonb("example_input").$type<Record<string, JsonValue>>(),
+		exampleOutput: jsonb("example_output").$type<Record<string, JsonValue>>(),
 		aiClarityScore: doublePrecision("ai_clarity_score"),
 	},
 	(t) => [
@@ -884,20 +952,20 @@ export const appCatalogStoreListings = catalogSchema.table(
 	{
 		id: text("id").primaryKey(),
 		catalogAppId: text("catalog_app_id").notNull(),
-		source: text("source").notNull(),
+		source: text("source").$type<CatalogSource>().notNull(),
 		sourceAppId: text("source_app_id").notNull(),
-		regions: jsonb("regions"),
+		regions: jsonb("regions").$type<string[]>(),
 		storeUrl: text("store_url"),
-		reviewStatus: text("review_status"),
+		reviewStatus: text("review_status").$type<CatalogReviewStatus>(),
 		authRequired: boolean("auth_required").default(false),
 		storeLogoUrl: text("store_logo_url"),
 		storeDescription: text("store_description"),
 		popularityScore: bigint("popularity_score", { mode: "number" }),
 		trendingScore: bigint("trending_score", { mode: "number" }),
 		rank: bigint("rank", { mode: "number" }),
-		worksWith: jsonb("works_with"),
+		worksWith: jsonb("works_with").$type<string[]>(),
 		lastSyncedAt: text("last_synced_at").notNull(),
-		rawData: jsonb("raw_data"),
+		rawData: jsonb("raw_data").$type<Record<string, JsonValue>>(),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -921,7 +989,7 @@ export const appCatalogSyncLogs = catalogSchema.table(
 	{
 		id: text("id").primaryKey(),
 		syncType: text("sync_type").notNull(),
-		source: text("source"),
+		source: text("source").$type<CatalogSource>(),
 		startedAt: text("started_at").notNull(),
 		completedAt: text("completed_at"),
 		appsDiscovered: bigint("apps_discovered", { mode: "number" }).default(0),
@@ -930,7 +998,7 @@ export const appCatalogSyncLogs = catalogSchema.table(
 		appsFailed: bigint("apps_failed", { mode: "number" }).default(0),
 		status: text("status").default("running"),
 		error: text("error"),
-		details: jsonb("details"),
+		details: jsonb("details").$type<Record<string, JsonValue>>(),
 	},
 	(t) => [index("idx_app_catalog_sync_logs_started").on(t.startedAt, t.id)],
 );
@@ -941,14 +1009,16 @@ export const appCatalogToolTests = catalogSchema.table(
 		catalogAppId: text("catalog_app_id").notNull(),
 		toolName: text("tool_name").notNull(),
 		testedAt: text("tested_at").notNull(),
-		testType: text("test_type").notNull(),
-		inputSource: text("input_source").notNull(),
+		testType: text("test_type").$type<CatalogToolTestType>().notNull(),
+		inputSource: text("input_source")
+			.$type<CatalogToolTestInputSource>()
+			.notNull(),
 		success: boolean("success").notNull(),
 		latencyMs: bigint("latency_ms", { mode: "number" }),
 		errorMessage: text("error_message"),
-		errorClass: text("error_class"),
-		inputUsed: jsonb("input_used"),
-		outputReceived: jsonb("output_received"),
+		errorClass: text("error_class").$type<CatalogToolTestErrorClass>(),
+		inputUsed: jsonb("input_used").$type<Record<string, JsonValue>>(),
+		outputReceived: jsonb("output_received").$type<Record<string, JsonValue>>(),
 		outputValid: boolean("output_valid"),
 		aiModel: text("ai_model"),
 		aiPromptUsed: text("ai_prompt_used"),
@@ -979,8 +1049,11 @@ export const appConfigVersions = pgTable(
 		id: text("id").primaryKey().default(sql.raw("gen_random_uuid()::text")),
 		appId: text("app_id").notNull(),
 		version: bigint("version", { mode: "number" }).notNull(),
-		status: text("status").notNull().default("draft"),
-		config: jsonb("config").notNull(),
+		status: text("status")
+			.$type<AppConfigVersionStatus>()
+			.notNull()
+			.default("draft"),
+		config: jsonb("config").$type<JsonValue>().notNull(),
 		changeSummary: text("change_summary"),
 		publishedAt: text("published_at"),
 		publishedBy: text("published_by"),
@@ -1076,40 +1149,47 @@ export const appTools = pgTable(
 					'\'{"type":"object","properties":{},"additionalProperties":false}\'',
 				),
 			),
-		outputSchema: jsonb("output_schema"),
+		outputSchema: jsonb("output_schema").$type<ToolJsonSchema>(),
 		adapterScope: text("adapter_scope").default("primary"),
-		resultStrategy: text("result_strategy").default("merge"),
+		resultStrategy: text("result_strategy")
+			.$type<ResultStrategy>()
+			.default("merge"),
 		outputTemplate: text("output_template"),
 		widgetRoute: text("widget_route"),
 		widgetKey: text("widget_key"),
 		widgetAccessible: boolean("widget_accessible").default(true),
 		authRequired: boolean("auth_required").default(false),
-		visibility: text("visibility").default("public"),
-		icons: jsonb("icons"),
-		executionTaskSupport: text("execution_task_support"),
-		annotations: jsonb("annotations"),
+		visibility: text("visibility").$type<ToolVisibility>().default("public"),
+		icons: jsonb("icons").$type<ToolIcon[]>(),
+		executionTaskSupport: text(
+			"execution_task_support",
+		).$type<ToolExecutionTaskSupport>(),
+		annotations: jsonb("annotations").$type<ToolAnnotations>(),
 		writeCapability: text("write_capability").$type<ToolWriteCapability>(),
 		actionType: text("action_type"),
 		sensitiveData: boolean("sensitive_data").notNull().default(false),
 		publicEgress: boolean("public_egress").notNull().default(false),
-		meta: jsonb("meta"),
-		invocationStatus: jsonb("invocation_status"),
-		fileParams: jsonb("file_params"),
+		meta: jsonb("meta").$type<Record<string, JsonValue>>(),
+		invocationStatus: jsonb("invocation_status").$type<ToolInvocationStatus>(),
+		fileParams: jsonb("file_params").$type<string[]>(),
 		widgetDescription: text("widget_description"),
 		widgetPrefersBorder: boolean("widget_prefers_border").default(true),
 		widgetDomain: text("widget_domain"),
 		config: jsonb("config").$type<Record<string, JsonValue>>(),
-		schemaDialect: text("schema_dialect"),
-		schemaSource: text("schema_source"),
+		schemaDialect: text("schema_dialect").$type<ToolSchemaDialect>(),
+		schemaSource: text("schema_source").$type<ToolSchemaSource>(),
 		schemaSourceRef: text("schema_source_ref"),
 		schemaSourceHash: text("schema_source_hash"),
 		schemaSyncedAt: text("schema_synced_at"),
 		contractHash: text("contract_hash"),
 		enabled: boolean("enabled").default(true),
-		reviewState: text("review_state").notNull().default("live"),
-		reviewDiff: jsonb("review_diff"),
+		reviewState: text("review_state")
+			.$type<ToolReviewState>()
+			.notNull()
+			.default("live"),
+		reviewDiff: jsonb("review_diff").$type<ToolReviewDiff>(),
 		reviewBatchId: text("review_batch_id"),
-		reviewPending: jsonb("review_pending"),
+		reviewPending: jsonb("review_pending").$type<ToolReviewPendingDefinition>(),
 		sortOrder: bigint("sort_order", { mode: "number" }).default(0),
 		createdAt: text("created_at").default(
 			sql.raw(
@@ -3170,10 +3250,22 @@ export const cmsDomainClaims = pgTable(
 		organizationId: text("organization_id").notNull(),
 		siteId: text("site_id"),
 		hostname: text("hostname").notNull(),
-		kind: text("kind").notNull().default("primary"),
+		kind: text("kind")
+			.$type<"primary" | "www_alias" | "organization">()
+			.notNull()
+			.default("primary"),
 		verificationToken: text("verification_token").notNull(),
 		providerHostnameId: text("provider_hostname_id"),
-		status: text("status").notNull().default("pending"),
+		status: text("status")
+			.$type<
+				| "pending"
+				| "provisioning"
+				| "active"
+				| "removing"
+				| "removing_provisioning"
+			>()
+			.notNull()
+			.default("pending"),
 		expiresAt: text("expires_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -3262,7 +3354,10 @@ export const cmsSites = pgTable(
 		slug: text("slug").notNull(),
 		name: text("name").notNull(),
 		description: text("description"),
-		status: text("status").notNull().default("active"),
+		status: text("status")
+			.$type<"active" | "paused" | "provisioning">()
+			.notNull()
+			.default("active"),
 		restoreEpoch: bigint("restore_epoch", { mode: "number" })
 			.notNull()
 			.default(0),
@@ -3270,7 +3365,7 @@ export const cmsSites = pgTable(
 		customDomain: text("custom_domain").unique(),
 		publicPathPrefix: text("public_path_prefix"),
 		templateSlug: text("template_slug").notNull().default("tedix"),
-		config: jsonb("config"),
+		config: jsonb("config").$type<CmsSiteConfig>(),
 		mcpAppId: text("mcp_app_id"),
 		authoringAppId: text("authoring_app_id"),
 		createdAt: text("created_at")
@@ -9827,7 +9922,7 @@ export const skillEntries = pgTable(
 		agentSkillsFormat: text("agent_skills_format"),
 		r2Path: text("r2_path"),
 		appId: text("app_id"),
-		toolIds: jsonb("tool_ids"),
+		toolIds: jsonb("tool_ids").$type<string[]>(),
 		mcpAppBindings: jsonb("mcp_app_bindings"),
 		summary: text("summary"),
 		tags: jsonb("tags"),
@@ -10345,13 +10440,13 @@ export const tediApprovalRequests = pgTable(
 		orgId: text("org_id").notNull(),
 		actionType: text("action_type").notNull(),
 		description: text("description").notNull(),
-		payload: jsonb("payload").notNull(),
+		payload: jsonb("payload").$type<Record<string, JsonValue>>().notNull(),
 		workItemId: text("work_item_id"),
 		executionStatus: text("execution_status"),
 		executionDismissedAt: text("execution_dismissed_at"),
 		consumedAt: text("consumed_at"),
 		delegatedOwnerId: text("delegated_owner_id"),
-		status: text("status").notNull().default("pending"),
+		status: text("status").$type<ApprovalStatus>().notNull().default("pending"),
 		createdAt: text("created_at").notNull(),
 		expiresAt: text("expires_at").notNull(),
 		resolvedAt: text("resolved_at"),
@@ -12826,7 +12921,7 @@ export const upstreamDriftReports = catalogSchema.table(
 		changedTools: bigint("changed_tools", { mode: "number" })
 			.notNull()
 			.default(0),
-		drifts: jsonb("drifts").notNull(),
+		drifts: jsonb("drifts").$type<CatalogToolDriftReportItem[]>().notNull(),
 		summary: text("summary").notNull(),
 		checkedAt: text("checked_at")
 			.notNull()

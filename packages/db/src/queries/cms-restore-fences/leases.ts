@@ -1,7 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { cmsRestorePermits as schemaCmsRestorePermits } from "../../schema/cms-restore-fences";
+import { cmsRestorePermits } from "../../schema-pg/core";
 import { cmsDateTime } from "../cms-write-batch";
 import type { CmsRestorePermitParams } from "./permits";
 
@@ -22,7 +21,6 @@ export async function renewCmsRestorePermitLease(
 	db: DbQueryClient,
 	input: CmsRestorePermitParams,
 ): Promise<boolean> {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const [rows] = await db.batch([
 		db
 			.update(cmsRestorePermits)
@@ -51,7 +49,6 @@ export interface DeleteExpiredCmsRestorePermitLeasesParams {
 }
 
 function expiredPermit(db: DbQueryClient, now: string) {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	return and(
 		sql`${cmsRestorePermits.id} LIKE 'lease:v1:%'`,
 		sql`${cmsRestorePermits.enteredAt} <= ${cmsDateTime(db, now, -CMS_RESTORE_LEASE_SECONDS)}`,
@@ -66,7 +63,6 @@ export async function deleteExpiredCmsRestorePermitLeases(
 	db: DbQueryClient,
 	input: DeleteExpiredCmsRestorePermitLeasesParams,
 ): Promise<Array<{ id: string; siteId: string; kind: string }>> {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	if (
 		!Number.isSafeInteger(input.limit) ||
 		input.limit < 1 ||

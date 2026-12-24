@@ -120,7 +120,8 @@ for (const store of ["d1", "postgres"] as const)
 			]);
 		});
 
-		describe("cms-control-plane", () => {
+		// The CMS control-plane queries are native Postgres; D1 no longer runs them.
+		describe.skipIf(store === "d1")("cms-control-plane", () => {
 			const site = { siteId: "cms-site", slug: "acme", restoreEpoch: 0 };
 
 			beforeAll(async () => {

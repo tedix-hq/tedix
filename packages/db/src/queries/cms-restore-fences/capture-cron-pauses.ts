@@ -1,11 +1,10 @@
 import { and, eq, exists, isNotNull, or, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
-	cmsCaptureCronPauses as schemaCmsCaptureCronPauses,
-	cmsRestorePermits as schemaCmsRestorePermits,
-} from "../../schema/cms-restore-fences";
-import { cmsSites as schemaCmsSites } from "../../schema/cms-sites";
+	cmsCaptureCronPauses,
+	cmsRestorePermits,
+	cmsSites,
+} from "../../schema-pg/core";
 import { cmsEpochNow, runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 import {
 	siteHasNoDeprovision,
@@ -22,8 +21,6 @@ function buildDeletePausedCmsScheduledPermitsStatement(
 	siteId: string,
 	pauseCondition: SQL | undefined,
 ) {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
 	return db.delete(cmsRestorePermits).where(
 		and(
 			eq(cmsRestorePermits.siteId, siteId),
@@ -44,7 +41,6 @@ export async function abortCmsCaptureCronPause(
 	db: DbQueryClient,
 	input: CmsCaptureCronPauseParams,
 ): Promise<number> {
-	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
 	const pauseCondition = and(
 		eq(cmsCaptureCronPauses.siteId, input.siteId),
 		eq(cmsCaptureCronPauses.slug, input.slug),
@@ -69,8 +65,6 @@ export async function claimCmsCaptureCronPause(
 	db: DbQueryClient,
 	input: CmsCaptureCronPauseParams,
 ): Promise<boolean> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
 	const rows = await runCmsWrite(
 		db,
 		db
@@ -122,7 +116,6 @@ export async function confirmCmsCaptureCronPause(
 	db: DbQueryClient,
 	input: CmsCaptureCronPauseParams,
 ): Promise<boolean> {
-	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
 	const rows = await runCmsWrite(
 		db,
 		db
@@ -146,7 +139,6 @@ export async function assertCmsCaptureCronPause(
 	db: DbQueryClient,
 	input: CmsCaptureCronPauseParams,
 ): Promise<boolean> {
-	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
 	const rows = await runCmsWrite(
 		db,
 		db
@@ -170,7 +162,6 @@ export async function releaseCmsCaptureCronPause(
 	db: DbQueryClient,
 	input: CmsCaptureCronPauseParams,
 ): Promise<boolean> {
-	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
 	const pauseCondition = and(
 		eq(cmsCaptureCronPauses.siteId, input.siteId),
 		eq(cmsCaptureCronPauses.slug, input.slug),

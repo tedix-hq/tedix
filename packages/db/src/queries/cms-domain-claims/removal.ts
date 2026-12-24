@@ -1,11 +1,7 @@
 import { and, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	cmsDomainClaims as schemaCmsDomainClaims,
-	type CmsDomainClaimRow,
-} from "../../schema/cms-domain-claims";
-import { cmsSites as schemaCmsSites } from "../../schema/cms-sites";
+import { cmsDomainClaims, cmsSites } from "../../schema-pg/core";
+import type { CmsDomainClaimRow } from "../../schema/cms-domain-claims";
 import { runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 import { PROVISIONING_STALE_MS } from "./provisioning";
 import { getCmsDomainClaimForSite } from "./records";
@@ -17,8 +13,6 @@ export async function beginRemovingCmsDomainClaim(
 	input: CmsDomainClaimKey,
 	now = new Date(),
 ): Promise<CmsDomainClaimRow | null> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const claim = await getCmsDomainClaimForSite(db, input);
 	if (!claim) return null;
 	if (claim.status === "removing" || claim.status === "removing_provisioning")
@@ -88,8 +82,6 @@ export async function beginRemovingReplacedCmsDomainClaim(
 	db: DbQueryClient,
 	input: CmsDomainClaimKey,
 ): Promise<CmsDomainClaimRow | null> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const [claim] = await runCmsWrite(
 		db,
 		db
@@ -130,7 +122,6 @@ export async function removeCmsDomainClaim(
 	db: DbQueryClient,
 	input: CmsDomainClaimKey,
 ): Promise<boolean> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
 	const deleted = await runCmsWrite(
 		db,
 		db

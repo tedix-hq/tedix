@@ -1,21 +1,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { PublicRestorePermits } from "./public-restore-permits";
-import {
-	afterEach,
-	beforeAll,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import {
-	closeCmsRestoreFence,
-	getCmsRestoreEpoch,
-	getCmsRestoreFenceState,
-	releaseCmsRestoreFence,
-} from "@tedix/db/queries/cms-restore-fences/fences";
+import { describe, expect, test, vi } from "vite-plus/test";
 import {
 	type CmsAiSearchAdmissionService,
 	TenantAiSearch,
@@ -27,75 +13,29 @@ import type { EmDashDB } from "./emdash-db";
 // Load the Worker exports before the test pool resolves DB_DO.
 import "./index";
 
-const platformD1 = (env as unknown as { PLATFORM_DB: D1Database }).PLATFORM_DB;
-const db = createDbQueryClient(platformD1);
 const coordinators = (
 	env as unknown as { DB_DO: DurableObjectNamespace<EmDashDB> }
 ).DB_DO;
-let now = 0;
-const cleanups: Array<() => Promise<void>> = [];
-function clockFor(coordinator: DurableObjectStub<EmDashDB>) {
-	return {
-		now: () => now,
-		schedule: (task: () => Promise<void>, delayMs: number) =>
-			new Promise<void>((resolve, reject) => {
-				const expiresAt = now + delayMs;
-				cleanups.push(async () => {
-					if (now < expiresAt) throw new Error("reservation has not expired");
-					// Resolve waitUntil's promise in the object that created it.
-					await runInDurableObject(coordinator, async () => {
-						try {
-							await task();
-							resolve();
-						} catch (error) {
-							reject(error);
-							throw error;
-						}
-					});
-				});
-			}),
-	};
-}
-async function reservationExpiry() {
-	now += 10_100;
-	for (const cleanup of cleanups.splice(0)) await cleanup();
-}
-afterEach(async () => {
-	await reservationExpiry();
-});
+/** A coordinator that admits every borrower; the shared-core permit paths run
+ * against Postgres in test/tenant-ai-search.core-store.test.ts. */
+const admittingDb = {
+	idFromName: (name: string) => name,
+	get: () => ({
+		runWithRestorePermit: async (
+			_identity: unknown,
+			run: () => Promise<void>,
+		) => run(),
+	}),
+} as unknown as DurableObjectNamespace;
 
-beforeAll(async () => {
-	await platformD1.batch(
-		[
-			"CREATE TABLE IF NOT EXISTS cms_sites (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, status TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, config TEXT)",
-			"CREATE TABLE IF NOT EXISTS cms_restore_fences (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL, capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-			"CREATE TABLE IF NOT EXISTS cms_deprovision_operations (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'queued')",
-			"CREATE TABLE IF NOT EXISTS cms_restore_permits (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, entered_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-			"CREATE TABLE IF NOT EXISTS cms_capture_cron_pauses (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL, expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER)",
-		].map((sql) => platformD1.prepare(sql)),
-	);
-});
-
-async function site() {
+function site() {
 	const siteId = crypto.randomUUID();
-	const slug = `tenant-${siteId}`;
-	await platformD1
-		.prepare("INSERT INTO cms_sites (id, slug, status) VALUES (?, ?, 'active')")
-		.bind(siteId, slug)
-		.run();
-	const coordinator = coordinators.get(coordinators.idFromName(slug));
-	await runInDurableObject(coordinator, (instance) => {
-		Object.assign(instance, {
-			databasePermits: new PublicRestorePermits(
-				undefined,
-				clockFor(coordinator),
-			),
-		});
-	});
-	await coordinator.query(
-		"CREATE TABLE content (id INTEGER PRIMARY KEY, title TEXT)",
-	);
-	return { siteId, slug, instanceId: `instance-${siteId}`, restoreEpoch: 0 };
+	return {
+		siteId,
+		slug: `tenant-${siteId}`,
+		instanceId: `instance-${siteId}`,
+		restoreEpoch: 0,
+	};
 }
 
 /** The API's admission for an organization whose route is allowed. */
@@ -121,7 +61,7 @@ function admissionService() {
 }
 
 function facade(
-	identity: Awaited<ReturnType<typeof site>>,
+	identity: ReturnType<typeof site>,
 	namespace: TenantAiSearchNamespace,
 	namespaceDb: DurableObjectNamespace = coordinators,
 	api: CmsAiSearchAdmissionService = admissionService(),
@@ -175,7 +115,7 @@ async function tenant(
 		api?: CmsAiSearchAdmissionService;
 	} = {},
 ) {
-	const identity = await site();
+	const identity = site();
 	const service = provider();
 	const entrypoint = facade(
 		identity,
@@ -233,62 +173,6 @@ describe("tenant AI Search restore permit", () => {
 		expect(service.upload).not.toHaveBeenCalled();
 	});
 
-	test("drains a delayed item upload, then denies writes on a closed site", async () => {
-		const { identity, service, instance } = await tenant();
-		let finish!: (value: { id: string }) => void;
-		service.upload.mockImplementationOnce(
-			() => new Promise<{ id: string }>((resolve) => (finish = resolve)),
-		);
-		const pending = instance.items.upload("page", "body");
-		await vi.waitFor(() => expect(service.upload).toHaveBeenCalledOnce());
-		await vi.waitFor(
-			async () =>
-				expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1),
-			{ timeout: 10_000 },
-		);
-		const fence = { ...identity, generation: "g1", captureId: "c1" };
-		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-		expect(await releaseCmsRestoreFence(db, fence)).toBe(false);
-		await reservationExpiry();
-		await expect(instance.items.delete("item-1")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		expect(service.remove).not.toHaveBeenCalled();
-		finish({ id: "item-1" });
-		await expect(pending).resolves.toEqual({ id: "item-1" });
-		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(0);
-		expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
-		await expect(instance.items.delete("item-1")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		const currentEpoch = await getCmsRestoreEpoch(db, identity);
-		expect(currentEpoch).toBe(1);
-		const fresh = facade(
-			{ ...identity, restoreEpoch: currentEpoch! },
-			service.namespace,
-		);
-		await fresh.get(TENANT_AI_SEARCH_LOGICAL_NAME).items.delete("item-1");
-		expect(service.remove).toHaveBeenCalledWith("item-1");
-	}, 20_000);
-
-	test("releases a failed provider call and isolates another site", async () => {
-		const closedIdentity = await site();
-		const fence = { ...closedIdentity, generation: "g1", captureId: "c1" };
-		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-		const { identity, service, entrypoint, instance } = await tenant();
-		service.upload.mockRejectedValueOnce(new Error("AI Search failed"));
-		await expect(instance.items.upload("page", "body")).rejects.toThrow(
-			"AI Search failed",
-		);
-		await reservationExpiry();
-		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(0);
-		await entrypoint.create({ id: TENANT_AI_SEARCH_LOGICAL_NAME });
-		await expect(instance.update({ custom_metadata: {} })).resolves.toEqual({
-			updated: true,
-		});
-		expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
-	}, 20_000);
-
 	test("coordinator failure denies writes but leaves read methods unchanged", async () => {
 		const brokenDb = {
 			idFromName: (name: string) => name,
@@ -311,56 +195,15 @@ describe("tenant AI Search restore permit", () => {
 		expect(service.upload).not.toHaveBeenCalled();
 		expect(service.get).toHaveBeenCalledWith(identity.instanceId);
 	});
-
-	test("all mutations borrow one reservation without per-call D1 rows", async () => {
-		const { identity, entrypoint } = await tenant();
-		const instance = await entrypoint.create({
-			id: TENANT_AI_SEARCH_LOGICAL_NAME,
-		});
-		const rows = async () =>
-			(
-				await platformD1
-					.prepare("SELECT id FROM cms_restore_permits WHERE site_id = ?")
-					.bind(identity.siteId)
-					.all()
-			).results;
-		const reserved = await rows();
-		expect(reserved).toHaveLength(1);
-		await instance.items.upload("page", "body");
-		await instance.items.delete("item-1");
-		await instance.update({ custom_metadata: {} });
-		expect(await rows()).toEqual(reserved);
-	});
-
-	test("pause refuses every AI Search mutation", async () => {
-		const { identity, service, entrypoint, instance } = await tenant();
-		await platformD1
-			.prepare("UPDATE cms_sites SET status = 'paused' WHERE id = ?")
-			.bind(identity.siteId)
-			.run();
-		for (const operation of [
-			() => entrypoint.create({ id: TENANT_AI_SEARCH_LOGICAL_NAME }),
-			() => instance.items.upload("page", "body"),
-			() => instance.items.delete("item-1"),
-			() => instance.update({ custom_metadata: {} }),
-		])
-			await expect(operation()).rejects.toBeInstanceOf(
-				CmsRestoreFenceUnavailableError,
-			);
-		for (const call of [
-			service.create,
-			service.upload,
-			service.remove,
-			service.update,
-		])
-			expect(call).not.toHaveBeenCalled();
-	});
 });
 
 describe("tenant AI Search model admission", () => {
 	test("admits and records an allowed organization's upload and query", async () => {
 		const api = admissionService();
-		const { identity, instance } = await tenant({ api });
+		const { identity, instance } = await tenant({
+			api,
+			namespaceDb: admittingDb,
+		});
 		await instance.items.upload("page", "body text");
 		await instance.search({ query: "body" });
 		expect(api.admitCmsAiSearch.mock.calls.map(([call]) => call)).toEqual([

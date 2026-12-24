@@ -3,19 +3,19 @@ import { runInDurableObject } from "cloudflare:test";
 import { PublicRestorePermits } from "./public-restore-permits";
 import {
 	afterEach,
-	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	test,
 	vi,
 } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { closeCmsRestoreFence } from "@tedix/db/queries/cms-restore-fences/fences";
-import { enterCmsRestorePermit } from "@tedix/db/queries/cms-restore-fences/permits";
 import type { EmDashDB } from "./emdash-db";
 
-const mocks = vi.hoisted(() => ({ site: vi.fn(), contact: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	site: vi.fn(),
+	contact: vi.fn(),
+	closed: new Set<string>(),
+}));
 vi.mock("@tedix/db/queries/cms-sites/records", async (original) => ({
 	...(await original<object>()),
 	getCmsSiteBySlug: mocks.site,
@@ -24,20 +24,27 @@ vi.mock("./marketing", async (original) => ({
 	...(await original<object>()),
 	marketingResponse: mocks.contact,
 }));
-vi.mock("@tedix/db/queries/cms-restore-fences/permits", async (original) => {
-	const queries =
-		await original<
-			typeof import("@tedix/db/queries/cms-restore-fences/permits")
-		>();
-	return {
-		...queries,
-		enterCmsRestorePermit: vi.fn(queries.enterCmsRestorePermit),
-	};
-});
+// The permit ledger is Postgres-only; test/runtime-permits.core-store.test.ts
+// covers its rows. Here a closed site refuses every new permit.
+vi.mock("@tedix/db/queries/cms-restore-fences/permits", async (original) => ({
+	...(await original<object>()),
+	enterCmsRestorePermit: vi.fn(
+		async (_db: unknown, permit: { siteId: string }) =>
+			!mocks.closed.has(permit.siteId),
+	),
+	leaveCmsRestorePermit: vi.fn(async () => true),
+	checkCmsRestoreWriteAdmission: vi.fn(
+		async (_db: unknown, identity: { siteId: string }) =>
+			!mocks.closed.has(identity.siteId),
+	),
+}));
+vi.mock("@tedix/db/queries/cms-restore-fences/leases", async (original) => ({
+	...(await original<object>()),
+	deleteExpiredCmsRestorePermitLeases: vi.fn(async () => 0),
+}));
+import { enterCmsRestorePermit } from "@tedix/db/queries/cms-restore-fences/permits";
 import worker from "./index";
 
-const platformD1 = (env as unknown as { PLATFORM_DB: D1Database }).PLATFORM_DB;
-const db = createDbQueryClient(platformD1);
 const namespace = (
 	env as unknown as { DB_DO: DurableObjectNamespace<EmDashDB> }
 ).DB_DO;
@@ -71,7 +78,6 @@ async function reservationExpiry() {
 }
 afterEach(async () => {
 	await reservationExpiry();
-	vi.restoreAllMocks();
 }, 20_000);
 beforeEach(() => {
 	vi.mocked(enterCmsRestorePermit).mockClear();
@@ -80,41 +86,9 @@ beforeEach(() => {
 		.mockImplementation(async () => new Response("accepted", { status: 202 }));
 });
 
-beforeAll(async () => {
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_sites (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, status TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, config TEXT)",
-		)
-		.run();
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_restore_fences (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL, capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_deprovision_operations (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'queued')",
-		)
-		.run();
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_restore_permits (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, entered_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_capture_cron_pauses (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL, expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER)",
-		)
-		.run();
-});
-
-async function fixture(closeBeforeBorrow?: "restore" | "pause") {
+async function fixture(closeBeforeBorrow = false) {
 	const siteId = crypto.randomUUID();
 	const identity = { siteId, slug: `tenant-${siteId}`, restoreEpoch: 0 };
-	await platformD1
-		.prepare("INSERT INTO cms_sites (id, slug, status) VALUES (?, ?, 'active')")
-		.bind(siteId, identity.slug)
-		.run();
 	mocks.site.mockResolvedValue({
 		id: siteId,
 		slug: identity.slug,
@@ -131,12 +105,12 @@ async function fixture(closeBeforeBorrow?: "restore" | "pause") {
 	});
 	const borrow = vi.fn(
 		async (...args: Parameters<EmDashDB["runWithRestorePermit"]>) => {
-			if (closeBeforeBorrow) await close(identity, closeBeforeBorrow);
+			if (closeBeforeBorrow) mocks.closed.add(siteId);
 			return coordinator.runWithRestorePermit(...args);
 		},
 	);
 	const runtimeEnv = {
-		PLATFORM_DB: platformD1,
+		PLATFORM_DB: (env as unknown as { PLATFORM_DB: D1Database }).PLATFORM_DB,
 		DB_DO: {
 			idFromName: (name: string) => name,
 			get: () => ({ runWithRestorePermit: borrow }),
@@ -157,64 +131,31 @@ async function fixture(closeBeforeBorrow?: "restore" | "pause") {
 		await Promise.all(tasks);
 		return response;
 	};
-	const rows = async () =>
-		(
-			await platformD1
-				.prepare(
-					"SELECT id FROM cms_restore_permits WHERE site_id = ? AND kind = 'nested'",
-				)
-				.bind(siteId)
-				.all()
-		).results;
-	return { borrow, request, rows };
-}
-
-async function close(
-	identity: { siteId: string; slug: string },
-	reason: "restore" | "pause",
-) {
-	if (reason === "restore")
-		expect(
-			await closeCmsRestoreFence(db, {
-				...identity,
-				generation: "generation",
-				captureId: "capture",
-			}),
-		).toBe(true);
-	else
-		await platformD1
-			.prepare("UPDATE cms_sites SET status = 'paused' WHERE id = ?")
-			.bind(identity.siteId)
-			.run();
+	const nestedEntries = () =>
+		vi
+			.mocked(enterCmsRestorePermit)
+			.mock.calls.filter(
+				([, permit]) => permit.siteId === siteId && permit.kind === "nested",
+			);
+	return { borrow, request, nestedEntries };
 }
 
 describe("contact POST restore permits", () => {
 	test("dispatches once per request while sharing one nested reservation", async () => {
-		const { request, borrow, rows } = await fixture();
+		const { request, borrow, nestedEntries } = await fixture();
 		expect((await request()).status).toBe(202);
-		expect(mocks.contact).toHaveBeenCalledOnce();
-		const reservation = await rows();
-		expect(reservation).toHaveLength(1);
 		expect((await request()).status).toBe(202);
 		expect(mocks.contact).toHaveBeenCalledTimes(2);
 		expect(borrow).toHaveBeenCalledTimes(2);
-		expect(await rows()).toEqual(reservation);
-		expect(
-			vi
-				.mocked(enterCmsRestorePermit)
-				.mock.calls.filter(([, permit]) => permit.kind === "nested"),
-		).toHaveLength(1);
+		expect(nestedEntries()).toHaveLength(1);
 	});
 
-	test.each(["restore", "pause"] as const)(
-		"%s after outer admission blocks dispatch with an uncacheable 503",
-		async (reason) => {
-			const { request, rows } = await fixture(reason);
-			const response = await request();
-			expect(response.status).toBe(503);
-			expect(response.headers.get("Cache-Control")).toBe("no-store");
-			expect(mocks.contact).not.toHaveBeenCalled();
-			expect(await rows()).toHaveLength(0);
-		},
-	);
+	test("a site closed after outer admission blocks dispatch with an uncacheable 503", async () => {
+		const { request, nestedEntries } = await fixture(true);
+		const response = await request();
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Cache-Control")).toBe("no-store");
+		expect(mocks.contact).not.toHaveBeenCalled();
+		expect(nestedEntries()).toHaveLength(1);
+	});
 });

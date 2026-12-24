@@ -1,7 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	activateCmsSiteAfterMedia,
@@ -25,49 +22,6 @@ async function fixture() {
 	return { db, engine };
 }
 
-function d1Fixture(onPrepare: (query: string) => void) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(`
-		CREATE TABLE cms_sites (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			slug TEXT NOT NULL UNIQUE,
-			name TEXT NOT NULL,
-			description TEXT,
-			status TEXT NOT NULL DEFAULT 'active',
-			restore_epoch INTEGER NOT NULL DEFAULT 0,
-			canonical_url TEXT NOT NULL,
-			custom_domain TEXT UNIQUE,
-			public_path_prefix TEXT,
-			template_slug TEXT NOT NULL DEFAULT 'tedix',
-			config TEXT,
-			mcp_app_id TEXT,
-			authoring_app_id TEXT,
-			created_at TEXT NOT NULL DEFAULT (datetime('now')),
-			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-		);
-		CREATE TABLE cms_domain_claims (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, site_id TEXT NOT NULL,
-			hostname TEXT NOT NULL UNIQUE, kind TEXT NOT NULL DEFAULT 'primary',
-			verification_token TEXT NOT NULL, provider_hostname_id TEXT,
-			status TEXT NOT NULL, expires_at TEXT NOT NULL,
-			created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-		);
-		CREATE TABLE cms_restore_fences (
-			site_id TEXT PRIMARY KEY, slug TEXT NOT NULL,
-			generation TEXT NOT NULL, capture_id TEXT NOT NULL
-		);
-		CREATE TABLE cms_deprovision_operations (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL
-		);
-	`);
-	return {
-		db: createDbClient(createD1Facade(sqlite, { onPrepare })),
-		sqlite,
-	};
-}
-
 function siteFixture(id: string, slug: string) {
 	return {
 		id,
@@ -83,27 +37,6 @@ const secondSite = siteFixture("site-two", "second");
 const thirdSite = siteFixture("site-three", "third");
 
 describe("CMS sites", () => {
-	// Asserts the SQLite query plan of the D1 statement.
-	it("rotates cache revisions with an indexed D1 lookup", async () => {
-		let query = "";
-		const { db, sqlite } = d1Fixture((statement) => {
-			query = statement;
-		});
-		await registerCmsSiteIfAbsent(db, firstSite);
-		await rotateCmsSitePageCacheRevision(db, {
-			siteId: firstSite.id,
-			slug: firstSite.slug,
-			restoreEpoch: 0,
-			revision: "shared-change",
-		});
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all()
-			.map((row) => row.detail);
-		expect(plan).toContainEqual(
-			expect.stringMatching(/SEARCH cms_sites USING INDEX/),
-		);
-	});
 	it("rotates cache revisions without redundant or out-of-scope writes", async () => {
 		const { db, engine } = await fixture();
 		await registerCmsSiteIfAbsent(db, {

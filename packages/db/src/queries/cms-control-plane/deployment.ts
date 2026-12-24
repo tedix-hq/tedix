@@ -1,13 +1,9 @@
-import { and, eq, isNull } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { cmsSites as sitesSchema } from "../../schema/cms-sites";
-import { organizations as organizationsSchema } from "../../schema/organizations";
+import { cmsSites as sites, organizations } from "../../schema-pg/core";
 import { runCmsWrite } from "../cms-write-batch";
 
 export async function getCmsDeploymentRoute(db: DbQueryClient, slug: string) {
-	const sites = coreTable(db, sitesSchema);
 	const [row] = await db
 		.select({ templateSlug: sites.templateSlug, publicUrl: sites.canonicalUrl })
 		.from(sites)
@@ -17,8 +13,6 @@ export async function getCmsDeploymentRoute(db: DbQueryClient, slug: string) {
 }
 
 export async function getCmsTemplateOwner(db: DbQueryClient, slug: string) {
-	const sites = coreTable(db, sitesSchema);
-	const organizations = coreTable(db, organizationsSchema);
 	const [row] = await db
 		.select({
 			organizationId: organizations.id,
@@ -30,7 +24,7 @@ export async function getCmsTemplateOwner(db: DbQueryClient, slug: string) {
 			and(
 				eq(sites.slug, slug.toLowerCase()),
 				eq(sites.status, "active"),
-				isNull(jsonRead(db, organizations.metadata, ["retiredAt"])),
+				isNull(sql`${organizations.metadata} #>> '{"retiredAt"}'::text[]`),
 			),
 		)
 		.limit(1);
@@ -41,9 +35,10 @@ export async function readCmsDeployAdmission(
 	db: DbQueryClient,
 	site: { siteId: string; slug: string; restoreEpoch: number },
 ) {
-	const sites = coreTable(db, sitesSchema);
 	const [row] = await db
-		.select({ jobId: jsonRead(db, sites.config, ["deployAdmission"]) })
+		.select({
+			jobId: sql`${sites.config} #>> '{"deployAdmission"}'::text[]`,
+		})
 		.from(sites)
 		.where(
 			and(
@@ -64,13 +59,14 @@ export async function compareAndSetCmsDeployAdmission(
 	previous: string | null,
 	jobId: string,
 ) {
-	const sites = coreTable(db, sitesSchema);
-	const admission = jsonRead(db, sites.config, ["deployAdmission"]);
+	const admission = sql`${sites.config} #>> '{"deployAdmission"}'::text[]`;
 	const rows = await runCmsWrite(
 		db,
 		db
 			.update(sites)
-			.set({ config: jsonWrite(db, sites.config, ["deployAdmission"], jobId) })
+			.set({
+				config: sql`jsonb_set(coalesce(${sites.config}, '{}'::jsonb), '{"deployAdmission"}'::text[], ${JSON.stringify(jobId)}::text::jsonb, true)`,
+			})
 			.where(
 				and(
 					eq(sites.id, site.siteId),

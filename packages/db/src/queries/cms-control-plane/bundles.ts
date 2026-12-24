@@ -1,36 +1,27 @@
 import { and, desc, eq, exists, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonRead,
-	jsonType,
-	jsonWrite,
-} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { cmsSites as sitesSchema } from "../../schema/cms-sites";
 import {
-	tenantBundles as bundlesSchema,
-	type NewTenantBundle,
-} from "../../schema/tenant-bundles";
+	tenantBundles as bundles,
+	cmsSites as sites,
+} from "../../schema-pg/core";
+import type { NewTenantBundle } from "../../schema/tenant-bundles";
 import { cmsDateTime, runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 
 export async function readCmsBundleGeneration(db: DbQueryClient, slug: string) {
-	const bundles = coreTable(db, bundlesSchema);
 	const [row] = await db
 		.select({
 			nextVersion:
 				sql<number>`COALESCE(MAX(${bundles.version}), 0) + 1`.mapWith(Number),
 			activeVersion: sql<
 				number | null
-			>`MAX(CASE WHEN ${bundles.isActive} = ${booleanValue(db, true)} THEN ${bundles.version} END)`.mapWith(
+			>`MAX(CASE WHEN ${bundles.isActive} = true THEN ${bundles.version} END)`.mapWith(
 				Number,
 			),
 			activeEtag: sql<
 				string | null
-			>`MAX(CASE WHEN ${bundles.isActive} = ${booleanValue(db, true)} THEN ${bundles.etag} END)`,
+			>`MAX(CASE WHEN ${bundles.isActive} = true THEN ${bundles.etag} END)`,
 			activeCount:
-				sql<number>`COALESCE(SUM(CASE WHEN ${bundles.isActive} = ${booleanValue(db, true)} THEN 1 ELSE 0 END), 0)`.mapWith(
+				sql<number>`COALESCE(SUM(CASE WHEN ${bundles.isActive} = true THEN 1 ELSE 0 END), 0)`.mapWith(
 					Number,
 				),
 			hasArtifactsHistory:
@@ -48,7 +39,6 @@ export async function getCmsBundle(
 	slug: string,
 	version: number,
 ) {
-	const bundles = coreTable(db, bundlesSchema);
 	const [row] = await db
 		.select()
 		.from(bundles)
@@ -61,7 +51,6 @@ export async function reserveCmsBundle(
 	db: DbQueryClient,
 	bundle: NewTenantBundle,
 ) {
-	const bundles = coreTable(db, bundlesSchema);
 	await runCmsWrite(
 		db,
 		db
@@ -72,7 +61,6 @@ export async function reserveCmsBundle(
 }
 
 export async function listCmsBundleVersions(db: DbQueryClient, slug: string) {
-	const bundles = coreTable(db, bundlesSchema);
 	return db
 		.select()
 		.from(bundles)
@@ -81,7 +69,6 @@ export async function listCmsBundleVersions(db: DbQueryClient, slug: string) {
 }
 
 export async function deleteCmsBundles(db: DbQueryClient, slug: string) {
-	const bundles = coreTable(db, bundlesSchema);
 	await runCmsWrite(db, db.delete(bundles).where(eq(bundles.slug, slug)));
 }
 
@@ -101,9 +88,7 @@ export async function activateCmsBundle(
 	const noRetention = sql`NOT EXISTS (SELECT 1 FROM cms_restore_permits maintenance
 		WHERE maintenance.slug = ${slug} AND maintenance.kind = 'scheduled'
 		AND (maintenance.id LIKE 'bundle-retention:%' OR maintenance.id LIKE 'lease:v1:bundle-retention:%'))`;
-	const bundles = coreTable(db, bundlesSchema);
-	const sites = coreTable(db, sitesSchema);
-	const noActive = sql`NOT EXISTS (SELECT 1 FROM tenant_bundles active WHERE active.slug = ${slug} AND active.is_active = ${booleanValue(db, true)})`;
+	const noActive = sql`NOT EXISTS (SELECT 1 FROM tenant_bundles active WHERE active.slug = ${slug} AND active.is_active = true)`;
 	const releaseCurrent = db
 		.update(bundles)
 		.set({ isActive: false })
@@ -113,142 +98,75 @@ export async function activateCmsBundle(
 				sql`${bundles.version} = ${previous}`,
 				eq(bundles.isActive, true),
 				noRetention,
-				sql`EXISTS (SELECT 1 FROM tenant_bundles target WHERE target.id = ${targetId} AND target.slug = ${slug} AND target.is_active = ${booleanValue(db, false)})`,
-				sql`NOT EXISTS (SELECT 1 FROM tenant_bundles active WHERE active.slug = ${slug} AND active.is_active = ${booleanValue(db, true)} AND active.version <> ${previous})`,
+				sql`EXISTS (SELECT 1 FROM tenant_bundles target WHERE target.id = ${targetId} AND target.slug = ${slug} AND target.is_active = false)`,
+				sql`NOT EXISTS (SELECT 1 FROM tenant_bundles active WHERE active.slug = ${slug} AND active.is_active = true AND active.version <> ${previous})`,
 			),
 		)
 		.returning({ id: bundles.id });
-	if (coreStore(db) === "postgres") {
-		// Each write consumes the winning CAS's RETURNING rows, in one atomic statement.
-		const released = db
-			.$with("released", { id: bundles.id })
-			.as(releaseCurrent.getSQL());
-		const activated = db
-			.$with("activated", { id: bundles.id, etag: bundles.etag })
-			.as(
-				db
-					.update(bundles)
-					.set({ isActive: true })
-					.where(
-						and(
-							eq(bundles.id, targetId),
-							eq(bundles.slug, slug),
-							eq(bundles.isActive, false),
-							noRetention,
-							previous === null
-								? noActive
-								: exists(db.select({ id: released.id }).from(released)),
-						),
-					)
-					.returning({ id: bundles.id, etag: bundles.etag })
-					.getSQL(),
-			);
-		const carried = db.$with("carried", { id: sites.id }).as(
+	// Each write consumes the winning CAS's RETURNING rows, in one atomic statement.
+	const released = db
+		.$with("released", { id: bundles.id })
+		.as(releaseCurrent.getSQL());
+	const activated = db
+		.$with("activated", { id: bundles.id, etag: bundles.etag })
+		.as(
 			db
-				.update(sites)
-				.set({
-					config: jsonWrite(
-						db,
-						sites.config,
-						["blog", "humanAssertionBundleEtag"],
-						carry?.targetEtag ?? null,
-					),
-					updatedAt: cmsDateTime(db),
-				})
+				.update(bundles)
+				.set({ isActive: true })
 				.where(
 					and(
-						eq(sites.slug, slug),
-						eq(sites.status, "active"),
-						eq(jsonType(db, sites.config, ["blog"]), "object"),
-						sql`${jsonRead(db, sites.config, ["blog", "humanAssertionBundleEtag"])} = ${carry?.previousEtag ?? null}`,
-						exists(
-							db
-								.select({ id: activated.id })
-								.from(activated)
-								.where(sql`${activated.etag} = ${carry?.targetEtag ?? null}`),
-						),
+						eq(bundles.id, targetId),
+						eq(bundles.slug, slug),
+						eq(bundles.isActive, false),
+						noRetention,
+						previous === null
+							? noActive
+							: exists(db.select({ id: released.id }).from(released)),
 					),
 				)
-				.returning({ id: sites.id })
+				.returning({ id: bundles.id, etag: bundles.etag })
 				.getSQL(),
 		);
-		const statement = db
-			.with(released, activated, carried)
-			.select({
-				activated: exists(
-					db.select({ id: activated.id }).from(activated),
-				).mapWith(Boolean),
-				carried: exists(db.select({ id: carried.id }).from(carried)).mapWith(
-					Boolean,
-				),
+	const carried = db.$with("carried", { id: sites.id }).as(
+		db
+			.update(sites)
+			.set({
+				config: sql`jsonb_set(jsonb_set(coalesce(${sites.config}, '{}'::jsonb), '{"blog"}'::text[], coalesce(${sites.config} #> '{"blog"}'::text[], '{}'::jsonb), true), '{"blog","humanAssertionBundleEtag"}'::text[], ${JSON.stringify(carry?.targetEtag ?? null)}::text::jsonb, true)`,
+				updatedAt: cmsDateTime(db),
 			})
-			.from(sql`(select 1) as cms_result`);
-		const [rows] = await runCmsWriteBatch(db, [statement]);
-		return rows[0]!;
-	}
-	const release =
-		previous === null
-			? db
-					.update(bundles)
-					.set({ isActive: bundles.isActive })
-					.where(
-						and(
-							eq(bundles.id, targetId),
-							eq(bundles.slug, slug),
-							eq(bundles.isActive, false),
-							noRetention,
-							noActive,
-						),
-					)
-					.returning({ id: bundles.id })
-			: releaseCurrent;
-	const activation = db
-		.update(bundles)
-		.set({ isActive: true })
-		.where(
-			and(
-				eq(bundles.id, targetId),
-				eq(bundles.slug, slug),
-				eq(bundles.isActive, false),
-				sql`changes() = 1`,
-				noActive,
+			.where(
+				and(
+					eq(sites.slug, slug),
+					eq(sites.status, "active"),
+					sql`jsonb_typeof(${sites.config} #> '{"blog"}'::text[]) = 'object'`,
+					sql`${sites.config} #>> '{"blog","humanAssertionBundleEtag"}'::text[] = ${carry?.previousEtag ?? null}`,
+					exists(
+						db
+							.select({ id: activated.id })
+							.from(activated)
+							.where(sql`${activated.etag} = ${carry?.targetEtag ?? null}`),
+					),
+				),
+			)
+			.returning({ id: sites.id })
+			.getSQL(),
+	);
+	const statement = db
+		.with(released, activated, carried)
+		.select({
+			activated: exists(
+				db.select({ id: activated.id }).from(activated),
+			).mapWith(Boolean),
+			carried: exists(db.select({ id: carried.id }).from(carried)).mapWith(
+				Boolean,
 			),
-		)
-		.returning({ id: bundles.id });
-	const marker = db
-		.update(sites)
-		.set({
-			config: jsonWrite(
-				db,
-				sites.config,
-				["blog", "humanAssertionBundleEtag"],
-				carry?.targetEtag ?? null,
-			),
-			updatedAt: cmsDateTime(db),
 		})
-		.where(
-			and(
-				eq(sites.slug, slug),
-				eq(sites.status, "active"),
-				sql`changes() = 1`,
-				eq(jsonType(db, sites.config, ["blog"]), "object"),
-				sql`${jsonRead(db, sites.config, ["blog", "humanAssertionBundleEtag"])} = ${carry?.previousEtag ?? null}`,
-				sql`(SELECT COUNT(*) FROM tenant_bundles b WHERE b.slug = ${sites.slug} AND b.is_active = 1) = 1`,
-				sql`EXISTS (SELECT 1 FROM tenant_bundles b WHERE b.id = ${targetId} AND b.slug = ${sites.slug} AND b.is_active = 1 AND b.etag = ${carry?.targetEtag ?? null})`,
-			),
-		)
-		.returning({ id: sites.id });
-	const [, activated, carried] = await runCmsWriteBatch(db, [
-		release,
-		activation,
-		marker,
-	]);
-	return { activated: activated.length === 1, carried: carried.length === 1 };
+		.from(sql`(select 1) as cms_result`);
+	const [rows] = await runCmsWriteBatch(db, [statement]);
+	return rows[0]!;
 }
 
 export async function readCmsFleetBundles(db: DbQueryClient, slug?: string) {
-	const sites = coreTable(db, sitesSchema);
-	const bundles = coreTable(db, bundlesSchema);
 	return db
 		.select({
 			slug: bundles.slug,
@@ -261,7 +179,7 @@ export async function readCmsFleetBundles(db: DbQueryClient, slug?: string) {
 			promptSummary: bundles.summary,
 			defaultLocale: sql<
 				string | null
-			>`${jsonRead(db, sites.config, ["blog", "defaultLocale"])}`,
+			>`${sites.config} #>> '{"blog","defaultLocale"}'::text[]`,
 			cmsDomain: sites.customDomain,
 			publicSiteUrl: sites.canonicalUrl,
 			templateSlug: sites.templateSlug,

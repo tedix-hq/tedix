@@ -11,13 +11,7 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import {
-	closeCmsRestoreFence,
-	getCmsRestoreFenceState,
-	releaseCmsRestoreFence,
-} from "@tedix/db/queries/cms-restore-fences/fences";
 
 import cmsRuntime from "./index";
 import { TenantEmDashDB } from "./tenant-storage";
@@ -61,7 +55,6 @@ const { PLATFORM_DB: mediaAdminD1, DB_DO: tenantDatabases } =
 		PLATFORM_DB: D1Database;
 		DB_DO: DurableObjectNamespace<EmDashDB>;
 	};
-const mediaAdminDb = createDbQueryClient(mediaAdminD1);
 
 async function seedTenantStorage(
 	sql: string,
@@ -168,18 +161,10 @@ function provision(
 	return mediaRequest({ ...site, method: "POST", intent, platformDb });
 }
 
-function missingBucket() {
-	return Response.json(
-		{ success: false, result: null, errors: [{ message: "not found" }] },
-		{ status: 404 },
-	);
-}
-
 function recoveryPurgeArgs(
 	identity: { siteId: string; slug: string },
 	options: {
 		platformDb?: D1Database;
-		onMediaDelete?: () => Promise<void>;
 	} = {},
 ) {
 	const captureId = crypto.randomUUID();
@@ -211,7 +196,6 @@ function recoveryPurgeArgs(
 		}),
 		delete: vi.fn(async (keys: string | string[]) => {
 			for (const key of Array.isArray(keys) ? keys : [keys]) {
-				if (key.endsWith("/media/photo.png")) await options.onMediaDelete?.();
 				objects.delete(key);
 			}
 		}),
@@ -246,100 +230,14 @@ function recoveryPurgeArgs(
 }
 
 describe("CMS recovery capture purge admission", () => {
-	test("a current archived site retains purge access", async () => {
-		const identity = await mediaAdminSite("paused");
-		const harness = recoveryPurgeArgs(identity);
-		expect((await cmsRecoveryAdminResponse(harness.args))?.status).toBe(200);
-		expect(
-			(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-		).toBe(0);
-	});
-
-	test("an admitted purge drains before an exact-site restore fence releases", async () => {
+	test("unavailable D1 denies purge before accessing recovery storage", async () => {
 		const identity = await mediaAdminSite();
-		let finish!: () => void;
-		const reachedMedia = Promise.withResolvers<void>();
-		const harness = recoveryPurgeArgs(identity, {
-			onMediaDelete: async () => {
-				reachedMedia.resolve();
-				await new Promise<void>((resolve) => (finish = resolve));
-			},
+		const { args, storage } = recoveryPurgeArgs(identity, {
+			platformDb: brokenD1,
 		});
-		const pending = cmsRecoveryAdminResponse(harness.args);
-		await reachedMedia.promise;
-		expect(
-			(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-		).toBe(1);
-		const fence = {
-			...identity,
-			generation: crypto.randomUUID(),
-			captureId: crypto.randomUUID(),
-		};
-		expect(await closeCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
-		expect(await releaseCmsRestoreFence(mediaAdminDb, fence)).toBe(false);
-		finish();
-		expect((await pending)?.status).toBe(200);
-		expect(
-			(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-		).toBe(0);
-		expect(await releaseCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
-	});
-
-	test.each([
-		["closed restore fence", mediaAdminD1, 409],
-		["unavailable D1", brokenD1, 503],
-	] as const)(
-		"%s denies purge before accessing recovery storage",
-		async (_reason, platformDb, status) => {
-			const identity = await mediaAdminSite();
-			if (platformDb === mediaAdminD1) {
-				expect(
-					await closeCmsRestoreFence(mediaAdminDb, {
-						...identity,
-						generation: crypto.randomUUID(),
-						captureId: crypto.randomUUID(),
-					}),
-				).toBe(true);
-				// A real close requires an active site; archive it only after close.
-				await mediaAdminD1
-					.prepare("UPDATE cms_sites SET status = 'paused' WHERE id = ?")
-					.bind(identity.siteId)
-					.run();
-			}
-			const { args, storage } = recoveryPurgeArgs(identity, { platformDb });
-			expect((await cmsRecoveryAdminResponse(args))?.status).toBe(status);
-			expect(storage.get).not.toHaveBeenCalled();
-			expect(storage.delete).not.toHaveBeenCalled();
-		},
-	);
-
-	test("a removed site purges only with its succeeded deprovision receipt", async () => {
-		const identity = {
-			siteId: crypto.randomUUID(),
-			slug: `old-${crypto.randomUUID()}`,
-		};
-		const missingReceipt = recoveryPurgeArgs(identity);
-		expect((await cmsRecoveryAdminResponse(missingReceipt.args))?.status).toBe(
-			409,
-		);
-		expect(missingReceipt.storage.get).not.toHaveBeenCalled();
-		await mediaAdminD1
-			.prepare(
-				"INSERT INTO cms_deprovision_operations (id, organization_id, slug, status) VALUES (?, 'test-org', ?, 'succeeded')",
-			)
-			.bind(identity.siteId, identity.slug)
-			.run();
-		await mediaAdminD1
-			.prepare(
-				"INSERT INTO cms_sites (id, organization_id, slug, status) VALUES (?, 'test-org', ?, 'active')",
-			)
-			.bind(crypto.randomUUID(), identity.slug)
-			.run();
-		const harness = recoveryPurgeArgs(identity);
-		expect((await cmsRecoveryAdminResponse(harness.args))?.status).toBe(200);
-		expect([...harness.objects.keys()]).toEqual([
-			`${harness.prefix}control.json`,
-		]);
+		expect((await cmsRecoveryAdminResponse(args))?.status).toBe(503);
+		expect(storage.get).not.toHaveBeenCalled();
+		expect(storage.delete).not.toHaveBeenCalled();
 	});
 });
 
@@ -528,140 +426,6 @@ describe("CMS media bucket administration", () => {
 			expect(fetch).not.toHaveBeenCalled();
 		},
 	);
-
-	test("creation holds the exact site permit until R2 returns", async () => {
-		const identity = await mediaAdminSite("provisioning");
-		let finish!: () => void;
-		let created = false;
-		const fetch = vi.fn(async (_input: string, init?: RequestInit) => {
-			if (init?.method === "POST") {
-				await new Promise<void>((resolve) => (finish = resolve));
-				created = true;
-				return Response.json({ success: true, result: {}, errors: [] });
-			}
-			if (created)
-				return Response.json({
-					success: true,
-					result: { name: "bucket" },
-					errors: [],
-				});
-			return missingBucket();
-		});
-		vi.stubGlobal("fetch", fetch);
-		const pending = provision(identity, "create");
-		await vi.waitFor(async () => {
-			expect(fetch.mock.calls.at(-1)?.[1]?.method).toBe("POST");
-			expect(
-				(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-			).toBe(1);
-		});
-		finish();
-		expect(await (await pending)?.json()).toMatchObject({
-			exists: true,
-			created: true,
-		});
-		expect(
-			(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-		).toBe(0);
-	});
-
-	test.each([
-		[
-			"definite rejection",
-			"create",
-			0,
-			() =>
-				Response.json(
-					{ success: false, result: null, errors: [{ message: "denied" }] },
-					{ status: 403 },
-				),
-		],
-		[
-			"lost connection",
-			"repair",
-			1,
-			() => {
-				throw new Error("connection reset");
-			},
-		],
-		["invalid JSON", "create", 1, () => new Response("incomplete JSON")],
-		["unrecognized response", "create", 1, () => Response.json({})],
-	] as const)(
-		"%s during R2 %s leaves %i in-flight permit(s)",
-		async (_reason, intent, inFlight, createResponse) => {
-			const identity = await mediaAdminSite(
-				intent === "create" ? "provisioning" : "active",
-			);
-			const fetch = vi.fn(async (_input: string, init?: RequestInit) =>
-				init?.method === "POST" ? createResponse() : missingBucket(),
-			);
-			vi.stubGlobal("fetch", fetch);
-			expect((await provision(identity, intent))?.status).toBe(502);
-			expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
-				true,
-			);
-			expect(
-				await getCmsRestoreFenceState(mediaAdminDb, identity),
-			).toMatchObject({
-				inFlight,
-			});
-		},
-	);
-
-	test("repair permit drains provider work and a closed site denies another repair", async () => {
-		const identity = await mediaAdminSite();
-		let finish!: () => void;
-		const fetch = vi.fn(async () => {
-			await new Promise<void>((resolve) => (finish = resolve));
-			return Response.json({ success: true, result: {}, errors: [] });
-		});
-		vi.stubGlobal("fetch", fetch);
-		const pending = provision(identity, "repair");
-		await vi.waitFor(async () => {
-			expect(fetch).toHaveBeenCalledTimes(1);
-			expect(
-				(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-			).toBe(1);
-		});
-		const fence = { ...identity, generation: "g1", captureId: "c1" };
-		expect(await closeCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
-		expect(await releaseCmsRestoreFence(mediaAdminDb, fence)).toBe(false);
-		const denied = await provision(identity, "repair");
-		expect(denied?.status).toBe(503);
-		expect(denied?.headers.get("Cache-Control")).toBe("no-store");
-		expect(fetch).toHaveBeenCalledTimes(1);
-		finish();
-		expect((await pending)?.status).toBe(200);
-		expect(
-			(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-		).toBe(0);
-		expect(await releaseCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
-	});
-
-	test("provider failure releases repair permit while another site stays isolated", async () => {
-		const identity = await mediaAdminSite();
-		const other = await mediaAdminSite();
-		const fence = { ...other, generation: "g1", captureId: "c1" };
-		expect(await closeCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
-		const fetch = vi
-			.fn()
-			.mockResolvedValue(
-				Response.json(
-					{ success: false, result: null, errors: [{ message: "failed" }] },
-					{ status: 500 },
-				),
-			);
-		vi.stubGlobal("fetch", fetch);
-		const failed = await provision(identity, "repair");
-		expect(failed?.status).toBe(502);
-		expect(
-			(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-		).toBe(0);
-		const denied = await provision(other, "repair");
-		expect(denied?.status).toBe(503);
-		expect(fetch).toHaveBeenCalledTimes(1);
-		expect(await releaseCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
-	});
 
 	test("deletes the tenant media bucket with the runtime R2 credential", async () => {
 		const { siteId, slug } = await mediaAdminSite("paused");

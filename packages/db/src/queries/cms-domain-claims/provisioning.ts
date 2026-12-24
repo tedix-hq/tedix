@@ -1,11 +1,7 @@
 import { and, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	cmsDomainClaims as schemaCmsDomainClaims,
-	type CmsDomainClaimRow,
-} from "../../schema/cms-domain-claims";
-import { cmsSites as schemaCmsSites } from "../../schema/cms-sites";
+import { cmsDomainClaims, cmsSites } from "../../schema-pg/core";
+import type { CmsDomainClaimRow } from "../../schema/cms-domain-claims";
 import { runCmsWrite } from "../cms-write-batch";
 import type { CmsDomainClaimKey } from "./types";
 
@@ -17,8 +13,6 @@ export async function beginCmsDomainProvisioning(
 	input: CmsDomainClaimKey,
 	now = new Date(),
 ): Promise<CmsDomainClaimRow | null> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const timestamp = now.toISOString();
 	const staleBefore = new Date(
 		now.getTime() - PROVISIONING_STALE_MS,
@@ -69,7 +63,6 @@ export async function finishCmsDomainProvisioning(
 		provisioningStartedAt: string;
 	},
 ): Promise<CmsDomainClaimRow | null> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
 	const [claim] = await runCmsWrite(
 		db,
 		db

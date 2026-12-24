@@ -2,15 +2,12 @@ import { env, exports as workerExports } from "cloudflare:workers";
 import { createExecutionContext } from "cloudflare:test";
 import {
 	afterEach,
-	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	test,
 	vi,
 } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { closeCmsRestoreFence } from "@tedix/db/queries/cms-restore-fences/fences";
 import {
 	HookPipeline,
 	type PluginManifest,
@@ -26,51 +23,37 @@ import {
 	type TenantPluginHostScope,
 } from "./tenant-plugin-executor";
 
-const {
-	LOADER: loader,
-	DB_DO: namespace,
-	PLATFORM_DB: platformD1,
-} = env as unknown as {
+// Shared-core admission runs on migrated Postgres in
+// test/tenant-plugin-executor.core-store.test.ts and
+// test/runtime-permits.core-store.test.ts. Here the DB_DO permit and page
+// cache leaves admit every site except those a test closes, so plugin writes
+// still cross the real bridge, coordinator RPC and tenant SQLite.
+const closedSites = vi.hoisted(() => new Set<string>());
+vi.mock("./tenant-restore-fence", async (original) => ({
+	...(await original<typeof import("./tenant-restore-fence")>()),
+	withCmsRestorePermit: async <T>(
+		_db: unknown,
+		identity: { siteId: string },
+		run: () => Promise<T>,
+	) =>
+		closedSites.has(identity.siteId)
+			? { admitted: false as const }
+			: { admitted: true as const, value: await run() },
+}));
+vi.mock("@tedix/db/queries/cms-restore-fences/permits", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/cms-restore-fences/permits")
+	>()),
+	checkCmsRestoreWriteAdmission: async () => true,
+}));
+vi.mock("@tedix/db/queries/cms-sites/cache-revision", () => ({
+	rotateCmsSitePageCacheRevision: async () => {},
+}));
+
+const { LOADER: loader, DB_DO: namespace } = env as unknown as {
 	LOADER: WorkerLoader;
 	DB_DO: DurableObjectNamespace;
-	PLATFORM_DB: D1Database;
 };
-const platformDb = createDbQueryClient(platformD1);
-
-beforeAll(async () => {
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_sites (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, status TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, config TEXT)",
-		)
-		.run();
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_restore_fences (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL, capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_deprovision_operations (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'queued')",
-		)
-		.run();
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_restore_permits (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, entered_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await platformD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_capture_cron_pauses (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL, expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER)",
-		)
-		.run();
-});
-
-async function registerSite(slug: string, siteId: string): Promise<void> {
-	await platformD1
-		.prepare("INSERT INTO cms_sites (id, slug, status) VALUES (?, ?, 'active')")
-		.bind(siteId, slug)
-		.run();
-}
 
 function tenantDb(slug: string): EmDashDBStub {
 	return namespace.get(namespace.idFromName(slug)) as unknown as EmDashDBStub;
@@ -469,8 +452,6 @@ export default class Tenant extends WorkerEntrypoint {
 		}
 		const siteId = crypto.randomUUID();
 		const otherSiteId = crypto.randomUUID();
-		await registerSite(slug, siteId);
-		await registerSite(otherSlug, otherSiteId);
 		const runner = pluginHost(slug, siteId);
 		const otherRunner = pluginHost(otherSlug, otherSiteId);
 		const { id, version } = SANDBOX_MANIFEST;
@@ -605,7 +586,6 @@ describe("capability-gated content notifications", () => {
 		const slug = `notification-${crypto.randomUUID().slice(0, 12)}`;
 		const siteId = crypto.randomUUID();
 		await seedRegistryPlugin(slug, manifest, { code });
-		await registerSite(slug, siteId);
 		const runner = pluginHost(slug, siteId);
 		const invokeHook = async (name: string, event: unknown) => {
 			const result = await runner.invokeHook(
@@ -700,14 +680,7 @@ describe("capability-gated content notifications", () => {
 		}`,
 		);
 		// A stale host cannot disclose an event, even if its callback never writes KV.
-		expect(
-			await closeCmsRestoreFence(platformDb, {
-				siteId,
-				slug,
-				generation: "notification-close",
-				captureId: "capture",
-			}),
-		).toBe(true);
+		closedSites.add(siteId);
 		await expect(invokeHook("content:afterSave", event)).rejects.toThrow(
 			/restore fence unavailable/,
 		);

@@ -1,11 +1,10 @@
 import { and, eq, inArray, notExists, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
-	cmsCaptureCronPauses as schemaCmsCaptureCronPauses,
-	cmsRestorePermits as schemaCmsRestorePermits,
-} from "../../schema/cms-restore-fences";
-import { cmsSites as schemaCmsSites } from "../../schema/cms-sites";
+	cmsCaptureCronPauses,
+	cmsRestorePermits,
+	cmsSites,
+} from "../../schema-pg/core";
 import {
 	cmsDateTime,
 	cmsEpochNow,
@@ -36,9 +35,6 @@ export async function enterCmsRestorePermit(
 	db: DbQueryClient,
 	input: CmsRestorePermitParams,
 ): Promise<boolean> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const rows = await runCmsSitePermitWrite(
 		db,
 		input.siteId,
@@ -94,7 +90,6 @@ export async function checkCmsRestoreWriteAdmission(
 	db: DbQueryClient,
 	input: CmsRestoreWriteParams,
 ): Promise<boolean> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const rows = await runCmsAdmissionCheck(
 		db,
 		db
@@ -121,8 +116,6 @@ export async function enterCmsRecoveryPurgePermit(
 	db: DbQueryClient,
 	input: CmsRestorePermitParams,
 ): Promise<boolean> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const rows = await runCmsWrite(
 		db,
 		db
@@ -160,8 +153,6 @@ export async function enterCmsProvisioningPermit(
 	db: DbQueryClient,
 	input: CmsRestorePermitParams,
 ): Promise<boolean> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const rows = await runCmsWrite(
 		db,
 		db
@@ -199,7 +190,6 @@ export async function leaveCmsRestorePermit(
 	db: DbQueryClient,
 	input: CmsRestorePermitParams,
 ): Promise<boolean> {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const rows = await runCmsSitePermitWrite(
 		db,
 		input.siteId,
@@ -225,7 +215,6 @@ export async function leaveCompletedCmsScheduledPermit(
 	db: DbQueryClient,
 	input: CmsRestorePermitParams,
 ): Promise<boolean> {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	if (input.kind !== "scheduled") return false;
 	if (await leaveCmsRestorePermit(db, input)) return true;
 	const rows = await db
@@ -245,7 +234,6 @@ export async function deleteExpiredCmsBundleRetentionPermits(
 	db: DbQueryClient,
 	input: { site?: CmsRestoreSiteParams; limit: number },
 ): Promise<number> {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const stale = db
 		.select({ id: cmsRestorePermits.id })
 		.from(cmsRestorePermits)

@@ -9,27 +9,23 @@ import {
 	notExists,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { apps as schemaApps } from "../../schema/apps";
-import { cmsDeprovisionOperations as schemaCmsDeprovisionOperations } from "../../schema/cms-deprovision-operations";
-import { cmsDomainClaims as schemaCmsDomainClaims } from "../../schema/cms-domain-claims";
-import { cmsRestoreFences as schemaCmsRestoreFences } from "../../schema/cms-restore-fences";
 import {
-	cmsSites as schemaCmsSites,
-	type CmsSite,
-	type NewCmsSite,
-} from "../../schema/cms-sites";
+	apps,
+	cmsDeprovisionOperations,
+	cmsDomainClaims,
+	cmsRestoreFences,
+	cmsSites,
+} from "../../schema-pg/core";
+import type { CmsSite, NewCmsSite } from "../../schema/cms-sites";
 import { cmsDateTime, runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 
 export async function getCmsSiteById(
 	db: DbQueryClient,
 	id: string,
 ): Promise<CmsSite | null> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const [row] = await db
 		.select()
 		.from(cmsSites)
@@ -42,7 +38,6 @@ export async function getCmsSiteBySlug(
 	db: DbQueryClient,
 	slug: string,
 ): Promise<CmsSite | null> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const [row] = await db
 		.select()
 		.from(cmsSites)
@@ -55,7 +50,6 @@ export async function getCmsSiteByHostname(
 	db: DbClient,
 	hostname: string,
 ): Promise<CmsSite | null> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const normalized = hostname.toLowerCase();
 	const platform = normalized.match(/^([a-z0-9-]+)\.cms\.tedix\.(?:dev|tech)$/);
 	if (platform?.[1]) return getCmsSiteBySlug(db, platform[1]);
@@ -72,8 +66,6 @@ export async function getCmsSiteByActiveWwwAlias(
 	db: DbQueryClient,
 	hostname: string,
 ): Promise<CmsSite | null> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const normalized = hostname.toLowerCase();
 	if (!normalized.startsWith("www.")) return null;
 	const primary = alias(cmsDomainClaims, "active_primary_claim");
@@ -125,7 +117,6 @@ export async function listCmsSitesByOrganization(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<CmsSite[]> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	return db
 		.select()
 		.from(cmsSites)
@@ -136,7 +127,6 @@ export async function getCmsSiteByIdForOrganization(
 	db: DbQueryClient,
 	input: { id: string; organizationId: string },
 ): Promise<CmsSite | null> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const [row] = await db
 		.select()
 		.from(cmsSites)
@@ -155,7 +145,6 @@ export async function setCmsSiteStatus(
 	id: string,
 	status: "active" | "paused",
 ): Promise<void> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	await runCmsWrite(
 		db,
 		db
@@ -170,13 +159,6 @@ export async function pauseCmsSiteUnlessRestoring(
 	db: DbQueryClient,
 	input: { id: string; organizationId: string; authoringAppId: string | null },
 ): Promise<boolean> {
-	const apps = coreTable(db, schemaApps);
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const noRestore = notExists(
 		db
 			.select({ siteId: cmsRestoreFences.siteId })
@@ -264,13 +246,6 @@ export async function restoreCmsSiteUnlessDeprovisioning(
 	db: DbQueryClient,
 	input: { id: string; organizationId: string; authoringAppId: string | null },
 ): Promise<boolean> {
-	const apps = coreTable(db, schemaApps);
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const noRestore = notExists(
 		db
 			.select({ siteId: cmsRestoreFences.siteId })
@@ -354,12 +329,6 @@ export async function activateCmsSiteAfterMedia(
 	db: DbQueryClient,
 	input: { siteId: string; slug: string },
 ): Promise<CmsSite | null> {
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const rows = await runCmsWrite(
 		db,
 		db
@@ -402,13 +371,6 @@ export async function moveCmsSiteToOrganization(
 		toOrganizationId: string;
 	},
 ): Promise<boolean> {
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const now = new Date().toISOString();
 	const [moved] = await runCmsWriteBatch(db, [
 		db
@@ -463,7 +425,6 @@ export async function setCmsSiteAuthoringApp(
 	db: DbQueryClient,
 	input: { id: string; organizationId: string; authoringAppId: string },
 ): Promise<boolean> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const rows = await runCmsWrite(
 		db,
 		db
@@ -488,7 +449,6 @@ export async function registerCmsSiteIfAbsent(
 	db: DbQueryClient,
 	input: NewCmsSite,
 ): Promise<CmsSite | null> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const [row] = await runCmsWrite(
 		db,
 		db
@@ -506,7 +466,6 @@ export async function registerCmsSiteWithinQuota(
 	input: NewCmsSite,
 	maxCmsSites: number,
 ): Promise<CmsSite | null> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	if (!Number.isSafeInteger(maxCmsSites) || maxCmsSites < 0)
 		throw new Error("CMS site quota must be a non-negative integer");
 	// COUNT(*) without GROUP BY yields exactly one row, so the insert reads one
@@ -539,9 +498,7 @@ export async function registerCmsSiteWithinQuota(
 							"template_slug",
 						),
 						config: (input.config
-							? coreStore(db) === "postgres"
-								? sql`${JSON.stringify(input.config)}::text::jsonb`
-								: sql`${JSON.stringify(input.config)}`
+							? sql`${JSON.stringify(input.config)}::text::jsonb`
 							: sql`NULL`
 						).as("config"),
 						authoringAppId: sql<
@@ -567,7 +524,6 @@ export async function updateCmsSiteDomain(
 		canonicalUrl: string;
 	},
 ): Promise<CmsSite | null> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const [row] = await runCmsWrite(
 		db,
 		db

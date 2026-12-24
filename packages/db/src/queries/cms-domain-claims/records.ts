@@ -8,14 +8,10 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	cmsDomainClaims as schemaCmsDomainClaims,
-	type CmsDomainClaimRow,
-} from "../../schema/cms-domain-claims";
-import { cmsSites as schemaCmsSites } from "../../schema/cms-sites";
+import { cmsDomainClaims, cmsSites } from "../../schema-pg/core";
+import type { CmsDomainClaimRow } from "../../schema/cms-domain-claims";
 import { runCmsWrite } from "../cms-write-batch";
 import type { CmsDomainClaimKey, ReserveCmsDomainClaimParams } from "./types";
 
@@ -24,8 +20,6 @@ export async function reserveCmsDomainClaim(
 	db: DbQueryClient,
 	input: ReserveCmsDomainClaimParams,
 ): Promise<CmsDomainClaimRow | null> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const hostname = input.hostname.toLowerCase();
 	const kind = input.kind ?? "primary";
 	if (kind === "www_alias" && !hostname.startsWith("www.")) return null;
@@ -123,7 +117,6 @@ export async function getCmsDomainClaimForSite(
 	db: DbQueryClient,
 	key: CmsDomainClaimKey,
 ): Promise<CmsDomainClaimRow | null> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
 	const [claim] = await db
 		.select()
 		.from(cmsDomainClaims)
@@ -142,7 +135,6 @@ export async function listCmsDomainClaimsForSite(
 	db: DbQueryClient,
 	key: Pick<CmsDomainClaimKey, "organizationId" | "siteId">,
 ): Promise<CmsDomainClaimRow[]> {
-	const cmsDomainClaims = coreTable(db, schemaCmsDomainClaims);
 	return db
 		.select()
 		.from(cmsDomainClaims)

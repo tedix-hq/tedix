@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import type { BatchItem, BatchResponse } from "drizzle-orm/batch";
-import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 
 /** CMS admission predicates depend on serialized writes across its tables.
@@ -10,7 +9,6 @@ import type { DbQueryClient } from "../query-client";
 export async function runCmsWriteBatch<
 	T extends readonly [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
 >(db: DbQueryClient, statements: T): Promise<BatchResponse<T>> {
-	if (coreStore(db) === "d1") return db.batch(statements);
 	const lock = db
 		.select({
 			lock: sql`pg_advisory_xact_lock(hashtextextended('cms-write', 0))`,
@@ -35,7 +33,7 @@ function sharedFleetLock(db: DbQueryClient) {
 		.from(sql`(select 1) as cms_fleet_lock`);
 }
 
-/** Lock guarantees on Postgres (D1 batches are already serialized):
+/** Lock guarantees:
  * - Exclusive `cms-write` (runCmsWriteBatch): writes that change a site's
  *   admission state (fence close/release, epoch, status, deprovision, pause)
  *   run one at a time, after every shared holder has committed.
@@ -51,7 +49,6 @@ export async function runCmsAdmissionCheck<T extends BatchItem<"sqlite">>(
 	db: DbQueryClient,
 	statement: T,
 ): Promise<T["_"]["result"]> {
-	if (coreStore(db) === "d1") return (await db.batch([statement]))[0];
 	const [, result] = await db.batch([sharedFleetLock(db), statement]);
 	return result;
 }
@@ -65,7 +62,6 @@ export async function runCmsSitePermitWrite<T extends BatchItem<"sqlite">>(
 	siteId: string,
 	statement: T,
 ): Promise<T["_"]["result"]> {
-	if (coreStore(db) === "d1") return (await db.batch([statement]))[0];
 	const fleet = sharedFleetLock(db);
 	const site = db
 		.select({
@@ -76,14 +72,14 @@ export async function runCmsSitePermitWrite<T extends BatchItem<"sqlite">>(
 	return result;
 }
 
-export function cmsDateTime(db: DbQueryClient, now = "now", offsetSeconds = 0) {
-	return coreStore(db) === "postgres"
-		? sql`to_char(((CASE WHEN ${now}::text = 'now' THEN statement_timestamp() ELSE ${now}::timestamptz END) + ${offsetSeconds}::integer * interval '1 second') AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`
-		: sql`datetime(${now}, ${`${offsetSeconds} seconds`})`;
+export function cmsDateTime(
+	_db: DbQueryClient,
+	now = "now",
+	offsetSeconds = 0,
+) {
+	return sql`to_char(((CASE WHEN ${now}::text = 'now' THEN statement_timestamp() ELSE ${now}::timestamptz END) + ${offsetSeconds}::integer * interval '1 second') AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`;
 }
 
-export function cmsEpochNow(db: DbQueryClient) {
-	return coreStore(db) === "postgres"
-		? sql`floor(extract(epoch FROM statement_timestamp()))::bigint`
-		: sql`unixepoch()`;
+export function cmsEpochNow(_db: DbQueryClient) {
+	return sql`floor(extract(epoch FROM statement_timestamp()))::bigint`;
 }

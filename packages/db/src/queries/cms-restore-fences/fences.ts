@@ -8,15 +8,13 @@ import {
 	notExists,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
 import {
-	cmsRestoreFences as schemaCmsRestoreFences,
-	cmsRestorePermits as schemaCmsRestorePermits,
-	type CmsRestoreFenceRow,
-} from "../../schema/cms-restore-fences";
-import { cmsSites as schemaCmsSites } from "../../schema/cms-sites";
+	cmsRestoreFences,
+	cmsRestorePermits,
+	cmsSites,
+} from "../../schema-pg/core";
 import { runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 import { deleteExpiredCmsRestorePermitLeases } from "./leases";
 import type { CmsRestoreSiteParams } from "./site-guards";
@@ -34,8 +32,6 @@ export async function closeCmsRestoreFence(
 	db: DbQueryClient,
 	input: CmsRestoreFenceParams,
 ): Promise<boolean> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
 	const insertFence = db
 		.insert(cmsRestoreFences)
 		.select(
@@ -80,6 +76,8 @@ export async function closeCmsRestoreFence(
 	return inserted.length === 1;
 }
 
+type CmsRestoreFenceRow = typeof cmsRestoreFences.$inferSelect;
+
 export interface CmsRestoreFenceStateResult {
 	fence: CmsRestoreFenceRow | null;
 	inFlight: number;
@@ -90,7 +88,6 @@ export async function getCmsRestoreEpoch(
 	db: DbQueryClient,
 	input: CmsRestoreSiteParams,
 ): Promise<number | null> {
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const [site] = await db
 		.select({ restoreEpoch: cmsSites.restoreEpoch })
 		.from(cmsSites)
@@ -104,7 +101,6 @@ export async function countCmsRestoreAdministrativePermitsForSite(
 	db: DbQueryClient,
 	siteId: string,
 ): Promise<number> {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const [permits] = await db
 		.select({ inFlight: count() })
 		.from(cmsRestorePermits)
@@ -123,9 +119,6 @@ export async function deleteCmsRestoreRuntimePermits(
 	db: DbQueryClient,
 	input: CmsRestoreFenceParams,
 ): Promise<number> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const rows = await runCmsWrite(
 		db,
 		db
@@ -168,9 +161,6 @@ export async function reconcileCmsRestoreOuterPermits(
 	db: DbQueryClient,
 	input: CmsRestoreFenceParams,
 ): Promise<number> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const blocker = alias(cmsRestorePermits, "blocker");
 	const rows = await runCmsWrite(
 		db,
@@ -224,8 +214,6 @@ export async function getCmsRestoreFenceState(
 	db: DbQueryClient,
 	input: CmsRestoreSiteParams,
 ): Promise<CmsRestoreFenceStateResult> {
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	await deleteExpiredCmsRestorePermitLeases(db, {
 		siteId: input.siteId,
 		limit: 1_000,
@@ -257,8 +245,6 @@ export async function releaseCmsRestoreFence(
 	db: DbQueryClient,
 	input: CmsRestoreFenceParams,
 ): Promise<boolean> {
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
 	const rows = await runCmsWrite(
 		db,
 		db
