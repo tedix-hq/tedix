@@ -8,6 +8,7 @@ import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
 	runDurableObjectInventory,
+	runTediSessionStoreCensus,
 	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
 import {
@@ -90,6 +91,7 @@ const RUNNERS: Record<
 	legacy_guest_reminder_targets: runLegacyGuestReminders,
 	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
 	session_entries_upgrade: runSessionEntriesUpgrade,
+	tedi_session_store_census: runTediSessionStoreCensus,
 	durable_object_inventory: runDurableObjectInventory,
 	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
 	legacy_ledger_timestamps: runLedgerTimestampCensus,

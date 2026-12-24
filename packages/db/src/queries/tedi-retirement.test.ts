@@ -1,6 +1,7 @@
 import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
 import {
+	auditEvents,
 	memoryFacts,
 	organizations,
 	tediRationaleRecords,
@@ -10,6 +11,7 @@ import {
 import { createMigratedPostgres } from "../test/test-postgres";
 
 import { getTediById } from "./tedi-reads";
+import { readTediObjectNames } from "./tedi-object-names";
 import { getTedisByOrganization } from "./tedi-roster";
 import { getTediByGlobalSlug } from "./tedi-slug-lookups";
 import { deleteTedi, retireTedi } from "./tedis";
@@ -101,6 +103,41 @@ describe("retireTedi — memory retention", () => {
 });
 
 describe("retireTedi — identity handling", () => {
+	it("keeps every object name a retired or rebound tedi used", async () => {
+		const { db } = await setup();
+		await seed(db, { isolateAgentId: "cto-rebind-2" });
+		await db.insert(auditEvents).values({
+			id: "audit-1",
+			organizationId: "org-1",
+			actorId: "user-1",
+			actorType: "user",
+			action: "tedi.rebind",
+			resourceType: "tedi",
+			resourceId: "tedi-1",
+			metadata: { previous: "cto-rebind-1", isolateAgentId: "cto-rebind-2" },
+			timestamp: new Date(RETIRED_AT),
+		});
+		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
+		await db.insert(tedis).values({
+			id: "tedi-2",
+			organizationId: "org-1",
+			name: "CTO",
+			slug: "cto",
+			status: "paused",
+		});
+
+		const names = await readTediObjectNames(db);
+		expect(names).toMatchObject({
+			edgeSlug: "cto",
+			live: ["cto"],
+			liveNotActive: 1,
+			retired: ["cto-rebind-2"],
+		});
+		expect(names.former).toEqual(
+			expect.arrayContaining(["cto", "cto-rebind-1", "cto-rebind-2"]),
+		);
+	});
+
 	it("frees the slug for a replacement worker and preserves the original", async () => {
 		const { db } = await setup();
 		await seed(db);

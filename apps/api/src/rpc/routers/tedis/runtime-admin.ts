@@ -29,6 +29,7 @@ export async function agentAdminFetch(
 		| "/__admin/dequeue"
 		| "/__admin/schedules"
 		| "/__internal/session-store/upgrade"
+		| "/__internal/session-store/census"
 		| "/__admin/schedules/cancel"
 		| "/__admin/schedules/create"
 		| "/__admin/schedules/update"

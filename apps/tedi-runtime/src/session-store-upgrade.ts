@@ -81,15 +81,14 @@ export function upgradeSessionStore(
 }
 
 /**
- * Calls the named object's upgrade method directly. An RPC call constructs the
- * object but runs no `onStart`, so it starts no agent turn or schedule.
+ * Refuses a fleet-scoped store request without both proofs. Unlike the
+ * per-tedi admin routes, a binding marker alone does not reach another
+ * tenant's store.
  */
-export async function handleSessionStoreUpgrade(
+export async function refuseFleetOperatorRequest(
 	request: Request,
 	env: Cloudflare.Env,
-): Promise<Response> {
-	// Both, unlike the per-tedi admin routes: a binding marker alone is not
-	// enough to write another tenant's store.
+): Promise<Response | null> {
 	if (
 		!isServiceBinding(request.headers) ||
 		!(await secureEqual(
@@ -98,8 +97,21 @@ export async function handleSessionStoreUpgrade(
 		))
 	)
 		return new Response("Forbidden", { status: 403 });
-	if (request.method !== "POST")
-		return new Response("Method Not Allowed", { status: 405 });
+	return request.method === "POST"
+		? null
+		: new Response("Method Not Allowed", { status: 405 });
+}
+
+/**
+ * Calls the named object's upgrade method directly. An RPC call constructs the
+ * object but runs no `onStart`, so it starts no agent turn or schedule.
+ */
+export async function handleSessionStoreUpgrade(
+	request: Request,
+	env: Cloudflare.Env,
+): Promise<Response> {
+	const refused = await refuseFleetOperatorRequest(request, env);
+	if (refused) return refused;
 	const body = (await request.json().catch(() => null)) as {
 		agentName?: unknown;
 	} | null;

@@ -3,6 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { expect, it } from "vite-plus/test";
 import { ensureSessionEntriesTables } from "@tedix/db/session-entries-store/store";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
+import { readSessionStore } from "../src/session-store-census";
 import { upgradeSessionStore } from "../src/session-store-upgrade";
 
 const namespace = (env as unknown as { PI_TEST: DurableObjectNamespace })
@@ -193,6 +194,10 @@ it("upgrades an older session table without changing a row, and rolls back one t
 		const rows = () =>
 			sql.exec("SELECT * FROM session_entries ORDER BY id").toArray();
 		const before = rows();
+		expect(readSessionStore(state.storage)).toStrictEqual({
+			state: "predates_chain",
+			entries: 2,
+		});
 		const rejected = upgradeSessionStore(state.storage, (db) => {
 			ensureSessionEntriesTables(db);
 			sql.exec("UPDATE session_entries SET content = 'x' WHERE id = 'b'");
@@ -206,5 +211,9 @@ it("upgrades an older session table without changing a row, and rolls back one t
 		});
 		expect(rows()).toMatchObject(before);
 		expect(upgradeSessionStore(state.storage).state).toBe("current");
+		expect(readSessionStore(state.storage)).toStrictEqual({
+			state: "current",
+			entries: 2,
+		});
 	});
 });

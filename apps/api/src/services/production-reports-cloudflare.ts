@@ -3,7 +3,9 @@ import {
 	type ProductionReportRow,
 } from "@tedix/api-contract/schemas/production-reports";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { readTediObjectNames } from "@tedix/db/queries/tedi-object-names";
 import type { BaseContext } from "../rpc/context";
+import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
 import type {
 	ProductionReportRun,
 	ProductionReportRunInput,
@@ -65,6 +67,37 @@ async function cloudflareGet(
 	if (!response.ok || !isRecord(json) || json.success !== true)
 		throw new Error(`Cloudflare inventory read failed (${response.status})`);
 	return json;
+}
+
+/** The one namespace of a class in the installation's account. */
+async function findNamespaceId(
+	credentials: { token: string; accountId: string },
+	className: string,
+): Promise<string> {
+	const matches: string[] = [];
+	for (let page = 1; page <= CF_NAMESPACE_PAGE_LIMIT; page++) {
+		const json = await cloudflareGet(
+			credentials,
+			"/workers/durable_objects/namespaces",
+			{ page: String(page), per_page: String(CF_NAMESPACE_PAGE_SIZE) },
+		);
+		const pageCount = namespacePageCount(json.result_info, page);
+		if (pageCount === null || !Array.isArray(json.result))
+			throw new Error("Cloudflare namespace listing is incomplete");
+		for (const entry of json.result)
+			if (
+				isRecord(entry) &&
+				entry.class === className &&
+				typeof entry.id === "string"
+			)
+				matches.push(entry.id);
+		if (page >= pageCount) break;
+	}
+	if (matches.length !== 1)
+		throw new Error(
+			`Expected one ${className} namespace, found ${matches.length}`,
+		);
+	return matches[0]!;
 }
 
 export async function runDurableObjectInventory(
@@ -177,6 +210,111 @@ export async function runDurableObjectInventory(
 	return incomplete();
 }
 
+const TEDI_CLASS = "AgentTediDO";
+
+/** Every id with stored data in a namespace; throws rather than return a part. */
+async function listStoredObjectIds(
+	credentials: { token: string; accountId: string },
+	namespaceId: string,
+): Promise<string[]> {
+	const ids: string[] = [];
+	let cursor = "";
+	for (let page = 0; page < 3; page++) {
+		const json = await cloudflareGet(
+			credentials,
+			`/workers/durable_objects/namespaces/${encodeURIComponent(namespaceId)}/objects`,
+			{ limit: String(CF_OBJECT_PAGE), ...(cursor ? { cursor } : {}) },
+		);
+		if (!Array.isArray(json.result))
+			throw new Error("Cloudflare object listing is incomplete");
+		for (const entry of json.result)
+			if (
+				isRecord(entry) &&
+				entry.hasStoredData === true &&
+				typeof entry.id === "string"
+			)
+				ids.push(entry.id);
+		const info = isRecord(json.result_info) ? json.result_info : null;
+		cursor = typeof info?.cursor === "string" ? info.cursor : "";
+		// Cloudflare returns a cursor on the last page too; the next one is empty.
+		if (!cursor || json.result.length === 0) return ids;
+	}
+	throw new Error("Cloudflare object listing did not finish");
+}
+
+const CENSUS_COUNTS = [
+	"storedObjects",
+	"liveStores",
+	"retiredStores",
+	"formerNameStores",
+	"unmatchedStores",
+	"liveTedisWithoutStore",
+	"retiredTedisWithoutStore",
+	"liveWithoutSessionTable",
+	"liveCurrent",
+	"livePredatingChain",
+	"liveUnavailable",
+	"liveSessionEntries",
+] as const;
+
+/**
+ * Reconciles the tedi runtime namespace against tedi records. The inventory is
+ * listed before the records are read, so a tedi created in between shows as
+ * without a store, never as an unmatched object.
+ */
+export async function runTediSessionStoreCensus(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const credentials = cloudflareReportCredentials(input.context.env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	const storedIds = await listStoredObjectIds(
+		credentials,
+		await findNamespaceId(credentials, TEDI_CLASS),
+	);
+	const names = await readTediObjectNames(input.context.db);
+	if (!names.edgeSlug) throw new Error("No live tedi to route the census by");
+	const response = await agentAdminFetch(
+		input.context,
+		{ slug: names.edgeSlug },
+		"/__internal/session-store/census",
+		{
+			method: "POST",
+			body: {
+				storedIds,
+				live: names.live,
+				retired: names.retired,
+				former: names.former,
+			},
+			timeoutMs: Math.max(1, input.deadline - Date.now()),
+		},
+	);
+	const counts =
+		"ok" in response &&
+		response.ok &&
+		isRecord(response.json) &&
+		isRecord(response.json.counts)
+			? response.json.counts
+			: null;
+	if (!counts || CENSUS_COUNTS.some((key) => typeof counts[key] !== "number"))
+		throw new Error("Tedi runtime census unavailable");
+	const row = Object.fromEntries(
+		CENSUS_COUNTS.map((key) => [key, counts[key] as number]),
+	) as Record<(typeof CENSUS_COUNTS)[number], number>;
+	return {
+		rows: [
+			{
+				...row,
+				liveTedis: names.live.length,
+				liveTedisNotActive: names.liveNotActive,
+				retiredTedis: names.retired.length,
+			},
+		],
+		complete: row.liveUnavailable === 0,
+		nextCursor: null,
+		store: null,
+	};
+}
+
 const WORKSPACE_CLASS = "WorkspaceDO";
 const WORKSPACE_OBJECT_PAGE = 50;
 const WORKSPACE_SWEEP_TIMEOUT_MS = 5_000;
@@ -205,32 +343,12 @@ export async function runWorkspaceStoreLegacyShapes(
 		input.context.env as unknown as { WORKSPACE_RUNTIME?: WorkspaceSchemaSweep }
 	).WORKSPACE_RUNTIME;
 	if (!runtime) throw new Error("Workspace runtime binding unavailable");
-	let [namespaceId = "", objectCursor = ""] = (input.cursor ?? "").split("|", 2);
+	let [namespaceId = "", objectCursor = ""] = (input.cursor ?? "").split(
+		"|",
+		2,
+	);
 	if (!namespaceId) {
-		const matches: string[] = [];
-		for (let page = 1; page <= CF_NAMESPACE_PAGE_LIMIT; page++) {
-			const json = await cloudflareGet(
-				credentials,
-				"/workers/durable_objects/namespaces",
-				{ page: String(page), per_page: String(CF_NAMESPACE_PAGE_SIZE) },
-			);
-			const pageCount = namespacePageCount(json.result_info, page);
-			if (pageCount === null || !Array.isArray(json.result))
-				throw new Error("Cloudflare namespace listing is incomplete");
-			for (const entry of json.result)
-				if (
-					isRecord(entry) &&
-					entry.class === WORKSPACE_CLASS &&
-					typeof entry.id === "string"
-				)
-					matches.push(entry.id);
-			if (page >= pageCount) break;
-		}
-		if (matches.length !== 1)
-			throw new Error(
-				`Expected one ${WORKSPACE_CLASS} namespace, found ${matches.length}`,
-			);
-		namespaceId = matches[0]!;
+		namespaceId = await findNamespaceId(credentials, WORKSPACE_CLASS);
 	}
 	const counts = {
 		storesRead: 0,

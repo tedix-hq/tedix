@@ -722,6 +722,7 @@
 		"./queries/tedi-email/threads": "./src/queries/tedi-email/threads.ts",
 		"./queries/tedi-email/trusted-recipients": "./src/queries/tedi-email/trusted-recipients.ts",
 		"./schema/tedi-objectives": "./src/schema/tedi-objectives.ts",
+		"./queries/tedi-object-names": "./src/queries/tedi-object-names.ts",
 		"./queries/tedi-objectives": "./src/queries/tedi-objectives.ts",
 		"./queries/tedi-objective-gates": "./src/queries/tedi-objective-gates.ts",
 		"./schema/tedi-memory": "./src/schema/tedi-memory.ts",

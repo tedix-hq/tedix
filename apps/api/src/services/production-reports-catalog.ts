@@ -55,6 +55,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		writes: true,
 	},
+	tedi_session_store_census: {
+		title: "Every stored tedi object, reconciled",
+		description:
+			"Reads only. Lists every stored object in the tedi runtime namespace and puts each in one group: a live tedi's store, a retired tedi's store, a store under a name a tedi used before a rebind, rename or purge, or unmatched. The four groups add up to storedObjects. Opens only live tedis' stores, paused and inactive included, and counts their session tables: none, on the migration chain, or older. Retired, former and unmatched stores are never opened. Counts only.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 12_000,
+		pages: false,
+	},
 	workspace_store_legacy_shapes: {
 		title: "Workspace store schema and older usage rows",
 		description:

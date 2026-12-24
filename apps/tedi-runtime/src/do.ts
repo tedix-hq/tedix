@@ -110,6 +110,10 @@ import { DoSkillRetrievalCorpusStore } from "./skill-retrieval-corpus-store-do";
 import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
 import { logStorageResetsAtEntries } from "./storage-reset-log";
 import {
+	readSessionStore,
+	type SessionStoreState,
+} from "./session-store-census";
+import {
 	type SessionStoreUpgrade,
 	upgradeSessionStore,
 } from "./session-store-upgrade";
@@ -178,6 +182,10 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	/** Operator RPC; see `session-store-upgrade.ts`. */
 	upgradeSessionStore(): SessionStoreUpgrade {
 		return upgradeSessionStore(this.ctx.storage);
+	}
+	/** Read-only operator RPC; see `session-store-census.ts`. */
+	readSessionStore(): SessionStoreState {
+		return readSessionStore(this.ctx.storage);
 	}
 	private requestHost(): RuntimeRequestHost {
 		return requestHost(this);

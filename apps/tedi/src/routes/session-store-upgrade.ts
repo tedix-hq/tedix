@@ -1,7 +1,7 @@
 /**
- * Hands the operator session-store upgrade to apps/tedi-runtime.
+ * Hands the operator session-store upgrade and census to apps/tedi-runtime.
  *
- * Mounted before tedi resolution: the upgrade must reach paused and inactive
+ * Mounted before tedi resolution: both must reach paused and inactive
  * tedis, which hostname resolution answers with 404. The runtime also requires
  * the admin token.
  */
@@ -13,7 +13,11 @@ import type { AppEnv } from "../types";
 const sessionStoreUpgrade = new Hono<AppEnv>();
 
 // authz: service binding only; public ingress has the marker stripped.
-sessionStoreUpgrade.post("/__internal/session-store/upgrade", async (c) => {
+const PATHS = [
+	"/__internal/session-store/upgrade",
+	"/__internal/session-store/census",
+];
+sessionStoreUpgrade.on("POST", PATHS, async (c) => {
 	if (!isServiceBinding(c.req.raw.headers)) {
 		return c.json({ ok: false, error: "Service binding required" }, 401);
 	}
