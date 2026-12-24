@@ -11,6 +11,11 @@ vi.mock("../core-store/client", async (original) => ({
 // A raw D1 binding only needs `prepare` to be recognised as one.
 const d1 = { prepare: vi.fn(), batch: vi.fn() } as unknown as D1Database;
 
+it("rejects unscoped D1 before sending Postgres statements", () => {
+	expect(() => cmsQueryDb(d1)).toThrow("CORE_STORE=postgres");
+	expect(d1.prepare).not.toHaveBeenCalled();
+});
+
 it("resolves a raw D1 binding to the Postgres scope's client", async () => {
 	const scoped = { kind: "postgres-client" };
 	vi.mocked(createCoreStore).mockResolvedValue({

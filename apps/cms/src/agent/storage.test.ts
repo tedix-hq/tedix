@@ -1,13 +1,10 @@
 import * as coreClient from "@tedix/db/core-store/client";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { tenantBundles } from "@tedix/db/schema/tenant-bundles";
-import { cmsSites } from "../../../../packages/db/src/schema/cms-sites";
+import { cmsSites, tenantBundles } from "@tedix/db/schema-pg/core";
 import { gzipSync, gunzipSync } from "node:zlib";
 import type { CmsBundle } from "@tedix/provisioning/cms-bundle";
 import type { McpServer } from "@tedix/mcp-shared/server";
-import { DatabaseSync } from "node:sqlite";
 import {
 	activateTenantBundleVersion,
 	listTenantBundleVersions,
@@ -30,107 +27,6 @@ import {
 } from "./storage";
 import type { SiteBuilderToolContext } from "./tools-shared";
 import { registerThemeTools } from "./tools-theme";
-
-// Legacy D1 coverage includes batch interleavings and duplicate active bundles.
-function createD1Fixture(withRestorePermitSite = false) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`CREATE TABLE tenant_bundles (
-		id TEXT PRIMARY KEY,
-		slug TEXT NOT NULL,
-		version INTEGER NOT NULL,
-		r2_prefix TEXT NOT NULL,
-		main_module TEXT NOT NULL,
-		etag TEXT NOT NULL,
-		modules_json TEXT NOT NULL,
-		source_revision TEXT,
-		is_active INTEGER NOT NULL DEFAULT 0,
-		created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		deployed_at TEXT,
-		deployed_by TEXT,
-		summary TEXT,
-		UNIQUE(slug, version)
-	);
-	CREATE TABLE cms_restore_permits (
-		id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL,
-		restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL,
-		entered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-	)`);
-	if (withRestorePermitSite) {
-		sqlite.exec(`
-			CREATE TABLE cms_sites (
-				id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
-				name TEXT NOT NULL, description TEXT, status TEXT NOT NULL,
-				canonical_url TEXT NOT NULL, custom_domain TEXT, public_path_prefix TEXT,
-				template_slug TEXT NOT NULL, config TEXT, mcp_app_id TEXT,
-				authoring_app_id TEXT, restore_epoch INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-			);
-			INSERT INTO cms_sites (id, organization_id, slug, name, status, canonical_url,
-				template_slug, created_at, updated_at)
-			VALUES ('site-acme', 'org-acme', 'acme', 'Acme', 'active',
-				'https://acme.example', 'tedix', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-			CREATE TABLE cms_restore_fences (
-				site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL,
-				capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-			);
-			CREATE TABLE cms_deprovision_operations (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'queued');
-			CREATE TABLE cms_capture_cron_pauses (
-				site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL,
-				expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER
-			);
-		`);
-	}
-	let beforeBatch: (() => void) | undefined;
-	const db = createD1Facade(sqlite);
-	const batch = db.batch.bind(db);
-	db.batch = <T>(statements: D1PreparedStatement[]) => {
-		const hook = beforeBatch;
-		beforeBatch = undefined;
-		hook?.();
-		return batch<T>(statements);
-	};
-	return {
-		db,
-		sqlite,
-		beforeNextBatch(hook: () => void) {
-			beforeBatch = hook;
-		},
-	};
-}
-
-function seedBundle(
-	sqlite: DatabaseSync,
-	version: number,
-	isActive: boolean,
-	slug = "acme",
-): void {
-	sqlite
-		.prepare(
-			`INSERT INTO tenant_bundles
-			 (id, slug, version, r2_prefix, main_module, etag, modules_json,
-			  is_active, deployed_at, deployed_by)
-			 VALUES (?, ?, ?, ?, 'entry.mjs', ?, '["entry.mjs"]', ?, ?, ?)`,
-		)
-		.run(
-			`bundle-${version}`,
-			slug,
-			version,
-			`${slug}/v${version}/`,
-			`etag-${version}`,
-			isActive ? 1 : 0,
-			new Date(2026, 0, version).toISOString(),
-			`job-${version}`,
-		);
-}
-
-function activeVersions(sqlite: DatabaseSync): number[] {
-	return (
-		sqlite
-			.prepare(
-				"SELECT version FROM tenant_bundles WHERE slug = 'acme' AND is_active = 1 ORDER BY version",
-			)
-			.all() as Array<{ version: number }>
-	).map((row) => row.version);
-}
 
 describe("CMS bundle deploy generation", () => {
 	it("remembers an Artifacts source after a later workspace bundle becomes active", async () => {
@@ -177,21 +73,6 @@ function writePack(
 	);
 }
 
-function seedPack(
-	sqlite: DatabaseSync,
-	objects: Map<string, Uint8Array>,
-	version: number,
-	sources: Record<string, string>,
-) {
-	const modules = compiledModules(sources);
-	sqlite
-		.prepare(
-			"UPDATE tenant_bundles SET modules_json = ? WHERE slug = 'acme' AND version = ?",
-		)
-		.run(JSON.stringify(Object.keys(modules)), version);
-	writePack(objects, `acme/v${version}/`, { mainModule: "entry.mjs", modules });
-}
-
 function compiledModules(sources: Record<string, string>) {
 	return {
 		"entry.mjs": { js: "" },
@@ -233,21 +114,6 @@ function createBucket() {
 	};
 }
 
-function seedCompatibleBundle(
-	sqlite: DatabaseSync,
-	objects: Map<string, Uint8Array>,
-	version: number,
-	emdashVersion = "1.0.1",
-	extraModules: Record<string, string> = {},
-): void {
-	seedPack(
-		sqlite,
-		objects,
-		version,
-		compatibleSources(emdashVersion, extraModules),
-	);
-}
-
 function compatibleSources(
 	emdashVersion: string,
 	extraModules: Record<string, string>,
@@ -281,7 +147,7 @@ async function createPostgresBundleFixture() {
 		const modules = compiledModules(
 			compatibleSources(emdashVersion, extraModules),
 		);
-		await db.insert(coreClient.coreTable(db, tenantBundles)).values({
+		await db.insert(tenantBundles).values({
 			id: `bundle-${version}`,
 			slug: "acme",
 			version,
@@ -339,29 +205,6 @@ function humanAuthModules(chunk = emittedHumanAuthChunk) {
 	};
 }
 
-function createD1HumanAuthFixture() {
-	const { db, sqlite, beforeNextBatch } = createD1Fixture();
-	sqlite.exec(`CREATE TABLE organizations (id TEXT PRIMARY KEY, descope_tenant_id TEXT, metadata TEXT);
-		CREATE TABLE cms_sites (id TEXT PRIMARY KEY, organization_id TEXT, slug TEXT, status TEXT,
-			config TEXT, updated_at TEXT);
-		INSERT INTO organizations VALUES ('org-one', 'tenant-owner', '{}');
-		INSERT INTO cms_sites VALUES ('site-one', 'org-one', 'acme', 'active',
-			'{"blog":{"authDescopeTenantId":"tenant-editorial","defaultLocale":"de"},"branding":{"name":"Acme"}}',
-			CURRENT_TIMESTAMP);`);
-	seedBundle(sqlite, 1, true);
-	const { bucket, objects } = createBucket();
-	seedPack(sqlite, objects, 1, humanAuthModules());
-	const expected = {
-		slug: "acme",
-		expectedSiteId: "site-one",
-		expectedTenantId: "tenant-editorial",
-		expectedVersion: 1,
-		expectedBundleEtag: "etag-1",
-		expectedCurrentMarker: null,
-	};
-	return { db, sqlite, bucket, objects, expected, beforeNextBatch };
-}
-
 async function createPostgresHumanAuthFixture() {
 	const fixture = await createPostgresBundleFixture();
 	const { engine, seed } = fixture;
@@ -389,8 +232,8 @@ async function createPostgresHumanAuthFixture() {
 
 describe("CMS human auth activation", () => {
 	it("reports stale values as conflicts and storage failures as unavailable in the tool result", async () => {
-		const { db, sqlite, bucket, expected, beforeNextBatch } =
-			createD1HumanAuthFixture();
+		const { db, bucket, expected, readConfig } =
+			await createPostgresHumanAuthFixture();
 		const { slug, ...expectedValues } = expected;
 		type SetActivation = (
 			args: Omit<Parameters<typeof setCmsHumanAuthActivation>[2], "slug">,
@@ -401,12 +244,16 @@ describe("CMS human auth activation", () => {
 				if (name === "set_human_auth_activation") setActivation = call;
 			},
 		} as unknown as McpServer;
-		registerThemeTools(server, {
+		const context: Pick<
+			SiteBuilderToolContext,
+			"db" | "bundlesBucket" | "orgSlug" | "isPlatformAdmin"
+		> = {
 			db,
 			bundlesBucket: bucket,
 			orgSlug: slug,
 			isPlatformAdmin: true,
-		} as SiteBuilderToolContext);
+		};
+		registerThemeTools(server, context as SiteBuilderToolContext);
 		const args = { ...expectedValues, enabled: true };
 		const unavailable = {
 			isError: true,
@@ -414,27 +261,19 @@ describe("CMS human auth activation", () => {
 				{ type: "text", text: expect.stringMatching(/^\[UNAVAILABLE\]/) },
 			],
 		};
-		try {
-			await expect(
-				setActivation!({ ...args, expectedVersion: 2 }),
-			).resolves.toMatchObject({
-				isError: true,
-				content: [
-					{ type: "text", text: expect.stringMatching(/^\[CONFLICT\]/) },
-				],
-			});
-			vi.spyOn(bucket, "get").mockRejectedValueOnce(
-				new Error("R2 unavailable"),
-			);
-			await expect(setActivation!(args)).resolves.toMatchObject(unavailable);
-			beforeNextBatch(() => {
-				throw new Error("D1 unavailable");
-			});
-			await expect(setActivation!(args)).resolves.toMatchObject(unavailable);
-			expect(markerOf(sqlite) ?? null).toBeNull();
-		} finally {
-			sqlite.close();
-		}
+		await expect(
+			setActivation!({ ...args, expectedVersion: 2 }),
+		).resolves.toMatchObject({
+			isError: true,
+			content: [{ type: "text", text: expect.stringMatching(/^\[CONFLICT\]/) }],
+		});
+		vi.spyOn(bucket, "get").mockRejectedValueOnce(new Error("R2 unavailable"));
+		await expect(setActivation!(args)).resolves.toMatchObject(unavailable);
+		vi.spyOn(db, "batch").mockRejectedValueOnce(
+			new Error("Postgres unavailable"),
+		);
+		await expect(setActivation!(args)).resolves.toMatchObject(unavailable);
+		expect((await readConfig())?.blog.humanAssertionBundleEtag).toBeUndefined();
 	});
 
 	it("reads the exact active bundle capability and CAS enables and disables without losing config", async () => {
@@ -590,19 +429,15 @@ describe("CMS human auth activation", () => {
 	});
 
 	it("rejects ambiguous human authority for legacy duplicate active bundles", async () => {
-		const { db, sqlite, bucket } = createD1HumanAuthFixture();
-		try {
-			seedBundle(sqlite, 2, true);
-			await expect(getCmsHumanSiteAuthority(db, "acme")).resolves.toBeNull();
-			await expect(
-				inspectCmsHumanAuthActivation(db, bucket, "acme"),
-			).resolves.toMatchObject({
-				status: "unavailable",
-				reason: "active_bundle_missing_or_ambiguous",
-			});
-		} finally {
-			sqlite.close();
-		}
+		const { db, bucket, seed } = await createPostgresHumanAuthFixture();
+		await seed(2, true);
+		await expect(getCmsHumanSiteAuthority(db, "acme")).resolves.toBeNull();
+		await expect(
+			inspectCmsHumanAuthActivation(db, bucket, "acme"),
+		).resolves.toMatchObject({
+			status: "unavailable",
+			reason: "active_bundle_missing_or_ambiguous",
+		});
 	});
 
 	it.each([null, "etag-1"])(
@@ -994,14 +829,16 @@ describe("CMS tenant bundle activation CAS", () => {
 	);
 
 	it("leaves a newer bundle active when publish loses its predecessor CAS", async () => {
-		const { db, sqlite, beforeNextBatch } = createD1Fixture(true);
-		const { bucket } = createBucket();
-		seedBundle(sqlite, 1, true);
-		beforeNextBatch(() => {
-			sqlite
-				.prepare("UPDATE tenant_bundles SET is_active = 0 WHERE slug = 'acme'")
-				.run();
-			seedBundle(sqlite, 3, true);
+		const { db, bucket, seed, engine, active } =
+			await createPostgresBundleFixture();
+		await seed(1, true);
+		await seed(3, false);
+		const batch = db.batch.bind(db);
+		vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+			await engine.exec(
+				"UPDATE tenant_bundles SET is_active = (version = 3) WHERE slug = 'acme'",
+			);
+			return batch(statements);
 		});
 
 		await expect(
@@ -1015,21 +852,9 @@ describe("CMS tenant bundle activation CAS", () => {
 				},
 			),
 		).rejects.toThrow("compare-and-swap");
-		expect(activeVersions(sqlite)).toEqual([3]);
+		expect(await active()).toEqual([3]);
 	});
 });
-
-function siteConfig(sqlite: DatabaseSync): Record<string, unknown> {
-	const row = sqlite
-		.prepare("SELECT config FROM cms_sites WHERE slug = 'acme'")
-		.get() as { config: string };
-	return JSON.parse(row.config) as Record<string, unknown>;
-}
-
-function markerOf(sqlite: DatabaseSync): unknown {
-	return (siteConfig(sqlite).blog as Record<string, unknown>)
-		.humanAssertionBundleEtag;
-}
 
 describe("CMS human authority carry-forward on bundle activation", () => {
 	const baseConfig = JSON.stringify({
@@ -1116,19 +941,15 @@ describe("CMS human authority carry-forward on bundle activation", () => {
 	});
 
 	it("does not move the marker when the activation loses its CAS", async () => {
-		const { db, sqlite, beforeNextBatch } = createD1Fixture(true);
-		const { bucket, objects } = createBucket();
-		seedBundle(sqlite, 4, false);
-		seedBundle(sqlite, 5, true);
-		sqlite
-			.prepare("UPDATE cms_sites SET config = ? WHERE slug = 'acme'")
-			.run(baseConfig);
-		seedCompatibleBundle(sqlite, objects, 4, "1.0.1", humanAuthModules());
-		beforeNextBatch(() => {
-			seedBundle(sqlite, 6, false);
-			sqlite.exec(
-				"UPDATE tenant_bundles SET is_active = CASE version WHEN 5 THEN 0 WHEN 6 THEN 1 ELSE is_active END WHERE slug = 'acme'",
+		const { db, bucket, seed, engine, active, readConfig } =
+			await createCarryFixture(humanAuthModules());
+		await seed(6, false);
+		const batch = db.batch.bind(db);
+		vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+			await engine.exec(
+				"UPDATE tenant_bundles SET is_active = (version = 6) WHERE slug = 'acme'",
 			);
+			return batch(statements);
 		});
 
 		const result = await activateTenantBundleVersion(
@@ -1138,8 +959,8 @@ describe("CMS human authority carry-forward on bundle activation", () => {
 		);
 
 		expect(result.success).toBe(false);
-		expect(activeVersions(sqlite)).toEqual([6]);
-		expect(markerOf(sqlite)).toBe("etag-5");
+		expect(await active()).toEqual([6]);
+		expect((await readConfig())?.blog.humanAssertionBundleEtag).toBe("etag-5");
 	});
 });
 
@@ -1242,7 +1063,7 @@ it("preserves CMS publication, authority CAS and fenced rollback on Postgres", a
 		await pg.engine.exec(
 			"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-acme', 'Acme', 'acme', 'tenant-acme')",
 		);
-		await pg.db.insert(coreClient.coreTable(pg.db, cmsSites)).values({
+		await pg.db.insert(cmsSites).values({
 			id: "site-acme",
 			organizationId: "org-acme",
 			slug: "acme",
@@ -1268,7 +1089,7 @@ it("preserves CMS publication, authority CAS and fenced rollback on Postgres", a
 				status: "unavailable",
 				reason: "active_bundle_missing_or_ambiguous",
 			});
-			await pg.db.insert(coreClient.coreTable(pg.db, tenantBundles)).values(
+			await pg.db.insert(tenantBundles).values(
 				[1, 2].map((version) => ({
 					id: `bundle-${version}`,
 					slug: "acme",
