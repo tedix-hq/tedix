@@ -1,6 +1,10 @@
+import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { BillingOverviewSchema } from "@tedix/api-contract/schemas/billing";
+import { createDbQueryClient } from "@tedix/db/query-client";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { overlappingLogPartitions } from "@tedix/db/utils/log-store";
 import type { BaseContext } from "../orpc";
 const storage = vi.hoisted(() => ({
 	coverage: vi.fn(),
@@ -264,6 +268,63 @@ describe("credits and workstation coverage in the billing overview", () => {
 			blockingReason: "billing_period_inactive",
 			unblockAction: "none",
 		});
+	});
+	it("shares sealed log ranges so a new isolate wakes no out-of-period shard", async () => {
+		const shared = new Map<string, string>();
+		const kv = {
+			get: async (key: string) => JSON.parse(shared.get(key) ?? "null"),
+			put: async (key: string, value: string) => void shared.set(key, value),
+		};
+		const shard = (state: string, to: string | null) => {
+			const sqlite = new DatabaseSync(":memory:");
+			sqlite.exec(
+				"CREATE TABLE log_partition (id TEXT, state TEXT, from_ts TEXT, to_ts TEXT, created_at TEXT)",
+			);
+			sqlite
+				.prepare("INSERT INTO log_partition VALUES ('range', ?, ?, ?, ?)")
+				.run(state, "1970-01-01T00:00:00.000Z", to, "2026-08-01");
+			return sqlite;
+		};
+		const shards = {
+			LOGS_DB_1: shard("sealed", "2026-08-31T23:59:59.999Z"),
+			LOGS_DB_2: shard("sealed", "2026-09-10T00:00:00.000Z"),
+			LOGS_DB_3: shard("active", null),
+		};
+		/** Each call uses new bindings, as a new isolate does. */
+		const overview = async () => {
+			const woken: string[] = [];
+			let searched: string[] = [];
+			const bindings = Object.entries(shards).map(([binding, sqlite]) => ({
+				binding,
+				d1: createD1Facade(sqlite, { onPrepare: () => woken.push(binding) }),
+			}));
+			storage.agents.mockImplementationOnce(async (_db, window) => {
+				const partitions = bindings.map(({ binding, d1 }) => ({
+					binding,
+					db: createDbQueryClient(d1),
+				}));
+				const overlapping = await overlappingLogPartitions(partitions, {
+					from: window.periodStart,
+					to: window.periodEnd,
+				});
+				searched = partitions
+					.filter(({ db }) => overlapping.includes(db))
+					.map(({ binding }) => binding);
+				return [];
+			});
+			const ctx = context();
+			Object.assign(
+				ctx.env,
+				{ IDENTITY_ROUTING_KV: kv },
+				Object.fromEntries(bindings.map(({ binding, d1 }) => [binding, d1])),
+			);
+			await client(ctx).getOverview();
+			return { woken, searched };
+		};
+		const searched = ["LOGS_DB_2", "LOGS_DB_3"];
+		expect(await overview()).toEqual({ woken: Object.keys(shards), searched });
+		// An active range can still be sealed, so it is never shared.
+		expect(await overview()).toEqual({ woken: ["LOGS_DB_3"], searched });
 	});
 	it("cannot publish a fresh zero when coverage query rejects", async () => {
 		storage.coverage.mockRejectedValueOnce(new Error("coverage read failed"));

@@ -19,6 +19,7 @@ import {
 import { getActiveBillingPlanByKey } from "@tedix/db/queries/billing/plans";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { resolveStripeEnvironment } from "../../../lib/stripe-environment";
+import { adoptSharedSealedLogPartitions } from "../../../services/shared-sealed-log-partitions";
 import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
@@ -131,7 +132,10 @@ export const getOverviewContract = os.getOverview
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
 		const now = new Date().toISOString();
-		const snapshot = await requireCreditPool(context, organizationId, now);
+		const [snapshot, shareSealedLogPartitions] = await Promise.all([
+			requireCreditPool(context, organizationId, now),
+			adoptSharedSealedLogPartitions(env),
+		]);
 		const [credits, workstationCostCoverage, agentItems, agentPricing] =
 			await Promise.all([
 				readBillingCredits(context, organizationId, snapshot),
@@ -147,6 +151,7 @@ export const getOverviewContract = os.getOverview
 				}),
 				getPlanAgentPricing(context.db, snapshot.planVersionId),
 			]);
+		await shareSealedLogPartitions();
 		// Same rule as the admission gate, asked about one typical turn.
 		const blockingReason = creditRefusalReason(snapshot, {
 			now,
