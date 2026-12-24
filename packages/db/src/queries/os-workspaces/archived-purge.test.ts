@@ -1,11 +1,11 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
+
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	countArchivedOsOutputPurgeCandidates,
 	listArchivedOsOutputPurgeCandidateIds,
 } from "./archived-purge";
+import { workspaceOutputIndex } from "../../schema-pg/core";
 
 function indexed(outputId: string, revision = 1) {
 	return {
@@ -38,7 +38,7 @@ async function fixture() {
 	return {
 		db,
 		engine,
-		workspaceOutputIndex: coreTable(db, d1WorkspaceOutputIndex),
+		workspaceOutputIndex: workspaceOutputIndex,
 	};
 }
 

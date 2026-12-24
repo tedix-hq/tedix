@@ -5,15 +5,12 @@ import {
 	getOutputIndexMaxRowid,
 	listObjectOutputThinningCandidates,
 } from "../queries/os-workspaces/output-revision-thinning";
-import { workspaceOutputIndex as pgIndex } from "../schema-pg/core";
-import { organizations } from "../schema/organizations";
-import { workspaceOutputIndex } from "../schema/workspace-feed";
+import { organizations, workspaceOutputIndex } from "../schema-pg/core";
 import {
 	corePostgresMigrations,
+	createMigratedPostgres,
 	createTestPostgres,
 } from "../test/test-postgres";
-import { createMigratedStore } from "../test/migrated-stores";
-import { coreTable } from "./client";
 
 const BASE_TIME = "2026-10-20T10:00:00.000Z";
 const AUTOSAVE_NOTE = "Auto-saved";
@@ -60,7 +57,7 @@ it("backfills and enforces immutable, unique Postgres cursors", async () => {
 		for (const ddl of migrations.slice(0, sequenceStart))
 			await engine.exec(ddl);
 
-		await db.insert(coreTable(db, organizations)).values(org);
+		await db.insert(organizations).values(org);
 		// The current Drizzle table includes sequence, which these legacy rows predate.
 		await engine.query(
 			`INSERT INTO workspace_output_index (
@@ -75,11 +72,14 @@ it("backfills and enforces immutable, unique Postgres cursors", async () => {
 		);
 
 		for (const ddl of migrations.slice(sequenceStart)) await engine.exec(ddl);
-		await db.insert(pgIndex).values(outputRevision(3, 1));
+		await db.insert(workspaceOutputIndex).values(outputRevision(3, 1));
 		const rows = await db
-			.select({ revisionId: pgIndex.revisionId, sequence: pgIndex.sequence })
-			.from(pgIndex)
-			.orderBy(pgIndex.sequence);
+			.select({
+				revisionId: workspaceOutputIndex.revisionId,
+				sequence: workspaceOutputIndex.sequence,
+			})
+			.from(workspaceOutputIndex)
+			.orderBy(workspaceOutputIndex.sequence);
 		expect(rows.map((row) => row.revisionId)).toEqual([
 			"rev-1",
 			"rev-2",
@@ -89,14 +89,16 @@ it("backfills and enforces immutable, unique Postgres cursors", async () => {
 
 		const { revisionId, sequence } = rows[2]!;
 		await expect(
-			db.insert(pgIndex).values({ ...outputRevision(4), sequence }),
+			db
+				.insert(workspaceOutputIndex)
+				.values({ ...outputRevision(4), sequence }),
 		).rejects.toMatchObject({ cause: { code: "23505" } });
 		expect(
 			await db
-				.update(pgIndex)
+				.update(workspaceOutputIndex)
 				.set({ title: "Renamed", isCurrent: 0 })
-				.where(eq(pgIndex.revisionId, revisionId))
-				.returning({ sequence: pgIndex.sequence }),
+				.where(eq(workspaceOutputIndex.revisionId, revisionId))
+				.returning({ sequence: workspaceOutputIndex.sequence }),
 		).toEqual([{ sequence }]);
 		await expect(
 			engine.query(
@@ -109,59 +111,51 @@ it("backfills and enforces immutable, unique Postgres cursors", async () => {
 	}
 }, 30000);
 
-it.each(["d1", "postgres"] as const)(
-	"%s keeps thinning pages ordered and bounded across deletions and inserts",
-	async (store) => {
-		const { db, close } = await createMigratedStore(store);
-		try {
-			await db.insert(coreTable(db, organizations)).values(org);
-			const index = coreTable(db, workspaceOutputIndex);
-			// Interleaved projection writes distinguish cursor order from revision order.
-			for (const revision of [1, 3, 2, 4, 5, 6]) {
-				await db
-					.insert(index)
-					.values(outputRevision(revision, Number(revision === 6)));
-			}
-
-			const scan = {
-				limit: 2,
-				olderThan: "2026-10-22T00:00:00.000Z",
-				autosaveNote: AUTOSAVE_NOTE,
-				exportOrigin: "https://api.example.test",
-			};
-			const through = await getOutputIndexMaxRowid(db);
-			const firstPage = await listObjectOutputThinningCandidates(db, {
-				...scan,
-				after: 0,
-				through,
-			});
-			expect(firstPage.map((row) => row.revisionId)).toEqual([
-				"rev-3",
-				"rev-2",
-			]);
-
-			// Leave the boundary row in place to exercise the exclusive lower bound.
-			await deleteThinnedOutputIndex(db, ["rev-3", "rev-4"]);
-			await db.insert(index).values(outputRevision(7));
-			const nextThrough = await getOutputIndexMaxRowid(db);
-			await db.insert(index).values(outputRevision(8, 1));
-
-			const nextPage = await listObjectOutputThinningCandidates(db, {
-				...scan,
-				after: firstPage[1]!.rowid,
-				through,
-			});
-			expect(nextPage.map((row) => row.revisionId)).toEqual(["rev-5"]);
-
-			const nextPass = await listObjectOutputThinningCandidates(db, {
-				...scan,
-				after: through,
-				through: nextThrough,
-			});
-			expect(nextPass.map((row) => row.revisionId)).toEqual(["rev-7"]);
-		} finally {
-			await close();
+it("keeps thinning pages ordered and bounded across deletions and inserts", async () => {
+	const { db, close } = await createMigratedPostgres();
+	try {
+		await db.insert(organizations).values(org);
+		// Interleaved projection writes distinguish cursor order from revision order.
+		for (const revision of [1, 3, 2, 4, 5, 6]) {
+			await db
+				.insert(workspaceOutputIndex)
+				.values(outputRevision(revision, Number(revision === 6)));
 		}
-	},
-	30000,
-);
+
+		const scan = {
+			limit: 2,
+			olderThan: "2026-10-22T00:00:00.000Z",
+			autosaveNote: AUTOSAVE_NOTE,
+			exportOrigin: "https://api.example.test",
+		};
+		const through = await getOutputIndexMaxRowid(db);
+		const firstPage = await listObjectOutputThinningCandidates(db, {
+			...scan,
+			after: 0,
+			through,
+		});
+		expect(firstPage.map((row) => row.revisionId)).toEqual(["rev-3", "rev-2"]);
+
+		// Leave the boundary row in place to exercise the exclusive lower bound.
+		await deleteThinnedOutputIndex(db, ["rev-3", "rev-4"]);
+		await db.insert(workspaceOutputIndex).values(outputRevision(7));
+		const nextThrough = await getOutputIndexMaxRowid(db);
+		await db.insert(workspaceOutputIndex).values(outputRevision(8, 1));
+
+		const nextPage = await listObjectOutputThinningCandidates(db, {
+			...scan,
+			after: firstPage[1]!.rowid,
+			through,
+		});
+		expect(nextPage.map((row) => row.revisionId)).toEqual(["rev-5"]);
+
+		const nextPass = await listObjectOutputThinningCandidates(db, {
+			...scan,
+			after: through,
+			through: nextThrough,
+		});
+		expect(nextPass.map((row) => row.revisionId)).toEqual(["rev-7"]);
+	} finally {
+		await close();
+	}
+}, 30000);

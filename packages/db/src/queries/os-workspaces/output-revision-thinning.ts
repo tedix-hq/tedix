@@ -1,19 +1,17 @@
 import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { insertionSequence, unixTime } from "../../core-store/dialect";
+
 import type { DbQueryClient } from "../../query-client";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
+
 import {
-	osReviewBatches as d1OsReviewBatches,
-	osShareLinks as d1OsShareLinks,
-} from "../../schema/os-shares";
-import { osCollaborationProposals as d1OsCollaborationProposals } from "../../schema/os-collaboration-proposals";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
-import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
-import {
-	workspaceActivity as d1WorkspaceActivity,
-	workspaceOutputIndex as d1WorkspaceOutputIndex,
-} from "../../schema/workspace-feed";
+	kernelRuntimeRuns,
+	osCollaborationProposals,
+	osReviewBatches,
+	osShareLinks,
+	osWorkspaces,
+	workEvidence,
+	workspaceActivity,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
 
 /**
  * Thinning of editor auto-save revisions.
@@ -40,7 +38,7 @@ import {
  */
 
 const OUTPUT_THINNING_MAX_WINDOW = 5_000;
-/** Ids travel as bound parameters, which D1 caps at 100 per statement. */
+/** Limit the number of revisions deleted in one pass. */
 export const OUTPUT_THINNING_MAX_LIMIT = 40;
 /** Seconds in one window that keeps one auto-save per file and person. */
 export const OUTPUT_THINNING_WINDOW_SECONDS = 600;
@@ -92,7 +90,6 @@ function assertExportOrigin(exportOrigin: string) {
  * compared by equality.
  */
 function outputRevisionUnreferenced(
-	db: DbQueryClient,
 	ref: {
 		organizationId: SQLWrapper;
 		outputId: SQLWrapper;
@@ -102,12 +99,7 @@ function outputRevisionUnreferenced(
 	exportOrigin: string,
 ) {
 	const { organizationId, outputId, revisionId, revision } = ref;
-	const workspaceActivity = coreTable(db, d1WorkspaceActivity);
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	const osReviewBatches = coreTable(db, d1OsReviewBatches);
-	const workEvidence = coreTable(db, d1WorkEvidence);
+
 	const exportPrefix = sql`CAST(${exportOrigin} AS TEXT) || '/os-exports/' || ${outputId} || '/rev-' || ${revision} || '.'`;
 	const exportUris = sql.join(
 		OUTPUT_EXPORT_EVIDENCE_EXTENSIONS.map(
@@ -149,8 +141,8 @@ function outputRevisionUnreferenced(
 export async function getOutputIndexMaxRowid(
 	db: DbQueryClient,
 ): Promise<number> {
-	const i = coreTable(db, d1WorkspaceOutputIndex);
-	const cursor = insertionSequence(db, i);
+	const i = workspaceOutputIndex;
+	const cursor = i.sequence;
 	const [row] = await db
 		.select({
 			maxRowid: sql<number>`coalesce(max(${cursor}), 0)`
@@ -191,11 +183,11 @@ export async function listObjectOutputThinningCandidates(
 	)
 		throw new Error("Invalid output thinning bounds");
 	assertExportOrigin(params.exportOrigin);
-	const i = coreTable(db, d1WorkspaceOutputIndex);
-	const indexRowid = insertionSequence(db, i);
+	const i = workspaceOutputIndex;
+	const indexRowid = i.sequence;
 	const window = sql`CAST(${OUTPUT_THINNING_WINDOW_SECONDS} AS INTEGER)`;
-	const rowEpoch = unixTime(db, i.revisionCreatedAt);
-	const keptEpoch = unixTime(db, sql`kept.revision_created_at`);
+	const rowEpoch = sql`floor(extract(epoch FROM ${i.revisionCreatedAt}::timestamptz))::bigint`;
+	const keptEpoch = sql`floor(extract(epoch FROM kept.revision_created_at::timestamptz))::bigint`;
 	return db
 		.select({
 			rowid: indexRowid.as("index_rowid"),
@@ -221,7 +213,7 @@ export async function listObjectOutputThinningCandidates(
  AND EXISTS (SELECT 1 FROM ${i} AS kept WHERE kept.output_id = ${i.outputId}
  AND kept.revision_created_by_kind = ${i.revisionCreatedByKind} AND kept.revision_created_by_id = ${i.revisionCreatedById}
  AND kept.revision > ${i.revision} AND ${keptEpoch} / ${window} = ${rowEpoch} / ${window})
- AND ${outputRevisionUnreferenced(db, i, params.exportOrigin)}`)
+ AND ${outputRevisionUnreferenced(i, params.exportOrigin)}`)
 		.orderBy(indexRowid)
 		.limit(params.limit);
 }
@@ -234,7 +226,7 @@ export async function deleteThinnedOutputIndex(
 	if (!revisionIds.length) return;
 	if (revisionIds.length > OUTPUT_THINNING_MAX_LIMIT)
 		throw new Error("Too many revisions in one thinning batch");
-	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
+
 	await db.delete(workspaceOutputIndex).where(
 		and(
 			// bound-params: the function rejects more than 40 revision ids.
@@ -255,7 +247,7 @@ export async function unreferencedObjectOutputRevisions(
 	if (revisionIds.length > OUTPUT_THINNING_MAX_LIMIT)
 		throw new Error("Too many revisions in one thinning batch");
 	assertExportOrigin(exportOrigin);
-	const i = coreTable(db, d1WorkspaceOutputIndex);
+	const i = workspaceOutputIndex;
 	return (
 		await db
 			.select({ id: i.revisionId })
@@ -268,7 +260,7 @@ export async function unreferencedObjectOutputRevisions(
 					// bound-params: the function rejects more than 40 revision ids.
 					inArray(i.revisionId, revisionIds),
 					eq(i.isCurrent, 0),
-					outputRevisionUnreferenced(db, i, exportOrigin),
+					outputRevisionUnreferenced(i, exportOrigin),
 				),
 			)
 	).map((row) => row.id);
@@ -282,7 +274,6 @@ export async function listOutputBodyReferenceWorkspaces(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<string[] | null> {
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const rows = await db
 		.select({ id: osWorkspaces.id })
 		.from(osWorkspaces)

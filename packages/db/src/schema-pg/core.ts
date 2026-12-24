@@ -8913,7 +8913,10 @@ export const osWorkspaces = pgTable(
 					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
 				),
 			),
-		visibility: text("visibility").notNull().default("org"),
+		visibility: text("visibility")
+			.$type<"org" | "private">()
+			.notNull()
+			.default("org"),
 		ownerUserId: text("owner_user_id"),
 		iconUrl: text("icon_url"),
 		defaultTediId: text("default_tedi_id"),

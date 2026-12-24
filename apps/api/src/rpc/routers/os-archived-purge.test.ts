@@ -5,8 +5,7 @@ import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
 import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { osShareLinks } from "@tedix/db/schema/os-shares";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+
 import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -17,6 +16,7 @@ import {
 	apiKeyContext,
 	userContext,
 } from "./__tests__/os-workspaces-clients";
+import { osShareLinks, osWorkspaces } from "@tedix/db/schema-pg/core";
 
 const ADMIN = ["settings:manage", "tedis:update"];
 
@@ -129,7 +129,7 @@ async function shareLink(
 	resourceId: string,
 	revokedAt: string | null = null,
 ) {
-	await t.db.insert(coreTable(t.db, osShareLinks)).values({
+	await t.db.insert(osShareLinks).values({
 		id: `share-${resourceId}-${revokedAt ? "revoked" : "live"}`,
 		organizationId: "org-1",
 		resourceType,
@@ -165,9 +165,7 @@ describe("purge_archived_os_items", () => {
 				outputs: { eligible: 1, sampleIds: [output.id] },
 				conversations: { eligible: 1, sampleIds: ["chat-archived"] },
 			});
-			expect(
-				await t.db.select().from(coreTable(t.db, osWorkspaces)),
-			).toHaveLength(1);
+			expect(await t.db.select().from(osWorkspaces)).toHaveLength(1);
 			expect(await t.store.tenant.select().from(osOutputs)).toHaveLength(1);
 			expect(await conversationRow(t, "chat-archived")).toMatchObject({
 				archivedAt,
@@ -235,9 +233,9 @@ describe("purge_archived_os_items", () => {
 				collaboration_history: 1,
 			});
 		}
-		const workspaceIds = (
-			await t.db.select().from(coreTable(t.db, osWorkspaces))
-		).map((row) => row.id);
+		const workspaceIds = (await t.db.select().from(osWorkspaces)).map(
+			(row) => row.id,
+		);
 		expect(workspaceIds.sort()).toEqual(
 			[
 				active.workspace.id,
@@ -299,7 +297,7 @@ describe("purge_archived_os_items", () => {
 
 		const workspaces = await t.db
 			.select({ id: osWorkspaces.id })
-			.from(coreTable(t.db, osWorkspaces));
+			.from(osWorkspaces);
 		expect(workspaces.map(({ id }) => id)).toEqual([last]);
 		const receipts = await t.db
 			.select({ resourceId: auditDeliveryOutbox.resourceId })
@@ -477,8 +475,6 @@ describe("purge_archived_os_items", () => {
 			stoppedBy: "time_budget",
 			workspaces: { remaining: 1 },
 		});
-		expect(
-			await t.db.select().from(coreTable(t.db, osWorkspaces)),
-		).toHaveLength(1);
+		expect(await t.db.select().from(osWorkspaces)).toHaveLength(1);
 	});
 });
