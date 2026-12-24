@@ -1,7 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { learningInteractionEvents } from "../schema-pg/core";
 import {
@@ -264,7 +263,7 @@ export async function getLearningInteractionsByIds(
 		.where(
 			and(
 				eq(learningInteractionEvents.organizationId, organizationId),
-				sql`${learningInteractionEvents.id} = ANY(${pgTextArray(ids)}::text[])`,
+				sql`${learningInteractionEvents.id} = ANY(${sql.param(ids)}::text[])`,
 			),
 		);
 

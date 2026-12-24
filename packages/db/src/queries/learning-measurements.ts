@@ -1,7 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/dialect";
 import {
 	learningFeedbackAttributions,
 	learningFeedbackMeasurements,
@@ -56,7 +55,7 @@ export async function getLearningMeasurementsByIds(
 		.where(
 			and(
 				eq(learningFeedbackMeasurements.organizationId, organizationId),
-				sql`${learningFeedbackMeasurements.id} = ANY(${pgTextArray(ids)}::text[])`,
+				sql`${learningFeedbackMeasurements.id} = ANY(${sql.param(ids)}::text[])`,
 			),
 		);
 

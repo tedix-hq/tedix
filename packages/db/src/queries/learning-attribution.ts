@@ -1,7 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/dialect";
 import { learningFeedbackAttributions } from "../schema-pg/core";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 
@@ -59,7 +58,7 @@ export async function attributeLearningFeedback(
 					learningFeedbackAttributions.clientAttributionId,
 					input.clientAttributionId,
 				),
-				sql`${learningFeedbackAttributions.feedbackEventId} = ANY(${pgTextArray(input.feedbackEventIds)}::text[])`,
+				sql`${learningFeedbackAttributions.feedbackEventId} = ANY(${sql.param(input.feedbackEventIds)}::text[])`,
 			),
 		);
 
@@ -117,7 +116,7 @@ export async function getLearningAttributionsForEvents(
 		.where(
 			and(
 				eq(learningFeedbackAttributions.organizationId, input.organizationId),
-				sql`${learningFeedbackAttributions.feedbackEventId} = ANY(${pgTextArray(input.feedbackEventIds)}::text[])`,
+				sql`${learningFeedbackAttributions.feedbackEventId} = ANY(${sql.param(input.feedbackEventIds)}::text[])`,
 				eq(learningFeedbackAttributions.subjectKind, input.subjectKind),
 				eq(learningFeedbackAttributions.subjectId, input.subjectId),
 			),
