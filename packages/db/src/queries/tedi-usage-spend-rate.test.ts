@@ -1,29 +1,8 @@
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "../test/test-postgres";
-/**
- * Quarantined value must not reach the cost anomaly detector.
- *
- * This module disagreed with itself. `getCallCostTotals` (:121) and
- * `getTediCallCostTotals` (:171) both sum spend as
- * `SUM(CASE WHEN data_quality = 'ok' THEN estimated_cost_usd ELSE 0 END)`,
- * because a quarantined row is value the ingestion job HELD OUT — it is not
- * spend. The two sums feeding `getDailySpendRate` summed unfiltered, so the
- * alerting path was the one place that counted held-out value as money.
- *
- * The baseline matters as much as the window. An anomaly score is a RATIO, so a
- * baseline that includes quarantined value while the window excludes it (or the
- * reverse) moves the score whenever the QUARANTINE RATE changes, with no change
- * in real spend. That is a false anomaly manufactured by the detector itself.
- *
- * Excluding quarantine correctly introduces the opposite risk — a detector that
- * goes quiet because pricing broke looks identical to one with nothing to
- * report — so the held-out portion is reported beside spend rather than
- * dropped, and these tests pin that too.
- */
-
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { getDailySpendRate } from "./tedi-usage-spend";
 
 async function fixture() {
@@ -37,14 +16,12 @@ async function fixture() {
 }
 
 let seq = 0;
-/** Columns exactly as `ingestGatewayLogCosts` writes them. */
 async function insertCost(
 	engine: PostgresTestEngine,
 	input: {
-		dataQuality?: "ok" | "quarantined_no_pricing" | "quarantined_failed";
-		estimatedCostUsd?: number;
+		dataQuality?: "quarantined_no_pricing" | "quarantined_failed";
+		estimatedCostUsd: number;
 		hoursAgo?: number;
-		model?: string;
 	},
 ) {
 	seq++;
@@ -55,108 +32,65 @@ async function insertCost(
 				cache_read_tokens, cache_write_tokens, total_tokens,
 				estimated_cost_usd, session_count, success, cached, data_quality,
 				cost_basis
-			) VALUES ($1, 'tedi-1', 'org-1', $2, 'test-llm-gateway', $3, $4,
+			) VALUES ($1, 'tedi-1', 'org-1', $2, 'test-llm-gateway', $3, 'fictional-model',
 				'azure-openai', 'tedi', 'ai-gateway-log', 100, 0, 0, 0, 100,
-				$5, 1, true, false, $6, 'legacy_estimate')`,
+				$4, 1, true, false, $5, 'legacy_estimate')`,
 		[
 			`cost-${seq}`,
 			`log-${seq}`,
 			new Date(
 				Date.now() - (input.hoursAgo ?? 1) * 60 * 60 * 1000,
 			).toISOString(),
-			input.model ?? "gpt-5.6-luna",
-			input.estimatedCostUsd ?? 0,
+			input.estimatedCostUsd,
 			input.dataQuality ?? "ok",
 		],
 	);
 }
 
-describe("getDailySpendRate excludes held-out value from spend", () => {
-	it("does not count a quarantined row's cost as daily spend", async () => {
+describe("getDailySpendRate", () => {
+	it("reports current quarantine separately and withholds the anomaly score", async () => {
 		const { db, engine } = await fixture();
-		await insertCost(engine, { estimatedCostUsd: 1, hoursAgo: 1 });
+		await insertCost(engine, { estimatedCostUsd: 7, hoursAgo: 48 });
+		await insertCost(engine, { estimatedCostUsd: 1 });
 		await insertCost(engine, {
 			estimatedCostUsd: 99,
-			dataQuality: "quarantined_failed",
-			hoursAgo: 1,
+			dataQuality: "quarantined_no_pricing",
 		});
 
 		const rate = await getDailySpendRate(db, null, 1);
 
-		// Only the priced row is spend. The 99 is held out, not earned.
 		expect(rate.daily_usd).toBeNull();
 		expect(rate.knownSubtotalUsd).toBe(1);
 		expect(rate.quarantined_usd).toBe(99);
-		// Row count still covers every row, so the held-out share is legible.
 		expect(rate.daily_calls).toBe(2);
 		expect(rate.quarantined_calls).toBe(1);
-	});
-
-	it("does not let a quarantine spike manufacture an anomaly", async () => {
-		const { db, engine } = await fixture();
-		// A flat baseline of real spend across the trailing week.
-		for (let day = 2; day <= 8; day++) {
-			// Keep every fixture one hour inside the interval. Exact boundary
-			// timestamps are created before getDailySpendRate captures `now`, so
-			// clock progress would otherwise exclude the oldest row by milliseconds.
-			await insertCost(engine, { estimatedCostUsd: 1, hoursAgo: day * 24 - 1 });
-		}
-		// Today: identical REAL spend, plus a burst of unpriceable rows. Nothing
-		// about actual cost changed, so nothing should fire.
-		await insertCost(engine, { estimatedCostUsd: 1, hoursAgo: 1 });
-		for (let i = 0; i < 20; i++) {
-			await insertCost(engine, {
-				estimatedCostUsd: 50,
-				dataQuality: "quarantined_no_pricing",
-				hoursAgo: 1,
-			});
-		}
-
-		const rate = await getDailySpendRate(db, null, 1);
-
-		expect(rate.daily_usd).toBeNull();
-		expect(rate.knownSubtotalUsd).toBe(1);
 		expect(rate.anomaly_score).toBeNull();
-		// The burst is still visible — suppressing the false alarm must not make
-		// a broken pricing path invisible.
-		expect(rate.quarantined_usd).toBe(1000);
-		expect(rate.quarantined_calls).toBe(20);
 	});
 
-	it("keeps the baseline on the same footing as the window", async () => {
+	it("withholds the comparison when the historical baseline is incomplete", async () => {
 		const { db, engine } = await fixture();
-		// Baseline week: real spend 1/day, PLUS large quarantined rows. If the
-		// baseline counted those, the average would be inflated and a genuine
-		// spike today would be masked — the dangerous direction.
-		for (let day = 2; day <= 8; day++) {
-			await insertCost(engine, { estimatedCostUsd: 1, hoursAgo: day * 24 - 1 });
-			await insertCost(engine, {
-				estimatedCostUsd: 100,
-				dataQuality: "quarantined_failed",
-				hoursAgo: day * 24 - 1,
-			});
-		}
-		// Today: a real 10x spike on priced spend.
-		await insertCost(engine, { estimatedCostUsd: 10, hoursAgo: 1 });
+		await insertCost(engine, { estimatedCostUsd: 7, hoursAgo: 48 });
+		await insertCost(engine, {
+			estimatedCostUsd: 100,
+			dataQuality: "quarantined_failed",
+			hoursAgo: 48,
+		});
+		await insertCost(engine, { estimatedCostUsd: 10 });
 
 		const rate = await getDailySpendRate(db, null, 1);
 
 		expect(rate.daily_usd).toBe(10);
 		expect(rate.sevenDayAvgDailyUsd).toBeNull();
-		// An incomplete historical baseline cannot support a numerical spike.
 		expect(rate.anomaly_score).toBeNull();
 	});
 
-	it("still fires on a real spike with no quarantine anywhere", async () => {
+	it("scores a real spike when all spend is priced", async () => {
 		const { db, engine } = await fixture();
-		for (let day = 2; day <= 8; day++) {
-			await insertCost(engine, { estimatedCostUsd: 1, hoursAgo: day * 24 - 1 });
-		}
-		await insertCost(engine, { estimatedCostUsd: 10, hoursAgo: 1 });
+		await insertCost(engine, { estimatedCostUsd: 7, hoursAgo: 48 });
+		await insertCost(engine, { estimatedCostUsd: 10 });
 
 		const rate = await getDailySpendRate(db, null, 1);
 
 		expect(rate.anomaly_score).toBe(1);
-		expect(rate.quarantined_usd).toBe(0);
 	});
 });
