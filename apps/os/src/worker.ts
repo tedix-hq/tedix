@@ -93,10 +93,8 @@ import {
 	isLocalDemoOrigin,
 	withLocalDemoAuthorization,
 } from "./os-worker-sessions";
-import {
-	handleWorkspaceChatUpgrade,
-	handleCollabUpgrade,
-} from "./os-worker-upgrades";
+import { handleCollabUpgrade } from "./os-worker-collab-upgrade";
+import { handleWorkspaceChatUpgrade } from "./os-worker-upgrades";
 import { handleMcpBridgeRequest } from "./os-worker-mcp-bridge";
 import { handleApiRequest } from "./os-worker-api";
 import { serveOsAsset } from "./os-worker-assets";
