@@ -176,6 +176,31 @@ missing pointer, a missing object or a corrupt object fails the read rather
 than returning empty transcript text. Event rows and objects are retained so
 reports and replay still work.
 
+## Azure startup credits
+
+Use a dedicated USD billing profile whose credits match one existing enabled
+provider pool. Confirm the grant amount and expiry with the owner. Leave the
+budget unset unless the owner has chosen one. The fleet job on Postgres checks
+every three hours for balances at least 12 hours old or missing.
+
+Give an Entra service principal read access at the billing profile to
+[Credits Get](https://learn.microsoft.com/rest/api/consumption/credits/get)
+and [Cost Management Query](https://learn.microsoft.com/rest/api/cost-management/query/usage).
+Verify both reads for the offer. A sponsorship portal alone or an inference
+key cannot supply these readings. Keep unsupported offers on manual updates.
+
+Set the API Worker secret `AZURE_CREDIT_PROFILES` to a JSON array. Each object
+needs `organizationId`, `providerId` (for example `opencode/azure`), `originalUsd`
+and `expiresAt` matching the pool, plus `tenantId`, `clientId`, `clientSecret`,
+`billingAccountId` and `billingProfileId`. Bind each profile and pool once.
+Remove the binding before replacing the provider or grant.
+
+The balance records the observation time. Profile-wide pretax costs can lag
+and include charges ineligible for credits. The job records UTC spend since
+Monday for weekly budgets and since midnight otherwise. It preserves prior
+Work spend and caps remaining credits at the previous balance less new Work
+spend. Empty or incomplete reads leave the previous observation in place.
+
 ## References
 
 - [Cloudflare architecture](../../docs/public/cloudflare-architecture.md)

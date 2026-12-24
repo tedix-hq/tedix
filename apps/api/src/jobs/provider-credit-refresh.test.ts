@@ -92,7 +92,7 @@ function reader(
 	};
 }
 
-async function fixture() {
+async function fixture(initial = policy) {
 	const { db, engine, close } = await createMigratedPostgres();
 	await engine.exec(
 		"INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example')",
@@ -100,7 +100,7 @@ async function fixture() {
 	await appendRunnerPolicyRevision(db, {
 		organizationId: "org",
 		expectedRevision: 0,
-		policy,
+		policy: initial,
 		updatedAt: "2026-12-16T06:00:00.000Z",
 		updatedBy: "owner",
 	});
@@ -118,6 +118,134 @@ beforeEach(() => {
 });
 
 describe("refreshProviderCreditBalances", () => {
+	it.each([
+		[60, 80],
+		[94.123, 94.13],
+	])(
+		"reads only the bound Azure profile and reconciles $%d with prior spend",
+		async (billed, expected) => {
+			const providerId = "opencode/azure";
+			const pool = {
+				originalUsd: 1000,
+				expiresAt: "2027-06-01T00:00:00.000Z",
+				budget: { period: "week" as const, usd: 150 },
+				balance: {
+					asOf: "2026-12-16T06:00:00.000Z",
+					remainingUsd: 850,
+					windowSpentUsd: 80,
+				},
+			};
+			const binding = {
+				organizationId: "org",
+				providerId,
+				originalUsd: pool.originalUsd,
+				expiresAt: pool.expiresAt,
+				tenantId: "11111111-1111-4111-8111-111111111111",
+				clientId: "22222222-2222-4222-8222-222222222222",
+				clientSecret: "fixture",
+				billingAccountId: "1234:5678",
+				billingProfileId: "example",
+			};
+			const { db, close } = await fixture({
+				...policy,
+				providers: {
+					[providerId]: {
+						...policy.providers![ID]!,
+						name: "Azure",
+						billing: "Azure credits",
+						creditPool: pool,
+					},
+				},
+			});
+			const usd = (value: number) => ({ value, currency: "USD" });
+			let partial = true;
+			const request = vi.fn(async (url: string, init: RequestInit) => {
+				if (url.startsWith("https://login.microsoftonline.com/"))
+					return Response.json({ access_token: "fixture" });
+				expect(url).toContain(
+					"billingAccounts/1234:5678/billingProfiles/example/providers/",
+				);
+				if (url.includes("balanceSummary"))
+					return Response.json({
+						properties: {
+							creditCurrency: "USD",
+							billingCurrency: "USD",
+							pendingEligibleCharges: usd(25),
+							balanceSummary: {
+								currentBalance: usd(800),
+								estimatedBalance: usd(810),
+							},
+						},
+					});
+				expect(JSON.parse(String(init.body)).timePeriod).toEqual({
+					from: "2026-12-14T00:00:00.000Z",
+					to: NOW.toISOString(),
+				});
+				return Response.json({
+					properties: {
+						nextLink: partial ? "more" : null,
+						columns: [{ name: "Currency" }, { name: "PreTaxCost" }],
+						rows: [["USD", billed]],
+					},
+				});
+			});
+			vi.stubGlobal("fetch", request);
+			try {
+				const refresh = (organizationId: string) =>
+					refreshProviderCreditBalances(
+						db,
+						{
+							...env,
+							AZURE_CREDIT_PROFILES: JSON.stringify([
+								{ ...binding, organizationId },
+							]),
+						},
+						NOW,
+					);
+				await expect(refresh("other")).resolves.toMatchObject({
+					unsupported: 1,
+				});
+				expect(request).not.toHaveBeenCalled();
+				await expect(refresh("org")).rejects.toThrow("last balances kept");
+				partial = false;
+				await expect(refresh("org")).resolves.toMatchObject({ refreshed: 1 });
+				const [latest] = await listRunnerPolicyRevisions(db, "org", 1);
+				expect(latest!.revision).toBe(2);
+				expect(latest!.policy.providers![providerId]!.creditPool).toEqual({
+					...pool,
+					balance: {
+						asOf: NOW.toISOString(),
+						remainingUsd: 775,
+						windowSpentUsd: expected,
+					},
+				});
+			} finally {
+				vi.unstubAllGlobals();
+				await close();
+			}
+		},
+	);
+
+	it("rejects stale and future AWS coverage before reading credits", async () => {
+		const { db, close } = await fixture();
+		const readCredits = vi.fn();
+		try {
+			for (const delta of [-7_200_001, 1]) {
+				mocks.cursor.mockResolvedValue({
+					lastLogCreatedAt: new Date(NOW.getTime() + delta).toISOString(),
+				});
+				await expect(
+					refreshProviderCreditBalances(db, env, NOW, {
+						reader: reader({ readCredits }),
+					}),
+				).rejects.toThrow("last balances kept");
+			}
+			expect(readCredits).not.toHaveBeenCalled();
+		} finally {
+			await close();
+		}
+	});
+
 	it("writes only the balance, keeping a lagging AWS estimate from adding headroom", async () => {
 		const { db, close } = await fixture();
 		try {

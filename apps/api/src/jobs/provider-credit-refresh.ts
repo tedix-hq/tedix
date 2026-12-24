@@ -2,16 +2,14 @@
  * Scheduled refresh of provider credit pool balances.
  *
  * Clef holds every route of a credit pool whose balance is a day old
- * (`creditBalanceConstraint`). This job keeps Bedrock pools current: for each
- * enabled pool with `awsAccountId` whose balance is at least
- * `CREDIT_REFRESH_AFTER_MS` old, it reads the account's remaining credits from
- * AWS Billing and its spend in the budget window, then appends a runner policy
+ * (`creditBalanceConstraint`). For due Bedrock and operator-bound Azure
+ * pools, read vendor credits and spend, then append a runner policy
  * revision that changes only `creditPool.balance`.
  *
  * Boundaries:
  *  - The read-only Bedrock meter key reads AWS; nothing here spends or edits
  *    a budget, an amount, an expiry or any other policy field.
- *  - The balance is stamped at the meter's coverage horizon, so pacing counts
+ *  - The Bedrock balance is stamped at the meter's coverage horizon, so pacing counts
  *    every later call from the meter exactly as before.
  *  - AWS updates its credit estimate daily from billing data that trails
  *    usage. Spend the meter recorded in the `AWS_CREDIT_LAG_MS` before the
@@ -30,6 +28,12 @@ import {
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { creditBudgetWindow } from "@tedix/api-contract/utils/credit-pool-pacing";
+import { routeCreditPoolId } from "@tedix/api-contract/utils/runner-provider-resolution";
+import { sumRoutingSpendSince } from "@tedix/db/queries/work-items/routing-outcome-summaries";
+import {
+	azureCreditProfiles,
+	readAzureCredits,
+} from "../lib/azure-credit-usage";
 import type { DbClient } from "@tedix/db/client";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
@@ -71,7 +75,7 @@ export interface CreditRefreshCounts extends Record<string, number> {
 	refreshed: number;
 	failed: number;
 	conflicts: number;
-	/** Due pools without an automatic reader, such as non-Bedrock pools. */
+	/** Due pools without an automatic reader. */
 	unsupported: number;
 }
 
@@ -110,7 +114,11 @@ export async function readBedrockCreditBalance(
 		bedrockMeterCoverageId(organizationId, accountId),
 	);
 	const asOfMs = cursor ? Date.parse(cursor.lastLogCreatedAt) : Number.NaN;
-	if (!Number.isFinite(asOfMs) || nowMs - asOfMs > BEDROCK_METER_STALE_MS)
+	if (
+		!Number.isFinite(asOfMs) ||
+		asOfMs > nowMs ||
+		nowMs - asOfMs > BEDROCK_METER_STALE_MS
+	)
 		return { failure: "the Bedrock usage meter has no current coverage" };
 	if (pool.balance && Date.parse(pool.balance.asOf) >= asOfMs)
 		return { failure: "the meter has not passed the current balance" };
@@ -177,9 +185,61 @@ export async function readBedrockCreditBalance(
 	return { balance };
 }
 
+async function readAzureBalance(
+	db: DbClient,
+	profiles: ReturnType<typeof azureCreditProfiles>,
+	organizationId: string,
+	providers: RunnerProviders,
+	id: string,
+	pool: ProviderCreditPool,
+	nowMs: number,
+): Promise<BalanceRead | null> {
+	if (!profiles) return { failure: "invalid Azure billing configuration" };
+	const profile = profiles.find(
+		(p) => p.organizationId === organizationId && p.providerId === id,
+	);
+	if (!profile) return null;
+	if (
+		profile.originalUsd !== pool.originalUsd ||
+		Date.parse(profile.expiresAt) !== Date.parse(pool.expiresAt)
+	)
+		return { failure: "Azure billing binding does not match the pool" };
+	const { start } = creditBudgetWindow(pool.budget?.period ?? "day", nowMs);
+	const asOf = iso(nowMs);
+	const { remaining, spent } = await readAzureCredits(
+		profile,
+		iso(start),
+		asOf,
+	);
+	// Azure billing can lag. Never restore headroom already consumed by Work
+	// when advancing the timestamp from which pacing counts subsequent spend.
+	const prior = pool.balance;
+	const since = prior ? Date.parse(prior.asOf) : start;
+	let ceiling = prior?.remainingUsd ?? pool.originalUsd;
+	let floor = prior && since >= start ? (prior.windowSpentUsd ?? 0) : 0;
+	for (const row of await sumRoutingSpendSince(db, {
+		orgId: organizationId,
+		since: iso(since),
+		until: asOf,
+		windowStart: iso(start),
+	})) {
+		if (routeCreditPoolId(providers, row) !== id) continue;
+		ceiling -= Math.max(0, row.costUsd);
+		floor += Math.max(0, row.windowUsd);
+	}
+	return {
+		balance: {
+			asOf,
+			remainingUsd: floorCents(Math.max(0, Math.min(remaining, ceiling))),
+			windowSpentUsd: ceilCents(Math.max(spent, floor)),
+		},
+	};
+}
+
 async function refreshOrganization(
 	db: DbClient,
 	reader: BedrockUsageReader | null,
+	profiles: ReturnType<typeof azureCreditProfiles>,
 	organizationId: string,
 	now: Date,
 ): Promise<{
@@ -201,21 +261,36 @@ async function refreshOrganization(
 		let unsupported = 0;
 		for (const [id, provider] of due) {
 			const pool = provider.creditPool!;
-			if (!pool.awsAccountId) {
+			let read: BalanceRead | null;
+			try {
+				read = !pool.awsAccountId
+					? await readAzureBalance(
+							db,
+							profiles,
+							organizationId,
+							providers,
+							id,
+							pool,
+							nowMs,
+						)
+					: reader
+						? await readBedrockCreditBalance(db, reader, {
+								organizationId,
+								accountId: pool.awsAccountId,
+								pool,
+								nowMs,
+							})
+						: { failure: "the read-only AWS meter key is not configured" };
+			} catch (error) {
+				read = {
+					failure: "the credit balance read threw",
+					exception: safeExceptionTopology(error),
+				};
+			}
+			if (!read) {
 				unsupported++;
 				continue;
 			}
-			const read: BalanceRead = reader
-				? await readBedrockCreditBalance(db, reader, {
-						organizationId,
-						accountId: pool.awsAccountId,
-						pool,
-						nowMs,
-					}).catch((error: unknown) => ({
-						failure: "the credit balance read threw",
-						exception: safeExceptionTopology(error),
-					}))
-				: { failure: "the read-only AWS meter key is not configured" };
 			if ("balance" in read) {
 				balances.set(id, read.balance);
 				continue;
@@ -266,7 +341,7 @@ async function refreshOrganization(
 					`${providers[id]!.name} credits: $${balance.remainingUsd} left` +
 					(balance.windowSpentUsd === undefined
 						? ""
-						: `, $${balance.windowSpentUsd} spent this budget window`) +
+						: `, $${balance.windowSpentUsd} spent this UTC ${providers[id]!.creditPool?.budget?.period ?? "day"}`) +
 					` as of ${balance.asOf}`,
 			)
 			.join("; ");
@@ -277,7 +352,7 @@ async function refreshOrganization(
 			policy,
 			updatedAt: now.toISOString(),
 			updatedBy: JOB_ACTOR,
-			reason: `Refreshed from AWS Billing. ${reason}`.slice(0, 2_000),
+			reason: `Refreshed from provider billing. ${reason}`.slice(0, 2_000),
 		});
 		if (saved) {
 			console.log(
@@ -304,7 +379,10 @@ async function refreshOrganization(
 /** One pass over every organization whose policy has a credit pool due. */
 export async function refreshProviderCreditBalances(
 	db: DbClient,
-	env: BedrockMeterCredentialsEnv & { CORE_STORE?: string },
+	env: BedrockMeterCredentialsEnv & {
+		CORE_STORE?: string;
+		AZURE_CREDIT_PROFILES?: string;
+	},
 	now: Date,
 	options: { reader?: BedrockUsageReader | null } = {},
 ): Promise<CreditRefreshCounts> {
@@ -321,12 +399,19 @@ export async function refreshProviderCreditBalances(
 		const credentials = bedrockMeterCredentials(env);
 		reader = credentials ? createAwsBedrockUsageReader(credentials) : null;
 	}
+	const profiles = azureCreditProfiles(env.AZURE_CREDIT_PROFILES);
 	for (const { organizationId, providers } of await listCurrentProviderPolicies(
 		db,
 	)) {
 		if (duePools(providers ?? undefined, now.getTime()).length === 0) continue;
 		try {
-			const result = await refreshOrganization(db, reader, organizationId, now);
+			const result = await refreshOrganization(
+				db,
+				reader,
+				profiles,
+				organizationId,
+				now,
+			);
 			counts.refreshed += result.refreshed;
 			counts.failed += result.failed;
 			counts.conflicts += result.conflicts;

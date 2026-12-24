@@ -1,0 +1,130 @@
+import { z } from "zod";
+
+const segment = z.string().regex(/^[a-zA-Z0-9:_-]+$/);
+const profile = z.strictObject({
+	organizationId: z.string().min(1),
+	providerId: z.string().min(1),
+	originalUsd: z.number().positive(),
+	expiresAt: z.iso.datetime(),
+	tenantId: z.guid(),
+	clientId: z.guid(),
+	clientSecret: z.string().min(1),
+	billingAccountId: segment,
+	billingProfileId: segment,
+});
+type Profile = z.infer<typeof profile>;
+
+/** Only the operator can bind a billing profile. Policy authors cannot select credentials. */
+export function azureCreditProfiles(secret?: string) {
+	if (!secret) return [];
+	try {
+		const profiles = z.array(profile).parse(JSON.parse(secret));
+		const pools = new Set<string>();
+		const scopes = new Set<string>();
+		for (const p of profiles) {
+			pools.add(JSON.stringify([p.organizationId, p.providerId]));
+			scopes.add(`${p.billingAccountId}/${p.billingProfileId}`.toLowerCase());
+		}
+		if (pools.size === profiles.length && scopes.size === profiles.length)
+			return profiles;
+	} catch {
+		// A parse error can contain the raw secret.
+	}
+	return null;
+}
+
+const usd = z.object({
+	currency: z.literal("USD"),
+	value: z.number().nonnegative(),
+});
+const summary = z.object({
+	properties: z.object({
+		creditCurrency: z.literal("USD"),
+		billingCurrency: z.literal("USD"),
+		balanceSummary: z.object({ currentBalance: usd, estimatedBalance: usd }),
+		pendingEligibleCharges: usd,
+	}),
+});
+const costs = z.object({
+	properties: z.object({
+		nextLink: z.null().optional(),
+		columns: z.array(z.object({ name: z.string() })),
+		rows: z.array(z.array(z.unknown())).length(1),
+	}),
+});
+
+async function read(url: string, init: RequestInit) {
+	const response = await fetch(url, {
+		...init,
+		redirect: "error",
+		signal: AbortSignal.timeout(10_000),
+	});
+	if (response.status !== 200) throw new Error("Azure billing read failed");
+	return response.json();
+}
+
+/** Profile-wide charges are a conservative spend estimate, not credited transactions. */
+export async function readAzureCredits(p: Profile, from: string, to: string) {
+	const token = z.object({ access_token: z.string().min(1) }).parse(
+		await read(
+			`https://login.microsoftonline.com/${p.tenantId}/oauth2/v2.0/token`,
+			{
+				method: "POST",
+				body: new URLSearchParams({
+					grant_type: "client_credentials",
+					scope: "https://management.azure.com/.default",
+					client_id: p.clientId,
+					client_secret: p.clientSecret,
+				}),
+			},
+		),
+	);
+	const root = `https://management.azure.com/providers/Microsoft.Billing/billingAccounts/${p.billingAccountId}/billingProfiles/${p.billingProfileId}/providers`;
+	const headers = {
+		Authorization: `Bearer ${token.access_token}`,
+		"Content-Type": "application/json",
+	};
+	const [credit, usage] = await Promise.all([
+		read(
+			`${root}/Microsoft.Consumption/credits/balanceSummary?api-version=2024-08-01`,
+			{ headers },
+		),
+		read(`${root}/Microsoft.CostManagement/query?api-version=2025-03-01`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				type: "ActualCost",
+				timeframe: "Custom",
+				timePeriod: { from, to },
+				dataset: {
+					aggregation: { totalCost: { name: "PreTaxCost", function: "Sum" } },
+				},
+			}),
+		}),
+	]);
+	const { balanceSummary, pendingEligibleCharges } =
+		summary.parse(credit).properties;
+	const { columns, rows } = costs.parse(usage).properties;
+	const row = rows[0]!;
+	const spent = z
+		.number()
+		.nonnegative()
+		.max(10_000_000)
+		.parse(row[columns.findIndex((c) => c.name === "PreTaxCost")]);
+	if (
+		row[columns.findIndex((c) => c.name === "Currency")] !== "USD" ||
+		balanceSummary.currentBalance.value > p.originalUsd ||
+		balanceSummary.estimatedBalance.value > p.originalUsd
+	)
+		throw new Error("Azure profile does not match the USD pool");
+	return {
+		remaining: Math.max(
+			0,
+			Math.min(
+				balanceSummary.estimatedBalance.value,
+				balanceSummary.currentBalance.value - pendingEligibleCharges.value,
+			),
+		),
+		spent,
+	};
+}
