@@ -145,7 +145,13 @@ D1 tools or `mcpConfig.connectionLabel` instead.
 Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
 (`src/resolution-cache.ts`, `src/mcp/skill-cache.ts`, `src/aggregate-internal-tool-cache.ts`
 `internalToolCache`, `src/aggregate-surface-cache.ts` `aggregateSurfaceCache`, `src/aggregate-discovery-shard-storage.ts`
-`discoveryShardCache`). Two rules:
+`discoveryShardCache`).
+
+- Keep completed values in isolate caches. Where duplicate loads would be
+  expensive, callers may coalesce while the starting request lives. A join
+  that workerd rejects because the owner ended must drop that exact pending
+  entry and retry the read once. A request-owned cleanup timer cannot evict
+  an abandoned entry after the request ends.
 
 - A cache keyed by caller/token/client input must be **size-bounded** like the
   existing siblings: `userTediCache` (`src/mcp-request-tedis.ts`, 200),
@@ -239,8 +245,8 @@ was a stale app snapshot's background `apps.getBySlugWithTools` refresh, started
 by the same request, holding the cold API isolate's CPU for 1.5 to 2.8 s.
 
 The native policy candidate (`src/mcp/tenant-native-candidate.ts`) reuses the
-resolved mount for ten seconds (100 entries, concurrent reads coalesced, nothing
-kept for a failed or empty resolution) on a call's first lookup only. The first
+resolved mount for ten seconds (100 entries, nothing kept for a failed or
+empty resolution) on a call's first lookup only. The first
 lookup also reads the caller's authority without forcing a provider read (the
 API's 30-second registration memory, as the request's own session check does);
 a forced provider read took up to 3 s on every call. The

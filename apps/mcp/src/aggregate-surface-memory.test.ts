@@ -34,7 +34,6 @@ import { deferRefreshUntilResponse } from "./foreground-response";
 import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
 	aggregateSurfaceCache,
-	aggregateSurfaceInFlight,
 	AGGREGATE_L2_HARD_TTL_MS,
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	MAX_AGGREGATE_SURFACE_RETAINED_ROWS,
@@ -176,7 +175,6 @@ describe("aggregate snapshot memory", () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-10-27T08:00:00Z"));
 		aggregateSurfaceCache.clear();
-		aggregateSurfaceInFlight.clear();
 		aggregateRevalidateInFlight.clear();
 		discoveryShardCache.clear();
 		internalToolCache.clear();

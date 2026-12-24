@@ -31,10 +31,6 @@ class RetainedRowsSurfaceCache extends Map<string, AggregateSurfaceCacheEntry> {
 	}
 }
 export const aggregateSurfaceCache = new RetainedRowsSurfaceCache();
-export const aggregateSurfaceInFlight = new Map<
-	string,
-	Promise<AggregatedMcpSurface>
->();
 // Surfaces retain complete parsed schemas. Bound isolate retention under
 // arbitrary namespace subsets and activation epochs; L2/R2 remain available.
 // Entry counts do not bound heap: ten retained organization graphs measured

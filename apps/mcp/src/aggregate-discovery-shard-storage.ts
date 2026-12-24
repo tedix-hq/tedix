@@ -8,6 +8,7 @@ import { streamJsonPieces } from "./aggregate-surface-snapshot";
 import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
 import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
+import { retryAbandonedLoad } from "./lib/request-owned-load";
 import {
 	CACHE_TIER_BUDGET_MS,
 	StepBudgetExceededError,
@@ -96,12 +97,19 @@ export function discoveryShardLastR2Key(entry: AggregateAppEntry): string {
 }
 
 /** Organization graphs this isolate already compiled, per shard key. */
-const compiledShardSources = new WeakMap<object, string>();
+const compiledShardSources = new WeakMap<
+	object,
+	{ key: string; expiresAt: number }
+>();
 /** One shard serialization at a time per isolate, after the response. */
 let shardWrites: Promise<void> = Promise.resolve();
 
 export function pendingDiscoveryShardWrites(): Promise<void> {
-	return shardWrites;
+	const previous = shardWrites;
+	return retryAbandonedLoad(
+		() => previous,
+		async () => {},
+	);
 }
 
 function* shardJsonPieces(
@@ -143,8 +151,11 @@ export function compileDiscoveryShard(
 	if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return;
 	const bucket = env.AGGREGATE_CACHE;
 	const key = discoveryShardR2Key(entry, activationEpoch);
-	if (compiledShardSources.get(source) === key) return;
-	compiledShardSources.set(source, key);
+	const compiled = compiledShardSources.get(source);
+	if (compiled?.key === key && compiled.expiresAt > Date.now()) return;
+	// A cancelled request may never run its completion handler.
+	const queued = { key, expiresAt: Date.now() + 30_000 };
+	compiledShardSources.set(source, queued);
 	const write = async () => {
 		const existing = await bucket.head(key);
 		const writtenAt = Number(existing?.customMetadata?.builtAt);
@@ -176,14 +187,22 @@ export function compileDiscoveryShard(
 			}),
 		);
 	};
-	const run = shardWrites.then(write).catch((error: unknown) => {
-		compiledShardSources.delete(source);
-		log.warn("Discovery shard write failed", {
-			event: "aggregate.discovery_shard_write_failed",
-			outcome: "unavailable",
-			error: contentFreeMcpException(error),
-		});
-	});
+	const run = pendingDiscoveryShardWrites()
+		.then(write)
+		.then(
+			() => {
+				queued.expiresAt = Infinity;
+			},
+			(error: unknown) => {
+				if (compiledShardSources.get(source) === queued)
+					compiledShardSources.delete(source);
+				log.warn("Discovery shard write failed", {
+					event: "aggregate.discovery_shard_write_failed",
+					outcome: "unavailable",
+					error: contentFreeMcpException(error),
+				});
+			},
+		);
 	shardWrites = run;
 	ctx?.waitUntil(run);
 }

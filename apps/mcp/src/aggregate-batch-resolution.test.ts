@@ -73,16 +73,12 @@ import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 import { executeMcpTransport } from "./mcp/handler-mcp-transport";
 import type { ToolExecutionContext } from "./mcp/handler-types";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import {
-	aggregateSurfaceCache,
-	aggregateSurfaceInFlight,
-} from "./aggregate-surface-cache";
+import { aggregateSurfaceCache } from "./aggregate-surface-cache";
 import worker from "./index";
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	aggregateSurfaceCache.clear();
-	aggregateSurfaceInFlight.clear();
 });
 
 afterEach(() => {

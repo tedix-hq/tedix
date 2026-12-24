@@ -1,4 +1,5 @@
 import type { FetcherLike } from "@tedix/api-client/internal";
+import { retryAbandonedLoad } from "./request-owned-load";
 
 const GRANT_PATH = "/rpc/organizations/verifyMultiOrgMcpGrant";
 const TTL_MS = 10_000;
@@ -21,6 +22,10 @@ type CachedResponse = {
 	headers: [string, string][];
 	ttlMs: number;
 };
+type Entry = { expiresAt: number } & (
+	| { pending: Promise<CachedResponse>; response?: never }
+	| { response: CachedResponse; pending?: never }
+);
 const bindings = new WeakMap<FetcherLike, FetcherLike>();
 
 function grantOutcome(body: string): "allowed" | "unavailable" | "other" {
@@ -67,10 +72,7 @@ function retention(path: string, status: number, body: string): number {
 export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 	const existing = bindings.get(binding);
 	if (existing) return existing;
-	const entries = new Map<
-		string,
-		{ expiresAt: number; pending: Promise<CachedResponse>; settled?: true }
-	>();
+	const entries = new Map<string, Entry>();
 	const cached: FetcherLike = {
 		async fetch(request) {
 			const started = Date.now();
@@ -91,10 +93,7 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 			const key = [...new Uint8Array(digest)]
 				.map((byte) => byte.toString(16).padStart(2, "0"))
 				.join("");
-			const now = Date.now();
-			let entry = entries.get(key);
-			const replay = entry?.settled === true && entry.expiresAt > now;
-			if (!entry || entry.expiresAt <= now) {
+			const start = () => {
 				const pending = Promise.resolve()
 					.then(async (): Promise<CachedResponse> => {
 						const response = await binding.fetch(request);
@@ -116,11 +115,13 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 							if (response.ttlMs <= 0) entries.delete(key);
 							// Give the unavailable answer its retry window after it arrives. Authority reads
 							// still expire from request start and grants are never retained.
-							else {
-								current.expiresAt =
-									(path === GRANT_PATH ? Date.now() : started) + response.ttlMs;
-								current.settled = true;
-							}
+							else
+								entries.set(key, {
+									expiresAt:
+										(path === GRANT_PATH ? Date.now() : started) +
+										response.ttlMs,
+									response,
+								});
 						}
 						return response;
 					})
@@ -130,13 +131,31 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 					});
 				// Concurrent callers share the in-flight read; a wedged one stops
 				// serving after the base TTL so later callers fetch afresh.
-				entry = { expiresAt: started + TTL_MS, pending };
 				entries.delete(key);
-				entries.set(key, entry);
+				entries.set(key, { expiresAt: started + TTL_MS, pending });
 				while (entries.size > MAX_ENTRIES)
 					entries.delete(entries.keys().next().value!);
-			}
-			const response = await entry.pending;
+				return pending;
+			};
+			const read = async (entry: Entry | undefined) => {
+				if (entry && entry.expiresAt > Date.now()) {
+					if (entry.response) return { response: entry.response, replay: true };
+					return { response: await entry.pending, replay: false };
+				}
+				return { response: await start(), replay: false };
+			};
+			const entry = entries.get(key);
+			const result =
+				entry?.pending && entry.expiresAt > Date.now()
+					? retryAbandonedLoad(
+							() => read(entry),
+							() => {
+								if (entries.get(key) === entry) entries.delete(key);
+								return read(entries.get(key));
+							},
+						)
+					: read(entry);
+			const { response, replay } = await result;
 			// Separate response bodies prevent one request consuming another caller's result.
 			return new Response(
 				replay && path === GRANT_PATH

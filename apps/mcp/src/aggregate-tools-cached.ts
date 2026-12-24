@@ -4,7 +4,6 @@ import { revalidateAggregate } from "./aggregate-revalidation";
 import { foregroundResponseReady } from "./foreground-response";
 import {
 	aggregateSurfaceCache,
-	aggregateSurfaceInFlight,
 	touchAggregateSurface,
 	rememberAggregateSurface,
 } from "./aggregate-surface-cache";
@@ -18,13 +17,12 @@ import type {
 	AggregateAppEntry,
 	AggregatedMcpSurface,
 } from "./aggregate-types";
-import { trackInFlightLoad } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import { isOrganizationMountNamespace } from "./mcp/aggregate-namespaces";
 
 const log = createMcpLogger("mcp.router");
 
-const AGGREGATE_LOAD_WEDGE_EVICT_MS = 45_000;
+const AGGREGATE_REFRESH_WEDGE_MS = 45_000;
 
 // Keys whose expired L1 copy is being refreshed, with the refresh start time.
 const aggregateRefreshInFlight = new Map<string, number>();
@@ -41,7 +39,7 @@ function refreshExpiredAggregateSurface(
 ): void {
 	const now = Date.now();
 	for (const [key, startedAt] of aggregateRefreshInFlight)
-		if (now - startedAt > AGGREGATE_LOAD_WEDGE_EVICT_MS)
+		if (now - startedAt > AGGREGATE_REFRESH_WEDGE_MS)
 			aggregateRefreshInFlight.delete(key);
 	if (aggregateRefreshInFlight.size > 0) return;
 	aggregateRefreshInFlight.set(cacheKey, now);
@@ -129,7 +127,7 @@ export async function aggregateAndPrefixToolsCached(
 	// Transient index builders release nested schema graphs between organizations.
 	const nestedRetained = retainNested && cacheSnapshot;
 	// Consent-composed roots duplicate shared schemas across organizations when
-	// serialized. Keep source-app caches and in-flight sharing, but do not retain
+	// serialized. Keep source-app caches and coalescing, but do not retain
 	// or deserialize the combined catalog in any snapshot tier.
 	// An expired entry stays mapped as a reuse reference: when the durable tier
 	// holds the same generation, the load reuses it instead of parsing the
@@ -324,18 +322,8 @@ export async function aggregateAndPrefixToolsCached(
 		return cached.result;
 	}
 
-	const loadPromise = startLoad();
-
-	// Wedge eviction: if the load somehow never settles despite every await
-	// inside it being budgeted, drop it from the dedupe map so the next request
-	// rebuilds fresh instead of joining a poisoned promise.
-	trackInFlightLoad(aggregateSurfaceInFlight, cacheKey, loadPromise, {
-		step: "aggregate_surface_in_flight",
-		wedgeEvictMs: AGGREGATE_LOAD_WEDGE_EVICT_MS,
-		resource: rootSlug,
-	});
 	return joinAggregateLoad(
-		loadPromise,
+		startLoad(),
 		cacheKey,
 		env,
 		rootSlug,

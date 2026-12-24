@@ -3,6 +3,7 @@ import {
 	CACHE_TIER_BUDGET_MS,
 	withCacheReadBudget,
 } from "../lib/cache-lane-budget";
+import { retryAbandonedLoad } from "../lib/request-owned-load";
 import {
 	StepBudgetExceededError,
 	TIMED_OUT,
@@ -33,6 +34,7 @@ interface GenerationState {
 	/** End of the stale window; expired states are pruned. */
 	expiresAt: number;
 	pending?: Promise<string>;
+	pendingUntil?: number;
 }
 const generations = new Map<string, GenerationState>();
 
@@ -67,7 +69,6 @@ function refreshGeneration(
 	state: GenerationState,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<string> {
-	if (state.pending) return state.pending;
 	const pending = withCacheReadBudget(
 		"skill_discovery_generation_read",
 		async () => {
@@ -84,14 +85,15 @@ function refreshGeneration(
 	)
 		.then(
 			({ value, startedAt }) => {
-				if (generations.get(orgId) === state)
+				if (generations.get(orgId) === state && state.pending === pending)
 					confirmGeneration(orgId, value, startedAt, state);
 				return value;
 			},
 			(error: unknown) => {
 				if (
 					!(error instanceof StepBudgetExceededError) &&
-					generations.get(orgId) === state
+					generations.get(orgId) === state &&
+					state.pending === pending
 				)
 					generations.delete(orgId);
 				throw error;
@@ -101,7 +103,20 @@ function refreshGeneration(
 			if (state.pending === pending) state.pending = undefined;
 		});
 	state.pending = pending;
+	state.pendingUntil =
+		Date.now() + CACHE_TIER_BUDGET_MS + GENERATION_READ_WEDGE_MS;
 	return pending;
+}
+
+function currentState(orgId: string, now: number): GenerationState {
+	let state = generations.get(orgId);
+	if (!state || state.expiresAt <= now) {
+		state = emptyGeneration(now);
+		setBoundedExpiringCacheEntry(generations, orgId, state, MAX_ORGS);
+	}
+	if (state.pendingUntil !== undefined && state.pendingUntil <= now)
+		state.pending = undefined;
+	return state;
 }
 
 export async function generationFor(
@@ -109,18 +124,15 @@ export async function generationFor(
 	orgId: string,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<string> {
-	if (!env.AGGREGATE_CACHE) return "local";
+	const bucket = env.AGGREGATE_CACHE;
+	if (!bucket) return "local";
 	const now = Date.now();
-	let state = generations.get(orgId);
-	if (!state || state.expiresAt <= now) {
-		state = emptyGeneration(now);
-		setBoundedExpiringCacheEntry(generations, orgId, state, MAX_ORGS);
-	}
+	const state = currentState(orgId, now);
 	if (state.value !== undefined) {
 		if (ctx) {
 			if (now >= state.refreshAt && !state.pending)
 				ctx.waitUntil(
-					refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx).catch(
+					refreshGeneration(bucket, orgId, state, ctx).catch(
 						(error: unknown) => {
 							if (!(error instanceof StepBudgetExceededError))
 								logGenerationUnavailable(orgId, error);
@@ -131,12 +143,33 @@ export async function generationFor(
 		}
 		if (now < state.freshUntil) return state.value;
 	}
-	const read = refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx);
+	const start = (target: GenerationState) => {
+		const read = refreshGeneration(bucket, orgId, target, ctx);
+		ctx?.waitUntil(read.catch(() => {}));
+		return waitForGeneration(read);
+	};
+	const pending = state.pending;
+	if (!pending) return start(state);
+	return retryAbandonedLoad(
+		() => waitForGeneration(pending),
+		() => {
+			if (state.pending === pending) state.pending = undefined;
+			const retryAt = Date.now();
+			const current = currentState(orgId, retryAt);
+			if (current.value !== undefined && (ctx || retryAt < current.freshUntil))
+				return Promise.resolve(current.value);
+			return current.pending
+				? waitForGeneration(current.pending)
+				: start(current);
+		},
+	);
+}
+
+async function waitForGeneration(read: Promise<string>): Promise<string> {
 	// Start the caller's clock after a yield so synchronous catalog work
 	// before the head does not consume its budget.
 	const value = await waitWithin(read, GENERATION_COLD_WAIT_MS, "after_yield");
 	if (value !== TIMED_OUT) return value;
-	ctx?.waitUntil(read.catch(() => {}));
 	throw new StepBudgetExceededError(
 		"skill_discovery_generation_read",
 		GENERATION_COLD_WAIT_MS,

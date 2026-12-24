@@ -1,3 +1,4 @@
+import { retryAbandonedLoad } from "./lib/request-owned-load";
 import { withCacheReadBudget } from "./lib/step-budget";
 import { isRetryableUpstreamError } from "./upstream";
 
@@ -78,32 +79,50 @@ export function readExternalAgentSessionAuth<T>(
 		return Promise.resolve(entry.value as T);
 	}
 	onLive?.();
-	if (pending) return pending as Promise<T>;
-	let revalidateShared = false;
-	const started = check(
-		key,
-		shared
-			? async () => {
-					const hit = await shared.read(key).catch(() => null);
-					const age = hit ? Date.now() - hit.validatedAt : Infinity;
-					if (!hit || age >= EXTERNAL_AGENT_SESSION_MAX_AGE_MS) return live();
-					revalidateShared = age >= EXTERNAL_AGENT_SESSION_REVALIDATE_MS;
-					return hit as Checked<T>;
-				}
-			: live,
-		shared,
-		waitUntil,
+	const start = () => {
+		let revalidateShared = false;
+		const started = check(
+			key,
+			shared
+				? async () => {
+						const hit = await shared.read(key).catch(() => null);
+						const age = hit ? Date.now() - hit.validatedAt : Infinity;
+						if (!hit || age >= EXTERNAL_AGENT_SESSION_MAX_AGE_MS) return live();
+						revalidateShared = age >= EXTERNAL_AGENT_SESSION_REVALIDATE_MS;
+						return hit as Checked<T>;
+					}
+				: live,
+			shared,
+			waitUntil,
+		);
+		waitUntil(
+			started.then(
+				() =>
+					revalidateShared
+						? check(key, live, shared, waitUntil).catch(() => {})
+						: undefined,
+				() => {},
+			),
+		);
+		return started;
+	};
+	if (!pending) return start();
+	return retryAbandonedLoad(
+		() => pending as Promise<T>,
+		() => {
+			const current = entries.get(key);
+			if (current?.pending === pending) {
+				delete current.pending;
+				delete current.pendingSince;
+			}
+			if (
+				current?.value !== undefined &&
+				Date.now() - current.validatedAt < EXTERNAL_AGENT_SESSION_MAX_AGE_MS
+			)
+				return Promise.resolve(current.value as T);
+			return (current?.pending as Promise<T> | undefined) ?? start();
+		},
 	);
-	waitUntil(
-		started.then(
-			() =>
-				revalidateShared
-					? check(key, live, shared, waitUntil).catch(() => {})
-					: undefined,
-			() => {},
-		),
-	);
-	return started;
 }
 
 function check<T>(

@@ -3,21 +3,29 @@ import {
 	pendingDiscoveryShardWrites,
 } from "./aggregate-discovery-shard-storage";
 import type { AggregateAppEntry } from "./aggregate-types";
+import { retryAbandonedLoad } from "./lib/request-owned-load";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 
 const log = createMcpLogger("mcp.router");
 
 /** One rebuild call per isolate at a time; one per shard key in flight. */
 let shardRefreshes: Promise<unknown> = Promise.resolve();
-const discoveryShardRefreshInFlight = new Set<string>();
+const discoveryShardRefreshInFlight = new Map<string, { expiresAt: number }>();
+const REFRESH_WEDGE_MS = 60_000;
+
+function isRefreshPending(key: string): boolean {
+	const entry = discoveryShardRefreshInFlight.get(key);
+	if (!entry) return false;
+	if (entry.expiresAt > Date.now()) return true;
+	discoveryShardRefreshInFlight.delete(key);
+	return false;
+}
 
 export function isDiscoveryShardRefreshing(
 	entry: AggregateAppEntry,
 	activationEpoch: string,
 ): boolean {
-	return discoveryShardRefreshInFlight.has(
-		discoveryShardR2Key(entry, activationEpoch),
-	);
+	return isRefreshPending(discoveryShardR2Key(entry, activationEpoch));
 }
 
 export type DiscoveryShardRebuild = {
@@ -71,10 +79,11 @@ export function refreshDiscoveryShards(
 	foregroundReady?: Promise<void>,
 ): void {
 	const keys = new Map<AggregateAppEntry, string>();
+	const reservation = { expiresAt: Date.now() + REFRESH_WEDGE_MS };
 	for (const entry of input.entries) {
 		const key = discoveryShardR2Key(entry, input.activationEpoch);
-		if (discoveryShardRefreshInFlight.has(key)) continue;
-		discoveryShardRefreshInFlight.add(key);
+		if (isRefreshPending(key)) continue;
+		discoveryShardRefreshInFlight.set(key, reservation);
 		keys.set(entry, key);
 	}
 	if (keys.size === 0) return;
@@ -96,7 +105,11 @@ export function refreshDiscoveryShards(
 	// Join the rebuild queue only after discovery's foreground work ends.
 	const run = Promise.resolve(foregroundReady)
 		.then(() => {
-			const rebuild = shardRefreshes.then(() =>
+			const previous = shardRefreshes;
+			const rebuild = retryAbandonedLoad(
+				() => previous,
+				async () => {},
+			).then(() =>
 				rebuilder
 					? rebuilder.rebuild({ ...input, entries })
 					: rebuildDiscoveryShards(entries, hydrateInProcess),
@@ -112,8 +125,10 @@ export function refreshDiscoveryShards(
 			});
 		})
 		.finally(() => {
-			for (const key of keys.values())
-				discoveryShardRefreshInFlight.delete(key);
+			for (const key of keys.values()) {
+				if (discoveryShardRefreshInFlight.get(key) === reservation)
+					discoveryShardRefreshInFlight.delete(key);
+			}
 		});
 	ctx.waitUntil(run);
 }

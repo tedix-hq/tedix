@@ -180,7 +180,7 @@ const NATIVE_MOUNT_MAX_ENTRIES = 100;
 type NativeMount = Awaited<ReturnType<typeof prepareTenantNativePolicyMount>>;
 const nativeMountCache = new Map<
 	string,
-	{ expiresAt: number; pending: Promise<NativeMount> }
+	{ expiresAt: number; mount: NonNullable<NativeMount> }
 >();
 
 /**
@@ -190,7 +190,7 @@ const nativeMountCache = new Map<
  * `revalidate` always resolves afresh before the tool runs, so a changed mount
  * refuses the call. Only a resolved mount is kept; a failure or null is not.
  */
-function prepareNativeMountCached(
+async function prepareNativeMountCached(
 	input: Parameters<typeof prepareTenantNativePolicyMount>[0],
 ): Promise<NativeMount> {
 	const entries = (input.requestTedis?.entries ?? [])
@@ -207,24 +207,16 @@ function prepareNativeMountCached(
 	].join("|");
 	const now = Date.now();
 	const hit = nativeMountCache.get(key);
-	if (hit && hit.expiresAt > now) return hit.pending;
-	const pending = prepareTenantNativePolicyMount(input).then(
-		(mount) => {
-			if (!mount && nativeMountCache.get(key)?.pending === pending)
-				nativeMountCache.delete(key);
-			return mount;
-		},
-		(error: unknown) => {
-			if (nativeMountCache.get(key)?.pending === pending)
-				nativeMountCache.delete(key);
-			throw error;
-		},
-	);
-	nativeMountCache.delete(key);
-	nativeMountCache.set(key, { expiresAt: now + NATIVE_MOUNT_TTL_MS, pending });
-	while (nativeMountCache.size > NATIVE_MOUNT_MAX_ENTRIES)
-		nativeMountCache.delete(nativeMountCache.keys().next().value!);
-	return pending;
+	if (hit && hit.expiresAt > now) return hit.mount;
+	const mount = await prepareTenantNativePolicyMount(input);
+	const expiresAt = now + NATIVE_MOUNT_TTL_MS;
+	if (mount && (nativeMountCache.get(key)?.expiresAt ?? 0) <= expiresAt) {
+		nativeMountCache.delete(key);
+		nativeMountCache.set(key, { expiresAt, mount });
+		while (nativeMountCache.size > NATIVE_MOUNT_MAX_ENTRIES)
+			nativeMountCache.delete(nativeMountCache.keys().next().value!);
+	}
+	return mount;
 }
 
 /** A native rule never grants scopes; it only supplies an approval decision. */

@@ -1,6 +1,7 @@
 import { getApiClient } from "./lib/api-client";
 import { setBoundedExpiringCacheEntry } from "./lib/bounded-cache";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
+import { joinOrStartLoad } from "./lib/request-owned-load";
 import {
 	runCacheWrite,
 	withCacheReadBudget,
@@ -99,8 +100,18 @@ function startRuntimeMetaLoad(
 	ctx: ExecutionContext | undefined,
 	step: string,
 ): Promise<RuntimeMetaRow[]> {
-	const pending = runtimeMetaInFlight.get(key);
-	if (pending) return pending;
+	return joinOrStartLoad(runtimeMetaInFlight, key, () =>
+		fetchAndCacheRuntimeMeta(key, slugs, env, ctx, step),
+	);
+}
+
+function fetchAndCacheRuntimeMeta(
+	key: string,
+	slugs: string[],
+	env: CloudflareEnv,
+	ctx: ExecutionContext | undefined,
+	step: string,
+): Promise<RuntimeMetaRow[]> {
 	const load = fetchRuntimeMeta(slugs, env, step).then((rows) => {
 		const cachedAt = Date.now();
 		rememberRuntimeMeta(key, rows, cachedAt);
@@ -171,12 +182,12 @@ export async function loadRuntimeMeta(
 	if (cached && cached.expiresAt > Date.now()) {
 		return serveRuntimeMeta(key, cached, slugs, env, ctx);
 	}
-	const pending = runtimeMetaInFlight.get(key);
-	if (pending) return pending;
-	const shared = await readSharedRuntimeMeta(key, ctx);
-	if (shared) {
-		rememberRuntimeMeta(key, shared.rows, shared.cachedAt);
-		return serveRuntimeMeta(key, shared, slugs, env, ctx);
+	if (!runtimeMetaInFlight.has(key)) {
+		const shared = await readSharedRuntimeMeta(key, ctx);
+		if (shared) {
+			rememberRuntimeMeta(key, shared.rows, shared.cachedAt);
+			return serveRuntimeMeta(key, shared, slugs, env, ctx);
+		}
 	}
 	return startRuntimeMetaLoad(
 		key,

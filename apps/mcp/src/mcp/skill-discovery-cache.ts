@@ -1,6 +1,7 @@
 import type { ApiClient } from "../lib/api-client";
 import { setBoundedExpiringCacheEntry } from "../lib/bounded-cache";
 import { CACHE_TIER_BUDGET_MS } from "../lib/cache-lane-budget";
+import { retryAbandonedLoad } from "../lib/request-owned-load";
 import {
 	StepBudgetExceededError,
 	TIMED_OUT,
@@ -87,19 +88,32 @@ export async function getCachedOrgSkillDiscovery(input: {
 	const stale =
 		lastPage && lastPage.expiresAt > now ? lastPage.value : undefined;
 	const cached = entries.get(orgId);
-	let entry: PageEntry;
-	if (cached && cached.generation === generation && cached.expiresAt > now) {
-		if (cached.settled) return cached.value;
-		entry = cached;
-	} else {
-		entry = startLoad(orgId, generation, load);
+	const start = () => {
+		const entry = startLoad(orgId, generation, load);
 		// Let the load finish after this response, so the next request in this
 		// isolate gets the page even when this one stops waiting for it.
 		input.ctx?.waitUntil(entry.value.catch(() => {}));
-	}
+		return entry;
+	};
+	const canJoin =
+		cached && cached.generation === generation && cached.expiresAt > now;
+	const entry = canJoin ? cached : start();
+	if (entry.settled) return entry.value;
 	if (stale && input.ctx) return stale;
 	try {
-		return await waitForPage(entry.value, orgId);
+		const wait = () => waitForPage(entry.value, orgId);
+		if (!canJoin) return await wait();
+		return await retryAbandonedLoad(wait, () => {
+			const current = entries.get(orgId);
+			if (current === entry) {
+				entries.delete(orgId);
+				return waitForPage(start().value, orgId);
+			}
+			if (current?.generation === generation && current.expiresAt > Date.now())
+				return waitForPage(current.value, orgId);
+			// An invalidation may have changed the fence while we waited.
+			return waitForPage(load(), orgId);
+		});
 	} catch (error) {
 		if (!stale) throw error;
 		log.warn("Skill discovery served the last loaded page", {
@@ -145,9 +159,11 @@ function startLoad(
 	generation: string,
 	load: () => Promise<SkillPage>,
 ): PageEntry {
+	const startedAt = Date.now();
 	const value = load().then(
 		(page) => {
 			entry.settled = true;
+			entry.expiresAt = startedAt + TTL_MS;
 			// A write in this isolate during the load drops the entry; its
 			// pre-write rows must not become the stand-in page either.
 			if (entries.get(orgId) === entry)
@@ -166,7 +182,7 @@ function startLoad(
 	);
 	const entry: PageEntry = {
 		generation,
-		expiresAt: Date.now() + TTL_MS,
+		expiresAt: startedAt + LOAD_WEDGE_MS,
 		settled: false,
 		value,
 	};

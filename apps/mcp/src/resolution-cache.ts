@@ -1,4 +1,5 @@
 import { setBoundedCacheEntry } from "./lib/bounded-cache";
+import { joinOrStartLoad, retryAbandonedLoad } from "./lib/request-owned-load";
 import { foregroundResponseReady } from "./foreground-response";
 import { PRE_TOOL_DEADLINE_MS, requestPhaseTimings } from "./mcp/phase-timings";
 import {
@@ -6,6 +7,7 @@ import {
 	joinInFlightLoad,
 	trackInFlightLoad,
 } from "./lib/step-budget";
+import { TIMED_OUT, waitWithin } from "./lib/step-budget-deadline";
 import {
 	contentFreeMcpException,
 	createMcpLogger,
@@ -41,7 +43,6 @@ interface ResolutionEpoch {
 	expiresAt: number;
 	refreshAt: number;
 	readFailed?: boolean;
-	/** The read in flight, so a request without a confirmed epoch can wait for it. */
 	pending?: Promise<void>;
 }
 
@@ -140,7 +141,7 @@ async function refreshResolutionEpoch(
 	}
 }
 
-function currentResolutionEpoch(
+function refreshResolutionEpochIfDue(
 	env: CloudflareEnv,
 	cacheKey: string,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
@@ -150,8 +151,8 @@ function currentResolutionEpoch(
 	const now = Date.now();
 	const cached = resolutionEpochs.get(cacheKey);
 	const epoch = cached && cached.expiresAt > now ? cached.epoch : undefined;
-	// Refresh halfway through the window on active hosts. Other requests
-	// never join the read or extend the five-second deadline on a hit.
+	// Refresh halfway through the window on active hosts. Hits never wait
+	// for the read or extend the five-second deadline on their own.
 	if (ctx && (!cached || now >= cached.refreshAt)) {
 		const entry: ResolutionEpoch = {
 			epoch,
@@ -184,28 +185,44 @@ async function confirmedResolutionEpoch(
 	cacheKey: string,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<string | null | undefined> {
-	const epoch = currentResolutionEpoch(env, cacheKey, ctx);
+	const epoch = refreshResolutionEpochIfDue(env, cacheKey, ctx);
 	if (epoch !== undefined) return epoch;
 	const waited = resolutionEpochs.get(cacheKey);
 	const pending = waited?.pending;
 	if (!pending) return undefined;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		const finished = await Promise.race([
-			pending.then(() => true),
-			new Promise<false>((resolve) => {
-				timer = setTimeout(() => resolve(false), APP_RESOLUTION_EPOCH_WAIT_MS);
-			}),
-		]);
-		// A purge or replacement detaches the entry. A slow read stays in
-		// waitUntil; this request takes the live path without using snapshots.
-		if (finished && resolutionEpochs.get(cacheKey) === waited) {
-			return waited.expiresAt > Date.now() ? waited.epoch : undefined;
+	const wait = async (entry: ResolutionEpoch) => {
+		if (entry.pending) {
+			const result = await waitWithin(
+				entry.pending,
+				APP_RESOLUTION_EPOCH_WAIT_MS,
+			);
+			if (result === TIMED_OUT) return undefined;
 		}
+		// A purge or replacement detaches the entry. A slow read stays in
+		// waitUntil; this request takes the live path without snapshots.
+		if (
+			resolutionEpochs.get(cacheKey) === entry &&
+			entry.expiresAt > Date.now()
+		)
+			return entry.epoch;
 		return undefined;
-	} finally {
-		clearTimeout(timer);
-	}
+	};
+	return retryAbandonedLoad(
+		() => wait(waited),
+		async () => {
+			if (
+				resolutionEpochs.get(cacheKey) === waited &&
+				waited.pending === pending
+			) {
+				waited.pending = undefined;
+				waited.refreshAt = 0;
+			}
+			const confirmed = refreshResolutionEpochIfDue(env, cacheKey, ctx);
+			if (confirmed !== undefined) return confirmed;
+			const current = resolutionEpochs.get(cacheKey);
+			return current ? wait(current) : undefined;
+		},
+	);
 }
 
 /**
@@ -449,17 +466,7 @@ export async function resolveCachedApp(
 		}
 		appResolutionCache.delete(cacheKey);
 	}
-	const pending = appResolutionInFlight.get(loadKey);
-	if (pending) {
-		return joinInFlightLoad(
-			appResolutionInFlight,
-			loadKey,
-			pending,
-			joinOptions,
-		);
-	}
-
-	const resolver = (async (): Promise<ResolvedApp | null> => {
+	const resolve = async (): Promise<ResolvedApp | null> => {
 		try {
 			// A snapshot inside the hard TTL is served even when stale, and
 			// refreshed behind the request.
@@ -477,22 +484,32 @@ export async function resolveCachedApp(
 		} catch (error) {
 			return serveStaleResolutionOrThrow(env, cacheKey, epoch, error);
 		}
-	})();
+	};
 
-	// Wedge eviction: if the resolver somehow never settles despite its inner
-	// budgets, drop it from the dedupe map so the next request retries fresh
-	// instead of joining a poisoned promise.
-	trackInFlightLoad(appResolutionInFlight, loadKey, resolver, {
-		step: "app_resolution_in_flight",
-		wedgeEvictMs: APP_RESOLUTION_WEDGE_EVICT_MS,
-		resource: cacheKey,
-	});
-	// The requests joining this load cannot keep its service-binding I/O alive.
-	// Keep the originating request alive if its client disconnects.
-	const result = joinInFlightLoad(appResolutionInFlight, loadKey, resolver, {
-		...joinOptions,
-		budgetMs: APP_RESOLUTION_WEDGE_EVICT_MS,
-	});
-	ctx?.waitUntil(result.catch(() => {}));
-	return result;
+	return joinOrStartLoad(
+		appResolutionInFlight,
+		loadKey,
+		() => {
+			const resolver = resolve();
+			trackInFlightLoad(appResolutionInFlight, loadKey, resolver, {
+				step: "app_resolution_in_flight",
+				wedgeEvictMs: APP_RESOLUTION_WEDGE_EVICT_MS,
+				resource: cacheKey,
+			});
+			// Joiners cannot keep the originating request's service-binding I/O alive.
+			const result = joinInFlightLoad(
+				appResolutionInFlight,
+				loadKey,
+				resolver,
+				{
+					...joinOptions,
+					budgetMs: APP_RESOLUTION_WEDGE_EVICT_MS,
+				},
+			);
+			ctx?.waitUntil(result.catch(() => {}));
+			return result;
+		},
+		(pending) =>
+			joinInFlightLoad(appResolutionInFlight, loadKey, pending, joinOptions),
+	);
 }

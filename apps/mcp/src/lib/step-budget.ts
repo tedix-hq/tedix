@@ -3,6 +3,7 @@ import {
 	StepBudgetExceededError,
 	withStepBudget,
 } from "./step-budget-deadline";
+import { isAbandonedRequestPromise } from "./request-owned-load";
 
 export {
 	CACHE_TIER_BUDGET_MS,
@@ -74,8 +75,7 @@ export function trackInFlightLoad<K, V>(
 		});
 }
 
-/** Bound this request's wait even when the request that owns the load has ended.
- * Evict only that load on timeout, so a later request can rebuild safely.
+/** Bound the wait and evict only the load that could not be joined.
  */
 export async function joinInFlightLoad<K, V>(
 	map: Map<K, Promise<V>>,
@@ -91,7 +91,11 @@ export async function joinInFlightLoad<K, V>(
 			options.resource,
 		);
 	} catch (error) {
-		if (error instanceof StepBudgetExceededError && map.get(key) === load) {
+		if (
+			map.get(key) === load &&
+			(error instanceof StepBudgetExceededError ||
+				isAbandonedRequestPromise(error))
+		) {
 			map.delete(key);
 		}
 		throw error;

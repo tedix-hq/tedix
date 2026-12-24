@@ -130,8 +130,9 @@ export async function loadInternalTools(
 				error.step === "internal_tool_join"
 			)
 				throw error;
-			// The shared prefetch may have failed. Recheck the map so concurrent
-			// joiners share one replacement instead of issuing duplicate calls.
+			// The shared prefetch may have failed, or workerd may have rejected
+			// this join after its owner ended. The wait evicts that exact load.
+			// Let concurrent joiners reuse a single replacement.
 			cached = internalToolCache.get(cacheKey);
 			if (cached && cached.expiresAt > Date.now()) return cached.result;
 			const replacement = internalToolInFlight.get(cacheKey);

@@ -20,6 +20,7 @@ import type { McpResultCacheHint } from "@tedix/mcp-shared/transport-options";
 import { createMcpLogger } from "../log";
 import { type ApiClient, getApiClient } from "../lib/api-client";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
+import { joinOrStartLoad } from "../lib/request-owned-load";
 import { joinInFlightLoad } from "../lib/step-budget";
 import { withUpstreamRetry } from "../upstream";
 import { shouldBypassCodeModeForCaller } from "./caller-identity-routing";
@@ -154,11 +155,29 @@ export async function getAppContext(
 		budgetMs: 30_000,
 		resource: appSlug,
 	};
-	const pending = appContextInFlight.get(appId);
-	if (pending) {
-		return joinInFlightLoad(appContextInFlight, appId, pending, joinOptions);
-	}
+	const wait = (pending: Promise<CachedAppData>) =>
+		joinInFlightLoad(appContextInFlight, appId, pending, joinOptions);
+	return joinOrStartLoad(
+		appContextInFlight,
+		appId,
+		async () => {
+			const resolver = loadAppContext(appSlug, env);
+			appContextInFlight.set(appId, resolver);
+			try {
+				return await wait(resolver);
+			} finally {
+				if (appContextInFlight.get(appId) === resolver)
+					appContextInFlight.delete(appId);
+			}
+		},
+		wait,
+	);
+}
 
+function loadAppContext(
+	appSlug: string,
+	env: CloudflareEnv,
+): Promise<CachedAppData> {
 	const client = getApiClient({
 		serviceFetch: env.API_SERVICE,
 	});
@@ -167,7 +186,7 @@ export async function getAppContext(
 	// resolveAppFromHostname): absorbs a warming/transiently-dropped apps/api.
 	// `App not found` is a plain Error (not 5xx / network-lost) so it is never
 	// retried.
-	const resolver = withUpstreamRetry(
+	return withUpstreamRetry(
 		async () => {
 			const result = await client.apps.getBySlugWithTools({ slug: appSlug });
 
@@ -190,19 +209,6 @@ export async function getAppContext(
 		},
 		{ operation: "load_app_context", resource: appSlug },
 	).then(cacheAppContext);
-
-	appContextInFlight.set(appId, resolver);
-	try {
-		return await joinInFlightLoad(
-			appContextInFlight,
-			appId,
-			resolver,
-			joinOptions,
-		);
-	} finally {
-		if (appContextInFlight.get(appId) === resolver)
-			appContextInFlight.delete(appId);
-	}
 }
 
 // =============================================================================
