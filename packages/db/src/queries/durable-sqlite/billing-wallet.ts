@@ -23,6 +23,7 @@ import {
 	walletBudgetSpend,
 	walletEventBudgets,
 	walletEvents,
+	walletMemberKeyUsage,
 } from "../../wallet-store/schema";
 
 export type WalletEvent = typeof walletEvents.$inferSelect;
@@ -66,7 +67,7 @@ export function insertWalletEvent(
 /** Credits of live unflushed charges and holds, optionally for one tedi or member. */
 export function pendingWalletCredits(
 	db: WalletStoreDb,
-	p: { nowMs: number; tediId?: string; userId?: string },
+	p: { nowMs: number; tediId?: string; userId?: string; periodStart?: string },
 ): number {
 	return (
 		db
@@ -81,10 +82,57 @@ export function pendingWalletCredits(
 					p.userId === undefined
 						? undefined
 						: eq(walletEvents.userId, p.userId),
+					p.periodStart === undefined
+						? undefined
+						: eq(walletEvents.periodStart, p.periodStart),
 				),
 			)
 			.get()?.total ?? 0
 	);
+}
+
+export function memberKeyCredits(
+	db: WalletStoreDb,
+	p: { userId: string; periodStart: string },
+): number {
+	return (
+		db
+			.select({
+				total:
+					sql<number>`coalesce(sum(${walletMemberKeyUsage.credits}), 0)`.mapWith(
+						Number,
+					),
+			})
+			.from(walletMemberKeyUsage)
+			.where(
+				and(
+					eq(walletMemberKeyUsage.userId, p.userId),
+					eq(walletMemberKeyUsage.periodStart, p.periodStart),
+				),
+			)
+			.get()?.total ?? 0
+	);
+}
+
+export function findMemberKeyAdmission(
+	db: WalletStoreDb,
+	idempotencyKey: string,
+) {
+	return db
+		.select()
+		.from(walletMemberKeyUsage)
+		.where(eq(walletMemberKeyUsage.idempotencyKey, idempotencyKey))
+		.get();
+}
+
+export function insertMemberKeyAdmission(
+	db: WalletStoreDb,
+	row: typeof walletMemberKeyUsage.$inferInsert,
+) {
+	db.insert(walletMemberKeyUsage).values(row).run();
+	db.delete(walletMemberKeyUsage)
+		.where(lt(walletMemberKeyUsage.periodStart, row.periodStart))
+		.run();
 }
 
 /** Millionths of a credit a budget has spent: flushed plus live unflushed charges. */

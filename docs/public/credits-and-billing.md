@@ -270,6 +270,12 @@ if one is already set), enter the cap and choose **Save default**. It applies to
 has no cap of their own, so new members are covered without one entry per
 person. A member's own cap replaces the default for that member.
 
+When inference uses an organization's own provider key, its estimated cost
+counts toward the same member cap before the request is sent. This estimate
+counts for the rest of the billing period and does not use Tedix credits. A
+member with a cap cannot use an organization-key model that Tedix cannot price.
+**Credits used** still shows Tedix credit usage.
+
 At 80% and 100% of a member's cap, the member and the organization's owners
 and admins get an alert. When a member is capped, an owner can give them more
 room for the rest of the month without changing the cap itself:

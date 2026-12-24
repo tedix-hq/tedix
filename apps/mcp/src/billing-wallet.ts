@@ -25,8 +25,10 @@ import {
 	claimWalletFlush,
 	countWalletEventAgainst,
 	deleteUnflushedCodeRun,
+	findMemberKeyAdmission,
 	findUnflushedCodeRunFx,
 	findWalletEventCredits,
+	insertMemberKeyAdmission,
 	insertWalletEvent,
 	listUndeliveredWalletBudgetAlerts,
 	markWalletBudgetAlertDelivered,
@@ -54,6 +56,8 @@ import type {
 	WalletRefusalCode,
 	WalletHoldInput,
 	WalletHoldResult,
+	WalletMemberKeyAdmissionInput,
+	WalletMemberKeyAdmissionResult,
 	WalletSettleHoldInput,
 	WalletSettleHoldResult,
 } from "@tedix/api-contract/schemas/billing-wallet";
@@ -63,6 +67,7 @@ import {
 	type WalletRefusal,
 	noteBudgetCrossings,
 	queueBudgetAlert,
+	walletMemberUsedCredits,
 	walletRefusal,
 } from "./billing-wallet-budget";
 import { flushGroups } from "./billing-wallet-flush";
@@ -139,6 +144,8 @@ export class BillingWallet {
 			return Response.json(this.settle(body as never));
 		if (path === "/wallet/hold")
 			return Response.json(await this.hold(body as never));
+		if (path === "/wallet/admit-member-key")
+			return Response.json(await this.admitMemberKey(body as never));
 		if (path === "/wallet/release")
 			return Response.json(this.release(body as never));
 		if (path === "/wallet/settle-hold")
@@ -155,6 +162,8 @@ export class BillingWallet {
 			return { allowed: true, replayed: true, credits: known };
 		const nowMs = Date.now();
 		const timing = walletAdmissionTiming("charge", nowMs);
+		const { workItemId, budgets } = await this.#reads.budgets(input, nowMs);
+		timing.budgets();
 		const snapshot = await this.#reads.snapshot(input, nowMs);
 		timing.snapshot();
 		if (!snapshot?.creditFx)
@@ -162,8 +171,6 @@ export class BillingWallet {
 				allowed: false,
 				code: "billing_not_configured" as const,
 			});
-		const { workItemId, budgets } = await this.#reads.budgets(input, nowMs);
-		timing.budgets();
 		const credits = aiCreditsForProviderCost(
 			DYNAMIC_WORKER_COST_USD_MICROS,
 			snapshot.creditFx.microUsdPerEur,
@@ -205,6 +212,8 @@ export class BillingWallet {
 		const nowMs = Date.now();
 		const expiresAtMs = Date.parse(input.expiresAt);
 		const timing = walletAdmissionTiming("hold", nowMs);
+		const { workItemId, budgets } = await this.#reads.budgets(input, nowMs);
+		timing.budgets();
 		const snapshot = await this.#reads.snapshot(input, nowMs);
 		timing.snapshot();
 		if (!snapshot?.creditFx)
@@ -212,8 +221,6 @@ export class BillingWallet {
 				allowed: false,
 				code: "billing_not_configured" as const,
 			});
-		const { workItemId, budgets } = await this.#reads.budgets(input, nowMs);
-		timing.budgets();
 		// A concurrent retry may have held while the reads ran.
 		const raced = this.#heldFor(input);
 		if (raced) return raced;
@@ -258,6 +265,58 @@ export class BillingWallet {
 			expiresAt: input.expiresAt,
 			replayed: false,
 		});
+	}
+
+	/**
+	 * Count the governed estimate for the period, including while the call is
+	 * in flight. Keep these debits out of the Tedix pool, settlement and flush.
+	 */
+	async admitMemberKey(
+		input: WalletMemberKeyAdmissionInput,
+	): Promise<WalletMemberKeyAdmissionResult> {
+		const nowMs = Date.now();
+		const now = new Date(nowMs).toISOString();
+		const snapshot = await this.#reads.snapshot(
+			{ ...input, tediId: null },
+			nowMs,
+		);
+		if (!snapshot) return { allowed: false, code: "billing_not_configured" };
+		const { periodStart, periodEnd, memberCap, creditFx } = snapshot;
+		if (now < periodStart || now >= periodEnd)
+			return { allowed: false, code: "billing_period_inactive" };
+
+		// No await between the replay check, remaining-cap check and debit.
+		const known = findMemberKeyAdmission(this.#db, input.idempotencyKey);
+		if (known) {
+			if (known.userId !== input.userId || known.periodStart !== periodStart)
+				throw new Error("Member key admission idempotency conflict");
+			return { allowed: true };
+		}
+		const cost = input.providerCostMicros;
+		const credits =
+			creditFx && cost !== null && Number.isSafeInteger(cost) && cost >= 0
+				? Math.max(1, aiCreditsForProviderCost(cost, creditFx.microUsdPerEur))
+				: null;
+		if (memberCap !== null) {
+			const used = walletMemberUsedCredits(
+				this.#db,
+				snapshot,
+				input.userId,
+				nowMs,
+			);
+			if (used + (credits ?? 1) > memberCap)
+				return { allowed: false, code: "member_monthly_credit_cap_reached" };
+			if (credits === null)
+				return { allowed: false, code: "pricing_unavailable" };
+		}
+		if (credits !== null)
+			insertMemberKeyAdmission(this.#db, {
+				idempotencyKey: input.idempotencyKey,
+				userId: input.userId,
+				periodStart,
+				credits,
+			});
+		return { allowed: true };
 	}
 
 	/** Drop cached pool snapshots after a D1 change such as a usage reset. */

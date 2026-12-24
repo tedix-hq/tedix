@@ -6,6 +6,7 @@ import {
 	creditRefusalReason,
 } from "@tedix/db/queries/billing/credit-pool";
 import {
+	memberKeyCredits,
 	pendingWalletCredits,
 	queueWalletBudgetAlert,
 	walletBudgetSpent,
@@ -20,6 +21,20 @@ export type WalletRefusal = {
 	budget?: CreditBudget;
 	spentMicros?: number;
 };
+
+export function walletMemberUsedCredits(
+	db: WalletStoreDb,
+	snapshot: CreditPoolSnapshot,
+	userId: string,
+	nowMs: number,
+): number {
+	const subject = { userId, periodStart: snapshot.periodStart };
+	return (
+		snapshot.memberUsedCredits +
+		pendingWalletCredits(db, { ...subject, nowMs }) +
+		memberKeyCredits(db, subject)
+	);
+}
 
 /**
  * Refusal for `credits` more against the pool minus unflushed charges and
@@ -45,8 +60,9 @@ export function walletRefusal(
 				snapshot.tediUsedCredits +
 				(subject.tediId ? pending({ tediId: subject.tediId }) : 0),
 			memberUsedCredits:
-				snapshot.memberUsedCredits +
-				(subject.userId ? pending({ userId: subject.userId }) : 0),
+				subject.userId && snapshot.memberCap !== null
+					? walletMemberUsedCredits(db, snapshot, subject.userId, nowMs)
+					: snapshot.memberUsedCredits,
 		},
 		{ now: new Date(nowMs).toISOString(), credits },
 	);

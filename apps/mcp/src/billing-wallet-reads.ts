@@ -118,7 +118,11 @@ export class WalletReads {
 	): Promise<CreditPoolSnapshot | null> {
 		const key = `${input.tediId ?? ""}|${input.userId ?? ""}`;
 		const cached = this.#snapshots.get(key);
-		if (cached && nowMs - cached.fetchedAt < SNAPSHOT_TTL_MS)
+		if (
+			cached &&
+			nowMs - cached.fetchedAt < SNAPSHOT_TTL_MS &&
+			(!cached.snapshot || nowMs < Date.parse(cached.snapshot.periodEnd))
+		)
 			return cached.snapshot;
 		if (!this.storeReady()) return null;
 		const flushes = this.#flushes;
@@ -129,9 +133,9 @@ export class WalletReads {
 				subject: { tediId: input.tediId, userId: input.userId },
 			}),
 		);
-		// A flush while this read ran: D1 now counts credits the read missed.
-		if (flushes === this.#flushes)
-			this.#snapshots.set(key, { snapshot, fetchedAt: nowMs });
+		// A flush or cap update invalidated this read; admission needs current data.
+		if (flushes !== this.#flushes) return this.snapshot(input, nowMs);
+		this.#snapshots.set(key, { snapshot, fetchedAt: nowMs });
 		return snapshot;
 	}
 }

@@ -320,15 +320,16 @@ describe("provider execution admission", () => {
 				providerOrigin: azureKey.apiKey.endpoint,
 			}),
 		);
-		expect(mocks.insert).toHaveBeenCalledWith(
-			expect.anything(),
+		expect(mocks.budget).toHaveBeenCalledWith(
 			expect.objectContaining({
-				settlementMode: "external",
-				billingReservationId: null,
-				providerKeyId: "key/azure-openai",
-				providerResource: "org-resource",
+				tenantPaid: true,
+				execution: expect.objectContaining({
+					settlementMode: "external",
+					billingReservationId: null,
+					providerKeyId: "key/azure-openai",
+					providerResource: "org-resource",
+				}),
 			}),
-			undefined,
 		);
 	});
 	it("denies the organization-only Workers AI route when no key is available", async () => {
@@ -614,6 +615,7 @@ function fakeWallet() {
 		live: () => holds.size,
 		wallet: vi.fn(
 			async (_org: string, route: string, body: unknown): Promise<unknown> => {
+				if (route === "admit-member-key") return { allowed: true };
 				if (route === "release") {
 					const { holdId } = body as { holdId: string };
 					for (const [key, hold] of holds)
@@ -873,7 +875,13 @@ describe("native admission owning database guard", () => {
 			allowed: true,
 			tenantPaid: true,
 			providerKeyId: providerId,
+			reservationId: null,
 		});
+		expect(f.wallet.wallet).toHaveBeenCalledExactlyOnceWith(
+			"org",
+			"admit-member-key",
+			expect.objectContaining({ userId: "member-azure" }),
+		);
 		if (!decision.allowed) throw new Error("Expected tenant Azure admission");
 		expect(
 			await f.row("SELECT user_id FROM provider_execution_attempts"),

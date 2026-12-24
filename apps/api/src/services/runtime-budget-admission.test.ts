@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 	getInferenceAdmissionReads: vi.fn(),
 	getCreditPoolSnapshot: vi.fn(),
 	estimateAiCredits: vi.fn(),
+	estimateProviderCostMicros: vi.fn(),
 	priceWithPlanFx: vi.fn(),
 	insertExecution: vi.fn(),
 	wallet: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
 }));
 vi.mock("@tedix/db/queries/billing/ai-credit-estimates", () => ({
 	estimateAiCredits: mocks.estimateAiCredits,
+	estimateProviderCostMicros: mocks.estimateProviderCostMicros,
 	prepareAiCreditEstimate: async () => mocks.priceWithPlanFx,
 }));
 vi.mock("@tedix/db/queries/provider-executions", () => ({
@@ -172,6 +174,30 @@ describe("runtime entitlement inference admission", () => {
 			tenantPaid: true,
 		});
 		expect(mocks.wallet).not.toHaveBeenCalled();
+	});
+
+	it("returns the member cap refusal for an organization-key call even with Tedix credits off", async () => {
+		mocks.tedixCreditsOff.mockResolvedValue(true);
+		mocks.estimateProviderCostMicros.mockResolvedValue(29_000);
+		const code = "member_monthly_credit_cap_reached";
+		mocks.wallet.mockResolvedValueOnce({ allowed: false, code });
+		expect(
+			await admit({ userId: "user-1" }, { tenantPaid: true, execution }),
+		).toMatchObject({
+			allowed: false,
+			code,
+			message: expect.stringContaining("September 1, 2026 (UTC)"),
+		});
+		expect(mocks.wallet).toHaveBeenCalledExactlyOnceWith(
+			"org-1",
+			"admit-member-key",
+			{
+				organizationId: "org-1",
+				userId: "user-1",
+				idempotencyKey: "inference:test",
+				providerCostMicros: 29_000,
+			},
+		);
 	});
 
 	it("preflights organization-paid inference without Tedix pricing or credits", async () => {

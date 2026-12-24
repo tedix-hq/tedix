@@ -60,6 +60,20 @@ export const walletEventBudgets = sqliteTable(
 	],
 );
 
+/** Estimated organization-key usage for the member cap; never flushed as a charge. */
+export const walletMemberKeyUsage = sqliteTable(
+	"wallet_member_key_usage",
+	{
+		idempotencyKey: text("idempotency_key").primaryKey(),
+		userId: text("user_id").notNull(),
+		periodStart: text("period_start").notNull(),
+		credits: integer("credits").notNull(),
+	},
+	(table) => [
+		index("wallet_member_key_usage_period").on(table.periodStart, table.userId),
+	],
+);
+
 /** What each budget has spent once flushed; outlives the 48 h events. */
 export const walletBudgetSpend = sqliteTable("wallet_budget_spend", {
 	budgetId: text("budget_id").primaryKey(),

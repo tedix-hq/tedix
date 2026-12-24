@@ -38,6 +38,7 @@
  * rules: `apps/mcp/AGENTS.md`.
  */
 import { withD1Ledger } from "@tedix/db/d1-ledger";
+import type { WalletRpc } from "@tedix/api-contract/schemas/billing-wallet";
 import {
 	PRE_TOOL_DEADLINE_MS,
 	requestPhaseTimings,
@@ -232,7 +233,7 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	/** Organization wallet calls from other Tedix Workers (model-call holds). */
 	async wallet(
 		organizationId: string,
-		route: "hold" | "release" | "settle-hold" | "budget-spend" | "refresh",
+		route: Parameters<WalletRpc["wallet"]>[1],
 		body: unknown,
 	): Promise<unknown> {
 		const response = await walletStub(this.env, organizationId).fetch(

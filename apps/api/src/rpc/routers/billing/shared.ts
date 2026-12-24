@@ -180,8 +180,8 @@ export function billingOrganization(context: BaseContext): string {
 }
 
 /**
- * The wallet caches the pool for a minute; after a usage reset, drop it so
- * the next call is not still refused.
+ * The wallet caches the pool for a minute; drop it after a billing change
+ * so the next call sees the new limits.
  */
 export async function refreshCreditWallet(
 	context: BaseContext,
@@ -190,7 +190,7 @@ export async function refreshCreditWallet(
 	await boundWalletRpc(context.env)
 		?.wallet(organizationId, "refresh", {})
 		.catch((error: unknown) =>
-			console.error("[billing] wallet refresh after usage reset failed", {
+			console.error("[billing] wallet refresh failed", {
 				exception: error instanceof Error ? error.name : typeof error,
 			}),
 		);

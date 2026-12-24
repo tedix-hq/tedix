@@ -19,6 +19,7 @@ import type { DbClient } from "@tedix/db/client";
 import { getInferenceAdmissionReads } from "@tedix/db/queries/billing/inference-admission";
 import {
 	estimateAiCredits,
+	estimateProviderCostMicros,
 	prepareAiCreditEstimate,
 } from "@tedix/db/queries/billing/ai-credit-estimates";
 import { runtimeEntitlementIsActive } from "@tedix/db/queries/runtime-entitlements";
@@ -26,6 +27,7 @@ import { buildProviderExecutionInsertStatement } from "@tedix/db/queries/provide
 import type {
 	WalletHoldInput,
 	WalletHoldResult,
+	WalletMemberKeyAdmissionResult,
 } from "@tedix/api-contract/schemas/billing-wallet";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
@@ -76,9 +78,8 @@ async function decideRuntimeBudget(input: {
 	/** Spend counts against this Work Item's credit budgets. */
 	workItemId?: string | null;
 	/**
-	 * Organization-key hop (model-route capability): the org's own credential
-	 * pays upstream, so there is no rate lookup and no wallet hold — 0 credits,
-	 * recorded `tenant_paid`. The entitlement and plan checks still run.
+	 * The organization's own credential pays upstream. A member's estimate
+	 * counts against their cap, without holding or charging Tedix credits.
 	 */
 	tenantPaid?: boolean;
 	nowMs?: number;
@@ -268,8 +269,6 @@ async function decideRuntimeBudget(input: {
 		return { allowed: false, code: "billing_not_configured", entitlement };
 	}
 	if (input.tenantPaid) {
-		// No credits move: no estimate, no hold. The dispatch fence still writes
-		// so an admission retry stays exact.
 		if (input.execution && !input.executionPersisted) {
 			const written = await buildProviderExecutionInsertStatement(
 				input.db,
@@ -281,6 +280,37 @@ async function decideRuntimeBudget(input: {
 				throw new Error("Execution admission refused by its dispatch guard");
 			}
 		}
+		if (input.request.userId) {
+			if (!input.execution)
+				throw new Error("Member key admission requires a dispatch fence");
+			const estimateAt = Date.now();
+			const providerCostMicros = await estimateProviderCostMicros(input.db, {
+				provider: input.execution.provider,
+				modelId: input.execution.requestModel,
+				deploymentScope: input.execution.deploymentScope,
+				estimatedInputTokens: input.request.estimatedInputTokens,
+				estimatedOutputTokens: input.request.estimatedOutputTokens,
+				now: new Date(nowMs).toISOString(),
+			}).catch(() => null);
+			estimateMs = Date.now() - estimateAt;
+			const holdAt = Date.now();
+			const member = (await walletRpc(input.env).wallet(
+				input.request.organizationId,
+				"admit-member-key",
+				{
+					organizationId: input.request.organizationId,
+					userId: input.request.userId,
+					idempotencyKey: input.request.idempotencyKey,
+					providerCostMicros,
+				},
+			)) as WalletMemberKeyAdmissionResult;
+			holdMs = Date.now() - holdAt;
+			if (!member.allowed) {
+				done(member.code);
+				return { allowed: false, code: member.code, entitlement };
+			}
+		}
+		reserveMs = Date.now() - reserveAt;
 		done("allowed_tenant_paid");
 		return {
 			allowed: true,

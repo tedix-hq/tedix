@@ -18,7 +18,7 @@ const snapshot = {
 	creditFx: { microUsdPerEur: 1_080_000 },
 	tediCap: null,
 	tediUsedCredits: 0,
-	memberCap: null,
+	memberCap: null as number | null,
 	memberUsedCredits: 0,
 };
 const getCreditPoolSnapshot = vi.fn(async () => snapshot);
@@ -125,6 +125,45 @@ describe("billing wallet", () => {
 			allowed: true,
 			replayed: true,
 		});
+	});
+
+	it("shares a member's last credit across concurrent organization-key calls and Tedix holds", async () => {
+		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, memberCap: 2 });
+		const onOwnKey = (idempotencyKey: string, userId = "member-1") =>
+			wallet.admitMemberKey({
+				organizationId: "org-1",
+				userId,
+				idempotencyKey,
+				providerCostMicros: 1_000,
+			});
+		expect(await holdForWork("tedix")).toMatchObject({ allowed: true });
+		const results = await Promise.all([onOwnKey("one"), onOwnKey("two")]);
+		expect(results).toEqual([
+			{ allowed: true },
+			{ allowed: false, code: "member_monthly_credit_cap_reached" },
+		]);
+		expect(await onOwnKey("one")).toEqual({ allowed: true });
+		expect(await holdForWork("extra")).toEqual({
+			allowed: false,
+			code: "member_monthly_credit_cap_reached",
+		});
+		await wallet.alarm();
+		expect(postWalletFlush).not.toHaveBeenCalled();
+		expect(
+			await wallet.charge({ ...member("other"), userId: "member-2" }),
+		).toMatchObject({ allowed: true });
+	});
+
+	it("refuses an unpriced organization-key call for a member with cap room", async () => {
+		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, memberCap: 1 });
+		expect(
+			await wallet.admitMemberKey({
+				organizationId: "org-1",
+				userId: "member-1",
+				idempotencyKey: "unpriced",
+				providerCostMicros: null,
+			}),
+		).toEqual({ allowed: false, code: "pricing_unavailable" });
 	});
 
 	it("admits the next charge right after a usage reset refreshes the pool", async () => {

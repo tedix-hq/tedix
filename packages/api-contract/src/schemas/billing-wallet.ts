@@ -66,13 +66,35 @@ export type WalletSettleHoldResult =
 	/** No such hold: a pre-wallet D1 reservation, or one pruned after expiry. */
 	| { found: false };
 
+/** Estimate for a call paid by the organization's own key. */
+export interface WalletMemberKeyAdmissionInput {
+	organizationId: string;
+	userId: string;
+	idempotencyKey: string;
+	providerCostMicros: number | null;
+}
+
+export type WalletMemberKeyAdmissionResult =
+	| { allowed: true }
+	| {
+			allowed: false;
+			code: WalletRefusalCode | "pricing_unavailable";
+	  };
+
 /** The MCP worker's internal RPC, reached only through a service binding. */
 export interface WalletRpc {
 	wallet(
 		organizationId: string,
-		route: "hold" | "release" | "settle-hold" | "budget-spend" | "refresh",
+		route:
+			| "hold"
+			| "release"
+			| "settle-hold"
+			| "budget-spend"
+			| "refresh"
+			| "admit-member-key",
 		body:
 			| WalletHoldInput
+			| WalletMemberKeyAdmissionInput
 			| { holdId: string }
 			| WalletSettleHoldInput
 			| { budgetIds: string[] }

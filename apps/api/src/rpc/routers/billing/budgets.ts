@@ -11,7 +11,12 @@ import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import { requireOrganizationBillingAuthority } from "./authority";
-import { os, readBillingCredits, requireCreditPool } from "./shared";
+import {
+	os,
+	readBillingCredits,
+	refreshCreditWallet,
+	requireCreditPool,
+} from "./shared";
 
 export const setCreditCapsContract = os.setCreditCaps
 	.use(withAuth)
@@ -72,6 +77,7 @@ export const setCreditCapsContract = os.setCreditCaps
 			updatedBy: actor,
 			now,
 		});
+		await refreshCreditWallet(context, organizationId);
 		return readBillingCredits(
 			context,
 			organizationId,
@@ -110,6 +116,7 @@ export const topUpMemberContract = os.topUpMember
 			idempotencyKey: input.idempotencyKey,
 			now,
 		});
+		await refreshCreditWallet(context, organizationId);
 		return readBillingCredits(
 			context,
 			organizationId,

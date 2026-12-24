@@ -338,13 +338,13 @@ export async function authorizeRuntimeInference(
 				provider: identity.provider,
 				model: identity.requestModel,
 			},
-			execution: mode === "managed" && !tenantPaid ? execution : undefined,
+			execution: mode === "managed" ? execution : undefined,
 			executionGuard: prepared?.guard,
 			executionPersisted: Boolean(existing),
 			workItemId: input.request.workItemId ?? null,
 		});
 		if (!decision.allowed) return decision;
-		if (!existing && (mode !== "managed" || tenantPaid)) {
+		if (!existing && mode !== "managed") {
 			enterPhase("unmanaged_insert");
 			await buildProviderExecutionInsertStatement(
 				input.db,
