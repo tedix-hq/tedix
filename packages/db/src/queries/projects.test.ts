@@ -1,13 +1,11 @@
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { RepositoryObserverConfigSchema } from "@tedix/api-contract/schemas/repository-observer";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { coreTable } from "../core-store/client";
-import { workAgentSessions } from "../schema/work-agent-sessions";
-import { workProjectHealthJudgments } from "../schema/work-cases";
-import { workItems } from "../schema/work-items";
+import {
+	workItems,
+	workProjectHealthJudgments,
+	workAgentSessions,
+} from "../schema-pg/core";
 import {
 	createProject,
 	getProjectByIdForOrganization,
@@ -25,8 +23,8 @@ const OTHER_ORG = "org-2";
 const NOW = "2026-07-17T00:00:00.000Z";
 const LATER = "2026-07-18T00:00:00.000Z";
 
-async function fixture() {
-	const { db, engine, close } = await createMigratedPostgres();
+async function fixture(observe?: (query: string, params: unknown[]) => void) {
+	const { db, engine, close } = await createMigratedPostgres(observe);
 	onTestFinished(close);
 	for (const id of [ORG, OTHER_ORG]) {
 		await engine.query(
@@ -95,8 +93,8 @@ it("classifies only unclassified work on first objective assignment and then loc
 		[ORG, NOW],
 	);
 	const project = await seedProject("PURPOSE");
-	const work = coreTable(db, workItems);
-	await db.insert(coreTable(db, workItems)).values({
+	const work = workItems;
+	await db.insert(workItems).values({
 		admissionSpecRevision: "test",
 		id: "legacy",
 		orgId: ORG,
@@ -146,7 +144,7 @@ it("excludes a private portfolio project before the limit while retaining public
 	const { db, seedProject } = await fixture();
 	const hidden = await seedProject("A-PRIVATE");
 	const visible = await seedProject("B-PUBLIC");
-	await db.insert(coreTable(db, workItems)).values(
+	await db.insert(workItems).values(
 		[hidden, visible].map(({ id }) => ({
 			admissionSpecRevision: "test",
 			id: `${id}-work`,
@@ -157,7 +155,7 @@ it("excludes a private portfolio project before the limit while retaining public
 			createdAt: NOW,
 		})),
 	);
-	await db.insert(coreTable(db, workProjectHealthJudgments)).values({
+	await db.insert(workProjectHealthJudgments).values({
 		id: "health",
 		orgId: ORG,
 		projectId: visible.id,
@@ -167,7 +165,7 @@ it("excludes a private portfolio project before the limit while retaining public
 		actorId: "tedix",
 		observedAt: NOW,
 	});
-	await db.insert(coreTable(db, workAgentSessions)).values({
+	await db.insert(workAgentSessions).values({
 		id: "session",
 		organizationId: ORG,
 		projectId: visible.id,
@@ -228,15 +226,10 @@ it("prevents ordinary project edits from installing or overwriting observer auth
 	});
 });
 
-it("uses a bounded D1 index seek for recent project Attempts", async () => {
-	const statements: string[] = [];
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const db = createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare: (query) => statements.push(query),
-		}),
+it("uses a bounded Postgres index scan for recent project Attempts", async () => {
+	const statements: { sql: string; params: unknown[] }[] = [];
+	const { db, engine } = await fixture((sql, params) =>
+		statements.push({ sql, params }),
 	);
 	await createProject(db, {
 		id: "recent-project",
@@ -253,28 +246,27 @@ it("uses a bounded D1 index seek for recent project Attempts", async () => {
 		title: "Example",
 		createdAt: NOW,
 	});
-	sqlite.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2048)
+	await engine.exec(`SET session_replication_role = replica;
 			INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,executor_type,executor_id,started_at,heartbeat_at,finished_at,runtime_state,outcome)
-			SELECT 'old-'||i, '${ORG}', 'recent-work', i, 'tedi', 'fictional', '${NOW}', '${NOW}', '${NOW}', 'finished', 'succeeded' FROM n;
+			SELECT 'old-'||i, '${ORG}', 'recent-work', i, 'tedi', 'fictional', '${NOW}', '${NOW}', '${NOW}', 'finished', 'succeeded' FROM generate_series(1,2048) AS n(i);
 			INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,executor_type,executor_id,started_at,heartbeat_at) VALUES
 			('recent', '${ORG}', 'recent-work', 2049, 'tedi', 'fictional', '${LATER}', '${LATER}'),
 			('foreign', 'org-2', 'recent-work', 1, 'tedi', 'fictional', '${LATER}', '2026-07-20T00:00:00.000Z');
-			ANALYZE;`);
+			SET session_replication_role = origin; ANALYZE work_attempts;`);
 	const { data } = await listProjectPortfolio(db, {
 		orgId: ORG,
 		limit: 100,
 		now: new Date("2026-07-19T12:00:00.000Z"),
 	});
 	expect(data[0]?.lastActivityAt).toBe(LATER);
-	const query = statements.find((query) =>
-		query.includes('"attempt_project_id"'),
+	const query = statements.find(({ sql }) =>
+		sql.includes('"attempt_project_id"'),
 	)!;
-	const plan = sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${query}`)
-		.all(ORG, ORG, "2026-07-18")
-		.map((row) => row.detail);
-	expect(plan.join("\n")).toMatch(
-		/SEARCH work_attempts USING INDEX \w+ \(org_id=\? AND .*started_at>\?\)/,
+	const { rows } = await engine.query<{ "QUERY PLAN": string }>(
+		`EXPLAIN ${query.sql}`,
+		query.params,
 	);
-	expect(plan.join("\n")).not.toMatch(/SCAN work_attempts/);
+	const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+	expect(plan).toMatch(/Index Cond: .*org_id.*started_at/);
+	expect(plan).not.toContain("Seq Scan on work_attempts");
 });

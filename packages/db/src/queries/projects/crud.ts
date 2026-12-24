@@ -1,25 +1,13 @@
+import { pgTextArray } from "../../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import {
-	and,
-	asc,
-	eq,
-	exists,
-	inArray,
-	isNull,
-	ne,
-	or,
-	sql,
-} from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { and, asc, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
+import { projects, workItems } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type NewProject,
 	type Project,
 	type ProjectStatus,
-	projects as schemaProjects,
 } from "../../schema/projects";
-import { workItems as schemaWorkItems } from "../../schema/work-items";
 import { buildProjectMetadataUpdate } from "./metadata";
 import { ProjectPurposeError, validateProjectPurposeChange } from "./purpose";
 
@@ -65,7 +53,6 @@ export async function createProject(
 	db: DbQueryClient,
 	params: CreateProjectParams,
 ): Promise<Project> {
-	const projects = coreTable(db, schemaProjects);
 	const values: NewProject = {
 		id: params.id,
 		orgId: params.orgId,
@@ -90,7 +77,6 @@ export function buildInboxProjectStatements(
 	orgId: string,
 	createdAt: string,
 ) {
-	const projects = coreTable(db, schemaProjects);
 	const key = "INBOX";
 	const insert = db
 		.insert(projects)
@@ -107,7 +93,6 @@ export async function getProjectById(
 	db: DbQueryClient,
 	id: string,
 ): Promise<Project | undefined> {
-	const projects = coreTable(db, schemaProjects);
 	const rows = await db.select().from(projects).where(eq(projects.id, id));
 	return rows[0];
 }
@@ -117,7 +102,6 @@ export async function getProjectByKey(
 	orgId: string,
 	key: string,
 ): Promise<Project | undefined> {
-	const projects = coreTable(db, schemaProjects);
 	const rows = await db
 		.select()
 		.from(projects)
@@ -129,7 +113,6 @@ export async function listProjects(
 	db: DbQueryClient,
 	options: ListProjectsOptions,
 ): Promise<{ data: Project[]; total: number }> {
-	const projects = coreTable(db, schemaProjects);
 	const { limit = 50, offset = 0 } = options;
 	const conditions = [eq(projects.orgId, options.orgId)];
 	if (options.excludeProjectId)
@@ -139,11 +122,7 @@ export async function listProjects(
 	if (options.status) conditions.push(eq(projects.status, options.status));
 	const search = options.search?.trim();
 	if (search) {
-		const postgres = coreStore(db) === "postgres";
-		const position = postgres ? sql`strpos` : sql`instr`;
-		const needle = postgres
-			? sql`lower(${search}::text)`
-			: sql`lower(${search})`;
+		const needle = sql`lower(${search}::text)`;
 		conditions.push(
 			or(
 				...[
@@ -152,7 +131,7 @@ export async function listProjects(
 					projects.status,
 					projects.ownerUserId,
 					projects.leadTediId,
-				].map((column) => sql`${position}(lower(${column}), ${needle}) > 0`),
+				].map((column) => sql`strpos(lower(${column}), ${needle}) > 0`),
 			)!,
 		);
 	}
@@ -173,8 +152,6 @@ export async function updateProject(
 	{ orgId, id }: Pick<Project, "orgId" | "id">,
 	params: UpdateProjectParams,
 ): Promise<Project | undefined> {
-	const projects = coreTable(db, schemaProjects);
-	const workItems = coreTable(db, schemaWorkItems);
 	const existing = await getProjectByIdForOrganization(db, orgId, id);
 	if (!existing) return undefined;
 	const firstObjective = await validateProjectPurposeChange(
@@ -194,7 +171,7 @@ export async function updateProject(
 	if (params.ownerUserId !== undefined) set.ownerUserId = params.ownerUserId;
 	if (params.objectiveId !== undefined) set.objectiveId = params.objectiveId;
 	if (params.targetDate !== undefined) set.targetDate = params.targetDate;
-	const metadata = buildProjectMetadataUpdate(db, projects.metadata, params);
+	const metadata = buildProjectMetadataUpdate(params);
 	if (metadata !== undefined) set.metadata = metadata;
 
 	const updateRow = db
@@ -263,7 +240,6 @@ export async function archiveProject(
 	{ orgId, id }: Pick<Project, "orgId" | "id">,
 	archivedAt: string,
 ): Promise<Project | undefined> {
-	const projects = coreTable(db, schemaProjects);
 	const rows = await db
 		.update(projects)
 		.set({
@@ -281,7 +257,6 @@ export async function restoreProject(
 	db: DbQueryClient,
 	params: { orgId: string; id: string; updatedAt: string },
 ): Promise<Project | undefined> {
-	const projects = coreTable(db, schemaProjects);
 	const [row] = await db
 		.update(projects)
 		.set({
@@ -307,7 +282,6 @@ export async function getProjectByIdForOrganization(
 	orgId: string,
 	id: string,
 ): Promise<Project | undefined> {
-	const projects = coreTable(db, schemaProjects);
 	return (
 		await db
 			.select()
@@ -325,21 +299,16 @@ export async function listProjectNamesByIds(
 	const names = new Map<string, string>();
 	const ids = [...new Set(params.projectIds)];
 	if (!ids.length) return names;
-	const projects = coreTable(db, schemaProjects);
-	// D1 binds at most 100 parameters; 50 IDs plus the org stay well under it.
-	const chunk = coreStore(db) === "postgres" ? ids.length : 50;
-	for (let offset = 0; offset < ids.length; offset += chunk) {
-		const rows = await db
-			.select({ id: projects.id, name: projects.name })
-			.from(projects)
-			.where(
-				and(
-					eq(projects.orgId, params.orgId),
-					inArray(projects.id, ids.slice(offset, offset + chunk)),
-				),
-			);
-		for (const row of rows) names.set(row.id, row.name);
-	}
+	const rows = await db
+		.select({ id: projects.id, name: projects.name })
+		.from(projects)
+		.where(
+			and(
+				eq(projects.orgId, params.orgId),
+				sql`${projects.id} = ANY(${pgTextArray(ids)}::text[])`,
+			),
+		);
+	for (const row of rows) names.set(row.id, row.name);
 	return names;
 }
 
@@ -348,7 +317,6 @@ export async function listActiveProjectsForOrganization(
 	db: DbQueryClient,
 	orgId: string,
 ): Promise<Project[]> {
-	const projects = coreTable(db, schemaProjects);
 	return db
 		.select()
 		.from(projects)
@@ -373,7 +341,6 @@ export async function findRequestContextProjectId(
 		defaultProjectId?: string | null;
 	},
 ): Promise<string | null> {
-	const projects = coreTable(db, schemaProjects);
 	const only = async (
 		condition?: ReturnType<typeof eq>,
 	): Promise<string | null> => {

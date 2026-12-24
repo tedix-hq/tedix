@@ -1,8 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { workItems } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 import type { Project } from "../../schema/projects";
-import { workItems as schemaWorkItems } from "../../schema/work-items";
 
 /** Purpose-bearing projects cannot silently invalidate already-linked work. */
 export class ProjectPurposeError extends Error {
@@ -27,7 +26,6 @@ export async function validateProjectPurposeChange(
 		existing.objectiveId === null &&
 		typeof objectiveId === "string";
 	if (objectiveChanges && !firstObjective) {
-		const workItems = coreTable(db, schemaWorkItems);
 		const linked = await db
 			.select({ id: workItems.id })
 			.from(workItems)

@@ -1,24 +1,19 @@
-import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, sqliteIndexHint } from "../../core-store/dialect";
+import { and, asc, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import {
+	projects,
+	tedis,
+	workAgentSessions,
+	workProjectHealthJudgments,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type Project,
-	projects as schemaProjects,
-} from "../../schema/projects";
-import { tedis as schemaTedis } from "../../schema/tedis";
-import {
-	anyWorkAgentSessionReport,
-	workAgentSessions as schemaWorkAgentSessions,
-} from "../../schema/work-agent-sessions";
-import { workProjectHealthJudgments as schemaWorkProjectHealthJudgments } from "../../schema/work-cases";
-import { workAttempts as schemaWorkAttempts } from "../../schema/work-attempts";
+import { type Project } from "../../schema/projects";
 import type {
 	WorkItemDisposition,
 	WorkItemKind,
 } from "../../schema/work-item-enums";
-import { workItems as schemaWorkItems } from "../../schema/work-items";
 import {
 	computeWorkItemRollupTotals,
 	type WorkItemRollupTotals,
@@ -44,7 +39,7 @@ export interface ProjectRollup extends WorkItemRollupTotals {
  * Hard cap on work items scanned per project rollup. `work_items` is the busiest
  * table, and `getProjectRollup` is the one hierarchy read with no natural depth
  * bound (it flat-scans every row for a `projectId`), so the cap keeps a huge
- * project inside the 10s D1 gateway budget. Mirrors the subtree node cap
+ * project inside the request budget. Mirrors the subtree node cap
  * (WORK_ITEM_SUBTREE_NODE_CAP, queries/work-items.ts).
  */
 const PROJECT_ROLLUP_ITEM_CAP = 2000;
@@ -60,7 +55,6 @@ export async function getProjectRollup(
 	db: DbQueryClient,
 	params: { orgId: string; projectId: string },
 ): Promise<ProjectRollup> {
-	const workItems = coreTable(db, schemaWorkItems);
 	const rows = await db
 		.select({
 			id: workItems.id,
@@ -103,15 +97,13 @@ export interface ProjectPortfolioEntry {
 	byDisposition: Record<string, number>;
 	/** Oldest accepted top-level item, else the oldest proposed one. */
 	next: { id: string; title: string } | null;
-	health:
-		| (typeof schemaWorkProjectHealthJudgments.$inferSelect)["status"]
-		| null;
+	health: (typeof workProjectHealthJudgments.$inferSelect)["status"] | null;
 	/** Newest heartbeat from recent Attempts (since yesterday UTC), or session report. */
 	lastActivityAt: string | null;
 }
 
 /**
- * The whole Portfolio in one D1 round trip: projects ordered by key, each with
+ * The whole Portfolio in one database batch: projects ordered by key, each with
  * what its card shows. Work aggregates join through `projects`; heartbeat
  * activity reads recent Attempts rather than the organization's entire history.
  */
@@ -124,15 +116,6 @@ export async function listProjectPortfolio(
 		now?: Date;
 	},
 ): Promise<{ data: ProjectPortfolioEntry[] }> {
-	const projects = coreTable(db, schemaProjects);
-	const workItems = coreTable(db, schemaWorkItems);
-	const workAttempts = coreTable(db, schemaWorkAttempts);
-	const workAgentSessions = coreTable(db, schemaWorkAgentSessions);
-	const workProjectHealthJudgments = coreTable(
-		db,
-		schemaWorkProjectHealthJudgments,
-	);
-	const tedis = coreTable(db, schemaTedis);
 	const since = new Date(
 		(params.now ?? new Date()).getTime() - 24 * 60 * 60 * 1000,
 	)
@@ -148,15 +131,13 @@ export async function listProjectPortfolio(
 	// Each project seeks its own next item, health and latest report from an
 	// index; grouping over the organization read every open item, judgment and
 	// session on every Activity open.
-	const postgres = coreStore(db) === "postgres";
+
 	const nextRow = alias(workItems, "next_row");
 	const judged = alias(workProjectHealthJudgments, "judged");
 	const report = alias(workAgentSessions, "report");
 	const next = sql<string | null>`(${db
 		.select({
-			value: postgres
-				? sql`json_build_object('id', ${nextRow.id}, 'title', ${nextRow.title})::text`
-				: sql`json_object('id', ${nextRow.id}, 'title', ${nextRow.title})`,
+			value: sql`json_build_object('id', ${nextRow.id}, 'title', ${nextRow.title})::text`,
 		})
 		.from(nextRow)
 		.where(
@@ -164,9 +145,7 @@ export async function listProjectPortfolio(
 				eq(nextRow.orgId, projects.orgId),
 				eq(nextRow.projectId, projects.id),
 				inArray(nextRow.disposition, ["accepted", "proposed"]),
-				// Unary plus: with production statistics the planner otherwise seeks
-				// every top-level item in the database through idx_work_items_parent.
-				sql`${sqliteIndexHint(db, nextRow.parentWorkItemId)} IS NULL`,
+				isNull(nextRow.parentWorkItemId),
 			),
 		)
 		.orderBy(
@@ -191,7 +170,7 @@ export async function listProjectPortfolio(
 			and(
 				eq(report.organizationId, projects.orgId),
 				eq(report.projectId, projects.id),
-				postgres ? sql`${report.lastEventAt} >= ''` : anyWorkAgentSessionReport,
+				sql`${report.lastEventAt} >= ''`,
 			),
 		)
 		.orderBy(desc(report.lastEventAt))

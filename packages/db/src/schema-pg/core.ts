@@ -1,3 +1,4 @@
+import { WORK_HEALTH_STATUS_VALUES } from "../schema/work-case-status";
 import type {
 	BillingProviderCostQuality,
 	BillingReservationStatus,
@@ -14410,7 +14411,7 @@ export const workProjectHealthJudgments = pgTable(
 		id: text("id").primaryKey(),
 		orgId: text("org_id").notNull(),
 		projectId: text("project_id").notNull(),
-		status: text("status").notNull(),
+		status: text("status", { enum: WORK_HEALTH_STATUS_VALUES }).notNull(),
 		summary: text("summary").notNull(),
 		targetAt: text("target_at"),
 		actorType: text("actor_type").notNull(),

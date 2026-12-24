@@ -1,11 +1,7 @@
 import { and, asc, gt, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { projects } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type Project,
-	projects as schemaProjects,
-} from "../../schema/projects";
+import { type Project } from "../../schema/projects";
 
 export const RECURRING_WORK_PROJECT_PAGE_SIZE = 500;
 
@@ -21,7 +17,6 @@ export async function listProjectsWithRecurringWork(
 		limit = RECURRING_WORK_PROJECT_PAGE_SIZE,
 	}: { afterId?: string; limit?: number } = {},
 ): Promise<Project[]> {
-	const projects = coreTable(db, schemaProjects);
 	return db
 		.select()
 		.from(projects)
@@ -29,9 +24,7 @@ export async function listProjectsWithRecurringWork(
 			and(
 				isNull(projects.archivedAt),
 				afterId === undefined ? undefined : gt(projects.id, afterId),
-				coreStore(db) === "postgres"
-					? sql`CASE WHEN jsonb_typeof(${projects.metadata} -> 'recurringWork') = 'array' THEN jsonb_array_length(${projects.metadata} -> 'recurringWork') ELSE 0 END > 0`
-					: sql`json_array_length(json_extract(${projects.metadata}, '$.recurringWork')) > 0`,
+				sql`CASE WHEN jsonb_typeof(${projects.metadata} -> 'recurringWork') = 'array' THEN jsonb_array_length(${projects.metadata} -> 'recurringWork') ELSE 0 END > 0`,
 			),
 		)
 		.orderBy(asc(projects.id))

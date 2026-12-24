@@ -8,7 +8,7 @@ import {
 	createProject,
 	getProjectById,
 } from "@tedix/db/queries/projects/crud";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { organizationMembers } from "@tedix/db/schema-pg/core";
 import { expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { projectsContractRouter } from "./projects";
