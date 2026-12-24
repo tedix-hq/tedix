@@ -34,6 +34,7 @@ import type {
  * swaps one for the other at runtime.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { KernelRequestSnapshot } from "@tedix/api-contract/schemas/kernel-request";
 import type {
 	BillingServiceCreditReservationStatus,
 	BillingServiceKey,
@@ -15195,7 +15196,7 @@ export const kernelRequestEvents = pgTable(
 		ownerUserId: text("owner_user_id").notNull(),
 		requestId: text("request_id").notNull(),
 		version: bigint("version", { mode: "number" }).notNull(),
-		snapshot: jsonb("snapshot").notNull(),
+		snapshot: jsonb("snapshot").$type<KernelRequestSnapshot>().notNull(),
 		createdAt: text("created_at").notNull(),
 	},
 	(t) => [
@@ -15219,11 +15220,13 @@ export const kernelRequests = pgTable(
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		ownerUserId: text("owner_user_id").notNull(),
-		sourceKind: text("source_kind").notNull(),
+		sourceKind: text("source_kind", {
+			enum: ["home", "agent_session_request", "work_attempt"],
+		}).notNull(),
 		sourceId: text("source_id").notNull(),
 		conversationId: text("conversation_id"),
 		version: bigint("version", { mode: "number" }).notNull().default(1),
-		snapshot: jsonb("snapshot").notNull(),
+		snapshot: jsonb("snapshot").$type<KernelRequestSnapshot>().notNull(),
 		nextOwner: text("next_owner").notNull(),
 		nextAction: text("next_action").notNull(),
 		nextDueAt: text("next_due_at"),

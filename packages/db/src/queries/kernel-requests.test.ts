@@ -1,5 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
+import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
+import { coreTable, postgresClientView } from "../core-store/client";
+import { configureLogStore } from "../log-stores";
 import { kernelRequests } from "../schema/kernel-requests";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
@@ -157,6 +160,62 @@ describe("kernel request persistence", () => {
 		expect(
 			(await listKernelRequestEvents(db, second)).map((e) => e.id),
 		).toEqual(["received-two", "filed-two"]);
+	});
+	it("merges Postgres history with SQLite logs and prefers the primary on overlap", async () => {
+		const { db } = await fixture();
+		await receiveKernelRequest(db, intake);
+		await transitionKernelRequest(db, transition);
+
+		using logs = new DatabaseSync(":memory:");
+		logs.exec(renderLogsDbSchema("kernel_request_events"));
+		const add = logs.prepare(`INSERT INTO kernel_request_events
+			(id, organization_id, owner_user_id, request_id, version, snapshot, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`);
+		const older = JSON.stringify(snapshot);
+		add.run(
+			"archived",
+			scope.organizationId,
+			scope.ownerUserId,
+			scope.id,
+			0,
+			older,
+			now,
+		);
+		add.run(
+			"filed-one",
+			scope.organizationId,
+			scope.ownerUserId,
+			scope.id,
+			2,
+			older,
+			now,
+		);
+		add.run(
+			"other-owner",
+			scope.organizationId,
+			"other-owner",
+			scope.id,
+			3,
+			older,
+			now,
+		);
+		configureLogStore(
+			db,
+			{ LOGS_DB: createD1Facade(logs) },
+			[],
+			postgresClientView(db),
+		);
+
+		expect(
+			(await listKernelRequestEvents(db, scope)).map(({ id, snapshot }) => [
+				id,
+				snapshot.state,
+			]),
+		).toEqual([
+			["archived", "received"],
+			["received-one", "received"],
+			["filed-one", "filed"],
+		]);
 	});
 	it("keeps the due page scoped and joins only eligible Home runs and Attempts", async () => {
 		const { db, engine } = await fixture();

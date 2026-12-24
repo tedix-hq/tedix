@@ -1,16 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import type { KernelRequestSnapshot } from "@tedix/api-contract/schemas/kernel-request";
-import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { kernelRequests as d1KernelRequests } from "../../schema/kernel-requests";
+import { kernelRequests } from "../../schema-pg/core";
 import type { KernelRequestScope } from "./transition-types";
 
-export function scoped(db: DbQueryClient, s: KernelRequestScope) {
-	const table = coreTable(db, d1KernelRequests);
+export function scoped(s: KernelRequestScope) {
 	return and(
-		eq(table.organizationId, s.organizationId),
-		eq(table.ownerUserId, s.ownerUserId),
-		eq(table.id, s.id),
+		eq(kernelRequests.organizationId, s.organizationId),
+		eq(kernelRequests.ownerUserId, s.ownerUserId),
+		eq(kernelRequests.id, s.id),
 	);
 }
 

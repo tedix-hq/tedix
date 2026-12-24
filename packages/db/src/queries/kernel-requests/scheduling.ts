@@ -30,7 +30,7 @@ export async function rearmKernelRequestTimers(
 				.set({ nextDueAt: p.nextDueAt, updatedAt: p.now })
 				.where(
 					and(
-						scoped(db, p),
+						scoped(p),
 						eq(kernelRequests.version, p.expectedVersion),
 						eq(kernelRequests.nextDueAt, p.expectedNextDueAt),
 					),

@@ -1,10 +1,8 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	kernelRequests as d1KernelRequests,
-	kernelRequestEvents as d1KernelRequestEvents,
-} from "../../schema/kernel-requests";
+import { getLogStores } from "../../log-stores";
+import { kernelRequestEvents, kernelRequests } from "../../schema-pg/core";
+import { kernelRequestEvents as logEvents } from "../../schema/kernel-requests";
 import { mergeLogStoreRows, readLogStores } from "../../utils/log-store";
 import { requireNextAction, scoped } from "./request-guards";
 import type { KernelRequestScope } from "./transition-types";
@@ -13,19 +11,16 @@ export async function getKernelRequest(
 	db: DbQueryClient,
 	scope: KernelRequestScope,
 ) {
-	const kernelRequests = coreTable(db, d1KernelRequests);
 	return (
-		await db.select().from(kernelRequests).where(scoped(db, scope)).limit(1)
+		await db.select().from(kernelRequests).where(scoped(scope)).limit(1)
 	)[0];
 }
 
 /** Caller authorizes the source and supplies its durable id before recording intake. */
 export async function receiveKernelRequest(
 	db: DbQueryClient,
-	row: typeof d1KernelRequests.$inferInsert,
+	row: typeof kernelRequests.$inferInsert,
 ) {
-	const kernelRequests = coreTable(db, d1KernelRequests);
-	const kernelRequestEvents = coreTable(db, d1KernelRequestEvents);
 	requireNextAction(row);
 	await db.batch([
 		db.insert(kernelRequests).values(row).onConflictDoNothing(),
@@ -44,10 +39,7 @@ export async function receiveKernelRequest(
 					})
 					.from(kernelRequests)
 					.where(
-						and(
-							scoped(db, row),
-							eq(kernelRequests.lastEventId, row.lastEventId),
-						),
+						and(scoped(row), eq(kernelRequests.lastEventId, row.lastEventId)),
 					),
 			)
 			.onConflictDoNothing({
@@ -75,23 +67,28 @@ export async function listKernelRequestEvents(
 	db: DbQueryClient,
 	s: KernelRequestScope,
 ) {
-	const read = (store: DbQueryClient) => {
-		const kernelRequestEvents = coreTable(store, d1KernelRequestEvents);
+	const main = getLogStores(db)?.main;
+	const read = (
+		store: DbQueryClient,
+		events: typeof kernelRequestEvents | typeof logEvents,
+	) => {
 		return store
 			.select()
-			.from(kernelRequestEvents)
+			.from(events)
 			.where(
 				and(
-					eq(kernelRequestEvents.organizationId, s.organizationId),
-					eq(kernelRequestEvents.ownerUserId, s.ownerUserId),
-					eq(kernelRequestEvents.requestId, s.id),
+					eq(events.organizationId, s.organizationId),
+					eq(events.ownerUserId, s.ownerUserId),
+					eq(events.requestId, s.id),
 				),
 			)
-			.orderBy(asc(kernelRequestEvents.version))
+			.orderBy(asc(events.version))
 			.limit(100);
 	};
-	const pages = await readLogStores(db, read);
-	if (!pages) return read(db);
+	const pages = await readLogStores(db, (store) =>
+		read(store, store === main ? kernelRequestEvents : logEvents),
+	);
+	if (!pages) return read(db, kernelRequestEvents);
 	return mergeLogStoreRows(pages, {
 		compare: (a, b) => a.version - b.version,
 		limit: 100,

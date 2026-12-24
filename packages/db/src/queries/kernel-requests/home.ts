@@ -50,7 +50,7 @@ export async function publishKernelRequestReport(
 				.from(kernelRequests)
 				.where(
 					and(
-						scoped(db, p),
+						scoped(p),
 						eq(kernelRequests.version, p.expectedVersion),
 						sql`${jsonRead(db, kernelRequests.snapshot, ["acceptanceKey"])} = ${p.acceptanceKey}`,
 						sql`${jsonRead(db, kernelRequests.snapshot, ["delivery", "intentId"])} = ${p.intentId}`,

@@ -1,11 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	kernelRequests as d1KernelRequests,
-	kernelRequestEvents as d1KernelRequestEvents,
-	type KernelRequestRow,
-} from "../../schema/kernel-requests";
+import { kernelRequestEvents, kernelRequests } from "../../schema-pg/core";
 import { requireNextAction, scoped } from "./request-guards";
 import type { TransitionKernelRequestParams } from "./transition-types";
 
@@ -13,7 +8,7 @@ import type { TransitionKernelRequestParams } from "./transition-types";
 export async function transitionKernelRequest(
 	db: DbQueryClient,
 	p: TransitionKernelRequestParams,
-): Promise<KernelRequestRow | undefined> {
+): Promise<typeof kernelRequests.$inferSelect | undefined> {
 	const [updated] = await db.batch(
 		buildKernelRequestTransitionStatements(db, p),
 	);
@@ -37,8 +32,6 @@ function buildKernelRequestTransitionStatements(
 	db: DbQueryClient,
 	p: TransitionKernelRequestParams,
 ) {
-	const kernelRequests = coreTable(db, d1KernelRequests);
-	const kernelRequestEvents = coreTable(db, d1KernelRequestEvents);
 	requireNextAction(p);
 	const version = p.expectedVersion + 1;
 	return [
@@ -53,7 +46,7 @@ function buildKernelRequestTransitionStatements(
 				lastEventId: p.eventId,
 				updatedAt: p.now,
 			})
-			.where(and(scoped(db, p), eq(kernelRequests.version, p.expectedVersion)))
+			.where(and(scoped(p), eq(kernelRequests.version, p.expectedVersion)))
 			.returning(),
 		db
 			.insert(kernelRequestEvents)
@@ -71,7 +64,7 @@ function buildKernelRequestTransitionStatements(
 					.from(kernelRequests)
 					.where(
 						and(
-							scoped(db, p),
+							scoped(p),
 							eq(kernelRequests.version, version),
 							eq(kernelRequests.lastEventId, p.eventId),
 						),

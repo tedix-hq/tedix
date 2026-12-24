@@ -195,43 +195,50 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(adopted).toMatchObject([{ id: "wake-a" }]);
 		});
 
-		it("deduplicates intake and fences CAS/history, including rollback on event collision", async () => {
-			const row = intake("cas");
-			const first = await receiveKernelRequest(db, row);
-			const replay = { ...row, id: "replay", lastEventId: "replay:1" };
-			expect(await receiveKernelRequest(db, replay)).toEqual(first);
-			const transition = {
-				...row,
-				expectedVersion: 1,
-				eventId: "cas:2",
-				now,
-				snapshot: { ...snapshot, state: "filed" as const, workItemId: "work" },
-			};
-			const moved = await transitionKernelRequest(db, transition);
-			expect(moved?.version).toBe(2);
-			await receiveKernelRequest(db, intake("second"));
-			await transitionKernelRequests(db, [
-				transition,
-				{ ...transition, id: "second", eventId: "second:2" },
-			]);
-			const events = await listKernelRequestEvents(db, row);
-			expect(events.map((r) => r.id)).toEqual(["cas:1", "cas:2"]);
-			const stale = { ...transition, expectedVersion: 2 };
-			await expect(
-				transitionKernelRequest(db, { ...stale, eventId: "second:1" }),
-			).rejects.toThrow();
-			expect(await getKernelRequest(db, row)).toMatchObject({ version: 2 });
-			for (const wrong of [
-				{ ...row, organizationId: "other" },
-				{ ...row, ownerUserId: "other" },
-			]) {
-				expect(await getKernelRequest(db, wrong)).toBeUndefined();
-				expect(await listKernelRequestEvents(db, wrong)).toEqual([]);
-				expect(
-					await transitionKernelRequest(db, { ...stale, ...wrong }),
-				).toBeUndefined();
-			}
-		});
+		it.runIf(store === "postgres")(
+			"deduplicates intake and fences CAS/history, including rollback on event collision",
+			async () => {
+				const row = intake("cas");
+				const first = await receiveKernelRequest(db, row);
+				const replay = { ...row, id: "replay", lastEventId: "replay:1" };
+				expect(await receiveKernelRequest(db, replay)).toEqual(first);
+				const transition = {
+					...row,
+					expectedVersion: 1,
+					eventId: "cas:2",
+					now,
+					snapshot: {
+						...snapshot,
+						state: "filed" as const,
+						workItemId: "work",
+					},
+				};
+				const moved = await transitionKernelRequest(db, transition);
+				expect(moved?.version).toBe(2);
+				await receiveKernelRequest(db, intake("second"));
+				await transitionKernelRequests(db, [
+					transition,
+					{ ...transition, id: "second", eventId: "second:2" },
+				]);
+				const events = await listKernelRequestEvents(db, row);
+				expect(events.map((r) => r.id)).toEqual(["cas:1", "cas:2"]);
+				const stale = { ...transition, expectedVersion: 2 };
+				await expect(
+					transitionKernelRequest(db, { ...stale, eventId: "second:1" }),
+				).rejects.toThrow();
+				expect(await getKernelRequest(db, row)).toMatchObject({ version: 2 });
+				for (const wrong of [
+					{ ...row, organizationId: "other" },
+					{ ...row, ownerUserId: "other" },
+				]) {
+					expect(await getKernelRequest(db, wrong)).toBeUndefined();
+					expect(await listKernelRequestEvents(db, wrong)).toEqual([]);
+					expect(
+						await transitionKernelRequest(db, { ...stale, ...wrong }),
+					).toBeUndefined();
+				}
+			},
+		);
 
 		it.runIf(store === "postgres")(
 			"keeps the wake recipient and notification through run metadata updates",
@@ -258,282 +265,317 @@ for (const store of ["d1", "postgres"] as const) {
 			},
 		);
 
-		it("keeps due ordering and scoped Home/Work joins while projecting only request metadata", async () => {
-			await put(kernelRuntimeRuns, {
-				id: "home-run",
-				organizationId: "org",
-				conversationId: "home",
-				metadata: { keep: "original" },
-				runtimeMetadata: { workItemId: "work" },
-			});
-			const home = (await receiveKernelRequest(db, {
-				...intake("home:home-run"),
-				sourceId: "home-run",
-			}))!;
-			await projectKernelRequestOnHomeRun(db, home);
-			const due = { organizationId: "org", now, limit: 50 };
-			const joined = await listDueKernelRequestsWithHomeRuns(db, due);
-			const ids = ["cas", "home:home-run", "second"];
-			expect(joined.map((row) => row.request)).toEqual(
-				await Promise.all(ids.map((id) => getKernelRequest(db, intake(id)))),
-			);
-			expect(joined.find((r) => r.request.id === home.id)).toMatchObject({
-				homeRun: {
-					metadata: {
-						keep: "original",
-						kernelRequestId: home.id,
-						kernelRequestAcceptance: snapshot,
-					},
-				},
-				work: { id: "work" },
-				attempt: { id: "attempt", outcome: "succeeded" },
-			});
-			const missing = { homeRun: null, work: null, attempt: null };
-			expect(joined.find((r) => r.request.id === "cas")).toMatchObject(missing);
-			const homeOf = (org: string) => getHomeKernelRequest(db, org, "home-run");
-			expect((await homeOf("org"))?.id).toBe(home.id);
-			expect(await homeOf("other")).toBeUndefined();
-			expect(await listDueKernelRequestOrganizations(db, now)).toEqual([
-				{ organizationId: "org" },
-			]);
-		});
-
-		it("wakes only matching active repository requests and explicitly selected Work attempts", async () => {
-			const commitSha = "a".repeat(40);
-			const check = { kind: "repository_delivery", surface: "api" } as const;
-			for (const [id, organizationId, nextDueAt, targetId] of [
-				["wake-match", "org", later, "repo"],
-				["wake-closed", "org", null, "repo"],
-				["wake-foreign", "other", later, "repo"],
-				["wake-miss", "org", later, "else"],
-			] as const)
-				await put(kernelRequests, {
-					...intake(id),
-					organizationId,
-					nextDueAt,
-					snapshot: {
-						...snapshot,
-						checks: [{ ...check, commitSha, targetId }],
-					},
+		it.runIf(store === "postgres")(
+			"keeps due ordering and scoped Home/Work joins while projecting only request metadata",
+			async () => {
+				await put(kernelRuntimeRuns, {
+					id: "home-run",
+					organizationId: "org",
+					conversationId: "home",
+					metadata: { keep: "original" },
+					runtimeMetadata: { workItemId: "work" },
 				});
-			const attempt = { sourceKind: "work_attempt", nextDueAt: later } as const;
-			await put(kernelRequests, { ...intake("wake-attempt"), ...attempt });
-			const changes = async (targetIds: string[], workAttempts = false) => {
-				const wake = { organizationId: "org", targetIds, workAttempts, now };
-				return (await wakeRepositoryKernelRequests(db, wake)).meta.changes;
-			};
-			expect(await changes(["repo"])).toBe(1);
-			expect(await changes([])).toBe(0);
-			expect(await changes([], true)).toBe(1);
-			expect(await getKernelRequest(db, intake("wake-match"))).toMatchObject({
-				nextDueAt: now,
-				snapshot: { checks: [{ targetId: "repo" }] },
-			});
-		});
-
-		it("fences Home and local reports against stale versions, revoked access, cancellation and successors", async () => {
-			const delivery = { intentId: "intent", status: "pending" } as const;
-			const report = {
-				...snapshot,
-				acceptanceKey: "key",
-				delivery: { ...delivery, receiptRef: null },
-			};
-			await put(organizationMembers, {
-				id: "member",
-				organizationId: "org",
-				descopeUserId: "owner",
-				email: "owner@example.com",
-				status: "active",
-			});
-			await receiveKernelRequest(db, { ...intake("report"), snapshot: report });
-			const session = { harness: "codex", sessionKey: "session" } as const;
-			await put(agentSessionRequests, {
-				id: "local",
-				organizationId: "org",
-				userId: "owner",
-				...session,
-				kind: "request",
-				text: "Example",
-				status: "open",
-				sourceAt: now,
-				sourceKey: "prompt:1",
-				statusChangedAt: now,
-			});
-			await receiveKernelRequest(db, {
-				...intake("local-report"),
-				sourceKind: "agent_session_request",
-				sourceId: "local",
-				snapshot: report,
-			});
-			const home = {
-				...intake("report"),
-				expectedVersion: 1,
-				acceptanceKey: "key",
-				attemptId: "attempt",
-				workItemId: "work",
-				intentId: "intent",
-				conversationId: "home",
-				runId: "home-run",
-				messageId: "message",
-				now,
-				payload: { content: "Verified", metadata: { requestId: "report" } },
-				evidence: "Verified",
-			};
-			const local = { ...home, id: "local-report", sourceId: "local" };
-			const expectBothRefused = async (patch = {}) => {
-				expect(
-					await publishKernelRequestReport(db, { ...home, ...patch }),
-				).toBeUndefined();
-				expect(
-					await publishLocalKernelRequestReport(db, { ...local, ...patch }),
-				).toBeUndefined();
-			};
-			for (const expectedVersion of [0, 2])
-				await expectBothRefused({ expectedVersion });
-			const members = coreTable(db, organizationMembers);
-			const setMember = (status: "active" | "deactivated") =>
-				db.update(members).set({ status }).where(eq(members.id, "member"));
-			await setMember("deactivated");
-			await expectBothRefused();
-			await setMember("active");
-			const work = coreTable(db, workItems);
-			const setWork = (disposition: "accepted" | "cancelled") =>
-				db.update(work).set({ disposition }).where(eq(work.id, "work"));
-			await setWork("cancelled");
-			await expectBothRefused();
-			await setWork("accepted");
-			const grants = coreTable(db, kernelConversationGrants);
-			await put(kernelConversationGrants, {
-				id: "grant",
-				organizationId: "org",
-				conversationId: "home",
-				granteeDescopeUserId: "other",
-				access: "owner",
-			});
-			expect(await publishKernelRequestReport(db, home)).toBeUndefined();
-			const events = coreTable(db, kernelRuntimeEvents);
-			const reportEvents = () =>
-				db
-					.select()
-					.from(events)
-					.where(eq(events.conversationId, home.conversationId));
-			expect(await reportEvents()).toHaveLength(0);
-			await db.delete(grants).where(eq(grants.id, "grant"));
-			for (let replay = 0; replay < 2; replay++)
-				expect(await publishKernelRequestReport(db, home)).toMatchObject({
-					id: "intent",
-					payload: home.payload,
+				const home = (await receiveKernelRequest(db, {
+					...intake("home:home-run"),
+					sourceId: "home-run",
+				}))!;
+				await projectKernelRequestOnHomeRun(db, home);
+				const due = { organizationId: "org", now, limit: 50 };
+				const joined = await listDueKernelRequestsWithHomeRuns(db, due);
+				const ids = ["cas", "home:home-run", "second"];
+				expect(joined.map((row) => row.request)).toEqual(
+					await Promise.all(ids.map((id) => getKernelRequest(db, intake(id)))),
+				);
+				expect(joined.find((r) => r.request.id === home.id)).toMatchObject({
+					homeRun: {
+						metadata: {
+							keep: "original",
+							kernelRequestId: home.id,
+							kernelRequestAcceptance: snapshot,
+						},
+					},
+					work: { id: "work" },
+					attempt: { id: "attempt", outcome: "succeeded" },
 				});
-			expect(await reportEvents()).toMatchObject([
-				{ organizationId: home.organizationId, payload: home.payload },
-			]);
-			expect(await publishLocalKernelRequestReport(db, local)).toMatchObject({
-				status: "done",
-				evidence: "Verified",
-			});
-			const captured = (userId: string) =>
-				listLocalRequestsForKernelCapture(db, {
+				const missing = { homeRun: null, work: null, attempt: null };
+				expect(joined.find((r) => r.request.id === "cas")).toMatchObject(
+					missing,
+				);
+				const homeOf = (org: string) =>
+					getHomeKernelRequest(db, org, "home-run");
+				expect((await homeOf("org"))?.id).toBe(home.id);
+				expect(await homeOf("other")).toBeUndefined();
+				expect(await listDueKernelRequestOrganizations(db, now)).toEqual([
+					{ organizationId: "org" },
+				]);
+			},
+		);
+
+		it.runIf(store === "postgres")(
+			"wakes only matching active repository requests and explicitly selected Work attempts",
+			async () => {
+				const commitSha = "a".repeat(40);
+				const check = { kind: "repository_delivery", surface: "api" } as const;
+				for (const [id, organizationId, nextDueAt, targetId] of [
+					["wake-match", "org", later, "repo"],
+					["wake-closed", "org", null, "repo"],
+					["wake-foreign", "other", later, "repo"],
+					["wake-miss", "org", later, "else"],
+				] as const)
+					await put(kernelRequests, {
+						...intake(id),
+						organizationId,
+						nextDueAt,
+						snapshot: {
+							...snapshot,
+							checks: [{ ...check, commitSha, targetId }],
+						},
+					});
+				const attempt = {
+					sourceKind: "work_attempt",
+					nextDueAt: later,
+				} as const;
+				await put(kernelRequests, { ...intake("wake-attempt"), ...attempt });
+				const changes = async (targetIds: string[], workAttempts = false) => {
+					const wake = { organizationId: "org", targetIds, workAttempts, now };
+					return (await wakeRepositoryKernelRequests(db, wake)).meta.changes;
+				};
+				expect(await changes(["repo"])).toBe(1);
+				expect(await changes([])).toBe(0);
+				expect(await changes([], true)).toBe(1);
+				expect(await getKernelRequest(db, intake("wake-match"))).toMatchObject({
+					nextDueAt: now,
+					snapshot: { checks: [{ targetId: "repo" }] },
+				});
+			},
+		);
+
+		it.runIf(store === "postgres")(
+			"fences Home and local reports against stale versions, revoked access, cancellation and successors",
+			async () => {
+				const delivery = { intentId: "intent", status: "pending" } as const;
+				const report = {
+					...snapshot,
+					acceptanceKey: "key",
+					delivery: { ...delivery, receiptRef: null },
+				};
+				await put(organizationMembers, {
+					id: "member",
+					organizationId: "org",
+					descopeUserId: "owner",
+					email: "owner@example.com",
+					status: "active",
+				});
+				await receiveKernelRequest(db, {
+					...intake("report"),
+					snapshot: report,
+				});
+				const session = { harness: "codex", sessionKey: "session" } as const;
+				await put(agentSessionRequests, {
+					id: "local",
+					organizationId: "org",
+					userId: "owner",
 					...session,
-					organizationId: "org",
-					userId,
+					kind: "request",
+					text: "Example",
+					status: "open",
 					sourceAt: now,
+					sourceKey: "prompt:1",
+					statusChangedAt: now,
 				});
-			expect(await captured("owner")).toMatchObject([
-				{ id: "local", laneRunning: false },
-			]);
-			expect(await captured("other")).toEqual([]);
-			const [admission] = await db.select().from(coreTable(db, workAdmissions));
-			await put(workAdmissions, { ...admission!, id: "admission-2" });
-			await put(workAttempts, {
-				...attemptBase,
-				id: "successor",
-				admissionId: "admission-2",
-				attemptNumber: 2,
-			});
-			const next = { ...report.delivery, intentId: "next-intent" };
-			await receiveKernelRequest(db, {
-				...intake("successor-report"),
-				snapshot: { ...report, delivery: next },
-			});
-			expect(
-				await publishKernelRequestReport(db, {
-					...home,
-					id: "successor-report",
-					intentId: "next-intent",
-				}),
-			).toBeUndefined();
-			expect(await publishLocalKernelRequestReport(db, local)).toBeUndefined();
-		});
-
-		it("selects tenant policy without system autonomy and captures opted-in dispatchers once", async () => {
-			const pack = { target: "tedi", status: "active" } as const;
-			await put(policyPacks, {
-				...pack,
-				id: "system",
-				name: "System",
-				slug: "system-default",
-				scope: "system",
-				version: 100,
-				publishedAt: now,
-				definition: { gatingPolicy: { autonomy: { maxRisk: "medium" } } },
-			});
-			expect(
-				await getActiveOrganizationPolicyPack(db, "other"),
-			).toBeUndefined();
-			expect(await getActivePolicyPackDefinition(db, "other")).toEqual({
-				gatingPolicy: {},
-			});
-			await put(policyPacks, {
-				...pack,
-				id: "tenant",
-				organizationId: "org",
-				name: "Tenant",
-				slug: "tenant",
-				version: 1,
-				publishedAt: now,
-				definition: {
-					governancePolicy: { autonomy: { policyPack: { id: "forged" } } },
-					kernelRequestCoordinator: { enabled: true, workAttemptDelivery: {} },
-				},
-			});
-			expect(await getActivePolicyPackDefinition(db, "org")).toMatchObject({
-				governancePolicy: {
-					autonomy: { policyPack: { id: "tenant", version: 1 } },
-				},
-			});
-			const captureOrgs = () =>
-				listDispatcherAttemptCaptureOrganizations(db, now);
-			const uncaptured = (workItemIds?: string[]) =>
-				listUncapturedDispatcherAttempts(db, {
+				await receiveKernelRequest(db, {
+					...intake("local-report"),
+					sourceKind: "agent_session_request",
+					sourceId: "local",
+					snapshot: report,
+				});
+				const home = {
+					...intake("report"),
+					expectedVersion: 1,
+					acceptanceKey: "key",
+					attemptId: "attempt",
+					workItemId: "work",
+					intentId: "intent",
+					conversationId: "home",
+					runId: "home-run",
+					messageId: "message",
+					now,
+					payload: { content: "Verified", metadata: { requestId: "report" } },
+					evidence: "Verified",
+				};
+				const local = { ...home, id: "local-report", sourceId: "local" };
+				const expectBothRefused = async (patch = {}) => {
+					expect(
+						await publishKernelRequestReport(db, { ...home, ...patch }),
+					).toBeUndefined();
+					expect(
+						await publishLocalKernelRequestReport(db, { ...local, ...patch }),
+					).toBeUndefined();
+				};
+				for (const expectedVersion of [0, 2])
+					await expectBothRefused({ expectedVersion });
+				const members = coreTable(db, organizationMembers);
+				const setMember = (status: "active" | "deactivated") =>
+					db.update(members).set({ status }).where(eq(members.id, "member"));
+				await setMember("deactivated");
+				await expectBothRefused();
+				await setMember("active");
+				const work = coreTable(db, workItems);
+				const setWork = (disposition: "accepted" | "cancelled") =>
+					db.update(work).set({ disposition }).where(eq(work.id, "work"));
+				await setWork("cancelled");
+				await expectBothRefused();
+				await setWork("accepted");
+				const grants = coreTable(db, kernelConversationGrants);
+				await put(kernelConversationGrants, {
+					id: "grant",
 					organizationId: "org",
-					since: now,
-					limit: 20,
-					workItemIds,
+					conversationId: "home",
+					granteeDescopeUserId: "other",
+					access: "owner",
 				});
-			expect(await captureOrgs()).toEqual([{ organizationId: "org" }]);
-			expect(await uncaptured(["work"])).toMatchObject([
-				{ id: "attempt", metadata: { dispatchVersion: 1 } },
-			]);
-			await receiveKernelRequest(db, {
-				...intake("captured"),
-				sourceKind: "work_attempt",
-				sourceId: "attempt",
-			});
-			expect(await captureOrgs()).toEqual([]);
-			expect(await uncaptured()).toEqual([]);
-			const tedi = (organizationId: string) =>
-				getOrganizationTedi(db, { id: "owner", organizationId });
-			expect(await tedi("org")).toMatchObject({ id: "owner" });
-			expect(await tedi("other")).toBeUndefined();
-			const comment = { id: "c", orgId: "org", workItemId: "work", body: "x" };
-			const system = {
-				...comment,
-				authorType: "system" as const,
-				createdAt: now,
-			};
-			for (const inserted of [true, false])
-				expect(await insertWorkItemCommentIfAbsent(db, system)).toBe(inserted);
-		});
+				expect(await publishKernelRequestReport(db, home)).toBeUndefined();
+				const events = coreTable(db, kernelRuntimeEvents);
+				const reportEvents = () =>
+					db
+						.select()
+						.from(events)
+						.where(eq(events.conversationId, home.conversationId));
+				expect(await reportEvents()).toHaveLength(0);
+				await db.delete(grants).where(eq(grants.id, "grant"));
+				for (let replay = 0; replay < 2; replay++)
+					expect(await publishKernelRequestReport(db, home)).toMatchObject({
+						id: "intent",
+						payload: home.payload,
+					});
+				expect(await reportEvents()).toMatchObject([
+					{ organizationId: home.organizationId, payload: home.payload },
+				]);
+				expect(await publishLocalKernelRequestReport(db, local)).toMatchObject({
+					status: "done",
+					evidence: "Verified",
+				});
+				const captured = (userId: string) =>
+					listLocalRequestsForKernelCapture(db, {
+						...session,
+						organizationId: "org",
+						userId,
+						sourceAt: now,
+					});
+				expect(await captured("owner")).toMatchObject([
+					{ id: "local", laneRunning: false },
+				]);
+				expect(await captured("other")).toEqual([]);
+				const [admission] = await db
+					.select()
+					.from(coreTable(db, workAdmissions));
+				await put(workAdmissions, { ...admission!, id: "admission-2" });
+				await put(workAttempts, {
+					...attemptBase,
+					id: "successor",
+					admissionId: "admission-2",
+					attemptNumber: 2,
+				});
+				const next = { ...report.delivery, intentId: "next-intent" };
+				await receiveKernelRequest(db, {
+					...intake("successor-report"),
+					snapshot: { ...report, delivery: next },
+				});
+				expect(
+					await publishKernelRequestReport(db, {
+						...home,
+						id: "successor-report",
+						intentId: "next-intent",
+					}),
+				).toBeUndefined();
+				expect(
+					await publishLocalKernelRequestReport(db, local),
+				).toBeUndefined();
+			},
+		);
+
+		it.runIf(store === "postgres")(
+			"selects tenant policy without system autonomy and captures opted-in dispatchers once",
+			async () => {
+				const pack = { target: "tedi", status: "active" } as const;
+				await put(policyPacks, {
+					...pack,
+					id: "system",
+					name: "System",
+					slug: "system-default",
+					scope: "system",
+					version: 100,
+					publishedAt: now,
+					definition: { gatingPolicy: { autonomy: { maxRisk: "medium" } } },
+				});
+				expect(
+					await getActiveOrganizationPolicyPack(db, "other"),
+				).toBeUndefined();
+				expect(await getActivePolicyPackDefinition(db, "other")).toEqual({
+					gatingPolicy: {},
+				});
+				await put(policyPacks, {
+					...pack,
+					id: "tenant",
+					organizationId: "org",
+					name: "Tenant",
+					slug: "tenant",
+					version: 1,
+					publishedAt: now,
+					definition: {
+						governancePolicy: { autonomy: { policyPack: { id: "forged" } } },
+						kernelRequestCoordinator: {
+							enabled: true,
+							workAttemptDelivery: {},
+						},
+					},
+				});
+				expect(await getActivePolicyPackDefinition(db, "org")).toMatchObject({
+					governancePolicy: {
+						autonomy: { policyPack: { id: "tenant", version: 1 } },
+					},
+				});
+				const captureOrgs = () =>
+					listDispatcherAttemptCaptureOrganizations(db, now);
+				const uncaptured = (workItemIds?: string[]) =>
+					listUncapturedDispatcherAttempts(db, {
+						organizationId: "org",
+						since: now,
+						limit: 20,
+						workItemIds,
+					});
+				expect(await captureOrgs()).toEqual([{ organizationId: "org" }]);
+				expect(await uncaptured(["work"])).toMatchObject([
+					{ id: "attempt", metadata: { dispatchVersion: 1 } },
+				]);
+				await receiveKernelRequest(db, {
+					...intake("captured"),
+					sourceKind: "work_attempt",
+					sourceId: "attempt",
+				});
+				expect(await captureOrgs()).toEqual([]);
+				expect(await uncaptured()).toEqual([]);
+				const tedi = (organizationId: string) =>
+					getOrganizationTedi(db, { id: "owner", organizationId });
+				expect(await tedi("org")).toMatchObject({ id: "owner" });
+				expect(await tedi("other")).toBeUndefined();
+				const comment = {
+					id: "c",
+					orgId: "org",
+					workItemId: "work",
+					body: "x",
+				};
+				const system = {
+					...comment,
+					authorType: "system" as const,
+					createdAt: now,
+				};
+				for (const inserted of [true, false])
+					expect(await insertWorkItemCommentIfAbsent(db, system)).toBe(
+						inserted,
+					);
+			},
+		);
 
 		it("scopes Home audit, wake and workstation references and maps JSON and timestamps", async () => {
 			for (const [id, organizationId, traceId, timestamp] of [
