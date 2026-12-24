@@ -1,5 +1,5 @@
 import { decodeUnverifiedJwtClaims as decodeJwtPayload } from "@tedix/auth/web";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import type { WorkspaceCredential } from "./credential-store";
 
 // The skew covers the whole request, so a token nearing expiry is renewed
@@ -7,7 +7,8 @@ import type { WorkspaceCredential } from "./credential-store";
 const SESSION_REFRESH_SKEW_SECONDS = 120;
 
 export function accessTokenHash(token: string): string {
-	return createHash("sha256").update(token).digest("hex");
+	// Fingerprint the rejected OAuth token across the renewal subprocess.
+	return hash("sha256", token, "hex");
 }
 
 export function sessionAccessTokenExpiry(

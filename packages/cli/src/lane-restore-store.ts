@@ -44,9 +44,9 @@ interface RestorePoint {
 	checkpoint?: Checkpoint;
 }
 
-// Both the old flat layout and the staged writer use checkout names here.
+// After the first suffix separator, only dots split segments; hyphens stay inside them.
 const managedName =
-	/^([a-f0-9-]{36}(?:-\d+)?)-(?:repo|task|lane-[a-f0-9-]{36})(?:[.-][A-Za-z0-9-]+)*$/;
+	/^([a-f0-9-]{36}(?:-\d+)?)-(?:repo|task|lane-[a-f0-9-]{36})(?:[.-][A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?$/;
 const sha = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 
 function checkpoint(path: string, run: string): Checkpoint | undefined {

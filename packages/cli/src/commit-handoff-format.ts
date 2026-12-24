@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { UUID } from "./hooks/hook-identifiers";
 import { isObject } from "./hooks/hook-json";
 
@@ -62,7 +62,7 @@ export function verifyHandoff(handoff: CommitHandoff, parts: string[]): Buffer {
 		return bytes;
 	});
 	const bytes = Buffer.concat(chunks);
-	if (createHash("sha256").update(bytes).digest("hex") !== handoff.sha256)
+	if (hash("sha256", bytes, "hex") !== handoff.sha256)
 		throw new Error("Commit handoff SHA-256 mismatch");
 	if (
 		!bytes
