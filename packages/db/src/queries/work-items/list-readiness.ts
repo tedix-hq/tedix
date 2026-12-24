@@ -10,7 +10,6 @@ import type { WorkWaitKind } from "@tedix/api-contract/schemas/work-readiness";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkItemReadiness } from "../../schema/work-item-enums";
 import type { WorkItem } from "../../schema/work-items";
-import { chunkForBoundParams } from "../../utils/batch";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { type ListWorkItemsPageOptions } from "@tedix/db/queries/work-items/work-item-list-filters";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
@@ -27,7 +26,6 @@ export type WorkListReadinessFilter = "ready" | "not_ready";
 
 /** Accepted Work a readiness count or filter evaluates before it says it is partial. */
 const WORK_LIST_READINESS_LIMIT = 500;
-const PROJECTION_PAGE = 50;
 const LIST_PAGE = 100;
 
 interface WorkListReadinessEntry {
@@ -128,35 +126,28 @@ export async function readWorkListReadiness(
 ) {
 	const ids = [...new Set(params.workItemIds)];
 	const result = new Map<string, WorkListReadinessEntry>();
-	const readPage = (workItemIds: string[]) =>
-		listWorkItemReadinessProjection(db, {
-			orgId: params.orgId,
-			workItemIds,
-			limit: PROJECTION_PAGE,
-			observedAt: params.observedAt,
+	const { data } = await listWorkItemReadinessProjection(db, {
+		orgId: params.orgId,
+		workItemIds: ids,
+		observedAt: params.observedAt,
+	});
+	for (const { workItem, readiness } of data) {
+		const summaryReason = readiness.listReason ?? readiness.state;
+		const reason = readiness.ready
+			? null
+			: (readiness.reasons[0]?.detail ?? "Readiness gave no reason");
+		result.set(workItem.id, {
+			row: {
+				state: readiness.state,
+				ready: readiness.ready,
+				reason,
+				...(params.includeWaitingFor && reason
+					? { waitingFor: waitKind(summaryReason, reason) }
+					: {}),
+			},
+			summaryReason,
 		});
-	const collect = (page: Awaited<ReturnType<typeof readPage>>) => {
-		for (const { workItem, readiness } of page.data) {
-			const summaryReason = readiness.listReason ?? readiness.state;
-			const reason = readiness.ready
-				? null
-				: (readiness.reasons[0]?.detail ?? "Readiness gave no reason");
-			result.set(workItem.id, {
-				row: {
-					state: readiness.state,
-					ready: readiness.ready,
-					reason,
-					...(params.includeWaitingFor && reason
-						? { waitingFor: waitKind(summaryReason, reason) }
-						: {}),
-				},
-				summaryReason,
-			});
-		}
-	};
-	const pages = chunkForBoundParams(ids, PROJECTION_PAGE);
-	// Each projection already overlaps reads within the request's small Pg pool.
-	for (const page of pages) collect(await readPage(page));
+	}
 	return result;
 }
 

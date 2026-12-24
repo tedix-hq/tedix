@@ -28,7 +28,7 @@ import { workItemStoredColumns } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { WORK_ADMISSION_APPROVAL_ACTION } from "./admission-approval-policy";
-import { workRunnerOwnerIds } from "./runner-owners";
+import { workRunnerOwnerIdsByExecutor } from "./runner-owners";
 import {
 	laneDispatchHasNoSettledResult,
 	laneLatestTaskFailure,
@@ -39,7 +39,8 @@ import { unstartedOverdueCheckAttempt } from "./attempt-expiry";
 import { findSpentCreditBudget } from "./budgets";
 import {
 	buildWorkDeferralHistoryStatement,
-	workDeferralWait,
+	evaluateWorkDeferralWait,
+	workDeferralChangedAt,
 } from "./deferral";
 import {
 	dependencyBlocks,
@@ -67,8 +68,8 @@ import type { ReadinessCapacity } from "./readiness-capacities";
 import { deriveReadinessFromCapacity } from "./readiness-derive";
 import { evaluateWorkItemReadiness } from "./readiness-evaluate";
 import {
-	currentReviewExecutor,
-	openWorkCheck,
+	currentReviewExecutors,
+	openWorkChecks,
 	readinessInheritedAuthority,
 } from "./readiness-review";
 import { reassignmentWait } from "./reassignment-wait";
@@ -111,7 +112,7 @@ export async function listWorkItemReadinessProjection(
 		limit?: number;
 		observedAt?: string;
 		chronological?: boolean;
-		/** Read exactly these accepted Work Items (at most 50); the cursor is ignored. */
+		/** Read exactly these accepted Work Items; the cursor and limit are ignored. */
 		workItemIds?: readonly string[];
 	},
 ): Promise<{
@@ -121,7 +122,10 @@ export async function listWorkItemReadinessProjection(
 	observedAt: string;
 }> {
 	const observedAt = params.observedAt ?? new Date().toISOString();
-	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 25)), 50);
+	// Named items are one result, with item statements read in pages of 50.
+	const limit = params.workItemIds
+		? params.workItemIds.length
+		: Math.min(Math.max(1, Math.trunc(params.limit ?? 25)), 50);
 	// Postgres `enabled` is a real boolean; D1 stores it as 1/0.
 	const enabledPredicate = sql`envelope.enabled`;
 	const priorityRank = (priority: SQL) =>
@@ -153,71 +157,6 @@ export async function listWorkItemReadinessProjection(
 					),
 				)
 			: timelineAfter;
-	const rows = await db
-		.select({
-			...selectedStoredColumns(workItems, workItemStoredColumns),
-			waitsForChildren: workWaitsForChildren(db, workItems).as(
-				"waits_for_children",
-			),
-			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
-			reassignmentWait: reassignmentWait(db, observedAt).as(
-				"reassignment_wait",
-			),
-			laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
-			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
-			unverifiedLandingAttemptId: heldLandingAttemptId(
-				db,
-				workItems.orgId,
-				workItems.id,
-			).as("unverified_landing_attempt_id"),
-			settledResultFree: laneDispatchHasNoSettledResult(db).as(
-				"settled_result_free",
-			),
-			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
-				"human_wait",
-			),
-			attemptLimitAvailable: workAttemptLimitAvailable(db).as(
-				"attempt_limit_available",
-			),
-			ownerDelegated: ownerWorkDelegation(db, workItems, observedAt).as(
-				"owner_delegated",
-			),
-		})
-		.from(workItems)
-		.where(
-			and(
-				eq(workItems.orgId, params.orgId),
-				eq(workItems.disposition, "accepted"),
-				params.excludeProjectId
-					? or(
-							isNull(workItems.projectId),
-							ne(workItems.projectId, params.excludeProjectId),
-						)
-					: undefined,
-				params.projectId
-					? eq(workItems.projectId, params.projectId)
-					: undefined,
-				params.workKind ? eq(workItems.workKind, params.workKind) : undefined,
-				params.workItemIds
-					? // bound-params: callers pass at most 50 ids, the projection's page cap.
-						anyIds(workItems.id, [...params.workItemIds])
-					: undefined,
-				after,
-			),
-		)
-		.orderBy(
-			...(params.chronological
-				? []
-				: [priorityRank(sql`${workItems.priority}`)]),
-			desc(workItems.createdAt),
-			desc(workItems.id),
-		)
-		.limit(limit + 1);
-	const hasMore = rows.length > limit;
-	const items = rows.slice(0, limit).map(normalizeWorkItemRow);
-	if (items.length === 0)
-		return { data: [], nextCursor: null, hasMore: false, observedAt };
-
 	async function readTogether<const T extends readonly PromiseLike<unknown>[]>(
 		reads: T,
 	): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
@@ -239,7 +178,120 @@ export async function listWorkItemReadinessProjection(
 		return results as { -readonly [K in keyof T]: Awaited<T[K]> };
 	}
 
+	const readRows = (ids: string[] | undefined, take: number) =>
+		db
+			.select({
+				...selectedStoredColumns(workItems, workItemStoredColumns),
+				waitsForChildren: workWaitsForChildren(db, workItems).as(
+					"waits_for_children",
+				),
+				runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
+				reassignmentWait: reassignmentWait(db, observedAt).as(
+					"reassignment_wait",
+				),
+				laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
+				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
+				unverifiedLandingAttemptId: heldLandingAttemptId(
+					db,
+					workItems.orgId,
+					workItems.id,
+				).as("unverified_landing_attempt_id"),
+				settledResultFree: laneDispatchHasNoSettledResult(db).as(
+					"settled_result_free",
+				),
+				humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
+					"human_wait",
+				),
+				attemptLimitAvailable: workAttemptLimitAvailable(db).as(
+					"attempt_limit_available",
+				),
+				ownerDelegated: ownerWorkDelegation(db, workItems, observedAt).as(
+					"owner_delegated",
+				),
+			})
+			.from(workItems)
+			.where(
+				and(
+					eq(workItems.orgId, params.orgId),
+					eq(workItems.disposition, "accepted"),
+					params.excludeProjectId
+						? or(
+								isNull(workItems.projectId),
+								ne(workItems.projectId, params.excludeProjectId),
+							)
+						: undefined,
+					params.projectId
+						? eq(workItems.projectId, params.projectId)
+						: undefined,
+					params.workKind ? eq(workItems.workKind, params.workKind) : undefined,
+					ids ? anyIds(workItems.id, ids) : undefined,
+					after,
+				),
+			)
+			.orderBy(
+				...(params.chronological
+					? []
+					: [priorityRank(sql`${workItems.priority}`)]),
+				desc(workItems.createdAt),
+				desc(workItems.id),
+			)
+			.limit(take);
+	const rowPages = params.workItemIds
+		? await readTogether(
+				chunkForBoundParams([...new Set(params.workItemIds)], 50).map((ids) =>
+					readRows(ids, ids.length),
+				),
+			)
+		: [await readRows(undefined, limit + 1)];
+	const rows = rowPages.flat();
+	const hasMore = rows.length > limit;
+	const items = rows.slice(0, limit).map(normalizeWorkItemRow);
+	if (items.length === 0)
+		return { data: [], nextCursor: null, hasMore: false, observedAt };
+
 	const itemIds = items.map((item) => item.id);
+	const approvalCap = 5000;
+	const readApprovals = (ids: string[]) =>
+		db
+			.select({
+				workItemId: workApprovalProposals.workItemId,
+				workItemVersion: workItems.version,
+				authorityKey: workApprovalProposals.authorityKey,
+				action: workApprovalProposals.action,
+				deciderType: workApprovalDecisions.deciderType,
+				deciderId: workApprovalDecisions.deciderId,
+			})
+			.from(workApprovalProposals)
+			.innerJoin(
+				workItems,
+				and(
+					eq(workItems.orgId, workApprovalProposals.orgId),
+					eq(workItems.id, workApprovalProposals.workItemId),
+					matchesWorkApprovalVersion(db, workItems),
+					ownerWorkApprovalIsCurrent(db, workItems, observedAt),
+				),
+			)
+			.innerJoin(
+				workApprovalDecisions,
+				and(
+					eq(workApprovalDecisions.proposalId, workApprovalProposals.id),
+					eq(workApprovalDecisions.decision, "approved"),
+					eq(
+						workApprovalDecisions.resolvedProposalVersion,
+						workApprovalProposals.version,
+					),
+				),
+			)
+			.where(
+				and(
+					eq(workApprovalProposals.orgId, params.orgId),
+					anyIds(workApprovalProposals.workItemId, ids),
+					eq(workApprovalProposals.action, WORK_ADMISSION_APPROVAL_ACTION),
+					eq(workApprovalProposals.status, "approved"),
+					sql`${workApprovalProposals.expiresAt}>${observedAt}`,
+				),
+			)
+			.limit(approvalCap + 1);
 	// Explicit run blocks and lane retry waits take precedence over history.
 	const historyIds = items.flatMap((item, index) =>
 		(rows[index]?.runBlockWait ?? rows[index]?.laneRetryWait) == null
@@ -257,7 +309,6 @@ export async function listWorkItemReadinessProjection(
 				.where(
 					and(
 						eq(workAttempts.orgId, params.orgId),
-						// bound-params: itemIds is derived from this projection's max-50 page.
 						anyIds(workAttempts.workItemId, itemIds),
 						inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
 						sql`${workAttempts.expiresAt}>${observedAt}`,
@@ -280,7 +331,6 @@ export async function listWorkItemReadinessProjection(
 				.where(
 					and(
 						eq(workItemRelations.orgId, params.orgId),
-						// bound-params: itemIds is derived from this projection's max-50 page.
 						anyIds(workItemRelations.toWorkItemId, itemIds),
 						eq(workItemRelations.relationType, "blocks"),
 						dependencyBlocks(
@@ -305,7 +355,6 @@ export async function listWorkItemReadinessProjection(
 				.where(
 					and(
 						eq(workResourceRequirements.orgId, params.orgId),
-						// bound-params: itemIds is derived from this projection's max-50 page.
 						anyIds(workResourceRequirements.workItemId, itemIds),
 					),
 				),
@@ -315,7 +364,6 @@ export async function listWorkItemReadinessProjection(
 				.where(
 					and(
 						eq(workItems.orgId, params.orgId),
-						// bound-params: itemIds is derived from this projection's max-50 page.
 						anyIds(workItems.id, itemIds),
 						sql`EXISTS (
 							SELECT 1 FROM ${workBudgetEnvelopes} envelope
@@ -337,47 +385,7 @@ export async function listWorkItemReadinessProjection(
 						)`,
 					),
 				),
-			db
-				.select({
-					workItemId: workApprovalProposals.workItemId,
-					workItemVersion: workItems.version,
-					authorityKey: workApprovalProposals.authorityKey,
-					action: workApprovalProposals.action,
-					deciderType: workApprovalDecisions.deciderType,
-					deciderId: workApprovalDecisions.deciderId,
-				})
-				.from(workApprovalProposals)
-				.innerJoin(
-					workItems,
-					and(
-						eq(workItems.orgId, workApprovalProposals.orgId),
-						eq(workItems.id, workApprovalProposals.workItemId),
-						matchesWorkApprovalVersion(db, workItems),
-						ownerWorkApprovalIsCurrent(db, workItems, observedAt),
-					),
-				)
-				.innerJoin(
-					workApprovalDecisions,
-					and(
-						eq(workApprovalDecisions.proposalId, workApprovalProposals.id),
-						eq(workApprovalDecisions.decision, "approved"),
-						eq(
-							workApprovalDecisions.resolvedProposalVersion,
-							workApprovalProposals.version,
-						),
-					),
-				)
-				.where(
-					and(
-						eq(workApprovalProposals.orgId, params.orgId),
-						// bound-params: readiness pages cap itemIds at 50
-						anyIds(workApprovalProposals.workItemId, itemIds),
-						eq(workApprovalProposals.action, WORK_ADMISSION_APPROVAL_ACTION),
-						eq(workApprovalProposals.status, "approved"),
-						sql`${workApprovalProposals.expiresAt}>${observedAt}`,
-					),
-				)
-				.limit(5001),
+			readApprovals(itemIds),
 			historyIds.length
 				? buildWorkDeferralHistoryStatement(db, params.orgId, historyIds)
 				: Promise.resolve([]),
@@ -394,7 +402,43 @@ export async function listWorkItemReadinessProjection(
 	);
 	const requirements = new Set(resources.map((row) => row.workItemId));
 	const budgets = new Set(envelopes.map((row) => row.workItemId));
-	const boundedApprovalRows = approvals.length > 5000 ? [] : approvals;
+	// On overflow, preserve the original cap independently for each item page.
+	const approvalPages =
+		approvals.length > approvalCap && rowPages.length > 1
+			? await readTogether(
+					rowPages
+						.filter((page) => page.length > 0)
+						.map((page) => readApprovals(page.map((row) => row.id))),
+				)
+			: [approvals];
+	const approvalsByItem = new Map<string, typeof approvals>();
+	for (const page of approvalPages) {
+		if (page.length > approvalCap) continue;
+		for (const approval of page) {
+			const receipts = approvalsByItem.get(approval.workItemId);
+			if (receipts) receipts.push(approval);
+			else approvalsByItem.set(approval.workItemId, [approval]);
+		}
+	}
+	// Only a deferred latest run asks what changed since it.
+	const deferredIds = items.flatMap((item) => {
+		const latest = historyByItem.get(item.id)?.[0];
+		return latest?.outcome === "cancelled" &&
+			latest.metadata.laneResult &&
+			typeof latest.metadata.laneResult === "object" &&
+			!Array.isArray(latest.metadata.laneResult) &&
+			latest.metadata.laneResult.outcome === "deferred"
+			? [item.id]
+			: [];
+	});
+	const runnerExecutorId = (item: (typeof items)[number]) =>
+		item.executorType === "external_agent" &&
+		approvalsByItem.get(item.id)?.some((row) => row.deciderType === "user")
+			? item.executorId
+			: null;
+	const executorIds = [
+		...new Set(items.flatMap((item) => runnerExecutorId(item) ?? [])),
+	];
 	const [approvalPolicy, spentCreditEnvelope] = await readTogether([
 		getOrganizationApprovalPolicy(db, params.orgId),
 		db
@@ -412,6 +456,31 @@ export async function listWorkItemReadinessProjection(
 			.limit(1)
 			.execute(),
 	]);
+	const [changes, reviewExecutors] = await readTogether([
+		deferredIds.length
+			? db
+					.select({
+						workItemId: workItems.id,
+						at: workDeferralChangedAt(db, workItems).as("deferral_change_at"),
+					})
+					.from(workItems)
+					.where(
+						and(
+							eq(workItems.orgId, params.orgId),
+							anyIds(workItems.id, deferredIds),
+						),
+					)
+			: Promise.resolve([]),
+		currentReviewExecutors(db, params.orgId, items, observedAt),
+	]);
+	const changedAt = new Map(changes.map((row) => [row.workItemId, row.at]));
+	const openChecks = await openWorkChecks(db, params.orgId, items, observedAt);
+	const runnerOwners = await workRunnerOwnerIdsByExecutor(
+		db,
+		params.orgId,
+		executorIds,
+		observedAt,
+	);
 	const projectItem = async (
 		item: (typeof items)[number],
 		index: number,
@@ -439,11 +508,11 @@ export async function listWorkItemReadinessProjection(
 			deferralWait:
 				rows[index]?.runBlockWait ??
 				rows[index]?.laneRetryWait ??
-				(await workDeferralWait(
-					db,
+				(await evaluateWorkDeferralWait(
 					item,
 					observedAt,
 					historyByItem.get(item.id) ?? [],
+					async () => changedAt.get(item.id) ?? "",
 				)),
 			item,
 			ownerDelegated: Boolean(rows[index]?.ownerDelegated),
@@ -459,13 +528,13 @@ export async function listWorkItemReadinessProjection(
 			contractRefusal: await taskContractRefusal(db, item, observedAt),
 			derivedAt: observedAt,
 			activeAttemptId: activeAttempts.get(item.id)?.id,
-			reviewExecutorId: await currentReviewExecutor(db, item, observedAt),
-			openCheck: await openWorkCheck(db, item, observedAt),
+			reviewExecutorId: reviewExecutors.get(item.id),
+			openCheck: openChecks.get(item.id),
 			blockingDependencyId: blockers.get(item.id),
 			waitsForChildren: Boolean(rows[index]?.waitsForChildren),
 			hasResourceRequirement: requirements.has(item.id),
 			hasBudgetEnvelope: budgets.has(item.id),
-			approvalReceipts: boundedApprovalRows,
+			approvalReceipts: approvalsByItem.get(item.id) ?? [],
 			// The same used-up credit budget check readiness makes for one item.
 			spentCreditBudget: spentCreditEnvelope.length
 				? await findSpentCreditBudget(db, {
@@ -473,11 +542,7 @@ export async function listWorkItemReadinessProjection(
 						workItemId: item.id,
 					})
 				: null,
-			runnerOwnerIds: boundedApprovalRows.some(
-				(row) => row.workItemId === item.id && row.deciderType === "user",
-			)
-				? await workRunnerOwnerIds(db, item, observedAt)
-				: [],
+			runnerOwnerIds: runnerOwners.get(runnerExecutorId(item) ?? "") ?? [],
 		}),
 	});
 	const data: WorkItemReadinessProjectionRow[] = [];

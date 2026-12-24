@@ -269,7 +269,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 		});
 	});
 
-	it("batches Attempt history while bounding simultaneous readiness reads", async () => {
+	it("batches side reads while bounding simultaneous readiness reads", async () => {
 		const workItemIds = Array.from(
 			{ length: 51 },
 			(_, index) => `readiness-${index}`,
@@ -301,7 +301,8 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 			expect(result.size).toBe(52);
 			expect(result.get(workItemIds[50]!)?.row.ready).toBe(false);
 			expect(peak).toBe(2);
-			expect(historyQueries).toBe(2);
+			// Only the item statement runs per 50; the other reads run once.
+			expect(historyQueries).toBe(1);
 		} finally {
 			spy.mockRestore();
 			const items = workItems;
