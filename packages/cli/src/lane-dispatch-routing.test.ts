@@ -833,37 +833,50 @@ it("leaves one 'Clef chose' comment when a pick moves Work, and keeps the note w
 	}
 });
 it.each([
-	{ ready: false, state: "evaluation_required" },
-	{ ready: true, reassignmentWait: "Reassignment is waiting on a person" },
-])(
-	"checks reassignment readiness before editing Work (%p)",
-	async (readiness) => {
-		const f = fixture();
-		f.item.executorId = "opencode";
-		f.control.clefPick = "codex";
-		f.control.readiness = readiness;
-		await pass(f.create());
-		expect(f.control.events).not.toContain("edit");
-		f.control.readiness = { ready: true };
-		await pass(f.create());
-		expect(f.control.events.filter((event) => event === "edit")).toHaveLength(
-			1,
-		);
-	},
-);
-
-it("skips asking Clef to route Auto Work waiting on an open request", async () => {
+	["any-local", { ready: false, state: "approval_blocked" }],
+	["codex", { ready: false, state: "approval_blocked" }],
+	[
+		"opencode",
+		{ ready: true, reassignmentWait: "Reassignment is waiting on a person" },
+	],
+])("waits before asking Clef for %s Work (%p)", async (assigned, readiness) => {
 	const f = fixture();
+	f.item.executorId = assigned;
 	f.control.clefPick = "codex";
-	f.control.readiness = {
-		ready: true,
-		reassignmentWait: "Reassignment is waiting on a person",
-	};
-	await pass(f.create());
+	f.control.readiness = readiness;
+	const runner = f.create();
+	await pass(runner);
+	await pass(runner);
 	expect(f.control.toolChoices).toHaveLength(0);
+	expect(f.control.events).not.toContain("edit");
+	expect(f.control.events).not.toContain("start");
 	f.control.readiness = { ready: true };
-	await pass(f.create());
+	await pass(runner);
+	expect(f.control.toolChoices.filter((choice) => !choice.shadow)).toHaveLength(
+		1,
+	);
 	expect(f.item.executorId).toBe("codex");
+	expect(f.control.events).toContain("start");
+});
+
+it("does not apply a Clef pick if a handoff opens during routing", async () => {
+	const f = fixture();
+	f.item.executorId = "opencode";
+	f.control.clefPick = "codex";
+	f.control.onChooseTool = () => {
+		f.control.readiness = {
+			ready: true,
+			reassignmentWait: "Reassignment is waiting on a person",
+		};
+	};
+	const runner = f.create();
+	await pass(runner);
+	await pass(runner);
+	expect(f.control.toolChoices.filter((choice) => !choice.shadow)).toHaveLength(
+		1,
+	);
+	expect(f.control.events).not.toContain("edit");
+	expect(f.control.events).not.toContain("start");
 });
 
 it("keeps a refused assignment across restarts and retries the move only on a new revision", async () => {

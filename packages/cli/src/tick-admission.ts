@@ -271,7 +271,17 @@ export async function admitListedWork(
 						await host.failOver(item, new Error(availability.reason));
 						continue;
 					}
-					if ((await host.placement.chooseTool(item, previous)) !== false) {
+					if (
+						(await host.placement.chooseTool(
+							item,
+							previous,
+							undefined,
+							undefined,
+							{
+								reads,
+							},
+						)) !== false
+					) {
 						observeSkip(item, "Waiting for an eligible routing decision");
 						continue;
 					}

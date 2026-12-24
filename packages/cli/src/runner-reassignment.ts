@@ -30,15 +30,15 @@ export async function selectAuto(
 	reads?: PollWorkReads,
 ): Promise<DispatchItem | null | undefined> {
 	if (assignedExecutor(item) !== "any-local") return undefined;
-	const readiness = await (
+	const pollReads =
 		reads ??
 		pollWorkReads(
 			new Map([[item.id, item]]),
 			runner.call,
 			(readItem, nextReadiness) =>
 				runner.admission.rememberAttemptLimit(readItem, nextReadiness),
-		)
-	).readiness(item);
+		);
+	const readiness = await pollReads.readiness(item);
 	const purpose = readiness.gates?.find(
 		(gate) => gate.gate === "purpose" && gate.evaluation === "failed",
 	);
@@ -59,12 +59,7 @@ export async function selectAuto(
 		);
 		return null;
 	}
-	if (
-		readiness.reassignmentWait ||
-		readiness.state === "evaluation_required" ||
-		readiness.state === "already_running"
-	)
-		return null;
+	if (readiness.reassignmentWait || readiness.ready !== true) return null;
 	if (!runner.isCoordinated || runner.options.executor === "any-local")
 		return undefined;
 	const scope = runner.options.scope;
@@ -121,7 +116,13 @@ export async function selectAuto(
 		// Elect one runner to ask; it can offer every eligible runner.
 		// The Work revision fences competing assignments across machines.
 		if ([...roomy].sort()[0] !== runner.options.executor) return null;
-		const chosen = await runner.placement.chooseTool(item, previous, roomy);
+		const chosen = await runner.placement.chooseTool(
+			item,
+			previous,
+			roomy,
+			undefined,
+			{ reads: pollReads },
+		);
 		return chosen || null;
 	} catch (error) {
 		const message = String(error).slice(0, 1800);

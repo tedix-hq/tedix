@@ -25,7 +25,7 @@ import { routeOffer } from "./lane-route-pool";
 import { type Receipt } from "./lane-receipts";
 import { assignedExecutor, dispatchPlan } from "./lane-dispatch-assignment";
 import { failedRoutingAttempt } from "./lane-dispatch-attempts";
-import type { DispatchItem } from "./lane-dispatch-projection";
+import type { DispatchItem, PollWorkReads } from "./lane-dispatch-projection";
 import {
 	likelyPercent,
 	toolChoiceKey,
@@ -153,6 +153,23 @@ export class RunnerToolChoice {
 		return route ? { route, pick } : {};
 	}
 
+	private async readinessBlock(item: DispatchItem, reads?: PollWorkReads) {
+		const readiness = reads
+			? await reads.readiness(item)
+			: (await readReadinessProjection(this.host.call, [item.id])).find(
+					({ workItem }) =>
+						workItem.id === item.id && workItem.version === item.version,
+				)?.readiness;
+		if (!readiness)
+			return "Work changed or was missing during the readiness check";
+		if (readiness.reassignmentWait || readiness.ready !== true)
+			return (
+				readiness.reassignmentWait ??
+				readiness.reasons?.[0]?.detail ??
+				"Work is not ready for reassignment"
+			);
+	}
+
 	async moveIdle(
 		item: DispatchItem,
 		executor: LocalExecutor,
@@ -172,20 +189,8 @@ export class RunnerToolChoice {
 			};
 		this.pendingMoves.add(key);
 		try {
-			const rows = await readReadinessProjection(this.host.call, [item.id]);
-			const row = rows.find(({ workItem }) => workItem.id === item.id);
-			if (!row || row.workItem.version !== item.version)
-				return {
-					reason: "Work changed or was missing during the readiness check",
-				};
-			const { readiness } = row;
-			if (readiness.reassignmentWait || readiness.ready !== true)
-				return {
-					reason:
-						readiness.reassignmentWait ??
-						readiness.reasons?.[0]?.detail ??
-						"Work is not ready for reassignment",
-				};
+			const reason = await this.readinessBlock(item);
+			if (reason) return { reason };
 
 			const from = item.executorId ?? String(assignedExecutor(item));
 			try {
@@ -244,7 +249,13 @@ export class RunnerToolChoice {
 		previous?: Receipt,
 		eligible: readonly LocalExecutor[] = policyExecutors(this.host.policy),
 		failedAttemptId = failedRoutingAttempt(previous),
-		refusedMove?: { menu: string; reason: string },
+		{
+			reads,
+			refusedMove,
+		}: {
+			reads?: PollWorkReads;
+			refusedMove?: { menu: string; reason: string };
+		} = {},
 	): Promise<DispatchItem | false | null> {
 		if (
 			item.dispatchState === "held" ||
@@ -338,6 +349,9 @@ export class RunnerToolChoice {
 			);
 			return null;
 		}
+		// A routing decision is recorded by the server even if admission would
+		// refuse it. Use this pass's readiness before asking for a new pick.
+		if (await this.readinessBlock(item, reads)) return null;
 		const ask = async ({ tools = live.tools, shadow = false } = {}) => {
 			try {
 				return await this.host.call<ChooseWorkToolResult>([
@@ -501,8 +515,7 @@ export class RunnerToolChoice {
 				const assigned = eligible.find((candidate) => candidate === from);
 				if (move.refused && assigned)
 					return this.chooseTool(item, previous, [assigned], failedAttemptId, {
-						menu,
-						reason: move.reason,
+						refusedMove: { menu, reason: move.reason },
 					});
 				if (!move.refused)
 					this.host.log("tool-choice-deferred", item.id, move.reason);
