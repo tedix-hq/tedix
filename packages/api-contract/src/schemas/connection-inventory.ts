@@ -31,6 +31,14 @@ export const ConnectionInventoryInputSchema = z
 				"Personal shows usage in this organization. My accounts lists your personal accounts with usage and grants in the organizations selected for this connection.",
 			),
 		q: z.string().max(200).default(""),
+		providerTemplateId: z
+			.string()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"Limit accounts to this provider template, including its outbound app aliases.",
+			),
 		providerId: z
 			.string()
 			.min(1)

@@ -66,6 +66,9 @@ export async function readConnectionsOverview(
 		.filter(
 			(provider) =>
 				(!input.providerId || provider.appId === input.providerId) &&
+				(!input.providerTemplateId ||
+					templateByAppId.get(provider.appId)?.id ===
+						input.providerTemplateId) &&
 				(!providerIds || providerIds.has(provider.appId)) &&
 				provider.supportedScopes.includes(scope),
 		);

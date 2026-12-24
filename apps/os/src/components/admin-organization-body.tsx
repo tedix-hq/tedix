@@ -84,6 +84,7 @@ const ORGANIZATION_SECTION_ITEMS = [
 const ORGANIZATION_OWNER_SECTION_ITEMS = [
 	...ORGANIZATION_SECTION_ITEMS,
 	["Delegated approvals", "organization-delegated-approvals"],
+	["One-draft Gmail test", "organization-gmail-draft"],
 	["Work proposals", "organization-work-proposals"],
 	["Project sections", "organization-portfolio"],
 	["Danger", "organization-danger"],
@@ -290,6 +291,18 @@ export function AdminOrganizationBody({
 					<WorkspaceAppRenderer
 						manifest={{
 							entry: "tedix:app/delegated-approval-settings",
+							capabilities: [],
+							config: { organizationId },
+						}}
+					/>
+				</div>
+			)}
+
+			{isOwner && (
+				<div id="organization-gmail-draft" className="scroll-mt-24">
+					<WorkspaceAppRenderer
+						manifest={{
+							entry: "tedix:app/work-gmail-draft",
 							capabilities: [],
 							config: { organizationId },
 						}}

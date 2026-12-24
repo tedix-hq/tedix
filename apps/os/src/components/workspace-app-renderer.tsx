@@ -120,6 +120,8 @@ const DelegatedApprovalSettingsApp = lazy(() =>
 	})),
 );
 
+const WorkGmailDraftApp = lazy(() => import("./work-gmail-draft-app"));
+
 const WorkspaceTemplateSettingsApp = lazy(() =>
 	import("./workspace-template-settings-app").then((m) => ({
 		default: m.WorkspaceTemplateSettingsApp,
@@ -428,6 +430,16 @@ function InstalledApp({
 	)
 		return <AskMemoryApp key={manifest.config.organizationId} />;
 	if (entry === AGENT_BROWSER_CHAT_ENTRY) return <AgentBrowserChatApp />;
+	if (
+		entry === "tedix:app/work-gmail-draft" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<WorkGmailDraftApp
+				key={manifest.config.organizationId}
+				organizationId={manifest.config.organizationId}
+			/>
+		);
 	if (
 		entry === "tedix:app/delegated-approval-settings" &&
 		typeof manifest.config?.organizationId === "string"
