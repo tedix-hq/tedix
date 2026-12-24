@@ -238,10 +238,7 @@ export async function readUpstreamTaskRoute(
 		input.env,
 		taskId,
 		input.organizationId,
-		{
-			preferReplica: true,
-			subjectUserId: actingUserId(input.callerIdentity),
-		},
+		actingUserId(input.callerIdentity),
 	);
 	const upstream = isRecord(snapshot?.upstream) ? snapshot.upstream : null;
 	const url = stringField(upstream?.url);

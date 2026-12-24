@@ -6,14 +6,11 @@
  * runs project `tedi_runtime_events`; this store is only for generic tools.
  */
 
-import { createDbSession, type DbClient } from "@tedix/db/client";
-import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
-import {
-	mcpTasks as taskTable,
-	type McpTask,
-	type NewMcpTask,
-} from "@tedix/db/schema/mcp-tasks";
+import type { DbClient } from "@tedix/db/client";
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { coreDb } from "@tedix/db/core-store/scope";
+import type { McpTask, NewMcpTask } from "@tedix/db/schema/mcp-tasks";
+import { mcpTasks } from "@tedix/db/schema-pg/core";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	McpTaskError,
@@ -30,7 +27,7 @@ import {
 
 /**
  * Minimal execution snapshot the GenericTasksWorkflow needs to dispatch the
- * tool out-of-band without re-resolving D1/ServerContext. Captured at task
+ * tool out-of-band without re-resolving ServerContext. Captured at task
  * creation from `tool.config`. Only `rpc`/`rest`-transport tools are executable
  * from the workflow today; other transports are recorded but reported as a
  * documented seam.
@@ -94,44 +91,39 @@ export interface CreateGenericTaskInput {
 	workflowId?: string | null;
 }
 
-/**
- * Resolve the handle inside the caller's organization. D1 can contain
- * multiple rows in that scope, so read up to two and reject ambiguity.
- * Mutations then bind the resolved row's internal id.
- */
-async function selectOrgTaskRows(
+/** Resolve the handle inside the caller's organization; handles are unique. */
+async function selectOrgTask(
 	db: DbClient,
 	taskId: string,
 	orgId: string,
-): Promise<McpTask[]> {
-	const mcpTasks = coreTable(db, taskTable);
-	return db
+): Promise<McpTask | undefined> {
+	const [row] = await db
 		.select()
 		.from(mcpTasks)
 		.where(and(eq(mcpTasks.taskId, taskId), eq(mcpTasks.orgId, orgId)))
-		.limit(2);
+		.limit(1);
+	return row;
 }
 
 /** Keep the resolved handle and owner on every later statement, including workflow retries. */
 export function genericTaskMatch(
-	table: typeof taskTable,
 	row: Pick<McpTask, "id" | "taskId" | "orgId" | "appId">,
 ) {
 	return and(
-		eq(table.id, row.id),
-		eq(table.orgId, row.orgId),
-		eq(table.taskId, row.taskId),
-		eq(table.appId, row.appId),
+		eq(mcpTasks.id, row.id),
+		eq(mcpTasks.orgId, row.orgId),
+		eq(mcpTasks.taskId, row.taskId),
+		eq(mcpTasks.appId, row.appId),
 	);
 }
 
-function openTaskMatch(table: typeof taskTable, row: McpTask) {
+function openTaskMatch(row: McpTask) {
 	return and(
-		genericTaskMatch(table, row),
+		genericTaskMatch(row),
 		row.subjectUserId === null
-			? isNull(table.subjectUserId)
-			: eq(table.subjectUserId, row.subjectUserId),
-		inArray(table.status, ["working", "input_required"]),
+			? isNull(mcpTasks.subjectUserId)
+			: eq(mcpTasks.subjectUserId, row.subjectUserId),
+		inArray(mcpTasks.status, ["working", "input_required"]),
 	);
 }
 
@@ -150,8 +142,7 @@ function buildInputRequests(
 /**
  * Deterministic internal row id for one (organization, public handle) pair.
  *
- * D1 uses the primary key to arbitrate concurrent creates of the same handle
- * within an organization.
+ * Concurrent creates of the same handle within an organization agree on it.
  */
 async function genericTaskRowId(
 	orgId: string,
@@ -164,23 +155,17 @@ async function genericTaskRowId(
 /**
  * Insert a `working` generic task row and return its internal row id.
  *
- * Return the existing row on a same-organization retry. The insert can lose
- * to either the deterministic primary key or Postgres's global task handle
- * constraint. Re-read inside the organization to keep cross-org collisions
- * from returning another tenant's row.
+ * Return the existing row on a same-organization retry. The insert can lose to
+ * the deterministic primary key or the global task handle constraint. Re-read
+ * inside the organization so a cross-org collision never returns another
+ * tenant's row.
  */
 export async function createGenericTask(
 	input: CreateGenericTaskInput,
 ): Promise<string> {
 	const db = coreDb(input.env);
-	const mcpTasks = coreTable(db, taskTable);
-	const existing = await selectOrgTaskRows(db, input.taskId, input.orgId);
-	if (existing.length === 1) return existing[0]!.id;
-	if (existing.length > 1) {
-		throw new Error(
-			`Refusing to create another row for ambiguous task handle ${input.taskId}`,
-		);
-	}
+	const existing = await selectOrgTask(db, input.taskId, input.orgId);
+	if (existing) return existing.id;
 	const now = new Date();
 	const ttlMs = input.ttlMs ?? GENERIC_TASK_TTL_MS;
 	const row: NewMcpTask = {
@@ -207,13 +192,8 @@ export async function createGenericTask(
 		expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
 	};
 	await db.insert(mcpTasks).values(row).onConflictDoNothing();
-	const resolved = await selectOrgTaskRows(db, input.taskId, input.orgId);
-	if (resolved.length === 1) return resolved[0]!.id;
-	if (resolved.length > 1) {
-		throw new Error(
-			`Refusing to create another row for ambiguous task handle ${input.taskId}`,
-		);
-	}
+	const resolved = await selectOrgTask(db, input.taskId, input.orgId);
+	if (resolved) return resolved.id;
 	throw new Error(
 		`Generic task insert for ${input.taskId} left no readable row`,
 	);
@@ -233,13 +213,12 @@ export async function setGenericTaskWorkflowId(
 	workflowId: string,
 ): Promise<void> {
 	const db = coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
-	const rows = await selectOrgTaskRows(db, taskId, orgId);
-	if (rows.length !== 1) return;
+	const row = await selectOrgTask(db, taskId, orgId);
+	if (!row) return;
 	await db
 		.update(mcpTasks)
 		.set({ workflowId, updatedAt: new Date().toISOString() })
-		.where(genericTaskMatch(mcpTasks, rows[0]!));
+		.where(genericTaskMatch(row));
 }
 
 /**
@@ -255,9 +234,8 @@ export async function failUnlaunchedGenericTask(
 	message: string,
 ): Promise<void> {
 	const db = coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
-	const rows = await selectOrgTaskRows(db, taskId, orgId);
-	if (rows.length !== 1) return;
+	const row = await selectOrgTask(db, taskId, orgId);
+	if (!row) return;
 	await db
 		.update(mcpTasks)
 		.set({
@@ -267,7 +245,7 @@ export async function failUnlaunchedGenericTask(
 		})
 		.where(
 			and(
-				genericTaskMatch(mcpTasks, rows[0]!),
+				genericTaskMatch(row),
 				eq(mcpTasks.status, "working"),
 				isNull(mcpTasks.workflowId),
 			),
@@ -286,29 +264,16 @@ export async function readGenericTaskInputSnapshot(
 	env: CoreStoreEnv,
 	taskId: string,
 	orgId: string,
-	options: { preferReplica?: boolean; subjectUserId?: string } = {
-		preferReplica: true,
-	},
+	subjectUserId?: string,
 ): Promise<Record<string, unknown> | null> {
-	// The routing row is written once at task creation, so a replica's copy is
-	// current. A replica that has not seen it yet falls back to the primary.
-	const useReplica = Boolean(options.preferReplica && isD1CoreStore(env));
-	const db = useReplica
-		? createDbSession(env.DB!, null, "first-unconstrained").db
-		: coreDb(env);
-	const rows = await selectOrgTaskRows(db, taskId, orgId);
-	const row = rows.length === 1 ? rows[0] : undefined;
-	// A user-owned row another subject names is indistinguishable from
-	// not-found — the replica fallback is only for a missing row.
+	const db = coreDb(env);
+	const row = await selectOrgTask(db, taskId, orgId);
+	// A user-owned row another subject names is indistinguishable from not-found.
 	if (
 		!row ||
-		(row.subjectUserId !== null && row.subjectUserId !== options.subjectUserId)
+		(row.subjectUserId !== null && row.subjectUserId !== subjectUserId)
 	)
-		return !row && useReplica
-			? readGenericTaskInputSnapshot(env, taskId, orgId, {
-					subjectUserId: options.subjectUserId,
-				})
-			: null;
+		return null;
 	const snapshot = row.inputRequests as Record<string, unknown> | null;
 	const input = snapshot?.input;
 	return typeof input === "object" && input !== null && !Array.isArray(input)
@@ -325,27 +290,14 @@ export async function getGenericTaskState(
 	taskId: string,
 	orgId: string,
 	subjectUserId?: string,
-	options: { preferReplica?: boolean } = {},
 ): Promise<McpTaskState> {
-	// Polling may read a replica, so it keeps working while the primary
-	// stalls. A replica that has not seen the row yet falls back to the
-	// primary before answering not-found; the expiry write below always goes
-	// to the primary through the session.
-	const useReplica = Boolean(options.preferReplica && isD1CoreStore(env));
-	const db = useReplica
-		? createDbSession(env.DB!, null, "first-unconstrained").db
-		: coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
-	const rows = await selectOrgTaskRows(db, taskId, orgId);
-	const row = rows.length === 1 ? rows[0] : undefined;
+	const db = coreDb(env);
+	const row = await selectOrgTask(db, taskId, orgId);
 	if (
 		!row ||
 		(row.subjectUserId !== null && row.subjectUserId !== subjectUserId)
-	) {
-		if (useReplica)
-			return getGenericTaskState(env, taskId, orgId, subjectUserId);
+	)
 		throw McpTaskError.notFound(taskId);
-	}
 
 	let status = row.status as McpTaskStatus;
 	let statusMessage: string | undefined;
@@ -363,7 +315,7 @@ export async function getGenericTaskState(
 				},
 				updatedAt: new Date().toISOString(),
 			})
-			.where(openTaskMatch(mcpTasks, row))
+			.where(openTaskMatch(row))
 			.returning({ id: mcpTasks.id });
 		if (!expired) return getGenericTaskState(env, taskId, orgId, subjectUserId);
 		status = "failed";
@@ -421,9 +373,7 @@ export async function settleGenericTask(
 		| { status: "cancelled" },
 ): Promise<{ appId: string } | null> {
 	const db = coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
-	const rows = await selectOrgTaskRows(db, taskId, orgId);
-	const row = rows.length === 1 ? rows[0] : undefined;
+	const row = await selectOrgTask(db, taskId, orgId);
 	if (!row || (row.status !== "working" && row.status !== "input_required"))
 		return null;
 	const [settled] = await db
@@ -436,7 +386,7 @@ export async function settleGenericTask(
 			...(outcome.status === "failed" ? { error: outcome.error } : {}),
 			updatedAt: new Date().toISOString(),
 		})
-		.where(openTaskMatch(mcpTasks, row))
+		.where(openTaskMatch(row))
 		.returning({ appId: mcpTasks.appId });
 	return settled ?? null;
 }
@@ -453,9 +403,7 @@ export async function cancelGenericTask(
 	subjectUserId?: string,
 ): Promise<McpTaskState> {
 	const db = coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
-	const rows = await selectOrgTaskRows(db, taskId, orgId);
-	const row = rows.length === 1 ? rows[0] : undefined;
+	const row = await selectOrgTask(db, taskId, orgId);
 	if (
 		!row ||
 		(row.subjectUserId !== null && row.subjectUserId !== subjectUserId)
@@ -475,7 +423,7 @@ export async function cancelGenericTask(
 	await db
 		.update(mcpTasks)
 		.set({ status: "cancelled", cancelRequestedAt: now, updatedAt: now })
-		.where(openTaskMatch(mcpTasks, row));
+		.where(openTaskMatch(row));
 
 	return getGenericTaskState(env, taskId, orgId, subjectUserId);
 }
@@ -493,9 +441,7 @@ export async function updateGenericTaskInput(
 	subjectUserId?: string,
 ): Promise<void> {
 	const db = coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
-	const rows = await selectOrgTaskRows(db, taskId, orgId);
-	const row = rows.length === 1 ? rows[0] : undefined;
+	const row = await selectOrgTask(db, taskId, orgId);
 	if (
 		!row ||
 		(row.subjectUserId !== null && row.subjectUserId !== subjectUserId)
@@ -523,7 +469,7 @@ export async function updateGenericTaskInput(
 			...(status === "input_required" ? { status: "working" as const } : {}),
 			updatedAt: new Date().toISOString(),
 		})
-		.where(openTaskMatch(mcpTasks, row))
+		.where(openTaskMatch(row))
 		.returning({ id: mcpTasks.id });
 	if (!updated) throw McpTaskError.notFound(taskId);
 }

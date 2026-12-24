@@ -349,7 +349,6 @@ export function buildAggregateTaskHandlers(
 					taskId,
 					organizationId,
 					input.callerIdentity?.userId,
-					{ preferReplica: true },
 				);
 			}
 			if (isUpstreamTaskId(taskId)) {

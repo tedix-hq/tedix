@@ -1,8 +1,5 @@
-import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { mcpTasks } from "@tedix/db/schema/mcp-tasks";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { mcpTasks } from "@tedix/db/schema-pg/core";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import { startGenericTask } from "./generic-task-handoff";
@@ -13,20 +10,8 @@ vi.mock("@tedix/db/core-store/client", async (importOriginal) => ({
 	createCoreStore: () => createMigratedPostgres(),
 }));
 
-it("persists only caller identity during Postgres task handoff", async () => {
-	await checkHandoff({ CORE_STORE: "postgres" });
-}, 30000);
-
-it("persists only caller identity during D1 task handoff", async () => {
-	const sqlite = createMigratedSqlite();
-	try {
-		await checkHandoff({ DB: createD1Facade(sqlite, { maxBoundParams: 100 }) });
-	} finally {
-		sqlite.close();
-	}
-});
-
-async function checkHandoff(env: CoreStoreEnv) {
+it("persists only caller identity during task handoff", async () => {
+	const env = { CORE_STORE: "postgres" };
 	await withCoreStore(env, async () => {
 		const identity = {
 			authType: "tedi",
@@ -56,7 +41,7 @@ async function checkHandoff(env: CoreStoreEnv) {
 		);
 
 		const db = coreDb(env);
-		const [row] = await db.select().from(coreTable(db, mcpTasks));
+		const [row] = await db.select().from(mcpTasks);
 		const taskId = result?.structuredContent?.taskId;
 		expect(row).toMatchObject({ taskId, workflowId: taskId });
 		expect(row?.inputRequests?.caller).toEqual(identity);
@@ -64,4 +49,4 @@ async function checkHandoff(env: CoreStoreEnv) {
 			/token|bearer|authorization|test-only|scopes|tasks:write|credentialMode/i,
 		);
 	});
-}
+}, 30000);

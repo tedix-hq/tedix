@@ -11,7 +11,7 @@
 			"storagePlane": "edge-enforcement-d1",
 			"disposition": "approved",
 			"owner": "apps/mcp:mcp-tasks-edge-ledger",
-			"binding": "createDbClient(input.db)",
+			"binding": "coreDb(env)",
 			"reason": "The stateless MCP edge must persist and serve the documented mcp_tasks protocol ledger within the request that enforces task lifecycle semantics, including org-scoped routing snapshots for os-gadget task handles."
 		},
 		"apps/mcp/src/workflows/generic-task-workflow-store.ts": {

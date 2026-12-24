@@ -1,7 +1,7 @@
 import { AsyncResource } from "node:async_hooks";
-import { createCoreStore, coreTable } from "@tedix/db/core-store/client";
+import { createCoreStore } from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { mcpTasks } from "@tedix/db/schema/mcp-tasks";
+import { mcpTasks } from "@tedix/db/schema-pg/core";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { eq } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
@@ -68,7 +68,7 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 		] as const) {
 			await withCoreStore(env, async () => {
 				const db = coreDb(env);
-				await db.insert(coreTable(db, mcpTasks)).values({
+				await db.insert(mcpTasks).values({
 					id: rowId,
 					taskId: handle,
 					orgId,
@@ -110,24 +110,23 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 		);
 		await withCoreStore(env, async () => {
 			const db = coreDb(env);
-			const table = coreTable(db, mcpTasks);
 			const [cancelled] = await db
 				.select()
-				.from(table)
-				.where(eq(table.id, cancelledRowId));
+				.from(mcpTasks)
+				.where(eq(mcpTasks.id, cancelledRowId));
 			expect(cancelled?.status).toBe("cancelled");
 			const [bound] = await db
 				.select()
-				.from(table)
-				.where(eq(table.id, boundRowId));
+				.from(mcpTasks)
+				.where(eq(mcpTasks.id, boundRowId));
 			expect(bound).toMatchObject({
 				status: "completed",
 				result: { structuredContent: { ok: true } },
 			});
 			const foreign = await db
 				.select()
-				.from(table)
-				.where(eq(table.orgId, "org-b"));
+				.from(mcpTasks)
+				.where(eq(mcpTasks.orgId, "org-b"));
 			expect(foreign).toHaveLength(1);
 			expect(foreign[0]?.status).toBe("working");
 		});

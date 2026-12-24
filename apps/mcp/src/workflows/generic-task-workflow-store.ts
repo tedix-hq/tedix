@@ -1,11 +1,10 @@
-import { coreTable } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { mcpTasks as taskTable } from "@tedix/db/schema/mcp-tasks";
+import { mcpTasks } from "@tedix/db/schema-pg/core";
 import { toJsonRecord, toJsonValue } from "@tedix/db/utils/json";
 import { and, eq } from "drizzle-orm";
 import { genericTaskMatch } from "../mcp/generic-task-store";
 
-export type TaskKey = Parameters<typeof genericTaskMatch>[1];
+export type TaskKey = Parameters<typeof genericTaskMatch>[0];
 
 export interface JsonRpcErrorObject {
 	code: number;
@@ -33,7 +32,6 @@ export async function loadWorkflowTask(
 	orgId: string,
 ) {
 	const db = coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
 	const [row] = await db
 		.select({
 			id: mcpTasks.id,
@@ -57,7 +55,6 @@ export async function loadWorkflowTask(
 
 export async function loadTaskForDispatch(env: CloudflareEnv, task: TaskKey) {
 	const db = coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
 	const [row] = await db
 		.select({
 			status: mcpTasks.status,
@@ -67,7 +64,7 @@ export async function loadTaskForDispatch(env: CloudflareEnv, task: TaskKey) {
 			inputRequests: mcpTasks.inputRequests,
 		})
 		.from(mcpTasks)
-		.where(genericTaskMatch(mcpTasks, task))
+		.where(genericTaskMatch(task))
 		.limit(1);
 	return row;
 }
@@ -78,7 +75,6 @@ export async function writeTerminalTask(
 	outcome: DispatchOutcome,
 ): Promise<void> {
 	const db = coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
 	const now = new Date().toISOString();
 	if (outcome.kind === "noop") return;
 	if (outcome.kind === "cancelled") {
@@ -86,7 +82,7 @@ export async function writeTerminalTask(
 		await db
 			.update(mcpTasks)
 			.set({ status: "cancelled", updatedAt: now })
-			.where(genericTaskMatch(mcpTasks, task));
+			.where(genericTaskMatch(task));
 		return;
 	}
 	// A cancel that arrived during dispatch wins. Re-read in the terminal
@@ -94,13 +90,13 @@ export async function writeTerminalTask(
 	const [fresh] = await db
 		.select({ cancelRequestedAt: mcpTasks.cancelRequestedAt })
 		.from(mcpTasks)
-		.where(genericTaskMatch(mcpTasks, task))
+		.where(genericTaskMatch(task))
 		.limit(1);
 	if (fresh?.cancelRequestedAt) {
 		await db
 			.update(mcpTasks)
 			.set({ status: "cancelled", updatedAt: now })
-			.where(genericTaskMatch(mcpTasks, task));
+			.where(genericTaskMatch(task));
 		return;
 	}
 	if (outcome.kind === "completed") {
@@ -111,7 +107,7 @@ export async function writeTerminalTask(
 				result: toJsonRecord(outcome.result),
 				updatedAt: now,
 			})
-			.where(genericTaskMatch(mcpTasks, task));
+			.where(genericTaskMatch(task));
 		return;
 	}
 	await db
@@ -127,5 +123,5 @@ export async function writeTerminalTask(
 			},
 			updatedAt: now,
 		})
-		.where(genericTaskMatch(mcpTasks, task));
+		.where(genericTaskMatch(task));
 }

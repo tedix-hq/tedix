@@ -500,23 +500,31 @@ export function analyzeSqliteIndexHints(files: SourceFile[]): string[] {
 	return failures;
 }
 
-// ── Work lifecycle queries are native Postgres ──────────────────────────────
+// ── Query folders p to z are native Postgres ────────────────────────────────
 
-const WORK_QUERY_RE =
-	/^packages\/db\/src\/queries\/(?:work-items\/|work-attention|work-agent-sessions)/;
+const NATIVE_QUERY_RE = /^packages\/db\/src\/queries\/[p-z]/;
+const DUAL_STORE_EXCEPTIONS = new Set([
+	// Desktop's local mode still opens a D1 core for sign-in and model choice.
+	"packages/db/src/queries/principal-identities.ts",
+	"packages/db/src/queries/runner-policy.ts",
+	// Tenant memory is a tenant SQLite store; these use its index hints only.
+	"packages/db/src/queries/tenant-memory/facts.ts",
+	"packages/db/src/queries/tenant-memory/hybrid-recall.ts",
+]);
 const DUAL_STORE_IMPORT_RE =
 	/from\s+["'](?:\.\.\/)+core-store\/(?:client|dialect)["']/;
 
-export function analyzeNativeWorkQueries(files: SourceFile[]): string[] {
+export function analyzeNativeQueries(files: SourceFile[]): string[] {
 	return files
 		.filter(
 			(file) =>
-				WORK_QUERY_RE.test(file.path) &&
+				NATIVE_QUERY_RE.test(file.path) &&
+				!DUAL_STORE_EXCEPTIONS.has(file.path) &&
 				DUAL_STORE_IMPORT_RE.test(stripComments(file.text)),
 		)
 		.map(
 			(file) =>
-				`${file.path} imports a dual-store helper; Work lifecycle queries use @tedix/db/schema-pg/core and core-store/pg-sql.`,
+				`${file.path} imports a dual-store helper; these queries use @tedix/db/schema-pg/core and core-store/pg-sql.`,
 		);
 }
 
@@ -573,7 +581,7 @@ if (import.meta.main) {
 	const architectureFailures = [
 		...analyzeDbArchitecture(dbFiles),
 		...analyzeSqliteIndexHints(sourceFiles),
-		...analyzeNativeWorkQueries(sourceFiles),
+		...analyzeNativeQueries(sourceFiles),
 	];
 	if (accessFailures.length > 0) {
 		console.error("database access policy check failed:");

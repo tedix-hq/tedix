@@ -59,10 +59,7 @@ vi.mock("@tedix/db/core-store/scope", () => ({
 	coreDb: () => fakeDb(),
 	withCoreStore: (_env: unknown, fn: () => unknown) => fn(),
 }));
-vi.mock("@tedix/db/core-store/client", () => ({
-	coreTable: (_db: unknown, table: unknown) => table,
-}));
-vi.mock("@tedix/db/schema/mcp-tasks", () => ({
+vi.mock("@tedix/db/schema-pg/core", () => ({
 	mcpTasks: {
 		id: "id",
 		taskId: "task_id",
