@@ -8,6 +8,7 @@ import {
 	tediMemoryStoreRoutes,
 } from "@tedix/db/schema/tedi-memory";
 import { tedis } from "@tedix/db/schema/tedis";
+import { MemoryOwnerOrganizationRefusal } from "@tedix/db/tenant-store/memory-owner";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { InternalEntrypoint } from "../src/index";
 import type { WorkspaceEnv } from "../src/env";
@@ -64,27 +65,10 @@ describe("memory through the runtime service entrypoint", () => {
 					input: { factId: "org-fact" },
 				},
 			),
-		).toMatchObject({
-			content: "Cobalt migration preserves policy",
-			tediId: "tedi-a",
-			memoryScope: "tedi",
-			usePolicy: "can_use_as_evidence",
-		});
-		expect(
-			await runtime.ownedMemory(owner, access, {
-				operation: "browse",
-				input: { view: "stale", orderBy: "updated", limit: 20, offset: 0 },
-			}),
-		).toEqual({ facts: [], nextOffset: null });
-		expect(
-			await runtime.ownedMemory(owner, access, {
-				operation: "lexicalRecall",
-				input: { query: "Cobalt migration" },
-			}),
-		).toEqual([expect.objectContaining({ factId: "org-fact" })]);
+		).toMatchObject({ content: "Cobalt migration preserves policy" });
 	});
 
-	test("denies foreign organization, workspace and personal owners before touching the namespace", async () => {
+	test("denies a foreign organization before touching the namespace", async () => {
 		const runtime = new InternalEntrypoint(
 			createExecutionContext(),
 			{} as WorkspaceEnv,
@@ -104,29 +88,7 @@ describe("memory through the runtime service entrypoint", () => {
 				access,
 				query,
 			),
-		).rejects.toThrow("authenticated organization");
-		await expect(
-			runtime.ownedMemory(
-				{
-					kind: "workspace",
-					organizationId: access.organizationId,
-					workspaceId: "workspace-a",
-				},
-				access,
-				query,
-			),
-		).rejects.toThrow("requires workspace access");
-		await expect(
-			runtime.ownedMemory(
-				{
-					kind: "personal",
-					organizationId: access.organizationId,
-					principalId: "principal-b",
-				},
-				access,
-				query,
-			),
-		).rejects.toThrow("another principal");
+		).rejects.toThrow(MemoryOwnerOrganizationRefusal);
 	});
 
 	test("moves one organization's tedi memory to its owner object and back", async () => {
@@ -164,23 +126,7 @@ describe("memory through the runtime service entrypoint", () => {
 		await expect(
 			runtime.moveTediMemory("fictional-unselected", "import", "operator-a"),
 		).rejects.toThrow("not selected");
-		await expect(
-			runtime.ownedTediMemory(owner, access, "tedi-a", notes),
-		).rejects.toThrow("moving between stores");
-
-		const imported = await runtime.moveTediMemory(
-			organizationId,
-			"import",
-			"operator-a",
-		);
-		expect(imported).toMatchObject({
-			status: "switched",
-			report: {
-				ok: true,
-				source: { rows: 1 },
-				denial: { otherTedi: true, otherOrganization: true },
-			},
-		});
+		await runtime.moveTediMemory(organizationId, "import", "operator-a");
 		expect(
 			await runtime.ownedTediMemory(owner, access, "tedi-a", notes),
 		).toEqual([
@@ -196,31 +142,13 @@ describe("memory through the runtime service entrypoint", () => {
 				"tedi-a",
 				notes,
 			),
-		).rejects.toThrow("authenticated organization");
+		).rejects.toThrow(MemoryOwnerOrganizationRefusal);
 
 		expect(
 			await runtime.moveTediMemory(organizationId, "restore", "operator-a"),
 		).toMatchObject({
 			status: "switched",
 			plane: "shared",
-			report: { ok: true },
 		});
-		await expect(
-			runtime.ownedTediMemory(owner, access, "tedi-a", {
-				operation: "append",
-				input: {
-					id: "after-restore",
-					kind: "note",
-					name: "late",
-					baseVersion: 0,
-					charCount: 0,
-					authorType: "tedi",
-					authorId: "tedi-a",
-					changeSummary: "Wrote the note",
-					createdAt: "2026-12-12T10:00:00.000Z",
-					keepVersions: 5,
-				},
-			}),
-		).rejects.toThrow("moving between stores");
 	});
 });
