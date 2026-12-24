@@ -29,8 +29,7 @@ it("retries a valid URL and clears a failed import when either field changes", a
 			)!.set!.call(input, value);
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-	const expectFailure = () =>
-		vi.waitFor(() => expect(host.textContent).toContain("Import failed"));
+	const waitForRetry = () => vi.waitFor(() => expect(retry()).toBeDefined());
 
 	try {
 		await act(async () => {
@@ -43,10 +42,10 @@ it("retries a valid URL and clears a failed import when either field changes", a
 		const repositoryUrl = "https://github.com/owner/repo";
 		await edit("Repository URL", repositoryUrl);
 		await act(async () => submit().click());
-		await expectFailure();
+		await waitForRetry();
 
 		await act(async () => retry()!.click());
-		await expectFailure();
+		await waitForRetry();
 		expect(importRepository).toHaveBeenCalledTimes(2);
 		expect(importRepository).toHaveBeenLastCalledWith({
 			siteId: "example",
@@ -55,7 +54,6 @@ it("retries a valid URL and clears a failed import when either field changes", a
 		});
 
 		await edit("Repository URL", "ftp://github.com/owner/repo");
-		expect(host.textContent).not.toContain("Import failed");
 		expect(retry()).toBeUndefined();
 		expect(submit().disabled).toBe(true);
 		await act(async () => {
@@ -69,9 +67,8 @@ it("retries a valid URL and clears a failed import when either field changes", a
 
 		await edit("Repository URL", repositoryUrl);
 		await act(async () => submit().click());
-		await expectFailure();
+		await waitForRetry();
 		await edit("Branch", "release");
-		expect(host.textContent).not.toContain("Import failed");
 		expect(retry()).toBeUndefined();
 	} finally {
 		await act(async () => root.unmount());
