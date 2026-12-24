@@ -1,13 +1,16 @@
 import { env, exports } from "cloudflare:workers";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { createDbClient } from "@tedix/db/client";
+import {
+	type NewSkillRun,
+	skillRuns,
+	skillWorkflowSources,
+} from "@tedix/db/schema/cognitive";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { beforeAll, expect, it } from "vite-plus/test";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import { snapshotMatchesAdmission } from "./control-admission";
-import {
-	createSkillRun as persistAdmittedRun,
-	loadSkillRunSnapshot,
-} from "./db-runs";
+import { loadSkillRunSnapshot } from "./db-runs";
 import { loadSkillRuntime } from "./runner";
 import type {
 	LoadSkillRuntimeInput,
@@ -139,6 +142,20 @@ async function seedRun(runId: string, organizationId: string) {
 		.run();
 }
 
+// The admission writer uses Postgres; seed existing D1 rows for the read paths.
+async function seedPinnedD1Run(run: NewSkillRun, workflowSource: string) {
+	const db = createDbClient(env.DB);
+	const sha256 = await sha256Hex(workflowSource);
+	await db.batch([
+		db.insert(skillWorkflowSources).values({
+			skillId: run.skillId,
+			sha256,
+			workflowSource,
+		}),
+		db.insert(skillRuns).values({ ...run, workflowSourceHash: sha256 }),
+	]);
+}
+
 it("dispatches through native bindings without exposing host credentials or ambient fetch", async () => {
 	const input = skillInput(`export default {
 		async run(_event, _step, env) {
@@ -206,7 +223,7 @@ it("blocks Worker environment imports at the production loader entry", () => {
 	);
 });
 
-it("persists source consent independently of caller params in a real D1 run snapshot", async () => {
+it("reads source consent independently of caller params in a real D1 run snapshot", async () => {
 	const db = env.DB;
 	const id = crypto.randomUUID();
 	const envelope = {
@@ -245,12 +262,17 @@ it("persists source consent independently of caller params in a real D1 run snap
 		capabilityManifest: {},
 		createdBy: "user:owner",
 	};
-	await persistAdmittedRun(db, {
-		...admission,
-		runId: id,
-		workflowInstanceId: id,
-		runtimeEnvironment: "development",
-	});
+	const { orgId, workflowSource, ...snapshotFields } = admission;
+	await seedPinnedD1Run(
+		{
+			...snapshotFields,
+			id,
+			organizationId: orgId,
+			workflowInstanceId: id,
+			runtimeEnvironment: "development",
+		},
+		workflowSource,
+	);
 	const snapshot = await loadSkillRunSnapshot(db, id);
 	expect(snapshot).toMatchObject({
 		params,
@@ -277,16 +299,18 @@ it("copies and restores one retired run and sealed artifact through the runtime 
 	const tediId = crypto.randomUUID();
 	const path = "epochs/0/effect.json";
 	const workflowSource = "export default {}";
-	await persistAdmittedRun(DB, {
-		runId,
-		skillId: crypto.randomUUID(),
-		tediId,
-		orgId: organizationId,
-		workflowInstanceId: runId,
-		params: { requestId: "effect-1" },
+	await seedPinnedD1Run(
+		{
+			id: runId,
+			skillId: crypto.randomUUID(),
+			tediId,
+			organizationId,
+			workflowInstanceId: runId,
+			params: { requestId: "effect-1" },
+			runtimeEnvironment: "development",
+		},
 		workflowSource,
-		runtimeEnvironment: "development",
-	});
+	);
 	await recordArtifactOnceForRun(
 		DB,
 		runId,
