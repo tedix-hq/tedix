@@ -14,11 +14,8 @@ import { agentTraits } from "./agent-traits";
 import { supportsMachineImageRead } from "./lane-machine-home";
 import { claudeInstalled } from "./machine-chat-turn";
 import { linkedMachineDevice } from "./machine-device";
-import {
-	readRunnerDuties,
-	runnerKey,
-	type RunnerDuty,
-} from "./supervise-runner-records";
+import { readRunnerDuties } from "./supervise-runner-records";
+import { runnerKey, type RunnerDuty } from "./supervise-runner-schema";
 
 /**
  * With a connection open, calls arrive over it. The machine still asks once a

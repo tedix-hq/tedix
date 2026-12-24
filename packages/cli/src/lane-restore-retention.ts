@@ -16,7 +16,8 @@ import {
 	withRestoreStore,
 } from "./lane-restore-store";
 import { FileLockBusyError } from "./local-file-lock";
-import { readRunnerDuties, runnerKey } from "./supervise-runner-records";
+import { readRunnerDuties } from "./supervise-runner-records";
+import { runnerKey } from "./supervise-runner-schema";
 
 export async function pruneRestorePoints({
 	configDir,

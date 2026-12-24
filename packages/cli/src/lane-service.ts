@@ -1,10 +1,7 @@
 import { spawnSync } from "node:child_process";
 import type { ServeOptions } from "./lane-serve-options";
-import {
-	RUNNERS_FILE,
-	runnerKey,
-	writeRunnerDuty,
-} from "./supervise-runner-records";
+import { RUNNERS_FILE, writeRunnerDuty } from "./supervise-runner-records";
+import { runnerKey } from "./supervise-runner-schema";
 import { runnerDutyFromServeOptions } from "./supervise-runner-process";
 import { LAUNCH_AGENT_LABEL } from "./supervise-runtime";
 

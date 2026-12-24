@@ -29,16 +29,18 @@ import {
 	dispatcherAdmissionProblem,
 } from "./dispatcher-health-source";
 import {
-	hasRetainedRunners,
 	readRunnerDuties,
 	readRunnerChildRecord,
 	runnerChildRecordPath,
 	RUNNERS_FILE,
+	writeRunnerChildRecord,
+} from "./supervise-runner-records";
+import { hasRetainedRunners } from "./supervise-runner-retention";
+import {
 	runnerKey,
 	runnerTag,
 	type RunnerDuty,
-	writeRunnerChildRecord,
-} from "./supervise-runner-records";
+} from "./supervise-runner-schema";
 import {
 	capRunnerLog,
 	lastRunnerErrorLine,

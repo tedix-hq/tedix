@@ -1,7 +1,8 @@
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeRunnerLockWait } from "./supervise-runner-process";
-import { readRunnerDuties, runnerKey } from "./supervise-runner-records";
+import { readRunnerDuties } from "./supervise-runner-records";
+import { runnerKey } from "./supervise-runner-schema";
 
 /** Whether the supervisor has this runner enabled and will restart it after exit. */
 export function isRunnerSupervised(key: string): boolean {

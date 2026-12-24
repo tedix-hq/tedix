@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { kernelProcessTable } from "./process-facts";
 import { LANE_SERVE_COMMAND } from "./supervise-runner-lifecycle";
-import { runnerKey, type RunnerDuty } from "./supervise-runner-records";
+import { runnerKey, type RunnerDuty } from "./supervise-runner-schema";
 import { configDir } from "./supervise-runtime";
 
 export {

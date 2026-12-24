@@ -16,10 +16,8 @@ import {
 import { placementMenu, placementRoutes } from "./runner-placement-routes";
 import { backoffEta } from "./scheduler-backoff";
 import type { ExecutorBudgets } from "./scheduler-budget";
-import {
-	runnersForWork,
-	type readRunnerDuties,
-} from "./supervise-runner-records";
+import type { readRunnerDuties } from "./supervise-runner-records";
+import { runnersForWork } from "./supervise-runner-schema";
 
 export type ProjectRunnerHost = {
 	options: { scope: readonly string[] };

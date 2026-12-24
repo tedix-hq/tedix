@@ -11,7 +11,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { runnerSchema, type RunnerDuty } from "./supervise-runner-records";
+import { runnerSchema, type RunnerDuty } from "./supervise-runner-schema";
 
 const LOCK_WAIT_FILE = "lock-wait.state";
 export const RUN_HEARTBEAT_FILE = "run-heartbeat.state";

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { LocalExecutor } from "./lane-routing";
 import { runnerOnMenu } from "./runner-policy-client";
-import { runnersForWork } from "./supervise-runner-records";
+import { runnersForWork } from "./supervise-runner-schema";
 import { hasLandedUnverifiedResult } from "./lane-deferrals";
 import type { Receipt } from "./lane-receipts";
 import {

@@ -33,16 +33,15 @@ import { changeRunner, listRunners } from "./supervise-runners-command";
 import { readDutyStatuses } from "./supervise-duty-status";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import {
-	hasRetainedRunners,
 	readRunnerChildRecord,
 	readRunnerDuties,
 	RUNNERS_FILE,
 	runnerChildRecordPath,
-	type RunnerDuty,
-	runnerKey,
 	writeRunnerChildRecord,
 	writeRunnerDuty,
 } from "./supervise-runner-records";
+import { hasRetainedRunners } from "./supervise-runner-retention";
+import { runnerKey, type RunnerDuty } from "./supervise-runner-schema";
 import {
 	type RunnerChild,
 	runnerDutyFromServeOptions,

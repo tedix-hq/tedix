@@ -14,7 +14,8 @@ import {
 	type EndedReceiptTime,
 	type RunReceipt,
 } from "./lane-retention-runs";
-import { readRunnerDuties, runnerKey } from "./supervise-runner-records";
+import { readRunnerDuties } from "./supervise-runner-records";
+import { runnerKey } from "./supervise-runner-schema";
 
 export interface RetentionReaders {
 	restoreWork?: (id: string) => Promise<boolean>;

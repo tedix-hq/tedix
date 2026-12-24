@@ -4,7 +4,8 @@ import { laneChildEnv } from "./lane-child-env";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import { selfCommand } from "./shared";
 import { configDir, supervisorLog } from "./supervise-runtime";
-import { readRunnerDuties, runnerKey } from "./supervise-runner-records";
+import { readRunnerDuties } from "./supervise-runner-records";
+import { runnerKey } from "./supervise-runner-schema";
 import {
 	capRunnerLog,
 	type RunnerChild,

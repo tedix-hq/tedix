@@ -24,7 +24,7 @@ import type { DispatchItem } from "./lane-dispatch-projection";
 import type { ExecutorBudgets } from "./scheduler-budget";
 import { unavailableBackoff } from "./scheduler-backoff";
 import type { LocalExecutor } from "./lane-routing";
-import type { RunnerDuty } from "./supervise-runner-records";
+import type { RunnerDuty } from "./supervise-runner-schema";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import type { AgentFailure } from "./agent-adapter";
 import { tickGatewayHost } from "./runner-tick";

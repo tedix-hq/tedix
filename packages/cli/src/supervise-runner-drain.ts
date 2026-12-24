@@ -3,12 +3,12 @@ import { dispatcherCliVersion } from "./dispatcher-health-source";
 import { fileLockOwnerPid } from "./local-file-lock";
 import { CLI_VERSION } from "./shared";
 import { alive, configDir } from "./supervise-runtime";
+import { readRunnerChildRecord } from "./supervise-runner-records";
 import {
-	readRunnerChildRecord,
 	runnerKey,
 	runnerTag,
 	type RunnerDuty,
-} from "./supervise-runner-records";
+} from "./supervise-runner-schema";
 import { readRunnerLockWait } from "./supervise-runner-process";
 
 /**

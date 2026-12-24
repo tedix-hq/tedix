@@ -6,7 +6,7 @@ import {
 	type RunnerDuty,
 	runnerKey,
 	runnersForWork,
-} from "./supervise-runner-records";
+} from "./supervise-runner-schema";
 
 const workItemId = z.uuid();
 

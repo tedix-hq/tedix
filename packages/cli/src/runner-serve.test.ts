@@ -22,7 +22,8 @@ import { mainWorkCommits } from "./lane-landing";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { provisionLaneWorktree } from "./lane-worktree";
 import type { DispatchItem } from "./lane-dispatch-projection";
-import { runnerKey, writeRunnerDuty } from "./supervise-runner-records";
+import { writeRunnerDuty } from "./supervise-runner-records";
+import { runnerKey } from "./supervise-runner-schema";
 import {
 	runnerDutyFromServeOptions,
 	runnerServeArgs,

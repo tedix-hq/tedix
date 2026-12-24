@@ -15,7 +15,7 @@ import {
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { parseServerResponse } from "./server-response";
 import { migrateHostedCredits } from "./scheduler-startup-credits";
-import type { RunnerDuty } from "./supervise-runner-records";
+import type { RunnerDuty } from "./supervise-runner-schema";
 
 export interface RunnerPolicyScope {
 	workspace: string;

@@ -20,7 +20,8 @@ import { readDesktopNightlyDiff } from "./machine-tool-desktop-nightly";
 import { machineFileTools } from "./machine-tool-files";
 import { machineRepositoryTools } from "./machine-tool-repository";
 import { machineSystemTools } from "./machine-tool-system";
-import { readRunnerDuties, runnersForWork } from "./supervise-runner-records";
+import { readRunnerDuties } from "./supervise-runner-records";
+import { runnersForWork } from "./supervise-runner-schema";
 
 export type MachineToolHandler = (
 	input: MachineToolInput,
