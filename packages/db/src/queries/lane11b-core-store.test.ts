@@ -26,7 +26,15 @@ import {
 	listHomePlanDecisionEvents,
 } from "./home-reflection";
 import { getActivePolicyPackDefinition } from "./kernel-runtime-support";
-import { listMcpSubscriptionTargetsForCatalogApp } from "./mcp-subscription-targets";
+import { appCatalog, apps } from "../schema-pg/core";
+import {
+	listMcpInventoryApps,
+	listMcpSubscriptionTargetsForCatalogApp,
+} from "./mcp-subscription-targets";
+import {
+	listUpstreamHealthByApp,
+	recordUpstreamCall,
+} from "./mcp-upstream-health";
 import { resolveAgentLifecycleAuthorization } from "./mcp-agent-lifecycle";
 import {
 	claimDueMcpEventSubscriptions,
@@ -273,10 +281,55 @@ for (const store of stores) {
 			});
 		});
 
-		it("lists mcp subscription targets and resolves lifecycle authorization", async () => {
-			expect(
-				await listMcpSubscriptionTargetsForCatalogApp(db, "catalog-none"),
-			).toEqual([]);
+		if (store === "postgres") {
+			it("resolves MCP routes and scopes upstream health reads and writes to the app owner", async () => {
+				await db
+					.insert(appCatalog)
+					.values({
+						id: "catalog",
+						name: "Example",
+						connectorType: "MCP",
+						lastSyncedAt: "2026-01-01T00:00:00Z",
+					});
+				await db.insert(apps).values({
+					id: "app",
+					organizationId: "org",
+					name: "Example",
+					slug: "example",
+					catalogAppId: "catalog",
+				});
+				expect(
+					await listMcpSubscriptionTargetsForCatalogApp(db, "catalog"),
+				).toEqual([{ id: "app", organizationId: "org" }]);
+				expect(await listMcpInventoryApps(db, ["app", "other"])).toEqual([
+					{
+						id: "app",
+						slug: "example",
+						primaryDomain: null,
+						customMcpDomain: null,
+					},
+				]);
+				for (const organizationId of ["org", "other"]) {
+					await recordUpstreamCall(db, {
+						organizationId,
+						appId: "app",
+						call: { ok: true, at: "2026-01-01T00:00:00Z", latencyMs: 42 },
+					});
+				}
+				expect(
+					(await listUpstreamHealthByApp(db, "org", ["app"])).get("app"),
+				).toMatchObject({
+					state: "healthy",
+					medianLatencyMs: 42,
+					sampleCount: 1,
+				});
+				expect((await listUpstreamHealthByApp(db, "other", ["app"])).size).toBe(
+					0,
+				);
+			});
+		}
+
+		it("resolves lifecycle authorization", async () => {
 			// Runs the full attempt/session/principal join; no fixtures means deny.
 			await expect(
 				resolveAgentLifecycleAuthorization(db, {

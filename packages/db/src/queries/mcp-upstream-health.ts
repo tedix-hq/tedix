@@ -9,11 +9,10 @@ import {
 	type UpstreamHealth,
 	type UpstreamHealthRecord,
 } from "@tedix/api-contract/schemas/upstream-health";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
-import { apps as schemaApps } from "../schema/apps";
+import { pgTextArray } from "../core-store/dialect";
+import { apps } from "../schema-pg/core";
 
 export type UpstreamCallOutcome =
 	| { ok: true; latencyMs: number; at: string }
@@ -79,7 +78,6 @@ export async function recordUpstreamCall(
 	db: DbClient,
 	params: { organizationId: string; appId: string; call: UpstreamCallOutcome },
 ): Promise<void> {
-	const apps = coreTable(db, schemaApps);
 	const [row] = await db
 		.select({ upstreamHealth: apps.upstreamHealth })
 		.from(apps)
@@ -109,12 +107,14 @@ export async function listUpstreamHealthByApp(
 ): Promise<Map<string, UpstreamHealth>> {
 	const result = new Map<string, UpstreamHealth>();
 	if (!appIds.length) return result;
-	const apps = coreTable(db, schemaApps);
 	const rows = await db
 		.select({ id: apps.id, upstreamHealth: apps.upstreamHealth })
 		.from(apps)
 		.where(
-			and(eq(apps.organizationId, organizationId), anyIds(db, apps.id, appIds)),
+			and(
+				eq(apps.organizationId, organizationId),
+				sql`${apps.id} = ANY(${pgTextArray(appIds)}::text[])`,
+			),
 		);
 	for (const row of rows)
 		if (row.upstreamHealth)
