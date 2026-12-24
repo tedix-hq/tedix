@@ -1,13 +1,12 @@
-import { coreTable } from "../core-store/client";
+import { graphRetrievalBenchmarkResults } from "../schema-pg/core";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	type GraphBenchmarkCaseMetrics,
-	type GraphBenchmarkClaimSupport,
-	type GraphBenchmarkEdge,
-	type GraphBenchmarkPath,
-	type GraphRetrievalBenchmarkResult,
-	graphRetrievalBenchmarkResults as schemaGraphRetrievalBenchmarkResults,
+import type {
+	GraphBenchmarkCaseMetrics,
+	GraphBenchmarkClaimSupport,
+	GraphBenchmarkEdge,
+	GraphBenchmarkPath,
+	GraphRetrievalBenchmarkResult,
 } from "../schema/graph-retrieval-benchmarks";
 import { GraphRetrievalBenchmarkError } from "./benchmark-suites";
 
@@ -36,10 +35,6 @@ export async function recordGraphRetrievalBenchmarkResult(
 		createdAt: string;
 	},
 ): Promise<GraphRetrievalBenchmarkResult> {
-	const graphRetrievalBenchmarkResults = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkResults,
-	);
 	const [created] = await db
 		.insert(graphRetrievalBenchmarkResults)
 		.values({
@@ -78,10 +73,6 @@ export async function listGraphRetrievalBenchmarkResults(
 	db: DbClient,
 	input: { organizationId: string; runId: string; limit?: number },
 ): Promise<GraphRetrievalBenchmarkResult[]> {
-	const graphRetrievalBenchmarkResults = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkResults,
-	);
 	return db
 		.select()
 		.from(graphRetrievalBenchmarkResults)

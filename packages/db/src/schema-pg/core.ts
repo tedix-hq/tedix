@@ -1,3 +1,21 @@
+import type {
+	GraphProjectionEntityKind,
+	GraphProjectionMaintenanceEnvironment,
+	GraphProjectionMaintenanceOperation,
+	GraphProjectionMaintenanceStatus,
+	GraphProjectionOperation,
+	GraphProjectionReadinessState,
+	GraphProjectionRepairPhase,
+} from "../schema/graph-projection";
+import type {
+	GraphBenchmarkAggregateMetrics,
+	GraphBenchmarkCaseMetrics,
+	GraphBenchmarkClaimSupport,
+	GraphBenchmarkEdge,
+	GraphBenchmarkGraduationGates,
+	GraphBenchmarkPath,
+	GraphBenchmarkProjectionSnapshot,
+} from "../schema/graph-retrieval-benchmarks";
 import type { ApiKeyScope, ApiKeyMetadata } from "../schema/api-keys";
 import { MEMORY_FACT_TYPES } from "@tedix/api-contract/constants/enums";
 import {
@@ -4987,14 +5005,21 @@ export const graphProjectionMaintenanceRuns = pgTable(
 	"graph_projection_maintenance_runs",
 	{
 		id: text("id").primaryKey(),
-		runtimeEnvironment: text("runtime_environment").notNull(),
+		runtimeEnvironment: text("runtime_environment")
+			.$type<GraphProjectionMaintenanceEnvironment>()
+			.notNull(),
 		organizationId: text("organization_id").notNull(),
-		operation: text("operation").notNull(),
+		operation: text("operation")
+			.$type<GraphProjectionMaintenanceOperation>()
+			.notNull(),
 		idempotencyKey: text("idempotency_key").notNull(),
 		requestFingerprint: text("request_fingerprint").notNull(),
 		workflowId: text("workflow_id").notNull().unique(),
-		status: text("status").notNull().default("queued"),
-		result: jsonb("result"),
+		status: text("status")
+			.$type<GraphProjectionMaintenanceStatus>()
+			.notNull()
+			.default("queued"),
+		result: jsonb("result").$type<Record<string, JsonValue>>(),
 		error: text("error"),
 		cancelReason: text("cancel_reason"),
 		cancelRequestedAt: text("cancel_requested_at"),
@@ -5043,10 +5068,12 @@ export const graphProjectionOutbox = pgTable(
 			.primaryKey(),
 		eventId: text("event_id").notNull().unique(),
 		organizationId: text("organization_id").notNull(),
-		entityKind: text("entity_kind").notNull(),
+		entityKind: text("entity_kind")
+			.$type<GraphProjectionEntityKind>()
+			.notNull(),
 		entityId: text("entity_id").notNull(),
-		operation: text("operation").notNull(),
-		payload: jsonb("payload"),
+		operation: text("operation").$type<GraphProjectionOperation>().notNull(),
+		payload: jsonb("payload").$type<Record<string, JsonValue>>(),
 		schemaVersion: bigint("schema_version", { mode: "number" })
 			.notNull()
 			.default(1),
@@ -5086,7 +5113,10 @@ export const graphProjectionReadiness = pgTable(
 	"graph_projection_readiness",
 	{
 		organizationId: text("organization_id").primaryKey(),
-		state: text("state").notNull().default("disabled"),
+		state: text("state")
+			.$type<GraphProjectionReadinessState>()
+			.notNull()
+			.default("disabled"),
 		reason: text("reason"),
 		projectionEpoch: text("projection_epoch"),
 		persistedWatermark: bigint("persisted_watermark", { mode: "number" })
@@ -5102,7 +5132,7 @@ export const graphProjectionReadiness = pgTable(
 			mode: "number",
 		}),
 		repairId: text("repair_id"),
-		repairPhase: text("repair_phase"),
+		repairPhase: text("repair_phase").$type<GraphProjectionRepairPhase>(),
 		repairCursor: text("repair_cursor"),
 		repairHighWater: bigint("repair_high_water", { mode: "number" }),
 		repairStartedAt: text("repair_started_at"),
@@ -7224,7 +7254,18 @@ export const memoryEdges = pgTable(
 		id: text("id").primaryKey(),
 		sourceFactId: text("source_fact_id").notNull(),
 		targetFactId: text("target_fact_id").notNull(),
-		relationType: text("relation_type").notNull(),
+		relationType: text("relation_type", {
+			enum: [
+				"caused_by",
+				"contradicts",
+				"supersedes",
+				"applies_to",
+				"learned_from",
+				"requires",
+				"related_to",
+				"promoted_from",
+			],
+		}).notNull(),
 		strength: doublePrecision("strength").notNull().default(0.5),
 		context: text("context"),
 		createdAt: text("created_at").default(
@@ -15578,16 +15619,35 @@ export const graphRetrievalBenchmarkCases = pgTable(
 		suiteRevision: bigint("suite_revision", { mode: "number" }).notNull(),
 		caseKey: text("case_key").notNull(),
 		query: text("query").notNull(),
-		anchorFactIds: jsonb("anchor_fact_ids").notNull().default([]),
-		expectedFactIds: jsonb("expected_fact_ids").notNull(),
-		expectedEdges: jsonb("expected_edges").notNull().default([]),
-		expectedPaths: jsonb("expected_paths").notNull().default([]),
-		forbiddenFactIds: jsonb("forbidden_fact_ids").notNull().default([]),
+		anchorFactIds: jsonb("anchor_fact_ids")
+			.$type<string[]>()
+			.notNull()
+			.default([]),
+		expectedFactIds: jsonb("expected_fact_ids").$type<string[]>().notNull(),
+		expectedEdges: jsonb("expected_edges")
+			.$type<GraphBenchmarkEdge[]>()
+			.notNull()
+			.default([]),
+		expectedPaths: jsonb("expected_paths")
+			.$type<GraphBenchmarkPath[]>()
+			.notNull()
+			.default([]),
+		forbiddenFactIds: jsonb("forbidden_fact_ids")
+			.$type<string[]>()
+			.notNull()
+			.default([]),
 		validAt: text("valid_at").notNull(),
-		answerRubric: jsonb("answer_rubric").notNull().default({}),
+		answerRubric: jsonb("answer_rubric")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		artifactUri: text("artifact_uri"),
-		tags: jsonb("tags").notNull().default([]),
-		difficulty: text("difficulty").notNull().default("intermediate"),
+		tags: jsonb("tags").$type<string[]>().notNull().default([]),
+		difficulty: text("difficulty", {
+			enum: ["basic", "intermediate", "advanced", "adversarial"],
+		})
+			.notNull()
+			.default("intermediate"),
 		checksum: text("checksum").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -15636,20 +15696,37 @@ export const graphRetrievalBenchmarkResults = pgTable(
 		organizationId: text("organization_id").notNull(),
 		runId: text("run_id").notNull(),
 		caseId: text("case_id").notNull(),
-		origin: text("origin").notNull().default("manual"),
-		retrievedFactIds: jsonb("retrieved_fact_ids").notNull(),
-		returnedEdges: jsonb("returned_edges").notNull().default([]),
-		returnedPaths: jsonb("returned_paths").notNull().default([]),
+		origin: text("origin", { enum: ["manual", "builtin"] })
+			.notNull()
+			.default("manual"),
+		retrievedFactIds: jsonb("retrieved_fact_ids").$type<string[]>().notNull(),
+		returnedEdges: jsonb("returned_edges")
+			.$type<GraphBenchmarkEdge[]>()
+			.notNull()
+			.default([]),
+		returnedPaths: jsonb("returned_paths")
+			.$type<GraphBenchmarkPath[]>()
+			.notNull()
+			.default([]),
 		answer: text("answer"),
-		citedFactIds: jsonb("cited_fact_ids").notNull().default([]),
-		claimSupport: jsonb("claim_support").notNull().default([]),
-		metrics: jsonb("metrics").notNull(),
+		citedFactIds: jsonb("cited_fact_ids")
+			.$type<string[]>()
+			.notNull()
+			.default([]),
+		claimSupport: jsonb("claim_support")
+			.$type<GraphBenchmarkClaimSupport[]>()
+			.notNull()
+			.default([]),
+		metrics: jsonb("metrics").$type<GraphBenchmarkCaseMetrics>().notNull(),
 		inputTokens: bigint("input_tokens", { mode: "number" }).notNull(),
 		outputTokens: bigint("output_tokens", { mode: "number" }).notNull(),
 		latencyMs: bigint("latency_ms", { mode: "number" }).notNull(),
 		costUsd: doublePrecision("cost_usd").notNull(),
 		passed: boolean("passed").notNull(),
-		failureReasons: jsonb("failure_reasons").notNull().default([]),
+		failureReasons: jsonb("failure_reasons")
+			.$type<string[]>()
+			.notNull()
+			.default([]),
 		traceArtifactUri: text("trace_artifact_uri"),
 		createdAt: text("created_at")
 			.notNull()
@@ -15697,17 +15774,22 @@ export const graphRetrievalBenchmarkRuns = pgTable(
 		suiteId: text("suite_id").notNull(),
 		suiteChecksum: text("suite_checksum").notNull(),
 		pairedRunKey: text("paired_run_key").notNull(),
-		variant: text("variant").notNull(),
+		variant: text("variant", { enum: ["baseline", "graph"] }).notNull(),
 		retrievalPolicyVersion: text("retrieval_policy_version").notNull(),
 		harnessVersionId: text("harness_version_id"),
 		modelProvider: text("model_provider").notNull(),
 		modelId: text("model_id").notNull(),
 		modelVersion: text("model_version").notNull(),
-		projectionSnapshot: jsonb("projection_snapshot").notNull(),
+		projectionSnapshot: jsonb("projection_snapshot")
+			.$type<GraphBenchmarkProjectionSnapshot>()
+			.notNull(),
 		seed: bigint("seed", { mode: "number" }).notNull(),
-		status: text("status").notNull().default("running"),
+		status: text("status", { enum: ["running", "completed", "failed"] })
+			.notNull()
+			.default("running"),
 		caseCount: bigint("case_count", { mode: "number" }).notNull().default(0),
-		aggregateMetrics: jsonb("aggregate_metrics"),
+		aggregateMetrics:
+			jsonb("aggregate_metrics").$type<GraphBenchmarkAggregateMetrics>(),
 		totalInputTokens: bigint("total_input_tokens", { mode: "number" })
 			.notNull()
 			.default(0),
@@ -15768,14 +15850,20 @@ export const graphRetrievalBenchmarkSuites = pgTable(
 		organizationId: text("organization_id").notNull(),
 		name: text("name").notNull(),
 		version: bigint("version", { mode: "number" }).notNull(),
-		status: text("status").notNull().default("draft"),
-		split: text("split").notNull(),
+		status: text("status", { enum: ["draft", "locked", "retired"] })
+			.notNull()
+			.default("draft"),
+		split: text("split", {
+			enum: ["validation", "locked_test", "canary"],
+		}).notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull().default(0),
 		caseCount: bigint("case_count", { mode: "number" }).notNull().default(0),
 		definitionChecksum: text("definition_checksum"),
 		sourceCommit: text("source_commit"),
 		artifactUri: text("artifact_uri"),
-		createdByType: text("created_by_type").notNull(),
+		createdByType: text("created_by_type", {
+			enum: ["user", "tedi", "service", "api_key", "external_agent", "system"],
+		}).notNull(),
 		createdById: text("created_by_id").notNull(),
 		lockedAt: text("locked_at"),
 		retiredAt: text("retired_at"),
@@ -15827,7 +15915,7 @@ export const graphRetrievalEvidenceArchives = pgTable(
 	"graph_retrieval_evidence_archives",
 	{
 		organizationId: text("organization_id").notNull(),
-		policy: text("policy").notNull(),
+		policy: text("policy", { enum: ["benchmark", "graduation"] }).notNull(),
 		sourceId: text("source_id").notNull(),
 		sha256: text("sha256").notNull(),
 		bytes: bigint("bytes", { mode: "number" }).notNull(),
@@ -15857,10 +15945,14 @@ export const graphRetrievalGraduationEvaluations = pgTable(
 		graphRunId: text("graph_run_id").notNull(),
 		evaluatorVersion: text("evaluator_version").notNull(),
 		passed: boolean("passed").notNull(),
-		gates: jsonb("gates").notNull(),
-		pairedMetrics: jsonb("paired_metrics").notNull(),
-		projectionSnapshot: jsonb("projection_snapshot").notNull(),
-		reasons: jsonb("reasons").notNull(),
+		gates: jsonb("gates").$type<GraphBenchmarkGraduationGates>().notNull(),
+		pairedMetrics: jsonb("paired_metrics")
+			.$type<Record<string, number>>()
+			.notNull(),
+		projectionSnapshot: jsonb("projection_snapshot")
+			.$type<GraphBenchmarkProjectionSnapshot>()
+			.notNull(),
+		reasons: jsonb("reasons").$type<string[]>().notNull(),
 		evaluatedAt: text("evaluated_at").notNull(),
 	},
 	(t) => [

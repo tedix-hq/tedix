@@ -1,14 +1,15 @@
+import {
+	graphRetrievalBenchmarkRuns,
+	graphRetrievalBenchmarkSuites,
+	graphRetrievalGraduationEvaluations,
+} from "../schema-pg/core";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import {
-	type GraphBenchmarkProjectionSnapshot,
-	type GraphRetrievalBenchmarkRun,
-	type GraphRetrievalBenchmarkSuite,
-	type GraphRetrievalGraduationEvaluation,
-	graphRetrievalBenchmarkRuns as schemaGraphRetrievalBenchmarkRuns,
-	graphRetrievalBenchmarkSuites as schemaGraphRetrievalBenchmarkSuites,
-	graphRetrievalGraduationEvaluations as schemaGraphRetrievalGraduationEvaluations,
+import type {
+	GraphBenchmarkProjectionSnapshot,
+	GraphRetrievalBenchmarkRun,
+	GraphRetrievalBenchmarkSuite,
+	GraphRetrievalGraduationEvaluation,
 } from "../schema/graph-retrieval-benchmarks";
 import {
 	evaluateGraphRetrievalGraduation,
@@ -36,14 +37,6 @@ export async function evaluateStoredGraphRetrievalGraduation(
 	graphRun: GraphRetrievalBenchmarkRun;
 	result: GraphRetrievalGraduationResult;
 }> {
-	const graphRetrievalBenchmarkRuns = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkRuns,
-	);
-	const graphRetrievalBenchmarkSuites = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkSuites,
-	);
 	const runs = await db
 		.select()
 		.from(graphRetrievalBenchmarkRuns)
@@ -148,10 +141,6 @@ export async function recordGraphRetrievalGraduationEvaluation(
 		evaluatedAt: string;
 	},
 ): Promise<GraphRetrievalGraduationEvaluation> {
-	const graphRetrievalGraduationEvaluations = coreTable(
-		db,
-		schemaGraphRetrievalGraduationEvaluations,
-	);
 	const [created] = await db
 		.insert(graphRetrievalGraduationEvaluations)
 		.values({

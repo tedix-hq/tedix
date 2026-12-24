@@ -1,10 +1,9 @@
-import { and, eq } from "drizzle-orm";
-import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import {
 	graphRetrievalEvidenceArchives,
 	graphRetrievalGraduationEvaluations,
-} from "../schema/graph-retrieval-benchmarks";
+} from "../schema-pg/core";
+import { and, eq } from "drizzle-orm";
+import type { DbClient } from "../client";
 
 type Archive = typeof graphRetrievalEvidenceArchives.$inferSelect;
 export type GraphRetrievalArchiveScope = Pick<
@@ -16,7 +15,7 @@ export async function getGraphRetrievalEvidenceArchive(
 	db: DbClient,
 	scope: GraphRetrievalArchiveScope,
 ) {
-	const table = coreTable(db, graphRetrievalEvidenceArchives);
+	const table = graphRetrievalEvidenceArchives;
 	const [archive] = await db
 		.select()
 		.from(table)
@@ -34,7 +33,7 @@ export async function publishGraphRetrievalEvidenceArchive(
 	db: DbClient,
 	archive: Archive,
 ) {
-	const table = coreTable(db, graphRetrievalEvidenceArchives);
+	const table = graphRetrievalEvidenceArchives;
 	await db.insert(table).values(archive).onConflictDoNothing();
 	const published = await getGraphRetrievalEvidenceArchive(db, archive);
 	return (
@@ -46,7 +45,7 @@ export async function getGraphRetrievalGraduationEvaluation(
 	db: DbClient,
 	scope: { organizationId: string; evaluationId: string },
 ) {
-	const table = coreTable(db, graphRetrievalGraduationEvaluations);
+	const table = graphRetrievalGraduationEvaluations;
 	const [evaluation] = await db
 		.select()
 		.from(table)

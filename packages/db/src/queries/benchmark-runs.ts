@@ -1,10 +1,9 @@
-import { coreTable } from "../core-store/client";
+import { graphRetrievalBenchmarkRuns } from "../schema-pg/core";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	type GraphBenchmarkProjectionSnapshot,
-	type GraphRetrievalBenchmarkRun,
-	graphRetrievalBenchmarkRuns as schemaGraphRetrievalBenchmarkRuns,
+import type {
+	GraphBenchmarkProjectionSnapshot,
+	GraphRetrievalBenchmarkRun,
 } from "../schema/graph-retrieval-benchmarks";
 import { GraphRetrievalBenchmarkError } from "./benchmark-suites";
 
@@ -99,10 +98,6 @@ export async function startGraphRetrievalBenchmarkRunPair(
 	baselineRun: GraphRetrievalBenchmarkRun;
 	graphRun: GraphRetrievalBenchmarkRun;
 }> {
-	const graphRetrievalBenchmarkRuns = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkRuns,
-	);
 	const { baseline, graph } = input;
 	const samePairDefinition =
 		baseline.id !== graph.id &&

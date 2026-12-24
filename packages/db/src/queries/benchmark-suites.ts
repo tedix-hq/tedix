@@ -1,14 +1,15 @@
-import { coreTable } from "../core-store/client";
+import {
+	graphRetrievalBenchmarkCases,
+	graphRetrievalBenchmarkSuites,
+} from "../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, count, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	type GraphBenchmarkEdge,
-	type GraphBenchmarkPath,
-	type GraphRetrievalBenchmarkCase,
-	type GraphRetrievalBenchmarkSuite,
-	graphRetrievalBenchmarkCases as schemaGraphRetrievalBenchmarkCases,
-	graphRetrievalBenchmarkSuites as schemaGraphRetrievalBenchmarkSuites,
+import type {
+	GraphBenchmarkEdge,
+	GraphBenchmarkPath,
+	GraphRetrievalBenchmarkCase,
+	GraphRetrievalBenchmarkSuite,
 } from "../schema/graph-retrieval-benchmarks";
 
 export type GraphRetrievalBenchmarkErrorReason =
@@ -54,10 +55,6 @@ export async function createGraphRetrievalBenchmarkSuite(
 		createdAt: string;
 	},
 ): Promise<GraphRetrievalBenchmarkSuite> {
-	const graphRetrievalBenchmarkSuites = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkSuites,
-	);
 	const [created] = await db
 		.insert(graphRetrievalBenchmarkSuites)
 		.values({
@@ -103,10 +100,6 @@ export async function getGraphRetrievalBenchmarkSuite(
 	db: DbClient,
 	input: { organizationId: string; suiteId: string },
 ): Promise<GraphRetrievalBenchmarkSuite | null> {
-	const graphRetrievalBenchmarkSuites = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkSuites,
-	);
 	const [row] = await db
 		.select()
 		.from(graphRetrievalBenchmarkSuites)
@@ -147,10 +140,6 @@ export async function addGraphRetrievalBenchmarkCase(
 		createdAt: string;
 	},
 ): Promise<GraphRetrievalBenchmarkCase> {
-	const graphRetrievalBenchmarkCases = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkCases,
-	);
 	try {
 		const [created] = await db
 			.insert(graphRetrievalBenchmarkCases)
@@ -210,10 +199,6 @@ export async function listGraphRetrievalBenchmarkCases(
 		limit?: number;
 	},
 ): Promise<GraphRetrievalBenchmarkCase[]> {
-	const graphRetrievalBenchmarkCases = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkCases,
-	);
 	return db
 		.select()
 		.from(graphRetrievalBenchmarkCases)
@@ -255,14 +240,6 @@ export async function lockGraphRetrievalBenchmarkSuite(
 		lockedAt: string;
 	},
 ): Promise<GraphRetrievalBenchmarkSuite> {
-	const graphRetrievalBenchmarkCases = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkCases,
-	);
-	const graphRetrievalBenchmarkSuites = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkSuites,
-	);
 	const [suite] = await db
 		.select()
 		.from(graphRetrievalBenchmarkSuites)

@@ -46,7 +46,7 @@ async function fixture() {
 			id: string;
 			sourceFactId: string;
 			targetFactId: string;
-			relationType?: string;
+			relationType?: typeof memoryEdges.$inferInsert.relationType;
 			createdAt?: string;
 		}) =>
 			pg.insert(memoryEdges).values({
@@ -278,7 +278,7 @@ describe("graph projection health samples", () => {
 	});
 
 	it("considers only the 1,000 newest Postgres edges by creation time across tenants", async () => {
-		const { db, insertEdge, insertFact } = await fixture();
+		const { db, engine, insertEdge, insertFact } = await fixture();
 		await insertFact({ id: "a" });
 		await insertFact({ id: "b" });
 		await insertFact({ id: "foreign", orgId: "org-2" });
@@ -289,15 +289,14 @@ describe("graph projection health samples", () => {
 			createdAt: laterTime,
 		});
 		await insertEdge({ id: "outside", sourceFactId: "b", targetFactId: "a" });
-		for (let index = 0; index < 999; index++) {
-			await insertEdge({
-				id: `other-${index}`,
-				sourceFactId: "foreign",
-				targetFactId: "foreign",
-				relationType: `kind-${index}`,
-				createdAt: newestTime,
-			});
-		}
+		await engine.exec(`
+			INSERT INTO memory_facts (id, organization_id, content, fact_type)
+			SELECT 'target-' || n, 'org-2', 'Foreign target', 'technical'
+			FROM generate_series(1, 999) AS n;
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type, created_at)
+			SELECT 'other-' || n, 'foreign', 'target-' || n, 'related_to', '${newestTime}'
+			FROM generate_series(1, 999) AS n;
+		`);
 		const sample = await getGraphProjectionCanonicalEdgeSample(db, "org-1");
 		expect(sample.map((edge) => edge.id)).toEqual(["boundary"]);
 	});

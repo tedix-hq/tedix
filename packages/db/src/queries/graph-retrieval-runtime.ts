@@ -1,30 +1,19 @@
-import { coreTable } from "../core-store/client";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreStore } from "../core-store/dialect";
-import type { DbClient } from "../client";
-import { graphProjectionReadiness as schemaGraphProjectionReadiness } from "../schema/graph-projection";
 import {
-	graphRetrievalBenchmarkCases as schemaGraphRetrievalBenchmarkCases,
-	graphRetrievalBenchmarkRuns as schemaGraphRetrievalBenchmarkRuns,
-	graphRetrievalGraduationEvaluations as schemaGraphRetrievalGraduationEvaluations,
-} from "../schema/graph-retrieval-benchmarks";
-import { memoryEdges as schemaMemoryEdges } from "../schema/memory-edges";
-import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
-import { chunkForBoundParams } from "../utils/batch";
-
-/** D1 caps bound parameters at 100 per statement; keep IN() lists ≤50. */
-const D1_IN_LIST_CHUNK = 50;
+	graphProjectionReadiness,
+	graphRetrievalBenchmarkCases,
+	graphRetrievalBenchmarkRuns,
+	graphRetrievalGraduationEvaluations,
+	memoryEdges,
+	memoryFacts,
+} from "../schema-pg/core";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { DbClient } from "../client";
 
 export async function getGraphProjectionReadinessSnapshot(
 	db: DbClient,
 	organizationId: string,
 ) {
-	const graphProjectionReadiness = coreTable(
-		db,
-		schemaGraphProjectionReadiness,
-	);
 	const [row] = await db
 		.select()
 		.from(graphProjectionReadiness)
@@ -37,10 +26,6 @@ export async function getGraphRetrievalBenchmarkCaseById(
 	db: DbClient,
 	input: { organizationId: string; caseId: string },
 ) {
-	const graphRetrievalBenchmarkCases = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkCases,
-	);
 	const [row] = await db
 		.select()
 		.from(graphRetrievalBenchmarkCases)
@@ -58,92 +43,61 @@ export async function listCanonicalBenchmarkFacts(
 	db: DbClient,
 	input: { organizationId: string; factIds: string[] },
 ) {
-	const memoryFacts = coreTable(db, schemaMemoryFacts);
 	if (input.factIds.length === 0) return [];
-	const selectChunk = (chunk: string[]) =>
-		db
-			.select({
-				id: memoryFacts.id,
-				organizationId: memoryFacts.organizationId,
-				validFrom: memoryFacts.validFrom,
-				validTo: memoryFacts.validTo,
-				archivedAt: memoryFacts.archivedAt,
-			})
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, input.organizationId),
-					inArray(memoryFacts.id, chunk),
-				),
-			);
-	const rows: Awaited<ReturnType<typeof selectChunk>> = [];
-	for (const chunk of chunkForBoundParams(
-		[...new Set(input.factIds)],
-		D1_IN_LIST_CHUNK,
-	)) {
-		rows.push(...(await selectChunk(chunk)));
-	}
-	return rows;
+	return db
+		.select({
+			id: memoryFacts.id,
+			organizationId: memoryFacts.organizationId,
+			validFrom: memoryFacts.validFrom,
+			validTo: memoryFacts.validTo,
+			archivedAt: memoryFacts.archivedAt,
+		})
+		.from(memoryFacts)
+		.where(
+			and(
+				eq(memoryFacts.organizationId, input.organizationId),
+				sql`${memoryFacts.id} = ANY(${sql.param(input.factIds)}::text[])`,
+			),
+		);
 }
 
 export async function listCanonicalBenchmarkEdges(
 	db: DbClient,
 	input: { organizationId: string; sourceFactIds: string[] },
 ) {
-	const memoryEdges = coreTable(db, schemaMemoryEdges);
-	const memoryFacts = coreTable(db, schemaMemoryFacts);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	if (input.sourceFactIds.length === 0) return [];
 	const sourceFacts = alias(memoryFacts, "benchmark_source_facts");
 	const targetFacts = alias(memoryFacts, "benchmark_target_facts");
-	const selectChunk = (chunk: string[]) =>
-		db
-			.select({
-				sourceFactId: memoryEdges.sourceFactId,
-				targetFactId: memoryEdges.targetFactId,
-				relationType: memoryEdges.relationType,
-			})
-			.from(memoryEdges)
-			.innerJoin(
-				sourceFacts,
-				and(
-					eq(sourceFacts.id, memoryEdges.sourceFactId),
-					eq(sourceFacts.organizationId, input.organizationId),
-				),
-			)
-			.innerJoin(
-				targetFacts,
-				and(
-					eq(targetFacts.id, memoryEdges.targetFactId),
-					eq(targetFacts.organizationId, input.organizationId),
-				),
-			)
-			.where(inArray(memoryEdges.sourceFactId, chunk));
-	const rows: Awaited<ReturnType<typeof selectChunk>> = [];
-	for (const chunk of chunkForBoundParams(
-		[...new Set(input.sourceFactIds)],
-		D1_IN_LIST_CHUNK,
-	)) {
-		rows.push(...(await selectChunk(chunk)));
-	}
-	return rows;
+	return db
+		.select({
+			sourceFactId: memoryEdges.sourceFactId,
+			targetFactId: memoryEdges.targetFactId,
+			relationType: memoryEdges.relationType,
+		})
+		.from(memoryEdges)
+		.innerJoin(
+			sourceFacts,
+			and(
+				eq(sourceFacts.id, memoryEdges.sourceFactId),
+				eq(sourceFacts.organizationId, input.organizationId),
+			),
+		)
+		.innerJoin(
+			targetFacts,
+			and(
+				eq(targetFacts.id, memoryEdges.targetFactId),
+				eq(targetFacts.organizationId, input.organizationId),
+			),
+		)
+		.where(
+			sql`${memoryEdges.sourceFactId} = ANY(${sql.param(input.sourceFactIds)}::text[])`,
+		);
 }
 
 export async function getLatestGraphRetrievalPairEvaluation(
 	db: DbClient,
 	input: { organizationId: string; pairedRunKey: string },
 ) {
-	const graphRetrievalBenchmarkRuns = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkRuns,
-	);
-	const graphRetrievalGraduationEvaluations = coreTable(
-		db,
-		schemaGraphRetrievalGraduationEvaluations,
-	);
 	const [graphRun] = await db
 		.select({ id: graphRetrievalBenchmarkRuns.id })
 		.from(graphRetrievalBenchmarkRuns)

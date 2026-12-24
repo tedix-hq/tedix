@@ -1,13 +1,13 @@
-import { coreTable } from "../core-store/client";
-import { jsonParameter } from "../core-store/dialect";
+import {
+	graphRetrievalBenchmarkRuns,
+	graphRetrievalBenchmarkSuites,
+} from "../schema-pg/core";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
 	ELIGIBLE_BUILTIN_GRAPH_RETRIEVAL_SEED,
 	type GraphBenchmarkAggregateMetrics,
 	type GraphRetrievalBenchmarkRun,
-	graphRetrievalBenchmarkRuns as schemaGraphRetrievalBenchmarkRuns,
-	graphRetrievalBenchmarkSuites as schemaGraphRetrievalBenchmarkSuites,
 } from "../schema/graph-retrieval-benchmarks";
 import {
 	GraphRetrievalBenchmarkError,
@@ -30,14 +30,6 @@ export async function completeGraphRetrievalBenchmarkRun(
 		completedAt: string;
 	},
 ): Promise<GraphRetrievalBenchmarkRun> {
-	const graphRetrievalBenchmarkRuns = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkRuns,
-	);
-	const graphRetrievalBenchmarkSuites = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkSuites,
-	);
 	const [run] = await db
 		.select()
 		.from(graphRetrievalBenchmarkRuns)
@@ -123,14 +115,6 @@ export async function completeEligibleGraphRetrievalBenchmarkRunPair(
 	baselineRun: GraphRetrievalBenchmarkRun;
 	graphRun: GraphRetrievalBenchmarkRun;
 }> {
-	const graphRetrievalBenchmarkRuns = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkRuns,
-	);
-	const graphRetrievalBenchmarkSuites = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkSuites,
-	);
 	const runs = await db
 		.select()
 		.from(graphRetrievalBenchmarkRuns)
@@ -258,8 +242,8 @@ export async function completeEligibleGraphRetrievalBenchmarkRunPair(
 			END AS bigint)`,
 			aggregateMetrics: sql<GraphBenchmarkAggregateMetrics>`CASE
 				WHEN ${graphRetrievalBenchmarkRuns.id} = ${baselineRun.id}
-				THEN ${jsonParameter(db, baselineCompleted.aggregate)}
-				ELSE ${jsonParameter(db, graphCompleted.aggregate)}
+				THEN ${sql.param(baselineCompleted.aggregate, graphRetrievalBenchmarkRuns.aggregateMetrics)}::jsonb
+				ELSE ${sql.param(graphCompleted.aggregate, graphRetrievalBenchmarkRuns.aggregateMetrics)}::jsonb
 			END`,
 			totalInputTokens: sql<number>`CAST(CASE
 				WHEN ${graphRetrievalBenchmarkRuns.id} = ${baselineRun.id}
@@ -326,10 +310,6 @@ export async function getGraphRetrievalBenchmarkRun(
 	db: DbClient,
 	input: { organizationId: string; runId: string },
 ): Promise<GraphRetrievalBenchmarkRun | null> {
-	const graphRetrievalBenchmarkRuns = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkRuns,
-	);
 	const [row] = await db
 		.select()
 		.from(graphRetrievalBenchmarkRuns)
