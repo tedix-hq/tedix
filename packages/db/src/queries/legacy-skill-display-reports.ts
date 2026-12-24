@@ -8,30 +8,26 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { tediArtifacts as schemaTediArtifacts } from "../schema/tedi-artifacts";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
 import {
 	containsText,
-	coreStore,
 	jsonRead,
 	jsonType,
 	likeText,
-} from "../core-store/dialect";
-import { tediApprovalRequests as schemaApprovalRequests } from "../schema/approvals";
+} from "../core-store/pg-sql";
 import {
 	billingCostRollups as rollups,
+	platformCronCheckpoints as checkpoints,
+	runtimeSubmissions as submissions,
+	skillEntries as skills,
+	skillRuns as runs,
+	tediApprovalRequests as approvals,
+	tediArtifacts as artifacts,
 	tediCallCosts as callCosts,
+	tediCronExecutions as cron,
+	workAttempts as attempts,
+	workInteractions as interactions,
 } from "../schema-pg/core";
-import {
-	skillEntries as schemaSkillEntries,
-	skillRuns as schemaSkillRuns,
-} from "../schema/cognitive";
-import { tediCronExecutions as schemaTediCronExecutions } from "../schema/cron-executions";
-import { platformCronCheckpoints as schemaPlatformCronCheckpoints } from "../schema/platform-cron-executions";
-import { runtimeSubmissions as schemaRuntimeSubmissions } from "../schema/runtime-submissions";
-import { workInteractions as schemaWorkInteractions } from "../schema/work-interactions";
-import { workAttempts as schemaWorkAttempts } from "../schema/work-attempts";
 import type {
 	LegacyDisplayStateRow,
 	LegacySkillRunFallbacksReport,
@@ -41,24 +37,12 @@ export async function readLegacySkillRunFallbacksReport(
 	db: DbQueryClient,
 	now: Date,
 ): Promise<LegacySkillRunFallbacksReport> {
-	const postgres = coreStore(db) === "postgres";
-	const skills = coreTable(db, schemaSkillEntries);
-	const runs = coreTable(db, schemaSkillRuns);
-	const submissions = coreTable(db, schemaRuntimeSubmissions);
-	const approvals = coreTable(db, schemaApprovalRequests);
-	const checkpoints = coreTable(db, schemaPlatformCronCheckpoints);
-	const cron = coreTable(db, schemaTediCronExecutions);
 	const countWhere = (condition: SQL) =>
 		sql<number>`coalesce(sum(CASE WHEN ${condition} THEN 1 ELSE 0 END), 0)`.mapWith(
 			Number,
 		);
-	// D1 json_type raises on text that is not JSON; read a path only on valid JSON.
-	const validJson = (column: SQLWrapper) =>
-		postgres ? sql`${column} IS NOT NULL` : sql`json_valid(${column})`;
 	const absent = (column: SQLWrapper, path: readonly string[]) =>
-		sql`NOT coalesce(${validJson(column)} AND coalesce(${jsonType(db, column, path)}, 'null') <> 'null', false)`;
-	const jsonText = (column: SQLWrapper, path: readonly string[]) =>
-		sql`CASE WHEN ${validJson(column)} THEN ${jsonRead(db, column, path)} END`;
+		sql`coalesce(${jsonType(column, path)}, 'null') = 'null'`;
 	const openSubmission = sql`${submissions.status} IN ('admitted', 'running', 'reserved')`;
 	const liveApproval = sql`${approvals.status} IN ('pending', 'approved')`;
 
@@ -66,8 +50,7 @@ export async function readLegacySkillRunFallbacksReport(
 		.select({
 			factoryWorkflowsWithSlotGuard: countWhere(
 				containsText(
-					db,
-					postgres ? sql`${skills.files}::text` : sql`${skills.files}`,
+					sql`${skills.files}::text`,
 					"Outside the local slot window",
 				),
 			).as("factory_workflows_with_slot_guard"),
@@ -105,7 +88,7 @@ export async function readLegacySkillRunFallbacksReport(
 				sql`${liveApproval} AND ${approvals.actionType} = 'mcp.tool_call' AND ${approvals.consumedAt} IS NULL AND NOT ${absent(approvals.payload, ["target"])} AND ${absent(approvals.payload, ["target", "dispatchHash"])}`,
 			).as("owner_tool_approvals_without_dispatch_hash"),
 			repoCommitApprovalsWithoutFingerprint: countWhere(
-				sql`${liveApproval} AND ${jsonText(approvals.payload, ["kind"])} = 'repo_commit_write' AND ${absent(approvals.payload, ["changeFingerprint"])}`,
+				sql`${liveApproval} AND ${jsonRead(approvals.payload, ["kind"])} = 'repo_commit_write' AND ${absent(approvals.payload, ["changeFingerprint"])}`,
 			).as("repo_commit_approvals_without_fingerprint"),
 		})
 		.from(approvals);
@@ -168,19 +151,10 @@ const MARKDOWN_LEADING = ["#%", "> %", "- %", "* %", "+ %", "[ ] %", "[x] %"];
 export async function countLegacyDisplayStates(
 	db: DbQueryClient,
 ): Promise<LegacyDisplayStateRow[]> {
-	const attempts = coreTable(db, schemaWorkAttempts);
-	const interactions = coreTable(db, schemaWorkInteractions);
 	const delegationText = (column: SQL) =>
-		or(
-			...LEGACY_DELEGATION_PREFIXES.map((prefix) =>
-				likeText(db, column, prefix),
-			),
-		);
-	const feedSentence = jsonRead(db, attempts.metadata, ["feedSentence"]);
+		or(...LEGACY_DELEGATION_PREFIXES.map((prefix) => likeText(column, prefix)));
+	const feedSentence = jsonRead(attempts.metadata, ["feedSentence"]);
 	const subject = sql`${interactions.subject}`;
-	const skillRuns = coreTable(db, schemaSkillRuns);
-	const artifacts = coreTable(db, schemaTediArtifacts);
-	const skills = coreTable(db, schemaSkillEntries);
 	const statements: Array<{
 		path: string;
 		state: string;
@@ -209,16 +183,12 @@ export async function countLegacyDisplayStates(
 				.where(
 					and(
 						eq(
-							jsonRead(db, interactions.metadata, ["schema"]),
+							jsonRead(interactions.metadata, ["schema"]),
 							"tedix.decision-capture.v1",
 						),
 						or(
-							...MARKDOWN_INLINE.map((marker) =>
-								containsText(db, subject, marker),
-							),
-							...MARKDOWN_LEADING.map((pattern) =>
-								likeText(db, subject, pattern),
-							),
+							...MARKDOWN_INLINE.map((marker) => containsText(subject, marker)),
+							...MARKDOWN_LEADING.map((pattern) => likeText(subject, pattern)),
 						),
 					),
 				),
@@ -229,8 +199,8 @@ export async function countLegacyDisplayStates(
 				"skill run without revision evidence (legacy_run_missing_revision_evidence)",
 			query: db
 				.select({ rows: count() })
-				.from(skillRuns)
-				.where(isNull(skillRuns.skillRevision)),
+				.from(runs)
+				.where(isNull(runs.skillRevision)),
 		},
 		{
 			path: "clients-21",

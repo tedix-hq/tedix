@@ -8,34 +8,27 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import { observerFlag } from "./repository-observer";
-import { coreStore } from "../core-store/dialect";
 import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { gitCommitAliases } from "../schema/git-commit-aliases";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems, workItemComments } from "../schema/work-items";
-import { kernelRequests } from "../schema/kernel-requests";
+import { externalAgentAttributions as partitionAttributions } from "../schema/external-agent-identity";
 import {
 	externalAgentAttributions,
 	externalAgentReviewEvidence,
-} from "../schema/external-agent-identity";
-import { learningInteractionEvents } from "../schema/learning-feedback";
-import {
-	workInteractions,
+	gitCommitAliases,
+	kernelRequests,
+	learningInteractionEvents,
+	workAttempts,
 	workInteractionCardRevisions,
-} from "../schema/work-interactions";
+	workInteractions,
+	workItemComments,
+	workItems,
+} from "../schema-pg/core";
 
-/** Documents read back as JSON text on both stores; Postgres holds them as jsonb. */
+/** The jsonb documents read back as JSON text. */
 function sources(db: DbQueryClient) {
-	const postgres = coreStore(db) === "postgres";
-	const text = (column: SQLWrapper) =>
-		postgres
-			? sql<string | null>`${column}::text`
-			: sql<string | null>`${column}`;
+	const text = (column: SQLWrapper) => sql<string | null>`${column}::text`;
 	const object = (pairs: SQL) =>
-		postgres
-			? sql<string | null>`jsonb_build_object(${pairs})::text`
-			: sql<string | null>`json_object(${pairs})`;
+		sql<string | null>`jsonb_build_object(${pairs})::text`;
 	return {
 		"work_attempts.metadata": {
 			table: workAttempts,
@@ -97,24 +90,12 @@ function sources(db: DbQueryClient) {
 }
 export type CountLocation = keyof ReturnType<typeof sources>;
 
-async function read<T>(
-	db: DbQueryClient,
-	statement: SQLWrapper & PromiseLike<T>,
-): Promise<T> {
-	if (coreStore(db) === "d1")
-		await db.all(sql`EXPLAIN QUERY PLAN ${statement.getSQL()}`);
-	return await statement;
-}
-
 export function hasCommitAliases(db: DbQueryClient, repository: string) {
-	return read(
-		db,
-		db
-			.select({ present: sql<number>`1`.as("present") })
-			.from(gitCommitAliases)
-			.where(eq(gitCommitAliases.repository, repository))
-			.limit(1),
-	);
+	return db
+		.select({ present: sql<number>`1`.as("present") })
+		.from(gitCommitAliases)
+		.where(eq(gitCommitAliases.repository, repository))
+		.limit(1);
 }
 
 export function readCommitAliasCountPage(
@@ -124,20 +105,41 @@ export function readCommitAliasCountPage(
 ) {
 	const source = sources(db)[location];
 	// Filter after paging so sparse locations cannot turn a page into a table scan.
-	return read(
-		db,
-		db
-			.select({
-				id: source.table.id,
-				value: source.value.as("value"),
-				state: source.state.as("state"),
-				eligible: source.eligible.as("eligible"),
-			})
-			.from(source.table)
-			.where(gt(source.table.id, after))
-			.orderBy(source.table.id)
-			.limit(200),
-	);
+	return db
+		.select({
+			id: source.table.id,
+			value: source.value.as("value"),
+			state: source.state.as("state"),
+			eligible: source.eligible.as("eligible"),
+		})
+		.from(source.table)
+		.where(gt(source.table.id, after))
+		.orderBy(source.table.id)
+		.limit(200);
+}
+
+/** The same page of commit attributions that retention moved to a D1 log partition. */
+export async function readPartitionCommitAliasCountPage(
+	partition: DbQueryClient,
+	after: string,
+) {
+	const page = partition
+		.select({
+			id: partitionAttributions.id,
+			value: sql<
+				string | null
+			>`json_object('targetId', ${partitionAttributions.targetId})`.as("value"),
+			state: sql<string | null>`NULL`.as("state"),
+			eligible: sql<number>`${partitionAttributions.targetType} = 'commit'`.as(
+				"eligible",
+			),
+		})
+		.from(partitionAttributions)
+		.where(gt(partitionAttributions.id, after))
+		.orderBy(partitionAttributions.id)
+		.limit(200);
+	await partition.all(sql`EXPLAIN QUERY PLAN ${page.getSQL()}`);
+	return await page;
 }
 
 export function findStoredOldCommits(
@@ -159,16 +161,9 @@ export function findStoredOldCommits(
 					: eq(gitCommitAliases.oldSha, candidate),
 			),
 		);
-	return read(
-		db,
-		db
-			.select({ sha: candidate.as("sha") })
-			.from(
-				coreStore(db) === "postgres"
-					? sql`unnest(${pgTextArray(candidates)}::text[]) AS candidate(value)`
-					: sql`json_each(${JSON.stringify(candidates)}) AS candidate`,
-			)
-			.where(exists(match))
-			.limit(200),
-	);
+	return db
+		.select({ sha: candidate.as("sha") })
+		.from(sql`unnest(${pgTextArray(candidates)}::text[]) AS candidate(value)`)
+		.where(exists(match))
+		.limit(200);
 }

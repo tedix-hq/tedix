@@ -8,6 +8,7 @@ import { getLogStores } from "@tedix/db/log-stores";
 import {
 	hasCommitAliases,
 	readCommitAliasCountPage,
+	readPartitionCommitAliasCountPage,
 	findStoredOldCommits,
 } from "@tedix/db/queries/commit-alias-counts";
 import { withD1Ledger } from "@tedix/db/d1-ledger";
@@ -97,7 +98,7 @@ export async function countCommitAliasPage(
 	return withD1Ledger(
 		"commit-alias-count",
 		async () => {
-			// Pace reads (each includes EXPLAIN), including the first page on resume.
+			// Pace reads, including the first page on resume.
 			const paced = async <T>(read: () => PromiseLike<T>) => {
 				await new Promise((resolve) => setTimeout(resolve, 2_000));
 				return await read();
@@ -144,7 +145,9 @@ export async function countCommitAliasPage(
 				return { ...result, status: "no_aliases" as const, cursor: null };
 			}
 			const rows = await paced(() =>
-				readCommitAliasCountPage(store.db, cursor.location, cursor.after),
+				cursor.store === "main"
+					? readCommitAliasCountPage(db, cursor.location, cursor.after)
+					: readPartitionCommitAliasCountPage(store.db, cursor.after),
 			);
 			const candidates = rows.map((row) =>
 				row.eligible

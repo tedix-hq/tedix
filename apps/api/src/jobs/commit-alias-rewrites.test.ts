@@ -198,7 +198,6 @@ it("stops at a refused update and rolls back its audit and update together", asy
 	).toEqual([{ version: 1 }]);
 });
 
-// D1 only: an overloaded D1 batch is not retried, and D1 rolls the batch back.
 it("stops at a database refusal and rolls back its audit and update together", async () => {
 	const f = await fixture();
 	await f.addWork("observer");

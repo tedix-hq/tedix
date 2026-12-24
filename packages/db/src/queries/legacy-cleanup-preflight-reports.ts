@@ -9,7 +9,6 @@
 
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreStore } from "../core-store/dialect";
 import { columnFixPreflightChecks } from "./legacy-cleanup-preflight/column-fix";
 import { identityPreflightChecks } from "./legacy-cleanup-preflight/identity";
 import { memoryPreflightChecks } from "./legacy-cleanup-preflight/memory";
@@ -44,8 +43,6 @@ async function runChecks(
 	checks: PreflightCheck[],
 	deadline: number,
 ): Promise<{ rows: LegacyCleanupPreflightRow[]; complete: boolean }> {
-	if (coreStore(db) !== "postgres")
-		throw new Error("Legacy clean-up preflight reports read Postgres only");
 	const rows: LegacyCleanupPreflightRow[] = [];
 	for (const { check, staleFigure, statement } of checks) {
 		const base = {
@@ -95,8 +92,6 @@ export async function readColumnFixPreflight(
 	db: DbQueryClient,
 	input: { deadline: number },
 ) {
-	if (coreStore(db) !== "postgres")
-		throw new Error("Legacy clean-up preflight reports read Postgres only");
 	const { columns, checks } = await columnFixPreflightChecks(db);
 	const counted = await runChecks(db, checks, input.deadline);
 	return {

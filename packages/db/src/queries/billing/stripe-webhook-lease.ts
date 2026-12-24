@@ -1,7 +1,6 @@
 import { stripeWebhookEvents } from "../../schema-pg/core";
 import { and, eq, gt, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
 import { type StripeWebhookEvent } from "../../schema/billing";
 
 export type StripeWebhookLease = Pick<
@@ -9,17 +8,12 @@ export type StripeWebhookLease = Pick<
 	"eventId" | "attemptCount"
 >;
 
-function ownsStripeWebhookLease(db: DbClient, lease: StripeWebhookLease) {
+function ownsStripeWebhookLease(lease: StripeWebhookLease) {
 	return and(
 		eq(stripeWebhookEvents.eventId, lease.eventId),
 		eq(stripeWebhookEvents.status, "processing"),
 		eq(stripeWebhookEvents.attemptCount, lease.attemptCount),
-		coreStore(db) === "postgres"
-			? gt(sql`${stripeWebhookEvents.leaseExpiresAt}::timestamptz`, sql`now()`)
-			: gt(
-					stripeWebhookEvents.leaseExpiresAt,
-					sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-				),
+		gt(sql`${stripeWebhookEvents.leaseExpiresAt}::timestamptz`, sql`now()`),
 	);
 }
 
@@ -41,7 +35,7 @@ export function buildMarkStripeWebhookEventProcessedStatement(
 			processedAt: input.now,
 			updatedAt: input.now,
 		})
-		.where(and(ownsStripeWebhookLease(db, input), guard));
+		.where(and(ownsStripeWebhookLease(input), guard));
 }
 
 export async function markStripeWebhookEventProcessed(
@@ -70,5 +64,5 @@ export async function markStripeWebhookEventFailed(
 			lastError: input.error.slice(0, 2_000),
 			updatedAt: input.now,
 		})
-		.where(ownsStripeWebhookLease(db, input));
+		.where(ownsStripeWebhookLease(input));
 }

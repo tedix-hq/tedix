@@ -1,12 +1,14 @@
-import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { observerFlag } from "./repository-observer";
-import { anyIds, coreStore, jsonParameter } from "../core-store/dialect";
+import { anyIds, jsonParameter } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { gitCommitAliases } from "../schema/git-commit-aliases";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems } from "../schema/work-items";
-import { kernelRequests } from "../schema/kernel-requests";
-import { auditWriteTable } from "./audit-delivery/tables";
+import {
+	gitCommitAliases,
+	kernelRequests,
+	workAttempts,
+	workItems,
+} from "../schema-pg/core";
+import { coreAuditWriteTable } from "./audit-delivery/tables";
 
 export async function readCommitAliasReplacements(
 	db: DbQueryClient,
@@ -16,7 +18,7 @@ export async function readCommitAliasReplacements(
 	const edges = new Map<string, string>();
 	let frontier = [...new Set(candidates)];
 	for (let hop = 0; hop < 4 && frontier.length; hop++) {
-		const query = db
+		const rows = await db
 			.select({
 				oldSha: gitCommitAliases.oldSha,
 				newSha: gitCommitAliases.newSha,
@@ -25,12 +27,9 @@ export async function readCommitAliasReplacements(
 			.where(
 				and(
 					eq(gitCommitAliases.repository, repository),
-					anyIds(db, gitCommitAliases.oldSha, frontier),
+					anyIds(gitCommitAliases.oldSha, frontier),
 				),
 			);
-		if (coreStore(db) === "d1")
-			await db.all(sql`EXPLAIN QUERY PLAN ${query.getSQL()}`);
-		const rows = await query;
 		for (const row of rows) edges.set(row.oldSha, row.newSha);
 		frontier = [...new Set(rows.map((row) => row.newSha))].filter(
 			(sha) => !edges.has(sha) && !/^0{40}$/.test(sha),
@@ -63,7 +62,7 @@ export interface CommitAliasRewriteRecord {
 	changes: Array<{ from: string; to: string }>;
 }
 
-/** Audit and CAS update share the same D1 transaction; no audit for a lost CAS. */
+/** Audit and CAS update share one transaction; no audit for a lost CAS. */
 export async function rewriteCommitAliasBatch(
 	db: DbQueryClient,
 	input: {
@@ -94,10 +93,7 @@ export async function rewriteCommitAliasBatch(
 			: input.location === "work_items.metadata"
 				? workItems.orgId
 				: workAttempts.orgId;
-	const postgres = coreStore(db) === "postgres";
-	// Postgres stores these documents as jsonb; D1 compares and writes the text.
-	const document = (text: string) =>
-		postgres ? sql`${text}::text::jsonb` : sql`${text}`;
+	const document = (text: string) => sql`${text}::text::jsonb`;
 	const statements = input.records.flatMap((row) => {
 		const predicate = and(
 			eq(table.id, row.id),
@@ -113,7 +109,7 @@ export async function rewriteCommitAliasBatch(
 					? sql`${observerFlag(db, workItems)} = 1`
 					: undefined,
 		);
-		const audit = db.insert(auditWriteTable(db)).select(
+		const audit = db.insert(coreAuditWriteTable(db)).select(
 			db
 				.select({
 					id: sql<string>`${crypto.randomUUID()}`.as("id"),
@@ -123,17 +119,14 @@ export async function rewriteCommitAliasBatch(
 					action: sql<string>`'commit_alias.rewritten'`.as("action"),
 					resourceType: sql<string>`${input.location}`.as("resource_type"),
 					resourceId: sql<string>`${table.id}`.as("resource_id"),
-					metadata: sql<Record<string, unknown>>`${jsonParameter(db, {
+					metadata: sql<Record<string, unknown>>`${jsonParameter({
 						runId: input.runId,
 						repository: input.repository,
 						changes: row.changes,
 					})}`.as("metadata"),
 					ipAddress: sql<string | null>`NULL`.as("ip_address"),
 					userAgent: sql<string | null>`NULL`.as("user_agent"),
-					timestamp:
-						sql<Date>`${postgres ? sql`CURRENT_TIMESTAMP` : sql`unixepoch()`}`.as(
-							"timestamp",
-						),
+					timestamp: sql<Date>`CURRENT_TIMESTAMP`.as("timestamp"),
 				})
 				.from(table)
 				.where(predicate),
@@ -167,10 +160,6 @@ export async function rewriteCommitAliasBatch(
 							.returning({ id: workAttempts.id });
 		return [audit, update];
 	});
-	// Explain every statement before execution, including the audit's SELECT.
-	if (!postgres)
-		for (const statement of statements as SQLWrapper[])
-			await db.all(sql`EXPLAIN QUERY PLAN ${statement.getSQL()}`);
 	const results = await db.batch(
 		statements as [
 			(typeof statements)[number],
