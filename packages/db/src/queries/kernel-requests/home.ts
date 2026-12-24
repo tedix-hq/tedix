@@ -1,14 +1,11 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/dialect";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import {
-	kernelRequests as d1KernelRequests,
-	type KernelRequestRow,
-} from "../../schema/kernel-requests";
-import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../../schema/runtime-event-ledgers";
+	kernelRequests,
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+} from "../../schema-pg/core";
 import { scoped } from "./request-guards";
 import type { KernelRequestScope } from "./transition-types";
 
@@ -28,8 +25,7 @@ export async function publishKernelRequestReport(
 		now: string;
 	},
 ) {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
-	const kernelRequests = coreTable(db, d1KernelRequests);
+	const { snapshot } = kernelRequests;
 	await db
 		.insert(kernelRuntimeEvents)
 		.select(
@@ -43,7 +39,10 @@ export async function publishKernelRequestReport(
 					),
 					runId: sql<string>`${p.runId}`.as("run_id"),
 					messageId: sql<string>`${p.messageId}`.as("message_id"),
-					payload: jsonParameter(db, p.payload).as("payload"),
+					payload:
+						sql`${sql.param(p.payload, kernelRuntimeEvents.payload)}::jsonb`.as(
+							"payload",
+						),
 					runtimeBackend: sql<"custom">`'custom'`.as("runtime_backend"),
 					createdAt: sql<string>`${p.now}`.as("created_at"),
 				})
@@ -52,9 +51,9 @@ export async function publishKernelRequestReport(
 					and(
 						scoped(p),
 						eq(kernelRequests.version, p.expectedVersion),
-						sql`${jsonRead(db, kernelRequests.snapshot, ["acceptanceKey"])} = ${p.acceptanceKey}`,
-						sql`${jsonRead(db, kernelRequests.snapshot, ["delivery", "intentId"])} = ${p.intentId}`,
-						sql`${jsonRead(db, kernelRequests.snapshot, ["delivery", "status"])} = 'pending'`,
+						sql`${snapshot} ->> 'acceptanceKey' = ${p.acceptanceKey}`,
+						sql`${snapshot} #>> '{delivery,intentId}' = ${p.intentId}`,
+						sql`${snapshot} #>> '{delivery,status}' = 'pending'`,
 						sql`EXISTS (SELECT 1 FROM organization_members m WHERE m.organization_id=${p.organizationId} AND m.descope_user_id=${p.ownerUserId} AND m.status='active')`,
 						sql`(NOT EXISTS (SELECT 1 FROM kernel_conversation_grants g WHERE g.organization_id=${p.organizationId} AND g.conversation_id=${p.conversationId}) OR EXISTS (SELECT 1 FROM kernel_conversation_grants g WHERE g.organization_id=${p.organizationId} AND g.conversation_id=${p.conversationId} AND g.grantee_descope_user_id=${p.ownerUserId}))`,
 						sql`EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${p.organizationId} AND w.id=${p.workItemId} AND w.disposition != 'cancelled')`,
@@ -73,7 +72,7 @@ export async function publishKernelRequestReport(
 					eq(kernelRuntimeEvents.organizationId, p.organizationId),
 					eq(kernelRuntimeEvents.conversationId, p.conversationId),
 					eq(kernelRuntimeEvents.runId, p.runId),
-					sql`${jsonRead(db, kernelRuntimeEvents.payload, ["metadata", "requestId"])} = ${p.id}`,
+					sql`${kernelRuntimeEvents.payload} #>> '{metadata,requestId}' = ${p.id}`,
 				),
 			)
 			.limit(1)
@@ -86,7 +85,6 @@ export async function getHomeKernelRequest(
 	organizationId: string,
 	runId: string,
 ) {
-	const kernelRequests = coreTable(db, d1KernelRequests);
 	return (
 		await db
 			.select()
@@ -106,23 +104,16 @@ export async function getHomeKernelRequest(
 /** Field-only projection preserves concurrent run metadata and never changes execution settlement. */
 export async function projectKernelRequestOnHomeRun(
 	db: DbQueryClient,
-	row: KernelRequestRow,
+	row: typeof kernelRequests.$inferSelect,
 ) {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
+	const { metadata } = kernelRuntimeRuns;
 	await db
 		.update(kernelRuntimeRuns)
 		.set({
-			metadata: jsonWrite(
-				db,
-				jsonWrite(
-					db,
-					kernelRuntimeRuns.metadata,
-					["kernelRequestAcceptance"],
-					row.snapshot,
-				),
-				["kernelRequestId"],
-				row.id,
-			),
+			metadata: sql`jsonb_set(
+				jsonb_set(coalesce(${metadata}, '{}'::jsonb), '{kernelRequestAcceptance}', ${sql.param(row.snapshot, kernelRequests.snapshot)}::jsonb),
+				'{kernelRequestId}', to_jsonb(${row.id}::text)
+			)`,
 		})
 		.where(
 			and(

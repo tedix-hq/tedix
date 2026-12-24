@@ -5500,7 +5500,7 @@ export const kernelRuntimeEvents = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind", { enum: TEDI_RUNTIME_EVENT_KIND_VALUES }).notNull(),
 		conversationId: text("conversation_id").notNull(),
 		runId: text("run_id"),
 		messageId: text("message_id"),
@@ -5509,11 +5509,16 @@ export const kernelRuntimeEvents = pgTable(
 		childRunId: text("child_run_id"),
 		sequence: bigint("sequence", { mode: "number" }),
 		delta: text("delta"),
-		payload: jsonb("payload"),
-		runtimeBackend: text("runtime_backend").notNull().default("custom"),
+		payload: jsonb("payload").$type<Record<string, JsonValue>>(),
+		runtimeBackend: text("runtime_backend", {
+			enum: TEDI_RUNTIME_BACKEND_VALUES,
+		})
+			.notNull()
+			.default("custom"),
 		runtimeExternalId: text("runtime_external_id"),
 		runtimeExternalUrl: text("runtime_external_url"),
-		runtimeMetadata: jsonb("runtime_metadata"),
+		runtimeMetadata:
+			jsonb("runtime_metadata").$type<Record<string, JsonValue>>(),
 		traceId: text("trace_id"),
 		createdAt: text("created_at")
 			.notNull()

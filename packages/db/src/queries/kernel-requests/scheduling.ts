@@ -1,9 +1,8 @@
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
-import { kernelRequests as d1KernelRequests } from "../../schema/kernel-requests";
+import { pgTextArray } from "../../core-store/dialect";
+import { kernelRequests, kernelRuntimeRuns } from "../../schema-pg/core";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { prefixedColumns } from "../../utils/select";
@@ -22,7 +21,6 @@ export async function rearmKernelRequestTimers(
 	db: DbQueryClient,
 	requests: RearmKernelRequestParams[],
 ) {
-	const kernelRequests = coreTable(db, d1KernelRequests);
 	for (let offset = 0; offset < requests.length; offset += 20) {
 		const statements = requests.slice(offset, offset + 20).map((p) =>
 			db
@@ -45,10 +43,8 @@ export async function listDueKernelRequestsWithHomeRuns(
 	db: DbQueryClient,
 	p: { organizationId: string; now: string; limit: number },
 ) {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workItems = coreTable(db, d1WorkItems);
-	const kernelRequests = coreTable(db, d1KernelRequests);
 	const work = prefixedColumns(workItems, "home_work");
 	const attempt = prefixedColumns(workAttempts, "home_attempt");
 	const rows = await db
@@ -85,7 +81,7 @@ export async function listDueKernelRequestsWithHomeRuns(
 				eq(workItems.orgId, kernelRequests.organizationId),
 				eq(
 					workItems.id,
-					sql`coalesce(${jsonRead(db, kernelRuntimeRuns.metadata, ["workItemId"])}, ${jsonRead(db, kernelRuntimeRuns.runtimeMetadata, ["workItemId"])})`,
+					sql`coalesce(${kernelRuntimeRuns.metadata} ->> 'workItemId', ${kernelRuntimeRuns.runtimeMetadata} ->> 'workItemId')`,
 				),
 			),
 		)
@@ -127,24 +123,16 @@ export async function listDueKernelRequestOrganizations(
 	db: DbQueryClient,
 	now: string,
 ) {
-	const kernelRequests = coreTable(db, d1KernelRequests);
-	return (
-		db
-			.select({ organizationId: sql<string>`${kernelRequests.organizationId}` })
-			// GROUP BY otherwise favors a full scan of the tenant-leading index.
-			.from(
-				coreStore(db) === "postgres"
-					? kernelRequests
-					: sql`${kernelRequests} INDEXED BY kernel_requests_global_due_idx`,
-			)
-			.where(lte(kernelRequests.nextDueAt, now))
-			.groupBy(kernelRequests.organizationId)
-			.orderBy(
-				sql`min(${kernelRequests.nextDueAt})`,
-				asc(kernelRequests.organizationId),
-			)
-			.limit(5)
-	);
+	return db
+		.select({ organizationId: kernelRequests.organizationId })
+		.from(kernelRequests)
+		.where(lte(kernelRequests.nextDueAt, now))
+		.groupBy(kernelRequests.organizationId)
+		.orderBy(
+			sql`min(${kernelRequests.nextDueAt})`,
+			asc(kernelRequests.organizationId),
+		)
+		.limit(5);
 }
 
 /** Advance only active repository timers after an authenticated observer event. */
@@ -157,7 +145,6 @@ export async function wakeRepositoryKernelRequests(
 		now: string;
 	},
 ) {
-	const kernelRequests = coreTable(db, d1KernelRequests);
 	// Only scheduling metadata changes: events are hints, never acceptance evidence.
 	const statement = db
 		.update(kernelRequests)
@@ -166,11 +153,14 @@ export async function wakeRepositoryKernelRequests(
 			and(
 				eq(kernelRequests.organizationId, p.organizationId),
 				sql`${kernelRequests.nextDueAt} > ${p.now}`,
-				sql`(${p.workAttempts ? 1 : 0} = 1 and ${kernelRequests.sourceKind} = 'work_attempt' or ${
-					coreStore(db) === "postgres"
-						? sql`exists (select 1 from jsonb_array_elements(${jsonRead(db, kernelRequests.snapshot, ["checks"], "json")}) as c(value) where c.value->>'kind' = 'repository_delivery' and ${anyIds(db, sql`c.value->>'targetId'`, p.targetIds)})`
-						: sql`exists (select 1 from json_each(${kernelRequests.snapshot}, '$.checks') as c where json_extract(c.value, '$.kind') = 'repository_delivery' and ${anyIds(db, sql`json_extract(c.value, '$.targetId')`, p.targetIds)})`
-				})`,
+				sql`(
+					${p.workAttempts}::boolean and ${kernelRequests.sourceKind} = 'work_attempt'
+					or exists (
+						select 1 from jsonb_array_elements(${kernelRequests.snapshot} -> 'checks') as c(value)
+						where c.value ->> 'kind' = 'repository_delivery'
+						and c.value ->> 'targetId' = ANY(${pgTextArray(p.targetIds)}::text[])
+					)
+				)`,
 			),
 		);
 	return db.run(statement.getSQL());

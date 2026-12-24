@@ -8,8 +8,6 @@ import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createDbQueryClient } from "../query-client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getKernelRequest,
@@ -79,27 +77,6 @@ const transition = {
 };
 
 describe("kernel request persistence", () => {
-	it("uses an indexed due-time range for tenant discovery on D1", async () => {
-		let query = "";
-		const sqlite = createMigratedSqlite();
-		onTestFinished(() => sqlite.close());
-		const db = createDbQueryClient(
-			createD1Facade(sqlite, {
-				onPrepare(sql) {
-					query = sql;
-				},
-			}),
-		);
-		await listDueKernelRequestOrganizations(db, now);
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(now, 5)
-			.map((row) => String(row.detail))
-			.join(" | ");
-		expect(plan).toMatch(
-			/SEARCH kernel_requests USING (?:COVERING )?INDEX \S+ \(next_due_at<\?\)/,
-		);
-	});
 	it("uses an indexed due-time range for tenant discovery on Postgres", async () => {
 		const queries: Array<{ sql: string; params: unknown[] }> = [];
 		const { db, engine } = await fixture((sql, params) =>
