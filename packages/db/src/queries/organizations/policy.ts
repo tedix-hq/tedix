@@ -1,13 +1,8 @@
-import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { and, inArray, eq } from "drizzle-orm";
+import { organizations, projects } from "../../schema-pg/core";
 import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type Organization,
-	organizations as d1Organizations,
-} from "../../schema/organizations";
-import { projects as d1Projects } from "../../schema/projects";
+import { type Organization } from "../../schema/organizations";
 
 /**
  * True once offboarding has started: phase-one cancellation stamps
@@ -30,7 +25,6 @@ async function getOrganizationRoutingMetadata(db: DbQueryClient, id: string) {
 		db,
 		["organization-metadata", id],
 		async () => {
-			const organizations = coreTable(db, d1Organizations);
 			const [row] = await db
 				.select({ metadata: organizations.metadata })
 				.from(organizations)
@@ -82,14 +76,13 @@ export async function getOrganizationSessionProjectBindings(
 	db: DbQueryClient,
 	id: string,
 ) {
-	const projects = coreTable(db, d1Projects);
 	const metadata = await getOrganizationRoutingMetadata(db, id);
 	const bindings = metadata?.sessionProjectBindings ?? [];
 	const ids = [...new Set(bindings.map((binding) => binding.projectId))];
 	const targets = await db
 		.select({ id: projects.id })
 		.from(projects)
-		.where(and(eq(projects.orgId, id), anyIds(db, projects.id, ids)));
+		.where(and(eq(projects.orgId, id), inArray(projects.id, ids)));
 	const valid = new Set(targets.map((target) => target.id));
 	return bindings.filter((binding) => valid.has(binding.projectId));
 }

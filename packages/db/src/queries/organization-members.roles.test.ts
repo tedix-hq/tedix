@@ -1,10 +1,8 @@
-import { coreTable } from "../core-store/client";
+import { organizationMembers, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 
-import { organizationMembers } from "../schema/organization-members";
-import { organizations } from "../schema/organizations";
 import { countActiveBuilderSeats } from "./member-seats";
 import { getMemberById } from "./member-reads";
 import { updateMemberRole } from "./organization-members";
@@ -14,11 +12,11 @@ const ORG = "org-roles";
 async function setup() {
 	const { db, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	await db.insert(coreTable(db, organizations)).values([
+	await db.insert(organizations).values([
 		{ id: ORG, name: "Role test", slug: "role-test" },
 		{ id: "other-org", name: "Other organization", slug: "other-organization" },
 	]);
-	await db.insert(coreTable(db, organizationMembers)).values(
+	await db.insert(organizationMembers).values(
 		["first", "second"].map((id) => ({
 			id,
 			organizationId: ORG,
@@ -42,7 +40,7 @@ it("counts active human builders in the selected organization", async () => {
 		{ id: "agent", role: "member", kind: "external_agent" },
 		{ id: "other-owner", role: "owner", organizationId: "other-org" },
 	] as const;
-	await db.insert(coreTable(db, organizationMembers)).values(
+	await db.insert(organizationMembers).values(
 		memberships.map((membership) => ({
 			organizationId: ORG,
 			email: `${membership.id}@example.com`,
@@ -71,10 +69,10 @@ describe("updateMemberRole", () => {
 	it("does not count inactive or foreign owners and preserves ordinary role changes", async () => {
 		const db = await setup();
 		await db
-			.update(coreTable(db, organizationMembers))
+			.update(organizationMembers)
 			.set({ status: "deactivated" })
 			.where(eq(organizationMembers.id, "second"));
-		await db.insert(coreTable(db, organizationMembers)).values({
+		await db.insert(organizationMembers).values({
 			id: "foreign-owner",
 			organizationId: "other-org",
 			descopeUserId: "foreign-owner",
@@ -92,7 +90,7 @@ describe("updateMemberRole", () => {
 		expect((await updateMemberRole(db, ORG, "first", "owner"))?.role).toBe(
 			"owner",
 		);
-		await db.insert(coreTable(db, organizationMembers)).values({
+		await db.insert(organizationMembers).values({
 			id: "member",
 			organizationId: ORG,
 			descopeUserId: "member",

@@ -1,4 +1,9 @@
 import type {
+	OrganizationFeatures,
+	OrganizationMetadata,
+} from "../schema/organizations";
+import { createdByKinds } from "../schema/os-actor-kinds";
+import type {
 	PrincipalType,
 	PrincipalIdentityStatus,
 } from "../schema/principal-identities";
@@ -7294,10 +7299,14 @@ export const organizationMembers = pgTable(
 			.notNull()
 			.default("human"),
 		representedUserId: text("represented_user_id"),
-		role: text("role").notNull().default("member"),
+		role: text("role", { enum: ["owner", "admin", "member", "viewer"] })
+			.notNull()
+			.default("member"),
 		customPermissions:
 			jsonb("custom_permissions").$type<OrganizationPermission[]>(),
-		status: text("status").default("active"),
+		status: text("status", {
+			enum: ["active", "invited", "deactivated"],
+		}).default("active"),
 		invitedAt: text("invited_at"),
 		inviteAcceptedAt: text("invite_accepted_at"),
 		invitedBy: text("invited_by"),
@@ -7403,8 +7412,8 @@ export const organizations = pgTable(
 		logoUrl: text("logo_url"),
 		description: text("description"),
 		appsCount: bigint("apps_count", { mode: "number" }).default(0),
-		features: jsonb("features"),
-		metadata: jsonb("metadata"),
+		features: jsonb("features").$type<OrganizationFeatures>(),
+		metadata: jsonb("metadata").$type<OrganizationMetadata>(),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -8245,8 +8254,10 @@ export const osWorkspaceProjects = pgTable(
 		organizationId: text("organization_id").notNull(),
 		workspaceId: text("workspace_id").notNull(),
 		projectId: text("project_id").notNull(),
-		status: text("status").notNull().default("active"),
-		createdByKind: text("created_by_kind").notNull(),
+		status: text("status", { enum: ["active", "removed"] })
+			.notNull()
+			.default("active"),
+		createdByKind: text("created_by_kind", { enum: createdByKinds }).notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()

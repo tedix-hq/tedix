@@ -1,13 +1,9 @@
-import { coreTable } from "../core-store/client";
-import { jsonRead, booleanValue } from "../core-store/dialect";
+import { apps, organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { apps as d1Apps } from "../schema/apps";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
-import { tedis as d1Tedis } from "../schema/tedis";
-import { chunkForBoundParams } from "../utils/batch";
+import { pgTextArray } from "../core-store/dialect";
 import { isOrganizationOffboarding } from "./organizations/policy";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type {
 	MemberRole,
 	MemberStatus,
@@ -31,12 +27,10 @@ export async function getMembersByOrganization(
 		offset?: number;
 	},
 ): Promise<OrganizationMember[]> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-
 	return db
 		.select()
 		.from(organizationMembers)
-		.where(memberFilters(organizationMembers, organizationId, opts))
+		.where(memberFilters(organizationId, opts))
 		.orderBy(desc(organizationMembers.createdAt))
 		.limit(opts?.limit ?? 100)
 		.offset(opts?.offset ?? 0);
@@ -47,15 +41,10 @@ export async function countMembersByOrganization(
 	organizationId: string,
 	opts?: { status?: MemberStatus; role?: MemberRole },
 ): Promise<number> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	return db.$count(
-		organizationMembers,
-		memberFilters(organizationMembers, organizationId, opts),
-	);
+	return db.$count(organizationMembers, memberFilters(organizationId, opts));
 }
 
 function memberFilters(
-	organizationMembers: typeof d1OrganizationMembers,
 	organizationId: string,
 	opts?: { status?: MemberStatus; role?: MemberRole },
 ) {
@@ -97,7 +86,6 @@ export async function getUserOrganizationMemberships(
 		tediCount: number;
 	}>
 > {
-	const tedis = coreTable(db, d1Tedis);
 	const rows = await db.query.organizationMembers.findMany({
 		where: opts?.activeOnly
 			? { descopeUserId, status: "active" }
@@ -108,27 +96,22 @@ export async function getUserOrganizationMemberships(
 	const organizationIds = rows
 		.map((row) => row.organization?.id)
 		.filter((id): id is string => Boolean(id));
-	const tediCounts: Array<{ organizationId: string; total: number }> = [];
-	// D1 caps bound parameters at 100 per statement; chunk the org IN() list.
-	// Each org id lands in exactly one chunk, so the per-org GROUP BY rows
-	// merge without double counting.
-	for (const chunk of chunkForBoundParams(organizationIds, 50)) {
-		tediCounts.push(
-			...(await db
-				.select({
-					organizationId: tedis.organizationId,
-					total: sql<number>`count(*)`.as("total"),
-				})
-				.from(tedis)
-				// Retired tedis keep their row (and their memory) but are not
-				// workers the org still operates, so they must not inflate the
-				// per-organization headcount shown to members.
-				.where(
-					and(inArray(tedis.organizationId, chunk), isNull(tedis.retiredAt)),
-				)
-				.groupBy(tedis.organizationId)),
-		);
-	}
+	const tediCounts = await db
+		.select({
+			organizationId: tedis.organizationId,
+			total: sql<number>`count(*)`.as("total"),
+		})
+		.from(tedis)
+		// Retired tedis keep their row (and their memory) but are not
+		// workers the org still operates, so they must not inflate the
+		// per-organization headcount shown to members.
+		.where(
+			and(
+				sql`${tedis.organizationId} = ANY(${pgTextArray(organizationIds)}::text[])`,
+				isNull(tedis.retiredAt),
+			),
+		)
+		.groupBy(tedis.organizationId);
 	const tediCountByOrganizationId = new Map(
 		tediCounts.map((row) => [row.organizationId, Number(row.total) || 0]),
 	);
@@ -220,43 +203,30 @@ export async function getOrganizationAggregatorGateways(
 	db: DbClient,
 	organizationIds: string[],
 ): Promise<Map<string, { slug: string; customMcpDomain: string | null }>> {
-	const apps = coreTable(db, d1Apps);
 	const result = new Map<
 		string,
 		{ slug: string; customMcpDomain: string | null }
 	>();
 	if (organizationIds.length === 0) return result;
-	const selectChunk = (chunk: string[]) =>
-		db
-			.select({
-				organizationId: apps.organizationId,
-				slug: apps.slug,
-				customMcpDomain: apps.customMcpDomain,
-				metadata: apps.metadata,
-			})
-			.from(apps)
-			.where(
-				and(
-					inArray(apps.organizationId, chunk),
-					// Narrow in SQL to rows the checks below can accept. Without it every
-					// call returned each app's full metadata (164 rows a call for some
-					// users, about 17k calls in 2 h on 21 Nov 2026) only to discard
-					// all but one per organization.
-					eq(
-						jsonRead(db, apps.metadata, ["mcpConfig", "authMode"]),
-						"authenticated",
-					),
-					eq(
-						jsonRead(db, apps.metadata, ["mcpConfig", "codeMode"], "boolean"),
-						booleanValue(db, true),
-					),
-				),
-			);
-	const rows: Awaited<ReturnType<typeof selectChunk>> = [];
-	// D1 caps bound parameters at 100 per statement; chunk the org IN() list.
-	for (const chunk of chunkForBoundParams([...new Set(organizationIds)], 50)) {
-		rows.push(...(await selectChunk(chunk)));
-	}
+	const rows = await db
+		.select({
+			organizationId: apps.organizationId,
+			slug: apps.slug,
+			customMcpDomain: apps.customMcpDomain,
+			metadata: apps.metadata,
+		})
+		.from(apps)
+		.where(
+			and(
+				sql`${apps.organizationId} = ANY(${pgTextArray(organizationIds)}::text[])`,
+				// Narrow in SQL to rows the checks below can accept. Without it every
+				// call returned each app's full metadata (164 rows a call for some
+				// users, about 17k calls in 2 h on 21 Nov 2026) only to discard
+				// all but one per organization.
+				eq(sql`${apps.metadata} #>> '{mcpConfig,authMode}'`, "authenticated"),
+				sql`${apps.metadata} #> '{mcpConfig,codeMode}' = 'true'::jsonb`,
+			),
+		);
 	const candidatesByOrg = new Map<
 		string,
 		Array<{ slug: string; customMcpDomain: string | null }>

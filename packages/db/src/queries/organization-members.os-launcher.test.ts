@@ -1,11 +1,8 @@
-import { coreTable } from "../core-store/client";
+import { apps, organizationMembers, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization-metadata";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 
-import { apps } from "../schema/apps";
-import { organizationMembers } from "../schema/organization-members";
-import { organizations } from "../schema/organizations";
 import {
 	getOrganizationAggregatorGateways,
 	getUserOrganizationMemberships,
@@ -32,7 +29,7 @@ async function seed(
 		cancelledAt?: string;
 	},
 ) {
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: input.id,
 		name: `Organization ${input.slug}`,
 		slug: input.slug,
@@ -47,7 +44,7 @@ async function seed(
 					} as OrganizationMetadata)
 				: undefined,
 	});
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: `member-${input.id}`,
 		organizationId: input.id,
 		descopeUserId: "U-launcher",
@@ -137,14 +134,14 @@ describe("getUserOrganizationMemberships", () => {
 describe("getOrganizationAggregatorGateways", () => {
 	it("recognizes a fresh unified gateway that initially aggregates only its tedi", async () => {
 		const db = await setup();
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "org-gateway",
 			name: "Gateway Organization",
 			slug: "gateway",
 			createdAt: NOW,
 			updatedAt: NOW,
 		});
-		await db.insert(coreTable(db, apps)).values({
+		await db.insert(apps).values({
 			id: "app-gateway",
 			organizationId: "org-gateway",
 			name: "Gateway Unified MCP",

@@ -1,8 +1,7 @@
-import { coreTable } from "../core-store/client";
+import { organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 
-import { organizations } from "../schema/organizations";
 import { acceptInvite, inviteMember } from "./organization-members";
 
 const ORG = "org-invites";
@@ -14,7 +13,7 @@ async function setup() {
 }
 
 async function seedOrganization(db: Awaited<ReturnType<typeof setup>>["db"]) {
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: ORG,
 		name: "Invitation test organization",
 		slug: "invitation-test-organization",

@@ -1,11 +1,9 @@
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import { coreTable } from "../core-store/client";
+import { organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
-import { tedis as d1Tedis } from "../schema/tedis";
-import { chunkForBoundParams } from "../utils/batch";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { pgTextArray } from "../core-store/dialect";
+import { and, eq, sql, isNull } from "drizzle-orm";
 import type { OrganizationMember } from "../schema/organization-members";
 
 // ============================================================================
@@ -64,7 +62,6 @@ export async function getMemberAccessByUserId(
 	organizationId: string,
 	descopeUserId: string,
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const rows = await db
 		.select({
 			role: organizationMembers.role,
@@ -89,7 +86,6 @@ export async function getMemberNameByUserId(
 	organizationId: string,
 	descopeUserId: string,
 ): Promise<string | null> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const rows = await db
 		.select({ name: organizationMembers.name })
 		.from(organizationMembers)
@@ -144,29 +140,21 @@ export async function listMemberRepresentatives(
 	organizationId: string,
 	userIds: string[],
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const rows: { userId: string | null; name: string | null; email: string }[] =
-		[];
-	for (const ids of chunkForBoundParams([...new Set(userIds)], 50)) {
-		rows.push(
-			...(await db
-				.select({
-					userId: organizationMembers.userId,
-					name: organizationMembers.name,
-					email: organizationMembers.email,
-				})
-				.from(organizationMembers)
-				.where(
-					and(
-						eq(organizationMembers.organizationId, organizationId),
-						eq(organizationMembers.status, "active"),
-						eq(organizationMembers.kind, "human"),
-						inArray(organizationMembers.userId, ids),
-					),
-				)),
+	return db
+		.select({
+			userId: organizationMembers.userId,
+			name: organizationMembers.name,
+			email: organizationMembers.email,
+		})
+		.from(organizationMembers)
+		.where(
+			and(
+				eq(organizationMembers.organizationId, organizationId),
+				eq(organizationMembers.status, "active"),
+				eq(organizationMembers.kind, "human"),
+				sql`${organizationMembers.userId} = ANY(${pgTextArray(userIds)}::text[])`,
+			),
 		);
-	}
-	return rows;
 }
 
 /**
@@ -181,29 +169,18 @@ export async function listTedisByMemberDescopeUserIds(
 ): Promise<
 	Array<{ descopeUserId: string | null; tediId: string; avatar: string | null }>
 > {
-	const tedis = coreTable(db, d1Tedis);
-	const rows: Array<{
-		descopeUserId: string | null;
-		tediId: string;
-		avatar: string | null;
-	}> = [];
-	for (const ids of chunkForBoundParams([...new Set(descopeUserIds)], 50)) {
-		rows.push(
-			...(await db
-				.select({
-					descopeUserId: tedis.descopeUserId,
-					tediId: tedis.id,
-					avatar: tedis.avatar,
-				})
-				.from(tedis)
-				.where(
-					and(
-						eq(tedis.organizationId, organizationId),
-						isNull(tedis.retiredAt),
-						inArray(tedis.descopeUserId, ids),
-					),
-				)),
+	return db
+		.select({
+			descopeUserId: tedis.descopeUserId,
+			tediId: tedis.id,
+			avatar: tedis.avatar,
+		})
+		.from(tedis)
+		.where(
+			and(
+				eq(tedis.organizationId, organizationId),
+				isNull(tedis.retiredAt),
+				sql`${tedis.descopeUserId} = ANY(${pgTextArray(descopeUserIds)}::text[])`,
+			),
 		);
-	}
-	return rows;
 }

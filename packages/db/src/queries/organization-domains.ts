@@ -1,5 +1,4 @@
-import { coreTable } from "../core-store/client";
-import { jsonRead, booleanValue } from "../core-store/dialect";
+import { cmsDomainClaims, cmsSites, organizations } from "../schema-pg/core";
 import {
 	and,
 	eq,
@@ -12,12 +11,8 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { cmsDomainClaims as d1CmsDomainClaims } from "../schema/cms-domain-claims";
-import { cmsSites as d1CmsSites } from "../schema/cms-sites";
-import { organizations as d1Organizations } from "../schema/organizations";
 
-function scope(db: DbQueryClient, organizationId: string, id?: string) {
-	const cmsDomainClaims = coreTable(db, d1CmsDomainClaims);
+function scope(organizationId: string, id?: string) {
 	return and(
 		eq(cmsDomainClaims.organizationId, organizationId),
 		eq(cmsDomainClaims.kind, "organization"),
@@ -29,11 +24,10 @@ export async function getOrganizationDomain(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const cmsDomainClaims = coreTable(db, d1CmsDomainClaims);
 	const [row] = await db
 		.select()
 		.from(cmsDomainClaims)
-		.where(scope(db, organizationId))
+		.where(scope(organizationId))
 		.limit(1);
 	return row ?? null;
 }
@@ -49,9 +43,6 @@ export async function reserveOrganizationDomain(
 		expiresAt: string;
 	},
 ) {
-	const cmsDomainClaims = coreTable(db, d1CmsDomainClaims);
-	const cmsSites = coreTable(db, d1CmsSites);
-	const organizations = coreTable(db, d1Organizations);
 	const now = new Date().toISOString();
 	const [row] = await db
 		.insert(cmsDomainClaims)
@@ -78,10 +69,7 @@ export async function reserveOrganizationDomain(
 				.where(
 					and(
 						eq(organizations.id, input.organizationId),
-						eq(
-							jsonRead(db, organizations.features, ["os"], "boolean"),
-							booleanValue(db, true),
-						),
+						sql`${organizations.features} -> 'os' = 'true'::jsonb`,
 						notExists(
 							db
 								.select({ id: cmsSites.id })
@@ -102,7 +90,6 @@ export async function lockOrganizationDomain(
 	id: string,
 	action: "provisioning" | "removing",
 ) {
-	const cmsDomainClaims = coreTable(db, d1CmsDomainClaims);
 	const now = new Date().toISOString();
 	const stale = new Date(Date.now() - 5 * 60_000).toISOString();
 	const [row] = await db
@@ -110,7 +97,7 @@ export async function lockOrganizationDomain(
 		.set({ status: action, updatedAt: now })
 		.where(
 			and(
-				scope(db, organizationId, id),
+				scope(organizationId, id),
 				action === "provisioning"
 					? and(
 							or(
@@ -150,7 +137,6 @@ export async function finishOrganizationDomainVerification(
 		providerHostnameId: string | null;
 	},
 ) {
-	const cmsDomainClaims = coreTable(db, d1CmsDomainClaims);
 	const [row] = await db
 		.update(cmsDomainClaims)
 		.set({
@@ -160,7 +146,7 @@ export async function finishOrganizationDomainVerification(
 		})
 		.where(
 			and(
-				scope(db, input.organizationId, input.id),
+				scope(input.organizationId, input.id),
 				eq(cmsDomainClaims.status, "provisioning"),
 				eq(cmsDomainClaims.updatedAt, input.lease),
 			),
@@ -173,14 +159,10 @@ export async function deleteOrganizationDomain(
 	organizationId: string,
 	id: string,
 ) {
-	const cmsDomainClaims = coreTable(db, d1CmsDomainClaims);
 	const rows = await db
 		.delete(cmsDomainClaims)
 		.where(
-			and(
-				scope(db, organizationId, id),
-				eq(cmsDomainClaims.status, "removing"),
-			),
+			and(scope(organizationId, id), eq(cmsDomainClaims.status, "removing")),
 		)
 		.returning({ id: cmsDomainClaims.id });
 	return rows.length === 1;
@@ -191,8 +173,6 @@ export async function resolveOrganizationHostname(
 	db: DbQueryClient,
 	hostname: string,
 ) {
-	const cmsDomainClaims = coreTable(db, d1CmsDomainClaims);
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({
 			organizationId: organizations.id,
@@ -212,10 +192,7 @@ export async function resolveOrganizationHostname(
 				isNull(cmsDomainClaims.siteId),
 				eq(cmsDomainClaims.status, "active"),
 				isNotNull(cmsDomainClaims.providerHostnameId),
-				eq(
-					jsonRead(db, organizations.features, ["os"], "boolean"),
-					booleanValue(db, true),
-				),
+				sql`${organizations.features} -> 'os' = 'true'::jsonb`,
 			),
 		)
 		.limit(1);

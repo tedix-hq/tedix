@@ -1,23 +1,23 @@
 import type { BillingSettlementMode } from "@tedix/api-contract/schemas/billing-settlement-mode";
 import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtime-entitlement-grants";
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, inArray, count, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import {
+	apiKeys,
+	apps,
+	organizationMembers,
+	organizations,
+	tedis,
+} from "../../schema-pg/core";
 import { readIdentityRoutingValue } from "../../identity-routing-cache";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { apiKeys as d1ApiKeys } from "../../schema/api-keys";
-import { apps as d1Apps } from "../../schema/apps";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
+import type { DbQueryClient } from "../../query-client";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
 	type NewOrganization,
 	type Organization,
 	type OrganizationFeatures,
 	type OrganizationMetadata,
-	organizations as d1Organizations,
 } from "../../schema/organizations";
-import { tedis as d1Tedis } from "../../schema/tedis";
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
@@ -60,7 +60,6 @@ export async function getOrganizationDescopeTenantId(
 	db: DbClient,
 	id: string,
 ): Promise<string | null | undefined> {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({ descopeTenantId: organizations.descopeTenantId })
 		.from(organizations)
@@ -78,7 +77,6 @@ export async function getOrganizationDisplayName(
 	db: DbClient,
 	id: string,
 ): Promise<string | undefined> {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({ name: organizations.name })
 		.from(organizations)
@@ -109,7 +107,6 @@ export async function getOrganizationProfile(
 	db: DbQueryClient,
 	id: string,
 ): Promise<OrganizationProfileRow | null> {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({
 			id: organizations.id,
@@ -143,19 +140,18 @@ export async function getOrganizationGuestProfile(
 	db: DbQueryClient,
 	id: string,
 ): Promise<OrganizationGuestProfileRow | null> {
-	const organizations = coreTable(db, d1Organizations);
-	const path = (segments: string[], alias: string) =>
-		sql<string | null>`${
-			coreStore(db) === "postgres"
-				? jsonRead(db, organizations.metadata, segments)
-				: sql`CASE WHEN json_valid(${organizations.metadata}) THEN ${jsonRead(db, organizations.metadata, segments)} END`
-		}`.as(alias);
 	const [row] = await db
 		.select({
 			name: organizations.name,
 			logoUrl: organizations.logoUrl,
-			locale: path(["tediWidget", "locale"], "guest_locale"),
-			translations: path(["tediWidget", "translations"], "guest_translations"),
+			locale: sql<
+				string | null
+			>`${organizations.metadata} #>> '{tediWidget,locale}'`.as("guest_locale"),
+			translations: sql<
+				string | null
+			>`${organizations.metadata} #>> '{tediWidget,translations}'`.as(
+				"guest_translations",
+			),
 		})
 		.from(organizations)
 		.where(eq(organizations.id, id))
@@ -185,7 +181,6 @@ export async function getOrganizationOsTheme(
 	db: DbClient,
 	id: string,
 ): Promise<OrganizationMetadata["osTheme"] | null> {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({ metadata: organizations.metadata })
 		.from(organizations)
@@ -201,18 +196,16 @@ export async function getOrganizationOsTheme(
  * @param slug - Organization slug (unique identifier)
  */
 export async function getOrganizationBySlug(
-	db: DbClient | DbQueryClient | D1Database,
+	db: DbQueryClient,
 	slug: string,
 ): Promise<Organization | undefined> {
-	const organizations = coreTable(db, d1Organizations);
-	const query = "prepare" in db ? createDbQueryClient(db) : db;
-	const [row] = await query
+	const [row] = await db
 		.select()
 		.from(organizations)
 		.where(
 			and(
 				eq(organizations.slug, slug.toLowerCase()),
-				sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
+				sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`,
 			),
 		)
 		.limit(1);
@@ -234,14 +227,13 @@ export async function getOrganizationByDescopeId(
 		db,
 		["organization-descope", descopeTenantId],
 		async () => {
-			const organizations = coreTable(db, d1Organizations);
 			const [row] = await db
 				.select()
 				.from(organizations)
 				.where(
 					and(
 						eq(organizations.descopeTenantId, descopeTenantId),
-						sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
+						sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`,
 					),
 				)
 				.limit(1);
@@ -294,10 +286,7 @@ export async function listOrganizations(
 		offset?: number;
 	},
 ): Promise<Organization[]> {
-	const organizations = coreTable(db, d1Organizations);
-	const conditions = [
-		sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
-	];
+	const conditions = [sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`];
 
 	let query = db
 		.select()
@@ -315,11 +304,10 @@ export async function listOrganizations(
 
 /** Count the non-retired organizations that `listOrganizations` pages over. */
 export async function countOrganizations(db: DbClient): Promise<number> {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({ total: count() })
 		.from(organizations)
-		.where(sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`);
+		.where(sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`);
 	return Number(row?.total ?? 0);
 }
 
@@ -335,20 +323,6 @@ export async function getPersonalOrganization(
 	db: DbClient,
 	descopeUserId: string,
 ): Promise<Organization | undefined> {
-	// Deliberately the relational query builder and not a `.select()` join.
-	//
-	// A no-argument `.select()` across a join emits the raw column names of both
-	// tables, so every name the two share — here `id`, `name`, `created_at`,
-	// `updated_at` — appears twice in the result set. D1 hands Workers an object
-	// per row, and Drizzle rebuilds the positional array with
-	// `Object.keys(row).map((k) => row[k])` (see `d1ToRawMapping`, which carries
-	// an upstream comment warning about exactly this). Duplicate keys collapse,
-	// every later field shifts left, and the rows silently decode wrong: this
-	// function used to return an organization whose `id` was the membership row's
-	// id and whose `name` was the member's display name.
-	//
-	// The RQB aliases each column to its unique TS key and never emits a
-	// top-level join, so no collision is possible regardless of table shape.
 	const candidates = await db.query.organizations.findMany({
 		where: {
 			type: "personal",
@@ -386,7 +360,6 @@ export async function createOrganization(
 		runtimeEntitlementGrants?: RuntimeEntitlementGrant[];
 	},
 ): Promise<Organization> {
-	const organizations = coreTable(db, d1Organizations);
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
@@ -414,10 +387,7 @@ export async function createOrganization(
 	// exists rather than leave one behind without a billing account.
 	const plan = await requireActiveBillingPlan(db, "starter", now);
 
-	// D1 rejects `BEGIN TRANSACTION` (Cloudflare error 7500), so `db.transaction()`
-	// throws against a real database. `db.batch()` is D1's atomicity primitive —
-	// Cloudflare wraps the batch in an implicit transaction — so the organization
-	// and its billing account still land together or not at all.
+	// Provision the organization and its billing account atomically.
 	await db.batch([
 		db.insert(organizations).values({
 			...data,
@@ -468,7 +438,6 @@ export async function updateOrganization(
 	data: Partial<Omit<NewOrganization, "id" | "createdAt">>,
 	audit?: InsertAuditEventParams | InsertAuditEventParams[],
 ): Promise<Organization> {
-	const organizations = coreTable(db, d1Organizations);
 	const now = new Date().toISOString();
 
 	const update = db
@@ -510,7 +479,7 @@ export interface RetireOrganizationParams {
 /**
  * Retire an organization without firing its tedi cascade.
  *
- * This is one D1 batch: every live tedi is retired with the same preservation
+ * This is one atomic batch: every live tedi is retired with the same preservation
  * semantics as `retireTedi`, credentials and routes are disabled, memberships
  * are deactivated, and the organization row is renamed and tombstoned. Keeping
  * both parent tables means their memory, rationale, skills and audit history
@@ -521,11 +490,6 @@ export async function retireOrganization(
 	db: DbClient,
 	params: RetireOrganizationParams,
 ): Promise<Organization | undefined> {
-	const apiKeys = coreTable(db, d1ApiKeys);
-	const apps = coreTable(db, d1Apps);
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const organizations = coreTable(db, d1Organizations);
-	const tedis = coreTable(db, d1Tedis);
 	const [, , , , retiredOrganizations] = await db.batch([
 		db
 			.update(tedis)
@@ -575,7 +539,7 @@ export async function retireOrganization(
 			.where(
 				and(
 					eq(organizations.id, params.id),
-					sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
+					sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`,
 				),
 			)
 			.returning(),
@@ -651,7 +615,6 @@ export async function generateUniqueSlug(
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-|-$/g, "");
 
-	const organizations = coreTable(db, d1Organizations);
 	const candidates = [
 		baseSlug,
 		...Array.from(
@@ -664,8 +627,8 @@ export async function generateUniqueSlug(
 		.from(organizations)
 		.where(
 			and(
-				anyIds(db, organizations.slug, candidates),
-				sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
+				inArray(organizations.slug, candidates),
+				sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`,
 			),
 		);
 	const taken = new Set(rows.map((row) => row.slug));

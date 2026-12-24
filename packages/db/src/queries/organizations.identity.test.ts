@@ -1,4 +1,12 @@
-import { coreTable } from "../core-store/client";
+import {
+	apiKeys,
+	apps,
+	memoryFacts,
+	organizationMembers,
+	organizations,
+	tediRationaleRecords,
+	tedis,
+} from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	onTestFinished,
@@ -8,16 +16,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { apiKeys } from "../schema/api-keys";
-import { apps } from "../schema/apps";
-import { memoryFacts } from "../schema/memory-facts";
-import { organizationMembers } from "../schema/organization-members";
-import {
-	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
-	organizations,
-} from "../schema/organizations";
-import { tediRationaleRecords } from "../schema/rationale-records";
-import { tedis } from "../schema/tedis";
+import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "../schema/organizations";
 import {
 	bindOrganizationExternalIdentity,
 	generateUniqueSlug,
@@ -67,7 +66,7 @@ describe("slugs", () => {
 		const db = await setup();
 		vi.spyOn(Math, "random").mockReturnValue(0.123456789);
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values([org("acme-gmbh"), org("acme-gmbh-4fzz")]);
 
 		const slug = await generateUniqueSlug(db, "Acme GmbH!");
@@ -81,7 +80,7 @@ describe("lookups", () => {
 	it("resolves a normalized external identity without letting another organization take it over", async () => {
 		const db = await setup();
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values([org("org-first"), org("org-second")]);
 		const identity = {
 			provider: "descope",
@@ -106,7 +105,7 @@ describe("lookups", () => {
 
 	it("does not resolve an organization through a user-bound identity", async () => {
 		const db = await setup();
-		await db.insert(coreTable(db, organizations)).values(org("org-host"));
+		await db.insert(organizations).values(org("org-host"));
 		const identity = {
 			provider: "descope",
 			issuer: "https://auth.example.test/P-project",
@@ -129,7 +128,7 @@ describe("lookups", () => {
 describe("retireOrganization", () => {
 	it("hides the retired tenant, disables its dependants, and preserves tedi memory", async () => {
 		const db = await setup();
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			org("org-1", {
 				slug: "acme",
 				descopeTenantId: "T_acme",
@@ -138,7 +137,7 @@ describe("retireOrganization", () => {
 			}),
 			org("org-bystander", { descopeTenantId: "T_bystander" }),
 		]);
-		await db.insert(coreTable(db, tedis)).values([
+		await db.insert(tedis).values([
 			{ id: "tedi-live", organizationId: "org-1", name: "CTO", slug: "cto" },
 			{
 				id: "tedi-gone",
@@ -159,7 +158,7 @@ describe("retireOrganization", () => {
 				status: "active",
 			},
 		]);
-		await db.insert(coreTable(db, apiKeys)).values([
+		await db.insert(apiKeys).values([
 			{
 				id: "key-active",
 				organizationId: "org-1",
@@ -178,7 +177,7 @@ describe("retireOrganization", () => {
 			},
 		]);
 		const site = { name: "Site", slug: "site", visibility: "public" } as const;
-		await db.insert(coreTable(db, apps)).values([
+		await db.insert(apps).values([
 			{ ...site, id: "app-1", organizationId: "org-1" },
 			{ ...site, id: "app-bystander", organizationId: "org-bystander" },
 		]);
@@ -187,18 +186,18 @@ describe("retireOrganization", () => {
 			email: "u1@example.test",
 			status: "active",
 		} as const;
-		await db.insert(coreTable(db, organizationMembers)).values([
+		await db.insert(organizationMembers).values([
 			{ ...member, id: "m-1", organizationId: "org-1" },
 			{ ...member, id: "m-bystander", organizationId: "org-bystander" },
 		]);
-		await db.insert(coreTable(db, memoryFacts)).values({
+		await db.insert(memoryFacts).values({
 			id: "fact-retained",
 			organizationId: "org-1",
 			tediId: "tedi-live",
 			content: "Workspace knowledge",
 			factType: "pattern",
 		});
-		await db.insert(coreTable(db, tediRationaleRecords)).values({
+		await db.insert(tediRationaleRecords).values({
 			id: "rationale-retained",
 			orgId: "org-1",
 			tediId: "tedi-live",
@@ -240,9 +239,7 @@ describe("retireOrganization", () => {
 			"org-bystander",
 		]);
 
-		expect(
-			await db.select().from(coreTable(db, tedis)).orderBy(tedis.id),
-		).toMatchObject([
+		expect(await db.select().from(tedis).orderBy(tedis.id)).toMatchObject([
 			{ id: "tedi-bystander", retiredAt: null, status: "active" },
 			{
 				id: "tedi-gone",
@@ -258,34 +255,30 @@ describe("retireOrganization", () => {
 				runtimeState: "archived",
 			},
 		]);
-		expect(
-			await db.select().from(coreTable(db, apiKeys)).orderBy(apiKeys.id),
-		).toMatchObject([
+		expect(await db.select().from(apiKeys).orderBy(apiKeys.id)).toMatchObject([
 			{ id: "key-active", status: "revoked", revokedBy: "U-admin" },
 			{ id: "key-bystander", status: "active" },
 		]);
-		expect(
-			await db.select().from(coreTable(db, apps)).orderBy(apps.id),
-		).toMatchObject([
+		expect(await db.select().from(apps).orderBy(apps.id)).toMatchObject([
 			{ id: "app-1", visibility: "disabled" },
 			{ id: "app-bystander", visibility: "public" },
 		]);
 		expect(
 			await db
 				.select()
-				.from(coreTable(db, organizationMembers))
+				.from(organizationMembers)
 				.orderBy(organizationMembers.id),
 		).toMatchObject([
 			{ id: "m-1", status: "deactivated" },
 			{ id: "m-bystander", status: "active" },
 		]);
-		expect(
-			await db.select({ id: memoryFacts.id }).from(coreTable(db, memoryFacts)),
-		).toEqual([{ id: "fact-retained" }]);
+		expect(await db.select({ id: memoryFacts.id }).from(memoryFacts)).toEqual([
+			{ id: "fact-retained" },
+		]);
 		expect(
 			await db
 				.select({ id: tediRationaleRecords.id })
-				.from(coreTable(db, tediRationaleRecords)),
+				.from(tediRationaleRecords),
 		).toEqual([{ id: "rationale-retained" }]);
 	});
 });
@@ -293,7 +286,7 @@ describe("retireOrganization", () => {
 describe("getPersonalOrganization", () => {
 	it("returns the user's live personal organization with its own identity", async () => {
 		const db = await setup();
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			org("org-team", { type: "organization", name: "Team" }),
 			org("org-personal-retired", {
 				type: "personal",
@@ -313,7 +306,7 @@ describe("getPersonalOrganization", () => {
 			status: "active" as const,
 		});
 		await db
-			.insert(coreTable(db, organizationMembers))
+			.insert(organizationMembers)
 			.values([
 				member("m-team", "org-team", "U1"),
 				member("m-retired", "org-personal-retired", "U1"),

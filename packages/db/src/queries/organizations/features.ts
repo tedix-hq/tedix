@@ -1,13 +1,11 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
+import { organizations } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
 	type OrganizationFeaturePlanKey,
 	type OrganizationFeatures,
-	organizations as d1Organizations,
 } from "../../schema/organizations";
 import { getBillingEntitlement } from "../billing/entitlements";
 import { getOrganizationById } from "./records";
@@ -19,17 +17,13 @@ export function buildApplyOrganizationPlanFeaturesStatement(
 	now: string,
 	guard?: SQL,
 ) {
-	const organizations = coreTable(db, d1Organizations);
 	return db
 		.update(organizations)
 		.set({
 			// OS provisioning is an explicit lifecycle setting, not a plan
 			// entitlement. Preserve it atomically so a Stripe plan update cannot
 			// make an existing tenant hostname disappear.
-			features:
-				coreStore(db) === "postgres"
-					? sql`${jsonParameter(db, DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier])} || jsonb_build_object('os', ${organizations.features} -> 'os')`
-					: sql`json_patch(${JSON.stringify(DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier])}, json_object('os', json(${organizations.features} -> '$.os')))`,
+			features: sql`${sql.param(DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier], organizations.features)}::jsonb || jsonb_build_object('os', ${organizations.features} -> 'os')`,
 			updatedAt: now,
 		})
 		.where(and(eq(organizations.id, id), guard));

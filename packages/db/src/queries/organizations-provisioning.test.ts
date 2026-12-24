@@ -1,6 +1,9 @@
 import { createMigratedPostgres } from "../test/test-postgres";
-import { coreTable } from "../core-store/client";
-import { DatabaseSync } from "node:sqlite";
+import {
+	billingAccounts,
+	billingPlanVersions,
+	organizations,
+} from "../schema-pg/core";
 import {
 	beforeEach,
 	describe,
@@ -8,12 +11,7 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { billingAccounts, billingPlanVersions } from "../schema/billing";
-import { organizations } from "../schema/organizations";
 import { principalIdentities } from "../schema/principal-identities";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { createOrganization } from "./organizations/records";
 import { ensureOrgAndMember } from "./organization-sync";
 
@@ -26,7 +24,7 @@ async function setup() {
 }
 
 async function seedStarterPlan(db: Awaited<ReturnType<typeof setup>>["db"]) {
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id: "plan-starter-1",
 		planKey: "starter",
 		version: 1,
@@ -52,36 +50,27 @@ describe("createOrganization", () => {
 		await seedStarterPlan(context.db);
 	});
 
-	it("provisions the same organization and billing defaults on both engines", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(schemaDdl(billingPlanVersions, organizations, billingAccounts));
-		const d1 = createDbClient(createD1Facade(sqlite));
-		await seedStarterPlan(d1);
-		const provision = async (db: typeof context.db) => {
-			const org = await createOrganization(
-				db,
-				{ name: "Acme", slug: "Acme", descopeTenantId: "T-acme" },
-				{ settlementMode: "managed" },
-			);
-			const accounts = await db.select().from(coreTable(db, billingAccounts));
-			expect(accounts).toHaveLength(1);
-			expect(accounts[0]?.organizationId).toBe(org.id);
-			return {
-				slug: org.slug,
-				plan: accounts[0]?.planVersionId,
-				status: accounts[0]?.status,
-				mode: accounts[0]?.billingMode,
-			};
-		};
-		const postgres = await provision(context.db);
-		expect(postgres).toEqual({
+	it("provisions the organization and managed billing defaults", async () => {
+		const { db } = context;
+		const org = await createOrganization(
+			db,
+			{ name: "Acme", slug: "Acme", descopeTenantId: "T-acme" },
+			{ settlementMode: "managed" },
+		);
+		const accounts = await db.select().from(billingAccounts);
+		expect(accounts).toHaveLength(1);
+		expect(accounts[0]?.organizationId).toBe(org.id);
+		expect({
+			slug: org.slug,
+			plan: accounts[0]?.planVersionId,
+			status: accounts[0]?.status,
+			mode: accounts[0]?.billingMode,
+		}).toEqual({
 			slug: "acme",
 			plan: "plan-starter-1",
 			status: "trial",
 			mode: "trial",
 		});
-		expect(await provision(d1)).toEqual(postgres);
 	});
 
 	it("leaves no organization behind when the plan is missing", async () => {
@@ -99,9 +88,7 @@ describe("createOrganization", () => {
 			),
 		).rejects.toThrow();
 
-		const rows = await context.db
-			.select()
-			.from(coreTable(context.db, organizations));
+		const rows = await context.db.select().from(organizations);
 		expect(rows).toHaveLength(0);
 	});
 
@@ -119,9 +106,7 @@ describe("createOrganization", () => {
 				{ settlementMode: "managed" },
 			),
 		).rejects.toThrow("billing unavailable");
-		expect(
-			await context.db.select().from(coreTable(context.db, organizations)),
-		).toEqual([]);
+		expect(await context.db.select().from(organizations)).toEqual([]);
 	});
 
 	it("provisions disabled installations with an active internal backing row", async () => {
@@ -139,9 +124,7 @@ describe("createOrganization", () => {
 				],
 			},
 		);
-		const [account] = await context.db
-			.select()
-			.from(coreTable(context.db, billingAccounts));
+		const [account] = await context.db.select().from(billingAccounts);
 		expect(account).toMatchObject({
 			organizationId: org.id,
 			status: "active",

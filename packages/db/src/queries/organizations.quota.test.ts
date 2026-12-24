@@ -1,17 +1,16 @@
-import { coreTable } from "../core-store/client";
+import {
+	billingAccounts,
+	billingPlanVersions,
+	organizations,
+} from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
 import {
-	billingAccounts,
-	billingPlanVersions,
 	type BillingAccountStatus,
 	type BillingPlanKey,
 } from "../schema/billing";
-import {
-	organizations,
-	type OrganizationFeatures,
-} from "../schema/organizations";
+import { type OrganizationFeatures } from "../schema/organizations";
 import { canCreateApp } from "./organizations/features";
 
 const NOW = "2026-10-20T12:00:00.000Z";
@@ -26,7 +25,7 @@ async function setup() {
 
 async function seedPlan(db: DbClient, planKey: BillingPlanKey) {
 	const id = `plan-${planKey}-1`;
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id,
 		planKey,
 		version: 1,
@@ -49,7 +48,7 @@ async function seedOrganization(
 		features?: OrganizationFeatures | null;
 	},
 ) {
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: input.id,
 		name: input.id,
 		slug: input.id,
@@ -69,7 +68,7 @@ async function seedBillingAccount(
 		periodEnd?: string;
 	},
 ) {
-	await db.insert(coreTable(db, billingAccounts)).values({
+	await db.insert(billingAccounts).values({
 		organizationId: input.organizationId,
 		planVersionId: input.planVersionId,
 		status: input.status,

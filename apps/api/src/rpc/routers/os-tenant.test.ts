@@ -3,16 +3,10 @@ import { migratedCoreFixture } from "../../../test/core-postgres";
  * OS tenant resolution: service-binding-only access and the explicit
  * `features.os` provisioning gate.
  */
-import { DatabaseSync } from "node:sqlite";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { organizations } from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { createContext } from "../context";
 import { osTenantContractRouter } from "./os-tenant";
 
 function context(
@@ -33,13 +27,6 @@ function context(
 	} as BaseContext;
 }
 
-function d1Fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(organizations));
-	return sqlite;
-}
-
 describe("osTenant.resolve", () => {
 	it("refuses anything that is not a service-binding call", async () => {
 		const client = createRouterClient(osTenantContractRouter, {
@@ -48,49 +35,6 @@ describe("osTenant.resolve", () => {
 		await expect(client.resolve({ slug: "tedix" })).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
 		});
-	});
-
-	it("rechecks an unprovisioned replica tenant on the primary", async () => {
-		const sqlite = d1Fixture();
-		sqlite.exec(`INSERT INTO organizations (id, name, slug, features)
-			VALUES ('org-provisioned', 'provisioned', 'provisioned', '{"os":true}')`);
-		const replicaSqlite = new DatabaseSync(":memory:");
-		replicaSqlite.exec(schemaDdl(organizations));
-		replicaSqlite.exec(`INSERT INTO organizations (id, name, slug, features)
-			VALUES ('org-provisioned', 'provisioned', 'provisioned', '{"os":false}')`);
-		const replica = createD1Facade(replicaSqlite);
-		const primary = createD1Facade(sqlite);
-		const withSession = vi.fn((constraint: string) =>
-			constraint === "first-primary" ? primary : replica,
-		);
-		const request = new Request("https://api.internal/rpc/osTenant/resolve", {
-			method: "POST",
-			headers: { "X-Service-Binding": "true" },
-		});
-		const client = createRouterClient(osTenantContractRouter, {
-			context: createContext(request, {
-				DB: { withSession },
-			} as unknown as CloudflareEnv),
-		});
-		try {
-			await expect(
-				client.resolve({ slug: "provisioned" }),
-			).resolves.toMatchObject({
-				provisioned: true,
-				organizationId: "org-provisioned",
-			});
-			expect(withSession.mock.calls).toEqual([
-				["first-unconstrained"],
-				["first-primary"],
-			]);
-			await expect(client.resolve({ slug: "missing" })).resolves.toMatchObject({
-				provisioned: false,
-				organizationId: null,
-			});
-			expect(withSession).toHaveBeenCalledTimes(3);
-		} finally {
-			replicaSqlite.close();
-		}
 	});
 
 	it("resolves only organizations with the explicit os feature", async () => {
@@ -123,38 +67,6 @@ describe("osTenant.resolve", () => {
 			organizationId: null,
 			descopeTenantId: null,
 		});
-	});
-
-	it("rides out a brief D1 overload instead of refusing the tenant", async () => {
-		const sqlite = d1Fixture();
-		sqlite.exec(`INSERT INTO organizations (id, name, slug, features)
-			VALUES ('org-provisioned', 'provisioned', 'provisioned', '{"os":true}')`);
-		const facade = createD1Facade(sqlite);
-		let refusals = 1;
-		const flaky = new Proxy(facade, {
-			get(target, key, receiver) {
-				if (key === "prepare" && refusals > 0) {
-					refusals -= 1;
-					return () => {
-						throw new Error(
-							"D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
-						);
-					};
-				}
-				const value = Reflect.get(target, key, receiver);
-				return typeof value === "function" ? value.bind(target) : value;
-			},
-		});
-		const client = createRouterClient(osTenantContractRouter, {
-			context: context(createDbClient(flaky), true),
-		});
-
-		await expect(client.resolve({ slug: "provisioned" })).resolves.toEqual({
-			provisioned: true,
-			organizationId: "org-provisioned",
-			descopeTenantId: null,
-		});
-		expect(refusals).toBe(0);
 	});
 });
 

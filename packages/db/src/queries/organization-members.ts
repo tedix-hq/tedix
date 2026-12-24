@@ -5,10 +5,9 @@
  * Members link to canonical users via userId. Descope subjects remain on the
  * adapter edge for invitations and migration fallback.
  */
-import { coreTable } from "../core-store/client";
+import { organizationMembers } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import { and, eq, sql } from "drizzle-orm";
 import type {
@@ -32,7 +31,6 @@ export async function addMember(
 	db: DbClient,
 	data: Omit<NewOrganizationMember, "id" | "createdAt" | "updatedAt">,
 ): Promise<OrganizationMember> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
@@ -75,7 +73,6 @@ export async function inviteMember(
 	role: MemberRole = "member",
 	invitedBy?: string,
 ): Promise<OrganizationMember> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
@@ -145,7 +142,6 @@ export async function acceptInvite(
 	descopeUserId: string,
 	userInfo?: { name?: string; avatarUrl?: string },
 ): Promise<OrganizationMember> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const now = new Date().toISOString();
 
 	await db
@@ -180,7 +176,6 @@ export async function updateMember(
 	id: string,
 	data: Partial<Omit<NewOrganizationMember, "id" | "createdAt">>,
 ): Promise<OrganizationMember> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const now = new Date().toISOString();
 
 	await db
@@ -214,7 +209,6 @@ export async function updateMemberRole(
 	id: string,
 	role: MemberRole,
 ): Promise<OrganizationMember | undefined> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const activeOwners = db
 		.select({ count: sql<number>`count(*)` })
 		.from(organizationMembers)
@@ -273,6 +267,5 @@ export async function setMemberPermissions(
  * @param id - Member ID
  */
 export async function removeMember(db: DbClient, id: string): Promise<void> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	await db.delete(organizationMembers).where(eq(organizationMembers.id, id));
 }

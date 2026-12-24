@@ -3,13 +3,9 @@ import {
 	type ConnectionConsumerGrants,
 } from "@tedix/api-contract/schemas/connection-credentials";
 import { eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
+import { organizations } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type OrganizationMetadata,
-	organizations as d1Organizations,
-} from "../../schema/organizations";
+import { type OrganizationMetadata } from "../../schema/organizations";
 
 /** Replace only platform-owned onboarding defaults without overwriting other metadata. */
 export async function setProviderOnboardingConfiguration(
@@ -17,16 +13,10 @@ export async function setProviderOnboardingConfiguration(
 	organizationId: string,
 	config: NonNullable<OrganizationMetadata["providerOnboarding"]>,
 ) {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.update(organizations)
 		.set({
-			metadata: jsonWrite(
-				db,
-				organizations.metadata,
-				["providerOnboarding"],
-				config,
-			),
+			metadata: sql`coalesce(${organizations.metadata}, '{}'::jsonb) || jsonb_build_object('providerOnboarding', ${sql.param(config, organizations.metadata)}::jsonb)`,
 			updatedAt: new Date().toISOString(),
 		})
 		.where(eq(organizations.id, organizationId))
@@ -34,9 +24,8 @@ export async function setProviderOnboardingConfiguration(
 	return row ?? null;
 }
 
-function connectionConsumerGrantsPath(providerId: string, instanceId?: string) {
-	const key = `${encodeURIComponent(providerId)}:${encodeURIComponent(instanceId ?? "")}`;
-	return ["connectionConsumerGrants", key];
+function connectionConsumerGrantsKey(providerId: string, instanceId?: string) {
+	return `${encodeURIComponent(providerId)}:${encodeURIComponent(instanceId ?? "")}`;
 }
 
 export async function getConnectionConsumerGrants(
@@ -45,12 +34,11 @@ export async function getConnectionConsumerGrants(
 	providerId: string,
 	instanceId?: string,
 ): Promise<ConnectionConsumerGrants> {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({
 			policy: sql<
 				string | null
-			>`${jsonRead(db, organizations.metadata, connectionConsumerGrantsPath(providerId, instanceId))}`,
+			>`${organizations.metadata} -> 'connectionConsumerGrants' ->> ${connectionConsumerGrantsKey(providerId, instanceId)}::text`,
 		})
 		.from(organizations)
 		.where(eq(organizations.id, organizationId))
@@ -69,17 +57,13 @@ export async function setConnectionConsumerGrants(
 	policy: ConnectionConsumerGrants,
 	instanceId?: string,
 ) {
-	const organizations = coreTable(db, d1Organizations);
 	const validated = ConnectionConsumerGrantsSchema.parse(policy);
 	const [row] = await db
 		.update(organizations)
 		.set({
-			metadata: jsonWrite(
-				db,
-				organizations.metadata,
-				connectionConsumerGrantsPath(providerId, instanceId),
-				validated,
-			),
+			metadata: sql`jsonb_set(coalesce(${organizations.metadata}, '{}'::jsonb), '{connectionConsumerGrants}',
+                coalesce(${organizations.metadata} -> 'connectionConsumerGrants', '{}'::jsonb)
+                || jsonb_build_object(${connectionConsumerGrantsKey(providerId, instanceId)}::text, ${sql.param(validated, organizations.metadata)}::jsonb))`,
 			updatedAt: new Date().toISOString(),
 		})
 		.where(eq(organizations.id, organizationId))

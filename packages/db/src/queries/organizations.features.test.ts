@@ -1,4 +1,8 @@
-import { coreTable } from "../core-store/client";
+import {
+	billingAccounts,
+	billingPlanVersions,
+	organizations,
+} from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 /**
  * Organization features — plan defaults, explicit overrides and the widget
@@ -7,11 +11,7 @@ import { createMigratedPostgres } from "../test/test-postgres";
 
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { billingAccounts, billingPlanVersions } from "../schema/billing";
-import {
-	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
-	organizations,
-} from "../schema/organizations";
+import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "../schema/organizations";
 import { getOrganizationById } from "./organizations/records";
 import {
 	buildApplyOrganizationPlanFeaturesStatement,
@@ -51,7 +51,7 @@ async function seedOrganization(
 	id: string,
 	provisioning: { os: boolean } = { os: true },
 ) {
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id,
 		name: "Fictional Co",
 		slug: id,
@@ -64,7 +64,7 @@ async function seedOrganization(
 }
 
 async function seedStarterAccount(db: DbClient, organizationId: string) {
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id: "plan-starter-1",
 		planKey: "starter",
 		version: 1,
@@ -76,7 +76,7 @@ async function seedStarterAccount(db: DbClient, organizationId: string) {
 		effectiveAt: PAST,
 		createdAt: PAST,
 	});
-	await db.insert(coreTable(db, billingAccounts)).values({
+	await db.insert(billingAccounts).values({
 		organizationId,
 		planVersionId: "plan-starter-1",
 		status: "active",
@@ -146,7 +146,7 @@ describe("getOrganizationFeatures", () => {
 describe("listOrganizationWidgetQuotaStatus", () => {
 	it("orders by slug and projects only the quota regardless of other metadata", async () => {
 		const db = await setup();
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{
 				id: "org-z",
 				name: "Zed",

@@ -1,12 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { osWorkspaceProjects, projects } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type NewOsWorkspaceProjectRow,
 	type OsWorkspaceProjectRow,
-	osWorkspaceProjects as d1OsWorkspaceProjects,
 } from "../../schema/os-workspaces";
-import { projects as d1Projects } from "../../schema/projects";
 
 export interface OsWorkspaceProjectScope {
 	organizationId: string;
@@ -17,8 +15,6 @@ export function listOsWorkspaceLinkedWorkProjects(
 	db: DbQueryClient,
 	params: OsWorkspaceProjectScope,
 ) {
-	const links = coreTable(db, d1OsWorkspaceProjects);
-	const projects = coreTable(db, d1Projects);
 	return db
 		.select({
 			id: projects.id,
@@ -26,22 +22,22 @@ export function listOsWorkspaceLinkedWorkProjects(
 			status: projects.status,
 			metadata: projects.metadata,
 		})
-		.from(links)
+		.from(osWorkspaceProjects)
 		.innerJoin(
 			projects,
 			and(
-				eq(projects.id, links.projectId),
-				eq(projects.orgId, links.organizationId),
+				eq(projects.id, osWorkspaceProjects.projectId),
+				eq(projects.orgId, osWorkspaceProjects.organizationId),
 			),
 		)
 		.where(
 			and(
-				eq(links.organizationId, params.organizationId),
-				eq(links.workspaceId, params.workspaceId),
-				eq(links.status, "active"),
+				eq(osWorkspaceProjects.organizationId, params.organizationId),
+				eq(osWorkspaceProjects.workspaceId, params.workspaceId),
+				eq(osWorkspaceProjects.status, "active"),
 			),
 		)
-		.orderBy(asc(links.createdAt), asc(links.id));
+		.orderBy(asc(osWorkspaceProjects.createdAt), asc(osWorkspaceProjects.id));
 }
 
 export async function listOsWorkspaceProjects(
@@ -51,7 +47,6 @@ export async function listOsWorkspaceProjects(
 		limit?: number;
 	},
 ): Promise<OsWorkspaceProjectRow[]> {
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
 	const conditions = [
 		eq(osWorkspaceProjects.organizationId, params.organizationId),
 		eq(osWorkspaceProjects.workspaceId, params.workspaceId),
@@ -70,7 +65,6 @@ export async function getOsWorkspaceProject(
 	db: DbQueryClient,
 	params: OsWorkspaceProjectScope & { projectId: string },
 ): Promise<OsWorkspaceProjectRow | undefined> {
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
 	const [row] = await db
 		.select()
 		.from(osWorkspaceProjects)
@@ -89,7 +83,6 @@ export async function createOsWorkspaceProject(
 	db: DbQueryClient,
 	row: NewOsWorkspaceProjectRow,
 ): Promise<OsWorkspaceProjectRow> {
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
 	const [created] = await db
 		.insert(osWorkspaceProjects)
 		.values(row)
@@ -102,7 +95,6 @@ export async function reactivateOsWorkspaceProject(
 	db: DbQueryClient,
 	params: OsWorkspaceProjectScope & { projectId: string; now: string },
 ): Promise<OsWorkspaceProjectRow | undefined> {
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
 	const [row] = await db
 		.update(osWorkspaceProjects)
 		.set({ status: "active", removedAt: null, updatedAt: params.now })
@@ -126,7 +118,6 @@ export async function removeOsWorkspaceProject(
 		now: string;
 	},
 ): Promise<OsWorkspaceProjectRow | undefined> {
-	const osWorkspaceProjects = coreTable(db, d1OsWorkspaceProjects);
 	const [row] = await db
 		.update(osWorkspaceProjects)
 		.set({ status: "removed", removedAt: params.now, updatedAt: params.now })

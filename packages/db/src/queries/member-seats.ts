@@ -1,7 +1,6 @@
-import { coreTable } from "../core-store/client";
+import { organizationMembers } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 /** Conditional tenant-scoped identity write; never grants the represented user's access. */
@@ -19,7 +18,6 @@ export async function setMemberIdentity(
 				avatarUrl?: string | null;
 		  },
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const representedUserId =
 		identity.kind !== "human" ? identity.representedUserId : null;
 	return (
@@ -63,7 +61,6 @@ export async function suspendBrowserAgentSeat(
 	db: DbQueryClient,
 	input: { organizationId: string; memberId: string; actorUserId: string },
 ) {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const [seat] = await db
 		.update(organizationMembers)
 		.set({ status: "deactivated", updatedAt: new Date().toISOString() })
@@ -85,7 +82,7 @@ export function countActiveBuilderSeats(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<number> {
-	const members = coreTable(db, d1OrganizationMembers);
+	const members = organizationMembers;
 	return db.$count(
 		members,
 		and(

@@ -52,10 +52,6 @@ import {
 } from "./tenant-tool-policy/policies";
 import { getTenantToolPolicyResourceGenerations } from "./tenant-tool-policy/resource-generations";
 import {
-	setConnectionConsumerGrants,
-	getConnectionConsumerGrants,
-} from "./organizations/provider-settings";
-import {
 	readAuthContextCacheVersion,
 	invalidateAuthContextCache,
 } from "./auth-context-cache";
@@ -415,12 +411,6 @@ for (const store of ["d1", "postgres"] as const)
 					},
 				})
 				.where(eq(coreTable(db, organizations).id, "org"));
-			await setConnectionConsumerGrants(db, "org", "provider.with.dot", {
-				mode: "all",
-			});
-			expect(
-				await getConnectionConsumerGrants(db, "org", "provider.with.dot"),
-			).toEqual({ mode: "all" });
 			for (const [id, appSlug, toolId] of [
 				["global", "*", "*"],
 				["exact", "app", "write"],
