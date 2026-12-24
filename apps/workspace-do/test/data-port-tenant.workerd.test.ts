@@ -20,20 +20,11 @@ import {
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
 import {
-	skillEntries,
-	skillRunArtifacts,
-	skillRuns,
-	skillSchedules,
-} from "@tedix/db/schema/cognitive";
-import { projects } from "@tedix/db/schema/projects";
-import { tedis } from "@tedix/db/schema/tedis";
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import {
 	workAttemptMessages,
 	workAttemptSteps,
 } from "@tedix/db/schema/work-attempt-activity";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workItemComments, workItems } from "@tedix/db/schema/work-items";
+import { workItems } from "@tedix/db/schema/work-items";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -172,121 +163,6 @@ async function liveRunFixture() {
 }
 
 describe("workspace agent data storage", () => {
-	test("shows a linked factory's failed epoch ahead of the successful restart", async () => {
-		const { DB } = testEnv;
-		const now = new Date();
-		const earlier = new Date(now.getTime() - 86_400_000).toISOString();
-		const originalStart = now.toISOString().slice(0, 10) + "T00:00:00.000Z";
-		const message = "Request timed out after 15000ms";
-		const failureKey = "track-restarted/bodies/step-failure";
-		const failure = JSON.stringify({ executionEpoch: 0, error: { message } });
-		await env.R2_BUCKET.put(failureKey, failure);
-		await DB.batch([
-			...[
-				osWorkspaces,
-				osWorkspaceProjects,
-				osWorkspaceResources,
-				skillEntries,
-				skillRunArtifacts,
-				skillRuns,
-				skillSchedules,
-				projects,
-				tedis,
-				workspaceOutputIndex,
-				workItems,
-				workItemComments,
-			].map((table) => DB.prepare(ddl(table))),
-			DB.prepare(
-				"INSERT INTO os_workspaces (id, organization_id, name) VALUES (?, ?, 'Factory reports')",
-			).bind(scope.workspaceId, scope.organizationId),
-			DB.prepare(
-				"INSERT INTO skill_entries (id, organization_id, title, slug, lifecycle_state) VALUES ('tracker', ?, 'Track replies', 'track', 'active'), ('unrelated', ?, 'Other factory', 'other', 'active')",
-			).bind(scope.organizationId, scope.organizationId),
-			DB.prepare(
-				"INSERT INTO skill_schedules (id, organization_id, skill_id, cron, enabled, next_fire_at) VALUES ('track-schedule', ?, 'tracker', '0 7 * * *', 1, ?), ('other-schedule', ?, 'unrelated', '0 7 * * *', 1, ?)",
-			).bind(
-				scope.organizationId,
-				now.toISOString(),
-				scope.organizationId,
-				now.toISOString(),
-			),
-			DB.prepare(
-				"INSERT INTO skill_runs (id, organization_id, skill_id, execution_epoch, status, error, started_at, completed_at, created_by) VALUES ('track-restarted', ?, 'tracker', 1, 'completed', NULL, ?, ?, 'schedule'), ('track-done', ?, 'tracker', 0, 'completed', NULL, ?, ?, 'schedule')",
-			).bind(
-				scope.organizationId,
-				now.toISOString(),
-				now.toISOString(),
-				scope.organizationId,
-				earlier,
-				earlier,
-			),
-			DB.prepare(
-				"INSERT INTO workspace_output_index (revision_id, organization_id, workspace_id, skill_id, skill_run_id, revision_created_at) VALUES ('track-revision', ?, ?, 'tracker', 'track-done', ?)",
-			).bind(scope.organizationId, scope.workspaceId, earlier),
-			DB.prepare(
-				"INSERT INTO skill_run_artifacts (id, run_id, path, outcome, content_inline, content_r2_key, size_bytes, created_at) VALUES ('started', 'track-restarted', 'epochs/0/started.json', 'success', '{}', NULL, 2, ?), ('failed', 'track-restarted', 'epochs/0/failed.json', 'success', ?, NULL, 100, ?), ('step', 'track-restarted', 'epochs/0/steps/x:write-current-ledger/1/attempts/1.json', 'failure', NULL, ?, ?, ?), ('later-recovered', 'track-restarted', 'outputs/x:different-step.error.json', 'failure', ?, NULL, 100, ?)",
-			).bind(
-				originalStart,
-				JSON.stringify({
-					terminalFingerprint: await sha256Hex(
-						"error:Workflow execution failed",
-					),
-				}),
-				now.toISOString(),
-				failureKey,
-				failure.length,
-				new Date(now.getTime() - 2000).toISOString(),
-				JSON.stringify({ executionEpoch: 1, error: { message } }),
-				now.toISOString(),
-			),
-		]);
-		const data = port(unavailableTenant, true, {
-			actorKind: "tedi",
-			core: createDbQueryClient(DB),
-			workspaceFiles: env.R2_BUCKET,
-		});
-		expect((await data.factoryHealth({})).factories).toEqual([
-			expect.objectContaining({
-				slug: "track",
-				runs: [
-					expect.objectContaining({
-						runId: "track-restarted",
-						executionEpoch: 0,
-						status: "failed",
-						firedAt: originalStart,
-						error: expect.stringContaining("Request timed out after 15000ms"),
-						failedStep: expect.stringContaining("write-current-ledger"),
-					}),
-					expect.objectContaining({
-						runId: "track-restarted",
-						executionEpoch: 1,
-						status: "completed",
-						failedStep: null,
-					}),
-					expect.objectContaining({
-						runId: "track-done",
-						status: "completed",
-						failedStep: null,
-					}),
-				],
-			}),
-		]);
-
-		await DB.prepare(
-			"INSERT INTO skill_run_artifacts (id, run_id, path, outcome, content_inline, size_bytes, attempt, created_at) VALUES ('retry', 'track-restarted', 'epochs/0/steps/x:write-current-ledger/1/attempts/2.json', 'success', '{}', 2, 2, ?)",
-		)
-			.bind(new Date(now.getTime() - 1000).toISOString())
-			.run();
-		const retryHealth = await data.factoryHealth({});
-		expect(retryHealth.factories[0]?.runs[0]).toMatchObject({
-			runId: "track-restarted",
-			executionEpoch: 0,
-			status: "failed",
-			error: null,
-			failedStep: null,
-		});
-	});
-
 	test("rejects revision and sheet-block R2 writes after the organization purge fence", async () => {
 		const organizationId = "org_output_fence_fixture";
 		// A pre-fence write would let this isolate reuse its fence check for ten minutes.
@@ -738,26 +614,6 @@ describe("workspace agent data storage", () => {
 				},
 			]);
 		});
-	});
-
-	test("queues stops for Devin and follow-ups only for Codex", async () => {
-		const { data, seedRun } = await liveRunFixture();
-		const devin = await seedRun("devin");
-		const codex = await seedRun("codex");
-		const message = "Please also update docs";
-		await expect(
-			data.sendRunMessage({ workItemId: devin.workItemId, message }),
-		).rejects.toThrow(/do not accept follow-ups/);
-		await data.stopRun({ workItemId: devin.workItemId });
-		await data.sendRunMessage({ workItemId: codex.workItemId, message });
-
-		const { results } = await testEnv.DB.prepare(
-			"SELECT attempt_id, kind, body FROM work_attempt_messages ORDER BY kind",
-		).all();
-		expect(results).toEqual([
-			{ attempt_id: codex.attemptId, kind: "follow_up", body: message },
-			{ attempt_id: devin.attemptId, kind: "stop", body: "" },
-		]);
 	});
 
 	test("limits step and message text returned by readRun", async () => {

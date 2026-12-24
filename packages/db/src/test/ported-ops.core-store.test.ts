@@ -91,34 +91,38 @@ for (const store of ["d1", "postgres"] as const)
 			await close?.();
 		});
 
-		it("counts recurring work per organization", async () => {
-			await seedOrganizations(db, "ai-org", "ai-other");
-			await db.insert(coreTable(db, projects)).values({
-				id: "ai-proj",
-				orgId: "ai-org",
-				key: "AI",
-				name: "Recurring",
-				createdAt: now,
-				metadata: {
-					recurringWork: [{ enabled: true }, { enabled: false }, {}],
-				},
-			});
-			const { organizations: inventory } = await listAutomationInventory(
-				db,
-				{ after: "ai-", limit: 2 },
-				new Date(now),
-			);
-			expect(inventory).toMatchObject([
-				{
-					organizationId: "ai-org",
-					recurringWork: { enabled: 2, disabled: 1 },
-				},
-				{
-					organizationId: "ai-other",
-					recurringWork: { enabled: 0, disabled: 0 },
-				},
-			]);
-		});
+		// The recurring-work read is native Postgres; D1 no longer runs it.
+		it.skipIf(store === "d1")(
+			"counts recurring work per organization",
+			async () => {
+				await seedOrganizations(db, "ai-org", "ai-other");
+				await db.insert(coreTable(db, projects)).values({
+					id: "ai-proj",
+					orgId: "ai-org",
+					key: "AI",
+					name: "Recurring",
+					createdAt: now,
+					metadata: {
+						recurringWork: [{ enabled: true }, { enabled: false }, {}],
+					},
+				});
+				const { organizations: inventory } = await listAutomationInventory(
+					db,
+					{ after: "ai-", limit: 2 },
+					new Date(now),
+				);
+				expect(inventory).toMatchObject([
+					{
+						organizationId: "ai-org",
+						recurringWork: { enabled: 2, disabled: 1 },
+					},
+					{
+						organizationId: "ai-other",
+						recurringWork: { enabled: 0, disabled: 0 },
+					},
+				]);
+			},
+		);
 
 		// The CMS control-plane queries are native Postgres; D1 no longer runs them.
 		describe.skipIf(store === "d1")("cms-control-plane", () => {
@@ -295,15 +299,13 @@ describe("routing on migrated Postgres", () => {
 	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
 	beforeAll(async () => {
 		fixture = await createMigratedPostgres();
-		await fixture.db
-			.insert(pgOrganizations)
-			.values(
-				["routing-org", "picks-org", "picks-other"].map((id) => ({
-					id,
-					name: id,
-					slug: id,
-				})),
-			);
+		await fixture.db.insert(pgOrganizations).values(
+			["routing-org", "picks-org", "picks-other"].map((id) => ({
+				id,
+				name: id,
+				slug: id,
+			})),
+		);
 	}, 120000);
 	afterAll(async () => {
 		await fixture?.close();

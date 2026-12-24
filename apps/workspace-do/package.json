@@ -16,7 +16,7 @@
 		"type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.workers-test.json",
 		"test": "bun run test:run",
 		"test:run": "sh -c 'case \"$1\" in src/*) bun test \"$@\" ;; *) bun run test:unit && bun run test:workers \"$@\" ;; esac' --",
-		"test:unit": "bun test ./src && vp test run test/core-store.test.ts",
+		"test:unit": "bun test ./src && vp test run test/core-store.test.ts test/data-port-tenant.core-store.test.ts",
 		"test:workers": "vp test run --config vitest.workers.config.ts",
 		"test:ci": "bun run test:run"
 	},

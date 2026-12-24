@@ -10,6 +10,7 @@ import {
 	HistoricalExposureInputSchema,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { historicalRequestHash } from "./billing/historical-request-hash";
+import { registerCoreStore } from "../core-store/dialect";
 import { Param, sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
@@ -900,6 +901,8 @@ async function depthAdmission(branch: "gen0" | "root" | "leaf") {
 			from: () => ({ where: () => ({ orderBy: () => Promise.resolve(rows) }) }),
 		}),
 	};
+	// Preparation picks the SQL dialect from the handle it reads through.
+	registerCoreStore(preparationDb, "postgres");
 	return prepareProviderExecutionAdmission(
 		preparationDb as never,
 		receipt({
@@ -917,17 +920,10 @@ async function depthAdmission(branch: "gen0" | "root" | "leaf") {
 }
 
 it.each(["gen0", "root", "leaf"] as const)(
-	"prepares every actual %s admission statement under D1's depth-100 limit",
+	"runs every actual %s admission statement on Postgres",
 	async (branch) => {
 		const { execution, guard } = await depthAdmission(branch);
-		const template = createMigratedSqlite();
-		using sqlite = new DatabaseSync(":memory:", { limits: { exprDepth: 100 } });
-		sqlite.deserialize(template.serialize());
-		// Prove the limit is active before preparing the real lookup and insert.
-		expect(() =>
-			sqlite.prepare(`SELECT ${Array(120).fill("?").join(" OR ")}`),
-		).toThrow(/maximum depth 100/);
-		const db = createDbClient(createD1Facade(sqlite));
+		const { db, engine } = await setup();
 		expect(
 			await findProviderExecutionAdmission(
 				db,
@@ -936,8 +932,9 @@ it.each(["gen0", "root", "leaf"] as const)(
 				guard,
 			),
 		).toBeNull();
+		// The fixture's organization has no billing evidence, so nothing is admitted.
 		await buildProviderExecutionInsertStatement(db, execution, guard);
-		expect(executionRows(sqlite)).toEqual([]);
+		expect(await postgresExecutionRows(engine)).toEqual([]);
 	},
 );
 
