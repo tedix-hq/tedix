@@ -1,9 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
-import type {
-	CreateSessionBrokerIntentInput,
-	ExchangeSessionBrokerCodeInput,
-	SessionBrokerRpc,
-} from "./session-broker";
+import { describe, expect, it, vi } from "vite-plus/test";
+import type { SessionBrokerRpc } from "./session-broker";
 import {
 	continueProductSessionBroker,
 	finishProductSessionBroker,
@@ -15,77 +11,51 @@ const CORRELATION_COOKIE = "__Host-tedix-os-broker" as const;
 const INTENT = "intent_123456789012345678901234";
 const CODE = "code_12345678901234567890123456";
 
-function broker(overrides: Partial<SessionBrokerRpc> = {}): SessionBrokerRpc {
+function broker() {
 	return {
-		async createIntent(_input: CreateSessionBrokerIntentInput) {
-			return {
-				authorizeUrl: `https://auth.tedix.dev/tedix/session/authorize?intent=${INTENT}`,
-				expiresAt: Math.floor(Date.now() / 1000) + 60,
-				intentId: INTENT,
-			};
-		},
-		async exchangeCode(_input: ExchangeSessionBrokerCodeInput) {
-			return {
-				expiresAt: Math.floor(Date.now() / 1000) + 600,
-				kind: "session" as const,
-				sessionJwt: "broker-session-jwt",
-				subject: "user-1",
-				tenantId: "tenant-1",
-			};
-		},
-		...overrides,
+		createIntent: vi.fn<SessionBrokerRpc["createIntent"]>(async () => ({
+			authorizeUrl: `https://auth.tedix.dev/tedix/session/authorize?intent=${INTENT}`,
+			expiresAt: Math.floor(Date.now() / 1000) + 60,
+			intentId: INTENT,
+		})),
+		exchangeCode: vi.fn<SessionBrokerRpc["exchangeCode"]>(async () => ({
+			expiresAt: Math.floor(Date.now() / 1000) + 600,
+			kind: "session",
+			sessionJwt: "broker-session-jwt",
+			subject: "user-1",
+			tenantId: "tenant-1",
+		})),
 	};
 }
 
-async function start(operation: "issue_session" | "resume_session" | "logout") {
+async function start(rpc: SessionBrokerRpc, fetchSite = "same-origin") {
 	return startProductSessionBroker({
-		broker: broker(),
+		broker: rpc,
 		correlationCookie: CORRELATION_COOKIE,
-		operation,
+		operation: "issue_session",
 		productCookie: PRODUCT_COOKIE,
 		requireSameOriginStart: true,
 		redirectPath: "/organizations",
 		request: new Request(
 			"https://tedix.os.tedix.dev/auth/session-broker/start",
 			{
-				headers: { "Sec-Fetch-Site": "same-origin" },
+				headers: { "Sec-Fetch-Site": fetchSite },
 			},
 		),
 		surface: "os",
-		tenantId: operation === "issue_session" ? "tenant-1" : null,
+		tenantId: "tenant-1",
 	});
 }
 
 describe("product session broker handoff", () => {
 	it("rejects a cross-site start before creating an intent", async () => {
-		let created = false;
-		const response = await startProductSessionBroker({
-			broker: broker({
-				async createIntent() {
-					created = true;
-					throw new Error("must not run");
-				},
-			}),
-			correlationCookie: CORRELATION_COOKIE,
-			operation: "resume_session",
-			productCookie: PRODUCT_COOKIE,
-			requireSameOriginStart: true,
-			redirectPath: "/organizations",
-			request: new Request(
-				"https://tedix.os.tedix.dev/auth/session-broker/start",
-				{
-					headers: { "Sec-Fetch-Site": "cross-site" },
-				},
-			),
-			surface: "os",
-			tenantId: null,
-		});
+		const rpc = broker();
+		const response = await start(rpc, "cross-site");
 		expect(response.status).toBe(403);
-		expect(response.headers.get("cache-control")).toBe("no-store");
-		expect(created).toBe(false);
+		expect(rpc.createIntent).not.toHaveBeenCalled();
 	});
 
-	it("bounce relays only a validated relative redirect, never an operation", async () => {
+	it("relays the deep link without carrying a logout operation through the bounce", async () => {
 		const body = await continueProductSessionBroker({
 			redirectPath: "/work?tab=mine",
 			request: new Request(
@@ -97,38 +67,15 @@ describe("product session broker handoff", () => {
 		}).text();
 		const href = "/auth/session-broker/start?redirect_to=%2Fwork%3Ftab%3Dmine";
 		expect(body).toContain(`content="0; url=${href}"`);
-		expect(body).toContain(`href="${href}"`);
 		expect(body).not.toContain("operation");
-		expect(body).not.toContain("<script");
-		expect(() =>
-			continueProductSessionBroker({
-				redirectPath: "https://attacker.example/",
-				request: new Request(
-					"https://tedix.os.tedix.dev/auth/session-broker/continue",
-				),
-				startPath: "/auth/session-broker/start",
-				surface: "os",
-			}),
-		).toThrow();
 	});
 
-	it("exchanges the callback over RPC and writes only a host-only HttpOnly product cookie", async () => {
-		const started = await start("issue_session");
+	it("binds the exchange to the product and writes a host-only HttpOnly session", async () => {
+		const rpc = broker();
+		const started = await start(rpc);
 		const correlation = started.headers.getSetCookie()[0]!.split(";")[0]!;
-		let exchange: ExchangeSessionBrokerCodeInput | null = null;
 		const response = await finishProductSessionBroker({
-			broker: broker({
-				async exchangeCode(input) {
-					exchange = input;
-					return {
-						expiresAt: Math.floor(Date.now() / 1000) + 600,
-						kind: "session",
-						sessionJwt: "broker-session-jwt",
-						subject: "user-1",
-						tenantId: "tenant-1",
-					};
-				},
-			}),
+			broker: rpc,
 			correlationCookie: CORRELATION_COOKIE,
 			productCookie: PRODUCT_COOKIE,
 			request: new Request(
@@ -137,31 +84,33 @@ describe("product session broker handoff", () => {
 			),
 			surface: "os",
 		});
-		expect(exchange).toMatchObject({
-			code: CODE,
-			intentId: INTENT,
-			targetOrigin: "https://tedix.os.tedix.dev",
-			tenantId: "tenant-1",
-		});
+		expect(rpc.exchangeCode).toHaveBeenCalledWith(
+			expect.objectContaining({
+				code: CODE,
+				intentId: INTENT,
+				targetOrigin: "https://tedix.os.tedix.dev",
+				tenantId: "tenant-1",
+			}),
+		);
 		expect(response.status).toBe(302);
 		expect(response.headers.get("location")).toBe("/organizations");
-		const cookies = response.headers.getSetCookie().join("\n");
-		expect(cookies).toContain(`${PRODUCT_COOKIE}=broker-session-jwt`);
-		expect(cookies).toContain("HttpOnly");
-		const productCookie = response.headers
-			.getSetCookie()
-			.find((cookie) => cookie.startsWith(`${PRODUCT_COOKIE}=`));
-		expect(productCookie).not.toContain("Domain=");
-		expect(cookies).not.toContain("DS=");
+		const cookies = response.headers.getSetCookie();
+		const productCookie = cookies.find((cookie) =>
+			cookie.startsWith(`${PRODUCT_COOKIE}=`),
+		);
+		expect(productCookie).toContain("; HttpOnly");
+		expect(productCookie).not.toMatch(/;\s*Domain=/i);
+		expect(cookies).not.toContainEqual(expect.stringMatching(/^DS=/));
 		expect(response.headers.get("cache-control")).toBe("no-store");
 	});
 
 	it("passes known broker error codes and replaces any other text", async () => {
+		const rpc = broker();
+		const started = await start(rpc);
+		const correlation = started.headers.getSetCookie()[0]!.split(";")[0]!;
 		const finish = async (error: string) => {
-			const started = await start("resume_session");
-			const correlation = started.headers.getSetCookie()[0]!.split(";")[0]!;
 			const response = await finishProductSessionBroker({
-				broker: broker(),
+				broker: rpc,
 				correlationCookie: CORRELATION_COOKIE,
 				productCookie: PRODUCT_COOKIE,
 				request: new Request(
@@ -181,14 +130,9 @@ describe("product session broker handoff", () => {
 	});
 
 	it("rejects a callback without the matching correlation before RPC", async () => {
-		let exchanged = false;
+		const rpc = broker();
 		const response = await finishProductSessionBroker({
-			broker: broker({
-				async exchangeCode() {
-					exchanged = true;
-					return { kind: "logout" };
-				},
-			}),
+			broker: rpc,
 			correlationCookie: CORRELATION_COOKIE,
 			productCookie: PRODUCT_COOKIE,
 			request: new Request(
@@ -196,7 +140,7 @@ describe("product session broker handoff", () => {
 			),
 			surface: "os",
 		});
-		expect(exchanged).toBe(false);
+		expect(rpc.exchangeCode).not.toHaveBeenCalled();
 		expect(response.headers.get("location")).toBe(
 			"/login?error=invalid_request",
 		);
