@@ -407,9 +407,9 @@ organization.
 
 A report whose description starts with "Writes" changes stored data. It also
 needs a write grant: the installation's private configuration
-(`PRODUCTION_WRITE_REPORT_GRANTS`) names the answered approval request that
-allows the change and the one executor that may run it. Without a matching
-grant the report is refused and nothing changes.
+(`PRODUCTION_WRITE_REPORT_GRANTS`) names the approval request for the change
+and the one executor that may run it. The report runs only if a person
+resolved that request by explicitly choosing Approve.
 
 ```json
 {

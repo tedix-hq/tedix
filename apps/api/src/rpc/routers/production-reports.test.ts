@@ -216,7 +216,7 @@ describe("production reports", () => {
 		});
 	});
 
-	it("writes only for the granted executor under an approval a person answered", async () => {
+	it("writes only for the granted executor after a person explicitly approves", async () => {
 		const { clientFor, db, engine } = await fixture();
 		const approvalRequestId = "66666666-6666-4666-8666-666666666666";
 		const grant = (executorId: string) => ({
@@ -243,6 +243,7 @@ describe("production reports", () => {
 				orgId: ORG_ID,
 				kind: "question",
 				status: "resolved",
+				resolutionFence: "fence",
 				subject: "Upgrade",
 				prompt: "Upgrade the stores?",
 				creatorType: "system",
@@ -251,7 +252,6 @@ describe("production reports", () => {
 			}),
 		);
 		await refused(grant("runner"));
-		expect(targetsRead).not.toHaveBeenCalled();
 		await unchecked(engine, () =>
 			db.insert(workInteractionResponses).values({
 				id: "response",
@@ -261,15 +261,30 @@ describe("production reports", () => {
 				resolutionFence: "fence",
 				responderType: "user",
 				responderId: "owner",
-				body: "Proceed",
+				body: "Do not proceed",
 				responseKind: "answer",
 				resolvesRequest: true,
+				metadata: { decisionChoice: "reject" },
 				respondedAt: at,
 			}),
 		);
+		await refused(grant("runner"));
+		const setAnswer = (body: string, metadata: { decisionChoice?: string }) =>
+			unchecked(engine, () =>
+				db
+					.update(workInteractionResponses)
+					.set({ body, metadata })
+					.where(eq(workInteractionResponses.id, "response")),
+			);
+		await setAnswer("Proceed", {});
+		await refused(grant("runner"));
+		await setAnswer("Proceed", { decisionChoice: "approve" });
+		await refused(grant("another-runner"));
+		expect(targetsRead).not.toHaveBeenCalled();
 		await expect(clientFor(grant("runner")).run(input)).resolves.toMatchObject({
 			complete: true,
 		});
+		expect(targetsRead).toHaveBeenCalledOnce();
 	});
 
 	it("counts unreadable Postgres ledger timestamps on both sides of an opaque page cursor", async () => {

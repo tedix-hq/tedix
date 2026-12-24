@@ -1,6 +1,6 @@
 /**
  * A report that writes production data needs more than an admitted Attempt:
- * the installation's private overlay names, per report, the resolved approval
+ * the installation's private overlay names, per report, the approval request
  * that allows it and the one executor that may run it. Anything missing or
  * unreadable refuses the write.
  */
@@ -48,13 +48,16 @@ export async function productionWriteRefusal(input: {
 		interactionId: grant.approvalRequestId,
 	};
 	const request = await getWorkInteraction(input.context.db, scope);
-	const answered =
+	const approved =
 		request?.status === "resolved" &&
 		(await listWorkInteractionResponses(input.context.db, scope)).some(
 			(response) =>
-				response.resolvesRequest && response.responderType === "user",
+				response.resolvesRequest &&
+				response.resolutionFence === request.resolutionFence &&
+				response.responderType === "user" &&
+				response.metadata.decisionChoice === "approve",
 		);
-	return answered
+	return approved
 		? null
-		: "The approval named in this report's write grant has no resolving answer from a person in this organization.";
+		: "This report's write grant requires an explicit approval from the person who resolved the named request.";
 }
