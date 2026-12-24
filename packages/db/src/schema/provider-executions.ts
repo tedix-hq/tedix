@@ -16,7 +16,6 @@ export const providerExecutionAttempts = sqliteTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		userId: text("user_id"),
 		tediId: text("tedi_id"),
 		source: text("source").notNull(),
 		runId: text("run_id"),
@@ -88,6 +87,8 @@ export const providerExecutionAttempts = sqliteTable(
 		embeddedAttribution: text("embedded_attribution", {
 			mode: "json",
 		}).$type<EmbeddedUsageAttribution>(),
+		// Keep the column order from the append-only logs migrations.
+		userId: text("user_id"),
 	},
 	(table) => [
 		uniqueIndex("uniq_provider_execution_admission").on(
