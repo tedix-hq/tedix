@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
-import { organizations } from "../../schema/organizations";
-import { tediCallCosts } from "../../schema/tedi-usage";
-import { tedis } from "../../schema/tedis";
+import {
+	billingProviderCostEvidenceVersions as evidence,
+	organizations,
+	tediCallCosts,
+	tedis,
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	listCostRollupDaysToBuild,
@@ -53,11 +54,11 @@ describe("daily cost rollups", () => {
 		await pg.engine.exec(
 			"TRUNCATE billing_provider_cost_evidence_versions, billing_cost_rollups, tedi_call_costs, tedis, organizations CASCADE",
 		);
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: ORG, name: "Rollup Org", slug: "rollup-org" },
 			{ id: OTHER_ORG, name: "Other Org", slug: "other-org" },
 		]);
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: "tedi-a",
 			organizationId: ORG,
 			name: "Ledger Helper",
@@ -69,7 +70,7 @@ describe("daily cost rollups", () => {
 		) {
 			seq += 1;
 			const id = patch.id ?? `call-${String(seq).padStart(3, "0")}`;
-			await db.insert(coreTable(db, tediCallCosts)).values({
+			await db.insert(tediCallCosts).values({
 				...CALL,
 				id,
 				gatewayLogId: `log-${id}`,
@@ -80,7 +81,7 @@ describe("daily cost rollups", () => {
 			return id;
 		}
 		const addEvidence = (row: typeof evidence.$inferInsert) =>
-			db.insert(coreTable(db, evidence)).values(row);
+			db.insert(evidence).values(row);
 		return { db, call, addEvidence };
 	}
 

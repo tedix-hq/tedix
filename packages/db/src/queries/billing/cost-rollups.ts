@@ -1,10 +1,10 @@
 import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { billingCostRollups as schemaBillingCostRollups } from "../../schema/billing-cost-rollups";
-import { tediCallCosts } from "../../schema/tedi-usage";
-import { tedis as schemaTedis } from "../../schema/tedis";
+import {
+	billingCostRollups as rollups,
+	tediCallCosts,
+	tedis,
+} from "../../schema-pg/core";
 import {
 	ROLLUP_GRAIN,
 	requireDay,
@@ -24,7 +24,7 @@ export function previousUtcDay(day: string): string {
 }
 
 /**
- * Replace one closed UTC day's rollup rows for an organization in a single D1
+ * Replace one closed UTC day's rollup rows for an organization in a single
  * batch (delete, then insert-select from the effective call-cost relation).
  * Today and later days are refused: they are still receiving rows.
  */
@@ -40,23 +40,16 @@ export async function rebuildCostRollupDay(
 	if (day >= today) throw new Error(`Cost rollup day ${day} is not closed`);
 	const nextDay = nextUtcDay(day);
 	const computedAt = now.toISOString();
-	const postgres = coreStore(db) === "postgres";
-	const rollups = coreTable(db, schemaBillingCostRollups);
 	const effective = effectiveCallCostsRelation(undefined, db);
 
 	const replace = db.insert(rollups).select(
 		db
 			.select({
-				// Postgres billing_cost_rollups.id has no default; D1 rowids autoincrement.
-				...(postgres
-					? {
-							id: sql<number>`nextval('billing_cost_rollups_id_seq')`.as("id"),
-						}
-					: {}),
+				id: sql<number>`nextval('billing_cost_rollups_id_seq')`.as("id"),
 				organizationId: sql<string>`${organizationId}`.as("organization_id"),
 				day: sql<string>`${day}`.as("day"),
-				...rollupGrainFields(db),
-				stale: (postgres ? sql<boolean>`false` : sql<number>`0`).as("stale"),
+				...rollupGrainFields(),
+				stale: sql<boolean>`false`.as("stale"),
 				computedAt: sql<string>`${computedAt}`.as("computed_at"),
 			})
 			.from(effective)
@@ -74,10 +67,6 @@ export async function rebuildCostRollupDay(
 		.where(
 			and(eq(rollups.organizationId, organizationId), eq(rollups.day, day)),
 		);
-	if (!postgres) {
-		await db.batch([remove, replace]);
-		return;
-	}
 	// The sequence is not owned by the column, so copying D1 rows with their ids
 	// left it behind them and every rebuild hit the primary key. Raise it only
 	// while it is behind: an unconditional setval to a value read earlier could
@@ -100,8 +89,6 @@ export async function listCostRollups(
 ) {
 	requireDay(fromDay, "fromDay");
 	requireDay(toDay, "toDay");
-	const rollups = coreTable(db, schemaBillingCostRollups);
-	const tedis = coreTable(db, schemaTedis);
 	return db
 		.select({
 			day: rollups.day,
@@ -170,13 +157,12 @@ export async function foldCostRollupDays(
 ): Promise<CostRollupResult[]> {
 	requireDay(fromDay, "fromDay");
 	requireDay(toDay, "toDay");
-	const tedis = coreTable(db, schemaTedis);
 	// Snapshots are ISO timestamps, so the first ten characters are the UTC day.
 	const day = sql<string>`substr(${tediCallCosts.snapshotAt}, 1, 10)`;
 	const rows = await db
 		.select({
 			day: day.as("day"),
-			...rollupGrainFields(db),
+			...rollupGrainFields(),
 			tediName: tedis.name,
 			tediSlug: tedis.slug,
 		})
@@ -229,36 +215,20 @@ export async function listCostRollupDaysToBuild(
 	const lookbackDays = Math.max(1, Math.floor(options.lookbackDays ?? 35));
 	const boundedLimit = Math.max(0, Math.floor(limit));
 	if (boundedLimit === 0) return [];
-	const postgres = coreStore(db) === "postgres";
-	const seed = postgres
-		? sql`((${today})::date - 1)::text`
-		: sql`date(${today}, '-1 day')`;
-	const step = postgres ? sql`(day::date - 1)::text` : sql`date(day, '-1 day')`;
-	const horizon = postgres
-		? sql`((${today})::date - CAST(${lookbackDays} AS int))::text`
-		: sql`date(${today}, ${`-${lookbackDays} days`})`;
-	const dayEnd = postgres
-		? sql`(days.day::date + 1)::text`
-		: sql`date(days.day, '+1 day')`;
-	const staleEq = postgres ? sql`false` : sql`0`;
-	const orgAlias = postgres ? sql`"organizationId"` : sql`organizationId`;
-	// Raw: the day series is a recursive CTE, which Drizzle builders cannot express.
 	return db.all<{ organizationId: string; day: string }>(sql`
-		WITH RECURSIVE days(day) AS (
-			SELECT ${seed}
-			UNION ALL SELECT ${step} FROM days
-			WHERE day > ${horizon}
+		WITH days(day) AS (
+			SELECT (${today}::date - n)::text FROM generate_series(1, ${lookbackDays}::int) AS series(n)
 		)
-		SELECT o.id AS ${orgAlias}, days.day AS day
+		SELECT o.id AS "organizationId", days.day AS day
 		FROM organizations o CROSS JOIN days
 		WHERE EXISTS (
 			SELECT 1 FROM tedi_call_costs c
 			WHERE c.org_id = o.id AND c.snapshot_at >= days.day
-				AND c.snapshot_at < ${dayEnd}
+				AND c.snapshot_at < (days.day::date + 1)::text
 		)
 		AND NOT EXISTS (
 			SELECT 1 FROM billing_cost_rollups r
-			WHERE r.organization_id = o.id AND r.day = days.day AND r.stale = ${staleEq}
+			WHERE r.organization_id = o.id AND r.day = days.day AND NOT r.stale
 		)
 		ORDER BY days.day DESC, o.id
 		LIMIT ${boundedLimit}`);

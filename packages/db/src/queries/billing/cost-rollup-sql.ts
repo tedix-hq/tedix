@@ -1,7 +1,5 @@
-import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import type { DbQueryClient } from "../../query-client";
-import { coreStore } from "../../core-store/dialect";
-import { tediCallCosts } from "../../schema/tedi-usage";
+import { sql } from "drizzle-orm";
+import { tediCallCosts } from "../../schema-pg/core";
 import {
 	providerCostEvidenceProjection,
 	reviewedCostMicros,
@@ -35,20 +33,7 @@ const effectiveKnownCostUsd = sql<number | null>`CASE
 		AND ${tediCallCosts.estimatedCostUsd} <= 1.7976931348623157e308
 		THEN ${tediCallCosts.estimatedCostUsd}
 	END`;
-/** SQLite `iif`; Postgres spells it CASE WHEN. */
-function iff(
-	db: DbQueryClient,
-	condition: SQLWrapper,
-	yes: SQLWrapper,
-	no: SQLWrapper,
-): SQL {
-	return coreStore(db) === "postgres"
-		? sql`CASE WHEN ${condition} THEN ${yes} ELSE ${no} END`
-		: sql`iif(${condition}, ${yes}, ${no})`;
-}
-function latestCallKey(db: DbQueryClient) {
-	return sql`max(${tediCallCosts.snapshotAt} || ${coreStore(db) === "postgres" ? sql`chr(31)` : sql`char(31)`} || ${tediCallCosts.id})`;
-}
+const latestCallKey = sql`max(${tediCallCosts.snapshotAt} || chr(31) || ${tediCallCosts.id})`;
 
 /** The rollup grain: one row per distinct combination of these call columns. */
 export const ROLLUP_GRAIN = [
@@ -69,7 +54,7 @@ export const ROLLUP_GRAIN = [
  * in `billing_cost_rollups` column order. Shared by the nightly rebuild and
  * the read-time fold of days without a fresh rollup.
  */
-export function rollupGrainFields(db: DbQueryClient) {
+export function rollupGrainFields() {
 	return {
 		tediId: tediCallCosts.tediId,
 		sessionType: tediCallCosts.sessionType,
@@ -105,18 +90,18 @@ export function rollupGrainFields(db: DbQueryClient) {
 			"priced_call_count",
 		),
 		unpricedTokens:
-			sql<number>`sum(${iff(db, sql`${effectiveKnownCostUsd} IS NULL`, tediCallCosts.totalTokens, sql`0`)})`.as(
+			sql<number>`sum(CASE WHEN ${effectiveKnownCostUsd} IS NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END)`.as(
 				"unpriced_tokens",
 			),
 		reviewedCallCount: sql<number>`count(${providerCostEvidenceProjection})`.as(
 			"reviewed_call_count",
 		),
 		reviewedTokens:
-			sql<number>`sum(${iff(db, sql`${providerCostEvidenceProjection} IS NULL`, sql`0`, tediCallCosts.totalTokens)})`.as(
+			sql<number>`sum(CASE WHEN ${providerCostEvidenceProjection} IS NULL THEN 0 ELSE ${tediCallCosts.totalTokens} END)`.as(
 				"reviewed_tokens",
 			),
 		reviewedCostMicros:
-			sql<number>`sum(${iff(db, sql`${providerCostEvidenceProjection} IS NULL`, sql`0`, reviewedCostMicros)})`.as(
+			sql<number>`sum(CASE WHEN ${providerCostEvidenceProjection} IS NULL THEN 0 ELSE ${reviewedCostMicros} END)`.as(
 				"reviewed_cost_micros",
 			),
 		retiredCallCount: sql<number>`sum(${sourceRetiredProjection})`.as(
@@ -126,7 +111,7 @@ export function rollupGrainFields(db: DbQueryClient) {
 			"latest_snapshot_at",
 		),
 		latestCallId:
-			sql<string>`substr(${latestCallKey(db)}, length(max(${tediCallCosts.snapshotAt})) + 2)`.as(
+			sql<string>`substr(${latestCallKey}, length(max(${tediCallCosts.snapshotAt})) + 2)`.as(
 				"latest_call_id",
 			),
 	};
