@@ -234,7 +234,8 @@ for (const route of ["run", "binding", "https"] as const) {
 		});
 	}) as typeof fetch;
 	try {
-		const { modelForRoute, resolveModelRoute } = await import("./model-route");
+		const { modelForRoute } = await import("./model-for-route");
+		const { resolveModelRoute } = await import("./model-route");
 		const route = resolveModelRoute(env as never, ref, [
 			{ ...modelCatalogEntry(ref), payer: "tenant" },
 		]);

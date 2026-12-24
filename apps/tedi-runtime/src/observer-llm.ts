@@ -17,7 +17,8 @@ import {
 	type ObserverCallOptions,
 } from "./llm";
 import { workersAiClient, type WorkersAiRuntimeEnv } from "./workers-ai-client";
-import { modelForRoute, resolveModelRoute } from "./model-route";
+import { modelForRoute } from "./model-for-route";
+import { resolveModelRoute } from "./model-route";
 import type { LanguageModel } from "ai";
 
 export type ObserverEnv = ObserverCallOptions["env"] &

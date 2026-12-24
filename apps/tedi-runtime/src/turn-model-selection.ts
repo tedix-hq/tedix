@@ -20,7 +20,8 @@ import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catal
  * final-step policy; provider dispatch owns usage accounting.
  */
 
-import { resolveModelRoute, modelForRoute } from "./model-route";
+import { modelForRoute } from "./model-for-route";
+import { resolveModelRoute } from "./model-route";
 import type { ModelRequestTelemetry } from "./model-request-telemetry";
 import { wrapLanguageModel, type LanguageModel } from "ai";
 import type { SelectedConversationModelIdentity } from "./turn-model-attribution";

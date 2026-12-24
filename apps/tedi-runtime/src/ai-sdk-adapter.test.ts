@@ -16,7 +16,8 @@ import { azureGatewayRequest } from "./azure-gateway-request";
 import { tedixMcpAITools } from "./mcp-ai-tools";
 import { preparedTedixMcpAITools } from "./prepared-mcp-ai-tools";
 import { privateInferenceOriginGuard } from "./runtime-inference-origin";
-import { modelForRoute, resolveModelRoute } from "./model-route";
+import { modelForRoute } from "./model-for-route";
+import { resolveModelRoute } from "./model-route";
 
 const callOptions = (toolCallId: string) => ({
 	toolCallId,
