@@ -97,6 +97,7 @@
 		"ORGANIZATION_INTERACTION_PILOT": "",
 		// Comma-separated organization ids that may run platform production reports. Empty = none.
 		"PRODUCTION_REPORT_OPERATOR_ORGS": "",
+		"PRODUCTION_WRITE_REPORT_GRANTS": "",
 	},
 	"d1_databases": [
 		{
@@ -573,6 +574,7 @@
 				"ORGANIZATION_INTERACTION_PILOT": "",
 				// Comma-separated organization ids that may run platform production reports. Empty = none.
 				"PRODUCTION_REPORT_OPERATOR_ORGS": "",
+				"PRODUCTION_WRITE_REPORT_GRANTS": "",
 			},
 			"hyperdrive": [
 				{
