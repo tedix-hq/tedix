@@ -1,14 +1,12 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
-import { and, eq } from "drizzle-orm";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { skillRuns, skillWorkflowSources } from "@tedix/db/schema/cognitive";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { workItems } from "@tedix/db/schema/work-items";
-import { createPinnedSkillRun } from "@tedix/db/queries/skill-runs/create";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
@@ -110,28 +108,30 @@ for (const failure of [undefined, "artifact", "wrong-owner"] as const) {
 				workExternalSessionKey: "codex:fixture",
 			},
 		};
-		await createPinnedSkillRun(db, {
-			runId: id,
-			skillId: `skill-${id}`,
-			...owner,
-			workflowInstanceId: id,
-			runtimeEnvironment: "production",
-			certification: true,
-			skillRevision: 1,
-			workflowSource: "export default function workflow() {}",
-			workItemId: workId,
-			params,
-		});
-		await db
-			.update(skillRuns)
-			.set({ status: "running", error: null })
-			.where(
-				and(
-					eq(skillRuns.id, id),
-					eq(skillRuns.organizationId, owner.orgId),
-					eq(skillRuns.runtimeEnvironment, "production"),
-				),
-			);
+		const skillId = `skill-${id}`;
+		const workflowSource = "export default function workflow() {}";
+		const workflowSourceHash = await sha256Hex(workflowSource);
+		await db.batch([
+			db.insert(skillWorkflowSources).values({
+				skillId,
+				sha256: workflowSourceHash,
+				workflowSource,
+			}),
+			db.insert(skillRuns).values({
+				id,
+				skillId,
+				tediId: owner.tediId,
+				organizationId: owner.orgId,
+				workflowInstanceId: id,
+				runtimeEnvironment: "production",
+				status: "running",
+				certification: true,
+				skillRevision: 1,
+				workflowSourceHash,
+				workItemId: workId,
+				params,
+			}),
+		]);
 		const admission = {
 			...authorizeEvaluation({
 				request,

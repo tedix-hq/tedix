@@ -130,45 +130,48 @@ for (const store of ["d1", "postgres"] as const)
 			await close?.();
 		});
 
-		it("caps pending admissions and rolls back a conflicting workflow pin", async () => {
-			const input = {
-				runId: "pinned",
-				skillId: "skill",
-				tediId: "tedi",
-				orgId: "org",
-				workflowInstanceId: "pinned",
-				runtimeEnvironment: "production",
-				params: { nested: [1, true] },
-				workflowSource: "return 1;",
-				certification: true,
-			} as const;
-			const cap = { max: 1, since: "2000-01-01" };
-			expect(await createPinnedSkillRunWithinCap(db, input, cap)).toBe(true);
-			expect(
-				await createPinnedSkillRunWithinCap(
-					db,
-					{ ...input, runId: "refused", workflowInstanceId: "refused" },
-					cap,
-				),
-			).toBe(false);
-			expect(
-				await getSkillRun(db, "refused", "org", input.runtimeEnvironment),
-			).toBeUndefined();
-			await expect(
-				createPinnedSkillRun(db, { ...input, workflowSource: "different" }),
-			).rejects.toThrow();
-			expect(
-				await getSkillRun(db, "pinned", "org", input.runtimeEnvironment),
-			).toMatchObject({
-				params: input.params,
-				certification: true,
-				workflowSource: input.workflowSource,
-			});
-			expect(
-				await getSkillRun(db, "pinned", "other", input.runtimeEnvironment),
-			).toBeUndefined();
-			expect(await db.$count(coreTable(db, skillWorkflowSources))).toBe(1);
-		});
+		it.runIf(store === "postgres")(
+			"caps pending admissions and rolls back a conflicting workflow pin",
+			async () => {
+				const input = {
+					runId: "pinned",
+					skillId: "skill",
+					tediId: "tedi",
+					orgId: "org",
+					workflowInstanceId: "pinned",
+					runtimeEnvironment: "production",
+					params: { nested: [1, true] },
+					workflowSource: "return 1;",
+					certification: true,
+				} as const;
+				const cap = { max: 1, since: "2000-01-01" };
+				expect(await createPinnedSkillRunWithinCap(db, input, cap)).toBe(true);
+				expect(
+					await createPinnedSkillRunWithinCap(
+						db,
+						{ ...input, runId: "refused", workflowInstanceId: "refused" },
+						cap,
+					),
+				).toBe(false);
+				expect(
+					await getSkillRun(db, "refused", "org", input.runtimeEnvironment),
+				).toBeUndefined();
+				await expect(
+					createPinnedSkillRun(db, { ...input, workflowSource: "different" }),
+				).rejects.toThrow();
+				expect(
+					await getSkillRun(db, "pinned", "org", input.runtimeEnvironment),
+				).toMatchObject({
+					params: input.params,
+					certification: true,
+					workflowSource: input.workflowSource,
+				});
+				expect(
+					await getSkillRun(db, "pinned", "other", input.runtimeEnvironment),
+				).toBeUndefined();
+				expect(await db.$count(coreTable(db, skillWorkflowSources))).toBe(1);
+			},
+		);
 
 		it("reports typed JSON summaries and applies tags, trigger, time and privacy filters", async () => {
 			await db.insert(coreTable(db, skillRuns)).values([

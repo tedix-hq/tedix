@@ -19,6 +19,8 @@
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
+import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
+import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import {
 	LEARNING_CHANGE_KINDS,
 	LEARNING_IMPROVEMENT_STATUSES,
@@ -9761,15 +9763,25 @@ export const skillRuns = pgTable(
 		restartRequestedAt: text("restart_requested_at"),
 		restartCommandId: text("restart_command_id"),
 		workflowRetiredAt: text("workflow_retired_at"),
-		runtimeEnvironment: text("runtime_environment").notNull(),
+		runtimeEnvironment: text("runtime_environment", {
+			enum: ["development", "staging", "production"],
+		}).notNull(),
 		lastReconciledAt: text("last_reconciled_at"),
-		status: text("status").notNull().default("queued"),
-		params: jsonb("params"),
-		result: jsonb("result"),
+		status: text("status", {
+			enum: ["queued", "running", "paused", "completed", "failed", "canceled"],
+		})
+			.notNull()
+			.default("queued"),
+		params: jsonb("params").$type<Record<string, JsonValue>>(),
+		result: jsonb("result").$type<JsonValue>(),
 		error: text("error"),
-		resourceAccessEnvelope: jsonb("resource_access_envelope"),
-		capabilityManifest: jsonb("capability_manifest"),
-		costSummary: jsonb("cost_summary"),
+		resourceAccessEnvelope: jsonb(
+			"resource_access_envelope",
+		).$type<OsDerivedAccessEnvelope>(),
+		capabilityManifest: jsonb("capability_manifest").$type<
+			Record<string, JsonValue>
+		>(),
+		costSummary: jsonb("cost_summary").$type<SkillRunCostSummary>(),
 		workflowSource: text("workflow_source"),
 		workflowSourceHash: text("workflow_source_hash"),
 		skillDoc: text("skill_doc"),
@@ -9786,7 +9798,9 @@ export const skillRuns = pgTable(
 		certification: boolean("certification").default(false),
 		workItemId: text("work_item_id"),
 		originTediRunId: text("origin_tedi_run_id"),
-		sensitiveDataLatch: jsonb("sensitive_data_latch"),
+		sensitiveDataLatch: jsonb(
+			"sensitive_data_latch",
+		).$type<SensitiveDataLatch>(),
 	},
 	(t) => [
 		index("idx_skill_runs_completed").on(t.completedAt),

@@ -14,26 +14,15 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import {
-	booleanValue,
-	coreStore,
-	jsonParameter,
-	likeText,
-} from "../../core-store/dialect";
-import {
-	type SkillRun,
-	type SkillRunStatus,
-	skillEntries as d1SkillEntries,
-	skillRuns as d1SkillRuns,
-	skillWorkflowSources as d1SkillWorkflowSources,
-} from "../../schema/cognitive";
+	skillEntries,
+	skillRuns,
+	skillWorkflowSources,
+} from "../../schema-pg/core";
 import { toJsonValue } from "../../utils/json";
-import {
-	boundedRunLimit,
-	skillRunEnvironmentCondition,
-	type SkillRunRuntimeEnvironment,
-} from "./shared";
+import { boundedRunLimit, type SkillRunRuntimeEnvironment } from "./shared";
+
+type SkillRun = typeof skillRuns.$inferSelect;
 
 export interface CreatePinnedSkillRunParams {
 	runId: string;
@@ -60,8 +49,6 @@ export async function createPinnedSkillRun(
 	db: DbClient,
 	input: CreatePinnedSkillRunParams,
 ): Promise<void> {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const skillWorkflowSources = coreTable(db, d1SkillWorkflowSources);
 	const hash = input.workflowSource
 		? await sha256Hex(input.workflowSource)
 		: null;
@@ -111,20 +98,17 @@ export async function createPinnedSkillRun(
  * ambiguous engine admission. `since` bounds the scan so a row stuck in
  * admission cannot hold a slot forever.
  */
-function openSkillRunCondition(
-	db: DbClient,
-	input: {
-		organizationId: string;
-		skillId: string;
-		runtimeEnvironment: SkillRunRuntimeEnvironment;
-		since: string;
-	},
-): SQL {
-	const skillRuns = coreTable(db, d1SkillRuns);
+function openSkillRunCondition(input: {
+	organizationId: string;
+	skillId: string;
+	runtimeEnvironment: SkillRunRuntimeEnvironment;
+	since: string;
+}): SQL {
+	const normalizedError = sql`translate(${skillRuns.error}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
 	return and(
 		eq(skillRuns.organizationId, input.organizationId),
 		eq(skillRuns.skillId, input.skillId),
-		skillRunEnvironmentCondition(db, input.runtimeEnvironment),
+		eq(skillRuns.runtimeEnvironment, input.runtimeEnvironment),
 		gt(skillRuns.startedAt, input.since),
 		isNull(skillRuns.workflowRetiredAt),
 		or(
@@ -132,8 +116,8 @@ function openSkillRunCondition(
 			and(
 				eq(skillRuns.status, "failed"),
 				or(
-					likeText(db, skillRuns.error, "WORKFLOW_ADMISSION_PENDING:%"),
-					likeText(db, skillRuns.error, "WORKFLOW_ADMISSION_CREATE_FAILED:%"),
+					sql`${normalizedError} LIKE 'workflow_admission_pending:%' ESCAPE ''`,
+					sql`${normalizedError} LIKE 'workflow_admission_create_failed:%' ESCAPE ''`,
 				),
 			),
 		),
@@ -142,9 +126,8 @@ function openSkillRunCondition(
 
 /**
  * Insert a pinned run only while fewer than `cap.max` runs of the same skill
- * are open in the organization. D1 serializes the conditional insert.
- * Postgres locks the skill/environment before counting in the same batch,
- * so concurrent capped admissions cannot both take the last slot.
+ * are open in the organization. Lock the skill/environment before counting
+ * in the same batch so concurrent admissions cannot both take the last slot.
  * Returns false when the cap refused the run.
  */
 export async function createPinnedSkillRunWithinCap(
@@ -152,9 +135,6 @@ export async function createPinnedSkillRunWithinCap(
 	input: CreatePinnedSkillRunParams,
 	cap: { max: number; since: string },
 ): Promise<boolean> {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const skillWorkflowSources = coreTable(db, d1SkillWorkflowSources);
 	const hash = input.workflowSource
 		? await sha256Hex(input.workflowSource)
 		: null;
@@ -170,7 +150,7 @@ export async function createPinnedSkillRunWithinCap(
 					.onConflictDoNothing()
 			: undefined;
 	const json = (value: unknown) =>
-		value == null ? sql`NULL` : jsonParameter(db, toJsonValue(value));
+		sql`${sql.param(value == null ? null : toJsonValue(value), skillRuns.result)}::jsonb`;
 	const bound = (value: unknown, column: string) => sql`${value}`.as(column);
 	// insert ... select from the run's own skill row: the open-run count and
 	// the insert are one statement.
@@ -207,7 +187,7 @@ export async function createPinnedSkillRunWithinCap(
 						"runtime_environment",
 					),
 					certification: bound(
-						booleanValue(db, input.certification ?? false),
+						sql`${input.certification ?? false}::boolean`,
 						"certification",
 					),
 					createdBy: bound(input.createdBy ?? null, "created_by"),
@@ -229,7 +209,7 @@ export async function createPinnedSkillRunWithinCap(
 						lt(
 							db.$count(
 								skillRuns,
-								openSkillRunCondition(db, {
+								openSkillRunCondition({
 									organizationId: input.orgId,
 									skillId: input.skillId,
 									runtimeEnvironment: input.runtimeEnvironment,
@@ -242,27 +222,22 @@ export async function createPinnedSkillRunWithinCap(
 				),
 		)
 		.returning({ id: skillRuns.id });
-	let rows: { id: string }[];
-	if (coreStore(db) === "postgres") {
-		// Serialize cap admissions before the INSERT's READ COMMITTED snapshot.
-		// A lock inside that INSERT would still count a pre-wait snapshot.
-		const lock = db
-			.select({
-				lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify([input.orgId, input.skillId, input.runtimeEnvironment])}, 0))`,
-			})
-			.from(skillEntries)
-			.where(
-				and(
-					eq(skillEntries.id, input.skillId),
-					eq(skillEntries.organizationId, input.orgId),
-				),
-			)
-			.limit(1);
-		const results = await db.batch(source ? [lock, source, run] : [lock, run]);
-		rows = results[results.length - 1] as { id: string }[];
-	} else {
-		rows = source ? (await db.batch([source, run]))[1] : await run;
-	}
+	// A lock inside the INSERT would still count a pre-wait snapshot.
+	const lock = db
+		.select({
+			lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify([input.orgId, input.skillId, input.runtimeEnvironment])}, 0))`,
+		})
+		.from(skillEntries)
+		.where(
+			and(
+				eq(skillEntries.id, input.skillId),
+				eq(skillEntries.organizationId, input.orgId),
+			),
+		)
+		.limit(1);
+	const rows = source
+		? (await db.batch([lock, source, run]))[2]
+		: (await db.batch([lock, run]))[1];
 	return rows.length > 0;
 }
 
@@ -283,7 +258,6 @@ export async function listOpenSkillRunsForSkill(
 		openRunStartedAt: string | null;
 	}>
 > {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	return db
 		.select({
 			openRunId: skillRuns.id,
@@ -291,7 +265,7 @@ export async function listOpenSkillRunsForSkill(
 			openRunStartedAt: skillRuns.startedAt,
 		})
 		.from(skillRuns)
-		.where(openSkillRunCondition(db, input))
+		.where(openSkillRunCondition(input))
 		.orderBy(desc(skillRuns.startedAt))
 		.limit(boundedRunLimit(input.limit, 20));
 }
@@ -304,7 +278,7 @@ export interface CreateSkillRunArgs {
 	workflowInstanceId: string;
 	executionEpoch?: number;
 	runtimeEnvironment: "development" | "staging" | "production";
-	status?: SkillRunStatus;
+	status?: SkillRun["status"];
 	params?: Record<string, JsonValue> | null;
 	capabilityManifest?: Record<string, JsonValue> | null;
 	resourceAccessEnvelope?: OsDerivedAccessEnvelope | null;
@@ -316,7 +290,6 @@ export async function createSkillRun(
 	db: DbClient,
 	args: CreateSkillRunArgs,
 ): Promise<SkillRun> {
-	const skillRuns = coreTable(db, d1SkillRuns);
 	const id = args.id ?? crypto.randomUUID();
 	const [created] = await db
 		.insert(skillRuns)
