@@ -5,7 +5,11 @@ import { getAppBySlug } from "@tedix/db/queries/apps";
 import { createOutboundTediEmailMessage } from "@tedix/db/queries/tedi-email/delivery";
 import { getTediEmailMessage } from "@tedix/db/queries/tedi-email/messages";
 import { getActiveTediSlugById } from "@tedix/db/queries/tedi-slug-lookups";
-import { NO_REPLY_EMAIL, sendTransactionalEmail } from "../../lib/email";
+import {
+	htmlEmailText,
+	NO_REPLY_EMAIL,
+	sendTransactionalEmail,
+} from "../../lib/email";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -121,17 +125,6 @@ function todayPrefix(): string {
 	return new Date().toISOString().slice(0, 10);
 }
 
-function stripHtml(html: string): string {
-	return html
-		.replace(/<style[\s\S]*?<\/style>/gi, " ")
-		.replace(/<script[\s\S]*?<\/script>/gi, " ")
-		.replace(/<br\s*\/?>/gi, "\n")
-		.replace(/<\/p>/gi, " ")
-		.replace(/<[^>]+>/g, " ")
-		.replace(/\s+/g, " ")
-		.trim();
-}
-
 async function storeOutboundHtml(
 	context: BaseContext,
 	input: { slug: string; html?: string | null },
@@ -212,13 +205,14 @@ export const sendEmail = authed.sendEmail
 		const htmlR2Key = sender.tediId
 			? await storeOutboundHtml(context, { slug: sender.slug, html })
 			: null;
+		const textBody = text ?? (html ? htmlEmailText(html) : null);
 		const result = await sendTransactionalEmail(outboundEnv(context.env), {
 			from: { name: sender.name, email: sender.email },
 			to,
 			cc,
 			bcc,
 			subject,
-			text,
+			text: textBody ?? undefined,
 			html,
 			replyTo,
 			headers: {
@@ -250,7 +244,7 @@ export const sendEmail = authed.sendEmail
 				bcc,
 				replyTo,
 				subject,
-				textBody: text ?? (html ? stripHtml(html) : null),
+				textBody,
 				htmlR2Key,
 				providerMessageId,
 				messageIdHeader,
@@ -310,6 +304,8 @@ export const replyEmail = authed.replyEmail
 			html: input.html,
 		});
 
+		const textBody =
+			input.text ?? (input.html ? htmlEmailText(input.html) : null);
 		const result = await sendTransactionalEmail(outboundEnv(context.env), {
 			from: {
 				name: tedi.displayName ?? `${capitalise(senderSlug)} (Tedi)`,
@@ -320,7 +316,7 @@ export const replyEmail = authed.replyEmail
 			bcc: input.bcc,
 			replyTo: input.replyTo,
 			subject,
-			text: input.text,
+			text: textBody ?? undefined,
 			html: input.html,
 			headers: {
 				// CF Email Service rejects explicit Message-ID (it generates its own
@@ -351,7 +347,7 @@ export const replyEmail = authed.replyEmail
 			bcc: input.bcc,
 			replyTo: input.replyTo,
 			subject,
-			textBody: input.text ?? (input.html ? stripHtml(input.html) : null),
+			textBody,
 			htmlR2Key,
 			providerMessageId,
 			messageIdHeader,

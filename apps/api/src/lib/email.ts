@@ -1,4 +1,5 @@
 import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
+import { defaultTreeAdapter, parseFragment } from "parse5";
 import { safeExceptionTopology } from "./safe-log-metadata";
 /**
  * Outbound Email
@@ -70,7 +71,7 @@ async function sendViaCloudflare(
 	params: TransactionalEmailParams,
 	throwOnFailure: boolean,
 ): Promise<TransactionalEmailResult> {
-	const text = params.text ?? stripHtml(params.html ?? "");
+	const text = params.text ?? htmlEmailText(params.html ?? "");
 	try {
 		const result = await emailBinding.send({
 			from: toCloudflareAddress(params.from),
@@ -117,11 +118,21 @@ function toCloudflareAddress(recipient: EmailRecipient): string | EmailAddress {
 	return name ? { email: recipient.email, name } : recipient.email;
 }
 
-function stripHtml(html: string): string {
-	return html
-		.replace(/<style[\s\S]*?<\/style>/gi, "")
-		.replace(/<script[\s\S]*?<\/script>/gi, "")
-		.replace(/<[^>]+>/g, "")
-		.replace(/\s+/g, " ")
-		.trim();
+export function htmlEmailText(html: string): string {
+	const pending = parseFragment(html).childNodes.reverse();
+	const text: string[] = [];
+	for (let node = pending.pop(); node; node = pending.pop()) {
+		if (defaultTreeAdapter.isTextNode(node)) {
+			text.push(node.value);
+		} else if (
+			defaultTreeAdapter.isElementNode(node) &&
+			node.tagName !== "script" &&
+			node.tagName !== "style"
+		) {
+			for (let i = node.childNodes.length - 1; i >= 0; i--) {
+				pending.push(node.childNodes[i]!);
+			}
+		}
+	}
+	return text.join(" ").replace(/\s+/g, " ").trim();
 }

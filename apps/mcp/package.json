@@ -46,6 +46,7 @@
 		"acorn": "8.19.0",
 		"drizzle-orm": "catalog:",
 		"hono": "catalog:",
+		"parse5": "7.3.0",
 		"pdf-lib": "^1.17.1",
 		"zod": "catalog:"
 	},

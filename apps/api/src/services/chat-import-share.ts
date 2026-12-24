@@ -4,6 +4,7 @@ import {
 	readChatImportConversation,
 } from "@tedix/api-contract/utils/chat-import";
 import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
+import { defaultTreeAdapter, html, parse } from "parse5";
 
 const MAX_SHARE_BYTES = 4 * 1024 * 1024;
 
@@ -114,9 +115,20 @@ function chatGptSharePayload(pool: unknown[]) {
 function shareConversation(page: string, provider: ChatImportProvider) {
 	const json = findConversation(readJson(page), provider);
 	if (json) return json;
-	const scripts = page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi);
+	const pending = parse(page).childNodes.reverse();
 	const routerChunks: string[] = [];
-	for (const [, script = ""] of scripts) {
+	for (let node = pending.pop(); node; node = pending.pop()) {
+		if (!defaultTreeAdapter.isElementNode(node)) continue;
+		if (node.tagName !== "script" || node.namespaceURI !== html.NS.HTML) {
+			for (let i = node.childNodes.length - 1; i >= 0; i--) {
+				pending.push(node.childNodes[i]!);
+			}
+			continue;
+		}
+		const script = node.childNodes
+			.filter(defaultTreeAdapter.isTextNode)
+			.map((child) => child.value)
+			.join("");
 		const payload = findConversation(readJson(script), provider);
 		if (payload) return payload;
 		if (provider !== "chatgpt") continue;

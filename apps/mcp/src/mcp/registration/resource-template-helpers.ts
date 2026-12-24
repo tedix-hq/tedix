@@ -1,6 +1,11 @@
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { parseAdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
 import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
+import {
+	defaultTreeAdapter,
+	type DefaultTreeAdapterTypes,
+	parse,
+} from "parse5";
 import type {
 	CatalogMcpResource,
 	CatalogMcpResourceTemplate,
@@ -144,19 +149,44 @@ export function resourceNotFound(
 	);
 }
 
-function stripHtmlTags(value: string): string {
-	return value.replace(/<[^>]*>/g, "").trim();
+function widgetErrorText(element: DefaultTreeAdapterTypes.Element): string {
+	const pending = [...element.childNodes].reverse();
+	const text: string[] = [];
+	for (let node = pending.pop(); node; node = pending.pop()) {
+		if (defaultTreeAdapter.isTextNode(node)) {
+			text.push(node.value);
+		} else if (
+			defaultTreeAdapter.isElementNode(node) &&
+			node.tagName !== "script" &&
+			node.tagName !== "style"
+		) {
+			for (let i = node.childNodes.length - 1; i >= 0; i--) {
+				pending.push(node.childNodes[i]!);
+			}
+		}
+	}
+	return text.join("").trim();
 }
 
 export function generatedWidgetUnavailableReason(html: string): string | null {
-	if (!/<h1>\s*Widget Unavailable\s*<\/h1>/i.test(html)) {
-		return null;
+	// Skip parsing ordinary widgets, which don't contain this error heading.
+	if (!/widget unavailable/i.test(html)) return null;
+	const pending = parse(html).childNodes.reverse();
+	let unavailable = false;
+	let reason = "";
+	for (let node = pending.pop(); node; node = pending.pop()) {
+		if (!defaultTreeAdapter.isElementNode(node)) continue;
+		if (node.tagName === "h1") {
+			unavailable ||=
+				widgetErrorText(node).toLowerCase() === "widget unavailable";
+		} else if (node.tagName === "p") {
+			reason = widgetErrorText(node) || reason;
+		}
+		for (let i = node.childNodes.length - 1; i >= 0; i--) {
+			pending.push(node.childNodes[i]!);
+		}
 	}
-	const paragraphs = Array.from(
-		html.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/gi),
-		(match) => stripHtmlTags(match[1] ?? ""),
-	).filter(Boolean);
-	return paragraphs.at(-1) ?? "Widget unavailable";
+	return unavailable ? reason || "Widget unavailable" : null;
 }
 
 export function isWidgetResourceNotFoundReason(reason: string): boolean {

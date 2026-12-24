@@ -60,23 +60,25 @@ describe("conversation share previews", () => {
 		);
 	});
 
-	it("reads a Claude page with a public transcript payload", async () => {
+	it("reads a real transcript script and ignores script markup in an HTML comment", async () => {
 		const data = {
 			name: "Fictional garden",
 			chat_messages: [
 				{ sender: "human", text: "Name the imaginary garden." },
 				{
 					sender: "assistant",
-					content: [{ type: "text", text: "Silver Fern." }],
+					content: [{ type: "text", text: "Silver Fern &amp; Moss." }],
 				},
 			],
 		};
+		const commented = JSON.stringify({ ...data, name: "Commented draft" });
 		await expect(
 			previewChatShare(
 				`https://claude.ai/share/${shareId}`,
 				async () =>
 					new Response(
-						`<script type="application/json">${JSON.stringify(data)}</script>`,
+						`<!-- <script type="application/json">${commented}</script> -->
+						<SCRIPT data-note="two > one" type="application/json">${JSON.stringify(data)}</SCRIPT >`,
 					),
 			),
 		).resolves.toEqual({
@@ -84,7 +86,7 @@ describe("conversation share previews", () => {
 			title: "Fictional garden",
 			messages: [
 				{ role: "user", text: "Name the imaginary garden." },
-				{ role: "assistant", text: "Silver Fern." },
+				{ role: "assistant", text: "Silver Fern &amp; Moss." },
 			],
 		});
 	});

@@ -19,6 +19,7 @@ const queries = vi.hoisted(() => ({
 	tedi: vi.fn(),
 	activeSlug: vi.fn(),
 	ingest: vi.fn(),
+	outbound: vi.fn(),
 	identity: vi.fn(),
 	byHeader: vi.fn(),
 	recordOutcome: vi.fn(),
@@ -61,6 +62,7 @@ vi.mock("@tedix/db/queries/tedi-slug-lookups", async (importOriginal) => ({
 vi.mock("@tedix/db/queries/tedi-email/delivery", async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	ingestInboundTediEmail: queries.ingest,
+	createOutboundTediEmailMessage: queries.outbound,
 }));
 vi.mock("@tedix/db/queries/tedi-email/messages", async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -144,6 +146,38 @@ async function rejectsWith(call: Promise<unknown>, code: string) {
 beforeEach(() => {
 	vi.resetAllMocks();
 	queries.tedi.mockResolvedValue(tediRow);
+});
+
+it("uses the same parsed HTML fallback for the sent and stored plain text", async () => {
+	queries.activeSlug.mockResolvedValue(tediRow.slug);
+	queries.outbound.mockResolvedValue({
+		thread: { id: "thread-1" },
+		message: { id: "message-1" },
+	});
+	const send = vi.fn().mockResolvedValue({ messageId: "provider-message-1" });
+	const sender = clientFor({
+		...userContext(["integrations:manage"]),
+		env: { ENVIRONMENT: "test", EMAIL: { send } } as CloudflareEnv,
+	});
+	const html =
+		'<p title="two > one">Hello &amp; welcome</p>' +
+		"<SCRIPT>hidden script text</SCRIPT >" +
+		"<style>hidden style text</style >" +
+		"<p>See you soon.</p>";
+	const text = "Hello & welcome See you soon.";
+
+	await sender.sendEmail({
+		tediId: TEDI,
+		to: [{ email: "recipient@example.com" }],
+		subject: "Hello",
+		html,
+	});
+
+	expect(send).toHaveBeenCalledWith(expect.objectContaining({ html, text }));
+	expect(queries.outbound).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({ textBody: text }),
+	);
 });
 
 describe("inbound email mailbox acknowledgement", () => {
