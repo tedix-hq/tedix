@@ -93,6 +93,20 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		frame: Extract<ClientFrame, { type: "send_turn" }>,
 	) {
 		const { scope } = attachment;
+		const resumeWork = frame.resumeWorkItemId !== undefined;
+		if (
+			resumeWork &&
+			(attachment.actorKind !== "user" ||
+				attachment.scopes !== null ||
+				!frame.conversationId ||
+				frame.conversationId !== attachment.conversationId ||
+				typeof frame.resumeWorkItemId !== "string" ||
+				frame.backgroundTask !== undefined ||
+				frame.fromAppId !== undefined ||
+				frame.retryOfTurnId !== undefined ||
+				frame.continueOfTurnId !== undefined)
+		)
+			throw new Error("Resume a linked task from its own conversation.");
 		if (
 			frame.backgroundTask !== undefined &&
 			(attachment.actorKind !== "user" ||
@@ -103,6 +117,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				"Only a signed-in person can start a background task from chat",
 			);
 		const inheritRecipient =
+			!resumeWork &&
 			frame.backgroundTask === undefined &&
 			!frame.tediId &&
 			frame.answerer !== "agent" &&
@@ -111,8 +126,13 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			inheritRecipient && frame.conversationId
 				? host.conversationRecipientTurn(frame.conversationId)
 				: undefined;
-		const tediId =
-			frame.tediId ?? (recipient ? respondingTediId(recipient) : null);
+		const tediId = resumeWork
+			? await host.linkedWorkRecipient(
+					attachment,
+					frame.conversationId!,
+					frame.resumeWorkItemId!,
+				)
+			: (frame.tediId ?? (recipient ? respondingTediId(recipient) : null));
 		await assertWorkspaceGuestTedi(host.env, attachment, tediId ?? undefined);
 		const started = await host.sendTurn(scope, {
 			turnId: frame.clientTurnId,
@@ -130,10 +150,11 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			!frame.fromAppId
 				? { memberChat: true as const }
 				: {}),
-			text: frame.text,
+			text: resumeWork ? "Resume linked task" : frame.text,
+			...(resumeWork ? { resumeWorkItemId: frame.resumeWorkItemId } : {}),
 			modelId: frame.modelId,
-			attachments: frame.attachments,
-			focus: frame.focus,
+			attachments: resumeWork ? undefined : frame.attachments,
+			focus: resumeWork ? undefined : frame.focus,
 			backgroundTask: frame.backgroundTask,
 			...(tediId ? { tediId } : {}),
 			...(inheritRecipient && !recipient ? { defaultTedi: true } : {}),

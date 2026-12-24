@@ -3189,6 +3189,110 @@ test("desktop runs identify the lease holder and limit only visible projects", a
 	expect(unmatched.allUnknown).toBe(true);
 });
 
+test("resuming linked Work keeps its recipient and deduplicates delivery within its workspace", async () => {
+	await fixtureSql(
+		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+	).run();
+	const ws = workspace();
+	const { conversationId } = await runScriptedTurn(
+		ws,
+		scope,
+		"Link Open one",
+		[
+			{ code: 'export default async (env) => env.work.link("w1")' },
+			{ text: "Linked." },
+		],
+		{ tediId: "tedi1" },
+	);
+	const socket = await openWorkspaceSocket(ws, scope);
+	onTestFinished(() => socket.close());
+	const { send, got, frames } = collectFrames(socket);
+	send({ type: "subscribe", conversationId, cursor: null });
+	await got({ type: "caught_up", conversationId });
+	await ws.scriptModel(scope, [
+		{
+			code: `export default async (env) => {
+				const item = await env.work.get("w1");
+				try {
+					await env.work.startRun({ title: "Duplicate", brief: "Duplicate", doneWhen: "Duplicate", executor: "codex" });
+					return "A duplicate was allowed";
+				} catch (error) { return { id: item.id, refused: String(error) }; }
+			}`,
+		},
+		{ text: "Continuing the linked task." },
+	]);
+	const turnId = crypto.randomUUID();
+	const resume = {
+		type: "send_turn",
+		clientTurnId: turnId,
+		conversationId,
+		text: "Ignored client text",
+		resumeWorkItemId: "w1",
+		answerer: "agent",
+	};
+	send(resume);
+	send(resume);
+	await vi.waitFor(() =>
+		expect(frames.filter((frame) => frame.type === "turn.accepted")).toEqual([
+			expect.objectContaining({ turnId, conversationId }),
+			expect.objectContaining({ turnId, conversationId }),
+		]),
+	);
+	await expectFinished(ws, scope, turnId);
+	const events = await ws.readEvents(scope, { conversationId });
+	expect(
+		ofType(events, "turn.started").filter((event) => event.resumedWork),
+	).toEqual([
+		expect.objectContaining({
+			turnId,
+			text: "Resume linked task",
+			respondingTediId: "tedi1",
+		}),
+	]);
+	const lastCall = (await ws.readModelCalls(scope)).at(-1)?.join("\n");
+	expect(lastCall).toContain('Resume the existing Work Item "w1"');
+	const step = ofType(events, "step.finished").find(
+		(event) => event.turnId === turnId && event.stepId.startsWith("tool:"),
+	);
+	expect(step?.status).toBe("ok");
+	expect(
+		JSON.parse(step!.result!.replace("return value:\n", "")),
+	).toMatchObject({
+		id: "w1",
+		refused: expect.stringContaining(
+			"Use that item instead of creating another task",
+		),
+	});
+
+	const otherScope = { ...scope, workspaceId: crypto.randomUUID() };
+	await seedWorkspaceRows([otherScope]);
+	const other = workspace(otherScope);
+	const foreign = await runScriptedTurn(
+		other,
+		otherScope,
+		"Another conversation",
+		[{ text: "Ready." }],
+	);
+	const foreignSocket = await openWorkspaceSocket(other, otherScope);
+	onTestFinished(() => foreignSocket.close());
+	const foreignFrames = collectFrames(foreignSocket);
+	foreignFrames.send({
+		type: "subscribe",
+		conversationId: foreign.conversationId,
+		cursor: null,
+	});
+	await foreignFrames.got({
+		type: "caught_up",
+		conversationId: foreign.conversationId,
+	});
+	foreignFrames.send({ ...resume, conversationId: foreign.conversationId });
+	await foreignFrames.got({
+		type: "error",
+		clientTurnId: turnId,
+		message: "This task is not linked to this conversation.",
+	});
+});
+
 test("MCP Work changes reach the linked card and tedi once, and skip unlinked items", async () => {
 	await fixtureSql(
 		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",

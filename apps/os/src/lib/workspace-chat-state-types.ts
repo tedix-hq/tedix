@@ -160,6 +160,7 @@ export type ChatTurn = {
 	runReport?: { workItemId: string; title: string };
 	workReportStatusKey?: string;
 	commandReport?: true;
+	resumedWork?: true;
 	text: string;
 	/** The workspace app the person asked from. */
 	fromAppId?: string;

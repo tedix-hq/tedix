@@ -82,6 +82,17 @@ function fakeClient(conversationId: string | null) {
 		},
 		sendTurn(input) {
 			calls.push(["sendTurn", input]);
+			if (input.resumeWorkItemId)
+				set({
+					state: {
+						...snapshot.state,
+						pendingSend: {
+							clientTurnId: "client-turn",
+							text: input.text,
+							sentAt: 0,
+						},
+					},
+				});
 			return "client-turn";
 		},
 		decideApproval(approvalId, decision) {
@@ -190,6 +201,60 @@ function mount(
 
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
+
+it("selects the linked task once while sending and clears it when the workspace changes", () => {
+	const fake = fakeClient("c1");
+	const other = fakeClient("c1");
+	const createClient: typeof createWorkspaceChatClient = (options) =>
+		(options.workspaceId === "ws-1" ? fake : other).createClient(options);
+	act(() =>
+		fake.feed([
+			started,
+			{
+				type: "work.card",
+				seq: 2,
+				at,
+				conversationId: "c1",
+				turnId: "t1",
+				card: {
+					workItemId: "paging-task",
+					title: "Review paging",
+					disposition: "accepted",
+					attempt: null,
+					landed: false,
+					check: null,
+					waiting: null,
+				},
+			},
+			{
+				type: "turn.finished",
+				seq: 3,
+				at,
+				conversationId: "c1",
+				turnId: "t1",
+				status: "done",
+				durationMs: 100,
+			},
+		]),
+	);
+	mount(fake, undefined, undefined, { createClient });
+	const resume = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent === "Resume in chat",
+	)!;
+	act(() => {
+		resume.click();
+		resume.click();
+	});
+	expect(sendTurns(fake)).toEqual([
+		[
+			"sendTurn",
+			{ text: "Resume linked task", resumeWorkItemId: "paging-task" },
+		],
+	]);
+	mount(other, undefined, undefined, { createClient, workspaceId: "ws-2" });
+	expect(host.textContent).not.toContain("Resume in chat");
+	expect(sendTurns(other)).toEqual([]);
+});
 
 describe("LinkedWorkCard", () => {
 	it("distinguishes a closed Work Item with an unverified landing from one with a passed Check", () => {

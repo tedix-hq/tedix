@@ -99,6 +99,7 @@ export function TurnView({
 	onUseReply,
 	showPrompt,
 	onTrackWork,
+	onResumeWork,
 	onSelectInvestigationOffer,
 	investigationReplyStatus,
 	reports,
@@ -128,6 +129,7 @@ export function TurnView({
 	onUseReply?: (text: string) => void;
 	showPrompt: boolean;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
+	onResumeWork?: (conversationId: string, workItemId: string) => void;
 	onSelectInvestigationOffer?: (offerId: string) => boolean;
 	investigationReplyStatus?: ChatTurn["status"];
 	reports: ReadonlyMap<string, ChatTurn[]>;
@@ -394,7 +396,14 @@ export function TurnView({
 				) : null}
 				<WorkReportHistory reports={repeatedReports.get(turn.turnId)} />
 				{Object.values(turn.workCards ?? {}).map(({ card }) => (
-					<LinkedWorkCard key={card.workItemId} card={card}>
+					<LinkedWorkCard
+						key={card.workItemId}
+						card={card}
+						onResume={
+							onResumeWork &&
+							(() => onResumeWork(turn.conversationId, card.workItemId))
+						}
+					>
 						{reports.get(card.workItemId)?.map((report) => (
 							<div key={report.turnId}>
 								{report.turnId === unreadReportTurnId ? unreadDivider : null}

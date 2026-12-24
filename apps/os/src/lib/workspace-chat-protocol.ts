@@ -60,6 +60,7 @@ export type WorkspaceChatClientMessage =
 			clientTurnId: string;
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
+			resumeWorkItemId?: string;
 			conversationId: string | null;
 			text: string;
 			tediId?: string;
@@ -279,6 +280,7 @@ export type WorkspaceChatLedgerEvent =
 			commandReport?: true;
 			/** The person started a background task; no chat recipient answered. */
 			backgroundTask?: true;
+			resumedWork?: true;
 			authorId: string;
 			authorKind: "person" | "tedi";
 			/** The workspace app the person asked from. */

@@ -18,6 +18,7 @@ import { toast } from "@/components/kumo/toast";
 import { useTediNames } from "@/lib/use-tedi-names";
 import type { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import { activeTurn } from "@/lib/workspace-chat-selectors";
 import {
 	ConversationList,
 	type ConversationNotifications,
@@ -436,6 +437,34 @@ export function WorkspaceChat({
 				onSelectInvestigationOffer={
 					!viewOnly && !chatOff && client && connection.phase === "open"
 						? (offerId) => client.selectInvestigationOffer(offerId)
+						: undefined
+				}
+				onResumeWork={
+					!viewOnly &&
+					!chatOff &&
+					client &&
+					connected &&
+					!catchingUp &&
+					!running &&
+					!state.pendingSend &&
+					!isLocalChatModelId(sentModelId ?? shownModelId)
+						? (sourceConversationId, workItemId) => {
+								const current = client.getSnapshot();
+								if (
+									sourceConversationId !== conversationId ||
+									client.getConversationId() !== conversationId ||
+									current.connection.phase !== "open" ||
+									current.catchingUp ||
+									current.state.pendingSend ||
+									activeTurn(current.state)
+								)
+									return;
+								client.sendTurn({
+									text: "Resume linked task",
+									resumeWorkItemId: workItemId,
+									modelId: sentModelId,
+								});
+							}
 						: undefined
 				}
 				pendingSend={state.pendingSend}

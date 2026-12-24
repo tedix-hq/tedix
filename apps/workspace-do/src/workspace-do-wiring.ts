@@ -477,6 +477,7 @@ export function wireWorkspaceDo(
 		decideApprovals: host.decideApprovals.bind(host),
 		sendCommandRules,
 		trackWork: conversationWork.trackWork,
+		linkedWorkRecipient: conversationWork.linkedWorkRecipient,
 		selectInvestigationOffer: investigationOffers.selectInvestigationOffer,
 		reconcileConversationWork: conversationWork.reconcileConversationWork,
 		cancelTurn: host.cancelTurn.bind(host),

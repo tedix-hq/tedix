@@ -374,48 +374,87 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		return next;
 	}
 
+	async function privateWorkViewer(session: WorkspaceSession) {
+		if (session.actorKind !== "user" || session.scopes !== null) return false;
+		const [privateChat, member] = await Promise.all([
+			host.onlyOpenableBy(session.scope, session.actorId),
+			getMemberAccessByUserId(
+				coreQueryDb(host.env),
+				session.scope.organizationId,
+				session.actorId,
+			),
+		]);
+		return privateChat && member?.status === "active";
+	}
+
+	async function readableWork(
+		session: WorkspaceSession,
+		workItemId: string,
+		isPrivate: () => Promise<boolean>,
+	) {
+		const db = coreQueryDb(host.env);
+		const item = await getWorkItemById(
+			db,
+			workItemId,
+			session.scope.organizationId,
+		);
+		if (!item) return null;
+		if (await isPrivate()) return item;
+		if (!item.projectId) return null;
+		const project = await getOsWorkspaceProject(db, {
+			...session.scope,
+			projectId: item.projectId,
+		});
+		return project?.status === "active" ? item : null;
+	}
+
+	async function linkedWorkRecipient(
+		session: WorkspaceSession,
+		conversationId: string,
+		workItemId: string,
+	) {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			host.bindScope(session.scope);
+			const link = host.store.get<StoredWorkLink>(
+				workLinkKey(conversationId, workItemId),
+			);
+			const source = link && host.turn(link.turnId);
+			if (
+				!link ||
+				link.organizationId !== session.scope.organizationId ||
+				link.workspaceId !== session.scope.workspaceId ||
+				link.conversationId !== conversationId ||
+				link.workItemId !== workItemId ||
+				source?.conversation_id !== conversationId ||
+				source.actor_kind !== "user"
+			)
+				throw new Error("This task is not linked to this conversation.");
+			const item = await readableWork(session, workItemId, () =>
+				privateWorkViewer(session),
+			);
+			if (
+				!item ||
+				item.disposition === "completed" ||
+				item.disposition === "cancelled"
+			)
+				throw new Error("This linked task is no longer available to resume.");
+			return source.tedi_id;
+		});
+	}
+
 	/** Recheck current viewer and project reachability for ledger replay and push. */
 	async function visibleWorkEvents(
 		session: WorkspaceSession,
 		events: WireEvent[],
 	) {
-		const workReads = new Map<string, Promise<boolean>>();
+		const workReads = new Map<string, ReturnType<typeof readableWork>>();
 		const reportTurns = new Map<string, string | undefined>();
-		const privateViewer = async () => {
-			if (session.actorKind !== "user" || session.scopes !== null) return false;
-			const db = coreQueryDb(host.env);
-			const [privateChat, member] = await Promise.all([
-				host.onlyOpenableBy(session.scope, session.actorId),
-				getMemberAccessByUserId(
-					db,
-					session.scope.organizationId,
-					session.actorId,
-				),
-			]);
-			return privateChat && member?.status === "active";
-		};
 		let privateAccess: Promise<boolean> | undefined;
-		const isPrivate = () => (privateAccess ??= privateViewer());
-		async function canRead(workItemId: string) {
-			const db = coreQueryDb(host.env);
-			const item = await getWorkItemById(
-				db,
-				workItemId,
-				session.scope.organizationId,
-			);
-			if (!item) return false;
-			if (await isPrivate()) return true;
-			if (!item.projectId) return false;
-			const project = await getOsWorkspaceProject(db, {
-				...session.scope,
-				projectId: item.projectId,
-			});
-			return project?.status === "active";
-		}
+		const isPrivate = () => (privateAccess ??= privateWorkViewer(session));
 		const readWork = (id: string) => {
 			const existing = workReads.get(id);
 			if (existing) return existing;
-			const access = canRead(id).catch(() => false);
+			const access = readableWork(session, id, isPrivate).catch(() => null);
 			workReads.set(id, access);
 			return access;
 		};
@@ -474,5 +513,6 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		reconcileDueWorkLinks,
 		flushWorkSubscriptions,
 		visibleWorkEvents,
+		linkedWorkRecipient,
 	};
 }

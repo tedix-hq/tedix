@@ -150,6 +150,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 			const offered = isLocalChatModelId(modelId)
 				? input.actorKind === "user" &&
 					!input.fromAppId &&
+					!input.resumeWorkItemId &&
 					(await host.localChatModels(scope, input.actorId)).some(
 						(model) => model.id === modelId,
 					)
@@ -225,7 +226,8 @@ export function createWorkspaceTurnIntake(host: Host) {
 				? host.continuationPrompt(input.conversationId, continueOfTurnId)
 				: null;
 			if (working) {
-				if (continuation) throw new Error("A reply is already in progress");
+				if (continuation || input.resumeWorkItemId)
+					throw new Error("A reply is already in progress");
 				// A run's report never joins a working turn, which may run code.
 				if (
 					input.runReport ||
@@ -279,7 +281,8 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (
 				(input.commandInvestigation ||
 					input.readOnlyInvestigation ||
-					input.checkoutContinuation) &&
+					input.checkoutContinuation ||
+					input.resumeWorkItemId) &&
 				(!input.conversationId ||
 					!host.conversations.hasConversation(scope, input.conversationId))
 			)
@@ -304,6 +307,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 				...(input.memberChat ? { memberChat: true as const } : {}),
 				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
 				...(continueOfTurnId ? { continueOfTurnId } : {}),
+				...(input.resumeWorkItemId ? { resumedWork: true as const } : {}),
 				turnId,
 				text,
 				...(displayText ? { displayText } : {}),
@@ -351,7 +355,12 @@ export function createWorkspaceTurnIntake(host: Host) {
 					{
 						...input,
 						modelId,
-						text: decisions + (continuation ?? text) + selected.context,
+						text:
+							decisions +
+							(input.resumeWorkItemId
+								? `Resume the existing Work Item ${JSON.stringify(input.resumeWorkItemId)} in this conversation. Read it with env.work.get before acting. Use its saved brief, done-when and latest progress. Continue only what is still needed on that Work Item. If it is already running or waiting for someone, report its status and next action rather than starting another run.`
+								: (continuation ?? text)) +
+							selected.context,
 						imageAttachments: selected.images,
 					},
 					controller,

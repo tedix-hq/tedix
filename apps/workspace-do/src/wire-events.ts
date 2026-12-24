@@ -34,6 +34,7 @@ export type WireEventBody =
 			importedFrom?: ChatImportProvider;
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
+			resumedWork?: true;
 			text: string;
 			displayText?: string;
 			attachments?: WorkspaceChatAttachment[];

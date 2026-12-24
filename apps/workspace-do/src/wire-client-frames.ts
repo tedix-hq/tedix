@@ -15,6 +15,7 @@ export type ClientFrame =
 			clientTurnId: string;
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
+			resumeWorkItemId?: string;
 			conversationId: string | null;
 			text: string;
 			tediId?: string;

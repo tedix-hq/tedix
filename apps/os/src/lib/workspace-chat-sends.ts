@@ -127,6 +127,9 @@ export function sendTurn(
 		...(input.continueOfTurnId
 			? { continueOfTurnId: input.continueOfTurnId }
 			: {}),
+		...(input.resumeWorkItemId
+			? { resumeWorkItemId: input.resumeWorkItemId }
+			: {}),
 		conversationId: core.conversationId,
 		text: input.text,
 		tediId: input.tediId,

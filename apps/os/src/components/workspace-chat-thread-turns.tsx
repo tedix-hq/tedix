@@ -111,6 +111,7 @@ type TurnListProps = Pick<
 	| "onStartSideChat"
 	| "onUseReply"
 	| "onTrackWork"
+	| "onResumeWork"
 	| "onSelectInvestigationOffer"
 	| "workspaceId"
 	| "canSaveFiles"
@@ -202,11 +203,20 @@ export function renderThreadTurns(
 				review={review?.turnId === turn.turnId ? review : null}
 				appDraftsInReview={review !== null && review.appDrafts.length > 0}
 				onContinue={
-					last && stopped && onContinue ? () => onContinue(turn) : null
+					last && stopped && onContinue && !turn.resumedWork
+						? () => onContinue(turn)
+						: null
 				}
-				onRetry={last || turn.status === "error" ? onRetry : null}
+				onRetry={
+					!turn.resumedWork && (last || turn.status === "error")
+						? onRetry
+						: null
+				}
 				onEdit={
-					onEdit && latestTurn && index === latestPromptIndex
+					onEdit &&
+					latestTurn &&
+					!latestTurn.resumedWork &&
+					index === latestPromptIndex
 						? () => onEdit(latestTurn)
 						: null
 				}

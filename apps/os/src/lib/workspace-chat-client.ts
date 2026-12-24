@@ -111,6 +111,7 @@ export type WorkspaceChatClient = {
 	sendTurn(input: {
 		retryOfTurnId?: string;
 		continueOfTurnId?: string;
+		resumeWorkItemId?: string;
 		text: string;
 		newConversation?: boolean;
 		tediId?: string;

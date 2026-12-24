@@ -27,6 +27,7 @@ export function createWorkspaceConversationWork(
 		reconcileDueWorkLinks,
 		flushWorkSubscriptions,
 		visibleWorkEvents,
+		linkedWorkRecipient,
 	} = createConversationWorkLinks(host);
 
 	async function flushConversationWork(scope: WorkspaceScope) {
@@ -79,6 +80,7 @@ export function createWorkspaceConversationWork(
 		deliverConversationWorkChanges,
 		reconcileConversationWork,
 		visibleWorkEvents,
+		linkedWorkRecipient,
 		hasPendingWorkReports: (conversationId?: string) =>
 			hasPendingWorkReports(host, conversationId),
 		flushConversationWork,

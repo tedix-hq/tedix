@@ -50,6 +50,7 @@ export interface TurnRequest {
 	turnId?: string;
 	retryOfTurnId?: string;
 	continueOfTurnId?: string;
+	resumeWorkItemId?: string;
 	/** Conversation to continue; null or absent creates one. */
 	conversationId?: string | null;
 	actorId: string;

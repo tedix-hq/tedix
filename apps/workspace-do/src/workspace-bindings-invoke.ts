@@ -50,6 +50,18 @@ export function createWorkspaceBindingInvoker(
 		const prepared = prepareBindingArguments(binding, method, args);
 		if (!prepared.ok) return prepared;
 		args = prepared.args;
+		if (
+			binding === "work" &&
+			["create", "offer", "startRun"].includes(method)
+		) {
+			const [start] = host.events.ofTurn(turn.turnId, "turn.started");
+			if (start?.type === "turn.started" && start.resumedWork)
+				return {
+					ok: false,
+					error:
+						"This turn resumes an existing Work Item. Use that item instead of creating another task.",
+				};
+		}
 
 		const chatPolicy = await host.turnPolicy(scope, turn.turnId);
 		const backgroundTask = isBackgroundBindingCall(binding, method);

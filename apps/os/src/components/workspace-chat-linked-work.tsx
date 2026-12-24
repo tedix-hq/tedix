@@ -62,9 +62,11 @@ export function reportPredatesStatus(
 export function LinkedWorkCard({
 	card,
 	children,
+	onResume,
 }: {
 	card: ConversationWorkCard;
 	children?: React.ReactNode;
+	onResume?: () => void;
 }) {
 	const status =
 		card.status?.workItemId === card.workItemId ? card.status : undefined;
@@ -198,6 +200,18 @@ export function LinkedWorkCard({
 						/>
 					</ul>
 				) : null}
+				{!terminal && onResume && (
+					<div>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							onClick={onResume}
+						>
+							Resume in chat
+						</Button>
+					</div>
+				)}
 				{children}
 			</div>
 		</ChatCard>
