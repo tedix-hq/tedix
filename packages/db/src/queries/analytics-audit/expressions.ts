@@ -1,5 +1,5 @@
+import { auditMetadataRefs as coreAuditMetadataRefs } from "../../schema-pg/core";
 import { eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,
 	coreStore,
@@ -7,7 +7,7 @@ import {
 	jsonRead,
 	unixTime,
 } from "../../core-store/dialect";
-import { auditMetadataRefs as d1AuditMetadataRefs } from "../../schema/audit-metadata-refs";
+import { auditMetadataRefs as logAuditMetadataRefs } from "../../schema/audit-metadata-refs";
 import { isMissingAuditMetadataRefsTable } from "../../utils/audit-metadata-refs";
 import { auditReadTable } from "../audit-delivery/tables";
 import type { DbQueryClient } from "../../query-client";
@@ -36,7 +36,8 @@ export async function withAuditMetadataRefs<T>(
 
 export function auditExpressions(db: DbQueryClient) {
 	const auditEvents = auditReadTable(db);
-	const auditMetadataRefs = coreTable(db, d1AuditMetadataRefs);
+	const auditMetadataRefs =
+		coreStore(db) === "postgres" ? coreAuditMetadataRefs : logAuditMetadataRefs;
 	const auditSubjectUserId = sql<string | null>`coalesce(
 		${jsonRead(db, auditEvents.metadata, ["subjectUserId"])},
 		CASE WHEN ${jsonRead(db, auditEvents.metadata, ["subjectIsActor"], "boolean")} = ${booleanValue(db, true)} THEN ${auditEvents.actorId} END

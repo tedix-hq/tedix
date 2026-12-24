@@ -1,3 +1,4 @@
+import { auditMetadataRefs as coreAuditMetadataRefs } from "../../schema-pg/core";
 import { Buffer } from "node:buffer";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
@@ -17,7 +18,7 @@ import { coreStore } from "../../core-store/dialect";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import type { auditEvents } from "../../schema/audit-events";
-import { auditMetadataRefs } from "../../schema/audit-metadata-refs";
+import { auditMetadataRefs as logAuditMetadataRefs } from "../../schema/audit-metadata-refs";
 import { chunkForBoundParams } from "../../utils/batch";
 import type {
 	LogArchiveReadRequest,
@@ -72,6 +73,8 @@ async function expandAuditMetadataRefs<
 	];
 	if (refs.length === 0) return rows.map(expandAuditMetadata);
 	const values = new Map<string, string>();
+	const auditMetadataRefs =
+		coreStore(db) === "postgres" ? coreAuditMetadataRefs : logAuditMetadataRefs;
 	for (const chunk of chunkForBoundParams(refs, 50)) {
 		const mappings = await db
 			.select()

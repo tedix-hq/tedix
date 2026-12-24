@@ -1,6 +1,8 @@
-import { sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { auditDeliveryOutbox, auditEvents } from "../../schema/audit-events";
+import { coreStore } from "../../core-store/dialect";
+import {
+	auditDeliveryOutbox as sqliteOutbox,
+	auditEvents as sqliteEvents,
+} from "../../schema/audit-events";
 import {
 	auditDeliveryOutbox as coreOutbox,
 	auditEvents as coreEvents,
@@ -18,16 +20,15 @@ export function coreAuditWriteTable(db: object) {
 	return auditDeliveryBindings(db) ? coreOutbox : coreEvents;
 }
 
-export function auditWriteTable(db: object): typeof auditEvents {
-	return auditDeliveryBindings(db)
-		? (coreTable(db, auditDeliveryOutbox) as unknown as typeof auditEvents)
-		: coreTable(db, auditEvents);
+export function auditWriteTable(db: object) {
+	if (coreStore(db) === "postgres") return coreAuditWriteTable(db);
+	return auditDeliveryBindings(db) ? sqliteOutbox : sqliteEvents;
 }
 
-export function auditReadTable(db: object): typeof auditEvents {
-	return outboxReaders.has(db)
-		? (coreTable(db, auditDeliveryOutbox) as unknown as typeof auditEvents)
-		: coreTable(db, auditEvents);
+export function auditReadTable(db: object) {
+	const pending = outboxReaders.has(db);
+	if (coreStore(db) === "postgres") return pending ? coreOutbox : coreEvents;
+	return pending ? sqliteOutbox : sqliteEvents;
 }
 
 /** Exclude delivery bookkeeping from audit reader rows. */
@@ -58,6 +59,6 @@ export function auditReadColumns(db: object) {
 		ipAddress,
 		userAgent,
 		timestamp,
-		traceId: traceId ?? sql<string | null>`NULL`.as("trace_id"),
+		traceId,
 	};
 }
