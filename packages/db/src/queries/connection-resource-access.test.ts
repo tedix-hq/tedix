@@ -1,10 +1,6 @@
-import { coreTable } from "../core-store/client";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { apps } from "../schema/apps";
-import { appTools } from "../schema/tools";
-import { policyPacks } from "../schema/control-plane";
-import { organizations } from "../schema/organizations";
+import { apps, appTools, organizations, policyPacks } from "../schema-pg/core";
 import {
 	filterAppConnectionResourceTools,
 	filterAppConnectionResourceToolsForApps,
@@ -23,12 +19,12 @@ const policy = [
 async function fixture(observe?: Parameters<typeof createMigratedPostgres>[0]) {
 	const { db, close } = await createMigratedPostgres(observe);
 	onTestFinished(close);
-	await db.insert(coreTable(db, organizations)).values([
+	await db.insert(organizations).values([
 		{ id: "org-a", name: "Example", slug: "example" },
 		{ id: "org-b", name: "Other", slug: "other" },
 	]);
 	const [app] = await db
-		.insert(coreTable(db, apps))
+		.insert(apps)
 		.values({
 			id: "github-app",
 			slug: "github",
@@ -43,7 +39,7 @@ async function fixture(observe?: Parameters<typeof createMigratedPostgres>[0]) {
 		})
 		.returning();
 	for (const mcpToolName of ["issue_write", "transfer_issue"])
-		await db.insert(coreTable(db, appTools)).values({
+		await db.insert(appTools).values({
 			id: mcpToolName,
 			appId: app!.id,
 			toolId: mcpToolName,
@@ -62,7 +58,7 @@ async function fixture(observe?: Parameters<typeof createMigratedPostgres>[0]) {
 	return {
 		db,
 		app: app!,
-		tools: await db.select().from(coreTable(db, appTools)),
+		tools: await db.select().from(appTools),
 	};
 }
 
@@ -168,10 +164,10 @@ it("batches connection-resource reads across apps in one organization", async ()
 it("resolves shared source tools through the aggregate ownership rule and refuses another tenant", async () => {
 	const { db, app } = await fixture();
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values({ id: "platform", name: "Platform", slug: "tedix" });
-	await db.update(coreTable(db, apps)).set({ organizationId: "platform" });
-	await db.insert(coreTable(db, policyPacks)).values({
+	await db.update(apps).set({ organizationId: "platform" });
+	await db.insert(policyPacks).values({
 		id: "trust",
 		name: "Trust",
 		slug: "installation-trust",
@@ -202,7 +198,7 @@ it("resolves shared source tools through the aggregate ownership rule and refuse
 			})
 		)?.toolId,
 	).toBe("issue_write");
-	await db.update(coreTable(db, apps)).set({ organizationId: "org-b" });
+	await db.update(apps).set({ organizationId: "org-b" });
 	expect(
 		await getAggregateConnectionSourceTool(db, {
 			organizationId: "org-a",

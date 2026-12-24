@@ -1,14 +1,11 @@
 /** Aggregate source ownership rule for cross-organization app links. */
 
-import { anyIds } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
+import { pgTextArray } from "../core-store/dialect";
 import type { InstallationTrustPolicy } from "@tedix/api-contract/schemas/installation-trust";
 import { getInstallationTrustPolicy } from "./installation-trust";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { apps as schemaApps } from "../schema/apps";
-import { providerInstallations as schemaProviderInstallations } from "../schema/provider-installations";
-import { appTools as schemaAppTools } from "../schema/tools";
+import { apps, appTools, providerInstallations } from "../schema-pg/core";
 
 /** Cross-organization aggregate access needs an installation or provider grant. */
 export function aggregateSourceAllowed(
@@ -35,7 +32,6 @@ export async function getAggregateAllowedSourceOrganizationIds(
 	hostOrganizationId: string,
 	sourceOrganizationIds: string[],
 ): Promise<Set<string>> {
-	const providerInstallations = coreTable(db, schemaProviderInstallations);
 	const allowed = new Set<string>();
 	const foreign = [...new Set(sourceOrganizationIds)].filter((id) => {
 		if (id !== hostOrganizationId) return true;
@@ -60,7 +56,7 @@ export async function getAggregateAllowedSourceOrganizationIds(
 				and(
 					eq(providerInstallations.status, "active"),
 					eq(providerInstallations.customerOrganizationId, hostOrganizationId),
-					anyIds(db, providerInstallations.providerOrganizationId, remaining),
+					sql`${providerInstallations.providerOrganizationId} = ANY(${pgTextArray(remaining)}::text[])`,
 				),
 			);
 		for (const grant of grants) allowed.add(grant.sourceOrganizationId);
@@ -86,8 +82,6 @@ export async function getAggregateConnectionSourceTool(
 	db: DbClient,
 	input: { organizationId: string; appId: string; toolId: string },
 ) {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	const [source] = await db
 		.select({
 			organizationId: apps.organizationId,

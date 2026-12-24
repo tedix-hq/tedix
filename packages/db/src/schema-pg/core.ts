@@ -1072,7 +1072,7 @@ export const appTools = pgTable(
 		widgetDescription: text("widget_description"),
 		widgetPrefersBorder: boolean("widget_prefers_border").default(true),
 		widgetDomain: text("widget_domain"),
-		config: jsonb("config"),
+		config: jsonb("config").$type<Record<string, JsonValue>>(),
 		schemaDialect: text("schema_dialect"),
 		schemaSource: text("schema_source"),
 		schemaSourceRef: text("schema_source_ref"),
