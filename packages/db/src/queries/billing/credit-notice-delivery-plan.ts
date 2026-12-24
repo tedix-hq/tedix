@@ -7,16 +7,15 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
-	CREDIT_NOTICE_DELIVERY_CHANNELS,
-	billingCreditNoticeDeliveries as schemaBillingCreditNoticeDeliveries,
-	billingCreditNotices as schemaBillingCreditNotices,
-	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
-} from "../../schema/billing-credits";
-import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
+	billingAccounts,
+	billingCreditNoticeDeliveries,
+	billingCreditNotices,
+	billingMemberCreditNotices,
+	organizationMembers,
+} from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/dialect";
+import { CREDIT_NOTICE_DELIVERY_CHANNELS } from "../../schema/billing-credits";
 import {
 	type PlanCreditNoticeDeliveriesResult,
 	creditNoticeDeliveryId,
@@ -24,12 +23,11 @@ import {
 import {
 	type CreditNoticeRecipient,
 	adminMembersQuery,
-	filterOnly,
 	groupAdminRecipients,
 } from "./credit-notice-recipients";
 
-/** D1 binds at most 100 parameters per statement; a delivery row binds 13. */
-const DELIVERY_INSERT_CHUNK_ROWS = 7;
+/** Keep bulk delivery inserts below the Postgres bind parameter limit. */
+const DELIVERY_INSERT_CHUNK_ROWS = 1000;
 
 /**
  * Queue deliveries for notices not yet planned. One read finds the notices,
@@ -41,17 +39,6 @@ export async function planCreditNoticeDeliveries(
 	db: DbQueryClient,
 	input: { now: string; limit?: number },
 ): Promise<PlanCreditNoticeDeliveriesResult> {
-	const billingCreditNotices = coreTable(db, schemaBillingCreditNotices);
-	const billingMemberCreditNotices = coreTable(
-		db,
-		schemaBillingMemberCreditNotices,
-	);
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const billingCreditNoticeDeliveries = coreTable(
-		db,
-		schemaBillingCreditNoticeDeliveries,
-	);
-	const organizationMembers = coreTable(db, schemaOrganizationMembers);
 	const [notices, memberNotices] = await db.batch([
 		db
 			.select({
@@ -141,17 +128,9 @@ export async function planCreditNoticeDeliveries(
 						.from(organizationMembers)
 						.where(
 							and(
-								anyIds(
-									db,
-									organizationMembers.organizationId,
-									currentMemberNotices.map((notice) => notice.organizationId),
-								),
-								anyIds(
-									db,
-									organizationMembers.descopeUserId,
-									currentMemberNotices.map((notice) => notice.subjectKey),
-								),
-								eq(filterOnly(db, organizationMembers.status), "active"),
+								sql`${organizationMembers.organizationId} = ANY(${pgTextArray(currentMemberNotices.map((notice) => notice.organizationId))}::text[])`,
+								sql`${organizationMembers.descopeUserId} = ANY(${pgTextArray(currentMemberNotices.map((notice) => notice.subjectKey))}::text[])`,
+								eq(organizationMembers.status, "active"),
 							),
 						)
 						.orderBy(asc(organizationMembers.id)),

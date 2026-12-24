@@ -16,15 +16,14 @@ import {
 } from "@tedix/api-contract/utils/credit-pricing";
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
-	type BillingCreditNoticeDelivery,
-	billingCreditNoticeDeliveries as schemaBillingCreditNoticeDeliveries,
-} from "../../schema/billing-credits";
-import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
-import { organizations as schemaOrganizations } from "../../schema/organizations";
+	billingAccounts,
+	billingCreditNoticeDeliveries,
+	organizationMembers,
+	organizations,
+} from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/dialect";
+import { type BillingCreditNoticeDelivery } from "../../schema/billing-credits";
 
 /** Ten tries with backoff capped at six hours span about two days. */
 const CREDIT_NOTICE_DELIVERY_MAX_ATTEMPTS = 10;
@@ -40,10 +39,7 @@ export interface ClaimedCreditNoticeDelivery extends BillingCreditNoticeDelivery
 }
 
 /** Rows that may be (re)sent now: pending, failed, or a lapsed lease. */
-function claimable(
-	billingCreditNoticeDeliveries: typeof schemaBillingCreditNoticeDeliveries,
-	now: string,
-) {
+function claimable(now: string) {
 	return and(
 		inArray(billingCreditNoticeDeliveries.status, [
 			"pending",
@@ -67,11 +63,6 @@ export async function claimCreditNoticeDeliveries(
 	db: DbQueryClient,
 	input: { now: string; leaseExpiresAt: string; limit: number },
 ): Promise<{ claimed: ClaimedCreditNoticeDelivery[]; expired: number }> {
-	const billingCreditNoticeDeliveries = coreTable(
-		db,
-		schemaBillingCreditNoticeDeliveries,
-	);
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	// One write batch: the expiry, then the lease of the oldest due rows.
 	const [expired, leased] = await db.batch([
 		db
@@ -113,12 +104,12 @@ export async function claimCreditNoticeDeliveries(
 						db
 							.select({ id: billingCreditNoticeDeliveries.id })
 							.from(billingCreditNoticeDeliveries)
-							.where(claimable(billingCreditNoticeDeliveries, input.now))
+							.where(claimable(input.now))
 							.orderBy(asc(billingCreditNoticeDeliveries.createdAt))
 							.limit(input.limit),
 					),
 					// Rechecked on the row itself, so a parallel claim leases it once.
-					claimable(billingCreditNoticeDeliveries, input.now),
+					claimable(input.now),
 				),
 			)
 			.returning(),
@@ -127,8 +118,7 @@ export async function claimCreditNoticeDeliveries(
 
 	// Display context: the organization's period, and for member-cap notices
 	// who the capped member is and which recipient is the member themself.
-	const organizations = coreTable(db, schemaOrganizations);
-	const organizationMembers = coreTable(db, schemaOrganizationMembers);
+
 	const memberSubjects = leased.filter((row) => row.subjectKey !== "");
 	const [organizationRows, memberRows] = await db.batch([
 		db
@@ -144,9 +134,9 @@ export async function claimCreditNoticeDeliveries(
 				eq(organizations.id, billingAccounts.organizationId),
 			)
 			.where(
-				anyIds(db, billingAccounts.organizationId, [
+				sql`${billingAccounts.organizationId} = ANY(${pgTextArray([
 					...new Set(leased.map((row) => row.organizationId)),
-				]),
+				])}::text[])`,
 			),
 		// Over-reads pairs across organizations; the keyed lookup picks exact ones.
 		db
@@ -160,16 +150,8 @@ export async function claimCreditNoticeDeliveries(
 			.from(organizationMembers)
 			.where(
 				and(
-					anyIds(
-						db,
-						organizationMembers.organizationId,
-						memberSubjects.map((row) => row.organizationId),
-					),
-					anyIds(
-						db,
-						organizationMembers.descopeUserId,
-						memberSubjects.map((row) => row.subjectKey),
-					),
+					sql`${organizationMembers.organizationId} = ANY(${pgTextArray(memberSubjects.map((row) => row.organizationId))}::text[])`,
+					sql`${organizationMembers.descopeUserId} = ANY(${pgTextArray(memberSubjects.map((row) => row.subjectKey))}::text[])`,
 				),
 			),
 	]);
@@ -215,10 +197,6 @@ export async function markCreditNoticeDeliverySent(
 	db: DbQueryClient,
 	input: { id: string; deliveryRef: string | null; now: string },
 ): Promise<void> {
-	const billingCreditNoticeDeliveries = coreTable(
-		db,
-		schemaBillingCreditNoticeDeliveries,
-	);
 	await db
 		.update(billingCreditNoticeDeliveries)
 		.set({
@@ -248,10 +226,7 @@ export async function markCreditNoticeDeliveryFailed(
 	},
 ): Promise<void> {
 	const maxAttempts = input.maxAttempts ?? CREDIT_NOTICE_DELIVERY_MAX_ATTEMPTS;
-	const billingCreditNoticeDeliveries = coreTable(
-		db,
-		schemaBillingCreditNoticeDeliveries,
-	);
+
 	await db
 		.update(billingCreditNoticeDeliveries)
 		.set({

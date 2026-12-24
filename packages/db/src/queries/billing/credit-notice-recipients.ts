@@ -3,38 +3,20 @@
  * admins with a usable email, one entry per user.
  */
 
-import {
-	and,
-	asc,
-	eq,
-	inArray,
-	isNotNull,
-	type SQL,
-	type SQLWrapper,
-} from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, sqliteIndexHint } from "../../core-store/dialect";
-import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
+import { organizationMembers } from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/dialect";
 
 const ADMIN_ROLES = ["owner", "admin"] as const;
 
 export type CreditNoticeRecipient = { userId: string; email: string };
-
-/**
- * D1 cannot size an anyIds() set, so it would seek these low-cardinality
- * columns' indexes across every organization; `+` keeps them filters there.
- */
-export function filterOnly(db: DbQueryClient, column: SQLWrapper): SQL {
-	return sqliteIndexHint(db, column);
-}
 
 /** Active owners and admins of `organizationIds`, ordered per organization. */
 export function adminMembersQuery(
 	db: DbQueryClient,
 	organizationIds: string[],
 ) {
-	const organizationMembers = coreTable(db, schemaOrganizationMembers);
 	return db
 		.select({
 			organizationId: organizationMembers.organizationId,
@@ -44,10 +26,10 @@ export function adminMembersQuery(
 		.from(organizationMembers)
 		.where(
 			and(
-				anyIds(db, organizationMembers.organizationId, organizationIds),
-				eq(filterOnly(db, organizationMembers.status), "active"),
-				eq(filterOnly(db, organizationMembers.kind), "human"),
-				inArray(filterOnly(db, organizationMembers.role), [...ADMIN_ROLES]),
+				sql`${organizationMembers.organizationId} = ANY(${pgTextArray(organizationIds)}::text[])`,
+				eq(organizationMembers.status, "active"),
+				eq(organizationMembers.kind, "human"),
+				inArray(organizationMembers.role, [...ADMIN_ROLES]),
 				isNotNull(organizationMembers.userId),
 			),
 		)

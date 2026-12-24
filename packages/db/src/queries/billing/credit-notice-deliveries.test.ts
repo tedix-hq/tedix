@@ -1,19 +1,18 @@
 import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-routing";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { byteOrderedText } from "../../core-store/dialect";
-import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import {
+	billingAccounts,
+	billingPlanVersions,
 	billingCreditNoticeDeliveries,
 	billingCreditNotices,
 	billingMemberCreditNotices,
-} from "../../schema/billing-credits";
-import { organizationMembers } from "../../schema/organization-members";
-import { organizations } from "../../schema/organizations";
-import { projects } from "../../schema/projects";
-import { workInteractions } from "../../schema/work-interactions";
+	organizationMembers,
+	organizations,
+	projects,
+	workInteractions,
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	CREDIT_NOTICE_CARD_SCHEMA,
@@ -43,11 +42,11 @@ async function setupStore() {
 		onBatch: () => rounds.count++,
 	});
 	const { db, close } = fixture;
-	await db.insert(coreTable(db, organizations)).values([
+	await db.insert(organizations).values([
 		{ id: "org", name: "Willowbrook", slug: "willowbrook" },
 		{ id: "other", name: "Other", slug: "other" },
 	]);
-	await db.insert(coreTable(db, projects)).values([
+	await db.insert(projects).values([
 		{
 			id: "p-old",
 			orgId: "org",
@@ -63,7 +62,7 @@ async function setupStore() {
 			createdAt: "2026-06-01T00:00:00.000Z",
 		},
 	]);
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id: "test-plan",
 		planKey: "growth",
 		version: 99,
@@ -81,7 +80,7 @@ async function setupStore() {
 		effectiveAt: "2026-01-01T00:00:00.000Z",
 		createdAt: NOW,
 	});
-	await db.insert(coreTable(db, billingAccounts)).values(
+	await db.insert(billingAccounts).values(
 		["org", "other"].map((organizationId) => ({
 			organizationId,
 			planVersionId: "test-plan",
@@ -111,7 +110,7 @@ const MEMBERS = [
 async function member(db: DbClient, row: string) {
 	const [id, organizationId, descopeUserId, userId, email, role, status, kind] =
 		row.split(" ");
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: id!,
 		organizationId: organizationId!,
 		descopeUserId: descopeUserId!,
@@ -124,17 +123,17 @@ async function member(db: DbClient, row: string) {
 }
 
 function helpers(db: DbClient) {
-	const deliveries = coreTable(db, billingCreditNoticeDeliveries);
+	const deliveries = billingCreditNoticeDeliveries;
 	return {
 		notice: (threshold: number, periodStart = PERIOD_START) =>
-			db.insert(coreTable(db, billingCreditNotices)).values({
+			db.insert(billingCreditNotices).values({
 				organizationId: "org",
 				periodStart,
 				threshold,
 				reachedAt: NOW,
 			}),
 		memberNotice: (threshold: number, userId = "d-pat") =>
-			db.insert(coreTable(db, billingMemberCreditNotices)).values({
+			db.insert(billingMemberCreditNotices).values({
 				organizationId: "org",
 				periodStart: PERIOD_START,
 				userId,
@@ -152,9 +151,9 @@ function helpers(db: DbClient) {
 					attemptCount: deliveries.attemptCount,
 				})
 				.from(deliveries)
-				.orderBy(byteOrderedText(db, deliveries.id)),
+				.orderBy(sql`${deliveries.id} COLLATE "C"`),
 		cards: async () => {
-			const interactions = coreTable(db, workInteractions);
+			const interactions = workInteractions;
 			const rows = await db
 				.select({
 					targetId: interactions.targetId,
@@ -346,7 +345,7 @@ describe("credit notice deliveries", () => {
 		// Rows queued this period expire once the month resets.
 		await notice(100);
 		await planCreditNoticeDeliveries(db, { now: NOW });
-		const accounts = coreTable(db, billingAccounts);
+		const accounts = billingAccounts;
 		await db
 			.update(accounts)
 			.set({ periodStart: PERIOD_END, periodEnd: "2027-01-01T00:00:00.000Z" })

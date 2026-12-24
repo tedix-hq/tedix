@@ -13,9 +13,7 @@ import {
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
-import { projects as schemaProjects } from "../../schema/projects";
+import { projects } from "../../schema-pg/core";
 import {
 	createWorkInteraction,
 	getWorkInteraction,
@@ -42,7 +40,6 @@ export async function noticeProjectId(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<string | null> {
-	const projects = coreTable(db, schemaProjects);
 	const [project] = await db
 		.select({ id: projects.id })
 		.from(projects)
@@ -51,7 +48,7 @@ export async function noticeProjectId(
 				eq(projects.orgId, organizationId),
 				eq(projects.status, "active"),
 				// The private agent-review project is not a place for owner notices.
-				sql`${jsonRead(db, projects.metadata, ["agentReviewTriage"])} IS NULL`,
+				sql`(${projects.metadata}->>'agentReviewTriage') IS NULL`,
 			),
 		)
 		.orderBy(asc(projects.createdAt), asc(projects.id))

@@ -1,4 +1,8 @@
 import type {
+	CreditNoticeDeliveryChannel,
+	CreditNoticeDeliveryStatus,
+} from "../schema/billing-credits";
+import type {
 	BillingAccountStatus,
 	BillingMode,
 	BillingPlanKey,
@@ -1756,11 +1760,14 @@ export const billingCreditNoticeDeliveries = pgTable(
 		organizationId: text("organization_id").notNull(),
 		periodStart: text("period_start").notNull(),
 		threshold: bigint("threshold", { mode: "number" }).notNull(),
-		channel: text("channel").notNull(),
+		channel: text("channel").$type<CreditNoticeDeliveryChannel>().notNull(),
 		subjectKey: text("subject_key").notNull().default(""),
 		recipientUserId: text("recipient_user_id").notNull(),
 		recipientEmail: text("recipient_email").notNull(),
-		status: text("status").notNull().default("pending"),
+		status: text("status")
+			.$type<CreditNoticeDeliveryStatus>()
+			.notNull()
+			.default("pending"),
 		attemptCount: bigint("attempt_count", { mode: "number" })
 			.notNull()
 			.default(0),
@@ -13979,7 +13986,10 @@ export const workInteractions = pgTable(
 		version: bigint("version", { mode: "number" }).notNull().default(1),
 		source: text("source"),
 		delegatedOwnerId: text("delegated_owner_id"),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 	},
 	(t) => [
 		uniqueIndex("uniq_work_interactions_org_id").on(t.orgId, t.id),
