@@ -1,7 +1,6 @@
+import { platformCronCheckpoints } from "../schema-pg/core";
 import { eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { platformCronCheckpoints } from "../schema/platform-cron-executions";
 import { advancePlatformCronCheckpoint } from "./platform-cron-executions/checkpoints";
 
 const LABEL_SCAN_CHECKPOINT = "decision-outcome-labeller:";
@@ -18,7 +17,7 @@ export async function getDecisionLabelScanCheckpoint(
 	db: DbQueryClient,
 	source: DecisionLabelScanSource | `${DecisionLabelScanSource}:sweep`,
 ) {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
+	const checkpoints = platformCronCheckpoints;
 	const [row] = await db
 		.select({ through: checkpoints.through })
 		.from(checkpoints)

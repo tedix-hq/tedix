@@ -14170,7 +14170,10 @@ export const workInteractionResponses = pgTable(
 		artifactVersion: text("artifact_version"),
 		artifactDigest: text("artifact_digest"),
 		resolvesRequest: boolean("resolves_request").notNull().default(false),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		respondedAt: text("responded_at").notNull(),
 	},
 	(t) => [
