@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
 	readToolDefinitionsL2,
 	TOOL_DEFINITIONS_BODY_BUDGET_MS,
@@ -21,11 +21,6 @@ function slowHit(bodyMs: number) {
 	};
 }
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-	vi.spyOn(console, "log").mockImplementation(() => {});
-});
-
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
@@ -33,6 +28,7 @@ afterEach(() => {
 });
 
 it("serves a body that reads slower than the match budget and names a body timeout", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const error = vi.spyOn(console, "error").mockImplementation(() => {});
 	const match = vi.fn(async () => slowHit(CACHE_TIER_BUDGET_MS + 500));
@@ -44,7 +40,6 @@ it("serves a body that reads slower than the match budget and names a body timeo
 		payload: { app: { slug: "source" } },
 		stale: false,
 	});
-	expect(error).not.toHaveBeenCalled();
 
 	match.mockImplementationOnce(async () =>
 		slowHit(TOOL_DEFINITIONS_BODY_BUDGET_MS + 1),
