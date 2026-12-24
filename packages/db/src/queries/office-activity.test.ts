@@ -26,12 +26,14 @@ import { userConfigs } from "../schema/user-configs";
 
 import {
 	recordOfficeObservation,
-	readOfficeObservations,
 	pruneOfficeObservations,
 	pruneExpiredOfficeSnapshots,
+} from "./office-activity/observation-writes";
+import {
+	readOfficeObservations,
 	officeReplyReference,
 	readOfficeCanonicalSources,
-} from "./office-activity";
+} from "./office-activity/reads";
 
 async function fixture() {
 	const fixture = await createMigratedPostgres();

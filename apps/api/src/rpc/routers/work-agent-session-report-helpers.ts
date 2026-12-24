@@ -7,12 +7,14 @@ import {
 import type { ReportWorkAgentSessionStatusInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	recordOfficeObservation,
+	pruneOfficeObservations,
+	OFFICE_HISTORY_MS,
+} from "@tedix/db/queries/office-activity/observation-writes";
+import {
 	readOfficeObservations,
 	readOfficeCanonicalSources,
 	officeReplyReference,
-	pruneOfficeObservations,
-	OFFICE_HISTORY_MS,
-} from "@tedix/db/queries/office-activity";
+} from "@tedix/db/queries/office-activity/reads";
 import { getWorkAgentSession } from "@tedix/db/queries/work-agent-sessions";
 import type { WorkAgentSessionRow } from "@tedix/db/schema/work-agent-sessions";
 import type { z } from "zod";
