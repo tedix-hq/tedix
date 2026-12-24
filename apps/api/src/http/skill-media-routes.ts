@@ -11,8 +11,6 @@ import {
 	skillMediaSecurityHeaders,
 } from "./skill-media";
 
-export { skillMediaSecurityHeaders } from "./skill-media";
-
 /**
  * TTL for a signed URL minted purely to bounce a session-authed byte request
  * onto the untrusted-content origin. The browser follows immediately; short
