@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import { MAX_VIEWS_PER_TURN } from "./views";
 import { MAX_TOOL_IMAGES_PER_TURN } from "./tool-images";
 import type { BindingDeps } from "./bindings";
@@ -27,7 +28,9 @@ export function workspaceAppBindingDeps(
 		showView: (view) => {
 			const shown = host.viewsShown.get(turn.turnId) ?? 0;
 			if (shown >= MAX_VIEWS_PER_TURN)
-				throw new Error(`At most ${MAX_VIEWS_PER_TURN} views per answer`);
+				throw new CallNotApplied(
+					`At most ${MAX_VIEWS_PER_TURN} views per answer`,
+				);
 			host.viewsShown.set(turn.turnId, shown + 1);
 			host.events.append(turn.conversationId, {
 				type: "view.shown",

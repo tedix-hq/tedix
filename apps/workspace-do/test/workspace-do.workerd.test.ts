@@ -4899,6 +4899,19 @@ test("a script replay reuses the saved result, refuses changed arguments and nev
 			stepId: call.callKey,
 			status: "unknown",
 		});
+		// Refused before anything was sent, so its result is not in doubt.
+		instance.startCodeRun(own, turnId, "refused", false);
+		expect(
+			await instance.callBinding(own, {
+				...call,
+				callKey: JSON.stringify([turnId, operationId, 2]),
+				args: [{ text: "Review the result." }],
+				runId: "refused",
+			}),
+		).toMatchObject({
+			ok: false,
+			error: expect.stringMatching(/^Invalid arguments: delayMinutes/),
+		});
 	});
 });
 

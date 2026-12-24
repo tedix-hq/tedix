@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import type { TenantDataPortDeps } from "./data-port-tenant";
@@ -26,7 +27,7 @@ export async function runActor(host: {
 			"app.chat",
 		)
 	)
-		throw new Error(
+		throw new CallNotApplied(
 			"A person with build access must request this in workspace chat",
 		);
 	return {

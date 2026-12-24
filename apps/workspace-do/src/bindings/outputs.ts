@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "../call-failure";
 import {
 	WORKSPACE_IMAGE_ASPECT_RATIOS,
 	WORKSPACE_IMAGE_MIME_TYPES,
@@ -30,7 +31,7 @@ const DATA_URL = /^data:(image\/[a-z.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i;
 
 function requiredTitle(title: unknown) {
 	if (typeof title !== "string" || !title.trim())
-		throw new Error("Give the picture a short title");
+		throw new CallNotApplied("Give the picture a short title");
 	return title.trim().slice(0, 200);
 }
 
@@ -59,7 +60,7 @@ function savedImageInput(image: unknown): {
 		typeof data !== "string" ||
 		!data
 	)
-		throw new Error(
+		throw new CallNotApplied(
 			"Pass image as { data, mimeType } with base64 PNG, JPEG, WebP or GIF bytes, or as a data:image URL",
 		);
 	return {
@@ -80,13 +81,13 @@ export function buildOutputsBindings(deps: BindingDeps) {
 	// The lines of an uploaded file's text, or the reason it has none.
 	const fileText = async (input: { outputId?: unknown }) => {
 		if (typeof input?.outputId !== "string" || !input.outputId)
-			throw new Error("Name the file by its outputId");
+			throw new CallNotApplied("Name the file by its outputId");
 		const output = await data.getOutput(input.outputId);
 		const chatFile = output?.content
 			? null
 			: await deps.chatFile?.(input.outputId);
 		if (!output?.content && !chatFile)
-			throw new Error("File not found or unavailable");
+			throw new CallNotApplied("File not found or unavailable");
 		const file = chatFile
 			? {
 					workspaceId: chatFile.workspaceId,
@@ -97,7 +98,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				? output.content.file
 				: undefined;
 		if (!file)
-			throw new Error(
+			throw new CallNotApplied(
 				"This is not an uploaded file. Read it with env.outputs.get(outputId).",
 			);
 		const content = await data.readFileText(file);
@@ -135,29 +136,31 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		get: (outputId: string) => data.getOutput(outputId),
 		viewImage: async (input: { outputId: string }) => {
 			if (typeof input?.outputId !== "string" || !input.outputId)
-				throw new Error("Name the image by its outputId");
+				throw new CallNotApplied("Name the image by its outputId");
 			if (!deps.viewOutputImage)
-				throw new Error(
+				throw new CallNotApplied(
 					"Output images can only be viewed during a chat code run",
 				);
 			const output = await data.getOutput(input.outputId);
 			if (output?.status !== "active")
-				throw new Error("Output not found or unavailable");
+				throw new CallNotApplied("Output not found or unavailable");
 			const file = output.content?.kind === "document" && output.content.file;
-			if (!file) throw new Error("This Output is not an uploaded image");
+			if (!file)
+				throw new CallNotApplied("This Output is not an uploaded image");
 			await deps.viewOutputImage(output.id, file);
 			return { outputId: output.id, title: output.title };
 		},
 		showImage: async (input: { outputId: string }) => {
 			if (typeof input?.outputId !== "string" || !input.outputId)
-				throw new Error("Name the picture by its outputId");
+				throw new CallNotApplied("Name the picture by its outputId");
 			if (!deps.showOutputImage)
-				throw new Error("Pictures can only be shown in a chat answer");
+				throw new CallNotApplied("Pictures can only be shown in a chat answer");
 			const output = await data.getOutput(input.outputId);
 			if (output?.status !== "active")
-				throw new Error("Output not found or unavailable");
+				throw new CallNotApplied("Output not found or unavailable");
 			const file = output.content?.kind === "document" && output.content.file;
-			if (!file) throw new Error("This Output is not a saved picture file");
+			if (!file)
+				throw new CallNotApplied("This Output is not a saved picture file");
 			await deps.showOutputImage(
 				{ outputId: output.id, title: output.title },
 				file,
@@ -166,7 +169,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		},
 		saveImage: async (input: { title: string; image: unknown }) => {
 			if (!deps.saveImage)
-				throw new Error(
+				throw new CallNotApplied(
 					"Pictures can be saved only on a message a signed-in person sent",
 				);
 			const image = savedImageInput(input?.image);
@@ -182,14 +185,15 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			aspectRatio?: string;
 		}) => {
 			if (!deps.generateImage)
-				throw new Error(
+				throw new CallNotApplied(
 					"Pictures can be generated only on a message a signed-in person sent",
 				);
 			if (typeof input?.prompt !== "string" || !input.prompt.trim())
-				throw new Error("Describe the picture in prompt");
-			const aspectRatio = input.aspectRatio as WorkspaceGenerateImage["aspectRatio"];
+				throw new CallNotApplied("Describe the picture in prompt");
+			const aspectRatio =
+				input.aspectRatio as WorkspaceGenerateImage["aspectRatio"];
 			if (aspectRatio && !WORKSPACE_IMAGE_ASPECT_RATIOS.includes(aspectRatio))
-				throw new Error(
+				throw new CallNotApplied(
 					`aspectRatio must be one of ${WORKSPACE_IMAGE_ASPECT_RATIOS.join(", ")}`,
 				);
 			const saved = await deps.generateImage({
@@ -240,7 +244,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 	const readDocument = async (input: { outputId: string }) => {
 		const output = await data.getOutput(input.outputId);
 		if (!output || output.content?.kind !== "document")
-			throw new Error("Document not found or unavailable");
+			throw new CallNotApplied("Document not found or unavailable");
 		return { ...output, content: output.content };
 	};
 	const documents = {
@@ -252,10 +256,10 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		}) => {
 			await readDocument(input);
 			const content = canonicalizeOutputContent(
-				OsOutputContentInputSchema.parse(input.content),
+				parseInput(OsOutputContentInputSchema, input.content),
 			);
 			if (content.kind !== "document")
-				throw new Error("Expected document content");
+				throw new CallNotApplied("Expected document content");
 			return data.reviseOutput({
 				outputId: input.outputId,
 				expectedRevision: input.expectedRevision,

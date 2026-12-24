@@ -6,7 +6,7 @@ import {
 	type InvokeBinding,
 } from "./workspace-binding-call";
 
-import { unknownActionResult } from "./call-failure";
+import { callFailureText, unknownActionResult } from "./call-failure";
 
 type Reply = Awaited<ReturnType<InvokeBinding>>;
 type Call = {
@@ -81,15 +81,24 @@ export function createBindingJournal(host: Host) {
 				call.callKey,
 			);
 			return saved ? reply : unknown;
-		} catch {
-			markUnknown(call.runId, call.callKey);
-			return unknown;
+		} catch (error) {
+			// The reason lets the model and the person check the right thing.
+			const reply = {
+				...unknown,
+				error: `${unknownActionResult} Reported error: ${callFailureText(error)}`,
+			};
+			markUnknown(call.runId, call.callKey, reply);
+			return reply;
 		}
 	}
 
 	// On wake all in-memory senders are gone. At the end of a script only
 	// its outstanding calls have lost their receiver.
-	function markUnknown(runId?: string, callKey?: string) {
+	function markUnknown(
+		runId?: string,
+		callKey?: string,
+		reply?: typeof unknown,
+	) {
 		host.ctx.storage.transactionSync(() => {
 			const rows = host.store.exec<{
 				call_key: string;
@@ -97,9 +106,11 @@ export function createBindingJournal(host: Host) {
 				conversation_id: string;
 				tool: string;
 			}>(
-				`UPDATE binding_calls SET status = 'unknown' WHERE status = 'claimed'
+				`UPDATE binding_calls SET status = 'unknown', result = ? WHERE status = 'claimed'
 				 ${runId === undefined ? "" : "AND run_id = ?"} ${callKey === undefined ? "" : "AND call_key = ?"}
 				 RETURNING call_key, turn_id, conversation_id, tool`,
+				// A replayed script gets the same answer again.
+				reply ? JSON.stringify(reply) : null,
 				...(runId === undefined ? [] : [runId]),
 				...(callKey === undefined ? [] : [callKey]),
 			);
@@ -111,7 +122,7 @@ export function createBindingJournal(host: Host) {
 					tool: row.tool,
 					status: "unknown",
 					durationMs: 0,
-					summary: `${row.tool}: ${unknownActionResult}`,
+					summary: `${row.tool}: ${reply?.error ?? unknownActionResult}`,
 				});
 		});
 	}

@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import type {
 	ChangeRecord,
 	MemoryRevision,
@@ -17,7 +18,8 @@ export function buildMemoryBinding(
 	>,
 ) {
 	const adapter = () => {
-		if (!deps.memory) throw new Error("Workspace memory is unavailable");
+		if (!deps.memory)
+			throw new CallNotApplied("Workspace memory is unavailable");
 		return deps.memory;
 	};
 	const provenance = () => ({ actor: deps.actor, source: deps.source });
@@ -48,7 +50,9 @@ export function buildMemoryBinding(
 				note?: string;
 			}) => {
 				if (input.decision !== "approve" && input.decision !== "reject")
-					throw new Error("Memory review decision must be approve or reject");
+					throw new CallNotApplied(
+						"Memory review decision must be approve or reject",
+					);
 				return adapter().review(
 					input.revisionId,
 					input.decision,

@@ -1,3 +1,4 @@
+import { callFailureText, CallNotApplied, parseInput } from "./call-failure";
 import type {
 	AppOperations,
 	ListAppOperations,
@@ -74,7 +75,7 @@ const CreateAppInputSchema = z
 
 function readableInputError(error: unknown): never {
 	if (error instanceof z.ZodError)
-		throw new Error(
+		throw new CallNotApplied(
 			error.issues
 				.map((issue) =>
 					issue.path.length
@@ -92,7 +93,9 @@ export async function listAppOperations(
 	input: ListAppOperations,
 ): Promise<AppOperations> {
 	if (!host.deps.listAppOperations)
-		throw new Error("App steps need a person's workspace conversation");
+		throw new CallNotApplied(
+			"App steps need a person's workspace conversation",
+		);
 	return host.deps.listAppOperations(input);
 }
 
@@ -101,7 +104,9 @@ export async function runAppOperation(
 	input: RunAppOperation,
 ): Promise<{ result: unknown }> {
 	if (!host.deps.runAppOperation)
-		throw new Error("App steps need a person's workspace conversation");
+		throw new CallNotApplied(
+			"App steps need a person's workspace conversation",
+		);
 	return host.deps.runAppOperation(input);
 }
 
@@ -119,8 +124,10 @@ async function checkedNewApp(host: AppHost, input: CreateAppInput) {
 		{ workspaceId: host.deps.workspaceId, limit: 500 },
 	);
 	if (existing.some((app) => app.name === parsed.name))
-		throw new Error(APP_NAME_TAKEN);
-	await host.deps.validateAppSource(parsed.files);
+		throw new CallNotApplied(APP_NAME_TAKEN);
+	await host.deps.validateAppSource(parsed.files).catch((error: unknown) => {
+		throw new CallNotApplied(callFailureText(error));
+	});
 	return { ...parsed, readable: await readableFiles(host, parsed.reads) };
 }
 
@@ -137,7 +144,7 @@ async function readableFiles(host: AppHost, reads: AppRuntimeReads = {}) {
 			located.row.status !== "active" ||
 			!canReadOutput(located.revision)
 		)
-			throw new Error(
+			throw new CallNotApplied(
 				`reads.${name}: no file with this id in this workspace; list files with env.outputs.list()`,
 			);
 		const resource = await findOsWorkspaceTenantResource(host.deps.tenant, {
@@ -147,7 +154,7 @@ async function readableFiles(host: AppHost, reads: AppRuntimeReads = {}) {
 			providerResourceId: outputId,
 		});
 		if (resource && (resource.status !== "active" || !resource.slot))
-			throw new Error(
+			throw new CallNotApplied(
 				`reads.${name}: "${located.row.title}" was removed from this workspace's connections; a person can add it back`,
 			);
 		files.push({ name, output: located.row, slot: resource?.slot ?? null });
@@ -235,7 +242,7 @@ export async function createApp(
 ): Promise<CreatedApp> {
 	const { actorId, ...request } = input;
 	if (typeof actorId !== "string" || !actorId)
-		throw new Error("A new app needs the actor who creates it");
+		throw new CallNotApplied("A new app needs the actor who creates it");
 	const parsed = await checkedNewApp(host, request);
 	const reads = await bindReads(host, parsed.readable, actorId);
 	const id = crypto.randomUUID();
@@ -259,7 +266,7 @@ export async function createApp(
 	} catch (error) {
 		for (let cause = error; cause instanceof Error; cause = cause.cause)
 			if (/unique constraint/i.test(cause.message))
-				throw new Error(APP_NAME_TAKEN);
+				throw new CallNotApplied(APP_NAME_TAKEN);
 		throw error;
 	}
 	// The app and its first revision belong together: an app whose code
@@ -314,7 +321,7 @@ export async function allowAppRead(
 	}
 	const current = await getAppCode(host, { appId: parsed.appId });
 	if (current.proposalId || current.revisionId !== parsed.expectedRevisionId)
-		throw new Error(
+		throw new CallNotApplied(
 			"The app changed. Finish its pending edits and read the current source first.",
 		);
 	const reads = await bindReads(
@@ -364,7 +371,9 @@ export async function allowAppRead(
 		},
 	});
 	if (!saved.ok)
-		throw new Error("The app changed. Read the current source and try again.");
+		throw new CallNotApplied(
+			"The app changed. Read the current source and try again.",
+		);
 	return {
 		id: current.id,
 		name: current.name,
@@ -378,19 +387,21 @@ export async function registerAppSchedule(
 	input: RegisterAppScheduleInput & { actorId: string },
 ) {
 	await runActor(host);
-	const parsed = RegisterAppScheduleInputSchema.parse({
+	const parsed = parseInput(RegisterAppScheduleInputSchema, {
 		appId: input.appId,
 		expectedRevisionId: input.expectedRevisionId,
 		schedule: input.schedule,
 	});
 	const current = await getAppCode(host, { appId: parsed.appId });
 	if (current.proposalId || current.revisionId !== parsed.expectedRevisionId)
-		throw new Error(
+		throw new CallNotApplied(
 			"The app changed. Finish its pending edits and read the current source first.",
 		);
 	const config = AppRuntimeConfigSchema.parse(current.manifest.config);
 	if (config.triggers?.some((trigger) => trigger.id === parsed.schedule.id))
-		throw new Error("This automatic run already exists. Choose a new name.");
+		throw new CallNotApplied(
+			"This automatic run already exists. Choose a new name.",
+		);
 	const manifest = OsGadgetManifestSchema.parse({
 		...current.manifest,
 		config: {
@@ -407,7 +418,9 @@ export async function registerAppSchedule(
 		definition: appTriggerDefinition(parsed.schedule),
 	});
 	if (!switched)
-		throw new Error("The app changed. Read the current source and try again.");
+		throw new CallNotApplied(
+			"The app changed. Read the current source and try again.",
+		);
 	const saved = await createOsGadgetRevision(host.deps.core, {
 		id: crypto.randomUUID(),
 		organizationId: host.deps.organizationId,
@@ -422,7 +435,9 @@ export async function registerAppSchedule(
 		},
 	});
 	if (!saved.ok)
-		throw new Error("The app changed. Read the current source and try again.");
+		throw new CallNotApplied(
+			"The app changed. Read the current source and try again.",
+		);
 	return {
 		gadgetId: current.id,
 		triggerId: parsed.schedule.id,

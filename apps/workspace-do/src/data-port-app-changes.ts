@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "./call-failure";
 import { z } from "zod";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
@@ -181,17 +182,17 @@ export async function takeOverAppChange(
 	host: AppHost,
 	input: { appId: string; proposalId: string; expectedSequence: number },
 ): Promise<TakenOverAppChange> {
-	const parsed = z
+	const schema = z
 		.object({
 			appId: z.string().min(1),
 			proposalId: z.string().min(1),
 			expectedSequence: z.number().int().nonnegative(),
 		})
-		.strict()
-		.parse(input);
+		.strict();
+	const parsed = parseInput(schema, input);
 	const { actingUserId, conversationId } = host.deps;
 	if (!actingUserId || !conversationId)
-		throw new Error(
+		throw new CallNotApplied(
 			"A person must ask for this in a workspace chat to take over an app change",
 		);
 	if (
@@ -203,12 +204,12 @@ export async function takeOverAppChange(
 			"app.chat",
 		)
 	)
-		throw new Error(
+		throw new CallNotApplied(
 			"Only someone with build access to this workspace can take over app changes",
 		);
 	const current = await getAppCode(host, { appId: parsed.appId });
 	if (current.proposalId)
-		throw new Error(
+		throw new CallNotApplied(
 			"This chat already has a draft of this app. Publish or discard it before taking over another change.",
 		);
 	const proposal = await getOsCollaborationProposal(host.deps.core, {
@@ -224,7 +225,7 @@ export async function takeOverAppChange(
 		proposal.sourceAttestationVersion !== 1 ||
 		proposal.sequence !== parsed.expectedSequence
 	)
-		throw new Error(CHANGE_MOVED);
+		throw new CallNotApplied(CHANGE_MOVED);
 	const draft = OsAppDraftContentSchema.parse(JSON.parse(proposal.content));
 	const base =
 		proposal.baseRevisionId === current.revisionId
@@ -282,7 +283,7 @@ export async function takeOverAppChange(
 			content.manifest.config?.compatibilityDate,
 		);
 	} catch (error) {
-		throw new Error(
+		throw new CallNotApplied(
 			`Combined with the current version, this change does not pass the app's checks, so it was not taken over: ${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
@@ -295,7 +296,7 @@ export async function takeOverAppChange(
 		baseRevision: current.revision,
 		content: JSON.stringify(content),
 	});
-	if (!row) throw new Error(CHANGE_MOVED);
+	if (!row) throw new CallNotApplied(CHANGE_MOVED);
 	const taken: TakenOverAppChange = {
 		...current,
 		manifest: content.manifest,

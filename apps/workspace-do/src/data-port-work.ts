@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "./call-failure";
 import { z } from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
@@ -87,13 +88,13 @@ export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
 		projectIds &&
 		!projectIds.includes(options.projectId)
 	)
-		throw new Error("That project is not linked to this workspace");
+		throw new CallNotApplied("That project is not linked to this workspace");
 	const disposition = options.disposition;
 	if (
 		disposition &&
 		!(WORK_ITEM_DISPOSITION_VALUES as readonly string[]).includes(disposition)
 	)
-		throw new Error(
+		throw new CallNotApplied(
 			`disposition is one of ${WORK_ITEM_DISPOSITION_VALUES.join(", ")}`,
 		);
 	const query = options.query?.trim().toLowerCase() || undefined;
@@ -134,7 +135,7 @@ export async function listOpenWork(
 	let scope: string[];
 	if (options.projectId) {
 		if (projectIds && !projectIds.includes(options.projectId))
-			throw new Error("That project is not linked to this workspace");
+			throw new CallNotApplied("That project is not linked to this workspace");
 		covers = "project";
 		scope = [options.projectId];
 	} else if (projectIds) {
@@ -203,7 +204,9 @@ export async function workForChat(host: WorkHost, workItemId: string) {
 async function reachableWork(host: WorkHost, workItemId: string) {
 	const item = await workForChat(host, workItemId);
 	if (!item)
-		throw new Error("No Work Item with this id is reachable from this chat");
+		throw new CallNotApplied(
+			"No Work Item with this id is reachable from this chat",
+		);
 	return item;
 }
 
@@ -329,7 +332,7 @@ export async function commentOnWork(
 	input: { workItemId: string; body: string },
 ) {
 	const { actor } = await runActor(host);
-	const body = z.string().trim().min(1).max(10_000).parse(input.body);
+	const body = parseInput(z.string().trim().min(1).max(10_000), input.body);
 	const item = await reachableWork(host, input.workItemId);
 	const comment = await addWorkItemComment(host.deps.core, {
 		id: crypto.randomUUID(),
@@ -353,10 +356,15 @@ export async function acceptWork(
 	input: { workItemId: string; doneWhen: string },
 ) {
 	const { actor } = await runActor(host);
-	const doneWhen = z.string().trim().min(1).max(2_000).parse(input.doneWhen);
+	const doneWhen = parseInput(
+		z.string().trim().min(1).max(2_000),
+		input.doneWhen,
+	);
 	const item = await reachableWork(host, input.workItemId);
 	if (item.disposition !== "proposed")
-		throw new Error(`This Work Item is ${item.disposition}, not proposed`);
+		throw new CallNotApplied(
+			`This Work Item is ${item.disposition}, not proposed`,
+		);
 	const project = item.projectId
 		? await getProjectByIdForOrganization(
 				host.deps.core,
@@ -365,11 +373,11 @@ export async function acceptWork(
 			)
 		: null;
 	if (!project)
-		throw new Error(
+		throw new CallNotApplied(
 			"This Work Item has no project; it can be accepted once it has one",
 		);
 	if (!(await operatesIn(host, actor.id, "acceptance"))(project))
-		throw new Error(OPERATOR_REFUSAL);
+		throw new CallNotApplied(OPERATOR_REFUSAL);
 	return workSummary(
 		await acceptWorkItem(host.deps.core, {
 			orgId: item.orgId,
@@ -386,17 +394,17 @@ export async function createWork(
 	tracking?: { id: string; doneWhen: string },
 ): Promise<WorkItemSummary> {
 	const title = input.title?.trim();
-	if (!title) throw new Error("A Work Item needs a title");
+	if (!title) throw new CallNotApplied("A Work Item needs a title");
 	const workKind = input.workKind ?? "other";
 	if (!(WORK_ITEM_KIND_VALUES as readonly string[]).includes(workKind))
-		throw new Error(`Unknown Work kind ${workKind}`);
+		throw new CallNotApplied(`Unknown Work kind ${workKind}`);
 	const priority = input.priority ?? "normal";
 	if (!(WORK_ITEM_PRIORITY_VALUES as readonly string[]).includes(priority))
-		throw new Error(`Unknown Work priority ${priority}`);
+		throw new CallNotApplied(`Unknown Work priority ${priority}`);
 	const actor = tracking ? (await runActor(host)).actor : null;
 	const project = await workProject(host, input.projectId);
 	if (actor && !(await operatesIn(host, actor.id, "acceptance"))(project))
-		throw new Error(OPERATOR_REFUSAL);
+		throw new CallNotApplied(OPERATOR_REFUSAL);
 	const now = new Date();
 	const actorType =
 		host.deps.actorKind === "service" ? "system" : host.deps.actorKind;
@@ -477,7 +485,7 @@ export async function trackWork(
 		// The offer card has a project picker; the tedi-facing candidate
 		// list is not for the person.
 		if (error instanceof Error && error.message.startsWith(WHICH_PROJECT))
-			throw new Error("Choose a project for this Work Item.");
+			throw new CallNotApplied("Choose a project for this Work Item.");
 		throw error;
 	}
 }

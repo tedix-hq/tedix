@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import type { WorkspaceFileState } from "@tedix/api-contract/schemas/workspace-file-action";
 import { ENDED_CODE_RUN_ERROR } from "./workspace-binding-call";
 import {
@@ -70,11 +71,11 @@ export function workspaceOutputBindingDeps(
 					manifest.mimeType,
 				)
 			)
-				throw new Error(
+				throw new CallNotApplied(
 					"This file is not a saved workspace PNG, JPEG, WebP or GIF picture",
 				);
 			if (!imageRoom(host, turn.turnId, 1))
-				throw new Error(
+				throw new CallNotApplied(
 					`At most ${MAX_TOOL_IMAGES_PER_TURN} pictures per answer`,
 				);
 			host.events.append(turn.conversationId, {
@@ -91,15 +92,15 @@ export function workspaceOutputBindingDeps(
 			? async (input) => {
 					const { conversationId, turnId, runId } = turn;
 					if (runId && host.codeRuns.get(turnId)?.id !== runId)
-						throw new Error(ENDED_CODE_RUN_ERROR);
+						throw new CallNotApplied(ENDED_CODE_RUN_ERROR);
 					const key = `image-generations:${conversationId}:${turnId}`;
 					const attempts = host.store.get<number>(key) ?? 0;
 					if (attempts >= MAX_IMAGE_GENERATIONS_PER_TURN)
-						throw new Error(
+						throw new CallNotApplied(
 							`This turn has reached its limit of ${MAX_IMAGE_GENERATIONS_PER_TURN} picture generation attempts. Save any remaining links and ask the person to continue in a new message.`,
 						);
 					if (generatingImages.has(turnId))
-						throw new Error(
+						throw new CallNotApplied(
 							"A picture is already being generated for this turn. Wait for it to finish before generating another.",
 						);
 
@@ -134,7 +135,7 @@ export function workspaceOutputBindingDeps(
 			codeRun && codeRun.id === turn.runId
 				? async (outputId, file) => {
 						if (!codeRun.supportsImages)
-							throw new Error("This model cannot view images");
+							throw new CallNotApplied("This model cannot view images");
 						const image = await workspaceImageAttachment(
 							host.env.SKILL_ARTIFACTS,
 							scope,
@@ -142,11 +143,11 @@ export function workspaceOutputBindingDeps(
 							() => isPublishedChatUpload(data, outputId, file.resourceId),
 						);
 						if (!image)
-							throw new Error(
+							throw new CallNotApplied(
 								"This Output is not a readable PNG, JPEG or WebP image",
 							);
 						if (host.codeRuns.get(turn.turnId) !== codeRun)
-							throw new Error(ENDED_CODE_RUN_ERROR);
+							throw new CallNotApplied(ENDED_CODE_RUN_ERROR);
 						const images = codeRun.imageAttachments;
 						if (
 							images.some(
@@ -161,7 +162,7 @@ export function workspaceOutputBindingDeps(
 							images.reduce((total, ref) => total + ref.size, image.size) >
 								IMAGE_BYTES
 						)
-							throw new Error(
+							throw new CallNotApplied(
 								"This Output image exceeds the image budget for this request",
 							);
 						images.push({ ...image, outputId });
@@ -188,7 +189,8 @@ export function workspaceOutputBindingDeps(
 					file,
 					async () => seq !== undefined || output?.id === file.resourceId,
 				));
-			if (!image) throw new Error("The screenshot attachment is unavailable");
+			if (!image)
+				throw new CallNotApplied("The screenshot attachment is unavailable");
 			if (seq === undefined)
 				return `[Screenshot](/outputs/${encodeURIComponent(attachmentId)})`;
 			const query = new URLSearchParams({

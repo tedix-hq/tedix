@@ -10,7 +10,7 @@ import {
 	replaceOsOutputRevisionBody,
 } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import { migrateSheetBlocks } from "@tedix/workspace-feed/sheet-block-migration";
-import { CallNotApplied } from "./call-failure";
+import { CallNotApplied, parseInput } from "./call-failure";
 import { canonicalizeStoredOutputBody } from "@tedix/workspace-feed/output-body";
 import {
 	canonicalizeOutputContent,
@@ -340,7 +340,7 @@ export async function createOutput(
 ): Promise<OutputDetail> {
 	await host.deps.assertWorkspaceAuthority();
 	const content = canonicalizeOutputContent(
-		OsOutputContentInputSchema.parse(input.content),
+		parseInput(OsOutputContentInputSchema, input.content),
 	);
 	const body = JSON.stringify(content);
 	const stored = await storeOutputBody(
@@ -396,12 +396,12 @@ export async function reviseOutput(
 	},
 ): Promise<OutputDetail> {
 	const existing = await getOutput(host, input.outputId);
-	if (!existing) throw new Error("Output not found");
+	if (!existing) throw new CallNotApplied("Output not found");
 	const content = canonicalizeOutputContent(
-		OsOutputContentInputSchema.parse(input.content),
+		parseInput(OsOutputContentInputSchema, input.content),
 	);
 	if (content.kind !== existing.kind)
-		throw new Error(
+		throw new CallNotApplied(
 			`Output is a ${existing.kind}; a ${content.kind} body cannot revise it`,
 		);
 	let previous: SheetBlockManifest | undefined;

@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "./call-failure";
 import type { RevisionRef, UndoPlan } from "@tedix/agent-governance/types";
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import {
@@ -16,7 +17,7 @@ export function buildSheetBinding(deps: BindingDeps) {
 	const read = async (input: { outputId: string }) => {
 		const output = await deps.data.getOutput(input.outputId);
 		if (!output || output.content?.kind !== "sheet")
-			throw new Error("Sheet not found or unavailable");
+			throw new CallNotApplied("Sheet not found or unavailable");
 		return { ...output, content: output.content };
 	};
 	const sheetWrite = {
@@ -52,9 +53,10 @@ export function buildSheetBinding(deps: BindingDeps) {
 			}) => {
 				await read(input);
 				const content = canonicalizeOutputContent(
-					OsOutputContentInputSchema.parse(input.content),
+					parseInput(OsOutputContentInputSchema, input.content),
 				);
-				if (content.kind !== "sheet") throw new Error("Expected sheet content");
+				if (content.kind !== "sheet")
+					throw new CallNotApplied("Expected sheet content");
 				return deps.data.reviseOutput({
 					outputId: input.outputId,
 					expectedRevision: input.expectedRevision,
@@ -70,21 +72,22 @@ export function buildSheetBinding(deps: BindingDeps) {
 				cells: Extract<OsOutputContent, { kind: "sheet" }>["rows"];
 			}) => {
 				const output = await read(input);
-				const patch = OsOutputPatchSchema.parse({
+				const patch = parseInput(OsOutputPatchSchema, {
 					kind: "sheet",
 					expectedRevision: input.expectedRevision,
 					startRow: input.startRow,
 					startColumn: input.startColumn,
 					cells: input.cells,
 				});
-				if (patch.kind !== "sheet") throw new Error("Expected sheet edits");
+				if (patch.kind !== "sheet")
+					throw new CallNotApplied("Expected sheet edits");
 				const width = Math.max(...patch.cells.map((row) => row.length));
 				if (patch.startColumn + width > output.content.columns.length)
-					throw new Error(
+					throw new CallNotApplied(
 						"The edited range exceeds the sheet columns; replace content to add columns first",
 					);
 				if (patch.startRow + patch.cells.length > OS_SHEET_MAX_ROWS)
-					throw new Error(
+					throw new CallNotApplied(
 						`The edited range exceeds the ${OS_SHEET_MAX_ROWS}-row sheet limit`,
 					);
 				const content = OsOutputContentSchema.parse(

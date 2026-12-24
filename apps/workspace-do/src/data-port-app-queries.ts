@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
@@ -56,7 +57,7 @@ export async function activeGadget(host: AppQueryHost, appId: string) {
 		app.workspaceId !== host.deps.workspaceId ||
 		app.status !== "active"
 	)
-		throw new Error("App not found in this workspace");
+		throw new CallNotApplied("App not found in this workspace");
 	return app;
 }
 
@@ -69,13 +70,14 @@ export async function getAppAccess(
 		.strict()
 		.parse(input);
 	const app = await activeGadget(host, appId);
-	if (!app.currentRevisionId) throw new Error("App has no saved version");
+	if (!app.currentRevisionId)
+		throw new CallNotApplied("App has no saved version");
 	const revision = await getOsGadgetRevision(host.deps.core, {
 		organizationId: host.deps.organizationId,
 		revisionId: app.currentRevisionId,
 	});
 	if (!revision || revision.gadgetId !== app.id)
-		throw new Error("App version not found");
+		throw new CallNotApplied("App version not found");
 	const manifest = OsGadgetManifestSchema.parse(JSON.parse(revision.manifest));
 	return manifest.resourceGrants ?? [];
 }
@@ -135,17 +137,17 @@ export async function getAppCode(
 			: undefined;
 	const revisionId =
 		parsed.revisionId ?? pending?.baseRevisionId ?? app.currentRevisionId;
-	if (!revisionId) throw new Error("App has no revision");
+	if (!revisionId) throw new CallNotApplied("App has no revision");
 	const params = { organizationId: host.deps.organizationId, revisionId };
 	const revision = await getOsGadgetRevision(host.deps.core, params);
 	if (!revision || revision.gadgetId !== app.id)
-		throw new Error("App revision not found");
+		throw new CallNotApplied("App revision not found");
 	const manifest = OsGadgetManifestSchema.parse(JSON.parse(revision.manifest));
 	if (!isAppRuntimeManifest(manifest))
-		throw new Error("This app has no editable runtime source");
+		throw new CallNotApplied("This app has no editable runtime source");
 	const code = await getOsGadgetCode(host.deps.core, params);
 	if (!code || code.gadgetId !== app.id)
-		throw new Error("App source not found");
+		throw new CallNotApplied("App source not found");
 	const draft = pending
 		? OsAppDraftContentSchema.parse(JSON.parse(pending.content))
 		: undefined;

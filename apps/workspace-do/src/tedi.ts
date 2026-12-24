@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import {
 	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_BROWSER_TOOL,
@@ -89,18 +90,20 @@ export function workspaceTedi(deps: {
 }) {
 	const resolve = async () => {
 		const guest = await deps.guest();
-		if (!guest) throw new Error(TEDI_UNAVAILABLE);
+		if (!guest) throw new CallNotApplied(TEDI_UNAVAILABLE);
 		return guest;
 	};
 	const toolName = (value: unknown) => {
 		if (typeof value !== "string" || !value.trim())
-			throw new Error("Name the tool, for example mail.search or read_skill.");
+			throw new CallNotApplied(
+				"Name the tool, for example mail.search or read_skill.",
+			);
 		return value.trim();
 	};
 	return {
 		async list(input?: { query?: unknown }) {
 			if (input?.query !== undefined && typeof input.query !== "string")
-				throw new Error("query must be text.");
+				throw new CallNotApplied("query must be text.");
 			const { scope, service } = await resolve();
 			const query = input?.query?.trim();
 			const catalog = await service.guestToolCatalog({
@@ -134,7 +137,7 @@ export function workspaceTedi(deps: {
 			});
 			const row = catalog.tools.find((candidate) => candidate.name === tool);
 			if (!row)
-				throw new Error(
+				throw new CallNotApplied(
 					catalog.refusal ??
 						`${tool} is not one of this tedi's tools. Search with env.tedi.list({ query }).`,
 				);
@@ -153,7 +156,7 @@ export function workspaceTedi(deps: {
 			const tool = toolName(input?.tool);
 			const args = input?.args ?? {};
 			if (typeof args !== "object" || args === null || Array.isArray(args))
-				throw new Error("args must be an object.");
+				throw new CallNotApplied("args must be an object.");
 			const { scope, service } = await resolve();
 			const request = {
 				...scope,
@@ -206,7 +209,7 @@ export function workspaceTedi(deps: {
 							"The chat now shows an approval card for this call. A person decides it in Tedix's approvals. Approval runs this exact call once. Do not call it again. Say in one sentence what is waiting.",
 					};
 				case "refused":
-					throw new Error(result.reason);
+					throw new CallNotApplied(result.reason);
 				case "error":
 					throw new Error(result.message);
 			}

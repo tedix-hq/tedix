@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import type {
 	WorkspacePersonMemoryInput,
 	WorkspacePersonMemoryResult,
@@ -31,18 +32,18 @@ export function workspacePerson(deps: {
 	return {
 		async memory(input?: { query?: unknown; limit?: unknown }) {
 			if (input?.query !== undefined && typeof input.query !== "string")
-				throw new Error("query must be text.");
+				throw new CallNotApplied("query must be text.");
 			if (input?.limit !== undefined && typeof input.limit !== "number")
-				throw new Error("limit must be a number.");
+				throw new CallNotApplied("limit must be a number.");
 			if (!(await deps.onlyOpenableBySender()))
-				throw new Error(PERSON_UNAVAILABLE);
+				throw new CallNotApplied(PERSON_UNAVAILABLE);
 			const result = await deps.api.readPersonMemory({
 				...deps.scope,
 				userId: deps.userId,
 				...(input?.query ? { query: input.query } : {}),
 				...(input?.limit !== undefined ? { limit: input.limit } : {}),
 			});
-			if (result.status === "refused") throw new Error(result.message);
+			if (result.status === "refused") throw new CallNotApplied(result.message);
 			return result.records.map((record) => ({
 				id: record.id,
 				updatedAt: record.updatedAt,

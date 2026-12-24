@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "./call-failure";
 import * as z from "zod";
 import type { WorkspaceStorage } from "./runtime";
 
@@ -35,10 +36,13 @@ export function chatSchedules(
 ) {
 	async function schedule(kind: ChatScheduleRow["kind"], input: unknown) {
 		if (kind === "task" && turn.tediId)
-			throw new Error("Ask the workspace agent to schedule a repeating task.");
-		const { text, delayMinutes, repeatMinutes } = (
-			kind === "task" ? taskInput : reminderInput
-		).parse(input);
+			throw new CallNotApplied(
+				"Ask the workspace agent to schedule a repeating task.",
+			);
+		const { text, delayMinutes, repeatMinutes } = parseInput(
+			kind === "task" ? taskInput : reminderInput,
+			input,
+		);
 		const delay = delayMinutes * MINUTE;
 		const repeat = (repeatMinutes ?? 0) * MINUTE;
 		function checkCapacity() {
@@ -60,7 +64,7 @@ export function chatSchedules(
 				repeat,
 			);
 			if (!existing)
-				throw new Error(
+				throw new CallNotApplied(
 					`You can have at most ${MAX_ACTIVE_SCHEDULES} active reminders and tasks in this chat. Cancel one before adding another.`,
 				);
 		}
@@ -109,7 +113,7 @@ export function chatSchedules(
 					repeatMinutes: row.repeat_ms ? row.repeat_ms / MINUTE : null,
 				})),
 		cancelSchedule: (input: unknown) => {
-			const { id } = z.strictObject({ id: z.uuid() }).parse(input);
+			const { id } = parseInput(z.strictObject({ id: z.uuid() }), input);
 			const [deleted] = storage.exec<{ id: string }>(
 				"DELETE FROM chat_schedules WHERE id = ? AND conversation_id = ? AND actor_id = ? RETURNING id",
 				id,
@@ -117,7 +121,9 @@ export function chatSchedules(
 				turn.actorId,
 			);
 			if (!deleted)
-				throw new Error("No active schedule with that ID in this chat.");
+				throw new CallNotApplied(
+					"No active schedule with that ID in this chat.",
+				);
 			return { cancelled: true };
 		},
 	};

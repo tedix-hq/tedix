@@ -30,13 +30,16 @@ export interface WorkspaceScope {
 	workspaceId: string;
 }
 
+/** Set to `all`, `[organizationId]` or `[organizationId, workspaceId]`; empty is off. */
 export function usesWorkspacePiPilot(
 	env: WorkspaceEnv,
 	scope: WorkspaceScope,
 ): boolean {
+	const pilot = env.WORKSPACE_PI_DURABLE_PILOT;
 	return (
-		env.WORKSPACE_PI_DURABLE_PILOT ===
-		JSON.stringify([scope.organizationId, scope.workspaceId])
+		pilot === "all" ||
+		pilot === JSON.stringify([scope.organizationId]) ||
+		pilot === JSON.stringify([scope.organizationId, scope.workspaceId])
 	);
 }
 

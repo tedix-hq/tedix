@@ -1,3 +1,4 @@
+import { parseInput } from "./call-failure";
 import {
 	WorkspaceFileActionSchema,
 	type WorkspaceFileAction,
@@ -46,13 +47,13 @@ export function parseWorkspaceFileAction(
 	const { kind, id } = fileBindings[binding];
 	const fields = isRecord(input) ? input : {};
 	if (method === "setWorkspaceIcon")
-		return WorkspaceFileActionSchema.parse({
+		return parseInput(WorkspaceFileActionSchema, {
 			kind: "workspace",
 			method: "setIcon",
 			resourceId: fields.resourceId,
 		});
 	const { title, name, workspaceId } = fields;
-	return WorkspaceFileActionSchema.parse({
+	return parseInput(WorkspaceFileActionSchema, {
 		kind,
 		method,
 		id: fields[id],

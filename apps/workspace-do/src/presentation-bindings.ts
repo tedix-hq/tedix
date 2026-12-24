@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "./call-failure";
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import type { RevisionRef, UndoPlan } from "@tedix/agent-governance/types";
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
@@ -10,7 +11,7 @@ export function buildPresentationBinding(deps: BindingDeps) {
 	const read = async (input: { outputId: string }) => {
 		const output = await deps.data.getOutput(input.outputId);
 		if (!output || output.content?.kind !== "presentation")
-			throw new Error("Presentation not found or unavailable");
+			throw new CallNotApplied("Presentation not found or unavailable");
 		return { ...output, content: output.content };
 	};
 	const methods = {
@@ -22,10 +23,10 @@ export function buildPresentationBinding(deps: BindingDeps) {
 		}) => {
 			await read(input);
 			const content = canonicalizeOutputContent(
-				OsOutputContentInputSchema.parse(input.content),
+				parseInput(OsOutputContentInputSchema, input.content),
 			);
 			if (content.kind !== "presentation")
-				throw new Error("Expected presentation content");
+				throw new CallNotApplied("Expected presentation content");
 			return deps.data.reviseOutput({
 				...input,
 				content,

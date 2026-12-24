@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
 import {
 	getProjectByIdForOrganization,
@@ -75,11 +76,11 @@ export async function workProject(
 			projectId,
 		});
 		if (link?.status !== "active")
-			throw new Error("That project is not linked to this workspace");
+			throw new CallNotApplied("That project is not linked to this workspace");
 	} else {
 		const { projectIds } = await host.workspace();
 		if (projectIds.length === 0)
-			throw new Error(
+			throw new CallNotApplied(
 				"This workspace is not linked to a project, so it cannot file Work",
 			);
 		if (projectIds.length > 1) {
@@ -87,7 +88,7 @@ export async function workProject(
 				host.deps.core,
 				host.deps.organizationId,
 			);
-			throw new Error(
+			throw new CallNotApplied(
 				whichProject(
 					projects.filter((project) => projectIds.includes(project.id)),
 				),
@@ -100,7 +101,7 @@ export async function workProject(
 		host.deps.organizationId,
 		projectId,
 	);
-	if (!project) throw new Error("Project not found");
+	if (!project) throw new CallNotApplied("Project not found");
 	return project;
 }
 

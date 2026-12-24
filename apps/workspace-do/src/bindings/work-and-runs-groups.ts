@@ -1,3 +1,4 @@
+import { CallNotApplied } from "../call-failure";
 import {
 	GUEST_BROWSER_TOOLS,
 	GUEST_CRON_TOOL,
@@ -42,13 +43,13 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 
 	const runPort = () => {
 		if (!deps.runs)
-			throw new Error("Coding runs are available in workspace chat");
+			throw new CallNotApplied("Coding runs are available in workspace chat");
 		return deps.runs;
 	};
 	const work = {
 		listInteractions: (page?: unknown) => {
 			if (!deps.workInbox || !deps.workInboxSender)
-				throw new Error(
+				throw new CallNotApplied(
 					"Work requests are available only in your own private workspace.",
 				);
 			return deps.workInbox({
@@ -59,7 +60,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		},
 		respondInteraction: (answer: unknown) => {
 			if (!deps.workInbox || !deps.workInboxSender)
-				throw new Error(
+				throw new CallNotApplied(
 					"Work requests are available only in your own private workspace.",
 				);
 			return deps.workInbox({
@@ -83,12 +84,12 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		get: (workItemId: string) => runPort().getWork(workItemId),
 		link: (workItemId: string) => {
 			if (!deps.linkWork)
-				throw new Error("Work links are available in workspace chat");
+				throw new CallNotApplied("Work links are available in workspace chat");
 			return deps.linkWork(workItemId);
 		},
 		offer: (draft: TrackWorkDraft) => {
 			if (!deps.offerWork)
-				throw new Error("Work offers are available in workspace chat");
+				throw new CallNotApplied("Work offers are available in workspace chat");
 			return deps.offerWork(draft);
 		},
 		comment: (input: { workItemId: string; body: string }) =>
@@ -113,7 +114,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 					) ||
 					!deps.screenshotLink
 				)
-					throw new Error(
+					throw new CallNotApplied(
 						"Provide up to five screenshot attachment IDs from this chat",
 					);
 				const links = await Promise.all(
@@ -202,7 +203,8 @@ export function buildWebBinding(deps: BindingDeps, common: BindingCommon) {
 	const web = {
 		fetch: async (url: unknown) => {
 			const port = deps.web;
-			if (!port) throw new Error("Web pages can be read only in a chat turn");
+			if (!port)
+				throw new CallNotApplied("Web pages can be read only in a chat turn");
 			const domain = approvalDomain(checkWebUrl(url));
 			if (!port.isDomainAllowed(domain))
 				await webGate.fetch({ conversationId: port.conversationId, domain });
@@ -220,7 +222,7 @@ export function buildWebBinding(deps: BindingDeps, common: BindingCommon) {
 export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 	const machinePort = () => {
 		if (!deps.machine)
-			throw new Error(deps.machineUnavailable ?? MACHINE_UNAVAILABLE);
+			throw new CallNotApplied(deps.machineUnavailable ?? MACHINE_UNAVAILABLE);
 		return deps.machine;
 	};
 	type MachineCall = Parameters<ReturnType<typeof workspaceMachine>["call"]>[0];
@@ -294,7 +296,7 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 			const port = machinePort();
 			const retry = input?.retryOnReconnect === true;
 			if (retry && deps.computerReadsAsk)
-				throw new Error(MACHINE_RETRY_PRIVATE_WORKSPACE);
+				throw new CallNotApplied(MACHINE_RETRY_PRIVATE_WORKSPACE);
 			// The API checks that the original command belongs to this requester.
 			if (isMachineCommandControl(input?.tool)) return port.call(input);
 			// An investigation that cannot start says why before anyone is asked.
@@ -308,12 +310,12 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 				if (await port.isOwn(input.machine))
 					return { ...(await commandReadGate.call(input)), ranAs: "read" };
 				if (retry)
-					throw new Error(
+					throw new CallNotApplied(
 						"To retry after reconnecting, the computer must be signed in to Tedix with the same account you use in this chat. Check the sign-in on your computer and ask again.",
 					);
 			}
 			if (retry)
-				throw new Error(
+				throw new CallNotApplied(
 					"Reconnect retry works only for a background command your organization allows as read-only. Ask for plain date, uptime, or tedix --version with no extra arguments or folder.",
 				);
 			return write ? machineWriteGate.call(input) : machineReadGate.call(input);
@@ -336,7 +338,7 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 export function buildPersonBinding(deps: BindingDeps, common: BindingCommon) {
 	const person = {
 		memory: (input?: { query?: unknown; limit?: unknown }) => {
-			if (!deps.person) throw new Error(PERSON_UNAVAILABLE);
+			if (!deps.person) throw new CallNotApplied(PERSON_UNAVAILABLE);
 			return deps.person.memory(input);
 		},
 	};
@@ -350,7 +352,7 @@ export function buildPersonBinding(deps: BindingDeps, common: BindingCommon) {
 
 export function buildTediBinding(deps: BindingDeps, common: BindingCommon) {
 	const tediPort = () => {
-		if (!deps.tedi) throw new Error(TEDI_UNAVAILABLE);
+		if (!deps.tedi) throw new CallNotApplied(TEDI_UNAVAILABLE);
 		return deps.tedi;
 	};
 	type TediCall = { tool?: unknown; args?: unknown };
@@ -361,7 +363,9 @@ export function buildTediBinding(deps: BindingDeps, common: BindingCommon) {
 			call: async (input: TediCall) => {
 				const result = await tediPort().call(input, deps.browserApprovalId);
 				if (result.status === "browserApprovalRequired")
-					throw new Error("This browser call needs its own chat approval.");
+					throw new CallNotApplied(
+						"This browser call needs its own chat approval.",
+					);
 				return result;
 			},
 		},
@@ -420,22 +424,22 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 		listSchedules: () => schedules().listSchedules(),
 		cancelSchedule: (input: unknown) => schedules().cancelSchedule(input),
 		handTo: (input: { tedi?: unknown; message?: unknown }) => {
-			if (!deps.chat) throw new Error(CHAT_UNAVAILABLE);
+			if (!deps.chat) throw new CallNotApplied(CHAT_UNAVAILABLE);
 			return deps.chat.handTo(input);
 		},
 		destinations: (input?: { name?: string }) => {
-			if (!deps.chat) throw new Error(MOVE_UNAVAILABLE);
+			if (!deps.chat) throw new CallNotApplied(MOVE_UNAVAILABLE);
 			return deps.chat.destinations(input);
 		},
 		proposeMove: (input: { workspaceId?: unknown; reason?: unknown }) => {
-			if (!deps.chat) throw new Error(MOVE_UNAVAILABLE);
+			if (!deps.chat) throw new CallNotApplied(MOVE_UNAVAILABLE);
 			return deps.chat.proposeMove(input);
 		},
 	};
 
 	function schedules() {
 		if (!deps.chatSchedules)
-			throw new Error(
+			throw new CallNotApplied(
 				"Chat schedules need a message a signed-in person sent directly in this conversation.",
 			);
 		return deps.chatSchedules;

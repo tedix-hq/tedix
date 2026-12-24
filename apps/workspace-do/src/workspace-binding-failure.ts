@@ -1,6 +1,10 @@
 import { APP_DRAFT_WAITS_FOR_CARD } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { hashArguments } from "@tedix/agent-governance/hash";
 import { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
+import {
+	OsAppDraftConflictError,
+	OsAppEditMatchError,
+} from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import { AccountReadHeld } from "./accounts";
 import { READ_ONLY_REASON } from "./adapters";
 import {
@@ -26,6 +30,7 @@ import {
 	type BindingApprovalCardContext,
 } from "./workspace-binding-approval-card";
 import type { BindingTurn } from "./workspace-binding-call";
+import { isReadCall } from "./workspace-binding-guards";
 import type { WorkspaceBindingHost } from "./workspace-bindings-types";
 import { approvalParties, type ApprovalRow } from "./workspace-chat-rows";
 
@@ -53,7 +58,10 @@ export async function handleBindingFailure(
 		(decided || turn.callKey) &&
 		!(error instanceof CallRefusedError) &&
 		!(error instanceof AccountReadHeld) &&
-		!(error instanceof CallNotApplied)
+		!(error instanceof CallNotApplied) &&
+		!(error instanceof OsAppDraftConflictError) &&
+		!(error instanceof OsAppEditMatchError) &&
+		!isReadCall(binding, method)
 	) {
 		if (turn.callKey) throw error; // The journal records the unknown step atomically.
 		host.events.append(turn.conversationId, {

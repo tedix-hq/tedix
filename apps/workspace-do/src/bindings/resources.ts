@@ -1,3 +1,4 @@
+import { CallNotApplied } from "../call-failure";
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import type { WorkspaceChatDriveInput } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { BindingDeps } from "../bindings";
@@ -15,7 +16,7 @@ export function buildResourcesBinding(deps: BindingDeps) {
 
 	const available = async () => {
 		if (!deps.availableConnections)
-			throw new Error(
+			throw new CallNotApplied(
 				"Connection discovery is available only in a turn the person sent",
 			);
 		const [connections, linked] = await Promise.all([
@@ -41,7 +42,8 @@ export function buildResourcesBinding(deps: BindingDeps) {
 	};
 	function readDrive(request: WorkspaceChatDriveInput["request"]) {
 		return (deps.drive ?? accountsUnavailable)(request).then((response) => {
-			if (response.status === "refused") throw new Error(response.message);
+			if (response.status === "refused")
+				throw new CallNotApplied(response.message);
 			return response.result;
 		});
 	}
@@ -66,20 +68,22 @@ export function buildResourcesBinding(deps: BindingDeps) {
 				input.connections.length > 50 ||
 				input.connections.some((id) => typeof id !== "string")
 			)
-				throw new Error(
+				throw new CallNotApplied(
 					"Choose up to 50 connection ids from env.resources.available()",
 				);
 			if (typeof input.reason !== "string" || !input.reason.trim())
-				throw new Error(
+				throw new CallNotApplied(
 					"Explain why these connections are needed in one sentence",
 				);
 			if (!deps.requestLink)
-				throw new Error("Connections can be proposed only in a chat turn");
+				throw new CallNotApplied(
+					"Connections can be proposed only in a chat turn",
+				);
 			const choices = await available();
 			const connections = [...new Set(input.connections)].map((id) => {
 				const connection = choices.find((choice) => choice.id === id);
 				if (!connection?.connectedForYou)
-					throw new Error(
+					throw new CallNotApplied(
 						"Choose a connected account from env.resources.available()",
 					);
 				return connection;
@@ -104,11 +108,11 @@ export function buildResourcesBinding(deps: BindingDeps) {
 		}) => {
 			if (typeof input?.resourceId !== "string" || !input.resourceId) {
 				if (typeof input?.providerId !== "string" || !input.providerId)
-					throw new Error(
+					throw new CallNotApplied(
 						"Name the source by its resourceId or the service by providerId",
 					);
 				if (!deps.availableConnections || !deps.requestConnection)
-					throw new Error(
+					throw new CallNotApplied(
 						"A connection can be asked for only in a chat turn the person sent",
 					);
 				const choices = (await deps.availableConnections()).filter(
@@ -121,7 +125,9 @@ export function buildResourcesBinding(deps: BindingDeps) {
 							choice.connectionScope === input.connectionScope),
 				);
 				if (!connection)
-					throw new Error("This provider or connection scope is unavailable");
+					throw new CallNotApplied(
+						"This provider or connection scope is unavailable",
+					);
 				if (
 					choices.some(
 						(choice) =>
@@ -159,7 +165,7 @@ export function buildResourcesBinding(deps: BindingDeps) {
 				(item) => item.id === input.resourceId,
 			);
 			if (!resource)
-				throw new Error(
+				throw new CallNotApplied(
 					"No connected source has that id. List them with env.resources.list().",
 				);
 			if (resource.connectedForYou === null)
@@ -173,7 +179,9 @@ export function buildResourcesBinding(deps: BindingDeps) {
 					message: `The ${resource.service} account for ${resource.name} is already connected.`,
 				};
 			if (!deps.requestConnection)
-				throw new Error("A connection can be asked for only in a chat turn");
+				throw new CallNotApplied(
+					"A connection can be asked for only in a chat turn",
+				);
 			const reason =
 				typeof input.reason === "string"
 					? input.reason.trim().slice(0, CONNECTION_REASON_MAX_CHARS)
@@ -237,5 +245,5 @@ export function buildAccountsBinding(deps: BindingDeps) {
 }
 
 function accountsUnavailable(): never {
-	throw new Error(ACCOUNTS_UNAVAILABLE);
+	throw new CallNotApplied(ACCOUNTS_UNAVAILABLE);
 }

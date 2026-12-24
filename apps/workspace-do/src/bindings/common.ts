@@ -1,3 +1,4 @@
+import { CallNotApplied } from "../call-failure";
 import { parseWorkspaceFileAction } from "../file-actions";
 import type { BindingDeps } from "../bindings";
 
@@ -15,7 +16,7 @@ export function fileActionFor(deps: BindingDeps) {
 	return (binding: "outputs" | "apps" | "resources", method: string) =>
 		(input: unknown) => {
 			if (!deps.fileAction)
-				throw new Error(
+				throw new CallNotApplied(
 					"A person must send the turn to change workspace files, apps or resources",
 				);
 			return deps.fileAction(parseWorkspaceFileAction(binding, method, input));

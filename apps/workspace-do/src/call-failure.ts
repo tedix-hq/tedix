@@ -8,6 +8,18 @@
 /** A rejection before the operation could change anything. */
 export class CallNotApplied extends Error {}
 
+/** Check a call's arguments before it does anything. */
+export function parseInput<T>(
+	schema: { parse(input: unknown): T },
+	input: unknown,
+): T {
+	try {
+		return schema.parse(input);
+	} catch (error) {
+		throw new CallNotApplied(callFailureText(error));
+	}
+}
+
 export const unknownActionResult =
 	"This action may have happened. Check the affected file or service’s activity history before trying again. Do not retry automatically.";
 

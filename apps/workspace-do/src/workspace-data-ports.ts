@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import type {
 	AppOperations,
 	WorkspaceListAppOperations,
@@ -174,15 +175,15 @@ export function createWorkspaceDataPorts(host: Host) {
 			publishAppDraft: async (input) => {
 				const waits = APP_DRAFT_WAITS_FOR_CARD;
 				if (host.store.get<boolean>(`app-draft-review:${input.proposalId}`))
-					throw new Error(
+					throw new CallNotApplied(
 						`This draft combines edits that clashed with a newer version of the app, so a person checks the result before it goes live, even in Auto. ${waits}`,
 					);
 				if (!turn || started?.actor_kind !== "user" || !policy?.personSent)
-					throw new Error(
+					throw new CallNotApplied(
 						`Only a person's own message can publish an app draft without asking. ${waits}`,
 					);
 				if (policy.mode !== "auto")
-					throw new Error(
+					throw new CallNotApplied(
 						`This chat's approval mode asks before publishing app changes. ${waits}`,
 					);
 				const draft = await knownAppDraft(scope, turn, input);
@@ -191,7 +192,7 @@ export function createWorkspaceDataPorts(host: Host) {
 					draft.appId !== input.appId ||
 					draft.sequence !== input.expectedSequence
 				)
-					throw new Error(
+					throw new CallNotApplied(
 						"Draft changed or was not staged by this conversation",
 					);
 				const published = await host.publishAppDraft({
@@ -220,7 +221,7 @@ export function createWorkspaceDataPorts(host: Host) {
 								draft.appId !== input.appId ||
 								draft.sequence !== input.expectedSequence
 							)
-								throw new Error(
+								throw new CallNotApplied(
 									"Draft changed or was not staged by this conversation",
 								);
 							await host.discardAppDraft({

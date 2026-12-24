@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import type {
 	WorkspaceGenerateImage,
 	WorkspaceSaveImage,
@@ -168,7 +169,7 @@ export function buildWorkspaceBindings(
 	const views = {
 		show: async (input: unknown) => {
 			if (!deps.showView || !deps.viewAppSlug)
-				throw new Error("Views need a running chat turn");
+				throw new CallNotApplied("Views need a running chat turn");
 			const view = buildView(
 				input,
 				crypto.randomUUID(),

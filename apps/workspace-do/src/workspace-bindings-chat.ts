@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "./call-failure";
 import { TrackWorkDraftSchema } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { workspaceChat } from "./chat";
@@ -36,7 +37,7 @@ export function workspaceChatBindingDeps(
 		offerWork:
 			accountActor && policy.personSent
 				? (input) => {
-						const draft = TrackWorkDraftSchema.parse(input);
+						const draft = parseInput(TrackWorkDraftSchema, input);
 						const offerId = crypto.randomUUID();
 						host.store.put(`work-offer:${turn.conversationId}:${offerId}`, {
 							draft,
@@ -129,7 +130,8 @@ export function workspaceChatBindingDeps(
 									...scope,
 									userId: accountActor.id,
 								});
-							if (result.status === "refused") throw new Error(result.message);
+							if (result.status === "refused")
+								throw new CallNotApplied(result.message);
 							return result.items;
 						},
 						// One card per target, also when the agent asks again.

@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "./call-failure";
 import { StartWorkspaceRunSchema } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
 	ListWorkAttemptStepsInputSchema,
@@ -152,7 +153,7 @@ async function runProject(
 		requestedProjectId ?? (possible.size === 1 ? [...possible][0] : undefined);
 	if (!projectId) {
 		const accepts = await operatesIn(host, userId, "acceptance");
-		throw new Error(
+		throw new CallNotApplied(
 			whichProject(
 				projects.filter((project) =>
 					possible.size ? possible.has(project.id) : accepts(project),
@@ -163,9 +164,9 @@ async function runProject(
 	// A linked project takes the same build access as in a shared workspace.
 	if (projectIds.includes(projectId)) return workProject(host, projectId);
 	const project = projects.find((candidate) => candidate.id === projectId);
-	if (!project) throw new Error("Project not found");
+	if (!project) throw new CallNotApplied("Project not found");
 	if (!(await operatesIn(host, userId, "acceptance"))(project))
-		throw new Error(OPERATOR_REFUSAL);
+		throw new CallNotApplied(OPERATOR_REFUSAL);
 	return project;
 }
 
@@ -199,10 +200,10 @@ export async function startRun(
 		changesCode,
 		requiresRepository,
 		projectId,
-	} = StartWorkspaceRunSchema.parse(input);
+	} = parseInput(StartWorkspaceRunSchema, input);
 	const project = await runProject(host, actor.id, projectId);
 	if (explicit && !(await operatesIn(host, actor.id, "acceptance"))(project))
-		throw new Error(OPERATOR_REFUSAL);
+		throw new CallNotApplied(OPERATOR_REFUSAL);
 	// A runner fails a coding run that ends without a landed commit; a
 	// research task is done when the agent says so.
 	const workKind = changesCode === false ? "research" : "coding";
@@ -258,7 +259,7 @@ export async function startRun(
 			(existing.acceptanceContract &&
 				existing.acceptanceContract.doneLooksLike !== doneWhen)
 		)
-			throw new Error(
+			throw new CallNotApplied(
 				"A different coding task was already filed by this message",
 			);
 		return existing;
@@ -310,7 +311,7 @@ async function visibleRun(host: RunHost, workItemId: string) {
 		item.executorType !== "external_agent" ||
 		(!startedHere && (await workProjectIds(host)) !== null)
 	)
-		throw new Error("This run was not started in this conversation");
+		throw new CallNotApplied("This run was not started in this conversation");
 	return { item, actor, startedHere };
 }
 
@@ -411,7 +412,7 @@ async function steerRun(
 		!owns &&
 		!(project && (await operatesIn(host, actor.id, "completion"))(project))
 	)
-		throw new Error(
+		throw new CallNotApplied(
 			startedHere
 				? "The person who owns this task can steer its run"
 				: "Steering this run needs an organization owner or admin, or a member the project names as an operator",
@@ -427,7 +428,7 @@ async function steerRun(
 			run.attempt &&
 			describeWorkAttemptRun(run.attempt, run.steps).capabilities;
 		if (capabilities && !capabilities.followUp)
-			throw new Error(
+			throw new CallNotApplied(
 				capabilities.followUpNote ?? "This run does not accept follow-ups",
 			);
 	}
@@ -447,9 +448,9 @@ async function steerRun(
 		limit: 1,
 	});
 	if (item.disposition === "completed")
-		throw new Error("This run has finished");
+		throw new CallNotApplied("This run has finished");
 	if (item.disposition === "cancelled")
-		throw new Error("This run was cancelled");
+		throw new CallNotApplied("This run was cancelled");
 	if (!attemptId) {
 		const waiting =
 			kind === "follow_up" && !interrupt
@@ -461,7 +462,7 @@ async function steerRun(
 					})
 				: null;
 		if (waiting) return waiting;
-		throw new Error(
+		throw new CallNotApplied(
 			kind === "stop"
 				? "This run has not started yet, so there is nothing to stop"
 				: interrupt
@@ -469,7 +470,7 @@ async function steerRun(
 					: "This run is just starting. Send the follow-up again in a moment",
 		);
 	}
-	throw new Error(
+	throw new CallNotApplied(
 		outcome === "succeeded"
 			? "This run has finished"
 			: outcome === "cancelled"
@@ -496,7 +497,7 @@ export async function sendRunMessage(
 		id: workItemId,
 		body,
 		interrupt,
-	} = SendWorkAttemptMessageInputSchema.parse({
+	} = parseInput(SendWorkAttemptMessageInputSchema, {
 		id: input.workItemId,
 		body: input.message,
 		interrupt: input.interrupt,
@@ -524,7 +525,7 @@ export async function sendRunMessage(
 }
 
 export async function stopRun(host: RunHost, input: { workItemId: string }) {
-	const { id: workItemId } = StopWorkAttemptInputSchema.parse({
+	const { id: workItemId } = parseInput(StopWorkAttemptInputSchema, {
 		id: input.workItemId,
 	});
 	await steerRun(host, workItemId, "stop", "");

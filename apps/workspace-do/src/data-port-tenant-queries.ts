@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import { PersonalResourceToolBindingSchema } from "@tedix/api-contract/schemas/personal-resource-tool-binding";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
@@ -49,7 +50,7 @@ export async function workspace({
 	scope,
 }: TenantQueryHost): Promise<WorkspaceSnapshot> {
 	const row = await getOsWorkspace(deps.core, scope);
-	if (!row) throw new Error("Workspace not found");
+	if (!row) throw new CallNotApplied("Workspace not found");
 	const projects = await listOsWorkspaceProjects(deps.core, {
 		...scope,
 		status: "active",
@@ -142,15 +143,17 @@ export async function describeAccount(
 		resourceId,
 	});
 	if (resource?.status !== "active")
-		throw new Error("No active linked source has that ID in this workspace.");
+		throw new CallNotApplied(
+			"No active linked source has that ID in this workspace.",
+		);
 	if (!["user", "tenant"].includes(resource.connectionScope))
-		throw new Error("This source does not use a connected account.");
+		throw new CallNotApplied("This source does not use a connected account.");
 	if (!resource.connectionInstanceId)
-		throw new Error(
+		throw new CallNotApplied(
 			"This workspace source has no specific account attached. Use a connected service tool for an account-wide request.",
 		);
 	if (resource.providerAccess?.canRead === false)
-		throw new Error("This workspace source does not permit reads.");
+		throw new CallNotApplied("This workspace source does not permit reads.");
 	const { organizationId } = deps;
 	const core = deps.core as DbClient;
 	const { providerId, connectionInstanceId, connectionScope } = resource;

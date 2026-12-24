@@ -6,6 +6,7 @@
  * already uses; nothing here runs code or writes workspace data.
  */
 
+import { CallNotApplied } from "./call-failure";
 import { INTERACTIVE_PREVIEW_LAYOUT_ID } from "@tedix/api-contract/utils/generated-reply-guidance";
 import { normalizeGeneratedReplySpec } from "@tedix/api-contract/utils/generated-reply-spec";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -44,12 +45,13 @@ export function buildView(
 	viewId: string,
 	appSlug: string,
 ): ShownView {
-	if (!isRecord(input)) throw new Error("views.show needs an input object");
+	if (!isRecord(input))
+		throw new CallNotApplied("views.show needs an input object");
 	const title =
 		typeof input.title === "string" && input.title.trim()
 			? input.title.trim().slice(0, 120)
 			: null;
-	if (!title) throw new Error("views.show needs a title");
+	if (!title) throw new CallNotApplied("views.show needs a title");
 	const summary =
 		typeof input.summary === "string" && input.summary.trim()
 			? input.summary.trim().slice(0, 500)
@@ -64,7 +66,7 @@ export function buildView(
 				? {}
 				: null;
 	if (!data)
-		throw new Error(
+		throw new CallNotApplied(
 			"views.show needs data as an object or an array of records",
 		);
 	const {
@@ -78,14 +80,14 @@ export function buildView(
 		input.interactive !== undefined &&
 		(typeof input.interactive !== "boolean" || !html)
 	)
-		throw new Error(
+		throw new CallNotApplied(
 			"views.show interactive must be a boolean and requires HTML",
 		);
 	if (
 		input.html !== undefined &&
 		(!html || !summary || input.layoutSpec !== undefined)
 	)
-		throw new Error(
+		throw new CallNotApplied(
 			"Custom views need non-empty html and a plain-text summary; omit layoutSpec",
 		);
 	const validation = html
@@ -97,7 +99,9 @@ export function buildView(
 				viewData,
 			);
 	if (validation && !validation.valid)
-		throw new Error(`Invalid layoutSpec: ${validation.issues.join("; ")}`);
+		throw new CallNotApplied(
+			`Invalid layoutSpec: ${validation.issues.join("; ")}`,
+		);
 	const interactive = input.interactive === true;
 	const layoutId = slug(title);
 	const route = html
@@ -119,7 +123,7 @@ export function buildView(
 	};
 	const bytes = new TextEncoder().encode(JSON.stringify(toolResult)).length;
 	if (bytes > MAX_VIEW_BYTES)
-		throw new Error(
+		throw new CallNotApplied(
 			`View data is ${bytes} bytes; keep it under ${MAX_VIEW_BYTES} (show fewer rows or columns)`,
 		);
 	return {

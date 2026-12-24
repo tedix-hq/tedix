@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import {
 	MACHINE_FILE_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
@@ -181,7 +182,8 @@ export function workspaceMachine(deps: {
 			};
 		},
 		async combineBackgroundResults(input: { jobs?: unknown }) {
-			if (!deps.combineBackgroundResults) throw new Error(MACHINE_UNAVAILABLE);
+			if (!deps.combineBackgroundResults)
+				throw new CallNotApplied(MACHINE_UNAVAILABLE);
 			return deps.combineBackgroundResults(input);
 		},
 		async list() {
@@ -218,26 +220,28 @@ export function workspaceMachine(deps: {
 			retryOnReconnect?: unknown;
 		}) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
-				throw new Error("Supply a machine name, a tool name and its input.");
+				throw new CallNotApplied(
+					"Supply a machine name, a tool name and its input.",
+				);
 			const tool = MACHINE_TOOL_NAMES.find((name) => name === input.tool);
 			if (!tool)
-				throw new Error(
+				throw new CallNotApplied(
 					`There is no machine tool ${input.tool}. The tools are ${MACHINE_TOOL_NAMES.join(", ")}.`,
 				);
 			const checked = parseMachineToolInput(tool, input.input);
-			if (!checked.ok) throw new Error(`${tool}: ${checked.message}`);
+			if (!checked.ok) throw new CallNotApplied(`${tool}: ${checked.message}`);
 			const wanted = input.machine.toLowerCase();
 			const machine = (await list()).find(
 				(candidate) => candidate.machineName.toLowerCase() === wanted,
 			);
 			if (!machine)
-				throw new Error(
+				throw new CallNotApplied(
 					input.retryOnReconnect === true
 						? "This computer isn't available in this chat. Check that your computer appears under Computers in Tedix OS, then ask again using the name shown there."
 						: `No machine named "${input.machine}" reports to this organization.`,
 				);
 			if (!machine.machineTools.includes(tool))
-				throw new Error(
+				throw new CallNotApplied(
 					input.retryOnReconnect === true && tool === "run_command"
 						? "This computer doesn't accept commands. Check that command access is enabled on your computer before asking again."
 						: `${machine.machineName} does not accept ${tool}.`,
@@ -247,14 +251,16 @@ export function workspaceMachine(deps: {
 		},
 		async call(input: MachineCallInput, verifiedRead = false) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
-				throw new Error("Supply a machine name, a tool name and its input.");
+				throw new CallNotApplied(
+					"Supply a machine name, a tool name and its input.",
+				);
 			const { machine, tool } = input;
 			const background =
 				tool === "run_command" &&
 				(input.input as { background?: unknown } | undefined)?.background ===
 					true;
 			if (input.retryOnReconnect === true && (!background || !verifiedRead))
-				throw new Error(
+				throw new CallNotApplied(
 					"Reconnect retry works only for an eligible read-only command running in the background. Ask to run plain date, uptime, or tedix --version in the background.",
 				);
 			const followup = buildCommandFollowup(
@@ -278,11 +284,9 @@ export function workspaceMachine(deps: {
 				);
 			const queued = await submission;
 			if (queued.status !== "queued")
-				throw new Error(
-					queued.status === "refused"
-						? queued.message
-						: "The machine call could not be queued.",
-				);
+				throw queued.status === "refused"
+					? new CallNotApplied(queued.message)
+					: new Error("The machine call could not be queued.");
 			const stop = () => {
 				const stopping = deps.api
 					.useMachine({

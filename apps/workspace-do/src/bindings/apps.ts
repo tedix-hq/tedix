@@ -1,3 +1,4 @@
+import { CallNotApplied } from "../call-failure";
 import type {
 	DiscardAppDraft,
 	PublishAppDraft,
@@ -80,7 +81,7 @@ export function buildAppsBinding(deps: BindingDeps) {
 			});
 			const step = operations.find((item) => item.name === input?.name);
 			if (!step)
-				throw new Error(
+				throw new CallNotApplied(
 					"This app has no such step. Call apps.operations({ appId }) for its steps.",
 				);
 			return step.effect === "read"
@@ -93,7 +94,7 @@ export function buildAppsBinding(deps: BindingDeps) {
 		},
 		allowRead: async (input: AllowAppReadInput) => {
 			if (!(await data.readableFileTitles(input?.reads)).length)
-				throw new Error("Name the files in reads: { name: outputId }");
+				throw new CallNotApplied("Name the files in reads: { name: outputId }");
 			return appCreateGate.allowRead(input);
 		},
 		registerSchedule: async (input: RegisterAppScheduleInput) => {
@@ -115,7 +116,7 @@ export function buildAppsBinding(deps: BindingDeps) {
 		readFile: async (input: { appId: string; path: string }) => {
 			const app = await data.getAppCode({ appId: input.appId });
 			if (!Object.hasOwn(app.files, input.path))
-				throw new Error("App file not found");
+				throw new CallNotApplied("App file not found");
 			return {
 				appId: app.id,
 				path: input.path,
@@ -128,10 +129,10 @@ export function buildAppsBinding(deps: BindingDeps) {
 		},
 		grep: async (input: { appId: string; query: string; offset?: number }) => {
 			if (typeof input.query !== "string" || !input.query)
-				throw new Error("A search needs text");
+				throw new CallNotApplied("A search needs text");
 			const offset = input.offset ?? 0;
 			if (!Number.isSafeInteger(offset) || offset < 0)
-				throw new Error("offset must be a nonnegative whole number");
+				throw new CallNotApplied("offset must be a nonnegative whole number");
 			const app = await data.getAppCode({ appId: input.appId });
 			const matches: Array<{ path: string; line: number; text: string }> = [];
 			const page = {

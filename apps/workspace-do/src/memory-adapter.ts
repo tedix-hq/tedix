@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import { hashValue } from "@tedix/agent-governance/hash";
 import { PERSONAL_AGENT_DEFAULTS } from "@tedix/api-contract/schemas/user-settings";
 import {
@@ -65,11 +66,12 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		rolledBackFrom?: string,
 	): Promise<MemoryRevision | null> {
 		if (typeof input.key !== "string" || !input.key.trim())
-			throw new Error("Memory key must be nonempty");
+			throw new CallNotApplied("Memory key must be nonempty");
 		// Snapshot before hashing: a caller cannot change the persisted value during the await.
 		const encoded = JSON.stringify(input);
 		const snapshot = JSON.parse(encoded) as MemoryWriteInput;
-		if (!("value" in snapshot)) throw new Error("Memory value must be JSON");
+		if (!("value" in snapshot))
+			throw new CallNotApplied("Memory value must be JSON");
 		const hash = await hashValue(snapshot.value);
 		const head = latestRevisionNumber(this.storage, snapshot.key);
 		if (!allow(head)) return null;
@@ -124,12 +126,15 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			(input.key.startsWith(CURATED_MEMORY_PREFIX) ||
 				input.key.startsWith(CHAT_LESSON_PREFIX))
 		)
-			throw new Error("Personal workspace memory is managed by its owner.");
+			throw new CallNotApplied(
+				"Personal workspace memory is managed by its owner.",
+			);
 		const revision = await this.append(
 			input,
 			() => this.memoryMode() !== "off",
 		);
-		if (!revision) throw new Error("Workspace memory learning is off.");
+		if (!revision)
+			throw new CallNotApplied("Workspace memory learning is off.");
 		return revision;
 	}
 
@@ -365,12 +370,15 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		note?: string,
 	): Promise<MemoryRevision> {
 		const revision = readRevision(this.storage, revisionId);
-		if (!revision) throw new Error(`Unknown memory revision ${revisionId}`);
+		if (!revision)
+			throw new CallNotApplied(`Unknown memory revision ${revisionId}`);
 		if (
 			revision.key.startsWith(CURATED_MEMORY_PREFIX) ||
 			revision.review !== "pending"
 		)
-			throw new Error(`Revision ${revisionId} was already ${revision.review}`);
+			throw new CallNotApplied(
+				`Revision ${revisionId} was already ${revision.review}`,
+			);
 		revision.review = decision === "approve" ? "approved" : "rejected";
 		revision.reviewedBy = reviewer.id;
 		revision.reviewedAt = new Date().toISOString();
@@ -388,10 +396,14 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			key.startsWith(CURATED_MEMORY_PREFIX) ||
 			key.startsWith(CHAT_LESSON_PREFIX)
 		)
-			throw new Error("Personal workspace memory is managed by its owner.");
+			throw new CallNotApplied(
+				"Personal workspace memory is managed by its owner.",
+			);
 		const target = readKeyRevision(this.storage, key, toRevisionId);
 		if (!target)
-			throw new Error(`Revision ${toRevisionId} is not a revision of ${key}`);
+			throw new CallNotApplied(
+				`Revision ${toRevisionId} is not a revision of ${key}`,
+			);
 		const revision = await this.append(
 			{
 				key,
@@ -402,7 +414,8 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			() => this.memoryMode() !== "off",
 			toRevisionId,
 		);
-		if (!revision) throw new Error("Workspace memory learning is off.");
+		if (!revision)
+			throw new CallNotApplied("Workspace memory learning is off.");
 		return revision;
 	}
 }

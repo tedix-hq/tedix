@@ -1,3 +1,4 @@
+import { CallNotApplied } from "./call-failure";
 import type {
 	WorkspaceChatDestination,
 	WorkspaceChatDestinationsInput,
@@ -42,11 +43,11 @@ export function workspaceChat(deps: {
 }) {
 	return {
 		async handTo(input: { tedi?: unknown; message?: unknown }) {
-			if (!deps.handTo) throw new Error(CHAT_UNAVAILABLE);
+			if (!deps.handTo) throw new CallNotApplied(CHAT_UNAVAILABLE);
 			if (typeof input?.tedi !== "string" || !input.tedi.trim())
-				throw new Error("Name the tedi by its name or id.");
+				throw new CallNotApplied("Name the tedi by its name or id.");
 			if (typeof input.message !== "string" || !input.message.trim())
-				throw new Error("Leave the tedi a short message.");
+				throw new CallNotApplied("Leave the tedi a short message.");
 			const { name } = await deps.handTo(
 				input.tedi.trim(),
 				input.message.trim().slice(0, NOTE_CHARS),
@@ -57,7 +58,7 @@ export function workspaceChat(deps: {
 			};
 		},
 		async destinations(input?: { name?: unknown }) {
-			if (!deps.destinations) throw new Error(MOVE_UNAVAILABLE);
+			if (!deps.destinations) throw new CallNotApplied(MOVE_UNAVAILABLE);
 			const items = await deps.destinations();
 			const name =
 				typeof input?.name === "string" ? input.name.trim().toLowerCase() : "";
@@ -77,18 +78,20 @@ export function workspaceChat(deps: {
 		},
 		async proposeMove(input: { workspaceId?: unknown; reason?: unknown }) {
 			if (!deps.destinations || !deps.showMoveProposal)
-				throw new Error(MOVE_UNAVAILABLE);
+				throw new CallNotApplied(MOVE_UNAVAILABLE);
 			const workspaceId =
 				typeof input?.workspaceId === "string" ? input.workspaceId.trim() : "";
 			if (!workspaceId)
-				throw new Error("Name the workspace by its id from destinations().");
+				throw new CallNotApplied(
+					"Name the workspace by its id from destinations().",
+				);
 			if (typeof input.reason !== "string" || !input.reason.trim())
-				throw new Error("Give a short reason the person can read.");
+				throw new CallNotApplied("Give a short reason the person can read.");
 			const target = (await deps.destinations()).find(
 				({ id }) => id === workspaceId,
 			);
 			if (!target)
-				throw new Error(
+				throw new CallNotApplied(
 					"That workspace is not one the person can move this chat to.",
 				);
 			deps.showMoveProposal({

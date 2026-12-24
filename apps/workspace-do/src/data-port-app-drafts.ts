@@ -1,3 +1,4 @@
+import { CallNotApplied, parseInput } from "./call-failure";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type {
 	DiscardAppDraft,
@@ -14,7 +15,7 @@ export async function editAppFiles(
 	host: AppHost,
 	input: EditAppFilesInput & { actorId: string },
 ): Promise<AppCode> {
-	const parsed = z
+	const schema = z
 		.object({
 			appId: z.string().min(1),
 			expectedRevisionId: z.string().min(1),
@@ -37,13 +38,13 @@ export async function editAppFiles(
 		.strict()
 		.refine((value) => value.edits.length > 0 || value.restoreRevisionId, {
 			message: "An app edit needs at least one change",
-		})
-		.parse(input);
+		});
+	const parsed = parseInput(schema, input);
 	if (!host.deps.conversationId)
-		throw new Error("App edits require a workspace conversation");
+		throw new CallNotApplied("App edits require a workspace conversation");
 	const current = await getAppCode(host, { appId: parsed.appId });
 	if (current.revisionId !== parsed.expectedRevisionId)
-		throw new Error(
+		throw new CallNotApplied(
 			"App revision conflict; read the current source before editing again",
 		);
 	// Going back keeps today's settings and access; only the files return.
@@ -58,7 +59,7 @@ export async function editAppFiles(
 		earlier.revisionId === current.revisionId &&
 		!current.proposalId
 	)
-		throw new Error("That is already the app's current version");
+		throw new CallNotApplied("That is already the app's current version");
 	const proposal = await proposeOsAppFileEdits(
 		host.deps.core,
 		{
@@ -140,7 +141,7 @@ export async function publishAppDraft(
 	input: PublishAppDraft,
 ): Promise<CreatedApp> {
 	if (!host.deps.publishAppDraft)
-		throw new Error("Publishing requires a workspace conversation");
+		throw new CallNotApplied("Publishing requires a workspace conversation");
 	return host.deps.publishAppDraft(input);
 }
 
@@ -149,7 +150,7 @@ export async function discardAppDraft(
 	input: DiscardAppDraft,
 ): Promise<{ discarded: true }> {
 	if (!host.deps.discardAppDraft)
-		throw new Error(
+		throw new CallNotApplied(
 			"Only a person's own message in a workspace chat can discard its draft; use Discard on the draft's card",
 		);
 	return host.deps.discardAppDraft(input);

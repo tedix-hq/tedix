@@ -6,6 +6,51 @@ export function isBindingName(binding: string): binding is BindingName {
 	return (BINDING_NAMES as readonly string[]).includes(binding);
 }
 
+/**
+ * Calls that only read, so a failure means nothing changed. The methods' own
+ * risk tier does not say so: `tedi.call` and `machine.call` pass as reads
+ * until an inner gate looks at the tool, and card proposals count as reads.
+ */
+const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
+	outputs: ["list", "get", "viewImage", "readFileText", "searchFileText"],
+	documents: ["read"],
+	sheets: ["read"],
+	presentations: ["read"],
+	apps: [
+		"list",
+		"access",
+		"operations",
+		"getCode",
+		"versions",
+		"readFile",
+		"grep",
+		"waitingChanges",
+	],
+	resources: ["list", "listDriveFiles", "readDriveFile", "available"],
+	accounts: ["list", "describe"],
+	work: [
+		"list",
+		"listOpen",
+		"listInteractions",
+		"get",
+		"runs",
+		"runnerHealth",
+		"factoryHealth",
+		"listProjects",
+		"readRun",
+	],
+	web: ["fetch"],
+	machine: ["list", "read"],
+	memory: ["read", "list", "history"],
+	person: ["memory"],
+	tedi: ["list", "describe"],
+	chat: ["listSchedules", "destinations"],
+};
+
+export function isReadCall(binding: BindingName, method: string) {
+	return READ_CALLS[binding]?.includes(method) === true;
+}
+
 export function isBackgroundBindingCall(binding: BindingName, method: string) {
 	return (
 		(binding === "chat" && method === "scheduleTask") ||
