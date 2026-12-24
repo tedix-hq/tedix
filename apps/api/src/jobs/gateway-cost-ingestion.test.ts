@@ -1,7 +1,6 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { DatabaseSync } from "node:sqlite";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import type { findProviderModelRates } from "@tedix/db/queries/billing/provider-model-rates";
 import { getGatewayLogIngestionCursor } from "@tedix/db/queries/gateway-log-ingestion";
@@ -12,9 +11,7 @@ import {
 import {
 	gatewayLogIngestionCursors,
 	tediCallCosts,
-} from "@tedix/db/schema/tedi-usage";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+} from "@tedix/db/schema-pg/core";
 import {
 	afterEach,
 	beforeEach,
@@ -527,12 +524,7 @@ describe("ingestGatewayLogCosts", () => {
 		},
 	);
 
-	// The 100-parameter ceiling is D1's, so this case keeps the D1 facade.
-	it("looks up durable IDs above D1's per-query binding limit", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(schemaDdl(tediCallCosts));
-		const db = createDbClient(createD1Facade(sqlite));
+	it("looks up durable IDs across multiple Gateway pages", async () => {
 		const ids = Array.from({ length: 105 }, (_, index) => `log-${index}`);
 		await insertCallCosts(
 			db,

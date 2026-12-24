@@ -1,11 +1,7 @@
 import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtime-entitlement-grants";
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import {
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../schema/billing";
+import { billingAccounts, billingPlanVersions } from "../schema-pg/core";
 
 export interface RuntimeEntitlementResult {
 	organizationId: string;
@@ -59,8 +55,6 @@ function runtimeMetadata(value: unknown): {
 
 /** The entitlement read as one composable statement for spend admission batches. */
 export function runtimeEntitlementQuery(db: DbClient, organizationId: string) {
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const billingPlanVersions = coreTable(db, schemaBillingPlanVersions);
 	const runtimeEntitlementColumns = {
 		organizationId: billingAccounts.organizationId,
 		entitlementStatus: billingAccounts.status,

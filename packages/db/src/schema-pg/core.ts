@@ -133,6 +133,13 @@ import type {
 } from "../schema/work-factory";
 import type { WorkExecutorType } from "../schema/work-item-enums";
 import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
+import type { TediCallCost } from "../schema/tedi-usage";
+import type {
+	D1RetentionMode,
+	D1RetentionPolicyRow,
+} from "../schema/d1-retention";
+import type { SkillEntry, SkillUsageOutcome } from "../schema/cognitive";
+import type { WorkBudgetMode, WorkBudgetScope } from "../schema/work-budget";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { AdapterConfig, AdapterType } from "../schema/adapters";
 import type { AppConfigVersionStatus } from "../schema/app-config-versions";
@@ -3912,13 +3919,16 @@ export const d1RetentionPolicies = pgTable(
 	"d1_retention_policies",
 	{
 		tableName: text("table_name").primaryKey(),
-		mode: text("mode").notNull().default("off"),
+		mode: text("mode").$type<D1RetentionMode>().notNull().default("off"),
 		keepDays: bigint("keep_days", { mode: "number" }).notNull(),
 		maxRowsPerRun: bigint("max_rows_per_run", { mode: "number" })
 			.notNull()
 			.default(2000),
 		lastRunAt: text("last_run_at"),
-		lastReport: jsonb("last_report"),
+		lastReport:
+			jsonb("last_report").$type<
+				NonNullable<D1RetentionPolicyRow["lastReport"]>
+			>(),
 		archivedRowsTotal: bigint("archived_rows_total", { mode: "number" })
 			.notNull()
 			.default(0),
@@ -10028,10 +10038,12 @@ export const skillEntries = pgTable(
 		toolIds: jsonb("tool_ids").$type<string[]>(),
 		mcpAppBindings: jsonb("mcp_app_bindings"),
 		summary: text("summary"),
-		tags: jsonb("tags"),
+		tags: jsonb("tags").$type<string[]>(),
 		audience: jsonb("audience"),
 		preconditions: jsonb("preconditions"),
-		lifecycleState: text("lifecycle_state").default("draft"),
+		lifecycleState: text("lifecycle_state")
+			.$type<NonNullable<SkillEntry["lifecycleState"]>>()
+			.default("draft"),
 		archivedFrom: jsonb("archived_from"),
 		reviewFlaggedAt: text("review_flagged_at"),
 		reviewFlagReason: text("review_flag_reason"),
@@ -10389,7 +10401,7 @@ export const skillUsageEvents = pgTable(
 			.notNull()
 			.default(0),
 		source: text("source").notNull(),
-		outcome: text("outcome").notNull(),
+		outcome: text("outcome").$type<SkillUsageOutcome>().notNull(),
 		error: text("error"),
 		startedAt: text("started_at"),
 		finishedAt: text("finished_at"),
@@ -10741,7 +10753,10 @@ export const tediCallCosts = pgTable(
 		workItemId: text("work_item_id"),
 		billingReservationId: text("billing_reservation_id"),
 		sessionKeyHash: text("session_key_hash"),
-		sessionType: text("session_type").notNull().default("unattributed"),
+		sessionType: text("session_type")
+			.$type<TediCallCost["sessionType"]>()
+			.notNull()
+			.default("unattributed"),
 		source: text("source").notNull().default("ai-gateway-log"),
 		usageKind: text("usage_kind"),
 		usageUnit: text("usage_unit"),
@@ -10766,14 +10781,20 @@ export const tediCallCosts = pgTable(
 		callDurationMs: doublePrecision("call_duration_ms"),
 		rawReportedCostUsd: doublePrecision("raw_reported_cost_usd"),
 		rateVersionId: text("provider_rate_version_id"),
-		costBasis: text("cost_basis").notNull().default("unknown"),
+		costBasis: text("cost_basis")
+			.$type<TediCallCost["costBasis"]>()
+			.notNull()
+			.default("unknown"),
 		costReason: text("cost_reason"),
 		sessionCount: bigint("session_count", { mode: "number" })
 			.notNull()
 			.default(0),
 		success: boolean("success").notNull().default(true),
 		cached: boolean("cached").notNull().default(false),
-		dataQuality: text("data_quality").notNull().default("ok"),
+		dataQuality: text("data_quality")
+			.$type<TediCallCost["dataQuality"]>()
+			.notNull()
+			.default("ok"),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -12302,7 +12323,7 @@ export const tediUsageEvents = pgTable(
 		endedAt: text("ended_at"),
 		durationMs: bigint("duration_ms", { mode: "number" }),
 		units: doublePrecision("units"),
-		metadata: jsonb("metadata"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -13475,7 +13496,7 @@ export const workAttemptOutcomes = pgTable(
 		attemptId: text("attempt_id").notNull(),
 		admissionId: text("admission_id"),
 		attemptNumber: bigint("attempt_number", { mode: "number" }).notNull(),
-		workKind: text("work_kind").notNull(),
+		workKind: text("work_kind").$type<WorkItemKind>().notNull(),
 		riskLevel: text("risk_level").notNull(),
 		projectId: text("project_id"),
 		size: text("size"),
@@ -13672,14 +13693,14 @@ export const workBudgetEnvelopes = pgTable(
 	{
 		id: text("id").primaryKey(),
 		orgId: text("org_id").notNull(),
-		scopeType: text("scope_type").notNull(),
+		scopeType: text("scope_type").$type<WorkBudgetScope>().notNull(),
 		scopeId: text("scope_id").notNull(),
 		limitMicros: bigint("limit_micros", { mode: "number" }).notNull(),
 		reservationMicros: bigint("reservation_micros", {
 			mode: "number",
 		}).notNull(),
 		currency: text("currency").notNull().default("USD"),
-		mode: text("mode").notNull().default("stop"),
+		mode: text("mode").$type<WorkBudgetMode>().notNull().default("stop"),
 		automatic: boolean("automatic").notNull().default(false),
 		alertedPercent: bigint("alerted_percent", { mode: "number" })
 			.notNull()

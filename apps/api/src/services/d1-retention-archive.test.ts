@@ -26,6 +26,10 @@ import {
 } from "@tedix/db/queries/tedi-usage";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	tediCallCosts as replayCosts,
+	type NewTediCallCost,
+} from "@tedix/db/schema/tedi-usage";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	readD1RetentionArchiveReceipt,
@@ -183,6 +187,14 @@ it.each(["d1", "postgres"])(
 		const pg = store === "postgres" ? await postgresFixture() : null;
 		const main = pg ? null : createMigratedSqlite();
 		const db = pg ? pg.db : createDbClient(createD1Facade(main!));
+		// The historical D1 replay starts with SQLite receipts. Live ingestion writes Postgres.
+		const seedReceipts = (rows: NewTediCallCost[]) =>
+			pg
+				? insertCallCosts(db, rows)
+				: db
+						.insert(replayCosts)
+						.values(rows)
+						.onConflictDoNothing({ target: replayCosts.gatewayLogId });
 		const logs = logsFixture();
 		const logsRows = () =>
 			logs.sqlite.prepare("SELECT * FROM tedi_call_costs").all();
@@ -237,7 +249,7 @@ it.each(["d1", "postgres"])(
 				costBasis: "gateway_reported" as const,
 				embeddedAttribution,
 			};
-			await insertCallCosts(db, [
+			await seedReceipts([
 				call,
 				{
 					...call,
@@ -273,7 +285,24 @@ it.each(["d1", "postgres"])(
 					},
 					organizationId,
 				);
-			expect(await settlement()).toMatchObject({ settled: 1, quarantined: 1 });
+			if (main) {
+				// D1 recovery replays a historical settlement, including its pending archive.
+				main.exec(`
+					INSERT INTO billing_usage_periods (id, organization_id, plan_version_id, period_start, period_end)
+					SELECT 'period', organization_id, plan_version_id, period_start, period_end FROM billing_accounts;
+					INSERT INTO billing_usage_charges (id, organization_id, usage_period_id, gateway_log_id, provider, model, source, occurred_at, credits)
+					SELECT 'charge', org_id, 'period', gateway_log_id, provider, model, 'kernel', snapshot_at, 5 FROM tedi_call_costs WHERE id='settled-call';
+					INSERT INTO billing_usage_quarantines (id, gateway_log_id, organization_id, reason, source_snapshot_at)
+					SELECT 'hold', gateway_log_id, org_id, 'unpriced_usage', snapshot_at FROM tedi_call_costs WHERE id='held-call';
+					INSERT INTO billing_call_cost_archive_outbox (call_id, organization_id)
+					SELECT id, org_id FROM tedi_call_costs WHERE id='settled-call';
+				`);
+			} else {
+				expect(await settlement()).toMatchObject({
+					settled: 1,
+					quarantined: 1,
+				});
+			}
 			const exactRows = await ledger();
 			expect(exactRows.map((row) => row.id)).toEqual([
 				"settled-call",
@@ -292,8 +321,9 @@ it.each(["d1", "postgres"])(
 			expect(await ledger()).toEqual(exactRows);
 
 			// Replay the same Gateway identity and retry settlement before the archive drain.
-			await insertCallCosts(db, [{ ...call, id: "duplicate-call" }]);
-			expect(await settlement()).toMatchObject({ settled: 0, failed: 0 });
+			await seedReceipts([{ ...call, id: "duplicate-call" }]);
+			if (pg)
+				expect(await settlement()).toMatchObject({ settled: 0, failed: 0 });
 			bucket.shortPuts = false;
 			expect(await archive()).toEqual({ settledCallCostsArchived: 1 });
 			expect(await archive()).toEqual({ settledCallCostsArchived: 0 });

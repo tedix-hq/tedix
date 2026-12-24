@@ -1,4 +1,4 @@
-import { coreTable } from "../core-store/client";
+import { tediCallCosts } from "../schema-pg/core";
 import {
 	and,
 	desc,
@@ -18,12 +18,8 @@ import {
 	sourceRetiredProjection,
 } from "./billing/effective-call-costs";
 import type { DbClient } from "../client";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
-import {
-	type NewTediCallCost,
-	type TediCallCost,
-	tediCallCosts as schemaTediCallCosts,
-} from "../schema/tedi-usage";
+import type { DbQueryClient } from "../query-client";
+import { type NewTediCallCost, type TediCallCost } from "../schema/tedi-usage";
 import { chunkForBoundParams } from "../utils/batch";
 
 import {
@@ -38,9 +34,6 @@ import {
 	type VoiceCallCostEstimateParams,
 } from "./tedi-usage-cost-settlement";
 
-// Keep each insert below D1's 100-parameter limit, including provenance columns.
-const D1_USAGE_WRITE_CHUNK_SIZE = 2;
-
 /**
  * Insert per-call cost rows ingested from AI Gateway logs.
  *
@@ -48,26 +41,18 @@ const D1_USAGE_WRITE_CHUNK_SIZE = 2;
  * or overlapping ingestion page is a no-op rather than a duplicate row.
  */
 export async function insertCallCosts(
-	db: DbClient | DbQueryClient | D1Database,
+	db: DbQueryClient,
 	costs: NewTediCallCost[],
 ) {
 	if (costs.length === 0) return [];
-	const query = "prepare" in db ? createDbQueryClient(db) : db;
-	const tediCallCosts = coreTable(query, schemaTediCallCosts);
 	const rows: TediCallCost[] = [];
-	// A Gateway page is 50 rows: 25 parameter-safe statements, one D1 trip.
 	for (const page of chunkForBoundParams(costs, 50)) {
-		const [first, ...rest] = chunkForBoundParams(
-			page,
-			D1_USAGE_WRITE_CHUNK_SIZE,
-		).map((chunk) =>
-			query
-				.insert(tediCallCosts)
-				.values(chunk)
-				.onConflictDoNothing({ target: tediCallCosts.gatewayLogId })
-				.returning(),
-		);
-		if (first) rows.push(...(await query.batch([first, ...rest])).flat());
+		const inserted = await db
+			.insert(tediCallCosts)
+			.values(page)
+			.onConflictDoNothing({ target: tediCallCosts.gatewayLogId })
+			.returning();
+		rows.push(...inserted);
 	}
 	return rows;
 }
@@ -127,15 +112,13 @@ export async function reconcileProviderKeyCallCostEstimate(
 /**
  * Confirm a retried Gateway page is already durable before moving its cursor.
  * The gateway predicate prevents a colliding log id from another gateway from
- * being treated as this page's usage. One chunk binds 50 ids plus the gateway,
- * comfortably below D1's 100-parameter ceiling.
+ * being treated as this page's usage.
  */
 export async function getExistingGatewayLogIds(
 	db: DbClient,
 	gatewayId: string,
 	logIds: string[],
 ): Promise<string[]> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const existing: string[] = [];
 	for (const ids of chunkForBoundParams([...new Set(logIds)], 50)) {
 		const rows = await db
@@ -162,7 +145,6 @@ export async function getCallCosts(
 		limit?: number;
 	} = {},
 ) {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const conditions = [eq(tediCallCosts.tediId, tediId)];
 
 	if (opts.from) {
@@ -185,14 +167,7 @@ export async function getCallCosts(
 		.where(and(...conditions))
 		.orderBy(desc(tediCallCosts.snapshotAt))
 		.limit(opts.limit ?? 500);
-	return (
-		rows as unknown as Array<
-			TediCallCost & {
-				providerCostEvidence: string | null;
-				sourceRetired: number;
-			}
-		>
-	).map(normalizeEffectiveCallCost);
+	return rows.map(normalizeEffectiveCallCost);
 }
 
 // =============================================================================
@@ -215,16 +190,14 @@ export interface ProviderSpendWindowTotals {
 }
 
 export async function getProviderSpendWindowTotals(
-	db: DbClient | DbQueryClient | D1Database,
+	db: DbQueryClient,
 	params: {
 		provider: string;
 		since: string;
 		platformWindow?: { until: string };
 	},
 ): Promise<ProviderSpendWindowTotals> {
-	const query = "prepare" in db ? createDbQueryClient(db) : db;
-	const tediCallCosts = coreTable(query, schemaTediCallCosts);
-	const rows = await query
+	const rows = await db
 		.select({
 			callCount: sql<number>`COUNT(*)`,
 			totalTokens: sql<number>`COALESCE(SUM(${tediCallCosts.totalTokens}), 0)`,
@@ -262,7 +235,7 @@ export async function readCallCostGatewayIdentity(
 	rowId: string,
 	gatewayLogId: string,
 ): Promise<"same_row" | "missing" | "conflict"> {
-	const costs = coreTable(db, schemaTediCallCosts);
+	const costs = tediCallCosts;
 	const rows = await db
 		.select({ id: costs.id })
 		.from(costs)

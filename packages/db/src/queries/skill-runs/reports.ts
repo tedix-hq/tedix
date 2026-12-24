@@ -17,7 +17,7 @@ import {
 	skillRunReconcileOrder,
 	skillRuns as d1SkillRuns,
 } from "../../schema/cognitive";
-import { tediCallCosts as d1TediCallCosts } from "../../schema/tedi-usage";
+import { tediCallCosts as calls } from "../../schema-pg/core";
 import {
 	effectiveCallCostsRelation,
 	effectiveCostKnown,
@@ -79,7 +79,6 @@ export async function listScheduledWorkflowUsageBySkill(
 	},
 ) {
 	const runs = coreTable(db, d1SkillRuns);
-	const calls = coreTable(db, d1TediCallCosts);
 	const started = skillRunTimestamp(db, sql`${runs.startedAt}`);
 	const scheduled = db.$with("scheduled_workflow_runs").as(
 		db

@@ -1,39 +1,31 @@
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { organizations } from "../schema/organizations";
 import {
+	organizations,
 	gatewayLogIngestionCursors,
-	type NewGatewayLogIngestionCursor,
-} from "../schema/tedi-usage";
-import { tedis } from "../schema/tedis";
-import { chunkForBoundParams } from "../utils/batch";
+	tedis,
+} from "../schema-pg/core";
+import type { NewGatewayLogIngestionCursor } from "../schema/tedi-usage";
+import { pgTextArray } from "../core-store/dialect";
 
 export async function loadKnownGatewayAttributionIds(
 	db: DbClient,
 	input: { organizationIds: string[]; tediIds: string[] },
 ): Promise<{ organizationIds: string[]; tediIds: string[] }> {
-	// D1 caps bound parameters at 100 per statement; chunk each IN() list.
-	const organizationRows: Array<{ id: string }> = [];
-	for (const chunk of chunkForBoundParams(
-		[...new Set(input.organizationIds)],
-		50,
-	)) {
-		organizationRows.push(
-			...(await db
+	const organizationRows = input.organizationIds.length
+		? await db
 				.select({ id: organizations.id })
 				.from(organizations)
-				.where(inArray(organizations.id, chunk))),
-		);
-	}
-	const tediRows: Array<{ id: string }> = [];
-	for (const chunk of chunkForBoundParams([...new Set(input.tediIds)], 50)) {
-		tediRows.push(
-			...(await db
+				.where(
+					sql`${organizations.id} = ANY(${pgTextArray(input.organizationIds)}::text[])`,
+				)
+		: [];
+	const tediRows = input.tediIds.length
+		? await db
 				.select({ id: tedis.id })
 				.from(tedis)
-				.where(inArray(tedis.id, chunk))),
-		);
-	}
+				.where(sql`${tedis.id} = ANY(${pgTextArray(input.tediIds)}::text[])`)
+		: [];
 	return {
 		organizationIds: organizationRows.map(({ id }) => id),
 		tediIds: tediRows.map(({ id }) => id),

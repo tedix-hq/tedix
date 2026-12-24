@@ -19,7 +19,10 @@ import {
 	likeText,
 } from "../core-store/dialect";
 import { tediApprovalRequests as schemaApprovalRequests } from "../schema/approvals";
-import { billingCostRollups as schemaBillingCostRollups } from "../schema/billing-cost-rollups";
+import {
+	billingCostRollups as rollups,
+	tediCallCosts as callCosts,
+} from "../schema-pg/core";
 import {
 	skillEntries as schemaSkillEntries,
 	skillRuns as schemaSkillRuns,
@@ -27,7 +30,6 @@ import {
 import { tediCronExecutions as schemaTediCronExecutions } from "../schema/cron-executions";
 import { platformCronCheckpoints as schemaPlatformCronCheckpoints } from "../schema/platform-cron-executions";
 import { runtimeSubmissions as schemaRuntimeSubmissions } from "../schema/runtime-submissions";
-import { tediCallCosts as schemaTediCallCosts } from "../schema/tedi-usage";
 import { workInteractions as schemaWorkInteractions } from "../schema/work-interactions";
 import { workAttempts as schemaWorkAttempts } from "../schema/work-attempts";
 import type {
@@ -178,8 +180,6 @@ export async function countLegacyDisplayStates(
 	const subject = sql`${interactions.subject}`;
 	const skillRuns = coreTable(db, schemaSkillRuns);
 	const artifacts = coreTable(db, schemaTediArtifacts);
-	const callCosts = coreTable(db, schemaTediCallCosts);
-	const rollups = coreTable(db, schemaBillingCostRollups);
 	const skills = coreTable(db, schemaSkillEntries);
 	const statements: Array<{
 		path: string;

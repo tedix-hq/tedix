@@ -1,18 +1,13 @@
 import { and, asc, desc, eq, gt, lte } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { insertionSequence } from "../core-store/dialect";
 import {
 	billingSettlementCursors,
 	billingUsageCharges,
 	billingUsageQuarantines,
-} from "../schema/billing-usage";
-import { type TediCallCost, tediCallCosts } from "../schema/tedi-usage";
+	tediCallCosts,
+} from "../schema-pg/core";
+import type { TediCallCost } from "../schema/tedi-usage";
 import { pendingGatewayCall } from "./pending-gateway-call";
-
-/** Insertion order: D1 rowid, or the Postgres identity sequence. */
-function callRowid(db: DbClient) {
-	return insertionSequence(db, tediCallCosts).mapWith(Number);
-}
 
 export interface UnsettledGatewayCall {
 	rowid: number;
@@ -24,9 +19,9 @@ async function selectUnsettledBillableGatewayCalls(
 	limit: number,
 	range: { afterRowid: number; throughRowid: number },
 ): Promise<UnsettledGatewayCall[]> {
-	const rowid = callRowid(db);
+	const rowid = tediCallCosts.sequence;
 	return db
-		.select({ rowid: rowid.as("call_rowid"), call: tediCallCosts })
+		.select({ rowid, call: tediCallCosts })
 		.from(tediCallCosts)
 		.leftJoin(
 			billingUsageCharges,
@@ -104,9 +99,9 @@ export async function scanUnsettledBillableGatewayCalls(
 	// Newest row by index order, not max(): Postgres reads one entry of
 	// idx_call_costs_sequence instead of aggregating the whole ledger.
 	const [head] = await db
-		.select({ rowid: callRowid(db).as("call_rowid") })
+		.select({ rowid: tediCallCosts.sequence })
 		.from(tediCallCosts)
-		.orderBy(desc(callRowid(db)))
+		.orderBy(desc(tediCallCosts.sequence))
 		.limit(1);
 	const headRowid = head?.rowid ?? 0;
 	const expected = cursor ?? null;

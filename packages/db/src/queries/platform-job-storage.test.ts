@@ -2,17 +2,8 @@ import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "../test/test-postgres";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { type TediCallCost, tediCallCosts } from "../schema/tedi-usage";
-import {
-	billingSettlementCursors,
-	billingUsageCharges,
-	billingUsageQuarantines,
-} from "../schema/billing-usage";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import type { TediCallCost } from "../schema/tedi-usage";
 import { recordBillingUsageQuarantines } from "./billing/usage-quarantines";
 import {
 	advanceGatewayLogIngestionCursor,
@@ -32,13 +23,6 @@ async function store() {
 	);
 	return fixture;
 }
-
-const settlementTables = [
-	tediCallCosts,
-	billingUsageCharges,
-	billingUsageQuarantines,
-	billingSettlementCursors,
-];
 
 interface CallRow {
 	id: string;
@@ -139,38 +123,25 @@ it("watermarks settlement in bounded windows, includes late rows and rejects sta
 	]);
 });
 
-it("seeks the bounded rowid range for D1 settlement reads", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(...settlementTables));
+it("seeks the bounded sequence range for Postgres settlement reads", async () => {
 	let query = "";
-	const db = createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare: (sql) => {
-				if (/as "call_rowid"/i.test(sql) && /\browid\s*>/i.test(sql))
-					query = sql;
-			},
-		}),
+	let values: unknown[] = [];
+	const { db, engine, close } = await createMigratedPostgres(
+		(statement, params) => {
+			if (statement.includes('"sequence" >')) {
+				query = statement;
+				values = params;
+			}
+		},
 	);
+	onTestFinished(close);
 	await scanUnsettledBillableGatewayCalls(db, {
 		limit: 2,
 		now: "2026-10-22T00:00:00.000Z",
 		scanWindow: 3,
 	});
-	// The incremental read seeks the rowid range instead of scanning history.
-	const plan = sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${query}`)
-		.all(2, 3, 2)
-		.map((row) => String(row.detail));
-	expect(plan).toEqual(
-		expect.arrayContaining([
-			expect.stringMatching(
-				/SEARCH tedi_call_costs USING INTEGER PRIMARY KEY \(rowid>\? AND rowid<\?\)/,
-			),
-		]),
-	);
-	expect(
-		plan.some((detail) => /TEMP B-TREE|SCAN tedi_call_costs/.test(detail)),
-	).toBe(false);
+	const plan = await engine.query(`EXPLAIN (COSTS OFF) ${query}`, values);
+	expect(JSON.stringify(plan.rows)).toContain("idx_call_costs_sequence");
 });
 
 it.each([false, true])(

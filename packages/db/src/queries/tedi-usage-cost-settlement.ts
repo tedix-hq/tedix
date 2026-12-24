@@ -1,11 +1,8 @@
+import { tediCallCosts } from "../schema-pg/core";
 import { and, eq, or } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	type NewTediCallCost,
-	tediCallCosts as schemaTediCallCosts,
-} from "../schema/tedi-usage";
+import { type NewTediCallCost } from "../schema/tedi-usage";
 
 export interface GatewayReportedReceiptCost {
 	gatewayLogId: string;
@@ -19,7 +16,6 @@ export function buildSettleGatewayReportedReceiptCostStatement(
 	source: string,
 	receipt: GatewayReportedReceiptCost,
 ) {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	return db
 		.update(tediCallCosts)
 		.set({
@@ -54,7 +50,6 @@ export function buildSettleVoiceCallCostEstimateStatement(
 	db: DbClient,
 	params: VoiceCallCostEstimateParams,
 ) {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	return db
 		.update(tediCallCosts)
 		.set({
@@ -96,7 +91,7 @@ export type ProviderKeyCallCostActual = Pick<
 >;
 
 function providerKeyCallCostEstimatePredicate(
-	cost: typeof schemaTediCallCosts,
+	cost: typeof tediCallCosts,
 	params: ProviderKeyCallCostIdentity,
 ) {
 	return and(
@@ -111,7 +106,7 @@ export function buildDeleteProviderKeyCallCostEstimateStatement(
 	db: DbQueryClient,
 	params: ProviderKeyCallCostIdentity,
 ) {
-	const cost = coreTable(db, schemaTediCallCosts);
+	const cost = tediCallCosts;
 	return db
 		.delete(cost)
 		.where(providerKeyCallCostEstimatePredicate(cost, params));
@@ -122,7 +117,7 @@ export function buildUpdateProviderKeyCallCostEstimateStatement(
 	params: ProviderKeyCallCostIdentity,
 	actual: ProviderKeyCallCostActual,
 ) {
-	const cost = coreTable(db, schemaTediCallCosts);
+	const cost = tediCallCosts;
 	return db
 		.update(cost)
 		.set({ ...actual, costReason: null })

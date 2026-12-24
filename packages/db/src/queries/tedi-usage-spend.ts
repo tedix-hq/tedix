@@ -1,4 +1,4 @@
-import { coreTable } from "../core-store/client";
+import { tediRuntimeEvents, tediCallCosts } from "../schema-pg/core";
 import {
 	effectiveCallCostsRelation,
 	effectiveCostKnown,
@@ -8,8 +8,6 @@ import {
 } from "./billing/effective-call-costs";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { tediCallCosts as schemaTediCallCosts } from "../schema/tedi-usage";
 
 // =============================================================================
 // Ingestion-freshness probe (foundation for cost-ledger-dark alerting)
@@ -37,7 +35,6 @@ export async function getCostLedgerFreshness(
 	db: DbClient,
 	nowMs: number,
 ): Promise<CostLedgerFreshness> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const iso24h = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
 	const iso30d = new Date(nowMs - 30 * 24 * 60 * 60 * 1000).toISOString();
 	const rows = await db
@@ -81,7 +78,6 @@ export async function getRuntimeLedgerFreshness(
 	db: DbClient,
 	nowMs: number,
 ): Promise<RuntimeLedgerFreshness> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	const iso1h = new Date(nowMs - 60 * 60 * 1000).toISOString();
 	const iso24h = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
 	const iso7d = new Date(nowMs - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -170,7 +166,6 @@ export async function getDailySpendRate(
 	tediId: string | null,
 	lookbackDays = 1,
 ): Promise<DailySpendRate> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const now = new Date();
 	const windowStart = new Date(
 		now.getTime() - lookbackDays * 24 * 60 * 60 * 1000,
@@ -311,7 +306,6 @@ export async function getOrgCostLedgerFreshness(
 	organizationId: string,
 	nowMs: number,
 ): Promise<CostLedgerFreshness> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const iso24h = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
 	const iso30d = new Date(nowMs - 30 * 24 * 60 * 60 * 1000).toISOString();
 	const rows = await db

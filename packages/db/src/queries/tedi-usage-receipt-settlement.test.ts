@@ -1,12 +1,11 @@
+import { providerExecutionAttempts, tediCallCosts } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { coreTable } from "../core-store/client";
 import {
 	providerDeploymentScope,
 	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
-import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import { providerExecutionAttempts } from "../schema/provider-executions";
-import { type NewTediCallCost, tediCallCosts } from "../schema/tedi-usage";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { type NewTediCallCost } from "../schema/tedi-usage";
 import {
 	insertCallCosts,
 	PROVIDER_KEY_USAGE_ESTIMATE,
@@ -17,24 +16,20 @@ import { sumProviderKeySpend } from "./billing/provider-key-spend";
 
 const SOURCE = "provider-response:web-search";
 
-it("writes each Gateway page in one batch and skips receipts on replay", async () => {
-	const onBatch = vi.fn();
-	const { db } = await fixture({ onBatch });
+it("deduplicates receipts across Gateway pages and on replay", async () => {
+	const { db } = await fixture();
 	const costs = Array.from({ length: 102 }, (_, index) =>
 		receipt(`log-${index}`),
 	);
 	expect(
 		(await insertCallCosts(db, costs)).map((row) => row.gatewayLogId),
 	).toEqual(costs.map((row) => row.gatewayLogId));
-	expect(onBatch).toHaveBeenCalledTimes(3);
 	expect(await insertCallCosts(db, costs)).toEqual([]);
-	expect(await db.select().from(coreTable(db, tediCallCosts))).toHaveLength(
-		102,
-	);
+	expect(await db.select().from(tediCallCosts)).toHaveLength(102);
 });
 
-async function fixture(observer?: { onBatch: () => void }) {
-	const fixture = await createMigratedPostgres(observer);
+async function fixture() {
+	const fixture = await createMigratedPostgres();
 	onTestFinished(fixture.close);
 	await fixture.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'Example', 'example');
@@ -94,7 +89,7 @@ it("prices only unpriced receipts of the source on the same gateway", async () =
 			}),
 		),
 	});
-	const rows = await db.select().from(coreTable(db, tediCallCosts));
+	const rows = await db.select().from(tediCallCosts);
 	const byLog = new Map(rows.map((row) => [row.gatewayLogId, row]));
 	expect(byLog.get("log-1")).toMatchObject({
 		estimatedCostUsd: 0.004,
@@ -122,7 +117,7 @@ it("counts the provisional Workers AI cost against the key and reconciles it onc
 	const organizationId = "org-example";
 	const executionId = "execution-1";
 	const since = "2026-10-01T00:00:00.000Z";
-	await db.insert(coreTable(db, providerExecutionAttempts)).values({
+	await db.insert(providerExecutionAttempts).values({
 		...identity,
 		id: executionId,
 		organizationId,

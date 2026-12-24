@@ -1,11 +1,8 @@
+import { tediCallCosts } from "../schema-pg/core";
 import type { ReviewedProviderCostSummary as CostSummary } from "@tedix/api-contract/schemas/cost-provenance";
 import { and, eq, gte, lt, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import {
-	type TediCallCost,
-	tediCallCosts as schemaTediCallCosts,
-} from "../schema/tedi-usage";
+import { type TediCallCost } from "../schema/tedi-usage";
 import { effectiveCallCostsRelation } from "./billing/effective-call-costs";
 import {
 	callCostAggregates,
@@ -19,7 +16,7 @@ export async function getOrgVertexImageUsage(
 	organizationId: string,
 	window: { from: string; to: string },
 ) {
-	const calls = coreTable(db, schemaTediCallCosts);
+	const calls = tediCallCosts;
 	const priced = sql`${calls.success} AND ${calls.dataQuality} = 'ok' AND ${calls.costBasis} = 'governed_estimate' AND ${calls.estimatedCostUsd} >= 0`;
 	const rows = await db
 		.select({
@@ -85,7 +82,6 @@ export async function getCallCostTotals(
 	tediId: string,
 	opts: { from?: string; to?: string } = {},
 ): Promise<CallCostTotals> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const conditions = [eq(tediCallCosts.tediId, tediId)];
 	if (opts.from) conditions.push(gte(tediCallCosts.snapshotAt, opts.from));
 	if (opts.to) conditions.push(lte(tediCallCosts.snapshotAt, opts.to));
@@ -177,7 +173,6 @@ export async function getCallCostBreakdowns(
 	sources: CallCostSourceBreakdown[];
 	callers: CallCostCallerBreakdown[];
 }> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const conditions = [eq(tediCallCosts.tediId, tediId)];
 	if (opts.from) conditions.push(gte(tediCallCosts.snapshotAt, opts.from));
 	if (opts.to) conditions.push(lte(tediCallCosts.snapshotAt, opts.to));
@@ -308,7 +303,6 @@ export async function getCallCostHistory(
 	tediId: string,
 	opts: { from?: string; to?: string; bucket?: "daily" } = {},
 ): Promise<CallCostHistoryBucket[]> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const conditions = [eq(tediCallCosts.tediId, tediId)];
 	if (opts.from) conditions.push(gte(tediCallCosts.snapshotAt, opts.from));
 	if (opts.to) conditions.push(lte(tediCallCosts.snapshotAt, opts.to));
@@ -383,7 +377,6 @@ export async function getOrgCallCostProvenanceGroups(
 	fromIso: string,
 	window?: { to: string; provider: string },
 ): Promise<OrgCallCostProvenanceGroup[]> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const hasCost = sql<number>`CASE WHEN ${tediCallCosts.estimatedCostUsd} IS NOT NULL AND ${tediCallCosts.estimatedCostUsd} >= 0 AND ${tediCallCosts.costBasis} != 'unknown' THEN 1 ELSE 0 END`;
 	const hasTokens = sql<number>`CASE WHEN ${tediCallCosts.totalTokens} > 0 THEN 1 ELSE 0 END`;
 	const rows = await db

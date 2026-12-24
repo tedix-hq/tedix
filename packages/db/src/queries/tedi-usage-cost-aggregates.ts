@@ -1,6 +1,6 @@
 import { reviewedProviderCostSummary } from "@tedix/api-contract/schemas/cost-provenance";
 import { sql } from "drizzle-orm";
-import type { tediCallCosts } from "../schema/tedi-usage";
+import type { tediCallCosts } from "../schema-pg/core";
 import {
 	effectiveCostKnown,
 	effectiveCostUsd,

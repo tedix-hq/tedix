@@ -1,11 +1,11 @@
 import { and, asc, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { anyIds } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
 import {
 	billingUsageCharges,
 	billingUsageQuarantines,
-} from "../schema/billing-usage";
-import { tediCallCosts } from "../schema/tedi-usage";
+	tediCallCosts,
+} from "../schema-pg/core";
 import { chunkForBoundParams } from "../utils/batch";
 import { pendingGatewayCall } from "./pending-gateway-call";
 
@@ -122,7 +122,10 @@ export async function readCallCostRetentionSample(
 		eligibleIds.length > 0
 			? await readSettlementSample(
 					db,
-					and(anyIds(db, tediCallCosts.id, eligibleIds), pendingGatewayCall())!,
+					and(
+						sql`${tediCallCosts.id} = ANY(${pgTextArray(eligibleIds)}::text[])`,
+						pendingGatewayCall(),
+					)!,
 				)
 			: [];
 	const byId = new Map(pending.map((row) => [row.id, row]));

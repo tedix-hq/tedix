@@ -10,8 +10,8 @@ import {
 import {
 	type NewTediUsageEvent,
 	type TediUsageEvent,
-	tediUsageEvents,
 } from "../schema/tedi-usage";
+import { tediUsageEvents } from "../schema-pg/core";
 import { tedis } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
 import { getAffectedRows } from "../utils/d1-result";
@@ -61,12 +61,7 @@ export async function createUsageEvents(
 	>,
 ): Promise<TediUsageEvent[]> {
 	if (events.length === 0) return [];
-	// D1 caps bound parameters at 100/query (not SQLite's 999 default).
-	// tediUsageEvents binds up to 8 columns/row; this insert had no chunking
-	// at all (unbounded caller-supplied array). 10 rows (80 params) is the
-	// safe margin. See packages/db/src/queries/tedi-usage.ts for the same
-	// bug class (tedi_call_costs).
-	const USAGE_EVENTS_CHUNK_SIZE = 10;
+	const USAGE_EVENTS_CHUNK_SIZE = 500;
 	const inserted: TediUsageEvent[] = [];
 	for (const chunk of chunkForBoundParams(events, USAGE_EVENTS_CHUNK_SIZE)) {
 		inserted.push(

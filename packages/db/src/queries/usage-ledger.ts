@@ -19,8 +19,13 @@ import {
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
 import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
-import { tediCallCosts, type TediCallCost } from "../schema/tedi-usage";
-import { tedis } from "../schema/tedis";
+import { tediCallCosts as logCosts } from "../schema/tedi-usage";
+import { coreStore } from "../core-store/dialect";
+import { tedis as logTedis } from "../schema/tedis";
+import {
+	tediCallCosts as coreCosts,
+	tedis as coreTedis,
+} from "../schema-pg/core";
 
 export interface UsageLedgerFilters {
 	organizationId: string;
@@ -43,7 +48,7 @@ export async function listOrgCallCostLedger(
 ) {
 	const stores = getLogStores(db);
 	if (!stores) return readOrgCallCostLedger(db, filters);
-	const conditions = callCostLedgerConditions(filters);
+	const conditions = callCostLedgerConditions(filters, logCosts);
 	const pages = await readLogStores(
 		db,
 		async (store) => {
@@ -51,9 +56,9 @@ export async function listOrgCallCostLedger(
 				return readOrgCallCostLedger(stores.main, filters);
 			const rows = await store
 				.select()
-				.from(tediCallCosts)
+				.from(logCosts)
 				.where(and(...conditions))
-				.orderBy(desc(tediCallCosts.snapshotAt), desc(tediCallCosts.id))
+				.orderBy(desc(logCosts.snapshotAt), desc(logCosts.id))
 				.limit(filters.limit ?? 500);
 			// Hydrate small pages in main so tedis and reviewed evidence keep their
 			// existing join semantics; a logs partition holds neither parent table.
@@ -81,7 +86,10 @@ export async function listOrgCallCostLedger(
 	});
 }
 
-function callCostLedgerConditions(filters: UsageLedgerFilters): SQL[] {
+function callCostLedgerConditions(
+	filters: UsageLedgerFilters,
+	tediCallCosts: typeof coreCosts | typeof logCosts,
+): SQL[] {
 	// Organization attribution is stamped directly on gateway rows. Do not infer
 	// it through tedis: kernel rows and valid org-attributed rows without a tedi
 	// would disappear behind an inner join.
@@ -127,42 +135,19 @@ async function readOrgCallCostLedger(
 	filters: UsageLedgerFilters,
 	relation = effectiveCallCostsRelation(undefined, db),
 ) {
-	const conditions = callCostLedgerConditions(filters);
+	const postgres = coreStore(db) === "postgres";
+	const tediCallCosts = postgres ? coreCosts : logCosts;
+	const tedis = postgres ? coreTedis : logTedis;
+	const conditions = callCostLedgerConditions(filters, tediCallCosts);
+	// The insertion sequence belongs to core settlement, not the public ledger.
+	const { sequence: _sequence, ...columns } = getColumns(coreCosts);
 	const rows = await db
 		.select({
-			...getColumns(tediCallCosts),
-			id: tediCallCosts.id,
+			...(postgres ? columns : getColumns(logCosts)),
 			providerCostEvidence: providerCostEvidenceProjection,
 			sourceRetired: sourceRetiredProjection,
-			tediId: tediCallCosts.tediId,
 			tediName: tedis.name,
 			tediSlug: tedis.slug,
-			snapshotAt: tediCallCosts.snapshotAt,
-			model: tediCallCosts.model,
-			provider: tediCallCosts.provider,
-			providerResource: tediCallCosts.providerResource,
-			providerBaseUrl: tediCallCosts.providerBaseUrl,
-			deployment: tediCallCosts.deployment,
-			runId: tediCallCosts.runId,
-			workItemId: tediCallCosts.workItemId,
-			sessionKeyHash: tediCallCosts.sessionKeyHash,
-			sessionType: tediCallCosts.sessionType,
-			source: tediCallCosts.source,
-			inputTokens: tediCallCosts.inputTokens,
-			outputTokens: tediCallCosts.outputTokens,
-			cacheReadTokens: tediCallCosts.cacheReadTokens,
-			cacheWriteTokens: tediCallCosts.cacheWriteTokens,
-			totalTokens: tediCallCosts.totalTokens,
-			estimatedCostUsd: tediCallCosts.estimatedCostUsd,
-			callDurationMs: tediCallCosts.callDurationMs,
-			costBasis: tediCallCosts.costBasis,
-			rateVersionId: tediCallCosts.rateVersionId,
-			rawReportedCostUsd: tediCallCosts.rawReportedCostUsd,
-			costReason: tediCallCosts.costReason,
-			executionId: tediCallCosts.executionId,
-			sessionCount: tediCallCosts.sessionCount,
-			dataQuality: tediCallCosts.dataQuality,
-			createdAt: tediCallCosts.createdAt,
 		})
 		.from(relation)
 		.leftJoin(
@@ -175,16 +160,7 @@ async function readOrgCallCostLedger(
 		.where(and(...conditions))
 		.orderBy(desc(tediCallCosts.snapshotAt), desc(tediCallCosts.id))
 		.limit(filters.limit ?? 500);
-	return (
-		rows as unknown as Array<
-			TediCallCost & {
-				tediName: string | null;
-				tediSlug: string | null;
-				providerCostEvidence: string | null;
-				sourceRetired: number;
-			}
-		>
-	).map(normalizeEffectiveCallCost);
+	return rows.map(normalizeEffectiveCallCost);
 }
 
 export type OrgCallCostLedgerRow = Awaited<

@@ -3,8 +3,9 @@ import type { DbClient } from "../client";
 import {
 	billingProviderUsage,
 	billingUsageQuarantines,
-} from "../schema/billing-usage";
-import { type TediCallCost, tediCallCosts } from "../schema/tedi-usage";
+	tediCallCosts,
+} from "../schema-pg/core";
+import type { TediCallCost } from "../schema/tedi-usage";
 
 export async function listUnrecordedProviderUsageCalls(
 	db: DbClient,
