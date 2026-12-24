@@ -45,10 +45,12 @@ import {
 	requestOutput,
 } from "./work-agent-session-lists";
 import {
-	listActivityProcedure,
 	listEventsProcedure,
-	listRequestsProcedure,
 	recordEventsProcedure,
+} from "./work-agent-session-event-logs";
+import {
+	listActivityProcedure,
+	listRequestsProcedure,
 	updateRequestProcedure,
 } from "./work-agent-session-events";
 
