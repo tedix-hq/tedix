@@ -1,5 +1,3 @@
-import { recordMemoryEntityMention } from "./memory-entity-mentions";
-import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	afterAll,
 	beforeAll,
@@ -8,22 +6,30 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
+import {
+	capabilityLinks,
+	knowledgeEntries,
+	memoryDomains,
+	memoryEdges,
+	memoryEntities,
+	memoryFacts,
+	orgCapabilities,
+	projects,
+	skillEntries,
+	tediExpertise,
+	tediRationaleRecords,
+	tedis,
+	workItems,
+	workItemSources,
+} from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { recordMemoryEntityMention } from "./memory-entity-mentions";
+
 import {
 	proposeMemoryEntityResolution,
 	reviewMemoryEntityResolutionProposal,
 } from "./memory-entity-resolution";
-import { capabilityLinks, orgCapabilities } from "../schema/capabilities";
-import { knowledgeEntries, skillEntries } from "../schema/cognitive";
-import { memoryEntities } from "../schema/memory-entities";
-import { memoryDomains, memoryFacts } from "../schema/memory-facts";
-import { memoryEdges } from "../schema/memory-edges";
-import { tediExpertise } from "../schema/tedi-expertise";
-import { projects } from "../schema/projects";
-import { tediRationaleRecords } from "../schema/rationale-records";
-import { tedis } from "../schema/tedis";
-import { workItemSources } from "../schema/work-item-sources";
-import { workItems } from "../schema/work-items";
+
 import {
 	getProjectionDecision,
 	getProjectionDomain,
@@ -64,22 +70,22 @@ async function fixture() {
 	for (const id of ids) {
 		const organizationId = id === "04" ? "org-b" : "org-a";
 		await db.batch([
-			db.insert(coreTable(db, tedis)).values({
+			db.insert(tedis).values({
 				id,
 				organizationId,
 				name: `Worker ${id}`,
 				slug: `worker-${id}`,
 			}),
 			db
-				.insert(coreTable(db, memoryDomains))
+				.insert(memoryDomains)
 				.values({ id, organizationId, name: `Domain ${id}` }),
-			db.insert(coreTable(db, memoryFacts)).values({
+			db.insert(memoryFacts).values({
 				id,
 				organizationId,
 				content: `Fact ${id}`,
 				factType: "technical",
 			}),
-			db.insert(coreTable(db, tediRationaleRecords)).values({
+			db.insert(tediRationaleRecords).values({
 				id,
 				orgId: organizationId,
 				tediId: id,
@@ -87,20 +93,20 @@ async function fixture() {
 				rationale: "Fixture decision",
 				createdAt: NOW,
 			}),
-			db.insert(coreTable(db, knowledgeEntries)).values({
+			db.insert(knowledgeEntries).values({
 				id,
 				organizationId,
 				title: `Knowledge ${id}`,
 				content: "Fixture knowledge",
 				entryType: "insight",
 			}),
-			db.insert(coreTable(db, skillEntries)).values({
+			db.insert(skillEntries).values({
 				id,
 				organizationId,
 				title: `Skill ${id}`,
 				content: "Fixture procedure",
 			}),
-			db.insert(coreTable(db, orgCapabilities)).values({
+			db.insert(orgCapabilities).values({
 				id,
 				organizationId,
 				name: `Capability ${id}`,
@@ -108,7 +114,7 @@ async function fixture() {
 				paceLayer: "record",
 				createdAt: NOW,
 			}),
-			db.insert(coreTable(db, capabilityLinks)).values({
+			db.insert(capabilityLinks).values({
 				id,
 				organizationId,
 				capabilityId: id,
@@ -116,7 +122,7 @@ async function fixture() {
 				entityId: id,
 				createdAt: NOW,
 			}),
-			db.insert(coreTable(db, memoryEntities)).values({
+			db.insert(memoryEntities).values({
 				id,
 				organizationId,
 				entityType: "concept",
@@ -125,7 +131,7 @@ async function fixture() {
 				createdAt: NOW,
 				updatedAt: NOW,
 			}),
-			db.insert(coreTable(db, projects)).values({
+			db.insert(projects).values({
 				id,
 				orgId: organizationId,
 				key: `project-${id}`,
@@ -133,7 +139,7 @@ async function fixture() {
 				createdAt: NOW,
 				updatedAt: NOW,
 			}),
-			db.insert(coreTable(db, workItems)).values({
+			db.insert(workItems).values({
 				id,
 				orgId: organizationId,
 				title: `Work ${id}`,
@@ -142,7 +148,7 @@ async function fixture() {
 				createdAt: NOW,
 				accountableOwnerId: `owner-${id}`,
 			}),
-			db.insert(coreTable(db, workItemSources)).values({
+			db.insert(workItemSources).values({
 				id,
 				orgId: organizationId,
 				provider: "fixture",
@@ -168,7 +174,7 @@ async function fixture() {
 	for (const id of ids) {
 		const organizationId = id === "04" ? "org-b" : "org-a";
 		const linkedId = id === "01" ? "03" : id === "03" ? "01" : id;
-		await db.insert(coreTable(db, tediExpertise)).values({
+		await db.insert(tediExpertise).values({
 			id,
 			tediId: linkedId,
 			domainId: id === "04" ? "04" : "02",
@@ -198,7 +204,7 @@ async function fixture() {
 			resolutionId: id,
 		});
 	}
-	await db.insert(coreTable(db, memoryEdges)).values(
+	await db.insert(memoryEdges).values(
 		["01", "03"].map((id) => ({
 			id,
 			sourceFactId: id,

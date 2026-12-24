@@ -1,6 +1,6 @@
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { sql } from "drizzle-orm";
-import { coreStore, anyIds } from "../../core-store/dialect";
+import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+
 import type { DbQueryClient } from "../../query-client";
 
 /**
@@ -14,13 +14,13 @@ export async function findCitationDependents(
 	citedIds: string[],
 ) {
 	if (!citedIds.length) return [];
-	const postgres = coreStore(db) === "postgres";
+
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
-	// Preserve the indexed citation seek on SQLite.
+
 	const rows = await db.all<{
 		id: string;
 	}>(sql`SELECT DISTINCT consolidated_fact_id AS id
-  FROM memory_fact_citations${postgres ? sql`` : sql` INDEXED BY idx_memory_fact_citations_org_cited`}
-  WHERE organization_id = ${orgId} AND ${anyIds(db, sql`cited_fact_id`, citedIds)}`);
+  FROM memory_fact_citations
+  WHERE organization_id = ${orgId} AND cited_fact_id = ANY(${sql.param(citedIds)}::text[])`);
 	return rows.map((row) => row.id);
 }

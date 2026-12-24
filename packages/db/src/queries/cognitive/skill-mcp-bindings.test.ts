@@ -1,9 +1,9 @@
 import type { McpConfig } from "@tedix/api-contract/schemas/app-mcp-config";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
+import { apps, appTools } from "../../schema-pg/core";
+
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { apps } from "../../schema/apps";
-import { appTools } from "../../schema/tools";
+
 import { createSkillEntry, updateSkillEntry } from "./skill-crud";
 import { skillMcpProxyIncludesSource } from "./skill-mcp-proxy-sources";
 import {
@@ -336,7 +336,7 @@ describe("validateSkillInput with app bindings", () => {
 			warningCode,
 		);
 
-		await db.insert(coreTable(db, appTools)).values({
+		await db.insert(appTools).values({
 			id: "tool-list-emails",
 			appId,
 			toolTypeId: "rpc",

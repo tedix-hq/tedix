@@ -4,13 +4,13 @@
  * at 04:10 UTC; see `services/tedi-memory-reflection`.
  */
 
-import { coreDb } from "@tedix/db/core-store/scope";
 import { type DbClient } from "@tedix/db/client";
-import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
+import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	countReflectionTedis,
 	listReflectionTedis,
 } from "@tedix/db/queries/tedi-memory/reflection";
+import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
 import type { TediHostEnv } from "../lib/platform-hosts";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
@@ -149,11 +149,9 @@ async function enrichMemory(
 	console.log(`[Scheduled] Starting MemoryReflectionWorkflow (${runId})`);
 	const { listOrganizations } =
 		await import("@tedix/db/queries/organizations/records");
-	const { pruneExpiredFactRecall } =
-		await import("@tedix/db/queries/memory-graph/hybrid-recall");
+
 	const db = coreDb(env);
 
-	let recallRowsPruned = 0;
 	let organizationsDispatched = 0;
 	let workflowDispatchFailed = 0;
 	for (let offset = 0; ; offset += ORGANIZATION_PAGE_SIZE) {
@@ -162,16 +160,6 @@ async function enrichMemory(
 			offset,
 		});
 		for (const org of orgs) {
-			try {
-				recallRowsPruned += await pruneExpiredFactRecall(db, {
-					organizationId: org.id,
-				});
-			} catch (error) {
-				console.warn("[Scheduled] Memory recall prune unavailable", {
-					orgId: org.id,
-					error: error instanceof Error ? error.name : "unknown",
-				});
-			}
 			const id = `reflection-${org.id}-${runId}`;
 			try {
 				await env.MEMORY_REFLECTION_WORKFLOW.create({
@@ -200,7 +188,6 @@ async function enrichMemory(
 	}
 
 	return {
-		recallRowsPruned,
 		organizationsDispatched,
 		workflowsDispatched: organizationsDispatched,
 		workflowDispatchFailed,

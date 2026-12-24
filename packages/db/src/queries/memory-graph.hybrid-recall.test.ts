@@ -1,25 +1,12 @@
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { recordMemoryEntityMention } from "./memory-entity-mentions";
 import {
 	proposeMemoryEntityResolution,
 	reviewMemoryEntityResolutionProposal,
 } from "./memory-entity-resolution";
-import { createMigratedPostgres } from "../test/test-postgres";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { memoryFacts } from "../schema/memory-facts";
-import { memoryEdges } from "../schema/memory-edges";
+
 import {
-	memoryEntities,
-	memoryEntityMentions,
-	memoryEntityResolutions,
-	memoryEntityAliases,
-} from "../schema/memory-entities";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import {
-	pruneExpiredFactRecall,
 	graphRecall,
 	hydrateRecall,
 	recordRecallAccess,
@@ -28,17 +15,6 @@ import {
 import { lexicalRecall } from "./memory-graph/lexical-recall";
 import { recallWindow } from "./memory-graph/recall-window";
 
-const migrations = [
-	"20261018155133_memory-fact-hybrid-recall",
-	"20261018170409_memory-recall-time-ranges",
-	"20261018172259_memory-fact-hybrid-recall-projection",
-	"20261121181929_memory-recall-term-vocabulary",
-].map((name) =>
-	readFileSync(
-		new URL(`../../drizzle/${name}/migration.sql`, import.meta.url),
-		"utf8",
-	),
-);
 const scope = {
 	organizationId: "fictional-a",
 	tediId: "tedi-a",
@@ -48,42 +24,6 @@ const liveScope = {
 	organizationId: scope.organizationId,
 	tediId: scope.tediId,
 };
-
-function d1Fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			memoryFacts,
-			memoryEdges,
-			memoryEntities,
-			memoryEntityMentions,
-			memoryEntityResolutions,
-			memoryEntityAliases,
-		),
-	);
-	for (const migration of migrations) sqlite.exec(migration);
-	const db = createDbClient(createD1Facade(sqlite));
-	const add = (
-		id: string,
-		content: string,
-		org = "fictional-a",
-		more: Record<string, string> = {},
-	) => {
-		sqlite
-			.prepare(
-				`INSERT INTO memory_facts(id,organization_id,content,fact_type,visibility,confidence,valid_from,created_at,review_status,memory_scope,use_policy) VALUES (?,?,?,'technical','org',0.8,'2026-10-17','2026-10-17','confirmed','org','can_use_as_evidence')`,
-			)
-			.run(id, org, content);
-		for (const [column, value] of Object.entries(more))
-			sqlite
-				.prepare(`UPDATE memory_facts SET ${column}=? WHERE id=?`)
-				.run(value, id);
-	};
-	return { sqlite, db, add };
-}
-
 function recallIds(rows: { factId: string }[]) {
 	return rows.map((row) => row.factId);
 }
@@ -219,73 +159,7 @@ describe("canonical hybrid recall queries", () => {
 			...before.slice(1),
 		]);
 	});
-	it("keeps the D1 FTS projection synchronized while retaining full historical and graph search", async () => {
-		const { db, sqlite, add } = d1Fixture();
-		add("current", "cobalt current");
-		add("graph", "cobalt anchor", undefined, { memory_scope: "graph" });
-		add("ended", "cobalt ended", undefined, {
-			valid_from: "1999-01-01",
-			created_at: "1999-01-01",
-			valid_to: "2000-01-01",
-		});
-		expect(
-			recallIds(
-				await lexicalRecall(
-					db,
-					{ ...scope, now: "1999-06-01T00:00:00.000Z" },
-					"cobalt",
-				),
-			),
-		).toEqual(["ended"]);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT fact_id FROM memory_fact_fts_recall WHERE organization_id='fictional-a' ORDER BY fact_id",
-				)
-				.all(),
-		).toEqual([{ fact_id: "current" }]);
-		expect(recallIds(await lexicalRecall(db, liveScope, "cobalt"))).toEqual([
-			"current",
-		]);
-		expect(
-			recallIds(
-				await lexicalRecall(
-					db,
-					{ ...liveScope, includeGraphAnchors: true },
-					"cobalt",
-				),
-			).sort(),
-		).toEqual(["current", "graph"]);
-		sqlite.exec(
-			"UPDATE memory_facts SET archived_at='2026-10-18' WHERE id='current'",
-		);
-		expect(await lexicalRecall(db, liveScope, "cobalt")).toEqual([]);
-		sqlite.exec(
-			"UPDATE memory_facts SET archived_at=NULL, content='amber current' WHERE id='current'",
-		);
-		expect(await lexicalRecall(db, liveScope, "cobalt")).toEqual([]);
-		expect(recallIds(await lexicalRecall(db, liveScope, "amber"))).toEqual([
-			"current",
-		]);
-		sqlite.exec(
-			"INSERT INTO memory_fact_fts_recall(rowid,fact_id,organization_id,text,entity_names) SELECT rowid,fact_id,organization_id,text,entity_names FROM memory_fact_search_documents WHERE fact_id='ended'",
-		);
-		expect(await pruneExpiredFactRecall(db, liveScope)).toBe(1);
-		expect(await pruneExpiredFactRecall(db, liveScope)).toBe(0);
-		sqlite.exec(
-			"UPDATE memory_facts SET valid_to='2999-01-01' WHERE id='ended'",
-		);
-		expect(recallIds(await lexicalRecall(db, liveScope, "ended"))).toEqual([
-			"ended",
-		]);
-		sqlite.exec("DELETE FROM memory_facts WHERE id='ended'");
-		expect(await lexicalRecall(db, liveScope, "ended")).toEqual([]);
-		expect(
-			sqlite
-				.prepare("SELECT fact_id FROM memory_fact_fts ORDER BY fact_id")
-				.all(),
-		).toEqual([{ fact_id: "current" }, { fact_id: "graph" }]);
-	});
+
 	it("seeks tenant time ranges before canonical eligibility checks", async () => {
 		const { db, add, explain, reads } = await fixture();
 		await add("recent", "cobalt launch");
@@ -328,17 +202,7 @@ describe("canonical hybrid recall queries", () => {
 		expect(plan).toMatch(/memory_facts_pkey/);
 		expect(plan).not.toMatch(/Seq Scan on (?:newer|memory_edges)\b/);
 	});
-	it("filters inactive D1 BM25 matches before limiting candidates", async () => {
-		const { db, add } = d1Fixture();
-		for (let i = 0; i < 520; i++)
-			add(`inactive-${i}`, "cobalt", undefined, {
-				valid_to: "2026-10-17",
-			});
-		add("usable", "cobalt launch instructions remain available after archival");
-		expect(recallIds(await lexicalRecall(db, scope, "cobalt"))).toEqual([
-			"usable",
-		]);
-	});
+
 	it("uses the evidence lane's validator for lessons recalled through the shared fact path", async () => {
 		const { db, engine, add } = await fixture();
 		await add("source", "cobalt deployment evidence", undefined, {
@@ -453,48 +317,7 @@ describe("canonical hybrid recall queries", () => {
 		).toBeLessThanOrEqual(100);
 		expect(plan).not.toContain("idx_memory_facts_archived");
 	});
-	it("uses accepted entity names for BM25 and one-hop graph recall, and syncs renames/revocations", async () => {
-		const { sqlite, db, add } = d1Fixture();
-		add("seed", "refinery planning");
-		add("hop", "delivery deadline", undefined, { confidence: "0.6" });
-		add("other", "cross tenant", "fictional-b");
-		sqlite.exec(`INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name,created_at,updated_at) VALUES ('ent','fictional-a','organization','Cobalt Foundry','cobalt foundry','2026-10-17','2026-10-17');
-		INSERT INTO memory_entity_mentions(id,organization_id,occurrence_key,source_fact_id,surface_form,normalized_form,proposed_type,extractor,extractor_version,confidence,created_at) VALUES ('mention','fictional-a','one','seed','Cobalt','cobalt','organization','fixture','1',0.9,'2026-10-17');
-		INSERT INTO memory_entity_resolutions(id,organization_id,mention_id,entity_id,decision_id,resolution_kind,confidence,valid_from,created_at) VALUES ('resolution','fictional-a','mention','ent','decision','linked',0.9,'2026-10-17','2026-10-17');
-		INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('hop','seed','hop','related_to'),('bad','seed','other','related_to');`);
-		expect(recallIds(await lexicalRecall(db, liveScope, "Cobalt"))).toEqual([
-			"seed",
-		]);
-		expect(recallIds(await graphRecall(db, scope, "Cobalt Foundry"))).toEqual([
-			"seed",
-			"hop",
-		]);
-		expect(await graphRecall(db, scope, "Cobalt Foundry2")).toEqual([]);
-		sqlite.exec(
-			"UPDATE memory_facts SET memory_scope='graph',use_policy='do_not_inject_automatically' WHERE id='seed'",
-		);
-		expect(recallIds(await graphRecall(db, scope, "Cobalt Foundry"))).toEqual([
-			"hop",
-		]);
-		sqlite.exec(
-			"UPDATE memory_facts SET memory_scope='org',use_policy='can_use_as_evidence',visibility='private',tedi_id='another-tedi' WHERE id='seed'",
-		);
-		expect(await graphRecall(db, scope, "Cobalt Foundry")).toEqual([]);
-		sqlite.exec(
-			"UPDATE memory_facts SET visibility='org',tedi_id=NULL WHERE id='seed'",
-		);
-		sqlite.exec(
-			"UPDATE memory_entities SET display_name='Amber Foundry' WHERE id='ent'",
-		);
-		expect(await lexicalRecall(db, liveScope, "Cobalt")).toEqual([]);
-		expect(recallIds(await lexicalRecall(db, liveScope, "Amber"))).toEqual([
-			"seed",
-		]);
-		sqlite.exec(
-			"UPDATE memory_entity_resolutions SET status='revoked',valid_to='2026-10-18' WHERE id='resolution'",
-		);
-		expect(await lexicalRecall(db, liveScope, "Amber")).toEqual([]);
-	});
+
 	it("fences Postgres entity and one-hop recall by tenant and tracks renames and revocations", async () => {
 		const { db, engine, add } = await fixture();
 		await add("seed", "refinery planning");

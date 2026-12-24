@@ -1,26 +1,22 @@
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import {
+	knowledgeEntries,
+	memoryDomains,
+	memoryEdges,
+	memoryEntities,
+	memoryEntityMentions,
+	memoryEntityResolutions,
+	memoryFacts,
+	tediRationaleRecords,
+	tedis,
+} from "../../schema-pg/core";
+
 import { and, asc, eq, isNotNull } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { knowledgeEntries as d1KnowledgeEntries } from "../../schema/cognitive";
-import {
-	memoryEntities as d1MemoryEntities,
-	memoryEntityMentions as d1MemoryEntityMentions,
-	memoryEntityResolutions as d1MemoryEntityResolutions,
-} from "../../schema/memory-entities";
-import {
-	memoryDomains as d1MemoryDomains,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-facts";
-import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
-import { tediRationaleRecords as d1TediRationaleRecords } from "../../schema/rationale-records";
-import { tedis as d1Tedis } from "../../schema/tedis";
+
 import { after, first, type EntityInput, type PageInput } from "./shared";
 
 export async function listProjectionTedis(db: DbClient, input: PageInput) {
-	const tedis = coreTable(db, d1Tedis);
 	return db
 		.select()
 		.from(tedis)
@@ -34,7 +30,6 @@ export async function listProjectionTedis(db: DbClient, input: PageInput) {
 		.limit(input.limit);
 }
 export async function listProjectionDecisions(db: DbClient, input: PageInput) {
-	const tediRationaleRecords = coreTable(db, d1TediRationaleRecords);
 	return db
 		.select()
 		.from(tediRationaleRecords)
@@ -51,7 +46,6 @@ export async function listProjectionKnowledgeEntries(
 	db: DbClient,
 	input: PageInput,
 ) {
-	const knowledgeEntries = coreTable(db, d1KnowledgeEntries);
 	return db
 		.select()
 		.from(knowledgeEntries)
@@ -65,7 +59,6 @@ export async function listProjectionKnowledgeEntries(
 		.limit(input.limit);
 }
 export async function listProjectionEntities(db: DbClient, input: PageInput) {
-	const memoryEntities = coreTable(db, d1MemoryEntities);
 	return db
 		.select()
 		.from(memoryEntities)
@@ -82,8 +75,6 @@ export async function listProjectionEntityResolutions(
 	db: DbClient,
 	input: PageInput,
 ) {
-	const memoryEntityResolutions = coreTable(db, d1MemoryEntityResolutions);
-	const memoryEntityMentions = coreTable(db, d1MemoryEntityMentions);
 	return db
 		.select({
 			id: memoryEntityResolutions.id,
@@ -120,7 +111,6 @@ export async function listProjectionEntityResolutions(
 }
 
 export function getProjectionFact(db: DbClient, input: EntityInput) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	return first(
 		db
 			.select()
@@ -135,7 +125,6 @@ export function getProjectionFact(db: DbClient, input: EntityInput) {
 	);
 }
 export function getProjectionDomain(db: DbClient, input: EntityInput) {
-	const memoryDomains = coreTable(db, d1MemoryDomains);
 	return first(
 		db
 			.select()
@@ -150,7 +139,6 @@ export function getProjectionDomain(db: DbClient, input: EntityInput) {
 	);
 }
 export function getProjectionTedi(db: DbClient, input: EntityInput) {
-	const tedis = coreTable(db, d1Tedis);
 	return first(
 		db
 			.select()
@@ -165,7 +153,6 @@ export function getProjectionTedi(db: DbClient, input: EntityInput) {
 	);
 }
 export function getProjectionDecision(db: DbClient, input: EntityInput) {
-	const tediRationaleRecords = coreTable(db, d1TediRationaleRecords);
 	return first(
 		db
 			.select()
@@ -180,7 +167,6 @@ export function getProjectionDecision(db: DbClient, input: EntityInput) {
 	);
 }
 export function getProjectionKnowledgeEntry(db: DbClient, input: EntityInput) {
-	const knowledgeEntries = coreTable(db, d1KnowledgeEntries);
 	return first(
 		db
 			.select()
@@ -195,12 +181,6 @@ export function getProjectionKnowledgeEntry(db: DbClient, input: EntityInput) {
 	);
 }
 export function getProjectionEdge(db: DbClient, input: EntityInput) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const memoryEdges = coreTable(db, d1MemoryEdges);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	const sourceFact = alias(memoryFacts, "projection_edge_source");
 	const targetFact = alias(memoryFacts, "projection_edge_target");
 	return first(

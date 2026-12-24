@@ -11,16 +11,15 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, likeText } from "../../core-store/dialect";
-import { apps as d1Apps } from "../../schema/apps";
 import {
-	skillEntries as d1SkillEntries,
-	skillRuns as d1SkillRuns,
-} from "../../schema/cognitive";
-import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/runtime-event-ledgers";
-import { tediRationaleRecords as d1TediRationaleRecords } from "../../schema/rationale-records";
-import { appTools as d1AppTools } from "../../schema/tools";
+	apps,
+	appTools,
+	skillEntries,
+	skillRuns,
+	tediRationaleRecords,
+	tediRuntimeEvents,
+} from "../../schema-pg/core";
+
 import {
 	type ExistingSkillForDedupe,
 	type ToolNameResolution,
@@ -54,9 +53,6 @@ export async function listLinkedSuccessfulEpisodes(
 	db: DbClient,
 	options: ListLinkedSuccessfulEpisodesOptions,
 ): Promise<LinkedEpisodeRecord[]> {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const tediRuntimeEvents = coreTable(db, d1TediRuntimeEvents);
-	const tediRationaleRecords = coreTable(db, d1TediRationaleRecords);
 	const conditions = [
 		eq(tediRationaleRecords.orgId, options.orgId),
 		eq(tediRationaleRecords.outcomeStatus, "success"),
@@ -122,7 +118,6 @@ export async function listSkillsForTrajectoryDedupe(
 	db: DbClient,
 	orgId: string,
 ): Promise<ExistingSkillForDedupe[]> {
-	const skillEntries = coreTable(db, d1SkillEntries);
 	return db
 		.select({
 			id: skillEntries.id,
@@ -137,13 +132,7 @@ export async function listSkillsForTrajectoryDedupe(
 				eq(skillEntries.organizationId, orgId),
 				or(
 					isNotNull(skillEntries.toolIds),
-					likeText(
-						db,
-						coreStore(db) === "postgres"
-							? sql`${skillEntries.tags}::text`
-							: skillEntries.tags,
-						`%${TRAJECTORY_MINED_TAG}%`,
-					),
+					sql`${skillEntries.tags}::text ILIKE ${`%${TRAJECTORY_MINED_TAG}%`}`,
 				),
 			),
 		);
@@ -158,8 +147,6 @@ export async function resolveToolNamesToAppToolIds(
 	db: DbClient,
 	toolNames: readonly string[],
 ): Promise<ToolNameResolution> {
-	const apps = coreTable(db, d1Apps);
-	const appTools = coreTable(db, d1AppTools);
 	const unique = [...new Set(toolNames)].filter(Boolean);
 	if (unique.length === 0) {
 		return { toolIdByName: new Map(), unresolved: [], ambiguous: [] };

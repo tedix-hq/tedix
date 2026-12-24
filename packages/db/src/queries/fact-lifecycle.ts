@@ -1,3 +1,4 @@
+import { memoryFacts } from "../schema-pg/core";
 /**
  * Fact admission gate + probation TTL (flywheel remodel WS4).
  *
@@ -20,15 +21,14 @@
  *    never retrieved (access_count = 0) within their TTL auto-archive.
  *    Default TTL is FACT_PROBATION_TTL_DAYS; unlinked facts carry a shorter
  *    per-fact TTL in `metadata.brainAdmission.ttlDays`. Runs fleet-wide from
- *    the daily 3am maintenance cron, batched per org to respect D1 limits.
- *    Archived, not deleted — D1 history is the archive; callers must remove
+ *    the daily 3am maintenance cron, batched per org.
+ *    Archived, not deleted — fact history is the archive; callers must remove
  *    archived ids from active semantic recall projections.
  */
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
-import { memoryFacts } from "../schema/memory-facts";
+
 import { freshReadMarkExists, unusedReportNote } from "./read-marks";
 
 /** Days an unretrieved probation fact survives before the TTL sweep archives it. */
@@ -141,7 +141,7 @@ export function contentTokenOverlapRatio(a: string, b: string): number {
 /**
  * Cheap write-time linkage lookup: count recent same-domain, non-archived
  * facts whose content token-overlap crosses FACT_LINKAGE_OVERLAP_THRESHOLD.
- * One bounded D1 read (id + content only), overlap computed in JS — no
+ * One bounded read (id + content only), overlap computed in JS — no
  * embedding calls on the synchronous write path.
  */
 export async function countLinkableSameDomainFacts(
@@ -190,7 +190,7 @@ export interface SweepExpiredProbationFactsOptions {
 	organizationId?: string;
 	/** Fallback TTL when a fact carries no `metadata.brainAdmission.ttlDays`. */
 	defaultTtlDays?: number;
-	/** Rows per BATCH per org (D1 batch safety); default FACT_TTL_SWEEP_PER_ORG_LIMIT. */
+	/** Rows per BATCH per org; default FACT_TTL_SWEEP_PER_ORG_LIMIT. */
 	perOrgLimit?: number;
 	/**
 	 * S5 homeostat protected budget: max bounded batches to drain per org this
@@ -240,12 +240,9 @@ export async function sweepExpiredProbationFacts(
 	const now = options.now ?? new Date();
 	const nowIso = now.toISOString();
 
-	// datetime() normalizes both D1 default "YYYY-MM-DD HH:MM:SS" and ISO
-	// timestamps; the per-fact TTL rides in as a '+N days' modifier.
-	const postgres = coreStore(db) === "postgres";
-	const expiredCondition = postgres
-		? sql`${memoryFacts.createdAt}::timestamptz + COALESCE(${jsonRead(db, memoryFacts.metadata, ["brainAdmission", "ttlDays"], "number")}, ${defaultTtlDays}::numeric) * interval '1 day' <= ${nowIso}::timestamptz`
-		: sql`datetime(${memoryFacts.createdAt}, '+' || CAST(COALESCE(json_extract(${memoryFacts.metadata}, '$.brainAdmission.ttlDays'), ${defaultTtlDays}) AS TEXT) || ' days') <= datetime(${nowIso})`;
+	// Normalize stored timestamps before applying the per-fact TTL.
+
+	const expiredCondition = sql`${memoryFacts.createdAt}::timestamptz + COALESCE(${sql`CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{brainAdmission,ttlDays}') = 'number' THEN (${memoryFacts.metadata} #>> '{brainAdmission,ttlDays}')::numeric END`.mapWith(Number)}, ${defaultTtlDays}::numeric) * interval '1 day' <= ${nowIso}::timestamptz`;
 	// A lesson read while the fact was alive counts as retrieval even when it
 	// never reached access_count: reads leave a daily date in read_marks
 	// (kind 'lesson'). The latest read on/after creation means it was read.
@@ -253,9 +250,7 @@ export async function sweepExpiredProbationFacts(
 		organizationId: memoryFacts.organizationId,
 		kind: "lesson",
 		rowId: memoryFacts.id,
-		sinceDate: postgres
-			? sql`left(${memoryFacts.createdAt}, 10)`
-			: sql`date(${memoryFacts.createdAt})`,
+		sinceDate: sql`left(${memoryFacts.createdAt}, 10)`,
 	});
 	const baseConditions = [
 		eq(memoryFacts.status, "probation"),
@@ -313,12 +308,7 @@ export async function sweepExpiredProbationFacts(
 					.set({
 						archivedAt: nowIso,
 						updatedAt: nowIso,
-						metadata: jsonWrite(
-							db,
-							memoryFacts.metadata,
-							["archiveReason"],
-							"probation-ttl-sweep",
-						),
+						metadata: sql`jsonb_set(coalesce(${memoryFacts.metadata}, '{}'::jsonb), '{archiveReason}', '"probation-ttl-sweep"')`,
 					})
 					.where(
 						sql`${memoryFacts.id} IN (${sql.join(

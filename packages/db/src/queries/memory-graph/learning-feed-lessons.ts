@@ -1,9 +1,9 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
+import { memoryFacts } from "../../schema-pg/core";
+
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { prefixedColumns } from "../../utils/select";
 import {
@@ -40,7 +40,6 @@ export async function listCurrentLearningFeedLessons(
 	limit = 500,
 	ownerUserId?: string,
 ): Promise<CurrentLearningFeedLessonRow[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select({
@@ -57,7 +56,7 @@ export async function listCurrentLearningFeedLessons(
 			and(
 				eq(memoryFacts.organizationId, orgId),
 				ownerUserId
-					? sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} = ${ownerUserId}`
+					? sql`${memoryFacts.metadata} #>> '{learningFeed,ownerUserId}' = ${ownerUserId}`
 					: undefined,
 				lessonTopicStartsWith(db, topicPrefix),
 				isNull(memoryFacts.archivedAt),
@@ -79,23 +78,20 @@ export interface LessonComparisonRow {
 	metadata: Record<string, JsonValue> | null;
 }
 
-function lessonComparisonColumns(db: DbQueryClient) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const json = (path: string[]) => {
-		const value = jsonRead(db, memoryFacts.metadata, path, "json");
-		return coreStore(db) === "postgres"
-			? sql<string | null>`(${value})::text`
-			: sql<string | null>`${value}`;
-	};
+function lessonComparisonColumns() {
 	return {
 		id: memoryFacts.id,
 		content: memoryFacts.content,
 		repo: sql<
 			string | null
-		>`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "scope", "repo"])}`.as(
+		>`${memoryFacts.metadata} #>> '{learningFeed,scope,repo}'`.as(
 			"comparison_repo",
 		),
-		evidence: json(["learningFeed", "evidence"]).as("comparison_evidence"),
+		evidence: sql<
+			string | null
+		>`(${memoryFacts.metadata} #> '{learningFeed,evidence}')::text`.as(
+			"comparison_evidence",
+		),
 	};
 }
 
@@ -133,15 +129,14 @@ export async function listCurrentLessonsForComparison(
 	ownerUserId: string,
 	limit = 500,
 ): Promise<LessonComparisonRow[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const rows = await db
-		.select(lessonComparisonColumns(db))
+		.select(lessonComparisonColumns())
 		.from(memoryFacts)
 		.where(
 			and(
 				eq(memoryFacts.organizationId, orgId),
-				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} = ${ownerUserId}`,
+				sql`${memoryFacts.metadata} #>> '{learningFeed,ownerUserId}' = ${ownerUserId}`,
 				lessonTopicStartsWith(db, topicPrefix),
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
@@ -165,10 +160,9 @@ export async function listApprovedLessonsForComparison(
 	topicPrefix: string,
 	options: Omit<ApprovedLessonOptions, "personalOnly"> = {},
 ): Promise<LessonComparisonRow[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const rows = await db
-		.select(lessonComparisonColumns(db))
+		.select(lessonComparisonColumns())
 		.from(memoryFacts)
 		.where(approvedLessonFilter(db, orgId, topicPrefix, options))
 		.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.updatedAt))
@@ -188,7 +182,6 @@ export async function listStaleLearningFeedLessons(
 	before: string,
 	limit = 200,
 ): Promise<StaleLearningFeedLessonRow[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select({
@@ -203,7 +196,7 @@ export async function listStaleLearningFeedLessons(
 				lessonTopicStartsWith(db, topicPrefix),
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
-				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "lastEventAt"])} < ${before}`,
+				sql`${memoryFacts.metadata} #>> '{learningFeed,lastEventAt}' < ${before}`,
 			),
 		)
 		.orderBy(desc(memoryFacts.updatedAt), desc(memoryFacts.id))
@@ -220,7 +213,6 @@ export async function listArchivedLearningFeedLessons(
 	topicKey: string,
 	limit = 50,
 ): Promise<StaleLearningFeedLessonRow[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select({
@@ -252,7 +244,6 @@ export async function listArchivedLearningFeedLessonsForOwner(
 	ownerUserId: string,
 	limit = 200,
 ): Promise<CurrentLearningFeedLessonRow[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select({
@@ -268,7 +259,7 @@ export async function listArchivedLearningFeedLessonsForOwner(
 				eq(memoryFacts.organizationId, orgId),
 				lessonTopicStartsWith(db, topicPrefix),
 				isNotNull(memoryFacts.archivedAt),
-				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} = ${ownerUserId}`,
+				sql`${memoryFacts.metadata} #>> '{learningFeed,ownerUserId}' = ${ownerUserId}`,
 			),
 		)
 		.orderBy(desc(memoryFacts.updatedAt))
@@ -282,22 +273,17 @@ export async function listCorrectedAgentLessons(
 	ownerUserId: string,
 	eventId: string,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select(prefixedColumns(memoryFacts, "fact"))
-		.from(
-			coreStore(db) === "postgres"
-				? memoryFacts
-				: sql`${memoryFacts} INDEXED BY idx_memory_facts_org_source_id`,
-		)
+		.from(memoryFacts)
 		.where(
 			and(
 				eq(memoryFacts.organizationId, orgId),
 				isNull(memoryFacts.archivedAt),
-				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} = ${ownerUserId}`,
-				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "autoConfirmed"], "boolean")} = ${booleanValue(db, true)}`,
-				sql`EXISTS (SELECT 1 FROM ${coreStore(db) === "postgres" ? sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${jsonRead(db, memoryFacts.metadata, ["learningFeed", "evidenceEventIds"], "json")}) = 'array' THEN ${jsonRead(db, memoryFacts.metadata, ["learningFeed", "evidenceEventIds"], "json")} ELSE '[]'::jsonb END)` : sql`json_each(${jsonRead(db, memoryFacts.metadata, ["learningFeed", "evidenceEventIds"])})`} AS evidence WHERE evidence.value = ${eventId})`,
+				sql`${memoryFacts.metadata} #>> '{learningFeed,ownerUserId}' = ${ownerUserId}`,
+				sql`CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{learningFeed,autoConfirmed}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{learningFeed,autoConfirmed}')::boolean END = true`,
+				sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{learningFeed,evidenceEventIds}') = 'array' THEN ${memoryFacts.metadata} #> '{learningFeed,evidenceEventIds}' ELSE '[]'::jsonb END) AS evidence WHERE evidence.value = ${eventId})`,
 			),
 		);
 }

@@ -1,3 +1,4 @@
+import { memoryEdges, memoryFacts } from "../../schema-pg/core";
 /**
  * Memory health findings: plain-English, bounded checks over one
  * organization's facts and edges. Every statement is org-scoped, ends in a
@@ -10,9 +11,7 @@
 
 import { aliasedTable, and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { freshReadMarkExists, unusedReportNote } from "../read-marks";
 import {
@@ -34,8 +33,6 @@ export async function getMemoryHealthFindings(
 	tenantScope: TenantScope,
 	options: MemoryHealthFindingsOptions = {},
 ): Promise<MemoryHealthFindingsResult> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const memoryEdges = coreTable(db, d1MemoryEdges);
 	const sampleColumns = {
 		factId: memoryFacts.id,
 		tediId: memoryFacts.tediId,

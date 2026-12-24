@@ -6,15 +6,16 @@ import {
 	onTestFinished,
 } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	skillEntries,
 	skillRuns,
 	skillSchedules,
 	skillUsageEvents,
 	skillWorkflowSources,
-} from "../../schema/cognitive";
+} from "../../schema-pg/core";
+
+import { createMigratedPostgres } from "../../test/test-postgres";
+
 import {
 	adoptSkillImprovementCopy,
 	removeSkillImprovementCopy,
@@ -43,7 +44,7 @@ describe("workflow improvement cleanup", () => {
 			INSERT INTO tedis (id, organization_id, name, slug)
 			VALUES ('tedi-1', 'org-1', 'Worker', 'worker');
 		`);
-		await db.insert(coreTable(db, skillEntries)).values({
+		await db.insert(skillEntries).values({
 			id: "main",
 			organizationId: "org-1",
 			title: "Main",
@@ -56,7 +57,7 @@ describe("workflow improvement cleanup", () => {
 		id = "copy",
 		overrides: Partial<typeof skillEntries.$inferInsert> = {},
 	) {
-		await db.insert(coreTable(db, skillEntries)).values({
+		await db.insert(skillEntries).values({
 			id,
 			organizationId: "org-1",
 			tediId: "tedi-1",
@@ -74,7 +75,7 @@ describe("workflow improvement cleanup", () => {
 		status: typeof skillRuns.$inferInsert.status,
 		skillId = "copy",
 	) {
-		await db.insert(coreTable(db, skillRuns)).values({
+		await db.insert(skillRuns).values({
 			id: `run-${skillId}`,
 			organizationId: "org-1",
 			skillId,
@@ -99,7 +100,7 @@ describe("workflow improvement cleanup", () => {
 	it("rejects once, cascades runs, usage, sources and timers, and retains history", async () => {
 		await copy();
 		await run("completed");
-		await db.insert(coreTable(db, skillUsageEvents)).values({
+		await db.insert(skillUsageEvents).values({
 			id: "usage",
 			organizationId: "org-1",
 			skillId: "copy",
@@ -108,9 +109,9 @@ describe("workflow improvement cleanup", () => {
 			outcome: "success",
 		});
 		await db
-			.insert(coreTable(db, skillWorkflowSources))
+			.insert(skillWorkflowSources)
 			.values({ skillId: "copy", sha256: "digest", workflowSource: "source" });
-		await db.insert(coreTable(db, skillSchedules)).values({
+		await db.insert(skillSchedules).values({
 			id: "timer",
 			organizationId: "org-1",
 			skillId: "copy",
@@ -204,7 +205,7 @@ describe("workflow improvement cleanup", () => {
 			await expect(reject()).rejects.toThrow();
 			expect(await history()).toEqual([originalHistory]);
 			expect(await entry("copy")).toBeDefined();
-			expect(await db.select().from(coreTable(db, skillRuns))).toHaveLength(1);
+			expect(await db.select().from(skillRuns)).toHaveLength(1);
 		},
 	);
 
@@ -232,7 +233,7 @@ describe("workflow improvement cleanup", () => {
 		expect(await adoptSkillImprovementCopy(db, params)).toBe(true);
 		expect(await reject()).toBe(false);
 		expect(await sweep()).toEqual([]);
-		expect(await db.select().from(coreTable(db, skillRuns))).toHaveLength(1);
+		expect(await db.select().from(skillRuns)).toHaveLength(1);
 		await copy("other");
 		const other = (await entry("other"))!;
 		expect(await reject("other")).toBe(true);

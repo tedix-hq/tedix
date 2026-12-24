@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
-import { skillEntries } from "../../schema/cognitive";
+import { skillEntries } from "../../schema-pg/core";
+
 import {
 	groupAppsBySlug,
 	listAppsByIds,
@@ -120,10 +120,7 @@ export async function recordMissingSkillMcpAppBindings(
 	await db
 		.update(skillEntries)
 		.set({
-			mcpAppBindings:
-				coreStore(db) === "postgres"
-					? sql`${jsonParameter(db, params.bindings)} || coalesce(${skillEntries.mcpAppBindings}, '{}'::jsonb)`
-					: sql`json_patch(${JSON.stringify(params.bindings)}, coalesce(${skillEntries.mcpAppBindings}, '{}'))`,
+			mcpAppBindings: sql`${JSON.stringify(params.bindings)}::text::jsonb || coalesce(${skillEntries.mcpAppBindings}, '{}'::jsonb)`,
 		})
 		.where(
 			and(
@@ -149,10 +146,7 @@ export async function repairSkillMcpAppBindings(
 	await db
 		.update(skillEntries)
 		.set({
-			mcpAppBindings:
-				coreStore(db) === "postgres"
-					? sql`coalesce(${skillEntries.mcpAppBindings}, '{}'::jsonb) || ${jsonParameter(db, params.bindings)}`
-					: sql`json_patch(coalesce(${skillEntries.mcpAppBindings}, '{}'), ${JSON.stringify(params.bindings)})`,
+			mcpAppBindings: sql`coalesce(${skillEntries.mcpAppBindings}, '{}'::jsonb) || ${JSON.stringify(params.bindings)}::text::jsonb`,
 		})
 		.where(
 			and(

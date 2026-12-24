@@ -1,18 +1,15 @@
+import { memoryFacts } from "../../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
-import { coreTable } from "../../core-store/client";
+
 import type { DbClient } from "../../client";
+import { type NewMemoryFact } from "../../schema/memory-facts";
 import { recordOwnerInstructionEdges } from "../decision-graph-writers/owner-instructions";
-import {
-	memoryFacts as d1MemoryFacts,
-	type NewMemoryFact,
-} from "../../schema/memory-facts";
 
 /** Stable fact ids make a replay safe even when two harness hooks race. */
 export async function insertSessionFeedbackLesson(
 	db: DbClient,
 	fact: NewMemoryFact & TenantScope,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	fact = { ...fact, ...normalizeTenantScope(fact) };
 	const [created] = await db
 		.insert(memoryFacts)

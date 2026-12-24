@@ -1,19 +1,18 @@
+import {
+	memoryDomains,
+	memoryEdges,
+	memoryFacts,
+	tediCuriosityQueue,
+} from "../../schema-pg/core";
 /**
  * Memory Graph Query Helpers
  * CRUD operations for the knowledge graph — facts, edges, and domains.
  */
 
-import { coreTable } from "../../core-store/client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import { and, eq, isNull, not, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	memoryDomains as d1MemoryDomains,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-facts";
-import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
-import { tediCuriosityQueue as d1TediCuriosityQueue } from "../../schema/tedi-curiosity-queue";
 
 export interface MemoryHealthExtended {
 	totalFacts: number;
@@ -38,16 +37,12 @@ export async function getMemoryHealthExtended(
 	db: DbClient,
 	tenantScope: TenantScope,
 ): Promise<MemoryHealthExtended> {
-	const memoryDomains = coreTable(db, d1MemoryDomains);
-	const memoryEdges = coreTable(db, d1MemoryEdges);
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const tediCuriosityQueue = coreTable(db, d1TediCuriosityQueue);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const sixtyDaysAgo = new Date(
 		Date.now() - 60 * 24 * 60 * 60 * 1000,
 	).toISOString();
 
-	// Batch all independent count/aggregate queries into a single D1 round-trip
+	// Batch all independent count/aggregate queries into a single batch
 	const [
 		activeFactsResult,
 		archivedFactsResult,

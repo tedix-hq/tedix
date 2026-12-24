@@ -1,9 +1,10 @@
-import { coreTable } from "./core-store/client";
+import { memoryFacts, organizations } from "./schema-pg/core";
+
 import { createMigratedPostgres } from "./test/test-postgres";
-import { organizations } from "./schema/organizations";
+
 import { describe, expect, it } from "vite-plus/test";
-import { memoryFacts } from "./schema/memory-facts";
-import { normalizeTenantScope, type TenantScope } from "./tenant-scope";
+
+import { recordRunArtifact } from "./queries/artifact-writes";
 import {
 	createFacts,
 	getFactById,
@@ -11,7 +12,7 @@ import {
 	recordFactAccess,
 	updateFact,
 } from "./queries/memory-graph/facts";
-import { recordRunArtifact } from "./queries/artifact-writes";
+import { normalizeTenantScope, type TenantScope } from "./tenant-scope";
 
 const scope: TenantScope = {
 	organizationId: "fictional-orchard",
@@ -58,11 +59,11 @@ describe("tenant query scope", () => {
 	it("fences fact IDs and bulk writes to the supplied organization", async () => {
 		const { db, engine, close } = await createMigratedPostgres();
 		try {
-			await db.insert(coreTable(db, organizations)).values([
+			await db.insert(organizations).values([
 				{ id: scope.organizationId, name: "Orchard", slug: "orchard" },
 				{ id: "fictional-other", name: "Other", slug: "other" },
 			]);
-			await db.insert(coreTable(db, memoryFacts)).values([
+			await db.insert(memoryFacts).values([
 				{
 					id: "own-fact",
 					organizationId: scope.organizationId,

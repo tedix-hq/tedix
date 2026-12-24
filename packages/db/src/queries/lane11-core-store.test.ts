@@ -68,10 +68,15 @@ import {
 } from "./cognitive-runtime";
 import { deleteAdapter, upsertAdapter } from "./adapters";
 import { createAppSecret, updateAppSecret } from "./app-secrets";
-import { memoryDomains, memoryFacts } from "../schema/memory-facts";
-import { tediExpertise } from "../schema/tedi-expertise";
-import { tediRationaleRecords } from "../schema/rationale-records";
-import { skillEntries, tediMuscleMemory } from "../schema/cognitive";
+import {
+	memoryDomains,
+	memoryFacts,
+	tediExpertise,
+	tediRationaleRecords,
+	skillEntries,
+	tediMuscleMemory,
+	tedis as pgTedis,
+} from "../schema-pg/core";
 import {
 	collectAllTediGrowthMetrics,
 	createGrowthSnapshot,
@@ -418,185 +423,189 @@ for (const store of stores) {
 			},
 		);
 
-		it("preserves orphan detection and immutable artifact ownership", async () => {
-			await db.insert(coreTable(db, tedis)).values(
-				["org", "other"].map((organizationId) => ({
-					id: `runtime-${organizationId}`,
-					organizationId,
-					name: "Runtime",
-					slug: `runtime-${organizationId}`,
-				})),
-			);
-			const scope = { organizationId: "org", tediId: "runtime-org" };
-			const orphanScope = {
-				organizationId: "org",
-				now: new Date("2026-11-25T01:00:00.000Z"),
-			};
-			const runtimeEvent = {
-				...scope,
-				runId: "orphan-run",
-				runtimeBackend: "cloudflare-agents" as const,
-				createdAt: "2026-11-25T00:00:00.000Z",
-			};
-			await insertTediRuntimeEvent(db, {
-				...runtimeEvent,
-				id: "runtime-start",
-				conversationId: "conversation",
-				kind: "run.started",
-			});
-			await insertTediRuntimeEvent(db, {
-				...runtimeEvent,
-				id: "runtime-success",
-				kind: "message.completed",
-			});
-			expect(await findOrphanRuns(db, orphanScope)).toMatchObject([
-				{ runId: "orphan-run", succeededLost: true },
-			]);
-			await insertTediRuntimeEvent(db, {
-				...runtimeEvent,
-				id: "runtime-terminal",
-				kind: "run.completed",
-			});
-			expect(await findOrphanRuns(db, orphanScope)).toEqual([]);
-			const artifact = {
-				...scope,
-				id: "runtime-artifact",
-				kind: "file" as const,
-				name: "result.txt",
-				uri: "r2://example/result",
-				contentDigest: "digest",
-				accessClassification: "runtime_private" as const,
-				publicationState: "pending" as const,
-				metadata: { longerKey: true, a: { z: 1, b: 2 } },
-			};
-			await claimTediArtifact(db, artifact);
-			expect(await claimTediArtifact(db, artifact)).toMatchObject({
-				created: false,
-			});
-			await expect(
-				claimTediArtifact(db, {
-					...artifact,
-					tediId: "runtime-other",
-					organizationId: "other",
-				}),
-			).rejects.toThrow("owned by another tedi");
-			expect(
-				await markTediArtifactPublished(db, {
+		if (store === "postgres")
+			it("preserves orphan detection and immutable artifact ownership", async () => {
+				await db.insert(pgTedis).values(
+					["org", "other"].map((organizationId) => ({
+						id: `runtime-${organizationId}`,
+						organizationId,
+						name: "Runtime",
+						slug: `runtime-${organizationId}`,
+					})),
+				);
+				const scope = { organizationId: "org", tediId: "runtime-org" };
+				const orphanScope = {
+					organizationId: "org",
+					now: new Date("2026-11-25T01:00:00.000Z"),
+				};
+				const runtimeEvent = {
 					...scope,
-					id: artifact.id,
-					contentDigest: "wrong",
-				}),
-			).toBeNull();
-			expect(
-				await markTediArtifactPublished(db, {
+					runId: "orphan-run",
+					runtimeBackend: "cloudflare-agents" as const,
+					createdAt: "2026-11-25T00:00:00.000Z",
+				};
+				await insertTediRuntimeEvent(db, {
+					...runtimeEvent,
+					id: "runtime-start",
+					conversationId: "conversation",
+					kind: "run.started",
+				});
+				await insertTediRuntimeEvent(db, {
+					...runtimeEvent,
+					id: "runtime-success",
+					kind: "message.completed",
+				});
+				expect(await findOrphanRuns(db, orphanScope)).toMatchObject([
+					{ runId: "orphan-run", succeededLost: true },
+				]);
+				await insertTediRuntimeEvent(db, {
+					...runtimeEvent,
+					id: "runtime-terminal",
+					kind: "run.completed",
+				});
+				expect(await findOrphanRuns(db, orphanScope)).toEqual([]);
+				const artifact = {
 					...scope,
-					id: artifact.id,
+					id: "runtime-artifact",
+					kind: "file" as const,
+					name: "result.txt",
+					uri: "r2://example/result",
 					contentDigest: "digest",
-				}),
-			).toMatchObject({ publicationState: "ready" });
-		});
+					accessClassification: "runtime_private" as const,
+					publicationState: "pending" as const,
+					metadata: { longerKey: true, a: { z: 1, b: 2 } },
+				};
+				await claimTediArtifact(db, artifact);
+				expect(await claimTediArtifact(db, artifact)).toMatchObject({
+					created: false,
+				});
+				await expect(
+					claimTediArtifact(db, {
+						...artifact,
+						tediId: "runtime-other",
+						organizationId: "other",
+					}),
+				).rejects.toThrow("owned by another tedi");
+				expect(
+					await markTediArtifactPublished(db, {
+						...scope,
+						id: artifact.id,
+						contentDigest: "wrong",
+					}),
+				).toBeNull();
+				expect(
+					await markTediArtifactPublished(db, {
+						...scope,
+						id: artifact.id,
+						contentDigest: "digest",
+					}),
+				).toMatchObject({ publicationState: "ready" });
+			});
 
-		it("collects numeric growth metrics for large sets and updates structured snapshots", async () => {
-			const tedi = coreTable(db, tedis);
-			const rows = Array.from({ length: 120 }, (_, i) => ({
-				id: `growth-tedi-${i}`,
-				organizationId: "org",
-				name: "Growth",
-				status: "active" as const,
-				slug: `growth-${i}`,
-			}));
-			await db.batch(
-				batchNonEmpty(rows.map((row) => db.insert(tedi).values(row))),
-			);
-			await db
-				.insert(coreTable(db, memoryDomains))
-				.values({ id: "growth-domain", organizationId: "org", name: "Growth" });
-			const owner = { organizationId: "org", tediId: "growth-tedi-0" };
-			const fact = {
-				...owner,
-				factType: "technical" as const,
-				content: "Example",
-			};
-			await db.insert(coreTable(db, memoryFacts)).values([
-				{ ...fact, id: "growth-fact", confidence: 0.8123 },
-				{
-					...fact,
-					id: "growth-archived",
-					confidence: 0.2,
-					archivedAt: "2026-11-25",
-				},
-			]);
-			await db.insert(coreTable(db, skillEntries)).values(
-				[2, 3].map((revision) => ({
+		if (store === "postgres")
+			it("collects numeric growth metrics for large sets and updates structured snapshots", async () => {
+				const tedi = pgTedis;
+				const rows = Array.from({ length: 120 }, (_, i) => ({
+					id: `growth-tedi-${i}`,
+					organizationId: "org",
+					name: "Growth",
+					status: "active" as const,
+					slug: `growth-${i}`,
+				}));
+				await db.batch(
+					batchNonEmpty(rows.map((row) => db.insert(tedi).values(row))),
+				);
+				await db.insert(memoryDomains).values({
+					id: "growth-domain",
+					organizationId: "org",
+					name: "Growth",
+				});
+				const owner = { organizationId: "org", tediId: "growth-tedi-0" };
+				const fact = {
 					...owner,
-					id: `growth-skill-${revision}`,
-					slug: `growth-skill-${revision}`,
-					title: "Skill",
-					description: "Example",
-					content: "Body",
-					revision,
-				})),
-			);
-			await db.insert(coreTable(db, tediMuscleMemory)).values(
-				[4, 6].map((usageCount) => ({
-					...owner,
-					id: `growth-muscle-${usageCount}`,
-					kind: "action_template" as const,
-					name: `Muscle ${usageCount}`,
-					description: "Example",
-					r2Path: `muscle-${usageCount}`,
-					origin: "crystallized" as const,
-					usageCount,
-				})),
-			);
-			await db.insert(coreTable(db, tediExpertise)).values({
-				id: "growth-expertise",
-				tediId: owner.tediId,
-				domainId: "growth-domain",
-				expertiseLevel: "expert",
+					factType: "technical" as const,
+					content: "Example",
+				};
+				await db.insert(memoryFacts).values([
+					{ ...fact, id: "growth-fact", confidence: 0.8123 },
+					{
+						...fact,
+						id: "growth-archived",
+						confidence: 0.2,
+						archivedAt: "2026-11-25",
+					},
+				]);
+				await db.insert(skillEntries).values(
+					[2, 3].map((revision) => ({
+						...owner,
+						id: `growth-skill-${revision}`,
+						slug: `growth-skill-${revision}`,
+						title: "Skill",
+						description: "Example",
+						content: "Body",
+						revision,
+					})),
+				);
+				await db.insert(tediMuscleMemory).values(
+					[4, 6].map((usageCount) => ({
+						...owner,
+						id: `growth-muscle-${usageCount}`,
+						kind: "action_template" as const,
+						name: `Muscle ${usageCount}`,
+						description: "Example",
+						r2Path: `muscle-${usageCount}`,
+						origin: "crystallized" as const,
+						usageCount,
+					})),
+				);
+				await db.insert(tediExpertise).values({
+					id: "growth-expertise",
+					tediId: owner.tediId,
+					domainId: "growth-domain",
+					expertiseLevel: "expert",
+				});
+				const rationale = {
+					tediId: owner.tediId,
+					orgId: owner.organizationId,
+					action: "read",
+					rationale: "Example",
+					createdAt: "2026-11-26T00:00:00Z",
+				};
+				await db.insert(tediRationaleRecords).values([
+					{ ...rationale, id: "growth-rationale", runId: "growth-run" },
+					{
+						...rationale,
+						id: "growth-rationale-approved",
+						runId: "growth-run-2",
+						approvalRequestId: "growth-approval-1",
+					},
+				]);
+				const collected = await collectAllTediGrowthMetrics(db, "2026-11-26");
+				const first = collected.find((row) => row.tediId === "growth-tedi-0")!;
+				expect(first.metrics).toEqual({
+					facts: 1,
+					avgConfidence: 0.812,
+					skills: 2,
+					avgRevision: 2.5,
+					muscles: 2,
+					avgUsage: 5,
+					domains: 1,
+					autonomyRate: 0.5,
+					expertiseLevels: { "growth-domain": "expert" },
+				});
+				expect(
+					collected.filter((row) => row.tediId.startsWith("growth-tedi-")),
+				).toHaveLength(120);
+				await createGrowthSnapshot(db, first);
+				await createGrowthSnapshot(db, {
+					...first,
+					metrics: { ...first.metrics, facts: 2 },
+				});
+				expect(await listGrowthSnapshots(db, first.tediId)).toMatchObject({
+					total: 1,
+					data: [{ metrics: { facts: 2 } }],
+				});
 			});
-			const rationale = {
-				tediId: owner.tediId,
-				orgId: owner.organizationId,
-				action: "read",
-				rationale: "Example",
-				createdAt: "2026-11-26T00:00:00Z",
-			};
-			await db.insert(coreTable(db, tediRationaleRecords)).values([
-				{ ...rationale, id: "growth-rationale", runId: "growth-run" },
-				{
-					...rationale,
-					id: "growth-rationale-approved",
-					runId: "growth-run-2",
-					approvalRequestId: "growth-approval-1",
-				},
-			]);
-			const collected = await collectAllTediGrowthMetrics(db, "2026-11-26");
-			const first = collected.find((row) => row.tediId === "growth-tedi-0")!;
-			expect(first.metrics).toEqual({
-				facts: 1,
-				avgConfidence: 0.812,
-				skills: 2,
-				avgRevision: 2.5,
-				muscles: 2,
-				avgUsage: 5,
-				domains: 1,
-				autonomyRate: 0.5,
-				expertiseLevels: { "growth-domain": "expert" },
-			});
-			expect(
-				collected.filter((row) => row.tediId.startsWith("growth-tedi-")),
-			).toHaveLength(120);
-			await createGrowthSnapshot(db, first);
-			await createGrowthSnapshot(db, {
-				...first,
-				metrics: { ...first.metrics, facts: 2 },
-			});
-			expect(await listGrowthSnapshots(db, first.tediId)).toMatchObject({
-				total: 1,
-				data: [{ metrics: { facts: 2 } }],
-			});
-		});
 
 		postgresIt("reconciles findings atomically", async () => {
 			const finding = {

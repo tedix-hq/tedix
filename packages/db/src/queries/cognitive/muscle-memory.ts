@@ -1,12 +1,12 @@
 import { and, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
+import { tediMuscleMemory } from "../../schema-pg/core";
+
 import {
 	type MuscleMemoryKind,
 	type MuscleMemoryOrigin,
 	type NewTediMuscleMemoryItem,
 	type TediMuscleMemoryItem,
-	tediMuscleMemory as d1MuscleMemory,
 } from "../../schema/cognitive";
 import { SKILL_PROVEN_MIN_SUCCESSES } from "../skill-lifecycle-types";
 
@@ -22,7 +22,6 @@ export async function listMuscleMemory(
 		limit?: number;
 	},
 ): Promise<TediMuscleMemoryItem[]> {
-	const tediMuscleMemory = coreTable(db, d1MuscleMemory);
 	const conditions = [
 		eq(tediMuscleMemory.organizationId, orgId),
 		eq(tediMuscleMemory.tediId, tediId),
@@ -58,7 +57,6 @@ export async function getMuscleMemoryById(
 	id: string,
 	orgId: string,
 ): Promise<TediMuscleMemoryItem | undefined> {
-	const tediMuscleMemory = coreTable(db, d1MuscleMemory);
 	const rows = await db
 		.select()
 		.from(tediMuscleMemory)
@@ -83,7 +81,6 @@ export async function recordMuscleUsage(
 	success: boolean,
 	organizationId: string,
 ): Promise<TediMuscleMemoryItem | undefined> {
-	const tediMuscleMemory = coreTable(db, d1MuscleMemory);
 	const now = new Date().toISOString();
 	const [updated] = await db
 		.update(tediMuscleMemory)
@@ -112,7 +109,6 @@ export async function upsertMuscleMemory(
 	db: DbClient,
 	item: NewTediMuscleMemoryItem,
 ): Promise<TediMuscleMemoryItem> {
-	const tediMuscleMemory = coreTable(db, d1MuscleMemory);
 	const { id = crypto.randomUUID(), organizationId, ...updates } = item;
 	const [entry] = await db
 		.insert(tediMuscleMemory)

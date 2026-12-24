@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
-import { createMigratedStore } from "../test/migrated-stores";
+import { organizations, tedis } from "../schema-pg/core";
+
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listMuscleMemory,
 	upsertMuscleMemory,
@@ -16,61 +15,58 @@ import { parseSkillFrontmatterCapabilities } from "./cognitive/skill-tool-metada
 import { validateSkillInput } from "./cognitive/skill-validation";
 import { validateWorkflowSource } from "./cognitive/workflow-source-validation";
 
-it.each(["d1", "postgres"] as const)(
-	"%s registers concurrent writes under one procedure and protects its organization",
-	async (store) => {
-		const { db, close } = await createMigratedStore(store);
-		try {
-			await db.insert(coreTable(db, organizations)).values([
-				{ id: "org-1", name: "One", slug: "one" },
-				{ id: "org-2", name: "Two", slug: "two" },
-			]);
-			await db.insert(coreTable(db, tedis)).values({
-				id: "tedi-1",
-				organizationId: "org-1",
-				name: "Review",
-				slug: "review",
-			});
-			const procedure = {
-				tediId: "tedi-1",
-				organizationId: "org-1",
-				kind: "action_template",
-				origin: "manual",
-				name: "Review",
-			} as const;
-			const entries = await Promise.all(
-				["one", "two"].map((id) =>
-					upsertMuscleMemory(db, {
-						...procedure,
-						id,
-						allowedNamespaces: ["review"],
-					}),
-				),
-			);
-			expect(entries[0]?.id).toEqual(entries[1]?.id);
-			await expect(
+it("Postgres registers concurrent writes under one procedure and protects its organization", async () => {
+	const { db, close } = await createMigratedPostgres();
+	try {
+		await db.insert(organizations).values([
+			{ id: "org-1", name: "One", slug: "one" },
+			{ id: "org-2", name: "Two", slug: "two" },
+		]);
+		await db.insert(tedis).values({
+			id: "tedi-1",
+			organizationId: "org-1",
+			name: "Review",
+			slug: "review",
+		});
+		const procedure = {
+			tediId: "tedi-1",
+			organizationId: "org-1",
+			kind: "action_template",
+			origin: "manual",
+			name: "Review",
+		} as const;
+		const entries = await Promise.all(
+			["one", "two"].map((id) =>
 				upsertMuscleMemory(db, {
 					...procedure,
-					id: "foreign",
-					organizationId: "org-2",
-				}),
-			).rejects.toThrow("belongs to another organization");
-			expect(
-				await listMuscleMemory(db, "org-1", "tedi-1", {
-					includeUnproven: true,
-				}),
-			).toEqual([
-				expect.objectContaining({
-					id: entries[0]?.id,
-					version: 2,
+					id,
 					allowedNamespaces: ["review"],
 				}),
-			]);
-		} finally {
-			await close();
-		}
-	},
-);
+			),
+		);
+		expect(entries[0]?.id).toEqual(entries[1]?.id);
+		await expect(
+			upsertMuscleMemory(db, {
+				...procedure,
+				id: "foreign",
+				organizationId: "org-2",
+			}),
+		).rejects.toThrow("belongs to another organization");
+		expect(
+			await listMuscleMemory(db, "org-1", "tedi-1", {
+				includeUnproven: true,
+			}),
+		).toEqual([
+			expect.objectContaining({
+				id: entries[0]?.id,
+				version: 2,
+				allowedNamespaces: ["review"],
+			}),
+		]);
+	} finally {
+		await close();
+	}
+});
 
 const makeEntry = (
 	overrides: Partial<SkillReadabilitySubject>,

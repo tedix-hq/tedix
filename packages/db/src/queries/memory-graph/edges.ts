@@ -1,16 +1,15 @@
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
-import { refreshConsolidatedForFact } from "./consolidation";
+import { memoryEdges } from "../../schema-pg/core";
+
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type MemoryEdge,
-	memoryEdges as d1MemoryEdges,
 	type NewMemoryEdge,
 	type RelationType,
 } from "../../schema/memory-edges";
 import { type MemoryFact } from "../../schema/memory-facts";
+import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { refreshConsolidatedForFact } from "./consolidation";
 import { getFactsByIds } from "./facts";
 
 export type { RelationType };
@@ -20,7 +19,6 @@ export async function createEdge(
 	tenantScope: TenantScope,
 	edge: NewMemoryEdge,
 ): Promise<MemoryEdge> {
-	const memoryEdges = coreTable(db, d1MemoryEdges);
 	tenantScope = normalizeTenantScope(tenantScope);
 	const [created] = await db.insert(memoryEdges).values(edge).returning();
 	if (!created) throw new Error(`Failed to create edge: ${edge.id}`);
@@ -49,7 +47,6 @@ export async function getEdgesForFacts(
 	tenantScope: TenantScope,
 	factIds: string[],
 ): Promise<MemoryEdge[]> {
-	const memoryEdges = coreTable(db, d1MemoryEdges);
 	tenantScope = normalizeTenantScope(tenantScope);
 	if (factIds.length === 0) return [];
 	return db
@@ -59,8 +56,8 @@ export async function getEdgesForFacts(
 			and(
 				sql`EXISTS (SELECT 1 FROM memory_facts owned WHERE owned.id = ${memoryEdges.sourceFactId} AND owned.organization_id = ${tenantScope.organizationId})`,
 				or(
-					anyIds(db, memoryEdges.sourceFactId, factIds),
-					anyIds(db, memoryEdges.targetFactId, factIds),
+					sql`${memoryEdges.sourceFactId} = ANY(${sql.param(factIds)}::text[])`,
+					sql`${memoryEdges.targetFactId} = ANY(${sql.param(factIds)}::text[])`,
 				),
 			),
 		);
@@ -90,7 +87,6 @@ export async function countEdgesForFact(
 	tenantScope: TenantScope,
 	factId: string,
 ): Promise<number> {
-	const memoryEdges = coreTable(db, d1MemoryEdges);
 	tenantScope = normalizeTenantScope(tenantScope);
 	const [row] = await db
 		.select({

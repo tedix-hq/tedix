@@ -1,19 +1,18 @@
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { jsonRead } from "../core-store/dialect";
+import { kernelRuntimeEvents, memoryFacts } from "../schema-pg/core";
+
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
-import { memoryFacts } from "../schema/memory-facts";
-import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
+
 import type { DbQueryClient } from "../query-client";
+import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 
 export async function hasActiveMemoryFactSource(
 	db: DbClient,
 	input: { organizationId: string; source: string },
 ): Promise<boolean> {
-	const table = coreTable(db, memoryFacts);
+	const table = memoryFacts;
 	const [row] = await db
 		.select({ id: table.id })
 		.from(table)
@@ -32,7 +31,7 @@ export async function listHomePlanDecisionEvents(
 	db: DbClient,
 	input: { organizationId: string; since: string; limit: number },
 ) {
-	const table = coreTable(db, kernelRuntimeEvents);
+	const table = kernelRuntimeEvents;
 	return db
 		.select()
 		.from(table)
@@ -41,7 +40,7 @@ export async function listHomePlanDecisionEvents(
 				eq(table.organizationId, input.organizationId),
 				eq(table.kind, "decision.recorded"),
 				gte(table.createdAt, input.since),
-				sql`${jsonRead(db, table.payload, ["action"])} IN ('home.plan.approved', 'home.plan.rejected')`,
+				sql`${table.payload} #>> '{action}' IN ('home.plan.approved', 'home.plan.rejected')`,
 			),
 		)
 		.orderBy(desc(table.createdAt))

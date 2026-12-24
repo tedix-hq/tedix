@@ -1,12 +1,12 @@
-import { coreTable } from "../../core-store/client";
-import { coreStore, anyIds, jsonWrite } from "../../core-store/dialect";
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
-import { refreshConsolidatedForFact } from "./consolidation";
+import { memoryFacts } from "../../schema-pg/core";
+
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
-import type { FactChangeRecorder } from "./fact-change-recorder";
+import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { refreshConsolidatedForFact } from "./consolidation";
+
 import { freshReadMarkExists } from "../read-marks";
+import type { FactChangeRecorder } from "./fact-change-recorder";
 import { cappedLifecycleFactIds } from "./fact-lifecycle-budget";
 import * as probation from "./fact-probation";
 
@@ -25,11 +25,10 @@ export async function decayConfidence(
 		budgetMs?: number;
 	},
 ): Promise<number> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	if (options?.factIds?.length === 0) return 0;
 	// Usage-reinforced decay: facts with high usage decay slower, unused facts decay faster.
-	// Linear approximation (D1/SQLite-compatible, no POWER() needed):
+	// Linear approximation:
 	//   effective_decay = 1 - (1 - decayFactor) / usageBoost
 	// where usageBoost = clamp(0.3, usageCount / max(1, accessCount), 2.0)
 	// - usageBoost ~2.0 (frequently used) → decay 0.9975 (slower)
@@ -68,15 +67,17 @@ export async function decayConfidence(
 	}
 
 	if (options?.factIds)
-		baseConditions.push(anyIds(db, memoryFacts.id, options.factIds));
+		baseConditions.push(
+			sql`${memoryFacts.id} = ANY(${sql.param(options.factIds)}::text[])`,
+		);
 
 	// Usage boost = clamp(0.3, usageCount/max(1,accessCount), 2.0)
-	const min = coreStore(db) === "postgres" ? sql`least` : sql`min`;
-	const max = coreStore(db) === "postgres" ? sql`greatest` : sql`max`;
+	const min = sql`least`;
+	const max = sql`greatest`;
 	const usageBoostSql = sql`${min}(2.0, ${max}(0.3, CAST(COALESCE(${memoryFacts.usageCount}, 0) AS REAL) / ${max}(1, COALESCE(${memoryFacts.accessCount}, 1))))`;
 
 	const loss = sql`CASE WHEN ${memoryFacts.priority} = 'core' THEN ${(1 - decayFactor) / 10} ELSE ${1 - decayFactor} END`;
-	const confidence = sql`${max}(${minConfidence}, ${memoryFacts.confidence} * (1.0 - ${coreStore(db) === "postgres" ? sql`(${loss})::double precision` : loss} / ${usageBoostSql}))`;
+	const confidence = sql`${max}(${minConfidence}, ${memoryFacts.confidence} * (1.0 - (${loss})::double precision / ${usageBoostSql}))`;
 
 	// One org-wide UPDATE rewrote every stale fact of the tenant (and all of
 	// memory_facts' indexes) in a single statement: ~55-60 s for the largest
@@ -118,11 +119,7 @@ export async function decayConfidence(
 			.where(
 				and(
 					...baseConditions,
-					anyIds(
-						db,
-						memoryFacts.id,
-						candidates.map((row) => row.id),
-					),
+					sql`${memoryFacts.id} = ANY(${sql.param(candidates.map((row) => row.id))}::text[])`,
 				),
 			)
 			.returning({ id: memoryFacts.id });
@@ -145,7 +142,6 @@ export async function archiveLowConfidence(
 	options?: { tediId?: string; domainId?: string; factIds?: string[] },
 	recordChange?: FactChangeRecorder,
 ): Promise<{ count: number; archivedIds: string[] }> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	if (options?.factIds?.length === 0) return { count: 0, archivedIds: [] };
 	const conditions = [
@@ -154,7 +150,9 @@ export async function archiveLowConfidence(
 		sql`${memoryFacts.confidence} < ${threshold}`,
 	];
 	if (options?.factIds)
-		conditions.push(anyIds(db, memoryFacts.id, options.factIds));
+		conditions.push(
+			sql`${memoryFacts.id} = ANY(${sql.param(options.factIds)}::text[])`,
+		);
 
 	if (options?.tediId) {
 		conditions.push(eq(memoryFacts.tediId, options.tediId));
@@ -182,7 +180,12 @@ export async function archiveLowConfidence(
 		const rows = await db
 			.update(memoryFacts)
 			.set({ archivedAt, updatedAt: archivedAt })
-			.where(and(...conditions, anyIds(db, memoryFacts.id, cappedIds)))
+			.where(
+				and(
+					...conditions,
+					sql`${memoryFacts.id} = ANY(${sql.param(cappedIds)}::text[])`,
+				),
+			)
 			.returning();
 		for (const fact of rows) await recordChange?.(fact);
 		return { count: rows.length, archivedIds: rows.map((row) => row.id) };
@@ -213,7 +216,6 @@ export async function invalidateFact(
 	reason?: string,
 	recordChange?: FactChangeRecorder,
 ): Promise<void> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const stillValid = and(
 		eq(memoryFacts.organizationId, organizationId),
@@ -235,7 +237,7 @@ export async function invalidateFact(
 			validTo: now,
 			updatedAt: now,
 			metadata: reason
-				? jsonWrite(db, memoryFacts.metadata, ["invalidationReason"], reason)
+				? sql`jsonb_set(coalesce(${memoryFacts.metadata}, '{}'::jsonb), '{invalidationReason}', to_jsonb(${reason}::text))`
 				: undefined,
 		})
 		.where(stillValid)

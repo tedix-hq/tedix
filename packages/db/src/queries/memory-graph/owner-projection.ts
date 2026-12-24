@@ -1,5 +1,14 @@
 import type { DbClient } from "../../client";
-import { readGraphEdgeBackfillPage } from "../graph-projection/hydration";
+import type { GraphProjectionOutboxEvent } from "../../schema/graph-projection";
+import {
+	getProjectionEdge,
+	getProjectionFact,
+} from "../tenant-memory/entities";
+import {
+	getMemoryEntityProjection,
+	getMemoryEntityResolutionProjection,
+} from "../tenant-memory/graph-projection-entities";
+import { readGraphEdgeBackfillPage } from "../tenant-memory/hydration";
 import {
 	acquireGraphProjectionLease,
 	advanceGraphProjectionCursor,
@@ -7,16 +16,7 @@ import {
 	readGraphProjectionBatch,
 	releaseGraphProjectionLease,
 	renewGraphProjectionLease,
-} from "../graph-projection/lease-cursor";
-import {
-	getMemoryEntityProjection,
-	getMemoryEntityResolutionProjection,
-} from "../graph-projection-entities";
-import {
-	getProjectionEdge,
-	getProjectionFact,
-} from "../graph-projection-read-model/entities";
-import type { GraphProjectionOutboxEvent } from "../../schema/graph-projection";
+} from "../tenant-memory/lease-cursor";
 
 type OwnerProjectionOperation =
 	| { kind: "acquire" | "release"; token: string }

@@ -1,11 +1,8 @@
 import { and, asc, count, eq, isNull, not, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { sqliteIndexHint } from "../../core-store/dialect";
-import {
-	type MemoryFact,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-facts";
+import { memoryFacts } from "../../schema-pg/core";
+
+import { type MemoryFact } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 /** Largest page any caller reads; keeps every search a bounded index walk. */
@@ -27,10 +24,7 @@ export interface CurrentFactFilters {
 	includeGraphAnchors?: boolean;
 }
 
-export function currentFactConditions(
-	memoryFacts: typeof d1MemoryFacts,
-	filters: CurrentFactFilters,
-) {
+export function currentFactConditions(filters: CurrentFactFilters) {
 	const conditions = [isNull(memoryFacts.validTo)];
 	if (filters.tediId) conditions.push(eq(memoryFacts.tediId, filters.tediId));
 	if (filters.domainId)
@@ -55,14 +49,12 @@ export async function countActiveFactsUpTo(
 	cap: number,
 	currentFacts?: CurrentFactFilters,
 ): Promise<BoundedFactCount> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const conditions = [
 		eq(memoryFacts.organizationId, orgId),
 		isNull(memoryFacts.archivedAt),
 	];
-	if (currentFacts)
-		conditions.push(...currentFactConditions(memoryFacts, currentFacts));
+	if (currentFacts) conditions.push(...currentFactConditions(currentFacts));
 	const live = db
 		.select({ one: sql<number>`1`.as("one") })
 		.from(memoryFacts)
@@ -86,7 +78,6 @@ export async function listCoreFactsByDomainOldestFirst(
 	domainId: string,
 	limit: number,
 ): Promise<MemoryFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select()
@@ -100,8 +91,8 @@ export async function listCoreFactsByDomainOldestFirst(
 				// which reads only the organization's core facts. The domain and
 				// live-fact indexes would read every live fact of a busy domain
 				// or organization and sort it.
-				sql`${sqliteIndexHint(db, memoryFacts.domainId)} = ${domainId}`,
-				sql`${sqliteIndexHint(db, memoryFacts.validTo)} IS NULL`,
+				sql`${memoryFacts.domainId} = ${domainId}`,
+				sql`${memoryFacts.validTo} IS NULL`,
 				not(eq(memoryFacts.memoryScope, "graph"))!,
 				not(eq(memoryFacts.usePolicy, "do_not_inject_automatically"))!,
 			),

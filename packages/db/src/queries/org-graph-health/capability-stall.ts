@@ -1,19 +1,16 @@
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import {
-	type CapabilityPaceLayer,
-	capabilityLinks as schemaCapabilityLinks,
-	orgCapabilities as schemaOrgCapabilities,
-} from "../../schema/capabilities";
-import { tediObjectives as schemaTediObjectives } from "../../schema/tedi-objectives";
-import {
-	workItemRelations as schemaWorkItemRelations,
-	workItems as schemaWorkItems,
-} from "../../schema/work-items";
+	capabilityLinks,
+	orgCapabilities,
+	tediObjectives,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
+
+import { type CapabilityPaceLayer } from "../../schema/capabilities";
+
 import { chunkForBoundParams } from "../../utils/batch";
 import { ORG_GRAPH_IN_LIST_CHUNK, TERMINAL_DISPOSITIONS } from "./shared";
 
@@ -37,15 +34,6 @@ export async function computeCapabilityStall(
 	available: boolean;
 	note?: string;
 }> {
-	const capabilityLinks = coreTable(db, schemaCapabilityLinks);
-	const orgCapabilities = coreTable(db, schemaOrgCapabilities);
-	const tediObjectives = coreTable(db, schemaTediObjectives);
-	const workItemRelations = coreTable(db, schemaWorkItemRelations);
-	const workItems = coreTable(db, schemaWorkItems);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	const linkRows = await db
 		.select({
 			capabilityId: capabilityLinks.capabilityId,

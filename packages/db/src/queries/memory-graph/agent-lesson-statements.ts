@@ -1,9 +1,9 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { byteOrderedText, jsonRead } from "../../core-store/dialect";
+import { memoryFacts } from "../../schema-pg/core";
+
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export interface ApprovedAgentLessonRow {
@@ -19,7 +19,7 @@ export interface ApprovedAgentLessonRow {
 }
 
 export function lessonTopicStartsWith(db: DbQueryClient, prefix: string) {
-	const topicKey = byteOrderedText(db, coreTable(db, d1MemoryFacts).topicKey);
+	const topicKey = sql`${memoryFacts.topicKey} COLLATE "C"`;
 	const last = prefix.charCodeAt(prefix.length - 1);
 	const end = prefix.slice(0, -1) + String.fromCharCode(last + 1);
 	return and(gte(topicKey, prefix), lt(topicKey, end));
@@ -44,8 +44,7 @@ export function approvedLessonFilter(
 	topicPrefix: string,
 	options: ApprovedLessonOptions,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const owner = sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])}`;
+	const owner = sql`${memoryFacts.metadata} #>> '{learningFeed,ownerUserId}'`;
 	const orgWide = and(
 		isNull(memoryFacts.tediId),
 		or(
@@ -66,9 +65,8 @@ export function approvedLessonFilter(
 			: options.viewerUserId
 				? or(orgWide, sql`${owner} = ${options.viewerUserId}`)
 				: orgWide,
-		// Literals, not bound values: SQLite may only plan the partial
-		// idx_memory_facts_org_confirmed_lessons when the query states
-		// its predicates itself.
+		// Literal predicates let Postgres use the partial index
+		// idx_memory_facts_org_confirmed_lessons.
 		sql`${memoryFacts.reviewStatus} = 'confirmed'`,
 		sql`${memoryFacts.status} = 'active'`,
 		// A confirmed lesson is delivered; one restricted to evidence or
@@ -106,7 +104,6 @@ export function buildApprovedAgentLessonsStatement(
 	topicPrefix: string,
 	options: ApprovedLessonOptions = {},
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select({

@@ -1,3 +1,12 @@
+import {
+	dispatcherHealthReports,
+	osWorkspaceResources,
+	osWorkspaces,
+	projects,
+	skillEntries,
+	skillSchedules,
+	tedis,
+} from "../../schema-pg/core";
 /**
  * Who depends on a skill, read from what the dependents themselves wrote:
  * a local runner names its rules skill in the health report it already sends,
@@ -6,13 +15,8 @@
  */
 
 import { and, eq, gte, sql, type SQL } from "drizzle-orm";
-import { jsonRead } from "../../core-store/dialect";
+
 import type { DbQueryClient } from "../../query-client";
-import { skillEntries, skillSchedules } from "../../schema/cognitive";
-import { dispatcherHealthReports } from "../../schema/dispatcher-health";
-import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
-import { projects } from "../../schema/projects";
-import { tedis } from "../../schema/tedis";
 
 /** A runner that has not reported for this long no longer counts as a user. */
 const RUNNER_LIVE_MS = 7 * 86_400_000;
@@ -40,7 +44,7 @@ function blockingUserConditions(
 		factories: and(
 			eq(projects.orgId, orgId),
 			eq(projects.status, "active"),
-			sql`${jsonRead(db, projects.metadata, ["factory", "skillId"])} = ${skillId}`,
+			sql`${projects.metadata} #>> '{factory,skillId}' = ${skillId}`,
 		),
 	};
 }
@@ -117,7 +121,7 @@ export async function listSkillUsers(
 				projectName: projects.name,
 				factorySlug: sql<
 					string | null
-				>`${jsonRead(db, projects.metadata, ["factory", "slug"])}`,
+				>`${projects.metadata} #>> '{factory,slug}'`,
 			})
 			.from(projects)
 			.where(conditions.factories),

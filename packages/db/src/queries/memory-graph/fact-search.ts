@@ -1,6 +1,6 @@
-import { coreTable } from "../../core-store/client";
-import { coreStore, anyIds } from "../../core-store/dialect";
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { memoryDomains, memoryFacts } from "../../schema-pg/core";
+
+import type { MemoryFactType } from "@tedix/api-contract/constants/enums";
 import {
 	and,
 	desc,
@@ -12,13 +12,9 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import type { MemoryFactType } from "@tedix/api-contract/constants/enums";
 import type { DbClient } from "../../client";
-import {
-	type MemoryFact,
-	memoryDomains as d1MemoryDomains,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-facts";
+import { type MemoryFact } from "../../schema/memory-facts";
+import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	type BoundedFactCount as ActiveFactCount,
 	type CurrentFactFilters,
@@ -77,7 +73,6 @@ export async function searchFacts(
 	params: FactSearchParams,
 	projection?: "ids",
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	params = { ...params, ...normalizeTenantScope(params) };
 	const conditions = [eq(memoryFacts.organizationId, params.organizationId)];
 
@@ -132,7 +127,7 @@ export async function searchFacts(
  * Returns the number of fact rows deleted.
  *
  * Note: external semantic projections for these facts become orphans (lookups
- * still join back to D1 and miss, so they don't surface). Vector cleanup
+ * still join back to the database and miss, so they don't surface). Vector cleanup
  * is best-effort and deferred to a periodic reindex.
  */
 export async function deleteFactsByRunId(
@@ -140,7 +135,6 @@ export async function deleteFactsByRunId(
 	tenantScope: TenantScope,
 	runId: string,
 ): Promise<number> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const source = `skill://runs/${runId}`;
 	const result = await db
@@ -168,14 +162,13 @@ export async function listPrivateFactsOfTedis(
 		limit: number;
 	},
 ): Promise<MemoryFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const position = coreStore(db) === "postgres" ? sql`strpos` : sql`instr`;
+	const position = sql`strpos`;
 	if (params.tediIds.length === 0) return [];
 	const { organizationId } = normalizeTenantScope(params);
 	const conditions = [
 		eq(memoryFacts.organizationId, organizationId),
 		// A person's selected tedis, capped at 20.
-		anyIds(db, memoryFacts.tediId, params.tediIds.slice(0, 20)),
+		sql`${memoryFacts.tediId} = ANY(${sql.param(params.tediIds.slice(0, 20))}::text[])`,
 		eq(memoryFacts.visibility, "private"),
 		isNull(memoryFacts.archivedAt),
 		isNull(memoryFacts.validTo),
@@ -213,7 +206,6 @@ export async function searchFactsWithVisibility(
 	db: DbClient,
 	params: VisibilityAwareSearchParams,
 ): Promise<MemoryFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	params = { ...params, ...normalizeTenantScope(params) };
 	const conditions = [eq(memoryFacts.organizationId, params.organizationId)];
 
@@ -290,7 +282,6 @@ export async function listConfirmedOrgFactContents(
 	tenantScope: TenantScope,
 	limit = 200,
 ): Promise<string[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const rows = await db
 		.select({ content: memoryFacts.content })
@@ -323,16 +314,13 @@ export async function getActiveFacts(
 	tenantScope: TenantScope,
 	options?: CurrentFactFilters & { limit?: number },
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const memoryDomains = coreTable(db, d1MemoryDomains);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const conditions = [
 		eq(memoryFacts.organizationId, orgId),
 		isNull(memoryFacts.archivedAt),
-		...currentFactConditions(memoryFacts, options ?? {}),
+		...currentFactConditions(options ?? {}),
 	];
 
-	// D1 collapses duplicate column names. Select only the two domain fields we need.
 	return db
 		.select({
 			...getColumns(memoryFacts),

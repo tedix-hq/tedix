@@ -1,19 +1,14 @@
+import { memoryDomains, memoryFacts } from "../../schema-pg/core";
 /**
  * Memory Graph Query Helpers
  * CRUD operations for the knowledge graph — facts, edges, and domains.
  */
 
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import { and, desc, eq, isNull, not, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type MemoryFact,
-	memoryDomains as d1MemoryDomains,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-facts";
+import { type MemoryFact } from "../../schema/memory-facts";
 
 export async function listGaps(
 	db: DbClient,
@@ -25,7 +20,6 @@ export async function listGaps(
 		limit?: number;
 	},
 ): Promise<MemoryFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const conditions = [
 		eq(memoryFacts.organizationId, orgId),
@@ -42,7 +36,7 @@ export async function listGaps(
 
 	if (options?.severity) {
 		conditions.push(
-			sql`${jsonRead(db, memoryFacts.metadata, ["severity"])} = ${options.severity}`,
+			sql`${memoryFacts.metadata} #>> '{severity}' = ${options.severity}`,
 		);
 	}
 
@@ -63,15 +57,13 @@ export async function getGapStats(
 	byDomain: Record<string, number>;
 	bySeverity: Record<string, number>;
 }> {
-	const memoryDomains = coreTable(db, d1MemoryDomains);
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const activeGaps = and(
 		eq(memoryFacts.organizationId, orgId),
 		eq(memoryFacts.factType, "gap"),
 		isNull(memoryFacts.archivedAt),
 	);
-	const severity = sql<string>`coalesce(cast(${jsonRead(db, memoryFacts.metadata, ["severity"])} as text), 'unknown')`;
+	const severity = sql<string>`coalesce(cast(${memoryFacts.metadata} #>> '{severity}' as text), 'unknown')`;
 
 	const [resolvedGaps, byDomainRows, bySeverityRows] = await Promise.all([
 		// Resolved gaps (archived gap facts)

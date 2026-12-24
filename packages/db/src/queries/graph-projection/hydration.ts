@@ -1,24 +1,25 @@
 import { and, asc, eq, getColumns, gt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { type GraphProjectionOutboxEvent } from "../../schema/graph-projection";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreStore, jsonRead } from "../../core-store/dialect";
 import {
-	memoryDomains as d1MemoryDomains,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-facts";
-import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
-import { tedis } from "../../schema/tedis";
-import { tediRationaleRecords } from "../../schema/rationale-records";
-import { knowledgeEntries, skillEntries } from "../../schema/cognitive";
-import { projects } from "../../schema/projects";
-import { workItems } from "../../schema/work-items";
-import { workItemSources } from "../../schema/work-item-sources";
-import { decisionEdges } from "../../schema/decision-graph";
-import { orgCapabilities, capabilityLinks } from "../../schema/capabilities";
-import { tediExpertise } from "../../schema/tedi-expertise";
+	capabilityLinks,
+	decisionEdges,
+	knowledgeEntries,
+	memoryDomains,
+	memoryEdges,
+	memoryFacts,
+	orgCapabilities,
+	projects,
+	skillEntries,
+	tediExpertise,
+	tediRationaleRecords,
+	tedis,
+	workItems,
+	workItemSources,
+} from "../../schema-pg/core";
+
+import { alias } from "drizzle-orm/pg-core";
+import { type GraphProjectionOutboxEvent } from "../../schema/graph-projection";
+
 import {
 	boundGraphProjectionBatchLimit,
 	GRAPH_PROJECTION_BATCH_SIZE,
@@ -31,9 +32,9 @@ export type GraphProjectionBackfillPage<T> = {
 };
 
 const projectionHydrationTables = {
-	fact: d1MemoryFacts,
-	edge: d1MemoryEdges,
-	domain: d1MemoryDomains,
+	fact: memoryFacts,
+	edge: memoryEdges,
+	domain: memoryDomains,
 	tedi: tedis,
 	decision: tediRationaleRecords,
 	knowledge_entry: knowledgeEntries,
@@ -72,35 +73,28 @@ export async function hydrateCanonicalGraphProjectionRows(
 	});
 	const result: Array<Record<string, unknown> | null> = events.map(() => null);
 	if (!input.length) return result;
-	const postgres = coreStore(db) === "postgres";
-	const alias = postgres
-		? (pgAlias as unknown as typeof sqliteAlias)
-		: sqliteAlias;
+
 	const document = JSON.stringify(input);
 	const inputs = db.$with("hydration_input").as(
 		db
 			.select({
-				position: jsonRead(db, sql`value`, ["position"], "number").as(
-					"position",
-				),
-				kind: jsonRead(db, sql`value`, ["kind"]).as("kind"),
-				id: jsonRead(db, sql`value`, ["id"]).as("id"),
-				org: jsonRead(db, sql`value`, ["org"]).as("org"),
+				position:
+					sql`CASE WHEN jsonb_typeof(value #> '{position}') = 'number' THEN (value #>> '{position}')::numeric END`
+						.mapWith(Number)
+						.as("position"),
+				kind: sql`value #>> '{kind}'`.as("kind"),
+				id: sql`value #>> '{id}'`.as("id"),
+				org: sql`value #>> '{org}'`.as("org"),
 			})
 			.from(
-				postgres
-					? sql`jsonb_array_elements(${document}::text::jsonb) AS events(value)`
-					: sql`json_each(${document})`,
+				sql`jsonb_array_elements(${document}::text::jsonb) AS events(value)`,
 			),
 	);
 	const branches = [...new Set(input.map((event) => event.kind))].map(
 		(kind) => {
-			const canonical = alias(
-				coreTable(db, projectionHydrationTables[kind]),
-				"canonical",
-			);
-			const ownerFact = alias(coreTable(db, d1MemoryFacts), "owner_fact");
-			const ownerTedi = alias(coreTable(db, tedis), "owner_tedi");
+			const canonical = alias(projectionHydrationTables[kind], "canonical");
+			const ownerFact = alias(memoryFacts, "owner_fact");
+			const ownerTedi = alias(tedis, "owner_tedi");
 			const through = kind === "edge" || kind === "tedi_expertise";
 			const organization =
 				kind === "edge"
@@ -113,9 +107,7 @@ export async function hydrateCanonicalGraphProjectionRows(
 				sql`canonical.${sql.identifier(column.name)}`,
 			]);
 			if (through) fields.push(sql`'organization_id'`, sql`${organization}`);
-			const row = postgres
-				? sql`to_jsonb(${canonical}) ${through ? sql`|| jsonb_build_object('organization_id', ${organization})` : sql``}`
-				: sql`json_object(${sql.join(fields, sql`, `)})`;
+			const row = sql`to_jsonb(${canonical}) ${through ? sql`|| jsonb_build_object('organization_id', ${organization})` : sql``}`;
 			let query = db
 				.select({
 					position: sql<number>`${inputs.position}`.as("position"),
@@ -164,8 +156,7 @@ export async function readGraphFactBackfillPage(
 	db: DbClient,
 	organizationId: string,
 	options?: { afterId?: string; limit?: number },
-): Promise<GraphProjectionBackfillPage<typeof d1MemoryFacts.$inferSelect>> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
+): Promise<GraphProjectionBackfillPage<typeof memoryFacts.$inferSelect>> {
 	const limit = boundGraphProjectionBatchLimit(
 		options?.limit ?? GRAPH_PROJECTION_BATCH_SIZE,
 	);
@@ -193,8 +184,7 @@ export async function readGraphDomainBackfillPage(
 	db: DbClient,
 	organizationId: string,
 	options?: { afterId?: string; limit?: number },
-): Promise<GraphProjectionBackfillPage<typeof d1MemoryDomains.$inferSelect>> {
-	const memoryDomains = coreTable(db, d1MemoryDomains);
+): Promise<GraphProjectionBackfillPage<typeof memoryDomains.$inferSelect>> {
 	const limit = boundGraphProjectionBatchLimit(
 		options?.limit ?? GRAPH_PROJECTION_BATCH_SIZE,
 	);
@@ -218,7 +208,7 @@ export async function readGraphDomainBackfillPage(
 	};
 }
 
-export type GraphEdgeBackfillRow = typeof d1MemoryEdges.$inferSelect & {
+export type GraphEdgeBackfillRow = typeof memoryEdges.$inferSelect & {
 	organizationId: string;
 };
 
@@ -227,15 +217,10 @@ export async function readGraphEdgeBackfillPage(
 	organizationId: string,
 	options?: { afterId?: string; limit?: number },
 ): Promise<GraphProjectionBackfillPage<GraphEdgeBackfillRow>> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const memoryEdges = coreTable(db, d1MemoryEdges);
 	const limit = boundGraphProjectionBatchLimit(
 		options?.limit ?? GRAPH_PROJECTION_BATCH_SIZE,
 	);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
+
 	const sourceFact = alias(memoryFacts, "graph_projection_source_fact");
 	const targetFact = alias(memoryFacts, "graph_projection_target_fact");
 	const rows = await db

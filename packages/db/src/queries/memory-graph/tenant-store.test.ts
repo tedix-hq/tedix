@@ -1,3 +1,4 @@
+import { eq, sql } from "drizzle-orm";
 import type { SQLInputValue } from "node:sqlite";
 import {
 	afterEach,
@@ -6,22 +7,29 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
-import { eq, sql } from "drizzle-orm";
 import { createDbClient } from "../../client";
+import { memoryFacts } from "../../schema/memory-facts";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { memoryFacts } from "../../schema/memory-facts";
 import { auditMemoryGraph } from "../memory-audit";
-import { findCitationDependents } from "./fact-citations";
+import { findCitationDependents } from "../tenant-memory/fact-citations";
 import {
 	createFact,
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
 	getFactById,
+} from "../tenant-memory/facts";
+import {
+	hydrateRecall,
+	recordRecallAccess,
+} from "../tenant-memory/hybrid-recall";
+import { lexicalRecall } from "../tenant-memory/lexical-recall";
+import {
+	findCurrentFactsByTopicKey as sharedTopicFacts,
+	findFactBySourceHash as sharedSourceFact,
+	createFact as createSharedFact,
 } from "./facts";
-import { hydrateRecall, recordRecallAccess } from "./hybrid-recall";
-import { lexicalRecall } from "./lexical-recall";
 import { selectMemoryStore, type TenantMemoryStorage } from "./tenant-store";
 
 const scope = {
@@ -97,7 +105,7 @@ function fixture(plane: "platform-d1" | "do-local-sqlite") {
 	return { ...selected, add };
 }
 
-describe.each(["platform-d1", "do-local-sqlite"] as const)(
+describe.each(["do-local-sqlite"] as const)(
 	"memory store parity: %s",
 	(plane) => {
 		it("fences recall, access counters and edges by tenant", async () => {
@@ -237,7 +245,7 @@ it("scopes Postgres memory audit prefixes and fact lookups to the tenant", async
 	const prefix = "skill://fictional-run";
 	const topicKey = "storage/cobalt";
 	const sourceHash = "hash-cobalt";
-	await createFact(db, {
+	await createSharedFact(db, {
 		...orgScope,
 		id: "match",
 		content: "Cobalt migration uses workspace stores",
@@ -248,7 +256,7 @@ it("scopes Postgres memory audit prefixes and fact lookups to the tenant", async
 		topicKey,
 		sourceHash,
 	});
-	await createFact(db, {
+	await createSharedFact(db, {
 		...orgScope,
 		id: "longer-topic",
 		content: "A different topic about storage",
@@ -258,7 +266,7 @@ it("scopes Postgres memory audit prefixes and fact lookups to the tenant", async
 		source: `other://${prefix}`,
 		topicKey: `${topicKey}-extra`,
 	});
-	await createFact(db, {
+	await createSharedFact(db, {
 		...otherOrg,
 		id: "foreign",
 		content: "Another tenant's result",
@@ -275,12 +283,8 @@ it("scopes Postgres memory audit prefixes and fact lookups to the tenant", async
 	);
 	expect(audit.facts.map((row) => row.id)).toEqual(["match"]);
 	expect(
-		(await findCurrentFactsByTopicKey(db, orgScope, topicKey)).map(
-			(row) => row.id,
-		),
+		(await sharedTopicFacts(db, orgScope, topicKey)).map((row) => row.id),
 	).toEqual(["match"]);
-	expect((await findFactBySourceHash(db, orgScope, sourceHash))?.id).toBe(
-		"match",
-	);
-	expect(await findFactBySourceHash(db, otherOrg, sourceHash)).toBeUndefined();
+	expect((await sharedSourceFact(db, orgScope, sourceHash))?.id).toBe("match");
+	expect(await sharedSourceFact(db, otherOrg, sourceHash)).toBeUndefined();
 });

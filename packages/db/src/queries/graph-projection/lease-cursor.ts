@@ -1,11 +1,13 @@
 import { and, asc, eq, gt, isNull, lte, max, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
+import {
+	graphProjectionConsumers,
+	graphProjectionOutbox,
+} from "../../schema-pg/core";
+
 import {
 	type GraphProjectionEntityKind,
 	type GraphProjectionOutboxEvent,
-	graphProjectionConsumers as d1GraphProjectionConsumers,
-	graphProjectionOutbox as d1GraphProjectionOutbox,
 } from "../../schema/graph-projection";
 
 export const GRAPH_PROJECTION_BATCH_SIZE = 100;
@@ -25,7 +27,6 @@ export async function getGraphProjectionCursor(
 	db: DbClient,
 	organizationId: string,
 ): Promise<number> {
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
 	const [row] = await db
 		.select({
 			lastProjectedSequence: graphProjectionConsumers.lastProjectedSequence,
@@ -40,7 +41,6 @@ export async function getGraphProjectionHighWater(
 	db: DbClient,
 	organizationId: string,
 ): Promise<number> {
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
 	const [row] = await db
 		.select({ sequence: max(graphProjectionOutbox.sequence) })
 		.from(graphProjectionOutbox)
@@ -58,7 +58,6 @@ export async function acquireGraphProjectionLease(
 	leaseToken: string,
 	leaseMs = GRAPH_PROJECTION_LEASE_MS,
 ): Promise<boolean> {
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
 	const now = new Date();
 	const nowIso = now.toISOString();
 	const leaseUntil = new Date(
@@ -96,7 +95,6 @@ export async function renewGraphProjectionLease(
 	leaseToken: string,
 	leaseMs = GRAPH_PROJECTION_LEASE_MS,
 ): Promise<boolean> {
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
 	const now = new Date();
 	const rows = await db
 		.update(graphProjectionConsumers)
@@ -121,7 +119,6 @@ export async function releaseGraphProjectionLease(
 	organizationId: string,
 	leaseToken: string,
 ): Promise<void> {
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
 	await db
 		.update(graphProjectionConsumers)
 		.set({
@@ -148,7 +145,6 @@ export async function readGraphProjectionBatch(
 	afterSequence: number,
 	limit = GRAPH_PROJECTION_BATCH_SIZE,
 ): Promise<GraphProjectionOutboxEvent[]> {
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
 	return db
 		.select()
 		.from(graphProjectionOutbox)
@@ -165,7 +161,7 @@ export async function readGraphProjectionBatch(
 /**
  * Advance monotonically only while the caller still owns an unexpired lease.
  *
- * The lease fence and optional expected cursor are evaluated in the same D1
+ * The lease fence and optional expected cursor are evaluated in the same
  * update that acknowledges the verified Neo4j batch. A stale Workflow can
  * therefore never advance after another worker has acquired the organization.
  *
@@ -183,7 +179,6 @@ export async function advanceGraphProjectionCursor(
 	sequence: number,
 	options?: { expectedCursor?: number },
 ): Promise<boolean> {
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
 	const now = new Date().toISOString();
 	const rows = await db
 		.update(graphProjectionConsumers)
@@ -221,8 +216,6 @@ export async function recordGraphProjectionFailure(
 	event: GraphProjectionOutboxEvent,
 	error: unknown,
 ): Promise<void> {
-	const graphProjectionOutbox = coreTable(db, d1GraphProjectionOutbox);
-	const graphProjectionConsumers = coreTable(db, d1GraphProjectionConsumers);
 	const attemptCount = event.attemptCount + 1;
 	const poisoned = attemptCount >= GRAPH_PROJECTION_MAX_ATTEMPTS;
 	const message = error instanceof Error ? error.message : String(error);

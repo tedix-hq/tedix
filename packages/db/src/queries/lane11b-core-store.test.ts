@@ -4,9 +4,8 @@ import { coreTable } from "../core-store/client";
 import { tediApprovalRequests } from "../schema/approvals";
 import { skillEntries } from "../schema/cognitive";
 import { policyPacks } from "../schema/control-plane";
-import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeEvents, memoryFacts } from "../schema-pg/core";
 import { tediCronExecutions } from "../schema/cron-executions";
-import { memoryFacts } from "../schema/memory-facts";
 import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
 import { createMigratedStore } from "../test/migrated-stores";
@@ -197,54 +196,54 @@ for (const store of stores) {
 			]);
 		});
 
-		it("reads home reflection memory facts and plan decisions", async () => {
-			const facts = coreTable(db, memoryFacts);
-			await db.insert(facts).values({
-				id: "fact-1",
-				organizationId: "org",
-				content: "deploys go through LEAD",
-				factType: "decision",
-				source: "conversation://s1",
-			});
-			expect(
-				await hasActiveMemoryFactSource(db, {
+		if (store === "postgres")
+			it("reads home reflection memory facts and plan decisions", async () => {
+				await db.insert(memoryFacts).values({
+					id: "fact-1",
 					organizationId: "org",
+					content: "deploys go through LEAD",
+					factType: "decision",
 					source: "conversation://s1",
-				}),
-			).toBe(true);
-			expect(
-				await hasActiveMemoryFactSource(db, {
-					organizationId: "org",
-					source: "conversation://missing",
-				}),
-			).toBe(false);
+				});
+				expect(
+					await hasActiveMemoryFactSource(db, {
+						organizationId: "org",
+						source: "conversation://s1",
+					}),
+				).toBe(true);
+				expect(
+					await hasActiveMemoryFactSource(db, {
+						organizationId: "org",
+						source: "conversation://missing",
+					}),
+				).toBe(false);
 
-			const events = coreTable(db, kernelRuntimeEvents);
-			await db.insert(events).values([
-				{
-					id: "ev-1",
+				const events = kernelRuntimeEvents;
+				await db.insert(events).values([
+					{
+						id: "ev-1",
+						organizationId: "org",
+						kind: "decision.recorded",
+						conversationId: "conv-1",
+						payload: { action: "home.plan.approved" },
+						createdAt: "2026-11-25T10:00:00.000Z",
+					},
+					{
+						id: "ev-2",
+						organizationId: "org",
+						kind: "decision.recorded",
+						conversationId: "conv-1",
+						payload: { action: "other.action" },
+						createdAt: "2026-11-25T11:00:00.000Z",
+					},
+				]);
+				const decisions = await listHomePlanDecisionEvents(db, {
 					organizationId: "org",
-					kind: "decision.recorded",
-					conversationId: "conv-1",
-					payload: { action: "home.plan.approved" },
-					createdAt: "2026-11-25T10:00:00.000Z",
-				},
-				{
-					id: "ev-2",
-					organizationId: "org",
-					kind: "decision.recorded",
-					conversationId: "conv-1",
-					payload: { action: "other.action" },
-					createdAt: "2026-11-25T11:00:00.000Z",
-				},
-			]);
-			const decisions = await listHomePlanDecisionEvents(db, {
-				organizationId: "org",
-				since: "2026-11-25T00:00:00.000Z",
-				limit: 10,
+					since: "2026-11-25T00:00:00.000Z",
+					limit: 10,
+				});
+				expect(decisions.map((row) => row.id)).toEqual(["ev-1"]);
 			});
-			expect(decisions.map((row) => row.id)).toEqual(["ev-1"]);
-		});
 
 		it("prefers the organization policy pack and falls back to the system default", async () => {
 			const packs = coreTable(db, policyPacks);

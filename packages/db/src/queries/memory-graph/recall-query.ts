@@ -1,15 +1,13 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import { memoryFacts } from "../../schema-pg/core";
+
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+
 import type { RecallScope } from "./recall-types";
 
 export function recallTime(db: object, value: SQL): SQL {
-	return coreStore(db) === "postgres"
-		? sql`CASE WHEN pg_input_is_valid((${value})::text, 'timestamp with time zone') THEN (${value})::timestamptz END`
-		: sql`datetime(${value})`;
+	return sql`CASE WHEN pg_input_is_valid((${value})::text, 'timestamp with time zone') THEN (${value})::timestamptz END`;
 }
 
 /**
@@ -19,7 +17,7 @@ export function recallTime(db: object, value: SQL): SQL {
  * value skips the guard; anything else keeps the NULL-on-invalid behavior.
  */
 export function recallInstant(db: object, value: string): SQL {
-	return coreStore(db) === "postgres" && isCanonicalInstant(value)
+	return isCanonicalInstant(value)
 		? sql`${value}::timestamptz`
 		: recallTime(db, sql`${value}`);
 }
@@ -33,11 +31,9 @@ function isCanonicalInstant(value: string): boolean {
 	);
 }
 
-export function factLookup(db: object): SQL {
-	const facts = coreTable(db, d1MemoryFacts);
-	return coreStore(db) === "postgres"
-		? sql`${facts}`
-		: sql`${facts} INDEXED BY sqlite_autoindex_memory_facts_1`;
+export function factLookup(): SQL {
+	const facts = memoryFacts;
+	return sql`${facts}`;
 }
 
 /**
@@ -47,7 +43,7 @@ export function factLookup(db: object): SQL {
  * the capped arms with facts the final filter then dropped.
  */
 export function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
-	const f = coreTable(db, d1MemoryFacts);
+	const f = memoryFacts;
 	return and(
 		eq(f.organizationId, scope.organizationId),
 		sql`${f.archivedAt} IS NULL`,
@@ -58,40 +54,30 @@ export function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
 			? undefined
 			: sql`coalesce(${f.memoryScope}, '') != 'graph' AND coalesce(${f.usePolicy}, '') != 'do_not_inject_automatically'`,
 		scope.domainIds?.length
-			? anyIds(db, f.domainId, scope.domainIds)
+			? sql`${f.domainId} = ANY(${sql.param(scope.domainIds)}::text[])`
 			: undefined,
 		scope.factTypes?.length
-			? anyIds(db, f.factType, scope.factTypes)
+			? sql`${f.factType} = ANY(${sql.param(scope.factTypes)}::text[])`
 			: undefined,
 	)!;
 }
 
 /** Applied before each arm's LIMIT, and again when hydrating external IDs. */
 export function eligible(db: DbQueryClient, scope: RecallScope): SQL {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const now = scope.now ?? new Date().toISOString();
 	const f = memoryFacts;
 	return and(
 		eligibleColumns(db, scope),
-		sql`coalesce(${jsonRead(db, f.metadata, ["learningFeed", "evidence", "state"])}, '') != 'held'`,
+		sql`coalesce(${f.metadata} #>> '{learningFeed,evidence,state}', '') != 'held'`,
 		sql`(${f.validTo} IS NULL OR ${recallTime(db, sql`${f.validTo}`)} > ${recallInstant(db, now)})`,
 		sql`(${f.validFrom} IS NULL OR ${recallTime(db, sql`${f.validFrom}`)} <= ${recallInstant(db, now)})`,
-		sql`(${jsonRead(db, f.metadata, ["expiresAt"])} IS NULL OR ${recallTime(db, jsonRead(db, f.metadata, ["expiresAt"]))} > ${recallInstant(db, now)})`,
+		sql`(${f.metadata} #>> '{expiresAt}' IS NULL OR ${recallTime(db, sql`${f.metadata} #>> '{expiresAt}'`)} > ${recallInstant(db, now)})`,
 		// Edge direction is newer/source -> older/target for supersedes. For a
 		// contradiction either direction is allowed; actual validity time wins.
-		// NOT INDEXED preserves rowid seeks from the incident-edge list; otherwise
-		// selective relation estimates can make SQLite walk the type index instead.
 		sql`NOT EXISTS (
-			SELECT 1 FROM ${coreStore(db) === "postgres" ? sql`memory_edges e CROSS JOIN memory_facts newer` : sql`memory_edges e NOT INDEXED CROSS JOIN memory_facts newer INDEXED BY sqlite_autoindex_memory_facts_1`}
-			WHERE ${
-				coreStore(db) === "postgres"
-					? sql`(e.source_fact_id = ${f.id} OR e.target_fact_id = ${f.id})
-						AND e.relation_type IN ('supersedes', 'contradicts')`
-					: sql`e.rowid IN (
-				SELECT rowid FROM memory_edges INDEXED BY sqlite_autoindex_memory_edges_2 WHERE source_fact_id = ${f.id}
-				UNION SELECT rowid FROM memory_edges INDEXED BY idx_memory_edges_target WHERE target_fact_id = ${f.id}
-			)`
-			}
+			SELECT 1 FROM memory_edges e CROSS JOIN memory_facts newer
+			WHERE (e.source_fact_id = ${f.id} OR e.target_fact_id = ${f.id})
+			AND e.relation_type IN ('supersedes', 'contradicts')
 			AND newer.organization_id = ${scope.organizationId}
 			AND newer.id = CASE WHEN e.target_fact_id = ${f.id} THEN e.source_fact_id ELSE e.target_fact_id END
 			AND ((e.relation_type = 'supersedes' AND e.target_fact_id = ${f.id})
@@ -129,8 +115,7 @@ export async function withinBudget<T>(
 	query: Parameters<DbQueryClient["batch"]>[0][number] & PromiseLike<T[]>,
 	budgetMs: number | undefined,
 ): Promise<T[]> {
-	if (budgetMs !== undefined && budgetMs <= 0 && coreStore(db) === "postgres")
-		return [];
+	if (budgetMs !== undefined && budgetMs <= 0) return [];
 	return withinStatementBudget(db, query, budgetMs, {
 		serial: true,
 		noJit: true,

@@ -1,15 +1,18 @@
 import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import {
+	memoryFacts,
+	organizations,
+	tediRationaleRecords,
+	tedis,
+} from "../schema-pg/core";
+
 import { createMigratedPostgres } from "../test/test-postgres";
-import { memoryFacts } from "../schema/memory-facts";
-import { organizations } from "../schema/organizations";
-import { tediRationaleRecords } from "../schema/rationale-records";
-import { tedis } from "../schema/tedis";
-import { deleteTedi, retireTedi } from "./tedis";
+
 import { getTediById } from "./tedi-reads";
-import { getTediByGlobalSlug } from "./tedi-slug-lookups";
 import { getTedisByOrganization } from "./tedi-roster";
+import { getTediByGlobalSlug } from "./tedi-slug-lookups";
+import { deleteTedi, retireTedi } from "./tedis";
 
 const RETIRED_AT = "2026-08-16T12:00:00.000Z";
 
@@ -23,12 +26,12 @@ async function seed(
 	db: DbClient,
 	options: { isolateAgentId?: string } = {},
 ): Promise<void> {
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: "org-1",
 		name: "Acme",
 		slug: "acme",
 	});
-	await db.insert(coreTable(db, tedis)).values({
+	await db.insert(tedis).values({
 		id: "tedi-1",
 		organizationId: "org-1",
 		name: "CTO",
@@ -39,7 +42,7 @@ async function seed(
 	});
 	// Two memory rows: one tedi-scoped, one org-wide (tediId null). Both must
 	// survive retirement; only the tedi-scoped one is at risk from the cascade.
-	await db.insert(coreTable(db, memoryFacts)).values([
+	await db.insert(memoryFacts).values([
 		{
 			id: "fact-tedi",
 			organizationId: "org-1",
@@ -55,7 +58,7 @@ async function seed(
 			factType: "strategic",
 		},
 	]);
-	await db.insert(coreTable(db, tediRationaleRecords)).values({
+	await db.insert(tediRationaleRecords).values({
 		id: "rationale-1",
 		tediId: "tedi-1",
 		orgId: "org-1",
@@ -75,16 +78,14 @@ describe("retireTedi — memory retention", () => {
 			status: "paused",
 			runtimeState: "archived",
 		});
-		const facts = await db.select().from(coreTable(db, memoryFacts));
+		const facts = await db.select().from(memoryFacts);
 		expect(facts).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({ id: "fact-tedi", tediId: "tedi-1" }),
 				expect.objectContaining({ id: "fact-org", tediId: null }),
 			]),
 		);
-		expect(
-			await db.select().from(coreTable(db, tediRationaleRecords)),
-		).toHaveLength(1);
+		expect(await db.select().from(tediRationaleRecords)).toHaveLength(1);
 	});
 
 	it("hard purge removes the tedi's records but leaves organization memory intact", async () => {
@@ -93,11 +94,9 @@ describe("retireTedi — memory retention", () => {
 
 		await deleteTedi(db, "tedi-1");
 
-		const facts = await db.select().from(coreTable(db, memoryFacts));
+		const facts = await db.select().from(memoryFacts);
 		expect(facts.map((fact) => fact.id)).toEqual(["fact-org"]);
-		expect(
-			await db.select().from(coreTable(db, tediRationaleRecords)),
-		).toHaveLength(0);
+		expect(await db.select().from(tediRationaleRecords)).toHaveLength(0);
 	});
 });
 
@@ -116,7 +115,7 @@ describe("retireTedi — identity handling", () => {
 		expect(await getTediByGlobalSlug(db, "cto")).toBeUndefined();
 		expect(await getTediByGlobalSlug(db, retired.slug)).toBeUndefined();
 
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: "tedi-2",
 			organizationId: "org-1",
 			name: "CTO",

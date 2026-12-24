@@ -1,7 +1,8 @@
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { memoryFacts } from "../../schema-pg/core";
+
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+
 import { eligibleColumns, withinBudget } from "./recall-query";
 import type { RecallScope } from "./recall-types";
 
@@ -17,7 +18,7 @@ export function postgresLexicalPool(
 	contentVector: SQL,
 	limit: number,
 ) {
-	const facts = coreTable(db, d1MemoryFacts);
+	const facts = memoryFacts;
 	return (
 		db
 			.select({

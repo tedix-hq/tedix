@@ -1,10 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import {
-	anyIds,
-	booleanValue,
-	coreStore,
-	jsonRead,
-} from "../../core-store/dialect";
+
 import type { DbQueryClient } from "../../query-client";
 import type { MemoryFact } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
@@ -27,7 +22,7 @@ export async function filterConsolidatedEvidence<
 	rows: T[],
 	prefer = true,
 ): Promise<T[]> {
-	const { memoryFacts, factsById } = observationSql(db);
+	const { memoryFacts, factsById } = observationSql();
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const derived = rows.filter(
 		(row) => row.metadata?.consolidation !== undefined,
@@ -44,7 +39,12 @@ export async function filterConsolidatedEvidence<
 	const sources = await db
 		.select(prefixedColumns(memoryFacts, "fact"))
 		.from(factsById)
-		.where(and(rawSources(db, orgId), anyIds(db, memoryFacts.id, sourceIds)));
+		.where(
+			and(
+				rawSources(db, orgId),
+				sql`${memoryFacts.id} = ANY(${sql.param(sourceIds)}::text[])`,
+			),
+		);
 	const live = new Map(sources.map((source) => [source.id, source]));
 	const hashes = new Map(
 		await Promise.all(
@@ -67,11 +67,11 @@ export async function filterConsolidatedEvidence<
 			.where(
 				and(
 					eq(memoryFacts.organizationId, orgId),
-					anyIds(db, memoryFacts.id, observationIds),
+					sql`${memoryFacts.id} = ANY(${sql.param(observationIds)}::text[])`,
 					isNull(memoryFacts.validTo),
 					isNull(memoryFacts.archivedAt),
-					sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "state"])} = 'live'`,
-					sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")} = ${booleanValue(db, false)}`,
+					sql`${memoryFacts.metadata} #>> '{consolidation,state}' = 'live'`,
+					sql`CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END = false`,
 				),
 			);
 		for (const head of heads) liveObservations.add(head.id);
@@ -82,12 +82,8 @@ export async function filterConsolidatedEvidence<
 		const ids = sourceIds;
 		const conflicts = await db
 			.select({ id: sql<string>`f.id` })
-			.from(
-				coreStore(db) === "postgres"
-					? sql`memory_facts f`
-					: sql`memory_facts f INDEXED BY sqlite_autoindex_memory_facts_1`,
-			)
-			.where(sql`f.organization_id = ${orgId} AND ${anyIds(db, sql`f.id`, ids)} AND EXISTS (
+			.from(sql`memory_facts f`)
+			.where(sql`f.organization_id = ${orgId} AND f.id = ANY(${sql.param(ids)}::text[]) AND EXISTS (
 			SELECT 1 FROM memory_edges edge JOIN memory_facts other ON other.id = CASE WHEN edge.source_fact_id = f.id THEN edge.target_fact_id ELSE edge.source_fact_id END
 			WHERE edge.relation_type = 'contradicts' AND (edge.source_fact_id = f.id OR edge.target_fact_id = f.id)
 			AND other.organization_id = ${orgId} AND other.valid_to IS NULL AND other.archived_at IS NULL)`);
@@ -152,7 +148,7 @@ export async function preferConsolidatedFacts(
 	facts: MemoryFact[],
 	tediId?: string,
 ) {
-	const { memoryFacts, factsById } = observationSql(db);
+	const { memoryFacts, factsById } = observationSql();
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	if (!facts.length) return facts;
 	const ids = await findCitationDependents(
@@ -166,7 +162,7 @@ export async function preferConsolidatedFacts(
 		.where(
 			and(
 				eq(memoryFacts.organizationId, orgId),
-				anyIds(db, memoryFacts.id, ids),
+				sql`${memoryFacts.id} = ANY(${sql.param(ids)}::text[])`,
 				inArray(memoryFacts.source, [
 					"consolidation://observation",
 					"consolidation://standing_summary",

@@ -1,27 +1,23 @@
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
-import { recordOwnerInstructionEdges } from "../decision-graph-writers/owner-instructions";
-import { refreshConsolidatedForFact } from "./consolidation";
+import { memoryFacts } from "../../schema-pg/core";
+
 import { hashValue } from "@tedix/agent-governance/hash";
 import type {
 	Actor,
 	MemoryAdapter,
 	MemoryEntry,
 	MemoryProvenance,
-	MemoryRevision,
 	MemoryReviewState,
+	MemoryRevision,
 	MemoryWriteInput,
 } from "@tedix/agent-governance/types";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { prefixedColumns } from "../../utils/select";
-import {
-	memoryFacts as d1MemoryFacts,
-	type MemoryFact,
-	type NewMemoryFact,
-} from "../../schema/memory-facts";
+import { type MemoryFact, type NewMemoryFact } from "../../schema/memory-facts";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
+import { prefixedColumns } from "../../utils/select";
+import { recordOwnerInstructionEdges } from "../decision-graph-writers/owner-instructions";
+import { refreshConsolidatedForFact } from "./consolidation";
 
 export class OrganizationMemoryRevisionError extends Error {
 	constructor(
@@ -96,14 +92,9 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 		this.organizationId = normalizeTenantScope(scope).organizationId;
 	}
 	private async fact(key: string): Promise<MemoryFact | undefined> {
-		const memoryFacts = coreTable(this.db, d1MemoryFacts);
 		const [fact] = await this.db
 			.select(prefixedColumns(memoryFacts, "fact"))
-			.from(
-				coreStore(this.db) === "postgres"
-					? sql`${memoryFacts}`
-					: sql`${memoryFacts} INDEXED BY sqlite_autoindex_memory_facts_1`,
-			)
+			.from(sql`${memoryFacts}`)
 			.where(
 				and(
 					eq(memoryFacts.id, key),
@@ -163,9 +154,7 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 		revisions: MemoryRevision[],
 		updates: Partial<MemoryFact> = {},
 	): Promise<void> {
-		const memoryFacts = coreTable(this.db, d1MemoryFacts);
-		const matches =
-			coreStore(this.db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`;
+		const matches = sql`IS NOT DISTINCT FROM`;
 		// Preserve competing content, metadata and review edits with a CAS.
 		// Conflicts are surfaced to the caller.
 		const [saved] = await this.db
@@ -185,7 +174,7 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 					eq(memoryFacts.organizationId, this.organizationId),
 					sql`${memoryFacts.content} ${matches} ${fact.content}`,
 					sql`${memoryFacts.reviewStatus} ${matches} ${fact.reviewStatus}`,
-					sql`${memoryFacts.metadata} ${matches} ${fact.metadata === null ? null : jsonParameter(this.db, fact.metadata)}`,
+					sql`${memoryFacts.metadata} ${matches} ${fact.metadata === null ? null : sql`${JSON.stringify(fact.metadata)}::text::jsonb`}`,
 					sql`${memoryFacts.memoryScope} ${matches} ${fact.memoryScope}`,
 					sql`${memoryFacts.visibility} ${matches} ${fact.visibility}`,
 					sql`${memoryFacts.tediId} ${matches} ${fact.tediId}`,
@@ -205,7 +194,6 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 		factReview?: { fact: MemoryFact; updates: FactMutationUpdates },
 		create?: NewMemoryFact,
 	): Promise<MemoryRevision> {
-		const memoryFacts = coreTable(this.db, d1MemoryFacts);
 		if (!input.key.trim()) throw new Error("Memory key must be nonempty");
 		const snapshot = JSON.parse(JSON.stringify(input)) as MemoryWriteInput;
 		if (!("value" in snapshot)) throw new Error("Memory value must be JSON");
@@ -340,7 +328,6 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 			: [];
 	}
 	async list(prefix = ""): Promise<MemoryEntry[]> {
-		const memoryFacts = coreTable(this.db, d1MemoryFacts);
 		const entries: MemoryEntry[] = [];
 		// The contract returns all matching keys. Enumerate with bounded index
 		// seeks, including NULL sources separately to retain tuple ordering.
@@ -349,11 +336,7 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 			while (true) {
 				const page: MemoryFact[] = await this.db
 					.select(prefixedColumns(memoryFacts, "fact"))
-					.from(
-						coreStore(this.db) === "postgres"
-							? sql`${memoryFacts}`
-							: sql`${memoryFacts} INDEXED BY idx_memory_facts_org_source_id`,
-					)
+					.from(sql`${memoryFacts}`)
 					.where(
 						and(
 							eq(memoryFacts.organizationId, this.organizationId),

@@ -1,9 +1,10 @@
+import { readMarks } from "../schema-pg/core";
 /**
  * Read marks — the write and read side of `read_marks` (see
  * `schema/read-marks.ts` for why the store exists).
  *
  * `markRowsRead` is the only writer. It is deliberately cheap: an
- * in-isolate cache answers repeat reads for free, and the D1 write is a
+ * in-isolate cache answers repeat reads for free, and the write is a
  * single guarded upsert per row per UTC day (`last_read_on` only moves
  * forward). A mark failure must never break the read it rode in on, so the
  * function logs and returns rather than throwing.
@@ -19,21 +20,18 @@ import {
 	eq,
 	inArray,
 	lt,
+	sql,
 	type SQL,
 	type SQLWrapper,
-	sql,
 } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
+
 import type { DbQueryClient } from "../query-client";
-import {
-	readMarks as d1ReadMarks,
-	type ReadMarkKind,
-} from "../schema/read-marks";
+import { type ReadMarkKind } from "../schema/read-marks";
 import { chunkForBoundParams } from "../utils/batch";
 
 /** Bound ids per markRowsRead call; callers pass listing-sized sets. */
 const MAX_MARK_IDS = 500;
-/** 5 bound columns per VALUES row; 15 rows stays well under D1's 100-param cap. */
+/** Keep write batches small so partial failures can be retried. */
 const UPSERT_CHUNK = 15;
 /** IN() lookups bind one param per id plus org/kind. */
 const LOOKUP_CHUNK = 50;
@@ -65,7 +63,7 @@ function utcDate(date: Date): string {
 
 /**
  * Record that `rowIds` of `kind` were read by `organizationId` today.
- * At most one write per row per UTC day reaches D1; reads inside the same
+ * At most one write per row per UTC day reaches the database; reads inside the same
  * day and isolate cost nothing. Never throws — a failed mark is telemetry,
  * not a reason to fail the read it rode in on.
  */
@@ -76,7 +74,6 @@ export async function markRowsRead(
 	rowIds: readonly string[],
 	options?: { now?: Date },
 ): Promise<void> {
-	const readMarks = coreTable(db, d1ReadMarks);
 	const now = options?.now ?? new Date();
 	const today = utcDate(now);
 	const pending = [
@@ -132,7 +129,6 @@ export async function getReadMarkDates(
 	kind: ReadMarkKind,
 	rowIds: readonly string[],
 ): Promise<Map<string, string>> {
-	const readMarks = coreTable(db, d1ReadMarks);
 	const marks = new Map<string, string>();
 	const ids = [...new Set(rowIds)];
 	for (const chunk of chunkForBoundParams(ids, LOOKUP_CHUNK)) {
@@ -165,7 +161,6 @@ export function freshReadMarkExists(args: {
 	rowId: SQLWrapper | string;
 	sinceDate: string | SQLWrapper;
 }): SQL {
-	const readMarks = d1ReadMarks;
 	return sql`EXISTS (
 		SELECT 1 FROM ${readMarks}
 		WHERE ${readMarks.organizationId} = ${args.organizationId}

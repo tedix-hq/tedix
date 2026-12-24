@@ -1,9 +1,8 @@
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { memoryFacts } from "../../schema-pg/core";
+
+import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 import { freshReadMarkExists } from "../read-marks";
 import type { FactChangeRecorder } from "./fact-change-recorder";
 import { cappedLifecycleFactIds } from "./fact-lifecycle-budget";
@@ -15,7 +14,6 @@ export async function promoteFromProbation(
 	minAccessCount: number = 1,
 	recordChange?: FactChangeRecorder,
 ): Promise<number> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const conditions: SQL<unknown>[] = [
 		eq(memoryFacts.organizationId, orgId),
@@ -27,14 +25,7 @@ export async function promoteFromProbation(
 		// promotion like any other fact; only an observation the evidence
 		// check found unsupported stays probationary. Malformed metadata
 		// cannot prove it passed, so it also stays.
-		coreStore(db) === "postgres"
-			? sql`(COALESCE(${memoryFacts.source}, '') NOT LIKE 'observation://%' OR coalesce(${jsonRead(db, memoryFacts.metadata, ["memoryQuality", "verdict"])}, '') NOT IN ('unsupported', 'transient_or_unsupported'))`
-			: sql`CASE WHEN COALESCE(${memoryFacts.source}, '') LIKE 'observation://%'
-			THEN CASE WHEN json_valid(COALESCE(${memoryFacts.metadata}, '{}'))
-				THEN COALESCE(json_extract(COALESCE(${memoryFacts.metadata}, '{}'), '$.memoryQuality.verdict'), '')
-					NOT IN ('unsupported', 'transient_or_unsupported')
-				ELSE 0 END
-		ELSE 1 END`,
+		sql`(COALESCE(${memoryFacts.source}, '') NOT LIKE 'observation://%' OR coalesce(${memoryFacts.metadata} #>> '{memoryQuality,verdict}', '') NOT IN ('unsupported', 'transient_or_unsupported'))`,
 	];
 	const updatedAt = new Date().toISOString();
 	const cappedIds = await cappedLifecycleFactIds(
@@ -48,7 +39,12 @@ export async function promoteFromProbation(
 		const rows = await db
 			.update(memoryFacts)
 			.set({ status: "active", updatedAt })
-			.where(and(...conditions, anyIds(db, memoryFacts.id, cappedIds)))
+			.where(
+				and(
+					...conditions,
+					sql`${memoryFacts.id} = ANY(${sql.param(cappedIds)}::text[])`,
+				),
+			)
 			.returning();
 		for (const fact of rows) await recordChange?.(fact);
 		return rows.length;
@@ -73,7 +69,6 @@ export async function expireProbation(
 	maxAgeDays: number = 7,
 	recordChange?: FactChangeRecorder,
 ): Promise<{ count: number; expiredIds: string[] }> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const cutoff = new Date(
 		Date.now() - maxAgeDays * 24 * 60 * 60 * 1000,
@@ -111,7 +106,12 @@ export async function expireProbation(
 		const rows = await db
 			.update(memoryFacts)
 			.set({ archivedAt: expiredAt, updatedAt: expiredAt })
-			.where(and(...conditions, anyIds(db, memoryFacts.id, cappedIds)))
+			.where(
+				and(
+					...conditions,
+					sql`${memoryFacts.id} = ANY(${sql.param(cappedIds)}::text[])`,
+				),
+			)
 			.returning();
 		for (const fact of rows) await recordChange?.(fact);
 		return { count: rows.length, expiredIds: rows.map((row) => row.id) };
@@ -135,11 +135,12 @@ export async function resetCollapsedConfidence(
 	resetTo: number = 0.8,
 	factIds?: string[],
 ): Promise<number> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	if (factIds?.length === 0) return 0;
 	const selection =
-		factIds === undefined ? undefined : anyIds(db, memoryFacts.id, factIds);
+		factIds === undefined
+			? undefined
+			: sql`${memoryFacts.id} = ANY(${sql.param(factIds)}::text[])`;
 	// Detect collapse: if average confidence of non-archived facts is < 0.1, reset all to resetTo
 	const avgResult = await db
 		.select({ avg: sql<number>`AVG(${memoryFacts.confidence})` })

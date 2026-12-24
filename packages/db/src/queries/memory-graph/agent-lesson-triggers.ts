@@ -1,9 +1,9 @@
 import type { LessonTriggers } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
+import { memoryFacts } from "../../schema-pg/core";
+
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import type { ApprovedAgentLessonRow } from "./agent-lesson-statements";
 
@@ -14,7 +14,6 @@ export async function setAgentLessonTriggers(
 	row: ApprovedAgentLessonRow,
 	triggers: LessonTriggers,
 ): Promise<boolean> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const feed = row.metadata?.learningFeed;
 	const learningFeed =
@@ -33,7 +32,7 @@ export async function setAgentLessonTriggers(
 				eq(memoryFacts.id, row.id),
 				eq(memoryFacts.organizationId, orgId),
 				eq(memoryFacts.content, row.content),
-				sql`coalesce(${memoryFacts.metadata}, 'null') = ${jsonParameter(db, row.metadata)}`,
+				sql`coalesce(${memoryFacts.metadata}, 'null') = ${JSON.stringify(row.metadata)}::text::jsonb`,
 				eq(memoryFacts.status, "active"),
 				eq(memoryFacts.reviewStatus, "confirmed"),
 				isNull(memoryFacts.archivedAt),

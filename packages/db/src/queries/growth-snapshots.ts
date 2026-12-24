@@ -1,3 +1,12 @@
+import {
+	memoryFacts,
+	skillEntries,
+	tediExpertise,
+	tediGrowthSnapshots,
+	tediMuscleMemory,
+	tediRationaleRecords,
+	tedis as tedisTable,
+} from "../schema-pg/core";
 /**
  * Tedi Growth Snapshot Query Helpers
  * CRUD operations for the tedi_growth_snapshots table
@@ -8,21 +17,12 @@
 
 import { count, countDistinct, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
-import {
-	skillEntries as schemaSkillEntries,
-	tediMuscleMemory as schemaTediMuscleMemory,
-} from "../schema/cognitive";
-import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
-import { tediExpertise as schemaTediExpertise } from "../schema/tedi-expertise";
-import { tediRationaleRecords as schemaTediRationaleRecords } from "../schema/rationale-records";
-import { tedis as schemaTedis } from "../schema/tedis";
+
+import { type DbQueryClient } from "../query-client";
+
 import {
 	type GrowthSnapshotMetrics,
 	type TediGrowthSnapshot,
-	tediGrowthSnapshots as schemaTediGrowthSnapshots,
 } from "../schema/tedi-growth-snapshots";
 
 // ============================================================================
@@ -38,7 +38,6 @@ export async function listGrowthSnapshots(
 	limit = 52,
 	offset = 0,
 ): Promise<{ data: TediGrowthSnapshot[]; total: number }> {
-	const tediGrowthSnapshots = coreTable(db, schemaTediGrowthSnapshots);
 	const [data, totals] = await db.batch([
 		db
 			.select()
@@ -63,7 +62,6 @@ export async function getLatestGrowthSnapshot(
 	db: DbClient,
 	tediId: string,
 ): Promise<TediGrowthSnapshot | null> {
-	const tediGrowthSnapshots = coreTable(db, schemaTediGrowthSnapshots);
 	const [row] = await db
 		.select()
 		.from(tediGrowthSnapshots)
@@ -89,7 +87,6 @@ export async function createGrowthSnapshot(
 		metrics: GrowthSnapshotMetrics;
 	},
 ): Promise<TediGrowthSnapshot> {
-	const tediGrowthSnapshots = coreTable(db, schemaTediGrowthSnapshots);
 	const [row] = await db
 		.insert(tediGrowthSnapshots)
 		.values({
@@ -132,7 +129,7 @@ type TediMetricsRow = {
  * Returns an array ready to be inserted via createGrowthSnapshot.
  */
 export async function collectAllTediGrowthMetrics(
-	source: D1Database | DbQueryClient,
+	db: DbQueryClient,
 	snapshotDate: string,
 ): Promise<
 	Array<{
@@ -142,14 +139,6 @@ export async function collectAllTediGrowthMetrics(
 		metrics: GrowthSnapshotMetrics;
 	}>
 > {
-	const db = "select" in source ? source : createDbQueryClient(source);
-	const skillEntries = coreTable(db, schemaSkillEntries);
-	const tediMuscleMemory = coreTable(db, schemaTediMuscleMemory);
-	const memoryFacts = coreTable(db, schemaMemoryFacts);
-	const tediExpertise = coreTable(db, schemaTediExpertise);
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
-	const tedisTable = coreTable(db, schemaTedis);
-
 	// 1. Get all active tedis with their core cognitive counts in one query
 	const f = db
 		.select({
@@ -241,7 +230,9 @@ export async function collectAllTediGrowthMetrics(
 						.as("auto_approved"),
 			})
 			.from(tediRationaleRecords)
-			.where(anyIds(db, tediRationaleRecords.tediId, tediIds))
+			.where(
+				sql`${tediRationaleRecords.tediId} = ANY(${sql.param(tediIds)}::text[])`,
+			)
 			.groupBy(tediRationaleRecords.tediId),
 		db
 			.select({
@@ -250,7 +241,7 @@ export async function collectAllTediGrowthMetrics(
 				expertise_level: tediExpertise.expertiseLevel,
 			})
 			.from(tediExpertise)
-			.where(anyIds(db, tediExpertise.tediId, tediIds)),
+			.where(sql`${tediExpertise.tediId} = ANY(${sql.param(tediIds)}::text[])`),
 	]);
 
 	const autonomyMap = new Map<string, number>();

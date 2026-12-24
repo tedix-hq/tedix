@@ -1,7 +1,7 @@
-import { createMigratedPostgres } from "../../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { memoryFacts } from "../../schema/memory-facts";
+import { memoryFacts } from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
+
 import { findCitationDependents } from "./fact-citations";
 
 const ORG = "fictional-grove";
@@ -42,7 +42,7 @@ describe("indexed memory fact citations", () => {
 		await add("head", [{ id: "a" }, { id: "a" }, { id: "b" }]);
 		expect(await links()).toHaveLength(2);
 		await db.batch([
-			db.update(coreTable(db, memoryFacts)).set({
+			db.update(memoryFacts).set({
 				metadata: { consolidation: { evidence: { sources: [{ id: "c" }] } } },
 			}),
 		]);

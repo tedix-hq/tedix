@@ -1,13 +1,8 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonType,
-} from "../../core-store/dialect";
+import { memoryFacts } from "../../schema-pg/core";
+
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 /** List recorded receipts without returning historical fact text. */
@@ -17,26 +12,19 @@ export function listRecentOrganizationMemoryRevisions(
 	limit: number,
 ) {
 	const { organizationId } = normalizeTenantScope(scope);
-	const facts = coreTable(db, d1MemoryFacts);
-	const historyPath = ["memoryAdapterRevisions"];
-	const history = sql`CASE WHEN ${jsonType(db, facts.metadata, historyPath)} = 'array'
-		THEN ${jsonRead(db, facts.metadata, historyPath, "json")} ELSE ${jsonParameter(db, [])} END`;
-	const revisions =
-		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements(${history}) AS receipt(value)`
-			: sql`json_each(${history}) AS receipt`;
+	const facts = memoryFacts;
+	const values = sql`${facts.metadata} -> 'memoryAdapterRevisions'`;
+	const history = sql`CASE WHEN jsonb_typeof(${values}) = 'array' THEN ${values} ELSE '[]'::jsonb END`;
+	const revisions = sql`jsonb_array_elements(${history}) AS receipt(value)`;
 	const receipt = sql`receipt.value`;
-	const writtenAt = sql<string>`${jsonRead(db, receipt, ["writtenAt"])}`;
+	const writtenAt = sql<string>`${receipt} #>> '{writtenAt}'`;
 	const revision =
-		sql<number>`${jsonRead(db, receipt, ["revision"], "number")}`.mapWith(
+		sql<number>`CASE WHEN jsonb_typeof(${receipt} -> 'revision') = 'number' THEN (${receipt} ->> 'revision')::numeric END`.mapWith(
 			Number,
 		);
 	// Captured revisions carry the fact's SQL CURRENT_TIMESTAMP form (a space,
 	// no milliseconds) beside adapter ISO times; compare them as instants.
-	const revisionTime =
-		coreStore(db) === "postgres"
-			? sql`nullif(${writtenAt}, '')::timestamp`
-			: sql`julianday(${writtenAt})`;
+	const revisionTime = sql`nullif(${writtenAt}, '')::timestamp`;
 	return db
 		.select({
 			factId: facts.id,
@@ -44,23 +32,18 @@ export function listRecentOrganizationMemoryRevisions(
 				sql<string>`substr(coalesce(nullif(${facts.summary}, ''), ${facts.content}), 1, 120)`.as(
 					"fact_preview",
 				),
-			revisionId: sql<string>`${jsonRead(db, receipt, ["revisionId"])}`.as(
-				"revision_id",
-			),
+			revisionId: sql<string>`${receipt} #>> '{revisionId}'`.as("revision_id"),
 			revision: revision.as("revision_number"),
 			writtenAt: writtenAt.as("revision_written_at"),
-			actorId:
-				sql<string>`${jsonRead(db, receipt, ["provenance", "actor", "id"])}`.as(
-					"revision_actor_id",
-				),
-			actorKind:
-				sql<string>`${jsonRead(db, receipt, ["provenance", "actor", "kind"])}`.as(
-					"revision_actor_kind",
-				),
-			source:
-				sql<string>`${jsonRead(db, receipt, ["provenance", "source", "surface"])}`.as(
-					"revision_source",
-				),
+			actorId: sql<string>`${receipt} #>> '{provenance,actor,id}'`.as(
+				"revision_actor_id",
+			),
+			actorKind: sql<string>`${receipt} #>> '{provenance,actor,kind}'`.as(
+				"revision_actor_kind",
+			),
+			source: sql<string>`${receipt} #>> '{provenance,source,surface}'`.as(
+				"revision_source",
+			),
 		})
 		.from(facts)
 		.crossJoin(revisions)

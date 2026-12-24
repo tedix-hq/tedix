@@ -1,7 +1,7 @@
 import { sql as statementSql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { coreStore } from "../core-store/dialect";
-import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+
+import { normalizeTenantScope, type TenantScope } from "../tenant-scope";
 import {
 	buildWhereClause,
 	normalizeInput,
@@ -109,7 +109,7 @@ const GROUP_COLUMNS = {
 	review_status: "review_status",
 	priority: "priority",
 	fact_type: "fact_type",
-	producer: "json_extract(metadata, '$.producer')",
+	producer: "(metadata ->> 'producer')",
 } as const;
 
 const ORDER_BY_SQL: Record<BrainAuditOrderBy, string> = {
@@ -131,28 +131,28 @@ export async function auditMemoryGraph(
 		`
 			SELECT
 				id,
-				tedi_id AS tediId,
-				substr(content, 1, 1200) AS contentPreview,
+				tedi_id AS "tediId",
+				substr(content, 1, 1200) AS "contentPreview",
 				summary,
-				fact_type AS factType,
+				fact_type AS "factType",
 				confidence,
 				status,
 				source,
-				source_session_id AS sourceSessionId,
-				topic_key AS topicKey,
-				memory_scope AS memoryScope,
-				use_policy AS usePolicy,
-				review_status AS reviewStatus,
+				source_session_id AS "sourceSessionId",
+				topic_key AS "topicKey",
+				memory_scope AS "memoryScope",
+				use_policy AS "usePolicy",
+				review_status AS "reviewStatus",
 				metadata,
-				json_extract(metadata, '$.producer') AS producer,
-				json_extract(metadata, '$.sourceKind') AS sourceKind,
+				(metadata ->> 'producer') AS "producer",
+				(metadata ->> 'sourceKind') AS "sourceKind",
 				priority,
 				visibility,
-				promoted_from AS promotedFrom,
-				promoted_at AS promotedAt,
-				archived_at AS archivedAt,
-				created_at AS createdAt,
-				updated_at AS updatedAt
+				promoted_from AS "promotedFrom",
+				promoted_at AS "promotedAt",
+				archived_at AS "archivedAt",
+				created_at AS "createdAt",
+				updated_at AS "updatedAt"
 			FROM memory_facts
 			${where.sql}
 			ORDER BY ${orderBy}
@@ -163,13 +163,13 @@ export async function auditMemoryGraph(
 
 	const totalRow = await runFirst<CountRow>(
 		deps.db,
-		`SELECT COUNT(*) AS count FROM memory_facts ${where.sql}`,
+		`SELECT COUNT(*) AS "count" FROM memory_facts ${where.sql}`,
 		where.params,
 	);
 	const activePendingMissingTopicKeyRow = await runFirst<CountRow>(
 		deps.db,
 		`
-			SELECT COUNT(*) AS count
+			SELECT COUNT(*) AS "count"
 			FROM memory_facts
 			${where.scopeOnlySql}
 			  AND archived_at IS NULL
@@ -214,7 +214,7 @@ async function groupCounts(
 	const rows = await runAll<GroupCountRow>(
 		db,
 		`
-			SELECT COALESCE(${columnSql}, '__null__') AS value, COUNT(*) AS count
+			SELECT COALESCE(${columnSql}, '__null__') AS "value", COUNT(*) AS "count"
 			FROM memory_facts
 			${where.sql}
 			GROUP BY ${columnSql}
@@ -229,20 +229,7 @@ async function groupCounts(
 }
 
 // Raw D1 executors remain supported for the tenant SQLite and runtime callers.
-function auditStatement(
-	db: DbQueryClient,
-	query: string,
-	params: QueryValue[],
-) {
-	if (coreStore(db) === "postgres") {
-		query = query
-			.replace(
-				/json_extract\(metadata, '\$\.([A-Za-z]+)'\)/g,
-				"(metadata ->> '$1')",
-			)
-			.replace(/\binstr\(/g, "strpos(")
-			.replace(/\bAS ([A-Za-z][A-Za-z0-9]*)/g, 'AS "$1"');
-	}
+function auditStatement(query: string, params: QueryValue[]) {
 	const parts = query.split("?");
 	return statementSql.join(
 		parts.flatMap((part, i) =>
@@ -259,7 +246,7 @@ async function runFirst<T extends object>(
 	params: QueryValue[],
 ): Promise<T | null> {
 	if (!("prepare" in db))
-		return (await db.all<T>(auditStatement(db, sql, params)))[0] ?? null;
+		return (await db.all<T>(auditStatement(sql, params)))[0] ?? null;
 	return db
 		.prepare(sql)
 		.bind(...params)
@@ -271,7 +258,7 @@ async function runAll<T extends object>(
 	sql: string,
 	params: QueryValue[],
 ): Promise<T[]> {
-	if (!("prepare" in db)) return db.all<T>(auditStatement(db, sql, params));
+	if (!("prepare" in db)) return db.all<T>(auditStatement(sql, params));
 	const result = await db
 		.prepare(sql)
 		.bind(...params)

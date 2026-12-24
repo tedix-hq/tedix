@@ -1,14 +1,15 @@
-import { recordMemoryEntityMention } from "./memory-entity-mentions";
-import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { memoryFacts as sharedMemoryFacts } from "../schema/memory-facts";
+import { memoryFacts } from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { recordMemoryEntityMention } from "./memory-entity-mentions";
+
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { memoryEntities } from "../schema-pg/core";
 import {
 	proposeMemoryEntityResolution,
 	reviewMemoryEntityResolutionProposal,
 } from "./memory-entity-resolution";
+import { filterEvidenceBackedLessons } from "./memory-graph/agent-lesson-evidence";
 import {
 	consolidateMemory,
 	refreshConsolidatedForFact,
@@ -18,11 +19,10 @@ import {
 	preferConsolidatedFacts,
 } from "./memory-graph/consolidation-evidence";
 import { readConsolidation } from "./memory-graph/consolidation-format";
-import { listMemoryObservations } from "./memory-graph/observations";
-import { invalidateFact } from "./memory-graph/fact-lifecycle";
 import { createEdge } from "./memory-graph/edges";
+import { invalidateFact } from "./memory-graph/fact-lifecycle";
 import { updateFact } from "./memory-graph/facts";
-import { filterEvidenceBackedLessons } from "./memory-graph/agent-lesson-evidence";
+import { listMemoryObservations } from "./memory-graph/observations";
 
 const ORG = "fictional-orchard";
 const TOPIC = "orchard:repository";
@@ -31,7 +31,7 @@ const scope = { organizationId: ORG };
 async function setup(observe?: (query: string, params: unknown[]) => void) {
 	const { db, pg, engine, close } = await createMigratedPostgres(observe);
 	onTestFinished(close);
-	const memoryFacts = coreTable(db, sharedMemoryFacts);
+
 	await engine.exec(`
 		INSERT INTO organizations (id, name, slug)
 			VALUES ('fictional-orchard', 'Orchard', 'orchard'), ('fictional-pine', 'Pine', 'pine');

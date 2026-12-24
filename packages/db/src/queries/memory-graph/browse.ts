@@ -1,9 +1,8 @@
-import { jsonRead, booleanValue, coreStore } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { memoryFacts } from "../../schema-pg/core";
+
 import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 interface BrowseMemoryParams extends TenantScope {
 	tediId?: string;
@@ -21,8 +20,7 @@ export async function browseMemory(
 	db: DbQueryClient,
 	input: BrowseMemoryParams,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const position = coreStore(db) === "postgres" ? sql`strpos` : sql`instr`;
+	const position = sql`strpos`;
 	input = { ...input, ...normalizeTenantScope(input) };
 	const visible = input.tediId
 		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${memoryFacts.tediId} = ${input.tediId})`
@@ -60,7 +58,7 @@ export async function browseMemory(
 		else
 			filters.push(
 				sql`${memoryFacts.factType} <> 'gap'`,
-				sql`coalesce(${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")}, ${booleanValue(db, false)}) = ${booleanValue(db, false)}`,
+				sql`coalesce(CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END, false) = false`,
 			);
 	}
 	if (input.search?.trim())

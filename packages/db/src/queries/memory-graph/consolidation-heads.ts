@@ -1,13 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
 import type { MemoryConsolidation } from "@tedix/api-contract/schemas/memory-observations";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
+import { and, eq, sql } from "drizzle-orm";
+import { memoryFacts } from "../../schema-pg/core";
+
 import type { DbQueryClient } from "../../query-client";
-import {
-	memoryFacts as d1MemoryFacts,
-	type MemoryFact,
-	type NewMemoryFact,
-} from "../../schema/memory-facts";
+import { type MemoryFact, type NewMemoryFact } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	consolidationDigest,
@@ -29,7 +25,6 @@ export async function readConsolidationHead(
 	tenantScope: TenantScope,
 	id: string,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const [row] = await db
 		.select()
@@ -50,7 +45,6 @@ export async function persistConsolidationHead(
 		changedSourceIds?: string[];
 	} = {},
 ): Promise<MemoryFact | undefined> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const id = await consolidationHeadId(orgId, target, kind);
 	const old = await readConsolidationHead(db, tenantScope, id);
@@ -170,7 +164,7 @@ export async function persistConsolidationHead(
 		updatedAt: now,
 	};
 	if (old) {
-		// The immutable previous version and CAS head update share one D1 batch.
+		// The immutable previous version and CAS head update share one batch.
 		// A concurrent refresh may add the same snapshot, but cannot overwrite a newer head.
 		await db.batch([
 			db
@@ -194,7 +188,7 @@ export async function persistConsolidationHead(
 					and(
 						eq(memoryFacts.organizationId, orgId),
 						eq(memoryFacts.id, id),
-						sql`${memoryFacts.metadata} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${jsonParameter(db, old.metadata)}`,
+						sql`${memoryFacts.metadata} IS NOT DISTINCT FROM ${JSON.stringify(old.metadata)}::text::jsonb`,
 					),
 				),
 		]);

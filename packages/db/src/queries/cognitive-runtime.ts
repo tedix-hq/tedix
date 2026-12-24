@@ -1,19 +1,18 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { unixTime } from "../core-store/dialect";
 import {
-	tediApprovalRequests as schemaTediApprovalRequests,
-	type TediApprovalRequest,
-} from "../schema/approvals";
-import { chatDispatchIdempotency as schemaChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
-import {
-	kernelRuntimeRuns as schemaKernelRuntimeRuns,
-	type KernelRuntimeRun,
-} from "../schema/kernel-runtime-runs";
-import { kernelWakeQueue as schemaKernelWakeQueue } from "../schema/kernel-child-run-coordination";
-import { tediArtifacts as schemaTediArtifacts } from "../schema/tedi-artifacts";
-import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+	chatDispatchIdempotency,
+	kernelRuntimeRuns,
+	kernelWakeQueue,
+	tediApprovalRequests,
+	tediArtifacts,
+} from "../schema-pg/core";
+
+import { type TediApprovalRequest } from "../schema/approvals";
+
+import { type KernelRuntimeRun } from "../schema/kernel-runtime-runs";
+
+import { normalizeTenantScope, type TenantScope } from "../tenant-scope";
 import { normalizeStoredJsonText } from "../utils/json";
 import { prefixedColumns } from "../utils/select";
 import {
@@ -21,8 +20,8 @@ import {
 	type TediRuntimeEventCursor,
 } from "./tedi-runtime-event-writes";
 
-export type TediArtifactRow = typeof schemaTediArtifacts.$inferSelect;
-export type TediArtifactInsert = typeof schemaTediArtifacts.$inferInsert;
+export type TediArtifactRow = typeof tediArtifacts.$inferSelect;
+export type TediArtifactInsert = typeof tediArtifacts.$inferInsert;
 export class TediArtifactOwnershipConflictError extends Error {
 	constructor(readonly artifactId: string) {
 		super(`Artifact ${artifactId} is owned by another tedi`);
@@ -34,9 +33,8 @@ export type KernelRuntimeRunRow = KernelRuntimeRun;
 
 export async function enqueueKernelChildWake(
 	db: DbClient,
-	input: typeof schemaKernelWakeQueue.$inferInsert,
+	input: typeof kernelWakeQueue.$inferInsert,
 ): Promise<void> {
-	const kernelWakeQueue = coreTable(db, schemaKernelWakeQueue);
 	await db
 		.insert(kernelWakeQueue)
 		.values(input)
@@ -47,7 +45,6 @@ export async function getMappedDispatchRunId(
 	db: DbClient,
 	input: { tediId: string; idempotencyKey: string },
 ): Promise<string | null> {
-	const chatDispatchIdempotency = coreTable(db, schemaChatDispatchIdempotency);
 	const [mapping] = await db
 		.select({ runId: chatDispatchIdempotency.runId })
 		.from(chatDispatchIdempotency)
@@ -71,7 +68,6 @@ export async function listTediApprovalRequests(
 		limit: number;
 	},
 ): Promise<TediApprovalRequestRow[]> {
-	const tediApprovalRequests = coreTable(db, schemaTediApprovalRequests);
 	return db
 		.select(prefixedColumns(tediApprovalRequests, "approval"))
 		.from(tediApprovalRequests)
@@ -94,7 +90,6 @@ export async function listRecentKernelRunsForOrganization(
 	db: DbClient,
 	input: { organizationId: string; limit: number },
 ): Promise<KernelRuntimeRunRow[]> {
-	const kernelRuntimeRuns = coreTable(db, schemaKernelRuntimeRuns);
 	return db
 		.select(prefixedColumns(kernelRuntimeRuns, "run"))
 		.from(kernelRuntimeRuns)
@@ -116,7 +111,6 @@ export async function listTediArtifacts(
 		limit: number;
 	} & TenantScope,
 ): Promise<TediArtifactRow[]> {
-	const tediArtifacts = coreTable(db, schemaTediArtifacts);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const conditions = [
 		eq(tediArtifacts.organizationId, input.organizationId),
@@ -147,7 +141,6 @@ export async function claimTediArtifact(
 	db: DbClient,
 	input: TediArtifactInsert & TenantScope,
 ): Promise<{ artifact: TediArtifactRow; created: boolean }> {
-	const tediArtifacts = coreTable(db, schemaTediArtifacts);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [created] = await db
 		.insert(tediArtifacts)
@@ -196,7 +189,6 @@ export async function markTediArtifactPublished(
 		contentDigest: string | null;
 	} & TenantScope,
 ): Promise<TediArtifactRow | null> {
-	const tediArtifacts = coreTable(db, schemaTediArtifacts);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [published] = await db
 		.update(tediArtifacts)
@@ -220,7 +212,6 @@ export async function getTediArtifact(
 	db: DbClient,
 	input: TenantScope & { tediId?: string; artifactId: string },
 ): Promise<TediArtifactRow | null> {
-	const tediArtifacts = coreTable(db, schemaTediArtifacts);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const ownerCondition = and(
 		eq(tediArtifacts.organizationId, input.organizationId),
@@ -239,7 +230,6 @@ export async function getTediArtifactClaim(
 	db: DbClient,
 	artifactId: string,
 ): Promise<TediArtifactRow | null> {
-	const tediArtifacts = coreTable(db, schemaTediArtifacts);
 	const [row] = await db
 		.select()
 		.from(tediArtifacts)
@@ -258,7 +248,6 @@ export async function patchOldestQueuedDispatchRunId(
 		mappedAt: string;
 	},
 ): Promise<number> {
-	const chatDispatchIdempotency = coreTable(db, schemaChatDispatchIdempotency);
 	const candidate = db
 		.select({ idempotencyKey: chatDispatchIdempotency.idempotencyKey })
 		.from(chatDispatchIdempotency)
@@ -267,7 +256,7 @@ export async function patchOldestQueuedDispatchRunId(
 				eq(chatDispatchIdempotency.tediId, input.tediId),
 				eq(chatDispatchIdempotency.conversationId, input.conversationId),
 				isNull(chatDispatchIdempotency.runId),
-				sql`${unixTime(db, chatDispatchIdempotency.createdAt)} > ${unixTime(db, sql`${input.cutoff}`)}`,
+				sql`floor(extract(epoch FROM ${chatDispatchIdempotency.createdAt}::timestamptz))::bigint > floor(extract(epoch FROM ${input.cutoff}::timestamptz))::bigint`,
 			),
 		)
 		.orderBy(chatDispatchIdempotency.createdAt)

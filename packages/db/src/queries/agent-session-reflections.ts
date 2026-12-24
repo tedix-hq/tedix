@@ -1,10 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
+import { agentSessionEvents } from "../schema-pg/core";
+
 import type { DbQueryClient } from "../query-client";
-import {
-	type AgentSessionEventRow,
-	agentSessionEvents as d1AgentSessionEvents,
-} from "../schema/agent-session-requests";
+import { type AgentSessionEventRow } from "../schema/agent-session-requests";
 import { type WorkAgentSessionHarness } from "../schema/work-agent-sessions";
 import { unchanged } from "./agent-session-request-helpers";
 import {
@@ -29,7 +27,6 @@ async function storeAgentSessionReflection(
 	params: AgentSessionLessonReflectionParams,
 	patch: Partial<NonNullable<AgentSessionEventRow["lessonReflection"]>>,
 ): Promise<void> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	const scope = and(
 		eq(agentSessionEvents.id, params.id),
 		eq(agentSessionEvents.organizationId, params.organizationId),
@@ -47,7 +44,7 @@ async function storeAgentSessionReflection(
 	const body = await hydrateAgentSessionEventBody(row, params);
 	const key = await params.eventBodies.write(params, {
 		body: body.body,
-		activity: body.activity,
+		activity: body.activity ?? null,
 		lessonReflection: {
 			inputKey: "",
 			response: "",
@@ -85,7 +82,6 @@ export async function hasAgentSessionLessonCoverage(
 	db: DbQueryClient,
 	params: Omit<AgentSessionLessonReflectionParams, "id"> & { ids: string[] },
 ): Promise<boolean> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	if (!params.ids.length) return false;
 	const rows = await db
 		.select()
@@ -122,7 +118,6 @@ export async function getAgentSessionLessonReflection(
 	db: DbQueryClient,
 	params: AgentSessionLessonReflectionParams,
 ): Promise<string | null> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	const [stored] = await db
 		.select()
 		.from(agentSessionEvents)
@@ -161,7 +156,6 @@ export async function getAgentSessionInferenceReflection(
 		phase: AgentSessionInferencePhase;
 	},
 ): Promise<string | null> {
-	const agentSessionEvents = coreTable(db, d1AgentSessionEvents);
 	const [stored] = await db
 		.select()
 		.from(agentSessionEvents)

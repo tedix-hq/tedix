@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { jsonRead } from "../../core-store/dialect";
-import { apps } from "../../schema/apps";
+import { apps } from "../../schema-pg/core";
+
 import { chunkForBoundParams } from "../../utils/batch";
 import { mcpNamespaceSlugCandidates } from "./skill-mcp-slugs";
 
@@ -93,7 +93,7 @@ export async function listOrganizationGatewayAppIds(
 		.where(
 			and(
 				eq(apps.organizationId, organizationId),
-				sql`${jsonRead(db, apps.metadata, ["mcpConfig", "aggregateApps"])} IS NOT NULL`,
+				sql`${apps.metadata} #>> '{mcpConfig,aggregateApps}' IS NOT NULL`,
 			),
 		);
 	const gateways = rows.filter((row) => {

@@ -3,18 +3,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createDbClient } from "../../client";
+import {
+	memoryFactCitations,
+	organizations,
+	tedis,
+} from "../../schema-pg/core";
 import { tenantStoreMigrations } from "../../tenant-store/migrations";
+import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { tedis } from "../../schema/tedis";
-import { memoryFactCitations } from "../../schema/memory-fact-citations";
+
+import {
+	createFact as createLocalFact,
+	getFactById as getLocalFact,
+} from "../tenant-memory/facts";
+import { lexicalRecall } from "../tenant-memory/lexical-recall";
+import { createFact } from "./facts";
 import { queryOwnedMemory } from "./tenant-rpc";
-import { createFact, getFactById } from "./facts";
-import { lexicalRecall } from "./lexical-recall";
 
 function tenant(beforeMigration?: string) {
 	const db = new DatabaseSync(":memory:");
@@ -106,9 +112,11 @@ describe("workspace memory migration contract", () => {
 		);
 	});
 
-	it("serves organization-only D1 memory and rejects unsupported scoped fallback", async () => {
-		const db = createDbClient(
-			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	it("serves organization-only Postgres memory and rejects unsupported scoped fallback", async () => {
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(
+			"insert into organizations(id,name,slug) values ('fictional-org','Fictional','fictional');insert into tedis(id,name,slug,organization_id) values ('tedi-a','Tedi','tedi-a','fictional-org')",
 		);
 		const config = { plane: "platform-d1", db } as const;
 		const owner = {
@@ -161,12 +169,12 @@ describe("workspace memory migration contract", () => {
 		const target = createDbClient(createD1Facade(local));
 		const { db: core, close } = await createMigratedPostgres();
 		onTestFinished(close);
-		await core.insert(coreTable(core, organizations)).values({
+		await core.insert(organizations).values({
 			id: organizationId,
 			slug: organizationId,
 			name: "Fictional org",
 		});
-		await core.insert(coreTable(core, tedis)).values({
+		await core.insert(tedis).values({
 			id: "tedi-a",
 			organizationId,
 			slug: "tedi-a",
@@ -201,11 +209,9 @@ describe("workspace memory migration contract", () => {
 				},
 			}),
 		];
-		for (const fact of facts) await createFact(target, fact);
+		for (const fact of facts) await createLocalFact(target, fact);
 
-		const coreLinks = await core
-			.select()
-			.from(coreTable(core, memoryFactCitations));
+		const coreLinks = await core.select().from(memoryFactCitations);
 		expect(coreLinks).toHaveLength(1);
 		// Copy the source citation timestamp over the one minted by SQLite's insert trigger.
 		const link = coreLinks[0]!;
@@ -238,7 +244,7 @@ describe("workspace memory migration contract", () => {
 		const restoredDb = createDbClient(createD1Facade(restored));
 		for (const fact of facts) {
 			expect(
-				await getFactById(restoredDb, { organizationId }, fact.id),
+				await getLocalFact(restoredDb, { organizationId }, fact.id),
 			).toEqual(fact);
 		}
 		const citationRows = restored

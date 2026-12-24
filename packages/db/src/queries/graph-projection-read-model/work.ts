@@ -1,14 +1,11 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { projects as d1Projects } from "../../schema/projects";
-import { workItemSources as d1WorkItemSources } from "../../schema/work-item-sources";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+import { projects, workItemSources, workItems } from "../../schema-pg/core";
+
 import { after, type PageInput } from "./shared";
 
 // These queries feed the repair sweep for Project, WorkItem, and WorkItemSource nodes.
 export async function listProjectionProjects(db: DbClient, input: PageInput) {
-	const projects = coreTable(db, d1Projects);
 	return db
 		.select({
 			id: projects.id,
@@ -33,7 +30,6 @@ export async function listProjectionProjects(db: DbClient, input: PageInput) {
 }
 
 export async function listProjectionWorkItems(db: DbClient, input: PageInput) {
-	const workItems = coreTable(db, d1WorkItems);
 	return db
 		.select({
 			id: workItems.id,
@@ -64,7 +60,6 @@ export async function listProjectionWorkItemSources(
 	db: DbClient,
 	input: PageInput,
 ) {
-	const workItemSources = coreTable(db, d1WorkItemSources);
 	return db
 		.select({
 			id: workItemSources.id,

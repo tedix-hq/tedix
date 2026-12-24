@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { booleanValue, jsonRead } from "../../core-store/dialect";
+
 import type { DbQueryClient } from "../../query-client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { prefixedColumns } from "../../utils/select";
@@ -15,7 +15,7 @@ export async function listMemoryObservations(
 		includeHistory?: boolean;
 	} = {},
 ) {
-	const { memoryFacts, derivedFacts } = observationSql(db);
+	const { memoryFacts, derivedFacts } = observationSql();
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select(prefixedColumns(memoryFacts, "fact"))
@@ -31,16 +31,16 @@ export async function listMemoryObservations(
 					? sql`(${memoryFacts.tediId} = ${options.tediId} OR ${memoryFacts.tediId} IS NULL)`
 					: isNull(memoryFacts.tediId),
 				sql`(${memoryFacts.visibility} IN ('org','shared') OR ${memoryFacts.tediId} = ${options.tediId ?? ""})`,
-				sql`${jsonRead(db, memoryFacts.metadata, ["consolidation"])} IS NOT NULL`,
+				sql`${memoryFacts.metadata} #>> '{consolidation}' IS NOT NULL`,
 				options.includeHistory
 					? undefined
 					: and(
 							isNull(memoryFacts.validTo),
 							isNull(memoryFacts.archivedAt),
-							sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")} = ${booleanValue(db, false)}`,
+							sql`CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END = false`,
 						),
 				options.topicKey
-					? sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "topicKey"])} = ${options.topicKey} OR (${memoryFacts.source} = 'consolidation://standing_summary' AND ${jsonRead(db, memoryFacts.metadata, ["consolidation", "entityKey"])} = ${options.topicKey})`
+					? sql`${memoryFacts.metadata} #>> '{consolidation,topicKey}' = ${options.topicKey} OR (${memoryFacts.source} = 'consolidation://standing_summary' AND ${memoryFacts.metadata} #>> '{consolidation,entityKey}' = ${options.topicKey})`
 					: undefined,
 			),
 		)

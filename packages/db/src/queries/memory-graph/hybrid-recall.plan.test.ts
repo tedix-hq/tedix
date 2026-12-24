@@ -1,23 +1,27 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
-import { tediExpertise } from "../../schema/tedi-expertise";
+import {
+	memoryDomains,
+	memoryFacts,
+	tediExpertise,
+	tedis,
+} from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { sweepExpiredProbationFacts } from "../fact-lifecycle";
 import { getExpertise } from "./expertise";
-import { tedis } from "../../schema/tedis";
+
 import { decayConfidence } from "./fact-lifecycle";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { recordRecallAccess } from "./hybrid-recall";
 
 it.each([10, 100])(
 	"throttles %i recall results and preserves projection and lifecycle inputs",
 	async (size) => {
-		vi.useFakeTimers();
+		const { db, engine, close } = await createMigratedPostgres();
+		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-11-21T12:00:00.000Z"));
 		try {
-			const sqlite = createMigratedSqlite({ foreignKeys: false });
-			const db = createDbClient(createD1Facade(sqlite));
+			await engine.exec(
+				`INSERT INTO organizations(id,name,slug) VALUES ('orchard','Orchard','orchard'), ('other','Other','other')`,
+			);
 			const scope = { organizationId: "orchard" };
 			await db.insert(tedis).values({
 				id: "tedi",
@@ -51,24 +55,20 @@ it.each([10, 100])(
 					updatedAt: "2020-01-01T00:00:00.000Z",
 				});
 			}
-			const changes = () =>
-				Number(sqlite.prepare("SELECT total_changes() AS n").get()!.n);
+			const changes = async () =>
+				Number(
+					(
+						await engine.query<{ n: number }>(
+							"SELECT sum(access_count)::int AS n FROM memory_facts",
+						)
+					).rows[0]!.n,
+				);
 			const measure = async (run: () => unknown) => {
-				const before = changes();
+				const before = await changes();
 				await run();
-				return changes() - before;
+				return (await changes()) - before;
 			};
-			// Previous memory.search bookkeeping, including the real migration triggers.
-			const previous = () =>
-				sqlite
-					.prepare(
-						"UPDATE memory_facts SET last_accessed_at=?, access_count=access_count+1 WHERE id IN (SELECT value FROM json_each(?)) AND +organization_id=?",
-					)
-					.run(new Date().toISOString(), JSON.stringify(ids), "orchard");
-			const before = [await measure(previous), await measure(previous)];
-			sqlite.exec(
-				"UPDATE memory_facts SET last_accessed_at=NULL, access_count=0; DELETE FROM graph_projection_outbox",
-			);
+			await engine.exec("DELETE FROM graph_projection_outbox");
 			const searchIds = [
 				...ids,
 				...ids,
@@ -78,7 +78,7 @@ it.each([10, 100])(
 			const first = await measure(() =>
 				recordRecallAccess(db, scope, searchIds),
 			);
-			expect(first).toBe(before[0]);
+			expect(first).toBe(size);
 			const burst = await measure(() =>
 				Promise.all(
 					Array.from({ length: 5 }, () =>
@@ -96,24 +96,22 @@ it.each([10, 100])(
 				recordRecallAccess(db, scope, searchIds),
 			);
 			expect(nextWindow).toBe(first);
+			const count = async (query: string) =>
+				Number((await engine.query<{ n: number }>(query)).rows[0]!.n);
 			expect(
-				sqlite
-					.prepare(
-						"SELECT count(*) AS n FROM memory_facts WHERE access_count=2 AND last_accessed_at='2026-11-21T12:05:00.000Z'",
-					)
-					.get()!.n,
+				await count(
+					"SELECT count(*) AS n FROM memory_facts WHERE access_count=2 AND last_accessed_at='2026-11-21T12:05:00.000Z'",
+				),
 			).toBe(size);
 			expect(
-				sqlite
-					.prepare("SELECT access_count FROM memory_facts WHERE id='foreign'")
-					.get()!.access_count,
+				await count(
+					"SELECT access_count AS n FROM memory_facts WHERE id='foreign'",
+				),
 			).toBe(0);
 			expect(
-				sqlite
-					.prepare(
-						"SELECT count(*) AS n FROM graph_projection_outbox WHERE entity_kind='fact' AND operation='upsert'",
-					)
-					.get()!.n,
+				await count(
+					"SELECT count(*) AS n FROM graph_projection_outbox WHERE entity_kind='fact' AND operation='upsert'",
+				),
 			).toBe(2 * size);
 			const [expertise] = await getExpertise(db, scope, "tedi");
 			// The untouched overflow fact keeps the baseline score.
@@ -128,15 +126,9 @@ it.each([10, 100])(
 			});
 			expect(archived.archivedIds.some((id) => ids.includes(id))).toBe(false);
 			expect(archived.archivedIds).toContain("overflow");
-			console.info(
-				JSON.stringify({
-					results: size,
-					sqliteRowWrites: { before, first, burst, nextWindow },
-					note: "Includes trigger rows; excludes physical index writes",
-				}),
-			);
 		} finally {
 			vi.useRealTimers();
+			await close();
 		}
 	},
 );

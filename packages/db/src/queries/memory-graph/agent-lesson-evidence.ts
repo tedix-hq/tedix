@@ -5,18 +5,11 @@ import {
 } from "@tedix/api-contract/schemas/agent-session-lessons";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonWrite,
-} from "../../core-store/dialect";
+import { learningInteractionEvents, memoryFacts } from "../../schema-pg/core";
+
 import type { DbQueryClient } from "../../query-client";
-import { learningInteractionEvents as d1LearningInteractionEvents } from "../../schema/learning-feedback";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+
+import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 import { batchNonEmpty } from "../../utils/batch";
 import { filterConsolidatedEvidence } from "./consolidation-evidence";
 
@@ -26,7 +19,6 @@ export async function decisionLessonEvidence(
 	tenantScope: TenantScope,
 	ids: string[],
 ): Promise<LessonEvidence> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const sources: LessonEvidenceSource[] = [];
 	const unique = [...new Set(ids)];
@@ -44,15 +36,11 @@ export async function decisionLessonEvidence(
 				),
 			})
 			// Larger ID batches otherwise choose an organization-only index search.
-			.from(
-				coreStore(db) === "postgres"
-					? learningInteractionEvents
-					: sql`${learningInteractionEvents} INDEXED BY sqlite_autoindex_learning_interaction_events_1`,
-			)
+			.from(learningInteractionEvents)
 			.where(
 				and(
 					eq(learningInteractionEvents.organizationId, orgId),
-					anyIds(db, learningInteractionEvents.id, unique),
+					sql`${learningInteractionEvents.id} = ANY(${sql.param(unique)}::text[])`,
 				),
 			);
 		for (const row of rows) {
@@ -92,24 +80,16 @@ function buildHoldLessonForRedistillationStatement(
 	id: string,
 	expectedMetadata?: Record<string, JsonValue> | null,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const now = new Date().toISOString();
 	return db
 		.update(memoryFacts)
 		.set({
 			updatedAt: now,
-			metadata: jsonWrite(
-				db,
-				jsonWrite(
-					db,
-					memoryFacts.metadata,
-					["learningFeed", "evidence", "state"],
-					"held",
-				),
-				["learningFeed", "evidence", "redistillRequestedAt"],
-				now,
-			),
+			metadata: sql`coalesce(${memoryFacts.metadata}, '{}'::jsonb) || jsonb_build_object(
+ 'learningFeed', coalesce(${memoryFacts.metadata}->'learningFeed', '{}'::jsonb) || jsonb_build_object(
+ 'evidence', coalesce(${memoryFacts.metadata} #> '{learningFeed,evidence}', '{}'::jsonb) ||
+ jsonb_build_object('state', 'held', 'redistillRequestedAt', ${now}::text)))`,
 		})
 		.where(
 			and(
@@ -117,10 +97,10 @@ function buildHoldLessonForRedistillationStatement(
 				eq(memoryFacts.id, id),
 				expectedMetadata === undefined
 					? undefined
-					: sql`coalesce(${memoryFacts.metadata}, 'null') = ${jsonParameter(db, expectedMetadata)}`,
+					: sql`coalesce(${memoryFacts.metadata}, 'null') = ${JSON.stringify(expectedMetadata)}::text::jsonb`,
 				or(
-					sql`COALESCE(${jsonRead(db, memoryFacts.metadata, ["learningFeed", "evidence", "state"])}, '') != 'held'`,
-					sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "evidence", "redistillRequestedAt"])} IS NULL`,
+					sql`COALESCE(${memoryFacts.metadata} #>> '{learningFeed,evidence,state}', '') != 'held'`,
+					sql`${memoryFacts.metadata} #>> '{learningFeed,evidence,redistillRequestedAt}' IS NULL`,
 				),
 			),
 		);
@@ -163,8 +143,6 @@ async function liveEvidenceSources(
 	tenantScope: TenantScope,
 	sources: LessonEvidenceSource[],
 ): Promise<Map<string, string>> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const live = new Map<string, string>();
 	const factIds = [
@@ -180,7 +158,7 @@ async function liveEvidenceSources(
 			.where(
 				and(
 					eq(memoryFacts.organizationId, orgId),
-					anyIds(db, memoryFacts.id, factIds),
+					sql`${memoryFacts.id} = ANY(${sql.param(factIds)}::text[])`,
 					isNull(memoryFacts.validTo),
 					isNull(memoryFacts.archivedAt),
 					inArray(memoryFacts.status, ["active", "probation"]),
@@ -204,23 +182,19 @@ async function liveEvidenceSources(
 					learningInteractionEvents.metadata,
 				),
 			})
-			.from(
-				coreStore(db) === "postgres"
-					? learningInteractionEvents
-					: sql`${learningInteractionEvents} INDEXED BY sqlite_autoindex_learning_interaction_events_1`,
-			)
+			.from(learningInteractionEvents)
 			.where(
 				and(
 					eq(learningInteractionEvents.organizationId, orgId),
-					anyIds(db, learningInteractionEvents.id, eventIds),
-					sql`${jsonRead(db, learningInteractionEvents.metadata, ["validTo"])} IS NULL`,
-					sql`${jsonRead(db, learningInteractionEvents.metadata, ["supersededBy"])} IS NULL`,
+					sql`${learningInteractionEvents.id} = ANY(${sql.param(eventIds)}::text[])`,
+					sql`${learningInteractionEvents.metadata} #>> '{validTo}' IS NULL`,
+					sql`${learningInteractionEvents.metadata} #>> '{supersededBy}' IS NULL`,
 					sql`NOT EXISTS (SELECT 1 FROM learning_interaction_events c WHERE c.organization_id = ${orgId}
     AND c.scope_kind = ${learningInteractionEvents.scopeKind} AND c.scope_id = ${learningInteractionEvents.scopeId}
     AND c.target_type = ${learningInteractionEvents.targetType} AND c.target_id = ${learningInteractionEvents.targetId}
     AND c.occurred_at > ${learningInteractionEvents.occurredAt}
     AND c.event_kind IN ('edited', 'manually_replaced')
-    AND ${jsonRead(db, sql`c.metadata`, ["answer"])} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} ${jsonRead(db, learningInteractionEvents.metadata, ["answer"])})`,
+    AND c.metadata #>> '{answer}' IS DISTINCT FROM ${learningInteractionEvents.metadata} #>> '{answer}')`,
 				),
 			);
 		for (const event of events) {

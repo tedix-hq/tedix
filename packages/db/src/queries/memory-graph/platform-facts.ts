@@ -1,4 +1,5 @@
-import { coreTable } from "../../core-store/client";
+import { memoryDomains, memoryFacts } from "../../schema-pg/core";
+
 import { prefixedColumns } from "../../utils/select";
 /**
  * Memory Graph Query Helpers
@@ -11,19 +12,13 @@ import { preferConsolidatedFacts } from "./consolidation-evidence";
 
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type MemoryFact,
-	memoryDomains as d1MemoryDomains,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-facts";
+import { type MemoryFact } from "../../schema/memory-facts";
 
 export async function getTopPlatformFacts(
 	db: DbClient,
 	tenantScope: TenantScope,
 	options?: { tediId?: string; limit?: number },
 ): Promise<Array<{ fact: MemoryFact; domainName: string | null }>> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const memoryDomains = coreTable(db, d1MemoryDomains);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const limit = options?.limit ?? 30;
 
@@ -40,7 +35,7 @@ export async function getTopPlatformFacts(
 	// ahead of every `active` row, each group already sorted by confidence then
 	// last-accessed, so concatenating the two groups and truncating reproduces
 	// the same sequence. Each half is now a plain equality lookup that
-	// `idx_memory_facts_priority_rank` serves in order, so D1 stops at the LIMIT.
+	// `idx_memory_facts_priority_rank` serves in order, so the query stops at the LIMIT.
 	const selectByPriority = (priority: "core" | "active") => {
 		const conditions = [
 			eq(memoryFacts.organizationId, orgId),
@@ -71,7 +66,7 @@ export async function getTopPlatformFacts(
 			.limit(limit);
 	};
 
-	// Batched so the split still costs one D1 round trip, not two.
+	// Batched so the split still costs one round trip, not two.
 	const [core, active] = await db.batch([
 		selectByPriority("core"),
 		selectByPriority("active"),

@@ -1,3 +1,6 @@
+import { createDbClient } from "@tedix/db/client";
+import { executeMemoryQuery } from "@tedix/db/queries/memory-graph/tenant-rpc";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { DatabaseSync } from "node:sqlite";
 import {
 	afterAll,
@@ -8,11 +11,8 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { tenantEntityTables } from "../../../../packages/db/src/tenant-store/entity-tables";
 import { tenantStoreMigrations } from "../../../../packages/db/src/tenant-store/migrations";
-import { executeMemoryQuery } from "@tedix/db/queries/memory-graph/tenant-rpc";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -277,21 +277,8 @@ describe("gateway policy parity on the core source and tenant SQLite", () => {
 			await engine.query(insertFact("$1,$2,$3,$4,$5,$6"), [...fact]);
 		return db;
 	}
-	// The D1 source and the tenant store run the same SQLite recall SQL, so their rows match exactly.
-	let source: DatabaseSync;
 	let tenant: DatabaseSync;
 	beforeAll(() => {
-		source = createMigratedSqlite();
-		for (const id of [organizationId, "other"])
-			source
-				.prepare("INSERT INTO organizations(id,name,slug) VALUES (?,?,?)")
-				.run(id, id, id);
-		for (const id of ["a", "b"])
-			source
-				.prepare(
-					"INSERT INTO tedis(id,organization_id,name,slug) VALUES (?,?,?,?)",
-				)
-				.run(id, organizationId, id, id);
 		tenant = new DatabaseSync(":memory:");
 		for (const migration of Object.values(tenantStoreMigrations))
 			tenant.exec(migration);
@@ -301,25 +288,16 @@ describe("gateway policy parity on the core source and tenant SQLite", () => {
 			)
 			.run(organizationId, organizationId);
 		// The tenant store rejects foreign rows (tenant-schema.test.ts), so only the source holds one.
-		for (const db of [source, tenant])
-			for (const fact of facts)
-				if (db === source || fact[1] === organizationId)
-					db.prepare(insertFact("?,?,?,?,?,?")).run(...fact);
+
+		for (const fact of facts)
+			if (fact[1] === organizationId)
+				tenant.prepare(insertFact("?,?,?,?,?,?")).run(...fact);
 	});
 	afterAll(() => tenant?.close());
-	it.each(
-		(["postgres", "d1"] as const).flatMap((store) =>
-			(["a", "b", undefined] as const).map(
-				(tediId) => [tediId, store] as const,
-			),
-		),
-	)(
-		"preserves principal %s visibility and policies through hydration and recall from the %s source",
-		async (tediId, store) => {
-			const sourceDb =
-				store === "postgres"
-					? await postgresSource()
-					: createDbClient(createD1Facade(source));
+	it.each(["a", "b", undefined] as const)(
+		"preserves principal %s visibility and policies on Postgres and tenant SQLite",
+		async (tediId) => {
+			const sourceDb = await postgresSource();
 			const tenantDb = createDbClient(createD1Facade(tenant));
 			const caller = tediId
 				? context({ tediId, db: sourceDb })
@@ -336,7 +314,11 @@ describe("gateway policy parity on the core source and tenant SQLite", () => {
 					});
 			runtime.ownedMemory.mockImplementation((_owner, _access, bound) =>
 				executeMemoryQuery(
-					{ db: tenantDb, auditDb: tenantDb.$client },
+					{
+						db: tenantDb,
+						auditDb: tenantDb.$client,
+						entityTables: tenantEntityTables,
+					},
 					{ organizationId },
 					bound,
 				),
@@ -376,7 +358,7 @@ describe("gateway policy parity on the core source and tenant SQLite", () => {
 				expect(visible(before)).toEqual(expected);
 				expect(visible(after)).toEqual(expected);
 				// Lexical rank and tie order are each engine's own (ts_rank, bm25).
-				if (store === "d1" || request.operation !== "lexicalRecall")
+				if (request.operation !== "lexicalRecall")
 					expect(after).toEqual(before);
 			}
 		},

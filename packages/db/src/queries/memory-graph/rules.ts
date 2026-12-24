@@ -1,12 +1,11 @@
-import { byteOrderedText, jsonRead } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import { memoryFacts } from "../../schema-pg/core";
+
 import { and, desc, eq, gte, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
-function organizationVisible(db: DbQueryClient): SQL {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
+function organizationVisible(): SQL {
 	return sql`(${memoryFacts.visibility} <> 'private' OR ${memoryFacts.visibility} IS NULL)`;
 }
 
@@ -15,20 +14,19 @@ function lessonPredicate(
 	scope: TenantScope,
 	viewerUserId: string | null,
 ): SQL {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(scope);
-	const topicKey = byteOrderedText(db, memoryFacts.topicKey);
+	const topicKey = sql`${memoryFacts.topicKey} COLLATE "C"`;
 	return and(
 		eq(memoryFacts.organizationId, organizationId),
 		gte(topicKey, "learning-feed:"),
 		lt(topicKey, "learning-feed;"),
 		isNull(memoryFacts.validTo),
 		or(
-			and(isNull(memoryFacts.tediId), organizationVisible(db)),
+			and(isNull(memoryFacts.tediId), organizationVisible()),
 			viewerUserId
 				? and(
 						eq(memoryFacts.visibility, "private"),
-						sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} = ${viewerUserId}`,
+						sql`${memoryFacts.metadata} #>> '{learningFeed,ownerUserId}' = ${viewerUserId}`,
 					)
 				: sql`false`,
 		),
@@ -41,7 +39,6 @@ export async function getRule(
 	viewerUserId: string | null,
 	id: string,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const [row] = await db
 		.select()
 		.from(memoryFacts)
@@ -63,7 +60,6 @@ export async function listRules(
 		offset: number;
 	},
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const state = sql`CASE WHEN ${memoryFacts.archivedAt} IS NOT NULL THEN 'retired' WHEN ${memoryFacts.reviewStatus} = 'confirmed' AND ${memoryFacts.status} = 'active' AND ${memoryFacts.usePolicy} IN ('can_use_as_instruction', 'requires_user_confirmation') THEN 'active' WHEN ${memoryFacts.reviewStatus} = 'pending' THEN 'pending' ELSE 'rejected' END`;
 	return db
 		.select()
@@ -74,7 +70,7 @@ export async function listRules(
 				options.scope === "personal"
 					? eq(memoryFacts.visibility, "private")
 					: options.scope === "organization"
-						? organizationVisible(db)
+						? organizationVisible()
 						: undefined,
 				options.state ? sql`${state} = ${options.state}` : undefined,
 			),
@@ -90,7 +86,6 @@ export async function listRuleMiningGuards(
 	scope: TenantScope,
 	ownerUserId: string | null,
 ) {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	return db
 		.select({
 			id: memoryFacts.id,
@@ -103,7 +98,7 @@ export async function listRuleMiningGuards(
 		.where(
 			and(
 				lessonPredicate(db, scope, ownerUserId),
-				sql`${jsonRead(db, memoryFacts.metadata, ["managedRule"], "json")} IS NOT NULL`,
+				sql`${memoryFacts.metadata} #> '{managedRule}' IS NOT NULL`,
 			),
 		);
 }

@@ -214,7 +214,7 @@ import type {
 	D1RetentionMode,
 	D1RetentionPolicyRow,
 } from "../schema/d1-retention";
-import type { SkillUsageOutcome } from "../schema/cognitive";
+import type { SkillEntry, SkillUsageOutcome } from "../schema/cognitive";
 import type { WorkBudgetMode, WorkBudgetScope } from "../schema/work-budget";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { AdapterConfig, AdapterType } from "../schema/adapters";
@@ -10218,7 +10218,8 @@ export const skillEntries = pgTable(
 			jsonb("audience").$type<
 				NonNullable<(typeof d1SkillEntries.$inferSelect)["audience"]>
 			>(),
-		preconditions: jsonb("preconditions"),
+		preconditions:
+			jsonb("preconditions").$type<NonNullable<SkillEntry["preconditions"]>>(),
 		lifecycleState: text("lifecycle_state")
 			.$type<NonNullable<SkillEntry["lifecycleState"]>>()
 			.default("draft"),

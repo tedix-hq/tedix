@@ -1,12 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import {
-	anyIds,
-	booleanValue,
-	coreStore,
-	jsonRead,
-} from "../../core-store/dialect";
+
 import type { DbQueryClient } from "../../query-client";
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 import { prefixedColumns } from "../../utils/select";
 import { filterConsolidatedEvidence } from "./consolidation-evidence";
 import { readConsolidation } from "./consolidation-format";
@@ -33,8 +28,7 @@ async function refreshTarget(
 	target: ConsolidationTarget,
 	changedSourceIds: string[] = [],
 ) {
-	const { memoryFacts, factsById, entityKey, clusterTopic } =
-		observationSql(db);
+	const { memoryFacts, factsById, entityKey, clusterTopic } = observationSql();
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	let sources = await db
 		.select()
@@ -45,7 +39,7 @@ async function refreshTarget(
 				sourceTopic(db, target.topicKey),
 				rawSources(db, orgId),
 				sql`${entityKey} = ${target.entityKey}`,
-				sql`${clusterTopic} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${target.topicKey}`,
+				sql`${clusterTopic} IS NOT DISTINCT FROM ${target.topicKey}`,
 			),
 		)
 		.orderBy(asc(memoryFacts.id))
@@ -62,8 +56,8 @@ async function refreshTarget(
 					rawSources(db, orgId),
 					targetScope(db, orgId, target),
 					sql`${memoryFacts.id} IN (
-			SELECT edge.target_fact_id FROM memory_edges edge WHERE edge.relation_type = 'contradicts' AND ${anyIds(db, sql`edge.source_fact_id`, clusterIds)}
-			UNION SELECT edge.source_fact_id FROM memory_edges edge WHERE edge.relation_type = 'contradicts' AND ${anyIds(db, sql`edge.target_fact_id`, clusterIds)})`,
+			SELECT edge.target_fact_id FROM memory_edges edge WHERE edge.relation_type = 'contradicts' AND edge.source_fact_id = ANY(${sql.param(clusterIds)}::text[])
+			UNION SELECT edge.source_fact_id FROM memory_edges edge WHERE edge.relation_type = 'contradicts' AND edge.target_fact_id = ANY(${sql.param(clusterIds)}::text[]))`,
 				),
 			)
 			.orderBy(asc(memoryFacts.id))
@@ -91,7 +85,7 @@ async function refreshTarget(
 				.select({ id: sql<string>`edge.id` })
 				.from(sql`memory_edges edge`)
 				.where(
-					sql`edge.relation_type = 'contradicts' AND ${anyIds(db, sql`edge.source_fact_id`, ids)} AND ${anyIds(db, sql`edge.target_fact_id`, ids)}`,
+					sql`edge.relation_type = 'contradicts' AND edge.source_fact_id = ANY(${sql.param(ids)}::text[]) AND edge.target_fact_id = ANY(${sql.param(ids)}::text[])`,
 				)
 				.limit(1)
 		: [];
@@ -127,7 +121,7 @@ async function refreshSummary(
 	target: ConsolidationTarget,
 	changedSourceIds: string[],
 ) {
-	const { memoryFacts, factsById, derivedFacts } = observationSql(db);
+	const { memoryFacts, factsById, derivedFacts } = observationSql();
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const observations = await db
 		.select(prefixedColumns(memoryFacts, "fact"))
@@ -136,9 +130,9 @@ async function refreshSummary(
 			and(
 				targetScope(db, orgId, target),
 				eq(memoryFacts.source, "consolidation://observation"),
-				sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "kind"])} = 'observation'`,
-				sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")} = ${booleanValue(db, false)}`,
-				sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "entityKey"])} = ${target.entityKey}`,
+				sql`${memoryFacts.metadata} #>> '{consolidation,kind}' = 'observation'`,
+				sql`CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END = false`,
+				sql`${memoryFacts.metadata} #>> '{consolidation,entityKey}' = ${target.entityKey}`,
 			),
 		)
 		.orderBy(asc(memoryFacts.id))
@@ -167,7 +161,10 @@ async function refreshSummary(
 				.select(prefixedColumns(memoryFacts, "fact"))
 				.from(factsById)
 				.where(
-					and(rawSources(db, orgId), anyIds(db, memoryFacts.id, sourceIds)),
+					and(
+						rawSources(db, orgId),
+						sql`${memoryFacts.id} = ANY(${sql.param(sourceIds)}::text[])`,
+					),
 				)
 				.orderBy(asc(memoryFacts.id))
 		: [];
@@ -191,7 +188,7 @@ export async function consolidateMemory(
 	options: { tediId?: string; topicKey?: string; limit?: number } = {},
 ) {
 	const { memoryFacts, derivedFacts, entityKey, clusterTopic } =
-		observationSql(db);
+		observationSql();
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const limit = Math.min(
 		MAX_TARGETS,
@@ -205,10 +202,10 @@ export async function consolidateMemory(
 				eq(memoryFacts.organizationId, orgId),
 				eq(memoryFacts.source, "consolidation://observation"),
 				options.tediId ? eq(memoryFacts.tediId, options.tediId) : undefined,
-				sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "kind"])} = 'observation'`,
-				sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")} = ${booleanValue(db, false)}`,
+				sql`${memoryFacts.metadata} #>> '{consolidation,kind}' = 'observation'`,
+				sql`CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END = false`,
 				options.topicKey
-					? sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "topicKey"])} = ${options.topicKey}`
+					? sql`${memoryFacts.metadata} #>> '{consolidation,topicKey}' = ${options.topicKey}`
 					: undefined,
 			),
 		)
@@ -229,27 +226,17 @@ export async function consolidateMemory(
 				rawSources(db, orgId),
 				options.tediId ? eq(memoryFacts.tediId, options.tediId) : undefined,
 				options.topicKey
-					? sql`${clusterTopic} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${options.topicKey}`
+					? sql`${clusterTopic} IS NOT DISTINCT FROM ${options.topicKey}`
 					: undefined,
 				sql`${entityKey} IS NOT NULL`,
 				sql`NOT EXISTS (SELECT 1 FROM memory_facts head WHERE head.organization_id = ${orgId}
 				AND head.source = 'consolidation://observation' AND head.valid_to IS NULL AND head.archived_at IS NULL
-				AND ${jsonRead(db, sql`head.metadata`, ["consolidation", "entityKey"])} = ${entityKey}
-				AND ${jsonRead(db, sql`head.metadata`, ["consolidation", "topicKey"])} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${clusterTopic}
-				AND head.tedi_id ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} memory_facts.tedi_id AND head.visibility ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} memory_facts.visibility AND head.memory_scope ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} memory_facts.memory_scope)`,
+				AND head.metadata #>> '{consolidation,entityKey}' = ${entityKey}
+				AND head.metadata #>> '{consolidation,topicKey}' IS NOT DISTINCT FROM ${clusterTopic}
+				AND head.tedi_id IS NOT DISTINCT FROM memory_facts.tedi_id AND head.visibility IS NOT DISTINCT FROM memory_facts.visibility AND head.memory_scope IS NOT DISTINCT FROM memory_facts.memory_scope)`,
 			),
 		)
-		.groupBy(
-			...(coreStore(db) === "postgres"
-				? [sql`1`, sql`2`, sql`3`, sql`4`, sql`5`]
-				: [
-						entityKey,
-						clusterTopic,
-						memoryFacts.tediId,
-						memoryFacts.visibility,
-						memoryFacts.memoryScope,
-					]),
-		)
+		.groupBy(sql`1`, sql`2`, sql`3`, sql`4`, sql`5`)
 		.having(sql`count(*) >= 2`)
 		.orderBy(desc(sql`max(${memoryFacts.updatedAt})`))
 		.limit(limit);
@@ -301,7 +288,7 @@ export async function refreshConsolidatedForFact(
 	tenantScope: TenantScope,
 	factId: string,
 ) {
-	const { memoryFacts, factsById } = observationSql(db);
+	const { memoryFacts, factsById } = observationSql();
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const { id, metadata, tediId, visibility, memoryScope } = prefixedColumns(
 		memoryFacts,
@@ -318,9 +305,9 @@ export async function refreshConsolidatedForFact(
 					eq(memoryFacts.organizationId, orgId),
 					eq(memoryFacts.source, "consolidation://observation"),
 					sql`${memoryFacts.id} > ${cursor}`,
-					sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "kind"])} = 'observation'`,
-					sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")} = ${booleanValue(db, false)}`,
-					anyIds(db, memoryFacts.id, dependentIds),
+					sql`${memoryFacts.metadata} #>> '{consolidation,kind}' = 'observation'`,
+					sql`CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END = false`,
+					sql`${memoryFacts.id} = ANY(${sql.param(dependentIds)}::text[])`,
 				),
 			)
 			.orderBy(asc(memoryFacts.id))

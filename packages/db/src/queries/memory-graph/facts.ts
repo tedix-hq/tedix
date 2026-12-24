@@ -1,4 +1,5 @@
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { memoryFacts } from "../../schema-pg/core";
+import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 import { refreshConsolidatedForFact } from "./consolidation";
 import { filterConsolidatedEvidence } from "./consolidation-evidence";
@@ -9,30 +10,25 @@ import type {
 } from "@tedix/api-contract/constants/enums";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
+
 import type {
 	FactVisibility,
 	MemoryScope,
 } from "../../schema/memory-fact-policy";
+import { type MemoryFact, type NewMemoryFact } from "../../schema/memory-facts";
+import { batchNonEmpty } from "../../utils/batch";
 import {
 	recordOwnerInstructionEdges,
 	recordOwnerInstructionEdgesForFacts,
 } from "../decision-graph-writers/owner-instructions";
 import {
-	type MemoryFact,
-	memoryFacts as d1MemoryFacts,
-	type NewMemoryFact,
-} from "../../schema/memory-facts";
+	assertBulkFactAdmission,
+	type BulkFactAdmissionOptions,
+} from "./bulk-fact-admission";
 import {
 	FactChangeBudgetExceeded,
 	type FactChangeRecorder,
 } from "./fact-change-recorder";
-import { batchNonEmpty } from "../../utils/batch";
-import {
-	assertBulkFactAdmission,
-	type BulkFactAdmissionOptions,
-} from "./bulk-fact-admission";
 
 export type FactType = MemoryFactType;
 
@@ -46,7 +42,6 @@ export async function findFactBySourceHash(
 		visibility: FactVisibility;
 	},
 ): Promise<MemoryFact | undefined> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	// Seek the hash through idx_memory_facts_org_source_hash. The unary plus
 	// keeps `archived_at` and the ordering away from the live-fact index, which
@@ -68,19 +63,15 @@ export async function findFactBySourceHash(
 						eq(memoryFacts.memoryScope, ownership.memoryScope),
 						eq(memoryFacts.visibility, ownership.visibility),
 					),
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, memoryFacts.archivedAt)} IS NULL`
-					: isNull(memoryFacts.archivedAt),
+				isNull(memoryFacts.archivedAt),
 			),
 		)
 		.orderBy(
-			coreStore(db) === "d1"
-				? sql`${sqliteIndexHint(db, memoryFacts.validTo)}`
-				: sql`${memoryFacts.validTo} ASC NULLS FIRST`,
+			sql`${memoryFacts.validTo} ASC NULLS FIRST`,
 			asc(memoryFacts.confidence),
 			sql`${memoryFacts.lastAccessedAt} ASC NULLS FIRST`,
 			asc(memoryFacts.createdAt),
-			coreStore(db) === "d1" ? sql`${memoryFacts}.rowid` : asc(memoryFacts.id),
+			asc(memoryFacts.id),
 		)
 		.limit(1);
 	return fact;
@@ -92,7 +83,6 @@ export async function findCurrentFactsByTopicKey(
 	topicKey: string,
 	options?: { memoryScope?: MemoryScope },
 ): Promise<MemoryFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const conditions = [
 		eq(memoryFacts.organizationId, orgId),
@@ -115,7 +105,6 @@ export async function createFact(
 	fact: NewMemoryFact & TenantScope,
 	recordChange?: FactChangeRecorder,
 ): Promise<MemoryFact> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const scope = normalizeTenantScope(fact);
 	fact = { ...fact, ...scope };
 	if (
@@ -141,23 +130,13 @@ export async function createFacts(
 	facts: NewMemoryFact[],
 	options?: BulkFactAdmissionOptions,
 ): Promise<MemoryFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	assertBulkFactAdmission(facts.length, options);
 	if (facts.some((fact) => fact.organizationId !== organizationId)) {
 		throw new Error("Memory facts must belong to the tenant scope");
 	}
 	if (facts.length === 0) return [];
-	const chunkSize = coreStore(db) === "postgres" ? facts.length : 5;
-	const writes = [];
-	for (let i = 0; i < facts.length; i += chunkSize)
-		writes.push(
-			db
-				.insert(memoryFacts)
-				.values(facts.slice(i, i + chunkSize))
-				.returning(),
-		);
-	const created = (await db.batch(batchNonEmpty(writes))).flat();
+	const created = await db.insert(memoryFacts).values(facts).returning();
 	if (created.length !== facts.length) {
 		throw new Error(
 			`Failed to create facts: expected ${facts.length}, inserted ${created.length}`,
@@ -184,25 +163,22 @@ export async function getFactsByIds(
 	factIds: string[],
 	options?: { includeGraphAnchors?: boolean },
 ): Promise<MemoryFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	if (factIds.length === 0) return [];
-	// Select by primary key only and filter here: with the archived/valid_to/
-	// scope predicates in SQL, D1's planner picked idx_memory_facts_valid_to
-	// (nearly every row is valid_to IS NULL) and scanned ~62k rows, ~160 ms per
-	// call (2026-10-12).
-	const visible = (fact: MemoryFact) =>
-		fact.organizationId === organizationId &&
-		fact.archivedAt == null &&
-		fact.validTo == null &&
-		(options?.includeGraphAnchors ||
-			(fact.memoryScope !== "graph" &&
-				fact.usePolicy !== "do_not_inject_automatically"));
-	const rows = await db
+	const facts = await db
 		.select()
 		.from(memoryFacts)
-		.where(anyIds(db, memoryFacts.id, factIds));
-	const facts = rows.filter(visible);
+		.where(
+			and(
+				eq(memoryFacts.organizationId, organizationId),
+				sql`${memoryFacts.id} = ANY(${sql.param(factIds)}::text[])`,
+				isNull(memoryFacts.archivedAt),
+				isNull(memoryFacts.validTo),
+				options?.includeGraphAnchors
+					? undefined
+					: sql`${memoryFacts.memoryScope} IS DISTINCT FROM 'graph' AND ${memoryFacts.usePolicy} IS DISTINCT FROM 'do_not_inject_automatically'`,
+			),
+		);
 	if (options?.includeGraphAnchors) return facts;
 	return filterConsolidatedEvidence(db, tenantScope, facts, false);
 }
@@ -214,7 +190,6 @@ export async function updateFact(
 	updates: Partial<NewMemoryFact>,
 	recordChange?: FactChangeRecorder,
 ): Promise<boolean> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	if (
 		updates.organizationId !== undefined &&
@@ -267,7 +242,6 @@ export async function recordFactAccess(
 	tenantScope: TenantScope,
 	factId: string,
 ): Promise<void> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	await db
 		.update(memoryFacts)
@@ -293,13 +267,12 @@ export async function recordFactVerification(
 	factId: string,
 	boostFactor: number = 1.1,
 ): Promise<void> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	await db
 		.update(memoryFacts)
 		.set({
 			lastVerifiedAt: new Date().toISOString(),
-			confidence: sql`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(1.0, ${memoryFacts.confidence} * ${boostFactor})`,
+			confidence: sql`LEAST(1.0, ${memoryFacts.confidence} * ${boostFactor})`,
 			updatedAt: new Date().toISOString(),
 		})
 		.where(
@@ -320,7 +293,6 @@ export async function recordFactUsage(
 	factIds: string[],
 	signal: MemoryFeedbackSignal,
 ): Promise<number> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	if (factIds.length === 0) return 0;
 
@@ -340,14 +312,7 @@ export async function recordFactUsage(
 	const factor = { used: 1.02, outdated: 0.9, wrong: 0.85, failed: 0.95 }[
 		signal
 	];
-	const clamp =
-		coreStore(db) === "postgres"
-			? signal === "used"
-				? sql`LEAST`
-				: sql`GREATEST`
-			: signal === "used"
-				? sql`MIN`
-				: sql`MAX`;
+	const clamp = signal === "used" ? sql`LEAST` : sql`GREATEST`;
 	const queries = [...groups].map(([count, ids]) =>
 		db
 			.update(memoryFacts)
@@ -362,7 +327,7 @@ export async function recordFactUsage(
 			.where(
 				and(
 					eq(memoryFacts.organizationId, organizationId),
-					anyIds(db, memoryFacts.id, ids),
+					sql`${memoryFacts.id} = ANY(${sql.param(ids)}::text[])`,
 				),
 			),
 	);

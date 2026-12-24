@@ -9,10 +9,6 @@ import {
 	reflectOnQuietConversations,
 } from "./tedi-memory-reflection";
 
-vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", () => ({
-	pruneExpiredFactRecall: vi.fn().mockResolvedValue(1),
-}));
-
 const listEvents = vi.hoisted(() => vi.fn());
 vi.mock("@tedix/db/queries/tedi-runtime-events", () => ({
 	listTediRuntimeEventsForRouter: listEvents,
@@ -134,7 +130,6 @@ it("continues nightly reflection across pages after a create failure and counts 
 	const counts = await dispatch();
 
 	expect(counts).toEqual({
-		recallRowsPruned: activeIds.length,
 		organizationsDispatched: activeIds.length - 1,
 		workflowsDispatched: activeIds.length - 1,
 		workflowDispatchFailed: 1,
@@ -151,7 +146,6 @@ it("continues nightly reflection across pages after a create failure and counts 
 
 	const retryCounts = await dispatch();
 	expect(retryCounts).toEqual({
-		recallRowsPruned: activeIds.length,
 		organizationsDispatched: activeIds.length,
 		workflowsDispatched: activeIds.length,
 		workflowDispatchFailed: 0,

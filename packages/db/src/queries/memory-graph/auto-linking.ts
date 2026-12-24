@@ -1,15 +1,9 @@
+import { and, asc, desc, eq, isNull, notExists, sql } from "drizzle-orm";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
+import { memoryEdges, memoryFacts } from "../../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
-import { and, desc, asc, eq, isNull, notExists, sql } from "drizzle-orm";
-import {
-	type AnySQLiteColumn,
-	alias as sqliteAlias,
-} from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, anyIds } from "../../core-store/dialect";
+
 import type { DbClient } from "../../client";
-import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 
 export interface AutoLinkScope extends TenantScope {
 	tediId?: string;
@@ -36,7 +30,7 @@ type EligibleFactColumns = Record<
 	| "visibility"
 	| "tediId"
 	| "domainId",
-	AnySQLiteColumn
+	AnyPgColumn
 >;
 // Enum lists stay SQL literals so the 80-id selection keeps its bind headroom.
 function eligible(f: EligibleFactColumns, scope: AutoLinkScope) {
@@ -52,15 +46,11 @@ function eligible(f: EligibleFactColumns, scope: AutoLinkScope) {
 		scope.domainId ? eq(f.domainId, scope.domainId) : undefined,
 	);
 }
-/** Canonical least-privilege active facts only; finite selected IDs avoid D1's bind limit. */
+/** Canonical least-privilege active facts only. */
 export async function listAutoLinkFacts(
 	db: DbClient,
 	scope: AutoLinkScope,
 ): Promise<AutoLinkFact[]> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const alias = (
-		coreStore(db) === "postgres" ? pgAlias : sqliteAlias
-	) as typeof sqliteAlias;
 	scope = { ...scope, ...normalizeTenantScope(scope) };
 	if (scope.factIds?.length === 0) return [];
 	if ((scope.factIds?.length ?? 0) > 80)
@@ -80,7 +70,9 @@ export async function listAutoLinkFacts(
 		.where(
 			and(
 				eligible(a, scope),
-				scope.factIds ? anyIds(db, a.id, scope.factIds) : undefined,
+				scope.factIds
+					? sql`${a.id} = ANY(${sql.param(scope.factIds)}::text[])`
+					: undefined,
 			),
 		)
 		.orderBy(desc(a.createdAt), asc(a.id))
@@ -98,13 +90,9 @@ export async function createAutoLinkEdge(
 		context: string;
 	},
 ): Promise<boolean> {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const alias = (
-		coreStore(db) === "postgres" ? pgAlias : sqliteAlias
-	) as typeof sqliteAlias;
 	scope = { ...scope, ...normalizeTenantScope(scope) };
 	const a = alias(memoryFacts, "a");
-	const memoryEdges = coreTable(db, d1MemoryEdges);
+
 	const b = alias(memoryFacts, "b");
 	const e = alias(memoryEdges, "e");
 	const edgeCount = (fact: typeof a.id | typeof b.id) =>

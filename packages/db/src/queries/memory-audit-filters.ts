@@ -77,20 +77,18 @@ export function buildWhereClause(
 	addExactFilter(clauses, params, "fact_type", input.fact_type);
 	addExactFilter(clauses, params, "status", input.status);
 	addExactFilter(clauses, params, "source_session_id", input.source_session_id);
-	// `instr`, not LIKE: D1 caps a LIKE/GLOB pattern at 50 bytes, so a 48+
-	// character prefix or search failed as a D1_ERROR. `lower` on both sides
-	// keeps LIKE's ASCII case-insensitivity; no wildcard escaping is needed.
+	// Literal matches preserve user-supplied percent signs and underscores.
 	if (input.source_prefix) {
-		clauses.push("instr(lower(source), lower(?)) = 1");
-		params.push(input.source_prefix);
+		clauses.push("substr(lower(source),1,length(lower(?))) = lower(?)");
+		params.push(input.source_prefix, input.source_prefix);
 	}
 	if (input.producer) {
-		clauses.push("json_extract(metadata, '$.producer') = ?");
+		clauses.push("(metadata ->> 'producer') = ?");
 		params.push(input.producer);
 	}
 	if (input.search) {
 		clauses.push(
-			"(instr(lower(content), lower(?)) > 0 OR instr(lower(coalesce(summary, '')), lower(?)) > 0)",
+			"(replace(lower(content), lower(?), '') <> lower(content) OR replace(lower(summary), lower(?), '') <> lower(summary))",
 		);
 		params.push(input.search, input.search);
 	}

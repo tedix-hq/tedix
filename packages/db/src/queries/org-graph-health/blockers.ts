@@ -1,14 +1,10 @@
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { workItemRelations, workItems } from "../../schema-pg/core";
+
 import type { WorkItemDisposition } from "../../schema/work-item-enums";
-import {
-	workItemRelations as schemaWorkItemRelations,
-	workItems as schemaWorkItems,
-} from "../../schema/work-items";
+
 import { chunkForBoundParams } from "../../utils/batch";
 import { ORG_GRAPH_IN_LIST_CHUNK, TERMINAL_DISPOSITIONS } from "./shared";
 
@@ -50,12 +46,6 @@ export interface OrgGraphBlockerCounts {
 
 /** A `blocks` relation runs from blocker to dependent; both must be live in scope. */
 function canonEdgeQuery(db: DbClient, orgId: string, projectId?: string) {
-	const workItemRelations = coreTable(db, schemaWorkItemRelations);
-	const workItems = coreTable(db, schemaWorkItems);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	const relation = workItemRelations;
 	const wb = alias(workItems, "wb");
 	const wd = alias(workItems, "wd");
@@ -89,7 +79,6 @@ export async function getOrgGraphBlockers(
 	blockerTedis: OrgGraphBlockerTedi[];
 	counts: OrgGraphBlockerCounts;
 }> {
-	const workItems = coreTable(db, schemaWorkItems);
 	const projectWhere = projectId
 		? eq(workItems.projectId, projectId)
 		: undefined;

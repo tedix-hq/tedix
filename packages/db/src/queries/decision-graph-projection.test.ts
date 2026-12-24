@@ -1,12 +1,10 @@
-import { createMigratedPostgres } from "../test/test-postgres";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
 import { decisionEdges } from "../schema/decision-graph";
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getDecisionEdgeForProjection,
 	upsertDecisionEdges,
@@ -57,8 +55,7 @@ function d1BackfillFixture() {
 	)) {
 		sqlite.exec(statement);
 	}
-	const d1 = createD1Facade(sqlite);
-	return createDbClient(d1);
+	return sqlite;
 }
 
 async function fixture() {
@@ -81,8 +78,13 @@ const blocks = {
 
 describe("decision edge graph projection triggers", () => {
 	it("applies the legacy D1 decision edge backfill", async () => {
-		const db = d1BackfillFixture();
-		const events = await readGraphProjectionBatch(db, ORG, 0);
+		const sqlite = d1BackfillFixture();
+		const events = sqlite
+			.prepare(
+				"SELECT entity_kind AS entityKind, entity_id AS entityId, operation, payload FROM graph_projection_outbox WHERE organization_id=?",
+			)
+			.all(ORG)
+			.map((row) => ({ ...row, payload: JSON.parse(String(row.payload)) }));
 		expect(events).toEqual([
 			expect.objectContaining({
 				entityKind: "decision_edge",

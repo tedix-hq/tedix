@@ -1,18 +1,13 @@
+import { memoryDomains, memoryEdges, memoryFacts } from "../../schema-pg/core";
 /**
  * Memory Graph Query Helpers
  * CRUD operations for the knowledge graph — facts, edges, and domains.
  */
 
-import { coreTable } from "../../core-store/client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	memoryDomains as d1MemoryDomains,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-facts";
-import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
 
 export interface MemoryGraphStats {
 	totalFacts: number;
@@ -27,9 +22,6 @@ export async function getMemoryGraphStats(
 	db: DbClient,
 	tenantScope: TenantScope,
 ): Promise<MemoryGraphStats> {
-	const memoryDomains = coreTable(db, d1MemoryDomains);
-	const memoryEdges = coreTable(db, d1MemoryEdges);
-	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	// Run all independent queries in parallel
 	const [edgeResult, totalDomains, byType, byDomain, avgResult] =

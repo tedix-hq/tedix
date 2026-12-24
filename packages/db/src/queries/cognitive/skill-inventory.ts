@@ -5,22 +5,21 @@ import {
 	getColumns,
 	gte,
 	inArray,
-	isNull,
 	isNotNull,
+	isNull,
 	ne,
 	notExists,
 	or,
 	type SQL,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { skillEntries } from "../../schema-pg/core";
+
 import {
 	type CognitiveVisibility,
 	type SkillEntry,
-	skillEntries,
 } from "../../schema/cognitive";
 import type { SkillLifecycleState } from "../skill-lifecycle-types";
 import { readableSkillCondition } from "./skill-lookups";
@@ -35,11 +34,12 @@ const {
 	revisionReasoning: _revisionReasoning,
 	...skillSummaryColumns
 } = getColumns(skillEntries);
-function skillSummaryProjection(db: object) {
-	const [newline, carriageReturn, find] =
-		coreStore(db) === "postgres"
-			? [sql`chr(10)`, sql`chr(13)`, sql`strpos`]
-			: [sql`char(10)`, sql`char(13)`, sql`instr`];
+function skillSummaryProjection() {
+	const [newline, carriageReturn, find] = [
+		sql`chr(10)`,
+		sql`chr(13)`,
+		sql`strpos`,
+	];
 	return {
 		...skillSummaryColumns,
 		content: sql<string>`CASE
@@ -57,10 +57,8 @@ function skillSummaryProjection(db: object) {
 	};
 }
 
-function improvementTag(db: object): SQL {
-	return coreStore(db) === "postgres"
-		? sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${skillEntries.tags}) = 'array' THEN ${skillEntries.tags} ELSE '[]'::jsonb END) AS tag(value) WHERE tag.value = 'workflow-improvement')`
-		: sql`EXISTS (SELECT 1 FROM json_each(${skillEntries.tags}) WHERE value = 'workflow-improvement')`;
+function improvementTag(): SQL {
+	return sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${skillEntries.tags}) = 'array' THEN ${skillEntries.tags} ELSE '[]'::jsonb END) AS tag(value) WHERE tag.value = 'workflow-improvement')`;
 }
 
 export async function listAllSkillsForOrg(
@@ -88,10 +86,7 @@ export async function listAllSkillsForOrg(
 ): Promise<{ entries: SkillEntry[]; total: number }> {
 	const conditions = [eq(skillEntries.organizationId, orgId)];
 	if (options?.catalogView) {
-		const tags =
-			coreStore(db) === "postgres"
-				? sql`jsonb_array_elements_text(coalesce(${skillEntries.tags}, '[]'::jsonb))`
-				: sql`json_each(${skillEntries.tags})`;
+		const tags = sql`jsonb_array_elements_text(coalesce(${skillEntries.tags}, '[]'::jsonb))`;
 		const category = sql`case
 			when exists (select 1 from ${tags} where value = 'flow-ephemeral')
 				then 'scripts'
@@ -105,13 +100,13 @@ export async function listAllSkillsForOrg(
 	}
 	if (options?.excludeImprovements) {
 		conditions.push(
-			sql`(${skillEntries.sourceSkillId} IS NULL OR NOT ${improvementTag(db)})`,
+			sql`(${skillEntries.sourceSkillId} IS NULL OR NOT ${improvementTag()})`,
 		);
 	}
 	if (options?.improvementsOf) {
 		conditions.push(
 			eq(skillEntries.sourceSkillId, options.improvementsOf),
-			improvementTag(db),
+			improvementTag(),
 		);
 	}
 	if (options?.excludeArchived) {
@@ -138,7 +133,7 @@ export async function listAllSkillsForOrg(
 		conditions.push(readableSkillCondition(options.tediId));
 		if (!options.lifecycleState)
 			conditions.push(ne(skillEntries.lifecycleState, "draft"));
-		const override = alias(coreTable(db, skillEntries), "tedi_skill_override");
+		const override = alias(skillEntries, "tedi_skill_override");
 		// Selecting a constant keeps this per-row probe inside the covering
 		// idx_skill_entries_org_tedi_supersedes index.
 		conditions.push(
@@ -189,9 +184,7 @@ export async function listAllSkillsForOrg(
 	const [entries, total] = await Promise.all([
 		db
 			.select(
-				options?.summary
-					? skillSummaryProjection(db)
-					: getColumns(skillEntries),
+				options?.summary ? skillSummaryProjection() : getColumns(skillEntries),
 			)
 			.from(skillEntries)
 			.where(whereClause)
@@ -250,13 +243,11 @@ export async function listExecutableSkillWorkflowsForOrg(
 }> {
 	const conditions: SQL[] = [
 		eq(skillEntries.organizationId, orgId),
-		coreStore(db) === "postgres"
-			? sql`jsonb_typeof(${skillEntries.files} -> 'scripts/workflow.ts') = 'string'`
-			: sql`json_type(${skillEntries.files}, '$."scripts/workflow.ts"') = 'text'`,
+		sql`jsonb_typeof(${skillEntries.files} -> 'scripts/workflow.ts') = 'string'`,
 	];
 	if (options?.excludeImprovements) {
 		conditions.push(
-			sql`(${skillEntries.sourceSkillId} IS NULL OR NOT ${improvementTag(db)})`,
+			sql`(${skillEntries.sourceSkillId} IS NULL OR NOT ${improvementTag()})`,
 		);
 	}
 	if (options?.lifecycleState) {
