@@ -1,11 +1,13 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import {
 	listMemberInferenceModels,
+	memberInferenceMetadata,
 	withAuthorizedMemberInference,
 } from "./member-inference";
 
 const mocks = vi.hoisted(() => ({
 	validateToken: vi.fn(),
+	resourceScopes: vi.fn(),
 	grant: vi.fn(),
 	project: vi.fn(),
 }));
@@ -24,6 +26,9 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 }));
 vi.mock("../lib/human-mcp-grant-verify", () => ({
 	verifyHumanMcpGrant: mocks.grant,
+}));
+vi.mock("../lib/mcp-grant", () => ({
+	registeredResourceScopes: mocks.resourceScopes,
 }));
 vi.mock("../services/model-catalog-projection", () => ({
 	buildModelCatalogProjection: mocks.project,
@@ -58,6 +63,34 @@ beforeEach(() => {
 		allowed: true,
 		effectiveScopes: ["inference.invoke"],
 		organizations: [{ organizationId: "org-a", descopeTenantId: "tenant-a" }],
+	});
+});
+
+it("directs sign-in only to a registered inference-only resource", async () => {
+	const env = {
+		API_URL: origin,
+		DESCOPE_PROJECT_ID: "project",
+	} as CloudflareEnv;
+	const challenge = await withAuthorizedMemberInference(
+		new Request("https://other.test/v1/models"),
+		env,
+		listMemberInferenceModels,
+	);
+	expect(challenge.status).toBe(401);
+	expect(challenge.headers.get("www-authenticate")).toContain(
+		`resource_metadata="${origin}/.well-known/oauth-protected-resource/v1"`,
+	);
+	mocks.resourceScopes.mockResolvedValue(
+		new Set(["inference.invoke", "connections.execute"]),
+	);
+	expect((await memberInferenceMetadata(env)).status).toBe(503);
+	mocks.resourceScopes.mockResolvedValue(new Set(["inference.invoke"]));
+	expect(await (await memberInferenceMetadata(env)).json()).toMatchObject({
+		resource: `${origin}/v1`,
+		authorization_servers: [
+			"https://api.descope.com/v1/apps/agentic/project/resource",
+		],
+		scopes_supported: ["inference.invoke"],
 	});
 });
 

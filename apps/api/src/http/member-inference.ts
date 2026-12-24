@@ -5,12 +5,17 @@ import {
 } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { validateToken } from "@tedix/auth/jwt";
 import { hasResourceAudience } from "@tedix/auth/resource-audience";
-import { extractJwtScopes } from "@tedix/auth/types";
+import {
+	DESCOPE_MANAGEMENT_BASE_URL,
+	extractJwtScopes,
+} from "@tedix/auth/types";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { d1ClientFactory } from "@tedix/db/d1-client-factory";
 import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
+import { getDescopeAuthServerUrl } from "@tedix/mcp-shared/well-known/oauth";
 import { verifyHumanMcpGrant } from "../lib/human-mcp-grant-verify";
+import { registeredResourceScopes } from "../lib/mcp-grant";
 import { buildModelCatalogProjection } from "../services/model-catalog-projection";
 
 const scope = "inference.invoke";
@@ -22,16 +27,62 @@ const protocolScopes = new Set([
 ]);
 const headers = { "Cache-Control": "private, no-store" };
 
-function refuse(status: number, code: string) {
+function refuse(status: number, code: string, apiUrl?: string) {
 	return Response.json(
 		{ error: { type: code, code, message: code.replaceAll("_", " ") } },
 		{
 			status,
 			headers:
-				status === 401
-					? { ...headers, "WWW-Authenticate": `Bearer scope="${scope}"` }
+				status === 401 && apiUrl
+					? {
+							...headers,
+							"WWW-Authenticate": `Bearer scope="${scope}", resource_metadata="${new URL("/.well-known/oauth-protected-resource/v1", apiUrl).href}"`,
+						}
 					: headers,
 		},
+	);
+}
+
+function inferenceDb(env: CloudflareEnv) {
+	return isD1CoreStore(env)
+		? d1ClientFactory().createDbSession(env.DB, null, "first-primary").db
+		: coreDb(env);
+}
+
+export async function memberInferenceMetadata(env: CloudflareEnv) {
+	const resourceUrl = new URL("/v1", env.API_URL).href;
+	const db = inferenceDb(env);
+	const resource = await getMcpConsentResource(db, { resourceUrl });
+	const serverId = resource?.metadata?.mcpConfig?.descopeResourceId;
+	if (
+		!resource ||
+		typeof serverId !== "string" ||
+		!/^[a-zA-Z0-9_-]+$/.test(serverId)
+	)
+		return refuse(503, "inference_resource_unavailable");
+	const supported = await registeredResourceScopes(
+		db,
+		env,
+		resource,
+		serverId,
+		resourceUrl,
+	).catch(() => null);
+	if (supported?.size !== 1 || !supported.has(scope))
+		return refuse(503, "inference_resource_unavailable");
+	return Response.json(
+		{
+			resource: resourceUrl,
+			authorization_servers: [
+				getDescopeAuthServerUrl(
+					env.DESCOPE_PROJECT_ID,
+					serverId,
+					DESCOPE_MANAGEMENT_BASE_URL,
+				),
+			],
+			scopes_supported: [scope],
+			bearer_methods_supported: ["header"],
+		},
+		{ headers },
 	);
 }
 
@@ -50,7 +101,7 @@ export async function withAuthorizedMemberInference(
 	const token = /^Bearer ([^\s,]+)$/i.exec(
 		request.headers.get("authorization") ?? "",
 	)?.[1];
-	if (!token) return refuse(401, "inference_token_required");
+	if (!token) return refuse(401, "inference_token_required", env.API_URL);
 	const claims = await validateToken(token, {
 		projectId: env.DESCOPE_PROJECT_ID,
 		baseUrl: env.DESCOPE_BASE_URL,
@@ -61,15 +112,13 @@ export async function withAuthorizedMemberInference(
 		claims.token_type !== "access_token" ||
 		!hasResourceAudience(claims, resourceUrl)
 	)
-		return refuse(401, "invalid_inference_token");
+		return refuse(401, "invalid_inference_token", env.API_URL);
 	const capabilities = extractJwtScopes(claims).filter(
 		(name) => !protocolScopes.has(name),
 	);
 	if (capabilities.length !== 1 || capabilities[0] !== scope)
 		return refuse(403, "inference_only_grant_required");
-	const db = isD1CoreStore(env)
-		? d1ClientFactory().createDbSession(env.DB, null, "first-primary").db
-		: coreDb(env);
+	const db = inferenceDb(env);
 	const resource = await getMcpConsentResource(db, { resourceUrl });
 	if (!resource) return refuse(503, "inference_resource_unavailable");
 	const grant = VerifySignedHumanMcpGrantInputSchema.safeParse({

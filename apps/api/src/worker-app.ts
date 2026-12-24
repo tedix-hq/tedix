@@ -33,6 +33,11 @@ registerPublicBlueprintRoutes(app);
 registerPoppyAgentRoutes(app);
 registerPoppyIssuerRoutes(app);
 registerRpcRoutes(app, apiRouter);
+// authz: public OAuth discovery identifies the inference resource before sign-in.
+app.get("/.well-known/oauth-protected-resource/v1", async (c) => {
+	const { memberInferenceMetadata } = await import("./http/member-inference");
+	return memberInferenceMetadata(c.env);
+});
 app.get("/v1/models", async (c) => {
 	const { withAuthorizedMemberInference, listMemberInferenceModels } =
 		await import("./http/member-inference");
