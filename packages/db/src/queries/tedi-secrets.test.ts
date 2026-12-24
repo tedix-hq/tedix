@@ -1,10 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
-import { tediSecrets } from "../schema/tedi-secrets";
-import { tedis } from "../schema/tedis";
+import { organizations, tediSecrets, tedis } from "../schema-pg/core";
 import { chunkForBoundParams } from "../utils/batch";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
@@ -29,7 +26,7 @@ describe("tedi secrets on Postgres", () => {
 		close = fixture.close;
 		exec = (ddl) => fixture.engine.exec(ddl);
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org", name: "Example", slug: "example" });
 		const tediRows = [
 			{
@@ -75,7 +72,7 @@ describe("tedi secrets on Postgres", () => {
 			})),
 		];
 		for (const chunk of chunkForBoundParams(tediRows, 5))
-			await db.insert(coreTable(db, tedis)).values(chunk);
+			await db.insert(tedis).values(chunk);
 	}, 30_000);
 	afterAll(async () => {
 		await close?.();
@@ -103,7 +100,7 @@ describe("tedi secrets on Postgres", () => {
 			})),
 		);
 		for (const chunk of chunkForBoundParams(secretRows, 10))
-			await db.insert(coreTable(db, tediSecrets)).values(chunk);
+			await db.insert(tediSecrets).values(chunk);
 		// 25 older keyless tedis must not fill the limit and hide "due".
 		expect(
 			await listTediAccessKeysDueForRotation(db, {
@@ -228,7 +225,7 @@ describe("tedi secrets on Postgres", () => {
 				encryptedAccessKeyId: "new-id",
 			}),
 		).rejects.toThrow();
-		const secrets = coreTable(db, tediSecrets);
+		const secrets = tediSecrets;
 		expect(
 			await db
 				.select({ name: secrets.name, value: secrets.encryptedValue })
