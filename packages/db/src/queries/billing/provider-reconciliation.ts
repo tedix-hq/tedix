@@ -1,13 +1,11 @@
+import {
+	billingProviderReconciliations,
+	billingUsageCharges,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
-import {
-	type BillingProviderReconciliation,
-	billingProviderReconciliations as schemaBillingProviderReconciliations,
-} from "../../schema/billing";
-import { billingUsageCharges as schemaBillingUsageCharges } from "../../schema/billing-usage";
+import { type BillingProviderReconciliation } from "../../schema/billing";
 
 export async function readBillingProviderReconciliation(
 	db: DbClient,
@@ -18,7 +16,7 @@ export async function readBillingProviderReconciliation(
 		periodEnd: string;
 	},
 ) {
-	const receipts = coreTable(db, schemaBillingProviderReconciliations);
+	const receipts = billingProviderReconciliations;
 	const [receipt] = await db
 		.select({
 			status: receipts.status,
@@ -77,10 +75,10 @@ export async function recordBillingProviderReconciliation(
 	) {
 		throw new Error("Provider reconciliation cost must be non-negative micros");
 	}
-	const chargesTable = coreTable(db, schemaBillingUsageCharges);
+	const chargesTable = billingUsageCharges;
 	const providerResourceFilter = sql`(${input.providerResource} = '' OR COALESCE(
-		${jsonRead(db, chargesTable.metadata, ["providerResource"])},
-		${jsonRead(db, chargesTable.metadata, ["deployment"])},
+		${chargesTable.metadata} ->> 'providerResource',
+		${chargesTable.metadata} ->> 'deployment',
 		''
 	) = ${input.providerResource})`;
 	const totals = await db
@@ -120,7 +118,7 @@ export async function recordBillingProviderReconciliation(
 		: Math.abs(varianceMicros) <= toleranceMicros
 			? "matched"
 			: "variance";
-	const reconciliations = coreTable(db, schemaBillingProviderReconciliations);
+	const reconciliations = billingProviderReconciliations;
 	const [row] = await db
 		.insert(reconciliations)
 		.values({
@@ -174,8 +172,8 @@ export async function recordBillingProviderReconciliation(
 				sql`${chargesTable.occurredAt} < ${input.periodEnd}`,
 				input.providerResource
 					? sql`COALESCE(
-							${jsonRead(db, chargesTable.metadata, ["providerResource"])},
-							${jsonRead(db, chargesTable.metadata, ["deployment"])},
+							${chargesTable.metadata} ->> 'providerResource',
+							${chargesTable.metadata} ->> 'deployment',
 							''
 						) = ${input.providerResource}`
 					: sql`1 = 1`,

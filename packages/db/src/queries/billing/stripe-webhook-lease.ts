@@ -1,34 +1,19 @@
+import { stripeWebhookEvents } from "../../schema-pg/core";
 import { and, eq, gt, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import {
-	type StripeWebhookEvent,
-	stripeWebhookEvents as schemaStripeWebhookEvents,
-} from "../../schema/billing";
+import { type StripeWebhookEvent } from "../../schema/billing";
 
 export type StripeWebhookLease = Pick<
 	StripeWebhookEvent,
 	"eventId" | "attemptCount"
 >;
 
-function ownsStripeWebhookLease(
-	db: DbClient,
-	stripeWebhookEvents: typeof schemaStripeWebhookEvents,
-	lease: StripeWebhookLease,
-) {
+function ownsStripeWebhookLease(lease: StripeWebhookLease) {
 	return and(
 		eq(stripeWebhookEvents.eventId, lease.eventId),
 		eq(stripeWebhookEvents.status, "processing"),
 		eq(stripeWebhookEvents.attemptCount, lease.attemptCount),
-		gt(
-			coreStore(db) === "postgres"
-				? sql`${stripeWebhookEvents.leaseExpiresAt}::timestamptz`
-				: sql`${stripeWebhookEvents.leaseExpiresAt}`,
-			coreStore(db) === "postgres"
-				? sql`now()`
-				: sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-		),
+		gt(sql`${stripeWebhookEvents.leaseExpiresAt}::timestamptz`, sql`now()`),
 	);
 }
 
@@ -40,7 +25,6 @@ export function buildMarkStripeWebhookEventProcessedStatement(
 	},
 	guard?: SQL,
 ) {
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
 	return db
 		.update(stripeWebhookEvents)
 		.set({
@@ -51,14 +35,13 @@ export function buildMarkStripeWebhookEventProcessedStatement(
 			processedAt: input.now,
 			updatedAt: input.now,
 		})
-		.where(and(ownsStripeWebhookLease(db, stripeWebhookEvents, input), guard));
+		.where(and(ownsStripeWebhookLease(input), guard));
 }
 
 export async function markStripeWebhookEventProcessed(
 	db: DbClient,
 	input: StripeWebhookLease & { outcome: string; now: string },
 ): Promise<boolean> {
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
 	const [processed] = await buildMarkStripeWebhookEventProcessedStatement(
 		db,
 		input,
@@ -73,7 +56,6 @@ export async function markStripeWebhookEventFailed(
 		now: string;
 	},
 ): Promise<void> {
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
 	await db
 		.update(stripeWebhookEvents)
 		.set({
@@ -82,5 +64,5 @@ export async function markStripeWebhookEventFailed(
 			lastError: input.error.slice(0, 2_000),
 			updatedAt: input.now,
 		})
-		.where(ownsStripeWebhookLease(db, stripeWebhookEvents, input));
+		.where(ownsStripeWebhookLease(input));
 }

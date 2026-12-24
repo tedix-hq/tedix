@@ -1,15 +1,12 @@
+import { billingAccounts, stripeWebhookEvents } from "../../schema-pg/core";
 /** Canonical billing stripe-webhooks queries. */
 
 import { and, eq, exists, gt, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import {
 	type BillingAccount,
 	type BillingPlanVersion,
-	billingAccounts as schemaBillingAccounts,
 	type StripeWebhookEvent,
-	stripeWebhookEvents as schemaStripeWebhookEvents,
 } from "../../schema/billing";
 import { buildApplyOrganizationPlanFeaturesStatement } from "../organizations/features";
 import { buildUpdateStripeBillingAccountStatement } from "./billing-accounts";
@@ -30,7 +27,6 @@ export async function claimStripeWebhookEvent(
 		leaseExpiresAt: string;
 	},
 ): Promise<{ claimed: boolean; event: StripeWebhookEvent }> {
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
 	const [claimed] = await db
 		.insert(stripeWebhookEvents)
 		.values({
@@ -80,7 +76,6 @@ export async function hasNewerProcessedStripeWebhookEvent(
 		eventId: string;
 	},
 ): Promise<boolean> {
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
 	const [newer] = await db
 		.select({ eventId: stripeWebhookEvents.eventId })
 		.from(stripeWebhookEvents)
@@ -128,8 +123,6 @@ export async function applyStripeBillingWebhook(
 ): Promise<StripeBillingWebhookOutcome> {
 	const { organizationId } = input.account;
 	const customerKey = `${input.stripeEnvironment}:${input.stripeCustomerId}`;
-	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
 	const plan =
 		input.planVersion ??
 		(await requireActiveBillingPlan(db, input.planKey, input.now));
@@ -154,8 +147,8 @@ export async function applyStripeBillingWebhook(
 					billingAccounts.entitlementVersion,
 					input.account.entitlementVersion,
 				),
-				sql`${billingAccounts.stripeCustomerId} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${input.account.stripeCustomerId}`,
-				sql`${billingAccounts.stripeEnvironment} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${input.account.stripeEnvironment}`,
+				sql`${billingAccounts.stripeCustomerId} IS NOT DISTINCT FROM ${input.account.stripeCustomerId}`,
+				sql`${billingAccounts.stripeEnvironment} IS NOT DISTINCT FROM ${input.account.stripeEnvironment}`,
 			),
 		),
 	);

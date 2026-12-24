@@ -1,14 +1,15 @@
+import {
+	billingGatewayReconciliations,
+	billingUsageCharges,
+} from "../../schema-pg/core";
 /** Daily ledger-vs-AI-Gateway cost reconciliation rows. */
 
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
-import { billingUsageCharges as schemaBillingUsageCharges } from "../../schema/billing-usage";
+import { pgTextArray } from "../../core-store/dialect";
 import {
 	type BillingGatewayReconciliationRow,
 	type NewBillingGatewayReconciliationRow,
-	billingGatewayReconciliations as schemaBillingGatewayReconciliations,
 } from "../../schema/billing-gateway-reconciliations";
 import { chunkForBoundParams } from "../../utils/batch";
 
@@ -35,7 +36,6 @@ export async function sumLedgerCostByProviderModel(
 	db: DbQueryClient,
 	params: LedgerCostByProviderModelParams,
 ): Promise<LedgerCostByProviderModelResult[]> {
-	const billingUsageCharges = coreTable(db, schemaBillingUsageCharges);
 	const rows = await db
 		.select({
 			provider: billingUsageCharges.provider,
@@ -51,7 +51,7 @@ export async function sumLedgerCostByProviderModel(
 			and(
 				gte(billingUsageCharges.occurredAt, params.sinceInclusive),
 				lt(billingUsageCharges.occurredAt, params.untilExclusive),
-				sql`COALESCE(${jsonRead(db, billingUsageCharges.metadata, ["gatewayId"])}, ${params.gatewayId}) = ${params.gatewayId}`,
+				sql`COALESCE(${billingUsageCharges.metadata} ->> 'gatewayId', ${params.gatewayId}) = ${params.gatewayId}`,
 			),
 		)
 		.groupBy(billingUsageCharges.provider, billingUsageCharges.model);
@@ -68,7 +68,6 @@ export async function getGatewayLedgerCharges(
 	db: DbQueryClient,
 	params: { gatewayId: string; gatewayLogIds: string[] },
 ) {
-	const billingUsageCharges = coreTable(db, schemaBillingUsageCharges);
 	return db
 		.select({
 			gatewayLogId: billingUsageCharges.gatewayLogId,
@@ -78,8 +77,8 @@ export async function getGatewayLedgerCharges(
 		.from(billingUsageCharges)
 		.where(
 			and(
-				anyIds(db, billingUsageCharges.gatewayLogId, params.gatewayLogIds),
-				sql`COALESCE(${jsonRead(db, billingUsageCharges.metadata, ["gatewayId"])}, ${params.gatewayId}) = ${params.gatewayId}`,
+				sql`${billingUsageCharges.gatewayLogId} = ANY(${pgTextArray(params.gatewayLogIds)}::text[])`,
+				sql`COALESCE(${billingUsageCharges.metadata} ->> 'gatewayId', ${params.gatewayId}) = ${params.gatewayId}`,
 			),
 		);
 }
@@ -105,10 +104,6 @@ export async function replaceGatewayReconciliationDay(
 		if (row.day !== params.day || row.gatewayId !== params.gatewayId)
 			throw new Error("Reconciliation row does not belong to the replaced day");
 	}
-	const billingGatewayReconciliations = coreTable(
-		db,
-		schemaBillingGatewayReconciliations,
-	);
 	const remove = db
 		.delete(billingGatewayReconciliations)
 		.where(
@@ -127,10 +122,6 @@ export async function replaceGatewayReconciliationDay(
 export async function getLatestGatewayReconciliation(
 	db: DbQueryClient,
 ): Promise<BillingGatewayReconciliationRow[]> {
-	const billingGatewayReconciliations = coreTable(
-		db,
-		schemaBillingGatewayReconciliations,
-	);
 	return db
 		.select()
 		.from(billingGatewayReconciliations)

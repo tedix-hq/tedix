@@ -1,14 +1,12 @@
+import { billingCreditMeterOutbox } from "../../schema-pg/core";
 /** Pay-as-you-go credit meter outbox queries. */
 
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { billingCreditMeterOutbox as schemaBillingCreditMeterOutbox } from "../../schema/billing-credits";
+import { pgTextArray } from "../../core-store/dialect";
 
 /** One queued export of pay-as-you-go credits to the Stripe meter. */
-export type CreditMeterOutboxRow =
-	typeof schemaBillingCreditMeterOutbox.$inferSelect;
+export type CreditMeterOutboxRow = typeof billingCreditMeterOutbox.$inferSelect;
 
 export async function claimStripeMeterOutbox(
 	db: DbClient,
@@ -19,10 +17,6 @@ export async function claimStripeMeterOutbox(
 		limit: number;
 	},
 ): Promise<CreditMeterOutboxRow[]> {
-	const billingCreditMeterOutbox = coreTable(
-		db,
-		schemaBillingCreditMeterOutbox,
-	);
 	const candidates = await db
 		.select({ id: billingCreditMeterOutbox.id })
 		.from(billingCreditMeterOutbox)
@@ -63,11 +57,7 @@ export async function claimStripeMeterOutbox(
 					billingCreditMeterOutbox.stripeEnvironment,
 					input.stripeEnvironment ?? "live",
 				),
-				anyIds(
-					db,
-					billingCreditMeterOutbox.id,
-					candidates.map((row) => row.id),
-				),
+				sql`${billingCreditMeterOutbox.id} = ANY(${pgTextArray(candidates.map((row) => row.id))}::text[])`,
 				inArray(billingCreditMeterOutbox.status, [
 					"pending",
 					"failed",
@@ -91,10 +81,6 @@ export async function markStripeMeterOutboxSent(
 		now: string;
 	},
 ): Promise<void> {
-	const billingCreditMeterOutbox = coreTable(
-		db,
-		schemaBillingCreditMeterOutbox,
-	);
 	await db
 		.update(billingCreditMeterOutbox)
 		.set({
@@ -132,10 +118,6 @@ export async function markStripeMeterOutboxFailed(
 	},
 ): Promise<void> {
 	const maxAttempts = input.maxAttempts ?? STRIPE_METER_OUTBOX_MAX_ATTEMPTS;
-	const billingCreditMeterOutbox = coreTable(
-		db,
-		schemaBillingCreditMeterOutbox,
-	);
 	await db
 		.update(billingCreditMeterOutbox)
 		.set({

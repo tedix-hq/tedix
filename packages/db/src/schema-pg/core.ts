@@ -53,7 +53,13 @@ import type {
 	BillingPlanKey,
 	BillingPlanStatus,
 	BillingInferencePolicyScope,
+	BillingReconciliationStatus,
+	StripeWebhookEventStatus,
 } from "../schema/billing";
+import type {
+	BillingGatewayReconciliationStatus,
+	GatewayReconciliationCoverage,
+} from "../schema/billing-gateway-reconciliations";
 import type { CreditFxRate } from "@tedix/api-contract/schemas/billing";
 import type {
 	OrganizationFeatures,
@@ -2102,8 +2108,10 @@ export const billingGatewayReconciliations = pgTable(
 		gatewayRequestCount: bigint("gateway_request_count", { mode: "number" })
 			.notNull()
 			.default(0),
-		coverage: jsonb("coverage"),
-		status: text("status").notNull(),
+		coverage: jsonb("coverage").$type<GatewayReconciliationCoverage>(),
+		status: text("status")
+			.$type<BillingGatewayReconciliationStatus>()
+			.notNull(),
 		computedAt: text("computed_at")
 			.notNull()
 			.default(
@@ -2480,11 +2488,17 @@ export const billingProviderReconciliations = pgTable(
 		usageRowCount: bigint("usage_row_count", { mode: "number" })
 			.notNull()
 			.default(0),
-		status: text("status").notNull().default("pending"),
+		status: text("status")
+			.$type<BillingReconciliationStatus>()
+			.notNull()
+			.default("pending"),
 		evidenceRef: text("evidence_ref"),
 		reconciledBy: text("reconciled_by"),
 		reconciledAt: text("reconciled_at"),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -10395,7 +10409,10 @@ export const stripeWebhookEvents = pgTable(
 		eventType: text("event_type").notNull(),
 		entityKey: text("entity_key").notNull(),
 		eventCreatedAt: bigint("event_created_at", { mode: "number" }).notNull(),
-		status: text("status").notNull().default("processing"),
+		status: text("status")
+			.$type<StripeWebhookEventStatus>()
+			.notNull()
+			.default("processing"),
 		attemptCount: bigint("attempt_count", { mode: "number" })
 			.notNull()
 			.default(1),

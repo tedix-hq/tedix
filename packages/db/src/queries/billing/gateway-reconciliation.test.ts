@@ -6,18 +6,15 @@ import {
 	expect,
 	it,
 } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { billingPlanVersions } from "../../schema/billing";
 import {
+	billingGatewayReconciliations,
+	billingPlanVersions,
 	billingUsageCharges,
 	billingUsagePeriods,
-} from "../../schema/billing-usage";
-import {
-	type NewBillingGatewayReconciliationRow,
-	billingGatewayReconciliations,
-} from "../../schema/billing-gateway-reconciliations";
-import { organizations } from "../../schema/organizations";
+	organizations,
+} from "../../schema-pg/core";
+import type { NewBillingGatewayReconciliationRow } from "../../schema/billing-gateway-reconciliations";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	getGatewayLedgerCharges,
@@ -29,9 +26,9 @@ import {
 async function openStore() {
 	const { db, close } = await createMigratedPostgres();
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values({ id: "org-1", name: "Org", slug: "org-1" });
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id: "plan",
 		planKey: "starter",
 		version: 1,
@@ -41,7 +38,7 @@ async function openStore() {
 		maxIterationsPerTask: 10,
 		effectiveAt: "2026-11-01T00:00:00.000Z",
 	});
-	await db.insert(coreTable(db, billingUsagePeriods)).values({
+	await db.insert(billingUsagePeriods).values({
 		id: "period-1",
 		organizationId: "org-1",
 		planVersionId: "plan",
@@ -98,12 +95,12 @@ describe("gateway reconciliation queries", () => {
 	}, 60_000);
 	afterAll(() => close());
 	beforeEach(async () => {
-		await db.delete(coreTable(db, billingUsageCharges));
-		await db.delete(coreTable(db, billingGatewayReconciliations));
+		await db.delete(billingUsageCharges);
+		await db.delete(billingGatewayReconciliations);
 	});
 
 	it("matches delayed zero-cost charges by log ID without crossing gateways", async () => {
-		await db.insert(coreTable(db, billingUsageCharges)).values([
+		await db.insert(billingUsageCharges).values([
 			charge({
 				gatewayLogId: "matched",
 				providerCostMicros: 0,
@@ -143,7 +140,7 @@ describe("gateway reconciliation queries", () => {
 			// No recorded gateway still counts, so it can surface as ledger-only.
 			charge({ provider: "typesafe", model: "typesafe/jev", metadata: {} }),
 		])
-			await db.insert(coreTable(db, billingUsageCharges)).values(value);
+			await db.insert(billingUsageCharges).values(value);
 
 		const rows = await sumLedgerCostByProviderModel(db, {
 			gatewayId: "test-llm-gateway",

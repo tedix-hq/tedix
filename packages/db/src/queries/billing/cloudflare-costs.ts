@@ -1,19 +1,20 @@
+import {
+	billingCloudflareDailyCosts,
+	billingProviderReconciliations,
+	billingUsageCharges,
+	organizations,
+} from "../../schema-pg/core";
 import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
-import { billingProviderReconciliations as schemaReconciliations } from "../../schema/billing";
-import { billingCloudflareDailyCosts as schemaCosts } from "../../schema/billing-provider-costs";
-import { billingUsageCharges as schemaCharges } from "../../schema/billing-usage";
-import { organizations as schemaOrganizations } from "../../schema/organizations";
 
-export type CloudflareDailyCost = typeof schemaCosts.$inferSelect;
+export type CloudflareDailyCost =
+	typeof billingCloudflareDailyCosts.$inferSelect;
 
 export async function upsertCloudflareDailyCost(
 	db: DbQueryClient,
 	row: CloudflareDailyCost,
 ) {
-	const costs = coreTable(db, schemaCosts);
+	const costs = billingCloudflareDailyCosts;
 	await db
 		.insert(costs)
 		.values(row)
@@ -34,7 +35,7 @@ export async function listCloudflareDailyCosts(
 	to: string,
 	accountId?: string,
 ) {
-	const costs = coreTable(db, schemaCosts);
+	const costs = billingCloudflareDailyCosts;
 	return db
 		.select()
 		.from(costs)
@@ -53,8 +54,8 @@ export async function sumCloudflareWorkersAiCredits(
 	from: string,
 	until: string,
 ) {
-	const charges = coreTable(db, schemaCharges);
-	const orgs = coreTable(db, schemaOrganizations);
+	const charges = billingUsageCharges;
+	const orgs = organizations;
 	const [total] = await db
 		.select({
 			credits: sql`COALESCE(SUM(${charges.credits}), 0)`.mapWith(Number),
@@ -78,7 +79,7 @@ export async function listCloudflareWorkersAiReconciliations(
 	db: DbQueryClient,
 	input: { accountId: string; from: string; until: string },
 ) {
-	const receipts = coreTable(db, schemaReconciliations);
+	const receipts = billingProviderReconciliations;
 	return db
 		.select({
 			periodStart: receipts.periodStart,
@@ -91,7 +92,7 @@ export async function listCloudflareWorkersAiReconciliations(
 				eq(receipts.provider, "workers-ai"),
 				eq(receipts.providerResource, ""),
 				eq(receipts.reconciledBy, "job:cloudflare-billable-usage"),
-				eq(jsonRead(db, receipts.metadata, ["accountId"]), input.accountId),
+				eq(sql`${receipts.metadata} ->> 'accountId'`, input.accountId),
 				gte(receipts.periodStart, input.from),
 				lt(receipts.periodStart, input.until),
 			),
