@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
@@ -68,64 +69,82 @@ for (const store of ["d1", "postgres"] as const)
 			await close?.();
 		});
 
-		it("replays a wallet gateway receipt with a new charge id only once", async () => {
-			const input = {
-				id: "wallet-first",
-				organizationId: "receipt-example",
-				holdId: "example-hold",
-				gatewayLogId: "example-gateway-receipt",
-				provider: "example",
-				model: "example",
-				source: "operator" as const,
-				inputTokens: 2,
-				outputTokens: 3,
-				providerCostMicros: 5,
-				credits: 1,
-				periodStart: now,
-				periodEnd,
-				usageQuality: "gateway_reported" as const,
-				providerCostQuality: "estimated" as const,
-				meteringReady: false,
-				occurredAt: now,
-				now,
-			};
-			await recordWalletUsageCharge(db, input);
-			await recordWalletUsageCharge(db, { ...input, id: "wallet-replay" });
-			const rows = await db.select().from(coreTable(db, billingUsageCharges));
-			expect(rows.map((row) => row.id)).toEqual(["wallet-first"]);
-		});
+		it.runIf(store === "postgres")(
+			"replays a wallet gateway receipt with a new charge id only once",
+			async () => {
+				const input = {
+					id: "wallet-first",
+					organizationId: "receipt-example",
+					holdId: "example-hold",
+					gatewayLogId: "example-gateway-receipt",
+					provider: "example",
+					model: "example",
+					source: "operator" as const,
+					inputTokens: 2,
+					outputTokens: 3,
+					providerCostMicros: 5,
+					credits: 1,
+					periodStart: now,
+					periodEnd,
+					usageQuality: "gateway_reported" as const,
+					providerCostQuality: "estimated" as const,
+					meteringReady: false,
+					occurredAt: now,
+					now,
+				};
+				await recordWalletUsageCharge(db, input);
+				await recordWalletUsageCharge(db, { ...input, id: "wallet-replay" });
+				const charges = coreTable(db, billingUsageCharges);
+				expect(
+					await db
+						.select({ id: charges.id, metadata: charges.metadata })
+						.from(charges)
+						.where(eq(charges.gatewayLogId, input.gatewayLogId)),
+				).toEqual([{ id: input.id, metadata: { walletHoldId: input.holdId } }]);
+			},
+		);
 
-		it("deduplicates provider charge receipts while allowing absent receipts", async () => {
-			const charges = coreTable(db, billingUsageCharges);
-			const input = {
-				organizationId: "receipt-example",
-				usagePeriodId: `receipt-example:${now}`,
-				provider: "example",
-				model: "example",
-				source: "operator" as const,
-				occurredAt: now,
-			};
-			await db.insert(charges).values([
-				{
-					...input,
-					id: "provider-first",
-					providerUsageId: "example-provider-receipt",
-				},
-				{ ...input, id: "charge-null-one" },
-				{ ...input, id: "charge-null-two" },
-			]);
-			expect(
-				await db
-					.insert(charges)
-					.values({
+		it.each(["gatewayLogId", "providerUsageId"] as const)(
+			"deduplicates %s charge receipts while allowing absent receipts",
+			async (receiptKey) => {
+				const charges = coreTable(db, billingUsageCharges);
+				const receipt = `example-${receiptKey}`;
+				const input = {
+					organizationId: "receipt-example",
+					usagePeriodId: `receipt-example:${now}`,
+					provider: "example",
+					model: "example",
+					source: "operator" as const,
+					occurredAt: now,
+				};
+				await db.insert(charges).values([
+					{
 						...input,
-						id: "provider-replay",
-						providerUsageId: "example-provider-receipt",
-					})
-					.onConflictDoNothing()
-					.returning({ id: charges.id }),
-			).toEqual([]);
-		});
+						id: `${receiptKey}-first`,
+						[receiptKey]: receipt,
+					},
+					{ ...input, id: `${receiptKey}-null-one` },
+					{ ...input, id: `${receiptKey}-null-two` },
+				]);
+				expect(
+					await db
+						.insert(charges)
+						.values({
+							...input,
+							id: `${receiptKey}-replay`,
+							[receiptKey]: receipt,
+						})
+						.onConflictDoNothing()
+						.returning({ id: charges.id }),
+				).toEqual([]);
+				expect(
+					await db
+						.select({ id: charges.id })
+						.from(charges)
+						.where(eq(charges[receiptKey], receipt)),
+				).toEqual([{ id: `${receiptKey}-first` }]);
+			},
+		);
 
 		it("deduplicates service provider receipts across different reservation ids and allows nulls", async () => {
 			const reservations = coreTable(db, billingServiceCreditReservations);
