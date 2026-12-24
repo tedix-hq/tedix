@@ -5,13 +5,11 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import { mcpPaymentAccounts, mcpPaymentReservations } from "../schema-pg/core";
 import {
 	type McpPaymentAccount,
 	type McpPaymentReservation,
 	type McpPaymentReservationStatus,
-	mcpPaymentAccounts as schemaMcpPaymentAccounts,
-	mcpPaymentReservations as schemaMcpPaymentReservations,
 	type NewMcpPaymentAccount,
 	type NewMcpPaymentReservation,
 } from "../schema/mcp-payments";
@@ -31,7 +29,6 @@ export async function listMcpPaymentAccounts(
 	db: DbClient,
 	options: ListMcpPaymentAccountsOptions,
 ): Promise<McpPaymentAccount[]> {
-	const mcpPaymentAccounts = coreTable(db, schemaMcpPaymentAccounts);
 	const conditions = [
 		eq(mcpPaymentAccounts.organizationId, options.organizationId),
 	];
@@ -63,7 +60,6 @@ export async function upsertMcpPaymentAccount(
 	db: DbClient,
 	account: NewMcpPaymentAccount,
 ): Promise<McpPaymentAccount> {
-	const mcpPaymentAccounts = coreTable(db, schemaMcpPaymentAccounts);
 	const [row] = await db
 		.insert(mcpPaymentAccounts)
 		.values(account)
@@ -76,7 +72,7 @@ export async function upsertMcpPaymentAccount(
 				signerProvider: account.signerProvider ?? "mock",
 				metadata: account.metadata,
 				updatedBy: account.updatedBy ?? account.createdBy ?? null,
-				updatedAt: nowTimestamp(db),
+				updatedAt: nowTimestamp,
 			},
 		})
 		.returning();
@@ -99,7 +95,6 @@ export async function listMcpPaymentReservations(
 	db: DbClient,
 	options: ListMcpPaymentReservationsOptions,
 ): Promise<McpPaymentReservation[]> {
-	const mcpPaymentReservations = coreTable(db, schemaMcpPaymentReservations);
 	const conditions = [
 		eq(mcpPaymentReservations.organizationId, options.organizationId),
 	];
@@ -133,7 +128,6 @@ export async function upsertMcpPaymentReservation(
 	db: DbClient,
 	reservation: NewMcpPaymentReservation,
 ): Promise<McpPaymentReservation> {
-	const mcpPaymentReservations = coreTable(db, schemaMcpPaymentReservations);
 	const [row] = await db
 		.insert(mcpPaymentReservations)
 		.values(reservation)
@@ -146,7 +140,7 @@ export async function upsertMcpPaymentReservation(
 				resource: reservation.resource,
 				expiresAt: reservation.expiresAt,
 				metadata: reservation.metadata,
-				updatedAt: nowTimestamp(db),
+				updatedAt: nowTimestamp,
 			},
 		})
 		.returning();
@@ -168,14 +162,13 @@ export async function updateMcpPaymentReservationStatus(
 		metadata?: Record<string, JsonValue>;
 	},
 ): Promise<McpPaymentReservation | null> {
-	const mcpPaymentReservations = coreTable(db, schemaMcpPaymentReservations);
 	const [row] = await db
 		.update(mcpPaymentReservations)
 		.set({
 			status: params.status,
 			settledEventId: params.settledEventId ?? null,
 			metadata: params.metadata,
-			updatedAt: nowTimestamp(db),
+			updatedAt: nowTimestamp,
 		})
 		.where(
 			and(

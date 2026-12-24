@@ -5,18 +5,14 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { booleanValue, coreStore } from "../core-store/dialect";
-import {
-	mcpPaymentEvents as schemaMcpPaymentEvents,
-	type NewMcpPaymentEvent,
-} from "../schema/mcp-payments";
-import { createdAtGte, jsonColumn, realAmount } from "./mcp-payments-sql";
+import { mcpPaymentEvents } from "../schema-pg/core";
+import { type NewMcpPaymentEvent } from "../schema/mcp-payments";
+import { createdAtGte, realAmount } from "./mcp-payments-sql";
 
 export interface McpSettlementBudgetGuard {
 	/** Budget ceiling for the window, decimal string. */
 	maxAmount: string;
-	/** Inclusive lower bound of the budget window, sqlite timestamp. */
+	/** Inclusive lower bound of the budget window. */
 	since: string;
 	toolId?: string;
 	tediId?: string;
@@ -25,8 +21,7 @@ export interface McpSettlementBudgetGuard {
 
 /**
  * Insert a settled payment event only while the window's settled spend plus
- * this event's amount stays within the budget ceiling. D1 serializes the
- * conditional insert. Postgres locks the budget scope before the insert in
+ * this event's amount stays within the budget ceiling. Lock the budget scope before the insert in
  * the same batch. Returns false when the guard rejected the insert.
  */
 export async function insertSettledMcpPaymentEventWithinBudget(
@@ -39,25 +34,23 @@ export async function insertSettledMcpPaymentEventWithinBudget(
 			"organizationId is required for a budget-guarded settlement",
 		);
 	}
-	const e = coreTable(db, schemaMcpPaymentEvents);
+	const e = mcpPaymentEvents;
 	// SUM without GROUP BY yields exactly one row, so the insert selects from
 	// the window total and the budget check stays in the same statement.
 	const window = db
 		.select({
-			spent: sql<number>`COALESCE(SUM(${realAmount(db, e.amount)}), 0)`.as(
-				"spent",
-			),
+			spent: sql<number>`COALESCE(SUM(${realAmount(e.amount)}), 0)`.as("spent"),
 		})
 		.from(e)
 		.where(
 			and(
 				eq(e.organizationId, event.organizationId),
 				sql`${e.status} = 'settled'`,
-				sql`${e.settled} = ${booleanValue(db, true)}`,
+				eq(e.settled, true),
 				eq(e.appSlug, event.appSlug),
 				eq(e.currency, event.currency ?? "USDC"),
 				eq(e.network, event.network),
-				createdAtGte(db, e.createdAt, guard.since),
+				createdAtGte(e.createdAt, guard.since),
 				guard.toolId ? eq(e.toolId, guard.toolId) : undefined,
 				guard.tediId ? eq(e.tediId, guard.tediId) : undefined,
 				guard.userId ? eq(e.userId, guard.userId) : undefined,
@@ -93,16 +86,27 @@ export async function insertSettledMcpPaymentEventWithinBudget(
 					authType: sql`${event.authType ?? null}`.as("auth_type"),
 					traceId: sql`${event.traceId ?? null}`.as("trace_id"),
 					toolArgsHash: sql`${event.toolArgsHash ?? null}`.as("tool_args_hash"),
-					settled: booleanValue(db, event.settled ?? false).as("settled"),
-					requirements: jsonColumn(db, event.requirements).as("requirements"),
-					paymentProof: jsonColumn(db, event.paymentProof).as("payment_proof"),
-					paymentResponse: jsonColumn(db, event.paymentResponse).as(
-						"payment_response",
-					),
-					budgetPolicy: jsonColumn(db, event.budgetPolicy).as("budget_policy"),
-					budgetDecision: jsonColumn(db, event.budgetDecision).as(
-						"budget_decision",
-					),
+					settled: sql`${event.settled ?? false}::boolean`.as("settled"),
+					requirements:
+						sql`${sql.param(event.requirements ?? null, e.requirements)}::jsonb`.as(
+							"requirements",
+						),
+					paymentProof:
+						sql`${sql.param(event.paymentProof ?? null, e.paymentProof)}::jsonb`.as(
+							"payment_proof",
+						),
+					paymentResponse:
+						sql`${sql.param(event.paymentResponse ?? null, e.paymentResponse)}::jsonb`.as(
+							"payment_response",
+						),
+					budgetPolicy:
+						sql`${sql.param(event.budgetPolicy ?? null, e.budgetPolicy)}::jsonb`.as(
+							"budget_policy",
+						),
+					budgetDecision:
+						sql`${sql.param(event.budgetDecision ?? null, e.budgetDecision)}::jsonb`.as(
+							"budget_decision",
+						),
 					decisionRationale: sql`${event.decisionRationale ?? null}`.as(
 						"decision_rationale",
 					),
@@ -113,31 +117,26 @@ export async function insertSettledMcpPaymentEventWithinBudget(
 				})
 				.from(window)
 				.where(
-					sql`${window.spent} + ${realAmount(db, sql`${event.amount}`)} <= ${realAmount(db, sql`${guard.maxAmount}`)}`,
+					sql`${window.spent} + ${realAmount(sql`${event.amount}`)} <= ${realAmount(sql`${guard.maxAmount}`)}`,
 				),
 		)
 		.returning({ id: e.id });
 
-	let rows: { id: string }[];
-	if (coreStore(db) === "postgres") {
-		// Lock before the INSERT's READ COMMITTED snapshot, even for an empty ledger.
-		// Omit optional filters and since so overlapping budget windows share a lock.
-		const lockKey = JSON.stringify([
-			"mcp-payment-budget",
-			event.organizationId,
-			event.appSlug,
-			event.currency ?? "USDC",
-			event.network,
-		]);
-		const lock = db
-			.select({
-				lock: sql`pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
-			})
-			.from(sql`(select 1) as budget_lock`);
-		[, rows] = await db.batch([lock, insert]);
-	} else {
-		rows = await insert;
-	}
+	// Lock before the INSERT's READ COMMITTED snapshot, even for an empty ledger.
+	// Omit optional filters and since so overlapping budget windows share a lock.
+	const lockKey = JSON.stringify([
+		"mcp-payment-budget",
+		event.organizationId,
+		event.appSlug,
+		event.currency ?? "USDC",
+		event.network,
+	]);
+	const lock = db
+		.select({
+			lock: sql`pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+		})
+		.from(sql`(select 1) as budget_lock`);
+	const [, rows] = await db.batch([lock, insert]);
 	return rows.length > 0;
 }
 export async function sumSettledMcpPaymentAmount(
@@ -159,7 +158,6 @@ export async function sumSettledMcpPaymentAmount(
 		);
 	}
 
-	const mcpPaymentEvents = coreTable(db, schemaMcpPaymentEvents);
 	const conditions = [
 		eq(mcpPaymentEvents.organizationId, params.organizationId),
 		eq(mcpPaymentEvents.status, "settled"),
@@ -167,7 +165,7 @@ export async function sumSettledMcpPaymentAmount(
 		eq(mcpPaymentEvents.appSlug, params.appSlug),
 		eq(mcpPaymentEvents.currency, params.currency),
 		eq(mcpPaymentEvents.network, params.network),
-		createdAtGte(db, mcpPaymentEvents.createdAt, params.since),
+		createdAtGte(mcpPaymentEvents.createdAt, params.since),
 	];
 
 	if (params.toolId) {
@@ -182,7 +180,7 @@ export async function sumSettledMcpPaymentAmount(
 
 	const [row] = await db
 		.select({
-			spent: sql<number>`COALESCE(SUM(${realAmount(db, mcpPaymentEvents.amount)}), 0)`,
+			spent: sql<number>`COALESCE(SUM(${realAmount(mcpPaymentEvents.amount)}), 0)`,
 		})
 		.from(mcpPaymentEvents)
 		.where(and(...conditions));

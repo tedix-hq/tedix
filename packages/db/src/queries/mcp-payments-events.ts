@@ -5,11 +5,10 @@
 
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import { mcpPaymentEvents } from "../schema-pg/core";
 import {
 	type McpPaymentEvent,
 	type McpPaymentStatus,
-	mcpPaymentEvents as schemaMcpPaymentEvents,
 	type NewMcpPaymentEvent,
 } from "../schema/mcp-payments";
 import { createdAtGte, realAmount } from "./mcp-payments-sql";
@@ -18,7 +17,6 @@ export async function insertMcpPaymentEvent(
 	db: DbClient,
 	event: NewMcpPaymentEvent,
 ): Promise<McpPaymentEvent> {
-	const mcpPaymentEvents = coreTable(db, schemaMcpPaymentEvents);
 	const [row] = await db.insert(mcpPaymentEvents).values(event).returning();
 	if (!row) {
 		throw new Error(`Failed to insert mcp_payment_event ${event.id}`);
@@ -39,7 +37,6 @@ export async function listMcpPaymentEvents(
 	db: DbClient,
 	options: ListMcpPaymentEventsOptions,
 ): Promise<McpPaymentEvent[]> {
-	const mcpPaymentEvents = coreTable(db, schemaMcpPaymentEvents);
 	const conditions = [
 		eq(mcpPaymentEvents.organizationId, options.organizationId),
 	];
@@ -74,7 +71,6 @@ export async function getMcpPaymentReceiptById(
 		organizationId: string;
 	},
 ): Promise<McpPaymentEvent | null> {
-	const mcpPaymentEvents = coreTable(db, schemaMcpPaymentEvents);
 	const [row] = await db
 		.select()
 		.from(mcpPaymentEvents)
@@ -98,7 +94,6 @@ export async function getMcpPaymentEventByIdForOrg(
 		organizationId: string;
 	},
 ): Promise<McpPaymentEvent | null> {
-	const mcpPaymentEvents = coreTable(db, schemaMcpPaymentEvents);
 	const [row] = await db
 		.select()
 		.from(mcpPaymentEvents)
@@ -120,7 +115,6 @@ export async function listMcpPaymentEventsByRequirementForOrg(
 		organizationId: string;
 	},
 ): Promise<McpPaymentEvent[]> {
-	const mcpPaymentEvents = coreTable(db, schemaMcpPaymentEvents);
 	return db
 		.select()
 		.from(mcpPaymentEvents)
@@ -158,12 +152,11 @@ export async function getMcpPaymentSpendSummary(
 	db: DbClient,
 	options: McpPaymentSpendSummaryOptions,
 ): Promise<McpPaymentSpendSummaryRow[]> {
-	const mcpPaymentEvents = coreTable(db, schemaMcpPaymentEvents);
 	const conditions = [
 		eq(mcpPaymentEvents.organizationId, options.organizationId),
 		eq(mcpPaymentEvents.status, "settled"),
 		eq(mcpPaymentEvents.settled, true),
-		createdAtGte(db, mcpPaymentEvents.createdAt, options.since),
+		createdAtGte(mcpPaymentEvents.createdAt, options.since),
 	];
 	if (options.tediId) {
 		conditions.push(eq(mcpPaymentEvents.tediId, options.tediId));
@@ -183,7 +176,7 @@ export async function getMcpPaymentSpendSummary(
 			asset: mcpPaymentEvents.asset,
 			network: mcpPaymentEvents.network,
 			settledCount: sql<number>`count(*)`,
-			totalAmount: sql<number>`sum(${realAmount(db, mcpPaymentEvents.amount)})`,
+			totalAmount: sql<number>`sum(${realAmount(mcpPaymentEvents.amount)})`,
 			firstSettledAt: sql<string>`min(${mcpPaymentEvents.createdAt})`,
 			lastSettledAt: sql<string>`max(${mcpPaymentEvents.createdAt})`,
 		})
@@ -196,7 +189,7 @@ export async function getMcpPaymentSpendSummary(
 			mcpPaymentEvents.asset,
 			mcpPaymentEvents.network,
 		)
-		.orderBy(desc(sql`sum(${realAmount(db, mcpPaymentEvents.amount)})`))
+		.orderBy(desc(sql`sum(${realAmount(mcpPaymentEvents.amount)})`))
 		.limit(options.limit);
 
 	return rows.map((row) => ({

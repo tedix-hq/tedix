@@ -5,10 +5,9 @@
 
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import { mcpPaymentPolicies } from "../schema-pg/core";
 import {
 	type McpPaymentPolicy,
-	mcpPaymentPolicies as schemaMcpPaymentPolicies,
 	type NewMcpPaymentPolicy,
 } from "../schema/mcp-payments";
 import { nowTimestamp } from "./mcp-payments-sql";
@@ -26,7 +25,6 @@ export async function listMcpPaymentPolicies(
 	db: DbClient,
 	options: ListMcpPaymentPoliciesOptions,
 ): Promise<McpPaymentPolicy[]> {
-	const mcpPaymentPolicies = coreTable(db, schemaMcpPaymentPolicies);
 	const conditions = [
 		eq(mcpPaymentPolicies.organizationId, options.organizationId),
 	];
@@ -55,7 +53,6 @@ export async function upsertMcpPaymentPolicy(
 	db: DbClient,
 	policy: NewMcpPaymentPolicy,
 ): Promise<McpPaymentPolicy> {
-	const mcpPaymentPolicies = coreTable(db, schemaMcpPaymentPolicies);
 	const [row] = await db
 		.insert(mcpPaymentPolicies)
 		.values(policy)
@@ -76,7 +73,7 @@ export async function upsertMcpPaymentPolicy(
 				windowSeconds: policy.windowSeconds ?? 86_400,
 				mode: policy.mode ?? "enforce",
 				updatedBy: policy.updatedBy ?? policy.createdBy ?? null,
-				updatedAt: nowTimestamp(db),
+				updatedAt: nowTimestamp,
 			},
 		})
 		.returning();
@@ -88,7 +85,6 @@ export async function getMcpPaymentPolicyById(
 	db: DbClient,
 	params: { id: string; organizationId: string },
 ): Promise<McpPaymentPolicy | null> {
-	const mcpPaymentPolicies = coreTable(db, schemaMcpPaymentPolicies);
 	const [row] = await db
 		.select()
 		.from(mcpPaymentPolicies)
@@ -106,13 +102,12 @@ export async function disableMcpPaymentPolicy(
 	db: DbClient,
 	params: { id: string; organizationId: string; updatedBy?: string | null },
 ): Promise<McpPaymentPolicy | null> {
-	const mcpPaymentPolicies = coreTable(db, schemaMcpPaymentPolicies);
 	const [row] = await db
 		.update(mcpPaymentPolicies)
 		.set({
 			enabled: false,
 			updatedBy: params.updatedBy ?? null,
-			updatedAt: nowTimestamp(db),
+			updatedAt: nowTimestamp,
 		})
 		.where(
 			and(
@@ -137,7 +132,6 @@ export async function getEffectiveMcpPaymentPolicy(
 	db: DbClient,
 	options: EffectiveMcpPaymentPolicyOptions,
 ): Promise<McpPaymentPolicy | null> {
-	const mcpPaymentPolicies = coreTable(db, schemaMcpPaymentPolicies);
 	const rows = await db
 		.select()
 		.from(mcpPaymentPolicies)

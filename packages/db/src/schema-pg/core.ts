@@ -44,6 +44,15 @@ import type {
  * swaps one for the other at runtime.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type {
+	McpPaymentAccountStatus,
+	McpPaymentCustodyMode,
+	McpPaymentSignerProvider,
+	McpPaymentEventType,
+	McpPaymentStatus,
+	McpPaymentPolicyMode,
+	McpPaymentReservationStatus,
+} from "../schema/mcp-payments";
 import type { KernelRequestSnapshot } from "@tedix/api-contract/schemas/kernel-request";
 import type {
 	BillingServiceCreditReservationStatus,
@@ -6570,10 +6579,19 @@ export const mcpPaymentAccounts = pgTable(
 		network: text("network").notNull().default("solana-devnet"),
 		asset: text("asset").notNull().default("USDC"),
 		publicAddress: text("public_address").notNull(),
-		status: text("status").notNull().default("active"),
-		custodyMode: text("custody_mode").notNull().default("mock"),
-		signerProvider: text("signer_provider").notNull().default("mock"),
-		metadata: jsonb("metadata"),
+		status: text("status")
+			.$type<McpPaymentAccountStatus>()
+			.notNull()
+			.default("active"),
+		custodyMode: text("custody_mode")
+			.$type<McpPaymentCustodyMode>()
+			.notNull()
+			.default("mock"),
+		signerProvider: text("signer_provider")
+			.$type<McpPaymentSignerProvider>()
+			.notNull()
+			.default("mock"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		createdBy: text("created_by"),
 		updatedBy: text("updated_by"),
 		createdAt: text("created_at")
@@ -6624,8 +6642,8 @@ export const mcpPaymentEvents = pgTable(
 	{
 		id: text("id").primaryKey(),
 		requirementId: text("requirement_id").notNull(),
-		eventType: text("event_type").notNull(),
-		status: text("status").notNull(),
+		eventType: text("event_type").$type<McpPaymentEventType>().notNull(),
+		status: text("status").$type<McpPaymentStatus>().notNull(),
 		protocol: text("protocol").notNull().default("x402"),
 		mode: text("mode").notNull().default("mock"),
 		network: text("network").notNull(),
@@ -6646,11 +6664,12 @@ export const mcpPaymentEvents = pgTable(
 		traceId: text("trace_id"),
 		toolArgsHash: text("tool_args_hash"),
 		settled: boolean("settled").notNull().default(false),
-		requirements: jsonb("requirements"),
-		paymentProof: jsonb("payment_proof"),
-		paymentResponse: jsonb("payment_response"),
-		budgetPolicy: jsonb("budget_policy"),
-		budgetDecision: jsonb("budget_decision"),
+		requirements: jsonb("requirements").$type<Record<string, JsonValue>>(),
+		paymentProof: jsonb("payment_proof").$type<Record<string, JsonValue>>(),
+		paymentResponse:
+			jsonb("payment_response").$type<Record<string, JsonValue>>(),
+		budgetPolicy: jsonb("budget_policy").$type<Record<string, JsonValue>>(),
+		budgetDecision: jsonb("budget_decision").$type<Record<string, JsonValue>>(),
 		decisionRationale: text("decision_rationale"),
 		auditEventId: text("audit_event_id"),
 		rationaleRecordId: text("rationale_record_id"),
@@ -6707,12 +6726,15 @@ export const mcpPaymentPolicies = pgTable(
 		enabled: boolean("enabled").notNull().default(true),
 		maxAmount: text("max_amount").notNull(),
 		maxTransactionAmount: text("max_transaction_amount"),
-		allowedRecipients: jsonb("allowed_recipients"),
-		allowedTools: jsonb("allowed_tools"),
+		allowedRecipients: jsonb("allowed_recipients").$type<string[]>(),
+		allowedTools: jsonb("allowed_tools").$type<string[]>(),
 		windowSeconds: bigint("window_seconds", { mode: "number" })
 			.notNull()
 			.default(86400),
-		mode: text("mode").notNull().default("enforce"),
+		mode: text("mode")
+			.$type<McpPaymentPolicyMode>()
+			.notNull()
+			.default("enforce"),
 		createdBy: text("created_by"),
 		updatedBy: text("updated_by"),
 		createdAt: text("created_at")
@@ -6769,7 +6791,10 @@ export const mcpPaymentReservations = pgTable(
 		toolId: text("tool_id").notNull(),
 		accountId: text("account_id"),
 		policyId: text("policy_id"),
-		status: text("status").notNull().default("reserved"),
+		status: text("status")
+			.$type<McpPaymentReservationStatus>()
+			.notNull()
+			.default("reserved"),
 		protocol: text("protocol").notNull().default("x402"),
 		mode: text("mode").notNull().default("mock"),
 		network: text("network").notNull(),
@@ -6780,7 +6805,7 @@ export const mcpPaymentReservations = pgTable(
 		resource: text("resource"),
 		expiresAt: text("expires_at").notNull(),
 		settledEventId: text("settled_event_id"),
-		metadata: jsonb("metadata"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
