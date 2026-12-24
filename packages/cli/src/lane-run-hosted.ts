@@ -131,8 +131,13 @@ export async function runHostedLane(
 			},
 			{
 				...deps,
-				onUsage: (usage) => {
-					if (usage) deps.onRunnerSample?.({ model: observed.model, usage });
+				onUsage: (usage, usageSamples) => {
+					if (usage || usageSamples?.length)
+						deps.onRunnerSample?.({
+							model: observed.model,
+							usage,
+							usageSamples,
+						});
 				},
 			},
 		);

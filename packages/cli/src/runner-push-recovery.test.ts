@@ -62,6 +62,62 @@ function pushFixture() {
 	});
 }
 
+it.each(["coding", "research"] as const)(
+	"only checkpoints costly coding turns (%s)",
+	async (kind) => {
+		const f = pushFixture();
+		f.items[0]!.workKind = kind;
+		const launch = f.deps.launch!;
+		const request = {
+			model: "test-model",
+			input: 80_000,
+			cached: 40_000,
+			cacheWrite: 40_000,
+			output: 10,
+			reasoning: 0,
+			modelContextWindow: 100_000,
+		};
+		f.deps.launch = async (args, deps) => {
+			const turn = launch(args, deps);
+			const sample = {
+				model: request.model,
+				usage: { input: 240_000, output: 30, cached: 120_000, reasoning: 0 },
+			};
+			deps?.onRunnerSample?.(sample);
+			for (const usageSamples of [
+				[request],
+				[request],
+				[request, request],
+				[request, request],
+			]) {
+				deps?.onRunnerSample?.({ ...sample, usageSamples });
+			}
+			return turn;
+		};
+		f.control.unpushedCommits = [landedSha];
+		f.incomplete("Needs more work");
+		await runTurn(f, () => {
+			expect(readReceipt(f.dir).unpushedCommits ?? []).toEqual(
+				kind === "coding" ? [landedSha] : [],
+			);
+			expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+		});
+		const warnings = f.control.stepCalls
+			.flatMap((call) => call.steps.map((step) => step.text))
+			.filter((text) => text.includes("Save progress"));
+		expect(f.briefs).toHaveLength(1);
+		if (kind !== "coding") {
+			expect(warnings).toHaveLength(0);
+			return;
+		}
+		expect(warnings).toHaveLength(2);
+		expect(warnings[0]).toContain("80000 input tokens");
+		expect(warnings[1]).toContain(
+			"80000 tokens across two consecutive requests",
+		);
+	},
+);
+
 it("settles session expiry without leaking private diagnostics to Work", async () => {
 	const f = fixture();
 	f.control.duringTurn = () => {

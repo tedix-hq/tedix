@@ -1,4 +1,5 @@
 import { rememberUsageTurn } from "./runner-usage-recovery";
+import { contextCostMonitor } from "./run-context-cost";
 import type { OwnKeyCredential } from "./own-key-credential";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
@@ -118,6 +119,20 @@ export function createRunTurn(
 		thread,
 	} = input;
 	const checkEnv = checkLaneTestSignInEnv(item);
+	const monitor =
+		item.workKind === "coding"
+			? contextCostMonitor(receipt.limits?.usdPerMillionTokens, (message) => {
+					if (
+						!canStartTurn() ||
+						receipt.leaseRejected ||
+						receipt.limitState?.reason
+					)
+						return;
+					steps.add("message", message);
+					runner.log("context-cost-warning", item.id, message);
+					input.checkpointCommits();
+				})
+			: undefined;
 	let resumeT3Turn = adopted?.t3Turn;
 	let resumeNativeTurn = pendingTurnEnd ? undefined : adopted?.nativeAgentTurn;
 	const launchTurn = (turnBrief: string) =>
@@ -398,9 +413,13 @@ export function createRunTurn(
 						);
 						runner.save(path, receipt);
 					},
-					onRunnerSample: sampleRunner,
+					onRunnerSample: (sample) => {
+						sampleRunner(sample);
+						monitor?.(sample.usageSamples);
+					},
 					onTelemetry: (telemetry, failure) => {
 						sampleRunner(telemetry);
+						monitor?.(telemetry.usageSamples);
 						receipt.telemetry = telemetry;
 						receipt.transportInterrupted =
 							failure?.kind === "transport_interrupted";

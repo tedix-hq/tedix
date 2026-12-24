@@ -291,6 +291,7 @@ export function createUsageSampler(
 		telemetry: LaneObservation;
 		claudeResultUsage: LaneObservation["usage"];
 		codexStreamUsage: LaneObservation["usage"];
+		codexStreamSamples: LaneObservation["usageSamples"];
 		nativeId?: string;
 	},
 	isCurrent: () => boolean,
@@ -302,11 +303,20 @@ export function createUsageSampler(
 		if (readingSample) return;
 		readingSample = true;
 		try {
-			const { telemetry, claudeResultUsage, codexStreamUsage, nativeId } =
-				read();
+			const {
+				telemetry,
+				claudeResultUsage,
+				codexStreamUsage,
+				codexStreamSamples,
+				nativeId,
+			} = read();
 			let model = telemetry.model;
 			let usage = telemetry.usage ?? claudeResultUsage;
-			if (!usage && deps.usageSince === undefined) usage = codexStreamUsage;
+			let usageSamples = telemetry.usageSamples;
+			if (!usage && deps.usageSince === undefined && codexStreamUsage) {
+				usage = codexStreamUsage;
+				usageSamples = codexStreamSamples;
+			}
 			if (!usage) {
 				const otlp = otlpServer?.snapshot();
 				if (otlp?.usage) {
@@ -318,6 +328,9 @@ export function createUsageSampler(
 						reasoning: otlp.usage.reasoning - (before?.reasoning ?? 0),
 					};
 					model = otlp.model ?? model;
+					usageSamples = otlp.usageSamples?.slice(
+						otlpBefore?.usageSamples?.length ?? 0,
+					);
 				}
 			}
 			if (!usage && useTranscript && transcriptReader) {
@@ -332,10 +345,11 @@ export function createUsageSampler(
 					if (parsed.sessionKey === deps.sessionKey) {
 						model = parsed.telemetry.model ?? model;
 						usage = parsed.telemetry.usage;
+						usageSamples = parsed.telemetry.usageSamples;
 					}
 				}
 			}
-			if (isCurrent()) deps.onRunnerSample?.({ model, usage });
+			if (isCurrent()) deps.onRunnerSample?.({ model, usage, usageSamples });
 		} catch {
 			// A transcript can be incomplete while its writer is still running.
 		} finally {

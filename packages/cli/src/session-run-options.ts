@@ -77,7 +77,9 @@ export interface SessionRunDeps {
 	/** A bounded summary of what the agent just did, for the run's log. */
 	onAgentStep?: (step: LaneStep) => void;
 	onTelemetry?: (value: LaneObservation, failure?: AgentFailure) => void;
-	onRunnerSample?: (value: Pick<LaneObservation, "model" | "usage">) => void;
+	onRunnerSample?: (
+		value: Pick<LaneObservation, "model" | "usage" | "usageSamples">,
+	) => void;
 	onFailure?: (error: unknown, step: string) => void;
 	onNativeActivity?: (value: NativeProviderActivity) => void;
 	providerStallMs?: number;

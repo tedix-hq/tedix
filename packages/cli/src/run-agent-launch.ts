@@ -503,6 +503,14 @@ export async function launchRunAgent(
 		if (costMicros === undefined) delete activeLeaseReceipt.costMicros;
 		else activeLeaseReceipt.costMicros = costMicros;
 	};
+	const checkpointCommits = () => {
+		if (laneState.childFinished || laneState.recordingCommits) return;
+		laneState.recordingCommits = runner
+			.recordUnpushedCommits(receipt)
+			.finally(() => {
+				laneState.recordingCommits = undefined;
+			});
+	};
 	laneState.lease = runner.watchLease(
 		{
 			receipt: activeLeaseReceipt,
@@ -519,13 +527,7 @@ export async function launchRunAgent(
 					item.id,
 					`Lease live until ${new Date(event.expiry).toISOString()}`,
 				);
-			} else if (!laneState.childFinished && !laneState.recordingCommits) {
-				laneState.recordingCommits = runner
-					.recordUnpushedCommits(receipt)
-					.finally(() => {
-						laneState.recordingCommits = undefined;
-					});
-			}
+			} else checkpointCommits();
 		},
 	);
 	const resumedTediTurn = executorTraits.remoteTurn
@@ -541,6 +543,7 @@ export async function launchRunAgent(
 		thread,
 		agentIdentity,
 		hostedClaude,
+		checkpointCommits,
 		sampleRunner,
 		started,
 		subscriptionLedger,

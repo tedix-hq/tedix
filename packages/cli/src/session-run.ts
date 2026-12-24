@@ -335,6 +335,7 @@ async function runSessionProcessWithReporter(
 				telemetry,
 				claudeResultUsage: stream.claudeResultUsage,
 				codexStreamUsage: stream.codexStreamUsage,
+				codexStreamSamples: stream.codexStreamSamples,
 				nativeId: stream.nativeId,
 			}),
 			() => !turnClosed && !stream.identityMismatch,
