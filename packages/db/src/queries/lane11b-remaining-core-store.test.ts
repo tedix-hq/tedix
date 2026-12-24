@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { skillEntries, skillUsageEvents } from "../schema/cognitive";
-import { dispatcherHealthReports } from "../schema/dispatcher-health";
 import { memoryEdges } from "../schema/memory-edges";
 import { memoryFacts } from "../schema/memory-facts";
 import { organizations } from "../schema/organizations";
@@ -16,13 +15,6 @@ import { workItems, workItemRelations } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { claimMachineToolCalls } from "./machines/claim-round";
-import { isMachineReporter, listMachines } from "./machines/reports";
-import {
-	createMachineToolCall,
-	readMachineToolCall,
-	listMachineToolCallsInRange,
-} from "./machines/tool-calls";
 import {
 	insertOidcRecord,
 	consumeOidcLogin,
@@ -159,91 +151,6 @@ for (const store of ["d1", "postgres"] as const) {
 			}
 			expect(await getInstallationTrustPolicy(db)).toEqual(trust);
 			expect(await getPublishedModelCatalog(db)).toEqual(modelCatalog);
-		});
-
-		it("claims and answers only the machine and reporter's own queue", async () => {
-			await db.insert(coreTable(db, dispatcherHealthReports)).values({
-				orgId: "org",
-				reporterId: "reporter",
-				executor: "codex",
-				lane: "codex",
-				running: true,
-				machineName: "studio",
-				observedAt: at,
-				reportedAt: at,
-				reportedBy: "owner",
-				machineTools: ["read_runner_state"],
-			});
-			expect(
-				await isMachineReporter(db, {
-					orgId: "org",
-					machineName: "studio",
-					reporterId: "reporter",
-					reportedBy: "owner",
-				}),
-			).toBe(true);
-			expect((await listMachines(db, { orgId: "org", at }))[0]).toMatchObject({
-				machineName: "studio",
-				online: true,
-			});
-			const call = {
-				machineName: "studio",
-				tool: "read_runner_state",
-				input: "{}",
-				requestedBy: { type: "tedi", id: "tedi" },
-				at,
-			} as const;
-			for (const orgId of ["org", "other"])
-				await createMachineToolCall(db, {
-					...call,
-					id: `call-${orgId}`,
-					orgId,
-				});
-			await expect(
-				createMachineToolCall(db, {
-					...call,
-					id: "oversized",
-					orgId: "org",
-					input: "x".repeat(220001),
-				}),
-			).rejects.toThrow();
-			const claim = {
-				orgId: "org",
-				machineName: "studio",
-				reporterId: "reporter",
-				limit: 10,
-				at,
-			};
-			expect(
-				(await claimMachineToolCalls(db, claim)).calls.map((x) => x.id),
-			).toEqual(["call-org"]);
-			const results = [{ callId: "call-org", ok: true, result: "answer" }];
-			expect(
-				(
-					await claimMachineToolCalls(db, {
-						...claim,
-						reporterId: "wrong",
-						results,
-					})
-				).stored,
-			).toBe(0);
-			await claimMachineToolCalls(db, { ...claim, results });
-			expect(
-				await readMachineToolCall(db, { orgId: "org", id: "call-org", at }),
-			).toMatchObject({ status: "done", result: "answer" });
-			expect(
-				await readMachineToolCall(db, { orgId: "other", id: "call-org", at }),
-			).toBeNull();
-			expect(
-				await listMachineToolCallsInRange(db, {
-					orgId: "org",
-					from: at,
-					until: "2026-11-28",
-					writesOnly: false,
-					order: "oldest",
-					limit: 10,
-				}),
-			).toMatchObject([{ id: "call-org", resultChars: 6 }]);
 		});
 
 		it("consumes OIDC logins once and resolves only active issuer membership", async () => {

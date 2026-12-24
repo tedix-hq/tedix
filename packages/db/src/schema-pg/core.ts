@@ -1,3 +1,8 @@
+import type {
+	PrincipalType,
+	PrincipalIdentityStatus,
+} from "../schema/principal-identities";
+import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 /**
  * Core Postgres schema: the source `db:migrate:generate` diffs to write
  * drizzle-pg migrations. Edit these tables directly.
@@ -7256,10 +7261,13 @@ export const organizationMembers = pgTable(
 		email: text("email").notNull(),
 		name: text("name"),
 		avatarUrl: text("avatar_url"),
-		kind: text("kind").notNull().default("human"),
+		kind: text("kind", { enum: ["human", "external_agent", "browser_agent"] })
+			.notNull()
+			.default("human"),
 		representedUserId: text("represented_user_id"),
 		role: text("role").notNull().default("member"),
-		customPermissions: jsonb("custom_permissions"),
+		customPermissions:
+			jsonb("custom_permissions").$type<OrganizationPermission[]>(),
 		status: text("status").default("active"),
 		invitedAt: text("invited_at"),
 		inviteAcceptedAt: text("invite_accepted_at"),
@@ -8602,13 +8610,19 @@ export const principalIdentities = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id"),
-		principalType: text("principal_type").notNull(),
+		principalType: text("principal_type").$type<PrincipalType>().notNull(),
 		principalId: text("principal_id").notNull(),
 		provider: text("provider").notNull(),
 		issuer: text("issuer").notNull(),
 		subject: text("subject").notNull(),
-		status: text("status").notNull().default("active"),
-		metadata: jsonb("metadata").notNull().default({}),
+		status: text("status")
+			.$type<PrincipalIdentityStatus>()
+			.notNull()
+			.default("active"),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		lastVerifiedAt: text("last_verified_at"),
 		createdAt: text("created_at")
 			.notNull()

@@ -23,12 +23,14 @@ import { enqueueApiKeyUsage } from "../services/request-write-queue";
 import { hashApiKey, matchesIpOrCidr } from "@tedix/db/schema/api-keys";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getPersonalOrganization } from "@tedix/db/queries/organizations/records";
-import { resolvePrincipalIdentity } from "@tedix/db/queries/principal-identities";
+import {
+	resolvePrincipalIdentity,
+	resolveUserTenantIdentityContext,
+} from "@tedix/db/queries/principal-identities";
 import {
 	IDENTITY_READ_BUDGET,
 	recallIdentity,
 	rememberIdentity,
-	resolvePrimaryUserIdentity,
 } from "./primary-user-identity";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -172,7 +174,7 @@ export async function authenticateUserJwt(
 			let servedLastIdentity = false;
 			const identity = await withTransientD1ReadRetry(
 				"auth.user_tenant_context",
-				() => resolvePrimaryUserIdentity(context, identityInput),
+				() => resolveUserTenantIdentityContext(context.db, identityInput),
 				{
 					...IDENTITY_READ_BUDGET,
 					onTimeout: () => {

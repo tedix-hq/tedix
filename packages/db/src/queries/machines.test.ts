@@ -8,6 +8,7 @@ import { isMachineReporter, listMachines } from "./machines/reports";
 import {
 	createMachineToolCall,
 	MACHINE_TOOL_CALL_MAX_WAITING,
+	listMachineToolCallsInRange,
 	readMachineToolCall,
 } from "./machines/tool-calls";
 
@@ -123,6 +124,82 @@ describe("machines", () => {
 });
 
 describe("machine tool calls", () => {
+	it("claims and answers only the machine and reporter's own queue", async () => {
+		const db = await fixture();
+		const at = T0;
+		await report(db, { reporterId: "reporter", reportedBy: "owner" });
+		expect(
+			await isMachineReporter(db, {
+				orgId: "org",
+				machineName: "studio",
+				reporterId: "reporter",
+				reportedBy: "owner",
+			}),
+		).toBe(true);
+		expect((await listMachines(db, { orgId: "org", at }))[0]).toMatchObject({
+			machineName: "studio",
+			online: true,
+		});
+		const call = {
+			machineName: "studio",
+			tool: "read_runner_state",
+			input: "{}",
+			requestedBy: { type: "tedi", id: "tedi" },
+			at,
+		} as const;
+		for (const orgId of ["org", "other"])
+			await createMachineToolCall(db, {
+				...call,
+				id: `call-${orgId}`,
+				orgId,
+			});
+		await expect(
+			createMachineToolCall(db, {
+				...call,
+				id: "oversized",
+				orgId: "org",
+				input: "x".repeat(220001),
+			}),
+		).rejects.toThrow();
+		const claim = {
+			orgId: "org",
+			machineName: "studio",
+			reporterId: "reporter",
+			limit: 10,
+			at,
+		};
+		expect(
+			(await claimMachineToolCalls(db, claim)).calls.map((x) => x.id),
+		).toEqual(["call-org"]);
+		const results = [{ callId: "call-org", ok: true, result: "answer" }];
+		expect(
+			(
+				await claimMachineToolCalls(db, {
+					...claim,
+					reporterId: "wrong",
+					results,
+				})
+			).stored,
+		).toBe(0);
+		await claimMachineToolCalls(db, { ...claim, results });
+		expect(
+			await readMachineToolCall(db, { orgId: "org", id: "call-org", at }),
+		).toMatchObject({ status: "done", result: "answer" });
+		expect(
+			await readMachineToolCall(db, { orgId: "other", id: "call-org", at }),
+		).toBeNull();
+		expect(
+			await listMachineToolCallsInRange(db, {
+				orgId: "org",
+				from: at,
+				until: "2026-11-28",
+				writesOnly: false,
+				order: "oldest",
+				limit: 10,
+			}),
+		).toMatchObject([{ id: "call-org", resultChars: 6 }]);
+	});
+
 	it("keeps local chat claims and partial replies private to the sender's runner", async () => {
 		const db = await fixture();
 		const queued = await queue(db, {

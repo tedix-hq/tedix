@@ -1,4 +1,10 @@
 import {
+	organizationMembers,
+	organizations,
+	principalIdentities,
+	projects,
+} from "../schema-pg/core";
+import {
 	identityRoutingCacheConfigured,
 	readIdentityRoutingValue,
 } from "../identity-routing-cache";
@@ -7,20 +13,15 @@ import { PrincipalIdentityConflictError as IdentityConflictError } from "../util
 export const PrincipalIdentityConflictError = IdentityConflictError;
 export type PrincipalIdentityConflictError = IdentityConflictError;
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
-import { jsonRead } from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import type { DbQueryClient } from "../query-client";
-import { organizationMembers as schemaOrganizationMembers } from "../schema/organization-members";
-import { organizations as schemaOrganizations } from "../schema/organizations";
 import type {
 	NewPrincipalIdentity,
 	PrincipalIdentity,
 	PrincipalType,
 } from "../schema/principal-identities";
-import { principalIdentities as schemaPrincipalIdentities } from "../schema/principal-identities";
-import { projects as schemaProjects, type Project } from "../schema/projects";
+import type { Project } from "../schema/projects";
 import {
 	type ExternalIdentity,
 	normalizeExternalIdentity,
@@ -42,7 +43,7 @@ export interface UserTenantIdentityContext {
 	memberId: string | null;
 	memberUserId: string | null;
 	memberDescopeUserId: string | null;
-	memberKind: typeof schemaOrganizationMembers.$inferSelect.kind | null;
+	memberKind: typeof organizationMembers.$inferSelect.kind | null;
 	memberRole: string | null;
 	memberPermissionOverrides: OrganizationPermission[] | null;
 	reviewProject?: { id: string; project: Project | undefined };
@@ -50,7 +51,7 @@ export interface UserTenantIdentityContext {
 
 /**
  * Resolve the canonical organization, user, and tenant membership required by
- * user-JWT authentication in one D1 statement. Canonical identity mappings win;
+ * user-JWT authentication in one statement. Canonical identity mappings win;
  * the Descope compatibility columns remain a read-only fallback for rows that
  * have not yet passed through the provider-neutral bootstrap.
  */
@@ -71,7 +72,6 @@ export async function resolveUserTenantIdentityContext(
 		() => loadUserTenantIdentityContext(db, identityInput),
 	);
 	if (!identity || !reviewProjectId) return identity;
-	const projects = coreTable(db, schemaProjects);
 	const [project] = await db
 		.select()
 		.from(projects)
@@ -87,10 +87,6 @@ async function loadUserTenantIdentityContext(
 		input.organizationIdentity,
 	);
 	const userIdentity = normalizeExternalIdentity(input.userIdentity);
-	const principalIdentities = coreTable(db, schemaPrincipalIdentities);
-	const organizations = coreTable(db, schemaOrganizations);
-	const organizationMembers = coreTable(db, schemaOrganizationMembers);
-	const projects = coreTable(db, schemaProjects);
 	const organizationMapping = alias(
 		principalIdentities,
 		"tenant_organization_identity",
@@ -193,7 +189,7 @@ async function loadUserTenantIdentityContext(
 			and(
 				// bound-params: SQL subquery with six fixed bindings, not a caller-supplied list.
 				inArray(organizations.id, candidateOrganizations),
-				sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
+				sql`(${organizations.metadata} ->> 'retiredAt') IS NULL`,
 			),
 		)
 		.orderBy(
@@ -203,7 +199,7 @@ async function loadUserTenantIdentityContext(
 		.limit(1);
 
 	// The review policy and identity are independent reads. Keep both live,
-	// but send them to D1 together instead of paying another round trip.
+	// but send them together instead of paying another round trip.
 	const [identityRows, projectRows] = input.reviewProjectId
 		? await db.batch([
 				identityStatement,
@@ -253,7 +249,6 @@ export async function resolvePrincipalIdentity(
 				: [],
 		],
 		async () => {
-			const principalIdentities = coreTable(db, schemaPrincipalIdentities);
 			const external = normalizeExternalIdentity(identity);
 			const conditions = [
 				eq(principalIdentities.provider, external.provider),
@@ -295,7 +290,6 @@ export async function bindPrincipalIdentity(
 			verifiedAt?: string;
 		},
 ): Promise<PrincipalIdentity> {
-	const principalIdentities = coreTable(db, schemaPrincipalIdentities);
 	const external = normalizeExternalIdentity(input);
 	const existing = await resolvePrincipalIdentity(db, external, {
 		includeRevoked: true,
@@ -366,7 +360,6 @@ export async function revokePrincipalIdentity(
 	identity: ExternalIdentity,
 	revokedAt = new Date().toISOString(),
 ): Promise<boolean> {
-	const principalIdentities = coreTable(db, schemaPrincipalIdentities);
 	const external = normalizeExternalIdentity(identity);
 	const result = await db
 		.update(principalIdentities)

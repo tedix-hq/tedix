@@ -1,3 +1,4 @@
+import { organizations, principalIdentities } from "../schema-pg/core";
 import {
 	afterAll,
 	beforeAll,
@@ -7,12 +8,7 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
-import {
-	PRINCIPAL_TYPE_VALUES,
-	principalIdentities,
-} from "../schema/principal-identities";
+import { PRINCIPAL_TYPE_VALUES } from "../schema/principal-identities";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	bindPrincipalIdentity,
@@ -40,9 +36,9 @@ describe("principal identity mappings", () => {
 	});
 
 	beforeEach(async () => {
-		await db.delete(coreTable(db, principalIdentities));
-		await db.delete(coreTable(db, organizations));
-		await db.insert(coreTable(db, organizations)).values({
+		await db.delete(principalIdentities);
+		await db.delete(organizations);
+		await db.insert(organizations).values({
 			id: ORG,
 			name: "Acme",
 			slug: "acme",
