@@ -137,11 +137,13 @@ export function ConsentDecisionStatus({
 export function ConsentPermissionsActions({
 	submitting,
 	consentOptionsLoaded,
+	singleOrganization,
 	onCancel,
 	onChooseOrganizations,
 }: {
 	submitting: "authorize" | "cancel" | null;
 	consentOptionsLoaded: boolean;
+	singleOrganization: boolean;
 	onCancel: () => void;
 	onChooseOrganizations: () => void;
 }) {
@@ -159,7 +161,7 @@ export function ConsentPermissionsActions({
 				disabled={Boolean(submitting) || !consentOptionsLoaded}
 				onClick={onChooseOrganizations}
 			>
-				Choose organizations
+				{singleOrganization ? "Choose organization" : "Choose organizations"}
 			</Button>
 		</div>
 	);

@@ -1,4 +1,9 @@
 import {
+	INFERENCE_CONSENT_SCOPE,
+	isInferenceConsentResource,
+	selectConsentPreset,
+} from "@tedix/mcp-shared/auth/consent-scopes";
+import {
 	type ConsentPermission,
 	normalizeConsentPermissions,
 } from "@/shared/consent-permissions";
@@ -51,6 +56,34 @@ export function offeredConsentScopeNames(
 	return [...new Set([...(asked.length ? asked : supported), ...protocol])];
 }
 
+/** The client asked the inference resource for its only permission. */
+export function isInferenceConsentRequest(
+	supported: readonly string[],
+	requested: readonly string[],
+): boolean {
+	return (
+		isInferenceConsentResource(supported) &&
+		requested.includes(INFERENCE_CONSENT_SCOPE)
+	);
+}
+
+/** What starts selected on a first consent. Nothing is granted until approval. */
+export function defaultConsentScopeNames(
+	offered: readonly { name: string }[],
+	supported: readonly string[],
+	requested: readonly string[],
+): string[] {
+	const minimal = selectConsentPreset(offered, "minimal");
+	return isInferenceConsentRequest(supported, requested)
+		? [INFERENCE_CONSENT_SCOPE, ...minimal]
+		: minimal;
+}
+
+/** Model requests accept a grant for exactly one organization. */
+export function consentOrganizationLimit(supported: readonly string[]): number {
+	return isInferenceConsentResource(supported) ? 1 : 10;
+}
+
 /** Bulk consent selection follows the displayed order and the organization cap. */
 export function firstConsentOrganizationIds(
 	organizations: readonly { id: string }[],
@@ -62,12 +95,16 @@ export function defaultConsentOrganizationIds(
 	options: { selectedTenantIds: string[]; selectionRevoked?: true },
 	eligible: readonly { id: string }[],
 	preferredTenant?: string,
+	limit = 10,
 ): string[] {
 	if (options.selectionRevoked) return [];
-	if (options.selectedTenantIds.length)
-		return options.selectedTenantIds.filter((id) =>
+	if (options.selectedTenantIds.length) {
+		const kept = options.selectedTenantIds.filter((id) =>
 			eligible.some((organization) => organization.id === id),
 		);
+		// Never pick which of several earlier choices to keep for the person.
+		return kept.length <= limit ? kept : [];
+	}
 	if (preferredTenant)
 		return eligible.some(({ id }) => id === preferredTenant)
 			? [preferredTenant]

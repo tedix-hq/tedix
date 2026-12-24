@@ -8,6 +8,7 @@ const scopeDescriptions: Record<string, string> = {
 	profile: "Read your profile and list your organizations and workspaces",
 	email: "Read your email address",
 	offline_access: "Stay signed in between visits",
+	"inference.invoke": "Use the AI models your organization allows",
 };
 
 export type ConsentPermission = {

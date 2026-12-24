@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createInboundConsentApi } from "@/lib/api";
 import type { ConsentOptions } from "@/account/consent-scope-groups";
 import {
+	consentOrganizationLimit,
 	defaultConsentOrganizationIds,
 	firstConsentOrganizationIds,
 } from "./inbound-consent-scopes";
@@ -212,6 +213,7 @@ export function useConsentOrganizations({
 						consentOptions,
 						tenants,
 						tenant ?? sessionTenant,
+						consentOrganizationLimit(consentOptions.supportedScopes),
 					),
 				);
 				setOrganizationsError(false);

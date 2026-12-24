@@ -17,6 +17,17 @@ export const MINIMAL_CONSENT_SCOPES = [
 	"email",
 	"offline_access",
 ] as const;
+/** The one permission a client needs to use an organization's AI models. */
+export const INFERENCE_CONSENT_SCOPE = "inference.invoke";
+/**
+ * The inference resource registers this scope and nothing else. A resource that
+ * mixes it with other permissions gets the ordinary consent choices.
+ */
+export function isInferenceConsentResource(
+	supported: readonly string[],
+): boolean {
+	return supported.length === 1 && supported[0] === INFERENCE_CONSENT_SCOPE;
+}
 /** Optional human Connect choices, not the permissions selected or issued. */
 export const HUMAN_CONNECT_CONSENT_SCOPES: readonly string[] = [
 	...CAPABILITY_SCOPES,

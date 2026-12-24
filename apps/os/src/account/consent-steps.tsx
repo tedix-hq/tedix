@@ -1,6 +1,7 @@
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Input } from "@/components/kumo/input";
+import { Radio } from "@/components/kumo/radio";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
@@ -13,6 +14,7 @@ import {
 type ConsentOrganization = { id: string; name: string };
 
 export function ConsentOrganizationsStep({
+	organizationLimit,
 	selectedTenantIds,
 	setSelectedTenantIds,
 	selectedOrganizations,
@@ -30,6 +32,7 @@ export function ConsentOrganizationsStep({
 	onBack,
 	onReview,
 }: {
+	organizationLimit: number;
 	selectedTenantIds: string[];
 	setSelectedTenantIds: (
 		update: string[] | ((current: string[]) => string[]),
@@ -53,10 +56,13 @@ export function ConsentOrganizationsStep({
 	const matchingOrganizations = visibleOrganizations.filter((organization) =>
 		organization.name.toLowerCase().includes(searchTerm),
 	);
+	const single = organizationLimit === 1;
 	return (
 		<>
 			<Text role="label" tone="secondary">
-				{selectedTenantIds.length} selected · Up to 10
+				{single
+					? "This application can use one organization."
+					: `${selectedTenantIds.length} selected · Up to ${organizationLimit}`}
 			</Text>
 			<ConsentOrganizationChips organizations={selectedOrganizations} />
 			{visibleOrganizations.length > 0 ? (
@@ -68,7 +74,7 @@ export function ConsentOrganizationsStep({
 					onChange={(event) => setOrganizationSearch(event.target.value)}
 				/>
 			) : null}
-			{!searchTerm ? (
+			{!searchTerm && !single ? (
 				<div className="flex flex-wrap gap-2">
 					<Button
 						variant="outline"
@@ -92,9 +98,11 @@ export function ConsentOrganizationsStep({
 					</Button>
 				</div>
 			) : null}
-			<Text role="body" tone="secondary">
-				Organizations you join later are not included.
-			</Text>
+			{!single ? (
+				<Text role="body" tone="secondary">
+					Organizations you join later are not included.
+				</Text>
+			) : null}
 			{organizationsLoading || directoryLoading ? (
 				<LoadingArea
 					className="h-20"
@@ -112,7 +120,24 @@ export function ConsentOrganizationsStep({
 					Retry
 				</Button>
 			) : null}
-			{matchingOrganizations.length > 0 ? (
+			{matchingOrganizations.length > 0 && single ? (
+				<Radio.Group
+					legend="Organization"
+					className="min-w-0 [&_[data-kumo-part=items]]:max-h-80 [&_[data-kumo-part=items]]:overflow-y-auto"
+					value={selectedTenantIds[0] ?? ""}
+					onValueChange={(id) => setSelectedTenantIds([id])}
+					disabled={Boolean(submitting)}
+				>
+					{matchingOrganizations.map((organization) => (
+						<Radio.Item
+							key={organization.id}
+							value={organization.id}
+							label={<span className="wrap-anywhere">{organization.name}</span>}
+						/>
+					))}
+				</Radio.Group>
+			) : null}
+			{matchingOrganizations.length > 0 && !single ? (
 				<Surface className="grid max-h-80 gap-3 overflow-y-auto p-3">
 					{matchingOrganizations.map((organization) => (
 						<Checkbox
@@ -121,7 +146,7 @@ export function ConsentOrganizationsStep({
 							disabled={
 								Boolean(submitting) ||
 								(!selectedTenantIds.includes(organization.id) &&
-									selectedTenantIds.length >= 10)
+									selectedTenantIds.length >= organizationLimit)
 							}
 							onCheckedChange={(checked) =>
 								setSelectedTenantIds((current) =>
@@ -163,7 +188,7 @@ export function ConsentOrganizationsStep({
 					disabled={
 						selectedTenantIds.length === 0 ||
 						!selectedOrganizationsValid ||
-						selectedTenantIds.length > 10 ||
+						selectedTenantIds.length > organizationLimit ||
 						JSON.stringify(selectedTenantIds).length > 500
 					}
 					onClick={onReview}

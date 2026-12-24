@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	consentForm,
 	defaultConsentOrganizationIds,
+	defaultConsentScopeNames,
+	offeredConsentScopeNames,
 	selectedConsentPermissions,
 } from "./inbound-consent-scopes";
 import {
@@ -160,4 +162,25 @@ it("requires separate platform opt-in and eligible project role even when ordina
 			(scope) => scope.name,
 		),
 	).toEqual(["mcp:apps.read", "platform:admin"]);
+});
+
+it("preselects model access only when requested on a resource that offers nothing else", () => {
+	const defaults = (supported: string[], requested: string[]) =>
+		defaultConsentScopeNames(
+			normalizeConsentPermissions(
+				offeredConsentScopeNames(supported, requested),
+			),
+			supported,
+			requested,
+		).sort();
+	expect(
+		defaults(["inference.invoke"], ["inference.invoke", "mcp:apps.read"]),
+	).toEqual(["inference.invoke"]);
+	expect(defaults(["inference.invoke"], ["openid"])).toEqual(["openid"]);
+	expect(
+		defaults(
+			["inference.invoke", "mcp:apps.read"],
+			["inference.invoke", "mcp:apps.read"],
+		),
+	).toEqual([]);
 });

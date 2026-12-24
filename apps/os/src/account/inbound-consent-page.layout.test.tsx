@@ -47,6 +47,8 @@ vi.mock("@descope/react-sdk/flows", () => ({
 const apiMock = vi.hoisted(() => ({
 	listMyWorkspaces: vi.fn(),
 	stageMultiOrgMcpConsent: vi.fn(),
+	supportedScopes: [] as string[],
+	selectedTenantIds: [] as string[],
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -55,9 +57,9 @@ vi.mock("@/lib/api", () => ({
 		getMcpConsentOptions: async () => {
 			await getSessionJwt();
 			return {
-				supportedScopes: ["mcp:apps.read", "mcp:apps.admin"],
+				supportedScopes: apiMock.supportedScopes,
 				existingScopes: [],
-				selectedTenantIds: [],
+				selectedTenantIds: apiMock.selectedTenantIds,
 			};
 		},
 	}),
@@ -112,6 +114,8 @@ function workspace(tenantId: string) {
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	apiMock.supportedScopes = ["mcp:apps.read", "mcp:apps.admin"];
+	apiMock.selectedTenantIds = [];
 	descopeMock.onScreenUpdate = null;
 	descopeMock.me.mockResolvedValue({
 		ok: true,
@@ -254,4 +258,56 @@ it("authorizes only the chosen scopes and the hinted organization from a later w
 		"form.tedixSelectedOrganizations": JSON.stringify(["org_tedix"]),
 		"form.tedixConsentRevision": consentRevision,
 	});
+});
+
+it("approves only model access for one organization on the inference resource", async () => {
+	apiMock.supportedScopes = ["inference.invoke"];
+	// Two earlier choices exceed the limit, so the person has to pick one.
+	apiMock.selectedTenantIds = ["org_tedix", "org_other"];
+	apiMock.listMyWorkspaces.mockResolvedValue({
+		data: [workspace("org_tedix"), workspace("org_other")],
+		pagination: { hasMore: false },
+	});
+	descopeMock.myTenants.mockImplementation(async (ids: string[]) => ({
+		ok: true,
+		data: { tenants: ids.map((id) => ({ id, name: id })) },
+	}));
+	apiMock.stageMultiOrgMcpConsent.mockResolvedValue({
+		revision: consentRevision,
+	});
+	const next = await showConsentScreen({
+		data: {
+			inboundAppApproveScopes: [
+				"inference.invoke",
+				"offline_access",
+				"mcp:apps.read",
+			],
+		},
+	});
+	expect(container.textContent).toContain(
+		"Use the AI models your organization allows",
+	);
+	await clickButton("Choose organization");
+	expect(button("Review access").disabled).toBe(true);
+	const choices = () => [
+		...container.querySelectorAll<HTMLElement>('[role="radio"]'),
+	];
+	expect(choices()).toHaveLength(2);
+	for (const choice of choices()) await act(async () => choice.click());
+	await clickButton("Review access");
+	expect(apiMock.stageMultiOrgMcpConsent).not.toHaveBeenCalled();
+	await clickButton("Authorize");
+	expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith(
+		expect.objectContaining({
+			selectedTenantIds: ["org_other"],
+			approvedScopes: ["inference.invoke"],
+		}),
+	);
+	expect(next).toHaveBeenCalledWith(
+		INBOUND_CONSENT_AUTHORIZE_INTERACTION,
+		expect.objectContaining({
+			thirdPartyAppApproveScopes: ["inference.invoke", "offline_access"],
+			"form.tedixSelectedOrganizations": JSON.stringify(["org_other"]),
+		}),
+	);
 });

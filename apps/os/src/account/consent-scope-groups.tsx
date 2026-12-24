@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import {
 	type HumanConsentPreset,
+	INFERENCE_CONSENT_SCOPE,
 	selectConsentPreset,
 } from "@tedix/mcp-shared/auth/consent-scopes";
 import { LoadingArea } from "@/components/loading-area";
@@ -10,6 +11,8 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import { Checkbox } from "@/components/kumo/checkbox";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ConsentPermissionGroups } from "@/account/consent-permission-groups";
 import {
@@ -26,8 +29,56 @@ export type ConsentOptions = {
 	selectionRevoked?: true;
 };
 
+/** One permission is being approved, so there is no access level to choose. */
+function InferenceConsentScopes({
+	scopes,
+	selectedScopes,
+	setSelectedScopes,
+	submitting,
+}: {
+	scopes: ConsentPermission[];
+	selectedScopes: string[];
+	setSelectedScopes: Dispatch<SetStateAction<string[]>>;
+	submitting: boolean;
+}) {
+	return (
+		<Surface className="grid gap-3 p-3">
+			<div className="grid gap-1">
+				<Text as="h2" role="body" weight="semibold">
+					{
+						scopes.find(({ name }) => name === INFERENCE_CONSENT_SCOPE)
+							?.description
+					}
+				</Text>
+				<Text role="body" tone="secondary">
+					This application can send requests to AI models as you. This approval
+					gives no access to your organization&apos;s work, files or connected
+					apps.
+				</Text>
+			</div>
+			{scopes
+				.filter(({ name }) => name !== INFERENCE_CONSENT_SCOPE)
+				.map(({ name, description }) => (
+					<Checkbox
+						key={name}
+						label={description}
+						checked={selectedScopes.includes(name)}
+						disabled={submitting}
+						onCheckedChange={(checked) =>
+							setSelectedScopes((selected) => [
+								...selected.filter((candidate) => candidate !== name),
+								...(checked ? [name] : []),
+							])
+						}
+					/>
+				))}
+		</Surface>
+	);
+}
+
 export function ConsentScopeGroups({
 	consentOptions,
+	inferenceRequest,
 	optionsError,
 	onRetryOptions,
 	selectableScopes,
@@ -43,6 +94,7 @@ export function ConsentScopeGroups({
 	submitting,
 }: {
 	consentOptions: ConsentOptions | null;
+	inferenceRequest: boolean;
 	optionsError: boolean;
 	onRetryOptions: () => void;
 	selectableScopes: ConsentPermission[];
@@ -57,6 +109,15 @@ export function ConsentScopeGroups({
 	setPlatformAdministration: (checked: boolean) => void;
 	submitting: boolean;
 }) {
+	if (inferenceRequest)
+		return (
+			<InferenceConsentScopes
+				scopes={selectableScopes}
+				selectedScopes={selectedScopes}
+				setSelectedScopes={setSelectedScopes}
+				submitting={submitting}
+			/>
+		);
 	return (
 		<>
 			{!consentOptions && !optionsError ? (

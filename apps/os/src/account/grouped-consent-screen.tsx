@@ -1,4 +1,3 @@
-import { selectConsentPreset } from "@tedix/mcp-shared/auth/consent-scopes";
 import type { HumanConsentPreset } from "@tedix/mcp-shared/auth/consent-scopes";
 import { useDescope, useUser } from "@descope/react-sdk/flows";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -26,6 +25,9 @@ import {
 	normalizeConsentPermissions,
 } from "@/shared/consent-permissions";
 import {
+	consentOrganizationLimit,
+	defaultConsentScopeNames,
+	isInferenceConsentRequest,
 	offeredConsentScopeNames,
 	selectedConsentPermissions,
 } from "./inbound-consent-scopes";
@@ -78,6 +80,12 @@ export function GroupedConsentScreen({
 			),
 		[consentOptions, requestedScopeNames],
 	);
+	const supportedScopes = consentOptions?.supportedScopes ?? [];
+	const inferenceRequest = isInferenceConsentRequest(
+		supportedScopes,
+		requestedScopeNames,
+	);
+	const organizationLimit = consentOrganizationLimit(supportedScopes);
 	const selectableScopes = offeredScopes.filter(
 		(scope) => scope.name !== "platform:admin",
 	);
@@ -172,7 +180,11 @@ export function GroupedConsentScreen({
 										),
 								)
 								.map((scope) => scope.name)
-						: selectConsentPreset(offered, "minimal"),
+						: defaultConsentScopeNames(
+								offered,
+								options.supportedScopes,
+								requestedScopeNames,
+							),
 				);
 			})
 			.catch(() => {
@@ -216,7 +228,7 @@ export function GroupedConsentScreen({
 		!directoryError &&
 		approvedPermissions.length > 0 &&
 		selectedTenantIds.length > 0 &&
-		selectedTenantIds.length <= 10 &&
+		selectedTenantIds.length <= organizationLimit &&
 		JSON.stringify(selectedTenantIds).length <= 500 &&
 		selectedOrganizationsValid;
 	useEffect(() => {
@@ -264,6 +276,7 @@ export function GroupedConsentScreen({
 						<>
 							<ConsentScopeGroups
 								consentOptions={consentOptions}
+								inferenceRequest={inferenceRequest}
 								optionsError={optionsError}
 								onRetryOptions={() => setOptionsReload((count) => count + 1)}
 								selectableScopes={selectableScopes}
@@ -283,12 +296,14 @@ export function GroupedConsentScreen({
 							<ConsentPermissionsActions
 								submitting={submitting}
 								consentOptionsLoaded={Boolean(consentOptions)}
+								singleOrganization={organizationLimit === 1}
 								onCancel={cancel}
 								onChooseOrganizations={() => setStep("organizations")}
 							/>
 						</>
 					) : step === "organizations" ? (
 						<ConsentOrganizationsStep
+							organizationLimit={organizationLimit}
 							selectedTenantIds={selectedTenantIds}
 							setSelectedTenantIds={setSelectedTenantIds}
 							selectedOrganizations={selectedOrganizations}
