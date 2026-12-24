@@ -51,13 +51,12 @@ function makeDb(rows: AppTool[]) {
 			from: () => ({
 				where: () => ({
 					orderBy: async () => [...store],
+					// `getAppBySlug`, the only `.limit()` read the sync makes.
+					limit: async () => [{ id: TEDIX_ADMIN_APP_ID, slug: "tedix" }],
 				}),
 			}),
 		}),
 		query: {
-			apps: {
-				findFirst: async () => ({ id: TEDIX_ADMIN_APP_ID, slug: "tedix" }),
-			},
 			appTools: {
 				findFirst: async ({
 					where,
