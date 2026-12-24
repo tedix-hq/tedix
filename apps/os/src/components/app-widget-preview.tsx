@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/kumo/card";
 import { Text } from "@/components/kumo/text";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { resolveSurfaceTenant } from "@tedix/tenant-directory";
+import { resolveOsPlatformDomain } from "@/shared/os-tenant";
 
 // ---------------------------------------------------------------------------
 // Pure helpers (exported for tests)
@@ -29,8 +30,9 @@ const MAX_EMBEDDABLE_SPEC_CHARS = 8000;
 export const DEFAULT_WIDGET_FRAME_HEIGHT = 420;
 
 /**
- * Local evaluation uses the launcher's MCP port; Cloud and custom domains
- * keep their existing hostname. This is a connection target, not an OS route.
+ * Local evaluation uses the launcher's MCP port; Cloud apps use the platform
+ * domain this OS host runs under, and custom domains keep their own hostname.
+ * This is a connection target, not an OS route.
  */
 export function mcpEndpointHost(
 	app: Pick<App, "slug" | "customMcpDomain">,
@@ -42,7 +44,7 @@ export function mcpEndpointHost(
 	) {
 		return `${app.slug}.localhost:3000`;
 	}
-	return app.customMcpDomain ?? `${app.slug}.mcp.tedix.dev`;
+	return `${app.slug}.mcp.${resolveOsPlatformDomain(osHostname)}`;
 }
 
 export function mcpEndpointUrl(

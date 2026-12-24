@@ -9,6 +9,7 @@ import {
 	connectionProvidersQueryOptions,
 	userConnectionsQueryOptions,
 } from "@/lib/query-options/connections";
+import { mcpEndpointUrl } from "./app-widget-preview";
 import { AppsPage } from "./apps-page";
 import { appMcpHost, filterInstalledApps } from "./apps-page-model";
 
@@ -55,6 +56,7 @@ it.each([
 		vi.stubGlobal("window", { location: { hostname } });
 		try {
 			expect(appMcpHost(app)).toBe(address);
+			expect(mcpEndpointUrl(app)).toBe(`https://${address}/mcp`);
 			expect(filterInstalledApps([app], address)).toEqual([app]);
 		} finally {
 			vi.unstubAllGlobals();
