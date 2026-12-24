@@ -37,9 +37,9 @@ export const WAITING_FOR_CHILDREN_DETAIL = "Waiting for its children";
  */
 export function workWaitsForChildren(
 	db: DbQueryClient,
-	parent: Pick<
-		typeof workItems,
-		"id" | "orgId" | "acceptanceContract" | "metadata" | "description"
+	parent: Record<
+		"id" | "orgId" | "acceptanceContract" | "metadata" | "description",
+		SQLWrapper
 	>,
 ) {
 	const child = alias(coreTable(db, workItems), "child");

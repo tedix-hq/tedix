@@ -1,23 +1,17 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workAdmissions as d1WorkAdmissions,
-	workBudgetReservations as d1WorkBudgetReservations,
-	workResourceReservations as d1WorkResourceReservations,
-} from "../../schema/work-factory";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+	workAdmissions,
+	workAttempts,
+	workBudgetReservations,
+	workEvents,
+	workItems,
+	workResourceReservations,
+} from "../../schema-pg/core";
+import type { WorkAttempt } from "../../schema/work-attempts";
+import type { WorkItem } from "../../schema/work-items";
 import {
 	rethrowWorkAdmissionWriteError,
 	type PreparedWorkAdmission,
@@ -58,7 +52,6 @@ async function assertLaneHasNoSettledResult(
 	db: DbQueryClient,
 	params: { orgId: string; workItemId: string },
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const [row] = await db
 		.select({ available: laneDispatchHasNoSettledResult(db).as("available") })
 		.from(workItems)
@@ -98,12 +91,6 @@ export async function startWorkItemAttempt(
 	const startedAt = params.startedAt ?? new Date().toISOString();
 	noteWorkItemChange(params.orgId, params.workItemId);
 	const expiresAt = params.admission?.expiresAt ?? params.expiresAt;
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workAdmissions = coreTable(db, d1WorkAdmissions);
-	const workItems = coreTable(db, d1WorkItems);
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
-	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const releaseLosingReservations = async () => {
 		await db.batch([
 			db
@@ -279,12 +266,13 @@ export async function startWorkItemAttempt(
 					finishedAt: sql<null>`NULL`.as("finished_at"),
 					summary: sql<null>`NULL`.as("summary"),
 					version: sql<number>`1`.as("version"),
-					metadata: sql<Record<string, JsonValue>>`${
-						coreStore(db) === "postgres"
-							? // `||` merges at the top level; caller metadata never carries taskContract.
-								sql`${jsonParameter(db, workAttemptCallerMetadata(params.metadata))} || jsonb_build_object('taskContract', (SELECT payload #> '{taskContract}' FROM work_events WHERE id=${workAdmissions.id} AND org_id=${workAdmissions.orgId} AND work_item_id=${workAdmissions.workItemId} AND event_type='admission.task_contract' AND coalesce(CASE jsonb_typeof(payload #> '{defaulted}') WHEN 'boolean' THEN CASE WHEN (payload #>> '{defaulted}')::boolean THEN 1 ELSE 0 END WHEN 'number' THEN (payload #>> '{defaulted}')::numeric ELSE 0 END, 0)=0))`
-							: sql`json_patch(${JSON.stringify(workAttemptCallerMetadata(params.metadata))}, json_object('taskContract', json_extract((SELECT payload FROM work_events WHERE id=${workAdmissions.id} AND org_id=${workAdmissions.orgId} AND work_item_id=${workAdmissions.workItemId} AND event_type='admission.task_contract' AND coalesce(json_extract(payload, '$.defaulted'),0)=0), '$.taskContract')))`
-					}`.as("metadata"),
+					// Caller metadata cannot supply taskContract. Its authoritative
+					// value comes from the explicit admission receipt.
+					metadata: sql<
+						Record<string, JsonValue>
+					>`${sql.param(workAttemptCallerMetadata(params.metadata), workAttempts.metadata)}::jsonb || jsonb_build_object('taskContract', (SELECT payload #> '{taskContract}' FROM work_events WHERE id=${workAdmissions.id} AND org_id=${workAdmissions.orgId} AND work_item_id=${workAdmissions.workItemId} AND event_type='admission.task_contract' AND coalesce(CASE jsonb_typeof(payload #> '{defaulted}') WHEN 'boolean' THEN CASE WHEN (payload #>> '{defaulted}')::boolean THEN 1 ELSE 0 END WHEN 'number' THEN (payload #>> '{defaulted}')::numeric ELSE 0 END, 0)=0))`.as(
+						"metadata",
+					),
 				})
 				.from(workAdmissions)
 				.innerJoin(
@@ -350,14 +338,14 @@ export async function startWorkItemAttempt(
 				actorSessionId: workAttempts.executorSessionId,
 				payload: sql<
 					Record<string, JsonValue>
-				>`${jsonParameter(db, { runtimeState: "running" })}`.as("payload"),
+				>`jsonb_build_object('runtimeState', 'running')`.as("payload"),
 				occurredAt: sql<string>`${startedAt}`.as("occurred_at"),
 			})
 			.from(workAttempts)
 			.where(eq(workAttempts.id, attemptId)),
 	);
-	// D1 batch is the transaction primitive: expiring the timed-out authority and
-	// acquiring its unique active slot must either both commit or neither commit.
+	// The atomic batch expires the timed-out authority and
+	// acquires its unique active slot together.
 	let attempt: WorkAttempt | undefined;
 	let updatedWork: WorkItem | undefined;
 	try {

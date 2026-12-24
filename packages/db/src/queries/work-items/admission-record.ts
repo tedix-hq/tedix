@@ -1,10 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import {
-	workAdmissions as d1WorkAdmissions,
-	type WorkAdmission,
-} from "../../schema/work-factory";
+import { workAdmissions } from "../../schema-pg/core";
+import type { WorkAdmission } from "../../schema/work-factory";
 import {
 	WorkAdmissionError,
 	type Eligibility,
@@ -53,7 +50,6 @@ export async function evaluateAndRecordWorkAdmission(
 			"stale_specification",
 			"leaseTtlMs must be 1000..3600000",
 		);
-	const workAdmissions = coreTable(db, d1WorkAdmissions);
 	const eligibility = await previewWorkAdmission(db, p);
 	if (eligibility.rejection) {
 		const key = rejectionKey(p, eligibility.rejection.code);

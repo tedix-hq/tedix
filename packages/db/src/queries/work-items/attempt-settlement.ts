@@ -3,18 +3,14 @@ import {
 	type WorkRunBlock,
 } from "@tedix/api-contract/schemas/work-run-block";
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import {
 	announceCommittedWorkItemChange,
 	noteWorkItemChange,
 } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkAttempt } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workEvents, workItems } from "../../schema-pg/core";
+import type { WorkItem } from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";
 import { getAuthoritativeWorkItemAttempt } from "./attempt-authority";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
@@ -60,8 +56,6 @@ export async function settleWorkItemAttempt(
 	noteWorkItemChange(params.orgId, params.workItemId);
 	params = await validateSettlementOutcome(db, params);
 	const completion = params.completion;
-	const workItems = coreTable(db, d1WorkItems);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const { failureReason, summary, runtimeState } =
 		projectSettlementState(params);
 	// A heartbeat from this same Attempt bumps its version without changing who
@@ -190,6 +184,8 @@ export async function settleWorkItemAttempt(
 			(ownerCompletionAuthorized ||
 				!ownerOnlyCompletionProblem(currentWork, checks)) &&
 			workReviewPolicy(handInItem) === "none";
+		const settleEventId = crypto.randomUUID();
+		const winner = sql`EXISTS (SELECT 1 FROM ${workEvents} winner WHERE winner.id = ${settleEventId})`;
 		const { statements: handIn, passParent } = await buildHandInStatements(db, {
 			item: handInItem,
 			// The check brief and result version read what this settlement reports.
@@ -201,13 +197,8 @@ export async function settleWorkItemAttempt(
 			checks,
 			ownerCompletionAuthorized,
 			laneResult: settlementMetadata.laneResult,
-			winner: sql`EXISTS (
-				SELECT 1 FROM work_attempts
-				WHERE id = ${params.attemptId} AND version = ${prior.version + 1}
-					AND finished_at = ${settledAt} AND outcome = ${params.outcome}
-			)`,
+			winner,
 		});
-		const settleEventId = crypto.randomUUID();
 		const declaresBlock =
 			result &&
 			typeof result === "object" &&
@@ -259,7 +250,7 @@ export async function settleWorkItemAttempt(
 					attempt: prior,
 					block,
 					settledAt,
-					winner: sql`EXISTS (SELECT 1 FROM ${workEvents} winner WHERE winner.id = ${settleEventId})`,
+					winner,
 				})
 			: [];
 		const { settleMutation, settleEvent } = buildAttemptSettlementCasStatements(
@@ -285,7 +276,7 @@ export async function settleWorkItemAttempt(
 		const { releaseResources, consumeBudgets, refuseLateFollowUps } =
 			buildAttemptSettlementEffectStatements(db, params, {
 				prior,
-				runtimeState,
+				winner,
 				settledAt,
 				resolvedCostMicros,
 				actualCostMicros,
@@ -295,12 +286,13 @@ export async function settleWorkItemAttempt(
 			workItemId: params.workItemId,
 			attemptId: params.attemptId,
 			settledVersion: prior.version + 1,
+			winner,
 			outcome: params.outcome,
 			summary,
 			now: settledAt,
 		});
 		const results = await db.batch([
-			// On D1 the event checks that the immediately preceding write won.
+			// The receipt and all conditional effects follow the winning CAS.
 			settleMutation,
 			settleEvent,
 			...runBlock,

@@ -1,20 +1,19 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
 import {
-	type WorkAttempt,
-	type WorkAttemptRuntimeState,
-	workAttempts as d1WorkAttempts,
+	workAdmissions,
+	workAttempts,
+	workEvents,
+	workItems,
+} from "../../schema-pg/core";
+import type {
+	WorkAttempt,
+	WorkAttemptRuntimeState,
 } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
-import {
-	type WorkItem,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import type { WorkItem } from "../../schema/work-items";
 import { sameSessionWorkEdits } from "./attempt-authority";
+import { attemptWrittenInBatch } from "./attempt-pause-transition";
 import type { SettleWorkItemAttemptParams } from "./attempt-settlement-state";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
@@ -51,10 +50,6 @@ export function buildAttemptSettlementCasStatements(
 		settleEventId,
 	} = state;
 	const completion = params.completion;
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
-	const workAdmissions = coreTable(db, d1WorkAdmissions);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const completionFence = completion
 		? and(
 				eq(workItems.orgId, params.orgId),
@@ -162,7 +157,7 @@ export function buildAttemptSettlementCasStatements(
 				actorSessionId: workAttempts.executorSessionId,
 				payload: sql<
 					Record<string, JsonValue>
-				>`${jsonParameter(db, { outcome: params.outcome, summary: summary ?? null })}`.as(
+				>`${sql.param({ outcome: params.outcome, summary: summary ?? null }, workEvents.payload)}::jsonb`.as(
 					"payload",
 				),
 				occurredAt: sql<string>`${settledAt}`.as("occurred_at"),
@@ -173,11 +168,8 @@ export function buildAttemptSettlementCasStatements(
 					eq(workAttempts.id, params.attemptId),
 					eq(workAttempts.version, prior.version + 1),
 					eq(workAttempts.runtimeState, runtimeState),
-					// Postgres has no changes(); the version CAS plus the
-					// finished-at fence identify this batch's winning write.
-					coreStore(db) === "postgres"
-						? eq(workAttempts.finishedAt, settledAt)
-						: sql`changes() = 1`,
+					eq(workAttempts.finishedAt, settledAt),
+					attemptWrittenInBatch(),
 				),
 			),
 	);

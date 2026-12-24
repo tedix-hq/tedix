@@ -8,6 +8,7 @@ import {
 	booleanValue,
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import type { workItems as pgWorkItems } from "../../schema-pg/core";
 import {
 	workItems as d1WorkItems,
 	type WorkItem,
@@ -25,7 +26,7 @@ type ApprovalWork = Pick<
 /** Only the specification writer emits this server-owned continuity receipt. */
 export function planningApprovalVersion(
 	db: object,
-	item: ApprovalWork | typeof d1WorkItems,
+	item: ApprovalWork | typeof d1WorkItems | typeof pgWorkItems,
 ) {
 	return sql<number>`${sql`COALESCE((
 		SELECT ${jsonRead(db, sql`e.payload`, ["planningApproval", "fromVersion"], "number")}
@@ -43,7 +44,7 @@ export function planningApprovalVersion(
 /** Exact reviewed version, or a receipt spanning only planning updates. */
 export function matchesWorkApprovalVersion(
 	db: object,
-	item: ApprovalWork | typeof d1WorkItems,
+	item: ApprovalWork | typeof d1WorkItems | typeof pgWorkItems,
 ) {
 	const proposals = coreTable(db, d1WorkApprovalProposals);
 	return sql`(${proposals.workItemVersion} BETWEEN ${planningApprovalVersion(db, item)} AND ${item.version} AND (${proposals.authorityKey} NOT LIKE 'policy:%' OR ${proposals.workItemVersion}=${item.version}))`;
@@ -55,7 +56,8 @@ export function ownerWorkDelegation(
 	item:
 		| (ApprovalWork &
 				Pick<WorkItem, "accountableOwnerType" | "accountableOwnerId">)
-		| typeof d1WorkItems,
+		| typeof d1WorkItems
+		| typeof pgWorkItems,
 	now: string,
 ) {
 	// Nest the correlated expression so Drizzle preserves outer-table qualifiers in SELECTs.

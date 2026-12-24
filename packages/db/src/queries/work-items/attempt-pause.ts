@@ -1,11 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
-import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
+import { workAttempts } from "../../schema-pg/core";
+import type { WorkAttempt } from "../../schema/work-attempts";
 import type { WorkActorType } from "../../schema/work-item-enums";
 import {
 	followLease,
@@ -83,17 +79,15 @@ export async function pauseWorkItemAttempt(
 			sessionId: params.requester.sessionId ?? null,
 		},
 	};
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const marker = sql`${jsonRead(db, workAttempts.metadata, ["pause", "pausedAt"])} = ${pausedAt}`;
 	const requested = new Date(Date.parse(pausedAt) + holdMs).toISOString();
 	const [rows] = await db.batch([
 		db
 			.update(workAttempts)
 			.set({
 				runtimeState: PAUSED_ATTEMPT_RUNTIME_STATE,
-				expiresAt: leaseUntil(db, requested),
+				expiresAt: leaseUntil(requested),
 				version: sql`${workAttempts.version} + 1`,
-				metadata: jsonWrite(db, workAttempts.metadata, ["pause"], pause),
+				metadata: sql`jsonb_set(${workAttempts.metadata}, '{pause}', ${sql.param(pause, workAttempts.metadata)}::jsonb)`,
 			})
 			.where(
 				and(
@@ -108,15 +102,14 @@ export async function pauseWorkItemAttempt(
 						? eq(workAttempts.executorId, params.holder.id)
 						: undefined,
 					sql`${workAttempts.expiresAt} > ${pausedAt}`,
-					noSuccessor(db),
-					workVersionIs(db, workItem.version),
+					noSuccessor(),
+					workVersionIs(workItem.version),
 				),
 			)
 			.returning(),
 		...followLease(db, {
 			attemptId: params.attemptId,
 			state: PAUSED_ATTEMPT_RUNTIME_STATE,
-			marker,
 		}),
 		transitionEvent(db, {
 			attemptId: params.attemptId,
@@ -129,7 +122,6 @@ export async function pauseWorkItemAttempt(
 			},
 			at: pausedAt,
 			state: PAUSED_ATTEMPT_RUNTIME_STATE,
-			marker,
 		}),
 	]);
 	const attempt = rows[0];
@@ -175,14 +167,8 @@ export async function resumeWorkItemAttempt(
 	},
 ): Promise<{ attempt: WorkAttempt; pause: WorkAttemptPause }> {
 	const resumedAt = params.resumedAt ?? new Date().toISOString();
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const pausedVersion = jsonRead(
-		db,
-		workAttempts.metadata,
-		["pause", "workItemVersion"],
-		"number",
-	);
-	const marker = sql`${jsonRead(db, workAttempts.metadata, ["pause", "resumedAt"])} = ${resumedAt}`;
+	const pauseVersion = sql`${workAttempts.metadata} #> '{pause,workItemVersion}'`;
+	const pausedVersion = sql`CASE WHEN jsonb_typeof(${pauseVersion}) = 'number' THEN (${pauseVersion})::numeric END`;
 	const requested = new Date(
 		Date.parse(resumedAt) + params.leaseTtlMs,
 	).toISOString();
@@ -192,14 +178,9 @@ export async function resumeWorkItemAttempt(
 			.set({
 				runtimeState: "running",
 				heartbeatAt: resumedAt,
-				expiresAt: leaseUntil(db, requested),
+				expiresAt: leaseUntil(requested),
 				version: sql`${workAttempts.version} + 1`,
-				metadata: jsonWrite(
-					db,
-					workAttempts.metadata,
-					["pause", "resumedAt"],
-					resumedAt,
-				),
+				metadata: sql`jsonb_set(${workAttempts.metadata}, '{pause,resumedAt}', to_jsonb(${resumedAt}::text))`,
 			})
 			.where(
 				and(
@@ -216,15 +197,14 @@ export async function resumeWorkItemAttempt(
 						? eq(workAttempts.externalSessionKey, params.externalSessionKey)
 						: sql`${workAttempts.externalSessionKey} IS NULL`,
 					sql`${workAttempts.expiresAt} > ${resumedAt}`,
-					noSuccessor(db),
-					workVersionIs(db, pausedVersion),
+					noSuccessor(),
+					workVersionIs(pausedVersion),
 				),
 			)
 			.returning(),
 		...followLease(db, {
 			attemptId: params.attemptId,
 			state: "running",
-			marker,
 		}),
 		transitionEvent(db, {
 			attemptId: params.attemptId,
@@ -237,7 +217,6 @@ export async function resumeWorkItemAttempt(
 			payload: { runtimeState: "running" },
 			at: resumedAt,
 			state: "running",
-			marker,
 		}),
 	]);
 	const attempt = rows[0];
@@ -281,7 +260,6 @@ export async function findCurrentWorkItemAttempt(
 		at?: string;
 	},
 ): Promise<WorkAttempt | undefined> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return (
 		await db
 			.select()
@@ -292,7 +270,7 @@ export async function findCurrentWorkItemAttempt(
 					eq(workAttempts.workItemId, p.workItemId),
 					eq(workAttempts.runtimeState, p.state),
 					sql`${workAttempts.expiresAt} > ${p.at ?? new Date().toISOString()}`,
-					noSuccessor(db),
+					noSuccessor(),
 				),
 			)
 			.limit(1)

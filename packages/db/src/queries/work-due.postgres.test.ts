@@ -54,7 +54,7 @@ async function attemptFixture() {
 	const { pg } = f;
 	const identity = {
 		orgId,
-		executorType: "external_agent",
+		executorType: "external_agent" as const,
 		executorId: "agent",
 		executorSessionId: "session",
 		externalSessionKey: "codex:lane",

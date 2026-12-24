@@ -108,6 +108,15 @@ import type {
  * the same table name, column keys and physical column names; `coreTable()`
  * swaps one for the other at runtime.
  */
+import type {
+	WorkAttemptOutcome,
+	WorkAttemptRuntimeState,
+} from "../schema/work-attempts";
+import type {
+	WorkAdmission,
+	WorkAdmissionDecision,
+} from "../schema/work-factory";
+import type { WorkExecutorType } from "../schema/work-item-enums";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { AdapterConfig, AdapterType } from "../schema/adapters";
 import type { AppConfigVersionStatus } from "../schema/app-config-versions";
@@ -13110,11 +13119,13 @@ export const workAdmissions = pgTable(
 		workItemId: text("work_item_id").notNull(),
 		workItemVersion: bigint("work_item_version", { mode: "number" }).notNull(),
 		admissionSpecRevision: text("admission_spec_revision").notNull(),
-		executorType: text("executor_type").notNull(),
+		executorType: text("executor_type")
+			.$type<WorkAdmission["executorType"]>()
+			.notNull(),
 		executorId: text("executor_id").notNull(),
 		executorSessionId: text("executor_session_id"),
 		externalSessionKey: text("external_session_key"),
-		decision: text("decision").notNull(),
+		decision: text("decision").$type<WorkAdmissionDecision>().notNull(),
 		rejectionCode: text("rejection_code"),
 		rejectionReason: text("rejection_reason"),
 		rejectionKey: text("rejection_key"),
@@ -13521,13 +13532,16 @@ export const workAttempts = pgTable(
 		admissionId: text("admission_id"),
 		workItemId: text("work_item_id").notNull(),
 		orgId: text("org_id").notNull(),
-		executorType: text("executor_type").notNull(),
+		executorType: text("executor_type").$type<WorkExecutorType>().notNull(),
 		executorId: text("executor_id").notNull(),
 		executorSessionId: text("executor_session_id"),
 		externalSessionKey: text("external_session_key"),
 		runId: text("run_id"),
-		runtimeState: text("runtime_state").notNull().default("running"),
-		outcome: text("outcome"),
+		runtimeState: text("runtime_state")
+			.$type<WorkAttemptRuntimeState>()
+			.notNull()
+			.default("running"),
+		outcome: text("outcome").$type<WorkAttemptOutcome>(),
 		attemptNumber: bigint("attempt_number", { mode: "number" }).notNull(),
 		startedAt: text("started_at").notNull(),
 		heartbeatAt: text("heartbeat_at").notNull(),
@@ -13535,7 +13549,10 @@ export const workAttempts = pgTable(
 		finishedAt: text("finished_at"),
 		summary: text("summary"),
 		version: bigint("version", { mode: "number" }).notNull().default(1),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 	},
 	(t) => [
 		uniqueIndex("uniq_work_attempt_number").on(

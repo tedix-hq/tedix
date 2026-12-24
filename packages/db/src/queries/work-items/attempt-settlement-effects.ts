@@ -1,20 +1,14 @@
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, sqliteIndexHint } from "../../core-store/dialect";
+import type { SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workBudgetReservations as d1WorkBudgetReservations,
-	workResourceReservations as d1WorkResourceReservations,
-} from "../../schema/work-factory";
-import {
-	workAttemptMessages as d1WorkAttemptMessages,
-	workAttemptSteps as d1WorkAttemptSteps,
-} from "../../schema/work-attempt-activity";
-import {
-	type WorkAttempt,
-	type WorkAttemptRuntimeState,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
+	workAttemptMessages,
+	workAttemptSteps,
+	workAttempts,
+	workBudgetReservations,
+	workResourceReservations,
+} from "../../schema-pg/core";
+import type { WorkAttempt } from "../../schema/work-attempts";
 import { budgetSettlementValues } from "./attempt-expiry";
 import type { SettleWorkItemAttemptParams } from "./attempt-settlement-state";
 
@@ -23,24 +17,14 @@ export function buildAttemptSettlementEffectStatements(
 	params: SettleWorkItemAttemptParams,
 	state: {
 		prior: WorkAttempt;
-		runtimeState: WorkAttemptRuntimeState;
 		settledAt: string;
 		resolvedCostMicros: number | undefined;
 		actualCostMicros: number | null;
+		winner: SQL;
 	},
 ) {
-	const {
-		prior,
-		runtimeState,
-		settledAt,
-		resolvedCostMicros,
-		actualCostMicros,
-	} = state;
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workAttemptSteps = coreTable(db, d1WorkAttemptSteps);
-	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
-	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
+	const { prior, settledAt, resolvedCostMicros, actualCostMicros, winner } =
+		state;
 	// As in expiry, seek the admission before checking its winning Attempt.
 	const releaseResources = db
 		.update(workResourceReservations)
@@ -51,13 +35,11 @@ export function buildAttemptSettlementEffectStatements(
 		})
 		.where(
 			and(
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, workResourceReservations.orgId)} = ${params.orgId}`
-					: eq(workResourceReservations.orgId, params.orgId),
+				eq(workResourceReservations.orgId, params.orgId),
 				eq(workResourceReservations.workItemId, params.workItemId),
 				sql`${workResourceReservations.admissionId} = ${prior.admissionId}`,
 				eq(workResourceReservations.state, "active"),
-				sql`EXISTS (SELECT 1 FROM work_attempts AS settlement_winner WHERE settlement_winner.id=${params.attemptId} AND settlement_winner.admission_id=${workResourceReservations.admissionId} AND settlement_winner.org_id=${workResourceReservations.orgId} AND settlement_winner.work_item_id=${workResourceReservations.workItemId} AND settlement_winner.version=${prior.version + 1} AND settlement_winner.runtime_state=${runtimeState})`,
+				winner,
 			),
 		);
 	const consumeBudgets = db
@@ -77,13 +59,11 @@ export function buildAttemptSettlementEffectStatements(
 		})
 		.where(
 			and(
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, workBudgetReservations.orgId)} = ${params.orgId}`
-					: eq(workBudgetReservations.orgId, params.orgId),
+				eq(workBudgetReservations.orgId, params.orgId),
 				eq(workBudgetReservations.workItemId, params.workItemId),
 				sql`${workBudgetReservations.admissionId} = ${prior.admissionId}`,
 				eq(workBudgetReservations.state, "active"),
-				sql`EXISTS (SELECT 1 FROM work_attempts AS settlement_winner WHERE settlement_winner.id=${params.attemptId} AND settlement_winner.admission_id=${workBudgetReservations.admissionId} AND settlement_winner.org_id=${workBudgetReservations.orgId} AND settlement_winner.work_item_id=${workBudgetReservations.workItemId} AND settlement_winner.version=${prior.version + 1} AND settlement_winner.runtime_state=${runtimeState})`,
+				winner,
 			),
 		);
 	const refuseLateFollowUps = db.insert(workAttemptSteps).select(
@@ -112,6 +92,7 @@ export function buildAttemptSettlementEffectStatements(
 					eq(workAttempts.version, prior.version + 1),
 					eq(workAttempts.finishedAt, settledAt),
 					eq(workAttempts.outcome, params.outcome),
+					winner,
 					sql`EXISTS (SELECT 1 FROM ${workAttemptMessages} WHERE ${workAttemptMessages.attemptId} = ${workAttempts.id} AND ${workAttemptMessages.orgId} = ${workAttempts.orgId} AND ${workAttemptMessages.workItemId} = ${workAttempts.workItemId} AND ${workAttemptMessages.kind} = 'follow_up' AND ${workAttemptMessages.appliedAt} IS NULL)`,
 				),
 			),

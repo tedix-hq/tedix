@@ -1,22 +1,18 @@
 import type { WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonRead,
-	jsonType,
-	jsonWrite,
-} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workBudgetReservations as d1WorkBudgetReservations,
-	workResourceReservations as d1WorkResourceReservations,
-} from "../../schema/work-factory";
+	workAttempts,
+	workBudgetReservations,
+	workResourceReservations,
+} from "../../schema-pg/core";
+import type { WorkAttempt } from "../../schema/work-attempts";
 import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import { PAUSED_ATTEMPT_RUNTIME_STATE } from "./attempt-pause";
+	attemptWrittenInBatch,
+	leaseUntil,
+	noSuccessor,
+	PAUSED_ATTEMPT_RUNTIME_STATE,
+} from "./attempt-pause-transition";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	WorkFactoryError,
@@ -32,7 +28,6 @@ async function pausedAttemptExists(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string; attemptId: string },
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const [row] = await db
 		.select({ id: workAttempts.id })
 		.from(workAttempts)
@@ -78,19 +73,19 @@ export async function heartbeatWorkItemAttempt(
 	const requestedExpiry = new Date(
 		Date.parse(heartbeatAt) + params.leaseTtlMs,
 	).toISOString();
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
-	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
-	const expiresAt = sql<string>`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(${requestedExpiry}, coalesce(${jsonRead(db, workAttempts.metadata, ["taskContract", "deadline"])}, ${requestedExpiry}))`;
+	const expiresAt = leaseUntil(requestedExpiry);
 	const sample = params.runnerSample;
 	const sampledMetadata = sample
-		? jsonWrite(db, workAttempts.metadata, ["runnerMetrics"], {
-				...sample,
-				tokensIn: sample.usage?.input ?? null,
-				tokensOut: sample.usage?.output ?? null,
-				cachedTokens: sample.usage?.cached ?? null,
-				reasoningTokens: sample.usage?.reasoning ?? null,
-			})
+		? sql`jsonb_set(${workAttempts.metadata}, '{runnerMetrics}', ${sql.param(
+				{
+					...sample,
+					tokensIn: sample.usage?.input ?? null,
+					tokensOut: sample.usage?.output ?? null,
+					cachedTokens: sample.usage?.cached ?? null,
+					reasoningTokens: sample.usage?.reasoning ?? null,
+				},
+				workAttempts.metadata,
+			)}::jsonb)`
 		: undefined;
 	const heartbeatMutation = db
 		.update(workAttempts)
@@ -102,7 +97,7 @@ export async function heartbeatWorkItemAttempt(
 				// A resumed runner may report its model before it recovers usage.
 				metadata: sample?.usage
 					? sampledMetadata
-					: sql`CASE WHEN ${jsonType(db, workAttempts.metadata, ["runnerMetrics", "usage"])} = 'object'
+					: sql`CASE WHEN jsonb_typeof(${workAttempts.metadata} #> '{runnerMetrics,usage}') = 'object'
 						THEN ${workAttempts.metadata} ELSE ${sampledMetadata} END`,
 			}),
 		})
@@ -122,7 +117,7 @@ export async function heartbeatWorkItemAttempt(
 				inArray(workAttempts.runtimeState, HEARTBEAT_ATTEMPT_STATES),
 				sql`${workAttempts.heartbeatAt} <= ${heartbeatAt}`,
 				sql`${workAttempts.expiresAt} > ${heartbeatAt}`,
-				sql`NOT EXISTS (SELECT 1 FROM work_attempts successor WHERE successor.org_id=${workAttempts.orgId} AND successor.work_item_id=${workAttempts.workItemId} AND successor.attempt_number>${workAttempts.attemptNumber})`,
+				noSuccessor(),
 			),
 		)
 		.returning();
@@ -136,8 +131,7 @@ export async function heartbeatWorkItemAttempt(
 				eq(workAttempts.id, params.attemptId),
 				eq(workAttempts.orgId, params.orgId),
 				eq(workAttempts.workItemId, params.workItemId),
-				eq(workAttempts.heartbeatAt, heartbeatAt),
-				eq(workAttempts.expiresAt, expiresAt),
+				attemptWrittenInBatch(),
 				eq(workAttempts.executorType, params.executor.type),
 				eq(workAttempts.executorId, params.executor.id),
 				params.sessionId
@@ -147,7 +141,7 @@ export async function heartbeatWorkItemAttempt(
 					? eq(workAttempts.externalSessionKey, params.externalSessionKey)
 					: isNull(workAttempts.externalSessionKey),
 				inArray(workAttempts.runtimeState, HEARTBEAT_ATTEMPT_STATES),
-				sql`NOT EXISTS (SELECT 1 FROM work_attempts successor WHERE successor.org_id=${workAttempts.orgId} AND successor.work_item_id=${workAttempts.workItemId} AND successor.attempt_number>${workAttempts.attemptNumber})`,
+				noSuccessor(),
 			),
 		);
 	const extendResources = db
@@ -169,7 +163,7 @@ export async function heartbeatWorkItemAttempt(
 			...(params.costMicros === undefined
 				? {}
 				: {
-						consumedMicros: sql`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(${Math.max(0, Math.trunc(params.costMicros))}, ${workBudgetReservations.amountMicros})`,
+						consumedMicros: sql`LEAST(${Math.max(0, Math.trunc(params.costMicros))}, ${workBudgetReservations.amountMicros})`,
 					}),
 			version: sql`${workBudgetReservations.version} + 1`,
 		})

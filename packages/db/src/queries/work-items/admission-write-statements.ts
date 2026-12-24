@@ -5,19 +5,16 @@ import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execu
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { OrganizationResourceClaim } from "../durable-sqlite/organization-work-state-rpc";
-import { coreTable } from "../../core-store/client";
 import { chunkForBoundParams } from "../../utils/batch";
 import { noteWorkItemChange } from "../../core-store/work-change";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
-	workAdmissions as d1WorkAdmissions,
-	workBudgetReservations as d1WorkBudgetReservations,
-	workResourceReservations as d1WorkResourceReservations,
-} from "../../schema/work-factory";
-import {
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
-} from "../../schema/work-approvals";
+	workAdmissions,
+	workApprovalDecisions as decisions,
+	workApprovalProposals as proposals,
+	workBudgetReservations,
+	workEvents,
+	workResourceReservations,
+} from "../../schema-pg/core";
 import { approvalPolicyRevisionFence } from "../os-approval-rules";
 import { buildActivePrincipalStatement } from "./factory-validation";
 import { ownerWorkApprovalStatements } from "./planning-approval";
@@ -28,7 +25,7 @@ import {
 	type WorkAdmissionRejectionCode,
 } from "./admissions";
 
-// A reservation row binds 12 parameters and D1 allows 100 per statement.
+// Bound each reservation insert while keeping every write in the admission batch.
 const RESERVATION_ROWS_PER_STATEMENT = 8;
 
 export interface PreparedWorkAdmission {
@@ -43,10 +40,6 @@ export function buildWorkAdmissionStatements(
 	p: EvaluateWorkAdmissionParams,
 	eligibility: Eligibility,
 ): PreparedWorkAdmission & { admissionResultIndex: number } {
-	const workAdmissions = coreTable(db, d1WorkAdmissions);
-	const workEvents = coreTable(db, d1WorkEvents);
-	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
-	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
 	const item = eligibility.item;
 	const policy = eligibility.approvalPolicy!;
 	const policyRequirements = evaluateOrganizationApprovalPolicy({
@@ -67,8 +60,6 @@ export function buildWorkAdmissionStatements(
 			requirement.approverType !== null &&
 			requirement.approverId !== null,
 	);
-	const proposals = coreTable(db, d1WorkApprovalProposals);
-	const decisions = coreTable(db, d1WorkApprovalDecisions);
 	const policyFence = and(
 		approvalPolicyRevisionFence(db, p.orgId, policy.revision),
 		...policyRequirements.map((requirement) =>

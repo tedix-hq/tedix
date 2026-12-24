@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,
@@ -18,6 +18,7 @@ export function childReportStatements(
 		workItemId: string;
 		attemptId: string;
 		settledVersion: number;
+		winner?: SQL;
 		outcome: string;
 		summary?: string;
 		now: string;
@@ -33,6 +34,7 @@ export function childReportStatements(
 		eq(storeWorkItems.id, p.workItemId),
 		eq(storeWorkAttempts.id, p.attemptId),
 		eq(storeWorkAttempts.version, p.settledVersion),
+		p.winner,
 		sql`${jsonType(db, storeWorkItems.metadata, ["childDelegation", "parentAttemptId"])}='string'`,
 	);
 	return [

@@ -6,15 +6,14 @@ import {
 } from "@tedix/api-contract/schemas/lane-execution";
 import { and, eq, ne, or, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
-import { workItems as d1WorkItems } from "../../schema/work-items";
+import { pgTextArray } from "../../core-store/dialect";
 import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workResourcePools as d1WorkResourcePools,
-	workResourceRequirements as d1WorkResourceRequirements,
-} from "../../schema/work-factory";
-import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
+	workBudgetEnvelopes,
+	workCaseItems,
+	workItems,
+	workResourcePools,
+	workResourceRequirements,
+} from "../../schema-pg/core";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import {
 	WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
@@ -26,8 +25,6 @@ export function buildRequirementsStatement(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string; at: string },
 ) {
-	const workResourceRequirements = coreTable(db, d1WorkResourceRequirements);
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
 	return db
 		.select({
 			resourceKey: workResourceRequirements.resourceKey,
@@ -67,8 +64,6 @@ export function buildApplicableEnvelopesStatement(
 		at: string;
 	},
 ) {
-	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
-	const workCaseItems = coreTable(db, d1WorkCaseItems);
 	return db
 		.select({
 			id: workBudgetEnvelopes.id,
@@ -97,10 +92,7 @@ export function buildApplicableEnvelopesStatement(
 					),
 					and(
 						eq(workBudgetEnvelopes.scopeType, "work_item"),
-						anyIds(db, workBudgetEnvelopes.scopeId, [
-							p.workItemId,
-							...(p.ancestorIds ?? []),
-						]),
+						sql`${workBudgetEnvelopes.scopeId} = ANY(${pgTextArray([p.workItemId, ...(p.ancestorIds ?? [])])}::text[])`,
 					),
 					p.projectId
 						? and(
@@ -123,7 +115,6 @@ export async function loadLanePolicy(
 	db: DbQueryClient,
 	item: Eligibility["item"],
 ): Promise<{ policy?: LaneExecutionPolicy; rejection?: string }> {
-	const workItems = coreTable(db, d1WorkItems);
 	type Node = Pick<
 		Eligibility["item"],
 		"id" | "parentWorkItemId" | "metadata" | "delegationDepth" | "maxAttempts"

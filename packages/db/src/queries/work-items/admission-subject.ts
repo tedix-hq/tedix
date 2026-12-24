@@ -21,25 +21,19 @@ import {
 } from "./planning-approval";
 import { and, eq, sql, exists } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
-import { externalAgentPrincipals } from "../../schema-pg/core";
-import { capabilityLinks as d1CapabilityLinks } from "../../schema/capabilities";
-import { orgCapabilities as d1OrgCapabilities } from "../../schema/capabilities";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import {
-	workItemRelations as d1WorkItemRelations,
-	workItems as d1WorkItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
-import {
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
-} from "../../schema/work-approvals";
-import {
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workResourcePools as d1WorkResourcePools,
-} from "../../schema/work-factory";
+	capabilityLinks,
+	externalAgentPrincipals,
+	orgCapabilities,
+	workApprovalDecisions,
+	workApprovalProposals,
+	workAttempts,
+	workBudgetEnvelopes,
+	workItemRelations,
+	workItems,
+	workResourcePools,
+} from "../../schema-pg/core";
+import { workItemStoredColumns } from "../../schema/work-items";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import {
 	WorkControlError,
@@ -72,14 +66,6 @@ export async function loadAdmissionSubject(
 	db: DbQueryClient,
 	p: PreviewWorkAdmissionParams,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
-	const capabilityLinks = coreTable(db, d1CapabilityLinks);
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
-	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
-	const workResourcePools = coreTable(db, d1WorkResourcePools);
 	const linksStatement = db
 		.select({ slug: orgCapabilities.slug, id: orgCapabilities.id })
 		.from(capabilityLinks)
@@ -95,7 +81,7 @@ export async function loadAdmissionSubject(
 			and(
 				eq(capabilityLinks.organizationId, p.orgId),
 				p.executorType === "human"
-					? sql`${booleanValue(db, false)}`
+					? sql`false`
 					: eq(capabilityLinks.entityKind, p.executorType),
 				eq(capabilityLinks.entityId, p.executorId),
 			),
@@ -142,7 +128,7 @@ export async function loadAdmissionSubject(
 		.limit(1000);
 	const subjectStatement = db
 		.select({
-			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+			...selectedStoredColumns(db, workItems, workItemStoredColumns),
 			waitsForChildren: workWaitsForChildren(db, workItems).as(
 				"waits_for_children",
 			),
@@ -166,11 +152,11 @@ export async function loadAdmissionSubject(
 			),
 			makerCapacity: sql<
 				number | null
-			>`${sql`(SELECT capacity FROM ${workResourcePools} maker WHERE maker.org_id=${p.orgId} AND ${coreStore(db) === "postgres" ? sql`maker.enabled` : sql`maker.enabled=1`} AND maker.resource_key=${jsonRead(db, workItems.metadata, ["laneExecution", "makerResourceKey"])} LIMIT 1)`}`.as(
+			>`${sql`(SELECT capacity FROM ${workResourcePools} maker WHERE maker.org_id=${p.orgId} AND maker.enabled AND maker.resource_key=(${workItems.metadata} #>> '{laneExecution,makerResourceKey}') LIMIT 1)`}`.as(
 				"maker_capacity",
 			),
 			laneVerdict:
-				sql<boolean>`${sql`EXISTS (SELECT 1 FROM ${workAttempts} verdict WHERE verdict.org_id=${p.orgId} AND verdict.work_item_id=${workItems.id} AND verdict.outcome='rejected' AND ${jsonRead(db, sql`verdict.metadata`, ["dispatchVersion"], "number")}=${workItems.version})`}`.as(
+				sql<boolean>`${sql`EXISTS (SELECT 1 FROM ${workAttempts} verdict WHERE verdict.org_id=${p.orgId} AND verdict.work_item_id=${workItems.id} AND verdict.outcome='rejected' AND (CASE WHEN jsonb_typeof(verdict.metadata -> 'dispatchVersion') = 'number' THEN (verdict.metadata ->> 'dispatchVersion')::numeric END)=${workItems.version})`}`.as(
 					"lane_verdict",
 				),
 			laneUsed: laneAgentFailures(db).mapWith(Number).as("lane_used"),
@@ -215,7 +201,7 @@ export async function loadAdmissionSubject(
 				"admission_tool_wait",
 			).as("tool_wait_rows"),
 			hasSpentCredits:
-				sql<boolean>`${sql`EXISTS (SELECT 1 FROM ${coreTable(db, d1WorkBudgetEnvelopes)} credit WHERE credit.org_id=${p.orgId} AND ${coreStore(db) === "postgres" ? sql`credit.enabled` : sql`credit.enabled=1`} AND credit.currency=${CREDIT_BUDGET_CURRENCY} AND credit.mode='stop' AND credit.alerted_percent>=100)`}`.as(
+				sql<boolean>`${sql`EXISTS (SELECT 1 FROM ${workBudgetEnvelopes} credit WHERE credit.org_id=${p.orgId} AND credit.enabled AND credit.currency=${CREDIT_BUDGET_CURRENCY} AND credit.mode='stop' AND credit.alerted_percent>=100)`}`.as(
 					"has_spent_credits",
 				),
 			attemptLimitAvailable: workAttemptLimitAvailable(db).as(
@@ -268,7 +254,7 @@ export async function loadAdmissionSubject(
 			and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.workItemId)),
 		)
 		.limit(1);
-	// Retry predicates have their own statement to stay within D1's bind limit.
+	// Evaluate retry predicates only for persisted external lanes.
 	const retryStatement = db
 		.select({
 			available: workAttemptLimitAvailable(db).as("lane_retry_available"),

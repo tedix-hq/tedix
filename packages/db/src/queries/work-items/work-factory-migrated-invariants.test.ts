@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { WorkBudgetScope } from "../../schema/work-budget";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
@@ -84,42 +84,10 @@ function migratedWithTedi() {
 	return db;
 }
 
-function admitWithCapacity(db: DatabaseSync) {
-	db.exec(
-		`UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','browser','exclusive',1,'2026-08-20T00:00:00.000Z'); INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('envelope','org','work_item','work',100,60,'USD','2026-08-20T00:00:00.000Z'); INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='work'; INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('rr-admission','org','admission','work','pool',1,'browser',1,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z'); INSERT INTO work_budget_reservations(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at) VALUES('br-admission','org','admission','work','envelope',1,60,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')`,
-	);
-}
+const admissionWithCapacitySql = `UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','browser','exclusive',1,'2026-08-20T00:00:00.000Z'); INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('envelope','org','work_item','work',100,60,'USD','2026-08-20T00:00:00.000Z'); INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='work'; INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('rr-admission','org','admission','work','pool',1,'browser',1,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z'); INSERT INTO work_budget_reservations(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at) VALUES('br-admission','org','admission','work','envelope',1,60,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')`;
 
-function seedAdmissionFacts(
-	db: DatabaseSync,
-	{ resources = 0, budgets = 0 }: { resources?: number; budgets?: number },
-) {
-	const insertPool = db.prepare(
-		"INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES(?,'org',?,'capacity',1,'2026-08-20T00:00:00.000Z')",
-	);
-	const insertRequirement = db.prepare(
-		"INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work',?,1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
-	);
-	for (let index = 0; index < resources; index++) {
-		const key = `resource-${index.toString().padStart(4, "0")}`;
-		insertPool.run(`pool-${key}`, key);
-		insertRequirement.run(key);
-	}
-	const insertCase = db.prepare(
-		"INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES(?,'org','project',?,'incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
-	);
-	const insertCaseItem = db.prepare(
-		"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES(?,'org',?,'work','2026-08-20T00:00:00.000Z')",
-	);
-	const insertEnvelope = db.prepare(
-		"INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES(?,'org','case',?,10,1,'USD','2026-08-20T00:00:00.000Z')",
-	);
-	for (let index = 0; index < budgets; index++) {
-		const caseId = `budget-case-${index.toString().padStart(4, "0")}`;
-		insertCase.run(caseId, caseId);
-		insertCaseItem.run(`link-${caseId}`, caseId);
-		insertEnvelope.run(`budget-${index.toString().padStart(4, "0")}`, caseId);
-	}
+function admitWithCapacity(db: DatabaseSync) {
+	db.exec(admissionWithCapacitySql);
 }
 
 const workScope = { orgId: "org", workItemId: "work" };
@@ -499,148 +467,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		);
 	});
 
-	it.each([
-		[
-			"at both caps",
-			WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,
-			WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
-			null,
-		],
-		[
-			"past the resource cap",
-			WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP + 1,
-			0,
-			/resource requirement facts exceed admission cap/,
-		],
-		[
-			"past the budget cap",
-			0,
-			WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1,
-			/budget envelope facts exceed admission cap/,
-		],
-	] as const)(
-		"checks authoritative admission facts %s",
-		async (_label, resources, budgets, triggerError) => {
-			const sqlite = migratedWithTedi();
-			sqlite.exec(
-				"UPDATE work_items SET disposition='accepted' WHERE id='work'",
-			);
-			seedAdmissionFacts(sqlite, { resources, budgets });
-			const db = createDbQueryClient(createD1Facade(sqlite));
-			const admission = await evaluateAndRecordWorkAdmission(db, {
-				...tediAdmission,
-				...workScope,
-				id: "bounded-admission",
-				expectedWorkItemVersion: 1,
-				expectedAdmissionSpecRevision: "revision-1",
-				now: "2026-08-20T01:00:00.000Z",
-			});
-			const count = (table: string) =>
-				sqlite.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count;
-			expect(count("work_resource_reservations")).toBe(
-				triggerError ? 0 : resources,
-			);
-			expect(count("work_budget_reservations")).toBe(
-				triggerError ? 0 : budgets,
-			);
-			if (triggerError) {
-				expect(admission).toMatchObject({
-					decision: "rejected",
-					rejectionCode: "evaluation_required",
-				});
-				expect(count("work_admissions WHERE decision='admitted'")).toBe(0);
-				expectSqlAbort(
-					sqlite,
-					`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'direct-admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T01:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T01:00:00.000Z' FROM work_items WHERE id='work'`,
-					triggerError,
-				);
-			} else {
-				expect(admission.decision).toBe("admitted");
-			}
-		},
-	);
-
-	it("uses indexed lookups for every heartbeat mutation on the migrated schema", async () => {
-		const sqlite = migratedWithTedi();
-		admitWithCapacity(sqlite);
-		const { attempt } = await startWorkItemAttempt(
-			createDbQueryClient(createD1Facade(sqlite)),
-			{
-				priceRunnerSample: async () => null,
-				...workScope,
-				executor: tediActor,
-				admissionId: "admission",
-				startedAt: "2026-08-20T00:10:00.000Z",
-				expiresAt: "2026-08-20T02:00:00.000Z",
-			},
-		);
-		sqlite.exec(`
-			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
-			VALUES('editor','org','editor','exclusive',1,'2026-08-20T00:00:00.000Z');
-			INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
-			VALUES('org','work','editor',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
-			INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,reserved_at,expires_at)
-			VALUES('rr-editor','org','admission','work','editor',1,'editor',1,'2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z');
-		`);
-		const facade = createD1Facade(sqlite);
-		const prepared = vi.spyOn(facade, "prepare");
-		await heartbeatWorkItemAttempt(createDbQueryClient(facade), {
-			...workScope,
-			attemptId: attempt.id,
-			executor: tediActor,
-			heartbeatAt: "2026-08-20T00:30:00.000Z",
-			leaseTtlMs: 60_000,
-		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT id FROM work_resource_reservations WHERE expires_at='2026-08-20T00:31:00.000Z' ORDER BY id",
-				)
-				.all(),
-		).toEqual([{ id: "rr-admission" }, { id: "rr-editor" }]);
-		const updates = prepared.mock.calls.map(([query]) => query);
-		for (const query of updates) {
-			const plan = sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${query}`)
-				.all(...Array.from(query.matchAll(/\?/g), () => null));
-			const details = plan.map((row) => row.detail).join("\n");
-			expect(details).not.toMatch(/\bSCAN\b/);
-			expect(details).toMatch(/SEARCH work_attempts USING INDEX .* \(id=\?\)/);
-			if (query.startsWith('update "work_resource_reservations"'))
-				expect(details).toContain(
-					"uniq_work_resource_reservation_admission_key (admission_id=?)",
-				);
-			if (query.startsWith('update "work_budget_reservations"'))
-				expect(details).toContain(
-					"uniq_work_budget_reservation_admission_envelope (admission_id=?)",
-				);
-		}
-		const before = sqlite
-			.prepare("SELECT * FROM work_resource_reservations ORDER BY id")
-			.all();
-		for (const scope of [
-			{ orgId: "other", workItemId: "work", executorId: "tedi" },
-			{ orgId: "org", workItemId: "other", executorId: "tedi" },
-			{ orgId: "org", workItemId: "work", executorId: "intruder" },
-		]) {
-			await expect(
-				heartbeatWorkItemAttempt(createDbQueryClient(facade), {
-					orgId: scope.orgId,
-					workItemId: scope.workItemId,
-					attemptId: attempt.id,
-					executor: { type: "tedi", id: scope.executorId },
-					heartbeatAt: "2026-08-20T00:30:30.000Z",
-					leaseTtlMs: 60_000,
-				}),
-			).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
-		}
-		expect(
-			sqlite
-				.prepare("SELECT * FROM work_resource_reservations ORDER BY id")
-				.all(),
-		).toEqual(before);
-	});
-
 	it("rolls back a D1 budget update when the revision trigger aborts", async () => {
 		const sqlite = migrated();
 		seedCore(sqlite);
@@ -787,8 +613,194 @@ describe("migrated Work factory raw-D1 invariants", () => {
 	});
 });
 
-async function postgresFixture() {
-	const { db, engine, close } = await createMigratedPostgres();
+it.each([
+	[
+		"at both caps",
+		WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,
+		WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
+		null,
+	],
+	[
+		"past the resource cap",
+		WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP + 1,
+		0,
+		/resource requirement facts exceed admission cap/,
+	],
+	[
+		"past the budget cap",
+		0,
+		WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1,
+		/budget envelope facts exceed admission cap/,
+	],
+] as const)(
+	"checks authoritative admission facts %s",
+	async (_label, resources, budgets, triggerError) => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			"UPDATE work_items SET disposition='accepted' WHERE id='work'",
+		);
+		const now = "2026-08-20T00:00:00.000Z";
+		await engine.query(
+			`INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
+			 SELECT 'pool-' || n,'org','resource-' || n,'capacity',1,$2
+			 FROM generate_series(1,$1::integer) n`,
+			[resources, now],
+		);
+		await engine.query(
+			`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
+			 SELECT 'org','work','resource-' || n,1,$2,$2 FROM generate_series(1,$1::integer) n`,
+			[resources, now],
+		);
+		await engine.query(
+			`INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
+			 SELECT 'case-' || n,'org','project','Case ' || n,'incident','investigating','system','tedix',$2,$2
+			 FROM generate_series(1,$1::integer) n`,
+			[budgets, now],
+		);
+		await engine.query(
+			`INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
+			 SELECT 'link-' || n,'org','case-' || n,'work',$2 FROM generate_series(1,$1::integer) n`,
+			[budgets, now],
+		);
+		await engine.query(
+			`INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
+			 SELECT 'budget-' || n,'org','case','case-' || n,10,1,'USD',$2
+			 FROM generate_series(1,$1::integer) n`,
+			[budgets, now],
+		);
+		const admission = await evaluateAndRecordWorkAdmission(db, {
+			...tediAdmission,
+			...workScope,
+			id: "bounded-admission",
+			expectedWorkItemVersion: 1,
+			expectedAdmissionSpecRevision: "revision-1",
+			now: "2026-08-20T01:00:00.000Z",
+		});
+		const count = async (table: string) =>
+			(
+				await engine.query<{ count: number }>(
+					`SELECT COUNT(*)::int AS count FROM ${table}`,
+				)
+			).rows[0]!.count;
+		expect(await count("work_resource_reservations")).toBe(
+			triggerError ? 0 : resources,
+		);
+		expect(await count("work_budget_reservations")).toBe(
+			triggerError ? 0 : budgets,
+		);
+		if (triggerError) {
+			expect(admission).toMatchObject({
+				decision: "rejected",
+				rejectionCode: "evaluation_required",
+			});
+			expect(await count("work_admissions WHERE decision='admitted'")).toBe(0);
+			await expect(
+				insertGuardAdmission(engine, {
+					id: "direct-admission",
+					decidedAt: "2026-08-20T01:00:00.000Z",
+				}),
+			).rejects.toThrow(triggerError);
+		} else {
+			expect(admission.decision).toBe("admitted");
+		}
+	},
+);
+
+it("uses indexed lookups for every heartbeat mutation on the migrated Postgres schema", async () => {
+	const queries: { sql: string; params: unknown[] }[] = [];
+	const { db, engine } = await postgresFixture((sql, params) => {
+		queries.push({ sql, params });
+	});
+	await engine.exec(admissionWithCapacitySql);
+	const { attempt } = await startWorkItemAttempt(db, {
+		priceRunnerSample: async () => null,
+		...workScope,
+		executor: tediActor,
+		admissionId: "admission",
+		startedAt: "2026-08-20T00:10:00.000Z",
+		expiresAt: "2026-08-20T02:00:00.000Z",
+	});
+	await engine.exec(`
+		INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
+		VALUES('editor','org','editor','exclusive',1,'2026-08-20T00:00:00.000Z');
+		INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
+		VALUES('org','work','editor',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
+		INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,reserved_at,expires_at)
+		VALUES('rr-editor','org','admission','work','editor',1,'editor',1,'2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z');
+	`);
+	queries.length = 0;
+	await heartbeatWorkItemAttempt(db, {
+		...workScope,
+		attemptId: attempt.id,
+		executor: tediActor,
+		heartbeatAt: "2026-08-20T00:30:00.000Z",
+		leaseTtlMs: 60_000,
+	});
+	expect(queries).toHaveLength(3);
+	expect(
+		(
+			await engine.query(
+				"SELECT id FROM work_resource_reservations WHERE expires_at='2026-08-20T00:31:00.000Z' ORDER BY id",
+			)
+		).rows,
+	).toEqual([{ id: "rr-admission" }, { id: "rr-editor" }]);
+	// On the tiny fixture, check that each predicate admits an index lookup.
+	await engine.exec("SET enable_seqscan = off");
+	const targets = [
+		[/^update "work_attempts"/, /work_attempts_pkey|uniq_work_attempt_active/],
+		[
+			/^update "work_resource_reservations"/,
+			/uniq_work_resource_reservation_admission_key/,
+		],
+		[
+			/^update "work_budget_reservations"/,
+			/uniq_work_budget_reservation_admission_envelope/,
+		],
+	] as const;
+	for (const [index, { sql, params }] of queries.entries()) {
+		const [target, indexName] = targets[index]!;
+		expect(sql).toMatch(target);
+		const { rows } = await engine.query<{ "QUERY PLAN": string }>(
+			`EXPLAIN ${sql}`,
+			params,
+		);
+		const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+		expect(plan).not.toContain("Seq Scan");
+		expect(plan).toMatch(/work_attempts_pkey|uniq_work_attempt_active/);
+		expect(plan).toMatch(indexName);
+	}
+	const readReservations = async () => ({
+		resources: (
+			await engine.query("SELECT * FROM work_resource_reservations ORDER BY id")
+		).rows,
+		budgets: (
+			await engine.query("SELECT * FROM work_budget_reservations ORDER BY id")
+		).rows,
+	});
+	const before = await readReservations();
+	for (const scope of [
+		{ orgId: "other", workItemId: "work", executorId: "tedi" },
+		{ orgId: "org", workItemId: "other", executorId: "tedi" },
+		{ orgId: "org", workItemId: "work", executorId: "intruder" },
+	]) {
+		await expect(
+			heartbeatWorkItemAttempt(db, {
+				orgId: scope.orgId,
+				workItemId: scope.workItemId,
+				attemptId: attempt.id,
+				executor: { type: "tedi", id: scope.executorId },
+				heartbeatAt: "2026-08-20T00:30:30.000Z",
+				leaseTtlMs: 60_000,
+			}),
+		).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
+	}
+	expect(await readReservations()).toEqual(before);
+});
+
+async function postgresFixture(
+	observe?: Parameters<typeof createMigratedPostgres>[0],
+) {
+	const { db, engine, close } = await createMigratedPostgres(observe);
 	onTestFinished(close);
 	await engine.exec(coreSeed);
 	await engine.exec(

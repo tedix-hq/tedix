@@ -1,24 +1,18 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import {
-	type WorkAttempt,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
+	workAttempts,
+	workBudgetReservations as budgets,
+	workEvents,
+	workItems,
+	workResourceReservations as resources,
+} from "../../schema-pg/core";
+import type { WorkAttempt } from "../../schema/work-attempts";
 import type { WorkActorType } from "../../schema/work-item-enums";
-import { workItems as d1WorkItems } from "../../schema/work-items";
-import {
-	workBudgetReservations as d1WorkBudgetReservations,
-	workResourceReservations as d1WorkResourceReservations,
-} from "../../schema/work-factory";
 
 /**
- * A paused Attempt is stored in the reserved live state `waiting`, which no
- * other path writes. Adding a new value would need a work_attempts rebuild for
- * `chk_work_attempt_terminal_state`, and that rebuild exceeds D1's CPU limit.
+ * A paused Attempt is stored in the reserved live state `waiting`.
  * `waiting` keeps the Attempt in `uniq_work_attempt_active`, so the Work keeps
  * its holder, executor and session fence; heartbeats are refused until resume.
  */
@@ -55,33 +49,28 @@ export function isPausedWorkAttempt(
 	);
 }
 
-export function noSuccessor(db: DbQueryClient) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
+export function noSuccessor() {
 	return sql`NOT EXISTS (SELECT 1 FROM work_attempts successor WHERE successor.org_id=${workAttempts.orgId} AND successor.work_item_id=${workAttempts.workItemId} AND successor.attempt_number>${workAttempts.attemptNumber})`;
 }
 
-export function workVersionIs(db: DbQueryClient, version: SQL | number) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const items = coreTable(db, d1WorkItems);
-	return sql`EXISTS (SELECT 1 FROM ${items} paused_work WHERE paused_work.org_id=${workAttempts.orgId} AND paused_work.id=${workAttempts.workItemId} AND paused_work.version=${version})`;
+export function workVersionIs(version: SQL | number) {
+	return sql`EXISTS (SELECT 1 FROM ${workItems} paused_work WHERE paused_work.org_id=${workAttempts.orgId} AND paused_work.id=${workAttempts.workItemId} AND paused_work.version=${version})`;
 }
 
-export function leaseUntil(db: DbQueryClient, requested: string) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	return sql<string>`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(${requested}, coalesce(${jsonRead(db, workAttempts.metadata, ["taskContract", "deadline"])}, ${requested}))`;
+export function leaseUntil(requested: string) {
+	return sql<string>`LEAST(${requested}, coalesce(${workAttempts.metadata} #>> '{taskContract,deadline}', ${requested}))`;
 }
 
-/**
- * Reservations follow the Attempt's new lease, fenced to the exact
- * transition this batch wrote (state plus its pause timestamp).
- */
+/** Prove this transaction wrote the Attempt, even when timestamps are reused. */
+export function attemptWrittenInBatch() {
+	return sql`${workAttempts}.xmin = pg_current_xact_id_if_assigned()::xid`;
+}
+
+/** Reservations follow the lease written by the current atomic batch. */
 export function followLease(
 	db: DbQueryClient,
-	p: { attemptId: string; state: "waiting" | "running"; marker: SQL },
+	p: { attemptId: string; state: "waiting" | "running" },
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const resources = coreTable(db, d1WorkResourceReservations);
-	const budgets = coreTable(db, d1WorkBudgetReservations);
 	const admission = db
 		.select({ admissionId: workAttempts.admissionId })
 		.from(workAttempts)
@@ -89,7 +78,7 @@ export function followLease(
 			and(
 				eq(workAttempts.id, p.attemptId),
 				eq(workAttempts.runtimeState, p.state),
-				p.marker,
+				attemptWrittenInBatch(),
 			),
 		);
 	const expiresAt = sql`(SELECT expires_at FROM work_attempts WHERE id=${p.attemptId})`;
@@ -121,11 +110,8 @@ export function transitionEvent(
 		payload: Record<string, JsonValue>;
 		at: string;
 		state: "waiting" | "running";
-		marker: SQL;
 	},
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workEvents = coreTable(db, d1WorkEvents);
 	return db.insert(workEvents).select(
 		db
 			.select({
@@ -141,7 +127,7 @@ export function transitionEvent(
 				),
 				payload: sql<
 					Record<string, JsonValue>
-				>`${jsonParameter(db, p.payload)}`.as("payload"),
+				>`${sql.param(p.payload, workEvents.payload)}::jsonb`.as("payload"),
 				occurredAt: sql<string>`${p.at}`.as("occurred_at"),
 			})
 			.from(workAttempts)
@@ -149,7 +135,7 @@ export function transitionEvent(
 				and(
 					eq(workAttempts.id, p.attemptId),
 					eq(workAttempts.runtimeState, p.state),
-					p.marker,
+					attemptWrittenInBatch(),
 				),
 			),
 	);
@@ -159,7 +145,6 @@ export async function readAttempt(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string; attemptId: string },
 ) {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	return (
 		await db
 			.select()

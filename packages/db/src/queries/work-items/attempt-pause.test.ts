@@ -163,6 +163,14 @@ describe("pausing and resuming an Attempt", () => {
 		).rejects.toThrow(/held by another executor/);
 		await pause(db);
 		await expect(pause(db)).rejects.toThrow(/already paused/);
+		expect(
+			(
+				await engine.query(
+					"SELECT event_type FROM work_events WHERE attempt_id=$1",
+					[ATTEMPT],
+				)
+			).rows,
+		).toEqual([{ event_type: "attempt.paused" }]);
 		await expect(resume(db, { type: "tedi", id: "intruder" })).rejects.toThrow(
 			/STALE_ATTEMPT/,
 		);
