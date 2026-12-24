@@ -33,6 +33,15 @@ import type { MachineToolCallStatus } from "@tedix/api-contract/schemas/machine-
 import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { MACHINE_STORED_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
 import type { MachineToolCallRequesterType } from "../schema/machines";
+import type {
+	SupportAnswerSchema,
+	SupportConfiguration,
+	SupportPublicUpdateSchema,
+	SupportReport,
+	SupportStatusSchema,
+} from "@tedix/api-contract/schemas/support";
+import type { WorkItemClass } from "@tedix/api-contract/schemas/work-item-record";
+import type { z } from "zod";
 import {
 	pgSchema,
 	pgSequence,
@@ -13968,7 +13977,7 @@ export const workItems = pgTable(
 		reviewerId: text("reviewer_id"),
 		reviewerLeaseExpiresAt: text("reviewer_lease_expires_at"),
 		objectiveId: text("objective_id"),
-		workClass: text("work_class"),
+		workClass: text("work_class").$type<WorkItemClass>(),
 		purposeExceptionExpiresAt: text("purpose_exception_expires_at"),
 		projectId: text("project_id"),
 		parentWorkItemId: text("parent_work_item_id"),
@@ -16398,7 +16407,9 @@ export const supportConfiguration = pgTable(
 	"support_configuration",
 	{
 		id: text("id").primaryKey(),
-		configuration: jsonb("configuration").notNull(),
+		configuration: jsonb("configuration")
+			.$type<SupportConfiguration>()
+			.notNull(),
 		updatedAt: text("updated_at").notNull(),
 	},
 	(t) => [],
@@ -16414,18 +16425,28 @@ export const supportTickets = pgTable(
 		workItemId: text("work_item_id").notNull(),
 		mirrorWorkItemId: text("mirror_work_item_id").notNull(),
 		projectId: text("project_id").notNull(),
-		report: jsonb("report").notNull(),
+		report: jsonb("report").$type<SupportReport>().notNull(),
 		consentReference: text("consent_reference").notNull(),
 		payloadDigest: text("payload_digest").notNull(),
-		status: text("status").notNull().default("received"),
-		mirrorDelivery: text("mirror_delivery").notNull().default("pending"),
+		status: text("status")
+			.$type<z.infer<typeof SupportStatusSchema>>()
+			.notNull()
+			.default("received"),
+		mirrorDelivery: text("mirror_delivery", { enum: ["pending", "delivered"] })
+			.notNull()
+			.default("pending"),
 		version: bigint("version", { mode: "number" }).notNull().default(1),
-		draft: jsonb("draft"),
-		publicUpdates: jsonb("public_updates").notNull().default([]),
-		reporterVerification: text("reporter_verification")
+		draft: jsonb("draft").$type<z.infer<typeof SupportAnswerSchema> | null>(),
+		publicUpdates: jsonb("public_updates")
+			.$type<z.infer<typeof SupportPublicUpdateSchema>[]>()
+			.notNull()
+			.default([]),
+		reporterVerification: text("reporter_verification", {
+			enum: ["unconfirmed", "unblocked", "still-blocked"],
+		})
 			.notNull()
 			.default("unconfirmed"),
-		updateKeys: jsonb("update_keys").notNull().default([]),
+		updateKeys: jsonb("update_keys").$type<string[]>().notNull().default([]),
 		nextUpdateDue: text("next_update_due").notNull(),
 		escalationWorkItemId: text("escalation_work_item_id"),
 		interactionId: text("interaction_id"),
@@ -16438,6 +16459,8 @@ export const supportTickets = pgTable(
 		index("support_tickets_platform_due").on(t.platformOrgId, t.nextUpdateDue),
 	],
 );
+export type SupportTicketRow = typeof supportTickets.$inferSelect;
+
 export const oidcSessions = pgTable(
 	"oidc_sessions",
 	{

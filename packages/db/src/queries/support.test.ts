@@ -1,9 +1,7 @@
 import { createMigratedPostgres } from "../test/test-postgres";
-import { coreTable } from "../core-store/client";
 import { desc, eq, sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { projects } from "../schema/projects";
-import { workItems } from "../schema/work-items";
+import { projects, workItems } from "../schema-pg/core";
 import * as support from "./support/tickets";
 import { repairSupportWorkPurpose } from "./support/work-purpose";
 import { hasActivePurposeContext } from "./work-items/purpose";
@@ -62,7 +60,7 @@ describe("Support bridge persistence", () => {
 						projectId: workItems.projectId,
 						acceptedAt: workItems.acceptedAt,
 					})
-					.from(coreTable(db, workItems))
+					.from(workItems)
 					.where(eq(workItems.id, id))
 			)[0];
 		await support.createSupportTicket(db, ticket(), alice);
@@ -124,7 +122,7 @@ describe("Support bridge persistence", () => {
 			await support.getSupportTicket(db, input.orgId, input.id, "user:bob"),
 		).toBeNull();
 		expect(source.mirrorDelivery).toBe("pending");
-		const works = () => db.select().from(coreTable(db, workItems));
+		const works = () => db.select().from(workItems);
 		expect(await works()).toMatchObject([{ id: input.workItemId }]);
 		for (let i = 0; i < 2; i++)
 			await support.deliverSupportMirror(db, source, {
@@ -196,7 +194,7 @@ describe("Support bridge persistence", () => {
  ('tenant-objective','tenant-a','user','alice','Support','${now}','${now}'), ('platform-objective','platform','user','alice','Support','${now}','${now}');
  `);
 		await db
-			.insert(coreTable(db, projects))
+			.insert(projects)
 			.values([
 				{
 					id: input.projectId,
@@ -251,7 +249,7 @@ describe("Support bridge persistence", () => {
 					objectiveId: workItems.objectiveId,
 					purposeExceptionExpiresAt: workItems.purposeExceptionExpiresAt,
 				})
-				.from(coreTable(db, workItems))
+				.from(workItems)
 				.orderBy(desc(workItems.id));
 		expect(await works()).toEqual(expected);
 		await engine.exec(

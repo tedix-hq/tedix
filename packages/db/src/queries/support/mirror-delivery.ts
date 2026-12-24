@@ -1,13 +1,11 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
-	supportTickets as schemaSupportTickets,
+	supportTickets,
 	type SupportTicketRow,
-} from "../../schema/support";
-import { workEvents as schemaWorkEvents } from "../../schema/work-events";
-import { workItems as schemaWorkItems } from "../../schema/work-items";
+	workEvents,
+	workItems,
+} from "../../schema-pg/core";
 import { freshSpecRevision, supportWorkPurpose } from "./work-purpose";
 
 /** Idempotent outbox delivery: only consented fields enter platform Work. */
@@ -16,9 +14,6 @@ export async function deliverSupportMirror(
 	ticket: SupportTicketRow,
 	p: { projectId: string; tediId: string; eventId: string; now: string },
 ) {
-	const supportTickets = coreTable(db, schemaSupportTickets);
-	const workItems = coreTable(db, schemaWorkItems);
-	const workEvents = coreTable(db, schemaWorkEvents);
 	const purpose = await supportWorkPurpose(
 		db,
 		ticket.platformOrgId,
@@ -40,7 +35,7 @@ export async function deliverSupportMirror(
 				workKind: "operations",
 				disposition: "accepted",
 				riskLevel: "low",
-				admissionSpecRevision: freshSpecRevision(db),
+				admissionSpecRevision: freshSpecRevision,
 				...purpose,
 				accountableOwnerType: "tedi",
 				accountableOwnerId: p.tediId,
@@ -55,31 +50,15 @@ export async function deliverSupportMirror(
 				acceptedAt: ticket.createdAt,
 			})
 			.onConflictDoNothing(),
-		db.insert(workEvents).select(
-			db
-				.select({
-					id: sql<string>`${p.eventId}`.as("id"),
-					orgId: sql<string>`${ticket.platformOrgId}`.as("org_id"),
-					workItemId: sql<string>`${ticket.mirrorWorkItemId}`.as(
-						"work_item_id",
-					),
-					attemptId: sql<null>`NULL`.as("attempt_id"),
-					eventType: sql<string>`'work.accepted'`.as("event_type"),
-					actorType: sql<"system">`'system'`.as("actor_type"),
-					actorId: sql<string>`'support-intake'`.as("actor_id"),
-					actorSessionId: sql<null>`NULL`.as("actor_session_id"),
-					payload: sql`${jsonParameter(db, {})}`.as("payload"),
-					occurredAt: sql<string>`${p.now}`.as("occurred_at"),
-				})
-				.from(supportTickets)
-				.where(
-					and(
-						eq(supportTickets.orgId, ticket.orgId),
-						eq(supportTickets.id, ticket.id),
-						eq(supportTickets.mirrorDelivery, "pending"),
-					),
-				),
-		),
+		db.run(sql`
+			INSERT INTO ${workEvents} (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at)
+			SELECT ${p.eventId}, ${ticket.platformOrgId}, ${ticket.mirrorWorkItemId},
+				'work.accepted', 'system', 'support-intake', ${p.now}
+			FROM ${supportTickets}
+			WHERE ${supportTickets.orgId} = ${ticket.orgId}
+				AND ${supportTickets.id} = ${ticket.id}
+				AND ${supportTickets.mirrorDelivery} = 'pending'
+		`),
 		db
 			.update(supportTickets)
 			.set({ mirrorDelivery: "delivered" })
@@ -96,7 +75,6 @@ export async function listPendingSupportMirrors(
 	db: DbQueryClient,
 	platformOrgId: string,
 ) {
-	const supportTickets = coreTable(db, schemaSupportTickets);
 	return db
 		.select()
 		.from(supportTickets)

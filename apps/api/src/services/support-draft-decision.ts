@@ -1,4 +1,4 @@
-import type { SupportTicketRow } from "@tedix/db/schema/support";
+import type { SupportTicketRow } from "@tedix/db/schema-pg/core";
 import type { SupportConfiguration } from "@tedix/api-contract/schemas/support";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {

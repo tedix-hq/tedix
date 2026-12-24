@@ -3,7 +3,7 @@ import { supportObjectId } from "@tedix/api-contract/utils/support-report";
 import { getSupportConfiguration } from "@tedix/db/queries/support/configuration";
 import * as tickets from "@tedix/db/queries/support/tickets";
 import { repairSupportWorkPurpose } from "@tedix/db/queries/support/work-purpose";
-import type { SupportTicketRow } from "@tedix/db/schema/support";
+import type { SupportTicketRow } from "@tedix/db/schema-pg/core";
 import type { BaseContext } from "../rpc/context";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { requireOrgId } from "../rpc/org-scope";

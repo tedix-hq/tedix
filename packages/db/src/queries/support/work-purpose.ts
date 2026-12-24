@@ -1,23 +1,16 @@
 import { and, eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { projects as schemaProjects } from "../../schema/projects";
-import type { SupportTicketRow } from "../../schema/support";
-import { workEvents as schemaWorkEvents } from "../../schema/work-events";
 import {
-	workItems as schemaWorkItems,
-	workItemStoredColumns,
-} from "../../schema/work-items";
+	projects,
+	type SupportTicketRow,
+	workEvents,
+	workItems,
+} from "../../schema-pg/core";
 import { workItemPurposeFor } from "../work-items/purpose";
 
-/** A fresh admission spec revision, 32 lowercase hex characters on both stores. */
-export function freshSpecRevision(db: DbQueryClient) {
-	return coreStore(db) === "postgres"
-		? sql`replace(gen_random_uuid()::text, '-', '')`
-		: sql`lower(hex(randomblob(16)))`;
-}
+/** Generate a new 32-character lowercase hex revision for each insert. */
+export const freshSpecRevision = sql`replace(gen_random_uuid()::text, '-', '')`;
 
 export async function supportWorkPurpose(
 	db: DbQueryClient,
@@ -25,7 +18,6 @@ export async function supportWorkPurpose(
 	projectId: string,
 	now: string,
 ) {
-	const projects = coreTable(db, schemaProjects);
 	const [project] = await db
 		.select({ objectiveId: projects.objectiveId })
 		.from(projects)
@@ -49,8 +41,6 @@ export async function repairSupportWorkPurpose(
 	ticket: SupportTicketRow,
 	p: { sourceEventId: string; mirrorEventId: string; now: string },
 ) {
-	const workItems = coreTable(db, schemaWorkItems);
-	const workEvents = coreTable(db, schemaWorkEvents);
 	for (const target of [
 		{
 			orgId: ticket.orgId,
@@ -66,7 +56,14 @@ export async function repairSupportWorkPurpose(
 		},
 	]) {
 		const [work] = await db
-			.select(workItemStoredColumns)
+			.select({
+				workClass: workItems.workClass,
+				objectiveId: workItems.objectiveId,
+				purposeExceptionExpiresAt: workItems.purposeExceptionExpiresAt,
+				disposition: workItems.disposition,
+				projectId: workItems.projectId,
+				version: workItems.version,
+			})
 			.from(workItems)
 			.where(
 				and(
@@ -109,34 +106,16 @@ export async function repairSupportWorkPurpose(
 						eq(workItems.version, work.version),
 					),
 				),
-			db
-				.insert(workEvents)
-				.select(
-					db
-						.select({
-							id: sql<string>`${target.eventId}`.as("id"),
-							orgId: sql<string>`${target.orgId}`.as("org_id"),
-							workItemId: sql<string>`${target.id}`.as("work_item_id"),
-							attemptId: sql<null>`NULL`.as("attempt_id"),
-							eventType: sql<string>`'work.specification_updated'`.as(
-								"event_type",
-							),
-							actorType: sql<"system">`'system'`.as("actor_type"),
-							actorId: sql<string>`'support-intake'`.as("actor_id"),
-							actorSessionId: sql<null>`NULL`.as("actor_session_id"),
-							payload: sql`${jsonParameter(db, {})}`.as("payload"),
-							occurredAt: sql<string>`${p.now}`.as("occurred_at"),
-						})
-						.from(workItems)
-						.where(
-							and(
-								eq(workItems.orgId, target.orgId),
-								eq(workItems.id, target.id),
-								eq(workItems.admissionSpecRevision, target.eventId),
-							),
-						),
-				)
-				.onConflictDoNothing(),
+			db.run(sql`
+				INSERT INTO ${workEvents} (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at)
+				SELECT ${target.eventId}, ${target.orgId}, ${target.id},
+					'work.specification_updated', 'system', 'support-intake', ${p.now}
+				FROM ${workItems}
+				WHERE ${workItems.orgId} = ${target.orgId}
+					AND ${workItems.id} = ${target.id}
+					AND ${workItems.admissionSpecRevision} = ${target.eventId}
+				ON CONFLICT DO NOTHING
+			`),
 		]);
 	}
 }

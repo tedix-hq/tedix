@@ -1,12 +1,10 @@
 import { eq } from "drizzle-orm";
 import type { SupportConfiguration } from "@tedix/api-contract/schemas/support";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { supportConfiguration as schemaSupportConfiguration } from "../../schema/support";
+import { supportConfiguration } from "../../schema-pg/core";
 
 /** Installation singleton, read only by the reviewed support bridge handlers. */
 export async function getSupportConfiguration(db: DbQueryClient) {
-	const supportConfiguration = coreTable(db, schemaSupportConfiguration);
 	return (
 		(
 			await db
@@ -23,7 +21,6 @@ export async function putSupportConfiguration(
 	configuration: SupportConfiguration,
 	now: string,
 ) {
-	const supportConfiguration = coreTable(db, schemaSupportConfiguration);
 	await db
 		.insert(supportConfiguration)
 		.values({ id: "default", configuration, updatedAt: now })

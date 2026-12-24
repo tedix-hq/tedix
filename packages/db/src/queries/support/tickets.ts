@@ -1,17 +1,13 @@
 import { and, asc, eq, exists, notInArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
 import {
-	supportTickets as schemaSupportTickets,
+	projects,
+	supportTickets,
 	type SupportTicketRow,
-} from "../../schema/support";
-import { projects as schemaProjects } from "../../schema/projects";
-import { workEvents as schemaWorkEvents } from "../../schema/work-events";
-import {
-	workItems as schemaWorkItems,
-	workItemComments as schemaWorkItemComments,
-} from "../../schema/work-items";
+	workEvents,
+	workItems,
+	workItemComments,
+} from "../../schema-pg/core";
 import { resolveWorkItemSteward } from "../work-items/stewardship";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { SupportStateError } from "./errors";
@@ -44,7 +40,6 @@ export async function ensureSupportProject(
 		now: string;
 	},
 ) {
-	const projects = coreTable(db, schemaProjects);
 	await db
 		.insert(projects)
 		.values({
@@ -75,7 +70,6 @@ export async function getSupportTicket(
 	id: string,
 	reporterKey?: string,
 ) {
-	const supportTickets = coreTable(db, schemaSupportTickets);
 	return (
 		(
 			await db
@@ -100,7 +94,6 @@ export async function getStaffSupportTicket(
 	platformOrgId: string,
 	id: string,
 ) {
-	const supportTickets = coreTable(db, schemaSupportTickets);
 	return (
 		(
 			await db
@@ -126,7 +119,6 @@ export async function listSupportTickets(
 		limit: number;
 	},
 ) {
-	const supportTickets = coreTable(db, schemaSupportTickets);
 	return db
 		.select()
 		.from(supportTickets)
@@ -156,11 +148,9 @@ export async function listSupportTickets(
  */
 export async function createSupportTicket(
 	db: DbQueryClient,
-	ticket: typeof schemaSupportTickets.$inferInsert,
+	ticket: typeof supportTickets.$inferInsert,
 	owner: { type: "user" | "tedi"; id: string } | null,
 ) {
-	const supportTickets = coreTable(db, schemaSupportTickets);
-	const workItems = coreTable(db, schemaWorkItems);
 	const stewardship = await resolveWorkItemSteward(db, {
 		orgId: ticket.orgId,
 		projectId: ticket.projectId,
@@ -186,7 +176,7 @@ export async function createSupportTicket(
 				workKind: "operations",
 				disposition: owner ? "accepted" : "proposed",
 				riskLevel: "low",
-				admissionSpecRevision: freshSpecRevision(db),
+				admissionSpecRevision: freshSpecRevision,
 				...purpose,
 				...stewardship,
 				accountableOwnerType: owner?.type,
@@ -206,7 +196,7 @@ export async function createSupportTicket(
 	return getSupportTicket(db, ticket.orgId, ticket.id);
 }
 
-/** CAS + keyed comments/events share one D1 transaction. A losing writer emits nothing. */
+/** The update and its keyed comments and events share one atomic batch. */
 export async function updateSupportTicket(
 	db: DbQueryClient,
 	old: SupportTicketRow,
@@ -236,10 +226,6 @@ export async function updateSupportTicket(
 		eventId: string;
 	},
 ) {
-	const supportTickets = coreTable(db, schemaSupportTickets);
-	const workItems = coreTable(db, schemaWorkItems);
-	const workEvents = coreTable(db, schemaWorkEvents);
-	const workItemComments = coreTable(db, schemaWorkItemComments);
 	if (old.updateKeys.includes(p.key)) return old;
 	if (old.updateKeys.length >= 200)
 		throw new SupportStateError(
@@ -249,10 +235,8 @@ export async function updateSupportTicket(
 		eq(supportTickets.orgId, old.orgId),
 		eq(supportTickets.id, old.id),
 		eq(supportTickets.version, old.version + 1),
-		coreStore(db) === "postgres"
-			? sql`${supportTickets.updateKeys} ->> -1 = ${p.key}`
-			: sql`json_extract(${supportTickets.updateKeys}, '$[#-1]') = ${p.key}`,
-		sql`NOT EXISTS (SELECT 1 FROM work_events WHERE id = ${p.eventId})`,
+		sql`${supportTickets.updateKeys} ->> -1 = ${p.key}`,
+		sql`NOT EXISTS (SELECT 1 FROM ${workEvents} WHERE ${workEvents.id} = ${p.eventId})`,
 	);
 	const workId = p.publicComment ? old.workItemId : old.mirrorWorkItemId;
 	const orgId = p.publicComment ? old.orgId : old.platformOrgId;
@@ -311,48 +295,21 @@ export async function updateSupportTicket(
 					),
 				),
 		),
-		db
-			.insert(workItemComments)
-			.select(
-				db
-					.select({
-						id: sql<string>`${p.commentId}`.as("id"),
-						workItemId: sql<string>`${workId}`.as("work_item_id"),
-						orgId: sql<string>`${orgId}`.as("org_id"),
-						authorType: sql<typeof p.actorType>`${p.actorType}`.as(
-							"author_type",
-						),
-						authorId: sql<string>`${p.actorId}`.as("author_id"),
-						body: sql<string>`${p.commentBody}`.as("body"),
-						metadata: sql`${jsonParameter(db, {})}`.as("metadata"),
-						createdAt: sql<string>`${p.now}`.as("created_at"),
-					})
-					.from(supportTickets)
-					.where(guard),
-			)
-			.onConflictDoNothing(),
-		db
-			.insert(workEvents)
-			.select(
-				db
-					.select({
-						id: sql<string>`${p.eventId}`.as("id"),
-						orgId: sql<string>`${old.platformOrgId}`.as("org_id"),
-						workItemId: sql<string>`${old.mirrorWorkItemId}`.as("work_item_id"),
-						attemptId: sql<null>`NULL`.as("attempt_id"),
-						eventType: sql<string>`'work.specification_updated'`.as(
-							"event_type",
-						),
-						actorType: sql<typeof p.actorType>`${p.actorType}`.as("actor_type"),
-						actorId: sql<string>`${p.actorId}`.as("actor_id"),
-						actorSessionId: sql<null>`NULL`.as("actor_session_id"),
-						payload: sql`${jsonParameter(db, {})}`.as("payload"),
-						occurredAt: sql<string>`${p.now}`.as("occurred_at"),
-					})
-					.from(supportTickets)
-					.where(and(guard, eq(supportTickets.mirrorDelivery, "delivered"))),
-			)
-			.onConflictDoNothing(),
+		db.run(sql`
+			INSERT INTO ${workItemComments} (id, work_item_id, org_id, author_type, author_id, body, created_at)
+			SELECT ${p.commentId}, ${workId}, ${orgId}, ${p.actorType}, ${p.actorId}, ${p.commentBody}, ${p.now}
+			FROM ${supportTickets}
+			WHERE ${guard}
+			ON CONFLICT DO NOTHING
+		`),
+		db.run(sql`
+			INSERT INTO ${workEvents} (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at)
+			SELECT ${p.eventId}, ${old.platformOrgId}, ${old.mirrorWorkItemId},
+				'work.specification_updated', ${p.actorType}, ${p.actorId}, ${p.now}
+			FROM ${supportTickets}
+			WHERE ${and(guard, eq(supportTickets.mirrorDelivery, "delivered"))}
+			ON CONFLICT DO NOTHING
+		`),
 	]);
 	return changed[0] ?? null;
 }
