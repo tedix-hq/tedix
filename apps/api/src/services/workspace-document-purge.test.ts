@@ -1,20 +1,12 @@
-import { coreTable } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { DatabaseSync } from "node:sqlite";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	deletionInventorySources,
-	workspaceDeletionReceipts,
-} from "@tedix/db/schema/deletion-inventory";
 import {
 	osWorkspaces,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
+	workspaceDeletionReceipts,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/core";
+import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
 import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { createOsOutput } from "./workspace-output-storage-writes";
@@ -31,14 +23,6 @@ import { outputAssetKey } from "./os-output-assets";
 async function fixture() {
 	const env = await createEnv({ uninitialized: true });
 	const { db, outputStore: store } = env;
-	// The deletion ledger has its own store selector; its D1 receipts survive retries.
-	const ledgerSql = new DatabaseSync(":memory:");
-	ledgerSql.exec(
-		schemaDdl(deletionInventorySources, workspaceDeletionReceipts),
-	);
-	onTestFinished(() => ledgerSql.close());
-	env.DB = createD1Facade(ledgerSql);
-	const ledger = createDbQueryClient(env.DB);
 	const fileObjects = new Set<string>();
 	const fileBucket = {
 		async list({ prefix }: { prefix: string }) {
@@ -127,7 +111,7 @@ async function fixture() {
 				table,
 			).toEqual(workspaceIds.map((id) => `${prefix}-${id}`).sort());
 		}
-		const index = await db.select().from(coreTable(db, workspaceOutputIndex));
+		const index = await db.select().from(workspaceOutputIndex);
 		expect(index.map((row) => row.workspaceId).sort()).toEqual(
 			workspaceIds.sort(),
 		);
@@ -150,7 +134,6 @@ async function fixture() {
 	}
 	return {
 		...store,
-		ledger,
 		db,
 		seed,
 		seedR2,
@@ -197,12 +180,8 @@ it.each(["images", "files"] as const)(
 			.mockRejectedValueOnce(new Error("R2 unavailable"));
 		onTestFinished(() => remove.mockRestore());
 		await expect(f.remove()).rejects.toThrow();
-		expect(
-			await f.db.select().from(coreTable(f.db, osWorkspaces)),
-		).toHaveLength(1);
-		expect(
-			await f.db.select().from(coreTable(f.db, workspaceOutputIndex)),
-		).toHaveLength(1);
+		expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
+		expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
 		expect(
 			f.fileObjects.has(workspaceFileKey("org-1", workspaceId, "upload")),
 		).toBe(true);
@@ -233,18 +212,12 @@ it("keeps the directory and index on object failure, and retries index cleanup a
 		.mockRejectedValueOnce(new Error("index unavailable"));
 	await expect(remove()).rejects.toThrow("index unavailable");
 	expect(f.objectSql.prepare("SELECT id FROM os_outputs").all()).toEqual([]);
-	expect(await f.db.select().from(coreTable(f.db, osWorkspaces))).toHaveLength(
-		1,
-	);
-	expect(
-		await f.db.select().from(coreTable(f.db, workspaceOutputIndex)),
-	).toHaveLength(1);
+	expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
+	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
 	batch.mockRestore();
 	expect(await remove()).toBe(true);
 	expect(await remove()).toBe(false);
-	expect(
-		await f.db.select().from(coreTable(f.db, workspaceOutputIndex)),
-	).toHaveLength(0);
+	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
 });
 
 it("archiving keeps private documents and resources; preview keeps them; archived purge deletes them", async () => {
@@ -306,9 +279,7 @@ it("organization deletion retries serially across private owners and leaves othe
 		),
 	).rejects.toThrow("object unavailable");
 	await f.expectDocuments("b", "foreign");
-	const [firstReceipt] = await f.ledger
-		.select()
-		.from(workspaceDeletionReceipts);
+	const [firstReceipt] = await f.db.select().from(workspaceDeletionReceipts);
 	expect(firstReceipt?.workspaceId).toBe("a");
 	await f.seed("new");
 	await withCoreStore(f.context.env, () =>

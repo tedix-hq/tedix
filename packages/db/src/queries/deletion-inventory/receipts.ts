@@ -1,21 +1,19 @@
 import { eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
+import { type OrganizationStorageSource } from "../../schema/deletion-inventory";
 import {
-	workspaceDeletionReceipts,
 	organizationStorageReceipts,
-	type OrganizationStorageSource,
-} from "../../schema/deletion-inventory";
+	workspaceDeletionReceipts,
+} from "../../schema-pg/core";
 
 export async function readWorkspaceDeletionReceipts(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const receipts = coreTable(db, workspaceDeletionReceipts);
 	return db
 		.select()
-		.from(receipts)
-		.where(eq(receipts.organizationId, organizationId));
+		.from(workspaceDeletionReceipts)
+		.where(eq(workspaceDeletionReceipts.organizationId, organizationId));
 }
 
 export async function recordWorkspaceDeletionReceipt(
@@ -23,7 +21,7 @@ export async function recordWorkspaceDeletionReceipt(
 	receipt: typeof workspaceDeletionReceipts.$inferInsert,
 ) {
 	await db
-		.insert(coreTable(db, workspaceDeletionReceipts))
+		.insert(workspaceDeletionReceipts)
 		.values(receipt)
 		.onConflictDoNothing();
 }
@@ -32,11 +30,10 @@ export async function readOrganizationStorageReceipts(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const storageReceipts = coreTable(db, organizationStorageReceipts);
 	return db
 		.select()
-		.from(storageReceipts)
-		.where(eq(storageReceipts.organizationId, organizationId));
+		.from(organizationStorageReceipts)
+		.where(eq(organizationStorageReceipts.organizationId, organizationId));
 }
 
 export async function recordOrganizationStorageReceipt(
@@ -46,7 +43,7 @@ export async function recordOrganizationStorageReceipt(
 	target: string,
 ) {
 	await db
-		.insert(coreTable(db, organizationStorageReceipts))
+		.insert(organizationStorageReceipts)
 		.values({
 			organizationId,
 			source,

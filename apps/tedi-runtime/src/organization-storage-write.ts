@@ -1,7 +1,5 @@
-import {
-	withDeletionLedger,
-	type DeletionLedgerEnv,
-} from "@tedix/db/core-store/deletion-ledger";
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { withDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import {
 	delegateOrganizationStorageFenceChecks,
 	withOrganizationStorageWrite,
@@ -15,7 +13,7 @@ import type { OrganizationStorageSource } from "@tedix/db/schema/deletion-invent
  * if the API is unreachable.
  */
 export function organizationStorageWrite<T>(
-	env: Pick<Cloudflare.Env, "API_SERVICE"> & DeletionLedgerEnv,
+	env: Pick<Cloudflare.Env, "API_SERVICE"> & CoreStoreEnv,
 	organizationId: string,
 	source: OrganizationStorageSource,
 	write: () => Promise<T>,

@@ -159,7 +159,6 @@ export function inventoryOwnerDeletion(
 	operationId: string,
 	tedi?: TediOwner,
 ) {
-	// The ledger's store is DELETION_LEDGER_STORE, independent of where the owners are read.
 	return withDeletionLedger(context.env, (ledger) =>
 		inventoryWithLedger(context, owner, operationId, ledger, tedi),
 	);

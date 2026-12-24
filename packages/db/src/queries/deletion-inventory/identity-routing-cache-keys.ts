@@ -1,8 +1,6 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { identityRoutingCacheKeys } from "../../schema/deletion-inventory";
+import { identityRoutingCacheKeys } from "../../schema-pg/core";
 
 export async function registerIdentityRoutingCacheKeys(
 	db: DbQueryClient,
@@ -10,21 +8,22 @@ export async function registerIdentityRoutingCacheKeys(
 	key: string,
 	expiresAt: string,
 ) {
-	const cacheKeys = coreTable(db, identityRoutingCacheKeys);
-	// Three parameters per row plus two for the upsert, below D1's limit of 100.
 	const batchSize = 32;
 	for (let offset = 0; offset < organizationIds.length; offset += batchSize) {
 		await db
-			.insert(cacheKeys)
+			.insert(identityRoutingCacheKeys)
 			.values(
 				organizationIds
 					.slice(offset, offset + batchSize)
 					.map((organizationId) => ({ organizationId, key, expiresAt })),
 			)
 			.onConflictDoUpdate({
-				target: [cacheKeys.organizationId, cacheKeys.key],
+				target: [
+					identityRoutingCacheKeys.organizationId,
+					identityRoutingCacheKeys.key,
+				],
 				set: { expiresAt },
-				setWhere: lt(cacheKeys.expiresAt, expiresAt),
+				setWhere: lt(identityRoutingCacheKeys.expiresAt, expiresAt),
 			});
 	}
 }
@@ -47,7 +46,6 @@ export function createIdentityRoutingCacheKeyRegistrar() {
 		if (active) return 0;
 		active = true;
 		try {
-			const cacheKeys = coreTable(db, identityRoutingCacheKeys);
 			let confirmedExpiry = leaseExpiry;
 			const batchSize = 32;
 			for (
@@ -57,34 +55,18 @@ export function createIdentityRoutingCacheKeyRegistrar() {
 			) {
 				const owners = organizationIds.slice(offset, offset + batchSize);
 				const columns = {
-					owner: cacheKeys.organizationId,
-					expiry: cacheKeys.expiresAt,
+					owner: identityRoutingCacheKeys.organizationId,
+					expiry: identityRoutingCacheKeys.expiresAt,
 				};
-				const rows =
-					coreStore(db) === "postgres"
-						? await db
-								.select(columns)
-								.from(cacheKeys)
-								.where(
-									and(
-										eq(cacheKeys.key, key),
-										inArray(cacheKeys.organizationId, owners),
-									),
-								)
-						: await db
-								.select(columns)
-								// Drive the join from the bounded input list. D1 can choose
-								// a directory scan for an IN list at the full batch size.
-								.from(
-									sql`json_each(${JSON.stringify(owners)}) as requested_owners`,
-								)
-								.crossJoin(cacheKeys)
-								.where(
-									and(
-										eq(cacheKeys.key, key),
-										eq(cacheKeys.organizationId, sql`requested_owners.value`),
-									),
-								);
+				const rows = await db
+					.select(columns)
+					.from(identityRoutingCacheKeys)
+					.where(
+						and(
+							eq(identityRoutingCacheKeys.key, key),
+							inArray(identityRoutingCacheKeys.organizationId, owners),
+						),
+					);
 				const existing = new Map(
 					rows.map(({ owner, expiry }) => [owner, Date.parse(expiry)]),
 				);
@@ -113,46 +95,32 @@ export function createIdentityRoutingCacheKeyRegistrar() {
 	};
 }
 
-/** The cache key directory sits on the deletion ledger's store (DELETION_LEDGER_STORE). */
+/** The cache key directory sits on the same Postgres store as the deletion ledger. */
 export async function pruneExpiredIdentityRoutingCacheKeys(
 	db: DbQueryClient,
 	scheduledTime: number,
 ) {
 	// Allow for older writers whose KV TTL started after registration.
 	const cutoff = new Date(scheduledTime - 60_000).toISOString();
-	const cacheKeys = coreTable(db, identityRoutingCacheKeys);
-	if (coreStore(db) === "postgres") {
-		const pruned = await db
-			.delete(cacheKeys)
-			// A row renewed after the subquery read it has a new ctid and is kept.
-			.where(sql`ctid = ANY(ARRAY(
-			SELECT ctid FROM ${cacheKeys}
-			WHERE ${cacheKeys.expiresAt} < ${cutoff}
-			ORDER BY ${cacheKeys.expiresAt}
-			LIMIT 1000
-		))`)
-			.returning({ key: cacheKeys.key });
-		return pruned.length;
-	}
-	const result = await db
-		.delete(cacheKeys)
-		.where(sql`rowid IN (
-		SELECT rowid FROM ${cacheKeys}
-		WHERE ${cacheKeys.expiresAt} < ${cutoff}
-		ORDER BY ${cacheKeys.expiresAt}
+	const pruned = await db
+		.delete(identityRoutingCacheKeys)
+		// A row renewed after the subquery read it has a new ctid and is kept.
+		.where(sql`ctid = ANY(ARRAY(
+		SELECT ctid FROM ${identityRoutingCacheKeys}
+		WHERE ${identityRoutingCacheKeys.expiresAt} < ${cutoff}
+		ORDER BY ${identityRoutingCacheKeys.expiresAt}
 		LIMIT 1000
-	)`)
-		.run();
-	return result.meta.changes;
+	))`)
+		.returning({ key: identityRoutingCacheKeys.key });
+	return pruned.length;
 }
 
 export async function listIdentityRoutingCacheKeys(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const cacheKeys = coreTable(db, identityRoutingCacheKeys);
 	return db
-		.select({ key: cacheKeys.key })
-		.from(cacheKeys)
-		.where(eq(cacheKeys.organizationId, organizationId));
+		.select({ key: identityRoutingCacheKeys.key })
+		.from(identityRoutingCacheKeys)
+		.where(eq(identityRoutingCacheKeys.organizationId, organizationId));
 }

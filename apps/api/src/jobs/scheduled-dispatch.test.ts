@@ -1,7 +1,9 @@
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { pruneExpiredIdentityRoutingCacheKeys } from "@tedix/db/queries/deletion-inventory/identity-routing-cache-keys";
 import { recordPlatformCronExecutionFinish } from "@tedix/db/queries/platform-cron-executions/executions";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { migratedCoreDatabase } from "../../test/core-postgres";
 import { runBillingAndGatewayCostTick } from "./billing-cron";
 import { runProviderConnectionChecks } from "./provider-connection-checks";
 import { scheduled } from "./scheduled-dispatch";
@@ -51,6 +53,15 @@ function fire(cron: string, scheduledTime: number, env: CloudflareEnv) {
 	);
 }
 
+async function postgresEnv(bindings: Partial<CloudflareEnv>) {
+	const { url } = await migratedCoreDatabase();
+	return {
+		...bindings,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+	} as CloudflareEnv;
+}
+
 // These jobs are also allowed on installations with fleet authority disabled.
 const INSTALLATION_MAINTENANCE = new Set([
 	"content-sync",
@@ -85,15 +96,16 @@ it("does not touch fleet bindings on maintenance slots with authority disabled",
 });
 
 it("dispatches provider checks and identity cache expiry only at their slots with authority disabled", async () => {
-	const env = {
+	const env = await postgresEnv({
 		TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-		DB: {},
-		IDENTITY_ROUTING_KV: {},
-	} as CloudflareEnv;
+		IDENTITY_ROUTING_KV: {} as KVNamespace,
+	});
 	const cacheSlot = Date.UTC(2026, 11, 12, 0, 9);
 	const providerSlot = Date.UTC(2026, 11, 12, 0, 33);
-	await fire(MAINTENANCE_TRIGGER, cacheSlot, env);
-	await fire(MAINTENANCE_TRIGGER, providerSlot, env);
+	await withCoreStore(env, async () => {
+		await fire(MAINTENANCE_TRIGGER, cacheSlot, env);
+		await fire(MAINTENANCE_TRIGGER, providerSlot, env);
+	});
 
 	expect(vi.mocked(pruneExpiredIdentityRoutingCacheKeys).mock.calls).toEqual([
 		[expect.anything(), cacheSlot],
@@ -109,11 +121,13 @@ it("records import and job failures without leaking error content or skipping le
 		new Error(secret, { cause: new TypeError(`invalid ${secret}`) }),
 	);
 	const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-	await fire("*/15 * * * *", Date.UTC(2026, 11, 18, 0, 15), {
+	const env = await postgresEnv({
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-		DB: {},
-		TEDI_SERVICE: {},
-	} as CloudflareEnv);
+		TEDI_SERVICE: {} as CloudflareEnv["TEDI_SERVICE"],
+	});
+	await withCoreStore(env, () =>
+		fire("*/15 * * * *", Date.UTC(2026, 11, 18, 0, 15), env),
+	);
 
 	const failures = vi
 		.mocked(recordPlatformCronExecutionFinish)
@@ -130,13 +144,15 @@ it("records import and job failures without leaking error content or skipping le
 });
 
 it("records a failed health receipt when workflow creation rejects", async () => {
-	await fire(MAINTENANCE_TRIGGER, Date.UTC(2026, 11, 18, 0, 25), {
+	const env = await postgresEnv({
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-		DB: {},
 		TEDI_MCP_ACCESS_HEALTH_WORKFLOW: {
 			create: vi.fn().mockRejectedValue(new Error("workflow unavailable")),
-		},
-	} as CloudflareEnv);
+		} as CloudflareEnv["TEDI_MCP_ACCESS_HEALTH_WORKFLOW"],
+	});
+	await withCoreStore(env, () =>
+		fire(MAINTENANCE_TRIGGER, Date.UTC(2026, 11, 18, 0, 25), env),
+	);
 	expect(recordPlatformCronExecutionFinish).toHaveBeenCalledExactlyOnceWith(
 		expect.anything(),
 		expect.objectContaining({

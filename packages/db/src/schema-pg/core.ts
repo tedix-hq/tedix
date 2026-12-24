@@ -1,4 +1,6 @@
 import type { artifactReleaseReviews as d1ArtifactReleaseReviews } from "../schema/artifact-releases";
+import type { DeletionInventorySourceResult } from "@tedix/api-contract/schemas/deletion-inventory";
+import type { OrganizationStorageSource } from "../schema/deletion-inventory";
 import type { harnessEvalRuns as d1HarnessEvalRuns } from "../schema/harness-evaluations";
 import type { harnessSubjectEvalResults as d1HarnessSubjectEvalResults } from "../schema/harness-evaluations";
 import type { harnessSubjectEvalRuns as d1HarnessSubjectEvalRuns } from "../schema/harness-evaluations";
@@ -16897,13 +16899,15 @@ export const deletionInventorySources = pgTable(
 	"deletion_inventory_sources",
 	{
 		organizationId: text("organization_id").notNull(),
-		ownerKind: text("owner_kind").notNull(),
+		ownerKind: text("owner_kind").$type<"organization" | "tedi">().notNull(),
 		ownerId: text("owner_id").notNull(),
 		operationId: text("operation_id").notNull(),
 		version: bigint("version", { mode: "number" }).notNull(),
-		source: text("source").notNull(),
-		status: text("status").notNull(),
-		result: jsonb("result").notNull(),
+		source: text("source")
+			.$type<DeletionInventorySourceResult["source"]>()
+			.notNull(),
+		status: text("status").$type<"recorded" | "retryable">().notNull(),
+		result: jsonb("result").$type<DeletionInventorySourceResult>().notNull(),
 	},
 	(t) => [
 		primaryKey({
@@ -16944,7 +16948,7 @@ export const organizationStorageReceipts = pgTable(
 	"organization_storage_receipts",
 	{
 		organizationId: text("organization_id").notNull(),
-		source: text("source").notNull(),
+		source: text("source").$type<OrganizationStorageSource>().notNull(),
 		target: text("target").notNull(),
 		completedAt: text("completed_at").notNull(),
 	},
@@ -16955,7 +16959,7 @@ export const organizationStorageWrites = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		source: text("source").notNull(),
+		source: text("source").$type<OrganizationStorageSource>().notNull(),
 	},
 	(t) => [index("organization_storage_writes_org_idx").on(t.organizationId)],
 );

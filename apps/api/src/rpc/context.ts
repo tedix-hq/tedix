@@ -33,10 +33,7 @@ import {
 	identityRoutingCacheConfigured,
 } from "@tedix/db/identity-routing-cache";
 import { postgresClientView } from "@tedix/db/core-store/client";
-import {
-	deletionLedgerOnPostgres,
-	postgresDeletionLedger,
-} from "@tedix/db/core-store/deletion-ledger";
+import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { createR2ParquetLogArchiveSource } from "../services/r2-log-archive";
 import { getServiceBindingPrincipal } from "../service-principal";
@@ -55,7 +52,6 @@ import {
 	configureLogStore,
 	getLogStores,
 } from "@tedix/db/log-stores";
-import { createDbQueryClient } from "@tedix/db/query-client";
 
 /**
  * Read-only procedures on the per-agent-call path whose first query may go to
@@ -316,7 +312,7 @@ export function createContext(
 			if (isD1CoreStore(env)) return getSession().db;
 			const db = coreDb(env);
 			// Runner policy already uses Postgres. Read its caller's identity there
-			// too: a KV hit can otherwise wait on the D1 deletion ledger.
+			// too: a KV hit can otherwise wait on the deletion ledger.
 			if (
 				env.IDENTITY_ROUTING_KV &&
 				context.procedurePath !== "dispatcherHealth.getRunnerPolicy" &&
@@ -327,9 +323,7 @@ export function createContext(
 					db,
 					env.IDENTITY_ROUTING_KV,
 					// Every fence refresh needs the ledger's primary, including after the first read.
-					deletionLedgerOnPostgres(env)
-						? postgresDeletionLedger(db)
-						: createDbQueryClient(env.DB),
+					postgresDeletionLedger(db),
 					waitUntil ?? workerWaitUntil,
 					directory && identityRoutingDirectoryWriter(directory, env),
 				);

@@ -1,36 +1,30 @@
 import { eq, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import { getD1BindingKey } from "../../d1-binding-key";
 import type { DbQueryClient } from "../../query-client";
+import { type OrganizationStorageSource } from "../../schema/deletion-inventory";
 import {
 	organizationStorageDeletions,
 	organizationStorageWrites,
-	type OrganizationStorageSource,
-} from "../../schema/deletion-inventory";
+} from "../../schema-pg/core";
 
 export async function beginOrganizationStorageDeletion(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const deletions = coreTable(db, organizationStorageDeletions);
 	await db
-		.insert(deletions)
+		.insert(organizationStorageDeletions)
 		.values({
 			organizationId,
 			operationId: crypto.randomUUID(),
 			// Start the purge grace when the ledger fences writes, even if admission queued.
-			startedAt:
-				coreStore(db) === "postgres"
-					? sql`to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
-					: sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+			startedAt: sql`to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
 		})
 		.onConflictDoNothing();
 	return (
 		await db
 			.select()
-			.from(deletions)
-			.where(eq(deletions.organizationId, organizationId))
+			.from(organizationStorageDeletions)
+			.where(eq(organizationStorageDeletions.organizationId, organizationId))
 	)[0]!;
 }
 
@@ -38,13 +32,12 @@ export async function isOrganizationStorageDeleted(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const deletions = coreTable(db, organizationStorageDeletions);
 	return (
 		(
 			await db
-				.select({ id: deletions.organizationId })
-				.from(deletions)
-				.where(eq(deletions.organizationId, organizationId))
+				.select({ id: organizationStorageDeletions.organizationId })
+				.from(organizationStorageDeletions)
+				.where(eq(organizationStorageDeletions.organizationId, organizationId))
 				.limit(1)
 		).length > 0
 	);
@@ -52,10 +45,8 @@ export async function isOrganizationStorageDeleted(
 
 /**
  * A write or KV read reuses one primary fence check for at most this long.
- * The primary sits a long round trip away and queues reads behind writes, so
- * active isolates refresh the check in the background instead of on requests.
- * Platform D1 stalls for up to 30 s at a time, so checks stay rare: about one
- * per organization per hour, shared across isolates through KV.
+ * Active isolates refresh the check in the background: about one primary
+ * read per organization per hour, shared across isolates through KV.
  */
 export const ORGANIZATION_STORAGE_FENCE_TTL_MS = 7_200_000;
 const FENCE_REFRESH_AFTER_MS = 3_600_000;
@@ -81,7 +72,7 @@ export interface OrganizationStorageFenceShare {
 	): Promise<unknown>;
 }
 const fenceShares = new WeakMap<object, OrganizationStorageFenceShare>();
-/** Another Worker's fence deadline for the same D1 ledger (0 once fenced). */
+/** Another Worker's fence deadline for the same ledger (0 once fenced). */
 export type OrganizationStorageFenceSource = (
 	organizationId: string,
 ) => Promise<number>;
@@ -92,7 +83,7 @@ const FENCE_SHARE_PREFIX = "organization-storage-fence:v1:";
 const FENCE_REFRESH_JITTER_MS = 600_000;
 
 /**
- * Lets new isolates on this D1 binding reuse a passing check another isolate
+ * Lets new isolates using this ledger reuse a passing check another isolate
  * made, instead of each waiting on the primary. A copy carries the original
  * pre-query anchor, so a stale or late copy only shortens reuse.
  */
@@ -312,13 +303,16 @@ export async function withOrganizationStorageWrite<T>(
 	clearTimeout(timer);
 	if (!outlived) return pending;
 	// Registered inside the grace, so the purge's drain check sees it.
-	const writes = coreTable(db, organizationStorageWrites);
 	const id = crypto.randomUUID();
-	await db.insert(writes).values({ id, organizationId, source });
+	await db
+		.insert(organizationStorageWrites)
+		.values({ id, organizationId, source });
 	try {
 		return await pending;
 	} finally {
-		await db.delete(writes).where(eq(writes.id, id));
+		await db
+			.delete(organizationStorageWrites)
+			.where(eq(organizationStorageWrites.id, id));
 	}
 }
 
@@ -326,11 +320,10 @@ export async function assertOrganizationStorageDrained(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const writes = coreTable(db, organizationStorageWrites);
 	const active = await db
-		.select({ id: writes.id })
-		.from(writes)
-		.where(eq(writes.organizationId, organizationId))
+		.select({ id: organizationStorageWrites.id })
+		.from(organizationStorageWrites)
+		.where(eq(organizationStorageWrites.organizationId, organizationId))
 		.limit(1);
 	if (active.length)
 		throw new Error(

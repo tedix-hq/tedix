@@ -2,12 +2,13 @@ import { DatabaseSync } from "node:sqlite";
 import { env } from "cloudflare:workers";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/log-stores";
-import { postgresClientView } from "@tedix/db/core-store/client";
+import {
+	postgresClientView,
+	type CoreStoreEnv,
+} from "@tedix/db/core-store/client";
+import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import * as ledgerSchema from "@tedix/db/schema/deletion-inventory";
 import { readOrganizationStorageReceipts } from "@tedix/db/queries/deletion-inventory/receipts";
 import {
 	readIdentityRoutingValue,
@@ -43,18 +44,7 @@ async function fixture() {
 		INSERT INTO auth_context_cache_state (id, version) VALUES (2, 'active')
 			ON CONFLICT (id) DO UPDATE SET version = excluded.version;
 	`);
-	const platform = new DatabaseSync(":memory:");
 	const logs = new DatabaseSync(":memory:");
-	platform.exec(
-		schemaDdl(
-			ledgerSchema.deletionInventorySources,
-			ledgerSchema.workspaceDeletionReceipts,
-			ledgerSchema.organizationStorageDeletions,
-			ledgerSchema.organizationStorageWrites,
-			ledgerSchema.organizationStorageReceipts,
-			ledgerSchema.identityRoutingCacheKeys,
-		),
-	);
 	logs.exec(renderLogsDbSchema());
 	logs.exec(
 		"INSERT INTO skill_run_artifacts (id, run_id, path) VALUES ('owned-artifact', 'owned-run', 'result'), ('other-artifact', 'other-run', 'result')",
@@ -68,19 +58,20 @@ async function fixture() {
 	logs.exec(
 		"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('owned-step', 'purge-org', 'owned-work', 'owned-attempt', 0, 1, 'message', 'test'), ('other-step', 'other-org', 'other-work', 'other-attempt', 0, 1, 'message', 'test')",
 	);
-	const DB = createD1Facade(platform);
-	const ledger = createDbQueryClient(DB);
 	configureLogStore(
 		db,
 		{ LOGS_DB: createD1Facade(logs) },
 		[],
 		postgresClientView(db),
 	);
-	const previous = env.DB;
-	Object.assign(env, { DB });
+	const core = { CORE_STORE: "postgres", CORE_DATABASE_URL: url };
+	const previous = {
+		CORE_STORE: env.CORE_STORE,
+		CORE_DATABASE_URL: (env as CoreStoreEnv).CORE_DATABASE_URL,
+	};
+	Object.assign(env, core);
 	onTestFinished(() => {
-		Object.assign(env, { DB: previous });
-		platform.close();
+		Object.assign(env, previous);
 		logs.close();
 		vi.useRealTimers();
 	});
@@ -115,9 +106,7 @@ async function fixture() {
 	const context = {
 		db,
 		env: {
-			CORE_STORE: "postgres",
-			CORE_DATABASE_URL: url,
-			DB,
+			...core,
 			R2_BUCKET: bucket,
 			TEDI_R2_BUCKET: bucket,
 			IDENTITY_ROUTING_KV: kv,
@@ -129,7 +118,6 @@ async function fixture() {
 		[...entries.keys()].filter((key) => key.startsWith("identity-routing:"));
 	return {
 		db,
-		ledger,
 		logs,
 		bucket,
 		objects,
@@ -146,7 +134,7 @@ async function fixture() {
 it("keeps receipts across cleanup failures, fences four stores and preserves another tenant", async () => {
 	const f = await fixture();
 	vi.useFakeTimers({ toFake: ["Date"] });
-	configureIdentityRoutingCache(f.db, f.kv, f.ledger);
+	configureIdentityRoutingCache(f.db, f.kv, postgresDeletionLedger(f.db));
 	await readIdentityRoutingValue(
 		f.db,
 		["organization-id", "purge-org"],
@@ -204,7 +192,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	f.bucket.delete.mockRejectedValueOnce(new Error("R2 unavailable"));
 	await expect(f.purge()).rejects.toThrow("R2 unavailable");
 	expect(
-		(await readOrganizationStorageReceipts(f.ledger, "purge-org")).some(
+		(await readOrganizationStorageReceipts(f.db, "purge-org")).some(
 			(row) => row.source === "kv",
 		),
 	).toBe(true);

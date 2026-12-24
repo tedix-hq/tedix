@@ -3,10 +3,8 @@ import type {
 	DeletionInventoryOwner,
 	DeletionInventorySourceResult,
 } from "@tedix/api-contract/schemas/deletion-inventory";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { skillRuns } from "../../schema/cognitive";
-import { deletionInventorySources } from "../../schema/deletion-inventory";
+import { deletionInventorySources, skillRuns } from "../../schema-pg/core";
 
 interface InventoryOperation {
 	owner: DeletionInventoryOwner;
@@ -29,17 +27,16 @@ export async function readDeletionInventorySources(
 	operation: InventoryOperation,
 ) {
 	const key = operationKey(operation);
-	const sources = coreTable(db, deletionInventorySources);
 	const rows = await db
-		.select({ result: sources.result })
-		.from(sources)
+		.select({ result: deletionInventorySources.result })
+		.from(deletionInventorySources)
 		.where(
 			and(
-				eq(sources.organizationId, key.organizationId),
-				eq(sources.ownerKind, key.ownerKind),
-				eq(sources.ownerId, key.ownerId),
-				eq(sources.operationId, key.operationId),
-				eq(sources.version, key.version),
+				eq(deletionInventorySources.organizationId, key.organizationId),
+				eq(deletionInventorySources.ownerKind, key.ownerKind),
+				eq(deletionInventorySources.ownerId, key.ownerId),
+				eq(deletionInventorySources.operationId, key.operationId),
+				eq(deletionInventorySources.version, key.version),
 			),
 		);
 	return rows.map(({ result }) => result);
@@ -50,9 +47,8 @@ export async function recordDeletionInventorySource(
 	operation: InventoryOperation,
 	result: DeletionInventorySourceResult,
 ) {
-	const sources = coreTable(db, deletionInventorySources);
 	await db
-		.insert(sources)
+		.insert(deletionInventorySources)
 		.values({
 			...operationKey(operation),
 			source: result.source,
@@ -61,15 +57,15 @@ export async function recordDeletionInventorySource(
 		})
 		.onConflictDoUpdate({
 			target: [
-				sources.organizationId,
-				sources.ownerKind,
-				sources.ownerId,
-				sources.operationId,
-				sources.version,
-				sources.source,
+				deletionInventorySources.organizationId,
+				deletionInventorySources.ownerKind,
+				deletionInventorySources.ownerId,
+				deletionInventorySources.operationId,
+				deletionInventorySources.version,
+				deletionInventorySources.source,
 			],
 			set: { status: result.status, result },
-			setWhere: eq(sources.status, "retryable"),
+			setWhere: eq(deletionInventorySources.status, "retryable"),
 		});
 }
 
@@ -77,9 +73,8 @@ export async function listOrganizationDeletionSkillRuns(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const runs = coreTable(db, skillRuns);
 	return db
-		.select({ id: runs.id })
-		.from(runs)
-		.where(eq(runs.organizationId, organizationId));
+		.select({ id: skillRuns.id })
+		.from(skillRuns)
+		.where(eq(skillRuns.organizationId, organizationId));
 }

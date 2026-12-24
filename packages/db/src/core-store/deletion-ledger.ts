@@ -4,29 +4,14 @@
  * organization_storage_writes, organization_storage_receipts and
  * identity_routing_cache_keys.
  *
- * DELETION_LEDGER_STORE selects its store independently of CORE_STORE, so
- * the ledger moves only after its rows are copied and checked. Every Worker
- * that checks the storage fence (API, tedi-runtime, workspace-do) must use
- * the same value, or a purge fence written to one store is not seen by
- * writers reading the other.
+ * It lives in the core Postgres store. DELETION_LEDGER_STORE used to select
+ * it and is no longer read.
  */
 import { registerD1BindingKey } from "../d1-binding-key";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
+import type { DbQueryClient } from "../query-client";
 import { createCoreStore, type CoreStoreEnv } from "./client";
 import { coreStore } from "./dialect";
 import { scopedCoreQueryDb } from "./scope";
-
-export interface DeletionLedgerEnv extends CoreStoreEnv {
-	/** "d1" (default) or "postgres"; a Worker var, so typed as string and checked here. */
-	DELETION_LEDGER_STORE?: string;
-}
-
-export function deletionLedgerOnPostgres(env: DeletionLedgerEnv): boolean {
-	const store = env.DELETION_LEDGER_STORE;
-	if (!store || store === "d1") return false;
-	if (store === "postgres") return true;
-	throw new Error("Unknown DELETION_LEDGER_STORE");
-}
 
 // Fence checks, their KV share and delegated deadlines are cached per ledger
 // binding. Postgres clients last one scope, so they share one isolate key.
@@ -41,17 +26,14 @@ export function postgresDeletionLedger<T extends DbQueryClient>(db: T): T {
 }
 
 /**
- * Run `fn` with the ledger client. D1 uses the platform binding without a
- * session, which always reads the primary. Postgres
- * reuses the open core scope's client, or opens one for `fn` when there is
- * none (a Durable Object or RPC method outside `withCoreStore`).
+ * Run `fn` with the ledger client: the open core scope's client, or one opened
+ * for `fn` when there is none (a Durable Object or RPC method outside
+ * `withCoreStore`).
  */
 export async function withDeletionLedger<T>(
-	env: DeletionLedgerEnv,
+	env: CoreStoreEnv,
 	fn: (ledger: DbQueryClient) => Promise<T>,
 ): Promise<T> {
-	if (!deletionLedgerOnPostgres(env))
-		return fn(createDbQueryClient(env.DB as D1Database));
 	const scoped = scopedCoreQueryDb();
 	if (scoped && coreStore(scoped) === "postgres")
 		return fn(postgresDeletionLedger(scoped));
