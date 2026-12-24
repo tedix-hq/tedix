@@ -6,18 +6,18 @@ import { mergeLogStoreRows } from "../utils/log-store";
 import { and, asc, eq, getColumns, inArray, like, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
-import {
-	type SkillRunArtifact,
-	skillRunArtifacts as d1SkillRunArtifacts,
-} from "../schema/cognitive";
+import type { SkillRunArtifact } from "../schema/cognitive";
 import {
 	artifactRunScope,
 	readScopedArtifactStores,
 	withArtifactReadRetry,
 } from "./artifact-scope";
+import {
+	readPartitionArtifacts,
+	readPartitionArtifactsPage,
+} from "./artifact-partition-reads";
 import { mergeChunkedArtifacts, validateArtifactPath } from "./artifact-writes";
+import { skillRunArtifacts } from "../schema-pg/core";
 
 /**
  * D1 caps bound parameters at 100 per statement. The batch readers below
@@ -35,15 +35,20 @@ export async function getRunArtifact(
 ): Promise<SkillRunArtifact | null> {
 	const scope = normalizeTenantScope(tenantScope);
 	const pages = await withArtifactReadRetry(() =>
-		readScopedArtifactStores(db, scope, runId, (store, ownership) => {
-			const artifacts = coreTable(store, d1SkillRunArtifacts);
-			return store
-				.select()
-				.from(artifacts)
-				.where(
-					and(eq(artifacts.runId, runId), eq(artifacts.path, path), ownership),
-				)
-				.limit(1);
+		readScopedArtifactStores(db, scope, runId, {
+			core: (store, ownership) =>
+				store
+					.select()
+					.from(skillRunArtifacts)
+					.where(
+						and(
+							eq(skillRunArtifacts.runId, runId),
+							eq(skillRunArtifacts.path, path),
+							ownership,
+						),
+					)
+					.limit(1),
+			partition: (store) => readPartitionArtifacts(store, runId, { path }),
 		}),
 	);
 	return mergeLogStoreRows(pages, { limit: 1 })[0] ?? null;
@@ -56,53 +61,16 @@ export async function listRunArtifacts(
 	runId: string,
 ): Promise<SkillRunArtifact[]> {
 	const scope = normalizeTenantScope(tenantScope);
-	const pages = await readScopedArtifactStores(
-		db,
-		scope,
-		runId,
-		(store, ownership) => {
-			const artifacts = coreTable(store, d1SkillRunArtifacts);
-			return store
+	const pages = await readScopedArtifactStores(db, scope, runId, {
+		core: (store, ownership) =>
+			store
 				.select()
-				.from(artifacts)
-				.where(and(eq(artifacts.runId, runId), ownership))
-				.orderBy(asc(artifacts.createdAt));
-		},
-	);
+				.from(skillRunArtifacts)
+				.where(and(eq(skillRunArtifacts.runId, runId), ownership))
+				.orderBy(asc(skillRunArtifacts.createdAt)),
+		partition: (store) => readPartitionArtifacts(store, runId),
+	});
 	return mergeLogStoreRows(pages, { compare: compareArtifactOrder });
-}
-
-function workflowInspectionBodyPath(
-	store: object,
-	path: typeof d1SkillRunArtifacts.path,
-) {
-	// These are the paths whose bodies workflow inspection parses even when
-	// arbitrary content is disabled.
-	if (coreStore(store) === "postgres") {
-		return sql`${path} ~ '^(steps/|epochs/[0-9]+/(steps/|manifest[.]json$|manifests/[a-f0-9]{64}[.]json$)|timeline[.]json$|manifest[.]json$)'`;
-	}
-	const epochPath = sql`substr(${path}, 8)`;
-	const slash = sql`instr(${epochPath}, '/')`;
-	const epoch = sql`substr(${epochPath}, 1, ${slash} - 1)`;
-	const leaf = sql`substr(${epochPath}, ${slash} + 1)`;
-	return or(
-		eq(path, "timeline.json"),
-		eq(path, "manifest.json"),
-		sql`${path} glob 'steps/*'`,
-		and(
-			sql`${path} glob 'epochs/*/*'`,
-			sql`${epoch} glob '[0-9]*' and ${epoch} not glob '*[^0-9]*'`,
-			or(
-				sql`${leaf} glob 'steps/*'`,
-				sql`${leaf} = 'manifest.json'`,
-				and(
-					sql`${leaf} glob 'manifests/*.json'`,
-					sql`length(${leaf}) = 79`,
-					sql`substr(${leaf}, 11, 64) not glob '*[^a-f0-9]*'`,
-				),
-			),
-		),
-	);
 }
 
 /** Bounded artifact page. Bodies excluded by inlineContent are returned as null. */
@@ -120,30 +88,33 @@ export async function listRunArtifactsPage(
 	const limit = Math.min(Math.max(options?.limit ?? 201, 1), 2_001);
 	const offset = Math.max(options?.offset ?? 0, 0);
 	const merged = getLogStores(db) !== undefined;
-	const pages = await readScopedArtifactStores(
-		db,
-		scope,
-		runId,
-		(store, ownership) => {
-			const artifacts = coreTable(store, d1SkillRunArtifacts);
-			const inlineContent = options?.inlineContent ?? "all";
-			const contentInline =
-				inlineContent === "operational"
-					? sql<
-							string | null
-						>`case when ${workflowInspectionBodyPath(store, artifacts.path)} then ${artifacts.contentInline} end`
-					: inlineContent === "none"
-						? sql<null>`null`
-						: artifacts.contentInline;
-			return store
-				.select({ ...getColumns(artifacts), contentInline })
-				.from(artifacts)
-				.where(and(eq(artifacts.runId, runId), ownership))
-				.orderBy(asc(artifacts.createdAt), asc(artifacts.path))
-				.limit(merged ? Math.min(limit + offset, 2_001) : limit)
-				.offset(merged ? 0 : offset);
-		},
-	);
+	const inlineContent = options?.inlineContent ?? "all";
+	const mergedLimit = Math.min(limit + offset, 2_001);
+	// "operational" keeps the bodies workflow inspection parses. The D1 form of
+	// this path test is in `artifact-partition-reads.ts`; change both together.
+	const contentInline =
+		inlineContent === "operational"
+			? sql<
+					string | null
+				>`case when ${skillRunArtifacts.path} ~ '^(steps/|epochs/[0-9]+/(steps/|manifest[.]json$|manifests/[a-f0-9]{64}[.]json$)|timeline[.]json$|manifest[.]json$)' then ${skillRunArtifacts.contentInline} end`
+			: inlineContent === "none"
+				? sql<null>`null`
+				: skillRunArtifacts.contentInline;
+	const pages = await readScopedArtifactStores(db, scope, runId, {
+		core: (store, ownership) =>
+			store
+				.select({ ...getColumns(skillRunArtifacts), contentInline })
+				.from(skillRunArtifacts)
+				.where(and(eq(skillRunArtifacts.runId, runId), ownership))
+				.orderBy(asc(skillRunArtifacts.createdAt), asc(skillRunArtifacts.path))
+				.limit(merged ? mergedLimit : limit)
+				.offset(merged ? 0 : offset),
+		partition: (store) =>
+			readPartitionArtifactsPage(store, runId, {
+				inlineContent,
+				limit: mergedLimit,
+			}),
+	});
 	return merged
 		? mergeLogStoreRows(pages, { compare: compareArtifactOrder, limit, offset })
 		: (pages[0] ?? []);
@@ -163,7 +134,6 @@ export async function listRunOperationalArtifactsForRuns(
 	runIds: string[],
 	limit = 5_000,
 ): Promise<SkillRunArtifact[]> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	tenantScope = normalizeTenantScope(tenantScope);
 	if (runIds.length === 0) return [];
 	const boundedLimit = Math.min(Math.max(limit, 1), 10_000);
@@ -199,7 +169,6 @@ export async function listRunOperationalArtifacts(
 	runId: string,
 	limit = 2_001,
 ): Promise<SkillRunArtifact[]> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	tenantScope = normalizeTenantScope(tenantScope);
 	return db
 		.select()
@@ -230,7 +199,6 @@ export async function listRunArtifactsForRunsByPath(
 	runIds: string[],
 	path: string,
 ): Promise<SkillRunArtifact[]> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	tenantScope = normalizeTenantScope(tenantScope);
 	if (runIds.length === 0) return [];
 	validateArtifactPath(path);
@@ -260,7 +228,6 @@ export async function listRunWorkflowRuntimeObservationsForRuns(
 	runIds: string[],
 	limit = 10_000,
 ): Promise<SkillRunArtifact[]> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	tenantScope = normalizeTenantScope(tenantScope);
 	if (runIds.length === 0) return [];
 	const boundedLimit = Math.min(Math.max(limit, 1), 10_000);
@@ -298,24 +265,21 @@ export async function listRunTimelineArtifacts(
 	executionEpoch: number,
 ): Promise<SkillRunArtifact[]> {
 	const scope = normalizeTenantScope(tenantScope);
-	const pages = await readScopedArtifactStores(
-		db,
-		scope,
-		runId,
-		(store, ownership) => {
-			const artifacts = coreTable(store, d1SkillRunArtifacts);
-			return store
+	const pathPrefix = `timeline/epochs/${executionEpoch}/`;
+	const pages = await readScopedArtifactStores(db, scope, runId, {
+		core: (store, ownership) =>
+			store
 				.select()
-				.from(artifacts)
+				.from(skillRunArtifacts)
 				.where(
 					and(
-						eq(artifacts.runId, runId),
-						like(artifacts.path, `timeline/epochs/${executionEpoch}/%`),
+						eq(skillRunArtifacts.runId, runId),
+						like(skillRunArtifacts.path, `${pathPrefix}%`),
 						ownership,
 					),
 				)
-				.orderBy(asc(artifacts.createdAt), asc(artifacts.path));
-		},
-	);
+				.orderBy(asc(skillRunArtifacts.createdAt), asc(skillRunArtifacts.path)),
+		partition: (store) => readPartitionArtifacts(store, runId, { pathPrefix }),
+	});
 	return mergeLogStoreRows(pages, { compare: compareArtifactOrder });
 }

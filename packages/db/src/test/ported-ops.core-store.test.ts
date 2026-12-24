@@ -13,7 +13,6 @@ import {
 	readRoutingModeScopes,
 	upsertRoutingModeSetting,
 } from "../queries/routing-mode/settings";
-import { coreTable } from "../core-store/client";
 import { listAutomationInventory } from "../queries/automation-inventory";
 import {
 	activateCmsBundle,
@@ -35,20 +34,20 @@ import {
 	reserveDeckRankingBudget,
 	reserveDeckRankingSlots,
 } from "../queries/deck-curator-budget";
-import { cmsSites } from "../schema/cms-sites";
-import { organizations } from "../schema/organizations";
-import { projects } from "../schema/projects";
-import { tenantBundles } from "../schema/tenant-bundles";
 import type { DbClient } from "../client";
-import { createMigratedStore } from "./migrated-stores";
 import { createMigratedPostgres } from "./test-postgres";
-import { organizations as pgOrganizations } from "../schema-pg/core";
+import {
+	cmsSites,
+	organizations,
+	projects,
+	tenantBundles,
+} from "../schema-pg/core";
 
 const now = "2026-11-28T00:00:00.000Z";
 
 async function seedOrganizations(db: DbClient, ...ids: string[]) {
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values(ids.map((id) => ({ id, name: id, slug: id })));
 }
 
@@ -78,233 +77,222 @@ const routingDetail = {
 	menu: [],
 };
 
-for (const store of ["d1", "postgres"] as const)
-	describe(`ported ops queries on ${store}`, () => {
-		let db: DbClient;
-		let close: () => void | Promise<void>;
-		beforeAll(async () => {
-			const fixture = await createMigratedStore(store);
-			db = fixture.db;
-			close = fixture.close;
-		}, 120000);
-		afterAll(async () => {
-			await close?.();
-		});
+describe("ported ops queries", () => {
+	let db: DbClient;
+	let close: () => void | Promise<void>;
+	beforeAll(async () => {
+		const fixture = await createMigratedPostgres();
+		db = fixture.db;
+		close = fixture.close;
+	}, 120000);
+	afterAll(async () => {
+		await close?.();
+	});
 
-		// The recurring-work read is native Postgres; D1 no longer runs it.
-		it.skipIf(store === "d1")(
-			"counts recurring work per organization",
-			async () => {
-				await seedOrganizations(db, "ai-org", "ai-other");
-				await db.insert(coreTable(db, projects)).values({
-					id: "ai-proj",
-					orgId: "ai-org",
-					key: "AI",
-					name: "Recurring",
-					createdAt: now,
-					metadata: {
-						recurringWork: [{ enabled: true }, { enabled: false }, {}],
-					},
-				});
-				const { organizations: inventory } = await listAutomationInventory(
-					db,
-					{ after: "ai-", limit: 2 },
-					new Date(now),
-				);
-				expect(inventory).toMatchObject([
-					{
-						organizationId: "ai-org",
-						recurringWork: { enabled: 2, disabled: 1 },
-					},
-					{
-						organizationId: "ai-other",
-						recurringWork: { enabled: 0, disabled: 0 },
-					},
-				]);
+	it("counts recurring work per organization", async () => {
+		await seedOrganizations(db, "ai-org", "ai-other");
+		await db.insert(projects).values({
+			id: "ai-proj",
+			orgId: "ai-org",
+			key: "AI",
+			name: "Recurring",
+			createdAt: now,
+			metadata: {
+				recurringWork: [{ enabled: true }, { enabled: false }, {}],
 			},
+		});
+		const { organizations: inventory } = await listAutomationInventory(
+			db,
+			{ after: "ai-", limit: 2 },
+			new Date(now),
 		);
+		expect(inventory).toMatchObject([
+			{
+				organizationId: "ai-org",
+				recurringWork: { enabled: 2, disabled: 1 },
+			},
+			{
+				organizationId: "ai-other",
+				recurringWork: { enabled: 0, disabled: 0 },
+			},
+		]);
+	});
 
-		// The CMS control-plane queries are native Postgres; D1 no longer runs them.
-		describe.skipIf(store === "d1")("cms-control-plane", () => {
-			const site = { siteId: "cms-site", slug: "acme", restoreEpoch: 0 };
+	describe("cms-control-plane", () => {
+		const site = { siteId: "cms-site", slug: "acme", restoreEpoch: 0 };
 
-			beforeAll(async () => {
-				await db.insert(coreTable(db, organizations)).values({
-					id: "cms-org",
-					name: "cms-org",
-					slug: "cms-org",
-					descopeTenantId: "tenant-cms",
-				});
-				await db.insert(coreTable(db, cmsSites)).values({
-					id: site.siteId,
-					organizationId: "cms-org",
-					slug: site.slug,
-					name: "Acme",
-					canonicalUrl: "https://acme.example.com",
-					templateSlug: "tedix",
-					status: "active",
-					config: {
-						blog: {
-							authDescopeTenantId: "tenant-explicit",
-							humanAssertionBundleEtag: "etag-v1",
-							defaultLocale: "en",
-						},
-					},
-				});
-				await db.insert(coreTable(db, tenantBundles)).values(
-					[1, 2].map((version) => ({
-						id: `cms-b${version}`,
-						slug: site.slug,
-						version,
-						r2Prefix: `acme/v${version}/`,
-						mainModule: "entry.mjs",
-						etag: `etag-v${version}`,
-						modulesJson: ["entry.mjs"],
-						isActive: version === 1,
-						deployedAt: now,
-					})),
-				);
+		beforeAll(async () => {
+			await db.insert(organizations).values({
+				id: "cms-org",
+				name: "cms-org",
+				slug: "cms-org",
+				descopeTenantId: "tenant-cms",
 			});
-
-			it("reads deployment routes, authority and fleet bundles", async () => {
-				expect(await getCmsDeploymentRoute(db, "acme")).toEqual({
-					templateSlug: "tedix",
-					publicUrl: "https://acme.example.com",
-				});
-				expect(await getCmsTemplateOwner(db, "acme")).toMatchObject({
-					organizationId: "cms-org",
-				});
-
-				expect(await getCmsHumanAuthorityRow(db, "acme")).toMatchObject({
-					ownerTenantId: "tenant-cms",
-					explicitTenantId: "tenant-explicit",
-					humanAssertionBundleEtag: "etag-v1",
-					blogType: "object",
-					activeBundleEtag: "etag-v1",
-					modulesJson: '["entry.mjs"]',
-				});
-
-				expect(await readCmsBundleGeneration(db, "acme")).toMatchObject({
-					nextVersion: 3,
-				});
-				expect(await readCmsFleetBundles(db)).toMatchObject([
-					{
-						slug: "acme",
-						activeVersion: 1,
-						latestVersion: 2,
+			await db.insert(cmsSites).values({
+				id: site.siteId,
+				organizationId: "cms-org",
+				slug: site.slug,
+				name: "Acme",
+				canonicalUrl: "https://acme.example.com",
+				templateSlug: "tedix",
+				status: "active",
+				config: {
+					blog: {
+						authDescopeTenantId: "tenant-explicit",
+						humanAssertionBundleEtag: "etag-v1",
 						defaultLocale: "en",
 					},
-				]);
+				},
+			});
+			await db.insert(tenantBundles).values(
+				[1, 2].map((version) => ({
+					id: `cms-b${version}`,
+					slug: site.slug,
+					version,
+					r2Prefix: `acme/v${version}/`,
+					mainModule: "entry.mjs",
+					etag: `etag-v${version}`,
+					modulesJson: ["entry.mjs"],
+					isActive: version === 1,
+					deployedAt: now,
+				})),
+			);
+		});
+
+		it("reads deployment routes, authority and fleet bundles", async () => {
+			expect(await getCmsDeploymentRoute(db, "acme")).toEqual({
+				templateSlug: "tedix",
+				publicUrl: "https://acme.example.com",
+			});
+			expect(await getCmsTemplateOwner(db, "acme")).toMatchObject({
+				organizationId: "cms-org",
 			});
 
-			it("activates bundles and carries the human auth marker", async () => {
-				const result = await activateCmsBundle(db, {
+			expect(await getCmsHumanAuthorityRow(db, "acme")).toMatchObject({
+				ownerTenantId: "tenant-cms",
+				explicitTenantId: "tenant-explicit",
+				humanAssertionBundleEtag: "etag-v1",
+				blogType: "object",
+				activeBundleEtag: "etag-v1",
+				modulesJson: '["entry.mjs"]',
+			});
+
+			expect(await readCmsBundleGeneration(db, "acme")).toMatchObject({
+				nextVersion: 3,
+			});
+			expect(await readCmsFleetBundles(db)).toMatchObject([
+				{
 					slug: "acme",
-					targetId: "cms-b2",
-					expectedActiveVersion: 1,
-					carry: { previousEtag: "etag-v1", targetEtag: "etag-v2" },
-				});
-				expect(result).toEqual({ activated: true, carried: true });
+					activeVersion: 1,
+					latestVersion: 2,
+					defaultLocale: "en",
+				},
+			]);
+		});
 
-				expect(await readCmsBundleGeneration(db, "acme")).toMatchObject({
-					activeVersion: 2,
-					activeCount: 1,
-				});
-				expect(await readCmsHumanAuthMarker(db, "acme")).toBe("etag-v2");
+		it("activates bundles and carries the human auth marker", async () => {
+			const result = await activateCmsBundle(db, {
+				slug: "acme",
+				targetId: "cms-b2",
+				expectedActiveVersion: 1,
+				carry: { previousEtag: "etag-v1", targetEtag: "etag-v2" },
+			});
+			expect(result).toEqual({ activated: true, carried: true });
 
-				const marker = {
-					slug: site.slug,
-					expectedSiteId: site.siteId,
-					expectedTenantId: "tenant-explicit",
-					expectedVersion: 2,
-					expectedBundleEtag: "etag-v2",
-					expectedCurrentMarker: "etag-v2",
-					enabled: false,
-				};
-				expect(
-					await compareAndSetCmsHumanAuthMarker(db, {
-						...marker,
-						expectedTenantId: "tenant-cms",
-					}),
-				).toBe(false);
-				expect(await compareAndSetCmsHumanAuthMarker(db, marker)).toBe(true);
-				expect(await readCmsHumanAuthMarker(db, "acme")).toBeNull();
+			expect(await readCmsBundleGeneration(db, "acme")).toMatchObject({
+				activeVersion: 2,
+				activeCount: 1,
+			});
+			expect(await readCmsHumanAuthMarker(db, "acme")).toBe("etag-v2");
+
+			const marker = {
+				slug: site.slug,
+				expectedSiteId: site.siteId,
+				expectedTenantId: "tenant-explicit",
+				expectedVersion: 2,
+				expectedBundleEtag: "etag-v2",
+				expectedCurrentMarker: "etag-v2",
+				enabled: false,
+			};
+			expect(
 				await compareAndSetCmsHumanAuthMarker(db, {
 					...marker,
-					expectedCurrentMarker: null,
-					enabled: true,
-				});
-				expect(await readCmsHumanAuthMarker(db, "acme")).toBe("etag-v2");
+					expectedTenantId: "tenant-cms",
+				}),
+			).toBe(false);
+			expect(await compareAndSetCmsHumanAuthMarker(db, marker)).toBe(true);
+			expect(await readCmsHumanAuthMarker(db, "acme")).toBeNull();
+			await compareAndSetCmsHumanAuthMarker(db, {
+				...marker,
+				expectedCurrentMarker: null,
+				enabled: true,
 			});
-
-			it("CASes deploy admission on the site config", async () => {
-				await compareAndSetCmsDeployAdmission(db, site, null, "job-1");
-				expect(
-					await compareAndSetCmsDeployAdmission(db, site, "job-1", "job-2"),
-				).toBe(true);
-				expect(
-					await compareAndSetCmsDeployAdmission(db, site, "job-1", "job-3"),
-				).toBe(false);
-				expect(await readCmsDeployAdmission(db, site)).toBe("job-2");
-			});
+			expect(await readCmsHumanAuthMarker(db, "acme")).toBe("etag-v2");
 		});
 
-		describe("organization change budgets", () => {
-			beforeAll(async () => {
-				await seedOrganizations(db, "bud-org", "bud-other");
-			});
-
-			it("reserves deck ranking budget and slots", async () => {
-				const input = {
-					organizationId: "bud-org",
-					amountMicros: 100,
-					dailyLimitMicros: 250,
-				};
-				expect(
-					await reserveDeckRankingSlots(db, { ...input, maxCards: 10 }),
-				).toBe(2);
-				expect(await reserveDeckRankingBudget(db, input)).toBe(false);
-				expect(
-					await reserveDeckRankingBudget(db, {
-						...input,
-						organizationId: "bud-other",
-					}),
-				).toBe(true);
-			});
+		it("CASes deploy admission on the site config", async () => {
+			await compareAndSetCmsDeployAdmission(db, site, null, "job-1");
+			expect(
+				await compareAndSetCmsDeployAdmission(db, site, "job-1", "job-2"),
+			).toBe(true);
+			expect(
+				await compareAndSetCmsDeployAdmission(db, site, "job-1", "job-3"),
+			).toBe(false);
+			expect(await readCmsDeployAdmission(db, site)).toBe("job-2");
 		});
-
-		// Workflow run records are native Postgres; D1 no longer runs them.
-		it.skipIf(store === "d1")(
-			"persists workflow completion and JSON output",
-			async () => {
-				const created = await createWorkflowRunRecord(db, {
-					workflowType: "receipt",
-					workflowId: "receipt",
-					trigger: "test",
-				});
-				await completeWorkflowRunRecord(db, created.id, {
-					status: "completed",
-					output: { result: [true, null] },
-				});
-				expect(
-					await getLatestWorkflowRunRecordsByTypes(db, ["missing", "receipt"]),
-				).toMatchObject([
-					{
-						id: created.id,
-						status: "completed",
-						output: { result: [true, null] },
-					},
-				]);
-			},
-			30_000,
-		);
 	});
+
+	describe("organization change budgets", () => {
+		beforeAll(async () => {
+			await seedOrganizations(db, "bud-org", "bud-other");
+		});
+
+		it("reserves deck ranking budget and slots", async () => {
+			const input = {
+				organizationId: "bud-org",
+				amountMicros: 100,
+				dailyLimitMicros: 250,
+			};
+			expect(
+				await reserveDeckRankingSlots(db, { ...input, maxCards: 10 }),
+			).toBe(2);
+			expect(await reserveDeckRankingBudget(db, input)).toBe(false);
+			expect(
+				await reserveDeckRankingBudget(db, {
+					...input,
+					organizationId: "bud-other",
+				}),
+			).toBe(true);
+		});
+	});
+
+	it("persists workflow completion and JSON output", async () => {
+		const created = await createWorkflowRunRecord(db, {
+			workflowType: "receipt",
+			workflowId: "receipt",
+			trigger: "test",
+		});
+		await completeWorkflowRunRecord(db, created.id, {
+			status: "completed",
+			output: { result: [true, null] },
+		});
+		expect(
+			await getLatestWorkflowRunRecordsByTypes(db, ["missing", "receipt"]),
+		).toMatchObject([
+			{
+				id: created.id,
+				status: "completed",
+				output: { result: [true, null] },
+			},
+		]);
+	}, 30_000);
+});
 
 describe("routing on migrated Postgres", () => {
 	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
 	beforeAll(async () => {
 		fixture = await createMigratedPostgres();
-		await fixture.db.insert(pgOrganizations).values(
+		await fixture.db.insert(organizations).values(
 			["routing-org", "picks-org", "picks-other"].map((id) => ({
 				id,
 				name: id,

@@ -1,20 +1,12 @@
 import { and, eq, gte, lt, or, sql, type SQLWrapper } from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../query-client";
-import { gitCommitAliases } from "../schema/git-commit-aliases";
+import { gitCommitAliases } from "../schema-pg/core";
 
 /** Keep this resolver within one read invocation, never across requests. */
 export function createCommitResolver(db: DbQueryClient) {
-	const table = coreTable(db, gitCommitAliases);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
 	const forward = new Map<string, string>();
 	const backward = new Map<string, string>();
 	const loaded = new Set<string>();
@@ -26,9 +18,7 @@ export function createCommitResolver(db: DbQueryClient) {
 				db
 					.select({ key: sql<string>`value`.as("alias_key") })
 					.from(
-						coreStore(db) === "postgres"
-							? sql`jsonb_array_elements_text(${JSON.stringify(keys)}::text::jsonb) AS candidate(value)`
-							: sql`json_each(${JSON.stringify(keys)})`,
+						sql`jsonb_array_elements_text(${JSON.stringify(keys)}::text::jsonb) AS candidate(value)`,
 					),
 			);
 	}
@@ -40,20 +30,20 @@ export function createCommitResolver(db: DbQueryClient) {
 			.with(requested)
 			.select({
 				key: requested.key,
-				oldSha: table.oldSha,
-				newSha: table.newSha,
+				oldSha: gitCommitAliases.oldSha,
+				newSha: gitCommitAliases.newSha,
 			})
 			.from(requested)
 			.innerJoin(
-				table,
+				gitCommitAliases,
 				or(
 					and(
-						gte(table.oldSha, requested.key),
-						lt(table.oldSha, sql`${requested.key} || 'g'`),
+						gte(gitCommitAliases.oldSha, requested.key),
+						lt(gitCommitAliases.oldSha, sql`${requested.key} || 'g'`),
 					),
 					and(
-						gte(table.newSha, requested.key),
-						lt(table.newSha, sql`${requested.key} || 'g'`),
+						gte(gitCommitAliases.newSha, requested.key),
+						lt(gitCommitAliases.newSha, sql`${requested.key} || 'g'`),
 					),
 				),
 			);
@@ -71,10 +61,10 @@ export function createCommitResolver(db: DbQueryClient) {
 		if (!missing.length) return;
 		// Four joins bound traversal, including cycles, without a recursive SQL statement.
 		const requested = requestedKeys(missing);
-		const first = alias(table, "alias_first");
-		const second = alias(table, "alias_second");
-		const third = alias(table, "alias_third");
-		const fourth = alias(table, "alias_fourth");
+		const first = alias(gitCommitAliases, "alias_first");
+		const second = alias(gitCommitAliases, "alias_second");
+		const third = alias(gitCommitAliases, "alias_third");
+		const fourth = alias(gitCommitAliases, "alias_fourth");
 		const neighbor = (
 			oldSha: SQLWrapper,
 			newSha: SQLWrapper,

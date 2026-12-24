@@ -2,16 +2,11 @@ import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 
 import { and, asc, eq, like, notLike, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreStore } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
-import {
-	type SkillRunArtifact,
-	skillRunArtifacts as d1SkillRunArtifacts,
-} from "../schema/cognitive";
+import type { SkillRunArtifact } from "../schema/cognitive";
 import { artifactRunScope } from "./artifact-scope";
+import { skillRunArtifacts } from "../schema-pg/core";
 
-function stepPathPredicate(db: DbClient) {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
+function stepPathPredicate() {
 	return or(
 		like(skillRunArtifacts.path, "steps/%"),
 		like(skillRunArtifacts.path, "epochs/%/steps/%"),
@@ -35,35 +30,24 @@ export interface WorkflowArtifactPageOptions {
 	attempt?: number;
 }
 
-function stepNamePathPredicate(db: DbClient, stepName: string | undefined) {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
+function stepNamePathPredicate(stepName: string | undefined) {
 	if (!stepName) return undefined;
 	// The runtime escapes dots because the shared artifact path validator rejects
 	// every `..` sequence. Keep SQL-first filtering byte-identical to that
 	// canonical path component; exact parsed-name filtering remains authoritative.
 	const encoded = `x:${encodeURIComponent(stepName).replaceAll(".", "%2E")}`;
 	// encodeURIComponent deliberately leaves *, ?, and brackets in a few edge
-	// cases. Skip the GLOB optimization for those names; the API's exact parsed
+	// cases. Skip the path filter for those names; the API's exact parsed
 	// record filter remains authoritative.
 	if (/[*?[\]]/.test(encoded)) return undefined;
-	if (coreStore(db) === "postgres") {
-		const component = encoded.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-		return or(
-			sql`starts_with(${skillRunArtifacts.path}, ${`steps/${encoded}/`})`,
-			sql`${skillRunArtifacts.path} ~ ${`^epochs/.*/steps/${component}/`}`,
-		);
-	}
+	const component = encoded.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 	return or(
-		sql`${skillRunArtifacts.path} GLOB ${`steps/${encoded}/*`}`,
-		sql`${skillRunArtifacts.path} GLOB ${`epochs/*/steps/${encoded}/*`}`,
+		sql`starts_with(${skillRunArtifacts.path}, ${`steps/${encoded}/`})`,
+		sql`${skillRunArtifacts.path} ~ ${`^epochs/.*/steps/${component}/`}`,
 	);
 }
 
-function stepKindPathPredicate(
-	db: DbClient,
-	kind: WorkflowStepArtifactKind | undefined,
-) {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
+function stepKindPathPredicate(kind: WorkflowStepArtifactKind | undefined) {
 	if (!kind || kind === "other") return undefined;
 	if (kind === "tool_call") {
 		return like(skillRunArtifacts.path, "%/calls/%");
@@ -97,12 +81,11 @@ export async function listRunWorkflowStepArtifacts(
 	runId: string,
 	options: WorkflowArtifactPageOptions = {},
 ): Promise<SkillRunArtifact[]> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	tenantScope = normalizeTenantScope(tenantScope);
 	const structured = and(
-		stepPathPredicate(db),
-		stepNamePathPredicate(db, options.stepName),
-		stepKindPathPredicate(db, options.kind),
+		stepPathPredicate(),
+		stepNamePathPredicate(options.stepName),
+		stepKindPathPredicate(options.kind),
 		options.kind === "tool_call"
 			? like(skillRunArtifacts.path, "%/calls/%")
 			: notLike(skillRunArtifacts.path, "%/calls/%"),
@@ -129,7 +112,6 @@ export async function listRunWorkflowCallArtifacts(
 	runId: string,
 	options: WorkflowArtifactPageOptions = {},
 ): Promise<SkillRunArtifact[]> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	tenantScope = normalizeTenantScope(tenantScope);
 	return db
 		.select()
@@ -139,9 +121,9 @@ export async function listRunWorkflowCallArtifacts(
 				eq(skillRunArtifacts.runId, runId),
 				artifactRunScope(db, tenantScope, skillRunArtifacts.runId),
 				and(
-					stepPathPredicate(db),
+					stepPathPredicate(),
 					like(skillRunArtifacts.path, "%/calls/%"),
-					stepNamePathPredicate(db, options.stepName),
+					stepNamePathPredicate(options.stepName),
 					options.attempt
 						? eq(skillRunArtifacts.attempt, options.attempt)
 						: undefined,

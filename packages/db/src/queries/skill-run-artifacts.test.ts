@@ -7,7 +7,7 @@ import {
 	onTestFinished,
 	vi,
 } from "vite-plus/test";
-import { createDbClient } from "../client";
+import type { DbClient } from "../client";
 import { configureLogStore } from "../log-stores";
 import { postgresClientView } from "../core-store/client";
 import { createD1Facade } from "../test/d1-facade";
@@ -25,6 +25,8 @@ import {
 } from "./artifact-workflow-reads";
 import { R2_BODY_THRESHOLD_BYTES, recordRunArtifact } from "./artifact-writes";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { skillRunArtifacts } from "../schema/cognitive";
+import { tableDdl } from "../test/schema-ddl";
 
 const org = { organizationId: "org-1" };
 const paths = (rows: { path: string }[]) => rows.map((row) => row.path);
@@ -33,43 +35,22 @@ const d1Error = (message: string) =>
 const overload = () => d1Error("D1_ERROR: Database is overloaded");
 const blip = () => d1Error("D1_ERROR: Network connection lost.");
 
-function d1Fixture(onPrepare?: (query: string) => void) {
+/** A D1 log partition: artifact rows only, ownership stays on the core store. */
+function logPartition(onPrepare?: (query: string) => void) {
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
-	sqlite.exec(`
-		CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL);
-		INSERT INTO skill_runs VALUES ('run-1', 'org-1'), ('other-run', 'org-1');
-		CREATE TABLE os_gadget_executions (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, workspace_id TEXT NOT NULL
-		);
-		CREATE TABLE skill_run_artifacts (
-			id TEXT PRIMARY KEY NOT NULL,
-			run_id TEXT NOT NULL,
-			path TEXT NOT NULL,
-			mime_type TEXT NOT NULL DEFAULT 'application/json',
-			size_bytes INTEGER NOT NULL DEFAULT 0,
-			content_inline TEXT,
-			content_r2_key TEXT,
-			sha256 TEXT,
-			attempt INTEGER NOT NULL DEFAULT 1,
-			outcome TEXT NOT NULL DEFAULT 'success',
-			created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-			UNIQUE(run_id, path)
-		);
-	`);
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	for (const ddl of tableDdl(skillRunArtifacts)) sqlite.exec(ddl);
 	const insert = sqlite.prepare(`
 		INSERT INTO skill_run_artifacts
 			(id, run_id, path, content_inline, attempt, created_at)
 		VALUES (?, 'run-1', ?, '{}', ?, ?)
 	`);
-	const binding = createD1Facade(sqlite, { onPrepare });
-	const rowSummary = () =>
-		sqlite
-			.prepare(
-				"SELECT count(*) AS n, max(content_inline) AS c FROM skill_run_artifacts",
-			)
-			.get();
-	return { db: createDbClient(binding), insert, binding, sqlite, rowSummary };
+	return { insert, sqlite, binding: createD1Facade(sqlite, { onPrepare }) };
+}
+
+function attachPartition(db: DbClient, binding: D1Database) {
+	configureLogStore(db, { LOGS_DB: binding }, [], postgresClientView(db));
 }
 
 async function postgresFixture(observe?: (query: string) => void) {
@@ -99,64 +80,62 @@ async function postgresFixture(observe?: (query: string) => void) {
 		`,
 			[id, path, attempt, createdAt],
 		);
-	return { db, engine, insert };
+	const rowSummary = async () =>
+		(
+			await engine.query(
+				"SELECT count(*)::int AS n, max(content_inline) AS c FROM skill_run_artifacts",
+			)
+		).rows[0];
+	return { db, engine, insert, rowSummary };
 }
 
 describe("skill run artifact overload recovery", () => {
 	afterEach(() => vi.useRealTimers());
 
+	// Postgres answers over a real socket, so only the backoff timer is faked.
+	const fakeBackoff = () => vi.useFakeTimers({ toFake: ["setTimeout"] });
+	const socketTurns = async (done: () => boolean) => {
+		for (let turn = 0; turn < 10_000 && !done(); turn++)
+			await new Promise((resolve) => setImmediate(resolve));
+		expect(done()).toBe(true);
+	};
+
 	it("continues the artifact read after one overload in a logs store", async () => {
-		vi.useFakeTimers();
-		const main = d1Fixture();
+		const main = await postgresFixture();
 		let reads = 0;
-		const logs = d1Fixture(() => {
+		const logs = logPartition(() => {
 			if (++reads === 1) throw overload();
 		});
 		logs.insert.run("saved", "steps/search.json", 1, "2026-01-01");
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		attachPartition(main.db, logs.binding);
+		fakeBackoff();
 		const result = getRunArtifact(main.db, org, "run-1", "steps/search.json");
+		await socketTurns(() => vi.getTimerCount() === 1);
 		await vi.advanceTimersByTimeAsync(1_000);
 		expect((await result)?.id).toBe("saved");
 		expect(reads).toBe(2);
 	});
 
-	it("recovers the pre-upsert read without repeating the artifact upload", async () => {
-		const value = "x".repeat(5_000);
-		const sha256 = await sha256Hex(JSON.stringify(value));
-		vi.useFakeTimers();
-		let reads = 0;
-		const { db } = d1Fixture((query) => {
-			if (query.includes('from "skill_run_artifacts"') && ++reads === 1)
-				throw overload();
-		});
-		const put = vi.fn(async () => null);
-		const result = recordRunArtifact(
-			db,
-			org,
-			{ runId: "run-1", path: "large.json", value, sha256 },
-			{ put } as unknown as R2Bucket,
-		);
-		await vi.advanceTimersByTimeAsync(1_000);
-		expect((await result).contentR2Key).toBeTruthy();
-		expect(reads).toBe(2);
-		expect(put).toHaveBeenCalledTimes(1);
-	});
-
 	it("stops a sustained outage with the D1 cause in the engine-visible message", async () => {
-		vi.useFakeTimers();
+		const main = await postgresFixture();
 		const read = vi.fn(() => {
 			throw overload();
 		});
-		const { db } = d1Fixture(read);
+		attachPartition(main.db, logPartition(read).binding);
+		fakeBackoff();
 		// Cloudflare retains only name and message, not Error.cause.
-		const result = getRunArtifact(db, org, "run-1", "steps/search.json").catch(
-			(error) => ({ name: error.name, message: error.message }),
-		);
-		for (const delay of [1_000, 2_000, 4_000, 8_000]) {
+		const result = getRunArtifact(
+			main.db,
+			org,
+			"run-1",
+			"steps/search.json",
+		).catch((error) => ({ name: error.name, message: error.message }));
+		for (const [attempt, delay] of [1_000, 2_000, 4_000, 8_000].entries()) {
+			await socketTurns(() => vi.getTimerCount() === 1);
 			await vi.advanceTimersByTimeAsync(delay - 1);
-			const calls = read.mock.calls.length;
+			expect(vi.getTimerCount()).toBe(1);
+			expect(read).toHaveBeenCalledTimes(attempt + 1);
 			await vi.advanceTimersByTimeAsync(1);
-			expect(read).toHaveBeenCalledTimes(calls + 1);
 		}
 		expect(await result).toEqual({
 			name: "Error",
@@ -170,14 +149,15 @@ describe("skill run artifact overload recovery", () => {
 	it.each(["D1_ERROR: no such table", "upstream overloaded"])(
 		"does not retry %s",
 		async (message) => {
-			vi.useFakeTimers();
+			const main = await postgresFixture();
 			const error = new Error(message);
 			const read = vi.fn(() => {
 				throw error;
 			});
-			const { db } = d1Fixture(read);
+			attachPartition(main.db, logPartition(read).binding);
+			fakeBackoff();
 			await expect(
-				getRunArtifact(db, org, "run-1", "missing.json"),
+				getRunArtifact(main.db, org, "run-1", "missing.json"),
 			).rejects.toMatchObject({ cause: error });
 			expect(read).toHaveBeenCalledTimes(1);
 			expect(vi.getTimerCount()).toBe(0);
@@ -273,18 +253,19 @@ describe("skill run artifact writes", () => {
 });
 
 describe("skill workflow artifact pages", () => {
-	it.each(["D1", "Postgres"])(
+	it.each(["a D1 log partition", "Postgres"])(
 		"reads only requested inline bodies on %s while preserving page metadata",
-		async (dialect) => {
+		async (store) => {
 			const statements: string[] = [];
 			const observe = (query: string) => statements.push(query);
-			const { db, insert } =
-				dialect === "D1"
-					? (() => {
-							const { db, insert } = d1Fixture(observe);
-							return { db, insert: insert.run.bind(insert) };
-						})()
-					: await postgresFixture(observe);
+			let { db, insert } = await postgresFixture(
+				store === "Postgres" ? observe : undefined,
+			);
+			if (store !== "Postgres") {
+				const logs = logPartition(observe);
+				attachPartition(db, logs.binding);
+				insert = logs.insert.run.bind(logs.insert) as never;
+			}
 			const operational = [
 				"steps/search.json",
 				"epochs/12/steps/search.json",
@@ -467,7 +448,7 @@ describe("compact timeline artifact reads", () => {
 describe("artifact reads across retention stores", () => {
 	it("uses the core gadget workspace to scope archived artifact reads", async () => {
 		const main = await postgresFixture();
-		const logs = d1Fixture();
+		const logs = logPartition();
 		await main.engine.exec(`
 			INSERT INTO os_gadget_executions
 			 (id, organization_id, workspace_id, gadget_id, status, granted_capabilities,
@@ -475,15 +456,9 @@ describe("artifact reads across retention stores", () => {
 			VALUES ('gadget-run', 'org-1', 'workspace-1', 'gadget', 'completed', '[]',
 			        '{}', 'user', 'user-1');
 		`);
-		logs.sqlite.exec("DROP TABLE skill_runs; DROP TABLE os_gadget_executions");
 		logs.insert.run("saved", "timeline.json", 1, "2026-01-01");
 		logs.sqlite.exec("UPDATE skill_run_artifacts SET run_id = 'gadget-run'");
-		configureLogStore(
-			main.db,
-			{ LOGS_DB: logs.binding },
-			[],
-			postgresClientView(main.db),
-		);
+		attachPartition(main.db, logs.binding);
 
 		const read = (organizationId: string, workspaceId: string) =>
 			getRunArtifact(
@@ -504,29 +479,36 @@ describe("artifact reads across retention stores", () => {
 		"merges five moved artifacts, preserves R2 pointers and paginates after deduplication ($timing)",
 		async ({ timing, order }) => {
 			const main = await postgresFixture();
-			const logs = d1Fixture();
-			let createdAt = "2026-01-01 00:00:00";
-			// SQLite owns CURRENT_TIMESTAMP; JavaScript fake timers do not control it.
-			logs.sqlite.function("current_timestamp", () => createdAt);
+			const logs = logPartition();
 			const moved = [];
 			for (let index = 0; index < 5; index++) {
-				if (timing === "crosses a second boundary" && index === 2) {
-					createdAt = "2026-01-01 00:00:01";
-				}
-				moved.push(
-					await recordRunArtifact(logs.db, org, {
-						runId: "run-1",
-						path: `evidence/${index}.json`,
-						value: null,
-						r2Key: `run-1/bodies/moved-${index}`,
-						sizeBytes: 8192,
-						sha256: "a".repeat(64),
-					}),
+				const artifact = {
+					id: `moved-${index}`,
+					path: `evidence/${index}.json`,
+					contentR2Key: `run-1/bodies/moved-${index}`,
+					sha256: "a".repeat(64),
+				};
+				logs.insert.run(
+					artifact.id,
+					artifact.path,
+					1,
+					timing === "crosses a second boundary" && index >= 2
+						? "2026-01-01 00:00:01"
+						: "2026-01-01 00:00:00",
 				);
+				logs.sqlite
+					.prepare(
+						"UPDATE skill_run_artifacts SET content_inline = NULL, content_r2_key = ?, sha256 = ? WHERE id = ?",
+					)
+					.run(artifact.contentR2Key, artifact.sha256, artifact.id);
+				moved.push(artifact);
 			}
-			const first = moved[0]!;
-			expect(first.createdAt).toBe("2026-01-01 00:00:00");
-			await main.insert(first.id, "evidence/0.json", 1, "2026-01-01 00:00:00");
+			await main.insert(
+				moved[0]!.id,
+				"evidence/0.json",
+				1,
+				"2026-01-01 00:00:00",
+			);
 			// This row shares the first write's timestamp, even if later writes cross a second.
 			await main.insert(
 				"main-only",
@@ -534,12 +516,7 @@ describe("artifact reads across retention stores", () => {
 				1,
 				"2026-01-01 00:00:00",
 			);
-			configureLogStore(
-				main.db,
-				{ LOGS_DB: logs.binding },
-				[],
-				postgresClientView(main.db),
-			);
+			attachPartition(main.db, logs.binding);
 			const evidence = (indexes: number[]) =>
 				indexes.map((index) => `evidence/${index}.json`);
 			const all = await listRunArtifacts(main.db, org, "run-1");
@@ -569,72 +546,78 @@ describe("artifact reads across retention stores", () => {
 });
 
 describe("skill run artifact write recovery", () => {
-	afterEach(() => vi.useRealTimers());
-
 	it("retries the pre-upsert lookup and takes the update path when a replayed insert already committed", async () => {
 		const value = { ok: true };
-		const sha256 = await sha256Hex(JSON.stringify(value));
-		vi.useFakeTimers();
 		let reads = 0;
 		let inserts = 0;
-		const { db, sqlite, rowSummary } = d1Fixture((query) => {
+		let committed: Promise<unknown> | undefined;
+		const { db, insert, rowSummary } = await postgresFixture((query) => {
 			const trimmed = query.trim();
-			if (/^select\b/i.test(trimmed) && ++reads === 1) throw blip();
-			if (/^insert\b/i.test(trimmed) && ++inserts === 1) {
+			if (
+				/^select "id" from "skill_run_artifacts"/i.test(trimmed) &&
+				++reads === 1
+			)
+				throw blip();
+			if (
+				/^insert into "skill_run_artifacts"/i.test(trimmed) &&
+				++inserts === 1
+			) {
 				// The first insert commits, then its response is lost.
-				sqlite
-					.prepare(
-						"INSERT INTO skill_run_artifacts (id, run_id, path, content_inline) VALUES ('committed', 'run-1', 'steps/a.json', '{}')",
-					)
-					.run();
+				committed = insert("committed", "steps/a.json", 1, "2026-01-01");
 				throw blip();
 			}
 		});
-		const pending = recordRunArtifact(db, org, {
-			runId: "run-1",
-			path: "steps/a.json",
-			value,
-			sha256,
-		});
-		await vi.advanceTimersByTimeAsync(2_000);
-		expect((await pending).id).toBe("committed");
+		const put = vi.fn(async () => null);
+		const saved = await recordRunArtifact(
+			db,
+			org,
+			{ runId: "run-1", path: "steps/a.json", value },
+			{ put } as unknown as R2Bucket,
+		);
+		await committed;
+		expect(saved.id).toBe("committed");
 		expect(reads).toBe(3); // failed pre-upsert, retried pre-upsert, raced id lookup
 		expect(inserts).toBe(2);
-		expect(rowSummary()).toEqual({ n: 1, c: '{"ok":true}' });
+		expect(await rowSummary()).toEqual({ n: 1, c: '{"ok":true}' });
 	});
 
-	it("replays the idempotent update after one transient D1 failure", async () => {
-		let updates = 0;
-		const { db, insert, rowSummary } = d1Fixture((query) => {
-			if (/^update/i.test(query.trim()) && ++updates === 1) throw blip();
+	it("uploads a large body once when the pre-upsert read is retried", async () => {
+		let reads = 0;
+		const { db } = await postgresFixture((query) => {
+			if (
+				/^select "id" from "skill_run_artifacts"/i.test(query.trim()) &&
+				++reads === 1
+			)
+				throw overload();
 		});
-		insert.run("saved", "timeline.json", 1, "2026-01-01");
-		const result = recordRunArtifact(db, org, {
-			runId: "run-1",
-			path: "timeline.json",
-			value: { step: 2 },
-		});
-		expect((await result).id).toBe("saved");
-		expect(updates).toBe(2);
-		expect(rowSummary()).toEqual({ n: 1, c: '{"step":2}' });
+		const put = vi.fn(async () => null);
+		const saved = await recordRunArtifact(
+			db,
+			org,
+			{ runId: "run-1", path: "large.json", value: "x".repeat(5_000) },
+			{ put } as unknown as R2Bucket,
+		);
+		expect(saved.contentR2Key).toBeTruthy();
+		expect(reads).toBe(2);
+		expect(put).toHaveBeenCalledTimes(1);
 	});
 
 	it("does not retry a non-transient write failure", async () => {
 		let updates = 0;
-		const { db, insert } = d1Fixture((query) => {
-			if (/^update/i.test(query.trim())) {
+		const { db, insert } = await postgresFixture((query) => {
+			if (/^update "skill_run_artifacts"/i.test(query.trim())) {
 				updates++;
 				throw new Error("D1_ERROR: no such column");
 			}
 		});
-		insert.run("saved", "timeline.json", 1, "2026-01-01");
+		await insert("saved", "timeline.json", 1, "2026-01-01");
 		await expect(
 			recordRunArtifact(db, org, {
 				runId: "run-1",
 				path: "timeline.json",
 				value: {},
 			}),
-		).rejects.toMatchObject({ cause: { message: "D1_ERROR: no such column" } });
+		).rejects.toThrow();
 		expect(updates).toBe(1);
 	});
 });

@@ -1,20 +1,19 @@
 import { and, eq, exists, isNull, notExists, type SQL, sql } from "drizzle-orm";
-import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-submissions";
-import { QueryBuilder } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { jsonRead } from "../core-store/dialect";
 import {
-	type StoreDb,
 	emptyJsonDocument,
 	jsonLiteral,
 	jsonStringValue,
 	jsonSetPaths,
 } from "./kernel-run-json";
 import { type KernelRuntimeRun } from "./kernel-runtime-runs";
+import { jsonRead } from "../core-store/pg-sql";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	runtimeSubmissions,
+} from "../schema-pg/core";
 
 /**
  * A cut-off resolver's `resolving` claim the next decision may take over.
@@ -41,43 +40,24 @@ export interface StaleDelegationResolutionTakeover {
  * it starts any Work or dispatch, so "no receipt" also means "no effect".
  */
 export function staleDelegationResolutionTakeoverGuard(
+	db: DbQueryClient,
 	takeover: StaleDelegationResolutionTakeover,
-	db?: StoreDb,
 ) {
-	const kernelRuntimeRuns = db
-		? coreTable(db, d1KernelRuntimeRuns)
-		: d1KernelRuntimeRuns;
-	const kernelRuntimeEvents = db
-		? coreTable(db, d1KernelRuntimeEvents)
-		: d1KernelRuntimeEvents;
-	const claimPath = (key: string) =>
-		["homeDelegationResolutionClaim", key] as const;
+	const claimField = (key: string) =>
+		jsonRead(kernelRuntimeRuns.metadata, [
+			"homeDelegationResolutionClaim",
+			key,
+		]);
 	const claim = {
-		phase: db
-			? jsonRead(db, kernelRuntimeRuns.metadata, claimPath("phase"))
-			: sql`json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegationResolutionClaim.phase')`,
-		claimId: db
-			? jsonRead(db, kernelRuntimeRuns.metadata, claimPath("claimId"))
-			: sql`json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegationResolutionClaim.claimId')`,
-		claimedAt: db
-			? jsonRead(db, kernelRuntimeRuns.metadata, claimPath("claimedAt"))
-			: sql`json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegationResolutionClaim.claimedAt')`,
-		approvalEventId: db
-			? jsonRead(db, kernelRuntimeRuns.metadata, claimPath("approvalEventId"))
-			: sql`json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegationResolutionClaim.approvalEventId')`,
-		approvalResolvedAt: db
-			? jsonRead(
-					db,
-					kernelRuntimeRuns.metadata,
-					claimPath("approvalResolvedAt"),
-				)
-			: sql`json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegationResolutionClaim.approvalResolvedAt')`,
+		phase: claimField("phase"),
+		claimId: claimField("claimId"),
+		claimedAt: claimField("claimedAt"),
+		approvalEventId: claimField("approvalEventId"),
+		approvalResolvedAt: claimField("approvalResolvedAt"),
 	};
 	const receipt = (extra: SQL) =>
-		(db
-			? db.select({ id: kernelRuntimeEvents.id })
-			: new QueryBuilder().select({ id: kernelRuntimeEvents.id })
-		)
+		db
+			.select({ id: kernelRuntimeEvents.id })
 			.from(kernelRuntimeEvents)
 			.where(
 				and(
@@ -91,9 +71,7 @@ export function staleDelegationResolutionTakeoverGuard(
 				),
 			);
 	const base = and(
-		db
-			? sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume"])} is null`
-			: sql`json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegationResume') is null`,
+		sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume"])} is null`,
 		eq(kernelRuntimeRuns.status, "requires_approval"),
 		sql`${claim.phase} = 'resolving'`,
 		sql`${claim.claimId} = ${takeover.claimId}`,
@@ -109,9 +87,7 @@ export function staleDelegationResolutionTakeoverGuard(
 				),
 			),
 		)!;
-	const payloadStatus = db
-		? jsonRead(db, kernelRuntimeEvents.payload, ["status"])
-		: sql`json_extract(${kernelRuntimeEvents.payload}, '$.status')`;
+	const payloadStatus = jsonRead(kernelRuntimeEvents.payload, ["status"]);
 	return and(
 		base,
 		sql`${claim.approvalEventId} = ${recorded.approvalEventId}`,
@@ -167,7 +143,6 @@ export async function compareAndTouchKernelRuntimeRun(
 	const takeover = input.staleDelegationResolutionClaim;
 	if (takeover && (!input.requireNoDelegationResumeClaim || !takeover.claimId))
 		return false;
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const rows = await db
 		.update(kernelRuntimeRuns)
 		.set({
@@ -212,10 +187,10 @@ export async function compareAndTouchKernelRuntimeRun(
 				eq(kernelRuntimeRuns.updatedAt, input.expectedUpdatedAt),
 				input.requireNoDelegationResumeClaim
 					? takeover
-						? staleDelegationResolutionTakeoverGuard(takeover, db)
+						? staleDelegationResolutionTakeoverGuard(db, takeover)
 						: and(
-								sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume"])} is null`,
-								sql`(${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim"])} is null or (${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "phase"])} = 'admission_failed' and ${homeDelegationResolutionReceiptExists(db)}))`,
+								sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume"])} is null`,
+								sql`(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim"])} is null or (${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "phase"])} = 'admission_failed' and ${homeDelegationResolutionReceiptExists(db)}))`,
 							)
 					: undefined,
 			),
@@ -225,14 +200,12 @@ export async function compareAndTouchKernelRuntimeRun(
 }
 
 export function homeDelegationResolutionReceiptExists(db: DbQueryClient) {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	return and(
-		sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "version"], "number")} = 1`,
-		sql`length(${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "claimId"])}) > 0`,
-		sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "organizationId"])} = ${kernelRuntimeRuns.organizationId}`,
-		sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "runId"])} = ${kernelRuntimeRuns.id}`,
-		sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "conversationId"])} = ${kernelRuntimeRuns.conversationId}`,
+		sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "version"], "number")} = 1`,
+		sql`length(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "claimId"])}) > 0`,
+		sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "organizationId"])} = ${kernelRuntimeRuns.organizationId}`,
+		sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "runId"])} = ${kernelRuntimeRuns.id}`,
+		sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "conversationId"])} = ${kernelRuntimeRuns.conversationId}`,
 		exists(
 			db
 				.select({ id: kernelRuntimeEvents.id })
@@ -249,9 +222,9 @@ export function homeDelegationResolutionReceiptExists(db: DbQueryClient) {
 							kernelRuntimeRuns.conversationId,
 						),
 						eq(kernelRuntimeEvents.kind, "approval.resolved"),
-						sql`${kernelRuntimeEvents.id} = ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalEventId"])}`,
-						sql`${kernelRuntimeEvents.createdAt} = ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalResolvedAt"])}`,
-						sql`${jsonRead(db, kernelRuntimeEvents.payload, ["status"])} = 'approved'`,
+						sql`${kernelRuntimeEvents.id} = ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalEventId"])}`,
+						sql`${kernelRuntimeEvents.createdAt} = ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalResolvedAt"])}`,
+						sql`${jsonRead(kernelRuntimeEvents.payload, ["status"])} = 'approved'`,
 					),
 				),
 		),
@@ -268,8 +241,6 @@ export async function markHomeDelegationResolutionAdmissionFailed(
 		now: string;
 	},
 ): Promise<boolean> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	const runtimeSubmissions = coreTable(db, d1RuntimeSubmissions);
 	const rows = await db
 		.update(kernelRuntimeRuns)
 		.set({
@@ -305,9 +276,9 @@ export async function markHomeDelegationResolutionAdmissionFailed(
 							),
 						),
 				),
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume"])} is null`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "claimId"])} = ${input.expectedClaimId}`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "phase"])} = 'resolving'`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume"])} is null`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "claimId"])} = ${input.expectedClaimId}`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "phase"])} = 'resolving'`,
 			),
 		)
 		.returning({ id: kernelRuntimeRuns.id });

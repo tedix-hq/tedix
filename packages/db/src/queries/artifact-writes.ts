@@ -4,12 +4,9 @@ import { isUniqueConstraintError } from "../utils/unique-constraint";
 
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreStore } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
-import {
-	type NewSkillRunArtifact,
-	type SkillRunArtifact,
-	skillRunArtifacts as d1SkillRunArtifacts,
+import type {
+	NewSkillRunArtifact,
+	SkillRunArtifact,
 } from "../schema/cognitive";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
@@ -19,6 +16,7 @@ import {
 	withArtifactD1Retry,
 	withArtifactReadRetry,
 } from "./artifact-scope";
+import { skillRunArtifacts } from "../schema-pg/core";
 
 /**
  * Merge chunked batch-read results back into the single-statement contract:
@@ -142,7 +140,6 @@ export async function recordRunArtifact(
 	input: RecordArtifactInput,
 	bucket?: R2Bucket,
 ): Promise<SkillRunArtifact> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
 	tenantScope = normalizeTenantScope(tenantScope);
 	validateArtifactPath(input.path);
 	const mimeType = input.mimeType ?? "application/json";
@@ -256,7 +253,6 @@ export async function recordRunArtifact(
 	const existing = await findExisting();
 	if (existing) return updateExisting(existing.id);
 
-	const postgres = coreStore(db) === "postgres";
 	try {
 		const [created] = await withArtifactD1Retry("write", () =>
 			db
@@ -268,10 +264,7 @@ export async function recordRunArtifact(
 							runId: sql<string>`${row.runId}`.as("run_id"),
 							path: sql<string>`${row.path}`.as("path"),
 							mimeType: sql<string>`${mimeType}`.as("mime_type"),
-							sizeBytes: (postgres
-								? sql<number>`${sizeBytes}::bigint`
-								: sql<number>`${sizeBytes}`
-							).as("size_bytes"),
+							sizeBytes: sql<number>`${sizeBytes}::bigint`.as("size_bytes"),
 							contentInline: sql<string | null>`${contentInline}`.as(
 								"content_inline",
 							),
@@ -279,15 +272,12 @@ export async function recordRunArtifact(
 								"content_r2_key",
 							),
 							sha256: sql<string | null>`${sha256}`.as("sha256"),
-							attempt: (postgres
-								? sql<number>`${attempt}::bigint`
-								: sql<number>`${attempt}`
-							).as("attempt"),
+							attempt: sql<number>`${attempt}::bigint`.as("attempt"),
 							outcome: sql<typeof outcome>`${outcome}`.as("outcome"),
-							createdAt: (postgres
-								? sql<string>`to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`
-								: sql<string>`CURRENT_TIMESTAMP`
-							).as("created_at"),
+							createdAt:
+								sql<string>`to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`.as(
+									"created_at",
+								),
 						})
 						.from(artifactInputRow)
 						.where(artifactRunScope(db, tenantScope, input.runId)),

@@ -64,48 +64,51 @@ for (const store of stores) {
 			await close?.();
 		});
 
-		it("upserts, lists and resolves ops alert state", async () => {
-			const at = "2026-11-25T00:00:00.000Z";
-			await recordAlertState(db, {
-				conditionKey: "cost-ledger-dark",
-				severity: "P1",
-				metricBucket: "1",
-				detail: "ledger dark",
-				status: "open",
-				firstSeenAt: at,
-				lastSeenAt: at,
-				notifyCount: 1,
-			});
-			await recordAlertState(db, {
-				conditionKey: "cron-dark:tedi-1:nightly",
-				severity: "P2",
-				firstSeenAt: at,
-				lastSeenAt: at,
-			});
-			await recordAlertState(db, {
-				conditionKey: "cost-ledger-dark",
-				severity: "P1",
-				metricBucket: "2",
-				detail: "still dark",
-				status: "open",
-				firstSeenAt: at,
-				lastSeenAt: "2026-11-26T00:00:00.000Z",
-				notifyCount: 2,
-			});
-			expect(await getAlertState(db, "cost-ledger-dark")).toMatchObject({
-				metricBucket: "2",
-				notifyCount: 2,
-			});
-			await markAlertsResolved(db, ["cron-dark:tedi-1:nightly"], at);
-			expect(await getAlertState(db, "cron-dark:tedi-1:nightly")).toMatchObject(
-				{
+		it.runIf(store === "postgres")(
+			"upserts, lists and resolves ops alert state",
+			async () => {
+				const at = "2026-11-25T00:00:00.000Z";
+				await recordAlertState(db, {
+					conditionKey: "cost-ledger-dark",
+					severity: "P1",
+					metricBucket: "1",
+					detail: "ledger dark",
+					status: "open",
+					firstSeenAt: at,
+					lastSeenAt: at,
+					notifyCount: 1,
+				});
+				await recordAlertState(db, {
+					conditionKey: "cron-dark:tedi-1:nightly",
+					severity: "P2",
+					firstSeenAt: at,
+					lastSeenAt: at,
+				});
+				await recordAlertState(db, {
+					conditionKey: "cost-ledger-dark",
+					severity: "P1",
+					metricBucket: "2",
+					detail: "still dark",
+					status: "open",
+					firstSeenAt: at,
+					lastSeenAt: "2026-11-26T00:00:00.000Z",
+					notifyCount: 2,
+				});
+				expect(await getAlertState(db, "cost-ledger-dark")).toMatchObject({
+					metricBucket: "2",
+					notifyCount: 2,
+				});
+				await markAlertsResolved(db, ["cron-dark:tedi-1:nightly"], at);
+				expect(
+					await getAlertState(db, "cron-dark:tedi-1:nightly"),
+				).toMatchObject({
 					status: "resolved",
-				},
-			);
-			expect(
-				(await listOpenAlertStates(db)).map((r) => r.conditionKey),
-			).toEqual(["cost-ledger-dark"]);
-		});
+				});
+				expect(
+					(await listOpenAlertStates(db)).map((r) => r.conditionKey),
+				).toEqual(["cost-ledger-dark"]);
+			},
+		);
 
 		it("groups governance counts per tedi", async () => {
 			const at = "2026-11-25T00:00:00.000Z";
@@ -282,14 +285,12 @@ for (const store of stores) {
 
 		if (store === "postgres") {
 			it("resolves MCP routes and scopes upstream health reads and writes to the app owner", async () => {
-				await db
-					.insert(appCatalog)
-					.values({
-						id: "catalog",
-						name: "Example",
-						connectorType: "MCP",
-						lastSyncedAt: "2026-01-01T00:00:00Z",
-					});
+				await db.insert(appCatalog).values({
+					id: "catalog",
+					name: "Example",
+					connectorType: "MCP",
+					lastSyncedAt: "2026-01-01T00:00:00Z",
+				});
 				await db.insert(apps).values({
 					id: "app",
 					organizationId: "org",
@@ -350,71 +351,77 @@ for (const store of stores) {
 			).resolves.toBe(false);
 		});
 
-		it("upserts, claims, records and deletes mcp event subscriptions", async () => {
-			const now = "2026-11-27T00:00:00.000Z";
-			const params = {
-				id: "sub-1",
-				organizationId: "org",
-				ownerSubject: "owner-1",
-				mcpUrl: "https://mcp.example.com",
-				eventName: "work.updated",
-				arguments: { filter: "open" },
-				callbackUrl: "https://callback.example.com/hook",
-				sealedCredential: "sealed",
-				cursor: "cursor-1",
-				expiresAt: "2027-01-01T00:00:00.000Z",
-				now,
-			};
-			await upsertMcpEventSubscription(db, params);
-			for (let index = 2; index < 20; index++) {
-				await upsertMcpEventSubscription(db, { ...params, id: `sub-${index}` });
-			}
-			expect(
-				await upsertMcpEventSubscription(db, { ...params, id: "sub-20" }),
-			).not.toBeNull();
-			expect(
-				await upsertMcpEventSubscription(db, {
-					...params,
-					id: "sub-over-cap",
-				}),
-			).toBeNull();
-			expect(
-				await upsertMcpEventSubscription(db, {
-					...params,
-					id: "sub-other-owner",
-					ownerSubject: "owner-2",
-				}),
-			).not.toBeNull();
-
-			const claimed = await claimDueMcpEventSubscriptions(db, {
-				now: "2026-11-27T00:00:01.000Z",
-				leaseUntil: "2026-11-27T00:05:00.000Z",
-				limit: 50,
-			});
-			const mine = claimed.find((row) => row.id === "sub-1");
-			expect(mine?.claimToken).toBeTruthy();
-			expect(
-				await recordMcpEventDelivery(db, {
+		it.runIf(store === "postgres")(
+			"upserts, claims, records and deletes mcp event subscriptions",
+			async () => {
+				const now = "2026-11-27T00:00:00.000Z";
+				const params = {
 					id: "sub-1",
-					claimToken: mine!.claimToken!,
 					organizationId: "org",
+					ownerSubject: "owner-1",
+					mcpUrl: "https://mcp.example.com",
+					eventName: "work.updated",
+					arguments: { filter: "open" },
+					callbackUrl: "https://callback.example.com/hook",
+					sealedCredential: "sealed",
+					cursor: "cursor-1",
+					expiresAt: "2027-01-01T00:00:00.000Z",
+					now,
+				};
+				await upsertMcpEventSubscription(db, params);
+				for (let index = 2; index < 20; index++) {
+					await upsertMcpEventSubscription(db, {
+						...params,
+						id: `sub-${index}`,
+					});
+				}
+				expect(
+					await upsertMcpEventSubscription(db, { ...params, id: "sub-20" }),
+				).not.toBeNull();
+				expect(
+					await upsertMcpEventSubscription(db, {
+						...params,
+						id: "sub-over-cap",
+					}),
+				).toBeNull();
+				expect(
+					await upsertMcpEventSubscription(db, {
+						...params,
+						id: "sub-other-owner",
+						ownerSubject: "owner-2",
+					}),
+				).not.toBeNull();
+
+				const claimed = await claimDueMcpEventSubscriptions(db, {
+					now: "2026-11-27T00:00:01.000Z",
+					leaseUntil: "2026-11-27T00:05:00.000Z",
+					limit: 50,
+				});
+				const mine = claimed.find((row) => row.id === "sub-1");
+				expect(mine?.claimToken).toBeTruthy();
+				expect(
+					await recordMcpEventDelivery(db, {
+						id: "sub-1",
+						claimToken: mine!.claimToken!,
+						organizationId: "org",
+						cursor: "cursor-2",
+						status: "active",
+						consecutiveFailures: 0,
+						nextAttemptAt: "2026-11-27T00:06:00.000Z",
+						rateWindowStartedAt: null,
+						rateWindowCount: 0,
+						lastDeliveredAt: "2026-11-27T00:00:02.000Z",
+						lastStatus: 200,
+						now: "2026-11-27T00:00:02.000Z",
+					}),
+				).toBe(true);
+				expect(await getMcpEventSubscription(db, params)).toMatchObject({
 					cursor: "cursor-2",
-					status: "active",
-					consecutiveFailures: 0,
-					nextAttemptAt: "2026-11-27T00:06:00.000Z",
-					rateWindowStartedAt: null,
-					rateWindowCount: 0,
-					lastDeliveredAt: "2026-11-27T00:00:02.000Z",
-					lastStatus: 200,
-					now: "2026-11-27T00:00:02.000Z",
-				}),
-			).toBe(true);
-			expect(await getMcpEventSubscription(db, params)).toMatchObject({
-				cursor: "cursor-2",
-				claimToken: null,
-			});
-			await deleteMcpEventSubscription(db, params);
-			expect(await getMcpEventSubscription(db, params)).toBeNull();
-		});
+					claimToken: null,
+				});
+				await deleteMcpEventSubscription(db, params);
+				expect(await getMcpEventSubscription(db, params)).toBeNull();
+			},
+		);
 	});
 }

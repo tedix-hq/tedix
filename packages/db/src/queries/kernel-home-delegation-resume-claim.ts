@@ -1,16 +1,8 @@
 import { and, eq, exists, isNull, notExists, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { chatDispatchIdempotency as d1ChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
-import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
-import { workItems as d1WorkItems } from "../schema/work-items";
-import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-submissions";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { jsonRead, jsonType } from "../core-store/dialect";
-import { pgTextArray } from "../core-store/pg-sql";
-import { type KernelRuntimeEvent } from "../schema/runtime-event-ledgers";
+import { pgTextArray, jsonRead, jsonType } from "../core-store/pg-sql";
+import type { KernelRuntimeEvent } from "../schema/runtime-event-ledgers";
 import {
 	type StoreDb,
 	postgres,
@@ -23,6 +15,14 @@ import {
 } from "./kernel-run-json";
 import { type KernelRuntimeRun } from "./kernel-runtime-runs";
 import { homeDelegationResolutionReceiptExists } from "./kernel-delegation-resolution-claims";
+import {
+	chatDispatchIdempotency,
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	runtimeSubmissions,
+	workAttempts,
+	workItems,
+} from "../schema-pg/core";
 
 export interface ApprovedHomeDelegationApprovalEventSet {
 	digest: string;
@@ -101,8 +101,6 @@ export function approvedHomeApprovalHistoryGuard(
 	>,
 	now: string,
 ) {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const proof = input.approvalEventSet;
 	if (!proof)
 		return sql`(select count(*) from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved') = 1`;
@@ -124,7 +122,7 @@ export function approvedHomeApprovalHistoryGuard(
 	if (postgres(db)) {
 		const field = (name: string) => sql`(approval_snapshot.value ->> ${name})`;
 		return sql`
-		${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegation", "expiresAt"])} = ${proof.originalExpiresAt}
+		${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "expiresAt"])} = ${proof.originalExpiresAt}
 		and (select count(*) from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved') = ${proof.events.length}
 		and not exists (
 			select 1 from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved'
@@ -203,12 +201,6 @@ export async function claimApprovedHomeDelegationResume(
 	db: DbQueryClient,
 	input: ClaimApprovedHomeDelegationResumeParams,
 ): Promise<KernelRuntimeRun | null> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const chatDispatchIdempotency = coreTable(db, d1ChatDispatchIdempotency);
-	const runtimeSubmissions = coreTable(db, d1RuntimeSubmissions);
 	const currentWork = db
 		.select({ id: workItems.id })
 		.from(workItems)
@@ -232,10 +224,10 @@ export async function claimApprovedHomeDelegationResume(
 				eq(kernelRuntimeEvents.conversationId, input.conversationId),
 				eq(kernelRuntimeEvents.kind, "approval.resolved"),
 				eq(kernelRuntimeEvents.createdAt, input.approvalResolvedAt),
-				sql`${jsonRead(db, kernelRuntimeEvents.payload, ["status"])} = 'approved'`,
-				sql`${jsonType(db, kernelRuntimeEvents.payload, ["delegationWorkOrder"])} = 'object'`,
-				sql`${jsonRead(db, kernelRuntimeEvents.payload, ["delegationWorkOrder", "targetTediId"])} = ${runTargetTediId(db)}`,
-				sql`(${jsonRead(db, kernelRuntimeEvents.payload, ["delegationWorkOrder", "workItemId"])} is null or ${jsonRead(db, kernelRuntimeEvents.payload, ["delegationWorkOrder", "workItemId"])} = ${input.workItemId})`,
+				sql`${jsonRead(kernelRuntimeEvents.payload, ["status"])} = 'approved'`,
+				sql`${jsonType(kernelRuntimeEvents.payload, ["delegationWorkOrder"])} = 'object'`,
+				sql`${jsonRead(kernelRuntimeEvents.payload, ["delegationWorkOrder", "targetTediId"])} = ${runTargetTediId(db)}`,
+				sql`(${jsonRead(kernelRuntimeEvents.payload, ["delegationWorkOrder", "workItemId"])} is null or ${jsonRead(kernelRuntimeEvents.payload, ["delegationWorkOrder", "workItemId"])} = ${input.workItemId})`,
 			),
 		);
 	const receiptWorkOrder = postgres(db)
@@ -298,15 +290,15 @@ export async function claimApprovedHomeDelegationResume(
 				isNull(kernelRuntimeRuns.childRunId),
 				isNull(kernelRuntimeRuns.delegatedTediId),
 				isNull(kernelRuntimeRuns.childConversationId),
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume"])} is null`,
-				sql`(${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim"])} is null or (${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "phase"])} = 'admission_failed' and ${homeDelegationResolutionReceiptExists(db)} and ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalEventId"])} = ${input.approvalEventId} and ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalResolvedAt"])} = ${input.approvalResolvedAt} and (${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "workItemId"])} is null or ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "workItemId"])} = ${input.workItemId}) and (${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "scopeDigest"])} is null or ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "scopeDigest"])} = ${input.scopeDigest})))`,
-				sql`${jsonType(db, kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder"])} = 'object'`,
-				sql`coalesce(${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegation", "resolutionStatus"])}, '') <> 'rejected'`,
-				sql`coalesce(${runWorkItemId(db)}, ${jsonRead(db, kernelRuntimeRuns.runtimeMetadata, ["workItemId"])}, ${jsonRead(db, kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])}, ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])}) = ${input.workItemId}`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume"])} is null`,
+				sql`(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim"])} is null or (${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "phase"])} = 'admission_failed' and ${homeDelegationResolutionReceiptExists(db)} and ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalEventId"])} = ${input.approvalEventId} and ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalResolvedAt"])} = ${input.approvalResolvedAt} and (${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "workItemId"])} is null or ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "workItemId"])} = ${input.workItemId}) and (${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "scopeDigest"])} is null or ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "scopeDigest"])} = ${input.scopeDigest})))`,
+				sql`${jsonType(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder"])} = 'object'`,
+				sql`coalesce(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "resolutionStatus"])}, '') <> 'rejected'`,
+				sql`coalesce(${runWorkItemId(db)}, ${jsonRead(kernelRuntimeRuns.runtimeMetadata, ["workItemId"])}, ${jsonRead(kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])}, ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])}) = ${input.workItemId}`,
 				sql`(${runWorkItemId(db)} is null or ${runWorkItemId(db)} = ${input.workItemId})`,
-				sql`(${jsonRead(db, kernelRuntimeRuns.runtimeMetadata, ["workItemId"])} is null or ${jsonRead(db, kernelRuntimeRuns.runtimeMetadata, ["workItemId"])} = ${input.workItemId})`,
-				sql`(${jsonRead(db, kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])} is null or ${jsonRead(db, kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])} = ${input.workItemId})`,
-				sql`(${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])} is null or ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])} = ${input.workItemId})`,
+				sql`(${jsonRead(kernelRuntimeRuns.runtimeMetadata, ["workItemId"])} is null or ${jsonRead(kernelRuntimeRuns.runtimeMetadata, ["workItemId"])} = ${input.workItemId})`,
+				sql`(${jsonRead(kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])} is null or ${jsonRead(kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])} = ${input.workItemId})`,
+				sql`(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])} is null or ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])} = ${input.workItemId})`,
 				notExists(
 					db
 						.select({ id: workAttempts.id })

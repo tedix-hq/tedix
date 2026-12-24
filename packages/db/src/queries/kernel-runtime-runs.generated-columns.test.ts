@@ -2,10 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { schemaDdl } from "../test/schema-ddl";
-import { staleDelegationResolutionTakeoverGuard } from "./kernel-delegation-resolution-claims";
-import { QueryBuilder } from "drizzle-orm/sqlite-core";
 
-it("indexes run Work and delegated tedi metadata and fixes takeover paths in SQL", () => {
+it("indexes run Work and delegated tedi metadata", () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec(schemaDdl(kernelRuntimeRuns));
@@ -42,25 +40,6 @@ it("indexes run Work and delegated tedi metadata and fixes takeover paths in SQL
 				.prepare("SELECT work_item_id,target_tedi_id FROM kernel_runtime_runs")
 				.get(),
 		).toEqual({ work_item_id: null, target_tedi_id: null });
-		const statement = new QueryBuilder()
-			.select()
-			.from(kernelRuntimeRuns)
-			.where(
-				staleDelegationResolutionTakeoverGuard({
-					claimId: "claim",
-					staleBefore: "2026-11-18",
-				}),
-			)
-			.toSQL();
-		expect(statement.sql).toContain("'$.homeDelegationResolutionClaim.phase'");
-		expect(statement.sql).toContain(
-			"'$.homeDelegationResolutionClaim.claimedAt'",
-		);
-		expect(
-			statement.params.some(
-				(value) => typeof value === "string" && value.startsWith("$."),
-			),
-		).toBe(false);
 	} finally {
 		sqlite.close();
 	}

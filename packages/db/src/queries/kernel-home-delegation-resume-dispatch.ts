@@ -1,9 +1,5 @@
 import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-submissions";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { jsonRead, jsonType } from "../core-store/dialect";
 import {
 	jsonLiteral,
 	jsonSetPaths,
@@ -20,6 +16,8 @@ import {
 	approvedHomeResumeScope,
 	parseApprovedHomeDelegationResumeScope as parseResumeScope,
 } from "./kernel-home-delegation-resume-scope";
+import { jsonRead, jsonType } from "../core-store/pg-sql";
+import { kernelRuntimeRuns, runtimeSubmissions } from "../schema-pg/core";
 
 export type ApprovedHomeDelegationResumeScope = ResumeScope;
 
@@ -40,7 +38,6 @@ export async function beginApprovedHomeDelegationResumeDispatch(
 	db: DbQueryClient,
 	input: BeginApprovedHomeDelegationResumeDispatchParams,
 ): Promise<boolean> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const rows = await db
 		.update(kernelRuntimeRuns)
 		.set({
@@ -70,7 +67,7 @@ export async function beginApprovedHomeDelegationResumeDispatch(
 				isNull(kernelRuntimeRuns.childRunId),
 				isNull(kernelRuntimeRuns.delegatedTediId),
 				isNull(kernelRuntimeRuns.childConversationId),
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'claimed'`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'claimed'`,
 				sql`${runTargetTediId(db)} = ${input.targetTediId}`,
 			),
 		)
@@ -111,7 +108,6 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 		error: input.error?.slice(0, 1000) ?? null,
 		observedAt: input.now,
 	};
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const observed = db
 		.update(kernelRuntimeRuns)
 		.set({
@@ -123,9 +119,9 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 		.where(
 			and(
 				approvedHomeResumeScope(db, input),
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'dispatching'`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "expectedChildRunId"])} = ${input.expectedChildRunId}`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation"])} is null`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'dispatching'`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "expectedChildRunId"])} = ${input.expectedChildRunId}`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation"])} is null`,
 			),
 		)
 		.returning({ id: kernelRuntimeRuns.id });
@@ -143,14 +139,14 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 			and(
 				approvedHomeResumeScope(db, input),
 				sql`${outcome} = 'acknowledged'`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'observed'`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation", "outcome"])} = 'unknown'`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "lateObservation"])} is null`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'observed'`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation", "outcome"])} = 'unknown'`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "lateObservation"])} is null`,
 			),
 		)
 		.returning({ id: kernelRuntimeRuns.id });
 
-	const dispatchStartedAt = jsonRead(db, kernelRuntimeRuns.metadata, [
+	const dispatchStartedAt = jsonRead(kernelRuntimeRuns.metadata, [
 		"homeDelegationResume",
 		"dispatchStartedAt",
 	]);
@@ -163,7 +159,7 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 						startedAt: dispatchStartedAt,
 						childRunId: input.observedChildRunId!,
 						childConversationId: input.childConversationId ?? null,
-						delegatedTediId: jsonRead(db, kernelRuntimeRuns.metadata, [
+						delegatedTediId: jsonRead(kernelRuntimeRuns.metadata, [
 							"homeDelegationResume",
 							"targetTediId",
 						]),
@@ -184,15 +180,15 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 				sql`${outcome} <> 'unknown'`,
 				outcome === "acknowledged"
 					? and(
-							sql`${jsonType(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "dispatchStartedAt"])} = 'string'`,
+							sql`${jsonType(kernelRuntimeRuns.metadata, ["homeDelegationResume", "dispatchStartedAt"])} = 'string'`,
 							canonicalIsoInstant(db, dispatchStartedAt),
 							sql`${instantSeconds(db, dispatchStartedAt)} <= ${instantSeconds(db, sql`${input.now}`)}`,
-							sql`${instantSeconds(db, dispatchStartedAt)} >= ${instantSeconds(db, jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "claimedAt"]))}`,
-							sql`${instantSeconds(db, dispatchStartedAt)} >= ${instantSeconds(db, jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "approvalResolvedAt"]))}`,
+							sql`${instantSeconds(db, dispatchStartedAt)} >= ${instantSeconds(db, jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "claimedAt"]))}`,
+							sql`${instantSeconds(db, dispatchStartedAt)} >= ${instantSeconds(db, jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "approvalResolvedAt"]))}`,
 						)
 					: undefined,
-				sql`(${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation", "id"])} = ${observationId} or ${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "lateObservation", "id"])} = ${observationId})`,
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "expectedChildRunId"])} = ${input.expectedChildRunId}`,
+				sql`(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation", "id"])} = ${observationId} or ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "lateObservation", "id"])} = ${observationId})`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "expectedChildRunId"])} = ${input.expectedChildRunId}`,
 				isNull(kernelRuntimeRuns.childRunId),
 				isNull(kernelRuntimeRuns.delegatedTediId),
 				isNull(kernelRuntimeRuns.childConversationId),
@@ -230,10 +226,8 @@ export async function recordApprovedHomeDelegationResumeStopOutcome(
 	input: RecordApprovedHomeDelegationResumeStopOutcomeParams,
 ): Promise<boolean> {
 	if (!input.stopAttemptId.trim()) return false;
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	const runtimeSubmissions = coreTable(db, d1RuntimeSubmissions);
 	const read = (path: readonly string[]) =>
-		jsonRead(db, kernelRuntimeRuns.metadata, path);
+		jsonRead(kernelRuntimeRuns.metadata, path);
 	const acknowledgement = sql`((${read(["homeDelegationResume", "observation", "outcome"])} = 'acknowledged' and ${read(["homeDelegationResume", "observation", "observedChildRunId"])} = ${input.expectedChildRunId}) or (${read(["homeDelegationResume", "observation", "outcome"])} = 'unknown' and ${read(["homeDelegationResume", "lateObservation", "outcome"])} = 'acknowledged' and ${read(["homeDelegationResume", "lateObservation", "observedChildRunId"])} = ${input.expectedChildRunId}))`;
 	const attempt = input.outcome === "attempted";
 	const rows = await db

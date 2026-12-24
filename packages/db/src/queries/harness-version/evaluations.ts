@@ -7,18 +7,17 @@ import type {
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
+import type { HarnessEvalRunRow } from "../../schema/harness-evaluations";
+import { optionalJsonObject } from "./persistence-json";
 import {
-	type HarnessEvalRunRow,
 	harnessEvalResults,
 	harnessEvalRuns,
 	harnessSubjectEvalResults,
 	harnessSubjectEvalRuns,
-} from "../../schema/harness-evaluations";
-import { harnessVersions } from "../../schema/harness-versions";
-import { tedis } from "../../schema/tedis";
-import { optionalJsonObject } from "./persistence-json";
+	harnessVersions,
+	tedis,
+} from "../../schema-pg/core";
 
 // Core Postgres stores these columns as jsonb, which reorders object keys, so
 // compare key-order-insensitively or every write reads back as a conflict.
@@ -37,25 +36,22 @@ export async function recordEvalResult(
 	db: DbQueryClient,
 	result: HarnessEvalResult,
 ): Promise<boolean> {
-	const table = coreTable(db, harnessEvalResults);
-	const versionTable = coreTable(db, harnessVersions);
-	const tediTable = coreTable(db, tedis);
 	const version = (
 		await db
 			.select({
-				id: versionTable.id,
-				tediId: versionTable.tediId,
-				orgId: versionTable.orgId,
+				id: harnessVersions.id,
+				tediId: harnessVersions.tediId,
+				orgId: harnessVersions.orgId,
 			})
-			.from(versionTable)
-			.where(eq(versionTable.id, result.harnessVersionId))
+			.from(harnessVersions)
+			.where(eq(harnessVersions.id, result.harnessVersionId))
 			.limit(1)
 	)[0];
 	const tedi = (
 		await db
-			.select({ organizationId: tediTable.organizationId })
-			.from(tediTable)
-			.where(eq(tediTable.id, result.tediId))
+			.select({ organizationId: tedis.organizationId })
+			.from(tedis)
+			.where(eq(tedis.id, result.tediId))
 			.limit(1)
 	)[0];
 	if (
@@ -68,7 +64,7 @@ export async function recordEvalResult(
 		return false;
 	}
 	await db
-		.insert(table)
+		.insert(harnessEvalResults)
 		.values({
 			id: result.id,
 			harnessVersionId: result.harnessVersionId,
@@ -84,12 +80,16 @@ export async function recordEvalResult(
 				null,
 			createdAt: result.createdAt,
 		})
-		.onConflictDoNothing({ target: table.id });
+		.onConflictDoNothing({ target: harnessEvalResults.id });
 	const expectedMetadata =
 		optionalJsonObject(result.metadata, "harness_eval_results.metadata") ??
 		null;
 	const persisted = (
-		await db.select().from(table).where(eq(table.id, result.id)).limit(1)
+		await db
+			.select()
+			.from(harnessEvalResults)
+			.where(eq(harnessEvalResults.id, result.id))
+			.limit(1)
 	)[0];
 	return (
 		persisted?.harnessVersionId === result.harnessVersionId &&

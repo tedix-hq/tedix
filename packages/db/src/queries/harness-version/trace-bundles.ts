@@ -4,16 +4,11 @@ import type {
 } from "@tedix/api-contract/schemas/harness-trace-bundle";
 import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type HarnessSubjectTraceBundleRow,
-	harnessSubjectTraceBundles,
-	type TraceBundleRow,
-	traceBundles,
+import type {
+	HarnessSubjectTraceBundleRow,
+	TraceBundleRow,
 } from "../../schema/harness-trace-bundles";
-import { harnessVersions } from "../../schema/harness-versions";
-import { tedis } from "../../schema/tedis";
 import { safeJsonObject } from "./persistence-json";
 import type { HarnessSubjectRef } from "./subjects";
 import {
@@ -21,6 +16,12 @@ import {
 	traceBundleMetadata,
 	unionTraceBundleIds,
 } from "./trace-bundle-metadata";
+import {
+	harnessSubjectTraceBundles,
+	harnessVersions,
+	tedis,
+	traceBundles,
+} from "../../schema-pg/core";
 
 /**
  * Where an organization's trace bundle bodies are read from. `shared` serves
@@ -43,44 +44,45 @@ export async function listTraceBundles(
 	db: DbQueryClient,
 	options: ListTraceBundlesOptions,
 ): Promise<TraceBundleRow[]> {
-	const table = coreTable(db, traceBundles);
 	const conditions = [
-		eq(table.tediId, options.tediId),
-		eq(table.orgId, options.organizationId),
+		eq(traceBundles.tediId, options.tediId),
+		eq(traceBundles.orgId, options.organizationId),
 	];
 	if (options.bundleId !== undefined) {
-		conditions.push(eq(table.id, options.bundleId));
+		conditions.push(eq(traceBundles.id, options.bundleId));
 	}
 	if (options.runId) {
-		conditions.push(eq(table.runId, options.runId));
+		conditions.push(eq(traceBundles.runId, options.runId));
 	}
 	if (options.harnessVersionId) {
-		conditions.push(eq(table.harnessVersionId, options.harnessVersionId));
+		conditions.push(
+			eq(traceBundles.harnessVersionId, options.harnessVersionId),
+		);
 	}
 	if (options.bodyPlane === "shared") {
 		return db
 			.select()
-			.from(table)
+			.from(traceBundles)
 			.where(and(...conditions))
-			.orderBy(desc(table.createdAt))
+			.orderBy(desc(traceBundles.createdAt))
 			.limit(options.limit ?? 50);
 	}
 	const rows = await db
 		.select({
-			...getColumns(table),
+			...getColumns(traceBundles),
 			summary: sql<
 				string | null
-			>`case when ${table.archiveBodySha256} is null then ${table.summary} end`.as(
+			>`case when ${traceBundles.archiveBodySha256} is null then ${traceBundles.summary} end`.as(
 				"summary",
 			),
 			metadata:
-				sql`case when ${table.archiveBodySha256} is null then ${table.metadata} end`
-					.mapWith(table.metadata)
+				sql`case when ${traceBundles.archiveBodySha256} is null then ${traceBundles.metadata} end`
+					.mapWith(traceBundles.metadata)
 					.as("metadata"),
 		})
-		.from(table)
+		.from(traceBundles)
 		.where(and(...conditions))
-		.orderBy(desc(table.createdAt))
+		.orderBy(desc(traceBundles.createdAt))
 		.limit(options.limit ?? 50);
 	return rows;
 }
@@ -109,22 +111,21 @@ export async function listHarnessSubjectTraceBundles(
 			eq(harnessSubjectTraceBundles.harnessVersionId, options.harnessVersionId),
 		);
 	}
-	const table = harnessSubjectTraceBundles;
 	const columns =
 		options.bodyPlane === "r2"
 			? {
-					...getColumns(table),
+					...getColumns(harnessSubjectTraceBundles),
 					summary: sql<
 						string | null
-					>`case when ${table.archiveBodySha256} is null then ${table.summary} end`.as(
+					>`case when ${harnessSubjectTraceBundles.archiveBodySha256} is null then ${harnessSubjectTraceBundles.summary} end`.as(
 						"summary",
 					),
 					metadata:
-						sql`case when ${table.archiveBodySha256} is null then ${table.metadata} end`
-							.mapWith(table.metadata)
+						sql`case when ${harnessSubjectTraceBundles.archiveBodySha256} is null then ${harnessSubjectTraceBundles.metadata} end`
+							.mapWith(harnessSubjectTraceBundles.metadata)
 							.as("metadata"),
 				}
-			: getColumns(table);
+			: getColumns(harnessSubjectTraceBundles);
 	const rows = await db
 		.select(columns)
 		.from(harnessSubjectTraceBundles)
@@ -155,21 +156,18 @@ export async function recordTraceBundle(
 	db: DbQueryClient,
 	bundle: TraceBundle,
 ): Promise<boolean> {
-	const table = coreTable(db, traceBundles);
-	const versions = coreTable(db, harnessVersions);
-	const owners = coreTable(db, tedis);
 	const version = (
 		await db
-			.select({ tediId: versions.tediId, orgId: versions.orgId })
-			.from(versions)
-			.where(eq(versions.id, bundle.harnessVersionId))
+			.select({ tediId: harnessVersions.tediId, orgId: harnessVersions.orgId })
+			.from(harnessVersions)
+			.where(eq(harnessVersions.id, bundle.harnessVersionId))
 			.limit(1)
 	)[0];
 	const tedi = (
 		await db
-			.select({ organizationId: owners.organizationId })
-			.from(owners)
-			.where(eq(owners.id, bundle.tediId))
+			.select({ organizationId: tedis.organizationId })
+			.from(tedis)
+			.where(eq(tedis.id, bundle.tediId))
 			.limit(1)
 	)[0];
 	if (
@@ -183,8 +181,8 @@ export async function recordTraceBundle(
 	}
 	const existingRows = await db
 		.select()
-		.from(table)
-		.where(eq(table.id, bundle.id))
+		.from(traceBundles)
+		.where(eq(traceBundles.id, bundle.id))
 		.limit(1);
 	const existing = existingRows[0];
 	// The ledger mirror and learning trace emit the same run's bundle. Allow
@@ -200,7 +198,7 @@ export async function recordTraceBundle(
 
 	if (!existing) {
 		await db
-			.insert(table)
+			.insert(traceBundles)
 			.values({
 				id: bundle.id,
 				tediId: bundle.tediId,
@@ -221,16 +219,16 @@ export async function recordTraceBundle(
 			// Guard the read→write race: if a concurrent emission inserted the row
 			// between our SELECT and INSERT, do nothing — its arrays land first and
 			// our ids arrive on the next (retried) emission's merge path.
-			.onConflictDoNothing({ target: table.id });
+			.onConflictDoNothing({ target: traceBundles.id });
 		const persisted = (
 			await db
 				.select({
-					tediId: table.tediId,
-					orgId: table.orgId,
-					runId: table.runId,
+					tediId: traceBundles.tediId,
+					orgId: traceBundles.orgId,
+					runId: traceBundles.runId,
 				})
-				.from(table)
-				.where(eq(table.id, bundle.id))
+				.from(traceBundles)
+				.where(eq(traceBundles.id, bundle.id))
 				.limit(1)
 		)[0];
 		return (
@@ -249,7 +247,7 @@ export async function recordTraceBundle(
 	const metadataChanged =
 		JSON.stringify(metadata) !== JSON.stringify(existing.metadata);
 	await db
-		.update(table)
+		.update(traceBundles)
 		.set({
 			eventIds: unionTraceBundleIds(existing.eventIds, bundle.eventIds),
 			rationaleRecordIds: unionTraceBundleIds(
@@ -273,9 +271,9 @@ export async function recordTraceBundle(
 		})
 		.where(
 			and(
-				eq(table.id, bundle.id),
-				eq(table.tediId, bundle.tediId),
-				eq(table.orgId, bundle.orgId),
+				eq(traceBundles.id, bundle.id),
+				eq(traceBundles.tediId, bundle.tediId),
+				eq(traceBundles.orgId, bundle.orgId),
 			),
 		);
 	return true;

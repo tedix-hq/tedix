@@ -1,3 +1,9 @@
+import type { artifactReleaseReviews as d1ArtifactReleaseReviews } from "../schema/artifact-releases";
+import type { harnessEvalRuns as d1HarnessEvalRuns } from "../schema/harness-evaluations";
+import type { harnessSubjectEvalResults as d1HarnessSubjectEvalResults } from "../schema/harness-evaluations";
+import type { harnessSubjectEvalRuns as d1HarnessSubjectEvalRuns } from "../schema/harness-evaluations";
+import type { harnessVersions as d1HarnessVersions } from "../schema/harness-versions";
+import type { tediArtifacts as d1TediArtifacts } from "../schema/tedi-artifacts";
 import type { billingProviderCostEvidenceVersions as d1BillingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
 import type { calendarCoordinatorConfigurations as d1CalendarCoordinatorConfigurations } from "../schema/calendar-coordinator";
 import type { calendarCoordinatorMutations as d1CalendarCoordinatorMutations } from "../schema/calendar-coordinator";
@@ -1572,7 +1578,11 @@ export const artifactReleaseReviews = pgTable(
 		organizationId: text("organization_id").notNull(),
 		tediId: text("tedi_id").notNull(),
 		candidateId: text("candidate_id").notNull(),
-		eventType: text("event_type").notNull(),
+		eventType: text("event_type")
+			.$type<
+				NonNullable<(typeof d1ArtifactReleaseReviews.$inferSelect)["eventType"]>
+			>()
+			.notNull(),
 		previousReviewId: text("previous_review_id").notNull(),
 		targetApprovalId: text("target_approval_id"),
 		childContentDigest: text("child_content_digest").notNull(),
@@ -5500,8 +5510,14 @@ export const harnessEvalRuns = pgTable(
 		failed: bigint("failed", { mode: "number" }).notNull().default(0),
 		meanScore: doublePrecision("mean_score").notNull().default(0),
 		eligible: boolean("eligible").notNull().default(false),
-		report: jsonb("report"),
-		metadata: jsonb("metadata"),
+		report:
+			jsonb("report").$type<
+				NonNullable<(typeof d1HarnessEvalRuns.$inferSelect)["report"]>
+			>(),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<(typeof d1HarnessEvalRuns.$inferSelect)["metadata"]>
+			>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -5535,17 +5551,33 @@ export const harnessSubjectEvalResults = pgTable(
 	"harness_subject_eval_results",
 	{
 		id: text("id").primaryKey(),
-		subjectKind: text("subject_kind").notNull(),
+		subjectKind: text("subject_kind")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectEvalResults.$inferSelect)["subjectKind"]
+				>
+			>()
+			.notNull(),
 		subjectId: text("subject_id").notNull(),
 		tediId: text("tedi_id"),
 		orgId: text("org_id"),
 		harnessVersionId: text("harness_version_id").notNull(),
 		score: doublePrecision("score").notNull(),
-		gates: jsonb("gates").notNull().default({}),
+		gates: jsonb("gates")
+			.$type<
+				NonNullable<(typeof d1HarnessSubjectEvalResults.$inferSelect)["gates"]>
+			>()
+			.notNull()
+			.default({}),
 		passed: boolean("passed").notNull().default(false),
 		lane: text("lane"),
 		taskSetId: text("task_set_id"),
-		metadata: jsonb("metadata"),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<
+					(typeof d1HarnessSubjectEvalResults.$inferSelect)["metadata"]
+				>
+			>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -5576,7 +5608,13 @@ export const harnessSubjectEvalRuns = pgTable(
 	"harness_subject_eval_runs",
 	{
 		id: text("id").primaryKey(),
-		subjectKind: text("subject_kind").notNull(),
+		subjectKind: text("subject_kind")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectEvalRuns.$inferSelect)["subjectKind"]
+				>
+			>()
+			.notNull(),
 		subjectId: text("subject_id").notNull(),
 		tediId: text("tedi_id"),
 		orgId: text("org_id"),
@@ -5588,8 +5626,14 @@ export const harnessSubjectEvalRuns = pgTable(
 		failed: bigint("failed", { mode: "number" }).notNull().default(0),
 		meanScore: doublePrecision("mean_score").notNull().default(0),
 		eligible: boolean("eligible").notNull().default(false),
-		report: jsonb("report"),
-		metadata: jsonb("metadata"),
+		report:
+			jsonb("report").$type<
+				NonNullable<(typeof d1HarnessSubjectEvalRuns.$inferSelect)["report"]>
+			>(),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<(typeof d1HarnessSubjectEvalRuns.$inferSelect)["metadata"]>
+			>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -5774,13 +5818,26 @@ export const harnessVersions = pgTable(
 		orgId: text("org_id").notNull(),
 		version: text("version").notNull(),
 		runtimeKind: text("runtime_kind"),
-		components: jsonb("components").notNull().default({}),
+		components: jsonb("components")
+			.$type<
+				NonNullable<(typeof d1HarnessVersions.$inferSelect)["components"]>
+			>()
+			.notNull()
+			.default({}),
 		parentVersionId: text("parent_version_id"),
 		reason: text("reason"),
 		artifactCommitSha: text("artifact_commit_sha"),
 		traceSafetyPolicyId: text("trace_safety_policy_id"),
-		promotionStatus: text("promotion_status").notNull().default("proposed"),
-		metadata: jsonb("metadata"),
+		promotionStatus: text("promotion_status")
+			.$type<
+				NonNullable<(typeof d1HarnessVersions.$inferSelect)["promotionStatus"]>
+			>()
+			.notNull()
+			.default("proposed"),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<(typeof d1HarnessVersions.$inferSelect)["metadata"]>
+			>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -11203,7 +11260,10 @@ export const tediArtifacts = pgTable(
 		contentDigest: text("content_digest"),
 		producerExecutionId: text("producer_execution_id"),
 		accessEnvelope: text("access_envelope"),
-		publicationState: text("publication_state"),
+		publicationState:
+			text("publication_state").$type<
+				NonNullable<(typeof d1TediArtifacts.$inferSelect)["publicationState"]>
+			>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(

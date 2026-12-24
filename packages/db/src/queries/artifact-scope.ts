@@ -17,21 +17,18 @@ import {
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
+import type { SkillRunArtifact } from "../schema/cognitive";
 import {
-	type SkillRunArtifact,
-	skillRunArtifacts as d1SkillRunArtifacts,
-	skillRuns as d1SkillRuns,
-} from "../schema/cognitive";
+	osGadgetExecutions,
+	skillRunArtifacts,
+	skillRuns,
+} from "../schema-pg/core";
 
 /** Control-plane lookup after a signed capability is verified; never authorizes access. */
 export async function resolveRunArtifactTenantScope(
 	db: DbQueryClient,
 	runId: string,
 ): Promise<TenantScope | undefined> {
-	const skillRuns = coreTable(db, d1SkillRuns);
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const [runs, executions] = await db.batch([
 		db
 			.select({ organizationId: skillRuns.organizationId })
@@ -62,32 +59,30 @@ export function artifactRunScope(
 	scope: TenantScope,
 	runId: string | SQLWrapper,
 ) {
-	const runs = coreTable(db, d1SkillRuns);
-	const executions = coreTable(db, d1OsGadgetExecutions);
 	const runForId = (filter?: SQL) =>
 		db
-			.select({ id: runs.id })
-			.from(runs)
-			.where(and(eq(runs.id, runId), filter));
+			.select({ id: skillRuns.id })
+			.from(skillRuns)
+			.where(and(eq(skillRuns.id, runId), filter));
 	const executionForId = (filter?: SQL) =>
 		db
-			.select({ id: executions.id })
-			.from(executions)
-			.where(and(eq(executions.id, runId), filter));
+			.select({ id: osGadgetExecutions.id })
+			.from(osGadgetExecutions)
+			.where(and(eq(osGadgetExecutions.id, runId), filter));
 	const gadgetOwner = and(
-		eq(executions.organizationId, scope.organizationId),
+		eq(osGadgetExecutions.organizationId, scope.organizationId),
 		scope.workspaceId === undefined
 			? undefined
-			: eq(executions.workspaceId, scope.workspaceId),
+			: eq(osGadgetExecutions.workspaceId, scope.workspaceId),
 	);
 	return or(
 		and(
 			exists(executionForId(gadgetOwner)),
-			notExists(runForId(ne(runs.organizationId, scope.organizationId))),
+			notExists(runForId(ne(skillRuns.organizationId, scope.organizationId))),
 		),
 		scope.workspaceId === undefined
 			? and(
-					exists(runForId(eq(runs.organizationId, scope.organizationId))),
+					exists(runForId(eq(skillRuns.organizationId, scope.organizationId))),
 					notExists(executionForId()),
 				)
 			: undefined,
@@ -108,28 +103,28 @@ export async function ownsArtifactRun(
 	return row !== undefined;
 }
 
+/** Read a run's artifacts from Postgres and from every D1 log partition. */
 export async function readScopedArtifactStores(
 	db: DbClient,
 	scope: TenantScope,
 	runId: string,
-	read: (store: DbQueryClient, ownership?: SQL) => Promise<SkillRunArtifact[]>,
+	read: {
+		core: (
+			store: DbClient,
+			ownership: SQL | undefined,
+		) => Promise<SkillRunArtifact[]>;
+		partition: (store: DbQueryClient) => Promise<SkillRunArtifact[]>;
+	},
 ): Promise<SkillRunArtifact[][]> {
 	const stores = getLogStores(db);
 	const readCore = (store: DbClient) =>
-		read(
-			store,
-			artifactRunScope(
-				store,
-				scope,
-				coreTable(store, d1SkillRunArtifacts).runId,
-			),
-		);
+		read.core(store, artifactRunScope(store, scope, skillRunArtifacts.runId));
 	if (!stores) return [await readCore(db)];
 	// Log partitions only store the artifact run ID. Resolve ownership on core
 	// before sending that single scoped ID to any partition.
 	if (!(await ownsArtifactRun(db, scope, runId))) return [];
 	return (await readLogStores(db, (store) =>
-		store === stores.main ? readCore(stores.main) : read(store),
+		store === stores.main ? readCore(stores.main) : read.partition(store),
 	))!;
 }
 

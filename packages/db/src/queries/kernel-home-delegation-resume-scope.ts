@@ -1,19 +1,19 @@
 import { and, eq, exists, notExists, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { workItems as d1WorkItems } from "../schema/work-items";
-import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-submissions";
 import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { jsonRead } from "../core-store/dialect";
-import { pgTextArray } from "../core-store/pg-sql";
+import { pgTextArray, jsonRead } from "../core-store/pg-sql";
 import { type StoreDb, postgres } from "./kernel-run-json";
 import {
 	type ApprovedHomeDelegationApprovalEventSet,
 	type ClaimApprovedHomeDelegationResumeParams,
 	validApprovalEventSet,
 } from "./kernel-home-delegation-resume-claim";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	runtimeSubmissions,
+	workItems,
+} from "../schema-pg/core";
 
 export type ApprovedHomeDelegationResumeScope = Pick<
 	ClaimApprovedHomeDelegationResumeParams,
@@ -92,12 +92,11 @@ export function approvedHomeResumeScope(
 	db: StoreDb,
 	input: ApprovedHomeDelegationResumeScope,
 ) {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	return and(
 		eq(kernelRuntimeRuns.id, input.runId),
 		eq(kernelRuntimeRuns.organizationId, input.organizationId),
 		eq(kernelRuntimeRuns.conversationId, input.conversationId),
-		sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", "version"], "number")} = 1`,
+		sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "version"], "number")} = 1`,
 		postgres(db)
 			? sql`(${kernelRuntimeRuns.metadata} #>> ${pgTextArray(["homeDelegationResume", "approvalEventSet"])}::text[]) IS NOT DISTINCT FROM (${JSON.stringify({ proof: input.approvalEventSet ?? null })}::text::jsonb #>> '{proof}')`
 			: sql`json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegationResume.approvalEventSet') is json_extract(${JSON.stringify({ proof: input.approvalEventSet ?? null })}, '$.proof')`,
@@ -115,7 +114,7 @@ export function approvedHomeResumeScope(
 			] as const
 		).map(
 			(key) =>
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["homeDelegationResume", key], key === "workItemVersion" ? "number" : "text")} = ${input[key]}`,
+				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", key], key === "workItemVersion" ? "number" : "text")} = ${input[key]}`,
 		),
 	);
 }
@@ -124,9 +123,6 @@ export function approvedHomeResumeAuthority(
 	db: DbQueryClient,
 	input: ApprovedHomeDelegationResumeScope,
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const runtimeSubmissions = coreTable(db, d1RuntimeSubmissions);
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	return and(
 		exists(
 			db
@@ -166,7 +162,7 @@ export function approvedHomeResumeAuthority(
 						eq(kernelRuntimeEvents.conversationId, input.conversationId),
 						eq(kernelRuntimeEvents.kind, "approval.resolved"),
 						eq(kernelRuntimeEvents.createdAt, input.approvalResolvedAt),
-						sql`${jsonRead(db, kernelRuntimeEvents.payload, ["status"])} = 'approved'`,
+						sql`${jsonRead(kernelRuntimeEvents.payload, ["status"])} = 'approved'`,
 					),
 				),
 		),
