@@ -1,7 +1,6 @@
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { organizations } from "../schema/organizations";
+import { organizations } from "../schema-pg/core";
 import {
 	getDecisionLearningConfig,
 	setDecisionLearningConfig,
@@ -46,7 +45,7 @@ it("limits learning history after filtering by tenant, personal scope and surfac
 it("persists one tenant's policy without overwriting unrelated metadata or changing another tenant", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	await db.insert(coreTable(db, organizations)).values([
+	await db.insert(organizations).values([
 		{
 			id: "org-lighthouse",
 			name: "Lighthouse",
@@ -75,7 +74,10 @@ it("persists one tenant's policy without overwriting unrelated metadata or chang
 				"SELECT metadata FROM organizations WHERE id='org-lighthouse'",
 			)
 		).rows[0]?.metadata,
-	).toMatchObject({ industryVertical: "fictional" });
+	).toMatchObject({
+		industryVertical: "fictional",
+		decisionLearning: { enabled: true, unchangedThreshold: 7 },
+	});
 });
 
 describe("durable decision replay", () => {

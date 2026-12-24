@@ -4,7 +4,6 @@ import { createDbClient } from "../client";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createD1Facade } from "../test/d1-facade";
 import { listUnlabelledDecisionApprovals } from "./decision-label-sweep";
-import { insertDecisionOutcomeLabel } from "./decision-learning";
 
 it.each(["postgres", "d1"] as const)(
 	"%s: looks up exposures by tenant, actor and card for each resolved approval",
@@ -162,26 +161,13 @@ it.each(["postgres", "d1"] as const)(
 		expect(await listUnlabelledDecisionApprovals(db, now, 50, expiry)).toEqual(
 			[],
 		);
-		await insertDecisionOutcomeLabel(db, {
-			id: "org-lighthouse:target:immediate",
-			organizationId: "org-lighthouse",
-			actorId: "river",
-			cardId: "approval:target",
-			classId: "review",
-			window: "immediate",
-			outcome: {
-				label: "unchanged_approval",
-				evidenceSource: "canonical_receipt",
-				reason: null,
-				exposureId: "match",
-				receiptId: "target",
-				decidedAt: now,
-				laterToDecisionMs: null,
-			},
-			observedAt: now,
-			dueAt: now,
-			expiresAt: expiry,
-		});
+		await prepare(`INSERT INTO decision_outcome_labels
+			(id,organization_id,actor_id,card_id,class_id,"window",outcome,observed_at,due_at,expires_at)
+			VALUES ('org-lighthouse:target:immediate','org-lighthouse','river','approval:target','review','immediate','{"label":"unchanged_approval"}',?,?,?)`)(
+			now,
+			now,
+			expiry,
+		);
 		expect(await listUnlabelledDecisionApprovals(db, now)).toEqual([]);
 	},
 );

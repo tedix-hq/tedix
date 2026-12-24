@@ -1,24 +1,19 @@
 import { and, asc, desc, eq, gt, lte, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../core-store/dialect";
 import {
-	decisionExposures,
-	decisionOutcomeLabels,
-	learningInteractionEvents,
-} from "../schema/learning-feedback";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "../schema/work-interactions";
-import { workItems } from "../schema/work-items";
-import { memoryFacts } from "../schema/memory-facts";
+	decisionExposures as exposures,
+	decisionOutcomeLabels as labels,
+	learningInteractionEvents as events,
+	memoryFacts as facts,
+	workInteractions as interactions,
+	workInteractionResponses as responses,
+	workItems as items,
+} from "../schema-pg/core";
 import type { DbQueryClient } from "../query-client";
 
 export async function insertDecisionOutcomeLabel(
 	db: DbQueryClient,
-	row: typeof decisionOutcomeLabels.$inferInsert,
+	row: typeof labels.$inferInsert,
 ) {
-	const labels = coreTable(db, decisionOutcomeLabels);
 	const inserted = await db
 		.insert(labels)
 		.values(row)
@@ -33,7 +28,6 @@ export async function listDueDecisionLabels(
 	limit = 50,
 ) {
 	const milliseconds = window === "day_1" ? 86400000 : 604800000;
-	const labels = coreTable(db, decisionOutcomeLabels);
 	return db
 		.select()
 		.from(labels)
@@ -51,11 +45,9 @@ export async function listDueDecisionLabels(
 		.orderBy(asc(labels.dueAt), asc(labels.id))
 		.limit(limit);
 }
-/** Text timestamps hold both `YYYY-MM-DD HH:MM:SS` and ISO forms; normalize like SQLite datetime(). */
-function decisionTimestamp(db: DbQueryClient, value: SQL) {
-	return coreStore(db) === "postgres"
-		? sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN date_trunc('second', CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END) END`
-		: sql`datetime(${value})`;
+/** Compare historical text timestamps at second precision, treating unzoned values as UTC. */
+function decisionTimestamp(value: SQL) {
+	return sql`CASE WHEN pg_input_is_valid(${value}, 'timestamp with time zone') THEN date_trunc('second', CASE WHEN ${value} ~ '(Z|z|[+-][0-9]{2}:?[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END) END`;
 }
 
 export async function getDecisionLabelEvidence(
@@ -70,7 +62,6 @@ export async function getDecisionLabelEvidence(
 		until: string;
 	},
 ) {
-	const exposures = coreTable(db, decisionExposures);
 	const exposureRows = await db
 		.select({ snapshot: exposures.snapshot })
 		.from(exposures)
@@ -86,7 +77,6 @@ export async function getDecisionLabelEvidence(
 		.orderBy(desc(exposures.occurredAt))
 		.limit(1);
 	const workItemId = exposureRows[0]?.snapshot.workItemId;
-	const items = coreTable(db, workItems);
 	const work = workItemId
 		? await db
 				.select({
@@ -98,19 +88,9 @@ export async function getDecisionLabelEvidence(
 				.where(and(eq(items.orgId, p.organizationId), eq(items.id, workItemId)))
 				.limit(1)
 		: [];
-	const events = coreTable(db, learningInteractionEvents);
-	const facts = coreTable(db, memoryFacts);
-	const interactions = coreTable(db, workInteractions);
-	const evidencePath = jsonRead(
-		db,
-		facts.metadata,
-		["learningFeed", "evidenceEventIds"],
-		"json",
-	);
-	const evidenceIds =
-		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${evidencePath}) = 'array' THEN ${evidencePath} ELSE '[]'::jsonb END)`
-			: sql`json_each(json_extract(${facts.metadata}, '$.learningFeed.evidenceEventIds'))`;
+	const evidencePath = sql`${facts.metadata} #> '{learningFeed,evidenceEventIds}'`;
+	const ownerUserId = sql`${facts.metadata} #>> '{learningFeed,ownerUserId}'`;
+	const evidenceIds = sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${evidencePath}) = 'array' THEN ${evidencePath} ELSE '[]'::jsonb END)`;
 	const eventRows = await db
 		.select({
 			id: events.id,
@@ -124,8 +104,8 @@ export async function getDecisionLabelEvidence(
 				sql`(${events.scopeKind} <> 'personal' OR ${events.scopeId}=${p.actorId})`,
 				sql`${events.occurredAt}>${p.decidedAt}`,
 				lte(events.occurredAt, p.until),
-				sql`(${events.targetId}=${p.cardId} OR ${events.targetId}=${workItemId ?? p.cardId} OR (${p.cardId} LIKE 'approval:%' AND ${events.targetId}=substr(${p.cardId},10)) OR ${jsonRead(db, events.metadata, ["correctsEventId"])} IN (SELECT id FROM learning_interaction_events le WHERE le.organization_id=${p.organizationId} AND le.client_event_id=('decision-capture:' || ${p.receiptId})))`,
-				sql`${jsonRead(db, events.metadata, ["serverObserved"], "boolean")} = ${booleanValue(db, true)}`,
+				sql`(${events.targetId}=${p.cardId} OR ${events.targetId}=${workItemId ?? p.cardId} OR (${p.cardId} LIKE 'approval:%' AND ${events.targetId}=substr(${p.cardId},10)) OR ${events.metadata} ->> 'correctsEventId' IN (SELECT id FROM learning_interaction_events le WHERE le.organization_id=${p.organizationId} AND le.client_event_id=('decision-capture:' || ${p.receiptId})))`,
+				sql`${events.metadata} -> 'serverObserved' = 'true'::jsonb`,
 			),
 		)
 		.limit(50);
@@ -135,10 +115,10 @@ export async function getDecisionLabelEvidence(
 		.where(
 			and(
 				eq(facts.organizationId, p.organizationId),
-				sql`(${jsonRead(db, facts.metadata, ["learningFeed", "ownerUserId"])}=${p.actorId} OR (${facts.tediId} IS NULL AND (coalesce(${facts.visibility},'private')<>'private' OR ${jsonRead(db, facts.metadata, ["learningFeed", "ownerUserId"])} IS NULL)))`,
-				sql`${decisionTimestamp(db, sql`${facts.createdAt}`)}>${decisionTimestamp(db, sql`${p.decidedAt}`)}`,
-				sql`${decisionTimestamp(db, sql`${facts.createdAt}`)}<=${decisionTimestamp(db, sql`${p.until}`)}`,
-				sql`EXISTS (SELECT 1 FROM ${evidenceIds} e WHERE e.value IN (SELECT le.id FROM learning_interaction_events le WHERE le.organization_id=${p.organizationId} AND le.target_id=${p.cardId}))`,
+				sql`(${ownerUserId}=${p.actorId} OR (${facts.tediId} IS NULL AND (coalesce(${facts.visibility},'private')<>'private' OR ${ownerUserId} IS NULL)))`,
+				sql`${decisionTimestamp(sql`${facts.createdAt}`)}>${decisionTimestamp(sql`${p.decidedAt}`)}`,
+				sql`${decisionTimestamp(sql`${facts.createdAt}`)}<=${decisionTimestamp(sql`${p.until}`)}`,
+				sql`EXISTS (SELECT 1 FROM ${evidenceIds} AS e(value) WHERE e.value IN (SELECT le.id FROM learning_interaction_events le WHERE le.organization_id=${p.organizationId} AND le.target_id=${p.cardId}))`,
 			),
 		)
 		.limit(50);
@@ -170,8 +150,6 @@ export async function pruneDecisionInstrumentation(
 	db: DbQueryClient,
 	now: string,
 ) {
-	const labels = coreTable(db, decisionOutcomeLabels);
-	const exposures = coreTable(db, decisionExposures);
 	await db.batch([
 		db.delete(labels).where(lte(labels.expiresAt, now)),
 		db.delete(exposures).where(lte(exposures.expiresAt, now)),
@@ -188,7 +166,6 @@ export async function getDecisionDeferralTime(
 		before: string;
 	},
 ) {
-	const events = coreTable(db, learningInteractionEvents);
 	const eventRows = await db
 		.select({ at: events.occurredAt })
 		.from(events)
@@ -199,13 +176,12 @@ export async function getDecisionDeferralTime(
 				eq(events.targetId, p.cardId),
 				eq(events.scopeKind, "personal"),
 				eq(events.scopeId, p.actorId),
-				sql`${jsonRead(db, events.metadata, ["decisionChoice"])}='later'`,
+				sql`${events.metadata} ->> 'decisionChoice' = 'later'`,
 				lte(events.occurredAt, p.before),
 			),
 		)
 		.orderBy(asc(events.occurredAt))
 		.limit(1);
-	const responses = coreTable(db, workInteractionResponses);
 	const responseRows = await db
 		.select({ at: responses.respondedAt })
 		.from(responses)
@@ -215,7 +191,7 @@ export async function getDecisionDeferralTime(
 				eq(responses.interactionId, p.cardId),
 				eq(responses.responderId, p.actorId),
 				eq(responses.responderType, "user"),
-				sql`${jsonRead(db, responses.metadata, ["decisionChoice"])}='later'`,
+				sql`${responses.metadata} ->> 'decisionChoice' = 'later'`,
 				sql`${responses.respondedAt}<${p.before}`,
 			),
 		)
@@ -230,11 +206,6 @@ export async function listUnlabelledDecisionDeferrals(
 	now: string,
 	limit = 50,
 ) {
-	const events = coreTable(db, learningInteractionEvents);
-	const exposures = coreTable(db, decisionExposures);
-	// CROSS JOIN fixes SQLite's loop order: scan feedback once, then look up
-	// exposures by org/actor/card instead of rescanning a user's feedback for
-	// every exposure. The output limit alone does not bound that join work.
 	return db
 		.select({
 			exposureId: sql<string>`${exposures.id}`.as("exposure_id"),
@@ -247,16 +218,20 @@ export async function listUnlabelledDecisionDeferrals(
 			occurredAt: events.occurredAt,
 		})
 		.from(events)
-		.crossJoin(exposures)
-		.where(
+		.innerJoin(
+			exposures,
 			and(
 				eq(events.organizationId, exposures.organizationId),
 				eq(events.actorId, exposures.actorId),
-				eq(events.scopeKind, "personal"),
 				eq(events.scopeId, exposures.actorId),
 				eq(events.targetId, exposures.cardId),
+			),
+		)
+		.where(
+			and(
+				eq(events.scopeKind, "personal"),
 				eq(events.surface, "decision_deck"),
-				sql`${jsonRead(db, events.metadata, ["decisionChoice"])}='later'`,
+				sql`${events.metadata} ->> 'decisionChoice' = 'later'`,
 				sql`${events.occurredAt}>=${exposures.occurredAt}`,
 				gt(exposures.expiresAt, now),
 				sql`NOT EXISTS (SELECT 1 FROM decision_outcome_labels l WHERE l.id=(${events.organizationId} || ':' || ${events.id} || ':immediate'))`,
@@ -270,7 +245,6 @@ export async function getDecisionExposure(
 	db: DbQueryClient,
 	p: { organizationId: string; actorId: string; id: string },
 ) {
-	const exposures = coreTable(db, decisionExposures);
 	const [row] = await db
 		.select()
 		.from(exposures)

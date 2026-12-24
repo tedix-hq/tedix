@@ -8,6 +8,12 @@ import type {
 	PrincipalIdentityStatus,
 } from "../schema/principal-identities";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
+import type {
+	DecisionSnapshot,
+	DecisionExposureInput,
+	DecisionOutcome,
+	DecisionDelayedOutcome,
+} from "@tedix/api-contract/schemas/decision-learning";
 /**
  * Core Postgres schema: the source `db:migrate:generate` diffs to write
  * drizzle-pg migrations. Edit these tables directly.
@@ -3698,8 +3704,8 @@ export const decisionExposures = pgTable(
 		cardId: text("card_id").notNull(),
 		sessionId: text("session_id").notNull(),
 		classId: text("class_id").notNull(),
-		snapshot: jsonb("snapshot").notNull(),
-		context: jsonb("context").notNull(),
+		snapshot: jsonb("snapshot").$type<DecisionSnapshot>().notNull(),
+		context: jsonb("context").$type<DecisionExposureInput>().notNull(),
 		occurredAt: text("occurred_at").notNull(),
 		expiresAt: text("expires_at").notNull(),
 	},
@@ -3732,9 +3738,9 @@ export const decisionOutcomeLabels = pgTable(
 		actorId: text("actor_id").notNull(),
 		cardId: text("card_id").notNull(),
 		classId: text("class_id").notNull(),
-		window: text("window").notNull(),
-		outcome: jsonb("outcome").notNull(),
-		delayed: jsonb("delayed"),
+		window: text("window", { enum: ["immediate", "day_1", "day_7"] }).notNull(),
+		outcome: jsonb("outcome").$type<DecisionOutcome>().notNull(),
+		delayed: jsonb("delayed").$type<DecisionDelayedOutcome>(),
 		observedAt: text("observed_at").notNull(),
 		dueAt: text("due_at").notNull(),
 		expiresAt: text("expires_at").notNull(),

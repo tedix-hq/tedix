@@ -1,9 +1,7 @@
 import { buildDecisionLearningHistoryStatement } from "./learning-interactions";
 import { buildApprovedAgentLessonsStatement } from "./memory-graph/agent-lesson-statements";
 import { filterApprovedAgentLessons } from "./memory-graph/agent-lessons";
-import { eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { jsonWrite } from "../core-store/dialect";
+import { eq, sql } from "drizzle-orm";
 import {
 	DecisionLearningConfigSchema,
 	type DecisionLearningConfig,
@@ -13,7 +11,7 @@ import {
 	type DeckSweepReceipt,
 } from "@tedix/api-contract/schemas/deck-pipeline";
 import type { DbQueryClient } from "../query-client";
-import { organizations } from "../schema/organizations";
+import { organizations } from "../schema-pg/core";
 
 export async function getDecisionLearningConfig(
 	db: DbQueryClient,
@@ -30,18 +28,16 @@ export async function getDecisionLearningAndSweep(
 	config: DecisionLearningConfig;
 	sweepReceipt: DeckSweepReceipt | null;
 }> {
-	const orgs = coreTable(db, organizations);
 	const [row] = await db
-		.select({ metadata: orgs.metadata })
-		.from(orgs)
-		.where(eq(orgs.id, organizationId))
+		.select({
+			config: sql<unknown>`${organizations.metadata} -> 'decisionLearning'`,
+			receipt: sql<unknown>`${organizations.metadata} -> 'deckSweep'`,
+		})
+		.from(organizations)
+		.where(eq(organizations.id, organizationId))
 		.limit(1);
-	const config = DecisionLearningConfigSchema.parse(
-		row?.metadata?.decisionLearning ?? {},
-	);
-	const rawReceipt = (
-		row?.metadata as Record<string, unknown> | null | undefined
-	)?.deckSweep;
+	const config = DecisionLearningConfigSchema.parse(row?.config ?? {});
+	const rawReceipt = row?.receipt;
 	const parsedReceipt = rawReceipt
 		? DeckSweepReceiptSchema.safeParse(
 				typeof rawReceipt === "string" ? JSON.parse(rawReceipt) : rawReceipt,
@@ -95,12 +91,11 @@ export async function setDecisionLearningConfig(
 	config: DecisionLearningConfig,
 ) {
 	const parsed = DecisionLearningConfigSchema.parse(config);
-	const orgs = coreTable(db, organizations);
 	await db
-		.update(orgs)
+		.update(organizations)
 		.set({
-			metadata: jsonWrite(db, orgs.metadata, ["decisionLearning"], parsed),
+			metadata: sql`jsonb_set(coalesce(${organizations.metadata}, '{}'::jsonb), '{decisionLearning}', ${sql.param(parsed, organizations.metadata)}::jsonb)`,
 		})
-		.where(eq(orgs.id, organizationId));
+		.where(eq(organizations.id, organizationId));
 	return parsed;
 }
