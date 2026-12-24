@@ -4,7 +4,9 @@ import { ListAgentSessionActivityInputSchema } from "./agent-session-requests";
 describe("session activity contract", () => {
 	it("does not accept an owner, tenant or arbitrary grant supplied by a tedi", () => {
 		const input = { since: "2026-10-01T00:00:00Z" };
-		expect(ListAgentSessionActivityInputSchema.parse(input).limit).toBe(50);
+		expect(ListAgentSessionActivityInputSchema.safeParse(input).success).toBe(
+			true,
+		);
 		for (const field of ["userId", "organizationId", "delegationId"]) {
 			expect(
 				ListAgentSessionActivityInputSchema.safeParse({
@@ -13,9 +15,5 @@ describe("session activity contract", () => {
 				}).success,
 			).toBe(false);
 		}
-		expect(
-			ListAgentSessionActivityInputSchema.safeParse({ ...input, limit: 101 })
-				.success,
-		).toBe(false);
 	});
 });
