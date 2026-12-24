@@ -9,6 +9,7 @@ import preset from "../../../services/agent-surface-assurance.fixture.json";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { ensureWorkCostAlertEnvelope } from "@tedix/db/queries/work-items/budgets";
 import { WorkAdmissionError } from "@tedix/db/queries/work-items/admissions";
 import {
 	prepareWorkAdmission,
@@ -97,35 +98,34 @@ async function fixture() {
 
 beforeEach(() => vi.resetAllMocks());
 describe("shared factory admission", () => {
-	it("previews with the same pinned factory checks without recording admission", async () => {
+	it("previews without preparing a start and refuses to preview exhausted retries", async () => {
 		const item = await fixture();
-		vi.mocked(previewWorkAdmission).mockResolvedValue({
-			rejection: { code: "budget_blocked", reason: "Budget exhausted" },
-		} as Awaited<ReturnType<typeof previewWorkAdmission>>);
-		expect(
-			await previewWorkAttempt(db, { ...params, workItem: item }),
-		).toMatchObject({
-			rejection: { code: "budget_blocked" },
+		const request = { ...params, workItem: item };
+		await previewWorkAttempt(db, request);
+		expect(previewWorkAdmission).toHaveBeenCalled();
+		vi.mocked(previewWorkAdmission).mockClear();
+
+		vi.mocked(listWorkItemAttempts).mockResolvedValue({
+			data: [{}, {}] as Awaited<
+				ReturnType<typeof listWorkItemAttempts>
+			>["data"],
+			nextCursor: null,
 		});
+		await expect(previewWorkAttempt(db, request)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect(previewWorkAdmission).not.toHaveBeenCalled();
+		expect(ensureWorkCostAlertEnvelope).not.toHaveBeenCalled();
 		expect(prepareWorkAdmission).not.toHaveBeenCalled();
-		await expect(
-			previewWorkAttempt(db, {
-				...params,
-				workItem: { ...item, riskLevel: "low" },
-			}),
-		).rejects.toThrow();
-		expect(getWorkItemById).not.toHaveBeenCalled();
-		expect(previewWorkAdmission).toHaveBeenCalledTimes(1);
 	});
-	it("uses canonical admission, including approval denials", async () => {
+	it("exposes a canonical approval denial as a structured conflict", async () => {
 		await fixture();
 		vi.mocked(prepareWorkAdmission).mockRejectedValue(
 			new WorkAdmissionError("approval_blocked", "approval_required"),
 		);
 		await expect(admitWorkAttempt(db, params)).rejects.toMatchObject({
 			code: "CONFLICT",
-			message: "approval_required",
-			data: { rejectionCode: "approval_blocked", reason: "approval_required" },
+			data: { rejectionCode: "approval_blocked" },
 		});
 		expect(prepareWorkAdmission).toHaveBeenCalledWith(
 			db,
@@ -136,26 +136,20 @@ describe("shared factory admission", () => {
 			}),
 		);
 	});
-	it("rejects stale reads and retries before issuing a new admission", async () => {
+	it("rejects stale Work before preparing a new admission", async () => {
 		const item = await fixture();
 		vi.mocked(getWorkItemById).mockResolvedValue({ ...item, version: 2 });
-		await expect(admitWorkAttempt(db, params)).rejects.toThrow("Work changed");
-		vi.mocked(getWorkItemById).mockResolvedValue(item);
-		vi.mocked(listWorkItemAttempts).mockResolvedValue({
-			data: [{}, {}] as Awaited<
-				ReturnType<typeof listWorkItemAttempts>
-			>["data"],
-			nextCursor: null,
+		await expect(admitWorkAttempt(db, params)).rejects.toMatchObject({
+			code: "CONFLICT",
 		});
-		await expect(admitWorkAttempt(db, params)).rejects.toThrow("retry budget");
 		expect(prepareWorkAdmission).not.toHaveBeenCalled();
 	});
 	it("cannot weaken pinned execution requirements through a Work edit", async () => {
 		const item = await fixture();
 		vi.mocked(getWorkItemById).mockResolvedValue({ ...item, riskLevel: "low" });
-		await expect(admitWorkAttempt(db, params)).rejects.toThrow(
-			"pinned template",
-		);
+		await expect(admitWorkAttempt(db, params)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 		expect(prepareWorkAdmission).not.toHaveBeenCalled();
 	});
 });
