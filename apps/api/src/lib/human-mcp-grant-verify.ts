@@ -23,6 +23,8 @@ export async function verifyHumanMcpGrant(
 	input: VerifyHumanMcpGrantInput,
 	options: {
 		defer?: (promise: Promise<unknown>) => void;
+		/** Paid inference needs fresh membership, client and consent on every call. */
+		liveResourceUrl?: string;
 		/**
 		 * A replica-backed client, used only when the primary cannot answer the
 		 * ledger read. See `verifyHumanMcpGrantStages`.
@@ -60,6 +62,7 @@ export async function verifyHumanMcpGrant(
 			options.replicaDb,
 			route,
 			{ deny, judgeLedger },
+			options.liveResourceUrl,
 		);
 		// A replica may not have a consent made moments ago, and a last known
 		// snapshot may be minutes old, so either can only confirm access. Any

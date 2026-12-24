@@ -58,6 +58,8 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 		honoFiles: ["apps/api/src/worker-app.ts"],
 		honoDirs: ["apps/api/src/http"],
 		guards: {
+			"\\breturn\\s+withAuthorizedMemberInference\\s*\\(":
+				"Calls the handler only for a live single-organization member grant with the inference audience and scope.",
 			"\\brpcHandler\\.handle\\s*\\(":
 				"The oRPC transport constructs an authenticated request context and every authenticated procedure carries the two-plane authorization middleware.",
 			"\\bgetOpenApiHandler\\s*\\(\\s*\\)\\.handle\\s*\\(":

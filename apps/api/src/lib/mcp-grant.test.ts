@@ -121,6 +121,7 @@ vi.mock("@tedix/db/queries/mcp-consent/verification", () => ({
 		}
 		return {
 			resource,
+			resourceOwner: { resourceUrl: input.resourceUrl, resourceUrlOwners: 1 },
 			current: await mocks.getMcpConsentGrant(db, key),
 			pending: await mocks.getMcpConsentPending(db, key),
 			memberships,
@@ -361,6 +362,19 @@ function mockMultiOrgGrant() {
 
 describe("verifyHumanMcpGrant", () => {
 	beforeEach(mockMultiOrgGrant);
+
+	it("requires fresh provider consent for inference even after a successful check", async () => {
+		const check = () =>
+			verifyHumanMcpGrant({} as never, env, input, {
+				liveResourceUrl: input.resourceUrl,
+			});
+		expect((await check()).allowed).toBe(true);
+		mocks.searchConsents.mockResolvedValue({ ok: true, data: [] });
+		expect(await check()).toMatchObject({
+			allowed: false,
+			reason: "provider_consent_missing",
+		});
+	});
 
 	it("does not stage a multi-org selection if one organization has no gateway", async () => {
 		mocks.getOrganizationAggregatorGateways.mockResolvedValue(

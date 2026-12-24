@@ -121,7 +121,9 @@ export async function verifyHumanMcpGrantStages(
 			narrowed: boolean,
 		) => Promise<HumanMcpGrantDecision>;
 	},
+	liveResourceUrl?: string,
 ): Promise<HumanMcpGrantDecision> {
+	const requireLiveFacts = liveResourceUrl !== undefined;
 	if (!env.DESCOPE_MANAGEMENT_KEY) return deny("provider_unavailable");
 	// An explicit routing target loads memberships for that organization only.
 	// No match (or an ambiguous one) reads the whole selection once more, so
@@ -175,7 +177,9 @@ export async function verifyHumanMcpGrantStages(
 	// `verifyHumanMcpGrant` and `judgeLedger`.
 	const snapshotKey = grantSnapshotKey(input);
 	const hadSnapshot = lastGrantSnapshots.has(snapshotKey);
-	const warmSnapshot = recallGrantSnapshot(snapshotKey);
+	const warmSnapshot = requireLiveFacts
+		? undefined
+		: recallGrantSnapshot(snapshotKey);
 	route.snapshotCache = warmSnapshot
 		? "recent"
 		: hadSnapshot
@@ -218,7 +222,7 @@ export async function verifyHumanMcpGrantStages(
 	let ledger = await readLedger(db, "snapshot");
 	const fresh = ledger !== undefined;
 	if (fresh) lastGrantSnapshots.delete(snapshotKey);
-	if (ledger === undefined && replicaDb) {
+	if (ledger === undefined && replicaDb && !requireLiveFacts) {
 		const replica = replicaDb();
 		ledger = await readLedger(replica, "snapshot_replica");
 		if (ledger !== undefined) {
@@ -227,7 +231,7 @@ export async function verifyHumanMcpGrantStages(
 			mark("replica");
 		}
 	}
-	if (ledger === undefined && unanswerableOnly) {
+	if (ledger === undefined && unanswerableOnly && !requireLiveFacts) {
 		// This isolate allowed this exact grant from the primary within the
 		// last few minutes. Serve that snapshot rather than refuse while D1
 		// stalls; the provider is still asked and the final grant check still
@@ -243,6 +247,8 @@ export async function verifyHumanMcpGrantStages(
 	if (ledger === undefined) return deny("provider_unavailable");
 	if (!ledger) return deny("membership_missing");
 	const resource = ledger.resource;
+	if (requireLiveFacts && ledger.resourceOwner.resourceUrl !== liveResourceUrl)
+		return deny("selection_mismatch");
 	if (
 		resource.metadata?.mcpConfig?.descopeResourceId !== input.mcpServerId ||
 		(resource.metadata?.mcpConfig?.multiOrgConsent !== true &&
@@ -264,7 +270,7 @@ export async function verifyHumanMcpGrantStages(
 	// the other kept facts and reads only the user again.
 	const platformScope = effectiveScopes.includes("platform:admin");
 	const factsKey = providerFactsKey(input, resource);
-	let facts = providerFactsCache.get(factsKey);
+	let facts = requireLiveFacts ? undefined : providerFactsCache.get(factsKey);
 	if (facts && platformScope) {
 		const { started, deadline, result } =
 			providerUserRead ??
@@ -315,7 +321,7 @@ export async function verifyHumanMcpGrantStages(
 			// administration) stands in rather than refusing every call while it
 			// stalls. Tedix revoke paths forget it; the ledger is still judged.
 			const last =
-				loaded.unreachable && !platformScope
+				loaded.unreachable && !platformScope && !requireLiveFacts
 					? providerFactsCache.lastVerified(factsKey)
 					: null;
 			const failure = loaded.failure;

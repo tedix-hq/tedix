@@ -33,6 +33,15 @@ registerPublicBlueprintRoutes(app);
 registerPoppyAgentRoutes(app);
 registerPoppyIssuerRoutes(app);
 registerRpcRoutes(app, apiRouter);
+app.get("/v1/models", async (c) => {
+	const { withAuthorizedMemberInference, listMemberInferenceModels } =
+		await import("./http/member-inference");
+	return withAuthorizedMemberInference(
+		c.req.raw,
+		c.env,
+		listMemberInferenceModels,
+	);
+});
 registerPublicRestRoutes(app, apiRouter);
 registerOpenApiDocs(app);
 registerKernelRoutes(app);
