@@ -252,7 +252,7 @@ export function startupFailureReason(output: string): string {
 			?.replace(/^✘ \[ERROR\]\s*/, "") ??
 		lines.find((text) => /^error:/i.test(text) && !/exited with/.test(text));
 	if (line?.includes("CodeRange"))
-		return "The Workers runtime couldn’t reserve memory for compiled code (V8 CodeRange), which happens in macOS virtual machines without JIT support.";
+		return "The Workers runtime couldn’t reserve memory for compiled code (V8 CodeRange). macOS may block this in a signed build or in a virtual machine without JIT support.";
 	return line
 		? `Tedix on this Mac stopped while starting: ${line.slice(0, 300)}`
 		: "Tedix on this Mac stopped while starting.";
