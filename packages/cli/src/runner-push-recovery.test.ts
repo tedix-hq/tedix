@@ -84,7 +84,14 @@ it.each(["coding", "research"] as const)(
 				usage: { input: 240_000, output: 30, cached: 120_000, reasoning: 0 },
 			};
 			deps?.onRunnerSample?.(sample);
+			const aggregate = {
+				...request,
+				granularity: "aggregate" as const,
+				input: 240_000,
+				cacheWrite: 120_000,
+			};
 			for (const usageSamples of [
+				[aggregate, request],
 				[request],
 				[request],
 				[request, request],

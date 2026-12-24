@@ -20,6 +20,8 @@ const UNPRICED_REASONS: Record<string, string> = {
 	missing_provider_receipt: "Provider receipt is missing",
 	expired_without_usage: "Run expired before usage was recorded",
 	missing_usage: "Token usage was not recorded",
+	missing_request_usage:
+		"Individual request sizes are needed to price this run",
 	missing_model_or_provider: "Model or provider was not recorded",
 	missing_rate: "No governed rate matches the recorded usage",
 	rate_scope_unavailable: "No usable rate in the selected scope",

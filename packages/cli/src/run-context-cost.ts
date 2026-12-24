@@ -11,6 +11,7 @@ export function contextCostMonitor(
 	return (samples: LaneObservation["usageSamples"]) => {
 		if (!samples || (large && repeated)) return;
 		for (const [index, sample] of samples.entries()) {
+			if (sample.granularity === "aggregate") continue;
 			const { input, cached, cacheWrite, modelContextWindow } = sample;
 			const prior = samples[index - 1];
 			const reasons = [];
@@ -28,6 +29,7 @@ export function contextCostMonitor(
 				!repeated &&
 				cacheWrite >= 32_000 &&
 				prior &&
+				prior.granularity !== "aggregate" &&
 				prior.model === sample.model &&
 				prior.cacheWrite >= 32_000
 			) {
