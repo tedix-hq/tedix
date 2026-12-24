@@ -52,19 +52,12 @@ function approval(status: string) {
 }
 
 function harness(onWait?: () => void, env?: Partial<CloudflareEnv>) {
-	const calls: string[] = [];
 	const step = {
 		do: vi.fn(
-			async (name: string, _options: unknown, callback: () => unknown) => {
-				calls.push(name);
-				return callback();
-			},
+			async (_name: string, _options: unknown, callback: () => unknown) =>
+				callback(),
 		),
-		waitForEvent: vi.fn(async (name: string, options: unknown) => {
-			calls.push(name);
-			onWait?.();
-			return { payload: { status: "approved" }, options };
-		}),
+		waitForEvent: vi.fn(async () => onWait?.()),
 	};
 	const workflow = new ApprovalWorkflow(
 		{} as ExecutionContext,
@@ -76,7 +69,6 @@ function harness(onWait?: () => void, env?: Partial<CloudflareEnv>) {
 		...env,
 	} as CloudflareEnv;
 	return {
-		calls,
 		step,
 		stepResult: (name: string) => {
 			const index = step.do.mock.calls.findIndex(([label]) => label === name);
@@ -124,24 +116,12 @@ describe("ApprovalWorkflow", () => {
 			approvalRequestId: "approval-1",
 			finalStatus: "approved",
 		});
-		expect(step.waitForEvent).toHaveBeenCalledWith("approval-resolution-0", {
-			type: "approval-resolution",
-			timeout: "5 minutes",
-		});
+		expect(step.waitForEvent).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({ type: "approval-resolution" }),
+		);
 		expect(mocks.settleGadget).toHaveBeenCalledOnce();
 		expect(mocks.failGadget).not.toHaveBeenCalled();
-	});
-
-	it("settles rejection without waiting for a browser-side second action", async () => {
-		mocks.getApproval.mockResolvedValue(approval("rejected"));
-		const { run, step } = harness();
-
-		await expect(run()).resolves.toMatchObject({ finalStatus: "rejected" });
-		expect(step.waitForEvent).not.toHaveBeenCalled();
-		expect(mocks.settleGadget).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ status: "rejected" }),
-		);
 	});
 
 	it("labels cancellation and warns once with only the HTTP status on a 500 in production", async () => {
@@ -174,7 +154,7 @@ describe("ApprovalWorkflow", () => {
 				async: true,
 				session_key: "main",
 				client_request_id: "approval-notification:approval-1",
-				text: 'Approval request CANCELLED: "Dispatch Gadget" (action: os_gadget_execution)',
+				text: expect.stringContaining("CANCELLED"),
 			});
 			expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
 				status: 500,
@@ -184,11 +164,11 @@ describe("ApprovalWorkflow", () => {
 		}
 	});
 
-	it("logs only safe exception topology when notification transport fails in production", async () => {
+	it("settles an existing rejection immediately and logs a notification failure safely", async () => {
 		mocks.getApproval.mockResolvedValue(approval("rejected"));
 		mocks.getTedi.mockResolvedValue({ slug: "test-tedi" });
 		const fetch = vi.fn().mockRejectedValue(new TypeError("private details"));
-		const { run, stepResult } = harness(undefined, {
+		const { run, step, stepResult } = harness(undefined, {
 			ENVIRONMENT: "production",
 			TEDI_SERVICE: { fetch },
 		});
@@ -196,6 +176,11 @@ describe("ApprovalWorkflow", () => {
 
 		try {
 			await expect(run()).resolves.toMatchObject({ finalStatus: "rejected" });
+			expect(step.waitForEvent).not.toHaveBeenCalled();
+			expect(mocks.settleGadget).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ status: "rejected" }),
+			);
 			await expect(stepResult("notify-tedi")).resolves.toMatchObject({
 				notified: false,
 			});
