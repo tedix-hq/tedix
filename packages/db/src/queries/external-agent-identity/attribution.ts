@@ -1,5 +1,4 @@
-import { jsonParameter } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import { externalAgentAttributions } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../../client";
@@ -34,7 +33,7 @@ type AttributionKey = Pick<
 >;
 
 function attributionKeyWhere(
-	table: typeof d1ExternalAgentAttributions,
+	table: typeof d1ExternalAgentAttributions | typeof externalAgentAttributions,
 	key: AttributionKey,
 ) {
 	return and(
@@ -48,18 +47,28 @@ function attributionKeyWhere(
 
 async function readAttribution(
 	db: DbClient,
-	where: (table: typeof d1ExternalAgentAttributions) => SQL | undefined,
+	where: (
+		table:
+			| typeof d1ExternalAgentAttributions
+			| typeof externalAgentAttributions,
+	) => SQL | undefined,
 	includeLogs: boolean,
 ): Promise<ExternalAgentAttribution | undefined> {
-	const read = (store: DbQueryClient) => {
-		const table = coreTable(store, d1ExternalAgentAttributions);
+	const read = (
+		store: DbQueryClient,
+		table:
+			| typeof d1ExternalAgentAttributions
+			| typeof externalAgentAttributions,
+	) => {
 		return store.select().from(table).where(where(table)).limit(1);
 	};
 	// Retention copies before deleting, so read core before looking in logs.
-	const [core] = await read(db);
+	const [core] = await read(db, externalAgentAttributions);
 	if (core || !includeLogs) return core;
 	const pages = await Promise.all(
-		(getLogStores(db)?.partitions ?? []).map(({ db: store }) => read(store)),
+		(getLogStores(db)?.partitions ?? []).map(({ db: store }) =>
+			read(store, d1ExternalAgentAttributions),
+		),
 	);
 	return pages.find(([row]) => row)?.[0];
 }
@@ -115,15 +124,19 @@ export async function readExternalAgentMcpAttributionBeforeWrite(
 	routed: boolean,
 	skip?: DbQueryClient,
 ): Promise<ExternalAgentAttribution | undefined> {
-	const read = (store: DbQueryClient) => {
-		const table = coreTable(store, d1ExternalAgentAttributions);
+	const read = (
+		store: DbQueryClient,
+		table:
+			| typeof d1ExternalAgentAttributions
+			| typeof externalAgentAttributions,
+	) => {
 		return store
 			.select()
 			.from(table)
 			.where(attributionKeyWhere(table, key))
 			.limit(1);
 	};
-	const [core] = await read(db);
+	const [core] = await read(db, externalAgentAttributions);
 	if (core) return core;
 	const occurredAtMs = Date.parse(occurredAt);
 	const recent =
@@ -136,7 +149,7 @@ export async function readExternalAgentMcpAttributionBeforeWrite(
 			if (store === skip) return [];
 			if (recent && !(await partitionMayHoldReceipt(store, occurredAtMs)))
 				return [];
-			return read(store);
+			return read(store, d1ExternalAgentAttributions);
 		}),
 	);
 	return pages.find(([row]) => row)?.[0];
@@ -221,7 +234,7 @@ export async function insertMcpAttributionInLogs(
 					workItemId: sql<null>`NULL`.as("work_item_id"),
 					metadata: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(logs, row.metadata)}`.as("metadata"),
+					>`${JSON.stringify(row.metadata)}`.as("metadata"),
 					occurredAt: sql<string>`${row.occurredAt}`.as("occurred_at"),
 				})
 				.from(logPartition)

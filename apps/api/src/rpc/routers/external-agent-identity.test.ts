@@ -1,6 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { apps } from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import {
 	createDescopeMcpServerClient,
@@ -18,7 +16,6 @@ import {
 	seedUnchecked,
 } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
-import { createContext } from "../context";
 import {
 	forgetMcpServerClients,
 	forgetMcpServerRegistrations,
@@ -62,20 +59,12 @@ const reviewer = {
 	sessionId: REVIEWER_SESSION,
 };
 
-function migrated(): DatabaseSync {
-	const db = createMigratedSqlite({ foreignKeys: false });
-	// Seed the Attempt directly; admission is outside this suite.
-	db.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	return db;
-}
-
 let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 const sql = (text: string, params: unknown[] = []) =>
 	core.engine.query<Record<string, unknown>>(text, params);
 const row = async (text: string, params: unknown[] = []) =>
 	(await sql(text, params)).rows[0];
 
-// Valid on both SQLite and Postgres, so the D1 replica case seeds the same rows.
 function identitySeed(): string {
 	let seed = "";
 	for (const [id, key, session] of [
@@ -201,69 +190,51 @@ beforeEach(async () => {
 	forgetMcpServerClients();
 	core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG);
+	await core.db
+		.insert(apps)
+		.values({
+			id: "tedix-unified",
+			name: "Example",
+			slug: "tedix-unified",
+			organizationId: ORG,
+			metadata: { mcpConfig: { descopeResourceId: "resource" } },
+		});
+
 	// The Attempt's Work Item and admission are outside this suite.
 	await seedUnchecked(core.engine, identitySeed());
 });
 
 describe("external-agent review API identity", () => {
-	// D1 parity: replica sessions exist only on the D1 core store.
-	it("rechecks a missing replica session on the primary before denying it", async () => {
-		const sqlite = migrated();
-		sqlite.exec(identitySeed());
-		const replicaSqlite = migrated();
-		const replica = createD1Facade(replicaSqlite);
-		const primary = createD1Facade(sqlite);
-		const withSession = vi.fn((constraint: string) =>
-			constraint === "first-primary" ? primary : replica,
-		);
-		const request = new Request(
-			"https://api.internal/rpc/externalAgentIdentity/resolveSessionAuth",
-			{ method: "POST", headers: { "X-Service-Binding": "true" } },
-		);
-		const client = rpc(
-			createContext(request, {
-				DB: { withSession },
-			} as unknown as CloudflareEnv),
-		);
+	it("resolves active sessions and denies revoked or foreign credentials", async () => {
+		const ctx = asSubject();
+		ctx.headers = new Headers({ "X-Service-Binding": "true" });
+		const client = rpc(ctx);
 		const params = { ...subject, clientRecordId: "subject-client" };
-		try {
-			await expect(client.resolveSessionAuth(params)).resolves.toMatchObject({
-				session: { id: SUBJECT_SESSION, status: "active" },
-			});
-			expect(withSession.mock.calls).toEqual([
-				["first-unconstrained"],
-				["first-primary"],
-			]);
-			sqlite
-				.prepare(
-					`INSERT INTO tenant_tool_policy_mount_revisions
-					 (organization_id, root_app_id, mounted_tool_id, policy_id)
-					 VALUES (?, 'root', 'tool', 'policy')`,
-				)
-				.run(ORG);
-			await expect(
-				client.resolveSessionAuth({
-					...params,
-					includeTenantPolicyPresence: true,
-				}),
-			).resolves.toMatchObject({ tenantPolicyFenced: true });
-			await expect(
-				client.resolveSessionAuth({
-					...params,
-					organizationId: "00000000-0000-4000-8000-000000000099",
-				}),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
-			sqlite.exec(
-				"UPDATE external_agent_mcp_credentials SET status = 'revoked', revoked_at = '2026-07-20T00:02:00.000Z'",
-			);
-			await expect(client.resolveSessionAuth(params)).rejects.toMatchObject({
-				code: "NOT_FOUND",
-			});
-			expect(withSession).toHaveBeenCalledTimes(6);
-		} finally {
-			replicaSqlite.close();
-			sqlite.close();
-		}
+		await expect(client.resolveSessionAuth(params)).resolves.toMatchObject({
+			session: { id: SUBJECT_SESSION, status: "active" },
+		});
+		await sql(
+			`INSERT INTO tenant_tool_policy_mount_revisions (organization_id,root_app_id,mounted_tool_id,policy_id) VALUES ($1,'root','tool','policy')`,
+			[ORG],
+		);
+		await expect(
+			client.resolveSessionAuth({
+				...params,
+				includeTenantPolicyPresence: true,
+			}),
+		).resolves.toMatchObject({ tenantPolicyFenced: true });
+		await expect(
+			client.resolveSessionAuth({
+				...params,
+				organizationId: "00000000-0000-4000-8000-000000000099",
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await sql(
+			"UPDATE external_agent_mcp_credentials SET status = 'revoked', revoked_at = '2026-07-20T00:02:00.000Z'",
+		);
+		await expect(client.resolveSessionAuth(params)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
 	});
 
 	it("derives a human reviewer from authenticated user identity", async () => {
@@ -529,9 +500,6 @@ describe("federated workload credentials", () => {
 			DESCOPE_MANAGEMENT_KEY: "fixture-key",
 			SECRETS_MASTER_KEY: "fixture-only-secret",
 		} as CloudflareEnv;
-		vi.spyOn(ctx.db.query.apps, "findFirst").mockResolvedValue({
-			metadata: { mcpConfig: { descopeResourceId: "resource" } },
-		} as never);
 		vi.mocked(loadDescopeMcpServer).mockResolvedValue({
 			approvedScopes: { connectionsScopes: [{ name: "mcp:work.read" }] },
 		} as never);

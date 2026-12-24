@@ -2,8 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
+import { externalAgentSessions } from "../../schema-pg/core";
 import { ExternalAgentIdentityError } from "./errors";
 import {
 	diagnoseMutableSession,
@@ -77,7 +76,6 @@ export async function recordExternalAgentKnowledgeCheckpoint(
 		checkpoint: ExternalAgentKnowledgeCheckpoint;
 	},
 ): Promise<ExternalAgentKnowledgeCheckpoint> {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const session = await getExternalAgentSession(db, params);
 	if (session?.status !== "active") {
 		return diagnoseMutableSession(db, params);
@@ -134,7 +132,6 @@ export async function recordExternalAgentKnowledgeDisposition(
 		disposition: ExternalAgentKnowledgeDisposition;
 	},
 ): Promise<ExternalAgentKnowledgeDisposition> {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const session = await getExternalAgentSession(db, params);
 	if (session?.status !== "active") {
 		return diagnoseMutableSession(db, params);

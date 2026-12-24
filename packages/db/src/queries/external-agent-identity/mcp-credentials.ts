@@ -1,16 +1,16 @@
-import { jsonParameter } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import {
+	apiKeys,
+	externalAgentMcpCredentials,
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema-pg/core";
 import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { apiKeys as d1ApiKeys } from "../../schema/api-keys";
 import {
 	type ExternalAgentMcpCredential,
 	type ExternalAgentPrincipal,
 	type ExternalAgentSession,
-	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-	externalAgentSessions as d1ExternalAgentSessions,
 } from "../../schema/external-agent-identity";
 import {
 	activePrincipalKey,
@@ -52,12 +52,6 @@ export async function recordExternalAgentMcpCredential(
 		expiresAt: string;
 	},
 ): Promise<ExternalAgentMcpCredential> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const activeSession = alias(externalAgentSessions, "active_session");
 	const activePrincipal = alias(externalAgentPrincipals, "active_principal");
 	const insert = () =>
@@ -80,7 +74,7 @@ export async function recordExternalAgentMcpCredential(
 						),
 						scopes: sql<
 							string[] | null
-						>`${input.scopes ? jsonParameter(db, input.scopes) : null}`.as(
+						>`${input.scopes ? sql`${sql.param(input.scopes, externalAgentMcpCredentials.scopes)}::jsonb` : null}`.as(
 							"scopes",
 						),
 						mcpServerId: sql<string>`${input.mcpServerId}`.as("mcp_server_id"),
@@ -156,10 +150,6 @@ export async function revokeExternalAgentMcpCredential(
 		revokedAt: string;
 	},
 ): Promise<ExternalAgentMcpCredential> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
 	const rows = await db
 		.update(externalAgentMcpCredentials)
 		.set({ status: "revoked", revokedAt: params.revokedAt })
@@ -196,13 +186,6 @@ export async function resolveAuthorizedExternalAgentMcpSession(
 	session: ExternalAgentSession;
 	credential: ExternalAgentMcpCredential;
 } | null> {
-	const apiKeys = coreTable(db, d1ApiKeys);
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const credential = alias(externalAgentMcpCredentials, "credential");
 	const agentSession = alias(externalAgentSessions, "agent_session");
 	const principal = alias(externalAgentPrincipals, "principal");
@@ -271,10 +254,6 @@ export async function findFederatedWorkloadCredential(
 	db: DbClient,
 	params: { clientRecordId: string; mcpServerId: string },
 ): Promise<ExternalAgentMcpCredential | null> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
 	if (!/^wif:[0-9a-f]{64}$/.test(params.clientRecordId)) return null;
 	const rows = await db
 		.select()

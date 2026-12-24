@@ -66,7 +66,7 @@ async function attemptFixture() {
 		displayName: "Agent",
 		credentialBindingType: "api_key",
 		credentialBindingId: "fixture",
-		createdByType: "system",
+		createdByType: "platform",
 		createdById: "fixture",
 	});
 	await pg.insert(externalAgentSessions).values({

@@ -1,11 +1,8 @@
-import { coreTable } from "../../core-store/client";
+import { externalAgentReviewEvidence } from "../../schema-pg/core";
 import { and, eq } from "drizzle-orm";
 import { areSameWorkParty } from "./canonical-party";
 import type { DbClient } from "../../client";
-import {
-	type ExternalAgentReviewEvidence,
-	externalAgentReviewEvidence as d1ExternalAgentReviewEvidence,
-} from "../../schema/external-agent-identity";
+import { type ExternalAgentReviewEvidence } from "../../schema/external-agent-identity";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { readExternalAgentAttributionById } from "./attribution";
 import { ExternalAgentIdentityError } from "./errors";
@@ -49,10 +46,6 @@ export async function recordExternalAgentReviewEvidence(
 		occurredAt: string;
 	},
 ): Promise<ExternalAgentReviewEvidence> {
-	const externalAgentReviewEvidence = coreTable(
-		db,
-		d1ExternalAgentReviewEvidence,
-	);
 	const executionRow = await db.query.externalAgentAttributions.findFirst({
 		columns: {
 			id: true,
@@ -295,10 +288,6 @@ export async function remediateExternalAgentReviewEvidence(
 		resolvedAt: string;
 	},
 ): Promise<ExternalAgentReviewEvidence> {
-	const externalAgentReviewEvidence = coreTable(
-		db,
-		d1ExternalAgentReviewEvidence,
-	);
 	const rows = await db
 		.update(externalAgentReviewEvidence)
 		.set({

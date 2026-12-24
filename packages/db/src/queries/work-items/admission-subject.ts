@@ -23,7 +23,7 @@ import { and, eq, sql, exists } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
-import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
+import { externalAgentPrincipals } from "../../schema-pg/core";
 import { capabilityLinks as d1CapabilityLinks } from "../../schema/capabilities";
 import { orgCapabilities as d1OrgCapabilities } from "../../schema/capabilities";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
@@ -161,7 +161,7 @@ export async function loadAdmissionSubject(
 				),
 			executorOwnerUserId: sql<
 				string | null
-			>`${sql`(SELECT ${canonicalWorkPartyOwner(db, coreTable(db, d1ExternalAgentPrincipals))} FROM ${coreTable(db, d1ExternalAgentPrincipals)} WHERE organization_id=${p.orgId} AND id=${p.executorId} LIMIT 1)`}`.as(
+			>`${sql`(SELECT ${canonicalWorkPartyOwner()} FROM ${externalAgentPrincipals} WHERE organization_id=${p.orgId} AND id=${p.executorId} LIMIT 1)`}`.as(
 				"executor_owner_user_id",
 			),
 			makerCapacity: sql<

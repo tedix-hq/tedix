@@ -1,11 +1,7 @@
-import { coreTable } from "../../core-store/client";
+import { externalAgentSessions, workAttempts } from "../../schema-pg/core";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type ExternalAgentSession,
-	externalAgentSessions as d1ExternalAgentSessions,
-} from "../../schema/external-agent-identity";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { type ExternalAgentSession } from "../../schema/external-agent-identity";
 import { ExternalAgentIdentityError } from "./errors";
 import { readExternalAgentKnowledgeLifecycle } from "./knowledge-checkpoints";
 import { hasExternalAgentSessionWorkAttempt } from "./session-reads";
@@ -27,8 +23,6 @@ export async function endExternalAgentSession(
 		};
 	},
 ): Promise<ExternalAgentSession> {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const session = await getExternalAgentSession(db, params);
 	const lifecycle = session
 		? readExternalAgentKnowledgeLifecycle(session.metadata)
@@ -173,7 +167,6 @@ export async function listStaleExternalAgentKnowledgeSessions(
 		limit: number;
 	},
 ): Promise<ExternalAgentSession[]> {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const rows = await db
 		.select()
 		.from(externalAgentSessions)

@@ -1,4 +1,9 @@
 import {
+	apps,
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "@tedix/db/schema-pg/core";
+import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
@@ -13,7 +18,7 @@ import {
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createApiKey } from "@tedix/db/queries/api-keys/lifecycle";
-import * as agentTables from "@tedix/db/schema/external-agent-identity";
+
 import { issueExternalAgentWorkloadGrant } from "@tedix/auth/workload-identity";
 import type { BaseContext } from "../orpc";
 
@@ -65,6 +70,15 @@ beforeEach(async () => {
 	forgetMcpServerClients();
 	core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG);
+	await core.db
+		.insert(apps)
+		.values({
+			id: "example",
+			name: "Example",
+			slug: "example",
+			organizationId: ORG,
+			metadata: { mcpConfig: { descopeResourceId: "fixture-resource" } },
+		});
 
 	db = core.db;
 	pending = [];
@@ -75,7 +89,7 @@ beforeEach(async () => {
 	});
 	rawKey = key.rawKey;
 	keyId = key.apiKey.id;
-	await db.insert(agentTables.externalAgentPrincipals).values({
+	await db.insert(externalAgentPrincipals).values({
 		id: PRINCIPAL,
 		organizationId: ORG,
 		key: "fixture-cloud",
@@ -87,7 +101,7 @@ beforeEach(async () => {
 		createdById: "fixture-owner",
 		metadata: { platform: "codex-cloud", allowedScopes: ["mcp:work.read"] },
 	});
-	await db.insert(agentTables.externalAgentSessions).values({
+	await db.insert(externalAgentSessions).values({
 		id: SESSION,
 		organizationId: ORG,
 		principalId: PRINCIPAL,
@@ -139,11 +153,6 @@ function client(
 			pending.push(p);
 		},
 	} as BaseContext;
-	vi.spyOn(db.query.apps, "findFirst").mockResolvedValue({
-		organizationId: ORG,
-		slug: "example",
-		metadata: { mcpConfig: { descopeResourceId: "fixture-resource" } },
-	} as never);
 	return createRouterClient(externalAgentIdentityContractRouter, {
 		context: ctx,
 	});

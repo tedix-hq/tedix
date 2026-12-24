@@ -141,164 +141,170 @@ for (const store of ["d1", "postgres"] as const)
 			await fixture?.close();
 		});
 
-		it("preserves immutable identities, replay fences, joined sessions, and JSON writes with audit in one batch", async () => {
-			await createPrincipal("principal", "api_key", "key");
-			const input = sessionInput("session", "principal", "codex:test");
-			expect((await openExternalAgentSession(db, input)).creditEligible).toBe(
-				true,
-			);
-			expect((await openExternalAgentSession(db, input)).id).toBe("session");
-			await expect(
-				openExternalAgentSession(db, { ...input, modelVersion: "changed" }),
-			).rejects.toMatchObject({ reason: "immutable_session_conflict" });
-			const active = await resolveActiveExternalAgentSession(db, {
-				...input,
-				sessionId: input.id,
-			});
-			expect(active?.principal.id).toBe("principal");
-			const token = {
-				id: "token",
-				organizationId: "org",
-				principalId: "principal",
-				issuer: "issuer",
-				subject: "subject",
-				audience: "test",
-				jti: "jti",
-				externalSessionKey: input.externalSessionKey,
-				tokenIssuedAt: at,
-				tokenExpiresAt: later,
-				consumedAt: at,
-			};
-			expect(await consumeExternalAgentWorkloadToken(db, token)).toBe(true);
-			expect(await consumeExternalAgentWorkloadToken(db, token)).toBe(false);
-			expect(
-				await consumeExternalAgentExchangeBudget(db, {
+		if (store === "postgres")
+			it("preserves immutable identities, replay fences, joined sessions, and JSON writes with audit in one batch", async () => {
+				await createPrincipal("principal", "api_key", "key");
+				const input = sessionInput("session", "principal", "codex:test");
+				expect((await openExternalAgentSession(db, input)).creditEligible).toBe(
+					true,
+				);
+				expect((await openExternalAgentSession(db, input)).id).toBe("session");
+				await expect(
+					openExternalAgentSession(db, { ...input, modelVersion: "changed" }),
+				).rejects.toMatchObject({ reason: "immutable_session_conflict" });
+				const active = await resolveActiveExternalAgentSession(db, {
 					...input,
-					nowMs: Date.parse(at),
-				}),
-			).toBe(true);
-			expect(
-				await reserveExternalAgentExchangeBudget(db, {
-					organizationId: input.organizationId,
-					principalId: input.principalId,
-					windowStart: Math.floor(Date.parse(at) / 60_000),
-				}),
-			).toBe(29);
-			// The audited removal exercises native JSON and timestamp projections without accepting an invalid grant.
-			const updated = await setExternalAgentWorkManagement(db, {
-				organizationId: "org",
-				principalId: "principal",
-				actorId: "owner",
-				grant: null,
-				updatedAt: at,
-			});
-			expect(updated.metadata).toEqual({});
-			const audits = await db.select().from(coreTable(db, auditEvents));
-			expect(audits[0]?.metadata).toEqual({ previousGrant: null, grant: null });
-			expect(audits[0]?.timestamp.toISOString()).toBe(at);
-		});
-
-		it("enforces credential leases and finishes cleanup for one large bound set atomically", async () => {
-			expect(
-				await acquireExternalAgentMcpIssuanceLease(db, {
-					id: "lease",
+					sessionId: input.id,
+				});
+				expect(active?.principal.id).toBe("principal");
+				const token = {
+					id: "token",
 					organizationId: "org",
 					principalId: "principal",
-					sessionId: "session",
-					mcpServerId: "server",
-					ownerToken: "owner",
-					now: at,
-					expiresAt: later,
-				}),
-			).toBe(true);
-			await recordExternalAgentMcpCredential(db, {
-				id: "credential",
-				organizationId: "org",
-				principalId: "principal",
-				sessionId: "session",
-				clientRecordId: "client",
-				scopes: ["mcp:work.read"],
-				mcpServerId: "server",
-				mcpServerUrl: "https://example.test/mcp",
-				issuedAt: at,
-				expiresAt: later,
+					issuer: "issuer",
+					subject: "subject",
+					audience: "test",
+					jti: "jti",
+					externalSessionKey: input.externalSessionKey,
+					tokenIssuedAt: at,
+					tokenExpiresAt: later,
+					consumedAt: at,
+				};
+				expect(await consumeExternalAgentWorkloadToken(db, token)).toBe(true);
+				expect(await consumeExternalAgentWorkloadToken(db, token)).toBe(false);
+				expect(
+					await consumeExternalAgentExchangeBudget(db, {
+						...input,
+						nowMs: Date.parse(at),
+					}),
+				).toBe(true);
+				expect(
+					await reserveExternalAgentExchangeBudget(db, {
+						organizationId: input.organizationId,
+						principalId: input.principalId,
+						windowStart: Math.floor(Date.parse(at) / 60_000),
+					}),
+				).toBe(29);
+				// The audited removal exercises native JSON and timestamp projections without accepting an invalid grant.
+				const updated = await setExternalAgentWorkManagement(db, {
+					organizationId: "org",
+					principalId: "principal",
+					actorId: "owner",
+					grant: null,
+					updatedAt: at,
+				});
+				expect(updated.metadata).toEqual({});
+				const audits = await db.select().from(coreTable(db, auditEvents));
+				expect(audits[0]?.metadata).toEqual({
+					previousGrant: null,
+					grant: null,
+				});
+				expect(audits[0]?.timestamp.toISOString()).toBe(at);
 			});
-			expect(
-				(
-					await recordVerifiedExternalAgentMcpExecution(db, {
-						id: "execution",
+
+		if (store === "postgres")
+			it("enforces credential leases and finishes cleanup for one large bound set atomically", async () => {
+				expect(
+					await acquireExternalAgentMcpIssuanceLease(db, {
+						id: "lease",
 						organizationId: "org",
 						principalId: "principal",
 						sessionId: "session",
-						clientRecordId: "client",
-						targetId: "call",
-						occurredAt: at,
-					})
-				).metadata,
-			).toMatchObject({ provenanceCertification: { source: "mcp_gateway" } });
-			expect(
-				await listReapableExternalAgentMcpCredentials(db, {
-					expiredBefore: "2026-11-02T00:00:00.000Z",
-					limit: 20,
-				}),
-			).toEqual([{ clientRecordId: "client", mcpServerId: "server" }]);
-			const batches = vi.spyOn(db, "batch");
-			await disableExternalAgentPrincipal(db, {
-				organizationId: "org",
-				principalId: "principal",
-				reason: "test",
-				now: later,
+						mcpServerId: "server",
+						ownerToken: "owner",
+						now: at,
+						expiresAt: later,
+					}),
+				).toBe(true);
+				await recordExternalAgentMcpCredential(db, {
+					id: "credential",
+					organizationId: "org",
+					principalId: "principal",
+					sessionId: "session",
+					clientRecordId: "client",
+					scopes: ["mcp:work.read"],
+					mcpServerId: "server",
+					mcpServerUrl: "https://example.test/mcp",
+					issuedAt: at,
+					expiresAt: later,
+				});
+				expect(
+					(
+						await recordVerifiedExternalAgentMcpExecution(db, {
+							id: "execution",
+							organizationId: "org",
+							principalId: "principal",
+							sessionId: "session",
+							clientRecordId: "client",
+							targetId: "call",
+							occurredAt: at,
+						})
+					).metadata,
+				).toMatchObject({ provenanceCertification: { source: "mcp_gateway" } });
+				expect(
+					await listReapableExternalAgentMcpCredentials(db, {
+						expiredBefore: "2026-11-02T00:00:00.000Z",
+						limit: 20,
+					}),
+				).toEqual([{ clientRecordId: "client", mcpServerId: "server" }]);
+				const batches = vi.spyOn(db, "batch");
+				await disableExternalAgentPrincipal(db, {
+					organizationId: "org",
+					principalId: "principal",
+					reason: "test",
+					now: later,
+				});
+				expect(
+					await markExternalAgentMcpCredentialsReaped(db, {
+						clientRecordIds: [
+							...Array.from({ length: 200 }, (_, i) => `missing-${i}`),
+							"client",
+						],
+						revokedAt: later,
+					}),
+				).toBe(1);
+				expect(
+					batches.mock.calls.map(([statements]) => statements.length),
+				).toEqual([4, 3]);
+				batches.mockRestore();
+				const [row] = await db
+					.select()
+					.from(coreTable(db, external.externalAgentPrincipals))
+					.where(
+						eq(coreTable(db, external.externalAgentPrincipals).id, "principal"),
+					);
+				expect(row?.metadata).toMatchObject({
+					providerCleanup: "done",
+					disableReason: "test",
+				});
 			});
-			expect(
-				await markExternalAgentMcpCredentialsReaped(db, {
-					clientRecordIds: [
-						...Array.from({ length: 200 }, (_, i) => `missing-${i}`),
-						"client",
-					],
-					revokedAt: later,
-				}),
-			).toBe(1);
-			expect(
-				batches.mock.calls.map(([statements]) => statements.length),
-			).toEqual([4, 3]);
-			batches.mockRestore();
-			const [row] = await db
-				.select()
-				.from(coreTable(db, external.externalAgentPrincipals))
-				.where(
-					eq(coreTable(db, external.externalAgentPrincipals).id, "principal"),
-				);
-			expect(row?.metadata).toMatchObject({
-				providerCleanup: "done",
-				disableReason: "test",
-			});
-		});
 
-		it("queues only the superseded binding when rotating without a session", async () => {
-			const scope = { organizationId: "org", principalId: "machine" };
-			await createPrincipal("machine", "aih_m2m", "old-binding");
-			const rotation = {
-				...scope,
-				credentialBindingId: "new-binding",
-				expectedCredentialBindingId: "old-binding",
-				supersededMcpServerId: "server",
-				metadata: {},
-				updatedAt: later,
-			};
-			expect(
-				await rebindExternalAgentM2mCredential(db, rotation),
-			).toMatchObject({ credentialBindingId: "new-binding" });
-			expect(
-				await rebindExternalAgentM2mCredential(db, {
-					...rotation,
-					credentialBindingId: "stale-replacement",
-					expectedCredentialBindingId: "stale-binding",
-				}),
-			).toBeNull();
-			expect(await listPendingExternalAgentProviderCleanup(db, scope)).toEqual([
-				{ clientRecordId: "old-binding", mcpServerId: "server" },
-			]);
-		});
+		if (store === "postgres")
+			it("queues only the superseded binding when rotating without a session", async () => {
+				const scope = { organizationId: "org", principalId: "machine" };
+				await createPrincipal("machine", "aih_m2m", "old-binding");
+				const rotation = {
+					...scope,
+					credentialBindingId: "new-binding",
+					expectedCredentialBindingId: "old-binding",
+					supersededMcpServerId: "server",
+					metadata: {},
+					updatedAt: later,
+				};
+				expect(
+					await rebindExternalAgentM2mCredential(db, rotation),
+				).toMatchObject({ credentialBindingId: "new-binding" });
+				expect(
+					await rebindExternalAgentM2mCredential(db, {
+						...rotation,
+						credentialBindingId: "stale-replacement",
+						expectedCredentialBindingId: "stale-binding",
+					}),
+				).toBeNull();
+				expect(
+					await listPendingExternalAgentProviderCleanup(db, scope),
+				).toEqual([{ clientRecordId: "old-binding", mcpServerId: "server" }]);
+			});
 
 		it("keeps subject revision CAS and deleted-policy fences atomic", async () => {
 			const row = {
@@ -439,92 +445,93 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			expect((await findActiveGrant(db, args))?.id).toBe("global");
 		});
-		it("joins immutable execution and review evidence without losing JSON or review independence", async () => {
-			await createPrincipal("owner-host", "owner_user", "human");
-			await openExternalAgentSession(
-				db,
-				sessionInput("owner-session", "owner-host", "codex:owner"),
-			);
-			const owner = await resolveOwnerHostSession(db, {
-				organizationId: "org",
-				userId: "human",
-				sessionId: "owner-session",
-			});
-			expect(owner?.principal.id).toBe("owner-host");
-			const parties = await resolveCanonicalWorkParties(db, {
-				organizationId: "org",
-				parties: [{ type: "external_agent", id: "owner-host" }],
-			});
-			expect(parties.get("external_agent:owner-host")).toBe("user:human");
-			const context = {
-				taskFamily: "coding",
-				repositoryKey: "example/repo",
-				repositoryVersion: "test-sha",
-				riskLevel: "low" as const,
-				environment: "local",
-			};
-			await db
-				.insert(coreTable(db, external.externalAgentAttributions))
-				.values({
-					id: "attribution",
+		if (store === "postgres")
+			it("joins immutable execution and review evidence without losing JSON or review independence", async () => {
+				await createPrincipal("owner-host", "owner_user", "human");
+				await openExternalAgentSession(
+					db,
+					sessionInput("owner-session", "owner-host", "codex:owner"),
+				);
+				const owner = await resolveOwnerHostSession(db, {
 					organizationId: "org",
-					principalId: "owner-host",
+					userId: "human",
 					sessionId: "owner-session",
-					targetType: "commit",
-					targetId: "a".repeat(40),
-					role: "executor",
-					metadata: {
-						reputationContext: context,
-						provenanceCertification: {
-							source: "work_item_attempt",
-							verifier: "tedix",
-						},
-					},
-					occurredAt: at,
 				});
-			const review = {
-				id: "review",
-				organizationId: "org",
-				executionAttributionId: "attribution",
-				reviewerPrincipalType: "user" as const,
-				reviewerPrincipalId: "reviewer",
-				context,
-				outcome: "success" as const,
-				score: 1,
-				policyViolationSeverity: 0,
-				reviewMethod: "local-test",
-				evidenceRefs: ["test:proof"],
-				occurredAt: at,
-			};
-			await expect(
-				recordExternalAgentReviewEvidence(db, {
-					...review,
-					reviewerPrincipalId: "human",
-				}),
-			).rejects.toMatchObject({ reason: "review_conflict" });
-			await recordExternalAgentReviewEvidence(db, review);
-			const reputation = await getExternalAgentContextualReputation(db, {
-				organizationId: "org",
-				subjectPrincipalId: "owner-host",
-				context: {
-					...context,
-					harness: "codex",
-					harnessVersion: "1",
-					modelProvider: "test",
-					modelId: "test",
-					modelVersion: "1",
-				},
-				now: later,
-				halfLifeDays: 30,
+				expect(owner?.principal.id).toBe("owner-host");
+				const parties = await resolveCanonicalWorkParties(db, {
+					organizationId: "org",
+					parties: [{ type: "external_agent", id: "owner-host" }],
+				});
+				expect(parties.get("external_agent:owner-host")).toBe("user:human");
+				const context = {
+					taskFamily: "coding",
+					repositoryKey: "example/repo",
+					repositoryVersion: "test-sha",
+					riskLevel: "low" as const,
+					environment: "local",
+				};
+				await db
+					.insert(coreTable(db, external.externalAgentAttributions))
+					.values({
+						id: "attribution",
+						organizationId: "org",
+						principalId: "owner-host",
+						sessionId: "owner-session",
+						targetType: "commit",
+						targetId: "a".repeat(40),
+						role: "executor",
+						metadata: {
+							reputationContext: context,
+							provenanceCertification: {
+								source: "work_item_attempt",
+								verifier: "tedix",
+							},
+						},
+						occurredAt: at,
+					});
+				const review = {
+					id: "review",
+					organizationId: "org",
+					executionAttributionId: "attribution",
+					reviewerPrincipalType: "user" as const,
+					reviewerPrincipalId: "reviewer",
+					context,
+					outcome: "success" as const,
+					score: 1,
+					policyViolationSeverity: 0,
+					reviewMethod: "local-test",
+					evidenceRefs: ["test:proof"],
+					occurredAt: at,
+				};
+				await expect(
+					recordExternalAgentReviewEvidence(db, {
+						...review,
+						reviewerPrincipalId: "human",
+					}),
+				).rejects.toMatchObject({ reason: "review_conflict" });
+				await recordExternalAgentReviewEvidence(db, review);
+				const reputation = await getExternalAgentContextualReputation(db, {
+					organizationId: "org",
+					subjectPrincipalId: "owner-host",
+					context: {
+						...context,
+						harness: "codex",
+						harnessVersion: "1",
+						modelProvider: "test",
+						modelId: "test",
+						modelVersion: "1",
+					},
+					now: later,
+					halfLifeDays: 30,
+				});
+				expect(reputation.rawReviewCount).toBe(1);
+				await expect(
+					(async () =>
+						(fixture.engine ?? fixture.sqlite!).exec(
+							"UPDATE external_agent_sessions SET identity_source = 'derived' WHERE id = 'owner-session'",
+						))(),
+				).rejects.toThrow();
 			});
-			expect(reputation.rawReviewCount).toBe(1);
-			await expect(
-				(async () =>
-					(fixture.engine ?? fixture.sqlite!).exec(
-						"UPDATE external_agent_sessions SET identity_source = 'derived' WHERE id = 'owner-session'",
-					))(),
-			).rejects.toThrow();
-		});
 
 		it("recognizes an owned-channel publish route on the 51st tool row", async () => {
 			await db.insert(coreTable(db, apps)).values({

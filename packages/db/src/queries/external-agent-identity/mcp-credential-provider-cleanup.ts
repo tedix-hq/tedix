@@ -1,12 +1,10 @@
-import { jsonWrite } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import {
+	externalAgentBindingCleanup,
+	externalAgentMcpCredentials,
+	externalAgentPrincipals,
+} from "../../schema-pg/core";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	externalAgentBindingCleanup as d1ExternalAgentBindingCleanup,
-	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-} from "../../schema/external-agent-identity";
 import { noOutstandingProviderCleanup } from "./mcp-credential-reaping";
 import { ExternalAgentIdentityError } from "./errors";
 
@@ -14,11 +12,7 @@ export async function listPendingExternalAgentProviderCleanup(
 	db: DbClient,
 	params: { organizationId: string; principalId: string },
 ) {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	const bindingCleanup = externalAgentBindingCleanup;
 	const pending = db
 		.select({
 			clientRecordId: externalAgentMcpCredentials.clientRecordId,
@@ -65,11 +59,10 @@ export async function finishExternalAgentProviderCleanup(
 	db: DbClient,
 	params: { organizationId: string; principalId: string; failed: boolean },
 ) {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const [row] = await db
 		.update(externalAgentPrincipals)
 		.set({
-			metadata: sql`CASE WHEN ${noOutstandingProviderCleanup(db)} THEN ${jsonWrite(db, externalAgentPrincipals.metadata, ["providerCleanup"], "done")} ELSE ${jsonWrite(db, externalAgentPrincipals.metadata, ["providerCleanup"], params.failed ? "failed" : "pending")} END`,
+			metadata: sql`CASE WHEN ${noOutstandingProviderCleanup()} THEN ${externalAgentPrincipals.metadata} || jsonb_build_object('providerCleanup', 'done') ELSE ${externalAgentPrincipals.metadata} || jsonb_build_object('providerCleanup', ${params.failed ? "failed" : "pending"}::text) END`,
 		})
 		.where(
 			and(

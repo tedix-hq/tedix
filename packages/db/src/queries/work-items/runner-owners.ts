@@ -3,7 +3,7 @@ import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { dispatcherHealthReports as d1DispatcherHealthReports } from "../../schema/dispatcher-health";
-import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
+import { externalAgentPrincipals } from "../../schema-pg/core";
 import type { WorkItem } from "../../schema/work-items";
 import { canonicalWorkPartyOwner } from "../external-agent-identity/canonical-party";
 
@@ -39,13 +39,13 @@ export async function workRunnerOwnerIdsByExecutor(
 ): Promise<Map<string, string[]>> {
 	const result = new Map<string, string[]>();
 	if (!executorIds.length) return result;
-	const principals = coreTable(db, d1ExternalAgentPrincipals);
+	const principals = externalAgentPrincipals;
 	const reports = coreTable(db, d1DispatcherHealthReports);
 	const [principalRows, laneRows] = await Promise.all([
 		db
 			.select({
 				principalId: principals.id,
-				ownerId: canonicalWorkPartyOwner(db, principals).as("runner_owner_id"),
+				ownerId: canonicalWorkPartyOwner().as("runner_owner_id"),
 			})
 			.from(principals)
 			.where(

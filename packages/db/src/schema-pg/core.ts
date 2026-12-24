@@ -4194,11 +4194,24 @@ export const externalAgentAttributions = pgTable(
 		organizationId: text("organization_id").notNull(),
 		principalId: text("principal_id").notNull(),
 		sessionId: text("session_id").notNull(),
-		targetType: text("target_type").notNull(),
+		targetType: text("target_type", {
+			enum: [
+				"work_item_attempt",
+				"work_item_event",
+				"mcp_execution",
+				"review",
+				"commit",
+			],
+		}).notNull(),
 		targetId: text("target_id").notNull(),
-		role: text("role").notNull(),
+		role: text("role", {
+			enum: ["executor", "reviewer", "attester"],
+		}).notNull(),
 		workItemId: text("work_item_id"),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		occurredAt: text("occurred_at").notNull(),
 	},
 	(t) => [
@@ -4319,13 +4332,15 @@ export const externalAgentMcpCredentials = pgTable(
 		clientRecordId: text("client_record_id").notNull(),
 		mcpServerId: text("mcp_server_id").notNull(),
 		mcpServerUrl: text("mcp_server_url").notNull(),
-		status: text("status").notNull().default("active"),
+		status: text("status", { enum: ["active", "revoked"] })
+			.notNull()
+			.default("active"),
 		issuedAt: text("issued_at").notNull(),
 		expiresAt: text("expires_at").notNull(),
 		revokedAt: text("revoked_at"),
 		providerCleanupAt: text("provider_cleanup_at"),
 		clientId: text("client_id"),
-		scopes: jsonb("scopes"),
+		scopes: jsonb("scopes").$type<string[]>(),
 		providerCleanupAttemptedAt: text("provider_cleanup_attempted_at"),
 	},
 	(t) => [
@@ -4411,12 +4426,23 @@ export const externalAgentPrincipals = pgTable(
 		organizationId: text("organization_id").notNull(),
 		key: text("key").notNull(),
 		displayName: text("display_name").notNull(),
-		status: text("status").notNull().default("active"),
-		credentialBindingType: text("credential_binding_type").notNull(),
+		status: text("status", {
+			enum: ["active", "suspended", "retired"],
+		})
+			.notNull()
+			.default("active"),
+		credentialBindingType: text("credential_binding_type", {
+			enum: ["api_key", "github_actions_oidc", "owner_user", "aih_m2m"],
+		}).notNull(),
 		credentialBindingId: text("credential_binding_id").notNull(),
-		createdByType: text("created_by_type").notNull(),
+		createdByType: text("created_by_type", {
+			enum: ["user", "api_key", "platform"],
+		}).notNull(),
 		createdById: text("created_by_id").notNull(),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -4469,18 +4495,26 @@ export const externalAgentReviewEvidence = pgTable(
 		executionAttributionId: text("execution_attribution_id").notNull(),
 		subjectPrincipalId: text("subject_principal_id").notNull(),
 		subjectSessionId: text("subject_session_id").notNull(),
-		reviewerPrincipalType: text("reviewer_principal_type").notNull(),
+		reviewerPrincipalType: text("reviewer_principal_type", {
+			enum: ["user", "certification_service", "external_agent"],
+		}).notNull(),
 		reviewerPrincipalId: text("reviewer_principal_id").notNull(),
 		reviewerSessionId: text("reviewer_session_id"),
-		targetType: text("target_type").notNull(),
+		targetType: text("target_type", {
+			enum: ["work_item", "commit", "mcp_execution"],
+		}).notNull(),
 		targetId: text("target_id").notNull(),
 		workItemId: text("work_item_id"),
 		taskFamily: text("task_family").notNull(),
 		repositoryKey: text("repository_key").notNull(),
 		repositoryVersion: text("repository_version").notNull(),
-		riskLevel: text("risk_level").notNull(),
+		riskLevel: text("risk_level", {
+			enum: ["low", "medium", "high", "critical"],
+		}).notNull(),
 		environment: text("environment").notNull(),
-		outcome: text("outcome").notNull(),
+		outcome: text("outcome", {
+			enum: ["success", "partial", "failure", "policy_violation"],
+		}).notNull(),
 		score: doublePrecision("score").notNull(),
 		policyViolationSeverity: bigint("policy_violation_severity", {
 			mode: "number",
@@ -4488,11 +4522,15 @@ export const externalAgentReviewEvidence = pgTable(
 			.notNull()
 			.default(0),
 		reviewMethod: text("review_method").notNull(),
-		evidenceRefs: jsonb("evidence_refs").notNull(),
+		evidenceRefs: jsonb("evidence_refs").$type<string[]>().notNull(),
 		contextHash: text("context_hash").notNull(),
-		resolutionStatus: text("resolution_status").notNull().default("open"),
+		resolutionStatus: text("resolution_status", {
+			enum: ["open", "remediated"],
+		})
+			.notNull()
+			.default("open"),
 		resolutionEvidenceRef: text("resolution_evidence_ref"),
-		resolvedByType: text("resolved_by_type"),
+		resolvedByType: text("resolved_by_type", { enum: ["user", "api_key"] }),
 		resolvedById: text("resolved_by_id"),
 		resolvedAt: text("resolved_at"),
 		occurredAt: text("occurred_at").notNull(),
@@ -4606,13 +4644,20 @@ export const externalAgentSessions = pgTable(
 		modelProvider: text("model_provider").notNull(),
 		modelId: text("model_id").notNull(),
 		modelVersion: text("model_version").notNull(),
-		identitySource: text("identity_source").notNull(),
-		status: text("status").notNull().default("active"),
+		identitySource: text("identity_source", {
+			enum: ["native", "explicit", "derived"],
+		}).notNull(),
+		status: text("status", { enum: ["active", "ended"] })
+			.notNull()
+			.default("active"),
 		creditEligible: boolean("credit_eligible").notNull().default(true),
 		startedAt: text("started_at").notNull(),
 		lastSeenAt: text("last_seen_at").notNull(),
 		endedAt: text("ended_at"),
-		metadata: jsonb("metadata").notNull().default({}),
+		metadata: jsonb("metadata")
+			.$type<Record<string, JsonValue>>()
+			.notNull()
+			.default({}),
 	},
 	(t) => [
 		uniqueIndex("uniq_external_agent_session_org_principal_id").on(

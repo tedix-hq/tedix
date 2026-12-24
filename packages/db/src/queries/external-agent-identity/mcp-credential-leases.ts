@@ -1,14 +1,13 @@
-import { coreTable } from "../../core-store/client";
-import { and, eq, exists, gt, lte, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import type { DbClient } from "../../client";
 import {
-	type ExternalAgentMcpCredential,
-	externalAgentMcpIssuanceLeases as d1ExternalAgentMcpIssuanceLeases,
-	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-	externalAgentSessions as d1ExternalAgentSessions,
-} from "../../schema/external-agent-identity";
+	externalAgentMcpIssuanceLeases,
+	externalAgentMcpCredentials,
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema-pg/core";
+import { and, eq, exists, gt, lte, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { DbClient } from "../../client";
+import { type ExternalAgentMcpCredential } from "../../schema/external-agent-identity";
 import {
 	activePrincipalKey,
 	activeSessionScope,
@@ -30,12 +29,6 @@ export async function acquireExternalAgentMcpIssuanceLease(
 		expiresAt: string;
 	},
 ): Promise<boolean> {
-	const externalAgentMcpIssuanceLeases = coreTable(
-		db,
-		d1ExternalAgentMcpIssuanceLeases,
-	);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const activeSession = alias(externalAgentSessions, "active_session");
 	const activePrincipal = alias(externalAgentPrincipals, "active_principal");
 	const rows = await db
@@ -94,10 +87,6 @@ export async function releaseExternalAgentMcpIssuanceLease(
 		ownerToken: string;
 	},
 ): Promise<void> {
-	const externalAgentMcpIssuanceLeases = coreTable(
-		db,
-		d1ExternalAgentMcpIssuanceLeases,
-	);
 	await db
 		.delete(externalAgentMcpIssuanceLeases)
 		.where(
@@ -127,16 +116,6 @@ export async function refreshExternalAgentMcpCredentialUnderLease(
 		leaseNow: string;
 	},
 ): Promise<ExternalAgentMcpCredential> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentMcpIssuanceLeases = coreTable(
-		db,
-		d1ExternalAgentMcpIssuanceLeases,
-	);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const activeSession = alias(externalAgentSessions, "active_session");
 	const activePrincipal = alias(externalAgentPrincipals, "active_principal");
 	const issuanceLease = alias(externalAgentMcpIssuanceLeases, "issuance_lease");
@@ -223,16 +202,6 @@ export async function recordExternalAgentMcpCredentialUnderLease(
 		leaseNow: string;
 	},
 ): Promise<ExternalAgentMcpCredential> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentMcpIssuanceLeases = coreTable(
-		db,
-		d1ExternalAgentMcpIssuanceLeases,
-	);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const activeSession = alias(externalAgentSessions, "active_session");
 	const activePrincipal = alias(externalAgentPrincipals, "active_principal");
 	const issuanceLease = alias(externalAgentMcpIssuanceLeases, "issuance_lease");

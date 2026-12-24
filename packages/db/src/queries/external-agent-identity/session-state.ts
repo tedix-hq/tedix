@@ -1,12 +1,9 @@
-import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import { pgTextArray } from "../../core-store/dialect";
+import { externalAgentSessions } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type ExternalAgentSession,
-	externalAgentSessions as d1ExternalAgentSessions,
-} from "../../schema/external-agent-identity";
+import { type ExternalAgentSession } from "../../schema/external-agent-identity";
 import { ExternalAgentIdentityError } from "./errors";
 import { getExternalAgentPrincipal } from "./principal-reads";
 
@@ -14,7 +11,6 @@ export async function getExternalAgentSession(
 	db: DbClient,
 	params: { organizationId: string; principalId: string; sessionId: string },
 ): Promise<ExternalAgentSession | null> {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const rows = await db
 		.select()
 		.from(externalAgentSessions)
@@ -67,7 +63,6 @@ export function buildExternalAgentSessionHarnessesByIdsStatement(
 	db: DbQueryClient,
 	params: { organizationId: string; sessionIds: readonly string[] },
 ) {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	return db
 		.select({
 			id: externalAgentSessions.id,
@@ -77,13 +72,8 @@ export function buildExternalAgentSessionHarnessesByIdsStatement(
 		.from(externalAgentSessions)
 		.where(
 			and(
-				// D1's planner prefers an organization index over the primary key
-				// for `id IN json_each(...)` and reads every session of the
-				// organization; the unary plus keeps it on the primary key.
-				coreStore(db) === "d1"
-					? sql`${sqliteIndexHint(db, externalAgentSessions.organizationId)} = ${params.organizationId}`
-					: eq(externalAgentSessions.organizationId, params.organizationId),
-				anyIds(db, externalAgentSessions.id, params.sessionIds),
+				eq(externalAgentSessions.organizationId, params.organizationId),
+				sql`${externalAgentSessions.id} = ANY(${pgTextArray(params.sessionIds)}::text[])`,
 			),
 		);
 }

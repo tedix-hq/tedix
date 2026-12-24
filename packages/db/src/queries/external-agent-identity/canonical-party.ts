@@ -1,5 +1,5 @@
-import { anyIds, jsonRead, coreStore } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import { pgTextArray } from "../../core-store/dialect";
+import { externalAgentPrincipals } from "../../schema-pg/core";
 /**
  * Canonical accountable PARTY for separation-of-duties comparisons.
  *
@@ -14,7 +14,6 @@ import { coreTable } from "../../core-store/client";
 
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
 
 export interface WorkPartyRef {
 	type: string;
@@ -47,16 +46,13 @@ export function isSameCanonicalParty(
 const MAX_RESOLVED_EXTERNAL_PRINCIPALS = 50;
 
 /** The human party represented by a principal, independent of its current status. */
-export function canonicalWorkPartyOwner(
-	db: object,
-	externalAgentPrincipals: typeof d1ExternalAgentPrincipals,
-) {
+export function canonicalWorkPartyOwner() {
 	return sql<string | null>`CASE
 				WHEN ${externalAgentPrincipals.credentialBindingType} = 'owner_user' THEN ${externalAgentPrincipals.credentialBindingId}
 				WHEN ${externalAgentPrincipals.credentialBindingType} = 'api_key'
-					AND ${coreStore(db) === "postgres" ? sql`jsonb_typeof(${externalAgentPrincipals.metadata} -> 'representedUserId')` : sql`json_type(${externalAgentPrincipals.metadata}, '$.representedUserId')`} = ${coreStore(db) === "postgres" ? "string" : "text"}
-					AND length(trim(${jsonRead(db, externalAgentPrincipals.metadata, ["representedUserId"])})) > 0
-				THEN ${jsonRead(db, externalAgentPrincipals.metadata, ["representedUserId"])}
+					AND jsonb_typeof(${externalAgentPrincipals.metadata} -> 'representedUserId') = 'string'
+					AND length(trim(${externalAgentPrincipals.metadata} ->> 'representedUserId')) > 0
+				THEN ${externalAgentPrincipals.metadata} ->> 'representedUserId'
 				ELSE NULL END`;
 }
 
@@ -68,7 +64,6 @@ export async function resolveCanonicalWorkParties(
 	db: DbQueryClient,
 	params: { organizationId: string; parties: readonly WorkPartyRef[] },
 ): Promise<CanonicalPartyMap> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const principalIds = [
 		...new Set(
 			params.parties
@@ -85,14 +80,14 @@ export async function resolveCanonicalWorkParties(
 	const rows = await db
 		.select({
 			principalId: externalAgentPrincipals.id,
-			ownerUserId: canonicalWorkPartyOwner(db, externalAgentPrincipals),
+			ownerUserId: canonicalWorkPartyOwner(),
 		})
 		.from(externalAgentPrincipals)
 		.where(
 			and(
 				eq(externalAgentPrincipals.organizationId, params.organizationId),
 				// bound-params: capped to 50 distinct principal ids above.
-				anyIds(db, externalAgentPrincipals.id, principalIds),
+				sql`${externalAgentPrincipals.id} = ANY(${pgTextArray(principalIds)}::text[])`,
 			),
 		);
 	for (const row of rows) {

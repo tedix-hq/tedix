@@ -1,19 +1,12 @@
+import { pgTextArray } from "../../core-store/dialect";
 import {
-	jsonRead,
-	jsonWrite,
-	anyIds,
-	coreStore,
-	jsonParameter,
-} from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+	externalAgentBindingCleanup,
+	externalAgentMcpCredentials,
+	externalAgentMcpIssuanceLeases,
+	externalAgentPrincipals,
+} from "../../schema-pg/core";
 import { and, eq, gt, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	externalAgentBindingCleanup as d1ExternalAgentBindingCleanup,
-	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
-	externalAgentMcpIssuanceLeases as d1ExternalAgentMcpIssuanceLeases,
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-} from "../../schema/external-agent-identity";
 
 /**
  * List credentials whose Descope client should be deleted: expired active
@@ -31,12 +24,7 @@ export async function listReapableExternalAgentMcpCredentials(
 	db: DbClient,
 	params: { expiredBefore: string; limit: number },
 ): Promise<Array<{ clientRecordId: string; mcpServerId: string }>> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	const bindingCleanup = externalAgentBindingCleanup;
 	const reapable = and(
 		isNull(externalAgentMcpCredentials.providerCleanupAt),
 		or(
@@ -101,10 +89,7 @@ export async function listReapableExternalAgentMcpCredentials(
 			.from(candidates),
 	);
 	const quotaValues = quotas.map((quota, position) => ({ ...quota, position }));
-	const quotaSource =
-		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements(${jsonParameter(db, quotaValues)})`
-			: sql`json_each(${JSON.stringify(quotaValues)})`;
+	const quotaSource = sql`jsonb_array_elements(${sql.param(quotaValues, externalAgentMcpCredentials.scopes)}::jsonb)`;
 	return db
 		.with(ranked)
 		.select({
@@ -114,15 +99,10 @@ export async function listReapableExternalAgentMcpCredentials(
 		.from(ranked)
 		.innerJoin(
 			sql`${quotaSource} AS quota`,
-			eq(ranked.mcpServerId, jsonRead(db, sql`quota.value`, ["mcpServerId"])),
+			eq(ranked.mcpServerId, sql`quota.value ->> 'mcpServerId'`),
 		)
-		.where(
-			lte(ranked.rank, jsonRead(db, sql`quota.value`, ["share"], "number")),
-		)
-		.orderBy(
-			jsonRead(db, sql`quota.value`, ["position"], "number"),
-			ranked.rank,
-		);
+		.where(lte(ranked.rank, sql`(quota.value ->> 'share')::numeric`))
+		.orderBy(sql`(quota.value ->> 'position')::numeric`, ranked.rank);
 }
 
 /**
@@ -133,11 +113,7 @@ export async function markExternalAgentMcpCredentialCleanupAttempted(
 	db: DbClient,
 	params: { clientRecordIds: string[]; attemptedAt: string },
 ): Promise<void> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	const bindingCleanup = externalAgentBindingCleanup;
 	const cutoff = new Date(
 		Date.parse(params.attemptedAt) - 60_000,
 	).toISOString();
@@ -148,11 +124,7 @@ export async function markExternalAgentMcpCredentialCleanupAttempted(
 			.set({ providerCleanupAttemptedAt: params.attemptedAt })
 			.where(
 				and(
-					anyIds(
-						db,
-						externalAgentMcpCredentials.clientRecordId,
-						params.clientRecordIds,
-					),
+					sql`${externalAgentMcpCredentials.clientRecordId} = ANY(${pgTextArray(params.clientRecordIds)}::text[])`,
 					isNull(externalAgentMcpCredentials.providerCleanupAt),
 					or(
 						isNull(externalAgentMcpCredentials.providerCleanupAttemptedAt),
@@ -165,7 +137,7 @@ export async function markExternalAgentMcpCredentialCleanupAttempted(
 			.set({ attemptedAt: params.attemptedAt })
 			.where(
 				and(
-					anyIds(db, bindingCleanup.clientRecordId, params.clientRecordIds),
+					sql`${bindingCleanup.clientRecordId} = ANY(${pgTextArray(params.clientRecordIds)}::text[])`,
 					isNull(bindingCleanup.cleanedAt),
 					or(
 						isNull(bindingCleanup.attemptedAt),
@@ -186,12 +158,7 @@ export async function markExternalAgentMcpCredentialsReaped(
 	db: DbClient,
 	params: { clientRecordIds: string[]; revokedAt: string },
 ): Promise<number> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	const bindingCleanup = externalAgentBindingCleanup;
 	const [rows, bindings] = await db.batch([
 		db
 			.update(externalAgentMcpCredentials)
@@ -202,11 +169,7 @@ export async function markExternalAgentMcpCredentialsReaped(
 			})
 			.where(
 				and(
-					anyIds(
-						db,
-						externalAgentMcpCredentials.clientRecordId,
-						params.clientRecordIds,
-					),
+					sql`${externalAgentMcpCredentials.clientRecordId} = ANY(${pgTextArray(params.clientRecordIds)}::text[])`,
 					isNull(externalAgentMcpCredentials.providerCleanupAt),
 				),
 			)
@@ -216,7 +179,7 @@ export async function markExternalAgentMcpCredentialsReaped(
 			.set({ cleanedAt: params.revokedAt })
 			.where(
 				and(
-					anyIds(db, bindingCleanup.clientRecordId, params.clientRecordIds),
+					sql`${bindingCleanup.clientRecordId} = ANY(${pgTextArray(params.clientRecordIds)}::text[])`,
 					isNull(bindingCleanup.cleanedAt),
 				),
 			)
@@ -224,20 +187,15 @@ export async function markExternalAgentMcpCredentialsReaped(
 		db
 			.update(externalAgentPrincipals)
 			.set({
-				metadata: jsonWrite(
-					db,
-					externalAgentPrincipals.metadata,
-					["providerCleanup"],
-					"done",
-				),
+				metadata: sql`${externalAgentPrincipals.metadata} || jsonb_build_object('providerCleanup', 'done')`,
 			})
 			.where(
 				and(
-					sql`${jsonRead(db, externalAgentPrincipals.metadata, ["providerCleanup"])} IN ('pending', 'failed')`,
-					noOutstandingProviderCleanup(db),
+					sql`${externalAgentPrincipals.metadata} ->> 'providerCleanup' IN ('pending', 'failed')`,
+					noOutstandingProviderCleanup(),
 					or(
-						sql`EXISTS (SELECT 1 FROM ${externalAgentMcpCredentials} AS completed_cleanup WHERE completed_cleanup.organization_id = ${externalAgentPrincipals.organizationId} AND completed_cleanup.principal_id = ${externalAgentPrincipals.id} AND ${anyIds(db, sql`completed_cleanup.client_record_id`, params.clientRecordIds)})`,
-						sql`EXISTS (SELECT 1 FROM ${bindingCleanup} WHERE ${bindingCleanup.organizationId} = ${externalAgentPrincipals.organizationId} AND ${bindingCleanup.principalId} = ${externalAgentPrincipals.id} AND ${anyIds(db, bindingCleanup.clientRecordId, params.clientRecordIds)})`,
+						sql`EXISTS (SELECT 1 FROM ${externalAgentMcpCredentials} AS completed_cleanup WHERE completed_cleanup.organization_id = ${externalAgentPrincipals.organizationId} AND completed_cleanup.principal_id = ${externalAgentPrincipals.id} AND completed_cleanup.client_record_id = ANY(${pgTextArray(params.clientRecordIds)}::text[]))`,
+						sql`EXISTS (SELECT 1 FROM ${bindingCleanup} WHERE ${bindingCleanup.organizationId} = ${externalAgentPrincipals.organizationId} AND ${bindingCleanup.principalId} = ${externalAgentPrincipals.id} AND ${bindingCleanup.clientRecordId} = ANY(${pgTextArray(params.clientRecordIds)}::text[]))`,
 					),
 				),
 			),
@@ -264,11 +222,7 @@ export async function listHeldExternalAgentSessionClients(
 	},
 ): Promise<Set<string>> {
 	if (!params.clients.length) return new Set();
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const leases = coreTable(db, d1ExternalAgentMcpIssuanceLeases);
+	const leases = externalAgentMcpIssuanceLeases;
 	const sessions = params.clients.map(
 		({ organizationId, principalId, sessionId }) => ({
 			organizationId,
@@ -276,22 +230,15 @@ export async function listHeldExternalAgentSessionClients(
 			sessionId,
 		}),
 	);
-	const sessionSource =
-		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements(${jsonParameter(db, sessions)})`
-			: sql`json_each(${JSON.stringify(sessions)})`;
-	const target = (key: string) => jsonRead(db, sql`lease_target.value`, [key]);
+	const sessionSource = sql`jsonb_array_elements(${sql.param(sessions, externalAgentMcpCredentials.scopes)}::jsonb)`;
+	const target = (key: string) => sql`lease_target.value ->> ${key}::text`;
 	const [credentials, leased] = await Promise.all([
 		db
 			.select({ clientRecordId: externalAgentMcpCredentials.clientRecordId })
 			.from(externalAgentMcpCredentials)
 			.where(
 				and(
-					anyIds(
-						db,
-						externalAgentMcpCredentials.clientRecordId,
-						params.clients.map((client) => client.clientRecordId),
-					),
+					sql`${externalAgentMcpCredentials.clientRecordId} = ANY(${pgTextArray(params.clients.map((client) => client.clientRecordId))}::text[])`,
 					eq(externalAgentMcpCredentials.status, "active"),
 					gt(externalAgentMcpCredentials.expiresAt, params.now),
 				),
@@ -333,13 +280,8 @@ export async function listHeldExternalAgentSessionClients(
 	return held;
 }
 
-export function noOutstandingProviderCleanup(db: DbClient) {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+export function noOutstandingProviderCleanup() {
+	const bindingCleanup = externalAgentBindingCleanup;
 	return sql`NOT EXISTS (SELECT 1 FROM ${externalAgentMcpCredentials} AS pending_cleanup WHERE pending_cleanup.organization_id = ${externalAgentPrincipals.organizationId} AND pending_cleanup.principal_id = ${externalAgentPrincipals.id} AND pending_cleanup.status = 'revoked' AND pending_cleanup.provider_cleanup_at IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM ${bindingCleanup} WHERE ${bindingCleanup.organizationId} = ${externalAgentPrincipals.organizationId} AND ${bindingCleanup.principalId} = ${externalAgentPrincipals.id} AND ${bindingCleanup.cleanedAt} IS NULL)`;
 }

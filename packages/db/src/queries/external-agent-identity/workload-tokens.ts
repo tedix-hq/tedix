@@ -1,7 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { externalAgentWorkloadTokenUses } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import { externalAgentWorkloadTokenUses as d1ExternalAgentWorkloadTokenUses } from "../../schema/external-agent-identity";
 
 export interface ConsumeExternalAgentWorkloadTokenParams {
 	id: string;
@@ -22,10 +21,6 @@ export async function consumeExternalAgentWorkloadToken(
 	db: DbQueryClient,
 	params: ConsumeExternalAgentWorkloadTokenParams,
 ): Promise<boolean> {
-	const externalAgentWorkloadTokenUses = coreTable(
-		db,
-		d1ExternalAgentWorkloadTokenUses,
-	);
 	const rows = await db
 		.insert(externalAgentWorkloadTokenUses)
 		.values(params)
@@ -44,10 +39,6 @@ export async function findExternalAgentWorkloadTokenUse(
 	db: DbQueryClient,
 	params: { issuer: string; jti: string },
 ) {
-	const externalAgentWorkloadTokenUses = coreTable(
-		db,
-		d1ExternalAgentWorkloadTokenUses,
-	);
 	const rows = await db
 		.select({
 			id: externalAgentWorkloadTokenUses.id,

@@ -1,7 +1,5 @@
 import { implement } from "@orpc/server";
 import { externalAgentIdentityContract } from "@tedix/api-contract/contracts/external-agent-identity";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
-import { d1ClientFactory } from "@tedix/db/d1-client-factory";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { hasTenantToolPolicyFenceInOrganization } from "@tedix/db/queries/tenant-tool-policy/policies";
@@ -23,22 +21,10 @@ export const resolveSessionAuth = implement(
 		}
 		const params = { ...input, now: new Date().toISOString() };
 		const lookupStartedAt = performance.now();
-		let resolved = await resolveAuthorizedExternalAgentMcpSession(
+		const resolved = await resolveAuthorizedExternalAgentMcpSession(
 			context.db,
 			params,
 		);
-		if (!resolved && isD1CoreStore(context.env) && context.env.DB) {
-			// Replica lag must not deny a newly active session or credential.
-			const primary = d1ClientFactory().createDbSession(
-				context.env.DB,
-				null,
-				"first-primary",
-			);
-			resolved = await resolveAuthorizedExternalAgentMcpSession(
-				primary.db,
-				params,
-			);
-		}
 		context.serverTiming?.push(
 			`agent-session-lookup;dur=${(performance.now() - lookupStartedAt).toFixed(1)}`,
 		);
@@ -71,13 +57,7 @@ export const resolveSessionAuth = implement(
 					: undefined,
 				input.includeTenantPolicyPresence
 					? hasTenantToolPolicyFenceInOrganization(
-							isD1CoreStore(context.env) && context.env.DB
-								? d1ClientFactory().createDbSession(
-										context.env.DB,
-										null,
-										"first-primary",
-									).db
-								: context.db,
+							context.db,
 							organizationId,
 						).catch(() => undefined)
 					: undefined,

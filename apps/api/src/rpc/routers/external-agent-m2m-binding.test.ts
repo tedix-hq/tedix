@@ -1,4 +1,9 @@
 import {
+	apps,
+	apiKeys,
+	externalAgentPrincipals,
+} from "@tedix/db/schema-pg/core";
+import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
@@ -18,8 +23,7 @@ import { verifyExternalAgentWorkloadGrant } from "@tedix/auth/workload-identity"
 import { createDbClient } from "@tedix/db/client";
 import { listPendingExternalAgentProviderCleanup } from "@tedix/db/queries/external-agent-identity/mcp-credential-provider-cleanup";
 import { listReapableExternalAgentMcpCredentials } from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
-import { apiKeys } from "@tedix/db/schema/api-keys";
-import * as agentTables from "@tedix/db/schema/external-agent-identity";
+
 import {
 	afterEach,
 	beforeEach,
@@ -90,6 +94,17 @@ beforeEach(async () => {
 	vi.resetAllMocks();
 	core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG);
+	await core.db
+		.insert(apps)
+		.values(
+			["tedix-unified", "connect", "other-app"].map((slug) => ({
+				id: slug,
+				name: slug,
+				slug,
+				organizationId: ORG,
+				metadata: { mcpConfig: { descopeResourceId: "resource" } },
+			})),
+		);
 
 	db = core.db;
 	await db.insert(apiKeys).values({
@@ -100,7 +115,7 @@ beforeEach(async () => {
 		keyPreview: "legacy",
 		status: "active",
 	});
-	await db.insert(agentTables.externalAgentPrincipals).values({
+	await db.insert(externalAgentPrincipals).values({
 		id: KEY_PRINCIPAL,
 		organizationId: ORG,
 		key: "legacy",
@@ -114,9 +129,6 @@ beforeEach(async () => {
 	approveScopes(WRITE_SCOPES);
 	vi.mocked(createDescopeMcpServerClient).mockResolvedValue(BINDING);
 	vi.mocked(deleteDescopeMcpServerClient).mockResolvedValue(undefined as never);
-	vi.spyOn(db.query.apps, "findFirst").mockResolvedValue({
-		metadata: { mcpConfig: { descopeResourceId: "resource" } },
-	} as never);
 });
 afterEach(() => {
 	vi.restoreAllMocks();

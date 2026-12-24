@@ -1,24 +1,17 @@
 import { auditWriteTable } from "../audit-delivery/tables";
-import { jsonRead, dateTime, coreStore } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, exists, inArray, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type ExternalAgentPrincipal,
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-	externalAgentSessions as d1ExternalAgentSessions,
-} from "../../schema/external-agent-identity";
+import { type ExternalAgentPrincipal } from "../../schema/external-agent-identity";
 import { ExternalAgentIdentityError } from "./errors";
 
 /** An owner or admin marks a disposable principal with `verificationFixture: true`. */
-function verificationFixture(
-	db: DbClient,
-	principals: typeof d1ExternalAgentPrincipals,
-) {
-	return coreStore(db) === "postgres"
-		? sql`${jsonRead(db, principals.metadata, ["verificationFixture"], "json")} = 'true'::jsonb`
-		: sql`${jsonRead(db, principals.metadata, ["verificationFixture"])} = 1`;
+function verificationFixture() {
+	return sql`${externalAgentPrincipals.metadata} -> 'verificationFixture' = 'true'::jsonb`;
 }
 
 /** The organization's verification fixtures, which agents may suspend and reactivate. */
@@ -26,14 +19,13 @@ export async function listExternalAgentVerificationFixtures(
 	db: DbClient,
 	params: { organizationId: string },
 ): Promise<ExternalAgentPrincipal[]> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	return db
 		.select()
 		.from(externalAgentPrincipals)
 		.where(
 			and(
 				eq(externalAgentPrincipals.organizationId, params.organizationId),
-				verificationFixture(db, externalAgentPrincipals),
+				verificationFixture(),
 			),
 		)
 		.orderBy(externalAgentPrincipals.key)
@@ -57,16 +49,14 @@ export async function setExternalAgentVerificationFixtureStatus(
 	},
 ): Promise<ExternalAgentPrincipal> {
 	const auditEvents = auditWriteTable(db);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const target = and(
 		eq(externalAgentPrincipals.organizationId, params.organizationId),
 		eq(externalAgentPrincipals.id, params.principalId),
 		ne(externalAgentPrincipals.id, params.actorPrincipalId),
 		inArray(externalAgentPrincipals.status, ["active", "suspended"]),
-		verificationFixture(db, externalAgentPrincipals),
+		verificationFixture(),
 	);
-	const postgres = coreStore(db) === "postgres";
+
 	const seconds = Math.floor(Date.parse(params.updatedAt) / 1000);
 	const audit = db.insert(auditEvents).select(
 		db
@@ -83,17 +73,14 @@ export async function setExternalAgentVerificationFixtureStatus(
 					"audit_resource_type",
 				),
 				resourceId: externalAgentPrincipals.id,
-				metadata: sql<Record<string, JsonValue>>`${
-					postgres
-						? sql`jsonb_build_object('from', ${externalAgentPrincipals.status}, 'to', ${params.status}::text, 'sessionId', ${params.actorSessionId}::text)`
-						: sql`json_object('from', ${externalAgentPrincipals.status}, 'to', ${params.status}, 'sessionId', ${params.actorSessionId})`
-				}`.as("audit_metadata"),
+				metadata: sql<
+					Record<string, JsonValue>
+				>`${sql`jsonb_build_object('from', ${externalAgentPrincipals.status}, 'to', ${params.status}::text, 'sessionId', ${params.actorSessionId}::text)`}`.as(
+					"audit_metadata",
+				),
 				ipAddress: sql<string | null>`NULL`.as("audit_ip"),
 				userAgent: sql<string | null>`NULL`.as("audit_user_agent"),
-				timestamp:
-					sql<Date>`${postgres ? dateTime(db, sql`${seconds}`) : sql`${seconds}`}`.as(
-						"audit_timestamp",
-					),
+				timestamp: sql<Date>`to_timestamp(${seconds})`.as("audit_timestamp"),
 			})
 			.from(externalAgentPrincipals)
 			.where(target),
@@ -129,7 +116,7 @@ export async function setExternalAgentVerificationFixtureStatus(
 								eq(externalAgentPrincipals.id, params.principalId),
 								ne(externalAgentPrincipals.id, params.actorPrincipalId),
 								eq(externalAgentPrincipals.status, "suspended"),
-								verificationFixture(db, externalAgentPrincipals),
+								verificationFixture(),
 							),
 						),
 				),

@@ -1,10 +1,7 @@
-import { coreTable } from "../../core-store/client";
+import { externalAgentMcpCredentials } from "../../schema-pg/core";
 import { and, desc, eq, gt } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type ExternalAgentMcpCredential,
-	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
-} from "../../schema/external-agent-identity";
+import { type ExternalAgentMcpCredential } from "../../schema/external-agent-identity";
 
 /**
  * Includes expired rows because their verified provider clients can still be
@@ -19,10 +16,6 @@ export async function listActiveExternalAgentMcpCredentials(
 		mcpServerId: string;
 	},
 ): Promise<ExternalAgentMcpCredential[]> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
 	return db
 		.select()
 		.from(externalAgentMcpCredentials)
@@ -47,10 +40,6 @@ export async function listMachinePolicyInventoryCandidates(
 	db: DbClient,
 	input: { organizationId: string; now: string },
 ) {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
 	return db
 		.select({
 			principalId: externalAgentMcpCredentials.principalId,
@@ -81,10 +70,6 @@ export async function listActiveExternalAgentMcpCredentialsForSession(
 		sessionId: string;
 	},
 ): Promise<ExternalAgentMcpCredential[]> {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
 	return db
 		.select()
 		.from(externalAgentMcpCredentials)

@@ -1,16 +1,14 @@
-import { jsonParameter } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import {
+	externalAgentAttributions,
+	externalAgentMcpCredentials,
+	externalAgentSessions,
+} from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import { getLogStores } from "../../log-stores";
-import {
-	type ExternalAgentAttribution,
-	externalAgentAttributions as d1ExternalAgentAttributions,
-	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
-	externalAgentSessions as d1ExternalAgentSessions,
-} from "../../schema/external-agent-identity";
+import { type ExternalAgentAttribution } from "../../schema/external-agent-identity";
 import {
 	insertMcpAttributionInLogs,
 	readExternalAgentAttributionByKey,
@@ -38,12 +36,6 @@ export async function recordVerifiedExternalAgentMcpExecution(
 ): Promise<ExternalAgentAttribution> {
 	// A credential can expire or rotate while an authenticated request runs.
 	const authorizationTime = input.requestStartedAt ?? input.occurredAt;
-	const externalAgentAttributions = coreTable(db, d1ExternalAgentAttributions);
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const {
 		provenanceCertification: _untrustedCertification,
 		...providedMetadata
@@ -82,7 +74,9 @@ export async function recordVerifiedExternalAgentMcpExecution(
 			workItemId: sql<null>`NULL`.as("work_item_id"),
 			metadata: sql<
 				Record<string, JsonValue>
-			>`${jsonParameter(db, metadata)}`.as("metadata"),
+			>`${sql.param(metadata, externalAgentAttributions.metadata)}::jsonb`.as(
+				"metadata",
+			),
 			occurredAt: sql<string>`${input.occurredAt}`.as("occurred_at"),
 		})
 		.from(authorizedCredential)

@@ -1,13 +1,9 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { externalAgentSessions, workAttempts } from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type ExternalAgentSession,
-	externalAgentSessions as d1ExternalAgentSessions,
-} from "../../schema/external-agent-identity";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { type ExternalAgentSession } from "../../schema/external-agent-identity";
 
 export async function hasExternalAgentWorkAttempt(
 	db: DbClient,
@@ -18,7 +14,6 @@ export async function hasExternalAgentWorkAttempt(
 		sessionId: string;
 	},
 ): Promise<boolean> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const rows = await db
 		.select({ id: workAttempts.id })
 		.from(workAttempts)
@@ -39,7 +34,6 @@ export async function hasExternalAgentSessionWorkAttempt(
 	db: DbClient,
 	params: { organizationId: string; principalId: string; sessionId: string },
 ): Promise<boolean> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
 	const rows = await db
 		.select({ id: workAttempts.id })
 		.from(workAttempts)
@@ -59,7 +53,6 @@ export async function listExternalAgentSessions(
 	db: DbClient,
 	params: { organizationId: string; principalId: string; limit?: number },
 ): Promise<ExternalAgentSession[]> {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	return db
 		.select()
 		.from(externalAgentSessions)
@@ -82,7 +75,6 @@ export async function listExternalAgentSessionKeys(
 	db: DbQueryClient,
 	params: { organizationId: string; principalIds: string[]; limit?: number },
 ): Promise<string[]> {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	if (params.principalIds.length === 0) return [];
 	const rows = await db
 		.select({ key: externalAgentSessions.externalSessionKey })
@@ -91,11 +83,7 @@ export async function listExternalAgentSessionKeys(
 			and(
 				eq(externalAgentSessions.organizationId, params.organizationId),
 				// bound-params: callers cap principal ids at 50
-				anyIds(
-					db,
-					externalAgentSessions.principalId,
-					params.principalIds.slice(0, 50),
-				),
+				sql`${externalAgentSessions.principalId} = ANY(${pgTextArray(params.principalIds.slice(0, 50))}::text[])`,
 			),
 		)
 		.orderBy(desc(externalAgentSessions.startedAt))

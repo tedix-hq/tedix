@@ -1,29 +1,21 @@
 import { auditWriteTable } from "../audit-delivery/tables";
 import {
-	jsonWrite,
-	jsonParameter,
-	jsonRead,
-	dateTime,
-	coreStore,
-} from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+	organizationMembers,
+	apiKeys,
+	externalAgentBindingCleanup,
+	externalAgentPrincipals,
+	externalAgentSessions,
+	externalAgentMcpCredentials,
+	externalAgentMcpIssuanceLeases,
+} from "../../schema-pg/core";
 
 import * as z from "zod";
 import { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
-import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, exists, gt, inArray, isNull, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { apiKeys as d1ApiKeys } from "../../schema/api-keys";
-import {
-	type ExternalAgentPrincipal,
-	externalAgentBindingCleanup as d1ExternalAgentBindingCleanup,
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-	externalAgentSessions as d1ExternalAgentSessions,
-	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
-	externalAgentMcpIssuanceLeases as d1ExternalAgentMcpIssuanceLeases,
-} from "../../schema/external-agent-identity";
+import { type ExternalAgentPrincipal } from "../../schema/external-agent-identity";
 import { ExternalAgentIdentityError } from "./errors";
 import { getExternalAgentPrincipal } from "./principal-reads";
 
@@ -45,8 +37,6 @@ export async function rebindExternalAgentM2mCredential(
 		updatedAt: string;
 	},
 ): Promise<ExternalAgentPrincipal | null> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const apiKeys = coreTable(db, d1ApiKeys);
 	const activeLegacyKey =
 		params.expectedCredentialBindingType === "api_key"
 			? exists(
@@ -97,7 +87,7 @@ export async function rebindExternalAgentM2mCredential(
 
 	if (!params.supersededMcpServerId) return (await rebind)[0] ?? null;
 
-	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
+	const bindingCleanup = externalAgentBindingCleanup;
 	// Only the winning rotation can enqueue cleanup: the freshly minted
 	// client must be the principal's binding after the compare-and-swap.
 	const [rows] = await db.batch([
@@ -156,8 +146,6 @@ export async function createExternalAgentPrincipal(
 		createdAt: string;
 	},
 ): Promise<ExternalAgentPrincipal> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const representedUserId = input.metadata?.representedUserId;
 	if (representedUserId !== undefined) {
 		if (typeof representedUserId !== "string" || !representedUserId.trim())
@@ -190,7 +178,9 @@ export async function createExternalAgentPrincipal(
 						createdById: sql<string>`${input.createdById}`.as("created_by_id"),
 						metadata: sql<
 							Record<string, JsonValue>
-						>`${jsonParameter(db, input.metadata)}`.as("metadata"),
+						>`${sql.param(input.metadata, externalAgentPrincipals.metadata)}::jsonb`.as(
+							"metadata",
+						),
 						createdAt: sql<string>`${input.createdAt}`.as("created_at"),
 						updatedAt: sql<string>`${input.createdAt}`.as("updated_at"),
 					})
@@ -262,8 +252,6 @@ export async function setExternalAgentPrincipalStatus(
 		updatedAt: string;
 	},
 ): Promise<ExternalAgentPrincipal> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	const principalUpdate = db
 		.update(externalAgentPrincipals)
 		.set({ status: params.status, updatedAt: params.updatedAt })
@@ -315,7 +303,6 @@ export async function setExternalAgentWorkManagement(
 	},
 ): Promise<ExternalAgentPrincipal> {
 	const auditEvents = auditWriteTable(db);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const predicate = and(
 		eq(externalAgentPrincipals.organizationId, params.organizationId),
 		eq(externalAgentPrincipals.id, params.principalId),
@@ -340,13 +327,13 @@ export async function setExternalAgentWorkManagement(
 				resourceId: externalAgentPrincipals.id,
 				metadata: sql<
 					Record<string, JsonValue>
-				>`${coreStore(db) === "postgres" ? sql`jsonb_build_object('previousGrant', ${jsonRead(db, externalAgentPrincipals.metadata, ["workManagement"], "json")}, 'grant', ${jsonParameter(db, grant)})` : sql`json_object('previousGrant', ${jsonRead(db, externalAgentPrincipals.metadata, ["workManagement"])}, 'grant', json(${JSON.stringify(grant)}))`}`.as(
+				>`jsonb_build_object('previousGrant', ${externalAgentPrincipals.metadata} -> 'workManagement', 'grant', ${sql.param(grant, externalAgentPrincipals.metadata)}::jsonb)`.as(
 					"audit_metadata",
 				),
 				ipAddress: sql<string | null>`NULL`.as("audit_ip"),
 				userAgent: sql<string | null>`NULL`.as("audit_user_agent"),
 				timestamp:
-					sql<Date>`${coreStore(db) === "postgres" ? dateTime(db, sql`${Math.floor(Date.parse(params.updatedAt) / 1000)}`) : sql`${Math.floor(Date.parse(params.updatedAt) / 1000)}`}`.as(
+					sql<Date>`to_timestamp(${Math.floor(Date.parse(params.updatedAt) / 1000)})`.as(
 						"audit_timestamp",
 					),
 			})
@@ -358,15 +345,8 @@ export async function setExternalAgentWorkManagement(
 		.set({
 			metadata:
 				grant === null
-					? coreStore(db) === "postgres"
-						? sql`${externalAgentPrincipals.metadata} - 'workManagement'`
-						: sql`json_remove(${externalAgentPrincipals.metadata}, '$.workManagement')`
-					: jsonWrite(
-							db,
-							externalAgentPrincipals.metadata,
-							["workManagement"],
-							grant,
-						),
+					? sql`${externalAgentPrincipals.metadata} - 'workManagement'`
+					: sql`${externalAgentPrincipals.metadata} || jsonb_build_object('workManagement', ${sql.param(grant, externalAgentPrincipals.metadata)}::jsonb)`,
 			updatedAt: params.updatedAt,
 		})
 		.where(predicate)
@@ -390,7 +370,6 @@ export async function renameExternalAgentPrincipal(
 		updatedAt: string;
 	},
 ): Promise<ExternalAgentPrincipal> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const [row] = await db
 		.update(externalAgentPrincipals)
 		.set({ displayName: params.displayName, updatedAt: params.updatedAt })
@@ -420,16 +399,6 @@ export async function disableExternalAgentPrincipal(
 		now: string;
 	},
 ): Promise<ExternalAgentPrincipal> {
-	const apiKeys = coreTable(db, d1ApiKeys);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const externalAgentMcpIssuanceLeases = coreTable(
-		db,
-		d1ExternalAgentMcpIssuanceLeases,
-	);
 	const scoped = and(
 		eq(externalAgentPrincipals.organizationId, params.organizationId),
 		eq(externalAgentPrincipals.id, params.principalId),
@@ -440,17 +409,7 @@ export async function disableExternalAgentPrincipal(
 			.set({
 				status: "suspended",
 				updatedAt: params.now,
-				metadata: jsonWrite(
-					db,
-					jsonWrite(
-						db,
-						externalAgentPrincipals.metadata,
-						["providerCleanup"],
-						"pending",
-					),
-					["disableReason"],
-					params.reason,
-				),
+				metadata: sql`${externalAgentPrincipals.metadata} || jsonb_build_object('providerCleanup', 'pending') || jsonb_build_object('disableReason', ${params.reason}::text)`,
 			})
 			.where(scoped)
 			.returning(),

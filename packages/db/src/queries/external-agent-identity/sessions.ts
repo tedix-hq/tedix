@@ -1,16 +1,16 @@
-import { jsonParameter, booleanValue } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+	externalAgentExchangeLimits,
+} from "../../schema-pg/core";
 import { withTransientD1ReadRetry } from "../../utils/d1-retry";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, lt, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import {
 	type ExternalAgentPrincipal,
 	type ExternalAgentSession,
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-	externalAgentSessions as d1ExternalAgentSessions,
-	externalAgentExchangeLimits as d1ExternalAgentExchangeLimits,
 } from "../../schema/external-agent-identity";
 import { ExternalAgentIdentityError } from "./errors";
 import { getExternalAgentPrincipal } from "./principal-reads";
@@ -58,8 +58,6 @@ export async function openExternalAgentSession(
 		startedAt: string;
 	},
 ): Promise<ExternalAgentSession> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	// Reopening an immutable session is a read, not a write. Avoid sending
 	// every CLI invocation through the D1 primary write queue. The insert below
 	// still arbitrates concurrent first opens; all replays recheck the principal.
@@ -148,7 +146,7 @@ export async function openExternalAgentSession(
 						typeof input.identitySource
 					>`${input.identitySource}`.as("identity_source"),
 					status: sql<"active">`'active'`.as("status"),
-					creditEligible: sql<boolean>`${booleanValue(db, creditEligible)}`.as(
+					creditEligible: sql<boolean>`${creditEligible}::boolean`.as(
 						"credit_eligible",
 					),
 					startedAt: sql<string>`${input.startedAt}`.as("started_at"),
@@ -156,7 +154,9 @@ export async function openExternalAgentSession(
 					endedAt: sql<null>`NULL`.as("ended_at"),
 					metadata: sql<
 						Record<string, JsonValue>
-					>`${jsonParameter(db, metadata)}`.as("metadata"),
+					>`${sql.param(metadata, externalAgentSessions.metadata)}::jsonb`.as(
+						"metadata",
+					),
 				})
 				.from(activePrincipal)
 				.where(
@@ -211,10 +211,6 @@ export async function consumeExternalAgentExchangeBudget(
 	db: DbClient,
 	params: { organizationId: string; principalId: string; nowMs: number },
 ): Promise<boolean> {
-	const externalAgentExchangeLimits = coreTable(
-		db,
-		d1ExternalAgentExchangeLimits,
-	);
 	const windowStart = Math.floor(params.nowMs / 60_000);
 	const limits = externalAgentExchangeLimits;
 	const rows = await db
@@ -249,7 +245,7 @@ export async function reserveExternalAgentExchangeBudget(
 	db: DbClient,
 	params: { organizationId: string; principalId: string; windowStart: number },
 ): Promise<number> {
-	const limits = coreTable(db, d1ExternalAgentExchangeLimits);
+	const limits = externalAgentExchangeLimits;
 	const full = EXTERNAL_AGENT_EXCHANGES_PER_MINUTE;
 	const seeded = await db
 		.insert(limits)

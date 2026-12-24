@@ -1,5 +1,5 @@
 import { createMigratedPostgres } from "../test/test-postgres";
-import { coreTable, postgresClientView } from "../core-store/client";
+import { postgresClientView } from "../core-store/client";
 import { buildExternalAgentSessionHarnessesByIdsStatement } from "./external-agent-identity/session-state";
 import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
@@ -10,9 +10,9 @@ import { configureLogStore } from "../log-stores";
 import {
 	externalAgentAttributions,
 	externalAgentMcpCredentials,
-} from "../schema/external-agent-identity";
-import { auditEvents } from "../schema/audit-events";
-import { workAttempts } from "../schema/work-attempts";
+	auditEvents,
+	workAttempts,
+} from "../schema-pg/core";
 import { createD1Facade } from "../test/d1-facade";
 import { readExternalAgentAttributionById } from "./external-agent-identity/attribution";
 import { getExternalAgentContextualReputation } from "./external-agent-identity/contextual-reputation";
@@ -166,7 +166,7 @@ function attempt(
 	state: "running" | "finished",
 	sessionId = SESSION,
 ) {
-	return db.insert(coreTable(db, workAttempts)).values({
+	return db.insert(workAttempts).values({
 		id: "00000000-0000-4000-8000-000000000096",
 		workItemId: WORK_ITEM,
 		orgId: ORG,
@@ -239,7 +239,7 @@ async function execution(
 	} = {},
 ) {
 	const [proof] = await db
-		.insert(coreTable(db, externalAgentAttributions))
+		.insert(externalAgentAttributions)
 		.values({
 			id: options.id ?? "00000000-0000-4000-8000-000000000030",
 			organizationId: ORG,
@@ -389,7 +389,7 @@ describe("external-agent identity", () => {
 		await expect(
 			resolveSession(db, real.id, realRun.id),
 		).resolves.not.toBeNull();
-		const audit = await db.select().from(coreTable(db, auditEvents));
+		const audit = await db.select().from(auditEvents);
 		expect(
 			audit.map((row) => [
 				row.actorId,
@@ -560,7 +560,7 @@ describe("external-agent identity", () => {
 			reason: "active_work_item_attempt",
 		});
 		await db
-			.update(coreTable(db, workAttempts))
+			.update(workAttempts)
 			.set({
 				runtimeState: "finished",
 				outcome: "succeeded",
@@ -676,9 +676,7 @@ describe("external-agent identity", () => {
 			write({ id: "concurrent" }),
 		]);
 		expect(duplicate).toEqual(receipt);
-		expect(
-			await db.select().from(coreTable(db, externalAgentAttributions)),
-		).toEqual([legacy]);
+		expect(await db.select().from(externalAgentAttributions)).toEqual([legacy]);
 		expect(await read(receipt.id)).toEqual(receipt);
 		expect(await read(receipt.id, OTHER_ORG)).toBeUndefined();
 
@@ -692,7 +690,7 @@ describe("external-agent identity", () => {
 		expect(
 			await db
 				.select()
-				.from(coreTable(db, externalAgentAttributions))
+				.from(externalAgentAttributions)
 				.where(eq(externalAgentAttributions.id, reviewable.id)),
 		).toEqual([reviewable]);
 		await expect(
@@ -822,7 +820,7 @@ describe("external-agent identity", () => {
 			(
 				await db
 					.select()
-					.from(coreTable(db, externalAgentMcpCredentials))
+					.from(externalAgentMcpCredentials)
 					.where(eq(externalAgentMcpCredentials.clientRecordId, clientRecordId))
 			).length;
 		await principal(db);
@@ -856,7 +854,7 @@ describe("external-agent identity", () => {
 			(
 				await db
 					.select()
-					.from(coreTable(db, externalAgentMcpCredentials))
+					.from(externalAgentMcpCredentials)
 					.where(eq(externalAgentMcpCredentials.id, issued.id))
 			)[0]?.providerCleanupAttemptedAt;
 		await markAttempt(NOW);
@@ -1048,7 +1046,7 @@ describe("external-agent identity", () => {
 
 		// Subject-authored attributions stay readable but are not reviewable.
 		const id = "00000000-0000-4000-8000-000000000031";
-		await db.insert(coreTable(db, externalAgentAttributions)).values({
+		await db.insert(externalAgentAttributions).values({
 			...IDS,
 			id,
 			targetType: "commit",

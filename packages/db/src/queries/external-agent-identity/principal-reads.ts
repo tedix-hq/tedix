@@ -1,22 +1,20 @@
-import { anyIds, jsonRead } from "../../core-store/dialect";
-import { coreTable } from "../../core-store/client";
+import { pgTextArray } from "../../core-store/dialect";
+import {
+	apiKeys,
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema-pg/core";
 import { withTransientD1ReadRetry } from "../../utils/d1-retry";
 import { ExternalAgentPlatformSchema } from "@tedix/api-contract/schemas/external-agent-identity";
 import { and, desc, eq, getColumns, gt, ne, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
-import { apiKeys as d1ApiKeys } from "../../schema/api-keys";
-import {
-	type ExternalAgentPrincipal,
-	externalAgentPrincipals as d1ExternalAgentPrincipals,
-	externalAgentSessions as d1ExternalAgentSessions,
-} from "../../schema/external-agent-identity";
+import { type ExternalAgentPrincipal } from "../../schema/external-agent-identity";
 
 export async function getExternalAgentPrincipal(
 	db: DbClient,
 	params: { organizationId: string; principalId: string },
 ): Promise<ExternalAgentPrincipal | null> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const rows = await withTransientD1ReadRetry(
 		"external_agent.principal",
 		async () =>
@@ -41,7 +39,6 @@ export async function getExternalAgentPrincipalByCredential(
 	db: DbClient,
 	params: { organizationId: string; credentialBindingId: string },
 ): Promise<ExternalAgentPrincipal | null> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const rows = await db
 		.select()
 		.from(externalAgentPrincipals)
@@ -69,7 +66,6 @@ export async function listExternalAgentPrincipalsRepresentingUser(
 	db: DbQueryClient,
 	params: { organizationId: string; userId: string; limit?: number },
 ): Promise<ExternalAgentPrincipal[]> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	return db
 		.select()
 		.from(externalAgentPrincipals)
@@ -84,7 +80,7 @@ export async function listExternalAgentPrincipalsRepresentingUser(
 					and(
 						eq(externalAgentPrincipals.credentialBindingType, "api_key"),
 						eq(
-							sql`${jsonRead(db, externalAgentPrincipals.metadata, ["representedUserId"])} `,
+							sql`${externalAgentPrincipals.metadata} ->> 'representedUserId' `,
 							params.userId,
 						),
 					),
@@ -98,7 +94,6 @@ export async function getExternalAgentPrincipalByKey(
 	db: DbClient,
 	params: { organizationId: string; key: string },
 ): Promise<ExternalAgentPrincipal | null> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const rows = await db
 		.select()
 		.from(externalAgentPrincipals)
@@ -118,7 +113,6 @@ export async function getExternalAgentPrincipalById(
 	db: DbClient,
 	principalId: string,
 ): Promise<ExternalAgentPrincipal | null> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const rows = await db
 		.select()
 		.from(externalAgentPrincipals)
@@ -132,7 +126,7 @@ export function listExternalAgentPrincipalStatuses(
 	db: DbQueryClient,
 	params: { organizationId: string; afterKey?: string; limit: number },
 ) {
-	const principals = coreTable(db, d1ExternalAgentPrincipals);
+	const principals = externalAgentPrincipals;
 	return db
 		.select({
 			id: principals.id,
@@ -157,9 +151,6 @@ export async function listExternalAgentPrincipals(
 	db: DbClient,
 	params: { organizationId: string; limit?: number },
 ) {
-	const apiKeys = coreTable(db, d1ApiKeys);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
 	// Explicit outer names prevent single-table SELECT column dequalification in subqueries.
 	const rows = await db
 		.select({
@@ -202,7 +193,6 @@ export async function listExternalAgentPrincipalsByIds(
 	db: DbClient,
 	params: { principalIds: string[]; organizationId?: string },
 ): Promise<ExternalAgentPrincipal[]> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	if (params.principalIds.length === 0) return [];
 	return db
 		.select()
@@ -212,17 +202,9 @@ export async function listExternalAgentPrincipalsByIds(
 				? and(
 						eq(externalAgentPrincipals.organizationId, params.organizationId),
 						// bound-params: exact audit actor ids are capped to 50.
-						anyIds(
-							db,
-							externalAgentPrincipals.id,
-							params.principalIds.slice(0, 50),
-						),
+						sql`${externalAgentPrincipals.id} = ANY(${pgTextArray(params.principalIds.slice(0, 50))}::text[])`,
 					)
 				: // bound-params: exact platform audit actor ids are capped to 50.
-					anyIds(
-						db,
-						externalAgentPrincipals.id,
-						params.principalIds.slice(0, 50),
-					),
+					sql`${externalAgentPrincipals.id} = ANY(${pgTextArray(params.principalIds.slice(0, 50))}::text[])`,
 		);
 }

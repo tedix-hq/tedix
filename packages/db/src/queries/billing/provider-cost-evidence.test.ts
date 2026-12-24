@@ -472,7 +472,7 @@ async function authorityFixture() {
 		modelProvider: "example",
 		modelId: "fixture",
 		modelVersion: "1",
-		identitySource: "declared",
+		identitySource: "explicit",
 		startedAt: now,
 		lastSeenAt: now,
 		id: "session",
