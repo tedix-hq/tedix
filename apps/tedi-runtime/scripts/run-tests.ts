@@ -8,7 +8,7 @@
  *    for a fresh module registry;
  * 2. the bun:test suites under `src/brain/`;
  * 3. the tests that need Vitest, including module mocks;
- * 4. the provider submission test under the workers config;
+ * 4. selected tests under the workers config;
  * 5. the isolated fetch redirect compatibility tests under workerd.
  *
  * `bun scripts/run-tests.ts <file>...` runs only the named files, each in its
@@ -37,6 +37,7 @@ const VITEST_TESTS = [
 	"test/embedded-approval-resolve.test.ts",
 ];
 const PROVIDER_TESTS = [
+	"test/browser-results.workerd.test.ts",
 	"test/pi-runtime/submissions.workerd.test.ts",
 	"test/session-repo-cost.workerd.test.ts",
 ];
