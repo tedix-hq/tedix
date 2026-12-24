@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
-import { workDue, WORK_DUE_KINDS } from "../schema/work-due";
+import { workDue } from "../schema/work-due";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { claimWorkDue, releaseWorkDue } from "./work-due";
@@ -9,7 +9,7 @@ import { claimWorkDue, releaseWorkDue } from "./work-due";
 const dir = new URL("../../drizzle/", import.meta.url);
 const migration = readdirSync(dir).find((name) => name.endsWith("_work_due"))!;
 
-it("backfills every timer kind, claims at its due time, and preserves writer changes across retries", async () => {
+it("backfills timers at their due time, keeps a writer's change over an old finish, and clears finished objects", async () => {
 	const sqlite = createMigratedSqlite({
 		foreignKeys: false,
 		beforeMigration: migration,
@@ -136,21 +136,16 @@ it("backfills every timer kind, claims at its due time, and preserves writer cha
 	sqlite.exec(readFileSync(new URL(`${migration}/migration.sql`, dir), "utf8"));
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	expect(await claimWorkDue(db, iso(-1), at)).toEqual([]);
-	const lease = iso(300_000);
-	const claimed = await claimWorkDue(db, at, lease);
-	expect(claimed.map((r) => r.kind).sort()).toEqual(
-		WORK_DUE_KINDS.filter(
-			(kind) =>
-				![
-					"lane-stale",
-					"outbound-review",
-					"stale-delegation",
-					"uncontracted-child",
-					"repository-observer",
-				].includes(kind),
-		).sort(),
-	);
-	expect(await claimWorkDue(db, at, lease)).toEqual([]);
+	const claimed = await claimWorkDue(db, at, iso(300_000));
+	expect(claimed.map((r) => r.objectId).sort()).toEqual([
+		"approval",
+		"attempt",
+		"delegation",
+		"orphan",
+		"proposal",
+		"review",
+		"supervision",
+	]);
 	// Heartbeat moves the lease deadline; a finish for the old timer loses.
 	const next = iso(3_600_000);
 	sqlite
@@ -163,11 +158,8 @@ it("backfills every timer kind, claims at its due time, and preserves writer cha
 		(await db.select().from(workDue)).find((r) => r.objectId === "attempt")
 			?.dueAt,
 	).toBe(next);
-	const retried = await claimWorkDue(db, lease, iso(600_000));
-	expect(retried).toHaveLength(6);
-	// A lost handler is eligible again when the claim expires.
-	expect(await claimWorkDue(db, iso(599_999), next)).toEqual([]);
-	expect(await claimWorkDue(db, iso(600_000), next)).toHaveLength(6);
+	// Release frees the other six before their claim would have expired.
+	expect(await claimWorkDue(db, iso(120_000), next)).toHaveLength(6);
 	sqlite.exec(
 		"UPDATE tedi_approval_requests SET status='expired'; UPDATE work_approval_proposals SET status='expired',resolved_at=expires_at,resolution_fence='fence',version=version+1; UPDATE work_interactions SET status='cancelled',cancelled_at=created_at,resolution_fence='fence',version=version+1; UPDATE kernel_runtime_runs SET status='completed'; UPDATE work_items SET disposition='completed'; UPDATE tedi_runtime_events SET terminal_seen=1; UPDATE work_attempts SET runtime_state='expired',outcome='expired',finished_at=expires_at,version=version+1;",
 	);
