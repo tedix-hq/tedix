@@ -15,15 +15,12 @@
  */
 
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	type CapabilityPaceLayer,
 	type CapabilityStatus,
 	MAX_CAPABILITY_DEPTH,
 	type OrgCapability,
-	orgCapabilities as d1OrgCapabilities,
 } from "../schema/capabilities";
 import {
 	CapabilityDepthError,
@@ -35,6 +32,8 @@ import {
 	subtreeHeight,
 	subtreeIds,
 } from "./capability-tree";
+import { orgCapabilities } from "../schema-pg/core";
+import { anyIds } from "../core-store/pg-sql";
 
 // ============================================================================
 // Types
@@ -82,7 +81,6 @@ export async function getCapabilityById(
 	db: DbQueryClient,
 	id: string,
 ): Promise<OrgCapability | undefined> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const rows = await db
 		.select()
 		.from(orgCapabilities)
@@ -95,7 +93,6 @@ export async function getCapabilityByIdForOrganization(
 	organizationId: string,
 	id: string,
 ): Promise<OrgCapability | undefined> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const rows = await db
 		.select()
 		.from(orgCapabilities)
@@ -115,14 +112,13 @@ export async function listCapabilitiesByIdsForOrganization(
 	ids: readonly string[],
 ): Promise<OrgCapability[]> {
 	if (ids.length === 0) return [];
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	return db
 		.select()
 		.from(orgCapabilities)
 		.where(
 			and(
 				eq(orgCapabilities.organizationId, organizationId),
-				anyIds(db, orgCapabilities.id, ids),
+				anyIds(orgCapabilities.id, ids),
 			),
 		);
 }
@@ -132,7 +128,6 @@ export async function getCapabilityBySlug(
 	organizationId: string,
 	slug: string,
 ): Promise<OrgCapability | undefined> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const rows = await db
 		.select()
 		.from(orgCapabilities)
@@ -149,7 +144,6 @@ export async function listCapabilities(
 	db: DbQueryClient,
 	options: ListCapabilitiesOptions,
 ): Promise<{ data: OrgCapability[]; total: number }> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const { limit = 50, offset = 0 } = options;
 
 	const conditions = [
@@ -190,7 +184,6 @@ export async function createCapability(
 	db: DbQueryClient,
 	params: CreateCapabilityParams,
 ): Promise<OrgCapability> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	if (params.parentId) {
 		const parent = await assertValidParent(
 			db,
@@ -229,7 +222,6 @@ export async function updateCapability(
 	id: string,
 	params: UpdateCapabilityParams,
 ): Promise<OrgCapability | undefined> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const existing = await getCapabilityById(db, id);
 	if (!existing) return undefined;
 
@@ -292,7 +284,6 @@ export async function archiveCapabilitySubtree(
 	id: string,
 	archivedAt: string,
 ): Promise<OrgCapability[]> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const ids = await subtreeIds(db, id);
 	if (ids.length === 0) return [];
 	return db
@@ -300,7 +291,7 @@ export async function archiveCapabilitySubtree(
 		.set({ status: "archived", archivedAt, updatedAt: archivedAt })
 		.where(
 			and(
-				anyIds(db, orgCapabilities.id, ids),
+				anyIds(orgCapabilities.id, ids),
 				eq(orgCapabilities.status, "active"),
 			),
 		)

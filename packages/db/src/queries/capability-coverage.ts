@@ -1,22 +1,23 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	type CapabilityLink,
 	type CapabilityLinkKind,
 	type CapabilityPaceLayer,
-	capabilityLinks as d1CapabilityLinks,
 	MAX_CAPABILITY_DEPTH,
-	orgCapabilities as d1OrgCapabilities,
 } from "../schema/capabilities";
-import { skillEntries as d1SkillEntries } from "../schema/cognitive";
-import { tediObjectives as d1TediObjectives } from "../schema/tedi-objectives";
 import {
 	assertWithinReadLimit,
 	MAX_CAPABILITY_LINK_READ_ROWS,
 	MAX_CAPABILITY_READ_ROWS,
 } from "./capability-errors";
+import {
+	capabilityLinks,
+	orgCapabilities,
+	skillEntries,
+	tediObjectives,
+} from "../schema-pg/core";
+import { anyIds } from "../core-store/pg-sql";
 
 export interface CapabilityCoverageEntry {
 	capabilityId: string;
@@ -90,9 +91,6 @@ export async function getCapabilityCoverage(
 	organizationId: string,
 	options?: { maxCapabilityRows?: number; maxLinkRows?: number },
 ): Promise<CapabilityCoverageReport> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
-	const capabilityLinks = coreTable(db, d1CapabilityLinks);
-	const skillEntries = coreTable(db, d1SkillEntries);
 	const maxCapabilityRows =
 		options?.maxCapabilityRows ?? MAX_CAPABILITY_READ_ROWS;
 	const maxLinkRows = options?.maxLinkRows ?? MAX_CAPABILITY_LINK_READ_ROWS;
@@ -150,7 +148,7 @@ export async function getCapabilityCoverage(
 				paceLayer: skillEntries.paceLayer,
 			})
 			.from(skillEntries)
-			.where(anyIds(db, skillEntries.id, skillIds));
+			.where(anyIds(skillEntries.id, skillIds));
 		for (const row of rows) {
 			skillMeta.set(row.id, {
 				lifecycleState: row.lifecycleState,
@@ -243,9 +241,6 @@ export async function getUnmappedEntities(
 	organizationId: string,
 	options?: { includeAppScopedSkills?: boolean; limit?: number },
 ): Promise<UnmappedEntityReport> {
-	const skillEntries = coreTable(db, d1SkillEntries);
-	const capabilityLinks = coreTable(db, d1CapabilityLinks);
-	const tediObjectives = coreTable(db, d1TediObjectives);
 	const limit = options?.limit ?? 100;
 
 	const skillConditions = [

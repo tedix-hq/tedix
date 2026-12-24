@@ -7,13 +7,6 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { apps } from "../schema/apps";
-import { capabilityLinks, orgCapabilities } from "../schema/capabilities";
-import { skillEntries } from "../schema/cognitive";
-import { organizations } from "../schema/organizations";
-import { tediObjectives } from "../schema/tedi-objectives";
-import { tedis } from "../schema/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	archiveCapabilitySubtree,
@@ -36,6 +29,15 @@ import {
 } from "./capability-errors";
 import { linkCapability, unlinkCapability } from "./capability-links";
 import { getCapabilityTree } from "./capability-tree";
+import {
+	apps,
+	capabilityLinks,
+	orgCapabilities,
+	organizations,
+	skillEntries,
+	tediObjectives,
+	tedis,
+} from "../schema-pg/core";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -77,7 +79,7 @@ describe("capabilities", () => {
 		lifecycleState?: "active" | "draft" | "archived" | null;
 		paceLayer?: "innovation" | "differentiation" | "record";
 	}) {
-		await db.insert(coreTable(db, skillEntries)).values({
+		await db.insert(skillEntries).values({
 			id: params.id,
 			organizationId: params.organizationId ?? ORG,
 			appId: params.appId ?? null,
@@ -97,7 +99,7 @@ describe("capabilities", () => {
 		title?: string;
 		status?: (typeof tediObjectives.$inferInsert)["status"];
 	}) {
-		await db.insert(coreTable(db, tediObjectives)).values({
+		await db.insert(tediObjectives).values({
 			id: params.id,
 			tediId: params.tediId ?? "tedi-1",
 			accountableOwnerType: "tedi",
@@ -114,11 +116,11 @@ describe("capabilities", () => {
 		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		close = fixture.close;
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: ORG, name: "Org 1", slug: ORG },
 			{ id: OTHER_ORG, name: "Org 2", slug: OTHER_ORG },
 		]);
-		await db.insert(coreTable(db, tedis)).values([
+		await db.insert(tedis).values([
 			{ id: "tedi-1", organizationId: ORG, name: "Tedi 1", slug: "tedi-1" },
 			{
 				id: "tedi-real",
@@ -133,7 +135,7 @@ describe("capabilities", () => {
 				slug: "tedi-preverified",
 			},
 		]);
-		await db.insert(coreTable(db, apps)).values([
+		await db.insert(apps).values([
 			{ id: "app-1", organizationId: ORG, name: "App 1", slug: "app-1" },
 			{
 				id: "app-real",
@@ -146,10 +148,10 @@ describe("capabilities", () => {
 
 	beforeEach(async () => {
 		idCounter = 0;
-		await db.delete(coreTable(db, capabilityLinks));
-		await db.delete(coreTable(db, orgCapabilities));
-		await db.delete(coreTable(db, skillEntries));
-		await db.delete(coreTable(db, tediObjectives));
+		await db.delete(capabilityLinks);
+		await db.delete(orgCapabilities);
+		await db.delete(skillEntries);
+		await db.delete(tediObjectives);
 	});
 
 	afterAll(async () => {

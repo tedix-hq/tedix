@@ -1,17 +1,16 @@
 import { and, asc, eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	MAX_CAPABILITY_DEPTH,
 	type OrgCapability,
-	orgCapabilities as d1OrgCapabilities,
 } from "../schema/capabilities";
 import {
 	assertWithinReadLimit,
 	CapabilityParentError,
 	MAX_CAPABILITY_READ_ROWS,
 } from "./capability-errors";
+import { orgCapabilities } from "../schema-pg/core";
+import { anyIds } from "../core-store/pg-sql";
 
 export interface CapabilityTreeNode extends OrgCapability {
 	children: CapabilityTreeNode[];
@@ -26,7 +25,6 @@ export async function capabilityDepth(
 	db: DbQueryClient,
 	capability: OrgCapability,
 ): Promise<number> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	let depth = 1;
 	let current = capability;
 	while (current.parentId) {
@@ -48,14 +46,13 @@ export async function subtreeIds(
 	db: DbQueryClient,
 	rootId: string,
 ): Promise<string[]> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const collected = [rootId];
 	let frontier = [rootId];
 	for (let level = 1; level < MAX_CAPABILITY_DEPTH + 1; level++) {
 		const children = await db
 			.select({ id: orgCapabilities.id })
 			.from(orgCapabilities)
-			.where(anyIds(db, orgCapabilities.parentId, frontier));
+			.where(anyIds(orgCapabilities.parentId, frontier));
 		if (children.length === 0) break;
 		frontier = children.map((child) => child.id);
 		collected.push(...frontier);
@@ -68,14 +65,13 @@ export async function subtreeHeight(
 	db: DbQueryClient,
 	rootId: string,
 ): Promise<number> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	let height = 1;
 	let frontier = [rootId];
 	for (let level = 1; level < MAX_CAPABILITY_DEPTH + 1; level++) {
 		const children = await db
 			.select({ id: orgCapabilities.id })
 			.from(orgCapabilities)
-			.where(anyIds(db, orgCapabilities.parentId, frontier));
+			.where(anyIds(orgCapabilities.parentId, frontier));
 		if (children.length === 0) break;
 		height += 1;
 		frontier = children.map((child) => child.id);
@@ -88,7 +84,6 @@ export async function assertValidParent(
 	organizationId: string,
 	parentId: string,
 ): Promise<OrgCapability> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const rows = await db
 		.select()
 		.from(orgCapabilities)
@@ -117,7 +112,6 @@ export async function getCapabilityTree(
 	organizationId: string,
 	options?: { includeArchived?: boolean; maxRows?: number },
 ): Promise<CapabilityTreeNode[]> {
-	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const maxRows = options?.maxRows ?? MAX_CAPABILITY_READ_ROWS;
 	const conditions = [eq(orgCapabilities.organizationId, organizationId)];
 	if (!options?.includeArchived) {

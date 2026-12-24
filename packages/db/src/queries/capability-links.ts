@@ -1,18 +1,19 @@
 import { and, eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { apps as d1Apps } from "../schema/apps";
 import {
 	type CapabilityLink,
 	type CapabilityLinkKind,
-	capabilityLinks as d1CapabilityLinks,
-	orgCapabilities as d1OrgCapabilities,
 } from "../schema/capabilities";
-import { skillEntries as d1SkillEntries } from "../schema/cognitive";
-import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../schema/external-agent-identity";
-import { tediObjectives as d1TediObjectives } from "../schema/tedi-objectives";
-import { tedis as d1Tedis } from "../schema/tedis";
 import { CapabilityLinkEntityError } from "./capability-errors";
+import {
+	apps,
+	capabilityLinks,
+	externalAgentPrincipals,
+	orgCapabilities,
+	skillEntries,
+	tediObjectives,
+	tedis,
+} from "../schema-pg/core";
 
 export async function hasActiveCapabilityLink(
 	db: DbQueryClient,
@@ -23,20 +24,21 @@ export async function hasActiveCapabilityLink(
 		entityId: string;
 	},
 ): Promise<boolean> {
-	const links = coreTable(db, d1CapabilityLinks);
-	const capabilities = coreTable(db, d1OrgCapabilities);
 	const [link] = await db
-		.select({ capabilityId: links.capabilityId })
-		.from(links)
-		.innerJoin(capabilities, eq(capabilities.id, links.capabilityId))
+		.select({ capabilityId: capabilityLinks.capabilityId })
+		.from(capabilityLinks)
+		.innerJoin(
+			orgCapabilities,
+			eq(orgCapabilities.id, capabilityLinks.capabilityId),
+		)
 		.where(
 			and(
-				eq(links.organizationId, params.organizationId),
-				eq(links.entityKind, params.entityKind),
-				eq(links.entityId, params.entityId),
-				eq(capabilities.organizationId, params.organizationId),
-				eq(capabilities.slug, params.slug),
-				eq(capabilities.status, "active"),
+				eq(capabilityLinks.organizationId, params.organizationId),
+				eq(capabilityLinks.entityKind, params.entityKind),
+				eq(capabilityLinks.entityId, params.entityId),
+				eq(orgCapabilities.organizationId, params.organizationId),
+				eq(orgCapabilities.slug, params.slug),
+				eq(orgCapabilities.status, "active"),
 			),
 		)
 		.limit(1);
@@ -75,7 +77,6 @@ export async function linkCapability(
 	db: DbQueryClient,
 	params: LinkCapabilityParams,
 ): Promise<{ link: CapabilityLink; created: boolean }> {
-	const capabilityLinks = coreTable(db, d1CapabilityLinks);
 	if (!params.skipEntityValidation) {
 		const resolution = await resolveLinkEntity(
 			db,
@@ -134,7 +135,6 @@ export async function unlinkCapability(
 		entityId: string;
 	},
 ): Promise<boolean> {
-	const capabilityLinks = coreTable(db, d1CapabilityLinks);
 	const rows = await db
 		.delete(capabilityLinks)
 		.where(
@@ -164,7 +164,6 @@ async function resolveLinkEntity(
 ): Promise<LinkEntityResolution> {
 	switch (entityKind) {
 		case "external_agent": {
-			const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 			const rows = await db
 				.select({
 					organizationId: externalAgentPrincipals.organizationId,
@@ -179,7 +178,6 @@ async function resolveLinkEntity(
 			return { ok: true };
 		}
 		case "skill": {
-			const skillEntries = coreTable(db, d1SkillEntries);
 			const rows = await db
 				.select({ organizationId: skillEntries.organizationId })
 				.from(skillEntries)
@@ -190,7 +188,6 @@ async function resolveLinkEntity(
 			return { ok: true };
 		}
 		case "tedi": {
-			const tedis = coreTable(db, d1Tedis);
 			const rows = await db
 				.select({ organizationId: tedis.organizationId })
 				.from(tedis)
@@ -201,7 +198,6 @@ async function resolveLinkEntity(
 			return { ok: true };
 		}
 		case "objective": {
-			const tediObjectives = coreTable(db, d1TediObjectives);
 			const rows = await db
 				.select({ orgId: tediObjectives.orgId })
 				.from(tediObjectives)
@@ -212,7 +208,6 @@ async function resolveLinkEntity(
 			return { ok: true };
 		}
 		case "app": {
-			const apps = coreTable(db, d1Apps);
 			const rows = await db
 				.select({ organizationId: apps.organizationId })
 				.from(apps)
