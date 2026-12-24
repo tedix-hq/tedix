@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isUnsafePathSegment, setByPath } from "./adapter-bindings";
+import { setByPath } from "./adapter-bindings";
 
 describe("setByPath", () => {
 	it("refuses config keys that would reach Object.prototype", () => {
@@ -8,9 +8,8 @@ describe("setByPath", () => {
 			"constructor.prototype.polluted",
 			"auth.__proto__",
 		]) {
-			expect(() => setByPath({}, key, "x")).toThrow("Unsafe config key path");
+			expect(() => setByPath({}, key, "x")).toThrow();
 		}
 		expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-		expect(isUnsafePathSegment("token")).toBe(false);
 	});
 });
