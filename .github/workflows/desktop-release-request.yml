@@ -1,7 +1,7 @@
 name: Desktop release request
 
 # Desktop signing and publication stay with the private operations publisher.
-# A successful main certification opens an unpublished release request.
+# Keep the request with the Actions run so it needs no repository write access.
 
 on:
   workflow_run:
@@ -30,13 +30,9 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -76,60 +72,27 @@ jobs:
             echo "desktop_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Create or refresh the unpublished Desktop release request
+      - name: Write the Desktop release request
         if: steps.range.outputs.desktop_changed == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ steps.range.outputs.base_sha }}
           HEAD_SHA: ${{ steps.range.outputs.head_sha }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
 
-          tag="desktop-release-request-${HEAD_SHA}"
-          short_sha="${HEAD_SHA:0:12}"
-          title="Desktop release request (${short_sha})"
-          compare_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${BASE_SHA}...${HEAD_SHA}"
-          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}"
-          body="$(cat <<EOF
-          Automated Desktop release request after successful main certification.
+          repo_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          jq -n --arg base "$BASE_SHA" --arg head "$HEAD_SHA" \
+            --arg compare "$repo_url/compare/$BASE_SHA...$HEAD_SHA" \
+            --arg run "$repo_url/actions/runs/$RUN_ID" \
+            '{base_sha: $base, head_sha: $head, compare_url: $compare, certification_url: $run}' \
+            > "$RUNNER_TEMP/desktop-release-request.json"
 
-          - Commit range: ${BASE_SHA}...${HEAD_SHA}
-          - Compare changes: ${compare_url}
-          - Successful CI run: ${run_url}
-
-          Private operations owns building, signing, notarizing, and publishing
-          the Desktop release. This draft has no release artifacts and must not
-          be published as-is.
-          EOF
-          )"
-
-          releases="$(gh api \
-            "repos/${GITHUB_REPOSITORY}/releases?per_page=100")"
-          release_id="$(jq -r \
-            --arg tag "$tag" \
-            '[.[] | select(.tag_name == $tag and .draft == true)]
-             | first
-             | .id // empty' <<<"$releases")"
-          if [ -n "$release_id" ]; then
-            is_draft="$(gh api \
-              "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
-              --jq '.draft')"
-            if [ "$is_draft" != true ]; then
-              echo "Refusing to modify a published release for ${tag}" >&2
-              exit 1
-            fi
-            gh api --method PATCH \
-              "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
-              -f name="$title" \
-              -f body="$body"
-          else
-            gh api --method POST \
-              "repos/${GITHUB_REPOSITORY}/releases" \
-              -f tag_name="$tag" \
-              -f target_commitish="$HEAD_SHA" \
-              -f name="$title" \
-              -f body="$body" \
-              -F draft=true \
-              -F prerelease=false
-          fi
+      - name: Save the request for private operations
+        if: steps.range.outputs.desktop_changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-release-request-${{ steps.range.outputs.head_sha }}
+          path: ${{ runner.temp }}/desktop-release-request.json
+          if-no-files-found: error
+          overwrite: true
