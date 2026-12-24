@@ -1,4 +1,3 @@
-import { providerExecutionAttempts } from "../../schema/provider-executions";
 import {
 	prepareProviderExecutionAdmission,
 	buildProviderExecutionInsertStatement,
@@ -12,17 +11,15 @@ import {
 import { sql, type SQL } from "drizzle-orm";
 import { afterAll, beforeAll, describe, it, expect } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { organizationMembers } from "../../schema/organization-members";
-import { organizations } from "../../schema/organizations";
-import { tedis } from "../../schema/tedis";
-import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import {
-	billingHistoricalExposures,
+	billingAccounts,
 	billingHistoricalDecisions,
-} from "../../schema/billing-provider-costs";
-import { billingUsageReservations } from "../../schema/billing-usage";
+	billingPlanVersions,
+	organizationMembers,
+	organizations,
+	tedis,
+} from "../../schema-pg/core";
 import {
 	FiniteExecutionAuthorizationSchema,
 	FiniteExecutionRevocationSchema,
@@ -72,7 +69,7 @@ async function openStore() {
 		droppedDecisionKind = undefined;
 	}
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values({ id: org, name: "Test", slug: "test" });
 	const numbered = (query: string) => {
 		let i = 0;
@@ -106,7 +103,7 @@ async function openStore() {
 async function setup() {
 	const raw = await openStore();
 	const db = raw.db;
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: "member",
 		organizationId: org,
 		userId: user,
@@ -115,7 +112,7 @@ async function setup() {
 		role: "owner",
 		status: "active",
 	});
-	await db.insert(coreTable(db, tedis)).values({
+	await db.insert(tedis).values({
 		id: tedi,
 		organizationId: org,
 		slug: "test",
@@ -124,7 +121,7 @@ async function setup() {
 	});
 	const start = iso(-86400000),
 		end = iso(86400000);
-	await db.insert(coreTable(db, billingPlanVersions)).values({
+	await db.insert(billingPlanVersions).values({
 		id: plan,
 		planKey: "starter",
 		version: 1,
@@ -135,7 +132,7 @@ async function setup() {
 		maxIterationsPerTask: 1,
 		effectiveAt: start,
 	});
-	await db.insert(coreTable(db, billingAccounts)).values({
+	await db.insert(billingAccounts).values({
 		organizationId: org,
 		planVersionId: plan,
 		status: "active",
@@ -424,7 +421,7 @@ async function finiteFixture(
 		sendBefore: iso(30000),
 	};
 	const eligible = async (g = grant, o = origin) =>
-		allowedBy(f.db, await finiteExecutionEligibilityPredicate(f.db, g, o));
+		allowedBy(f.db, await finiteExecutionEligibilityPredicate(g, o));
 	return { ...f, grant, origin, eligible };
 }
 
@@ -926,7 +923,7 @@ describe("historical exposure ledger", () => {
 				requestHash: await humanHash(input),
 			});
 			// Retained event issued in the past; seed its native immutable ledger row rather than fake app time on a new INSERT.
-			await f.db.insert(coreTable(f.db, billingHistoricalDecisions)).values({
+			await f.db.insert(billingHistoricalDecisions).values({
 				id: expired.id,
 				organizationId: org,
 				tediId: tedi,

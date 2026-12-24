@@ -1,92 +1,61 @@
-/** Dialect helpers for historical exposure fences on D1 and Postgres. */
 import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonType,
-	pgTextArray,
-} from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
+import { billingHistoricalDecisions } from "../../schema-pg/core";
 
-export const postgres = (db: object) => coreStore(db) === "postgres";
-/** julianday() instant: Postgres compares tz-normalized timestamptz values. */
-export function instant(db: object, value: string | number | SQLWrapper): SQL {
+/** Normalize explicit offsets and interpret unzoned stored timestamps as UTC. */
+export function instant(value: string | number | SQLWrapper): SQL {
 	const v = typeof value === "object" ? value : sql`${value}`;
-	return postgres(db)
-		? sql`CASE WHEN pg_input_is_valid(${v}, 'timestamp with time zone') THEN CASE WHEN ${v} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN ${v}::timestamptz ELSE ${v}::timestamp AT TIME ZONE 'UTC' END END`
-		: sql`julianday(${v})`;
+	return sql`CASE WHEN pg_input_is_valid(${v}, 'timestamp with time zone') THEN CASE WHEN ${v} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN ${v}::timestamptz ELSE ${v}::timestamp AT TIME ZONE 'UTC' END END`;
 }
-export function nowInstant(db: object): SQL {
-	return postgres(db) ? sql`now()` : sql`julianday('now')`;
+
+export const nowInstant = sql`now()`;
+
+export function nowPlusSeconds(seconds: number): SQL {
+	return sql`now() + ${seconds}::float8 * interval '1 second'`;
 }
-/** julianday('now')+seconds/86400 on D1; now() + seconds on Postgres. */
-export function nowPlusSeconds(db: object, seconds: number): SQL {
-	return postgres(db)
-		? sql`now() + ${seconds}::float8 * interval '1 second'`
-		: sql`julianday('now')+${seconds}/86400.0`;
+
+export function isSame(left: SQLWrapper, right: SQLWrapper): SQL {
+	return sql`${left} IS NOT DISTINCT FROM ${right}`;
 }
-/** False in a boolean CASE branch: Postgres cannot mix boolean and integer branches. */
-export function never(db: object): SQL {
-	return postgres(db) ? sql`false` : sql`0`;
+
+export function isDifferent(left: SQLWrapper, right: SQLWrapper): SQL {
+	return sql`${left} IS DISTINCT FROM ${right}`;
 }
-/** SQLite `IS` null-safe equality; Postgres spells it IS NOT DISTINCT FROM. */
-export function isSame(db: object, left: SQLWrapper, right: SQLWrapper): SQL {
-	return postgres(db)
-		? sql`${left} IS NOT DISTINCT FROM ${right}`
-		: sql`${left} IS ${right}`;
-}
-/** SQLite `IS NOT` null-safe inequality; Postgres spells it IS DISTINCT FROM. */
-export function isDifferent(
-	db: object,
-	left: SQLWrapper,
-	right: SQLWrapper,
-): SQL {
-	return postgres(db)
-		? sql`${left} IS DISTINCT FROM ${right}`
-		: sql`${left} IS NOT ${right}`;
-}
-/** json_extract text on D1; #>> text on Postgres (NULL for absent and JSON null). */
+
 export function jget(
-	db: object,
 	doc: SQLWrapper,
 	path: readonly string[],
 	kind: "text" | "number" | "json" = "text",
 ): SQL {
-	return jsonRead(db, doc, path, kind);
+	const pathParam = sql`${pgTextArray(path)}::text[]`;
+	const json = sql`${doc} #> ${pathParam}`;
+	if (kind === "json") return json;
+	const text = sql`${doc} #>> ${pathParam}`;
+	if (kind === "text") return text;
+	return sql`CASE WHEN jsonb_typeof(${json}) = 'number' THEN (${text})::numeric END`;
 }
-/** json_type normalized to Postgres jsonb_typeof vocabulary on both stores. */
-export function jtype(
-	db: object,
-	doc: SQLWrapper,
-	path: readonly string[],
-): SQL {
-	return jsonType(db, doc, path);
+
+export function jtype(doc: SQLWrapper, path: readonly string[]): SQL {
+	return sql`jsonb_typeof(${jget(doc, path, "json")})`;
 }
-/** SQLite json_type 'integer' excludes reals; Postgres jsonb keeps the literal text. */
-export function jinteger(
-	db: object,
-	doc: SQLWrapper,
-	path: readonly string[],
-): SQL {
-	if (!postgres(db))
-		return sql`json_type(${doc}, ${`$.${path.join(".")}`}) = 'integer'`;
-	return sql`(jsonb_typeof(${doc} #> ${pgTextArray(path)}::text[]) = 'number' AND (${doc} #>> ${pgTextArray(path)}::text[]) ~ '^-?[0-9]+$')`;
+
+export function jinteger(doc: SQLWrapper, path: readonly string[]): SQL {
+	return sql`(${jtype(doc, path)} = 'number' AND (${jget(doc, path)}) ~ '^-?[0-9]+$')`;
 }
-/** json_valid: Postgres payload columns are jsonb and always valid. */
-export function jvalid(db: object, doc: SQLWrapper): SQL {
-	return postgres(db)
-		? sql`pg_input_is_valid(${doc}::text, 'jsonb')`
-		: sql`json_valid(${doc})`;
+
+export function jvalid(doc: SQLWrapper): SQL {
+	return sql`pg_input_is_valid(${doc}::text, 'jsonb')`;
 }
-/** json(<doc|doc#path>) = json(bound): canonical JSON equality on both stores. */
+
+/** Let Drizzle's JSONB encoder serialize one plain value for the SQL parameter. */
+export function historicalJson(value: unknown): SQL {
+	return sql`${sql.param(value, billingHistoricalDecisions.payload)}::jsonb`;
+}
+
 export function jeq(
-	db: object,
 	doc: SQLWrapper,
 	path: readonly string[] | null,
 	right: unknown,
 ): SQL {
-	const left = path ? jget(db, doc, path, "json") : doc;
-	return postgres(db)
-		? sql`${left} = ${jsonParameter(db, right)}`
-		: sql`json(${left}) = json(${JSON.stringify(right)})`;
+	return sql`${path ? jget(doc, path, "json") : doc} = ${historicalJson(right)}`;
 }

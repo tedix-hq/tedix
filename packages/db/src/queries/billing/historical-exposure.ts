@@ -1,12 +1,10 @@
 /** UNKNOWN custody facts and explicit finite human permission; never allocation or historical settlement. */
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
 import {
-	billingHistoricalDecisions as schemaBillingHistoricalDecisions,
-	billingHistoricalExposures as schemaBillingHistoricalExposures,
-} from "../../schema/billing-provider-costs";
+	billingHistoricalDecisions as decisions,
+	billingHistoricalExposures as exposuresTable,
+} from "../../schema-pg/core";
 import {
 	HistoricalExposureSchema,
 	HistoricalExposureInputSchema,
@@ -32,16 +30,15 @@ import {
 } from "./historical-exposure-reads";
 import { historicalRequestHash } from "./historical-request-hash";
 import {
+	historicalJson,
 	instant,
 	isDifferent,
 	isSame,
 	jeq,
 	jget,
 	jvalid,
-	never,
 	nowInstant,
 	nowPlusSeconds,
-	postgres,
 } from "./historical-sql";
 
 export async function recordHistoricalExposure(
@@ -52,27 +49,26 @@ export async function recordHistoricalExposure(
 	// The physical object_id selects the archived leaf; object_name remains the
 	// canonical ROOT name. Selected original identity/path live explicitly in JSON.
 	// Membership and canonical root-name custody are checked in the INSERT itself.
-	const exposures = coreTable(db, schemaBillingHistoricalExposures);
 	// Raw: FROM-less conditional INSERT ... SELECT ... WHERE <fences>; Drizzle cannot build it.
 	await db.run(sql`INSERT INTO billing_historical_exposures
  (id,organization_id,tedi_id,object_id,object_name,generation,snapshot_id,source_hash,operation_id,request_hash,exposure,payload,observed_by,observed_user_id,observed_at)
- SELECT ${p.id},${p.organizationId},${p.tediId},${p.objectId},${p.rootObjectName},${p.generation},${p.snapshotId},${p.sourceHash},${input.operationId},${p.requestHash},'UNKNOWN',${jsonParameter(db, p)},${p.observedBy},${p.observedUserId},${p.observedAt}
+ SELECT ${p.id},${p.organizationId},${p.tediId},${p.objectId},${p.rootObjectName},${p.generation},${p.snapshotId},${p.sourceHash},${input.operationId},${p.requestHash},'UNKNOWN',${historicalJson(p)},${p.observedBy},${p.observedUserId},${p.observedAt}
  WHERE ${memberFence(p.organizationId, p.observedBy, p.observedUserId)} AND ${custodyFence(p.organizationId, p.tediId, p.rootObjectName)}
  ON CONFLICT DO NOTHING`);
 	const [row] = await db
 		.select()
-		.from(exposures)
+		.from(exposuresTable)
 		.where(
 			and(
-				eq(exposures.organizationId, p.organizationId),
-				eq(exposures.tediId, p.tediId),
-				eq(exposures.operationId, input.operationId),
-				eq(exposures.requestHash, p.requestHash),
-				eq(exposures.objectId, p.objectId),
-				eq(exposures.generation, p.generation),
-				eq(exposures.snapshotId, p.snapshotId),
-				eq(exposures.sourceHash, p.sourceHash),
-				sql`${jget(db, exposures.payload, ["rootObjectId"])}=${p.rootObjectId} AND ${jget(db, exposures.payload, ["rootObjectName"])}=${p.rootObjectName} AND ${jget(db, exposures.payload, ["className"])}=${p.className} AND ${jget(db, exposures.payload, ["objectName"])}=${p.objectName} AND ${jeq(db, exposures.payload, ["targetPath"], p.targetPath)}`,
+				eq(exposuresTable.organizationId, p.organizationId),
+				eq(exposuresTable.tediId, p.tediId),
+				eq(exposuresTable.operationId, input.operationId),
+				eq(exposuresTable.requestHash, p.requestHash),
+				eq(exposuresTable.objectId, p.objectId),
+				eq(exposuresTable.generation, p.generation),
+				eq(exposuresTable.snapshotId, p.snapshotId),
+				eq(exposuresTable.sourceHash, p.sourceHash),
+				sql`${jget(exposuresTable.payload, ["rootObjectId"])}=${p.rootObjectId} AND ${jget(exposuresTable.payload, ["rootObjectName"])}=${p.rootObjectName} AND ${jget(exposuresTable.payload, ["className"])}=${p.className} AND ${jget(exposuresTable.payload, ["objectName"])}=${p.objectName} AND ${jeq(exposuresTable.payload, ["targetPath"], p.targetPath)}`,
 				memberFence(p.organizationId, p.observedBy, p.observedUserId),
 				custodyFence(p.organizationId, p.tediId, p.rootObjectName),
 			),
@@ -120,7 +116,6 @@ export async function recordHistoricalDecision(
 			exposures.some((value) => value.rootObjectId !== i.objectId))
 	)
 		return null;
-	const decisions = coreTable(db, schemaBillingHistoricalDecisions);
 	const [prior] = await db
 		.select()
 		.from(decisions)
@@ -135,20 +130,17 @@ export async function recordHistoricalDecision(
 		)
 		.limit(1);
 	if (prior) return prior.requestHash === p.requestHash ? prior : null;
-	const members = JSON.stringify(
-		set.rows.map((r) => ({
-			id: r.id,
-			hash: r.requestHash,
-			payload: r.payload,
-			objectId: r.objectId,
-			generation: r.generation,
-			snapshotId: r.snapshotId,
-			sourceHash: r.sourceHash,
-			objectName: r.objectName,
-		})),
-	);
+	const members = set.rows.map((r) => ({
+		id: r.id,
+		hash: r.requestHash,
+		payload: r.payload,
+		objectId: r.objectId,
+		generation: r.generation,
+		snapshotId: r.snapshotId,
+		sourceHash: r.sourceHash,
+		objectName: r.objectName,
+	}));
 	const fullSet = exposureSetFence(
-		db,
 		p.organizationId,
 		p.tediId,
 		members,
@@ -171,21 +163,21 @@ export async function recordHistoricalDecision(
   SELECT 1 FROM billing_accounts a JOIN billing_plan_versions v ON v.id=a.plan_version_id
   WHERE a.organization_id=${p.organizationId} AND a.status=${f.status} AND a.billing_mode=${f.billingMode}
   AND a.entitlement_version=${f.entitlementVersion} AND a.plan_version_id=${f.planVersionId} AND v.version=${f.planVersion}
-  AND ${instant(db, sql`a.period_start`)}=${instant(db, f.periodStart)} AND ${instant(db, sql`a.period_end`)}=${instant(db, f.periodEnd)} AND ${isSame(db, sql`a.stripe_environment`, sql`${f.stripeEnvironment}`)}
-  AND ${instant(db, sql`a.period_start`)}<=${instant(db, p.recordedAt)} AND ${instant(db, sql`a.period_end`)}>${instant(db, p.recordedAt)}
-  AND ${instant(db, i.expiresAt)}<=${instant(db, sql`a.period_end`)} AND ${nowInstant(db)}<${instant(db, i.expiresAt)} AND ${nowInstant(db)}>=${instant(db, sql`a.period_start`)} AND ${nowInstant(db)}<${instant(db, sql`a.period_end`)})`;
+  AND ${instant(sql`a.period_start`)}=${instant(f.periodStart)} AND ${instant(sql`a.period_end`)}=${instant(f.periodEnd)} AND ${isSame(sql`a.stripe_environment`, sql`${f.stripeEnvironment}`)}
+  AND ${instant(sql`a.period_start`)}<=${instant(p.recordedAt)} AND ${instant(sql`a.period_end`)}>${instant(p.recordedAt)}
+  AND ${instant(i.expiresAt)}<=${instant(sql`a.period_end`)} AND ${nowInstant}<${instant(i.expiresAt)} AND ${nowInstant}>=${instant(sql`a.period_start`)} AND ${nowInstant}<${instant(sql`a.period_end`)})`;
 	} else if (
 		p.kind === "revocation" &&
 		"decisionId" in i &&
 		p.decisionId === i.decisionId &&
 		p.revision === i.expectedRevision + 1
 	) {
-		operationFence = sql`EXISTS (SELECT 1 FROM billing_historical_decisions original WHERE original.id=${p.decisionId} AND original.organization_id=${p.organizationId} AND original.tedi_id=${p.tediId} AND original.kind='decision' AND ${jget(db, sql`original.payload`, ["authority"])}='records_only')
+		operationFence = sql`EXISTS (SELECT 1 FROM billing_historical_decisions original WHERE original.id=${p.decisionId} AND original.organization_id=${p.organizationId} AND original.tedi_id=${p.tediId} AND original.kind='decision' AND ${jget(sql`original.payload`, ["authority"])}='records_only')
   AND NOT EXISTS (SELECT 1 FROM billing_historical_decisions r WHERE r.organization_id=${p.organizationId} AND r.tedi_id=${p.tediId} AND r.decision_id=${p.decisionId} AND r.kind='revocation')`;
 	} else return null;
 	// Raw: FROM-less conditional INSERT ... SELECT ... WHERE <fences>; Drizzle cannot build it.
 	await db.run(sql`INSERT INTO billing_historical_decisions (id,organization_id,tedi_id,revision,kind,decision_id,operation_id,request_hash,payload,recorded_by,recorded_user_id,recorded_at)
- SELECT ${p.id},${p.organizationId},${p.tediId},${p.revision},${p.kind},${p.decisionId},${i.operationId},${p.requestHash},${jsonParameter(db, p)},${p.recordedBy},${p.recordedUserId},${p.recordedAt}
+ SELECT ${p.id},${p.organizationId},${p.tediId},${p.revision},${p.kind},${p.decisionId},${i.operationId},${p.requestHash},${historicalJson(p)},${p.recordedBy},${p.recordedUserId},${p.recordedAt}
  WHERE ${memberFence(p.organizationId, p.recordedBy, p.recordedUserId)} AND ${custodyFence(p.organizationId, p.tediId, objectName)}
  AND COALESCE((SELECT MAX(revision) FROM billing_historical_decisions WHERE organization_id=${p.organizationId} AND tedi_id=${p.tediId}),0)=${i.expectedRevision}
  AND ${operationFence} ON CONFLICT DO NOTHING`);
@@ -227,17 +219,16 @@ export async function readFiniteExecutionAuthorizationForHuman(
 			))
 	)
 		return null;
-	const decisions = coreTable(db, schemaBillingHistoricalDecisions);
 	const [row] = await db
 		.select()
 		.from(decisions)
 		.where(
 			and(
-				finiteEventRowFence(db, p),
+				finiteEventRowFence(p),
 				memberFence(p.organizationId, p.recordedBy, p.recordedUserId),
 				custodyFence(p.organizationId, p.tediId, p.input.freshRootName),
-				finiteExposureFence(db, p),
-				finiteFundingFence(db, p, false),
+				finiteExposureFence(p),
+				finiteFundingFence(p, false),
 			),
 		)
 		.limit(1);
@@ -278,11 +269,11 @@ export async function recordFiniteExecutionAuthorization(
 	}
 	// Raw: FROM-less conditional INSERT ... SELECT ... WHERE <fences>; Drizzle cannot build it.
 	await db.run(sql`INSERT INTO billing_historical_decisions (id,organization_id,tedi_id,revision,kind,decision_id,operation_id,request_hash,payload,recorded_by,recorded_user_id,recorded_at)
- SELECT ${p.id},${p.organizationId},${p.tediId},${p.revision},'decision',NULL,${p.input.operationId},${p.requestHash},${jsonParameter(db, p)},${p.recordedBy},${p.recordedUserId},${p.recordedAt}
+ SELECT ${p.id},${p.organizationId},${p.tediId},${p.revision},'decision',NULL,${p.input.operationId},${p.requestHash},${historicalJson(p)},${p.recordedBy},${p.recordedUserId},${p.recordedAt}
  WHERE ${memberFence(p.organizationId, p.recordedBy, p.recordedUserId)} AND ${custodyFence(p.organizationId, p.tediId, p.input.freshRootName)}
- AND ${finiteLedgerConsistencyFence(db, p.organizationId, p.tediId)}
+ AND ${finiteLedgerConsistencyFence(p.organizationId, p.tediId)}
  AND COALESCE((SELECT MAX(revision) FROM billing_historical_decisions WHERE organization_id=${p.organizationId} AND tedi_id=${p.tediId}),0)=${p.input.expectedRevision}
- AND ${finiteExposureFence(db, p)} AND ${finiteFundingFence(db, p, true)} ON CONFLICT DO NOTHING`);
+ AND ${finiteExposureFence(p)} AND ${finiteFundingFence(p, true)} ON CONFLICT DO NOTHING`);
 	return readFiniteExecutionAuthorizationForHuman(db, p);
 }
 export async function recordFiniteExecutionRevocation(
@@ -301,7 +292,6 @@ export async function recordFiniteExecutionRevocation(
 			]))
 	)
 		return null;
-	const decisions = coreTable(db, schemaBillingHistoricalDecisions);
 	const original = await db
 		.select()
 		.from(decisions)
@@ -347,19 +337,19 @@ export async function recordFiniteExecutionRevocation(
 	// Raw: FROM-less conditional INSERT ... SELECT ... WHERE <fences>; Drizzle cannot build it.
 	if (!prior)
 		await db.run(sql`INSERT INTO billing_historical_decisions (id,organization_id,tedi_id,revision,kind,decision_id,operation_id,request_hash,payload,recorded_by,recorded_user_id,recorded_at)
- SELECT ${p.id},${p.organizationId},${p.tediId},${p.revision},'revocation',${p.decisionId},${p.input.operationId},${p.requestHash},${jsonParameter(db, p)},${p.recordedBy},${p.recordedUserId},${p.recordedAt}
+ SELECT ${p.id},${p.organizationId},${p.tediId},${p.revision},'revocation',${p.decisionId},${p.input.operationId},${p.requestHash},${historicalJson(p)},${p.recordedBy},${p.recordedUserId},${p.recordedAt}
  WHERE ${memberFence(p.organizationId, p.recordedBy, p.recordedUserId)} AND ${custodyFence(p.organizationId, p.tediId, p.freshRootName)}
- AND ${finiteLedgerConsistencyFence(db, p.organizationId, p.tediId)}
+ AND ${finiteLedgerConsistencyFence(p.organizationId, p.tediId)}
  AND COALESCE((SELECT MAX(revision) FROM billing_historical_decisions WHERE organization_id=${p.organizationId} AND tedi_id=${p.tediId}),0)=${p.input.expectedRevision}
- AND EXISTS (SELECT 1 FROM billing_historical_decisions WHERE ${finiteEventRowFence(db, grant.data)})
+ AND EXISTS (SELECT 1 FROM billing_historical_decisions WHERE ${finiteEventRowFence(grant.data)})
  AND NOT EXISTS (SELECT 1 FROM billing_historical_decisions WHERE organization_id=${p.organizationId} AND tedi_id=${p.tediId} AND kind='revocation' AND decision_id=${p.decisionId}) ON CONFLICT DO NOTHING`);
 	const [row] = await db
 		.select()
 		.from(decisions)
 		.where(
 			and(
-				finiteEventRowFence(db, retained),
-				sql`EXISTS (SELECT 1 FROM billing_historical_decisions a WHERE ${finiteEventRowFence(db, grant.data, "a")})`,
+				finiteEventRowFence(retained),
+				sql`EXISTS (SELECT 1 FROM billing_historical_decisions a WHERE ${finiteEventRowFence(grant.data, "a")})`,
 				memberFence(p.organizationId, p.recordedBy, p.recordedUserId),
 				custodyFence(p.organizationId, p.tediId, p.freshRootName),
 			),
@@ -371,7 +361,6 @@ export async function recordFiniteExecutionRevocation(
 }
 /** Owning policy predicate for later atomic admission; B must also verify genuine accepted origin and ordinary funding. A does not invoke provider admission. */
 export async function finiteExecutionEligibilityPredicate(
-	db: DbQueryClient,
 	p: FiniteExecutionAuthorization,
 	origin: {
 		rootObjectId: string;
@@ -415,12 +404,12 @@ export async function finiteExecutionEligibilityPredicate(
 		origin.rootObjectName === p.input.freshRootName &&
 		origin.rootGeneration === p.input.executionGeneration &&
 		origin.settlementMode === p.input.funding.settlementMode;
-	return sql`${local ? 1 : 0}=1 AND ${finiteLedgerConsistencyFence(db, p.organizationId, p.tediId)} AND ${custodyFence(p.organizationId, p.tediId, p.input.freshRootName)} AND ${finiteExposureFence(db, p)} AND ${finiteFundingFence(db, p, true)}
- AND ${memberFence(p.organizationId, p.recordedBy, p.recordedUserId)} AND EXISTS (SELECT 1 FROM billing_historical_decisions a WHERE ${finiteEventRowFence(db, p, "a")})
+	return sql`${local ? 1 : 0}=1 AND ${finiteLedgerConsistencyFence(p.organizationId, p.tediId)} AND ${custodyFence(p.organizationId, p.tediId, p.input.freshRootName)} AND ${finiteExposureFence(p)} AND ${finiteFundingFence(p, true)}
+ AND ${memberFence(p.organizationId, p.recordedBy, p.recordedUserId)} AND EXISTS (SELECT 1 FROM billing_historical_decisions a WHERE ${finiteEventRowFence(p, "a")})
  AND NOT EXISTS (SELECT 1 FROM billing_historical_decisions r WHERE r.organization_id=${p.organizationId} AND r.tedi_id=${p.tediId} AND r.kind='revocation' AND r.decision_id=${p.id})
- AND NOT EXISTS (SELECT 1 FROM billing_historical_decisions a WHERE a.organization_id=${p.organizationId} AND a.tedi_id=${p.tediId} AND a.kind='decision' AND a.revision>${p.revision} AND ${jget(db, sql`a.payload`, ["authority"])}='finite_execution_permit' AND ${jget(db, sql`a.payload`, ["input", "freshRootName"])}=${p.input.freshRootName})
- AND ${instant(db, origin.sendBefore)}>${nowInstant(db)} AND ${instant(db, origin.sendBefore)}<=${instant(db, p.input.expiresAt)}
- AND ${instant(db, origin.sendBefore)}<=${nowPlusSeconds(db, p.input.maxSendDurationSeconds)}`;
+ AND NOT EXISTS (SELECT 1 FROM billing_historical_decisions a WHERE a.organization_id=${p.organizationId} AND a.tedi_id=${p.tediId} AND a.kind='decision' AND a.revision>${p.revision} AND ${jget(sql`a.payload`, ["authority"])}='finite_execution_permit' AND ${jget(sql`a.payload`, ["input", "freshRootName"])}=${p.input.freshRootName})
+ AND ${instant(origin.sendBefore)}>${nowInstant} AND ${instant(origin.sendBefore)}<=${instant(p.input.expiresAt)}
+ AND ${instant(origin.sendBefore)}<=${nowPlusSeconds(p.input.maxSendDurationSeconds)}`;
 }
 
 export async function getFiniteExecutionAuthorization(
@@ -429,7 +418,6 @@ export async function getFiniteExecutionAuthorization(
 	tediId: string,
 	id: string,
 ) {
-	const decisions = coreTable(db, schemaBillingHistoricalDecisions);
 	const [row] = await db
 		.select()
 		.from(decisions)
@@ -457,7 +445,7 @@ export async function getFiniteExecutionAuthorization(
 	const [verified] = await db
 		.select()
 		.from(decisions)
-		.where(finiteEventRowFence(db, parsed.data))
+		.where(finiteEventRowFence(parsed.data))
 		.limit(1);
 	return verified ?? null;
 }
@@ -466,21 +454,13 @@ export async function getFiniteExecutionAuthorization(
 function nativeExecutionRequiresFinitePermitSql(
 	origin: import("@tedix/api-contract/schemas/provider-execution-origin").ProviderExecutionOrigin,
 	verifiedCurrentRoot = false,
-	db?: object,
 ) {
-	const store = db ?? {};
 	const org = origin.root.owner.orgId,
 		tedi = origin.root.owner.tediId,
 		name = origin.root.objectName;
-	const permitKind = postgres(store)
-		? sql`((d.payload #>> '{authority}')='finite_execution_permit' OR (d.payload #>> '{input,kind}') IN ('authorize_fresh_execution','revoke_fresh_execution'))
- AND ((d.payload #>> '{input,freshRootName}')=${name} OR (d.payload #>> '{freshRootName}')=${name})`
-		: sql`CASE WHEN json_valid(d.payload)=1 THEN
- (json_extract(d.payload,'$.authority')='finite_execution_permit' OR json_extract(d.payload,'$.input.kind') IN ('authorize_fresh_execution','revoke_fresh_execution'))
- AND (json_extract(d.payload,'$.input.freshRootName')=${name} OR json_extract(d.payload,'$.freshRootName')=${name}) ELSE 0 END`;
-	const exposureCheck = postgres(store)
-		? sql`(e.payload #>> '{className}')='AgentTediDO' AND CASE WHEN jsonb_typeof(e.payload #> '{targetPath}')='array' THEN jsonb_array_length(e.payload #> '{targetPath}') END=0`
-		: sql`CASE WHEN json_valid(e.payload)=1 THEN json_extract(e.payload,'$.className')='AgentTediDO' AND json_array_length(e.payload,'$.targetPath')=0 ELSE 1 END`;
+	const permitKind = sql`((d.payload #>> '{authority}')='finite_execution_permit' OR (d.payload #>> '{input,kind}') IN ('authorize_fresh_execution','revoke_fresh_execution'))
+ AND ((d.payload #>> '{input,freshRootName}')=${name} OR (d.payload #>> '{freshRootName}')=${name})`;
+	const exposureCheck = sql`(e.payload #>> '{className}')='AgentTediDO' AND CASE WHEN jsonb_typeof(e.payload #> '{targetPath}')='array' THEN jsonb_array_length(e.payload #> '{targetPath}') END=0`;
 	return sql`(${origin.root.generation > 0 || origin.selected.generation > 0 ? 1 : 0}=1
  OR EXISTS (SELECT 1 FROM billing_historical_decisions d WHERE d.organization_id=${org} AND d.tedi_id=${tedi}
  AND ${permitKind})
@@ -500,10 +480,10 @@ export async function nativeExecutionEligibilityPredicate(
 	const org = origin.root.owner.orgId,
 		tedi = origin.root.owner.tediId;
 	const canonical = custodyFence(org, tedi, origin.root.objectName);
-	const integrity = sql`${finiteLedgerConsistencyFence(db, org, tedi)} AND NOT EXISTS (
- SELECT 1 FROM billing_historical_exposures e WHERE CASE WHEN ${jvalid(db, sql`e.payload`)} THEN
- ${jget(db, sql`e.payload`, ["organizationId"])}=${org} AND ${jget(db, sql`e.payload`, ["tediId"])}=${tedi}
- AND (${isDifferent(db, sql`e.organization_id`, sql`${org}`)} OR ${isDifferent(db, sql`e.tedi_id`, sql`${tedi}`)}) ELSE ${never(db)} END)`;
+	const integrity = sql`${finiteLedgerConsistencyFence(org, tedi)} AND NOT EXISTS (
+ SELECT 1 FROM billing_historical_exposures e WHERE CASE WHEN ${jvalid(sql`e.payload`)} THEN
+ ${jget(sql`e.payload`, ["organizationId"])}=${org} AND ${jget(sql`e.payload`, ["tediId"])}=${tedi}
+ AND (${isDifferent(sql`e.organization_id`, sql`${org}`)} OR ${isDifferent(sql`e.tedi_id`, sql`${tedi}`)}) ELSE false END)`;
 	// Verify original input digests and freeze every scalar/payload before allowing a root exemption.
 	const rows = await listHistoricalExposures(db, org, tedi);
 	const verified: HistoricalExposure[] = [];
@@ -538,7 +518,7 @@ export async function nativeExecutionEligibilityPredicate(
 			return sql`0=1`;
 		verified.push(e);
 	}
-	const exposures = finiteExposureFence(db, {
+	const exposures = finiteExposureFence({
 		organizationId: org,
 		tediId: tedi,
 		exposures: verified,
@@ -556,7 +536,7 @@ export async function nativeExecutionEligibilityPredicate(
 	);
 	if (!authorization)
 		return sql`${origin.kind === "unselected_native" ? 1 : 0}=1 AND ${canonical} AND ${integrity} AND ${exposures}
- AND NOT ${nativeExecutionRequiresFinitePermitSql(origin, currentRoot, db)} AND ${instant(db, window.sendBefore)}>${nowInstant(db)}`;
+ AND NOT ${nativeExecutionRequiresFinitePermitSql(origin, currentRoot)} AND ${instant(window.sendBefore)}>${nowInstant}`;
 	authorization = FiniteExecutionAuthorizationSchema.parse(authorization);
 	const duration =
 		Date.parse(window.sendBefore) - Date.parse(window.authorizedAt);
@@ -571,7 +551,7 @@ export async function nativeExecutionEligibilityPredicate(
 			Date.parse(authorization.input.expiresAt) &&
 		Date.parse(window.sendBefore) <=
 			Date.parse(authorization.input.funding.periodEnd);
-	const finite = await finiteExecutionEligibilityPredicate(db, authorization, {
+	const finite = await finiteExecutionEligibilityPredicate(authorization, {
 		rootObjectId: origin.root.owner.objectId,
 		rootObjectName: origin.root.objectName,
 		rootGeneration: origin.root.generation,

@@ -1,11 +1,10 @@
 /** Reads of recorded historical exposures and decisions. */
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import {
-	billingHistoricalDecisions as schemaBillingHistoricalDecisions,
-	billingHistoricalExposures as schemaBillingHistoricalExposures,
-} from "../../schema/billing-provider-costs";
+	billingHistoricalDecisions as decisions,
+	billingHistoricalExposures as exposures,
+} from "../../schema-pg/core";
 import { historicalRequestHash } from "./historical-request-hash";
 
 export async function listHistoricalExposures(
@@ -13,7 +12,6 @@ export async function listHistoricalExposures(
 	organizationId: string,
 	tediId: string,
 ) {
-	const exposures = coreTable(db, schemaBillingHistoricalExposures);
 	return db
 		.select()
 		.from(exposures)
@@ -42,7 +40,6 @@ export async function latestHistoricalDecision(
 	org: string,
 	tediId: string,
 ) {
-	const decisions = coreTable(db, schemaBillingHistoricalDecisions);
 	const [row] = await db
 		.select()
 		.from(decisions)
@@ -58,7 +55,6 @@ export async function getHistoricalDecisionOperation(
 	tediId: string,
 	operationId: string,
 ) {
-	const decisions = coreTable(db, schemaBillingHistoricalDecisions);
 	const [row] = await db
 		.select()
 		.from(decisions)

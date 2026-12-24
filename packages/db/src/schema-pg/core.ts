@@ -73,6 +73,10 @@ import type {
 } from "../schema/billing-gateway-reconciliations";
 import type { CreditFxRate } from "@tedix/api-contract/schemas/billing";
 import type {
+	HistoricalDecisionEvent,
+	HistoricalExposure,
+} from "@tedix/api-contract/schemas/billing-historical-exposure";
+import type {
 	OrganizationFeatures,
 	OrganizationMetadata,
 } from "../schema/organizations";
@@ -2157,11 +2161,11 @@ export const billingHistoricalDecisions = pgTable(
 		organizationId: text("organization_id").notNull(),
 		tediId: text("tedi_id").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind").$type<"decision" | "revocation">().notNull(),
 		decisionId: text("decision_id"),
 		operationId: text("operation_id").notNull(),
 		requestHash: text("request_hash").notNull(),
-		payload: jsonb("payload").notNull(),
+		payload: jsonb("payload").$type<HistoricalDecisionEvent>().notNull(),
 		recordedBy: text("recorded_by").notNull(),
 		recordedUserId: text("recorded_user_id").notNull(),
 		recordedAt: text("recorded_at").notNull(),
@@ -2196,8 +2200,8 @@ export const billingHistoricalExposures = pgTable(
 		sourceHash: text("source_hash").notNull(),
 		operationId: text("operation_id").notNull(),
 		requestHash: text("request_hash").notNull(),
-		exposure: text("exposure").notNull(),
-		payload: jsonb("payload").notNull(),
+		exposure: text("exposure").$type<"UNKNOWN">().notNull(),
+		payload: jsonb("payload").$type<HistoricalExposure>().notNull(),
 		observedBy: text("observed_by").notNull(),
 		observedUserId: text("observed_user_id").notNull(),
 		observedAt: text("observed_at").notNull(),

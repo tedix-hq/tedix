@@ -1,19 +1,17 @@
 /** Active-member and funding readers for historical exposure decisions. */
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
 import {
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../../schema/billing";
-import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
+	billingAccounts as accounts,
+	billingPlanVersions as plans,
+	organizationMembers as members,
+} from "../../schema-pg/core";
 
 export async function getHistoricalBillingMember(
 	db: DbQueryClient,
 	organizationId: string,
 	subject: string,
 ) {
-	const members = coreTable(db, schemaOrganizationMembers);
 	const [row] = await db
 		.select()
 		.from(members)
@@ -31,8 +29,6 @@ export async function getHistoricalFunding(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const accounts = coreTable(db, schemaBillingAccounts);
-	const plans = coreTable(db, schemaBillingPlanVersions);
 	const [account] = await db
 		.select()
 		.from(accounts)
