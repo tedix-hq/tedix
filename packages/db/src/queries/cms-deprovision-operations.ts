@@ -1,17 +1,14 @@
-import { coreStore } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
 import { runCmsWrite, runCmsWriteBatch } from "./cms-write-batch";
 import { and, desc, eq, notExists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { cmsSites as schemaCmsSites } from "../schema/cms-sites";
 import {
-	cmsRestoreFences as schemaCmsRestoreFences,
-	cmsRestorePermits as schemaCmsRestorePermits,
-} from "../schema/cms-restore-fences";
-import {
-	cmsDeprovisionOperations as schemaCmsDeprovisionOperations,
-	type CmsDeprovisionOperationRow,
-} from "../schema/cms-deprovision-operations";
+	cmsDeprovisionOperations,
+	cmsRestoreFences,
+	cmsRestorePermits,
+	cmsSites,
+} from "../schema-pg/core";
+
+type CmsDeprovisionOperationRow = typeof cmsDeprovisionOperations.$inferSelect;
 
 export interface ReserveCmsDeprovisionOperationParams {
 	siteId: string;
@@ -32,12 +29,6 @@ export async function reserveCmsDeprovisionOperation(
 	db: DbQueryClient,
 	input: ReserveCmsDeprovisionOperationParams,
 ): Promise<CmsDeprovisionOperationRow> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
 	// Serialize this write with restore-fence close and permit admission.
 	// Selecting the canonical site row prevents a caller from reserving another identity.
 	await runCmsWrite(
@@ -58,9 +49,7 @@ export async function reserveCmsDeprovisionOperation(
 							eq(cmsSites.id, input.siteId),
 							eq(cmsSites.organizationId, input.organizationId),
 							eq(cmsSites.slug, input.slug),
-							coreStore(db) === "d1"
-								? sql`${cmsSites.authoringAppId} IS ${input.authoringAppId}`
-								: sql`${cmsSites.authoringAppId} IS NOT DISTINCT FROM ${input.authoringAppId}`,
+							sql`${cmsSites.authoringAppId} IS NOT DISTINCT FROM ${input.authoringAppId}`,
 							notExists(
 								db
 									.select({ one: sql`1` })
@@ -93,10 +82,6 @@ export async function getCmsDeprovisionOperation(
 	db: DbQueryClient,
 	siteId: string,
 ): Promise<CmsDeprovisionOperationRow | null> {
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
 	const [row] = await db
 		.select()
 		.from(cmsDeprovisionOperations)
@@ -113,11 +98,6 @@ export async function getLatestSucceededCmsDeprovisionBySlug(
 	db: DbQueryClient,
 	slug: string,
 ): Promise<CmsDeprovisionOperationRow | null> {
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
-	const cmsSites = coreTable(db, schemaCmsSites);
 	const [row] = await db
 		.select()
 		.from(cmsDeprovisionOperations)
@@ -142,10 +122,6 @@ export async function getCmsDeprovisionOperationForOrganization(
 	db: DbQueryClient,
 	input: { siteId: string; organizationId: string },
 ): Promise<CmsDeprovisionOperationRow | null> {
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
 	const [row] = await db
 		.select()
 		.from(cmsDeprovisionOperations)
@@ -172,10 +148,6 @@ export async function updateCmsDeprovisionOperation(
 	db: DbQueryClient,
 	input: UpdateCmsDeprovisionOperationParams,
 ): Promise<CmsDeprovisionOperationRow | null> {
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
 	const [row] = await runCmsWrite(
 		db,
 		db
@@ -204,12 +176,6 @@ export async function completeCmsDeprovisionOperation(
 	db: DbQueryClient,
 	input: { siteId: string; organizationId: string; deleted: string[] },
 ): Promise<CmsDeprovisionOperationRow> {
-	const cmsSites = coreTable(db, schemaCmsSites);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
 	const [, , updated] = await runCmsWriteBatch(db, [
 		db
 			.delete(cmsRestorePermits)

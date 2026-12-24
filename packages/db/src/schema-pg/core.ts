@@ -2934,10 +2934,20 @@ export const cmsDeprovisionOperations = pgTable(
 		organizationId: text("organization_id").notNull(),
 		slug: text("slug").notNull(),
 		authoringAppId: text("authoring_app_id"),
-		status: text("status").notNull().default("queued"),
+		status: text("status", {
+			enum: ["queued", "running", "succeeded", "failed"],
+		})
+			.notNull()
+			.default("queued"),
 		stage: text("stage").notNull().default("queued"),
-		deleted: jsonb("deleted").notNull().default(sql.raw("'[]'")),
-		errors: jsonb("errors").notNull().default(sql.raw("'[]'")),
+		deleted: jsonb("deleted")
+			.$type<string[]>()
+			.notNull()
+			.default(sql.raw("'[]'")),
+		errors: jsonb("errors")
+			.$type<string[]>()
+			.notNull()
+			.default(sql.raw("'[]'")),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
