@@ -96,6 +96,7 @@ export async function decideTool(
 		workIsCheck,
 		workItemId,
 		workTier,
+		firstAttempt,
 		previous,
 		escalationPrevious,
 		lanePolicy,
@@ -108,6 +109,7 @@ export async function decideTool(
 		workIsCheck: boolean | null;
 		workItemId: string | null;
 		workTier: RoutingTier;
+		firstAttempt: boolean;
 		previous?: WorkAttempt;
 		escalationPrevious?: WorkAttempt;
 		lanePolicy: LaneExecutionPolicy | null;
@@ -335,6 +337,7 @@ export async function decideTool(
 		allowancePacing: input.allowancePacing,
 		hardWork: workTier === "hard",
 		preferBudgetedCredits: input.workKind === "coding",
+		spendSurplus: firstAttempt && workIsCheck === false,
 	});
 	mark("scoring");
 	const decider = askingJev ? "Jev" : "Clef";

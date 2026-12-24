@@ -3,6 +3,7 @@ import {
 	type AllowanceCandidate,
 	allowancePick,
 	allowanceReceipt,
+	forecastSurplus,
 	percent,
 	routeLabel,
 	subscriptionTier,
@@ -30,6 +31,12 @@ import {
 
 /** Fewer recent picks than this say nothing about one route's share. */
 const MIN_SHARE_PICKS = 10;
+
+/** With this many results of its own, a route is judged on them, not explored. */
+const EXPLORED_ROUTE_RESULTS = 20;
+
+/** Share of hard Work that may explore a surplus route below the usual margin. */
+const HARD_EXPLORE_SHARE = 0.5;
 
 /** Draws this close to the best draw count as a tie. */
 const ROUTE_TIE_BAND = 0.03;
@@ -225,6 +232,12 @@ export function pickRoute(input: {
 	allowancePacing?: boolean;
 	/** Hard Work, which a model's own allowance window is kept for. */
 	hardWork?: boolean;
+	/**
+	 * Let Claude subscription allowance forecast to go unused at reset go before
+	 * credits. For first Attempts on Work other than Checks, where a retry can
+	 * still use the strongest route. ChatGPT keeps its own stricter pacing.
+	 */
+	spendSurplus?: boolean;
 	/** Let policy-ranked daily credit pools compete more closely with metered routes for routine coding. */
 	preferBudgetedCredits?: boolean;
 	/** Results on this kind of Work. */
@@ -307,6 +320,19 @@ export function pickRoute(input: {
 		const allowancePace = input.allowancePacing
 			? null
 			: paceReason(choice, seed, now);
+		const surplus =
+			input.allowancePacing &&
+			input.spendSurplus &&
+			!chatGpt &&
+			forecastSurplus(plan) &&
+			!shareReason(choice, recentPicks, profile.maxRouteShare)
+				? {
+						explore:
+							scored.attempts < EXPLORED_ROUTE_RESULTS &&
+							(!input.hardWork ||
+								randomStream(`${seed}:surplus`)() < HARD_EXPLORE_SHARE),
+					}
+				: undefined;
 		return {
 			// Absent keys, not undefined ones, so the stored receipt matches.
 			choice: {
@@ -327,6 +353,7 @@ export function pickRoute(input: {
 			familyAttempts,
 			allowance: choice.allowance,
 			runnerLoad: choice.runnerLoad,
+			surplus,
 		};
 	});
 	const runnableWithCredit = candidates.filter(

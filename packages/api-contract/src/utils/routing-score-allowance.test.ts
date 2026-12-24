@@ -282,6 +282,92 @@ describe("allowance pacing", () => {
 		},
 	);
 
+	describe("Claude allowance forecast to go unused", () => {
+		const unused = {
+			...weekly,
+			reservePercent: 15,
+			projectedLeftAtResetPercent: 90,
+		};
+		const plan = (window = unused): ScoringChoice => ({
+			...opus,
+			allowance: { ...opus.allowance, windows: [window] },
+		});
+		const claude = plan();
+		const funded = withPool(bedrock);
+		// Claude has no results of its own; the family prior puts it 5-15 points lower.
+		const outcomes = [outcome(bedrock, 40), outcome(azure, 32)];
+		const untried = {
+			...claude,
+			model: "claudeAgent/claude-sonnet-5-6",
+		} satisfies ScoringChoice;
+		const spend = { spendSurplus: true, outcomes };
+
+		it("tries a barely measured route ahead of funded credits", () => {
+			const score = choose([funded, untried], spend);
+			const [best, tried] = score.choices.map((c) => c.expectedSuccess!);
+			expect(best! - tried!).toBeGreaterThan(0.05);
+			expect(best! - tried!).toBeLessThan(0.15);
+			expect(score.chosen).toBe(untried.key);
+			expect(score.summary).toContain(
+				"forecast to reset with allowance unused",
+			);
+			expect(choose([funded, untried], { outcomes }).chosen).toBe(funded.key);
+		});
+
+		it("goes before a comparable credit pool only while the surplus lasts", () => {
+			const pick = (choice: ScoringChoice) =>
+				choose([funded, choice], { spendSurplus: true }).chosen;
+			expect(pick(claude)).toBe(claude.key);
+			expect(pick(plan({ ...unused, projectedLeftAtResetPercent: 20 }))).toBe(
+				funded.key,
+			);
+			expect(pick({ ...claude, allowance: opus.allowance })).toBe(funded.key);
+		});
+
+		it("judges a route on its own results once it has enough", () => {
+			expect(
+				choose([funded, claude], {
+					spendSurplus: true,
+					outcomes: [outcome(bedrock, 40), outcome(claude, 34)],
+				}).chosen,
+			).toBe(funded.key);
+		});
+
+		it("explores on part of hard Work and stops at the route share limit", () => {
+			const picks = Array.from(
+				{ length: 200 },
+				(_, index) =>
+					choose([funded, untried], {
+						...spend,
+						hardWork: true,
+						seed: `work-${index}`,
+					}).chosen,
+			).filter((key) => key === untried.key).length;
+			expect(picks).toBeGreaterThan(70);
+			expect(picks).toBeLessThan(130);
+			expect(
+				choose([funded, untried], {
+					...spend,
+					recentPicks: new Map([
+						[routeShareKey(untried), 60],
+						[routeShareKey(azure), 40],
+					]),
+				}).chosen,
+			).toBe(funded.key);
+		});
+
+		it("leaves ChatGPT behind funded credits", () => {
+			const chatGpt = {
+				...claude,
+				model: "codex/gpt-6.2-sol",
+				allowance: { ...claude.allowance!, plan: "codex" },
+			};
+			expect(choose([funded, chatGpt], { spendSurplus: true }).chosen).toBe(
+				funded.key,
+			);
+		});
+	});
+
 	it("prefers allowance that would expire at reset", () => {
 		expect(choose([opus, expiring]).chosen).toBe(fable.key);
 	});

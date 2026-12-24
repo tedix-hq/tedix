@@ -103,6 +103,7 @@ export const chooseTool = readOs.chooseTool.handler(
 			workIsCheck,
 			workItemId,
 			workTier,
+			firstAttempt: history?.data.length === 0,
 			previous: input.shadow ? undefined : history?.data[0],
 			escalationPrevious:
 				history?.data[0]?.metadata.dispatchVersion === storedVersion

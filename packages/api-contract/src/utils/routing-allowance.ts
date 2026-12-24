@@ -27,7 +27,7 @@ export interface ChoiceAllowance {
 	plan?: string;
 	state: RouteAllowanceState | null;
 	summary: string | null;
-	windows: readonly Pick<
+	windows: readonly (Pick<
 		AllowanceWindowForecast,
 		| "window"
 		| "state"
@@ -35,7 +35,13 @@ export interface ChoiceAllowance {
 		| "forecastTodayPercent"
 		| "attemptPercent"
 		| "modelSpecific"
-	>[];
+	> &
+		Partial<
+			Pick<
+				AllowanceWindowForecast,
+				"projectedLeftAtResetPercent" | "reservePercent"
+			>
+		>)[];
 	/** A metered route's reported credit balance; without one it is not credit-backed. */
 	credits?: { balanceUsd: number; dailySpendUsd: number | null };
 }
@@ -54,6 +60,11 @@ export type AllowanceCandidate = {
 	> & { expectedSuccess: number; creditPool?: CreditPoolReading };
 	allowance?: ChoiceAllowance;
 	runnerLoad?: number;
+	/** Allowance the forecast leaves unused; set only where this Work may spend it. */
+	surplus?: {
+		/** The route has too few results of its own, so the wider margin applies. */
+		explore: boolean;
+	};
 };
 
 /** Credit routes this close to the lowest cost per landed Work compete on measured run time. */
@@ -61,6 +72,12 @@ const COST_TIE_SHARE = 0.2;
 
 /** A policy-ranked daily pool can compete with pay-as-you-go within eight points. */
 const BUDGETED_CREDIT_SUCCESS_MARGIN = 0.08;
+
+/** Points above the reserve that must be left at reset before allowance counts as surplus. */
+const SURPLUS_POINTS = 10;
+
+/** How far below the best estimate a barely tried surplus route may still be picked. */
+export const SURPLUS_SUCCESS_MARGIN = 0.15;
 
 const spareWindow = (window: Pick<AllowanceWindowForecast, "state">): boolean =>
 	window.state === "within_pace" || window.state === "expiring";
@@ -78,6 +95,26 @@ export function subscriptionTier(allowance: ChoiceAllowance | undefined) {
 			: allowance.state === "ahead_of_pace"
 				? 4
 				: 6;
+}
+
+/**
+ * Whether every window that limits the route is forecast to reset with well
+ * more than its reserve unused. `expiring` says the same only close to reset,
+ * when too little time is left to spend a large surplus.
+ */
+export function forecastSurplus(allowance: ChoiceAllowance | undefined) {
+	return (
+		allowance?.subscription === true &&
+		subscriptionTier(allowance) <= 1 &&
+		allowance.windows.length > 0 &&
+		allowance.windows.every(
+			(window) =>
+				spareWindow(window) &&
+				typeof window.projectedLeftAtResetPercent === "number" &&
+				window.projectedLeftAtResetPercent - (window.reservePercent ?? 0) >=
+					SURPLUS_POINTS,
+		)
+	);
 }
 
 /**
@@ -113,6 +150,7 @@ function fundedPool({ allowance, choice }: AllowanceCandidate) {
  */
 function allowanceTier(candidate: AllowanceCandidate) {
 	const { allowance, choice } = candidate;
+	if (candidate.surplus) return 0;
 	if (allowance?.subscription) return subscriptionTier(allowance);
 	const left = creditLeft(candidate);
 	const cost = choice.expectedCostUsd;
@@ -208,6 +246,10 @@ const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
  * share; credit routes prefer
  * the lowest cost per landed Work, and the fastest measured run among those
  * within `COST_TIE_SHARE` of it.
+ *
+ * A surplus route goes before provider pools, and one with few results of its
+ * own may sit `SURPLUS_SUCCESS_MARGIN` below the best. Among surplus routes the
+ * best estimate wins, not the one that spends least.
  */
 export function allowancePick(
 	candidates: readonly AllowanceCandidate[],
@@ -239,18 +281,21 @@ export function allowancePick(
 				spare(candidate) && candidate.choice.expectedSuccess >= floor,
 		);
 	const successFloor = (candidate: AllowanceCandidate, index: number) =>
-		widerCreditComparison &&
-		index < bestIndex &&
-		fundedPool(candidate)?.budget?.period === "day"
-			? best - BUDGETED_CREDIT_SUCCESS_MARGIN
-			: floor;
+		candidate.surplus?.explore
+			? best - SURPLUS_SUCCESS_MARGIN
+			: widerCreditComparison &&
+				  index < bestIndex &&
+				  fundedPool(candidate)?.budget?.period === "day"
+				? best - BUDGETED_CREDIT_SUCCESS_MARGIN
+				: floor;
 	const comparable = candidates.filter(
 		(candidate, index) =>
 			candidate.choice.expectedSuccess >= successFloor(candidate, index),
 	);
 	const firstSpare = comparable.findIndex(spare);
+	const surplus = comparable.some((candidate) => candidate.surplus);
 	const policyCredit =
-		firstSpare > 0
+		firstSpare > 0 && !surplus
 			? comparable.slice(0, firstSpare).find(fundedPool)
 			: undefined;
 	const tier = policyCredit
@@ -264,6 +309,9 @@ export function allowancePick(
 		tier <= 1
 			? [...pool].sort(
 					(left, right) =>
+						(surplus
+							? right.choice.expectedSuccess - left.choice.expectedSuccess
+							: 0) ||
 						dedicatedFit(right.allowance, hard) -
 							dedicatedFit(left.allowance, hard) ||
 						todaySlack(right.allowance) - todaySlack(left.allowance) ||
@@ -345,9 +393,11 @@ export function allowancePick(
 	const verified = pick.choice.verifiedSuccesses;
 	const reason = policyCredit
 		? "runner policy lists this funded credit pool before comparable subscription allowance with headroom"
-		: pick.choice.expectedSuccess < floor
-			? "runner policy lists this funded daily credit pool before a pay-as-you-go route with a similar success estimate"
-			: TIER_REASON[tier];
+		: pick.surplus
+			? `its subscription is forecast to reset with allowance unused${pick.choice.expectedSuccess < floor ? ", and it has too few results of its own to rule out" : ""}`
+			: pick.choice.expectedSuccess < floor
+				? "runner policy lists this funded daily credit pool before a pay-as-you-go route with a similar success estimate"
+				: TIER_REASON[tier];
 	return {
 		chosen: pick.choice.key,
 		summary:
