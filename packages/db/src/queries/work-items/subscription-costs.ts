@@ -190,9 +190,7 @@ export function allocateSubscriptionCosts(
 		let unpricedAttempts = 0;
 		let firstReadingAt: number | undefined;
 		let lastReadingAt = baseline[0];
-		// The latest reading at the current percentage. Movement after it belongs to
-		// the report when it falls inside the selected period, even if earlier
-		// readings did not move.
+		// Keep the first baseline inside the report across flat readings.
 		let reportBaselineAt = baseline[0];
 		const days = new Map<
 			number,
@@ -205,7 +203,8 @@ export function allocateSubscriptionCosts(
 		let percent = baseline[1];
 		let cursor = 0;
 		for (const [at, nextPercent] of samples) {
-			if (nextPercent === percent) reportBaselineAt = at;
+			if (nextPercent === percent && reportBaselineAt < since)
+				reportBaselineAt = at;
 			if (nextPercent <= percent) continue;
 			const movement = nextPercent - percent;
 			percent = nextPercent;
@@ -223,7 +222,9 @@ export function allocateSubscriptionCosts(
 			pool.movement += movement;
 			while (cursor < pending.length && pending[cursor]!.finishedAt <= at) {
 				const run = pending[cursor++]!;
-				if (inReport && run.finishedAt > reportBaselineAt) {
+				// Flat readings can precede the next increase. Include the runs
+				// waiting across them in the same report as their allocation.
+				if (firstReadingAt !== undefined && run.finishedAt > firstReadingAt) {
 					if (run.costUsd === null) unpricedAttempts++;
 					else recordedAttemptCostUsd += run.costUsd;
 				}

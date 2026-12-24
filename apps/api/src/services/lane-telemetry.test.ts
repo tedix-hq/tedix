@@ -83,6 +83,27 @@ it.each([
 	},
 );
 
+it("recovers missing terminal totals from valid samples ahead of a partial heartbeat", async () => {
+	const metrics = (usageSamples: typeof mixedTiers.usageSamples) =>
+		attemptRunnerMetrics({} as BaseContext, null, {
+			runnerCostBasis: "subscription_share",
+			runnerMetrics: {
+				usage: { input: 10, output: 1, cached: 0, reasoning: 0 },
+			},
+			runnerTelemetry: { usage: null, usageSamples },
+		});
+	expect(await metrics(mixedTiers.usageSamples)).toMatchObject({
+		usage: mixedTiers.usage,
+		tokensIn: 190,
+		tokensOut: 20,
+		estimatedCostUsd: null,
+	});
+	expect(await metrics([{ ...shortSample, cached: 91 }])).toMatchObject({
+		tokensIn: 10,
+		tokensOut: 1,
+	});
+});
+
 it("allocates the subscription price over recent attempts", () => {
 	expect(
 		subscriptionAttemptUnitCostUsd(

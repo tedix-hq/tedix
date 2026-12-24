@@ -749,6 +749,74 @@ describe("attempt outcome records", () => {
 		);
 	});
 
+	it("uses outcome-only usage and plan readings while leaving missing receipts unresolved", async () => {
+		const { db, engine, seedWork } = await postgresFixture();
+		const { at, iso } = clock();
+		for (const id of ["plan", "missing", "metered"]) {
+			await seedWork(id);
+			await run(db, id, {
+				startedAt: iso(0),
+				settledAt: iso(2),
+				metadata: {
+					routing: { modelProvider: "openai", model: "test" },
+					runnerCostBasis:
+						id === "plan" ? "subscription_share" : "metered_rate",
+				},
+			});
+		}
+		await engine.query(
+			`UPDATE work_attempt_outcomes SET tokens_in = 80, tokens_out = 20,
+				metadata = metadata || $1::jsonb WHERE work_item_id = 'plan'`,
+			[
+				{
+					subscription: weeklyReading(at, {
+						before: 10,
+						after: 13,
+						beforeAt: 0,
+						afterAt: 3,
+					}),
+				},
+			],
+		);
+		await engine.query(
+			`UPDATE work_attempt_outcomes SET metadata = metadata || $1::jsonb
+				WHERE work_item_id = 'metered'`,
+			[
+				{
+					usage: { input: 7, output: 2, cached: 3 },
+					costReason: "rate_unavailable",
+				},
+			],
+		);
+		const report = await usage(db, { from: iso(0), to: iso(10) });
+		expect(report.groups).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					input: 80,
+					output: 20,
+					basis: "subscription_share",
+					costUsd: expect.closeTo(1.4),
+				}),
+				expect.objectContaining({
+					input: 7,
+					output: 2,
+					cached: 3,
+					costUsd: null,
+					unpricedReason: "rate_unavailable",
+				}),
+				expect.objectContaining({
+					input: null,
+					output: null,
+					costUsd: null,
+					unpricedReason: "missing_usage",
+				}),
+			]),
+		);
+		expect(report.projects).toMatchObject([
+			{ runs: 3, unpricedRuns: 2, costUsd: expect.closeTo(1.4) },
+		]);
+	});
+
 	it("shares each weekly increase once across native and hosted runs by token count", async () => {
 		const { db, seedWork } = await postgresFixture();
 		const { at, iso } = clock();
@@ -877,7 +945,7 @@ describe("attempt outcome records", () => {
 			});
 		}
 
-		const { groups, unpriced } = await usage(db, {
+		const { groups, unpriced, planMovement } = await usage(db, {
 			from: time("09:13"),
 			to: time("23:49"),
 			hourly: false,
@@ -894,6 +962,9 @@ describe("attempt outcome records", () => {
 				6,
 			);
 		}
+		expect(planMovement).toMatchObject([
+			{ from: Date.parse(time("09:13")), unpricedAttempts: 2 },
+		]);
 		expect(unpriced.map((row) => row.workItemId)).toEqual(["observer"]);
 	});
 
@@ -1561,7 +1632,15 @@ it("reads the same runner usage from Postgres usage facts as from the full Attem
 			);
 		}
 	});
-	const read = () => usage(db, { from: iso(0), to: iso(60), hourly: false });
+	const read = async () => {
+		const report = await usage(db, {
+			from: iso(0),
+			to: iso(60),
+			hourly: false,
+		});
+		expect(report.groups).toHaveLength(4);
+		return report;
+	};
 	const group = {
 		bucket: "2026-10-02",
 		harness: "codex",
@@ -1579,7 +1658,7 @@ it("reads the same runner usage from Postgres usage facts as from the full Attem
 	const expected = {
 		cacheBreakdown: [],
 		coverage: [{ reason: "no_subscription_allocation", runs: 1 }],
-		groups: [
+		groups: expect.arrayContaining([
 			{
 				...group,
 				model: "gpt-routed",
@@ -1608,7 +1687,7 @@ it("reads the same runner usage from Postgres usage facts as from the full Attem
 				unpricedReason: "no_subscription_allocation",
 				costUsd: null,
 			},
-		],
+		]),
 		unpriced: [
 			{
 				attemptId: "unknown",

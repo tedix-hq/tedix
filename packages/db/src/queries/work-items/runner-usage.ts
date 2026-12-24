@@ -187,23 +187,30 @@ export function buildRunnerUsageQueries(
 		const recovered = sql`jsonb_typeof(${recoveredMetrics}) = 'object'`;
 		const metric = (key: string) =>
 			sql`coalesce(${recoveredMetrics} ->> ${key}::text, ${sample} ->> ${key}::text)`;
-		const numeric = (...path: string[]) => {
-			const value = (metrics: SQL) => {
-				const field = sql`jsonb_extract_path(${metrics}, ${sql.join(
-					path.map((key) => sql`${key}::text`),
-					sql`, `,
-				)})`;
-				return sql`CASE WHEN jsonb_typeof(${field}) = 'number' THEN (${field})::numeric END`;
-			};
-			return sql`coalesce(${value(recoveredMetrics)}, ${value(sample)})`;
+		const value = (metrics: SQL, ...path: string[]) => {
+			const field = sql`jsonb_extract_path(${metrics}, ${sql.join(
+				path.map((key) => sql`${key}::text`),
+				sql`, `,
+			)})`;
+			return sql`CASE WHEN jsonb_typeof(${field}) = 'number' THEN (${field})::numeric END`;
 		};
-		const basis = metric("costBasis");
-		const expiryCost = sql`CASE WHEN NOT coalesce(${recovered}, false)
-		AND ${outcomes.metadata} #>> '{costBasis}' = 'metered_rate'
-		AND ${outcomes.estimatedCostUsd} >= 0 THEN ${outcomes.estimatedCostUsd} END`;
-		const runnerEstimate = sql`coalesce(CASE WHEN ${basis} = 'metered_rate'
-		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END,
-		${expiryCost})`;
+		// A recovered receipt replaces the heartbeat as a unit. Its missing
+		// price or cache count must never inherit a partial sample's value.
+		const metrics = sql`CASE WHEN ${recovered} THEN ${recoveredMetrics} ELSE ${sample} END`;
+		const numeric = (...path: string[]) => value(metrics, ...path);
+		const tokens = (key: string, flat: string, column: SQLWrapper) =>
+			sql`coalesce(${numeric("usage", key)}, ${numeric(flat)},
+				CASE WHEN NOT coalesce(${recovered}, false) THEN coalesce(${column}, ${value(sql`${outcomes.metadata}`, "usage", key)}) END)`;
+		const metricBasis = sql`(${metrics}) ->> 'costBasis'`;
+		const outcomeBasis = sql`CASE WHEN NOT coalesce(${recovered}, false) THEN ${outcomes.metadata} ->> 'costBasis' END`;
+		const basis = sql`coalesce(nullif(${metricBasis}, 'unknown'), ${outcomeBasis})`;
+		const estimate = (kind: "metered_rate" | "subscription_share") =>
+			sql<
+				number | null
+			>`CASE WHEN ${metricBasis} = ${kind} AND ${numeric("estimatedCostUsd")} >= 0
+				THEN ${numeric("estimatedCostUsd")}
+				WHEN ${outcomeBasis} = ${kind} AND ${outcomes.estimatedCostUsd} >= 0
+				THEN ${outcomes.estimatedCostUsd} END`;
 		const noTurn = sql`${a.metadata} -> 'agentTurnStarted' IS NOT DISTINCT FROM 'false'::jsonb`;
 		const nativeRun = sql`${a.executorType} = 'tedi' AND ${a.runId} IS NOT NULL`;
 		const provider = sql<string | null>`coalesce(
@@ -218,7 +225,8 @@ export function buildRunnerUsageQueries(
 		(${basis} = 'subscription_share' OR
 		(${a.metadata} #>> '{runnerCostBasis}' = 'subscription_share'
 		AND (coalesce(${basis}, 'unknown') = 'unknown' OR ${planProvider})) OR
-		(coalesce(${basis}, 'unknown') = 'unknown' AND ${expiryCost} IS NULL
+		(coalesce(${basis}, 'unknown') = 'unknown'
+		AND ${a.metadata} #>> '{runnerCostBasis}' IS DISTINCT FROM 'metered_rate'
 		AND ${planProvider})))`;
 		const harness = sql<string>`coalesce(
 		${metric("harness")},
@@ -236,19 +244,30 @@ export function buildRunnerUsageQueries(
 		${a.metadata} #>> '{routing,configuredModel}')`;
 		return {
 			metric,
-			numeric,
-			basis,
-			runnerEstimate,
+			runnerEstimate: estimate("metered_rate"),
+			planEstimate: estimate("subscription_share"),
 			noTurn,
 			nativeRun,
 			provider,
 			subscription,
 			harness,
 			recordedModel,
-			runnerInput: sql`coalesce(${numeric("usage", "input")}, ${numeric("tokensIn")})`,
-			runnerOutput: sql`coalesce(${numeric("usage", "output")}, ${numeric("tokensOut")})`,
-			cachedTokens: sql`coalesce(${numeric("usage", "cached")}, ${numeric("cachedTokens")})`,
-			outcomeOf: and(eq(outcomes.orgId, a.orgId), eq(outcomes.attemptId, a.id)),
+			runnerInput: tokens("input", "tokensIn", outcomes.tokensIn),
+			runnerOutput: tokens("output", "tokensOut", outcomes.tokensOut),
+			cachedTokens: tokens(
+				"cached",
+				"cachedTokens",
+				value(sql`${outcomes.metadata}`, "cachedTokens"),
+			),
+			planReceipt: (key: string) => sql`coalesce(
+				nullif(${recoveredMetrics} -> ${key}::text, 'null'::jsonb),
+				nullif(${sample} -> ${key}::text, 'null'::jsonb),
+				${outcomes.metadata} -> ${key}::text)`,
+			outcomeOf: and(
+				eq(outcomes.orgId, a.orgId),
+				eq(outcomes.workItemId, a.workItemId),
+				eq(outcomes.attemptId, a.id),
+			),
 			workOf: and(eq(items.orgId, a.orgId), eq(items.id, a.workItemId)),
 		};
 	};
@@ -333,16 +352,9 @@ export function buildRunnerUsageQueries(
 				cached: sql<number | null>`${plan.cachedTokens}`
 					.mapWith(Number)
 					.as("subscription_cached"),
-				reading: sql`${usageMetadata} #> '{runnerMetrics,subscription}'`.as(
-					"subscription_reading",
-				),
-				launch: sql`${usageMetadata} #> '{runnerMetrics,planUsageAtStart}'`.as(
-					"subscription_launch",
-				),
-				settledCostUsd: sql<
-					number | null
-				>`CASE WHEN ${plan.basis} = 'subscription_share'
-					AND ${plan.numeric("estimatedCostUsd")} >= 0 THEN ${plan.numeric("estimatedCostUsd")} END`
+				reading: plan.planReceipt("subscription").as("subscription_reading"),
+				launch: plan.planReceipt("planUsageAtStart").as("subscription_launch"),
+				settledCostUsd: plan.planEstimate
 					.mapWith(Number)
 					.as("subscription_settled_cost"),
 				projectId: sql<string | null>`${items.projectId}`.as(

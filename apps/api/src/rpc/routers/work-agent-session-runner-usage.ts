@@ -2,7 +2,10 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { recordRecoveredRunnerUsage } from "@tedix/db/queries/work-items/expired-attempt-cost";
-import { attemptRunnerMetrics } from "../../services/attempt-runner-metrics";
+import {
+	attemptRunnerMetrics,
+	usageFromRunnerSamples,
+} from "../../services/attempt-runner-metrics";
 import { createError, createReasonedError, ErrorCodes } from "../orpc";
 import { requireBoardOwner, writeOs } from "./work-agent-session-layout";
 
@@ -58,12 +61,8 @@ export const reconcileRunnerUsageProcedure =
 		const prior = attempt.metadata.runnerMetrics;
 		if (attempt.outcome === "failed" && isRecord(prior) && prior.usage)
 			return { recorded: false };
-		const usage = { input: 0, output: 0, cached: 0, reasoning: 0 };
-		for (const sample of input.usageSamples) {
-			for (const key of ["input", "output", "cached", "reasoning"] as const)
-				usage[key] += sample[key];
-		}
-		if (usage.input + usage.output === 0) return { recorded: false };
+		const usage = usageFromRunnerSamples(input.usageSamples);
+		if (!usage) return { recorded: false };
 		const metrics = await attemptRunnerMetrics(
 			context,
 			null,

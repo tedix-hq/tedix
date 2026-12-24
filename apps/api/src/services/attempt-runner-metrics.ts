@@ -14,6 +14,26 @@ import {
 	resolveOrganizationAttemptPricing,
 } from "./lane-telemetry";
 
+export function usageFromRunnerSamples(
+	samples: z.infer<typeof LaneTelemetryInputSchema>["usageSamples"],
+) {
+	if (!samples?.length) return null;
+	const usage = { input: 0, output: 0, cached: 0, reasoning: 0 };
+	for (const sample of samples) {
+		if (
+			sample.cached + sample.cacheWrite > sample.input ||
+			sample.reasoning > sample.output
+		)
+			return null;
+		for (const key of ["input", "output", "cached", "reasoning"] as const)
+			usage[key] += sample[key];
+	}
+	return Number.isSafeInteger(usage.input + usage.output) &&
+		usage.input + usage.output > 0
+		? usage
+		: null;
+}
+
 export async function attemptRunnerMetrics(
 	context: BaseContext,
 	session: VerifiedExternalAgent | null,
@@ -35,8 +55,10 @@ export async function attemptRunnerMetrics(
 	const usage =
 		telemetry?.usage ??
 		LaneTelemetryInputSchema.shape.usage.safeParse(
-			metadata.usage ?? rawTelemetry.usage ?? priorMetrics.usage,
+			metadata.usage ?? rawTelemetry.usage,
 		).data ??
+		usageFromRunnerSamples(telemetry?.usageSamples) ??
+		LaneTelemetryInputSchema.shape.usage.safeParse(priorMetrics.usage).data ??
 		null;
 	const tools =
 		telemetry?.tools ??
