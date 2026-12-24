@@ -28,7 +28,7 @@ import {
 } from "./turn-work-helpers";
 import { runWorkflowConfirmIntercept } from "./turn-work-intercepts";
 import type { KernelRouteAttempt } from "./route-planner-types";
-import { isHomeAnswerIncompleteError } from "./route-streams";
+import { isHomeAnswerIncompleteError } from "./route-stream-errors";
 import { runInboxWakeIntercept } from "./turn-work-inbox";
 import { buildKernelTurnContext } from "./turn-work-context";
 import type {

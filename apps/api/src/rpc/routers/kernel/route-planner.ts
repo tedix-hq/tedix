@@ -43,7 +43,8 @@ import {
 	routeSystemPrompt,
 	routeVersionPrompt,
 } from "./route-prompt";
-import { EmptyRouteStreamError, streamHomeAnswer } from "./route-streams";
+import { EmptyRouteStreamError } from "./route-stream-errors";
+import { streamHomeAnswer } from "./route-streams";
 import {
 	azureTraceInput,
 	resolveRouteHedgeAfterMs,

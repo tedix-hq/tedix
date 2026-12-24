@@ -7,7 +7,8 @@ import type {
 	KernelRouteHedge,
 	PlanKernelRouteResult,
 } from "./route-planner-types";
-import { HedgeLostError, streamRoutePlan } from "./route-streams";
+import { HedgeLostError } from "./route-stream-errors";
+import { streamRoutePlan } from "./route-streams";
 
 type HedgeLane = "primary" | "hedge";
 
