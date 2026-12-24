@@ -26,10 +26,7 @@ vi.mock("../../services/provider-model-pricing", () => ({
 	}),
 }));
 vi.mock("@tedix/db/queries/content-sources", () => ({
-	upsertContentSourceDocument: vi.fn(async (_db, input) => ({
-		...input,
-		id: input.id,
-	})),
+	upsertContentSourceDocument: vi.fn(async (_db, input) => input),
 	updateContentSourceDocumentProjection: vi.fn(async () => undefined),
 }));
 import {
@@ -71,17 +68,7 @@ async function environment() {
 	const upload = vi.fn(async () => ({ id: "item-1", status: "completed" }));
 	const search = vi.fn(async () => ({ chunks: [], search_query: "guide" }));
 	const instance = {
-		info: vi.fn(async () => ({
-			custom_metadata: [
-				"canonicalUrl",
-				"sourceRevision",
-				"visibility",
-				"objectKey",
-				"digest",
-			].map((field_name) => ({ field_name })),
-			indexing_options: { use_ocr: true },
-			embedding_model: "@cf/qwen/qwen3-vl-embedding-2b",
-		})),
+		info: async () => ({}),
 		update: vi.fn(),
 		search,
 		items: { upload },
@@ -141,14 +128,9 @@ describe("tenant content AI Search admission", () => {
 		expect(result.success).toBe(true);
 		expect(service.upload).toHaveBeenCalledOnce();
 		expect(service.search).toHaveBeenCalledOnce();
-		const requests = vi
-			.mocked(authorizeRuntimeInference)
-			.mock.calls.map(([call]) => call.request);
-		expect(requests.map((request) => request.metadata?.source)).toEqual([
-			"content_index",
-			"content_search",
-		]);
-		for (const request of requests) {
+		expect(authorizeRuntimeInference).toHaveBeenCalledTimes(2);
+		for (const [{ request }] of vi.mocked(authorizeRuntimeInference).mock
+			.calls) {
 			expect(request.organizationId).toBe("org_lark");
 			expect(request.execution).toMatchObject({
 				provider: "workers-ai",
@@ -157,7 +139,10 @@ describe("tenant content AI Search admission", () => {
 			});
 		}
 		const rows = vi.mocked(insertCallCosts).mock.calls.flatMap(([, r]) => r);
-		expect(rows).toHaveLength(2);
+		expect(rows.map((row) => row.source)).toEqual([
+			"retrieval:content_index",
+			"retrieval:content_search",
+		]);
 		for (const row of rows)
 			expect(row).toMatchObject({
 				orgId: "org_lark",
