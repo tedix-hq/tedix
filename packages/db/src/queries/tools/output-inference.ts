@@ -5,10 +5,7 @@ import {
 } from "@tedix/api-contract/utils/output-schema-inference";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
-import { apps as schemaApps } from "../../schema/apps";
-import { appTools as schemaAppTools } from "../../schema/tools";
+import { apps, appTools } from "../../schema-pg/core";
 
 /** Public catalog samples must never be inferred for sensitive installed rows. */
 export async function inferCatalogToolOutputSchemas(
@@ -17,8 +14,6 @@ export async function inferCatalogToolOutputSchemas(
 	toolName: string,
 	sample: () => unknown,
 ): Promise<number> {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	const rows = await db
 		.select({ id: appTools.id, outputSchema: appTools.outputSchema })
 		.from(appTools)
@@ -28,10 +23,10 @@ export async function inferCatalogToolOutputSchemas(
 				eq(apps.catalogAppId, catalogAppId),
 				eq(appTools.toolId, toolName),
 				eq(appTools.sensitiveData, false),
-				sql`${jsonRead(db, appTools.config, ["transport"])} = 'mcp'`,
-				sql`${jsonRead(db, appTools.config, ["mcpServerId"])} = ${catalogAppId}`,
-				sql`${jsonRead(db, appTools.config, ["mcpToolName"])} = ${toolName}`,
-				sql`(${appTools.outputSchema} IS NULL OR ${jsonRead(db, appTools.outputSchema, ["x-tedix-provenance"])} = 'inferred')`,
+				sql`${appTools.config} ->> 'transport' = 'mcp'`,
+				sql`${appTools.config} ->> 'mcpServerId' = ${catalogAppId}`,
+				sql`${appTools.config} ->> 'mcpToolName' = ${toolName}`,
+				sql`(${appTools.outputSchema} IS NULL OR ${appTools.outputSchema} ->> 'x-tedix-provenance' = 'inferred')`,
 			),
 		);
 	if (!rows.length) return 0;
@@ -51,30 +46,20 @@ export async function inferCatalogToolOutputSchemas(
 		};
 		return { id: row.id, previous: row.outputSchema, schema };
 	});
-	const payload = JSON.stringify(updates);
-	const value = sql`input.value`;
-	const previous = jsonRead(db, value, ["previous"], "json");
+	const payload = sql.param({ updates }, appTools.outputSchema);
 	const candidates = db.$with("candidate").as(
 		db
 			.select({
-				id: sql<string>`${jsonRead(db, value, ["id"])}`.as("id"),
-				previous: (coreStore(db) === "postgres"
-					? sql`NULLIF(${previous}, 'null'::jsonb)`
-					: previous
-				).as("previous"),
-				schema: jsonRead(db, value, ["schema"], "json").as("schema"),
+				id: sql<string>`input.id`.as("id"),
+				previous: sql`input.previous`.as("previous"),
+				schema: sql`input.schema`.as("schema"),
 			})
 			.from(
-				coreStore(db) === "postgres"
-					? sql`jsonb_array_elements(${payload}::text::jsonb) AS input(value)`
-					: sql`json_each(${payload}) AS input`,
+				sql`jsonb_to_recordset(${payload}::jsonb -> 'updates') AS input(id text, previous jsonb, schema jsonb)`,
 			),
 	);
 	// Recheck the previous schema and sensitivity under the write lock.
-	const unchanged =
-		coreStore(db) === "postgres"
-			? sql`${appTools.outputSchema} IS NOT DISTINCT FROM ${candidates.previous}`
-			: sql`${appTools.outputSchema} IS ${candidates.previous}`;
+	const unchanged = sql`${appTools.outputSchema} IS NOT DISTINCT FROM ${candidates.previous}`;
 	const changed = await db
 		.with(candidates)
 		.update(appTools)

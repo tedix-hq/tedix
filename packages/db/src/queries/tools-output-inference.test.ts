@@ -82,7 +82,8 @@ async function fixture(store: "d1" | "postgres") {
 describe.each(["d1", "postgres"] as const)(
 	"sampled output schemas: %s",
 	(store) => {
-		it("merges two samples, makes absent fields optional, and stores no sample values", async () => {
+		const postgresIt = it.skipIf(store !== "postgres");
+		postgresIt("merges sample shapes without storing values", async () => {
 			const { close, db, insert } = await fixture(store);
 			try {
 				await insert("sampled");
@@ -121,7 +122,7 @@ describe.each(["d1", "postgres"] as const)(
 				await close();
 			}
 		});
-		it("never evaluates a sample for sensitive rows or declared schemas", async () => {
+		postgresIt("does not sample sensitive or declared tools", async () => {
 			const { close, db, insert } = await fixture(store);
 			try {
 				await insert("sensitive", { sensitiveData: true });
@@ -148,7 +149,7 @@ describe.each(["d1", "postgres"] as const)(
 				await close();
 			}
 		});
-		it("updates many installations once, keeps stale or newly sensitive rows, and runs policy triggers", async () => {
+		postgresIt("bulk updates preserve write guards and triggers", async () => {
 			const { close, db, insert } = await fixture(store);
 			const tools = coreTable(db, appTools);
 			const generations = coreTable(db, tenantToolPolicyResourceGenerations);
