@@ -350,4 +350,35 @@ for (const store of ["d1", "postgres"] as const)
 				await db.select().from(runs).where(eq(runs.id, "rollback")),
 			).toEqual([]);
 		});
+
+		it("round-trips JSON metadata and certification on an uncapped pinned run", async () => {
+			const input: Parameters<typeof createPinnedSkillRun>[1] = {
+				runId: "uncapped",
+				skillId: "skill",
+				tediId: "tedi",
+				orgId: "org",
+				workflowInstanceId: "uncapped",
+				runtimeEnvironment: "production",
+				params: { nested: [1, true] },
+				capabilityManifest: { tools: ["list_events"] },
+				resourceAccessEnvelope: { version: 1, sources: [] },
+				certification: true,
+				workflowSource: "return 2;",
+			};
+			await createPinnedSkillRun(db, input);
+			expect(
+				await getSkillRun(
+					db,
+					input.runId,
+					input.orgId,
+					input.runtimeEnvironment,
+				),
+			).toMatchObject({
+				params: input.params,
+				capabilityManifest: input.capabilityManifest,
+				resourceAccessEnvelope: input.resourceAccessEnvelope,
+				certification: true,
+				workflowSource: input.workflowSource,
+			});
+		});
 	});
