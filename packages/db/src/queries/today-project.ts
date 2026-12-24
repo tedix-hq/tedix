@@ -8,15 +8,16 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
-import { coreStore } from "../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
-import { osWorkspaceProjects, osWorkspaces } from "../schema/os-workspaces";
-import { workApprovalProposals } from "../schema/work-approvals";
-import { workInteractions } from "../schema/work-interactions";
-import { workspaceOutputIndex } from "../schema/workspace-feed";
-import { workItems } from "../schema/work-items";
+import {
+	osWorkspaceProjects,
+	osWorkspaces,
+	workApprovalProposals,
+	workInteractions,
+	workItems,
+	workspaceOutputIndex,
+} from "../schema-pg/core";
 
 export async function getTodayProjectTotals(
 	db: DbQueryClient,
@@ -34,16 +35,12 @@ export async function getTodayProjectTotals(
 	lastTouched: string | null;
 	receiptsJson: string;
 }> {
-	const pg = coreStore(db) === "postgres";
-	// Stored timestamps mix ISO and SQLite text; compare and emit them as UTC ISO.
-	const instant = (value: SQLWrapper | string) =>
-		pg ? sql`(${value})::timestamptz` : sql`julianday(${value})`;
+	// Stored timestamps mix ISO and space-separated text; compare and emit them as UTC ISO.
+	const instant = (value: SQLWrapper | string) => sql`(${value})::timestamptz`;
 	const isoText = (value: SQLWrapper) =>
-		pg
-			? sql`to_char((${value}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
-			: sql`strftime('%Y-%m-%dT%H:%M:%fZ',${value})`;
-	const i = alias(coreTable(db, workInteractions), "i");
-	const w = alias(coreTable(db, workItems), "w");
+		sql`to_char((${value}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+	const i = alias(workInteractions, "i");
+	const w = alias(workItems, "w");
 	const requests = db.$with("requests").as(
 		db
 			.select({
@@ -63,9 +60,9 @@ export async function getTodayProjectTotals(
 				),
 			),
 	);
-	const o = alias(coreTable(db, workspaceOutputIndex), "o");
-	const l = alias(coreTable(db, osWorkspaceProjects), "l");
-	const s = alias(coreTable(db, osWorkspaces), "s");
+	const o = alias(workspaceOutputIndex, "o");
+	const l = alias(osWorkspaceProjects, "l");
+	const s = alias(osWorkspaces, "s");
 	// CROSS JOIN fixes the loop order: the project's workspace links drive the
 	// workspace and output seeks. Starting from workspace_output_index made the
 	// planner scan every index row of the organization (15k rows a call on
@@ -75,9 +72,9 @@ export async function getTodayProjectTotals(
 			.selectDistinct({
 				id: sql<string>`${o.outputId}`.as("id"),
 				title: sql<string>`${o.title}`.as("title"),
-				updatedAt: sql<string>`${isoText(
-					pg ? instant(o.updatedAt) : o.updatedAt,
-				)}`.as("updated_at"),
+				updatedAt: sql<string>`${isoText(instant(o.updatedAt))}`.as(
+					"updated_at",
+				),
 			})
 			.from(l)
 			.crossJoin(s)
@@ -100,7 +97,7 @@ export async function getTodayProjectTotals(
 				),
 			),
 	);
-	const a = alias(coreTable(db, workApprovalProposals), "a");
+	const a = alias(workApprovalProposals, "a");
 	const approvals = db.$with("approvals").as(
 		db
 			.select({
@@ -158,10 +155,10 @@ export async function getTodayProjectTotals(
 				.mapWith(Number)
 				.as("decisions"),
 			documents: sql<number>`count(*)`.mapWith(Number).as("documents"),
-			receiptsJson: (pg
-				? sql<string>`coalesce(json_agg(json_build_object('id',${documents.id},'title',${documents.title},'at',${documents.updatedAt},'source','/outputs/'||${documents.id}))::text,'[]')`
-				: sql<string>`json_group_array(json_object('id',${documents.id},'title',${documents.title},'at',${documents.updatedAt},'source','/outputs/'||${documents.id}))`
-			).as("receiptsJson"),
+			receiptsJson:
+				sql<string>`coalesce(json_agg(json_build_object('id',${documents.id},'title',${documents.title},'at',${documents.updatedAt},'source','/outputs/'||${documents.id}))::text,'[]')`.as(
+					"receiptsJson",
+				),
 			lastTouched: sql<string | null>`${db
 				.select({
 					at: isoText(sql`max(${instant(touches.at)})`),
@@ -189,10 +186,7 @@ export async function getTodayProjectWorkCounts(
 		until: string;
 	},
 ) {
-	const w = coreTable(db, workItems);
-	const pg = coreStore(db) === "postgres";
-	const instant = (value: SQLWrapper | string) =>
-		pg ? sql`(${value})::timestamptz` : sql`julianday(${value})`;
+	const instant = (value: SQLWrapper | string) => sql`(${value})::timestamptz`;
 	const inWindow = (column: SQLWrapper) =>
 		sql`${instant(column)} >= ${instant(since)} AND ${instant(column)} < ${instant(until)}`;
 	const count = (column: SQLWrapper) =>
@@ -201,11 +195,11 @@ export async function getTodayProjectWorkCounts(
 		);
 	const [totals] = await db
 		.select({
-			completed: count(w.completedAt).as("completed"),
-			landed: count(w.landedAt).as("landed"),
-			opened: count(w.createdAt).as("opened"),
+			completed: count(workItems.completedAt).as("completed"),
+			landed: count(workItems.landedAt).as("landed"),
+			opened: count(workItems.createdAt).as("opened"),
 		})
-		.from(w)
-		.where(and(eq(w.orgId, orgId), eq(w.projectId, projectId)));
+		.from(workItems)
+		.where(and(eq(workItems.orgId, orgId), eq(workItems.projectId, projectId)));
 	return totals!;
 }

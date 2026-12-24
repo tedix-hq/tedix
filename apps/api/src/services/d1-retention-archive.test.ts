@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { d1RetentionPolicyCutoff } from "@tedix/db/queries/d1-retention";
@@ -259,7 +259,22 @@ it.each(["d1", "postgres"])(
 					embeddedAttribution: null,
 				},
 			]);
-			const ledger = () => listOrgCallCostLedger(db, { organizationId });
+			// The product ledger reads Postgres; the D1 replay compares its own two stores.
+			const replayLedger = async () => {
+				const rows = await Promise.all(
+					[db, logs.db].map((store) =>
+						store
+							.select()
+							.from(replayCosts)
+							.where(eq(replayCosts.orgId, organizationId)),
+					),
+				);
+				return [
+					...new Map(rows.flat().map((row) => [row.id, row])).values(),
+				].sort((a, b) => b.id.localeCompare(a.id));
+			};
+			const ledger = () =>
+				pg ? listOrgCallCostLedger(db, { organizationId }) : replayLedger();
 			const queue = () => listSettledCallCostsToArchive(db, organizationId, 20);
 			const charges = () =>
 				db.all(sql`

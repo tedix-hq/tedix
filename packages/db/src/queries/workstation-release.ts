@@ -2,13 +2,15 @@ import {
 	getWorkstationLeaseBundle,
 	type WorkstationLeaseRowBundle,
 } from "@tedix/db/queries/workstation-lease-bundle";
-import {
-	sharedLeaseMetadata,
-	workstationBundleTables,
-} from "@tedix/db/queries/workstation-lease-payload";
+import { sharedLeaseMetadata } from "@tedix/db/queries/workstation-lease-payload";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { workstationLeases } from "../schema/workstations";
+import {
+	workstationLeases,
+	workstationParticipants,
+	workstationSessions,
+	workstations,
+} from "../schema-pg/core";
 
 export type WorkstationReleaseContext = {
 	reason?: string | null;
@@ -87,12 +89,6 @@ export async function releaseWorkstationLease(
 		releaseContext: WorkstationReleaseContext;
 	},
 ): Promise<ReleaseWorkstationLeaseResult> {
-	const {
-		workstations,
-		workstationLeases,
-		workstationParticipants,
-		workstationSessions,
-	} = workstationBundleTables(db);
 	const existing = await getWorkstationLeaseBundle(db, leaseId);
 	if (!existing) {
 		return { leaseId, ok: false, reason: "lease_not_found" };

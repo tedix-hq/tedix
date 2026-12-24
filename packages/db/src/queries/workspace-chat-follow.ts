@@ -7,12 +7,12 @@
  */
 
 import { and, desc, eq, sql } from "drizzle-orm";
-import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { userConfigs } from "../schema-pg/core";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { upsertUserConfig } from "./user-configs";
 import type { WorkspaceUnreadScope } from "./workspace-unread";
+import { pgTextArray } from "../core-store/pg-sql";
 
 /**
  * `joined`: the person posted in the chat or was mentioned there.

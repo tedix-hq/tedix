@@ -1,14 +1,13 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
-import {
-	type NewWorkflowRunLedger,
-	type WorkflowRunLedger,
-	type WorkflowRunStatus,
-	workflowRunLedger as schemaWorkflowRunLedger,
+import type {
+	NewWorkflowRunLedger,
+	WorkflowRunLedger,
+	WorkflowRunStatus,
 } from "../schema/workflow-runs";
+import { anyIds } from "../core-store/pg-sql";
+import { workflowRunLedger } from "../schema-pg/core";
 
 export type WorkflowRunRecordInput = {
 	workflowType: string;
@@ -27,7 +26,6 @@ export async function createWorkflowRunRecord(
 	db: DbClient,
 	input: WorkflowRunRecordInput,
 ): Promise<WorkflowRunLedger> {
-	const workflowRunLedger = coreTable(db, schemaWorkflowRunLedger);
 	const now = new Date().toISOString();
 	const id = crypto.randomUUID();
 	const values: NewWorkflowRunLedger = {
@@ -64,7 +62,6 @@ export async function completeWorkflowRunRecord(
 		error?: string | null;
 	},
 ): Promise<WorkflowRunLedger | null> {
-	const workflowRunLedger = coreTable(db, schemaWorkflowRunLedger);
 	const [record] = await db
 		.update(workflowRunLedger)
 		.set({
@@ -85,7 +82,6 @@ export async function getRecentWorkflowRunRecords(
 	db: DbClient,
 	options: { workflowType?: string; limit?: number } = {},
 ): Promise<WorkflowRunLedger[]> {
-	const workflowRunLedger = coreTable(db, schemaWorkflowRunLedger);
 	const limit = options.limit ?? 20;
 	const query = db
 		.select()
@@ -111,7 +107,6 @@ export async function getLatestWorkflowRunRecordsByTypes(
 	db: DbClient,
 	workflowTypes: string[],
 ): Promise<WorkflowRunLedger[]> {
-	const workflowRunLedger = coreTable(db, schemaWorkflowRunLedger);
 	const types = [...new Set(workflowTypes)];
 	if (types.length === 0) return [];
 
@@ -123,7 +118,7 @@ export async function getLatestWorkflowRunRecordsByTypes(
 			),
 		})
 		.from(workflowRunLedger)
-		.where(anyIds(db, workflowRunLedger.workflowType, types))
+		.where(anyIds(workflowRunLedger.workflowType, types))
 		.groupBy(workflowRunLedger.workflowType)
 		.as("maxima");
 

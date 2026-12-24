@@ -19,13 +19,8 @@ import {
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
 import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
-import { tediCallCosts as logCosts } from "../schema/tedi-usage";
-import { coreStore } from "../core-store/dialect";
-import { tedis as logTedis } from "../schema/tedis";
-import {
-	tediCallCosts as coreCosts,
-	tedis as coreTedis,
-} from "../schema-pg/core";
+import { tediCallCosts as partitionCosts } from "../schema/tedi-usage";
+import { tediCallCosts, tedis } from "../schema-pg/core";
 
 export interface UsageLedgerFilters {
 	organizationId: string;
@@ -48,7 +43,7 @@ export async function listOrgCallCostLedger(
 ) {
 	const stores = getLogStores(db);
 	if (!stores) return readOrgCallCostLedger(db, filters);
-	const conditions = callCostLedgerConditions(filters, logCosts);
+	const conditions = callCostLedgerConditions(filters, partitionCosts);
 	const pages = await readLogStores(
 		db,
 		async (store) => {
@@ -56,9 +51,9 @@ export async function listOrgCallCostLedger(
 				return readOrgCallCostLedger(stores.main, filters);
 			const rows = await store
 				.select()
-				.from(logCosts)
+				.from(partitionCosts)
 				.where(and(...conditions))
-				.orderBy(desc(logCosts.snapshotAt), desc(logCosts.id))
+				.orderBy(desc(partitionCosts.snapshotAt), desc(partitionCosts.id))
 				.limit(filters.limit ?? 500);
 			// Hydrate small pages in main so tedis and reviewed evidence keep their
 			// existing join semantics; a logs partition holds neither parent table.
@@ -88,40 +83,36 @@ export async function listOrgCallCostLedger(
 
 function callCostLedgerConditions(
 	filters: UsageLedgerFilters,
-	tediCallCosts: typeof coreCosts | typeof logCosts,
+	costs: typeof tediCallCosts | typeof partitionCosts,
 ): SQL[] {
 	// Organization attribution is stamped directly on gateway rows. Do not infer
 	// it through tedis: kernel rows and valid org-attributed rows without a tedi
 	// would disappear behind an inner join.
-	const conditions: SQL[] = [eq(tediCallCosts.orgId, filters.organizationId)];
+	const conditions: SQL[] = [eq(costs.orgId, filters.organizationId)];
 
-	if (filters.from)
-		conditions.push(gte(tediCallCosts.snapshotAt, filters.from));
-	if (filters.to) conditions.push(lte(tediCallCosts.snapshotAt, filters.to));
-	if (filters.tediId) conditions.push(eq(tediCallCosts.tediId, filters.tediId));
-	if (filters.source) conditions.push(eq(tediCallCosts.source, filters.source));
+	if (filters.from) conditions.push(gte(costs.snapshotAt, filters.from));
+	if (filters.to) conditions.push(lte(costs.snapshotAt, filters.to));
+	if (filters.tediId) conditions.push(eq(costs.tediId, filters.tediId));
+	if (filters.source) conditions.push(eq(costs.source, filters.source));
 	if (filters.model) {
 		// People see provider deployment ids (us.amazon.nova-micro-v1:0) in the
 		// chat picker and on provider cards; rows store the normalized model.
 		conditions.push(
-			or(
-				eq(tediCallCosts.model, filters.model),
-				eq(tediCallCosts.deployment, filters.model),
-			)!,
+			or(eq(costs.model, filters.model), eq(costs.deployment, filters.model))!,
 		);
 	}
 	if (filters.includeUnattributed === false) {
 		// "unattributed" is now a sessionType value (no tedi/kernel metadata on the
 		// source gateway log row), not a sentinel `source` string.
-		conditions.push(ne(tediCallCosts.sessionType, "unattributed"));
+		conditions.push(ne(costs.sessionType, "unattributed"));
 	}
 	if (filters.cursor) {
 		conditions.push(
 			or(
-				lt(tediCallCosts.snapshotAt, filters.cursor.snapshotAt),
+				lt(costs.snapshotAt, filters.cursor.snapshotAt),
 				and(
-					eq(tediCallCosts.snapshotAt, filters.cursor.snapshotAt),
-					lt(tediCallCosts.id, filters.cursor.id),
+					eq(costs.snapshotAt, filters.cursor.snapshotAt),
+					lt(costs.id, filters.cursor.id),
 				),
 			)!,
 		);
@@ -135,15 +126,12 @@ async function readOrgCallCostLedger(
 	filters: UsageLedgerFilters,
 	relation = effectiveCallCostsRelation(undefined, db),
 ) {
-	const postgres = coreStore(db) === "postgres";
-	const tediCallCosts = postgres ? coreCosts : logCosts;
-	const tedis = postgres ? coreTedis : logTedis;
 	const conditions = callCostLedgerConditions(filters, tediCallCosts);
 	// The insertion sequence belongs to core settlement, not the public ledger.
-	const { sequence: _sequence, ...columns } = getColumns(coreCosts);
+	const { sequence: _sequence, ...columns } = getColumns(tediCallCosts);
 	const rows = await db
 		.select({
-			...(postgres ? columns : getColumns(logCosts)),
+			...columns,
 			providerCostEvidence: providerCostEvidenceProjection,
 			sourceRetired: sourceRetiredProjection,
 			tediName: tedis.name,

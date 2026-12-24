@@ -3,7 +3,6 @@ import { EMPTY_TOOL_INPUT_SCHEMA } from "@tedix/api-contract/schemas/tools";
 import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared-class";
 import { and, asc, count, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
 import type { AppTool, NewAppTool } from "../../schema/tools";
 import { apps, appTools } from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
@@ -12,6 +11,7 @@ import {
 	scopePreviewColumns,
 	toolSearchCondition,
 } from "./app-tool-read-helpers";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 /**
  * Get all tools for an app

@@ -1,25 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	type WorkstationLeaseRow,
-	workstationLeases as schemaWorkstationLeases,
-	workstationParticipants,
-	workstationSessions,
-	workstations,
-} from "../schema/workstations";
+import type { WorkstationLeaseRow } from "../schema/workstations";
 import { auditDeliveryBindings } from "./audit-delivery-context";
 import type { WorkstationLeasePayloadStore } from "./durable-sqlite/organization-machine-rpc";
-
-export function workstationBundleTables(db: DbClient) {
-	return {
-		workstations: coreTable(db, workstations),
-		workstationLeases: coreTable(db, schemaWorkstationLeases),
-		workstationParticipants: coreTable(db, workstationParticipants),
-		workstationSessions: coreTable(db, workstationSessions),
-	};
-}
+import { workstationLeases } from "../schema-pg/core";
 
 export function leasePayloadStore(db: DbQueryClient, orgId: string) {
 	const env = auditDeliveryBindings(db) as
@@ -42,23 +27,27 @@ export async function readWorkstationLeasePayload(
 	db: DbQueryClient,
 	input: { orgId: string; leaseId: string },
 ) {
-	const leases = coreTable(db, schemaWorkstationLeases);
 	const [row] = await db
 		.select({
-			leaseId: leases.id,
-			workItemId: leases.workItemId,
-			attemptId: leases.attemptId,
-			status: leases.status,
-			updatedAt: leases.updatedAt,
-			capabilities: leases.capabilities,
-			adapters: leases.adapters,
-			approvalIds: leases.approvalIds,
-			artifactRefs: leases.artifactRefs,
-			payloadRevision: leases.payloadRevision,
-			metadata: leases.metadata,
+			leaseId: workstationLeases.id,
+			workItemId: workstationLeases.workItemId,
+			attemptId: workstationLeases.attemptId,
+			status: workstationLeases.status,
+			updatedAt: workstationLeases.updatedAt,
+			capabilities: workstationLeases.capabilities,
+			adapters: workstationLeases.adapters,
+			approvalIds: workstationLeases.approvalIds,
+			artifactRefs: workstationLeases.artifactRefs,
+			payloadRevision: workstationLeases.payloadRevision,
+			metadata: workstationLeases.metadata,
 		})
-		.from(leases)
-		.where(and(eq(leases.orgId, input.orgId), eq(leases.id, input.leaseId)))
+		.from(workstationLeases)
+		.where(
+			and(
+				eq(workstationLeases.orgId, input.orgId),
+				eq(workstationLeases.id, input.leaseId),
+			),
+		)
 		.limit(1);
 	if (!row) return null;
 	const {

@@ -1,26 +1,22 @@
 import { userConfigs } from "../schema-pg/core";
-import { coreStore, pgTextArray } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import {
-	userConfigs as sqliteUserConfigs,
-	type UserConfig,
-} from "../schema/user-configs";
+import type { UserConfig } from "../schema/user-configs";
+import { pgTextArray } from "../core-store/pg-sql";
 
 export async function getUserConfig(
 	db: DbQueryClient,
 	input: { userId: string; namespace: string; key: string },
 ): Promise<UserConfig | null> {
-	const table = coreStore(db) === "d1" ? sqliteUserConfigs : userConfigs;
 	const rows = await db
 		.select()
-		.from(table)
+		.from(userConfigs)
 		.where(
 			and(
-				eq(table.userId, input.userId),
-				eq(table.namespace, input.namespace),
-				eq(table.key, input.key),
+				eq(userConfigs.userId, input.userId),
+				eq(userConfigs.namespace, input.namespace),
+				eq(userConfigs.key, input.key),
 			),
 		)
 		.limit(1);

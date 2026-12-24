@@ -8,7 +8,6 @@
  */
 
 import { and, asc, desc, eq, gt, inArray, notInArray, sql } from "drizzle-orm";
-import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	userConfigs,
@@ -18,6 +17,7 @@ import {
 } from "../schema-pg/core";
 import { batchNonEmpty } from "../utils/batch";
 import { buildUpsertUserConfigStatement } from "./user-configs";
+import { pgTextArray } from "../core-store/pg-sql";
 
 /**
  * Everything at or below `floor` is read. All chat is also read up to `chat`,

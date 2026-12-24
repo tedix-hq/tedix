@@ -273,26 +273,31 @@ for (const store of ["d1", "postgres"] as const)
 			});
 		});
 
-		it("persists workflow completion and JSON output", async () => {
-			const created = await createWorkflowRunRecord(db, {
-				workflowType: "receipt",
-				workflowId: "receipt",
-				trigger: "test",
-			});
-			await completeWorkflowRunRecord(db, created.id, {
-				status: "completed",
-				output: { result: [true, null] },
-			});
-			expect(
-				await getLatestWorkflowRunRecordsByTypes(db, ["missing", "receipt"]),
-			).toMatchObject([
-				{
-					id: created.id,
+		// Workflow run records are native Postgres; D1 no longer runs them.
+		it.skipIf(store === "d1")(
+			"persists workflow completion and JSON output",
+			async () => {
+				const created = await createWorkflowRunRecord(db, {
+					workflowType: "receipt",
+					workflowId: "receipt",
+					trigger: "test",
+				});
+				await completeWorkflowRunRecord(db, created.id, {
 					status: "completed",
 					output: { result: [true, null] },
-				},
-			]);
-		}, 30_000);
+				});
+				expect(
+					await getLatestWorkflowRunRecordsByTypes(db, ["missing", "receipt"]),
+				).toMatchObject([
+					{
+						id: created.id,
+						status: "completed",
+						output: { result: [true, null] },
+					},
+				]);
+			},
+			30_000,
+		);
 	});
 
 describe("routing on migrated Postgres", () => {

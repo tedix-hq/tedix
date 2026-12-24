@@ -1,4 +1,3 @@
-import { pgTextArray } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
 import {
@@ -18,6 +17,7 @@ import {
 import type { DbClient } from "../client";
 import type { ApprovalStatus, TediApprovalRequest } from "../schema/approvals";
 import { apps, appTools, tediApprovalRequests } from "../schema-pg/core";
+import { pgTextArray } from "../core-store/pg-sql";
 
 const {
 	sequence: _sequence,

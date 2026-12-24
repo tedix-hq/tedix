@@ -4,8 +4,8 @@ import type {
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
 import { apps, appTools } from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 /** Resolve an exact tool name within the resource's tenant and connection route.
  * Two matches are enough to refuse an ambiguous name without loading an inventory.

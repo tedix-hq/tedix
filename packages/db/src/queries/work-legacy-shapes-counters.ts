@@ -1,15 +1,16 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { asc, getTableName, gt, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { osBlueprintRevisions as schemaOsBlueprintRevisions } from "../schema/os-blueprints";
-import type { tediObjectives as schemaTediObjectives } from "../schema/tedi-objectives";
-import type { workAttempts as schemaWorkAttempts } from "../schema/work-attempts";
-import type { workEvidence as schemaWorkEvidence } from "../schema/work-evidence";
-import type { workItems as schemaWorkItems } from "../schema/work-items";
 import type { WorkLegacyShapeReportRow } from "./production-reports";
 import { iterateProjectsWithRecurringWork } from "./projects/recurring-work";
 import type { LegacyCheck } from "./work-legacy-shapes-report";
+import {
+	osBlueprintRevisions,
+	tediObjectives,
+	workAttempts,
+	workEvidence,
+	workItems,
+} from "../schema-pg/core";
 
 export const OPEN_WORK = ["proposed", "accepted"] as const;
 export const ACTIVE_ATTEMPT_STATES = [
@@ -32,10 +33,10 @@ const LEGACY_PAGE = 500;
 export async function countInPages(
 	db: DbQueryClient,
 	table:
-		| typeof schemaWorkItems
-		| typeof schemaWorkAttempts
-		| typeof schemaWorkEvidence
-		| typeof schemaTediObjectives,
+		| typeof workItems
+		| typeof workAttempts
+		| typeof workEvidence
+		| typeof tediObjectives,
 	checks: LegacyCheck[],
 	deadline: number,
 ): Promise<WorkLegacyShapeReportRow[]> {
@@ -60,7 +61,7 @@ export async function countInPages(
 			if (Date.now() >= deadline) return failed("deadline");
 			const page = (await db
 				.select({ page_id: table.id, ...flags })
-				.from(table as typeof schemaWorkItems)
+				.from(table as typeof workItems)
 				.where(gt(table.id, afterId))
 				.orderBy(asc(table.id))
 				.limit(LEGACY_PAGE)) as Array<Record<string, unknown>>;
@@ -124,7 +125,6 @@ export async function countLegacyBlueprintRevisions(
 	| { complete: true; claims: number; reviewPolicy: number }
 	| { complete: false; error: "read_failed" | "deadline" }
 > {
-	const revisions = coreTable(db, schemaOsBlueprintRevisions);
 	let claims = 0;
 	let reviewPolicy = 0;
 	let afterId: string | undefined;
@@ -132,10 +132,13 @@ export async function countLegacyBlueprintRevisions(
 		for (;;) {
 			if (Date.now() >= deadline) return { complete: false, error: "deadline" };
 			const page = await db
-				.select({ id: revisions.id, definition: revisions.definition })
-				.from(revisions)
-				.where(afterId ? gt(revisions.id, afterId) : undefined)
-				.orderBy(asc(revisions.id))
+				.select({
+					id: osBlueprintRevisions.id,
+					definition: osBlueprintRevisions.definition,
+				})
+				.from(osBlueprintRevisions)
+				.where(afterId ? gt(osBlueprintRevisions.id, afterId) : undefined)
+				.orderBy(asc(osBlueprintRevisions.id))
 				.limit(BLUEPRINT_PAGE);
 			for (const revision of page) {
 				const definition: unknown =

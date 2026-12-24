@@ -11,17 +11,15 @@ import {
 	notInArray,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import { chunkForBoundParams } from "../utils/batch";
 import {
 	workstationLeases,
-	workstationLeases as schemaWorkstationLeases,
 	workstationParticipants,
 	workstationSessions,
 	workstations,
-} from "../schema/workstations";
-import { chunkForBoundParams } from "../utils/batch";
+} from "../schema-pg/core";
 
 /**
  * Lease statuses that mean the workstation environment is provisioned / warm /
@@ -636,7 +634,6 @@ export async function listReapableWorkstationBodies(
 	db: DbClient,
 	options: { limit: number },
 ): Promise<ReapableWorkstationBody[]> {
-	const workstationLeases = coreTable(db, schemaWorkstationLeases);
 	const live = alias(workstationLeases, "live_lease");
 	const rows = await db
 		.select({

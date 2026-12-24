@@ -6,9 +6,9 @@ import {
 	buildUpsertUserConfigStatement,
 	upsertUserConfig,
 } from "./user-configs";
-import { pgTextArray } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { userConfigs } from "../schema-pg/core";
+import { pgTextArray } from "../core-store/pg-sql";
 
 const pushNamespace = (organizationId: string) => `os.push:${organizationId}`;
 export async function savePushConfig(

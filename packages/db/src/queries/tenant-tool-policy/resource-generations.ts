@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { tenantToolPolicyResourceGenerations } from "../../schema-pg/core";
-import { pgTextArray } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 /** Read a bounded resource vector; missing rows mean no mutation was recorded. */
 export async function getTenantToolPolicyResourceGenerations(

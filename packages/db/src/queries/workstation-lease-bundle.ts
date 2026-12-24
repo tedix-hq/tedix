@@ -7,7 +7,6 @@ import {
 	leasePayloadStore,
 	resolveLeaseBody,
 	sharedLeaseMetadata,
-	workstationBundleTables,
 } from "@tedix/db/queries/workstation-lease-payload";
 import {
 	and,
@@ -21,17 +20,18 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import type {
+	WorkstationLeaseRow,
+	WorkstationParticipantRow,
+	WorkstationRow,
+	WorkstationSessionRow,
+} from "../schema/workstations";
 import {
-	type WorkstationLeaseRow,
-	type WorkstationParticipantRow,
-	type WorkstationRow,
-	type WorkstationSessionRow,
 	workstationLeases,
-	workstationLeases as schemaWorkstationLeases,
 	workstationParticipants,
 	workstationSessions,
-} from "../schema/workstations";
+	workstations,
+} from "../schema-pg/core";
 
 const COMMIT_SHA = /^[a-f0-9]{40}$/;
 
@@ -48,7 +48,6 @@ export async function bindWorkstationLeaseRepositoryAuthority(
 		preparedStartSha?: string;
 	},
 ): Promise<WorkstationLeaseRow> {
-	const workstationLeases = coreTable(db, schemaWorkstationLeases);
 	const now = new Date().toISOString();
 	if (!COMMIT_SHA.test(input.repoStartSha))
 		throw new Error("invalid repo start");
@@ -179,12 +178,6 @@ export async function getWorkstationLeaseBundle(
 	leaseId: string,
 	options: { sessionLimit?: number } = {},
 ): Promise<WorkstationLeaseRowBundle | null> {
-	const {
-		workstations,
-		workstationLeases,
-		workstationParticipants,
-		workstationSessions,
-	} = workstationBundleTables(db);
 	const leaseRows = await db
 		.select()
 		.from(workstationLeases)
@@ -263,12 +256,6 @@ export async function upsertWorkstationLeaseBundle(
 	db: DbClient,
 	bundle: WorkstationLeaseRowBundle,
 ): Promise<WorkstationLeaseRowBundle> {
-	const {
-		workstations,
-		workstationLeases,
-		workstationParticipants,
-		workstationSessions,
-	} = workstationBundleTables(db);
 	const { workstation, workstationLease } = bundle;
 	const now = new Date().toISOString();
 	if (

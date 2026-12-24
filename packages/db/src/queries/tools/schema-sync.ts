@@ -1,9 +1,9 @@
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { pgTextArray } from "../../core-store/dialect";
 import type { AppTool } from "../../schema/tools";
 import { appTools } from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
+import { pgTextArray } from "../../core-store/pg-sql";
 
 /** Tool inventory ordered by its stable public identifier for schema sync. */
 export async function listToolsForSchemaSync(

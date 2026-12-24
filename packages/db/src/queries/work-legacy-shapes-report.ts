@@ -7,13 +7,7 @@ import {
 	sql,
 	type SQL,
 } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { jsonRead, jsonType } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { tediObjectives as schemaTediObjectives } from "../schema/tedi-objectives";
-import { workAttempts as schemaWorkAttempts } from "../schema/work-attempts";
-import { workEvidence as schemaWorkEvidence } from "../schema/work-evidence";
-import { workItems as schemaWorkItems } from "../schema/work-items";
 import type { WorkLegacyShapeReportRow } from "./production-reports";
 import { uncontractedChildWorkItem } from "./work-items/stale-delegation-sweep";
 import {
@@ -24,6 +18,13 @@ import {
 	LEGACY_LANE_HOLD_REASON,
 	OPEN_WORK,
 } from "./work-legacy-shapes-counters";
+import { jsonRead, jsonType } from "../core-store/pg-sql";
+import {
+	tediObjectives,
+	workAttempts,
+	workEvidence,
+	workItems,
+} from "../schema-pg/core";
 
 export interface LegacyCheck {
 	check: string;
@@ -40,58 +41,54 @@ export async function readWorkLegacyShapesReport(
 	db: DbQueryClient,
 	input: { deadline: number },
 ): Promise<{ rows: WorkLegacyShapeReportRow[]; complete: boolean }> {
-	const items = coreTable(db, schemaWorkItems);
-	const attempts = coreTable(db, schemaWorkAttempts);
-	const evidence = coreTable(db, schemaWorkEvidence);
-	const objectives = coreTable(db, schemaTediObjectives);
-	const openWork = inArray(items.disposition, [...OPEN_WORK]);
+	const openWork = inArray(workItems.disposition, [...OPEN_WORK]);
 	const itemChecks: LegacyCheck[] = [
 		{
 			check: "work_items.acceptance_contract.claims",
 			inventory: "api-rpc-o12, db-42",
-			where: sql`${jsonType(db, items.acceptanceContract, ["claims"])} IS NOT NULL`,
+			where: sql`${jsonType(workItems.acceptanceContract, ["claims"])} IS NOT NULL`,
 		},
 		{
 			check: "work_items.metadata.executor",
 			inventory: "api-rpc-o25",
-			where: sql`${jsonType(db, items.metadata, ["executor"])} IS NOT NULL`,
+			where: sql`${jsonType(workItems.metadata, ["executor"])} IS NOT NULL`,
 		},
 		{
 			check: "open work_items.metadata.runBlock capability without capability",
 			inventory: "api-rpc-o24",
 			where: and(
 				openWork,
-				sql`${jsonRead(db, items.metadata, ["runBlock", "kind"])} = 'capability'`,
-				sql`coalesce(${jsonType(db, items.metadata, ["runBlock", "capability"])}, '') <> 'string'`,
+				sql`${jsonRead(workItems.metadata, ["runBlock", "kind"])} = 'capability'`,
+				sql`coalesce(${jsonType(workItems.metadata, ["runBlock", "capability"])}, '') <> 'string'`,
 			),
 		},
 		{
 			check: "work_items.work_class NULL (all)",
 			inventory: "db-21, db-20",
-			where: isNull(items.workClass),
+			where: isNull(workItems.workClass),
 		},
 		{
 			check: "work_items.work_class NULL (open)",
 			inventory: "db-21, db-20",
-			where: and(openWork, isNull(items.workClass)),
+			where: and(openWork, isNull(workItems.workClass)),
 		},
 		{
 			check: "work_items.reviewer_lease_expires_at set",
 			inventory: "db-43",
-			where: isNotNull(items.reviewerLeaseExpiresAt),
+			where: isNotNull(workItems.reviewerLeaseExpiresAt),
 		},
 		{
 			check: "work_items.admission_spec_revision = 'legacy'",
 			inventory: "db-43",
-			where: eq(items.admissionSpecRevision, "legacy"),
+			where: eq(workItems.admissionSpecRevision, "legacy"),
 		},
 		{
 			check: "held work_items with the legacy earlier-result lane hold",
 			inventory: "db-35",
 			where: and(
-				eq(items.disposition, "accepted"),
-				eq(items.dispatchState, "held"),
-				sql`${jsonRead(db, items.metadata, ["laneDispatch", "reason"])} = ${LEGACY_LANE_HOLD_REASON}`,
+				eq(workItems.disposition, "accepted"),
+				eq(workItems.dispatchState, "held"),
+				sql`${jsonRead(workItems.metadata, ["laneDispatch", "reason"])} = ${LEGACY_LANE_HOLD_REASON}`,
 			),
 		},
 		{
@@ -100,7 +97,7 @@ export async function readWorkLegacyShapesReport(
 			inventory: "db-35",
 			where: and(
 				openWork,
-				sql`${jsonRead(db, items.metadata, ["retryHoldReleasedAtVersion"], "number")} = ${items.version}`,
+				sql`${jsonRead(workItems.metadata, ["retryHoldReleasedAtVersion"], "number")} = ${workItems.version}`,
 			),
 		},
 		{
@@ -110,16 +107,16 @@ export async function readWorkLegacyShapesReport(
 			where: and(
 				openWork,
 				sql`EXISTS (
-					SELECT 1 FROM ${attempts} AS deferred_attempt
-					WHERE deferred_attempt.org_id = ${items.orgId}
-						AND deferred_attempt.work_item_id = ${items.id}
+					SELECT 1 FROM ${workAttempts} AS deferred_attempt
+					WHERE deferred_attempt.org_id = ${workItems.orgId}
+						AND deferred_attempt.work_item_id = ${workItems.id}
 						AND deferred_attempt.outcome = 'cancelled'
-						AND ${jsonRead(db, sql`deferred_attempt.metadata`, ["laneResult", "outcome"])} = 'deferred'
-						AND coalesce(${jsonType(db, sql`deferred_attempt.metadata`, ["laneResult", "notBefore"])}, '') <> 'string'
-						AND coalesce(${jsonType(db, sql`deferred_attempt.metadata`, ["laneResult", "until"])}, '') <> 'string'
+						AND ${jsonRead(sql`deferred_attempt.metadata`, ["laneResult", "outcome"])} = 'deferred'
+						AND coalesce(${jsonType(sql`deferred_attempt.metadata`, ["laneResult", "notBefore"])}, '') <> 'string'
+						AND coalesce(${jsonType(sql`deferred_attempt.metadata`, ["laneResult", "until"])}, '') <> 'string'
 						AND deferred_attempt.attempt_number = (
-							SELECT max(latest.attempt_number) FROM ${attempts} AS latest
-							WHERE latest.org_id = ${items.orgId} AND latest.work_item_id = ${items.id}
+							SELECT max(latest.attempt_number) FROM ${workAttempts} AS latest
+							WHERE latest.org_id = ${workItems.orgId} AND latest.work_item_id = ${workItems.id}
 						)
 				)`,
 			),
@@ -131,13 +128,13 @@ export async function readWorkLegacyShapesReport(
 			where: and(
 				openWork,
 				sql`EXISTS (
-					SELECT 1 FROM ${attempts} AS question_attempt
-					WHERE question_attempt.org_id = ${items.orgId}
-						AND question_attempt.work_item_id = ${items.id}
+					SELECT 1 FROM ${workAttempts} AS question_attempt
+					WHERE question_attempt.org_id = ${workItems.orgId}
+						AND question_attempt.work_item_id = ${workItems.id}
 						AND question_attempt.outcome = 'cancelled'
-						AND ${jsonType(db, sql`question_attempt.metadata`, ["runQuestion"])} = 'object'
-						AND ${jsonRead(db, sql`question_attempt.metadata`, ["dispatchVersion"], "number")} = ${items.version}
-						AND coalesce(${jsonRead(db, items.metadata, ["questionContinuation", "attemptId"])}, '') <> question_attempt.id
+						AND ${jsonType(sql`question_attempt.metadata`, ["runQuestion"])} = 'object'
+						AND ${jsonRead(sql`question_attempt.metadata`, ["dispatchVersion"], "number")} = ${workItems.version}
+						AND coalesce(${jsonRead(workItems.metadata, ["questionContinuation", "attemptId"])}, '') <> question_attempt.id
 				)`,
 			),
 		},
@@ -154,19 +151,19 @@ export async function readWorkLegacyShapesReport(
 			inventory: "api-rpc-k9",
 			where: and(
 				// bound-params: fixed constant list of Attempt runtime states
-				inArray(attempts.runtimeState, ACTIVE_ATTEMPT_STATES as never),
-				isNull(attempts.expiresAt),
+				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES as never),
+				isNull(workAttempts.expiresAt),
 			),
 		},
 		{
 			check: "work_attempts with NULL expires_at (all)",
 			inventory: "api-rpc-k9",
-			where: isNull(attempts.expiresAt),
+			where: isNull(workAttempts.expiresAt),
 		},
 		{
 			check: "work_attempts with a retired runQuestion (all)",
 			inventory: "clients-14",
-			where: sql`${jsonType(db, attempts.metadata, ["runQuestion"])} IS NOT NULL`,
+			where: sql`${jsonType(workAttempts.metadata, ["runQuestion"])} IS NOT NULL`,
 		},
 	];
 	const evidenceChecks: LegacyCheck[] = [
@@ -175,27 +172,27 @@ export async function readWorkLegacyShapesReport(
 				"work_evidence repository_candidate_publication with the attempt-id claim key",
 			inventory: "db-39",
 			where: and(
-				eq(evidence.kind, "repository_candidate_publication"),
+				eq(workEvidence.kind, "repository_candidate_publication"),
 				// The legacy key is `repository_candidate_publication:<attempt uuid>:<digest>`;
 				// the current one carries a hex digest where the uuid has its dashes.
-				sql`substr(${evidence.claimKey}, 1, 33) = 'repository_candidate_publication:'`,
-				sql`substr(${evidence.claimKey}, 42, 1) = '-'`,
-				sql`substr(${evidence.claimKey}, 70, 1) = ':'`,
+				sql`substr(${workEvidence.claimKey}, 1, 33) = 'repository_candidate_publication:'`,
+				sql`substr(${workEvidence.claimKey}, 42, 1) = '-'`,
+				sql`substr(${workEvidence.claimKey}, 70, 1) = ':'`,
 			),
 		},
 	];
 	const rows = [
-		...(await countInPages(db, items, itemChecks, input.deadline)),
-		...(await countInPages(db, attempts, attemptChecks, input.deadline)),
-		...(await countInPages(db, evidence, evidenceChecks, input.deadline)),
+		...(await countInPages(db, workItems, itemChecks, input.deadline)),
+		...(await countInPages(db, workAttempts, attemptChecks, input.deadline)),
+		...(await countInPages(db, workEvidence, evidenceChecks, input.deadline)),
 		...(await countInPages(
 			db,
-			objectives,
+			tediObjectives,
 			[
 				{
 					check: "tedi_objectives.purpose_charter_id NULL",
 					inventory: "db-20",
-					where: isNull(objectives.purposeCharterId),
+					where: isNull(tediObjectives.purposeCharterId),
 				},
 			],
 			input.deadline,

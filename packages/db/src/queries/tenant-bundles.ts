@@ -7,13 +7,10 @@
 
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { alias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
-import {
-	type TenantBundle,
-	tenantBundles as schemaTenantBundles,
-} from "../schema/tenant-bundles";
+import type { TenantBundle } from "../schema/tenant-bundles";
+import { tenantBundles } from "../schema-pg/core";
 
 /**
  * Get the active bundle for a CMS app slug. Returns null when no bundle is
@@ -24,7 +21,6 @@ export async function getActiveTenantBundle(
 	db: DbClient,
 	slug: string,
 ): Promise<TenantBundle | null> {
-	const tenantBundles = coreTable(db, schemaTenantBundles);
 	const rows = await db
 		.select()
 		.from(tenantBundles)
@@ -39,7 +35,6 @@ export async function getActiveTenantBundle(
 export async function listActiveTenantBundles(
 	db: DbClient,
 ): Promise<TenantBundle[]> {
-	const tenantBundles = coreTable(db, schemaTenantBundles);
 	return db
 		.select()
 		.from(tenantBundles)
@@ -53,7 +48,6 @@ export async function getTenantBundleSummary(
 	activeVersion: number | null;
 	lastDeployedAt: string | null;
 }> {
-	const tenantBundles = coreTable(db, schemaTenantBundles);
 	const rows = await db
 		.select({
 			version: tenantBundles.version,
@@ -76,7 +70,6 @@ export async function listTenantBundleRecoveryPoints(
 	db: DbClient,
 	slug: string,
 ): Promise<Array<{ version: number; deployedAt: string; active: boolean }>> {
-	const tenantBundles = coreTable(db, schemaTenantBundles);
 	const rows = await db
 		.select({
 			version: tenantBundles.version,
@@ -100,7 +93,6 @@ export async function listTenantBundles(
 	db: DbQueryClient,
 	slug: string,
 ): Promise<TenantBundle[]> {
-	const tenantBundles = coreTable(db, schemaTenantBundles);
 	return db
 		.select()
 		.from(tenantBundles)
@@ -142,7 +134,6 @@ export async function deleteTenantBundleRow(
 	slug: string,
 	version: number,
 ): Promise<boolean> {
-	const tenantBundles = coreTable(db, schemaTenantBundles);
 	const active = alias(tenantBundles, "active");
 	const deleted = await db
 		.delete(tenantBundles)
