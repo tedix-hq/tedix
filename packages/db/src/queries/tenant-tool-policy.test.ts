@@ -1,11 +1,8 @@
-import { coreTable } from "../core-store/client";
+import { tenantToolPolicies } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import {
-	type NewTenantToolPolicyRow,
-	tenantToolPolicies,
-} from "../schema/tenant-tool-policy";
+import { type NewTenantToolPolicyRow } from "../schema/tenant-tool-policy";
 import {
 	findTenantToolPolicyCandidatesBySource,
 	findTenantToolPolicyRevisions,
@@ -87,9 +84,7 @@ describe("tenant tool policy persistence", () => {
 			replaceTenantToolPolicy(db, policy("new"), null),
 		).rejects.toThrow("fence failed");
 		expect(
-			await db
-				.select({ id: tenantToolPolicies.id })
-				.from(coreTable(db, tenantToolPolicies)),
+			await db.select({ id: tenantToolPolicies.id }).from(tenantToolPolicies),
 		).toEqual([]);
 	});
 
@@ -133,7 +128,7 @@ describe("tenant tool policy persistence", () => {
 		).toEqual([]);
 
 		await db
-			.delete(coreTable(db, tenantToolPolicies))
+			.delete(tenantToolPolicies)
 			.where(eq(tenantToolPolicies.id, "latest"));
 		expect(await findTenantToolPolicyRevisions(db, profileScope)).toEqual([]);
 		const fences = await findTenantToolPolicySubjectFences(db, mount);
@@ -247,7 +242,7 @@ describe("tenant tool policy persistence", () => {
 		const { db } = await fixture();
 		await replaceTenantToolPolicy(db, policy("deleted"), null);
 		await db
-			.delete(coreTable(db, tenantToolPolicies))
+			.delete(tenantToolPolicies)
 			.where(eq(tenantToolPolicies.id, "deleted"));
 
 		const scope = { ...mount, ...source };
@@ -325,7 +320,7 @@ describe("tenant tool policy persistence", () => {
 		expect(
 			await db
 				.select({ revokedAt: tenantToolPolicies.revokedAt })
-				.from(coreTable(db, tenantToolPolicies))
+				.from(tenantToolPolicies)
 				.where(eq(tenantToolPolicies.id, "second")),
 		).toEqual([{ revokedAt }]);
 	});
@@ -334,7 +329,7 @@ describe("tenant tool policy persistence", () => {
 		const { db } = await fixture();
 		await replaceTenantToolPolicy(db, policy("deleted"), null);
 		await db
-			.delete(coreTable(db, tenantToolPolicies))
+			.delete(tenantToolPolicies)
 			.where(eq(tenantToolPolicies.id, "deleted"));
 		expect(
 			await listDeletedTenantPolicyFences(db, mount.organizationId),

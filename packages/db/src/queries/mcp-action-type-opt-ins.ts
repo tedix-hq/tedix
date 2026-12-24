@@ -1,7 +1,6 @@
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { mcpToolApprovalGrants as d1McpToolApprovalGrants } from "../schema/mcp-governance";
+import { mcpToolApprovalGrants } from "../schema-pg/core";
 import { normalizeScopeSegment } from "@tedix/db/queries/mcp-grants";
 
 /**
@@ -22,7 +21,6 @@ export function activeActionTypeOptIns(
 	organizationId: string,
 	nowIso: string,
 ) {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	return and(
 		eq(mcpToolApprovalGrants.organizationId, organizationId),
 		eq(mcpToolApprovalGrants.subjectId, ACTION_TYPE_OPT_IN_SUBJECT),
@@ -47,7 +45,6 @@ export async function findActionTypeOptIn(
 	db: DbClient,
 	args: { organizationId: string; actionType: string; nowIso?: string },
 ): Promise<ActionTypeOptIn | undefined> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const [row] = await db
 		.select()
 		.from(mcpToolApprovalGrants)
@@ -77,7 +74,6 @@ export async function listActionTypeOptIns(
 	db: DbClient,
 	args: { organizationId: string; nowIso?: string },
 ): Promise<ActionTypeOptIn[]> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const rows = await db
 		.select()
 		.from(mcpToolApprovalGrants)
@@ -117,7 +113,6 @@ export async function setActionTypeOptIn(
 		nowIso?: string;
 	},
 ): Promise<ActionTypeOptIn | undefined> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const nowIso = args.nowIso ?? new Date().toISOString();
 	const existing = await findActionTypeOptIn(db, { ...args, nowIso });
 	if (args.enabled) {

@@ -16,19 +16,19 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds, jsonRead, jsonType } from "../core-store/dialect";
+import {
+	apps,
+	organizations,
+	projects,
+	tedis,
+	appTools,
+	workAttempts,
+	workEvents,
+	workItems,
+} from "../schema-pg/core";
 import { noteWorkItemChange } from "../core-store/work-change";
-import { apps as d1Apps } from "../schema/apps";
-import { organizations as d1Organizations } from "../schema/organizations";
-import { projects as d1Projects } from "../schema/projects";
-import { tedis as d1Tedis } from "../schema/tedis";
-import { appTools as d1AppTools } from "../schema/tools";
-import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../schema/work-events";
-import { workItems as d1WorkItems } from "../schema/work-items";
 
 export const OWNED_CHANNEL_AUTHORIZATION_EVENT =
 	"owned_channel_authorization" as const;
@@ -38,7 +38,7 @@ export const OWNED_CHANNEL_AUTHORIZATION_PROOF_KEY =
 	"ownedChannelAuthorizationProof" as const;
 /**
  * Is this (appSlug, toolId) pair a publish route the organization declared?
- * Routes live in tenant D1 config: the `ownedChannelPublish.routes` of the
+ * Routes live in tenant configuration: the `ownedChannelPublish.routes` of the
  * organization's own app tool rows, the same declaration the MCP edge uses to
  * gate every call on the boundary. The resolver authorizes only exact routes;
  * a connection-label match gates a call at the edge but never approves one.
@@ -49,9 +49,6 @@ export async function isOwnedChannelPublishRoute(
 	appSlug: string,
 	toolId: string,
 ): Promise<boolean> {
-	const apps = coreTable(db, d1Apps);
-	const appTools = coreTable(db, d1AppTools);
-	const routesPath = ["ownedChannelPublish", "routes"];
 	const route = `${normalizeScopeSegment(appSlug)}:${normalizeScopeSegment(toolId)}`;
 	const pageSize = 50;
 	let afterId: string | undefined;
@@ -59,16 +56,17 @@ export async function isOwnedChannelPublishRoute(
 		const rows = await db
 			.select({
 				id: appTools.id,
-				routes: sql<string>`${jsonRead(db, appTools.config, routesPath)}`.as(
-					"owned_channel_publish_routes",
-				),
+				routes:
+					sql<string>`${appTools.config} #>> '{ownedChannelPublish,routes}'`.as(
+						"owned_channel_publish_routes",
+					),
 			})
 			.from(appTools)
 			.innerJoin(apps, eq(apps.id, appTools.appId))
 			.where(
 				and(
 					eq(apps.organizationId, organizationId),
-					sql`${jsonType(db, appTools.config, routesPath)} = 'array'`,
+					sql`jsonb_typeof(${appTools.config} #> '{ownedChannelPublish,routes}') = 'array'`,
 					afterId === undefined ? undefined : gt(appTools.id, afterId),
 				),
 			)
@@ -268,14 +266,11 @@ export async function getOrganizationOwnedChannel(
 	db: DbClient,
 	organizationId: string,
 ): Promise<OrganizationOwnedChannel | null> {
-	const organizations = coreTable(db, d1Organizations);
 	const [row] = await db
 		.select({
 			config: sql<
 				string | null
-			>`${jsonRead(db, organizations.metadata, ["ownedChannel"])} `.as(
-				"owned_channel",
-			),
+			>`${organizations.metadata} ->> 'ownedChannel'`.as("owned_channel"),
 		})
 		.from(organizations)
 		.where(eq(organizations.id, organizationId))
@@ -342,10 +337,6 @@ export async function listActivePublisherAttempts(
 	publisherTediId: string,
 	nowIso: string,
 ) {
-	const projects = coreTable(db, d1Projects);
-	const tedis = coreTable(db, d1Tedis);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItems = coreTable(db, d1WorkItems);
 	return db
 		.select({
 			workItemId: sql<string>`${workItems.id}`.as("authorization_work_item_id"),
@@ -406,7 +397,6 @@ export async function getAuthorizationScopes(
 		ReturnType<typeof listActivePublisherAttempts>
 	>[number],
 ) {
-	const workItems = coreTable(db, d1WorkItems);
 	const authorizationScopes = [
 		{
 			id: activeAttempt.workItemId,
@@ -517,14 +507,13 @@ export async function listVerifiedAuthorizationComments(
 	},
 	authorizationScopeIds: string[],
 ) {
-	const workEvents = coreTable(db, d1WorkEvents);
 	const comments = await db
 		.select({
 			id: workEvents.id,
 			workItemId: workEvents.workItemId,
 			authorType: workEvents.actorType,
 			authorId: workEvents.actorId,
-			body: sql<string>`COALESCE(${jsonRead(db, workEvents.payload, ["body"])} , '')`,
+			body: sql<string>`COALESCE(${workEvents.payload} ->> 'body', '')`,
 			createdAt: workEvents.occurredAt,
 			eventType: workEvents.eventType,
 			metadata: workEvents.payload,
@@ -534,7 +523,7 @@ export async function listVerifiedAuthorizationComments(
 			and(
 				eq(workEvents.orgId, input.organizationId),
 				// bound-params: scope walk above caps the chain at 1 leaf + 5 parents
-				anyIds(db, workEvents.workItemId, authorizationScopeIds),
+				inArray(workEvents.workItemId, authorizationScopeIds),
 				inArray(workEvents.actorType, OWNED_CHANNEL_AUTHORIZATION_AUTHOR_TYPES),
 				isNotNull(workEvents.actorId),
 				inArray(workEvents.eventType, [
@@ -599,7 +588,6 @@ export async function recordOwnedChannelAuthorizationEvent(
 	},
 ) {
 	noteWorkItemChange(input.orgId, input.workItemId);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const [event] = await db
 		.insert(workEvents)
 		.values({

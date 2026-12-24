@@ -1,7 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { mcpToolApprovalGrants as d1McpToolApprovalGrants } from "../schema/mcp-governance";
+import { mcpToolApprovalGrants } from "../schema-pg/core";
 import { normalizeScopeSegment } from "@tedix/db/queries/mcp-grants";
 import {
 	ACTION_TYPE_OPT_IN_SUBJECT,
@@ -40,7 +39,6 @@ export async function listOrganizationAutoApproval(
 	db: DbClient,
 	args: { organizationId: string; nowIso?: string },
 ): Promise<OrganizationAutoApprovalEntries> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const rows = await db
 		.select({ scope: mcpToolApprovalGrants.toolId })
 		.from(mcpToolApprovalGrants)
@@ -89,7 +87,6 @@ export async function isOrganizationAgentDelegationEnabled(
 	db: DbClient,
 	args: { organizationId: string; nowIso?: string },
 ): Promise<boolean> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const [row] = await db
 		.select({ id: mcpToolApprovalGrants.id })
 		.from(mcpToolApprovalGrants)
@@ -129,7 +126,6 @@ export async function setOrganizationAutoApprovalEntry(
 		nowIso?: string;
 	},
 ): Promise<void> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const nowIso = args.nowIso ?? new Date().toISOString();
 	const scope = autoApprovalScope(args.kind, args.value);
 	const opposite =

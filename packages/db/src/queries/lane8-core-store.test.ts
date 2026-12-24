@@ -19,7 +19,7 @@ import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { workDue } from "../schema/work-due";
 import * as external from "../schema/external-agent-identity";
-import * as policy from "../schema/tenant-tool-policy";
+import { tenantToolPolicies } from "../schema-pg/core";
 import { consumeExternalAgentWorkloadToken } from "./external-agent-identity/workload-tokens";
 import {
 	createExternalAgentPrincipal,
@@ -306,49 +306,54 @@ for (const store of ["d1", "postgres"] as const)
 				).toEqual([{ clientRecordId: "old-binding", mcpServerId: "server" }]);
 			});
 
-		it("keeps subject revision CAS and deleted-policy fences atomic", async () => {
-			const row = {
-				organizationId: "org",
-				appId: "app",
-				rootAppId: "app",
-				mountedToolId: "write",
-				toolRowId: "tool",
-				toolDigest: "tool-digest",
-				ruleDigest: "rule-digest",
-				mountDescriptor: { kind: "profile", actorUserId: "owner" },
-				predicate: {},
-				effect: {},
-				createdBy: "owner",
-			};
-			const replace = (id: string, createdAt: string, prior: string | null) =>
-				replaceTenantToolPolicy(db, { ...row, id, createdAt }, prior);
-			expect((await replace("policy1", at, null))?.id).toBe("policy1");
-			expect(await replace("stale", later, null)).toBeUndefined();
-			expect((await replace("policy2", later, "policy1"))?.id).toBe("policy2");
-			expect(
-				await findTenantToolPolicyRevisions(db, {
+		if (store === "postgres")
+			it("keeps subject revision CAS and deleted-policy fences atomic", async () => {
+				const row = {
 					organizationId: "org",
+					appId: "app",
 					rootAppId: "app",
 					mountedToolId: "write",
-				}),
-			).toMatchObject([
-				{
-					id: "policy2",
-					mountDescriptor: row.mountDescriptor,
-					predicate: row.predicate,
-					effect: row.effect,
-				},
-			]);
-			await db
-				.delete(coreTable(db, policy.tenantToolPolicies))
-				.where(eq(coreTable(db, policy.tenantToolPolicies).id, "policy2"));
-			expect(
-				(await listDeletedTenantPolicyFences(db, "org")).map(
-					(r) => r.revisionId,
-				),
-			).toEqual(["policy2"]);
-			expect(await replace("revive", "2026-11-03", "policy2")).toBeUndefined();
-		});
+					toolRowId: "tool",
+					toolDigest: "tool-digest",
+					ruleDigest: "rule-digest",
+					mountDescriptor: { kind: "profile", actorUserId: "owner" },
+					predicate: {},
+					effect: {},
+					createdBy: "owner",
+				};
+				const replace = (id: string, createdAt: string, prior: string | null) =>
+					replaceTenantToolPolicy(db, { ...row, id, createdAt }, prior);
+				expect((await replace("policy1", at, null))?.id).toBe("policy1");
+				expect(await replace("stale", later, null)).toBeUndefined();
+				expect((await replace("policy2", later, "policy1"))?.id).toBe(
+					"policy2",
+				);
+				expect(
+					await findTenantToolPolicyRevisions(db, {
+						organizationId: "org",
+						rootAppId: "app",
+						mountedToolId: "write",
+					}),
+				).toMatchObject([
+					{
+						id: "policy2",
+						mountDescriptor: row.mountDescriptor,
+						predicate: row.predicate,
+						effect: row.effect,
+					},
+				]);
+				await db
+					.delete(tenantToolPolicies)
+					.where(eq(tenantToolPolicies.id, "policy2"));
+				expect(
+					(await listDeletedTenantPolicyFences(db, "org")).map(
+						(r) => r.revisionId,
+					),
+				).toEqual(["policy2"]);
+				expect(
+					await replace("revive", "2026-11-03", "policy2"),
+				).toBeUndefined();
+			});
 
 		if (store === "postgres")
 			it("advances the auth context fence when tenant identity changes", async () => {
@@ -404,48 +409,49 @@ for (const store of ["d1", "postgres"] as const)
 			expect(due?.dueAt).toBe(later);
 		});
 
-		it("preserves JSON organization projections and exact-scope grant precedence", async () => {
-			await db
-				.update(coreTable(db, organizations))
-				.set({
-					metadata: {
-						ownedChannel: {
-							channel: "test",
-							publisherTediId: "publisher",
-							collection: "posts",
-							locales: ["en"],
+		if (store === "postgres")
+			it("preserves JSON organization projections and exact-scope grant precedence", async () => {
+				await db
+					.update(coreTable(db, organizations))
+					.set({
+						metadata: {
+							ownedChannel: {
+								channel: "test",
+								publisherTediId: "publisher",
+								collection: "posts",
+								locales: ["en"],
+							},
 						},
-					},
-				})
-				.where(eq(coreTable(db, organizations).id, "org"));
-			for (const [id, appSlug, toolId] of [
-				["global", "*", "*"],
-				["exact", "app", "write"],
-			])
-				await createGrant(db, {
-					id,
+					})
+					.where(eq(coreTable(db, organizations).id, "org"));
+				for (const [id, appSlug, toolId] of [
+					["global", "*", "*"],
+					["exact", "app", "write"],
+				])
+					await createGrant(db, {
+						id,
+						organizationId: "org",
+						subjectId: "subject",
+						appSlug: appSlug!,
+						toolId: toolId!,
+						grantKind: "once",
+					});
+				const args = {
 					organizationId: "org",
 					subjectId: "subject",
-					appSlug: appSlug!,
-					toolId: toolId!,
-					grantKind: "once",
+					appSlug: "app",
+					toolId: "write",
+					grantKind: "once" as const,
+					nowIso: at,
+				};
+				expect((await findActiveGrant(db, args))?.id).toBe("exact");
+				await consumeGrant(db, {
+					organizationId: "org",
+					grantId: "exact",
+					consumedAtIso: at,
 				});
-			const args = {
-				organizationId: "org",
-				subjectId: "subject",
-				appSlug: "app",
-				toolId: "write",
-				grantKind: "once" as const,
-				nowIso: at,
-			};
-			expect((await findActiveGrant(db, args))?.id).toBe("exact");
-			await consumeGrant(db, {
-				organizationId: "org",
-				grantId: "exact",
-				consumedAtIso: at,
+				expect((await findActiveGrant(db, args))?.id).toBe("global");
 			});
-			expect((await findActiveGrant(db, args))?.id).toBe("global");
-		});
 		if (store === "postgres")
 			it("joins immutable execution and review evidence without losing JSON or review independence", async () => {
 				await createPrincipal("owner-host", "owner_user", "human");
@@ -534,233 +540,238 @@ for (const store of ["d1", "postgres"] as const)
 				).rejects.toThrow();
 			});
 
-		it("recognizes an owned-channel publish route on the 51st tool row", async () => {
-			await db.insert(coreTable(db, apps)).values({
-				id: "publish-app",
-				organizationId: "other",
-				name: "Publish App",
-				slug: "publish-app",
-			});
-			for (let index = 0; index <= 50; index++) {
-				const toolId = `route-${String(index).padStart(2, "0")}`;
-				await db.insert(coreTable(db, appTools)).values({
-					id: toolId,
-					appId: "publish-app",
-					toolId,
-					toolTypeId: "native",
-					title: toolId,
-					config: {
-						ownedChannelPublish: { routes: [` Gateway : ${toolId} `] },
-					},
+		if (store === "postgres")
+			it("recognizes an owned-channel publish route on the 51st tool row", async () => {
+				await db.insert(coreTable(db, apps)).values({
+					id: "publish-app",
+					organizationId: "other",
+					name: "Publish App",
+					slug: "publish-app",
 				});
-			}
+				for (let index = 0; index <= 50; index++) {
+					const toolId = `route-${String(index).padStart(2, "0")}`;
+					await db.insert(coreTable(db, appTools)).values({
+						id: toolId,
+						appId: "publish-app",
+						toolId,
+						toolTypeId: "native",
+						title: toolId,
+						config: {
+							ownedChannelPublish: { routes: [` Gateway : ${toolId} `] },
+						},
+					});
+				}
 
-			await expect(
-				isOwnedChannelPublishRoute(db, "other", "gateway", "route-50"),
-			).resolves.toBe(true);
-		});
+				await expect(
+					isOwnedChannelPublishRoute(db, "other", "gateway", "route-50"),
+				).resolves.toBe(true);
+			});
 
-		it("linearizes a signed inherited publishing receipt and rejects its later revocation", async () => {
-			await db
-				.update(coreTable(db, appTools))
-				.set({
-					config: { ownedChannelPublish: { routes: ["gateway:publish"] } },
-				})
-				.where(eq(coreTable(db, appTools).id, "tool"));
-			await db.insert(coreTable(db, projects)).values({
-				id: "project",
-				orgId: "org",
-				key: "TEST",
-				name: "Test",
-				createdAt: at,
-			});
-			await db.insert(coreTable(db, tedis)).values({
-				id: "publisher",
-				organizationId: "org",
-				slug: "publisher",
-				name: "Publisher",
-				status: "active",
-			});
-			const campaign = {
-				orgId: "org",
-				projectId: "project",
-				workKind: "communication",
-				disposition: "accepted",
-				metadata: { marketingCampaign: { key: "campaign" } },
-				createdAt: at,
-			} as const;
-			await db.insert(coreTable(db, workItems)).values([
-				{
-					...campaign,
-					id: "parent",
-					title: "Campaign",
-					admissionSpecRevision: "spec-parent",
-				},
-				{
-					...campaign,
-					id: "leaf",
-					parentWorkItemId: "parent",
-					title: "Publish",
-					admissionSpecRevision: "spec-leaf",
-					accountableOwnerType: "tedi",
-					accountableOwnerId: "publisher",
-				},
-			]);
-			await db.insert(coreTable(db, workAdmissions)).values({
-				id: "admission",
-				orgId: "org",
-				workItemId: "leaf",
-				workItemVersion: 1,
-				admissionSpecRevision: "spec-leaf",
-				executorType: "tedi",
-				executorId: "publisher",
-				decision: "admitted",
-				decidedAt: at,
-				expiresAt: later,
-				createdAt: at,
-			});
-			await db.insert(coreTable(db, workAttempts)).values({
-				id: "attempt",
-				admissionId: "admission",
-				expiresAt: later,
-				workItemId: "leaf",
-				orgId: "org",
-				executorType: "tedi",
-				executorId: "publisher",
-				runtimeState: "running",
-				attemptNumber: 1,
-				startedAt: at,
-				heartbeatAt: at,
-			});
-			const body = JSON.stringify({
-				version: 1,
-				campaignKey: "campaign",
-				channel: "test",
-				allowedAction: "content_publish",
-				contentRisk: "low",
-				collection: "posts",
-				contentIds: ["post"],
-				validUntil: later,
-			});
-			const secret = "local-test-proof";
-			const writeReceipt = async (
-				id: string,
-				eventType:
-					| typeof OWNED_CHANNEL_AUTHORIZATION_EVENT
-					| typeof OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
-			) => {
-				const signature = await signOwnedChannelAuthorizationProof(secret, {
-					commentId: id,
-					workItemId: "parent",
-					organizationId: "org",
-					authorId: "human",
-					eventType,
-					body,
+		if (store === "postgres")
+			it("linearizes a signed inherited publishing receipt and rejects its later revocation", async () => {
+				await db
+					.update(coreTable(db, appTools))
+					.set({
+						config: { ownedChannelPublish: { routes: ["gateway:publish"] } },
+					})
+					.where(eq(coreTable(db, appTools).id, "tool"));
+				await db.insert(coreTable(db, projects)).values({
+					id: "project",
+					orgId: "org",
+					key: "TEST",
+					name: "Test",
 					createdAt: at,
 				});
-				await recordOwnedChannelAuthorizationEvent(db, {
-					id,
-					orgId: "org",
-					workItemId: "parent",
-					actorId: "human",
-					eventType,
-					body,
-					signature,
-					occurredAt: at,
+				await db.insert(coreTable(db, tedis)).values({
+					id: "publisher",
+					organizationId: "org",
+					slug: "publisher",
+					name: "Publisher",
+					status: "active",
 				});
-			};
-			await writeReceipt("authorization", OWNED_CHANNEL_AUTHORIZATION_EVENT);
-			const args = {
-				organizationId: "org",
-				subjectId: "publisher",
-				appSlug: "gateway",
-				toolId: "publish",
-				args: { collection: "posts", id: "post", locale: "en" },
-				authorizationSigningSecret: secret,
-				nowIso: at,
-			};
-			expect(await resolveWorkItemAuthorization(db, args)).toMatchObject({
-				approved: true,
-				authorizationScopeWorkItemId: "parent",
+				const campaign = {
+					orgId: "org",
+					projectId: "project",
+					workKind: "communication",
+					disposition: "accepted",
+					metadata: { marketingCampaign: { key: "campaign" } },
+					createdAt: at,
+				} as const;
+				await db.insert(coreTable(db, workItems)).values([
+					{
+						...campaign,
+						id: "parent",
+						title: "Campaign",
+						admissionSpecRevision: "spec-parent",
+					},
+					{
+						...campaign,
+						id: "leaf",
+						parentWorkItemId: "parent",
+						title: "Publish",
+						admissionSpecRevision: "spec-leaf",
+						accountableOwnerType: "tedi",
+						accountableOwnerId: "publisher",
+					},
+				]);
+				await db.insert(coreTable(db, workAdmissions)).values({
+					id: "admission",
+					orgId: "org",
+					workItemId: "leaf",
+					workItemVersion: 1,
+					admissionSpecRevision: "spec-leaf",
+					executorType: "tedi",
+					executorId: "publisher",
+					decision: "admitted",
+					decidedAt: at,
+					expiresAt: later,
+					createdAt: at,
+				});
+				await db.insert(coreTable(db, workAttempts)).values({
+					id: "attempt",
+					admissionId: "admission",
+					expiresAt: later,
+					workItemId: "leaf",
+					orgId: "org",
+					executorType: "tedi",
+					executorId: "publisher",
+					runtimeState: "running",
+					attemptNumber: 1,
+					startedAt: at,
+					heartbeatAt: at,
+				});
+				const body = JSON.stringify({
+					version: 1,
+					campaignKey: "campaign",
+					channel: "test",
+					allowedAction: "content_publish",
+					contentRisk: "low",
+					collection: "posts",
+					contentIds: ["post"],
+					validUntil: later,
+				});
+				const secret = "local-test-proof";
+				const writeReceipt = async (
+					id: string,
+					eventType:
+						| typeof OWNED_CHANNEL_AUTHORIZATION_EVENT
+						| typeof OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
+				) => {
+					const signature = await signOwnedChannelAuthorizationProof(secret, {
+						commentId: id,
+						workItemId: "parent",
+						organizationId: "org",
+						authorId: "human",
+						eventType,
+						body,
+						createdAt: at,
+					});
+					await recordOwnedChannelAuthorizationEvent(db, {
+						id,
+						orgId: "org",
+						workItemId: "parent",
+						actorId: "human",
+						eventType,
+						body,
+						signature,
+						occurredAt: at,
+					});
+				};
+				await writeReceipt("authorization", OWNED_CHANNEL_AUTHORIZATION_EVENT);
+				const args = {
+					organizationId: "org",
+					subjectId: "publisher",
+					appSlug: "gateway",
+					toolId: "publish",
+					args: { collection: "posts", id: "post", locale: "en" },
+					authorizationSigningSecret: secret,
+					nowIso: at,
+				};
+				expect(await resolveWorkItemAuthorization(db, args)).toMatchObject({
+					approved: true,
+					authorizationScopeWorkItemId: "parent",
+				});
+				await writeReceipt(
+					"revocation",
+					OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
+				);
+				expect(await resolveWorkItemAuthorization(db, args)).toMatchObject({
+					approved: false,
+					reason: "authorization_revoked",
+				});
 			});
-			await writeReceipt(
-				"revocation",
-				OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
-			);
-			expect(await resolveWorkItemAuthorization(db, args)).toMatchObject({
-				approved: false,
-				reason: "authorization_revoked",
-			});
-		});
-		it("tracks app, tool and connection generations for insert, relevant update, rollback and delete", async () => {
-			const app = coreTable(db, apps);
-			const tool = coreTable(db, appTools);
-			const connection = coreTable(db, connectionInstances);
-			await db.insert(app).values({
-				id: "generation-app",
-				organizationId: "other",
-				name: "Generation",
-				slug: "generation",
-			});
-			await db.insert(tool).values({
-				id: "generation-tool",
-				appId: "generation-app",
-				toolId: "write",
-				toolTypeId: "native",
-				title: "Generation",
-			});
-			await db.insert(connection).values({
-				id: "generation-connection",
-				organizationId: "other",
-				ownerUserId: "owner",
-				providerId: "example",
-				label: "Example",
-				tokenIds: [],
-				createdAt: at,
-				updatedAt: at,
-			});
-			const read = async () =>
-				(
-					await getTenantToolPolicyResourceGenerations(db, {
-						organizationId: "other",
-						appIds: ["generation-app"],
-						toolRowId: "generation-tool",
-						connectionInstanceId: "generation-connection",
-					})
-				).map((row) => row.generation);
-			expect(await read()).toEqual([1, 1, 1]);
-			await db.batch([
-				db
-					.update(tool)
-					.set({ title: "Changed" })
-					.where(eq(tool.id, "generation-tool")),
-				db
-					.update(app)
-					.set({ slug: "changed-generation" })
-					.where(eq(app.id, "generation-app")),
-				db
-					.update(connection)
-					.set({ tokenSub: "changed" })
-					.where(eq(connection.id, "generation-connection")),
-			]);
-			expect(await read()).toEqual([2, 2, 2]);
-			await expect(
-				db.batch([
+		if (store === "postgres")
+			it("tracks app, tool and connection generations for insert, relevant update, rollback and delete", async () => {
+				const app = coreTable(db, apps);
+				const tool = coreTable(db, appTools);
+				const connection = coreTable(db, connectionInstances);
+				await db.insert(app).values({
+					id: "generation-app",
+					organizationId: "other",
+					name: "Generation",
+					slug: "generation",
+				});
+				await db.insert(tool).values({
+					id: "generation-tool",
+					appId: "generation-app",
+					toolId: "write",
+					toolTypeId: "native",
+					title: "Generation",
+				});
+				await db.insert(connection).values({
+					id: "generation-connection",
+					organizationId: "other",
+					ownerUserId: "owner",
+					providerId: "example",
+					label: "Example",
+					tokenIds: [],
+					createdAt: at,
+					updatedAt: at,
+				});
+				const read = async () =>
+					(
+						await getTenantToolPolicyResourceGenerations(db, {
+							organizationId: "other",
+							appIds: ["generation-app"],
+							toolRowId: "generation-tool",
+							connectionInstanceId: "generation-connection",
+						})
+					).map((row) => row.generation);
+				expect(await read()).toEqual([1, 1, 1]);
+				await db.batch([
+					db
+						.update(tool)
+						.set({ title: "Changed" })
+						.where(eq(tool.id, "generation-tool")),
 					db
 						.update(app)
-						.set({ slug: "rollback" })
+						.set({ slug: "changed-generation" })
 						.where(eq(app.id, "generation-app")),
 					db
-						.insert(coreTable(db, organizations))
-						.values({ id: "other", name: "Duplicate", slug: "duplicate" }),
-				]),
-			).rejects.toThrow();
-			expect(await read()).toEqual([2, 2, 2]);
-			await db.batch([
-				db.delete(tool).where(eq(tool.id, "generation-tool")),
-				db.delete(app).where(eq(app.id, "generation-app")),
-				db.delete(connection).where(eq(connection.id, "generation-connection")),
-			]);
-			expect(await read()).toEqual([3, 3, 3]);
-		});
+						.update(connection)
+						.set({ tokenSub: "changed" })
+						.where(eq(connection.id, "generation-connection")),
+				]);
+				expect(await read()).toEqual([2, 2, 2]);
+				await expect(
+					db.batch([
+						db
+							.update(app)
+							.set({ slug: "rollback" })
+							.where(eq(app.id, "generation-app")),
+						db
+							.insert(coreTable(db, organizations))
+							.values({ id: "other", name: "Duplicate", slug: "duplicate" }),
+					]),
+				).rejects.toThrow();
+				expect(await read()).toEqual([2, 2, 2]);
+				await db.batch([
+					db.delete(tool).where(eq(tool.id, "generation-tool")),
+					db.delete(app).where(eq(app.id, "generation-app")),
+					db
+						.delete(connection)
+						.where(eq(connection.id, "generation-connection")),
+				]);
+				expect(await read()).toEqual([3, 3, 3]);
+			});
 	});

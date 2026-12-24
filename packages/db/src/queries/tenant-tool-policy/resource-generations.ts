@@ -1,8 +1,7 @@
-import { and, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { and, eq, sql } from "drizzle-orm";
+import { tenantToolPolicyResourceGenerations } from "../../schema-pg/core";
+import { pgTextArray } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { tenantToolPolicyResourceGenerations as d1TenantToolPolicyResourceGenerations } from "../../schema/tenant-tool-policy";
 
 /** Read a bounded resource vector; missing rows mean no mutation was recorded. */
 export async function getTenantToolPolicyResourceGenerations(
@@ -14,10 +13,6 @@ export async function getTenantToolPolicyResourceGenerations(
 		connectionInstanceId: string;
 	},
 ) {
-	const tenantToolPolicyResourceGenerations = coreTable(
-		db,
-		d1TenantToolPolicyResourceGenerations,
-	);
 	const requested = [
 		...input.appIds.map((id) => ({ kind: "app", id })),
 		{ kind: "tool", id: input.toolRowId },
@@ -33,7 +28,7 @@ export async function getTenantToolPolicyResourceGenerations(
 					tenantToolPolicyResourceGenerations.organizationId,
 					input.organizationId,
 				),
-				anyIds(db, tenantToolPolicyResourceGenerations.resourceId, ids),
+				sql`${tenantToolPolicyResourceGenerations.resourceId} = ANY(${pgTextArray(ids)}::text[])`,
 			),
 		);
 	const map = new Map(

@@ -1,19 +1,18 @@
+import {
+	apps,
+	organizations,
+	projects,
+	tedis,
+	appTools,
+	workAttempts,
+	workEvents,
+	workItems,
+} from "../schema-pg/core";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { apps } from "../schema/apps";
-import { organizations } from "../schema/organizations";
-import { projects } from "../schema/projects";
-import { tedis } from "../schema/tedis";
-import { appTools } from "../schema/tools";
+import { type DbClient } from "../client";
 import { acceptWorkItem } from "./work-items/work-item-accept";
-import { workAttempts } from "../schema/work-attempts";
-import { workEvents } from "../schema/work-events";
-import { workItems } from "../schema/work-items";
-import { createD1Facade, type SyncSqliteDatabase } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { coreTable } from "../core-store/client";
 import {
 	buildGrantScope,
 	consumeGrant,
@@ -37,21 +36,6 @@ import {
 	setOrganizationAutoApprovalEntry,
 } from "@tedix/db/queries/mcp-auto-approval";
 
-function realDb(
-	beforePrepare?: (sql: string, sqlite: SyncSqliteDatabase) => void,
-) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	// Leaves seed a running checkout without an admission; the Attempt fences
-	// are not what this suite checks.
-	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-		DROP TRIGGER work_attempt_admission_update_guard;`);
-	return {
-		db: createDbClient(createD1Facade(sqlite, { onPrepare: beforePrepare })),
-		sqlite,
-	};
-}
-
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
 const SUBJECT = "tedi-1";
@@ -73,7 +57,7 @@ const OWNED_CHANNEL_SETTINGS = {
 };
 
 async function seedOrganizations(db: DbClient) {
-	await db.insert(coreTable(db, organizations)).values([
+	await db.insert(organizations).values([
 		{
 			id: ORG,
 			name: "Example",
@@ -93,13 +77,13 @@ async function grantDb() {
 
 async function declareRoute(db: DbClient, orgId: string, route: string) {
 	const appId = `${orgId}-cms`;
-	await db.insert(coreTable(db, apps)).values({
+	await db.insert(apps).values({
 		id: appId,
 		organizationId: orgId,
 		slug: "cms",
 		name: "cms",
 	});
-	await db.insert(coreTable(db, appTools)).values({
+	await db.insert(appTools).values({
 		id: `${appId}-publish`,
 		appId,
 		toolId: "content_publish",
@@ -129,12 +113,12 @@ async function seedActiveTediLeaf(
 	db: DbClient,
 	{ id = "leaf-1", subjectId = SUBJECT } = {},
 ) {
-	await db.insert(coreTable(db, workItems)).values({
+	await db.insert(workItems).values({
 		...campaignWork,
 		id,
 		accountableOwnerId: subjectId,
 	});
-	await db.insert(coreTable(db, workAttempts)).values({
+	await db.insert(workAttempts).values({
 		id: `checkout-${id}`,
 		workItemId: id,
 		orgId: ORG,
@@ -215,9 +199,7 @@ async function seedAuthorization(
 	db: DbClient,
 	...args: Parameters<typeof makeAuthorization>
 ) {
-	await db
-		.insert(coreTable(db, workEvents))
-		.values(await makeAuthorization(...args));
+	await db.insert(workEvents).values(await makeAuthorization(...args));
 }
 
 const ownedChannelCall = {
@@ -421,144 +403,140 @@ describe("organization opt-in per tool action type on Postgres", () => {
 	});
 });
 
-it.each(["d1", "postgres"] as const)(
-	"binds website calls to the accepted scope and the live Attempt on %s",
-	async (store) => {
-		const db = await governanceDb(store);
-		await seedOrganizations(db);
-		await db.insert(coreTable(db, projects)).values({
-			id: "project",
-			orgId: ORG,
-			key: "WEB",
-			name: "Website",
-			createdAt: NOW,
-		});
-		const items = coreTable(db, workItems);
-		const attempts = coreTable(db, workAttempts);
-		const id = "website";
-		const commit = "a".repeat(40);
-		const page = { collection: "pages", id: "home", _rev: "reviewed-revision" };
-		await db.insert(items).values({
-			id,
-			orgId: ORG,
-			projectId: "project",
-			title: "Update website",
-			workKind: "coding",
-			disposition: "proposed",
-			accountableOwnerType: "user",
-			accountableOwnerId: "owner",
-			admissionSpecRevision: "proposal",
-			createdAt: NOW,
-		});
-		await acceptWorkItem(db, {
-			orgId: ORG,
-			workItemId: id,
-			actor: { type: "user", id: "owner" },
-			acceptanceContract: {
-				version: 1,
-				doneLooksLike: "Activate the reviewed theme",
+it("binds website calls to the accepted scope and the live Attempt on Postgres", async () => {
+	const db = await governanceDb();
+	await seedOrganizations(db);
+	await db.insert(projects).values({
+		id: "project",
+		orgId: ORG,
+		key: "WEB",
+		name: "Website",
+		createdAt: NOW,
+	});
+	const items = workItems;
+	const attempts = workAttempts;
+	const id = "website";
+	const commit = "a".repeat(40);
+	const page = { collection: "pages", id: "home", _rev: "reviewed-revision" };
+	await db.insert(items).values({
+		id,
+		orgId: ORG,
+		projectId: "project",
+		title: "Update website",
+		workKind: "coding",
+		disposition: "proposed",
+		accountableOwnerType: "user",
+		accountableOwnerId: "owner",
+		admissionSpecRevision: "proposal",
+		createdAt: NOW,
+	});
+	await acceptWorkItem(db, {
+		orgId: ORG,
+		workItemId: id,
+		actor: { type: "user", id: "owner" },
+		acceptanceContract: {
+			version: 1,
+			doneLooksLike: "Activate the reviewed theme",
+		},
+		acceptedAt: NOW,
+		websiteAuthorization: {
+			scope: { site: "example", sourceCommit: commit, content: [page] },
+			signingSecret: AUTHORIZATION_SIGNING_SECRET,
+		},
+	});
+	const expiresAt = "2026-07-26T12:00:00.000Z";
+	await db.insert(attempts).values({
+		id: "attempt",
+		orgId: ORG,
+		workItemId: id,
+		admissionId: "admission",
+		executorType: "external_agent",
+		executorId: "agent",
+		executorSessionId: "session",
+		externalSessionKey: "t3:website-test",
+		attemptNumber: 1,
+		runtimeState: "running",
+		startedAt: NOW,
+		heartbeatAt: NOW,
+		expiresAt,
+	});
+	const site = { site: "example", sessionId: "session" };
+	const call = {
+		...ownedChannelCall,
+		subjectId: "agent",
+		websiteCall: { ...site, action: "theme_deploy" },
+		args: { sourceCommit: commit },
+	} satisfies Parameters<typeof resolveWorkItemAuthorization>[1];
+	const approved = async (overrides: CallOverrides = {}) =>
+		(
+			await resolveWorkItemAuthorization(db, {
+				...call,
+				...overrides,
+			})
+		).approved;
+	const candidateId = `cms-12345678-1234-1234-1234-123456789012-e0-v1-s${commit}`;
+	const otherCandidateId = candidateId.replace(/a$/, "b");
+	const stage = { ...site, action: "stage_theme" as const };
+	const preview = { ...site, action: "get_theme_candidate" as const };
+	const read = { ...site, action: "media_list" as const };
+	const publish = { ...site, action: "content_publish" as const };
+	const cases: [string, CallOverrides, boolean][] = [
+		["deploy of the accepted commit", {}, true],
+		["deploy of the accepted candidate", { args: { candidateId } }, true],
+		["stage of the accepted commit", { websiteCall: stage }, true],
+		[
+			"stage of another commit",
+			{ websiteCall: stage, args: { sourceCommit: "b".repeat(40) } },
+			false,
+		],
+		[
+			"preview of the accepted candidate",
+			{ websiteCall: preview, args: { candidateId } },
+			true,
+		],
+		["preview without a candidate", { websiteCall: preview }, false],
+		[
+			"preview of another candidate",
+			{ websiteCall: preview, args: { candidateId: otherCandidateId } },
+			false,
+		],
+		["read-only media list", { websiteCall: read, args: {} }, true],
+		[
+			"publish of the reviewed page",
+			{ websiteCall: publish, args: page },
+			true,
+		],
+		[
+			"publish of another revision",
+			{ websiteCall: publish, args: { ...page, _rev: "other" } },
+			false,
+		],
+		[
+			"another site",
+			{ websiteCall: { ...site, site: "other", action: "theme_deploy" } },
+			false,
+		],
+		[
+			"another session",
+			{
+				websiteCall: { ...site, sessionId: "other", action: "theme_deploy" },
 			},
-			acceptedAt: NOW,
-			websiteAuthorization: {
-				scope: { site: "example", sourceCommit: commit, content: [page] },
-				signingSecret: AUTHORIZATION_SIGNING_SECRET,
-			},
-		});
-		const expiresAt = "2026-07-26T12:00:00.000Z";
-		await db.insert(attempts).values({
-			id: "attempt",
-			orgId: ORG,
-			workItemId: id,
-			admissionId: "admission",
-			executorType: "external_agent",
-			executorId: "agent",
-			executorSessionId: "session",
-			externalSessionKey: "t3:website-test",
-			attemptNumber: 1,
-			runtimeState: "running",
-			startedAt: NOW,
-			heartbeatAt: NOW,
-			expiresAt,
-		});
-		const site = { site: "example", sessionId: "session" };
-		const call = {
-			...ownedChannelCall,
-			subjectId: "agent",
-			websiteCall: { ...site, action: "theme_deploy" },
-			args: { sourceCommit: commit },
-		} satisfies Parameters<typeof resolveWorkItemAuthorization>[1];
-		const approved = async (overrides: CallOverrides = {}) =>
-			(
-				await resolveWorkItemAuthorization(db, {
-					...call,
-					...overrides,
-				})
-			).approved;
-		const candidateId = `cms-12345678-1234-1234-1234-123456789012-e0-v1-s${commit}`;
-		const otherCandidateId = candidateId.replace(/a$/, "b");
-		const stage = { ...site, action: "stage_theme" as const };
-		const preview = { ...site, action: "get_theme_candidate" as const };
-		const read = { ...site, action: "media_list" as const };
-		const publish = { ...site, action: "content_publish" as const };
-		const cases: [string, CallOverrides, boolean][] = [
-			["deploy of the accepted commit", {}, true],
-			["deploy of the accepted candidate", { args: { candidateId } }, true],
-			["stage of the accepted commit", { websiteCall: stage }, true],
-			[
-				"stage of another commit",
-				{ websiteCall: stage, args: { sourceCommit: "b".repeat(40) } },
-				false,
-			],
-			[
-				"preview of the accepted candidate",
-				{ websiteCall: preview, args: { candidateId } },
-				true,
-			],
-			["preview without a candidate", { websiteCall: preview }, false],
-			[
-				"preview of another candidate",
-				{ websiteCall: preview, args: { candidateId: otherCandidateId } },
-				false,
-			],
-			["read-only media list", { websiteCall: read, args: {} }, true],
-			[
-				"publish of the reviewed page",
-				{ websiteCall: publish, args: page },
-				true,
-			],
-			[
-				"publish of another revision",
-				{ websiteCall: publish, args: { ...page, _rev: "other" } },
-				false,
-			],
-			[
-				"another site",
-				{ websiteCall: { ...site, site: "other", action: "theme_deploy" } },
-				false,
-			],
-			[
-				"another session",
-				{
-					websiteCall: { ...site, sessionId: "other", action: "theme_deploy" },
-				},
-				false,
-			],
-			["after the Attempt expired", { nowIso: expiresAt }, false],
-		];
-		for (const [label, overrides, expected] of cases) {
-			expect(await approved(overrides), label).toBe(expected);
-		}
-		await db
-			.update(attempts)
-			.set({ runtimeState: "finished", outcome: "succeeded", finishedAt: NOW })
-			.where(eq(attempts.id, "attempt"));
-		expect(
-			await approved({ websiteCall: read, args: {} }),
-			"read after the Attempt finished",
-		).toBe(false);
-	},
-	120000,
-);
+			false,
+		],
+		["after the Attempt expired", { nowIso: expiresAt }, false],
+	];
+	for (const [label, overrides, expected] of cases) {
+		expect(await approved(overrides), label).toBe(expected);
+	}
+	await db
+		.update(attempts)
+		.set({ runtimeState: "finished", outcome: "succeeded", finishedAt: NOW })
+		.where(eq(attempts.id, "attempt"));
+	expect(
+		await approved({ websiteCall: read, args: {} }),
+		"read after the Attempt finished",
+	).toBe(false);
+}, 120000);
 
 const revocationBody = JSON.stringify({
 	version: 1,
@@ -566,12 +544,7 @@ const revocationBody = JSON.stringify({
 	reason: "owner paused the campaign",
 });
 
-async function governanceDb(
-	store: "d1" | "postgres",
-	beforePrepare?: Parameters<typeof realDb>[0],
-	onQuery?: (sql: string) => void,
-) {
-	if (store === "d1") return realDb(beforePrepare).db;
+async function governanceDb(onQuery?: (sql: string) => void) {
 	const { db, engine, close } = await createMigratedPostgres(onQuery);
 	onTestFinished(close);
 	// Seed already-admitted checkouts; keep foreign keys and other triggers on.
@@ -582,362 +555,337 @@ async function governanceDb(
 	return db;
 }
 
-describe.each(["d1", "postgres"] as const)(
-	"Work Item owned-channel authorization on %s",
-	(store) => {
-		async function seeded(
-			authorize = true,
-			race?: Awaited<ReturnType<typeof makeAuthorization>>,
-		) {
-			let racedWrite: Promise<unknown> | undefined;
-			const db: DbClient = await governanceDb(
-				store,
-				(statement, sqlite) => {
-					if (!race || !statement.includes("owned-channel-linearization"))
-						return;
-					sqlite
-						.prepare(`INSERT INTO work_events
-					(id, work_item_id, org_id, actor_type, actor_id, event_type, payload, occurred_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-						.run(
-							race.id,
-							race.workItemId,
-							race.orgId,
-							race.actorType,
-							race.actorId,
-							race.eventType,
-							JSON.stringify(race.payload),
-							race.occurredAt,
-						);
-				},
-				(statement) => {
-					if (!race || !statement.includes("owned-channel-linearization"))
-						return;
-					// The fixture queues this insert before sending the final read.
-					racedWrite = Promise.resolve(
-						db.insert(coreTable(db, workEvents)).values(race).execute(),
-					);
-				},
+describe("Work Item owned-channel authorization on Postgres", () => {
+	async function seeded(
+		authorize = true,
+		race?: Awaited<ReturnType<typeof makeAuthorization>>,
+	) {
+		let racedWrite: Promise<unknown> | undefined;
+		const db: DbClient = await governanceDb((statement) => {
+			if (!race || !statement.includes("owned-channel-linearization")) return;
+			// The fixture queues this insert before sending the final read.
+			racedWrite = Promise.resolve(
+				db.insert(workEvents).values(race).execute(),
 			);
-			await seedOrganizations(db);
-			await db.insert(coreTable(db, tedis)).values({
-				id: SUBJECT,
-				organizationId: ORG,
-				name: PUBLISHER_SLUG,
-				slug: PUBLISHER_SLUG,
-				status: "active",
-			});
-			await declareRoute(
-				db,
-				ORG,
-				`${GATEWAY_ROUTE.appSlug}:${GATEWAY_ROUTE.toolId}`,
+		});
+		await seedOrganizations(db);
+		await db.insert(tedis).values({
+			id: SUBJECT,
+			organizationId: ORG,
+			name: PUBLISHER_SLUG,
+			slug: PUBLISHER_SLUG,
+			status: "active",
+		});
+		await declareRoute(
+			db,
+			ORG,
+			`${GATEWAY_ROUTE.appSlug}:${GATEWAY_ROUTE.toolId}`,
+		);
+		await db.insert(projects).values({
+			id: campaignWork.projectId,
+			orgId: ORG,
+			key: "MARKETING",
+			name: "Marketing",
+			status: "active",
+			createdAt: campaignWork.createdAt,
+		});
+		const leafId = await seedActiveTediLeaf(db);
+		if (authorize) await seedAuthorization(db, leafId);
+		return { db, leafId, pendingRace: () => racedWrite };
+	}
+	const resolve = (db: DbClient, overrides: CallOverrides = {}) =>
+		resolveWorkItemAuthorization(db, { ...ownedChannelCall, ...overrides });
+	const denied = (reason: string, extra: Record<string, unknown> = {}) => ({
+		approved: false,
+		reason,
+		...extra,
+	});
+
+	it("refuses a route the organization did not declare, or declared only in another organization, or a neighbouring tool", async () => {
+		const { db } = await seeded();
+		await declareRoute(db, OTHER_ORG, "other-gateway:content_publish");
+		for (const route of [
+			{ appSlug: "acme-gateway", toolId: "cms_old__content_publish" },
+			{ appSlug: "other-gateway", toolId: "content_publish" },
+			{ appSlug: "acme-gateway", toolId: "cms_blog__content_unpublish" },
+		]) {
+			await expect(resolve(db, route)).resolves.toMatchObject(
+				denied("tool_scope_mismatch"),
 			);
-			await db.insert(coreTable(db, projects)).values({
-				id: campaignWork.projectId,
-				orgId: ORG,
-				key: "MARKETING",
-				name: "Marketing",
-				status: "active",
-				createdAt: campaignWork.createdAt,
-			});
-			const leafId = await seedActiveTediLeaf(db);
-			if (authorize) await seedAuthorization(db, leafId);
-			return { db, leafId, pendingRace: () => racedWrite };
 		}
-		const resolve = (db: DbClient, overrides: CallOverrides = {}) =>
-			resolveWorkItemAuthorization(db, { ...ownedChannelCall, ...overrides });
-		const denied = (reason: string, extra: Record<string, unknown> = {}) => ({
-			approved: false,
-			reason,
-			...extra,
-		});
+	});
 
-		it("refuses a route the organization did not declare, or declared only in another organization, or a neighbouring tool", async () => {
-			const { db } = await seeded();
-			await declareRoute(db, OTHER_ORG, "other-gateway:content_publish");
-			for (const route of [
-				{ appSlug: "acme-gateway", toolId: "cms_old__content_publish" },
-				{ appSlug: "other-gateway", toolId: "content_publish" },
-				{ appSlug: "acme-gateway", toolId: "cms_blog__content_unpublish" },
-			]) {
-				await expect(resolve(db, route)).resolves.toMatchObject(
-					denied("tool_scope_mismatch"),
-				);
-			}
+	it("approves only the configured collection, locales and content, and needs a configured publisher", async () => {
+		const { db, leafId } = await seeded();
+		await expect(
+			resolve(db, {
+				args: { collection: "posts", id: "post-1", locale: "en" },
+			}),
+		).resolves.toMatchObject({
+			approved: true,
+			workItemId: leafId,
+			campaignKey: CAMPAIGN,
 		});
-
-		it("approves only the configured collection, locales and content, and needs a configured publisher", async () => {
-			const { db, leafId } = await seeded();
-			await expect(
-				resolve(db, {
-					args: { collection: "posts", id: "post-1", locale: "en" },
-				}),
-			).resolves.toMatchObject({
-				approved: true,
-				workItemId: leafId,
-				campaignKey: CAMPAIGN,
-			});
-			await expect(
-				resolve(db, {
-					args: { collection: "posts", id: "post-1", locale: "de" },
-				}),
-			).resolves.toMatchObject(denied("argument_scope_mismatch"));
-			await expect(
-				resolve(db, { args: { collection: "pages", id: "page-1" } }),
-			).resolves.toMatchObject(denied("argument_scope_mismatch"));
-			await expect(
-				resolve(db, {
-					args: { collection: "posts", id: "post-not-authorized" },
-				}),
-			).resolves.toMatchObject(denied("no_current_user_authorization"));
-			const orgs = coreTable(db, organizations);
-			await db
-				.update(orgs)
-				.set({
-					metadata: {
-						ownedChannel: { ...OWNED_CHANNEL_SETTINGS, collection: "pages" },
-					},
-				})
-				.where(eq(orgs.id, ORG));
-			await expect(
-				resolve(db, { args: { collection: "pages", id: "post-1" } }),
-			).resolves.toMatchObject(denied("no_current_user_authorization"));
-			await db
-				.update(orgs)
-				.set({
-					metadata: {
-						ownedChannel: {
-							channel: OWNED_CHANNEL,
-							collection: "posts",
-							locales: ["en"],
-						},
-					},
-				})
-				.where(eq(orgs.id, ORG));
-			await expect(resolve(db)).resolves.toMatchObject(
-				denied("owned_channel_not_configured"),
-			);
-		});
-
-		it("rejects a receipt whose body was changed without replacing its signature", async () => {
-			const { db, leafId } = await seeded(false);
-			const receipt = await makeAuthorization(leafId);
-			await db.insert(coreTable(db, workEvents)).values({
-				...receipt,
-				payload: {
-					...receipt.payload,
-					body: authorizationBody({ contentIds: ["post-1", "post-forged"] }),
+		await expect(
+			resolve(db, {
+				args: { collection: "posts", id: "post-1", locale: "de" },
+			}),
+		).resolves.toMatchObject(denied("argument_scope_mismatch"));
+		await expect(
+			resolve(db, { args: { collection: "pages", id: "page-1" } }),
+		).resolves.toMatchObject(denied("argument_scope_mismatch"));
+		await expect(
+			resolve(db, {
+				args: { collection: "posts", id: "post-not-authorized" },
+			}),
+		).resolves.toMatchObject(denied("no_current_user_authorization"));
+		const orgs = organizations;
+		await db
+			.update(orgs)
+			.set({
+				metadata: {
+					ownedChannel: { ...OWNED_CHANNEL_SETTINGS, collection: "pages" },
 				},
-			});
-			await expect(resolve(db)).resolves.toMatchObject(
-				denied("no_current_user_authorization"),
-			);
-		});
-
-		it("sees a signed revocation inserted at the final authorization read", async () => {
-			const event = await makeAuthorization("leaf-1", {
-				eventType: OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
-				body: revocationBody,
-				createdAt: "2026-07-25T11:30:00.000Z",
-			});
-			const { db, leafId, pendingRace } = await seeded(true, event);
-
-			await expect(resolve(db)).resolves.toMatchObject(
-				denied("authorization_revoked", { workItemId: leafId }),
-			);
-			await pendingRace();
-		});
-
-		it("honors an external agent's same-time revocation until a later explicit authorization", async () => {
-			const { db, leafId } = await seeded();
-			await seedAuthorization(db, leafId, {
-				eventType: OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
-				body: revocationBody,
-				authorType: "external_agent",
-				authorId: "external-agent-principal-1",
-			});
-			await expect(resolve(db)).resolves.toMatchObject(
-				denied("authorization_revoked", { workItemId: leafId }),
-			);
-			await seedAuthorization(db, leafId, {
-				createdAt: "2026-07-25T11:30:00.000Z",
-			});
-
-			await expect(resolve(db)).resolves.toMatchObject({
-				approved: true,
-				reason: "active_user_receipt",
-				workItemId: leafId,
-			});
-		});
-
-		it("denies when the campaign project is paused", async () => {
-			const { db } = await seeded();
-			const table = coreTable(db, projects);
-			await db
-				.update(table)
-				.set({ status: "paused" })
-				.where(eq(table.id, "project-1"));
-
-			await expect(resolve(db)).resolves.toMatchObject(
-				denied("no_active_tedi_leaf"),
-			);
-		});
-
-		it.each([
-			["unsigned", { sign: false }],
-			["malformed", { body: "not-json" }],
-			["expired", { body: authorizationBody({ validUntil: NOW }) }],
-			[
-				"overlong",
-				{ body: authorizationBody({ validUntil: "2026-09-01T11:00:00.000Z" }) },
-			],
-			["system-authored", { authorType: "system" }],
-			["unattributed", { authorId: " " }],
-			[
-				"for another channel",
-				{ body: authorizationBody({ channel: "old.example.com/blog" }) },
-			],
-			[
-				"for another campaign",
-				{ body: authorizationBody({ campaignKey: "unrelated-campaign" }) },
-			],
-			[
-				"self-authorized",
-				{
-					authorType: "tedi",
-					authorId: SUBJECT,
-					body: authorizationBody({ validUntil: "2026-07-30T12:00:00.000Z" }),
+			})
+			.where(eq(orgs.id, ORG));
+		await expect(
+			resolve(db, { args: { collection: "pages", id: "post-1" } }),
+		).resolves.toMatchObject(denied("no_current_user_authorization"));
+		await db
+			.update(orgs)
+			.set({
+				metadata: {
+					ownedChannel: {
+						channel: OWNED_CHANNEL,
+						collection: "posts",
+						locales: ["en"],
+					},
 				},
-			],
-		] satisfies [
-			string,
-			NonNullable<Parameters<typeof makeAuthorization>[1]>,
-		][])("denies a receipt that is %s", async (_label, entry) => {
+			})
+			.where(eq(orgs.id, ORG));
+		await expect(resolve(db)).resolves.toMatchObject(
+			denied("owned_channel_not_configured"),
+		);
+	});
+
+	it("rejects a receipt whose body was changed without replacing its signature", async () => {
+		const { db, leafId } = await seeded(false);
+		const receipt = await makeAuthorization(leafId);
+		await db.insert(workEvents).values({
+			...receipt,
+			payload: {
+				...receipt.payload,
+				body: authorizationBody({ contentIds: ["post-1", "post-forged"] }),
+			},
+		});
+		await expect(resolve(db)).resolves.toMatchObject(
+			denied("no_current_user_authorization"),
+		);
+	});
+
+	it("sees a signed revocation inserted at the final authorization read", async () => {
+		const event = await makeAuthorization("leaf-1", {
+			eventType: OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
+			body: revocationBody,
+			createdAt: "2026-07-25T11:30:00.000Z",
+		});
+		const { db, leafId, pendingRace } = await seeded(true, event);
+
+		await expect(resolve(db)).resolves.toMatchObject(
+			denied("authorization_revoked", { workItemId: leafId }),
+		);
+		await pendingRace();
+	});
+
+	it("honors an external agent's same-time revocation until a later explicit authorization", async () => {
+		const { db, leafId } = await seeded();
+		await seedAuthorization(db, leafId, {
+			eventType: OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
+			body: revocationBody,
+			authorType: "external_agent",
+			authorId: "external-agent-principal-1",
+		});
+		await expect(resolve(db)).resolves.toMatchObject(
+			denied("authorization_revoked", { workItemId: leafId }),
+		);
+		await seedAuthorization(db, leafId, {
+			createdAt: "2026-07-25T11:30:00.000Z",
+		});
+
+		await expect(resolve(db)).resolves.toMatchObject({
+			approved: true,
+			reason: "active_user_receipt",
+			workItemId: leafId,
+		});
+	});
+
+	it("denies when the campaign project is paused", async () => {
+		const { db } = await seeded();
+		const table = projects;
+		await db
+			.update(table)
+			.set({ status: "paused" })
+			.where(eq(table.id, "project-1"));
+
+		await expect(resolve(db)).resolves.toMatchObject(
+			denied("no_active_tedi_leaf"),
+		);
+	});
+
+	it.each([
+		["unsigned", { sign: false }],
+		["malformed", { body: "not-json" }],
+		["expired", { body: authorizationBody({ validUntil: NOW }) }],
+		[
+			"overlong",
+			{ body: authorizationBody({ validUntil: "2026-09-01T11:00:00.000Z" }) },
+		],
+		["system-authored", { authorType: "system" }],
+		["unattributed", { authorId: " " }],
+		[
+			"for another channel",
+			{ body: authorizationBody({ channel: "old.example.com/blog" }) },
+		],
+		[
+			"for another campaign",
+			{ body: authorizationBody({ campaignKey: "unrelated-campaign" }) },
+		],
+		[
+			"self-authorized",
+			{
+				authorType: "tedi",
+				authorId: SUBJECT,
+				body: authorizationBody({ validUntil: "2026-07-30T12:00:00.000Z" }),
+			},
+		],
+	] satisfies [string, NonNullable<Parameters<typeof makeAuthorization>[1]>][])(
+		"denies a receipt that is %s",
+		async (_label, entry) => {
 			const { db, leafId } = await seeded(false);
 			await seedAuthorization(db, leafId, entry);
 			await expect(resolve(db)).resolves.toMatchObject(
 				denied("no_current_user_authorization", { workItemId: leafId }),
 			);
+		},
+	);
+
+	it("approves an external-agent or a different tedi's receipt within the agent window", async () => {
+		// The default fixture window (7 days + 1 hour) is beyond what an agent may grant.
+		const withinAgentWindow = authorizationBody({
+			validUntil: "2026-07-30T12:00:00.000Z",
 		});
-
-		it("approves an external-agent or a different tedi's receipt within the agent window", async () => {
-			// The default fixture window (7 days + 1 hour) is beyond what an agent may grant.
-			const withinAgentWindow = authorizationBody({
-				validUntil: "2026-07-30T12:00:00.000Z",
-			});
-			for (const [authorType, authorId] of [
-				["external_agent", "external-agent-principal-1"],
-				["tedi", "tedi-reviewer"],
-			] as const) {
-				const { db, leafId } = await seeded(false);
-				await seedAuthorization(db, leafId, {
-					authorType,
-					authorId,
-					body: withinAgentWindow,
-				});
-
-				await expect(resolve(db)).resolves.toMatchObject({
-					approved: true,
-					workItemId: leafId,
-				});
-			}
-		});
-
-		it("holds a non-human authorizer to the shorter agent window, not the 30-day human ceiling", async () => {
-			// 14 days out: inside the human ceiling, past the agent one.
-			const body = authorizationBody({
-				validUntil: "2026-08-08T11:00:00.000Z",
-			});
-			for (const authorType of ["external_agent", "tedi"] as const) {
-				const { db, leafId } = await seeded(false);
-				await seedAuthorization(db, leafId, {
-					authorType,
-					authorId: `${authorType}-principal`,
-					body,
-				});
-				await expect(resolve(db)).resolves.toMatchObject(
-					denied("no_current_user_authorization", { workItemId: leafId }),
-				);
-			}
-
+		for (const [authorType, authorId] of [
+			["external_agent", "external-agent-principal-1"],
+			["tedi", "tedi-reviewer"],
+		] as const) {
 			const { db, leafId } = await seeded(false);
-			await seedAuthorization(db, leafId, { body });
+			await seedAuthorization(db, leafId, {
+				authorType,
+				authorId,
+				body: withinAgentWindow,
+			});
+
 			await expect(resolve(db)).resolves.toMatchObject({
 				approved: true,
 				workItemId: leafId,
 			});
+		}
+	});
+
+	it("holds a non-human authorizer to the shorter agent window, not the 30-day human ceiling", async () => {
+		// 14 days out: inside the human ceiling, past the agent one.
+		const body = authorizationBody({
+			validUntil: "2026-08-08T11:00:00.000Z",
 		});
-
-		it("denies a receipt on another leaf or for another tedi", async () => {
+		for (const authorType of ["external_agent", "tedi"] as const) {
 			const { db, leafId } = await seeded(false);
-			const otherLeaf = await seedActiveTediLeaf(db, {
-				id: "leaf-2",
-				subjectId: "tedi-2",
+			await seedAuthorization(db, leafId, {
+				authorType,
+				authorId: `${authorType}-principal`,
+				body,
 			});
-			await seedAuthorization(db, otherLeaf);
-
 			await expect(resolve(db)).resolves.toMatchObject(
 				denied("no_current_user_authorization", { workItemId: leafId }),
 			);
-		});
+		}
 
-		it("denies an ambiguous active claim instead of choosing a receipt", async () => {
-			const { db } = await seeded();
-			await seedActiveTediLeaf(db, { id: "leaf-2" });
+		const { db, leafId } = await seeded(false);
+		await seedAuthorization(db, leafId, { body });
+		await expect(resolve(db)).resolves.toMatchObject({
+			approved: true,
+			workItemId: leafId,
+		});
+	});
+
+	it("denies a receipt on another leaf or for another tedi", async () => {
+		const { db, leafId } = await seeded(false);
+		const otherLeaf = await seedActiveTediLeaf(db, {
+			id: "leaf-2",
+			subjectId: "tedi-2",
+		});
+		await seedAuthorization(db, otherLeaf);
+
+		await expect(resolve(db)).resolves.toMatchObject(
+			denied("no_current_user_authorization", { workItemId: leafId }),
+		);
+	});
+
+	it("denies an ambiguous active claim instead of choosing a receipt", async () => {
+		const { db } = await seeded();
+		await seedActiveTediLeaf(db, { id: "leaf-2" });
+
+		await expect(resolve(db)).resolves.toMatchObject(
+			denied("ambiguous_active_tedi_leaf"),
+		);
+	});
+
+	it("denies released, expired, non-publisher, and non-leaf claim projections", async () => {
+		for (const mutation of [
+			"released",
+			"expired",
+			"non-publisher",
+			"non-leaf",
+		]) {
+			const { db, leafId } = await seeded();
+			const attempts = workAttempts;
+			const orgs = organizations;
+			if (mutation === "released") {
+				await db
+					.update(attempts)
+					.set({
+						runtimeState: "finished",
+						outcome: "succeeded",
+						finishedAt: NOW,
+					})
+					.where(eq(attempts.workItemId, leafId));
+			} else if (mutation === "expired") {
+				await db
+					.update(attempts)
+					.set({ expiresAt: "2026-07-25T11:59:59.000Z" })
+					.where(eq(attempts.workItemId, leafId));
+			} else if (mutation === "non-publisher") {
+				await db
+					.update(orgs)
+					.set({
+						metadata: {
+							ownedChannel: {
+								...OWNED_CHANNEL_SETTINGS,
+								publisherTediId: "tedi-other",
+							},
+						},
+					})
+					.where(eq(orgs.id, ORG));
+			} else {
+				await db.insert(workItems).values({
+					...campaignWork,
+					id: "child-1",
+					parentWorkItemId: leafId,
+				});
+			}
 
 			await expect(resolve(db)).resolves.toMatchObject(
-				denied("ambiguous_active_tedi_leaf"),
+				denied("no_active_tedi_leaf"),
 			);
-		});
-
-		it("denies released, expired, non-publisher, and non-leaf claim projections", async () => {
-			for (const mutation of [
-				"released",
-				"expired",
-				"non-publisher",
-				"non-leaf",
-			]) {
-				const { db, leafId } = await seeded();
-				const attempts = coreTable(db, workAttempts);
-				const orgs = coreTable(db, organizations);
-				if (mutation === "released") {
-					await db
-						.update(attempts)
-						.set({
-							runtimeState: "finished",
-							outcome: "succeeded",
-							finishedAt: NOW,
-						})
-						.where(eq(attempts.workItemId, leafId));
-				} else if (mutation === "expired") {
-					await db
-						.update(attempts)
-						.set({ expiresAt: "2026-07-25T11:59:59.000Z" })
-						.where(eq(attempts.workItemId, leafId));
-				} else if (mutation === "non-publisher") {
-					await db
-						.update(orgs)
-						.set({
-							metadata: {
-								ownedChannel: {
-									...OWNED_CHANNEL_SETTINGS,
-									publisherTediId: "tedi-other",
-								},
-							},
-						})
-						.where(eq(orgs.id, ORG));
-				} else {
-					await db.insert(coreTable(db, workItems)).values({
-						...campaignWork,
-						id: "child-1",
-						parentWorkItemId: leafId,
-					});
-				}
-
-				await expect(resolve(db)).resolves.toMatchObject(
-					denied("no_active_tedi_leaf"),
-				);
-			}
-		});
-	},
-);
+		}
+	});
+});

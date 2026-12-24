@@ -21,11 +21,7 @@ import {
 } from "@tedix/db/queries/owned-channel-authorization";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { jsonRead } from "../core-store/dialect";
-import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../schema/work-events";
-import { workItems as d1WorkItems } from "../schema/work-items";
+import { workAttempts, workEvents, workItems } from "../schema-pg/core";
 
 export interface ResolveWorkItemAuthorizationArgs {
 	organizationId: string;
@@ -72,9 +68,6 @@ async function checkWebsiteAuthorization(
 	input: ResolveWorkItemAuthorizationArgs,
 	call: NonNullable<ResolveWorkItemAuthorizationArgs["websiteCall"]>,
 ): Promise<ResolveWorkItemAuthorizationResult> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workEvents = coreTable(db, d1WorkEvents);
-	const workItems = coreTable(db, d1WorkItems);
 	const now = input.nowIso ?? new Date().toISOString();
 	const rows = await db
 		.select({
@@ -409,14 +402,14 @@ async function checkAuthorizationSnapshot(
 				receipt.id AS "authorizationId",
 				receipt.work_item_id AS "authorizationWorkItemId",
 				receipt.actor_id AS "authorizationAuthorId",
-				${jsonRead(db, sql`receipt.payload`, ["body"])} AS "authorizationBody",
+				(receipt.payload ->> 'body') AS "authorizationBody",
 				receipt.event_type AS "authorizationEventType",
 				receipt.payload AS "authorizationMetadata",
 				receipt.occurred_at AS "authorizationCreatedAt",
 				revocation.id AS "revocationId",
 				revocation.work_item_id AS "revocationWorkItemId",
 				revocation.actor_id AS "revocationAuthorId",
-				${jsonRead(db, sql`revocation.payload`, ["body"])} AS "revocationBody",
+				(revocation.payload ->> 'body') AS "revocationBody",
 				revocation.event_type AS "revocationEventType",
 				revocation.payload AS "revocationMetadata",
 				revocation.occurred_at AS "revocationCreatedAt"
@@ -445,7 +438,7 @@ async function checkAuthorizationSnapshot(
 				AND receipt.actor_type = ${comment.authorType}
 				AND receipt.actor_id = ${comment.authorId}
 				AND receipt.event_type = ${OWNED_CHANNEL_AUTHORIZATION_EVENT}
-				AND ${jsonRead(db, sql`receipt.payload`, ["body"])} = ${comment.body}
+				AND (receipt.payload ->> 'body') = ${comment.body}
 				AND receipt.occurred_at = ${comment.createdAt}
 			INNER JOIN lineage AS authorization_lineage
 				ON authorization_lineage.id = receipt.work_item_id
@@ -454,7 +447,7 @@ async function checkAuthorizationSnapshot(
 				AND authorization_scope.org_id = ${input.organizationId}
 				AND authorization_scope.project_id = leaf.project_id
 				AND authorization_scope.disposition = 'accepted'
-				AND ${jsonRead(db, sql`authorization_scope.metadata`, ["marketingCampaign", "key"])} = ${receipt.campaignKey}
+				AND (authorization_scope.metadata #>> '{marketingCampaign,key}') = ${receipt.campaignKey}
 			LEFT JOIN work_events AS revocation
 				ON revocation.org_id = ${input.organizationId}
 				AND revocation.work_item_id IN (SELECT id FROM lineage)

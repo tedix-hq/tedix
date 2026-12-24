@@ -1,16 +1,11 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { tenantProviderIdentityProfiles } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import { tenantProviderIdentityProfiles as d1TenantProviderIdentityProfiles } from "../../schema/tenant-tool-policy";
 
 export async function createProviderIdentityProfile(
 	db: DbQueryClient,
-	row: typeof d1TenantProviderIdentityProfiles.$inferInsert,
+	row: typeof tenantProviderIdentityProfiles.$inferInsert,
 ) {
-	const tenantProviderIdentityProfiles = coreTable(
-		db,
-		d1TenantProviderIdentityProfiles,
-	);
 	const [created] = await db
 		.insert(tenantProviderIdentityProfiles)
 		.values(row)
@@ -23,10 +18,6 @@ export async function listProviderIdentityProfiles(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const tenantProviderIdentityProfiles = coreTable(
-		db,
-		d1TenantProviderIdentityProfiles,
-	);
 	return db
 		.select()
 		.from(tenantProviderIdentityProfiles)
@@ -39,10 +30,6 @@ export async function getProviderIdentityProfile(
 	db: DbQueryClient,
 	input: { organizationId: string; id: string },
 ) {
-	const tenantProviderIdentityProfiles = coreTable(
-		db,
-		d1TenantProviderIdentityProfiles,
-	);
 	const [row] = await db
 		.select()
 		.from(tenantProviderIdentityProfiles)
@@ -60,10 +47,6 @@ export async function revokeProviderIdentityProfile(
 	db: DbQueryClient,
 	input: { organizationId: string; id: string; now: string },
 ) {
-	const tenantProviderIdentityProfiles = coreTable(
-		db,
-		d1TenantProviderIdentityProfiles,
-	);
 	const [row] = await db
 		.update(tenantProviderIdentityProfiles)
 		.set({ revokedAt: input.now })

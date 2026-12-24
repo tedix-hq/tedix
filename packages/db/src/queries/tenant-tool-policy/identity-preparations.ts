@@ -1,16 +1,11 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
+import { tenantProviderIdentityPreparations } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import { tenantProviderIdentityPreparations as d1TenantProviderIdentityPreparations } from "../../schema/tenant-tool-policy";
 
 export async function createProviderIdentityPreparation(
 	db: DbQueryClient,
-	row: typeof d1TenantProviderIdentityPreparations.$inferInsert,
+	row: typeof tenantProviderIdentityPreparations.$inferInsert,
 ) {
-	const tenantProviderIdentityPreparations = coreTable(
-		db,
-		d1TenantProviderIdentityPreparations,
-	);
 	const [created] = await db
 		.insert(tenantProviderIdentityPreparations)
 		.values(row)
@@ -30,10 +25,6 @@ export async function consumeProviderIdentityPreparation(
 		now: string;
 	},
 ) {
-	const tenantProviderIdentityPreparations = coreTable(
-		db,
-		d1TenantProviderIdentityPreparations,
-	);
 	const [row] = await db
 		.update(tenantProviderIdentityPreparations)
 		.set({ consumedAt: input.now })

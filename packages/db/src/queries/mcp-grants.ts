@@ -9,12 +9,11 @@
 
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { mcpToolApprovalGrants } from "../schema-pg/core";
+import { pgTextArray } from "../core-store/dialect";
 import {
 	type McpToolApprovalGrant,
 	type McpToolApprovalGrantKind,
-	mcpToolApprovalGrants as d1McpToolApprovalGrants,
 } from "../schema/mcp-governance";
 
 export type { McpToolApprovalGrant, McpToolApprovalGrantKind };
@@ -90,7 +89,6 @@ export async function createGrant(
 	db: DbClient,
 	args: CreateGrantArgs,
 ): Promise<McpToolApprovalGrant> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const id = args.id ?? crypto.randomUUID();
 	const scope = buildGrantScope(args.appSlug, args.toolId);
 	const [created] = await db
@@ -139,7 +137,6 @@ export async function findActiveGrant(
 	db: DbClient,
 	args: FindActiveGrantArgs,
 ): Promise<McpToolApprovalGrant | undefined> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const now = args.nowIso ?? new Date().toISOString();
 	const candidates = buildGrantScopeCandidates(args.appSlug, args.toolId);
 	const rows = await db
@@ -149,7 +146,7 @@ export async function findActiveGrant(
 			and(
 				eq(mcpToolApprovalGrants.organizationId, args.organizationId),
 				eq(mcpToolApprovalGrants.subjectId, args.subjectId),
-				anyIds(db, mcpToolApprovalGrants.toolId, candidates),
+				sql`${mcpToolApprovalGrants.toolId} = ANY(${pgTextArray(candidates)}::text[])`,
 				eq(mcpToolApprovalGrants.grantKind, args.grantKind),
 				isNull(mcpToolApprovalGrants.consumedAt),
 				or(
@@ -194,7 +191,6 @@ export async function consumeGrant(
 	db: DbClient,
 	args: ConsumeGrantArgs,
 ): Promise<ConsumeGrantResult> {
-	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
 	const consumedAt = args.consumedAtIso ?? new Date().toISOString();
 	const [updated] = await db
 		.update(mcpToolApprovalGrants)
