@@ -65,6 +65,7 @@ const approvalDecision = defineSignal({
 	schema: str(),
 });
 const APPROVAL_RECHECK_MS = 60_000;
+const APPROVAL_ACCESS_RETRY_MS = 1_000;
 const images = (callId: string) => `workspace-pi-images:${callId}`;
 
 /** Give the facet Lifecycle its SQLite and route its alarm operations to the workspace. */
@@ -403,7 +404,10 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 							return {
 								kind: "sleep",
 								signals: [approvalDecision.key(signalKey)],
-								until,
+								until:
+									"retryAccess" in state
+										? Date.now() + APPROVAL_ACCESS_RETRY_MS
+										: until,
 							};
 						}
 						if (state.yields)

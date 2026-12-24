@@ -43,7 +43,8 @@ import { unsavableTextError } from "./call-failure";
 import type { WorkspaceSandbox, WorkspaceStorage } from "./runtime";
 import {
 	assertWorkspaceGuestTedi,
-	workspaceSessionAllowed,
+	WorkspaceGuestTediDeniedError,
+	workspaceSessionAccess,
 } from "./session-access";
 import { toTurnUsage, type TurnResult } from "./turn-loop";
 import { turnFailure } from "./turn-failure";
@@ -183,6 +184,14 @@ interface WorkspaceTurnExecutionHost {
 	readonly scheduleAlarm: (due: number) => Promise<void>;
 }
 
+export class WorkspaceResumeAccessUnavailableError extends Error {
+	constructor() {
+		super(
+			"Chat could not resume because workspace access could not be verified.",
+		);
+	}
+}
+
 export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 	const { creditsOff, runnerModelFor } = host.models;
 	const { emitLoopEvent, saveProgress, persist } = host.records;
@@ -195,11 +204,23 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 			actorKind: input.actorKind,
 			scopes: null,
 		};
-		if (!(await workspaceSessionAllowed(host.env, session, true)))
+		const access = await workspaceSessionAccess(host.env, session, true);
+		if (access === "denied")
 			throw new Error(
-				"Chat could not resume because workspace access could not be verified.",
+				"Chat could not resume because workspace access was denied.",
 			);
-		await assertWorkspaceGuestTedi(host.env, session, input.tediId);
+		if (access === "unknown") throw new WorkspaceResumeAccessUnavailableError();
+		try {
+			await assertWorkspaceGuestTedi(host.env, session, input.tediId);
+		} catch (error) {
+			if (error instanceof WorkspaceGuestTediDeniedError) throw error;
+			workspaceLog.warn("Workspace guest tedi access check failed", {
+				event: "workspace.guest_tedi_access_check_failed",
+				workspaceId: scope.workspaceId,
+				error,
+			});
+			throw new WorkspaceResumeAccessUnavailableError();
+		}
 	}
 
 	function piCheckpoint(turnId: string) {

@@ -4618,10 +4618,15 @@ test("Workspace Pi stays parked for approval while a reminder fires, then finish
 });
 
 /** A Pi turn that stopped to wait for a person to accept its staged document. */
-async function parkedPiTurn() {
+async function parkedPiTurn(tediId?: string) {
 	const own = { ...scope, workspaceId: "pilot-scripts" };
 	await seedWorkspaceRows([own]);
 	await privateTo(own, "u1");
+	if (tediId)
+		await fixtureSql(
+			"UPDATE tedis SET status = 'active' WHERE id = ?",
+			tediId,
+		).run();
 	const chat = workspaceChat(own);
 	const { ws, run, chatEvents } = chat;
 	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
@@ -4629,6 +4634,7 @@ async function parkedPiTurn() {
 	const started = await run(
 		"Stage a document.",
 		`export default async ({ outputs }) => outputs.create({ title: "Parked document", content: { kind: "document", blocks: [] } })`,
+		{ tediId },
 	);
 	const [card] = ofType(
 		await chatEvents(started.conversationId),
@@ -4640,7 +4646,13 @@ async function parkedPiTurn() {
 	]);
 	const paused = await sendUserTurn(ws, own, "Wait for the approval.", {
 		conversationId: started.conversationId,
+		tediId,
 	});
+	const registration = () =>
+		runInDurableObject(ws, (instance) => {
+			const { store } = (instance as WorkspaceDO)["svc"];
+			return store.get<PiApprovalRegistration>(piApprovalKey(paused.turnId));
+		});
 	// Parked: nothing here runs the turn and it waits for the decision.
 	await expect
 		.poll(() =>
@@ -4670,22 +4682,84 @@ async function parkedPiTurn() {
 			turnId,
 			conversationId: paused.conversationId,
 		});
-	return { ...chat, own, card: card!, paused, wake, send };
+	return { ...chat, own, card: card!, paused, wake, send, registration };
 }
+
+test.each([
+	{ read: "workspace access", table: "os_workspaces", tediId: undefined },
+	{ read: "guest tedi access", table: "tedis", tediId: "tedi1" },
+])(
+	"Workspace Pi retries a failed $read read without leaving approval wait",
+	async ({ table, tediId }) => {
+		const { ws, own, card, paused, wake, registration, chatEvents, decide } =
+			await parkedPiTurn(tediId);
+		const first = await registration();
+		const calls = (await ws.readModelCalls(own)).length;
+		const before = (await chatEvents(paused.conversationId)).at(-1)!.seq;
+		const deadline = () =>
+			runInDurableObject(ws, (_, state) =>
+				state.storage.get<number>(
+					`workspace-pi-deadline:${paused.conversationId}`,
+				),
+			);
+		await testEnv.DB.exec(`ALTER TABLE ${table} RENAME TO offline_access`);
+		try {
+			await wake();
+			await expect
+				.poll(async () => (await registration())?.signalKey, { timeout: 5_000 })
+				.not.toBe(first!.signalKey);
+			expect(await registration()).toMatchObject({
+				pending: true,
+				taskId: first!.taskId,
+			});
+			const after = (await chatEvents(paused.conversationId)).filter(
+				(event) => event.seq > before,
+			);
+			expect(await ws.readTurn(own, paused.turnId)).toMatchObject({
+				status: "running",
+			});
+			expect((await ws.readModelCalls(own)).length).toBe(calls);
+			expect(ofType(after, "step.started")).toEqual([]);
+			expect(ofType(after, "turn.finished")).toEqual([]);
+			await expect.poll(deadline).toBeLessThan(Date.now() + 5_000);
+		} finally {
+			await testEnv.DB.exec(`ALTER TABLE offline_access RENAME TO ${table}`);
+		}
+		// A short durable retry rechecks access and restores the normal wait.
+		await expect
+			.poll(
+				async () => {
+					const due = await deadline();
+					if (due !== undefined && due <= Date.now())
+						await runDurableObjectAlarm(ws);
+					const wait = await registration();
+					return wait?.pending && due !== undefined && due > Date.now() + 5_000;
+				},
+				{ timeout: 5_000 },
+			)
+			.toBe(true);
+		expect((await ws.readModelCalls(own)).length).toBe(calls);
+		expect(await decide(card.approvalId)).toMatchObject({ applied: true });
+		await expectFinished(ws, own, paused.turnId, "The document is ready.");
+		expect(await ws.outputQuery(own, { op: "list" })).toHaveLength(1);
+	},
+);
 
 test.each(["a timed recheck", "a decision", "a new message"] as const)(
 	"Workspace Pi checks access again when %s resumes a parked turn",
 	async (resume) => {
-		const { ws, own, card, paused, wake, send, chatEvents, decide } =
-			await parkedPiTurn();
-		const waitKey = () =>
-			runInDurableObject(
-				ws,
-				(instance) =>
-					(instance as WorkspaceDO)["svc"].store.get<PiApprovalRegistration>(
-						piApprovalKey(paused.turnId),
-					)?.signalKey,
-			);
+		const {
+			ws,
+			own,
+			card,
+			paused,
+			wake,
+			send,
+			chatEvents,
+			decide,
+			registration,
+		} = await parkedPiTurn();
+		const waitKey = async () => (await registration())?.signalKey;
 		// The first resume still has access, and parks again.
 		const first = await waitKey();
 		await wake();

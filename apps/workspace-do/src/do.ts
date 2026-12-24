@@ -31,7 +31,12 @@ import {
 } from "./env";
 import type { ModelPort } from "./model";
 import type { BackgroundModelRoute } from "./model-catalog";
-import type { PiApprovalWait } from "./workspace-pi-alarm";
+import {
+	piApprovalKey,
+	type PiApprovalRegistration,
+	type PiApprovalWait,
+} from "./workspace-pi-alarm";
+import { WorkspaceResumeAccessUnavailableError } from "./workspace-turn-execute";
 import { piCheckpointKey } from "./workspace-pi-checkpoint";
 import type { RunnerTurnPort } from "./runner-model";
 import type { TurnPlan } from "./workspace-plan-types";
@@ -298,18 +303,22 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		);
 	}
 
-	async assertWorkspacePiTurn(scope: WorkspaceScope, turnId: string) {
+	async #checkWorkspacePiTurn(scope: WorkspaceScope, turnId: string) {
 		this.bindScope(scope);
+		let accessAvailable = true;
 		try {
 			await this.svc.turnExecution.checkPiAccess(turnId);
 		} catch (error) {
-			// A parked turn has no executor to report this, so end it here.
-			this.svc.alarm.failTurn(
-				turnId,
-				error instanceof Error ? error.message : String(error),
-			);
-			await this.svc.scheduleAlarm(Date.now());
-			throw error;
+			if (!(error instanceof WorkspaceResumeAccessUnavailableError)) {
+				// A parked turn has no executor to report a denial.
+				this.svc.alarm.failTurn(
+					turnId,
+					error instanceof Error ? error.message : String(error),
+				);
+				await this.svc.scheduleAlarm(Date.now());
+				throw error;
+			}
+			accessAvailable = false;
 		}
 		if (
 			!usesWorkspacePiPilot(this.env, scope) ||
@@ -317,6 +326,12 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			this.ctx.storage.kv.get(piCheckpointKey(turnId)) === undefined
 		)
 			throw new Error("Workspace Pi turn is no longer admitted");
+		return accessAvailable;
+	}
+
+	async assertWorkspacePiTurn(scope: WorkspaceScope, turnId: string) {
+		if (!(await this.#checkWorkspacePiTurn(scope, turnId)))
+			throw new WorkspaceResumeAccessUnavailableError();
 	}
 
 	async workspacePiApprovalProgress(
@@ -325,7 +340,16 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		wait: PiApprovalWait,
 		reply: string,
 	) {
-		await this.assertWorkspacePiTurn(scope, turnId);
+		if (!(await this.#checkWorkspacePiTurn(scope, turnId))) {
+			const key = piApprovalKey(turnId);
+			const parked = this.svc.store.get<PiApprovalRegistration>(key);
+			if (parked?.pending && parked.taskId === wait.taskId) {
+				// Keep the wait registered so a decision can still wake it.
+				this.svc.store.put(key, { ...parked, signalKey: wait.signalKey });
+				return { pending: true, retryAccess: true } as const;
+			}
+			throw new WorkspaceResumeAccessUnavailableError();
+		}
 		const state = this.svc.approvals.piApprovalProgress(
 			this.#turn(turnId)!,
 			wait,

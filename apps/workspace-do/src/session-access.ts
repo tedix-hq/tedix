@@ -93,6 +93,8 @@ async function readSessionAllowed(
 	}
 }
 
+export class WorkspaceGuestTediDeniedError extends Error {}
+
 export async function assertWorkspaceGuestTedi(
 	env: CoreStoreEnv,
 	session: WorkspaceSession,
@@ -109,7 +111,7 @@ export async function assertWorkspaceGuestTedi(
 			),
 		))
 	)
-		throw new Error(
+		throw new WorkspaceGuestTediDeniedError(
 			"Your message was not sent: you cannot pick that tedi here. Pick an organization tedi or one of your own.",
 		);
 }
