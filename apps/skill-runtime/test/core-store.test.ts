@@ -16,8 +16,7 @@ import { isSkillRunWorkflowRetired } from "@tedix/db/queries/skill-runtime-fence
 import { listRuntimeGatewayApps } from "@tedix/db/queries/skill-runtime-store/gateway";
 import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs/list";
 import { and, eq } from "drizzle-orm";
-import { apps } from "@tedix/db/schema/apps";
-import { tedis } from "@tedix/db/schema/tedis";
+import { apps, tedis } from "@tedix/db/schema-pg/core";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
@@ -113,13 +112,13 @@ describe("skill runtime core store: PostgreSQL", () => {
 		await fixture.engine.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');",
 		);
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",
 			slug: "tedi",
 		});
-		await db.insert(coreTable(db, apps)).values({
+		await db.insert(apps).values({
 			id: "gateway",
 			organizationId: "org",
 			name: "Gateway",
@@ -578,7 +577,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 			name: slug,
 			slug,
 		}));
-		await db.insert(coreTable(db, apps)).values(fixtures);
+		await db.insert(apps).values(fixtures);
 
 		const rows = await listRuntimeGatewayApps(db, "other");
 		expect(rows.map((row) => row.slug)).toEqual(slugs.slice(0, 500));

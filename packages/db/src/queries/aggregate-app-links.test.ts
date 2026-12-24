@@ -1,8 +1,7 @@
-import { coreTable } from "../core-store/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import type { PostgresTestEngine } from "../test/test-postgres";
-import { appCatalog } from "../schema/catalog";
+import { appCatalog } from "../schema-pg/core";
 import { deleteApp } from "./app-records";
 import { installFromCatalog } from "./catalog/install";
 
@@ -64,7 +63,7 @@ describe("installFromCatalog", () => {
 			connectorType: "MCP",
 			lastSyncedAt: "2026-01-01T00:00:00.000Z",
 		};
-		await db.insert(coreTable(db, appCatalog)).values(catalogApp);
+		await db.insert(appCatalog).values(catalogApp);
 		await insertApp(engine, {
 			id: "20000000-0000-4000-8000-000000000001",
 			organizationId: PLATFORM_ORG,

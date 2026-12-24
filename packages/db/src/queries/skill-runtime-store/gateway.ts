@@ -1,22 +1,20 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { apps } from "../../schema/apps";
-import { tedis } from "../../schema/tedis";
-import { chunkForBoundParams } from "../../utils/batch";
+import { apps, tedis } from "../../schema-pg/core";
+import { coreStore, pgTextArray } from "../../core-store/dialect";
+
+function requireGatewayPostgres(db: DbClient) {
+	if (coreStore(db) !== "postgres")
+		throw new Error("Skill gateway lookups require CORE_STORE=postgres");
+}
 
 export async function listRuntimeAppSlugs(db: DbClient, slugs: string[]) {
-	const t = coreTable(db, apps);
-	const rows: Array<{ slug: string }> = [];
-	for (const chunk of chunkForBoundParams(slugs, 50)) {
-		rows.push(
-			...(await db
-				.select({ slug: t.slug })
-				.from(t)
-				.where(inArray(t.slug, chunk))),
-		);
-	}
-	return rows;
+	if (!slugs.length) return [];
+	requireGatewayPostgres(db);
+	return db
+		.select({ slug: apps.slug })
+		.from(apps)
+		.where(sql`${apps.slug} = ANY(${pgTextArray(slugs)}::text[])`);
 }
 
 export async function getRuntimeTediSlug(
@@ -24,11 +22,11 @@ export async function getRuntimeTediSlug(
 	organizationId: string,
 	tediId: string,
 ) {
-	const t = coreTable(db, tedis);
+	requireGatewayPostgres(db);
 	const [row] = await db
-		.select({ slug: t.slug })
-		.from(t)
-		.where(and(eq(t.id, tediId), eq(t.organizationId, organizationId)))
+		.select({ slug: tedis.slug })
+		.from(tedis)
+		.where(and(eq(tedis.id, tediId), eq(tedis.organizationId, organizationId)))
 		.limit(1);
 	return row ?? null;
 }
@@ -38,16 +36,16 @@ export async function listRuntimeGatewayApps(
 	organizationId: string,
 ) {
 	const limit = 500;
-	const t = coreTable(db, apps);
+	requireGatewayPostgres(db);
 	const rows = await db
 		.select({
-			organization_id: t.organizationId,
-			slug: t.slug,
-			metadata: t.metadata,
+			organization_id: apps.organizationId,
+			slug: apps.slug,
+			metadata: apps.metadata,
 		})
-		.from(t)
-		.where(eq(t.organizationId, organizationId))
-		.orderBy(asc(t.slug))
+		.from(apps)
+		.where(eq(apps.organizationId, organizationId))
+		.orderBy(asc(apps.slug))
 		.limit(limit + 1);
 	if (rows.length <= limit) return rows;
 

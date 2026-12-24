@@ -3,7 +3,7 @@ import type { WorkflowStep } from "cloudflare:workers";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import {
 	coreDb,
-	coreQueryDb,
+	scopedCoreQueryDb,
 	trackCoreStoreWork,
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
@@ -13,11 +13,14 @@ export interface CmsCoreStoreEnv extends Omit<CoreStoreEnv, "DB"> {
 }
 
 export function cmsDb(env: CmsCoreStoreEnv) {
+	cmsQueryDb(env);
 	return coreDb({ ...env, DB: env.PLATFORM_DB });
 }
 
-export function cmsQueryDb(env: CmsCoreStoreEnv) {
-	return coreQueryDb({ ...env, DB: env.PLATFORM_DB });
+export function cmsQueryDb(_env: CmsCoreStoreEnv) {
+	const db = scopedCoreQueryDb();
+	if (!db) throw new Error("CMS runtime requires a CORE_STORE=postgres scope");
+	return db;
 }
 
 export function withCmsCoreStore<T>(

@@ -1,15 +1,16 @@
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
-import { coreTable } from "@tedix/db/core-store/client";
 import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
 import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
 import * as vendorVariants from "@tedix/db/queries/catalog/vendor-variants";
-import { apps } from "@tedix/db/schema/apps";
-import { appCatalog } from "@tedix/db/schema/catalog";
-import { appCatalogMcpTools } from "@tedix/db/schema/catalog-mcp";
-import { organizations } from "@tedix/db/schema/organizations";
+import {
+	apps,
+	appCatalog,
+	appCatalogMcpTools,
+	organizations,
+} from "@tedix/db/schema-pg/core";
 import {
 	createMigratedPostgres,
 	testPostgresUrl,
@@ -328,9 +329,7 @@ it("requires catalog access and opens tool review only for a real base app creat
 
 it("returns the same public catalog page for authorized organizations", async () => {
 	const { db, context } = await setup();
-	await db
-		.insert(coreTable(db, appCatalog))
-		.values({ ...publicListing, id: "catalog-page" });
+	await db.insert(appCatalog).values({ ...publicListing, id: "catalog-page" });
 	const list = (organizationId: string, scope: string) =>
 		createRouterClient(listRoute, {
 			context: {
@@ -354,7 +353,7 @@ it("returns the same public catalog page for authorized organizations", async ()
 it("reuses public catalog details only after the request passes authorization", async () => {
 	const { db, context } = await setup();
 	const timestamp = publicListing.lastSyncedAt;
-	await db.insert(coreTable(db, appCatalog)).values([
+	await db.insert(appCatalog).values([
 		{
 			...publicListing,
 			id: "catalog-public",
@@ -369,7 +368,7 @@ it("reuses public catalog details only after the request passes authorization", 
 			isDiscoverable: false,
 		},
 	]);
-	await db.insert(coreTable(db, appCatalogMcpTools)).values({
+	await db.insert(appCatalogMcpTools).values({
 		id: "example-tool",
 		catalogAppId: "catalog-public",
 		toolName: "list_examples",
@@ -472,7 +471,7 @@ it("reuses public catalog details only after the request passes authorization", 
 
 it("clears the stored MCP endpoint identity when updateApp clears the base URL", async () => {
 	const { db, context } = await setup();
-	await db.insert(coreTable(db, appCatalog)).values({
+	await db.insert(appCatalog).values({
 		...publicListing,
 		id: definitionId,
 		baseUrl: endpoint,
@@ -494,7 +493,7 @@ it("clears the stored MCP endpoint identity when updateApp clears the base URL",
 
 it("returns NOT_FOUND when the target catalog app is missing", async () => {
 	const { db, context } = await setup();
-	await db.insert(coreTable(db, appCatalog)).values({
+	await db.insert(appCatalog).values({
 		...publicListing,
 		id: definitionId,
 	});
@@ -545,7 +544,7 @@ it("returns a generic 500 when a catalog merge lookup fails", async () => {
 
 it("removes a deleted catalog app from the search index", async () => {
 	const { db, context } = await setup();
-	await db.insert(coreTable(db, appCatalog)).values({
+	await db.insert(appCatalog).values({
 		...publicListing,
 		id: definitionId,
 	});

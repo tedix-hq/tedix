@@ -10,13 +10,15 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { DbClient } from "@tedix/db/client";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import { cmsSites } from "../../../packages/db/src/schema/cms-sites";
-import { docsSites } from "../../../packages/db/src/schema/docs-sites";
-import { organizations } from "../../../packages/db/src/schema/organizations";
-import { tenantBundles } from "../../../packages/db/src/schema/tenant-bundles";
+import {
+	cmsSites,
+	docsSites,
+	organizations,
+	tenantBundles,
+} from "@tedix/db/schema-pg/core";
 import {
 	getCmsSiteBySlug,
 	setCmsSiteStatus,
@@ -53,6 +55,14 @@ vi.mock("cloudflare:workers", () => ({
 	},
 }));
 
+it("rejects an unscoped platform binding before building CMS queries", () => {
+	const prepare = vi.fn();
+	const env = { PLATFORM_DB: { prepare } as unknown as D1Database };
+	expect(() => cmsDb(env)).toThrow("CORE_STORE=postgres");
+	expect(() => cmsQueryDb(env)).toThrow("CORE_STORE=postgres");
+	expect(prepare).not.toHaveBeenCalled();
+});
+
 describe("CMS and docs entrypoints on migrated Postgres", () => {
 	let db: DbClient;
 	let env: CmsCoreStoreEnv;
@@ -75,16 +85,16 @@ describe("CMS and docs entrypoints on migrated Postgres", () => {
 		};
 		factory.create.mockImplementation(() => ({ db, close: closeScope }));
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org", slug: "example", name: "Example" });
-		await db.insert(coreTable(db, cmsSites)).values({
+		await db.insert(cmsSites).values({
 			id: "site",
 			organizationId: "org",
 			slug: "example",
 			name: "Example",
 			canonicalUrl: "https://example.test",
 		});
-		await db.insert(coreTable(db, tenantBundles)).values({
+		await db.insert(tenantBundles).values({
 			id: "bundle",
 			slug: "example",
 			version: 1,
@@ -95,7 +105,7 @@ describe("CMS and docs entrypoints on migrated Postgres", () => {
 			isActive: true,
 			deployedAt: "2026-01-01T00:00:00.000Z",
 		});
-		await db.insert(coreTable(db, docsSites)).values({
+		await db.insert(docsSites).values({
 			id: "docs",
 			orgSlug: "example",
 			slug: "handbook",
@@ -276,12 +286,12 @@ describe("CMS scheduled admission on migrated Postgres", () => {
 		receipt.delete.mockClear();
 		fixture = await createMigratedPostgres();
 		const { db } = fixture;
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "scheduled-org",
 			name: "Scheduled test organization",
 			slug: "scheduled-org",
 		});
-		await db.insert(coreTable(db, cmsSites)).values({
+		await db.insert(cmsSites).values({
 			id: identity.siteId,
 			slug: identity.slug,
 			organizationId: "scheduled-org",
