@@ -21,7 +21,7 @@ import {
 	workItemComments,
 	workItemRelations,
 	workItems,
-} from "../schema/work-items";
+} from "../schema-pg/core";
 import { addWorkItemRelation } from "./work-items/relations";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import {

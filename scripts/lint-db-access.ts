@@ -504,8 +504,7 @@ export function analyzeSqliteIndexHints(files: SourceFile[]): string[] {
 
 const NATIVE_QUERY_RE = /^packages\/db\/src\/queries\/[p-z]/;
 const DUAL_STORE_EXCEPTIONS = new Set([
-	// Desktop's local mode still opens a D1 core for sign-in and model choice.
-	"packages/db/src/queries/principal-identities.ts",
+	// Desktop's local mode still opens a D1 core for model choice.
 	"packages/db/src/queries/runner-policy.ts",
 	// Tenant memory is a tenant SQLite store; these use its index hints only.
 	"packages/db/src/queries/tenant-memory/facts.ts",
@@ -526,6 +525,76 @@ export function analyzeNativeQueries(files: SourceFile[]): string[] {
 			(file) =>
 				`${file.path} imports a dual-store helper; these queries use @tedix/db/schema-pg/core and core-store/pg-sql.`,
 		);
+}
+
+/**
+ * Query files that read or write a store other than the core Postgres, and the
+ * store each one names. A path ending in "/" covers its folder.
+ */
+const SQLITE_QUERY_STORES: Record<string, string> = {
+	"agent-session-turn-reads.ts": "D1 log partitions",
+	"artifact-partition-reads.ts": "D1 log partitions",
+	"audit/compaction.ts": "D1 log partitions",
+	"billing/active-agent-activity.ts": "D1 log partitions",
+	"billing/provider-cost-evidence.ts": "D1 log partitions",
+	"catalog/health-history.ts": "D1 log partitions",
+	"catalog/history-archive.ts": "D1 log partitions",
+	"catalog/snapshot-feed.ts": "D1 log partitions",
+	"catalog/sync-logs.ts": "D1 log partitions",
+	"commit-alias-counts.ts": "D1 log partitions",
+	"d1-retention": "D1 copy, replay and retention",
+	"durable-sqlite/": "Durable Object SQLite",
+	"event-ledger-archive/": "D1 log partitions",
+	"external-agent-identity/attribution.ts": "D1 log partitions",
+	"factories/email-delivery.ts": "D1 log partitions",
+	"kernel-requests/requests.ts": "D1 log partitions",
+	"log-partitions.ts": "D1 log partitions",
+	"provider-executions.ts": "D1 log partitions",
+	"tedi-runtime-event-partitions.ts": "D1 log partitions",
+	"tedi-runtime-event-writes.ts": "D1 log partitions",
+	"tenant-memory/": "tenant SQLite",
+	"usage-ledger.ts": "D1 log partitions",
+	"work-items/attempt-step-archive.ts": "D1 log partitions",
+	"work-items/attempt-step-partitions.ts": "D1 log partitions",
+};
+const SQLITE_TABLE_RE = /export const (\w+) = sqliteTable\(/g;
+const SCHEMA_VALUE_IMPORT_RE =
+	/import\s+\{([^}]*)\}\s+from\s+["'](?:\.\.\/)+schema(?:\/[^"']+)?["']/g;
+
+/**
+ * A SQLite table object sent to the core Postgres compiles and mostly works,
+ * but maps JSON and booleans for SQLite. Files that still pick a store with
+ * the dual-store helpers are checked once they stop importing them.
+ */
+export function analyzeSqliteTableQueries(files: SourceFile[]): string[] {
+	const tables = new Set(
+		files
+			.filter((file) => file.path.startsWith(SCHEMA_SOURCE_PREFIX))
+			.flatMap((file) =>
+				[...file.text.matchAll(SQLITE_TABLE_RE)].map((match) => match[1]!),
+			),
+	);
+	const failures: string[] = [];
+	for (const file of files) {
+		if (!file.path.startsWith(QUERY_SOURCE_PREFIX)) continue;
+		if (/\.test\.ts$/.test(file.path)) continue;
+		const name = file.path.slice(QUERY_SOURCE_PREFIX.length);
+		if (Object.keys(SQLITE_QUERY_STORES).some((path) => name.startsWith(path)))
+			continue;
+		const source = stripComments(file.text);
+		if (DUAL_STORE_IMPORT_RE.test(source)) continue;
+		for (const match of source.matchAll(SCHEMA_VALUE_IMPORT_RE)) {
+			const used = match[1]!
+				.split(",")
+				.map((specifier) => specifier.trim().split(/\s+as\s+/)[0]!)
+				.filter((specifier) => tables.has(specifier));
+			if (used.length > 0)
+				failures.push(
+					`${file.path}:${lineNumber(source, match.index ?? 0)} imports the SQLite table ${used.join(", ")}; core queries use @tedix/db/schema-pg/core. For another store, name it in SQLITE_QUERY_STORES.`,
+				);
+		}
+	}
+	return failures;
 }
 
 function trackedFiles(
@@ -582,6 +651,7 @@ if (import.meta.main) {
 		...analyzeDbArchitecture(dbFiles),
 		...analyzeSqliteIndexHints(sourceFiles),
 		...analyzeNativeQueries(sourceFiles),
+		...analyzeSqliteTableQueries(dbFiles),
 	];
 	if (accessFailures.length > 0) {
 		console.error("database access policy check failed:");

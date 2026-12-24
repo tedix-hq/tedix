@@ -1,18 +1,16 @@
 import { ownerGrantLevel } from "@tedix/api-contract/schemas/earned-delegation";
 import { and, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { jsonRead } from "../../core-store/dialect";
+import { jsonRead } from "../../core-store/pg-sql";
 import {
 	competencyObservationAttestations,
 	competencyObservations,
-} from "../../schema/competency-observations";
-import { delegationValueClaims } from "../../schema/delegation-value-claims";
-import {
+	delegationValueClaims,
 	entrustableActivities,
 	tediRoleAssignments,
-} from "../../schema/earned-delegation-roles";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
+	workAttempts,
+	workItems,
+} from "../../schema-pg/core";
 import { chunkForBoundParams } from "../../utils/batch";
 import { requireScopedTedi } from "./authority-policy";
 import { evaluateDelegationYield } from "./delegation-yield";
@@ -177,7 +175,7 @@ export async function getDelegationProfile(
 							eq(workItems.orgId, input.organizationId),
 							eq(workItems.disposition, "completed"),
 							sql`${workItems.completedAt} IS NOT NULL`,
-							sql`NULLIF(TRIM(CAST(${jsonRead(db, workItems.metadata, ["proofCertifiedAt"])} AS TEXT)), '') = ${workItems.completedAt}`,
+							sql`NULLIF(TRIM(CAST(${jsonRead(workItems.metadata, ["proofCertifiedAt"])} AS TEXT)), '') = ${workItems.completedAt}`,
 							or(
 								exists(
 									db

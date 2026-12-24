@@ -1,7 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { apps } from "../schema/apps";
-import { tedis } from "../schema/tedis";
+import { apps, tedis } from "../schema-pg/core";
 
 /**
  * D1 side of the Descope/AIH drift comparison.

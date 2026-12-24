@@ -12,12 +12,14 @@ import {
 } from "@tedix/api-contract/schemas/tedi-career-stage";
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { competencyObservations } from "../../schema/competency-observations";
 import {
-	type EntrustableActivityRow,
+	competencyObservations,
 	entrustableActivities,
-	type TediRoleAssignmentRow,
 	tediRoleAssignments,
+} from "../../schema-pg/core";
+import type {
+	EntrustableActivityRow,
+	TediRoleAssignmentRow,
 } from "../../schema/earned-delegation-roles";
 import { chunkForBoundParams } from "../../utils/batch";
 

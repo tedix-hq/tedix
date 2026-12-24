@@ -7,10 +7,10 @@ import {
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import {
-	providerInstallations,
-	type NewProviderInstallation,
-	type ProviderInstallation,
+import { providerInstallations } from "../schema-pg/core";
+import type {
+	NewProviderInstallation,
+	ProviderInstallation,
 } from "../schema/provider-installations";
 import {
 	getProviderInstallationById as readProviderInstallationById,

@@ -1,9 +1,9 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import {
-	tokenExchangeGrants,
-	type NewTokenExchangeGrantRow,
-	type TokenExchangeGrantRow,
+import { tokenExchangeGrants } from "../schema-pg/core";
+import type {
+	NewTokenExchangeGrantRow,
+	TokenExchangeGrantRow,
 } from "../schema/token-exchange";
 
 /** Unexecuted lineage insert, for `db.batch()` with its audit row. */

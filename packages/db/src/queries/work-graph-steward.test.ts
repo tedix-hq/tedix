@@ -1,12 +1,9 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
 import {
 	workResourceRequirements,
 	workBudgetEnvelopes,
 } from "../schema/work-factory";
 import { workItemComments, workItemRelations } from "../schema/work-items";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { findExpiredAttempts, getWorkGraphHealth } from "./work-graph-health";
 import {
@@ -254,18 +251,7 @@ describe("work graph steward canonical detectors", () => {
 		expect(outcome.report.truncated.idleAccepted).toBe(true);
 	});
 
-	it("reports legacy D1 orphan project references as coherence defects", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(`INSERT INTO work_items(id,org_id,title,disposition,work_kind,project_id,created_at,accepted_at,work_class,purpose_exception_expires_at,admission_spec_revision)
-			VALUES('work','org','work','accepted','coding','missing','${NOW}','${NOW}','maintenance','2026-08-21T12:00:00.000Z','test')`);
-		const db = createDbClient(createD1Facade(sqlite));
-		expect(
-			(await getWorkGraphHealth(db, { orgId: "org", now: NOW })).naming,
-		).toMatchObject([{ workItemId: "work", issue: "orphan_project" }]);
-	});
-
-	it("rejects an orphan project on migrated Postgres", async () => {
+	it("rejects an orphan project", async () => {
 		const { seed } = await fixture();
 		await expect(seed("work", { projectId: "missing" })).rejects.toMatchObject({
 			code: "23503",

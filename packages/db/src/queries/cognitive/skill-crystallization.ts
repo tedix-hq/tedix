@@ -1,9 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type MuscleMemoryKind,
-	skillEntries,
-	type TediMuscleMemoryItem,
+import { skillEntries } from "../../schema-pg/core";
+import type {
+	MuscleMemoryKind,
+	TediMuscleMemoryItem,
 } from "../../schema/cognitive";
 import { assertSkillPaceLayerEval } from "../skill-eval-gates";
 import { loadSkillUsageSignals } from "../skill-failure-signals";

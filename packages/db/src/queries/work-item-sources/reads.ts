@@ -1,9 +1,9 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkItemSource,
-	type WorkItemSourceState,
-	workItemSources,
+import { workItemSources } from "../../schema-pg/core";
+import type {
+	WorkItemSource,
+	WorkItemSourceState,
 } from "../../schema/work-item-sources";
 
 export async function findSource(

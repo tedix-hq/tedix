@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { type SkillEntry, skillEntries } from "../../schema/cognitive";
+import { skillEntries } from "../../schema-pg/core";
+import type { SkillEntry } from "../../schema/cognitive";
 import { getReadMarkDates } from "../read-marks";
 import type { SkillLifecycleState } from "../skill-lifecycle-types";
 

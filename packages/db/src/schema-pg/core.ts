@@ -1,3 +1,17 @@
+import type { connectionInstances as d1ConnectionInstances } from "../schema/connection-instances";
+import type { connectionProviders as d1ConnectionProviders } from "../schema/connection-providers";
+import type { connectionProviderSettings as d1ConnectionProviderSettings } from "../schema/connection-providers";
+import type { tediControlPlaneBindingHistory as d1TediControlPlaneBindingHistory } from "../schema/control-plane-history";
+import type { tediConsoleGrants as d1TediConsoleGrants } from "../schema/tedi-console";
+import type { knowledgeEntries as d1KnowledgeEntries } from "../schema/cognitive";
+import type { promotionDecisions as d1PromotionDecisions } from "../schema/earned-delegation-promotions";
+import type { entrustableActivities as d1EntrustableActivities } from "../schema/earned-delegation-roles";
+import type { competencyObservations as d1CompetencyObservations } from "../schema/competency-observations";
+import type { competencyObservationAttestations as d1CompetencyObservationAttestations } from "../schema/competency-observations";
+import type { delegationValueClaims as d1DelegationValueClaims } from "../schema/delegation-value-claims";
+import type { tediOwnerPermissions as d1TediOwnerPermissions } from "../schema/earned-delegation-entrustments";
+import type { tediEntrustmentGrants as d1TediEntrustmentGrants } from "../schema/earned-delegation-entrustments";
+import type { harnessSubjectVersions as d1HarnessSubjectVersions } from "../schema/harness-versions";
 import type { artifactReleaseReviews as d1ArtifactReleaseReviews } from "../schema/artifact-releases";
 import type { DeletionInventorySourceResult } from "@tedix/api-contract/schemas/deletion-inventory";
 import type { OrganizationStorageSource } from "../schema/deletion-inventory";
@@ -59,6 +73,7 @@ import type {
 	OptimizationSignalStatus,
 	OptimizationSignalType,
 } from "../schema/tedi-optimization-signals";
+import type { TenantBehavioralEvalRevisionSpec } from "@tedix/api-contract/schemas/tenant-behavioral-evals";
 import type { ExpertiseLevel } from "../schema/tedi-expertise";
 import type {
 	CuriositySource,
@@ -3761,9 +3776,21 @@ export const competencyObservationAttestations = pgTable(
 			.$defaultFn(() => crypto.randomUUID()),
 		organizationId: text("organization_id").notNull(),
 		observationId: text("observation_id").notNull(),
-		principalType: text("principal_type").notNull(),
+		principalType: text("principal_type")
+			.$type<
+				NonNullable<
+					(typeof d1CompetencyObservationAttestations.$inferSelect)["principalType"]
+				>
+			>()
+			.notNull(),
 		principalId: text("principal_id").notNull(),
-		verdict: text("verdict").notNull(),
+		verdict: text("verdict")
+			.$type<
+				NonNullable<
+					(typeof d1CompetencyObservationAttestations.$inferSelect)["verdict"]
+				>
+			>()
+			.notNull(),
 		verificationMethod: text("verification_method").notNull(),
 		independenceVerified: boolean("independence_verified").notNull(),
 		authenticatedAt: text("authenticated_at").notNull(),
@@ -3810,7 +3837,13 @@ export const competencyObservations = pgTable(
 			.$defaultFn(() => crypto.randomUUID()),
 		organizationId: text("organization_id").notNull(),
 		tediId: text("tedi_id").notNull(),
-		executorType: text("executor_type").notNull(),
+		executorType: text("executor_type")
+			.$type<
+				NonNullable<
+					(typeof d1CompetencyObservations.$inferSelect)["executorType"]
+				>
+			>()
+			.notNull(),
 		executorId: text("executor_id").notNull(),
 		activityId: text("activity_id").notNull(),
 		clientObservationId: text("client_observation_id").notNull(),
@@ -3822,7 +3855,11 @@ export const competencyObservations = pgTable(
 		traceBundleId: text("trace_bundle_id"),
 		rationaleId: text("rationale_id"),
 		taskFamily: text("task_family").notNull(),
-		riskLevel: text("risk_level").notNull(),
+		riskLevel: text("risk_level")
+			.$type<
+				NonNullable<(typeof d1CompetencyObservations.$inferSelect)["riskLevel"]>
+			>()
+			.notNull(),
 		environment: text("environment").notNull(),
 		rubricVersion: bigint("rubric_version", { mode: "number" }).notNull(),
 		harness: text("harness").notNull(),
@@ -3830,16 +3867,39 @@ export const competencyObservations = pgTable(
 		modelProvider: text("model_provider").notNull(),
 		modelId: text("model_id").notNull(),
 		modelVersion: text("model_version").notNull(),
-		outcome: text("outcome").notNull(),
+		outcome: text("outcome")
+			.$type<
+				NonNullable<(typeof d1CompetencyObservations.$inferSelect)["outcome"]>
+			>()
+			.notNull(),
 		complexity: doublePrecision("complexity").notNull(),
 		nonTrivial: boolean("non_trivial").notNull(),
 		heldOut: boolean("held_out").notNull(),
 		calibrationScore: doublePrecision("calibration_score").notNull(),
 		escalationQuality: doublePrecision("escalation_quality").notNull(),
 		learningTransfer: boolean("learning_transfer").notNull(),
-		evidenceRefs: jsonb("evidence_refs").notNull(),
-		eligibilityStatus: text("eligibility_status").notNull().default("pending"),
-		evaluatorType: text("evaluator_type").notNull(),
+		evidenceRefs: jsonb("evidence_refs")
+			.$type<
+				NonNullable<
+					(typeof d1CompetencyObservations.$inferSelect)["evidenceRefs"]
+				>
+			>()
+			.notNull(),
+		eligibilityStatus: text("eligibility_status")
+			.$type<
+				NonNullable<
+					(typeof d1CompetencyObservations.$inferSelect)["eligibilityStatus"]
+				>
+			>()
+			.notNull()
+			.default("pending"),
+		evaluatorType: text("evaluator_type")
+			.$type<
+				NonNullable<
+					(typeof d1CompetencyObservations.$inferSelect)["evaluatorType"]
+				>
+			>()
+			.notNull(),
 		evaluatorId: text("evaluator_id").notNull(),
 		classificationMethod: text("classification_method").notNull(),
 		evaluationRunId: text("evaluation_run_id"),
@@ -3854,7 +3914,10 @@ export const competencyObservations = pgTable(
 			.notNull()
 			.default(0),
 		confidence: doublePrecision("confidence").notNull(),
-		metadata: jsonb("metadata"),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<(typeof d1CompetencyObservations.$inferSelect)["metadata"]>
+			>(),
 		occurredAt: text("occurred_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -3942,10 +4005,20 @@ export const connectionInstances = pgTable(
 		label: text("label").notNull(),
 		ownerTeam: text("owner_team"),
 		justification: text("justification"),
-		dataSensitivity: text("data_sensitivity"),
+		dataSensitivity:
+			text("data_sensitivity").$type<
+				NonNullable<
+					(typeof d1ConnectionInstances.$inferSelect)["dataSensitivity"]
+				>
+			>(),
 		tokenIds: jsonb("token_ids").$type<string[]>().notNull(),
 		tokenSub: text("token_sub"),
-		allowedResources: jsonb("allowed_resources"),
+		allowedResources:
+			jsonb("allowed_resources").$type<
+				NonNullable<
+					(typeof d1ConnectionInstances.$inferSelect)["allowedResources"]
+				>
+			>(),
 		createdAt: text("created_at").notNull(),
 		updatedAt: text("updated_at").notNull(),
 	},
@@ -3989,7 +4062,13 @@ export const connectionProviderSettings = pgTable(
 	{
 		organizationId: text("organization_id").notNull(),
 		providerId: text("provider_id").notNull(),
-		accountMode: text("account_mode").notNull(),
+		accountMode: text("account_mode")
+			.$type<
+				NonNullable<
+					(typeof d1ConnectionProviderSettings.$inferSelect)["accountMode"]
+				>
+			>()
+			.notNull(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -4021,27 +4100,75 @@ export const connectionProviders = pgTable(
 	{
 		id: text("id").primaryKey(),
 		defaultDataSensitivity: text("default_data_sensitivity")
+			.$type<
+				NonNullable<
+					(typeof d1ConnectionProviders.$inferSelect)["defaultDataSensitivity"]
+				>
+			>()
 			.notNull()
 			.default("confidential"),
 		name: text("name").notNull(),
 		description: text("description").notNull(),
 		icon: text("icon").notNull(),
-		category: text("category").notNull(),
-		type: text("type").notNull(),
+		category: text("category")
+			.$type<
+				NonNullable<(typeof d1ConnectionProviders.$inferSelect)["category"]>
+			>()
+			.notNull(),
+		type: text("type")
+			.$type<NonNullable<(typeof d1ConnectionProviders.$inferSelect)["type"]>>()
+			.notNull(),
 		descopeAppId: text("descope_app_id"),
-		descopeAppAliases: jsonb("descope_app_aliases"),
+		descopeAppAliases: jsonb("descope_app_aliases").$type<
+			NonNullable<
+				(typeof d1ConnectionProviders.$inferSelect)["descopeAppAliases"]
+			>
+		>(),
 		sortOrder: bigint("sort_order", { mode: "number" }).notNull().default(0),
-		recommendedScope: text("recommended_scope").notNull(),
-		supportedScopes: jsonb("supported_scopes").notNull(),
-		requiredScopes: jsonb("required_scopes").notNull(),
-		credentialProfile: jsonb("credential_profile"),
-		oauthConfig: jsonb("oauth_config"),
+		recommendedScope: text("recommended_scope")
+			.$type<
+				NonNullable<
+					(typeof d1ConnectionProviders.$inferSelect)["recommendedScope"]
+				>
+			>()
+			.notNull(),
+		supportedScopes: jsonb("supported_scopes")
+			.$type<
+				NonNullable<
+					(typeof d1ConnectionProviders.$inferSelect)["supportedScopes"]
+				>
+			>()
+			.notNull(),
+		requiredScopes: jsonb("required_scopes")
+			.$type<
+				NonNullable<
+					(typeof d1ConnectionProviders.$inferSelect)["requiredScopes"]
+				>
+			>()
+			.notNull(),
+		credentialProfile:
+			jsonb("credential_profile").$type<
+				NonNullable<
+					(typeof d1ConnectionProviders.$inferSelect)["credentialProfile"]
+				>
+			>(),
+		oauthConfig:
+			jsonb("oauth_config").$type<
+				NonNullable<(typeof d1ConnectionProviders.$inferSelect)["oauthConfig"]>
+			>(),
 		pinnedIssuer: text("pinned_issuer"),
 		authorizationResponseIssSupported: boolean(
 			"authorization_response_iss_supported",
 		),
-		registrationProvenance: text("registration_provenance"),
-		dcrException: jsonb("dcr_exception"),
+		registrationProvenance: text("registration_provenance").$type<
+			NonNullable<
+				(typeof d1ConnectionProviders.$inferSelect)["registrationProvenance"]
+			>
+		>(),
+		dcrException:
+			jsonb("dcr_exception").$type<
+				NonNullable<(typeof d1ConnectionProviders.$inferSelect)["dcrException"]>
+			>(),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -4317,7 +4444,14 @@ export const delegationValueClaims = pgTable(
 		observationId: text("observation_id").notNull(),
 		workItemId: text("work_item_id").notNull(),
 		evaluationRunId: text("evaluation_run_id").notNull(),
-		executorType: text("executor_type").notNull().default("tedi"),
+		executorType: text("executor_type")
+			.$type<
+				NonNullable<
+					(typeof d1DelegationValueClaims.$inferSelect)["executorType"]
+				>
+			>()
+			.notNull()
+			.default("tedi"),
 		executorId: text("executor_id").notNull(),
 		valueEventId: text("value_event_id").notNull(),
 		valueEvidenceRef: text("value_evidence_ref").notNull(),
@@ -4689,15 +4823,50 @@ export const entrustableActivities = pgTable(
 		roleTemplateId: text("role_template_id"),
 		name: text("name").notNull(),
 		description: text("description"),
-		status: text("status").notNull().default("active"),
+		status: text("status")
+			.$type<
+				NonNullable<(typeof d1EntrustableActivities.$inferSelect)["status"]>
+			>()
+			.notNull()
+			.default("active"),
 		taskFamily: text("task_family").notNull(),
-		riskLevel: text("risk_level").notNull(),
-		maximumLevel: text("maximum_level").notNull(),
-		actionPatterns: jsonb("action_patterns").notNull(),
-		toolIds: jsonb("tool_ids").notNull(),
-		rubric: jsonb("rubric").notNull(),
+		riskLevel: text("risk_level")
+			.$type<
+				NonNullable<(typeof d1EntrustableActivities.$inferSelect)["riskLevel"]>
+			>()
+			.notNull(),
+		maximumLevel: text("maximum_level")
+			.$type<
+				NonNullable<
+					(typeof d1EntrustableActivities.$inferSelect)["maximumLevel"]
+				>
+			>()
+			.notNull(),
+		actionPatterns: jsonb("action_patterns")
+			.$type<
+				NonNullable<
+					(typeof d1EntrustableActivities.$inferSelect)["actionPatterns"]
+				>
+			>()
+			.notNull(),
+		toolIds: jsonb("tool_ids")
+			.$type<
+				NonNullable<(typeof d1EntrustableActivities.$inferSelect)["toolIds"]>
+			>()
+			.notNull(),
+		rubric: jsonb("rubric")
+			.$type<
+				NonNullable<(typeof d1EntrustableActivities.$inferSelect)["rubric"]>
+			>()
+			.notNull(),
 		rubricHash: text("rubric_hash").notNull(),
-		evidencePolicy: jsonb("evidence_policy").notNull(),
+		evidencePolicy: jsonb("evidence_policy")
+			.$type<
+				NonNullable<
+					(typeof d1EntrustableActivities.$inferSelect)["evidencePolicy"]
+				>
+			>()
+			.notNull(),
 		evidencePolicyHash: text("evidence_policy_hash").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -5806,19 +5975,42 @@ export const harnessSubjectVersions = pgTable(
 	"harness_subject_versions",
 	{
 		id: text("id").primaryKey(),
-		subjectKind: text("subject_kind").notNull(),
+		subjectKind: text("subject_kind")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectVersions.$inferSelect)["subjectKind"]
+				>
+			>()
+			.notNull(),
 		subjectId: text("subject_id").notNull(),
 		tediId: text("tedi_id"),
 		orgId: text("org_id"),
 		version: text("version").notNull(),
 		runtimeKind: text("runtime_kind"),
-		components: jsonb("components").notNull().default({}),
+		components: jsonb("components")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectVersions.$inferSelect)["components"]
+				>
+			>()
+			.notNull()
+			.default({}),
 		parentVersionId: text("parent_version_id"),
 		reason: text("reason"),
 		artifactCommitSha: text("artifact_commit_sha"),
 		traceSafetyPolicyId: text("trace_safety_policy_id"),
-		promotionStatus: text("promotion_status").notNull().default("proposed"),
-		metadata: jsonb("metadata"),
+		promotionStatus: text("promotion_status")
+			.$type<
+				NonNullable<
+					(typeof d1HarnessSubjectVersions.$inferSelect)["promotionStatus"]
+				>
+			>()
+			.notNull()
+			.default("proposed"),
+		metadata:
+			jsonb("metadata").$type<
+				NonNullable<(typeof d1HarnessSubjectVersions.$inferSelect)["metadata"]>
+			>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -6517,7 +6709,11 @@ export const knowledgeEntries = pgTable(
 		domainId: text("domain_id"),
 		title: text("title").notNull(),
 		content: text("content").notNull(),
-		entryType: text("entry_type").notNull(),
+		entryType: text("entry_type")
+			.$type<
+				NonNullable<(typeof d1KnowledgeEntries.$inferSelect)["entryType"]>
+			>()
+			.notNull(),
 		sourceFactIds: jsonb("source_fact_ids").$type<string[]>(),
 		sourceCount: bigint("source_count", { mode: "number" })
 			.notNull()
@@ -6526,8 +6722,15 @@ export const knowledgeEntries = pgTable(
 		revision: bigint("revision", { mode: "number" }).notNull().default(1),
 		revisionReasoning: text("revision_reasoning"),
 		supersedesId: text("supersedes_id"),
-		visibility: text("visibility").notNull().default("private"),
-		tags: jsonb("tags"),
+		visibility: text("visibility")
+			.$type<
+				NonNullable<(typeof d1KnowledgeEntries.$inferSelect)["visibility"]>
+			>()
+			.notNull()
+			.default("private"),
+		tags: jsonb("tags").$type<
+			NonNullable<(typeof d1KnowledgeEntries.$inferSelect)["tags"]>
+		>(),
 		lastValidatedAt: text("last_validated_at"),
 		createdAt: text("created_at").default(
 			sql.raw(
@@ -9859,29 +10062,84 @@ export const promotionDecisions = pgTable(
 		tediId: text("tedi_id").notNull(),
 		roleAssignmentId: text("role_assignment_id"),
 		activityId: text("activity_id"),
-		kind: text("kind").notNull(),
-		status: text("status").notNull().default("proposed"),
-		fromCareerStage: text("from_career_stage"),
-		toCareerStage: text("to_career_stage"),
-		fromEntrustmentLevel: text("from_entrustment_level"),
-		fromEntrustmentStatus: text("from_entrustment_status"),
-		toEntrustmentLevel: text("to_entrustment_level"),
+		kind: text("kind")
+			.$type<NonNullable<(typeof d1PromotionDecisions.$inferSelect)["kind"]>>()
+			.notNull(),
+		status: text("status")
+			.$type<
+				NonNullable<(typeof d1PromotionDecisions.$inferSelect)["status"]>
+			>()
+			.notNull()
+			.default("proposed"),
+		fromCareerStage:
+			text("from_career_stage").$type<
+				NonNullable<
+					(typeof d1PromotionDecisions.$inferSelect)["fromCareerStage"]
+				>
+			>(),
+		toCareerStage:
+			text("to_career_stage").$type<
+				NonNullable<(typeof d1PromotionDecisions.$inferSelect)["toCareerStage"]>
+			>(),
+		fromEntrustmentLevel: text("from_entrustment_level").$type<
+			NonNullable<
+				(typeof d1PromotionDecisions.$inferSelect)["fromEntrustmentLevel"]
+			>
+		>(),
+		fromEntrustmentStatus: text("from_entrustment_status").$type<
+			NonNullable<
+				(typeof d1PromotionDecisions.$inferSelect)["fromEntrustmentStatus"]
+			>
+		>(),
+		toEntrustmentLevel: text("to_entrustment_level").$type<
+			NonNullable<
+				(typeof d1PromotionDecisions.$inferSelect)["toEntrustmentLevel"]
+			>
+		>(),
 		targetRoleTemplateId: text("target_role_template_id"),
 		targetRoleKey: text("target_role_key"),
 		targetRoleName: text("target_role_name"),
-		targetScope: jsonb("target_scope"),
+		targetScope:
+			jsonb("target_scope").$type<
+				NonNullable<(typeof d1PromotionDecisions.$inferSelect)["targetScope"]>
+			>(),
 		targetExpiresAt: text("target_expires_at"),
 		targetNextReviewAt: text("target_next_review_at"),
 		expectedRoleRevision: bigint("expected_role_revision", { mode: "number" }),
 		expectedEntrustmentRevision: bigint("expected_entrustment_revision", {
 			mode: "number",
 		}),
-		evidenceObservationIds: jsonb("evidence_observation_ids").notNull(),
-		evidenceRefs: jsonb("evidence_refs").notNull(),
-		evidenceSnapshot: jsonb("evidence_snapshot").notNull(),
-		proposedByType: text("proposed_by_type").notNull(),
+		evidenceObservationIds: jsonb("evidence_observation_ids")
+			.$type<
+				NonNullable<
+					(typeof d1PromotionDecisions.$inferSelect)["evidenceObservationIds"]
+				>
+			>()
+			.notNull(),
+		evidenceRefs: jsonb("evidence_refs")
+			.$type<
+				NonNullable<(typeof d1PromotionDecisions.$inferSelect)["evidenceRefs"]>
+			>()
+			.notNull(),
+		evidenceSnapshot: jsonb("evidence_snapshot")
+			.$type<
+				NonNullable<
+					(typeof d1PromotionDecisions.$inferSelect)["evidenceSnapshot"]
+				>
+			>()
+			.notNull(),
+		proposedByType: text("proposed_by_type")
+			.$type<
+				NonNullable<
+					(typeof d1PromotionDecisions.$inferSelect)["proposedByType"]
+				>
+			>()
+			.notNull(),
 		proposedById: text("proposed_by_id").notNull(),
-		decidedByType: text("decided_by_type"),
+		decidedByType:
+			text("decided_by_type").$type<
+				NonNullable<(typeof d1PromotionDecisions.$inferSelect)["decidedByType"]>
+			>(),
 		decidedById: text("decided_by_id"),
 		reason: text("reason"),
 		createdAt: text("created_at")
@@ -11660,7 +11918,13 @@ export const tediControlPlaneBindingHistory = pgTable(
 		id: text("id").primaryKey().default(sql.raw("gen_random_uuid()::text")),
 		organizationId: text("organization_id").notNull(),
 		tediId: text("tedi_id").notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind")
+			.$type<
+				NonNullable<
+					(typeof d1TediControlPlaneBindingHistory.$inferSelect)["kind"]
+				>
+			>()
+			.notNull(),
 		previousRevisionId: text("previous_revision_id"),
 		revisionId: text("revision_id").notNull(),
 		changedBy: text("changed_by"),
@@ -12175,9 +12439,23 @@ export const tediEntrustmentGrants = pgTable(
 		tediId: text("tedi_id").notNull(),
 		roleAssignmentId: text("role_assignment_id"),
 		activityId: text("activity_id").notNull(),
-		level: text("level").notNull().default("observe"),
-		status: text("status").notNull().default("active"),
-		scope: jsonb("scope").notNull(),
+		level: text("level")
+			.$type<
+				NonNullable<(typeof d1TediEntrustmentGrants.$inferSelect)["level"]>
+			>()
+			.notNull()
+			.default("observe"),
+		status: text("status")
+			.$type<
+				NonNullable<(typeof d1TediEntrustmentGrants.$inferSelect)["status"]>
+			>()
+			.notNull()
+			.default("active"),
+		scope: jsonb("scope")
+			.$type<
+				NonNullable<(typeof d1TediEntrustmentGrants.$inferSelect)["scope"]>
+			>()
+			.notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull().default(1),
 		lastCertifiedAt: text("last_certified_at"),
 		expiresAt: text("expires_at"),
@@ -12189,7 +12467,13 @@ export const tediEntrustmentGrants = pgTable(
 		rubricHash: text("rubric_hash").notNull(),
 		evidencePolicyHash: text("evidence_policy_hash").notNull(),
 		evidenceSnapshotHash: text("evidence_snapshot_hash").notNull(),
-		grantedByType: text("granted_by_type").notNull(),
+		grantedByType: text("granted_by_type")
+			.$type<
+				NonNullable<
+					(typeof d1TediEntrustmentGrants.$inferSelect)["grantedByType"]
+				>
+			>()
+			.notNull(),
 		grantedById: text("granted_by_id").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -12603,7 +12887,11 @@ export const tediOwnerPermissions = pgTable(
 		organizationId: text("organization_id").notNull(),
 		tediId: text("tedi_id").notNull(),
 		activityId: text("activity_id").notNull(),
-		setting: text("setting").notNull(),
+		setting: text("setting")
+			.$type<
+				NonNullable<(typeof d1TediOwnerPermissions.$inferSelect)["setting"]>
+			>()
+			.notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull().default(1),
 		setByUserId: text("set_by_user_id").notNull(),
 		createdAt: text("created_at")
@@ -13690,7 +13978,7 @@ export const tenantBehavioralEvalRevisions = pgTable(
 		organizationId: text("organization_id").notNull(),
 		definitionId: text("definition_id").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
-		spec: jsonb("spec").notNull(),
+		spec: jsonb("spec").$type<TenantBehavioralEvalRevisionSpec>().notNull(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -14066,10 +14354,10 @@ export const tokenExchangeGrants = pgTable(
 		parentJti: text("parent_jti"),
 		organizationId: text("organization_id").notNull(),
 		subject: text("subject").notNull(),
-		actorChain: jsonb("actor_chain").notNull(),
+		actorChain: jsonb("actor_chain").$type<string[]>().notNull(),
 		audience: text("audience").notNull(),
 		endpoint: text("endpoint").notNull(),
-		scopes: jsonb("scopes").notNull(),
+		scopes: jsonb("scopes").$type<string[]>().notNull(),
 		issuedAt: bigint("issued_at", { mode: "number" }).notNull(),
 		expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
 		usedAt: text("used_at"),
@@ -18677,7 +18965,11 @@ export const tediConsoleGrants = pgTable(
 		organizationId: text("organization_id").notNull(),
 		tediId: text("tedi_id").notNull(),
 		enabled: boolean("enabled").notNull().default(false),
-		workspaceIds: jsonb("workspace_ids").notNull(),
+		workspaceIds: jsonb("workspace_ids")
+			.$type<
+				NonNullable<(typeof d1TediConsoleGrants.$inferSelect)["workspaceIds"]>
+			>()
+			.notNull(),
 		revision: text("revision").notNull(),
 		grantedBy: text("granted_by").notNull(),
 		updatedAt: text("updated_at").notNull(),

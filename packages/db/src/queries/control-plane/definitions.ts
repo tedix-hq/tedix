@@ -1,4 +1,3 @@
-import { coreTable } from "../../core-store/client";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { chunkForBoundParams } from "../../utils/batch";
@@ -6,7 +5,7 @@ import {
 	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
-} from "../../schema";
+} from "../../schema-pg/core";
 import type {
 	NewPolicyPack,
 	NewRuntimeProfile,
@@ -32,12 +31,15 @@ export async function listRuntimeProfiles(
 	db: DbClient,
 	options?: { organizationId?: string; includeSystem?: boolean },
 ): Promise<RuntimeProfile[]> {
-	const table = coreTable(db, runtimeProfiles);
 	return db
 		.select()
-		.from(table)
-		.where(visibleDefinitionHead(table, options))
-		.orderBy(asc(table.scope), asc(table.name), desc(table.version));
+		.from(runtimeProfiles)
+		.where(visibleDefinitionHead(runtimeProfiles, options))
+		.orderBy(
+			asc(runtimeProfiles.scope),
+			asc(runtimeProfiles.name),
+			desc(runtimeProfiles.version),
+		);
 }
 
 export async function getRuntimeProfileById(
@@ -77,17 +79,20 @@ export async function listPolicyPacks(
 		target?: PolicyPackTarget;
 	},
 ): Promise<PolicyPack[]> {
-	const table = coreTable(db, policyPacks);
 	return db
 		.select()
-		.from(table)
+		.from(policyPacks)
 		.where(
 			and(
-				visibleDefinitionHead(table, options),
-				options?.target ? eq(table.target, options.target) : undefined,
+				visibleDefinitionHead(policyPacks, options),
+				options?.target ? eq(policyPacks.target, options.target) : undefined,
 			),
 		)
-		.orderBy(asc(table.scope), asc(table.name), desc(table.version));
+		.orderBy(
+			asc(policyPacks.scope),
+			asc(policyPacks.name),
+			desc(policyPacks.version),
+		);
 }
 
 export async function getPolicyPackById(
@@ -191,12 +196,15 @@ export async function listWorkspaceTemplateSets(
 	db: DbClient,
 	options?: { organizationId?: string; includeSystem?: boolean },
 ): Promise<WorkspaceTemplateSet[]> {
-	const table = coreTable(db, workspaceTemplateSets);
 	return db
 		.select()
-		.from(table)
-		.where(visibleDefinitionHead(table, options))
-		.orderBy(asc(table.scope), asc(table.name), desc(table.version));
+		.from(workspaceTemplateSets)
+		.where(visibleDefinitionHead(workspaceTemplateSets, options))
+		.orderBy(
+			asc(workspaceTemplateSets.scope),
+			asc(workspaceTemplateSets.name),
+			desc(workspaceTemplateSets.version),
+		);
 }
 
 export async function getWorkspaceTemplateSetById(

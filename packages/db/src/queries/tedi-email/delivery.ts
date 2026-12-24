@@ -1,11 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
-	type TediEmailSenderTrust,
 	tediEmailAttachments,
 	tediEmailMessages,
 	tediEmailThreads,
-} from "../../schema/tedi-email";
+} from "../../schema-pg/core";
+import type { TediEmailSenderTrust } from "../../schema/tedi-email";
 import { toJsonRecord } from "../../utils/json";
 import { createThread, findThreadForInbound } from "./delivery-threads";
 import { recordTediEmailEvent } from "./events";

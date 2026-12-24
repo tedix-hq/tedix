@@ -1,6 +1,7 @@
 import type { TenantBehavioralEvalRunManifest } from "@tedix/api-contract/schemas/tenant-behavioral-evals";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { jsonParameter } from "../../core-store/pg-sql";
 import {
 	tenantBehavioralEvalAssertionResults as results,
 	tenantBehavioralEvalCaseAttempts as attempts,
@@ -8,7 +9,7 @@ import {
 	tenantBehavioralEvalDefinitions as definitions,
 	tenantBehavioralEvalRevisions as revisions,
 	tenantBehavioralEvalRuns as runs,
-} from "../../schema/tenant-behavioral-evals";
+} from "../../schema-pg/core";
 import { getTenantBehavioralEvalRevision } from "./revisions";
 
 export async function getRunByIdempotency(
@@ -98,7 +99,7 @@ export async function startTenantBehavioralEvalRun(
 				version: sql<number>`0`.as("version"),
 				idempotencyKey: sql`${input.idempotencyKey}`.as("idempotency_key"),
 				payloadDigest: sql`${input.payloadDigest}`.as("payload_digest"),
-				manifest: sql<string>`${JSON.stringify(input.manifest)}`.as("manifest"),
+				manifest: sql<string>`${jsonParameter(input.manifest)}`.as("manifest"),
 				manifestDigest: sql<string>`${input.manifestDigest}`.as(
 					"manifest_digest",
 				),

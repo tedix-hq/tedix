@@ -5,7 +5,7 @@ import {
 	tenantBehavioralEvalCaseAttempts as attempts,
 	tenantBehavioralEvalCaseRuns as caseRuns,
 	tenantBehavioralEvalRuns as runs,
-} from "../../schema/tenant-behavioral-evals";
+} from "../../schema-pg/core";
 
 const liveLease = (
 	runId: string,

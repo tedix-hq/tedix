@@ -1,10 +1,7 @@
 import { and, eq, isNull, ne } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type NewSkillEntry,
-	type SkillEntry,
-	skillEntries,
-} from "../../schema/cognitive";
+import { skillEntries } from "../../schema-pg/core";
+import type { NewSkillEntry, SkillEntry } from "../../schema/cognitive";
 import type { SkillLifecycleState } from "../skill-lifecycle-types";
 import {
 	extractMcpToolMetadataSlugs,

@@ -1,6 +1,7 @@
 import { and, eq, gt, inArray, isNotNull, or } from "drizzle-orm";
 import type { WorkItemClass } from "../../schema/work-item-enums";
-import { type WorkItem, workItems } from "../../schema/work-items";
+import { workItems } from "../../schema-pg/core";
+import type { WorkItem } from "../../schema/work-items";
 
 /** Maximum lifetime of a non-objective operational exception. */
 export const WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS = 30 * 24 * 60 * 60 * 1000;

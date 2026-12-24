@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
-import { tediEntrustmentGrants } from "../../schema/earned-delegation-entrustments";
+import { tediEntrustmentGrants } from "../../schema-pg/core";
 import type { PromotionDecisionRow } from "../../schema/earned-delegation-promotions";
 import type { EntrustableActivityRow } from "../../schema/earned-delegation-roles";
 import { EarnedDelegationError } from "./authority-policy";

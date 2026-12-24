@@ -6,11 +6,11 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { SQL } from "drizzle-orm";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type TediEmailAddress,
-	type TediEmailAddressKind,
-	type TediEmailAddressStatus,
-	tediEmailAddresses,
+import { tediEmailAddresses } from "../../schema-pg/core";
+import type {
+	TediEmailAddress,
+	TediEmailAddressKind,
+	TediEmailAddressStatus,
 } from "../../schema/tedi-email";
 import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import { normalizeEmailAddress, parseAddressParts } from "./recipients";

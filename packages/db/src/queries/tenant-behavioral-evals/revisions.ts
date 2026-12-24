@@ -1,10 +1,11 @@
 import type { TenantBehavioralEvalRevisionSpec } from "@tedix/api-contract/schemas/tenant-behavioral-evals";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { jsonParameter } from "../../core-store/pg-sql";
 import {
 	tenantBehavioralEvalDefinitions as definitions,
 	tenantBehavioralEvalRevisions as revisions,
-} from "../../schema/tenant-behavioral-evals";
+} from "../../schema-pg/core";
 
 export async function reviseTenantBehavioralEval(
 	db: DbQueryClient,
@@ -35,7 +36,7 @@ export async function reviseTenantBehavioralEval(
 				organizationId: definitions.organizationId,
 				definitionId: definitions.id,
 				revision: sql<number>`${next}`.as("revision"),
-				spec: sql<TenantBehavioralEvalRevisionSpec>`${JSON.stringify(input.spec)}`.as(
+				spec: sql<TenantBehavioralEvalRevisionSpec>`${jsonParameter(input.spec)}`.as(
 					"spec",
 				),
 				createdAt: sql`${now}`.as("created_at"),

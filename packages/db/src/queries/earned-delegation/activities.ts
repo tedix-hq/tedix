@@ -4,8 +4,10 @@ import type {
 } from "@tedix/api-contract/schemas/earned-delegation";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediEntrustmentGrants } from "../../schema/earned-delegation-entrustments";
-import { entrustableActivities } from "../../schema/earned-delegation-roles";
+import {
+	tediEntrustmentGrants,
+	entrustableActivities,
+} from "../../schema-pg/core";
 import {
 	EarnedDelegationError,
 	hashSnapshot,

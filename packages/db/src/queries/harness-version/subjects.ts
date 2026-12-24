@@ -3,10 +3,10 @@ import { serializeException } from "@tedix/worker-kit/logger";
 import { and, desc, eq, gte } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
-	type HarnessSubjectVersionRow,
 	harnessSubjectVersions,
-} from "../../schema/harness-versions";
-import { harnessSubjectEvalResults } from "../../schema/harness-evaluations";
+	harnessSubjectEvalResults,
+} from "../../schema-pg/core";
+import type { HarnessSubjectVersionRow } from "../../schema/harness-versions";
 import { effectiveKernelEvalRows } from "./effective-kernel-evals";
 import { optionalJsonObject, safeJsonObject } from "./persistence-json";
 import { harnessComponentsEqual, nextHarnessVersionString } from "./versions";

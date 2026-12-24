@@ -1,11 +1,12 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { jsonParameter } from "../../core-store/pg-sql";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	tediArtifactContributionReceipts,
 	tediArtifacts,
-} from "../../schema/tedi-artifacts";
-import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
+	tediRuntimeEvents,
+} from "../../schema-pg/core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { sameJsonValue } from "../../utils/json";
 
@@ -78,7 +79,7 @@ export async function recordTediArtifactContributionReceipt(
 					observationDigest: sql<string>`${input.observationDigest}`.as(
 						"observation_digest",
 					),
-					observations: sql`${JSON.stringify(input.observations ?? null)}`.as(
+					observations: jsonParameter(input.observations ?? null).as(
 						"observations",
 					),
 					completeness: sql<

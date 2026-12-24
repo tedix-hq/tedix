@@ -5,7 +5,7 @@ import {
 	providerProbeResults,
 	machineProviderProbeResults,
 	machineProviderProbeAuthorizations,
-} from "../schema/provider-probe-receipts";
+} from "../schema-pg/core";
 
 export async function createMachineProviderProbeAuthorization(
 	db: DbQueryClient,

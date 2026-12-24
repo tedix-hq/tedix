@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillEntries } from "../../schema/cognitive";
+import { skillEntries } from "../../schema-pg/core";
 import { getAffectedRows } from "../../utils/d1-result";
 
 /**

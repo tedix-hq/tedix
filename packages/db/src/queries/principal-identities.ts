@@ -14,9 +14,6 @@ export const PrincipalIdentityConflictError = IdentityConflictError;
 export type PrincipalIdentityConflictError = IdentityConflictError;
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { coreStore } from "../core-store/dialect";
-import { principalIdentities as sqliteIdentities } from "../schema/principal-identities";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import type { DbQueryClient } from "../query-client";
 import type {
@@ -90,13 +87,11 @@ async function loadUserTenantIdentityContext(
 		input.organizationIdentity,
 	);
 	const userIdentity = normalizeExternalIdentity(input.userIdentity);
-	// SQLite needs its own table metadata to emit the FROM table before the alias.
-	const identityAlias = <T extends string>(name: T) =>
-		coreStore(db) === "d1"
-			? sqliteAlias(sqliteIdentities, name)
-			: alias(principalIdentities, name);
-	const organizationMapping = identityAlias("tenant_organization_identity");
-	const userMapping = identityAlias("tenant_user_identity");
+	const organizationMapping = alias(
+		principalIdentities,
+		"tenant_organization_identity",
+	);
+	const userMapping = alias(principalIdentities, "tenant_user_identity");
 	// Resolve at most two candidates by indexed identity/tenant lookups before
 	// joining membership. An OR across the outer join scans every organization.
 	const candidateOrganizations = db

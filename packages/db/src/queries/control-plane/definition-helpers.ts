@@ -3,7 +3,7 @@ import type {
 	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
-} from "../../schema/control-plane";
+} from "../../schema-pg/core";
 
 export function normalizeSlug(value: string): string {
 	return value.trim().toLowerCase();

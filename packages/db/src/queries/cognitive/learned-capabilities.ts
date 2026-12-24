@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { knowledgeEntries } from "../../schema/cognitive";
+import { knowledgeEntries } from "../../schema-pg/core";
 
 const TEDI_LEARNED_CAPABILITY_ID_PREFIX = "tcap:";
 

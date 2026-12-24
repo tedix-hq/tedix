@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/harness-promotion";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { harnessVersions } from "../../schema/harness-versions";
+import { harnessVersions } from "../../schema-pg/core";
 import { getEvalSummaryForVersion } from "./eval-readers";
 import {
 	type JsonObject,

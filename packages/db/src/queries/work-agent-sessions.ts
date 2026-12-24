@@ -1,7 +1,12 @@
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
 import { workAgentSessions } from "../schema-pg/core";
-import { tediCallCosts as callCosts } from "../schema-pg/core";
-import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
+import {
+	tediCallCosts as callCosts,
+	tediRuntimeEvents,
+	projects,
+	workAttempts,
+	workItems,
+} from "../schema-pg/core";
 /**
  * Local agent session status board persistence.
  *
@@ -29,9 +34,6 @@ import {
 	type WorkAgentSessionRow,
 	type WorkAgentSessionState,
 } from "../schema/work-agent-sessions";
-import { projects } from "../schema/projects";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems } from "../schema/work-items";
 
 /** Hard ceiling on rows the board returns for one user. */
 export const WORK_AGENT_SESSION_LIST_LIMIT = 200;

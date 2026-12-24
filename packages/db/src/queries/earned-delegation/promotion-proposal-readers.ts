@@ -1,11 +1,11 @@
 import { and, eq, isNull, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { tediEntrustmentGrants } from "../../schema/earned-delegation-entrustments";
-import { promotionDecisions } from "../../schema/earned-delegation-promotions";
 import {
+	tediEntrustmentGrants,
+	promotionDecisions,
 	entrustableActivities,
 	tediRoleAssignments,
-} from "../../schema/earned-delegation-roles";
+} from "../../schema-pg/core";
 import { EarnedDelegationError } from "./authority-policy";
 
 export async function findMatchingPromotionProposal(

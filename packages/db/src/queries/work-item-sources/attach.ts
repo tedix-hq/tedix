@@ -1,13 +1,11 @@
 import { eq } from "drizzle-orm";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { projects } from "../../schema/projects";
-import {
-	type NewWorkItemSource,
-	type WorkItemSource,
-	workItemSources,
+import { projects, workItemSources, workItems } from "../../schema-pg/core";
+import type {
+	NewWorkItemSource,
+	WorkItemSource,
 } from "../../schema/work-item-sources";
-import { workItems } from "../../schema/work-items";
 import { findSource } from "./reads";
 import { type AttachSourceInput, WorkItemSourceError } from "./types";
 

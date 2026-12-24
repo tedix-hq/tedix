@@ -1,10 +1,10 @@
 import { and, desc, eq, like, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	type KnowledgeEntry,
-	type KnowledgeEntryType,
-	knowledgeEntries,
-	type NewKnowledgeEntry,
+import { knowledgeEntries } from "../../schema-pg/core";
+import type {
+	KnowledgeEntry,
+	KnowledgeEntryType,
+	NewKnowledgeEntry,
 } from "../../schema/cognitive";
 
 export type { KnowledgeEntryType };

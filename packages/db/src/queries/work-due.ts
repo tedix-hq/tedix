@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { workDue } from "../schema/work-due";
+import { workDue } from "../schema-pg/core";
 
 export type WorkDueRow = typeof workDue.$inferSelect;
 

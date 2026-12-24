@@ -3,11 +3,10 @@ import {
 	type ConnectionAllowedResources,
 } from "@tedix/api-contract/schemas/connection-credentials";
 import type { ConnectionProviderTemplate } from "@tedix/api-contract/schemas/connection-provider-templates";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import type { ConnectionProviderRow } from "../schema/connection-providers";
-import { organizations } from "../schema/organizations";
+import { organizations } from "../schema-pg/core";
 
 type OrganizationConnectionAllowedResources = Array<{
 	providerId: string;
@@ -19,11 +18,13 @@ export function buildOrganizationConnectionLimitsStatement(
 	db: DbQueryClient,
 	organizationIds: readonly string[],
 ) {
-	const table = coreTable(db, organizations);
 	return db
-		.select({ organizationId: table.id, metadata: table.metadata })
-		.from(table)
-		.where(anyIds(db, table.id, [...new Set(organizationIds)]));
+		.select({
+			organizationId: organizations.id,
+			metadata: organizations.metadata,
+		})
+		.from(organizations)
+		.where(anyIds(organizations.id, [...new Set(organizationIds)]));
 }
 
 /** Resolve provider limits from a row read by {@link buildOrganizationConnectionLimitsStatement}. */

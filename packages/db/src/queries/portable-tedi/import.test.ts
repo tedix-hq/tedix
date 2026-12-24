@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import {
 	PortableTediDomainSchema,
 	PortableTediEdgeSchema,
@@ -8,10 +7,6 @@ import {
 } from "@tedix/api-contract/schemas/portable-tedi";
 import { portableTediDestinationId } from "@tedix/api-contract/utils/portable-tedi";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { memoryFacts } from "../../schema/memory-facts";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	insertPortableTediDomainsPage,
@@ -30,12 +25,17 @@ const target = {
 };
 
 describe("portable tedi destination writes", () => {
-	it("requires operator authority for bulk facts and stays within D1 bind limits", async () => {
-		const sqlite = new DatabaseSync(":memory:");
+	it("requires operator authority for bulk facts", async () => {
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
-			sqlite.exec("PRAGMA foreign_keys=OFF");
-			sqlite.exec(schemaDdl(memoryFacts));
-			const db = createDbQueryClient(createD1Facade(sqlite));
+			await engine.query(
+				"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Destination', 'destination')",
+				[target.organizationId],
+			);
+			await engine.query(
+				"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1, $2, 'Worker', $3)",
+				[target.tediId, target.organizationId, target.tediSlug],
+			);
 			const facts = Array.from({ length: 100 }, (_, index) =>
 				PortableTediFactSchema.parse({
 					id: `source-fact-${index}`,
@@ -46,17 +46,17 @@ describe("portable tedi destination writes", () => {
 					usageCount: 0,
 				}),
 			);
+			const factCount = async () =>
+				(await engine.query("SELECT COUNT(*)::int AS n FROM memory_facts"))
+					.rows[0];
 			await expect(
 				insertPortableTediFactsPage(db, target, facts, false),
 			).rejects.toThrow("bulk admission");
-			const factCount = sqlite.prepare(
-				"SELECT COUNT(*) AS n FROM memory_facts",
-			);
-			expect(factCount.get()).toEqual({ n: 0 });
+			expect(await factCount()).toEqual({ n: 0 });
 			await insertPortableTediFactsPage(db, target, facts, true);
-			expect(factCount.get()).toEqual({ n: facts.length });
+			expect(await factCount()).toEqual({ n: facts.length });
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 

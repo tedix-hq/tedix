@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { type SkillEntry, skillEntries } from "../../schema/cognitive";
+import { skillEntries } from "../../schema-pg/core";
+import type { SkillEntry } from "../../schema/cognitive";
 
 /**
  * Apply supersedes logic: when a tedi-specific skill overrides a baseline,

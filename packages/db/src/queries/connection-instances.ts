@@ -2,13 +2,11 @@ import {
 	ConnectionAllowedResourcesSchema,
 	type ConnectionAllowedResources,
 } from "@tedix/api-contract/schemas/connection-credentials";
-import { organizations } from "../schema/organizations";
+import { organizations, connectionInstances } from "../schema-pg/core";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { connectionInstances } from "../schema/connection-instances";
 import type { ConnectionInstanceRow } from "../schema/connection-instances";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
+import { anyIds, jsonRead, jsonWrite } from "../core-store/pg-sql";
 
 /** Missing, foreign and mismatched pairs are omitted; callers must deny missing slots. */
 export async function listOrganizationConnectionInstances(
@@ -43,7 +41,6 @@ export function buildOrganizationConnectionInstancesStatement(
 		id: string;
 	}[],
 ) {
-	const table = coreTable(db, connectionInstances);
 	const set = JSON.stringify(
 		triples.map(({ organizationId, providerId, id }) => ({
 			organizationId,
@@ -54,19 +51,18 @@ export function buildOrganizationConnectionInstancesStatement(
 	const organizationIds = [
 		...new Set(triples.map((triple) => triple.organizationId)),
 	];
-	const matches =
-		coreStore(db) === "postgres"
-			? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${set}::text::jsonb) AS pair(value) WHERE pair.value->>'id' = ${table.id} AND pair.value->>'providerId' = ${table.providerId} AND pair.value->>'organizationId' = ${table.organizationId})`
-			: sql`EXISTS (SELECT 1 FROM json_each(${set}) AS pair WHERE json_extract(pair.value, '$.id') = ${table.id} AND json_extract(pair.value, '$.providerId') = ${table.providerId} AND json_extract(pair.value, '$.organizationId') = ${table.organizationId})`;
+	const matches = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${set}::text::jsonb) AS pair(value) WHERE pair.value->>'id' = ${connectionInstances.id} AND pair.value->>'providerId' = ${connectionInstances.providerId} AND pair.value->>'organizationId' = ${connectionInstances.organizationId})`;
 	return db
 		.select({
-			id: table.id,
-			providerId: table.providerId,
-			organizationId: table.organizationId,
-			allowedResources: table.allowedResources,
+			id: connectionInstances.id,
+			providerId: connectionInstances.providerId,
+			organizationId: connectionInstances.organizationId,
+			allowedResources: connectionInstances.allowedResources,
 		})
-		.from(table)
-		.where(and(anyIds(db, table.organizationId, organizationIds), matches));
+		.from(connectionInstances)
+		.where(
+			and(anyIds(connectionInstances.organizationId, organizationIds), matches),
+		);
 }
 
 export type ConnectionOwner =
@@ -237,10 +233,7 @@ export async function recordConnectionGrant(
 	return db
 		.update(connectionInstances)
 		.set({
-			tokenIds:
-				coreStore(db) === "postgres"
-					? sql`CASE WHEN ${connectionInstances.tokenIds} @> jsonb_build_array(${params.tokenId}::text) THEN ${connectionInstances.tokenIds} ELSE ${connectionInstances.tokenIds} || jsonb_build_array(${params.tokenId}::text) END`
-					: sql`CASE WHEN EXISTS (SELECT 1 FROM json_each(${connectionInstances.tokenIds}) WHERE value = ${params.tokenId}) THEN ${connectionInstances.tokenIds} ELSE json_insert(${connectionInstances.tokenIds}, '$[#]', ${params.tokenId}) END`,
+			tokenIds: sql`CASE WHEN ${connectionInstances.tokenIds} @> jsonb_build_array(${params.tokenId}::text) THEN ${connectionInstances.tokenIds} ELSE ${connectionInstances.tokenIds} || jsonb_build_array(${params.tokenId}::text) END`,
 			...(params.tokenSub
 				? {
 						tokenSub: sql`coalesce(${connectionInstances.tokenSub}, ${params.tokenSub})`,
@@ -283,17 +276,12 @@ export async function getOrganizationConnectionAllowedResources(
 	organizationId: string,
 	providerId: string,
 ): Promise<ConnectionAllowedResources | null> {
-	const path = `$.connectionResourceLimits."${encodeURIComponent(providerId)}"`;
 	const [row] = await db
 		.select({
-			policy: sql<string | null>`${
-				coreStore(db) === "postgres"
-					? jsonRead(db, organizations.metadata, [
-							"connectionResourceLimits",
-							encodeURIComponent(providerId),
-						])
-					: sql`json_extract(${organizations.metadata}, ${path})`
-			}`,
+			policy: sql<string | null>`${jsonRead(organizations.metadata, [
+				"connectionResourceLimits",
+				encodeURIComponent(providerId),
+			])}`,
 		})
 		.from(organizations)
 		.where(eq(organizations.id, organizationId))
@@ -315,19 +303,14 @@ export async function setOrganizationConnectionAllowedResources(
 ) {
 	const validated =
 		ConnectionAllowedResourcesSchema.nullable().parse(allowedResources);
-	const path = `$.connectionResourceLimits."${encodeURIComponent(providerId)}"`;
 	const [row] = await db
 		.update(organizations)
 		.set({
-			metadata:
-				coreStore(db) === "postgres"
-					? jsonWrite(
-							db,
-							organizations.metadata,
-							["connectionResourceLimits", encodeURIComponent(providerId)],
-							validated,
-						)
-					: sql`json_set(coalesce(${organizations.metadata}, '{}'), ${path}, json(${JSON.stringify(validated)}))`,
+			metadata: jsonWrite(
+				organizations.metadata,
+				["connectionResourceLimits", encodeURIComponent(providerId)],
+				validated,
+			),
 			updatedAt: new Date().toISOString(),
 		})
 		.where(eq(organizations.id, organizationId))

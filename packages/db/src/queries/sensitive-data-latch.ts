@@ -13,10 +13,12 @@ import type {
 import { SensitiveDataLatchSchema } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { skillRuns } from "../schema/cognitive";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { connectionInstances } from "../schema/connection-instances";
-import { connectionProviders } from "../schema/connection-providers";
+import {
+	skillRuns,
+	kernelRuntimeRuns,
+	connectionInstances,
+	connectionProviders,
+} from "../schema-pg/core";
 
 export interface RunSensitiveDataLatchParams {
 	organizationId: string;

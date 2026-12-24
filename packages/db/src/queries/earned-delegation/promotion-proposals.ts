@@ -8,7 +8,7 @@ import type { DbClient } from "../../client";
 import {
 	promotionDecisionObservations,
 	promotionDecisions,
-} from "../../schema/earned-delegation-promotions";
+} from "../../schema-pg/core";
 import {
 	assertScopeWithinActivity,
 	CAREER_POLICY,

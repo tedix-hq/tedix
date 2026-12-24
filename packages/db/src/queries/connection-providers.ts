@@ -10,14 +10,13 @@
 import type { ConnectionProviderTemplate } from "@tedix/api-contract/schemas/connection-provider-templates";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { booleanValue } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	connectionProviderOwnership,
 	connectionProviders,
 	connectionProviderSettings,
-	type ConnectionProviderRow,
-} from "../schema/connection-providers";
+} from "../schema-pg/core";
+import type { ConnectionProviderRow } from "../schema/connection-providers";
 import * as builders from "./connection-provider-builders";
 
 // Preserve the existing package subpath for callers of these helpers.
@@ -183,7 +182,7 @@ export async function pinConnectionProviderIssuer(
 				authorizationResponseIssSupported:
 					params.authorizationResponseIssSupported
 						? true
-						: sql`COALESCE(${connectionProviders.authorizationResponseIssSupported}, ${booleanValue(db, false)})`,
+						: sql`COALESCE(${connectionProviders.authorizationResponseIssSupported}, false)`,
 				updatedAt: sql`(CURRENT_TIMESTAMP)`,
 			},
 		});

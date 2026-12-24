@@ -1,12 +1,13 @@
 import { and, desc, eq, isNull, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
-import { tediControlPlaneBindingHistory } from "../../schema/control-plane-history";
+import { jsonParameter } from "../../core-store/pg-sql";
 import {
+	tediControlPlaneBindingHistory,
 	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
-} from "../../schema/control-plane";
+	tedis,
+} from "../../schema-pg/core";
 import type {
 	ControlPlaneStatus,
 	PolicyPack,
@@ -16,7 +17,6 @@ import type {
 	WorkspaceTemplateSet,
 	WorkspaceTemplateSetDefinition,
 } from "../../schema/control-plane";
-import { tedis } from "../../schema/tedis";
 import { invalidateSystemPolicySnapshot } from "./system-policy";
 
 export type ControlPlaneRevisionFailureReason =
@@ -136,7 +136,7 @@ export async function publishRuntimeProfileRevision(
 						"published_by",
 					),
 					config:
-						sql<string>`${jsonParameter(db, input.config ?? source.config)}`.as(
+						sql<string>`${jsonParameter(input.config ?? source.config)}`.as(
 							"config",
 						),
 					createdAt: sql<string>`${now}`.as("created_at"),
@@ -237,7 +237,7 @@ export async function publishPolicyPackRevision(
 						"published_by",
 					),
 					definition:
-						sql<string>`${jsonParameter(db, input.definition ?? source.definition)}`.as(
+						sql<string>`${jsonParameter(input.definition ?? source.definition)}`.as(
 							"definition",
 						),
 					createdAt: sql<string>`${now}`.as("created_at"),
@@ -340,7 +340,7 @@ export async function publishWorkspaceTemplateSetRevision(
 						"published_by",
 					),
 					templates:
-						sql<string>`${jsonParameter(db, input.templates ?? source.templates)}`.as(
+						sql<string>`${jsonParameter(input.templates ?? source.templates)}`.as(
 							"templates",
 						),
 					createdAt: sql<string>`${now}`.as("created_at"),
@@ -413,67 +413,26 @@ export async function rebindTediControlPlaneRevision(
 		),
 		effectiveAt: sql<string>`${now}`.as("effective_at"),
 	});
-	if (coreStore(db) === "postgres") {
-		// One statement: history is written only for the row this update changed.
-		const updated = db
-			.$with("updated", {
-				id: tedis.id,
-				organizationId: tedis.organizationId,
-			})
-			.as(
-				db
-					.update(tedis)
-					.set({ ...field, updatedAt: now })
-					.where(bindingCondition)
-					.returning({ id: tedis.id, organizationId: tedis.organizationId })
-					.getSQL(),
-			);
-		const history = await db
-			.with(updated)
-			.insert(tediControlPlaneBindingHistory)
-			.select(db.select(historyRow(updated)).from(updated))
-			.returning({ id: tediControlPlaneBindingHistory.id });
-		return history.length === 1;
-	}
-	const updateBinding = db
-		.update(tedis)
-		.set({ ...field, updatedAt: now })
-		.where(bindingCondition)
-		.returning({ id: tedis.id });
-	const recordHistory = db
-		.insert(tediControlPlaneBindingHistory)
-		.select(
+	// One statement: history is written only for the row this update changed.
+	const updated = db
+		.$with("updated", {
+			id: tedis.id,
+			organizationId: tedis.organizationId,
+		})
+		.as(
 			db
-				.select({
-					id: sql<string>`${crypto.randomUUID()}`.as("id"),
-					organizationId: tedis.organizationId,
-					tediId: tedis.id,
-					kind: sql<typeof params.kind>`${params.kind}`.as("kind"),
-					previousRevisionId: sql<
-						string | null
-					>`${params.expectedRevisionId}`.as("previous_revision_id"),
-					revisionId: sql<string>`${params.revisionId}`.as("revision_id"),
-					changedBy: sql<string | null>`${params.changedBy ?? null}`.as(
-						"changed_by",
-					),
-					changeReason: sql<string | null>`${params.changeReason ?? null}`.as(
-						"change_reason",
-					),
-					effectiveAt: sql<string>`${now}`.as("effective_at"),
-				})
-				.from(tedis)
-				.where(
-					and(
-						eq(tedis.id, params.tediId),
-						eq(tedis.organizationId, params.organizationId),
-						eq(column, params.revisionId),
-						sql`changes() = 1`,
-					),
-				),
-		)
+				.update(tedis)
+				.set({ ...field, updatedAt: now })
+				.where(bindingCondition)
+				.returning({ id: tedis.id, organizationId: tedis.organizationId })
+				.getSQL(),
+		);
+	const history = await db
+		.with(updated)
+		.insert(tediControlPlaneBindingHistory)
+		.select(db.select(historyRow(updated)).from(updated))
 		.returning({ id: tediControlPlaneBindingHistory.id });
-	const [updated, history] = await db.batch([updateBinding, recordHistory]);
-	return updated.length === 1 && history.length === 1;
+	return history.length === 1;
 }
 
 export async function listTediControlPlaneBindingHistory(

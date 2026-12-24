@@ -8,10 +8,9 @@ import {
 	organizationConnectionAllowedResources,
 } from "./connection-providers";
 import type { DbClient } from "../client";
-import { apps as schemaApps } from "../schema/apps";
-import { appTools as schemaAppTools } from "../schema/tools";
+import type { apps, appTools } from "../schema-pg/core";
 
-type AppToolConfig = typeof schemaAppTools.$inferSelect.config;
+type AppToolConfig = typeof appTools.$inferSelect.config;
 
 type ConnectionToolCandidate<T extends { config: AppToolConfig }> = {
 	tool: T;
@@ -23,7 +22,7 @@ type ConnectionToolCandidate<T extends { config: AppToolConfig }> = {
 };
 
 function appConnectionToolCandidates<T extends { config: AppToolConfig }>(
-	app: Pick<typeof schemaApps.$inferSelect, "organizationId" | "metadata">,
+	app: Pick<typeof apps.$inferSelect, "organizationId" | "metadata">,
 	tools: T[],
 ): ConnectionToolCandidate<T>[] {
 	const defaults = app.metadata?.mcpConfig;
@@ -172,7 +171,7 @@ export async function filterAppConnectionResourceTools<
 	T extends { config: AppToolConfig },
 >(
 	db: DbClient,
-	app: Pick<typeof schemaApps.$inferSelect, "organizationId" | "metadata">,
+	app: Pick<typeof apps.$inferSelect, "organizationId" | "metadata">,
 	tools: T[],
 ): Promise<T[]> {
 	const [filtered] = await filterAppConnectionResourceToolsForApps(db, [
@@ -190,7 +189,7 @@ export async function filterAppConnectionResourceToolsForApps<
 >(
 	db: DbClient,
 	entries: ReadonlyArray<{
-		app: Pick<typeof schemaApps.$inferSelect, "organizationId" | "metadata">;
+		app: Pick<typeof apps.$inferSelect, "organizationId" | "metadata">;
 		tools: T[];
 	}>,
 ): Promise<T[][]> {

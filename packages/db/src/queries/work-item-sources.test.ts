@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { type DbClient, createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import type { DbClient } from "../client";
 import {
 	applyMigrations,
 	corePostgresMigrations,
@@ -100,18 +98,7 @@ describe("attachWorkItemSource", () => {
 		});
 	});
 
-	it("D1 owner uniqueness makes concurrent attaches converge to one row", async () => {
-		const db = d1SourceFixture();
-		const [a, b] = await Promise.all([
-			attach(db, { id: "s-a" }),
-			attach(db, { id: "s-b" }),
-		]);
-		expect(a.id).toBe(b.id);
-		const { data } = await listWorkItemSources(db, { orgId: ORG });
-		expect(data.map((row) => row.id)).toEqual([a.id]);
-	});
-
-	it("Postgres owner uniqueness makes concurrent attaches converge across sessions", async () => {
+	it("owner uniqueness makes concurrent attaches converge across sessions", async () => {
 		const { db, url } = await fixture();
 		const writer = await createPostgresSessionStore(url);
 		try {
@@ -334,34 +321,29 @@ describe("reconciliation ladder", () => {
 		expect(await snapshot()).toEqual(before);
 	});
 
-	it.each(["Postgres", "D1"] as const)(
-		"spares seen sources and marks a large missing set on %s",
-		async (store) => {
-			const db =
-				store === "Postgres" ? (await fixture()).db : d1SourceFixture();
-			await attach(db);
-			// D1 allows 100 bound parameters per statement.
-			const missing = Array.from({ length: 101 }, (_, i) => `gone-${i}`);
-			for (const id of missing) await attach(db, { id, externalId: id });
+	it("spares seen sources and marks a large missing set", async () => {
+		const { db } = await fixture();
+		await attach(db);
+		const missing = Array.from({ length: 101 }, (_, i) => `gone-${i}`);
+		for (const id of missing) await attach(db, { id, externalId: id });
 
-			const { marked } = await markMissingSources(db, {
-				...notionSweep,
-				seenExternalIds: ["page-1", ...missing.map((id) => `unattached-${id}`)],
-				now: T1,
-			});
-			expect(marked).toBe(missing.length);
+		const { marked } = await markMissingSources(db, {
+			...notionSweep,
+			seenExternalIds: ["page-1", ...missing.map((id) => `unattached-${id}`)],
+			now: T1,
+		});
+		expect(marked).toBe(missing.length);
 
-			const { data } = await listWorkItemSources(db, {
-				orgId: ORG,
-				limit: missing.length + 1,
-			});
-			const current = data.filter((row) => row.state === "current");
-			expect(current.map((row) => row.externalId)).toEqual(["page-1"]);
-			expect(data.filter((row) => row.state === "missing")).toHaveLength(
-				missing.length,
-			);
-		},
-	);
+		const { data } = await listWorkItemSources(db, {
+			orgId: ORG,
+			limit: missing.length + 1,
+		});
+		const current = data.filter((row) => row.state === "current");
+		expect(current.map((row) => row.externalId)).toEqual(["page-1"]);
+		expect(data.filter((row) => row.state === "missing")).toHaveLength(
+			missing.length,
+		);
+	});
 });
 
 describe("getSourceFreshness", () => {
@@ -423,14 +405,3 @@ describe("getSourceFreshness", () => {
 		expect(notion).toMatchObject({ total: 1, byState: { tombstoned: 1 } });
 	});
 });
-
-function d1SourceFixture() {
-	const sqlite = createMigratedSqlite();
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(`
-		INSERT INTO organizations(id,name,slug) VALUES ('${ORG}','Org One','org-1');
-		INSERT INTO projects (id,org_id,key,name,status,created_at)
-		VALUES ('${PROJECT}','${ORG}','PROJECT','Project','active','${T0}');
-	`);
-	return createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-}

@@ -10,10 +10,13 @@ import type * as z from "zod";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { assertBulkFactAdmission } from "../memory-graph/bulk-fact-admission";
-import { skillEntries } from "../../schema/cognitive";
-import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
-import { memoryEdges } from "../../schema/memory-edges";
-import { tediRationaleRecords } from "../../schema/rationale-records";
+import {
+	skillEntries,
+	memoryDomains,
+	memoryFacts,
+	memoryEdges,
+	tediRationaleRecords,
+} from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
 
 type Domain = z.infer<typeof PortableTediDomainSchema>;

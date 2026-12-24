@@ -1,14 +1,15 @@
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { skillEntries } from "../../schema/cognitive";
 import {
+	skillEntries,
 	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
-} from "../../schema/control-plane";
-import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
-import { memoryEdges } from "../../schema/memory-edges";
-import { tediRationaleRecords } from "../../schema/rationale-records";
+	memoryDomains,
+	memoryFacts,
+	memoryEdges,
+	tediRationaleRecords,
+} from "../../schema-pg/core";
 
 /** Export pages use immutable IDs as cursors, never offsets over a changing set. */
 export type PortableTediPage = { afterId?: string; limit?: number };

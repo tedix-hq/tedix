@@ -3,7 +3,7 @@ import { validateWorkflowReliabilityPolicy } from "@tedix/api-contract/utils/ski
 import { eq } from "drizzle-orm";
 import { parse as parseYaml } from "yaml";
 import type { DbClient } from "../../client";
-import { appTools } from "../../schema/tools";
+import { appTools } from "../../schema-pg/core";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 interface SkillValidationIssue {

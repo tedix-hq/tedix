@@ -1,9 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { competencyObservations } from "../../schema/competency-observations";
-import { entrustableActivities } from "../../schema/earned-delegation-roles";
-import { harnessEvalRuns } from "../../schema/harness-evaluations";
-import { workItems } from "../../schema/work-items";
+import {
+	competencyObservations,
+	entrustableActivities,
+	harnessEvalRuns,
+	workItems,
+} from "../../schema-pg/core";
 import { attestCompetencyObservation } from "./attestations";
 import { EarnedDelegationError } from "./authority-policy";
 

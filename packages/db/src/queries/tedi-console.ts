@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { tediConsoleGrants } from "../schema/tedi-console";
+import { tediConsoleGrants } from "../schema-pg/core";
+
 export async function getTediConsoleGrant(
 	db: DbQueryClient,
 	organizationId: string,

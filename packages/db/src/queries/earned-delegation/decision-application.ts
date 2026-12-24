@@ -12,15 +12,14 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { tediEntrustmentGrants } from "../../schema/earned-delegation-entrustments";
+import { jsonParameter } from "../../core-store/pg-sql";
 import {
-	type PromotionDecisionRow,
+	tediEntrustmentGrants,
 	promotionDecisions,
-} from "../../schema/earned-delegation-promotions";
-import {
-	type EntrustableActivityRow,
 	tediRoleAssignments,
-} from "../../schema/earned-delegation-roles";
+} from "../../schema-pg/core";
+import type { PromotionDecisionRow } from "../../schema/earned-delegation-promotions";
+import type { EntrustableActivityRow } from "../../schema/earned-delegation-roles";
 import {
 	buildEntrustmentUpdatePolicy,
 	requireCareerTransition,
@@ -244,7 +243,7 @@ export async function applyApprovedPromotionDecision(
 						activityId: sql<string>`${grantActivity.id}`.as("activity_id"),
 						level: sql<EntrustmentLevel>`${toEntrustmentLevel}`.as("level"),
 						status: sql<"active">`'active'`.as("status"),
-						scope: sql<EntrustmentScope>`${JSON.stringify(targetScope)}`.as(
+						scope: sql<EntrustmentScope>`${jsonParameter(targetScope)}`.as(
 							"scope",
 						),
 						revision: sql<number>`1`.as("revision"),

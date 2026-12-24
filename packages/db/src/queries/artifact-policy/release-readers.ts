@@ -2,9 +2,9 @@ import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	artifactRedactionCandidates,
-	type ArtifactRedactionCandidateRow,
-} from "../../schema/artifact-releases";
-import { tediArtifactContributionReceipts } from "../../schema/tedi-artifacts";
+	tediArtifactContributionReceipts,
+} from "../../schema-pg/core";
+import type { ArtifactRedactionCandidateRow } from "../../schema/artifact-releases";
 
 export async function getArtifactRedactionCandidate(
 	db: DbQueryClient,
