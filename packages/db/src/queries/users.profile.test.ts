@@ -1,10 +1,11 @@
-import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
 
-import { organizationMembers } from "../schema/organization-members";
-import { organizations } from "../schema/organizations";
-import { principalIdentities } from "../schema/principal-identities";
-import { users } from "../schema/users";
+import {
+	organizationMembers,
+	organizations,
+	principalIdentities,
+	users,
+} from "../schema-pg/core";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 import {
 	getUserById,
@@ -29,13 +30,13 @@ async function fixture() {
 describe("canonical user profiles", () => {
 	it("keeps provider synchronization fill-only for managed profile fields", async () => {
 		const { db } = await fixture();
-		await db.insert(coreTable(db, users)).values({
+		await db.insert(users).values({
 			id: USER_ID,
 			email: "owner@example.com",
 			name: "Managed Name",
 			avatarUrl: "https://images.example.test/managed",
 		});
-		await db.insert(coreTable(db, principalIdentities)).values({
+		await db.insert(principalIdentities).values({
 			id: crypto.randomUUID(),
 			principalType: "user",
 			principalId: USER_ID,
@@ -59,7 +60,7 @@ describe("canonical user profiles", () => {
 
 	it("increments a profile revision exactly once and rejects a stale CAS", async () => {
 		const { db } = await fixture();
-		await db.insert(coreTable(db, users)).values({
+		await db.insert(users).values({
 			id: USER_ID,
 			email: "owner@example.com",
 		});
@@ -83,13 +84,12 @@ describe("canonical user profiles", () => {
 		const { db } = await fixture();
 		const email = "owner@example.com";
 		await upsertUser(db, { id: USER_ID, email, name: "Canonical Name" });
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "org-1",
 			name: "Test Org",
 			slug: "test-org",
 		});
-		const members = coreTable(db, organizationMembers);
-		await db.insert(members).values({
+		await db.insert(organizationMembers).values({
 			id: "member-1",
 			organizationId: "org-1",
 			userId: USER_ID,
@@ -102,7 +102,7 @@ describe("canonical user profiles", () => {
 		const avatarUrl = "https://images.example.test/new";
 		const updated = await upsertUser(db, { id: USER_ID, email, avatarUrl });
 
-		expect(await db.select().from(members)).toMatchObject([
+		expect(await db.select().from(organizationMembers)).toMatchObject([
 			{ name: "Canonical Name", avatarUrl, updatedAt: updated.updatedAt },
 		]);
 	});
@@ -121,7 +121,7 @@ it("preserves connection policies during provider sync and rejects provider-supp
 	expect((await getUserById(db, USER_ID))?.metadata).toEqual({
 		language: "en",
 	});
-	await db.update(coreTable(db, users)).set({
+	await db.update(users).set({
 		metadata: {
 			connectionConsumerGrants: {
 				pinned: { mode: "selected", tediIds: [], skills: [] },

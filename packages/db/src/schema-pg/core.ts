@@ -12794,7 +12794,7 @@ export const users = pgTable(
 		profileRevision: bigint("profile_revision", { mode: "number" })
 			.notNull()
 			.default(1),
-		metadata: jsonb("metadata"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		lastLoginAt: text("last_login_at"),
 		createdAt: text("created_at").default(
 			sql.raw(
