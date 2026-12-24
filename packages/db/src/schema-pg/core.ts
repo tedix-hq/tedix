@@ -16769,12 +16769,12 @@ export const oidcSessions = pgTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
-		kind: text("kind").notNull(),
+		kind: text("kind", { enum: ["login", "session"] }).notNull(),
 		configDigest: text("config_digest").notNull(),
 		verifier: text("verifier"),
 		nonce: text("nonce"),
 		subject: text("subject"),
-		scopes: jsonb("scopes").notNull().default([]),
+		scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
 		expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
 	},
 	(t) => [

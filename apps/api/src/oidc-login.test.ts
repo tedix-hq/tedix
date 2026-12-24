@@ -1,9 +1,11 @@
+import {
+	organizations,
+	organizationMembers,
+	principalIdentities,
+	users,
+} from "@tedix/db/schema-pg/core";
 import { describe, it, expect, vi } from "vite-plus/test";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { principalIdentities } from "@tedix/db/schema";
-import { users } from "@tedix/db/schema/users";
 import {
 	insertOidcRecord,
 	consumeOidcLogin,

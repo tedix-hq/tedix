@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
 	afterEach,
@@ -10,18 +9,13 @@ import {
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "./client";
 import { createD1Facade } from "./test/d1-facade";
-import { createMigratedPostgres } from "./test/test-postgres";
+import {
+	createMigratedPostgres,
+	createPostgresSessionStore,
+} from "./test/test-postgres";
 import { eq } from "drizzle-orm";
 import { coreTable } from "./core-store/client";
 import { schemaDdl } from "./test/schema-ddl";
-import { apiKeys, apiKeyUsageReceipts } from "./schema/api-keys";
-import { apps } from "./schema/apps";
-import { organizations } from "./schema/organizations";
-import { organizationMembers } from "./schema/organization-members";
-import { principalIdentities } from "./schema/principal-identities";
-import { users } from "./schema/users";
-import { appCatalog } from "./schema/catalog";
-import { authContextCacheState } from "./schema/auth-context-cache";
 import {
 	deletionInventorySources,
 	organizationStorageDeletions,
@@ -132,54 +126,19 @@ function cacheFixture() {
 	return { ...ledgerFixture(), entries, kv };
 }
 
-async function fixture(store: "d1" | "postgres") {
-	let db: DbClient;
-	let newCoreClient = () => db;
-	let execute: (text: string) => unknown | Promise<unknown>;
+async function fixture() {
 	let queries = 0;
-	if (store === "postgres") {
-		const pg = await createMigratedPostgres(() => {
-			queries++;
-		});
-		cleanups.push(pg.close);
-		db = pg.db;
-		execute = pg.engine.exec;
-	} else {
-		const sqlite = new DatabaseSync(":memory:");
-		cleanups.push(() => sqlite.close());
-		execute = (text) => sqlite.exec(text);
-		sqlite.exec(
-			schemaDdl(
-				authContextCacheState,
-				organizations,
-				organizationMembers,
-				principalIdentities,
-				users,
-				appCatalog,
-				apps,
-				apiKeys,
-				apiKeyUsageReceipts,
-			),
-		);
-		sqlite.exec(
-			readFileSync(
-				new URL(
-					"../drizzle/20261128185838_identity_routing_cache/migration.sql",
-					import.meta.url,
-				),
-				"utf8",
-			),
-		);
-		const coreBinding = createD1Facade({
-			prepare: (text) => {
-				queries++;
-				return sqlite.prepare(text);
-			},
-			exec: (text) => sqlite.exec(text),
-		});
-		newCoreClient = () => createDbClient(coreBinding);
-		db = newCoreClient();
-	}
+	const pg = await createMigratedPostgres(() => {
+		queries++;
+	});
+	cleanups.push(pg.close);
+	const db = pg.db;
+	const execute = pg.engine.exec;
+	const newCoreClient = async () => {
+		const session = await createPostgresSessionStore(pg.url);
+		cleanups.unshift(session.close);
+		return session.db;
+	};
 	await execute(
 		"INSERT INTO organizations (id, name, slug) VALUES ('org-one', 'One', 'one'), ('org-two', 'Two', 'two')",
 	);
@@ -429,10 +388,10 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 		newCoreClient,
 		newLedgerClient,
 		newIsolateLedger,
-	} = await fixture("d1");
+	} = await fixture();
 	const load = vi.fn(async () => ({ id: "org-one" }));
-	const read = (requestLedger = newLedgerClient()) => {
-		const db = newCoreClient();
+	const read = async (requestLedger = newLedgerClient()) => {
+		const db = await newCoreClient();
 		configureIdentityRoutingCache(db, kv, requestLedger);
 		return readIdentityRoutingValue(db, ["organization-id", "org-one"], load);
 	};
@@ -457,7 +416,7 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 	expect(fenceReads()).toBe(initialReads + 1);
 
 	vi.setSystemTime(Date.now() + 7_201_000);
-	const requestDb = newCoreClient();
+	const requestDb = await newCoreClient();
 	configureIdentityRoutingCache(requestDb, kv, newLedgerClient());
 	const readInRequest = () =>
 		readIdentityRoutingValue(requestDb, ["organization-id", "org-one"], load);
@@ -534,7 +493,7 @@ it("returns source results while one guarded fill runs through cleanup", async (
 		directoryWrites,
 		newCoreClient,
 		newLedgerClient,
-	} = await fixture("d1");
+	} = await fixture();
 	let markStarted!: () => void;
 	let release!: () => void;
 	const started = new Promise<void>((resolve) => {
@@ -550,8 +509,8 @@ it("returns source results while one guarded fill runs through cleanup", async (
 	});
 	const value = [{ organizationId: "org-one" }, { organizationId: "org-two" }];
 	const background: Promise<void>[] = [];
-	const read = (scope = "first") => {
-		const db = newCoreClient();
+	const read = async (scope = "first") => {
+		const db = await newCoreClient();
 		configureIdentityRoutingCache(db, kv, newLedgerClient(), (fill) => {
 			background.push(fill);
 		});
@@ -598,105 +557,99 @@ it("returns source results while one guarded fill runs through cleanup", async (
 	expect(directoryWrites()).toBe(written);
 });
 
-for (const store of ["d1", "postgres"] as const)
-	describe(store, () => {
-		let setup: Awaited<ReturnType<typeof fixture>>;
-		beforeEach(async () => {
-			setup = await fixture(store);
-		});
-
-		it("serves warm identity/routing payloads with one primary query and rejects stale revoke/downgrade facts", async () => {
-			const { db, execute, kv, ledger, count } = setup;
-			const read = () =>
-				withIdentityRoutingSnapshot(db, async () => ({
-					key: await getApiKeyByHash(db, "hash-one"),
-					org: await getOrganizationById(db, "org-one"),
-					member: await getMemberByUserId(db, "org-one", "subject-one"),
-					app:
-						store === "postgres"
-							? await getAppBySlugForOrg(db, "app", "org-one")
-							: undefined,
-				}));
-			const original = await read();
-			configureIdentityRoutingCache(db, kv, ledger);
-			await read();
-			const before = count();
-			expect(await read()).toEqual(original);
-			expect(count() - before).toBe(1);
-			const version = await readIdentityRoutingCacheVersion(db);
-			await recordApiKeyUsageBatch(
-				db,
-				{ id: "key-one", organizationId: "org-one" },
-				[{ id: crypto.randomUUID(), observedAt: new Date().toISOString() }],
-			);
-			expect(await readIdentityRoutingCacheVersion(db)).toBe(version);
-			await execute(
-				"UPDATE organization_members SET role = 'viewer', custom_permissions = '[]' WHERE id = 'member-one'",
-			);
-			expect((await read()).member?.role).toBe("viewer");
-			expect((await read()).member?.customPermissions).toEqual([]);
-			await execute(
-				"UPDATE api_keys SET status = 'revoked' WHERE id = 'key-one'",
-			);
-			expect((await read()).key?.status).toBe("revoked");
-			await execute(
-				"UPDATE organizations SET metadata = '{\"secretEgressMode\":\"block\"}' WHERE id = 'org-one'",
-			);
-			expect((await read()).org?.metadata?.secretEgressMode).toBe("block");
-			if (store === "postgres") {
-				await execute("UPDATE apps SET name = 'Updated' WHERE id = 'app-one'");
-				expect((await read()).app?.name).toBe("Updated");
-				expect(await getAppBySlugForOrg(db, "app", "org-two")).toBeNull();
-			}
-			expect(
-				await getMemberByUserId(db, "org-two", "subject-one"),
-			).toBeUndefined();
-			await execute(
-				"UPDATE organization_members SET status = 'deactivated' WHERE id = 'member-one'",
-			);
-			expect((await read()).member?.status).toBe("deactivated");
-			await execute(
-				"INSERT INTO principal_identities (id, organization_id, provider, issuer, subject, principal_type, principal_id, created_at, updated_at) VALUES ('identity-one', 'org-one', 'descope', 'issuer', 'subject', 'organization', 'org-one', '2026-11-01', '2026-11-01')",
-			);
-			const identity = {
-				provider: "descope",
-				issuer: "issuer",
-				subject: "subject",
-			};
-			expect(await resolvePrincipalIdentity(db, identity, {})).toBeDefined();
-			expect(
-				await resolvePrincipalIdentity(db, identity, {
-					organizationId: undefined,
-				}),
-			).toBeUndefined();
-			await execute(
-				"UPDATE principal_identities SET status = 'revoked' WHERE id = 'identity-one'",
-			);
-			expect(await resolvePrincipalIdentity(db, identity, {})).toBeUndefined();
-		});
-
-		it("expires rotated keys, avoids caching a racing load, and fails closed when the primary fence fails", async () => {
-			const { db, execute, kv, ledger } = setup;
-			configureIdentityRoutingCache(db, kv, ledger);
-			const expiresAt = new Date(Date.now() + 2000).toISOString();
-			await execute(
-				`UPDATE api_keys SET previous_key_hash = 'old-hash', previous_key_expires_at = '${expiresAt}' WHERE id = 'key-one'`,
-			);
-			expect(await getApiKeyByPreviousHash(db, "old-hash")).toBeDefined();
-			vi.setSystemTime(Date.parse(expiresAt) + 1);
-			expect(await getApiKeyByPreviousHash(db, "old-hash")).toBeUndefined();
-			vi.useRealTimers();
-			kv.put.mockClear();
-			await readIdentityRoutingValue(db, ["race"], async () => {
-				await execute(
-					"UPDATE organization_members SET role = 'viewer' WHERE id = 'member-one'",
-				);
-				return { organizationId: "org-one", role: "owner" };
-			});
-			expect(kv.put).not.toHaveBeenCalled();
-			kv.get.mockRejectedValueOnce(new Error("KV unavailable"));
-			expect((await getOrganizationById(db, "org-one"))?.id).toBe("org-one");
-			await execute("DROP TABLE auth_context_cache_state");
-			await expect(getOrganizationById(db, "org-one")).rejects.toThrow();
-		});
+describe("Postgres identity routing", () => {
+	let setup: Awaited<ReturnType<typeof fixture>>;
+	beforeEach(async () => {
+		setup = await fixture();
 	});
+
+	it("serves warm identity/routing payloads with one primary query and rejects stale revoke/downgrade facts", async () => {
+		const { db, execute, kv, ledger, count } = setup;
+		const read = () =>
+			withIdentityRoutingSnapshot(db, async () => ({
+				key: await getApiKeyByHash(db, "hash-one"),
+				org: await getOrganizationById(db, "org-one"),
+				member: await getMemberByUserId(db, "org-one", "subject-one"),
+				app: await getAppBySlugForOrg(db, "app", "org-one"),
+			}));
+		const original = await read();
+		configureIdentityRoutingCache(db, kv, ledger);
+		await read();
+		const before = count();
+		expect(await read()).toEqual(original);
+		expect(count() - before).toBe(1);
+		const version = await readIdentityRoutingCacheVersion(db);
+		await recordApiKeyUsageBatch(
+			db,
+			{ id: "key-one", organizationId: "org-one" },
+			[{ id: crypto.randomUUID(), observedAt: new Date().toISOString() }],
+		);
+		expect(await readIdentityRoutingCacheVersion(db)).toBe(version);
+		await execute(
+			"UPDATE organization_members SET role = 'viewer', custom_permissions = '[]' WHERE id = 'member-one'",
+		);
+		expect((await read()).member?.role).toBe("viewer");
+		expect((await read()).member?.customPermissions).toEqual([]);
+		await execute(
+			"UPDATE api_keys SET status = 'revoked' WHERE id = 'key-one'",
+		);
+		expect((await read()).key?.status).toBe("revoked");
+		await execute(
+			"UPDATE organizations SET metadata = '{\"secretEgressMode\":\"block\"}' WHERE id = 'org-one'",
+		);
+		expect((await read()).org?.metadata?.secretEgressMode).toBe("block");
+		await execute("UPDATE apps SET name = 'Updated' WHERE id = 'app-one'");
+		expect((await read()).app?.name).toBe("Updated");
+		expect(await getAppBySlugForOrg(db, "app", "org-two")).toBeNull();
+		expect(
+			await getMemberByUserId(db, "org-two", "subject-one"),
+		).toBeUndefined();
+		await execute(
+			"UPDATE organization_members SET status = 'deactivated' WHERE id = 'member-one'",
+		);
+		expect((await read()).member?.status).toBe("deactivated");
+		await execute(
+			"INSERT INTO principal_identities (id, organization_id, provider, issuer, subject, principal_type, principal_id, created_at, updated_at) VALUES ('identity-one', 'org-one', 'descope', 'issuer', 'subject', 'organization', 'org-one', '2026-11-01', '2026-11-01')",
+		);
+		const identity = {
+			provider: "descope",
+			issuer: "issuer",
+			subject: "subject",
+		};
+		expect(await resolvePrincipalIdentity(db, identity, {})).toBeDefined();
+		expect(
+			await resolvePrincipalIdentity(db, identity, {
+				organizationId: undefined,
+			}),
+		).toBeUndefined();
+		await execute(
+			"UPDATE principal_identities SET status = 'revoked' WHERE id = 'identity-one'",
+		);
+		expect(await resolvePrincipalIdentity(db, identity, {})).toBeUndefined();
+	});
+
+	it("expires rotated keys, avoids caching a racing load, and fails closed when the primary fence fails", async () => {
+		const { db, execute, kv, ledger } = setup;
+		configureIdentityRoutingCache(db, kv, ledger);
+		const expiresAt = new Date(Date.now() + 2000).toISOString();
+		await execute(
+			`UPDATE api_keys SET previous_key_hash = 'old-hash', previous_key_expires_at = '${expiresAt}' WHERE id = 'key-one'`,
+		);
+		expect(await getApiKeyByPreviousHash(db, "old-hash")).toBeDefined();
+		vi.setSystemTime(Date.parse(expiresAt) + 1);
+		expect(await getApiKeyByPreviousHash(db, "old-hash")).toBeUndefined();
+		vi.useRealTimers();
+		kv.put.mockClear();
+		await readIdentityRoutingValue(db, ["race"], async () => {
+			await execute(
+				"UPDATE organization_members SET role = 'viewer' WHERE id = 'member-one'",
+			);
+			return { organizationId: "org-one", role: "owner" };
+		});
+		expect(kv.put).not.toHaveBeenCalled();
+		kv.get.mockRejectedValueOnce(new Error("KV unavailable"));
+		expect((await getOrganizationById(db, "org-one"))?.id).toBe("org-one");
+		await execute("DROP TABLE auth_context_cache_state");
+		await expect(getOrganizationById(db, "org-one")).rejects.toThrow();
+	});
+});

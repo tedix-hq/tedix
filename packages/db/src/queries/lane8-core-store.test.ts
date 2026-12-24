@@ -350,17 +350,18 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await replace("revive", "2026-11-03", "policy2")).toBeUndefined();
 		});
 
-		it("advances the auth context fence when tenant identity changes", async () => {
-			const before = await readAuthContextCacheVersion(db);
-			await invalidateAuthContextCache(db);
-			expect(await readAuthContextCacheVersion(db)).not.toBe(before);
-			const current = await readAuthContextCacheVersion(db);
-			await db
-				.update(coreTable(db, organizations))
-				.set({ descopeTenantId: "tenant" })
-				.where(eq(coreTable(db, organizations).id, "org"));
-			expect(await readAuthContextCacheVersion(db)).not.toBe(current);
-		});
+		if (store === "postgres")
+			it("advances the auth context fence when tenant identity changes", async () => {
+				const before = await readAuthContextCacheVersion(db);
+				await invalidateAuthContextCache(db);
+				expect(await readAuthContextCacheVersion(db)).not.toBe(before);
+				const current = await readAuthContextCacheVersion(db);
+				await db
+					.update(coreTable(db, organizations))
+					.set({ descopeTenantId: "tenant" })
+					.where(eq(coreTable(db, organizations).id, "org"));
+				expect(await readAuthContextCacheVersion(db)).not.toBe(current);
+			});
 
 		it("recomputes outbound review timers when organization policy changes", async () => {
 			const orgId = `outbound-${store}`;

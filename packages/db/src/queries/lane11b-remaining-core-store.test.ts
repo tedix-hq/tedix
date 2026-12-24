@@ -1,3 +1,10 @@
+import {
+	oidcSessions,
+	users,
+	principalIdentities,
+	organizationMembers,
+	organizations as pgOrganizations,
+} from "../schema-pg/core";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
@@ -6,11 +13,8 @@ import { skillEntries, skillUsageEvents } from "../schema/cognitive";
 import { memoryEdges } from "../schema/memory-edges";
 import { memoryFacts } from "../schema/memory-facts";
 import { organizations } from "../schema/organizations";
-import { organizationMembers } from "../schema/organization-members";
-import { principalIdentities } from "../schema/principal-identities";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import { tedis } from "../schema/tedis";
-import { users } from "../schema/users";
 import { workItems, workItemRelations } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -23,7 +27,6 @@ import {
 	getOidcOrganization,
 	resolveOidcMember,
 } from "./oidc-sessions";
-import { oidcSessions } from "../schema/oidc-sessions";
 import { recordGraphRetrievalBenchmarkResult } from "./benchmark-results";
 import { startGraphRetrievalBenchmarkRunPair } from "./benchmark-runs";
 import {
@@ -153,112 +156,116 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await getPublishedModelCatalog(db)).toEqual(modelCatalog);
 		});
 
-		it("consumes OIDC logins once and resolves only active issuer membership", async () => {
-			const now = Math.floor(Date.now() / 1000);
-			const expiresAt = now + 600;
-			await db.insert(coreTable(db, oidcSessions)).values({
-				id: "stale-login",
-				organizationId: "org",
-				kind: "login",
-				configDigest: "digest",
-				expiresAt: now - 60,
-			});
-			await insertOidcRecord(db, {
-				id: "login",
-				organizationId: "org",
-				kind: "login",
-				configDigest: "digest",
-				expiresAt,
-			});
-			expect(
+		if (store === "postgres")
+			it("consumes OIDC logins once and resolves only active issuer membership", async () => {
+				const now = Math.floor(Date.now() / 1000);
+				const expiresAt = now + 600;
+				await db.insert(oidcSessions).values({
+					id: "stale-login",
+					organizationId: "org",
+					kind: "login",
+					configDigest: "digest",
+					expiresAt: now - 60,
+				});
+				await insertOidcRecord(db, {
+					id: "login",
+					organizationId: "org",
+					kind: "login",
+					configDigest: "digest",
+					expiresAt,
+				});
+				expect(
+					await db
+						.select({ id: oidcSessions.id })
+						.from(oidcSessions)
+						.where(eq(oidcSessions.id, "stale-login")),
+				).toEqual([]);
+				expect(await consumeOidcLogin(db, "login", expiresAt)).toBeUndefined();
+				expect(
+					await consumeOidcLogin(db, "login", expiresAt - 1),
+				).toMatchObject({
+					id: "login",
+				});
+				expect(
+					await consumeOidcLogin(db, "login", expiresAt - 1),
+				).toBeUndefined();
 				await db
-					.select({ id: coreTable(db, oidcSessions).id })
-					.from(coreTable(db, oidcSessions))
-					.where(eq(coreTable(db, oidcSessions).id, "stale-login")),
-			).toEqual([]);
-			expect(await consumeOidcLogin(db, "login", expiresAt)).toBeUndefined();
-			expect(await consumeOidcLogin(db, "login", expiresAt - 1)).toMatchObject({
-				id: "login",
-			});
-			expect(
-				await consumeOidcLogin(db, "login", expiresAt - 1),
-			).toBeUndefined();
-			await db
-				.insert(coreTable(db, users))
-				.values({ id: "user", email: "user@example.test", name: "User" });
-			await db.insert(coreTable(db, principalIdentities)).values({
-				id: "identity",
-				principalType: "user",
-				principalId: "user",
-				provider: "oidc",
-				issuer: "https://identity.example",
-				subject: "subject",
-			});
-			await db.insert(coreTable(db, organizationMembers)).values({
-				id: "member",
-				organizationId: "org",
-				userId: "user",
-				descopeUserId: "legacy",
-				email: "user@example.test",
-				role: "member",
-				customPermissions: ["apps:read"],
-			});
-			await insertOidcRecord(db, {
-				id: "session",
-				organizationId: "org",
-				kind: "session",
-				subject: "subject",
-				configDigest: "digest",
-				scopes: ["openid"],
-				expiresAt,
-			});
-			expect(
-				await resolveOidcSessionContext(db, "session", expiresAt - 1),
-			).toMatchObject({
-				session: { id: "session", scopes: ["openid"] },
-				member: {
+					.insert(users)
+					.values({ id: "user", email: "user@example.test", name: "User" });
+				await db.insert(principalIdentities).values({
+					id: "identity",
+					principalType: "user",
+					principalId: "user",
+					provider: "oidc",
+					issuer: "https://identity.example",
+					subject: "subject",
+				});
+				await db.insert(organizationMembers).values({
+					id: "member",
+					organizationId: "org",
 					userId: "user",
+					descopeUserId: "legacy",
+					email: "user@example.test",
 					role: "member",
-					permissions: ["apps:read"],
-				},
+					customPermissions: ["apps:read"],
+				});
+				await insertOidcRecord(db, {
+					id: "session",
+					organizationId: "org",
+					kind: "session",
+					subject: "subject",
+					configDigest: "digest",
+					scopes: ["openid"],
+					expiresAt,
+				});
+				expect(
+					await resolveOidcSessionContext(db, "session", expiresAt - 1),
+				).toMatchObject({
+					session: { id: "session", scopes: ["openid"] },
+					member: {
+						userId: "user",
+						role: "member",
+						permissions: ["apps:read"],
+					},
+				});
+				expect(
+					await resolveOidcSessionContext(db, "session", expiresAt),
+				).toBeUndefined();
+				expect(
+					await resolveOidcMember(
+						db,
+						"other",
+						"https://identity.example",
+						"subject",
+					),
+				).toBeUndefined();
+				const membersTable = organizationMembers;
+				await db
+					.update(membersTable)
+					.set({ status: "deactivated" })
+					.where(eq(membersTable.id, "member"));
+				expect(
+					(await resolveOidcSessionContext(db, "session", expiresAt - 1))
+						?.member,
+				).toBeUndefined();
+				expect(
+					await resolveOidcMember(
+						db,
+						"org",
+						"https://identity.example",
+						"subject",
+					),
+				).toBeUndefined();
+				await deleteOidcSession(db, "session");
+				expect(
+					await resolveOidcSessionContext(db, "session", expiresAt - 1),
+				).toBeUndefined();
+				await db
+					.update(pgOrganizations)
+					.set({ metadata: { retiredAt: at } })
+					.where(eq(pgOrganizations.id, "other"));
+				expect(await getOidcOrganization(db, "other")).toBeUndefined();
 			});
-			expect(
-				await resolveOidcSessionContext(db, "session", expiresAt),
-			).toBeUndefined();
-			expect(
-				await resolveOidcMember(
-					db,
-					"other",
-					"https://identity.example",
-					"subject",
-				),
-			).toBeUndefined();
-			const membersTable = coreTable(db, organizationMembers);
-			await db
-				.update(membersTable)
-				.set({ status: "deactivated" })
-				.where(eq(membersTable.id, "member"));
-			expect(
-				(await resolveOidcSessionContext(db, "session", expiresAt - 1))?.member,
-			).toBeUndefined();
-			expect(
-				await resolveOidcMember(
-					db,
-					"org",
-					"https://identity.example",
-					"subject",
-				),
-			).toBeUndefined();
-			await deleteOidcSession(db, "session");
-			expect(
-				await resolveOidcSessionContext(db, "session", expiresAt - 1),
-			).toBeUndefined();
-			await db
-				.update(coreTable(db, organizations))
-				.set({ metadata: { retiredAt: at } })
-				.where(eq(coreTable(db, organizations).id, "other"));
-			expect(await getOidcOrganization(db, "other")).toBeUndefined();
-		});
 
 		it("locks benchmark definitions and grants eligibility only to the built-in pair", async () => {
 			await createGraphRetrievalBenchmarkSuite(db, {
