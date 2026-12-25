@@ -32,8 +32,13 @@ export interface ManagedLaneSession {
 	session: AgentSession;
 }
 
+/** How long a send that timed out may still arrive before the brief is sent again. */
+const lateDeliveryMs = 30_000;
+
 export interface LaneSessionDelivery {
 	pending?: AgentSessionSnapshot["pending"];
+	/** The turn text is the pending turn's own brief, so it may be sent again if it never arrived. */
+	resendAbsent?: boolean;
 	beforeSend?: () => Promise<void>;
 	checkpoint?: (pending: NonNullable<AgentSessionSnapshot["pending"]>) => void;
 	onTurnStarted?: () => void;
@@ -57,6 +62,7 @@ export async function runSessionTurn(
 		onNativeActivity?: (value: NativeProviderActivity) => void;
 		providerStallMs?: number;
 		stopAfterMs?: number;
+		lateDeliveryMs?: number;
 	} = {},
 ): Promise<
 	Partial<AgentTurnTelemetry> & {
@@ -172,17 +178,29 @@ export async function runSessionTurn(
 		pending = snapshot.pending;
 	};
 	try {
+		let recovered: Awaited<ReturnType<AgentSession["recover"]>> | undefined;
 		if (pending) {
 			const { marker, turnId } = pending;
+			const recover = () => runtime.read(() => session.recover(marker, turnId));
+			recovered = await recover();
+			if (recovered === "absent" && delivery.resendAbsent) {
+				await sleep(options.lateDeliveryMs ?? lateDeliveryMs);
+				recovered = await recover();
+			}
 			if (
-				(await runtime.read(() => session.recover(marker, turnId))) !==
-				"delivered"
+				recovered !== "delivered" &&
+				!(recovered === "absent" && delivery.resendAbsent)
 			)
 				throw new Error(
 					"Agent delivery is unconfirmed; the brief was not sent again",
 				);
-			save(session.snapshot());
-		} else {
+		}
+		if (recovered === "delivered") save(session.snapshot());
+		else {
+			if (pending)
+				console.error(
+					"[agent] the session has no run and no message; sending the brief again",
+				);
 			for (;;) {
 				const blocked = checkStart();
 				if (blocked) return blocked;
@@ -197,7 +215,8 @@ export async function runSessionTurn(
 			if (blocked) return blocked;
 			await runtime.startTurn(
 				session,
-				{ text, marker: `[Tedix turn ${randomUUID()}]` },
+				// A repeated brief keeps its marker, so either copy can be recognized.
+				{ text, marker: pending?.marker ?? `[Tedix turn ${randomUUID()}]` },
 				async (snapshot) => save(snapshot),
 			);
 		}

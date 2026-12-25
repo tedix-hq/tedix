@@ -541,9 +541,21 @@ export function watchT3Turn(
 	);
 }
 
+/**
+ * The run a sent brief started. Undefined only when the thread has no run and
+ * no message at all, so T3 has nothing from that send.
+ */
 export async function recoverT3Run(threadId: string, pending: T3TurnReceipt) {
 	if (pending.runId) return pending.runId;
 	const state = await readT3Thread(threadId, 12);
+	if (
+		!state.messages.length &&
+		!state.attempts?.length &&
+		!state.thread.latestRunId &&
+		!state.thread.pendingRequestCount &&
+		t3Idle(state.thread)
+	)
+		return;
 	const matches = state.messages.filter(
 		(row) => row.role === "user" && row.text.endsWith(pending.marker),
 	);

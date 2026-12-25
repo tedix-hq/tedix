@@ -219,8 +219,10 @@ export function createRunTurn(
 									marker: resumeT3Turn.marker,
 									turnId: resumeT3Turn.runId,
 								},
+								resendAbsent: receipt.firstTurnPending,
 								beforeSend: renewAttemptCredential,
 								checkpoint: (turn) => {
+									if (turn.turnId) delete receipt.firstTurnPending;
 									receipt.t3Turn = {
 										marker: turn.marker,
 										runId: turn.turnId,

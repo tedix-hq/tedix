@@ -20,6 +20,10 @@ import { tickTakeoverHost } from "./runner-tick";
 import { takeOverRetainedRuns } from "./tick-takeover";
 import { WorkRunner } from "./work-runner";
 import { followUpRefusal } from "./run-steering";
+import {
+	AgentTurnUnconfirmedError,
+	type LaneSessionDelivery,
+} from "./lane-session";
 import { mainWorkCommits } from "./lane-landing";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { provisionLaneWorktree } from "./lane-worktree";
@@ -1304,6 +1308,67 @@ describe("dispatcher admission", () => {
 		f.releases[0]!();
 		await replacement.drain();
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
+	});
+	it("resumes an undelivered first turn with its full brief", async () => {
+		const f = fixture({ executor: "t3" });
+		f.items[0]!.metadata = {
+			executor: "t3",
+			laneDispatch: { executor: "t3", model: "claudeAgent/test" },
+		};
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		f.control.uniqueAttempts = true;
+		f.control.heartbeatExpiry = true;
+		f.control.releaseTurnsImmediately = true;
+		f.deps.t3Probe = async () => ({
+			environmentId: "test",
+			capabilities: [],
+			providers: [
+				{
+					id: "claudeAgent",
+					available: true,
+					models: [{ id: "test" }],
+					headroom: () => 90,
+				},
+			],
+		});
+		f.deps.prepareHostedSession = async () => ({
+			thread: { id: "thread-1", cliVersion: "0.1.17" },
+			model: "test",
+			modelProvider: "claudeAgent",
+			openSession: async () => {
+				throw new Error("Use the simulated launcher");
+			},
+		});
+		const launch = f.deps.launch!;
+		const turns: Array<LaneSessionDelivery | undefined> = [];
+		f.deps.launch = async (args, deps) => {
+			turns.push(deps?.managedSession);
+			if (turns.length === 1) {
+				f.briefs.push(readFileSync(args[args.indexOf("--brief") + 1]!, "utf8"));
+				deps!.managedSession!.checkpoint!({ marker: "first" });
+				throw new AgentTurnUnconfirmedError("send timed out");
+			}
+			deps!.managedSession!.checkpoint!({ marker: "first", turnId: "run-1" });
+			return launch(args, deps);
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		exposeLiveAttempt(f);
+		const replacement = f.restart();
+		await replacement.tick();
+		await until(() => turns.length === 2);
+		await replacement.drain();
+		expect(turns[1]).toMatchObject({
+			pending: { marker: "first" },
+			resendAbsent: true,
+		});
+		expect(f.briefs).toHaveLength(2);
+		expect(f.briefs[1]).toBe(f.briefs[0]!);
+		expect(readReceipt(f.dir).firstTurnPending).toBeUndefined();
 	});
 	it("reads the Attempt limit once per Work version and checks again after a grant", async () => {
 		const { dispatcher, items, events, control } = fixture({

@@ -25,7 +25,8 @@ session, and starts its Work Attempt. It sends the brief and follow-ups with
 the Work lease and checks the declared result before settlement. A fresh
 Attempt gets its own T3 thread. A runner restart checks the saved turn under
 the original Attempt. If a send cannot be confirmed, the runner looks for its
-receipt before sending any more work.
+receipt before sending any more work. It sends the first brief again only when
+the thread still shows no run and no message 30 seconds after the first check.
 A run that ends while a task it started in the background, such as a queued
 push, is still running does not settle yet. T3 continues the thread when the
 task ends, and that answer settles the Attempt. The wait lasts at most two

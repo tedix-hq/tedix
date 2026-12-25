@@ -162,7 +162,11 @@ export interface AgentSession {
 	turnProcessId?(): number | undefined;
 	/** True only when the provider confirms the active turn has no open work. */
 	confirmStallSafe?(): Promise<boolean>;
-	/** Only "resend" authorizes the caller to checkpoint and send a continuation. */
+	/**
+	 * "resend" authorizes the caller to checkpoint and send a continuation.
+	 * "absent" means the provider holds nothing from the send. A slow provider
+	 * may still apply it, so read again after a pause before sending once more.
+	 */
 	recover(
 		marker: string,
 		turnId?: string,

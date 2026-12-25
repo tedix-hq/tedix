@@ -393,7 +393,7 @@ function t3Session(
 		if (controller.signal.aborted) throw new Error("Agent session is closed");
 		const receipt =
 			snapshot.pending?.marker === marker ? snapshot.pending : { marker };
-		let turnId: string;
+		let turnId: string | undefined;
 		try {
 			turnId = await recoverT3Run(snapshot.sessionId, {
 				marker,
@@ -402,6 +402,11 @@ function t3Session(
 		} catch (error) {
 			if (error instanceof T3Unavailable) throw error;
 			return "unknown";
+		}
+		if (!turnId) {
+			// Nothing arrived, so the same marker may be sent again.
+			delete snapshot.pending;
+			return "absent";
 		}
 		snapshot.pending = { marker, turnId };
 		observe(turnId, marker);

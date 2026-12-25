@@ -5,19 +5,24 @@ import {
 	managedTurnSamples,
 } from "../../managed-request-samples";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { t3AgentIdentity } from "./t3-adapter";
+import { AgentRuntime } from "../../agent-runtime";
+import { runSessionTurn, type LaneSessionDelivery } from "../../lane-session";
+import t3Adapter, { t3AgentIdentity } from "./t3-adapter";
 import { answerDeadline } from "../../answer-deadline";
 import { T3Connection } from "./t3-connection";
 import { T3Unavailable } from "./t3-connection-types";
 import {
+	minimumT3Version,
 	isCompatibleT3Version,
 	isT3StatementFailure,
 	t3CliFailure,
@@ -640,3 +645,145 @@ it("keeps a finished run open until a read has its token counts", async () => {
 		else process.env.T3CODE_CLI_PATH = previous;
 	}
 }, 20_000);
+
+it.each([
+	{ name: "sends a brief again when its thread never received it", sends: 2 },
+	{ name: "does not repeat a brief its thread already shows", sends: 1 },
+])(
+	"$name",
+	async ({ sends }) => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "t3-resend-")));
+		dirs.push(root);
+		mkdirSync(join(root, "userdata"));
+		writeFileSync(
+			join(root, "userdata", "server-runtime.json"),
+			JSON.stringify({
+				origin: "http://127.0.0.1:3773",
+				serverVersion: minimumT3Version,
+			}),
+		);
+		const cli = join(root, "t3");
+		const received = join(root, "received");
+		// The first send times out and T3 keeps nothing of it.
+		writeFileSync(
+			cli,
+			`#!/bin/sh
+[ "$1" = --version ] && echo ${minimumT3Version} && exit
+echo x >> "${root}/sends"
+if [ "$(wc -l < "${root}/sends")" -eq 1 ]; then
+	cat > /dev/null
+	echo "request timed out" >&2
+	exit 1
+fi
+cat > "${received}"
+echo '{"runId":"run-1"}'
+`,
+			{ mode: 0o755 },
+		);
+		const saved = [process.env.T3CODE_HOME, process.env.T3CODE_CLI_PATH];
+		process.env.T3CODE_HOME = root;
+		process.env.T3CODE_CLI_PATH = cli;
+		const spies = [
+			spyOn(connection, "hold").mockReturnValue(() => {}),
+			spyOn(connection, "connect").mockRejectedValue(new Error("offline")),
+			spyOn(connection, "thread").mockImplementation(
+				() =>
+					({
+						id: "thread-1",
+						status: existsSync(received) ? "completed" : "idle",
+						latestRunId: existsSync(received) ? "run-1" : null,
+						activeRunId: null,
+						providerInstanceId: "claudeAgent",
+						modelSelection: { model: "test" },
+						worktreePath: root,
+						pendingRuntimeRequest: null,
+					}) as unknown as ReturnType<typeof connection.thread>,
+			),
+			spyOn(connection, "request").mockImplementation(async () =>
+				existsSync(received)
+					? {
+							messages: [
+								{
+									role: "user",
+									runId: "run-1",
+									text: readFileSync(received, "utf8"),
+								},
+								{ role: "assistant", runId: "run-1", text: "Done" },
+							],
+							providerTurns: [
+								{
+									id: "turn-1",
+									runAttemptId: "run-1",
+									status: "completed",
+									turnTokenUsage: { inputTokens: 1, outputTokens: 1 },
+								},
+							],
+						}
+					: { messages: [] },
+			),
+		];
+		const checkpoints: NonNullable<LaneSessionDelivery["pending"]>[] = [];
+		const run = async (delivery: LaneSessionDelivery = {}) => {
+			const runtime = new AgentRuntime(t3Adapter);
+			const settings = {};
+			const model = "claudeAgent/test";
+			const session = await runtime.openSession({
+				cwd: root,
+				model,
+				settings,
+				resume: {
+					version: 1,
+					sessionId: "thread-1",
+					cwd: root,
+					model,
+					settings,
+				},
+			});
+			return runSessionTurn(
+				{ runtime, session },
+				"The full brief",
+				{ ...delivery, checkpoint: (pending) => checkpoints.push(pending) },
+				{ lateDeliveryMs: 0 },
+			);
+		};
+		try {
+			if (sends === 2) {
+				await expect(run()).rejects.toThrow("timed out");
+				const pending = checkpoints.at(-1)!;
+				// Without its own brief at hand, a resumed run must not send another text.
+				await expect(run({ pending })).rejects.toThrow("not sent again");
+				expect(await run({ pending, resendAbsent: true })).toMatchObject({
+					exit: 0,
+					message: "Done",
+				});
+			} else {
+				// The thread shows the brief, but the runner stopped before saving that.
+				const pending = { marker: "[Tedix turn saved]" };
+				writeFileSync(join(root, "sends"), "x\n");
+				writeFileSync(received, `The full brief\n\n${pending.marker}`);
+				expect(await run({ pending, resendAbsent: true })).toMatchObject({
+					exit: 0,
+					message: "Done",
+				});
+			}
+			expect(readFileSync(join(root, "sends"), "utf8")).toBe(
+				"x\n".repeat(sends),
+			);
+			expect(new Set(checkpoints.map(({ marker }) => marker)).size).toBe(1);
+			expect(checkpoints.at(-1)).toMatchObject({ turnId: "run-1" });
+			expect(readFileSync(received, "utf8")).toBe(
+				`The full brief\n\n${checkpoints.at(-1)!.marker}`,
+			);
+		} finally {
+			for (const spy of spies) spy.mockRestore();
+			for (const [index, name] of [
+				"T3CODE_HOME",
+				"T3CODE_CLI_PATH",
+			].entries()) {
+				if (saved[index] === undefined) delete process.env[name];
+				else process.env[name] = saved[index];
+			}
+		}
+	},
+	20_000,
+);

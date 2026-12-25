@@ -69,8 +69,12 @@ export async function runSessionTurn(turnBrief: string, input: SessionTurn) {
 			throw new Error("Run has no active session or lease");
 		if (receipt.firstTurnPending) {
 			if (input.stopping()) throw new RunnerStoppingError();
-			delete receipt.firstTurnPending;
-			input.save();
+			// A managed session clears this once its provider confirms the turn, so
+			// a brief that never arrived is built in full again.
+			if (!thread.openSession) {
+				delete receipt.firstTurnPending;
+				input.save();
+			}
 		}
 		return input.launch([
 			"run",
