@@ -151,19 +151,9 @@ export default defineConfig(({ mode }) => {
 				DESCOPE_BASE_URL: bindings.text(
 					local ? localLane.descopeBaseUrl : liveUrl("auth"),
 				),
-				// The provider-host cohort resolves its identity on this OS tenant: an
-				// organization id, not the Descope tenant id.
-				PROVIDER_COHORT_OS_TENANT_ID: bindings.text(
-					live.vars("os", "PROVIDER_COHORT_OS_TENANT_ID", PLACEHOLDER),
-				),
-				PROVIDER_COHORT_EXTERNAL_TENANT_ID: bindings.text(
-					live.vars("os", "PROVIDER_COHORT_EXTERNAL_TENANT_ID", PLACEHOLDER),
-				),
-				// Optional: without it the provider cohort answers 503. Local runs
-				// never use it, so it is not declared there (no missing-secret warning).
 				...(local
 					? { TEDIX_LOCAL_DEMO_ENABLED: bindings.text(localLane.demoEnabled) }
-					: { TEDIX_PROVIDER_COHORT_API_KEY: bindings.secret() }),
+					: {}),
 				GIT_SHA: bindings.text(releaseSha),
 				RELEASE_REPOSITORY: bindings.text(
 					runtimeEnv?.RELEASE_REPOSITORY ?? PLACEHOLDER,

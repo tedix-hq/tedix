@@ -808,7 +808,6 @@ describe("workstation admission runtime identity", () => {
 			.where(eq(pgTables.tedis.id, "tedi-cto-agent"))
 			.returning();
 		const context = createContext(db, {
-			env: { WORKSTATION_AUTO_DISPATCH_ENABLED: automatic ? "true" : "false" },
 			...(automatic ? { userSub: "operator-1" } : {}),
 		}) as BaseContext & { waitUntilPromises: Promise<unknown>[] };
 		const client = createKernelRuntimeClient(context);

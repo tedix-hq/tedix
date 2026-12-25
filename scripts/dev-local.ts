@@ -115,7 +115,6 @@ const LOCAL_VARS: Record<string, string> = {
 	STRIPE_BILLING_PORTAL_CONFIGURATION_ID: "local-development-disabled",
 	STRIPE_TEST_BILLING_PORTAL_CONFIGURATION_ID: "local-development-disabled",
 	DATAFORSEO_MANAGED_ENABLED: "false",
-	KERNEL_EXECUTE: "false",
 	TEDIX_LOCAL_DEMO_ENABLED: "true",
 	TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
 	TEDIX_FLEET_AUTHORITY_MODE: "disabled",
@@ -134,13 +133,11 @@ const LOCAL_VARS: Record<string, string> = {
 
 // Explicit shell overrides affect generated local config only, not tracked files.
 // The prefix isolates overrides from ambient variables such as ENVIRONMENT:
-// `TEDIX_DEV_VAR_KERNEL_EXECUTE=true bun dev`.
+// `TEDIX_DEV_VAR_TEDIX_LOCAL_DEMO_ENABLED=false bun dev`.
 const SHELL_VAR_OVERRIDE_PREFIX = "TEDIX_DEV_VAR_";
 
 // Allow behavior switches, never account, credential, or endpoint wiring.
 const SHELL_OVERRIDABLE_VARS = new Set([
-	// Enable local kernel turn execution.
-	"KERNEL_EXECUTE",
 	// Select a model on the already configured Workers AI account/gateway.
 	"KERNEL_WORKERS_AI_MODEL",
 	// Disable demo seeding to test an empty first run.
@@ -424,8 +421,6 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 	if (localInferenceBackend && isApi) {
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
-		// Local inference uses Home's normal approval/execution lane.
-		vars.KERNEL_EXECUTE = "true";
 		vars.KERNEL_ROUTE_HEDGE_AFTER_MS = "0";
 	}
 	if (localModel && (isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME)) {

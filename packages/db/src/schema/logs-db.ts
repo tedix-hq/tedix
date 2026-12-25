@@ -16,9 +16,10 @@
  *   inserts and compare-and-set reads need them there. The retention job's
  *   `move_to_logs_db` mode copies rows older than the keep window here,
  *   verifies the copy, and only then removes them from the main database.
- * - `external_agent_attributions`: the guarded pilot writes verified MCP
- *   receipts without Work or review authority here after checking the core
- *   credential. Receipt lookups cover core and every bound partition.
+ * - `external_agent_attributions`: new receipts are written to core. The
+ *   retention job moves verified MCP receipts without Work or review authority
+ *   here once they are at least 7 days old. Receipt lookups read core first,
+ *   then every bound partition and archive.
  *
  * - `tedi_call_costs`: verified copies of eligible platform gateway receipts
  *   and settled organization calls. Core holds the source rows and the gateway

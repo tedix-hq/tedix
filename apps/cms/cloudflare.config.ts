@@ -142,9 +142,6 @@ export default defineConfig(({ mode }) => {
 						? "cms-image-generations-production"
 						: "cms-image-generations",
 				}),
-				// Backs env.AI.run/toMarkdown and the AI Gateway providers listed in
-				// AI_GATEWAY_BINDING_PROVIDERS. To move a provider back to HTTPS,
-				// shorten that list; do not remove this binding.
 				AI: bindings.ai(),
 				// Remote-only; the isolated lane omits them.
 				...(!local
@@ -170,15 +167,6 @@ export default defineConfig(({ mode }) => {
 					: {}),
 				ENVIRONMENT: bindings.text(production ? "production" : "development"),
 				GIT_SHA: bindings.text(releaseSha),
-				AI_GATEWAY_ACCOUNT_ID: bindings.text(
-					live.aiGateway("accountId", PLACEHOLDER),
-				),
-				AI_GATEWAY_ID: bindings.text(live.aiGateway("llmId", PLACEHOLDER)),
-				// Provider paths served by the in-account gateway, which ride the AI
-				// binding instead of public HTTPS and CF_AI_GATEWAY_TOKEN.
-				AI_GATEWAY_BINDING_PROVIDERS: bindings.text(
-					live.vars("cms", "AI_GATEWAY_BINDING_PROVIDERS", PLACEHOLDER),
-				),
 				...(local
 					? {
 							DESCOPE_PROJECT_ID: bindings.text(localLane.descopeProjectId),
@@ -192,8 +180,6 @@ export default defineConfig(({ mode }) => {
 							CF_ACCOUNT_ID: bindings.secret(),
 							PLATFORM_SERVICE_TOKEN: bindings.secret(),
 							CMS_INTERNAL_AUTH_TOKEN: bindings.secret(),
-							GEMINI_API_KEY: bindings.secret(),
-							CF_AI_GATEWAY_TOKEN: bindings.secret(),
 						}),
 			},
 		}),

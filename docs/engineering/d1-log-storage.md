@@ -13,8 +13,8 @@ app needs exact event bodies, identifiers, tenant filters and ordered
 timelines, not sampled aggregates.
 
 The `LOGS_DB` binding enables merged reads. Without it, readers use the
-main database. Direct MCP attribution writes also need the pilot setting
-described below.
+main database. MCP attribution receipts are always written to the main
+database; only the retention job moves eligible ones to `LOGS_DB`.
 
 ## Where each class goes
 
@@ -29,7 +29,7 @@ described below.
 | `tedi_usage_events`, `widget_events`            | Main D1                                                                                               | `move_to_logs_db`, 30-day floor (formerly deleted at 30 days)     |
 | `workflow_run_ledger`                           | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; finished runs only               |
 | `skill_run_artifacts`                           | Pointer row in main D1; body in the private artifact bucket when over 4 KiB                           | `move_to_logs_db`                                                 |
-| `external_agent_attributions`                   | Core by default. Eligible pilot receipts go to `LOGS_DB`.                                             | `move_to_logs_db`, 7-day floor; eligible MCP receipts only        |
+| `external_agent_attributions`                   | Main database                                                                                         | `move_to_logs_db`, 7-day floor; eligible MCP receipts only        |
 | Workflow source snapshots                       | Main D1 `skill_workflow_sources`, one row per skill and SHA-256                                       | n/a                                                               |
 | `tedi_call_costs`                               | Core, with verified copies at settlement for the organization pilot                                   | `copy_to_logs_db`, 90-day floor for eligible platform receipts    |
 | Other financial ledgers, security audit, grants | Main D1                                                                                               | Not moved by these policies                                       |
