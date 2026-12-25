@@ -231,6 +231,8 @@ export function createMachineToolsLoop(options: {
 	claim: (input: MachineToolClaimInput) => Promise<unknown>;
 	handlers: Partial<Record<string, MachineToolHandler>>;
 	writeUnavailable?: () => string | undefined;
+	/** Holds a write while the machine cannot yet say whether it may run. */
+	writeHeld?: () => Promise<void> | undefined;
 	/** True while the owner paused machine tools: new calls fail at once. */
 	paused?: () => boolean;
 	/** Tool name and outcome only: never an input or an answer. */
@@ -287,24 +289,30 @@ export function createMachineToolsLoop(options: {
 		lastCallAt = Date.now();
 		const startedAt = lastCallAt;
 		const tool = String(call.tool);
-		const unavailable = options.paused?.()
-			? MACHINE_TOOLS_PAUSED_MESSAGE
-			: isMachineWriteTool(tool) && options.writeUnavailable?.();
 		runningCallIds.add(callId);
-		const work = (
-			unavailable
-				? Promise.resolve({ ok: false as const, error: unavailable })
-				: answerMachineToolCall(options.handlers, tool, call.input, {
-						callId,
-						...requester(call.requestedBy),
-						signal: shutdown.signal,
-						onChatText: localChat ? onChatText : undefined,
-						commandSession:
-							typeof call.commandSession === "string"
-								? call.commandSession
-								: undefined,
-					})
-		)
+		const run = async () => {
+			const write = isMachineWriteTool(tool);
+			const held =
+				write && !options.paused?.() ? options.writeHeld?.() : undefined;
+			if (held) await held;
+			const unavailable = shutdown.signal.aborted
+				? "The runner on this computer is restarting, so nothing was run. Try again in a minute"
+				: options.paused?.()
+					? MACHINE_TOOLS_PAUSED_MESSAGE
+					: write && options.writeUnavailable?.();
+			if (unavailable) return { ok: false as const, error: unavailable };
+			return answerMachineToolCall(options.handlers, tool, call.input, {
+				callId,
+				...requester(call.requestedBy),
+				signal: shutdown.signal,
+				onChatText: localChat ? onChatText : undefined,
+				commandSession:
+					typeof call.commandSession === "string"
+						? call.commandSession
+						: undefined,
+			});
+		};
+		const work = run()
 			.then((outcome) => {
 				pendingChatText.delete(callId);
 				const result = { callId, ...outcome };

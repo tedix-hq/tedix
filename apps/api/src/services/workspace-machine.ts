@@ -13,6 +13,7 @@ import {
 	workspaceMachineAccess,
 } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
+import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { findMachineDeviceForName } from "@tedix/db/queries/machine-devices";
 import {
@@ -29,6 +30,7 @@ import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { readStoredMachineToolInput } from "./machine-claim-round";
 import { commandRecoveryWindow } from "./machine-command-recovery";
+import { terminalOpenGrant } from "./machine-terminals";
 import {
 	machineConnectionStub,
 	pushMachineToolCalls,
@@ -175,6 +177,23 @@ export async function useWorkspaceMachine(
 						: machines,
 				};
 			}
+			case "grantCovers": {
+				const { machine: machineName, tool, input: raw } = request.call;
+				const checked = parseMachineToolInput(tool, raw);
+				return {
+					status: "grant",
+					covered:
+						tool === "terminal_open" &&
+						requester.type === "tedi" &&
+						checked.ok &&
+						(await terminalOpenGrant(deps, {
+							orgId,
+							tediId: requester.id,
+							machineName,
+							input: checked.input,
+						})) !== undefined,
+				};
+			}
 			case "call": {
 				const name = request.call.machine;
 				if (request.retryOnReconnect && shared)
@@ -191,6 +210,7 @@ export async function useWorkspaceMachine(
 					tediMayWrite: true,
 					workspaceChat: true,
 					workspacePerson: member.userId,
+					underGrant: request.underGrant,
 					workspaceCommandRetryOwner: request.retryOnReconnect
 						? member.userId
 						: undefined,

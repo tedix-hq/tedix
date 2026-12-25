@@ -363,12 +363,24 @@ give it in two ways:
 - **Each time.** In a Home chat, you get an approval card when the tedi wants to
   open a terminal, and one for what it wants to type. If you choose to allow
   typing for the rest of the chat, that covers the one terminal on the card and
-  no other. In a workspace chat, everything the tedi types asks you first, also
-  when the chat is set to **Auto**.
+  no other. In a workspace chat, opening a terminal follows the chat's approval
+  mode.
 - **For a while.** Open **Machine grants**, choose the Mac and the tedi, pick
-  **Live terminals** and how long it lasts. The tedi can then open terminals and
-  type into them without a card. You can limit the grant to terminals that start
-  in one approved folder.
+  **Live terminals** and how long it lasts. The tedi can then open terminals
+  without a card, also in a workspace chat. You can limit the grant to terminals
+  that start in one approved folder; opening one anywhere else still asks.
+
+In a Home chat or a run without a person, the grant also covers typing. A
+workspace chat is stricter, with or without the grant:
+
+- everything the tedi types asks you first, also when the chat is set to
+  **Auto**;
+- opening a terminal with a command that can delete data, such as
+  `rm -rf build`, asks you first;
+- a chat set to **Read only** opens no terminal.
+
+While **Assigned tasks** is on and the tedi has a task running on this Mac, the
+grant does not count, as described above.
 
 Reading and closing a terminal never needs a card, because nothing is typed.
 
@@ -401,14 +413,24 @@ Do not ask a tedi to type a password. What it types is stored with the call.
 - A terminal closes after 2 hours without use, and always after 24 hours.
 - The Mac keeps the last 4 MiB of a terminal's output. When a tedi asks for
   older output, the answer says how much is gone.
-- Tedix closes a tedi's terminals within about a minute when its grant ends or
-  you revoke it, when the tedi is retired, or when the Mac gets another owner. A
-  person's terminals close when that person leaves the organization. Turning off
-  write tools, on the Mac or for the organization, closes all of them.
+- **Revoking a Live terminals grant closes every terminal that tedi has open on
+  that Mac** within about a minute, including those you allowed with an approval
+  card and those another grant would still cover. Terminals of other tedis and
+  people stay open. If you approve a new terminal afterwards, it stays open.
+- When a grant runs out by itself, only the terminals opened under it close.
+  Those you allowed with a card stay open.
+- Tedix also closes a tedi's terminals when the tedi is retired or the Mac gets
+  another owner. A person's terminals close when that person leaves the
+  organization. Turning off write tools, on the Mac or for the organization,
+  closes all of them.
 - Closing happens while Tedix is running on the Mac. If Tedix is not running,
   nobody can use the terminals, and each one still ends after 24 hours.
 - Choosing **Pause machine tools** stops tedis from using terminals but leaves
   the programs in them running. The 2-hour limit still counts.
+
+When Tedix restarts on the Mac, for example after an update, a new call waits up
+to a minute for it to come back. If it takes longer, the tedi is told that
+nothing was run and to try again.
 
 If the Mac loses its connection while a tedi is typing, Tedix reports that it is
 **unknown whether this was typed**. It never types the text a second time by

@@ -12,6 +12,7 @@ import {
 	isMachineTerminalUse,
 	isMachineWriteTool,
 	machineCallNeedsPerson,
+	machineToolNotAccepted,
 	needsMachineWriteApproval,
 	type HomeMachineWriteTool,
 } from "@tedix/api-contract/schemas/machine-tool-names";
@@ -35,7 +36,7 @@ import {
 import { pushMachineToolCalls } from "./machine-connections";
 import { attemptCheckoutDecision } from "./machine-attempt-checkout";
 import { machineGrantApproval } from "./machine-grants";
-import { ownOpenTerminal } from "./machine-terminals";
+import { ownOpenTerminal, terminalOpenGrant } from "./machine-terminals";
 import type { MachineCallRequest } from "./machine-tool-call-model";
 import {
 	commandRecoveryWindow,
@@ -82,6 +83,8 @@ export async function queueMachineToolCall(
 		workspaceChat?: boolean;
 		/** The person a tedi acts for in a workspace chat. */
 		workspacePerson?: string;
+		/** The workspace chat showed no card because a grant covers this call. */
+		underGrant?: boolean;
 		input: MachineCallRequest;
 		/** Set only after validating a stored human decision. */
 		approvedWrite?: { callId: string; receipt: MachineWriteApproval };
@@ -184,7 +187,11 @@ export async function queueMachineToolCall(
 			"tool_not_accepted",
 			createError(
 				ErrorCodes.BAD_REQUEST,
-				`${machine.machineName} does not accept ${input.tool}`,
+				machineToolNotAccepted(
+					machine.machineName,
+					input.tool,
+					machine.machineTools,
+				),
 			),
 			machine.machineName,
 		);
@@ -270,20 +277,38 @@ export async function queueMachineToolCall(
 			: undefined;
 	const grantApproval = held
 		? held.approval
-		: requester.type === "tedi" &&
-			  !params.approvedWrite &&
-			  (grantRequired || asksOwner)
-			? await machineGrantApproval(deps, {
-					orgId,
-					tediId: requester.id,
-					machineName: machine.machineName,
-					tool: input.tool,
-					// A folder grant covers a terminal by where that terminal started.
-					input: terminal
-						? { ...checked.input, folder: terminal.folder ?? "" }
-						: checked.input,
-				})
-			: undefined;
+		: params.underGrant
+			? requester.type === "tedi" && input.tool === "terminal_open"
+				? await terminalOpenGrant(deps, {
+						orgId,
+						tediId: requester.id,
+						machineName: machine.machineName,
+						input: checked.input,
+					})
+				: undefined
+			: requester.type === "tedi" &&
+				  !params.approvedWrite &&
+				  (grantRequired || asksOwner)
+				? await machineGrantApproval(deps, {
+						orgId,
+						tediId: requester.id,
+						machineName: machine.machineName,
+						tool: input.tool,
+						// A folder grant covers a terminal by where that terminal started.
+						input: terminal
+							? { ...checked.input, folder: terminal.folder ?? "" }
+							: checked.input,
+					})
+				: undefined;
+	if (params.underGrant && !grantApproval)
+		throw await refuse(
+			"write_scope_missing",
+			createError(
+				ErrorCodes.FORBIDDEN,
+				`The Live terminals permission on ${machine.machineName} just ended, so nothing was opened. Call again to ask the person`,
+			),
+			machine.machineName,
+		);
 	if (held && !grantApproval && (grantRequired || !asksOwner))
 		throw await refuse(
 			"write_scope_missing",

@@ -2,7 +2,11 @@ import type { BindingTurn, TurnPolicy } from "./workspace-binding-call";
 import type { WorkspaceFileState } from "@tedix/api-contract/schemas/workspace-file-action";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import type { Actor, Source } from "@tedix/agent-governance/types";
-import { actionClass, TEDI_TOOL_RESOURCE } from "./approval-modes";
+import {
+	actionClass,
+	MACHINE_WRITE_RESOURCE,
+	TEDI_TOOL_RESOURCE,
+} from "./approval-modes";
 import {
 	type StagedCapture,
 	stagingAccountability,
@@ -10,6 +14,7 @@ import {
 } from "./staged-changes";
 import { buildWorkspaceBindings } from "./bindings";
 import { CommandRules, commandRuleScope } from "./command-rules";
+import type { MachineCallInput } from "./machine-rpc";
 import { createWebPort } from "./web";
 import type { WorkspaceScope } from "./env";
 import type {
@@ -90,16 +95,11 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 						computerReadsHeld: policy.shared,
 						personSent: policy.personSent,
 						approvalRequestId,
-						commandAllowed: async (call) => {
+						allowedWithoutCard: async (call) => {
 							if (!machine || !accountActor) return false;
 							const args = Array.isArray(call.args) ? call.args : [call.args];
-							const rule = commandRuleScope(
-								call.resource,
-								call.operation,
-								args,
-							);
+							// What always asks, such as a destructive command, still does.
 							if (
-								!rule ||
 								actionClass({
 									...call,
 									args,
@@ -107,11 +107,23 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 								}) === "always"
 							)
 								return false;
+							if (
+								call.resource === MACHINE_WRITE_RESOURCE &&
+								(await machine.terminalGranted(args[0] as MachineCallInput))
+							)
+								return "machine_owner_grant";
+							const rule = commandRuleScope(
+								call.resource,
+								call.operation,
+								args,
+							);
+							if (!rule) return false;
 							const rules = new CommandRules(host.store);
 							return (
 								rules.has(accountActor.id, rule) &&
 								(await machine.isOwn(rule.machine)) &&
-								rules.has(accountActor.id, rule)
+								rules.has(accountActor.id, rule) &&
+								"saved_command_approval"
 							);
 						},
 						approvedAll: (resource, cls) =>

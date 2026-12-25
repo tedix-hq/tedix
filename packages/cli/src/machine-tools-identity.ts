@@ -151,13 +151,18 @@ function servingWritePolicy(
 	} catch {}
 }
 
-/** Advertise writes only when the serving process has checked the organization policy. */
+/**
+ * The write tools stay listed unless the organization policy is known to be
+ * off. While the serving process restarts or cannot read the policy, a call
+ * waits in the queue instead of being refused as a tool this machine lacks.
+ * The server and the serving process each check the policy before a write runs.
+ */
 export function reportedMachineToolsIdentity(
 	env: NodeJS.ProcessEnv,
 	now = Date.now(),
 ) {
 	const identity = machineToolsIdentity(env);
-	if (!identity.write || servingWritePolicy(env, identity, now) === "allow")
+	if (!identity.write || servingWritePolicy(env, identity, now) !== "off")
 		return identity;
 	return {
 		...identity,

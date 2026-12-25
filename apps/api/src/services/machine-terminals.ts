@@ -4,12 +4,15 @@
  * keeps the terminal itself; it checks the opener again on every call.
  */
 
+import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { machineToolGrantRevokedSince } from "@tedix/db/queries/machine-grants";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import { getMachineWritesOff } from "@tedix/db/queries/runner-policy";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
+import { attemptCheckoutDecision } from "./machine-attempt-checkout";
 import type { MachineToolRequester } from "./machine-change-records";
 import { readStoredMachineToolInput } from "./machine-claim-round";
 import { machineGrantApproval } from "./machine-grants";
@@ -47,7 +50,31 @@ export async function ownOpenTerminal(
 	return typeof input.folder === "string" ? { folder: input.folder } : {};
 }
 
-/** True while the one who opened this terminal may still use it. */
+/**
+ * The approval a Live terminals grant gives for opening this terminal, or
+ * undefined. While the owner's own-checkout switch holds the tedi to its
+ * running task, no such grant counts.
+ */
+export async function terminalOpenGrant(
+	deps: Deps,
+	params: {
+		orgId: string;
+		tediId: string;
+		machineName: string;
+		input: MachineToolInput;
+	},
+) {
+	const call = { ...params, tool: "terminal_open" };
+	return (await attemptCheckoutDecision(deps.db, call))
+		? undefined
+		: machineGrantApproval(deps, call);
+}
+
+/**
+ * True while the one who opened this terminal may still use it. Revoking a
+ * tedi's Live terminals grant ends every terminal it opened there before,
+ * however that one was allowed. A grant that runs out ends only its own.
+ */
 async function stillAllowed(
 	deps: Deps,
 	orgId: string,
@@ -81,6 +108,16 @@ async function stillAllowed(
 	const tediId = opened.requestedById;
 	const tedi = await getTediByIdForOrganization(deps.db, tediId, orgId);
 	if (!tedi || tedi.retiredAt !== null) return false;
+	if (
+		await machineToolGrantRevokedSince(deps.db, {
+			orgId,
+			machineName,
+			grantee: { type: "tedi", id: tediId },
+			tool: "terminal_open",
+			since: opened.createdAt,
+		})
+	)
+		return false;
 	return (
 		!terminalGranted ||
 		(await machineGrantApproval(deps, {
@@ -95,7 +132,7 @@ async function stillAllowed(
 
 /**
  * Which of the terminals a machine reports it must close: the opener lost
- * access, the grant ended, the computer changed owner or write tools are off.
+ * access, the grant ended or was revoked, the computer changed owner or write tools are off.
  * A failed check closes nothing; the machine reports again within a minute.
  */
 export async function terminalsToClose(

@@ -323,7 +323,9 @@ test("the organization policy withholds machine writes even when the local runne
 		"run_command",
 	);
 	expect(probeTediLane("cto", env, scope, now)).toEqual({ available: true });
-	expect(reportedMachineToolsIdentity(env, now + 1).machineTools).not.toContain(
+	// Only a policy known to be off hides the tools: during a restart, or while
+	// the policy cannot be read, a call waits instead of being refused.
+	expect(reportedMachineToolsIdentity(env, now + 1).machineTools).toContain(
 		"run_command",
 	);
 	expect(probeTediLane("cto", env, scope, now + 1)).toEqual({
@@ -377,6 +379,92 @@ test("the organization policy withholds machine writes even when the local runne
 			),
 		},
 	]);
+});
+
+test("lines typed during a restart wait for the policy, then run once and in order", async () => {
+	const answer = Promise.withResolvers<"allow">();
+	const policy = createMachineWritePolicy(
+		() => answer.promise,
+		() => {},
+	);
+	const typed: string[] = [];
+	const calls = ["one", "two"].map((text) => ({
+		callId: text,
+		tool: "terminal_write",
+		input: { terminal: "11111111-2222-4333-8444-555555555555", text },
+	}));
+	let claims = 0;
+	let results: MachineToolClaimInput["results"];
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: "Studio",
+		claim: async (input) => {
+			results = input.results;
+			// Delivered again while they wait.
+			return { calls: claims++ < 2 ? calls : [] };
+		},
+		handlers: {
+			terminal_write: async (input) => {
+				typed.push(String(input.text));
+				return "typed: yes";
+			},
+		},
+		writeHeld: policy.wait,
+		writeUnavailable: () =>
+			machineWritePolicyReason(policy.current().writePolicy),
+		log: () => {},
+	});
+	const reading = policy.start();
+	try {
+		await runner.cycle();
+		await runner.cycle();
+		expect(typed).toEqual([]);
+		expect(runner.idle()).toBe(false);
+		answer.resolve("allow");
+		await reading;
+		await runner.inFlight();
+		await runner.cycle();
+		expect(typed).toEqual(["one", "two"]);
+		expect(results?.map(({ callId, ok }) => [callId, ok])).toEqual([
+			["one", true],
+			["two", true],
+		]);
+	} finally {
+		policy.stop();
+	}
+});
+
+test("a line still waiting when the runner stops is not typed", async () => {
+	const policy = createMachineWritePolicy(
+		() => new Promise(() => {}),
+		() => {},
+	);
+	const write = mock(async () => "typed: yes");
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: "Studio",
+		claim: async () => ({
+			calls: [
+				{
+					callId: "one",
+					tool: "terminal_write",
+					input: {
+						terminal: "11111111-2222-4333-8444-555555555555",
+						text: "ls",
+					},
+				},
+			],
+		}),
+		handlers: { terminal_write: write },
+		writeHeld: policy.wait,
+		log: () => {},
+	});
+	void policy.start();
+	await runner.cycle();
+	policy.stop();
+	await runner.stopCommands();
+	await runner.inFlight();
+	expect(write).not.toHaveBeenCalled();
 });
 
 test("a write redelivered while it is running calls the handler once", async () => {

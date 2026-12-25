@@ -40,6 +40,8 @@ const POLICY_RETRY_MS = 5_000;
 const POLICY_MAX_AGE_MS = 5 * 60_000;
 // The child spends this budget on CLI startup, auth and the gateway read.
 const POLICY_READ_TIMEOUT_MS = 60_000;
+/** How long a write waits for the policy after a start; the server gives a call two minutes. */
+const POLICY_HOLD_MS = 30_000;
 /** How often open terminals are checked here and reported to Tedix. */
 const TERMINAL_CHECK_MS = 30_000;
 
@@ -74,6 +76,8 @@ export function createMachineWritePolicy(
 	let lastFailure: string | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const shutdown = new AbortController();
+	let held: Promise<void> | undefined;
+	let release = () => {};
 	const current = (): {
 		writePolicy: MachineWritePolicy;
 		writePolicyExpiresAt?: number;
@@ -101,6 +105,7 @@ export function createMachineWritePolicy(
 			if (mode !== previous) onChange();
 			if (lastFailure) log?.("machine-write-policy-recovered", mode);
 			lastFailure = undefined;
+			release();
 		} else if (failure !== lastFailure) {
 			log?.("machine-write-policy-read-failed", failure);
 			lastFailure = failure;
@@ -114,9 +119,27 @@ export function createMachineWritePolicy(
 	return {
 		start: refresh,
 		current,
+		/**
+		 * Until the policy is known, for a short while at most; undefined when it
+		 * is. All waiting calls share one promise, so they go on in the order they
+		 * came and typed lines are not swapped.
+		 */
+		wait(): Promise<void> | undefined {
+			if (current().writePolicy !== "unavailable") return undefined;
+			return (held ??= new Promise<void>((done) => {
+				const limit = setTimeout(done, POLICY_HOLD_MS);
+				release = () => {
+					clearTimeout(limit);
+					done();
+				};
+			}).finally(() => {
+				held = undefined;
+			}));
+		},
 		stop: () => {
 			shutdown.abort();
 			clearTimeout(timer);
+			release();
 		},
 	};
 }
@@ -271,10 +294,15 @@ export async function serveMachineTools(
 			approvedFolders: identity.approvedFolders,
 			terminals,
 		}),
-		writeUnavailable: () =>
-			identity.write
-				? machineWritePolicyReason(policy.current().writePolicy)
-				: undefined,
+		writeHeld: () => (identity.write ? policy.wait() : undefined),
+		writeUnavailable: () => {
+			if (!identity.write) return undefined;
+			const { writePolicy } = policy.current();
+			const reason = machineWritePolicyReason(writePolicy);
+			return reason && writePolicy === "unavailable"
+				? `This computer is reconnecting to Tedix, so nothing was run. Try again in a minute. ${reason}`
+				: reason;
+		},
 		paused: () => machineToolsPaused(configDir),
 		log,
 		audit: (record) =>

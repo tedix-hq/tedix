@@ -100,6 +100,20 @@ export function needsMachineWriteApproval(
 export function isMachineWriteTool(tool: string): boolean {
 	return (MACHINE_WRITE_TOOL_NAMES as readonly string[]).includes(tool);
 }
+/**
+ * Why a computer does not take a tool now. A computer that lists no write
+ * tools at all may only be reconnecting: older runners leave them out for a
+ * short while after a restart.
+ */
+export function machineToolNotAccepted(
+	machineName: string,
+	tool: string,
+	accepted: readonly string[],
+): string {
+	return isMachineWriteTool(tool) && !accepted.some(isMachineWriteTool)
+		? `${machineName} does not take ${tool} right now, so nothing was run. It may be reconnecting after its runner restarted: try again in a minute. If it is refused again, changing files and running commands are switched off for this computer`
+		: `${machineName} does not accept ${tool}`;
+}
 export function isMachineCommandControl(
 	tool: unknown,
 ): tool is "read_command_output" | "stop_command" {

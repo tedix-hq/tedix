@@ -197,6 +197,11 @@ links and access to each resource still apply.
 | Write to a connected account through `accounts.write`                                                                                                                                | Block     | Ask            | Ask             | Ask                           |
 | Call a tedi tool that sends, replies, forwards, posts publicly or moves money                                                                                                        | Block     | Ask            | Ask             | Ask                           |
 
+Opening a live terminal counts as a regular computer change. A tedi that has a
+**Live terminals** grant from the computer's owner opens one without asking in
+both asking modes. Typing into it always asks. See
+[Let a tedi keep a terminal open](./mac-machine-tools.md#let-a-tedi-keep-a-terminal-open).
+
 **Stage** groups eligible changes from a person's own message on a review
 card. **Draft** edits an app's chat draft. Publishing it uses the separate
 row above. A bounded removal from a versioned file the agent created in

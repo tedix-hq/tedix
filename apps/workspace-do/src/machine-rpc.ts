@@ -61,11 +61,13 @@ export function machineRpc(
 			machine: string,
 			tool: string,
 			background: boolean,
+			underGrant = false,
 		) {
 			return deps.api.useMachine({
 				...acting,
 				op: "call",
 				...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
+				...(underGrant ? { underGrant: true as const } : {}),
 				...(input.investigate === true ? { discovery: true as const } : {}),
 				...((tool === "run_command" || tool === "open_workspace") &&
 				deps.conversationId
@@ -113,7 +115,10 @@ export function showMachineCall(call: MachineToolCall) {
 				queueWaitMs: call.queueWaitMs,
 				...(call.result === undefined ? {} : { result: fenced(call.result) }),
 				...(call.status === "expired"
-					? { error: "No runner on the machine picked the call up in time" }
+					? {
+							error:
+								"No runner on the machine picked the call up in time, so nothing was run. The computer may be offline or reconnecting; try again in a minute.",
+						}
 					: call.error === undefined
 						? {}
 						: { error: fenced(call.error) }),

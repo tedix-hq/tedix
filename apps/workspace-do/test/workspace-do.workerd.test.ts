@@ -2509,6 +2509,80 @@ describe("a guest tedi's own skills and tools", () => {
 		}
 	});
 
+	test("a tedi with the owner's permission opens a terminal without a card, but not a destructive one or in Read only", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		const listed = studioMachine("terminal_open", new Date().toISOString());
+		const open = (input: string) =>
+			`machine.call({ machine: "Studio", tool: "terminal_open", input: ${input} }).catch(e => e.message)`;
+		const callId = "11111111-2222-4333-8444-555555555555";
+		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
+		await ws.scriptMachine(own, [
+			listed,
+			{ status: "grant", covered: true },
+			{ status: "queued", callId, callStatus: "pending" },
+			{
+				status: "call",
+				call: {
+					callId,
+					machine: "Studio",
+					tool: "terminal_open",
+					status: "done",
+					result: "terminal: opened",
+					createdAt: new Date().toISOString(),
+				},
+			},
+			listed,
+			listed,
+			{ status: "grant", covered: false },
+		]);
+		const { events } = await ask(
+			ws,
+			own,
+			`export default async ({machine}) => [
+				await ${open("{}")},
+				await ${open('{ command: "rm -rf build" }')},
+				await ${open('{ folder: "other" }')},
+			]`,
+			"Opened.",
+			"Open a terminal.",
+			"tedi1",
+		);
+		expect(
+			ofType(events, "approval.requested").map((card) => card.input),
+		).toEqual([
+			expect.objectContaining({ input: { command: "rm -rf build" } }),
+			expect.objectContaining({ input: { folder: "other" } }),
+		]);
+		const calls = await ws.readMachineCalls(own);
+		expect(calls.map((call) => call.op)).toEqual([
+			"list",
+			"grantCovers",
+			"call",
+			"read",
+			"list",
+			"list",
+			"grantCovers",
+		]);
+		expect(calls[2]).toMatchObject({ underGrant: true });
+
+		const readOnly = await setup();
+		await privateTo(readOnly.own, "u1");
+		await seedWorkspaceApprovalPreference(readOnly.ws, "read_only");
+		await readOnly.ws.scriptMachine(readOnly.own, [listed]);
+		await ask(
+			readOnly.ws,
+			readOnly.own,
+			`export default async ({machine}) => ${open("{}")}`,
+			"Not opened.",
+			"Open a terminal.",
+			"tedi1",
+		);
+		expect(
+			(await readOnly.ws.readMachineCalls(readOnly.own)).map((call) => call.op),
+		).toEqual(["list"]);
+	});
+
 	test("Auto holds destructive commands, typing into a terminal and sends, and links to the tedi's own approval after the send is approved here", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

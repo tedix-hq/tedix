@@ -35,7 +35,8 @@ export interface TurnHolds {
 	computerReadsHeld: boolean;
 	/** "Approve all like this" covers this gate and class in this turn. */
 	approvedAll: (resource: string, cls: ActionClass) => boolean;
-	commandAllowed?: (call: CallDescription) => Promise<boolean>;
+	/** Why a call the mode asks about needs no card, or false when it does. */
+	allowedWithoutCard?: (call: CallDescription) => Promise<string | false>;
 	/** A signed-in person sent the turn themself: a held file or Work write stages. */
 	personSent?: boolean;
 	approvalRequestId?: string;
@@ -191,12 +192,8 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 		const receipt = await this.receiptFor(call, holds);
 		if (receipt?.state === "approved") return { state: "granted" };
 		if (receipt?.state === "denied") return { state: "denied" };
-		if (
-			hold === "ask" &&
-			holds?.commandAllowed &&
-			(await holds.commandAllowed(call))
-		)
-			return { state: "granted", reason: "saved_command_approval" };
+		const allowed = hold === "ask" && (await holds?.allowedWithoutCard?.(call));
+		if (allowed) return { state: "granted", reason: allowed };
 		return { state: "pending" };
 	}
 

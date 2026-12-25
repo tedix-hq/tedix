@@ -542,3 +542,74 @@ it("keeps a terminal a tedi opened for one person from everyone else, and closes
 	);
 	expect(await toClose()).toEqual([terminal]);
 });
+
+it("opens a terminal without a card only while a permission covers it, and says a restarting computer may come back", async () => {
+	const { engine, sql, calls, use } = await setup();
+	installOrganizationLogFixture();
+	await engine.exec(`
+		UPDATE dispatcher_health_reports SET machine_tools = '["read_file","terminal_open","terminal_write"]' WHERE reporter_id = 'reporter-1';
+		INSERT INTO machine_tool_grants (id, org_id, machine_name, grantee_type, grantee_id, tool, folder, granted_by, created_at, expires_at)
+		VALUES ('00000000-0000-4000-8000-0000000000e1', 'org-1', 'Studio', 'tedi', 'tedi-research', 'terminal_open', 'project', 'robin', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z');
+	`);
+	const ask = (
+		op: "grantCovers" | "call",
+		input: object,
+		extra: object = {},
+		tool = "terminal_open",
+	) =>
+		use({
+			organizationId: "org-1",
+			workspaceId: "ws-private",
+			userId: "member-robin",
+			tediId: "tedi-research",
+			op,
+			...extra,
+			call: { machine: "studio", tool, input },
+		});
+	const covered = (value: boolean) => ({ status: "grant", covered: value });
+	expect(await ask("grantCovers", { folder: "project" })).toEqual(
+		covered(true),
+	);
+	expect(await ask("grantCovers", {})).toEqual(covered(false));
+	expect(await ask("grantCovers", { folder: "other" })).toEqual(covered(false));
+	expect(
+		await ask("grantCovers", { folder: "project" }, { tediId: undefined }),
+	).toEqual(covered(false));
+	expect(
+		await ask(
+			"grantCovers",
+			{ terminal: "00000000-0000-4000-8000-0000000000e2", text: "ls" },
+			{},
+			"terminal_write",
+		),
+	).toEqual(covered(false));
+
+	const opened = await ask("call", { folder: "project" }, { underGrant: true });
+	if (opened.status !== "queued") throw new Error(JSON.stringify(opened));
+	const [row] = calls("SELECT input FROM machine_tool_calls WHERE id = ?", [
+		opened.callId,
+	]);
+	expect(
+		readStoredMachineToolInput((row as { input: string }).input),
+	).toMatchObject({ terminalGranted: true, approvedMachineOwner: "robin" });
+
+	// Revoked after the chat asked: nothing opens on the old answer.
+	await sql(
+		"UPDATE machine_tool_grants SET revoked_at = '2026-12-01T00:00:00.000Z'",
+	);
+	expect(
+		await ask("call", { folder: "project" }, { underGrant: true }),
+	).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("nothing was opened"),
+	});
+	expect(calls("SELECT id FROM machine_tool_calls")).toHaveLength(1);
+
+	await sql(
+		`UPDATE dispatcher_health_reports SET machine_tools = '["read_file"]' WHERE reporter_id = 'reporter-1'`,
+	);
+	expect(await ask("call", {})).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("try again in a minute"),
+	});
+});

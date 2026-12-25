@@ -4,7 +4,10 @@ import {
 	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
 } from "@tedix/api-contract/schemas/machine-constants";
 import { BuiltInLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
-import { MACHINE_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
+import {
+	MACHINE_TOOL_NAMES,
+	machineToolNotAccepted,
+} from "@tedix/api-contract/schemas/machine-tool-names";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	MACHINE_REQUEST_BUSY,
@@ -160,6 +163,8 @@ export function workspaceMachine(deps: {
 	};
 	const { list, listMachines, readCall, queueCall } = machineRpc(deps, acting);
 	let orderedSubmission = Promise.resolve();
+	/** Calls nobody was asked about, because the owner's grant covers them. */
+	const underGrant = new WeakSet<object>();
 	return {
 		/**
 		 * The result for an investigation that cannot start: nothing is queued
@@ -209,6 +214,33 @@ export function workspaceMachine(deps: {
 			);
 		},
 		/**
+		 * True when the computer owner's Live terminals grant lets this tedi open
+		 * this terminal without a card. The API checks the grant again when the
+		 * call is queued, so one that was revoked in between opens nothing.
+		 */
+		async terminalGranted(input: MachineCallInput): Promise<boolean> {
+			if (
+				!deps.tediId ||
+				input?.tool !== "terminal_open" ||
+				typeof input.machine !== "string"
+			)
+				return false;
+			const result = await deps.api
+				.useMachine({
+					...acting,
+					op: "grantCovers",
+					call: {
+						machine: input.machine,
+						tool: input.tool,
+						input: (input.input ?? {}) as Record<string, never>,
+					},
+				})
+				.catch(() => undefined);
+			if (result?.status !== "grant" || !result.covered) return false;
+			underGrant.add(input);
+			return true;
+		},
+		/**
 		 * Throws the reason a call cannot run: an unknown tool, an input the
 		 * tool does not take, or a machine that is unknown or does not
 		 * accept the tool. Run before a person is asked to approve the call, so
@@ -245,7 +277,7 @@ export function workspaceMachine(deps: {
 				throw new CallNotApplied(
 					input.retryOnReconnect === true && tool === "run_command"
 						? "This computer doesn't accept commands. Check that command access is enabled on your computer before asking again."
-						: `${machine.machineName} does not accept ${tool}.`,
+						: `${machineToolNotAccepted(machine.machineName, tool, machine.machineTools)}.`,
 				);
 			if (tool === "run_command")
 				deps.onCommandPreflight?.(machine.ownedBySender === true);
@@ -274,7 +306,8 @@ export function workspaceMachine(deps: {
 				tool === "read_file" && deps.waitForFile ? deps.signal : undefined;
 			signal?.throwIfAborted();
 			fileSignal?.throwIfAborted();
-			const submit = () => queueCall(input, machine, tool, background);
+			const submit = () =>
+				queueCall(input, machine, tool, background, underGrant.has(input));
 			// File changes and typed lines sent together keep the order they were made in.
 			const ordered =
 				tool === "edit_file" ||

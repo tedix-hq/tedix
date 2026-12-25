@@ -3,7 +3,7 @@
  * not revoked and `expiresAt` lies after the time asked about.
  */
 
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { machineToolGrants as grants } from "../schema-pg/core";
 import type { MachineToolCallRequesterType } from "../schema/machines";
@@ -59,6 +59,37 @@ export async function listActiveMachineToolGrantsFor(
 			),
 		)
 		.limit(MACHINE_TOOL_GRANT_LIST_LIMIT);
+}
+
+/**
+ * True when a grant of this tool to this grantee on this machine was revoked
+ * at `since` or later. A grant that only ran out does not count.
+ */
+export async function machineToolGrantRevokedSince(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		machineName: string;
+		grantee: { type: MachineToolCallRequesterType; id: string };
+		tool: MachineToolGrantRow["tool"];
+		since: string;
+	},
+): Promise<boolean> {
+	const rows = await db
+		.select({ id: grants.id })
+		.from(grants)
+		.where(
+			and(
+				eq(grants.orgId, params.orgId),
+				eq(grants.granteeType, params.grantee.type),
+				eq(grants.granteeId, params.grantee.id),
+				eq(grants.tool, params.tool),
+				gte(grants.revokedAt, params.since),
+				sql`lower(${grants.machineName}) = ${params.machineName.toLowerCase()}`,
+			),
+		)
+		.limit(1);
+	return rows.length > 0;
 }
 
 /**

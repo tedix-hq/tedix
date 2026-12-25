@@ -47,6 +47,17 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		/** Start a scoped discovery at the named location, without chat cwd state. */
 		discovery: z.literal(true).optional(),
 		privateRead: z.literal(true).optional(),
+		/**
+		 * The chat asked nobody because `grantCovers` said a grant covers this
+		 * terminal. The call is refused when that is no longer so.
+		 */
+		underGrant: z.literal(true).optional(),
+		call: RequestMachineToolCallInputSchema,
+	}),
+	/** Whether the tedi may open this terminal without a card. Runs nothing. */
+	z.strictObject({
+		...WorkspaceMachineRequestBase,
+		op: z.literal("grantCovers"),
 		call: RequestMachineToolCallInputSchema,
 	}),
 	z.strictObject({
@@ -85,6 +96,7 @@ export type WorkspaceMachineResult =
 			machines: Array<Machine & { ownedBySender?: boolean }>;
 	  }
 	| { status: "queued"; callId: string; callStatus: MachineToolCallStatus }
+	| { status: "grant"; covered: boolean }
 	| { status: "call"; call: MachineToolCall }
 	| {
 			status: "commandEvent";

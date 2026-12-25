@@ -116,7 +116,7 @@ export function GrantRow({
 				open={confirming}
 				onOpenChange={setConfirming}
 				title={`Revoke ${label}?`}
-				description={`Remove ${members ? "this profile assignment" : "this permission"} for ${tediName} on ${grant.machine}. Other grants stay active.`}
+				description={`Remove ${members ? "this profile assignment" : "this permission"} for ${tediName} on ${grant.machine}.${grant.tool === "terminal_open" ? ` Every terminal ${tediName} has open there closes within about a minute.` : ""} Other grants stay active.`}
 				confirmLabel="Revoke"
 				pendingLabel="Revoking…"
 				retryLabel="Try again"

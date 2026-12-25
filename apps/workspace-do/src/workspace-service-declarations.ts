@@ -265,8 +265,9 @@ interface Web {
  *   while the command is running or stop the command and its process group.
  * - terminal_open opens a terminal on a Mac that stays open between calls and messages, also after the
  *   runner restarts. Use it for a program that asks questions or keeps state; use run_command for one
- *   command. Its result gives the terminal id. terminal_write {terminal, text} types whole lines and
- *   presses Enter after each, and always asks the person; {terminal, key: "ctrl_c"} interrupts. Never type a
+ *   command. It asks the person unless the computer's owner gave this tedi the Live terminals
+ *   permission; a destructive command always asks. Its result gives the terminal id.
+ *   terminal_write {terminal, text} types whole lines and presses Enter after each, and always asks the person; {terminal, key: "ctrl_c"} interrupts. Never type a
  *   password or other secret. terminal_read {terminal, offset, waitSeconds} continues from the next offset
  *   an earlier call returned. Close a terminal with terminal_close when done. After a write whose
  *   outcome is unknown, read the terminal; do not send the text again unless the output shows it is missing.

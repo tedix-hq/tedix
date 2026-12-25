@@ -956,6 +956,97 @@ describe("machines", () => {
 		).toBeUndefined();
 	});
 
+	it("closes all of a tedi's terminals on a computer when its permission is revoked, and nobody else's", async () => {
+		const f = await reportingFixture(["terminal_open", "terminal_read"]);
+		const owner = f.runner.machines;
+		const target = {
+			machine: "Studio",
+			tediId: "tedi-1",
+			tool: "terminal_open" as const,
+			durationMinutes: 60,
+		};
+		const answered = async (callId: string) => {
+			await f.claims(f.runner);
+			await f.claims(f.runner, {
+				results: [{ callId, ok: true, result: "ok" }],
+			});
+			return callId;
+		};
+		const byCard = async (tedi: string) => {
+			const card = await f.runtime(tedi).machines.requestToolCall({
+				machine: "Studio",
+				tool: "terminal_open",
+				commandChat: "home-chat",
+				input: {},
+			});
+			expect(card.approvalRequestId).toBeDefined();
+			await f.decideWrite(card.callId);
+			return answered(card.callId);
+		};
+		const byGrant = async () =>
+			answered(
+				(
+					await f
+						.runtime("tedi-1", without(MACHINES_WRITE_SCOPE))
+						.machines.requestToolCall({
+							machine: "Studio",
+							tool: "terminal_open",
+							input: {},
+						})
+				).callId,
+			);
+		const toClose = async (terminals: string[]) =>
+			(await owner.claimToolCalls({ ...claim, terminals })).closeTerminals ??
+			[];
+
+		const card = await byCard("tedi-1");
+		const otherTedi = await byCard("tedi-2");
+		const person = await answered(
+			(
+				await owner.requestToolCall({
+					machine: "Studio",
+					tool: "terminal_open",
+					input: {},
+				})
+			).callId,
+		);
+		const {
+			grants: [short],
+		} = await owner.createGrant(target);
+		const granted = await byGrant();
+		const all = [card, otherTedi, person, granted];
+		expect(await toClose(all)).toEqual([]);
+
+		// A permission that runs out ends only what was opened under it.
+		await f.query(
+			"UPDATE machine_tool_grants SET expires_at = '2026-01-01T00:00:00.000Z' WHERE id = $1",
+			[short!.grantId],
+		);
+		expect(await toClose(all)).toEqual([granted]);
+
+		// Revoking ends the card-approved one too, also while another permission
+		// is active, but not on another computer's account.
+		await owner.createGrant(target);
+		const {
+			grants: [elsewhere],
+		} = await owner.createGrant(target);
+		await f.query(
+			"UPDATE machine_tool_grants SET machine_name = 'Desk', revoked_at = '2099-01-01T00:00:00.000Z' WHERE id = $1",
+			[elsewhere!.grantId],
+		);
+		expect(await toClose(all)).toEqual([]);
+		const {
+			grants: [revoked],
+		} = await owner.createGrant(target);
+		await owner.revokeGrant({ grantId: revoked!.grantId });
+		expect(await toClose(all)).toEqual([card, granted]);
+
+		await f.query("DELETE FROM machine_tool_grants WHERE revoked_at IS NULL");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const later = await byCard("tedi-1");
+		expect(await toClose([card, later])).toEqual([card]);
+	});
+
 	it("keeps development edits and inspection checks inside the assigned folder", async () => {
 		const f = await reportingFixture(["write_file", "run_command"]);
 		const target = { machine: "Studio", tediId: "tedi-1", folder: "project" };
