@@ -31,7 +31,6 @@ export type WorkspaceLogFields = {
 	historyMessages: number;
 	imageAttachments: number;
 	historyBytes: number;
-	isolated: boolean;
 	interrupted: number;
 	retryCount: number;
 	durationMs: number;

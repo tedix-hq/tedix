@@ -9,7 +9,6 @@ import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-fi
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { AgentRunReport } from "./run-report";
-import type { AddedMessage } from "./turn-loop";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
 import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";
@@ -183,10 +182,6 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		input: { conversationId: string; userId: string; mode: ApprovalMode },
 	) {
 		return this.svc.policy.setApprovalMode(scope, input);
-	}
-
-	takeQueuedMessages(scope: WorkspaceScope, turnId: string): AddedMessage[] {
-		return this.svc.queue.takeQueuedMessages(scope, turnId);
 	}
 
 	renameConversation(

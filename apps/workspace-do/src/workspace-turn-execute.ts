@@ -1,14 +1,11 @@
-import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { MEMORY_POLICY_DEFAULTS } from "@tedix/api-contract/schemas/memory-policy";
-import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceImageAttachment } from "./attachments";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceDoHost } from "./workspace-do-host";
 import {
-	usesWorkspacePiPilot,
 	type TurnRequest,
 	type WorkspaceEnv,
 	type WorkspaceScope,
@@ -46,7 +43,7 @@ import {
 	WorkspaceGuestTediDeniedError,
 	workspaceSessionAccess,
 } from "./session-access";
-import { toTurnUsage, type TurnResult } from "./turn-loop";
+import { toTurnUsage, type TurnResult } from "./turn-result";
 import { turnFailure } from "./turn-failure";
 import type { createWorkspaceApprovals } from "./workspace-approvals";
 import type {
@@ -54,13 +51,10 @@ import type {
 	TurnPolicy,
 	WorkspaceCodeRun,
 } from "./workspace-binding-call";
-import { loopbackEnv } from "./workspace-binding-loopback";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import type { TurnPlan } from "./workspace-plan-types";
 import { isAgentBrowserTurn } from "./workspace-turn-input";
-import { hasTurnFacet, runIsolated } from "./workspace-turn-facet";
-import { executeTurn } from "./workspace-turn-loop";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import { GuestProfileError } from "./workspace-guest-profile";
 import type { createWorkspaceTurnRecords } from "./workspace-turn-records";
@@ -70,18 +64,6 @@ import {
 	type InvestigationRead,
 	investigationUsage,
 } from "./workspace-investigation";
-
-/** Turns with more history than this run in their own facet. */
-export const ISOLATE_AFTER_MESSAGES = 40;
-
-interface TurnCheckpoint {
-	step: number;
-	seq: number;
-	text: string;
-	modelId?: string;
-	explicitModelPick?: boolean;
-	focus?: WorkspaceChatFocus;
-}
 
 interface PiCheckpoint {
 	plan: TurnPlan;
@@ -120,11 +102,6 @@ interface WorkspaceTurnExecutionHost {
 		conversationId: string,
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 	) => Promise<TurnPlan>;
-	readonly sandbox: WorkspaceSandbox;
-	readonly startCodeRun: WorkspaceDoHost["startCodeRun"];
-	readonly endCodeRun: WorkspaceDoHost["endCodeRun"];
-	readonly codeTimeoutMs: () => number;
-	readonly takeQueuedMessages: WorkspaceDoHost["takeQueuedMessages"];
 	readonly approvals: Pick<
 		ReturnType<typeof createWorkspaceApprovals>,
 		"waitForStagedApproval"
@@ -246,7 +223,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 
 	function resumeInterruptedPiTurn(scope: WorkspaceScope, row: TurnRow) {
 		const checkpoint = piCheckpoint(row.turn_id);
-		if (!checkpoint || !usesWorkspacePiPilot(host.env, scope)) return false;
+		if (!checkpoint) return false;
 		if (
 			host.running.has(row.turn_id) ||
 			host.store.get<PiApprovalRegistration>(piApprovalKey(row.turn_id))
@@ -267,62 +244,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				checkpoint.input,
 				controller,
 				false,
-				undefined,
 				checkpoint,
-			),
-		);
-		return true;
-	}
-
-	function resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean {
-		const turnId = row.turn_id;
-		const key = `turn-checkpoint:${turnId}`;
-		const checkpoint = host.store.get<TurnCheckpoint>(key);
-		if (!checkpoint || !row.tedi_id || row.actor_kind !== "user") return false;
-		// Claim before launching so even another reset during recovery cannot loop.
-		host.store.delete(key);
-		if (
-			host.events
-				.ofTurn(turnId, "assistant.delta")
-				.some((event) => event.seq > checkpoint.seq)
-		)
-			return false;
-		for (const event of host.events.ofTurn(turnId, "step.started")) {
-			if (event.type !== "step.started" || event.seq <= checkpoint.seq)
-				continue;
-			host.events.append(row.conversation_id, {
-				type: "step.finished",
-				turnId,
-				stepId: event.stepId,
-				status: "error",
-				error: "Planning restarted when the workspace restarted.",
-				durationMs: Date.now() - Date.parse(event.at),
-			});
-		}
-		const controller = new AbortController();
-		host.running.set(turnId, controller);
-		workspaceLog.info("Workspace is resuming an interrupted reply", {
-			event: "workspace.turn_resuming",
-			traceId: turnId,
-			...host.diagnostics(),
-		});
-		host.ctx.waitUntil(
-			execute(
-				scope,
-				turnId,
-				row.conversation_id,
-				{
-					actorId: row.actor_id,
-					actorKind: "user",
-					tediId: row.tedi_id,
-					text: checkpoint.text,
-					modelId: checkpoint.modelId,
-					focus: checkpoint.focus,
-					isolate: false,
-				},
-				controller,
-				checkpoint.explicitModelPick ?? checkpoint.modelId !== undefined,
-				checkpoint.step,
 			),
 		);
 		return true;
@@ -335,7 +257,6 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 		controller: AbortController,
 		explicitModelPick: boolean,
-		resumeStep?: number,
 		recoveredPi?: PiCheckpoint,
 	) {
 		return withWorkspaceCoreStore(
@@ -349,8 +270,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				const report = Boolean(input.runReport || input.commandReport);
 				try {
 					if (recoveredPi) await resumeChecks.get(turnId);
-					else if (resumeStep !== undefined || input.checkoutContinuation)
-						await verifyResume(scope, input);
+					else if (input.checkoutContinuation) await verifyResume(scope, input);
 					controller.signal.throwIfAborted();
 					const stillRunning = () =>
 						!controller.signal.aborted &&
@@ -576,28 +496,9 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							userText: `${plan.userText}\n\nInvestigation outcome:\n${evidence}`,
 						};
 					}
-					// A run's report may not act: its code is refused, and what the
-					// person writes meanwhile is left to a turn of its own.
-					const pilot = usesWorkspacePiPilot(host.env, scope);
-					const isolate =
-						!pilot &&
-						!onRunner &&
-						!report &&
-						(input.isolate ?? plan.history.length > ISOLATE_AFTER_MESSAGES);
-					const canCheckpoint =
-						!onRunner &&
-						resumeStep === undefined &&
-						!report &&
-						!isolate &&
-						input.actorKind === "user" &&
-						Boolean(input.tediId) &&
-						!input.fromAppId &&
-						!input.handedFrom &&
-						plan.history.length === 0;
 					// Written before the model call, so a reset mid-turn shows its size.
 					workspaceLog.info("Workspace turn running", {
 						event: "workspace.turn_running",
-						isolated: isolate,
 						historyMessages: plan.history.length,
 						imageAttachments: plan.imageAttachments?.length ?? 0,
 						...host.diagnostics(() => ({
@@ -632,60 +533,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						if (result.stopReason === "failed") throw new Error(result.error);
 						return result;
 					}
-					const result = pilot
-						? await runPi()
-						: isolate
-							? await runIsolated(
-									host.ctx,
-									plan,
-									controller.signal,
-									(progress, sequence) =>
-										saveProgress(conversationId, turnId, progress, sequence),
-								)
-							: await executeTurn(plan, {
-									env: host.env,
-									sandbox: host.sandbox,
-									model: investigationModel ?? modelFor(plan),
-									codeRuns: {
-										env: (runId, operationId) =>
-											loopbackEnv(host.ctx.exports.WorkspaceBindingLoopback, {
-												objectName: tenantStoreName(scope),
-												scope,
-												turnId,
-												runId,
-												operationId,
-											}),
-										start: (runId, supportsImages) =>
-											host.startCodeRun(scope, turnId, runId, supportsImages),
-										end: (runId, operationId) =>
-											host.endCodeRun(scope, turnId, runId, operationId),
-										timeoutMs: host.codeTimeoutMs(),
-									},
-									emit: (event) => {
-										if (!report || event.type !== "text_delta")
-											emitLoopEvent(conversationId, turnId, event);
-									},
-									save: (progress) => {
-										if (!report) saveProgress(conversationId, turnId, progress);
-									},
-									takeAdded: () =>
-										report || local
-											? []
-											: host.takeQueuedMessages(scope, turnId),
-									beforeModel: canCheckpoint
-										? (step) =>
-												host.store.put(`turn-checkpoint:${turnId}`, {
-													step,
-													seq: host.events.latestSeq(),
-													text: input.text,
-													modelId: input.modelId,
-													explicitModelPick,
-													focus: input.focus,
-												} satisfies TurnCheckpoint)
-										: undefined,
-									resumeStep,
-									signal: controller.signal,
-								});
+					const result = await runPi();
 					if (result.stopReason === "parked") {
 						keepPi = true;
 						// Also covers a person deciding while the park is committing.
@@ -693,9 +541,9 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						return;
 					}
 					if (host.turn(turnId)?.status !== "running") return;
-					const wait = pilot
-						? host.store.get<PiApprovalRegistration>(piApprovalKey(turnId))
-						: undefined;
+					const wait = host.store.get<PiApprovalRegistration>(
+						piApprovalKey(turnId),
+					);
 					if (
 						wait?.yieldedReply !== undefined &&
 						result.stopReason === "answered"
@@ -726,8 +574,6 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						);
 					if (!stillRunning()) return;
 					if (report && result.stopReason !== "aborted") {
-						// Old report turns may have saved a provisional message before they failed.
-						host.store.run("DELETE FROM messages WHERE turn_id = ?", turnId);
 						saveProgress(conversationId, turnId, {
 							messages: result.appended,
 						});
@@ -818,12 +664,6 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						await host.scheduleAlarm(Date.now() + 1_000);
 						return;
 					}
-					if (hasTurnFacet(host.ctx, turnId)) {
-						// The sender could not be reached. Keep this turn open until
-						// the workspace alarm has recovered its last message batch.
-						await host.scheduleAlarm(Date.now());
-						return;
-					}
 					const cancelled = controller.signal.aborted;
 					const message = cancelled
 						? "cancelled by user"
@@ -889,7 +729,6 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						host.viewsShown.delete(turnId);
 						host.toolImagesShown.delete(turnId);
 						host.turnPolicies.delete(turnId);
-						host.store.delete(`turn-checkpoint:${turnId}`);
 						host.store.delete(`approve-all:${turnId}`);
 						handOff = host.store.get<HandOff>(`hand-off:${turnId}`);
 						if (handOff) host.store.delete(`hand-off:${turnId}`);
@@ -949,7 +788,6 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 	}
 
 	return {
-		resumeInterruptedTurn,
 		resumeInterruptedPiTurn,
 		piCheckpoint,
 		execute,

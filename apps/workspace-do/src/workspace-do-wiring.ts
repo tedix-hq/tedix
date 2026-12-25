@@ -41,7 +41,6 @@ import { type WorkspaceImageAttachment } from "./attachments";
 import { SqlActivityRecords } from "./activity-records";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import { createRunnerSandbox } from "./workspace-sandbox-runner";
 import type { WaitingApproval, WireControlFrame } from "./wire-control-frames";
 import { createWorkspaceSocket } from "./workspace-socket";
 import { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
@@ -70,7 +69,6 @@ export function wireWorkspaceDo(
 		onlyOpenableBy,
 	);
 	const activityRecords = new SqlActivityRecords(store);
-	const sandbox = createRunnerSandbox(env);
 	const running = new Map<string, AbortController>();
 	const deciding = new Map<string, Promise<void>>();
 	const turnPolicies = new Map<string, TurnPolicy>();
@@ -146,7 +144,6 @@ export function wireWorkspaceDo(
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 		controller: AbortController,
 		explicitModelPick = false,
-		resumeStep?: number,
 	) {
 		return turnExecution.execute(
 			scope,
@@ -155,7 +152,6 @@ export function wireWorkspaceDo(
 			input,
 			controller,
 			explicitModelPick,
-			resumeStep,
 		);
 	}
 	function control(ws: WebSocket, frame: WireControlFrame) {
@@ -524,17 +520,12 @@ export function wireWorkspaceDo(
 			env,
 			memoryCuration,
 			modelFor: (plan) => host.modelFor(plan),
-			sandbox,
 			policy,
 			configuredModels: () => host.configuredModels(),
 			backgroundModelRoute: (organizationId) =>
 				host.backgroundModelRoute(organizationId),
 			backgroundModel: (plan, route) => host.backgroundModel(plan, route),
 			runnerTurnPort: (plan) => host.runnerTurnPort(plan),
-			startCodeRun: host.startCodeRun.bind(host),
-			endCodeRun: host.endCodeRun.bind(host),
-			codeTimeoutMs: () => host.codeTimeoutMs(),
-			takeQueuedMessages: host.takeQueuedMessages.bind(host),
 			approvals,
 			showOpenAppDrafts: dataPorts.showOpenAppDrafts,
 			nameConversation: conversations.nameConversation,
@@ -613,7 +604,6 @@ export function wireWorkspaceDo(
 		diagnostics,
 		forgetBrowserView,
 		forgetTurnConnections: dataPorts.forgetTurnConnections,
-		resumeInterruptedTurn: turnExecution.resumeInterruptedTurn,
 		resumeInterruptedPiTurn: turnExecution.resumeInterruptedPiTurn,
 		piCheckpoint: turnExecution.piCheckpoint,
 		saveProgress: turnRecords.saveProgress,

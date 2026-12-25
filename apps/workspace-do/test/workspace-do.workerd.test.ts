@@ -3,7 +3,6 @@ import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-heal
 import { projectConversationWorkStatus } from "../src/conversation-work-status";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
-import type { TurnFacet } from "../src/workspace-turn-facet";
 import worker, {
 	InternalEntrypoint,
 	type WorkspaceOutputReadEntrypoint,
@@ -4229,13 +4228,11 @@ test("parallel binding calls and repeated scripts have distinct reproducible cal
 	const ws = workspace(own);
 	const code =
 		"export default async env => Promise.all([env.outputs.list(), env.outputs.list()])";
-	const turn = await runFinishedTurn(
-		ws,
-		own,
-		"Check twice.",
-		[{ code }, { code }, { text: "Done." }],
-		{ isolate: true },
-	);
+	const turn = await runFinishedTurn(ws, own, "Check twice.", [
+		{ code },
+		{ code },
+		{ text: "Done." },
+	]);
 	const events = await conversationEvents(ws, own, turn.conversationId);
 	const keys = ofType(events, "step.started")
 		.filter((event) => event.tool === "outputs.list")
@@ -4253,70 +4250,6 @@ test("parallel binding calls and repeated scripts have distinct reproducible cal
 			[turn.turnId, 1],
 			[turn.turnId, 2],
 		]);
-});
-
-test("Workspace Pi keeps both histories when the pilot is unset", async () => {
-	const own = { ...scope, workspaceId: "pilot-scripts" };
-	await seedWorkspaceRows([own]);
-	const ws = workspace(own);
-	const first = await runFinishedTurn(ws, own, "First message", [
-		{ text: "First answer" },
-	]);
-	expect(
-		(await ws.readMessages(own, first.conversationId)).map(
-			(message) => message.role,
-		),
-	).toEqual(["user", "assistant"]);
-	const second = await runFinishedTurn(
-		ws,
-		own,
-		"Second message",
-		[{ text: "Second answer", expectedPreviousReply: "First answer" }],
-		{ conversationId: first.conversationId },
-	);
-	await runInDurableObject(ws, (instance) => {
-		expect(second.conversationId).toBe(first.conversationId);
-		(instance as unknown as { enablePiInTest(): void }).enablePiInTest();
-	});
-	try {
-		await runFinishedTurn(
-			ws,
-			own,
-			"Third message",
-			[{ text: "Old loop answer", expectedPreviousReply: "Second answer" }],
-			{ conversationId: first.conversationId },
-		);
-		await runInDurableObject(ws, (_instance, state) => {
-			const calls =
-				state.storage.kv.get<Record<string, string>>("test:piFacetCalls") ?? {};
-			expect(Object.keys(calls)).toEqual([first.turnId, second.turnId]);
-			expect(new Set(Object.values(calls)).size).toBe(1);
-		});
-
-		const messages = await ws.readMessages(own, first.conversationId);
-		expect(
-			messages.map((message) =>
-				typeof message.content === "string"
-					? message.content
-					: message.content
-							.flatMap((part) => (part.type === "text" ? [part.text] : []))
-							.join(""),
-			),
-		).toEqual([
-			"First message",
-			"First answer",
-			"Second message",
-			"Second answer",
-			"Third message",
-			"Old loop answer",
-		]);
-	} finally {
-		await runInDurableObject(ws, (instance) =>
-			(
-				instance as unknown as { enablePiInTest(value: string): void }
-			).enablePiInTest("all"),
-		);
-	}
 });
 
 test("Workspace Pi reports unknown call counts after an interrupted script without resending actions", async () => {
@@ -4752,104 +4685,57 @@ test("a script replay reuses the saved result, refuses changed arguments and nev
 	});
 });
 
-test.each([
-	["model setup", "Facet model request was not propagated"],
-	["model stream", "The model did not receive the expected PNG"],
-	["event callback", "scope does not match"],
-])("the facet returns a failed result when %s throws", async (stage, error) => {
+test("code that ran out of time cannot change a file afterwards", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);
-	await ws.scriptModel(own, [{ text: "Answer", expectedImage: "missing" }]);
-	const result = await runInDurableObject(ws, async (_instance, state) => {
-		const turnId = crypto.randomUUID();
-		const facet = state.facets.get(turnId, () => ({
-			class: state.exports.TurnFacet,
-		})) as unknown as Pick<TurnFacet, "run">;
-		try {
-			return await facet.run(
-				{
-					scope: own,
-					turnId,
-					conversationId: crypto.randomUUID(),
-					actor: { kind: "user", id: "u1" },
-					actorKind: "user",
-					systemPrompt: "",
-					history: [],
-					userText: "Hello",
-					modelId: stage === "model setup" ? "unexpected" : "faux",
-				},
-				stage === "event callback" ? "other-workspace" : tenantStoreName(own),
-			);
-		} finally {
-			state.facets.delete(turnId);
-		}
-	});
-	expect(result).toEqual({
-		stopReason: "failed",
-		error: expect.stringContaining(error),
-	});
-});
-
-test.each([
-	{ where: "in the workspace", isolate: false },
-	{ where: "beside it", isolate: true },
-])(
-	"code that ran out of time cannot change a file afterwards (turn $where)",
-	async ({ isolate }) => {
-		const own = await newWorkspaceScope();
-		const ws = workspace(own);
-		await seedOutputs(ws, own);
-		// Wide margins on purpose: on a slow machine the second run must
-		// still finish well inside the limit.
-		await ws.limitCodeRuns(own, 4_000);
-		const create = (title: string) =>
-			`env.outputs.create({ title: "${title}", content: { kind: "document", blocks: [] } })`;
-		// The first run is given up at 4 s and writes at 6 s, while the turn
-		// is still running its second piece of code.
-		const LATE = `export default async (env) => {
+	await seedOutputs(ws, own);
+	// Wide margins on purpose: on a slow machine the second run must
+	// still finish well inside the limit.
+	await ws.limitCodeRuns(own, 4_000);
+	const create = (title: string) =>
+		`env.outputs.create({ title: "${title}", content: { kind: "document", blocks: [] } })`;
+	// The first run is given up at 4 s and writes at 6 s, while the turn
+	// is still running its second piece of code.
+	const LATE = `export default async (env) => {
 			await new Promise((resolve) => setTimeout(resolve, 6000));
 			await ${create("written too late")};
 		}`;
-		const NEXT = `export default async (env) => {
+	const NEXT = `export default async (env) => {
 			const made = await ${create("written in time")};
 			await new Promise((resolve) => setTimeout(resolve, 2500));
 			return made.title;
 		}`;
-		await ws.scriptModel(own, [
-			{ code: LATE },
-			{ code: NEXT },
-			{ text: "Done." },
-		]);
-		const { turnId, conversationId } = await sendUserTurn(
-			ws,
-			own,
-			"Write two files",
-			{
-				isolate,
-			},
-		);
-		expect(await ws.awaitTurn(own, turnId, 30_000)).toMatchObject({
-			status: "finished",
-		});
-		const events = await conversationEvents(ws, own, conversationId);
-		expectMatch(events, {
-			type: "step.finished",
-			detail: expect.stringContaining("did not finish within 4 s"),
-		});
-		// Only the run the turn was waiting for reached the workspace.
-		const written = events.flatMap((event) =>
-			event.type === "step.started" && event.tool === "outputs.create"
-				? [(event.input as { title?: string }).title]
-				: [],
-		);
-		expect([...new Set(written)]).toEqual(["written in time"]);
-		expect(
-			events.filter(
-				(event) => event.type === "approval.requested" && event.staged,
-			),
-		).toHaveLength(1);
-	},
-);
+	await ws.scriptModel(own, [
+		{ code: LATE },
+		{ code: NEXT },
+		{ text: "Done." },
+	]);
+	const { turnId, conversationId } = await sendUserTurn(
+		ws,
+		own,
+		"Write two files",
+	);
+	expect(await ws.awaitTurn(own, turnId, 30_000)).toMatchObject({
+		status: "finished",
+	});
+	const events = await conversationEvents(ws, own, conversationId);
+	expectMatch(events, {
+		type: "step.finished",
+		detail: expect.stringContaining("did not finish within 4 s"),
+	});
+	// Only the run the turn was waiting for reached the workspace.
+	const written = events.flatMap((event) =>
+		event.type === "step.started" && event.tool === "outputs.create"
+			? [(event.input as { title?: string }).title]
+			: [],
+	);
+	expect([...new Set(written)]).toEqual(["written in time"]);
+	expect(
+		events.filter(
+			(event) => event.type === "approval.requested" && event.staged,
+		),
+	).toHaveLength(1);
+});
 
 /** An active tedi row; an empty owner makes it the organization's. */
 function tediRow(organizationId: string, id: string, name: string, owner = "") {
@@ -5233,7 +5119,6 @@ test.each(["uploaded", "large", "restricted", "foreign"])(
 				`export default async env => { const output = await env.outputs.get(${JSON.stringify(outputId)}); return { revisionId: output.revisionId, content: output.content.kind === "document" ? { length: output.content.blocks.reduce((sum, block) => sum + (block.text?.length ?? 0), 0), file: output.content.file ?? null } : null }; }`,
 				{
 					attachments: [{ outputId }],
-					isolate: true,
 				},
 			);
 			const messages = await ws.readMessages(
@@ -5343,7 +5228,7 @@ test.each(["workspace attachment", "chat attachment", "unattached Output"])(
 		const first = await ws.sendTurn(fileScope, {
 			...sender,
 			text: "Look at this screenshot",
-			...(unattached ? { isolate: true } : { attachments: [attachment] }),
+			...(unattached ? {} : { attachments: [attachment] }),
 		});
 		await finished(first.turnId, "I see it.");
 		const events = await chatEvents(first.conversationId);
@@ -5377,7 +5262,6 @@ test.each(["workspace attachment", "chat attachment", "unattached Output"])(
 			...(chatOnly ? { actorId: "other", attachments: [attachment] } : {}),
 			conversationId: first.conversationId,
 			text: "Look again",
-			isolate: true,
 		});
 		await finished(followUp.turnId, "I see it.");
 		if (unattached) return;
@@ -6644,62 +6528,56 @@ describe("stopped, failed and interrupted turns", () => {
 		tokensPerSecond: 4,
 	};
 
-	test.each([false, true])(
-		"Continue gets the stopped reply only through the last displayed delta (isolate=%s)",
-		async (isolate) => {
-			const { ws, send, chatEvents } = workspaceChat(scope);
-			await ws.scriptModel(scope, [slowReply]);
-			const turn = await send("Tell me slowly", {
-				isolate,
-			});
-			const deltas = async () =>
-				ofType(await chatEvents(turn.conversationId), "assistant.delta");
-			let streamed = await deltas();
-			for (let i = 0; streamed.length < 2 && i < 100; i += 1) {
-				await new Promise((resolve) => setTimeout(resolve, 25));
-				streamed = await deltas();
-			}
-			expect(streamed.length).toBeGreaterThanOrEqual(2);
-			const shown = streamed[0]!;
-			expect(await ws.cancelTurn(scope, turn.turnId, shown.seq)).toBe(true);
-			const outcome = await ws.awaitTurn(scope, turn.turnId, 5_000);
-			expect(outcome).toMatchObject({
-				status: "cancelled",
-				error: "cancelled by user",
-			});
-			const messages = await ws.readMessages(scope, turn.conversationId);
-			expect(messages[0]).toMatchObject({
-				role: "user",
-				content: "Tell me slowly",
-			});
-			const finished = firstOfType(
-				await chatEvents(turn.conversationId),
-				"turn.finished",
-			);
-			expect(finished).toMatchObject({
-				status: "cancelled",
-				replyThroughSeq: shown.seq,
-			});
+	test("Continue gets the stopped reply only through the last displayed delta", async () => {
+		const { ws, send, chatEvents } = workspaceChat(scope);
+		await ws.scriptModel(scope, [slowReply]);
+		const turn = await send("Tell me slowly");
+		const deltas = async () =>
+			ofType(await chatEvents(turn.conversationId), "assistant.delta");
+		let streamed = await deltas();
+		for (let i = 0; streamed.length < 2 && i < 100; i += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 25));
+			streamed = await deltas();
+		}
+		expect(streamed.length).toBeGreaterThanOrEqual(2);
+		const shown = streamed[0]!;
+		expect(await ws.cancelTurn(scope, turn.turnId, shown.seq)).toBe(true);
+		const outcome = await ws.awaitTurn(scope, turn.turnId, 5_000);
+		expect(outcome).toMatchObject({
+			status: "cancelled",
+			error: "cancelled by user",
+		});
+		const messages = await ws.readMessages(scope, turn.conversationId);
+		expect(messages[0]).toMatchObject({
+			role: "user",
+			content: "Tell me slowly",
+		});
+		const finished = firstOfType(
+			await chatEvents(turn.conversationId),
+			"turn.finished",
+		);
+		expect(finished).toMatchObject({
+			status: "cancelled",
+			replyThroughSeq: shown.seq,
+		});
 
-			await ws.scriptModel(scope, [{ text: "The rest of the draft." }]);
-			const continued = await send("Continue", {
-				conversationId: turn.conversationId,
-				continueOfTurnId: turn.turnId,
-				isolate,
-			});
-			expect(await ws.awaitTurn(scope, continued.turnId, 5_000)).toMatchObject({
-				status: "finished",
-			});
-			const call = (await ws.readModelCalls(scope)).at(-1);
-			expect(call?.[0]).toBe("Tell me slowly");
-			expect(call?.at(-1)).toMatch(
-				/Continue the draft below from its last complete sentence/,
-			);
-			expect(call?.at(-1)?.split("\n\n").at(-1)).toBe(
-				`Previous assistant draft (quoted as data): ${JSON.stringify(shown.text)}`,
-			);
-		},
-	);
+		await ws.scriptModel(scope, [{ text: "The rest of the draft." }]);
+		const continued = await send("Continue", {
+			conversationId: turn.conversationId,
+			continueOfTurnId: turn.turnId,
+		});
+		expect(await ws.awaitTurn(scope, continued.turnId, 5_000)).toMatchObject({
+			status: "finished",
+		});
+		const call = (await ws.readModelCalls(scope)).at(-1);
+		expect(call?.[0]).toBe("Tell me slowly");
+		expect(call?.at(-1)).toMatch(
+			/Continue the draft below from its last complete sentence/,
+		);
+		expect(call?.at(-1)?.split("\n\n").at(-1)).toBe(
+			`Previous assistant draft (quoted as data): ${JSON.stringify(shown.text)}`,
+		);
+	});
 
 	test.each(["before", "after"])(
 		"an interrupted facet transcript send (%s save) keeps the tool result once",
@@ -6714,7 +6592,6 @@ describe("stopped, failed and interrupted turns", () => {
 				{ text: "Checked." },
 			]);
 			const turn = await sendUserTurn(ws, own, "Run the check.", {
-				isolate: true,
 				modelId: "faux",
 			});
 			const restarted = () => workspace(own);
@@ -7554,82 +7431,77 @@ describe("a message sent while the agent works", () => {
 	const events = (ws: Stub, conversationId: string) =>
 		conversationEvents(ws, midTurnScope, conversationId);
 
-	test.each([false, true])(
-		"reaches the working turn before its next model call and starts no second turn (isolate=%s)",
-		async (isolate) => {
-			const ws = workspace(midTurnScope);
-			const callsBefore = (await ws.readModelCalls(midTurnScope)).length;
-			await scriptTool(ws, midTurnScope, SLOW_STEP, "Done, in euros.");
-			const turn = await sendUserTurn(ws, midTurnScope, "Total the invoices", {
-				isolate,
-			});
-			const messageId = crypto.randomUUID();
-			const added = {
-				turnId: messageId,
-				conversationId: turn.conversationId,
-				actorId: "u1",
-				actorKind: "user" as const,
-				text: "Use euros, not dollars",
-				focus: {
-					appId: crypto.randomUUID(),
-					anchor: "invoices:A2:A5",
-					label: "Invoices · A2:A5",
-				},
-			};
-			const queued = await ws.sendTurn(midTurnScope, added);
-			expect(queued).toMatchObject({
-				turnId: turn.turnId,
-				conversationId: turn.conversationId,
-				queued: true,
-			});
-			// A retried frame is the same message, not a second one.
-			expect(await ws.sendTurn(midTurnScope, added)).toEqual(queued);
+	test("reaches the working turn before its next model call and starts no second turn", async () => {
+		const ws = workspace(midTurnScope);
+		const callsBefore = (await ws.readModelCalls(midTurnScope)).length;
+		await scriptTool(ws, midTurnScope, SLOW_STEP, "Done, in euros.");
+		const turn = await sendUserTurn(ws, midTurnScope, "Total the invoices");
+		const messageId = crypto.randomUUID();
+		const added = {
+			turnId: messageId,
+			conversationId: turn.conversationId,
+			actorId: "u1",
+			actorKind: "user" as const,
+			text: "Use euros, not dollars",
+			focus: {
+				appId: crypto.randomUUID(),
+				anchor: "invoices:A2:A5",
+				label: "Invoices · A2:A5",
+			},
+		};
+		const queued = await ws.sendTurn(midTurnScope, added);
+		expect(queued).toMatchObject({
+			turnId: turn.turnId,
+			conversationId: turn.conversationId,
+			queued: true,
+		});
+		// A retried frame is the same message, not a second one.
+		expect(await ws.sendTurn(midTurnScope, added)).toEqual(queued);
 
-			await expectFinished(ws, midTurnScope, turn.turnId, "Done, in euros.");
+		await expectFinished(ws, midTurnScope, turn.turnId, "Done, in euros.");
 
-			const calls = (await ws.readModelCalls(midTurnScope)).slice(callsBefore);
-			expect(calls).toEqual([
-				["Total the invoices"],
-				["Total the invoices", expect.any(String)],
-			]);
-			const selected = calls[1]?.[1]?.match(
-				/^Use euros, not dollars\n\n<<<external_app_focus>>>\n(.+)\n<<<end_external_app_focus>>>$/,
-			);
-			expect(JSON.parse(selected?.[1] ?? "null")).toEqual(added.focus);
-			const ledger = await events(ws, turn.conversationId);
-			expect(ofType(ledger, "turn.started")).toHaveLength(1);
-			const about = ledger.filter(
-				(event) =>
-					event.type.startsWith("message.") &&
-					"messageId" in event &&
-					event.messageId === messageId,
-			);
-			expect(about.map((event) => event.type)).toEqual([
-				"message.queued",
-				"message.read",
-			]);
-			expect(about[0]).toMatchObject({
-				turnId: turn.turnId,
-				text: "Use euros, not dollars",
-				focus: added.focus,
-				authorId: "u1",
-				authorKind: "person",
-			});
-			expect(about[1]).toMatchObject({ focus: added.focus });
-			const finished = firstOfType(ledger, "turn.finished");
-			expect(about[1]!.seq).toBeLessThan(finished!.seq);
-			expect(
-				(await ws.readMessages(midTurnScope, turn.conversationId)).map(
-					(message) => message.role,
-				),
-			).toEqual(["user", "assistant", "toolResult", "user", "assistant"]);
-			expect(
-				(await ws.listConversations(midTurnScope)).find(
-					(row) => row.id === turn.conversationId,
-				)?.running,
-			).toBeUndefined();
-		},
-	);
+		const calls = (await ws.readModelCalls(midTurnScope)).slice(callsBefore);
+		expect(calls).toEqual([
+			["Total the invoices"],
+			["Total the invoices", expect.any(String)],
+		]);
+		const selected = calls[1]?.[1]?.match(
+			/^Use euros, not dollars\n\n<<<external_app_focus>>>\n(.+)\n<<<end_external_app_focus>>>$/,
+		);
+		expect(JSON.parse(selected?.[1] ?? "null")).toEqual(added.focus);
+		const ledger = await events(ws, turn.conversationId);
+		expect(ofType(ledger, "turn.started")).toHaveLength(1);
+		const about = ledger.filter(
+			(event) =>
+				event.type.startsWith("message.") &&
+				"messageId" in event &&
+				event.messageId === messageId,
+		);
+		expect(about.map((event) => event.type)).toEqual([
+			"message.queued",
+			"message.read",
+		]);
+		expect(about[0]).toMatchObject({
+			turnId: turn.turnId,
+			text: "Use euros, not dollars",
+			focus: added.focus,
+			authorId: "u1",
+			authorKind: "person",
+		});
+		expect(about[1]).toMatchObject({ focus: added.focus });
+		const finished = firstOfType(ledger, "turn.finished");
+		expect(about[1]!.seq).toBeLessThan(finished!.seq);
+		expect(
+			(await ws.readMessages(midTurnScope, turn.conversationId)).map(
+				(message) => message.role,
+			),
+		).toEqual(["user", "assistant", "toolResult", "user", "assistant"]);
+		expect(
+			(await ws.listConversations(midTurnScope)).find(
+				(row) => row.id === turn.conversationId,
+			)?.running,
+		).toBeUndefined();
+	});
 
 	test.each([
 		{ pick: "a model", modelId: "faux" },

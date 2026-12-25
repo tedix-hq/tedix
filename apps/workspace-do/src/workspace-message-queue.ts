@@ -6,7 +6,6 @@ import type {
 } from "./attachments";
 import type { SqlEventLedger } from "./event-ledger";
 import {
-	usesWorkspacePiPilot,
 	type TurnRequest,
 	type WorkspaceEnv,
 	type WorkspaceScope,
@@ -22,7 +21,7 @@ import {
 } from "./workspace-pi-alarm";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
-import type { AddedMessage } from "./turn-loop";
+import type { AddedMessage } from "./turn-result";
 import type { ClientFrame } from "./wire-client-frames";
 import type { WireEventBody } from "./wire-events";
 import type { WorkspaceDoHost } from "./workspace-do-host";
@@ -280,7 +279,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 	/**
 	 * Hand a working turn the messages sent since its last model call. Each
 	 * joins the conversation as the person's message, in this turn, and the
-	 * chat stops showing it as unread. Also the facet's callback.
+	 * chat stops showing it as unread.
 	 */
 	function takeQueuedMessages(
 		scope: WorkspaceScope,
@@ -384,7 +383,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 		if (working && next) wakeIfParked(working);
 		if (working || !next) return false;
 		// The sender may have lost access while the message waited.
-		if (next.actor_kind === "user" && usesWorkspacePiPilot(host.env, scope)) {
+		if (next.actor_kind === "user") {
 			const access = await workspaceSessionAccess(
 				host.env,
 				{ scope, actorId: next.actor_id, actorKind: "user", scopes: null },
@@ -499,7 +498,6 @@ export function createWorkspaceMessageQueue(host: Host) {
 		queueMessage,
 		returnQueuedMessage,
 		changeQueuedMessage,
-		takeQueuedMessages,
 		readQueuedMessages,
 		startQueuedMessage,
 		queueDecisionNote,

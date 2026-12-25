@@ -1,6 +1,6 @@
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { ModelPort } from "./model";
-import type { TurnResult } from "./turn-loop";
+import type { TurnResult } from "./turn-result";
 import { isInvestigationPath } from "./workspace-command-summary";
 
 export type InvestigationRead = {

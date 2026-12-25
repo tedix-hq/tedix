@@ -10,7 +10,6 @@ import { withWorkspaceCoreStore } from "./core-store";
 import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
 import { memberAgentDefaults } from "./member-agent-defaults";
 import { isAgentBrowserTurn } from "./workspace-turn-input";
-import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { admittedBackgroundModel } from "./workspace-turn-models";
 import type {
 	OsWorkspaceChangeRecordsQuery,
@@ -24,11 +23,7 @@ import type {
 	ChangeRecord,
 	MemoryRevision,
 } from "@tedix/agent-governance/types";
-import {
-	usesWorkspacePiPilot,
-	type WorkspaceEnv,
-	type WorkspaceScope,
-} from "./env";
+import { type WorkspaceEnv, type WorkspaceScope } from "./env";
 import type { ModelPort } from "./model";
 import type { BackgroundModelRoute } from "./model-catalog";
 import {
@@ -40,11 +35,11 @@ import { WorkspaceResumeAccessUnavailableError } from "./workspace-turn-execute"
 import { piCheckpointKey } from "./workspace-pi-checkpoint";
 import type { RunnerTurnPort } from "./runner-model";
 import type { TurnPlan } from "./workspace-plan-types";
-import type { TurnProgress } from "./turn-loop";
+import type { TurnProgress } from "./turn-result";
 import type { FetchFn } from "./web";
 import type { WorkspaceUsage } from "./workspace-activity-projection";
 import type { TurnRow } from "./workspace-chat-rows";
-import type { CodeRunEffects, LoopEvent } from "./workspace-turn-loop";
+import type { CodeRunEffects, LoopEvent } from "./turn-code-run";
 import { WorkspaceDoChatRpc } from "./workspace-do-chat-rpc";
 import { wireWorkspaceDo, type WorkspaceServices } from "./workspace-do-wiring";
 
@@ -71,9 +66,6 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			setApprovalMode: this.setApprovalMode.bind(this),
 			listConversationTurnIds: this.listConversationTurnIds.bind(this),
 			transferOutput: this.transferOutput.bind(this),
-			startCodeRun: this.startCodeRun.bind(this),
-			endCodeRun: this.endCodeRun.bind(this),
-			takeQueuedMessages: this.takeQueuedMessages.bind(this),
 			subscribeConversationToWork: this.subscribeConversationToWork.bind(this),
 			pushActivity: this.pushActivity.bind(this),
 			projectUsage: this.projectUsage.bind(this),
@@ -100,7 +92,6 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			backgroundModelRoute: this.backgroundModelRoute.bind(this),
 			backgroundModel: this.backgroundModel.bind(this),
 			runnerTurnPort: this.runnerTurnPort.bind(this),
-			codeTimeoutMs: this.codeTimeoutMs.bind(this),
 		});
 		this.svc.approvals.recoverInterrupted();
 		this.svc.journal.markUnknown();
@@ -302,10 +293,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		due: number | null,
 	) {
 		this.bindScope(scope);
-		return this.svc.alarmDeadlines.schedulePiWake(
-			conversationId,
-			usesWorkspacePiPilot(this.env, scope) ? due : null,
-		);
+		return this.svc.alarmDeadlines.schedulePiWake(conversationId, due);
 	}
 
 	async #checkWorkspacePiTurn(scope: WorkspaceScope, turnId: string) {
@@ -326,7 +314,6 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			accessAvailable = false;
 		}
 		if (
-			!usesWorkspacePiPilot(this.env, scope) ||
 			this.#turn(turnId)?.status !== "running" ||
 			this.ctx.storage.kv.get(piCheckpointKey(turnId)) === undefined
 		)
@@ -460,11 +447,6 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			"SELECT * FROM turns WHERE turn_id = ?",
 			turnId,
 		)[0];
-	}
-
-	/** How long a turn waits for one code run; a test shortens it. */
-	protected codeTimeoutMs(): number {
-		return SANDBOX_TIMEOUT_MS;
 	}
 
 	/**

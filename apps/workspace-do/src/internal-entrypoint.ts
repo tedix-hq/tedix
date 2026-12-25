@@ -76,11 +76,6 @@ export class InternalEntrypoint
 		return sweepWorkspaceSchemaVersions(this.env, objectIds);
 	}
 
-	/** Work d39083aa: an API released before this one still asks. */
-	readKernelConversationProjection() {
-		return "disabled" as const;
-	}
-
 	rehearseStorageRecovery(
 		organizationId: string,
 		agentId: string,

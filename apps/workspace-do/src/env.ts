@@ -9,8 +9,6 @@ export type WorkspaceEnv = Cloudflare.Env &
 	WorkspaceModelEnv & {
 		/** Set only by the local demo launcher. */
 		LOCAL_WORKSPACE_SEED_TOKEN?: string;
-		/** Exact JSON pair [organizationId, workspaceId]; unset outside the Pi pilot. */
-		WORKSPACE_PI_DURABLE_PILOT?: string;
 	};
 
 export type ActorKind = "user" | "tedi" | "external_agent" | "service";
@@ -18,19 +16,6 @@ export type ActorKind = "user" | "tedi" | "external_agent" | "service";
 export interface WorkspaceScope {
 	organizationId: string;
 	workspaceId: string;
-}
-
-/** Set to `all`, `[organizationId]` or `[organizationId, workspaceId]`; empty is off. */
-export function usesWorkspacePiPilot(
-	env: WorkspaceEnv,
-	scope: WorkspaceScope,
-): boolean {
-	const pilot = env.WORKSPACE_PI_DURABLE_PILOT;
-	return (
-		pilot === "all" ||
-		pilot === JSON.stringify([scope.organizationId]) ||
-		pilot === JSON.stringify([scope.organizationId, scope.workspaceId])
-	);
 }
 
 export interface TurnRequest {
@@ -64,8 +49,6 @@ export interface TurnRequest {
 	handedFrom?: { tediId: string | null };
 	/** The workspace app the person asked from; shown under their message. */
 	fromAppId?: string;
-	/** Force the turn into its own facet (long or risky work). */
-	isolate?: boolean;
 	/**
 	 * An agent run started from this conversation ended: the turn reports it
 	 * to the person. It only writes a reply; it runs no code.

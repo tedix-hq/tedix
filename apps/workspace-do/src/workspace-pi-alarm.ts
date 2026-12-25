@@ -1,8 +1,4 @@
-import {
-	usesWorkspacePiPilot,
-	type WorkspaceEnv,
-	type WorkspaceScope,
-} from "./env";
+import { type WorkspaceEnv, type WorkspaceScope } from "./env";
 import type { WorkspacePiFacet } from "./workspace-pi-facet";
 
 const workspaceDeadline = "workspace-alarm-deadline";
@@ -29,7 +25,7 @@ export function workspacePiFacet(
 		class: ctx.exports.WorkspacePiFacet,
 	})) as unknown as Pick<
 		WorkspacePiFacet,
-		"run" | "drive" | "stop" | "notifyApproval" | "recoverProjection"
+		"run" | "drive" | "stop" | "notifyApproval"
 	>;
 }
 
@@ -77,7 +73,6 @@ export function createWorkspaceAlarmDeadlines(
 
 	async function dispatch(scope: WorkspaceScope | undefined) {
 		const now = Date.now();
-		const enabled = scope && usesWorkspacePiPilot(env, scope);
 		const due = await ctx.storage.transaction(async (storage) => {
 			const normal = await storage.get<number>(workspaceDeadline);
 			const deadlines = await storage.list<number>({ prefix: facetDeadline });
@@ -86,10 +81,6 @@ export function createWorkspaceAlarmDeadlines(
 			if (normal !== undefined && normal <= now)
 				await storage.delete(workspaceDeadline);
 			for (const [key, time] of deadlines) {
-				if (!enabled) {
-					await storage.delete(key);
-					continue;
-				}
 				if (time <= now) {
 					wakes.push(key.slice(facetDeadline.length));
 					// Survive a reset before delivery or acknowledgement.

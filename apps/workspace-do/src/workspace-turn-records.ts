@@ -1,10 +1,10 @@
 import { boundedEventText, type SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
-import type { TurnProgress, TurnResult } from "./turn-loop";
+import type { TurnProgress, TurnResult } from "./turn-result";
 import { stepFailure } from "./turn-failure";
 import type { TurnUsage, WireEventBody } from "./wire-events";
 import type { TurnRow } from "./workspace-chat-rows";
-import type { LoopEvent } from "./workspace-turn-loop";
+import type { LoopEvent } from "./turn-code-run";
 
 interface WorkspaceTurnRecordsHost {
 	readonly store: Pick<WorkspaceStorage, "delete" | "exec" | "put" | "run">;
@@ -153,9 +153,6 @@ export function createWorkspaceTurnRecords(host: WorkspaceTurnRecordsHost) {
 				);
 			}
 			for (const message of progress.messages) {
-				// Once the assistant's tool calls are saved, their effects may start.
-				if (message.role === "assistant")
-					host.store.delete(`turn-checkpoint:${turnId}`);
 				host.store.run(
 					"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?)",
 					conversationId,

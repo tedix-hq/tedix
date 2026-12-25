@@ -29,10 +29,10 @@ import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { Message, StopReason } from "@earendil-works/pi-ai";
 import { WorkspaceDO as ProductionWorkspaceDO } from "../src/do";
 import { WorkspacePiFacet as ProductionWorkspacePiFacet } from "../src/workspace-pi-facet";
-import { TurnFacet as ProductionTurnFacet } from "../src/workspace-turn-facet";
 import type { TurnPlan } from "../src/workspace-plan-types";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
+import { SANDBOX_TIMEOUT_MS } from "../src/sandbox";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
 import type { ModelPort } from "../src/model";
 import type { BackgroundModelRoute } from "../src/model-catalog";
@@ -228,11 +228,6 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		this.#nextModelError = message;
 	}
 
-	readScript(scope: WorkspaceScope): ScriptStep[] {
-		this.bindScope(scope);
-		return this.#script;
-	}
-
 	/** `fresh` after a restart that brought its own script. */
 	readPiScript(scope: WorkspaceScope) {
 		this.bindScope(scope);
@@ -281,10 +276,6 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		return this.ctx.storage.delete("test:interruptPiScript");
 	}
 
-	enablePiInTest(value?: string) {
-		this.env.WORKSPACE_PI_DURABLE_PILOT = value ?? "";
-	}
-
 	#codeTimeoutMs: number | null = null;
 
 	/** Wait this long for a code run instead of the usual limit. */
@@ -295,11 +286,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 
 	readCodeTimeout(scope: WorkspaceScope): number {
 		this.bindScope(scope);
-		return this.codeTimeoutMs();
-	}
-
-	protected override codeTimeoutMs(): number {
-		return this.#codeTimeoutMs ?? super.codeTimeoutMs();
+		return this.#codeTimeoutMs ?? SANDBOX_TIMEOUT_MS;
 	}
 
 	protected override async refreshModelCatalog(): Promise<void> {}
@@ -514,11 +501,6 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		return this.#modelCalls;
 	}
 
-	noteModelCall(scope: WorkspaceScope, userTexts: string[]) {
-		this.bindScope(scope);
-		this.#modelCalls.push(userTexts);
-	}
-
 	/** The system prompt of every model call so far, oldest first. */
 	readSystemPrompts(scope: WorkspaceScope): string[] {
 		this.bindScope(scope);
@@ -548,43 +530,6 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 					this.#nextModelError = undefined;
 					throw new Error(error);
 				}
-				return model.stream(context, options);
-			},
-		};
-	}
-}
-
-export class TurnFacet extends ProductionTurnFacet {
-	protected override codeTimeoutMs(plan: TurnPlan): Promise<number> {
-		const parent = durableObjectStubByName(
-			this.env.WORKSPACE,
-			this.env,
-			tenantStoreName(plan.scope),
-		) as unknown as {
-			readCodeTimeout(scope: WorkspaceScope): Promise<number>;
-		};
-		return parent.readCodeTimeout(plan.scope);
-	}
-
-	protected override async modelFor(plan: TurnPlan): Promise<ModelPort> {
-		if (plan.modelId !== undefined && plan.modelId !== "faux")
-			throw new Error("Facet model request was not propagated");
-		const parent = durableObjectStubByName(
-			this.env.WORKSPACE,
-			this.env,
-			tenantStoreName(plan.scope),
-		) as unknown as {
-			readScript(scope: WorkspaceScope): Promise<ScriptStep[]>;
-			noteModelCall(scope: WorkspaceScope, userTexts: string[]): Promise<void>;
-		};
-		const model = scriptedModel(
-			await parent.readScript(plan.scope),
-			plan.modelId,
-		);
-		return {
-			...model,
-			stream: (context, options) => {
-				void parent.noteModelCall(plan.scope, userTexts(context.messages));
 				return model.stream(context, options);
 			},
 		};

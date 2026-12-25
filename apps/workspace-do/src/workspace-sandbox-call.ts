@@ -1,9 +1,5 @@
 import { withWorkspaceCoreStore } from "./core-store";
-import {
-	usesWorkspacePiPilot,
-	type WorkspaceEnv,
-	type WorkspaceScope,
-} from "./env";
+import { type WorkspaceEnv, type WorkspaceScope } from "./env";
 import {
 	ENDED_CODE_RUN_ERROR,
 	type InvokeBinding,
@@ -64,14 +60,11 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 					input.method,
 					input.args,
 				);
-			if (!input.callKey) {
-				if (usesWorkspacePiPilot(host.env, scope))
-					return {
-						ok: false,
-						error: "Missing script call identity; nothing was sent.",
-					};
-				return send();
-			}
+			if (!input.callKey)
+				return {
+					ok: false,
+					error: "Missing script call identity; nothing was sent.",
+				};
 			return host.journal.dispatch(
 				{
 					...input,

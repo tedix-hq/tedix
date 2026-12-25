@@ -34,7 +34,6 @@ import {
 	type PiApprovalWait,
 	type PiApprovalRegistration,
 } from "./workspace-pi-alarm";
-import { usesWorkspacePiPilot } from "./env";
 
 /** Gates that run something on the sender's computer. */
 const MACHINE_RESOURCES = new Set([
@@ -102,8 +101,6 @@ export function createWorkspaceApprovals(host: Host) {
 	const approvals = createWorkspaceApprovalStore(host.store);
 
 	function notifyPiApproval(approval: ApprovalRow) {
-		const scope = host.store.get<WorkspaceScope>("activity-scope");
-		if (!scope || !usesWorkspacePiPilot(host.env, scope)) return false;
 		const running = host.runningTurnIn(approval.conversation_id);
 		if (!running) return false;
 		const wait = host.store.get<PiApprovalWait>(piApprovalKey(running.turn_id));
@@ -138,7 +135,7 @@ export function createWorkspaceApprovals(host: Host) {
 			approval.status === "approved"
 		) {
 			// A message sent meanwhile must not wait for the decision: end this
-			// turn as the old loop does, so the message gets the next one.
+			// turn, so the message gets the next one.
 			const yields =
 				(registration?.taskId === wait.taskId &&
 					registration.yieldedReply !== undefined) ||

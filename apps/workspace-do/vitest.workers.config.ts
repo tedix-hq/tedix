@@ -25,7 +25,6 @@ export default defineConfig({
 			main: path.resolve(import.meta.dirname, "test/worker.ts"),
 			additionalExports: {
 				InternalEntrypoint: "WorkerEntrypoint",
-				TurnFacet: "DurableObject",
 				WorkspacePiFacet: "DurableObject",
 				WorkspaceOutputReadEntrypoint: "WorkerEntrypoint",
 			},
@@ -42,7 +41,6 @@ export default defineConfig({
 					CORE_DATABASE_URL: inject("coreDatabaseUrl"),
 					ORGANIZATION_INTERACTION_PILOT: "interaction-pilot",
 					ORGANIZATION_DISPATCH_SHADOW: "interaction-pilot,other-organization",
-					WORKSPACE_PI_DURABLE_PILOT: "all",
 					CHANGE_RECORD_SIGNING_KEY: signingKey,
 				},
 				durableObjects: {

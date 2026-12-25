@@ -1,13 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
-import { openPiSessionStore, PiHarness } from "agents/harness/pi";
+import { PiHarness } from "agents/harness/pi";
 import { BACKGROUND_CONTEXT as background } from "@earendil-works/chord/context";
 import {
 	createRegistry,
 	defineSignal,
 	defineTool,
 	Harness,
-	ROOT_CONVERSATION_ID,
 	type EntryRecord,
 	type TaskId,
 } from "@earendil-works/pi-durable";
@@ -17,8 +16,6 @@ import type {
 	Message,
 	Usage,
 } from "@earendil-works/pi-ai";
-// The package root loses this module's initializer in the bundled Worker.
-import { createModels } from "@earendil-works/pi-ai/models";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { str } from "@earendil-works/pi-schema";
 import type { PiApprovalWait } from "./workspace-pi-alarm";
@@ -31,7 +28,7 @@ import {
 	type WorkspaceUserMessage,
 } from "./attachments";
 import { callFailureText } from "./call-failure";
-import { usesWorkspacePiPilot, type WorkspaceEnv } from "./env";
+import type { WorkspaceEnv } from "./env";
 import { workspaceLog } from "./log";
 import type { ModelPort } from "./model";
 import { describeBinding } from "./binding-declarations";
@@ -44,7 +41,7 @@ import {
 import { runnerTurnModel } from "./runner-model";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { closeOpenToolCalls, compactionCut } from "./turn-compaction";
-import { toTurnUsage, TURN_TOOLS, type TurnResult } from "./turn-loop";
+import { toTurnUsage, TURN_TOOLS, type TurnResult } from "./turn-result";
 import { turnContext } from "./turn-recovery";
 import { summarizeHistory } from "./turn-summary";
 import { renderRun, stepDetail } from "./turn-tool-results";
@@ -57,7 +54,7 @@ import {
 } from "./workspace-pi-model";
 import type { TurnPlan } from "./workspace-plan-types";
 import { createRunnerSandbox } from "./workspace-sandbox-runner";
-import { runTurnCode, type LoopEvent } from "./workspace-turn-loop";
+import { runTurnCode, type LoopEvent } from "./turn-code-run";
 import { admittedTurnModel } from "./workspace-turn-models";
 
 export type WorkspacePiResult =
@@ -698,7 +695,6 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	async drive() {
-		if (!usesWorkspacePiPilot(this.env, this.#turn().plan.scope)) return;
 		// The workspace pre-arms a retry before dispatch. Clear or replace it
 		// after Lifecycle has recomputed this facet's next wake.
 		await (this.#driving ??= this.#prepareModel()
@@ -708,43 +704,9 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			}));
 	}
 
-	/** Recover an interrupted projection during rollback without waking tools or inference. */
-	async recoverProjection(turnId: string) {
-		const stored = readPiCheckpoint<PiTurn>(this.ctx.storage, activeTurn);
-		if (!stored || stored.plan.turnId !== turnId) return;
-		const storage = await openPiSessionStore(this.ctx.storage);
-		const pi = await Harness.open(
-			storage,
-			{
-				models: createModels(),
-				registry: createRegistry(),
-				readOnly: true,
-			},
-			background,
-		);
-		try {
-			const root = await pi.conversation(ROOT_CONVERSATION_ID, background);
-			const submission =
-				root &&
-				(await storage.submissionByRequest(
-					root.id,
-					stored.operationId,
-					background,
-				));
-			if (root && submission)
-				await this.#project(
-					stored.plan,
-					(await root.context(background)).entries,
-				);
-		} finally {
-			await pi.close(background);
-		}
-	}
-
 	async notifyApproval(turnId: string, wait: PiApprovalWait) {
 		const { plan } = this.#turn();
-		if (plan.turnId !== turnId || !usesWorkspacePiPilot(this.env, plan.scope))
-			return;
+		if (plan.turnId !== turnId) return;
 		await this.#prepareModel();
 		await this.#pi.signal(
 			wait.taskId as TaskId,
@@ -770,8 +732,6 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		plan: TurnPlan,
 		options: { onRunner: boolean; report: boolean; restart: boolean },
 	) {
-		if (!usesWorkspacePiPilot(this.env, plan.scope))
-			throw new Error("Workspace Pi pilot is disabled");
 		if (this.#running && this.#turn().plan.turnId !== plan.turnId)
 			throw new Error(
 				"Workspace Pi facet is still settling the preceding turn",

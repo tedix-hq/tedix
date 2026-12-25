@@ -38,7 +38,6 @@ import type {
 } from "./model-catalog";
 import type { PersonService } from "./person";
 import type { RunnerTurnPort } from "./runner-model";
-import type { AddedMessage } from "./turn-loop";
 import type { FetchFn } from "./web";
 import type { WireEvent } from "./wire-events";
 import type { WorkspaceUsage } from "./workspace-activity-projection";
@@ -46,7 +45,6 @@ import type { TurnRow } from "./workspace-chat-rows";
 import type { CreatedApp } from "./data-port";
 import type { TurnPlan } from "./workspace-plan-types";
 import type { ApprovalResult, TurnStatus } from "./workspace-rpc";
-import type { CodeRunEffects } from "./workspace-turn-loop";
 
 /** Methods are bound by WorkspaceDO so subclass overrides take effect. */
 export interface WorkspaceDoHost {
@@ -115,19 +113,6 @@ export interface WorkspaceDoHost {
 		outputId: string,
 		targetWorkspaceId: string,
 	): Promise<OutputTransferResult>;
-	startCodeRun(
-		scope: WorkspaceScope,
-		turnId: string,
-		runId: string,
-		supportsImages: boolean,
-	): void;
-	endCodeRun(
-		scope: WorkspaceScope,
-		turnId: string,
-		runId: string,
-		operationId?: string,
-	): Promise<CodeRunEffects | undefined>;
-	takeQueuedMessages(scope: WorkspaceScope, turnId: string): AddedMessage[];
 	db: TenantStoreDb;
 	bindScope(scope: WorkspaceScope): unknown;
 	importRowsSync(
@@ -176,5 +161,4 @@ export interface WorkspaceDoHost {
 	): Promise<BackgroundModelRoute | null>;
 	backgroundModel(plan: TurnPlan, route: BackgroundModelRoute): ModelPort;
 	runnerTurnPort(plan: TurnPlan): RunnerTurnPort;
-	codeTimeoutMs(): number;
 }

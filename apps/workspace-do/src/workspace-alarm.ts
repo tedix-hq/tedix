@@ -8,11 +8,7 @@ import {
 import { deletePiCheckpoint, piCheckpointKey } from "./workspace-pi-checkpoint";
 import type { createWorkspaceTurnExecution } from "./workspace-turn-execute";
 import { withWorkspaceCoreStore } from "./core-store";
-import {
-	usesWorkspacePiPilot,
-	type WorkspaceEnv,
-	type WorkspaceScope,
-} from "./env";
+import { type WorkspaceEnv, type WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
@@ -26,11 +22,6 @@ import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import type { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type { createWorkspaceRunReports } from "./workspace-run-reports";
-import {
-	hasTurnFacet,
-	recoverFacetProgress,
-	releaseTurnFacet,
-} from "./workspace-turn-facet";
 import type { createWorkspaceTurnRecords } from "./workspace-turn-records";
 
 const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
@@ -81,7 +72,6 @@ interface Host {
 	): Partial<WorkspaceLogFields>;
 	forgetBrowserView(conversationId: string, turnId: string): void;
 	forgetTurnConnections(turnId: string): void;
-	resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean;
 	piCheckpoint: ReturnType<typeof createWorkspaceTurnExecution>["piCheckpoint"];
 	resumeInterruptedPiTurn(scope: WorkspaceScope, row: TurnRow): boolean;
 	saveProgress: ReturnType<typeof createWorkspaceTurnRecords>["saveProgress"];
@@ -100,15 +90,11 @@ export function createWorkspaceAlarm(host: Host) {
 		)) {
 			interrupted += 1;
 			if (scope && host.resumeInterruptedPiTurn(scope, row)) continue;
-			if (
-				host.piCheckpoint(row.turn_id) ||
-				hasTurnFacet(host.ctx, row.turn_id)
-			) {
+			if (host.piCheckpoint(row.turn_id)) {
 				host.ctx.waitUntil(host.scheduleAlarm(Date.now()));
 				continue;
 			}
-			if (!scope || !host.resumeInterruptedTurn(scope, row))
-				stopTurn(row, "interrupted", "failed");
+			stopTurn(row, "interrupted", "failed");
 		}
 		// Repeated wakes with sockets attached and no line after them mean the
 		// object is being reset rather than hibernated.
@@ -156,47 +142,12 @@ export function createWorkspaceAlarm(host: Host) {
 			const reason =
 				pi && idle ? "idle" : noExecutor ? "no_executor" : idle ? "idle" : null;
 			if (!reason) continue;
-			if (pi && scope && !usesWorkspacePiPilot(host.env, scope)) {
-				try {
-					await workspacePiFacet(
-						host.ctx,
-						turn.conversation_id,
-					).recoverProjection(turn.turn_id);
-					if (host.turn(turn.turn_id)?.status === "running")
-						stopTurn(
-							turn,
-							"The workspace Pi pilot was switched off.",
-							"failed",
-						);
-				} catch (error) {
-					workspaceLog.warn("Workspace Pi rollback projection will retry", {
-						event: "workspace.pi_rollback_pending",
-						error,
-					});
-					await host.scheduleAlarm(Date.now() + host.keepaliveMs);
-				}
-				continue;
-			}
 			if (
 				reason === "no_executor" &&
 				scope &&
 				host.resumeInterruptedPiTurn(scope, turn)
 			)
 				continue;
-			if (hasTurnFacet(host.ctx, turn.turn_id) && reason === "no_executor") {
-				await recoverFacetProgress(
-					host.ctx,
-					turn.turn_id,
-					(progress, sequence) =>
-						host.saveProgress(
-							turn.conversation_id,
-							turn.turn_id,
-							progress,
-							sequence,
-						),
-				);
-				if (host.turn(turn.turn_id)?.status !== "running") continue;
-			}
 			workspaceLog.warn("Workspace alarm stopped a turn", {
 				event: "workspace.turn_stopped",
 				reason,
@@ -311,17 +262,13 @@ export function createWorkspaceAlarm(host: Host) {
 		if (checkpoint) {
 			deletePiCheckpoint(host.ctx.storage, piCheckpointKey(turn.turn_id));
 			host.store.delete(piApprovalKey(turn.turn_id));
-			// A disabled pilot must not re-open old inference. New pilot turns
-			// abort the former operation before reusing its conversation facet.
-			if (usesWorkspacePiPilot(host.env, checkpoint.plan.scope))
-				host.ctx.waitUntil(
-					Promise.resolve(
-						workspacePiFacet(host.ctx, turn.conversation_id).stop(turn.turn_id),
-					).catch(() => {}),
-				);
+			// A new turn aborts the former operation before reusing the facet.
+			host.ctx.waitUntil(
+				Promise.resolve(
+					workspacePiFacet(host.ctx, turn.conversation_id).stop(turn.turn_id),
+				).catch(() => {}),
+			);
 		}
-		if (hasTurnFacet(host.ctx, turn.turn_id))
-			releaseTurnFacet(host.ctx, turn.turn_id);
 		const now = new Date().toISOString();
 		host.store.run(
 			"UPDATE turns SET status = ?, error = ?, finished_at = ? WHERE turn_id = ? AND status = 'running'",
@@ -357,7 +304,6 @@ export function createWorkspaceAlarm(host: Host) {
 		host.codeRuns.delete(turn.turn_id);
 		host.forgetTurnConnections(turn.turn_id);
 		host.turnPolicies.delete(turn.turn_id);
-		host.store.delete(`turn-checkpoint:${turn.turn_id}`);
 		host.store.delete(`approve-all:${turn.turn_id}`);
 		for (const wake of host.waiters.get(turn.turn_id) ?? []) wake();
 		host.waiters.delete(turn.turn_id);

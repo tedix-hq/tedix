@@ -7,7 +7,7 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { azureDeploymentOf } from "./model-azure";
 import { type AzureGatewayEnv, configured } from "./model-support";
-import type { TurnResult } from "./turn-loop";
+import type { TurnResult } from "./turn-result";
 import type { TurnUsage } from "./wire-events";
 
 /** The rate-table identity for a workspace model, matching `providerDeploymentScope`. */
