@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createMigratedPostgres } from "../../test/test-postgres";
@@ -46,6 +47,8 @@ describe("author edits and deletes", () => {
 		const { db, close } = await createMigratedPostgres();
 		onTestFinished(close);
 		const editedAt = "2026-10-17T11:00:00.000Z";
+		// A comment watch matches the first posted text, so an edit keeps its hash.
+		const postedTextHash = await sha256Hex("First");
 		await seedComment(db, true);
 		const edit = (authorId: string) =>
 			editWorkItemComment(db, {
@@ -64,6 +67,7 @@ describe("author edits and deletes", () => {
 					summary: "First",
 					commentId: scope.commentId,
 					activityKind: "reply",
+					postedTextHash,
 				},
 			},
 		]);
@@ -79,6 +83,7 @@ describe("author edits and deletes", () => {
 					summary: "Second",
 					commentId: scope.commentId,
 					activityKind: "reply",
+					postedTextHash,
 					editedAt,
 				},
 			},
