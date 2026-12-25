@@ -4,15 +4,9 @@
  * carry no data. Names under MACHINE_CONNECTIONS are separate from machines
  * and the Work Item names retain their original organization scope.
  */
-import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { CoreChange } from "@tedix/db/core-store/work-change";
-import type {
-	OrganizationWorkRecordRuntime,
-	WorkRecordMismatch,
-} from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { MachineConnectionDO } from "./machine-connection-do";
 import {
 	WORK_CHANGE_MESSAGE,
@@ -49,86 +43,12 @@ export async function subscribeConversationToWork(
 	await stub.subscribeConversationToWork(link);
 }
 
-type WorkRecordPilotEnv = {
-	WORKSPACE_RUNTIME?: Pick<
-		OrganizationWorkRecordRuntime,
-		"organizationWorkRecordSync"
-	>;
-};
-
-/** Counts keyed `kind_reason`; row IDs and Work content stay out of the log. */
-function countMismatches(mismatches: WorkRecordMismatch[]) {
-	const counts: Record<string, number> = {};
-	for (const { kind, reason } of mismatches) {
-		const key = `${kind}_${reason}`;
-		counts[key] = (counts[key] ?? 0) + 1;
-	}
-	return counts;
-}
-
-async function syncWorkRecord(
-	runtime: NonNullable<WorkRecordPilotEnv["WORKSPACE_RUNTIME"]>,
-	organizationId: string,
-	workItemId: string,
-) {
-	try {
-		const { found, mismatches } = await runtime.organizationWorkRecordSync({
-			orgId: organizationId,
-			workItemId,
-		});
-		console.info(
-			JSON.stringify({
-				event: "organization_work_record_synced",
-				organizationId,
-				workItemId,
-				found,
-				mismatchCount: mismatches.length,
-				mismatchCounts: countMismatches(mismatches),
-			}),
-		);
-	} catch (error) {
-		console.warn(
-			JSON.stringify({
-				event: "organization_work_record_sync_failed",
-				organizationId,
-				workItemId,
-				exception: safeExceptionTopology(error),
-			}),
-		);
-	}
-}
-
-/**
- * A pilot organization's Work copy follows each committed change. A failed
- * sync leaves the shared store as the record; the next change or a parity
- * check brings the copy level.
- */
-function syncPilotWorkRecords(
-	env: unknown,
-	changes: CoreChange[],
-	waitUntil: (promise: Promise<unknown>) => void,
-) {
-	const { WORKSPACE_RUNTIME: runtime } = env as WorkRecordPilotEnv;
-	if (!runtime) return;
-	const workItems = new Map(
-		changes.flatMap((change) =>
-			"workItemId" in change &&
-			usesOrganizationStore(env as object, change.orgId)
-				? [[change.workItemId, change.orgId] as const]
-				: [],
-		),
-	);
-	for (const [workItemId, orgId] of workItems)
-		waitUntil(syncWorkRecord(runtime, orgId, workItemId));
-}
-
 /** Announce settled writes; a failed announcement only delays a waiter. */
 export function announceCoreChanges(
 	env: unknown,
 	changes: CoreChange[],
 	waitUntil: (promise: Promise<unknown>) => void,
 ): void {
-	syncPilotWorkRecords(env, changes, waitUntil);
 	const workOrganizations = new Set(
 		changes.flatMap((change) => ("orgId" in change ? [change.orgId] : [])),
 	);
