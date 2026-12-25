@@ -2,11 +2,11 @@
 	"version": 2,
 	"review": [
 		{
-			"pattern": "auth|sign[-_]?(in|out|up)|login|logout|identity|descope|cookie|passkey|api-key|session-(broker|boundary|binding|store|core)|permission|approv|grant|consent|delegat|membership|owner|admi(n|ssion)|rbac|scope|invit|visibility|decision|interaction|proposal|promotion|staged|confirm|hand-in|request-check|(?<!p)review|security|jwt|crypto|egress|enroll|sharing|shared[-_]|guest|write-codemode|work-outbound|(^|[/._-])(acl|sso|access|roles?|shares?|policy|policies)([/._-]|$)",
+			"pattern": "(?<!variance-)auth|sign[-_]?(in|out|up)|login|logout|identity|descope|cookie|passkey|api-key|session-(broker|boundary|binding|store|core)|permission|approv|grant|consent|delegat|membership|owner|admi(n|ssion)|rbac|scope|invit|visibility|decision|interaction|proposal|promotion|staged|confirm|hand-in|request-check|(?<!p)review|security|jwt|crypto|egress|enroll|sharing|shared[-_]|guest|write-codemode|work-outbound|(^|[/._-])(acl|sso|access|roles?|shares?|policy|policies)([/._-]|$)",
 			"reason": "Identity, permissions, approvals or sharing"
 		},
 		{
-			"pattern": "secret|credential|password|token|keychain|private-key|delet|purge|decommission|retire|clean-?up|retention|erasur|billing|billable|cost|budget|spend|payment|charge|stripe|invoice|wallet|credit|subscription",
+			"pattern": "secret|credential|password|(?<!design-)token|keychain|private-key|delet|purge|decommission|retire|clean-?up|retention|erasur|billing|billable|cost|budget|spend|payment|charge|stripe|invoice|wallet|credit|subscription",
 			"reason": "Secrets, data removal or money"
 		},
 		{
@@ -24,22 +24,34 @@
 	],
 	"reviewContent": [
 		{
-			"pattern": "approval(Id|Mode|Card|Request|Notification)|chatApprovals|agentAccess|decide(Approval|All|\\()|onDecide|[\"']approve[\"']|onApprove|consent|grant(s|ed)?\\b|permissions?\\b|can(Manage|Invite|Edit|Share|Administer)|authori[sz]|authenticat|credential|secret|password|bearer|oauth|cookie|\\bguest|(set|confirm|change|update)Visibility|sharing|collaborator|\\brole\\b *[=!]==? *[\"'](owner|admin|member|build|edit|view)",
+			"pattern": "\\b\\w*(api|rpc)(\\?\\.|[.(\\[])|from [\"'][^\"']*/api[\"']|mutat|\\bfetch\\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource",
+			"reason": "Code that calls the server"
+		},
+		{
+			"pattern": "approv|decision|decide|accept(?!able|ed\\b)|reject|declin|revok|invit|publish|share(?!d)|sharing|disconnect|transfer|cancel(?!l?ed\\b|AnimationFrame)|confirm|\\bsign(ed)?[- ]?(in|out)\\b|log(in|out)\\b",
+			"reason": "Code that offers a decision, sharing or sign-in"
+		},
+		{
+			"pattern": "\\bon(?!(Click|Change|ValueChange|FiltersChange|TabChange|OpenChange|Input|Key(Down|Up)|Blur|Focus|(Pointer|Mouse)(Down|Up|Move|Enter|Leave|Cancel)|Scroll|Resize|Load|LoadingStatusChange|Error|Select|Search|Retry|Previous|Next|Back|ShowAll|ClearFilters|e|ly|ce|to|line)\\b)[a-z]+\\s*[=?:,]",
+			"reason": "A callback that does more than filter, page or retry"
+		},
+		{
+			"pattern": "access(?!ib|or)|(?<!re)member(ship)?\\b|consent|grant(s|ed)?\\b|permissions?\\b|can(Manage|Invite|Edit|Share|Administer)|authori[sz]|authenticat|credential|secret|password|bearer|oauth|cookie|\\bguest|(set|confirm|change|update)Visibility|collaborator|\\brole\\b *[=!]==? *[\"'](owner|admin|member|build|edit|view)",
 			"reason": "Code for identity, permissions, approvals or sharing"
 		},
 		{
-			"pattern": "\\b(delete|remove|purge|erase|retire)[a-z]*\\.?mutat|delete permanently|billing|payment|\\bcredits?\\b",
+			"pattern": "delet|purge|erase|retire|restor(?!ed\\b)|archiv|discard|(?<!\\b(container|element|host)\\.)remov(?!e(EventListener|Child|Attribute|Property|Item)|ed\\b)|billing|payment|\\bcredits?\\b",
 			"reason": "Code for data removal or money"
 		},
 		{
-			"pattern": "sandbox|redact|skipHtml|DOMPurify|escapeHtml|innerHTML(?! = [\"']{2})|srcdoc|postMessage|child_process|\\bspawn|\\beval\\(|new Function",
+			"pattern": "sandbox|redact|safe-?(external)?-?url|skipHtml|DOMPurify|escapeHtml|innerHTML(?! = [\"']{2})|srcdoc|postMessage|child_process|\\bspawn|\\beval\\(|new Function|\\bimport\\(|\\brequire\\(|globalThis\\[|javascript:|[\"']node:|\\bprocess\\.|\\bBun\\.|stripControlChars",
 			"reason": "Code for isolation or running other code"
 		}
 	],
 	"everyday": [
 		{
-			"pattern": "^(docs/(public|engineering)/[a-z0-9/_-]+|packages/cli/README)\\.md$",
-			"reason": "Guides and reference text",
+			"pattern": "^(docs/public/(?!(index|getting-started|how-work-is-organized|build-operate-tune-factory|installation-manifests|self-hosted-boundary|release-status|mcp-app-platform|dependency-pins)\\.md$)[a-z0-9/_-]+|packages/cli/README)\\.md$",
+			"reason": "Guides for readers, except the pages agents are told to follow",
 			"prose": true
 		},
 		{
@@ -48,28 +60,32 @@
 			"prose": true
 		},
 		{
-			"pattern": "^apps/os/src/components/(kumo/([a-z]+/)?|(use-)?(activity|apps-page|calendar|canvas|catalog|chat|composer|document|feed|focus-feed|list|memory|metric|needs-you|office|output|outputs|project|run|sheet|slide|work|workspace)-)[a-z0-9.-]+\\.(tsx?|css)$",
-			"reason": "Tedix OS controls and the screens for chat, documents, runs and Work"
+			"pattern": "^(apps/os/src/components/[a-z0-9-]+|packages/(design-tokens|widget-ui)/src/([a-z]+/)?[a-z0-9-]+)\\.css$",
+			"reason": "Styles"
 		},
 		{
-			"pattern": "^apps/os/src/lib/(diff/|query-options/work|(use-)?(activity|calendar|canvas|catalog|chat|composer|document|feed|focus-feed|list|memory|metric|needs-you|office|output|outputs|project|run|sheet|slide|work|workspace|rich-text|workbook)-|(format|theme|time|word-diff)\\.)[a-z0-9.-]+$",
-			"reason": "Display logic for those screens"
+			"pattern": "^apps/os/src/components/kumo/(avatar|badge|banner|card|empty|event-chart|grid|icon-frame|kbd|label|layer-card|metric-grid|page|page-shell|progress|separator|skeleton|table-of-contents|text|tooltip)(\\.test)?\\.tsx?$",
+			"reason": "Tedix OS layout parts that take no input"
 		},
 		{
-			"pattern": "^apps/os/src/gadgets/(doc|sheet|slides)-[a-z0-9.-]+\\.ts$",
-			"reason": "Document, sheet and slide editors"
+			"pattern": "^apps/os/src/components/(work-(actor-avatar|continuity-panel|dashboard-(areas|attempts|finished-this-week|overview|shared|stuck-work)|in-progress(-rows)?|insight-[a-z]+|insights|items-(columns|filters|row-facts|row-labels)|layout|ledger-row|map-(app|graph|presentation|purpose-tree|status)|page|project-(contributors|epics)|read-region|right-now|shell|surface-primitives)|catalog-(chart|chart-axis|data-table|date-range)|list-skeleton|list-state|memory-knowledge-map-layout|metric-tile|run-timeline|run-timeline-(chart|replay|style))(\\.test)?\\.tsx?$",
+			"reason": "Read-only Work, run and chart screens"
+		},
+		{
+			"pattern": "^apps/os/src/lib/(run-timeline|work-(dashboard-metrics|home-search|insight-[a-z]+|step-label|wave-bars|wave-chart))(\\.test)?\\.tsx?$",
+			"reason": "Filters, labels and sums for those screens"
+		},
+		{
+			"pattern": "^apps/os/src/(components/(sheet-read-(cells|view)|slide-(deck-bar|motion|navigation))|gadgets/(sheet-grid-(cells|metrics|paint)|slides-(pointer-geometry|style|zoom))|lib/(sheet-(function-groups|grid)|slide-(fonts|snap)|workbook-(custom-functions|date-text-functions|expression|function-matching)))(\\.test)?\\.tsx?$",
+			"reason": "Drawing sheets and slides and working out formulas, not saving them"
 		},
 		{
 			"pattern": "^apps/os/src/shared/os-copy[a-z-]*\\.ts$",
 			"reason": "Tedix OS wording and translations"
 		},
 		{
-			"pattern": "^packages/(design-tokens|widget-i18n|widget-ui)/src/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9._-]+\\.(tsx?|css)$",
-			"reason": "Shared styles, translations and visual parts"
-		},
-		{
-			"pattern": "^packages/cli/src/(activity-format|banner|composer|composer-[a-z]+|format|format-[a-z-]+|markdown|markdown-format|status-render|theme|tui-[a-z]+|work-format|work-render|work-query-render)(\\.[a-z0-9-]+)*\\.tsx?$",
-			"reason": "Command-line text layout"
+			"pattern": "^packages/widget-ui/src/(components/(avatar|badge|card|chart|chart-[a-z]+|chip|empty-message|generated-chart|separator|skeleton|table|comparison/price-card-[a-z-]+)|layouts/comparison/(batch-multi-row|constants|default-compare-table|states|strings|vertical))(\\.test)?\\.tsx?$",
+			"reason": "Charts, tables and product comparison in chat results"
 		}
 	]
 }

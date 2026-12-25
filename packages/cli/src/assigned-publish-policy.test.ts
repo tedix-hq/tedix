@@ -41,7 +41,7 @@ test("judges each commit with the bare origin's policy, including changes remove
 		);
 		return candidate("rev-parse", "HEAD");
 	};
-	const approvals = "apps/os/src/components/composer-toolbar.tsx";
+	const approvals = "apps/os/src/components/work-items-columns.tsx";
 	mkdirSync(join(repo, "apps/os/src/components"), { recursive: true });
 	writeFileSync(join(repo, approvals), "client.setApprovalMode(id, mode);\n");
 	const base = commit("Base");
@@ -64,13 +64,20 @@ test("judges each commit with the bare origin's policy, including changes remove
 		});
 	expect(await reason(ordinary)).toBeUndefined();
 	expect(await reason(ordinary, "critical")).toContain("risk");
-	for (const path of [
-		"packages/cli/src/agent-traits.ts",
-		"apps/api/src/rpc/context.ts",
-		"packages/new-area/src/rows.ts",
-	]) {
+	const report = "apps/os/src/components/work-insights.tsx";
+	for (const [path, text = "export {};"] of [
+		["packages/cli/src/agent-traits.ts"],
+		["apps/api/src/rpc/context.ts"],
+		["packages/new-area/src/rows.ts"],
+		["apps/os/src/components/workspace-chat-header.tsx"],
+		["apps/os/src/lib/use-chat-transport.ts"],
+		// A read-only screen that starts to do more needs a review too.
+		[report, "void osApi.workItems.cancel({ id });"],
+		[report, 'import { Panel } from "./workspace-share-dialog";'],
+		[report, "<Row onStop={stop} />;"],
+	] as const) {
 		mkdirSync(join(repo, path, ".."), { recursive: true });
-		writeFileSync(join(repo, path), "export {};\n");
+		writeFileSync(join(repo, path), `${text}\n`);
 		expect(await reason(commit(`Add ${path}`))).toContain(path);
 		candidate("switch", "-q", "--detach", ordinary);
 	}

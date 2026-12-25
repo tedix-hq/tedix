@@ -5,8 +5,11 @@ const policyPath = "scripts/dev/assigned-publish-policy.json";
 const rule = z.strictObject({ pattern: z.string().min(1), reason: z.string() });
 /**
  * `everyday` names the only areas that may skip review; every other path needs
- * one. In those areas, a path that matches `review`, or a file whose old or new
- * text matches `reviewContent`, still needs one. Prose is judged by path only.
+ * one. Name only code that reads and shows things, never a whole screen family:
+ * a word list cannot find every way to spell a sensitive action. In those areas,
+ * a path that matches `review`, or a file whose old or new text matches
+ * `reviewContent` or imports a module that matches `review`, still needs one.
+ * Prose is judged by path only.
  */
 const policySchema = z.strictObject({
 	version: z.literal(2),
@@ -101,7 +104,16 @@ export async function assignedPublishReviewReason(input: {
 				for (const blob of entry.slice(1)) {
 					if (/^0+$/.test(blob)) continue;
 					const text = await git(["cat-file", "blob", blob]);
-					const found = reviewContent.find((rule) => rule.regex.test(text));
+					const imports = [
+						...text.matchAll(
+							/\b(?:from|import|mock)\s*\(?\s*["'](?:(?:\.{1,2}|@)\/)*([^"']+)["']/g,
+						),
+					].map((match) => match[1]!);
+					const found =
+						reviewContent.find((rule) => rule.regex.test(text)) ??
+						review.find((rule) =>
+							imports.some((name) => rule.regex.test(name)),
+						);
 					if (found) return `${found.reason}: ${JSON.stringify(path)}`;
 				}
 			}
