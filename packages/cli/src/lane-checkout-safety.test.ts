@@ -12,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import { writeWorkspaceCredentials } from "./credential-store";
 import { landedDeployments } from "./lane-deployments";
-import { gitCommonDir } from "./lane-git";
+import { gitCommonDir, runGit } from "./lane-git";
 import { canPushRetainedLane, checkoutRepository } from "./lane-landing";
 import { fetchLaneMain, queueProofFetch } from "./lane-source-refresh";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
@@ -209,6 +209,18 @@ it("resolves a relative Git common directory against the checkout", async () => 
 	} finally {
 		process.env.PATH = path;
 	}
+});
+
+// On a busy Mac the time limit passes before a finished Git is noticed.
+it("keeps the output of a Git that finishes at its time limit", async () => {
+	const { root } = gitFixture();
+	writeFileSync(
+		join(root, "git"),
+		"#!/bin/sh\ntrap 'echo answer; exit 0' TERM\nwhile :; do sleep 0.05; done\n",
+		{ mode: 0o755 },
+	);
+	const env = { ...process.env, PATH: `${root}:${process.env.PATH}` };
+	expect(await runGit(["status"], { timeout: 500, env })).toBe("answer\n");
 });
 
 it("restores a missing origin/main and falls back to it only while fresh enough", async () => {

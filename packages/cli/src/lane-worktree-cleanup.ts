@@ -1,9 +1,7 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { existsSync, renameSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { detachedGitEnv } from "../../../scripts/oss/git-env";
+import { runGit } from "./lane-git";
 import { checkoutSettlementTimedOut, runFolderSettled } from "./lane-run-guard";
 import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { tedixConfigDir } from "./lane-retention-config";
@@ -89,12 +87,7 @@ export async function cleanupLaneWorktree(
 	}
 	const run = async (repo: string, args: string[], timeout = 10_000) => {
 		try {
-			return await promisify(execFile)("git", ["-C", repo, ...args], {
-				encoding: "utf8",
-				timeout,
-				maxBuffer: 16 * 1024 * 1024,
-				env: detachedGitEnv(),
-			});
+			return { stdout: await runGit(["-C", repo, ...args], { timeout }) };
 		} catch (error) {
 			const { killed, stderr } = error as { killed?: boolean; stderr?: string };
 			failure = killed

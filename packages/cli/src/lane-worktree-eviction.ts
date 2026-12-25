@@ -1,10 +1,8 @@
-import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { promisify } from "node:util";
-import { gitOutput, gitSucceeds, LANE_MAIN_REF } from "./lane-git";
+import { gitOutput, gitSucceeds, LANE_MAIN_REF, runGit } from "./lane-git";
 
 /** Where the work of an evicted checkout is saved in the source repository. */
 export function evictedLaneRef(destination: string): string {
@@ -50,8 +48,7 @@ export async function saveLostCheckout(
 		const gitDir = await gitOutput(source, ["rev-parse", "--absolute-git-dir"]);
 		const git = async (args: string[]) =>
 			(
-				await promisify(execFile)(
-					"git",
+				await runGit(
 					[
 						...EVICTION_IDENTITY,
 						`--git-dir=${gitDir}`,
@@ -60,13 +57,12 @@ export async function saveLostCheckout(
 					],
 					{
 						cwd: destination,
-						encoding: "utf8",
 						timeout: 5 * 60_000,
 						maxBuffer: 64 * 1024 * 1024,
 						env: { ...process.env, GIT_INDEX_FILE: join(scratch, "index") },
 					},
 				)
-			).stdout.trim();
+			).trim();
 		await git(["read-tree", LANE_MAIN_REF]);
 		await git(["add", "--all"]);
 		// Missing files alone are a deletion in progress or a checkout that

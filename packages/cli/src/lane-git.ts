@@ -8,14 +8,57 @@ export const LANE_MAIN_REF = "refs/remotes/origin/main";
 export const isCommitObjectId = (value: string) =>
 	/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value);
 
-export async function gitOutput(repo: string, args: string[]): Promise<string> {
-	const result = await promisify(execFile)("git", ["-C", repo, ...args], {
-		encoding: "utf8",
-		timeout: 30_000,
-		maxBuffer: 16 * 1024 * 1024,
-		env: detachedGitEnv(),
+/** How long a Git stopped at its time limit may still deliver its output. */
+const GIT_DRAIN_MS = 5_000;
+
+/**
+ * Runs Git and returns its output. `execFile`'s own `timeout` closes the
+ * output before it signals the process. On a busy Mac the limit passes before
+ * the event loop sees a Git that already finished, and the read then succeeds
+ * with an empty answer: a dirty checkout looks clean, a healthy repository
+ * has no common directory. Here the limit only signals Git, so a finished one
+ * keeps its answer and a running one still fails. The output is closed later,
+ * for a child of Git that holds it open.
+ */
+export function runGit(
+	args: string[],
+	options: {
+		timeout: number;
+		maxBuffer?: number;
+		cwd?: string;
+		env?: NodeJS.ProcessEnv;
+	},
+): Promise<string> {
+	const { timeout, ...rest } = options;
+	return new Promise((resolve, reject) => {
+		const child = execFile(
+			"git",
+			args,
+			{
+				maxBuffer: 16 * 1024 * 1024,
+				env: detachedGitEnv(),
+				...rest,
+				encoding: "utf8",
+			},
+			(error, stdout) => {
+				clearTimeout(timer);
+				if (error) reject(error);
+				else resolve(stdout);
+			},
+		);
+		let timer = setTimeout(() => {
+			child.kill();
+			timer = setTimeout(() => {
+				child.stdout?.destroy();
+				child.stderr?.destroy();
+			}, GIT_DRAIN_MS);
+		}, timeout);
 	});
-	return args.includes("-z") ? result.stdout : result.stdout.trim();
+}
+
+export async function gitOutput(repo: string, args: string[]): Promise<string> {
+	const stdout = await runGit(["-C", repo, ...args], { timeout: 30_000 });
+	return args.includes("-z") ? stdout : stdout.trim();
 }
 
 /**

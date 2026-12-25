@@ -1,8 +1,7 @@
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
+import { runGit } from "./lane-git";
 
-const gitRun = promisify(execFile);
 const GIT_TIMEOUT = 60_000;
 
 export async function git(
@@ -10,11 +9,9 @@ export async function git(
 	args: string[],
 ): Promise<{ ok: boolean; stdout: string; code?: number }> {
 	try {
-		const { stdout } = await gitRun("git", ["-C", repo, ...args], {
-			encoding: "utf8",
+		const stdout = await runGit(["-C", repo, ...args], {
 			timeout: GIT_TIMEOUT,
 			maxBuffer: 64 * 1024 * 1024,
-			env: detachedGitEnv(),
 		});
 		return { ok: true, stdout };
 	} catch (error) {
