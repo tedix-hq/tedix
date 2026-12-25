@@ -222,7 +222,7 @@ export function AppsTable({
 							<InstalledAppLogo app={app} providerLogoUrl={providerLogoUrl} />
 						</span>
 						<span className="grid min-w-0 flex-1 gap-1">
-							<Text as="strong" weight="medium" truncate>
+							<Text as="strong" weight="medium" className="wrap-anywhere">
 								{app.name}
 							</Text>
 							<span className="flex min-w-0 flex-wrap items-center gap-2">
