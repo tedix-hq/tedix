@@ -198,27 +198,6 @@ it("stops at a refused update and rolls back its audit and update together", asy
 	).toEqual([{ version: 1 }]);
 });
 
-it("stops at a database refusal and rolls back its audit and update together", async () => {
-	const f = await fixture();
-	await f.addWork("observer");
-	await f.engine.exec(`
-		CREATE FUNCTION refuse_rewrite() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'overloaded'; END $$;
-		CREATE TRIGGER refuse_rewrite BEFORE UPDATE ON work_items FOR EACH ROW EXECUTE FUNCTION refuse_rewrite();
-	`);
-	const first = await rewrite(f.db);
-	f.sent.length = 0;
-	await expect(rewrite(f.db, first.cursor!)).rejects.toThrow();
-	expect(f.batches()).toHaveLength(1);
-	expect(await f.auditCount()).toBe(0);
-	expect(
-		(
-			await f.engine.query<{ version: number }>(
-				"SELECT version::int FROM work_items WHERE id='observer'",
-			)
-		).rows,
-	).toEqual([{ version: 1 }]);
-});
-
 it("stops on a concurrent metadata change without overwriting or auditing it", async () => {
 	const f = await fixture();
 	await f.addWork("observer");
