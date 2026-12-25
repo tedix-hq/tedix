@@ -204,7 +204,14 @@ export async function resolveActiveExternalAgentSession(
 	return { principal, session };
 }
 
-const EXTERNAL_AGENT_EXCHANGES_PER_MINUTE = 30;
+/**
+ * All runs on one machine share its principal. 60 runs renew about 22 times a
+ * minute together, and after a stall all of them renew at once. Each exchange
+ * costs one Descope client-credentials token; Descope allows 1,500 of those
+ * per 10 seconds for one address, so one broken client stays far below it.
+ * The CLI spaces its exchanges to fit (external-agent-exchange-pacing.ts).
+ */
+export const EXTERNAL_AGENT_EXCHANGES_PER_MINUTE = 300;
 
 /** A single conditional upsert enforces the UTC minute budget across sessions and isolates. */
 export async function consumeExternalAgentExchangeBudget(

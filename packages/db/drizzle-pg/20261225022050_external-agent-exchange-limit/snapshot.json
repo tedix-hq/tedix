@@ -1,0 +1,32 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "eb65aacd-16a9-4f69-9903-5d8a4ffe984b",
+	"prevIds": ["ae9e64ba-677e-4a28-9ca6-80e07ecb1fb7"],
+	"footprints": [
+		{
+			"statementType": "alter_check",
+			"statementTarget": ["table", "public", "external_agent_exchange_limits"],
+			"writes": [
+				"s|ck|public.external_agent_exchange_limits.chk_external_agent_exchange_count"
+			],
+			"reads": [
+				"n|tbl|public.external_agent_exchange_limits",
+				"n|sch|public",
+				"n|col|public.external_agent_exchange_limits.request_count",
+				"e|col|public.external_agent_exchange_limits.request_count"
+			],
+			"sqlHash": "8ca6fd253679418d"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "checks\u0000[\"public\",\"external_agent_exchange_limits\",\"chk_external_agent_exchange_count\"]",
+			"set": {
+				"value": "(request_count >= 1)"
+			}
+		}
+	]
+}

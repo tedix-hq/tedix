@@ -1,0 +1,1 @@
+ALTER TABLE "external_agent_exchange_limits" DROP CONSTRAINT "chk_external_agent_exchange_count", ADD CONSTRAINT "chk_external_agent_exchange_count" CHECK ((request_count >= 1));

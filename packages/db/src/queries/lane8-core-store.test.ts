@@ -30,6 +30,7 @@ import {
 import {
 	openExternalAgentSession,
 	consumeExternalAgentExchangeBudget,
+	EXTERNAL_AGENT_EXCHANGES_PER_MINUTE,
 	reserveExternalAgentExchangeBudget,
 	resolveActiveExternalAgentSession,
 } from "./external-agent-identity/sessions";
@@ -184,7 +185,7 @@ for (const store of ["d1", "postgres"] as const)
 						principalId: input.principalId,
 						windowStart: Math.floor(Date.parse(at) / 60_000),
 					}),
-				).toBe(29);
+				).toBe(EXTERNAL_AGENT_EXCHANGES_PER_MINUTE - 1);
 				// The audited removal exercises native JSON and timestamp projections without accepting an invalid grant.
 				const updated = await setExternalAgentWorkManagement(db, {
 					organizationId: "org",

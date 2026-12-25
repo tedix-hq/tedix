@@ -5,7 +5,9 @@ import {
 	migratedTemplate,
 	testPostgresUrl,
 } from "../../test/test-postgres";
+import { externalAgentExchangeLimits } from "../../schema-pg/core";
 import {
+	EXTERNAL_AGENT_EXCHANGES_PER_MINUTE as LIMIT,
 	consumeExternalAgentExchangeBudget,
 	reserveExternalAgentExchangeBudget,
 } from "./sessions";
@@ -52,6 +54,18 @@ const params = {
 	principalId: "fixture-agent",
 	nowMs: Date.parse("2030-01-01T00:00:10Z"),
 };
+/** Leaves `left` requests of this minute's budget unspent. */
+async function leaveUnspent(
+	db: Awaited<ReturnType<typeof fixture>>["db"],
+	left = 1,
+) {
+	await db.insert(externalAgentExchangeLimits).values({
+		organizationId: params.organizationId,
+		principalId: params.principalId,
+		windowStart: Math.floor(params.nowMs / 60_000),
+		requestCount: LIMIT - left,
+	});
+}
 describe("durable per-principal exchange budget", () => {
 	it("reserves each minute once and deducts requests admitted by old workers", async () => {
 		const { db, writes } = await fixture();
@@ -67,7 +81,7 @@ describe("durable per-principal exchange budget", () => {
 				reserveExternalAgentExchangeBudget(db, reservation),
 			),
 		);
-		expect(grants.filter(Boolean)).toEqual([29]);
+		expect(grants.filter(Boolean)).toEqual([LIMIT - 1]);
 		expect((await writes()) - initial).toBe(1);
 		expect(await consumeExternalAgentExchangeBudget(db, params)).toBe(false);
 		expect(
@@ -75,15 +89,15 @@ describe("durable per-principal exchange budget", () => {
 				...reservation,
 				windowStart: reservation.windowStart + 1,
 			}),
-		).toBe(30);
+		).toBe(LIMIT);
 		expect(await reserveExternalAgentExchangeBudget(db, reservation)).toBe(0);
 		expect((await writes()) - initial).toBe(2);
 	});
 
-	it("permits thirty requests and rejects the thirty-first across client instances", async () => {
+	it("permits the whole budget and rejects the next request across client instances", async () => {
 		const { db, engine, connect } = await fixture();
-		for (let i = 0; i < 30; i++)
-			expect(await consumeExternalAgentExchangeBudget(db, params)).toBe(true);
+		await leaveUnspent(db);
+		expect(await consumeExternalAgentExchangeBudget(db, params)).toBe(true);
 		const { db: freshClient } = await connect();
 		expect(await consumeExternalAgentExchangeBudget(freshClient, params)).toBe(
 			false,
@@ -94,11 +108,12 @@ describe("durable per-principal exchange budget", () => {
 					"SELECT request_count FROM external_agent_exchange_limits",
 				)
 			).rows,
-		).toEqual([{ request_count: 30 }]);
+		).toEqual([{ request_count: LIMIT }]);
 	});
 	it("does not oversubscribe under concurrent requests", async () => {
 		const { db, connect } = await fixture();
 		const { db: second } = await connect();
+		await leaveUnspent(db, 30);
 		const admitted = await Promise.all(
 			Array.from({ length: 61 }, (_, i) =>
 				consumeExternalAgentExchangeBudget(i % 2 ? second : db, params),
@@ -115,8 +130,8 @@ describe("durable per-principal exchange budget", () => {
 		await engine.exec(
 			'ALTER TABLE external_agent_exchange_limits DROP CONSTRAINT "external_agent_exchange_limits_organization_id_principal_id_external_agent_principals_organization_id_id_fk"',
 		);
-		for (let i = 0; i < 30; i++)
-			await consumeExternalAgentExchangeBudget(db, params);
+		await leaveUnspent(db);
+		await consumeExternalAgentExchangeBudget(db, params);
 		expect(
 			await consumeExternalAgentExchangeBudget(db, {
 				...params,

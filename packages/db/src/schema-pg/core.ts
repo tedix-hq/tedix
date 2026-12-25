@@ -5037,10 +5037,7 @@ export const externalAgentExchangeLimits = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
-		check(
-			"chk_external_agent_exchange_count",
-			sql`((request_count >= 1) AND (request_count <= 30))`,
-		),
+		check("chk_external_agent_exchange_count", sql`(request_count >= 1)`),
 	],
 );
 export const externalAgentMcpCredentials = pgTable(

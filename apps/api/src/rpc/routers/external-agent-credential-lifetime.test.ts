@@ -18,6 +18,7 @@ import {
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createApiKey } from "@tedix/db/queries/api-keys/lifecycle";
+import { EXTERNAL_AGENT_EXCHANGES_PER_MINUTE } from "@tedix/db/queries/external-agent-identity/sessions";
 
 import { issueExternalAgentWorkloadGrant } from "@tedix/auth/workload-identity";
 import type { BaseContext } from "../orpc";
@@ -70,15 +71,13 @@ beforeEach(async () => {
 	forgetMcpServerClients();
 	core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG);
-	await core.db
-		.insert(apps)
-		.values({
-			id: "example",
-			name: "Example",
-			slug: "example",
-			organizationId: ORG,
-			metadata: { mcpConfig: { descopeResourceId: "fixture-resource" } },
-		});
+	await core.db.insert(apps).values({
+		id: "example",
+		name: "Example",
+		slug: "example",
+		organizationId: ORG,
+		metadata: { mcpConfig: { descopeResourceId: "fixture-resource" } },
+	});
 
 	db = core.db;
 	pending = [];
@@ -237,7 +236,7 @@ describe("session token exchange", () => {
 
 		// A minute the counter already reserved stays closed.
 		await core.engine.exec(
-			"UPDATE external_agent_exchange_limits SET request_count = 30",
+			`UPDATE external_agent_exchange_limits SET request_count = ${EXTERNAL_AGENT_EXCHANGES_PER_MINUTE}`,
 		);
 		expect(await codeOf(issue())).toBe("TOO_MANY_REQUESTS");
 
