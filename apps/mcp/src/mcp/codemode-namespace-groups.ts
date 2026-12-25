@@ -131,12 +131,13 @@ export function buildNamespaceGroups(
 				if (!serverCtx.loadDiscoveryTool)
 					throw new Error("Discovery schema loader is unavailable");
 				const full = await serverCtx.loadDiscoveryTool(tool);
-				const scoped = { ...serverCtx, loadedTools: new Map([[toolId, full]]) };
 				const binding = buildNamespaceGroups(
-					scoped,
+					serverCtx,
 					namespaceOverrides,
 					executionRefs,
 					collisionKeys,
+					undefined,
+					new Map([[toolId, full]]),
 				).get(ns)?.fns[safeName];
 				if (!binding) throw new Error("Discovery tool is no longer callable");
 				return binding(args);

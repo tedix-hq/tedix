@@ -205,6 +205,40 @@ export function actionReadbackPlan(
 			};
 	}
 	if (
+		endpoint === "workItems/addComment" ||
+		(!endpoint &&
+			(name === "add_work_item_comment" ||
+				name === "work_item_comment" ||
+				operation === "work.add_comment"))
+	) {
+		if (
+			typeof args.id !== "string" ||
+			!args.id ||
+			typeof args.body !== "string" ||
+			!args.body ||
+			typeof data?.id !== "string" ||
+			!data.id ||
+			data.workItemId !== args.id ||
+			data.body !== args.body ||
+			typeof data.authorType !== "string" ||
+			!data.authorType ||
+			typeof data.authorId !== "string" ||
+			!data.authorId
+		)
+			return null;
+		return {
+			kind: "workComment" as const,
+			tool: "list_work_item_comments",
+			readEndpoint: "workItems/listComments",
+			args: { id: args.id },
+			id: data.id,
+			workItemId: args.id,
+			body: args.body,
+			authorType: data.authorType,
+			authorId: data.authorId,
+		};
+	}
+	if (
 		(/work_item/.test(name) || endpoint?.startsWith("workItems/")) &&
 		!/^(get|list|find|search|preview)_/.test(name) &&
 		!(endpoint && NON_WORK_ITEM_WRITES.has(endpoint)) &&
@@ -301,6 +335,27 @@ export async function verifyAction(input: {
 			await input.read(plan.tool, plan.args, plan.readEndpoint),
 		);
 		if (read?.ok === false || read?.isError === true) return receipt;
+		if (plan.kind === "workComment") {
+			const comment = Array.isArray(read?.comments)
+				? read.comments.map(asRecord).find((row) => row?.id === plan.id)
+				: null;
+			if (
+				!comment ||
+				comment.workItemId !== plan.workItemId ||
+				comment.body !== plan.body ||
+				comment.authorType !== plan.authorType ||
+				comment.authorId !== plan.authorId ||
+				input.actor !== `${plan.authorType}:${plan.authorId}`
+			)
+				return receipt;
+			receipt.url = new URL(
+				`/work/items/${plan.workItemId}#comment-${plan.id}`,
+				input.origin,
+			).href;
+			receipt.state = "comment present";
+			receipt.verified = true;
+			return receipt;
+		}
 		if (plan.kind === "ownershipDelivery") {
 			if (
 				read?.requestId !== plan.id ||

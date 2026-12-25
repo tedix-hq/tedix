@@ -2,6 +2,9 @@ import { ChooseWorkToolResultSchema } from "@tedix/api-contract/schemas/work-too
 import { zodToStructuredOutputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createGatewayLedgerApi } from "../../test/gateway-ledger";
+import { createExecutionRefs } from "./codemode-credit-admission";
+import { buildNamespaceGroups } from "./codemode-namespace-groups";
+import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import { ToolHandler } from "./handler";
 import type { RpcToolResult } from "./handler-types";
 import type { AppTool, ServerContext } from "./server-context";
@@ -576,6 +579,83 @@ it("rejects classified provider dispatch from Connect before any upstream call",
 		"unavailable through this connection",
 	);
 	expect(plugin.toolHandler.execute).not.toHaveBeenCalled();
+});
+
+it("loads the comments reader for a shard-backed Code Mode write", async () => {
+	const writer = {
+		...makeTool("tedix__add_work_item_comment", "workItems/addComment"),
+		writeCapability: "write" as const,
+		meta: {
+			"com.tedix/policy": {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false },
+		inputSchema: {
+			type: "object" as const,
+			properties: { id: { type: "string" }, body: { type: "string" } },
+		},
+	};
+	const reader = {
+		...makeTool("tedix__list_work_item_comments", "workItems/listComments"),
+		annotations: { readOnlyHint: true },
+	};
+	const tools = [writer, reader];
+	const base = makeAgent({ status: 200, data: {} });
+	Object.assign(base.apiClient, {
+		mcpGovernance: {
+			resolveAgentTransportPolicy: agentTransportPolicyStub({
+				organizationId: "org-uuid",
+			}),
+		},
+	});
+	const agent = {
+		...base,
+		callerIdentity: {
+			authType: "tedi" as const,
+			tediId: "worker-1",
+			scopes: ["mcp:work.read", "mcp:work.write"],
+		},
+		loadedTools: new Map(
+			tools.map((tool) => [
+				tool.toolId,
+				{ ...tool, config: { ...tool.config, _discoveryShard: true } },
+			]),
+		),
+		loadDiscoveryTool: vi.fn(async (row: AppTool) =>
+			tools.find((tool) => tool.toolId === row.toolId)!,
+		),
+	};
+	const comment = {
+		id: "comment-1",
+		workItemId: "work-1",
+		authorType: "tedi",
+		authorId: "worker-1",
+		body: "Checked the source.",
+	};
+	vi.mocked(agent.toolHandler.execute)
+		.mockResolvedValueOnce({ status: 200, data: comment })
+		.mockResolvedValueOnce({ status: 200, data: { comments: [comment] } });
+	const refs = createExecutionRefs();
+	const groups = buildNamespaceGroups(agent, undefined, refs);
+	await groups.get("work")!.fns.add_work_item_comment!({
+		id: comment.workItemId,
+		body: comment.body,
+	});
+	expect(refs.toolReceipts).toMatchObject([
+		{
+			operation: "work.add_work_item_comment",
+			actionReceipt: {
+				verified: true,
+				state: "comment present",
+				actor: "tedi:worker-1",
+			},
+		},
+	]);
+	expect(
+		agent.loadDiscoveryTool.mock.calls.map(([tool]) => tool.toolId),
+	).toEqual([writer.toolId, reader.toolId]);
 });
 
 it("does not dispatch an action read-back without the reader's messaging scope", async () => {

@@ -178,18 +178,65 @@ describe("verified action receipts", () => {
 		expect(reads).toBe(0);
 		expect(receipt.verified).toBe(false);
 	});
-	it("plans a Work Item read for Work Item writes only", () => {
-		expect(
-			actionReadbackPlan(
-				"work.add_work_item_comment",
-				{ id: "work-1" },
-				{ id: "comment-1" },
-				"workItems/addComment",
-			),
-		).toMatchObject({
-			readEndpoint: "workItems/getById",
-			args: { id: "work-1" },
+	it("checks the exact written Work comment against the intended text and caller", async () => {
+		const comment = {
+			id: "comment-1",
+			workItemId: "work-1",
+			authorType: "tedi",
+			authorId: "worker-1",
+			body: "Checked the source.",
+		};
+		const write = {
+			...input,
+			operation: "work.add_work_item_comment",
+			endpoint: "workItems/addComment",
+			args: { id: comment.workItemId, body: comment.body },
+			result: comment,
+		};
+		const read = vi.fn(async () => ({ comments: [comment] }));
+		expect(await verifyAction({ ...write, read })).toMatchObject({
+			verified: true,
+			state: "comment present",
+			actor: input.actor,
+			url: "https://os.example.test/work/items/work-1#comment-comment-1",
 		});
+		expect(read).toHaveBeenCalledWith(
+			"list_work_item_comments",
+			{ id: "work-1" },
+			"workItems/listComments",
+		);
+		for (const changed of [
+			{ id: "other" },
+			{ workItemId: "other" },
+			{ body: "Changed" },
+			{ authorType: "user" },
+			{ authorId: "other" },
+		]) {
+			expect(
+				(
+					await verifyAction({
+						...write,
+						read: async () => ({ comments: [{ ...comment, ...changed }] }),
+					})
+				).verified,
+			).toBe(false);
+		}
+		for (const changed of [
+			{ result: {} },
+			{ result: { ...comment, id: undefined } },
+			{ args: { ...write.args, body: "Different intent" } },
+			{ args: { ...write.args, id: "other" } },
+			{ actor: "tedi:other" },
+			{ read: async () => ({ comments: [] }) },
+		]) {
+			expect(await verifyAction({ ...write, read, ...changed })).toMatchObject({
+				verified: false,
+				url: null,
+				state: "verification unavailable",
+			});
+		}
+	});
+	it("does not plan Work Item reads for other resources", () => {
 		for (const [operation, endpoint] of [
 			["work.create_work_case", "workItems/createCase"],
 			["work.update_work_case", "workItems/updateCase"],

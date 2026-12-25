@@ -4,6 +4,7 @@ import {
 	workReadSourceOutputSchema,
 } from "./work-read-detail";
 import { sanitizeToolName } from "@cloudflare/codemode";
+import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { contentFreeMcpException, createMcpLogger } from "../log";
@@ -331,7 +332,7 @@ export async function shapeToolResult(input: {
 						const namespaces = agent.appMetadata?.mcpConfig
 							?.codeModeNamespaces as Record<string, string> | undefined;
 						const namespace = resolveMcpToolNamespace(tool, namespaces);
-						const reader = [...agent.loadedTools.values()].find((candidate) => {
+						const matchesReader = (candidate: AppTool) => {
 							if (
 								candidate.config?._multiOrgOrganizationId !==
 								tool.config?._multiOrgOrganizationId
@@ -349,8 +350,17 @@ export async function shapeToolResult(input: {
 									name ||
 									candidate.config?.endpoint === endpoint)
 							);
-						});
-						if (!reader || reader.annotations?.readOnlyHint !== true)
+						};
+						const indexed = [...agent.loadedTools.values()].find(matchesReader);
+						const reader =
+							indexed && isDiscoveryShardTool(indexed.config)
+								? await agent.loadDiscoveryTool?.(indexed)
+								: indexed;
+						if (
+							!reader ||
+							!matchesReader(reader) ||
+							reader.annotations?.readOnlyHint !== true
+						)
 							throw new Error("Read-back unavailable");
 						assertCodeModeInnerToolAuthorized(
 							agent,
