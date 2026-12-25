@@ -36,6 +36,7 @@ vi.mock("@tedix/db/queries/repository-observations", () => ({
 }));
 vi.mock("@tedix/db/queries/repository-observer-settlement", () => ({
 	settleRecoveredRepositoryCiObservations: deps.settleCi,
+	listOpenShipFailureCommits: async () => [],
 	settleRecoveredRepositoryShipObservations: deps.settleShip,
 }));
 vi.mock("@tedix/db/queries/repository-observer-claims", () => ({

@@ -30,7 +30,8 @@ it("rejects unsafe repair paths even with a broad allowlist", () => {
 });
 
 const recoveryDeps = vi.hoisted(() => ({
-	settleShip: vi.fn(),
+	settleShip: vi.fn(async (..._args: unknown[]) => [] as unknown[]),
+	failedCommits: vi.fn(async (): Promise<string[]> => []),
 	deployBlocks: vi.fn(
 		async (
 			_db: unknown,
@@ -77,6 +78,7 @@ vi.mock("@tedix/db/queries/repository-observations", () => ({
 	getRepositoryObservation: async () => null,
 }));
 vi.mock("@tedix/db/queries/repository-observer-settlement", () => ({
+	listOpenShipFailureCommits: recoveryDeps.failedCommits,
 	settleRecoveredRepositoryShipObservations: recoveryDeps.settleShip,
 }));
 vi.mock("@tedix/db/queries/repository-push-observations", () => ({
@@ -103,6 +105,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	recoveryDeps.deployBlocks.mockResolvedValue([]);
 	recoveryDeps.policy.mockResolvedValue(null);
+	recoveryDeps.failedCommits.mockResolvedValue([]);
 	recoveryDeps.liveReviews.mockResolvedValue(new Map());
 	vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
 });
@@ -302,6 +305,36 @@ it("releases every deploy blocker the green deploy contains, past any page or co
 	const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
 	expect([...settled.liveCommits].sort()).toEqual(open.slice(0, 29));
 	expect(fetch.mock.calls.length).toBeLessThan(open.length);
+});
+
+it("passes on only the failed commits the release contains, and what it deployed", async () => {
+	const [fixed, rolledBack, unknown] = [sha(1), sha(2), sha(3)];
+	recoveryDeps.failedCommits.mockResolvedValue([fixed, rolledBack, unknown]);
+	vi.stubGlobal("fetch", async (url: string) => {
+		const commit = /compare\/([a-f0-9]{40})\.\.\./.exec(url)?.[1];
+		if (commit === fixed)
+			return Response.json({
+				status: "ahead",
+				merge_base_commit: { sha: fixed },
+			});
+		return commit === rolledBack
+			? Response.json({
+					status: "behind",
+					merge_base_commit: { sha: "a".repeat(40) },
+				})
+			: new Response(null, { status: 503 });
+	});
+	await observe({
+		surface: "all",
+		summary: JSON.stringify({ deployedSurfaces: ["api", 7] }),
+	});
+	expect(recoveryDeps.settleShip).toHaveBeenCalledWith(
+		{},
+		expect.objectContaining({
+			liveCommits: [fixed],
+			deployedSurfaces: ["api"],
+		}),
+	);
 });
 
 it("ends a Mac release wait from the published release, never from the Ship deploy", async () => {

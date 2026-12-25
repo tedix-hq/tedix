@@ -40,7 +40,8 @@ vi.mock("@tedix/db/queries/repository-observer-claims", () => ({
 	releaseRepositoryObserverWake: deps.release,
 }));
 vi.mock("@tedix/db/queries/repository-observer-settlement", () => ({
-	settleRecoveredRepositoryShipObservations: vi.fn(async () => 0),
+	listOpenShipFailureCommits: async () => [],
+	settleRecoveredRepositoryShipObservations: vi.fn(async () => []),
 }));
 import { observeRepositoryEvent } from "./repository-observer";
 

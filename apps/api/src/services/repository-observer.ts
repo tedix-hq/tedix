@@ -17,6 +17,7 @@ import {
 	releaseRepositoryObserverWake,
 } from "@tedix/db/queries/repository-observer-claims";
 import {
+	listOpenShipFailureCommits,
 	settleRecoveredRepositoryCiObservations,
 	settleRecoveredRepositoryShipObservations,
 } from "@tedix/db/queries/repository-observer-settlement";
@@ -26,7 +27,10 @@ import type { BaseContext } from "../rpc/orpc";
 import { cognitiveRuntimeContractRouter } from "../rpc/routers/cognitive-runtime";
 import { triggersOf } from "./situational-recall";
 import { observerConfig, observerId } from "./repository-observer-config";
-import { deployedBlockerCommits } from "./repository-observer-deploy";
+import {
+	containedBlockerCommits,
+	deployedBlockerCommits,
+} from "./repository-observer-deploy";
 import {
 	releaseCoreCopyWaits,
 	releasePublishedAppWaits,
@@ -165,13 +169,21 @@ async function recordRepositoryEvent(
 ) {
 	const wakeRequests = () =>
 		wakeKernelRequestsForRepository(context, orgId, event);
+	let settledShips: { id: string; sha: string | null }[] = [];
 	if (event.kind === "ship_red" || event.kind === "ship_green") {
 		let recoveredSteps: string[] = [];
+		let deployedSurfaces: string[] = [];
 		let receiptSummary: unknown;
 		try {
-			const summary: { jobs?: { name?: string; conclusion?: string }[] } =
-				JSON.parse(event.summary);
+			const summary: {
+				jobs?: { name?: string; conclusion?: string }[];
+				deployedSurfaces?: unknown;
+			} = JSON.parse(event.summary);
 			receiptSummary = summary;
+			if (Array.isArray(summary.deployedSurfaces))
+				deployedSurfaces = summary.deployedSurfaces.filter(
+					(surface) => typeof surface === "string",
+				);
 			recoveredSteps =
 				summary.jobs
 					?.filter(
@@ -183,16 +195,32 @@ async function recordRepositoryEvent(
 			// Older producers send plain text, which provides no per-step recovery proof.
 		}
 		const now = new Date().toISOString();
-		await settleRecoveredRepositoryShipObservations(context.db, {
+		// A failure closes only on a release that contains its commit. One that
+		// cannot be compared now stays open for the next release.
+		const containedFailures = await containedBlockerCommits(
+			context,
+			orgId,
+			event,
+			event.sha,
+			await listOpenShipFailureCommits(context.db, {
+				...event,
+				orgId,
+				shipRepository: config.shipRepository,
+			}),
+		);
+		settledShips = await settleRecoveredRepositoryShipObservations(context.db, {
 			...event,
 			orgId,
 			shipRepository: config.shipRepository,
 			green: event.kind === "ship_green",
-			liveCommits:
-				event.kind === "ship_green"
+			liveCommits: [
+				...containedFailures,
+				...(event.kind === "ship_green"
 					? await deployedBlockerCommits(context, orgId, event)
-					: [],
+					: []),
+			],
 			recoveredSteps,
+			deployedSurfaces,
 			pushObservationId: event.sha
 				? await observerId(
 						`${orgId}:${event.projectId}:${event.repository}:${event.sha}:push:all`,
@@ -306,6 +334,9 @@ async function recordRepositoryEvent(
 	}
 	if (event.kind === "ship_green") {
 		await wakeRequests();
+		// The record of this commit may be the incident Ship filed for it.
+		if (!parentId)
+			id = settledShips.find(({ sha }) => sha === event.sha)?.id ?? id;
 		const row = await observations.getRepositoryObservation(
 			context.db,
 			orgId,
@@ -430,6 +461,12 @@ async function recordRepositoryEvent(
 	await wakeRequests();
 	if (incidentKey && !["proposed", "accepted"].includes(row.disposition))
 		return { ...receipt, status: "reported" };
+	// A late report of a failure that a newer release already recovered.
+	if (
+		event.kind === "ship_red" &&
+		["cancelled", "completed"].includes(row.disposition)
+	)
+		return { ...receipt, status: "recovered" };
 	if (row.metadata?.report && event.kind !== "ship_red")
 		return { ...receipt, status: "reported" };
 	await claimRepositoryObserverWake(context.db, {

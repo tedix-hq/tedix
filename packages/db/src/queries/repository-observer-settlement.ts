@@ -1,4 +1,4 @@
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import { RepositoryEventSchema } from "@tedix/api-contract/schemas/repository-observer";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import type { DbQueryClient } from "../query-client";
@@ -12,11 +12,13 @@ import { recordObservedWorkDeployments } from "./work-items/events";
 import { openProductionVerificationPass } from "./work-items/production-verification-pass";
 import { releaseWorkDeployBlocks } from "./work-items/deploy-blocks";
 import {
+	failedCommitsContained,
 	settleShipStepAlerts,
 	shipRunRepository,
+	shipStepScope,
 } from "./work-items/ship-alerts";
 import { anyIds, jsonRead, jsonWrite } from "../core-store/pg-sql";
-import { workAttempts, workItems } from "../schema-pg/core";
+import { workAttempts, workItemComments, workItems } from "../schema-pg/core";
 
 const PUSH_OBSERVATION_RETENTION_HOURS = 24;
 
@@ -45,6 +47,59 @@ export function settlementValues(now: string, reason: string | SQL) {
 		metadata: sql`${workItems.metadata} || jsonb_build_object('settleReason', ${reason}::text, 'settledAt', ${now}::text)`,
 	};
 }
+/** The commits a release has to contain to close the open Ship records. */
+export async function listOpenShipFailureCommits(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		projectId: string;
+		repository: string;
+		branch: string;
+		shipRepository?: string;
+	},
+) {
+	const items = workItems;
+	const comments = workItemComments;
+	const rows = await db
+		.select({
+			filed: sql<string | null>`${jsonRead(items.metadata, ["productSha"])}`.as(
+				"filed",
+			),
+			observed: sql<
+				string | null
+			>`${jsonRead(items.metadata, ["event", "sha"])}`.as("observed"),
+			noted: sql<
+				string[] | null
+			>`(SELECT jsonb_agg(DISTINCT failure.metadata ->> 'sha') FROM ${comments} failure WHERE failure.org_id = ${items.orgId} AND failure.work_item_id = ${items.id} AND failure.metadata ->> 'source' = 'ship-failure')`.as(
+				"noted",
+			),
+		})
+		.from(items)
+		.where(
+			and(
+				eq(items.orgId, p.orgId),
+				sql`${items.disposition} IN ('proposed','accepted')`,
+				or(
+					p.shipRepository ? shipStepScope(db, p.shipRepository) : undefined,
+					and(
+						eq(items.projectId, p.projectId),
+						sql`${observerFlag(db)} = 1`,
+						sql`${jsonRead(items.metadata, ["event", "kind"])} = 'ship_red'`,
+						sql`${jsonRead(items.metadata, ["event", "repository"])} = ${p.repository}`,
+						sql`${jsonRead(items.metadata, ["event", "branch"])} = ${p.branch}`,
+					),
+				),
+			),
+		);
+	return [
+		...new Set(
+			rows
+				.flatMap((row) => [row.filed, row.observed, ...(row.noted ?? [])])
+				.filter((sha) => /^[a-f0-9]{40}$/.test(sha ?? "")),
+		),
+	] as string[];
+}
+
 export async function settleRecoveredRepositoryShipObservations(
 	db: DbQueryClient,
 	p: {
@@ -54,13 +109,15 @@ export async function settleRecoveredRepositoryShipObservations(
 		branch: string;
 		surface: string;
 		sha?: string;
-		/** Deploy-blocker commits this green deploy contains, besides sha itself. */
+		/** Failed and deploy-blocked commits this release contains, besides sha itself. */
 		liveCommits?: readonly string[];
 		occurredAt?: string;
 		evidenceUrl?: string;
 		shipRepository?: string;
 		green?: boolean;
 		recoveredSteps?: string[];
+		/** Surfaces this run put live, whatever its conclusion. */
+		deployedSurfaces?: readonly string[];
 		/** The push record of `sha`; it keeps the latest Ship result per surface. */
 		pushObservationId?: string;
 		now: string;
@@ -113,26 +170,33 @@ export async function settleRecoveredRepositoryShipObservations(
 			});
 		}
 	}
+	const contained = [...(p.sha ? [p.sha] : []), ...(p.liveCommits ?? [])];
+	let incidents: { id: string; sha: string | null }[] = [];
 	if (
 		p.evidenceUrl &&
 		p.shipRepository &&
 		shipRunRepository(p.evidenceUrl) === p.shipRepository
 	)
-		await settleShipStepAlerts(db, {
+		incidents = await settleShipStepAlerts(db, {
 			orgId: p.orgId,
 			runUrl: p.evidenceUrl,
 			all: p.green !== false && p.surface === "all",
-			steps: p.recoveredSteps ?? [p.surface],
+			steps: [
+				...(p.recoveredSteps ?? [p.surface]),
+				...(p.deployedSurfaces ?? []).map((surface) => `deploy:${surface}`),
+			],
+			contained,
+			deployedSurfaces: p.deployedSurfaces,
 			occurredAt: p.occurredAt,
 			now: p.now,
 		});
-	if (p.green === false) return [];
+	if (p.green === false) return incidents;
 	await releaseWorkDeployBlocks(db, {
 		orgId: p.orgId,
 		surface: p.surface,
 		repository: p.repository,
 		now: p.now,
-		liveCommits: [...(p.sha ? [p.sha] : []), ...(p.liveCommits ?? [])],
+		liveCommits: contained,
 	});
 	// A release starts the bundled production verification pass. It is
 	// advisory: a failure here must never hold the deploy bookkeeping.
@@ -147,9 +211,19 @@ export async function settleRecoveredRepositoryShipObservations(
 			exception: exceptionTopology(error),
 		}),
 	);
-	return db
+	const settlement = settlementValues(
+		p.now,
+		"no action needed: ship_green recovery",
+	);
+	const observations = await db
 		.update(workItems)
-		.set(settlementValues(p.now, "no action needed: ship_green recovery"))
+		.set({
+			...settlement,
+			metadata: jsonWrite(settlement.metadata, ["shipRecovery"], {
+				runUrl: p.evidenceUrl ?? null,
+				occurredAt: p.occurredAt ?? p.now,
+			}),
+		})
 		.where(
 			and(
 				eq(workItems.orgId, p.orgId),
@@ -159,10 +233,19 @@ export async function settleRecoveredRepositoryShipObservations(
 				sql`${jsonRead(workItems.metadata, ["event", "branch"])}=${p.branch}`,
 				sql`${jsonRead(workItems.metadata, ["event", "surface"])}=${p.surface}`,
 				sql`${observationTime(sql`coalesce(${jsonRead(workItems.metadata, ["latestShipFailure", "occurredAt"])}, ${jsonRead(workItems.metadata, ["event", "occurredAt"])}, ${workItems.createdAt})`)} <= ${observationTime(sql`${p.occurredAt ?? p.now}`)}`,
+				// Ship's own incidents close above, by job and deployed surface.
+				sql`${jsonRead(workItems.metadata, ["failedJob"])} IS NULL`,
+				failedCommitsContained(contained),
 				settleableObservation(db, p.now),
 			),
 		)
-		.returning({ id: workItems.id });
+		.returning({
+			id: workItems.id,
+			sha: sql<
+				string | null
+			>`${jsonRead(workItems.metadata, ["event", "sha"])}`.as("sha"),
+		});
+	return [...incidents, ...observations];
 }
 
 export async function settleRecoveredRepositoryCiObservations(

@@ -258,9 +258,12 @@ const pushMetadata = {
 		sha: "a".repeat(40),
 	},
 };
-it.each(["ship_red", "ci_red"])(
-	"keeps %s open until a report explicitly clears it",
-	async (kind) => {
+it.each([
+	["ship_red", "proposed"],
+	["ci_red", "cancelled"],
+])(
+	"keeps %s open for an unclear report, and leaves it %s after a clear one",
+	async (kind, disposition) => {
 		const { db } = await fixture();
 		await createRepositoryObservation(db, {
 			...event,
@@ -283,7 +286,7 @@ it.each(["ship_red", "ci_red"])(
 		expect(
 			await getRepositoryObservation(db, event.orgId, event.id),
 		).toMatchObject({
-			disposition: "cancelled",
+			disposition,
 			metadata: { report: { stillRed: true } },
 		});
 	},
@@ -327,11 +330,11 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 			},
 		});
 	for (const run of [1, 2]) {
-		expect((await createRepositoryObservation(db, red(run)))?.id).toBe(
-			"ship-1",
-		);
 		for (const name of ["deploy:api", "contracts"])
 			expect((await step(run, name)).id).toBe(`${name}-1`);
+		expect((await createRepositoryObservation(db, red(run)))?.id).toBe(
+			"deploy:api-1",
+		);
 	}
 	await createRepositoryObservation(db, red(2));
 	await step(2, "deploy:api");
@@ -341,7 +344,7 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 				"SELECT count(*)::int AS n FROM work_items WHERE disposition = 'proposed'",
 			)
 		).rows[0],
-	).toEqual({ n: 3 });
+	).toEqual({ n: 2 });
 	expect(
 		(
 			await engine.query(
@@ -359,6 +362,8 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 		surface: "all",
 		shipRepository: "example/ops",
 		evidenceUrl: runUrl(3),
+		sha: "3".repeat(40),
+		liveCommits: ["1".repeat(40), "2".repeat(40)],
 		now: "2026-10-17T12:03:00.000Z",
 	};
 	await settleRecoveredRepositoryShipObservations(db, {
@@ -371,7 +376,7 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 				"SELECT count(*)::int AS n FROM work_items WHERE disposition = 'proposed'",
 			)
 		).rows[0],
-	).toEqual({ n: 3 });
+	).toEqual({ n: 2 });
 	await settleRecoveredRepositoryShipObservations(db, {
 		...green,
 		green: false,
@@ -414,7 +419,6 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 		{ id: "after-release-decision", disposition: "proposed" },
 		{ id: "legacy-decision", disposition: "accepted" },
 	]);
-	await createRepositoryObservation(db, red(4));
 	expect((await step(4, "deploy:api")).id).toBe("deploy:api-4");
 });
 it("consolidates older Ship alerts within their tenant and failure scope", async () => {
@@ -516,7 +520,11 @@ it("consolidates older Ship alerts within their tenant and failure scope", async
 				id: "incoming",
 				metadata: {
 					repositoryObserver: 1,
-					event: { ...shipEvent, sha: "b".repeat(40) },
+					event: {
+						...shipEvent,
+						sha: "b".repeat(40),
+						evidenceUrl: "https://github.com/example/ops/actions/runs/2",
+					},
 				},
 			})
 		)?.id,
@@ -604,6 +612,8 @@ it("closes older red Ship records and shift fixes on the recovered surface", asy
 		repository: "example/repo",
 		branch: "main",
 		surface: "api",
+		sha: "b".repeat(40),
+		liveCommits: ["a".repeat(40)],
 		occurredAt: "2026-10-17T12:00:00Z",
 		now: event.now,
 	};
@@ -614,7 +624,10 @@ it("closes older red Ship records and shift fixes on the recovered surface", asy
 		}),
 	).toEqual([]);
 	expect(await settleRecoveredRepositoryShipObservations(db, green)).toEqual(
-		expect.arrayContaining([{ id: "older-red" }, { id: "shift-fix" }]),
+		expect.arrayContaining([
+			{ id: "older-red", sha: "a".repeat(40) },
+			{ id: "shift-fix", sha: "b".repeat(40) },
+		]),
 	);
 	for (const id of ["other-surface", "later-red"])
 		expect(
@@ -624,6 +637,220 @@ it("closes older red Ship records and shift fixes on the recovered surface", asy
 		[],
 	);
 });
+describe("one failed Ship", () => {
+	const sha = (letter: string) => letter.repeat(40);
+	const runUrl = (run: number) =>
+		`https://github.com/example/ops/actions/runs/${run}`;
+	const at = (minute: number) =>
+		`2026-10-17T12:${String(minute).padStart(2, "0")}:00.000Z`;
+	const red = (run: number, commit: string, minute: number) => ({
+		...event,
+		id: `ship-${commit}`,
+		now: at(minute + 1),
+		metadata: {
+			repositoryObserver: 1,
+			event: {
+				kind: "ship_red",
+				projectId: event.projectId,
+				repository: "example/repo",
+				branch: "main",
+				surface: "all",
+				sha: sha(commit),
+				evidenceUrl: runUrl(run),
+				occurredAt: at(minute),
+			},
+			lessons: [{ id: "lesson-a" }],
+			targetWorkItemId: `ship-${commit}`,
+		},
+	});
+	type Db = Awaited<ReturnType<typeof fixture>>["db"];
+	const file = (
+		db: Db,
+		run: number,
+		commit: string,
+		minute: number,
+		metadata: { failedJob?: string; awaitsDeploy?: string[] } = {},
+	) =>
+		createWorkItem(db, {
+			id: `incident-${run}`,
+			orgId: event.orgId,
+			title: "Investigate ship failure",
+			workKind: "incident",
+			accountableOwnerType: "tedi",
+			accountableOwnerId: event.ownerTediId,
+			sourceIntentId: `ship:${run}`,
+			createdAt: at(minute),
+			metadata: {
+				source: "cloud-ops-ship",
+				failedJob: "shared-step",
+				productSha: sha(commit),
+				runUrl: runUrl(run),
+				...metadata,
+			},
+		});
+	const release = (
+		db: Db,
+		run: number,
+		commit: string,
+		minute: number,
+		rest: Partial<
+			Parameters<typeof settleRecoveredRepositoryShipObservations>[1]
+		> = {},
+	) =>
+		settleRecoveredRepositoryShipObservations(db, {
+			orgId: event.orgId,
+			projectId: event.projectId,
+			repository: "example/repo",
+			branch: "main",
+			surface: "all",
+			shipRepository: "example/ops",
+			sha: sha(commit),
+			evidenceUrl: runUrl(run),
+			occurredAt: at(minute),
+			now: at(minute + 1),
+			...rest,
+		});
+	const open = async (engine: Awaited<ReturnType<typeof fixture>>["engine"]) =>
+		(
+			await engine.query(
+				"SELECT id FROM work_items WHERE disposition IN ('proposed','accepted') ORDER BY id",
+			)
+		).rows.map((row) => (row as { id: string }).id);
+
+	it("keeps the diagnosis, its deadline and the single retry on Ship's incident", async () => {
+		const { db, engine } = await fixture();
+		await file(db, 1, "a", 0);
+		const joined = await createRepositoryObservation(db, red(1, "a", 0));
+		expect(joined).toMatchObject({
+			id: "incident-1",
+			version: 1,
+			deadline: event.deadline,
+			metadata: {
+				failedJob: "shared-step",
+				lessons: [{ id: "lesson-a" }],
+				targetWorkItemId: "incident-1",
+			},
+		});
+		// A redelivered report finds the same record.
+		expect((await createRepositoryObservation(db, red(1, "a", 0)))?.id).toBe(
+			"incident-1",
+		);
+		expect(await open(engine)).toEqual(["incident-1"]);
+		expect(
+			(
+				await pendingRepositoryObservations(db, event.orgId, event.projectId)
+			).map((row) => row.id),
+		).toEqual(["incident-1"]);
+		expect(
+			(await overdueRepositoryObservations(db, event.deadline)).map((row) => [
+				row.id,
+				row.projectId,
+			]),
+		).toEqual([["incident-1", event.projectId]]);
+		expect(
+			await claimRepositoryRepair(
+				db,
+				event.orgId,
+				"incident-1",
+				"lesson-a",
+				"recipe-a",
+				"retry",
+			),
+		).toBe(true);
+		await reportRepositoryObservation(
+			db,
+			reportInput("incident-1", { stillRed: true }),
+		);
+		expect(
+			await claimRepositoryRetryDelivery(db, event.orgId, "incident-1"),
+		).toBe(runUrl(1));
+		expect(
+			await claimRepositoryRetryDelivery(db, event.orgId, "incident-1"),
+		).toBeNull();
+	});
+
+	it("adds the incident to the observer's record when that came first", async () => {
+		const { db, engine } = await fixture();
+		await createRepositoryObservation(db, red(1, "a", 0));
+		expect((await file(db, 1, "a", 2)).id).toBe("ship-a");
+		// Another failed job of the same run stays its own failure.
+		expect((await file(db, 2, "b", 3, { failedJob: "deploy:api" })).id).toBe(
+			"incident-2",
+		);
+		expect(await open(engine)).toEqual(["incident-2", "ship-a"]);
+		expect(await release(db, 3, "b", 5)).toEqual([
+			{ id: "incident-2", sha: null },
+		]);
+		expect(await release(db, 4, "a", 6)).toEqual([
+			{ id: "ship-a", sha: sha("a") },
+		]);
+	});
+
+	it.each([true, false])(
+		"closes on a release with every failed commit and reopens for a repeat (incident filed: %s)",
+		async (filed) => {
+			const { db, engine } = await fixture();
+			for (const [run, commit] of [
+				[1, "a"],
+				[2, "b"],
+			] as const) {
+				if (filed) await file(db, run, commit, run);
+				await createRepositoryObservation(db, red(run, commit, run));
+			}
+			const [id] = await open(engine);
+			expect(await open(engine)).toHaveLength(1);
+			// A rollback and a release of only the later failure both leave it open.
+			expect(await release(db, 3, "c", 5)).toEqual([]);
+			expect(await release(db, 4, "b", 6)).toEqual([]);
+			expect(
+				await release(db, 5, "d", 7, { liveCommits: [sha("a"), sha("b")] }),
+			).toEqual([{ id, sha: sha("a") }]);
+			// A late copy of the old report is the failure that release recovered.
+			expect(
+				(await createRepositoryObservation(db, red(1, "a", 1)))?.disposition,
+			).toBe("cancelled");
+			expect(await open(engine)).toEqual([]);
+			const again = await createRepositoryObservation(db, red(6, "a", 9));
+			expect(again?.disposition).toBe("proposed");
+			expect(again?.id).not.toBe(id);
+			expect(await open(engine)).toEqual([again?.id]);
+			expect((await createRepositoryObservation(db, red(6, "a", 9)))?.id).toBe(
+				again?.id,
+			);
+			expect(await release(db, 7, "a", 12)).toHaveLength(1);
+			expect(
+				(await createRepositoryObservation(db, red(8, "a", 14)))?.disposition,
+			).toBe("proposed");
+			expect(await open(engine)).toHaveLength(1);
+		},
+	);
+
+	it("keeps a surface only a config push selected until a run deploys it", async () => {
+		const { db, engine } = await fixture();
+		await file(db, 1, "a", 0, {
+			failedJob: "deploy:cms",
+			awaitsDeploy: ["cms"],
+		});
+		await file(db, 2, "a", 1, { awaitsDeploy: ["docs", "widget"] });
+		await createRepositoryObservation(db, red(1, "a", 0));
+		expect(
+			await release(db, 3, "a", 5, { deployedSurfaces: ["api", "docs"] }),
+		).toEqual([]);
+		expect(await open(engine)).toEqual(["incident-1", "incident-2"]);
+		// A run that failed elsewhere still put these two live.
+		expect(
+			await release(db, 4, "a", 6, {
+				green: false,
+				recoveredSteps: [],
+				deployedSurfaces: ["cms", "widget"],
+			}),
+		).toEqual([{ id: "incident-1", sha: sha("a") }]);
+		expect(await release(db, 5, "a", 7, { deployedSurfaces: [] })).toEqual([
+			{ id: "incident-2", sha: null },
+		]);
+	});
+});
+
 it("ages reported and unreported pushes, excludes red follow-ups and other work, and caps each tick at 100", async () => {
 	const { db, engine } = await fixture();
 	for (let i = 0; i < 102; i++)
@@ -1018,7 +1245,7 @@ it("preserves observer diagnosis, tenant fences and retry claims on migrated Pos
 		});
 		const row = await getRepositoryObservation(db, event.orgId, event.id);
 		expect(row?.metadata?.report).toEqual(report.report);
-		expect(row?.disposition).toBe("cancelled");
+		expect(row?.disposition).toBe("proposed");
 		expect(await db.select().from(workItemComments)).toMatchObject([
 			{ body: report.body },
 		]);
@@ -1064,9 +1291,10 @@ it("preserves observer diagnosis, tenant fences and retry claims on migrated Pos
 				repository: pushMetadata.event.repository,
 				branch: pushMetadata.event.branch,
 				surface: "api",
+				sha: pushMetadata.event.sha,
 				now: "2026-10-19T12:00:00Z",
 			}),
-		).toEqual([{ id: "red-followup" }]);
+		).toEqual([{ id: "red-followup", sha: pushMetadata.event.sha }]);
 		expect(
 			await settleAgedRepositoryPushObservations(db, "2026-10-19T12:00:00Z"),
 		).toEqual([{ id: "old-push" }]);

@@ -606,6 +606,14 @@ escalates an overdue unresolved incident to the configured human, including a
 missing-diagnosis breach when the tedi is unavailable. A green event asks the
 owner to verify the exact serving revision before completing the incident.
 
+A failed Ship has one open record. If the ops workflow already filed an incident
+for that run, the diagnosis, deadline and retry go on that incident; otherwise
+the observer opens its own. A release closes the record only when it contains
+every commit that failed there, and a diagnosis never does. If the same commit
+fails again later, a new record opens. An incident can list surfaces that still
+wait for a deploy (`awaitsDeploy`); it stays open until a run reports them in
+`deployedSurfaces`.
+
 Repairs are opt-in, per approved lesson. A pinned source-repair skill receives
 the exact event, diagnosis and allowed paths; secret and production configuration
 paths are excluded. An unchanged-candidate retry is delivered once to the

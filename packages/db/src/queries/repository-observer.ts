@@ -14,6 +14,12 @@ export function observerFlag(
 ) {
 	return reportFlag(table.metadata, ["repositoryObserver"]);
 }
+/** An incident Ship filed has no project of its own; its observed run names one. */
+export function observationProject() {
+	return sql<
+		string | null
+	>`coalesce(${workItems.projectId}, ${jsonRead(workItems.metadata, ["event", "projectId"])})`;
+}
 export function openObservation(db: DbQueryClient) {
 	return sql`${observerFlag(db)} = 1 AND ${workItems.disposition} IN ('proposed','accepted')`;
 }

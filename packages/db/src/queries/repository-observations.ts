@@ -6,9 +6,14 @@ import {
 	insertObservation,
 	type ObservationInput,
 	recordCiFailure,
+	recordShipFailure,
 	selectRepositoryObservation,
 } from "./repository-observation-storage";
-import { observerFlag, reportFlag } from "./repository-observer";
+import {
+	observationProject,
+	observerFlag,
+	reportFlag,
+} from "./repository-observer";
 import {
 	pendingObservation,
 	settleableObservation,
@@ -16,7 +21,6 @@ import {
 	unappliedLesson,
 } from "./repository-observer-settlement";
 import { selectedStoredColumns } from "./work-items/factory-state";
-import { appendOpenShipAlert } from "./work-items/ship-alerts";
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
 import { workItemComments, workItems } from "../schema-pg/core";
 
@@ -55,24 +59,15 @@ export async function createRepositoryObservation(
 		shipEvent.surface &&
 		shipEvent.sha &&
 		shipEvent.evidenceUrl
-	) {
-		const existing = await appendOpenShipAlert(db, {
-			orgId: input.orgId,
-			scope: and(
-				eq(workItems.projectId, input.projectId),
-				sql`${observerFlag(db)} = 1`,
-				sql`${jsonRead(workItems.metadata, ["event", "kind"])} = 'ship_red'`,
-				sql`${jsonRead(workItems.metadata, ["event", "repository"])} = ${shipEvent.repository}`,
-				sql`${jsonRead(workItems.metadata, ["event", "branch"])} = ${shipEvent.branch}`,
-				sql`${jsonRead(workItems.metadata, ["event", "surface"])} = ${shipEvent.surface}`,
-			),
+	)
+		return recordShipFailure(db, input, {
+			repository: shipEvent.repository,
+			branch: shipEvent.branch,
+			surface: shipEvent.surface,
 			sha: shipEvent.sha,
 			runUrl: shipEvent.evidenceUrl,
-			now: input.now,
-			metadata: { occurredAt: shipEvent.occurredAt ?? input.now },
+			occurredAt: shipEvent.occurredAt ?? input.now,
 		});
-		if (existing) return existing;
-	}
 	await insertObservation(db, input, `repository-observer:${input.id}`);
 	return getRepositoryObservation(db, input.orgId, input.id);
 }
@@ -97,7 +92,7 @@ export async function pendingRepositoryObservations(
 		.where(
 			and(
 				eq(workItems.orgId, orgId),
-				eq(workItems.projectId, projectId),
+				eq(observationProject(), projectId),
 				sql`${observerFlag(db)} = 1`,
 				sql`${observationReport()} IS NULL`,
 				pendingObservation(),
@@ -187,6 +182,8 @@ export async function reportRepositoryObservation(
 					eq(workItems.id, input.id),
 					settleableObservation(db, input.now),
 					sql`NOT (${unappliedLesson()})`,
+					// Only a release that contains the commit closes a failed Ship.
+					sql`coalesce(${jsonRead(workItems.metadata, ["event", "kind"])}, '') <> 'ship_red'`,
 					sql`(${jsonRead(workItems.metadata, ["event", "kind"])} = 'push' OR ${reportFlag(workItems.metadata, ["latestReport", "stillRed"])} = 0)`,
 				),
 			),

@@ -4,6 +4,7 @@ import type { DbQueryClient } from "../query-client";
 import { workItemStoredColumns as d1StoredColumns } from "../schema/work-items";
 import { getRepositoryObservation } from "./repository-observations";
 import {
+	observationProject,
 	observerFlag,
 	openObservation,
 	reportFlag,
@@ -95,7 +96,10 @@ export async function overdueRepositoryObservations(
 			),
 		})
 		.where(sql`${workItems.id} IN (${candidates})`)
-		.returning(selectedStoredColumns(workItems, d1StoredColumns));
+		.returning({
+			...selectedStoredColumns(workItems, d1StoredColumns),
+			projectId: observationProject().as("project_id"),
+		});
 }
 
 export async function finishRepositoryObserverEscalation(
@@ -142,6 +146,8 @@ export async function claimRepositoryRetryDelivery(
 			and(
 				eq(workItems.orgId, orgId),
 				eq(workItems.id, id),
+				// A release may have recovered the failure; never re-run it then.
+				sql`${workItems.disposition} IN ('proposed','accepted')`,
 				sql`${jsonRead(workItems.metadata, ["repairKind"])} = 'retry'`,
 				sql`${jsonRead(workItems.metadata, ["repairDeliveredAt"])} IS NULL`,
 				sql`coalesce(${reportFlag(workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(workItems.metadata, ["report", "stillRed"])}) = 1`,

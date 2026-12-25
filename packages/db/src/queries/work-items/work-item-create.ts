@@ -20,6 +20,7 @@ import {
 import { resolveWorkItemSteward } from "./stewardship";
 import {
 	appendOpenShipAlert,
+	joinShipObservation,
 	shipRunRepository,
 	shipStepScope,
 } from "./ship-alerts";
@@ -115,6 +116,18 @@ export async function createWorkItem(
 				metadata,
 			});
 			if (existing) return normalizeWorkItemRow(existing);
+			const observed = await joinShipObservation(db, {
+				id: params.id,
+				orgId: params.orgId,
+				repository,
+				title: params.title,
+				description: params.description,
+				sha: metadata.productSha,
+				runUrl: metadata.runUrl,
+				metadata,
+				now: params.createdAt,
+			});
+			if (observed) return normalizeWorkItemRow(observed);
 		}
 	}
 	const { createdBy, approvalReviewerId, ...values } = params;

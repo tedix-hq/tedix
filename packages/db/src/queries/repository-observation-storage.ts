@@ -1,9 +1,18 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { workItemStoredColumns as d1StoredColumns } from "../schema/work-items";
-import { observationTime, observerFlag } from "./repository-observer";
+import {
+	observationProject,
+	observationTime,
+	observerFlag,
+} from "./repository-observer";
 import { selectedStoredColumns } from "./work-items/factory-state";
+import {
+	appendOpenShipAlert,
+	joinShipIncident,
+	shipRecoveryTime,
+} from "./work-items/ship-alerts";
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
 import { workItemComments, workItems } from "../schema-pg/core";
 
@@ -175,13 +184,136 @@ export async function recordCiFailure(
 	return incident;
 }
 
+const isOpen = (row: { disposition: string }) =>
+	["proposed", "accepted"].includes(row.disposition);
+
+/**
+ * One failed Ship keeps one open record: the incident Ship filed for the run,
+ * else the open record of this Ship, else a new one. A failure that a release
+ * closed gets a new record when the same commit fails again.
+ */
+export async function recordShipFailure(
+	db: DbQueryClient,
+	input: ObservationInput,
+	failure: {
+		repository: string;
+		branch: string;
+		surface: string;
+		sha: string;
+		runUrl: string;
+		occurredAt: string;
+	},
+) {
+	const columns = selectedStoredColumns(workItems, d1StoredColumns);
+	const bySource = async (sourceIntentId: string) =>
+		(
+			await db
+				.select(columns)
+				.from(workItems)
+				.where(
+					and(
+						eq(workItems.orgId, input.orgId),
+						eq(workItems.sourceIntentId, sourceIntentId),
+					),
+				)
+				.limit(1)
+		)[0];
+	const note = (scope: SQL | undefined) =>
+		appendOpenShipAlert(db, {
+			orgId: input.orgId,
+			scope,
+			sha: failure.sha,
+			runUrl: failure.runUrl,
+			now: input.now,
+			metadata: { occurredAt: failure.occurredAt },
+		});
+	const source = `repository-observer:${input.id}`;
+	let [latest] = await selectRepositoryObservation(db, input.orgId, input.id);
+	while (latest && !isOpen(latest)) {
+		const next = await bySource(`${source}:after:${latest.id}`);
+		if (!next) break;
+		latest = next;
+	}
+	const event = latest?.metadata?.event as
+		| { kind?: string; occurredAt?: string }
+		| undefined;
+	if (latest && isOpen(latest) && event?.kind === "ship_red")
+		return (await note(eq(workItems.id, latest.id))) ?? latest;
+	const incident = await joinShipIncident(db, {
+		orgId: input.orgId,
+		projectId: input.projectId,
+		runUrl: failure.runUrl,
+		occurredAt: failure.occurredAt,
+		deadline: input.deadline,
+		observationId: input.id,
+		metadata: input.metadata,
+		now: input.now,
+	});
+	if (incident) return incident;
+	if (latest && !isOpen(latest) && event?.kind === "ship_red") {
+		// A redelivered report is the failure this record already closed on.
+		const noted = latest.metadata?.latestShipFailure as
+			| { occurredAt?: string }
+			| undefined;
+		const seen = [
+			noted?.occurredAt ?? event.occurredAt ?? latest.createdAt,
+			shipRecoveryTime(latest.metadata),
+		];
+		if (
+			seen.some(
+				(time) => time && Date.parse(failure.occurredAt) <= Date.parse(time),
+			)
+		)
+			return latest;
+	}
+	const existing = await note(
+		and(
+			eq(observationProject(), input.projectId),
+			sql`${observerFlag(db)} = 1`,
+			sql`${jsonRead(workItems.metadata, ["event", "kind"])} = 'ship_red'`,
+			sql`${jsonRead(workItems.metadata, ["event", "repository"])} = ${failure.repository}`,
+			sql`${jsonRead(workItems.metadata, ["event", "branch"])} = ${failure.branch}`,
+			sql`${jsonRead(workItems.metadata, ["event", "surface"])} = ${failure.surface}`,
+		),
+	);
+	if (existing) return existing;
+	if (!latest) {
+		await insertObservation(db, input, source);
+		return (
+			(await selectRepositoryObservation(db, input.orgId, input.id))[0] ?? null
+		);
+	}
+	if (isOpen(latest)) return latest;
+	// The unique source key makes simultaneous reports choose one new record.
+	const id = crypto.randomUUID();
+	const again = `${source}:after:${latest.id}`;
+	await insertObservation(
+		db,
+		{
+			...input,
+			id,
+			metadata: {
+				...input.metadata,
+				...(input.metadata.targetWorkItemId === input.id
+					? { targetWorkItemId: id }
+					: {}),
+			},
+		},
+		again,
+	);
+	return (await bySource(again)) ?? null;
+}
+
 export function selectRepositoryObservation(
 	db: DbQueryClient,
 	orgId: string,
 	id: string,
 ) {
 	return db
-		.select(selectedStoredColumns(workItems, d1StoredColumns))
+		.select({
+			...selectedStoredColumns(workItems, d1StoredColumns),
+			projectId: observationProject().as("project_id"),
+		})
 		.from(workItems)
 		.where(
 			and(
