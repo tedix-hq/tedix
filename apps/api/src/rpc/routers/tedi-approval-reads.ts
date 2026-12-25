@@ -15,7 +15,6 @@ import {
 	approvalReceiptForViewer,
 	canReadApprovalResultForWork,
 } from "../../services/approval-result-privacy";
-import { pilotTediApprovalProposals } from "../../services/organization-interactions";
 import { assertOsWorkspaceVisible } from "../../services/os-workspace-visibility";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import {
@@ -111,14 +110,9 @@ export const listApprovalsProcedure = authedOs.list
 			limit,
 			offset,
 		});
-		const proposals = await pilotTediApprovalProposals(
-			context.env,
-			orgId,
-			data,
-		);
 
 		return {
-			data: proposals.map((row) => normalizeApprovalRequest(row, context)),
+			data: data.map((row) => normalizeApprovalRequest(row, context)),
 			pagination: {
 				limit,
 				offset,
@@ -145,16 +139,11 @@ export const getByIdProcedure = authedOs.getById
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 		}
 
-		const [proposal] = await pilotTediApprovalProposals(
-			context.env,
-			request.orgId,
-			[request],
-		);
 		return normalizeCanonicalApprovalRequest(
-			proposal!,
+			request,
 			await approvalPayloadForWorkViewer(context, {
-				...proposal!,
-				payload: parseApprovalPayload(proposal!.payload),
+				...request,
+				payload: parseApprovalPayload(request.payload),
 			}),
 		);
 	});

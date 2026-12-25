@@ -352,7 +352,11 @@ export async function readWorkApprovalReceipt(
 	return receipt ?? null;
 }
 
-export async function decidePilotWorkApproval(
+/**
+ * Decide once and return the proposal with its decision. An exact retry by
+ * the same approver returns the recorded decision.
+ */
+export async function decideWorkApprovalOnce(
 	db: DbQueryClient,
 	input: DecideWorkApprovalParams,
 ) {

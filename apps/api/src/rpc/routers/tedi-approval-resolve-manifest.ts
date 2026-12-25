@@ -1,4 +1,3 @@
-import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
@@ -17,7 +16,7 @@ import {
 	signalApprovalWorkflow,
 } from "./kernel/write-approval-settlement";
 import { requireOrgId } from "../org-scope";
-import { isPilotTediApprovalProposal } from "../../services/organization-interactions";
+import { isPendingHomeToolProposal } from "../../services/home-tool-proposal";
 import {
 	approvalInputHash,
 	buildApprovalReviewManifest,
@@ -85,8 +84,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 			);
 		}
 		const principalByApprovalId = new Map<string, string>();
-		const pilotProposals = new Map<string, DbApprovalRequest>();
-		const usesPilot = usesOrganizationStore(context.env, organizationId);
+		const homeProposals = new Map<string, DbApprovalRequest>();
 		const idsToValidate = new Set(
 			input.decisions.map((decision) => decision.approvalRequestId),
 		);
@@ -127,8 +125,8 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				approvalRequestId,
 				resolveApprovalPrincipal(context, row),
 			);
-			if (usesPilot && isPilotTediApprovalProposal(row))
-				pilotProposals.set(approvalRequestId, row);
+			if (isPendingHomeToolProposal(row))
+				homeProposals.set(approvalRequestId, row);
 		}
 		const results: Array<{
 			approvalRequestId: string;
@@ -156,7 +154,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 					status: "rejected",
 					resolvedBy,
 					resolution: decision.resolution,
-					expectedProposal: pilotProposals.get(decision.approvalRequestId),
+					expectedProposal: homeProposals.get(decision.approvalRequestId),
 				},
 			);
 			if (!row || !rejected) {
@@ -233,7 +231,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				expectedProposal:
 					row.actionType === HOME_MACHINE_WRITE_ACTION
 						? row
-						: pilotProposals.get(row.id),
+						: homeProposals.get(row.id),
 			});
 			if (!approved) {
 				results.push({

@@ -16,7 +16,6 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { pilotTediApprovalProposals } from "../../services/organization-interactions";
 
 export function parseApprovalPayload(
 	value: unknown,
@@ -118,13 +117,7 @@ export async function buildApprovalReviewManifest(
 	}
 	if (options.assertAccess)
 		await Promise.all((rows as DbApprovalRequest[]).map(options.assertAccess));
-	const approvals = (
-		await pilotTediApprovalProposals(
-			context.env,
-			organizationId,
-			rows as DbApprovalRequest[],
-		)
-	).sort(
+	const approvals = (rows as DbApprovalRequest[]).sort(
 		(left, right) =>
 			left.createdAt.localeCompare(right.createdAt) ||
 			left.id.localeCompare(right.id),

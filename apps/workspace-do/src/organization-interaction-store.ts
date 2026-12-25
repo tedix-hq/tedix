@@ -248,12 +248,12 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		>[0],
 	): ReturnType<OrganizationApprovalRuntime["organizationApprovalDecide"]> {
 		const sql = this.#store(input.orgId);
-		const { decidePilotWorkApproval } =
+		const { decideWorkApprovalOnce } =
 			await import("@tedix/db/queries/work-items/approvals");
 		return this.#serialized(() =>
 			this.#withShared(async (db) => {
 				try {
-					const receipt = await decidePilotWorkApproval(db, input);
+					const receipt = await decideWorkApprovalOnce(db, input);
 					return { receipt: mirrorApprovalReceipt(sql, receipt) };
 				} catch (error) {
 					if (!(error instanceof WorkControlError)) throw error;

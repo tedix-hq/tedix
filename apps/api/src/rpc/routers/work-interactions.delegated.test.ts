@@ -1,6 +1,7 @@
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 import { consumeHomeToolApprovalCall } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { createRouterClient } from "@orpc/server";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
@@ -27,7 +28,6 @@ import { setOwnerToolExecutorForTest } from "./kernel/owner-tool-run";
 import { settleOwnerToolCallApproval } from "./kernel/owner-tool-settle";
 import { verifyAction } from "@tedix/api-contract/utils/action-receipt";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import type { OrganizationApprovalRuntime } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
@@ -132,10 +132,7 @@ const ask = (
 		...fields,
 	});
 
-async function fixture(
-	enabled = true,
-	pilot?: OrganizationApprovalRuntime["organizationTediApprovalPayloads"],
-) {
+async function fixture(enabled = true) {
 	const core = await migratedCoreFixture();
 	const { db, engine } = core;
 	const sql = (query: string, ...params: unknown[]) =>
@@ -182,11 +179,6 @@ async function fixture(
 		db,
 		env: {
 			ENVIRONMENT: "test",
-			...(pilot
-				? {
-						WORKSPACE_RUNTIME: { organizationTediApprovalPayloads: pilot },
-					}
-				: {}),
 		},
 		organizationId: org,
 		headers: new Headers(),
@@ -843,19 +835,13 @@ describe("standing approval delegation", () => {
 		).toBe("user");
 	});
 
-	it("keeps the approved pilot proposal and owner evidence exact through revocation and replay", async () => {
-		const pilot = vi.fn<
-			OrganizationApprovalRuntime["organizationTediApprovalPayloads"]
-		>(async (_orgId, proposals) => proposals);
-		const f = await fixture(true, pilot);
+	it("keeps the approved proposal and owner evidence exact through revocation and replay", async () => {
+		const f = await fixture();
 		const { owner, runtime, sql, db, delegate, decided } = f;
 		const args = { description: "Exact requested edit", values: ["x", "y"] };
 		const id = await f.toolApproval(bounded, args);
 		const decision = approve(id, "The edit stays inside the organization.");
 		await runtime.resolve(decision);
-		expect(pilot).toHaveBeenCalledExactlyOnceWith(org, [
-			{ id, payload: expect.objectContaining({ args, organizationId: org }) },
-		]);
 		const list = await decided();
 		expect(list).toEqual([
 			expect.objectContaining({
@@ -871,7 +857,6 @@ describe("standing approval delegation", () => {
 		await expect(runtime.resolve(decision)).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
-		expect(pilot).toHaveBeenCalledTimes(1);
 		expect(await f.approvalStatus(id)).toBe("cancelled");
 		expect(
 			await consumeHomeToolApprovalCall(db, {
@@ -884,7 +869,7 @@ describe("standing approval delegation", () => {
 		const [revoked] = await decided();
 		expect(revoked).toEqual({ ...list[0], undoneAt: expect.any(String) });
 		await expect(owner.reopenDelegatedApproval(undo)).resolves.toEqual(review);
-		// Revocations made before the pilot can recover the choice from the audit.
+		// Older revocations can recover the choice from the audit.
 		await sql(
 			"UPDATE tedi_approval_requests SET payload=payload #- '{delegatedDecisionStatus}' WHERE id=$1",
 			id,
@@ -904,24 +889,21 @@ describe("standing approval delegation", () => {
 		});
 	});
 
-	it("refuses a decision when the shared proposal changes after the pilot read", async () => {
-		const pilot =
-			vi.fn<OrganizationApprovalRuntime["organizationTediApprovalPayloads"]>();
-		const { runtime, toolApproval, sql, approvalStatus } = await fixture(
-			true,
-			pilot,
-		);
+	it("refuses a decision when the proposal changes after it was read", async () => {
+		const { db, toolApproval, sql, approvalStatus } = await fixture();
 		const id = await toolApproval();
-		pilot.mockImplementation(async (_orgId, proposals) => {
-			await sql(
-				"UPDATE tedi_approval_requests SET payload=jsonb_set(payload,'{args,description}','\"Changed\"') WHERE id=$1",
-				id,
-			);
-			return proposals;
-		});
-		await expect(
-			runtime.resolve(approve(id, "Apply the proposed edit")),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		const read = await getApprovalRequestById(db, id, org);
+		await sql(
+			"UPDATE tedi_approval_requests SET payload=jsonb_set(payload,'{args,description}','\"Changed\"') WHERE id=$1",
+			id,
+		);
+		expect(
+			await resolveApprovalRequest(db, id, {
+				status: "approved",
+				resolvedBy: "owner",
+				expectedProposal: { orgId: org, payload: read!.payload },
+			}),
+		).toBeFalsy();
 		expect(await approvalStatus(id)).toBe("pending");
 	});
 

@@ -1,4 +1,3 @@
-import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { HomePlanAssignmentApprovalResult } from "@tedix/api-contract/schemas/kernel-runtime";
@@ -9,10 +8,7 @@ import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { approverEditedPayload } from "../../../services/approval-edits";
-import {
-	isPilotTediApprovalProposal,
-	pilotTediApprovalProposals,
-} from "../../../services/organization-interactions";
+import { isPendingHomeToolProposal } from "../../../services/home-tool-proposal";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { assertOsApprovalAuthorization } from "../../orpc-authorization";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
@@ -70,21 +66,11 @@ export async function respondKernelToolWriteApprovalCore(
 		);
 	}
 	assertKernelApprovalStillPending(approval);
-	const usesPilotProposal =
-		isPilotTediApprovalProposal(approval) &&
-		usesOrganizationStore(context.env, organizationId);
-	const proposal = usesPilotProposal
-		? (
-				await pilotTediApprovalProposals(context.env, organizationId, [
-					approval,
-				])
-			)[0]!
-		: approval;
 	const status = input.decision === "approve" ? "approved" : "rejected";
 	const resolvedBy = resolveApprovalPrincipal(context, approval);
 	const edited = approverEditedPayload(
 		context,
-		proposal,
+		approval,
 		{
 			status,
 			edits: input.edits,
@@ -98,7 +84,7 @@ export async function respondKernelToolWriteApprovalCore(
 		status,
 		resolvedBy,
 		resolution: input.note,
-		...(usesPilotProposal
+		...(isPendingHomeToolProposal(approval)
 			? {
 					expectedProposal: {
 						orgId: organizationId,

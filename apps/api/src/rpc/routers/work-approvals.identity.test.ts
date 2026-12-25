@@ -168,6 +168,16 @@ describe("Work approval canonical principal identity", () => {
 		]);
 	});
 
+	it("returns the recorded decision to an exact retry and refuses a changed one", async () => {
+		const { client, reviewer } = await fixture();
+		const decide = approvalDecision(await client.propose(REQUEST));
+		const saved = await reviewer.decide(decide);
+		await expect(reviewer.decide(decide)).resolves.toEqual(saved);
+		await expect(
+			reviewer.decide({ ...decide, rationale: "Another reason" }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+
 	it("hides a proposal from the exact approver acting in another organization", async () => {
 		const { client, reviewerContext, engine } = await fixture();
 		const proposal = await client.propose(REQUEST);
@@ -478,9 +488,7 @@ describe("Independent tedi routine acceptance", () => {
 		expect((await f.item())?.acceptance_contract).toEqual(
 			f.request.acceptanceContract,
 		);
-		await expect(f.decide(proposal)).rejects.toMatchObject({
-			code: "CONFLICT",
-		});
+		await expect(f.decide(proposal)).resolves.toEqual(result);
 		expect(
 			(
 				await f.engine.query(

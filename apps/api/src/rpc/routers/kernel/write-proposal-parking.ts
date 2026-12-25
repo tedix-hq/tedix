@@ -15,7 +15,6 @@ import {
 import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { pilotTediApprovalProposals } from "../../../services/organization-interactions";
 import type { KernelResult } from "./kernel-types";
 import { configuredKernelPlanningModel, type KernelEnv } from "./llm";
 import type { HomeToolWritePayload } from "./write-executor-owner-tool";
@@ -201,16 +200,11 @@ export async function planAndParkKernelWriteProposal(
 						deps.db,
 						writeApprovalId,
 					);
-					const [proposal] = await pilotTediApprovalProposals(
-						deps.env,
-						organizationId,
-						[existingApproval ?? prepared.approval],
-					);
 					const approval =
 						existingApproval ??
 						(await createApprovalRequestWithAudit(
 							deps.db,
-							{ ...prepared.approval, payload: proposal!.payload },
+							prepared.approval,
 							prepared.requestedAudit,
 						));
 					const rule = standingRulesAllowed(input)

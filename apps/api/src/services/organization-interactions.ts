@@ -4,7 +4,6 @@ import {
 	type OrganizationInteractionRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { WorkInteraction } from "@tedix/db/schema/work-interactions";
-import type { OrganizationApprovalRuntime } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
 import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import type {
 	OrganizationAttemptError,
@@ -20,7 +19,6 @@ import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 
 export function organizationInteractionPilot(
 	bindings: object,
@@ -31,10 +29,6 @@ export function organizationInteractionPilot(
 		bindings,
 		request.orgId,
 	);
-}
-
-export function organizationApprovalPilot(bindings: object, orgId: string) {
-	return organizationStoreRuntime<OrganizationApprovalRuntime>(bindings, orgId);
 }
 
 export function organizationAttemptPilot(bindings: object, orgId: string) {
@@ -134,40 +128,4 @@ function organizationAttemptError(detail: OrganizationAttemptError) {
 		detail.code as ConstructorParameters<typeof WorkFactoryError>[0],
 		message,
 	);
-}
-
-type TediApprovalProposal = Pick<
-	TediApprovalRequest,
-	"id" | "orgId" | "actionType" | "payload"
-> &
-	Partial<Pick<TediApprovalRequest, "status">>;
-
-export function isPilotTediApprovalProposal(row: TediApprovalProposal) {
-	return (
-		(row.status === undefined || row.status === "pending") &&
-		row.actionType === "home.tool_write" &&
-		row.payload.kind === "home_tool_write"
-	);
-}
-
-/** Call only with proposals already selected by the shared access rules. */
-export async function pilotTediApprovalProposals<
-	T extends TediApprovalProposal,
->(bindings: object, orgId: string | null, rows: T[]): Promise<T[]> {
-	if (!orgId) return rows;
-	const proposals = rows.filter(
-		(row) => row.orgId === orgId && isPilotTediApprovalProposal(row),
-	);
-	if (!proposals.length) return rows;
-	const pilot = organizationApprovalPilot(bindings, orgId);
-	if (!pilot) return rows;
-	const stored = await pilot.organizationTediApprovalPayloads(
-		orgId,
-		proposals.map(({ id, payload }) => ({ id, payload })),
-	);
-	const payloads = new Map(stored.map(({ id, payload }) => [id, payload]));
-	return rows.map((row) => {
-		const payload = payloads.get(row.id);
-		return payload ? { ...row, payload } : row;
-	});
 }

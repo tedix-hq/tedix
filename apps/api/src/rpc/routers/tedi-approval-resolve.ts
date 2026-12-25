@@ -1,4 +1,3 @@
-import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
@@ -18,10 +17,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import { isWorkPlatformApproval } from "./work-items/platform-approval";
 import { isWorkGmailDraftApproval } from "./work-items/gmail-draft-approval";
-import {
-	isPilotTediApprovalProposal,
-	pilotTediApprovalProposals,
-} from "../../services/organization-interactions";
+import { isPendingHomeToolProposal } from "../../services/home-tool-proposal";
 import {
 	approvalAuditActorType,
 	assertApprovalReviewAuthority,
@@ -58,15 +54,15 @@ export const resolveApprovalProcedure = authedOs.resolve
 		const orgId = requireOrgId(context, "resolving an approval request");
 
 		// Another organization's request reads as missing, so its id is not confirmed.
-		const observed = await getApprovalRequestById(context.db, input.id, orgId);
-		if (!observed) {
+		const existing = await getApprovalRequestById(context.db, input.id, orgId);
+		if (!existing) {
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 		}
-		await assertApprovalReviewAuthority(context, observed);
-		if (observed.status !== "pending") {
+		await assertApprovalReviewAuthority(context, existing);
+		if (existing.status !== "pending") {
 			if (
-				observed.actionType === "mcp.tool_catalog_change" &&
-				observed.status === "cancelled"
+				existing.actionType === "mcp.tool_catalog_change" &&
+				existing.status === "cancelled"
 			) {
 				throw createError(
 					ErrorCodes.CONFLICT,
@@ -75,28 +71,17 @@ export const resolveApprovalProcedure = authedOs.resolve
 			}
 			throw createError(
 				ErrorCodes.CONFLICT,
-				`Cannot resolve request with status "${observed.status}"`,
+				`Cannot resolve request with status "${existing.status}"`,
 			);
 		}
 
-		assertApprovalStillPending(observed);
+		assertApprovalStillPending(existing);
 		if (
 			input.status === "approved" &&
-			isSkillToolCallApproval(observed.payload) &&
-			!(await skillToolRunWaits(context, observed))
+			isSkillToolCallApproval(existing.payload) &&
+			!(await skillToolRunWaits(context, existing))
 		)
 			throw createError(ErrorCodes.CONFLICT, SKILL_RUN_ENDED);
-		const usesPilotProposal =
-			isPilotTediApprovalProposal(observed) &&
-			usesOrganizationStore(context.env, observed.orgId);
-		const existing = usesPilotProposal
-			? (
-					await pilotTediApprovalProposals(context.env, observed.orgId, [
-						observed,
-					])
-				)[0]!
-			: observed;
-
 		const recommendation = approvalDecision(
 			normalizeCanonicalApprovalRequest(existing),
 		);
@@ -183,11 +168,11 @@ export const resolveApprovalProcedure = authedOs.resolve
 							: undefined
 					: undefined,
 			resolution: input.resolution,
-			...(usesPilotProposal || exactWorkCall
+			...(isPendingHomeToolProposal(existing) || exactWorkCall
 				? {
 						expectedProposal: {
-							orgId: observed.orgId,
-							payload: observed.payload,
+							orgId: existing.orgId,
+							payload: existing.payload,
 						},
 					}
 				: {}),

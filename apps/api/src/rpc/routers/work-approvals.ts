@@ -3,21 +3,14 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { getWorkAdmissionSpecifications } from "@tedix/db/queries/work-items/admission-specifications";
 import { implement } from "@orpc/server";
 import { workApprovalsContract } from "@tedix/api-contract/contracts/work-approvals";
-import { noteWorkItemChange } from "@tedix/db/core-store/work-change";
+import { listWorkApprovalInbox } from "@tedix/db/queries/work-items/approval-reads";
 import {
-	getWorkApprovalProposal,
-	listWorkApprovalInbox,
-} from "@tedix/db/queries/work-items/approval-reads";
-import {
-	decideWorkApproval,
+	decideWorkApprovalOnce,
 	proposeWorkApproval,
 } from "@tedix/db/queries/work-items/approvals";
-import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
-import type { WorkApprovalInboxInput } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
 import { listDeckSourceObjectives } from "@tedix/db/queries/work-items/deck-sweep";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
 import { requireFactoryAcceptance } from "../../services/factory-cycle";
-import { organizationApprovalPilot } from "../../services/organization-interactions";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -163,7 +156,7 @@ const decideProcedure = writeOs.decide.handler(async ({ input, context }) => {
 		);
 	}
 	try {
-		const params = {
+		const { proposal, decision } = await decideWorkApprovalOnce(context.db, {
 			id: crypto.randomUUID(),
 			orgId,
 			proposalId: input.proposalId,
@@ -173,24 +166,7 @@ const decideProcedure = writeOs.decide.handler(async ({ input, context }) => {
 			deciderId: actor.id,
 			rationale: input.rationale,
 			now: new Date().toISOString(),
-		};
-		const pilot = organizationApprovalPilot(context.env, orgId);
-		const result = pilot && (await pilot.organizationApprovalDecide(params));
-		if (result && "error" in result)
-			throw new WorkControlError(result.error.code, result.error.message);
-		const decision = result
-			? result.receipt.decision
-			: await decideWorkApproval(context.db, params);
-		const proposal = result
-			? result.receipt.proposal
-			: await getWorkApprovalProposal(context.db, params);
-		if (!proposal) {
-			throw createError(
-				ErrorCodes.NOT_FOUND,
-				"Work approval proposal not found",
-			);
-		}
-		if (result) noteWorkItemChange(orgId, proposal.workItemId);
+		});
 		if (actor.type === "tedi" && proposal.action === "admission") {
 			await carryOutHomeDelegationDecision(context, {
 				orgId,
@@ -234,7 +210,7 @@ const listInboxProcedure = readOs.listInbox.handler(
 				"Work approval inboxes require an eligible user or tedi approver credential",
 			);
 		}
-		const inbox: WorkApprovalInboxInput = {
+		const page = await listWorkApprovalInbox(context.db, {
 			orgId,
 			proposalId: input.proposalId,
 			statuses: input.statuses,
@@ -245,11 +221,7 @@ const listInboxProcedure = readOs.listInbox.handler(
 			cursor: input.cursor,
 			limit: input.limit,
 			observedAt,
-		};
-		const pilot = organizationApprovalPilot(context.env, orgId);
-		const page = pilot
-			? await pilot.organizationApprovalInbox(inbox)
-			: await listWorkApprovalInbox(context.db, inbox);
+		});
 		const [objectives, specifications] = await Promise.all([
 			listDeckSourceObjectives(
 				context.db,
