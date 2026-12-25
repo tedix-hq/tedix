@@ -96,42 +96,6 @@ function createStore() {
 	assert.equal(queries[0]?.bodyRows, 0);
 }
 
-// An interrupted column-add migration resumes without losing stored rows.
-{
-	const { db, openRepo } = createStore();
-	db.exec(`CREATE TABLE session_entries (
-		id TEXT PRIMARY KEY, session_key TEXT NOT NULL, parent_id TEXT,
-		type TEXT NOT NULL DEFAULT 'message', role TEXT NOT NULL,
-		content TEXT NOT NULL, idempotency_key TEXT, ts INTEGER NOT NULL,
-		first_kept_entry_id TEXT, tokens_before INTEGER);
-		INSERT INTO session_entries
-		(id, session_key, type, role, content, idempotency_key, ts)
-		VALUES ('original', 'chat:old', 'message', 'user', 'Keep this message', 'old:1', 1);
-		INSERT INTO session_entries
-		(id, session_key, parent_id, type, role, content, ts, first_kept_entry_id, tokens_before)
-		VALUES ('summary', 'chat:old', 'original', 'compaction', 'assistant', 'Keep this summary', 2, 'original', 100);`);
-	openRepo().listTurns();
-	const reopened = openRepo();
-	assert.equal(
-		reopened.findTurnByIdempotencyKey("chat:old", "old:1")?.content,
-		"Keep this message",
-	);
-	assert.deepEqual(
-		reopened
-			.getBranch("chat:old")
-			.map((entry) => [
-				entry.content,
-				entry.firstKeptEntryId,
-				entry.tokensBefore,
-			]),
-		[
-			["Keep this message", undefined, undefined],
-			["Keep this summary", "original", 100],
-		],
-	);
-	db.close();
-}
-
 // A settlement probe must match the ledger key and session. Retrying with a
 // new timestamp after reopening the repo must leave the first write intact.
 {

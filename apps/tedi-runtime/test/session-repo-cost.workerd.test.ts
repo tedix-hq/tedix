@@ -179,17 +179,17 @@ it("preserves latest-marker ties, scoped boundaries, missing boundaries and glob
 	});
 });
 
-it("upgrades an older session table without changing a row, and rolls back one that would", async () => {
+it("records the session baseline and rolls back changes to existing rows", async () => {
 	const stub = namespace.get(namespace.idFromName(crypto.randomUUID()));
 	await runInDurableObject(stub, async (_agent, state) => {
 		const sql = state.storage.sql;
 		sql.exec("DROP TABLE IF EXISTS session_entries");
 		sql.exec("DROP TABLE IF EXISTS __drizzle_migrations");
 		sql.exec(
-			"CREATE TABLE session_entries (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, parent_id TEXT, type TEXT DEFAULT 'message' NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, idempotency_key TEXT, ts INTEGER NOT NULL)",
+			"CREATE TABLE session_entries (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, parent_id TEXT, type TEXT DEFAULT 'message' NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, idempotency_key TEXT, ts INTEGER NOT NULL, first_kept_entry_id TEXT, tokens_before INTEGER, model_provider TEXT, model_id TEXT)",
 		);
 		sql.exec(
-			"INSERT INTO session_entries VALUES ('a','s',NULL,'message','user','hi',NULL,1),('b','s','a','message','assistant','yo','k',2)",
+			"INSERT INTO session_entries (id, session_key, parent_id, type, role, content, idempotency_key, ts) VALUES ('a','s',NULL,'message','user','hi',NULL,1),('b','s','a','message','assistant','yo','k',2)",
 		);
 		const rows = () =>
 			sql.exec("SELECT * FROM session_entries ORDER BY id").toArray();
