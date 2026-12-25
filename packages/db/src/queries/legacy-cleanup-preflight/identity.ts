@@ -92,33 +92,40 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 				FROM external_agent_principals p
 				LEFT JOIN api_keys k ON (k.organization_id, k.id) = (p.organization_id, p.credential_binding_id)
 				WHERE p.credential_binding_type = 'api_key' AND p.status = 'active'
-			), legacy_harnesses AS (
-				SELECT DISTINCT s.organization_id, s.principal_id, s.harness
-				FROM bindings b JOIN external_agent_sessions s ON (s.organization_id, s.principal_id) = (b.organization_id, b.id)
-			), evidence AS MATERIALIZED (
-				-- Verify recent sessions once, even when several keys share an owner and harness.
-				SELECT DISTINCT r.organization_id, s.harness,
-					CASE WHEN r.credential_binding_type = 'owner_user' THEN r.credential_binding_id
-						ELSE r.created_by_id END AS owner_id
-				FROM external_agent_principals r
-				JOIN external_agent_sessions s ON (s.organization_id, s.principal_id) = (r.organization_id, r.id)
-				WHERE r.organization_id IN (SELECT organization_id FROM bindings)
-					AND r.status = 'active' AND s.identity_source = 'explicit'
-					AND s.started_at >= ${since}
-					AND ((r.credential_binding_type = 'owner_user'
-						AND s.status = 'active' AND s.metadata @> '{"ownerBound":true,"source":"mcp-plugin"}')
-					OR (r.credential_binding_type = 'aih_m2m' AND r.created_by_type = 'user'
+			), legacy_harnesses AS MATERIALIZED (
+				SELECT b.organization_id, b.id, b.owner_id, old.harness
+				FROM bindings b CROSS JOIN LATERAL (
+					SELECT DISTINCT s.harness FROM external_agent_sessions s
+					WHERE s.organization_id = b.organization_id AND s.principal_id = b.id
+				) old
+			), targets AS MATERIALIZED (
+				SELECT DISTINCT old.organization_id, old.owner_id, old.harness, r.id AS principal_id,
+					r.credential_binding_type AS kind, r.metadata ->> 'aihClientId' AS client_id
+				FROM legacy_harnesses old JOIN external_agent_principals r ON r.organization_id = old.organization_id
+				WHERE r.status = 'active' AND (
+					(r.credential_binding_type = 'owner_user' AND r.credential_binding_id = old.owner_id)
+					OR (r.credential_binding_type = 'aih_m2m' AND r.created_by_type = 'user' AND r.created_by_id = old.owner_id
 						AND jsonb_typeof(r.metadata -> 'allowedScopes') = 'array'
-						AND jsonb_path_exists(r.metadata, '$.allowedScopes[*] ? (@.type() == "string" && @ != "")')
-						AND EXISTS (SELECT 1 FROM external_agent_workload_token_uses w
-							WHERE (w.organization_id, w.principal_id) = (r.organization_id, r.id)
-								AND w.id = s.metadata ->> 'workloadExchangeId' AND w.subject = r.metadata ->> 'aihClientId'
+						AND jsonb_path_exists(r.metadata, '$.allowedScopes[*] ? (@.type() == "string" && @ != "")')))
+			), evidence AS MATERIALIZED (
+				-- Probe the principal / start-time index newest first. One matching session suffices.
+				SELECT t.organization_id, t.owner_id, t.harness
+				FROM targets t CROSS JOIN LATERAL (
+					SELECT 1 FROM external_agent_sessions s
+					WHERE s.organization_id = t.organization_id AND s.principal_id = t.principal_id
+						AND s.started_at >= ${since} AND s.harness = t.harness AND s.identity_source = 'explicit'
+						AND ((t.kind = 'owner_user' AND s.status = 'active'
+							AND s.metadata @> '{"ownerBound":true,"source":"mcp-plugin"}')
+						OR (t.kind = 'aih_m2m' AND EXISTS (
+							SELECT 1 FROM external_agent_workload_token_uses w
+							WHERE w.id = s.metadata ->> 'workloadExchangeId' AND w.subject = t.client_id
+								AND w.organization_id = t.organization_id AND w.principal_id = t.principal_id
 								AND w.consumed_at >= ${since})))
+					ORDER BY s.started_at DESC, s.id DESC LIMIT 1
+				) matched
 			), candidates AS (
-				SELECT DISTINCT b.organization_id, b.id
-				FROM bindings b JOIN legacy_harnesses old
-					ON (old.organization_id, old.principal_id) = (b.organization_id, b.id)
-				JOIN evidence e ON (e.organization_id, e.owner_id, e.harness) = (b.organization_id, b.owner_id, old.harness)
+				SELECT DISTINCT old.organization_id, old.id
+				FROM legacy_harnesses old JOIN evidence USING (organization_id, owner_id, harness)
 			), reconciled AS (
 				SELECT b.*, m.id IS NOT NULL AS mapped,
 					jsonb_path_exists(o.metadata #> '{delegatedApprovals,leadAgents}', '$.* ? (@ == $id)',
