@@ -1,3 +1,4 @@
+import { insertFixtureProfile } from "../../test/runtime-profile-fixture";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
@@ -54,6 +55,7 @@ describe("daily cost rollups", () => {
 		await pg.engine.exec(
 			"TRUNCATE billing_provider_cost_evidence_versions, billing_cost_rollups, tedi_call_costs, tedis, organizations CASCADE",
 		);
+		await pg.engine.exec(insertFixtureProfile);
 		await db.insert(organizations).values([
 			{ id: ORG, name: "Rollup Org", slug: "rollup-org" },
 			{ id: OTHER_ORG, name: "Other Org", slug: "other-org" },

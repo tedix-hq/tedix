@@ -1,3 +1,4 @@
+import { insertFixtureProfile } from "../../test/runtime-profile-fixture";
 import {
 	prepareProviderExecutionAdmission,
 	buildProviderExecutionInsertStatement,
@@ -62,6 +63,7 @@ async function openStore() {
 	await engine.exec(
 		"TRUNCATE organizations, billing_plan_versions, organization_members, tedis, billing_accounts, billing_historical_exposures, billing_historical_decisions, provider_execution_attempts, billing_usage_reservations CASCADE",
 	);
+	await engine.exec(insertFixtureProfile);
 	if (droppedDecisionKind) {
 		await engine.exec(
 			`ALTER TABLE billing_historical_decisions ADD CONSTRAINT historical_decision_kind ${droppedDecisionKind}`,
