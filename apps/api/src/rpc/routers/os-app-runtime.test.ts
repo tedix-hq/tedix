@@ -1733,6 +1733,30 @@ describe("Code drafts and rebasing", () => {
 		});
 		return { ...f, content, proposal, draft, collaboration };
 	}
+	it("requires build access for decisions on a draft saved with the old navigation format", async () => {
+		const f = await draftFixture();
+		await setProposal(f.db, f.proposal.id, {
+			content: JSON.stringify({
+				...f.content,
+				manifest: { ...manifest, navigation: { board: true } },
+			}),
+		});
+		const member = createRouterClient(osCollaborationProcedures, {
+			interceptors: [workspaceTestRequest],
+			context: userContext({
+				env: f.env,
+				sub: "user-2",
+				permissions: ["os:read", "os:author"],
+			}),
+		});
+		const decision = { ...f.draft, rationale: "Reviewed", evidenceRefs: [] };
+		for (const action of ["accept", "reject", "merge"] as const)
+			await expectErrorCode(member[action](decision), "FORBIDDEN");
+		await expect(f.client.mergeDraft(f.draft)).rejects.toMatchObject({
+			code: "UNPROCESSABLE_CONTENT",
+			message: expect.stringContaining("Create a new draft"),
+		});
+	});
 	it("keeps a permitted source manifest.json intact when shared editing refuses its reserved path", async () => {
 		const f = await draftFixture();
 		const content = {

@@ -353,12 +353,12 @@ const collaborationMerge = authorOs.collaboration.merge.handler(
 			context,
 			input.proposalId,
 		);
+		await requireAppDraftBuilder(context, proposal);
 		await validateProposalContent(
 			context,
 			proposal,
 			JSON.parse(proposal.content),
 		);
-		await requireAppDraftBuilder(context, proposal);
 		const draft = OsAppDraftContentSchema.safeParse(
 			JSON.parse(proposal.content),
 		);

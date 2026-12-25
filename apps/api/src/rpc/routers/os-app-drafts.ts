@@ -3,7 +3,6 @@ import { getOrganizationProfile } from "@tedix/db/queries/organizations/records"
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { call as callProcedure, ORPCError } from "@orpc/server";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetRevisionSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import {
@@ -98,7 +97,7 @@ export const mergeDraft = author.mergeDraft.handler(
 		);
 		const base = await load(context, scope, proposal.baseRevisionId);
 		const main = await load(context, scope);
-		const draft = OsAppDraftContentSchema.parse(JSON.parse(proposal.content));
+		const draft = proposal.content;
 		const merged = mergeAppFiles(base.files, draft.files, main.files);
 		const manifest = mergeAppText(
 			JSON.stringify(base.manifest, null, 2),

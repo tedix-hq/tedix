@@ -56,8 +56,15 @@ export async function requireDraft(
 		)
 	)
 		throw createError(ErrorCodes.CONFLICT, "Draft changed or is closed");
-	OsAppDraftContentSchema.parse(JSON.parse(proposal.content));
-	return proposal;
+	try {
+		const content = OsAppDraftContentSchema.parse(JSON.parse(proposal.content));
+		return { ...proposal, content };
+	} catch {
+		throw createError(
+			ErrorCodes.UNPROCESSABLE_CONTENT,
+			"This saved app draft is incompatible with the current format. Create a new draft from the latest app revision.",
+		);
+	}
 }
 
 export async function accessDraftRoom(
@@ -94,7 +101,7 @@ export async function accessDraftRoom(
 		proposalId: proposal.id,
 		baseRevisionId: proposal.baseRevisionId,
 		sequence: proposal.sequence,
-		content: OsAppDraftContentSchema.parse(JSON.parse(proposal.content)),
+		content: proposal.content,
 		actor: context.ownerHostSessionId
 			? { kind: "external_agent", id: context.ownerHostSessionId }
 			: resolveCreator(context),

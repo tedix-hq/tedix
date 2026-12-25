@@ -1,4 +1,5 @@
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-collaboration-proposals";
@@ -52,14 +53,30 @@ export async function requireAppDraftBuilder(
 	context: BaseContext,
 	proposal: OsCollaborationProposalRow,
 ) {
+	if (proposal.documentType !== "gadget") return;
+	let content: unknown;
+	try {
+		content = JSON.parse(proposal.content);
+	} catch {
+		// Unreadable content cannot establish a manifest-only proposal.
+	}
 	if (
-		proposal.documentType !== "gadget" ||
-		!OsAppDraftContentSchema.safeParse(JSON.parse(proposal.content)).success
-	)
-		return;
+		content &&
+		typeof content === "object" &&
+		!("manifest" in content) &&
+		!("files" in content)
+	) {
+		const manifest = OsGadgetManifestSchema.safeParse(content);
+		if (manifest.success && !isAppRuntimeManifest(manifest.data)) return;
+	}
 	if ((await appDraftRole(context, proposal.workspaceId)) !== "build")
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"App draft decisions require build access",
+		);
+	if (content === undefined)
+		throw createError(
+			ErrorCodes.UNPROCESSABLE_CONTENT,
+			"The saved app draft is unreadable. Create a new draft.",
 		);
 }
