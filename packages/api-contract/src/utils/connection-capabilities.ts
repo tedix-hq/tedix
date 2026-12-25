@@ -1,6 +1,6 @@
 import type { ConnectionCapability } from "../schemas/connections";
 import type { ConnectionInventoryRow } from "../schemas/connection-inventory";
-import { missingConnectionScopes } from "./connection-scopes";
+import { missingConnectionScopes } from "@tedix/api-contract/utils/connection-scopes";
 
 export function buildConnectionSetupUrl(input: {
 	providerId: string;
