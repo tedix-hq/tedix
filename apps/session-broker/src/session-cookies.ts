@@ -13,10 +13,7 @@ export function expireRefreshAndSessionCookies(
 	headers: Headers,
 	brokerHostname: string,
 ): void {
-	// Only the managed host has historical parent-domain cookies. Never
-	// invent a parent-domain scope for another installation.
 	const domains = [undefined, brokerHostname];
-	if (brokerHostname === "auth.tedix.dev") domains.push(".tedix.dev");
 	for (const name of [
 		DESCOPE_REFRESH_COOKIE,
 		BROKER_REFRESH_COOKIE,

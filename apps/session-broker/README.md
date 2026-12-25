@@ -45,7 +45,7 @@ through one-time grants.
 
 Cookie serialization derives the Descope-readable twin's domain from the
 already-routed broker request hostname. Expiry clears host-only and exact-host
-cookies; only `auth.tedix.dev` also clears historical `.tedix.dev` cookies.
+cookies.
 The broker and Descope must share the auth host so their `DSR` writes replace
 the same cookie identity. Custom OS hosts use a separate organization and
 tenant binding, checked against the fresh active claim through the API service

@@ -3,7 +3,7 @@ import type { PreflightCheck } from "./types";
 
 const BARE_CAPABILITY_SCOPES = sql`('mcp:tedis', 'mcp:apps', 'mcp:memory', 'mcp:skills', 'mcp:content', 'mcp:catalog', 'mcp:observe', 'mcp:messaging', 'mcp:settings')`;
 
-/** Report 3 (Work 07aeeb7a F1-F3): bare capability scopes, api_key bindings and scope ceilings. */
+/** Report 3 (Work 07aeeb7a F1-F3): bare capability scopes, tedi access keys, saved permissions, api_key bindings and scope ceilings. */
 export function identityPreflightChecks(now: Date): PreflightCheck[] {
 	const since = new Date(now.getTime() - 30 * 86_400_000)
 		.toISOString()
@@ -12,7 +12,35 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 		jsonb_each(CASE WHEN jsonb_typeof(a.metadata #> '{mcpConfig,toolScopes}') = 'object' THEN a.metadata #> '{mcpConfig,toolScopes}' ELSE '{}'::jsonb END) AS e(tool, value),
 		jsonb_array_elements_text(CASE WHEN jsonb_typeof(e.value) = 'array' THEN e.value ELSE '[]'::jsonb END) AS s(scope)`;
 	const noCeiling = sql`coalesce(jsonb_typeof(p.metadata -> 'allowedScopes'), '') <> 'array' AND coalesce(jsonb_typeof(p.metadata -> 'platform'), '') <> 'string'`;
+	const saves = (permission: string) =>
+		sql`m.custom_permissions @> ${JSON.stringify([permission])}::jsonb`;
 	return [
+		{
+			check:
+				"tedi access keys by retirement: last replaced before 26 October 2026, when keys without a rotate-at claim could still exist",
+			statement: sql`SELECT t.retired_at IS NOT NULL AS retired, count(*)::int AS "accessKeys",
+				count(*) FILTER (WHERE left(k.updated_at, 10) < '2026-10-26')::int AS "beforeClaim",
+				count(*) FILTER (WHERE t.descope_user_id IS NULL)::int AS "withoutIdentity",
+				count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM tedi_secrets i
+					WHERE i.tedi_id = k.tedi_id AND i.name = 'DESCOPE_ACCESS_KEY_ID'))::int AS "withoutKeyId"
+				FROM tedi_secrets AS k JOIN tedis AS t ON t.id = k.tedi_id
+				WHERE k.name = 'DESCOPE_ACCESS_KEY'
+				GROUP BY t.retired_at IS NOT NULL ORDER BY t.retired_at IS NOT NULL`,
+		},
+		{
+			check:
+				"members and viewers whose saved permissions hold settings:manage, and those missing an os:* permission",
+			statement: sql`SELECT count(*)::int AS members,
+				count(*) FILTER (WHERE m.status = 'active')::int AS active,
+				count(*) FILTER (WHERE NOT (${sql.join(
+					["read", "author", "run", "publish", "approve", "admin"].map((verb) =>
+						saves(`os:${verb}`),
+					),
+					sql` AND `,
+				)}))::int AS "missingOsPermission"
+				FROM organization_members AS m
+				WHERE m.role NOT IN ('owner', 'admin') AND ${saves("settings:manage")}`,
+		},
 		{
 			check:
 				"apps whose mcpConfig.toolScopes holds one of the nine bare mcp:<area> scopes",

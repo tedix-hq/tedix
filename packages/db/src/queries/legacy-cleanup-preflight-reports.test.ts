@@ -37,6 +37,15 @@ async function fixture() {
 		VALUES ('member', 'org-a', 'user-1', 'mapped', 'owner@example.test', NULL),
 			('eligible', 'org-a', NULL, 'subject-1', 'invited@example.test', NULL),
 			('used', 'org-a', NULL, 'subject-2', 'used@example.test', '2026-11-01')`);
+	await db.run(sql`INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, kind, custom_permissions)
+		VALUES ('settings-only', 'org-b', 'user-1', 'subject-3', 'settings@example.test', 'member', 'human', '["settings:manage","os:read"]'),
+			('settings-admin', 'org-b', NULL, 'subject-4', 'admin@example.test', 'admin', 'tedi', '["settings:manage"]')`);
+	await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug, descope_user_id, retired_at)
+		VALUES ('tedi-1', 'org-a', 'One', 'one', 'subject-5', NULL), ('tedi-2', 'org-a', 'Two', 'two', 'subject-6', '2026-11-01')`);
+	await db.run(sql`INSERT INTO tedi_secrets (id, tedi_id, name, encrypted_value, created_at, updated_at)
+		VALUES ('secret-1', 'tedi-1', 'DESCOPE_ACCESS_KEY', 'x', '2026-09-01', '2026-12-25T03:20:01.000Z'),
+			('secret-2', 'tedi-1', 'DESCOPE_ACCESS_KEY_ID', 'x', '2026-09-01', '2026-12-25T03:20:01.000Z'),
+			('secret-3', 'tedi-2', 'DESCOPE_ACCESS_KEY', 'x', '2026-09-01', '2026-10-25T14:00:00.000Z')`);
 	await db.run(sql`UPDATE organizations SET metadata =
 		'{"delegatedApprovals":{"leadAgents":{"user-1":"principal-1"}},"decisionLearning":{"targets":["agent:principal-1"]}}'
 		WHERE id = 'org-a'`);
@@ -137,6 +146,18 @@ describe("legacy clean-up preflight reports", () => {
 		expect(
 			byCheck(columns.rows, "learning_improvement_proposals."),
 		).toMatchObject({ columnState: "dropped" });
+		expect(
+			identity.rows.filter((row) =>
+				String(row.check).startsWith("tedi access"),
+			),
+		).toMatchObject([
+			{ retired: false, accessKeys: 1, beforeClaim: 0, withoutKeyId: 0 },
+			{ retired: true, accessKeys: 1, beforeClaim: 1, withoutKeyId: 1 },
+		]);
+		expect(byCheck(identity.rows, "members and viewers whose")).toMatchObject({
+			members: 1,
+			missingOsPermission: 1,
+		});
 		expect(byCheck(identity.rows, "active api_key principals")).toMatchObject({
 			active: 2,
 			noKeyRow: 1,

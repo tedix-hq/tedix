@@ -43,6 +43,7 @@ describe("installation-local broker cookies", () => {
 		},
 	);
 	it.each([
+		"auth.tedix.dev",
 		"auth.example.com",
 		"login.jason.example",
 		"auth.tedix.dev.attacker.example",
@@ -81,29 +82,7 @@ describe("installation-local broker cookies", () => {
 			expect(cookie).toContain("SameSite=Lax");
 			expect(cookie).toContain("Path=/");
 			expect(cookie).not.toContain("Domain=.tedix.dev");
-			expect(cookie).not.toContain("Domain=auth.tedix.dev;");
 		}
-	});
-
-	it("preserves managed cookie identities and legacy cleanup", () => {
-		const cookies = rotatedCookies("auth.tedix.dev");
-		for (const name of ["DSR", "TEDIX_DSR", "DS"]) {
-			const expired = cookies.filter(
-				(cookie) =>
-					cookie.startsWith(`${name}=`) && cookie.includes("Max-Age=0"),
-			);
-			expect(expired).toHaveLength(3);
-			expect(
-				expired.some((cookie) => cookie.includes("Domain=.tedix.dev;")),
-			).toBe(true);
-			expect(
-				expired.some((cookie) => cookie.includes("Domain=auth.tedix.dev;")),
-			).toBe(true);
-			expect(expired.some((cookie) => !cookie.includes("Domain="))).toBe(true);
-		}
-		expect(
-			cookies.find((cookie) => cookie.startsWith("DSR=refresh-next")),
-		).toContain("Domain=auth.tedix.dev;");
 	});
 
 	it("uses the same installation scopes for logout and recovery", () => {
