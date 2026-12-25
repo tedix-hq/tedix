@@ -374,9 +374,9 @@ describe("production reports", () => {
 		const pg = await createPGliteFacade();
 		try {
 			await pg.engine.exec(`
-				CREATE TABLE machine_tool_calls (id text PRIMARY KEY, org_id text NOT NULL);
-				INSERT INTO machine_tool_calls SELECT i::text, 'first' FROM generate_series(1,501) AS i;
-				INSERT INTO machine_tool_calls VALUES ('502','second');
+				CREATE TABLE machine_tool_calls (id text PRIMARY KEY, org_id text NOT NULL, finished_at text);
+				INSERT INTO machine_tool_calls SELECT i::text, 'first', NULL FROM generate_series(1,501) AS i;
+				INSERT INTO machine_tool_calls VALUES ('502','second',NULL), ('503','second','2020-01-01T00:00:00.000Z');
 				CREATE TABLE workstation_leases (org_id text, payload_revision text);
 				INSERT INTO workstation_leases VALUES ('first',NULL), ('second','v1'), (NULL,NULL);
 			`);
@@ -402,7 +402,8 @@ describe("production reports", () => {
 			});
 			expect(result.rows).toEqual([
 				{
-					sharedCalls: 502,
+					sharedCalls: 503,
+					pastRetention: 1,
 					sharedOnly: 1,
 					inlineLeases: 2,
 					withoutOrganization: 1,

@@ -1,5 +1,5 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { workstationLeases } from "@tedix/db/schema-pg/core";
+import { machineToolCalls, workstationLeases } from "@tedix/db/schema-pg/core";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
@@ -65,6 +65,47 @@ test("history preflight counts only this organization's copies without initializ
 			}),
 		).toThrow("organization mismatch");
 	});
+});
+
+test("moves this organization's recent finished calls out of Postgres once", async () => {
+	const owner = store(orgId);
+	const daysAgo = (days: number) =>
+		new Date(Date.now() - days * 86_400_000).toISOString();
+	const shared = (id: string, org: string, days: number) => ({
+		...call(id),
+		orgId: org,
+		status: "done" as const,
+		result: `${id} result`,
+		createdAt: daysAgo(days),
+		finishedAt: daysAgo(days),
+		expiresAt: daysAgo(days),
+	});
+	await coreSql.seed
+		.insert(machineToolCalls)
+		.values([
+			shared("recent", orgId, 2),
+			shared("expired", orgId, 31),
+			shared("foreign", "other", 2),
+		]);
+	const list = async () =>
+		(
+			await owner.pilotMachineCallsList({
+				orgId,
+				from: daysAgo(40),
+				until: daysAgo(0),
+				writesOnly: false,
+				order: "oldest",
+				limit: 10,
+			})
+		).map((row) => row.id);
+	expect(await Promise.all([list(), list()])).toEqual([["recent"], ["recent"]]);
+	expect(await owner.pilotMachineCallRead({ orgId, id: "recent" })).toEqual(
+		expect.objectContaining({ status: "done", result: "recent result" }),
+	);
+	await coreSql.seed
+		.insert(machineToolCalls)
+		.values([shared("later", orgId, 1)]);
+	expect(await list()).toEqual(["recent"]);
 });
 
 test("the organization queue recovers a never-claimed command only once; Stop wins before pickup", async () => {

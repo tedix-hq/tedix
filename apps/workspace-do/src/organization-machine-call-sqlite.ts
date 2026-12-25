@@ -53,6 +53,27 @@ export function readCallRow(sql: SqlStorage, id: string) {
 		.toArray()[0];
 }
 
+/** Add one whole call; a call this store already has stays as it is. */
+export function insertCall(sql: SqlStorage, call: OrganizationMachineCall) {
+	sql.exec(
+		`INSERT OR IGNORE INTO machine_tool_calls VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		call.id,
+		call.machineName,
+		call.tool,
+		call.input,
+		call.requestedByType,
+		call.requestedById,
+		call.status,
+		call.result,
+		call.error,
+		call.claimedByReporterId,
+		call.createdAt,
+		call.claimedAt,
+		call.finishedAt,
+		call.expiresAt,
+	);
+}
+
 /** Settle calls whose time ran out, for one call or one machine. */
 export function settleOverdue(
 	sql: SqlStorage,

@@ -1,8 +1,7 @@
 /**
  * An organization's machine queue and connection lease live in its own store
- * wherever the workspace runtime is installed. These helpers choose between
- * that store and the shared one, and still read calls that were queued in the
- * shared store.
+ * wherever the workspace runtime is installed, and in the shared store only
+ * where it is not. No call is read from both.
  */
 
 import { organizationStoreRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
@@ -80,9 +79,7 @@ export async function readQueuedMachineCall(
 	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
 	if (pilot) {
 		const call = await pilot.organizationMachineCallRead(params);
-		return call
-			? pilotCallToRow(params.orgId, call)
-			: readMachineToolCall(deps.db, params);
+		return call && pilotCallToRow(params.orgId, call);
 	}
 	return readMachineToolCall(deps.db, params);
 }
@@ -93,19 +90,7 @@ export async function listQueuedMachineCalls(
 ) {
 	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
 	if (!pilot) return listMachineToolCallsInRange(deps.db, params);
-	const [shared, local] = await Promise.all([
-		listMachineToolCallsInRange(deps.db, params),
-		pilot.organizationMachineCallsList(params),
-	]);
-	const byId = new Map([...shared, ...local].map((row) => [row.id, row]));
-	const direction = params.order === "oldest" ? 1 : -1;
-	return [...byId.values()]
-		.sort(
-			(a, b) =>
-				direction *
-				(a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
-		)
-		.slice(0, params.limit);
+	return pilot.organizationMachineCallsList(params);
 }
 
 export async function stopQueuedMachineCommand(

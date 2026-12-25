@@ -26,7 +26,11 @@ import type { MachineCommandRecovery } from "../durable-sqlite/organization-mach
 
 export async function readMachineHistoryPreflight(db: DbQueryClient) {
 	const calls = await db
-		.select({ orgId: machineToolCalls.orgId, id: machineToolCalls.id })
+		.select({
+			orgId: machineToolCalls.orgId,
+			id: machineToolCalls.id,
+			finishedAt: machineToolCalls.finishedAt,
+		})
 		.from(machineToolCalls)
 		.limit(10_001);
 	if (calls.length > 10_000)
@@ -39,6 +43,30 @@ export async function readMachineHistoryPreflight(db: DbQueryClient) {
 		.from(workstationLeases)
 		.where(isNull(workstationLeases.payloadRevision));
 	return { calls, leases };
+}
+
+/** One page of an organization's calls that finished after a time, by id. */
+export async function listFinishedMachineCalls(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		finishedAfter: string;
+		afterId: string;
+		limit: number;
+	},
+): Promise<MachineToolCallRow[]> {
+	return db
+		.select()
+		.from(machineToolCalls)
+		.where(
+			and(
+				eq(machineToolCalls.orgId, params.orgId),
+				gte(machineToolCalls.finishedAt, params.finishedAfter),
+				gt(machineToolCalls.id, params.afterId),
+			),
+		)
+		.orderBy(asc(machineToolCalls.id))
+		.limit(params.limit);
 }
 
 /** How many calls may wait for one machine before new ones are refused. */

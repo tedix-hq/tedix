@@ -247,7 +247,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	machine_history_preflight: {
 		title: "Shared-only computer calls and inline leases",
 		description:
-			"Reads all shared call IDs, including older dates people can still list. Counts IDs missing from their organization's store and leases without a payload revision. Returns counts only. Refuses more than 10,000 calls. Does not run store cleanup.",
+			"Reads all shared call IDs, including older dates people can still list. Counts calls that finished over 30 days ago, which the organization's store does not keep, other IDs missing from that store, and leases without a payload revision. Returns counts only. Refuses more than 10,000 calls. Does not run store cleanup.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,

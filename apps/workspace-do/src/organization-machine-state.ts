@@ -5,6 +5,7 @@ import type {
 } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import {
 	type CallRow,
+	insertCall,
 	readCallRow,
 	toCall,
 } from "./organization-machine-call-sqlite";
@@ -106,23 +107,7 @@ export function restoreState(
 	for (const call of input.snapshot.calls) {
 		const existing = readCallRow(sql, call.id);
 		if (!existing) {
-			sql.exec(
-				`INSERT INTO machine_tool_calls VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				call.id,
-				call.machineName,
-				call.tool,
-				call.input,
-				call.requestedByType,
-				call.requestedById,
-				call.status,
-				call.result,
-				call.error,
-				call.claimedByReporterId,
-				call.createdAt,
-				call.claimedAt,
-				call.finishedAt,
-				call.expiresAt,
-			);
+			insertCall(sql, call);
 			calls++;
 			continue;
 		}
