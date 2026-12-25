@@ -11,7 +11,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import { SectionTitle } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
 import { SidebarLoading } from "@/components/kumo/sidebar";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
@@ -151,10 +151,16 @@ export function ChatSidebar({
 						unread={topics.unreadByTopic}
 						onSelect={onSelectTopic}
 					/>
-					<div className="flex items-center justify-between gap-1 border-t border-kumo-line pt-2 pl-2">
-						<SectionTitle className="m-0 min-w-0 truncate">
+					<div className="flex items-center justify-between gap-1 border-t border-kumo-hairline pt-2 pl-3">
+						<Text
+							as="h2"
+							className="m-0 min-w-0 truncate"
+							role="label"
+							tone="secondary"
+							weight="medium"
+						>
 							Recent chats
-						</SectionTitle>
+						</Text>
 						{/* Conversations have no create verb — a thread exists once its first
 					    message is enqueued, so New is a synthetic unselected state. */}
 						<div className="flex shrink-0 items-center gap-1">

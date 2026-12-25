@@ -121,8 +121,10 @@ const KUMO_TONES = new Set<TextTone>([
 // and resolves to exactly `font-medium` on the copy variants. One uniform
 // `weight` prop mapped to the same utilities gives every tone the same control
 // without reimplementing anything Kumo does.
-const WEIGHT_CLASS: Record<TextWeight, string | false> = {
-	normal: false,
+// `normal` is a class too: without one, text inside a Button inherits the
+// control's medium weight and a list of rows reads as a list of headings.
+const WEIGHT_CLASS: Record<TextWeight, string> = {
+	normal: "font-normal",
 	medium: "font-medium",
 	semibold: "font-semibold",
 };
@@ -135,7 +137,7 @@ interface TextProps extends Omit<
 	role?: TextRole;
 	/** Semantic colour/family. Defaults to `"default"`. */
 	tone?: TextTone;
-	/** Font weight. Defaults to `"normal"`. */
+	/** Font weight. Inherits from the parent when absent. */
 	weight?: TextWeight;
 	/**
 	 * Element override. Kumo defaults to `<p>` for copy tones and `<span>` for
@@ -153,7 +155,7 @@ const Text = forwardRef(function Text(
 	{
 		role = "body",
 		tone = "default",
-		weight = "normal",
+		weight,
 		as,
 		truncate,
 		className,
@@ -171,7 +173,7 @@ const Text = forwardRef(function Text(
 			DANGEROUS_className={cn(
 				ROLE_CLASS[role],
 				TONE_CLASS[tone],
-				WEIGHT_CLASS[weight],
+				weight && WEIGHT_CLASS[weight],
 				className,
 			)}
 			{...props}

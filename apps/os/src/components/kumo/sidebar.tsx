@@ -500,7 +500,7 @@ function SidebarMenuButton({
 				(typeof props.tooltip === "string" ? props.tooltip : undefined)
 			}
 			className={cn(
-				"min-h-9 max-sm:min-h-11 coarse:min-h-11 type-tedix-control font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
+				"min-h-9 max-sm:min-h-11 coarse:min-h-11 type-tedix-control font-normal data-[active]:font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
 				"[--sidebar-active-bg:var(--color-kumo-tint)] data-[active]:[--sidebar-active-bg:color-mix(in_oklab,var(--color-kumo-brand)_13%,var(--color-kumo-base))] data-[active]:text-kumo-strong",
 				// Kumo's tooltip trigger stamps `cursor-default` even while the
 				// tooltip is disabled (expanded rail); a nav row is always a link.
@@ -533,7 +533,7 @@ function SidebarMenuSubButton({
 	return (
 		<KumoSidebarMenuSubButton
 			className={cn(
-				"min-h-9 max-sm:min-h-11 coarse:min-h-11 type-tedix-control font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
+				"min-h-9 max-sm:min-h-11 coarse:min-h-11 type-tedix-control font-normal data-[active]:font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
 				"[--sidebar-active-bg:var(--color-kumo-tint)] data-[active]:[--sidebar-active-bg:color-mix(in_oklab,var(--color-kumo-brand)_13%,var(--color-kumo-base))] data-[active]:text-kumo-strong",
 				className,
 			)}

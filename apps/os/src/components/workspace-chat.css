@@ -122,8 +122,18 @@
 }
 
 .workspace-chat-empty {
+	gap: 16px;
 	margin: auto 0;
 	text-align: center;
+}
+
+/* The one line an empty thread shows reads as the page's greeting. */
+.workspace-chat-empty [data-slot="empty-title"] {
+	/* The Empty adapter's own tier sets size with !important. */
+	font-size: var(--text-tedix-title) !important;
+	font-weight: 500;
+	line-height: var(--text-tedix-title--line-height) !important;
+	letter-spacing: -0.02em;
 }
 
 .workspace-chat-turn {
@@ -686,24 +696,28 @@
 	flex-direction: column;
 	gap: 4px;
 	padding: 8px;
-	border: 1px solid var(--color-kumo-line, var(--border));
-	border-radius: var(--radius-xl, 12px);
-	background: var(--color-kumo-control, var(--card));
+	border: 1px solid var(--color-kumo-hairline, var(--border));
+	border-radius: var(--radius-2xl, 16px);
+	background: var(--color-kumo-base, var(--card));
+	box-shadow: var(--shadow-tedix-raised);
 	transition:
 		border-color var(--duration-tedix-fast) var(--ease-tedix-standard),
 		box-shadow var(--duration-tedix-fast) var(--ease-tedix-standard);
 }
 
+/*
+ * The box is where the caret already is, so focus lifts it one step and
+ * firms the edge. An accent ring here would stay lit for the whole visit.
+ */
 .workspace-chat-composer-card:focus-within {
-	border-color: var(--color-kumo-brand, var(--primary));
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--color-kumo-brand, var(--primary)) 18%, transparent);
+	border-color: var(--color-kumo-line, var(--border));
+	box-shadow: var(--shadow-tedix-floating);
 }
 
 .workspace-chat-composer-input.workspace-chat-composer-input {
 	min-height: 44px;
 	max-height: 40vh;
-	padding: 4px 6px;
+	padding: 6px 8px;
 	border: 0;
 	background: transparent;
 	box-shadow: none;

@@ -186,6 +186,14 @@ surface already exposes. New shared decisions map back to
   `control`; standard 36–40px controls use `body`; badges `label`; dialog,
   sheet, and prominent empty-state titles use `dialog`. Hover never changes
   weight; letter spacing is `0` except label/status metadata.
+- Weight marks position, not importance. Navigation rows, list rows and
+  conversation titles are regular weight; only the current one is medium.
+  Headings inside a side panel use `label` in the secondary tone, not
+  `section`. Pass `weight="normal"` to `Text` inside a `Button`, which is
+  medium by default.
+- Message actions in chat appear on hover, keyboard focus or touch. The
+  message box has one look everywhere: 16px radius, hairline edge, raised
+  shadow, and a lift instead of an accent ring on focus.
 
 ### Radii
 

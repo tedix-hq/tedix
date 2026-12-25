@@ -241,7 +241,7 @@ export function useConversationList({
 					) : (
 						<ChatCircle
 							aria-hidden
-							className="size-5 shrink-0 text-kumo-subtle"
+							className="size-4 shrink-0 text-kumo-subtle"
 						/>
 					),
 				answeredBy: tediId ? (tedi?.name ?? "Agent") : null,

@@ -247,7 +247,7 @@ export function Thread({
 				) : null}
 				{turns.length === 0 && !pendingSend && !loading ? (
 					<Empty appearance="quiet" className="workspace-chat-empty">
-						<EmptyTitle className="font-semibold">{emptyText}</EmptyTitle>
+						<EmptyTitle>{emptyText}</EmptyTitle>
 						{onStarter ? (
 							<div className="flex flex-wrap justify-center gap-2">
 								{starters.map((starter) => (
