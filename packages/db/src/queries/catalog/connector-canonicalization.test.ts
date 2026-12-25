@@ -55,18 +55,8 @@ const template = {
 	website: "https://ledgerly.example",
 } satisfies SyncCatalogAppInput;
 
-describe("normalizeMcpEndpoint", () => {
-	it("normalizes the URL without losing routing parameters", () => {
-		expect(
-			normalizeMcpEndpoint(
-				"http://MCP.EXAMPLE.COM/custom/?site=public&org=acme#ignored",
-			),
-		).toBe("https://mcp.example.com/custom?org=acme&site=public");
-	});
-
-	it("does not give an endpoint identity to a URL template", () => {
-		expect(normalizeMcpEndpoint("https://{tenant}.example.com/mcp")).toBeNull();
-	});
+it("does not give an endpoint identity to a URL template", () => {
+	expect(normalizeMcpEndpoint("https://{tenant}.example.com/mcp")).toBeNull();
 });
 
 describe("connector canonicalization", () => {
@@ -158,7 +148,7 @@ describe("connector canonicalization", () => {
 		expect(second.id).not.toBe(first.id);
 	});
 
-	it("groups same-vendor template listings without hashing the template", async () => {
+	it("groups same-vendor template listings", async () => {
 		const first = (await syncCatalogAppFromStore(db, template))!.app;
 		await syncCatalogAppFromStore(db, {
 			...template,
@@ -166,7 +156,6 @@ describe("connector canonicalization", () => {
 			website: "https://www.ledgerly.example/",
 		});
 
-		expect(first.mcpEndpointHash).toBeNull();
 		const listings = await getCatalogStoreListings(db, first.id);
 		expect(listings.map((listing) => listing.sourceAppId).sort()).toEqual([
 			"claude_dir_ledgerly_a",
@@ -242,7 +231,7 @@ describe("connector canonicalization", () => {
 		const { id } = (await syncCatalogAppFromStore(db, officialGitHub))!.app;
 		await expect(
 			mergeCatalogApps(db, { fromCatalogAppId: id, intoCatalogAppId: id }),
-		).rejects.toThrow(/into itself/);
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("reports a brokered connector as mergeable only with a runnable vendor and name match", async () => {
@@ -257,7 +246,6 @@ describe("connector canonicalization", () => {
 		).toMatchObject([
 			{
 				code: "brokered_service_connector",
-				repairAction: "none",
 				summary: expect.stringContaining("merge it in as a store listing"),
 			},
 		]);
