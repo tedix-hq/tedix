@@ -428,46 +428,48 @@ describe("dispatcher admission", () => {
 			});
 		},
 	);
-	it("retries a finished run's settlement while other Work is preparing", async () => {
-		const f = fixture();
-		const attemptId = "fictional-busy-lane-attempt";
-		const session = "codex:busy-lane-session";
-		saveReceipt(f.dir, {
-			phase: "settling",
-			admissionState: "admitted",
-			attemptId,
-			session,
-			executorKey: "local-acme",
-			repo: f.dir,
-			outcome: "succeeded",
-			pendingCommitProof: "Finished work",
-			laneResult: completedResult(),
-		});
-		f.control.history.data = [
-			{
-				id: attemptId,
-				externalSessionKey: session,
-				expiresAt: new Date(Date.now() + 300_000).toISOString(),
-				runtimeState: "running",
-				outcome: null,
-			},
-		];
+	it("retries every finished run's settlement while other Work is preparing", async () => {
+		const f = fixture({ itemCount: 2 });
+		// A busy pass can take 20 minutes; one retry per pass let the
+		// second run's lease bridge lapse before its turn came.
+		for (const work of f.items) {
+			saveReceipt(
+				f.dir,
+				{
+					phase: "settling",
+					admissionState: "admitted",
+					attemptId: `fictional-busy-lane-attempt-${work.id}`,
+					session: `codex:busy-lane-session-${work.id}`,
+					executorKey: "local-acme",
+					repo: f.dir,
+					outcome: "succeeded",
+					pendingCommitProof: "Finished work",
+					laneResult: completedResult(work),
+				},
+				work,
+			);
+			// The live Attempt keeps its Work off the ready list.
+			work.metadata = { ...work.metadata, laneDispatch: { state: "held" } };
+		}
+		f.control.history.data = f.items.map((work) => ({
+			id: `fictional-busy-lane-attempt-${work.id}`,
+			externalSessionKey: `codex:busy-lane-session-${work.id}`,
+			expiresAt: new Date(Date.now() + 300_000).toISOString(),
+			runtimeState: "running",
+			outcome: null,
+		}));
 		const dispatcher = f.restart();
-		// The live Attempt keeps its Work off the ready list, and another
-		// Work Item's checkout is still being prepared on this lane.
-		f.items[0]!.metadata = {
-			...f.items[0]!.metadata,
-			laneDispatch: { state: "held" },
-		};
+		// Another Work Item's checkout is still being prepared on this lane.
 		dispatcher.preparing.add("fictional-preparing-item");
 		await dispatcher.tick();
 		await dispatcher.drain();
 
-		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
-		expect(readReceipt(f.dir)).toMatchObject({
-			phase: "settled",
-			outcome: "succeeded",
-		});
+		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(2);
+		for (const work of f.items)
+			expect(readReceipt(f.dir, work)).toMatchObject({
+				phase: "settled",
+				outcome: "succeeded",
+			});
 	});
 	it("keeps renewing the lease after a settlement write times out", async () => {
 		const f = fixture();

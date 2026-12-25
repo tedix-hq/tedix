@@ -10,6 +10,7 @@ import {
 } from "./lane-receipts";
 import {
 	LEASE_BRIDGE_WINDOW_MS,
+	SETTLEMENT_BRIDGE_WINDOW_MS,
 	isSettlementOutcome,
 	attemptEnded,
 	needsLeaseAfterRestart,
@@ -173,7 +174,10 @@ export class RunnerLeases {
 			this.stopBridge(id);
 			this.refused.add(id);
 		});
-		const timer = setTimeout(() => this.stopBridge(id), LEASE_BRIDGE_WINDOW_MS);
+		const timer = setTimeout(
+			() => this.stopBridge(id),
+			SETTLEMENT_BRIDGE_WINDOW_MS,
+		);
 		timer.unref();
 		this.proofRetries.add(id);
 		this.bridgedLeases.set(id, () => {

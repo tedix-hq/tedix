@@ -23,6 +23,25 @@ function awaitsLiveSettlement(row: Receipt) {
 	);
 }
 
+/**
+ * Retries every finished run whose settlement is retained while its Attempt
+ * is live, before admission reads new Work. Its Work is not on the ready list
+ * admission reads. On 25 Dec 2026 a busy T3 lane took about 20 minutes per
+ * pass and retried one such run per pass at its end; finished runs waited
+ * past their lease bridge, expired, and their Work ran again.
+ */
+export async function retryLiveSettlements(
+	host: ReturnType<typeof tickDeliveryHost>,
+	retained: Receipt[],
+) {
+	for (const row of retained) {
+		if (host.stopping) return;
+		if (!awaitsLiveSettlement(row)) continue;
+		if (!hasSettledOutcome(row) && row.pid && alive(row.pid)) continue;
+		await host.reconcileRetained(row, true);
+	}
+}
+
 /** How often an `--accept-proposed` dispatcher sweeps proposals. */
 const PROPOSAL_SWEEP_INTERVAL_MS = 5 * 60_000;
 
@@ -53,20 +72,13 @@ export async function deliverRetainedRecords(
 ) {
 	// Historical delivery must not queue ahead of admission or lease renewal.
 	// Live orphan fences above remain synchronous even while Work is running.
-	// A finished run whose settlement is retrying still holds a live lease,
-	// and its Work is not on the ready list that admission reads. On 23 and
-	// 24 Dec 2026 a T3 lane kept preparing other Work for hours; such runs
-	// were never retried and expired, and their Work ran again.
-	if (!host.stopping) {
-		const historical = !host.preparing.size;
+	// Live settlements were already retried by retryLiveSettlements.
+	if (!host.stopping && !host.preparing.size) {
 		for (let n = 0; n < retained.length; n++) {
 			const row = retained[host.reconciliationCursor++ % retained.length]!;
-			if (!historical && !awaitsLiveSettlement(row)) continue;
+			if (awaitsLiveSettlement(row)) continue;
 			if (!hasSettledOutcome(row) && row.pid && alive(row.pid)) continue;
-			if (
-				await host.reconcileRetained(row, !historical || host.running.size > 0)
-			)
-				break;
+			if (await host.reconcileRetained(row, host.running.size > 0)) break;
 		}
 	}
 	// A few per pass: each record costs a Work read on the login's budget.

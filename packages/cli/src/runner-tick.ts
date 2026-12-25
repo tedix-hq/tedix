@@ -12,7 +12,7 @@ import { readGatewayState } from "./tick-gateway-reads";
 import { takeOverRetainedRuns } from "./tick-takeover";
 import { admitListedWork } from "./tick-admission";
 import { tickAdmissionHost } from "./tick-admission-host";
-import { deliverRetainedRecords } from "./tick-delivery";
+import { deliverRetainedRecords, retryLiveSettlements } from "./tick-delivery";
 import type { WorkRunner } from "./work-runner";
 import { takeIdleWork } from "./runner-reassignment";
 import { recordHold, recordNotBefore } from "./runner-waits";
@@ -220,6 +220,8 @@ async function runTick(
 	const { retained, blockers, diskHold } = await takeOverRetainedRuns(
 		tickTakeoverHost(runner),
 	);
+	// Finished runs settle before new Work is admitted.
+	await retryLiveSettlements(tickDeliveryHost(runner), retained);
 	// Paused runs take freed slots back before new Work is admitted.
 	await servePreemption(runner);
 	const { admissionPause, healthSource, preflightFailed } =

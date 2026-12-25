@@ -51,6 +51,12 @@ const RESTART_RESUME_MIN_LEASE_MS = 30_000;
  * is left to the orphan sweep, so a run no runner can continue still expires.
  */
 export const LEASE_BRIDGE_WINDOW_MS = 20 * 60_000;
+/**
+ * How long a finished run's lease is renewed while its retained settlement
+ * waits for the next pass. Each retry replaces the bridge; this only bounds a
+ * runner that stops retrying. Busy passes took over 20 minutes on 25 Dec 2026.
+ */
+export const SETTLEMENT_BRIDGE_WINDOW_MS = 60 * 60_000;
 
 const SETTLEMENT_OUTCOMES = new Set<string>([
 	"waiting_on_user",
