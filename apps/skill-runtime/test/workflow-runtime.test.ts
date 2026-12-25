@@ -169,6 +169,8 @@ const isRestartConflict = (message?: RegExp) => (error: unknown) => {
 // the registered workflow factory.
 mock.module("cloudflare:workers", () => ({
 	WorkerEntrypoint: class {},
+	env: {},
+	waitUntil: (_promise: Promise<unknown>) => {},
 }));
 type CapturedSkillWorkflowFactory = (input: {
 	env: unknown;
