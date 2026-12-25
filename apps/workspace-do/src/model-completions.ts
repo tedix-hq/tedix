@@ -17,6 +17,10 @@ import {
 	type GatewayCallUsage,
 } from "@tedix/workers-ai/customer-gateway";
 import {
+	readGeminiToolSignatures,
+	signGeminiToolCalls,
+} from "@tedix/workers-ai/gemini-tool-signatures";
+import {
 	admittedProviderFetch,
 	type AdmittedCall,
 	type InferenceAdmissionPort,
@@ -138,10 +142,15 @@ export function createGatewayModel(
  * `400 Bad input` for a list of text parts or a null assistant content.
  * https://developers.cloudflare.com/workers-ai/models/gpt-oss-120b/
  */
-async function withStringContent(request: Request): Promise<Request> {
+async function withStringContent(
+	request: Request,
+	modelId: string,
+	toolSignatures: ReadonlyMap<string, string>,
+): Promise<Request> {
 	const body = (await request.json()) as {
 		messages?: Array<{ content?: unknown }>;
 	};
+	signGeminiToolCalls(body, modelId, toolSignatures);
 	for (const message of body.messages ?? []) {
 		const { content } = message;
 		if (content === null || content === undefined) message.content = "";
@@ -175,6 +184,9 @@ export function createCompletionsModel({
 		usageReported: false,
 	};
 	let refusal: InferenceRefusedError | null = null;
+	// pi-ai drops Gemini's tool call signatures. A turn keeps one port, so its
+	// later calls can return them.
+	const toolSignatures = new Map<string, string>();
 	return {
 		id,
 		contextWindow: model.contextWindow,
@@ -192,6 +204,7 @@ export function createCompletionsModel({
 				signal: options?.signal,
 				maxTokens,
 				onProviderStreamEvent(data) {
+					readGeminiToolSignatures(data, toolSignatures);
 					const event = data as {
 						model?: unknown;
 						usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
@@ -220,7 +233,11 @@ export function createCompletionsModel({
 				async fetch(input, init) {
 					// The SDK retries a failed fetch; a refusal stands for the stream.
 					if (refusal) throw refusal;
-					const request = await withStringContent(new Request(input, init));
+					const request = await withStringContent(
+						new Request(input, init),
+						model.id,
+						toolSignatures,
+					);
 					request.headers.delete("authorization");
 					request.headers.delete("api-key");
 					request.headers.delete("x-api-key");

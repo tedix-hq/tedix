@@ -210,6 +210,11 @@ export async function handleAttemptGatewayRequest(
 		return error(409, unreadableKeyMessage(route.provider.name));
 	const { applyGatewayKey, nativeProviderUsage, tapGatewayUsage } =
 		await import("@tedix/workers-ai/customer-gateway");
+	if (vendor === "gateway") {
+		const { signGeminiToolCalls } =
+			await import("@tedix/workers-ai/gemini-tool-signatures");
+		signGeminiToolCalls(body, claims.model);
+	}
 	const payload = JSON.stringify(body);
 	let headers = new Headers({
 		"content-type": "application/json",

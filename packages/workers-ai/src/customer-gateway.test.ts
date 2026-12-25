@@ -121,3 +121,84 @@ it("reports usage once when the source of a streamed reply errors", async () => 
 	expect(calls).toHaveLength(1);
 	expect(calls[0]).toMatchObject({ inputTokens: 7, outputTokens: 3 });
 });
+
+it("returns Gemini's tool call signature, or Google's placeholder without one", async () => {
+	const send = vi.fn(async (_url: string, _init: { body: string }) =>
+		Response.json({
+			choices: [
+				{
+					index: 0,
+					finish_reason: "tool_calls",
+					message: {
+						role: "assistant",
+						content: null,
+						tool_calls: [
+							{
+								id: "call-1",
+								type: "function",
+								function: { name: "lookup", arguments: "{}" },
+								extra_content: { google: { thought_signature: "signed" } },
+							},
+						],
+					},
+				},
+			],
+			usage: { prompt_tokens: 7, completion_tokens: 3 },
+		}),
+	);
+	vi.stubGlobal("fetch", send);
+	try {
+		const model = customerGatewayModel({
+			baseUrl: "https://models.example/v1",
+			model: "gemini-3.1-flash-lite",
+			authorize: async () => ({ apiKey: "fixture-key", record: () => {} }),
+		});
+		const user = {
+			role: "user" as const,
+			content: [{ type: "text" as const, text: "Look it up" }],
+		};
+		const { content } = await model.doGenerate({ prompt: [user] });
+		const call = content.find((part) => part.type === "tool-call")!;
+		const replay = (providerOptions: typeof call.providerMetadata) =>
+			model.doGenerate({
+				prompt: [
+					user,
+					{
+						role: "assistant",
+						content: [
+							{
+								type: "tool-call",
+								toolCallId: call.toolCallId,
+								toolName: call.toolName,
+								input: {},
+								providerOptions,
+							},
+						],
+					},
+					{
+						role: "tool",
+						content: [
+							{
+								type: "tool-result",
+								toolCallId: call.toolCallId,
+								toolName: call.toolName,
+								output: { type: "text", value: "42" },
+							},
+						],
+					},
+				],
+			});
+		await replay(call.providerMetadata);
+		await replay(undefined);
+		const sent = send.mock.calls
+			.slice(1)
+			.map(
+				([, init]) =>
+					JSON.parse(init.body).messages[1].tool_calls[0].extra_content.google
+						.thought_signature,
+			);
+		expect(sent).toEqual(["signed", "skip_thought_signature_validator"]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

@@ -1312,3 +1312,71 @@ test("credits off runs the member runner only for an unpicked model, keeps an ex
 	);
 	expect(refused.admissionRefusal?.()).toContain("(provider_key_unavailable)");
 });
+
+test("a Gemini gateway turn returns the tool call signature it was given", async () => {
+	const call = {
+		index: 0,
+		id: "call-1",
+		type: "function",
+		function: { name: "lookup", arguments: "{}" },
+		extra_content: { google: { thought_signature: "signed" } },
+	};
+	const event = {
+		choices: [
+			{ index: 0, delta: { tool_calls: [call] }, finish_reason: "tool_calls" },
+		],
+	};
+	const requests = captureRequests(
+		() =>
+			new Response(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`, {
+				headers: { "Content-Type": "text/event-stream" },
+			}),
+	);
+	const pick = () =>
+		createWorkspaceModel(
+			workersEnv,
+			attribution,
+			admission((input) =>
+				allowed({
+					tenantPaid: true,
+					providerKeyId: "key/gateway",
+					providerApiKey: "fixture-gateway-key",
+					providerExecution: input.execution,
+				}),
+			).port,
+			"gateway/fixture/gemini-3.1-flash-lite",
+			false,
+			"https://models.example/v1",
+		);
+	const model = pick();
+	const reply = await model.stream(context).result();
+	expect(reply.stopReason).toBe("toolUse");
+	const next: Context = {
+		...context,
+		messages: [
+			...context.messages,
+			reply,
+			{
+				role: "toolResult",
+				toolCallId: "call-1",
+				toolName: "lookup",
+				content: [{ type: "text", text: "42" }],
+				isError: false,
+				timestamp: 2,
+			},
+		],
+	};
+	await model.stream(next).result();
+	// A restarted turn has a new port, which no longer knows the signature.
+	await pick().stream(next).result();
+	const sent = await Promise.all(
+		requests.slice(1).map(async (request) => {
+			const { messages } = (await request.json()) as {
+				messages: Array<{ tool_calls?: (typeof call)[] }>;
+			};
+			return messages.find(({ tool_calls }) => tool_calls)?.tool_calls?.[0]
+				?.extra_content.google.thought_signature;
+		}),
+	);
+	expect(sent).toEqual(["signed", "skip_thought_signature_validator"]);
+});

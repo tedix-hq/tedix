@@ -1,4 +1,5 @@
 import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
 import {
@@ -11,6 +12,7 @@ import {
 	assertProviderDispatchReady,
 	type ProviderBeforeDispatch,
 } from "./gateway-transport";
+import { isGeminiModel, signGeminiToolCalls } from "./gemini-tool-signatures";
 
 /** Token counts of one gateway call; absent counts stay null. */
 export interface GatewayCallUsage {
@@ -289,15 +291,17 @@ export function customerGatewayModel(input: {
 	const blocked = modelRouteTargetBlockReason(expected);
 	if (blocked) throw new Error(blocked);
 	const fetchImpl: typeof fetch = async (url, init) => {
-		const body = init?.body;
 		if (
 			String(url) !== expected ||
 			init?.method !== "POST" ||
-			typeof body !== "string"
+			typeof init.body !== "string"
 		)
 			throw new Error("Unexpected gateway SDK request");
-		if (JSON.parse(body).model !== input.model)
+		const request = JSON.parse(init.body);
+		if (request.model !== input.model)
 			throw new Error("Gateway request does not match its model");
+		signGeminiToolCalls(request, input.model);
+		const body = JSON.stringify(request);
 		init.signal?.throwIfAborted();
 		const admitted = await input.authorize({ body, signal: init.signal });
 		const headers = new Headers(init.headers);
@@ -310,6 +314,7 @@ export function customerGatewayModel(input: {
 		try {
 			response = await fetch(expected, {
 				...init,
+				body,
 				headers,
 				signal,
 				// Workers rejects `redirect: "error"`; "manual" returns a redirect
@@ -328,13 +333,22 @@ export function customerGatewayModel(input: {
 			admitted.record(usage, true, Date.now() - started),
 		);
 	};
-	const languageModel = createOpenAI({
+	const settings = {
 		baseURL,
 		// Replaced per call by the organization's key in the fetch above.
 		apiKey: "organization-key",
 		fetch: fetchImpl,
 		name: "gateway",
-	}).chat(input.model);
+	};
+	// The OpenAI client drops Gemini's tool call signatures; the compatible one
+	// returns them. OpenAI's own models need the OpenAI client's parameters.
+	const languageModel = isGeminiModel(input.model)
+		? createOpenAICompatible({
+				...settings,
+				includeUsage: true,
+				supportsStructuredOutputs: true,
+			}).chatModel(input.model)
+		: createOpenAI(settings).chat(input.model);
 	return wrapLanguageModel({
 		model: languageModel,
 		middleware: defaultSettingsMiddleware({

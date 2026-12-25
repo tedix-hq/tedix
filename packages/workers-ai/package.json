@@ -23,7 +23,8 @@
 		"./model-fallback": "./src/model-fallback.ts",
 		"./stream-deadlines": "./src/stream-deadlines.ts",
 		"./breaker": "./src/breaker.ts",
-		"./customer-gateway": "./src/customer-gateway.ts"
+		"./customer-gateway": "./src/customer-gateway.ts",
+		"./gemini-tool-signatures": "./src/gemini-tool-signatures.ts"
 	},
 	"scripts": {
 		"clean": "true",
@@ -38,6 +39,7 @@
 		"@ai-sdk/anthropic": "4.0.119",
 		"@ai-sdk/google": "4.0.122",
 		"@ai-sdk/openai": "4.0.133",
+		"@ai-sdk/openai-compatible": "3.0.103",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
 		"aws4fetch": "1.0.20"
