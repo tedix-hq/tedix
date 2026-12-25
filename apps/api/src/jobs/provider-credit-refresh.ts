@@ -129,6 +129,7 @@ async function readAzureBalance(
 			asOf,
 			remainingUsd: floorCents(Math.max(0, Math.min(remaining, ceiling))),
 			windowSpentUsd: ceilCents(Math.max(spent, floor)),
+			reportedSpentUsd: ceilCents(spent),
 		},
 	};
 }
@@ -260,7 +261,7 @@ async function refreshOrganization(
 					`${providers[id]!.name} credits: $${balance.remainingUsd} left` +
 					(balance.windowSpentUsd === undefined
 						? ""
-						: `, $${balance.windowSpentUsd} spent this UTC ${providers[id]!.creditPool?.budget?.period ?? "day"}`) +
+						: `, $${balance.windowSpentUsd} ${balance.reportedSpentUsd === undefined ? "spent" : `counted against the budget (provider reported $${balance.reportedSpentUsd})`} this UTC ${providers[id]!.creditPool?.budget?.period ?? "day"}`) +
 					` as of ${balance.asOf}`,
 			)
 			.join("; ");

@@ -79,9 +79,29 @@ export async function readProviderCreditUsage(
 					sinceBalanceUsd += row.costUsd;
 					inWindowUsd += row.windowUsd;
 				}
+				let measuredUsd: number | null = null;
+				if (pool.balance?.reportedSpentUsd !== undefined) {
+					const start = new Date(
+						creditBudgetWindow(pool.budget?.period ?? "day", now).start,
+					).toISOString();
+					// A display figure: its failure must not hold the pool.
+					try {
+						let total = 0;
+						for (const row of await routingSpend(start, start))
+							if (routeCreditPoolId(providers, row) === id)
+								total += row.costUsd;
+						measuredUsd = total;
+					} catch (error) {
+						console.warn(
+							"Provider credit measured spend unavailable",
+							safeExceptionTopology(error),
+						);
+					}
+				}
 				return creditPoolReading(id, name, pool, now, {
 					sinceBalanceUsd,
 					inWindowUsd,
+					measuredUsd,
 				});
 			};
 			return [

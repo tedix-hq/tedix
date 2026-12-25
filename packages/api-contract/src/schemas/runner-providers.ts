@@ -310,8 +310,13 @@ export const providerCreditPoolSchema = z
 			.strictObject({
 				asOf: z.iso.datetime(),
 				remainingUsd: poolUsd,
-				/** Provider-reported spend since the start of the UTC budget window. */
+				/**
+				 * The cautious spend since the start of the UTC budget window, which
+				 * budget protection counts. It can exceed what the provider charged.
+				 */
 				windowSpentUsd: poolUsd.optional(),
+				/** Spend the provider itself reported for that window, unadjusted. */
+				reportedSpentUsd: poolUsd.optional(),
 			})
 			.optional(),
 	})
@@ -345,6 +350,15 @@ export const creditPoolReadingSchema = z.object({
 	remainingUsd: poolUsd.nullable(),
 	budget: providerCreditPoolSchema.shape.budget,
 	windowSpentUsd: z.number().nonnegative().nullable(),
+	/**
+	 * The next three are present only when the provider reports its own spend.
+	 * `reportedSpentUsd` is null until it has reported the current window.
+	 */
+	reportedSpentUsd: z.number().nonnegative().nullable().optional(),
+	/** Metered cost of runs finished in the window, each counted once. */
+	measuredSpentUsd: z.number().nonnegative().nullable().optional(),
+	/** Estimate: measured spend the provider has not reported yet. */
+	unreportedSpentUsd: z.number().nonnegative().nullable().optional(),
 	windowElapsed: z.number().min(0).max(1).nullable(),
 	/** Present when recorded spend projects that the pool will run dry before expiry. */
 	runwayHours: z.number().nonnegative().optional(),

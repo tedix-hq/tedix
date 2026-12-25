@@ -69,6 +69,36 @@ describe("readProviderCreditUsage", () => {
 		});
 	});
 
+	it("counts a run that spans two readings once beside the cautious figure", async () => {
+		// Azure's $100 already holds $10 of a $30 run that finished after the reading.
+		mocks.routing.mockImplementation(async (_db, { since }) => {
+			const costUsd = since === ASOF ? 30 : 110;
+			return [{ provider: ID, costUsd, windowUsd: costUsd }];
+		});
+		const pool = providers[ID]!.creditPool!;
+		const [reading] = await readProviderCreditUsage(
+			context,
+			"org-1",
+			{
+				[ID]: {
+					...providers[ID]!,
+					creditPool: {
+						...pool,
+						awsAccountId: undefined,
+						balance: { ...pool.balance!, reportedSpentUsd: 100 },
+					},
+				},
+			},
+			NOW,
+		);
+		expect(reading).toMatchObject({
+			reportedSpentUsd: 100,
+			measuredSpentUsd: 110,
+			unreportedSpentUsd: 10,
+			windowSpentUsd: 130,
+		});
+	});
+
 	it("holds the pool when the meter has not covered the account recently", async () => {
 		mocks.meter.mockResolvedValue({
 			coveredThrough: "2026-12-17T09:00:00.000Z",

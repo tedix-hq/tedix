@@ -9968,6 +9968,11 @@
 															"type": "number",
 															"minimum": 0,
 															"maximum": 10000000
+														},
+														"reportedSpentUsd": {
+															"type": "number",
+															"minimum": 0,
+															"maximum": 10000000
 														}
 													},
 													"required": ["asOf", "remainingUsd"],

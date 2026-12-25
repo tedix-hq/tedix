@@ -250,6 +250,8 @@ describe("refreshProviderCreditBalances", () => {
 						asOf: NOW.toISOString(),
 						remainingUsd: 775,
 						windowSpentUsd: expected,
+						// Azure's own figure, never raised by the cautious floor.
+						reportedSpentUsd: Math.ceil(billed * 100) / 100,
 					},
 				});
 			} finally {

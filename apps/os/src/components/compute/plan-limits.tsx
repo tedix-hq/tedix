@@ -130,11 +130,42 @@ export function PlanLimits({ usage }: { usage: AgentUsage }) {
 								: `${formatUsd(pool.remainingUsd)} of ${formatUsd(pool.originalUsd)} estimated remaining`}
 							{" · "}Expires {formatDateTime(Date.parse(pool.expiresAt))}
 						</span>
+						{pool.reportedSpentUsd !== undefined && (
+							<dl className="grid gap-1">
+								{[
+									[
+										`${pool.name} reported`,
+										pool.reportedSpentUsd === null
+											? `Nothing read yet this ${pool.budget?.period ?? "day"}`
+											: formatUsd(pool.reportedSpentUsd),
+									],
+									[
+										"Tedix measured on runs",
+										pool.measuredSpentUsd == null
+											? "Unavailable"
+											: formatUsd(pool.measuredSpentUsd),
+									],
+									[
+										`Estimate ${pool.name} has not reported yet`,
+										pool.unreportedSpentUsd == null
+											? "Unavailable"
+											: formatUsd(pool.unreportedSpentUsd),
+									],
+								].map(([label, value]) => (
+									<div key={label} className="flex flex-wrap gap-x-2">
+										<dt className="text-kumo-subtle">{label}</dt>
+										<dd>{value}</dd>
+									</div>
+								))}
+							</dl>
+						)}
 						{pool.budget && (
 							<span>
 								{pool.windowSpentUsd === null
 									? "Spend estimate unavailable"
-									: `${formatUsd(pool.windowSpentUsd)} estimated spent`}
+									: pool.reportedSpentUsd === undefined
+										? `${formatUsd(pool.windowSpentUsd)} estimated spent`
+										: `Budget protection cautiously counts ${formatUsd(pool.windowSpentUsd)}`}
 								{" · "}
 								{formatUsd(pool.budget.usd)} per UTC {pool.budget.period}
 								{pool.windowElapsed !== null &&
