@@ -13,7 +13,7 @@ import {
 	estimateD1RetentionBacklog,
 } from "./d1-retention-estimate";
 import type { RetentionBacklogReportRow } from "./production-reports";
-import { estimatedTableRows, utcDay } from "./report-explain";
+import { estimatedTableRows } from "./report-explain";
 
 /**
  * Stored and expired row estimates for every retention-engine table, from
@@ -45,7 +45,7 @@ export async function readRetentionBacklogReport(
 			keepDays,
 		};
 		try {
-			const estimate = await estimateD1RetentionBacklog(
+			const eligibleRows = await estimateD1RetentionBacklog(
 				db,
 				tableSpec,
 				d1RetentionPolicyCutoff(tableSpec, input.now, { keepDays }),
@@ -53,13 +53,9 @@ export async function readRetentionBacklogReport(
 			);
 			rows.push({
 				...base,
-				estimatedRows: await estimatedTableRows(
-					db,
-					tableSpec.tableName,
-					tableSpec.table,
-				),
-				eligibleRows: estimate.eligibleRows,
-				oldestDay: utcDay(estimate.oldest),
+				estimatedRows: await estimatedTableRows(db, tableSpec.tableName),
+				eligibleRows,
+				oldestDay: null,
 			});
 		} catch (error) {
 			if (error instanceof D1RetentionEstimateDeadlineError)

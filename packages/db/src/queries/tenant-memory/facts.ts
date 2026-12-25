@@ -1,4 +1,4 @@
-import { sqliteOnlyIndexHint } from "../../core-store/dialect";
+import { sqliteIndexHint } from "../../utils/sqlite-index-hint";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 import { refreshConsolidatedForFact } from "./consolidation";
@@ -55,11 +55,11 @@ export async function findFactBySourceHash(
 						eq(memoryFacts.memoryScope, ownership.memoryScope),
 						eq(memoryFacts.visibility, ownership.visibility),
 					),
-				sql`${sqliteOnlyIndexHint(memoryFacts.archivedAt)} IS NULL`,
+				sql`${sqliteIndexHint(memoryFacts.archivedAt)} IS NULL`,
 			),
 		)
 		.orderBy(
-			sql`${sqliteOnlyIndexHint(memoryFacts.validTo)}`,
+			sql`${sqliteIndexHint(memoryFacts.validTo)}`,
 			asc(memoryFacts.confidence),
 			sql`${memoryFacts.lastAccessedAt} ASC NULLS FIRST`,
 			asc(memoryFacts.createdAt),

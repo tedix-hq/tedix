@@ -10,7 +10,7 @@
 import { registerD1BindingKey } from "../d1-binding-key";
 import type { DbQueryClient } from "../query-client";
 import { createCoreStore, type CoreStoreEnv } from "./client";
-import { coreStore } from "./dialect";
+import { coreStore } from "./client-kind";
 import { scopedCoreQueryDb } from "./scope";
 
 // Fence checks, their KV share and delegated deadlines are cached per ledger

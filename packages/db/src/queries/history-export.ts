@@ -10,8 +10,6 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/sqlite-core";
-import type { DbQueryClient } from "../query-client";
-import { anyIds, coreStore } from "../core-store/dialect";
 
 /** Raw storage rows for evidence, without Drizzle's timestamp/JSON coercion. */
 export type HistoryRow = Record<string, unknown>;
@@ -92,29 +90,21 @@ export const HISTORY_TABLES: readonly HistoryTable[] = [
 	{ table: "work_events", time: "occurred_at", owner: "org_id", logs: false },
 ];
 
-/** Callback transports compile D1 builders without opening a local database. */
-export function createHistoryReader(source: HistoryRead | DbQueryClient) {
-	const db: Pick<DbQueryClient, "select"> =
-		typeof source === "function"
-			? (new QueryBuilder() as unknown as Pick<DbQueryClient, "select">)
-			: source;
-	const postgres = coreStore(db) === "postgres";
-	const sequence = sql.identifier(postgres ? "sequence" : "rowid");
-	const read = async (
-		query: SQLWrapper & { toSQL(): { sql: string; params: unknown[] } },
-	): Promise<HistoryRow[]> => {
+/** `rowid` is a D1 table's insertion order, used as the page cursor. */
+const sequence = sql.identifier("rowid");
+
+function anyIds(column: SQLWrapper, ids: readonly string[]) {
+	return sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+}
+
+/** Read the D1 core backup and the D1 log databases through a query callback. */
+export function createHistoryReader(source: HistoryRead) {
+	const db = new QueryBuilder();
+	const read = (query: {
+		toSQL(): { sql: string; params: unknown[] };
+	}): Promise<HistoryRow[]> => {
 		const built = query.toSQL();
-		const rows =
-			typeof source === "function"
-				? await source(built.sql, built.params as (string | number | null)[])
-				: await source.all<HistoryRow>(query.getSQL());
-		return postgres
-			? rows.map((row) =>
-					Object.hasOwn(row, "__rowid")
-						? { ...row, __rowid: Number(row.__rowid) }
-						: row,
-				)
-			: rows;
+		return source(built.sql, built.params as (string | number | null)[]);
 	};
 	return {
 		async owners(table: "skill_runs" | "tedis", organization: string) {
@@ -147,7 +137,7 @@ export function createHistoryReader(source: HistoryRead | DbQueryClient) {
 							organization_id: sql`organization_id`.as("organization_id"),
 						})
 						.from(sql`tedis`)
-						.where(anyIds(db, sql`id`, ids.slice(start, start + 500))),
+						.where(anyIds(sql`id`, ids.slice(start, start + 500))),
 				);
 				for (const row of rows)
 					owners.set(String(row.id), String(row.organization_id));
@@ -178,9 +168,7 @@ export function createHistoryReader(source: HistoryRead | DbQueryClient) {
 					})
 					.from(sql`${sql.identifier(table.table)}`),
 			);
-			const value = postgres
-				? Number(rows[0]?.high_water)
-				: rows[0]?.high_water;
+			const value = rows[0]?.high_water;
 			if (typeof value !== "number" || !Number.isSafeInteger(value))
 				throw new Error("Invalid history high water");
 			return value;
@@ -199,24 +187,16 @@ export function createHistoryReader(source: HistoryRead | DbQueryClient) {
 			const owner = sql.identifier(table.owner);
 			const conditions = [
 				table.indirect
-					? anyIds(db, owner, params.owners ?? [])
+					? anyIds(owner, params.owners ?? [])
 					: eq(owner, params.organization),
 				gt(sequence, params.after),
 				lte(sequence, params.highWater),
 			];
 			if (table.time) {
 				const column = sql.identifier(table.time);
-				const time = table.epoch
-					? column
-					: postgres
-						? sql`CAST(${column} AS timestamptz)`
-						: sql`julianday(${column})`;
+				const time = table.epoch ? column : sql`julianday(${column})`;
 				const bound = (value: string) =>
-					table.epoch
-						? Date.parse(value) / 1000
-						: postgres
-							? sql`CAST(${value} AS timestamptz)`
-							: sql`julianday(${value})`;
+					table.epoch ? Date.parse(value) / 1000 : sql`julianday(${value})`;
 				conditions.push(
 					gte(time, bound(params.from)),
 					lt(time, bound(params.to)),

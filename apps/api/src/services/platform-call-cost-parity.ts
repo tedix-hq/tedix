@@ -13,6 +13,7 @@ import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention-tables";
 import {
 	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
 	type D1RetentionRow,
+	readPlatformCallCostLogsRow,
 	readPlatformCallCostRetentionRow,
 } from "@tedix/db/queries/d1-retention-rows";
 import { platformCallCostCanBeCopied } from "@tedix/db/queries/d1-retention-guards";
@@ -133,7 +134,7 @@ async function readRow(
 ): Promise<RowReport> {
 	const [core, copy, archive] = await Promise.all([
 		readPlatformCallCostRetentionRow(db, id),
-		logs && readPlatformCallCostRetentionRow(logs, id),
+		logs && readPlatformCallCostLogsRow(logs, id),
 		archiveKey && bucket ? readArchiveRow(bucket, archiveKey, id) : undefined,
 	]);
 	const gatewayLogId = core?.gateway_log_id;

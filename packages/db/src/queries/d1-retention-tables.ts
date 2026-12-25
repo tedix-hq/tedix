@@ -1,4 +1,6 @@
-import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import * as core from "../schema-pg/core";
 import { widgetEvents } from "../schema/analytics";
 import { auditEvents } from "../schema/audit-events";
 import { billingUsageQuarantines } from "../schema/billing-usage";
@@ -18,15 +20,12 @@ import { tediCallCosts, tediUsageEvents } from "../schema/tedi-usage";
 import { workflowRunLedger } from "../schema/workflow-runs";
 import { EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS } from "./external-agent-identity/attribution";
 
-/** Rows the backlog estimate samples for the average row size. */
-export const D1_RETENTION_SAMPLE_ROWS = 50;
-
 /** Rows one page reads and one delete statement names; a run moves one page per step. */
 export const D1_RETENTION_PAGE_ROWS = 500;
 
 /**
  * How a supported table stores its age.
- * - `epoch_seconds`: integer Unix seconds (Drizzle `mode: "timestamp"`).
+ * - `epoch_seconds`: timestamptz on Postgres, integer Unix seconds in the logs copy.
  * - `text`: ISO-8601 or SQLite `CURRENT_TIMESTAMP` text. Both sort by date
  *   prefix, so the cutoff is compared as a `YYYY-MM-DD` day boundary.
  */
@@ -34,8 +33,12 @@ export type D1RetentionTimestampFormat = "epoch_seconds" | "text";
 
 export interface D1RetentionTableSpec {
 	tableName: string;
+	/** The core Postgres table the rows leave. */
+	core: PgTable;
+	/** The SQLite table that holds the copied rows in a logs database. */
 	table: SQLiteTable;
-	timestamp: AnySQLiteColumn;
+	/** Age column of the core table. */
+	timestamp: AnyPgColumn;
 	format: D1RetentionTimestampFormat;
 	/** A policy window below this is raised to it. */
 	minKeepDays: number;
@@ -45,13 +48,15 @@ export interface D1RetentionTableSpec {
 
 function spec(
 	tableName: string,
+	core: PgTable,
 	table: SQLiteTable,
-	timestamp: AnySQLiteColumn,
+	timestamp: AnyPgColumn,
 	format: D1RetentionTimestampFormat,
 	minKeepDays: number,
 ): D1RetentionTableSpec {
 	return {
 		tableName,
+		core,
 		table,
 		timestamp,
 		format,
@@ -69,37 +74,42 @@ export const D1_RETENTION_TABLES: Readonly<
 > = Object.freeze({
 	audit_events: spec(
 		"audit_events",
+		core.auditEvents,
 		auditEvents,
-		auditEvents.timestamp,
+		core.auditEvents.timestamp,
 		"epoch_seconds",
 		// 90 days in D1 covers incident review (decision 5c5512a5).
 		90,
 	),
 	tedi_runtime_events: spec(
 		"tedi_runtime_events",
+		core.tediRuntimeEvents,
 		tediRuntimeEvents,
-		tediRuntimeEvents.createdAt,
+		core.tediRuntimeEvents.createdAt,
 		"text",
 		14,
 	),
 	kernel_runtime_events: spec(
 		"kernel_runtime_events",
+		core.kernelRuntimeEvents,
 		kernelRuntimeEvents,
-		kernelRuntimeEvents.createdAt,
+		core.kernelRuntimeEvents.createdAt,
 		"text",
 		KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS,
 	),
 	skill_run_artifacts: spec(
 		"skill_run_artifacts",
+		core.skillRunArtifacts,
 		skillRunArtifacts,
-		skillRunArtifacts.createdAt,
+		core.skillRunArtifacts.createdAt,
 		"text",
 		14,
 	),
 	tedi_call_costs: spec(
 		"tedi_call_costs",
+		core.tediCallCosts,
 		tediCallCosts,
-		tediCallCosts.createdAt,
+		core.tediCallCosts.createdAt,
 		"text",
 		// Keep the existing age floor for the finalized platform receipt pilot.
 		90,
@@ -107,8 +117,9 @@ export const D1_RETENTION_TABLES: Readonly<
 	// A request's history; `listKernelRequestEvents` merges both stores.
 	kernel_request_events: spec(
 		"kernel_request_events",
+		core.kernelRequestEvents,
 		kernelRequestEvents,
-		kernelRequestEvents.createdAt,
+		core.kernelRequestEvents.createdAt,
 		"text",
 		30,
 	),
@@ -116,8 +127,9 @@ export const D1_RETENTION_TABLES: Readonly<
 	// keep the 90 days the old delete kept.
 	platform_cron_executions: spec(
 		"platform_cron_executions",
+		core.platformCronExecutions,
 		platformCronExecutions,
-		platformCronExecutions.createdAt,
+		core.platformCronExecutions.createdAt,
 		"text",
 		90,
 	),
@@ -125,22 +137,25 @@ export const D1_RETENTION_TABLES: Readonly<
 	// saw older rows, so none of them merges the logs store.
 	tedi_usage_events: spec(
 		"tedi_usage_events",
+		core.tediUsageEvents,
 		tediUsageEvents,
-		tediUsageEvents.createdAt,
+		core.tediUsageEvents.createdAt,
 		"text",
 		30,
 	),
 	widget_events: spec(
 		"widget_events",
+		core.widgetEvents,
 		widgetEvents,
-		widgetEvents.createdAt,
+		core.widgetEvents.createdAt,
 		"text",
 		30,
 	),
 	workflow_run_ledger: spec(
 		"workflow_run_ledger",
+		core.workflowRunLedger,
 		workflowRunLedger,
-		workflowRunLedger.startedAt,
+		core.workflowRunLedger.startedAt,
 		"text",
 		90,
 	),
@@ -148,29 +163,33 @@ export const D1_RETENTION_TABLES: Readonly<
 	// no review evidence cites (`attributionIsMovable`).
 	external_agent_attributions: spec(
 		"external_agent_attributions",
+		core.externalAgentAttributions,
 		externalAgentAttributions,
-		externalAgentAttributions.occurredAt,
+		core.externalAgentAttributions.occurredAt,
 		"text",
 		EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS,
 	),
 	provider_execution_attempts: spec(
 		"provider_execution_attempts",
+		core.providerExecutionAttempts,
 		providerExecutionAttempts,
-		providerExecutionAttempts.authorizedAt,
+		core.providerExecutionAttempts.authorizedAt,
 		"text",
 		90,
 	),
 	billing_usage_quarantines: spec(
 		"billing_usage_quarantines",
+		core.billingUsageQuarantines,
 		billingUsageQuarantines,
-		billingUsageQuarantines.createdAt,
+		core.billingUsageQuarantines.createdAt,
 		"text",
 		90,
 	),
 	site_reconciliation_runs: spec(
 		"site_reconciliation_runs",
+		core.siteReconciliationRuns,
 		siteReconciliationRuns,
-		siteReconciliationRuns.completedAt,
+		core.siteReconciliationRuns.completedAt,
 		"text",
 		7,
 	),

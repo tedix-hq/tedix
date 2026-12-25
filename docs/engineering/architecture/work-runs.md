@@ -71,7 +71,7 @@ Keep tenant choices in organization rows. Check the storage path before
 assuming D1. [Runner policy queries](../../../packages/db/src/queries/runner-policy.ts)
 read `runner_policy_revisions` in the Postgres core. The
 [routing profile queries](../../../packages/db/src/queries/routing-mode/profiles.ts)
-use `coreTable` for `routing_profiles` with D1 and Postgres schemas.
+read and write `routing_profiles` there too.
 The shared policy contract is in `packages/api-contract/src/schemas/runner-policy.ts`
 and `runner-routing.ts`. Measured outcomes and routing decisions are history,
 not portable policy settings.

@@ -29,12 +29,9 @@ import {
 import { sql } from "drizzle-orm";
 import { createDbQueryClient } from "../src/query-client";
 import { createD1Facade } from "../src/test/d1-facade";
-import {
-	readD1MigrationInspection,
-	readMigrationPublicationRevision,
-} from "../src/queries/migration-inspection";
+import { readD1MigrationInspection } from "../src/queries/migration-inspection";
 
-it("reads the latest ledger revision and rejects actual foreign-key violations", async () => {
+it("reads the ledger and rejects actual foreign-key violations", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec(`PRAGMA foreign_keys=OFF;
@@ -44,10 +41,6 @@ CREATE TABLE parent(id INTEGER PRIMARY KEY);
 CREATE TABLE child(parent_id INTEGER REFERENCES parent(id));
 INSERT INTO child VALUES (7);`);
 		const db = createDbQueryClient(createD1Facade(sqlite));
-		expect(await readMigrationPublicationRevision(db)).toEqual({
-			id: 2,
-			name: "second/migration.sql",
-		});
 		const names = ["first/migration.sql", "second/migration.sql"];
 		const broken = await readD1MigrationInspection(db);
 		expect(() => assertLocalMigrationInspection(broken, names)).toThrow(

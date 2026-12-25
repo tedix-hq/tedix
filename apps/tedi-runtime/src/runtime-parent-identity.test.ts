@@ -1,6 +1,6 @@
 import { type SQL } from "drizzle-orm";
 import assert from "node:assert/strict";
-import { registerCoreStore } from "@tedix/db/core-store/dialect";
+import { registerCoreStore } from "@tedix/db/core-store/client-kind";
 import { runtimeCorePostgres } from "../test/core-postgres";
 import {
 	captureRuntimeParentIdentity,

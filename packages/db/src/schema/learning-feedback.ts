@@ -13,7 +13,7 @@ import {
 	LEARNING_SIGNAL_CLASSES,
 } from "@tedix/api-contract/schemas/learning-feedback";
 import { sql } from "drizzle-orm";
-import { sqliteOnlyIndexHint } from "../core-store/dialect";
+import { sqliteIndexHint } from "../utils/sqlite-index-hint";
 import {
 	index,
 	integer,
@@ -225,7 +225,7 @@ export const decisionExposures = sqliteTable(
 		index("idx_decision_exposure_expiry").on(t.expiresAt),
 		index("idx_decision_exposure_org_actor_time")
 			.on(t.organizationId, t.actorId, sql`${t.occurredAt} DESC`, t.id)
-			.where(sql`${sqliteOnlyIndexHint(t.occurredAt)} >= ''`),
+			.where(sql`${sqliteIndexHint(t.occurredAt)} >= ''`),
 	],
 );
 

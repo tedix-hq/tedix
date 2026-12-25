@@ -16,7 +16,6 @@ import type {
 } from "@tedix/api-contract/schemas/event-ledger-archive";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { chunkForBoundParams } from "../../utils/batch";
 import { EVENT_LEDGER_TABLES } from "./policy";
@@ -109,7 +108,7 @@ export async function copyEventLedgerPage(
 	scope: EventLedgerScope,
 ): Promise<EventLedgerCopyResult> {
 	const spec = EVENT_LEDGER_TABLES[scope.table];
-	const source = coreTable(core, spec.table);
+	const source = spec.core;
 	const rows = await readPage(core, source, scope, PAGE_ROWS + 1);
 	const page = rows.slice(0, PAGE_ROWS);
 	for (const batch of chunkForBoundParams(page, rowsPerInsert(spec.table))) {
@@ -208,7 +207,7 @@ export async function readEventLedgerParity(
 	carry: EventLedgerParityTotals = EMPTY_TOTALS,
 ): Promise<EventLedgerParityResult> {
 	const spec = EVENT_LEDGER_TABLES[scope.table];
-	const corePage = await readPage(core, coreTable(core, spec.table), scope);
+	const corePage = await readPage(core, spec.core, scope);
 	const logPages = await Promise.all(
 		partitions.map((partition) => readPage(partition, spec.table, scope)),
 	);
@@ -272,7 +271,7 @@ export async function restoreEventLedgerPage(
 	dryRun: boolean,
 ): Promise<EventLedgerRestoreResult> {
 	const spec = EVENT_LEDGER_TABLES[scope.table];
-	const target = coreTable(core, spec.table);
+	const target = spec.core;
 	const logPages = await Promise.all(
 		partitions.map((partition) => readPage(partition, spec.table, scope)),
 	);

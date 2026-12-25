@@ -282,7 +282,7 @@ export async function archiveSettledOrgCallCosts(
 			`Settled organization call costs diverged in logs: ${copy.mismatched.length}`,
 		);
 	}
-	for (const { __rowid: _, ...row } of rows) {
+	for (const row of rows) {
 		// One row per object gives it the same key across reordered and retried batches.
 		await archiveChunk(bucket, organizationId, table, [row]);
 	}

@@ -11,7 +11,7 @@
  * schema that `client.ts` loads.
  */
 import type { DbClient } from "./client";
-import { coreStore } from "./core-store/dialect";
+import { coreStore } from "./core-store/client-kind";
 import { d1ClientFactory } from "./d1-client-factory";
 import { createDbQueryClient, type DbQueryClient } from "./query-client";
 import type { LogArchiveSource } from "./utils/log-archive";

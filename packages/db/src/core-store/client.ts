@@ -1,8 +1,6 @@
-import { getTableName } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreStore, registerCoreStore } from "./dialect";
+import { registerCoreStore } from "./client-kind";
 import type { CoreStoreStats } from "./postgres";
-import { postgresTable } from "./postgres-tables";
 
 export interface CoreStoreEnv {
 	/** "d1" (default) or "postgres"; a Worker var, so typed as string and checked here. */
@@ -31,15 +29,6 @@ export function coreConnectionString(
 	return (
 		(cached ? env.CORE_DATABASE_CACHED_URL : env.CORE_DATABASE_URL) || undefined
 	);
-}
-
-type CoreTable = Parameters<typeof getTableName>[0];
-
-/** Select the physical table before building a query. The row/insert contract is unchanged. */
-export function coreTable<T extends CoreTable>(db: object, table: T): T {
-	return coreStore(db) === "postgres"
-		? (postgresTable(getTableName(table)) as T)
-		: table;
 }
 
 /**

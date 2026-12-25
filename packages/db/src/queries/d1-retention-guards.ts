@@ -1,26 +1,19 @@
-import { inArray, sql, type SQL } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	indexedIdPredicates,
-	jsonType,
-} from "../core-store/dialect";
+import { sql, type SQL } from "drizzle-orm";
+import { anyIds, jsonType } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { billingUsageQuarantines } from "../schema/billing-usage";
-import { skillRunArtifacts, skillRuns } from "../schema/cognitive";
 import {
+	billingUsageQuarantines,
 	externalAgentAttributions,
 	externalAgentReviewEvidence,
-} from "../schema/external-agent-identity";
-import { platformCronExecutions } from "../schema/platform-cron-executions";
-import { providerExecutionAttempts } from "../schema/provider-executions";
-import {
+	platformCronExecutions,
+	providerExecutionAttempts,
 	siteReconciliationFindings,
 	siteReconciliationRuns,
-} from "../schema/site-reconciliation";
-import { tediCallCosts } from "../schema/tedi-usage";
-import { workflowRunLedger } from "../schema/workflow-runs";
+	skillRunArtifacts,
+	skillRuns,
+	tediCallCosts,
+	workflowRunLedger,
+} from "../schema-pg/core";
 import {
 	type D1RetentionPolicyCutoff,
 	retentionExpiredPredicate,
@@ -48,10 +41,10 @@ function artifactRunIsTerminal(): SQL {
  * Work-bound and reviewable receipts stay in core. Existing reviews use
  * the (organization, execution) unique index to keep their source pinned.
  */
-function attributionIsMovable(db: DbQueryClient): SQL {
+function attributionIsMovable(): SQL {
 	return sql`${externalAgentAttributions.targetType} = 'mcp_execution'
 		AND ${externalAgentAttributions.workItemId} IS NULL
-		AND ${jsonType(db, externalAgentAttributions.metadata, ["reputationContext"])} IS NULL
+		AND ${jsonType(externalAgentAttributions.metadata, ["reputationContext"])} IS NULL
 		AND NOT EXISTS (
 		SELECT 1 FROM ${externalAgentReviewEvidence}
 		WHERE ${externalAgentReviewEvidence.organizationId} = ${externalAgentAttributions.organizationId}
@@ -115,16 +108,15 @@ export async function filterD1RetentionReferencedRows(
 	if (tableSpec.tableName === "skill_run_artifacts") {
 		movable = await movableArtifactIds(db, rows);
 	} else {
-		const id = sql<string>`${tableSpec.table}.id`;
+		const id = sql<string>`${tableSpec.core}.id`;
 		const found = await db
 			.select({ id })
-			.from(coreTable(db, tableSpec.table))
+			.from(tableSpec.core)
 			.where(
 				sql`${anyIds(
-					db,
 					id,
 					rows.map((row) => String(row.id)),
-				)} AND ${retentionDeleteGuard(db, tableSpec)}`,
+				)} AND ${retentionDeleteGuard(tableSpec)}`,
 			);
 		movable = new Set(found.map((row) => row.id));
 	}
@@ -133,10 +125,7 @@ export async function filterD1RetentionReferencedRows(
 }
 
 /** Table-specific condition every retention delete repeats. */
-function retentionDeleteGuard(
-	db: DbQueryClient,
-	tableSpec: D1RetentionTableSpec,
-): SQL {
+function retentionDeleteGuard(tableSpec: D1RetentionTableSpec): SQL {
 	if (tableSpec.tableName === "provider_execution_attempts")
 		return sql`NOT EXISTS (SELECT 1 FROM ${tediCallCosts} WHERE ${tediCallCosts.executionId} = ${providerExecutionAttempts.id})`;
 	if (tableSpec.tableName === "billing_usage_quarantines")
@@ -149,7 +138,7 @@ function retentionDeleteGuard(
 	if (tableSpec.tableName === "skill_run_artifacts")
 		return artifactRunIsTerminal();
 	if (tableSpec.tableName === "external_agent_attributions")
-		return attributionIsMovable(db);
+		return attributionIsMovable();
 	if (tableSpec.tableName === "tedi_call_costs") return sql`1 = 0`;
 	// A running row is still updated by its finish or the abandonment sweep.
 	if (tableSpec.tableName === "platform_cron_executions")
@@ -178,12 +167,9 @@ export function buildD1RetentionDeleteStatements(
 	cutoff: D1RetentionPolicyCutoff,
 ) {
 	const statements = [];
-	const id = sql`${tableSpec.table}.id`;
-	const indexed =
-		tableSpec.tableName === "audit_events" && coreStore(db) === "d1";
-	const chunkSize = indexed ? 96 : D1_RETENTION_PAGE_ROWS;
-	for (let start = 0; start < rows.length; start += chunkSize) {
-		const chunk = rows.slice(start, start + chunkSize);
+	const id = sql`${tableSpec.core}.id`;
+	for (let start = 0; start < rows.length; start += D1_RETENTION_PAGE_ROWS) {
+		const chunk = rows.slice(start, start + D1_RETENTION_PAGE_ROWS);
 		for (const row of chunk) {
 			if (typeof row.__fingerprint !== "string")
 				throw new Error(
@@ -193,18 +179,13 @@ export function buildD1RetentionDeleteStatements(
 		const snapshots = JSON.stringify(
 			chunk.map((row) => ({ id: row.id, fingerprint: row.__fingerprint })),
 		);
-		const snapshotMatch =
-			coreStore(db) === "postgres"
-				? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${snapshots}::text::jsonb) AS snapshot(entry) WHERE snapshot.entry->>'id' = ${id} AND snapshot.entry->>'fingerprint' = ${rowFingerprint(db, tableSpec)})`
-				: sql`EXISTS (SELECT 1 FROM json_each(${snapshots}) AS snapshot WHERE json_extract(snapshot.value, '$.id') = ${id} AND json_extract(snapshot.value, '$.fingerprint') = ${rowFingerprint(db, tableSpec)})`;
-		const ids = chunk.map(d1RetentionRowId);
-		// bound-params: D1 audit deletes slice to 96 IDs, plus up to 3 retention cutoff/action binds and 1 snapshot bind.
-		const cohort = indexed ? inArray(id, ids) : anyIds(db, id, ids);
+		const snapshotMatch = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${snapshots}::text::jsonb) AS snapshot(entry) WHERE snapshot.entry->>'id' = ${id} AND snapshot.entry->>'fingerprint' = ${rowFingerprint(tableSpec)})`;
+		const cohort = anyIds(id, chunk.map(d1RetentionRowId));
 		statements.push(
 			db
-				.delete(coreTable(db, tableSpec.table))
+				.delete(tableSpec.core)
 				.where(sql`${cohort}
-			AND ${retentionExpiredPredicate(db, tableSpec, cutoff)} AND ${snapshotMatch} AND ${retentionDeleteGuard(db, tableSpec)}`)
+			AND ${retentionExpiredPredicate(tableSpec, cutoff)} AND ${snapshotMatch} AND ${retentionDeleteGuard(tableSpec)}`)
 				.returning({ id: sql<string>`id` }),
 		);
 	}
@@ -219,16 +200,14 @@ export async function deleteD1RetentionRows(
 	cutoff: D1RetentionPolicyCutoff,
 	observation?: { deleted: string[]; remaining: string[] },
 ): Promise<number> {
-	const artifacts = coreTable(db, skillRunArtifacts);
 	const current =
 		tableSpec.tableName === "skill_run_artifacts"
 			? await db
-					.select({ id: artifacts.id, run_id: artifacts.runId })
-					.from(artifacts)
+					.select({ id: skillRunArtifacts.id, run_id: skillRunArtifacts.runId })
+					.from(skillRunArtifacts)
 					.where(
 						anyIds(
-							db,
-							artifacts.id,
+							skillRunArtifacts.id,
 							rows.map((row) => String(row.id)),
 						),
 					)
@@ -247,21 +226,15 @@ export async function deleteD1RetentionRows(
 		cutoff,
 	);
 	if (observation) {
-		const id = sql<string>`${tableSpec.table}.id`;
+		const id = sql<string>`${tableSpec.core}.id`;
 		const ids = rows.map(d1RetentionRowId);
-		const cohorts =
-			tableSpec.tableName === "audit_events"
-				? indexedIdPredicates(db, id, ids)
-				: [anyIds(db, id, ids)];
-		const remaining = cohorts.map((cohort) =>
-			db.select({ id }).from(coreTable(db, tableSpec.table)).where(cohort),
-		);
-		const [readFirst, ...readRest] = remaining;
+		const remaining = db
+			.select({ id })
+			.from(tableSpec.core)
+			.where(anyIds(id, ids));
 		const results = first
-			? await db.batch([first, ...rest, ...remaining])
-			: readFirst
-				? await db.batch([readFirst, ...readRest])
-				: [];
+			? await db.batch([first, ...rest, remaining])
+			: await db.batch([remaining]);
 		const deleteCount = first ? 1 + rest.length : 0;
 		observation.remaining = results
 			.slice(deleteCount)

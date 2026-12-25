@@ -1,4 +1,3 @@
-import { coreStore } from "../core-store/dialect";
 import { and, desc, eq, gt, lt, lte, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
@@ -173,10 +172,9 @@ export async function getOrganizationRunnerPolicy(
 	organizationId: string | null,
 ): Promise<OrganizationRunnerPolicy | undefined> {
 	// Organization runner policy revisions are stored in the Postgres core.
-	const [current] =
-		organizationId && coreStore(db) === "postgres"
-			? await listRunnerPolicyRevisions(db, organizationId, 1)
-			: [];
+	const [current] = organizationId
+		? await listRunnerPolicyRevisions(db, organizationId, 1)
+		: [];
 	return current?.policy;
 }
 

@@ -30,7 +30,6 @@ import {
 } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { PgTable } from "drizzle-orm/pg-core";
-import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 
 type PrefixedSelection<TTable extends SQLiteTable | PgTable> = {
@@ -82,15 +81,9 @@ export function aggregateScalarRows<
 	const source = query.as(name);
 	const keys = Object.keys(source._.selectedFields);
 	const fields = keys.map((key) => sql`${source[key as keyof typeof source]}`);
-	const tuple =
-		coreStore(db) === "postgres" ? sql`jsonb_build_array` : sql`json_array`;
-	const array =
-		coreStore(db) === "postgres" ? sql`jsonb_agg` : sql`json_group_array`;
-	const emptyArray =
-		coreStore(db) === "postgres" ? sql`'[]'::jsonb` : sql`'[]'`;
 	const aggregate = db
 		.select({
-			rows: sql`coalesce(${array}(${tuple}(${sql.join(fields, sql`, `)})), ${emptyArray})`.as(
+			rows: sql`coalesce(jsonb_agg(jsonb_build_array(${sql.join(fields, sql`, `)})), '[]'::jsonb)`.as(
 				"rows",
 			),
 		})

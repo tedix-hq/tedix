@@ -23,6 +23,10 @@ import type { KernelRouteDecision } from "./route-schema";
 
 // This suite isolates turn orchestration; model publication IO is supplied
 // explicitly while the real synchronous provider selector remains in use.
+vi.mock("@tedix/db/queries/runner-policy", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/runner-policy")>()),
+	getOrganizationRunnerPolicy: async () => undefined,
+}));
 vi.mock("@tedix/db/queries/model-catalog", async () => {
 	const { modelCatalogConfig, modelCatalogEntry } =
 		await import("@tedix/api-contract/test/model-catalog");

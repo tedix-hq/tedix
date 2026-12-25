@@ -6,7 +6,7 @@
  * build, so packages/tedi-session runs it as one statement.
  */
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { sqliteIndexHint } from "../../core-store/dialect";
+import { sqliteIndexHint } from "../../utils/sqlite-index-hint";
 import type { SessionEntriesDb } from "../../session-entries-store/store";
 import { sessionEntries } from "../../session-entries-store/schema";
 
@@ -66,7 +66,7 @@ export function latestSessionMessageHeader(
 				inArray(sessionEntries.sessionKey, sessionKeys),
 				// Exclude the global (type, ts) index: a quiet session's latest
 				// message may be behind years of other conversations on that index.
-				eq(sqliteIndexHint(db, sessionEntries.type), "message"),
+				eq(sqliteIndexHint(sessionEntries.type), "message"),
 			),
 		)
 		.orderBy(desc(sessionEntries.ts), desc(sql`rowid`))

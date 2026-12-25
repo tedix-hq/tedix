@@ -16,7 +16,6 @@ import {
 } from "./work-items/agent-scorecard-history-queries";
 import { buildScorecardSessionsQuery } from "./work-items/agent-scorecard-sessions";
 import { buildRunnerUsageQueries } from "./work-items/runner-usage";
-import type { D1_RETENTION_TABLES } from "./d1-retention-tables";
 
 /** A plan line, indented by its depth in the plan tree. */
 export async function explainReportQuery(
@@ -136,7 +135,6 @@ export async function explainRunnerUsageReads(
 export async function estimatedTableRows(
 	db: DbQueryClient,
 	tableName: string,
-	table: (typeof D1_RETENTION_TABLES)[string]["table"],
 ): Promise<number | null> {
 	const [row] =
 		(await db.all(sql`SELECT coalesce(sum(greatest(c.reltuples, 0)), 0) AS estimated_rows
@@ -147,12 +145,4 @@ export async function estimatedTableRows(
 		}>;
 	const value = Number(row?.estimated_rows ?? Number.NaN);
 	return Number.isFinite(value) ? Math.round(value) : null;
-}
-
-export function utcDay(value: unknown): string | null {
-	if (typeof value === "number" && Number.isFinite(value))
-		return new Date(value * 1000).toISOString().slice(0, 10);
-	if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value))
-		return value.slice(0, 10);
-	return null;
 }

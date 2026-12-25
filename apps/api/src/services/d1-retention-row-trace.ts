@@ -22,7 +22,6 @@ import type {
 	D1RetentionRowTraceReceipt,
 	D1RetentionRowTraceRefusal,
 } from "@tedix/api-contract/schemas/d1-retention-row-trace";
-import { coreStore } from "@tedix/db/core-store/dialect";
 import {
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyCutoff,
@@ -84,7 +83,7 @@ export async function traceD1RetentionRow(params: {
 		dryRun: input.dryRun,
 		tracedAt: now.toISOString(),
 		build: params.build,
-		coreStore: coreStore(db) === "postgres" ? "postgres" : "d1",
+		coreStore: "postgres",
 		outcome: "refused",
 		refusal: null,
 		policyProblem: null,
@@ -123,7 +122,6 @@ export async function traceD1RetentionRow(params: {
 	if (!bucket) return refuse("archive_bucket_missing");
 	// Monthly partitions retire whole partitions, never single rows.
 	if (
-		receipt.coreStore === "postgres" &&
 		getRetentionPartitionSpec(input.table) &&
 		(await isPgPartitionedTable(db, input.table))
 	)

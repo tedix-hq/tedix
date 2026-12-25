@@ -105,26 +105,22 @@ try {
 }
 ```
 
-A ported query selects each physical table with `coreTable(db, d1Table)`.
-The shared row and insert types stay at the query boundary; native Pg builders
-use the authored pg-core table at runtime. Await builders and use explicit
-`.returning()` projections. Raw `db.all`, `get`, `values`, and `run` have
-compatible result wrappers. D1-specific builder methods and raw `$client` SQL
-belong to the owning lane's port. Both Postgres drivers use the complete
-Relations v2 graph generated from the shared domain definitions. After changing
-`src/schema/relations.ts` or its parts, run
+Core queries import their tables from `@tedix/db/schema-pg/core` and use the
+native Pg builders. Await builders and use explicit `.returning()` projections.
+Raw `db.all`, `get`, `values`, and `run` have compatible result wrappers. Both
+Postgres drivers use the complete Relations v2 graph generated from the shared
+domain definitions. After changing `src/schema/relations.ts` or its parts, run
 `bun run --cwd packages/db db:pg:relations` and format the generated
-`src/schema-pg/relations.ts`. This provides `db.query` relationships; embedded
-SQLite SQL in filters or extras still needs its owning lane's dialect port.
+`src/schema-pg/relations.ts`. This provides `db.query` relationships.
 
-`@tedix/db/core-store/dialect` contains JSON reads/writes, epoch and timestamp
-expressions, ASCII-folding LIKE, substring matching, boolean values and
-`changedRows(returnedRows)`. JSON paths are arrays of object keys. Use typed
-JSON reads for number and boolean filters. Use the builders' common
-`.onConflictDoUpdate({ target, set })` and `.returning()` APIs for upserts and
-write receipts; count returned rows instead of reading connection-local
-`changes()`. `anyIds(db, column, ids)` binds one `text[]` for `= ANY(...)` on
-Postgres and one JSON set on D1, including an empty set.
+`src/core-store/pg-sql.ts` contains JSON reads/writes, epoch and timestamp
+expressions, ASCII-folding LIKE, substring matching and boolean values for
+Postgres. JSON paths are arrays of object keys. Use typed JSON reads for number
+and boolean filters. Use the builders' `.onConflictDoUpdate({ target, set })`
+and `.returning()` APIs for upserts and write receipts, and count returned
+rows. `anyIds(column, ids)` binds one `text[]` for `= ANY(...)`, including an
+empty set. Queries for a SQLite store (log partitions, tenant and Durable
+Object stores) write their own SQLite SQL against the tables in `src/schema`.
 
 `db.batch([...])` prepares all statements before execution. The Postgres
 adapter uses postgres.js 4's native batch: one protocol Sync, ordered results,
@@ -139,7 +135,7 @@ batch. Use bound `sql` parameters; the native Postgres dialect emits `$1`, `$2`,
 and so on. `all` returns object rows, `get` returns the first row or `undefined`,
 and `values` preserves SQL column order as arrays. `all` and `get` also accept
 `"arrays"` mode. `run` returns `success`, raw `RETURNING` rows in `results`, and
-`meta.changes`. SQLite SQL still needs the owning lane's dialect rewrite.
+`meta.changes`.
 
 ### Changing the core Postgres schema
 
@@ -177,16 +173,16 @@ never opens a database.
 
 `bun run db:schema:check` fails when `core.ts` and the latest drizzle-pg
 snapshot differ, so a schema edit cannot land without its migration.
-`src/schema-pg/core.test.ts` fails when a table that also exists in the shared
-D1 schema has a different name, column key or physical column on either side:
-`coreTable` swaps one for the other at runtime.
 
-Until Work 6e276c7e retires the shared D1 schema, a change to a table both
-stores share also goes into `src/schema`. The same `db:migrate:generate`
-then writes the matching D1 migration in `drizzle/` (`--d1-hints` answers
-D1 rename questions); record it with
-`bun scripts/migration-integrity.ts --write`. A Postgres-only change leaves
-`drizzle/` untouched. D1 migration history stays append-only.
+Ship no longer applies shared D1 migrations, so a core change does not need a
+matching change in `src/schema`. The exception is a table that retention copies
+to the logs database (`src/queries/d1-retention-tables.ts`): add the column to
+its SQLite table too, and to `logs-db/migrations`.
+`src/queries/d1-retention.test.ts` fails when the two differ. If you do edit a
+shared D1 table, the same `db:migrate:generate` writes its migration in
+`drizzle/` (`--d1-hints` answers D1 rename questions); record it with
+`bun scripts/migration-integrity.ts --write`. D1 migration history stays
+append-only.
 
 The Postgres ledger is `core_copy_migrations`: the migration runner in
 `scripts/db/pg-migrations` (Ship calls it through the core-copy Worker's POST
@@ -214,17 +210,15 @@ Never edit an applied migration: the runner refuses to run when a recorded
 digest no longer matches its file. Rows recorded before digests existed have
 no digest and are reported as `unverifiedHistorical`. The tool-metadata publication fence
 reads that ledger through `readMigrationPublicationRevision` in
-`src/queries/migration-inspection.ts`, which returns the D1
-`tedix_drizzle_migrations` head on D1 and the `core_copy_migrations` head on
-Postgres as the same `{id, name}` revision. The two ledgers never share a
-revision, so the D1 migration command publishes only when the production API
-serves from D1 (`scripts/mcp/publish-migrated-tool-metadata.ts`).
+`src/queries/migration-inspection.ts`, which returns the
+`core_copy_migrations` head as a `{id, name}` revision. That never matches a
+D1 migration, so the D1 migration command publishes only when the production
+API serves from D1 (`scripts/mcp/publish-migrated-tool-metadata.ts`).
 
 `pgTableDdl()` preserves the constraints declared by a pg-core table: partial
 and expression indexes, foreign key actions, checks and unique constraints.
-It does not translate the unported SQLite expressions in `review.json`.
-The parity fixture applies the entire generated Postgres migration before
-seeding parents, so foreign keys remain enabled.
+Test fixtures apply the entire generated Postgres migration before seeding
+parents, so foreign keys remain enabled.
 
 Postgres tests run against a real PostgreSQL 17 server. The `packages/db`
 Vitest global setup starts a disposable one in Docker on a loopback port,
@@ -272,12 +266,11 @@ including imports and cascades, must then use that path; otherwise retain a
 trigger. A separate awaited write does not preserve atomicity.
 
 Each lane owns its query files, schema constraints, triggers and complete
-batches. Changes to shared clients, dialect helpers, generation or the batch
+batches. Changes to shared clients, `pg-sql` helpers, generation or the batch
 adapter require a lane 0 follow-up. The examples are
 `work-items/project-access.ts` (set lookup), `card-style-rules.ts` (JSON filters),
 and `agent-review-triage.ts` (dependent batch writes and bounded reads).
-`src/core-store/parity.test.ts` exercises them through the existing D1 facade
-and the in-memory PGlite facade. Existing D1 tests remain unchanged.
+`src/core-store/postgres-client.test.ts` exercises them against Postgres.
 
 ### Creating a Client
 

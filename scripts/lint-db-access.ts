@@ -480,9 +480,10 @@ export function analyzeDbArchitecture(files: DbArchitectureSource[]): string[] {
 /*
  * A unary plus in front of a column keeps SQLite's planner off an index, but
  * Postgres rejects it on text columns (the 16 Dec 2026 osCollaborators/open
- * outage). Hints are written only by `sqliteIndexHint` in the dialect module.
+ * outage). Hints are written only by `sqliteIndexHint`, for D1 and Durable
+ * Object stores.
  */
-const SQLITE_INDEX_HINT_HELPER = "packages/db/src/core-store/dialect.ts";
+const SQLITE_INDEX_HINT_HELPER = "packages/db/src/utils/sqlite-index-hint.ts";
 const UNARY_PLUS_SQL_RE = /\bsql\s*(?:<[^`]*?>)?\s*`\s*\+\s*\$\{/g;
 
 export function analyzeSqliteIndexHints(files: SourceFile[]): string[] {
@@ -493,39 +494,14 @@ export function analyzeSqliteIndexHints(files: SourceFile[]): string[] {
 		const source = stripComments(file.text);
 		for (const match of source.matchAll(UNARY_PLUS_SQL_RE)) {
 			failures.push(
-				`${file.path}:${lineNumber(source, match.index ?? 0)} writes a SQLite unary-plus index hint inline; use sqliteIndexHint(db, column) from @tedix/db/core-store/dialect so Postgres queries stay valid.`,
+				`${file.path}:${lineNumber(source, match.index ?? 0)} writes a SQLite unary-plus index hint inline; use sqliteIndexHint(column) from packages/db/src/utils/sqlite-index-hint.ts, and only for a SQLite store.`,
 			);
 		}
 	}
 	return failures;
 }
 
-// ── Query folders p to z are native Postgres ────────────────────────────────
-
-const NATIVE_QUERY_RE = /^packages\/db\/src\/queries\/[p-z]/;
-const DUAL_STORE_EXCEPTIONS = new Set([
-	// Desktop's local mode still opens a D1 core for model choice.
-	"packages/db/src/queries/runner-policy.ts",
-	// Tenant memory is a tenant SQLite store; these use its index hints only.
-	"packages/db/src/queries/tenant-memory/facts.ts",
-	"packages/db/src/queries/tenant-memory/hybrid-recall.ts",
-]);
-const DUAL_STORE_IMPORT_RE =
-	/from\s+["'](?:\.\.\/)+core-store\/(?:client|dialect)["']/;
-
-export function analyzeNativeQueries(files: SourceFile[]): string[] {
-	return files
-		.filter(
-			(file) =>
-				NATIVE_QUERY_RE.test(file.path) &&
-				!DUAL_STORE_EXCEPTIONS.has(file.path) &&
-				DUAL_STORE_IMPORT_RE.test(stripComments(file.text)),
-		)
-		.map(
-			(file) =>
-				`${file.path} imports a dual-store helper; these queries use @tedix/db/schema-pg/core and core-store/pg-sql.`,
-		);
-}
+// ── Core queries use the Postgres tables ────────────────────────────────────
 
 /**
  * Query files that read or write a store other than the core Postgres, and the
@@ -654,7 +630,6 @@ if (import.meta.main) {
 	const architectureFailures = [
 		...analyzeDbArchitecture(dbFiles),
 		...analyzeSqliteIndexHints(sourceFiles),
-		...analyzeNativeQueries(sourceFiles),
 		...analyzeSqliteTableQueries(dbFiles),
 	];
 	if (accessFailures.length > 0) {

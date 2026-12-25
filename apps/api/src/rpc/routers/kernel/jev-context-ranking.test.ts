@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
 	price: vi.fn(),
 	insert: vi.fn(),
 }));
+vi.mock("@tedix/db/queries/runner-policy", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/runner-policy")>()),
+	getOrganizationRunnerPolicy: async () => undefined,
+}));
 vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.org,
 }));

@@ -21,7 +21,7 @@
 		"./core-store/client": "./src/core-store/client.ts",
 		"./core-store/cached": "./src/core-store/cached.ts",
 		"./core-store/deletion-ledger": "./src/core-store/deletion-ledger.ts",
-		"./core-store/dialect": "./src/core-store/dialect.ts",
+		"./core-store/client-kind": "./src/core-store/client-kind.ts",
 		"./core-store/scope": "./src/core-store/scope.ts",
 		"./utils/query-failure": "./src/utils/query-failure.ts",
 		"./core-store/work-change": "./src/core-store/work-change.ts",

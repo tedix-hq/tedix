@@ -1,10 +1,10 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { sql, type SQL } from "drizzle-orm";
+import { inArray, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { coreTable } from "../core-store/client";
-import { anyIds, indexedIdPredicates } from "../core-store/dialect";
+import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { auditMetadataRefs as schemaAuditMetadataRefs } from "../schema/audit-metadata-refs";
+import { auditMetadataRefs } from "../schema-pg/core";
+import { chunkForBoundParams } from "../utils/batch";
 import type { D1RetentionTableSpec } from "./d1-retention-tables";
 import { D1RetentionRow, tableColumnNames } from "./d1-retention-rows";
 
@@ -39,7 +39,6 @@ export async function expandD1RetentionAuditRefs(
 	tableSpec: D1RetentionTableSpec,
 	rows: D1RetentionRow[],
 ): Promise<D1RetentionRow[]> {
-	const auditMetadataRefs = coreTable(db, schemaAuditMetadataRefs);
 	if (tableSpec.tableName !== "audit_events") return rows;
 	const pending = rows.map((row) => {
 		if (typeof row.metadata !== "string") return null;
@@ -74,7 +73,7 @@ export async function expandD1RetentionAuditRefs(
 		if (refs.size === 0) continue;
 		const found = await db.select().from(auditMetadataRefs)
 			.where(sql`${auditMetadataRefs.organizationId} = ${organizationId}
-				AND ${anyIds(db, auditMetadataRefs.ref, [...refs])}`);
+				AND ${anyIds(auditMetadataRefs.ref, [...refs])}`);
 		for (const mapping of found)
 			mappings.set(`${organizationId}\0${mapping.ref}`, mapping);
 	}
@@ -178,11 +177,11 @@ export async function copyD1RetentionRowsToLogs(
 	observation?: { before: Set<string> | null },
 ): Promise<Map<string, Record<string, JsonValue>>> {
 	const id = sql.identifier(LOGS_ID_COLUMN);
-	const cohorts = indexedIdPredicates(
-		logsDb,
-		sql`${id}`,
-		rows.map(d1RetentionRowId),
-	);
+	// D1 seeks the id index with a bound IN list, at most 100 ids a statement.
+	const cohorts = chunkForBoundParams(
+		[...new Set(rows.map(d1RetentionRowId))],
+		100,
+	).map((ids) => inArray(sql`${id}`, ids));
 	if (!cohorts.length) {
 		if (observation?.before === null) observation.before = new Set();
 		return new Map();

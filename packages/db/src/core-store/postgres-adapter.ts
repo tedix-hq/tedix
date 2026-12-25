@@ -1,18 +1,11 @@
-import { getTableName, is, sql, type SQLWrapper } from "drizzle-orm";
-import { PgTable, type PgDialect } from "drizzle-orm/pg-core";
+import { sql, type SQLWrapper } from "drizzle-orm";
+import type { PgDialect } from "drizzle-orm/pg-core";
 import { QueryPromise } from "drizzle-orm/query-promise";
 import type { DbClient } from "../client";
-import * as schema from "../schema-pg/core";
 import { postgresBatch, type BatchResult, type RunAtomicBatch } from "./batch";
-import { registerPostgresClient } from "./postgres-tables";
+import { registerCoreStore } from "./client-kind";
 
-const pgTables = new Map<string, Parameters<typeof getTableName>[0]>(
-	Object.values(schema)
-		.filter((table) => is(table, PgTable))
-		.map((table) => [getTableName(table), table]),
-);
-/** Bind native Pg builders to the shared query surface, with one atomic batch adapter.
- * Lanes must select coreTable() and replace SQLite SQL before enabling their query paths. */
+/** Bind native Pg builders to the shared query surface, with one atomic batch adapter. */
 export function adaptPostgresClient(
 	native: object,
 	run: RunAtomicBatch,
@@ -53,7 +46,7 @@ export function adaptPostgresClient(
 		values: (query: SQLWrapper | string) => raw(query, "values"),
 		run: (query: SQLWrapper | string) => raw(query, "run"),
 	});
-	registerPostgresClient(native, pgTables);
+	registerCoreStore(native, "postgres");
 	return native as DbClient;
 }
 

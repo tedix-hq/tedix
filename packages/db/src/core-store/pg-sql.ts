@@ -61,14 +61,6 @@ export function anyIds(column: SQLWrapper, ids: readonly string[]): SQL {
 	return sql`${column} = ANY(${pgTextArray(ids)}::text[])`;
 }
 
-/** One predicate per statement. */
-export function indexedIdPredicates(
-	column: SQLWrapper,
-	ids: readonly string[],
-): SQL[] {
-	return ids.length ? [anyIds(column, ids)] : [];
-}
-
 export function unixTime(value: SQLWrapper): SQL {
 	return sql`floor(extract(epoch FROM ${value}::timestamptz))::bigint`;
 }

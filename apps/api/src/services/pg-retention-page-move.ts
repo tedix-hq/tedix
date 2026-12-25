@@ -1,4 +1,3 @@
-import { coreStore } from "@tedix/db/core-store/dialect";
 import {
 	d1RetentionEffectiveKeepDays,
 	type D1RetentionPolicyCutoff,
@@ -61,9 +60,7 @@ export async function movePages(
 	const copyOnly = policy.mode === "copy_to_logs_db";
 	const archives = policy.mode === "move_to_logs_db" || copyOnly;
 	const reportCopy =
-		policy.mode === "move_to_logs_db" && coreStore(db) === "postgres"
-			? onCopyReceipt
-			: undefined;
+		policy.mode === "move_to_logs_db" ? onCopyReceipt : undefined;
 	const cutoff = d1RetentionPolicyCutoff(tableSpec, now, policy);
 	const { timings } = result;
 	let after = copyOnly

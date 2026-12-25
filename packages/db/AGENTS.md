@@ -6,8 +6,8 @@ owning schema, query module and tests before changing persistence behavior.
 ## Ownership
 
 - This package owns the core Postgres schema, the shared platform D1 schema,
-  Drizzle client factories, relations, query statements, persistence result
-  types, and D1-parity tests.
+  Drizzle client factories, relations, query statements, and persistence
+  result types.
 - Applications own authentication, input validation, orchestration, and API
   contract normalization. Do not construct transport objects in query modules.
 - Direct D1 access is allowed only for the exact checked owners in
@@ -98,7 +98,9 @@ directly. For a schema change run
 `bun run db:migrate:generate -- --name <change>` (add `--custom` for a data
 change), review the generated `drizzle-pg/` SQL, and commit it with the
 refreshed core-copy bundle and API migration manifest the same command
-writes. A table that the shared D1 schema in `src/schema` also has must change
-on both sides until D1 is retired; the same command then writes its D1
-migration, and `src/schema-pg/core.test.ts` checks the two stay aligned. Run
+writes. Import core tables from `src/schema-pg/core.ts` and SQL helpers from
+`src/core-store/pg-sql.ts`; no helper picks a table or dialect at runtime.
+A table that retention copies to the logs database
+(`src/queries/d1-retention-tables.ts`) also needs the column on its SQLite
+table in `src/schema`; `src/queries/d1-retention.test.ts` checks this. Run
 `bun run db:migrate:check` before pushing.

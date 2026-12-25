@@ -1,11 +1,6 @@
 import { getColumns } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../../client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { billingProviderCostEvidenceVersions as legacyEvidence } from "../../schema/billing-provider-costs";
-import { tediCallCosts } from "../../schema/tedi-usage";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	billingPlanVersions,
 	billingProviderCostEvidenceVersions as evidence,
@@ -17,7 +12,7 @@ import {
 	externalAgentMcpCredentials,
 	externalAgentPrincipals,
 	externalAgentSessions,
-	tediCallCosts as pgCallCosts,
+	tediCallCosts,
 	workAdmissions,
 	workApprovalDecisions,
 	workApprovalProposals,
@@ -118,13 +113,6 @@ function row(
 		...overrides,
 	};
 }
-/** D1 keeps its own copy of the evidence CHECKs and the D1 retention sweep. */
-function d1Fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
-}
-
 async function postgresFixture() {
 	const fixture = await createMigratedPostgres();
 	onTestFinished(fixture.close);
@@ -181,36 +169,32 @@ it("counts retired provider receipts in scheduled workflow spend on Postgres", a
 });
 
 describe("generated immutable evidence constraints", () => {
-	it.each(["d1", "postgres"] as const)(
-		"enforces the %s CHECKs for exclusive report/rate facts, known usage and safe inclusive counters",
-		async (store) => {
-			const { db } = store === "d1" ? d1Fixture() : await postgresFixture();
-			const table = store === "d1" ? legacyEvidence : evidence;
-			await db.insert(table).values(row());
-			for (const override of [
-				{ id: "missing", reportedReporter: null },
-				{ id: "mixed", inputPriceMicrosPerMillion: 1 },
-				{ id: "unknown", nativeUsageKnown: false },
-				{ id: "unsafe", cacheWriteTokens: 101 },
-				{
-					id: "rate",
-					pricingBasis: "rate_estimated" as const,
-					reportedReporter: null,
-					reportedCostDecimal: null,
-					reportedEstimateSnapshot: null,
-				},
-			])
-				await expect(
-					db.insert(table).values(
-						row({
-							...override,
-							idempotencyDigest: override.id,
-							sourceCallId: override.id,
-						}),
-					),
-				).rejects.toThrow();
-		},
-	);
+	it("enforces the CHECKs for exclusive report/rate facts, known usage and safe inclusive counters", async () => {
+		const { db } = await postgresFixture();
+		await db.insert(evidence).values(row());
+		for (const override of [
+			{ id: "missing", reportedReporter: null },
+			{ id: "mixed", inputPriceMicrosPerMillion: 1 },
+			{ id: "unknown", nativeUsageKnown: false },
+			{ id: "unsafe", cacheWriteTokens: 101 },
+			{
+				id: "rate",
+				pricingBasis: "rate_estimated" as const,
+				reportedReporter: null,
+				reportedCostDecimal: null,
+				reportedEstimateSnapshot: null,
+			},
+		])
+			await expect(
+				db.insert(evidence).values(
+					row({
+						...override,
+						idempotencyDigest: override.id,
+						sourceCallId: override.id,
+					}),
+				),
+			).rejects.toThrow();
+	});
 	it("rejects second roots, branches, cross-identity parents, updates and deletion", async () => {
 		const { db, engine } = await postgresFixture();
 		const original = row();
@@ -265,7 +249,7 @@ describe("generated immutable evidence constraints", () => {
 		).toBeNull();
 	});
 	it("keeps a tenant source in primary storage before and after evidence is recorded", async () => {
-		const { db } = d1Fixture();
+		const { db } = await postgresFixture();
 		await db.insert(tediCallCosts).values({
 			id: "call",
 			orgId: "org",
@@ -283,7 +267,7 @@ describe("generated immutable evidence constraints", () => {
 			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
 				.referencedRows,
 		).toBe(1);
-		await db.insert(legacyEvidence).values(row());
+		await db.insert(evidence).values(row());
 		expect(
 			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
 				.referencedRows,
@@ -359,7 +343,7 @@ async function authorityFixture() {
 				.join("\n"),
 		);
 	await authorityTriggers(false);
-	await pg.insert(pgCallCosts).values({
+	await pg.insert(tediCallCosts).values({
 		id: "call",
 		orgId: "org",
 		tediId: "tedi",
@@ -600,11 +584,13 @@ describe("atomic source and authority fences", () => {
 		expect(await getProviderCostEvidenceCurrent(db, "org", "call")).toBeNull();
 	});
 	it.each(
-		Object.keys(getColumns(tediCallCosts)) as Array<
-			keyof typeof tediCallCosts.$inferSelect
-		>,
+		(
+			Object.keys(getColumns(tediCallCosts)) as Array<
+				keyof typeof tediCallCosts.$inferSelect
+			>
+		).filter((key) => key !== "sequence"),
 	)("fences a change to source %s inside INSERT", async (key) => {
-		const column = getColumns(pgCallCosts)[key];
+		const column = getColumns(tediCallCosts)[key];
 		const { db, engine, params } = await authorityFixture();
 		const current = params.source[key];
 		const type = column.getSQLType();

@@ -84,7 +84,7 @@ export async function writeR2ParquetArchivePartition(params: {
 	const bucket = fencedOrganizationBucket(params.bucket, ownerId);
 	const columns = parquetColumnsForRetentionTable(tableSpec);
 	const cleanRows = rows.map(
-		({ __fingerprint: _, __timestamp: _ts, __rowid: _rowid, ...rest }) => rest,
+		({ __fingerprint: _, __timestamp: _ts, ...rest }) => rest,
 	);
 	const bytes = encodeParquet(columns, cleanRows, {
 		"tedix.table": spec.tableName,

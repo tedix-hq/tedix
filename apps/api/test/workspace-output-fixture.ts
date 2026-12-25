@@ -5,7 +5,7 @@ import { onTestFinished } from "vite-plus/test";
 import { executeCoreSkillCollaboration } from "@tedix/db/queries/os-workspaces/skill-collaboration";
 import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { coreStore } from "@tedix/db/core-store/dialect";
+import { coreStore } from "@tedix/db/core-store/client-kind";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { purgeWorkspaceDocuments } from "@tedix/db/queries/durable-sqlite/os-output-revisions";

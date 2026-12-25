@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { coreTable } from "../core-store/client";
+import * as coreTables from "../schema-pg/core";
 import { skillUsageEvents } from "../schema/cognitive";
 import { tediCronExecutions } from "../schema/cron-executions";
 import { createD1Facade } from "../test/d1-facade";
@@ -92,7 +92,7 @@ const cronRun = (id: string, status: "running" | "success" | "failure") => ({
 describe("event ledger staging", () => {
 	it("copies one organization's rows before the cutoff, across pages, and keeps core", async () => {
 		const core = await coreStore();
-		const events = coreTable(core, skillUsageEvents);
+		const events = coreTables.skillUsageEvents;
 		const logs = logStore();
 		const rows = Array.from({ length: 130 }, (_, i) =>
 			usage(`u${String(i).padStart(3, "0")}`, "2026-01-15 10:00:00"),
@@ -144,7 +144,7 @@ describe("event ledger staging", () => {
 			const old = logStore();
 			const archived = usage("a", "2026-01-01T00:00:00.000Z");
 			await core
-				.insert(coreTable(core, skillUsageEvents))
+				.insert(coreTables.skillUsageEvents)
 				.values([archived, usage("b", "2026-01-02T00:00:00.000Z")]);
 			await old.insert(skillUsageEvents).values(archived);
 			await copyEventLedgerPage(core, writer, [old], scope);
@@ -172,7 +172,7 @@ describe("event ledger staging", () => {
 		const core = await coreStore();
 		const logs = logStore();
 		await core
-			.insert(coreTable(core, tediCronExecutions))
+			.insert(coreTables.tediCronExecutions)
 			.values([
 				cronRun("done", "success"),
 				cronRun("failed", "failure"),
@@ -188,7 +188,7 @@ describe("event ledger staging", () => {
 
 	it("restores missing rows into core without overwriting or bypassing replay guards", async () => {
 		const core = await coreStore();
-		const events = coreTable(core, skillUsageEvents);
+		const events = coreTables.skillUsageEvents;
 		const logs = logStore();
 		const kept = usage("kept", "2026-01-01T00:00:00.000Z");
 		const lost = usage("lost", "2026-01-02T00:00:00.000Z");
@@ -240,7 +240,7 @@ describe("event ledger staging", () => {
 
 	it("copies from core Postgres to LOGS_DB with equal digests and restores with core foreign keys", async () => {
 		const core = await coreStore();
-		const crons = coreTable(core, tediCronExecutions);
+		const crons = coreTables.tediCronExecutions;
 		await core.insert(crons).values({
 			...cronRun("finished", "success"),
 			finishedAt: "2026-01-01T00:01:00.000Z",

@@ -1,14 +1,15 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { getColumns, sql, type SQL } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore } from "../core-store/dialect";
+import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { auditEvents } from "../schema/audit-events";
-import { billingCallCostArchiveOutbox } from "../schema/billing-usage";
-import { skillRuns as schemaSkillRuns } from "../schema/cognitive";
-import { tedis as schemaTedis } from "../schema/tedis";
-import { tediCallCosts } from "../schema/tedi-usage";
+import {
+	auditEvents,
+	billingCallCostArchiveOutbox,
+	skillRuns,
+	tediCallCosts,
+	tedis,
+} from "../schema-pg/core";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
 import {
 	auditRetentionRanges,
@@ -29,7 +30,7 @@ export function tableColumnNames(tableSpec: D1RetentionTableSpec): string[] {
 
 /**
  * A row in LOGS_DB representation plus its native source fingerprint and
- * exact timestamp cursor. D1 rows also retain rowid in archive receipts.
+ * exact timestamp cursor.
  */
 export type D1RetentionRow = Record<string, JsonValue>;
 
@@ -44,19 +45,14 @@ export function d1RetentionCursor(row: D1RetentionRow): D1RetentionCursor {
 }
 
 /** Native stored columns in stable order, evaluated again by the delete fence. */
-export function rowFingerprint(
-	db: DbQueryClient,
-	tableSpec: D1RetentionTableSpec,
-): SQL {
+export function rowFingerprint(tableSpec: D1RetentionTableSpec): SQL {
 	const values = sql.join(
 		tableColumnNames(tableSpec).map(
-			(name) => sql`${tableSpec.table}.${sql.identifier(name)}`,
+			(name) => sql`${tableSpec.core}.${sql.identifier(name)}`,
 		),
 		sql`, `,
 	);
-	return coreStore(db) === "postgres"
-		? sql`jsonb_build_array(${values})::text`
-		: sql`json_array(${values})`;
+	return sql`jsonb_build_array(${values})::text`;
 }
 
 /**
@@ -72,12 +68,12 @@ export async function hasD1RetentionExpiredRows(
 ): Promise<boolean> {
 	const ranges =
 		typeof cutoff === "object"
-			? auditRetentionRanges(db, cutoff)
-			: [retentionExpiredPredicate(db, tableSpec, cutoff)];
+			? auditRetentionRanges(cutoff)
+			: [retentionExpiredPredicate(tableSpec, cutoff)];
 	const select = (range: SQL) =>
 		db
 			.select({ found: sql`1`.as("found") })
-			.from(coreTable(db, tableSpec.table))
+			.from(tableSpec.core)
 			.where(range);
 	const first = select(ranges[0]!);
 	const rows = await (
@@ -86,7 +82,7 @@ export async function hasD1RetentionExpiredRows(
 	return rows.length > 0;
 }
 
-/** Read in timestamp/primary-key order on both stores, without an insertion-order assumption. */
+/** Read in timestamp/primary-key order, without an insertion-order assumption. */
 export async function readD1RetentionPage(
 	db: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
@@ -101,35 +97,34 @@ export async function readD1RetentionPage(
 		Math.min(D1_RETENTION_PAGE_ROWS, Math.floor(limit)),
 	);
 	const timestamp = tableSpec.timestamp;
-	const id = sql`${tableSpec.table}.id`;
-	const pg = coreStore(db) === "postgres";
+	const id = sql`${tableSpec.core}.id`;
 	const position = after
-		? sql`(${timestamp}, ${id}) > (${pg && tableSpec.format === "epoch_seconds" ? sql`${after.timestamp}::timestamptz` : sql`${after.timestamp}`}, ${after.id})`
+		? sql`(${timestamp}, ${id}) > (${tableSpec.format === "epoch_seconds" ? sql`${after.timestamp}::timestamptz` : sql`${after.timestamp}`}, ${after.id})`
 		: sql`1 = 1`;
 	let candidates = sql`${timestamp} IS NOT NULL AND ${position}
-		AND ${cutoff === undefined ? sql`1 = 1` : retentionExpiredPredicate(db, tableSpec, cutoff)}`;
+		AND ${cutoff === undefined ? sql`1 = 1` : retentionExpiredPredicate(tableSpec, cutoff)}`;
 	if (typeof cutoff === "object") {
 		// Bound each action's index walk before merging. An OR or multi-action
 		// sort can scan retained payments or the entire expired telemetry tail.
 		const ranges = [
-			auditRetentionRanges(db, cutoff)[0],
+			auditRetentionRanges(cutoff)[0],
 			...[...MCP_TELEMETRY_ACTIONS].map(
 				(action) =>
-					sql`${auditEvents.action} = ${action} AND ${timestamp} < ${retentionTimestamp(db, cutoff.telemetry)}`,
+					sql`${auditEvents.action} = ${action} AND ${timestamp} < ${retentionTimestamp(cutoff.telemetry)}`,
 			),
 		];
 		candidates = sql`${id} IN (${sql.join(
 			ranges.map(
 				(range) => sql`SELECT candidate_id FROM (
-			SELECT ${id} AS candidate_id FROM ${tableSpec.table} WHERE ${position} AND ${range}
+			SELECT ${id} AS candidate_id FROM ${tableSpec.core} WHERE ${position} AND ${range}
 			ORDER BY ${timestamp}, ${id} LIMIT ${bounded}) AS retention_range`,
 			),
 			sql` UNION ALL `,
 		)})`;
 	}
 	if (onlyId !== undefined) candidates = sql`${id} = ${onlyId}`;
-	return await db.all<D1RetentionRow>(sql`SELECT ${retentionRowColumns(db, tableSpec)}
-		FROM ${tableSpec.table} WHERE ${candidates}
+	return await db.all<D1RetentionRow>(sql`SELECT ${retentionRowColumns(tableSpec)}
+		FROM ${tableSpec.core} WHERE ${candidates}
 		ORDER BY ${timestamp}, ${id} LIMIT ${bounded}`);
 }
 
@@ -153,17 +148,31 @@ export async function readD1RetentionRow(
 	return row ?? null;
 }
 
+const platformCallCostById = (id: string) => sql`id = ${id}
+		AND org_id IS NULL AND tedi_id IS NULL
+		AND session_type = 'unattributed' AND run_id IS NULL AND work_item_id IS NULL
+		AND billing_reservation_id IS NULL AND provider_execution_id IS NULL`;
+
 export async function readPlatformCallCostRetentionRow(
 	db: DbQueryClient,
 	id: string,
 ): Promise<D1RetentionRow | null> {
 	const table = D1_RETENTION_TABLES.tedi_call_costs!;
 	const [row] = await db.all<D1RetentionRow>(sql`
-		SELECT ${retentionRowColumns(db, table)} FROM ${table.table}
-		WHERE id = ${id} AND org_id IS NULL AND tedi_id IS NULL
-		AND session_type = 'unattributed' AND run_id IS NULL AND work_item_id IS NULL
-		AND billing_reservation_id IS NULL AND provider_execution_id IS NULL
-		LIMIT 1`);
+		SELECT ${retentionRowColumns(table)} FROM ${table.core}
+		WHERE ${platformCallCostById(id)} LIMIT 1`);
+	return row ?? null;
+}
+
+/** The same row as copied to a logs database, which already stores this shape. */
+export async function readPlatformCallCostLogsRow(
+	logs: DbQueryClient,
+	id: string,
+): Promise<D1RetentionRow | null> {
+	const table = D1_RETENTION_TABLES.tedi_call_costs!;
+	const [row] = await logs.all<D1RetentionRow>(sql`
+		SELECT * FROM ${table.table}
+		WHERE ${platformCallCostById(id)} LIMIT 1`);
 	return row ?? null;
 }
 
@@ -173,9 +182,9 @@ export async function listSettledCallCostsToArchive(
 	limit: number,
 ): Promise<D1RetentionRow[]> {
 	const table = D1_RETENTION_TABLES.tedi_call_costs!;
-	// Walk the bounded outbox page first so SQLite seeks the ledger by call ID.
+	// Walk the bounded outbox page first, then seek the ledger by call ID.
 	return db.all<D1RetentionRow>(sql`
-		SELECT ${retentionRowColumns(db, table)}
+		SELECT ${retentionRowColumns(table)}
 		FROM (
 			SELECT call_id FROM ${billingCallCostArchiveOutbox}
 			WHERE organization_id = ${organizationId} ORDER BY call_id LIMIT ${limit}
@@ -191,47 +200,41 @@ export async function acknowledgeSettledCallCostArchive(
 	organizationId: string,
 	callIds: readonly string[],
 ): Promise<void> {
-	await db.delete(coreTable(db, billingCallCostArchiveOutbox)).where(sql`
+	await db.delete(billingCallCostArchiveOutbox).where(sql`
 		organization_id = ${organizationId}
-		AND ${anyIds(db, billingCallCostArchiveOutbox.callId, callIds)}
+		AND ${anyIds(billingCallCostArchiveOutbox.callId, callIds)}
 	`);
 }
 
 /** Retention row projection plus its source fingerprint and exact timestamp cursor. */
-function retentionRowColumns(
-	db: DbQueryClient,
-	tableSpec: D1RetentionTableSpec,
-): SQL {
+function retentionRowColumns(tableSpec: D1RetentionTableSpec): SQL {
 	const timestamp = tableSpec.timestamp;
-	const pg = coreStore(db) === "postgres";
 	const columns = Object.values(
 		getColumns(tableSpec.table),
 	) as AnySQLiteColumn[];
 	// LOGS_DB uses the SQLite representation: JSON text, integer booleans and
 	// epoch seconds. The source fingerprint still covers the native values.
-	const projection = pg
-		? sql.join(
-				columns
-					.filter((c) => !c.generated)
-					.map((c) => {
-						const name = sql.identifier(c.name);
-						const value =
-							c.dataType === "object json"
-								? sql`${name}::text`
-								: c.dataType === "boolean"
-									? sql`CASE WHEN ${name} IS NULL THEN NULL WHEN ${name} THEN 1 ELSE 0 END`
-									: c.dataType === "object date"
-										? sql`extract(epoch FROM ${name})::double precision`
-										: c.dataType === "number" || c.dataType === "bigint"
-											? sql`${name}::double precision`
-											: name;
-						return sql`${value} AS ${name}`;
-					}),
-				sql`, `,
-			)
-		: sql`${tableSpec.table}.rowid AS __rowid, ${tableSpec.table}.*`;
-	return sql`${projection}, ${rowFingerprint(db, tableSpec)} AS __fingerprint,
-		${pg && tableSpec.format === "epoch_seconds" ? sql`${timestamp}::text` : timestamp} AS __timestamp`;
+	const projection = sql.join(
+		columns
+			.filter((c) => !c.generated)
+			.map((c) => {
+				const name = sql.identifier(c.name);
+				const value =
+					c.dataType === "object json"
+						? sql`${name}::text`
+						: c.dataType === "boolean"
+							? sql`CASE WHEN ${name} IS NULL THEN NULL WHEN ${name} THEN 1 ELSE 0 END`
+							: c.dataType === "object date"
+								? sql`extract(epoch FROM ${name})::double precision`
+								: c.dataType === "number" || c.dataType === "bigint"
+									? sql`${name}::double precision`
+									: name;
+				return sql`${value} AS ${name}`;
+			}),
+		sql`, `,
+	);
+	return sql`${projection}, ${rowFingerprint(tableSpec)} AS __fingerprint,
+		${tableSpec.format === "epoch_seconds" ? sql`${timestamp}::text` : timestamp} AS __timestamp`;
 }
 
 /** Whether rows name their tenant in `organization_id`, as tenant history readers filter them. */
@@ -243,8 +246,9 @@ export function hasD1RetentionTenantColumn(
 
 /**
  * A row by id under one organization's scope, as tenant history readers
- * filter it, keyed by column name. Works on the core store and on a logs
- * database; null when the row is absent or belongs to another organization.
+ * filter it, keyed by column name. Portable SQL over the physical table name,
+ * so it reads the core store and a logs database alike; null when the row is
+ * absent or belongs to another organization.
  */
 export async function readD1RetentionTenantRow(
 	db: DbQueryClient,
@@ -260,7 +264,7 @@ export async function readD1RetentionTenantRow(
 	);
 	const [row] = await db
 		.select(columns)
-		.from(coreTable(db, tableSpec.table))
+		.from(sql`${sql.identifier(tableSpec.tableName)}`)
 		.where(
 			sql`${sql.identifier("id")} = ${id} AND ${sql.identifier("organization_id")} = ${organizationId}`,
 		)
@@ -277,8 +281,6 @@ export async function groupD1RetentionArchiveRows(
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
 ): Promise<Map<string, D1RetentionRow[]>> {
-	const skillRuns = coreTable(db, schemaSkillRuns);
-	const tedis = coreTable(db, schemaTedis);
 	const runOrganizations = new Map<string, string>();
 	const tediOrganizations = new Map<string, string>();
 	if (tableSpec.tableName === "tedi_usage_events" && rows.length) {
@@ -286,9 +288,7 @@ export async function groupD1RetentionArchiveRows(
 			.select({ id: tedis.id, organizationId: tedis.organizationId })
 			.from(tedis)
 			.where(
-				anyIds(db, tedis.id, [
-					...new Set(rows.map((row) => String(row.tedi_id))),
-				]),
+				anyIds(tedis.id, [...new Set(rows.map((row) => String(row.tedi_id)))]),
 			);
 		for (const owner of owners)
 			tediOrganizations.set(owner.id, owner.organizationId);
@@ -299,7 +299,6 @@ export async function groupD1RetentionArchiveRows(
 			.from(skillRuns)
 			.where(
 				anyIds(
-					db,
 					skillRuns.id,
 					rows.map((row) => String(row.run_id)),
 				),

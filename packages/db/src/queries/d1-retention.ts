@@ -1,11 +1,9 @@
 import { eq, sql, type SQL } from "drizzle-orm";
-import { d1RetentionPolicies as corePolicies } from "../schema-pg/core";
-import { anyIds, coreStore } from "../core-store/dialect";
+import { auditEvents, d1RetentionPolicies } from "../schema-pg/core";
+import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { auditEvents } from "../schema/audit-events";
 import {
 	D1_RETENTION_MODES,
-	d1RetentionPolicies as archivePolicies,
 	type D1RetentionPolicyRow,
 } from "../schema/d1-retention";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
@@ -46,34 +44,28 @@ export function d1RetentionPolicyCutoff(
 		: standard;
 }
 
-export function auditRetentionRanges(
-	db: DbQueryClient,
-	cutoff: {
-		standard: number;
-		telemetry: number;
-	},
-): [SQL, SQL] {
+export function auditRetentionRanges(cutoff: {
+	standard: number;
+	telemetry: number;
+}): [SQL, SQL] {
 	return [
-		sql`${auditEvents.timestamp} < ${retentionTimestamp(db, Math.min(cutoff.standard, cutoff.telemetry))}`,
-		sql`${anyIds(db, auditEvents.action, [...MCP_TELEMETRY_ACTIONS])}
-			AND ${auditEvents.timestamp} < ${retentionTimestamp(db, cutoff.telemetry)}`,
+		sql`${auditEvents.timestamp} < ${retentionTimestamp(Math.min(cutoff.standard, cutoff.telemetry))}`,
+		sql`${anyIds(auditEvents.action, [...MCP_TELEMETRY_ACTIONS])}
+			AND ${auditEvents.timestamp} < ${retentionTimestamp(cutoff.telemetry)}`,
 	];
 }
 
 export function retentionExpiredPredicate(
-	db: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
 	cutoff: D1RetentionPolicyCutoff,
 ): SQL {
 	if (typeof cutoff !== "object")
-		return sql`${tableSpec.timestamp} < ${tableSpec.format === "epoch_seconds" ? retentionTimestamp(db, Number(cutoff)) : sql`${cutoff}`}`;
-	return sql`(${sql.join(auditRetentionRanges(db, cutoff), sql` OR `)})`;
+		return sql`${tableSpec.timestamp} < ${tableSpec.format === "epoch_seconds" ? retentionTimestamp(Number(cutoff)) : sql`${cutoff}`}`;
+	return sql`(${sql.join(auditRetentionRanges(cutoff), sql` OR `)})`;
 }
 
-export function retentionTimestamp(db: DbQueryClient, seconds: number): SQL {
-	return coreStore(db) === "postgres"
-		? sql`to_timestamp(${seconds})`
-		: sql`${seconds}`;
+export function retentionTimestamp(seconds: number): SQL {
+	return sql`to_timestamp(${seconds})`;
 }
 
 /** The exclusive cutoff value in the table's own timestamp representation. */
@@ -167,8 +159,6 @@ export function d1RetentionPolicyProblem(
 export async function listActiveD1RetentionPolicies(
 	db: DbQueryClient,
 ): Promise<D1RetentionPolicyRow[]> {
-	const d1RetentionPolicies =
-		coreStore(db) === "postgres" ? corePolicies : archivePolicies;
 	const rows = await db
 		.select()
 		.from(d1RetentionPolicies)
@@ -179,8 +169,8 @@ export async function listActiveD1RetentionPolicies(
 export async function readCallCostRetentionPolicy(db: DbQueryClient) {
 	const [policy] = await db
 		.select()
-		.from(corePolicies)
-		.where(eq(corePolicies.tableName, "tedi_call_costs"))
+		.from(d1RetentionPolicies)
+		.where(eq(d1RetentionPolicies.tableName, "tedi_call_costs"))
 		.limit(1);
 	return policy ?? null;
 }

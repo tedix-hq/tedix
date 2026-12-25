@@ -1,6 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { scopedCoreQueryDb } from "../../core-store/scope";
-import { coreStore } from "../../core-store/dialect";
+import { coreStore } from "../../core-store/client-kind";
 import type { DbQueryClient } from "../../query-client";
 
 export type CmsDatabase = DbQueryClient | D1Database;

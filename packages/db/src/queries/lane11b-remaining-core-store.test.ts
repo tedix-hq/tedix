@@ -18,7 +18,6 @@ import {
 	tediRationaleRecords,
 	tedis,
 	users,
-	workEvents,
 	workItemRelations,
 	workItems,
 } from "../schema-pg/core";
@@ -40,7 +39,6 @@ import {
 	listCanonicalBenchmarkEdges,
 	listCanonicalBenchmarkFacts,
 } from "./graph-retrieval-runtime";
-import { createHistoryReader, HISTORY_TABLES } from "./history-export";
 import { auditMemoryGraph } from "./memory-audit";
 import {
 	consumeOidcLogin,
@@ -483,40 +481,6 @@ describe("Postgres core queries", () => {
 		);
 		expect(result.facts).toMatchObject([{ id: "fact", producer: "test" }]);
 		expect(result.counts.total).toBe(1);
-	});
-
-	it("pages core history for one organization", async () => {
-		await db.insert(workItems).values({
-			id: "history-work",
-			orgId: "org",
-			title: "History",
-			workKind: "coding",
-			createdAt: at,
-			admissionSpecRevision: "spec-test",
-		});
-		await db.insert(workEvents).values({
-			id: "history-event",
-			orgId: "org",
-			workItemId: "history-work",
-			eventType: "comment",
-			actorType: "system",
-			actorId: "test",
-			occurredAt: at,
-		});
-		const reader = createHistoryReader(db);
-		const table = HISTORY_TABLES.find((x) => x.table === "work_events")!;
-		const page = {
-			from: at,
-			to: "2026-11-28T00:00:00Z",
-			after: 0,
-			highWater: await reader.highWater(table),
-		};
-		expect(
-			await reader.page(table, { ...page, organization: "org" }),
-		).toMatchObject([{ id: "history-event", __rowid: expect.any(Number) }]);
-		expect(
-			await reader.page(table, { ...page, organization: "other" }),
-		).toEqual([]);
 	});
 
 	it("counts skill flows, commons inventory, and fact citations in the knowledge market", async () => {

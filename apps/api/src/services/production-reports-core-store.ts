@@ -2,7 +2,6 @@ import {
 	LEDGER_REPORT_CURSOR_LIMIT,
 	type ProductionReportRow,
 } from "@tedix/api-contract/schemas/production-reports";
-import { coreStore } from "@tedix/db/core-store/dialect";
 import {
 	explainAgentScorecardReads,
 	explainRunnerUsageReads,
@@ -55,7 +54,7 @@ export async function runRetentionBacklog(
 		rows: report.rows.map((row) => ({ ...row })),
 		complete: report.complete,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -99,7 +98,7 @@ function planRows(
 		})),
 		complete: true,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -111,7 +110,7 @@ export async function runLegacyAppMetadataShapes(
 		rows: [{ ...(await readLegacyAppMetadataReport(db)) }],
 		complete: true,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -124,13 +123,13 @@ export async function runUnreservedTokenCalls(
 	const totals = await readUnreservedTokenCallTotals(db, window);
 	rows.push({ check: "totals", ...totals });
 	if (Date.now() >= input.deadline)
-		return { rows, complete: false, nextCursor: null, store: coreStore(db) };
+		return { rows, complete: false, nextCursor: null, store: "postgres" };
 	const paths = await listUnreservedTokenCallGroups(db, window, {
 		limit: 120,
 	});
 	rows.push(...paths.groups.map((group) => ({ check: "by_path", ...group })));
 	if (Date.now() >= input.deadline)
-		return { rows, complete: false, nextCursor: null, store: coreStore(db) };
+		return { rows, complete: false, nextCursor: null, store: "postgres" };
 	const orgs = await listUnreservedTokenCallOrganizations(db, window, {
 		limit: 60,
 	});
@@ -144,7 +143,7 @@ export async function runUnreservedTokenCalls(
 			paths.totalGroups <= paths.groups.length &&
 			orgs.totalOrganizations <= orgs.organizations.length,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -156,7 +155,7 @@ export async function runLegacySkillRunFallbacks(
 		rows: [{ ...(await readLegacySkillRunFallbacksReport(db, input.now)) }],
 		complete: true,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -169,7 +168,7 @@ export async function runLegacyDisplayStates(
 		rows: rows.map((row) => ({ ...row })),
 		complete: true,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -184,7 +183,7 @@ export async function runWorkLegacyShapes(
 		rows: report.rows.map((row) => ({ ...row })),
 		complete: report.complete,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -199,7 +198,7 @@ export async function runRetiredPluginTables(
 		rows: report.rows.map((row) => ({ ...row })),
 		complete: report.complete,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -219,7 +218,7 @@ function preflightRunner(
 			`production_report.${label}`,
 			async (db) => ({
 				...(await read(db, { deadline: input.deadline, now: input.now })),
-				store: coreStore(db),
+				store: "postgres",
 			}),
 		);
 		return { rows, complete, nextCursor: null, store };
@@ -253,7 +252,7 @@ export async function runLedgerTimestampCensus(
 		rows: [{ ...result.counts }],
 		complete: nextCursor === null,
 		nextCursor,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 
@@ -269,7 +268,7 @@ export async function runTedisWithoutRuntimeProfile(
 		rows: [{ tedisWithoutRuntimeProfile }],
 		complete: true,
 		nextCursor: null,
-		store: coreStore(db),
+		store: "postgres",
 	};
 }
 

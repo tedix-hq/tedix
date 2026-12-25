@@ -25,7 +25,6 @@ import {
 	updateChatDispatchRunId,
 	upsertChatDispatchIdempotency,
 } from "@tedix/db/queries/chat-dispatch";
-import { coreStore } from "@tedix/db/core-store/dialect";
 import { isPostgresDisconnect } from "@tedix/db/utils/query-failure";
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import {
@@ -442,11 +441,7 @@ export async function dispatchEnqueueMessage(
 					context.db,
 					mapping,
 				).catch((mappingError: unknown) => {
-					if (
-						coreStore(context.db) !== "postgres" ||
-						!isPostgresDisconnect(mappingError)
-					)
-						throw mappingError;
+					if (!isPostgresDisconnect(mappingError)) throw mappingError;
 					// Replay only the idempotent write; the pool replaces the failed connection.
 					return preserveChatDispatchRunId(context.db, mapping);
 				});

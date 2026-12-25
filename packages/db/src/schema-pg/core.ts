@@ -311,9 +311,9 @@ import type {
  *   work_case_dependencies and work_item_projections, kept until a reviewed
  *   drop migration removes them.
  *
- * Every table that also exists in the shared D1 schema (`src/schema`) keeps
- * the same table name, column keys and physical column names; `coreTable()`
- * swaps one for the other at runtime.
+ * Core queries import these tables directly. Retention copies rows into the
+ * SQLite log tables in `src/schema` by column name, so a table in
+ * `queries/d1-retention-tables.ts` keeps the same names on both sides.
  */
 import type {
 	WorkAttemptOutcome,

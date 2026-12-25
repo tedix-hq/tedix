@@ -1,5 +1,4 @@
 import { sql } from "drizzle-orm";
-import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 
 export async function readAppliedPostgresMigrations(db: DbQueryClient) {
@@ -9,32 +8,21 @@ export async function readAppliedPostgresMigrations(db: DbQueryClient) {
 	return rows.map(({ name }) => name);
 }
 
+/**
+ * The latest applied migration. core-copy's applySchema records each
+ * drizzle-pg migration in core_copy_migrations, in name (apply) order, so the
+ * row count is a rising revision id for the publication fence.
+ */
 export async function readMigrationPublicationRevision(db: DbQueryClient) {
-	if (coreStore(db) === "postgres") {
-		// core-copy's applySchema records every applied drizzle-pg migration in
-		// core_copy_migrations, in name (apply) order. The row count stands in
-		// for D1's ledger id so the publication fence compares the same
-		// {id, name} revision shape on either store.
-		const rows = await db
-			.select({
-				name: sql<string>`name`.as("name"),
-				id: sql<number>`(
-					SELECT count(*)::int FROM core_copy_migrations
-				)`.as("id"),
-			})
-			.from(sql`core_copy_migrations`)
-			.orderBy(sql`name DESC`)
-			.limit(1);
-		return rows[0] ?? null;
-	}
-	// Wrangler owns this table, outside the Drizzle migration models.
 	const rows = await db
 		.select({
-			id: sql<number>`id`.as("id"),
 			name: sql<string>`name`.as("name"),
+			id: sql<number>`(
+				SELECT count(*)::int FROM core_copy_migrations
+			)`.as("id"),
 		})
-		.from(sql`tedix_drizzle_migrations`)
-		.orderBy(sql`id DESC`)
+		.from(sql`core_copy_migrations`)
+		.orderBy(sql`name DESC`)
 		.limit(1);
 	return rows[0] ?? null;
 }

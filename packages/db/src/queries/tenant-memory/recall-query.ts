@@ -1,6 +1,5 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 
-import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import { memoryFacts } from "../../schema/memory-facts";
 import type { RecallScope } from "../memory-graph/recall-types";
@@ -67,15 +66,4 @@ export function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 			OR (${recallTime(db, sql`coalesce(newer.valid_from,newer.created_at)`)} = ${recallTime(db, sql`coalesce(${f.validFrom},${f.createdAt})`)} AND newer.id > ${f.id}))))
 		)`,
 	)!;
-}
-
-export async function withinBudget<T>(
-	db: DbQueryClient,
-	query: Parameters<DbQueryClient["batch"]>[0][number] & PromiseLike<T[]>,
-	budgetMs: number | undefined,
-): Promise<T[]> {
-	return withinStatementBudget(db, query, budgetMs, {
-		serial: true,
-		noJit: true,
-	});
 }

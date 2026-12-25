@@ -2,7 +2,6 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { getColumns, sql, StringChunk, type SQL } from "drizzle-orm";
 import { alias, pgTable, text } from "drizzle-orm/pg-core";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
-import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	retentionPartitionBoundLiteral,
@@ -102,7 +101,6 @@ export async function isPgPartitionedTable(
 	db: DbQueryClient,
 	tableName: string,
 ): Promise<boolean> {
-	if (coreStore(db) !== "postgres") return false;
 	const rows = await db
 		.select({ partitioned: sql<number>`1`.as("partitioned") })
 		.from(pgClass as unknown as SQLiteTable)
@@ -122,7 +120,6 @@ export async function listPgRetentionPartitions(
 	db: DbQueryClient,
 	spec: RetentionPartitionSpec,
 ): Promise<PgRetentionPartitionInfo[]> {
-	if (coreStore(db) !== "postgres") return [];
 	const parent = alias(pgClass, "parent");
 	const child = alias(pgClass, "child");
 	const rows = await db
@@ -178,7 +175,7 @@ export async function ensurePgRetentionPartitions(
 	spec: RetentionPartitionSpec,
 	months: readonly string[],
 ): Promise<string[]> {
-	if (coreStore(db) !== "postgres" || months.length === 0) return [];
+	if (months.length === 0) return [];
 	const uniqueMonths = [...new Set(months)].sort();
 	const names: string[] = [];
 	const statements = uniqueMonths.map((month) => {
@@ -228,7 +225,6 @@ export async function countPgRetentionPartitionRows(
 	tableSpec: D1RetentionTableSpec,
 	partitionName: string,
 ): Promise<number> {
-	if (coreStore(db) !== "postgres") return 0;
 	assertPgPartitionIdent(partitionName);
 	if (!partitionName.startsWith(`${tableSpec.tableName}_`))
 		throw new Error(
@@ -249,7 +245,6 @@ export async function hasPgRetentionPartitionGuardViolation(
 	tableSpec: D1RetentionTableSpec,
 	partitionName: string,
 ): Promise<boolean> {
-	if (coreStore(db) !== "postgres") return false;
 	assertPgPartitionIdent(partitionName);
 	if (!partitionName.startsWith(`${tableSpec.tableName}_`))
 		throw new Error(
@@ -285,7 +280,6 @@ export async function readPgRetentionPartitionPage(
 	after: D1RetentionCursor | null,
 	limit = D1_RETENTION_PAGE_ROWS,
 ): Promise<D1RetentionRow[]> {
-	if (coreStore(db) !== "postgres") return [];
 	assertPgPartitionIdent(partitionName);
 	if (!partitionName.startsWith(`${tableSpec.tableName}_`))
 		throw new Error(
@@ -337,7 +331,7 @@ export async function readPgRetentionPartitionPage(
  * Gate and execute `DROP TABLE` on an archived Postgres monthly partition.
  *
  * Refuses to drop unless:
- * - the store is Postgres and the partition is currently attached to `spec.tableName`;
+ * - the partition is currently attached to `spec.tableName`;
  * - the partition's upper bound is expired past `cutoff`;
  * - every archive partition receipt passes `logArchiveRemovalBlocker === null`
  *   and sums to `expectedRowCount` (or `expectedRowCount === 0`);
@@ -353,8 +347,6 @@ export async function dropPgRetentionPartition(
 	archivePartitions: readonly LogArchivePartition[],
 	expectedRowCount: number,
 ): Promise<boolean> {
-	if (coreStore(db) !== "postgres")
-		throw new Error("dropPgRetentionPartition requires CORE_STORE=postgres");
 	if (!isPgRetentionPartitionExpired(spec, partition, cutoff))
 		throw new Error(
 			`Refusing to drop non-expired partition ${partition.name} (to=${partition.to})`,

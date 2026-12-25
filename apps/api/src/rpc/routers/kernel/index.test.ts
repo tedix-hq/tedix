@@ -16,6 +16,10 @@ import { renderWriteDeclined } from "./write-proposal-declines";
 
 const modelRef = "workers-ai/@cf/example/route";
 
+vi.mock("@tedix/db/queries/runner-policy", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/runner-policy")>()),
+	getOrganizationRunnerPolicy: async () => undefined,
+}));
 vi.mock("@tedix/db/queries/model-catalog", async () => {
 	const { modelCatalogConfig, modelCatalogEntry } =
 		await import("@tedix/api-contract/test/model-catalog");

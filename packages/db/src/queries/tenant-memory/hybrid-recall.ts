@@ -13,7 +13,7 @@ import {
 	alias as sqliteAlias,
 	union as sqliteUnion,
 } from "drizzle-orm/sqlite-core";
-import { sqliteOnlyIndexHint } from "../../core-store/dialect";
+import { sqliteIndexHint } from "../../utils/sqlite-index-hint";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 import type { DbQueryClient } from "../../query-client";
@@ -37,7 +37,6 @@ import {
 	factLookup,
 	recallInstant,
 	recallTime,
-	withinBudget,
 } from "./recall-query";
 
 /** Rows sampled from each day adjacent to a date window, for UTC offsets. */
@@ -48,7 +47,6 @@ export async function graphRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
 	query: string,
-	budgetMs?: number,
 ): Promise<RecallCandidate[]> {
 	scope = { ...scope, ...normalizeTenantScope(scope) };
 	const terms = recallTerms(query);
@@ -125,8 +123,7 @@ export async function graphRecall(
 				or(eq(e.sourceFactId, seeds.factId), eq(e.targetFactId, seeds.factId)),
 			),
 	);
-	return withinBudget(
-		db,
+	return (
 		db
 			.with(seeds)
 			.select({
@@ -137,8 +134,7 @@ export async function graphRecall(
 			// bound-params: matched is a subquery, not a bound list.
 			.where(and(eligible(db, scope), inArray(memoryFacts.id, matched)))
 			.orderBy(desc(memoryFacts.confidence), memoryFacts.id)
-			.limit(40),
-		budgetMs,
+			.limit(40)
 	);
 }
 
@@ -146,7 +142,6 @@ export async function temporalRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
 	query: string,
-	budgetMs?: number,
 ): Promise<RecallCandidate[]> {
 	scope = { ...scope, ...normalizeTenantScope(scope) };
 	const window = recallWindow(query, new Date(scope.now ?? Date.now()));
@@ -165,26 +160,21 @@ export async function temporalRecall(
 		UNION SELECT id FROM memory_facts WHERE organization_id = ${scope.organizationId}
 		AND ${exactWindow(recallTime(db, sql`valid_to`))}
 	)`;
-	return withinBudget(
-		db,
-		db
-			.select({
-				factId: sql<string>`${memoryFacts.id}`.as("temporal_fact_id"),
-				score: decay.as("temporal_score"),
-			})
-			.from(factLookup())
-			.where(and(eligible(db, scope), candidates))
-			.orderBy(desc(decay), memoryFacts.id)
-			.limit(40),
-		budgetMs,
-	);
+	return db
+		.select({
+			factId: sql<string>`${memoryFacts.id}`.as("temporal_fact_id"),
+			score: decay.as("temporal_score"),
+		})
+		.from(factLookup())
+		.where(and(eligible(db, scope), candidates))
+		.orderBy(desc(decay), memoryFacts.id)
+		.limit(40);
 }
 
 export async function hydrateRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
 	ids: string[],
-	budgetMs?: number,
 ): Promise<Array<MemoryFact & { replacesFactIds: string[] }>> {
 	scope = { ...scope, ...normalizeTenantScope(scope) };
 	if (!ids.length) return [];
@@ -212,7 +202,7 @@ export async function hydrateRecall(
 				sql`${memoryFacts.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
 			),
 		);
-	const rows = await withinBudget(db, select, budgetMs);
+	const rows = await select;
 	return filterEvidenceBackedLessons(db, scope, rows);
 }
 /**
@@ -242,7 +232,7 @@ export async function recordRecallAccess(
 		.where(
 			and(
 				sql`${memoryFacts.id} IN (SELECT value FROM json_each(${JSON.stringify([...new Set(ids)].slice(0, 100))}))`,
-				sql`${sqliteOnlyIndexHint(memoryFacts.organizationId)} = ${orgId}`,
+				sql`${sqliteIndexHint(memoryFacts.organizationId)} = ${orgId}`,
 				or(
 					isNull(memoryFacts.lastAccessedAt),
 					sql`${memoryFacts.lastAccessedAt} <= ${cutoff}`,

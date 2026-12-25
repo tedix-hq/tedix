@@ -6,7 +6,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { createCoreStore } from "./client";
 import { coreDb, coreQueryDb } from "./scope";
-import { coreStore } from "./dialect";
+import { coreStore } from "./client-kind";
 import {
 	anyIds,
 	jsonWrite,

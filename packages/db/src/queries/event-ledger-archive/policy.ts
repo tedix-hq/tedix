@@ -1,5 +1,7 @@
 import type { EventLedgerTable } from "@tedix/api-contract/schemas/event-ledger-archive";
+import type { PgTable } from "drizzle-orm/pg-core";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import * as core from "../../schema-pg/core";
 import { skillUsageEvents } from "../../schema/cognitive";
 import { tediCronExecutions } from "../../schema/cron-executions";
 import { externalAgentWorkloadTokenUses } from "../../schema/external-agent-identity";
@@ -16,8 +18,11 @@ import { tediEmailEvents } from "../../schema/tedi-email";
 export const EVENT_LEDGER_PILOT_POLICY = "event-ledger-archive-pilot";
 
 export interface EventLedgerSpec {
+	/** The core Postgres table that keeps the source rows. */
+	core: PgTable;
+	/** The SQLite table that holds the copies in LOGS_DB. */
 	table: SQLiteTable;
-	/** Property keys on the Drizzle table. */
+	/** Property keys on both Drizzle tables. */
 	organization: string;
 	age: string;
 	/** Proposed core keep floor in days; the owning area confirms it before any delete. */
@@ -36,30 +41,35 @@ export const EVENT_LEDGER_TABLES: Readonly<
 	Record<EventLedgerTable, EventLedgerSpec>
 > = Object.freeze({
 	external_agent_workload_token_uses: {
+		core: core.externalAgentWorkloadTokenUses,
 		table: externalAgentWorkloadTokenUses,
 		organization: "organizationId",
 		age: "tokenExpiresAt",
 		floorDays: 30,
 	},
 	machine_provider_probe_results: {
+		core: core.machineProviderProbeResults,
 		table: machineProviderProbeResults,
 		organization: "organizationId",
 		age: "expiresAt",
 		floorDays: 30,
 	},
 	provider_probe_receipts: {
+		core: core.providerProbeReceipts,
 		table: providerProbeReceipts,
 		organization: "organizationId",
 		age: "expiresAt",
 		floorDays: 30,
 	},
 	provider_probe_results: {
+		core: core.providerProbeResults,
 		table: providerProbeResults,
 		organization: "organizationId",
 		age: "expiresAt",
 		floorDays: 30,
 	},
 	provider_event_deliveries: {
+		core: core.providerEventDeliveries,
 		table: providerEventDeliveries,
 		organization: "organizationId",
 		age: "createdAt",
@@ -67,18 +77,21 @@ export const EVENT_LEDGER_TABLES: Readonly<
 		terminal: { column: "status", values: ["sent", "discarded"] },
 	},
 	skill_usage_events: {
+		core: core.skillUsageEvents,
 		table: skillUsageEvents,
 		organization: "organizationId",
 		age: "createdAt",
 		floorDays: 90,
 	},
 	tedi_artifact_contribution_receipts: {
+		core: core.tediArtifactContributionReceipts,
 		table: tediArtifactContributionReceipts,
 		organization: "organizationId",
 		age: "createdAt",
 		floorDays: 90,
 	},
 	tedi_cron_executions: {
+		core: core.tediCronExecutions,
 		table: tediCronExecutions,
 		organization: "orgId",
 		age: "startedAt",
@@ -86,6 +99,7 @@ export const EVENT_LEDGER_TABLES: Readonly<
 		terminal: { column: "status", values: ["success", "failure"] },
 	},
 	tedi_email_events: {
+		core: core.tediEmailEvents,
 		table: tediEmailEvents,
 		organization: "organizationId",
 		age: "createdAt",

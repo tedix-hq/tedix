@@ -9,7 +9,7 @@ import {
 	type PgInsertValue,
 	type PgTable,
 } from "drizzle-orm/pg-core";
-import { registerCoreStore } from "@tedix/db/core-store/dialect";
+import { registerCoreStore } from "@tedix/db/core-store/client-kind";
 import { afterAll, beforeAll, onTestFinished } from "vite-plus/test";
 
 /**
@@ -41,8 +41,8 @@ export async function createApiPostgresFixture(
 
 /**
  * Mock clients that stand in for the Postgres core store, so code under test
- * builds Postgres SQL. Call at file scope: it opens one server session for the
- * file, which also loads the Postgres table map that `coreTable()` reads.
+ * accepts them as Postgres clients. Call at file scope: it opens one server
+ * session for the file, which evaluates captured SQL.
  */
 export function postgresMockStore() {
 	let session: Awaited<ReturnType<typeof createPostgresSessionStore>>;

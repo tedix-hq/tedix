@@ -1,4 +1,3 @@
-import { coreStore } from "@tedix/db/core-store/dialect";
 import {
 	type D1RetentionPolicyCutoff,
 	d1RetentionPolicyCutoff,
@@ -121,11 +120,11 @@ export async function estimateBacklog(
 	deadline: number,
 ): Promise<void> {
 	try {
-		const estimate = await timed(result.timings, "estimateMs", () =>
+		const eligibleRows = await timed(result.timings, "estimateMs", () =>
 			estimateD1RetentionBacklog(db, tableSpec, cutoff, deadline),
 		);
-		result.eligibleRows = estimate.eligibleRows;
-		result.eligibleBytes = estimate.eligibleBytes;
+		result.eligibleRows = eligibleRows;
+		result.eligibleBytes = eligibleRows;
 	} catch (error) {
 		if (error instanceof D1RetentionEstimateDeadlineError) {
 			if (result.mode === "dry_run") result.stoppedBy = "time_budget";
@@ -162,10 +161,7 @@ export async function preparePolicyTurn(
 	result.problem = d1RetentionPolicyProblem(policy);
 	const tableSpec = getD1RetentionTableSpec(policy.tableName);
 	if (result.problem || !tableSpec) return turn;
-	const partSpec =
-		coreStore(db) === "postgres"
-			? getRetentionPartitionSpec(policy.tableName)
-			: null;
+	const partSpec = getRetentionPartitionSpec(policy.tableName);
 	const isPgPartitioned =
 		partSpec !== null && (await isPgPartitionedTable(db, policy.tableName));
 	if (isPgPartitioned) {

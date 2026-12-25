@@ -28,6 +28,10 @@ vi.mock("@tedix/db/queries/data-residency", () => ({
 	listResidencyProviders: mocks.pool,
 	recordResidencyExecution: mocks.receipt,
 }));
+vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/runner-policy")>()),
+	getOrganizationRunnerPolicy: async () => undefined,
+}));
 vi.mock("@tedix/db/queries/organization-secrets", () => ({
 	getOrgSecret: mocks.secret,
 }));

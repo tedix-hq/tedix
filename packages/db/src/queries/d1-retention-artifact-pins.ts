@@ -1,13 +1,14 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, jsonRead } from "../core-store/dialect";
+import { anyIds, jsonRead } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { skillRuns as schemaSkillRuns } from "../schema/cognitive";
-import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
-import { osGadgetExecutions as schemaOsGadgetExecutions } from "../schema/os-gadget-executions";
-import { tediArtifacts as schemaTediArtifacts } from "../schema/tedi-artifacts";
-import { workEvidence as schemaWorkEvidence } from "../schema/work-evidence";
+import {
+	memoryFacts,
+	osGadgetExecutions,
+	skillRuns,
+	tediArtifacts,
+	workEvidence,
+} from "../schema-pg/core";
 import { D1_RETENTION_PAGE_ROWS } from "./d1-retention-tables";
 
 /** `/runs/<id>/` segments of a `skill://` URI; the trailing slash is implied. */
@@ -33,8 +34,7 @@ function pinKey(organizationId: unknown, id: unknown): string {
  * rows live) while the artifact ledger holds hundreds of thousands, so it is
  * read once per page and applied in memory. A correlated `NOT EXISTS` per
  * candidate row scanned every fact of the organization again for each row
- * (millions of rows read per page), which exhausted D1's CPU budget in
- * production.
+ * (millions of rows read per page).
  */
 interface D1ArtifactPins {
 	/** `organization\0runId` */
@@ -44,10 +44,6 @@ interface D1ArtifactPins {
 }
 
 async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
-	const osGadgetExecutions = coreTable(db, schemaOsGadgetExecutions);
-	const tediArtifacts = coreTable(db, schemaTediArtifacts);
-	const workEvidence = coreTable(db, schemaWorkEvidence);
-	const memoryFacts = coreTable(db, schemaMemoryFacts);
 	const pins: D1ArtifactPins = { runs: new Set(), artifacts: new Set() };
 	const facts = await db
 		.select({
@@ -55,11 +51,9 @@ async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
 			source: memoryFacts.source,
 		})
 		.from(memoryFacts)
-		// A binary prefix range seeks idx_memory_facts_source; substr scanned
-		// every organization's facts on each retention page and delete recheck.
-		.where(
-			sql`${memoryFacts.source} >= 'skill://' AND ${memoryFacts.source} < 'skill:/0'`,
-		);
+		// Compare bytes. A database with a language collation ignores the
+		// punctuation at first, so a plain `< 'skill:/0'` range finds no fact.
+		.where(sql`starts_with(${memoryFacts.source}, 'skill://')`);
 	for (const fact of facts) {
 		for (const runId of skillUriRunIds(fact.source))
 			pins.runs.add(pinKey(fact.organizationId, runId));
@@ -68,7 +62,7 @@ async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
 		.select({
 			orgId: workEvidence.orgId,
 			uri: workEvidence.uri,
-			resolvedArtifactId: jsonRead(db, workEvidence.metadata, [
+			resolvedArtifactId: jsonRead(workEvidence.metadata, [
 				"_tedixEvidence",
 				"artifactId",
 			]).mapWith(String),
@@ -107,7 +101,7 @@ async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
 				uri: tediArtifacts.uri,
 			})
 			.from(tediArtifacts)
-			.where(anyIds(db, tediArtifacts.id, chunk));
+			.where(anyIds(tediArtifacts.id, chunk));
 		for (const artifact of registered) {
 			// Evidence pins a registry artifact only inside its own organization.
 			if (!registryCandidates.get(artifact.id)?.has(artifact.organizationId))
@@ -139,7 +133,7 @@ async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
 				runId: osGadgetExecutions.runId,
 			})
 			.from(osGadgetExecutions)
-			.where(anyIds(db, osGadgetExecutions.id, chunk));
+			.where(anyIds(osGadgetExecutions.id, chunk));
 		for (const execution of executions) {
 			if (
 				execution.runId &&
@@ -167,7 +161,6 @@ export async function movableArtifactIds(
 	db: DbQueryClient,
 	rows: readonly D1ArtifactCandidate[],
 ): Promise<Set<string>> {
-	const skillRuns = coreTable(db, schemaSkillRuns);
 	const movable = new Set<string>();
 	if (rows.length === 0) return movable;
 	const pins = await loadArtifactPins(db);
@@ -193,7 +186,7 @@ export async function movableArtifactIds(
 				restartRequestedAt: skillRuns.restartRequestedAt,
 			})
 			.from(skillRuns)
-			.where(anyIds(db, skillRuns.id, chunk));
+			.where(anyIds(skillRuns.id, chunk));
 		for (const run of found) runs.set(run.id, run);
 	}
 	for (const row of rows) {
