@@ -300,9 +300,7 @@ import type {
  * The following deployed objects stay owned by drizzle-pg migrations:
  * - every trigger and trigger function;
  * - memory_facts.recall_vector and its GIN index, so ordinary full-row reads
- *   and portable snapshots do not load the trigger-maintained search vector;
- * - the retired table cutover_changes, kept until a reviewed drop migration
- *   removes it.
+ *   and portable snapshots do not load the trigger-maintained search vector.
  *
  * Core queries import these tables directly. Retention copies rows into the
  * SQLite log tables in `src/schema` by column name, so a table in
