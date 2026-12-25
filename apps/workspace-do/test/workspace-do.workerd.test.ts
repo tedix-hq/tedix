@@ -8854,6 +8854,54 @@ describe("managing conversations", () => {
 		await own.got({ ...response, preview: null, requestId: "after-delete" });
 	});
 
+	test("a chat keeps its picked model across a reconnect when a message names none", async () => {
+		const { ws, privateScope } = await fixture();
+		const send = async (
+			open: Awaited<ReturnType<typeof chat>>,
+			conversationId: string | null,
+			modelId?: string,
+		) => {
+			await ws.scriptModel(privateScope, [{ text: "An answer." }]);
+			const turnId = crypto.randomUUID();
+			open.send({
+				type: "send_turn",
+				clientTurnId: turnId,
+				conversationId,
+				text: "A message",
+				...(modelId ? { modelId } : {}),
+			});
+			await open.got({ type: "turn.accepted", turnId });
+			const result = await ws.awaitTurn(privateScope, turnId, 20_000);
+			expect(result.status).toBe("finished");
+			const [started] = ofType(
+				await ws.readEvents(privateScope, {
+					conversationId: result.conversationId,
+				}),
+				"turn.started",
+			).filter((event) => event.turnId === turnId);
+			return {
+				conversationId: result.conversationId,
+				asked: started?.requestedModelId,
+			};
+		};
+		const fresh = await chat(ws, privateScope, null, "u1");
+		onTestFinished(() => fresh.close());
+		const unpicked = await send(fresh, null);
+		expect(unpicked.asked).toBeUndefined();
+		const { conversationId } = await send(fresh, null, "faux");
+
+		const reopened = await chat(ws, privateScope, conversationId, "u1");
+		onTestFinished(() => reopened.close());
+		expect(await reopened.hello()).toMatchObject({
+			conversationModel: { conversationId, modelId: "faux" },
+		});
+		expect((await send(reopened, conversationId)).asked).toBe("faux");
+
+		const other = await chat(ws, privateScope, unpicked.conversationId, "u1");
+		onTestFinished(() => other.close());
+		expect(await other.hello()).not.toHaveProperty("conversationModel");
+	});
+
 	test("plain chat messages keep the selected tedi across a reconnect until the person switches", async () => {
 		const { ws, privateScope } = await fixture();
 		await fixtureSql(

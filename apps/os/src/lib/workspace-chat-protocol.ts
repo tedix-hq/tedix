@@ -285,6 +285,8 @@ export type WorkspaceChatLedgerEvent =
 			authorKind: "person" | "tedi";
 			/** The workspace app the person asked from. */
 			fromAppId?: string;
+			/** The model id the message asked for; absent when it named none. */
+			requestedModelId?: string;
 	  })
 	| (Stamped & { type: "turn.model"; turnId: string; model: string })
 	| (Stamped & { type: "turn.usage"; turnId: string; usage: TurnUsage })
@@ -573,6 +575,8 @@ export type WorkspaceChatControlMessage =
 			usage?: UsageTotals;
 			/** The person's approval mode in the subscribed conversation. */
 			approvalMode?: ApprovalModeState & { conversationId: string };
+			/** The model last asked for in the subscribed conversation. */
+			conversationModel?: { conversationId: string; modelId: string };
 			commandRules?: WorkspaceCommandRule[];
 			/**
 			 * The id this connection's turns are written under; a turn whose

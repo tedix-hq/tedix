@@ -103,6 +103,9 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		const latest = host.events.latestSeq();
 		const usage = host.events.usageByConversation();
 		const workspaceUsage = sumUsageTotals(usage.values());
+		const conversationModelId = conversationId
+			? host.conversationModelId(conversationId)
+			: null;
 		control(ws, {
 			type: "hello",
 			cursor: latest,
@@ -117,6 +120,14 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 						approvalMode: {
 							conversationId,
 							...approvalDefaults,
+						},
+					}
+				: {}),
+			...(conversationId && conversationModelId
+				? {
+						conversationModel: {
+							conversationId,
+							modelId: conversationModelId,
 						},
 					}
 				: {}),

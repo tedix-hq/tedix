@@ -48,7 +48,10 @@ interface Host {
 	>;
 	readonly conversations: Pick<
 		ReturnType<typeof createWorkspaceConversations>,
-		"assertConversationWritable" | "ensureConversation" | "hasConversation"
+		| "assertConversationWritable"
+		| "conversationModelId"
+		| "ensureConversation"
+		| "hasConversation"
 	>;
 	readonly running: Map<string, AbortController>;
 	readonly keepaliveMs: number;
@@ -133,6 +136,24 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (!input.denialAcknowledgment) {
 				await host.refreshModelCatalog(scope.organizationId);
 				const models = host.configuredModels();
+				const isOffered = async (id: string) =>
+					isLocalChatModelId(id)
+						? input.actorKind === "user" &&
+							!input.fromAppId &&
+							!input.resumeWorkItemId &&
+							(await host.localChatModels(scope, input.actorId)).some(
+								(model) => model.id === id,
+							)
+						: models.some((model) => model.id === id);
+				// A member's message that names no model, such as one sent before
+				// the page knew the models, stays on the conversation's model.
+				if (!input.modelId && input.memberChat && input.conversationId) {
+					const kept = host.conversations.conversationModelId(
+						input.conversationId,
+					);
+					if (kept && (await isOffered(kept)))
+						input = { ...input, modelId: kept };
+				}
 				// A person's chat with a tedi, or in their own private workspace,
 				// uses the administrator's default for a person's chat, as do reports.
 				const personChat =
@@ -148,15 +169,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 					);
 				if (!modelId)
 					throw new Error("No model is configured for workspace chat");
-				const offered = isLocalChatModelId(modelId)
-					? input.actorKind === "user" &&
-						!input.fromAppId &&
-						!input.resumeWorkItemId &&
-						(await host.localChatModels(scope, input.actorId)).some(
-							(model) => model.id === modelId,
-						)
-					: models.some((model) => model.id === modelId);
-				if (!offered)
+				if (!(await isOffered(modelId)))
 					throw new Error("This model is not configured for workspace chat");
 			}
 			const text = input.text.trim();

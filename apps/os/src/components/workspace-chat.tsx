@@ -208,8 +208,7 @@ export function WorkspaceChat({
 		useWorkspaceConversationModel({
 			conversationId,
 			personChat: Boolean(tediId) || modelDefault === "personChat",
-			models: state.models,
-			turns: state.turns,
+			state,
 		});
 	const { chatOff, send, sendNewConversation, continueTurn } =
 		useWorkspaceChatSend({

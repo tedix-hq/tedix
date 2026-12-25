@@ -49,6 +49,8 @@ export type WireControlFrame =
 			usage?: UsageTotals;
 			/** The person's approval mode in the subscribed conversation. */
 			approvalMode?: ApprovalModeState & { conversationId: string };
+			/** The model last asked for in the subscribed conversation. */
+			conversationModel?: { conversationId: string; modelId: string };
 			commandRules?: WorkspaceCommandRule[];
 			/**
 			 * The id this connection's turns are written under; a turn whose

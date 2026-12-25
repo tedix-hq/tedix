@@ -156,6 +156,26 @@ export function createWorkspaceConversationHelpers(
 		return turn ? respondingTediId(turn) : null;
 	}
 
+	/**
+	 * The model a person last asked for in this conversation; null when nobody
+	 * picked one. A report repeats the model of the message it answers, so it
+	 * does not count as a pick.
+	 */
+	function conversationModelId(conversationId: string): string | null {
+		return (
+			host.store.exec<{ model_id: string }>(
+				`SELECT json_extract(e.body, '$.requestedModelId') AS model_id
+				FROM turns t JOIN events e ON e.seq = t.first_seq
+				WHERE t.conversation_id = ?
+				AND json_extract(e.body, '$.requestedModelId') IS NOT NULL
+				AND json_extract(e.body, '$.runReport') IS NULL
+				AND json_extract(e.body, '$.commandReport') IS NULL
+				ORDER BY t.first_seq DESC LIMIT 1`,
+				conversationId,
+			)[0]?.model_id ?? null
+		);
+	}
+
 	async function importExternalConversation(
 		scope: WorkspaceScope,
 		userId: string,
@@ -346,6 +366,7 @@ export function createWorkspaceConversationHelpers(
 		listConversationTurnIds,
 		conversationRecipientTurn,
 		conversationTediId,
+		conversationModelId,
 		importExternalConversation,
 		setTitle,
 		nameConversation,

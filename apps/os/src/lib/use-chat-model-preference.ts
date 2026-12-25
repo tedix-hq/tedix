@@ -27,19 +27,19 @@ export function refForWorkspaceModelId(id: string): string {
 
 /**
  * The model a workspace chat's picker shows. A choice made in this chat comes
- * first. A chat with answers stays on the model that last answered in it; a
- * new chat starts on the person's remembered model. A model that is no longer
- * offered is skipped, ending at the first offered one.
+ * first. A chat with messages stays on the model it last used; a new chat
+ * starts on the person's remembered model. A model that is no longer offered
+ * is skipped, ending at the first offered one.
  */
 export function workspaceChatModelId(input: {
 	offered: ReadonlyArray<{ id: string }>;
 	pickedHere: string | null;
-	lastAnswered: string | null;
+	lastUsed: string | null;
 	remembered: string | null;
 }): string | undefined {
 	const offered = (id: string | null) =>
 		id !== null && input.offered.some((model) => model.id === id);
-	for (const id of [input.pickedHere, input.lastAnswered, input.remembered])
+	for (const id of [input.pickedHere, input.lastUsed, input.remembered])
 		if (offered(id)) return id ?? undefined;
 	return input.offered[0]?.id;
 }

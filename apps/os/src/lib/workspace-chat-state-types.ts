@@ -221,8 +221,11 @@ export type ChatTurn = {
 	durationMs?: number;
 	usage?: TurnUsage;
 	usageSeq?: number;
+	/** The model that answered, as its provider names it. */
 	model?: string;
 	modelSeq?: number;
+	/** The model id the message asked for, as the picker lists it. */
+	requestedModelId?: string;
 	/**
 	 * Stable key for the assistant row from first token to settled message, so
 	 * React never remounts it (the reference runtime's `answerKey`).
@@ -284,6 +287,11 @@ export type WorkspaceChatState = {
 	/** True once the object's hello has reported the workspace's conversations. */
 	conversationsLoaded: boolean;
 	models: Array<{ id: string; label: string }>;
+	/**
+	 * The model last asked for in this conversation when it was opened. A long
+	 * reply can leave that message outside the loaded history.
+	 */
+	conversationModelId: string | null;
 	/** This person's approval mode here; null until the object says. */
 	approvalMode: ApprovalModeState | null;
 	commandRules: WorkspaceCommandRule[];

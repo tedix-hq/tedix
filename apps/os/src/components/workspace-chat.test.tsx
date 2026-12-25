@@ -1183,6 +1183,104 @@ describe("WorkspaceChat", () => {
 		]);
 	});
 
+	describe("the model picked in a person's chat", () => {
+		const vertex = "gateway/vertex/google/gemini-flash-lite";
+		const models = [
+			{ id: "azure-openai/terra", label: "Terra" },
+			{ id: vertex, label: "Gemini Flash Lite" },
+		];
+		beforeEach(() => {
+			queryClient.setQueryData<unknown>(modelCatalogQueryOptions().queryKey, {
+				models: [],
+				personChatModelRef: "azure-openai/terra",
+			});
+			queryClient.setQueryData<unknown>(
+				osQuery.modelCatalog.listProviderModels.queryOptions({ input: {} })
+					.queryKey,
+				{ models: [] },
+			);
+		});
+		const click = (root: ParentNode, selector: string) =>
+			act(async () => root.querySelector<HTMLElement>(selector)!.click());
+		const expectVertex = async (fake: ReturnType<typeof fakeClient>) => {
+			await click(host, '[aria-label="Send"]');
+			expect(sendTurns(fake).at(-1)).toEqual([
+				"sendTurn",
+				expect.objectContaining({ modelId: vertex }),
+			]);
+			await click(host, '[aria-label="Chat settings"]');
+			expect(
+				document.querySelector('[aria-label="Model: Gemini Flash Lite"]'),
+			).not.toBeNull();
+		};
+
+		it("stays after the new chat gets its id and a reply under the provider's name", async () => {
+			const fake = fakeClient(null);
+			fake.set({ state: { ...fake.getSnapshot().state, models } });
+			const props = { modelDefault: "personChat" as const };
+			mount(fake, undefined, undefined, { ...props, conversationId: null });
+			await click(host, '[aria-label="Chat settings"]');
+			await click(document, '[aria-label="Model: Terra"]');
+			await act(async () =>
+				document
+					.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1]!
+					.click(),
+			);
+			sessionStorage.setItem("tedix.workspace-chat.draft.ws-1.c1", "Again");
+			act(() =>
+				fake.set({
+					state: { ...fake.getSnapshot().state, conversationId: "c1" },
+				}),
+			);
+			mount(fake, undefined, undefined, { ...props, conversationId: "c1" });
+			act(() =>
+				fake.feed([
+					{ ...started, requestedModelId: vertex },
+					{
+						type: "assistant.done",
+						seq: 2,
+						at,
+						conversationId: "c1",
+						turnId: "t1",
+						messageId: "t1",
+						text: "Two.",
+						model: "google/gemini-flash-lite",
+					},
+				]),
+			);
+			await expectVertex(fake);
+		});
+
+		it.each([
+			["its message", { requestedModelId: vertex }, null],
+			["the opening frame, when that message is not loaded", {}, vertex],
+		])(
+			"is read again from %s when the chat is reopened",
+			async (_from, asked, conversationModelId) => {
+				const fake = fakeClient("c1");
+				fake.set({
+					state: { ...fake.getSnapshot().state, models, conversationModelId },
+				});
+				fake.feed([
+					{ ...started, ...asked },
+					{
+						type: "assistant.done",
+						seq: 2,
+						at,
+						conversationId: "c1",
+						turnId: "t1",
+						messageId: "t1",
+						text: "Two.",
+						model: "google/gemini-flash-lite",
+					},
+				]);
+				sessionStorage.setItem("tedix.workspace-chat.draft.ws-1.c1", "Again");
+				mount(fake, undefined, undefined, { modelDefault: "personChat" });
+				await expectVertex(fake);
+			},
+		);
+	});
+
 	it("loads and jumps to an older unread reply, leaving its prompt above the divider", () => {
 		const fake = fakeClient("c1");
 		fake.feed(
