@@ -13,7 +13,7 @@ export const RunRequestSchema = z.object({
 	// Run-pinned source. The workflow factory only reads the snapshot captured
 	// at dispatch time, never live skill_entries rows.
 	skillSlug: z.string(),
-	skillRevision: z.number().int().nullish(),
+	skillRevision: z.number().int(),
 	workflowSource: z.string().min(1),
 	skillDoc: z.string(),
 	capabilityManifest: z.record(z.string(), z.unknown()),

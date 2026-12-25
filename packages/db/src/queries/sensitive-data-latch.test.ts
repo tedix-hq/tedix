@@ -15,8 +15,8 @@ async function fixture() {
 	await engine.exec(`INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'org-1', 'org-1'), ('org-2', 'org-2', 'org-2');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1','org-1','Tedi','tedi');
 		INSERT INTO skill_entries (id, organization_id, title, content) VALUES ('skill-1','org-1','Example','Example');
-		INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status)
-			VALUES ('run-1','org-1','skill-1','tedi-1','wf-1','production','running');
+		INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status)
+			VALUES (1, 'run-1','org-1','skill-1','tedi-1','wf-1','production','running');
 		INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, status, created_at, updated_at)
 			VALUES ('home-1','org-1','conv-1','running','now','now');
 	`);

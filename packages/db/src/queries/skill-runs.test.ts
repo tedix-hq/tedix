@@ -626,6 +626,7 @@ it("preserves an admitted personal source envelope through canonical Postgres qu
 		skillId: id,
 		tediId: id,
 		workflowInstanceId: id,
+		skillRevision: 1,
 		runtimeEnvironment: "production",
 		params: { _tedixContext: { fake: true } },
 		resourceAccessEnvelope: envelope,
@@ -643,6 +644,7 @@ it("stores workflow source once per skill/hash and resolves legacy and reference
 		skillId: "skill-1",
 		tediId: "tedi-1",
 		orgId: "org-1",
+		skillRevision: 1,
 		workflowSource: "export default { run() {} }",
 		params: {},
 		runtimeEnvironment: "production" as const,
@@ -732,6 +734,7 @@ it("refuses the run that would exceed the open-run cap of a skill", async () => 
 			{
 				runId: id,
 				workflowInstanceId: `instance-${id}`,
+				skillRevision: 1,
 				skillId: "watch-skill",
 				tediId: "tedi-1",
 				orgId: "org-1",

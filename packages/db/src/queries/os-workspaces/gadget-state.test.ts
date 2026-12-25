@@ -30,7 +30,7 @@ async function fixture() {
 
 	await exec(`INSERT INTO os_workspaces(id,organization_id,name,status,created_by_kind,created_by_id,created_at,updated_at) VALUES('ws','org','Operations','active','user','operator','2030-01-01','2030-01-01');
  INSERT INTO os_gadgets(id,organization_id,workspace_id,name,status,current_revision_id,created_by_kind,created_by_id,created_at,updated_at) VALUES('gadget','org','ws','Coordinator','active','revision','user','operator','2030-01-01','2030-01-01');
- INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,execution_epoch) VALUES('run','org','skill','tedi','workflow','production','running',0);
+ INSERT INTO skill_runs(skill_revision, id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,execution_epoch) VALUES(1, 'run','org','skill','tedi','workflow','production','running',0);
  INSERT INTO os_gadget_executions(id,organization_id,workspace_id,gadget_id,revision_id,revision,status,granted_capabilities,policy_decision,run_id,tedi_id,runtime_environment,created_by_kind,created_by_id,resource_access_envelope,execution_epoch,created_at) VALUES('execution','org','ws','gadget','revision',1,'running','["os.gadget.state.write"]','{"allowed":true}','run','tedi','production','tedi','tedi','{"version":1,"sources":[]}',0,'2030-01-01');`);
 	const params: MutateGadgetStateParams = {
 		organizationId: "org",

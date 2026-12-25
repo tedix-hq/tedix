@@ -12,7 +12,7 @@ import { loadTediSecrets } from "./platform-client-factory";
 
 /** Keep canonical outcome evidence when exposing the simpler MCP transcript. */
 export function ledgerMessageForRead(message: TediMessage) {
-	const ts = Date.parse(message.createdAt) || Date.now();
+	const ts = Date.parse(message.createdAt);
 	return {
 		role: message.role,
 		content: message.content,

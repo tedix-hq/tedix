@@ -251,7 +251,6 @@ describe("runtime-submission-bridge", () => {
 		});
 
 		it.each([
-			["legacy row with a NULL phase", { phase: null }],
 			[
 				"input already applied",
 				{ inputAppliedAt: new Date(now - lease).toISOString() },

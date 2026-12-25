@@ -119,12 +119,7 @@ describe("legacy production reports", () => {
 				skill("skill-current", "export default {};"),
 				skill("skill-empty", null),
 			]);
-		const run = (
-			id: string,
-			skillId: string,
-			startedAt: string,
-			extra: Pick<Partial<typeof skillRuns.$inferInsert>, "skillRevision"> = {},
-		) => ({
+		const run = (id: string, skillId: string, startedAt: string) => ({
 			id,
 			organizationId: "org-1",
 			skillId,
@@ -133,17 +128,10 @@ describe("legacy production reports", () => {
 			runtimeEnvironment: "production" as const,
 			startedAt,
 			skillRevision: 1,
-			...extra,
 		});
-		await db.insert(skillRuns).values([
-			run("run-old-null", "skill-current", "2026-12-01T00:04:00Z", {
-				skillRevision: null,
-			}),
-			run("run-latest", "skill-current", "2026-12-02T00:00:00Z"),
-			run("run-latest-null", "skill-guard", "2026-12-03T00:00:00Z", {
-				skillRevision: null,
-			}),
-		]);
+		await db
+			.insert(skillRuns)
+			.values([run("run-latest", "skill-current", "2026-12-02T00:00:00Z")]);
 		const submission = (
 			id: string,
 			status: "admitted" | "running" | "reserved" | "settled",
@@ -241,8 +229,6 @@ describe("legacy production reports", () => {
 			),
 		).toEqual({
 			factoryWorkflowsWithSlotGuard: 1,
-			runsWithoutRevision: 2,
-			latestRunsWithoutRevision: 1,
 			openWorkflowSubmissionsWithoutEpoch: 2,
 			ownerToolApprovalsWithoutDispatchHash: 1,
 			repoCommitApprovalsWithoutFingerprint: 1,

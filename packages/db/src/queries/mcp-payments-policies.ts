@@ -6,11 +6,10 @@
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { mcpPaymentPolicies } from "../schema-pg/core";
-import {
-	type McpPaymentPolicy,
-	type NewMcpPaymentPolicy,
-} from "../schema/mcp-payments";
+import { type McpPaymentPolicy } from "../schema/mcp-payments";
 import { nowTimestamp } from "./mcp-payments-sql";
+
+type NewMcpPaymentPolicy = typeof mcpPaymentPolicies.$inferInsert;
 
 export interface ListMcpPaymentPoliciesOptions {
 	organizationId: string;

@@ -111,8 +111,8 @@ it("uses latest stamps for darkness and first stamps for participation on active
 	await engine.query(
 		`
 		INSERT INTO skill_runs
-			(id, organization_id, tedi_id, skill_slug, status, started_at, created_by, skill_id, workflow_instance_id, runtime_environment)
-		VALUES ('scheduled', $1, $2, 'platform-objective-review-dogfood', 'completed', $3, 'schedule', 'skill', 'workflow', 'production')
+			(skill_revision, id, organization_id, tedi_id, skill_slug, status, started_at, created_by, skill_id, workflow_instance_id, runtime_environment)
+		VALUES (1, 'scheduled', $1, $2, 'platform-objective-review-dogfood', 'completed', $3, 'schedule', 'skill', 'workflow', 'production')
 	`,
 		[ORG, TEDI, hoursAgo(6)],
 	);
@@ -243,13 +243,13 @@ it("selects latest scoped cron executions, counts and schedules", async () => {
 			 ('leg-foreign-tedi', 'tedi-other', ${ORG}, 'brain-reflection', 'run-foreign-tedi', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'leg-foreign-tedi')`,
 	);
 	await db.run(
-		sql`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by, skill_id, workflow_instance_id, runtime_environment)
+		sql`INSERT INTO skill_runs (skill_revision, id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by, skill_id, workflow_instance_id, runtime_environment)
 			 VALUES
-			 ('sr-obj-new', ${ORG}, ${TEDI}, 'platform-objective-review-dogfood', 'failed', ${hoursAgo(1)}, ${hoursAgo(0.5)}, 'schedule', 'sk-1', 'sr-obj-new', 'test'),
-			 ('sr-growth-null', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'running', NULL, NULL, 'schedule', 'sk-3', 'sr-growth-null', 'test'),
-			 ('sr-growth-real', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'completed', ${hoursAgo(30)}, ${hoursAgo(29)}, 'schedule', 'sk-3', 'sr-growth-real', 'test'),
-			 ('sr-foreign-org', 'org-other', ${TEDI}, 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule', 'sk-2', 'sr-foreign-org', 'test'),
-			 ('sr-foreign-tedi', ${ORG}, 'tedi-other', 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule', 'sk-3', 'sr-foreign-tedi', 'test')`,
+			 (1, 'sr-obj-new', ${ORG}, ${TEDI}, 'platform-objective-review-dogfood', 'failed', ${hoursAgo(1)}, ${hoursAgo(0.5)}, 'schedule', 'sk-1', 'sr-obj-new', 'test'),
+			 (1, 'sr-growth-null', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'running', NULL, NULL, 'schedule', 'sk-3', 'sr-growth-null', 'test'),
+			 (1, 'sr-growth-real', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'completed', ${hoursAgo(30)}, ${hoursAgo(29)}, 'schedule', 'sk-3', 'sr-growth-real', 'test'),
+			 (1, 'sr-foreign-org', 'org-other', ${TEDI}, 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule', 'sk-2', 'sr-foreign-org', 'test'),
+			 (1, 'sr-foreign-tedi', ${ORG}, 'tedi-other', 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule', 'sk-3', 'sr-foreign-tedi', 'test')`,
 	);
 	await db.run(
 		sql`INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, enabled, cron, params, next_fire_at) VALUES

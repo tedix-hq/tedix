@@ -4,8 +4,9 @@ import {
 	tenantToolPolicyMountRevisions,
 } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
-import { type NewTenantToolPolicyRow } from "../../schema/tenant-tool-policy";
 import { tenantPolicySubjectKey } from "./subject-key";
+
+export type NewTenantToolPolicyRow = typeof tenantToolPolicies.$inferInsert;
 
 /** Atomically create on an empty mount or replace the latest unrevoked revision. */
 export async function replaceTenantToolPolicy(
@@ -33,7 +34,7 @@ export async function replaceTenantToolPolicy(
 			.insert(tenantToolPolicies)
 			.select(
 				// Raw: a FROM-less SELECT gated only by EXISTS fences; Drizzle selects need a FROM.
-				sql`SELECT ${row.id}, ${row.organizationId}, ${row.appId}, ${row.rootAppId}, ${row.mountedToolId}, ${row.toolRowId}, ${row.toolDigest}, ${row.ruleDigest}, ${sql.param(row.mountDescriptor ?? null, tenantToolPolicies.mountDescriptor)}::jsonb, ${row.mountDigest ?? null}, ${row.resourceGenerationDigest ?? null}, ${sql.param(row.predicate, tenantToolPolicies.predicate)}::jsonb, ${sql.param(row.effect, tenantToolPolicies.effect)}::jsonb, ${sql.param(row.policySet ?? null, tenantToolPolicies.policySet)}::jsonb, ${row.createdBy}, ${row.createdAt}, ${row.revokedAt ?? null} WHERE (${expectedId} IS NULL AND NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS existing WHERE existing.organization_id = ${row.organizationId} AND existing.root_app_id = ${row.rootAppId} AND existing.mounted_tool_id = ${row.mountedToolId} AND existing.subject_key = ${subjectKey})) OR (${expectedId} IS NOT NULL AND EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS fence LEFT JOIN tenant_tool_policies AS previous ON previous.id = fence.policy_id AND previous.organization_id = fence.organization_id WHERE fence.organization_id = ${row.organizationId} AND fence.root_app_id = ${row.rootAppId} AND fence.mounted_tool_id = ${row.mountedToolId} AND fence.subject_key = ${subjectKey} AND fence.policy_id = ${expectedId} AND ((previous.id IS NOT NULL AND previous.revoked_at IS NULL AND ${!regrantRevoked && !recoverDeleted}) OR (previous.id IS NOT NULL AND previous.revoked_at IS NOT NULL AND ${regrantRevoked}) OR (previous.id IS NULL AND ${recoverDeleted})) AND fence.sequence = (SELECT MAX(newer.sequence) FROM tenant_tool_policy_mount_revisions AS newer WHERE newer.organization_id = fence.organization_id AND newer.root_app_id = fence.root_app_id AND newer.mounted_tool_id = fence.mounted_tool_id AND newer.subject_key = fence.subject_key)))`,
+				sql`SELECT ${row.id}, ${row.organizationId}, ${row.appId}, ${row.rootAppId}, ${row.mountedToolId}, ${row.toolRowId}, ${row.toolDigest}, ${row.ruleDigest}, ${sql.param(row.mountDescriptor, tenantToolPolicies.mountDescriptor)}::jsonb, ${row.mountDigest}, ${row.resourceGenerationDigest ?? null}, ${sql.param(row.predicate, tenantToolPolicies.predicate)}::jsonb, ${sql.param(row.effect, tenantToolPolicies.effect)}::jsonb, ${sql.param(row.policySet, tenantToolPolicies.policySet)}::jsonb, ${row.createdBy}, ${row.createdAt}, ${row.revokedAt ?? null} WHERE (${expectedId} IS NULL AND NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS existing WHERE existing.organization_id = ${row.organizationId} AND existing.root_app_id = ${row.rootAppId} AND existing.mounted_tool_id = ${row.mountedToolId} AND existing.subject_key = ${subjectKey})) OR (${expectedId} IS NOT NULL AND EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS fence LEFT JOIN tenant_tool_policies AS previous ON previous.id = fence.policy_id AND previous.organization_id = fence.organization_id WHERE fence.organization_id = ${row.organizationId} AND fence.root_app_id = ${row.rootAppId} AND fence.mounted_tool_id = ${row.mountedToolId} AND fence.subject_key = ${subjectKey} AND fence.policy_id = ${expectedId} AND ((previous.id IS NOT NULL AND previous.revoked_at IS NULL AND ${!regrantRevoked && !recoverDeleted}) OR (previous.id IS NOT NULL AND previous.revoked_at IS NOT NULL AND ${regrantRevoked}) OR (previous.id IS NULL AND ${recoverDeleted})) AND fence.sequence = (SELECT MAX(newer.sequence) FROM tenant_tool_policy_mount_revisions AS newer WHERE newer.organization_id = fence.organization_id AND newer.root_app_id = fence.root_app_id AND newer.mounted_tool_id = fence.mounted_tool_id AND newer.subject_key = fence.subject_key)))`,
 			)
 			.returning(),
 		db
@@ -112,7 +113,7 @@ export async function listDeletedTenantPolicyFences(
 			and(
 				eq(fence.organizationId, organizationId),
 				isNull(tenantToolPolicies.id),
-				sql`${fence.sequence} = (SELECT MAX(newer.sequence) FROM tenant_tool_policy_mount_revisions AS newer WHERE newer.organization_id = ${fence.organizationId} AND newer.root_app_id = ${fence.rootAppId} AND newer.mounted_tool_id = ${fence.mountedToolId} AND newer.subject_key IS NOT DISTINCT FROM ${fence.subjectKey})`,
+				sql`${fence.sequence} = (SELECT MAX(newer.sequence) FROM tenant_tool_policy_mount_revisions AS newer WHERE newer.organization_id = ${fence.organizationId} AND newer.root_app_id = ${fence.rootAppId} AND newer.mounted_tool_id = ${fence.mountedToolId} AND newer.subject_key = ${fence.subjectKey})`,
 			),
 		)
 		.limit(500);
@@ -182,7 +183,7 @@ export async function findTenantToolPolicySubjectFences(
 				eq(fence.organizationId, scope.organizationId),
 				eq(fence.rootAppId, scope.rootAppId),
 				eq(fence.mountedToolId, scope.mountedToolId),
-				sql`${fence.sequence} = (SELECT MAX(other.sequence) FROM tenant_tool_policy_mount_revisions AS other WHERE other.organization_id = ${fence.organizationId} AND other.root_app_id = ${fence.rootAppId} AND other.mounted_tool_id = ${fence.mountedToolId} AND other.subject_key IS NOT DISTINCT FROM ${fence.subjectKey})`,
+				sql`${fence.sequence} = (SELECT MAX(other.sequence) FROM tenant_tool_policy_mount_revisions AS other WHERE other.organization_id = ${fence.organizationId} AND other.root_app_id = ${fence.rootAppId} AND other.mounted_tool_id = ${fence.mountedToolId} AND other.subject_key = ${fence.subjectKey})`,
 			),
 		)
 		.orderBy(fence.subjectKey, fence.sequence);
@@ -215,7 +216,7 @@ export async function findTenantToolPolicyCandidatesBySource(
 				scope.subjectKeys
 					? or(...scope.subjectKeys.map((key) => eq(fence.subjectKey, key)))
 					: undefined,
-				sql`${fence.sequence} = (SELECT MAX(other.sequence) FROM tenant_tool_policy_mount_revisions AS other WHERE other.organization_id = ${fence.organizationId} AND other.root_app_id = ${fence.rootAppId} AND other.mounted_tool_id = ${fence.mountedToolId} AND other.subject_key IS NOT DISTINCT FROM ${fence.subjectKey})`,
+				sql`${fence.sequence} = (SELECT MAX(other.sequence) FROM tenant_tool_policy_mount_revisions AS other WHERE other.organization_id = ${fence.organizationId} AND other.root_app_id = ${fence.rootAppId} AND other.mounted_tool_id = ${fence.mountedToolId} AND other.subject_key = ${fence.subjectKey})`,
 			),
 		);
 	return db
@@ -268,7 +269,7 @@ export async function hasTenantToolPolicyFenceForSource(
 			and(
 				eq(fence.organizationId, scope.organizationId),
 				scope.rootAppId ? eq(fence.rootAppId, scope.rootAppId) : undefined,
-				sql`${fence.sequence} = (SELECT MAX(other.sequence) FROM tenant_tool_policy_mount_revisions AS other WHERE other.organization_id = ${fence.organizationId} AND other.root_app_id = ${fence.rootAppId} AND other.mounted_tool_id = ${fence.mountedToolId} AND other.subject_key IS NOT DISTINCT FROM ${fence.subjectKey})`,
+				sql`${fence.sequence} = (SELECT MAX(other.sequence) FROM tenant_tool_policy_mount_revisions AS other WHERE other.organization_id = ${fence.organizationId} AND other.root_app_id = ${fence.rootAppId} AND other.mounted_tool_id = ${fence.mountedToolId} AND other.subject_key = ${fence.subjectKey})`,
 				or(
 					isNull(fence.sourceAppId),
 					isNull(fence.sourceToolId),

@@ -87,8 +87,8 @@ async function workflowCoreFixture(runId?: string, status = "completed") {
 		`);
 		if (runId)
 			await fixture.engine.query(
-				`INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
-				 runtime_environment, status) VALUES ($1, $1, 'org-1', 'skill-1', 'tedi-1', 'production', $2)`,
+				`INSERT INTO skill_runs (skill_revision, id, workflow_instance_id, organization_id, skill_id, tedi_id,
+				 runtime_environment, status) VALUES (1, $1, $1, 'org-1', 'skill-1', 'tedi-1', 'production', $2)`,
 				[runId, status],
 			);
 		return {
@@ -758,8 +758,8 @@ const factoryContext = {
 test("a resumed factory run keeps its pinned context instead of resolving a newer blueprint", async () => {
 	await using fixture = await workflowCoreFixture("run-factory");
 	await fixture.engine.exec(`
-		INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id, runtime_environment, status)
-		VALUES ('unbound-factory-run', 'unbound-factory-run', 'org-1', 'skill-1', 'tedi-1', 'production', 'completed')
+		INSERT INTO skill_runs (skill_revision, id, workflow_instance_id, organization_id, skill_id, tedi_id, runtime_environment, status)
+		VALUES (1, 'unbound-factory-run', 'unbound-factory-run', 'org-1', 'skill-1', 'tedi-1', 'production', 'completed')
 	`);
 	const { env } = fixture;
 	const load = (
@@ -1431,15 +1431,15 @@ test("the reconciler only sees its own environment's runs and does not starve la
 	const { db, engine } = fixture;
 	await engine.exec(`
 		INSERT INTO skill_runs
-			(id, workflow_instance_id, organization_id, skill_id, tedi_id, params,
+			(skill_revision, id, workflow_instance_id, organization_id, skill_id, tedi_id, params,
 			 status, error, execution_epoch, runtime_environment, started_at)
 		VALUES
-			('prod-old', 'wf-prod-old', 'org-1', 'skill-1', 'tedi-1', '{}', 'running', NULL, 0, 'production', '2026-07-11T00:00:00.000Z'),
-			('stage-run', 'wf-stage', 'org-1', 'skill-1', 'tedi-1', '{}', 'running', NULL, 0, 'staging', '2026-07-11T00:00:30.000Z'),
-			('prod-run', 'wf-prod', 'org-1', 'skill-1', 'tedi-1', '{}', 'queued', NULL, 0, 'production', '2026-07-11T00:01:00.000Z'),
-			('prod-marker-collision', 'wf-marker-collision', 'org-1', 'skill-1', 'tedi-1', '{}', 'running', 'REVOKED_TOKEN_REFRESH_FAILED', 0, 'production', '2026-07-11T00:01:30.000Z'),
-			('prod-admission', 'wf-admission', 'org-1', 'skill-1', 'tedi-1', '{}', 'failed', 'WORKFLOW_ADMISSION_CREATE_FAILED: timeout', 0, 'production', '2026-07-11T00:02:00.000Z'),
-			('prod-done', 'wf-done', 'org-1', 'skill-1', 'tedi-1', '{}', 'completed', NULL, 0, 'production', '2026-07-11T00:03:00.000Z');
+			(1, 'prod-old', 'wf-prod-old', 'org-1', 'skill-1', 'tedi-1', '{}', 'running', NULL, 0, 'production', '2026-07-11T00:00:00.000Z'),
+			(1, 'stage-run', 'wf-stage', 'org-1', 'skill-1', 'tedi-1', '{}', 'running', NULL, 0, 'staging', '2026-07-11T00:00:30.000Z'),
+			(1, 'prod-run', 'wf-prod', 'org-1', 'skill-1', 'tedi-1', '{}', 'queued', NULL, 0, 'production', '2026-07-11T00:01:00.000Z'),
+			(1, 'prod-marker-collision', 'wf-marker-collision', 'org-1', 'skill-1', 'tedi-1', '{}', 'running', 'REVOKED_TOKEN_REFRESH_FAILED', 0, 'production', '2026-07-11T00:01:30.000Z'),
+			(1, 'prod-admission', 'wf-admission', 'org-1', 'skill-1', 'tedi-1', '{}', 'failed', 'WORKFLOW_ADMISSION_CREATE_FAILED: timeout', 0, 'production', '2026-07-11T00:02:00.000Z'),
+			(1, 'prod-done', 'wf-done', 'org-1', 'skill-1', 'tedi-1', '{}', 'completed', NULL, 0, 'production', '2026-07-11T00:03:00.000Z');
 	`);
 	const productionScan = await listNonTerminalRuns(db, "production", 10);
 	assert.deepEqual(
@@ -1481,9 +1481,9 @@ async function createLifecycleDb() {
 			('run-rationale-failure', 'running', NULL, NULL, NULL, '2026-07-11T00:00:02.000Z', NULL),
 			('run-admission-recovery', 'failed', NULL, 'WORKFLOW_ADMISSION_CREATE_FAILED: timeout', NULL, '2026-07-11T00:00:02.000Z', NULL)
 		)
-		INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
+		INSERT INTO skill_runs (skill_revision, id, workflow_instance_id, organization_id, skill_id, tedi_id,
 			runtime_environment, status, result, error, cost_summary, started_at, completed_at)
-		SELECT id, id, 'org-1', 'skill-1', 'tedi-1', 'production',
+		SELECT 1, id, id, 'org-1', 'skill-1', 'tedi-1', 'production',
 			status, result::jsonb, error, cost_summary::jsonb, started_at, completed_at
 		FROM fixtures;
 		INSERT INTO tedi_rationale_records
@@ -2236,9 +2236,9 @@ test("call receipt listing pages past its limit without loss and ignores other r
 	await using fixture = await workflowCoreFixture();
 	const { db, engine } = fixture;
 	await engine.exec(`
-		INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id, runtime_environment)
-		VALUES ('run-receipts', 'run-receipts', 'org-1', 'skill-1', 'tedi-1', 'production'),
-			('other-run', 'other-run', 'org-1', 'skill-1', 'tedi-1', 'production');
+		INSERT INTO skill_runs (skill_revision, id, workflow_instance_id, organization_id, skill_id, tedi_id, runtime_environment)
+		VALUES (1, 'run-receipts', 'run-receipts', 'org-1', 'skill-1', 'tedi-1', 'production'),
+			(1, 'other-run', 'other-run', 'org-1', 'skill-1', 'tedi-1', 'production');
 		INSERT INTO skill_run_artifacts (id, run_id, path, content_inline)
 		SELECT 'receipt-' || i, 'run-receipts',
 			'epochs/2/steps/read/1/attempts/1/calls/run/' || lpad(i::text, 3, '0') || '.json', '{}'

@@ -2,16 +2,14 @@
 
 import { and, desc, eq, lt } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import type {
-	RuntimeSubmission,
-	RuntimeSubmissionAttempt,
-} from "../../schema/runtime-submissions";
+import type { RuntimeSubmissionAttempt } from "../../schema/runtime-submissions";
 import {
 	runtimeSubmissionAttempts,
 	runtimeSubmissions,
 } from "../../schema-pg/core";
 
-export type { RuntimeSubmission, RuntimeSubmissionAttempt };
+export type RuntimeSubmission = typeof runtimeSubmissions.$inferSelect;
+export type { RuntimeSubmissionAttempt };
 
 export async function getSubmissionById(
 	db: DbClient,

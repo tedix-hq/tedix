@@ -1,0 +1,211 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "4de1573e-880b-4284-ae2f-666646a04835",
+	"prevIds": ["ba56c8eb-852c-405f-bf94-a305bc16257f"],
+	"footprints": [
+		{
+			"statementType": "alter_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"mcp_payment_accounts",
+				"network"
+			],
+			"writes": ["s|colprop|public.mcp_payment_accounts.network.default"],
+			"reads": [
+				"n|tbl|public.mcp_payment_accounts",
+				"n|sch|public",
+				"n|col|public.mcp_payment_accounts.network"
+			],
+			"sqlHash": "9b82a59b0fd5366e"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"mcp_payment_policies",
+				"network"
+			],
+			"writes": ["s|colprop|public.mcp_payment_policies.network.default"],
+			"reads": [
+				"n|tbl|public.mcp_payment_policies",
+				"n|sch|public",
+				"n|col|public.mcp_payment_policies.network"
+			],
+			"sqlHash": "6d708b24ef1b649d"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "organizations", "features"],
+			"writes": [
+				"s|colprop|public.organizations.features.notNull",
+				"s|colprop|public.organizations.features.default"
+			],
+			"reads": [
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.organizations.features"
+			],
+			"sqlHash": "d738ac4f37d7099a"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "runtime_submissions", "phase"],
+			"writes": ["s|colprop|public.runtime_submissions.phase.notNull"],
+			"reads": [
+				"n|tbl|public.runtime_submissions",
+				"n|sch|public",
+				"n|col|public.runtime_submissions.phase"
+			],
+			"sqlHash": "7058098896e13f4d"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "skill_runs", "skill_revision"],
+			"writes": ["s|colprop|public.skill_runs.skill_revision.notNull"],
+			"reads": [
+				"n|tbl|public.skill_runs",
+				"n|sch|public",
+				"n|col|public.skill_runs.skill_revision"
+			],
+			"sqlHash": "fdeb91ebd288256e"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tenant_tool_policies",
+				"mount_descriptor"
+			],
+			"writes": [
+				"s|colprop|public.tenant_tool_policies.mount_descriptor.notNull"
+			],
+			"reads": [
+				"n|tbl|public.tenant_tool_policies",
+				"n|sch|public",
+				"n|col|public.tenant_tool_policies.mount_descriptor"
+			],
+			"sqlHash": "0ea82764005dfb23"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tenant_tool_policies",
+				"mount_digest"
+			],
+			"writes": ["s|colprop|public.tenant_tool_policies.mount_digest.notNull"],
+			"reads": [
+				"n|tbl|public.tenant_tool_policies",
+				"n|sch|public",
+				"n|col|public.tenant_tool_policies.mount_digest"
+			],
+			"sqlHash": "13b5aec8f3bbbd1e"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tenant_tool_policies",
+				"policy_set"
+			],
+			"writes": ["s|colprop|public.tenant_tool_policies.policy_set.notNull"],
+			"reads": [
+				"n|tbl|public.tenant_tool_policies",
+				"n|sch|public",
+				"n|col|public.tenant_tool_policies.policy_set"
+			],
+			"sqlHash": "211235e1f046c33e"
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tenant_tool_policy_mount_revisions",
+				"subject_key"
+			],
+			"writes": [
+				"s|colprop|public.tenant_tool_policy_mount_revisions.subject_key.notNull"
+			],
+			"reads": [
+				"n|tbl|public.tenant_tool_policy_mount_revisions",
+				"n|sch|public",
+				"n|col|public.tenant_tool_policy_mount_revisions.subject_key"
+			],
+			"sqlHash": "11dc240e350af6b3"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"mcp_payment_accounts\",\"network\"]",
+			"set": {
+				"default": null
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"mcp_payment_policies\",\"network\"]",
+			"set": {
+				"default": null
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"organizations\",\"features\"]",
+			"set": {
+				"notNull": true,
+				"default": "'{\"os\":false}'"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"runtime_submissions\",\"phase\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"skill_runs\",\"skill_revision\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"tenant_tool_policies\",\"mount_descriptor\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"tenant_tool_policies\",\"mount_digest\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"tenant_tool_policies\",\"policy_set\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"tenant_tool_policy_mount_revisions\",\"subject_key\"]",
+			"set": {
+				"notNull": true
+			}
+		}
+	]
+}

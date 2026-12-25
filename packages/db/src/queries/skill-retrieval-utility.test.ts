@@ -86,7 +86,7 @@ describe("skill retrieval utility", () => {
 			otherTedi,
 		);
 		await engine.query(
-			`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES ($1, $2, $3, $4, $5, $1, 'production')`,
+			`INSERT INTO skill_runs (skill_revision, id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES (1, $1, $2, $3, $4, $5, $1, 'production')`,
 			[RUN, ORG, otherTedi, SKILL, TURN],
 		);
 		await engine.query(
@@ -139,7 +139,7 @@ describe("skill retrieval utility", () => {
 			completion,
 		);
 		await engine.query(
-			`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES ($1, $2, $3, $4, $5, $1, 'production')`,
+			`INSERT INTO skill_runs (skill_revision, id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES (1, $1, $2, $3, $4, $5, $1, 'production')`,
 			[RUN, ORG, TEDI, SKILL, TURN],
 		);
 		await engine.query(

@@ -77,7 +77,7 @@ export async function dispatchGovernedGadgetExecution(
 		idempotencyKey: params.idempotencyKey,
 		skillId: skill.id,
 		skillSlug: skill.slug,
-		skillRevision: skill.revision ?? null,
+		skillRevision: skill.revision,
 		orgId: params.orgId,
 		tediId: params.tediId,
 		params: {

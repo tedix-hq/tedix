@@ -127,6 +127,7 @@ async function seedRun(
 		skillId: "skill",
 		tediId: "tedi",
 		workflowInstanceId: runId,
+		skillRevision: 1,
 		params: {},
 		runtimeEnvironment: "development",
 		...run,

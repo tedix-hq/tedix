@@ -45,8 +45,8 @@ async function seed(options: { tediOwner?: string | null } = {}) {
 		db,
 		failRun: (id: string, error: string, workItemId?: string) =>
 			engine.query(
-				`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, error, created_by, work_item_id, started_at, completed_at)
-				 VALUES ($1, 'org', $2, 'tedi', $3, 'production', 'failed', $4, 'schedule', $5, $6, $6)`,
+				`INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, error, created_by, work_item_id, started_at, completed_at)
+				 VALUES (1, $1, 'org', $2, 'tedi', $3, 'production', 'failed', $4, 'schedule', $5, $6, $6)`,
 				[id, SKILL, `wf-${id}`, error, workItemId ?? null, T0],
 			),
 		notices: async () =>

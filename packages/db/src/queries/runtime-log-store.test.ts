@@ -190,6 +190,7 @@ async function split() {
 		skillId: "skill-1",
 		tediId: TEDI,
 		workflowInstanceId: "run-1",
+		skillRevision: 1,
 		runtimeEnvironment: "development",
 	});
 	logs.tedi("e1", "2026-09-01T00:00:00.000Z");

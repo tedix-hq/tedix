@@ -54,7 +54,7 @@ it("counts each automation source without leaking rows, separates delivery healt
 			[id, enabled, future, before],
 		);
 		await engine.query(
-			"INSERT INTO skill_runs (id, workflow_instance_id, skill_id, organization_id, tedi_id, runtime_environment, status, started_at, completed_at, params) VALUES ($1,$1,$1,'a','factory','production','completed',$2,'2026-01-01T11:01:00Z','{}')",
+			"INSERT INTO skill_runs (skill_revision, id, workflow_instance_id, skill_id, organization_id, tedi_id, runtime_environment, status, started_at, completed_at, params) VALUES (1, $1,$1,$1,'a','factory','production','completed',$2,'2026-01-01T11:01:00Z','{}')",
 			[id, before],
 		);
 	}

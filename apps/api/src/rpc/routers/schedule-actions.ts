@@ -149,7 +149,7 @@ export const runNow = authorOs.schedules.runNow.handler(
 				idempotencyKey: input.idempotencyKey,
 				skillId: skill.id,
 				skillSlug: skill.slug,
-				skillRevision: skill.revision ?? null,
+				skillRevision: skill.revision,
 				orgId: organizationId,
 				tediId: skill.tediId,
 				params,

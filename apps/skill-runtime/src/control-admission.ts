@@ -226,7 +226,7 @@ export async function snapshotMatchesAdmission(
 			input.resourceAccessEnvelope ?? null,
 		) &&
 		snapshot.skillSlug === input.skillSlug &&
-		snapshot.skillRevision === (input.skillRevision ?? null) &&
+		snapshot.skillRevision === input.skillRevision &&
 		snapshot.workflowSource === input.workflowSource &&
 		snapshot.skillDoc === input.skillDoc &&
 		workflowAdmissionJsonEqual(

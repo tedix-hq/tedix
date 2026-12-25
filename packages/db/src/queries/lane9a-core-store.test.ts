@@ -586,6 +586,7 @@ describe("kernel runtime runs on Postgres", () => {
 			runId: "run-resume",
 			conversationId: "conv-resume",
 			sourceKind: "home",
+			phase: "admitted",
 			status: "running",
 			abortRequestedAt: "2026-11-20T12:08:00.000Z",
 		});

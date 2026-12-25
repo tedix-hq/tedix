@@ -129,12 +129,12 @@ describe("skill ownership transfer", () => {
 		await engine.exec(`
 			INSERT INTO skill_entries (id, organization_id, title, content)
 			VALUES ('skill-2', '${ORG}', 'Other skill', '');
-			INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, started_at) VALUES
-				('r1', '${ORG}', '${SKILL}', 'tedi-a', 'wf-1', 'production', 'running', '2026-10-25T07:00:00Z'),
-				('r2', '${ORG}', '${SKILL}', 'tedi-a', 'wf-2', 'production', 'completed', '2026-10-24T07:00:00Z'),
-				('r3', '${ORG}', '${SKILL}', 'tedi-a', 'wf-3', 'production', 'paused', '2026-10-23T07:00:00Z'),
-				('r4', '${ORG}', 'skill-2', 'tedi-a', 'wf-4', 'production', 'running', '2026-10-25T07:00:00Z'),
-				('r5', 'org-2', '${SKILL}', 'tedi-a', 'wf-5', 'production', 'queued', '2026-10-25T07:00:00Z');
+			INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, started_at) VALUES
+				(1, 'r1', '${ORG}', '${SKILL}', 'tedi-a', 'wf-1', 'production', 'running', '2026-10-25T07:00:00Z'),
+				(1, 'r2', '${ORG}', '${SKILL}', 'tedi-a', 'wf-2', 'production', 'completed', '2026-10-24T07:00:00Z'),
+				(1, 'r3', '${ORG}', '${SKILL}', 'tedi-a', 'wf-3', 'production', 'paused', '2026-10-23T07:00:00Z'),
+				(1, 'r4', '${ORG}', 'skill-2', 'tedi-a', 'wf-4', 'production', 'running', '2026-10-25T07:00:00Z'),
+				(1, 'r5', 'org-2', '${SKILL}', 'tedi-a', 'wf-5', 'production', 'queued', '2026-10-25T07:00:00Z');
 		`);
 		const runs = await listInFlightSkillRuns(db, {
 			organizationId: ORG,

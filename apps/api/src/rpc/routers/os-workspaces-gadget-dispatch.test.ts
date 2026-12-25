@@ -446,7 +446,7 @@ describe("governed gadget dispatch", () => {
 
 		const db = env.db;
 		await env.engine.query(
-			"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status) VALUES ($1,'org-1',$2,$3,'wf-calendar','test','completed')",
+			"INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status) VALUES (1, $1,'org-1',$2,$3,'wf-calendar','test','completed')",
 			[executionId, SKILL.id, TEDI_ID],
 		);
 		const recordCalendar = (
@@ -726,10 +726,10 @@ describe("governed gadget dispatch", () => {
 			[execution.id],
 		);
 		await env.engine.query(
-			`INSERT INTO skill_runs (
+			`INSERT INTO skill_runs (skill_revision, 
 				id, organization_id, skill_id, tedi_id, workflow_instance_id,
 				execution_epoch, runtime_environment, status, result, cost_summary
-			) VALUES ($1, 'org-1', $2, $3, 'wf-1', 2, 'production', 'completed', $4, $5)`,
+			) VALUES (1, $1, 'org-1', $2, $3, 'wf-1', 2, 'production', 'completed', $4, $5)`,
 			[
 				execution.id,
 				SKILL.id,

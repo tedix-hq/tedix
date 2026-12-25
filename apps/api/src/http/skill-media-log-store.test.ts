@@ -112,6 +112,7 @@ describe("skill media from LOGS_DB", () => {
 			skillId: "skill-1",
 			tediId: "tedi-1",
 			workflowInstanceId: "workflow-1",
+			skillRevision: 1,
 			runtimeEnvironment: "production",
 			status: "completed",
 		});

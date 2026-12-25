@@ -13,7 +13,6 @@ import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
-	type NewOrganization,
 	type Organization,
 	type OrganizationFeatures,
 	type OrganizationMetadata,
@@ -345,6 +344,8 @@ export async function getPersonalOrganization(
  * @param db - Database client
  * @param data - Organization data
  */
+type NewOrganization = typeof organizations.$inferInsert;
+
 /** One month after an instant, matching `rollBillingPeriods`' own advance. */
 function monthAfter(instant: string): string {
 	const end = new Date(instant);

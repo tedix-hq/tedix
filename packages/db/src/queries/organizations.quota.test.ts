@@ -45,7 +45,7 @@ async function seedOrganization(
 	input: {
 		id: string;
 		appsCount?: number;
-		features?: OrganizationFeatures | null;
+		features?: OrganizationFeatures;
 	},
 ) {
 	await db.insert(organizations).values({
@@ -53,7 +53,7 @@ async function seedOrganization(
 		name: input.id,
 		slug: input.id,
 		appsCount: input.appsCount ?? 0,
-		features: input.features ?? null,
+		features: input.features ?? { os: false },
 		createdAt: NOW,
 		updatedAt: NOW,
 	});
@@ -154,7 +154,7 @@ describe("canCreateApp", () => {
 		await seedOrganization(db, {
 			id: "org-at-limit",
 			appsCount: 3,
-			features: { maxApps: 3 },
+			features: { maxApps: 3, os: false },
 		});
 		await seedBillingAccount(db, {
 			organizationId: "org-at-limit",
@@ -173,7 +173,7 @@ describe("canCreateApp", () => {
 		await seedOrganization(db, {
 			id: "org-below-limit",
 			appsCount: 2,
-			features: { maxApps: 3 },
+			features: { maxApps: 3, os: false },
 		});
 		await seedBillingAccount(db, {
 			organizationId: "org-below-limit",
@@ -185,19 +185,17 @@ describe("canCreateApp", () => {
 		});
 	});
 
-	it("falls back to the plan's default limit when features are null", async () => {
+	it("falls back to the plan's default limit when features set none", async () => {
 		const db = await setup();
 		const starter = await seedPlan(db, "starter");
 		const growth = await seedPlan(db, "growth");
 		await seedOrganization(db, {
 			id: "org-starter-null",
 			appsCount: 1,
-			features: null,
 		});
 		await seedOrganization(db, {
 			id: "org-growth-null",
 			appsCount: 1,
-			features: null,
 		});
 		await seedBillingAccount(db, {
 			organizationId: "org-starter-null",

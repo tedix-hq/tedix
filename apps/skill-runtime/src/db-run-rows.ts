@@ -53,7 +53,7 @@ export interface SkillRunSnapshot {
 	runtimeEnvironment: SkillRunEnvironment;
 	admittedAt: string;
 	skillSlug: string | null;
-	skillRevision: number | null;
+	skillRevision: number;
 	workflowSource: string;
 	skillDoc: string;
 	capabilityManifest: unknown;

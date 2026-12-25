@@ -33,7 +33,6 @@ export function authorizeEvaluation(input: {
 		!run.workItemId ||
 		!["running", "queued"].includes(run.status) ||
 		run.workflowRetiredAt ||
-		run.skillRevision == null ||
 		!run.workflowSourceHash ||
 		!/^[a-f0-9]{64}$/.test(run.workflowSourceHash) ||
 		typeof pinned?.workAttemptId !== "string" ||

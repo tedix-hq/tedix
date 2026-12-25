@@ -50,6 +50,7 @@ export async function getOrganizationFeatures(
 	return {
 		...tierDefaults,
 		...org.features,
+		os: org.features?.os === true,
 	};
 }
 

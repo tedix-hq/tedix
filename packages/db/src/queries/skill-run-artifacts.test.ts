@@ -63,9 +63,9 @@ async function postgresFixture(observe?: (query: string) => void) {
 		VALUES ('tedi-1', 'org-1', 'Worker', 'worker');
 		INSERT INTO skill_entries (id, organization_id, title, content)
 		VALUES ('skill-1', 'org-1', 'Skill', '');
-		INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
-		VALUES ('run-1', 'org-1', 'skill-1', 'tedi-1', 'workflow-1', 'production'),
-		       ('other-run', 'org-1', 'skill-1', 'tedi-1', 'workflow-2', 'production');
+		INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
+		VALUES (1, 'run-1', 'org-1', 'skill-1', 'tedi-1', 'workflow-1', 'production'),
+		       (1, 'other-run', 'org-1', 'skill-1', 'tedi-1', 'workflow-2', 'production');
 	`);
 	const insert = (
 		id: string,

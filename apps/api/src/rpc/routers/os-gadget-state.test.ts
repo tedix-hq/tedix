@@ -39,7 +39,7 @@ async function fixture() {
  INSERT INTO organization_members(id,organization_id,descope_user_id,email,role,status) VALUES('member','org','operator','operator@example.test','owner','active');
  INSERT INTO tedis(id,organization_id,name,slug,status,scope) VALUES('tedi','org','Coordinator tedi','coordinator','active','organization');
  INSERT INTO os_workspace_access_edges(id,organization_id,workspace_id,target_user_id,kind,edge_key,sharer_user_id,role,created_at) VALUES('edge','org','${ws}','tedi','tedi','user:operator','operator','build','2030-01-01');
- INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,execution_epoch) VALUES('${run}','org','skill','tedi','workflow','production','running',0);
+ INSERT INTO skill_runs(skill_revision, id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,execution_epoch) VALUES(1, '${run}','org','skill','tedi','workflow','production','running',0);
  INSERT INTO os_gadget_executions(id,organization_id,workspace_id,gadget_id,revision_id,revision,status,granted_capabilities,policy_decision,run_id,tedi_id,runtime_environment,created_by_kind,created_by_id,resource_access_envelope,execution_epoch,created_at) VALUES('${execution}','org','${ws}','${gadget}','${revision}',1,'running','["os.gadget.state.read","os.gadget.state.write"]','{"allowed":true}','${run}','tedi','production','tedi','tedi','{"version":1,"sources":[]}',0,'2030-01-01');`,
 	);
 	const env = {
@@ -191,7 +191,7 @@ describe("Gadget state canonical router", () => {
 		await seedUnchecked(
 			engine,
 			`UPDATE os_gadget_executions SET status='completed';
- INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,execution_epoch) VALUES('${nextRun}','org','skill','tedi','next-workflow','production','running',0);
+ INSERT INTO skill_runs(skill_revision, id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,execution_epoch) VALUES(1, '${nextRun}','org','skill','tedi','next-workflow','production','running',0);
  INSERT INTO os_gadget_executions(id,organization_id,workspace_id,gadget_id,revision_id,revision,status,granted_capabilities,policy_decision,run_id,tedi_id,runtime_environment,created_by_kind,created_by_id,resource_access_envelope,execution_epoch,created_at)
  SELECT '${nextExecution}',organization_id,workspace_id,gadget_id,revision_id,revision,'running',granted_capabilities,policy_decision,'${nextRun}',tedi_id,runtime_environment,created_by_kind,created_by_id,resource_access_envelope,execution_epoch,created_at FROM os_gadget_executions WHERE id='${execution}';`,
 		);

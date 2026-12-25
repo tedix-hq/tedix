@@ -4,14 +4,11 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { TediRuntimeBackend } from "../../schema/cognitive-runtime-enums";
-import type {
-	RuntimeSubmission,
-	RuntimeSubmissionAttempt,
-} from "../../schema/runtime-submissions";
+import type { RuntimeSubmissionAttempt } from "../../schema/runtime-submissions";
 import { submissionNow } from "./clock";
 import { toJsonRecord } from "../../utils/json";
 import { buildFirstAttemptStatements } from "./first-attempt-statements";
-import { getSubmissionById } from "./read-models";
+import { getSubmissionById, type RuntimeSubmission } from "./read-models";
 import { isTerminalSubmissionStatus } from "./settlement";
 import {
 	runtimeSubmissionAttempts,

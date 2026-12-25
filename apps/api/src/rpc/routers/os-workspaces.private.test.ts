@@ -838,6 +838,7 @@ describe("a scheduled skill run in a private workspace", () => {
 			skillId: "skill-inbox",
 			tediId: "shared-org-tedi",
 			workflowInstanceId: "wf-1",
+			skillRevision: 1,
 			runtimeEnvironment: "test",
 			status: "running",
 		} as typeof skillRuns.$inferInsert);

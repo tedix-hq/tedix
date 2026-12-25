@@ -92,7 +92,7 @@ export async function skillWorkflowRevision(
 		skillId: run.skillId,
 		tediId: run.tediId,
 		skillSlug: run.skillSlug ?? null,
-		revision: run.skillRevision ?? null,
+		revision: run.skillRevision,
 		status: run.status,
 		observedAt: run.startedAt ?? null,
 		observedRunCount: 1,

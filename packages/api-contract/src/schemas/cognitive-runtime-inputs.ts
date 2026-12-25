@@ -250,7 +250,7 @@ export const RecordRuntimeEventInputSchema = TediRuntimeEventSchema.omit({
 	createdAt: true,
 }).extend({
 	id: z.string().optional(),
-	createdAt: z.string().optional(),
+	createdAt: z.iso.datetime().optional(),
 });
 export type RecordRuntimeEventInput = z.infer<
 	typeof RecordRuntimeEventInputSchema

@@ -106,7 +106,7 @@ export function decideKernelSubmissionRecovery(args: {
  *   admitted ≡ before_provider  → provider_started → tool_request_recorded → committed
  *
  * Recovery keys off this to distinguish a crash before any side effect
- * (`admitted` / null, safe to requeue) from a crash mid-execution
+ * (`admitted`, safe to requeue) from a crash mid-execution
  * (`provider_started`+, tools may have fired, must not requeue).
  *
  * Cross-file DEP: the canonical const + `RuntimeSubmissionPhase` type must be
@@ -150,13 +150,9 @@ export type TediSubmissionPhase = (typeof TEDI_SUBMISSION_PHASE_VALUES)[number];
  *     turn may have run a provider/tool call; re-running could double-execute, so
  *     terminalize, never requeue.
  *
- * Legacy / null-phase safety (load-bearing): a fully-unjournaled row — `phase`
- * null (the column is absent, or the runtime never emitted a phase-advancing
- * event) — carries no proof of the pre-provider state, so it falls through to
- * step 5 = `"failed"`, behaving exactly as today's coarse terminal-or-fail path.
- * Requeue demands affirmative `phase === "admitted"` evidence; absence of data is
- * never read as "safe to requeue". This is why the requeue gate is `=== admitted`
- * (positive) and not `<= admitted` (which would mis-include null/legacy).
+ * Requeue demands affirmative `phase === "admitted"` evidence: every row is
+ * admitted with that phase and it only advances, so any other phase means the
+ * turn moved past admission and falls through to step 5 = `"failed"`.
  *
  * No double-execution (load-bearing): requeue requires both the affirmative
  * `admitted` phase and `inputAppliedAt == null` — the EARLIEST "input accepted"
@@ -168,7 +164,7 @@ export type TediSubmissionPhase = (typeof TEDI_SUBMISSION_PHASE_VALUES)[number];
 export function decideTediSubmissionRecovery(args: {
 	terminalEventKind: string | null;
 	/** Journal phase from the submission row. */
-	phase?: TediSubmissionPhase | null;
+	phase: TediSubmissionPhase;
 	/** ISO when the runtime first accepted the input (first run.started); null = never. */
 	inputAppliedAt?: string | null;
 	/** Durable operator abort intent (submission.abortRequestedAt); null = none. */

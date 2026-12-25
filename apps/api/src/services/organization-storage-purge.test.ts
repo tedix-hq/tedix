@@ -35,8 +35,8 @@ async function fixture() {
 		INSERT INTO organizations (id, name, slug) VALUES ('purge-org', 'Purge', 'purge');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi', 'purge-org', 'Owner', 'owner');
 		INSERT INTO skill_entries (id, organization_id, title, slug, content) VALUES ('skill', 'purge-org', 'Example', 'example', '');
-		INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
-			VALUES ('owned-run', 'purge-org', 'skill', 'tedi', 'workflow', 'production');
+		INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
+			VALUES (1, 'owned-run', 'purge-org', 'skill', 'tedi', 'workflow', 'production');
 		INSERT INTO auth_context_cache_state (id, version) VALUES (2, 'active')
 			ON CONFLICT (id) DO UPDATE SET version = excluded.version;
 	`);

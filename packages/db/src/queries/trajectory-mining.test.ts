@@ -297,11 +297,11 @@ it("only reads episodes corroborated by execution in the same organization and t
 			('tedi-1', 'org-1', 'Example', 'example'), ('tedi-9', 'org-1', 'Peer', 'peer');
 		INSERT INTO skill_entries (id, organization_id, title, content)
 			VALUES ('skill-1', 'org-1', 'Example', 'Example'), ('skill-2', 'org-2', 'Other', 'Other');
-		INSERT INTO skill_runs (id, organization_id, status, tedi_id, skill_id, workflow_instance_id, runtime_environment) VALUES
-			('completed-workflow', 'org-1', 'completed', 'tedi-1', 'skill-1', 'workflow-1', 'test'),
-			('failed-workflow', 'org-1', 'failed', 'tedi-1', 'skill-1', 'workflow-2', 'test'),
-			('foreign-workflow', 'org-2', 'completed', 'tedi-1', 'skill-2', 'workflow-3', 'test'),
-			('foreign-episode', 'org-2', 'completed', 'tedi-1', 'skill-2', 'workflow-4', 'test');
+		INSERT INTO skill_runs (skill_revision, id, organization_id, status, tedi_id, skill_id, workflow_instance_id, runtime_environment) VALUES
+			(1, 'completed-workflow', 'org-1', 'completed', 'tedi-1', 'skill-1', 'workflow-1', 'test'),
+			(1, 'failed-workflow', 'org-1', 'failed', 'tedi-1', 'skill-1', 'workflow-2', 'test'),
+			(1, 'foreign-workflow', 'org-2', 'completed', 'tedi-1', 'skill-2', 'workflow-3', 'test'),
+			(1, 'foreign-episode', 'org-2', 'completed', 'tedi-1', 'skill-2', 'workflow-4', 'test');
 		INSERT INTO tedi_runtime_events (id, organization_id, tedi_id, run_id, kind, runtime_backend) VALUES
 			('event-1', 'org-1', 'tedi-1', 'chat', 'message', 'test'),
 			('event-2', 'org-1', 'tedi-1', 'failed-workflow', 'message', 'test'),

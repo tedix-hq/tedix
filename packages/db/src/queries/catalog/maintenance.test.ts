@@ -29,8 +29,8 @@ it("keeps unfinished and recently finished submissions with their attempts", asy
 	const insert = (id: string, status: string, updatedAt: string) =>
 		engine.query(
 			`INSERT INTO runtime_submissions
-			(id, organization_id, subject_kind, subject_id, source_kind, status, created_at, updated_at)
-			VALUES ($1, 'org', 'tedi', 'tedi', 'test', $2, '2020-01-01 00:00:00', $3)`,
+			(phase, id, organization_id, subject_kind, subject_id, source_kind, status, created_at, updated_at)
+			VALUES ('admitted', $1, 'org', 'tedi', 'tedi', 'test', $2, '2020-01-01 00:00:00', $3)`,
 			[id, status, updatedAt],
 		);
 	for (const status of [

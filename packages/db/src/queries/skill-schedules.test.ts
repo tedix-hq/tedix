@@ -117,8 +117,8 @@ describe("skill schedules", () => {
 
 	it("finds a recently fired schedule whose scheduled run failed and repoints it once", async () => {
 		await engine.exec(`
-			INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, error, started_at, created_by) VALUES
-				('run-1', 'org-1', 'skill-1', 'tedi-1', 'workflow-1', 'production', 'failed', 'D1 DB is overloaded', '2026-11-11 08:00:19', 'schedule');
+			INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, error, started_at, created_by) VALUES
+				(1, 'run-1', 'org-1', 'skill-1', 'tedi-1', 'workflow-1', 'production', 'failed', 'D1 DB is overloaded', '2026-11-11 08:00:19', 'schedule');
 			UPDATE skill_schedules SET last_fire_at = '2026-11-11T08:00:00.000Z', last_run_id = 'run-1';
 		`);
 		const rows = await listSchedulesWithFailedLastRun(

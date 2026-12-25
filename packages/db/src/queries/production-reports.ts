@@ -52,9 +52,6 @@ export interface LegacyAppMetadataReport {
 export interface LegacySkillRunFallbacksReport {
 	/** Factory workflow.ts still holding the template-v1 slot guard. */
 	factoryWorkflowsWithSlotGuard: number;
-	runsWithoutRevision: number;
-	/** Of those, runs that are still the latest run of their skill. */
-	latestRunsWithoutRevision: number;
 	/** Open skill_workflow submissions whose metadata has no workflowExecutionEpoch. */
 	openWorkflowSubmissionsWithoutEpoch: number;
 	/** Pending or approved, unconsumed owner tool approvals without target.dispatchHash. */

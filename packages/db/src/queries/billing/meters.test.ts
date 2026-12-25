@@ -114,6 +114,7 @@ describe("on migrated Postgres", () => {
 				subjectKind: "tedi",
 				subjectId: "tedi-agent-one",
 				sourceKind: kind,
+				phase: "admitted",
 				createdAt: now,
 				updatedAt: now,
 			});

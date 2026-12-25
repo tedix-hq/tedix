@@ -174,6 +174,7 @@ describe("purgeKernelConversation", () => {
 			subjectId: `kernel:${ORG}`,
 			conversationId,
 			sourceKind: "home",
+			phase: "admitted",
 		});
 		await db.insert(kernelToolResults).values({
 			id: "result-delete",

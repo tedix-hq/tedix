@@ -195,6 +195,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 			skillId: "skill",
 			tediId: "tedi",
 			workflowInstanceId: id,
+			skillRevision: 1,
 			runtimeEnvironment: "development",
 			status: "running",
 			...patch,

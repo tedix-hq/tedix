@@ -10,10 +10,11 @@ import {
 	type McpPaymentAccount,
 	type McpPaymentReservation,
 	type McpPaymentReservationStatus,
-	type NewMcpPaymentAccount,
 	type NewMcpPaymentReservation,
 } from "../schema/mcp-payments";
 import { nowTimestamp } from "./mcp-payments-sql";
+
+type NewMcpPaymentAccount = typeof mcpPaymentAccounts.$inferInsert;
 
 export interface ListMcpPaymentAccountsOptions {
 	organizationId: string;

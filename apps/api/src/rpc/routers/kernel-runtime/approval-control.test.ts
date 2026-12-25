@@ -1171,6 +1171,7 @@ async function resumedNativeFixture(
 			subjectId: "tedi-research",
 			runId: childRunId,
 			sourceKind: "tedi_message",
+			phase: "admitted",
 			status: "running",
 		});
 	const cancel = () =>

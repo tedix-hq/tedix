@@ -246,6 +246,7 @@ describe("outputs", () => {
 			skillId: "shop-readiness",
 			tediId,
 			workflowInstanceId: `wf-${runId}`,
+			skillRevision: 1,
 			runtimeEnvironment: c.env.ENVIRONMENT,
 			status: "running",
 			executionEpoch: 0,
@@ -368,6 +369,7 @@ describe("outputs", () => {
 			skillId: "skill-1",
 			tediId: "tedi-1",
 			workflowInstanceId: `wf-${runId}`,
+			skillRevision: 1,
 			runtimeEnvironment: c.env
 				.ENVIRONMENT as CreateSkillRunArgs["runtimeEnvironment"],
 			status: "running",

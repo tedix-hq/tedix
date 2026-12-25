@@ -108,7 +108,7 @@ export function publicSkillRun(
 		restartRequestedAt: run.restartRequestedAt ?? null,
 		workflowRetiredAt: run.workflowRetiredAt ?? null,
 		status: run.status,
-		skillRevision: run.skillRevision ?? null,
+		skillRevision: run.skillRevision,
 		params: run.params,
 		result: retired ? null : run.result,
 		error: run.error,

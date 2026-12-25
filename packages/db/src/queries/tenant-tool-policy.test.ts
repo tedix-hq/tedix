@@ -2,7 +2,6 @@ import { tenantToolPolicies } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { type NewTenantToolPolicyRow } from "../schema/tenant-tool-policy";
 import {
 	findTenantToolPolicyCandidatesBySource,
 	findTenantToolPolicyRevisions,
@@ -10,6 +9,7 @@ import {
 	hasTenantToolPolicyFenceForSource,
 	hasTenantToolPolicyFenceInOrganization,
 	listDeletedTenantPolicyFences,
+	type NewTenantToolPolicyRow,
 	replaceTenantToolPolicy,
 	revokeTenantToolPolicy,
 } from "./tenant-tool-policy/policies";
@@ -52,8 +52,10 @@ function policy(id: string, overrides: Partial<NewTenantToolPolicyRow> = {}) {
 		toolDigest: "tool-hash",
 		ruleDigest: "rule-hash",
 		mountDescriptor: profile,
+		mountDigest: "mount-hash",
 		predicate: {},
 		effect: {},
+		policySet: {},
 		createdBy: "owner",
 		createdAt: firstCreatedAt,
 		...overrides,

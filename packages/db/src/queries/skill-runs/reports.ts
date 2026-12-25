@@ -9,7 +9,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { type SkillRun, skillRunReconcileOrder } from "../../schema/cognitive";
+import { skillRunReconcileOrder } from "../../schema/cognitive";
 import { tediCallCosts as calls, skillRuns } from "../../schema-pg/core";
 import {
 	effectiveCallCostsRelation,
@@ -25,6 +25,8 @@ import {
 
 import * as snapshots from "./snapshots";
 import { booleanValue, likeText } from "../../core-store/pg-sql";
+
+type SkillRun = typeof skillRuns.$inferSelect;
 
 export async function getPinnedSkillWorkflowSource(
 	db: DbClient,

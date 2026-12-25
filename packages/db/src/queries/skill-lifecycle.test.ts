@@ -704,8 +704,8 @@ describe("sweepExpiredDraftSkills", () => {
 			"started-after-preview",
 		]);
 		expect((await skillRow("archive-me")).lifecycleState).toBe("draft");
-		await engine.exec(`INSERT INTO skill_runs (id, organization_id, skill_id, status, tedi_id, workflow_instance_id, runtime_environment)
-			VALUES ('new-run', 'org-1', 'started-after-preview', 'queued', 'tedi-1', 'new-workflow', 'production')`);
+		await engine.exec(`INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, status, tedi_id, workflow_instance_id, runtime_environment)
+			VALUES (1, 'new-run', 'org-1', 'started-after-preview', 'queued', 'tedi-1', 'new-workflow', 'production')`);
 		const archived = await sweepExpiredDraftSkills(db, {
 			...options,
 			review: {

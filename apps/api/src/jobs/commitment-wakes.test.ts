@@ -246,10 +246,10 @@ describe("commitment wakes", () => {
 
 	it("isolates factory environments, requires a skill commitment, and avoids counting gadget runs twice", async () => {
 		const { seed, db } = await fixture();
-		await seed(`INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,completed_at,work_item_id) VALUES
-			('skill-prod','org-1','skill-1','worker-1','workflow-prod','production','completed','${changedAt}','work-1'),
-			('skill-stage','org-1','skill-1','worker-1','workflow-stage','staging','completed','${changedAt}','work-1'),
-			('skill-unlinked','org-1','skill-1','worker-1','workflow-unlinked','production','completed','${changedAt}',NULL)`);
+		await seed(`INSERT INTO skill_runs(skill_revision, id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,completed_at,work_item_id) VALUES
+			(1, 'skill-prod','org-1','skill-1','worker-1','workflow-prod','production','completed','${changedAt}','work-1'),
+			(1, 'skill-stage','org-1','skill-1','worker-1','workflow-stage','staging','completed','${changedAt}','work-1'),
+			(1, 'skill-unlinked','org-1','skill-1','worker-1','workflow-unlinked','production','completed','${changedAt}',NULL)`);
 		const changed = async () =>
 			(await listCommitmentChanges(db, after, through, "production")).map(
 				(change) => change.objectId,

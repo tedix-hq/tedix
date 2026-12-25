@@ -190,15 +190,13 @@ beforeEach(async () => {
 	forgetMcpServerClients();
 	core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG);
-	await core.db
-		.insert(apps)
-		.values({
-			id: "tedix-unified",
-			name: "Example",
-			slug: "tedix-unified",
-			organizationId: ORG,
-			metadata: { mcpConfig: { descopeResourceId: "resource" } },
-		});
+	await core.db.insert(apps).values({
+		id: "tedix-unified",
+		name: "Example",
+		slug: "tedix-unified",
+		organizationId: ORG,
+		metadata: { mcpConfig: { descopeResourceId: "resource" } },
+	});
 
 	// The Attempt's Work Item and admission are outside this suite.
 	await seedUnchecked(core.engine, identitySeed());
@@ -214,7 +212,7 @@ describe("external-agent review API identity", () => {
 			session: { id: SUBJECT_SESSION, status: "active" },
 		});
 		await sql(
-			`INSERT INTO tenant_tool_policy_mount_revisions (organization_id,root_app_id,mounted_tool_id,policy_id) VALUES ($1,'root','tool','policy')`,
+			`INSERT INTO tenant_tool_policy_mount_revisions (subject_key, organization_id,root_app_id,mounted_tool_id,policy_id) VALUES ('["user","owner"]', $1,'root','tool','policy')`,
 			[ORG],
 		);
 		await expect(

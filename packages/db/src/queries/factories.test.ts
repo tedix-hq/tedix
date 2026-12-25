@@ -66,13 +66,13 @@ async function seed() {
 			('p-radar', '${ORG}', 'RADAR', 'Radar', 'obj-radar', '${binding("radar", "sk-radar", "wi-radar-health")}', '2026-10-01'),
 			('p-new', '${ORG}', 'NEW', 'New', 'obj-new', '${binding("new", "sk-new", "wi-new-health")}', '2026-10-15'),
 			('p-other', '${ORG}', 'OTHER', 'Other', NULL, '{}', '2026-10-01');
-		INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
-			('r-docs-1', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 06:17:05', '2026-10-15 06:25:00', 'schedule', 'r-docs-1', 'production'),
-			('r-docs-0', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 06:17:05', '2026-10-14 06:25:00', 'schedule', 'r-docs-0', 'production'),
-			('r-docs-probe', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{"probe":true}', NULL, '2026-10-01 09:00:00', '2026-10-01 09:01:00', 'user-1', 'r-docs-probe', 'production'),
-			('r-radar-1', '${ORG}', 'sk-radar', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 05:43:05', '2026-10-15 05:50:00', 'schedule', 'r-radar-1', 'production'),
-			('r-qa-1', '${ORG}', 'sk-qa', 'tedi-nova', 'failed', '{}', 'tool error: MCP_TARGET_UNRESOLVED', '2026-10-15 04:11:05', '2026-10-15 04:12:00', 'schedule', 'r-qa-1', 'production'),
-			('r-qa-0', '${ORG}', 'sk-qa', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 04:11:05', '2026-10-14 04:12:00', 'schedule', 'r-qa-0', 'production');
+		INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
+			(1, 'r-docs-1', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 06:17:05', '2026-10-15 06:25:00', 'schedule', 'r-docs-1', 'production'),
+			(1, 'r-docs-0', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 06:17:05', '2026-10-14 06:25:00', 'schedule', 'r-docs-0', 'production'),
+			(1, 'r-docs-probe', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{"probe":true}', NULL, '2026-10-01 09:00:00', '2026-10-01 09:01:00', 'user-1', 'r-docs-probe', 'production'),
+			(1, 'r-radar-1', '${ORG}', 'sk-radar', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 05:43:05', '2026-10-15 05:50:00', 'schedule', 'r-radar-1', 'production'),
+			(1, 'r-qa-1', '${ORG}', 'sk-qa', 'tedi-nova', 'failed', '{}', 'tool error: MCP_TARGET_UNRESOLVED', '2026-10-15 04:11:05', '2026-10-15 04:12:00', 'schedule', 'r-qa-1', 'production'),
+			(1, 'r-qa-0', '${ORG}', 'sk-qa', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 04:11:05', '2026-10-14 04:12:00', 'schedule', 'r-qa-0', 'production');
 		UPDATE skill_runs SET result = '{"status":"off_slot"}' WHERE id = 'r-qa-1';
 		INSERT INTO work_items (id, org_id, project_id, source_intent_id, created_at, updated_at, title, admission_spec_revision) VALUES
 			('wi-docs-health', '${ORG}', 'p-docs', 'factory:docs:health', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z', 'Docs health', 'r1'),
@@ -196,9 +196,9 @@ describe("listFactoryHealth", () => {
 
 	it("attributes scheduled delivery without treating failed proof runs as schedule failures", async () => {
 		const { db } = await seed();
-		await db.run(sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
-			('proof-failure', ${ORG}, 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'proof failed', '2026-10-15 10:00:00', '2026-10-15 10:01:00', 'user-1', 'proof-failure', 'production'),
-			('foreign-proof', 'org-other', 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'private', '2026-10-15 11:00:00', '2026-10-15 11:01:00', 'user-2', 'foreign-proof', 'production')`);
+		await db.run(sql`INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
+			(1, 'proof-failure', ${ORG}, 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'proof failed', '2026-10-15 10:00:00', '2026-10-15 10:01:00', 'user-1', 'proof-failure', 'production'),
+			(1, 'foreign-proof', 'org-other', 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'private', '2026-10-15 11:00:00', '2026-10-15 11:01:00', 'user-2', 'foreign-proof', 'production')`);
 		const health = await listFactoryHealth(db, {
 			orgId: ORG,
 			now: NOW,
@@ -325,7 +325,7 @@ it("shows historical manual failures even when no runs fall in the health window
 	);
 	await db.run(sql`DELETE FROM skill_runs WHERE skill_id = 'sk-qa'`);
 	await db.run(
-		sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES ('old-manual', ${ORG}, 'sk-qa', 'tedi-nova', 'failed', '{}', 'manual failure', '2026-07-17 10:00:00', '2026-07-17 10:01:00', 'user-1', 'old-manual', 'production')`,
+		sql`INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES (1, 'old-manual', ${ORG}, 'sk-qa', 'tedi-nova', 'failed', '{}', 'manual failure', '2026-07-17 10:00:00', '2026-07-17 10:01:00', 'user-1', 'old-manual', 'production')`,
 	);
 	const qa = (
 		await listFactoryHealth(db, { orgId: ORG, now: NOW, runLimit: 2 })
@@ -662,6 +662,7 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 				tediId: "tedi-nova",
 				skillId: "sk-docs",
 				workflowInstanceId: id,
+				skillRevision: 1,
 				runtimeEnvironment: "development",
 				status: "completed",
 				params: { probe },

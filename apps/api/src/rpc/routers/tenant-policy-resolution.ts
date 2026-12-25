@@ -66,9 +66,7 @@ export async function resolveTenantToolPolicyForGateway(
 			]),
 		];
 	}
-	const relevant = fences.filter(
-		(item) => item.subjectKey && keys.includes(item.subjectKey),
-	);
+	const relevant = fences.filter((item) => keys.includes(item.subjectKey));
 	if (
 		!relevant.some((item) => item.subjectKey === subjectKey) ||
 		relevant.some((item) => !item.policyRowId || item.revokedAt)
@@ -78,7 +76,7 @@ export async function resolveTenantToolPolicyForGateway(
 	for (const fence of relevant) {
 		const [row] = await findTenantToolPolicyRevisions(context.db, {
 			...scope,
-			subjectKey: fence.subjectKey!,
+			subjectKey: fence.subjectKey,
 		});
 		const parsed = TenantToolPolicyBoundDescriptorSchema.safeParse(
 			row?.mountDescriptor,

@@ -4,11 +4,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	RUNTIME_SUBMISSION_PHASE_VALUES,
-	type RuntimeSubmission,
 	type RuntimeSubmissionPhase,
 } from "../../schema/runtime-submissions";
 import { submissionNow } from "./clock";
-import { getSubmissionById } from "./read-models";
+import { getSubmissionById, type RuntimeSubmission } from "./read-models";
 import { runtimeSubmissions } from "../../schema-pg/core";
 
 export type { RuntimeSubmissionPhase };

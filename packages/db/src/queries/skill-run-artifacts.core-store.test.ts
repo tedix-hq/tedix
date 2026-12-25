@@ -49,6 +49,7 @@ describe(`skill run artifacts core store: postgres`, () => {
 			skillId: "skill",
 			tediId: "tedi",
 			workflowInstanceId: "run-1",
+			skillRevision: 1,
 			runtimeEnvironment: "development",
 			status: "running",
 		});
@@ -58,6 +59,7 @@ describe(`skill run artifacts core store: postgres`, () => {
 			skillId: "skill",
 			tediId: "tedi",
 			workflowInstanceId: "run-2",
+			skillRevision: 1,
 			runtimeEnvironment: "development",
 			status: "running",
 		});

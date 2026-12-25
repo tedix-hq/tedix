@@ -25,6 +25,7 @@ function run(
 		skillId: `skill-${organizationId}`,
 		tediId: `tedi-${organizationId}`,
 		workflowInstanceId: `wf-${id}`,
+		skillRevision: 1,
 		runtimeEnvironment: "production",
 		status: "running",
 		startedAt: at(minute),

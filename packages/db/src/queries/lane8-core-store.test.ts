@@ -316,8 +316,10 @@ describe("external agent identity", () => {
 			toolDigest: "tool-digest",
 			ruleDigest: "rule-digest",
 			mountDescriptor: { kind: "profile", actorUserId: "owner" },
+			mountDigest: "mount-digest",
 			predicate: {},
 			effect: {},
+			policySet: {},
 			createdBy: "owner",
 		};
 		const replace = (id: string, createdAt: string, prior: string | null) =>

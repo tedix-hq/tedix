@@ -4,13 +4,13 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
 import type { TediRuntimeBackend } from "../../schema/cognitive-runtime-enums";
 import type {
-	NewRuntimeSubmission,
-	RuntimeSubmission,
 	RuntimeSubmissionSourceKind,
 	RuntimeSubmissionSubjectKind,
 } from "../../schema/runtime-submissions";
-import { getSubmissionById } from "./read-models";
+import { getSubmissionById, type RuntimeSubmission } from "./read-models";
 import { runtimeSubmissions } from "../../schema-pg/core";
+
+type NewRuntimeSubmission = typeof runtimeSubmissions.$inferInsert;
 
 export interface AdmitSubmissionArgs {
 	id?: string;

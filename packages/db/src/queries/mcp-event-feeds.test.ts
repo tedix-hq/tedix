@@ -169,7 +169,7 @@ describe("skill.run.failed ledger feed", () => {
 		`);
 		const insert = (...params: unknown[]) =>
 			engine.query(
-				"INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,error,completed_at) VALUES($1,$2,CASE WHEN $2 = 'org-a' THEN 'skill-1' ELSE 'skill-2' END,CASE WHEN $2 = 'org-a' THEN 'tedi-1' ELSE 'tedi-2' END,$3,'production',$4,$5,$6)",
+				"INSERT INTO skill_runs(skill_revision, id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,error,completed_at) VALUES(1, $1,$2,CASE WHEN $2 = 'org-a' THEN 'skill-1' ELSE 'skill-2' END,CASE WHEN $2 = 'org-a' THEN 'tedi-1' ELSE 'tedi-2' END,$3,'production',$4,$5,$6)",
 				params,
 			);
 		await insert("r1", ORG_A, "wf1", "failed", "TypeError: secret stack", NOW);

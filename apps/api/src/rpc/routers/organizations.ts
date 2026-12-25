@@ -139,7 +139,10 @@ export const repairCmsDomainEntitlementContract =
 			// The billing plan then remains authoritative after a later downgrade.
 			const repaired = organization.features?.customDomain === false;
 			if (repaired) {
-				const features = { ...organization.features };
+				const features = {
+					...organization.features,
+					os: organization.features?.os === true,
+				};
 				delete features.customDomain;
 				await updateOrganization(context.db, organizationId, { features });
 				const { emitAuditEvent, auditActor } = await import("../audit-helpers");

@@ -7490,7 +7490,7 @@ export const mcpPaymentAccounts = pgTable(
 		tediId: text("tedi_id"),
 		appSlug: text("app_slug"),
 		label: text("label").notNull(),
-		network: text("network").notNull().default("solana-devnet"),
+		network: text("network").notNull(),
 		asset: text("asset").notNull().default("USDC"),
 		publicAddress: text("public_address").notNull(),
 		status: text("status")
@@ -7636,7 +7636,7 @@ export const mcpPaymentPolicies = pgTable(
 		appSlug: text("app_slug"),
 		toolId: text("tool_id"),
 		currency: text("currency").notNull().default("USDC"),
-		network: text("network").notNull().default("solana-devnet"),
+		network: text("network").notNull(),
 		enabled: boolean("enabled").notNull().default(true),
 		maxAmount: text("max_amount").notNull(),
 		maxTransactionAmount: text("max_transaction_amount"),
@@ -8472,7 +8472,10 @@ export const organizations = pgTable(
 		logoUrl: text("logo_url"),
 		description: text("description"),
 		appsCount: bigint("apps_count", { mode: "number" }).default(0),
-		features: jsonb("features").$type<OrganizationFeatures>(),
+		features: jsonb("features")
+			.$type<OrganizationFeatures>()
+			.notNull()
+			.default({ os: false }),
 		metadata: jsonb("metadata").$type<OrganizationMetadata>(),
 		createdAt: text("created_at").default(
 			sql.raw(
@@ -10864,10 +10867,9 @@ export const runtimeSubmissions = pgTable(
 			),
 		settledAt: text("settled_at"),
 		timeoutAt: text("timeout_at"),
-		phase:
-			text("phase").$type<
-				NonNullable<(typeof d1RuntimeSubmissions.$inferSelect)["phase"]>
-			>(),
+		phase: text("phase")
+			.$type<NonNullable<(typeof d1RuntimeSubmissions.$inferSelect)["phase"]>>()
+			.notNull(),
 		inputAppliedAt: text("input_applied_at"),
 		abortRequestedAt: text("abort_requested_at"),
 		maxRetry: bigint("max_retry", { mode: "number" }).notNull().default(10),
@@ -11292,7 +11294,7 @@ export const skillRuns = pgTable(
 		workflowSource: text("workflow_source"),
 		workflowSourceHash: text("workflow_source_hash"),
 		skillDoc: text("skill_doc"),
-		skillRevision: bigint("skill_revision", { mode: "number" }),
+		skillRevision: bigint("skill_revision", { mode: "number" }).notNull(),
 		skillSlug: text("skill_slug"),
 		startedAt: text("started_at").default(
 			sql.raw(
@@ -14079,12 +14081,12 @@ export const tenantToolPolicies = pgTable(
 		toolRowId: text("tool_row_id").notNull(),
 		toolDigest: text("tool_digest").notNull(),
 		ruleDigest: text("rule_digest").notNull(),
-		mountDescriptor: jsonb("mount_descriptor").$type<JsonValue>(),
-		mountDigest: text("mount_digest"),
+		mountDescriptor: jsonb("mount_descriptor").$type<JsonValue>().notNull(),
+		mountDigest: text("mount_digest").notNull(),
 		resourceGenerationDigest: text("resource_generation_digest"),
 		predicate: jsonb("predicate").$type<JsonValue>().notNull(),
 		effect: jsonb("effect").$type<JsonValue>().notNull(),
-		policySet: jsonb("policy_set").$type<JsonValue>(),
+		policySet: jsonb("policy_set").$type<JsonValue>().notNull(),
 		createdBy: text("created_by").notNull(),
 		createdAt: text("created_at").notNull(),
 		revokedAt: text("revoked_at"),
@@ -14125,7 +14127,7 @@ export const tenantToolPolicyMountRevisions = pgTable(
 		sourceAppId: text("source_app_id"),
 		sourceToolRowId: text("source_tool_row_id"),
 		sourceToolId: text("source_tool_id"),
-		subjectKey: text("subject_key"),
+		subjectKey: text("subject_key").notNull(),
 		retiredUnknownSequence: bigint("retired_unknown_sequence", {
 			mode: "number",
 		}),

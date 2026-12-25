@@ -249,8 +249,8 @@ export async function checkUnstartedRestartRetirement(
 
 		await core.engine.exec(`
 			INSERT INTO runtime_submissions
-				(id,organization_id,subject_kind,subject_id,source_kind,tedi_id,run_id,status,metadata,created_at,updated_at)
-			VALUES ('sub:run-1','org-1','tedi','tedi-1','skill_workflow','tedi-1','run-1','settled','{"workflowExecutionEpoch":0}','2026-07-12T00:00:00.000Z','2026-07-12T00:00:00.000Z');
+				(phase, id,organization_id,subject_kind,subject_id,source_kind,tedi_id,run_id,status,metadata,created_at,updated_at)
+			VALUES ('admitted', 'sub:run-1','org-1','tedi','tedi-1','skill_workflow','tedi-1','run-1','settled','{"workflowExecutionEpoch":0}','2026-07-12T00:00:00.000Z','2026-07-12T00:00:00.000Z');
 			CREATE FUNCTION fail_submission_repair() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN
 				RAISE EXCEPTION 'injected submission storage outage';

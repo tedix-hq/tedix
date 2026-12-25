@@ -2,13 +2,10 @@
 
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import type {
-	RuntimeSubmission,
-	RuntimeSubmissionStatus,
-} from "../../schema/runtime-submissions";
+import type { RuntimeSubmissionStatus } from "../../schema/runtime-submissions";
 import { submissionNow } from "./clock";
 import { toJsonRecord } from "../../utils/json";
-import { getSubmissionById } from "./read-models";
+import { getSubmissionById, type RuntimeSubmission } from "./read-models";
 import { jsonRead } from "../../core-store/pg-sql";
 import {
 	runtimeSubmissionAttempts,

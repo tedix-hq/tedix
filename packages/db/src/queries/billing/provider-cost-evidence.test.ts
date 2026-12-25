@@ -134,6 +134,7 @@ it("counts retired provider receipts in scheduled workflow spend on Postgres", a
 		skillId: "skill",
 		tediId: "tedi",
 		workflowInstanceId: "workflow",
+		skillRevision: 1,
 		runtimeEnvironment: "production",
 		status: "completed",
 		createdBy: "schedule",

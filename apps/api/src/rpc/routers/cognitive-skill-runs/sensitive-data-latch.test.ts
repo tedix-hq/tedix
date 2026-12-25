@@ -28,7 +28,7 @@ async function harness() {
 	// The run's skill and tedi are not under test.
 	await seedUnchecked(
 		engine,
-		`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, sensitive_data_latch) VALUES ('run-1', '${ORG}', 'skill-1', 'tedi-1', 'wf-1', 'production', 'running', '${LATCH}')`,
+		`INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, sensitive_data_latch) VALUES (1, 'run-1', '${ORG}', 'skill-1', 'tedi-1', 'wf-1', 'production', 'running', '${LATCH}')`,
 	);
 	await engine.query(
 		"INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, status, created_at, updated_at) VALUES ('home-1', $1, 'conv-1', 'completed', 'now', 'now')",

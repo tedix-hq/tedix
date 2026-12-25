@@ -124,6 +124,7 @@ async function fixture() {
 			runId: params.runId,
 			conversationId: params.conversationId,
 			sourceKind: "home",
+			phase: "admitted",
 			status: "running",
 			abortRequestedAt: params.now,
 		});
@@ -607,6 +608,7 @@ it.each(["dispatch receipt", "runtime submission"] as const)(
 				subjectKind: "tedi",
 				subjectId: f.params.targetTediId,
 				sourceKind: "home",
+				phase: "admitted",
 				status: "admitted",
 			});
 		expect(await claimApprovedHomeDelegationResume(f.db, f.params)).toBeNull();

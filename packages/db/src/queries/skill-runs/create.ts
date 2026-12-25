@@ -37,7 +37,7 @@ export interface CreatePinnedSkillRunParams {
 	params: unknown;
 	workflowSource?: string | null;
 	skillDoc?: string | null;
-	skillRevision?: number | null;
+	skillRevision: number;
 	skillSlug?: string | null;
 	capabilityManifest?: unknown;
 	resourceAccessEnvelope?: OsDerivedAccessEnvelope;
@@ -69,7 +69,7 @@ export async function createPinnedSkillRun(
 		workflowSource: null,
 		workflowSourceHash: hash,
 		skillDoc: input.skillDoc ?? null,
-		skillRevision: input.skillRevision ?? null,
+		skillRevision: input.skillRevision,
 		skillSlug: input.skillSlug ?? null,
 		capabilityManifest:
 			input.capabilityManifest == null
@@ -173,7 +173,7 @@ export async function createPinnedSkillRunWithinCap(
 					startedAt: bound(new Date().toISOString(), "started_at"),
 					workflowSourceHash: bound(hash, "workflow_source_hash"),
 					skillDoc: bound(input.skillDoc ?? null, "skill_doc"),
-					skillRevision: bound(input.skillRevision ?? null, "skill_revision"),
+					skillRevision: bound(input.skillRevision, "skill_revision"),
 					skillSlug: bound(input.skillSlug ?? null, "skill_slug"),
 					capabilityManifest: bound(
 						json(input.capabilityManifest),
@@ -273,6 +273,7 @@ export interface CreateSkillRunArgs {
 	skillId: string;
 	tediId: string;
 	workflowInstanceId: string;
+	skillRevision: number;
 	executionEpoch?: number;
 	runtimeEnvironment: "development" | "staging" | "production";
 	status?: SkillRun["status"];
@@ -296,6 +297,7 @@ export async function createSkillRun(
 			skillId: args.skillId,
 			tediId: args.tediId,
 			workflowInstanceId: args.workflowInstanceId,
+			skillRevision: args.skillRevision,
 			executionEpoch: args.executionEpoch ?? 0,
 			runtimeEnvironment: args.runtimeEnvironment,
 			status: args.status ?? "queued",

@@ -1294,9 +1294,9 @@ describe("active billing agents", () => {
 				harness_version, model_provider, model_id, model_version, identity_source,
 				started_at, last_seen_at
 			) VALUES ('sess-1','org-1','ext-1','session:1','codex','1','example','fixture','1','declared','${PERIOD_START}','${PERIOD_START}');
-			INSERT INTO skill_runs (
+			INSERT INTO skill_runs (skill_revision, 
 				id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, started_at
-			) VALUES ('skill-t2','org-1','skill-1','tedi-2','wf-1','production','completed','2026-07-12 09:00:00');
+			) VALUES (1, 'skill-t2','org-1','skill-1','tedi-2','wf-1','production','completed','2026-07-12 09:00:00');
 			INSERT INTO external_agent_attributions (
 				id, organization_id, principal_id, session_id, target_type, target_id, role, occurred_at
 			) VALUES ('attr-1','org-1','ext-1','sess-1','mcp_execution','exec-1','executor','2026-07-15T12:00:00.000Z');

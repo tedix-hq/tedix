@@ -55,6 +55,7 @@ async function fixture() {
 		subjectKind: "kernel",
 		subjectId: "kernel:org-example",
 		sourceKind: "home",
+		phase: "admitted",
 		conversationId: "home-one",
 		runId: "run-one",
 		currentAttemptId: "attempt-one",

@@ -481,8 +481,8 @@ describe("artifact retention references", () => {
 		) => {
 			await run(
 				`INSERT INTO skill_runs
-				(id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, completed_at)
-				VALUES ($1, 'org-example', 'skill-example', 'tedi-example', $1, 'production', $2, $3)`,
+				(skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, completed_at)
+				VALUES (1, $1, 'org-example', 'skill-example', 'tedi-example', $1, 'production', $2, $3)`,
 				[id, status, completedAt],
 			);
 			await run(

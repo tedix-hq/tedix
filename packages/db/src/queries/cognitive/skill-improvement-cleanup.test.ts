@@ -81,6 +81,7 @@ describe("workflow improvement cleanup", () => {
 			skillId,
 			tediId: "tedi-1",
 			workflowInstanceId: `instance-${skillId}`,
+			skillRevision: 1,
 			runtimeEnvironment: "production",
 			status,
 		});

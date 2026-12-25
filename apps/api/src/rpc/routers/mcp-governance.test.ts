@@ -446,7 +446,7 @@ describe("sensitive-data latch through the gateway", () => {
 			content: "# Fixture",
 		});
 		await core.engine.query(
-			"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status) VALUES ('run-1', $1, 'skill-1', $2, 'wf-1', 'production', 'running')",
+			"INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status) VALUES (1, 'run-1', $1, 'skill-1', $2, 'wf-1', 'production', 'running')",
 			[ORG_ID, TEDI_ID],
 		);
 		await core.engine.query(

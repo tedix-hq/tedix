@@ -74,7 +74,7 @@ export async function workflowAdmissionFingerprint(input: {
 	skillId: string;
 	tediId: string;
 	runtimeEnvironment: "development" | "staging" | "production";
-	skillRevision: number | null;
+	skillRevision: number;
 	params: unknown;
 	workflowSource: string;
 	skillDoc: string;
@@ -91,7 +91,7 @@ export async function workflowAdmissionFingerprint(input: {
 			input.skillId,
 			input.tediId,
 			input.runtimeEnvironment,
-			input.skillRevision == null ? "null" : String(input.skillRevision),
+			String(input.skillRevision),
 			canonicalJson(input.params),
 			input.workflowSource,
 			input.skillDoc,

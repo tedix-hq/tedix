@@ -29,8 +29,8 @@ async function fixture() {
 		[ORG],
 	);
 	await engine.query(
-		`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
-		 VALUES ($1, $2, 'skill', 'tedi', 'workflow', 'production')`,
+		`INSERT INTO skill_runs (skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
+		 VALUES (1, $1, $2, 'skill', 'tedi', 'workflow', 'production')`,
 		[RUN, ORG],
 	);
 	await engine.query(

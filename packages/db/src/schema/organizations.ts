@@ -104,7 +104,7 @@ export interface OrganizationFeatures {
 	/** White-label (remove Tedix branding) */
 	whiteLabel?: boolean;
 	/** Tedix OS provisioned: `{slug}.os.tedix.dev` resolves to the OS shell */
-	os?: boolean;
+	os: boolean;
 }
 
 /**
@@ -220,7 +220,7 @@ export type OrganizationFeaturePlanKey =
  */
 export const DEFAULT_ORGANIZATION_FEATURES_BY_PLAN: Record<
 	OrganizationFeaturePlanKey,
-	OrganizationFeatures
+	Omit<OrganizationFeatures, "os">
 > = {
 	starter: {
 		maxApps: 1,

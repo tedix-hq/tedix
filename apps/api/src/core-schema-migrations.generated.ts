@@ -184,4 +184,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261225183656_drop-unused-tables",
 	"20261225184300_drop_cutover_changes",
 	"20261225211246_require_agent_runtime_profile",
+	"20261225212159_tighten-loose-columns",
 ];

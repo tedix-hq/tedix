@@ -242,7 +242,7 @@ export async function admitScheduledRun(
 			idempotencyKey: input.idempotencyKey,
 			skillId: skill.id,
 			skillSlug: skill.slug,
-			skillRevision: skill.revision ?? null,
+			skillRevision: skill.revision,
 			orgId: schedule.organizationId,
 			tediId: schedule.tediId,
 			params: schedule.params,

@@ -20,7 +20,6 @@ import {
 	platformCronCheckpoints as checkpoints,
 	runtimeSubmissions as submissions,
 	skillEntries as skills,
-	skillRuns as runs,
 	tediApprovalRequests as approvals,
 	tediArtifacts as artifacts,
 	tediCallCosts as callCosts,
@@ -56,16 +55,6 @@ export async function readLegacySkillRunFallbacksReport(
 			).as("factory_workflows_with_slot_guard"),
 		})
 		.from(skills);
-	const [runCounts] = await db
-		.select({
-			runsWithoutRevision: countWhere(sql`${runs.skillRevision} IS NULL`).as(
-				"runs_without_revision",
-			),
-			latestRunsWithoutRevision: countWhere(
-				sql`${runs.skillRevision} IS NULL AND NOT EXISTS (SELECT 1 FROM ${runs} AS later WHERE later.skill_id = ${runs.skillId} AND later.started_at > ${runs.startedAt})`,
-			).as("latest_runs_without_revision"),
-		})
-		.from(runs);
 	const [submissionCounts] = await db
 		.select({
 			openWorkflowSubmissionsWithoutEpoch: countWhere(
@@ -104,8 +93,6 @@ export async function readLegacySkillRunFallbacksReport(
 	return {
 		factoryWorkflowsWithSlotGuard:
 			skillCounts?.factoryWorkflowsWithSlotGuard ?? 0,
-		runsWithoutRevision: runCounts?.runsWithoutRevision ?? 0,
-		latestRunsWithoutRevision: runCounts?.latestRunsWithoutRevision ?? 0,
 		openWorkflowSubmissionsWithoutEpoch:
 			submissionCounts?.openWorkflowSubmissionsWithoutEpoch ?? 0,
 		ownerToolApprovalsWithoutDispatchHash:
@@ -179,15 +166,6 @@ export async function countLegacyDisplayStates(
 						),
 					),
 				),
-		},
-		{
-			path: "clients-21",
-			state:
-				"skill run without revision evidence (legacy_run_missing_revision_evidence)",
-			query: db
-				.select({ rows: count() })
-				.from(runs)
-				.where(isNull(runs.skillRevision)),
 		},
 		{
 			path: "clients-21",

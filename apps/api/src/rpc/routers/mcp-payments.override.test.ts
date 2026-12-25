@@ -179,6 +179,7 @@ it("lets only the designated session set and disable the isolated budget", async
 	const ordinary = {
 		id: "ordinary-budget",
 		organizationId: ORG,
+		network: "solana:devnet",
 		maxAmount: "9",
 	};
 	await db.insert(mcpPaymentPolicies).values(ordinary);

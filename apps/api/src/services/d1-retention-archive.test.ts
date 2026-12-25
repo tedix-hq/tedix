@@ -322,8 +322,8 @@ describe("runD1Retention", () => {
 		const logs = logsFixture();
 		const key = "fictional-run/bodies/artifact-1";
 		await engine.exec(`INSERT INTO skill_runs
-				(id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, completed_at)
-				VALUES ('fictional-run', 'fictional-lighthouse', 'skill-example', 'tedi-ada', 'workflow-example', 'production', 'completed', '2026-07-01');
+				(skill_revision, id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, completed_at)
+				VALUES (1, 'fictional-run', 'fictional-lighthouse', 'skill-example', 'tedi-ada', 'workflow-example', 'production', 'completed', '2026-07-01');
 			INSERT INTO skill_run_artifacts(id,run_id,path,content_r2_key,created_at)
 				VALUES ('artifact-1', 'fictional-run', 'result.json', '${key}', '2026-07-01 10:00:00')`);
 		const bucket = new MemoryBucket();
