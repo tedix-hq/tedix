@@ -9,6 +9,7 @@ import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace
 import type { CoreChange } from "@tedix/db/core-store/work-change";
 import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { MachineConnectionDO } from "./machine-connection-do";
 import {
 	WORK_CHANGE_MESSAGE,
@@ -52,6 +53,37 @@ type WorkRecordPilotEnv = {
 	>;
 };
 
+async function syncWorkRecord(
+	runtime: NonNullable<WorkRecordPilotEnv["WORKSPACE_RUNTIME"]>,
+	organizationId: string,
+	workItemId: string,
+) {
+	try {
+		const { found, mismatches } = await runtime.organizationWorkRecordSync({
+			orgId: organizationId,
+			workItemId,
+		});
+		console.info(
+			JSON.stringify({
+				event: "organization_work_record_synced",
+				organizationId,
+				workItemId,
+				found,
+				mismatchCount: mismatches.length,
+			}),
+		);
+	} catch (error) {
+		console.warn(
+			JSON.stringify({
+				event: "organization_work_record_sync_failed",
+				organizationId,
+				workItemId,
+				exception: safeExceptionTopology(error),
+			}),
+		);
+	}
+}
+
 /**
  * A pilot organization's Work copy follows each committed change. A failed
  * sync leaves the shared store as the record; the next change or a parity
@@ -73,11 +105,7 @@ function syncPilotWorkRecords(
 		),
 	);
 	for (const [workItemId, orgId] of workItems)
-		waitUntil(
-			runtime
-				.organizationWorkRecordSync({ orgId, workItemId })
-				.catch(() => undefined),
-		);
+		waitUntil(syncWorkRecord(runtime, orgId, workItemId));
 }
 
 /** Announce settled writes; a failed announcement only delays a waiter. */
