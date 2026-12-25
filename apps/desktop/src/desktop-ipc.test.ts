@@ -20,6 +20,7 @@ mock.module("electron", () => ({
 	BrowserWindow: {},
 	clipboard: {},
 	dialog: {},
+	Menu: {},
 	ipcMain: {
 		handle: (
 			channel: string,

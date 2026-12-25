@@ -19,6 +19,7 @@ mock.module("electron", () => ({
 	BrowserWindow: {},
 	clipboard: {},
 	dialog: {},
+	Menu: {},
 	ipcMain: {
 		handle: (channel: string, handler: typeof setup) => {
 			if (channel === "setup") setup = handler;
