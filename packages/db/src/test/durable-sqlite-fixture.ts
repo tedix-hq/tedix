@@ -126,13 +126,15 @@ export function createDurableSqliteFixture(
 			},
 		},
 		transactionSync: <T>(fn: () => T): T => {
-			db.exec("BEGIN");
+			// Durable Object transactions nest when a migration runs inside a preservation check.
+			db.exec("SAVEPOINT durable_sync");
 			try {
 				const result = fn();
-				db.exec("COMMIT");
+				db.exec("RELEASE durable_sync");
 				return result;
 			} catch (error) {
-				db.exec("ROLLBACK");
+				db.exec("ROLLBACK TO durable_sync");
+				db.exec("RELEASE durable_sync");
 				throw error;
 			}
 		},

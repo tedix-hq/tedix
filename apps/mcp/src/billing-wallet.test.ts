@@ -325,6 +325,10 @@ describe("billing wallet", () => {
 			INSERT INTO wallet_events (event_id, user_id, credits, micro_usd_per_eur, period_start, period_end, at)
 			VALUES ('old-run', 'member-1', 1, 1100000, '2026-11-01', '2026-12-01', ${Date.now()});
 			INSERT INTO wallet_budget_spend VALUES ('budget-1', 2000000);`);
+		const { checkStoreBaseline } =
+			await import("@tedix/db/queries/durable-sqlite/store-baseline");
+		expect(checkStoreBaseline(fakeStorage(db), "wallet")).toBe("upgraded");
+		expect(checkStoreBaseline(fakeStorage(db), "wallet")).toBe("current");
 		const adopted = new BillingWallet(fakeStorage(db), {
 			CORE_DATABASE_URL: "postgres://unused/tedix",
 		});

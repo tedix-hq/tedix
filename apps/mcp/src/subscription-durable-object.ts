@@ -1,3 +1,4 @@
+import { checkStoreBaseline } from "@tedix/db/queries/durable-sqlite/store-baseline";
 import { BillingWallet } from "./billing-wallet";
 import { EventSubscriptionStreams } from "./event-subscription-streams";
 import { InteractionEventSubscriptions } from "./interaction-event-subscriptions";
@@ -32,6 +33,11 @@ export class McpSubscriptionDurableObject {
 	}
 
 	async fetch(request: Request): Promise<Response> {
+		if (
+			request.method === "POST" &&
+			request.url === "https://store-inspection.internal/check-wallet-baseline"
+		)
+			return Response.json(checkStoreBaseline(this.state.storage, "wallet"));
 		// App notifications fan out to live streams without querying the core store.
 		if (
 			request.method === "POST" &&

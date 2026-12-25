@@ -1,3 +1,8 @@
+import {
+	durableObjectNamespace,
+	durableObjectIdFromString,
+} from "@tedix/worker-kit/durable-objects";
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { authorize } from "./authorize";
 import { brokerOrigins, noStoreHeaders } from "./broker-response";
 import type { BrokerEnv } from "./env";
@@ -51,6 +56,15 @@ export default {
 	},
 } satisfies ExportedHandler<BrokerEnv>;
 
+/** Internal operator binding only. Never returns sign-in records. */
+export class IntentStoreInspection extends WorkerEntrypoint<BrokerEnv> {
+	async inspect(id: string) {
+		const ns = this.env.SESSION_INTENTS;
+		return durableObjectNamespace(ns, this.env)
+			.get(durableObjectIdFromString(ns, this.env, id))
+			.inspectBaseline();
+	}
+}
 export { SessionIntentOwner } from "./intent-owner";
 export { SessionRotationOwner } from "./rotation-owner";
 export {

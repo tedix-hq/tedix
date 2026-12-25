@@ -14,6 +14,22 @@ import type {
 	SessionRotationOwner,
 } from "./rotation-owner";
 
+it("checks an intent baseline without consuming the handoff", async () => {
+	const stub = env.SESSION_INTENTS.getByName(crypto.randomUUID());
+	await runInDurableObject(stub, async (_owner, ctx) => {
+		ctx.storage.sql.exec(
+			"CREATE TABLE session_intent(singleton INTEGER PRIMARY KEY, status TEXT, intent_json TEXT, updated_at INTEGER)",
+		);
+		ctx.storage.sql.exec(
+			"INSERT INTO session_intent VALUES (1,'pending','{}',123)",
+		);
+	});
+	expect(await stub.inspectBaseline()).toBe("upgraded");
+	expect(await stub.inspectBaseline()).toBe("current");
+	expect(
+		await storedRows(stub, "SELECT status,updated_at FROM session_intent"),
+	).toEqual([{ status: "pending", updated_at: 123 }]);
+});
 type IntentStub = DurableObjectStub<SessionIntentOwner>;
 type FetchImpl = (
 	input: RequestInfo | URL,
