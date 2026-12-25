@@ -1,7 +1,6 @@
 import type {
 	OrganizationAttemptClaimInput,
 	OrganizationAttemptError,
-	OrganizationAttemptIdentity,
 } from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
 import { ORGANIZATION_ATTEMPT_CLAIM_TTL_MS } from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
 
@@ -16,13 +15,6 @@ CREATE TABLE IF NOT EXISTS attempt_leases (
 	session_id TEXT,
 	external_session_key TEXT,
 	expires_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS attempt_receipts (
-	attempt_id TEXT PRIMARY KEY NOT NULL,
-	work_item_id TEXT NOT NULL,
-	identity TEXT NOT NULL,
-	outcome TEXT NOT NULL,
-	receipt TEXT NOT NULL
 );
 `;
 
@@ -60,23 +52,6 @@ export function readLease(sql: SqlStorage, workItemId: string) {
 				workItemId,
 			)
 			.toArray()[0] ?? null
-	);
-}
-
-export function sameIdentity(
-	row: LeaseRow,
-	identity: {
-		executorType: string;
-		executorId: string;
-		sessionId?: string;
-		externalSessionKey?: string;
-	},
-) {
-	return (
-		row.executor_type === identity.executorType &&
-		row.executor_id === identity.executorId &&
-		row.session_id === (identity.sessionId ?? null) &&
-		row.external_session_key === (identity.externalSessionKey ?? null)
 	);
 }
 
@@ -152,71 +127,5 @@ export function releaseLease(
 			input.workItemId,
 			input.fence,
 		).rowsWritten === 1
-	);
-}
-
-/**
- * A caller holding an Attempt other than the one the lease names is stale.
- * No row, or a claim whose Attempt is not yet bound, leaves the decision to
- * the shared store, which stays the final fence.
- */
-export function assertCurrentHolder(
-	sql: SqlStorage,
-	input: OrganizationAttemptIdentity & {
-		workItemId: string;
-		attemptId: string;
-	},
-) {
-	const row = readLease(sql, input.workItemId);
-	if (!row || row.attempt_id === null) return row;
-	if (row.attempt_id !== input.attemptId || !sameIdentity(row, input))
-		refuse(
-			"STALE_ATTEMPT",
-			`Attempt ${input.attemptId} is no longer authoritative`,
-		);
-	return row;
-}
-
-/**
- * A lease bound to another Attempt makes a caller naming this one stale,
- * whoever the caller is. A pause may come from someone other than the holder.
- * A claim not yet confirmed is refused: confirmation would overwrite the
- * pause hold with the start lease's expiry and free reservations early.
- */
-export function assertLeaseNamesAttempt(
-	sql: SqlStorage,
-	workItemId: string,
-	attemptId: string,
-) {
-	const row = readLease(sql, workItemId);
-	if (row?.state === "claiming")
-		refuse("NOT_READY", `Attempt ${attemptId} has not finished starting`);
-	if (row?.attempt_id != null && row.attempt_id !== attemptId)
-		refuse("STALE_ATTEMPT", `Attempt ${attemptId} is no longer authoritative`);
-}
-
-export function extendLease(
-	sql: SqlStorage,
-	workItemId: string,
-	attemptId: string,
-	expiresAt: string,
-) {
-	sql.exec(
-		"UPDATE attempt_leases SET expires_at = ? WHERE work_item_id = ? AND attempt_id = ? AND state = 'active'",
-		expiresAt,
-		workItemId,
-		attemptId,
-	);
-}
-
-export function endLease(
-	sql: SqlStorage,
-	workItemId: string,
-	attemptId: string,
-) {
-	sql.exec(
-		"UPDATE attempt_leases SET state = 'settled' WHERE work_item_id = ? AND attempt_id = ?",
-		workItemId,
-		attemptId,
 	);
 }

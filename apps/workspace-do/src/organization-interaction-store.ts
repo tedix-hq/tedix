@@ -12,20 +12,12 @@ import {
 	type InteractionHistoryPage,
 	type InteractionSnapshot,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
-import type {
-	OrganizationApprovalRuntime,
-	TediApprovalProposalPayload,
-} from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
-import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 import {
 	INTERACTION_STORE_SCHEMA,
-	mirrorApprovalReceipt,
 	recordPendingMirror,
-	saveTediApprovalPayloads,
 } from "./interaction-store-queries";
 import * as attempts from "./interaction-store-attempts";
 import * as machines from "./interaction-store-machines";
-import * as workRecords from "./interaction-store-work-records";
 import * as history from "./interaction-store-history";
 import * as sync from "./interaction-store-sync";
 import { storeCensus } from "./organization-store-census";
@@ -100,34 +92,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		input: Parameters<typeof attempts.pilotAttemptRelease>[1],
 	) {
 		return attempts.pilotAttemptRelease(this.#pilotHost, input);
-	}
-
-	pilotAttemptHeartbeat(
-		input: Parameters<typeof attempts.pilotAttemptHeartbeat>[1],
-	) {
-		return attempts.pilotAttemptHeartbeat(this.#pilotHost, input);
-	}
-
-	pilotAttemptPause(input: Parameters<typeof attempts.pilotAttemptPause>[1]) {
-		return attempts.pilotAttemptPause(this.#pilotHost, input);
-	}
-
-	pilotAttemptResume(input: Parameters<typeof attempts.pilotAttemptResume>[1]) {
-		return attempts.pilotAttemptResume(this.#pilotHost, input);
-	}
-
-	pilotAttemptReplay(input: Parameters<typeof attempts.pilotAttemptReplay>[1]) {
-		return attempts.pilotAttemptReplay(this.#pilotHost, input);
-	}
-
-	pilotAttemptSettle(input: Parameters<typeof attempts.pilotAttemptSettle>[1]) {
-		return attempts.pilotAttemptSettle(this.#pilotHost, input);
-	}
-
-	pilotResourceReserve(
-		input: Parameters<typeof attempts.pilotResourceReserve>[1],
-	) {
-		return attempts.pilotResourceReserve(this.#pilotHost, input);
 	}
 
 	pilotAgentSessionRecord(
@@ -222,82 +186,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		input: Parameters<typeof machines.pilotMachineStateRestore>[1],
 	) {
 		return machines.pilotMachineStateRestore(this.#pilotHost, input);
-	}
-
-	pilotWorkRecordSync(
-		input: Parameters<typeof workRecords.pilotWorkRecordSync>[1],
-	) {
-		return workRecords.pilotWorkRecordSync(this.#pilotHost, input);
-	}
-
-	pilotWorkRecordParity(
-		input: Parameters<typeof workRecords.pilotWorkRecordParity>[1],
-	) {
-		return workRecords.pilotWorkRecordParity(this.#pilotHost, input);
-	}
-
-	pilotWorkRecordExport(
-		input: Parameters<typeof workRecords.pilotWorkRecordExport>[1],
-	) {
-		return workRecords.pilotWorkRecordExport(this.#pilotHost, input);
-	}
-
-	async pilotDecideApproval(
-		input: Parameters<
-			OrganizationApprovalRuntime["organizationApprovalDecide"]
-		>[0],
-	): ReturnType<OrganizationApprovalRuntime["organizationApprovalDecide"]> {
-		const sql = this.#store(input.orgId);
-		const { decideWorkApprovalOnce } =
-			await import("@tedix/db/queries/work-items/approvals");
-		return this.#serialized(() =>
-			this.#withShared(async (db) => {
-				try {
-					const receipt = await decideWorkApprovalOnce(db, input);
-					return { receipt: mirrorApprovalReceipt(sql, receipt) };
-				} catch (error) {
-					if (!(error instanceof WorkControlError)) throw error;
-					const prefix = `${error.code}: `;
-					return {
-						error: {
-							code: error.code,
-							message: error.message.startsWith(prefix)
-								? error.message.slice(prefix.length)
-								: error.message,
-						},
-					};
-				}
-			}),
-		);
-	}
-
-	async pilotApprovalInbox(
-		input: Parameters<
-			OrganizationApprovalRuntime["organizationApprovalInbox"]
-		>[0],
-	) {
-		const sql = this.#store(input.orgId);
-		const { listWorkApprovalInbox } =
-			await import("@tedix/db/queries/work-items/approval-reads");
-		const page = await this.#withShared((db) =>
-			listWorkApprovalInbox(db, input),
-		);
-		for (const row of page.data) {
-			if (row.decision.id !== null)
-				row.decision = mirrorApprovalReceipt(sql, row).decision;
-		}
-		return page;
-	}
-
-	/** Store the exact pending proposal before it is published or reviewed. */
-	async pilotTediApprovalPayloads(
-		orgId: string,
-		proposals: TediApprovalProposalPayload[],
-	) {
-		const sql = this.#store(orgId);
-		return this.ctx.storage.transactionSync(() =>
-			saveTediApprovalPayloads(sql, orgId, proposals),
-		);
 	}
 
 	/** Bring the copy level with the shared store, then read one history page. */

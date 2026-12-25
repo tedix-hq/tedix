@@ -31,7 +31,6 @@ import type {
 	DocumentTransferRuntime,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type { TenantStoreImportRow } from "@tedix/db/tenant-store/store";
-import type { PersonalHomeRuntime } from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
 import type {
 	PersonChat,
 	PersonChatsOwner,
@@ -93,10 +92,7 @@ export interface ApprovalResult {
 
 /** The RPC surface other workers call; typed by hand so callers avoid deep stub inference. */
 export interface WorkspaceRpc
-	extends
-		DocumentTransferRuntime,
-		AgentBrowserChatRuntime,
-		PersonalHomeRuntime {
+	extends DocumentTransferRuntime, AgentBrowserChatRuntime {
 	readOwnSchemaVersion(): {
 		objectId: string;
 		version: number;

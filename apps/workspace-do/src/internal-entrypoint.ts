@@ -20,11 +20,6 @@ import type {
 	OutputQuery,
 	OutputQueryResult,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import type {
-	PersonalHomeOwner,
-	PersonalHomeRows,
-	PersonalHomeRuntime,
-} from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
 import type { MemoryOwnerScope } from "@tedix/api-contract/schemas/memory-graph";
 import type { MemoryOwnerAccess } from "@tedix/db/tenant-store/memory-owner";
 import type {
@@ -53,24 +48,7 @@ import { outputQuery } from "./workspace-output-rpc";
 import { rehearseStorageRecovery } from "./workspace-recovery-rpc";
 import { personChatsStub, workspaceStub } from "./workspace-service-stubs";
 
-export class InternalEntrypoint
-	extends OrganizationServiceRpc
-	implements PersonalHomeRuntime
-{
-	refreshPersonalHomePage<Kind extends keyof PersonalHomeRows>(
-		owner: PersonalHomeOwner,
-		kind: Kind,
-		key: string,
-		rows: PersonalHomeRows[Kind],
-	) {
-		return personChatsStub(this.env, owner).refreshPersonalHomePage(
-			owner,
-			kind,
-			key,
-			rows,
-		);
-	}
-
+export class InternalEntrypoint extends OrganizationServiceRpc {
 	/** Internal service binding only; the operator supplies every provider inventory page. */
 	sweepOwnSchemaVersions(objectIds: string[]) {
 		return sweepWorkspaceSchemaVersions(this.env, objectIds);

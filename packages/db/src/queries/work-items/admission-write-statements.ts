@@ -4,7 +4,6 @@ import { evaluateOrganizationApprovalPolicy } from "@tedix/api-contract/utils/or
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import type { OrganizationResourceClaim } from "../durable-sqlite/organization-work-state-rpc";
 import { chunkForBoundParams } from "../../utils/batch";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import {
@@ -31,7 +30,6 @@ const RESERVATION_ROWS_PER_STATEMENT = 8;
 export interface PreparedWorkAdmission {
 	id: string;
 	expiresAt: string;
-	resourceClaims: OrganizationResourceClaim[];
 	statements: Parameters<DbQueryClient["batch"]>[0];
 }
 
@@ -215,12 +213,6 @@ export function buildWorkAdmissionStatements(
 	return {
 		id: p.id,
 		expiresAt,
-		resourceClaims: eligibility.requirements.map((requirement) => ({
-			poolId: requirement.poolId!,
-			resourceKey: requirement.resourceKey,
-			quantity: requirement.quantity,
-			capacity: requirement.capacity!,
-		})),
 		admissionResultIndex: delegationStatements.length,
 		statements: [
 			...delegationStatements,

@@ -2666,9 +2666,6 @@ INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity
 
 		it("prepares claims without writing holds, then starts with one expiry and no competing records", async () => {
 			const f = await prepared();
-			expect(f.admission.resourceClaims).toEqual([
-				{ poolId: "pool", resourceKey: "browser", quantity: 1, capacity: 1 },
-			]);
 			for (const kind of ["resource", "budget"])
 				expect(
 					(await f.engine.query(`SELECT id FROM work_${kind}_reservations`))

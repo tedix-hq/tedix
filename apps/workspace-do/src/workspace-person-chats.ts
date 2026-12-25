@@ -1,11 +1,6 @@
 import type { WorkspaceRpc } from "./workspace-rpc";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import type {
-	PersonalHomeOwner,
-	PersonalHomeRows,
-} from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
-import { refreshPersonalHomePage as refreshHomePageInStore } from "./personal-home-state";
 import {
 	applyPersonChats,
 	forgetPersonChatWorkspace as forgetWorkspaceInStore,
@@ -54,16 +49,6 @@ export function createWorkspacePersonChats(host: Host) {
 			});
 		host.store.run(PERSON_CHATS_SCHEMA);
 		return host.store;
-	}
-
-	function refreshPersonalHomePage<Kind extends keyof PersonalHomeRows>(
-		owner: PersonalHomeOwner,
-		kind: Kind,
-		key: string,
-		rows: PersonalHomeRows[Kind],
-	): PersonalHomeRows[Kind] {
-		personChatsStore(owner);
-		return refreshHomePageInStore(host.ctx.storage, kind, key, rows);
 	}
 
 	/** A workspace store sends one person's chats there; see person-chats.ts. */
@@ -206,7 +191,6 @@ export function createWorkspacePersonChats(host: Host) {
 		}
 	}
 	return {
-		refreshPersonalHomePage,
 		recordPersonChats,
 		listPersonChats,
 		forgetPersonChatWorkspace,

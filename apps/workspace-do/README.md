@@ -360,34 +360,14 @@ the shared store.
 This config declares the `ORGANIZATION_INTERACTIONS` binding to
 `OrganizationInteractionStore` and its v3 SQLite class migration.
 
-Work Attempt lease authority for the organization lives in this store. Starting an Attempt first claims one fence per
-Work Item here (parallel claims get one winner), then admission and the Attempt
-are written to the shared store, then the claim is confirmed with the Attempt ID
-or released if no Attempt was created. Heartbeats and settlement run here
-first: a caller holding an older Attempt or another identity fails before it
-reaches the shared store. The first settlement stores one receipt per Attempt;
-an exact retry returns that receipt and does not settle or charge again.
-Admission, budgets, reservations and the charge stay in the shared store; no
-call assumes a transaction across both stores. A lost claim confirmation leaves
-the shared store as the final fence, and the claim expires after 60 seconds.
+Starting an Attempt claims one fence per Work Item here, then admission and the
+Attempt are written to Postgres, then the claim is confirmed with the Attempt ID
+or released. Postgres owns the Attempt itself: renewal, pause, settlement,
+budgets, reservations and the charge.
 
-After admission, the same fence reserves the admitted resources here before
-the Attempt is written: a competing Work Item that holds a full resource is
-refused, and settling or releasing the claim frees them. This store also keeps
-each agent session's ended or revoked state in its own storage, so revocation
-survives a restart. Entry still starts from the shared store's identity lookup;
-an ended or revoked record here refuses it, and an unreachable store refuses
-it too. Sessions this store never saw stay with the shared lookup.
-
-The store also serves no-workspace Home conversations with requests tied to
-one user. The user's Home object, keyed by organization and user, replaces
-the page used by Home run trace, child artifact evidence, or the kernel wake
-drain with the current shared answer. Page replacement removes entries that
-no longer appear; a saved page cannot be fetched on its own. Home read routes
-still enforce the conversation's access rules, and artifact bytes still use
-their existing authorization. Only the kernel alarm acknowledges wakes, after
-a completed turn; a retry preserves the first acknowledgment. The shared
-store remains the record.
+This store also keeps each agent session's ended or revoked state. Entry still
+starts from the Postgres session; an ended or revoked record here refuses it, and
+an unreachable store refuses it too. Sessions this store never saw stay with the shared lookup.
 
 The same store keeps the organization's machine queue: queued calls with
 their input, claims and answers, and the machine connection lease epoch. A
@@ -433,58 +413,7 @@ cancellation, expiry, or another response wins if it advances the shared version
 first; unpublished local responses are discarded. Shared inbox and organization
 views therefore keep the same response rows.
 
-Tedi approvals use the same store. The organization object owns the original pending payload for Home tool-write requests. A parked
-Home proposal is saved there before publication to the shared approval table.
-The tedi approval list, detail, manifest and decision paths adopt older pending
-rows when they first read them. Reusing the request ID with changed arguments
-fails. The shared store publishes the pending row for existing readers and
-continues to own the current decision, its executable input, consumption and
-Home delivery.
-
 The owner can undo a delegated decision to withdraw any remaining execution
 authority. Undo retains the original reviewer, choice, reason and timestamp
 alongside the revocation time. A repeated Undo returns the existing result.
 Replaying the approval after Undo cannot reopen the request or run its effect.
-
-### Work identity and comments
-
-This store also keeps a copy of the organization's Work identity and
-comments. For each Work Item it holds the original ID, creation
-time, routing fields (executor, dispatch state, priority, start date), the
-latest admission decision, every comment, and the wake outbox rows raised by
-the Work Item, its events and its requests. The shared store stays the
-record: comments, admission, routing and wakes are still written there.
-
-After each committed Work change the API asks this store to bring that Work
-Item's copy level (`organizationWorkRecordSync`), in pages of 200 with no
-length limit. A comment removed from the shared store keeps its row with a
-removal time, and a finished wake stays finished. A shared row whose original
-ID now names another organization, creation time, Work Item or wake source is
-not copied; the sync's parity report lists it instead. A failed sync leaves
-the copy behind until the next change. A finished wake the shared store has
-pruned is history, not a mismatch.
-
-### Work relations and source references
-
-The copy also holds every relation that starts or ends at a copied Work Item
-and every source the organization attached to it. Each `blocks` relation
-records whether it holds its dependent, decided by the shared store's
-readiness rule when the copy was made. From the copy, parity answers which
-Work Items block this one and which sources a live read shows (all but
-tombstoned ones), and reports a mismatch when either answer differs from the
-shared store's. The blocker's own change brings the edge level, so a finished
-blocker releases its dependent in the copy too. Adding or removing a relation
-and attaching, missing or tombstoning a source count as committed Work
-changes for the Work Items they touch.
-
-A relation whose row or other end belongs to another organization, or a
-source whose project does, is never copied; parity lists it under `denied`.
-A removed relation or source stays removed.
-
-The shared rows are not retired. A retirement would cover only an
-organization's `work_item_comments`, `work_item_relations` and Work-level
-`work_item_sources` rows and Work identity columns. It needs clean parity for
-every copied Work Item and authorization from the Database owner first. Global Work routing and the project index stay shared.
-Cases, epics, projects and configuration follow the classification review.
-Admission, budgets, routing writes and the wake outbox stay in the shared
-store until their own slices move them.

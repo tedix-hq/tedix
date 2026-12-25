@@ -1,8 +1,4 @@
 import type {
-	PersonalHomeOwner,
-	PersonalHomeRows,
-} from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
-import type {
 	ConversationAddress,
 	ConversationMetadata,
 	ConversationMoveResult,
@@ -33,15 +29,6 @@ export abstract class WorkspaceDoPersonRpc extends WorkspaceDoOutputRpc {
 
 	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {
 		return this.svc.chatSchedules.cancelPersonSchedule(scope, userId, id);
-	}
-
-	refreshPersonalHomePage<Kind extends keyof PersonalHomeRows>(
-		owner: PersonalHomeOwner,
-		kind: Kind,
-		key: string,
-		rows: PersonalHomeRows[Kind],
-	): PersonalHomeRows[Kind] {
-		return this.svc.personChats.refreshPersonalHomePage(owner, kind, key, rows);
 	}
 
 	recordPersonChats(

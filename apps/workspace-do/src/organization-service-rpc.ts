@@ -16,28 +16,16 @@ import type {
 	OrganizationInteractionRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type {
-	OrganizationApprovalRuntime,
-	TediApprovalProposalPayload,
-	WorkApprovalInboxInput,
-} from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
-import type {
 	OrganizationAttemptClaimInput,
 	OrganizationAttemptConfirmInput,
-	OrganizationAttemptHeartbeatInput,
-	OrganizationAttemptPauseInput,
 	OrganizationAttemptReleaseInput,
-	OrganizationAttemptResumeInput,
 	OrganizationAttemptRuntime,
-	OrganizationAttemptSettleInput,
 } from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
 import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
-import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import type {
 	OrganizationAgentSessionIdentity,
-	OrganizationResourceReserveInput,
 	OrganizationWorkStateRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
-import type { DecideWorkApprovalParams } from "@tedix/db/queries/work-items/approvals";
 import { organizationLog } from "./organization-log-stub";
 import { readOrganizationStoreCensus } from "./organization-store-census";
 
@@ -47,10 +35,8 @@ export abstract class OrganizationServiceRpc
 		OrganizationLogRuntime,
 		OrganizationLogRetentionRuntime,
 		OrganizationAuditRuntime,
-		OrganizationApprovalRuntime,
 		OrganizationAttemptRuntime,
 		OrganizationWorkStateRuntime,
-		OrganizationWorkRecordRuntime,
 		OrganizationInteractionRuntime
 {
 	#interactionStore(orgId: string) {
@@ -66,18 +52,9 @@ export abstract class OrganizationServiceRpc
 		) as unknown as {
 			pilotRead: OrganizationInteractionRuntime["organizationInteractionRead"];
 			pilotRespond: OrganizationInteractionRuntime["organizationInteractionRespond"];
-			pilotDecideApproval: OrganizationApprovalRuntime["organizationApprovalDecide"];
-			pilotApprovalInbox: OrganizationApprovalRuntime["organizationApprovalInbox"];
-			pilotTediApprovalPayloads: OrganizationApprovalRuntime["organizationTediApprovalPayloads"];
 			pilotAttemptClaim: OrganizationAttemptRuntime["organizationAttemptClaim"];
 			pilotAttemptConfirm: OrganizationAttemptRuntime["organizationAttemptConfirm"];
 			pilotAttemptRelease: OrganizationAttemptRuntime["organizationAttemptRelease"];
-			pilotAttemptHeartbeat: OrganizationAttemptRuntime["organizationAttemptHeartbeat"];
-			pilotAttemptSettle: OrganizationAttemptRuntime["organizationAttemptSettle"];
-			pilotAttemptPause: OrganizationAttemptRuntime["organizationAttemptPause"];
-			pilotAttemptResume: OrganizationAttemptRuntime["organizationAttemptResume"];
-			pilotAttemptReplay: OrganizationAttemptRuntime["organizationAttemptReplay"];
-			pilotResourceReserve: OrganizationWorkStateRuntime["organizationResourceReserve"];
 			pilotAgentSessionRecord: OrganizationWorkStateRuntime["organizationAgentSessionRecord"];
 			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
 			pilotAgentSessionEntry: OrganizationWorkStateRuntime["organizationAgentSessionEntry"];
@@ -95,7 +72,6 @@ export abstract class OrganizationServiceRpc
 			readWorkstationLeaseRefs: OrganizationMachineRuntime["readWorkstationLeaseRefs"];
 			pilotMachineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
 			pilotMachineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
-			pilotWorkRecordSync: OrganizationWorkRecordRuntime["organizationWorkRecordSync"];
 		};
 	}
 
@@ -116,24 +92,6 @@ export abstract class OrganizationServiceRpc
 		return this.#interactionStore(orgId).pilotRespond(orgId, input);
 	}
 
-	organizationApprovalDecide(input: DecideWorkApprovalParams) {
-		return this.#interactionStore(input.orgId).pilotDecideApproval(input);
-	}
-
-	organizationApprovalInbox(input: WorkApprovalInboxInput) {
-		return this.#interactionStore(input.orgId).pilotApprovalInbox(input);
-	}
-
-	organizationTediApprovalPayloads(
-		orgId: string,
-		proposals: TediApprovalProposalPayload[],
-	) {
-		return this.#interactionStore(orgId).pilotTediApprovalPayloads(
-			orgId,
-			proposals,
-		);
-	}
-
 	organizationAttemptClaim(input: OrganizationAttemptClaimInput) {
 		return this.#interactionStore(input.orgId).pilotAttemptClaim(input);
 	}
@@ -144,30 +102,6 @@ export abstract class OrganizationServiceRpc
 
 	organizationAttemptRelease(input: OrganizationAttemptReleaseInput) {
 		return this.#interactionStore(input.orgId).pilotAttemptRelease(input);
-	}
-
-	organizationAttemptHeartbeat(input: OrganizationAttemptHeartbeatInput) {
-		return this.#interactionStore(input.orgId).pilotAttemptHeartbeat(input);
-	}
-
-	organizationAttemptPause(input: OrganizationAttemptPauseInput) {
-		return this.#interactionStore(input.orgId).pilotAttemptPause(input);
-	}
-
-	organizationAttemptResume(input: OrganizationAttemptResumeInput) {
-		return this.#interactionStore(input.orgId).pilotAttemptResume(input);
-	}
-
-	organizationAttemptReplay(input: OrganizationAttemptSettleInput) {
-		return this.#interactionStore(input.orgId).pilotAttemptReplay(input);
-	}
-
-	organizationAttemptSettle(input: OrganizationAttemptSettleInput) {
-		return this.#interactionStore(input.orgId).pilotAttemptSettle(input);
-	}
-
-	organizationResourceReserve(input: OrganizationResourceReserveInput) {
-		return this.#interactionStore(input.orgId).pilotResourceReserve(input);
 	}
 
 	organizationAgentSessionRecord(
@@ -268,14 +202,6 @@ export abstract class OrganizationServiceRpc
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).pilotMachineStateRestore(input);
-	}
-
-	organizationWorkRecordSync(
-		input: Parameters<
-			OrganizationWorkRecordRuntime["organizationWorkRecordSync"]
-		>[0],
-	) {
-		return this.#interactionStore(input.orgId).pilotWorkRecordSync(input);
 	}
 
 	organizationWorkstationLeaseSync(input: { orgId: string; leaseId: string }) {

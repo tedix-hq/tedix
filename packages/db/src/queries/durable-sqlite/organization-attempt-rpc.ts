@@ -1,10 +1,3 @@
-import type { heartbeatWorkItemAttempt } from "../work-items/attempt-heartbeat";
-import type {
-	pauseWorkItemAttempt,
-	resumeWorkItemAttempt,
-} from "../work-items/attempt-pause";
-import type { settleWorkItemAttempt } from "../work-items/attempt-settlement";
-
 /** Who asks for a lease; the same identity the shared store fences on. */
 export type OrganizationAttemptIdentity = {
 	executorType: "human" | "tedi" | "external_agent";
@@ -33,20 +26,6 @@ export type OrganizationAttemptReleaseInput = {
 	fence: string;
 };
 
-export type OrganizationAttemptHeartbeatInput = Parameters<
-	typeof heartbeatWorkItemAttempt
->[1];
-export type OrganizationAttemptSettleInput = Parameters<
-	typeof settleWorkItemAttempt
->[1];
-export type OrganizationAttemptPauseInput = Parameters<
-	typeof pauseWorkItemAttempt
->[1];
-export type OrganizationAttemptResumeInput = Parameters<
-	typeof resumeWorkItemAttempt
->[1];
-type PausedAttempt = Awaited<ReturnType<typeof pauseWorkItemAttempt>>;
-
 /** Serializable form of a refused call; the caller rebuilds the typed error. */
 export type OrganizationAttemptError = {
 	name: string;
@@ -66,11 +45,8 @@ export const ORGANIZATION_ATTEMPT_CLAIM_TTL_MS = 60_000;
 /**
  * The organization's Attempt lease authority. One serialized store per
  * organization decides who holds the lease for each Work Item, so parallel
- * claims produce one fence and callers holding an older fence fail before
- * they reach the shared store. The shared core store still owns admission,
- * budgets, reservations and the charge; this store keeps the lease fence and
- * one settlement receipt per Attempt, and no call assumes a transaction that
- * spans both stores.
+ * claims produce one fence. Postgres owns the Attempt itself: admission,
+ * budgets, reservations, renewal, settlement and the charge.
  */
 export interface OrganizationAttemptRuntime {
 	/** Take the one lease fence for a Work Item, or be refused. */
@@ -85,42 +61,4 @@ export interface OrganizationAttemptRuntime {
 	organizationAttemptRelease(
 		input: OrganizationAttemptReleaseInput,
 	): Promise<{ released: boolean }>;
-	organizationAttemptHeartbeat(
-		input: OrganizationAttemptHeartbeatInput,
-	): Promise<
-		OrganizationAttemptResult<
-			Awaited<ReturnType<typeof heartbeatWorkItemAttempt>>
-		>
-	>;
-	/**
-	 * Pause the Attempt the lease names. The lease keeps its fence and holder
-	 * and follows the pause hold, so no other caller can claim the Work.
-	 */
-	organizationAttemptPause(
-		input: OrganizationAttemptPauseInput,
-	): Promise<OrganizationAttemptResult<PausedAttempt>>;
-	/** Resume a paused Attempt; only the lease's exact holder may. */
-	organizationAttemptResume(
-		input: OrganizationAttemptResumeInput,
-	): Promise<OrganizationAttemptResult<PausedAttempt>>;
-	/**
-	 * The stored receipt for an exact settlement retry, or null when the
-	 * Attempt has not settled. Runs before any check that needs a live Attempt.
-	 */
-	organizationAttemptReplay(input: OrganizationAttemptSettleInput): Promise<
-		OrganizationAttemptResult<{
-			receipt:
-				| (Awaited<ReturnType<typeof settleWorkItemAttempt>> & {
-						replayed: boolean;
-				  })
-				| null;
-		}>
-	>;
-	organizationAttemptSettle(
-		input: OrganizationAttemptSettleInput,
-	): Promise<
-		OrganizationAttemptResult<
-			Awaited<ReturnType<typeof settleWorkItemAttempt>> & { replayed: boolean }
-		>
-	>;
 }
