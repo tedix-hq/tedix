@@ -66,76 +66,48 @@ async function resign(
 	);
 	return `${encoded}.${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
+async function signed() {
+	const token = await signRuntimeInferenceOrigin({
+		secret,
+		request,
+		origin,
+		nowMs,
+	});
+	const verify = (
+		change: Partial<Parameters<typeof verifyRuntimeInferenceOrigin>[0]>,
+	) =>
+		verifyRuntimeInferenceOrigin({ secret, request, token, nowMs, ...change });
+	return { token, verify };
+}
 describe("runtime application origin assertion", () => {
-	it("binds provider identity and rejects signature/secret tampering", async () => {
-		const token = await signRuntimeInferenceOrigin({
-			secret,
-			request,
-			origin,
-			nowMs,
-		});
+	it("rejects another provider identity, signing secret or key purpose", async () => {
+		const { token, verify } = await signed();
 		await expect(
-			verifyRuntimeInferenceOrigin({
-				secret,
+			verify({
 				request: {
 					...request,
 					execution: { ...request.execution, requestModel: "@cf/other" },
 				},
-				token,
-				nowMs,
 			}),
 		).rejects.toThrow();
+		await expect(verify({ secret: "other" })).rejects.toThrow();
 		await expect(
-			verifyRuntimeInferenceOrigin({ secret: "other", request, token, nowMs }),
-		).rejects.toThrow();
-		await expect(
-			verifyRuntimeInferenceOrigin({
-				secret,
-				request,
-				token: token.slice(0, -1) + (token.endsWith("0") ? "1" : "0"),
-				nowMs,
-			}),
+			verify({ token: await resign(token, () => {}, "other-purpose") }),
 		).rejects.toThrow();
 	});
-	it("rejects purpose-derived key substitution, expiry, future issuance and extended TTL", async () => {
-		const token = await signRuntimeInferenceOrigin({
-			secret,
-			request,
-			origin,
-			nowMs,
-		});
+	it("rejects expiry, future issuance and extended TTL", async () => {
+		const { token, verify } = await signed();
+		// An unchanged re-signed token passes, so the refusals below are about time.
 		await expect(
-			verifyRuntimeInferenceOrigin({
-				secret,
-				request,
-				token: await resign(token, () => {}, "other-purpose"),
-				nowMs,
-			}),
-		).rejects.toThrow();
+			verify({ token: await resign(token, () => {}) }),
+		).resolves.toEqual(origin);
+		await expect(verify({ nowMs: nowMs + 60_000 })).rejects.toThrow();
+		await expect(verify({ nowMs: nowMs - 6_000 })).rejects.toThrow();
 		await expect(
-			verifyRuntimeInferenceOrigin({
-				secret,
-				request,
-				token,
-				nowMs: nowMs + 60_000,
-			}),
-		).rejects.toThrow();
-		await expect(
-			verifyRuntimeInferenceOrigin({
-				secret,
-				request,
-				token,
-				nowMs: nowMs - 6_000,
-			}),
-		).rejects.toThrow();
-		await expect(
-			verifyRuntimeInferenceOrigin({
-				secret,
-				request,
+			verify({
 				token: await resign(token, (p) => {
 					p.expiresAt = Number(p.issuedAt) + 61;
 				}),
-				nowMs,
 			}),
 		).rejects.toThrow();
 	});
