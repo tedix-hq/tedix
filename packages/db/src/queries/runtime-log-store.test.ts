@@ -323,7 +323,7 @@ describe("merged runtime event reads", () => {
 	});
 
 	it("applies the kernel offset after filtering and finds an archived event by id", async () => {
-		const main = store();
+		const main = await postgresMain();
 		const match = { createdAt: "2026-09-01T00:00:00.000Z", runId: "run-1" };
 		const archived = [
 			{ ...match, id: "a", runId: "other-run" },
@@ -331,17 +331,22 @@ describe("merged runtime event reads", () => {
 			{ ...match, id: "c", runId: "other-run" },
 			{ ...match, id: "d" },
 		];
-		configureLogStore(main.db, {}, [
-			archiveSource(async <T>({ cursor, limit }: LogArchiveReadRequest) => {
-				const start = cursor ? Number(cursor) : 0;
-				const end = start + limit;
-				return {
-					rows: archived.slice(start, end) as T[],
-					nextCursor: String(end),
-					hasMore: end < archived.length,
-				};
-			}),
-		]);
+		configureLogStore(
+			main.db,
+			{},
+			[
+				archiveSource(async <T>({ cursor, limit }: LogArchiveReadRequest) => {
+					const start = cursor ? Number(cursor) : 0;
+					const end = start + limit;
+					return {
+						rows: archived.slice(start, end) as T[],
+						nextCursor: String(end),
+						hasMore: end < archived.length,
+					};
+				}),
+			],
+			main.view,
+		);
 		const input = { organizationId: ORG, order: "asc" as const, limit: 1 };
 		const page = await listKernelRuntimeEvents(main.db, {
 			...input,
