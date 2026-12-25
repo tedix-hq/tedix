@@ -489,8 +489,8 @@ package-installed binary, never a download-on-demand `bunx` fallback.
 A destructive migration requires maintainer review plus a data-preservation
 and rollback plan; review is not a safety waiver.
 Core migrations run through the Postgres release procedure. Keep the old
-shared D1 database disconnected. Local upgrades read only a private copy of
-local state and preserve the original files.
+shared D1 database disconnected. Local mode keeps its core store in Postgres
+and never reads or changes a D1 file an earlier version left behind.
 
 ## Architecture
 

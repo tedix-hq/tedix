@@ -1,7 +1,7 @@
 -- Deterministic, credential-free state for `bun run-local`.
 -- Every statement is idempotent so repeated local boots preserve user-created data.
 
-INSERT OR IGNORE INTO organizations (
+INSERT INTO organizations (
 	id, name, slug, type, descope_tenant_id, apps_count, created_at, updated_at
 ) VALUES (
 	'00000000-0000-4000-8000-000000000001',
@@ -12,9 +12,10 @@ INSERT OR IGNORE INTO organizations (
 	0,
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z'
-);
+)
+ON CONFLICT DO NOTHING;
 
-INSERT OR IGNORE INTO users (
+INSERT INTO users (
 	id, email, name, last_login_at, created_at, updated_at
 ) VALUES (
 	'00000000-0000-4000-8000-000000000002',
@@ -23,9 +24,10 @@ INSERT OR IGNORE INTO users (
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z'
-);
+)
+ON CONFLICT DO NOTHING;
 
-INSERT OR IGNORE INTO organization_members (
+INSERT INTO organization_members (
 	id, organization_id, user_id, descope_user_id, email, name, role,
 	status, invite_accepted_at, created_at, updated_at
 ) VALUES (
@@ -40,9 +42,10 @@ INSERT OR IGNORE INTO organization_members (
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z'
-);
+)
+ON CONFLICT DO NOTHING;
 
-INSERT OR IGNORE INTO principal_identities (
+INSERT INTO principal_identities (
 	id, organization_id, principal_type, principal_id, provider, issuer,
 	subject, status, metadata, last_verified_at, created_at, updated_at
 ) VALUES
@@ -73,14 +76,10 @@ INSERT OR IGNORE INTO principal_identities (
 		'2026-08-10T00:00:00.000Z',
 		'2026-08-10T00:00:00.000Z',
 		'2026-08-10T00:00:00.000Z'
-	);
+	)
+ON CONFLICT DO NOTHING;
 
--- Repair state created by earlier demo revisions while keeping user data.
-UPDATE principal_identities
-SET organization_id = NULL
-WHERE id = '00000000-0000-4000-8000-000000000005';
-
-INSERT OR IGNORE INTO tedis (
+INSERT INTO tedis (
 	id, organization_id, owner_user_id, scope, name, slug, display_name,
 	personality, avatar, timezone, language, status, billing_state,
 	mcp_capability_profile, runtime_profile_id, policy_pack_id,
@@ -110,9 +109,10 @@ INSERT OR IGNORE INTO tedis (
 	'local-tedi',
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z'
-);
+)
+ON CONFLICT DO NOTHING;
 
-INSERT OR IGNORE INTO os_workspaces (
+INSERT INTO os_workspaces (
 	id, organization_id, name, description, status, created_by_kind,
 	created_by_id, created_at, updated_at
 ) VALUES (
@@ -125,12 +125,13 @@ INSERT OR IGNORE INTO os_workspaces (
 	'local-demo-owner',
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z'
-);
+)
+ON CONFLICT DO NOTHING;
 
 -- Provider-neutral local entitlement. This admits an operator-supplied model
 -- only when the launcher separately enables its paid inference bridge; the
 -- default credential-free lane still has no model transport.
-INSERT OR IGNORE INTO billing_accounts (
+INSERT INTO billing_accounts (
 	organization_id, plan_version_id, status, billing_mode,
 	period_start, period_end, entitlement_version, metadata,
 	created_at, updated_at
@@ -145,12 +146,13 @@ INSERT OR IGNORE INTO billing_accounts (
 	'{"runtimeEntitlementSource":"operator","runtimeEntitlementGrants":[{"key":"local-inference","status":"active","source":"operator"}]}',
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z'
-);
+)
+ON CONFLICT DO NOTHING;
 
 -- Chat views are addressed to the organization's own gateway app (a Code Mode
 -- app), the only app the MCP host serves a person's session for. The local
 -- organization's gateway is `tedix-unified`; the local MCP service serves it.
-INSERT OR IGNORE INTO apps (
+INSERT INTO apps (
 	id, organization_id, name, slug, metadata, created_at, updated_at
 ) VALUES (
 	'00000000-0000-4000-8000-0000000000a1',
@@ -160,7 +162,5 @@ INSERT OR IGNORE INTO apps (
 	'{"mcpConfig":{"authMode":"authenticated","codeMode":true}}',
 	'2026-08-10T00:00:00.000Z',
 	'2026-08-10T00:00:00.000Z'
-);
-UPDATE apps
-SET metadata = '{"mcpConfig":{"authMode":"authenticated","codeMode":true}}'
-WHERE id = '00000000-0000-4000-8000-0000000000a1' AND metadata IS NULL;
+)
+ON CONFLICT DO NOTHING;

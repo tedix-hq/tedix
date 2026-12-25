@@ -1,7 +1,3 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import postgres from "postgres";
 import {
@@ -9,8 +5,6 @@ import {
 	type LocalPostgres,
 } from "@tedix/db/test/local-postgres";
 import { createIsolatedDatabase } from "@tedix/db/test/test-postgres";
-import { LAST_CORE_D1_MIGRATION } from "../../../scripts/lib/local-core-postgres.ts";
-import { carryLocalD1Forward } from "../scripts/carry-local-d1-forward.ts";
 import { applySchema } from "./schema-apply.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import { DEFERRED_BUNDLED_MIGRATIONS } from "./schema-rollout.ts";
@@ -111,68 +105,4 @@ test("upgrades a populated database from an older release without losing rows", 
 			await sql`SELECT p.key, o.slug FROM projects p JOIN organizations o ON o.id = p.org_id`,
 		).toEqual([{ key: "UP", slug: "upgrade-cooperative" }]);
 	});
-}, 180_000);
-
-test("carries every row of a local D1 store into the current schema, or refuses", async () => {
-	const directory = mkdtempSync(join(tmpdir(), "tedix-carry-forward-"));
-	const file = join(directory, "core.sqlite");
-	try {
-		const migrations = join(
-			import.meta.dirname,
-			"../../../packages/db/drizzle",
-		);
-		const d1 = new DatabaseSync(file);
-		d1.exec("PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF");
-		for (const name of readdirSync(migrations).sort())
-			if (`${name}/migration.sql` <= LAST_CORE_D1_MIGRATION)
-				d1.exec(readFileSync(join(migrations, name, "migration.sql"), "utf8"));
-		d1.exec(`INSERT INTO organizations (id, name, slug) VALUES ('org_carry', 'Carry Cooperative', 'carry');
-			INSERT INTO os_workspaces (id, organization_id, name, description, created_by_kind, created_by_id)
-				VALUES ('ws_carry', 'org_carry', 'Supplier review', 'Café notes', 'user', 'person');
-			INSERT INTO projects (id, org_id, key, name, created_at)
-				VALUES ('project_carry', 'org_carry', 'CA', 'Carry', '2026-12-01T00:00:00.000Z');
-			INSERT INTO work_items (id, org_id, project_id, title, created_at, admission_spec_revision)
-				VALUES ('work_carry', 'org_carry', 'project_carry', 'Check prices', '2026-12-01T00:00:00.000Z', 'rev-carry');
-			INSERT INTO work_events (sequence, id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at)
-				VALUES (7, 'event_carry', 'org_carry', 'work_carry', 'work.commented', 'user', 'person', '{"body":"Café"}', '2026-12-01T00:00:00.000Z');`);
-
-		await withDatabase(async (sql, query, url) => {
-			await carryLocalD1Forward(file, url);
-			expect(
-				await sql`SELECT w.title, p.key, s.name, s.description
-					FROM work_items w JOIN projects p ON p.id = w.project_id
-					JOIN os_workspaces s ON s.organization_id = p.org_id`,
-			).toEqual([
-				{
-					title: "Check prices",
-					key: "CA",
-					name: "Supplier review",
-					description: "Café notes",
-				},
-			]);
-			await sql`INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at)
-				VALUES ('event_new', 'org_carry', 'work_carry', 'work.commented', 'user', 'person', '{}', '2026-12-02T00:00:00.000Z')`;
-			expect(
-				await sql`SELECT id, jsonb_typeof(payload) AS payload FROM work_events
-					WHERE id LIKE 'event_%' ORDER BY sequence`,
-			).toEqual([
-				{ id: "event_carry", payload: "object" },
-				{ id: "event_new", payload: "object" },
-			]);
-			const allowDeferred = deferredIn(CORE_COPY_MIGRATIONS);
-			expect((await applySchema(query, { allowDeferred })).applied).toEqual([]);
-		});
-
-		d1.exec(
-			"CREATE TABLE left_behind (id text PRIMARY KEY); INSERT INTO left_behind VALUES ('row');",
-		);
-		d1.close();
-		await withDatabase((_sql, _query, url) =>
-			expect(carryLocalD1Forward(file, url)).rejects.toThrow(
-				"Postgres has no place for left_behind",
-			),
-		);
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
 }, 180_000);

@@ -9,7 +9,6 @@ export function hyperdriveQuery(
 	onnotice?: (notice: postgres.Notice) => void,
 ): {
 	query: PgQuery;
-	copyQuery: PgQuery;
 	end(): Promise<void>;
 } {
 	const sql = postgres(connectionString, {
@@ -32,21 +31,6 @@ export function hyperdriveQuery(
 					? await conn.unsafe(text)
 					: await conn.unsafe(text, params as never[]);
 			return { rows: rows as unknown as Row[] };
-		},
-		copyQuery: async (text, params) => {
-			const conn = await connection();
-			await conn.unsafe("BEGIN");
-			try {
-				// Replica mode skips user triggers and foreign-key checks for this
-				// transaction only.
-				await conn.unsafe("SET LOCAL session_replication_role = replica");
-				const rows = await conn.unsafe(text, params as never[]);
-				await conn.unsafe("COMMIT");
-				return { rows: rows as unknown as Row[] };
-			} catch (error) {
-				await conn.unsafe("ROLLBACK").catch(() => undefined);
-				throw error;
-			}
 		},
 		end: async () => {
 			const conn = await reserved?.catch(() => undefined);

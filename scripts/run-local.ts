@@ -6,6 +6,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	renameSync,
 	rmSync,
 	statSync,
 } from "node:fs";
@@ -20,14 +21,11 @@ import {
 	localModelConfig,
 	type LocalModelEnv,
 } from "@tedix/api-contract/schemas/local-model";
-import { applyLocalMigrations } from "./lib/local-migrations";
 import {
-	copyLocalSeedsToPostgres,
+	installLocalCoreSchema,
 	LOCAL_CORE_DATABASE_URL_ENV,
-	LOCAL_SEED_PERSIST_ENV,
 	type LocalCorePostgres,
 	localCoreDatabaseUrl,
-	prepareLocalCoreStore,
 	removeLocalCorePostgres,
 	startLocalCorePostgres,
 } from "./lib/local-core-postgres";
@@ -444,6 +442,17 @@ export async function assertLauncherPortsAvailable(
 
 const DEMO_STATE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Empties a demo state directory but keeps any D1 file an old version left. */
+export function removeDemoState(statePath: string): void {
+	const d1 = join(statePath, "v3/d1");
+	const kept = `${resolve(statePath)}.d1-kept`;
+	if (existsSync(d1)) renameSync(d1, kept);
+	rmSync(statePath, { recursive: true, force: true });
+	if (!existsSync(kept)) return;
+	mkdirSync(join(statePath, "v3"), { recursive: true });
+	renameSync(kept, d1);
+}
+
 async function waitUntilReady(
 	isReady: (signal: AbortSignal) => Promise<boolean>,
 	timeoutMs: number,
@@ -594,7 +603,7 @@ async function main(): Promise<void> {
 	) {
 		console.log("→ Rebuilding the sample company (older than a week)");
 		removeLocalCorePostgres(statePath);
-		rmSync(statePath, { recursive: true, force: true });
+		removeDemoState(statePath);
 	}
 	// The core store runs on Postgres, as in production: one server per state
 	// directory, or a loopback server you name.
@@ -615,18 +624,13 @@ async function main(): Promise<void> {
 		corePostgres = await startLocalCorePostgres(statePath);
 		coreDatabaseUrl = corePostgres.url;
 	}
-	const seedPath = join(statePath, "core-seed");
-	await prepareLocalCoreStore({
-		statePath,
-		url: coreDatabaseUrl,
-		environment: inferenceEnvironment,
-	});
+	console.log("→ Installing the core schema");
+	installLocalCoreSchema(coreDatabaseUrl);
 	const localEnvironment = {
 		...inferenceEnvironment,
 		TEDIX_LOCAL_PERSIST_TO: statePath,
 		TEDIX_LOCAL_RUN_MODE: options.demo ? "demo" : "start",
 		[LOCAL_CORE_DATABASE_URL_ENV]: coreDatabaseUrl,
-		[LOCAL_SEED_PERSIST_ENV]: seedPath,
 		// A known port lets the launcher wait for workspace storage, which the
 		// API calls during onboarding.
 		TEDIX_LOCAL_WORKSPACE_PORT: String(
@@ -651,13 +655,6 @@ async function main(): Promise<void> {
 				: "⚠ Paid Workers AI directly. AI Gateway limits and logging do not apply.",
 		);
 	}
-	console.log("→ Applying isolated local database migrations");
-	await applyLocalMigrations({
-		dbRoot: resolve(import.meta.dir, "../packages/db"),
-		environment: localEnvironment,
-		progress: (applied, total) =>
-			console.log(`→ Applying database migrations (${applied} of ${total})`),
-	});
 	console.log("→ Configuring the isolated local installation");
 	await run(
 		"bun",
@@ -680,14 +677,6 @@ async function main(): Promise<void> {
 	} else {
 		console.log("→ Keeping product state blank for first-run onboarding");
 	}
-	console.log("→ Copying the seeded core rows into Postgres");
-	copyLocalSeedsToPostgres(seedPath, coreDatabaseUrl);
-	await run(
-		"bun",
-		["scripts/local-installation-seed.ts", "--core-postgres"],
-		false,
-		localEnvironment,
-	);
 	console.log("→ Building the Tedix OS Worker and assets");
 	// Build the gateway before starting the services. On a clean Mac, Vite's
 	// dev dependency scan can consume the whole readiness window. Both builds

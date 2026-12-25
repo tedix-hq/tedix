@@ -304,18 +304,6 @@ export function stageDetail(
 	return `Step ${step} of ${STAGES.length + offset}${progress ? ` · ${progress}` : ""}. ${hint}`;
 }
 
-/** The newest "(N of M)" the launcher printed while applying migrations. */
-export function migrationProgress(
-	output: string,
-): { applied: number; total: number } | undefined {
-	const found = [
-		...output.matchAll(/Applying database migrations \((\d+) of (\d+)\)/g),
-	].at(-1);
-	return found
-		? { applied: Number(found[1]), total: Number(found[2]) }
-		: undefined;
-}
-
 async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	const state = localData();
 	progress("Getting Tedix ready on this Mac");
@@ -421,16 +409,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 				"database",
 				"Starting the database on this Mac",
 			],
-			[
-				"Carrying your existing local data",
-				"database",
-				"Moving your existing data to the new database",
-			],
-			[
-				"Applying isolated local database migrations",
-				"database",
-				"Preparing your workspace",
-			],
+			["Installing the core schema", "database", "Preparing your workspace"],
 			[
 				"Seeding the optional deterministic demo workspace",
 				"database",
@@ -452,7 +431,6 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 				"Putting the sample files in place",
 			],
 		] as const;
-		let counted = "";
 		function finish(error?: Error) {
 			clearTimeout(timeout);
 			child.stdout.off("data", read);
@@ -479,23 +457,8 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 			for (const [index, [marker, stage, message]] of milestones.entries())
 				if (index > phase && tail.includes(marker)) {
 					phase = index;
-					counted = "";
 					progress(message, stageDetail(stage, unpacking));
 				}
-			const migrations =
-				milestones[phase]?.[1] === "database"
-					? migrationProgress(tail)
-					: undefined;
-			if (migrations) {
-				const text = `${migrations.applied} of ${migrations.total}`;
-				if (text !== counted) {
-					counted = text;
-					progress(
-						"Preparing your workspace",
-						stageDetail("database", unpacking, `${text} setup parts`),
-					);
-				}
-			}
 			if (!tail.includes("Tedix OS: http://localhost:3030")) return;
 			ready = true;
 			activeInference = inference ?? undefined;
@@ -507,9 +470,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		child.once("close", () =>
 			finish(
 				new LocalStartError(
-					output.includes("Could not carry your local data forward")
-						? "Tedix couldn’t move your existing data to this version. Your data is unchanged. Try again in a moment."
-						: "Tedix on this Mac stopped while starting. Try again in a moment.",
+					"Tedix on this Mac stopped while starting. Try again in a moment.",
 					`${startupFailureReason(output)} The full log is in ${join(state, "startup.log")}.`,
 				),
 			),

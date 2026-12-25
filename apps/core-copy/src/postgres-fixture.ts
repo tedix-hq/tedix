@@ -18,7 +18,6 @@ export interface CopyPostgresFixture {
 		text: string,
 		params?: unknown[],
 	): Promise<{ rows: T[] }>;
-	copyQuery: ReturnType<typeof hyperdriveQuery>["copyQuery"];
 	onNotice?: (notice: postgres.Notice) => void;
 }
 
@@ -53,7 +52,6 @@ export function copyPostgresServer() {
 					const { rows } = await client.query(text, params);
 					return { rows: rows.map((row) => ({ ...row }) as Row) };
 				},
-				copyQuery: client.copyQuery,
 			};
 			try {
 				return await run(engine);

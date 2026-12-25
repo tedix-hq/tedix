@@ -51,12 +51,8 @@ mock.module("node:fs", () => ({
 		(log = openLog(...args)),
 }));
 
-const {
-	cloudflareSignedOut,
-	migrationProgress,
-	stageDetail,
-	startBundledLocal,
-} = await import("./local-service");
+const { cloudflareSignedOut, stageDetail, startBundledLocal } =
+	await import("./local-service");
 
 test("startup.log keeps startup diagnostics but excludes output after readiness", async () => {
 	const state = join(folder, "Local Workspace");
@@ -92,10 +88,4 @@ test("slow first-start stages say which step they are on and how far along", () 
 	expect(stageDetail("services", true)).toStartWith("Step 4 of 4.");
 	// Files already unpacked: no unpacking step to count.
 	expect(stageDetail("database", false)).toStartWith("Step 1 of 3.");
-	expect(
-		migrationProgress(
-			"→ Applying database migrations (0 of 649)\n→ Applying database migrations (50 of 649)\n→ Configuring",
-		),
-	).toEqual({ applied: 50, total: 649 });
-	expect(migrationProgress("→ Building the Tedix OS Worker")).toBeUndefined();
 });

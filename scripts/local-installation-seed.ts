@@ -1,8 +1,6 @@
 #!/usr/bin/env bun
 
-import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import {
 	localModelConfig,
@@ -161,33 +159,15 @@ if (import.meta.main) {
 					})?.ids
 				: undefined,
 	};
-	if (process.argv.includes("--core-postgres")) {
-		// The policy packs get a new id each time, so they are written only
-		// here, never copied from the D1 seed rows beside a pack that exists.
-		const coreDatabaseUrl = localCoreDatabaseUrl();
-		if (!coreDatabaseUrl)
-			throw new Error(`--core-postgres needs ${LOCAL_CORE_DATABASE_URL_ENV}`);
-		await runLocalPostgresSql(
-			coreDatabaseUrl,
-			localInstallationSeedSql(seedOptions),
-		);
-		process.exit(0);
-	}
-	const run = spawnSync(
-		"bun",
-		[
-			"../../scripts/dev-local.ts",
-			"--",
-			"wrangler",
-			"d1",
-			"execute",
-			"DB",
-			"--file",
-			fileURLToPath(
-				new URL("./local-app-catalog.generated.sql", import.meta.url),
-			),
-		],
-		{ cwd: resolve(import.meta.dirname, "../apps/api"), stdio: "inherit" },
+	const url = localCoreDatabaseUrl();
+	if (!url)
+		throw new Error(`Local seeding needs ${LOCAL_CORE_DATABASE_URL_ENV}`);
+	const seedFile = (name: string) =>
+		readFileSync(new URL(name, import.meta.url), "utf8");
+	// Each call is one batch. App catalog tables live in their own schema.
+	await runLocalPostgresSql(
+		url,
+		`SET search_path TO public, catalog;\n${seedFile("./local-reference-data.sql")}\n${seedFile("./local-app-catalog.generated.sql")}`,
 	);
-	if (run.status !== 0) process.exitCode = run.status ?? 1;
+	await runLocalPostgresSql(url, localInstallationSeedSql(seedOptions));
 }

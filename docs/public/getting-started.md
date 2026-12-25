@@ -53,7 +53,8 @@ The launcher installs dependencies, starts the API and saves data in
 `.wrangler/run-local`. To explore a fictional company instead, run
 `bun run-local --demo`. **Use sample data only in the demo.** When its
 default data folder is more than a week old, the next demo launch
-deletes and rebuilds it. The regular local workspace is separate.
+deletes and rebuilds it, keeping any old SQLite database files. The regular
+local workspace is separate.
 
 Each data folder gets its own PostgreSQL container and Docker volume,
 published on a loopback port. Ctrl+C stops the servers and shuts PostgreSQL
@@ -70,9 +71,10 @@ PostgreSQL 17 installation, the one that holds `bin/postgres`. The launcher
 then starts its own server from it, with the data in the `postgres` folder of
 the data folder. The Mac app works this way, with a PostgreSQL it brings along.
 
-A data folder from before Tedix used PostgreSQL kept the same data in SQLite.
-The first start copies it over once and leaves the old files as they were. If
-that fails, the launcher stops and says so, and the next start tries again.
+**Data from before Tedix used PostgreSQL is not moved over.** Older versions
+kept local data in SQLite files inside the data folder. A data folder that has
+only those files now starts with an empty workspace. The old files stay on disk,
+unchanged.
 
 Every server answers on this machine only (loopback), so other devices on your
 network cannot reach the local stack.

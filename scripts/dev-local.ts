@@ -23,10 +23,7 @@ import {
 	LOCAL_WORKERS_AI_MODEL,
 	LOCAL_WORKSPACE_WORKERS_AI_MODELS,
 } from "./lib/local-workers-ai-model";
-import {
-	LOCAL_SEED_PERSIST_ENV,
-	localCoreDatabaseUrl,
-} from "./lib/local-core-postgres";
+import { localCoreDatabaseUrl } from "./lib/local-core-postgres";
 
 type JsonObject = Record<string, unknown>;
 
@@ -603,16 +600,6 @@ export function resolveLocalPersistPath(
 		: resolve(cwd, "../../.wrangler/state");
 }
 
-/**
- * D1 commands build the seed rows `bun run-local` copies into Postgres. It
- * keeps them away from the state directory, where a D1 file from before
- * Postgres may still hold someone's data.
- */
-export function resolveLocalSeedPath(cwd = process.cwd()): string {
-	const explicit = process.env[LOCAL_SEED_PERSIST_ENV]?.trim();
-	return explicit ? resolve(explicit) : resolveLocalPersistPath(cwd);
-}
-
 async function run(): Promise<void> {
 	const rawArguments = process.argv.slice(2);
 	const requested =
@@ -621,27 +608,13 @@ async function run(): Promise<void> {
 		throw new Error("usage: bun scripts/dev-local.ts -- <command> [args...]");
 	}
 
-	const seedDemo = requested.length === 1 && requested[0] === "seed-demo";
-	const command = seedDemo
-		? [
-				"cf",
-				"d1",
-				"raw",
-				LOCAL_D1_DATABASE_ID,
-				"--local",
-				"--persist-to",
-				resolveLocalSeedPath(),
-				`--sql=${readFileSync(join(import.meta.dir, "local-demo-seed.sql"), "utf8")}`,
-			]
-		: requested;
 	const wranglerConfigPath = join(process.cwd(), "wrangler.jsonc");
-	const configPath =
-		!seedDemo && existsSync(wranglerConfigPath)
-			? writeLocalWranglerConfig()
-			: null;
-	let executable = command[0];
+	const configPath = existsSync(wranglerConfigPath)
+		? writeLocalWranglerConfig()
+		: null;
+	let executable = requested[0];
 	if (!executable) throw new Error("missing command");
-	const args = command.slice(1);
+	const args = requested.slice(1);
 	const portIndex = args.indexOf("--port");
 	const portOverride = process.cwd().endsWith("/apps/api")
 		? process.env.TEDIX_LOCAL_API_PORT
@@ -694,14 +667,11 @@ async function run(): Promise<void> {
 			// `--local` disables Wrangler's remote-binding proxy wholesale. Omit it
 			// only for the explicit Workers AI lane: the generated config still marks
 			// every data binding `remote: false` and marks only `AI` remote. D1 CLI
-			// operations are always local, including the migrations preceding this boot.
+			// operations are always local.
 			if (args[1] !== "dev" || localInferenceBackend !== "workers-ai") {
 				args.push("--local");
 			}
-			args.push(
-				"--persist-to",
-				args[1] === "d1" ? resolveLocalSeedPath() : resolveLocalPersistPath(),
-			);
+			args.push("--persist-to", resolveLocalPersistPath());
 			// Several stacks run on this machine at once; Wrangler's fixed default
 			// devtools port (9229) makes the second one fail to boot. 0 picks a
 			// free port.

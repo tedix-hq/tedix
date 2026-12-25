@@ -1,18 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, readdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-	runLocalPostgresSql,
-	startLocalPostgres,
-} from "@tedix/db/test/local-postgres";
-import { applyLocalMigrations } from "./local-migrations";
+import { startLocalPostgres } from "@tedix/db/test/local-postgres";
 import { startNativePostgres, stopNativePostgres } from "./native-postgres";
 
 /** Set by `bun run-local`; the local Workers read the core store from it. */
 export const LOCAL_CORE_DATABASE_URL_ENV = "TEDIX_LOCAL_CORE_DATABASE_URL";
-/** Where the D1 commands that build seed rows keep their database. */
-export const LOCAL_SEED_PERSIST_ENV = "TEDIX_LOCAL_SEED_PERSIST_TO";
 /** A PostgreSQL 17 installation to run instead of Docker; the Mac app bundles one. */
 const LOCAL_POSTGRES_DIR_ENV = "TEDIX_LOCAL_POSTGRES_DIR";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -95,14 +89,10 @@ export async function startLocalCorePostgres(
 	return { ...server, description: `Postgres container ${name}` };
 }
 
-/** The URL can hold a password, and other accounts can read command lines. */
-function coreCopy(
-	script: string,
-	args: string[],
-	url: string,
-	label: string,
-): void {
-	const result = spawnSync("bun", [script, ...args], {
+/** Installs the core schema, or upgrades the one an earlier start installed. */
+export function installLocalCoreSchema(url: string): void {
+	// The URL can hold a password, and other accounts can read command lines.
+	const result = spawnSync("bun", ["scripts/apply-local-schema.ts"], {
 		cwd: join(REPO_ROOT, "apps/core-copy"),
 		encoding: "utf8",
 		timeout: 600_000,
@@ -110,126 +100,8 @@ function coreCopy(
 	});
 	if (result.status !== 0)
 		throw new Error(
-			`${label} failed: ${(result.stderr || result.stdout || String(result.error)).trim()}`,
+			`Installing the core schema failed: ${(result.stderr || result.stdout || String(result.error)).trim()}`,
 		);
-}
-
-/** The D1 database file below a persistence directory. */
-function localD1File(persistPath: string): string | null {
-	const directory = join(persistPath, "v3/d1/miniflare-D1DatabaseObject");
-	if (!existsSync(directory)) return null;
-	const files = readdirSync(directory).filter(
-		(name) => name.endsWith(".sqlite") && name !== "metadata.sqlite",
-	);
-	if (files.length > 1)
-		throw new Error(`More than one local D1 database in ${directory}`);
-	return files[0] ? join(directory, files[0]) : null;
-}
-
-/**
- * The last D1 migration a release that kept the core store on D1 could have
- * applied. carry-local-d1-forward.ts names the matching Postgres migration.
- */
-export const LAST_CORE_D1_MIGRATION =
-	"20261223224059_provider_execution_member/migration.sql";
-/** Set on the database until every row has arrived; such a copy starts over. */
-const CARRYING = "tedix: carrying local D1 data forward";
-
-/**
- * Installs the core schema. Before Postgres, local mode kept the core store in
- * D1 inside the state directory; the first start on Postgres copies those rows
- * once. The D1 files are only read: a copy of them is brought up to date and
- * read from, and it is deleted afterwards.
- */
-export async function prepareLocalCoreStore(options: {
-	statePath: string;
-	url: string;
-	environment: Record<string, string>;
-}): Promise<void> {
-	const { statePath, url } = options;
-	const [state] = await runLocalPostgresSql(
-		url,
-		`SELECT current_database() AS name,
-			to_regclass('public.core_copy_migrations') IS NOT NULL AS installed,
-			(SELECT shobj_description(oid, 'pg_database') FROM pg_database
-				WHERE datname = current_database()) AS note`,
-	);
-	const interrupted = state?.note === CARRYING;
-	const previous =
-		interrupted || !state?.installed ? localD1File(statePath) : null;
-	if (!previous) {
-		if (interrupted)
-			throw new Error(
-				`Could not carry your local data forward: its D1 database is no longer in ${statePath}`,
-			);
-		coreCopy(
-			"scripts/apply-local-schema.ts",
-			[],
-			url,
-			"Installing the core schema",
-		);
-		return;
-	}
-	console.log("→ Carrying your existing local data into Postgres");
-	const scratch = join(statePath, "carry-forward");
-	rmSync(scratch, { recursive: true, force: true });
-	try {
-		cpSync(join(statePath, "v3/d1"), join(scratch, "v3/d1"), {
-			recursive: true,
-		});
-		await applyLocalMigrations({
-			dbRoot: join(REPO_ROOT, "packages/db"),
-			environment: {
-				...options.environment,
-				[LOCAL_SEED_PERSIST_ENV]: scratch,
-			},
-			through: LAST_CORE_D1_MIGRATION,
-		});
-		if (interrupted) {
-			const schemas = await runLocalPostgresSql(
-				url,
-				"SELECT quote_ident(nspname) AS name FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'",
-			);
-			await runLocalPostgresSql(
-				url,
-				`${schemas.map(({ name }) => `DROP SCHEMA ${name} CASCADE;`).join("\n")}
-				CREATE SCHEMA public;`,
-			);
-		}
-		const note = (text: string) =>
-			runLocalPostgresSql(
-				url,
-				`COMMENT ON DATABASE "${state!.name}" IS ${text}`,
-			);
-		await note(`'${CARRYING}'`);
-		coreCopy(
-			"scripts/carry-local-d1-forward.ts",
-			[localD1File(scratch)!],
-			url,
-			"Copying the rows",
-		);
-		await note("NULL");
-	} catch (error) {
-		throw new Error(
-			`Could not carry your local data forward. Nothing in ${join(statePath, "v3/d1")} was changed, and the next start tries again. ${error instanceof Error ? error.message : String(error)}`,
-			{ cause: error },
-		);
-	} finally {
-		rmSync(scratch, { recursive: true, force: true });
-	}
-	console.log("→ Your existing local data is in Postgres");
-}
-
-/** Copies seeded D1 rows into Postgres; rows Postgres already holds are kept. */
-export function copyLocalSeedsToPostgres(seedPath: string, url: string): void {
-	const file = localD1File(seedPath);
-	if (!file) return;
-	coreCopy(
-		"scripts/copy-local-d1.ts",
-		[file],
-		url,
-		"Copying local seed data to Postgres",
-	);
 }
 
 /** Removes a state directory's Postgres server and its data. */

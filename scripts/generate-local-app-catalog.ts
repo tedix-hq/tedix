@@ -59,14 +59,17 @@ async function getPublicCatalog(path: string): Promise<unknown> {
 	return response.json();
 }
 
-function sqlValue(value: string | number | null): string {
+type SqlValue = string | number | boolean | null;
+
+function sqlValue(value: SqlValue): string {
 	if (value === null) return "NULL";
+	if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
 	if (typeof value === "number") return String(value);
 	if (value.includes("\0")) throw new Error("Unexpected NUL in catalog data");
 	return `'${value.replaceAll("'", "''")}'`;
 }
 
-function insert(table: string, row: Record<string, string | number | null>) {
+function insert(table: string, row: Record<string, SqlValue>) {
 	return `INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(sqlValue).join(", ")}) ON CONFLICT DO NOTHING;`;
 }
 
@@ -78,7 +81,7 @@ function localId(kind: "app" | "tool", publicId: string) {
 }
 
 // This is a maintainer build step. The launcher consumes the checked-in SQL
-// with its usual local D1 seed and has no network fallback.
+// with its usual local seed and has no network fallback.
 const index = ListCatalogAppsOutputSchema.parse(
 	await getPublicCatalog(
 		"apps?source=claude&healthStatus=healthy&limit=200&sortBy=name",
@@ -132,9 +135,9 @@ for (const slug of slugs) {
 			distribution_channel: app.distributionChannel,
 			status: app.status,
 			review_status: "RELEASED",
-			is_discoverable: 1,
-			has_writes: Number(app.hasWrites ?? false),
-			has_interactive: Number(app.hasInteractive ?? false),
+			is_discoverable: true,
+			has_writes: app.hasWrites ?? false,
+			has_interactive: app.hasInteractive ?? false,
 			auth_types: JSON.stringify(app.authTypes),
 			tool_source: app.toolSource,
 			health_status: listing.healthStatus,
@@ -155,7 +158,7 @@ for (const slug of slugs) {
 				source_app_id: store.sourceAppId,
 				regions: JSON.stringify(store.regions),
 				review_status: store.reviewStatus,
-				auth_required: Number(store.authRequired ?? false),
+				auth_required: store.authRequired ?? false,
 				last_synced_at: store.lastSyncedAt,
 			}),
 		);
