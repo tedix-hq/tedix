@@ -36,6 +36,13 @@ const provenance = {
 const env = { ...process.env };
 for (const key of Object.keys(env))
 	if (key.startsWith("GIT_")) Reflect.deleteProperty(env, key);
+// A commit otherwise starts detached maintenance that can still write to .git
+// while cleanup deletes the repository.
+Object.assign(env, {
+	GIT_CONFIG_COUNT: "1",
+	GIT_CONFIG_KEY_0: "maintenance.auto",
+	GIT_CONFIG_VALUE_0: "false",
+});
 function run(cwd: string, command: string): string {
 	return execFileSync("bash", ["-c", command], {
 		cwd,
