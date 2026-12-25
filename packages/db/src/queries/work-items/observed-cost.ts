@@ -6,7 +6,7 @@ import {
 
 const recovered = sql`${outcomes.metadata} -> 'recoveredRunnerMetrics'`;
 const metrics = sql`coalesce(${recovered}, ${outcomes.metadata})`;
-const costBasis = sql`${metrics} ->> 'costBasis'`;
+export const costBasis = sql`${metrics} ->> 'costBasis'`;
 
 /**
  * T3 turns can span requests. Before pricing v2 checked request boundaries,

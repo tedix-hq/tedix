@@ -24,7 +24,7 @@ import {
 	outcomeFailureAttribution,
 } from "./attempt-failure-attribution";
 import { personalWorkFeedPredicate } from "./personal-feed";
-import { observedCostMicros } from "./observed-cost";
+import { costBasis, observedCostMicros } from "./observed-cost";
 import {
 	compareNullable,
 	summarizeRoutingWindowOutcomes as summarizeWindows,
@@ -355,7 +355,7 @@ export async function sumRoutingSpendSince(
 				eq(outcomes.orgId, params.orgId),
 				gt(outcomes.finishedAt, params.since),
 				lte(outcomes.finishedAt, params.until),
-				sql`${outcomes.metadata} #>> '{costBasis}' = 'metered_rate'`,
+				sql`${costBasis} = 'metered_rate'`,
 			),
 		)
 		.groupBy(

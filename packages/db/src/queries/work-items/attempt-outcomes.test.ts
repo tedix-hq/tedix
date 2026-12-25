@@ -1536,6 +1536,51 @@ it("reads only metered tenant spend after the balance and splits out the new bud
 	]);
 });
 
+it("counts expired runner spend using the recovered receipt when present", async () => {
+	const { db, insertOutcomes } = await postgresFixture();
+	const expired = {
+		outcome: "expired",
+		executorType: "external_agent",
+		tool: "t3",
+		model: "azure/gpt",
+		costMicros: 2_000_000,
+	} as const;
+	await insertOutcomes([
+		{ ...expired, id: "unrecovered", metadata: { costBasis: "metered_rate" } },
+		{
+			...expired,
+			id: "recovered",
+			metadata: {
+				costBasis: "unknown",
+				recoveredRunnerMetrics: {
+					costBasis: "metered_rate",
+					actualCostMicros: 500_000,
+					pricingVersion: 2,
+				},
+			},
+		},
+		{
+			...expired,
+			id: "subscription",
+			metadata: {
+				costBasis: "metered_rate",
+				recoveredRunnerMetrics: {
+					costBasis: "subscription_share",
+					actualCostMicros: 750_000,
+				},
+			},
+		},
+	]);
+	expect(
+		await sumRoutingSpendSince(db, {
+			orgId: "org",
+			since: NOW,
+			until: LATER,
+			windowStart: LATER,
+		}),
+	).toMatchObject([{ costUsd: 2.5, windowUsd: 2.5 }]);
+});
+
 it("finds exact relay receipts on Postgres with the production collation", async () => {
 	const locale = "en_US.UTF-8";
 	const database = await createIsolatedDatabase(
