@@ -9,7 +9,11 @@ import {
 import { planForecast, routeAllowance } from "./allowance-forecast";
 import { forecastWindows } from "./allowance-window-forecast";
 import type { BudgetSnapshot } from "./scheduler-budget";
-import { routingPolicyForOwner, weeklyPace } from "./scheduler-pacing";
+import {
+	paceHold,
+	routingPolicyForOwner,
+	weeklyPace,
+} from "./scheduler-pacing";
 import { startupCreditKey } from "./scheduler-startup-credits";
 import {
 	defaultPaceReservePercent,
@@ -134,7 +138,7 @@ describe("subscription allowance forecast", () => {
 		).toBe(0);
 	});
 
-	it("keeps a configured reserve at reset even when recent interactive use is low", () => {
+	it("tapers a configured reserve to the near-limit floor unless the taper is off", () => {
 		const tenantPolicy = {
 			...defaultRoutingPolicy,
 			...policy,
@@ -148,18 +152,37 @@ describe("subscription allowance forecast", () => {
 		expect(
 			routingPolicyForOwner(tenantPolicy, "owner-b").paceReservePercent,
 		).toEqual({ claudeAgent: 25 });
-		const budget = {
-			...reading(63, 0.5),
-			subscriptionUse: { asOf: now, interactivePercent: 2, runnerPercent: 61 },
+		const at = (hours: number, used: number, rules = ownerPolicy) =>
+			weeklyPace(rules, "claudeAgent", reading(used, hours / 24), now);
+		expect(at(48, 40)?.reservePercent).toBe(35);
+		// Halfway through the taper, then almost at the reset.
+		expect(at(15, 80)).toMatchObject({ reservePercent: 19, ahead: false });
+		expect(at(1, 95)).toMatchObject({ ahead: false, floorReached: false });
+		expect(at(1, 97)?.floorReached).toBe(true);
+		expect(at(1, 70, { ...ownerPolicy, paceTaperHours: 0 })).toMatchObject({
+			reservePercent: 35,
+			ahead: true,
+		});
+	});
+
+	it("keeps a plan under its line open through a burst and says when a held one opens", () => {
+		const rules = {
+			signalMaxAgeMs: 300_000,
+			nearLimitPercent: 10,
+			paceReservePercent: { claudeAgent: 15 },
 		};
-		expect(
-			forecastWindows(ownerPolicy, "claudeAgent", budget, now)[0],
-		).toMatchObject({ reservePercent: 35, todaySharePercent: 2 });
-		expect(
-			weeklyPace(ownerPolicy, "claudeAgent", budget, now, "t3", [
-				{ percent: 3 },
-			]),
-		).toMatchObject({ reservePercent: 35, floorReached: true });
+		const pace = (budget: BudgetSnapshot) =>
+			weeklyPace(rules, "claudeAgent", budget, now);
+		// 25 Dec 2026, 18:52 UTC: refused for hours at 26% while the line allowed 66%.
+		const burst = reading(26, 57 / 24, { usedPercent: 22, hoursAgo: 3 });
+		burst.previousUsage!.windows = [{ ...burst.windows![0]!, usedPercent: 22 }];
+		expect(pace(burst)).toMatchObject({ forecastAhead: true, ahead: false });
+		expect(paceHold(pace(burst))).toBeUndefined();
+		const held = pace(reading(60, 4));
+		expect(held?.ahead).toBe(true);
+		// The line gains 85 points in 168 hours, so 13.6 points take about 27 hours.
+		expect((held!.opensAt! - now) / HOUR).toBeCloseTo(26.8, 0);
+		expect(paceHold(held)).toContain("Work waits for the line to rise");
 	});
 
 	it("carries a quiet day's unused allowance forward", () => {
@@ -176,16 +199,11 @@ describe("subscription allowance forecast", () => {
 		);
 	});
 
-	it("puts a spike ahead of pace without spending later days' share", () => {
+	it("reports a spike without marking it ahead of pace", () => {
 		const spike = weekly(reading(50, 4, { usedPercent: 38, hoursAgo: 2 }));
-		expect(spike.state).toBe("ahead_of_pace");
+		expect(spike.state).toBe("within_pace");
+		expect(spike.daysShort).toBeGreaterThan(0);
 		expect(spike.burnBasis).toBe("blended");
-		// Credits took the overflow; a calmer reading the next day still has a share each day.
-		const later = weekly(reading(52, 3, { usedPercent: 51, hoursAgo: 3 }));
-		expect(later.state).toBe("within_pace");
-		expect(later.daysShort).toBe(0);
-		expect(later.todaySharePercent).toBeGreaterThan(10);
-		expect(later.projectedLeftAtResetPercent).toBeGreaterThan(3);
 	});
 
 	it("marks allowance that would expire near reset", () => {
@@ -250,7 +268,7 @@ describe("subscription allowance forecast", () => {
 		expect(fable?.state).toBe("ahead_of_pace");
 	});
 
-	it("admits a run only while plan burn plus a measured Attempt fits today's share", () => {
+	it("reports a measured Attempt without holding a plan under its line", () => {
 		const budget = reading(52, 3, { usedPercent: 51, hoursAgo: 3 });
 		const forecast = (samples: { window?: string; percent: number }[]) =>
 			forecastWindows(
@@ -262,15 +280,14 @@ describe("subscription allowance forecast", () => {
 				undefined,
 				samples,
 			)[0]!;
-		const light = forecast([{ percent: 3 }, { window: "Weekly", percent: 2 }]);
-		expect(light.state).toBe("within_pace");
-		expect(light.attemptPercent).toBe(2.5);
-		const heavy = forecast([{ window: "Weekly", percent: 6 }]);
-		expect(heavy.state).toBe("ahead_of_pace");
 		// Another window's samples say nothing about this one.
-		expect(forecast([{ window: "Weekly · Fable", percent: 30 }]).state).toBe(
-			"within_pace",
-		);
+		expect(
+			forecast([
+				{ percent: 27 },
+				{ window: "Weekly", percent: 23 },
+				{ window: "Weekly · Fable", percent: 90 },
+			]),
+		).toMatchObject({ state: "within_pace", attemptPercent: 25 });
 	});
 });
 

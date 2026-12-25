@@ -4,7 +4,6 @@ import {
 	defaultRoutingPolicy,
 } from "./lane-routing-defaults";
 import type {
-	AttemptQuotaSample,
 	BudgetSnapshot,
 	UsageWindow,
 	WeeklySubscriptionUse,
@@ -14,6 +13,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
+export const DEFAULT_TAPER_HOURS = 30;
 
 const subscriptionUseMaxAgeMs = 45 * 60_000;
 
@@ -41,13 +41,15 @@ export interface WeeklyPace {
 	allowedPercent: number;
 	reservePercent: number;
 	resetAt: number;
+	/** Use is over the pace line, so new Work waits. */
 	ahead: boolean;
+	/** When the line rises to today's use, if it is over the line now. */
+	opensAt?: number;
 	burnPercentPerHour?: number;
 	hoursToFloor?: number;
+	/** Recent burn would reach the floor before reset. Reported, never a refusal. */
 	forecastAhead: boolean;
-	attemptExceedsReserve: boolean;
 	floorReached: boolean;
-	canReduce: boolean;
 }
 
 export type PacePolicy = Partial<
@@ -70,15 +72,38 @@ export function nearLimitFor(policy: PacePolicy, id: string, executor = id) {
 	);
 }
 
+/** The reserve in points: whole until the taper starts, then down to the near-limit floor at reset. */
+export function reserveNow(
+	policy: PacePolicy,
+	reserve: number,
+	floor: number,
+	hoursLeft: number,
+) {
+	const taperHours = policy.paceTaperHours ?? DEFAULT_TAPER_HOURS;
+	return reserve > floor && taperHours > 0
+		? floor + (reserve - floor) * Math.min(1, hoursLeft / taperHours)
+		: Math.max(reserve, floor);
+}
+
+/** The pace line: the most of a weekly window that may be used by now. */
+export function paceLine(
+	policy: PacePolicy,
+	reservePercent: number,
+	hoursLeft: number,
+) {
+	const usable = 100 - reservePercent;
+	const elapsed = Math.max(0, 1 - hoursLeft / (WEEK_MS / HOUR_MS));
+	return Math.min(usable, usable * elapsed + (policy.paceLeadPercent ?? 10));
+}
+
 export function weeklyPace(
 	policy: PacePolicy,
 	id: string,
 	budget: BudgetSnapshot | undefined,
 	now = Date.now(),
 	executor = id,
-	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): WeeklyPace | undefined {
-	const { reserve, minimumReserve, windows, subscriptionUse } = pacedWindows(
+	const { reserve, windows, subscriptionUse } = pacedWindows(
 		policy,
 		id,
 		budget,
@@ -98,85 +123,67 @@ export function weeklyPace(
 		now - budget.observedAt <= DAY_MS
 			? weeklyWindows(previous, now)
 			: [];
-	const taperHours = policy.paceTaperHours ?? 30;
-	const floor = Math.max(nearLimitFor(policy, id, executor), minimumReserve);
-	const resetReserve = Math.max(
-		floor,
-		taperHours ? Math.min(reserve, 10) : reserve,
-	);
+	const floor = nearLimitFor(policy, id, executor);
 	let worst: WeeklyPace | undefined;
 	let worstPressure = -Infinity;
 	for (const reading of windows) {
+		const used = reading.usedPercent;
 		const hoursLeft = (reading.resetAt - now) / HOUR_MS;
-		const elapsed = Math.max(0, 1 - hoursLeft / (WEEK_MS / HOUR_MS));
-		const reserveNow = taperHours
-			? resetReserve +
-				Math.max(0, reserve - resetReserve) *
-					Math.min(1, hoursLeft / taperHours)
-			: resetReserve;
-		const allowed = Math.min(
-			100 - reserveNow,
-			(100 - reserveNow) * elapsed + (policy.paceLeadPercent ?? 10),
-		);
+		const reservePercent = reserveNow(policy, reserve, floor, hoursLeft);
+		const allowed = paceLine(policy, reservePercent, hoursLeft);
 		const prior = comparable.find(
 			(window) =>
 				window.name === reading.name && window.resetAt === reading.resetAt,
 		);
-		const delta = prior ? reading.usedPercent - prior.usedPercent : -1;
+		const delta = prior ? used - prior.usedPercent : -1;
 		const rate = delta >= 0 ? delta / elapsedHours : undefined;
 		const hoursToFloor =
 			rate && rate > 0
 				? Math.max(
 						0,
-						(100 - resetReserve - reading.usedPercent) / rate -
-							(now - budget.observedAt) / HOUR_MS,
+						(100 - floor - used) / rate - (now - budget.observedAt) / HOUR_MS,
 					)
 				: undefined;
-		const forecastAhead =
-			hoursToFloor !== undefined && hoursToFloor < hoursLeft;
-		const samples = attemptSamples.filter(
-			(sample) =>
-				(!sample.window || sample.window === reading.name) &&
-				(!sample.resetAt || sample.resetAt === reading.resetAt),
-		);
-		const attemptPercent = samples.length
-			? samples.reduce((sum, sample) => sum + sample.percent, 0) /
-				samples.length
-			: 0;
-		const usable = 100 - reserveNow - reading.usedPercent;
-		const floorReached = 100 - reading.usedPercent - attemptPercent <= floor;
-		const attemptExceedsReserve =
-			attemptPercent > 0 && attemptPercent >= usable;
-		const pressure =
-			floorReached || attemptExceedsReserve
-				? Infinity
-				: reading.usedPercent > allowed
-					? 200 + reading.usedPercent - allowed
-					: forecastAhead
-						? 100 - hoursToFloor! / hoursLeft
-						: reading.usedPercent - allowed;
+		const floorReached = 100 - used <= floor;
+		const pressure = floorReached ? Infinity : used - allowed;
 		if (worst && pressure <= worstPressure) continue;
 		worstPressure = pressure;
+		const ahead = used > allowed;
 		worst = {
 			window: reading.name,
 			subscriptionUse,
 			resetAt: reading.resetAt,
-			usedPercent: Math.round(reading.usedPercent * 10) / 10,
+			usedPercent: Math.round(used * 10) / 10,
 			allowedPercent: Math.round(allowed * 10) / 10,
-			reservePercent: Math.round(reserveNow * 10) / 10,
-			ahead: reading.usedPercent > allowed || attemptExceedsReserve,
+			reservePercent: Math.round(reservePercent * 10) / 10,
+			ahead,
+			...(ahead && {
+				opensAt: lineReaches(policy, reserve, floor, reading, now),
+			}),
 			burnPercentPerHour: rate,
 			hoursToFloor,
-			forecastAhead,
-			attemptExceedsReserve,
+			forecastAhead: hoursToFloor !== undefined && hoursToFloor < hoursLeft,
 			floorReached,
-			canReduce:
-				rate !== undefined &&
-				(hoursToFloor ?? Infinity) >= 1 &&
-				usable > attemptPercent,
 		};
 	}
 	return worst;
+}
+
+/** When the rising line meets the window's current use, to a quarter hour; the reset at the latest. */
+function lineReaches(
+	policy: PacePolicy,
+	reserve: number,
+	floor: number,
+	reading: ResetWindow,
+	now: number,
+) {
+	for (let at = now; at < reading.resetAt; at += HOUR_MS / 4) {
+		const hoursLeft = (reading.resetAt - at) / HOUR_MS;
+		const reservePercent = reserveNow(policy, reserve, floor, hoursLeft);
+		if (reading.usedPercent <= paceLine(policy, reservePercent, hoursLeft))
+			return at;
+	}
+	return reading.resetAt;
 }
 
 type MeasuredWindow = UsageWindow & { usedPercent: number };
@@ -265,7 +272,7 @@ export function freshWeeklySubscriptionUse(
 		: undefined;
 }
 
-/** The weekly reserve kept for interactive use, before any taper toward reset. */
+/** The weekly reserve kept for interactive use, before it tapers toward reset. */
 export function paceReserve(
 	policy: PacePolicy,
 	id: string,
@@ -282,7 +289,7 @@ export function paceReserve(
 					Math.min(15, Math.max(10, subscriptionUse.interactivePercent)),
 				)
 			: baseline;
-	return { reserve, minimumReserve: configured ?? 0, subscriptionUse };
+	return { reserve, subscriptionUse };
 }
 
 function pacedWindows(
@@ -291,15 +298,9 @@ function pacedWindows(
 	budget: BudgetSnapshot | undefined,
 	now: number,
 ) {
-	const { reserve, minimumReserve, subscriptionUse } = paceReserve(
-		policy,
-		id,
-		budget,
-		now,
-	);
+	const { reserve, subscriptionUse } = paceReserve(policy, id, budget, now);
 	return {
 		reserve,
-		minimumReserve,
 		subscriptionUse,
 		windows: budget && reserve > 0 ? weeklyWindows(budget, now) : [],
 	};
@@ -313,7 +314,6 @@ export function allowanceForRouting(
 	now: number,
 	headroom?: number,
 	executor = id,
-	attemptSamples?: readonly AttemptQuotaSample[],
 ) {
 	if (!budget) return { nearLimitLeft: headroom };
 	const fresh = now - budget.observedAt <= policy.signalMaxAgeMs;
@@ -326,7 +326,7 @@ export function allowanceForRouting(
 		Number.isFinite(window.resetAt) ? window.resetAt! > now : fresh,
 	);
 	const { windows: weekly } = pacedWindows(policy, id, budget, now);
-	const pace = weeklyPace(policy, id, budget, now, executor, attemptSamples);
+	const pace = weeklyPace(policy, id, budget, now, executor);
 	const paced = new Set<UsageWindow>(weekly);
 	const activeLeft = Math.min(
 		...active.map((window) => 100 - window.usedPercent),
@@ -378,4 +378,13 @@ export function describePace(pace: WeeklyPace): string {
 		? `, past 7 days estimated: ${pace.subscriptionUse.interactivePercent}% interactive, ${pace.subscriptionUse.runnerPercent}% runner`
 		: "";
 	return `${pace.window} ${pace.usedPercent}% used, pace allows ${pace.allowedPercent}% by now, ${pace.reservePercent}% reserve, resets ${new Date(pace.resetAt).toISOString()}${burn}${forecast}${split}`;
+}
+
+/** Why a plan takes no new Work now, in plain words; undefined while it is open. */
+export function paceHold(pace: WeeklyPace | undefined) {
+	if (!pace || (!pace.ahead && !pace.floorReached)) return undefined;
+	const until = (at: number) => `${new Date(at).toISOString().slice(0, 16)}Z`;
+	return pace.floorReached
+		? `at its weekly allowance floor, so Work waits for the reset at ${until(pace.resetAt)}`
+		: `over its weekly pace line, so Work waits for the line to rise, about ${until(pace.opensAt ?? pace.resetAt)}`;
 }

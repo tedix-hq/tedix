@@ -106,6 +106,7 @@ function pickLadderRoute(
 	})[],
 	allowancePacing: boolean,
 	preferBudgetedCredits: boolean | undefined,
+	now: number,
 ): RoutingScore {
 	const previous = request.previous;
 	const priorStep = previous
@@ -151,7 +152,7 @@ function pickLadderRoute(
 	let selected = hardStart ?? comparable[0];
 	const paced =
 		allowancePacing && !hardStart && pool.length
-			? allowancePick(pool, request.hard, undefined, preferBudgetedCredits)
+			? allowancePick(pool, request.hard, undefined, preferBudgetedCredits, now)
 			: undefined;
 	if (paced) selected = pool.find(({ choice }) => choice.key === paced.chosen);
 	else if (!hardStart && selected) {
@@ -396,6 +397,7 @@ export function pickRoute(input: {
 			candidates,
 			input.allowancePacing === true,
 			input.preferBudgetedCredits,
+			now,
 		);
 	type Candidate = (typeof candidates)[number];
 	const cheaper = (best: Candidate, candidate: Candidate) => {
@@ -433,6 +435,7 @@ export function pickRoute(input: {
 			input.hardWork === true,
 			profile.defaultRoute,
 			input.preferBudgetedCredits,
+			now,
 		);
 		return {
 			basis: allAttempts ? "sampled" : "default_route",

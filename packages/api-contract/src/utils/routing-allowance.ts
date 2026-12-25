@@ -39,7 +39,10 @@ export interface ChoiceAllowance {
 		Partial<
 			Pick<
 				AllowanceWindowForecast,
-				"projectedLeftAtResetPercent" | "reservePercent"
+				| "projectedLeftAtResetPercent"
+				| "reservePercent"
+				| "resetsAt"
+				| "usedPercent"
 			>
 		>)[];
 	/** A metered route's reported credit balance; without one it is not credit-backed. */
@@ -83,8 +86,8 @@ const spareWindow = (window: Pick<AllowanceWindowForecast, "state">): boolean =>
 	window.state === "within_pace" || window.state === "expiring";
 
 /**
- * A subscription route's tier: 0 would expire unused, 1 within today's
- * pace, 4 ahead of pace, 6 exhausted, stale or missing. Other routes are 5.
+ * A subscription route's tier: 0 would expire unused, 1 under its
+ * pace line, 4 ahead of pace, 6 exhausted, stale or missing. Other routes are 5.
  */
 export function subscriptionTier(allowance: ChoiceAllowance | undefined) {
 	if (!allowance?.subscription) return 5;
@@ -143,7 +146,7 @@ function fundedPool({ allowance, choice }: AllowanceCandidate) {
 
 /**
  * Lower tiers win among comparable routes: subscription allowance that would
- * expire, then allowance within today's pace, then credits whose reported
+ * expire, then allowance under its pace line, then credits whose reported
  * balance covers this run's expected cost (2 within their pace, 3 ahead), then
  * subscription allowance ahead of pace, then metered routes without verified
  * credit for the run. A stale, missing or exhausted reading comes last.
@@ -166,13 +169,62 @@ function allowanceTier(candidate: AllowanceCandidate) {
 
 const TIER_REASON = [
 	"its subscription allowance would otherwise expire unused at reset",
-	"its subscription allowance is within today's forecast pace",
-	"no comparable subscription route has allowance within today's pace, so it uses credits whose balance covers this run",
-	"no comparable subscription route has allowance within today's pace, so it uses credits whose balance covers this run, though they run ahead of their pace",
-	"no comparable route has allowance within today's pace or verified credits for this run, so it uses subscription allowance ahead of pace",
+	"its subscription allowance is under its weekly pace line",
+	"no comparable subscription route has allowance under its pace line, so it uses credits whose balance covers this run",
+	"no comparable subscription route has allowance under its pace line, so it uses credits whose balance covers this run, though they run ahead of their pace",
+	"no comparable route has allowance under its pace line or verified credits for this run, so it uses subscription allowance ahead of pace",
 	"no comparable route has spendable subscription allowance or verified credits for this run",
 	"no comparable route has a fresh subscription reading or verified credits for this run",
 ];
+
+/**
+ * How much a plan stands to lose at its reset, as points per hour left: the
+ * tightest window's room above the reserve over the time to spend it. A plan
+ * near its reset outranks one with a week to go. A burst counts only as the
+ * allowance it used, so sending Work to a plan does not swing picks away from it.
+ */
+export const allowanceToLose = (
+	windows: ChoiceAllowance["windows"],
+	now: number,
+) =>
+	Math.min(
+		...windows.map((window) => {
+			if (!window.resetsAt || window.usedPercent === undefined)
+				return window.todaySharePercent / 24;
+			const hoursLeft = (Date.parse(window.resetsAt) - now) / 3_600_000;
+			const room = 100 - (window.reservePercent ?? 0) - window.usedPercent;
+			return Math.max(0, room) / Math.max(1, hoursLeft);
+		}),
+	);
+
+/** Keep the routes of the subscription with the most allowance to lose; all when there is one plan. */
+function planWithMostToLose(
+	candidates: readonly AllowanceCandidate[],
+	now: number,
+) {
+	const plans = new Map<string, number>();
+	const planOf = ({ allowance, choice }: AllowanceCandidate) =>
+		allowance?.plan ?? choice.tool;
+	for (const candidate of candidates) {
+		const windows = candidate.allowance?.windows ?? [];
+		// A route's own model window says nothing about the plan it shares.
+		const shared = windows.filter((window) => !window.modelSpecific);
+		plans.set(
+			planOf(candidate),
+			Math.max(
+				plans.get(planOf(candidate)) ?? -Infinity,
+				windows.length
+					? allowanceToLose(shared.length ? shared : windows, now)
+					: -Infinity,
+			),
+		);
+	}
+	if (plans.size < 2) return candidates;
+	const most = Math.max(...plans.values());
+	return candidates.filter(
+		(candidate) => plans.get(planOf(candidate)) === most,
+	);
+}
 
 /** Points of today's share left after the forecast and one measured run; larger is safer. */
 function todaySlack(allowance: ChoiceAllowance | undefined) {
@@ -241,7 +293,8 @@ const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
 /**
  * Among routes within the success margin of the best, honor a spendable
  * provider pool offered before the first subscription with spare allowance.
- * Otherwise take the lowest allowance tier. Subscription routes then prefer
+ * Otherwise take the open plan that would lose the most allowance at its reset,
+ * or the lowest allowance tier when none is open. Subscription routes then prefer
  * a model's own window when the Work fits it and the most slack in today's
  * share; credit routes prefer
  * the lowest cost per landed Work, and the fastest measured run among those
@@ -256,6 +309,7 @@ export function allowancePick(
 	hard: boolean,
 	preferred?: RoutingRouteRef | null,
 	preferBudgetedCredits = false,
+	now = Date.now(),
 ) {
 	const matchesDefault = ({ choice }: AllowanceCandidate) =>
 		preferred ? Number(routeRefMatches(preferred, choice)) : 0;
@@ -298,18 +352,17 @@ export function allowancePick(
 		firstSpare > 0 && !surplus
 			? comparable.slice(0, firstSpare).find(fundedPool)
 			: undefined;
-	const tier = policyCredit
-		? allowanceTier(policyCredit)
-		: Math.min(...comparable.map(allowanceTier));
-	const pool = policyCredit
-		? [policyCredit]
-		: comparable.filter((candidate) => allowanceTier(candidate) === tier);
+	const open = comparable.filter((candidate) => allowanceTier(candidate) <= 1);
+	const plan = planWithMostToLose(open, now);
+	const field = policyCredit ? [policyCredit] : plan.length ? plan : comparable;
+	const tier = Math.min(...field.map(allowanceTier));
+	const pool = field.filter((candidate) => allowanceTier(candidate) === tier);
 	const cheapest = Math.min(...pool.map(costPerLanded));
 	const pick =
 		tier <= 1
 			? [...pool].sort(
 					(left, right) =>
-						(surplus
+						(pool.some((candidate) => candidate.surplus)
 							? right.choice.expectedSuccess - left.choice.expectedSuccess
 							: 0) ||
 						dedicatedFit(right.allowance, hard) -
@@ -335,6 +388,10 @@ export function allowancePick(
 			? hard
 				? "; its model's own window has headroom for this hard Work"
 				: "; its model's own window would otherwise expire"
+			: "";
+	const reset =
+		!policyCredit && plan.length < open.length
+			? "; of the open plans, it has the most allowance to lose for the hours left before its reset"
 			: "";
 	const duration = pick.choice.expectedDurationMs;
 	const speed =
@@ -401,7 +458,7 @@ export function allowancePick(
 	return {
 		chosen: pick.choice.key,
 		summary:
-			`Allowance pacing chose ${routeLabel(pick.choice)}: ${reason}${fit}${detail}.` +
+			`Allowance pacing chose ${routeLabel(pick.choice)}: ${reason}${reset}${fit}${detail}.` +
 			` ${percent(pick.choice.expectedSuccess)} expected success${verified ? `, with ${verified} verified ${verified === 1 ? "success" : "successes"} on this route` : ""}.` +
 			(price === null ? "" : ` About $${price.toPrecision(3)} per run.`) +
 			(pick.choice.expectedCostPerLandedUsd == null

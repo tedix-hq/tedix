@@ -42,7 +42,7 @@ Set up one route per eligible provider instance. Tedix reads subscription
 windows from the local T3 server, skips exhausted instances, and shows
 unknown headroom for providers that omit quota data. A subscription route with
 an unknown or stale reading does not count as spare allowance; Clef prefers
-routes whose allowance fits the day's forecast pace, then credits. Provider limit errors
+routes whose allowance is under its weekly pace line, then credits. Provider limit errors
 put that instance in backoff.
 
 Use `metadata.requiredCapabilities` to name route requirements. Declare

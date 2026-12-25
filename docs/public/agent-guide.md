@@ -1397,20 +1397,22 @@ Local runners ask Clef with allowance pacing. The runner forecasts each
 Claude and ChatGPT window to its reset from the plan's own readings, which
 include interactive use as well as runner Attempts. It spreads the allowance
 left above the reserve over the days left, so a quiet day leaves a larger
-share for the next one. Set `paceReservePercent` to keep a minimum share
+share for the next one. Set `paceReservePercent` to keep a share
 available for interactive use. With a zero reserve, automatic ChatGPT picks
-still require room in the weekly forecast. For other providers, zero switches
+still follow the weekly pace line. For other providers, zero switches
 off weekly pacing and keeps the near-limit check. Use `paceReservePercentByOwner` to raise that
-minimum for Work assigned to a particular person as accountable owner.
-Allowance above the minimum can be released in the last `paceTaperHours`
-(30 by default). A window admits another run only while the
-forecast for today plus the measured use of one Attempt on that route still
-fits today's share. A model's own window, such as `Weekly · Fable`, limits
+share for Work assigned to a particular person as accountable owner.
+In the last `paceTaperHours` (30 by default) the reserve tapers to the
+near-limit floor, so little is lost at the reset. Set `paceTaperHours` to 0 to
+keep the full reserve. A window takes new runs while its use is under the pace
+line: the elapsed share of the week's usable allowance plus `paceLeadPercent`.
+A short burst never closes a plan under its line. A model's own window, such as `Weekly · Fable`, limits
 only that model, and the plan's shared window still applies. Among routes
 within five percentage points of the best expected success, Clef uses the
 first provider credit pool that covers the run if the runner lists it before
-the first subscription with spare allowance. Otherwise, Clef picks in this
-order:
+the first subscription with spare allowance. Otherwise, when several plans are
+under their pace line, Clef takes the one with the most allowance to lose for
+the hours left before its reset. It then picks in this order:
 
 1. Subscription allowance that would otherwise expire unused at reset. Early
    in the week, a Claude route also counts here, ahead of credit pools, when
@@ -1419,9 +1421,9 @@ order:
    route share limit. Its expected success must be within the usual five
    points of the best. On the first Attempt of Work other than Checks, a route
    with fewer than 20 results of its own may sit up to 15 points below, on
-   every general task and on about half of hard tasks. ChatGPT keeps its
-   stricter pacing.
-2. Subscription allowance whose forecast fits today's share. A route with its
+   every general task and on about half of hard tasks. ChatGPT does not count
+   here early in the week.
+2. Subscription allowance under its weekly pace line. A route with its
    own spare window, such as Fable, comes first for hard Work and last for
    other Work, unless that window would otherwise expire. Then the route with
    more room left today wins.

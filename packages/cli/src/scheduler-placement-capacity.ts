@@ -3,7 +3,6 @@ import {
 	parseT3Model,
 	type LocalExecutor,
 	type RunnerCapability,
-	type RunnerModelChoice,
 	type RoutingPolicy,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
@@ -56,8 +55,6 @@ export interface PlacementCandidate {
 	recent?: ProviderRecent;
 	pace?: WeeklyPace;
 	creditPace?: ReturnType<typeof startupCreditPace>;
-	reduced?: boolean;
-	paceFallbackChoice?: RunnerModelChoice;
 }
 
 export interface RejectedCandidate {
@@ -65,7 +62,8 @@ export interface RejectedCandidate {
 	capacityPaused?: boolean;
 	preflightPaused?: boolean;
 	requiresAssignedTool?: boolean;
-	paceBlockedProvider?: string;
+	/** The plan and when it opens, when weekly pace is why the route waits. */
+	paceHold?: string;
 }
 
 export function routeMatchesModel(route: Route, model: string) {

@@ -356,6 +356,8 @@ export class RunnerToolChoice {
 				: "";
 			const reason =
 				((!refusedMove && this.toolsUnavailable(item)?.text) ||
+					(live.paceHolds.length &&
+						`No plan has room for this Work yet: ${live.paceHolds.join("; ")}. It starts by itself when a plan opens.`) ||
 					(item.workKind === "browser"
 						? "No browser-capable route with eligible model settings and available capacity was offered."
 						: "No route with eligible model settings and available capacity was offered.")) +

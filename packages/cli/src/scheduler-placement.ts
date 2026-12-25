@@ -1,3 +1,4 @@
+import { allowanceToLose } from "@tedix/api-contract/utils/routing-allowance";
 import { vendorModelName } from "@tedix/api-contract/utils/routing-route";
 import { LocalExecutorSchema as executorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
@@ -15,7 +16,9 @@ import { agentTraits } from "./agent-traits";
 import { pinnedLocalModel } from "./local-model-placement";
 import {
 	balanceTools,
+	fastFailureShare,
 	LocalExecutorCapacityError,
+	LocalExecutorPaceError,
 	LocalExecutorPreflightError,
 	type ExecutorAvailability,
 } from "./lane-routing";
@@ -33,8 +36,33 @@ import {
 	type PlacementCandidate,
 	type PlacementWork,
 } from "./scheduler-placement-capacity";
-import { describePace } from "./scheduler-pacing";
 import type { ExecutorBudgets } from "./scheduler-budget";
+
+/**
+ * Between plans under their pace line, the first route on the one with the most
+ * allowance to lose for the hours left before its reset. Undefined with fewer than two plans.
+ */
+function planWithMostToLose<T extends PlacementCandidate>(
+	candidates: readonly T[],
+	now: number,
+) {
+	const plans = candidates.flatMap((candidate) => {
+		const allowance = candidate.providerCapacity?.allowance;
+		if (!candidate.pace || !allowance?.windows.length) return [];
+		const lost = allowanceToLose(allowance.windows, now);
+		return [
+			{
+				candidate,
+				plan: candidate.provider ?? candidate.route.executor,
+				// Recent fast failures lower a plan that cannot use what it has left.
+				toLose: lost * (1 - fastFailureShare(candidate.recent)),
+			},
+		];
+	});
+	if (new Set(plans.map(({ plan }) => plan)).size < 2) return;
+	return plans.reduce((best, row) => (row.toLose > best.toLose ? row : best))
+		.candidate;
+}
 
 export function routeLocalWork(
 	work: PlacementWork,
@@ -44,7 +72,6 @@ export function routeLocalWork(
 	now = Date.now(),
 	options?: CandidateOptions & {
 		modelChoice?: RunnerModelChoice;
-		paceFallbackMenu?: readonly RunnerModelChoice[];
 		picks?: Partial<Record<LocalExecutor, number>>;
 		providerPicks?: Record<string, number>;
 		retry?: {
@@ -193,9 +220,8 @@ export function routeLocalWork(
 	// rather than falling through to a spare route.
 	let stayOnTool = false;
 	const rejected: string[] = [];
+	const paceHolds = new Set<string>();
 	const candidates: (PlacementCandidate & { skipped: string[] })[] = [];
-	const reduced: typeof candidates = [];
-	const paceBlockedProviders = new Set<string>();
 	const context = {
 		work,
 		policy,
@@ -209,31 +235,17 @@ export function routeLocalWork(
 		modelChoice,
 		options,
 	};
-	const consider = (
-		route: (typeof primary)[number],
-		isPrimary: boolean,
-		lowerTier = false,
-		paceFallbackChoice?: RunnerModelChoice,
-	) => {
-		const result = evaluatePlacementCandidate(
-			route,
-			context,
-			lowerTier,
-			paceFallbackChoice,
-		);
+	const consider = (route: (typeof primary)[number], isPrimary: boolean) => {
+		const result = evaluatePlacementCandidate(route, context);
 		if ("reason" in result) {
 			if (result.capacityPaused) capacityPaused = true;
 			if (result.preflightPaused) preflightPaused = true;
 			if (isPrimary && result.requiresAssignedTool) stayOnTool = true;
-			if (result.paceBlockedProvider)
-				paceBlockedProviders.add(result.paceBlockedProvider);
+			if (result.paceHold) paceHolds.add(result.paceHold);
 			rejected.push(result.reason);
 			return;
 		}
-		(result.steppedDown ? reduced : candidates).push({
-			...result.candidate,
-			skipped: [...rejected],
-		});
+		candidates.push({ ...result.candidate, skipped: [...rejected] });
 	};
 	let preference: (typeof candidates)[number] | undefined;
 	if (tiered) {
@@ -256,7 +268,6 @@ export function routeLocalWork(
 		});
 		// A menu choice's own tier wins over the label tier.
 		const choiceTier = modelChoice?.difficulty ?? routingTiers[startAt]!;
-		const paceFallbackMenu = modelChoice && options?.paceFallbackMenu;
 		const exact = work.required || modelChoice || pins.length;
 		let startingRoutes = modelChoice
 			? eligible.filter(
@@ -310,46 +321,9 @@ export function routeLocalWork(
 						.map((tier) => eligible.filter((route) => route.tier === tier)),
 					eligible.filter((route) => !route.tier),
 				];
-		for (const [index, group] of groups.entries()) {
-			paceBlockedProviders.clear();
+		for (const group of groups) {
 			for (const route of group) consider(route, false);
-			if (candidates.length || reduced.length) break;
-			// A lower tier must be explicitly configured for the same provider.
-			if (
-				((!exact && !hardRoute) || paceFallbackMenu) &&
-				!options?.retry &&
-				difficulty !== "hard" &&
-				paceBlockedProviders.size
-			) {
-				const lower = routingTiers
-					.slice(
-						0,
-						modelChoice ? routingTiers.indexOf(choiceTier) : startAt + index,
-					)
-					.reverse();
-				for (const tier of lower) {
-					for (const route of eligible) {
-						if (
-							route.tier !== tier ||
-							!agentTraits(route.executor).hostedMultiProvider ||
-							!paceBlockedProviders.has(t3RouteProvider(route.model))
-						)
-							continue;
-						const fallbackChoice = paceFallbackMenu
-							? paceFallbackMenu.find(
-									(choice) =>
-										(choice.difficulty ?? routingTiers[startAt]) === tier &&
-										choice.model === route.model &&
-										runnerChoiceEffort(choice) === runnerChoiceEffort(route),
-								)
-							: undefined;
-						if (!paceFallbackMenu || fallbackChoice)
-							consider(route, false, true, fallbackChoice);
-					}
-					if (candidates.length || reduced.length) break;
-				}
-			}
-			if (candidates.length || reduced.length) break;
+			if (candidates.length) break;
 		}
 		if (!options?.retry) {
 			preference = candidates.find(({ route, model }) =>
@@ -365,13 +339,14 @@ export function routeLocalWork(
 		if (!candidates.length && spares.length && !stayOnTool)
 			for (const route of spares) consider(route, false);
 	}
-	if (!candidates.length) candidates.push(...reduced);
 	if (!candidates.length) {
 		const message =
 			`No eligible local executor for ${rule.name}` +
 			(rejected.length ? ` (${rejected.join("; ")})` : "") +
 			"; assignments and capability requirements retained";
 		if (preflightPaused) throw new LocalExecutorPreflightError(message);
+		if (paceHolds.size)
+			throw new LocalExecutorPaceError(message, [...paceHolds]);
 		throw capacityPaused
 			? new LocalExecutorCapacityError(message)
 			: new Error(message);
@@ -394,6 +369,12 @@ export function routeLocalWork(
 		preference = candidates.find(
 			({ creditPace }) => creditPace?.ahead === false,
 		);
+	const canBalance =
+		tiered ||
+		(work.executor === "any-local" && !pins.length && !work.keepsTool);
+	const planPick =
+		!preference && canBalance ? planWithMostToLose(candidates, now) : undefined;
+	preference ??= planPick;
 	const providers =
 		tiered && !preference
 			? [...new Set(candidates.flatMap(({ provider }) => provider ?? []))]
@@ -428,11 +409,7 @@ export function routeLocalWork(
 						),
 					),
 				)
-			: !preferCreditPace &&
-				  !tiered &&
-				  work.executor === "any-local" &&
-				  !pins.length &&
-				  !work.keepsTool
+			: !preference && !tiered && canBalance
 				? balanceTools(
 						[
 							...new Set(
@@ -462,10 +439,6 @@ export function routeLocalWork(
 				)!
 			: candidates[0]!);
 	const { route, skipped, model, headroom, pace, creditPace } = pick;
-	const pacingReason =
-		pick.reduced && pace
-			? ` Selected a lower tier or effort because of weekly pace. ${describePace(pace)}.`
-			: "";
 	return {
 		...route,
 		placementCapabilities: pick.placementCapabilities,
@@ -485,9 +458,6 @@ export function routeLocalWork(
 		rule: rule.name,
 		difficulty,
 		balance,
-		reason: `${route.tier ?? difficulty} task; ${preferCreditPace ? "Selected a route within its startup-credit pace." : preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}${pacingReason}`,
-		...(pick.paceFallbackChoice
-			? { paceFallbackChoice: pick.paceFallbackChoice }
-			: {}),
+		reason: `${route.tier ?? difficulty} task; ${preferCreditPace ? "Selected a route within its startup-credit pace." : planPick ? "Its plan has the most allowance to lose for the hours left before its reset." : preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}`,
 	};
 }

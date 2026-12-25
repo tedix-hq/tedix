@@ -4,8 +4,8 @@ import * as z from "zod";
  * How a subscription window stands against its forecast pace.
  *
  * - `expiring`: near reset, the forecast leaves allowance that would expire unused.
- * - `within_pace`: forecast use fits the remaining allowance spread over the remaining days.
- * - `ahead_of_pace`: forecast use runs out before reset; extra Work belongs on credits.
+ * - `within_pace`: use is under the weekly pace line, whatever a short burst forecasts.
+ * - `ahead_of_pace`: use is over the pace line, so new Work waits for the line to rise.
  * - `exhausted`: nothing usable is left above the reserve.
  * - `stale`: the reading is too old to count as spare allowance.
  * - `missing`: no reading, so nothing counts as spare allowance.

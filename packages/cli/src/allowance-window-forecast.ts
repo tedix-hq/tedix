@@ -5,9 +5,12 @@ import type {
 import { agentTraits } from "./agent-traits";
 import type { AttemptQuotaSample, BudgetSnapshot } from "./scheduler-budget";
 import {
+	DEFAULT_TAPER_HOURS,
 	nearLimitFor,
+	paceLine,
 	type PacePolicy,
 	paceReserve,
+	reserveNow,
 	weeklyWindows,
 } from "./scheduler-pacing";
 
@@ -38,9 +41,9 @@ const round = (value: number) => Math.round(value * 10) / 10;
  * usable allowance (above the reserve, which tapers to the near-limit floor
  * toward reset) is spread over the remaining days, so a quiet day leaves a
  * larger share for the next. Burn comes from the plan's own readings, which
- * include interactive use, not only runner Attempts. A window admits another
- * run only while that burn plus the measured use of one Attempt fits today's
- * share.
+ * include interactive use, not only runner Attempts. The forecast is
+ * for reports and spare allowance; only the pace line marks a window ahead of
+ * pace.
  */
 export function forecastWindows(
 	policy: PacePolicy,
@@ -51,14 +54,14 @@ export function forecastWindows(
 	model?: string,
 	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): AllowanceWindowForecast[] {
-	const { reserve, minimumReserve } = paceReserve(policy, id, budget, now);
+	const { reserve } = paceReserve(policy, id, budget, now);
 	if (
 		policy.paceReservePercent?.[id] === 0 &&
 		!agentTraits(id).planLimits?.requiresWeeklyForecast
 	)
 		return [];
-	const floor = Math.max(nearLimitFor(policy, id, executor), minimumReserve);
-	const taperHours = policy.paceTaperHours ?? 30;
+	const floor = nearLimitFor(policy, id, executor);
+	const taperHours = policy.paceTaperHours ?? DEFAULT_TAPER_HOURS;
 	const previous = budget.previousUsage;
 	const elapsed = previous
 		? (budget.observedAt - previous.observedAt) / HOUR_MS
@@ -72,12 +75,9 @@ export function forecastWindows(
 		.slice(0, 8)
 		.map((reading) => {
 			const hoursLeft = (reading.resetAt - now) / HOUR_MS;
-			const reserveNow =
-				reserve > floor && taperHours > 0
-					? floor + (reserve - floor) * Math.min(1, hoursLeft / taperHours)
-					: Math.max(reserve, floor);
+			const reservePercent = reserveNow(policy, reserve, floor, hoursLeft);
 			const used = reading.usedPercent;
-			const usable = Math.max(0, 100 - reserveNow - used);
+			const usable = Math.max(0, 100 - reservePercent - used);
 			const share = usable * Math.min(1, 24 / hoursLeft);
 			// Providers report the same reset a few hundred milliseconds apart.
 			const before = prior.find(
@@ -116,9 +116,6 @@ export function forecastWindows(
 				: null;
 			const forecastToday =
 				rate === null ? null : rate * Math.min(24, hoursLeft);
-			const runFits =
-				attemptPercent === null ||
-				(forecastToday ?? 0) + attemptPercent <= share;
 			const projectedUse = rate === null ? null : rate * hoursLeft;
 			const projectedLeft =
 				projectedUse === null
@@ -130,34 +127,22 @@ export function forecastWindows(
 					: rate > 0 && projectedUse! > usable
 						? (hoursLeft - usable / rate) / 24
 						: 0;
-			const linearAllowed =
-				(100 - reserveNow) *
-					Math.max(
-						0,
-						1 - hoursLeft / ((reading.durationMinutes ?? WEEK_HOURS * 60) / 60),
-					) +
-				(policy.paceLeadPercent ?? 10);
 			const state: SubscriptionAllowanceState =
 				usable <= 0
 					? "exhausted"
-					: !runFits
+					: used > paceLine(policy, reservePercent, hoursLeft)
 						? "ahead_of_pace"
-						: daysShort !== null
-							? daysShort > 0
-								? "ahead_of_pace"
-								: hoursLeft <= taperHours &&
-									  projectedLeft! - floor >= EXPIRING_SPARE_POINTS
-									? "expiring"
-									: "within_pace"
-							: used > linearAllowed
-								? "ahead_of_pace"
-								: "within_pace";
+						: hoursLeft <= taperHours &&
+							  projectedLeft !== null &&
+							  projectedLeft - floor >= EXPIRING_SPARE_POINTS
+							? "expiring"
+							: "within_pace";
 			return {
 				window: reading.name,
 				state,
 				usedPercent: round(used),
 				resetsAt: new Date(reading.resetAt).toISOString(),
-				reservePercent: round(reserveNow),
+				reservePercent: round(reservePercent),
 				todaySharePercent: round(share),
 				forecastTodayPercent:
 					forecastToday === null ? null : round(forecastToday),

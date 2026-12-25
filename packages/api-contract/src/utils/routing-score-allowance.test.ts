@@ -384,6 +384,47 @@ describe("allowance pacing", () => {
 		});
 	});
 
+	it("prefers the plan that would lose more allowance at its reset", () => {
+		const plan = (
+			route: ScoringChoice,
+			name: string,
+			window: Partial<ChoiceAllowance["windows"][number]>,
+		): ScoringChoice => ({
+			...route,
+			allowance: {
+				...opus.allowance,
+				plan: name,
+				windows: [{ ...weekly, reservePercent: 15, ...window }],
+			},
+		});
+		const chatGpt = { ...opus, key: "chatgpt", model: "codex/gpt-6.2-sol" };
+		const inHours = (hours: number) =>
+			new Date(now + hours * 3_600_000).toISOString();
+		// 25 Dec 2026: ChatGPT had just reset; Claude had 53 hours and a burst.
+		const soon = {
+			usedPercent: 33,
+			resetsAt: inHours(53),
+			todaySharePercent: 23.7,
+			forecastTodayPercent: 20.9,
+			projectedLeftAtResetPercent: 21,
+		};
+		const later = {
+			usedPercent: 1,
+			resetsAt: inHours(168),
+			todaySharePercent: 12,
+			forecastTodayPercent: null,
+			projectedLeftAtResetPercent: 90,
+		};
+		expect(
+			choose([plan(opus, "claudeAgent", later), plan(chatGpt, "codex", soon)])
+				.chosen,
+		).toBe(chatGpt.key);
+		expect(
+			choose([plan(chatGpt, "codex", later), plan(opus, "claudeAgent", soon)])
+				.chosen,
+		).toBe(opus.key);
+	});
+
 	it("prefers allowance that would expire at reset", () => {
 		expect(choose([opus, expiring]).chosen).toBe(fable.key);
 	});

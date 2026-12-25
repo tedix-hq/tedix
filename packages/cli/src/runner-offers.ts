@@ -128,7 +128,6 @@ export class RunnerOffers {
 		options?: {
 			stick?: boolean;
 			modelChoice?: RunnerModelChoice;
-			paceFallbackMenu?: readonly RunnerModelChoice[];
 			retry?: ReturnType<typeof failedRoute>;
 			load?: Record<LocalExecutor, ToolLoad>;
 			sharedAccountCheck?: SharedAccountCheck;
@@ -166,7 +165,6 @@ export class RunnerOffers {
 			Date.now(),
 			{
 				modelChoice: options?.modelChoice,
-				paceFallbackMenu: options?.paceFallbackMenu,
 				retry: options?.retry,
 				preferDifferentExecutor: this.reviewExcludedLane(item),
 				// Auto Work routed here without Clef keeps its rule's routes.
@@ -228,7 +226,6 @@ export class RunnerOffers {
 			now,
 			headroom,
 			executor,
-			this.host.attemptQuota.get(JSON.stringify([executor, model])),
 		);
 		return { headroom, pace };
 	}

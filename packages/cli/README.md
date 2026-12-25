@@ -988,24 +988,25 @@ Weekly pacing starts with a 10 percentage point lead. It adds that lead to
 the elapsed share of the week's usable allowance and caps the result at
 the budget left after the reserve. Codex, Claude Code, and the T3 runner's
 `claudeAgent` provider start at a 15% reserve. Over the final 30 hours
-the reserve tapers toward 10%, subject to the provider's near-limit floor.
+the reserve tapers to the provider's near-limit floor (10% by default), so
+little is left unused at the reset. A reserve you set tapers too.
 
 - `paceReservePercent` sets the starting reserve by executor or T3 runner
   provider ID. Use `0` to disable weekly pacing for that ID.
 - `paceLeadPercent` sets the opening allowance in percentage points.
 - `paceTaperHours` sets the duration of the final taper. Use `0` to keep the
-  configured reserve until reset.
+  full reserve until reset.
 - `nearLimitPercentByExecutor` overrides the global `nearLimitPercent` floor.
   For T3 routes, a provider ID setting takes precedence over the
   T3 executor setting.
 
-When same-window readings show the provider is likely to reach its floor
-before reset, or a recent model’s typical settled Attempt would use up its
-remaining headroom, routing can try a configured alternative, reduce effort, or step
-down to a lower tier configured for that provider. Exact Work model requirements
-and provider backoffs still apply. The runner log and placement note explain the
-decision. Agents & models shows the burn rate and forecast when readings support
-them.
+A plan under its pace line stays open, even after a burst of use. When several
+are open, routing prefers the one with the most allowance to lose for the hours
+left before its reset. A plan over the line or at its floor takes no new Work,
+also not on a smaller model or at lower effort. When no route is open, ready Work waits and starts by itself; the runner
+log and the note on the Work say which plan it waits for and about when it opens.
+Provider backoffs and exact Work model requirements still apply. Agents & models
+shows the burn rate and forecast when readings support them.
 
 An organization owner can edit the shared policy with these CLI commands:
 

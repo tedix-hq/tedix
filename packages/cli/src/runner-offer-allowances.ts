@@ -43,7 +43,7 @@ function reportSubscriptionUse(use: BudgetSnapshot["subscriptionUse"]) {
 function reportPace(pace: ReturnType<typeof weeklyPace>, now: number) {
 	return pace
 		? {
-				ahead: pace.ahead || pace.forecastAhead || pace.floorReached,
+				ahead: pace.ahead || pace.floorReached,
 				usedPercent: Math.min(100, Math.max(0, pace.usedPercent)),
 				allowedPercent: pace.allowedPercent,
 				reservePercent: pace.reservePercent,

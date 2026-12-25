@@ -7,7 +7,11 @@ import { agentTraits } from "./agent-traits";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { routePool, ruleFor } from "./lane-route-pool";
 import { policyForWork } from "./runner-model-upgrades";
-import type { LocalExecutor, RoutingPolicy } from "./lane-routing";
+import {
+	LocalExecutorPaceError,
+	type LocalExecutor,
+	type RoutingPolicy,
+} from "./lane-routing";
 import {
 	placementWorkLabels,
 	type PlacementOffer,
@@ -52,8 +56,8 @@ export function placementMenu(
 
 type MenuRouteOptions = Pick<
 	NonNullable<Parameters<RunnerOffers["route"]>[3]>,
-	"paceFallbackMenu" | "load" | "offer" | "sharedAccountCheck"
-> & { onRejected?: (reason: string) => void };
+	"load" | "offer" | "sharedAccountCheck"
+> & { onRejected?: (reason: string, paceHolds?: readonly string[]) => void };
 
 export function routeMenuChoice(
 	offers: Pick<RunnerOffers, "route">,
@@ -61,13 +65,7 @@ export function routeMenuChoice(
 	executor: LocalExecutor,
 	modelChoice: RunnerModelChoice | undefined,
 	policy: RoutingPolicy,
-	{
-		paceFallbackMenu,
-		load,
-		offer,
-		sharedAccountCheck,
-		onRejected,
-	}: MenuRouteOptions,
+	{ load, offer, sharedAccountCheck, onRejected }: MenuRouteOptions,
 ) {
 	if (
 		agentTraits(executor).requiresPolicyWorkspaceModel &&
@@ -83,14 +81,16 @@ export function routeMenuChoice(
 		const route = offers.route(item, executor, policy, {
 			stick: true,
 			modelChoice,
-			paceFallbackMenu,
 			load,
 			offer,
 			sharedAccountCheck,
 		});
 		return route.executor === executor ? route : undefined;
 	} catch (error) {
-		onRejected?.(String(error).slice(0, 200));
+		onRejected?.(
+			String(error).slice(0, 200),
+			error instanceof LocalExecutorPaceError ? error.holds : undefined,
+		);
 		return undefined;
 	}
 }
@@ -123,29 +123,6 @@ export function routeForSavedPick(
 			policy,
 			{ load, sharedAccountCheck },
 		);
-		if (
-			route &&
-			(!route.paceFallbackChoice || route.paceFallbackChoice === settings)
-		)
-			return route;
-	}
-	if (settings && agentTraits(pick.executor).hostedMultiProvider) {
-		// A picked lower tier can still be eligible through its higher tier.
-		for (const choice of menu) {
-			if (choice === settings) continue;
-			const fallback = routeMenuChoice(
-				offers,
-				item,
-				pick.executor,
-				choice,
-				policy,
-				{
-					paceFallbackMenu: menu,
-					load,
-					sharedAccountCheck,
-				},
-			);
-			if (fallback?.paceFallbackChoice === settings) return fallback;
-		}
+		return route;
 	}
 }

@@ -140,7 +140,7 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 	}).filter(([id, percent]) => percent > 0 && routed.has(id));
 	if (reserves.length)
 		lines.push(
-			`Weekly allowance reserves: ${reserves.map(([id, percent]) => `${executorName(id, policy)} ${percent}%`).join(", ")}. A reserve you set is a minimum. Other reserved allowance can be released before reset. A provider burning its allowance too quickly may get less work.`,
+			`Weekly allowance reserves: ${reserves.map(([id, percent]) => `${executorName(id, policy)} ${percent}%`).join(", ")}. The reserve shrinks to the near-limit floor before the weekly reset. A provider over its weekly pace line gets no new work until the line rises.`,
 		);
 	if (
 		Object.values(policy.budgetFiles).some((files) => (files?.length ?? 0) > 0)
@@ -219,6 +219,17 @@ export class LocalExecutorCapacityError extends Error {
 
 export class LocalExecutorPreflightError extends LocalExecutorCapacityError {}
 
+/** Every route that could run is waiting, at least one on its plan's weekly pace. */
+export class LocalExecutorPaceError extends LocalExecutorCapacityError {
+	constructor(
+		message: string,
+		/** Each held plan and when it opens, in plain words. */
+		readonly holds: readonly string[],
+	) {
+		super(message);
+	}
+}
+
 export interface ExecutorAvailability {
 	available: boolean;
 	preflightFailed?: boolean;
@@ -233,6 +244,11 @@ export interface ExecutorAvailability {
 	/** Set when the probe passed only on its longer second try. */
 	slow?: string;
 	t3?: T3Status;
+}
+
+/** Share of recent runs that failed fast or hit a limit, damped for few runs. */
+export function fastFailureShare(sample: ProviderRecent | undefined) {
+	return sample ? sample.failedFastOrOnLimit / (sample.attempts + 2) : 0;
 }
 
 /** Use daily picks to correct drift rather than repeatedly picking the fullest tool. */
@@ -300,11 +316,10 @@ export function balanceTools<T extends string>(
 			? measured
 			: resources.filter((row) => row.remainingPercent === null);
 	const weight = (row: (typeof resources)[number]) => {
-		const sample = recent?.[row.executor];
-		const failureShare = sample
-			? sample.failedFastOrOnLimit / (sample.attempts + 2)
-			: 0;
-		return (row.remainingPercent ?? 100) * (1 - failureShare);
+		return (
+			(row.remainingPercent ?? 100) *
+			(1 - fastFailureShare(recent?.[row.executor]))
+		);
 	};
 	if (includeUnknown && eligible.length === 1 && weight(eligible[0]!) > 0)
 		return {

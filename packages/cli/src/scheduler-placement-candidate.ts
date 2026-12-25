@@ -1,8 +1,6 @@
 import { ConfiguredLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
 	configuredExecutor,
-	effortSchema,
-	executionSettings,
 	parseT3Model,
 	type LocalExecutor,
 	type RunnerModelChoice,
@@ -28,6 +26,7 @@ import {
 	allowanceForRouting,
 	describePace,
 	nearLimitFor,
+	paceHold,
 } from "./scheduler-pacing";
 import {
 	startupCreditKey,
@@ -54,9 +53,7 @@ interface CandidateContext {
 export function evaluatePlacementCandidate(
 	route: Route,
 	context: CandidateContext,
-	lowerTier: boolean,
-	paceFallbackChoice: RunnerModelChoice | undefined,
-): RejectedCandidate | { candidate: PlacementCandidate; steppedDown: boolean } {
+): RejectedCandidate | { candidate: PlacementCandidate } {
 	const {
 		work,
 		policy,
@@ -67,9 +64,9 @@ export function evaluatePlacementCandidate(
 		difficulty,
 		pins,
 		pinnedExecutors,
+		modelChoice,
 		options,
 	} = context;
-	const modelChoice = lowerTier ? undefined : context.modelChoice;
 	const traits = agentTraits(route.executor);
 	if (work.excludedExecutors?.includes(route.executor)) {
 		return {
@@ -169,7 +166,6 @@ export function evaluatePlacementCandidate(
 		now,
 		undefined,
 		route.executor,
-		options?.attemptSamples?.(route.executor, model),
 	);
 	// Backup credits can absorb a spent included window unless the operator set a floor.
 	const nearLimitLeft =
@@ -197,7 +193,7 @@ export function evaluatePlacementCandidate(
 		work,
 		route,
 		probe,
-		paceFallbackChoice ?? modelChoice ?? tier,
+		modelChoice ?? tier,
 	);
 	if (capabilityCheck.reason !== undefined)
 		return { reason: capabilityCheck.reason };
@@ -280,7 +276,6 @@ export function evaluatePlacementCandidate(
 			now,
 			headroom,
 			route.executor,
-			options?.attemptSamples?.(route.executor, model),
 		);
 		pace = allowance.pace;
 		const nearLimitLeft = allowance.nearLimitLeft;
@@ -336,77 +331,16 @@ export function evaluatePlacementCandidate(
 			capacityPaused: true,
 		};
 	}
-	let steppedDown = false;
-	if (pace?.ahead || pace?.forecastAhead || pace?.floorReached) {
-		if (
-			!work.required &&
-			!modelChoice &&
-			!pins.length &&
-			!pace.floorReached &&
-			pace.canReduce
-		) {
-			const effortOrder = ["low", "medium", "high", "xhigh", "max"];
-			if (lowerTier) {
-				steppedDown = true;
-			} else if (providerId) {
-				const key = route.options?.reasoningEffort
-					? "reasoningEffort"
-					: "effort";
-				const current = effortOrder.indexOf(String(route.options?.[key]));
-				const lower = rule.routes.find(
-					(option) =>
-						option.executor === route.executor &&
-						option.model === model &&
-						effortOrder.indexOf(String(option.options?.[key])) === current - 1,
-				);
-				if (current > 0 && lower?.options) {
-					route = {
-						...route,
-						options: { ...route.options, [key]: lower.options[key]! },
-					};
-					steppedDown = true;
-				}
-			} else if (
-				!definition &&
-				traits.supportsReasoningEffort &&
-				!route.options?.effort &&
-				!route.options?.reasoningEffort
-			) {
-				const { effort } = executionSettings(route.executor, route);
-				const current = effortOrder.indexOf(effort ?? "");
-				if (current > 0) {
-					route = {
-						...route,
-						effort: effortSchema.parse(effortOrder[current - 1]),
-					};
-					steppedDown = true;
-				}
-			}
-		}
-		if (
-			pace.floorReached ||
-			((pace.ahead || pace.forecastAhead) && !steppedDown)
-		) {
-			const paceBlockedProvider =
-				!pace.floorReached && (pace.canReduce || pace.attemptExceedsReserve)
-					? providerId
-					: undefined;
-			const reason = pace.floorReached
-				? "at the weekly allowance floor"
-				: pace.attemptExceedsReserve
-					? "estimated Attempt use exceeds weekly headroom"
-					: pace.ahead
-						? "ahead of weekly pace"
-						: "forecast to hit the weekly floor before reset";
-			return {
-				reason: `${providerId ? `t3/${providerId}` : route.executor}: ${reason}; ${describePace(pace)}`,
-				capacityPaused: true,
-				paceBlockedProvider,
-			};
-		}
+	const hold = paceHold(pace);
+	if (pace && hold) {
+		const plan = providerId ? `t3/${providerId}` : route.executor;
+		return {
+			reason: `${plan}: ${hold}; ${describePace(pace)}`,
+			capacityPaused: true,
+			paceHold: `${plan} is ${hold}`,
+		};
 	}
 	return {
-		steppedDown,
 		candidate: {
 			route,
 			placementCapabilities: capabilityCheck.capabilities,
@@ -436,8 +370,6 @@ export function evaluatePlacementCandidate(
 					)
 				: undefined,
 			recent,
-			reduced: steppedDown || lowerTier,
-			paceFallbackChoice,
 			model,
 		},
 	};

@@ -67,6 +67,7 @@ export function buildPlacementOffer({
 	hasToolCapacity,
 }: ScoringInputs) {
 	const unavailable: { route: string; why: string }[] = [];
+	const paceHolds = new Set<string>();
 	const candidates: Candidate[] = [];
 	const menus = eligiblePlacementMenus({
 		item,
@@ -82,14 +83,15 @@ export function buildPlacementOffer({
 		const choices = new Map<RunnerModelChoice | undefined, MenuRoute>();
 		for (const settings of menu) {
 			const route = routeMenuChoice(offers, item, executor, settings, policy, {
-				paceFallbackMenu: menu,
 				load,
 				offer,
 				sharedAccountCheck,
-				onRejected: (why) =>
-					unavailable.push({ route: `${executor}/${settings.model}`, why }),
+				onRejected: (why, holds) => {
+					unavailable.push({ route: `${executor}/${settings.model}`, why });
+					for (const hold of holds ?? []) paceHolds.add(hold);
+				},
 			});
-			if (route) choices.set(route.paceFallbackChoice ?? settings, route);
+			if (route) choices.set(settings, route);
 		}
 		if (
 			!tool?.menu &&
@@ -100,7 +102,10 @@ export function buildPlacementOffer({
 				load,
 				offer,
 				sharedAccountCheck,
-				onRejected: (why) => unavailable.push({ route: executor, why }),
+				onRejected: (why, holds) => {
+					unavailable.push({ route: executor, why });
+					for (const hold of holds ?? []) paceHolds.add(hold);
+				},
 			});
 			if (route) choices.set(undefined, route);
 		}
@@ -149,7 +154,7 @@ export function buildPlacementOffer({
 			},
 		];
 	}).flat();
-	return { candidates, unavailable, tools };
+	return { candidates, unavailable, paceHolds: [...paceHolds], tools };
 }
 
 function matchPlacementCandidate(

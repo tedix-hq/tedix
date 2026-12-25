@@ -11,6 +11,7 @@ import { join } from "node:path";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import type { Receipt } from "./lane-receipts";
 import {
+	LocalExecutorPaceError,
 	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
 } from "./lane-routing";
@@ -362,6 +363,64 @@ it("resumes a run on the weekly pace of its own subscription", () => {
 		headroom: 93,
 		pace: { usedPercent: 7 },
 	});
+});
+
+it("picks the plan with the most allowance to lose and waits when both are over the line", () => {
+	const now = Date.parse("2026-12-25T23:07:00Z");
+	const plan = (id: string, usedPercent: number, hoursLeft: number) => ({
+		id,
+		available: true,
+		headroom: () => 100 - usedPercent,
+		quota: () => ({
+			observedAt: now,
+			source: "native" as const,
+			windows: [
+				{
+					name: "Weekly",
+					usedPercent,
+					resetAt: now + hoursLeft * 3_600_000,
+					durationMinutes: 10_080,
+				},
+			],
+		}),
+	});
+	const routes = ["codex/gpt-6.2-sol", "claudeAgent/claude-opus-5-6"].flatMap(
+		(model) =>
+			(["mechanical", "general"] as const).map((tier) => ({
+				executor: "t3" as const,
+				model,
+				tier,
+			})),
+	);
+	const policy = routingPolicySchema.parse({
+		...testRoutingPolicy,
+		rules: [{ name: "general", tags: [], sizes: [], risks: [], routes }],
+	});
+	const pick = (...providers: ReturnType<typeof plan>[]) =>
+		routeLocalWork(
+			{ executor: "t3" },
+			policy,
+			{
+				t3: {
+					available: true,
+					t3: { environmentId: "test", capabilities: [], providers },
+				},
+			},
+			{},
+			now,
+		).model;
+	expect(pick(plan("codex", 1, 167), plan("claudeAgent", 32, 53))).toBe(
+		"claudeAgent/claude-opus-5-6",
+	);
+	expect(pick(plan("codex", 32, 53), plan("claudeAgent", 1, 167))).toBe(
+		"codex/gpt-6.2-sol",
+	);
+	expect(pick(plan("codex", 60, 120), plan("claudeAgent", 32, 53))).toBe(
+		"claudeAgent/claude-opus-5-6",
+	);
+	expect(() =>
+		pick(plan("codex", 60, 120), plan("claudeAgent", 80, 53)),
+	).toThrow(LocalExecutorPaceError);
 });
 
 describe("local capability routing", () => {
