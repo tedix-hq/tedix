@@ -15,11 +15,14 @@ Object.defineProperty(process, "resourcesPath", {
 	value: folder,
 });
 
+const events = new EventEmitter();
+const quit = mock(() => {});
 mock.module("electron", () => ({
 	app: {
 		getPath: () => folder,
 		getVersion: () => "0.0.0",
-		on: () => {},
+		on: events.on.bind(events),
+		quit,
 	},
 }));
 
@@ -54,7 +57,7 @@ mock.module("node:fs", () => ({
 const { cloudflareSignedOut, stageDetail, startBundledLocal } =
 	await import("./local-service");
 
-test("startup.log keeps startup diagnostics but excludes output after readiness", async () => {
+test("local startup logs end at readiness and quit waits for the launcher to close", async () => {
 	const state = join(folder, "Local Workspace");
 	const runtime = join(state, "runtime-0.0.0");
 	await mkdir(join(runtime, "bin"), { recursive: true });
@@ -66,7 +69,15 @@ test("startup.log keeps startup diagnostics but excludes output after readiness"
 	child.stderr.write("runtime stderr\n");
 	expect(child.stdout.readableFlowing).toBe(true);
 	expect(child.stderr.readableFlowing).toBe(true);
+	const preventDefault = mock(() => {});
+	events.emit("will-quit", { preventDefault });
+	events.emit("will-quit", { preventDefault });
+	expect(preventDefault).toHaveBeenCalledTimes(2);
+	expect(quit).not.toHaveBeenCalled();
 	child.emit("close");
+	expect(quit).toHaveBeenCalledTimes(1);
+	events.emit("will-quit", { preventDefault });
+	expect(preventDefault).toHaveBeenCalledTimes(2);
 	await finished(log);
 
 	expect(await readFile(join(state, "startup.log"), "utf8")).toBe(

@@ -501,7 +501,13 @@ export function startBundledLocal(
 	}));
 }
 
-app.on("will-quit", () => {
+app.on("will-quit", (event) => {
+	// The launcher stops PostgreSQL on exit. A replacement app can otherwise
+	// attach to the old database just as it shuts down.
+	if (processOwner) event.preventDefault();
+	if (shutdown.signal.aborted) return;
 	shutdown.abort();
-	if (processOwner) stop(processOwner);
+	if (!processOwner) return;
+	processOwner.once("close", () => app.quit());
+	stop(processOwner);
 });
