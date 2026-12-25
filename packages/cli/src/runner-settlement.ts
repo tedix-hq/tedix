@@ -83,6 +83,10 @@ export class RunnerSettlement {
 		} finally {
 			lease.stop();
 			if (receipt.leaseRejected) await this.host.leases.releaseExpired(receipt);
+			// A retained settlement (a credential exchange that timed out, for
+			// example) must not let the lease lapse before the next retry: an
+			// expired Attempt sends its finished Work to another run.
+			else this.host.leases.bridgeProofRetry(receipt);
 		}
 	}
 

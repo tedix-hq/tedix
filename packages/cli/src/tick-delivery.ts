@@ -13,6 +13,16 @@ import { dispatchSkip } from "./lane-dispatch-skips";
 import { alive } from "./lane-processes";
 import type { tickDeliveryHost } from "./runner-tick";
 
+function awaitsLiveSettlement(row: Receipt) {
+	return (
+		!!row.attemptId &&
+		row.admissionState === "admitted" &&
+		!row.leaseRejected &&
+		(row.phase === "settling" ||
+			(row.phase === "settled" && row.pendingCommitProof !== undefined))
+	);
+}
+
 /** How often an `--accept-proposed` dispatcher sweeps proposals. */
 const PROPOSAL_SWEEP_INTERVAL_MS = 5 * 60_000;
 
@@ -43,11 +53,20 @@ export async function deliverRetainedRecords(
 ) {
 	// Historical delivery must not queue ahead of admission or lease renewal.
 	// Live orphan fences above remain synchronous even while Work is running.
-	if (!host.stopping && !host.preparing.size) {
+	// A finished run whose settlement is retrying still holds a live lease,
+	// and its Work is not on the ready list that admission reads. On 23 and
+	// 24 Dec 2026 a T3 lane kept preparing other Work for hours; such runs
+	// were never retried and expired, and their Work ran again.
+	if (!host.stopping) {
+		const historical = !host.preparing.size;
 		for (let n = 0; n < retained.length; n++) {
 			const row = retained[host.reconciliationCursor++ % retained.length]!;
+			if (!historical && !awaitsLiveSettlement(row)) continue;
 			if (!hasSettledOutcome(row) && row.pid && alive(row.pid)) continue;
-			if (await host.reconcileRetained(row, host.running.size > 0)) break;
+			if (
+				await host.reconcileRetained(row, !historical || host.running.size > 0)
+			)
+				break;
 		}
 	}
 	// A few per pass: each record costs a Work read on the login's budget.

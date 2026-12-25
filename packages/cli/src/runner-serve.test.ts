@@ -428,6 +428,92 @@ describe("dispatcher admission", () => {
 			});
 		},
 	);
+	it("retries a finished run's settlement while other Work is preparing", async () => {
+		const f = fixture();
+		const attemptId = "fictional-busy-lane-attempt";
+		const session = "codex:busy-lane-session";
+		saveReceipt(f.dir, {
+			phase: "settling",
+			admissionState: "admitted",
+			attemptId,
+			session,
+			executorKey: "local-acme",
+			repo: f.dir,
+			outcome: "succeeded",
+			pendingCommitProof: "Finished work",
+			laneResult: completedResult(),
+		});
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				runtimeState: "running",
+				outcome: null,
+			},
+		];
+		const dispatcher = f.restart();
+		// The live Attempt keeps its Work off the ready list, and another
+		// Work Item's checkout is still being prepared on this lane.
+		f.items[0]!.metadata = {
+			...f.items[0]!.metadata,
+			laneDispatch: { state: "held" },
+		};
+		dispatcher.preparing.add("fictional-preparing-item");
+		await dispatcher.tick();
+		await dispatcher.drain();
+
+		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
+		expect(readReceipt(f.dir)).toMatchObject({
+			phase: "settled",
+			outcome: "succeeded",
+		});
+	});
+	it("keeps renewing the lease after a settlement write times out", async () => {
+		const f = fixture();
+		const attemptId = "fictional-timed-out-attempt";
+		const session = "codex:timed-out-session";
+		saveReceipt(f.dir, {
+			phase: "settling",
+			admissionState: "admitted",
+			attemptId,
+			session,
+			executorKey: "local-acme",
+			repo: f.dir,
+			outcome: "succeeded",
+			pendingCommitProof: "Finished work",
+			laneResult: completedResult(),
+		});
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				runtimeState: "running",
+				outcome: null,
+			},
+		];
+		f.control.settlementError = new Error(
+			"External-agent credential exchange timed out.",
+		);
+		const dispatcher = f.restart();
+		try {
+			await dispatcher.tick();
+			expect(readReceipt(f.dir).phase).toBe("settling");
+			const offset = f.events.length;
+			await f.renewOnce();
+			await until(() =>
+				f.events
+					.slice(offset)
+					.some(
+						(e) =>
+							e.verb === "heartbeat" && e.env.TEDIX_AGENT_SESSION === session,
+					),
+			);
+		} finally {
+			await dispatcher.drain();
+		}
+	});
 	it("clears leftover proof and removes the checkout for already completed Work", async () => {
 		const f = fixture();
 		const { repo, git } = gitFixture();
