@@ -14,7 +14,8 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const GATES: string[][] = [
+/** Each entry is one script under scripts/ and its arguments. */
+export const GATES: string[][] = [
 	["check-package-boundaries.ts"],
 	["lint-import-cycles.ts"],
 	["lint-db-access.ts"],
@@ -66,32 +67,34 @@ function run([script, ...args]: string[]): Promise<Result> {
 	});
 }
 
-const startedAll = Date.now();
-const results: Result[] = [];
-let nextGate = 0;
-async function runGates() {
-	while (nextGate < GATES.length) {
-		const index = nextGate++;
-		results[index] = await run(GATES[index]!);
+if (import.meta.main) {
+	const startedAll = Date.now();
+	const results: Result[] = [];
+	let nextGate = 0;
+	async function runGates() {
+		while (nextGate < GATES.length) {
+			const index = nextGate++;
+			results[index] = await run(GATES[index]!);
+		}
 	}
-}
-await Promise.all(Array.from({ length: GATE_CONCURRENCY }, runGates));
-const failed = results.filter((result) => result.code !== 0);
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+	await Promise.all(Array.from({ length: GATE_CONCURRENCY }, runGates));
+	const failed = results.filter((result) => result.code !== 0);
+	const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
-for (const { name, code, ms } of results) {
-	if (code === 0) console.log(`ok   ${name} (${seconds(ms)})`);
-}
-for (const { name, code, output, ms } of failed) {
-	console.error(`\nFAIL ${name} (exit ${code}, ${seconds(ms)})`);
-	if (output) console.error(output.replace(/^/gm, "  "));
-}
+	for (const { name, code, ms } of results) {
+		if (code === 0) console.log(`ok   ${name} (${seconds(ms)})`);
+	}
+	for (const { name, code, output, ms } of failed) {
+		console.error(`\nFAIL ${name} (exit ${code}, ${seconds(ms)})`);
+		if (output) console.error(output.replace(/^/gm, "  "));
+	}
 
-const elapsed = seconds(Date.now() - startedAll);
-if (failed.length) {
-	console.error(
-		`\nlint:repo: ${failed.length} of ${results.length} gates failed in ${elapsed}`,
-	);
-	process.exit(1);
+	const elapsed = seconds(Date.now() - startedAll);
+	if (failed.length) {
+		console.error(
+			`\nlint:repo: ${failed.length} of ${results.length} gates failed in ${elapsed}`,
+		);
+		process.exit(1);
+	}
+	console.log(`lint:repo: ${results.length} gates passed in ${elapsed}`);
 }
-console.log(`lint:repo: ${results.length} gates passed in ${elapsed}`);

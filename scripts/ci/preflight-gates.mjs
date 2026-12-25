@@ -100,6 +100,7 @@ import {
 	pushesToCanonicalRepo,
 	selectPushRangeFiles,
 } from "./push-range-selection.mjs";
+import { GATES as REPO_LINTS } from "../lint-repo.ts";
 import { workerConfigShapeWarning } from "./worker-config-shape.mjs";
 import { baseCheckout, markBaseFailures } from "./preflight-baseline.mjs";
 import { gateReportedTimeout } from "../dev/push-gate-detectors.ts";
@@ -828,6 +829,40 @@ if (!fileArguments?.length) {
 			process.exit(1);
 		}
 	}
+}
+
+// scripts/dev/assigned-checks.ts asks which checks a tedi's commits need and
+// runs each in its own sandbox. A check it cannot get must stop it, not warn.
+if (args.has("--plan")) {
+	if (profile !== "full" || pushRanges.length !== 1)
+		throw new Error("A plan needs one exact range and the full profile");
+	const plan = active
+		// The workspace has no such script, so the hook skips this check too.
+		.filter(
+			({ optional, cmd: [, , , workspace, script] }) =>
+				!optional ||
+				JSON.parse(
+					readFileSync(`${repoRoot}/${workspace}/package.json`, "utf8"),
+				).scripts?.[script],
+		)
+		.flatMap((gate) => {
+			if (gate.requires && !has(gate.requires))
+				warnings.push(`${gate.name}: tool missing — ${gate.requires}`);
+			const blocked = gate.precondition?.();
+			if (blocked) warnings.push(`${gate.name}: ${blocked}`);
+			const { name, cwd = repoRoot, cmd } = gate;
+			// Some of these scripts import the change, so none may share a sandbox.
+			return name.startsWith("lint:repo")
+				? REPO_LINTS.map(([script, ...rest]) => ({
+						name: `lint:repo ${script}`,
+						cwd,
+						cmd: ["bun", `scripts/${script}`, ...rest],
+					}))
+				: [{ name, cwd, cmd }];
+		});
+	if (warnings.length) throw new Error(warnings.join("\n"));
+	console.log(JSON.stringify(plan));
+	process.exit(0);
 }
 
 function writeLog(gate, output) {
