@@ -254,17 +254,7 @@ export async function useWorkspaceMachine(
 						device?.id !== recovery.deviceId ||
 						device.revokedAt ||
 						device.ownerAccount !== `user:${member.userId}` ||
-						(await getMachineWritesOff(deps.db, orgId)) ||
-						!(await listMachines(deps.db, { orgId })).some(
-							(candidate) =>
-								candidate.machineName === machine.machineName &&
-								["run_command", "read_command_output", "stop_command"].every(
-									(tool) =>
-										candidate.machineTools.some(
-											(accepted) => accepted === tool,
-										),
-								),
-						)
+						(await getMachineWritesOff(deps.db, orgId))
 					)
 						return refused(MACHINE_COMMAND_RECOVERY_INELIGIBLE);
 					const reconnected =
@@ -273,9 +263,22 @@ export async function useWorkspaceMachine(
 							recovery.deviceId,
 							recovery.firstExpiry,
 						));
+					// A returning runner can check in before it advertises command tools.
+					const ready =
+						reconnected &&
+						(await listMachines(deps.db, { orgId })).some(
+							(candidate) =>
+								candidate.machineName === machine.machineName &&
+								["run_command", "read_command_output", "stop_command"].every(
+									(tool) =>
+										candidate.machineTools.some(
+											(accepted) => accepted === tool,
+										),
+								),
+						);
 					const now = Date.now();
 					if (now < recovery.deadline) {
-						if (!reconnected) return { status: "commandEvent", terminal: null };
+						if (!ready) return { status: "commandEvent", terminal: null };
 						const recovered = await recoverQueuedMachineCommand(deps, {
 							...lookup,
 							firstExpiry: row.expiresAt,
@@ -283,10 +286,10 @@ export async function useWorkspaceMachine(
 							at: new Date(now).toISOString(),
 						});
 						if (recovered) await pushMachineToolCalls(env, machine);
-						// Stop, another poll, or the machine may have changed the original row.
-						row = await readQueuedMachineCall(deps, lookup);
-						if (!row) return refused(MACHINE_COMMAND_NOT_FOUND);
 					}
+					// Stop, another poll, or the machine may have changed the original row.
+					row = await readQueuedMachineCall(deps, lookup);
+					if (!row) return refused(MACHINE_COMMAND_NOT_FOUND);
 				}
 				const { status, finishedAt } = row;
 				return {

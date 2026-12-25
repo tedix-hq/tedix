@@ -343,9 +343,24 @@ async function recoverySetup() {
 	return { engine, sql, submit, queue, expire, poll, reconnect, round, stop };
 }
 
-it("recovers one never-claimed read on its linked device and reports only the original call's result", async () => {
-	const { sql, queue, expire, poll, reconnect, round } = await recoverySetup();
-	const callId = await queue();
+it("recovers date once when the linked Mac advertises commands again after the claim window", async () => {
+	const { sql, submit, expire, poll, reconnect, round } = await recoverySetup();
+	const queued = await submit("date");
+	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
+	const { callId } = queued;
+	const [stored] = await sql(
+		"SELECT input FROM machine_tool_calls WHERE id = $1",
+		[callId],
+	);
+	expect(readStoredMachineToolInput(stored?.input as string)).toMatchObject({
+		workspaceCommandRetryDevice: "studio-device",
+	});
+	const advertise = (tools: string[]) =>
+		sql(
+			"UPDATE dispatcher_health_reports SET machine_tools = $1 WHERE reporter_id = 'reporter-1'",
+			[JSON.stringify(tools)],
+		);
+	await advertise(["read_file"]);
 	await expire(callId);
 	expect(await poll(callId)).toEqual({
 		status: "commandEvent",
@@ -355,17 +370,27 @@ it("recovers one never-claimed read on its linked device and reports only the or
 		{ status: "expired" },
 	]);
 	await reconnect();
+	expect(await poll(callId)).toEqual({
+		status: "commandEvent",
+		terminal: null,
+	});
+	expect(await round("studio-device")).toEqual([]);
+	await advertise(["run_command", "read_command_output", "stop_command"]);
 	expect(await Promise.all([poll(callId), poll(callId)])).toEqual([
 		{ status: "commandEvent", terminal: null },
 		{ status: "commandEvent", terminal: null },
 	]);
 	expect(await round("replacement-device")).toEqual([]);
 	expect(await round("studio-device")).toMatchObject([
-		{ callId, input: { command: "uptime", background: true } },
+		{ callId, input: { command: "date", background: true } },
 	]);
-	await round("studio-device", [{ callId, ok: true, result: "Up 1 minute" }]);
+	expect(await round("studio-device")).toEqual([]);
+	const result = "Exit code 0\nFri Dec 25 12:00:00 UTC 2026";
+	expect(await round("studio-device", [{ callId, ok: true, result }])).toEqual(
+		[],
+	);
 	expect(await poll(callId)).toMatchObject({
-		terminal: { call: { callId, status: "done", result: "Up 1 minute" } },
+		terminal: { call: { callId, status: "done", result } },
 	});
 	expect(await sql("SELECT id FROM machine_tool_calls")).toEqual([
 		{ id: callId },

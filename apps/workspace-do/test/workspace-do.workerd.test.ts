@@ -9755,116 +9755,129 @@ describe("approval modes and computer access", () => {
 		50_000,
 	);
 
-	test("an opted-in background read ends its turn and reports once in its own conversation", async () => {
-		const { own, ws } = await setup("private");
-		await seedWorkspaceApprovalPreference(ws, "auto");
-		const callId = crypto.randomUUID();
-		const at = new Date().toISOString();
-		const sibling = await runScriptedTurn(ws, own, "Another conversation", [
-			{ text: "Ready." },
-		]);
-		const studio = studioMachine("run_command", at, "stop_command");
-		const terminal: WorkspaceMachineResult = {
-			status: "commandEvent",
-			terminal: {
-				event: {
-					eventId: `evt_machine_command_${callId}`,
-					timestamp: at,
-					data: {
-						organization_id: own.organizationId,
-						call_id: callId,
-						status: "done",
-					},
-				},
-				call: {
-					callId,
-					machine: "Studio",
-					tool: "run_command",
-					status: "done",
-					createdAt: at,
-					result: "Exit code 0\nworkspace CLI proof",
-				},
-			},
-		};
-		await ws.scriptMachine(own, [
-			studio,
-			studio,
-			{ status: "queued", callId, callStatus: "pending" },
-			{ status: "refused", message: MACHINE_REQUEST_BUSY },
-			terminal,
-		]);
-		await scriptTool(
-			ws,
-			own,
-			`export default async env => env.machine.call({
+	test.each([
+		["done", "workspace CLI proof"],
+		["refused", "The background command result could not be accessed."],
+		["timed out", "The background command result was not available in time."],
+	] as const)(
+		"an opted-in background read reports %s once in its own conversation",
+		async (outcome, text) => {
+			const { own, ws } = await setup("private");
+			await seedWorkspaceApprovalPreference(ws, "auto");
+			const callId = crypto.randomUUID();
+			const at = new Date().toISOString();
+			const sibling = await runScriptedTurn(ws, own, "Another conversation", [
+				{ text: "Ready." },
+			]);
+			const studio = studioMachine("run_command", at, "stop_command");
+			const terminal: WorkspaceMachineResult =
+				outcome === "refused"
+					? { status: "refused", message: "Computer access is disabled." }
+					: outcome === "timed out"
+						? { status: "refused", message: MACHINE_REQUEST_BUSY }
+						: {
+								status: "commandEvent",
+								terminal: {
+									event: {
+										eventId: `evt_machine_command_${callId}`,
+										timestamp: at,
+										data: {
+											organization_id: own.organizationId,
+											call_id: callId,
+											status: "done",
+										},
+									},
+									call: {
+										callId,
+										machine: "Studio",
+										tool: "run_command",
+										status: "done",
+										createdAt: at,
+										result: "Exit code 0\nworkspace CLI proof",
+									},
+								},
+							};
+			await ws.scriptMachine(own, [
+				studio,
+				studio,
+				{ status: "queued", callId, callStatus: "pending" },
+				{ status: "refused", message: MACHINE_REQUEST_BUSY },
+				terminal,
+			]);
+			await scriptTool(
+				ws,
+				own,
+				`export default async env => env.machine.call({
 			machine: "Studio", tool: "run_command", retryOnReconnect: true,
 			input: { command: "uptime", background: true }
 		})`,
-			"Queued the CLI.",
-		);
-		const origin = await sendUserTurn(
-			ws,
-			own,
-			"Run uptime in the background and retry once when my computer reconnects if it misses pickup.",
-		);
-		await ws.awaitTurn(own, origin.turnId, 20_000);
-		const calls = () => ws.readMachineCalls(own);
-		expectMatch(await calls(), {
-			op: "call",
-			conversationId: origin.conversationId,
-			sourceTurnId: origin.turnId,
-			retryOnReconnect: true,
-			call: expect.objectContaining({ tool: "run_command" }),
-		});
-		expect(
-			(await calls()).filter(
-				(call) => call.op === "read" || call.op === "pollCommandEnded",
-			),
-		).toEqual([]);
-		const notices = async (conversationId: string) =>
-			ofType(await ws.readEvents(own, { conversationId }), "agent_run.ended");
-		const key = `command-subscription:${callId}`;
-		const alarm = async (replay?: Record<string, unknown>) => {
-			const saved = await runInDurableObject(ws, async (_instance, state) => {
-				const current =
-					replay ?? state.storage.kv.get<Record<string, unknown>>(key);
-				if (current) state.storage.kv.put(key, { ...current, due: 0 });
-				await state.storage.setAlarm(Date.now() + 1_000);
-				return current;
+				"Queued the CLI.",
+			);
+			const origin = await sendUserTurn(
+				ws,
+				own,
+				"Run uptime in the background and retry once when my computer reconnects if it misses pickup.",
+			);
+			await ws.awaitTurn(own, origin.turnId, 20_000);
+			const calls = () => ws.readMachineCalls(own);
+			expectMatch(await calls(), {
+				op: "call",
+				conversationId: origin.conversationId,
+				sourceTurnId: origin.turnId,
+				retryOnReconnect: true,
+				call: expect.objectContaining({ tool: "run_command" }),
 			});
-			expect(await runDurableObjectAlarm(ws)).toBe(true);
-			return saved;
-		};
-		expect((await calls()).map((call) => call.op)).toEqual([
-			"list",
-			"list",
-			"call",
-		]);
-		const saved = await alarm();
-		expect(await notices(origin.conversationId)).toEqual([]);
-		await alarm();
-		await ws.scriptMachine(own, [terminal]);
-		await alarm(saved);
-		expect(await notices(origin.conversationId)).toEqual([
-			expect.objectContaining({
-				text: expect.stringContaining("workspace CLI proof"),
-			}),
-		]);
-		expect(await notices(sibling.conversationId)).toEqual([]);
-		expect(
-			(await calls()).filter((call) => call.op === "pollCommandEnded"),
-		).toEqual(
-			Array.from({ length: 3 }, () =>
+			expect(
+				(await calls()).filter(
+					(call) => call.op === "read" || call.op === "pollCommandEnded",
+				),
+			).toEqual([]);
+			const notices = async (conversationId: string) =>
+				ofType(await ws.readEvents(own, { conversationId }), "agent_run.ended");
+			const key = `command-subscription:${callId}`;
+			const alarm = async (replay?: Record<string, unknown>) => {
+				const saved = await runInDurableObject(ws, async (_instance, state) => {
+					const current =
+						replay ?? state.storage.kv.get<Record<string, unknown>>(key);
+					if (current) state.storage.kv.put(key, { ...current, due: 0 });
+					await state.storage.setAlarm(Date.now() + 1_000);
+					return current;
+				});
+				expect(await runDurableObjectAlarm(ws)).toBe(true);
+				return saved;
+			};
+			expect((await calls()).map((call) => call.op)).toEqual([
+				"list",
+				"list",
+				"call",
+			]);
+			const saved = await alarm();
+			expect(await notices(origin.conversationId)).toEqual([]);
+			const ready = outcome === "timed out" ? { ...saved, expires: 0 } : saved;
+			await alarm(ready);
+			await ws.scriptMachine(own, [terminal]);
+			await alarm(ready);
+			expect(await notices(origin.conversationId)).toEqual([
 				expect.objectContaining({
-					callId,
-					sourceTurnId: origin.turnId,
-					conversationId: origin.conversationId,
-					userId: "u1",
-					allowRecovery: true,
+					text: expect.stringContaining(text),
 				}),
-			),
-		);
-	});
+			]);
+			expect(await notices(sibling.conversationId)).toEqual([]);
+			expect(
+				(await calls()).filter((call) => call.op === "pollCommandEnded"),
+			).toEqual(
+				Array.from({ length: 3 }, () =>
+					expect.objectContaining({
+						callId,
+						sourceTurnId: origin.turnId,
+						conversationId: origin.conversationId,
+						userId: "u1",
+						allowRecovery: true,
+					}),
+				),
+			);
+		},
+	);
 
 	test.each([
 		"success",

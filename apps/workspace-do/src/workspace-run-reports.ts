@@ -327,10 +327,7 @@ export function createWorkspaceRunReports(host: Host) {
 					)
 				)
 					throw new Error("The machine service is busy");
-				if (
-					results.some((result) => result.status !== "commandEvent") ||
-					!host.hasConversation(scope, conversationId)
-				) {
+				if (!host.hasConversation(scope, conversationId)) {
 					host.store.delete(key);
 					continue;
 				}
@@ -390,8 +387,24 @@ export function createWorkspaceRunReports(host: Host) {
 					error,
 					...host.diagnostics(),
 				});
-				if (now >= expires) host.store.delete(key);
-				else reschedule(now + COMMAND_RETRY_MS);
+				if (now < expires) {
+					reschedule(Math.min(expires, now + COMMAND_RETRY_MS));
+				} else if (
+					host.hasConversation(scope, conversationId) &&
+					!host.turn(reportId)
+				) {
+					host.assertConversationWritable(conversationId);
+					postNotice(
+						scope,
+						conversationId,
+						{
+							type: "agent_run.ended",
+							turnId: reportId,
+							text: "The background job results were not available in time.",
+						},
+						key,
+					);
+				} else host.store.delete(key);
 			}
 		}
 		return next;
@@ -436,7 +449,7 @@ export function createWorkspaceRunReports(host: Host) {
 				storage.put(key, { ...subscription, due: at });
 				next = Math.min(next, at);
 			};
-			const stopInvestigation = (reason: string) => {
+			const reportUnavailable = (reason: string) => {
 				if (!host.hasConversation(scope, conversationId)) {
 					storage.delete(key);
 					return;
@@ -447,11 +460,20 @@ export function createWorkspaceRunReports(host: Host) {
 					conversationId,
 					{
 						type: "agent_run.ended",
-						turnId: followupId,
-						text: `${reason} The follow-up file read did not run.`,
+						turnId: investigation
+							? followupId
+							: `agent-run-ended:evt_machine_command_${callId}`,
+						text: `${reason}${followup ? " The follow-up file read did not run." : ""}`,
 					},
 					key,
 				);
+			};
+			const waitForResult = (delay: number) => {
+				if (now < expires) reschedule(Math.min(expires, now + delay));
+				else
+					reportUnavailable(
+						"The background command result was not available in time.",
+					);
 			};
 			if (due > now) {
 				next = Math.min(next, due);
@@ -474,42 +496,24 @@ export function createWorkspaceRunReports(host: Host) {
 					else reschedule(retryAt);
 					continue;
 				}
-				if (now >= expires) {
-					if (investigation)
-						stopInvestigation("The background discovery timed out.");
-					else storage.delete(key);
-					continue;
-				}
 				const result = await readScopedCommand(scope, source, callId);
 				if (
 					result.status === "refused" &&
 					result.message === MACHINE_REQUEST_BUSY
 				) {
-					reschedule(now + COMMAND_RETRY_MS);
+					waitForResult(COMMAND_RETRY_MS);
 					continue;
 				}
 				if (result.status !== "commandEvent") {
-					if (investigation) {
-						stopInvestigation(
-							"The background discovery result could not be accessed.",
-						);
-					} else if (readAfter && host.hasConversation(scope, conversationId)) {
-						host.assertConversationWritable(conversationId);
-						postNotice(
-							scope,
-							conversationId,
-							{
-								type: "agent_run.ended",
-								turnId: `command-file-unavailable:${callId}`,
-								text: "The background result could not be accessed. The follow-up file read did not run.",
-							},
-							key,
-						);
-					} else storage.delete(key);
+					reportUnavailable(
+						investigation
+							? "The background discovery result could not be accessed."
+							: "The background command result could not be accessed.",
+					);
 					continue;
 				}
 				if (!result.terminal) {
-					reschedule(now + COMMAND_POLL_MS);
+					waitForResult(COMMAND_POLL_MS);
 					continue;
 				}
 				const { event, call } = result.terminal;
@@ -538,18 +542,18 @@ export function createWorkspaceRunReports(host: Host) {
 						request.commandReport ||
 						request.runReport
 					) {
-						stopInvestigation(
+						reportUnavailable(
 							"The original investigation request is unavailable.",
 						);
 						continue;
 					}
 					const evidence = investigationEvidence(call);
 					if ("stop" in evidence) {
-						stopInvestigation(evidence.stop);
+						reportUnavailable(evidence.stop);
 						continue;
 					}
 					if (!(await host.onlyOpenableBy(scope, source.actor_id))) {
-						stopInvestigation(
+						reportUnavailable(
 							"A follow-up computer read requires approval in this workspace.",
 						);
 						continue;
@@ -643,8 +647,8 @@ export function createWorkspaceRunReports(host: Host) {
 					error,
 					...host.diagnostics(),
 				});
-				if (now >= expires) storage.delete(key);
-				else reschedule(now + COMMAND_RETRY_MS);
+				if (checkout && now >= expires) storage.delete(key);
+				else waitForResult(COMMAND_RETRY_MS);
 			}
 		}
 		return next;
