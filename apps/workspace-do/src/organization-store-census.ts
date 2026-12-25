@@ -6,7 +6,7 @@ import type { WorkspaceEnv } from "./env";
 
 type StoreCensus = ReturnType<typeof storeCensus>;
 
-function tableNames(sql: SqlStorage) {
+export function tableNames(sql: SqlStorage) {
 	return sql
 		.exec<{ name: string }>(
 			`SELECT name FROM sqlite_master WHERE type = 'table'
@@ -44,24 +44,42 @@ export function storeCensus(sql: SqlStorage) {
 	};
 }
 
+type Unavailable = { error: "unavailable" };
+
 /** Reads each named organization store; the IDs come from the provider's inventory. */
 export function readOrganizationStoreCensus(
 	env: WorkspaceEnv,
 	objectIds: string[],
-): Promise<Array<StoreCensus | { error: "unavailable" }>> {
+): Promise<Array<StoreCensus | Unavailable>> {
+	return readStores<StoreCensus>(env, "ORGANIZATION_INTERACTIONS", objectIds);
+}
+
+/** Table names of each organization log store. Opening one applies its schema. */
+export function readOrganizationLogCensus(
+	env: WorkspaceEnv,
+	objectIds: string[],
+): Promise<Array<{ tables: string[] } | Unavailable>> {
+	return readStores<{ tables: string[] }>(env, "ORGANIZATION_LOG", objectIds);
+}
+
+function readStores<T>(
+	env: WorkspaceEnv,
+	name: "ORGANIZATION_INTERACTIONS" | "ORGANIZATION_LOG",
+	objectIds: string[],
+): Promise<Array<T | Unavailable>> {
 	if (objectIds.length > 100)
 		throw new Error("The store census accepts at most 100 object IDs");
-	const binding = (
-		env as WorkspaceEnv & { ORGANIZATION_INTERACTIONS?: DurableObjectNamespace }
-	).ORGANIZATION_INTERACTIONS;
-	if (!binding) throw new Error("Organization Work store is unavailable");
+	const binding = (env as Partial<Record<typeof name, DurableObjectNamespace>>)[
+		name
+	];
+	if (!binding) throw new Error(`${name} is unavailable`);
 	const namespace = durableObjectNamespace(binding, env);
 	return Promise.all(
 		objectIds.map(async (objectId) => {
 			try {
 				const stub = namespace.get(
 					durableObjectIdFromString(binding, env, objectId),
-				) as unknown as { census(): Promise<StoreCensus> };
+				) as unknown as { census(): Promise<T> };
 				return await stub.census();
 			} catch {
 				return { error: "unavailable" as const };

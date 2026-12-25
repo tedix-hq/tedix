@@ -12,7 +12,10 @@ import type {
 } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
 import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { organizationLog } from "./organization-log-stub";
-import { readOrganizationStoreCensus } from "./organization-store-census";
+import {
+	readOrganizationLogCensus,
+	readOrganizationStoreCensus,
+} from "./organization-store-census";
 import type { OrganizationInteractionStore } from "./organization-interaction-store";
 
 export abstract class OrganizationServiceRpc
@@ -54,6 +57,11 @@ export abstract class OrganizationServiceRpc
 	/** Row counts of existing stores, by object ID; never creates one. */
 	organizationStoreCensus(objectIds: string[]) {
 		return readOrganizationStoreCensus(this.env, objectIds);
+	}
+
+	/** Table names of existing log stores, by object ID. */
+	organizationLogCensus(objectIds: string[]) {
+		return readOrganizationLogCensus(this.env, objectIds);
 	}
 
 	leaseRevisionBackup(

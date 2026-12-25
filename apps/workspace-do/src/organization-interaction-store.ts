@@ -5,14 +5,16 @@ import {
 	type CoreStoreEnv,
 } from "@tedix/db/core-store/client";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { INTERACTION_STORE_SCHEMA } from "./interaction-store-queries";
 import * as machines from "./interaction-store-machines";
 import {
 	encodeLeaseBody,
 	readLeaseRefs,
 	saveLeaseRefs,
 } from "./organization-machine-leases";
-import { LEASE_REVISION_SCHEMA } from "./organization-machine-schema";
+import {
+	LEASE_REVISION_SCHEMA,
+	MACHINE_STATE_SCHEMA,
+} from "./organization-machine-schema";
 import type { WorkstationLeaseRefs } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { storeCensus } from "./organization-store-census";
 
@@ -214,7 +216,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		this.#assertOwner(orgId);
 		const { sql } = this.ctx.storage;
 		if (!this.#initialized) {
-			sql.exec(INTERACTION_STORE_SCHEMA);
+			sql.exec(MACHINE_STATE_SCHEMA);
 			this.#initialized = true;
 		}
 		return sql;

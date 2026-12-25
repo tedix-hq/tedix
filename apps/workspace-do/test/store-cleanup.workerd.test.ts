@@ -3,6 +3,7 @@ import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { expect, test } from "vite-plus/test";
 import type { WorkspaceRpc } from "../src/workspace-rpc";
 import type { WorkspaceEnv } from "../src/env";
+import { readOrganizationLogCensus } from "../src/organization-store-census";
 import { sweepWorkspaceSchemaVersions } from "../src/schema-sweep";
 import {
 	migrateWorkspaceSchema,
@@ -39,46 +40,6 @@ test("creates command rules on reopen of a pre-command-rule v5 store", async () 
 	expect((await rpc.readOwnSchemaVersion()).version).toBe(
 		WORKSPACE_SCHEMA_VERSION,
 	);
-});
-
-test("a v9 store drops the tables and keys of removed trials when it reopens", async () => {
-	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
-		organizationId: "org_test",
-		workspaceId: crypto.randomUUID(),
-	});
-	const copy = "kernel-conversation-projection:chat";
-	const leftoverKeys = [
-		"turn-checkpoint:turn",
-		"turn-facet-outbox:turn",
-		"workspace-skill-collaboration-owner",
-		"workspace-skill-collaboration-restored",
-		copy,
-		`${copy.length}:${copy}:pins`,
-		`${copy.length}:${copy}:policy`,
-	];
-	await runInDurableObject(ws, (_instance, { storage }) => {
-		storage.sql.exec(
-			"CREATE TABLE calendar_owner_delivery (id TEXT); CREATE TABLE feed_owner_output_index (output_id TEXT, is_current INTEGER); CREATE INDEX feed_owner_output_index_current_idx ON feed_owner_output_index (is_current)",
-		);
-		for (const key of leftoverKeys) storage.kv.put(key, true);
-		storage.kv.put("work-link:kept", true);
-		storage.sql.exec("UPDATE workspace_schema_version SET version = 9");
-	});
-	await evictDurableObject(ws);
-	await runInDurableObject(ws, (_instance, { storage }) => {
-		expect(
-			storage.sql
-				.exec(
-					"SELECT name FROM sqlite_master WHERE name LIKE 'calendar_owner%' OR name LIKE 'feed_owner%'",
-				)
-				.toArray(),
-		).toEqual([]);
-		expect(leftoverKeys.filter((key) => storage.kv.get(key))).toEqual([]);
-		expect(storage.kv.get("work-link:kept")).toBe(true);
-	});
-	expect(
-		(await (ws as unknown as WorkspaceRpc).readOwnSchemaVersion()).version,
-	).toBe(WORKSPACE_SCHEMA_VERSION);
 });
 
 test("a chat index that a release marked v8 without its columns lists its chats", async () => {
@@ -160,6 +121,10 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 		workspaceId: crypto.randomUUID(),
 	});
 	const fresh = testEnv.WORKSPACE.newUniqueId();
+	const armed = Date.now() + 86_400_000;
+	await runInDurableObject(existing, (_instance, { storage }) =>
+		storage.setAlarm(armed),
+	);
 	const result = await sweepWorkspaceSchemaVersions(testEnv, [
 		existing.id.toString(),
 		fresh.toString(),
@@ -171,14 +136,30 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 			objectId: existing.id.toString(),
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
+			unrecordedAlarm: armed,
 		},
 		{
 			objectId: fresh.toString(),
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
+			unrecordedAlarm: null,
 		},
 		{ objectId: "invalid", error: "unavailable" },
 	]);
+});
+
+test("counts an organization log store by its tables", async () => {
+	const { ORGANIZATION_LOG } = env as unknown as {
+		ORGANIZATION_LOG: DurableObjectNamespace;
+	};
+	const [log, invalid] = await readOrganizationLogCensus(testEnv, [
+		ORGANIZATION_LOG.newUniqueId().toString(),
+		"invalid",
+	]);
+	expect(log).toEqual({
+		tables: expect.arrayContaining(["change_records", "log_meta"]),
+	});
+	expect(invalid).toEqual({ error: "unavailable" });
 });
 
 test("a failed version write rolls back the schema upgrade", async () => {

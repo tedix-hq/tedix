@@ -377,7 +377,7 @@ interface WorkspaceSchemaSweep {
 	sweepOwnSchemaVersions(objectIds: string[]): Promise<{
 		expectedVersion: number;
 		stores: Array<
-			| { objectId: string; version: number }
+			| { objectId: string; version: number; unrecordedAlarm: number | null }
 			| { objectId: string; error: "unavailable" }
 		>;
 	}>;
@@ -409,6 +409,8 @@ export async function runWorkspaceStoreLegacyShapes(
 		storesUnavailable: 0,
 		storesBelowExpectedVersion: 0,
 		expectedVersion: 0,
+		alarmsWithoutDeadline: 0,
+		latestAlarmWithoutDeadline: null as string | null,
 	};
 	for (;;) {
 		if (Date.now() + CF_TIMEOUT_MS * 2 >= input.deadline)
@@ -453,6 +455,13 @@ export async function runWorkspaceStoreLegacyShapes(
 				counts.storesRead++;
 				if (store.version < sweep.expectedVersion)
 					counts.storesBelowExpectedVersion++;
+				if (store.unrecordedAlarm === undefined)
+					throw new Error("The workspace Worker does not report alarms yet");
+				if (store.unrecordedAlarm === null) continue;
+				counts.alarmsWithoutDeadline++;
+				const due = new Date(store.unrecordedAlarm).toISOString();
+				if (due > (counts.latestAlarmWithoutDeadline ?? ""))
+					counts.latestAlarmWithoutDeadline = due;
 			}
 		}
 		const info = isRecord(json.result_info) ? json.result_info : null;
@@ -482,7 +491,14 @@ interface OrganizationStoreCensus {
 			| { error: "unavailable" }
 		>
 	>;
+	organizationLogCensus(
+		objectIds: string[],
+	): Promise<Array<{ tables: string[] } | { error: "unavailable" }>>;
 }
+
+const ORGANIZATION_LOG_CLASS = "OrganizationLogStore";
+/** Held appends of the finished move to the log store. */
+const PENDING_APPENDS_TABLE = "pending_change_records";
 
 /** Row counts per table over every organization store that holds data. */
 export async function runOrganizationStoreCensus(
@@ -500,7 +516,18 @@ export async function runOrganizationStoreCensus(
 		credentials,
 		await findNamespaceId(credentials, ORGANIZATION_STORE_CLASS),
 	);
-	const stores = await runtime.organizationStoreCensus(ids);
+	const logIds = await listStoredObjectIds(
+		credentials,
+		await findNamespaceId(credentials, ORGANIZATION_LOG_CLASS),
+	);
+	const [stores, logs] = await Promise.all([
+		runtime.organizationStoreCensus(ids),
+		runtime.organizationLogCensus(logIds),
+	]);
+	const logTables = logs.flatMap((log) =>
+		"tables" in log ? [log.tables] : [],
+	);
+	const logsUnavailable = logs.length - logTables.length;
 	const tables = new Map<string, { stores: number; rows: number }>();
 	const closedSessionIds: string[] = [];
 	const waitingResponseIds: string[] = [];
@@ -532,11 +559,18 @@ export async function runOrganizationStoreCensus(
 					waitingResponseIds,
 				),
 			},
+			{
+				logStoresRead: logTables.length,
+				logStoresUnavailable: logsUnavailable,
+				logStoresWithPendingAppendsTable: logTables.filter((names) =>
+					names.includes(PENDING_APPENDS_TABLE),
+				).length,
+			},
 			...[...tables]
 				.sort(([a], [b]) => a.localeCompare(b))
 				.map(([table, total]) => ({ table, ...total })),
 		],
-		complete: unavailable === 0,
+		complete: unavailable === 0 && logsUnavailable === 0,
 		nextCursor: null,
 		store: null,
 	};

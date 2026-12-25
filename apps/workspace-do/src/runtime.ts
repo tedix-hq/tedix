@@ -5,10 +5,6 @@ export interface WorkspaceStorage {
 	put<T>(key: string, value: T): void;
 	delete(key: string): void;
 	deleteKeysWithPrefix?(prefix: string): void;
-	/** At most `limit` stored keys that start with `prefix`. */
-	listKeys?(prefix: string, limit: number): string[];
-	/** Deletes a child store of this object by name. */
-	deleteFacet?(name: string): void;
 }
 
 export interface SandboxRunInput {

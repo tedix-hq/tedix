@@ -87,7 +87,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	workspace_store_legacy_shapes: {
 		title: "Workspace store schema versions",
 		description:
-			"Across every workspace store with stored data: how many were read or unavailable, and how many are below the Worker's schema version. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
+			"Across every workspace store with stored data: how many were read or unavailable, how many are below the Worker's schema version, and how many have an alarm that no saved deadline explains, with the latest such time. Alarms armed before deadlines were saved look like this, and so does a chat wake that was moved or cancelled until its alarm next fires. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 10_000,
@@ -260,7 +260,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	organization_store_census: {
 		title: "Rows inside the organizations' own Work stores",
 		description:
-			"For Work 1a1807c8: opens every organization store that already holds data and returns, per table, how many stores have it and its total rows. Also counts what only a store knows: sessions it holds as ended or revoked that Postgres still has open, and coordination replies waiting in it that Postgres does not have. Never creates a store. Counts only.",
+			"For Work 1a1807c8: opens every organization store that already holds data and returns, per table, how many stores have it and its total rows. Also counts what only a store knows: sessions it holds as ended or revoked that Postgres still has open, and coordination replies waiting in it that Postgres does not have. Also opens every organization log store with data, which applies its schema, and counts those that still have the held-appends table of the finished log move. Never creates a store. Counts only.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 12_000,
