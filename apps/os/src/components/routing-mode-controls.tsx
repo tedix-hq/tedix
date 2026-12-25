@@ -68,8 +68,8 @@ export function ModeSection({
 					<SectionTitle>Routing mode</SectionTitle>
 					<SectionDescription>
 						Used only by the nightly retune, which reorders the agents in your
-						routing rules. It does not change which agent Clef picks for a task.
-						Pins on a project or Work Item override it.
+						routing rules. It does not change which agent Tedix picks for a
+						task. Pins on a project or Work Item override it.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

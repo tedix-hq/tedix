@@ -140,7 +140,7 @@ export function OverviewTab({
 								);
 							})}
 							<MoreInfo label="About efforts">
-								Clef only picks an effort turned on here for {provider.name}.
+								Tedix only picks an effort turned on here for {provider.name}.
 								Models without reasoning ignore it.
 							</MoreInfo>
 						</span>

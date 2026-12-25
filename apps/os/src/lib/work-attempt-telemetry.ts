@@ -132,7 +132,7 @@ export function readWorkAttemptTelemetry(
 					.join("; ")}.`
 			: null,
 		typeof clef.afterAttemptId === "string"
-			? "This was a retry, so Clef chose the route again."
+			? "This was a retry, so Tedix chose the route again."
 			: null,
 	]
 		.filter(Boolean)

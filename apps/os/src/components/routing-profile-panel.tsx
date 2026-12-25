@@ -35,7 +35,7 @@ export function RoutingProfilePanel() {
 				<SectionHeading>
 					<SectionTitle>Routing profile</SectionTitle>
 					<SectionDescription>
-						Clef picks the route with the best measured success rate on this
+						Tedix picks the route with the best measured success rate on this
 						kind of Work. Until some route has 5 results, it uses the default
 						route. Routes switched off are never picked. Work owner settings
 						take precedence over project and organization settings.

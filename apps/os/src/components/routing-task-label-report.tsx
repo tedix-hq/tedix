@@ -33,9 +33,9 @@ export function RoutingTaskLabelReport() {
 				<SectionHeading>
 					<SectionTitle>Task labels over 30 days</SectionTitle>
 					<SectionDescription>
-						Check where Clef repeatedly assigned the wrong label for a class of
+						Check where Tedix repeatedly assigned the wrong label for a class of
 						Work. Observed labels use committed changes and model output. For
-						effort, the prediction is Clef’s size estimate. Only runs with both
+						effort, the prediction is Tedix’s size estimate. Only runs with both
 						labels count toward agreement.
 					</SectionDescription>
 				</SectionHeading>
