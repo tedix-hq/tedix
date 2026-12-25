@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { buildWorkspaceBindings, type BindingDeps } from "./bindings";
+import { workspaceTedi, type TediGuestService } from "./tedi";
 import type { buildAppsBinding } from "./bindings/apps";
 import type { buildOutputsBindings } from "./bindings/outputs";
 import {
@@ -66,6 +67,58 @@ function setup(overrides: Partial<BindingDeps> = {}, ask?: string) {
 	});
 	return { env, accountability: adapters.accountability };
 }
+
+test("a private chat reads a pasted commit through the permitted tedi tool and stops on denial", async () => {
+	const sha = "a1b2c3d4".repeat(5);
+	const link = `https://github.com/example/demo/commit/${sha}#diff-123`;
+	const name = "github_team.get_commit";
+	let readOnly = true;
+	const run = mock<TediGuestService["guestToolRun"]>()
+		.mockResolvedValueOnce({
+			status: "error",
+			message: "gateway_pre_tool_deadline",
+		})
+		.mockResolvedValueOnce({
+			status: "ok",
+			result: {
+				sha,
+				files: [{ filename: "app.ts" }, { filename: "app.test.ts" }],
+			},
+		})
+		.mockResolvedValue({ status: "error", message: "403 Forbidden" });
+	const tedi = workspaceTedi({
+		guest: async () => ({
+			scope: {} as never,
+			service: {
+				guestToolCatalog: async () => ({
+					skills: [],
+					namespaces: [],
+					tools: [{ name, description: "GitHub commit", readOnly }],
+				}),
+				guestToolRun: run,
+				guestTurnLearn: unexpectedCall,
+			},
+		}),
+		requestApproval: unexpectedCall,
+	});
+	const { env } = setup({ tedi, readOnly: true });
+	const chat = env.tedi as ReturnType<typeof buildWorkAndRunsBindings>["tedi"];
+	await expect(
+		chat.githubCommit(link.replace("github.com", "github.com.example.org")),
+	).rejects.toThrow("GitHub commit link");
+	const reply = await chat.githubCommit(link);
+	if (reply.status !== "ok") throw new Error(reply.status);
+	expect(reply.result).toContain(sha);
+	expect(reply.result).toContain("app.test.ts");
+	expect(run.mock.calls[1]?.[0]).toEqual({
+		tool: name,
+		args: { owner: "example", repo: "demo", sha, detail: "stats", perPage: 30 },
+	});
+	await expect(chat.githubCommit(link)).rejects.toThrow("Contents read access");
+	readOnly = false;
+	await expect(chat.githubCommit(link)).rejects.toThrow("read-only");
+	expect(run).toHaveBeenCalledTimes(3);
+});
 
 test("Connect cards are only offered in chat for sources that need an account", async () => {
 	const source = (

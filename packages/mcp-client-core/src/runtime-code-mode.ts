@@ -375,7 +375,8 @@ export async function searchTools(
 	return await callCodeOnServer(
 		host,
 		serverId,
-		`async () => await discover.search(${jsonArg(input)})`,
+		// Match native search: callers describing a tool need its read-only hint.
+		`async () => await discover.search(${jsonArg(includeParameters ? { ...input, detail: "full" } : input)})`,
 		signal,
 		undefined,
 		resolver,

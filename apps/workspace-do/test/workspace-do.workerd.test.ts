@@ -2471,6 +2471,38 @@ describe("a guest tedi's own skills and tools", () => {
 		});
 	});
 
+	test("a pasted GitHub commit returns files or a known read failure in private chat", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		for (const repo of ["demo", "hidden"]) {
+			const sha = "1234abcd".repeat(5);
+			const url = `https://github.com/example/${repo}/commit/${sha}`;
+			const { events, turnId, conversationId } = await ask(
+				ws,
+				own,
+				`export default async ({tedi}) => tedi.githubCommit("${url}")`,
+				"Done.",
+				`What changed in ${url}?`,
+				"tedi1",
+			);
+			expectMatch(await guestCalls(conversationId), {
+				method: "guestToolRun",
+				input: expect.objectContaining({
+					othersCanOpen: false,
+					tool: "github_demo.get_commit",
+					args: expect.objectContaining({ repo, sha }),
+				}),
+			});
+			const steps = ofType(events, "step.finished").filter(
+				(step) => step.turnId === turnId,
+			);
+			expect(steps.some((step) => step.status === "unknown")).toBe(false);
+			expect(JSON.stringify(steps)).toContain(
+				repo === "demo" ? "orders.test.ts" : "Contents read access",
+			);
+		}
+	});
+
 	test("Auto holds destructive commands, typing into a terminal and sends, and links to the tedi's own approval after the send is approved here", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

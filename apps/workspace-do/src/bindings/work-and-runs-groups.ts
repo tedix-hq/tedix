@@ -34,6 +34,7 @@ import { MACHINE_UNAVAILABLE, type workspaceMachine } from "../machine";
 import { PERSON_UNAVAILABLE } from "../person";
 import { isReadOnlyCommand } from "../read-only-commands";
 import { TEDI_UNAVAILABLE } from "../tedi";
+import { readGithubCommit } from "../github-commit";
 import { approvalDomain, checkWebUrl } from "../web";
 import type { bindingCommon } from "./common";
 
@@ -405,6 +406,7 @@ export function buildTediBinding(deps: BindingDeps, common: BindingCommon) {
 		},
 	);
 	const tedi = {
+		githubCommit: (url: string) => readGithubCommit(tediPort(), url),
 		list: (input?: { query?: unknown }) => tediPort().list(input),
 		describe: (input: { tool?: unknown }) => tediPort().describe(input),
 		call: async (input: TediCall) => {
@@ -437,6 +439,7 @@ export function buildTediBinding(deps: BindingDeps, common: BindingCommon) {
 		...common,
 		resource: "tedi_tool",
 		methods: {
+			githubCommit: { riskTier: "read", blastRadius: "none" },
 			list: { riskTier: "read", blastRadius: "none" },
 			describe: { riskTier: "read", blastRadius: "none" },
 			call: { riskTier: "read", blastRadius: "none" },

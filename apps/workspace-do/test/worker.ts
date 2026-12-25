@@ -754,8 +754,23 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 		await this.ctx.storage.put("guest-calls", calls);
 	}
 
-	async guestToolCatalog(input: { query?: string }) {
+	async guestToolCatalog(input: { query?: string; describe?: string }) {
 		await this.#record("guestToolCatalog", input);
+		if (
+			input.query === "github get_commit" ||
+			input.describe === "github_demo.get_commit"
+		)
+			return {
+				skills: [],
+				namespaces: [],
+				tools: [
+					{
+						name: "github_demo.get_commit",
+						description: "Read commit",
+						readOnly: true,
+					},
+				],
+			};
 		return {
 			skills: [
 				{ slug: "weekly-notes", title: "Weekly notes", summary: "Sum up." },
@@ -775,12 +790,25 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 		input: {
 			tool: string;
 			workspaceId: string;
-			args?: { action?: string; id?: string };
+			args?: { action?: string; id?: string; repo?: string; sha?: string };
 			browserApprovalId?: string;
 		},
 		viewer?: GuestBrowserViewer,
 	) {
 		await this.#record("guestToolRun", input);
+		if (input.tool === "github_demo.get_commit")
+			return input.args?.repo === "hidden"
+				? { status: "error", message: "403 Forbidden" }
+				: {
+						status: "ok",
+						result: {
+							sha: input.args?.sha,
+							files: [
+								{ filename: "orders.ts" },
+								{ filename: "orders.test.ts" },
+							],
+						},
+					};
 		if (input.tool === "cron" && input.args?.action === "remove")
 			return input.args.id === "reminder"
 				? {

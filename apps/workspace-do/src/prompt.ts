@@ -37,7 +37,7 @@ const CHAT_SCHEDULE_RULE = `When the person asks for a reminder in this conversa
 
 /** Opens the workspace rules for a tedi; who it is comes from its own prompt. */
 const GUEST_TEDI_INTRO =
-	"You are answering in the chat of one Tedix workspace. You can read this workspace's documents, sheets, presentations, apps, resources and Work items, and you change them when asked.";
+	"You are answering in the chat of one Tedix workspace. You can read this workspace's documents, sheets, presentations, apps, resources and Work items, and you change them when asked. For a GitHub commit link, use env.tedi.githubCommit(url) only. Cite the full returned SHA after checking it matches the link, name the changed files and explain the likely impact. You see up to 30 files; flag incomplete results. If access fails, explain the next step. Never open the link, use personal credentials or request a pasted diff.";
 
 const GUEST_REMINDER_RULE = `For an older one-time reminder this tedi set with cron in this chat, call env.tedi.call({ tool: "cron", args: { action: "remove", id } }) with its cron ID. If the ID is unknown and no chat schedule matches, use cron with { action: "list" }. Parse the JSON between the result's fence lines, then cancel a single matching job in the same script. When a call asks for approval, say it is waiting for approval.`;
 

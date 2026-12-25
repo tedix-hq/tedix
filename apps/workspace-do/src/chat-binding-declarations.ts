@@ -13,6 +13,8 @@ export const CHAT_BINDING_DECLARATIONS = {
  *   return env.tedi.call({ tool: found.tool, args: { to: "sam@example.com", subject: "Notes" } });
  */
 interface Tedi {
+  /** For a pasted github.com/owner/repo/commit/SHA link use this alone. Summarize changed files and impact from the fenced data, cite the returned full SHA and link. Report partial lists and access guidance. Never fetch the URL, use personal accounts or ask for a diff. */
+  githubCommit(url: string): Promise<{ status: "ok"; result: string; truncated?: true } | { status: "needsApproval"; message: string }>;
   list(input?: { query?: string }): Promise<{ skills: Array<{ slug: string; about: string }>; groups: Array<{ name: string; tools: number }>; tools: Array<{ tool: string; about: string; readOnly?: true; destructive?: true }>; refusal?: string }>;
   describe(input: { tool: string }): Promise<{ tool: string; about: string; inputSchema: unknown; readOnly?: true; destructive?: true }>;
   call(input: { tool: string; args?: Record<string, unknown> }): Promise<{ status: "ok"; result: string; truncated?: true } | { status: "needsApproval"; message: string }>;

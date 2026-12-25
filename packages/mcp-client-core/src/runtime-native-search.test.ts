@@ -70,6 +70,28 @@ function fixture(
 }
 
 describe("native runtime tool search", () => {
+	it("keeps read-only annotations when describing through Code Mode", async () => {
+		const f = fixture(
+			({ args }) => {
+				const full = String(args.code).includes('"detail":"full"');
+				const row = {
+					callable: "github_demo.get_commit",
+					...(full ? { annotations: { readOnlyHint: true } } : {}),
+				};
+				return { structuredContent: { results: [row] }, content: [] };
+			},
+			[{ name: "code" }],
+		);
+		expect(
+			await f.search({
+				query: "github_demo.get_commit",
+				includeParameters: true,
+			}),
+		).toMatchObject({
+			results: [{ annotations: { readOnlyHint: true } }],
+		});
+	});
+
 	it("rechecks authorization at dispatch after a previously permitted search", async () => {
 		let authorized = true;
 		const f = fixture(() =>

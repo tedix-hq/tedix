@@ -266,6 +266,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	describe(...args: unknown[]) {
 		return this.#call("describe", args);
 	}
+	githubCommit(...args: unknown[]) {
+		return this.#call("githubCommit", args);
+	}
 	replace(...args: unknown[]) {
 		return this.#call("replace", args);
 	}
