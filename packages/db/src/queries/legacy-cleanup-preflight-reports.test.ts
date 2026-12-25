@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPGlite } from "../test/pglite-facade";
 import {
+	readCmsDocsPreflight,
 	readColumnFixPreflight,
 	readIdentityPreflight,
 	readMemoryPreflight,
@@ -45,6 +46,16 @@ async function fixture() {
 		harness, harness_version, model_provider, model_id, model_version, identity_source, started_at, last_seen_at, metadata)
 		VALUES ('old', 'org-a', 'principal-1', 'old-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-11-01', '2026-11-01', '{}'),
 			('new', 'org-a', 'owner-host', 'new-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-12-01', '2026-12-01', '{"ownerBound":true,"source":"mcp-plugin"}')`);
+	await db.run(sql`INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, template_slug)
+		VALUES ('site-1', 'org-a', 'old-site', 'Old', 'https://old.example.test', 'marketing')`);
+	await db.run(sql`INSERT INTO tenant_bundles (id, slug, version, r2_prefix, main_module, etag, modules_json, source_revision, is_active, deployed_at)
+		VALUES ('b1', 'old-site', 1, 'old-site/v1/', 'entry.mjs', 'e', '[]', NULL, false, '2026-10-01 00:00:00'),
+			('b2', 'old-site', 2, 'old-site/v2/', 'entry.mjs', 'e', '["entry.mjs","chunks/BaseMarketing_a.mjs"]', '{}', true, '2026-11-20 00:00:00'),
+			('b3', 'gone-site', 1, 'gone-site/v1/', 'entry.mjs', 'e', '[]', NULL, false, '2026-12-20 00:00:00')`);
+	await db.run(sql`INSERT INTO docs_sites (id, org_slug, slug, title, description, canonical_url, source_provider, active_build_id)
+		VALUES ('docs-1', 'a', 'docs-old', 'Docs', '', 'https://docs.example.test', 'github', 'build-1')`);
+	await db.run(sql`INSERT INTO docs_builds (id, site_id, created_at)
+		VALUES ('build-1', 'docs-1', '2026-08-24 00:00:00')`);
 	return db;
 }
 
@@ -82,13 +93,14 @@ describe("legacy clean-up preflight reports", () => {
 			columns: await readColumnFixPreflight(db, { deadline }),
 			identity: await readIdentityPreflight(db, { deadline, now }),
 			memory: await readMemoryPreflight(db, { deadline }),
+			cmsDocs: await readCmsDocsPreflight(db, { deadline }),
 		};
 		for (const report of Object.values(reports)) {
 			expect(report.rows.filter((row) => row.error)).toEqual([]);
 			expect(report.complete).toBe(true);
 		}
 
-		const { settings, columns, identity, memory } = reports;
+		const { settings, columns, identity, memory, cmsDocs } = reports;
 		expect(
 			byCheck(
 				settings.rows,
@@ -153,5 +165,18 @@ describe("legacy clean-up preflight reports", () => {
 		expect(
 			byCheck(memory.rows, "memory_facts matching the orchard"),
 		).toMatchObject({ facts: 2, unarchived: 1, unsuffixed: 1, suffixed: 1 });
+		expect(cmsDocs.rows).toMatchObject([
+			{
+				bundles: 3,
+				active: 1,
+				withoutSourceRevision: 2,
+				activeWithoutSourceRevision: 0,
+				slugsWithoutSourceRevision: 2,
+				ofThoseWithoutASite: 1,
+				activeBeforeHotThemeRemoval: 1,
+			},
+			{ sites: 1, activeBundleNamesRetiredStarter: 1, withoutActiveBundle: 0 },
+			{ activeBuilds: 1, beforeEntryPath: 1, withoutBuildRow: 0 },
+		]);
 	});
 });

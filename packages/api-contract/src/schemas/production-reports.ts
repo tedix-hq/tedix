@@ -29,6 +29,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"legacy_column_fix_preflight",
 	"legacy_identity_preflight",
 	"legacy_memory_preflight",
+	"legacy_cms_docs_preflight",
 	"organization_store_counts",
 ] as const;
 

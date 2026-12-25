@@ -12,6 +12,7 @@ import {
 	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
 import {
+	runCmsDocsPreflight,
 	runColumnFixPreflight,
 	runIdentityPreflight,
 	runLedgerTimestampCensus,
@@ -130,6 +131,7 @@ const RUNNERS: Record<
 	legacy_column_fix_preflight: runColumnFixPreflight,
 	legacy_identity_preflight: runIdentityPreflight,
 	legacy_memory_preflight: runMemoryPreflight,
+	legacy_cms_docs_preflight: runCmsDocsPreflight,
 	organization_store_counts: runOrganizationStoreCounts,
 };
 

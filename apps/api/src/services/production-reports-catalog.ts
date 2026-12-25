@@ -234,6 +234,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	legacy_cms_docs_preflight: {
+		title: "Older CMS bundles and docs builds before their clean-up",
+		description:
+			"For Work 0c96c33e: theme bundles without a source revision, active and by whether their site still exists; active bundles deployed before the retired stylesheet link was removed; sites on the marketing starter whose active bundle still names the retired starter's layout; and active docs builds made before builds recorded their entry path. Dates give an upper bound: the bundle and manifest files are not read. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with. Counts only.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+		postgresOnly: true,
+	},
 	organization_store_counts: {
 		title: "Work rows per organization in the core store",
 		description:

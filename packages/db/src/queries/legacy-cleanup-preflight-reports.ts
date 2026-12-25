@@ -2,13 +2,14 @@
  * Read-only Postgres counts taken before the owner-approved legacy clean-up
  * writes run (Work efa065c0): settings and policy rows (5f4c9376), column
  * tightenings and data fixes (f77380ae, 01bc41ce), identity (07aeeb7a) and
- * memory rows (964409bb). Each check is one aggregate statement. Its plan is
+ * memory rows (964409bb), and stored CMS bundles and docs builds (0c96c33e). Each check is one aggregate statement. Its plan is
  * read with EXPLAIN first and the statement runs only when the planner's
  * cost stays under a fixed bound. Returns counts only, never a stored value.
  */
 
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
+import { cmsDocsPreflightChecks } from "./legacy-cleanup-preflight/cms-docs";
 import { columnFixPreflightChecks } from "./legacy-cleanup-preflight/column-fix";
 import { identityPreflightChecks } from "./legacy-cleanup-preflight/identity";
 import { memoryPreflightChecks } from "./legacy-cleanup-preflight/memory";
@@ -113,6 +114,13 @@ export function readMemoryPreflight(
 	input: { deadline: number },
 ) {
 	return runChecks(db, memoryPreflightChecks(), input.deadline);
+}
+
+export function readCmsDocsPreflight(
+	db: DbQueryClient,
+	input: { deadline: number },
+) {
+	return runChecks(db, cmsDocsPreflightChecks(), input.deadline);
 }
 
 export function readOrganizationStoreCounts(

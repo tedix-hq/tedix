@@ -23,6 +23,7 @@ import {
 	encryptSecret,
 } from "@tedix/db/utils/secrets-encryption";
 import {
+	readCmsDocsPreflight,
 	readColumnFixPreflight,
 	readIdentityPreflight,
 	readMemoryPreflight,
@@ -287,6 +288,10 @@ export const runIdentityPreflight = preflightRunner(
 export const runMemoryPreflight = preflightRunner(
 	"legacy_memory_preflight",
 	readMemoryPreflight,
+);
+export const runCmsDocsPreflight = preflightRunner(
+	"legacy_cms_docs_preflight",
+	readCmsDocsPreflight,
 );
 export const runOrganizationStoreCounts = preflightRunner(
 	"organization_store_counts",
