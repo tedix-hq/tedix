@@ -34,7 +34,10 @@ export async function workActivityVisibility(
 	const homeRunId = context.headers.get("X-Tedix-Home-Run-Id");
 	const chatViewerToken = context.headers.get(WORKSPACE_VIEWER_HEADER);
 	const { tediId } = context;
-	if (!tediId) return { excludeProjectId };
+	if (!tediId) {
+		if (context.headers.has(WORKSPACE_VIEWER_HEADER) || homeRunId) throw deny();
+		return { excludeProjectId };
+	}
 	if (!homeRunId && !chatViewerToken) {
 		if (
 			input.insights ||

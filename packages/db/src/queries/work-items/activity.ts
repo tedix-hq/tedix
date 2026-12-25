@@ -1,4 +1,11 @@
-import { workEvents, workItems } from "../../schema-pg/core";
+import {
+	externalAgentPrincipals,
+	organizationMembers,
+	tedis,
+	users,
+	workEvents,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
@@ -19,10 +26,13 @@ import {
 	eq,
 	gt,
 	inArray,
+	isNotNull,
 	isNull,
 	ne,
 	or,
 	sql,
+	type SQL,
+	type SQLWrapper,
 } from "drizzle-orm";
 import { createCommitResolver } from "../git-commit-aliases";
 import type { DbQueryClient } from "../../query-client";
@@ -134,33 +144,97 @@ export interface ListWorkActivityParams {
 const ACTIVITY_DEFAULT_LIMIT = 100;
 const ACTIVITY_MAX_LIMIT = 300;
 
-/**
- * Org-wide recent board events from the append-only work_events ledger, joined
- * to their items. History is newest first; forward polling follows the ledger
- * sequence so late timestamps cannot skip an event.
- */
-export async function listWorkActivity(
+/** Resolve display text to the same principal IDs that Work writes to events. */
+export function findInsightActorMatches(
 	db: DbQueryClient,
-	params: ListWorkActivityParams,
-): Promise<{
-	insightTotals?: { eventType: string; count: number }[];
-	insights?: { eventType: string; bucket: number; count: number }[];
-	events: WorkActivityRow[];
-	truncated: boolean;
-	nextCursor: { at: string; id: string } | null;
-	nextSequence?: number;
-}> {
-	if (params.cursor && params.afterSequence !== undefined)
-		throw new Error("cursor and afterSequence are mutually exclusive");
-	const cap = Math.min(
-		Math.max(1, params.limit ?? ACTIVITY_DEFAULT_LIMIT),
-		ACTIVITY_MAX_LIMIT,
-	);
+	orgId: string,
+	actor: string,
+	answeringTediId?: string | null,
+	viewerUserId?: string,
+) {
+	const members = organizationMembers;
+	const agents = externalAgentPrincipals;
+	const matchesActor = (
+		id: SQLWrapper,
+		active: SQL,
+		...aliases: SQLWrapper[]
+	) =>
+		or(
+			sql`${id} = ${actor}`,
+			and(
+				active,
+				or(
+					...aliases.map(
+						(name) => sql`lower(${name}) = ${actor.toLowerCase()}`,
+					),
+				),
+			),
+		);
+	const memberName = sql`coalesce(nullif(trim(${members.name}), ''), ${users.name})`;
+	const people = db
+		.select({ id: sql<string>`${members.userId}`.as("id") })
+		.from(members)
+		.leftJoin(users, eq(users.id, members.userId))
+		.where(
+			and(
+				eq(members.organizationId, orgId),
+				isNotNull(members.userId),
+				matchesActor(
+					members.userId,
+					eq(members.status, "active"),
+					memberName,
+					sql`split_part(${memberName}, ' ', 1)`,
+					members.email,
+					sql`split_part(${members.email}, '@', 1)`,
+				),
+			),
+		);
+	const workers = db
+		.select({ id: tedis.id })
+		.from(tedis)
+		.where(
+			and(
+				eq(tedis.organizationId, orgId),
+				or(
+					eq(tedis.scope, "organization"),
+					answeringTediId ? eq(tedis.id, answeringTediId) : undefined,
+					viewerUserId ? eq(tedis.ownerUserId, viewerUserId) : undefined,
+				),
+				matchesActor(
+					tedis.id,
+					isNull(tedis.retiredAt),
+					tedis.slug,
+					tedis.name,
+					tedis.displayName,
+				),
+			),
+		);
+	const external = db
+		.select({ id: agents.id })
+		.from(agents)
+		.where(
+			and(
+				eq(agents.organizationId, orgId),
+				matchesActor(
+					agents.id,
+					eq(agents.status, "active"),
+					agents.key,
+					agents.displayName,
+				),
+			),
+		);
+	const matches = people.union(workers).union(external).as("actors");
+	return db
+		.select({ id: matches.id })
+		.from(matches)
+		.orderBy(desc(sql`${matches.id} = ${actor}`))
+		.limit(2);
+}
+
+function activityScope(db: DbQueryClient, params: ListWorkActivityParams) {
 	const conditions = [eq(workEvents.orgId, params.orgId)];
 	if (params.viewerUserId)
 		conditions.push(personalWorkFeedPredicate(db, params.viewerUserId)!);
-	if (params.afterSequence !== undefined)
-		conditions.push(gt(workEvents.sequence, params.afterSequence));
 	if (params.workItemId) {
 		conditions.push(eq(workEvents.workItemId, params.workItemId));
 	}
@@ -183,24 +257,67 @@ export async function listWorkActivity(
 	if (params.objectiveId) {
 		conditions.push(eq(workEvents.objectiveId, params.objectiveId));
 	}
+	if (params.insights) {
+		const { from, until, actorId } = params.insights;
+		conditions.push(
+			sql`${workEvents.occurredAt} >= ${new Date(from).toISOString()} AND ${workEvents.occurredAt} < ${new Date(until).toISOString()}`,
+		);
+		if (actorId) conditions.push(eq(workEvents.actorId, actorId));
+	}
+	return conditions;
+}
+
+const itemJoin = and(
+	eq(workItems.id, workEvents.workItemId),
+	eq(workItems.orgId, workEvents.orgId),
+);
+
+/** System and historical actors may exist only as literal IDs in visible events. */
+export async function hasVisibleInsightActor(
+	db: DbQueryClient,
+	params: ListWorkActivityParams & {
+		insights: { from: string; until: string; actorId: string };
+	},
+) {
+	const [event] = await db
+		.select({ id: workEvents.id })
+		.from(workEvents)
+		.innerJoin(workItems, itemJoin)
+		.where(and(...activityScope(db, params)))
+		.limit(1);
+	return !!event;
+}
+
+export async function listWorkActivity(
+	db: DbQueryClient,
+	params: ListWorkActivityParams,
+): Promise<{
+	insightTotals?: { eventType: string; count: number }[];
+	insights?: { eventType: string; bucket: number; count: number }[];
+	events: WorkActivityRow[];
+	truncated: boolean;
+	nextCursor: { at: string; id: string } | null;
+	nextSequence?: number;
+}> {
+	if (params.cursor && params.afterSequence !== undefined)
+		throw new Error("cursor and afterSequence are mutually exclusive");
+	const cap = Math.min(
+		Math.max(1, params.limit ?? ACTIVITY_DEFAULT_LIMIT),
+		ACTIVITY_MAX_LIMIT,
+	);
+	const conditions = activityScope(db, params);
+	if (params.afterSequence !== undefined)
+		conditions.push(gt(workEvents.sequence, params.afterSequence));
 	if (params.eventTypes && params.eventTypes.length > 0) {
 		// bound-params: API contract caps eventTypes at 50 values
 		conditions.push(inArray(workEvents.eventType, params.eventTypes));
 	}
 	// The evidence cursor narrows only the page. Totals share the complete visibility predicate.
-	const itemJoin = and(
-		eq(workItems.id, workEvents.workItemId),
-		eq(workItems.orgId, workEvents.orgId),
-	);
 	let insights;
 	if (params.insights) {
-		const { from, until, actorId } = params.insights;
+		const { from, until } = params.insights;
 		const start = Date.parse(from),
 			end = Date.parse(until);
-		conditions.push(
-			sql`${workEvents.occurredAt} >= ${new Date(start).toISOString()} AND ${workEvents.occurredAt} < ${new Date(end).toISOString()}`,
-		);
-		if (actorId) conditions.push(eq(workEvents.actorId, actorId));
 		const bucket =
 			sql<number>`floor((extract(epoch from ${workEvents.occurredAt}::timestamptz)*1000 - ${start}::numeric)*12 / ${end - start}::numeric)::int`.as(
 				"time_bucket",

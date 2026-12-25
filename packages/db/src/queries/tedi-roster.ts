@@ -135,34 +135,6 @@ export async function listTediRoster(
 	return { data, total };
 }
 
-/** Match the answering tedi or a shared organization tedi, never a peer's personal tedi. */
-export function findChatActorMatches(
-	db: DbQueryClient,
-	organizationId: string,
-	answeringTediId: string,
-	actor: string,
-) {
-	const alias = actor.trim().toLowerCase();
-	return db
-		.select({ id: tedis.id })
-		.from(tedis)
-		.where(
-			and(
-				eq(tedis.organizationId, organizationId),
-				or(eq(tedis.scope, "organization"), eq(tedis.id, answeringTediId)),
-				isNull(tedis.retiredAt),
-				or(
-					eq(tedis.id, actor),
-					eq(tedis.slug, alias),
-					sql`lower(${tedis.name}) = ${alias}`,
-					sql`lower(${tedis.displayName}) = ${alias}`,
-				),
-			),
-		)
-		.orderBy(desc(sql`${tedis.id} = ${actor}`))
-		.limit(2);
-}
-
 export function buildTediDisplayNamesByIdsStatement(
 	db: DbQueryClient,
 	input: { organizationId: string; ids: readonly string[] },

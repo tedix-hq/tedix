@@ -134,7 +134,15 @@ const InsightRangeSchema = z
 	.strictObject({
 		from: z.iso.datetime(),
 		until: z.iso.datetime(),
-		actorId: z.string().min(1).max(300).optional(),
+		actorId: z
+			.string()
+			.trim()
+			.min(1)
+			.max(300)
+			.optional()
+			.describe(
+				"Actor ID, unique organization member name, tedi name or slug, or external agent name or key. If the actor cannot be identified, clarify the actor rather than reporting zeros.",
+			),
 	})
 	.refine(({ from, until }) => {
 		const span = Date.parse(until) - Date.parse(from);

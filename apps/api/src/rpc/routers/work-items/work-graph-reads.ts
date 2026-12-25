@@ -4,14 +4,17 @@ import {
 } from "@tedix/api-contract/schemas/work-activity";
 import { getOrgGraphHealth } from "@tedix/db/queries/org-graph-health/report";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import { findChatActorMatches } from "@tedix/db/queries/tedi-roster";
 import { getWorkGraphHealth } from "@tedix/db/queries/work-graph-health";
 import { runWorkGraphSteward } from "@tedix/db/queries/work-graph-steward";
 import {
 	getSourceFreshness,
 	listWorkItemSources,
 } from "@tedix/db/queries/work-item-sources/reads";
-import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
+import {
+	findInsightActorMatches,
+	hasVisibleInsightActor,
+	listWorkActivity,
+} from "@tedix/db/queries/work-items/activity";
 import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
@@ -196,24 +199,38 @@ export const listActivityProcedure = authOs.listActivity.handler(
 		const orgId = requireOrgId(context);
 		const visibility = await workActivityVisibility(context, orgId, request);
 		let input = request;
-		if (context.tediId && request.insights?.actorId) {
+		if (request.insights?.actorId) {
 			const actor = request.insights.actorId;
-			const [match, other] = await findChatActorMatches(
+			const [match, other] = await findInsightActorMatches(
 				context.db,
 				orgId,
-				context.tediId,
 				actor,
+				context.tediId,
+				context.authType === "user" ? context.userId : undefined,
 			);
 			if (other && match?.id !== actor)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
-					"More than one tedi matches this actor. Use its actor ID.",
+					"More than one actor matches. Use the actor's ID.",
 				);
-			if (match)
-				input = {
-					...request,
-					insights: { ...request.insights, actorId: match.id },
-				};
+			if (
+				!match &&
+				("viewerReportOnly" in visibility ||
+					!(await hasVisibleInsightActor(context.db, {
+						...request,
+						orgId,
+						...visibility,
+						insights: { ...request.insights, actorId: actor },
+					})))
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"No matching actor found. Check the name or use the actor's ID.",
+				);
+			input = {
+				...request,
+				insights: { ...request.insights, actorId: match?.id ?? actor },
+			};
 		}
 		if ("viewerReportOnly" in visibility) {
 			const viewerOrigin = await osOrigin(context, orgId);

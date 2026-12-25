@@ -1148,6 +1148,8 @@ describe("Work Item router collaboration ledgers", () => {
 		});
 		await exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
 			VALUES ('m2','${ORG_ID}','member-id','member-sub','member@test','member','active');
+			INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ('agent','${ORG_ID}','agent-key','Fixture agent','api_key','fixture','user','owner-1');
 			UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id='${ITEM}';
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id,objective_id) VALUES
 			('private-event','${ORG_ID}','${ITEM}','work.completed','external_agent','agent','{}','${AT}','${PROJECT_ID}','${OBJECTIVE_ID}'),
@@ -1191,7 +1193,11 @@ describe("Work Item router collaboration ledgers", () => {
 			tedi.headers.set("X-Tedix-Home-Run-Id", homeRunId);
 			tedi.headers.set("X-Tedix-Request-Run-Id", childRunId);
 			tedi.headers.set("X-Tedix-Request-Work-Item-Id", PARENT);
-			const reply = await clientFor(tedi).listActivity({ ...input, limit: 1 });
+			const reply = await clientFor(tedi).listActivity({
+				...input,
+				insights: { ...input.insights, actorId: "agent-key" },
+				limit: 1,
+			});
 			const chart = await clientFor(viewer).listActivity(chartInput);
 			const report = await clientFor(viewer).listActivity({
 				...input,
@@ -1239,7 +1245,9 @@ describe("Work Item router collaboration ledgers", () => {
 			('m3','${ORG_ID}','former-id','former-sub','former@test','member','suspended');
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
 			('open-event','${ORG_ID}','${ITEM}','work.completed','tedi','tedi-nova','{}','${AT}','${PROJECT_ID}'),
-			('review-event','${ORG_ID}','${PARENT}','work.completed','tedi','tedi-nova','{}','${AT}','${REVIEW}');
+			('review-event','${ORG_ID}','${PARENT}','work.completed','tedi','tedi-nova','{}','${AT}','${REVIEW}'),
+			('person-event','${ORG_ID}','${ITEM}','work.completed','user','member-id','{}','${AT}','${PROJECT_ID}');
+			UPDATE organization_members SET name='River Smith' WHERE id='m2';
 			UPDATE tedis SET display_name='Nova Lead' WHERE id='tedi-nova'`);
 		const env = {
 			AGENT_REVIEW_PROJECT_ID: REVIEW,
@@ -1288,6 +1296,29 @@ describe("Work Item router collaboration ledgers", () => {
 		expect(reply.events.map(({ id }) => id)).toEqual(["open-event"]);
 		expect(reply.insightReportUrl).toContain("actor=%22tedi-nova%22");
 
+		const actorReport = (actorId: string) => ({
+			insights: { ...input.insights, actorId },
+		});
+		const personReport = await clientFor(member).listActivity(
+			actorReport("member-id"),
+		);
+		expect(personReport.events.map(({ id }) => id)).toEqual(["person-event"]);
+		expect(personReport.insightReportUrl).toContain("actor=%22member-id%22");
+		for (const name of ["River", "river SMITH"]) {
+			expect(await ask(token, actorReport(name))).toEqual(personReport);
+			expect(await clientFor(member).listActivity(actorReport(name))).toEqual(
+				personReport,
+			);
+		}
+		await exec(
+			`UPDATE organization_members SET name='River Jones' WHERE id='m1'`,
+		);
+		for (const name of ["River", "no such actor"]) {
+			await expect(ask(token, actorReport(name))).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+			});
+		}
+
 		await expect(
 			ask(token, { ...input, projectId: REVIEW }),
 		).rejects.toMatchObject(refused);
@@ -1313,6 +1344,14 @@ describe("Work Item router collaboration ledgers", () => {
 			truncated: false,
 			insightReportUrl: ownReport.insightReportUrl,
 			insightReportNotice: expect.any(String),
+		});
+		const personLink = await ask(ownerToken, actorReport("River Smith"));
+		expect(personLink.insightReportUrl).toBe(personReport.insightReportUrl);
+		expect(personLink.insightCards).toBeUndefined();
+		await expect(
+			ask(ownerToken, actorReport("no such actor")),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
 		});
 		// Where both can read the project, the tedi may quote matching counts.
 		const shared = { ...input, projectId: PROJECT_ID };
@@ -1347,6 +1386,11 @@ describe("Work Item router collaboration ledgers", () => {
 		])
 			for (const request of [input, {}])
 				await expect(ask(untrusted, request)).rejects.toMatchObject(refused);
+		await expect(
+			ask(token, input, (tedi) => {
+				tedi.tediId = undefined;
+			}),
+		).rejects.toMatchObject(refused);
 		await expect(
 			ask(token, input, (tedi) => {
 				tedi.serviceBindingPrincipal = undefined;
