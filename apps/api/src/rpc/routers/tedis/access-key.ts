@@ -2,23 +2,52 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { getManagementClient } from "@tedix/auth/client";
 import { rotateTediAccessKey } from "@tedix/auth/tedi-identity";
 import { requireStepUp } from "../../step-up";
-import { getTediSecret } from "@tedix/db/queries/tedi-secrets";
-import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
+import {
+	releaseTediRuntimeLease,
+	tryAcquireTediRuntimeLease,
+} from "@tedix/db/queries/tedi-runtime-leases";
+import {
+	getTediSecret,
+	upsertTediAccessKeySecrets,
+} from "@tedix/db/queries/tedi-secrets";
+import {
+	decryptTediSecret,
+	encryptTediSecret,
+} from "@tedix/db/utils/secrets-encryption";
 import { invalidateConfig } from "@tedix/provisioning";
+import { sleep } from "@tedix/worker-kit/sleep";
+import { ROTATION_LEASE_NAME } from "../../../jobs/tedi-access-key-rotation";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import {
 	AUTHZ,
 	authedTedisOs,
+	type BaseContext,
 	createError,
 	ErrorCodes,
 	getProvisioningConfig,
 	requireTediAccess,
 } from "./helpers";
 import { requireOrgId } from "../../org-scope";
-import {
-	storeEncryptedTediSecret,
-	refreshTediRuntimeSecrets,
-} from "./identity-provisioning";
+import { refreshTediRuntimeSecrets } from "./identity-provisioning";
+
+/** Normal rotations take a second or two; an abandoned lease frees itself. */
+const LEASE_TTL_MS = 60_000;
+const LEASE_WAIT_MS = 15_000;
+const LEASE_POLL_MS = 250;
+/**
+ * A runtime isolate decides to rotate from a key it read earlier, so its call
+ * can arrive after another isolate's rotation finished. A key this young
+ * already answers that call.
+ */
+const RECENT_ROTATION_MS = 2 * 60_000;
+
+async function readStoredAccessKey(context: BaseContext, tediId: string) {
+	const [key, keyId] = await Promise.all([
+		getTediSecret(context.db, tediId, "DESCOPE_ACCESS_KEY"),
+		getTediSecret(context.db, tediId, "DESCOPE_ACCESS_KEY_ID"),
+	]);
+	return { key, keyId };
+}
 
 /**
  * Rotate a tedi's Descope access key.
@@ -26,6 +55,9 @@ import {
  * Step-up gated. The rotation returns a live credential for the worker's own
  * identity, so a hijacked owner session can mint itself a tedi's key and keep
  * acting as that worker long after the session is cut off.
+ *
+ * Simultaneous calls mint one key: each takes the lease the daily job uses, and
+ * a call that finds the stored key already replaced returns that key instead.
  */
 export const rotateAccessKeyProcedure = authedTedisOs.rotateAccessKey
 	.use(AUTHZ.tedisAppsWrite)
@@ -58,54 +90,88 @@ export const rotateAccessKeyProcedure = authedTedisOs.rotateAccessKey
 			);
 		}
 
-		const existingKeyIdSecret = await getTediSecret(
-			context.db,
-			tedi.id,
-			"DESCOPE_ACCESS_KEY_ID",
-		);
+		const before = await readStoredAccessKey(context, tedi.id);
+		const lease = {
+			tediId: tedi.id,
+			name: ROTATION_LEASE_NAME,
+			owner: crypto.randomUUID(),
+		};
+		const waitUntil = Date.now() + LEASE_WAIT_MS;
+		let leased = false;
 		let oldKeyId: string | undefined;
-		if (existingKeyIdSecret) {
-			oldKeyId = await decryptTediSecret(
-				masterKey,
-				tedi.id,
-				existingKeyIdSecret.encryptedValue,
-			);
-		}
-
-		const descopeClient = getManagementClient(context.env);
 		let rotation: Awaited<ReturnType<typeof rotateTediAccessKey>>;
 		try {
-			rotation = await rotateTediAccessKey(descopeClient, {
-				slug: tedi.slug ?? tedi.id,
-				descopeUserId: tedi.descopeUserId,
-				oldKeyId,
-				tediId: tedi.id,
-			});
-		} catch (error) {
-			console.warn(
-				`[Tedis] Descope access key rotation failed for ${tedi.id}`,
-				{ exception: safeExceptionTopology(error) },
-			);
-			throw createError(
-				ErrorCodes.BAD_GATEWAY,
-				"Descope access key rotation failed",
-			);
-		}
+			for (;;) {
+				leased = await tryAcquireTediRuntimeLease(context.db, {
+					...lease,
+					ttlMs: LEASE_TTL_MS,
+				});
+				const { key, keyId } = await readStoredAccessKey(context, tedi.id);
+				const storedKeyId =
+					keyId &&
+					(await decryptTediSecret(masterKey, tedi.id, keyId.encryptedValue));
+				const replaced =
+					key?.encryptedValue !== before.key?.encryptedValue ||
+					// A person asking again after a finished rotation gets a new key.
+					(!context.user &&
+						key !== undefined &&
+						Date.now() - Date.parse(key.updatedAt) < RECENT_ROTATION_MS);
+				if (replaced && storedKeyId) {
+					return {
+						success: true,
+						message:
+							"Another request just rotated this Descope access key; the new key is already stored.",
+						descopeKeyId: storedKeyId,
+						oldKeyDeactivated: false,
+						runtimeRefreshed: false,
+					};
+				}
+				if (leased) {
+					oldKeyId = storedKeyId;
+					break;
+				}
+				if (Date.now() >= waitUntil) {
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"Another rotation of this access key is still running; retry shortly",
+					);
+				}
+				await sleep(LEASE_POLL_MS);
+			}
 
-		await storeEncryptedTediSecret(
-			masterKey,
-			context,
-			tedi.id,
-			"DESCOPE_ACCESS_KEY",
-			rotation.cleartext,
-		);
-		await storeEncryptedTediSecret(
-			masterKey,
-			context,
-			tedi.id,
-			"DESCOPE_ACCESS_KEY_ID",
-			rotation.descopeKeyId,
-		);
+			try {
+				rotation = await rotateTediAccessKey(getManagementClient(context.env), {
+					slug: tedi.slug ?? tedi.id,
+					descopeUserId: tedi.descopeUserId,
+					oldKeyId,
+					tediId: tedi.id,
+				});
+			} catch (error) {
+				console.warn(
+					`[Tedis] Descope access key rotation failed for ${tedi.id}`,
+					{ exception: safeExceptionTopology(error) },
+				);
+				throw createError(
+					ErrorCodes.BAD_GATEWAY,
+					"Descope access key rotation failed",
+				);
+			}
+
+			const [encryptedAccessKey, encryptedAccessKeyId] = await Promise.all([
+				encryptTediSecret(masterKey, tedi.id, rotation.cleartext),
+				encryptTediSecret(masterKey, tedi.id, rotation.descopeKeyId),
+			]);
+			await upsertTediAccessKeySecrets(context.db, {
+				tediId: tedi.id,
+				encryptedAccessKey,
+				encryptedAccessKeyId,
+			});
+		} finally {
+			// Waiting calls only need the stored key, not the runtime refresh below.
+			if (leased) {
+				await releaseTediRuntimeLease(context.db, lease).catch(() => undefined);
+			}
+		}
 
 		let runtimeRefreshed = false;
 		try {

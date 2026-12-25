@@ -1,15 +1,25 @@
 import { createRouterClient, os } from "@orpc/server";
+import {
+	getTediSecret,
+	upsertTediAccessKeySecrets,
+} from "@tedix/db/queries/tedi-secrets";
+import { organizations, tediSecrets, tedis } from "@tedix/db/schema-pg/core";
+import {
+	decryptTediSecret,
+	encryptTediSecret,
+} from "@tedix/db/utils/secrets-encryption";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
+import { createApiPostgresFixture } from "../__tests__/api-postgres";
 import { rotateAccessKeyProcedure } from "./access-key";
 
-const { lookupTedi, createAccessKey, deactivateAccessKey, invalidateConfig } =
-	vi.hoisted(() => ({
-		lookupTedi: vi.fn(),
+const { createAccessKey, deactivateAccessKey, invalidateConfig } = vi.hoisted(
+	() => ({
 		createAccessKey: vi.fn(),
 		deactivateAccessKey: vi.fn(),
 		invalidateConfig: vi.fn(),
-	}));
+	}),
+);
 
 vi.mock("../../orpc-forwarded-identity", async (original) => ({
 	...(await original<typeof import("../../orpc-forwarded-identity")>()),
@@ -17,25 +27,12 @@ vi.mock("../../orpc-forwarded-identity", async (original) => ({
 		.$context<BaseContext>()
 		.middleware(({ context, next }) => next({ context })),
 }));
-vi.mock("@tedix/db/queries/tedi-reads", () => ({
-	getTediByIdForOrganization: lookupTedi,
-}));
-vi.mock("@tedix/db/queries/tedi-secrets", () => ({
-	getTediSecret: async () => ({ encryptedValue: "encrypted-old-key-id" }),
-}));
-vi.mock("@tedix/db/utils/secrets-encryption", () => ({
-	decryptTediSecret: async () => "old-key-id",
-}));
 vi.mock("@tedix/auth/client", () => ({
 	getManagementClient: () => ({
 		management: {
 			accessKey: { create: createAccessKey, deactivate: deactivateAccessKey },
 		},
 	}),
-}));
-vi.mock("./identity-provisioning", async (original) => ({
-	...(await original<typeof import("./identity-provisioning")>()),
-	storeEncryptedTediSecret: async () => {},
 }));
 vi.mock("@tedix/provisioning", async (original) => ({
 	...(await original<typeof import("@tedix/provisioning")>()),
@@ -48,12 +45,43 @@ vi.mock("../../audit-helpers", async (original) => ({
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const TEDI = "22222222-2222-4222-8222-222222222222";
+const MASTER_KEY = btoa("k".repeat(32));
 
-function rotateAccessKey() {
+/** A tedi whose stored access key is months old. */
+async function seedTedi(descopeUserId: string | null = "test-descope-user") {
+	const store = await createApiPostgresFixture();
+	await store.seed(organizations, [
+		{ id: ORG, name: "Example", slug: "example" },
+	]);
+	await store.seed(tedis, [
+		{
+			id: TEDI,
+			organizationId: ORG,
+			name: "Test",
+			slug: "test-tedi",
+			descopeUserId,
+		},
+	]);
+	await upsertTediAccessKeySecrets(store.db, {
+		tediId: TEDI,
+		encryptedAccessKey: await encryptTediSecret(MASTER_KEY, TEDI, "old-key"),
+		encryptedAccessKeyId: await encryptTediSecret(
+			MASTER_KEY,
+			TEDI,
+			"old-key-id",
+		),
+	});
+	await store.pg
+		.update(tediSecrets)
+		.set({ updatedAt: "2026-01-01T00:00:00.000Z" });
+	return store.db;
+}
+
+function rotateAccessKey(db: BaseContext["db"]) {
 	const context = {
-		db: {},
+		db,
 		env: {
-			SECRETS_MASTER_KEY: "test-master-key",
+			SECRETS_MASTER_KEY: MASTER_KEY,
 			DESCOPE_MANAGEMENT_KEY: "test-management-key",
 			DESCOPE_PROJECT_ID: "test-project",
 		},
@@ -78,14 +106,11 @@ afterEach(() => {
 });
 
 it("reports a Descope rejection as an upstream error with redacted logs", async () => {
-	lookupTedi.mockResolvedValue({
-		id: TEDI,
-		descopeUserId: "test-descope-user",
-	});
+	const db = await seedTedi();
 	createAccessKey.mockRejectedValueOnce(new Error("private provider details"));
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-	await expect(rotateAccessKey()).rejects.toMatchObject({
+	await expect(rotateAccessKey(db)).rejects.toMatchObject({
 		code: "BAD_GATEWAY",
 		message: "Descope access key rotation failed",
 	});
@@ -98,9 +123,9 @@ it("reports a Descope rejection as an upstream error with redacted logs", async 
 });
 
 it("reports a missing Descope identity as a conflict without calling Descope", async () => {
-	lookupTedi.mockResolvedValue({ id: TEDI, descopeUserId: null });
+	const db = await seedTedi(null);
 
-	await expect(rotateAccessKey()).rejects.toMatchObject({
+	await expect(rotateAccessKey(db)).rejects.toMatchObject({
 		code: "CONFLICT",
 	});
 	expect(createAccessKey).not.toHaveBeenCalled();
@@ -113,11 +138,7 @@ it.each([
 ])(
 	"reports when runtime refresh $refresh and oldKeyDeactivated is $oldKeyDeactivated",
 	async ({ refresh, oldKeyDeactivated }) => {
-		lookupTedi.mockResolvedValue({
-			id: TEDI,
-			slug: "test-tedi",
-			descopeUserId: "test-descope-user",
-		});
+		const db = await seedTedi();
 		createAccessKey.mockResolvedValue({
 			ok: true,
 			data: { key: { id: "new-key-id" }, cleartext: "test-new-key" },
@@ -130,7 +151,7 @@ it.each([
 			vi.spyOn(console, "warn").mockImplementation(() => {});
 		}
 
-		const result = await rotateAccessKey();
+		const result = await rotateAccessKey(db);
 
 		expect(result).toMatchObject({
 			success: true,
@@ -149,3 +170,38 @@ it.each([
 		}
 	},
 );
+
+it("mints one key for simultaneous and just-late rotation requests", async () => {
+	const db = await seedTedi();
+	let minted = 0;
+	createAccessKey.mockImplementation(async () => {
+		const n = ++minted;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		return {
+			ok: true,
+			data: { key: { id: `new-key-id-${n}` }, cleartext: `new-key-${n}` },
+		};
+	});
+	deactivateAccessKey.mockResolvedValue({ ok: true });
+	invalidateConfig.mockResolvedValue(true);
+
+	const results = await Promise.all(
+		Array.from({ length: 4 }, () => rotateAccessKey(db)),
+	);
+	// An isolate that read the old key can still ask after the others finished.
+	results.push(await rotateAccessKey(db));
+
+	expect(results.map((result) => result.descopeKeyId)).toEqual(
+		Array(5).fill("new-key-id-1"),
+	);
+	expect(createAccessKey).toHaveBeenCalledOnce();
+	expect(deactivateAccessKey).toHaveBeenCalledExactlyOnceWith("old-key-id");
+	const stored = async (name: string) =>
+		decryptTediSecret(
+			MASTER_KEY,
+			TEDI,
+			(await getTediSecret(db, TEDI, name))!.encryptedValue,
+		);
+	expect(await stored("DESCOPE_ACCESS_KEY")).toBe("new-key-1");
+	expect(await stored("DESCOPE_ACCESS_KEY_ID")).toBe("new-key-id-1");
+});

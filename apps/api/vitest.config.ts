@@ -199,6 +199,7 @@ const postgresTests = [
 	"src/rpc/routers/tedi-memory.test.ts",
 	"src/rpc/routers/tedi-secrets-access.test.ts",
 	"src/rpc/routers/tedi-usage-cache.test.ts",
+	"src/rpc/routers/tedis/access-key.test.ts",
 	"src/rpc/routers/tedis/create-slug-conflict.test.ts",
 	"src/rpc/routers/tedis/crud.test.ts",
 	"src/rpc/routers/tedis/decommission.test.ts",

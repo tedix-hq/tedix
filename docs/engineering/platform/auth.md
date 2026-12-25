@@ -341,7 +341,11 @@ validates it.
 **Rotation.** A daily cron rotates keys older than 60 days under a per-tedi D1
 lease, stores the new encrypted `DESCOPE_ACCESS_KEY` / `DESCOPE_ACCESS_KEY_ID`,
 refreshes the runtime, then deactivates the old key (deferred if refresh cannot
-be confirmed; the 90-day expiry still applies). `tedis.repair_tedi` idempotently
+be confirmed; the 90-day expiry still applies). The runtime also calls
+`tedis.rotateAccessKey` when a key reaches its rotation deadline. That route takes
+the same lease, so simultaneous calls mint one key and the others receive it; a
+machine caller also receives a key stored in the last two minutes instead of a
+new one. `tedis.repair_tedi` idempotently
 reconciles the Descope user, alias, attributes, roles, and missing key secrets.
 
 **Tedi → MCP resource server (AIH M2M).**
@@ -538,7 +542,7 @@ even after successful refresh-token revocation; see
 | Credential               | Rotates                                               | Failure and recovery                                                                                       |
 | ------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | CLI refresh token        | Every renewal (Descope)                               | Reusing a superseded token invalidates the family (`E064006`); the CLI marks it and `tedix login` recovers |
-| Tedi access key          | Daily cron, keys older than 60 days                   | Old key deactivated only after runtime refresh; 90-day expiry still applies                                |
+| Tedi access key          | Daily cron (over 60 days) or runtime at its deadline  | The cron deactivates the old key only after runtime refresh; 90-day expiry still applies                   |
 | Tedi AIH client secret   | When a scope change deletes and recreates the client  | The caller must re-persist the new credentials in `tedi_secrets`                                           |
 | Organization API key     | On demand, step-up required                           | Old hash stays valid for 24 hours                                                                          |
 | External-agent MCP token | Each issuance; a leased-path Descope client is reused | Leased path: a busy lease returns 409 and the CLI retries                                                  |

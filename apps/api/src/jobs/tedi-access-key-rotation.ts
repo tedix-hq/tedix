@@ -8,7 +8,8 @@ import { coreDb } from "@tedix/db/core-store/scope";
 
 export const TEDI_ACCESS_KEY_ROTATE_AFTER_DAYS = 60;
 const MAX_ROTATIONS_PER_TICK = 25;
-const ROTATION_LEASE_NAME = "descope-access-key-rotation";
+/** Shared with `tedis.rotateAccessKey`, so only one of them mints at a time. */
+export const ROTATION_LEASE_NAME = "descope-access-key-rotation";
 const ROTATION_LEASE_TTL_MS = 5 * 60_000;
 
 export async function runTediAccessKeyRotationTick(
