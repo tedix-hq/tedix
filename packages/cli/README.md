@@ -1596,9 +1596,18 @@ Cloud startup hooks recognize `CLAUDE_CODE_REMOTE=true` or the explicit
 
 The CLI keeps short-lived session tokens in private files under
 `agent-session-tokens/`, including the token a runner gives each session.
-Profiles use version 2 of `external-agents.json`. Before upgrading a shared
-machine, verify that its profiles have been migrated and stop old runners.
-The CLI refuses to overwrite an unsupported store.
+Profiles use version 2 of `external-agents.json`. The CLI refuses to read or
+overwrite an older store.
+
+The oldest supported CLI is 0.45.0. If the CLI reports that a version 2 store is
+required, stop the machine's runners and move its profiles with 0.45.449, the
+last version that can do so:
+
+```sh
+tedix update 0.45.449 --force
+tedix agent migrate-store
+tedix update
+```
 
 ## Harness history
 
