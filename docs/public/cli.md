@@ -593,7 +593,14 @@ again on <machine>” Decision also opens that check, with a terminal fallback
 under **Details for agents**. After you finish signing in in the browser, the
 runners pick up work on their next check.
 
-If a renewal reply is lost after the sign-in server already replaced the
+If the sign-in server doesn't answer a renewal within 60 seconds, the command
+stops waiting, but the CLI keeps listening for that reply in the background for
+four more minutes. A reply that arrives in that time is saved, and the next
+command works without a new sign-in. Until then, `tedix auth status --json`
+shows `renewalInProgress`, and nobody is asked to sign in. The renewal log
+records the timeout first and then the saved reply with `lateReply: true`.
+
+If a renewal reply never arrives after the sign-in server already replaced the
 refresh token, the CLI can't recover the new one. The sign-in server
 (Descope) has no receipt or retry for this. Tedix doesn't retry with the old
 token, because reuse would end the whole sign-in. When the server then rejects

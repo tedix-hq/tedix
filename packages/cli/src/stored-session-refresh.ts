@@ -11,7 +11,11 @@ import {
 import { appendFileSync, renameSync, statSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { acquireCredentialLock, type CredentialLock } from "./credential-lock";
+import {
+	acquireCredentialLock,
+	holdLateReply,
+	type CredentialLock,
+} from "./credential-lock";
 import {
 	CredentialWriteConflictError,
 	credentialDirectory,
@@ -38,6 +42,8 @@ import {
 } from "./oauth-scope-selection";
 
 const SESSION_REFRESH_TIMEOUT_MS = 60_000;
+/** How long the renewer keeps listening after reporting a timeout. */
+const LATE_REPLY_WAIT_MS = 240_000;
 
 /**
  * Descope invalidates an entire refresh-token FAMILY when it sees a rotated
@@ -111,17 +117,38 @@ function journalRenewal(entry: Record<string, unknown>): void {
  *
  * Failed renewal returns a bounded outcome; callers require explicit login.
  * No refresh request is sent without an acquired workspace lock.
+ *
+ * A request that misses its deadline after it was sent reports `uncertain`, but
+ * the exchange stays open in this process for `lateReplyMs`. The reply to that
+ * one request is the only copy of a rotated token, and the old token must never
+ * be sent again, so saving a late reply is the only recovery without a login.
  */
-export async function refreshStoredSession(
+export function refreshStoredSession(
 	provider: WorkspaceOAuthProvider,
-	options: {
-		fetchFn?: FetchLike;
-		timeoutMs?: number;
-		workspace?: string;
-		rejectedTokenHash?: string;
-		isDarkWake?: () => boolean | Promise<boolean>;
-		hasNetwork?: (input: Parameters<FetchLike>[0]) => boolean;
-	} = {},
+	options: RefreshOptions = {},
+): Promise<SessionRefreshOutcome> {
+	return new Promise((resolve, reject) => {
+		exchangeStoredSession(provider, options, () => resolve("uncertain")).then(
+			resolve,
+			reject,
+		);
+	});
+}
+
+interface RefreshOptions {
+	fetchFn?: FetchLike;
+	timeoutMs?: number;
+	lateReplyMs?: number;
+	workspace?: string;
+	rejectedTokenHash?: string;
+	isDarkWake?: () => boolean | Promise<boolean>;
+	hasNetwork?: (input: Parameters<FetchLike>[0]) => boolean;
+}
+
+async function exchangeStoredSession(
+	provider: WorkspaceOAuthProvider,
+	options: RefreshOptions,
+	reportUncertain: () => void,
 ): Promise<SessionRefreshOutcome> {
 	// Serialise renewal across processes, then re-read. Refresh tokens ROTATE, so
 	// two processes renewing at once means the slower one presents a token the
@@ -136,6 +163,7 @@ export async function refreshStoredSession(
 	// reading is what makes the second process observe the first one's result.
 	const workspace = options.workspace ?? provider.workspace;
 	let lock: CredentialLock | null = null;
+	let lateReply: CredentialLock | undefined;
 	const started = Date.now();
 	let lockWaitMs = 0;
 	let outcome = "failed" as SessionRefreshOutcome;
@@ -160,6 +188,41 @@ export async function refreshStoredSession(
 	const finish = (value: SessionRefreshOutcome) => {
 		outcome = value;
 		return value;
+	};
+	// Once the timeout is reported, the caller has closed this process's output.
+	const warn = (message: string) => {
+		if (!lateReply) console.error(message);
+	};
+	const record = () => {
+		const entry = {
+			at: new Date().toISOString(),
+			startedAt: new Date(started).toISOString(),
+			version: CLI_VERSION,
+			pid: process.pid,
+			ppid: process.ppid,
+			workspace: workspace ?? (process.env.NODE_ENV === "test" ? "test" : null),
+			result: outcome,
+			phase,
+			darkWake,
+			lockWaitMs,
+			elapsedMs: Date.now() - started,
+			lateReply: lateReply && phase !== "sent" ? true : undefined,
+			correlationId,
+			failure,
+			httpStatus,
+			oauthError,
+			responsePreview,
+			caller: process.env.TEDIX_RENEWAL_CALLER,
+		};
+		// An inherited fence is already recorded by the original exchange. Do not
+		// bury that cause under thousands of identical observations.
+		if (
+			phase !== "lock" ||
+			(outcome !== "not-needed" && outcome !== "uncertain")
+		)
+			journalRenewal(entry);
+		if (process.env.TEDIX_DEBUG)
+			console.error("[tedix] OAuth refresh", JSON.stringify(entry));
 	};
 	try {
 		if (workspace) {
@@ -188,12 +251,31 @@ export async function refreshStoredSession(
 		const fetchFn = options.fetchFn ?? fetch;
 		// One deadline for the whole exchange, response body included: a body that
 		// stalls after the server rotated the token must not hold the lock forever.
+		// Past it, a sent request keeps only the late-reply marker. The pending
+		// fence stops every other renewer, and the save below is conditional on
+		// that fence, so a login made in the meantime is never overwritten.
 		const controller = new AbortController();
 		let refreshSent = false;
-		timer = setTimeout(
-			() => controller.abort(new Error("OAuth session refresh timed out")),
-			options.timeoutMs ?? SESSION_REFRESH_TIMEOUT_MS,
-		);
+		const abort = () =>
+			controller.abort(new Error("OAuth session refresh timed out"));
+		timer = setTimeout(() => {
+			if (!workspace || !expectedCredential?.oauthRefreshPending)
+				return abort();
+			try {
+				// Claimed before the refresh lock is released, so observers always
+				// see one of the two held.
+				lateReply = holdLateReply(workspace);
+			} catch {
+				return abort();
+			}
+			lock?.release();
+			timer = setTimeout(abort, options.lateReplyMs ?? LATE_REPLY_WAIT_MS);
+			finish("uncertain");
+			failure = "timeout";
+			record();
+			failure = undefined;
+			reportUncertain();
+		}, options.timeoutMs ?? SESSION_REFRESH_TIMEOUT_MS);
 		const boundedFetch: FetchLike = async (input, init) => {
 			const upstreamSignal = init?.signal;
 			const forwardAbort = () => controller.abort(upstreamSignal?.reason);
@@ -357,7 +439,7 @@ export async function refreshStoredSession(
 				tokenClaims: renewedClaims,
 			}).length > 0
 		) {
-			console.error(
+			warn(
 				"[tedix] Stored session renewal returned broader scopes than the saved grant. " +
 					"Credentials were not updated; run `tedix login` to review access again.",
 			);
@@ -402,7 +484,7 @@ export async function refreshStoredSession(
 			)
 				throw new Error("account changed");
 		} catch {
-			console.error(
+			warn(
 				"[tedix] Stored session renewal returned a token for a different resource or organization. Credentials were not updated; run `tedix login` to review access again.",
 			);
 			return markAccountMismatch();
@@ -425,7 +507,7 @@ export async function refreshStoredSession(
 					before.length !== after.length ||
 					before.some((id) => !after.includes(id)))
 			) {
-				console.error(
+				warn(
 					"[tedix] Stored session renewal changed the selected organizations. Credentials were not updated; run `tedix login` to review access again.",
 				);
 				return markAccountMismatch();
@@ -488,7 +570,7 @@ export async function refreshStoredSession(
 			// full authorization, which in a non-interactive agent session simply
 			// hangs until the 300s callback deadline and then reports a timeout —
 			// telling the operator nothing about what actually happened.
-			console.error(
+			warn(
 				"[tedix] Stored session could not be renewed: the authorization server rejected the refresh token. Run `tedix login` to recover.",
 			);
 			return finish("invalidated");
@@ -499,33 +581,7 @@ export async function refreshStoredSession(
 	} finally {
 		clearTimeout(timer);
 		lock?.release();
-		const entry = {
-			at: new Date().toISOString(),
-			startedAt: new Date(started).toISOString(),
-			version: CLI_VERSION,
-			pid: process.pid,
-			ppid: process.ppid,
-			workspace: workspace ?? (process.env.NODE_ENV === "test" ? "test" : null),
-			result: outcome,
-			phase,
-			darkWake,
-			lockWaitMs,
-			elapsedMs: Date.now() - started,
-			correlationId,
-			failure,
-			httpStatus,
-			oauthError,
-			responsePreview,
-			caller: process.env.TEDIX_RENEWAL_CALLER,
-		};
-		// An inherited fence is already recorded by the original exchange. Do not
-		// bury that cause under thousands of identical observations.
-		if (
-			phase !== "lock" ||
-			(outcome !== "not-needed" && outcome !== "uncertain")
-		)
-			journalRenewal(entry);
-		if (process.env.TEDIX_DEBUG)
-			console.error("[tedix] OAuth refresh", JSON.stringify(entry));
+		lateReply?.release();
+		record();
 	}
 }

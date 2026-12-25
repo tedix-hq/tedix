@@ -54,6 +54,9 @@ const DETACHED_RENEWAL_WAIT_MS = 105_000;
  * here is only a handoff (see handOffRenewal): it starts the real renewer and
  * exits at once, which hands the renewer to launchd first. No shell is
  * involved, so the command path and workspace stay plain arguments.
+ *
+ * An `uncertain` line ends the wait at once: the renewer reports a timeout and
+ * then keeps running to save a late reply.
  */
 export async function renewStoredSession(
 	provider: WorkspaceOAuthProvider,
@@ -126,9 +129,6 @@ export async function renewStoredSession(
 	);
 	let stdout = "";
 	let stderr = "";
-	child.stdout.on("data", (chunk: Buffer) => {
-		stdout += chunk;
-	});
 	child.stderr.on("data", (chunk: Buffer) => {
 		stderr += chunk;
 	});
@@ -141,10 +141,15 @@ export async function renewStoredSession(
 			clearTimeout(timer);
 			resolve(false);
 		});
-		child.once("close", () => {
+		const done = () => {
 			clearTimeout(timer);
 			resolve(true);
+		};
+		child.stdout.on("data", (chunk: Buffer) => {
+			stdout += chunk;
+			if (stdout === "uncertain\n") done();
 		});
+		child.once("close", done);
 	});
 	// A renewer that outlives the wait keeps running and saves its result.
 	child.unref();

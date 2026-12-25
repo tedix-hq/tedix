@@ -42,7 +42,7 @@ import { externalAgentSessionWorkspaces } from "./external-agent-profile-slots";
 import { resolveAgentSession } from "./work-identity";
 import { sessionWorkspaceDrift } from "./workspace-binding";
 import { storedLoginHealth } from "./stored-login-health";
-import { credentialLockPath } from "./credential-lock";
+import { awaitingLateReply, credentialLockPath } from "./credential-lock";
 import { beginFileLock } from "./local-file-lock";
 import {
 	confirmStoredAccess,
@@ -191,6 +191,11 @@ export async function resolveStoredLoginAuth(
 						},
 					};
 				}
+				if (awaitingLateReply(workspace))
+					return {
+						auth: null,
+						loginError: `The sign-in server has not answered the login renewal for workspace "${workspace}" yet. The CLI is still waiting for its reply; retry in a minute.`,
+					};
 				if (verification === "unknown")
 					return {
 						auth: null,
@@ -418,7 +423,7 @@ export function readAuthStatus(options: CliOptions) {
 	if (stored?.oauthRefreshPending) {
 		const lock = beginFileLock(credentialLockPath(workspace));
 		try {
-			renewalInProgress = !lock.ready();
+			renewalInProgress = !lock.ready() || awaitingLateReply(workspace);
 			stored = readWorkspaceCredentials(workspace);
 		} finally {
 			lock.release();

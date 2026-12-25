@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
-import { acquireCredentialLock } from "./credential-lock";
+import { acquireCredentialLock, awaitingLateReply } from "./credential-lock";
 import { storedLoginHealth } from "./stored-login-health";
 import {
 	loginRecoveryKey,
@@ -38,6 +38,8 @@ export async function holdForLogin(runner: LoginHost): Promise<boolean> {
 			? await runner.deps.confirmLogin(workspace, credential)
 			: "rejected";
 	const held = status !== "usable";
+	// A late reply can still restore this login; ask the owner only once it can't.
+	if (awaitingLateReply(workspace)) return held;
 	const key = loginRecoveryKey(workspace, credential);
 	const latest = readWorkspaceCredentials(workspace);
 	if (!latest || loginRecoveryKey(workspace, latest) !== key) return held;

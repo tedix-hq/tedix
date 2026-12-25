@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
 import { isolateRenewalTests } from "./renewal-test-env";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	readWorkspaceCredentials,
 	writeWorkspaceCredentials,
 } from "./credential-store";
+import { awaitingLateReply } from "./credential-lock";
 import { refreshStoredSession } from "./stored-session-refresh";
+import { renewStoredSession } from "./stored-session-renewal";
+import { accessTokenHash } from "./stored-session-state";
 import { WorkspaceOAuthProvider } from "./oauth-provider";
 
 isolateRenewalTests();
@@ -87,6 +90,14 @@ function storeExpiredLogin(base: string, refreshToken: string) {
 	});
 }
 
+async function until(done: () => boolean) {
+	const deadline = Date.now() + 10_000;
+	while (!done()) {
+		if (Date.now() > deadline) throw new Error("Condition was never met");
+		await Bun.sleep(10);
+	}
+}
+
 test("renewal journal redacts before truncating unexpected replies to 120 bytes", async () => {
 	const base = "https://auth.fixture.example";
 	storeExpiredLogin(base, "refresh-0");
@@ -147,6 +158,7 @@ test("a rotated but unanswered exchange never replays its spent token", async ()
 		expect(
 			await refreshStoredSession(provider, {
 				timeoutMs: 50,
+				lateReplyMs: 50,
 				isDarkWake: () => false,
 				fetchFn: async (input, init) => {
 					const response = fetch(input, { ...init, signal: undefined });
@@ -164,6 +176,7 @@ test("a rotated but unanswered exchange never replays its spent token", async ()
 				},
 			}),
 		).toBe("uncertain");
+		await until(() => !awaitingLateReply(WORKSPACE));
 		expect(await refreshStoredSession(provider)).toBe("uncertain");
 		expect(state.rotations).toBe(1);
 		expect(state.invalidated).toBe(false);
@@ -172,3 +185,81 @@ test("a rotated but unanswered exchange never replays its spent token", async ()
 		server.stop(true);
 	}
 });
+
+test("a reply after the deadline restores the login for the next renewal", async () => {
+	let answer!: () => void;
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	const { server, state } = rotatingServer(() => answered);
+	const base = `http://127.0.0.1:${server.port}`;
+	try {
+		storeExpiredLogin(base, state.current);
+		const source = (name: string) =>
+			JSON.stringify(new URL(name, import.meta.url).pathname);
+		const renewer = join(process.env.TEDIX_CONFIG_DIR!, "renewer.ts");
+		writeFileSync(
+			renewer,
+			`import { WorkspaceOAuthProvider } from ${source("./oauth-provider.ts")};
+			import { refreshStoredSession } from ${source("./stored-session-refresh.ts")};
+			const provider = new WorkspaceOAuthProvider({
+				workspace: "${WORKSPACE}", mcpUrl: "${base}/mcp",
+			});
+			process.stdout.write(await refreshStoredSession(provider, {
+				timeoutMs: 1_000, isDarkWake: () => false,
+			}) + "\\n");`,
+		);
+		const provider = new WorkspaceOAuthProvider({
+			workspace: WORKSPACE,
+			mcpUrl: `${base}/mcp`,
+		});
+		// The caller gets the timeout while the renewer process keeps listening.
+		expect(
+			await renewStoredSession(provider, {
+				command: [process.execPath, [renewer]],
+			}),
+		).toBe("uncertain");
+		expect(awaitingLateReply(WORKSPACE)).toBe(true);
+		expect(await refreshStoredSession(provider)).toBe("uncertain");
+
+		answer();
+		await until(() => !awaitingLateReply(WORKSPACE));
+		const recovered = readWorkspaceCredentials(WORKSPACE)!;
+		expect(recovered.oauthRefreshPending).toBeUndefined();
+		expect(recovered.oauthTokens?.refresh_token).toBe("refresh-1");
+
+		expect(
+			await refreshStoredSession(provider, {
+				isDarkWake: () => false,
+				rejectedTokenHash: accessTokenHash(recovered.oauthTokens!.access_token),
+			}),
+		).toBe("refreshed");
+		expect(state).toEqual({
+			current: "refresh-2",
+			rotations: 2,
+			invalidated: false,
+		});
+		const journal = readFileSync(
+			join(process.env.TEDIX_CONFIG_DIR!, "renewals.log"),
+			"utf8",
+		)
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		expect(
+			journal.map(({ result, phase, failure, lateReply }) => [
+				result,
+				phase,
+				failure,
+				lateReply,
+			]),
+		).toEqual([
+			["uncertain", "sent", "timeout", undefined],
+			["refreshed", "saved", undefined, true],
+			["refreshed", "saved", undefined, undefined],
+		]);
+	} finally {
+		answer();
+		server.stop(true);
+	}
+}, 20_000);

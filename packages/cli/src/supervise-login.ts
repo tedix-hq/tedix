@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { credentialLockPath } from "./credential-lock";
+import { awaitingLateReply, credentialLockPath } from "./credential-lock";
 import { readWorkspaceCredentials } from "./credential-store";
 import { loginRecoveryKey } from "./login-recovery";
 import { beginFileLock } from "./local-file-lock";
@@ -40,7 +40,7 @@ export function alertStrandedLogins(
 		const lock = beginFileLock(credentialLockPath(workspace, directory));
 		try {
 			// A live renewer owns the pending fence until it saves or releases its lock.
-			if (!lock.ready()) continue;
+			if (!lock.ready() || awaitingLateReply(workspace, directory)) continue;
 			const credential = readWorkspaceCredentials(workspace, {
 				configDir: directory,
 			});
