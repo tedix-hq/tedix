@@ -1,10 +1,12 @@
-import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { RespondToWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
+import {
+	isPlainCoordinationRequest,
+	replyToCoordinationRequest,
+} from "@tedix/db/queries/work-items/coordination-replies";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import type * as z from "zod";
-import { organizationInteractionPilot } from "../../services/organization-interactions";
 import { requireOrgId } from "../org-scope";
 import {
 	type BaseContext,
@@ -73,15 +75,6 @@ export async function saveInteractionResponse(
 		};
 	}
 	try {
-		const pilotCandidate = usesOrganizationStore(context.env, orgId)
-			? await getWorkInteraction(context.db, {
-					orgId,
-					interactionId: input.requestId,
-				})
-			: null;
-		const pilot =
-			pilotCandidate &&
-			organizationInteractionPilot(context.env, pilotCandidate);
 		const plainUpdate =
 			responder.type === "user" &&
 			input.responseKind === "coordination_update" &&
@@ -92,43 +85,40 @@ export async function saveInteractionResponse(
 			!input.artifactDigest &&
 			!input.reviewedChangesThrough &&
 			!approvingUserId;
-		if (pilot && plainUpdate) {
-			if (pilotCandidate.targetId !== responder.id)
+		const interaction = { orgId, interactionId: input.requestId };
+		const plainRequest = plainUpdate
+			? await getWorkInteraction(context.db, interaction)
+			: null;
+		if (plainRequest && isPlainCoordinationRequest(plainRequest)) {
+			if (plainRequest.targetId !== responder.id)
 				throw createReasonedError(
 					ErrorCodes.FORBIDDEN,
 					"responder_not_target",
 					"Responder is not the request target",
 				);
-			const update = {
+			const response = await replyToCoordinationRequest(context.db, {
+				...interaction,
 				// Without a client ID the update still saves; only a client that
 				// reuses its ID can replay a retry.
 				id: input.responseId ?? crypto.randomUUID(),
-				interactionId: input.requestId,
 				expectedVersion: input.expectedRequestVersion,
 				responderId: responder.id,
 				body: input.body,
 				resolvesRequest: input.resolvesRequest,
 				now: new Date().toISOString(),
-			};
-			const result = await pilot
-				.organizationInteractionRespond(orgId, update)
-				.catch((error: unknown) => {
-					if (
-						error instanceof Error &&
-						/version check|already used/.test(error.message)
-					)
-						throw createError(ErrorCodes.CONFLICT, error.message);
-					throw error;
-				});
+			});
+			const request = await getWorkInteraction(context.db, interaction);
+			if (!request)
+				throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
 			return {
-				request: requestOutput(result.request),
-				response: responseOutput(result.response),
+				request: requestOutput(request),
+				response: responseOutput(response),
 			};
 		}
 		if (input.responseId)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"responseId is supported only for plain organization-store coordination updates with delivery none",
+				"responseId is supported only for plain coordination updates with delivery none",
 			);
 		const { request: initialRequest, expectedVersion } =
 			await validateInteractionResolution(context.db, {

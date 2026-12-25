@@ -16,7 +16,6 @@ import {
 	buildTediContextWakeRequest,
 	deliverTediContextWake,
 } from "../../jobs/tedi-context-wake";
-import { organizationInteractionPilot } from "../../services/organization-interactions";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import {
@@ -281,18 +280,6 @@ export const createProcedure = writeOs.create.handler(
 				},
 				now: requestedAt,
 			});
-			const store = organizationInteractionPilot(context.env, created);
-			if (store)
-				context.waitUntil?.(
-					store
-						.organizationInteractionRead(orgId, created.id, { limit: 1 })
-						.catch((error) =>
-							console.warn("organization request sync deferred", {
-								requestId: created.id,
-								exception: safeExceptionTopology(error),
-							}),
-						),
-				);
 			queueCapturedTurnAttention(context, created, input.metadata?.schema);
 			const { queueCardFaceWrite } =
 				await import("../../services/card-face-writer");

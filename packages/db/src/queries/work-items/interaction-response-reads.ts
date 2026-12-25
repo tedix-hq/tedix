@@ -37,6 +37,23 @@ export async function findAutoReplyToCorrect(
 	return row ?? null;
 }
 
+export async function getWorkInteractionResponse(
+	db: DbQueryClient,
+	p: { orgId: string; responseId: string },
+): Promise<WorkInteractionResponse | null> {
+	const [row] = await db
+		.select()
+		.from(workInteractionResponses)
+		.where(
+			and(
+				eq(workInteractionResponses.orgId, p.orgId),
+				eq(workInteractionResponses.id, p.responseId),
+			),
+		)
+		.limit(1);
+	return row ?? null;
+}
+
 export async function listWorkInteractionResponses(
 	db: DbQueryClient,
 	p: {

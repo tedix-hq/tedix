@@ -10,7 +10,6 @@ import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbou
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { listWorkOwnershipRecipients } from "@tedix/db/queries/work-items/route-ownership-request";
 import type * as z from "zod";
-import { organizationInteractionPilot } from "../../services/organization-interactions";
 import type { BaseContext } from "../orpc";
 import {
 	effectiveState,
@@ -25,7 +24,7 @@ function stringOrNull(value: unknown): string | null {
 }
 
 export async function readWorkInteractionDetail(
-	{ db, env }: Pick<BaseContext, "db" | "env">,
+	{ db }: Pick<BaseContext, "db">,
 	{
 		orgId,
 		request,
@@ -47,25 +46,15 @@ export async function readWorkInteractionDetail(
 		canReadAsExecutor: boolean;
 	},
 ) {
-	const pilot = organizationInteractionPilot(env, request);
-	const history = pilot
-		? await pilot.organizationInteractionRead(orgId, request.id, {
-				limit: responseLimit + 1,
-				after: responseCursor,
-			})
-		: null;
-	if (history) request = history.interaction;
 	const [rows, latestDraft, attention, deliveries, presentations] =
 		await Promise.all([
-			history
-				? Promise.resolve(history.responses)
-				: listWorkInteractionResponses(db, {
-						orgId,
-						interactionId: request.id,
-						limit: responseLimit + 1,
-						afterRespondedAt: responseCursor?.at,
-						afterId: responseCursor?.id,
-					}),
+			listWorkInteractionResponses(db, {
+				orgId,
+				interactionId: request.id,
+				limit: responseLimit + 1,
+				afterRespondedAt: responseCursor?.at,
+				afterId: responseCursor?.id,
+			}),
 			canReadAsExecutor
 				? null
 				: getLatestReplyDraft(db, {
@@ -76,14 +65,12 @@ export async function readWorkInteractionDetail(
 				orgId,
 				interactionId: request.id,
 			}),
-			history
-				? Promise.resolve(history.deliveries)
-				: request.status === "resolved"
-					? listWorkInteractionDeliveries(db, {
-							orgId,
-							interactionId: request.id,
-						})
-					: Promise.resolve([]),
+			request.status === "resolved"
+				? listWorkInteractionDeliveries(db, {
+						orgId,
+						interactionId: request.id,
+					})
+				: Promise.resolve([]),
 			listDecisionCardPresentations(db, {
 				orgId,
 				personId: actor.type === "user" ? actor.id : null,

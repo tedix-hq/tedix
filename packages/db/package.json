@@ -1088,6 +1088,7 @@
 		"./queries/work-items/person-needs": "./src/queries/work-items/person-needs.ts",
 		"./queries/work-items/interaction-reads": "./src/queries/work-items/interaction-reads.ts",
 		"./queries/work-items/interaction-attention": "./src/queries/work-items/interaction-attention.ts",
+		"./queries/work-items/coordination-replies": "./src/queries/work-items/coordination-replies.ts",
 		"./queries/work-items/interaction-responses": "./src/queries/work-items/interaction-responses.ts",
 		"./queries/work-items/interaction-response-reads": "./src/queries/work-items/interaction-response-reads.ts",
 		"./queries/work-items/interaction-decision-effects": "./src/queries/work-items/interaction-decision-effects.ts",

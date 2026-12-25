@@ -10,10 +10,6 @@ import {
 import type { BaseContext } from "../orpc";
 import { workspaceWorkInbox } from "./work-interactions-delegation";
 import { workInteractionsContractRouter } from "./work-interactions";
-import type { OrganizationInteractionRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
-import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
-import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 
 const ranking = vi.hoisted(() => ({ fail: false }));
 vi.mock("@tedix/db/queries/work-items/deck-sweep", async (importOriginal) => {
@@ -40,10 +36,7 @@ const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000010";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 
-async function fixture(
-	publish?: (request: Request) => Promise<Response>,
-	pilot?: OrganizationInteractionRuntime,
-) {
+async function fixture(publish?: (request: Request) => Promise<Response>) {
 	const core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG_ID, OTHER_ORG_ID);
 	await core.engine.query(
@@ -95,7 +88,6 @@ async function fixture(
 				env: {
 					...context.env,
 					...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
-					...(pilot ? { WORKSPACE_RUNTIME: pilot } : {}),
 				} as CloudflareEnv,
 				headers: new Headers(),
 				organizationId,
@@ -691,52 +683,8 @@ describe("Work interaction canonical actor projections", () => {
 		});
 	});
 
-	it("routes plain coordination updates and history through the organization store by default after participant checks", async () => {
-		const respond: OrganizationInteractionRuntime["organizationInteractionRespond"] =
-			vi.fn(async (orgId, input) => {
-				const db = core.db;
-				const response = await respondToWorkInteraction(db, {
-					...input,
-					orgId,
-					responder: { type: "user", id: input.responderId },
-					responseKind: "coordination_update",
-					metadata: { delivery: "none" },
-				});
-				const request = await getWorkInteraction(db, {
-					orgId,
-					interactionId: input.interactionId,
-				});
-				if (!request) throw new Error("Expected the request");
-				return { request, response, replayed: false };
-			});
-		const read: OrganizationInteractionRuntime["organizationInteractionRead"] =
-			async (orgId, id, page) => {
-				const db = core.db;
-				const request = await getWorkInteraction(db, {
-					orgId,
-					interactionId: id,
-				});
-				if (!request) throw new Error("Expected the request");
-				const responses = await listWorkInteractionResponses(db, {
-					orgId,
-					interactionId: id,
-					limit: page.limit,
-					afterRespondedAt: page.after?.at,
-					afterId: page.after?.id,
-				});
-				return {
-					interaction: request,
-					responses: responses.map((row) => ({
-						...row,
-						body: "History served by organization store",
-					})),
-					deliveries: [],
-				};
-			};
-		const { owner, target, other, core } = await fixture(undefined, {
-			organizationInteractionRead: read,
-			organizationInteractionRespond: respond,
-		});
+	it("saves a plain coordination reply once and refuses a stale or reused one", async () => {
+		const { owner, target, other } = await fixture();
 		const request = await ask(owner, {
 			kind: "coordination",
 			subject: "Progress",
@@ -754,17 +702,22 @@ describe("Work interaction canonical actor projections", () => {
 		await expect(other.respond(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		expect(respond).not.toHaveBeenCalled();
-		await target.respond(input);
-		expect(respond).toHaveBeenCalledWith(
-			ORG_ID,
-			expect.objectContaining({
-				responderId: "target-id",
-			}),
-		);
+		const [saved, parallel] = await Promise.all([
+			target.respond(input),
+			target.respond(input),
+		]);
+		expect(parallel.response).toEqual(saved.response);
+		expect((await target.respond(input)).response).toEqual(saved.response);
+		for (const changed of [
+			{ ...input, body: "Changed" },
+			{ ...input, responseId: "00000000-0000-4000-8000-000000000098" },
+		])
+			await expect(target.respond(changed)).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
 		expect(
-			(await target.get({ requestId: request.id })).responses.data[0]?.body,
-		).toBe("History served by organization store");
+			(await target.get({ requestId: request.id })).responses.data,
+		).toEqual([saved.response]);
 	});
 
 	it("publishes saved answers only, suppressing coordination and denied writes", async () => {
