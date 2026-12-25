@@ -332,6 +332,16 @@ origin, not the truth of user-authored content or permission to execute work.
 
 ## Read Work with fewer tokens
 
+For a recap, open **Work → Insights** or discover `work.list_activity`.
+Pass `insights` with UTC timestamps `from` (inclusive) and `until` (exclusive),
+up to 32 days apart. Select `eventTypes` such as `attempt.started`,
+`work.landed`, `work.went_live`, `work.completed`, `work.review_failed` and
+`work.reopened`. Set `limit: 1` for one supporting record. Read `insightTotals`
+for the full period and use `insights` for the twelve chart intervals.
+An item can appear several times. A closure alone does not prove a release.
+Scope the report with `projectId`, `objectiveId` or `insights.actorId`.
+Each reader sees the records their account can access.
+
 Discover the callable in the same Connect session you will use to call it.
 Search by tool name, for example
 `discover.search({ query: "list_work_items", limit: 3 })`. To inspect its input,

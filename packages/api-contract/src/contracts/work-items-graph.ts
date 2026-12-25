@@ -111,7 +111,8 @@ export const workItemGraphProcedures = {
 			mcp: { nameScopes: { list_activity: "mcp:work" } },
 			method: "GET",
 			path: "/activity",
-			summary: "List board history or poll activity after a checkpoint",
+			summary:
+				"Work Insights: get activity totals and trends by date, runs started, changes landed, live releases, closures and failed reviews. List board history or poll after a checkpoint.",
 		})
 		.input(ListWorkActivityInputSchema)
 		.output(ListWorkActivityResultSchema),
