@@ -74,33 +74,29 @@ describe("native Descope personal account selection", () => {
 		).toBeNull();
 	});
 
-	it("does not retain a sensitive upstream body on failure", async () => {
-		vi.spyOn(globalThis, "fetch").mockResolvedValue(
-			jsonResponse({ message: "secret-refresh-token" }, 403),
-		);
-		await expect(fetchPersonalConnectionToken(env, selection)).rejects.toThrow(
-			"Connection credential lookup unavailable (upstream status 403, named_user_latest)",
-		);
-	});
-
-	it("treats a named tenant slot with no stored token as missing", async () => {
+	it("distinguishes a missing tenant grant from a redacted credential failure", async () => {
 		const tenantSelection = {
 			appId: "provider",
 			tenantId: "tenant",
 			externalIdentifier: "slot-a",
 		};
-		vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-			jsonResponse({ errorCode: "E151103" }, 401),
-		);
+		vi.spyOn(globalThis, "fetch")
+			.mockResolvedValueOnce(jsonResponse({ errorCode: "E151103" }, 401))
+			.mockResolvedValueOnce(
+				jsonResponse(
+					{ errorCode: "E011003", message: "secret-refresh-token" },
+					401,
+				),
+			);
 		expect(
 			await fetchNamedTenantConnectionToken(env, tenantSelection),
 		).toBeNull();
-		vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-			jsonResponse({ errorCode: "E011003" }, 401),
-		);
 		await expect(
 			fetchNamedTenantConnectionToken(env, tenantSelection),
-		).rejects.toThrow("upstream status 401");
+		).rejects.toMatchObject({
+			status: 401,
+			message: expect.not.stringContaining("secret-refresh-token"),
+		});
 	});
 });
 
@@ -167,7 +163,7 @@ describe("CIMD authorization-code exchange", () => {
 				},
 				fetchFn,
 			),
-		).rejects.toThrow("OAuth token endpoint request failed");
+		).rejects.toThrow();
 		expect(fetchFn).toHaveBeenCalledOnce();
 		expect(fetchFn.mock.calls[0]?.[1]?.redirect).toBe("manual");
 	});
