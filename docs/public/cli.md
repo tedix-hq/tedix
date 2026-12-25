@@ -529,6 +529,8 @@ an exclusive install lock. One verified previous binary is retained for
 `tedix rollback`. On supported standalone installations, `tedix host-agent`
 checks for updates once an hour. Supervised runners pause new starts and
 give active tasks up to four minutes to finish before switching versions.
+A runner without active tasks starts again on the new version within seconds;
+it does not wait for the busy ones.
 
 Source-checkout invocations may check releases but refuse update and rollback
 mutations, so running `bun packages/cli/src/index.ts update` cannot overwrite an

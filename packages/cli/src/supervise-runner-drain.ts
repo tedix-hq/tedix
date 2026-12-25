@@ -74,7 +74,11 @@ export class RunnerPredecessors {
 		const startedAt = retained.startedAt;
 		const liveRecord =
 			pid !== undefined && Number.isSafeInteger(pid) && pid > 1 && alive(pid);
-		const identity = liveRecord ? processIdentity(pid, runner) : undefined;
+		// One read per process: a second one that fails on a busy machine would
+		// retire a runner that only needs adopting.
+		const identity = liveRecord
+			? (predecessors.get(pid) ?? processIdentity(pid, runner))
+			: undefined;
 		const verified =
 			liveRecord &&
 			startedAt !== undefined &&

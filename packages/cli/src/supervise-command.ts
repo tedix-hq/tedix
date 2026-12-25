@@ -207,6 +207,12 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			IS_STANDALONE_BUILD &&
 			(appStarted || env.XPC_SERVICE_NAME === LAUNCH_AGENT_LABEL);
 		const installedVersion = newerInstalledVersion();
+		/** The CLI on disk once it is newer than this supervisor. */
+		let installed: string | undefined;
+		const readInstalled = async () => {
+			if (managed) installed = await installedVersion();
+			return installed;
+		};
 		const updatePid = join(configDir(env), SUPERVISOR_UPDATE_PID);
 		if (managed) writeFileSync(updatePid, String(process.pid), { mode: 0o600 });
 		const reloadFailed = () => {
@@ -222,8 +228,9 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		const tryReload = () => {
 			if (stopped || reloading || reloadDeadline === undefined) return;
 			// A replacement supervisor retires runners on the old binary. Give
-			// them time to leave voluntarily, including any not yet adopted.
-			if (runners?.waitingForUpdate() || machineTools?.isRunning()) {
+			// them time to leave voluntarily, including any not yet adopted. It
+			// adopts the ones already started again on the new CLI.
+			if (runners?.waitingForUpdate(installed) || machineTools?.isRunning()) {
 				if (performance.now() < reloadDeadline) return;
 				supervisorLog(
 					env,
@@ -262,15 +269,10 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		const checkRunners = async () => {
 			try {
 				const waitsForApp = appGone();
-				if (reloadDeadline !== undefined) return tryReload();
-				if (
-					managed &&
-					!observedUpgrade &&
-					!waitsForApp &&
-					(await installedVersion())
-				)
-					return requestReload();
-				if (stopped || reloadDeadline !== undefined) return;
+				const newer = await readInstalled();
+				if (reloadDeadline !== undefined) tryReload();
+				else if (newer && !observedUpgrade && !waitsForApp) requestReload();
+				if (stopped || reloading) return;
 				// Paused by the person: no runner runs, the read-only machine tools do.
 				if (paused()) {
 					if (!pauseLogged)
@@ -280,7 +282,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 						);
 					pauseLogged = true;
 					runners?.stop();
-					machineTools?.tick();
+					if (reloadDeadline === undefined) machineTools?.tick();
 					return;
 				}
 				pauseLogged = false;
@@ -293,7 +295,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 						),
 					)
 					.then(() => {
-						if (!stopped && reloadDeadline === undefined) runners.tick();
+						if (!stopped && !reloading) runners.tick(installed);
 					})
 					.finally(() => {
 						policyRefresh = undefined;
@@ -304,7 +306,8 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 							`runners: tick failed: ${String(error).slice(0, 200)}`,
 						),
 					);
-				machineTools?.tick();
+				// The next supervisor starts these; it cannot adopt them.
+				if (reloadDeadline === undefined) machineTools?.tick();
 			} catch (error) {
 				supervisorLog(
 					env,
@@ -314,15 +317,22 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		};
 		checkRunners();
 		const runnerTimer = setInterval(checkRunners, HOST_AGENT_INTERVAL_MS);
-		const replacementTimer = setInterval(() => {
-			if (reloadDeadline !== undefined || paused()) return;
+		let replacing = false;
+		// A runner that left for an update starts again on the new CLI at once,
+		// also while the supervisor waits for a busy one.
+		const replacementTimer = setInterval(async () => {
+			if (replacing || !runners?.replacementDue()) return;
+			replacing = true;
 			try {
-				runners?.tickReplacements();
+				await readInstalled();
+				if (!stopped && !reloading && !paused()) runners.tick(installed);
 			} catch (error) {
 				supervisorLog(
 					env,
 					`runners: tick failed: ${String(error).slice(0, 200)}`,
 				);
+			} finally {
+				replacing = false;
 			}
 		}, REPLACEMENT_CHECK_MS);
 		const healthTimer = setInterval(

@@ -227,11 +227,26 @@ export class RunnerDuties {
 		this.log(`${runnerTag(entry.runner, entry.pid)} exited after stop request`);
 	}
 
-	/** Child exits are reported directly. Adopted and not-yet-adopted runners leave PID records. */
-	waitingForUpdate(): boolean {
+	private reportedVersion(key: string, pid: number) {
+		return dispatcherCliVersion(
+			join(configDir(this.deps.env), "dispatchers", key),
+			pid,
+		);
+	}
+
+	/**
+	 * Whether a runner has yet to move to the `installed` CLI. The next
+	 * supervisor adopts one that already reports that version, so only the
+	 * others hold up its start. Child exits are reported directly; adopted and
+	 * not-yet-adopted runners leave PID records.
+	 */
+	waitingForUpdate(installed?: string): boolean {
+		const behind = (key: string, pid: number) =>
+			!installed || this.reportedVersion(key, pid) !== installed;
 		return (
-			[...this.running.values()].some((entry) => entry.child) ||
-			hasRetainedRunners(this.deps.env)
+			[...this.running].some(
+				([key, entry]) => entry.child && behind(key, entry.pid),
+			) || hasRetainedRunners(this.deps.env, behind)
 		);
 	}
 
@@ -268,16 +283,25 @@ export class RunnerDuties {
 	}
 
 	/**
-	 * Finishes replacements the last check left open. A stopped runner exits
-	 * within seconds, and its runs wait for the next one to renew them, so the
-	 * replacement does not wait for the regular check.
+	 * Whether a runner left since the last check, or a replacement is still
+	 * open. A stopped runner exits within seconds, and its runs wait for the
+	 * next one to renew them, so the replacement does not wait for the regular
+	 * check. Nobody reports the exit of an adopted runner.
 	 */
-	tickReplacements(): void {
-		if (this.replacing) this.tick();
+	replacementDue(): boolean {
+		return (
+			this.replacing ||
+			[...this.running.values()].some(
+				(entry) => !entry.child && !alive(entry.pid),
+			)
+		);
 	}
 
-	/** Starts missing dispatchers, notes exits, stops removed ones. */
-	tick(): void {
+	/**
+	 * Starts missing dispatchers, notes exits, stops removed ones. `installed`
+	 * is the CLI version on disk once it is newer than this supervisor.
+	 */
+	tick(installed?: string): void {
 		this.replacing = false;
 		this.pruneStopping();
 		let runners: RunnerDuty[];
@@ -350,6 +374,7 @@ export class RunnerDuties {
 					(entry.identity &&
 						this.identity(entry.pid, runner) === entry.identity)
 				) {
+					this.recordIdentity(entry);
 					if (this.restartIfHung(key, entry, now)) continue;
 					this.noteVersion(key, entry);
 					const admissionProblem = dispatcherAdmissionProblem(
@@ -371,6 +396,10 @@ export class RunnerDuties {
 				}
 				// An adopted child ended; nobody told us, so note it here.
 				this.running.delete(key);
+				if (this.leftForUpdate(key, entry, installed, now)) {
+					this.notePlannedExit(entry, now);
+					continue;
+				}
 				this.noteExit(key, runner, null, now);
 			}
 			if (!this.running.has(key)) {
@@ -406,14 +435,42 @@ export class RunnerDuties {
 	/** Logs, once per runner process, the CLI version it reports running. */
 	private noteVersion(key: string, entry: Running) {
 		if (entry.version) return;
-		entry.version = dispatcherCliVersion(
-			join(configDir(this.deps.env), "dispatchers", key),
-			entry.pid,
-		);
+		entry.version = this.reportedVersion(key, entry.pid);
 		if (entry.version)
 			this.log(
 				`runner ${runnerTag(entry.runner, entry.pid)} now on ${entry.version}`,
 			);
+	}
+
+	/** An adopted runner's exit code is unknown; one that ran an older CLI left for the installed one. */
+	private leftForUpdate(
+		key: string,
+		entry: Running,
+		installed: string | undefined,
+		now: number,
+	) {
+		const version = this.reportedVersion(key, entry.pid);
+		return (
+			installed !== undefined &&
+			version !== undefined &&
+			version !== installed &&
+			now - entry.startedAt >= RUNNER_SETTLED_AFTER_MS
+		);
+	}
+
+	private notePlannedExit(entry: Running, at: number) {
+		this.log(
+			`${runnerTag(entry.runner, entry.pid)} exited for a planned restart`,
+		);
+		this.record(entry.runner, { state: "waiting", retryAt: null }, at);
+		this.replacing = true;
+	}
+
+	/** The read right after a start can fail on a busy machine. Without it the next supervisor stops this runner instead of adopting it. */
+	private recordIdentity(entry: Running) {
+		if (entry.identity) return;
+		entry.identity = this.identity(entry.pid, entry.runner);
+		if (entry.identity) this.writeChildRecord(entry);
 	}
 
 	/** Adopt a current runner or wait for confirmed predecessors to exit. */
@@ -514,11 +571,7 @@ export class RunnerDuties {
 			rmSync(runnerChildRecordPath(this.deps.env, runner), { force: true });
 			const at = this.now();
 			if (isPlannedRunnerRestart(code, at - entry.startedAt)) {
-				this.log(
-					`${runnerTag(runner, entry.pid)} exited for a planned restart`,
-				);
-				this.record(runner, { state: "waiting", retryAt: null }, at);
-				this.replacing = true;
+				this.notePlannedExit(entry, at);
 				return;
 			}
 			this.noteExit(key, runner, code, at, signal, entry.pid);

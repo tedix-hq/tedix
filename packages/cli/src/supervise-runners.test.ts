@@ -272,16 +272,65 @@ describe("running the dispatchers", () => {
 		);
 	}
 
-	test("an update waits for the last runner without signaling either child", () => {
-		const f = setup();
-		writeDuties(runner(), runner({ executor: "t3" }));
+	test("an update starts an idle runner again at once and waits only for the busy one", () => {
+		let identity: string | undefined;
+		const f = setup({ identity: () => identity });
+		const idle = runner();
+		const busy = runner({ executor: "t3" });
+		writeDuties(idle, busy);
 		f.duties.tick();
+		reportVersion(idle, f.spawned[0]!.pid);
+		reportVersion(busy, f.spawned[1]!.pid);
 		f.advance(60_000);
 		f.spawned[0]!.exit(RUNNER_UPDATE_EXIT_CODE, null);
+		expect(f.duties.replacementDue()).toBe(true);
+		f.duties.tick("99.0.0");
+		expect(f.spawned).toHaveLength(3);
+
+		f.spawned[1]!.exit(RUNNER_UPDATE_EXIT_CODE, null);
+		// Until it reports its version the next supervisor would stop it.
+		expect(f.duties.waitingForUpdate("99.0.0")).toBe(true);
+		reportVersion(idle, f.spawned[2]!.pid, "99.0.0");
+		expect(f.duties.waitingForUpdate("99.0.0")).toBe(false);
 		expect(f.duties.waitingForUpdate()).toBe(true);
 		expect(f.stops).toEqual([]);
-		f.spawned[1]!.exit(RUNNER_UPDATE_EXIT_CODE, null);
-		expect(f.duties.waitingForUpdate()).toBe(false);
+
+		// The read at the start failed; the next supervisor needs it to adopt.
+		expect(readRunnerChildRecord(env, idle).identity).toBeUndefined();
+		identity = "fixture-process-identity";
+		f.duties.tick("99.0.0");
+		expect(readRunnerChildRecord(env, idle)).toMatchObject({
+			pid: f.spawned[2]!.pid,
+			identity,
+		});
+	});
+
+	test("an adopted runner that left for an update is replaced without a backoff", () => {
+		const duty = runner();
+		let identity: string | undefined = "fixture-process-identity";
+		const f = setup({ identity: () => identity });
+		writeDuties(duty);
+		writeRunnerChildRecord(env, duty, {
+			pid: process.pid,
+			startedAt: 1,
+			identity,
+		});
+		reportVersion(duty, process.pid);
+		const lock = beginFileLock(
+			join(config, "dispatchers", runnerKey(duty), "lock"),
+		);
+		try {
+			f.duties.tick();
+			expect(f.duties.status()).toHaveLength(1);
+		} finally {
+			lock.release();
+		}
+		identity = undefined;
+		rmSync(runnerChildRecordPath(env, duty));
+		f.duties.tick("99.0.0");
+		expect(f.duties.replacementDue()).toBe(true);
+		f.duties.tick("99.0.0");
+		expect(f.spawned).toHaveLength(1);
 	});
 
 	test("ignores malformed and unfinished child records when checking for live runners", () => {
@@ -336,8 +385,8 @@ describe("running the dispatchers", () => {
 		expect(signals.at(-1)).toEqual([orphan, "SIGKILL"]);
 		expect(f.spawned).toHaveLength(0);
 
-		f.duties.tickReplacements();
-		f.duties.tickReplacements();
+		for (let check = 0; check < 2; check++)
+			if (f.duties.replacementDue()) f.duties.tick();
 		expect(f.spawned).toHaveLength(1);
 	});
 
