@@ -40,7 +40,6 @@ import {
 	normalizeChildRuntimeEvent,
 } from "./policy-normalization";
 import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
-import { readPersonalHomePage } from "../../../kernel/personal-home-pilot";
 
 export const readChildRunEvidenceRoute = authed.readChildRunEvidence
 	.use(AUTHZ.tedisRead)
@@ -101,13 +100,7 @@ export const readChildRunEvidenceRoute = authed.readChildRunEvidence
 		}
 		const storeHealthy = evidenceRows.eventReadAvailable;
 		const { artifactRows, eventRows, observedRunIds } = evidenceRows;
-		const artifacts = await readPersonalHomePage(
-			context,
-			{ organizationId, conversationId: dispatched.conversationId },
-			"artifacts",
-			JSON.stringify([input.delegatedTediId, input.childRunId]),
-			artifactRows.map(normalizeChildArtifact),
-		);
+		const artifacts = artifactRows.map(normalizeChildArtifact);
 		const summary = summarizeChildRuntimeEvents(eventRows);
 		const status = childRunStatusFromSummary(summary);
 		const terminalEventKind =

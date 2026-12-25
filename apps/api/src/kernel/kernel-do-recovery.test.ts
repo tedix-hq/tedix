@@ -9,19 +9,16 @@ import {
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { HomeRunSteering } from "./run-steering";
 
-const { body, startKernelTurn, wakeStorage, readPersonalHomePage } = vi.hoisted(
-	() => ({
-		body: vi.fn(),
-		startKernelTurn: vi.fn(),
-		wakeStorage: {
-			listPendingKernelWakes: vi.fn(),
-			hasPendingKernelWake: vi.fn(),
-			acknowledgeKernelWake: vi.fn(),
-			getKernelRunForRecovery: vi.fn(),
-		},
-		readPersonalHomePage: vi.fn(),
-	}),
-);
+const { body, startKernelTurn, wakeStorage } = vi.hoisted(() => ({
+	body: vi.fn(),
+	startKernelTurn: vi.fn(),
+	wakeStorage: {
+		listPendingKernelWakes: vi.fn(),
+		hasPendingKernelWake: vi.fn(),
+		acknowledgeKernelWake: vi.fn(),
+		getKernelRunForRecovery: vi.fn(),
+	},
+}));
 const transitionRun = vi.hoisted(() => vi.fn());
 const listKernelRuntimeEvents = vi.hoisted(() => vi.fn());
 vi.mock("@cloudflare/ai-chat", () => ({
@@ -40,7 +37,6 @@ vi.mock("@tedix/db/queries/kernel-run-updates", () => ({
 vi.mock("@tedix/db/queries/kernel-runtime-events/reads", () => ({
 	listKernelRuntimeEvents,
 }));
-vi.mock("./personal-home-pilot", () => ({ readPersonalHomePage }));
 vi.mock("./kernel-lazy", () => ({
 	loadHomeLiveEvents: async () => ({}),
 	loadTurnWork: async () => ({ runKernelTurnWork: body }),
@@ -102,9 +98,6 @@ function wakeFixture(rows = [wake("wake-1")]) {
 		async (_db: unknown, { runId }: { runId: string }) =>
 			completed.has(runId) ? [{ payload: { status: "completed" } }] : [],
 	);
-	readPersonalHomePage.mockImplementation(
-		async (_ctx, _scope, _kind, _key, page) => page,
-	);
 	startKernelTurn.mockImplementation(async (_db, input) => {
 		const runRowMetadata = { source: input.source };
 		runs.set(input.runId, {
@@ -144,7 +137,7 @@ function wakeFixture(rows = [wake("wake-1")]) {
 }
 
 describe("durable inbox wake receipts", () => {
-	it("replays a failed wake through the personal pilot and fences out another run", async () => {
+	it("replays a failed wake and fences out another run", async () => {
 		const row = wake("wake-1");
 		const w = wakeFixture([row]);
 		const { fake, invoke } = await w.activate();
@@ -159,19 +152,11 @@ describe("durable inbox wake receipts", () => {
 		expect(w.acked.size).toBe(0);
 		expect(startKernelTurn).toHaveBeenCalledTimes(1);
 
-		readPersonalHomePage.mockClear();
 		vi.setSystemTime(Date.now() + 30_000);
 		body.mockImplementationOnce(async (_, input) =>
 			w.finish(input, "completed"),
 		);
 		await fake.alarm();
-		expect(readPersonalHomePage).toHaveBeenCalledWith(
-			expect.anything(),
-			{ organizationId: "fictional-org", conversationId: "chat" },
-			"wakes",
-			"chat",
-			[row],
-		);
 		expect([...w.acked]).toEqual([row.id]);
 	});
 

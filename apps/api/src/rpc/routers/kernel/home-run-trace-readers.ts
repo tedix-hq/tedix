@@ -3,7 +3,6 @@ import { listHomeRunAuditReferences } from "@tedix/db/queries/kernel-home-run-tr
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
-import { readPersonalHomePage } from "../../../kernel/personal-home-pilot";
 import type { BaseContext } from "../../orpc";
 import { homeRunAuditTimeBounds } from "./home-run-trace-latency";
 import { nonNullRecord, stringFromPayload } from "./runtime-shared";
@@ -27,21 +26,14 @@ export async function readHomeRunTraceRequest(
 	const { listKernelRequestEvents } =
 		await import("@tedix/db/queries/kernel-requests/requests");
 	const events = await listKernelRequestEvents(context.db, owned);
-	const [head, ...history] =
-		owned.conversationId === row.conversationId
-			? await readPersonalHomePage(context, row, "requests", owned.id, [
-					owned,
-					...events,
-				])
-			: ([owned, ...events] as const);
 	return {
-		id: head.id,
-		version: head.version,
-		nextOwner: head.nextOwner,
-		nextAction: head.nextAction,
-		nextDueAt: head.nextDueAt,
-		snapshot: head.snapshot,
-		events: history.map((event) => ({
+		id: owned.id,
+		version: owned.version,
+		nextOwner: owned.nextOwner,
+		nextAction: owned.nextAction,
+		nextDueAt: owned.nextDueAt,
+		snapshot: owned.snapshot,
+		events: events.map((event) => ({
 			id: event.id,
 			version: event.version,
 			createdAt: event.createdAt,

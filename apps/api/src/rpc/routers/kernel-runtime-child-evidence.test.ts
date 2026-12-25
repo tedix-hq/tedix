@@ -113,9 +113,6 @@ describe("kernel runtime router: child-evidence", () => {
 				runId: "private-child",
 			},
 		]);
-		const refreshPersonalHomePage = vi.fn(
-			async (_owner, _kind, _key, rows) => rows,
-		);
 		const context = {
 			...createContext(db, { userSub: "member-1" }),
 			apiKey: undefined,
@@ -149,13 +146,7 @@ describe("kernel runtime router: child-evidence", () => {
 				learning: null,
 			},
 		});
-		const client = createKernelRuntimeClient({
-			...context,
-			env: {
-				...context.env,
-				WORKSPACE_RUNTIME: { refreshPersonalHomePage },
-			} as unknown as typeof context.env,
-		});
+		const client = createKernelRuntimeClient(context);
 		const input = { childRunId: "private-child", delegatedTediId: "tedi-cpo" };
 		await expect(client.readChildRunEvidence(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -163,7 +154,6 @@ describe("kernel runtime router: child-evidence", () => {
 		await expect(client.readRunTrace({ runId })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		expect(refreshPersonalHomePage).not.toHaveBeenCalled();
 		await db.seed(pgTables.kernelConversationGrants, [
 			grantRow({
 				conversationId,
@@ -174,24 +164,9 @@ describe("kernel runtime router: child-evidence", () => {
 		await expect(client.readChildRunEvidence(input)).resolves.toMatchObject({
 			evidence: { artifacts: [{ id: "private-artifact" }] },
 		});
-		expect(refreshPersonalHomePage).toHaveBeenCalledWith(
-			owner,
-			"artifacts",
-			'["tedi-cpo","private-child"]',
-			[expect.objectContaining({ id: "private-artifact" })],
-		);
 		await expect(client.readRunTrace({ runId })).resolves.toMatchObject({
 			trace: { request: { events: [{ id: "request-received" }] } },
 		});
-		expect(refreshPersonalHomePage).toHaveBeenCalledWith(
-			owner,
-			"requests",
-			`home:${runId}`,
-			[
-				expect.objectContaining({ id: `home:${runId}` }),
-				expect.objectContaining({ id: "request-received" }),
-			],
-		);
 	});
 
 	it("refuses child evidence without a parent run", async () => {

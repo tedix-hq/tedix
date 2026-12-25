@@ -273,14 +273,6 @@ export const kernelInboxWake = {
 			rows = rows.filter((row) => (holds?.[row.id]?.notBefore ?? 0) <= now);
 			if (rows.length === 0) return;
 		}
-		const { readPersonalHomePage } = await import("./personal-home-pilot");
-		rows = await readPersonalHomePage(
-			context,
-			scope,
-			"wakes",
-			conversationId,
-			rows,
-		);
 		if (!receipt) {
 			receipt = {
 				runId: crypto.randomUUID(),
