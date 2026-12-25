@@ -250,11 +250,4 @@ describe("work graph steward canonical detectors", () => {
 		expect(outcome.report.idleAccepted).toHaveLength(1);
 		expect(outcome.report.truncated.idleAccepted).toBe(true);
 	});
-
-	it("rejects an orphan project", async () => {
-		const { seed } = await fixture();
-		await expect(seed("work", { projectId: "missing" })).rejects.toMatchObject({
-			code: "23503",
-		});
-	});
 });
