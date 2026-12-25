@@ -1031,8 +1031,10 @@ describe("native daily-log settlement", () => {
 					);
 					ctx.storage.sql.exec(
 						"INSERT INTO cf_agents_state VALUES ('cf_state_row_id',?)",
-						JSON.stringify({ ...owner, pendingDailyEntries: [entry] }),
+						JSON.stringify(owner),
 					);
+					const entryKey = "memory:daily:entry:1";
+					ctx.storage.kv.put(entryKey, entry);
 					const admission = new RuntimeAdmissionDO(ctx.storage, owner);
 					admission.gate.initialize({
 						operationId: "baseline",
@@ -1050,7 +1052,6 @@ describe("native daily-log settlement", () => {
 					parent.state = {
 						...owner,
 						slug: "native",
-						pendingDailyEntries: [entry],
 					};
 					parent.ensureIdentity = async () => {};
 					parent.dailyLogWriteLock = Promise.resolve();
@@ -1059,6 +1060,7 @@ describe("native daily-log settlement", () => {
 						ctx.storage,
 					);
 					parent.ctx = {
+						waitUntil: ctx.waitUntil.bind(ctx),
 						id: ctx.id,
 						storage: {
 							get: ctx.storage.get.bind(ctx.storage),
@@ -1069,6 +1071,7 @@ describe("native daily-log settlement", () => {
 								put: ctx.storage.kv.put.bind(ctx.storage.kv),
 								list: ctx.storage.kv.list.bind(ctx.storage.kv),
 								delete: (key: string) => {
+									expect(transactional).toBe(true);
 									if (failDrain && key.startsWith("memory:daily:entry:"))
 										throw new Error("synthetic drain failure");
 									return ctx.storage.kv.delete(key);
@@ -1085,18 +1088,8 @@ describe("native daily-log settlement", () => {
 								}),
 						},
 					};
-					parent.setState = (next: unknown) => {
-						expect(transactional).toBe(true);
-						expect([
-							...ctx.storage.kv.list({ prefix: "memory:daily:entry:" }),
-						]).toHaveLength(1);
-						ctx.storage.sql.exec(
-							"UPDATE cf_agents_state SET state=?",
-							JSON.stringify(next),
-						);
-						parent.state = next;
-					};
 					parent.env = {
+						CORE_DATABASE_URL: env.CORE_DATABASE_URL,
 						CF_ACCOUNT_ID: "fixture",
 						ARTIFACTS: {
 							get: async () => ({
@@ -1173,20 +1166,14 @@ describe("native daily-log settlement", () => {
 						}
 						expect(queuedEntries()).toBe(failDrain ? 1 : 0);
 						expect(admission.read()?.state).toBe("quarantined");
-						expect(
-							JSON.parse(
-								ctx.storage.sql
-									.exec<{ state: string }>("SELECT state FROM cf_agents_state")
-									.toArray()[0]!.state,
-							).pendingDailyEntries,
-						).toEqual([]);
 						if (!failDrain) {
 							await ctx.storage.put(pendingKey, {
 								runId: "lost",
 								snapshot: [entry],
+								keys: [entryKey],
 								stage: "running",
 							});
-							parent.state.pendingDailyEntries = [entry];
+							ctx.storage.kv.put(entryKey, entry);
 						}
 						// Bypass the current turn check so only the original claim can stop recovery.
 						parent.assertChatTurnActive = async () => {};
@@ -1194,7 +1181,7 @@ describe("native daily-log settlement", () => {
 							/admission|claim|active|quarantined/i,
 						);
 						expect(uploads).toBe(1);
-						expect(parent.state.pendingDailyEntries).toEqual([]);
+
 						expect(queuedEntries()).toBe(1);
 					} finally {
 						globalThis.fetch = savedFetch;

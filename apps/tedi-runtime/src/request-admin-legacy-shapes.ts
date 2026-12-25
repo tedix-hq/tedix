@@ -81,7 +81,11 @@ export async function readRuntimeLegacyShapes(
 		guestRemindersWithoutOwner,
 		subAgentRowsNotPathV2,
 		outboxEntriesWithoutClass,
-		pendingDailyEntries: host.state.pendingDailyEntries?.length ?? 0,
+		pendingDailyEntries:
+			"pendingDailyEntries" in host.state &&
+			Array.isArray(host.state.pendingDailyEntries)
+				? host.state.pendingDailyEntries.length
+				: 0,
 		legacyPendingPush:
 			pendingPush !== undefined &&
 			(!Array.isArray(pendingPush?.snapshot) ||

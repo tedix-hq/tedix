@@ -30,11 +30,7 @@ export interface LedgerOutboxEntry {
 	event: TediRuntimeEvent;
 	redrives: number;
 	firstDroppedAt: number;
-	/**
-	 * Absent means terminal — entries persisted before the observational lane
-	 * existed carry no class and must keep the long terminal budget.
-	 */
-	class?: "terminal" | "observational";
+	class: "terminal" | "observational";
 }
 
 interface DeliveryBlocker {
@@ -93,7 +89,7 @@ export class RuntimeEventOutboxQueue {
 		return this.storage.delete(key);
 	}
 
-	/** Legacy storage keys need not include runId. Scan without caching payloads. */
+	/** Event IDs need not include runId. Scan without caching payloads. */
 	async *entries(runId?: string) {
 		let startAfter: string | undefined;
 		for (;;) {
@@ -121,7 +117,7 @@ export class RuntimeEventOutboxQueue {
 		// Keep observations ahead of terminals even when they span pages.
 		if (hasTerminal) {
 			for await (const row of this.entries(runId)) {
-				if (row[1].class !== "observational") yield row;
+				if (row[1].class === "terminal") yield row;
 			}
 		}
 	}

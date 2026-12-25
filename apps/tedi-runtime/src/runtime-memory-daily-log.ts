@@ -14,7 +14,7 @@ export const DAILY_LOG_FLUSH_BATCH = 50;
 const DAILY_QUEUE_PREFIX = "memory:daily:entry:";
 const PENDING_PUSH = "runtime-admission-artifacts-pending";
 const MAX_ENTRY_CHARS = 4000;
-type DailyQueueHost = Pick<RuntimeMemoryHost, "ctx" | "state" | "setState">;
+type DailyQueueHost = Pick<RuntimeMemoryHost, "ctx">;
 export interface DailyQueueRow {
 	key: string;
 	entry: DailyLogEntry;
@@ -22,7 +22,7 @@ export interface DailyQueueRow {
 interface PendingDailyPush {
 	runId: string;
 	snapshot: DailyLogEntry[];
-	keys?: string[];
+	keys: string[];
 	stage: string;
 }
 function boundedEntry(entry: DailyLogEntry): DailyLogEntry {
@@ -35,7 +35,7 @@ function boundedEntry(entry: DailyLogEntry): DailyLogEntry {
 					"\n[entry excerpt; remaining text retained in the conversation ledger]",
 	};
 }
-function queueRows(host: DailyQueueHost): DailyQueueRow[] {
+export function readDailyLogQueue(host: DailyQueueHost): DailyQueueRow[] {
 	return [
 		...host.ctx.storage.kv.list<DailyLogEntry>({ prefix: DAILY_QUEUE_PREFIX }),
 	]
@@ -51,7 +51,7 @@ function appendQueue(host: DailyQueueHost, entries: DailyLogEntry[]): void {
 			boundedEntry(entry),
 		);
 	kv.put("memory:daily:sequence", sequence);
-	const rows = queueRows(host);
+	const rows = readDailyLogQueue(host);
 	if (rows.length <= DAILY_LOG_QUEUE_CAP) return;
 	if (!kv.get("memory:daily:cap-warning")) {
 		console.warn({
@@ -82,18 +82,8 @@ function appendQueue(host: DailyQueueHost, entries: DailyLogEntry[]): void {
 	} satisfies DailyLogEntry);
 	kv.put("memory:daily:folded", count);
 }
-/** Atomically migrate legacy Agent state; every subsequent enqueue touches only DO KV. */
-export function readDailyLogQueue(host: DailyQueueHost): DailyQueueRow[] {
-	if (host.state.pendingDailyEntries?.length)
-		host.ctx.storage.transactionSync(() => {
-			appendQueue(host, host.state.pendingDailyEntries);
-			host.setState({ ...host.state, pendingDailyEntries: [] });
-		});
-	return queueRows(host);
-}
 export function dailyLogHasWork(host: DailyQueueHost): boolean {
 	return Boolean(
-		host.state.pendingDailyEntries?.length ||
 		host.ctx.storage.kv.get(PENDING_PUSH) ||
 		[...host.ctx.storage.kv.list({ prefix: DAILY_QUEUE_PREFIX, limit: 1 })]
 			.length ||
@@ -110,7 +100,7 @@ export function enqueueDailyLogPair(
 	assistant: RecentTurn,
 ): void {
 	if (isLeanContextSession(user.sessionKey)) return;
-	readDailyLogQueue(this);
+
 	const turnId = `${user.ts}-${assistant.ts}`;
 	this.ctx.storage.transactionSync(() =>
 		appendQueue(this, [
@@ -138,25 +128,19 @@ function acknowledgeDailyPush(
 	host: RuntimeMemoryHost,
 	pending: PendingDailyPush,
 	receipt: unknown,
-	remaining?: PendingDailyPush,
 ): void {
 	host.ctx.storage.transactionSync(() => {
 		const kv = host.ctx.storage.kv;
 		kv.put(`runtime-admission-artifacts:${pending.runId}`, {
 			pushReceipt: receipt,
 			snapshot: pending.snapshot,
-			complete: !remaining,
+			complete: true,
 		});
-		const ids = new Set(
-			pending.snapshot.map((e) => `${e.ts}|${e.role}|${e.turnId}`),
-		);
-		for (const row of queueRows(host))
-			if (
-				pending.keys
-					? pending.keys.includes(row.key)
-					: ids.has(`${row.entry.ts}|${row.entry.role}|${row.entry.turnId}`)
-			)
-				kv.delete(row.key);
+		for (const key of pending.keys) {
+			if (!key.startsWith(DAILY_QUEUE_PREFIX))
+				throw new Error("Invalid daily log queue key");
+			kv.delete(key);
+		}
 		const recent = kv.get<DailyLogEntry[]>("memory:daily:recent") ?? [];
 		kv.put(
 			"memory:daily:recent",
@@ -164,14 +148,12 @@ function acknowledgeDailyPush(
 		);
 		kv.put("memory:daily:lastFlushAt", new Date().toISOString());
 		kv.delete("memory:daily:lastFlushError");
-		if (remaining) kv.put(PENDING_PUSH, remaining);
-		else {
-			kv.delete(PENDING_PUSH);
-			kv.put(`memory:maintenance:result:${pending.runId}`, {
-				task: "isolate-daily-log-flush",
-				receipt,
-			});
-		}
+
+		kv.delete(PENDING_PUSH);
+		kv.put(`memory:maintenance:result:${pending.runId}`, {
+			task: "isolate-daily-log-flush",
+			receipt,
+		});
 	});
 }
 /** One bounded batch per admitted alarm. Remote reads recover lost push acknowledgments. */
@@ -185,7 +167,7 @@ export async function onDailyLogFlush(
 				"Daily logs require an original admitted maintenance operation",
 			);
 		await this.assertChatTurnActive(admittedRunId);
-		readDailyLogQueue(this);
+
 		if (this.ctx.storage.kv.get(`memory:maintenance:result:${admittedRunId}`))
 			return null;
 		await this.ensureIdentity();
@@ -211,34 +193,8 @@ export async function onDailyLogFlush(
 					this.env.ARTIFACTS,
 					prior.runId,
 				);
-				// Read the exact remote blocks before releasing the fence. If only some
-				// dates landed, retain only the missing entries and retry their original run.
-				const firstDate = utcDateSlug(prior.snapshot[0]!.ts);
-				const chunk = prior.snapshot
-					.slice(0, DAILY_LOG_FLUSH_BATCH)
-					.filter((e) => utcDateSlug(e.ts) === firstDate);
-				const processed = new Set(chunk);
-				const rest = prior.snapshot.filter((e) => !processed.has(e));
-				const chunkKeys = prior.keys?.filter((_, i) =>
-					processed.has(prior.snapshot[i]!),
-				);
-				const restKeys = prior.keys?.filter(
-					(_, i) => !processed.has(prior.snapshot[i]!),
-				);
-				const confirmed = {
-					...prior,
-					snapshot: chunk,
-					...(chunkKeys ? { keys: chunkKeys } : {}),
-				};
-				const remaining = rest.length
-					? {
-							...prior,
-							snapshot: rest,
-							...(restKeys ? { keys: restKeys } : {}),
-						}
-					: undefined;
 				const missing: DailyLogEntry[] = [];
-				for (const batch of dailyBatches(chunk)) {
+				for (const batch of dailyBatches(prior.snapshot)) {
 					const remote = await readFileFromRepo(
 						artifacts,
 						this.env.CF_ACCOUNT_ID,
@@ -264,16 +220,12 @@ export async function onDailyLogFlush(
 					});
 					if (!receipt)
 						throw new Error("Artifacts push acknowledgment is missing");
-					acknowledgeDailyPush(this, confirmed, receipt, remaining);
+					acknowledgeDailyPush(this, prior, receipt);
 				} else
-					acknowledgeDailyPush(
-						this,
-						confirmed,
-						{ reconciled: true, source: "remote-daily-log-blocks" },
-						remaining,
-					);
-				if (remaining)
-					throw new Error("Daily log push reconciliation remains pending");
+					acknowledgeDailyPush(this, prior, {
+						reconciled: true,
+						source: "remote-daily-log-blocks",
+					});
 			}
 		}
 		const rows = readDailyLogQueue(this).slice(0, DAILY_LOG_FLUSH_BATCH);

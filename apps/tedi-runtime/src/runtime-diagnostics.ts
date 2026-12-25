@@ -22,9 +22,7 @@ export async function memoryDiagnostics(
 	}
 
 	return {
-		pendingDailyEntries:
-			[...kv.list({ prefix: "memory:daily:entry:" })].length +
-			(host.state.pendingDailyEntries?.length ?? 0),
+		pendingDailyEntries: [...kv.list({ prefix: "memory:daily:entry:" })].length,
 		lastFlushAt: kv.get<string>("memory:daily:lastFlushAt") ?? null,
 		lastFlushError: kv.get<string>("memory:daily:lastFlushError") ?? null,
 		compiledDirectives: host.compiledDirectives.length,

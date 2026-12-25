@@ -286,11 +286,12 @@ function harness(
 	assert.deepEqual(failures[1].messageClass, ["SQLITE_BUSY"]);
 }
 
-// Legacy terminals must keep retrying past the observational alert threshold.
+// Terminals must keep retrying past the observational alert threshold.
 {
 	const h = harness(null, { fail: true });
 	await h.storage.put<LedgerOutboxEntry>(`${LEDGER_OUTBOX_PREFIX}run-d:3`, {
 		event: event("run-d", "3", "run.completed"),
+		class: "terminal",
 		redrives: OBSERVATIONAL_MAX_REDRIVES,
 		firstDroppedAt: 0,
 	} satisfies LedgerOutboxEntry);
@@ -344,7 +345,7 @@ function harness(
 }
 
 // A large backlog is read in bounded, uncached pages, with terminals still
-// fenced behind observations on later pages and stored under legacy keys.
+// fenced behind observations on later pages and stored under opaque event IDs.
 {
 	const h = harness(null);
 	const list = h.storage.list.bind(h.storage);
@@ -355,11 +356,12 @@ function harness(
 	};
 	await h.storage.put(`${LEDGER_OUTBOX_PREFIX}a-terminal`, {
 		event: event("commitments", "terminal", "run.completed"),
+		class: "terminal",
 		redrives: 0,
 		firstDroppedAt: Date.now(),
 	} satisfies LedgerOutboxEntry);
 	for (let index = 0; index < 18; index++) {
-		await h.storage.put(`${LEDGER_OUTBOX_PREFIX}z-legacy-${index}`, {
+		await h.storage.put(`${LEDGER_OUTBOX_PREFIX}z-event-${index}`, {
 			event: event(index === 9 ? "commitments" : "another-run", String(index)),
 			redrives: 0,
 			firstDroppedAt: Date.now(),

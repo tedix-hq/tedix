@@ -8,7 +8,7 @@ import { type HarnessLoopPolicy } from "@tedix/context-core/harness-version";
 import { type HttpPlatformClient } from "./brain/platform-client";
 import { type TelegramChannelLike } from "./telegram-config";
 import { type TraceToolStep } from "./trace-bundle-writer";
-import { type DailyLogEntry, type IdentityReadDiagnostics } from "./workspace";
+import { type IdentityReadDiagnostics } from "./workspace";
 
 /**
  * Persisted Agent state of `AgentTediDO` and the active-turn binding it hands
@@ -46,12 +46,6 @@ export interface State {
 	 * `conversation.created` event over its lifetime.
 	 */
 	ledgerConversationsSeen: string[];
-	/**
-	 * Buffered daily-log entries pending a commit to the per-tedi Artifacts repo.
-	 * {@link AgentTediDO.onDailyLogFlush} drains the durable queue in bounded
-	 * batches under an admitted maintenance operation.
-	 */
-	pendingDailyEntries: DailyLogEntry[];
 	/**
 	 * Last verified-owner subject (Descope user id) that connected to this DO.
 	 * Set from `X-Tedi-Auth-Subject` (stamped by the parent Worker's
@@ -154,7 +148,6 @@ export const INITIAL_STATE: State = {
 	identityLoaded: false,
 	systemPrompt: "",
 	ledgerConversationsSeen: [],
-	pendingDailyEntries: [],
 };
 
 /** Bounded ring size for {@link State.pendingTraceIds}. */

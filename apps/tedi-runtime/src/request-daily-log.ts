@@ -36,10 +36,7 @@ export async function readDailyLog(
 }
 
 export async function flushDailyLog(
-	host: Pick<
-		RuntimeRequestHost,
-		"ensureIdentity" | "onDailyLogFlush" | "state"
-	>,
+	host: Pick<RuntimeRequestHost, "ensureIdentity" | "onDailyLogFlush" | "ctx">,
 	hints: ReturnType<RuntimeRequestHost["hintsFromHeaders"]>,
 	adminAuthorized: () => Promise<boolean>,
 ): Promise<Response> {
@@ -49,6 +46,7 @@ export async function flushDailyLog(
 	await host.onDailyLogFlush();
 	return Response.json({
 		ok: true,
-		pending: (host.state.pendingDailyEntries ?? []).length,
+		pending: [...host.ctx.storage.kv.list({ prefix: "memory:daily:entry:" })]
+			.length,
 	});
 }

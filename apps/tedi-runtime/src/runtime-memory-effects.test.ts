@@ -109,7 +109,7 @@ function fixture() {
 			),
 	};
 	const host: any = {
-		state: { pendingDailyEntries: [], tediId: "fixture", slug: "fixture" },
+		state: { tediId: "fixture", slug: "fixture" },
 		ctx: {
 			storage: {
 				kv,
@@ -199,16 +199,11 @@ function fixture() {
 
 {
 	const f = fixture();
-	f.host.state.pendingDailyEntries = Array.from({ length: 1240 }, (_, i) => ({
-		ts: i,
-		role: "user",
-		content: `legacy ${i}`,
-		turnId: `legacy-${i}`,
-	}));
+	for (let i = 0; i < 620; i++) f.enqueue(i);
 	assert.equal(dailyLogHasWork(f.host), true);
 	const queue = readDailyLogQueue(f.host);
 	assert.ok(queue.length <= DAILY_LOG_QUEUE_CAP);
-	assert.deepEqual(f.host.state.pendingDailyEntries, []);
+
 	assert.match(queue[0]!.entry.content, /Daily log summary/);
 	duringPush = () => {
 		f.enqueue(9999);
@@ -245,31 +240,6 @@ for (const failure of ["before-write", "after-write"] as const) {
 		`recovery after a failure ${failure} writes each entry once`,
 	);
 }
-{
-	const f = fixture();
-	const snapshot = Array.from({ length: 120 }, (_, i) => ({
-		ts: i,
-		role: "user" as const,
-		content: `old push ${i}`,
-		turnId: `old-${i}`,
-	}));
-	f.rows.set("runtime-admission-artifacts-pending", {
-		runId: "legacy-push",
-		snapshot,
-		stage: "running",
-	});
-	assert.equal(dailyLogHasWork(f.host), true);
-	remoteEntries = [];
-	for (let attempt = 0; attempt < 2; attempt++)
-		await assert.rejects(
-			onDailyLogFlush.call(f.host, "legacy-push"),
-			/reconciliation remains pending/,
-		);
-	await onDailyLogFlush.call(f.host, "legacy-push");
-	assert.deepEqual(remoteEntries, snapshot);
-	assert.equal(dailyLogHasWork(f.host), false);
-}
-
 {
 	const { memoryDiagnostics } = await import("./runtime-diagnostics");
 	const f = fixture();
