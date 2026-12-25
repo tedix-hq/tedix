@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { osQuery } from "@/lib/os-query-options";
 import { goalListQueryOptions } from "@/lib/query-options/work";
 import { absoluteTime, startOfToday } from "@/lib/time";
@@ -89,6 +89,52 @@ function Picker({
 	);
 }
 
+/** Typing passes through valid but wrong dates (year 0002), so a typed date
+ * applies on Enter or when leaving the field. A calendar pick applies at once. */
+function DateField({
+	label,
+	value,
+	change,
+}: {
+	label: string;
+	value: string;
+	change: (next: string) => void;
+}) {
+	const [draft, setDraft] = useState(value);
+	const [applied, setApplied] = useState(value);
+	const typing = useRef(false);
+	if (applied !== value) {
+		setApplied(value);
+		setDraft(value);
+	}
+	const apply = (next: string) => {
+		typing.current = false;
+		if (next !== value) change(next);
+	};
+	return (
+		<label>
+			{label}
+			<Input
+				type="date"
+				value={draft}
+				onPointerDown={() => {
+					typing.current = false;
+				}}
+				onKeyDown={(e) => {
+					if (e.key === "Enter") apply(e.currentTarget.value);
+					// Space opens the calendar; it does not edit the date.
+					else if (e.key !== " ") typing.current = true;
+				}}
+				onChange={(e) => {
+					setDraft(e.target.value);
+					if (!typing.current) apply(e.target.value);
+				}}
+				onBlur={(e) => apply(e.currentTarget.value)}
+			/>
+		</label>
+	);
+}
+
 export function WorkInsights({
 	search,
 	navigate,
@@ -130,22 +176,36 @@ export function WorkInsights({
 		? (search.metric as keyof typeof metrics)
 		: undefined;
 	const insights = range ? { ...range, actorId: search.actor } : undefined;
+	// A clock tick only moves the time range, so the last report stays on screen
+	// while the next one loads. A different view never shows another view's counts.
+	const view = JSON.stringify([
+		search.period,
+		search.from,
+		search.until,
+		search.project,
+		search.goal,
+		search.actor,
+	]);
 	const query = useQuery({
 		...osQuery.workItems.listActivity.queryOptions({
 			input: { ...scope, insights, eventTypes: Object.keys(metrics), limit: 1 },
 		}),
 		enabled: !!range,
 		retry: false,
+		meta: { view },
+		placeholderData: (last, from) =>
+			from?.meta?.view === view ? last : undefined,
 	});
 	const rows = query.data?.insights;
+	const loaded = !!rows && !query.isPlaceholderData;
 	useEffect(() => {
-		if (!rows || !key || visit?.key !== key) return;
+		if (!loaded || !key || visit?.key !== key) return;
 		try {
 			localStorage.setItem(key, String(now));
 		} catch {
 			/* Storage is optional. */
 		}
-	}, [key, visit, rows, now]);
+	}, [key, visit, loaded, now]);
 	const totals = Object.entries(metrics).map(([type, label]) => {
 		const buckets = Array<number>(12).fill(0);
 		for (const row of rows ?? [])
@@ -167,12 +227,16 @@ export function WorkInsights({
 		followed.project === search.project &&
 		followed.goal === search.goal &&
 		followed.actor === search.actor;
+	const evidenceView = view + metric;
 	const evidence = useQuery({
 		...osQuery.workItems.listActivity.queryOptions({
 			input: { ...scope, insights, eventTypes: [metric], limit: 6 },
 		}),
 		enabled: !!range && selected.count > 0,
 		retry: false,
+		meta: { view: evidenceView },
+		placeholderData: (last, from) =>
+			from?.meta?.view === evidenceView ? last : undefined,
 	});
 	const max = Math.max(1, ...selected.buckets);
 	const projectOptions: Record<string, string> = { all: "All projects" };
@@ -243,22 +307,16 @@ export function WorkInsights({
 			</div>
 			{search.period === "custom" && (
 				<div className="flex flex-wrap gap-2">
-					<label>
-						From (UTC)
-						<Input
-							type="date"
-							value={search.from ?? ""}
-							onChange={(e) => update({ from: e.target.value })}
-						/>
-					</label>
-					<label>
-						Through (UTC)
-						<Input
-							type="date"
-							value={search.until ?? ""}
-							onChange={(e) => update({ until: e.target.value })}
-						/>
-					</label>
+					<DateField
+						label="From (UTC)"
+						value={search.from ?? ""}
+						change={(v) => update({ from: v })}
+					/>
+					<DateField
+						label="Through (UTC)"
+						value={search.until ?? ""}
+						change={(v) => update({ until: v })}
+					/>
 				</div>
 			)}
 			{search.actor && (
