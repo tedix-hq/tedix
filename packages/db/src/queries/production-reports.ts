@@ -80,9 +80,8 @@ export interface WorkLegacyShapeReportRow {
 	error?: "read_failed" | "deadline";
 }
 
-/** One unused table, or the leftover rows of one that stays. */
+/** One table's total, or its rows that still hold a value in an unused column. */
 export type UnusedTableCountReportRow = {
-	/** Schema-qualified when the table is outside the default schema. */
 	table: string;
 	/** The condition counted, or null for the whole table. */
 	filter: string | null;
