@@ -531,9 +531,9 @@ export async function updateWorkItemSpecification(
 	const [updatedRows] = await db.batch([
 		updateMutation,
 		updateEvent,
+		// The caller has authorized this person's edit; Work can also belong to
+		// a tedi or be edited by another admin.
 		...(params.actor.type === "user" &&
-		prior.accountableOwnerType === "user" &&
-		prior.accountableOwnerId === params.actor.id &&
 		(params.startAt === null || reassignedTo)
 			? [
 					db

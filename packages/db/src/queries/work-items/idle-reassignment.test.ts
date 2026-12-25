@@ -105,7 +105,7 @@ async function capabilityHandoff(harness = "codex") {
 	const f = await fixture(harness);
 	await f.engine.exec(`
 		UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner',
-			metadata='{"runBlock":{"kind":"capability","version":2,"interactionId":"old"}}';
+			metadata='{"runBlock":{"kind":"capability","version":3,"reroute":false,"interactionId":"old","detail":"Waiting for an executor with missing checkout"}}';
 		INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
 		VALUES ('old','org-acme','work','handoff','Review a Work blocker','Waiting for an executor with missing checkout. Review routing or arrange access before another run.','system','tedix','external_agent','t3','${now}','{"source":"work-run-block"}');
 	`);
@@ -113,24 +113,51 @@ async function capabilityHandoff(harness = "codex") {
 }
 
 it.each([
-	{ startAt: null },
-	{ executorReference: { type: "external_agent" as const, id: "opencode" } },
-])("releases a stale capability wait on owner edit %j", async (edit) => {
-	const { db, input } = await capabilityHandoff();
-	const read = () => deriveWorkItemReadiness(db, { ...input, derivedAt: now });
-	expect(await read()).toMatchObject({
-		ready: false,
-		reasons: [{ detail: expect.stringContaining("missing checkout") }],
-	});
-	const edited = await updateWorkItemSpecification(db, {
-		orgId: input.orgId,
-		workItemId: input.workItemId,
-		actor: { type: "user", id: "owner" },
-		...edit,
-	});
-	expect(edited.metadata?.specificationUpdateId).toEqual(expect.any(String));
-	expect((await read()).ready).toBe(true);
-});
+	["owner", "user", { startAt: null }, "cancelled"],
+	[
+		"owner",
+		"user",
+		{ executorReference: { type: "external_agent" as const, id: "opencode" } },
+		"cancelled",
+	],
+	["other-admin", "user", { startAt: null }, "cancelled"],
+	["owner", "tedi", { startAt: null }, "cancelled"],
+	// The request stays open for its reader, but no longer holds the Work.
+	["owner", "user", { description: "Grant is in place" }, "open"],
+	["owner", "user", { priority: "high" as const }, "open"],
+])(
+	"releases a capability wait when %s edits %s-owned Work %j",
+	async (actorId, ownerType, edit, status) => {
+		const { db, engine, input } = await capabilityHandoff();
+		await engine.query(
+			"UPDATE work_items SET accountable_owner_type=$1, work_class='maintenance', purpose_exception_expires_at='2027-01-01T00:00:00.000Z'",
+			[ownerType],
+		);
+		const read = () =>
+			deriveWorkItemReadiness(db, { ...input, derivedAt: now });
+		expect(await read()).toMatchObject({
+			ready: false,
+			reasons: [{ detail: expect.stringContaining("missing checkout") }],
+		});
+		await updateWorkItemSpecification(db, {
+			orgId: input.orgId,
+			workItemId: input.workItemId,
+			actor: { type: "user", id: actorId },
+			...edit,
+		});
+		const after = await read();
+		expect(after.ready).toBe(true);
+		// Nothing left over stops the runner from choosing a tool either.
+		expect(after.reassignmentWait).toBeUndefined();
+		expect(
+			(
+				await engine.query(
+					"SELECT status FROM work_interactions WHERE id='old'",
+				)
+			).rows[0],
+		).toEqual({ status });
+	},
+);
 
 it.each([
 	["missing source checkout", "codex", "cancelled"],

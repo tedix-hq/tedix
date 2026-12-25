@@ -19,7 +19,11 @@ import {
 	requiresOwnerApproval,
 } from "@tedix/api-contract/utils/human-only-ask";
 
-/** Shared by the Work board, dispatcher selection and atomic Attempt start. */
+/**
+ * Shared by the Work board, dispatcher selection and atomic Attempt start.
+ * A block holds only the Work version it was recorded on: any later edit
+ * releases it, whether or not its request is still open.
+ */
 export function workRunBlockWait(db: DbQueryClient, now: string) {
 	const item = workItems;
 	const items = workItems;
@@ -78,15 +82,6 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 				OR ${field("handoff")} IS NOT NULL THEN ${field("detail")} END
 			WHEN 'done' THEN ${field("detail")}
 		END
-		WHEN ${item.executorType} = 'external_agent' AND ${item.dispatchState} = 'ready'
-		THEN (SELECT left(split_part(split_part(request.prompt, ' (runner wrote:', 1), '. Review routing', 1), 240)
-			FROM ${interactions} request
-			WHERE request.org_id = ${item.orgId} AND request.work_item_id = ${item.id}
-			AND request.kind = 'handoff' AND request.creator_type = 'system'
-			AND request.source = 'work-run-block' AND request.status = 'open'
-			AND (request.expires_at IS NULL OR request.expires_at > ${now})
-			AND request.prompt LIKE 'Waiting for an executor with %'
-			ORDER BY request.created_at, request.id LIMIT 1)
 	END`}`;
 }
 

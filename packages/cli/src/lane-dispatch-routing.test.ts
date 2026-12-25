@@ -838,10 +838,6 @@ it.each([
 	["any-local", { ready: false, state: "approval_blocked" }],
 	["any-local", { ready: false, reassignmentWait: "Waiting on a handoff" }],
 	["codex", { ready: false, state: "approval_blocked" }],
-	[
-		"opencode",
-		{ ready: true, reassignmentWait: "Reassignment is waiting on a person" },
-	],
 ])("waits before asking Clef for %s Work (%p)", async (assigned, readiness) => {
 	const f = fixture();
 	f.item.executorId = assigned;
@@ -866,24 +862,26 @@ it.each([
 	expect(f.control.events).toContain("start");
 });
 
-it("does not apply a Clef pick if a handoff opens during routing", async () => {
+it("keeps ready Work on its own tool, and starts it, if a handoff opens during routing", async () => {
 	const f = fixture();
 	f.item.executorId = "opencode";
 	f.control.clefPick = "codex";
 	f.control.onChooseTool = () => {
 		f.control.readiness = {
 			ready: true,
-			reassignmentWait: "Reassignment is waiting on a person",
+			reassignmentWait: "Reassignment is waiting on a handoff",
 		};
+		f.control.clefPick = undefined;
 	};
-	const runner = f.create();
-	await pass(runner);
-	await pass(runner);
-	expect(f.control.toolChoices.filter((choice) => !choice.shadow)).toHaveLength(
-		1,
-	);
+	await pass(f.create());
+	const offers = f.control.toolChoices.filter((choice) => !choice.shadow);
+	expect(offers).toHaveLength(2);
+	expect(offers[1]!.tools.map(({ executor }) => executor)).toEqual([
+		"opencode",
+	]);
 	expect(f.control.events).not.toContain("edit");
-	expect(f.control.events).not.toContain("start");
+	expect(f.item.executorId).toBe("opencode");
+	expect(f.control.events).toContain("start");
 });
 
 it("keeps a refused assignment across restarts and retries the move only on a new revision", async () => {

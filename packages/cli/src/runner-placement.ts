@@ -156,7 +156,11 @@ export class RunnerToolChoice {
 		return route ? { route, pick } : {};
 	}
 
-	private async readinessBlock(item: DispatchItem, reads?: PollWorkReads) {
+	/** Why Work cannot start now, or, when it can, why it cannot change tools. */
+	private async readinessBlock(
+		item: DispatchItem,
+		reads?: PollWorkReads,
+	): Promise<{ blocker?: string; moveWait?: string }> {
 		const readiness = reads
 			? await reads.readiness(item)
 			: (await readReadinessProjection(this.host.call, [item.id])).find(
@@ -164,13 +168,17 @@ export class RunnerToolChoice {
 						workItem.id === item.id && workItem.version === item.version,
 				)?.readiness;
 		if (!readiness)
-			return "Work changed or was missing during the readiness check";
-		if (readiness.reassignmentWait || readiness.ready !== true)
-			return (
-				readiness.reassignmentWait ??
-				readiness.reasons?.[0]?.detail ??
-				"Work is not ready for reassignment"
-			);
+			return {
+				blocker: "Work changed or was missing during the readiness check",
+			};
+		if (readiness.ready !== true)
+			return {
+				blocker:
+					readiness.reassignmentWait ??
+					readiness.reasons?.[0]?.detail ??
+					"Work is not ready for reassignment",
+			};
+		return { moveWait: readiness.reassignmentWait };
 	}
 
 	async moveIdle(
@@ -192,7 +200,8 @@ export class RunnerToolChoice {
 			};
 		this.pendingMoves.add(key);
 		try {
-			const reason = await this.readinessBlock(item);
+			const { blocker, moveWait } = await this.readinessBlock(item);
+			const reason = blocker ?? moveWait;
 			if (reason) return { reason };
 
 			const from = item.executorId ?? String(assignedExecutor(item));
@@ -360,10 +369,22 @@ export class RunnerToolChoice {
 		}
 		// A routing decision is recorded by the server even if admission would
 		// refuse it. Use this pass's readiness before asking for a new pick.
-		const blocker = await this.readinessBlock(item, reads);
+		const { blocker, moveWait } = await this.readinessBlock(item, reads);
 		if (blocker) {
 			this.host.log("tool-choice-deferred", item.id, blocker);
 			return null;
+		}
+		// An open request stops a move, not a start: ready Work still gets a
+		// model on the tool it already has.
+		if (moveWait && eligible.some((executor) => executor !== from)) {
+			this.host.log("tool-choice-deferred", item.id, moveWait);
+			const assigned = eligible.find((executor) => executor === from);
+			return assigned
+				? this.chooseTool(item, previous, [assigned], failedAttemptId, {
+						reads,
+						refusedMove,
+					})
+				: null;
 		}
 		const ask = async ({ tools = live.tools, shadow = false } = {}) => {
 			try {

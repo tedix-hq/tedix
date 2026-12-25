@@ -1,10 +1,10 @@
-import { booleanValue, jsonRead } from "../../core-store/pg-sql";
 import { workInteractions, workItems } from "../../schema-pg/core";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { isReviewWork } from "./human-wait";
 import { isProposalDigest } from "./proposal-digests";
+import { workRunBlockWait } from "./run-block-waits";
 
 /**
  * The first open request that keeps routing from changing the executor.
@@ -13,15 +13,12 @@ import { isProposalDigest } from "./proposal-digests";
  * opencode Work (19 items, then 38) while the dispatcher admitted nothing.
  * On 18 Dec 2026 a system "Review your unanswered ask" question to a Codex
  * session at its usage limit held ready ops Work on any-local the same way.
+ * A run blocker's handoff waits only while its block holds: on 25 Dec 2026
+ * handoffs from earlier Work versions kept ready t3 Work from starting.
  */
 export function reassignmentWait(db: DbQueryClient, now: string) {
 	const item = workItems;
 	const request = workInteractions;
-	const capabilityReroute = sql`coalesce((
-		${jsonRead(item.metadata, ["runBlock", "version"], "number")} = ${item.version}
-		AND ${jsonRead(item.metadata, ["runBlock", "kind"])} = 'capability'
-		AND ${jsonRead(item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(true)}
-	), false)`;
 	return sql<
 		string | null
 	>`CASE WHEN ${item.executorType} = 'external_agent' AND ${item.dispatchState} = 'ready'
@@ -37,7 +34,8 @@ export function reassignmentWait(db: DbQueryClient, now: string) {
 		AND ${request.status} = 'open' AND (${request.expiresAt} IS NULL OR ${request.expiresAt} > ${now})
 		AND NOT ${isProposalDigest(db)}
 		AND coalesce(${request.source}, '') <> ${COMMITMENT_REMINDER_SOURCE}
-		AND NOT (${capabilityReroute} AND ${request.kind} = 'handoff' AND coalesce(${request.source}, '') = 'work-run-block')
+		AND NOT (${request.kind} = 'handoff' AND ${request.creatorType} = 'system'
+			AND coalesce(${request.source}, '') = 'work-run-block' AND ${workRunBlockWait(db, now)} IS NULL)
 		AND NOT (${isReviewWork(db)} AND coalesce(${request.source}, '') = 'deadline-decisions')
 		AND NOT (${request.kind} IN ('coordination', 'question') AND coalesce(${request.targetType}, '') IN ('external_agent', 'tedi'))
 		ORDER BY ${request.createdAt}, ${request.id} LIMIT 1) END`;
