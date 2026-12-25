@@ -19,10 +19,27 @@ import {
 	type StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { DbQueryClient } from "../../query-client";
-import { machineToolCalls } from "../../schema-pg/core";
+import { machineToolCalls, workstationLeases } from "../../schema-pg/core";
 import type { MachineToolCallRequesterType } from "../../schema/machines";
 import { buildSettleOverdueStatement } from "./call-timeouts";
 import type { MachineCommandRecovery } from "../durable-sqlite/organization-machine-rpc";
+
+export async function readMachineHistoryPreflight(db: DbQueryClient) {
+	const calls = await db
+		.select({ orgId: machineToolCalls.orgId, id: machineToolCalls.id })
+		.from(machineToolCalls)
+		.limit(10_001);
+	if (calls.length > 10_000)
+		throw new Error("Machine history exceeds report limit");
+	const [leases] = await db
+		.select({
+			inlineLeases: sql<number>`count(*)::int`,
+			withoutOrganization: sql<number>`count(*) FILTER (WHERE ${workstationLeases.orgId} IS NULL)::int`,
+		})
+		.from(workstationLeases)
+		.where(isNull(workstationLeases.payloadRevision));
+	return { calls, leases };
+}
 
 /** How many calls may wait for one machine before new ones are refused. */
 export const MACHINE_TOOL_CALL_MAX_WAITING = 20;

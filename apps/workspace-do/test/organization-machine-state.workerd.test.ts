@@ -39,6 +39,34 @@ const call = (id: string) => ({
 	requestedById: "person",
 });
 
+test("history preflight counts only this organization's copies without initializing an idle store", async () => {
+	const owner = store(orgId);
+	const ids = ["local", "shared"];
+	expect(await owner.pilotMachineCallCoverage({ orgId, ids })).toBe(0);
+	await runInDurableObject(owner, (_, state) => {
+		expect(
+			state.storage.sql
+				.exec("SELECT name FROM sqlite_master WHERE name='machine_tool_calls'")
+				.toArray(),
+		).toEqual([]);
+	});
+	await owner.pilotMachineCallCreate({
+		orgId,
+		call: call("local"),
+		maxWaiting: 20,
+		at,
+	});
+	expect(await owner.pilotMachineCallCoverage({ orgId, ids })).toBe(1);
+	await runInDurableObject(owner, (instance) => {
+		expect(() =>
+			(instance as OrganizationInteractionStore).pilotMachineCallCoverage({
+				orgId: "other",
+				ids,
+			}),
+		).toThrow("organization mismatch");
+	});
+});
+
 test("the organization queue recovers a never-claimed command only once; Stop wins before pickup", async () => {
 	const owner = store(orgId);
 	const firstExpiry = "2026-12-01T12:01:00.000Z";

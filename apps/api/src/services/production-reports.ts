@@ -20,6 +20,7 @@ import {
 	runLegacyDisplayStates,
 	runLegacySkillRunFallbacks,
 	runMemoryPreflight,
+	runMachineHistoryPreflight,
 	runOrganizationStoreCounts,
 	runRetentionBacklog,
 	runRetiredPluginTables,
@@ -133,6 +134,7 @@ const RUNNERS: Record<
 	legacy_identity_preflight: runIdentityPreflight,
 	legacy_memory_preflight: runMemoryPreflight,
 	legacy_cms_docs_preflight: runCmsDocsPreflight,
+	machine_history_preflight: runMachineHistoryPreflight,
 	organization_store_counts: runOrganizationStoreCounts,
 	unused_table_counts: runUnusedTableCounts,
 };

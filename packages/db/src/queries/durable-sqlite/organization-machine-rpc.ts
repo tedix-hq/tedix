@@ -157,6 +157,10 @@ export interface OrganizationMachineRuntime extends WorkstationLeasePayloadStore
 		maxWaiting: number;
 		at?: string;
 	}): Promise<OrganizationMachineCall | null>;
+	organizationMachineCallCoverage(input: {
+		orgId: string;
+		ids: string[];
+	}): Promise<number>;
 	organizationMachineCallRead(input: {
 		orgId: string;
 		id: string;

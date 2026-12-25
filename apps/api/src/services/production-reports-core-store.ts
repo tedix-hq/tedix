@@ -38,6 +38,8 @@ import {
 	readUnreservedTokenCallTotals,
 	WALLET_CUTOVER_DAY,
 } from "@tedix/db/queries/billing/unreserved-token-calls";
+import { readMachineHistoryPreflight } from "@tedix/db/queries/machines/tool-calls";
+import { organizationMachineRuntime } from "./organization-machine";
 import type { BaseContext } from "../rpc/context";
 import type {
 	ProductionReportRun,
@@ -294,6 +296,34 @@ export const runCmsDocsPreflight = preflightRunner(
 	"legacy_cms_docs_preflight",
 	readCmsDocsPreflight,
 );
+export async function runMachineHistoryPreflight(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const runtime = organizationMachineRuntime(input.context.env);
+	const { calls, leases } = await readMachineHistoryPreflight(input.context.db);
+	let sharedOnly = 0;
+	for (const [orgId, rows] of Map.groupBy(calls, (row) => row.orgId)) {
+		for (let offset = 0; offset < rows.length; offset += 500) {
+			if (Date.now() >= input.deadline)
+				throw new Error("Machine history report timed out");
+			const ids = rows.slice(offset, offset + 500).map((row) => row.id);
+			const copied = await runtime.organizationMachineCallCoverage({
+				orgId,
+				ids,
+			});
+			if (!Number.isInteger(copied) || copied < 0 || copied > ids.length)
+				throw new Error("Invalid machine history count");
+			sharedOnly += ids.length - copied;
+		}
+	}
+	return {
+		rows: [{ sharedCalls: calls.length, sharedOnly, ...leases }],
+		complete: true,
+		nextCursor: null,
+		store: "postgres",
+	};
+}
+
 export const runOrganizationStoreCounts = preflightRunner(
 	"organization_store_counts",
 	readOrganizationStoreCounts,

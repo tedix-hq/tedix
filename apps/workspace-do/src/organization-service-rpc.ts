@@ -81,6 +81,7 @@ export abstract class OrganizationServiceRpc
 			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
 			pilotAgentSessionEntry: OrganizationWorkStateRuntime["organizationAgentSessionEntry"];
 			pilotMachineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
+			pilotMachineCallCoverage: OrganizationMachineRuntime["organizationMachineCallCoverage"];
 			pilotMachineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
 			pilotMachineCallsList: OrganizationMachineRuntime["organizationMachineCallsList"];
 			pilotMachineTediCalls: OrganizationMachineRuntime["organizationMachineTediCalls"];
@@ -183,6 +184,10 @@ export abstract class OrganizationServiceRpc
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).pilotMachineCallCreate(input);
+	}
+
+	organizationMachineCallCoverage(input: { orgId: string; ids: string[] }) {
+		return this.#interactionStore(input.orgId).pilotMachineCallCoverage(input);
 	}
 
 	organizationMachineCallRead(

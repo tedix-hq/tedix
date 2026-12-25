@@ -244,6 +244,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	machine_history_preflight: {
+		title: "Shared-only computer calls and inline leases",
+		description:
+			"Reads all shared call IDs, including older dates people can still list. Counts IDs missing from their organization's store and leases without a payload revision. Returns counts only. Refuses more than 10,000 calls. Does not run store cleanup.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+		postgresOnly: true,
+	},
 	organization_store_counts: {
 		title: "Work rows per organization in the core store",
 		description:

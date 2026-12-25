@@ -392,7 +392,28 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return sync.respond(this.#pilotHost, orgId, input);
 	}
 
-	#store(orgId: string) {
+	// A preflight must not initialize the schema or run its cleanup statements.
+	pilotMachineCallCoverage({ orgId, ids }: { orgId: string; ids: string[] }) {
+		this.#assertOwner(orgId);
+		if (ids.length > 500) throw new Error("Too many machine call ids");
+		const { sql } = this.ctx.storage;
+		if (
+			!sql
+				.exec(
+					"SELECT 1 FROM sqlite_master WHERE type='table' AND name='machine_tool_calls'",
+				)
+				.toArray().length
+		)
+			return 0;
+		return sql
+			.exec<{ n: number }>(
+				"SELECT count(*) AS n FROM machine_tool_calls WHERE id IN (SELECT value FROM json_each(?))",
+				JSON.stringify(ids),
+			)
+			.one().n;
+	}
+
+	#assertOwner(orgId: string) {
 		const expected = durableObjectIdFromName(
 			this.env.ORGANIZATION_INTERACTIONS,
 			this.env,
@@ -400,6 +421,10 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		);
 		if (!orgId || !expected.equals(this.ctx.id))
 			throw new Error("Interaction store organization mismatch");
+	}
+
+	#store(orgId: string) {
+		this.#assertOwner(orgId);
 		const { sql } = this.ctx.storage;
 		if (!this.#initialized) {
 			sql.exec(INTERACTION_STORE_SCHEMA);
