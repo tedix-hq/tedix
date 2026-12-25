@@ -1,13 +1,13 @@
 import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { createHash } from "node:crypto";
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
-import { setAttemptStepLog } from "./attempt-checkout";
+import { appendAttemptStepLog, setAttemptStepLog } from "./attempt-checkout";
 import { resolveStoredLoginAuth } from "./auth-resolve";
 import { resolveCodeResult } from "./code-result";
 import { fileDiscoveryCache } from "./discovery-cache";
@@ -127,7 +127,7 @@ export function createRuntimeStepPoller(
 		before: string | undefined,
 		signal: AbortSignal,
 	) => Promise<unknown>,
-	writeStep: (record: Record<string, unknown>) => void,
+	writeStep: (record: Record<string, unknown>) => void | Promise<void>,
 	now = () => performance.now(),
 ) {
 	const seenEventIds = new Set<string>();
@@ -155,7 +155,7 @@ export function createRuntimeStepPoller(
 					if (typeof item.id !== "string" || seenEventIds.has(item.id))
 						continue;
 					const record = tediRuntimeEventToStepRecord(item);
-					if (record) writeStep(record);
+					if (record) await writeStep(record);
 					seenEventIds.add(item.id);
 				}
 				const nextBefore = page.nextBefore;
@@ -347,9 +347,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 								AbortSignal.any([signal, stepSignal]),
 							),
 						(record) =>
-							appendFileSync(stepLogPath, JSON.stringify(record) + "\n", {
-								mode: 0o600,
-							}),
+							appendAttemptStepLog(stepLogPath, JSON.stringify(record) + "\n"),
 					)
 				: undefined;
 		let answer = "";

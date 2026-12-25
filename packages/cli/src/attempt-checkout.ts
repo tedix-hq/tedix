@@ -1,12 +1,5 @@
-import {
-	appendFile,
-	lstat,
-	readFile,
-	rename,
-	rm,
-	writeFile,
-} from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { lstat, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import * as z from "zod";
@@ -61,6 +54,8 @@ export type AttemptRegistration = z.infer<typeof RegistrationSchema>;
 
 const ENDED =
 	"This task's Attempt has ended or its checkout is closed; nothing was run";
+const LOG_NOT_OPEN =
+	"The task's log is not open, so nothing may run without approval";
 
 const attemptDirectory = (configDir: string, id: string) =>
 	join(configDir, "machine-workspaces", id);
@@ -88,13 +83,41 @@ export async function registerAttemptCheckout(
 	);
 }
 
-/** Names the file whose lines become the Attempt's log. The turn calls it. */
+/** Opens the Attempt's log before the turn starts, preserving any existing steps. */
 export async function setAttemptStepLog(
 	configDir: string,
 	id: string,
 	path: string,
 ) {
+	try {
+		await writeFile(path, "", { flag: "ax", mode: 0o600 });
+	} catch (error) {
+		if (
+			(error as NodeJS.ErrnoException).code !== "EEXIST" ||
+			!(await lstat(path)).isFile()
+		)
+			throw error;
+	}
 	await writeWhole(join(attemptDirectory(configDir, id), STEP_LOG), path);
+}
+
+/** Only registration may create the log. All later writes require a regular file. */
+export async function appendAttemptStepLog(path: string, text: string) {
+	const file = await open(
+		path,
+		constants.O_WRONLY |
+			constants.O_APPEND |
+			constants.O_NOFOLLOW |
+			constants.O_NONBLOCK,
+	).catch((cause) => {
+		throw new Error(LOG_NOT_OPEN, { cause });
+	});
+	try {
+		if (!(await file.stat()).isFile()) throw new Error(LOG_NOT_OPEN);
+		await file.appendFile(text);
+	} finally {
+		await file.close();
+	}
 }
 
 /** Withdraws the registration, then ends whatever still runs in the sandbox. */
@@ -164,11 +187,8 @@ export function attemptCheckouts(options: {
 		const path = await readFile(join(directory, STEP_LOG), "utf8").catch(
 			() => undefined,
 		);
-		if (!path || !(await lstat(path).catch(() => undefined))?.isFile())
-			throw new Error(
-				"The task's log is not open, so nothing may run without approval",
-			);
-		await appendFile(
+		if (!path) throw new Error(LOG_NOT_OPEN);
+		await appendAttemptStepLog(
 			path,
 			events.map((event) => `${JSON.stringify(event)}\n`).join(""),
 		);

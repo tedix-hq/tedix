@@ -22,7 +22,9 @@ test("throttles event bursts and flushes older pages before returning", async ()
 				nextBefore: start ? String(start) : null,
 			};
 		},
-		(step) => logged.push(step.name),
+		(step) => {
+			logged.push(step.name);
+		},
 		() => now,
 	);
 

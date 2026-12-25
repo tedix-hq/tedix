@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -78,7 +80,6 @@ async function lane(expiresAt = Date.now() + 60_000) {
 	git(source, "worktree", "add", "-q", "--detach", checkout);
 	writeFileSync(join(root, "owner.txt"), "OWNER-FILE");
 	const log = join(root, "steps.jsonl");
-	writeFileSync(log, "");
 	const workspace = await adoptMachineWorkspace(
 		root,
 		checkout,
@@ -318,8 +319,25 @@ describe.if(process.platform === "darwin")("a tedi's own checkout", () => {
 		expect(existsSync(join(root, "machine-workspaces", workspace))).toBe(false);
 	}, 60_000);
 
-	test("needs its own registration, an open log and the server's present consent", async () => {
-		const { root, checkout, log, call, run } = await lane();
+	test("runs the first command before a step is polled and refuses later commands without a writable log", async () => {
+		const { checkout, log, run, steps } = await lane();
+		expect(readFileSync(log, "utf8")).toBe("");
+		expect(statSync(log).mode & 0o777).toBe(0o600);
+		expect(await run("true")).toStartWith("Exit code 0");
+		expect(steps()).toContainEqual({ kind: "command", text: "true" });
+
+		chmodSync(log, 0o400);
+		expect(await run("touch no")).toStartWith("REFUSED");
+		rmSync(log);
+		expect(await run("touch no")).toContain("log is not open");
+		expect(existsSync(log)).toBe(false);
+		mkdirSync(log);
+		expect(await run("touch no")).toContain("log is not open");
+		expect(existsSync(join(checkout, "no"))).toBe(false);
+	}, 60_000);
+
+	test("needs its own registration and the server's present consent", async () => {
+		const { root, checkout, call } = await lane();
 		expect(
 			await call(
 				"run_command",
@@ -332,8 +350,6 @@ describe.if(process.platform === "darwin")("a tedi's own checkout", () => {
 		expect(
 			await call("run_command", { workspace: other, command: "touch no" }),
 		).toContain("Attempt has ended");
-		rmSync(log);
-		expect(await run("touch no")).toContain("log is not open");
 		expect(existsSync(join(checkout, "no"))).toBe(false);
 	}, 60_000);
 });
