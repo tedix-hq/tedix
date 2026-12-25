@@ -43,9 +43,13 @@ import { dependencySeedKey } from "./lane-dependency-seed";
  * MUST spawn git with {@link detachedGitEnv}: the pre-push hook runs suites
  * with `GIT_DIR` pointing at the real repository, and a child git that
  * inherits it ignores its own `cwd`.
+ *
+ * `git commit` otherwise leaves a detached `git maintenance` running in the
+ * checkout. On a busy Mac it outlives the commit, and retention then rightly
+ * keeps the folder because a process still uses it.
  */
 function git(cwd: string, args: string[]): string {
-	return execFileSync("git", args, {
+	return execFileSync("git", ["-c", "maintenance.auto=false", ...args], {
 		cwd,
 		encoding: "utf8",
 		env: detachedGitEnv(),
