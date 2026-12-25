@@ -300,13 +300,11 @@ import type {
  * Core Postgres schema: the source `db:migrate:generate` diffs to write
  * drizzle-pg migrations. Edit these tables directly.
  *
- * Drizzle cannot declare these deployed objects, so their drizzle-pg
- * migrations own them and the schema must not redeclare them:
+ * The following deployed objects stay owned by drizzle-pg migrations:
  * - every trigger and trigger function;
  * - the partitioned kernel_archive_pilot.kernel_runtime_events rehearsal table;
- * - memory_facts.recall_vector (trigger-maintained) and its GIN index, and
- *   docs_releases.release_order and docs_sites.active_release_id, read through
- *   raw SQL so full-row reads keep the shared D1 row shape;
+ * - memory_facts.recall_vector and its GIN index, so ordinary full-row reads
+ *   and portable snapshots do not load the trigger-maintained search vector;
  * - the retired tables cutover_changes, tedi_tasks, work_approval_executions,
  *   work_case_dependencies and work_item_projections, kept until a reviewed
  *   drop migration removes them.
@@ -4660,6 +4658,9 @@ export const docsReleases = pgTable(
 		actorType: text("actor_type").notNull(),
 		actorId: text("actor_id").notNull(),
 		actorSessionId: text("actor_session_id"),
+		releaseOrder: bigint("release_order", {
+			mode: "bigint",
+		}).generatedAlwaysAsIdentity(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -4721,6 +4722,7 @@ export const docsSites = pgTable(
 			.notNull()
 			.default("active"),
 		activeBuildId: text("active_build_id"),
+		activeReleaseId: text("active_release_id"),
 		latestBuildId: text("latest_build_id"),
 		createdAt: text("created_at")
 			.notNull()

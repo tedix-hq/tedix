@@ -1,8 +1,11 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, getColumns } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { DocsSite } from "../../schema/docs-sites";
 import { docsNow } from "./clock";
 import { docsSites, organizations } from "../../schema-pg/core";
+
+export const { activeReleaseId: _activeReleaseId, ...docsSiteColumns } =
+	getColumns(docsSites);
 
 export interface UpsertDocsSiteParams {
 	id?: string;
@@ -37,7 +40,7 @@ export async function getDocsSiteById(
 	id: string,
 ): Promise<DocsSite | null> {
 	const [site] = await db
-		.select()
+		.select(docsSiteColumns)
 		.from(docsSites)
 		.where(eq(docsSites.id, id))
 		.limit(1);
@@ -70,7 +73,7 @@ export function listDocsSites(
 	orgSlug: string,
 ): Promise<DocsSite[]> {
 	return db
-		.select()
+		.select(docsSiteColumns)
 		.from(docsSites)
 		.where(eq(docsSites.orgSlug, orgSlug))
 		.orderBy(desc(docsSites.createdAt))
@@ -87,7 +90,7 @@ export async function setDocsSiteStatus(
 		.where(
 			and(eq(docsSites.id, params.id), eq(docsSites.orgSlug, params.orgSlug)),
 		)
-		.returning();
+		.returning(docsSiteColumns);
 	return site ?? null;
 }
 
@@ -138,7 +141,7 @@ export async function upsertDocsSite(
 			},
 			setWhere: eq(docsSites.orgSlug, params.orgSlug),
 		})
-		.returning();
+		.returning(docsSiteColumns);
 	if (!site || site.orgSlug !== params.orgSlug) {
 		throw new Error("Site not found or tenant ownership mismatch");
 	}

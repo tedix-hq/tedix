@@ -4,14 +4,17 @@ import type { DbQueryClient } from "../../query-client";
 import type { DocsRelease, DocsSite } from "../../schema/docs-sites";
 import { docsReleases, docsSites } from "../../schema-pg/core";
 import { getDocsBuild } from "./builds";
-import { getDocsSiteById } from "./sites";
+import { docsSiteColumns, getDocsSiteById } from "./sites";
 import { docsNow } from "./clock";
 
-const releaseOrder = sql`${docsReleases}.${sql.identifier("release_order")}`;
+const { releaseOrder, ...docsReleaseColumns } = getColumns(docsReleases);
 
-function pgRow(alias: string, table: typeof docsSites | typeof docsReleases) {
+function pgRow(
+	alias: string,
+	columns: typeof docsSiteColumns | typeof docsReleaseColumns,
+) {
 	return sql`jsonb_build_object(${sql.join(
-		Object.entries(getColumns(table)).flatMap(([key, column]) => [
+		Object.entries(columns).flatMap(([key, column]) => [
 			sql`${key}::text`,
 			sql`${sql.identifier(alias)}.${sql.identifier(column.name)}`,
 		]),
@@ -56,7 +59,7 @@ export function listDocsReleases(
 	siteId: string,
 ): Promise<DocsRelease[]> {
 	return db
-		.select()
+		.select(docsReleaseColumns)
 		.from(docsReleases)
 		.where(eq(docsReleases.siteId, siteId))
 		.orderBy(desc(docsReleases.createdAt), desc(releaseOrder))
@@ -114,7 +117,7 @@ export async function activateDocsBuild(
 			and(
 				// A source-row CAS is rechecked after a row-lock wait;
 				// a latest-receipt subquery alone can retain its old snapshot.
-				sql`${docsSites}.${sql.identifier("active_release_id")} = ${guard.previousReleaseId}`,
+				eq(docsSites.activeReleaseId, guard.previousReleaseId),
 				eq(docsSites.canonicalUrl, guard.canonicalUrl),
 				eq(docsSites.status, "active"),
 				eq(docsSites.accessMode, "public"),
@@ -158,11 +161,8 @@ export async function activateDocsBuild(
 			.set({ activeBuildId: params.buildId, updatedAt: docsNow })
 			.where(activationScope)
 			.returning({
-				...getColumns(docsSites),
-				receiptId:
-					sql<string>`${docsSites}.${sql.identifier("active_release_id")}`.as(
-						"receipt_id",
-					),
+				...docsSiteColumns,
+				receiptId: sql<string>`${docsSites.activeReleaseId}`.as("receipt_id"),
 			}),
 	);
 	const recorded = pgDb.$with("recorded").as(
@@ -173,13 +173,13 @@ export async function activateDocsBuild(
 					.select({ id: activated.receiptId, ...releaseValues })
 					.from(activated),
 			)
-			.returning(),
+			.returning(docsReleaseColumns),
 	);
 	const [result] = await pgDb
 		.with(activated, recorded)
 		.select({
-			site: sql<DocsSite>`${pgRow("activated", docsSites)}`.as("site"),
-			release: sql<DocsRelease>`${pgRow("recorded", docsReleases)}`.as(
+			site: sql<DocsSite>`${pgRow("activated", docsSiteColumns)}`.as("site"),
+			release: sql<DocsRelease>`${pgRow("recorded", docsReleaseColumns)}`.as(
 				"release",
 			),
 		})

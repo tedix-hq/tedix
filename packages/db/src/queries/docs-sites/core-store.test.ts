@@ -318,7 +318,9 @@ describe("docs registry core store", () => {
 		);
 		const result = await activateDocsBuild(db, guarded);
 		expect(result.site).toMatchObject({ activeBuildId: "marker-next" });
-		expect(result.site).not.toHaveProperty("active_release_id");
+		expect(result.site).not.toHaveProperty("activeReleaseId");
+		expect(result.release).not.toHaveProperty("releaseOrder");
+		expect(await getDocsSiteById(db, created.id)).toEqual(result.site);
 		expect(
 			await db.get(
 				sql`SELECT active_release_id FROM ${docsSites} WHERE ${docsSites.id} = ${created.id}`,
