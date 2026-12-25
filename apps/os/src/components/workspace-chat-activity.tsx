@@ -156,7 +156,8 @@ export function Activity({
 					<Badge variant="warning">Result unknown</Badge>
 				) : failed ? (
 					<Badge variant="secondary">Failed</Badge>
-				) : approval ? (
+				) : approval &&
+				  (approval.decision || approval.execution || approval.staged) ? (
 					<Badge variant={approvalBadge(approval)}>
 						{approvalStatus(approval)}
 					</Badge>

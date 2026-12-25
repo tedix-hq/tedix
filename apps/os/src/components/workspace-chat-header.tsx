@@ -1,4 +1,9 @@
-import { ArrowLeft, DotsThree, Trash } from "@phosphor-icons/react";
+import {
+	ArrowLeft,
+	DotsThree,
+	DownloadSimple,
+	Trash,
+} from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import {
 	conversationMarkdownFilename,
@@ -119,7 +124,8 @@ export function WorkspaceChatHeader({
 									)
 								}
 							>
-								Download loaded messages as Markdown
+								<DownloadSimple aria-hidden />
+								Download loaded messages (.md)
 							</DropdownMenuItem>
 						) : null}
 						{conversationId && changeConversation ? (

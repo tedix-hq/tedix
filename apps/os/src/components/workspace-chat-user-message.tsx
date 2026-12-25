@@ -23,12 +23,14 @@ export function UserBubble({
 	text,
 	sentAt,
 	onEdit,
+	actions,
 	children,
 }: {
 	text: string;
 	sentAt?: number;
 	/** Puts this message back in the composer to change and resend. */
 	onEdit?: (() => void) | null;
+	actions?: ReactNode;
 	children?: ReactNode;
 }) {
 	const time = sentAt === undefined ? null : formatDayAwareTimestamp(sentAt);
@@ -98,6 +100,7 @@ export function UserBubble({
 							</TooltipContent>
 						</Tooltip>
 					) : null}
+					{actions}
 					<MessageCopyButton text={text} label="Copy message" />
 					{onEdit ? (
 						<Button

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import {
@@ -86,6 +86,38 @@ export function ApprovalTray({
 		setNoticed(notice);
 		if (notice) setSent(new Map());
 	}
+	// Keep the tray for other chats, groups and offscreen requests. A single
+	// visible decision already has its controls on the proposal itself.
+	const single =
+		approvals.length === 1 && approvals[0]?.conversationId === conversationId
+			? approvals[0].approvalId
+			: null;
+	const [visible, setVisible] = useState<string | null>(null);
+	// The proposal can mount after the waiting list arrives during replay.
+	const [controls, setControls] = useState<Element | null>(null);
+	useEffect(() => {
+		const card = single ? document.getElementById(`approval-${single}`) : null;
+		const target = card?.querySelector(".workspace-chat-card-actions") ?? null;
+		if (controls !== target) setControls(target);
+	});
+	useEffect(() => {
+		setVisible(null);
+		if (!controls || typeof IntersectionObserver === "undefined") return;
+		const observer = new IntersectionObserver(
+			([entry]) => {
+				setVisible(
+					entry?.isIntersecting && entry.intersectionRatio >= 0.99
+						? single
+						: null,
+				);
+			},
+			{ threshold: 0.99 },
+		);
+		observer.observe(controls);
+		return () => observer.disconnect();
+	}, [single, controls]);
+	if (single && single === visible && !notice && !run && !sent.has(single))
+		return null;
 	const alert = notice ? (
 		<div
 			className="workspace-chat-tray-notice"

@@ -98,7 +98,8 @@ export function TurnFooter({
 							: `${turn.runner.machine} is answering…`}
 					</Text>
 				</div>
-			) : waiting || turn.status === "waiting" ? (
+			) : waiting && !waiting.staged ? null : waiting ||
+			  turn.status === "waiting" ? (
 				<footer
 					className="workspace-chat-turn-footer"
 					data-testid="workspace-chat-timer"

@@ -576,7 +576,7 @@ export function WorkspaceChat({
 								? "Workspace chat is unavailable on this origin. Use Home chat for now."
 								: null))
 				}
-				autoFocus
+				autoFocus={!embedded || autoFocusComposer}
 				busy={running !== null || state.pendingSend !== null}
 				renderFollowUps={(waitingToSend) => (
 					<FollowUps

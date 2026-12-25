@@ -111,10 +111,10 @@
 	min-height: 0;
 	flex: 1 1 auto;
 	flex-direction: column;
-	gap: 24px;
+	gap: 16px;
 	overflow-y: auto;
 	/* Same 16px edge as the composer card below it. */
-	padding: 24px 16px 16px;
+	padding: 16px;
 	scrollbar-width: thin;
 	scrollbar-color: var(--color-kumo-hairline, var(--border)) transparent;
 	scrollbar-gutter: stable;
@@ -129,7 +129,7 @@
 .workspace-chat-turn {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: 8px;
 }
 
 .workspace-chat-turn[data-pending="true"] {

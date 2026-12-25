@@ -50,9 +50,16 @@ export function TurnPrompt({
 							text={turn.text}
 							sentAt={own ? Date.parse(turn.startedAt) : undefined}
 							onEdit={own ? onEdit : null}
+							actions={
+								own && onStartSideChat ? (
+									<StartSideChatButton
+										onClick={() => onStartSideChat(turn.text)}
+									/>
+								) : null
+							}
 						/>
 					) : null}
-					{turn.text && onStartSideChat ? (
+					{!own && turn.text && onStartSideChat ? (
 						<div className="self-end">
 							<StartSideChatButton onClick={() => onStartSideChat(turn.text)} />
 						</div>

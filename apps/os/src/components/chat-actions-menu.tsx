@@ -28,7 +28,7 @@ export function ChatActionsMenu({ children }: { children?: ReactNode }) {
 			>
 				<DotsThree aria-hidden />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent>
+			<DropdownMenuContent align="end">
 				{reading ? (
 					<>
 						<DropdownMenuRadioGroup
@@ -36,12 +36,12 @@ export function ChatActionsMenu({ children }: { children?: ReactNode }) {
 							onValueChange={(value) => reading.setWide(value === "wide")}
 						>
 							<DropdownMenuRadioItem value="standard">
-								<DropdownMenuRadioItemIndicator />
 								Standard reading width
+								<DropdownMenuRadioItemIndicator />
 							</DropdownMenuRadioItem>
 							<DropdownMenuRadioItem value="wide">
-								<DropdownMenuRadioItemIndicator />
 								Wide reading width
+								<DropdownMenuRadioItemIndicator />
 							</DropdownMenuRadioItem>
 						</DropdownMenuRadioGroup>
 						{reading.onResumeSideChat ? (

@@ -1,3 +1,5 @@
+import { CaretDown, CaretUp, LockSimple, Users } from "@phosphor-icons/react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { Button } from "@/components/kumo/button";
@@ -86,34 +88,60 @@ export function ChatTopics({
 	unread: ReadonlyMap<string, number>;
 	onSelect: (workspaceId: string) => void;
 }) {
+	const [expanded, setExpanded] = useState(false);
 	if (!topics.length) return null;
+	const compact = topics.filter(
+		(topic, index) => index < 4 || topic.id === activeId,
+	);
+	const more = topics.length - compact.length;
 	return (
 		<section aria-label="Chat topics" className="grid min-w-0 gap-1">
-			<SectionTitle className="m-0 px-3">Topics</SectionTitle>
-			<ul className="m-0 grid min-w-0 list-none gap-1 p-0">
-				{topics.map((topic) => {
-					const active = activeId === topic.id;
+			<div className="flex items-center justify-between pl-2">
+				<SectionTitle className="m-0">Topics</SectionTitle>
+				{more > 0 ? (
+					<Button
+						aria-expanded={expanded}
+						size="xs"
+						variant="ghost"
+						onClick={() => setExpanded(!expanded)}
+						icon={
+							expanded ? <CaretUp aria-hidden /> : <CaretDown aria-hidden />
+						}
+					>
+						{expanded ? "Show less" : `Show all (${topics.length})`}
+					</Button>
+				) : null}
+			</div>
+			<ul className="m-0 grid min-w-0 list-none gap-0.5 p-0">
+				{(expanded ? topics : compact).map((topic) => {
+					const active = topic.id === activeId;
+					const scope =
+						topic.visibility === "org"
+							? "Shared with organization"
+							: topic.visibility === "private"
+								? "Private · owner and invited people"
+								: null;
+					const Icon = topic.visibility === "org" ? Users : LockSimple;
 					return (
 						<li key={topic.id} className="min-w-0">
 							<Button
 								aria-pressed={active}
 								data-chat-topic
-								className="w-full justify-start gap-2 px-3 py-1 text-left"
-								multiline
+								title={scope ? `${topic.name} — ${scope}` : topic.name}
+								className="w-full justify-start gap-2 px-2 text-left"
 								onClick={() => onSelect(topic.id)}
 								size="sm"
 								variant={active ? "secondary" : "ghost"}
 							>
-								<span className="min-w-0 flex-1">
-									<span className="block truncate">{topic.name}</span>
-									<span className="block truncate text-kumo-subtle">
-										{topic.visibility === "org"
-											? "Shared with organization"
-											: topic.visibility === "private"
-												? "Private · owner and invited people"
-												: null}
-									</span>
-								</span>
+								{scope ? (
+									<Icon
+										aria-hidden
+										className="shrink-0 text-kumo-subtle"
+										size={16}
+									/>
+								) : null}
+								<span className="min-w-0 flex-1 truncate">{topic.name}</span>
+								{scope ? <span className="sr-only">{scope}</span> : null}
 								<UnreadBadge count={unread.get(topic.id) ?? 0} label="unread" />
 							</Button>
 						</li>
