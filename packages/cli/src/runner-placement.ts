@@ -89,6 +89,8 @@ type PlacementHost = ProjectRunnerHost & {
 		}
 	>;
 	availability: Record<LocalExecutor, ExecutorAvailability>;
+	/** Whether a running runner would start this Work on that executor. */
+	serves: (item: DispatchItem, executor: LocalExecutor) => boolean;
 };
 
 export class RunnerToolChoice {
@@ -267,6 +269,7 @@ export class RunnerToolChoice {
 		if (!this.canChooseSettings(item, this.host.policy)) return false;
 		const served = projectRunnerExecutors(item, this.host);
 		if (served) eligible = eligible.filter((executor) => served.has(executor));
+		eligible = eligible.filter((executor) => this.host.serves(item, executor));
 		const hold = this.routingHolds.get(item);
 		if (isMoveRefused(hold)) {
 			eligible = eligible.filter((executor) => executor === from);

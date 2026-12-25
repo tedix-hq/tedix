@@ -844,9 +844,13 @@ when there is no data.
 
 `tedix runner serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`
 finds accepted Work with `metadata.executor: "codex"`. Named executors are
-`codex`, `claude-code`, `cursor`, `opencode`, `devin`, `t3`, and `tedi`. An idle named runner can take
-startable Work after no local runner for its assigned executor has run for 15
-minutes. `--idle-takeover-minutes` changes that interval.
+`codex`, `claude-code`, `cursor`, `opencode`, `devin`, `t3`, and `tedi`. Work
+is routed only to an executor with a serving runner: one running on this machine,
+or one anywhere in the organization that reported health recently. When an
+item's executor has had no serving runner for 10 minutes, an idle named runner
+moves it to a serving tool, unless the item sets `metadata.onlyExecutor`. The
+item carries a comment with the reason meanwhile. `--idle-takeover-minutes`
+changes that interval.
 The owner/admin runner records a reassignment comment and preserves the Work
 revision, failure count and admission fences. It never takes held Work, human
 waits, retained working copies, named harness requirements, or Work with required

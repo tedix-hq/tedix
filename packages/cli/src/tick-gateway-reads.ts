@@ -1,7 +1,7 @@
 import { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
 import { peerDispatcherIdentityApprovals } from "./dispatcher-health-source";
-import { observeUnavailableRunners } from "./lane-idle";
+import { type FleetRunner, observeUnavailableRunners } from "./lane-idle";
 import { policyExecutors } from "./lane-routing";
 import { errorMessageText } from "./lane-step-text";
 import { nearLimitFor } from "./scheduler-pacing";
@@ -39,6 +39,7 @@ export async function readGatewayState(
 	if (Date.now() - host.healthCheckedAt >= 60_000) {
 		host.health = host.deps.health(host.ownerEnv);
 		host.healthCheckedAt = Date.now();
+		const fleet = await readFleetRunners(host);
 		host.unavailable = observeUnavailableRunners(
 			host.health,
 			host.unavailable,
@@ -49,7 +50,11 @@ export async function readGatewayState(
 					host.options.scope[host.options.scope.indexOf("--organization") + 1]!,
 			},
 			Date.now(),
-			policyExecutors(host.policy),
+			// This runner is serving, whether or not its report has arrived.
+			policyExecutors(host.policy).filter(
+				(executor) => executor !== host.options.executor,
+			),
+			fleet,
 		);
 	}
 	const observed = await host.deps.budgets(host.policy, host.ownerEnv);
@@ -150,4 +155,25 @@ export async function readGatewayState(
 	}
 	host.saveBudgets();
 	return true;
+}
+
+/**
+ * Every runner the organization reports, on any machine. Undefined when the
+ * reports cannot be read or none exist, so only this machine's runners count.
+ */
+async function readFleetRunners(
+	host: ReturnType<typeof tickGatewayHost>,
+): Promise<FleetRunner[] | undefined> {
+	try {
+		const reports = await host.call<{ data?: FleetRunner[] }>([
+			"work",
+			"runner-health-list",
+			"--input",
+			"{}",
+		]);
+		return reports?.data?.length ? reports.data : undefined;
+	} catch (error) {
+		host.log("runner-health-unavailable", undefined, String(error));
+		return undefined;
+	}
 }

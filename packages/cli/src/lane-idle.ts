@@ -6,8 +6,19 @@ export type UnavailableRunner = {
 	reason: "unreachable";
 };
 
+/** A runner health report from any machine of the organization. */
+export type FleetRunner = {
+	executor: string;
+	running: boolean;
+	stale: boolean;
+	reportedAt: string;
+	duty?: { kind?: string } | null;
+};
+
 /**
- * A donor is unavailable while none of its runners in this scope is running.
+ * An executor is unavailable while no runner serves it: none on this machine
+ * is running, and none anywhere in the organization reported health recently.
+ * Without the organization's reports, only this machine's runners are judged.
  * A running runner takes every ready item it may, so it is never full.
  */
 export function observeUnavailableRunners(
@@ -16,6 +27,7 @@ export function observeUnavailableRunners(
 	scope: { workspace: string; organization: string },
 	now = Date.now(),
 	executors: readonly LocalExecutor[] = localExecutors,
+	fleet?: readonly FleetRunner[],
 ) {
 	const next = new Map<LocalExecutor, UnavailableRunner>();
 	for (const executor of executors) {
@@ -26,9 +38,22 @@ export function observeUnavailableRunners(
 				row.organization === scope.organization &&
 				row.duty?.kind !== "task",
 		);
-		if (!matching.length || matching.some((row) => row.running)) continue;
+		if (matching.some((row) => row.running)) continue;
+		const reported = fleet?.filter(
+			(row) => row.executor === executor && row.duty?.kind !== "task",
+		);
+		if (reported?.some((row) => row.running && !row.stale)) continue;
+		if (!reported && !matching.length) continue;
+		// A runner that went silent has been gone since its last report.
+		const silentSince = Math.max(
+			...(reported ?? [])
+				.filter((row) => row.running)
+				.map((row) => Date.parse(row.reportedAt)),
+		);
 		next.set(executor, {
-			since: previous.get(executor)?.since ?? now,
+			since:
+				previous.get(executor)?.since ??
+				(Number.isFinite(silentSince) ? Math.min(now, silentSince) : now),
 			reason: "unreachable",
 		});
 	}

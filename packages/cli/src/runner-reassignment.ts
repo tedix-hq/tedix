@@ -2,7 +2,11 @@ import { pollWorkReads } from "./lane-dispatch-gateway";
 import { agentTraits } from "./agent-traits";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { LocalExecutor } from "./lane-routing";
+import {
+	executorName,
+	policyExecutors,
+	type LocalExecutor,
+} from "./lane-routing";
 import { runnerOnMenu } from "./runner-policy-client";
 import { runnersForWork } from "./supervise-runner-schema";
 import { hasLandedUnverifiedResult } from "./lane-deferrals";
@@ -10,6 +14,7 @@ import type { Receipt } from "./lane-receipts";
 import {
 	requiredRepository,
 	assignedExecutor,
+	keepsItsTool,
 } from "./lane-dispatch-assignment";
 import {
 	type PollWorkReads,
@@ -150,6 +155,76 @@ export async function selectAuto(
 	return null;
 }
 
+/**
+ * Whether a running runner would start this Work on that executor: a runner of
+ * that executor serves it, or a combined any-local runner covers the Work.
+ */
+export function runnerServes(
+	runner: WorkRunner,
+	item: DispatchItem,
+	executor: LocalExecutor,
+): boolean {
+	const own = runner.options.executor;
+	if (own === "any-local" || own === executor) return true;
+	if (!runner.unavailable.has(executor)) return true;
+	const scope = runner.options.scope;
+	const organization = scope[scope.indexOf("--organization") + 1]!;
+	const workspace = scope[scope.indexOf("--workspace") + 1]!;
+	return (
+		!!item.projectId &&
+		runner.health.some(
+			(row) =>
+				row.executor === "any-local" &&
+				row.running &&
+				row.organization === organization &&
+				row.workspace === workspace,
+		) &&
+		runnersForWork(
+			runner.deps.runners(runner.ownerEnv),
+			organization,
+			item.projectId,
+			workspace,
+			requiredRepository(item) ? runner.options.repo : undefined,
+		).some((duty) => duty.executor === "any-local")
+	);
+}
+
+/** Say on the Work why it does not start, once per revision and executor. */
+async function noteUnservedExecutor(
+	runner: WorkRunner,
+	item: DispatchItem,
+	donor: LocalExecutor,
+	minutes: number,
+) {
+	const key = `unserved-note:${item.id}:${item.version}:${donor}`;
+	if (Date.now() < (runner.failoverRetryAt.get(key) ?? 0)) return;
+	const name = executorName(donor, runner.policy);
+	const lead = `No ${name} runner is serving.`;
+	const body = `${lead} None has reported health recently, so this Work does not start there. ${
+		keepsItsTool(item)
+			? `It is kept on ${name} (onlyExecutor or a required executor) and waits for that runner.`
+			: `Tedix moves it to a serving tool after ${minutes} minutes. Set metadata.onlyExecutor to keep it on ${name}.`
+	}`;
+	try {
+		// Several runners see the same Work; the first note is enough.
+		const { comments } = await runner.call<{
+			comments?: { body: string }[];
+		}>([
+			"work",
+			"get",
+			item.id,
+			"--input",
+			'{"detail":"full","view":"comments"}',
+		]);
+		if (!comments?.some((comment) => comment.body.startsWith(lead)))
+			await runner.call(["work", "comment", item.id, "--body", body]);
+		runner.failoverRetryAt.set(key, Number.MAX_SAFE_INTEGER);
+	} catch (error) {
+		runner.failoverRetryAt.set(key, Date.now() + HELD_ITEM_RECHECK_MS);
+		runner.log("unserved-note-failed", item.id, String(error));
+	}
+}
+
 export async function takeIdleWork(runner: WorkRunner) {
 	const executor = runner.options.executor;
 	if (
@@ -161,18 +236,15 @@ export async function takeIdleWork(runner: WorkRunner) {
 		return;
 	const now = Date.now();
 	runner.takeoverCheckedAt = now;
-	if (
-		!runner.admission.hasToolCapacity(
-			executor,
-			runner.offers.toolLoad(now),
-			now,
-		)
-	)
-		return;
+	const roomy = runner.admission.hasToolCapacity(
+		executor,
+		runner.offers.toolLoad(now),
+		now,
+	);
 	for (const [donor, unavailable] of runner.unavailable) {
-		const minutes = runner.options.idleTakeoverMinutes ?? 15;
-		if (donor === executor || Date.now() - unavailable.since < minutes * 60_000)
-			continue;
+		const minutes = runner.options.idleTakeoverMinutes ?? 10;
+		if (donor === executor) continue;
+		const overdue = Date.now() - unavailable.since >= minutes * 60_000;
 		const acceptedProject = await runner.acceptedProject();
 		const page = await runner.call<{
 			data: DispatchItem[];
@@ -213,9 +285,12 @@ export async function takeIdleWork(runner: WorkRunner) {
 					true,
 					await runner.availableRepository(item),
 					runner.options.project,
-				)
+				) ||
+				runnerServes(runner, item, donor)
 			)
 				continue;
+			await noteUnservedExecutor(runner, item, donor, minutes);
+			if (!overdue || !roomy || keepsItsTool(item)) continue;
 			// Work the server refused to move stays refused for this revision;
 			// asking again each minute only floods the log and hides other Work.
 			const retainedKey = `takeover:${item.id}:${item.version}:${donor}`;
@@ -249,7 +324,10 @@ export async function takeIdleWork(runner: WorkRunner) {
 					})
 				)
 					continue;
-				if (!(await runner.placement.chooseTool(item, undefined, [executor]))) {
+				const serving = policyExecutors(runner.policy).filter(
+					(candidate) => candidate !== donor,
+				);
+				if (!(await runner.placement.chooseTool(item, undefined, serving))) {
 					runner.failoverRetryAt.set(
 						retainedKey,
 						Date.now() + HELD_ITEM_RECHECK_MS,
@@ -259,9 +337,8 @@ export async function takeIdleWork(runner: WorkRunner) {
 				runner.log(
 					"reassigned",
 					item.id,
-					`${donor} to ${executor}: ${unavailable.reason} for at least ${minutes} minutes`,
+					`${donor} moved: no serving runner for at least ${minutes} minutes`,
 				);
-				return;
 			} catch (error) {
 				// Work that must stay on its assigned tool stays so for this
 				// revision; only a changed revision can make it eligible. Other

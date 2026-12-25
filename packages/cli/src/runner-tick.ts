@@ -52,6 +52,7 @@ export async function runDispatchPass(runner: WorkRunner) {
 export function tickGatewayHost(runner: WorkRunner) {
 	return {
 		log: runner.log,
+		call: runner.call,
 		deps: runner.deps,
 		options: runner.options,
 		directory: runner.directory,

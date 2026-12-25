@@ -51,7 +51,7 @@ import { createLaneServeLifecycle } from "./lane-serve-lifecycle";
 import { runDispatchPass } from "./runner-tick";
 import type { MissingSessionReads } from "./tick-receipt-eligibility";
 import { startRequestedWork } from "./runner-request";
-import { wakeRunner } from "./runner-reassignment";
+import { runnerServes, wakeRunner } from "./runner-reassignment";
 import { prepareAndRun } from "./runner-run";
 import {
 	acceptedProject,
@@ -627,6 +627,7 @@ export class WorkRunner {
 			wakeRunner: wakeRunner.bind(undefined, this),
 			postedChoices: this.postedChoices,
 			availability: this.availability,
+			serves: runnerServes.bind(undefined, this),
 		};
 	}
 	recordUnpushedCommits(receipt: Receipt) {

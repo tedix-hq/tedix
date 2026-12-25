@@ -112,6 +112,7 @@ function fixture(configured = true) {
 		events: [] as string[],
 		comments: [] as string[],
 		items: undefined as DispatchItem[] | undefined,
+		fleet: [] as Record<string, unknown>[],
 		onLaunch: undefined as ((executor: LocalExecutor) => void) | undefined,
 	};
 	const allItems = () => control.items ?? [item];
@@ -307,6 +308,7 @@ function fixture(configured = true) {
 					};
 					response = structuredClone(target);
 				}
+				if (verb === "runner-health-list") response = { data: control.fleet };
 				if (verb === "comment")
 					control.comments.push(args[args.indexOf("--body") + 1]!);
 				if (verb === "get")
@@ -1255,6 +1257,31 @@ it("replaces a held T3 thread registered under another route's model", async () 
 	expect(f.control.admittedSession).toBe(
 		"t3:33333333-3333-4333-8333-000000000001",
 	);
+});
+
+it("moves Work off an executor no runner serves, after saying why", async () => {
+	const f = fixture();
+	f.item.executorId = "claude-code";
+	f.item.executorType = "external_agent";
+	f.item.dispatchState = "ready";
+	f.item.metadata = {};
+	const report = (silentMinutes: number) => ({
+		executor: "claude-code",
+		running: silentMinutes > 0,
+		stale: silentMinutes > 0,
+		reportedAt: new Date(Date.now() - silentMinutes * 60_000).toISOString(),
+	});
+	// Gone just now: the Work says why, and waits.
+	f.control.fleet = [report(0)];
+	await pass(f.create({ executor: "codex" }));
+	expect(f.item.executorId).toBe("claude-code");
+	expect(f.control.comments).toEqual([
+		expect.stringContaining("runner is serving"),
+	]);
+	// Silent for longer than the wait: it moves to a serving tool.
+	f.control.fleet = [report(30)];
+	await pass(f.create({ executor: "codex" }));
+	expect(f.item.executorId).toBe("codex");
 });
 
 it("counts runs that fail together in one agent outage as one lane pause", () => {
