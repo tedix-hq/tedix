@@ -15,6 +15,14 @@ const WriteGrantsSchema = z.record(
 	z.strictObject({
 		approvalRequestId: z.uuid(),
 		executorId: z.string().min(1),
+		migration: z
+			.strictObject({
+				retired: z.int().nonnegative(),
+				unmatched: z.int().nonnegative(),
+				older: z.int().positive(),
+				entries: z.int().nonnegative(),
+			})
+			.optional(),
 		inspection: z
 			.strictObject({
 				retired: z.int().nonnegative(),

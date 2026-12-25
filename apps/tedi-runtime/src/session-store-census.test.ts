@@ -3,9 +3,14 @@ import { handleSessionStoreCensus } from "./session-store-census";
 
 function census(
 	headers: Record<string, string>,
-	inspection?: { retired: number; unmatched: number },
+	inspection?: {
+		retired: number;
+		unmatched: number;
+		migration?: { older: number; entries: number };
+	},
 ) {
 	const opened: string[] = [];
+	let old = !!inspection?.migration;
 	const env = {
 		SECRETS_MASTER_KEY: "key",
 		TEDI_AGENT: {
@@ -13,7 +18,17 @@ function census(
 			get: (id: string) => {
 				opened.push(id);
 				return {
-					readSessionStore: async () => ({ state: "no_table", entries: 0 }),
+					readSessionStore: async () =>
+						old
+							? { state: "predates_chain", entries: 3 }
+							: inspection?.migration
+								? { state: "current", entries: 3 }
+								: { state: "no_table", entries: 0 },
+					upgradeSessionStore: async () => {
+						opened.push("upgrade:" + id);
+						old = false;
+						return { state: "upgraded", entriesBefore: 3, entriesAfter: 3 };
+					},
 				};
 			},
 			idFromName: (name: string) => `id:${name}`,
@@ -43,7 +58,7 @@ function census(
 					"id:older",
 					"id:broken",
 					"id:gone",
-					"id:before-rebind",
+					...(inspection?.migration ? [] : ["id:before-rebind"]),
 					"id:nobody",
 				],
 				live: [
@@ -119,4 +134,29 @@ it("checks both inventory counts before opening only retired and unmatched store
 		},
 	});
 	expect(result.opened).toEqual(["gone", "id:nobody"]);
+});
+
+it("refuses changed entry counts and upgrades only old non-live tables before recounting", async () => {
+	const run = (entries: number) =>
+		census(
+			{ "X-Service-Binding": "true", "X-Tedix-Admin-Token": "key" },
+			{ retired: 1, unmatched: 1, migration: { older: 1, entries } },
+		);
+	const drift = run(4);
+	expect((await drift.response).status).toBe(409);
+	expect(drift.opened).toEqual(["gone", "id:nobody"]);
+	const good = run(5);
+	expect(await (await good.response).json()).toMatchObject({
+		counts: {
+			current: 2,
+			upgraded: 1,
+			predatingChain: 0,
+			entriesBefore: 5,
+			sessionEntries: 5,
+			unavailable: 0,
+		},
+	});
+	expect(good.opened.filter((x) => x.startsWith("upgrade:"))).toEqual([
+		"upgrade:id:nobody",
+	]);
 });

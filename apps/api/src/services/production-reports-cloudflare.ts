@@ -271,7 +271,11 @@ const CENSUS_OWNER_COUNTS = [
  */
 export async function runTediSessionStoreCensus(
 	input: ProductionReportRunInput,
-	inspection?: { retired: number; unmatched: number },
+	inspection?: {
+		retired: number;
+		unmatched: number;
+		migration?: { older: number; entries: number };
+	},
 ): Promise<ProductionReportRun> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
@@ -307,6 +311,7 @@ export async function runTediSessionStoreCensus(
 			: null;
 	if (inspection) {
 		const keys = [
+			...(inspection.migration ? ["upgraded", "entriesBefore"] : []),
 			"retiredStores",
 			"unmatchedStores",
 			"withoutSessionTable",
@@ -319,7 +324,13 @@ export async function runTediSessionStoreCensus(
 			throw new Error("Non-live inspection unavailable or inventory changed");
 		return {
 			rows: [Object.fromEntries(keys.map((k) => [k, counts[k] as number]))],
-			complete: counts.unavailable === 0,
+			complete:
+				counts.unavailable === 0 &&
+				(!inspection.migration ||
+					(counts.upgraded === inspection.migration.older &&
+						counts.predatingChain === 0 &&
+						counts.sessionEntries === inspection.migration.entries &&
+						counts.entriesBefore === counts.sessionEntries)),
 			nextCursor: null,
 			store: null,
 		};

@@ -32,6 +32,12 @@ const CensusInput = z.object({
 		.strictObject({
 			retired: z.int().nonnegative(),
 			unmatched: z.int().nonnegative(),
+			migration: z
+				.strictObject({
+					older: z.int().positive(),
+					entries: z.int().nonnegative(),
+				})
+				.optional(),
 		})
 		.optional(),
 	storedIds: z.array(z.string().min(1)).max(10_000),
@@ -170,15 +176,16 @@ export async function handleSessionStoreCensus(
 		liveOwnerOtherTedi: 0,
 		liveOwnerOtherOrganization: 0,
 	};
-	const read = async (
-		target: { name: string } | { id: string },
-	): Promise<SessionStoreState | null> => {
-		const stub =
-			"name" in target
-				? durableObjectStubByName(env.TEDI_AGENT, env, target.name)
-				: durableObjectNamespace(env.TEDI_AGENT, env).get(
-						durableObjectIdFromString(env.TEDI_AGENT, env, target.id),
-					);
+	type Target = { name: string } | { id: string };
+	const older: { target: Target; entries: number }[] = [];
+	const stubFor = (target: Target) =>
+		"name" in target
+			? durableObjectStubByName(env.TEDI_AGENT, env, target.name)
+			: durableObjectNamespace(env.TEDI_AGENT, env).get(
+					durableObjectIdFromString(env.TEDI_AGENT, env, target.id),
+				);
+	const read = async (target: Target): Promise<SessionStoreState | null> => {
+		const stub = stubFor(target);
 		using _stub = releaseOnExit(stub);
 		try {
 			return await Promise.race([
@@ -218,8 +225,53 @@ export async function handleSessionStoreCensus(
 			else live.liveOwnerMatches++;
 			if (store.state === "no_table") live.liveWithoutSessionTable++;
 			else if (store.state === "current") live.liveCurrent++;
+			else {
+				live.livePredatingChain++;
+				older.push({ target, entries: store.entries });
+			}
+		}
+	const migration = expected?.migration;
+	const entriesBefore = live.liveSessionEntries;
+	let upgraded = 0;
+	if (migration) {
+		if (
+			counts.formerNameStores !== 0 ||
+			live.liveUnavailable ||
+			older.length !== migration.older ||
+			live.liveSessionEntries !== migration.entries
+		)
+			return Response.json(
+				{ ok: false, error: "Session inventory changed" },
+				{ status: 409 },
+			);
+		for (const { target, entries } of older) {
+			const stub = stubFor(target);
+			using _stub = releaseOnExit(stub);
+			const result = await stub.upgradeSessionStore();
+			if (
+				result.state !== "upgraded" ||
+				result.entriesBefore !== entries ||
+				result.entriesAfter !== entries
+			)
+				break;
+			upgraded++;
+		}
+		live.liveCurrent =
+			live.liveWithoutSessionTable =
+			live.livePredatingChain =
+			live.liveSessionEntries =
+				0;
+		for (const store of await Promise.all(targets.map(read))) {
+			if (!store) {
+				live.liveUnavailable++;
+				continue;
+			}
+			live.liveSessionEntries += store.entries;
+			if (store.state === "current") live.liveCurrent++;
+			else if (store.state === "no_table") live.liveWithoutSessionTable++;
 			else live.livePredatingChain++;
 		}
+	}
 	if (expected)
 		return Response.json({
 			ok: true,
@@ -228,6 +280,7 @@ export async function handleSessionStoreCensus(
 				unmatchedStores: counts.unmatchedStores,
 				withoutSessionTable: live.liveWithoutSessionTable,
 				current: live.liveCurrent,
+				...(migration ? { upgraded, entriesBefore } : {}),
 				predatingChain: live.livePredatingChain,
 				unavailable: live.liveUnavailable,
 				sessionEntries: live.liveSessionEntries,

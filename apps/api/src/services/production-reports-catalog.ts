@@ -55,6 +55,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		writes: true,
 	},
+	migrate_nonlive_session_stores: {
+		title: "Migrate older retired and unmatched session tables (writes)",
+		description:
+			"Checks approved inventory, table and entry counts before migrating older tables. Verifies original row contents within each transaction and reads each upgraded table again. Returns counts only.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 12000,
+		pages: false,
+		writes: true,
+	},
 	inspect_nonlive_session_stores: {
 		title: "Inspect retired and unmatched session stores (may write)",
 		description:

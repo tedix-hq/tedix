@@ -93,6 +93,19 @@ const RUNNERS: Record<
 	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
 	session_entries_upgrade: runSessionEntriesUpgrade,
 	tedi_session_store_census: runTediSessionStoreCensus,
+	migrate_nonlive_session_stores: (input) => {
+		const migration = productionWriteGrant(
+			"migrate_nonlive_session_stores",
+			input.context.env,
+		)?.migration;
+		if (!migration) throw new Error("Missing approved migration counts");
+		const { retired, unmatched, older, entries } = migration;
+		return runTediSessionStoreCensus(input, {
+			retired,
+			unmatched,
+			migration: { older, entries },
+		});
+	},
 	inspect_nonlive_session_stores: (input) => {
 		const expected = productionWriteGrant(
 			"inspect_nonlive_session_stores",
