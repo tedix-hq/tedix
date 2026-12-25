@@ -7,7 +7,9 @@ import {
 	type TestInbox,
 	withTestEmailSession,
 } from "../../dev/test-email-sign-in";
+import { checkLaneTestSignInEnv } from "../../../../packages/cli/src/lane-test-signin";
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
+import { checkSignedInApps } from "./apps-page";
 import { readGateway } from "./gateway";
 import { checkSignedInProviders } from "./providers-page";
 import { checkSignedInWork } from "./work-page";
@@ -95,6 +97,86 @@ export async function checkWithTestSignIn(
 	);
 }
 
+/** Opens Browse apps and Installed apps at 375x812 as the test account. */
+export async function checkAppsWithTestSignIn(
+	osUrl: string,
+	tenantSlug: string,
+	organizationId: unknown,
+	authorization: string,
+	screenshotDir: string,
+) {
+	const start = new URL("/apps", osUrl);
+	const view = await signInAsTestAccount(
+		"TEDIX_TEST_SIGNIN_EMAIL",
+		osUrl,
+		tenantSlug,
+		organizationId,
+		authorization,
+		(page) => keepFailure(checkSignedInApps(page, osUrl, screenshotDir)),
+		start,
+	);
+	if ("failed" in view) throw new Error(`Apps check failed: ${view.failed}`);
+	return view;
+}
+
+/** The sign-in wrapper hides errors; keep the page check's own first line. */
+const keepFailure = <T>(check: Promise<T>) =>
+	check.catch((error: Error) => ({ failed: error.message.split("\n")[0] }));
+
+/**
+ * The runner passes the address to Check lanes in their environment. Codex and
+ * T3 lanes cannot receive one per run, so there a Check names itself in
+ * TEDIX_CHECK_WORK_ID. The runner Mac's Keychain item is read only when Tedix
+ * confirms this session holds the running Attempt on that Check.
+ */
+async function readCheckLaneAddress(
+	gateway: AgentBrowserGateway,
+	authorization: string,
+) {
+	const checkId = process.env.TEDIX_CHECK_WORK_ID;
+	if (!checkId) return;
+	const id = z.uuid().parse(checkId);
+	const { workItem, attempts } = z
+		.object({
+			workItem: z.object({
+				metadata: z.looseObject({ reviewStep: z.unknown() }).nullish(),
+			}),
+			attempts: z.array(
+				z.object({
+					runtimeState: z.string(),
+					externalSessionKey: z.string().nullish(),
+				}),
+			),
+		})
+		.parse(
+			(
+				await readGateway(
+					gateway,
+					authorization,
+					`async () => {
+						const id = ${JSON.stringify(id)};
+						const { workItem } = await work.get_work_items_by_id({ id });
+						const { data } = await work.list_work_item_attempts({ id, limit: 1 });
+						return {
+							workItem: { metadata: workItem.metadata },
+							attempts: data.map(({ runtimeState, externalSessionKey }) =>
+								({ runtimeState, externalSessionKey })),
+						};
+					}`,
+				)
+			).value,
+		);
+	const [attempt] = attempts;
+	if (
+		attempt?.runtimeState !== "running" ||
+		attempt.externalSessionKey !== process.env.TEDIX_AGENT_SESSION
+	)
+		throw new Error(
+			"This session does not hold a running Attempt on that Work.",
+		);
+	return checkLaneTestSignInEnv(workItem)?.TEDIX_TEST_SIGNIN_EMAIL;
+}
+
 /**
  * Opens Providers in a fresh browser as the test admin
  * (TEDIX_TEST_SIGNIN_EMAIL) or the test member
@@ -145,16 +227,23 @@ async function signInAsTestAccount<T>(
 	useSession: (page: Page) => Promise<T>,
 	start: URL,
 ) {
-	const email = process.env[variable]?.trim().toLowerCase();
-	if (!email)
-		throw new Error(
-			`Set ${variable} to the designated test account's address.`,
-		);
 	const gateway: AgentBrowserGateway = {
 		service: { fetch: (request) => fetch(request) },
 		tenantSlug,
 		organizationId: z.string().parse(organizationId),
 	};
+	const email = (
+		process.env[variable] ||
+		(variable === "TEDIX_TEST_SIGNIN_EMAIL"
+			? await readCheckLaneAddress(gateway, authorization)
+			: undefined)
+	)
+		?.trim()
+		.toLowerCase();
+	if (!email)
+		throw new Error(
+			`Set ${variable} to the designated test account's address. A Check on a runner Mac can set TEDIX_CHECK_WORK_ID to its own Work ID instead.`,
+		);
 	// Sign-in lives on the shared OS host, e.g. os.tedix.dev for tedix.os.tedix.dev.
 	const login = new URL(
 		"/login",

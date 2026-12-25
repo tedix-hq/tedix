@@ -580,6 +580,27 @@ check that the revision is the same. The member account must have the
 **member** role, and its sign-in mail must reach a tedi mailbox the runner can
 read.
 
+### Check the apps pages at phone size as the signed-in test account
+
+A runner can check how **Browse apps** and **Installed apps** show a long app
+name on a phone. Sign in the same way as above:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in --apps [screenshot-dir]
+```
+
+The check opens `/explore/apps` and `/apps` at 375×812 in headless Chromium.
+It adds a test-only app with one long unbroken name to the browser's own copy
+of the lists, so the name appears on a catalog card, in the **needs setup**
+banner, in an installed row, under **Connected accounts** and in the
+**Technical details** dialog. Nothing is saved, and the browser blocks any
+change the page tries to send.
+
+It saves a screenshot of each view and prints every place the name appears
+with its left and right edge. `truncated` means the name ends in "…";
+`clipped` means it is cut off, and the total is printed too. A clipped name
+does not fail the command, so read the numbers and look at the screenshots.
+
 ### Check a Work request page in headless Playwright
 
 A runner can open one request page (the decision card) read-only under its own
@@ -990,6 +1011,18 @@ security add-generic-password -a "$USER" -s TEDIX_TEST_SIGNIN_EMAIL -w
 
 The runner reads the item when each Check lane starts. A lane without it
 reports the missing address instead of signing in.
+
+Codex and T3 lanes cannot receive the variable from the runner. A Check there
+sets `TEDIX_CHECK_WORK_ID` to its own Work ID before a `--sign-in` command:
+
+```bash
+TEDIX_CHECK_WORK_ID=<check-work-id> \
+  bun apps/os/scripts/check-workspace-view.ts --sign-in --apps [screenshot-dir]
+```
+
+The command reads the Keychain item only after Tedix confirms that this
+session holds the running Attempt on that Work and that the Work is an
+independent Check. Any other lane is refused.
 
 Then open `/inbox` and confirm the notice list or its empty state loads, and
 open `/work?tab=needs-you&type=decisions` and confirm the Decisions list or its

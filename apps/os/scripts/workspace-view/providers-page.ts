@@ -26,9 +26,17 @@ const fixtureProvider = {
 	models: {},
 };
 
-// Any procedure that could change something. The check only reads.
 const changing =
 	/^(set|create|update|delete|remove|replace|rotate|save|restore|import|publish|activate|upsert|add|patch|issue|run|test|verify|refresh|start|stop|cancel|retry)([A-Z]|$)/;
+/** Any procedure that could change something. The signed-in checks only read. */
+export const changesData = (path: string) =>
+	changing.test(path.split("/").pop() ?? "");
+
+/**
+ * Reads a routed request in the signed-in browser. Playwright's fetch error
+ * lists the request's cookies, so it must never reach the output.
+ */
+export const fetchSignedIn = (route: Route) => route.fetch().catch(() => null);
 
 const policyResponse = z.object({
 	json: z.object({
@@ -93,15 +101,15 @@ export async function checkSignedInProviders(
 		(url) => url.origin === origin && url.pathname.startsWith("/api/rpc/"),
 		async (route: Route) => {
 			const path = procedure(route.request())!;
-			const name = path.split("/").pop() ?? "";
-			if (changing.test(name)) {
+			if (changesData(path)) {
 				refused.push(path);
 				return route.abort();
 			}
 			if (path === secretsPath) {
 				secretsRequests += 1;
 				await secretsHeld;
-				const response = await route.fetch();
+				const response = await fetchSignedIn(route);
+				if (!response) return route.abort();
 				const body = await response.json();
 				seen.fixtureSecretExists = secretsResponse
 					.parse(body)
@@ -109,7 +117,8 @@ export async function checkSignedInProviders(
 				return route.fulfill({ response, json: body });
 			}
 			if (path !== policyPath) return route.fallback();
-			const response = await route.fetch();
+			const response = await fetchSignedIn(route);
+			if (!response) return route.abort();
 			const body = await response.json();
 			const current = policyResponse.parse(body).json.current;
 			if (!current)

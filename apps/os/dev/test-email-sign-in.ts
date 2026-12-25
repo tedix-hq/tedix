@@ -297,7 +297,13 @@ export async function withTestEmailSession<T>(
 						throw new Error("The signed-in identity did not match.");
 					}
 					stage = "running the signed-in browser check";
-					return await useSession(page);
+					try {
+						return await useSession(page);
+					} finally {
+						// A read still in flight when the browser closes would
+						// otherwise print its request, session cookie included.
+						await page.unrouteAll({ behavior: "ignoreErrors" });
+					}
 				}
 				await delay(500);
 			}
