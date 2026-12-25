@@ -1,15 +1,13 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
+import { alias } from "drizzle-orm/pg-core";
+import { jsonParameter } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import {
-	kernelRuntimeEvents as d1KernelRuntimeEvents,
-	type KernelRuntimeEvent,
-	type NewKernelRuntimeEvent,
+import type {
+	KernelRuntimeEvent,
+	NewKernelRuntimeEvent,
 } from "../../schema/runtime-event-ledgers";
+import { kernelRuntimeEvents } from "../../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export class KernelRuntimeEventConflictError extends Error {
@@ -25,7 +23,6 @@ export async function updateKernelRuntimeEventMetadata(
 	id: string,
 	runtimeMetadata: Record<string, JsonValue>,
 ): Promise<void> {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const metadataTraceId = runtimeMetadata.traceId;
 	await db
@@ -62,7 +59,6 @@ export function buildInsertKernelRuntimeEventIfAbsentStatement(
 	db: DbQueryClient,
 	value: NewKernelRuntimeEvent & TenantScope,
 ) {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	value = { ...value, ...normalizeTenantScope(value) };
 	if (value.causeEventId !== undefined && value.causeEventId !== null)
 		throw new Error(
@@ -78,7 +74,7 @@ export function buildInsertKernelRuntimeEventIfAbsentStatement(
 /**
  * Unexecuted idempotent insert of one event, cause-bound or not. A cause-bound
  * event is an INSERT…SELECT from its cause row, so inside a `db.batch()` the
- * cause may be an earlier statement of the same batch (D1 batches run
+ * cause may be an earlier statement of the same batch (batches run
  * sequentially in one transaction). An empty `returning()` result means EITHER
  * the id already existed OR the cause row is missing; the caller resolves which
  * with {@link insertKernelRuntimeEventIfAbsent}, which raises
@@ -88,17 +84,13 @@ export function buildInsertKernelRuntimeEventStatement(
 	db: DbQueryClient,
 	value: NewKernelRuntimeEvent & TenantScope,
 ) {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	value = { ...value, ...normalizeTenantScope(value) };
 	if (value.causeEventId === undefined || value.causeEventId === null)
 		return buildInsertKernelRuntimeEventIfAbsentStatement(db, value);
 	if (value.causeEventId.length === 0)
 		throw new KernelRuntimeEventConflictError();
 	const traceId = resolveEventTraceId(value);
-	const cause =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)(kernelRuntimeEvents, "cause")
-			: sqliteAlias(kernelRuntimeEvents, "cause");
+	const cause = alias(kernelRuntimeEvents, "cause");
 	return db
 		.insert(kernelRuntimeEvents)
 		.select(
@@ -129,7 +121,7 @@ export function buildInsertKernelRuntimeEventStatement(
 					delta: sql<string | null>`${value.delta ?? null}`.as("delta"),
 					payload: sql<
 						NewKernelRuntimeEvent["payload"]
-					>`${value.payload == null ? sql`NULL` : jsonParameter(db, value.payload)}`.as(
+					>`${value.payload == null ? sql`NULL` : jsonParameter(value.payload)}`.as(
 						"payload",
 					),
 					runtimeBackend: sql<
@@ -143,7 +135,7 @@ export function buildInsertKernelRuntimeEventStatement(
 					>`${value.runtimeExternalUrl ?? null}`.as("runtime_external_url"),
 					runtimeMetadata: sql<
 						NewKernelRuntimeEvent["runtimeMetadata"]
-					>`${value.runtimeMetadata == null ? sql`NULL` : jsonParameter(db, value.runtimeMetadata)}`.as(
+					>`${value.runtimeMetadata == null ? sql`NULL` : jsonParameter(value.runtimeMetadata)}`.as(
 						"runtime_metadata",
 					),
 					traceId: sql<string | null>`${traceId ?? null}`.as("trace_id"),
@@ -186,7 +178,6 @@ export async function resolveReplayedKernelRuntimeEvent(
 	db: DbQueryClient,
 	value: NewKernelRuntimeEvent & TenantScope,
 ): Promise<{ row: KernelRuntimeEvent | undefined; inserted: boolean }> {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	value = { ...value, ...normalizeTenantScope(value) };
 	const [existing] = await db
 		.select()

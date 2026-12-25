@@ -5,8 +5,8 @@ import { jsonRead } from "../../core-store/dialect";
 import {
 	type KernelConversation,
 	type KernelConversationOrigin,
-	kernelConversations,
 } from "../../schema/kernel-conversations";
+import { kernelConversations } from "../../schema-pg/core";
 import { kernelRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { mergeLogStoreRows, readLogStores } from "../../utils/log-store";
 import type { DbQueryClient } from "../../query-client";
@@ -72,27 +72,26 @@ export async function stampUnstampedKernelConversationOrigins(
 		...(ConversationCreation & { origin: KernelConversationOrigin })[],
 	],
 ) {
-	const table = coreTable(db, kernelConversations);
 	const statement = ({
 		conversationId,
 		createdAt,
 		origin,
 	}: (typeof conversations)[number]) =>
 		db
-			.update(table)
+			.update(kernelConversations)
 			.set({ origin })
 			.where(
 				and(
-					eq(table.organizationId, organizationId),
-					eq(table.conversationId, conversationId),
-					eq(table.createdAt, createdAt),
-					isNull(table.origin),
-					isNull(table.deletedAt),
+					eq(kernelConversations.organizationId, organizationId),
+					eq(kernelConversations.conversationId, conversationId),
+					eq(kernelConversations.createdAt, createdAt),
+					isNull(kernelConversations.origin),
+					isNull(kernelConversations.deletedAt),
 				),
 			)
 			.returning({
-				conversationId: table.conversationId,
-				origin: table.origin,
+				conversationId: kernelConversations.conversationId,
+				origin: kernelConversations.origin,
 			});
 	const [first, ...rest] = conversations;
 	return (await db.batch([statement(first), ...rest.map(statement)])).flat();

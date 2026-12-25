@@ -2,12 +2,10 @@ import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { jsonRead } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadTable } from "./audit-delivery/tables";
-import { kernelWakeQueue as d1KernelWakeQueue } from "../schema/kernel-child-run-coordination";
+import { kernelWakeQueue, workstationLeases } from "../schema-pg/core";
 import { mergeLogStoreRows } from "../utils/log-store";
-import { workstationLeases as d1WorkstationLeases } from "../schema/workstations";
 
 export async function listHomeRunAuditReferences(
 	db: DbQueryClient,
@@ -60,7 +58,6 @@ export async function listHomeRunWakeReceipts(
 	db: DbClient,
 	input: { organizationId: string; childRunIds: string[]; limit: number },
 ) {
-	const kernelWakeQueue = coreTable(db, d1KernelWakeQueue);
 	if (input.childRunIds.length === 0) return [];
 	return db
 		.select()
@@ -81,7 +78,6 @@ export async function listHomeRunWorkstationReferences(
 	db: DbClient,
 	input: { organizationId: string; kernelRunId: string; limit: number },
 ) {
-	const workstationLeases = coreTable(db, d1WorkstationLeases);
 	return db
 		.select({
 			id: workstationLeases.id,

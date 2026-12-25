@@ -1,11 +1,10 @@
 import { and, desc, eq } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { tediArtifacts as d1TediArtifacts } from "../../schema/tedi-artifacts";
+import { tediArtifacts } from "../../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
-export type TediArtifactRow = typeof d1TediArtifacts.$inferSelect;
+export type TediArtifactRow = typeof tediArtifacts.$inferSelect;
 
 export async function listTediArtifacts(
 	db: DbQueryClient,
@@ -16,7 +15,6 @@ export async function listTediArtifacts(
 		limit: number;
 	} & TenantScope,
 ): Promise<TediArtifactRow[]> {
-	const tediArtifacts = coreTable(db, d1TediArtifacts);
 	input = { ...input, ...normalizeTenantScope(input) };
 	if (input.runIds.length === 0) return [];
 	return db
@@ -28,7 +26,7 @@ export async function listTediArtifacts(
 					? [eq(tediArtifacts.organizationId, input.organizationId)]
 					: []),
 				eq(tediArtifacts.tediId, input.tediId),
-				anyIds(db, tediArtifacts.runId, [...new Set(input.runIds)]),
+				anyIds(tediArtifacts.runId, [...new Set(input.runIds)]),
 			),
 		)
 		.orderBy(desc(tediArtifacts.createdAt), desc(tediArtifacts.id))
@@ -44,7 +42,6 @@ export async function getTediArtifactById(
 		artifactId: string;
 	} & TenantScope,
 ): Promise<TediArtifactRow | undefined> {
-	const tediArtifacts = coreTable(db, d1TediArtifacts);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const [row] = await db
 		.select()
