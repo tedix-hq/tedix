@@ -23,6 +23,7 @@ type AggregateEntry = {
 
 export type PreviewTool = {
 	toolId: string;
+	title?: string;
 	toolTypeId?: string | null;
 	config?: Record<string, unknown> | null;
 	annotations?: ToolScopeHints | null;
@@ -205,6 +206,7 @@ export function collectPreviewToolsForApp(
 		(tool) => tool.enabled !== false,
 	);
 	const ownTools = dbTools.map((tool): PreviewTool => ({
+		title: tool.title,
 		toolId: prefix ? prefixToolId(prefix, tool.toolId) : tool.toolId,
 		toolTypeId: tool.toolTypeId,
 		config: prefix

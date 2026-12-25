@@ -8,7 +8,9 @@ import {
 	seedUnchecked,
 } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
+import { userContext } from "../test-context";
 import {
+	skillsGet,
 	skillsGetForMcp,
 	skillsGetRetrievalOutcomes,
 	skillsListByOrg,
@@ -68,8 +70,55 @@ async function fixture(waitUntil?: (promise: Promise<unknown>) => void) {
 			},
 		);
 	const rows = async (sql: string) => (await engine.query(sql)).rows;
-	return { tedi, engine, pg, rows };
+	return { db, tedi, engine, pg, rows };
 }
+
+it("returns only current tool status to a member who can open the skill", async () => {
+	const { db, engine } = await fixture();
+	await engine.exec(`
+		INSERT INTO organization_members (id,organization_id,descope_user_id,email,role,status)
+		VALUES ('member','org-fixture','user-1','reader@example.test','member','active');
+		INSERT INTO apps (id, organization_id, name, slug) VALUES ('files-app', 'org-fixture', 'Files', 'files');
+		INSERT INTO app_tools (id, tool_type_id, title, app_id, tool_id, annotations)
+		VALUES ('delete', 'fixture', 'Delete file', 'files-app', 'delete-file', '{"destructiveHint":true}');
+		UPDATE skill_entries SET lifecycle_state='active', revision=2, files='{"scripts/workflow.ts":"export function run() {}"}' WHERE id='skill-1';
+		INSERT INTO skill_tool_consents
+			(id, organization_id, skill_id, skill_revision, tedi_id, workflow_sha256, app_slug, tool_id, namespace, method, mount_digest, account_revision_digest, consented_by, consented_at, expires_at)
+			VALUES ('receipt', 'org-fixture', 'skill-1', 2, 'tedi-cto', 'hash', 'files', 'delete-file', 'files', 'delete_file', 'mount', 'account', 'reviewer', '2026-01-01', '2099-01-01');
+	`);
+	await engine.query("UPDATE skill_entries SET content=$1 WHERE id='skill-1'", [
+		"---\ncapabilities:\n  mcp:\n    files: [delete_file]\n  expectedAnnotations:\n    destructive: true\n---",
+	]);
+	const read = (
+		organizationId: string,
+		tediId = CTO_TEDI_ID,
+		oidcScopes?: string[],
+	) =>
+		createRouterClient(
+			{ get: skillsGet },
+			{
+				context: {
+					...userContext({ db, organizationId, userRole: "member" }),
+					oidcScopes,
+				},
+			},
+		).get({ id: "skill-1", consentForTedi: tediId });
+	const tool = { namespace: "files", method: "delete_file" };
+	expect((await read(ORG_ID)).toolStatuses).toEqual([
+		{ ...tool, status: "allowed" },
+	]);
+	expect((await read(ORG_ID, OTHER_TEDI_ID)).toolStatuses).toEqual([
+		{ ...tool, status: "not_allowed" },
+	]);
+	await engine.exec("UPDATE skill_entries SET revision=3 WHERE id='skill-1'");
+	expect((await read(ORG_ID)).toolStatuses).toEqual([
+		{ ...tool, status: "ended" },
+	]);
+	expect(await read("org-other")).toEqual({ entry: null });
+	await expect(read(ORG_ID, CTO_TEDI_ID, ["profile"])).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+});
 
 it("scopes retrieval outcomes to the calling tedi and organization", async () => {
 	const { tedi, engine } = await fixture();

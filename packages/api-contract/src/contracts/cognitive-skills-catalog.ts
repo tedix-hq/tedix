@@ -3,6 +3,7 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { SkillEntrySchema } from "@tedix/api-contract/schemas/cognitive";
+import { SkillToolStatusSchema } from "@tedix/api-contract/schemas/mcp-governance";
 import { SkillImproveInputSchema } from "@tedix/api-contract/schemas/cognitive-skills";
 import { CognitiveVisibilitySchema } from "@tedix/api-contract/schemas/knowledge-entry";
 import {
@@ -78,11 +79,18 @@ export const skillCatalogProcedures = {
 			tags: ["cognitive"],
 			summary: "Get an organization skill by ID",
 		})
-		.input(z.object({ id: z.string() }))
+		.input(
+			z.object({
+				id: z.string(),
+				consentForTedi: z.string().min(1).max(128).optional(),
+				expectedSkillRevision: z.number().int().positive().optional(),
+			}),
+		)
 		.output(
 			z.object({
 				entry: SkillEntrySchema.nullable(),
 				usedBy: SkillUsedBySchema,
+				toolStatuses: z.array(SkillToolStatusSchema).optional(),
 			}),
 		),
 

@@ -70,6 +70,22 @@ export const ResolveSkillManifestAuthorizationResponseSchema = z.object({
 
 const SkillConsentDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
+export const SkillToolStatusSchema = z.object({
+	namespace: z.string(),
+	method: z.string(),
+	status: z.enum(["allowed", "not_allowed", "ended"]),
+});
+
+export const ReviewedSkillToolSchema = SkillToolStatusSchema.extend({
+	appSlug: z.string(),
+	title: z.string().nullable(),
+	toolId: z.string(),
+	consentId: z.string().nullable(),
+	account: z.string().nullable(),
+	mountDigest: SkillConsentDigestSchema.nullable(),
+	accountRevision: SkillConsentDigestSchema.nullable(),
+});
+
 export const SkillToolConsentScopeSchema = z.object({
 	skillId: z.string().min(1).max(128),
 	tediId: z.string().min(1).max(128),

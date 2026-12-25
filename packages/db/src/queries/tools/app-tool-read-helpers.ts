@@ -27,6 +27,7 @@ export function toolSearchCondition(query: string | undefined) {
 
 export function scopePreviewColumns() {
 	return {
+		title: appTools.title,
 		id: appTools.id,
 		appId: appTools.appId,
 		toolId: appTools.toolId,

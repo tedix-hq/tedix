@@ -30,6 +30,7 @@ import {
 } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
+import { getRequestOrganizationMembership } from "../org-membership";
 import { compactPromotionCandidate } from "./cognitive-skill-promotion-projection";
 import {
 	resolveAppId,
@@ -37,6 +38,8 @@ import {
 	validatedSkillSchedule,
 } from "./cognitive-skill-shared";
 import { authedSkills } from "./cognitive-shared";
+import { skillConsentRows } from "./skill-tool-consent-review";
+import { assertExpectedSkillRevision } from "./cognitive-skill-runs/shared";
 
 export const skillsDelete = authedSkills.delete
 	.use(AUTHZ.tedisWrite)
@@ -57,9 +60,30 @@ export const skillsGet = authedSkills.get
 		const orgId = context.organizationId;
 		const entry = await getSkillEntry(context.db, input.id, orgId);
 		if (!entry) return { entry: null };
+		assertExpectedSkillRevision(input.expectedSkillRevision, entry.revision);
 		await markRowsRead(context.db, orgId, "skill", [entry.id]);
+		let toolStatuses;
+		if (input.consentForTedi) {
+			const member =
+				context.authType === "user" && context.user?.sub
+					? await getRequestOrganizationMembership(
+							context,
+							orgId,
+							context.user.sub,
+						)
+					: null;
+			if (member?.status !== "active")
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"An active organization membership is required to read tool permissions",
+				);
+			toolStatuses = (
+				await skillConsentRows(context, orgId, entry, input.consentForTedi)
+			).map(({ namespace, method, status }) => ({ namespace, method, status }));
+		}
 		return {
 			entry,
+			toolStatuses,
 			usedBy: await listSkillUsers(context.db, { orgId, skillId: entry.id }),
 		};
 	});

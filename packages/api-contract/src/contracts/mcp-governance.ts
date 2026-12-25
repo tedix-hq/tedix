@@ -88,6 +88,7 @@ import {
 	SetActionTypeOptInInputSchema,
 	SetActionTypeOptInResponseSchema,
 	IssueSkillToolConsentInputSchema,
+	ReviewedSkillToolSchema,
 	SkillToolConsentSchema,
 	RequestSkillToolApprovalInputSchema,
 	RequestSkillToolApprovalResponseSchema,
@@ -203,7 +204,18 @@ export const mcpGovernanceContract = oc
 					endpointScope: true,
 				},
 			})
-			.input(IssueSkillToolConsentInputSchema)
+			.input(
+				IssueSkillToolConsentInputSchema.extend({
+					expectedMountDigest: z
+						.string()
+						.regex(/^[a-f0-9]{64}$/)
+						.optional(),
+					expectedAccountRevision: z
+						.string()
+						.regex(/^[a-f0-9]{64}$/)
+						.optional(),
+				}),
+			)
 			.output(SkillToolConsentSchema),
 		listSkillToolConsents: oc
 			.route({
@@ -218,8 +230,21 @@ export const mcpGovernanceContract = oc
 					endpointScope: true,
 				},
 			})
-			.input(z.object({ skillId: z.string().min(1).max(128) }).strict())
-			.output(z.object({ data: z.array(SkillToolConsentSchema) })),
+			.input(
+				z
+					.object({
+						skillId: z.string().min(1).max(128),
+						reviewForTedi: z.string().min(1).max(128).optional(),
+						expectedSkillRevision: z.number().int().positive().optional(),
+					})
+					.strict(),
+			)
+			.output(
+				z.object({
+					data: z.array(SkillToolConsentSchema),
+					tools: z.array(ReviewedSkillToolSchema).optional(),
+				}),
+			),
 		revokeSkillToolConsent: oc
 			.route({
 				method: "DELETE",

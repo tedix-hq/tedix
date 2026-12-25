@@ -1,4 +1,10 @@
-import { SkillToolConsentMountSchema } from "@tedix/api-contract/schemas/mcp-governance";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
+import {
+	consentAccountRevision,
+	readConsentMount,
+	reviewSkillConsentRows,
+} from "./skill-tool-consent-review";
+import { assertExpectedSkillRevision } from "./cognitive-skill-runs/shared";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
@@ -12,7 +18,6 @@ import { isActiveOwnerOrAdmin } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
-import { resolveCredentialChain } from "./connections/policy-resolution";
 import { resolveSkillWorkflowInput } from "./cognitive-skill-runs/run-input";
 import {
 	assertGatewayOrganization,
@@ -89,71 +94,46 @@ export const issueSkillToolConsent = authOs.issueSkillToolConsent
 				ErrorCodes.NOT_FOUND,
 				"The skill's organization gateway app is unavailable",
 			);
-		const response = await context.env.MCP_SERVICE.fetch(
-			"https://mcp.internal/_internal/skill-tool-consent/mount",
-			{
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Service-Binding": "true",
-				},
-				body: JSON.stringify({
-					organizationId,
-					rootAppId: app.id,
-					appSlug: input.appSlug,
-					toolId: input.toolId,
-				}),
-			},
-		);
-		const mount = SkillToolConsentMountSchema.safeParse(
-			response.ok ? await response.json() : null,
-		);
+		const { expectedMountDigest, expectedAccountRevision, ...scope } = input;
+		const mount = await readConsentMount(context, {
+			organizationId,
+			rootAppId: app.id,
+			appSlug: input.appSlug,
+			toolId: input.toolId,
+		});
 		if (
-			!mount.success ||
-			mount.data.sourceToolId !== input.toolId ||
+			!mount ||
+			(expectedMountDigest && mount.mountDigest !== expectedMountDigest) ||
 			input.method !== input.toolId.replaceAll("-", "_")
 		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"The destructive tool or its exact connection could not be verified",
 			);
-		const headers = new Headers(context.headers);
-		headers.set("X-Tedix-Mcp-Tool-Id", mount.data.sourceToolId);
-		const connection = await resolveCredentialChain(
-			{ ...context, headers },
-			{
-				organizationId,
-				descopeTenantId: org.descopeTenantId,
-				providerId: mount.data.providerId,
-				scopes: mount.data.requestedScopes,
-				connectionInstanceId: mount.data.connectionInstanceId,
-				callerUserId: userId,
-				scope: "tenant",
-				includeAccountRevision: true,
-				delegatedToolUse: { appId: mount.data.sourceAppId, arguments: {} },
-			},
+		const accountRevisionDigest = await consentAccountRevision(
+			context,
+			organizationId,
+			org.descopeTenantId,
+			userId,
+			mount,
 		);
-		const selected = connection.selectedCredential;
 		if (
-			selected.scope !== "tenant" ||
-			selected.organizationId !== organizationId ||
-			selected.providerId !== mount.data.providerId ||
-			selected.connectionInstanceId !== mount.data.connectionInstanceId ||
-			!selected.accountRevisionDigest
+			expectedAccountRevision &&
+			accountRevisionDigest !== expectedAccountRevision
 		)
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"The tenant connection does not have a verifiable account revision",
+				ErrorCodes.CONFLICT,
+				"The connected account changed. Review the account again.",
 			);
 
 		return insertSkillToolConsent(context.db, {
-			...input,
+			...scope,
 			expiresAt,
 			id: crypto.randomUUID(),
 			organizationId,
 			workflowSha256: await sha256Hex(workflowSource),
-			mountDigest: mount.data.mountDigest,
-			accountRevisionDigest: selected.accountRevisionDigest,
+			mountDigest: mount.mountDigest,
+			accountRevisionDigest,
 			consentedBy: userId,
 			consentedAt: new Date().toISOString(),
 		});
@@ -162,7 +142,26 @@ export const issueSkillToolConsent = authOs.issueSkillToolConsent
 export const listSkillToolConsents = authOs.listSkillToolConsents
 	.use(AUTHZ.settingsRead)
 	.handler(async ({ context, input }) => {
-		const { organizationId } = await consentReviewer(context);
+		const { organizationId, userId } = await consentReviewer(context);
+		if (input.reviewForTedi) {
+			const skill = await getSkillEntry(
+				context.db,
+				input.skillId,
+				organizationId,
+			);
+			if (!skill) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
+			assertExpectedSkillRevision(input.expectedSkillRevision, skill.revision);
+			return {
+				data: [],
+				tools: await reviewSkillConsentRows(
+					context,
+					organizationId,
+					userId,
+					skill,
+					input.reviewForTedi,
+				),
+			};
+		}
 		return {
 			data: await listConsents(context.db, organizationId, input.skillId),
 		};

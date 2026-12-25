@@ -12,6 +12,7 @@ import {
 } from "@/components/skill-overview-metrics";
 import { SkillRecentRuns } from "@/components/skill-overview-recent-runs";
 import { SkillTypicalRun } from "@/components/skill-typical-run";
+import { SkillToolPermissions } from "@/components/skill-tool-permissions";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
 
@@ -37,6 +38,9 @@ export function SkillOverviewPage() {
 			<SkillRetrievalOutcomes skillId={skillId} />
 			<SkillRecentRuns skillId={skillId} />
 			<SkillUsesSection skill={skill} />
+			{skill.files?.["scripts/workflow.ts"] && (
+				<SkillToolPermissions key={skill.id} skill={skill} />
+			)}
 			<SkillFeedbackSection
 				successCount={skill.successCount}
 				failureCount={skill.failureCount}

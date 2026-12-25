@@ -56,6 +56,7 @@ type ToolOverrides = Pick<ToolScopePreviewResult, "toolId"> &
 function makeToolRow(overrides: ToolOverrides): ToolScopePreviewResult {
 	return {
 		id: `tool-${overrides.toolId}`,
+		title: overrides.toolId,
 		appId: APP_ID,
 		toolTypeId: "rpc",
 		config: {},

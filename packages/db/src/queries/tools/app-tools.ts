@@ -131,6 +131,7 @@ export async function listToolsPage(
 
 export type ToolScopePreviewResult = Pick<
 	AppTool,
+	| "title"
 	| "id"
 	| "appId"
 	| "toolId"
