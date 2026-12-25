@@ -3263,7 +3263,7 @@ test("a requested Work comment produces just one notice in its originating chat"
 	expect(await notices(link.conversationId)).toEqual([
 		expect.objectContaining({
 			workItemId: "w1",
-			text: "The requested comment arrived. [Open Work Item](/work/items/w1).",
+			text: "The requested comment arrived.",
 		}),
 	]);
 	expect(await notices(other.conversationId)).toEqual([]);

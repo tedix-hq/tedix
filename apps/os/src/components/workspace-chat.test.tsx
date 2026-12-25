@@ -1226,6 +1226,43 @@ describe("WorkspaceChat", () => {
 		expect(document.activeElement).toBe(divider);
 	});
 
+	it("links a Work notice to its item and leaves other reminders as written", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const reminder = (seq: number, text: string, workItemId?: string) => ({
+			seq,
+			at,
+			conversationId: "c1",
+			type: "reminder.posted" as const,
+			turnId: `reminder-${seq}`,
+			text,
+			workItemId,
+		});
+		act(() =>
+			fake.feed([
+				reminder(1, "The requested comment arrived.", "w1"),
+				// Saved before the link was structured.
+				reminder(
+					2,
+					"The requested comment arrived. [Open Work Item](/work/items/w2).",
+					"w2",
+				),
+				reminder(3, "Read [the plan](/work/items/w3)."),
+			]),
+		);
+		const notices = [...host.querySelectorAll(".workspace-chat-prose > p")].map(
+			(notice) => [
+				notice.textContent,
+				notice.querySelector("a")?.getAttribute("href"),
+			],
+		);
+		expect(notices).toEqual([
+			["The requested comment arrived. Open Work Item", "/work/items/w1"],
+			["The requested comment arrived. Open Work Item", "/work/items/w2"],
+			["Read [the plan](/work/items/w3).", undefined],
+		]);
+	});
+
 	it("never shows a recorded turn error the workspace did not sort", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

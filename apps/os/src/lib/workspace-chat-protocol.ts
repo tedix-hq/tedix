@@ -309,7 +309,13 @@ export type WorkspaceChatLedgerEvent =
 			turnId: string;
 			text: string;
 	  })
-	| (Stamped & { type: "reminder.posted"; turnId: string; text: string })
+	| (Stamped & {
+			type: "reminder.posted";
+			turnId: string;
+			text: string;
+			/** The item a one-time Work notice is about; plain reminders have none. */
+			workItemId?: string;
+	  })
 	| (Stamped & {
 			type: "work.card";
 			turnId: string;

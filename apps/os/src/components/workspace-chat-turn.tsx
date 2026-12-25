@@ -13,6 +13,7 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
+import { Link } from "@/components/kumo/link";
 import { ChatCard } from "@/components/workspace-chat-card";
 import {
 	StagedChangesCard,
@@ -391,7 +392,19 @@ export function TurnView({
 						{onToggleReply &&
 						turn.status === "done" &&
 						foldedReply ? null : turn.plainNotice ? (
-							<p>{turn.reply}</p>
+							<p>
+								{turn.reply}
+								{turn.noticeWorkItemId ? (
+									<>
+										{" "}
+										<Link
+											href={`/work/items/${encodeURIComponent(turn.noticeWorkItemId)}`}
+										>
+											Open Work Item
+										</Link>
+									</>
+								) : null}
+							</p>
 						) : latest &&
 						  turn.status === "done" &&
 						  turn.reply.includes("/work?") ? (

@@ -203,7 +203,7 @@ export function createWorkspaceWorkCommentWatch(
 						type: "reminder.posted",
 						turnId: `work-comment-watch:${watch.watchId}`,
 						workItemId: link.workItemId,
-						text: `The requested comment arrived. [Open Work Item](/work/items/${link.workItemId}).`,
+						text: "The requested comment arrived.",
 					});
 				}
 				host.store.delete(key);

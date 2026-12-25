@@ -71,11 +71,28 @@ export function reduceTurnCardEvent(
 						}
 					: turn,
 			);
-		case "reminder.posted":
+		case "reminder.posted": {
+			const { workItemId } = event;
+			// Notices saved before the link was structured end with it as Markdown.
+			const savedLink = ` [Open Work Item](/work/items/${workItemId}).`;
+			return place(event.turnId)((turn) => ({
+				...turn,
+				...(workItemId ? { noticeWorkItemId: workItemId } : {}),
+				reply:
+					workItemId && event.text.endsWith(savedLink)
+						? event.text.slice(0, -savedLink.length)
+						: event.text,
+				replyMessageId: event.turnId,
+				replyDone: true,
+				plainNotice: true,
+				status: "done",
+				finishedAt: event.at,
+			}));
+		}
 		case "agent_run.ended":
 			return place(event.turnId)((turn) => ({
 				...turn,
-				...(event.type === "agent_run.ended" && event.workItemId && event.title
+				...(event.workItemId && event.title
 					? { runReport: { workItemId: event.workItemId, title: event.title } }
 					: {}),
 				reply: event.text,

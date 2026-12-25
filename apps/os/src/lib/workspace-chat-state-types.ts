@@ -178,6 +178,8 @@ export type ChatTurn = {
 	replyStartedAt?: string;
 	replyMessageId: string | null;
 	plainNotice?: true;
+	/** The Work Item a plain notice links to. */
+	noticeWorkItemId?: string;
 	/** A run started here asks a question: its card, to answer it here. */
 	agentRunAsk?: { workItemId: string; title: string; executor: string };
 	workCards?: Record<string, { card: ConversationWorkCard; seq: number }>;
