@@ -1,5 +1,9 @@
 import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
+import {
+	WORKSPACE_VIEWER_HEADER,
+	WORKSPACE_VIEWER_META_KEY,
+} from "@tedix/auth/workspace-viewer-token";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
 import type { ToolExecutionContext } from "./handler-types";
@@ -239,6 +243,18 @@ export async function buildRpcToolHeaders(
 		headers["X-Tedix-Request-Work-Item-Id"] =
 			ctx.callerIdentity.requestWorkItemId;
 	}
+	// A workspace chat's tedi carries its signed sender the same way. The API
+	// verifies the signature; an unsigned or foreign value is refused there.
+	const workspaceViewer = metaString(
+		ctx.requestMeta,
+		WORKSPACE_VIEWER_META_KEY,
+	);
+	if (
+		endpoint === "workItems/listActivity" &&
+		ctx.callerIdentity?.tediId &&
+		workspaceViewer
+	)
+		headers[WORKSPACE_VIEWER_HEADER] = workspaceViewer;
 	// Tedix-private x-mcp-header: config-declared custom headers (rpc/rest).
 	applyMcpCustomHeaders(headers, config, params);
 	applyWorkflowExecutionHeaders(headers, ctx.callerIdentity, {

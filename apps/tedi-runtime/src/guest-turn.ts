@@ -29,6 +29,7 @@ import {
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { WORKSPACE_VIEWER_META_KEY } from "@tedix/auth/workspace-viewer-token";
 import { asSchema } from "ai";
 import { guestNativeTools } from "./guest-native-tools";
 import type { GuestTurnHost } from "./guest-turn-host";
@@ -49,6 +50,8 @@ import { createSkillReadTool } from "./skill-read";
 
 const PERSONAL_ACCOUNT_IN_WORKSPACE =
 	"Personal accounts such as Gmail are not used in workspace chats, even private ones; they are only read for their owner in Home chat. Tell the person to ask the same question in Home chat. Nothing from this chat is passed on.";
+/** Work activity counts what the sender may see, so the API needs to know them. */
+const WORK_ACTIVITY_CALLABLE = /\.list_activity$/;
 const CALLABLE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 /** Who asked goes to the Worker log; a guest call writes no database row. */
@@ -208,7 +211,23 @@ export async function guestToolRun(
 			"tedix_mcp_call_tool",
 			{ callable: input.tool, args: input.args },
 			// Workspace Code Mode consumes the result before presenting it to the model.
-			{ binding: null, resultAudience: "machine" },
+			{
+				binding: null,
+				resultAudience: "machine",
+				...(input.senderUserId && WORK_ACTIVITY_CALLABLE.test(input.tool)
+					? {
+							privateMeta: {
+								[WORKSPACE_VIEWER_META_KEY]: await this.signWorkspaceViewer({
+									organizationId: input.organizationId,
+									tediId: input.tediId,
+									viewerSubject: input.senderUserId,
+									workspaceId: input.workspaceId,
+									conversationId: input.conversationId,
+								}),
+							},
+						}
+					: {}),
+			},
 		);
 		const text =
 			typeof result === "string" ? result : (JSON.stringify(result) ?? "");

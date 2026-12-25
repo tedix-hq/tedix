@@ -1,4 +1,5 @@
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { issueWorkspaceViewerToken } from "@tedix/auth/workspace-viewer-token";
 import { guestToolCatalog } from "./guest-tool-catalog";
 import { guestToolRun, guestTurnLearn } from "./guest-turn";
 import type { GuestTurnHost } from "./guest-turn-host";
@@ -40,6 +41,8 @@ export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
 		ensureIdentity: (hints) => parent["ensureIdentity"](hints),
 		getPlatformClient: () => parent["getPlatformClient"](),
 		getMcpRuntime: () => parent["getMcpRuntime"](),
+		signWorkspaceViewer: (viewer) =>
+			issueWorkspaceViewerToken(parent["env"].SECRETS_MASTER_KEY, viewer),
 		getGuestBrowserTools: (preview) =>
 			runtimeBrowserAuthority.browserAiTools.call(
 				parent["toolAuthorityHost"](),

@@ -54,7 +54,11 @@ import {
 	withTimeout,
 	type RuntimeSyncHost,
 } from "./runtime-sync.js";
-import type { McpElicitationResolver, McpGuidanceInfo } from "./types.js";
+import type {
+	McpElicitationResolver,
+	McpGuidanceInfo,
+	PrivateCallMeta,
+} from "./types.js";
 
 export type {
 	McpCompletionRef,
@@ -502,6 +506,8 @@ export class TedixMcpRuntime {
 			signal?: AbortSignal;
 			/** Internal preflight consumers validate structured results before inference. */
 			resultAudience?: "machine";
+			/** Host proof for this one `tedix_mcp_call_tool`; never logged or shown to the model. */
+			privateMeta?: PrivateCallMeta;
 		},
 	): Promise<unknown> {
 		// Per-turn binding threaded by the caller wins over the shared `this.binding`
@@ -518,6 +524,9 @@ export class TedixMcpRuntime {
 		const binding = originalBinding
 			? Object.freeze({ ...originalBinding })
 			: null;
+		const privateMeta = binding?.embeddedSessionToken
+			? { "tedix/embedded-session": binding.embeddedSessionToken }
+			: opts?.privateMeta;
 		const callIdx = this.nextToolSeq(binding);
 		const startSeq = TOOL_SEQ_BASE + callIdx * 2;
 		const endSeq = startSeq + 1;
@@ -590,7 +599,7 @@ export class TedixMcpRuntime {
 					args,
 					signal,
 					reviewServerId,
-					binding?.embeddedSessionToken,
+					privateMeta,
 					resolver,
 				),
 				toolTimeout,
@@ -712,7 +721,7 @@ export class TedixMcpRuntime {
 		args: Record<string, unknown>,
 		signal?: AbortSignal,
 		preferredCodeServerId?: string | null,
-		embeddedSessionToken?: string,
+		privateMeta?: PrivateCallMeta,
 		resolver?: McpElicitationResolver,
 	): Promise<ToolExecutionOutcome> {
 		switch (name) {
@@ -728,12 +737,7 @@ export class TedixMcpRuntime {
 			case "tedix_mcp_search_tools":
 				return await this.searchTools(args, signal, resolver);
 			case "tedix_mcp_call_tool":
-				return await this.callUnifiedTool(
-					args,
-					signal,
-					embeddedSessionToken,
-					resolver,
-				);
+				return await this.callUnifiedTool(args, signal, privateMeta, resolver);
 			case "mcp_read_resource":
 				return { result: await this.readResourceTool(args) };
 			case "mcp_get_skill":
@@ -871,15 +875,9 @@ export class TedixMcpRuntime {
 	private async callUnifiedTool(
 		args: Record<string, unknown>,
 		signal?: AbortSignal,
-		embeddedSessionToken?: string,
+		privateMeta?: PrivateCallMeta,
 		resolver?: McpElicitationResolver,
 	): Promise<ToolExecutionOutcome> {
-		return callUnifiedTool(
-			this.toolHost,
-			args,
-			signal,
-			embeddedSessionToken,
-			resolver,
-		);
+		return callUnifiedTool(this.toolHost, args, signal, privateMeta, resolver);
 	}
 }

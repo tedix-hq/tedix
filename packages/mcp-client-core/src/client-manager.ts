@@ -18,6 +18,7 @@ import type {
 	McpResourceTemplateInfo,
 	McpServerConfig,
 	McpToolInfo,
+	PrivateCallMeta,
 } from "./types";
 import { createAgentElicitationResolver } from "./elicitation-resolver";
 import { createStatelessTransport } from "./stateless-transport";
@@ -234,7 +235,7 @@ export class McpClientManager {
 		args?: Record<string, unknown>,
 		options?: {
 			signal?: AbortSignal;
-			embeddedSessionToken?: string;
+			privateMeta?: PrivateCallMeta;
 			onTaskInputRequired?: McpServerConfig["onTaskInputRequired"] | null;
 		},
 	): Promise<unknown> {
@@ -266,12 +267,12 @@ export class McpClientManager {
 		});
 		const conn = bindInvocation(original);
 		// Private proof belongs to this request only, never shared connection state.
-		if (options?.embeddedSessionToken) {
+		if (options?.privateMeta) {
 			const result = await this.callToolWithSchemaRefresh(
 				conn,
 				toolName,
 				args ?? {},
-				options.embeddedSessionToken,
+				options.privateMeta,
 				signal,
 			);
 			return resolveTaskResult(this, conn.config, result, signal);
@@ -485,7 +486,7 @@ export class McpClientManager {
 		conn: ManagedConnection,
 		toolName: string,
 		callArgs: Record<string, unknown>,
-		embeddedSessionToken?: string,
+		privateMeta?: PrivateCallMeta,
 		signal?: AbortSignal,
 	): Promise<unknown> {
 		const call = (): Promise<unknown> => {
@@ -496,9 +497,7 @@ export class McpClientManager {
 				{
 					name: toolName,
 					arguments: callArgs,
-					...(embeddedSessionToken
-						? { _meta: { "tedix/embedded-session": embeddedSessionToken } }
-						: {}),
+					...(privateMeta ? { _meta: privateMeta } : {}),
 				},
 				buildMcpParamHeaders(toolInfo?.inputSchema, callArgs),
 				undefined,

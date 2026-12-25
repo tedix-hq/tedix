@@ -20,6 +20,9 @@ const host: GuestTurnHost = {
 		toolCalls++;
 		return null;
 	},
+	signWorkspaceViewer: async () => {
+		throw new Error("Unexpected viewer signature");
+	},
 	getGuestBrowserTools: () => ({}),
 	scheduleGuestReminder: async () => {
 		throw new Error("Unexpected reminder");
@@ -95,6 +98,44 @@ assert.deepEqual(
 	}),
 	{ status: "ok", result: usage },
 );
+
+// Work activity is counted for the person who sent the message. The proof goes
+// beside the arguments, so nothing the model writes can name another viewer.
+const activityCalls: unknown[] = [];
+assert.equal(
+	(
+		await guestToolRun.call(
+			{
+				...host,
+				signWorkspaceViewer: async (viewer) => JSON.stringify(viewer),
+				getMcpRuntime: async () => ({
+					executeTool: async (_name, args, options) => {
+						activityCalls.push(args, options?.privateMeta);
+						return {};
+					},
+				}),
+			},
+			{
+				...organizationTurn,
+				tool: "work.list_activity",
+				args: { viewerSubject: "ben" },
+			},
+		)
+	).status,
+	"ok",
+);
+assert.deepEqual(activityCalls, [
+	{ callable: "work.list_activity", args: { viewerSubject: "ben" } },
+	{
+		"tedix/workspace-viewer": JSON.stringify({
+			organizationId: "org-1",
+			tediId: "tedi-1",
+			viewerSubject: "ana",
+			workspaceId: "ws-1",
+			conversationId: "conv-1",
+		}),
+	},
+]);
 
 // A personal account the gateway keeps to Home chat is a refusal, not an error.
 const personalRefusal = await guestToolRun.call(

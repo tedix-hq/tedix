@@ -10,7 +10,10 @@ import {
 	TedixMcpRuntime,
 	type TedixMcpRuntimeBinding,
 } from "@tedix/mcp-client-core/runtime";
-import type { McpGuidanceInfo } from "@tedix/mcp-client-core/types";
+import type {
+	McpGuidanceInfo,
+	PrivateCallMeta,
+} from "@tedix/mcp-client-core/types";
 import type { ChatToolSpec } from "./llm";
 import { McpToolResultStore } from "./mcp-tool-results";
 import type { DurableCodeWorkspace } from "./durable-codemode-contracts";
@@ -392,6 +395,7 @@ export class AgentMcpRuntime {
 			signal?: AbortSignal;
 			binding?: TedixMcpRuntimeBinding | null;
 			resultAudience?: "machine";
+			privateMeta?: PrivateCallMeta;
 		},
 	): Promise<unknown> {
 		const signal = opts?.signal;
@@ -407,6 +411,7 @@ export class AgentMcpRuntime {
 					...(opts.resultAudience
 						? { resultAudience: opts.resultAudience }
 						: {}),
+					...(opts.privateMeta ? { privateMeta: opts.privateMeta } : {}),
 				}
 			: undefined;
 		if (!signal) {

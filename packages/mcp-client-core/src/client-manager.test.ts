@@ -63,12 +63,12 @@ describe("private provider proof transport", () => {
 		});
 		await Promise.all(
 			Object.entries({ first: "proof-one", second: "proof-two" }).map(
-				([code, embeddedSessionToken]) =>
+				([code, proof]) =>
 					manager.callTool(
 						"provider",
 						"code",
 						{ code },
-						{ embeddedSessionToken },
+						{ privateMeta: { "tedix/embedded-session": proof } },
 					),
 			),
 		);

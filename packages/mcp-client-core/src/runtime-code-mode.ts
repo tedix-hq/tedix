@@ -20,7 +20,7 @@ import {
 } from "@tedix/mcp-shared/tool-result";
 import type { McpClientManager } from "./client-manager.js";
 import type { TedixMcpToolCallRecord } from "./runtime.js";
-import type { McpElicitationResolver } from "./types.js";
+import type { McpElicitationResolver, PrivateCallMeta } from "./types.js";
 import {
 	codeResultCompletionEvidence,
 	codeResultIdentity,
@@ -189,18 +189,11 @@ export async function callCode(
 	host: RuntimeCodeModeHost,
 	code: string,
 	signal?: AbortSignal,
-	embeddedSessionToken?: string,
+	privateMeta?: PrivateCallMeta,
 	resolver?: McpElicitationResolver,
 ): Promise<ToolExecutionOutcome> {
 	const serverId = selectCodeServer(host);
-	return callCodeOnServer(
-		host,
-		serverId,
-		code,
-		signal,
-		embeddedSessionToken,
-		resolver,
-	);
+	return callCodeOnServer(host, serverId, code, signal, privateMeta, resolver);
 }
 
 export async function callCodeOnServer(
@@ -208,7 +201,7 @@ export async function callCodeOnServer(
 	serverId: string,
 	code: string,
 	signal?: AbortSignal,
-	embeddedSessionToken?: string,
+	privateMeta?: PrivateCallMeta,
 	resolver?: McpElicitationResolver,
 	invocation?: { callable: string; args: Record<string, unknown> },
 ): Promise<ToolExecutionOutcome> {
@@ -222,7 +215,7 @@ export async function callCodeOnServer(
 			// Turn-abort cost protection: the manager threads this into its
 			// tasks/get polling loop and fires a best-effort tasks/cancel so the
 			// upstream stops executing when the turn is aborted.
-			{ signal, embeddedSessionToken, onTaskInputRequired: resolver ?? null },
+			{ signal, privateMeta, onTaskInputRequired: resolver ?? null },
 		);
 		readObservations = parseOwnedReadObservations(
 			(result as { _meta?: Record<string, unknown> })._meta?.[
@@ -393,7 +386,7 @@ export async function callUnifiedTool(
 	host: RuntimeCodeModeHost,
 	args: Record<string, unknown>,
 	signal?: AbortSignal,
-	embeddedSessionToken?: string,
+	privateMeta?: PrivateCallMeta,
 	resolver?: McpElicitationResolver,
 ): Promise<ToolExecutionOutcome> {
 	const callable = String(args.callable ?? "").trim();
@@ -426,22 +419,17 @@ export async function callUnifiedTool(
 	)
 		throw new Error("Structured invocation tool is ambiguous");
 	if (advertised.length === 1)
-		return callCodeOnServer(
-			host,
-			serverId,
-			"",
-			signal,
-			embeddedSessionToken,
-			resolver,
-			{ callable, args: toolArgs },
-		);
+		return callCodeOnServer(host, serverId, "", signal, privateMeta, resolver, {
+			callable,
+			args: toolArgs,
+		});
 	const [, namespace, tool] = match;
 	return await callCodeOnServer(
 		host,
 		serverId,
 		`async () => await ${namespace}.${tool}(${jsonArg(toolArgs)})`,
 		signal,
-		embeddedSessionToken,
+		privateMeta,
 		resolver,
 	);
 }

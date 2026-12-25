@@ -13,6 +13,10 @@ import { WorkItemSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workItemsContractRouter } from "./work-items";
+import {
+	issueWorkspaceViewerToken,
+	WORKSPACE_VIEWER_HEADER,
+} from "@tedix/auth/workspace-viewer-token";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import { admitPersonalRequest } from "../../services/personal-request-authority";
 
@@ -1222,6 +1226,111 @@ describe("Work Item router collaboration ledgers", () => {
 				code: "FORBIDDEN",
 			});
 		}
+	});
+	it("counts a workspace chat's Insights as its signed sender and refuses any other proof", async () => {
+		const REVIEW = "55555555-5555-4555-8555-555555555555";
+		const secret = "test-master-key";
+		await seedProject();
+		await seedProject({ id: REVIEW, key: "REVIEWS" });
+		await seed({ id: ITEM, projectId: PROJECT_ID });
+		await seed({ id: PARENT, projectId: REVIEW });
+		await exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES
+			('m2','${ORG_ID}','member-id','member-sub','member@test','member','active'),
+			('m3','${ORG_ID}','former-id','former-sub','former@test','member','suspended');
+			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
+			('open-event','${ORG_ID}','${ITEM}','work.completed','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
+			('review-event','${ORG_ID}','${PARENT}','work.completed','external_agent','agent','{}','${AT}','${REVIEW}')`);
+		const env = {
+			AGENT_REVIEW_PROJECT_ID: REVIEW,
+			SECRETS_MASTER_KEY: secret,
+		} as CloudflareEnv;
+		const input = {
+			insights: {
+				from: AT,
+				until: "2026-08-21T00:00:00.000Z",
+				actorId: "agent",
+			},
+		};
+		const viewer = {
+			organizationId: ORG_ID,
+			tediId: "tedi-nova",
+			viewerSubject: "member-sub",
+			workspaceId: "ws",
+			conversationId: "chat",
+		};
+		const ask = (
+			token: string,
+			request: Parameters<ReturnType<typeof clientFor>["listActivity"]>[0],
+			change: (tedi: BaseContext) => void = () => {},
+		) => {
+			const tedi = context("tedi");
+			tedi.env = env;
+			tedi.serviceBindingPrincipal = "mcp-edge";
+			tedi.headers.set(WORKSPACE_VIEWER_HEADER, token);
+			change(tedi);
+			return clientFor(tedi).listActivity(request);
+		};
+		const refused = { code: "FORBIDDEN" };
+		const token = await issueWorkspaceViewerToken(secret, viewer);
+
+		const member: BaseContext = {
+			...context("owner"),
+			env,
+			user: { sub: "member-sub", exp: Number.MAX_SAFE_INTEGER, iss: "test" },
+			userId: "member-id",
+			userRole: "member",
+		};
+		const reply = await ask(token, input);
+		expect(reply).toEqual(await clientFor(member).listActivity(input));
+		expect(reply.events.map(({ id }) => id)).toEqual(["open-event"]);
+		expect(reply.insightReportUrl).toContain("actor=%22agent%22");
+
+		await expect(
+			ask(token, { ...input, projectId: REVIEW }),
+		).rejects.toMatchObject(refused);
+		// The owner can see the review project but this tedi cannot, so totals
+		// would not match the owner's report.
+		await expect(
+			ask(
+				await issueWorkspaceViewerToken(secret, {
+					...viewer,
+					viewerSubject: "owner-1",
+				}),
+				input,
+			),
+		).rejects.toMatchObject(refused);
+
+		for (const untrusted of [
+			"member-sub",
+			await issueWorkspaceViewerToken("another-key", viewer),
+			await issueWorkspaceViewerToken(
+				secret,
+				viewer,
+				Math.floor(Date.now() / 1000) - 600,
+			),
+			...(await Promise.all(
+				[
+					{ tediId: "tedi-other" },
+					{ organizationId: OTHER_ORG_ID },
+					{ viewerSubject: "former-sub" },
+					{ viewerSubject: "stranger" },
+				].map((other) =>
+					issueWorkspaceViewerToken(secret, { ...viewer, ...other }),
+				),
+			)),
+		])
+			for (const request of [input, {}])
+				await expect(ask(untrusted, request)).rejects.toMatchObject(refused);
+		await expect(
+			ask(token, input, (tedi) => {
+				tedi.serviceBindingPrincipal = undefined;
+			}),
+		).rejects.toMatchObject(refused);
+		await expect(
+			ask(token, input, (tedi) => {
+				tedi.headers.set("X-Tedix-Home-Run-Id", "home");
+			}),
+		).rejects.toMatchObject(refused);
 	});
 	it("polls activity forward only within the requested project and organization", async () => {
 		const foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

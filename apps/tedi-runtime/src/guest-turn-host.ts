@@ -2,6 +2,7 @@ import type {
 	GuestBrowserViewer,
 	GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import type { WorkspaceViewer } from "@tedix/auth/workspace-viewer-token";
 import type { ToolSet } from "ai";
 import type { PlatformClient } from "./brain/platform-client";
 import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
@@ -14,6 +15,8 @@ export interface GuestTurnHost {
 		PlatformClient,
 		"listSkillsForTedi" | "getSkillForMcp"
 	> | null>;
+	/** Signs who sent this chat message, for a call the API answers as them. */
+	signWorkspaceViewer(viewer: WorkspaceViewer): Promise<string>;
 	getMcpRuntime(): Promise<Pick<AgentMcpRuntime, "executeTool"> | null>;
 	getGuestBrowserTools(preview?: {
 		scope: GuestTurnScope;

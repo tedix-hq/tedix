@@ -85,6 +85,9 @@ export interface McpToolInfo {
 	widgetDescription?: string;
 }
 
+/** `_meta` the host adds to one `tools/call`, outside the tool's arguments. */
+export type PrivateCallMeta = Readonly<Record<string, string>>;
+
 export interface McpResourceInfo {
 	serverId: string;
 	uri: string;
