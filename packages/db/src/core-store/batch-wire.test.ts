@@ -2,13 +2,8 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { once } from "node:events";
 import { eq, sql } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
-import { createCoreStore, coreTable } from "./client";
-import { auditEvents } from "../schema/audit-events";
-import { workDue } from "../schema/work-due";
-import {
-	auditEvents as pgAuditEvents,
-	workDue as pgWorkDue,
-} from "../schema-pg/core";
+import { createCoreStore } from "./client";
+import { auditEvents, workDue } from "../schema-pg/core";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createIsolatedDatabase, testPostgresUrl } from "../test/test-postgres";
 
@@ -131,27 +126,25 @@ it("sends atomic batches in one PostgreSQL round trip", async ({
 		url.searchParams.set("sslmode", "disable");
 		core = await openCore(url.href);
 		const db = core.db;
-		for (const ddl of pgTableDdl(pgWorkDue)) await db.run(sql.raw(ddl));
-		for (const ddl of pgTableDdl(pgAuditEvents)) await db.run(sql.raw(ddl));
-		const table = coreTable(db, workDue);
+		for (const ddl of pgTableDdl(workDue)) await db.run(sql.raw(ddl));
+		for (const ddl of pgTableDdl(auditEvents)) await db.run(sql.raw(ddl));
 		const insert = (id: string) =>
-			db.run(sql`INSERT INTO ${table}
+			db.run(sql`INSERT INTO ${workDue}
 			(org_id, kind, object_id, due_at)
 			VALUES (${"org"}, ${"approval-expiry"}, ${id}, ${"2026-11-25"})`);
-		const audit = coreTable(db, auditEvents);
 		const timestamp = new Date("2026-11-25T10:20:30.456Z");
 		const metadata = { values: ["true", null, 2] };
 		const readAudit = db
 			.select({
-				timestamp: sql`${audit.timestamp}`
-					.mapWith(audit.timestamp)
+				timestamp: sql`${auditEvents.timestamp}`
+					.mapWith(auditEvents.timestamp)
 					.as("event_time"),
-				metadata: audit.metadata,
+				metadata: auditEvents.metadata,
 			})
-			.from(audit)
-			.where(eq(audit.organizationId, "org"));
+			.from(auditEvents)
+			.where(eq(auditEvents.organizationId, "org"));
 		const [, batchedAudit] = await db.batch([
-			db.insert(audit).values({
+			db.insert(auditEvents).values({
 				id: "audit",
 				organizationId: "org",
 				actorId: "actor",
@@ -170,11 +163,11 @@ it("sends atomic batches in one PostgreSQL round trip", async ({
 		const results = await db.batch([
 			insert("first"),
 			db
-				.update(table)
+				.update(workDue)
 				.set({ dueAt: "2026-11-26" })
-				.where(eq(table.objectId, "first"))
-				.returning({ dueAt: table.dueAt }),
-			db.values(sql`SELECT object_id AS "2", due_at AS "1" FROM ${table}`),
+				.where(eq(workDue.objectId, "first"))
+				.returning({ dueAt: workDue.dueAt }),
+			db.values(sql`SELECT object_id AS "2", due_at AS "1" FROM ${workDue}`),
 		]);
 		expect(results).toEqual([
 			{ success: true, results: [], meta: { changes: 1 } },
@@ -191,7 +184,7 @@ it("sends atomic batches in one PostgreSQL round trip", async ({
 			db.batch([insert("rollback"), insert("first"), insert("skipped")]),
 		).rejects.toHaveProperty("code", "23505");
 		expect(backend.filter((type) => type === "C")).toHaveLength(1);
-		expect(await db.select({ id: table.objectId }).from(table)).toEqual([
+		expect(await db.select({ id: workDue.objectId }).from(workDue)).toEqual([
 			{ id: "first" },
 		]);
 

@@ -1,10 +1,5 @@
-import { coreTable } from "@tedix/db/core-store/client";
 import type { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
-import { projects } from "@tedix/db/schema/projects";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { workItems } from "@tedix/db/schema/work-items";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { recordAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import {
 	FILING_HARNESS,
@@ -15,6 +10,12 @@ import {
 	FILING_SESSION_KEY,
 	type FilingCase,
 } from "./fixtures";
+import {
+	projects,
+	tediObjectives,
+	workAgentSessions,
+	workItems,
+} from "@tedix/db/schema-pg/core";
 
 export async function seedFilingCase(
 	test: FilingCase,
@@ -29,7 +30,7 @@ export async function seedFilingCase(
 		[FILING_ORG],
 	);
 	for (let i = 0; i < (test.extraProjects ?? 0); i++)
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: `filler-${i}`,
 			orgId: FILING_ORG,
 			key: `FIL${i}`,
@@ -38,7 +39,7 @@ export async function seedFilingCase(
 			createdAt: FILING_NOW,
 		});
 	for (const project of FILING_PORTFOLIO)
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: project.id,
 			orgId: FILING_ORG,
 			key: project.key,
@@ -46,7 +47,7 @@ export async function seedFilingCase(
 			description: project.description,
 			createdAt: FILING_NOW,
 		});
-	await db.insert(coreTable(db, tediObjectives)).values({
+	await db.insert(tediObjectives).values({
 		id: "objective-ops",
 		tediId: "tedi-holdout",
 		accountableOwnerType: "tedi",
@@ -57,7 +58,7 @@ export async function seedFilingCase(
 		createdAt: FILING_NOW,
 	});
 	for (const work of test.work ?? [])
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id: work.id,
 			orgId: FILING_ORG,
 			title: work.title,
@@ -67,7 +68,7 @@ export async function seedFilingCase(
 			createdAt: FILING_NOW,
 		});
 	if (test.session)
-		await db.insert(coreTable(db, workAgentSessions)).values({
+		await db.insert(workAgentSessions).values({
 			id: "session",
 			organizationId: FILING_ORG,
 			userId: FILING_OWNER,

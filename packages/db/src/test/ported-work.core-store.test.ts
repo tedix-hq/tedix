@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
 import {
 	buildInsertApprovalExecutionReceiptStatement,
 	listApprovalExecutionReceipts,
@@ -30,32 +29,8 @@ import {
 	readCommitAliasReplacements,
 	rewriteCommitAliasBatch,
 } from "../queries/commit-alias-rewrites";
-import { auditEvents } from "../schema/audit-events";
-import { gitCommitAliases } from "../schema/git-commit-aliases";
-import { kernelRequests } from "../schema/kernel-requests";
-import { organizations } from "../schema/organizations";
-import { osWorkspaces } from "../schema/os-workspaces";
-import { projects } from "../schema/projects";
-import { tediCallCosts } from "../schema/tedi-usage";
-import { tedis } from "../schema/tedis";
-import { billingPlanVersions } from "../schema/billing";
-import {
-	billingUsageCharges,
-	billingUsagePeriods,
-} from "../schema/billing-usage";
-import { tediApprovalRequests } from "../schema/approvals";
-import { workAttempts } from "../schema/work-attempts";
-import { workEvents } from "../schema/work-events";
-import { workItems } from "../schema/work-items";
-import { workAdmissions } from "../schema/work-factory";
-import { workInteractions } from "../schema/work-interactions";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "./test-postgres";
-import { organizationMembers } from "../schema/organization-members";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../schema/external-agent-identity";
 import { createWorkInteraction } from "../queries/work-items/interaction-creation";
 import { respondToWorkInteraction } from "../queries/work-items/interaction-responses";
 import { readWorkLeadTime } from "../queries/work-items/progress";
@@ -65,7 +40,29 @@ import {
 } from "../queries/work-items/agent-scorecard";
 import { explainAgentScorecardReads } from "../queries/report-explain";
 import { readRetentionBacklogReport } from "../queries/retention-backlog-report";
-import { workAgentSessions } from "../schema/work-agent-sessions";
+import {
+	auditEvents,
+	billingPlanVersions,
+	billingUsageCharges,
+	billingUsagePeriods,
+	externalAgentPrincipals,
+	externalAgentSessions,
+	gitCommitAliases,
+	kernelRequests,
+	organizationMembers,
+	organizations,
+	osWorkspaces,
+	projects,
+	tediApprovalRequests,
+	tediCallCosts,
+	tedis,
+	workAdmissions,
+	workAgentSessions,
+	workAttempts,
+	workEvents,
+	workInteractions,
+	workItems,
+} from "../schema-pg/core";
 
 const now = "2026-11-28T00:00:00.000Z";
 
@@ -75,7 +72,7 @@ async function seedPrincipal(
 	organizationId: string,
 	credentialBindingType: "owner_user" | "api_key",
 ) {
-	await db.insert(coreTable(db, externalAgentPrincipals)).values({
+	await db.insert(externalAgentPrincipals).values({
 		id,
 		organizationId,
 		key: id,
@@ -92,9 +89,7 @@ async function seedOrganization(
 	id: string,
 	metadata?: Record<string, unknown>,
 ) {
-	await db
-		.insert(coreTable(db, organizations))
-		.values({ id, name: id, slug: id, metadata });
+	await db.insert(organizations).values({ id, name: id, slug: id, metadata });
 }
 
 describe("ported work queries on Postgres", () => {
@@ -113,7 +108,7 @@ describe("ported work queries on Postgres", () => {
 		const otherOrg = "lead-time-other-org";
 		await seedOrganization(db, org);
 		await seedOrganization(db, otherOrg);
-		await db.insert(coreTable(db, projects)).values({
+		await db.insert(projects).values({
 			id: "lead-time-area",
 			orgId: org,
 			key: "AREA",
@@ -137,7 +132,7 @@ describe("ported work queries on Postgres", () => {
 			const end = Date.UTC(2026, 11, day);
 			const at = (offsetHours: number) =>
 				new Date(end - offsetHours * hour).toISOString();
-			await db.insert(coreTable(db, workItems)).values({
+			await db.insert(workItems).values({
 				id: `lead-time-${id}`,
 				orgId,
 				projectId: projectId === null ? null : "lead-time-area",
@@ -159,7 +154,7 @@ describe("ported work queries on Postgres", () => {
 			} as const;
 			const duplicate = { ...completion, id: `${completion.id}-duplicate` };
 			await db
-				.insert(coreTable(db, workEvents))
+				.insert(workEvents)
 				.values(id === "at-split" ? [completion, duplicate] : [completion]);
 		}
 		const organization = { kind: "organization" } as const;
@@ -184,7 +179,7 @@ describe("ported work queries on Postgres", () => {
 		await seedOrganization(db, org);
 		await seedOrganization(db, "other");
 		await seedPrincipal(db, "scorecard-agent", org, "owner_user");
-		await db.insert(coreTable(db, workItems)).values(
+		await db.insert(workItems).values(
 			["wi-a", "wi-b"].map((id) => ({
 				id,
 				orgId: org,
@@ -200,7 +195,7 @@ describe("ported work queries on Postgres", () => {
 			["att-none", "wi-b", "codex:missing-key", 1, at("10:00"), null],
 		] as const) {
 			const executorSessionId = `executor-${id}`;
-			await db.insert(coreTable(db, externalAgentSessions)).values({
+			await db.insert(externalAgentSessions).values({
 				id: executorSessionId,
 				organizationId: org,
 				principalId: "scorecard-agent",
@@ -223,7 +218,7 @@ describe("ported work queries on Postgres", () => {
 				externalSessionKey: key,
 				expiresAt: "2026-11-29T00:00:00.000Z",
 			};
-			await db.insert(coreTable(db, workAdmissions)).values({
+			await db.insert(workAdmissions).values({
 				...identity,
 				id: `adm-${id}`,
 				workItemVersion: 1,
@@ -232,7 +227,7 @@ describe("ported work queries on Postgres", () => {
 				decidedAt: start,
 				createdAt: start,
 			});
-			await db.insert(coreTable(db, workAttempts)).values({
+			await db.insert(workAttempts).values({
 				...identity,
 				id,
 				admissionId: `adm-${id}`,
@@ -273,7 +268,7 @@ describe("ported work queries on Postgres", () => {
 			lastEventAt: startedAt,
 		});
 		await db
-			.insert(coreTable(db, workAgentSessions))
+			.insert(workAgentSessions)
 			.values([
 				session("s-bare", "codex", "bare-key", "2026-11-27 10:30:00"),
 				session("s-late", "codex", "bare-key-late", at("10:40")),
@@ -328,7 +323,7 @@ describe("ported work queries on Postgres", () => {
 			createdAt,
 		});
 		await db
-			.insert(coreTable(db, workInteractions))
+			.insert(workInteractions)
 			.values([
 				ask("ask-cohort", at("10:15")),
 				ask("ask-early", "2026-11-20T00:00:00.000Z"),
@@ -352,9 +347,9 @@ describe("ported work queries on Postgres", () => {
 		const at = "2026-11-27T10:00:00.000Z";
 		await seedOrganization(db, org);
 		await db
-			.insert(coreTable(db, tedis))
+			.insert(tedis)
 			.values({ id: tediId, organizationId: org, name: "Ops", slug: "ops" });
-		await db.insert(coreTable(db, billingPlanVersions)).values({
+		await db.insert(billingPlanVersions).values({
 			id: "scorecard-plan",
 			planKey: "starter",
 			version: 9_001,
@@ -364,7 +359,7 @@ describe("ported work queries on Postgres", () => {
 			maxIterationsPerTask: 10,
 			effectiveAt: "2026-11-01T00:00:00.000Z",
 		});
-		await db.insert(coreTable(db, billingUsagePeriods)).values({
+		await db.insert(billingUsagePeriods).values({
 			id: "scorecard-period",
 			organizationId: org,
 			planVersionId: "scorecard-plan",
@@ -382,7 +377,7 @@ describe("ported work queries on Postgres", () => {
 		});
 		// A runner lane's calls name no tedi and no run of one.
 		await db
-			.insert(coreTable(db, tediCallCosts))
+			.insert(tediCallCosts)
 			.values([
 				call("g-tedi", tediId),
 				call("g-via-call", tediId),
@@ -400,7 +395,7 @@ describe("ported work queries on Postgres", () => {
 			occurredAt: at,
 		});
 		await db
-			.insert(coreTable(db, billingUsageCharges))
+			.insert(billingUsageCharges)
 			.values([
 				charge("g-charge", tediId),
 				charge("g-via-call", null),
@@ -438,13 +433,13 @@ describe("ported work queries on Postgres", () => {
 		beforeAll(async () => {
 			const tediId = "55555555-5555-4555-8555-555555555555";
 			await seedOrganization(db, "ap-org");
-			await db.insert(coreTable(db, tedis)).values({
+			await db.insert(tedis).values({
 				id: tediId,
 				organizationId: "ap-org",
 				name: "Sim",
 				slug: "ap-tedi",
 			});
-			await db.insert(coreTable(db, tediApprovalRequests)).values(
+			await db.insert(tediApprovalRequests).values(
 				(["pending", "approved"] as const).map((status, index) => ({
 					id: `ap-req-${index + 1}`,
 					tediId,
@@ -497,7 +492,7 @@ describe("ported work queries on Postgres", () => {
 		const t0 = Date.now();
 		beforeAll(async () => {
 			await seedOrganization(db, "cc-org");
-			await db.insert(coreTable(db, osWorkspaces)).values({
+			await db.insert(osWorkspaces).values({
 				id: "cc-ws",
 				organizationId: "cc-org",
 				name: "Workspace",
@@ -621,13 +616,13 @@ describe("ported work queries on Postgres", () => {
 			});
 		beforeAll(async () => {
 			await seedOrganization(db, "ca2-org");
-			await db.insert(coreTable(db, tedis)).values({
+			await db.insert(tedis).values({
 				id: "ca2-tedi",
 				organizationId: "ca2-org",
 				name: "Observer",
 				slug: "ca2-tedi",
 			});
-			await db.insert(coreTable(db, workItems)).values({
+			await db.insert(workItems).values({
 				id: "ca2-wi",
 				orgId: "ca2-org",
 				title: "observer",
@@ -643,7 +638,7 @@ describe("ported work queries on Postgres", () => {
 				executorId: "ca2-tedi",
 				expiresAt: "2026-11-29T00:00:00.000Z",
 			} as const;
-			await db.insert(coreTable(db, workAdmissions)).values({
+			await db.insert(workAdmissions).values({
 				...identity,
 				id: "ca2-adm",
 				workItemVersion: 1,
@@ -652,7 +647,7 @@ describe("ported work queries on Postgres", () => {
 				decidedAt: now,
 				createdAt: now,
 			});
-			await db.insert(coreTable(db, workAttempts)).values({
+			await db.insert(workAttempts).values({
 				...identity,
 				id: "ca2-att",
 				admissionId: "ca2-adm",
@@ -662,7 +657,7 @@ describe("ported work queries on Postgres", () => {
 				heartbeatAt: now,
 				metadata: { sha: oldSha },
 			});
-			await db.insert(coreTable(db, kernelRequests)).values({
+			await db.insert(kernelRequests).values({
 				id: "ca2-kr",
 				organizationId: "ca2-org",
 				ownerUserId: "user-1",
@@ -675,7 +670,7 @@ describe("ported work queries on Postgres", () => {
 				createdAt: now,
 				updatedAt: now,
 			});
-			await db.insert(coreTable(db, gitCommitAliases)).values([
+			await db.insert(gitCommitAliases).values([
 				{ oldSha, newSha: midSha, repository: "repo" },
 				{ oldSha: midSha, newSha, repository: "repo" },
 				{ oldSha: storedSha, newSha: snapNew, repository: "repo" },
@@ -742,10 +737,7 @@ describe("ported work queries on Postgres", () => {
 			const read = async (
 				table: typeof workAttempts | typeof workItems | typeof kernelRequests,
 				id: string,
-			) =>
-				(
-					await db.select().from(coreTable(db, table)).where(eq(table.id, id))
-				)[0];
+			) => (await db.select().from(table).where(eq(table.id, id)))[0];
 			expect(await read(workAttempts, "ca2-att")).toMatchObject({
 				metadata: { sha: newSha },
 				version: 2,
@@ -760,7 +752,7 @@ describe("ported work queries on Postgres", () => {
 			});
 			const audit = await db
 				.select()
-				.from(coreTable(db, auditEvents))
+				.from(auditEvents)
 				.where(eq(auditEvents.action, "commit_alias.rewritten"));
 			expect(audit.map((event) => event.resourceId).sort()).toEqual([
 				"ca2-att",
@@ -793,7 +785,7 @@ describe("ported work queries on Postgres", () => {
 		await seedOrganization(db, "lead-org", {
 			delegatedApprovals: { enabled: false, leadAgents: { owner: lead } },
 		});
-		await db.insert(coreTable(db, organizationMembers)).values(
+		await db.insert(organizationMembers).values(
 			["owner", "other"].map((userId) => ({
 				id: `lead-org-${userId}`,
 				organizationId: "lead-org",
@@ -804,7 +796,7 @@ describe("ported work queries on Postgres", () => {
 			})),
 		);
 		await seedPrincipal(db, lead, "lead-org", "api_key");
-		await db.insert(coreTable(db, workItems)).values({
+		await db.insert(workItems).values({
 			id: "lead-wi",
 			orgId: "lead-org",
 			title: "lane",

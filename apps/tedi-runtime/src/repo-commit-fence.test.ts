@@ -5,9 +5,7 @@ import {
 	type RepoCommitExactTreeValidation,
 	type RepoCommitWritePayload,
 } from "@tedix/api-contract/schemas/repo-commit-write";
-import { coreTable } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { runtimeCorePostgres } from "../test/core-postgres";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import {
@@ -25,6 +23,7 @@ import { repoSnapshotManifest } from "./repo-commit-snapshot";
 import { RepoCommitStore } from "./repo-commit-store";
 import type { RuntimeRepositoryHost } from "./runtime-repository";
 import { runtimeRepositoryCommits } from "./runtime-repository-commits";
+import { tediApprovalRequests } from "@tedix/db/schema-pg/core";
 
 function makeSqlRunner(db: Database): DoSqlRunner {
 	return {
@@ -297,7 +296,7 @@ for (const { name, input, code } of refusals) {
 		[approval.tediId, approval.organizationId],
 	);
 	const { db } = postgres;
-	await db.insert(coreTable(db, tediApprovalRequests)).values({
+	await db.insert(tediApprovalRequests).values({
 		id: APPROVAL_ID,
 		tediId: approval.tediId,
 		orgId: approval.organizationId,

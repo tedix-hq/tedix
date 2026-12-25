@@ -13,24 +13,17 @@ import {
 } from "bun:test";
 import { AsyncResource } from "node:async_hooks";
 import type { DbClient } from "@tedix/db/client";
-import { coreTable } from "@tedix/db/core-store/client";
 import * as coreStoreClient from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { isSkillRunWorkflowRetired } from "@tedix/db/queries/skill-runtime-fences/predicates";
 import { listRuntimeGatewayApps } from "@tedix/db/queries/skill-runtime-store/gateway";
 import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs/list";
 import { and, eq } from "drizzle-orm";
-import { apps, tedis } from "@tedix/db/schema-pg/core";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "@tedix/db/test/test-postgres";
 import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
-import {
-	skillEntries,
-	skillRuns,
-	skillRunArtifacts,
-} from "@tedix/db/schema/cognitive";
 import {
 	claimSkillWorkflowAdmissionFence,
 	getSkillWorkflowAdmissionFence,
@@ -80,6 +73,13 @@ import {
 	finalizeWorkflowRestart,
 	resolveAcceptedWorkflowRestart,
 } from "../src/workflow-restart-receipt";
+import {
+	apps,
+	skillEntries,
+	skillRunArtifacts,
+	skillRuns,
+	tedis,
+} from "@tedix/db/schema-pg/core";
 
 let workflowFactory: (input: {
 	env: unknown;
@@ -136,7 +136,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 				},
 			},
 		});
-		await db.insert(coreTable(db, skillEntries)).values({
+		await db.insert(skillEntries).values({
 			id: "skill",
 			organizationId: "org",
 			title: "Skill",
@@ -193,7 +193,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 	});
 	type RunPatch = Partial<typeof skillRuns.$inferInsert>;
 	const seedRun = (id: string, patch: RunPatch = {}) =>
-		db.insert(coreTable(db, skillRuns)).values({
+		db.insert(skillRuns).values({
 			id,
 			organizationId: "org",
 			skillId: "skill",
@@ -204,15 +204,21 @@ describe("skill runtime core store: PostgreSQL", () => {
 			...patch,
 		});
 	const setRun = (id: string, patch: RunPatch) => {
-		const runs = coreTable(db, skillRuns);
-		return db.update(runs).set(patch).where(eq(runs.id, id));
+		return db.update(skillRuns).set(patch).where(eq(skillRuns.id, id));
 	};
 	const artifactRow = async (runId: string, path: string) => {
-		const t = coreTable(db, skillRunArtifacts);
 		const [row] = await db
-			.select({ outcome: t.outcome, sha256: t.sha256 })
-			.from(t)
-			.where(and(eq(t.runId, runId), eq(t.path, path)));
+			.select({
+				outcome: skillRunArtifacts.outcome,
+				sha256: skillRunArtifacts.sha256,
+			})
+			.from(skillRunArtifacts)
+			.where(
+				and(
+					eq(skillRunArtifacts.runId, runId),
+					eq(skillRunArtifacts.path, path),
+				),
+			);
 		return row ?? null;
 	};
 	const outcomeOf = async (runId: string, path: string) =>
@@ -484,12 +490,14 @@ describe("skill runtime core store: PostgreSQL", () => {
 			status: "paused",
 		});
 		expect(await getSkillRun(db, "run", "production")).toBeNull();
-		const runs = coreTable(db, skillRuns);
 		const stored = () =>
 			db
-				.select({ result: runs.result, reconciled: runs.lastReconciledAt })
-				.from(runs)
-				.where(eq(runs.id, "run"));
+				.select({
+					result: skillRuns.result,
+					reconciled: skillRuns.lastReconciledAt,
+				})
+				.from(skillRuns)
+				.where(eq(skillRuns.id, "run"));
 		expect(
 			await listSkillRunsForOrg(db, "org", "development", {
 				status: "failed",

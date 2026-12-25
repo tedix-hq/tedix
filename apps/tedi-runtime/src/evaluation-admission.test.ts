@@ -1,8 +1,4 @@
 import assert from "node:assert/strict";
-import { coreTable } from "@tedix/db/core-store/client";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workAdmissions } from "@tedix/db/schema/work-factory";
-import { workItems } from "@tedix/db/schema/work-items";
 import { createPinnedSkillRun } from "@tedix/db/queries/skill-runs/create";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { runtimeCorePostgres } from "../test/core-postgres";
@@ -14,6 +10,11 @@ import {
 	encodeTediMcpCaller,
 	TEDI_MCP_AUTH_CONTEXT_HEADER,
 } from "./mcp-authorization";
+import {
+	workAdmissions,
+	workAttempts,
+	workItems,
+} from "@tedix/db/schema-pg/core";
 
 await using postgres = await runtimeCorePostgres();
 const { db, engine } = postgres;
@@ -37,7 +38,7 @@ const evaluation = {
 	policy: "isolated-evaluation-v1",
 	reviewedAgentsSha256: await sha256Hex(agents),
 } as const;
-await db.insert(coreTable(db, workItems)).values({
+await db.insert(workItems).values({
 	id: "work-1",
 	orgId: "org-1",
 	title: "Evaluation",
@@ -56,7 +57,7 @@ const executor = {
 	expiresAt: new Date(Date.now() + 300_000).toISOString(),
 };
 const startedAt = new Date().toISOString();
-await db.insert(coreTable(db, workAdmissions)).values({
+await db.insert(workAdmissions).values({
 	...executor,
 	id: "admission-1",
 	workItemVersion: 1,
@@ -65,7 +66,7 @@ await db.insert(coreTable(db, workAdmissions)).values({
 	decidedAt: startedAt,
 	createdAt: startedAt,
 });
-await db.insert(coreTable(db, workAttempts)).values({
+await db.insert(workAttempts).values({
 	...executor,
 	id: attemptId,
 	admissionId: "admission-1",

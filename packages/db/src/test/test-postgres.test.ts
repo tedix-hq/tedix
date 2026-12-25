@@ -1,8 +1,7 @@
 import { sql } from "drizzle-orm";
 import { expect, it } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { organizations } from "../schema/organizations";
 import { createMigratedPostgres } from "./test-postgres";
+import { organizations } from "../schema-pg/core";
 
 it("gives each Postgres fixture its own database and rolls back a failed batch whole", async () => {
 	const [first, second] = await Promise.all([
@@ -10,11 +9,14 @@ it("gives each Postgres fixture its own database and rolls back a failed batch w
 		createMigratedPostgres(),
 	]);
 	try {
-		const orgs = coreTable(first.db, organizations);
-		await first.db.insert(orgs).values({ id: "a", name: "A", slug: "a" });
+		await first.db
+			.insert(organizations)
+			.values({ id: "a", name: "A", slug: "a" });
 		await expect(
 			first.db.batch([
-				first.db.insert(orgs).values({ id: "b", name: "B", slug: "b" }),
+				first.db
+					.insert(organizations)
+					.values({ id: "b", name: "B", slug: "b" }),
 				first.db.run(sql`select 1 / 0`),
 			]),
 		).rejects.toMatchObject({ code: "22012" });
@@ -40,9 +42,8 @@ it("rejects an intercepted batch without writing and observes the next write onc
 		},
 	);
 	try {
-		const orgs = coreTable(db, organizations);
 		const insert = (id: string) =>
-			db.insert(orgs).values({ id, name: id, slug: id });
+			db.insert(organizations).values({ id, name: id, slug: id });
 		await expect(
 			db.batch([insert("partial"), insert("reject")]),
 		).rejects.toThrow();
