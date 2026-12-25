@@ -1,6 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { LiveChangeNoticeSchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import { createCoreStore } from "@tedix/db/core-store/client";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
 import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode/decisions";
 import { listLiveWorkDeployments } from "@tedix/db/queries/work-items/events";
@@ -20,34 +20,27 @@ const MEMBER_STREAM_MS = 10 * 60_000;
 /** Without a membership row to recheck, sign-in is verified again sooner. */
 const STREAM_MS = 120_000;
 
+type WatchMembership = Awaited<ReturnType<typeof createCoreStore>> & {
+	memberId: string;
+};
+
 /**
  * May this signed-in caller still hear about the organization's changes?
  * Sign-in was checked when the stream opened; this reads what can change while
  * it stays open: the session's end and the caller's membership.
- *
- * The request's database client closes once the stream's response has started,
- * so each check reads through a client of its own.
  */
 async function mayStillFollow(
 	context: BaseContext,
 	organizationId: string,
+	membership: WatchMembership | undefined,
 ): Promise<boolean> {
 	const expiresAt = context.user?.exp;
 	if (expiresAt && expiresAt * 1000 <= Date.now()) return false;
-	const memberId = context.organizationMembership?.id;
-	if (!memberId) return true;
-	const member = await withCoreStore(
-		context.env,
-		() =>
-			getMemberByIdForOrganization(coreDb(context.env), {
-				organizationId,
-				memberId,
-			}),
-		undefined,
-		0,
-		"watchSupervisor.member",
-		true,
-	);
+	if (!membership) return true;
+	const member = await getMemberByIdForOrganization(membership.db, {
+		organizationId,
+		memberId: membership.memberId,
+	});
 	return (
 		member?.status === "active" &&
 		userHoldsPermission(
@@ -78,12 +71,16 @@ export const watchSupervisor = os.watchSupervisor
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Live updates are unavailable",
 			});
+		let membership: WatchMembership | undefined;
 		try {
-			if (!(await mayStillFollow(context, organizationId))) return;
+			// The request's store closes after response headers. Reuse a stream-owned
+			// pool so each recheck sees current permissions without opening a new pool.
+			const memberId = context.organizationMembership?.id;
+			if (memberId)
+				membership = { ...(await createCoreStore(context.env)), memberId };
+			if (!(await mayStillFollow(context, organizationId, membership))) return;
 			yield "connected" as const;
-			const deadline =
-				Date.now() +
-				(context.organizationMembership?.id ? MEMBER_STREAM_MS : STREAM_MS);
+			const deadline = Date.now() + (membership ? MEMBER_STREAM_MS : STREAM_MS);
 			let sentAt = 0;
 			while (Date.now() < deadline) {
 				const wake = await subscription.next(
@@ -99,7 +96,8 @@ export const watchSupervisor = os.watchSupervisor
 				if (wait > 0) await sleep(wait, signal);
 				sentAt = Date.now();
 				const topics = subscription.takeTopics();
-				if (!(await mayStillFollow(context, organizationId))) return;
+				if (!(await mayStillFollow(context, organizationId, membership)))
+					return;
 				for (const topic of topics) {
 					const notice = LiveChangeNoticeSchema.safeParse(topic).data;
 					yield notice ?? ("changed" as const);
@@ -107,6 +105,7 @@ export const watchSupervisor = os.watchSupervisor
 			}
 		} finally {
 			subscription.close();
+			await membership?.close();
 		}
 	});
 

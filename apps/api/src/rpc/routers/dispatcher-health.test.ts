@@ -41,11 +41,13 @@ vi.mock("@tedix/db/queries/data-residency", () => ({
 	listResidencyProviders: vi.fn(async () => []),
 }));
 vi.mock("../org-membership", () => membership);
-// The stream's membership check opens a client of its own. A real pool closes
-// on a real timer, and these cases run on fake ones.
+const streamStore = vi.hoisted(() => {
+	const close = vi.fn(async () => {});
+	return { close, create: vi.fn(async () => ({ db: {}, close })) };
+});
 vi.mock("@tedix/db/core-store/client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/core-store/client")>()),
-	createCoreStore: async () => ({ db: {}, close: async () => {} }),
+	createCoreStore: streamStore.create,
 }));
 const memberReads = vi.hoisted(() => ({
 	getMemberByIdForOrganization: vi.fn(),
@@ -478,6 +480,8 @@ describe("dispatcher health router", () => {
 			// The request's client is closed while the stream is still open.
 			for (const [db] of memberReads.getMemberByIdForOrganization.mock.calls)
 				expect(db).not.toBe(requestDb);
+			expect(streamStore.create).toHaveBeenCalledTimes(1);
+			expect(streamStore.close).toHaveBeenCalledTimes(1);
 		} finally {
 			installCoreChangeSink();
 			stop.abort();
