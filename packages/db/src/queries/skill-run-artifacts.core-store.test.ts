@@ -29,6 +29,7 @@ describe(`skill run artifacts core store: postgres`, () => {
 			{ id: "other", name: "Other", slug: "other" },
 		]);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",

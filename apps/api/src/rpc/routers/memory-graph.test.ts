@@ -384,6 +384,7 @@ it("records a fact review as a new organization memory revision with a readable 
 	const db = sqlite.db;
 	await seedCoreOrganizations(db, organizationId, "other-org");
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: "foreign-tedi",
 		organizationId: "other-org",
 		name: "Foreign tedi",

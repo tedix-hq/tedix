@@ -21,14 +21,13 @@ it("keeps a failed episode and its proven recovery linked to the cited fact", as
 	await pg
 		.insert(organizations)
 		.values({ id: access.orgId, name: "Example", slug: "example" });
-	await pg
-		.insert(tedis)
-		.values({
-			id: access.tediId,
-			organizationId: access.orgId,
-			name: "Example",
-			slug: "example",
-		});
+	await pg.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
+		id: access.tediId,
+		organizationId: access.orgId,
+		name: "Example",
+		slug: "example",
+	});
 	const started = Date.now() - 60_000;
 	await pg.insert(memoryFacts).values({
 		id: "fact",

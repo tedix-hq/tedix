@@ -22,8 +22,20 @@ async function setup() {
 		{ id: "org-2", name: "Two", slug: "two" },
 	]);
 	await db.insert(tedis).values([
-		{ id: tediA, organizationId: "org-1", name: "A", slug: "a" },
-		{ id: tediB, organizationId: "org-2", name: "B", slug: "b" },
+		{
+			runtimeProfileId: "fixture-runtime",
+			id: tediA,
+			organizationId: "org-1",
+			name: "A",
+			slug: "a",
+		},
+		{
+			runtimeProfileId: "fixture-runtime",
+			id: tediB,
+			organizationId: "org-2",
+			name: "B",
+			slug: "b",
+		},
 	]);
 	const context = {
 		authType: "user",

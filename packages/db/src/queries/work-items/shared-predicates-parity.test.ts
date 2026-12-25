@@ -52,6 +52,7 @@ describe("shared Work predicates on Postgres", () => {
 			{ id: "river", name: "River", slug: "river" },
 		]);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "gardener",
 			organizationId: "orchard",
 			name: "Gardener",

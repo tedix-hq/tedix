@@ -1389,6 +1389,7 @@ describe("app chat drafts", () => {
 			const context = apiKeyContext({ env: f.env, scopes: ["apps:write"] });
 			if (kind === "tedi") {
 				await f.db.insert(tedis).values({
+					runtimeProfileId: "fixture-runtime",
 					id: "tedi-viewer",
 					organizationId: "org-1",
 					name: "Viewer",
@@ -2262,6 +2263,7 @@ describe("app edits from a delegated tedi", () => {
 		const f = await fixture();
 		// The delegated tedi reaches the workspace through its own builder grant.
 		await f.db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: tediId,
 			organizationId: "org-1",
 			name: "App fixer",

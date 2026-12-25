@@ -55,6 +55,7 @@ async function setup(
 	if (input.tediStatus !== null) {
 		await db.insert(tedis).values([
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: approverTedi,
 				organizationId: "org",
 				name: "Fictional CTO",
@@ -62,6 +63,7 @@ async function setup(
 				status: input.tediStatus ?? "active",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "worker-tedi",
 				organizationId: "org",
 				name: "Fictional worker",

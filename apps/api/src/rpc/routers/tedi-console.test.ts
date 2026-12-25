@@ -43,6 +43,7 @@ async function fixture() {
 		descopeTenantId: "tenant-acme",
 	});
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: tediId,
 		organizationId: "org-acme",
 		name: "Atlas",

@@ -109,6 +109,7 @@ describe("personal outbound", () => {
 			createdAt: at,
 		});
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",

@@ -20,6 +20,7 @@ describe("listTediRoster", () => {
 		]);
 		for (let index = 0; index < 55; index += 1) {
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: `tedi-${index}`,
 				organizationId: "org-1",
 				name: index === 0 ? "Accounting" : `Worker ${index}`,
@@ -32,6 +33,7 @@ describe("listTediRoster", () => {
 		}
 		await db.insert(tedis).values([
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "retired-finance",
 				organizationId: "org-1",
 				name: "Finance",
@@ -39,6 +41,7 @@ describe("listTediRoster", () => {
 				retiredAt: "2026-09-01T00:00:00.000Z",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "other-finance",
 				organizationId: "org-2",
 				name: "Finance",
@@ -152,6 +155,7 @@ it("stores the member's canonical owner on create and update", async () => {
 			},
 		]);
 		const data = {
+			runtimeProfileId: "fixture-runtime",
 			id: "owned",
 			organizationId: "org-1",
 			name: "Owned",

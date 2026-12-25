@@ -175,6 +175,7 @@ describe("workspace memory migration contract", () => {
 			name: "Fictional org",
 		});
 		await core.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi-a",
 			organizationId,
 			slug: "tedi-a",

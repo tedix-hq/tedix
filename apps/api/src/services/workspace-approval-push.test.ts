@@ -171,6 +171,7 @@ describe("workspace approval push", () => {
 		const { db, record, sweep, people } = await setup();
 		for (const owner of ["ben", "cy", "ada"]) {
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: `tedi-${owner}`,
 				organizationId: owner === "ada" ? "org-b" : "org-a",
 				name: "Helper",

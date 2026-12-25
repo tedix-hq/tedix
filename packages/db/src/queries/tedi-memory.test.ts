@@ -20,8 +20,15 @@ async function fixture() {
 		{ id: "other-org", name: "Other", slug: "other" },
 	]);
 	await db.insert(tedis).values([
-		{ id: "tedi", organizationId: "org", name: "Example", slug: "example" },
 		{
+			runtimeProfileId: "fixture-runtime",
+			id: "tedi",
+			organizationId: "org",
+			name: "Example",
+			slug: "example",
+		},
+		{
+			runtimeProfileId: "fixture-runtime",
 			id: "other-tedi",
 			organizationId: "other-org",
 			name: "Other",

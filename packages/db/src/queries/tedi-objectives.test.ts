@@ -101,8 +101,20 @@ describe("tedi objectives", () => {
 			{ id: "org-2", name: "Org 2", slug: "org-2" },
 		]);
 		await db.insert(tedis).values([
-			{ id: "tedi-1", organizationId: "org-1", name: "Tedi 1", slug: "tedi-1" },
-			{ id: "tedi-2", organizationId: "org-1", name: "Tedi 2", slug: "tedi-2" },
+			{
+				runtimeProfileId: "fixture-runtime",
+				id: "tedi-1",
+				organizationId: "org-1",
+				name: "Tedi 1",
+				slug: "tedi-1",
+			},
+			{
+				runtimeProfileId: "fixture-runtime",
+				id: "tedi-2",
+				organizationId: "org-1",
+				name: "Tedi 2",
+				slug: "tedi-2",
+			},
 		]);
 	}, 120_000);
 

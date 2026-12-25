@@ -81,6 +81,7 @@ describe("decision learning on Postgres", () => {
 			.insert(organizations)
 			.values({ id: "org", name: "Org", slug: "org" });
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",

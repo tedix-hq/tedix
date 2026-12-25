@@ -404,6 +404,7 @@ describe("Lane 11 core store", () => {
 	it("preserves orphan detection and immutable artifact ownership", async () => {
 		await db.insert(pgTedis).values(
 			["org", "other"].map((organizationId) => ({
+				runtimeProfileId: "fixture-runtime",
 				id: `runtime-${organizationId}`,
 				organizationId,
 				name: "Runtime",
@@ -489,7 +490,13 @@ describe("Lane 11 core store", () => {
 			slug: `growth-${i}`,
 		}));
 		await db.batch(
-			batchNonEmpty(rows.map((row) => db.insert(tedi).values(row))),
+			batchNonEmpty(
+				rows.map((row) =>
+					db
+						.insert(tedi)
+						.values({ runtimeProfileId: "fixture-runtime", ...row }),
+				),
+			),
 		);
 		await db.insert(memoryDomains).values({
 			id: "growth-domain",

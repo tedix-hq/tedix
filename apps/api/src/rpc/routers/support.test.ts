@@ -47,6 +47,7 @@ async function fixture() {
 		[tenant, platform],
 	);
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: worker,
 		organizationId: platform,
 		name: "Support",

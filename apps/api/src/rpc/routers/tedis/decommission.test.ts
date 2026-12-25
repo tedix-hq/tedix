@@ -66,6 +66,7 @@ describe("tedis.decommission authorization", () => {
 
 		const db = core.db;
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: tediId,
 			organizationId: orgId,
 			name: "Echo",

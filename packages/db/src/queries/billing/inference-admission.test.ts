@@ -40,6 +40,7 @@ async function seed(db: DbClient) {
 		updatedAt: AT,
 	});
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: "tedi-1",
 		organizationId: "org-1",
 		name: "Tedi",

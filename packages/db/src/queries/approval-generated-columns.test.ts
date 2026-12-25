@@ -1,3 +1,4 @@
+import { profileFixture } from "../test/runtime-profile-fixture";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -28,11 +29,13 @@ it("backfills and synchronizes Postgres approval fields and uses their partial i
 			}
 		};
 		await applyMigrations(0, splitIndex);
+		await fixture.engine.exec(profileFixture);
 
 		await fixture.db
 			.insert(organizations)
 			.values({ id: "org", name: "Org", slug: "org" });
 		await fixture.db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",

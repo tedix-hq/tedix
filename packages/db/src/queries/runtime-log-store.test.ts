@@ -143,6 +143,7 @@ async function postgresMain() {
 		{ id: OTHER_ORG, name: "Other", slug: "other" },
 	]);
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: TEDI,
 		organizationId: ORG,
 		name: "Ada",

@@ -443,6 +443,7 @@ describe("shares.update", () => {
 				status: "active",
 			});
 			await h.db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-viewer",
 				organizationId: "org-1",
 				name: "Viewer",

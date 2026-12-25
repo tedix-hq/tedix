@@ -23,6 +23,7 @@ it("Postgres registers concurrent writes under one procedure and protects its or
 			{ id: "org-2", name: "Two", slug: "two" },
 		]);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi-1",
 			organizationId: "org-1",
 			name: "Review",

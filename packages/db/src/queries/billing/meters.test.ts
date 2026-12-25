@@ -64,6 +64,7 @@ describe("on migrated Postgres", () => {
 		});
 		for (const slug of ["agent-one", "agent-two"])
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: `tedi-${slug}`,
 				organizationId: "org-meter",
 				name: slug,

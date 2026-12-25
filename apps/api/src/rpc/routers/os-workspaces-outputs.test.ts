@@ -192,6 +192,7 @@ describe("outputs", () => {
 		const tediId = crypto.randomUUID();
 		const runId = crypto.randomUUID();
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: tediId,
 			organizationId: "org-1",
 			name: "Shopper",

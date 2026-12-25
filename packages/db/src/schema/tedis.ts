@@ -222,5 +222,6 @@ export const tedis = sqliteTable(
 	],
 );
 
+// Core Postgres requires a profile even though the SQLite copy permits null.
 export type Tedi = typeof tedis.$inferSelect;
-export type NewTedi = typeof tedis.$inferInsert;
+export type NewTedi = typeof tedis.$inferInsert & { runtimeProfileId: string };

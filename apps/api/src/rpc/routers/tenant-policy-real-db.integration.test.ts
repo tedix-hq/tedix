@@ -40,6 +40,7 @@ describe("owner policy against migrated Postgres", () => {
 				slug: "sample",
 			});
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: "fictional-tedi",
 				organizationId: "10000000-0000-4000-8000-000000000001",
 				name: "Sample",

@@ -121,14 +121,22 @@ describe("capabilities", () => {
 			{ id: OTHER_ORG, name: "Org 2", slug: OTHER_ORG },
 		]);
 		await db.insert(tedis).values([
-			{ id: "tedi-1", organizationId: ORG, name: "Tedi 1", slug: "tedi-1" },
 			{
+				runtimeProfileId: "fixture-runtime",
+				id: "tedi-1",
+				organizationId: ORG,
+				name: "Tedi 1",
+				slug: "tedi-1",
+			},
+			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-real",
 				organizationId: ORG,
 				name: "Tedi Real",
 				slug: "tedi-real",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-preverified",
 				organizationId: ORG,
 				name: "Tedi Preverified",

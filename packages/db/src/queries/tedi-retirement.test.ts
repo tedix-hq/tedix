@@ -43,6 +43,7 @@ async function seed(
 		slug: "acme",
 	});
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: "tedi-1",
 		organizationId: "org-1",
 		name: "CTO",
@@ -128,6 +129,7 @@ describe("retireTedi — identity handling", () => {
 		});
 		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi-2",
 			organizationId: "org-1",
 			name: "CTO",
@@ -143,7 +145,7 @@ describe("retireTedi — identity handling", () => {
 			edgeSlug: "cto",
 			live: ["cto"],
 			liveNotActive: 1,
-			missingRuntimeProfiles: 2,
+			missingRuntimeProfiles: 0,
 			retired: ["cto-rebind-2"],
 		});
 		expect(names.former).toEqual(
@@ -166,6 +168,7 @@ describe("retireTedi — identity handling", () => {
 		expect(await getTediByGlobalSlug(db, retired.slug)).toBeUndefined();
 
 		await createTedi(db, {
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi-2",
 			organizationId: "org-1",
 			name: "CTO",
@@ -183,7 +186,13 @@ describe("retireTedi — identity handling", () => {
 		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
 
 		const reuse = (id: string) =>
-			createTedi(db, { id, organizationId: "org-2", name: "CTO", slug: "cto" });
+			createTedi(db, {
+				runtimeProfileId: "fixture-runtime",
+				id,
+				organizationId: "org-2",
+				name: "CTO",
+				slug: "cto",
+			});
 		expect((await reuse("tedi-2")).isolateAgentId).toBe("tedi-2");
 		expect(await readTediObjectNames(db)).toMatchObject({
 			live: ["tedi-2"],
@@ -215,6 +224,7 @@ describe("retireTedi — identity handling", () => {
 		];
 		for (const id of ids)
 			await createTedi(db, {
+				runtimeProfileId: "fixture-runtime",
 				id,
 				organizationId: "org-1",
 				name: id,

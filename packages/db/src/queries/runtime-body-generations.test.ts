@@ -82,6 +82,7 @@ describe("Postgres runtime body generations", () => {
 				await db.delete(table).where(eq(table.id, record.id));
 				if (kind === "tedi") {
 					await db.insert(tedis).values({
+						runtimeProfileId: "fixture-runtime",
 						id: record.id,
 						organizationId: "org-a",
 						name: "Fixture worker",

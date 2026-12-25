@@ -113,6 +113,7 @@ async function setup() {
 		status: "active",
 	});
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: tedi,
 		organizationId: org,
 		slug: "test",

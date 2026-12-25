@@ -59,12 +59,14 @@ describe("kernel runtime runs on Postgres", () => {
 		]);
 		await db.insert(tedis).values([
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-1",
 				organizationId: "org",
 				name: "Tedi",
 				slug: "tedi-1",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-2",
 				organizationId: "org",
 				name: "Tedi two",

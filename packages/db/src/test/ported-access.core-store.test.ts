@@ -208,6 +208,7 @@ describe("ported access queries", () => {
 				createdById: "user-1",
 			});
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: "33333333-3333-4333-8333-333333333333",
 				organizationId: "ec-customer",
 				name: "Helper",
@@ -370,12 +371,14 @@ describe("ported access queries", () => {
 		});
 		await db.insert(tedis).values([
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: tediId,
 				organizationId,
 				name: "Ada",
 				slug: "ca-ada",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: otherTediId,
 				organizationId: "ca-other-org",
 				name: "Other",

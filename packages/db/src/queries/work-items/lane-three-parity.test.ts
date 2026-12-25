@@ -1,3 +1,4 @@
+import { profileFixture } from "../../test/runtime-profile-fixture";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { deriveWorkItemReadiness } from "./readiness";
 import { inheritedChildAuthority } from "./child-delegation-authority";
@@ -189,6 +190,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 		);
 		if (installation < 0) throw new Error("Missing Work count/case migration");
 		await applyMigrations(fixture.url, migrations.slice(0, installation));
+		await fixture.engine.exec(profileFixture);
 		// Use locale ordering for the prefix regression before a later view depends on id.
 		await db.run(
 			sql`ALTER TABLE work_items ALTER COLUMN id TYPE text COLLATE "und-x-icu"`,
@@ -198,6 +200,7 @@ describe("Work lifecycle and cases on Postgres", () => {
 			{ id: "river", name: "River", slug: "river" },
 		]);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "gardener",
 			organizationId: "orchard",
 			name: "Gardener",

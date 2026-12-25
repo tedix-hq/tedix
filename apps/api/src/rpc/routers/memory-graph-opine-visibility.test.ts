@@ -151,6 +151,7 @@ describe("memoryGraph.opine visibility", () => {
 
 		const db = core.db;
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "foreign-tedi",
 			organizationId: "other-org",
 			name: "Foreign tedi",

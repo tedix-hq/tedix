@@ -105,6 +105,7 @@ it("selects owner namespaces from the workspace, tedi and logs directories", asy
 			createdById: "user",
 		});
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: `tedi-${tenant}`,
 			organizationId,
 			name: "Retired tedi",

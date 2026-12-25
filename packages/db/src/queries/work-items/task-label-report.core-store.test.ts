@@ -43,6 +43,7 @@ describe("task label report on Postgres", () => {
 			.insert(organizations)
 			.values({ id: orgId, name: orgId, slug: orgId });
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "task-label-worker",
 			organizationId: orgId,
 			name: "Worker",

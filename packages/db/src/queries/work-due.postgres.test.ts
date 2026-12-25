@@ -227,6 +227,7 @@ it("schedules repository observations, moves the ship retry, and cancels both ki
 it("removes the approval expiry timer when the request expires", async () => {
 	const { pg, timers } = await fixture();
 	await pg.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: "reviewer",
 		organizationId: orgId,
 		name: "Reviewer",
@@ -254,6 +255,7 @@ it("reclaims a pending approval redrive at lease expiry and removes it on resolu
 	const { pg, db, item, timers } = await fixture();
 	await item("approval");
 	await pg.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: "reviewer",
 		organizationId: orgId,
 		name: "Reviewer",

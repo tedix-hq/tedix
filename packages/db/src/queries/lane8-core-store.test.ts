@@ -638,6 +638,7 @@ describe("external agent identity", () => {
 			createdAt: at,
 		});
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "publisher",
 			organizationId: "org",
 			slug: "publisher",

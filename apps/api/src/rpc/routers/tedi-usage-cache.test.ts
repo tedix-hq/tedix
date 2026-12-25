@@ -36,6 +36,7 @@ async function fixture() {
 		.insert(organizations)
 		.values({ id: ORG, name: "Cache Org", slug: "cache-org" });
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: TEDI,
 		organizationId: ORG,
 		name: "Cache",

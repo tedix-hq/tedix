@@ -16,8 +16,20 @@ describe("submission input", () => {
 			{ id: "org-b", name: "B", slug: "b" },
 		]);
 		await db.insert(tedis).values([
-			{ id: "tedi-a", organizationId: "org-a", name: "A", slug: "a" },
-			{ id: "tedi-b", organizationId: "org-a", name: "B", slug: "b" },
+			{
+				runtimeProfileId: "fixture-runtime",
+				id: "tedi-a",
+				organizationId: "org-a",
+				name: "A",
+				slug: "a",
+			},
+			{
+				runtimeProfileId: "fixture-runtime",
+				id: "tedi-b",
+				organizationId: "org-a",
+				name: "B",
+				slug: "b",
+			},
 		]);
 	}, 30_000);
 	afterAll(async () => {

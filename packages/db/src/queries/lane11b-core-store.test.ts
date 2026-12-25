@@ -54,6 +54,7 @@ describe("Lane 11b core store", () => {
 			.insert(organizations)
 			.values({ id: "org", name: "Example", slug: "example" });
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi-1",
 			organizationId: "org",
 			name: "Tedi",

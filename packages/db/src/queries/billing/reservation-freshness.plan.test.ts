@@ -79,6 +79,7 @@ describe("reservation freshness on Postgres", () => {
 		);
 		await db.insert(tedis).values(
 			Array.from({ length: 9 }, (_, i) => ({
+				runtimeProfileId: "fixture-runtime",
 				id: `tedi-${i}`,
 				organizationId: "org-0",
 				name: `Tedi ${i}`,

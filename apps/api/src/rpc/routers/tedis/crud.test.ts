@@ -66,6 +66,7 @@ async function tediDb() {
 }
 
 const tedi = {
+	runtimeProfileId: "fixture-runtime",
 	id: tediId,
 	organizationId,
 	name: "Test tedi",

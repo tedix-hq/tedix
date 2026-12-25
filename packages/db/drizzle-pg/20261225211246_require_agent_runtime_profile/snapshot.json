@@ -1,0 +1,56 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "ba56c8eb-852c-405f-bf94-a305bc16257f",
+	"prevIds": ["fe305e5b-1c66-482a-afc3-e23c1d6a132c"],
+	"footprints": [
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "tedis", "runtime_profile_id"],
+			"writes": ["s|colprop|public.tedis.runtime_profile_id.notNull"],
+			"reads": [
+				"n|tbl|public.tedis",
+				"n|sch|public",
+				"n|col|public.tedis.runtime_profile_id"
+			],
+			"sqlHash": "07c666e2345f6b81"
+		},
+		{
+			"statementType": "recreate_fk",
+			"statementTarget": ["table", "public", "tedis"],
+			"writes": [
+				"s|fk|public.tedis.tedis_runtime_profile_id_runtime_profiles_id_fk",
+				"n|fk|public.tedis.tedis_runtime_profile_id_runtime_profiles_id_fk",
+				"e|fk|public.tedis.tedis_runtime_profile_id_runtime_profiles_id_fk",
+				"n|con|public.tedis.tedis_runtime_profile_id_runtime_profiles_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedis",
+				"n|sch|public",
+				"n|tbl|public.runtime_profiles",
+				"n|sch|public",
+				"n|col|public.tedis.runtime_profile_id",
+				"n|col|public.runtime_profiles.id",
+				"e|uniqueness|public.runtime_profiles.id"
+			],
+			"sqlHash": "c9f9748d14072e93"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"tedis\",\"runtime_profile_id\"]",
+			"set": {
+				"notNull": true
+			}
+		},
+		{
+			"op": "alter",
+			"key": "fks\u0000[\"public\",\"tedis\",\"tedis_runtime_profile_id_runtime_profiles_id_fk\"]",
+			"set": {
+				"onDelete": "RESTRICT"
+			}
+		}
+	]
+}

@@ -109,7 +109,9 @@ describe("listCallableTedisBySlugs", () => {
 				ownerUserId: "user-owner",
 			}),
 		])
-			await db.insert(tedis).values(row);
+			await db
+				.insert(tedis)
+				.values({ runtimeProfileId: "fixture-runtime", ...row });
 		const slugs = [
 			"shared",
 			"mine",

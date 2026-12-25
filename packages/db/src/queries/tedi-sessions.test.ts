@@ -24,8 +24,20 @@ describe("conversation state", () => {
 			{ id: "other", name: "Other", slug: "other" },
 		]);
 		await db.insert(tedis).values([
-			{ id: "tedi", organizationId: "org", name: "Example", slug: "example" },
-			{ id: "other", organizationId: "other", name: "Other", slug: "other" },
+			{
+				runtimeProfileId: "fixture-runtime",
+				id: "tedi",
+				organizationId: "org",
+				name: "Example",
+				slug: "example",
+			},
+			{
+				runtimeProfileId: "fixture-runtime",
+				id: "other",
+				organizationId: "other",
+				name: "Other",
+				slug: "other",
+			},
 		]);
 	}, 30_000);
 	afterAll(async () => {

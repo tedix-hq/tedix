@@ -1,3 +1,4 @@
+import { profileFixture } from "./runtime-profile-fixture";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath, URL } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -94,6 +95,14 @@ async function buildTemplate(
 			await sql.unsafe(`DROP DATABASE IF EXISTS "${building}" WITH (FORCE)`);
 			await sql.unsafe(`CREATE DATABASE "${building}" TEMPLATE template0`);
 			await applyMigrations(withDatabase(serverUrl, building), migrations);
+			// Minimal SQL fixtures omit control-plane setup. Use a real referenced
+			// profile for them while keeping explicit nulls and dangling IDs invalid.
+			const fixture = postgres(withDatabase(serverUrl, building), { max: 1 });
+			try {
+				await fixture.unsafe(profileFixture);
+			} finally {
+				await fixture.end();
+			}
 			await sql.unsafe(`ALTER DATABASE "${building}" RENAME TO "${name}"`);
 		}
 		return name;

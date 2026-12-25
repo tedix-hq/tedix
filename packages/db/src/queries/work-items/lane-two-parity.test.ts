@@ -174,6 +174,7 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 			.insert(organizations)
 			.values({ id: orgId, name: "Orchard", slug: orgId });
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: executor.id,
 			organizationId: orgId,
 			name: "Gardener",

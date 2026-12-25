@@ -186,6 +186,7 @@ describe("Organization queries", () => {
 		);
 		await db.insert(tedis).values([
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "live-tedi",
 				organizationId: "org-a",
 				name: "Live",
@@ -193,6 +194,7 @@ describe("Organization queries", () => {
 				descopeUserId: "tedi-subject",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "retired-tedi",
 				organizationId: "org-a",
 				name: "Retired",

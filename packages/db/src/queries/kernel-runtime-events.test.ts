@@ -1,3 +1,4 @@
+import { profileFixture } from "../test/runtime-profile-fixture";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
@@ -156,6 +157,7 @@ describe("runtime events", () => {
 				if (ddl.includes("CREATE FUNCTION tedi_runtime_mark_terminal_seen"))
 					eventDdl.push(ddl);
 				else await fixture.engine.exec(ddl);
+		await fixture.engine.exec(profileFixture);
 		await fixture.engine.exec(`
 			INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');
 			INSERT INTO tedis(id,organization_id,name,slug) VALUES

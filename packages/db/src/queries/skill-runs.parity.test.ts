@@ -1,3 +1,4 @@
+import { profileFixture } from "../test/runtime-profile-fixture";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { type DbClient } from "../client";
@@ -72,6 +73,7 @@ describe(`skill history postgres`, () => {
 				if (ddl.includes("CREATE FUNCTION skill_run_commitment_wake"))
 					pending.push(() => fixture.engine.exec(ddl));
 				else await fixture.engine.exec(ddl);
+		await fixture.engine.exec(profileFixture);
 		await fixture.engine.exec(`
 					INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');
 					INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi','org','Tedi','tedi');

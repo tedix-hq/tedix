@@ -116,6 +116,7 @@ describe("analytics core store on Postgres", () => {
 		]);
 		await db.insert(tedis).values([
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi",
 				organizationId: "org",
 				name: "Tedi",
@@ -123,6 +124,7 @@ describe("analytics core store on Postgres", () => {
 				descopeUserId: "tedi-user",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "other-tedi",
 				organizationId: "other",
 				name: "Other",

@@ -71,6 +71,7 @@ async function fixture() {
 		const organizationId = id === "04" ? "org-b" : "org-a";
 		await db.batch([
 			db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id,
 				organizationId,
 				name: `Worker ${id}`,

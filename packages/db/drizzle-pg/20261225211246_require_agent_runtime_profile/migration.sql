@@ -1,0 +1,2 @@
+ALTER TABLE "tedis" ALTER COLUMN "runtime_profile_id" SET NOT NULL;--> statement-breakpoint
+ALTER TABLE "tedis" DROP CONSTRAINT "tedis_runtime_profile_id_runtime_profiles_id_fk", ADD CONSTRAINT "tedis_runtime_profile_id_runtime_profiles_id_fk" FOREIGN KEY ("runtime_profile_id") REFERENCES "runtime_profiles"("id") ON DELETE RESTRICT;

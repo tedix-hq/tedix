@@ -73,6 +73,7 @@ describe("MCP payments on Postgres", () => {
 			slug: "payments",
 		});
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: TEDI,
 			organizationId: ORG,
 			name: "Tedi",

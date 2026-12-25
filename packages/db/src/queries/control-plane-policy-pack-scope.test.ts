@@ -102,6 +102,7 @@ it("finds bindings on earlier revisions without including another organization's
 	});
 	await db.insert(tedis).values([
 		{
+			runtimeProfileId: "fixture-runtime",
 			id: "local",
 			organizationId: "org-1",
 			name: "Local",
@@ -109,6 +110,7 @@ it("finds bindings on earlier revisions without including another organization's
 			policyPackId: "pp-1",
 		},
 		{
+			runtimeProfileId: "fixture-runtime",
 			id: "foreign",
 			organizationId: "org-2",
 			name: "Foreign",

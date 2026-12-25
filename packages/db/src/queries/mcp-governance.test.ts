@@ -570,6 +570,7 @@ describe("Work Item owned-channel authorization on Postgres", () => {
 		});
 		await seedOrganizations(db);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: SUBJECT,
 			organizationId: ORG,
 			name: PUBLISHER_SLUG,

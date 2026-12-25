@@ -72,6 +72,7 @@ async function fixture(role = "owner") {
 		},
 	]);
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: tediId,
 		organizationId: org,
 		name: "cmo",

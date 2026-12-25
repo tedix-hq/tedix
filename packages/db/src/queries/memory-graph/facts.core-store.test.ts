@@ -137,6 +137,7 @@ describe("Postgres facts", () => {
 			await fixture.engine.exec(parents);
 		}
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi",
 			...org,
 			name: "Tedi",

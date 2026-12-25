@@ -417,7 +417,7 @@ export async function resolveTedi(
 
 	const tedi = await lookupTediByHostname(db, hostname, platformDomain);
 	if (!tedi) return null;
-	if (!isRoutableTediStatus(tedi.status)) {
+	if (!tedi.runtimeProfileId || !isRoutableTediStatus(tedi.status)) {
 		resolveCache.delete(hostname);
 		return null;
 	}
@@ -440,10 +440,7 @@ export async function resolveTedi(
 	const secrets = mergeWithPlatformDefaults(platformEnv ?? {}, tediSecrets);
 
 	const [runtimeProfile, organization] = await Promise.all([
-		(tedi.runtimeProfileId
-			? getRuntimeProfileById(db, tedi.runtimeProfileId)
-			: Promise.resolve(null)
-		).catch((err) => {
+		getRuntimeProfileById(db, tedi.runtimeProfileId).catch((err) => {
 			warnOptionalResolutionFailure("resolve.runtime_profile_load_failed", err);
 			return null;
 		}),
@@ -478,11 +475,9 @@ export async function resolveTedi(
 
 	config.organizationDescopeTenantId = organization?.descopeTenantId ?? null;
 
-	// Refuse to cache a config whose runtime profile failed to load. A null
-	// config when runtimeProfileId is set indicates a transient fetch failure
-	// (not absence of a configured profile); caching would lock in the broken
-	// config for 5 minutes and drop the workstation egress policy.
-	if (tedi.runtimeProfileId && controlPlane.runtimeProfileConfig === null) {
+	// A failed profile fetch must not leave the workstation egress policy
+	// missing for the cache lifetime.
+	if (controlPlane.runtimeProfileConfig === null) {
 		console.warn(
 			`[resolve] skipping cache for ${tedi.id} (${hostname}) — runtime profile fetch returned null`,
 		);

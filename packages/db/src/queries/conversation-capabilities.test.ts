@@ -181,6 +181,7 @@ describe("conversation references and policies on Postgres", () => {
 		beforeAll(async () => {
 			await db.insert(tedis).values([
 				{
+					runtimeProfileId: "fixture-runtime",
 					id: "tedi-1",
 					organizationId: "org-1",
 					name: "Tedi 1",

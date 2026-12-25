@@ -51,6 +51,7 @@ async function fixture() {
 			["tedi-b", ORG],
 			["tedi-elsewhere", "fictional-other"],
 		].map(([id, organizationId]) => ({
+			runtimeProfileId: "fixture-runtime",
 			id: id!,
 			organizationId: organizationId!,
 			slug: id!,

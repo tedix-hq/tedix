@@ -156,6 +156,7 @@ describe("Work question and deck queries on Postgres", () => {
 			})),
 		);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: gardener,
 			organizationId: "orchard",
 			name: "Gardener",

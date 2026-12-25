@@ -134,6 +134,7 @@ describe("remaining kernel queries", () => {
 			{ id: "other", name: "Other", slug: "other" },
 		]);
 		await put(tedis, {
+			runtimeProfileId: "fixture-runtime",
 			id: "owner",
 			organizationId: "org",
 			name: "Owner",

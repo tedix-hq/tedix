@@ -48,6 +48,7 @@ const tedi = {
 	id: "tedi-1",
 	slug: "cto",
 	displayName: "CTO",
+	runtimeProfileId: "profile-original",
 	organizationId: "org-1",
 	status: "active",
 	updatedAt: "2026-06-12T00:00:00.000Z",
@@ -64,11 +65,20 @@ describe("resolveTedi", () => {
 		mocks.createDbClient.mockReturnValue({});
 		mocks.lookupTediByHostname.mockResolvedValue(tedi);
 		mocks.getAllTediSecrets.mockResolvedValue([]);
-		mocks.getRuntimeProfileById.mockResolvedValue(null);
+		mocks.getRuntimeProfileById.mockResolvedValue({ config: {} });
 		mocks.getOrganizationById.mockResolvedValue(null);
 	});
 
 	afterEach(() => vi.restoreAllMocks());
+
+	it("refuses a cached agent after its profile binding disappears", async () => {
+		expect(await resolve()).not.toBeNull();
+		mocks.lookupTediByHostname.mockResolvedValue({
+			...tedi,
+			runtimeProfileId: null,
+		});
+		expect(await resolve()).toBeNull();
+	});
 
 	it("refuses to serve a cached config once the tedi is paused", async () => {
 		expect(await resolve()).not.toBeNull();

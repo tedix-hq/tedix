@@ -18,6 +18,7 @@ it.each(["foreign", "retired"])(
 	async (state) => {
 		const { context, db, core } = await fixture();
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "bound-worker",
 			organizationId: state === "foreign" ? "foreign" : org,
 			name: "Worker",
@@ -76,6 +77,7 @@ async function create(context: BaseContext, title = "Fictional Home task") {
 
 async function bindPrimaryWorker(context: BaseContext, db: DbClient) {
 	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
 		id: "primary",
 		organizationId: org,
 		name: "Worker",

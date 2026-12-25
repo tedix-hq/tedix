@@ -138,8 +138,15 @@ describe("retireOrganization", () => {
 			org("org-bystander", { descopeTenantId: "T_bystander" }),
 		]);
 		await db.insert(tedis).values([
-			{ id: "tedi-live", organizationId: "org-1", name: "CTO", slug: "cto" },
 			{
+				runtimeProfileId: "fixture-runtime",
+				id: "tedi-live",
+				organizationId: "org-1",
+				name: "CTO",
+				slug: "cto",
+			},
+			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-gone",
 				organizationId: "org-1",
 				name: "Old",
@@ -151,6 +158,7 @@ describe("retireOrganization", () => {
 				isolateAgentId: "old",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-bystander",
 				organizationId: "org-bystander",
 				name: "Other",

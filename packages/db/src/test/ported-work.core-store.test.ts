@@ -346,9 +346,13 @@ describe("ported work queries on Postgres", () => {
 		const tediId = "66666666-6666-4666-8666-666666666666";
 		const at = "2026-11-27T10:00:00.000Z";
 		await seedOrganization(db, org);
-		await db
-			.insert(tedis)
-			.values({ id: tediId, organizationId: org, name: "Ops", slug: "ops" });
+		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: tediId,
+			organizationId: org,
+			name: "Ops",
+			slug: "ops",
+		});
 		await db.insert(billingPlanVersions).values({
 			id: "scorecard-plan",
 			planKey: "starter",
@@ -434,6 +438,7 @@ describe("ported work queries on Postgres", () => {
 			const tediId = "55555555-5555-4555-8555-555555555555";
 			await seedOrganization(db, "ap-org");
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: tediId,
 				organizationId: "ap-org",
 				name: "Sim",
@@ -617,6 +622,7 @@ describe("ported work queries on Postgres", () => {
 		beforeAll(async () => {
 			await seedOrganization(db, "ca2-org");
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: "ca2-tedi",
 				organizationId: "ca2-org",
 				name: "Observer",

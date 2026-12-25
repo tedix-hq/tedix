@@ -41,7 +41,13 @@ async function seedRuns(db: DbClient) {
 		db.insert(tedis).values(
 			orgIds.map((organizationId) => {
 				const id = `tedi-${organizationId}`;
-				return { id, organizationId, name: id, slug: id };
+				return {
+					runtimeProfileId: "fixture-runtime",
+					id,
+					organizationId,
+					name: id,
+					slug: id,
+				};
 			}),
 		),
 		db.insert(skillEntries).values(

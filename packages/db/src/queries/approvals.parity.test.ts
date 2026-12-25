@@ -133,6 +133,7 @@ describe("approval queries", () => {
 				.insert(organizations)
 				.values({ id: orgId, name: orgId, slug: orgId });
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: orgId === "org" ? "tedi" : "other-tedi",
 				organizationId: orgId,
 				name: orgId,

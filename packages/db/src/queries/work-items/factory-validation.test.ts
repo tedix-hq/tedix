@@ -106,6 +106,7 @@ describe("factory-validation on Postgres", () => {
 				),
 			tedi: (organizationId: string, inactive: boolean) =>
 				db.insert(tedis).values({
+					runtimeProfileId: "fixture-runtime",
 					id: "principal",
 					organizationId,
 					name: "Fixture worker",

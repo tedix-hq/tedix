@@ -21,11 +21,15 @@ describe("tedi activity clocks", () => {
 		await db
 			.insert(organizations)
 			.values({ id: "org", name: "Example", slug: "example" });
-		await db
-			.insert(tedis)
-			.values([
-				{ id: "tedi", organizationId: "org", name: "Tedi", slug: "tedi" },
-			]);
+		await db.insert(tedis).values([
+			{
+				runtimeProfileId: "fixture-runtime",
+				id: "tedi",
+				organizationId: "org",
+				name: "Tedi",
+				slug: "tedi",
+			},
+		]);
 	}, 30_000);
 	afterAll(async () => {
 		await close?.();

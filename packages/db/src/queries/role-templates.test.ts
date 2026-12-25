@@ -76,9 +76,14 @@ function seedTedi(
 	orgId: string,
 	tags: string[] = [],
 ) {
-	return db
-		.insert(tedis)
-		.values({ id, organizationId: orgId, name: id, slug: id, tags });
+	return db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
+		id,
+		organizationId: orgId,
+		name: id,
+		slug: id,
+		tags,
+	});
 }
 
 function template(

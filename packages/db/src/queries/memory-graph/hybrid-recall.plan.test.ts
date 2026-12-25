@@ -24,6 +24,7 @@ it.each([10, 100])(
 			);
 			const scope = { organizationId: "orchard" };
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi",
 				organizationId: "orchard",
 				name: "Shipping",

@@ -177,12 +177,14 @@ it("returns the same error for out-of-organization and nonexistent tedis", async
 	const db = core.db;
 	await db.insert(tedis).values([
 		{
+			runtimeProfileId: "fixture-runtime",
 			id: "local-tedi",
 			organizationId: "org-1",
 			name: "Local",
 			slug: "local",
 		},
 		{
+			runtimeProfileId: "fixture-runtime",
 			id: "other-tedi",
 			organizationId: "org-2",
 			name: "Other",

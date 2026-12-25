@@ -229,6 +229,7 @@ describe("workspace chat push", () => {
 			"dee",
 		]);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi-ada",
 			organizationId: "org-a",
 			name: "Helper",

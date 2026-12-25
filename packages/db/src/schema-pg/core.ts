@@ -13521,7 +13521,7 @@ export const tedis = pgTable(
 		governanceOverride: jsonb("governance_override").$type<
 			NonNullable<(typeof d1Tedis.$inferSelect)["governanceOverride"]>
 		>(),
-		runtimeProfileId: text("runtime_profile_id"),
+		runtimeProfileId: text("runtime_profile_id").notNull(),
 		policyPackId: text("policy_pack_id"),
 		workspaceTemplateSetId: text("workspace_template_set_id"),
 		runtimeOverrides:
@@ -13605,7 +13605,7 @@ export const tedis = pgTable(
 			columns: [t.runtimeProfileId],
 			foreignColumns: [runtimeProfiles.id],
 		})
-			.onDelete("set null")
+			.onDelete("restrict")
 			.onUpdate("no action"),
 		foreignKey({
 			name: "tedis_policy_pack_id_policy_packs_id_fk",

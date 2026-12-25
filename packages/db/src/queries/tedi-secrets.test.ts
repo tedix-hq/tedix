@@ -72,7 +72,11 @@ describe("tedi secrets on Postgres", () => {
 			})),
 		];
 		for (const chunk of chunkForBoundParams(tediRows, 5))
-			await db.insert(tedis).values(chunk);
+			await db
+				.insert(tedis)
+				.values(
+					chunk.map((row) => ({ runtimeProfileId: "fixture-runtime", ...row })),
+				);
 	}, 30_000);
 	afterAll(async () => {
 		await close?.();

@@ -28,6 +28,7 @@ describe("tedi email search and hydration", () => {
 			.insert(organizations)
 			.values({ id: SCOPE.organizationId, name: "Example", slug: "example" });
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: SCOPE.tediId,
 			organizationId: SCOPE.organizationId,
 			name: "Tedi",

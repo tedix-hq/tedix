@@ -84,6 +84,7 @@ describe("memory search and audit target ownership", () => {
 				[OTHER_ORG],
 			);
 			await db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
 				id: TEDI,
 				organizationId: OTHER_ORG,
 				name: "Foreign tedi",

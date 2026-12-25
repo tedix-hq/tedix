@@ -1,3 +1,4 @@
+import { profileFixture } from "../test/runtime-profile-fixture";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPGlite } from "../test/pglite-facade";
@@ -14,6 +15,7 @@ async function fixture() {
 	const pg = await createMigratedPGlite();
 	onTestFinished(pg.close);
 	const db = pg.db;
+	await pg.engine.exec(profileFixture);
 	await db.run(sql`INSERT INTO organizations (id, name, slug, descope_tenant_id)
 		VALUES ('org-a', 'A', 'a', 'tenant-a'), ('org-b', 'B', 'b', 'tenant-b')`);
 	await db.run(sql`INSERT INTO mcp_payment_policies (id, organization_id, network, max_amount, max_transaction_amount)

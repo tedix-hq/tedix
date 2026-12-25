@@ -112,6 +112,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 			"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');",
 		);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",

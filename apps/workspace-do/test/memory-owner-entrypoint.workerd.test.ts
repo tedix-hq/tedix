@@ -91,9 +91,13 @@ describe("memory through the runtime service entrypoint", () => {
 		const organizationId = "fictional-tedi-memory";
 		const scope = { organizationId, tediId: "tedi-a" };
 		const shared = coreSql.db;
-		await shared
-			.insert(tedis)
-			.values({ id: "tedi-a", organizationId, name: "A", slug: "tedi-a" });
+		await shared.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: "tedi-a",
+			organizationId,
+			name: "A",
+			slug: "tedi-a",
+		});
 		await new TediMemoryAdapter(
 			sharedTediMemoryStore(shared, scope),
 			scope,

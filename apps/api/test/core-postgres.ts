@@ -55,5 +55,11 @@ export async function seedCoreTedi(
 	organizationId: string,
 	id: string,
 ) {
-	await db.insert(tedis).values({ id, organizationId, name: id, slug: id });
+	await db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
+		id,
+		organizationId,
+		name: id,
+		slug: id,
+	});
 }

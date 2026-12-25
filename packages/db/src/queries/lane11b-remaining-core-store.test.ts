@@ -89,6 +89,7 @@ describe("Postgres core queries", () => {
 			{ id: "other", name: "Other", slug: "other" },
 		]);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi",
 			organizationId: "org",
 			name: "Tedi",
@@ -485,6 +486,7 @@ describe("Postgres core queries", () => {
 
 	it("counts skill flows, commons inventory, and fact citations in the knowledge market", async () => {
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "skill-consumer",
 			organizationId: "org",
 			name: "Skill Consumer",

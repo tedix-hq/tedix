@@ -275,6 +275,7 @@ describe("background read consent with a default personal login", () => {
 		mocks.realConsent = true;
 		const { db, readConsent, owner } = await setupWorkspace();
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: TEDI,
 			organizationId: "org-1",
 			name: "Inbox helper",
@@ -534,6 +535,7 @@ describe("run a linked skill now", () => {
 	it("runs a scheduled skill early with exactly its schedule's params", async () => {
 		const { db, workspaceId, owner } = await setupWorkspace();
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: TEDI,
 			organizationId: "org-1",
 			name: "Inbox helper",

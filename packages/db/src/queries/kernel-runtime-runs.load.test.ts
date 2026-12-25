@@ -13,18 +13,21 @@ describe("live delegated load", () => {
 		]);
 		await db.insert(tedis).values([
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-builder",
 				organizationId: "org-globex",
 				name: "Builder",
 				slug: "builder",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-reviewer",
 				organizationId: "org-globex",
 				name: "Reviewer",
 				slug: "reviewer",
 			},
 			{
+				runtimeProfileId: "fixture-runtime",
 				id: "tedi-foreign",
 				organizationId: "org-initech",
 				name: "Foreign",

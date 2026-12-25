@@ -59,6 +59,7 @@ describe("daily cost rollups", () => {
 			{ id: OTHER_ORG, name: "Other Org", slug: "other-org" },
 		]);
 		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: "tedi-a",
 			organizationId: ORG,
 			name: "Ledger Helper",

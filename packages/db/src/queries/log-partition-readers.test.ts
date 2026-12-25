@@ -449,6 +449,7 @@ describe("partition-aware query callers", () => {
 		const unowned = await listTediObservabilityRows(main.db, input);
 		expect(unowned.auditEvents).toEqual([]);
 		await main.db.insert(pgTedis).values({
+			runtimeProfileId: "fixture-runtime",
 			id: TEDI,
 			organizationId: ORG,
 			name: "Example",
