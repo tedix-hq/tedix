@@ -17,6 +17,7 @@ import { join, resolve } from "node:path";
 import { LOCAL_OS_BUILD_SENTINELS } from "../apps/os/dev/build-config";
 import { getApiClient } from "@tedix/api-client/client";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
+import { REVENUE_OPS } from "./local-workspace-seed";
 import {
 	localModelConfig,
 	type LocalModelEnv,
@@ -477,6 +478,31 @@ export function waitForLocalMcp(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
 	return waitUntilReady(isMcpReady, timeoutMs, "The local MCP gateway");
 }
 
+export function waitForLocalWorkspaceStorage(
+	timeoutMs = READY_TIMEOUT_MS,
+	client = getApiClient<ApiContract>(`${LOCAL_OS_URL}/api`),
+): Promise<void> {
+	return waitUntilReady(
+		async (signal) => {
+			try {
+				// Use the seeded ID: names, status and list position can change
+				// between demo starts. An empty output list is also a valid read.
+				// Without workspaceId, outputs.list reads only the core index, not
+				// the workspace storage binding that the acceptance script needs.
+				await client.osWorkspaces.outputs.list(
+					{ workspaceId: REVENUE_OPS, limit: 1 },
+					{ signal },
+				);
+				return true;
+			} catch {
+				return false;
+			}
+		},
+		timeoutMs,
+		"The API connection to local workspace storage",
+	);
+}
+
 export function waitForLocalDemo(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
 	return waitUntilReady(
 		async (signal) =>
@@ -805,6 +831,9 @@ async function main(): Promise<void> {
 				["scripts/local-workspace-seed.ts"],
 				true,
 				localEnvironment,
+			);
+			await readyBeforeExit(
+				waitForLocalWorkspaceStorage(readyDeadline - Date.now()),
 			);
 			if (options.inference === "local") {
 				const client = getApiClient<ApiContract>(`${LOCAL_OS_URL}/api`);

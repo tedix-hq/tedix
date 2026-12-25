@@ -5,7 +5,7 @@ import {
 
 type Row = Record<string, string | number | null>;
 const ORG = "00000000-0000-4000-8000-000000000001";
-const REVENUE_OPS = "00000000-0000-4000-8000-000000000007";
+export const REVENUE_OPS = "00000000-0000-4000-8000-000000000007";
 const owner = { created_by_kind: "user", created_by_id: "local-demo-owner" };
 
 /** Every seeded workspace with the files and resources its own store starts with. */
