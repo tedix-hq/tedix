@@ -21,6 +21,7 @@ const requestContext = {
 } as Parameters<NonNullable<AppBridge["oncalltool"]>>[1];
 
 const renderer = vi.hoisted(() => ({
+	html: undefined as string | undefined,
 	sandbox: undefined as WidgetAppFrameProps["sandbox"] | undefined,
 	bridge: undefined as MockAppBridge | undefined,
 }));
@@ -40,9 +41,11 @@ vi.mock("./widget-app-frame", () => ({
 	WidgetAppFrame: ({
 		createBridge,
 		hostContext,
+		html,
 		sandbox,
 	}: WidgetAppFrameProps) => {
 		useMemo(() => createBridge(hostContext), [createBridge]);
+		renderer.html = html;
 		renderer.sandbox = sandbox;
 		return <div data-app-renderer />;
 	},
@@ -59,14 +62,17 @@ import { embedWidgetToolData } from "./widget-tool-data";
 
 const APP_SLUG = "metabase";
 const RESOURCE_URI = "ui://widgets/mcp-app/metabase/dashboard.html";
-function resourcePayload(permissions?: unknown) {
+function resourcePayload(
+	ui: { csp?: unknown; permissions?: unknown } = {},
+	text = "<html><body>chart</body></html>",
+) {
 	return {
 		contents: [
 			{
 				uri: RESOURCE_URI,
 				mimeType: "text/html;profile=mcp-app",
-				text: "<html><body>chart</body></html>",
-				_meta: { ui: { permissions } },
+				text,
+				_meta: { ui },
 			},
 		],
 	};
@@ -88,6 +94,7 @@ const localStorageStub = (() => {
 })();
 
 beforeEach(() => {
+	renderer.html = undefined;
 	renderer.sandbox = undefined;
 	renderer.bridge = undefined;
 	fetchMock
@@ -138,7 +145,7 @@ it("fails closed on malformed or unknown permission metadata", () => {
 		{ camera: { deviceId: "any" } },
 	]) {
 		expect(
-			extractWidgetResource(resourcePayload(permissions)).permissions,
+			extractWidgetResource(resourcePayload({ permissions })).permissions,
 		).toBeUndefined();
 	}
 });
@@ -197,6 +204,47 @@ describe("WidgetFrame", () => {
 			"_blank",
 			"noopener,noreferrer",
 		);
+	});
+
+	it("hydrates a transient widget from the enveloped result's structured data", async () => {
+		const structuredContent = {
+			items: [{ title: "Bun" }],
+			layoutSpec: { root: "title", elements: { title: { type: "Text" } } },
+		};
+		fetchMock.mockResolvedValueOnce(
+			Response.json(
+				resourcePayload(
+					{},
+					'<html><head><script id="tedix-layout-spec" type="application/json">{"root":"loading"}</script></head></html>',
+				),
+			),
+		);
+		await renderFrame({
+			toolResult: {
+				content: [{ type: "text", text: "{}" }],
+				structuredContent,
+			},
+		});
+
+		const guest = new DOMParser().parseFromString(renderer.html!, "text/html");
+		const embedded = (id: string) =>
+			[...guest.querySelectorAll(`#${id}`)].map((script) =>
+				JSON.parse(script.textContent!),
+			);
+		expect(embedded("tedix-tool-data")).toEqual([structuredContent]);
+		expect(embedded("tedix-layout-spec")).toEqual([
+			structuredContent.layoutSpec,
+		]);
+	});
+
+	it("passes the resource's CSP to the sandbox", async () => {
+		const csp = {
+			connectDomains: ["https://api.example.com"],
+			resourceDomains: ["https://cdn.example.com"],
+		};
+		fetchMock.mockResolvedValueOnce(Response.json(resourcePayload({ csp })));
+		await renderFrame();
+		expect(renderer.sandbox!.csp).toEqual(csp);
 	});
 
 	it("advertises and delegates no permissions when the resource requests none", async () => {
