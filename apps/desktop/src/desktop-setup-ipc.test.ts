@@ -16,6 +16,8 @@ afterAll(() => {
 let setup: (event: object, action: string) => Promise<void>;
 mock.module("electron", () => ({
 	app: { on: () => {}, getPath: () => folder, getVersion: () => "1.0.0" },
+	BrowserWindow: {},
+	clipboard: {},
 	dialog: {},
 	ipcMain: {
 		handle: (channel: string, handler: typeof setup) => {
@@ -24,7 +26,13 @@ mock.module("electron", () => ({
 	},
 	nativeImage: {},
 	nativeTheme: {},
+	net: {},
+	Notification: {},
+	powerMonitor: {},
+	screen: {},
+	session: {},
 	shell: {},
+	WebContentsView: {},
 }));
 
 const { registerDesktopSetupIpc } = await import("./desktop-setup-ipc");
