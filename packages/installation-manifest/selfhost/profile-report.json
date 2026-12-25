@@ -42,9 +42,7 @@
 		{
 			"id": "os",
 			"script": "tedix-os",
-			"requiredSecrets": [
-				"TEDIX_PROVIDER_COHORT_API_KEY"
-			],
+			"requiredSecrets": [],
 			"optionalSecrets": []
 		},
 		{
@@ -142,6 +140,14 @@
 			"binding": "TEDI_SERVICE",
 			"category": "Service outside the core set",
 			"reason": "targets public-installation-tedi, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "api",
+			"key": "services",
+			"binding": "INTENT_STORE_INSPECTION",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-session-broker, which is not one of api, os, workspace-do, tedi-runtime, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -517,10 +523,6 @@
 		{
 			"app": "os",
 			"change": "setting preview_urls not carried over"
-		},
-		{
-			"app": "os",
-			"change": "setting secrets not carried over"
 		},
 		{
 			"app": "workspace-do",
