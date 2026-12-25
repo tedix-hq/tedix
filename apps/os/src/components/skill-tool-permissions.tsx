@@ -20,6 +20,13 @@ const states = {
 	not_allowed: "Not allowed",
 };
 
+const stateNotes = {
+	allowed: "This tedi can use it in this skill without asking each time.",
+	ended:
+		"The earlier permission no longer applies, for example because the skill was edited, someone withdrew it or its time ran out.",
+	not_allowed: "A person must approve each use.",
+};
+
 export function SkillToolPermissions({ skill }: { skill: SkillEntry }) {
 	const names = useTediNames();
 	const [chosen, setChosen] = useState("");
@@ -160,6 +167,15 @@ function PermissionRows({
 						>
 							<strong>{review?.title || inputLabel(tool.method)}</strong> in{" "}
 							{inputLabel(tool.namespace)} · {states[tool.status]}
+							<p className="m-0">
+								It can change or delete information in{" "}
+								{inputLabel(tool.namespace)}. {stateNotes[tool.status]}
+							</p>
+							{review?.description && (
+								<p className="m-0 line-clamp-4 break-words text-kumo-subtle">
+									What the provider says it does: {review.description}
+								</p>
+							)}
 							{review && (
 								<div className="flex flex-wrap items-center gap-3">
 									<span>
@@ -170,8 +186,9 @@ function PermissionRows({
 										!review.consentId &&
 										!review.accountRevision && (
 											<span>
-												This session could not verify access to use this
-												account.
+												Tedix could not check this account, so you cannot allow
+												the tool now. Check the account in Admin &gt;
+												Connections.
 											</span>
 										)}
 									{(review.consentId || review.accountRevision) && (

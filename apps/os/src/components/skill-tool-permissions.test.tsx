@@ -31,6 +31,7 @@ it("uses the reviewed account and revision, refreshes after a decision, and swit
 		appSlug: "org-files",
 		toolId: "delete-file",
 		title: "Delete a file",
+		description: "Removes a file for good.",
 		account: "Files · Shared",
 		mountDigest: "mount",
 		accountRevision: "account",
@@ -79,6 +80,7 @@ it("uses the reviewed account and revision, refreshes after a decision, and swit
 	try {
 		render();
 		await waitForText("Files · Shared");
+		expect(node.textContent).toContain("Removes a file for good.");
 		await act(async () => button()?.click());
 		expect(api.issueSkillToolConsent).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -98,6 +100,9 @@ it("uses the reviewed account and revision, refreshes after a decision, and swit
 		render();
 		await waitForText("Ended");
 		expect(button()).toBeNull();
+		expect(node.textContent).toContain(
+			"It can change or delete information in Files.",
+		);
 		expect(node.textContent).not.toContain("Files · Shared");
 	} finally {
 		act(() => root.unmount());

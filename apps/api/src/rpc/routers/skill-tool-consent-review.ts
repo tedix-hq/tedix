@@ -7,13 +7,30 @@ import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import { hasVerifiedUserScope } from "./mcp-governance-context";
 import { readLatestSkillToolConsent } from "@tedix/db/queries/skill-tool-consents";
+import { getToolByAppAndToolId } from "@tedix/db/queries/tools/app-tools";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
+import { isProductSessionWithConnectionAccess } from "../orpc-authorization";
 import {
 	collectPreviewToolsForApp,
 	loadPreviewGraph,
 } from "./mcp-server-preview";
 import { ACTIVE_SKILL_STATES } from "./skill-tool-run";
+
+/**
+ * An OAuth or external-login session needs connections.execute. A Tedix session
+ * carries no scopes, so the person's own right to manage connections decides.
+ */
+export function canReviewConsentAccount(
+	context: BaseContext,
+	organizationId: string,
+): boolean {
+	return (
+		hasVerifiedUserScope(context, "connections.execute") ||
+		(context.oidcScopes === undefined &&
+			isProductSessionWithConnectionAccess(context, organizationId))
+	);
+}
 
 export async function readConsentMount(
 	context: BaseContext,
@@ -70,7 +87,10 @@ export async function skillConsentRows(
 			app,
 			await loadPreviewGraph(context.db, app),
 		);
-		const declared = new Map<string, string | null>();
+		const declared = new Map<
+			string,
+			{ title: string | null; sourceAppId: string }
+		>();
 		for (const tool of catalog.tools) {
 			if (
 				tool.annotations?.destructiveHint !== true ||
@@ -80,9 +100,12 @@ export async function skillConsentRows(
 			const id = tool.prefix
 				? tool.toolId.slice(tool.prefix.length + 2)
 				: tool.toolId;
-			declared.set(id, tool.title ?? null);
+			declared.set(id, {
+				title: tool.title ?? null,
+				sourceAppId: tool.sourceAppId,
+			});
 		}
-		for (const [toolId, title] of declared) {
+		for (const [toolId, { title, sourceAppId }] of declared) {
 			const method = toolId.replaceAll("-", "_");
 			if (!manifest.mcp[namespace]?.includes(method)) continue;
 			const latest = await readLatestSkillToolConsent(context.db, {
@@ -119,6 +142,7 @@ export async function skillConsentRows(
 				toolId,
 				title,
 				rootAppId: app.id,
+				sourceAppId,
 				eligible,
 				consentId: current ? latest.id : null,
 				recordedAccount: current ? latest.accountRevisionDigest : null,
@@ -182,8 +206,19 @@ export async function reviewSkillConsentRows(
 		skill,
 		tediId,
 	)) {
-		const { rootAppId, eligible, recordedAccount, recordedMount, ...tool } =
-			row;
+		const {
+			rootAppId,
+			sourceAppId,
+			eligible,
+			recordedAccount,
+			recordedMount,
+			...tool
+		} = row;
+		const source = await getToolByAppAndToolId(
+			context.db,
+			sourceAppId,
+			tool.toolId,
+		);
 		const mount = eligible
 			? await readConsentMount(context, {
 					organizationId,
@@ -207,7 +242,7 @@ export async function reviewSkillConsentRows(
 			account &&
 			mount &&
 			org?.descopeTenantId &&
-			hasVerifiedUserScope(context, "connections.execute")
+			canReviewConsentAccount(context, organizationId)
 				? await consentAccountRevision(
 						context,
 						organizationId,
@@ -218,6 +253,7 @@ export async function reviewSkillConsentRows(
 				: null;
 		tools.push({
 			...tool,
+			description: source?.description?.trim() || null,
 			// Do not label an old permission with a different account's name.
 			account:
 				tool.consentId &&

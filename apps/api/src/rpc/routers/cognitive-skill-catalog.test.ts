@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { skillEntries, skillSchedules } from "@tedix/db/schema-pg/core";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -16,11 +16,20 @@ import {
 	skillsListByOrg,
 } from "./cognitive-skill-catalog";
 import { skillsImprove } from "./cognitive-skill-authoring";
+import * as consents from "./mcp-governance-skill-consents";
 import {
 	skillsAuditLowQuality,
 	skillsInspectDraftReadMark,
 	skillsSweepDraftTtl,
 } from "./cognitive-skill-hygiene";
+
+const { resolveCredentialChain } = vi.hoisted(() => ({
+	resolveCredentialChain: vi.fn(),
+}));
+vi.mock("./connections/policy-resolution", async (load) => ({
+	...(await load<object>()),
+	resolveCredentialChain,
+}));
 
 const ORG_ID = "org-fixture";
 const CTO_TEDI_ID = "tedi-cto";
@@ -118,6 +127,110 @@ it("returns only current tool status to a member who can open the skill", async 
 	await expect(read(ORG_ID, CTO_TEDI_ID, ["profile"])).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
+});
+
+it("lets an owner's ordinary Tedix session allow a tool until the skill is edited", async () => {
+	const { db, engine } = await fixture();
+	await engine.exec(`
+		UPDATE organizations SET descope_tenant_id='tenant-1' WHERE id='org-fixture';
+		INSERT INTO organization_members (id,organization_id,descope_user_id,email,role,status)
+		VALUES ('owner','org-fixture','user-1','owner@example.test','owner','active');
+		INSERT INTO apps (id, organization_id, name, slug) VALUES ('files-app', 'org-fixture', 'Files', 'files');
+		INSERT INTO app_tools (id, tool_type_id, title, description, app_id, tool_id, annotations)
+		VALUES ('delete', 'fixture', 'Delete file', 'Removes a file for good.', 'files-app', 'delete-file', '{"destructiveHint":true}');
+		UPDATE skill_entries SET lifecycle_state='active', revision=2, files='{"scripts/workflow.ts":"export function run() {}"}' WHERE id='skill-1';
+	`);
+	await engine.query("UPDATE skill_entries SET content=$1 WHERE id='skill-1'", [
+		"---\ncapabilities:\n  mcp:\n    files: [delete_file]\n  expectedAnnotations:\n    destructive: true\n---",
+	]);
+	resolveCredentialChain.mockResolvedValue({
+		selectedCredential: {
+			scope: "tenant",
+			organizationId: ORG_ID,
+			providerId: "files",
+			accountRevisionDigest: "b".repeat(64),
+		},
+	});
+	const mount = {
+		sourceAppId: "files-app",
+		sourceToolId: "delete-file",
+		providerId: "files",
+		requestedScopes: [],
+		mountDigest: "a".repeat(64),
+	};
+	const client = (
+		claims: Record<string, unknown> = {},
+		extra: Partial<BaseContext> = {},
+	) =>
+		createRouterClient(consents, {
+			context: {
+				...userContext({
+					db,
+					organizationId: ORG_ID,
+					userRole: "owner",
+					userId: "user-1",
+					env: {
+						ENVIRONMENT: "test",
+						MCP_SERVICE: { fetch: async () => Response.json(mount) },
+					} as unknown as CloudflareEnv,
+					claims,
+				}),
+				...extra,
+			},
+		});
+	const review = async (caller = client()) =>
+		(
+			await caller.listSkillToolConsents({
+				skillId: "skill-1",
+				reviewForTedi: CTO_TEDI_ID,
+			})
+		).tools;
+	const input = {
+		skillId: "skill-1",
+		skillRevision: 2,
+		tediId: CTO_TEDI_ID,
+		namespace: "files",
+		method: "delete_file",
+		appSlug: "files",
+		toolId: "delete-file",
+		expectedMountDigest: "a".repeat(64),
+		expectedAccountRevision: "b".repeat(64),
+		expiresAt: "2099-01-01T00:00:00.000Z",
+	};
+	// An app's or agent's sign-in stays bounded by its own consented scopes.
+	for (const bounded of [
+		client({ azp: "client", scope: "apps:write" }),
+		client({ azp: "client" }),
+		client({}, { oidcScopes: ["apps:read", "apps:write"] }),
+		client({}, { browserAgentSeat: {} as BaseContext["browserAgentSeat"] }),
+	]) {
+		expect((await review(bounded))?.[0]?.accountRevision).toBeNull();
+		await expect(bounded.issueSkillToolConsent(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	}
+	expect(resolveCredentialChain).not.toHaveBeenCalled();
+
+	expect(await review()).toMatchObject([
+		{
+			status: "not_allowed",
+			description: "Removes a file for good.",
+			accountRevision: "b".repeat(64),
+		},
+	]);
+	const receipt = await client().issueSkillToolConsent(input);
+	expect(await review()).toMatchObject([
+		{
+			status: "allowed",
+			consentId: receipt.id,
+			account: "files · Default organization account",
+		},
+	]);
+	await engine.exec("UPDATE skill_entries SET revision=3 WHERE id='skill-1'");
+	expect(await review()).toMatchObject([{ status: "ended", consentId: null }]);
+	await client().revokeSkillToolConsent({ id: receipt.id });
+	await engine.exec("UPDATE skill_entries SET revision=2 WHERE id='skill-1'");
+	expect(await review()).toMatchObject([{ status: "ended", consentId: null }]);
 });
 
 it("scopes retrieval outcomes to the calling tedi and organization", async () => {

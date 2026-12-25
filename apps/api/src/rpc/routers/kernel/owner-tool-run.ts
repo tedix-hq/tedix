@@ -2,8 +2,6 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isRetryableOwnerToolExecution } from "@tedix/api-contract/utils/owner-tool-execution";
-import { isOAuthClientToken } from "@tedix/auth/jwt";
-import { extractJwtScopes } from "@tedix/auth/types";
 import { extractTokenFromCookie } from "@tedix/auth/utils";
 import { recordApprovalExecutionReceipt } from "@tedix/db/queries/approval-simulations";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
@@ -21,7 +19,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
 import { runtimeApprovalDelegate } from "../../../services/delegated-runtime-approval";
 import type { BaseContext } from "../../orpc";
-import { userHoldsPermission } from "../../orpc-authorization";
+import { isProductSessionWithConnectionAccess } from "../../orpc-authorization";
 import {
 	executeWorkPlatformApproval,
 	isWorkPlatformApproval,
@@ -144,11 +142,7 @@ export function hasVerifiedRequesterGrant(
 			// the human's exact approval may delegate their live connection access,
 			// for an agent's call or one raised under their own login; an OAuth
 			// client remains bounded by its own consented scopes.
-			(context.organizationId === organizationId &&
-				!context.serviceBindingPrincipal &&
-				!isOAuthClientToken(context.user) &&
-				extractJwtScopes(context.user).length === 0 &&
-				userHoldsPermission(context, "integrations:manage")))
+			isProductSessionWithConnectionAccess(context, organizationId))
 	);
 }
 

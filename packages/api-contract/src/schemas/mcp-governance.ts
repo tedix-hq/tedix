@@ -79,6 +79,8 @@ export const SkillToolStatusSchema = z.object({
 export const ReviewedSkillToolSchema = SkillToolStatusSchema.extend({
 	appSlug: z.string(),
 	title: z.string().nullable(),
+	/** What the provider says the tool does. */
+	description: z.string().nullable(),
 	toolId: z.string(),
 	consentId: z.string().nullable(),
 	account: z.string().nullable(),

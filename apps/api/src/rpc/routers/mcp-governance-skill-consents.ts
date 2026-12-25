@@ -1,5 +1,6 @@
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
+	canReviewConsentAccount,
 	consentAccountRevision,
 	readConsentMount,
 	reviewSkillConsentRows,
@@ -22,7 +23,6 @@ import { resolveSkillWorkflowInput } from "./cognitive-skill-runs/run-input";
 import {
 	assertGatewayOrganization,
 	authOs,
-	hasVerifiedUserScope,
 	serviceOs,
 } from "./mcp-governance-context";
 import {
@@ -54,7 +54,7 @@ export const issueSkillToolConsent = authOs.issueSkillToolConsent
 	.use(AUTHZ.settingsWrite)
 	.handler(async ({ context, input }) => {
 		const { organizationId, userId } = await consentReviewer(context);
-		if (!hasVerifiedUserScope(context, "connections.execute"))
+		if (!canReviewConsentAccount(context, organizationId))
 			throw createError(
 				ErrorCodes.FORBIDDEN,
 				"A connection execution grant is required to review the consent target",

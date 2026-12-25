@@ -4,7 +4,12 @@ import {
 	roleImpliesPermission,
 } from "@tedix/auth/rbac";
 import type { Permission } from "@tedix/auth/rbac-definitions";
-import { getTenantRoles, isPlatformPrincipal } from "@tedix/auth/types";
+import { isOAuthClientToken } from "@tedix/auth/jwt";
+import {
+	extractJwtScopes,
+	getTenantRoles,
+	isPlatformPrincipal,
+} from "@tedix/auth/types";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import type { BaseContext } from "./context";
 import { base, createError, createReasonedError, ErrorCodes } from "./orpc";
@@ -493,6 +498,30 @@ export const AUTHZ = {
 		!context.browserAgentSeat &&
 		isTenantGrantablePermission(permission) &&
 		context.userPermissionOverrides?.includes(permission) === true
+	);
+}
+
+/**
+ * A person signed in to Tedix itself may use this organization's connections.
+ * Product sessions carry tenant permissions, not OAuth scopes. An OAuth client,
+ * an agent, or a token with any scopes stays bounded by its own grant.
+ */
+export function isProductSessionWithConnectionAccess(
+	context: BaseContext,
+	organizationId: string,
+): boolean {
+	return (
+		context.authType === "user" &&
+		context.user !== undefined &&
+		context.organizationId === organizationId &&
+		!context.tediId &&
+		!context.externalAgentPrincipalId &&
+		!context.ownerHostSessionId &&
+		!context.browserAgentSeat &&
+		!context.serviceBindingPrincipal &&
+		!isOAuthClientToken(context.user) &&
+		extractJwtScopes(context.user).length === 0 &&
+		userHoldsPermission(context, "integrations:manage")
 	);
 }
 
