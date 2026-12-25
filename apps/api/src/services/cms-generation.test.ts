@@ -23,8 +23,6 @@ vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
 	getOrganizationRunnerPolicy: vi.fn(),
 }));
 
-vi.mock("@tedix/worker-kit/colo", () => ({ isolateColo: () => "TEST" }));
-
 it("admits and meters tenant gateway text and image, enforcing residency and spend", async () => {
 	const { db, engine, url } = await migratedCoreFixture();
 	const organizationId = "org-fixture";

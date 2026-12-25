@@ -128,11 +128,7 @@ it("requires a governed tenant rate, reconciles actual usage, and enforces the m
 				usage: { input_tokens: 10, output_tokens: 5 },
 			});
 		});
-		vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
-			url === "https://cloudflare.com/cdn-cgi/trace"
-				? Promise.resolve(new Response("colo=XXX"))
-				: wire(url, init),
-		);
+		vi.stubGlobal("fetch", wire);
 
 		const identity = workersAiKeyExecutionIdentity({ account, model });
 		expect(

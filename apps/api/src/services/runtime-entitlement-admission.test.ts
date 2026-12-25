@@ -784,39 +784,30 @@ describe("native admission owning database guard", () => {
 			identity: execution,
 		});
 		const record = vi.fn(() => ({ recorded: true }));
-		const sent = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (target) => {
-				if (String(target) === "https://cloudflare.com/cdn-cgi/trace")
-					return new Response("colo=TEST\n");
-				return Response.json({
-					id: "resp-test",
-					object: "response",
-					created_at: 1,
-					model: "fixture",
-					status: "completed",
-					output: [
-						{
-							type: "message",
-							id: "msg-test",
-							role: "assistant",
-							content: [{ type: "output_text", text: "ok", annotations: [] }],
-						},
-					],
-					usage: { input_tokens: 5, output_tokens: 1, total_tokens: 6 },
-				});
-			});
+		const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+			Response.json({
+				id: "resp-test",
+				object: "response",
+				created_at: 1,
+				model: "fixture",
+				status: "completed",
+				output: [
+					{
+						type: "message",
+						id: "msg-test",
+						role: "assistant",
+						content: [{ type: "output_text", text: "ok", annotations: [] }],
+					},
+				],
+				usage: { input_tokens: 5, output_tokens: 1, total_tokens: 6 },
+			}),
+		);
 		const model = selectRuntimeModel(modelRef, f.input, record);
 		expect(
 			(await generateText({ model, prompt: "Fixture", maxRetries: 0 })).text,
 		).toBe("ok");
-		const vendorRequests = sent.mock.calls
-			.map(([target]) => target)
-			.filter(
-				(target) => String(target) !== "https://cloudflare.com/cdn-cgi/trace",
-			);
-		expect(vendorRequests).toHaveLength(1);
-		const outbound = vendorRequests[0] as Request;
+		expect(sent).toHaveBeenCalledTimes(1);
+		const outbound = sent.mock.calls[0]![0] as Request;
 		expect(outbound.url).toBe("https://api.openai.com/v1/responses");
 		expect(outbound.headers.get("authorization")).toBe(
 			"Bearer fixture-openai-key",
