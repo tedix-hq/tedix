@@ -52,6 +52,13 @@ export function postgresClientView(db: DbClient): DbClient {
 	return view;
 }
 
+/**
+ * The Postgres module once loaded. Vitest runs each `import()` in a Durable
+ * Object as that object's I/O and shares it by URL, so resetting the object
+ * mid-import left every later core store in the test file waiting for it.
+ */
+let postgresModule: typeof import("./postgres") | undefined;
+
 export async function createCoreStore(
 	env: CoreStoreEnv,
 	firstQueryTimingStart?: number,
@@ -76,8 +83,8 @@ export async function createCoreStore(
 		throw new Error(
 			"CORE_STORE=postgres requires CORE_HYPERDRIVE or CORE_DATABASE_URL",
 		);
-	const { createPostgresStore } = await import("./postgres");
-	return createPostgresStore(
+	postgresModule ??= await import("./postgres");
+	return postgresModule.createPostgresStore(
 		connectionString,
 		firstQueryTimingStart,
 		connectTimeoutMs,
