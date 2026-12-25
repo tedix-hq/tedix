@@ -184,7 +184,6 @@ async function fixture(
 			ENVIRONMENT: "test",
 			...(pilot
 				? {
-						ORGANIZATION_INTERACTION_PILOT: org,
 						WORKSPACE_RUNTIME: { organizationTediApprovalPayloads: pilot },
 					}
 				: {}),

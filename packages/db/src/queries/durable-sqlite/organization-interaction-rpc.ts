@@ -5,15 +5,22 @@ import type {
 import type { WorkInteractionDeliveryRow } from "../work-items/interaction-deliveries";
 
 /**
- * Whether an organization's Work state runs through its own store. The API's
- * setting is empty (none), comma-separated organization ids, or "all".
+ * Work uses the organization store wherever the runtime is installed, except
+ * for organizations explicitly kept on the shared store.
  */
 export function usesOrganizationStore(bindings: object, orgId: string) {
-	const value = (bindings as { ORGANIZATION_INTERACTION_PILOT?: string })
-		.ORGANIZATION_INTERACTION_PILOT;
-	if (!value || !orgId) return false;
-	const ids = value.split(",").map((id) => id.trim());
-	return ids.includes("all") || ids.includes(orgId);
+	const { WORKSPACE_RUNTIME, ORGANIZATION_WORK_STORE_EXCLUSIONS } =
+		bindings as {
+			WORKSPACE_RUNTIME?: object;
+			ORGANIZATION_WORK_STORE_EXCLUSIONS?: string;
+		};
+	return Boolean(
+		orgId &&
+		WORKSPACE_RUNTIME &&
+		!ORGANIZATION_WORK_STORE_EXCLUSIONS?.split(",").some(
+			(id) => id.trim() === orgId,
+		),
+	);
 }
 
 export type InteractionSnapshot = {

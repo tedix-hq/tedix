@@ -351,17 +351,17 @@ Tedix Work evidence. Before retiring a repair, verify that every live object
 reports a version that includes it. Future table changes must advance the
 WorkspaceDO version and supply the corresponding migration.
 
-## Organization interaction pilot
+## Organization Work store
 
-The API routes plain coordination updates to an organization's own SQLite store
-when its `ORGANIZATION_INTERACTION_PILOT` setting includes that organization:
-empty means none, otherwise comma-separated organization ids or `all`. Only the
-API reads the setting; this Worker serves whichever organization the API names.
+The API uses an organization's own SQLite Work store by default.
+`ORGANIZATION_WORK_STORE_EXCLUSIONS` lists comma-separated organization IDs
+to keep on the shared store in an emergency. An empty list excludes no one.
+Only the API reads the setting; this Worker serves whichever organization the API names.
 This config declares the `ORGANIZATION_INTERACTIONS` binding to
 `OrganizationInteractionStore` and its v3 SQLite class migration. The production
 value and deployment belong to the private ops release.
 
-Taking an organization out of the setting returns it to the shared store.
+Adding an organization to the exclusions returns it to the shared store.
 Workstation leases whose details are only in this store stay readable, and the
 next write of such a lease puts its details back in the shared row. A computer
 call queued before the change can still be read by its id, but no computer

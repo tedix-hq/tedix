@@ -510,7 +510,6 @@ describe("startAttempt admission rejections", () => {
 
 		await expect(
 			start({
-				ORGANIZATION_INTERACTION_PILOT: workItem.orgId,
 				WORKSPACE_RUNTIME: owner,
 			}),
 		).rejects.toBe(reservationError);

@@ -1,9 +1,7 @@
 /**
  * The pilot organization's machine queue and connection lease live in its own
  * store. These helpers choose between that store and the shared one, so a
- * caller reads the same way for either. Without the pilot every function uses
- * the shared store's queries; a call missing there is looked up in the
- * organization's store, in case it was queued before a switch back.
+ * caller can still read calls queued before the organization switched stores.
  */
 
 import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
@@ -15,6 +13,7 @@ import type {
 } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import {
 	createMachineToolCall,
+	listMachineToolCallsInRange,
 	MACHINE_TOOL_CALL_MAX_WAITING,
 	readMachineToolCall,
 	recoverMachineCommand,
@@ -83,17 +82,39 @@ export async function readQueuedMachineCall(
 	params: { orgId: string; id: string },
 ): Promise<MachineToolCallRow | null> {
 	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
-	if (!pilot) {
-		const shared = await readMachineToolCall(deps.db, params);
-		if (
-			shared ||
-			!(deps.env as { WORKSPACE_RUNTIME?: object }).WORKSPACE_RUNTIME
-		)
-			return shared;
+	if (pilot) {
+		const call = await pilot.organizationMachineCallRead(params);
+		return call
+			? pilotCallToRow(params.orgId, call)
+			: readMachineToolCall(deps.db, params);
 	}
-	const store = pilot ?? organizationMachineRuntime(deps.env as object);
+	const shared = await readMachineToolCall(deps.db, params);
+	if (shared || !(deps.env as { WORKSPACE_RUNTIME?: object }).WORKSPACE_RUNTIME)
+		return shared;
+	const store = organizationMachineRuntime(deps.env as object);
 	const call = await store.organizationMachineCallRead(params);
 	return call ? pilotCallToRow(params.orgId, call) : null;
+}
+
+export async function listQueuedMachineCalls(
+	deps: Deps,
+	params: Parameters<typeof listMachineToolCallsInRange>[1],
+) {
+	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
+	if (!pilot) return listMachineToolCallsInRange(deps.db, params);
+	const [shared, local] = await Promise.all([
+		listMachineToolCallsInRange(deps.db, params),
+		pilot.organizationMachineCallsList(params),
+	]);
+	const byId = new Map([...shared, ...local].map((row) => [row.id, row]));
+	const direction = params.order === "oldest" ? 1 : -1;
+	return [...byId.values()]
+		.sort(
+			(a, b) =>
+				direction *
+				(a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
+		)
+		.slice(0, params.limit);
 }
 
 export async function stopQueuedMachineCommand(

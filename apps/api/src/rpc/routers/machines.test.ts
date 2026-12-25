@@ -1603,7 +1603,6 @@ describe("listing machine tool calls", () => {
 		const owner = f.person("owner-subject", ORG, {
 			env: {
 				...f.base.env,
-				ORGANIZATION_INTERACTION_PILOT: ORG,
 				WORKSPACE_RUNTIME: {
 					organizationMachineStateRestore: async (input: unknown) => {
 						restored = input;
@@ -1623,7 +1622,6 @@ describe("listing machine tool calls", () => {
 		const refusedOwner = f.person("owner-subject", ORG, {
 			env: {
 				...f.base.env,
-				ORGANIZATION_INTERACTION_PILOT: ORG,
 				WORKSPACE_RUNTIME: {
 					organizationMachineStateRestore: async () => ({
 						refused: "This restore id was used for a different snapshot",

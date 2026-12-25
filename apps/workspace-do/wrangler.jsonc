@@ -69,8 +69,7 @@
 				"class_name": "OrganizationLogStore",
 				"name": "ORGANIZATION_LOG",
 			},
-			// One Work store per organization; the API's
-			// ORGANIZATION_INTERACTION_PILOT names the organizations that use it.
+			// The API uses one Work store per organization by default.
 			{
 				"class_name": "OrganizationInteractionStore",
 				"name": "ORGANIZATION_INTERACTIONS",

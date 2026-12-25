@@ -95,12 +95,7 @@ async function fixture(
 				env: {
 					...context.env,
 					...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
-					...(pilot
-						? {
-								ORGANIZATION_INTERACTION_PILOT: ORG_ID,
-								WORKSPACE_RUNTIME: pilot,
-							}
-						: {}),
+					...(pilot ? { WORKSPACE_RUNTIME: pilot } : {}),
 				} as CloudflareEnv,
 				headers: new Headers(),
 				organizationId,
@@ -696,7 +691,7 @@ describe("Work interaction canonical actor projections", () => {
 		});
 	});
 
-	it("routes plain pilot updates and history through the organization store after participant checks", async () => {
+	it("routes plain coordination updates and history through the organization store by default after participant checks", async () => {
 		const respond: OrganizationInteractionRuntime["organizationInteractionRespond"] =
 			vi.fn(async (orgId, input) => {
 				const db = core.db;

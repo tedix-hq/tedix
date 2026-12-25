@@ -186,7 +186,6 @@ describe("session token exchange", () => {
 			client(
 				{ "X-Tedix-External-Agent-Workload-Grant": grant },
 				{
-					ORGANIZATION_INTERACTION_PILOT: ORG,
 					WORKSPACE_RUNTIME: { organizationAgentSessionEntry: entry },
 				},
 			).issueMcpCredential(INPUT);

@@ -5,7 +5,6 @@ import {
 	MACHINES_USE_SCOPE,
 	MACHINES_WRITE_SCOPE,
 } from "@tedix/api-contract/schemas/machine-constants";
-import { listMachineToolCallsInRange } from "@tedix/db/queries/machines/tool-calls";
 import { reviewHomeMachineWrite } from "../../services/home-machine-write";
 import { readMachineCallReceipts } from "../../services/machine-call-receipts";
 import { readStoredMachineToolInput } from "../../services/machine-claim-round";
@@ -13,7 +12,7 @@ import {
 	queueMachineToolCall,
 	readMachineToolCallFor,
 } from "../../services/machine-tool-call-queue";
-import { organizationMachinePilot } from "../../services/organization-machine";
+import { listQueuedMachineCalls } from "../../services/organization-machine";
 import { listOrganizationMachines } from "../../services/organization-machine-list";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { withOrg } from "../org-scope";
@@ -171,7 +170,6 @@ export const listToolCallsProcedure = machinesOs.listToolCalls
 				ErrorCodes.BAD_REQUEST,
 				"from must precede until, and the range may cover at most 7 days",
 			);
-		const pilot = organizationMachinePilot(context.env, context.organizationId);
 		const rangeParams = {
 			orgId: context.organizationId,
 			from,
@@ -184,9 +182,7 @@ export const listToolCallsProcedure = machinesOs.listToolCalls
 				: { after: { createdAt: input.cursor.at, id: input.cursor.id } }),
 			limit: input.limit + 1,
 		};
-		const rows = pilot
-			? await pilot.organizationMachineCallsList(rangeParams)
-			: await listMachineToolCallsInRange(context.db, rangeParams);
+		const rows = await listQueuedMachineCalls(context, rangeParams);
 		const page = rows.slice(0, input.limit);
 		const last = page.at(-1);
 		return {

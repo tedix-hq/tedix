@@ -153,7 +153,6 @@ describe("kernel runtime router: child-evidence", () => {
 			...context,
 			env: {
 				...context.env,
-				ORGANIZATION_INTERACTION_PILOT: ORG_ID,
 				WORKSPACE_RUNTIME: { refreshPersonalHomePage },
 			} as unknown as typeof context.env,
 		});

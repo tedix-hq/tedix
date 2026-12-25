@@ -154,14 +154,13 @@ describe("workstation lease owner fence", () => {
 			artifactRefs: ["artifact"],
 			metadata: lease.metadata,
 		});
-		// The API's setting: this organization is one of several, then none.
+		// The API uses the organization store by default, until excluded.
 		configureAuditDelivery(db, {
-			ORGANIZATION_INTERACTION_PILOT: "org-2, org_tedix",
 			WORKSPACE_RUNTIME: runtime,
 		});
 		await upsertWorkstationLeaseBundle(db, bundle);
 		configureAuditDelivery(db, {
-			ORGANIZATION_INTERACTION_PILOT: "org-2",
+			ORGANIZATION_WORK_STORE_EXCLUSIONS: "org-2, org_tedix",
 			WORKSPACE_RUNTIME: runtime,
 		});
 		const switchedOff = await getWorkstationLeaseBundle(db, lease.id);
