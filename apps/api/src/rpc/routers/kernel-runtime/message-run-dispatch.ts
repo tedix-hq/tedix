@@ -10,6 +10,10 @@ import {
 	withTimeout,
 } from "../kernel/runtime-shared";
 import { verificationRequirementLines } from "../kernel/delegation-verification";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import { stripLocalTerminalContext } from "../kernel/context-history";
+import { asyncCompletionAssistantMessageId } from "../kernel/kernel-event-rows";
 import {
 	type KernelDelegateRunnerOutput,
 	kernelDelegateRunner,
@@ -101,6 +105,56 @@ export function dispatchMessageWorkstation(
 	}
 }
 
+async function priorDelegationContext(
+	db: BaseContext["db"],
+	scope: MessageRunPreparation["scope"],
+	delegatedTediId: string,
+) {
+	const guidance =
+		"For a follow-up, keep the latest explicit scope and decision unless the current request changes them. If the intended scope is missing or ambiguous, ask for clarification. Earlier requests are context, not new actions.";
+	try {
+		const rows = await listKernelRuntimeEvents(db, {
+			organizationId: scope.organizationId,
+			conversationId: scope.conversationId,
+			delegatedTediId,
+			createdBefore: scope.createdAt,
+			kinds: ["message.received", "message.completed"],
+			order: "desc",
+			limit: 12,
+		});
+		const turns = rows
+			.flatMap((row) => {
+				const content = row.payload?.content;
+				if (!row.runId || typeof content !== "string") return [];
+				const operator = row.kind === "message.received";
+				if (
+					row.messageId !==
+					(operator
+						? `${row.runId}:input`
+						: asyncCompletionAssistantMessageId(row.runId))
+				)
+					return [];
+				const text = operator ? stripLocalTerminalContext(content) : content;
+				return [
+					{
+						role: operator ? "user" : "assistant",
+						text: text.length > 2000 ? `${text.slice(0, 2000)}…` : text,
+					},
+				];
+			})
+			.slice(0, 6)
+			.reverse();
+		if (turns.length)
+			return `${guidance}\n${wrapUntrustedInput(JSON.stringify(turns), "prior_home_turns")}`;
+	} catch (error) {
+		console.warn(
+			"[kernelRuntime] delegated conversation history unavailable",
+			safeExceptionTopology(error),
+		);
+	}
+	return guidance;
+}
+
 export async function dispatchMessageDelegate(
 	context: BaseContext,
 	input: ParsedHomeMessageInput,
@@ -151,11 +205,18 @@ export async function dispatchMessageDelegate(
 						...verificationRequirementLines(verifyCommand),
 					].join("\n")
 				: turnContent;
+		// Picked chats already replay their own tedi session. CLI delegations
+		// get an isolated child, so carry just this recipient's Home transcript.
+		const priorContext =
+			pickedByPerson || isAgentRunEndedNotice
+				? ""
+				: await priorDelegationContext(context.db, scope, delegatedTediId);
 		const delegateWork = withTimeout(
 			kernelDelegateRunner({
 				context,
 				childRunId: delegateClientRequestId,
 				content: delegateDispatchContent,
+				priorContext,
 				delegateToTediId: delegatedTediId,
 				attachments,
 				// A person signed in to Tedix OS chose this tedi for this

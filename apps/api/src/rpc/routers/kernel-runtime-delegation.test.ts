@@ -89,6 +89,77 @@ function childAnswered(runId: string, content: string) {
 }
 
 describe("kernel runtime router: delegation", () => {
+	it("gives an isolated follow-up the prior exchange with this recipient in this Home chat", async () => {
+		const db = await createKernelRuntimeDb();
+		const previous = {
+			organizationId: ORG_ID,
+			conversationId: "home:test",
+			delegatedTediId: "tedi-cpo",
+			kind: "message.received" as const,
+		};
+		const events = [
+			{
+				...previous,
+				runId: "scope",
+				messageId: "scope:input",
+				payload: {
+					content:
+						"Project A, Tuesday UTC; shipped means marked live.\n\nLocal terminal context:\n- cwd: /private/path",
+				},
+			},
+			{
+				...previous,
+				kind: "message.completed" as const,
+				runId: "scope",
+				messageId: "scope:async-completion:assistant",
+				payload: {
+					content: "Verification is waiting on the desktop comparison.",
+				},
+			},
+			{
+				...previous,
+				conversationId: "home:other",
+				runId: "other-chat",
+				messageId: "other-chat:input",
+				payload: { content: "Other chat marker" },
+			},
+			{
+				...previous,
+				delegatedTediId: "tedi-echo",
+				runId: "other-tedi",
+				messageId: "other-tedi:input",
+				payload: { content: "Other recipient marker" },
+			},
+		];
+		await db.seed(
+			pgTables.kernelRuntimeEvents,
+			events.map((event, index) =>
+				normalizeKernelRuntimeEventInsert({
+					...event,
+					id: `history-${index}`,
+					createdAt: `2025-01-01T00:00:0${index}.000Z`,
+				}),
+			),
+		);
+		let history: string | undefined;
+		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => {
+			history = input.priorContext;
+			return { childRunId: input.childRunId, status: "queued" };
+		});
+		await delegate(
+			createKernelRuntimeClient(createContext(db)),
+			"follow-up",
+			"What shipped?",
+		);
+		expect(history).toContain(
+			"Project A, Tuesday UTC; shipped means marked live.",
+		);
+		expect(history).toContain("waiting on the desktop comparison");
+		expect(history).not.toMatch(
+			/Other chat|Other recipient|private\/path|What shipped/,
+		);
+	});
+
 	it("marks the dispatch as picked by a person only for a signed-in person in Tedix OS", async () => {
 		const dispatches: Array<{
 			pickedByPerson?: boolean;

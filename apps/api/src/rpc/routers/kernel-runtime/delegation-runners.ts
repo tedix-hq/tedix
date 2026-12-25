@@ -37,6 +37,7 @@ export type KernelDelegateRunnerInput = {
 	context: BaseContext;
 	childRunId: string;
 	content: string;
+	priorContext?: string;
 	delegateToTediId: string;
 	attachments?: EnqueueHomeMessageInput["attachments"];
 	metadata: Record<string, unknown>;
@@ -207,6 +208,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 	delegateToTediId,
 	attachments,
 	metadata: suppliedMetadata,
+	priorContext,
 	pickedByPerson,
 	chatModelRef,
 	conversationNotice,
@@ -287,7 +289,9 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 	});
 	const result = await client.enqueueMessage({
 		tediId: delegateToTediId,
-		content: attachmentHandoff.content,
+		content: priorContext
+			? `${priorContext}\n\nCurrent request:\n${attachmentHandoff.content}`
+			: attachmentHandoff.content,
 		conversationId: await delegationSessionKeyForDispatch({
 			childRunId,
 			pickedByPerson,

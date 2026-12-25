@@ -36,6 +36,7 @@ export async function listKernelRuntimeEvents(
 	input: {
 		organizationId?: string;
 		conversationId?: string;
+		delegatedTediId?: string;
 		messageSearch?: KernelMessageSearch;
 		runId?: string;
 		/**
@@ -106,6 +107,11 @@ export async function listKernelRuntimeEvents(
 						)
 							return false;
 						if (input.runId && row.runId !== input.runId) return false;
+						if (
+							input.delegatedTediId &&
+							row.delegatedTediId !== input.delegatedTediId
+						)
+							return false;
 						if (!input.runId && input.runIdNull && row.runId !== null)
 							return false;
 						if (input.id && row.id !== input.id) return false;
@@ -141,6 +147,9 @@ export async function listKernelRuntimeEvents(
 			: []),
 		...(input.conversationId
 			? [eq(kernelRuntimeEvents.conversationId, input.conversationId)]
+			: []),
+		...(input.delegatedTediId
+			? [eq(kernelRuntimeEvents.delegatedTediId, input.delegatedTediId)]
 			: []),
 		...(input.runId
 			? [eq(kernelRuntimeEvents.runId, input.runId)]

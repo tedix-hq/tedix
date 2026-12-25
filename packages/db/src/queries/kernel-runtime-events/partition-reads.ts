@@ -34,6 +34,7 @@ import type { KernelMessageSearch } from "./message-search";
 export type KernelRuntimeEventFilter = {
 	organizationId?: string;
 	conversationId?: string;
+	delegatedTediId?: string;
 	messageSearch?: KernelMessageSearch;
 	runId?: string;
 	runIdNull?: boolean;
@@ -74,6 +75,9 @@ export function listPartitionKernelRuntimeEvents(
 					: undefined,
 				input.conversationId
 					? eq(kernelRuntimeEvents.conversationId, input.conversationId)
+					: undefined,
+				input.delegatedTediId
+					? eq(kernelRuntimeEvents.delegatedTediId, input.delegatedTediId)
 					: undefined,
 				input.runId
 					? eq(kernelRuntimeEvents.runId, input.runId)
