@@ -95,30 +95,39 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 			), legacy_harnesses AS (
 				SELECT DISTINCT s.organization_id, s.principal_id, s.harness
 				FROM bindings b JOIN external_agent_sessions s ON (s.organization_id, s.principal_id) = (b.organization_id, b.id)
+			), evidence AS MATERIALIZED (
+				-- Verify recent sessions once, even when several keys share an owner and harness.
+				SELECT DISTINCT r.organization_id, s.harness,
+					CASE WHEN r.credential_binding_type = 'owner_user' THEN r.credential_binding_id
+						ELSE r.created_by_id END AS owner_id
+				FROM external_agent_principals r
+				JOIN external_agent_sessions s ON (s.organization_id, s.principal_id) = (r.organization_id, r.id)
+				WHERE r.organization_id IN (SELECT organization_id FROM bindings)
+					AND r.status = 'active' AND s.identity_source = 'explicit'
+					AND s.started_at >= ${since}
+					AND ((r.credential_binding_type = 'owner_user'
+						AND s.status = 'active' AND s.metadata @> '{"ownerBound":true,"source":"mcp-plugin"}')
+					OR (r.credential_binding_type = 'aih_m2m' AND r.created_by_type = 'user'
+						AND jsonb_typeof(r.metadata -> 'allowedScopes') = 'array'
+						AND jsonb_path_exists(r.metadata, '$.allowedScopes[*] ? (@.type() == "string" && @ != "")')
+						AND EXISTS (SELECT 1 FROM external_agent_workload_token_uses w
+							WHERE (w.organization_id, w.principal_id) = (r.organization_id, r.id)
+								AND w.id = s.metadata ->> 'workloadExchangeId' AND w.subject = r.metadata ->> 'aihClientId'
+								AND w.consumed_at >= ${since})))
+			), candidates AS (
+				SELECT DISTINCT b.organization_id, b.id
+				FROM bindings b JOIN legacy_harnesses old
+					ON (old.organization_id, old.principal_id) = (b.organization_id, b.id)
+				JOIN evidence e ON (e.organization_id, e.owner_id, e.harness) = (b.organization_id, b.owner_id, old.harness)
 			), reconciled AS (
 				SELECT b.*, m.id IS NOT NULL AS mapped,
 					jsonb_path_exists(o.metadata #> '{delegatedApprovals,leadAgents}', '$.* ? (@ == $id)',
 						jsonb_build_object('id', b.id)) AS lead_ref,
 					jsonb_path_exists(o.metadata -> 'decisionLearning', 'strict $.** ? (@ == $id || @ == $actor || @ == $agent)',
 						jsonb_build_object('id', b.id, 'actor', 'external_agent:' || b.id, 'agent', 'agent:' || b.id), true) AS learning_ref,
-					EXISTS (
-						SELECT 1 FROM legacy_harnesses old
-						JOIN external_agent_sessions s ON s.organization_id = old.organization_id AND s.harness = old.harness
-						JOIN external_agent_principals r ON (r.organization_id, r.id) = (s.organization_id, s.principal_id)
-						WHERE (old.organization_id, old.principal_id) = (b.organization_id, b.id)
-							AND r.status = 'active' AND m.id IS NOT NULL AND s.identity_source = 'explicit'
-							AND s.started_at >= ${since}
-							AND ((r.credential_binding_type = 'owner_user' AND r.credential_binding_id = m.user_id
-								AND s.status = 'active' AND s.metadata @> '{"ownerBound":true,"source":"mcp-plugin"}')
-							OR (r.credential_binding_type = 'aih_m2m' AND r.created_by_type = 'user' AND r.created_by_id = m.user_id
-								AND jsonb_typeof(r.metadata -> 'allowedScopes') = 'array'
-								AND jsonb_path_exists(r.metadata, '$.allowedScopes[*] ? (@.type() == "string" && @ != "")')
-								AND EXISTS (SELECT 1 FROM external_agent_workload_token_uses w
-									WHERE (w.organization_id, w.principal_id) = (r.organization_id, r.id)
-										AND w.id = s.metadata ->> 'workloadExchangeId' AND w.subject = r.metadata ->> 'aihClientId'
-										AND w.consumed_at >= ${since})))
-					) AS authenticated_candidate
+					m.id IS NOT NULL AND candidate.id IS NOT NULL AS authenticated_candidate
 				FROM bindings b JOIN organizations o ON o.id = b.organization_id
+				LEFT JOIN candidates candidate ON (candidate.organization_id, candidate.id) = (b.organization_id, b.id)
 				LEFT JOIN users u ON u.id = b.owner_id
 				LEFT JOIN organization_members m ON m.organization_id = b.organization_id AND m.user_id = u.id
 					AND m.status = 'active' AND m.kind = 'human'

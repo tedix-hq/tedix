@@ -56,6 +56,7 @@ async function fixture() {
 	await db.run(sql`INSERT INTO external_agent_sessions (id, organization_id, principal_id, external_session_key,
 		harness, harness_version, model_provider, model_id, model_version, identity_source, started_at, last_seen_at, metadata)
 		VALUES ('old', 'org-a', 'principal-1', 'old-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-11-01', '2026-11-01', '{}'),
+			('another', 'org-a', 'owner-host', 'another-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-12-01', '2026-12-01', '{"ownerBound":true,"source":"mcp-plugin"}'),
 			('new', 'org-a', 'owner-host', 'new-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-12-01', '2026-12-01', '{"ownerBound":true,"source":"mcp-plugin"}')`);
 	await db.run(sql`INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, template_slug)
 		VALUES ('site-1', 'org-a', 'old-site', 'Old', 'https://old.example.test', 'marketing')`);
@@ -83,8 +84,8 @@ describe("legacy clean-up preflight reports", () => {
 		expect(complete).toBe(true);
 		expect(byCheck(rows, "external_agent_sessions")).toMatchObject({
 			organizationId: "org-a",
-			rows: 2,
-			open: 2,
+			rows: 3,
+			open: 3,
 		});
 	});
 
