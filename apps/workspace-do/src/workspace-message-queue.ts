@@ -63,6 +63,7 @@ export interface DecisionNote {
 	text: string;
 	/** What the chat shows, e.g. "Approved the requested action." */
 	displayText: string;
+	denied?: true;
 }
 
 interface Host {
@@ -291,9 +292,10 @@ export function createWorkspaceMessageQueue(host: Host) {
 		const taken: AddedMessage[] = [];
 		for (const message of queuedMessages(turn.conversation_id)) {
 			const request = readQueuedRequest(message);
-			// A model pick must reach its own admission, not join another model's
-			// context. Local defaults also need their own runner turn.
+			// A denial needs its own acknowledgment. Explicit model picks and
+			// local defaults also need a separate turn.
 			if (
+				request.input.denialAcknowledgment ||
 				request.input.modelId ||
 				isLocalChatModelId(request.selectedModelId ?? request.input.modelId)
 			)
@@ -494,6 +496,9 @@ export function createWorkspaceMessageQueue(host: Host) {
 				actorId,
 				actorKind: "user",
 				text,
+				...(notes.every(({ denied }) => denied)
+					? { denialAcknowledgment: true as const }
+					: {}),
 				...(tediId ? { tediId } : {}),
 			},
 			displayText,

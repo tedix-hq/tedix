@@ -59,6 +59,9 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		event: source.event ?? source._tr ?? source.eventType,
 		level: source.level,
 		outcome: source.outcome,
+		...(source.event === "workspace.turn_failed"
+			? { reason: source.reason, stage: source.stage, turnId: source.traceId }
+			: {}),
 		...(source.message === "commitment.wake.receipt"
 			? {
 					id: source.id,

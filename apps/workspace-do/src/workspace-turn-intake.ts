@@ -129,34 +129,36 @@ export function createWorkspaceTurnIntake(host: Host) {
 						resolved && "tediId" in resolved ? resolved.tediId : undefined,
 				};
 			}
-			await host.refreshModelCatalog(scope.organizationId);
-			const models = host.configuredModels();
-			// A person's chat with a tedi, or in their own private workspace, starts
-			// on the administrator's default for a person's chat; so does a run's
-			// report to the person who started it.
-			const personChat =
-				!input.modelId &&
-				(Boolean(input.tediId || input.runReport || input.commandReport) ||
-					(input.actorKind === "user" &&
-						(await host.privateTo(scope, input.actorId))));
-			const modelId =
-				input.modelId ??
-				defaultWorkspaceModelId(
-					models,
-					personChat ? host.personChatModelRef() : undefined,
-				);
-			if (!modelId)
-				throw new Error("No model is configured for workspace chat");
-			const offered = isLocalChatModelId(modelId)
-				? input.actorKind === "user" &&
-					!input.fromAppId &&
-					!input.resumeWorkItemId &&
-					(await host.localChatModels(scope, input.actorId)).some(
-						(model) => model.id === modelId,
-					)
-				: models.some((model) => model.id === modelId);
-			if (!offered)
-				throw new Error("This model is not configured for workspace chat");
+			let modelId: string | undefined;
+			if (!input.denialAcknowledgment) {
+				await host.refreshModelCatalog(scope.organizationId);
+				const models = host.configuredModels();
+				// A person's chat with a tedi, or in their own private workspace,
+				// uses the administrator's default for a person's chat, as do reports.
+				const personChat =
+					!input.modelId &&
+					(Boolean(input.tediId || input.runReport || input.commandReport) ||
+						(input.actorKind === "user" &&
+							(await host.privateTo(scope, input.actorId))));
+				modelId =
+					input.modelId ??
+					defaultWorkspaceModelId(
+						models,
+						personChat ? host.personChatModelRef() : undefined,
+					);
+				if (!modelId)
+					throw new Error("No model is configured for workspace chat");
+				const offered = isLocalChatModelId(modelId)
+					? input.actorKind === "user" &&
+						!input.fromAppId &&
+						!input.resumeWorkItemId &&
+						(await host.localChatModels(scope, input.actorId)).some(
+							(model) => model.id === modelId,
+						)
+					: models.some((model) => model.id === modelId);
+				if (!offered)
+					throw new Error("This model is not configured for workspace chat");
+			}
 			const text = input.text.trim();
 			if (!text) throw new Error("A turn needs text");
 			const focus =
@@ -336,7 +338,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 			// Decisions made while an earlier turn worked reach the model with
 			// this message; the chat shows only what the person wrote.
 			const decisions =
-				input.commandInvestigation || input.readOnlyInvestigation
+				input.commandInvestigation ||
+				input.readOnlyInvestigation ||
+				input.denialAcknowledgment
 					? ""
 					: host.queue
 							.takeDecisionNotes(conversationId)

@@ -2860,6 +2860,77 @@ describe("a guest tedi's own skills and tools", () => {
 		).toEqual(["list"]);
 	});
 
+	test("a terminal denial finishes without a model or machine call while an earlier card waits", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
+		const now = new Date().toISOString();
+		await ws.scriptMachine(own, [
+			studioMachine("terminal_write", now),
+			studioMachine("terminal_open", now),
+			{ status: "grant", covered: false },
+		]);
+		const { conversationId } = await ask(
+			ws,
+			own,
+			`export default async ({machine}) => machine.call({ machine: "Studio", tool: "terminal_write", input: { terminal: "11111111-2222-4333-8444-555555555555", text: "ls" } })`,
+			"Typing waits for approval.",
+			"Type in the terminal.",
+			"tedi1",
+		);
+		await runFinishedTurn(
+			ws,
+			own,
+			"Open another terminal.",
+			[
+				{
+					code: `export default async ({machine}) => machine.call({ machine: "Studio", tool: "terminal_open", input: { folder: "other" } })`,
+				},
+				{ text: "Opening waits for approval." },
+			],
+			{ conversationId, tediId: "tedi1" },
+		);
+		const cards = ofType(
+			await conversationEvents(ws, own, conversationId),
+			"approval.requested",
+		);
+		expect(cards.map((card) => card.input)).toEqual([
+			expect.objectContaining({ tool: "terminal_write" }),
+			expect.objectContaining({ tool: "terminal_open" }),
+		]);
+		const deniedId = cards[1]!.approvalId;
+		const machineCalls = await ws.readMachineCalls(own);
+		const modelCalls = await ws.readModelCalls(own);
+		await ws.scriptModel(own, [{ text: "Denied.", stopReason: "error" }]);
+		const denial = await decideAsSender(ws, own, deniedId, "deny");
+		expect(denial).toMatchObject({
+			applied: false,
+			turnId: expect.any(String),
+		});
+		await expectFinished(
+			ws,
+			own,
+			denial.turnId!,
+			"Denied. Nothing you denied was run.",
+		);
+		expect(await decideAsSender(ws, own, deniedId)).toMatchObject({
+			applied: false,
+			alreadyDecided: true,
+		});
+		const events = await conversationEvents(ws, own, conversationId);
+		expect(ofType(events, "approval.decided")).toEqual([
+			expect.objectContaining({ approvalId: deniedId, decision: "deny" }),
+		]);
+		expect(ofType(events, "approval.executed")).toEqual([]);
+		expect(
+			ofType(events, "turn.finished").filter(
+				(event) => event.turnId === denial.turnId,
+			),
+		).toEqual([expect.objectContaining({ status: "done" })]);
+		expect(await ws.readModelCalls(own)).toEqual(modelCalls);
+		expect(await ws.readMachineCalls(own)).toEqual(machineCalls);
+	});
+
 	test("Auto holds destructive commands, typing into a terminal and sends, and links to the tedi's own approval after the send is approved here", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

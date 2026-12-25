@@ -51,6 +51,7 @@ export function editQueuedRequest(message: QueuedMessageRow, text: string) {
 		modelText = text + modelText.slice(request.input.text.trim().length);
 		request.input.text = text;
 		request.shown.text = text;
+		delete request.input.denialAcknowledgment;
 		delete request.displayText;
 		delete request.shown.displayText;
 	}

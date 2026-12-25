@@ -288,7 +288,27 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				let answered = false;
 				let keepPi = false;
 				let handOff: HandOff | undefined;
+				let stage = "prepare";
 				const report = Boolean(input.runReport || input.commandReport);
+				async function continueConversation(handed = false) {
+					const next =
+						handed ||
+						(!controller.signal.aborted &&
+							(await host.queue.startQueuedMessage(scope, conversationId)));
+					if (answered && !next)
+						await host.queue
+							.continueAfterDecisions(scope, conversationId)
+							.catch((error: unknown) =>
+								workspaceLog.warn(
+									"Decisions made during a turn were not answered",
+									{
+										event: "workspace.decisions_unanswered",
+										error,
+										...host.diagnostics(),
+									},
+								),
+							);
+				}
 				try {
 					if (recoveredPi) await resumeChecks.get(turnId);
 					else if (input.checkoutContinuation) await verifyResume(scope, input);
@@ -298,24 +318,31 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						host.turn(turnId)?.status === "running";
 					const memoryRequest =
 						input.actorKind === "user" &&
+						!input.denialAcknowledgment &&
 						!report &&
 						!input.fromAppId &&
 						!input.scheduledTask &&
 						!input.handedFrom
 							? parseMemoryRequest(input.text)
 							: undefined;
-					if (memoryRequest) {
-						const text = await host.memoryCuration.respond(
-							scope,
-							input.actorId,
-							turnId,
-							memoryRequest,
-							stillRunning,
-							input.tediId,
-							input.memberChat,
-						);
+					if (input.denialAcknowledgment || memoryRequest) {
+						stage = memoryRequest ? "memory" : "save_denial";
+						const model = memoryRequest
+							? "workspace-memory"
+							: "workspace-approval";
+						const text = memoryRequest
+							? await host.memoryCuration.respond(
+									scope,
+									input.actorId,
+									turnId,
+									memoryRequest,
+									stillRunning,
+									input.tediId,
+									input.memberChat,
+								)
+							: "Denied. Nothing you denied was run.";
 						if (!text || !stillRunning()) return;
-						const model = "workspace-memory";
+						if (memoryRequest) stage = "save_reply";
 						const message = {
 							role: "assistant",
 							content: [{ type: "text", text }],
@@ -340,7 +367,18 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							},
 						} as const;
 						saveProgress(conversationId, turnId, {
-							messages: [{ ...message, content: [...message.content] }],
+							messages: [
+								...(input.denialAcknowledgment
+									? [
+											{
+												role: "user" as const,
+												content: input.text,
+												timestamp: Date.now(),
+											},
+										]
+									: []),
+								{ ...message, content: [...message.content] },
+							],
 						});
 						persist(conversationId, turnId, {
 							text,
@@ -561,6 +599,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						if (result.stopReason === "failed") throw new Error(result.error);
 						return result;
 					}
+					stage = "model_turn";
 					const result = await runPi();
 					if (result.stopReason === "parked") {
 						keepPi = true;
@@ -581,6 +620,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					}
 					if (selectionUsage !== undefined)
 						result.usage = investigationUsage(selectionUsage, result.usage);
+					stage = "price_usage";
 					const usage = result.usage
 						? {
 								...toTurnUsage(result.usage),
@@ -593,6 +633,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								)),
 							}
 						: null;
+					stage = "save_reply";
 					if (
 						reportIncludesRead &&
 						!(await host.canInvestigate(scope, conversationId, input))
@@ -706,18 +747,12 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								errorKind: "service" as const,
 							}
 						: turnFailure(message);
-					// The message stays on the turn; a model error can quote the chat.
+					// A model error can quote the chat or a tool result.
 					workspaceLog.warn(`Workspace turn did not finish (${turnId})`, {
 						event: "workspace.turn_failed",
 						traceId: turnId,
 						reason: cancelled ? "cancelled" : failure.errorKind,
-						// A test chat holds no private text, so its cause can be logged.
-						...(!cancelled && isAgentBrowserTurn(input.actorKind, input.actorId)
-							? { cause: message.slice(0, 300) }
-							: {}),
-						...(guestProfileFailed && !cancelled
-							? { stage: "guest_profile" }
-							: {}),
+						stage: guestProfileFailed ? "guest_profile" : stage,
 						durationMs: Date.now() - startedAt,
 						...host.diagnostics(),
 					});
@@ -763,6 +798,8 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						for (const wake of host.waiters.get(turnId) ?? []) wake();
 						host.waiters.delete(turnId);
 					}
+					if (answered && input.denialAcknowledgment)
+						await continueConversation();
 				}
 				// A hand-off answers next; what the person sent too late for this turn
 				// starts the turn after. A stopped turn handed its unread messages back.
@@ -782,23 +819,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								return false;
 							},
 						));
-				const next =
-					handed ||
-					(!controller.signal.aborted &&
-						(await host.queue.startQueuedMessage(scope, conversationId)));
-				if (answered && !next)
-					await host.queue
-						.continueAfterDecisions(scope, conversationId)
-						.catch((error: unknown) =>
-							workspaceLog.warn(
-								"Decisions made during a turn were not answered",
-								{
-									event: "workspace.decisions_unanswered",
-									error,
-									...host.diagnostics(),
-								},
-							),
-						);
+				await continueConversation(handed);
 				if (input.runReport)
 					await host.reconcileConversationWork(
 						scope,

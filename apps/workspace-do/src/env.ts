@@ -31,6 +31,8 @@ export interface TurnRequest {
 	actorId: string;
 	actorKind: ActorKind;
 	text: string;
+	/** Internal reply to a decision that denied all the actions it resolved. */
+	denialAcknowledgment?: true;
 	/** Internal alarm delivery. Wait for a separate turn with service permissions. */
 	scheduledTask?: { id: string; dueAt: number };
 	/** Must name a deployment supported by this runtime. */

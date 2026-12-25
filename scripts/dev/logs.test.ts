@@ -213,6 +213,24 @@ test("keeps decision graph fallback statuses and reasons in compact logs", () =>
 	);
 });
 
+test("shows the workspace turn failure class and stage without the raw error", () => {
+	const source = {
+		event: "workspace.turn_failed",
+		traceId: "turn-1",
+		reason: "other",
+		stage: "model_turn",
+		cause: "private tool output",
+	};
+	const row = JSON.parse(compactRow({ source, timestamp: 0 }));
+	expect(row).toMatchObject({
+		event: source.event,
+		turnId: "turn-1",
+		reason: "other",
+		stage: "model_turn",
+	});
+	expect(JSON.stringify(row)).not.toContain(source.cause);
+});
+
 test("uses the thrown error as the title for Worker exceptions", () => {
 	const resetMessage =
 		"Durable Object's isolate exceeded its memory limit and was reset.";
