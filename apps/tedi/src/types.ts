@@ -37,8 +37,7 @@ export interface TediEnv {
 	API_URL?: string;
 	OS_URL?: string;
 	ALLOWED_WS_ORIGINS?: string; // comma/space separated extra browser origins for WS proxy access
-	API_SERVICE?: Fetcher &
-		import("./workstation/persistence").WorkstationLeaseSync;
+	API_SERVICE?: Fetcher;
 	TEDI_SERVICE?: Fetcher; // Self-service binding for tedi-to-tedi peer calls via X-Tedix-Host
 
 	// Auth — Descope JWT validation for end-user proxy auth

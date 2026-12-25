@@ -15,27 +15,8 @@ import {
 	readLeaseRefs,
 	saveLeaseRefs,
 } from "./organization-machine-leases";
-import { moveSharedMachineCalls } from "./organization-machine-history";
 import { exportState, restoreState } from "./organization-machine-state";
 import type { InteractionStorePilotHost } from "./organization-interaction-store";
-
-/**
- * Bring in the calls Postgres still holds before answering from history. A
- * failed move is logged and tried again by the next call.
- */
-async function withHistory(host: InteractionStorePilotHost, orgId: string) {
-	try {
-		await moveSharedMachineCalls(host, orgId);
-	} catch (error) {
-		console.warn(
-			JSON.stringify({
-				event: "organization_machine_calls_move_failed",
-				organizationId: orgId,
-				error: error instanceof Error ? error.name : "unknown",
-			}),
-		);
-	}
-}
 
 /** Run one machine-state step serialized. */
 export function withPilotTransaction<T>(
@@ -64,25 +45,23 @@ export function pilotMachineCallCreate(
 	);
 }
 
-export async function pilotMachineCallRead(
+export function pilotMachineCallRead(
 	host: InteractionStorePilotHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineCallRead"]
 	>[0],
 ) {
-	await withHistory(host, input.orgId);
 	return withPilotTransaction(host, input.orgId, (sql) =>
 		readCall(sql, input.id, input.at ?? new Date().toISOString()),
 	);
 }
 
-export async function pilotMachineCallsList(
+export function pilotMachineCallsList(
 	host: InteractionStorePilotHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineCallsList"]
 	>[0],
 ) {
-	await withHistory(host, input.orgId);
 	return withPilotTransaction(host, input.orgId, (sql) =>
 		listCalls(sql, input),
 	);
@@ -126,11 +105,10 @@ export function pilotMachineCommandRecover(
 	);
 }
 
-export async function pilotMachineClaim(
+export function pilotMachineClaim(
 	host: InteractionStorePilotHost,
 	input: Parameters<OrganizationMachineRuntime["organizationMachineClaim"]>[0],
 ) {
-	await withHistory(host, input.orgId);
 	return withPilotTransaction(host, input.orgId, (sql) =>
 		claimRound(sql, { ...input, at: input.at ?? new Date().toISOString() }),
 	);

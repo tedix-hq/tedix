@@ -312,7 +312,6 @@ export async function persistentWorkstationEnvelope(
 		const persisted = await upsertWorkstationLeaseBundle(
 			coreDb(c.env),
 			envelope,
-			c.env.API_SERVICE,
 		);
 		await persistWorkstationBodyGeneration(
 			c,

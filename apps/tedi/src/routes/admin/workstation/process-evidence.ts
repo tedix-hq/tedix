@@ -486,7 +486,7 @@ export async function persistWorkstationProcessEvidence(
 				updatedAt: new Date().toISOString(),
 			},
 		};
-		await upsertWorkstationLeaseBundle(db, updated, c.env.API_SERVICE);
+		await upsertWorkstationLeaseBundle(db, updated);
 		return { status: "persisted" };
 	} catch (error) {
 		return { error: errorMessage(error), status: "failed" };

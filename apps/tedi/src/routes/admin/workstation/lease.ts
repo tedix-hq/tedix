@@ -304,20 +304,15 @@ export async function releaseWorkstation(c: Context<AppEnv>) {
 		}
 		await assertCheckoutAuthority(c, true);
 
-		const result = await releaseWorkstationLease(
-			c.env.API_SERVICE,
-			coreDb(c.env),
-			leaseId,
-			{
-				expectedOrganizationId: tediConfig.organizationId,
-				releaseContext: {
-					reason: stringBodyValue(body, "reason"),
-					releasedBySlug: tediConfig.slug,
-					releasedByTediId: tediConfig.id,
-					traceId: traceIdFromRequest(c) ?? stringBodyValue(body, "traceId"),
-				},
+		const result = await releaseWorkstationLease(coreDb(c.env), leaseId, {
+			expectedOrganizationId: tediConfig.organizationId,
+			releaseContext: {
+				reason: stringBodyValue(body, "reason"),
+				releasedBySlug: tediConfig.slug,
+				releasedByTediId: tediConfig.id,
+				traceId: traceIdFromRequest(c) ?? stringBodyValue(body, "traceId"),
 			},
-		);
+		});
 		if (!result.ok) {
 			if (result.reason !== "not_lease_lead")
 				return workstationLeaseNotFound(c);

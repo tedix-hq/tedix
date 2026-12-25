@@ -29,24 +29,6 @@ export type WorkstationLeaseBundle = {
 	workstationLease: WorkstationLease;
 };
 
-export type WorkstationLeaseSync = {
-	syncWorkstationLease?(input: {
-		orgId: string;
-		leaseId: string;
-	}): Promise<void>;
-};
-
-async function syncLease(
-	service: WorkstationLeaseSync | undefined,
-	lease: WorkstationLeaseRow,
-) {
-	if (lease.orgId)
-		await service?.syncWorkstationLease?.({
-			orgId: lease.orgId,
-			leaseId: lease.id,
-		});
-}
-
 export function workstationRowToContract(row: WorkstationRow): Workstation {
 	return {
 		id: row.id,
@@ -218,48 +200,26 @@ export async function getWorkstationLeaseBundle(
 export async function upsertWorkstationLeaseBundle(
 	db: Parameters<typeof upsertWorkstationLeaseRowBundle>[0],
 	bundle: WorkstationLeaseBundle,
-	service?: WorkstationLeaseSync,
 ) {
 	const saved = await upsertWorkstationLeaseRowBundle(
 		db,
 		contractBundleToRows(bundle),
 	);
-	await syncLease(service, saved.workstationLease);
 	return rowBundleToContract(saved);
 }
 
-async function syncCommittedLease(
-	service: WorkstationLeaseSync | undefined,
-	lease: WorkstationLeaseRow,
-	operation: "join" | "release",
-) {
-	try {
-		await syncLease(service, lease);
-	} catch {
-		console.warn("[workstation] post-commit lease sync failed", {
-			operation,
-			orgId: lease.orgId,
-			leaseId: lease.id,
-		});
-	}
-}
-
 export async function joinWorkstationLease(
-	service: WorkstationLeaseSync | undefined,
 	...args: Parameters<typeof joinWorkstationLeaseRows>
 ) {
 	const result = await joinWorkstationLeaseRows(...args);
 	if (!result.ok) return result;
-	await syncCommittedLease(service, result.bundle.workstationLease, "join");
 	return { ...result, bundle: rowBundleToContract(result.bundle) };
 }
 
 export async function releaseWorkstationLease(
-	service: WorkstationLeaseSync | undefined,
 	...args: Parameters<typeof releaseWorkstationLeaseRows>
 ) {
 	const result = await releaseWorkstationLeaseRows(...args);
 	if (!result.ok) return result;
-	await syncCommittedLease(service, result.bundle.workstationLease, "release");
 	return { ...result, bundle: rowBundleToContract(result.bundle) };
 }

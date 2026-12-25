@@ -45,30 +45,6 @@ export async function readMachineHistoryPreflight(db: DbQueryClient) {
 	return { calls, leases };
 }
 
-/** One page of an organization's calls that finished after a time, by id. */
-export async function listFinishedMachineCalls(
-	db: DbQueryClient,
-	params: {
-		orgId: string;
-		finishedAfter: string;
-		afterId: string;
-		limit: number;
-	},
-): Promise<MachineToolCallRow[]> {
-	return db
-		.select()
-		.from(machineToolCalls)
-		.where(
-			and(
-				eq(machineToolCalls.orgId, params.orgId),
-				gte(machineToolCalls.finishedAt, params.finishedAfter),
-				gt(machineToolCalls.id, params.afterId),
-			),
-		)
-		.orderBy(asc(machineToolCalls.id))
-		.limit(params.limit);
-}
-
 /** How many calls may wait for one machine before new ones are refused. */
 export const MACHINE_TOOL_CALL_MAX_WAITING = 20;
 type MachineToolCallRow = typeof machineToolCalls.$inferSelect;
