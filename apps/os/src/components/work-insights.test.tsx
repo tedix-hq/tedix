@@ -30,3 +30,13 @@ it("reopens a saved Insights scope and includes the whole final UTC day", () => 
 	});
 	expect(insightWindow({ ...restored, from: "2026-10-01" }, 0)).toBeNull();
 });
+
+it("never silently substitutes a day for a missing or stale last visit", () => {
+	const now = Date.parse("2026-12-25T05:30:00Z");
+	const search = workHomeSearch({ tab: "insights", period: "visit" });
+	expect(insightWindow(search, now)).toBeNull();
+	expect(insightWindow(search, now, now - 33 * 86400000)).toBeNull();
+	expect(insightWindow(search, now, now - 60000)?.from).toBe(
+		"2026-12-25T05:29:00.000Z",
+	);
+});

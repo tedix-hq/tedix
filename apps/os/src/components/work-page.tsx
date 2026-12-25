@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import { WorkInsightWatch } from "./work-insight-watch";
 import { rememberWorkQueue } from "@/lib/work-queue-return";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
@@ -185,6 +186,7 @@ export function WorkPage({
 	);
 	return (
 		<PageShell width="full" className="max-sm:gap-4" title="Work">
+			{tab !== "insights" && <WorkInsightWatch navigate={navigate} />}
 			{tab === "insights" ? (
 				<ListLayout filters={segments}>
 					<Suspense fallback={<ListLoading />}>

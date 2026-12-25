@@ -13,7 +13,15 @@ import {
 	type WorkWaitKind,
 } from "@tedix/api-contract/schemas/work-readiness";
 
-const periods = ["today", "yesterday", "24h", "7d", "30d", "custom"] as const;
+const periods = [
+	"visit",
+	"today",
+	"yesterday",
+	"24h",
+	"7d",
+	"30d",
+	"custom",
+] as const;
 export const WORK_TABS = [
 	"insights",
 	"overview",

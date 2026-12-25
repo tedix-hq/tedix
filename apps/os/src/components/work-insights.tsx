@@ -17,15 +17,10 @@ import {
 } from "./kumo/select";
 import { WorkReadFailure } from "./work-surface-primitives";
 
-const metrics = {
-	"work.went_live": "Deployments recorded",
-	"work.landed": "Changes landed",
-	"work.completed": "Tasks closed",
-	"attempt.started": "Runs started",
-	"work.review_failed": "Reviews failed",
-	"work.reopened": "Tasks reopened",
-};
+import { metrics } from "@/lib/work-insight-metrics";
+import { useInsightDevice } from "./work-insight-watch";
 const periods = {
+	visit: "Since last visit",
 	today: "Today",
 	yesterday: "Yesterday",
 	"24h": "Last 24 hours",
@@ -34,10 +29,15 @@ const periods = {
 	custom: "Custom dates",
 };
 const day = 86400000;
-export function insightWindow(search: WorkHomeSearch, now: number) {
+export function insightWindow(
+	search: WorkHomeSearch,
+	now: number,
+	previous?: number,
+) {
 	const period = search.period ?? "24h";
+	if (period === "visit" && !previous) return null;
 	let end = now,
-		start = now - day;
+		start = period === "visit" && previous ? previous : now - day;
 	if (period === "today") start = Date.parse(startOfToday(new Date(now)));
 	if (period === "yesterday") {
 		end = Date.parse(startOfToday(new Date(now)));
@@ -103,7 +103,22 @@ export function WorkInsights({
 		}, 60000);
 		return () => clearInterval(timer);
 	}, []);
-	const range = insightWindow(search, now);
+	const { key, followed, follow } = useInsightDevice();
+	const [visit, setVisit] = useState<{ key: string; at: number }>();
+	useEffect(() => {
+		if (!key) return;
+		try {
+			const at = Number(localStorage.getItem(key));
+			setVisit({ key, at });
+		} catch {
+			setVisit(undefined);
+		}
+	}, [key]);
+	const range = insightWindow(
+		search,
+		now,
+		visit?.key === key ? visit?.at : undefined,
+	);
 	const projects = useQuery(
 		osQuery.projects.getPortfolio.queryOptions({ input: {} }),
 	);
@@ -111,9 +126,9 @@ export function WorkInsights({
 	const scope = { projectId: search.project, objectiveId: search.goal };
 	const update = (patch: Partial<WorkHomeSearch>) =>
 		navigate({ ...search, ...patch });
-	const metric = Object.hasOwn(metrics, search.metric ?? "")
+	const requested = Object.hasOwn(metrics, search.metric ?? "")
 		? (search.metric as keyof typeof metrics)
-		: "work.went_live";
+		: undefined;
 	const insights = range ? { ...range, actorId: search.actor } : undefined;
 	const query = useQuery({
 		...osQuery.workItems.listActivity.queryOptions({
@@ -123,13 +138,28 @@ export function WorkInsights({
 		retry: false,
 	});
 	const rows = query.data?.insights;
+	useEffect(() => {
+		if (!rows || !key || visit?.key !== key) return;
+		try {
+			localStorage.setItem(key, String(now));
+		} catch {
+			/* Storage is optional. */
+		}
+	}, [key, visit, rows, now]);
 	const totals = Object.entries(metrics).map(([type, label]) => {
 		const buckets = Array<number>(12).fill(0);
 		for (const row of rows ?? [])
 			if (row.eventType === type) buckets[row.bucket] = row.count;
 		return { type, label, buckets, count: buckets.reduce((a, b) => a + b, 0) };
 	});
+	const metric =
+		requested ?? totals.find((t) => t.count)?.type ?? "work.went_live";
 	const selected = totals.find((t) => t.type === metric)!;
+	const watching =
+		followed?.metric === metric &&
+		followed.project === search.project &&
+		followed.goal === search.goal &&
+		followed.actor === search.actor;
 	const evidence = useQuery({
 		...osQuery.workItems.listActivity.queryOptions({
 			input: { ...scope, insights, eventTypes: [metric], limit: 6 },
@@ -176,6 +206,33 @@ export function WorkInsights({
 					}
 				/>
 				<WorkViewControls search={search} navigate={navigate} />
+				{key && (
+					<Button
+						variant="outline"
+						aria-pressed={watching}
+						title="Show the last 24 hours for this measure across Work on this device"
+						onClick={() =>
+							follow(
+								watching
+									? undefined
+									: {
+											tab: "insights",
+											metric,
+											project: search.project,
+											goal: search.goal,
+											actor: search.actor,
+											period: "24h",
+										},
+							)
+						}
+					>
+						{watching
+							? "Unfollow"
+							: followed
+								? "Replace followed measure"
+								: "Follow measure"}
+					</Button>
+				)}
 			</div>
 			{search.period === "custom" && (
 				<div className="flex flex-wrap gap-2">
@@ -203,7 +260,11 @@ export function WorkInsights({
 				</Button>
 			)}
 			{!range ? (
-				<p>Choose up to 32 consecutive days.</p>
+				<p>
+					{search.period === "visit"
+						? "No recent visit on this device. Open a different period first, then return within 32 days."
+						: "Choose up to 32 consecutive days."}
+				</p>
 			) : query.isError ? (
 				<WorkReadFailure
 					title="Insights unavailable"
@@ -228,8 +289,8 @@ export function WorkInsights({
 												({
 													"work.went_live":
 														t.count === 1
-															? "One deployment was recorded."
-															: t.count + " deployments were recorded.",
+															? "One Work item was marked live."
+															: t.count + " updates were marked live.",
 													"work.landed":
 														t.count === 1
 															? "One change landed."
