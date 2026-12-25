@@ -4,7 +4,6 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
-	statSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
@@ -12,6 +11,7 @@ import {
 	REGENERABLE_DIRECTORIES,
 	tedixConfigDir,
 } from "./lane-retention-config";
+import { receiptRecords } from "./receipt-records";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 
 /** The source repositories the configured runners check work out from. */
@@ -67,23 +67,14 @@ export interface RunReceipt {
 
 export function readReceipts(dispatcherDir: string): RunReceipt[] {
 	const receipts: RunReceipt[] = [];
-	let names: string[] = [];
+	let records;
 	try {
-		names = readdirSync(dispatcherDir);
+		records = receiptRecords(dispatcherDir);
 	} catch {
 		return receipts;
 	}
-	for (const name of names) {
-		if (!RECEIPT_NAME.test(name)) continue;
-		const path = join(dispatcherDir, name);
-		let row: Record<string, unknown>;
-		let mtimeMs: number;
-		try {
-			row = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-			mtimeMs = statSync(path).mtimeMs;
-		} catch {
-			continue;
-		}
+	for (const [name, { record: row, modifiedAt }] of records) {
+		if (!row || !RECEIPT_NAME.test(name)) continue;
 		receipts.push({
 			name: name.slice(0, -".json".length),
 			phase: typeof row.phase === "string" ? row.phase : undefined,
@@ -92,7 +83,7 @@ export function readReceipts(dispatcherDir: string): RunReceipt[] {
 			repo: typeof row.repo === "string" ? row.repo : undefined,
 			session: typeof row.session === "string" ? row.session : undefined,
 			attemptId: typeof row.attemptId === "string" ? row.attemptId : undefined,
-			mtimeMs,
+			mtimeMs: modifiedAt,
 			settledAt:
 				typeof row.retentionSettledAt === "number"
 					? row.retentionSettledAt

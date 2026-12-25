@@ -194,11 +194,14 @@ export async function quickStorage(
 		unwalked,
 		deadline,
 		width = 32,
+		statsPerRead = Number.POSITIVE_INFINITY,
 		only,
 	}: {
 		unwalked: ReadonlySet<string>;
 		deadline: number;
 		width?: number;
+		/** Files each directory read looks up at once. */
+		statsPerRead?: number;
 		/** Measure only these entries of `root`. */
 		only?: ReadonlySet<string>;
 	},
@@ -260,15 +263,18 @@ export async function quickStorage(
 			active++;
 			try {
 				const children = await readdir(job.path).catch(() => []);
-				const stats = await Promise.all(
-					children.map((child) =>
-						lstat(join(job.path, child)).catch(() => undefined),
-					),
-				);
-				stats.forEach((stat, index) => {
-					const child = children[index]!;
-					if (stat) count(job.area, join(job.path, child), stat, child);
-				});
+				for (let at = 0; at < children.length; at += statsPerRead) {
+					const batch = children.slice(at, at + statsPerRead);
+					const stats = await Promise.all(
+						batch.map((child) =>
+							lstat(join(job.path, child)).catch(() => undefined),
+						),
+					);
+					stats.forEach((stat, index) => {
+						const child = batch[index]!;
+						if (stat) count(job.area, join(job.path, child), stat, child);
+					});
+				}
 			} finally {
 				job.area.pending--;
 				active--;

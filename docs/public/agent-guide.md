@@ -1397,6 +1397,13 @@ previous names.
 Lease, throughput and recovery events such as `admitted`, `settled` and
 `skipped` keep their names. The Work event ledger is unchanged.
 
+Every ten seconds a runner writes an `event-loop` entry, so a quiet log means
+an idle runner, not a stuck one. `maxDelayMs` is the longest time the runner
+stood still in that period. `cpuMs` is the CPU time it used while it stood
+still and `pageReads` the memory pages it read from disk. A long delay with
+little CPU time means the computer was too busy to run it. `openRuns` counts
+the tasks it was running.
+
 If admission fails three times in a row for the same reason on the same Work
 revision, the runner stops retrying, posts one comment explaining why and
 holds that Work until its revision changes. The hold survives a restart. Edit

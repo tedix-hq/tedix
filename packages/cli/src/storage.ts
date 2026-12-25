@@ -37,8 +37,8 @@ disk activity can make the actual change differ. Clean stops starting new work
 after 6 minutes and leaves the rest to the next pass. --json prints the same data
 as JSON.
 
-Automatic cleanup runs at supervisor start, hourly and at settlement deadlines;
-each pass stops starting new work after 20 minutes. While a pass runs, the
+Automatic cleanup runs at supervisor start, hourly and at settlement deadlines,
+at least 5 minutes apart; each pass stops starting new work after 20 minutes. While a pass runs, the
 supervisor log gets a progress line every 10 minutes. Regenerable folders
 (node_modules, dist, build, …) can be removed from quiet, clean worktrees
 after an hour. Ordinary runs and caches expire after 14 days; archived run
@@ -51,9 +51,9 @@ backup dependencies first, then regenerable files in quiet deferred runs
 and eligible settled checkouts (oldest first).
 A bounded preflight can remove one cache entry; the supervisor repeats
 pressured passes every 10 minutes. A pass that cannot reach the target
-logs what the run folders it kept hold, by reason (live, protected,
-no settled receipt, error, not reached), with the largest of them; a pass
-that frees nothing and finds the same folders logs nothing new.
+logs at most once an hour what the run folders it kept hold, by reason (live,
+protected, no settled receipt, error, not reached), with the largest of them;
+a pass that frees nothing and finds the same folders logs nothing new.
 
 Thresholds: ~/.tedix/retention.json — compactAfterHours, expireAfterDays,
 idleDays, restoreKeepDays (landed Git refs only), logMaxMB, logKeepFiles,
@@ -192,13 +192,20 @@ const CLEAN_BUDGET_MS = 6 * 60_000;
 const REPORT_BUDGET_MS = 40_000;
 /** A supervisor pass stops starting new work after this long. */
 const PASS_BUDGET_MS = 20 * 60_000;
+/**
+ * Sizing the run folders a pressured pass kept walks all of them. Under
+ * steady disk pressure passes follow each other within minutes, and doing it
+ * in each one kept several cores busy without a break.
+ */
+const HELD_REPORT_INTERVAL_MS = 60 * 60_000;
 /** A running pass logs where it is this often. */
 const PROGRESS_INTERVAL_MS = 10 * 60_000;
 
 /** What the last pass logged, so an unchanged pass stays quiet. */
 interface PassLog {
 	summary?: string;
-	pressure?: string;
+	/** The kept run folders the last held-folder line named, and when. */
+	held?: { key: string; at: number };
 }
 
 /** True when disk pressure remains after the pass. */
@@ -209,6 +216,7 @@ async function runRetentionQuietly(
 ): Promise<boolean> {
 	const started = Date.now();
 	let step = "starting";
+	let measured = false;
 	const progress = setInterval(
 		() =>
 			supervisorLog(
@@ -226,8 +234,18 @@ async function runRetentionQuietly(
 				step = next;
 			},
 			// Measuring kept run folders walks them; only for a line it logs.
-			measureHeld: (pressure) =>
-				pressure.expiredRuns > 0 || pressureKey(pressure) !== last.pressure,
+			measureHeld: (pressure) => {
+				const key = pressureKey(pressure);
+				if (
+					last.held &&
+					(started - last.held.at < HELD_REPORT_INTERVAL_MS ||
+						(!pressure.expiredRuns && key === last.held.key))
+				)
+					return false;
+				last.held = { key, at: started };
+				measured = true;
+				return true;
+			},
 		});
 		if (report.skipped) return continuePressure || (await diskShort(env));
 		const freed =
@@ -249,17 +267,13 @@ async function runRetentionQuietly(
 			supervisorLog(env, `storage: ${summary}`);
 		last.summary = summary;
 		const pressure = report.pressure;
-		const key = pressure && pressureKey(pressure);
 		if (pressure) {
 			// Every pass under pressure logs its free-space line, so a quiet log
 			// never reads as a stopped timer. The long held-folder line stays deduped.
 			supervisorLog(env, `storage: ${pressureLine(pressure)}`);
-			if (pressure.expiredRuns || key !== last.pressure) {
-				const held = heldLine(pressure);
-				if (held) supervisorLog(env, `storage: ${held}`);
-			}
+			const held = measured && heldLine(pressure);
+			if (held) supervisorLog(env, `storage: ${held}`);
 		}
-		last.pressure = key;
 		return (
 			report.pressure !== undefined &&
 			report.pressure.freeAfter < report.pressure.target
@@ -278,6 +292,11 @@ async function runRetentionQuietly(
 const RETENTION_INTERVAL_MS = 60 * 60_000;
 /** While free disk stays short of the target, passes repeat this often. */
 const PRESSURE_INTERVAL_MS = 10 * 60_000;
+/**
+ * Every run that settles sets a deadline. With dozens of runs an hour, one
+ * pass per deadline meant a pass was almost always running.
+ */
+const MIN_PASS_GAP_MS = 5 * 60_000;
 
 /** Keep one pass in flight and move its next start to newly discovered deadlines. */
 export function startRetention(
@@ -298,7 +317,8 @@ export function startRetention(
 			lastStart,
 			lastStart + (pressured ? PRESSURE_INTERVAL_MS : RETENTION_INTERVAL_MS),
 		);
-		timer = setTimeout(pass, Math.max(0, Math.ceil(next - Date.now())));
+		const start = Math.max(next, lastStart + MIN_PASS_GAP_MS);
+		timer = setTimeout(pass, Math.max(0, Math.ceil(start - Date.now())));
 	};
 	const pass = async () => {
 		running = true;

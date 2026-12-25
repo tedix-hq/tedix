@@ -5,6 +5,7 @@ import {
 import { LaneResultProof } from "./lane-result-proof";
 import { RunnerPlacement } from "./lane-dispatch-policy";
 import { RunMaintenance } from "./lane-run-maintenance";
+import { reportEventLoopDelay } from "./event-loop-delay";
 import { RunnerLog } from "./runner-log";
 import { DispatcherRules } from "./lane-dispatch-rules";
 import { type ServeOptions } from "./lane-serve-options";
@@ -458,6 +459,7 @@ export class WorkRunner {
 
 	reportThroughput(signal: AbortSignal) {
 		reportThroughput(this, signal);
+		reportEventLoopDelay(this.log, () => this.running.size, signal);
 	}
 	logSkipped(item: DispatchItem, reason: string) {
 		this.log("skipped", item.id, reason, undefined, item.version);

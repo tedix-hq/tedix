@@ -2,8 +2,10 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { reportEventLoopDelay } from "./event-loop-delay";
 import { OUTSIDE_RUNNER_PROJECT } from "./lane-dispatch-skips";
 import { RunnerLog } from "./runner-log";
+import { runnerSilentSince } from "./supervise-runner-lifecycle";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -33,4 +35,30 @@ test("logs a revision skip once per reason, across a restart", () => {
 		[2, "Work has no project"],
 		[3, outside],
 	]);
+});
+
+test("reports a blocked event loop without hiding a hung runner", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "runner-log-"));
+	directories.push(directory);
+	const log = new RunnerLog(directory, ["--organization", "org_test"]);
+	const startedAt = Date.now();
+	const stop = new AbortController();
+	reportEventLoopDelay(log.log.bind(log), () => 31, stop.signal, {
+		checkMs: 5,
+		reportMs: 50,
+	});
+	await Bun.sleep(10);
+	Bun.sleepSync(120);
+	await Bun.sleep(20);
+	stop.abort();
+	const entries = readFileSync(join(directory, "dispatcher.log"), "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(JSON.parse(line).reason));
+	expect(Math.max(...entries.map((row) => row.maxDelayMs))).toBeGreaterThan(90);
+	expect(entries[0].openRuns).toBe(31);
+	// The timer writes this entry while a pass hangs, so it is no sign of work.
+	expect(runnerSilentSince(directory, startedAt - 1)).toBe(true);
+	log.log("admitted", "item-1", "Attempt a, codex:b");
+	expect(runnerSilentSince(directory, startedAt - 1)).toBe(false);
 });

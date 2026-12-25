@@ -11,6 +11,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { readTail } from "./dispatcher-health-receipts";
+import { EVENT_LOOP_EVENT } from "./event-loop-delay";
 import { runnerSchema, type RunnerDuty } from "./supervise-runner-schema";
 
 const LOCK_WAIT_FILE = "lock-wait.state";
@@ -95,17 +97,38 @@ export function killRunner(pid: number): void {
 	}
 }
 
+/** Whether the runner logged anything since `cutoff` besides its own pulse. */
+function loggedSince(path: string, cutoff: number): boolean {
+	return readTail(path)
+		.split("\n")
+		.some((line) => {
+			// A timer writes this entry even while a pass hangs.
+			if (!line || line.includes(`"event":"${EVENT_LOOP_EVENT}"`)) return false;
+			// A line without a readable time still proves nothing about silence.
+			return !(Date.parse(/"at":"([^"]+)"/.exec(line)?.[1] ?? "") < cutoff);
+		});
+}
+
 /**
  * True when neither the dispatcher log nor the run heartbeat in `directory`
- * changed since `cutoff`. A file access error cannot establish silence.
+ * shows activity since `cutoff`. The event-loop entry is not activity. A file
+ * access error cannot establish silence.
  */
 export function runnerSilentSince(directory: string, cutoff: number): boolean {
 	try {
-		for (const file of ["dispatcher.log", RUN_HEARTBEAT_FILE]) {
-			const activity = statSync(join(directory, file), {
-				throwIfNoEntry: false,
-			});
-			if (activity && activity.mtimeMs >= cutoff) return false;
+		for (const file of [
+			RUN_HEARTBEAT_FILE,
+			"dispatcher.log",
+			"dispatcher.log.1",
+		]) {
+			const path = join(directory, file);
+			const activity = statSync(path, { throwIfNoEntry: false });
+			if (
+				activity &&
+				activity.mtimeMs >= cutoff &&
+				(file === RUN_HEARTBEAT_FILE || loggedSince(path, cutoff))
+			)
+				return false;
 		}
 	} catch {
 		return false;

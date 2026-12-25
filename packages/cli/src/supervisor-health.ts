@@ -1,9 +1,11 @@
+import { join } from "node:path";
 import { DISPATCHER_HEALTH_REPORT_INTERVAL_MS } from "@tedix/api-contract/schemas/dispatcher-health";
 import {
 	collectDispatcherHealth,
 	collectSupervisorBeats,
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
+import { warmReceiptRecords } from "./receipt-records";
 import { machineAdmission } from "./scheduler-admission";
 import { reportedMachineToolsIdentity } from "./machine-tools-identity";
 import { retryRead } from "./read-retry";
@@ -38,16 +40,39 @@ export function refreshHealth(
 	const full =
 		now - state.healthReportedAt >= DISPATCHER_HEALTH_REPORT_INTERVAL_MS;
 	if (state.healthPass || (!full && !live)) return;
+	if (full) state.healthReportedAt = now;
+	state.healthPass = (async () => {
+		// A full report sums up every receipt; read the changed ones in the
+		// background, so the supervisor's other timers keep running.
+		if (full)
+			await warmReceiptRecords(
+				join(configDir(state.deps.env), "dispatchers"),
+			).catch(() => {});
+		await reportHealth(state, changedHealth(state, state.now(), full, live));
+	})()
+		.catch((error) =>
+			state.log(`health report failed: ${String(error).slice(0, 200)}`),
+		)
+		.finally(() => {
+			state.healthPass = undefined;
+		});
+}
+
+/** The reports that differ from what Tedix last received, or all when `full`. */
+function changedHealth(
+	state: SupervisorHealthState,
+	now: number,
+	full: boolean,
+	live: boolean,
+) {
 	const reports = collectDispatcherHealth(
 		state.deps.env,
 		now,
 		reportedMachineToolsIdentity(state.deps.env, now),
 		full ? undefined : state.fullHealth,
 	);
-	if (full) {
-		state.healthReportedAt = now;
+	if (full)
 		state.fullHealth = new Map(reports.map((report) => [report.lane, report]));
-	}
 	// Sample the same machine-wide gate as admission. Send one copy per organization.
 	const machines = new Set<string>();
 	let admission: NonNullable<LocalDispatcherHealth["duty"]>["admission"];
@@ -76,7 +101,7 @@ export function refreshHealth(
 			};
 		}
 	}
-	const changed = reports.flatMap((report) => {
+	return reports.flatMap((report) => {
 		const key = `${report.organization}\0${report.workspace}\0${report.lane}`;
 		const scope = `${report.organization}\0${report.workspace}`;
 		const duty = report.duty;
@@ -119,9 +144,6 @@ export function refreshHealth(
 		)
 			return [];
 		return [{ report, key, fingerprint, at: now }];
-	});
-	state.healthPass = reportHealth(state, changed).finally(() => {
-		state.healthPass = undefined;
 	});
 }
 

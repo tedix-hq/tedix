@@ -1,13 +1,4 @@
-import {
-	closeSync,
-	existsSync,
-	fstatSync,
-	openSync,
-	readFileSync,
-	readSync,
-	readdirSync,
-	statSync,
-} from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import {
 	DispatcherAdmissionReferenceSchema,
@@ -24,6 +15,7 @@ import {
 	safeReason,
 	type DispatcherHealthSource,
 } from "./dispatcher-health-source";
+import { receiptRecords, type ReceiptRecord } from "./receipt-records";
 import { UUID_RE } from "./work-identity";
 
 const LOG_TAIL_BYTES = 256 * 1024;
@@ -44,7 +36,7 @@ const REASON_EVENTS = new Set([
 	"skipped-or-failed",
 ]);
 
-function readTail(path: string): string {
+export function readTail(path: string): string {
 	if (!existsSync(path)) return "";
 	const fd = openSync(path, "r");
 	try {
@@ -142,14 +134,6 @@ export function logHealth(
 // a few milliseconds early, so a receipt written right after start still counts.
 const FILE_CLOCK_SLACK_MS = 1_000;
 
-function receiptWrittenSince(path: string, since: number): boolean {
-	try {
-		return !(statSync(path).mtimeMs < since - FILE_CLOCK_SLACK_MS);
-	} catch {
-		return false;
-	}
-}
-
 export function receiptActivity(
 	directory: string,
 	source: DispatcherHealthSource,
@@ -161,38 +145,28 @@ export function receiptActivity(
 	const waiting: SupervisorActivity["waiting"] = [];
 	const latest = new Map<
 		string,
-		{ version: number; row: Record<string, unknown>; name: string }
+		{ version: number; row: Readonly<ReceiptRecord>; modifiedAt: number }
 	>();
-	for (const name of readdirSync(directory)) {
+	for (const [name, { record, modifiedAt }] of receiptRecords(directory)) {
 		const match = /^([0-9a-f-]{36})-(\d+)\.json$/.exec(name);
-		if (!match || !UUID_RE.test(match[1]!)) continue;
-		try {
-			const row = JSON.parse(
-				readFileSync(join(directory, name), "utf8"),
-			) as Record<string, unknown>;
-			const id = match[1]!,
-				version = Number(match[2]);
-			if (
-				row &&
-				typeof row === "object" &&
-				(!latest.has(id) || latest.get(id)!.version < version)
-			)
-				latest.set(id, { version, row, name });
-		} catch {}
+		if (!record || !match || !UUID_RE.test(match[1]!)) continue;
+		const id = match[1]!,
+			version = Number(match[2]);
+		if (!latest.has(id) || latest.get(id)!.version < version)
+			latest.set(id, { version, row: record, modifiedAt });
 	}
 	const startedAt = Date.parse(source.startedAt);
-	for (const [id, { row, name }] of latest) {
+	for (const [id, { row, modifiedAt }] of latest) {
 		const phase = String(row.phase);
 		const t3Run =
 			typeof row.session === "string" &&
 			row.session.startsWith("t3:") &&
-			row.t3Turn &&
-			typeof row.t3Turn === "object";
+			row.hasT3Turn;
 		// Preparation happens inside the runner, which rewrites the receipt;
 		// one left from before this runner started is not being prepared.
 		const live =
 			phase === "preparing"
-				? receiptWrittenSince(join(directory, name), startedAt)
+				? !(modifiedAt < startedAt - FILE_CLOCK_SLACK_MS)
 				: typeof row.pid !== "number" || processAlive(row.pid);
 		const parsedActivity = NativeProviderActivitySchema.safeParse(
 			row.nativeActivity,
@@ -210,10 +184,9 @@ export function receiptActivity(
 			t3Run &&
 			hostedSessions.length < MAX_REPORTED_HOSTED_SESSIONS
 		) {
-			const routing = row.routing as { modelProvider?: unknown } | undefined;
 			const session = ReportedHostedSessionSchema.safeParse({
 				id,
-				provider: routing?.modelProvider,
+				provider: row.modelProvider,
 				attemptId:
 					typeof row.attemptId === "string" && UUID_RE.test(row.attemptId)
 						? row.attemptId
@@ -247,9 +220,8 @@ export function receiptActivity(
 				row.waitRetryAt,
 			].map((v) => (typeof v === "number" && Number.isFinite(v) ? v : 0)),
 		);
-		const result = row.laneResult as { outcome?: string } | undefined;
 		const reason =
-			result?.outcome === "waiting_on_user" &&
+			row.resultOutcome === "waiting_on_user" &&
 			!row.waitResponseId &&
 			row.waitReleasedAt === undefined
 				? "reply"
