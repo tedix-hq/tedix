@@ -68,11 +68,9 @@ product noun by `PLATFORM_NAMESPACE_MERGES`
 are both `tedis`, `orgUsage/…` is `organizations`. Add a router by naming its
 noun there; never ship a singular/plural pair or a namespace of a few tools.
 Authorization keeps reading the router root, so a merge never changes a scope
-fallback, a gateway `toolScopes` key or the delegated-token Work fence. A
-retired root stays callable through `withLegacyNamespaceAliases` (hidden from
-discovery) for released CLIs and stored skills; `discover.search` with that
-namespace and `discover.describe` answer with the old callable, because
-released CLIs match rows by exact callable. `audit` and `rationale` stay
+fallback, a gateway `toolScopes` key or the delegated-token Work fence.
+When retiring a namespace, migrate stored skills and CLI callers to the exact
+new callable and remove the old alias in the same change. `audit` and `rationale` stay
 separate because stored skill manifests declare them.
 
 Staff tools are the exception: a route with `mcp: { audience: "platform" }`

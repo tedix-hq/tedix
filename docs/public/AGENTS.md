@@ -107,6 +107,10 @@ An area is a standing part of the work with one owner and a goal.
 
 ## Keep these code rules
 
+- When replacing a path, migrate its data and remove the old path, fallback
+  and flag in the same change. Check the live result now if you can; wait only
+  for an event that hasn't happened yet. Get the data owner's approval before
+  deleting production data.
 - Use `db.batch()`, not `db.transaction()`. Cloudflare D1 rejects `BEGIN`
   (error 7500).
 - Give every selected column a unique output name. D1 batch results silently
