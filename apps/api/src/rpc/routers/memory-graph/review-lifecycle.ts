@@ -1,5 +1,5 @@
 import { auditActor } from "../../audit-helpers";
-import type { FactMutationUpdates } from "@tedix/db/queries/memory-graph/memory-adapter";
+import type { FactMutationUpdates } from "@tedix/db/queries/memory-graph/fact-review";
 import {
 	organizationMemoryWriter,
 	storeOrganizationMemoryReview,

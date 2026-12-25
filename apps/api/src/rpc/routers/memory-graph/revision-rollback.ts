@@ -1,8 +1,6 @@
 import { auditActor } from "../../audit-helpers";
-import {
-	OrganizationMemoryAdapter,
-	OrganizationMemoryRevisionError,
-} from "@tedix/db/queries/memory-graph/memory-adapter";
+import { OrganizationMemoryRevisionError } from "@tedix/db/queries/memory-graph/fact-review";
+import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import { listRecentOrganizationMemoryRevisions } from "@tedix/db/queries/memory-graph/memory-revisions";
 import { rollbackOrganizationMemoryRevision } from "../../../services/organization-memory-binding";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";

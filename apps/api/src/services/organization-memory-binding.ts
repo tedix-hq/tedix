@@ -9,11 +9,11 @@ import type {
 } from "@tedix/agent-governance/types";
 import { guardedCall } from "@tedix/agent-governance/wrap-binding";
 import {
-	OrganizationMemoryAdapter,
 	factReviewState,
 	type FactReviewUpdates,
 	type FactMutationUpdates,
-} from "@tedix/db/queries/memory-graph/memory-adapter";
+} from "@tedix/db/queries/memory-graph/fact-review";
+import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import type { FactChangeRecorder } from "@tedix/db/queries/memory-graph/fact-change-recorder";
 import {
 	getBackgroundMemoryChangeSlotsRemaining,

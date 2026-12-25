@@ -2,10 +2,10 @@ import { implement } from "@orpc/server";
 import { rulesContract } from "@tedix/api-contract/contracts/rules";
 import { listRules } from "@tedix/db/queries/memory-graph/rules";
 import {
-	OrganizationMemoryAdapter,
 	factReviewState,
 	type FactMutationUpdates,
-} from "@tedix/db/queries/memory-graph/memory-adapter";
+} from "@tedix/db/queries/memory-graph/fact-review";
+import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
