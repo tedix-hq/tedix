@@ -437,13 +437,9 @@ export const parentTurnAdmission = {
 			)
 			.toArray()[0];
 		if (!row) throw new Error("Facet custody is not registered");
-		const identityName =
-			row.identity_version === "path-v2"
-				? row.identity_name
-				: row.identity_version === null || row.identity_version === "legacy"
-					? input.name
-					: null;
+		const identityName = row.identity_name;
 		if (
+			row.identity_version !== "path-v2" ||
 			!identityName ||
 			durableObjectIdFromName(
 				this.env.TEDI_AGENT,
