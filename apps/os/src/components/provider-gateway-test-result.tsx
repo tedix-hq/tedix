@@ -63,8 +63,10 @@ export function ProviderGatewayTestResult({
 			{canOfferModels && (
 				<Text role="caption" tone="secondary">
 					{models.length
-						? `The gateway lists ${models.length} models. Pick the ones chat offers; you can add more by id later.`
-						: `${modelsError ?? "The gateway lists no models."} Add model ids on the provider card.`}
+						? `${picked.size} selected · ${listed.length} available`
+						: call.ok && call.model
+							? "The gateway doesn’t list models. You can use the tested model below and add more by ID later."
+							: (modelsError ?? "Add model IDs in the Models tab.")}
 				</Text>
 			)}
 			{listed.length > MODELS_SHOWN && (
@@ -76,22 +78,29 @@ export function ProviderGatewayTestResult({
 					onChange={(event) => setFilter(event.target.value)}
 				/>
 			)}
-			<div className="grid max-h-64 gap-1.5 overflow-y-auto">
-				{matching.slice(0, MODELS_SHOWN).map((model) => (
-					<Checkbox
-						key={model}
-						label={model}
-						checked={picked.has(model)}
-						onCheckedChange={(checked) => {
-							const next = new Set(picked);
-							if (checked) next.add(model);
-							else next.delete(model);
-							setPicked(next);
-							setModelsSaved(false);
-						}}
-					/>
-				))}
-			</div>
+			{listed.length > 0 && (
+				<div className="grid max-h-64 gap-3 overflow-y-auto rounded-lg border border-kumo-hairline p-3">
+					{!matching.length && (
+						<Text role="caption" tone="secondary">
+							No models match your search.
+						</Text>
+					)}
+					{matching.slice(0, MODELS_SHOWN).map((model) => (
+						<Checkbox
+							key={model}
+							label={model}
+							checked={picked.has(model)}
+							onCheckedChange={(checked) => {
+								const next = new Set(picked);
+								if (checked) next.add(model);
+								else next.delete(model);
+								setPicked(next);
+								setModelsSaved(false);
+							}}
+						/>
+					))}
+				</div>
+			)}
 			{error && (
 				<Alert variant="destructive">
 					<AlertTitle>Not saved</AlertTitle>

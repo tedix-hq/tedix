@@ -126,6 +126,7 @@ export function ProviderRow({
 				multiline
 				onClick={actions.onDetails}
 				aria-label={`${position}. ${provider.name}: details`}
+				aria-description={testing ? "Testing connection" : status.detail}
 				className="min-w-0 flex-1 gap-3 py-2.5 ps-3 text-start"
 			>
 				<Text
@@ -137,29 +138,34 @@ export function ProviderRow({
 					{position}
 				</Text>
 				<ProviderLogo provider={provider} className="size-7" />
-				<span className="grid min-w-0 flex-1 gap-0.5 sm:flex sm:items-center sm:gap-3">
-					<span className="flex min-w-0 items-center gap-2">
+				<span className="grid min-w-0 flex-1 gap-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,auto)] sm:items-center sm:gap-3">
+					<span className="grid min-w-0 gap-0.5">
 						<Text as="span" weight="medium" className="truncate">
 							{provider.name}
 						</Text>
-						<Badge variant="outline" className="shrink-0">
+						<Text
+							as="span"
+							role="caption"
+							tone="secondary"
+							className="truncate"
+						>
 							{KIND_LABELS[provider.kind]}
-						</Badge>
+						</Text>
 					</span>
-					<span className="flex items-center gap-3 sm:ms-auto">
+					<span className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-col sm:items-end lg:flex-row lg:items-center lg:justify-end">
 						{testing ? (
 							<Badge appearance="dot" variant="info">
 								Testing…
 							</Badge>
 						) : (
-							<StatusBadge status={status} />
+							<StatusBadge compact status={status} />
 						)}
 						{showsSpend && (
 							<Text
 								as="span"
 								role="caption"
 								tone="secondary"
-								className="tabular-nums sm:w-28 sm:text-end"
+								className="tabular-nums sm:w-32 sm:text-end"
 								title={spendError}
 							>
 								{spendState.isPending

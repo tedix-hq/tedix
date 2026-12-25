@@ -54,8 +54,8 @@ export function CodingModelsApp() {
 				toolbar={
 					<>
 						<Text role="caption" tone="secondary">
-							Sources are tried from the top. Chat and coding use only providers
-							that are on and models that are not hidden.{" "}
+							Tedix tries providers in order, skipping disabled providers and
+							hidden models.{" "}
 							{current
 								? `Revision #${current.revision}.`
 								: "Not customized yet."}

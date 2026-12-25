@@ -50,6 +50,22 @@ it("shows Spend limit reached ahead of Working once spend meets the limit", () =
 	).toBe("Off");
 });
 
+it("shows gateway test evidence until a newer call fails", () => {
+	const provider = { enabled: true, kind: "gateway" } as RunnerProvider;
+	const check = { checkedAt: "2026-12-01T10:00:00.000Z", ok: true };
+	expect(providerStatus(provider, undefined, undefined, check).label).toBe(
+		"Working",
+	);
+	expect(
+		providerStatus(
+			provider,
+			undefined,
+			{ ...spend(1), lastErrorAt: "2026-12-01T11:00:00.000Z" },
+			check,
+		).label,
+	).toBe("Error");
+});
+
 it("lets keyboard users focus the status and read its detail", async () => {
 	const status: ProviderStatus = {
 		label: "Error",

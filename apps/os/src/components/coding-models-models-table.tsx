@@ -69,7 +69,7 @@ export function ModelsTable({
 					<TableHead className="max-sm:hidden">Context</TableHead>
 					<TableHead>
 						<span className="inline-flex items-center gap-1">
-							Price per 1M
+							Input / output per 1M
 							<MoreInfo label="Where prices come from">
 								Input / output price in US dollars per million tokens, from
 								models.dev or the imported configuration. Your provider decides

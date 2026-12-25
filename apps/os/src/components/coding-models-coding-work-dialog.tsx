@@ -30,10 +30,10 @@ export function CodingWorkDialog({
 						Use {name ?? "this provider"} for coding Work?
 					</AlertDialogTitle>
 					<AlertDialogDescription>
-						A computer working on a Work Item routed here gets its temporary
-						credential without asking you each time. The provider must stay on,
-						list the model and stay under its spend limit. You can turn this off
-						again from the menu.
+						Computers running coding tasks can use {name ?? "this provider"}{" "}
+						without asking each time. They receive temporary credentials only
+						for enabled models within the provider’s spend limit. You can turn
+						this off in the provider menu.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

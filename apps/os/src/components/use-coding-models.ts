@@ -65,6 +65,17 @@ export function useCodingModels(onSaved: () => void) {
 	const current = policyQuery.data?.current;
 	const policy = current?.policy ?? policyQuery.data?.inherited;
 	const [message, setMessage] = useState<string | null>(null);
+	const [manualChecks, setManualChecks] = useState<
+		Record<string, { checkedAt: string; ok: boolean }>
+	>({});
+	const checkKey = (id: string) => JSON.stringify([organizationId, id]);
+	const recordCheck = (id: string, ok: boolean) => {
+		const checkedAt = new Date().toISOString();
+		setManualChecks((previous) => ({
+			...previous,
+			[checkKey(id)]: { checkedAt, ok },
+		}));
+	};
 	const [test, setTest] = useState<ProviderTestRun | null>(null);
 	const context = useQuery(operationalContextQueryOptions()).data;
 	const organizationId = context?.organization?.id;
@@ -189,8 +200,15 @@ export function useCodingModels(onSaved: () => void) {
 		spendQuery.isSuccess
 			? spendQuery.data.providers.find((p) => p.providerId === id)
 			: undefined;
-	const checkFor = (id: string) =>
-		spendQuery.data?.checks?.find((check) => check.providerId === id);
+	const checkFor = (id: string) => {
+		const scheduled = spendQuery.data?.checks?.find(
+			(check) => check.providerId === id,
+		);
+		const manual = manualChecks[checkKey(id)];
+		return manual && (!scheduled || manual.checkedAt > scheduled.checkedAt)
+			? manual
+			: scheduled;
+	};
 	const refreshSecrets = () =>
 		queryClient.invalidateQueries({
 			queryKey: osQuery.secrets.list.key(),
@@ -261,7 +279,10 @@ export function useCodingModels(onSaved: () => void) {
 			throw new Error("Only your own keys and gateways can be tested here.");
 		};
 		call()
-			.then((result) => setTest({ id, running: false, result }))
+			.then((result) => {
+				recordCheck(id, result.status === "ok");
+				setTest({ id, running: false, result });
+			})
 			.catch((error) =>
 				setTest({ id, running: false, error: errorText(error) }),
 			);
@@ -313,7 +334,12 @@ export function useCodingModels(onSaved: () => void) {
 			spendQuery,
 			keyFor,
 			saveKey,
-			saveGateway,
+			saveGateway: async (...args: Parameters<typeof saveGateway>) => {
+				const saved = await saveGateway(...args);
+				if (!args[1] || saved.test.call.ok)
+					recordCheck(saved.id, saved.test.call.ok);
+				return saved;
+			},
 			remove,
 			removalPreview,
 			refreshModels,

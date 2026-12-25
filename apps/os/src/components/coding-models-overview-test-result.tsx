@@ -45,7 +45,9 @@ export function TestResult({
 				{status === "ok" ? "Connection works" : "Test failed"}
 			</AlertTitle>
 			<AlertDescription className="grid gap-2">
-				<span>{describeProviderTest(status, models.length)}</span>
+				{(status !== "ok" || !calledModel || models.length > 0) && (
+					<span>{describeProviderTest(status, models.length)}</span>
+				)}
 				{calledModel && <span>Test call used {calledModel}.</span>}
 				{canEdit && newModels.length > 0 && (
 					<>

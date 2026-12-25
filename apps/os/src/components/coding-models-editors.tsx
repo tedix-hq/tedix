@@ -44,7 +44,10 @@ function ModelEditorPopover({
 					{icon}
 				</PopoverTrigger>
 			</WithTooltip>
-			<PopoverContent className="w-80 p-3" align="start">
+			<PopoverContent
+				className="w-80 max-w-[calc(100vw-2rem)] p-4"
+				align="start"
+			>
 				<form
 					className="grid gap-2"
 					onSubmit={(event) => {
@@ -121,7 +124,7 @@ export function LimitsAndPricesPopover({
 		label: string,
 		placeholder: string,
 	) => (
-		<label className="grid gap-1">
+		<label className="grid min-w-0 gap-1">
 			<Text role="caption">{label}</Text>
 			<Input
 				size="sm"
@@ -147,13 +150,19 @@ export function LimitsAndPricesPopover({
 				Limits and prices
 			</Text>
 			<Text role="caption" tone="secondary">
-				When models.dev has no price for this model, Usage estimates the cost
-				from your gateway prices.
+				Usage uses these rates when models.dev has no price for this model.
 			</Text>
-			{field("context", "Context tokens", "e.g. 128000")}
-			{field("output", "Output limit tokens", "e.g. 8192")}
-			{field("input", "Input price per 1M (USD)", "e.g. 0.50")}
-			{field("price", "Output price per 1M (USD)", "e.g. 1.50")}
+			<div className="grid grid-cols-2 gap-3">
+				{field("context", "Context tokens", "e.g. 128000")}
+				{field("output", "Output limit tokens", "e.g. 8192")}
+			</div>
+			<Text role="label" weight="medium">
+				USD per million tokens
+			</Text>
+			<div className="grid grid-cols-2 gap-3">
+				{field("input", "Input", "e.g. 0.50")}
+				{field("price", "Output", "e.g. 1.50")}
+			</div>
 			{invalid && (
 				<Text role="caption" tone="error">
 					Enter 1 to 100 million context tokens, 1 to 128,000 output tokens, and

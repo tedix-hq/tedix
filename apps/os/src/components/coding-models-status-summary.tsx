@@ -28,12 +28,12 @@ export function ProvidersStatusSummary({
 				<CheckCircle aria-hidden />
 				<AlertTitle>
 					{working.length === on.length
-						? `All ${on.length} providers that are on are working`
-						: `${working.length} of ${on.length} providers that are on are working`}
+						? `All enabled providers are working`
+						: `${working.length} working · ${on.length - working.length} awaiting a check`}
 				</AlertTitle>
 				{working.length < on.length && (
 					<AlertDescription>
-						The others have no recent check yet.
+						Open a provider to review its connection.
 					</AlertDescription>
 				)}
 			</Alert>
@@ -58,8 +58,8 @@ export function ProvidersStatusSummary({
 			<WarningCircle aria-hidden />
 			<AlertTitle>
 				{attention.length === 1
-					? "1 provider that is on is not working"
-					: `${attention.length} providers that are on are not working`}
+					? "1 provider needs attention"
+					: `${attention.length} providers need attention`}
 			</AlertTitle>
 			<AlertDescription>
 				{listed}

@@ -489,6 +489,23 @@ it("refreshes models up to the provider limit and reports what was left out", as
 	expect(save).toHaveBeenCalledTimes(1);
 });
 
+it("reflects a successful gateway test in the provider list without a model catalog", async () => {
+	await renderApp(runnerPolicy({ [gatewayId]: gateway }), {
+		"dispatcherHealth.testRunnerGateway": {
+			status: "ok",
+			models: [],
+			call: { ok: true, model: "openai/answering" },
+		},
+	});
+	await providerAction(gateway.name, "Test connection");
+	await vi.waitFor(() =>
+		expect(
+			document.querySelector('button[aria-label$="Example gateway: details"]')
+				?.textContent,
+		).toContain("Working"),
+	);
+});
+
 it("keeps an off gateway off when Test connection passes", async () => {
 	const save = vi.fn(({ policy }: { policy: OrganizationRunnerPolicy }) => ({
 		revision: 2,

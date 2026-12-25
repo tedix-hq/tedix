@@ -1,3 +1,8 @@
+import {
+	Collapsible,
+	CollapsibleDefaultTrigger,
+	CollapsibleDefaultContent,
+} from "@/components/kumo/collapsible";
 import { gatewayBaseUrlSchema } from "@tedix/api-contract/schemas/runner-providers";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -152,10 +157,9 @@ export function ProviderGatewayDialog({
 						{replacing ? `Replace ${replacing.name} key` : "Your gateway"}
 					</DialogTitle>
 					<DialogDescription>
-						Chat calls go straight to your gateway with your key, so they show
-						in its own logs and it bills you; Tedix adds no fee. Tedix stores
-						the key encrypted and shows only its last four characters. Saving
-						lists the gateway's models and sends one short test call.
+						{saved
+							? "Choose which models people can use in chat."
+							: "Your gateway bills you directly. Tedix encrypts your key and sends one short test request when you save."}
 					</DialogDescription>
 				</DialogHeader>
 				{!saved ? (
@@ -272,30 +276,32 @@ export function ProviderGatewayDialog({
 								</label>
 							);
 						})}
-						<label className="grid gap-1.5">
-							<Text role="label" weight="medium">
+						<Collapsible defaultOpen={Boolean(replacing?.headerNames?.length)}>
+							<CollapsibleDefaultTrigger>
 								Extra headers (optional)
-							</Text>
-							<Textarea
-								aria-label="Extra headers"
-								autoComplete="off"
-								spellCheck={false}
-								rows={3}
-								placeholder={
-									"HTTP-Referer: https://example.com\nX-Title: My app"
-								}
-								value={headerText}
-								onChange={(event) => setHeaderText(event.target.value)}
-							/>
-							<Text role="caption" tone="secondary">
-								One per line, as Name: value. Values are stored encrypted like
-								the key and only the names are shown
-								{replacing?.headerNames?.length
-									? `; saved now: ${replacing.headerNames.join(", ")}. Entering headers replaces that list`
-									: ""}
-								.
-							</Text>
-						</label>
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent keepMounted>
+								<div className="grid gap-2">
+									<Textarea
+										aria-label="Extra headers"
+										autoComplete="off"
+										spellCheck={false}
+										rows={3}
+										placeholder={
+											"HTTP-Referer: https://example.com\nX-Title: My app"
+										}
+										value={headerText}
+										onChange={(event) => setHeaderText(event.target.value)}
+									/>
+									<Text role="caption" tone="secondary">
+										Enter one header per line. Tedix encrypts the values.
+										{replacing?.headerNames?.length
+											? ` New headers replace ${replacing.headerNames.join(", ")}.`
+											: ""}
+									</Text>
+								</div>
+							</CollapsibleDefaultContent>
+						</Collapsible>
 						{activeType === "cloudflare-ai-gateway" && (
 							<Text role="caption" tone="secondary">
 								Use a Cloudflare API token that may run AI Gateway. Models are
