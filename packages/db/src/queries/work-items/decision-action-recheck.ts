@@ -5,7 +5,7 @@ import {
 	workItemComments,
 	workItemRelations,
 } from "../../schema-pg/core";
-import { and, desc, eq, gt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, not, or, sql } from "drizzle-orm";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { DbQueryClient } from "../../query-client";
@@ -166,6 +166,8 @@ export async function decisionActionChangeDetail(
 		sameWork !== undefined &&
 		request.creatorType === "system" &&
 		request.metadata.source === "work-run-block";
+	const runBlockCard = sql`(${workInteractions.creatorType} = 'system' AND coalesce(${workInteractions.source}, '') = 'work-run-block')`;
+	const capability = jsonRead(workInteractions.metadata, ["capability"]);
 	const [newer] = await db
 		.select({ id: workInteractions.id })
 		.from(workInteractions)
@@ -179,14 +181,27 @@ export async function decisionActionChangeDetail(
 				gt(workInteractions.createdAt, request.createdAt),
 				// The facts-changed review this card raised is not a rival card.
 				sql`coalesce(${jsonRead(workInteractions.metadata, ["replacesDecisionId"])}, '')<>${request.id}`,
+				// A closed card no longer asks anything, unless it was answered
+				// after this one was.
+				sql`((${workInteractions.status} = 'open' AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt} > ${new Date().toISOString()}))
+					OR (${workInteractions.status} = 'resolved' AND ${workInteractions.resolvedAt} > (SELECT original.resolved_at FROM work_interactions original
+						WHERE original.org_id = ${orgId} AND original.id = ${request.id})))`,
+				// Run blockers and questions someone asked never replace each other.
 				isWorkRunBlock
-					? sameWork
-					: or(
+					? and(
 							sameWork,
-							eq(workInteractions.subject, request.subject),
-							subjectName
-								? sql`${jsonRead(workInteractions.metadata, ["cardSubject", "name"])}=${subjectName}`
-								: undefined,
+							runBlockCard,
+							sql`coalesce(${capability}, '') = ${String(request.metadata.capability ?? "")}`,
+						)
+					: and(
+							not(runBlockCard),
+							or(
+								sameWork,
+								eq(workInteractions.subject, request.subject),
+								subjectName
+									? sql`${jsonRead(workInteractions.metadata, ["cardSubject", "name"])}=${subjectName}`
+									: undefined,
+							),
 						),
 			),
 		)

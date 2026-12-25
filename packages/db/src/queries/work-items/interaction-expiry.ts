@@ -365,7 +365,7 @@ export async function sweepObsoleteWorkInteractions(
 						WHERE expired.org_id = ${org.id} AND expired.id = ${row.id}
 							AND expired.status = 'expired' AND expired.resolution_fence = ${fence})`,
 				});
-				if (review) statements.push(review.statement);
+				if (review) statements.push(...review.statements);
 			}
 			if (note)
 				statements.push(

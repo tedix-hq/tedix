@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
+import { and, eq } from "drizzle-orm";
+import { workItems } from "../../schema-pg/core";
 import { decisionActionChangeDetail } from "./decision-action-recheck";
+import { buildBlockInteraction } from "./run-block-statements";
 
 const orgId = "org";
 const workId = "00000000-0000-4000-8000-000000000001";
@@ -39,6 +43,7 @@ async function fixture() {
 		},
 	};
 	return {
+		db,
 		engine,
 		request,
 		check: async () =>
@@ -200,4 +205,60 @@ it("blocks a newer card for the same subject, with a tenant fence", async () => 
 	expect(await check()).toBeNull();
 	await insert("newer", orgId, workId, "Keep the production database?");
 	expect(await check()).toContain("newer");
+	// A closed card asks nothing, so it cannot hold the older one.
+	await engine.exec(
+		"UPDATE work_interactions SET status='cancelled',cancelled_at=created_at,resolution_fence='closed',version=2 WHERE id='newer'",
+	);
+	expect(await check()).toBeNull();
+});
+
+it("keeps one open run blocker per Work and leaves asked questions answerable", async () => {
+	const { db, engine, request, check } = await fixture();
+	const raise = (id: string, at: string) =>
+		db.batch([
+			...buildBlockInteraction(db, {
+				orgId,
+				id,
+				target: { type: "user", id: "person" },
+				prompt: `Blocked: ${id}`,
+				at,
+				kind: "handoff",
+				expiresAt: null,
+				fence: and(eq(workItems.orgId, orgId), eq(workItems.id, workId)),
+			}),
+		]);
+	await engine.query(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES ('card',$1,$2,'question','Delete the paused database copy?','Delete before it resumes?','user','person','user','person',$3)",
+		[orgId, workId, createdAt],
+	);
+	await raise("first", later);
+	await raise("second", "2026-10-22T10:00:00.000Z");
+	const rows = await engine.query(
+		"SELECT i.id,i.status,a.metadata->>'replacedById' AS replaced FROM work_interactions i LEFT JOIN audit_events a ON a.resource_id=i.id AND a.action='decision.superseded' ORDER BY i.id",
+	);
+	expect(rows.rows).toEqual([
+		{ id: "card", status: "open", replaced: null },
+		{ id: "first", status: "cancelled", replaced: "second" },
+		{ id: "second", status: "open", replaced: null },
+	]);
+	request.status = "open";
+	expect(await check()).toBeNull();
+	// The one-time clean-up reaches the same state for cards already open.
+	await engine.query(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES ('stale',$1,$2,'handoff','Review a Work blocker','Old','system','tedix','user','person',$3,$4)",
+		[orgId, workId, createdAt, { source: "work-run-block" }],
+	);
+	await engine.exec(
+		readFileSync(
+			new URL(
+				"../../../drizzle-pg/20261225213849_retire_replaced_run_blockers/migration.sql",
+				import.meta.url,
+			),
+			"utf8",
+		),
+	);
+	const stale = await engine.query(
+		"SELECT i.status,a.metadata->>'replacedById' AS replaced FROM work_interactions i JOIN audit_delivery_outbox a ON a.resource_id=i.id WHERE i.id='stale'",
+	);
+	expect(stale.rows).toEqual([{ status: "cancelled", replaced: "second" }]);
 });

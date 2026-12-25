@@ -132,7 +132,8 @@ export async function reconcileUnassignedRunQuestions(
 						),
 					)
 					.returning({ id: items.id }),
-				buildBlockInteraction(db, {
+				...buildBlockInteraction(db, {
+					orgId,
 					id,
 					target,
 					subject: check ? checkPrerequisiteSubject : undefined,
@@ -305,7 +306,8 @@ export async function rerouteOwnerRunQuestions(
 						),
 					)
 					.returning({ id: items.id }),
-				buildBlockInteraction(db, {
+				...buildBlockInteraction(db, {
+					orgId,
 					id,
 					target,
 					subject: check ? checkPrerequisiteSubject : row.requestSubject,
@@ -381,7 +383,8 @@ export async function buildExpiredRunQuestionReview(
 			(await workAccountableHuman(db, item)));
 	if (!target) return;
 	return {
-		statement: buildBlockInteraction(db, {
+		statements: buildBlockInteraction(db, {
+			orgId: input.orgId,
 			id: crypto.randomUUID(),
 			target,
 			at: input.at,

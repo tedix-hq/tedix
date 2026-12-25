@@ -101,7 +101,8 @@ export function askCapabilityQuestion(
 	const { orgId, checkId, question, at } = input;
 	if (!question.prompt) return [];
 	return [
-		buildBlockInteraction(db, {
+		...buildBlockInteraction(db, {
+			orgId,
 			id: question.interactionId,
 			target: question.target,
 			subject: `Provide ${question.capability} for waiting Checks`,

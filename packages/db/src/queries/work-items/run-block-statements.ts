@@ -7,7 +7,9 @@ import {
 	workItemRelations,
 	workItems,
 } from "../../schema-pg/core";
-import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { auditWriteTable } from "../audit-delivery/tables";
+import { interactionAuditTime } from "./interaction-store";
+import { and, eq, gte, lte, ne, sql, type SQL } from "drizzle-orm";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
@@ -215,9 +217,20 @@ export async function buildWorkRunBlockStatements(
 		(prompt && target ? crypto.randomUUID() : null);
 	const statements = [];
 
+	// A repeated question keeps its open card; older ones give way to it.
+	if (existing)
+		statements.push(
+			...retireReplacedRunBlocks(db, {
+				orgId: item.orgId,
+				keepId: existing,
+				at: settledAt,
+				fence: sql`EXISTS (SELECT 1 FROM ${items} WHERE ${workFence})`,
+			}),
+		);
 	if (interactionId && !previousReview && !existing && target && prompt)
 		statements.push(
-			buildBlockInteraction(db, {
+			...buildBlockInteraction(db, {
+				orgId: item.orgId,
 				id: interactionId,
 				target,
 				prompt,
@@ -386,6 +399,7 @@ async function openEquivalentBlockRequest(
 export function buildBlockInteraction(
 	db: DbQueryClient,
 	input: {
+		orgId: string;
 		id: string;
 		target: { type: "user" | "tedi" | "external_agent"; id: string };
 		prompt: string;
@@ -408,7 +422,7 @@ export function buildBlockInteraction(
 ) {
 	const items = workItems;
 	const interactions = workInteractions;
-	return db.insert(interactions).select(
+	const insert = db.insert(interactions).select(
 		db
 			.select({
 				id: sql<string>`${input.id}`.as("id"),
@@ -435,4 +449,81 @@ export function buildBlockInteraction(
 			.from(items)
 			.where(input.fence),
 	);
+	return [
+		insert,
+		...retireReplacedRunBlocks(db, {
+			orgId: input.orgId,
+			keepId: input.id,
+			at: input.at,
+		}),
+	] as const;
+}
+
+/**
+ * A Work has one open run-blocker card. Close the others and record which card
+ * replaced them; a card's own metadata is immutable. Questions a person or
+ * agent asked stay, as does a capability question, which every waiting Check
+ * shares. Does nothing unless `keepId` is itself an open run-blocker card.
+ */
+export function retireReplacedRunBlocks(
+	db: DbQueryClient,
+	input: { orgId: string; keepId: string; at: string; fence?: SQL },
+) {
+	const interactions = workInteractions;
+	const audit = auditWriteTable(db);
+	const fence = crypto.randomUUID();
+	// Both statements seek by (org, Work) rather than scan the organization.
+	const onKeptWork = sql`${interactions.workItemId} = (SELECT kept.work_item_id FROM work_interactions kept
+		WHERE kept.org_id = ${input.orgId} AND kept.id = ${input.keepId}
+		AND kept.status = 'open' AND kept.source = 'work-run-block'
+		AND ${jsonRead(sql`kept.metadata`, ["capability"])} IS NULL)`;
+	return [
+		db
+			.update(interactions)
+			.set({
+				status: "cancelled",
+				cancelledAt: input.at,
+				resolutionFence: fence,
+				version: sql`${interactions.version}+1`,
+			})
+			.where(
+				and(
+					eq(interactions.orgId, input.orgId),
+					eq(interactions.status, "open"),
+					eq(interactions.source, "work-run-block"),
+					eq(interactions.creatorType, "system"),
+					ne(interactions.id, input.keepId),
+					sql`${jsonRead(interactions.metadata, ["capability"])} IS NULL`,
+					onKeptWork,
+					input.fence,
+				),
+			),
+		db.insert(audit).select(
+			db
+				.select({
+					id: sql<string>`${fence} || ':' || ${interactions.id}`.as("id"),
+					organizationId: interactions.orgId,
+					actorId: sql<string>`'tedix'`.as("actor_id"),
+					actorType: sql<string>`'service'`.as("actor_type"),
+					action: sql<string>`'decision.superseded'`.as("action"),
+					resourceType: sql<string>`'work_interaction'`.as("resource_type"),
+					resourceId: interactions.id,
+					metadata:
+						sql<string>`${jsonParameter({ reason: "newer_run_blocker", replacedById: input.keepId })}`.as(
+							"metadata",
+						),
+					timestamp: sql<number>`${interactionAuditTime(db, input.at)}`.as(
+						"timestamp",
+					),
+				})
+				.from(interactions)
+				.where(
+					and(
+						eq(interactions.orgId, input.orgId),
+						onKeptWork,
+						eq(interactions.resolutionFence, fence),
+					),
+				),
+		),
+	] as const;
 }

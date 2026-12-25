@@ -489,8 +489,9 @@ function waitCheckStatements(
 			: []),
 		...(person?.ask && interactionId
 			? [
-					buildBlockInteraction(db, {
+					...buildBlockInteraction(db, {
 						...person.ask,
+						orgId: check.orgId,
 						id: interactionId,
 						at,
 						kind: "question",
