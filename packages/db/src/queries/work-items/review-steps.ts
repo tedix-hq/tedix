@@ -8,6 +8,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { WorkItemRiskLevel } from "../../schema/work-item-enums";
 import { type WorkItem } from "../../schema/work-items";
 import { WorkFactoryError } from "./factory-state";
+import { deployWaitDetail } from "./run-block-waits";
 import { checkBrief, REVIEW_DESCRIPTION_LIMIT } from "./review-check-brief";
 import {
 	reviewDue,
@@ -72,6 +73,22 @@ export function createReviewStep(
 	const items = workItems;
 	const { checks } = params;
 	const check = params.step === "check";
+	const surface = parent.metadata?.shipAndVerify;
+	const commitSha = params.version?.match(
+		/^commits ([a-f0-9]{40})(?:, |$)/,
+	)?.[1];
+	// Park the Check in the same batch that accepts it, including after a Fix.
+	const deployment =
+		check && typeof surface === "string" && commitSha && checks.waitForDeploy
+			? {
+					kind: "deploy",
+					surface,
+					commitSha,
+					version: 1,
+					startedAt: params.at,
+					detail: deployWaitDetail(commitSha, surface),
+				}
+			: undefined;
 	const { requiredCapabilities, runnerCapabilities, tags } =
 		parent.metadata ?? {};
 	const qaTags = Array.isArray(tags)
@@ -194,6 +211,13 @@ export function createReviewStep(
 					deadline: sql<string>`${reviewDue(params.at, checks)}`.as("deadline"),
 					metadata: sql<Record<string, JsonValue>>`${jsonParameter({
 						...labels,
+						...(deployment
+							? { runBlock: deployment, liveReviewVersion: params.version }
+							: {}),
+						...(surface ? { liveReviewSurface: surface } : {}),
+						...(surface && parent.metadata?.approvalMode
+							? { approvalMode: parent.metadata.approvalMode }
+							: {}),
 						...(check && {
 							// Carry routing requirements, without inheriting the delivery
 							// session's assignment, target bindings, or blockers.

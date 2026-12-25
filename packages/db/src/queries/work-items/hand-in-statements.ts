@@ -11,9 +11,15 @@ import type { WorkItem } from "../../schema/work-items";
 import {
 	cannotJudgeStatements,
 	failedCheckRunStatements,
+	liveObservationSha,
 	reviewVerdictOf,
 } from "./check-statements";
-import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
+import {
+	WorkFactoryError,
+	getScopedWorkItem,
+	isRunStopHeld,
+} from "./factory-state";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildHandInItemStatements } from "./hand-in-item-statements";
 import {
 	buildDetachedReviewFixStatement,
@@ -47,7 +53,7 @@ export async function buildHandInStatements(
 		item.reviewOfWorkItemId ?? (check ? item.parentWorkItemId : null);
 	// The verdict, not the run outcome, decides a check. A run that crashed,
 	// timed out or returned no verdict is a failed run only.
-	const verdict =
+	let verdict =
 		check && outcome === "succeeded"
 			? reviewVerdictOf(params.laneResult, item.metadata?.reviewVersion)
 			: undefined;
@@ -61,6 +67,48 @@ export async function buildHandInStatements(
 					},
 				)
 			: undefined;
+	if (
+		isRunStopHeld(item) &&
+		(item.metadata?.shipAndVerify || item.metadata?.liveReviewSurface)
+	)
+		return { statements: [] };
+	const surface = original?.metadata?.shipAndVerify;
+	if (typeof surface === "string" && verdict) {
+		const version = item.metadata?.reviewVersion;
+		const commitSha =
+			typeof version === "string" &&
+			version.match(/^commits ([a-f0-9]{40})(?:, |$)/)?.[1];
+		const receipt = item.metadata?.liveReviewReceipt;
+		const observed = liveObservationSha(verdict);
+		if (!commitSha || version !== item.metadata?.liveReviewVersion) {
+			verdict = {
+				verdict: "cannot_judge",
+				findings: [],
+				missing: "Record the landed commit for the live Check.",
+			};
+		} else if (
+			!isRecord(receipt) ||
+			receipt.surface !== surface ||
+			typeof receipt.sha !== "string" ||
+			typeof receipt.at !== "string" ||
+			receipt.at > attempt.startedAt ||
+			verdict.deploy ||
+			(observed && observed !== receipt.sha)
+		) {
+			verdict =
+				attempt.attemptNumber <= 2
+					? {
+							verdict: "cannot_judge",
+							findings: [],
+							deploy: { commitSha, surface },
+						}
+					: {
+							verdict: "cannot_judge",
+							findings: [],
+							missing: `Reconcile the ${surface} serving revision with the Ship receipt for ${version} before retrying.`,
+						};
+		}
+	}
 	// A check of closed Work only records its verdict.
 	const observe = check && item.metadata?.reviewMode === "observe";
 	const detached =
@@ -127,7 +175,7 @@ export async function buildHandInStatements(
 		? original
 		: await getScopedWorkItem(db, item.orgId, reviewOf);
 	if (!parent) return { statements };
-	if (verdict?.verdict === "fail")
+	if (verdict?.verdict === "fail" && !surface)
 		statements.push(
 			buildDetachedReviewFixStatement(db, {
 				item,

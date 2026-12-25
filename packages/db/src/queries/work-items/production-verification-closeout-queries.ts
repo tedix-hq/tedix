@@ -82,6 +82,7 @@ export async function listPendingCheckCloseoutCandidates(
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
 				eq(items.reviewPolicy, "check"),
+				sql`${jsonRead(items.metadata, ["shipAndVerify"])} IS NULL`,
 				isNotNull(items.reviewWorkItemId),
 				inArray(items.riskLevel, ["low", "medium"]),
 				sql`${items.reviewOfWorkItemId} IS NULL`,
@@ -139,6 +140,7 @@ export async function listLandedCloseoutCandidates(
 				eq(items.disposition, "accepted"),
 				inArray(items.riskLevel, ["low", "medium"]),
 				ne(items.reviewPolicy, "approval"),
+				sql`${jsonRead(items.metadata, ["shipAndVerify"])} IS NULL`,
 				or(
 					and(isNotNull(items.landedAt), lte(items.landedAt, before)),
 					sql`${landingFinishedAt} <= ${before}`,

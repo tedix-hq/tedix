@@ -159,12 +159,29 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		},
 		listProjects: () => runPort().listRunProjects(),
 		startRun: async (input: Parameters<WorkspaceRunPort["startRun"]>[0]) => {
+			if (input?.shipAndVerify && !deps.linkWork)
+				throw new CallNotApplied(
+					"A person must request ship and verify in a workspace conversation",
+				);
 			const { projectId, ...run } = await runPort().startRun(input);
-			await deps.machine?.wakeRunner({
-				workItemId: run.workItemId,
-				projectId,
-				executor: run.executor,
-			});
+			if (input.shipAndVerify && deps.linkWork) {
+				const link = deps.linkWork;
+				await link(run.workItemId)
+					.catch(() => link(run.workItemId))
+					.catch(() => {
+						throw new Error(
+							`Work started at ${run.url}, but this chat could not follow it. Use env.work.follow for this same ID. Do not start another run.`,
+						);
+					});
+			}
+			await deps.machine?.wakeRunner(
+				{
+					workItemId: run.workItemId,
+					projectId,
+					executor: run.executor,
+				},
+				!!input.shipAndVerify,
+			);
 			return run;
 		},
 		readRun: (input: Parameters<WorkspaceRunPort["readRun"]>[0]) =>

@@ -71,6 +71,12 @@ const isoTime = (value: unknown) => {
 	return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
 };
 
+export function liveObservationSha(verdict: ReviewVerdict) {
+	return verdict.evidence?.match(
+		/^Live ([a-f0-9]{40}); Action: \S.+?; Observed: \S.+/s,
+	)?.[1];
+}
+
 /**
  * A check's result is the verdict in its lane result. The run outcome never
  * stands in for one: a crash, a missing result or "landed_unverified" is no

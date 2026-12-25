@@ -20,6 +20,8 @@ import {
 	listActiveProjectsForOrganization,
 } from "@tedix/db/queries/projects/crud";
 import { WORKSPACE_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-run-sources";
+import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
@@ -197,6 +199,7 @@ export async function startRun(
 		brief,
 		doneWhen,
 		executor,
+		shipAndVerify,
 		changesCode,
 		requiresRepository,
 		projectId,
@@ -208,6 +211,12 @@ export async function startRun(
 	// research task is done when the agent says so.
 	const workKind = changesCode === false ? "research" : "coding";
 	const { core, organizationId: orgId, workspaceId } = host.deps;
+	if (shipAndVerify && workKind !== "coding")
+		throw new CallNotApplied("Ship and verify requires a coding task");
+	if (shipAndVerify && !(await getRunnerChecks(core, orgId)).waitForDeploy)
+		throw new CallNotApplied(
+			"The organization has disabled automatic deployment waits",
+		);
 	const now = new Date();
 	const intent = {
 		orgId,
@@ -224,6 +233,7 @@ export async function startRun(
 		title,
 		description: brief,
 		workKind,
+		...(shipAndVerify ? { reviewPolicy: "check" as const } : {}),
 		projectId: project.id,
 		...(project.objectiveId
 			? { objectiveId: project.objectiveId, workClass: "objective" as const }
@@ -236,6 +246,7 @@ export async function startRun(
 		// The ready list puts a task with this marker first.
 		metadata: {
 			source: WORKSPACE_RUN_SOURCE,
+			...(shipAndVerify ? { shipAndVerify, requestedExecutor: executor } : {}),
 			requiresRepository: changesCode !== false || requiresRepository === true,
 			// The chat's mode, for the run's own approvals.
 			...(host.deps.approvalMode
@@ -252,9 +263,12 @@ export async function startRun(
 			existing.title !== title ||
 			existing.description !== brief ||
 			existing.workKind !== workKind ||
+			existing.metadata?.shipAndVerify !== shipAndVerify ||
 			(existing.metadata?.requiresRepository ?? true) !==
 				(changesCode !== false || requiresRepository === true) ||
-			existing.executorId !== executor ||
+			(shipAndVerify
+				? existing.metadata?.requestedExecutor
+				: existing.executorId) !== executor ||
 			existing.projectId !== project.id ||
 			(existing.acceptanceContract &&
 				existing.acceptanceContract.doneLooksLike !== doneWhen)
@@ -417,6 +431,48 @@ async function steerRun(
 				? "The person who owns this task can steer its run"
 				: "Steering this run needs an organization owner or admin, or a member the project names as an operator",
 		);
+	if (
+		kind === "stop" &&
+		owns &&
+		item.metadata?.source === WORKSPACE_RUN_SOURCE &&
+		item.metadata.shipAndVerify &&
+		item.disposition === "accepted"
+	) {
+		const target = item.reviewWorkItemId
+			? await getWorkItemById(host.deps.core, item.reviewWorkItemId, item.orgId)
+			: item;
+		if (
+			!target ||
+			(target !== item &&
+				(target.reviewOfWorkItemId !== item.id ||
+					target.parentWorkItemId !== item.id ||
+					target.metadata?.liveReviewSurface !== item.metadata.shipAndVerify ||
+					target.projectId !== item.projectId ||
+					target.accountableOwnerId !== item.accountableOwnerId ||
+					target.accountableOwnerType !== item.accountableOwnerType))
+		)
+			throw new CallNotApplied(
+				"The review changed. Check the current Work before stopping it.",
+			);
+		const stop = async (work: typeof item) =>
+			cancelWorkItem(host.deps.core, {
+				orgId: item.orgId,
+				workItemId: work.id,
+				actor,
+				expectedWorkItemVersion: work.version,
+				reason: "Stopped from the originating conversation",
+			});
+		const sent = await sendWorkAttemptMessage(host.deps.core, {
+			orgId: item.orgId,
+			workItemId: target.id,
+			kind,
+			body,
+			sender: actor,
+		});
+		if (!sent && target.disposition === "accepted") await stop(target);
+		if (target !== item) await stop(item);
+		return sent;
+	}
 	if (kind === "follow_up") {
 		const run = await listWorkAttemptSteps(host.deps.core, {
 			orgId: item.orgId,
@@ -509,6 +565,7 @@ export async function sendRunMessage(
 		body,
 		interrupt,
 	);
+	if (!message) throw new CallNotApplied("The run did not take the follow-up");
 	return {
 		kind: "agent_run_message" as const,
 		workItemId,

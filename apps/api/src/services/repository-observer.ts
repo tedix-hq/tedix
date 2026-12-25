@@ -82,6 +82,8 @@ export async function observeRepositoryEvent(
 		await Promise.all([
 			releasePublishedAppWaits(context, orgId, event, now),
 			releaseCoreCopyWaits(context, orgId, config, now),
+			// Ship may have finished before the maker handed in the commit.
+			releaseServingRevisionWaits(context, orgId, event, now),
 		]);
 		const id = await observerId(`${orgId}:${project.id}:release_check`);
 		return { observationId: id, workItemId: id, status: "checked" };

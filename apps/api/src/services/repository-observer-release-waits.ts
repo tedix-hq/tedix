@@ -32,6 +32,7 @@ export async function releaseServingRevisionWaits(
 			orgId,
 			surface,
 			true,
+			event.kind === "release_check",
 		);
 		if (!waiting.length) continue;
 		deployment ??= await readTedixDeployment(context.env);
@@ -50,6 +51,8 @@ export async function releaseServingRevisionWaits(
 				surface,
 				repository: event.repository,
 				servingRevision: true,
+				servingSha: sha,
+				liveReviewsOnly: event.kind === "release_check",
 				now,
 				liveCommits,
 			});

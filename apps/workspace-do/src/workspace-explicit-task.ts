@@ -180,11 +180,14 @@ export function createWorkspaceExplicitTask(host: {
 					conversationId,
 					userId: input.actorId,
 					api: host.machineService(),
-				}).wakeRunner({
-					workItemId: run.workItemId,
-					projectId,
-					executor: run.executor,
-				}),
+				}).wakeRunner(
+					{
+						workItemId: run.workItemId,
+						projectId,
+						executor: run.executor,
+					},
+					!!draft.shipAndVerify,
+				),
 			);
 		return receipt;
 	};

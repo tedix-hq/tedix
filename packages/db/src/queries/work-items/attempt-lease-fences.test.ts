@@ -598,12 +598,29 @@ describe("Work review on hand-in", () => {
 			startAttempt?: boolean;
 			outcome?: "landed_unverified";
 			withDependent?: boolean;
+			shipAndVerify?: boolean;
 		} = {},
 	) {
 		const { db, engine } = await fixture();
 		await db.update(workItems).set(accountableOwner);
 		if (options.withDependent) await addDependent(db);
-		const { workItem } = await handIn(db, options.outcome);
+		if (options.shipAndVerify)
+			await db.update(workItems).set({
+				reviewPolicy: "check",
+				metadata: { shipAndVerify: "os" },
+				acceptanceContract: {
+					version: 1,
+					doneLooksLike: "Paging shows the next invoice",
+				},
+			});
+		const { workItem } = options.shipAndVerify
+			? await settleWorkItemAttempt(db, {
+					...caller,
+					outcome: "landed_unverified",
+					settledAt: at,
+					metadata: { laneResult: { commitSha: "a".repeat(40) } },
+				})
+			: await handIn(db, options.outcome);
 		const checkId = workItem.reviewWorkItemId!;
 		const attemptId = (number: number) => `check-attempt-${number}`;
 		const startCheck = (number: number) =>
@@ -635,6 +652,124 @@ describe("Work review on hand-in", () => {
 			db.select().from(workItems).where(eq(workItems.parentWorkItemId, "work"));
 		return { db, engine, checkId, startCheck, settleCheck, original, children };
 	}
+
+	it("does not turn a stale serving receipt or deployment-only verdict into a Fix or pass", async () => {
+		const { db, checkId, original, children, startCheck, settleCheck } =
+			await handedInCheck({ shipAndVerify: true, startAttempt: false });
+		const sha = "a".repeat(40);
+		const event = {
+			orgId: "org",
+			surface: "os",
+			now: at,
+			liveCommits: [sha],
+			servingRevision: true,
+			servingSha: sha,
+			liveReviewsOnly: true,
+		};
+		await releaseWorkDeployBlocks(db, event);
+		await startCheck(1);
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "fail",
+				coversVersion: `commits ${sha}`,
+				evidence: `Live ${"d".repeat(40)}; Action: clicked Next; Observed: page stuck`,
+			}),
+		);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(sha);
+		await releaseWorkDeployBlocks(db, event);
+		for (const number of [2, 3]) {
+			await startCheck(number);
+			await settleCheck(
+				"succeeded",
+				verdictMetadata({
+					verdict: "pass",
+					coversVersion: `commits ${sha}`,
+					evidence: `Deployed ${sha}`,
+				}),
+				{ number },
+			);
+		}
+		expect(await original()).toMatchObject({
+			disposition: "accepted",
+			reviewRound: 0,
+		});
+		expect(await children()).toMatchObject([
+			{ id: checkId, dispatchState: "held" },
+		]);
+	});
+
+	it.each(["pass", "fail"])(
+		"waits for the serving revision before a live %s and handles duplicate Ship notices",
+		async (verdict) => {
+			const {
+				db,
+				engine,
+				checkId,
+				original,
+				children,
+				startCheck,
+				settleCheck,
+			} = await handedInCheck({ shipAndVerify: true, startAttempt: false });
+			const sha = "a".repeat(40);
+			const head = "b".repeat(40);
+			const event = {
+				orgId: "org",
+				surface: "os",
+				now: at,
+				liveCommits: [sha],
+				servingRevision: true,
+				servingSha: head,
+			};
+			expect(
+				await listOpenWorkDeployBlockCommits(db, "org", "os", true),
+			).toEqual([sha]);
+			await releaseWorkDeployBlocks(db, { ...event, surface: "api" });
+			await releaseWorkDeployBlocks(db, { ...event, liveCommits: [head] });
+			expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(sha);
+			await releaseWorkDeployBlocks(db, event);
+			await releaseWorkDeployBlocks(db, event);
+			expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
+			await startCheck(1);
+			const result = verdictMetadata({
+				verdict,
+				coversVersion: `commits ${sha}`,
+				evidence: `Live ${head}; Action: clicked Next; Observed: next invoice ${verdict === "pass" ? "shown" : "missing"}`,
+				findings: verdict === "fail" ? ["Next invoice missing"] : [],
+			});
+			await settleCheck("succeeded", result);
+			await expect(settleCheck("succeeded", result)).rejects.toMatchObject({
+				code: "STALE_ATTEMPT",
+			});
+			expect((await original()).disposition).toBe(
+				verdict === "pass" ? "completed" : "accepted",
+			);
+			expect(
+				(await children()).filter((row) => row.metadata?.reviewStep === "fix"),
+			).toHaveLength(verdict === "fail" ? 1 : 0);
+			if (verdict === "fail") {
+				const fixId = (await original()).reviewWorkItemId!;
+				await unguarded(engine, () =>
+					db.insert(workAttempts).values(attemptRow("repair", fixId)),
+				);
+				const repaired = "c".repeat(40);
+				await settleWorkItemAttempt(db, {
+					orgId: "org",
+					workItemId: fixId,
+					attemptId: "repair",
+					executor: { type: "tedi", id: "checker" },
+					outcome: "landed_unverified",
+					settledAt: afterHandIn,
+					metadata: { laneResult: { commitSha: repaired } },
+				});
+				const next = (await original()).reviewWorkItemId!;
+				await releaseWorkDeployBlocks(db, event);
+				expect(await getWorkRunBlockWait(db, "org", next, at)).toContain(
+					repaired,
+				);
+			}
+		},
+	);
 
 	it("preserves explicit Desktop routing requirements on an independent Check", async () => {
 		const { db } = await fixture();
@@ -1635,17 +1770,13 @@ describe("Run blocker routing", () => {
 	it("parks a tedi lane only on its own machine approval until the owner decides", async () => {
 		const { db, engine } = await fixture("tedi");
 		await addTedi(engine, "gardener");
-		await db
-			.update(workItems)
-			.set({
-				acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
-			});
-		await db
-			.update(workAttempts)
-			.set({
-				version: 2,
-				metadata: { lane: true, routing: { model: "gardener" } },
-			});
+		await db.update(workItems).set({
+			acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
+		});
+		await db.update(workAttempts).set({
+			version: 2,
+			metadata: { lane: true, routing: { model: "gardener" } },
+		});
 		const proposalId = crypto.randomUUID();
 		const payload = (chat: string) => ({ call: { commandChat: chat } });
 		await db.insert(tediApprovalRequests).values({

@@ -138,38 +138,43 @@ function observe(
 	);
 }
 
-it("checks each named wait against its own serving revision after a green Ship", async () => {
-	const target = "a".repeat(40);
-	const osHead = "b".repeat(40);
-	recoveryDeps.deployBlocks.mockImplementation(
-		async (_db, _org, _surface, servingRevision) =>
-			servingRevision ? [target] : [],
-	);
-	vi.stubGlobal("fetch", async (url: string) => {
-		if (url === "https://os.example/version.json")
-			return Response.json({ sha: osHead });
-		return Response.json(
-			url.includes(`/compare/${target}...${osHead}?`)
-				? { status: "ahead", merge_base_commit: { sha: target } }
-				: { status: "behind" },
+it.each(["ship_green", "release_check"] as const)(
+	"checks each named wait against its own serving revision on %s",
+	async (kind) => {
+		const target = "a".repeat(40);
+		const osHead = "b".repeat(40);
+		recoveryDeps.deployBlocks.mockImplementation(
+			async (_db, _org, _surface, servingRevision) =>
+				servingRevision ? [target] : [],
 		);
-	});
-	await observe({ surface: "all", sha: target });
-	expect(
-		recoveryDeps.releaseBlocks.mock.calls.map(([, release]) => release),
-	).toEqual([
-		expect.objectContaining({
-			surface: "os",
-			servingRevision: true,
-			liveCommits: [target],
-		}),
-		expect.objectContaining({
-			surface: "tedi",
-			servingRevision: true,
-			liveCommits: [target],
-		}),
-	]);
-});
+		vi.stubGlobal("fetch", async (url: string) => {
+			if (url === "https://os.example/version.json")
+				return Response.json({ sha: osHead });
+			return Response.json(
+				url.includes(`/compare/${target}...${osHead}?`)
+					? { status: "ahead", merge_base_commit: { sha: target } }
+					: { status: "behind" },
+			);
+		});
+		await observe({ kind, surface: "all", sha: target });
+		expect(
+			recoveryDeps.releaseBlocks.mock.calls.map(([, release]) => release),
+		).toEqual([
+			expect.objectContaining({
+				surface: "os",
+				servingRevision: true,
+				servingSha: osHead,
+				liveReviewsOnly: kind === "release_check",
+				liveCommits: [target],
+			}),
+			expect.objectContaining({
+				surface: "tedi",
+				servingRevision: true,
+				liveCommits: [target],
+			}),
+		]);
+	},
+);
 
 it("releases every deploy blocker the green deploy contains, past any page or comparison cap", async () => {
 	const open = Array.from({ length: 30 }, (_, n) => sha(n + 1));

@@ -43,6 +43,7 @@ export async function readConversationWorkCard(
 ): Promise<{
 	card: ConversationWorkCard;
 	details: WorkReportDetails;
+	review: WorkItem | null;
 	reconcileAt?: number;
 }> {
 	const orgId = item.orgId;
@@ -161,6 +162,7 @@ export async function readConversationWorkCard(
 	).data?.deployment.status;
 	const findings = item.metadata?.reviewFindings;
 	return {
+		review: review || null,
 		reconcileAt,
 		card: {
 			status,

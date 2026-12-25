@@ -1,4 +1,9 @@
-import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import {
+	anyIds,
+	jsonRead,
+	jsonWrite,
+	pgTextArray,
+} from "../../core-store/pg-sql";
 import { workItems } from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import {
@@ -65,34 +70,47 @@ export async function listOpenWorkDeployBlockCommits(
 	orgId: string,
 	surface = "all",
 	servingRevision = false,
+	liveReviewsOnly = false,
 ) {
 	const items = workItems;
 	const block = (name: string) => jsonRead(items.metadata, ["runBlock", name]);
 	const page = 200;
-	const commits: string[] = [];
+	const commits = new Set<string>();
 	for (let after = ""; ;) {
 		const rows = await db
-			.selectDistinct({
+			.select({
 				commitSha: sql<string>`${block("commitSha")}`.as("commit_sha"),
+				versions: sql<
+					string | null
+				>`string_agg(DISTINCT ${jsonRead(items.metadata, ["liveReviewVersion"])}, ', ')`.as(
+					"versions",
+				),
 			})
 			.from(items)
 			.where(
 				and(
 					eq(items.orgId, orgId),
 					eq(items.disposition, "accepted"),
+					liveReviewsOnly
+						? sql`${jsonRead(items.metadata, ["liveReviewVersion"])} IS NOT NULL`
+						: undefined,
 					sql`${block("kind")} = 'deploy' AND ${block("liveAt")} IS NULL
 						AND ${deployWaitMatches(block("surface"), surface, servingRevision)}
 						AND ${jsonRead(items.metadata, ["runBlock", "version"], "number")} = ${items.version}
 						AND ${block("commitSha")} > ${after}`,
 				),
 			)
+			.groupBy(block("commitSha"))
 			.orderBy(sql`commit_sha`)
 			.limit(page);
-		for (const { commitSha } of rows)
+		for (const { commitSha, versions } of rows) {
 			if (typeof commitSha === "string" && /^[a-f0-9]{40}$/.test(commitSha))
-				commits.push(commitSha);
+				commits.add(commitSha);
+			for (const sha of versions?.match(/\b[a-f0-9]{40}\b/g) ?? [])
+				commits.add(sha);
+		}
 		const last = rows.at(-1)?.commitSha;
-		if (rows.length < page || typeof last !== "string") return commits;
+		if (rows.length < page || typeof last !== "string") return [...commits];
 		after = last;
 	}
 }
@@ -113,6 +131,8 @@ export async function releaseWorkDeployBlocks(
 		/** GitHub owner/name of liveCommits; omit for other sources. */
 		repository?: string;
 		servingRevision?: boolean;
+		servingSha?: string;
+		liveReviewsOnly?: boolean;
 		now: string;
 	},
 ) {
@@ -123,9 +143,15 @@ export async function releaseWorkDeployBlocks(
 	const items = workItems;
 	const metadata = items.metadata;
 	const block = (name: string) => jsonRead(metadata, ["runBlock", name]);
+	const liveVersion = jsonRead(metadata, ["liveReviewVersion"]);
+	const servingSha = event.servingRevision && event.servingSha;
 	const matches = and(
 		eq(items.orgId, event.orgId),
 		eq(items.disposition, "accepted"),
+		event.liveReviewsOnly ? sql`${liveVersion} IS NOT NULL` : undefined,
+		servingSha
+			? sql`(${liveVersion} IS NULL OR string_to_array(substr(${liveVersion}, 9), ', ') <@ ${pgTextArray(commits)}::text[])`
+			: sql`${liveVersion} IS NULL`,
 		sql`${block("kind")} = 'deploy'
 			AND ${anyIds(block("commitSha"), commits)}
 			AND ${deployWaitMatches(block("surface"), event.surface, event.servingRevision)}
@@ -152,10 +178,14 @@ export async function releaseWorkDeployBlocks(
 			commitSha: row.commitSha,
 		})),
 	});
+	const releasedBlock = jsonWrite(metadata, ["runBlock", "liveAt"], event.now);
 	const released = await db
 		.update(items)
 		.set({
-			metadata: jsonWrite(metadata, ["runBlock", "liveAt"], event.now),
+			metadata: servingSha
+				? sql`CASE WHEN ${liveVersion} IS NULL THEN ${releasedBlock}
+				ELSE ${jsonWrite(releasedBlock, ["liveReviewReceipt"], { surface: event.surface, sha: servingSha, at: event.now })} END`
+				: releasedBlock,
 		})
 		.where(matches)
 		.returning({ id: items.id });

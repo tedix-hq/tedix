@@ -49,11 +49,14 @@ export function checkBrief(
 			? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"}. ${CHECK_DEPLOY_SURFACES} This check then waits, with no runs, until that surface carries the commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
 			: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship, so the owner decides.",
 	];
+	if (parent.metadata?.shipAndVerify)
+		lines.push(`Live acceptance on ${parent.metadata.shipAndVerify}: ${parent.acceptanceContract?.doneLooksLike}
+On every round, verify the serving revision contains all delivered commits and exercise that behavior in production using authorized access. For pass or fail, include coversVersion and start evidence with "Live <full serving SHA>; Action: <what you did>; Observed: <what happened>". Deployment alone, CI, local tests and the maker's report cannot prove behavior. Return cannot_judge for missing access or proof. Fail only for a reproduced discrepancy in this outcome.`);
 	if (params.version)
 		lines.push(
 			`Check round ${round}. This verdict covers result version: ${params.version}. A verdict applies to this version only; if you return coversVersion, copy it exactly.`,
 		);
-	if (params.priorVersion)
+	if (params.priorVersion && !parent.metadata?.shipAndVerify)
 		lines.push(
 			`The last verdict (fail) covered version: ${params.priorVersion}. Check only what changed since then: whether the open findings are resolved and whether the change itself broke something. Do not re-check parts that did not change.`,
 		);

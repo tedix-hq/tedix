@@ -104,6 +104,7 @@ export function buildHandInReviewStatements(
 			finished
 				? `Check round ${checkRound} passed${checkedVersion ? ` on version ${checkedVersion}` : ""}. Rounds to pass: ${checkRound}.`
 				: `Check round ${checkRound} failed${checkedVersion ? ` on version ${checkedVersion}` : ""}.`,
+			parent.metadata?.shipAndVerify ? verdict.evidence : "",
 			fresh.length
 				? `${finished ? "Noted, not blocking" : "New findings"}:\n${listed(fresh)}`
 				: "",
@@ -236,6 +237,9 @@ export function buildHandInReviewStatements(
 				round: checkRound,
 				version: checkedVersion ?? null,
 				checkWorkItemId: item.id,
+				...(parent.metadata?.shipAndVerify
+					? { receipt: item.metadata?.liveReviewReceipt }
+					: {}),
 				at,
 			}
 		: undefined;

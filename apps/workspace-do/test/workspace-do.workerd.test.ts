@@ -1,3 +1,4 @@
+import { BuiltInLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { ConversationWorkStatusSchema } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-health";
 import { projectConversationWorkStatus } from "../src/conversation-work-status";
@@ -4373,6 +4374,64 @@ test("a structured background task starts once and recovers a missed settlement 
 	expect((await ws.readBrief(own, "u1")).memoryDigest).toHaveLength(1);
 });
 
+test.each(["cancel", "pass"])(
+	"ship and verify follows the original chat once through %s",
+	async (outcome) => {
+		const { ws, run } = workspaceChat(scope);
+		const sent = await run(
+			"Ship and verify paging",
+			`export default async env => env.work.startRun({title:"Paging",brief:"Fix paging",doneWhen:"Next opens page two in production",executor:"any-local",shipAndVerify:"os"})`,
+		);
+		const { conversationId } = sent;
+		const events = () => ws.readEvents(scope, { conversationId });
+		const card = ofType(await events(), "work.card")[0]?.card;
+		expect(card).toBeDefined();
+		const workItemId = card!.workItemId;
+		const link = { ...scope, conversationId, workItemId };
+		const deliver = () => ws.deliverConversationWorkChanges(link);
+		await deliver();
+		expect(ofType(await events(), "reminder.posted")).toHaveLength(0);
+		const sha = "b".repeat(40);
+		if (outcome === "cancel") {
+			await runFinishedTurn(
+				ws,
+				scope,
+				"Stop this run",
+				[
+					{
+						code: `export default async env => env.work.stopRun({workItemId:"${workItemId}"})`,
+					},
+					{ text: "Stopped." },
+				],
+				{ conversationId },
+			);
+		} else {
+			await fixtureSql(
+				"UPDATE work_items SET disposition = 'completed', completed_at = ?, metadata = ? WHERE org_id = ? AND id = ? AND review_policy = 'check'",
+				new Date().toISOString(),
+				JSON.stringify({
+					shipAndVerify: "os",
+					reviewLastVerdict: {
+						verdict: "pass",
+						receipt: { surface: "os", sha },
+						checkWorkItemId: "proof",
+					},
+				}),
+				scope.organizationId,
+				workItemId,
+			).run();
+		}
+		await Promise.all([deliver(), deliver()]);
+		await deliver();
+		const notices = ofType(await events(), "reminder.posted");
+		expect(notices).toHaveLength(1);
+		expect(notices[0]?.text).toContain(outcome === "cancel" ? "Stopped" : sha);
+		expect(
+			ofType(await events(), "turn.started").filter((event) => event.runReport),
+		).toHaveLength(0);
+	},
+);
+
 test("a builder starts a run in the linked project and its result notice survives an overload", async () => {
 	const { ws, run, toolScript, finished } = workspaceChat(scope);
 	const start =
@@ -4525,9 +4584,10 @@ test("a builder starts a run in the linked project and its result notice survive
 	}
 });
 
-test.each([false, true])(
-	"a person starts a read-only run from a private workspace in a project it does not link (repository: %s)",
+test.each([false, true, "ship"] as const)(
+	"a person starts a run from a private workspace in a project it does not link (repository: %s)",
 	async (requiresRepository) => {
+		const ship = requiresRepository === "ship";
 		const own = await newWorkspaceScope();
 		const projectId = crypto.randomUUID();
 		const now = new Date().toISOString();
@@ -4551,7 +4611,15 @@ test.each([false, true])(
 				machines: [
 					{
 						machineName: "Studio",
-						executors: ["codex"],
+						// Ship requests also reach a machine without an ordinary-run executor.
+						executors: ship
+							? BuiltInLocalExecutorSchema.exclude([
+									"codex",
+									"claude-code",
+									"opencode",
+									"devin",
+								]).options
+							: ["codex"],
 						lastSeenAt: now,
 						cliVersion: null,
 						machineTools: ["dispatch_work_item"],
@@ -4575,7 +4643,7 @@ test.each([false, true])(
 			ws,
 			own,
 			"Explain paging in the unlinked project",
-			`export default async (env) => ({ projects: await env.work.listProjects(), run: await env.work.startRun({ title: "Explain paging", brief: "Say how paging works", doneWhen: "A short answer", executor: "any-local", changesCode: false, ${requiresRepository ? "requiresRepository: true," : ""} projectId: ${JSON.stringify(projectId)} }) })`,
+			`export default async (env) => ({ projects: await env.work.listProjects(), run: await env.work.startRun({ title: "Paging", brief: "Check paging", doneWhen: "Next opens page two", executor: "any-local", ${ship ? 'shipAndVerify:"os",' : `changesCode: false, requiresRepository: ${requiresRepository},`} projectId: ${JSON.stringify(projectId)} }) })`,
 		);
 		const steps = (
 			await conversationEvents(ws, own, sent.conversationId)
@@ -4595,13 +4663,13 @@ test.each([false, true])(
 		).toEqual({
 			executor_id: "any-local",
 			project_id: projectId,
-			work_kind: "research",
+			work_kind: ship ? "coding" : "research",
 			accountable_owner_id: "u1",
 			disposition: "accepted",
 			dispatch_state: "ready",
 			source: "os.workspace.start_run",
 			approval_mode: "ask_for_changes",
-			requires_repository: requiresRepository,
+			requires_repository: !!requiresRepository,
 		});
 		expect((await ws.readMachineCalls(own))[1]).toMatchObject({
 			userId: "u1",

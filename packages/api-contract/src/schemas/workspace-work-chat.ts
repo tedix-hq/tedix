@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SERVING_REVISION_SURFACES } from "./work-run-block";
 import { WorkAttemptOutcomeSchema } from "@tedix/api-contract/schemas/work-attempts";
 
 export const ConversationWorkStatusSchema = z.object({
@@ -98,6 +99,7 @@ export const StartWorkspaceRunSchema = z.strictObject({
 	brief: z.string().trim().min(1).max(10_000),
 	doneWhen: z.string().trim().min(1).max(2_000),
 	executor: z.enum(["codex", "claude-code", "any-local"]),
+	shipAndVerify: z.enum(SERVING_REVISION_SURFACES).optional(),
 	changesCode: z.boolean().optional(),
 	requiresRepository: z.boolean().optional(),
 	projectId: z.uuid().optional(),

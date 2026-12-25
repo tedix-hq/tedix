@@ -17,6 +17,7 @@ import {
 	FOLLOW_ACCESS_LOST,
 	followExpired,
 	followResult,
+	liveRunUpdate,
 	nextFollowCheck,
 	type WorkFollow,
 } from "./conversation-work-follow";
@@ -50,6 +51,7 @@ type StoredWorkLink = ConversationWorkLink & {
 	reconcileAt?: number;
 	/** The person asked for one update, so other changes only update the card. */
 	quiet?: boolean;
+	liveRun?: boolean;
 	follow?: WorkFollow;
 };
 
@@ -116,7 +118,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		const linked = host.store.get<StoredWorkLink>(key);
 		if (linked) {
 			// Asking for a link again after a follow ended turns its updates back on.
-			if (linked.quiet && !linked.follow && !quiet)
+			if (linked.quiet && !linked.liveRun && !linked.follow && !quiet)
 				host.store.put(key, { ...linked, quiet: undefined });
 			return { workItemId };
 		}
@@ -139,6 +141,10 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		if (!item)
 			throw new Error("No Work Item with this id is reachable from this chat");
 		const fromHere = startedInConversation(link, item.sourceSessionKey);
+		const liveRun =
+			fromHere &&
+			item.metadata?.shipAndVerify &&
+			item.sourceIntentId === `${item.sourceSessionKey}:${turn.turnId}`;
 		const { card, details, reconcileAt } = await readConversationWorkCard(
 			core,
 			item,
@@ -153,8 +159,18 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				cursor,
 				card,
 				details,
-				reconcileAt,
-				...(quiet ? { quiet } : {}),
+				reconcileAt: liveRun ? Date.now() : reconcileAt,
+				...(quiet || liveRun ? { quiet: true } : {}),
+				...(liveRun
+					? {
+							liveRun: true,
+							follow: {
+								id: crypto.randomUUID(),
+								requesterId: source.actor_id,
+								expiresAt: new Date(Date.now() + 168 * 3_600_000).toISOString(),
+							},
+						}
+					: {}),
 			};
 			host.ctx.storage.transactionSync(() => {
 				host.store.put("activity-scope", scope);
@@ -169,7 +185,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 					card,
 				});
 				// The run may have settled before the link captured its event cursor.
-				if (fromHere && settledAttemptId(card))
+				if (fromHere && !liveRun && settledAttemptId(card))
 					queueWorkReport(
 						host,
 						{ ...stored, card: { ...card, attempt: null } },
@@ -432,7 +448,10 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 			const settled = settledAttemptId(card) !== previousAttemptId;
 			// A run started here reports its own result, once.
 			const runReports =
-				fromHere && settled && settledAttemptId(card) !== undefined;
+				fromHere &&
+				!current.liveRun &&
+				settled &&
+				settledAttemptId(card) !== undefined;
 			// A chat being moved takes no new messages; the follow waits for it.
 			const due =
 				follow &&
@@ -441,6 +460,13 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 					: undefined;
 			const result = due && followResult(card, need, privateChat);
 			const update =
+				(due && current.liveRun
+					? liveRunUpdate(
+							item,
+							read.review,
+							Date.parse(due.expiresAt) <= Date.now(),
+						)
+					: undefined) ??
 				result?.text ??
 				(due && Date.parse(due.expiresAt) <= Date.now()
 					? followExpired(card)

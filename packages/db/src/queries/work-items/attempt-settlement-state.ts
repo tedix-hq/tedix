@@ -12,7 +12,7 @@ import type {
 	WorkAttemptRuntimeState,
 } from "../../schema/work-attempts";
 import { workAttemptFailureReason } from "./attempt-failure";
-import { reviewVerdictOf } from "./check-statements";
+import { liveObservationSha, reviewVerdictOf } from "./check-statements";
 import {
 	getScopedWorkItem,
 	WorkFactoryError,
@@ -95,22 +95,30 @@ export async function validateSettlementOutcome(
 			params.orgId,
 			params.workItemId,
 		);
-		if (
-			reviewed.metadata?.reviewStep === "check" &&
-			!reviewVerdictOf(
-				params.metadata?.laneResult,
-				reviewed.metadata?.reviewVersion,
-			)
-		)
+		const check = reviewed.metadata?.reviewStep === "check";
+		const verdict = check
+			? reviewVerdictOf(
+					params.metadata?.laneResult,
+					reviewed.metadata?.reviewVersion,
+				)
+			: undefined;
+		const missingObservation =
+			reviewed.metadata?.liveReviewSurface &&
+			verdict &&
+			verdict.verdict !== "cannot_judge" &&
+			(!liveObservationSha(verdict) || !verdict.coversVersion);
+		if (check && (!verdict || missingObservation))
 			params = {
 				...params,
 				outcome: "failed",
 				// An exact retry is matched on the outcome the caller asked for.
 				metadata: { ...params.metadata, requestedOutcome: params.outcome },
 				summary: `${
-					reviewVerdictOf(params.metadata?.laneResult)
-						? `A verdict covers only the version its check was opened for (${String(reviewed.metadata?.reviewVersion)}); this one named another version.`
-						: `A check must return a verdict (pass, fail or cannot_judge); it returned a ${params.outcome} run result.`
+					missingObservation
+						? "Include coversVersion and live evidence in the Check's required format: Live <full serving SHA>; Action: <what you did>; Observed: <what happened>."
+						: reviewVerdictOf(params.metadata?.laneResult)
+							? `A verdict covers only the version its check was opened for (${String(reviewed.metadata?.reviewVersion)}); this one named another version.`
+							: `A check must return a verdict (pass, fail or cannot_judge); it returned a ${params.outcome} run result.`
 				} No verdict was recorded.${params.summary ? `\n\n${params.summary}` : ""}`,
 			};
 	}

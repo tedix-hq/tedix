@@ -1,4 +1,4 @@
-import { jsonWrite } from "../../core-store/pg-sql";
+import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import {
 	workAttempts,
 	workItemComments,
@@ -86,6 +86,7 @@ export async function settleLapsedChecks(
 				eq(items.orgId, orgId),
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
+				sql`${jsonRead(items.metadata, ["shipAndVerify"])} IS NULL`,
 				or(
 					and(
 						eq(items.riskLevel, "high"),

@@ -3,6 +3,7 @@ import {
 	MACHINE_FILE_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
 } from "@tedix/api-contract/schemas/machine-constants";
+import { BuiltInLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { MACHINE_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
@@ -437,11 +438,14 @@ export function workspaceMachine(deps: {
 		 * once. Never throws: a machine that is refused, missing or slow
 		 * leaves the task for the runner's normal pickup.
 		 */
-		async wakeRunner(input: {
-			workItemId: string;
-			projectId: string;
-			executor: string;
-		}) {
+		async wakeRunner(
+			input: {
+				workItemId: string;
+				projectId: string;
+				executor: string;
+			},
+			shipAndVerify = false,
+		) {
 			const deadline = Date.now() + WAKE_WAIT_MS;
 			try {
 				const listed = await listMachines();
@@ -458,10 +462,13 @@ export function workspaceMachine(deps: {
 					eligible.find((machine) => machine.executors.includes("any-local")) ??
 					(input.executor === "any-local"
 						? eligible.find((machine) =>
-								machine.executors.some((executor) =>
-									["codex", "claude-code", "opencode", "devin"].includes(
-										executor,
-									),
+								machine.executors.some(
+									(executor) =>
+										(shipAndVerify &&
+											BuiltInLocalExecutorSchema.safeParse(executor).success) ||
+										["codex", "claude-code", "opencode", "devin"].includes(
+											executor,
+										),
 								),
 							)
 						: undefined);
