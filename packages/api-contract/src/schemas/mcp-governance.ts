@@ -127,6 +127,35 @@ export const ResolveSkillToolConsentResponseSchema = z.object({
 	accountRevisionDigest: SkillConsentDigestSchema.optional(),
 });
 
+/** The stored payload kind of a skill run's parked destructive call. */
+export const SKILL_TOOL_CALL_KIND = "mcp_skill_tool_call";
+
+export const RequestSkillToolApprovalInputSchema =
+	ResolveSkillToolConsentInputSchema.extend({
+		mountDigest: SkillConsentDigestSchema,
+		/** Stable across every retry and resume of the same workflow call. */
+		callKey: z.string().regex(/^wfidem_[a-f0-9]{64}$/),
+		stepName: z.string().min(1).max(500),
+		args: z.record(z.string(), JsonValueSchema),
+		/** False reads and consumes an existing decision without opening a card. */
+		create: z.boolean(),
+	});
+
+export const RequestSkillToolApprovalResponseSchema = z.object({
+	status: z.enum([
+		"none",
+		"pending",
+		"approved",
+		"rejected",
+		"expired",
+		"used",
+		"void",
+	]),
+	approvalRequestId: z.uuid().optional(),
+	url: z.string().optional(),
+	evidence: ConsumedApprovalEvidenceSchema.optional(),
+});
+
 export const McpToolApprovalGrantKindSchema = z.enum(["once", "always"]);
 export type McpToolApprovalGrantKind = z.infer<
 	typeof McpToolApprovalGrantKindSchema

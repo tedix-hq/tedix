@@ -13,11 +13,14 @@ import {
 	type ApprovalTool,
 	type DestructiveApprovalOptions,
 } from "./governance";
+import { skillCallApproval } from "./approval-skill-call";
 import { boundedStep } from "./phase-timings";
 import {
 	resolveSkillToolConsentMount,
 	skillToolConsentMount,
 } from "./skill-tool-consent-mount";
+
+type SkillCallApproval = ReturnType<typeof skillCallApproval>;
 
 export type SkillConsentCredential = Extract<
 	SelectedConnectionCredential,
@@ -34,6 +37,8 @@ export async function checkSkillToolConsent(
 	options: DestructiveApprovalOptions | undefined,
 	organizationApproval: () => Promise<CallToolResult | null>,
 	checkSensitiveLatch: () => Promise<CallToolResult | null>,
+	/** Receives the way to ask a person, for when no other gate allows the call. */
+	offerApproval?: (park: SkillCallApproval["park"]) => void,
 ): Promise<CallToolResult | null | undefined> {
 	const caller = classification.workflowCaller;
 	const { appSlug, appId, env } = agent;
@@ -103,9 +108,27 @@ export async function checkSkillToolConsent(
 			resolve(input),
 		);
 		const { consent, accountRevisionDigest } = decision;
-		if (!consent) return undefined;
-		if (!mount || !accountRevisionDigest || !options?.onSkillConsentVerified)
-			return noConsent();
+		if (
+			!consent ||
+			!mount ||
+			!accountRevisionDigest ||
+			!options?.onSkillConsentVerified
+		) {
+			const approval = skillCallApproval(
+				agent,
+				tool,
+				options,
+				{ ...input, mountDigest: mount?.mountDigest },
+				checkSensitiveLatch,
+			);
+			const resumed = await approval.resume();
+			if (resumed !== undefined) return resumed;
+			// Standing consent that no longer applies ends here; a call that
+			// never had one may still pass a gate configured for the tool.
+			if (consent) return (await approval.park()) ?? noConsent();
+			offerApproval?.(approval.park);
+			return undefined;
+		}
 		const blocked =
 			(await organizationApproval()) ?? (await checkSensitiveLatch());
 		if (blocked) return blocked;

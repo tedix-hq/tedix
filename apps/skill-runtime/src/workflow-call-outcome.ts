@@ -19,6 +19,8 @@ export function fullyRefusedWorkflowStep(receipts: unknown[]): string | null {
 		if (
 			!isRecord(receipt) ||
 			receipt.kind !== "workflow_mcp_call" ||
+			// Parked for a person; the resumed call records what came of it.
+			receipt.status === "waiting" ||
 			!isRecord(receipt.step)
 		)
 			continue;

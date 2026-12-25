@@ -9,6 +9,7 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
+import { isSkillToolCallApproval, wakeSkillToolRun } from "../skill-tool-run";
 import { settleOwnerToolCallApproval } from "./owner-tool-settle";
 import { settleRepoCommitApprovalIfNeeded } from "./repo-commit-approval-settle";
 import { homeRunProgress, nonNullRecord, nowIso } from "./runtime-shared";
@@ -37,6 +38,8 @@ export async function signalApprovalWorkflow(
 	context: BaseContext,
 	approval: TediApprovalRequest,
 ): Promise<void> {
+	if (isSkillToolCallApproval(approval.payload))
+		return wakeSkillToolRun(context, approval);
 	if (!approval.workflowId) return;
 	let instance: WorkflowInstance | undefined;
 	try {

@@ -6,6 +6,10 @@ import {
 	MCP_MODERN_PROTOCOL_VERSION,
 	MCP_PROTOCOL_VERSION_META_KEY,
 } from "@tedix/mcp-shared/protocol";
+import {
+	SKILL_CALL_APPROVAL_META_KEY,
+	SKILL_CALL_APPROVAL_PENDING_META_KEY,
+} from "@tedix/mcp-shared/tool-result";
 import { callToolResultText } from "./governance";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import { textToolRequestBinding } from "./destructive-approval-schema";
@@ -121,6 +125,85 @@ describe("destructive tool approval", () => {
 		);
 		expect(result?.isError).toBe(true);
 		expect(onSkillConsentVerified).toHaveBeenCalledTimes(1);
+
+		// Without current consent, a run that can wait asks a person instead.
+		const request = vi.fn();
+		Object.assign(agent.apiClient.mcpGovernance, {
+			requestSkillToolApproval: request,
+		});
+		Object.assign(agent.callerIdentity!, {
+			workflowIdempotencyKey: `wfidem_${"c".repeat(64)}`,
+			workflowStepName: "write-graph",
+		});
+		const args = { query: "MERGE (n) DETACH DELETE n", params: { space: "a" } };
+		const call = (mode?: "park" | "resume") =>
+			requireDestructiveToolApproval(agent, graphTool, graphTool.annotations, {
+				...options,
+				args,
+				extra: { _meta: mode ? { [SKILL_CALL_APPROVAL_META_KEY]: mode } : {} },
+			});
+		const pending = {
+			approvalRequestId: "33333333-3333-8333-8333-333333333333",
+			url: "https://os.example.test/work",
+		};
+		expect((await call())?._meta).toBeUndefined();
+		expect(request).not.toHaveBeenCalled();
+		request.mockResolvedValue({ status: "pending", ...pending });
+		for (const consent of [
+			null,
+			{ id: "consent-1", revokedAt: "2026-12-02T00:00:00.000Z" },
+		]) {
+			resolve.mockResolvedValue({ consent });
+			await expect(call("park")).resolves.toMatchObject({
+				isError: true,
+				_meta: { [SKILL_CALL_APPROVAL_PENDING_META_KEY]: pending },
+			});
+		}
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(request).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				args,
+				runId: "run-1",
+				callKey: `wfidem_${"c".repeat(64)}`,
+				mountDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+				create: true,
+			}),
+		);
+		request.mockResolvedValue({ status: "rejected", ...pending });
+		const rejected = await call("resume");
+		expect(rejected?.isError).toBe(true);
+		expect(rejected?._meta).toBeUndefined();
+		request.mockRejectedValue(new Error("api down"));
+		expect((await call("resume"))?.isError).toBe(true);
+		request.mockReset().mockResolvedValue({
+			status: "approved",
+			...pending,
+			evidence: {
+				approverId: "owner-1",
+				approvedAt: "2026-12-03T00:00:00.000Z",
+				presentedHash: "d".repeat(64),
+			},
+		});
+		await expect(call("resume")).resolves.toBeNull();
+		expect(request).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ create: false }),
+		);
+		expect(onApprovalEvidence).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				approverId: "owner-1",
+				approvalRequestId: pending.approvalRequestId,
+				singleUse: true,
+			}),
+		);
+		expect(onSkillConsentVerified).toHaveBeenCalledTimes(1);
+
+		// A person's click cannot lift the lock set by a sensitive read.
+		request.mockClear();
+		vi.mocked(
+			agent.apiClient.mcpGovernance.resolveRunSensitiveDataLatch,
+		).mockRejectedValue(new Error("latch unavailable"));
+		expect((await call("resume"))?.isError).toBe(true);
+		expect(request).not.toHaveBeenCalled();
 	});
 
 	it("fails closed when elicitation is unavailable", async () => {

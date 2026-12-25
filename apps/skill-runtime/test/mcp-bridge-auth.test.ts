@@ -181,6 +181,32 @@ test("typed credential miss crosses RPC and continuation pins the selected accou
 	for (const binding of forwardedBindings) assert.deepEqual(binding, recovery);
 });
 
+test("a parked call crosses RPC only for a step that can wait", async () => {
+	const approval = {
+		approvalRequestId: "33333333-3333-8333-8333-333333333333",
+		url: "https://os.example.test/work",
+	};
+	const hints: unknown[] = [];
+	const env = rpcEnv(({ params }) => {
+		hints.push(params?._meta?.["com.tedix/skillCallApproval"]);
+		return {
+			result: {
+				isError: true,
+				_meta: { "com.tedix/skillCallApprovalPending": approval },
+			},
+		};
+	});
+	assert.deepEqual(
+		await callMcpTool(env, props, { ...notionSearch, approval: "park" }),
+		{ __tedixApprovalPending: true, approval },
+	);
+	await assert.rejects(
+		callMcpTool(env, props, notionSearch),
+		/MCP_APPROVAL_PENDING/,
+	);
+	assert.deepEqual([...new Set(hints)], ["park", undefined]);
+});
+
 const readQuery = {
 	namespace: "planetscale_acme",
 	method: "planetscale_execute_read_query",

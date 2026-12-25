@@ -4,7 +4,9 @@ import type { AuditActorType } from "@tedix/db/queries/audit/write";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";
 import { assertOsApprovalAuthorization } from "../orpc-authorization";
 import { assertHomeMachineWriteOwner } from "../../services/home-machine-write";
+import { isActiveOwnerOrAdmin } from "../org-membership";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { isSkillToolCallApproval } from "./skill-tool-run";
 import {
 	isWorkPlatformApproval,
 	requirePlatformApprovalHuman,
@@ -45,6 +47,18 @@ export async function assertApprovalReviewAuthority(
 	if (request.actionType === HOME_MACHINE_WRITE_ACTION)
 		await assertHomeMachineWriteOwner(context, request);
 	else assertOsApprovalAuthorization(context);
+	if (
+		isSkillToolCallApproval(request.payload) &&
+		!(await isActiveOwnerOrAdmin(
+			context,
+			request.orgId,
+			requireSkillToolCallReviewer(context, request.orgId),
+		))
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only an active organization owner or admin can decide a skill's destructive call",
+		);
 }
 
 export function approvalAuditActorType(
@@ -53,6 +67,37 @@ export function approvalAuditActorType(
 	if (authType === "service-binding") return "service";
 	if (authType === "apikey") return "api_key";
 	return authType ?? "anonymous";
+}
+
+/** A signed-in person decides; no agent, tedi, key or policy stands in. */
+function requireSkillToolCallReviewer(
+	context: Pick<
+		BaseContext,
+		| "authType"
+		| "browserAgentSeat"
+		| "tediId"
+		| "user"
+		| "ownerHostSessionId"
+		| "externalAgentPrincipalId"
+		| "organizationId"
+	>,
+	organizationId: string | undefined,
+): string {
+	if (
+		context.authType !== "user" ||
+		!context.user?.sub ||
+		!organizationId ||
+		context.organizationId !== organizationId ||
+		context.tediId ||
+		context.ownerHostSessionId ||
+		context.externalAgentPrincipalId ||
+		context.browserAgentSeat
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only a signed-in organization owner or admin can decide a skill's destructive call",
+		);
+	return context.user.sub;
 }
 
 /** Resolve an approval request's deciding principal (approve or reject). */
@@ -76,6 +121,8 @@ export function resolveApprovalPrincipal(
 		return `user:${requirePlatformApprovalHuman(context, request.orgId)}`;
 	if (isWorkGmailDraftApproval(request.payload) && request.orgId)
 		return `user:${requireWorkGmailDraftReviewer(context, { orgId: request.orgId, payload: request.payload })}`;
+	if (isSkillToolCallApproval(request.payload))
+		return `user:${requireSkillToolCallReviewer(context, request.orgId)}`;
 	if (request.actionType === HOME_MACHINE_WRITE_ACTION) {
 		if (
 			context.authType !== "user" ||

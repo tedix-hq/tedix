@@ -89,6 +89,8 @@ import {
 	SetActionTypeOptInResponseSchema,
 	IssueSkillToolConsentInputSchema,
 	SkillToolConsentSchema,
+	RequestSkillToolApprovalInputSchema,
+	RequestSkillToolApprovalResponseSchema,
 	ResolveSkillToolConsentInputSchema,
 	ResolveSkillToolConsentResponseSchema,
 	OrganizationAutoApprovalSchema,
@@ -242,6 +244,15 @@ export const mcpGovernanceContract = oc
 			})
 			.input(ResolveSkillToolConsentInputSchema)
 			.output(ResolveSkillToolConsentResponseSchema),
+		requestSkillToolApproval: oc
+			.route({
+				method: "POST",
+				path: "/request-skill-tool-approval",
+				summary: "Park or consume a skill run's exact destructive tool call",
+				mcp: { hidden: true },
+			})
+			.input(RequestSkillToolApprovalInputSchema)
+			.output(RequestSkillToolApprovalResponseSchema),
 		resolveToolApprovalGrant: oc
 			.route({
 				method: "POST",

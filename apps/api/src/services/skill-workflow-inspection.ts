@@ -1,5 +1,6 @@
 import {
 	SkillWorkflowConnectionRecoverySchema,
+	SkillWorkflowToolApprovalSchema,
 	SkillWorkflowStepAuthorMetadataSchema,
 	type SkillWorkflowStep,
 	type SkillWorkflowToolCall,
@@ -178,6 +179,9 @@ export function parseSkillWorkflowRecords(
 			recordUnknown(parsedData, ["sensitiveOutput"]),
 		);
 		const authorMetadata = workflowAuthorMetadata(parsedData, sensitiveOutput);
+		const toolApproval = SkillWorkflowToolApprovalSchema.safeParse(
+			recordUnknown(parsedData, ["toolApproval"]),
+		).data;
 		const base = {
 			path: artifact.path,
 			name,
@@ -206,6 +210,7 @@ export function parseSkillWorkflowRecords(
 						),
 					}
 				: {}),
+			...(toolApproval ? { toolApproval } : {}),
 			provenance: "step_artifact" as const,
 			mimeType: artifact.mimeType,
 			sizeBytes: artifact.sizeBytes,

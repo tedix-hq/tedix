@@ -1,4 +1,5 @@
 import { RUNNER_AUXILIARY_PROXIES_SOURCE } from "./runner-auxiliary-proxies";
+import { RUNNER_CALL_APPROVAL_SOURCE } from "./runner-call-approval";
 import { FACTORY_WORK_DEFAULTS_SOURCE } from "./runner-factory-work-defaults";
 import {
 	MCP_COMPLETION_FAILURE_INSPECTOR_SOURCE,
@@ -45,6 +46,7 @@ function normalizeBridgeError(error) {
 }
 
 ${RUNNER_NETWORK_RECEIPTS_SOURCE}
+${RUNNER_CALL_APPROVAL_SOURCE}
 function buildMcpProxy(env, runContext) {
   const bridge = env.__MCP_BRIDGE__;
   if (!bridge || typeof bridge.call !== "function") {
@@ -65,6 +67,9 @@ function buildMcpProxy(env, runContext) {
               ));
             }
             const operation = (async () => {
+              // Nothing runs after a parked call: the resumed step repeats this
+              // attempt from its recorded calls and must reach the same point.
+              if (active.approvalRequired) throw active.approvalRequired.error;
               // Allocate before the first await so concurrent calls retain the
               // deterministic source-order ordinal for this attempt.
               const ordinal = active.nextOrdinal++;
@@ -84,6 +89,8 @@ function buildMcpProxy(env, runContext) {
                   method !== active.continuationBinding.method || requestDigest !== active.continuationBinding.requestDigest)) {
                 throw new NonRetryableError("MCP_CONNECTION_RECOVERY_CALL_CHANGED: the pending operation changed");
               }
+              const recorded = recordedWorkflowCall(active, { ordinal, namespace, method, requestDigest });
+              if (recorded) return replayWorkflowCall(active, recorded);
               const identity = await buildCallIdentity(
                 runContext.runId,
                 runContext.executionEpoch,
@@ -123,6 +130,7 @@ function buildMcpProxy(env, runContext) {
               };
               await persistArtifact(env, { path, value: started, outcome: "pending", attempt: active.attempt });
               let tediTaskReference;
+              let parked = false;
               try {
                 const bridgeResult = await observeRpcCall(bridge.call({
                   namespace,
@@ -132,7 +140,17 @@ function buildMcpProxy(env, runContext) {
                   sensitiveOutput: active.sensitiveEvidence,
                   receiptStepCount: active.nativeStepCount || active.stepCount,
                   ...(active.continuationBinding ? { connectionBinding: active.continuationBinding.recovery } : {}),
+                  ...(canParkWorkflowCall(active) ? { approval: isParkedWorkflowCall(active, ordinal) ? "resume" : "park" } : {}),
                 }), namespace + "." + method);
+                if (bridgeResult && bridgeResult.__tedixApprovalPending === true) {
+                  const error = new NonRetryableError("MCP_APPROVAL_PENDING: " + namespace + "." + method + " waits for a person to approve it");
+                  if (!active.approvalRequired) {
+                    active.approvalRequired = { error, approval: bridgeResult.approval, ordinal, namespace, method, requestDigest };
+                  }
+                  parked = true;
+                  await persistArtifact(env, { path, value: { ...started, status: "waiting" }, outcome: "pending", attempt: active.attempt });
+                  throw error;
+                }
                 if (bridgeResult && bridgeResult.__tedixConnectionRequired === true) {
                   const recovery = bridgeResult.recovery;
                   if (!recovery || typeof recovery.connectionInstanceId !== "string" ||
@@ -182,8 +200,13 @@ function buildMcpProxy(env, runContext) {
                   outcome: "success",
                   attempt: active.attempt,
                 });
+                const completed = { ordinal, namespace, method, requestDigest, value: stringifyWorkflowJson(result) };
+                recordWorkflowCall(active, completed);
+                // An engine retry of the resumed step must not send it again.
+                if (isParkedWorkflowCall(active, ordinal)) pushWorkflowArray(active.approvalContinuation.recordedCalls, completed);
                 return result;
               } catch (error) {
+                if (parked) throw error;
                 await persistArtifact(env, {
                   path,
                   value: {
@@ -201,7 +224,16 @@ function buildMcpProxy(env, runContext) {
                   outcome: "failure",
                   attempt: active.attempt,
                 });
-                throw normalizeBridgeError(error);
+                const failure = normalizeBridgeError(error);
+                recordWorkflowCall(active, {
+                  ordinal, namespace, method, requestDigest,
+                  error: {
+                    name: failure && failure.name ? workflowString(failure.name) : "Error",
+                    message: failure && failure.message ? workflowString(failure.message) : workflowString(failure),
+                    permanent: failure instanceof NonRetryableError,
+                  },
+                });
+                throw failure;
               }
             })();
             return trackWorkflowOperation(active, operation);

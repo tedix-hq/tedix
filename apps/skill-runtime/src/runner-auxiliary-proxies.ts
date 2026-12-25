@@ -26,6 +26,7 @@ function buildEvidenceProxy(env, runContext) {
       ));
     }
     const operation = (async () => {
+      active.unrecordedCall = true;
       const ordinal = active.nextOrdinal++;
       const workflow = {
         stepName: active.stepName,
@@ -92,7 +93,8 @@ function buildReasonProxy(env, runContext) {
         ));
       }
       const operation = (async () => {
-        const ordinal = active.nextOrdinal++;
+        active.unrecordedCall = true;
+      const ordinal = active.nextOrdinal++;
         const workflow = {
           stepName: active.stepName,
           stepCount: active.stepCount,

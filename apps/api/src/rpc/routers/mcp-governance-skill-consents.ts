@@ -1,13 +1,6 @@
 import { SkillToolConsentMountSchema } from "@tedix/api-contract/schemas/mcp-governance";
-import {
-	readPinnedCapabilityManifest,
-	type CapabilityManifest,
-} from "@tedix/api-contract/utils/skill-manifest";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
-import { resolveSkillMcpNamespaceSlugs } from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import {
 	insertSkillToolConsent,
 	listSkillToolConsents as listConsents,
@@ -27,8 +20,11 @@ import {
 	hasVerifiedUserScope,
 	serviceOs,
 } from "./mcp-governance-context";
-
-const activeStates = new Set(["active", "proven", "crystallized"]);
+import {
+	ACTIVE_SKILL_STATES,
+	canBindDeclaredTool,
+	readLiveSkillToolRun,
+} from "./skill-tool-run";
 
 async function consentReviewer(context: BaseContext) {
 	const organizationId = requireOrgId(context);
@@ -47,35 +43,6 @@ async function consentReviewer(context: BaseContext) {
 			"Only an active organization owner or admin can manage skill tool consent",
 		);
 	return { organizationId, userId };
-}
-
-async function canBindDeclaredTool(
-	context: BaseContext,
-	organizationId: string,
-	input: {
-		skillId: string;
-		namespace: string;
-		method: string;
-		appSlug: string;
-	},
-	manifest: CapabilityManifest | null,
-) {
-	if (
-		manifest?.expectedAnnotations.destructive !== true ||
-		manifest.expectedAnnotations.readOnly === true ||
-		!manifest.mcp[input.namespace]?.includes(input.method) ||
-		!Object.hasOwn(manifest.mcp, input.namespace)
-	)
-		return false;
-	const { namespaceToSlug } = await resolveSkillMcpNamespaceSlugs(context.db, {
-		organizationId,
-		skillId: input.skillId,
-		namespaces: [input.namespace],
-	});
-	return (
-		Object.hasOwn(namespaceToSlug, input.namespace) &&
-		namespaceToSlug[input.namespace] === input.appSlug
-	);
 }
 
 export const issueSkillToolConsent = authOs.issueSkillToolConsent
@@ -100,7 +67,7 @@ export const issueSkillToolConsent = authOs.issueSkillToolConsent
 				expectedSkillRevision: input.skillRevision,
 			});
 		if (
-			!activeStates.has(skill.lifecycleState ?? "") ||
+			!ACTIVE_SKILL_STATES.has(skill.lifecycleState ?? "") ||
 			!(await canBindDeclaredTool(
 				context,
 				organizationId,
@@ -230,42 +197,21 @@ export const resolveSkillToolConsent =
 			consent.method !== input.method
 		)
 			return refused;
-		const [run, skill, activeReviewer] = await Promise.all([
-			getSkillRun(
-				context.db,
-				input.runId,
-				input.organizationId,
-				context.env.ENVIRONMENT,
-			),
-			getSkillEntry(context.db, input.skillId, input.organizationId),
+		const [live, activeReviewer] = await Promise.all([
+			readLiveSkillToolRun(context, input),
 			isActiveOwnerOrAdmin(context, input.organizationId, consent.consentedBy),
 		]);
-		const workflow = (skill?.files as Record<string, string> | null)?.[
+		const workflow = (live?.skill.files as Record<string, string> | null)?.[
 			"scripts/workflow.ts"
 		];
 		if (
 			!activeReviewer ||
-			!run ||
-			run.skillId !== input.skillId ||
-			run.tediId !== input.tediId ||
-			run.skillRevision !== consent.skillRevision ||
-			run.workflowSourceHash !== consent.workflowSha256 ||
-			run.executionEpoch !== input.executionEpoch ||
-			run.workflowRetiredAt ||
-			run.restartRequestedAt ||
-			run.certification ||
-			run.status !== "running" ||
-			!skill ||
-			!activeStates.has(skill.lifecycleState ?? "") ||
-			skill.revision !== consent.skillRevision ||
+			!live ||
+			live.run.skillRevision !== consent.skillRevision ||
+			live.run.workflowSourceHash !== consent.workflowSha256 ||
+			live.skill.revision !== consent.skillRevision ||
 			!workflow ||
-			(await sha256Hex(workflow)) !== consent.workflowSha256 ||
-			!(await canBindDeclaredTool(
-				context,
-				input.organizationId,
-				input,
-				readPinnedCapabilityManifest(run.capabilityManifest),
-			))
+			(await sha256Hex(workflow)) !== consent.workflowSha256
 		)
 			return refused;
 		return { consent, accountRevisionDigest: consent.accountRevisionDigest };

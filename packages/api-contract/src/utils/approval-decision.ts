@@ -1,3 +1,4 @@
+import { SKILL_TOOL_CALL_KIND } from "../schemas/mcp-governance";
 import { asRecord } from "./is-record";
 
 export interface ApprovalDecision {
@@ -277,6 +278,29 @@ export function approvalDecision(input: {
 					: credential
 						? "This creates or changes a credential. Approve only if you or your agent started it."
 						: "Check the inputs before allowing this call.",
+		};
+	}
+	if (
+		input.actionType === "mcp.tool_call" &&
+		input.payload?.kind === SKILL_TOOL_CALL_KIND
+	) {
+		const title = approvalActionTitle(input.description);
+		const { stepName, toolId } = input.payload;
+		return {
+			what: title ? `${title}.` : "Run a skill's destructive tool call.",
+			details: [
+				...details,
+				...(typeof stepName === "string" ? [`Step: ${stepName}`] : []),
+				...(typeof toolId === "string" ? [`Tool: ${toolId}`] : []),
+			],
+			whyNow:
+				"The skill run stopped before this call and waits. No standing consent covers it.",
+			ifApproved:
+				"The run continues and makes this exact call once. Its other destructive calls still ask.",
+			ifRejected: "The call does not run and the skill run stops there.",
+			recommendation: "rejected",
+			reason:
+				"This tool can change or delete data outside Tedix. Read the full arguments in the request details before allowing it.",
 		};
 	}
 	const riskTier =

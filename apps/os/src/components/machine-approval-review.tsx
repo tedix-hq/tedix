@@ -1,3 +1,4 @@
+import { SKILL_TOOL_CALL_KIND } from "@tedix/api-contract/schemas/mcp-governance";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -44,6 +45,17 @@ export function machineApprovalData(payload: unknown) {
 			operation: toolName.replaceAll("_", " "),
 			risk: "machine write",
 			args: redactMachineApproval(payload.call.input),
+		};
+	}
+	if (isRecord(payload) && payload.kind === SKILL_TOOL_CALL_KIND) {
+		const text = (value: unknown) =>
+			typeof value === "string" ? value : "Unknown";
+		return {
+			principal: `${text(payload.skillName)} (revision ${String(payload.skillRevision ?? "unknown")})`,
+			tool: text(payload.toolId),
+			operation: `${text(payload.appSlug)}, step ${text(payload.stepName)}`,
+			risk: "can change or delete data",
+			args: redactMachineApproval(payload.args ?? {}),
 		};
 	}
 	if (!isRecord(payload) || payload.kind !== "mcp_machine_tool_call")
@@ -139,10 +151,13 @@ export function ApprovalFileTargets({ args }: { args: unknown }) {
 export function MachineApprovalReview({ payload }: { payload: unknown }) {
 	const data = machineApprovalData(payload);
 	if (!data) return null;
+	const skillCall = isRecord(payload) && payload.kind === SKILL_TOOL_CALL_KIND;
 	const ownerReview =
 		isRecord(payload) && payload.kind === "home_machine_write";
 	return (
-		<section aria-label="Machine action details">
+		<section
+			aria-label={skillCall ? "Skill call details" : "Machine action details"}
+		>
 			{ownerReview ? (
 				<p>
 					Only the computer’s owner can approve this request. No active grant
@@ -154,7 +169,9 @@ export function MachineApprovalReview({ payload }: { payload: unknown }) {
 			<Collapsible defaultOpen={!fileTargets(data.args).length}>
 				<CollapsibleDefaultTrigger>Action details</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
-					<p>Machine: {data.principal}</p>
+					<p>
+						{skillCall ? "Skill" : "Machine"}: {data.principal}
+					</p>
 					<p>Tool: {data.tool}</p>
 					<p>Operation: {data.operation}</p>
 					<p>Rule risk: {data.risk.replaceAll("_", " ")}</p>

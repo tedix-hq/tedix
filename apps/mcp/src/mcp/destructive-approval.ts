@@ -52,6 +52,7 @@ import {
 } from "./approval-automatic";
 import { classifyApproval } from "./approval-classify";
 import { checkSkillToolConsent } from "./approval-skill-consent";
+import { INPUT_REQUIRED_META_KEY } from "./mrtr";
 import { boundedStep, GatewayStepDeadlineError } from "./phase-timings";
 import { REQUEST_WORK_PLATFORM_APPROVAL } from "@tedix/api-contract/schemas/work-platform-approval";
 import { REQUEST_WORK_GMAIL_DRAFT } from "@tedix/api-contract/schemas/work-gmail-draft";
@@ -66,6 +67,39 @@ export async function requireDestructiveToolApproval(
 	tool: ApprovalTool,
 	annotations?: ToolAnnotations | null,
 	options?: DestructiveApprovalOptions,
+): Promise<CallToolResult | null> {
+	let park: (() => Promise<CallToolResult | null | undefined>) | undefined;
+	const refusal = await decideDestructiveToolApproval(
+		agent,
+		tool,
+		annotations,
+		options,
+		(offered) => {
+			park = offered;
+		},
+	);
+	// Typed outcomes (a check that could not run, an open approval request)
+	// keep their own recovery; only a plain refusal becomes a question.
+	const typed = Object.keys(refusal?._meta ?? {}).some(
+		(key) => key !== INPUT_REQUIRED_META_KEY,
+	);
+	if (!refusal || !park || typed) return refusal;
+	try {
+		const parked = await park();
+		return parked === undefined ? refusal : parked;
+	} catch {
+		return refusal;
+	}
+}
+
+async function decideDestructiveToolApproval(
+	agent: ApprovalContext,
+	tool: ApprovalTool,
+	annotations: ToolAnnotations | null | undefined,
+	options: DestructiveApprovalOptions | undefined,
+	offerSkillCallApproval: (
+		park: () => Promise<CallToolResult | null | undefined>,
+	) => void,
 ): Promise<CallToolResult | null> {
 	agent = checkApprovalCaller(agent, tool);
 	// Sensitive-data latch. Read once per call, only when a run is involved.
@@ -228,6 +262,7 @@ export async function requireDestructiveToolApproval(
 		options,
 		organizationApproval,
 		automaticApproval,
+		offerSkillCallApproval,
 	);
 	if (skillConsent !== undefined) return skillConsent;
 	const platformDecision = await checkPlatformAuthorization(

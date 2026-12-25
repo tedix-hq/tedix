@@ -916,6 +916,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		endpointScope: true,
 	},
 	"mcpGovernance/resolveSkillToolConsent": { hidden: true },
+	"mcpGovernance/requestSkillToolApproval": { hidden: true },
 	"mcpGovernance/resolveToolApprovalGrant": { hidden: true },
 	"mcpGovernance/resolveWorkItemAuthorization": { hidden: true },
 	"mcpGovernance/resolveActionTypeOptIn": { hidden: true },

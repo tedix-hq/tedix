@@ -156,6 +156,25 @@ checks the tool's setup before you save. You need the Update apps permission.
 This is how you classify tools from an outside server that does not describe
 its own tools.
 
+#### When a skill run needs one of these actions
+
+A skill can run on a schedule, with nobody watching. If it reaches a tool call
+that deletes or overwrites data, and no owner has agreed to that call in
+advance, the run pauses at that step. **Needs you** shows the skill, the tool
+and everything the call would send. An owner or admin decides:
+
+- **Approve** sends that one call, once, and the run continues.
+- **Reject** sends nothing, and the step fails with the reason.
+
+The request closes after 24 hours without a decision. Changed arguments, or a
+change to the tool or its connection, need a new decision. A step that has
+already used the network or a model directly cannot pause safely, so its call
+is refused instead.
+
+An owner can also agree in advance to one tool in one version of a skill.
+That consent ends when it expires, when someone revokes it, or when the skill,
+tool or connection changes. The next call then waits for a decision again.
+
 Home dispatches eligible work immediately, waking a standby tedi when needed.
 The work goes to the tedi Home chose; Home does not move it to another tedi
 afterwards. Its Activity receipt identifies the task, tedi, and outcome. **This should

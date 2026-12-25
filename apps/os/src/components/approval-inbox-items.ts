@@ -1,5 +1,6 @@
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
+import { SKILL_TOOL_CALL_KIND } from "@tedix/api-contract/schemas/mcp-governance";
 import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
 import { isUrgentRuntimeApproval } from "@tedix/api-contract/utils/deck-ask";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -204,13 +205,15 @@ export function runtimeApprovalItem(
 				? "The same agent can retry this read once."
 				: enrollment
 					? "The runner will finish enrollment when it retries on the same machine."
-					: payload.kind === "mcp_machine_tool_call"
-						? "The same machine session must retry this call."
-						: toolCall || approval.actionType === HOME_MACHINE_WRITE_ACTION
-							? "It runs once now."
-							: payload.kind === "home_tool_write"
-								? "The change runs now."
-								: "The tedi continues.",
+					: payload.kind === SKILL_TOOL_CALL_KIND
+						? "The skill run continues with this call."
+						: payload.kind === "mcp_machine_tool_call"
+							? "The same machine session must retry this call."
+							: toolCall || approval.actionType === HOME_MACHINE_WRITE_ACTION
+								? "It runs once now."
+								: payload.kind === "home_tool_write"
+									? "The change runs now."
+									: "The tedi continues.",
 		technical: approval.description,
 		raw: {
 			description: approval.description,

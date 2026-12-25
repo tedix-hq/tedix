@@ -3,6 +3,7 @@ import type { ApprovalRequest } from "../contracts/tedi-approvals";
 import type { DeckCard } from "../schemas/attention";
 import type { DecisionLearningModel } from "../schemas/decision-learning";
 import { HOME_MACHINE_WRITE_ACTION } from "../schemas/machine-constants";
+import { SKILL_TOOL_CALL_KIND } from "../schemas/mcp-governance";
 import {
 	classifyDeckCard,
 	type DeckRoutingPolicy,
@@ -177,6 +178,7 @@ export function projectDeckCards(input: {
 			classified.destination === "feed" &&
 			(isUrgentRuntimeApproval(row) ||
 				row.payload.kind === "mcp_machine_tool_call" ||
+				row.payload.kind === SKILL_TOOL_CALL_KIND ||
 				row.actionType === HOME_MACHINE_WRITE_ACTION) &&
 			row.review.decisionMode === "approve_or_reject"
 				? { ...classified, destination: "deck" as const, reason: "person_ask" }

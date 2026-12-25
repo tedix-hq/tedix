@@ -111,13 +111,13 @@ export function skillRuntimeStubKey(
 
 // Bump when DISPATCH_SHIM source changes so cached isolates from a previous
 // deploy don't shadow updated routing logic.
-export const DISPATCH_SHIM_VERSION = "v54-step-nonretryable-data";
+export const DISPATCH_SHIM_VERSION = "v55-parked-call-approval";
 
 // Bump when loader-side bridges or host orchestration change the observable
 // semantics of an already-started execution epoch. Exact tenant module sources
 // are hashed separately; this covers the TypeScript bridge implementations
 // that cannot be introspected from a deployed Worker at runtime.
-export const WORKFLOW_BRIDGE_COMPATIBILITY_VERSION = "v9-workflow-tedi-origin";
+export const WORKFLOW_BRIDGE_COMPATIBILITY_VERSION = "v10-parked-call-approval";
 
 function createMcpBridgeProps(
 	input: LoadSkillRuntimeInput,

@@ -38,7 +38,10 @@ import {
 	attachCodeModeWidgetMetadata,
 	innerToolError,
 } from "./codemode-results";
-import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
+import {
+	SKILL_CALL_APPROVAL_PENDING_META_KEY,
+	unwrapCallToolResult,
+} from "@tedix/mcp-shared/tool-result";
 import {
 	runSerializedSideEffect,
 	CodeModePayloadBudgetError,
@@ -149,7 +152,10 @@ export async function executeCodeModeInnerTool(
 		});
 		admitted = true;
 		if (admission.failure) {
-			if (admission.failure._meta?.[INPUT_REQUIRED_META_KEY]) {
+			if (
+				admission.failure._meta?.[INPUT_REQUIRED_META_KEY] ||
+				admission.failure._meta?.[SKILL_CALL_APPROVAL_PENDING_META_KEY]
+			) {
 				executionRefs.approvalResult = admission.failure;
 			}
 			throw new Error(callToolResultText(admission.failure));

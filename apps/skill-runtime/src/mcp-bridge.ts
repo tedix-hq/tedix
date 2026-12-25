@@ -17,6 +17,8 @@ import { isMethodAllowed } from "@tedix/api-contract/utils/skill-manifest";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	McpConnectionRequiredError,
+	McpSkillCallApprovalPendingError,
+	SKILL_CALL_APPROVAL_META_KEY,
 	type ConnectionRecovery,
 	readConnectionRecovery,
 } from "@tedix/mcp-shared/tool-result";
@@ -118,6 +120,8 @@ export interface McpCallRequest {
 	sensitiveOutput?: boolean;
 	receiptStepCount?: number;
 	connectionBinding?: ConnectionRecovery;
+	/** Whether the shim can wait for a person's decision on this call. */
+	approval?: "park" | "resume";
 }
 
 /**
@@ -241,6 +245,8 @@ export async function callMcpTool(
 			// do not reliably survive the native Workflow/RPC error boundary.
 			return { __tedixConnectionRequired: true, recovery: error.recovery };
 		}
+		if (error instanceof McpSkillCallApprovalPendingError && request.approval)
+			return { __tedixApprovalPending: true, approval: error.approval };
 		throw error;
 	}
 }
@@ -358,6 +364,11 @@ async function executeMcpTool(
 		params._meta = {
 			...params._meta,
 			"tedix/expectedConnection": connectionBinding,
+		};
+	if (request.approval === "park" || request.approval === "resume")
+		params._meta = {
+			...params._meta,
+			[SKILL_CALL_APPROVAL_META_KEY]: request.approval,
 		};
 	const expected = props.manifest.expectedAnnotations;
 	if (expected) {

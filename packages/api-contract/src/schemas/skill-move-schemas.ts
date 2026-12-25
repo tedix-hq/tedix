@@ -174,6 +174,13 @@ export const SkillWorkflowConnectionRecoverySchema = z
 	})
 	.strict();
 
+/** The parked tool call a workflow wait stands for. */
+export const SkillWorkflowToolApprovalSchema = z.object({
+	approvalRequestId: z.uuid(),
+	namespace: z.string().min(1),
+	method: z.string().min(1),
+});
+
 export const SkillWorkflowStepAuthorMetadataSchema = z
 	.object({
 		purpose: z.string().min(1).max(500).optional(),
@@ -248,6 +255,7 @@ export const SkillWorkflowStepSchema = z.object({
 	idempotencyRequested: z.boolean().nullable().optional(),
 	providerConfirmation: z.string().nullable().optional(),
 	connectionRecovery: SkillWorkflowConnectionRecoverySchema.optional(),
+	toolApproval: SkillWorkflowToolApprovalSchema.optional(),
 });
 export type SkillWorkflowStep = z.infer<typeof SkillWorkflowStepSchema>;
 

@@ -13,6 +13,44 @@ export const CONNECTION_RECOVERY_META_KEY = "tedix/connectionRecovery";
  */
 export const CREDENTIAL_MISSING_META_KEY = "tedix/credentialMissing";
 
+/**
+ * Request metadata from the workflow bridge. "park" says this run can wait for
+ * a person to decide the call; "resume" says it already waited for this one.
+ */
+export const SKILL_CALL_APPROVAL_META_KEY = "com.tedix/skillCallApproval";
+
+/** Set by the gateway only, when it parked a skill run's call for a decision. */
+export const SKILL_CALL_APPROVAL_PENDING_META_KEY =
+	"com.tedix/skillCallApprovalPending";
+
+/** The open approval request a parked skill call waits for. */
+export interface PendingSkillCallApproval {
+	approvalRequestId: string;
+	url: string;
+}
+
+export function readPendingSkillCallApproval(
+	value: unknown,
+): PendingSkillCallApproval | null {
+	if (!value || typeof value !== "object") return null;
+	const { approvalRequestId, url } = value as Record<string, unknown>;
+	if (
+		typeof approvalRequestId !== "string" ||
+		!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(approvalRequestId) ||
+		typeof url !== "string"
+	)
+		return null;
+	return { approvalRequestId, url };
+}
+
+export class McpSkillCallApprovalPendingError extends Error {
+	readonly code = "MCP_APPROVAL_PENDING";
+	constructor(readonly approval: PendingSkillCallApproval) {
+		super("MCP_APPROVAL_PENDING: this call waits for a person to approve it");
+		this.name = "McpSkillCallApprovalPendingError";
+	}
+}
+
 /** A canonical credential miss before any provider operation was attempted. */
 export interface ConnectionRecovery {
 	providerId: string;
@@ -186,6 +224,10 @@ export function unwrapCallToolResult(
 			metadata?.[CONNECTION_RECOVERY_META_KEY],
 		);
 		if (recovery) throw new McpConnectionRequiredError(recovery);
+		const approval = readPendingSkillCallApproval(
+			metadata?.[SKILL_CALL_APPROVAL_PENDING_META_KEY],
+		);
+		if (approval) throw new McpSkillCallApprovalPendingError(approval);
 		const message = content ? joinedTextContent(content) : null;
 		throw new McpToolError(message ?? "Tool call failed", record._meta);
 	}

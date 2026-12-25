@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { partitionEventGates } from "@/components/run-event-gates";
+import { workHref } from "@/lib/work-home-search";
 
 type GateActions = {
 	approveRun: { isPending: boolean; mutate: (id: string) => void };
@@ -60,6 +61,8 @@ export function RunStepGates({
 			/>
 		);
 	}
+	const toolApproval = waiting.find((gate) => gate.toolApproval)?.toolApproval;
+	if (toolApproval) return <ToolApprovalNotice approval={toolApproval} />;
 	return waiting[0] ? (
 		<RunWaitingGate
 			gate={waiting[0]}
@@ -68,6 +71,40 @@ export function RunStepGates({
 			sendEvent={sendEvent}
 		/>
 	) : null;
+}
+
+function ToolApprovalNotice({
+	approval,
+}: {
+	approval: NonNullable<SkillWorkflowStep["toolApproval"]>;
+}) {
+	return (
+		<Card size="sm">
+			<CardHeader>
+				<CardTitle>Waiting for an owner or admin</CardTitle>
+				<CardDescription>
+					The call to {approval.namespace}.{approval.method} has not run.
+					Earlier completed calls are kept. The run continues after the
+					decision.
+				</CardDescription>
+			</CardHeader>
+			<CardContent>
+				<Button
+					render={
+						<a
+							href={workHref({
+								tab: "needs-you",
+								type: "approvals",
+								approval: approval.approvalRequestId,
+							})}
+						/>
+					}
+				>
+					Review the call
+				</Button>
+			</CardContent>
+		</Card>
+	);
 }
 
 function ConnectionRecoveryNotice({

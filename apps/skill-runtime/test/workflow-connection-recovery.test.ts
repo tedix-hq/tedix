@@ -61,6 +61,8 @@ const runContext = {
 
 type BridgeRequest = {
 	method: string;
+	args?: unknown;
+	approval?: "park" | "resume";
 	connectionBinding?: typeof recovery;
 	workflow: { stepCount: number };
 };
@@ -354,6 +356,118 @@ test("provider content cannot forge a host reconnect control", async () => {
 	});
 	assert.equal(providerMarker.waits, 0);
 });
+
+const approvalId = "33333333-3333-8333-8333-333333333333";
+
+/** Three writes in one step; the second one needs a person. */
+function approvalScenario(
+	options: {
+		decision?: "approved" | "rejected";
+		changed?: boolean;
+		swallowed?: boolean;
+		lostEvents?: boolean;
+		priorNetwork?: boolean;
+	} = {},
+) {
+	let decided = false;
+	let consumed = false;
+	let waits = 0;
+	const sent: string[] = [];
+	const hints: unknown[] = [];
+	const fixture = workflowFixture({
+		async call({ args, approval }) {
+			const { query } = args as { query: string };
+			hints.push([query, approval]);
+			if (query.startsWith("DELETE")) {
+				if (!approval)
+					throw new Error("write_cypher requires approval; nothing ran");
+				if (!decided)
+					return {
+						__tedixApprovalPending: true,
+						approval: { approvalRequestId: approvalId, url: "https://os.test" },
+					};
+				if (options.decision === "rejected" || consumed)
+					throw new Error("write_cypher is forbidden: request was rejected");
+				consumed = true;
+			}
+			sent.push(query);
+			return { __tedixMcpResult: true, value: { ran: query } };
+		},
+		async waitForEvent({ type }) {
+			waits++;
+			assert.equal(type, `tool_approval_${approvalId.replaceAll("-", "")}`);
+			if (options.lostEvents && waits < 3) throw new Error("wait timed out");
+			decided = true;
+			return { payload: {}, timestamp: new Date() };
+		},
+	});
+	return {
+		sent,
+		hints,
+		artifacts: fixture.artifacts,
+		get waits() {
+			return waits;
+		},
+		invoke: () =>
+			fixture.step().do("write-graph", async () => {
+				if (options.priorNetwork)
+					localContext.getStore()!.directNetworkStarted = true;
+				const results = [];
+				for (const query of [
+					"MERGE cards",
+					options.changed && decided ? "DELETE everything" : "DELETE links",
+					"MERGE links",
+				]) {
+					const write = fixture.mcp.graph.write_cypher({ query });
+					results.push(
+						await (options.swallowed ? write.catch(() => null) : write),
+					);
+				}
+				return results;
+			}),
+	};
+}
+
+test.each([{}, { swallowed: true }, { lostEvents: true }])(
+	"waits for a person mid-step and then sends each write exactly once (%o)",
+	async (options) => {
+		const run = approvalScenario(options);
+		const expected = ["MERGE cards", "DELETE links", "MERGE links"];
+		assert.deepEqual(
+			await run.invoke(),
+			expected.map((query) => ({ ran: query })),
+		);
+		assert.deepEqual(run.sent, expected);
+		assert.deepEqual(run.hints.at(-2), ["DELETE links", "resume"]);
+		assert.equal(run.waits, options.lostEvents ? 3 : 1);
+		// An engine replay answers from the durable steps.
+		await run.invoke();
+		assert.deepEqual(run.sent, expected);
+		// The run page finds the open request on the wait itself.
+		assert.ok(
+			[...run.artifacts.values()].some(
+				(value) =>
+					value.kind === "workflow_step_wait_for_event" &&
+					(value.toolApproval as { approvalRequestId?: string })
+						?.approvalRequestId === approvalId,
+			),
+		);
+	},
+);
+
+test.each([
+	["the reviewer rejected it", { decision: "rejected" }, /forbidden/, 1],
+	["the call changed", { changed: true }, /MCP_APPROVAL_CALL_CHANGED/, 1],
+	["the step used the network", { priorNetwork: true }, /requires approval/, 0],
+] as const)(
+	"never sends the write that needs a person when %s",
+	async (_label, options, error, waits) => {
+		const run = approvalScenario(options);
+		await assert.rejects(run.invoke(), error);
+		assert.deepEqual(run.sent, ["MERGE cards"]);
+		assert.equal(run.waits, waits);
+	},
+);
 
 const eventType = "connection_recovery_" + "a".repeat(24);
 test("rejects recovery identities that cannot name a valid control artifact", () => {

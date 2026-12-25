@@ -33,6 +33,11 @@ import {
 	normalizeCanonicalApprovalRequest,
 } from "./tedi-approval-payload";
 import { settleResolvedApproval } from "./tedi-approval-settlement";
+import {
+	isSkillToolCallApproval,
+	SKILL_RUN_ENDED,
+	skillToolRunWaits,
+} from "./skill-tool-run";
 
 const approvalsOs = implement(tediApprovalsContract).$context<BaseContext>();
 const authedOs = approvalsOs.use(withAuth);
@@ -75,6 +80,12 @@ export const resolveApprovalProcedure = authedOs.resolve
 		}
 
 		assertApprovalStillPending(observed);
+		if (
+			input.status === "approved" &&
+			isSkillToolCallApproval(observed.payload) &&
+			!(await skillToolRunWaits(context, observed))
+		)
+			throw createError(ErrorCodes.CONFLICT, SKILL_RUN_ENDED);
 		const usesPilotProposal =
 			isPilotTediApprovalProposal(observed) &&
 			usesOrganizationStore(context.env, observed.orgId);

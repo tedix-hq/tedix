@@ -126,6 +126,8 @@ function wrapStep(step, env, timeline, runContext) {
     let logicalCount = null;
     let recoveryRound = 0;
     let continuationBinding = null;
+    let approvalContinuation = null;
+    let approvalRounds = 0;
     let activeContext = null;
     const callback = async (ctx) => {
       logicalCount = logicalCount || ctx.step.count;
@@ -176,6 +178,9 @@ function wrapStep(step, env, timeline, runContext) {
           stepCount: logicalCount,
           nativeStepCount: ctx.step.count,
           continuationBinding,
+          approvalContinuation,
+          recordedCalls: [],
+          recordedChars: 0,
           attempt: ctx.attempt,
           phase: "run",
           stepPathSegment: encodedStepName,
@@ -187,7 +192,9 @@ function wrapStep(step, env, timeline, runContext) {
         };
         const logicalContext = { ...ctx, step: { ...ctx.step, count: logicalCount } };
         const value = await runWithWorkflowCallContext(activeContext, () => fn(logicalContext));
-        if (value && (value.__tedixPendingConnection || value.__tedixNonRetryableFailure)) {
+        // Tenant code may have caught the pending call; the step still waits.
+        if (activeContext.approvalRequired) throw activeContext.approvalRequired.error;
+        if (value && (value.__tedixPendingConnection || value.__tedixPendingApproval || value.__tedixNonRetryableFailure)) {
           throw new NonRetryableError("WORKFLOW_RESERVED_RESULT: reserved step output");
         }
         const durationMs = workflowNowMs() - t0;
@@ -247,6 +254,8 @@ function wrapStep(step, env, timeline, runContext) {
             logicalCount,
           };
         }
+        const pendingApproval = parkedWorkflowStep(activeContext, logicalCount);
+        if (pendingApproval) return pendingApproval;
         const durationMs = workflowNowMs() - t0;
 		const failure = sensitiveOutput
 			? redactedErrorSnapshot()
@@ -300,6 +309,8 @@ function wrapStep(step, env, timeline, runContext) {
         rollback: async (rollbackContext) => {
           // A pending credential step never executed a provider operation.
           if (rollbackContext.output && rollbackContext.output.__tedixPendingConnection === true) return;
+          // The resumed step carries this one's completed calls and rolls them back.
+          if (rollbackContext.output && rollbackContext.output.__tedixPendingApproval === true) return;
           // A failed step has no output of its own.
           if (rollbackContext.output && rollbackContext.output.__tedixNonRetryableFailure === true) {
             rollbackContext = { ...rollbackContext, output: undefined };
@@ -433,6 +444,23 @@ function wrapStep(step, env, timeline, runContext) {
           value = wrappedRollback
             ? await step.do(name, callback, wrappedRollback)
             : await step.do(name, callback);
+        }
+        if (value && value.__tedixPendingApproval === true) {
+          const { approval, call } = value;
+          approvalRounds = approvalContinuation && approvalContinuation.approvalRequestId === approval.approvalRequestId ? approvalRounds + 1 : 1;
+          if (approvalRounds > APPROVAL_WAIT_ROUNDS) {
+            throw new NonRetryableError("MCP_APPROVAL_EXPIRED: nobody decided " + call.namespace + "." + call.method + "; it did not run");
+          }
+          logicalCount = value.logicalCount;
+          approvalContinuation = { approvalRequestId: approval.approvalRequestId, call, recordedCalls: value.recordedCalls };
+          // The event is only a wake-up. The next round asks for the decision
+          // again, so a lost event or an ended wait costs a check, not the run.
+          await wrapped.waitForEvent("Approval " + sliceWorkflowString(approval.approvalRequestId, 0, 8) + " " + approvalRounds, {
+            type: approvalEventType(approval.approvalRequestId),
+            timeout: APPROVAL_WAIT_TIMEOUT,
+            toolApproval: { approvalRequestId: approval.approvalRequestId, namespace: call.namespace, method: call.method },
+          });
+          continue;
         }
         if (!value || value.__tedixPendingConnection !== true) break;
         logicalCount = value.logicalCount;
@@ -600,6 +628,7 @@ function wrapStep(step, env, timeline, runContext) {
       timeout: opts && opts.timeout,
       waitingAt: workflowIsoNow(),
       ...(opts.connectionRecovery ? { connectionRecovery: opts.connectionRecovery } : {}),
+      ...(opts.toolApproval ? { toolApproval: opts.toolApproval } : {}),
     };
     timeline.push({ kind: "step.waitForEvent", name, count, type: eventType, status: "waiting" });
     await allWorkflowPromises([
@@ -630,6 +659,7 @@ function wrapStep(step, env, timeline, runContext) {
         },
         outcome: "failure",
       });
+      if (opts.toolApproval) return null;
       throw error;
     }
     const sensitivePayload = result && result.sensitive === "output";

@@ -29,6 +29,11 @@ import {
 	resolveApprovalPrincipal,
 } from "./tedi-approval-decision";
 import { settleApprovedPromotion } from "./tedi-approval-settlement";
+import {
+	isSkillToolCallApproval,
+	SKILL_RUN_ENDED,
+	skillToolRunWaits,
+} from "./skill-tool-run";
 
 const approvalsOs = implement(tediApprovalsContract).$context<BaseContext>();
 const authedOs = approvalsOs.use(withAuth);
@@ -202,6 +207,17 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				});
 			const row = await getApprovalRequestById(context.db, action.approval.id);
 			if (!row) continue;
+			if (
+				isSkillToolCallApproval(row.payload) &&
+				!(await skillToolRunWaits(context, row))
+			) {
+				results.push({
+					approvalRequestId: row.id,
+					outcome: "conflict",
+					reason: SKILL_RUN_ENDED,
+				});
+				continue;
+			}
 			const useGrant = decision.decision === "approve_for_grant";
 			const approved = await resolveApprovalRequest(context.db, row.id, {
 				status: "approved",

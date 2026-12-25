@@ -130,6 +130,7 @@ const postgresTests = [
 	"src/rpc/routers/learning-feedback.test.ts",
 	"src/rpc/routers/machines.test.ts",
 	"src/rpc/routers/mcp-events.test.ts",
+	"src/rpc/routers/mcp-governance-skill-approvals.test.ts",
 	"src/rpc/routers/mcp-governance.test.ts",
 	"src/rpc/routers/mcp-owner-tool-approval.test.ts",
 	"src/rpc/routers/mcp-payments.override.test.ts",
