@@ -26,19 +26,10 @@ async function registerLease(
 	identity: MachineConnectionIdentity,
 	epoch: number,
 ): Promise<boolean> {
-	const { organizationMachinePilot } = await import("./organization-machine");
-	const pilot = organizationMachinePilot(bindings, identity.orgId);
-	if (!pilot) {
-		const [{ coreDb, withCoreStore }, { acquireSharedMachineLease }] =
-			await Promise.all([
-				import("@tedix/db/core-store/scope"),
-				import("@tedix/db/queries/machines/polls"),
-			]);
-		return withCoreStore(bindings, () =>
-			acquireSharedMachineLease(coreDb(bindings), { ...identity, epoch }),
-		);
-	}
-	const { current } = await pilot.organizationMachineLeaseAcquire({
+	const { organizationMachineRuntime } = await import("./organization-machine");
+	const { current } = await organizationMachineRuntime(
+		bindings,
+	).organizationMachineLeaseAcquire({
 		orgId: identity.orgId,
 		machineName: identity.machineName,
 		epoch,

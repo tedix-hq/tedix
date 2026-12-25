@@ -32,7 +32,7 @@ import {
 import { hashArguments, hashValue } from "@tedix/agent-governance/hash";
 import { CHANGE_RECORD_SCHEMA_VERSION } from "@tedix/agent-governance/types";
 import { appendChangeRecord as appendRecord } from "./organization-log";
-import type { StoredMachineToolCallResult } from "@tedix/db/queries/machines/claim-round";
+import type { OrganizationMachineStoredCall } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 
 type Decision = GatewayChangeRecordBody["decision"];
@@ -177,7 +177,7 @@ export async function buildMachineToolRefusedRecord(params: {
 export async function buildMachineToolResultRecord(params: {
 	orgId: string;
 	reporterId: string;
-	call: StoredMachineToolCallResult;
+	call: OrganizationMachineStoredCall;
 }): Promise<GatewayChangeRecordInput> {
 	const { call } = params;
 	return {
@@ -314,7 +314,7 @@ export async function writeMachineToolRefusedRecord(
 export async function writeMachineToolResultRecords(params: {
 	orgId: string;
 	reporterId: string;
-	calls: StoredMachineToolCallResult[];
+	calls: OrganizationMachineStoredCall[];
 }): Promise<void> {
 	await Promise.all(
 		params.calls

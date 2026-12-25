@@ -269,7 +269,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	/**
 	 * One round for a socket. It names the socket's lease epoch: the organization
 	 * store refuses a superseded epoch in the same step as the claim, and the
-	 * shared store's round is checked again when it returns. Returns the ids of
+	 * lease is checked again when the round returns. Returns the ids of
 	 * answers that really were stored.
 	 */
 	async #round(

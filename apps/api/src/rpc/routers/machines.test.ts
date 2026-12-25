@@ -32,10 +32,12 @@ import { GatewayChangeRecordSchema } from "@tedix/api-contract/schemas/audit";
 import { describe, expect, it } from "vite-plus/test";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
 import { MachineConnectionDO } from "../../services/machine-connection-do";
+import { acquireMachineConnectionLease } from "../../services/machine-connection-lease";
 import { verifyMachineConnectionTicket } from "../../services/machine-connections";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
+import { createOrganizationMachineFixture } from "../../../test/organization-machine-fixture";
 import type { BaseContext } from "../orpc";
 import { dispatcherHealthContractRouter } from "./dispatcher-health";
 import { machinesContractRouter } from "./machines";
@@ -90,6 +92,7 @@ async function fixture() {
 		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,credit_eligible,started_at,last_seen_at) VALUES
 			('${AGENT_SESSION}','${ORG}','${AGENT}','codex:one','codex','1','p','m','1','explicit',false,'2026-11-19','2026-11-19');`);
 	const store = installOrganizationLogFixture();
+	const machines = createOrganizationMachineFixture();
 	const base = {
 		db: core.db,
 		env: {
@@ -97,6 +100,7 @@ async function fixture() {
 			// The machine connection and command wake open their own core scope.
 			CORE_STORE: "postgres",
 			CORE_DATABASE_URL: core.url,
+			WORKSPACE_RUNTIME: machines.runtime,
 			APPROVAL_WORKFLOW: {
 				create: async () => ({}),
 				get: async () => ({ sendEvent: async () => {} }),
@@ -206,8 +210,8 @@ async function fixture() {
 					...GatewayChangeRecordSchema.parse(record),
 				})),
 		);
-	const callCount = async () =>
-		(await query("SELECT count(*)::int AS n FROM machine_tool_calls"))[0];
+	const callCount = () =>
+		machines.query(ORG, "SELECT count(*) AS n FROM machine_tool_calls")[0];
 	type Client = ReturnType<typeof person>;
 	type Claim = Parameters<Client["machines"]["claimToolCalls"]>[0];
 	/** The calls a runner claims as reporter-1 of Studio, unless told otherwise. */
@@ -215,6 +219,7 @@ async function fixture() {
 		(await client.machines.claimToolCalls({ ...claim, ...extra })).calls;
 	return {
 		query,
+		machines,
 		store,
 		base,
 		person,
@@ -402,7 +407,12 @@ describe("machines", () => {
 			reporterId: "reporter-1",
 			reporterAccount: "user:member",
 		});
-		let attachment = { ...identity, openedAt: Date.now() - 180_000 };
+		const epoch = await acquireMachineConnectionLease(
+			{ get: kv.get.bind(kv), put: kv.set.bind(kv) } as never,
+			env,
+			identity!,
+		);
+		let attachment = { ...identity, epoch, openedAt: Date.now() - 180_000 };
 		const socket = {
 			sent: [] as string[],
 			send(text: string) {
@@ -853,8 +863,9 @@ describe("machines", () => {
 
 		// A lost answer never reads as "not typed".
 		await f.claims(owner);
-		await f.query(
-			"UPDATE machine_tool_calls SET claimed_at = '2026-01-01T00:00:00.000Z' WHERE id = $1",
+		f.machines.query(
+			ORG,
+			"UPDATE machine_tool_calls SET claimed_at = '2026-01-01T00:00:00.000Z' WHERE id = ?",
 			[typed.callId],
 		);
 		expect(
@@ -1664,7 +1675,7 @@ describe("listing machine tool calls", () => {
 		);
 	});
 
-	it("exports and restores machine state only for an owner or admin of an organization that keeps it in its own store", async () => {
+	it("exports and restores machine state only for an owner or admin", async () => {
 		const f = await fixture();
 		const snapshot = {
 			orgId: ORG,
@@ -1676,15 +1687,9 @@ describe("listing machine tool calls", () => {
 			await refuses(client.machines.exportState({}));
 			await refuses(client.machines.restoreState(restore));
 		}
-		// An owner is let in, but this organization has no store of its own here.
-		await refuses(
+		await expect(
 			f.person("owner-subject").machines.exportState({}),
-			"PRECONDITION_FAILED",
-		);
-		await refuses(
-			f.person("owner-subject").machines.restoreState(restore),
-			"PRECONDITION_FAILED",
-		);
+		).resolves.toMatchObject({ orgId: ORG, calls: [] });
 		let restored: unknown;
 		const owner = f.person("owner-subject", ORG, {
 			env: {
@@ -1724,8 +1729,9 @@ describe("listing machine tool calls", () => {
 		for (let i = 0; i < 4; i++)
 			queued.push((await f.approvedWrite(command)).callId);
 		// Three calls share one instant, so the cursor must break ties by id.
-		await f.query(
-			"UPDATE machine_tool_calls SET created_at = $1 WHERE id != $2",
+		f.machines.query(
+			ORG,
+			"UPDATE machine_tool_calls SET created_at = ? WHERE id != ?",
 			[new Date(Date.now() - 60_000).toISOString(), queued[3]],
 		);
 		const owner = f.person("owner-subject");

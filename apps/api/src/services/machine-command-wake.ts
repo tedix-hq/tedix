@@ -6,13 +6,13 @@
  */
 
 import type { DbQueryClient } from "@tedix/db/query-client";
-import type { StoredMachineToolCallResult } from "@tedix/db/queries/machines/claim-round";
+import type { OrganizationMachineStoredCall } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { readStoredMachineToolInput } from "./machine-claim-round";
 import { readQueuedMachineCall } from "./organization-machine";
 
 /** The runner's first result line, read only in the shapes it writes. */
-function endedAs(call: StoredMachineToolCallResult): string {
+function endedAs(call: OrganizationMachineStoredCall): string {
 	const status = (call.result ?? "").split("\n", 1)[0] ?? "";
 	const exit = /^Exit code (-?\d{1,3})$/.exec(status);
 	if (exit) return `finished (exit code ${exit[1]})`;
@@ -27,7 +27,7 @@ function endedAs(call: StoredMachineToolCallResult): string {
 }
 
 export function machineCommandWakeContent(
-	call: StoredMachineToolCallResult,
+	call: OrganizationMachineStoredCall,
 ): string {
 	const machine = JSON.stringify(call.machineName);
 	return `[System: your background command on machine ${machine} ${endedAs(call)}. Read its output with read_machine_tool_result (callId ${call.id}) and tell the person the result.]`;
@@ -38,7 +38,7 @@ export async function wakeMachineCommandRequesters(
 	db: DbQueryClient,
 	bindings: object,
 	orgId: string,
-	calls: StoredMachineToolCallResult[],
+	calls: OrganizationMachineStoredCall[],
 ): Promise<void> {
 	const commands = calls.filter(
 		(call) => call.tool === "run_command" && call.requestedByType === "tedi",
@@ -47,7 +47,7 @@ export async function wakeMachineCommandRequesters(
 		commands.map(async (call) => {
 			try {
 				const row = await readQueuedMachineCall(
-					{ db, env: bindings },
+					{ env: bindings },
 					{ orgId, id: call.id },
 				);
 				if (!row) return;

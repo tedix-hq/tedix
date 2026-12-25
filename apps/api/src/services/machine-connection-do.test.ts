@@ -11,17 +11,16 @@ const { round, acquireLease, reserve } = vi.hoisted(() => ({
 		calls: [],
 		answeredCallIds: [],
 	})),
-	acquireLease: vi.fn(async (_db: unknown, _lease: { epoch: number }) => true),
+	acquireLease: vi.fn(async (_lease: { epoch: number }) => ({ current: true })),
 	reserve: vi.fn(async () => 2),
 }));
 vi.mock("./machine-claim-round", () => ({
 	runMachineClaimRoundChecked: round,
 }));
 vi.mock("./organization-machine", () => ({
-	organizationMachinePilot: () => undefined,
-}));
-vi.mock("@tedix/db/queries/machines/polls", () => ({
-	acquireSharedMachineLease: acquireLease,
+	organizationMachineRuntime: () => ({
+		organizationMachineLeaseAcquire: acquireLease,
+	}),
 }));
 vi.mock("@tedix/db/queries/external-agent-identity/sessions", () => ({
 	reserveExternalAgentExchangeBudget: reserve,
@@ -233,7 +232,7 @@ describe("machine connection lease and answer receipts", () => {
 		});
 		await connection.webSocketMessage(socket, answer);
 		expect(round.mock.lastCall?.[2]?.epoch).toBe(
-			acquireLease.mock.lastCall![1].epoch,
+			acquireLease.mock.lastCall![0].epoch,
 		);
 		expect(socket.closed).toBe(4001);
 	});

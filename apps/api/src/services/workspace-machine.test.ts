@@ -10,6 +10,7 @@ import {
 	seedCoreOrganizations,
 } from "../../test/core-postgres";
 import { installOrganizationLogFixture } from "../../test/organization-log-fixture";
+import { createOrganizationMachineFixture } from "../../test/organization-machine-fixture";
 import {
 	readStoredMachineToolInput,
 	runMachineClaimRound,
@@ -20,12 +21,17 @@ import { useWorkspaceMachine } from "./workspace-machine";
 async function setup() {
 	const { db, engine, url } = await migratedCoreFixture();
 	await seedCoreOrganizations(db, "org-1");
+	const machines = createOrganizationMachineFixture();
 	const env = {
 		CORE_STORE: "postgres",
 		CORE_DATABASE_URL: url,
-	} as CloudflareEnv;
+		WORKSPACE_RUNTIME: machines.runtime,
+	} as unknown as CloudflareEnv;
 	const sql = async (query: string, params?: unknown[]) =>
 		(await engine.query(query, params)).rows;
+	/** Reads or edits the calls in the organization's own store. */
+	const calls = (query: string, params: string[] = []) =>
+		machines.query("org-1", query, params);
 	const use = (input: unknown) =>
 		withCoreStore(env, () => useWorkspaceMachine(env, input));
 	const now = new Date().toISOString();
@@ -46,11 +52,11 @@ async function setup() {
 			('org-1', 'reporter-2', 'codex', 'codex', true, '${now}', '${now}', 'Desk', '["read_file"]', 'user:kai'),
 			('org-1', 'reporter-3', 'codex', 'codex', true, '${now}', '${now}', 'Lab', '["read_file"]', NULL);
 	`);
-	return { engine, sql, env, use };
+	return { engine, sql, calls, env, use };
 }
 
 it("queues a scoped follow-up read as the original tedi and refuses it once shared", async () => {
-	const { engine, sql, use } = await setup();
+	const { engine, calls, use } = await setup();
 	const acting = {
 		organizationId: "org-1",
 		workspaceId: "ws-private",
@@ -72,8 +78,8 @@ it("queues a scoped follow-up read as the original tedi and refuses it once shar
 	const queued = await call();
 	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
 	expect(
-		await sql(
-			"SELECT requested_by_type AS type, requested_by_id AS id FROM machine_tool_calls WHERE id = $1",
+		calls(
+			"SELECT requested_by_type AS type, requested_by_id AS id FROM machine_tool_calls WHERE id = ?",
 			[queued.callId],
 		),
 	).toEqual([{ type: "tedi", id: "tedi-research" }]);
@@ -156,7 +162,7 @@ it("uses only the sender's own computer where other people can open the workspac
 });
 
 async function commandSetup(workspaceId: string) {
-	const { engine, sql, env, use } = await setup();
+	const { engine, sql, calls, env, use } = await setup();
 	installOrganizationLogFixture();
 	await engine.exec(`
 		UPDATE dispatcher_health_reports SET machine_tools = '["run_command","read_command_output","stop_command"]' WHERE reporter_id = 'reporter-1';
@@ -169,11 +175,11 @@ async function commandSetup(workspaceId: string) {
 		conversationId: "chat-a",
 		sourceTurnId: "turn-a",
 	};
-	return { engine, sql, env, use, origin };
+	return { engine, sql, calls, env, use, origin };
 }
 
 it("projects a background command event only for its exact Workspace chat origin", async () => {
-	const { sql, use, origin } = await commandSetup("ws-team");
+	const { calls, use, origin } = await commandSetup("ws-team");
 	const acting = { ...origin, tediId: "tedi-research" };
 	const input = {
 		command: "example-cli --help",
@@ -193,10 +199,9 @@ it("projects a background command event only for its exact Workspace chat origin
 	});
 	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
 	const { callId } = queued;
-	const [row] = await sql(
-		"SELECT input FROM machine_tool_calls WHERE id = $1",
-		[callId],
-	);
+	const [row] = calls("SELECT input FROM machine_tool_calls WHERE id = ?", [
+		callId,
+	]);
 	const stored = readStoredMachineToolInput(row?.input as string);
 	expect(stored.input).toEqual(input);
 	expect(stored.replyConversationId).toBeUndefined();
@@ -209,8 +214,8 @@ it("projects a background command event only for its exact Workspace chat origin
 			op: "pollCommandEnded",
 		});
 	expect(await poll()).toEqual({ status: "commandEvent", terminal: null });
-	await sql(
-		"UPDATE machine_tool_calls SET status = 'done', result = $1, finished_at = $2 WHERE id = $3",
+	calls(
+		"UPDATE machine_tool_calls SET status = 'done', result = ?, finished_at = ? WHERE id = ?",
 		["Exit code 0\nexample output", new Date().toISOString(), callId],
 	);
 	const ended = await poll();
@@ -277,7 +282,8 @@ it("reads a checkout only from the chat and turn that queued it and while comput
 });
 
 async function recoverySetup() {
-	const { engine, sql, env, use, origin } = await commandSetup("ws-private");
+	const { engine, sql, calls, env, use, origin } =
+		await commandSetup("ws-private");
 	await engine.exec(`
 		INSERT INTO machine_devices (id, org_id, name, name_key, key_hash, owner_account, linked_by_user_id, linked_at)
 		VALUES ('studio-device', 'org-1', 'Studio', 'studio', repeat('0', 64), 'user:robin', 'robin', '2026-11-01');
@@ -300,8 +306,8 @@ async function recoverySetup() {
 	};
 	const expire = (callId: string, age = 10_000) => {
 		const firstExpiry = Date.now() - age;
-		return sql(
-			"UPDATE machine_tool_calls SET created_at = $1, expires_at = $2 WHERE id = $3",
+		return calls(
+			"UPDATE machine_tool_calls SET created_at = ?, expires_at = ? WHERE id = ?",
 			[
 				new Date(firstExpiry - MACHINE_TOOL_CALL_CLAIM_WINDOW_MS).toISOString(),
 				new Date(firstExpiry).toISOString(),
@@ -325,15 +331,19 @@ async function recoverySetup() {
 		results?: Parameters<typeof runMachineClaimRound>[1]["results"],
 	) =>
 		withCoreStore(env, () =>
-			runMachineClaimRound(coreDb(env), {
-				orgId: "org-1",
-				machineName: "Studio",
-				reporterId: "reporter-1",
-				reporterAccount: "user:robin",
-				deviceId,
-				limit: 10,
-				results,
-			}),
+			runMachineClaimRound(
+				coreDb(env),
+				{
+					orgId: "org-1",
+					machineName: "Studio",
+					reporterId: "reporter-1",
+					reporterAccount: "user:robin",
+					deviceId,
+					limit: 10,
+					results,
+				},
+				{ bindings: env },
+			),
 		);
 	const stop = (callId: string) =>
 		use({
@@ -341,18 +351,29 @@ async function recoverySetup() {
 			op: "call",
 			call: { machine: "Studio", tool: "stop_command", input: { callId } },
 		});
-	return { engine, sql, submit, queue, expire, poll, reconnect, round, stop };
+	return {
+		engine,
+		sql,
+		calls,
+		submit,
+		queue,
+		expire,
+		poll,
+		reconnect,
+		round,
+		stop,
+	};
 }
 
 it("recovers date once when the linked Mac advertises commands again after the claim window", async () => {
-	const { sql, submit, expire, poll, reconnect, round } = await recoverySetup();
+	const { sql, calls, submit, expire, poll, reconnect, round } =
+		await recoverySetup();
 	const queued = await submit("date");
 	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
 	const { callId } = queued;
-	const [stored] = await sql(
-		"SELECT input FROM machine_tool_calls WHERE id = $1",
-		[callId],
-	);
+	const [stored] = calls("SELECT input FROM machine_tool_calls WHERE id = ?", [
+		callId,
+	]);
 	expect(readStoredMachineToolInput(stored?.input as string)).toMatchObject({
 		workspaceCommandRetryDevice: "studio-device",
 	});
@@ -367,7 +388,7 @@ it("recovers date once when the linked Mac advertises commands again after the c
 		status: "commandEvent",
 		terminal: null,
 	});
-	expect(await sql("SELECT status FROM machine_tool_calls")).toEqual([
+	expect(calls("SELECT status FROM machine_tool_calls")).toEqual([
 		{ status: "expired" },
 	]);
 	await reconnect();
@@ -393,9 +414,7 @@ it("recovers date once when the linked Mac advertises commands again after the c
 	expect(await poll(callId)).toMatchObject({
 		terminal: { call: { callId, status: "done", result } },
 	});
-	expect(await sql("SELECT id FROM machine_tool_calls")).toEqual([
-		{ id: callId },
-	]);
+	expect(calls("SELECT id FROM machine_tool_calls")).toEqual([{ id: callId }]);
 });
 
 it.each([
@@ -408,13 +427,13 @@ it.each([
 	["second expiry", "expired"],
 	["no opt-in", "expired"],
 ] as const)("does not recover after %s", async (scenario, expectedStatus) => {
-	const { engine, sql, queue, expire, poll, reconnect, round, stop } =
+	const { engine, calls, queue, expire, poll, reconnect, round, stop } =
 		await recoverySetup();
 	const callId = await queue(scenario !== "no opt-in");
 	if (scenario === "claimed" || scenario === "uncertain") {
 		expect(await round("studio-device")).toHaveLength(1);
 		if (scenario === "uncertain")
-			await sql("UPDATE machine_tool_calls SET claimed_at = $1 WHERE id = $2", [
+			calls("UPDATE machine_tool_calls SET claimed_at = ? WHERE id = ?", [
 				new Date(
 					Date.now() - MACHINE_COMMAND_ANSWER_WINDOW_MS - 1_000,
 				).toISOString(),
@@ -432,7 +451,7 @@ it.each([
 		expect(await stop(callId)).toMatchObject({ callId, callStatus: "done" });
 	if (scenario === "second expiry") {
 		expect(await poll(callId)).toMatchObject({ terminal: null });
-		await sql("UPDATE machine_tool_calls SET expires_at = $1 WHERE id = $2", [
+		calls("UPDATE machine_tool_calls SET expires_at = ? WHERE id = ?", [
 			new Date(Date.now() - 1_000).toISOString(),
 			callId,
 		]);
@@ -451,16 +470,16 @@ it.each([
 });
 
 it("refuses retry for a non-eligible command instead of queuing it with recovery", async () => {
-	const { sql, submit } = await recoverySetup();
+	const { calls, submit } = await recoverySetup();
 	expect(await submit("date > result.txt")).toMatchObject({
 		status: "refused",
 		message: expect.stringContaining("with no extra arguments or folder"),
 	});
-	expect(await sql("SELECT id FROM machine_tool_calls")).toEqual([]);
+	expect(calls("SELECT id FROM machine_tool_calls")).toEqual([]);
 });
 
 it("gives the same link instructions for a missing link and a link under another account", async () => {
-	const { engine, sql, submit } = await recoverySetup();
+	const { engine, calls, submit } = await recoverySetup();
 	await engine.exec("UPDATE machine_devices SET owner_account = 'user:kai'");
 	const differentAccount = await submit("date");
 	expect(differentAccount).toEqual({
@@ -469,11 +488,11 @@ it("gives the same link instructions for a missing link and a link under another
 	});
 	await engine.exec("DELETE FROM machine_devices");
 	expect(await submit("date")).toEqual(differentAccount);
-	expect(await sql("SELECT id FROM machine_tool_calls")).toEqual([]);
+	expect(calls("SELECT id FROM machine_tool_calls")).toEqual([]);
 });
 
 it("keeps a terminal a tedi opened for one person from everyone else, and closes it when that person leaves", async () => {
-	const { engine, sql, env, use } = await setup();
+	const { engine, sql, calls, env, use } = await setup();
 	installOrganizationLogFixture();
 	await engine.exec(`
 		UPDATE dispatcher_health_reports SET machine_tools = '["terminal_open","terminal_read"]' WHERE reporter_id = 'reporter-1';
@@ -497,7 +516,7 @@ it("keeps a terminal a tedi opened for one person from everyone else, and closes
 	const opened = await call("terminal_open", {});
 	if (opened.status !== "queued") throw new Error(JSON.stringify(opened));
 	const terminal = opened.callId;
-	await sql("UPDATE machine_tool_calls SET status = 'done' WHERE id = $1", [
+	calls("UPDATE machine_tool_calls SET status = 'done' WHERE id = ?", [
 		terminal,
 	]);
 	expect(await call("terminal_read", { terminal })).toMatchObject({

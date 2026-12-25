@@ -1,10 +1,5 @@
-/**
- * An organization's machine queue and connection lease live in its own store
- * wherever the workspace runtime is installed, and in the shared store only
- * where it is not. No call is read from both.
- */
+/** An organization's machine queue and connection lease live in its own store. */
 
-import { organizationStoreRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type {
 	MachineCommandRecovery,
 	OrganizationMachineCall,
@@ -12,23 +7,13 @@ import type {
 	OrganizationMachineSnapshot,
 } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import {
-	createMachineToolCall,
-	listMachineToolCallsInRange,
 	MACHINE_TOOL_CALL_MAX_WAITING,
-	readMachineToolCall,
-	recoverMachineCommand,
-	stopPendingMachineCommand,
 	type CreateMachineToolCallParams,
+	type ListMachineToolCallsParams,
 } from "@tedix/db/queries/machines/tool-calls";
-import type { DbQueryClient } from "@tedix/db/query-client";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import { createError, ErrorCodes } from "../rpc/orpc";
 
-export function organizationMachinePilot(bindings: object, orgId: string) {
-	return organizationStoreRuntime<OrganizationMachineRuntime>(bindings, orgId);
-}
-
-/** The organization store for a caller that cannot work without it. */
 export function organizationMachineRuntime(bindings: object) {
 	const { WORKSPACE_RUNTIME } = bindings as {
 		WORKSPACE_RUNTIME?: OrganizationMachineRuntime;
@@ -48,15 +33,15 @@ export function pilotCallToRow(
 	return { ...call, orgId } as MachineToolCallRow;
 }
 
-type Deps = { db: DbQueryClient; env: unknown };
+type Deps = { env: unknown };
 
 export async function createQueuedMachineCall(
 	deps: Deps,
 	params: CreateMachineToolCallParams,
 ): Promise<MachineToolCallRow | null> {
-	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
-	if (!pilot) return createMachineToolCall(deps.db, params);
-	const call = await pilot.organizationMachineCallCreate({
+	const call = await organizationMachineRuntime(
+		deps.env as object,
+	).organizationMachineCallCreate({
 		orgId: params.orgId,
 		maxWaiting: MACHINE_TOOL_CALL_MAX_WAITING,
 		at: params.at,
@@ -76,39 +61,37 @@ export async function readQueuedMachineCall(
 	deps: Deps,
 	params: { orgId: string; id: string },
 ): Promise<MachineToolCallRow | null> {
-	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
-	if (pilot) {
-		const call = await pilot.organizationMachineCallRead(params);
-		return call && pilotCallToRow(params.orgId, call);
-	}
-	return readMachineToolCall(deps.db, params);
+	const call = await organizationMachineRuntime(
+		deps.env as object,
+	).organizationMachineCallRead(params);
+	return call && pilotCallToRow(params.orgId, call);
 }
 
 export async function listQueuedMachineCalls(
 	deps: Deps,
-	params: Parameters<typeof listMachineToolCallsInRange>[1],
+	params: ListMachineToolCallsParams,
 ) {
-	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
-	if (!pilot) return listMachineToolCallsInRange(deps.db, params);
-	return pilot.organizationMachineCallsList(params);
+	return organizationMachineRuntime(
+		deps.env as object,
+	).organizationMachineCallsList(params);
 }
 
 export async function stopQueuedMachineCommand(
 	deps: Deps,
 	params: { orgId: string; id: string; stopExpiredAt?: string },
 ): Promise<boolean> {
-	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
-	if (!pilot) return stopPendingMachineCommand(deps.db, params);
-	return pilot.organizationMachineCommandStop(params);
+	return organizationMachineRuntime(
+		deps.env as object,
+	).organizationMachineCommandStop(params);
 }
 
 export async function recoverQueuedMachineCommand(
 	deps: Deps,
 	params: MachineCommandRecovery,
 ) {
-	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
-	if (!pilot) return recoverMachineCommand(deps.db, params);
-	return pilot.organizationMachineCommandRecover(params);
+	return organizationMachineRuntime(
+		deps.env as object,
+	).organizationMachineCommandRecover(params);
 }
 
 /**
@@ -130,18 +113,14 @@ export async function restoreOrganizationMachineState(
 			ErrorCodes.FORBIDDEN,
 			"Only an organization administrator may restore machine state",
 		);
-	const pilot = organizationMachinePilot(bindings, input.orgId);
-	if (!pilot)
-		throw createError(
-			ErrorCodes.PRECONDITION_FAILED,
-			"This organization does not keep machine state in its own store",
-		);
 	if (input.snapshot.orgId !== input.orgId)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			"The snapshot belongs to another organization",
 		);
-	const result = await pilot.organizationMachineStateRestore({
+	const result = await organizationMachineRuntime(
+		bindings,
+	).organizationMachineStateRestore({
 		orgId: input.orgId,
 		restoreId: input.restoreId,
 		authorizedBy: input.actor.id,

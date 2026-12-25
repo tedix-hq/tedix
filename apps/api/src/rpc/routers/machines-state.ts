@@ -1,5 +1,5 @@
 import {
-	organizationMachinePilot,
+	organizationMachineRuntime,
 	restoreOrganizationMachineState,
 } from "../../services/organization-machine";
 import { withOrg } from "../org-scope";
@@ -41,13 +41,9 @@ export const exportStateProcedure = machinesOs.exportState
 	.handler(async ({ context }) => {
 		const orgId = context.organizationId;
 		await machineStateAdmin(context, orgId);
-		const pilot = organizationMachinePilot(context.env, orgId);
-		if (!pilot)
-			throw createError(
-				ErrorCodes.PRECONDITION_FAILED,
-				"This organization does not keep machine state in its own store",
-			);
-		return pilot.organizationMachineStateExport({ orgId });
+		return organizationMachineRuntime(
+			context.env,
+		).organizationMachineStateExport({ orgId });
 	});
 
 export const restoreStateProcedure = machinesOs.restoreState

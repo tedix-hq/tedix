@@ -23,10 +23,9 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			WorkstationLeasePayloadStore["saveWorkstationLeaseRefs"]
 		>[0],
 	) {
-		const { organizationMachinePilot } =
+		const { organizationMachineRuntime } =
 			await import("./services/organization-machine");
-		const pilot = organizationMachinePilot(this.env, input.orgId);
-		return pilot ? pilot.saveWorkstationLeaseRefs(input) : null;
+		return organizationMachineRuntime(this.env).saveWorkstationLeaseRefs(input);
 	}
 
 	async readWorkstationLeaseRefs(
