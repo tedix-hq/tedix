@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { workHomeSearch } from "@/lib/work-home-search";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 import { WorkPage } from "./work-page";
@@ -301,4 +303,89 @@ it("opens History from the Approvals picker and restores it from Work search", a
 			host.querySelector('[data-testid="approvals-page"]')?.textContent,
 		).toBe("history"),
 	);
+});
+
+it("counts one project's work above the tabs and says when it cannot", async () => {
+	const project = "00000000-0000-4000-8000-000000000101";
+	const task = (id: string, fields: object = {}) => ({
+		id,
+		title: id,
+		disposition: "accepted",
+		priority: "normal",
+		parentId: null,
+		projectId: project,
+		objectiveId: null,
+		executor: "t3",
+		attemptState: null,
+		lastEventAt: null,
+		signals: [],
+		...fields,
+	});
+	const question = (id: string, projectId: string | null) => ({
+		request: { id, kind: "question", subject: id, metadata: {}, projectId },
+	});
+	useDeckCount.mockReturnValue({
+		...emptyQueue,
+		requests: [
+			question("Ours", project),
+			question("Other", null),
+			{
+				...question("Holds our task", null),
+				blockedWorkItems: [{ id: "quiet", title: "quiet" }],
+			},
+		],
+		approvals: { data: { data: [{ id: "a", description: "No project" }] } },
+	});
+	client.setDefaultOptions({ queries: { enabled: false } });
+	client.setQueryData(
+		workMapQueryOptions(12, { projectId: project }).queryKey,
+		{
+			organizationId: "test-org",
+			truncated: true,
+			items: [
+				task("active", { attemptState: "running" }),
+				task("quiet", {
+					signals: [
+						{
+							kind: "stalled",
+							reason: "Quiet.",
+							since: null,
+							actor: { type: "unassigned" },
+						},
+					],
+				}),
+				task("question", {
+					signals: [
+						{
+							kind: "waiting_on_person",
+							reason: "Which date?",
+							since: null,
+							actor: { type: "user", id: "viewer" },
+						},
+					],
+				}),
+			],
+		} as never,
+	);
+	const search = workHomeSearch({ tab: "in-progress", show: "stuck", project });
+	const counts = () =>
+		Array.from(
+			host.querySelectorAll('[aria-label="Right now"] .grid-cols-3 a'),
+			(link) => link.textContent,
+		);
+	// Without the reader's identity, their own question would count as stuck.
+	await render(<WorkPage search={search} navigate={() => {}} />);
+	expect(counts()[1]).toContain("Loading");
+
+	client.setQueryData(userProfileQueryOptions().queryKey, {
+		id: "viewer",
+	} as never);
+	await render(<WorkPage search={search} navigate={() => {}} />);
+	expect(counts()).toEqual([
+		expect.stringContaining("Running1+"),
+		expect.stringContaining("Stuck1+"),
+		expect.stringContaining("Needs you2+"),
+	]);
+	expect(host.textContent).toContain("Only the newest tasks are counted");
+	expect(rowTitles()).toEqual(["quiet"]);
 });

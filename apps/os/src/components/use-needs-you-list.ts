@@ -86,11 +86,16 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	const role = useOsOperationalContext().data?.authority?.role;
 	const mayDecideProposed = role === "owner" || role === "admin";
 	const title = workTitleFilter(search.q)?.toLowerCase();
-	const scoped = Boolean(search.group || title);
-	const groupScope = workGroupScopeFilters(search.group);
-	const group = useQuery({
+	const inGroupOrProject = Boolean(search.group || search.project);
+	const scoped = Boolean(inGroupOrProject || title);
+	const groupScope = {
+		...workGroupScopeFilters(search.group),
+		...(search.project ? { projectId: search.project } : {}),
+	};
+	/** The Work in the chosen group and project. */
+	const scope = useQuery({
 		...workMapQueryOptions(12, groupScope),
-		enabled: Boolean(search.group),
+		enabled: inGroupOrProject,
 	});
 	const proposed = useQuery({
 		...workTriageQueryOptions(),
@@ -130,12 +135,15 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	const rows = useMemo(() => {
 		const list: NeedsYouRow[] = [];
 		const projectNames = new Map(projectNameEntries);
-		const members = new Set(group.data?.items.map((item) => item.id));
+		const members = new Set(scope.data?.items.map((item) => item.id));
 		for (const row of queue.requests) {
-			const blockers = search.group
+			const blockers = inGroupOrProject
 				? row.blockedWorkItems?.filter((item) => members.has(item.id))
 				: row.blockedWorkItems;
 			const subject = interactionSubject(row.request);
+			const projectId = row.workItem?.projectId ?? row.request.projectId;
+			if (search.project && projectId !== search.project && !blockers?.length)
+				continue;
 			if (
 				search.group &&
 				!members.has(row.workItem?.id ?? "") &&
@@ -155,7 +163,6 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 			)
 				continue;
 			const kind = deckInteractionKind(row.request.kind, row.request.metadata);
-			const projectId = row.workItem?.projectId ?? row.request.projectId;
 			const project = projectId ? projectNames.get(projectId) : undefined;
 			list.push({
 				key: `request:${row.request.id}`,
@@ -173,6 +180,7 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		}
 		for (const row of queue.work) {
 			if (search.group && !members.has(row.workItem.id)) continue;
+			if (search.project && row.workItem.projectId !== search.project) continue;
 			if (title && !row.workItem.title.toLowerCase().includes(title)) continue;
 			list.push({
 				key: `proposal:${row.proposal.id}`,
@@ -191,7 +199,7 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		}
 		for (const row of queue.approvals.data?.data ?? []) {
 			if (
-				search.group ||
+				inGroupOrProject ||
 				(title && !row.description.toLowerCase().includes(title))
 			)
 				continue;
@@ -250,8 +258,10 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		queue.approvals.data,
 		queue.factoryCount,
 		proposedRows,
-		group.data,
+		scope.data,
 		search.group,
+		search.project,
+		inGroupOrProject,
 		title,
 		scoped,
 		mayDecideProposed,
@@ -281,25 +291,30 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		scoped,
 		more:
 			queue.more ||
-			(Boolean(search.group) && group.data?.truncated === true) ||
+			(inGroupOrProject && scope.data?.truncated === true) ||
 			(scoped &&
 				mayDecideProposed &&
 				scopedProposed.data?.pagination.hasMore === true),
 		ready:
 			config.success &&
 			!queue.queuePending &&
-			(!search.group || !group.isPending) &&
+			(!inGroupOrProject || !scope.isPending) &&
 			(!mayDecideProposed || !proposalsQuery.isPending),
 		failed:
 			(!pending && !config.success) ||
 			queue.queueFailed ||
-			(Boolean(search.group) && group.isError) ||
+			(inGroupOrProject && scope.isError) ||
 			(mayDecideProposed && proposalsQuery.isError),
+		/** Results from scheduled work and card routing load after the queue. */
+		settling: !scoped && Boolean(queue.pending),
+		partial: !scoped && Boolean(queue.failed),
 		retry: () => {
-			if (config.success) void queue.refetch();
-			else retryApps();
-			if (search.group) void group.refetch();
-			if (mayDecideProposed) void proposalsQuery.refetch();
+			if (!config.success) retryApps();
+			return Promise.all([
+				config.success ? queue.refetch() : undefined,
+				inGroupOrProject ? scope.refetch() : undefined,
+				mayDecideProposed ? proposalsQuery.refetch() : undefined,
+			]);
 		},
 	};
 }

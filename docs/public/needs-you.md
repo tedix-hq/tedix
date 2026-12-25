@@ -32,6 +32,17 @@ Tedix OS. **Everything** lists what is waiting for you. Open a title under
 If you see **Nothing needs you**, open **In progress** to see work that's
 already moving.
 
+## See what is running and stuck
+
+**Right now**, above the tabs in **Overview**, **Needs you** and **In
+progress**, counts what is **Running**, **Stuck** and what **Needs you**.
+Select a count to open the matching tasks. The bar shows all accepted tasks by
+state. Choose a project to narrow the counts and the lists together, or
+refresh them at any time.
+
+A **+** after a number means there may be more than Tedix could count.
+**Unavailable** means the count could not be read; it does not mean zero.
+
 ## Answer a card
 
 1. Read the question, who asked it and what your choice will do. Open the

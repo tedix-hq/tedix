@@ -3,6 +3,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import type { WorkMapActor } from "@tedix/api-contract/schemas/work-map";
 import type { ReactNode } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import {
 	PageSection,
@@ -33,12 +34,14 @@ import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import {
 	workGroupScopeFilters,
 	workTitleFilter,
+	type ProgressView,
 	type WorkHomeSearch,
 } from "@/lib/work-home-search";
 import { relativeTime } from "@/lib/time";
 import {
 	agentName,
 	inProgressRows,
+	PROGRESS_VIEW_GROUPS,
 	type InProgressGroup,
 	type InProgressRow,
 } from "./work-in-progress-rows";
@@ -60,7 +63,7 @@ const GROUPS: readonly {
 }[] = [
 	{
 		id: "working",
-		title: "Working",
+		title: "Running",
 		description: "An agent is working on these now.",
 		badge: "success",
 	},
@@ -135,7 +138,13 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 	const rows = query.data
 		? inProgressRows(query.data, viewer.data?.id, readiness)
 		: undefined;
-	return { query, rows, scoped };
+	const refetch = () =>
+		Promise.all([
+			query.refetch(),
+			viewer.data ? undefined : viewer.refetch(),
+			...checks.map((check) => check.refetch()),
+		]);
+	return { query, viewer, rows, scoped, refetch };
 }
 
 function GroupTable({
@@ -226,16 +235,35 @@ function GroupTable({
 	);
 }
 
+const EMPTY_VIEW: Record<ProgressView, string> = {
+	running: "Nothing is running",
+	stuck: "Nothing is stuck",
+	waiting: "No task waits for you",
+	"not-started": "Nothing is waiting to start",
+};
+
 /** Work → In progress: what is moving, what waits and what is stuck. */
 export function WorkInProgress({
 	progress,
+	show,
+	onShowAll,
 	toolbarLead,
 }: {
 	progress: ReturnType<typeof useInProgress>;
+	/** Only the groups behind one count; without it every group. */
+	show?: ProgressView;
+	onShowAll: () => void;
 	/** The Work page's segmented filter, first in the one toolbar. */
 	toolbarLead?: ReactNode;
 }) {
-	const { query, rows, scoped } = progress;
+	const { query, scoped } = progress;
+	const groups = show
+		? GROUPS.filter((group) => PROGRESS_VIEW_GROUPS[show].includes(group.id))
+		: GROUPS;
+	const rows = progress.rows?.filter((row) =>
+		groups.some((group) => group.id === row.group),
+	);
+	const hidden = (progress.rows?.length ?? 0) - (rows?.length ?? 0);
 	const names = useWorkPrincipalNames(query.data?.organizationId);
 	return (
 		<ListLayout filters={toolbarLead}>
@@ -254,16 +282,20 @@ export function WorkInProgress({
 				<WorkEmpty
 					appearance="default"
 					title={
-						scoped ? "No matching work in progress" : "Nothing is in progress"
+						show
+							? EMPTY_VIEW[show]
+							: scoped
+								? "No matching work in progress"
+								: "Nothing is in progress"
 					}
 					description={
 						scoped
-							? "Try another title or work group."
+							? "Try another title, project or work group."
 							: "Accepted work appears here while agents and people work on it."
 					}
 				/>
 			) : (
-				GROUPS.map((group) => {
+				groups.map((group) => {
 					const groupRows = rows.filter((row) => row.group === group.id);
 					return groupRows.length ? (
 						<GroupTable
@@ -275,6 +307,15 @@ export function WorkInProgress({
 					) : null;
 				})
 			)}
+			{hidden > 0 ? (
+				<Button
+					variant="outline"
+					className="justify-self-start"
+					onClick={onShowAll}
+				>
+					Show all {rows ? rows.length + hidden : hidden} tasks in progress
+				</Button>
+			) : null}
 			{query.data?.truncated ? (
 				<Text tone="secondary">
 					Showing the newest work only. Open Planned to see all of it.

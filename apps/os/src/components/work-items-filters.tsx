@@ -26,7 +26,10 @@ import {
 	WAIT_LABELS,
 	type WorkItemsFilters,
 } from "@/components/work-items-columns";
-import { projectListQueryOptions } from "@/lib/query-options/projects";
+import {
+	projectDetailQueryOptions,
+	projectListQueryOptions,
+} from "@/lib/query-options/projects";
 import { WorkGroupSelect } from "./work-group-select";
 import { OS_COPY } from "@/shared/os-copy";
 
@@ -162,6 +165,41 @@ const KIND_LABELS = Object.fromEntries(
 	WorkItemKindSchema.options.map((kind) => [kind, OS_COPY.work.kinds[kind]]),
 ) as Record<WorkItem["workKind"], string>;
 
+/** Keeps one project's Work. */
+export function WorkProjectFilter({
+	project,
+	onChange,
+	className,
+}: {
+	project: string | undefined;
+	onChange: (project: string | undefined) => void;
+	className?: string;
+}) {
+	const projects = useQuery(projectListQueryOptions(100));
+	const names = Object.fromEntries(
+		(projects.data?.data ?? []).map((row) => [row.id, row.name]),
+	);
+	// The list holds the first 100; a link can name a later project.
+	const unlisted = Boolean(project && projects.data && !names[project]);
+	const selected = useQuery({
+		...projectDetailQueryOptions(project ?? ""),
+		enabled: unlisted,
+	});
+	return (
+		<FilterSelect
+			label={OS_COPY.work.project}
+			value={project}
+			options={
+				project && !names[project]
+					? { ...names, [project]: selected.data?.name ?? "Selected project" }
+					: names
+			}
+			className={className}
+			onChange={onChange}
+		/>
+	);
+}
+
 /** Project and kind filters, shared by the Work page toolbar. */
 export function WorkProjectKindFilters({
 	project,
@@ -175,16 +213,10 @@ export function WorkProjectKindFilters({
 		kind: WorkItem["workKind"] | undefined;
 	}) => void;
 }) {
-	const projects = useQuery(projectListQueryOptions(100));
-	const projectNames = Object.fromEntries(
-		(projects.data?.data ?? []).map((row) => [row.id, row.name]),
-	);
 	return (
 		<>
-			<FilterSelect
-				label={OS_COPY.work.project}
-				value={project}
-				options={projectNames}
+			<WorkProjectFilter
+				project={project}
 				className="w-full lg:w-40"
 				onChange={(next) => onChange({ project: next, kind })}
 			/>

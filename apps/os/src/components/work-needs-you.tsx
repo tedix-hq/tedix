@@ -27,6 +27,7 @@ import {
 	type ApprovalsView,
 	type NeedsYouType,
 	type WorkHomeSearch,
+	workTitleFilter,
 } from "@/lib/work-home-search";
 import {
 	APPROVALS_VIEW_LABELS,
@@ -93,7 +94,7 @@ function NeedsYouTable({
 					}
 					description={
 						list.scoped
-							? "Try another title or work group."
+							? "Try another title, project or work group."
 							: "Decisions, approvals, questions and proposed work appear here when someone asks you. Check In progress to see what is moving."
 					}
 				/>
@@ -174,12 +175,16 @@ export function WorkNeedsYou({
 	toolbarLead?: ReactNode;
 }) {
 	const type = search.type;
-	const scopedList = list.scoped
-		? {
-				...list,
-				rows: type ? list.rows.filter((row) => row.type === type) : list.rows,
-			}
-		: undefined;
+	// Proposed work keeps its own project filter, with accept and decline.
+	const triage =
+		type === "proposed" && !search.group && !workTitleFilter(search.q);
+	const scopedList =
+		list.scoped && !triage
+			? {
+					...list,
+					rows: type ? list.rows.filter((row) => row.type === type) : list.rows,
+				}
+			: undefined;
 	const [sort, setSort] = useState<keyof typeof SORT_LABELS>("recent");
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
@@ -212,6 +217,7 @@ export function WorkNeedsYou({
 								tab: "needs-you",
 								...(search.group ? { group: search.group } : {}),
 								...(search.q ? { q: search.q } : {}),
+								...(search.project ? { project: search.project } : {}),
 								...(!value || value === "all"
 									? {}
 									: { type: value as NeedsYouType }),

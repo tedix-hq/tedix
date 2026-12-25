@@ -28,6 +28,7 @@ import { useInProgress, WorkInProgress } from "./work-in-progress";
 import { ActivityOwnerOverview } from "./activity-owner-overview";
 import { WorkRoleApp } from "./work-role-app";
 import { WorkContinuityPanel } from "./work-continuity-panel";
+import { WorkRightNow } from "./work-right-now";
 import { WorkViewControls } from "./work-view-controls";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 
@@ -186,6 +187,17 @@ export function WorkPage({
 	);
 	return (
 		<PageShell width="full" className="max-sm:gap-4" title="Work">
+			{(tab === undefined ||
+				tab === "overview" ||
+				tab === "needs-you" ||
+				tab === "in-progress") && (
+				<WorkRightNow
+					progress={progress}
+					needsYou={needsYou}
+					search={{ ...search, tab }}
+					navigate={navigate}
+				/>
+			)}
 			{tab !== "insights" && <WorkInsightWatch navigate={navigate} />}
 			{tab === "insights" ? (
 				<ListLayout filters={segments}>
@@ -197,7 +209,9 @@ export function WorkPage({
 				<ListLayout filters={segments}>
 					{tab === "overview" ? (
 						<div className="mx-auto w-full max-w-[44rem]">
-							<ActivityOwnerOverview />
+							<ActivityOwnerOverview
+								projectIds={search.project ? [search.project] : undefined}
+							/>
 						</div>
 					) : (
 						<WorkRoleApp role="feed" />
@@ -211,7 +225,12 @@ export function WorkPage({
 					toolbarLead={lead}
 				/>
 			) : tab === "in-progress" ? (
-				<WorkInProgress progress={progress} toolbarLead={lead} />
+				<WorkInProgress
+					progress={progress}
+					show={search.show}
+					onShowAll={() => navigate({ ...search, tab, show: undefined })}
+					toolbarLead={lead}
+				/>
 			) : tab === "planned" ? (
 				search.plan === undefined ? (
 					<Suspense fallback={<ListLoading />}>

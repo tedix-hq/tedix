@@ -5,6 +5,7 @@ import type {
 	WorkMapItem,
 	WorkMapSignal,
 } from "@tedix/api-contract/schemas/work-map";
+import type { ProgressView } from "@/lib/work-home-search";
 import { workExecutorLabel } from "./work-executor-labels";
 
 export type InProgressGroup =
@@ -13,6 +14,25 @@ export type InProgressGroup =
 	| "ready"
 	| "queued"
 	| "stuck";
+
+/** The groups each count above the Work tabs stands for. */
+export const PROGRESS_VIEW_GROUPS: Record<
+	ProgressView,
+	readonly InProgressGroup[]
+> = {
+	running: ["working"],
+	stuck: ["stuck"],
+	waiting: ["waiting"],
+	// Together, so the count holds while readiness is still being checked.
+	"not-started": ["ready", "queued"],
+};
+
+export function progressViewRows(
+	rows: readonly InProgressRow[],
+	view: ProgressView,
+): InProgressRow[] {
+	return rows.filter((row) => PROGRESS_VIEW_GROUPS[view].includes(row.group));
+}
 
 /**
  * Whether queued Work can start, from the readiness check runners make. A

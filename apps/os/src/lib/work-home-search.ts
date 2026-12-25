@@ -49,6 +49,15 @@ export type ApprovalsView = (typeof APPROVALS_VIEWS)[number];
 /** The lists under Planned. Without one it shows all work. */
 export const PLANNED_VIEWS = ["projects", "goals", "groups"] as const;
 export type PlannedView = (typeof PLANNED_VIEWS)[number];
+
+/** What In progress can be narrowed to. Without one it lists every group. */
+export const PROGRESS_VIEWS = [
+	"running",
+	"stuck",
+	"waiting",
+	"not-started",
+] as const;
+export type ProgressView = (typeof PROGRESS_VIEWS)[number];
 export const PLANNED_WORK_ENTRY = "tedix:app/planned-work";
 
 export type WorkHomeSearch = {
@@ -61,6 +70,8 @@ export type WorkHomeSearch = {
 	metric?: string;
 	type?: NeedsYouType;
 	plan?: PlannedView;
+	/** In progress: only the tasks one count stands for. */
+	show?: ProgressView;
 	/** Approvals: waiting (default), automatic rules or history. */
 	approvals?: Exclude<ApprovalsView, "waiting">;
 	/** Approvals: the proposal or runtime approval a link opens. */
@@ -129,6 +140,7 @@ export function workHomeSearch(
 		metric: shortText(search.metric),
 		type: oneOf(NEEDS_YOU_TYPES, search.type),
 		plan: oneOf(PLANNED_VIEWS, search.plan),
+		show: oneOf(PROGRESS_VIEWS, search.show),
 		approvals: oneOf(["auto", "history"] as const, search.approvals),
 		proposal: id(search.proposal),
 		approval: id(search.approval),
