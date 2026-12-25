@@ -19,7 +19,7 @@ import {
 import { ModelsTable } from "./coding-models-models-table";
 import {
 	offersCodingWork,
-	providerUse,
+	supportsChat,
 	type QueryState,
 } from "./coding-models-shared";
 
@@ -105,7 +105,9 @@ export function ModelsTab({
 		(slug) => !provider.models[slug]?.hidden,
 	).length;
 	const forCoding =
-		offersCodingWork(provider) || providerUse(provider) !== "Chat";
+		offersCodingWork(provider) ||
+		Boolean(provider.executor) ||
+		!supportsChat(provider);
 	return (
 		<div className="grid gap-3">
 			<ModelsFilterBar

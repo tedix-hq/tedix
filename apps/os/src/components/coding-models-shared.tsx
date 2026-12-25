@@ -69,11 +69,8 @@ export function hasOwnCredential(provider: RunnerProvider) {
 	);
 }
 
-/** What chat and coding Work use this provider for. */
-export function providerUse(provider: RunnerProvider) {
-	if (provider.chatProviders?.length || provider.kind === "gateway")
-		return provider.executor ? "Chat and coding" : "Chat";
-	return "Coding";
+export function supportsChat(provider: RunnerProvider) {
+	return Boolean(provider.chatProviders?.length || provider.kind === "gateway");
 }
 
 export function offersCodingWork(provider: RunnerProvider) {

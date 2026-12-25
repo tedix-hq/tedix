@@ -133,7 +133,7 @@ export function UsageTab({
 					<SpendBar costUsd={spend?.costUsd ?? 0} limitUsd={limit} />
 				) : (
 					<Text role="caption" tone="secondary">
-						No spend limit. Set one from the menu.
+						No monthly spending limit. Set one from the menu.
 					</Text>
 				)}
 				{spend && spend.daily.length > 0 && (
@@ -234,7 +234,7 @@ export function SpendLimitDialog({
 			<DialogContent size="sm" showCloseButton>
 				<DialogHeader>
 					<DialogTitle>
-						Spend limit for {provider?.name ?? "provider"}
+						Monthly spending limit for {provider?.name ?? "provider"}
 					</DialogTitle>
 					<DialogDescription>
 						Tedix stops sending calls here once this month's spend reaches the

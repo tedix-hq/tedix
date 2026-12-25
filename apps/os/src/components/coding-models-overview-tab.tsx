@@ -13,7 +13,7 @@ import {
 	hasOwnCredential,
 	type KeyHint,
 	providerSecret,
-	providerUse,
+	supportsChat,
 	type ProviderSpend,
 	type ProviderTestRun,
 	type QueryState,
@@ -65,7 +65,7 @@ export function OverviewTab({
 	);
 	const gateway = provider.gateway;
 	const secret = providerSecret(provider);
-	const usedFor = providerUse(provider);
+
 	return (
 		<div className="grid gap-5">
 			{test && (
@@ -79,7 +79,13 @@ export function OverviewTab({
 			)}
 			<dl className="grid gap-3">
 				<Fact term="Paid by">{provider.billing}</Fact>
-				<Fact term="Used for">{usedFor}</Fact>
+				<Fact term="Chat">
+					{supportsChat(provider)
+						? provider.enabled
+							? "Available"
+							: "Off"
+						: "Unsupported"}
+				</Fact>
 				{secret && (
 					<Fact term="Key">
 						<KeyFact
@@ -147,14 +153,14 @@ export function OverviewTab({
 					</Fact>
 				)}
 				{onCodingWork && (
-					<Fact term="Coding Work">
+					<Fact term="Agent access">
 						{provider.useForCodingWork
-							? "Computers get its credential without asking"
-							: "Each run asks you to approve its credential"}
-						<MoreInfo label="About coding Work">
+							? "Automatic for coding tasks"
+							: "Ask before each coding task"}
+						<MoreInfo label="About agent access">
 							{provider.useForCodingWork
-								? `A computer working on a Work Item routed to ${provider.name} gets its temporary credential without asking you each time. Change this from the menu.`
-								: `Each coding run routed to ${provider.name} asks you to approve its temporary credential. Choose Use for coding Work in the menu to decide once.`}
+								? `For coding tasks, a computer using ${provider.name} gets its temporary credential without asking you each time. Change this from the menu.`
+								: `You approve temporary access to ${provider.name} for each coding task. Choose Allow automatic access in the menu to skip these requests.`}
 						</MoreInfo>
 					</Fact>
 				)}

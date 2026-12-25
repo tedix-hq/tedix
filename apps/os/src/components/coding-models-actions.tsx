@@ -71,14 +71,14 @@ export function ProviderMenu({
 					)}
 					{canEdit && actions.onLimit && (
 						<DropdownMenuItem disabled={busy} onClick={actions.onLimit}>
-							Set spend limit…
+							Set monthly spending limit…
 						</DropdownMenuItem>
 					)}
 					{canEdit && actions.onCodingWork && (
 						<DropdownMenuItem disabled={busy} onClick={actions.onCodingWork}>
 							{provider.useForCodingWork
-								? "Stop using for coding Work"
-								: "Use for coding Work"}
+								? "Ask before each coding task"
+								: "Allow automatic access…"}
 						</DropdownMenuItem>
 					)}
 				</DropdownMenuGroup>

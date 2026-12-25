@@ -119,5 +119,7 @@ export async function personChatMemoryAddendum(
 				[sessionKey]: { at: now, recall, factIds: report.factIds, state },
 			});
 	}
-	return [digest, recall, renderTurnMemory(state)].filter(Boolean).join("\n\n");
+	return [digest, recall, renderTurnMemory(state, input.userText)]
+		.filter(Boolean)
+		.join("\n\n");
 }

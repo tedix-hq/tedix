@@ -965,7 +965,7 @@ it("opens the selected provider's spend limit and blocks out-of-range edits", as
 		},
 	);
 	const openLimit = async (name: string) => {
-		await providerAction(name, "Set spend limit…");
+		await providerAction(name, "Set monthly spending limit…");
 		return get<HTMLInputElement>('[role="dialog"] input[inputmode="decimal"]');
 	};
 	const field = await openLimit("Bedrock US");

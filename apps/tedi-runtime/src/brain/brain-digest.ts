@@ -297,5 +297,8 @@ function fallbackDigest(
  */
 export function serializeBrainDigest(digest: BrainDigest): string {
 	if (!digest.domainNames?.length) return digest.summary;
-	return `${digest.summary}\n\n**Indexed domains:** ${digest.domainNames.join(", ")}`;
+	const names = digest.domainNames.join(", ");
+	if (names.length > 1200)
+		return `${digest.summary}\n\n**Indexed domains:** ${digest.domainNames.length}. Search memory for specific topics.`;
+	return `${digest.summary}\n\n**Indexed domains:** ${names}`;
 }

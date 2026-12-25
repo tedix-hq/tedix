@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { refreshTurnMemory } from "./turn-memory";
+import { refreshTurnMemory, renderTurnMemory } from "./turn-memory";
 import { parseObserverResult } from "@tedix/context-core/observer";
 import { observationFreshness } from "@tedix/context-core/memory-freshness";
 
@@ -218,4 +218,33 @@ assert.equal(
 		first,
 		"a failed live read preserves rendered task state",
 	);
+}
+
+{
+	const state = {
+		checkedAt: "2026-10-17T10:00:00Z",
+		preferences: references.map((id) => ({
+			id,
+			content: "General guidance ".repeat(30),
+		})),
+		tasks: references.map((id) => ({
+			id,
+			kind: "work" as const,
+			title: "Background",
+			state: "cancelled",
+			deadline: null,
+		})),
+		unresolvedReferences: [],
+		truncated: false,
+	};
+	state.preferences.push({
+		id: "specific",
+		content: "Use kilograms for parcels",
+	});
+	const rendered = renderTurnMemory(state, `Check parcels for ${workId}`);
+	assert.ok(rendered.length < 11000);
+	assert.ok(rendered.includes(workId));
+	assert.ok(rendered.includes("Use kilograms for parcels"));
+	assert.ok(rendered.includes('"truncated":true'));
+	assert.equal(state.tasks.length, references.length);
 }

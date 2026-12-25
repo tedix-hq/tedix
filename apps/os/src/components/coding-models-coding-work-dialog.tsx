@@ -27,19 +27,19 @@ export function CodingWorkDialog({
 			<AlertDialogContent size="sm">
 				<AlertDialogHeader>
 					<AlertDialogTitle>
-						Use {name ?? "this provider"} for coding Work?
+						Allow automatic access to {name ?? "this provider"}?
 					</AlertDialogTitle>
 					<AlertDialogDescription>
 						Computers running coding tasks can use {name ?? "this provider"}{" "}
 						without asking each time. They receive temporary credentials only
-						for enabled models within the provider’s spend limit. You can turn
-						this off in the provider menu.
+						for enabled models within the provider’s monthly spending limit. You
+						can turn this off in the provider menu.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
 					<AlertDialogAction size="sm" disabled={busy} onClick={onConfirm}>
-						Use for coding Work
+						Allow automatic access
 					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
