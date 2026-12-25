@@ -220,6 +220,26 @@ describe("billing wallet", () => {
 			allowed: true,
 		});
 	});
+	it("posts a settled model call to the pool within a minute, also when it settles during a flush", async () => {
+		const storage = fakeStorage();
+		wallet = new BillingWallet(storage, { DB: {} as D1Database });
+		const alarmDelay = async () => (await storage.getAlarm())! - Date.now();
+		await holdForWork("first");
+		await holdForWork("second");
+		// Calls still in flight wait for the ordinary window.
+		expect(await alarmDelay()).toBe(5 * 60_000);
+		await wallet.settleHold({ holdId: "hold-first", providerCostMicros: 1 });
+		expect(await alarmDelay()).toBeLessThan(60_000);
+		postWalletFlush.mockImplementationOnce(async () => {
+			await wallet.settleHold({ holdId: "hold-second", providerCostMicros: 1 });
+		});
+		await wallet.alarm();
+		expect(await alarmDelay()).toBeLessThan(60_000);
+		await holdForWork("third");
+		await wallet.alarm();
+		expect(postWalletFlush).toHaveBeenCalledTimes(2);
+		expect(await alarmDelay()).toBe(5 * 60_000);
+	});
 	it("stops Work spend at a credit budget across runs and model calls, and keeps flushed spend", async () => {
 		getCreditBudgetsForWorkItem.mockResolvedValue([
 			{

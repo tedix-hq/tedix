@@ -403,9 +403,13 @@ export function pruneWalletStore(db: WalletStoreDb, beforeMs: number): void {
 		.run();
 }
 
-/** The oldest unflushed event and the oldest flushed one, for the next alarm. */
+/**
+ * The oldest unflushed event, whether a settled model call is unflushed, and
+ * the oldest flushed event, for the next alarm.
+ */
 export function walletAlarmMarks(db: WalletStoreDb): {
 	unflushedAt: number | null;
+	settledCall: boolean;
 	flushedAt: number | null;
 } {
 	return (
@@ -414,9 +418,13 @@ export function walletAlarmMarks(db: WalletStoreDb): {
 				unflushedAt: sql<
 					number | null
 				>`min(case when ${walletEvents.flushedAt} is null then ${walletEvents.at} end)`,
+				settledCall:
+					sql<boolean>`coalesce(max(${walletEvents.flushedAt} is null and ${walletEvents.kind} = 'ai' and ${walletEvents.settled} = 1), 0)`.mapWith(
+						Boolean,
+					),
 				flushedAt: sql<number | null>`min(${walletEvents.flushedAt})`,
 			})
 			.from(walletEvents)
-			.get() ?? { unflushedAt: null, flushedAt: null }
+			.get() ?? { unflushedAt: null, settledCall: false, flushedAt: null }
 	);
 }

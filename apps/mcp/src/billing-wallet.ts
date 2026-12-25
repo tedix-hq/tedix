@@ -6,11 +6,12 @@
  * minute) minus its own unflushed charges and live holds, records the charge
  * or hold in DO SQLite, and settles it afterwards: a Code Mode run with its
  * actual load count, a model call with its actual provider cost. An alarm
- * flushes settled charges to D1 every few minutes as one credit
- * consumption per subject and period, through the same statements every other
- * meter uses, so the funding split, notices, Stripe export and the pool figure
- * other spenders read are unchanged. Unflushed spend is invisible to other
- * spenders for at most one flush window; that bounded overdraft is accepted.
+ * flushes settled charges to D1 (model calls within seconds of settling, Code
+ * Mode runs every few minutes) as one credit consumption per subject and
+ * period, through the same statements every other meter uses, so the funding
+ * split, notices, Stripe export and the pool figure other spenders read are
+ * unchanged. Unflushed spend is invisible to other spenders for at most one
+ * flush window; that bounded overdraft is accepted.
  */
 
 import {
@@ -76,6 +77,12 @@ import { walletAdmissionTiming } from "./billing-wallet-timing";
 
 const ORG_KEY = "wallet:organization";
 const FLUSH_DELAY_MS = 5 * 60_000;
+/**
+ * A settled model call reaches the pool this soon, so the billing overview
+ * agrees with a conversation's own charge within a minute. The billing tick
+ * settles many calls in a row; the delay lets them share a flush.
+ */
+const SETTLED_FLUSH_DELAY_MS = 20_000;
 const RETRY_DELAY_MS = 60_000;
 /** A charge never settled (lost caller) is flushed as one anonymous load after this. */
 const UNSETTLED_GRACE_MS = 15 * 60_000;
@@ -386,7 +393,7 @@ export class BillingWallet {
 		if (row.settled) return { found: true, credits: row.credits, ...period };
 		const credits = aiCreditsForProviderCost(input.providerCostMicros, row.fx);
 		settleWalletHold(this.#db, { holdId: input.holdId, credits });
-		await this.#scheduleFlush(Date.now() + FLUSH_DELAY_MS);
+		await this.#scheduleFlush(Date.now() + SETTLED_FLUSH_DELAY_MS);
 		return { found: true, credits, ...period };
 	}
 
@@ -509,8 +516,12 @@ export class BillingWallet {
 		const next = walletAlarmMarks(this.#db);
 		if (next.unflushedAt !== null)
 			// Unsettled events can outlive their first flush deadline. Their
-			// age must not shorten the next window into a busy alarm loop.
-			await this.#storage.setAlarm(Date.now() + FLUSH_DELAY_MS);
+			// age must not shorten the next window into a busy alarm loop. A
+			// model call settled while this flush was posting keeps the short delay.
+			await this.#storage.setAlarm(
+				Date.now() +
+					(next.settledCall ? SETTLED_FLUSH_DELAY_MS : FLUSH_DELAY_MS),
+			);
 		else if (next.flushedAt !== null)
 			await this.#storage.setAlarm(next.flushedAt + EVENT_RETENTION_MS);
 	}

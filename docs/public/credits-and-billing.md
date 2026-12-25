@@ -40,6 +40,9 @@ Three kinds of work use credits from the same monthly balance:
 
 Billing shows how many credits each of these used this month.
 
+AI use is not counted the moment a chat ends. Tedix works out its credits every
+15 minutes, and Billing shows them within about a minute after that.
+
 ## Included allowances for runs and storage
 
 Your plan also includes monthly allowances for three meters, sized by how many
