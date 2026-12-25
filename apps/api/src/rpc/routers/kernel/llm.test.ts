@@ -6,17 +6,22 @@ import {
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
-import { AZURE_ORGANIZATION_KEY_RESOURCE } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	AZURE_ORGANIZATION_KEY_RESOURCE,
+	bedrockExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import * as publishedCatalog from "@tedix/db/queries/model-catalog";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { buildProviderExecutionInsertStatement } from "@tedix/db/queries/provider-executions";
 import * as runnerPolicy from "@tedix/db/queries/runner-policy";
 import * as runtimeBudget from "../../../services/runtime-budget-admission";
+import * as gatewayUsage from "../../../services/gateway-usage";
 import * as inferenceAdmission from "../../../services/runtime-entitlement-admission";
 import * as providerKeyUsage from "../../../services/provider-key-usage";
 import { runDecisionCardCopyModel } from "../../../services/decision-card-copy-model";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
-import { type LanguageModel, streamText } from "ai";
+import { generateText, type LanguageModel, streamText } from "ai";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,
@@ -335,10 +340,110 @@ it("runs a fixed Workers AI model on the organization's own key with no Tedix Wo
 	}
 });
 
+it("sends Bedrock to the organization's own AWS account without Tedix's AI Gateway", async () => {
+	const modelRef = "aws-bedrock/us.amazon.nova-micro-v1:0";
+	const bedrockCatalog = modelCatalogConfig([modelCatalogEntry(modelRef, {})]);
+	const core = await migratedCoreFixture();
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
+		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+	} as unknown as KernelEnv;
+	const context = { organizationId: "org-1" };
+	expect(
+		selectKernelModel(env, { modelRef }, context, bedrockCatalog),
+	).toBeNull();
+	const selected = selectKernelModel(
+		env,
+		{ modelRef },
+		{ ...context, ownKeyVendors: new Set(["aws-bedrock"]) },
+		bedrockCatalog,
+	);
+	const executionId = "12345678-1234-4123-8123-123456789abd";
+	const authorize = vi
+		.spyOn(inferenceAdmission, "authorizeRuntimeInference")
+		.mockResolvedValue({
+			allowed: true,
+			settlementMode: "managed",
+			attributionVersion: 3,
+			executionId,
+			sendBefore: "2099-01-01T00:00:00.000Z",
+			expiresAt: null,
+			estimatedCredits: null,
+			reservationId: null,
+			tenantPaid: true,
+			providerKeyId: "key/aws-bedrock",
+			providerAwsCredentials: {
+				accessKeyId: "AKIAFICTIONALKEY0",
+				secretAccessKey: "fictional-secret",
+			},
+			providerExecution: bedrockExecutionIdentity({
+				account: "111122223333",
+				region: "eu-west-1",
+				model: "us.amazon.nova-micro-v1:0",
+				transportKind: "direct",
+			}),
+		});
+	const recorded = vi
+		.spyOn(gatewayUsage, "recordGatewayUsage")
+		.mockResolvedValue({ recorded: true });
+	const sent = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+		Response.json({
+			output: { message: { role: "assistant", content: [{ text: "ok" }] } },
+			stopReason: "end_turn",
+			usage: { inputTokens: 5, outputTokens: 1, totalTokens: 6 },
+		}),
+	);
+	try {
+		const { text } = await withCoreStore(env, () =>
+			generateText({ model: selected!.model, prompt: "hi" }),
+		);
+		expect(text).toBe("ok");
+		const [url, init] = sent.mock.calls[0]!;
+		expect(new URL(String(url)).host).toBe(
+			"bedrock-runtime.eu-west-1.amazonaws.com",
+		);
+		expect(new Headers(init?.headers).get("authorization")).toContain(
+			"Credential=AKIAFICTIONALKEY0/",
+		);
+		expect(recorded.mock.calls[0]![1]).toMatchObject({
+			organizationId: "org-1",
+			executionId,
+			success: true,
+			usage: { inputTokens: 5, outputTokens: 1 },
+		});
+	} finally {
+		authorize.mockRestore();
+		recorded.mockRestore();
+		sent.mockRestore();
+	}
+});
+
 describe("kernel background payer", () => {
 	const gatewayRef = "gateway/test/gateway-model";
 	const googleRef = "google/gemini-test";
 	const organizationId = "test-org";
+	const mockBudget = () =>
+		vi
+			.spyOn(runtimeBudget, "authorizeRuntimeBudget")
+			.mockImplementation(
+				async ({ db, execution, executionGuard, executionPersisted }) => {
+					// Managed admission must persist its dispatch fence before the send.
+					if (execution && !executionPersisted)
+						await buildProviderExecutionInsertStatement(
+							db,
+							execution,
+							executionGuard,
+						);
+					return {
+						allowed: true,
+						settlementMode: "managed",
+						reservationId: null,
+						expiresAt: null,
+						estimatedCredits: null,
+					};
+				},
+			);
 	const providers = {
 		...platformRunnerPolicy.providers,
 		"gateway/test": {
@@ -433,15 +538,7 @@ describe("kernel background payer", () => {
 			vi.spyOn(runnerPolicy, "getOrganizationProviders").mockResolvedValue(
 				providers,
 			);
-			const budget = vi
-				.spyOn(runtimeBudget, "authorizeRuntimeBudget")
-				.mockResolvedValue({
-					allowed: true,
-					settlementMode: "managed",
-					reservationId: null,
-					expiresAt: null,
-					estimatedCredits: null,
-				});
+			const budget = mockBudget();
 			const admit = vi.spyOn(inferenceAdmission, "authorizeRuntimeInference");
 			const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
 				Response.json(
@@ -578,15 +675,7 @@ describe("kernel background payer", () => {
 		vi.spyOn(runnerPolicy, "getOrganizationProviders").mockImplementation(
 			async () => policy.providers ?? {},
 		);
-		const budget = vi
-			.spyOn(runtimeBudget, "authorizeRuntimeBudget")
-			.mockResolvedValue({
-				allowed: true,
-				settlementMode: "managed",
-				reservationId: null,
-				expiresAt: null,
-				estimatedCredits: null,
-			});
+		const budget = mockBudget();
 		const admit = vi.spyOn(inferenceAdmission, "authorizeRuntimeInference");
 		let upstream!: ReadableStreamDefaultController<Uint8Array>;
 		const body = new ReadableStream<Uint8Array>({

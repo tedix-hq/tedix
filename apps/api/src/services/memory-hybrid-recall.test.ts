@@ -199,10 +199,13 @@ describe("memory rerank admission", () => {
 			}),
 		);
 		try {
-			const env = environment();
-			const rows = await recallMemoryFacts(db, { ...rerankScope, env });
+			// Neither Tedix's Cloudflare account nor its `AI` binding is set.
+			const { DB, TEDIX_BILLING_SETTLEMENT_MODE } = environment();
+			const rows = await recallMemoryFacts(db, {
+				...rerankScope,
+				env: { DB, TEDIX_BILLING_SETTLEMENT_MODE } as never,
+			});
 			expect(rows.map((row) => row.factId)).toEqual(["b", "a"]);
-			expect(env.AI.run).not.toHaveBeenCalled();
 			const [url, init] = fetch.mock.calls[0]!;
 			expect(url).toBe(
 				"https://api.cloudflare.com/client/v4/accounts/fictionalaccount/ai/run/@cf/baai/bge-reranker-base",

@@ -4,7 +4,10 @@ import {
 	JEV_MODEL,
 } from "@tedix/api-contract/constants/model-ids";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
-import { ProviderExecutionIdentitySchema } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	ProviderExecutionIdentitySchema,
+	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
+} from "@tedix/api-contract/schemas/provider-execution";
 import {
 	DecisionModelSchema,
 	type DecisionModel,
@@ -51,6 +54,7 @@ export class JevRequestError extends Error {
 export function resolveJevExecution(
 	env: JevEnv,
 	model: DecisionModel = JEV_MODEL,
+	ownKeyFromProviders = false,
 ) {
 	const parsed = DecisionModelSchema.safeParse(model);
 	if (!parsed.success)
@@ -66,6 +70,24 @@ export function resolveJevExecution(
 			"Direct transport supports only TypeSafe Jev",
 		);
 	const workersAi = model !== JEV_MODEL;
+	// Without Tedix's account and gateway, a decision on the organization's own
+	// key names a placeholder that admission replaces, or refuses.
+	if (
+		workersAi &&
+		ownKeyFromProviders &&
+		!(env.AI_GATEWAY_ACCOUNT_ID?.trim() && env.AI_GATEWAY_LLM_ID?.trim())
+	)
+		return ProviderExecutionIdentitySchema.parse({
+			provider: "workers-ai",
+			requestModel: model,
+			gatewayAccountId: WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
+			gatewayId: null,
+			transportKind: "workers-ai-binding",
+			apiKind: "workers-ai-chat",
+			providerResource: null,
+			providerOrigin: null,
+			deployment: null,
+		});
 	return ProviderExecutionIdentitySchema.parse({
 		provider: workersAi ? "workers-ai" : "typesafe",
 		requestModel: direct ? JEV_DIRECT_MODEL : model,
@@ -400,7 +422,11 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 ): Promise<JevResult<Q>> {
 	const requestSignal = request.signal;
 	const model = request.model ?? JEV_MODEL;
-	const execution = resolveJevExecution(client.env, model);
+	const execution = resolveJevExecution(
+		client.env,
+		model,
+		client.ownKeyFromProviders,
+	);
 	const direct = execution.transportKind === "direct-https";
 	const body = serializeRequest(request, direct, model);
 	const accountId = execution.gatewayAccountId;
@@ -440,7 +466,7 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 			!/^[a-zA-Z0-9_-]+$/.test(ownAccount))
 	)
 		throw new Error("Jev own-key route must be a Workers AI account");
-	if (!ownKey && !token)
+	if (!ownKey && (!token || accountId === WORKERS_AI_ORGANIZATION_KEY_ACCOUNT))
 		throw new Error(
 			"Jev runs here only on the organization's own key, and admission did not hand one out",
 		);

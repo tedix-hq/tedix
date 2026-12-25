@@ -1,4 +1,7 @@
-import { workersAiKeyExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
+	workersAiKeyExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { WorkersAiAuthorize, WorkersAiClient } from "./key-authorization";
 import { callWorkersAi } from "./transport";
@@ -56,10 +59,8 @@ describe("authorization", () => {
 });
 
 describe("own key from Providers", () => {
-	// Neither Tedix's `AI` binding nor a Workers AI gateway is configured.
-	const NO_TEDIX_ROUTE: WorkersAiTransportEnv = {
-		AI_GATEWAY_ACCOUNT_ID: "platform-account",
-	};
+	// No Tedix `AI` binding, Workers AI gateway or Cloudflare account.
+	const NO_TEDIX_ROUTE: WorkersAiTransportEnv = {};
 	const MODEL = "@cf/openai/gpt-oss-120b";
 	const tenantExecution = workersAiKeyExecutionIdentity({
 		account: "tenantaccount1",
@@ -109,7 +110,7 @@ describe("own key from Providers", () => {
 		expect(authorize.mock.calls[0]![0].execution).toMatchObject({
 			provider: "workers-ai",
 			requestModel: MODEL,
-			gatewayAccountId: "platform-account",
+			gatewayAccountId: WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 			transportKind: "workers-ai-binding",
 		});
 		expect(fetchSpy).toHaveBeenCalledOnce();

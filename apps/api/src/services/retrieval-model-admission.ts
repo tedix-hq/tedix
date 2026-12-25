@@ -2,6 +2,7 @@ import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-an
 import {
 	ProviderExecutionIdentitySchema,
 	WORKERS_AI_KEY_ORIGIN,
+	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 } from "@tedix/api-contract/schemas/provider-execution";
 import type { DbClient } from "@tedix/db/client";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
@@ -89,9 +90,15 @@ export async function admitRetrievalCall(
 		/** Tokens the model is expected to write; defaults to one. */
 		outputTokens?: number;
 		tedixAccountOnly: boolean;
+		tedixTransportAvailable?: boolean;
 	},
 ): Promise<RetrievalAdmission> {
-	const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
+	// Without Tedix's account only an own key can run the call: it names a
+	// placeholder that admission replaces with the key's account, or refuses.
+	const gatewayAccountId =
+		(input.tedixTransportAvailable !== false &&
+			env.AI_GATEWAY_ACCOUNT_ID?.trim()) ||
+		(input.tedixAccountOnly ? null : WORKERS_AI_ORGANIZATION_KEY_ACCOUNT);
 	if (!gatewayAccountId)
 		throw new RetrievalAdmissionError(
 			"MODEL_ACCOUNT_UNAVAILABLE",

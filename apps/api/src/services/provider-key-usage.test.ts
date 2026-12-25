@@ -17,7 +17,8 @@ vi.mock("@tedix/db/queries/tedi-usage", () => ({
 	insertCallCosts: mocks.insert,
 }));
 vi.mock("./provider-model-pricing", () => ({
-	createProviderUsagePricer: () => mocks.price,
+	priceOwnKeyUsage: (_env: unknown, ...input: unknown[]) =>
+		mocks.price(...input),
 }));
 
 const identity = workersAiKeyExecutionIdentity({

@@ -138,11 +138,13 @@ export async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 				deploymentScope: providerDeploymentScope(execution),
 				occurredAt: new Date().toISOString(),
 			});
-			if (rate.status !== "resolved") {
+			// Only a Tedix-paid decision settles at this rate; an own key's usage
+			// is priced on the account admission names.
+			if (rate.status !== "resolved" && planned.kind !== "api_key") {
 				failureReason = `rate_${rate.reason}`;
 				throw new Error("Jev judgment requires a governed provider rate");
 			}
-			admittedRate = rate.rate;
+			if (rate.status === "resolved") admittedRate = rate.rate;
 			failureReason = "billing_admission_failed";
 			admitted = await reserveKernelBilling(env, {
 				context: billingContext,

@@ -1,4 +1,7 @@
-import { ProviderExecutionIdentitySchema } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	ProviderExecutionIdentitySchema,
+	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
+} from "@tedix/api-contract/schemas/provider-execution";
 import { serializeException } from "@tedix/worker-kit/logger";
 /**
  * Workers AI transport.
@@ -78,10 +81,6 @@ export async function callWorkersAi(
 	const tedixRoute = transport !== null || Boolean(env.AI);
 	if (!tedixRoute && !client.ownKeyFromProviders)
 		throw new Error("env.AI binding is missing");
-	if (!tedixRoute && !env.AI_GATEWAY_ACCOUNT_ID?.trim())
-		throw new Error(
-			"Workers AI on an own key needs AI_GATEWAY_ACCOUNT_ID to name the call to admission",
-		);
 	const body = chatBody(modelId, req, transport !== null);
 	const serialized = JSON.stringify(body);
 	requestSignal?.throwIfAborted();
@@ -89,7 +88,13 @@ export async function callWorkersAi(
 		execution: ProviderExecutionIdentitySchema.parse({
 			provider: "workers-ai",
 			requestModel: modelId,
-			gatewayAccountId: env.AI_GATEWAY_ACCOUNT_ID?.trim(),
+			// Without Tedix's account, an own-key call names a placeholder that
+			// admission replaces with the key's account, or refuses.
+			gatewayAccountId:
+				env.AI_GATEWAY_ACCOUNT_ID?.trim() ||
+				(client.ownKeyFromProviders
+					? WORKERS_AI_ORGANIZATION_KEY_ACCOUNT
+					: undefined),
 			gatewayId: gatewayId(env) ?? null,
 			transportKind: transport
 				? transport.kind === "binding"

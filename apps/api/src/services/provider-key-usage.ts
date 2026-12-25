@@ -10,7 +10,7 @@ import {
 import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
-import { createProviderUsagePricer } from "./provider-model-pricing";
+import { priceOwnKeyUsage } from "./provider-model-pricing";
 
 export const PROVIDER_KEY_USAGE_GATEWAY_ID = "provider-key";
 
@@ -23,8 +23,9 @@ export async function clearProviderKeyUsageEstimate(
 
 /**
  * Record tokens from direct calls that an organization's Azure or Workers AI
- * key paid. Use the governed rate for the admitted scope. The execution
- * deduplicates reports and attributes spend to the key's monthly limit.
+ * key paid. Use the governed rate for the admitted account, else Tedix's
+ * governed rate for the same vendor model. The execution deduplicates reports
+ * and attributes spend to the key's monthly limit.
  */
 export async function recordProviderKeyUsage(input: {
 	db: DbQueryClient;
@@ -61,7 +62,8 @@ export async function recordProviderKeyUsage(input: {
 		cacheWriteTokens: 0,
 	};
 	const occurredAt = (input.now ?? new Date()).toISOString();
-	const price = await createProviderUsagePricer(input.env)(
+	const price = await priceOwnKeyUsage(
+		input.env,
 		{
 			provider: execution.provider,
 			modelId: execution.requestModel,

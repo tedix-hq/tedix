@@ -79,7 +79,7 @@ vi.mock("./runtime-budget-admission", () => ({
 vi.mock("./provider-model-pricing", () => ({
 	resolveProviderModelRate: mocks.rate,
 	priceProviderUsage: mocks.priceUsage,
-	createProviderUsagePricer: () => async () => ({
+	priceOwnKeyUsage: async () => ({
 		costUsd: 0.01,
 		rateVersionId: "fixture-rate",
 		reason: null,

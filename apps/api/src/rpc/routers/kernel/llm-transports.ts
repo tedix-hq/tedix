@@ -13,6 +13,7 @@ import {
 import type { gatewayForModelRef } from "@tedix/api-contract/utils/runner-providers";
 import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import {
+	bedrockAdmissionRoute,
 	bedrockGatewayModel,
 	bedrockGatewayRoute,
 } from "@tedix/workers-ai/bedrock";
@@ -283,13 +284,13 @@ export function kernelBedrockModel(
 	gatewayContext: KernelGatewayContext,
 	modelId: string,
 ): KernelTransport | null {
-	const route = bedrockGatewayRoute(env, modelId);
-	if (
-		!route ||
-		(gatewayContext.providerSource &&
-			!route.tedixPaid &&
-			!gatewayContext.ownKeyVendors?.has("aws-bedrock"))
-	)
+	const ownKey = gatewayContext.ownKeyVendors?.has("aws-bedrock");
+	// The organization's own key runs without Tedix's AI Gateway: admission
+	// hands out its AWS account, region and credentials for a direct send.
+	const route =
+		bedrockGatewayRoute(env, modelId) ??
+		(ownKey ? bedrockAdmissionRoute(env, modelId) : null);
+	if (!route || (gatewayContext.providerSource && !route.tedixPaid && !ownKey))
 		return null;
 	const model = bedrockGatewayModel(route, async ({ execution, body }) => {
 		const admitted = await reserveKernelBilling(env, {
@@ -301,9 +302,33 @@ export function kernelBedrockModel(
 			throw new Error(
 				"Bedrock BYOK does not accept organization provider credentials",
 			);
+		const { executionId } = admitted;
+		const { organizationId } = gatewayContext;
 		return {
 			metadata: JSON.stringify(kernelGatewayMetadata(admitted)),
 			ownKey: kernelBedrockOwnKey(admitted),
+			record:
+				executionId && organizationId
+					? async (usage, success, startedAt) => {
+							const write = recordGatewayUsage(env, {
+								organizationId,
+								executionId,
+								usage,
+								success,
+								occurredAt: new Date(startedAt).toISOString(),
+								callDurationMs: Date.now() - startedAt,
+							})
+								.catch((error) => {
+									console.warn("[kernel] direct Bedrock usage not recorded", {
+										executionId,
+										error: error instanceof Error ? error.name : "unknown",
+									});
+								})
+								.then(() => undefined);
+							trackCoreStoreWork(write);
+							await write;
+						}
+					: undefined,
 		};
 	});
 	return { model, pricingIdentity: route.execution };

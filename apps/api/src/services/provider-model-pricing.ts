@@ -10,7 +10,10 @@ import {
 	type ProviderTokenUsage,
 } from "@tedix/db/utils/model-pricing";
 import type { findProviderModelRates } from "@tedix/db/queries/billing/provider-model-rates";
-import { createProviderModelRateLookup } from "@tedix/db/queries/billing/provider-usage-prices";
+import {
+	createProviderModelRateLookup,
+	resolveVendorModelUsagePrice,
+} from "@tedix/db/queries/billing/provider-usage-prices";
 
 const lookupProviderModelRate: typeof findProviderModelRates = (db, input) =>
 	createProviderModelRateLookup(db)(input);
@@ -127,6 +130,33 @@ export function createProviderUsagePricer(env: FleetAuthorityEnv) {
 		identity: Parameters<typeof resolveProviderModelRate>[1],
 		usage: ProviderTokenUsage,
 	) => priceProviderUsage(env, identity, usage, lookup);
+}
+
+/**
+ * Price a call an organization's own key paid. A tenant account rarely has a
+ * rate of its own, so the governed rate for the same vendor model prices it;
+ * without one the call stays unpriced.
+ */
+export async function priceOwnKeyUsage(
+	env: FleetAuthorityEnv,
+	identity: Parameters<typeof resolveProviderModelRate>[1],
+	usage: ProviderTokenUsage,
+): Promise<{
+	costUsd: number | null;
+	rateVersionId: string | null;
+	reason: string | null;
+}> {
+	const exact = await priceProviderUsage(env, identity, usage);
+	if (exact.reason !== "missing_rate") return exact;
+	try {
+		return await resolveVendorModelUsagePrice(
+			resolveFleetAuthorityDb(env),
+			identity,
+			usage,
+		);
+	} catch {
+		return { costUsd: null, rateVersionId: null, reason: "rate_lookup_failed" };
+	}
 }
 
 /** Every admitted send contributes evidence, even if its output failed validation. */

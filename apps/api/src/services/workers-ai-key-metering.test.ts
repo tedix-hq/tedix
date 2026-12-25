@@ -1,7 +1,3 @@
-import {
-	providerDeploymentScope,
-	workersAiKeyExecutionIdentity,
-} from "@tedix/api-contract/schemas/provider-execution";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	modelCatalogConfig,
@@ -50,7 +46,7 @@ vi.mock("@tedix/db/utils/secrets-encryption", () => ({
 	decryptSecret: async () => "fictional-tenant-token",
 }));
 
-it("requires a governed tenant rate, reconciles actual usage, and enforces the monthly key cap without a platform binding", async () => {
+it("prices a tenant account at the governed rate for the model, reconciles actual usage, and enforces the monthly key cap without a platform binding", async () => {
 	const { db, engine, url: coreUrl } = await migratedCoreFixture();
 	try {
 		await engine.exec(`
@@ -130,13 +126,13 @@ it("requires a governed tenant rate, reconciles actual usage, and enforces the m
 		});
 		vi.stubGlobal("fetch", wire);
 
-		const identity = workersAiKeyExecutionIdentity({ account, model });
 		expect(
 			await publishProviderModelRate(db, {
 				id: "fixture-rate",
 				provider: "workers-ai",
 				modelId: model,
-				deploymentScope: providerDeploymentScope(identity),
+				// Nothing publishes a rate for a tenant account.
+				deploymentScope: JSON.stringify(["workers-ai", "tedix-account"]),
 				effectiveFrom: "2020-01-02T00:00:00.000Z",
 				publishedAt: "2020-01-01T00:00:00.000Z",
 				verifiedAt: "2020-01-01T00:00:00.000Z",

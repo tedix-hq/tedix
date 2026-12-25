@@ -167,7 +167,7 @@ export async function recallMemoryFacts(
 			: [];
 	});
 	const ai = params.env?.AI;
-	if (ai && typeof ai.run === "function" && ranked.length > 1) {
+	if (params.env && ranked.length > 1) {
 		const shortlist = ranked.slice(0, 30);
 		const tail = ranked.slice(30);
 		const reranked = await boundRecall(
@@ -198,12 +198,14 @@ export async function recallMemoryFacts(
 					model: MEMORY_RERANK_MODEL,
 					inputTokens,
 					tedixAccountOnly: false,
+					tedixTransportAvailable: typeof ai?.run === "function",
 				});
+				if (!admission.ownKey && typeof ai?.run !== "function") return [];
 				const startedAt = Date.now();
 				try {
 					const response: RerankResponse = admission.ownKey
 						? await runOwnKeyWorkersAi<RerankResponse>(admission, input)
-						: await ai.run(MEMORY_RERANK_MODEL, input);
+						: await ai!.run(MEMORY_RERANK_MODEL, input);
 					return response.response;
 				} finally {
 					await recordRetrievalUsage(

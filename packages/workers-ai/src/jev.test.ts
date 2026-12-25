@@ -25,8 +25,8 @@ describe("Clef decisions on the organization's own key", () => {
 		);
 		vi.stubGlobal("fetch", send);
 		const client: JevClient = {
-			// No Tedix Workers AI token on this deployment.
-			env: { AI_GATEWAY_ACCOUNT_ID: "acct-tedix", AI_GATEWAY_LLM_ID: "gw" },
+			// No Tedix Workers AI token, account or gateway on this deployment.
+			env: {},
 			ownKeyFromProviders: true,
 			authorize: async () => ({
 				ownKey: {
