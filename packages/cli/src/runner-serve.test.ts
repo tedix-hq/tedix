@@ -1390,6 +1390,127 @@ describe("dispatcher admission", () => {
 		},
 	);
 
+	it.each(["approval wait", "missing capability"] as const)(
+		"rarely reads a retained run whose session is gone, then re-admits it with its commits (%s)",
+		async (cause) => {
+			const f = fixture();
+			const { repo: source, git } = gitFixture();
+			const work = f.items[0]!;
+			const repo = join(f.dir, "runs", `${work.id}-${work.version}`, "repo");
+			await provisionLaneWorktree(source, repo);
+			git(
+				["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Kept"],
+				repo,
+			);
+			const commit = git(["rev-parse", "HEAD"], repo);
+			const session = "codex:lost-session";
+			const attemptId = "fictional-earlier-attempt";
+			const approvalWait = {
+				id: "55555555-5555-4555-8555-555555555555",
+				expiresAt: new Date(Date.now() + 60_000).toISOString(),
+			};
+			const blocked = [
+				{
+					code: "capability_blocked",
+					detail: "Executor lacks capability example",
+				},
+			];
+			const waits = cause === "approval wait";
+			const { outcome: _, ...fence } = completedResult(work);
+			const laneResult = {
+				...fence,
+				outcome: "deferred",
+				reason: `Waiting for exact-call approval ${approvalWait.id}`,
+			};
+			saveReceipt(f.dir, {
+				phase: "deferred",
+				session,
+				executorKey: "local-acme",
+				routing: { executor: "codex" },
+				repo,
+				unpushedCommits: [commit],
+				...(waits
+					? {
+							admissionState: "admitted",
+							attemptId,
+							outcome: "cancelled",
+							approvalWait,
+							laneResult,
+						}
+					: {
+							admissionState: "not_sent",
+							retainedAttemptId: attemptId,
+							outcome: "failed",
+							note: `Error: Admission not ready: ${JSON.stringify(blocked)}`,
+							admissionRefusals: 9,
+						}),
+			});
+			f.control.history.data = [
+				{
+					id: attemptId,
+					externalSessionKey: session,
+					outcome: waits ? "cancelled" : "failed",
+					metadata: {
+						dispatchVersion: work.version,
+						...(waits ? { approvalWait, laneResult } : {}),
+					},
+				},
+			];
+			const cli = f.deps.cli!;
+			let ready = false;
+			let lostReads = 0;
+			f.deps.cli = (async (args, env, ...rest) => {
+				if (args[4] === "work" && args[5] === "readiness") {
+					if (env.TEDIX_AGENT_SESSION === session) {
+						lostReads++;
+						// The CLI child's failure quotes its JSON error.
+						throw new CliReadError(
+							`Tedix CLI read failed (exit 1): ${JSON.stringify({ message: `Agent-Session "${session}" has not been started.` })}`,
+						);
+					}
+					if (!ready) return { ready, reasons: blocked };
+				}
+				return cli(args, env, ...rest);
+			}) as typeof cli;
+			// Only the executor's own read knows about a missing capability.
+			if (waits)
+				f.control.projectionReadiness.set(work.id, {
+					ready: false,
+					reasons: blocked,
+				});
+			f.control.releaseTurnsImmediately = true;
+			const dispatcher = f.restart();
+			const start = Date.now();
+			const clock = spyOn(Date, "now");
+			try {
+				for (let minute = 0; minute < 60; minute += 2) {
+					clock.mockReturnValue(start + minute * 60_000);
+					await dispatcher.tick();
+					await dispatcher.drain();
+				}
+				expect(lostReads).toBeGreaterThan(0);
+				expect(lostReads).toBeLessThanOrEqual(2);
+				expect(workStarts(f.events)).toHaveLength(0);
+
+				ready = true;
+				f.control.projectionReadiness.delete(work.id);
+				clock.mockReturnValue(start + 125 * 60_000);
+				await dispatcher.tick();
+				await dispatcher.drain();
+			} finally {
+				clock.mockRestore();
+			}
+			const starts = workStarts(f.events);
+			expect(starts).toHaveLength(1);
+			expect(starts[0]!.env.TEDIX_AGENT_SESSION).not.toBe(session);
+			expect(f.briefs[0]).toContain(
+				`Your exclusive source worktree is ${repo}.`,
+			);
+			expect(git(["rev-parse", "HEAD"], repo)).toBe(commit);
+		},
+		20_000,
+	);
+
 	it("leaves Work for a clean retry when a renewed Attempt lease is already expired", async () => {
 		const f = fixture();
 		f.control.cleanupRemoves = true;

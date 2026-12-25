@@ -9,6 +9,7 @@ import {
 	LocalExecutorCapacityError,
 	LocalExecutorPreflightError,
 } from "./lane-routing";
+import { isMissingAgentSession } from "./lease-renewer";
 import type {
 	DeferAdmissionRead,
 	ObserveAdmissionSkip,
@@ -65,17 +66,27 @@ export async function checkRouteEligibility(
 	) {
 		// The link belongs to the principal. Recheck it without opening
 		// a new thread, after fresh candidates across all pages.
-		const readiness = await host
-			.call<QueueReadiness>(
+		let readiness: QueueReadiness;
+		try {
+			readiness = await host.call<QueueReadiness>(
 				["work", "readiness", item.id],
 				previous.session,
 				previous.executorKey,
-			)
-			.catch((error) =>
-				deferItemRead(item, "retained-readiness-deferred", error),
 			);
-		if (!readiness || host.admission.rememberAttemptLimit(item, readiness))
-			return false;
+		} catch (error) {
+			if (!isMissingAgentSession(error)) {
+				deferItemRead(item, "retained-readiness-deferred", error);
+				return false;
+			}
+			// Only admission registers a session again. Drop the saved refusal so
+			// no later pass reads through the lost one; admission rechecks the
+			// capability and backs off from the same refusal count.
+			previous.note = `Session ${previous.session} is gone; admission starts a fresh one`;
+			host.save(host.path(item), previous);
+			host.log("retained-session-missing", item.id, previous.note);
+			return true;
+		}
+		if (host.admission.rememberAttemptLimit(item, readiness)) return false;
 		const missing =
 			readiness.ready === false &&
 			Array.isArray(readiness.reasons) &&

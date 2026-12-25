@@ -47,6 +47,7 @@ import { createLaneStorage } from "./lane-storage";
 import { createLaneRecovery } from "./lane-recovery";
 import { createLaneServeLifecycle } from "./lane-serve-lifecycle";
 import { runDispatchPass } from "./runner-tick";
+import type { MissingSessionReads } from "./tick-receipt-eligibility";
 import { startRequestedWork } from "./runner-request";
 import { wakeRunner } from "./runner-reassignment";
 import { prepareAndRun } from "./runner-run";
@@ -170,6 +171,8 @@ export class WorkRunner {
 	readonly delegationRequests = new Map<string, string>();
 	/** When a still-waiting item or orphan may next cost a per-item read. */
 	readonly recheckAfter = new Map<string, number>();
+	/** Readiness of retained runs whose session is gone, reused until its time. */
+	readonly missingSessionReads: MissingSessionReads = new Map();
 	/** Work revisions whose owner delegation comment was already read. */
 	readonly delegated = new Set<string>();
 	unavailable = new Map<LocalExecutor, UnavailableRunner>();

@@ -25,7 +25,8 @@ export function isMissingAgentSession(error: unknown): boolean {
 		isRecord(error) && typeof error.message === "string"
 			? error.message
 			: String(error);
-	return /\bAgent-Session "[^"]+" has not been started\b/.test(message);
+	// A CLI child's failure quotes its JSON error, which escapes the quotes.
+	return /\bAgent-Session \\?"[^"\\]+\\?" has not been started\b/.test(message);
 }
 
 /** Only for fenced heartbeat and step writes. */

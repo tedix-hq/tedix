@@ -11,6 +11,7 @@ import { cancelledWithoutVerdict } from "./lane-dispatch-attempts";
 import type { pollWorkReads } from "./lane-dispatch-gateway";
 import type { DispatchItem, QueueReadiness } from "./lane-dispatch-projection";
 import { alive } from "./lane-processes";
+import { isMissingAgentSession } from "./lease-renewer";
 import { readReceipt } from "./lane-receipt-io";
 import type { Receipt } from "./lane-receipts";
 import {
@@ -25,6 +26,57 @@ import type {
 	TickAdmissionHost,
 } from "./tick-admission-host";
 import { UUID_RE } from "./work-identity";
+
+/** How long one readiness answer stands for a run whose session is gone. */
+const MISSING_SESSION_RECHECK_MS = 30 * 60_000;
+
+export type MissingSessionReads = Map<
+	string,
+	{ until: number; readiness?: QueueReadiness }
+>;
+
+/**
+ * Readiness for a retained run, read under its own session. A session the
+ * local store dropped never comes back while the run waits, so its readiness
+ * then comes from the runner's own read and stands for a while. Admission
+ * starts a fresh session and reads readiness under it before any Attempt.
+ */
+async function retainedReadiness(
+	host: TickAdmissionHost,
+	item: DispatchItem,
+	previous: Receipt,
+	reads: ReturnType<typeof pollWorkReads>,
+): Promise<QueueReadiness> {
+	const holds = host.missingSessionReads;
+	const key = `${item.id}:${item.version}:${previous.session}`;
+	const held = holds.get(key);
+	if (held && Date.now() < held.until) {
+		if (held.readiness) return held.readiness;
+	} else {
+		try {
+			return await host.call<QueueReadiness>(
+				["work", "readiness", item.id],
+				previous.session,
+				previous.executorKey,
+			);
+		} catch (error) {
+			if (!isMissingAgentSession(error)) throw error;
+			host.log(
+				"retained-session-missing",
+				item.id,
+				`Session ${previous.session} is gone; its saved checkout is kept and a fresh session starts when the Work is ready`,
+			);
+		}
+	}
+	const now = Date.now();
+	for (const [other, { until }] of holds) if (until <= now) holds.delete(other);
+	const read: { until: number; readiness?: QueueReadiness } = {
+		until: now + MISSING_SESSION_RECHECK_MS,
+	};
+	holds.set(key, read);
+	read.readiness = await reads.readiness(item);
+	return read.readiness;
+}
 
 export async function checkReceiptEligibility(
 	host: TickAdmissionHost,
@@ -134,20 +186,19 @@ export async function checkReceiptEligibility(
 			return;
 		}
 		host.holdRecheck(key);
-		const readiness = await host
-			.call<QueueReadiness>(
-				["work", "readiness", item.id],
-				previous.session,
-				previous.executorKey,
-			)
-			.catch((error) =>
-				deferItemRead(
-					item,
-					"retained-readiness-deferred",
-					error,
-					host.recheckAfter.get(key),
-				),
-			);
+		const readiness = await retainedReadiness(
+			host,
+			item,
+			previous,
+			reads,
+		).catch((error) =>
+			deferItemRead(
+				item,
+				"retained-readiness-deferred",
+				error,
+				host.recheckAfter.get(key),
+			),
+		);
 		if (!readiness) return;
 		if (!readiness.ready) {
 			host.admission.rememberAttemptLimit(item, readiness);
@@ -236,21 +287,20 @@ export async function checkReceiptEligibility(
 				Math.max(previous.recheckAt ?? 0, host.recheckAfter.get(key) ?? 0)
 			)
 				return;
-			const readiness = await host
-				.call<QueueReadiness>(
-					["work", "readiness", item.id],
-					previous.session,
-					previous.executorKey,
-				)
-				.catch((error) => {
-					host.holdRecheck(key, Date.now() + 60_000);
-					deferItemRead(
-						item,
-						"retained-readiness-deferred",
-						error,
-						host.recheckAfter.get(key),
-					);
-				});
+			const readiness = await retainedReadiness(
+				host,
+				item,
+				previous,
+				reads,
+			).catch((error) => {
+				host.holdRecheck(key, Date.now() + 60_000);
+				deferItemRead(
+					item,
+					"retained-readiness-deferred",
+					error,
+					host.recheckAfter.get(key),
+				);
+			});
 			if (!readiness) return;
 			if (!readiness.ready) {
 				host.admission.rememberAttemptLimit(item, readiness);

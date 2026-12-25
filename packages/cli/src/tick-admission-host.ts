@@ -46,6 +46,7 @@ export function tickAdmissionHost(runner: WorkRunner) {
 		awaitingCleanup: runner.awaitingCleanup,
 		delegated: runner.delegated,
 		itemFailureHolds: runner.itemFailureHolds,
+		missingSessionReads: runner.missingSessionReads,
 		recheckAfter: runner.recheckAfter,
 		revisionSkips: runner.revisionSkips,
 		settlementChecked: runner.settlementChecked,
