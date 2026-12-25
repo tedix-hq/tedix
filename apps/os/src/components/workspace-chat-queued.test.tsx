@@ -70,6 +70,20 @@ const message = (
 	authorId: "p",
 	authorKind: "person",
 });
+const updated = (
+	queued: ReturnType<typeof message>,
+	seq: number,
+	state: { next?: boolean; editing?: true; text?: string },
+): WorkspaceChatLedgerEvent => ({
+	...queued,
+	type: "message.queue_updated",
+	seq,
+	at: at(seq),
+	queuedAt: queued.at,
+	queuedSeq: queued.seq,
+	next: false,
+	...state,
+});
 const stoppedTurn: WorkspaceChatLedgerEvent = {
 	seq: 90,
 	at: at(50),
@@ -232,4 +246,129 @@ describe("messages sent while the agent works", () => {
 			files.slice(0, CHAT_FILE_LIMIT).map((file) => `Remove ${file.title}`),
 		);
 	});
+
+	it("reorders, edits and removes follow-ups above the composer, once per press", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const file = {
+			outputId: "file-1",
+			title: "Rates.csv",
+			revision: 1,
+			revisionId: "revision-1",
+		};
+		const euros = message("message.queued", 2, "m1", "Use euros");
+		const rates = {
+			...message("message.queued", 3, "m2", "Use these rates"),
+			attachments: [file],
+		};
+		const cents = message("message.queued", 4, "m3", "Round to cents");
+		act(() => {
+			fake.set({
+				state: { ...fake.client.getSnapshot().state, viewerId: "p" },
+			});
+			fake.feed([started, euros, rates, cents]);
+		});
+		const tray = () =>
+			host.querySelector('[data-testid="workspace-chat-follow-ups"]')!;
+		const rows = () =>
+			[
+				...tray().querySelectorAll(
+					'[data-testid="workspace-chat-queued-message"]',
+				),
+			].map((row) => row.textContent);
+		const changes = () =>
+			fake.calls
+				.filter(([call]) => call === "changeQueuedMessage")
+				.map(([, change]) => change);
+
+		// Outside the scrolling thread, with the next one and the total.
+		expect(tray().closest(".workspace-chat-thread")).toBeNull();
+		expect(tray().textContent).toContain("3 follow-ups waiting");
+		expect(rows()).toHaveLength(1);
+		expect(rows()[0]).toContain("NextUse euros");
+		act(() =>
+			tray().querySelector<HTMLButtonElement>("[aria-expanded]")!.click(),
+		);
+		expect(rows()).toHaveLength(3);
+
+		// A second press before the workspace answers sends nothing.
+		press("Send next: Use these rates");
+		press("Send next: Use these rates");
+		press("Remove follow-up: Use these rates");
+		expect(changes()).toEqual([{ action: "send_next", messageId: "m2" }]);
+		act(() => fake.feed([updated(rates, 5, { next: true })]));
+		expect(rows()[0]).toContain("NextUse these rates");
+		expect(rows()[1]).toContain("WaitingUse euros");
+
+		press("Edit follow-up: Use these rates");
+		act(() => fake.feed([updated(rates, 6, { editing: true })]));
+		// The agent passes over it, so the one behind it is next meanwhile.
+		expect(rows()[0]).toContain("NextUse euros");
+		expect(rows()[1]).toContain("Editing");
+		act(() => fake.feed([updated(rates, 7, { text: "Use today's rates" })]));
+		expect(rows()[1]).toContain("Use today's rates");
+		expect(rows()[1]).toContain("Rates.csv");
+
+		press("Remove follow-up: Use euros");
+		act(() =>
+			fake.feed([
+				{
+					type: "message.queue_removed",
+					seq: 8,
+					at: at(8),
+					conversationId: "c1",
+					turnId: "t1",
+					messageId: "m1",
+				},
+			]),
+		);
+		expect(tray().textContent).toContain("2 follow-ups waiting");
+		expect(tray().textContent).not.toContain("Use euros");
+		expect(changes()).toEqual([
+			{ action: "send_next", messageId: "m2" },
+			{ action: "begin_edit", messageId: "m2" },
+			{ action: "remove", messageId: "m1" },
+		]);
+	});
+
+	it("says what is unsent offline and what the agent picked up", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const euros = message("message.queued", 2, "m1", "Use euros");
+		act(() => {
+			fake.set({
+				state: { ...fake.client.getSnapshot().state, viewerId: "p" },
+			});
+			fake.feed([started, euros]);
+		});
+		const status = () =>
+			[...host.querySelectorAll('.sr-only[role="status"]')]
+				.map((region) => region.textContent)
+				.join(" ");
+		press("Remove follow-up: Use euros");
+		act(() =>
+			fake.set({
+				connection: { phase: "reconnecting", attempt: 1, nextTryAt: 0 },
+			}),
+		);
+		expect(button("Remove follow-up: Use euros")!.disabled).toBe(true);
+		expect(status()).toContain("Offline.");
+		for (const text of ["Round to cents", "Add a total"]) {
+			type(text);
+			act(() => button("Send")!.click());
+		}
+		// The first is with the client; the composer still holds the second.
+		expect(status()).toContain("1 follow-up not sent yet");
+
+		// The lost press never got an answer, so it can be made again.
+		act(() => fake.set({ connection: { phase: "open", since: 1 } }));
+		expect(button("Remove follow-up: Use euros")!.disabled).toBe(false);
+		act(() => fake.feed([message("message.read", 3, "m1", "Use euros")]));
+		expect(queuedRow()).toBeNull();
+		expect(status()).toContain("Picked up: “Use euros”");
+	});
 });
+
+function press(name: string) {
+	act(() => button(name)!.click());
+}

@@ -117,6 +117,13 @@ it. The box then reads **Queue steering message**, and your text is delivered
 to the agent as an update to the run. Use this to correct a detail, not to
 start a new topic; for a new topic, wait for the run to end or stop it first.
 
+In workspace chats, follow-ups the agent has not read yet stay above the
+message box, with the next one and the number waiting. Select **Show all** to
+see the rest. On your own follow-ups you can choose **Send next**, **Edit** or
+**Remove** until the agent picks them up. Editing changes the words; attached
+files stay. If you lose the connection, the list says so, and messages you
+send meanwhile go out when chat reconnects.
+
 If a run fails, a **Retry** control appears on that run.
 
 ## Find past conversations

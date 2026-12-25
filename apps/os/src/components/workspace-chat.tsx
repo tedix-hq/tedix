@@ -13,6 +13,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
+import { FollowUps } from "./workspace-chat-follow-ups";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
 import { toast } from "@/components/kumo/toast";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -411,19 +412,6 @@ export function WorkspaceChat({
 				canSaveFiles={!viewOnly}
 				viewerId={state.viewerId}
 				models={state.models}
-				queued={state.queued}
-				onChangeQueuedMessage={
-					!viewOnly && client && !chatOff
-						? (change) => {
-								const sent = client.changeQueuedMessage(change);
-								if (!sent)
-									toast.error(
-										"The queued message couldn't be changed. Try again when chat reconnects.",
-									);
-								return sent;
-							}
-						: undefined
-				}
 				onTrackWork={
 					!viewOnly && !chatOff && client && connection.phase === "open"
 						? (offerId, doneWhen, projectId) => {
@@ -585,6 +573,37 @@ export function WorkspaceChat({
 				}
 				autoFocus
 				busy={running !== null || state.pendingSend !== null}
+				renderFollowUps={(waitingToSend) => (
+					<FollowUps
+						key={conversationId ?? "new"}
+						messages={state.queued}
+						turns={state.turns}
+						running={running}
+						waitingToSend={
+							waitingToSend +
+							(running && state.pendingSend && !connected ? 1 : 0)
+						}
+						workspaceId={workspaceId}
+						canSaveFiles={!viewOnly}
+						tediNames={tediNames}
+						viewerId={state.viewerId}
+						online={connected}
+						catchingUp={catchingUp}
+						lastError={state.lastError}
+						onChangeMessage={
+							!viewOnly && client && !chatOff
+								? (change) => {
+										const sent = client.changeQueuedMessage(change);
+										if (!sent)
+											toast.error(
+												"The follow-up couldn't be changed. Try again when chat reconnects.",
+											);
+										return sent;
+									}
+								: undefined
+						}
+					/>
+				)}
 				onStop={
 					running && client && !viewOnly
 						? () => client.cancelTurn(running.turnId)

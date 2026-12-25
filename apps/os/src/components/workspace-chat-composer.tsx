@@ -67,6 +67,7 @@ export function Composer({
 	autoFocus,
 	busy,
 	onStop,
+	renderFollowUps,
 	modelControl,
 	usage,
 	fillRef,
@@ -103,6 +104,11 @@ export function Composer({
 	busy: boolean;
 	/** Stops the running turn; `null` when nothing is running. */
 	onStop: (() => void) | null;
+	/**
+	 * What waits for the agent, above the message box. It is told how many
+	 * messages this box still holds until the one before them is confirmed.
+	 */
+	renderFollowUps?: (waitingToSend: number) => ReactNode;
 	modelControl: ReactNode;
 }) {
 	const appSelection = useWorkspaceChatFocus();
@@ -114,6 +120,7 @@ export function Composer({
 		backgroundTask?: StartWorkspaceRun;
 	};
 	const waitingToSend = useRef<Submission[]>([]);
+	const [waitingCount, setWaitingCount] = useState(0);
 	const [submitted, setSubmitted] = useState<
 		| (Submission & {
 				id: string;
@@ -283,6 +290,9 @@ export function Composer({
 		}
 	});
 
+	// Every change to the held messages also draws the composer again.
+	useEffect(() => setWaitingCount(waitingToSend.current.length));
+
 	const submit = (event?: FormEvent) => {
 		event?.preventDefault();
 		if (dictation.phase !== "idle") {
@@ -314,102 +324,107 @@ export function Composer({
 		else textarea.current?.focus({ preventScroll: true });
 	};
 	return (
-		<form className="workspace-chat-composer" onSubmit={submit}>
-			<div className="workspace-chat-composer-card">
-				<ComposerInput
-					draft={draft}
-					setDraft={setDraft}
-					draftConversationId={draftConversationId}
-					state={state}
-					historyPosition={historyPosition}
-					historyCaret={historyCaret}
-					textarea={textarea}
-					fillRef={fillRef}
-					recipientPicker={recipientPicker}
-					dictation={dictation}
-					disabledReason={disabledReason}
-					hasAttachments={selected.length > 0}
-					uploadsBusy={uploads.busy}
-					addFiles={uploads.addFiles}
-					submit={submit}
-					label={label}
-					busy={busy}
-					placeholder={placeholder}
-				>
-					<WorkspaceChatFocusChip
-						focus={disabledReason ? null : appSelection.focus}
-						onRemove={() => {
-							appSelection.clear?.(appSelection.focus);
-							textarea.current?.focus();
-						}}
-					/>
-					<ComposerAttachmentBar
-						workspaceId={workspaceId}
-						attachments={attachments}
-					/>
-				</ComposerInput>
-				<ComposerToolbar
-					workspaceId={workspaceId}
-					modelControl={modelControl}
-					usage={usage}
-					slot={slot?.(
-						!submitted &&
-							draftConversationId === null &&
-							!uploads.busy &&
-							selected.length === 0 &&
-							dictation.phase === "idle",
-					)}
-					client={client}
-					state={state}
-					disabledReason={disabledReason}
-					pinnedTediId={pinnedTediId}
-					recipientPicker={recipientPicker}
-					canDictate={canDictate}
-					dictation={dictation}
-					onStop={
-						onStop &&
-						(() => {
-							if (workingTurnId) returnedMessages.stopped(workingTurnId);
-							onStop();
-						})
-					}
-					workingTurnId={workingTurnId}
-					draft={draft}
-					hasAttachments={selected.length > 0}
-					uploadsBusy={uploads.busy}
-				>
-					<ComposerAttachmentPicker
-						workspaceId={workspaceId}
-						onBrowseResources={onBrowseResources}
+		<>
+			{renderFollowUps?.(waitingCount)}
+			<form className="workspace-chat-composer" onSubmit={submit}>
+				<div className="workspace-chat-composer-card">
+					<ComposerInput
+						draft={draft}
+						setDraft={setDraft}
+						draftConversationId={draftConversationId}
+						state={state}
+						historyPosition={historyPosition}
+						historyCaret={historyCaret}
 						textarea={textarea}
-						attachments={attachments}
+						fillRef={fillRef}
+						recipientPicker={recipientPicker}
+						dictation={dictation}
 						disabledReason={disabledReason}
-					/>
-					{draft.trim() &&
-					!disabledReason &&
-					!submitted &&
-					!uploads.busy &&
-					!selected.length &&
-					!appSelection.focus &&
-					dictation.phase === "idle" &&
-					state.approvalMode?.mode !== "read_only" ? (
-						<BackgroundTask
-							key={attachmentKey}
-							draft={draft}
-							mode={
-								state.approvalMode?.backgroundMode ?? state.approvalMode?.mode
-							}
-							workspaceId={workspaceId}
-							onStart={(backgroundTask) => {
-								if (!sendSubmission({ text: draft, files: [], backgroundTask }))
-									return false;
-								setDraft("");
-								return true;
+						hasAttachments={selected.length > 0}
+						uploadsBusy={uploads.busy}
+						addFiles={uploads.addFiles}
+						submit={submit}
+						label={label}
+						busy={busy}
+						placeholder={placeholder}
+					>
+						<WorkspaceChatFocusChip
+							focus={disabledReason ? null : appSelection.focus}
+							onRemove={() => {
+								appSelection.clear?.(appSelection.focus);
+								textarea.current?.focus();
 							}}
 						/>
-					) : null}
-				</ComposerToolbar>
-			</div>
-		</form>
+						<ComposerAttachmentBar
+							workspaceId={workspaceId}
+							attachments={attachments}
+						/>
+					</ComposerInput>
+					<ComposerToolbar
+						workspaceId={workspaceId}
+						modelControl={modelControl}
+						usage={usage}
+						slot={slot?.(
+							!submitted &&
+								draftConversationId === null &&
+								!uploads.busy &&
+								selected.length === 0 &&
+								dictation.phase === "idle",
+						)}
+						client={client}
+						state={state}
+						disabledReason={disabledReason}
+						pinnedTediId={pinnedTediId}
+						recipientPicker={recipientPicker}
+						canDictate={canDictate}
+						dictation={dictation}
+						onStop={
+							onStop &&
+							(() => {
+								if (workingTurnId) returnedMessages.stopped(workingTurnId);
+								onStop();
+							})
+						}
+						workingTurnId={workingTurnId}
+						draft={draft}
+						hasAttachments={selected.length > 0}
+						uploadsBusy={uploads.busy}
+					>
+						<ComposerAttachmentPicker
+							workspaceId={workspaceId}
+							onBrowseResources={onBrowseResources}
+							textarea={textarea}
+							attachments={attachments}
+							disabledReason={disabledReason}
+						/>
+						{draft.trim() &&
+						!disabledReason &&
+						!submitted &&
+						!uploads.busy &&
+						!selected.length &&
+						!appSelection.focus &&
+						dictation.phase === "idle" &&
+						state.approvalMode?.mode !== "read_only" ? (
+							<BackgroundTask
+								key={attachmentKey}
+								draft={draft}
+								mode={
+									state.approvalMode?.backgroundMode ?? state.approvalMode?.mode
+								}
+								workspaceId={workspaceId}
+								onStart={(backgroundTask) => {
+									if (
+										!sendSubmission({ text: draft, files: [], backgroundTask })
+									)
+										return false;
+									setDraft("");
+									return true;
+								}}
+							/>
+						) : null}
+					</ComposerToolbar>
+				</div>
+			</form>
+		</>
 	);
 }

@@ -10,12 +10,10 @@ import { PendingChatFiles } from "@/components/workspace-chat-message-files";
 import { isImeComposing } from "@/lib/keyboard";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { useTediNames } from "@/lib/use-tedi-names";
-import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
 import {
 	type ChatTurn,
 	type WorkspaceChatState,
 } from "@/lib/workspace-chat-state";
-import { QueuedMessages } from "./workspace-chat-queued";
 import {
 	useWorkspaceChatScroll,
 	type CaughtUpChat,
@@ -61,11 +59,9 @@ export function Thread({
 	canSaveFiles,
 	viewerId,
 	models,
-	queued,
 	onTrackWork,
 	onResumeWork,
 	onSelectInvestigationOffer,
-	onChangeQueuedMessage,
 	pendingSend,
 	sendConnectionOpen,
 	catchingUp,
@@ -98,9 +94,6 @@ export function Thread({
 	 */
 	viewerId: string | null;
 	models: ReadonlyArray<{ id: string; label: string }>;
-	/** Sent while the agent works; it has not read them yet. */
-	queued: WorkspaceChatState["queued"];
-	onChangeQueuedMessage?: WorkspaceChatClient["changeQueuedMessage"];
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	onResumeWork?: (conversationId: string, workItemId: string) => void;
 	onSelectInvestigationOffer?: (offerId: string) => boolean;
@@ -296,15 +289,6 @@ export function Thread({
 							onEdit,
 							browserView,
 						})}
-				<QueuedMessages
-					messages={queued}
-					onChangeMessage={onChangeQueuedMessage}
-					connected={sendConnectionOpen}
-					workspaceId={workspaceId}
-					canSaveFiles={canSaveFiles}
-					tediNames={tediNames}
-					viewerId={viewerId}
-				/>
 				{pendingSend ? (
 					<div className="workspace-chat-turn" data-pending="true">
 						{(!pendingSend.retryOfTurnId ||

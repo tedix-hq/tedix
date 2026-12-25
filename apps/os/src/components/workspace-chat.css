@@ -71,7 +71,8 @@
 	position: relative;
 	display: flex;
 	min-height: 0;
-	flex: 1 1 auto;
+	/* The thread scrolls, so it gives up its room before a tray does. */
+	flex: 1 9999 auto;
 	flex-direction: column;
 }
 
@@ -166,28 +167,6 @@
 	align-items: center;
 	justify-content: flex-end;
 	gap: 6px;
-}
-
-/* Sent while the agent works: dimmed until it reads them. */
-.workspace-chat-queued {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.workspace-chat-queued > li {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: 2px;
-}
-
-.workspace-chat-queued-text {
-	width: 100%;
-	opacity: 0.55;
 }
 
 .workspace-chat-reply {
@@ -514,8 +493,10 @@
 
 .workspace-chat-tray.workspace-chat-tray {
 	flex: none;
+	/* The same edges as the composer card below it. */
+	width: calc(100% - 32px);
 	gap: 6px;
-	margin: 0 16px;
+	margin: 0 auto;
 	padding: 8px 12px;
 }
 
@@ -601,6 +582,85 @@
 .workspace-chat-tray-item:hover,
 .workspace-chat-tray-item:focus-visible {
 	text-decoration: underline;
+}
+
+/* What the agent reads next. The thread keeps most of a small screen. */
+.workspace-chat-tray.workspace-chat-follow-ups {
+	/* With a phone's keyboard up, the list gives way before the composer. */
+	flex: 0 1 auto;
+	min-height: 5.5rem;
+	container-type: inline-size;
+}
+
+.workspace-chat-follow-ups > .workspace-chat-card-head {
+	flex: none;
+}
+
+.workspace-chat-follow-ups > .workspace-chat-tray-list {
+	min-height: 0;
+	gap: 8px;
+	max-height: min(14rem, 40dvh);
+}
+
+.workspace-chat-follow-up {
+	display: grid;
+	flex: none;
+	min-width: 0;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 2px 8px;
+}
+
+.workspace-chat-follow-up > * {
+	min-width: 0;
+	grid-column: 1 / -1;
+}
+
+.workspace-chat-follow-up > .workspace-chat-follow-up-tag {
+	display: flex;
+	min-height: 32px;
+	align-items: center;
+	grid-row: 1;
+	grid-column: 1 / 3;
+	gap: 8px;
+}
+
+.workspace-chat-follow-up > .workspace-chat-follow-up-actions {
+	display: flex;
+	grid-row: 1;
+	grid-column: 3;
+	gap: 4px;
+}
+
+.workspace-chat-follow-up-text {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.workspace-chat-follow-up-text[data-clamped] {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+/* With room for it, the words sit between the label and the buttons. */
+@container (min-width: 32rem) {
+	.workspace-chat-follow-up > .workspace-chat-follow-up-tag {
+		grid-column: 1;
+	}
+
+	.workspace-chat-follow-up > .workspace-chat-follow-up-text {
+		grid-row: 1;
+		grid-column: 2;
+	}
+}
+
+/* A picture stays recognisable without pushing the next follow-up away. */
+.workspace-chat-follow-up .workspace-chat-image-preview {
+	max-width: 72px;
+	max-height: 48px;
 }
 
 /* Why a person with view-only access cannot write here. */
@@ -891,6 +951,10 @@ body:has(.workspace-chat-composer-input) [data-os-toast-outlet] > div {
 
 	.workspace-chat-composer {
 		padding: 4px 12px 12px;
+	}
+
+	.workspace-chat-tray.workspace-chat-tray {
+		width: calc(100% - 24px);
 	}
 
 	.workspace-chat-composer-card {

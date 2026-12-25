@@ -62,7 +62,6 @@
 
 .chat-tedi-thread .workspace-chat-thread > *,
 .chat-tedi-thread .workspace-chat-composer,
-.chat-tedi-thread .workspace-chat-tray,
 .chat-tedi-thread .workspace-chat-tray-notice,
 .chat-tedi-thread .workspace-chat-notice {
 	width: 100%;
@@ -73,7 +72,8 @@
 	margin-inline: auto;
 }
 
-.chat-tedi-thread .workspace-chat-thread > * {
+.chat-tedi-thread .workspace-chat-thread > *,
+.chat-tedi-thread .workspace-chat-tray {
 	max-width: var(--chat-reading-width, 48rem);
 }
 
