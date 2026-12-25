@@ -2,7 +2,8 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from "react";
 import { osQuery } from "@/lib/os-query-options";
 import { goalListQueryOptions } from "@/lib/query-options/work";
-import { absoluteTime, startOfToday } from "@/lib/time";
+import { absoluteTime } from "@/lib/time";
+import { insightWindow } from "@/lib/work-insight-window";
 import type { WorkHomeSearch } from "@/lib/work-home-search";
 import { WorkViewControls } from "./work-view-controls";
 import { Button } from "./kumo/button";
@@ -28,33 +29,6 @@ const periods = {
 	"30d": "Last 30 days",
 	custom: "Custom dates",
 };
-const day = 86400000;
-export function insightWindow(
-	search: WorkHomeSearch,
-	now: number,
-	previous?: number,
-) {
-	const period = search.period ?? "24h";
-	if (period === "visit" && !previous) return null;
-	let end = now,
-		start = period === "visit" && previous ? previous : now - day;
-	if (period === "today") start = Date.parse(startOfToday(new Date(now)));
-	if (period === "yesterday") {
-		end = Date.parse(startOfToday(new Date(now)));
-		start = Date.parse(startOfToday(new Date(end - 1)));
-	}
-	if (period === "7d" || period === "30d")
-		start = now - (period === "7d" ? 7 : 30) * day;
-	if (period === "custom") {
-		start = Date.parse(search.from + "T00:00:00Z");
-		end = Date.parse(search.until + "T00:00:00Z") + day;
-	}
-	if (!(start < end && end - start <= 32 * day)) return null;
-	return {
-		from: new Date(start).toISOString(),
-		until: new Date(end).toISOString(),
-	};
-}
 
 function Picker({
 	name,

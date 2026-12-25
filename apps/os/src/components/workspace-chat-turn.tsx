@@ -6,6 +6,7 @@ import { chatImportSpeaker } from "@tedix/api-contract/schemas/chat-import";
 import { RegisteredAppSchedule } from "./workspace-app-triggers";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
+import { ChatInsightReply } from "@/components/chat-insight-reply";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -93,6 +94,7 @@ function createdGadgets(turn: ChatTurn) {
 }
 
 export function TurnView({
+	latest,
 	foldedReply = false,
 	onToggleReply,
 	onStartSideChat,
@@ -123,6 +125,7 @@ export function TurnView({
 	onRetry,
 	onEdit,
 }: {
+	latest: boolean;
 	foldedReply?: boolean;
 	onToggleReply?: () => void;
 	onStartSideChat?: (text: string) => void;
@@ -389,6 +392,12 @@ export function TurnView({
 						turn.status === "done" &&
 						foldedReply ? null : turn.plainNotice ? (
 							<p>{turn.reply}</p>
+						) : latest &&
+						  turn.status === "done" &&
+						  turn.reply.includes("/work?") ? (
+							<ChatInsightReply key={turn.reply}>
+								<ChatMarkdown content={turn.reply} />
+							</ChatInsightReply>
 						) : (
 							<ChatMarkdown content={turn.reply} />
 						)}

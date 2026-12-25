@@ -175,6 +175,7 @@ export function renderThreadTurns(
 		return (
 			<TurnView
 				{...turnProps}
+				latest={last}
 				investigationReplyStatus={investigationReply?.status}
 				foldedReply={foldedReplies.has(turn.turnId)}
 				onToggleReply={

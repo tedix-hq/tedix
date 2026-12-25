@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { workHomeSearch, workHref } from "@/lib/work-home-search";
-import { insightWindow, WorkInsights } from "./work-insights";
+import { insightWindow } from "@/lib/work-insight-window";
+import { WorkInsights } from "./work-insights";
 
 const { listActivity } = vi.hoisted(() => ({ listActivity: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

@@ -7,6 +7,7 @@ import {
 	directReadResult,
 } from "@/components/chat-direct-read";
 import { ChatMarkdown } from "@/components/chat-markdown";
+import { ChatInsightReply } from "@/components/chat-insight-reply";
 import { ChatMessageActions } from "@/components/chat-message-actions";
 import { StructuredChatContent } from "@/components/chat-structured-content";
 import { StructuredReadResult } from "@/components/chat-structured-read-result";
@@ -111,6 +112,13 @@ export function ChatMessageBubble({
 				{decoded.content ? (
 					isUser ? (
 						<ChatMarkdown content={decoded.content} preserveLineBreaks />
+					) : latest &&
+					  message.role === "assistant" &&
+					  message.status === "completed" &&
+					  decoded.content.includes("/work?") ? (
+						<ChatInsightReply key={decoded.content}>
+							<StructuredChatContent content={decoded.content} />
+						</ChatInsightReply>
 					) : (
 						<StructuredChatContent content={decoded.content} />
 					)
