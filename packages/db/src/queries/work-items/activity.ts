@@ -26,7 +26,11 @@ import {
 } from "drizzle-orm";
 import { createCommitResolver } from "../git-commit-aliases";
 import type { DbQueryClient } from "../../query-client";
-import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-activity";
+import {
+	DelegationFyiSchema,
+	WorkActivitySourceRevisionSchema,
+	type WorkActivitySourceRevision,
+} from "@tedix/api-contract/schemas/work-activity";
 import type { DelegationFyi } from "./delegation-autonomy";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import type {
@@ -63,6 +67,7 @@ export interface WorkActivityRow {
 	agentSession: string | null;
 	agentHarness: string | null;
 	settlement: WorkActivitySettlement | null;
+	sourceRevision?: WorkActivitySourceRevision;
 	personalAgentContribution?: PersonalAgentContribution;
 	body: string;
 	createdAt: string;
@@ -79,6 +84,36 @@ function settlementFromMetadata(
 				commitSha: workSettlementCommits(settlement)[0] ?? null,
 			}
 		: null;
+}
+
+const ObservedDeploymentSchema = WorkActivitySourceRevisionSchema.pick({
+	commitSha: true,
+	surface: true,
+});
+
+/**
+ * The commit a deployment observer proved live for this Work Item. Only its own
+ * events count: a commit on any other event says nothing about deployment.
+ */
+function observedDeployment(row: {
+	eventType: string;
+	authorType: string;
+	authorId: string | null;
+	metadata: Record<string, unknown> | null;
+}) {
+	if (
+		row.eventType !== "work.went_live" ||
+		row.authorType !== "system" ||
+		row.authorId !== "ship"
+	)
+		return undefined;
+	const observed = ObservedDeploymentSchema.safeParse(row.metadata).data;
+	if (!observed) return undefined;
+	const repository =
+		WorkActivitySourceRevisionSchema.shape.repository.safeParse(
+			row.metadata?.repository,
+		).data;
+	return { ...observed, repository: repository ?? null };
 }
 
 export interface ListWorkActivityParams {
@@ -209,8 +244,9 @@ export async function listWorkActivity(
 	const resolver = createCommitResolver(db);
 	await resolver.resolveMany(
 		page.flatMap((row) => {
-			const sha = settlementFromMetadata(row.metadata ?? {})?.commitSha;
-			return sha ? [sha] : [];
+			const settled = settlementFromMetadata(row.metadata ?? {})?.commitSha;
+			const live = observedDeployment(row)?.commitSha;
+			return [settled, live].filter((sha) => sha != null);
 		}),
 	);
 	const events: WorkActivityRow[] = await Promise.all(
@@ -239,6 +275,9 @@ export async function listWorkActivity(
 				settlement.commitSha = await resolver.canonicalCommit(
 					settlement.commitSha,
 				);
+			const live = observedDeployment(r);
+			const liveCommit =
+				live && (await resolver.canonicalCommit(live.commitSha));
 			return {
 				...(r.eventType === "comment" && md.activityKind === "reply"
 					? { isReply: true }
@@ -257,6 +296,17 @@ export async function listWorkActivity(
 				agentHarness:
 					typeof md.agentHarness === "string" ? md.agentHarness : null,
 				settlement,
+				...(live && liveCommit
+					? {
+							sourceRevision: {
+								...live,
+								commitSha: liveCommit,
+								url: live.repository
+									? `https://github.com/${live.repository}/commit/${liveCommit}`
+									: null,
+							},
+						}
+					: {}),
 				...(trustedContribution
 					? { personalAgentContribution: trustedContribution }
 					: {}),

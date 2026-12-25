@@ -110,6 +110,8 @@ export async function releaseWorkDeployBlocks(
 		orgId: string;
 		liveCommits: readonly string[];
 		surface: string;
+		/** GitHub owner/name of liveCommits; omit for other sources. */
+		repository?: string;
 		servingRevision?: boolean;
 		now: string;
 	},
@@ -144,6 +146,7 @@ export async function releaseWorkDeployBlocks(
 		orgId: event.orgId,
 		liveAt: event.now,
 		surface: event.surface,
+		repository: event.repository,
 		work: waiting.map((row) => ({
 			workItemId: row.reviewOf ?? row.id,
 			commitSha: row.commitSha,

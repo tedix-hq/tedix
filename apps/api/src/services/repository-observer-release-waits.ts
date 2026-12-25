@@ -48,6 +48,7 @@ export async function releaseServingRevisionWaits(
 			await releaseWorkDeployBlocks(context.db, {
 				orgId,
 				surface,
+				repository: event.repository,
 				servingRevision: true,
 				now,
 				liveCommits,
@@ -125,6 +126,7 @@ export async function releaseCoreCopyWaits(
 		await releaseWorkDeployBlocks(context.db, {
 			orgId,
 			surface,
+			repository: config.repository,
 			now,
 			liveCommits,
 		});
@@ -176,6 +178,7 @@ export async function releaseShipWorkflowWaits(
 		await releaseWorkDeployBlocks(context.db, {
 			orgId,
 			surface,
+			repository,
 			now,
 			liveCommits,
 		});
@@ -262,6 +265,7 @@ export async function releasePublishedAppWaits(
 			await releaseWorkDeployBlocks(context.db, {
 				orgId,
 				surface,
+				repository: event.repository,
 				now,
 				liveCommits,
 			});

@@ -46,6 +46,33 @@ export type WorkActivitySettlement = z.infer<
 	typeof WorkActivitySettlementSchema
 >;
 
+/**
+ * The Work Item's own commit behind a `work.went_live` event. Present only when
+ * the deployment observer recorded it, never inferred from other commits.
+ */
+export const WorkActivitySourceRevisionSchema = z.object({
+	commitSha: z.string().regex(/^[a-f0-9]{40}$/),
+	surface: z
+		.string()
+		.describe(
+			"What the observed deploy covered, for example all, api or desktop.",
+		),
+	repository: z
+		.string()
+		.regex(/^[\w.-]+\/[\w.-]+$/)
+		.nullable()
+		.describe("GitHub owner/name, or null when it was not recorded."),
+	url: z
+		.url()
+		.nullable()
+		.describe(
+			"GitHub page for this commit, or null when the repository was not recorded. Link it as returned; do not guess a repository.",
+		),
+});
+export type WorkActivitySourceRevision = z.infer<
+	typeof WorkActivitySourceRevisionSchema
+>;
+
 export const DelegationFyiSchema = z.object({
 	classId: z.string(),
 	homeRunId: z.string(),
@@ -85,6 +112,9 @@ export const WorkActivityEventSchema = z.object({
 	agentSession: z.string().nullable(),
 	agentHarness: z.string().nullable(),
 	settlement: WorkActivitySettlementSchema.nullable(),
+	sourceRevision: WorkActivitySourceRevisionSchema.optional().describe(
+		"Only on work.went_live events: this Work Item's commit that the observed deploy contained. It may differ from the deployed head and does not show what is serving now. When absent, say the source revision is not recorded; a settlement or other commit is not proof of deployment.",
+	),
 	personalAgentContribution: PersonalAgentContributionSchema.optional(),
 	body: z.string(),
 	createdAt: z.string(),
@@ -114,7 +144,7 @@ const InsightRangeSchema = z
 export const ListWorkActivityInputSchema = z
 	.object({
 		insights: InsightRangeSchema.optional().describe(
-			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. Link each example with its event workItemUrl. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
+			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. Link each example with its event workItemUrl, and a Work marked live example with its sourceRevision.url when present. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
 		),
 		cursor: WorkActivityCursorSchema.optional(),
 		afterSequence: z

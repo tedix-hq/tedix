@@ -99,6 +99,7 @@ export async function settleRecoveredRepositoryShipObservations(
 				orgId: p.orgId,
 				liveAt: p.occurredAt ?? p.now,
 				surface: p.surface,
+				repository: p.repository,
 				work: [
 					...(observed.workItemId
 						? [{ workItemId: observed.workItemId, commitSha: observed.sha }]
@@ -129,6 +130,7 @@ export async function settleRecoveredRepositoryShipObservations(
 	await releaseWorkDeployBlocks(db, {
 		orgId: p.orgId,
 		surface: p.surface,
+		repository: p.repository,
 		now: p.now,
 		liveCommits: [...(p.sha ? [p.sha] : []), ...(p.liveCommits ?? [])],
 	});

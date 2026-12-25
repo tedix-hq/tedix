@@ -7,6 +7,7 @@ import {
 	testPostgresUrl,
 } from "../../test/test-postgres";
 import { listWorkActivity } from "./activity";
+import { recordObservedWorkDeployments } from "./events";
 import { gitCommitAliases, workEvents } from "../../schema-pg/core";
 
 async function seed(equalTimes = false, onQuery?: (query: string) => void) {
@@ -179,6 +180,90 @@ describe("listWorkActivity", () => {
 			nextSequence: 4,
 			truncated: false,
 		});
+	});
+
+	it("returns a source revision only from the deployment observer's own events", async () => {
+		const db = await seed();
+		const [linked, rewritten, unlinked, claimed] = ["a", "b", "c", "d"].map(
+			(digit) => digit.repeat(40),
+		) as [string, string, string, string];
+		await db.insert(gitCommitAliases).values({
+			oldSha: linked,
+			newSha: rewritten,
+			repository: "example/product",
+		});
+		const deploy = {
+			orgId: "org",
+			liveAt: "2026-08-28T05:00:00.000Z",
+			surface: "api",
+		};
+		await recordObservedWorkDeployments(db, {
+			...deploy,
+			repository: "example/product",
+			work: [{ workItemId: "sweep", commitSha: linked }],
+		});
+		await recordObservedWorkDeployments(db, {
+			...deploy,
+			work: [{ workItemId: "other", commitSha: unlinked }],
+		});
+		const event = {
+			orgId: "org",
+			workItemId: "sweep",
+			occurredAt: deploy.liveAt,
+			payload: {
+				commitSha: claimed,
+				surface: "api",
+				repository: "example/product",
+			},
+		};
+		await db.insert(workEvents).values([
+			{
+				...event,
+				id: "claimed-live",
+				eventType: "work.went_live",
+				actorType: "external_agent",
+				actorId: "ship",
+			},
+			{
+				...event,
+				id: "landed",
+				eventType: "work.landed",
+				actorType: "system",
+				actorId: "ship",
+			},
+			{
+				...event,
+				id: "malformed-live",
+				eventType: "work.went_live",
+				actorType: "system",
+				actorId: "ship",
+				payload: { commitSha: "main", surface: "api" },
+			},
+		]);
+		const { events } = await listWorkActivity(db, { orgId: "org" });
+		expect(
+			Object.fromEntries(
+				events.flatMap(({ id, sourceRevision }) =>
+					sourceRevision ? [[id, sourceRevision]] : [],
+				),
+			),
+		).toEqual({
+			[`work-live:sweep:${linked}`]: {
+				commitSha: rewritten,
+				surface: "api",
+				repository: "example/product",
+				url: `https://github.com/example/product/commit/${rewritten}`,
+			},
+			[`work-live:other:${unlinked}`]: {
+				commitSha: unlinked,
+				surface: "api",
+				repository: null,
+				url: null,
+			},
+		});
+		expect(
+			(await listWorkActivity(db, { orgId: "another-org" })).events,
+		).toEqual([]);
 	});
 
 	it("filters before a forward page and keeps another tenant's checkpoint empty", async () => {

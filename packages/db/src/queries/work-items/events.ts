@@ -28,6 +28,8 @@ export async function recordObservedWorkDeployments(
 		orgId: string;
 		liveAt: string;
 		surface: string;
+		/** GitHub owner/name the commits belong to; omit for other sources. */
+		repository?: string;
 		work: { workItemId: string; commitSha: string }[];
 	},
 ) {
@@ -65,7 +67,11 @@ export async function recordObservedWorkDeployments(
 				eventType: "work.went_live",
 				actorType: "system" as const,
 				actorId: "ship",
-				payload: { commitSha: row.commitSha, surface: input.surface },
+				payload: {
+					commitSha: row.commitSha,
+					surface: input.surface,
+					...(input.repository ? { repository: input.repository } : {}),
+				},
 				occurredAt: input.liveAt,
 			}));
 		if (!values.length) continue;

@@ -395,6 +395,7 @@ it.each([
 				{},
 				expect.objectContaining({
 					surface: "ship-workflow",
+					repository: "example/ops",
 					liveCommits: [opsRevision, opsAncestor],
 				}),
 			);

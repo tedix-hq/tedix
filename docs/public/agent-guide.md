@@ -339,6 +339,11 @@ up to 32 days apart. Leave `eventTypes` out to get all six Desktop cards in
 open the report in Desktop with the same dates, project, goal and actor.
 Link each example with the `workItemUrl` on its event, which opens the same page
 as Recent evidence in Desktop. Do not build the link from the Work Item ID.
+A `work.went_live` event also has `sourceRevision` when the deployment observer
+recorded the commit: the Work Item's `commitSha`, the deployed `surface`, and the
+`repository` and `url` when known. The commit was part of that deploy; it may not
+be the deployed head or what is serving now. When `sourceRevision` or its `url`
+is missing, say so instead of using another commit or guessing the repository.
 Set `limit: 1` for one supporting record; the totals still cover the full range.
 Pass `eventTypes` to count only selected events and use `insightTotals` for
 event types that have no Desktop card. An item can appear several times.
