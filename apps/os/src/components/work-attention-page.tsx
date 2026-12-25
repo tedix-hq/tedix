@@ -51,21 +51,20 @@ export function AttentionApp({ workspaceId }: { workspaceId?: string }) {
 				.catch(() => {});
 		};
 		visit();
+		// Leaving records what was seen; returning after a minute reads it back.
 		const visibility = () => {
-			if (document.hidden) hiddenAt = Date.now();
-			else if (hiddenAt && Date.now() - hiddenAt > 60_000) {
+			if (document.hidden) {
+				hiddenAt = Date.now();
+				void osApi.workAgentSessions.visitAttention({}).catch(() => {});
+			} else if (hiddenAt && Date.now() - hiddenAt > 60_000) {
 				visit();
 				hiddenAt = 0;
 			}
 		};
-		const checkpoint = setInterval(() => {
-			if (!document.hidden)
-				void osApi.workAgentSessions.visitAttention({}).catch(() => {});
-		}, 60_000);
 		document.addEventListener("visibilitychange", visibility);
 		return () => {
 			alive = false;
-			clearInterval(checkpoint);
+			void osApi.workAgentSessions.visitAttention({}).catch(() => {});
 			document.removeEventListener("visibilitychange", visibility);
 		};
 	}, []);

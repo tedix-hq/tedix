@@ -1,3 +1,4 @@
+import { announceCommittedSupervisorChange } from "../core-store/work-change";
 import { and, asc, eq, isNull, lt, lte, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
@@ -160,4 +161,7 @@ export async function settleAgentSessionEvent(
 				eq(agentSessionEvents.id, params.id),
 			),
 		);
+	// Processing filed requests and lessons the Office and Sessions screens show.
+	if (params.processed)
+		announceCommittedSupervisorChange(params.organizationId, "sessions");
 }

@@ -9,6 +9,7 @@ import { d1RetentionCutoff } from "./d1-retention";
 import { D1_RETENTION_TABLES } from "./d1-retention-tables";
 import { tediRuntimeEvents as logTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tediRuntimeEvents } from "../schema-pg/core";
+import { announceRunChange } from "../core-store/work-change";
 
 export type TediRuntimeEventRow = typeof tediRuntimeEvents.$inferSelect;
 export type TediRuntimeEventInsert = typeof tediRuntimeEvents.$inferInsert;
@@ -64,6 +65,9 @@ export async function insertTediRuntimeEvent(
 		})
 		.onConflictDoNothing({ target: tediRuntimeEvents.id })
 		.returning();
+	// Streamed text arrives many times a second; its completion announces.
+	if (row && !["message.delta", "message.reasoning"].includes(row.kind))
+		announceRunChange(row.organizationId);
 	return row ?? null;
 }
 

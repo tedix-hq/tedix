@@ -1,3 +1,4 @@
+import { announceRunChange } from "../../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { likeText } from "../../core-store/pg-sql";
@@ -61,7 +62,11 @@ export async function updateSkillRunAfterControl(
 			        OR ${likeText(sql`error`, "WORKFLOW_ADMISSION_CREATE_FAILED:%")}
 			      ))
 			    )`)
-		.returning({ id: skillRuns.id });
+		.returning({
+			id: skillRuns.id,
+			organizationId: skillRuns.organizationId,
+		});
+	announceRunChange(rows[0]?.organizationId);
 	return rows.length === 1;
 }
 
@@ -121,6 +126,10 @@ export async function reconcileSkillRunRow(
 		.returning({
 			execution_epoch: skillRuns.executionEpoch,
 			restart_requested_at: skillRuns.restartRequestedAt,
+			organization_id: skillRuns.organizationId,
 		});
-	return row ?? null;
+	if (!row) return null;
+	const { organization_id, ...state } = row;
+	announceRunChange(organization_id);
+	return state;
 }

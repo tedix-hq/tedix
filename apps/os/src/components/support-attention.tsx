@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { osQuery } from "@/lib/os-query-options";
@@ -24,7 +25,7 @@ export function SupportAttention() {
 		[staff, setStaff] = useState(false);
 	const mine = useQuery({
 		...osQuery.support.mine.queryOptions({ input: { limit: 50 } }),
-		refetchInterval: 30_000,
+		meta: LIVE_QUERY_META,
 		retry: false,
 	});
 	const showQueue = staff && mine.data?.canReview === true;
@@ -33,7 +34,7 @@ export function SupportAttention() {
 			input: { limit: 100, includeClosed: false },
 		}),
 		enabled: showQueue,
-		refetchInterval: 30_000,
+		meta: LIVE_QUERY_META,
 		retry: false,
 	});
 	const publish = useMutation({

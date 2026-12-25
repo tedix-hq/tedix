@@ -77,15 +77,7 @@ function RunDetail({ runId }: { runId: string }) {
 	// explain what this run did through the same canonical reads this page uses.
 	useRunWebMcpTools(runId);
 
-	const inspect = useQuery({
-		...workflowRunInspectQueryOptions(runId),
-		refetchInterval: (query) => {
-			const status = query.state.data?.run.status;
-			return status && ["queued", "running", "paused"].includes(status)
-				? 5_000
-				: false;
-		},
-	});
+	const inspect = useQuery(workflowRunInspectQueryOptions(runId));
 	const run = inspect.data?.run;
 	const priorRunStatus = useRef<string | null>(null);
 	const tediId = run?.tediId;

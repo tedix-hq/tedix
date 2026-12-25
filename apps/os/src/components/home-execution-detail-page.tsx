@@ -17,7 +17,7 @@ import { DetailLayout } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
-import { isActiveRunStatus } from "@/lib/execution-detail-copy";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	homeChildRunEvidenceQueryOptions,
@@ -40,46 +40,19 @@ export function HomeExecutionDetailPage({
 	// only seeds it.
 	const [selectedBranchId, setSelectedBranchId] = useState(branchId);
 	useEffect(() => setSelectedBranchId(branchId), [branchId, runId]);
-	const runQuery = useQuery({
-		...homeRunQueryOptions(runId),
-		refetchInterval: (query) => {
-			const run = query.state.data?.run;
-			if (!run) return false;
-			if (run.status === "queued" || run.status === "running") return 5_000;
-			// Push delivery can finish after the run becomes visible as completed.
-			const pushRecipient = asRecord(asRecord(run.metadata)?.pushRecipient);
-			return run.status === "completed" &&
-				run.completedAt &&
-				Date.now() - Date.parse(run.completedAt) < 60_000 &&
-				pushRecipient?.platformWake === true &&
-				!pushRecipient.notification
-				? 5_000
-				: false;
-		},
-	});
+	const runQuery = useQuery(homeRunQueryOptions(runId));
 	const modelRef = safeText(asRecord(runQuery.data?.run.metadata)?.modelRef);
 	const modelCatalog = useQuery({
 		...modelCatalogQueryOptions(),
 		enabled: Boolean(modelRef),
 		staleTime: 60_000,
 	});
-	const traceQuery = useQuery({
-		...homeRunTraceQueryOptions(runId),
-		refetchInterval:
-			runQuery.data?.run.status &&
-			["queued", "running"].includes(runQuery.data.run.status)
-				? 5_000
-				: false,
-	});
+	const traceQuery = useQuery(homeRunTraceQueryOptions(runId));
 	const eventsQuery = useQuery({
 		...osQuery.kernelRuntime.readRunEvents.queryOptions({
 			input: { runId, limit: 100 },
 		}),
-		refetchInterval:
-			runQuery.data?.run.status &&
-			["queued", "running"].includes(runQuery.data.run.status)
-				? 5_000
-				: false,
+		meta: LIVE_QUERY_META,
 	});
 	const names = useTediNames();
 	// A run that delegated opens on its delegation: that is where the work is.
@@ -97,11 +70,7 @@ export function HomeExecutionDetailPage({
 			branch?.childRunId ?? "",
 		),
 		enabled: Boolean(branch),
-		refetchInterval: (query) =>
-			query.state.data?.evidence &&
-			isActiveRunStatus(query.state.data.evidence.status)
-				? 5_000
-				: false,
+		meta: LIVE_QUERY_META,
 	});
 
 	const title = executionTitle(

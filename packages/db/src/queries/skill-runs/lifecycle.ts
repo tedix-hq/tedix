@@ -1,3 +1,4 @@
+import { announceRunChange } from "../../core-store/work-change";
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
@@ -97,5 +98,6 @@ export async function setSkillRunCostSummary(
 			),
 		)
 		.returning({ id: skillRuns.id });
+	if (updated.length) announceRunChange(orgId);
 	return updated.length > 0;
 }

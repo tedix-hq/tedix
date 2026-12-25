@@ -42,6 +42,8 @@ export const WORK_AGENT_SESSION_LIST_LIMIT = 200;
 /** Ended sessions older than this never reach the board. */
 const WORK_AGENT_SESSION_ENDED_RETENTION_MS = 24 * 60 * 60 * 1000;
 
+const lastSeenBucket = (at: string) => Math.floor(Date.parse(at) / 300_000);
+
 export interface ReportWorkAgentSessionStatusParams {
 	organizationId: string;
 	userId: string;
@@ -95,7 +97,10 @@ export async function reportWorkAgentSessionStatus(
 		eq(workAgentSessions.sessionKey, params.sessionKey),
 	);
 	const [existing] = await db
-		.select({ state: workAgentSessions.state })
+		.select({
+			state: workAgentSessions.state,
+			lastEventAt: workAgentSessions.lastEventAt,
+		})
 		.from(workAgentSessions)
 		.where(identity)
 		.limit(1);
@@ -196,8 +201,12 @@ export async function reportWorkAgentSessionStatus(
 	}
 	const changed = existing?.state !== current.state;
 	// A local report also refreshes the computer's last-seen time at the same
-	// session state. Lane heartbeats that keep the state announce nothing.
-	if (changed || params.machineName)
+	// session state. A lane heartbeat that keeps the state announces once per
+	// five minutes, so an open screen's last-seen times do not go stale.
+	const aged =
+		existing &&
+		lastSeenBucket(existing.lastEventAt) !== lastSeenBucket(params.now);
+	if (changed || aged || params.machineName)
 		announceCommittedSupervisorChange(params.organizationId, "sessions");
 	return { row: current, changed };
 }

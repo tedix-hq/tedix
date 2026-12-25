@@ -71,8 +71,6 @@ export const workUrgentInteractionsQueryOptions = () =>
 		}),
 	});
 
-export const WORK_OFFICE_REFETCH_MS = 30_000;
-
 /** Include resolved requests so answers do not disappear from today's totals. */
 export const workOfficeKnocksQueryOptions = () =>
 	osQuery.workInteractions.listInbox.queryOptions({
@@ -85,14 +83,14 @@ export const workOfficeKnocksQueryOptions = () =>
 export const replyDraftAcceptanceQueryOptions = (since: string) =>
 	osQuery.agentTurnTriage.getReplyDraftAcceptance.queryOptions({
 		input: { since },
-		refetchInterval: WORK_OFFICE_REFETCH_MS,
+		meta: LIVE_QUERY_META,
 	});
 
 /** Captured turns, drafts and lesson deliveries for the caller since `since`. */
 export const captureHealthQueryOptions = (since: string) =>
 	osQuery.agentTurnTriage.getCaptureHealth.queryOptions({
 		input: { since },
-		refetchInterval: WORK_OFFICE_REFETCH_MS,
+		meta: LIVE_QUERY_META,
 	});
 
 /** The caller's drafting tedis this week and today, ranked by replies that stood. */
@@ -102,14 +100,14 @@ export const replyDraftLeaderboardQueryOptions = (
 ) =>
 	osQuery.agentTurnTriage.getReplyDraftLeaderboard.queryOptions({
 		input: { since, todaySince },
-		refetchInterval: WORK_OFFICE_REFETCH_MS,
+		meta: LIVE_QUERY_META,
 	});
 
 /** The lessons the caller's sessions receive, newest first. */
 export const notebookLessonsQueryOptions = () =>
 	osQuery.agentTurnTriage.listLessons.queryOptions({
 		input: { limit: 50 },
-		refetchInterval: WORK_OFFICE_REFETCH_MS,
+		meta: LIVE_QUERY_META,
 	});
 
 /** Delivered vs holdout corrections for the caller's lessons over recent weeks. */
@@ -160,9 +158,6 @@ export const workMapQueryOptions = (
 ) =>
 	osQuery.workMap.read.queryOptions({ input: { stalledAfterHours, ...scope } });
 
-/** Polled every 10s: the board is a glance surface for live local sessions. */
-export const WORK_AGENT_SESSIONS_REFETCH_MS = 10_000;
-
 type OfficeCursor = { at: string; id: string } | undefined;
 
 /** Pages back through the retained 24 hours with the server's cursor. */
@@ -172,7 +167,7 @@ export const officeOperationsQueryOptions = () =>
 		initialPageParam: undefined as OfficeCursor,
 		getNextPageParam: (page) => page.nextBefore ?? undefined,
 		retry: false,
-		refetchInterval: 30_000,
+		meta: LIVE_QUERY_META,
 		refetchOnWindowFocus: true,
 	});
 
@@ -194,9 +189,7 @@ export const workAgentSessionsQueryOptions = (
 			...(includeEnded ? { includeEnded: true } : {}),
 			...(discovered === undefined ? {} : { discovered }),
 		},
-		...(discovered
-			? { meta: LIVE_QUERY_META }
-			: { refetchInterval: WORK_AGENT_SESSIONS_REFETCH_MS }),
+		meta: LIVE_QUERY_META,
 		refetchOnWindowFocus: true,
 	});
 
@@ -210,7 +203,7 @@ export const agentSessionRequestsQueryOptions = () =>
 		input: { limit: 200 },
 		retry: false,
 		retryOnMount: false,
-		refetchInterval: WORK_AGENT_SESSIONS_REFETCH_MS,
+		meta: LIVE_QUERY_META,
 		refetchOnWindowFocus: true,
 	});
 

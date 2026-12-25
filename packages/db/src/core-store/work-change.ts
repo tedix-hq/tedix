@@ -27,7 +27,7 @@ export type CoreChange =
 type CoreChangeSink = (changes: CoreChange[]) => void;
 
 let sink: CoreChangeSink | undefined;
-const notes = new AsyncLocalStorage<Map<string, WorkItemChange>>();
+const notes = new AsyncLocalStorage<Map<string, CoreChange>>();
 
 /** The Worker that can deliver announcements installs its sender once. */
 export function installCoreChangeSink(next?: CoreChangeSink): void {
@@ -75,6 +75,14 @@ export function announceCommittedSupervisorChange(
 	deliver([{ supervisorOrgId: orgId, ...(topic ? { topic } : {}) }]);
 }
 
+/**
+ * A kernel or workflow run, one of its events or one of its step records was
+ * written. Without an organization there is nothing to tell.
+ */
+export function announceRunChange(orgId: string | null | undefined): void {
+	if (orgId) announceCommittedSupervisorChange(orgId, "runs");
+}
+
 /** A tool approval request was written. */
 export function announceApprovalChange(orgId: string): void {
 	announceCommittedSupervisorChange(orgId, "approvals");
@@ -88,13 +96,22 @@ function deliver(changes: CoreChange[]): void {
 	}
 }
 
-/** Record that this scope wrote something a wait on the Work Item would see. */
+/**
+ * Record that this scope wrote something a wait on the Work Item would see. A
+ * request that belongs to no Work Item still shows on the organization's open
+ * screens.
+ */
 export function noteWorkItemChange(
 	orgId: string | null | undefined,
 	workItemId: string | null | undefined,
 ): void {
-	if (!orgId || !workItemId) return;
-	notes.getStore()?.set(`${orgId}:${workItemId}`, { orgId, workItemId });
+	if (!orgId) return;
+	notes
+		.getStore()
+		?.set(
+			`${orgId}:${workItemId ?? ""}`,
+			workItemId ? { orgId, workItemId } : { supervisorOrgId: orgId },
+		);
 }
 
 /**
@@ -105,7 +122,7 @@ export function collectWorkItemChanges<T>(fn: () => T | Promise<T>): {
 	result: Promise<T>;
 	flush(): void;
 } {
-	const pending = new Map<string, WorkItemChange>();
+	const pending = new Map<string, CoreChange>();
 	return {
 		result: notes.run(pending, async () => await fn()),
 		flush() {

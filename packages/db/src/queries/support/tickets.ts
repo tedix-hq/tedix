@@ -9,7 +9,10 @@ import {
 	workItemComments,
 } from "../../schema-pg/core";
 import { resolveWorkItemSteward } from "../work-items/stewardship";
-import { noteWorkItemChange } from "../../core-store/work-change";
+import {
+	announceCommittedSupervisorChange,
+	noteWorkItemChange,
+} from "../../core-store/work-change";
 import { SupportStateError } from "./errors";
 import * as mirrorDelivery from "./mirror-delivery";
 import { freshSpecRevision, supportWorkPurpose } from "./work-purpose";
@@ -146,6 +149,15 @@ export async function listSupportTickets(
  * owner it is accepted on filing; without one it stays proposed and waits in
  * triage. The ticket is recorded either way.
  */
+/** The reporter's and the support team's open screens show this ticket. */
+function announceSupportChange(ticket: {
+	orgId: string;
+	platformOrgId: string;
+}) {
+	for (const orgId of new Set([ticket.orgId, ticket.platformOrgId]))
+		announceCommittedSupervisorChange(orgId);
+}
+
 export async function createSupportTicket(
 	db: DbQueryClient,
 	ticket: typeof supportTickets.$inferInsert,
@@ -193,6 +205,7 @@ export async function createSupportTicket(
 			.onConflictDoNothing(),
 		db.insert(supportTickets).values(ticket).onConflictDoNothing(),
 	]);
+	announceSupportChange(ticket);
 	return getSupportTicket(db, ticket.orgId, ticket.id);
 }
 
@@ -311,5 +324,6 @@ export async function updateSupportTicket(
 			ON CONFLICT DO NOTHING
 		`),
 	]);
+	announceSupportChange(old);
 	return changed[0] ?? null;
 }

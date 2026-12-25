@@ -12,14 +12,7 @@ import { RunTimelineChart } from "@/components/run-timeline-chart";
 import { workflowRunTimelineQueryOptions } from "@/lib/query-options/runs";
 
 export function RunTimeline({ runId }: { runId: string }) {
-	const timeline = useQuery({
-		...workflowRunTimelineQueryOptions(runId),
-		refetchInterval: (query) =>
-			query.state.data &&
-			["queued", "running", "paused"].includes(query.state.data.run.status)
-				? 5_000
-				: false,
-	});
+	const timeline = useQuery(workflowRunTimelineQueryOptions(runId));
 	return (
 		<PageSection>
 			<SectionHeader>

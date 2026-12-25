@@ -1,3 +1,4 @@
+import { announceRunChange } from "../../core-store/work-change";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -164,7 +165,12 @@ export async function insertKernelRuntimeEventIfAbsent(
 	value = { ...value, ...normalizeTenantScope(value) };
 	const rows: KernelRuntimeEvent[] =
 		await buildInsertKernelRuntimeEventStatement(db, value);
-	if (rows[0]) return { row: rows[0], inserted: true };
+	if (rows[0]) {
+		// Streamed text arrives many times a second; its completion announces.
+		if (rows[0].kind !== "message.delta")
+			announceRunChange(rows[0].organizationId);
+		return { row: rows[0], inserted: true };
+	}
 	return resolveReplayedKernelRuntimeEvent(db, value);
 }
 

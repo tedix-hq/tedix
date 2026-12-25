@@ -3,7 +3,15 @@ import type { SkillRuntimeEnv } from "./env";
 import { DynamicWorkflowBinding } from "@cloudflare/dynamic-workflows";
 import { installHonoErrorHandlers } from "@tedix/worker-kit/errors";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
-import { WorkerEntrypoint } from "cloudflare:workers";
+import {
+	env as workerEnv,
+	waitUntil,
+	WorkerEntrypoint,
+} from "cloudflare:workers";
+import {
+	installCoreChangeSink,
+	relayCoreChanges,
+} from "@tedix/db/core-store/work-change";
 import { Hono } from "hono";
 import { ArtifactBridge } from "./artifacts";
 import { isAuthenticated } from "./auth";
@@ -29,6 +37,15 @@ import { registerLifecycleRoutes } from "./routes/lifecycle";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerHistoryPilot } from "./routes/history-pilot";
 import { registerWorkspaceImageRoutes } from "./routes/workspace-image";
+
+// Run and step writes reach open run pages through the API's change signal.
+installCoreChangeSink((changes) =>
+	relayCoreChanges(
+		(workerEnv as unknown as SkillRuntimeEnv).API_SERVICE,
+		changes,
+		waitUntil,
+	),
+);
 
 /**
  * @tedix/skill-runtime

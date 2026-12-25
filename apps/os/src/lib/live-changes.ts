@@ -148,19 +148,22 @@ export function throttledNotices(
 	};
 }
 
-/** Run steps arrive every few seconds; other reads are refreshed less often. */
+/** Runs and their steps move every few seconds; other reads are refreshed less often. */
 const STEPS_GAP_MS = 3_000;
 const READS_GAP_MS = 10_000;
 /** A screen change removes and adds readers; do not reconnect for that. */
 const RELEASE_MS = 2_000;
 
 /** The reads a notice names; a Work change or a new stream names them all. */
-function readsNamedBy(notice: LiveChangeNotice): QueryKey | undefined {
-	if (notice === "runners") return osQuery.dispatcherHealth.key();
-	if (notice === "steps") return osQuery.workItems.listAttemptSteps.key();
+function readsNamedBy(notice: LiveChangeNotice): QueryKey[] | undefined {
+	if (notice === "runners") return [osQuery.dispatcherHealth.key()];
+	if (notice === "steps") return [osQuery.workItems.listAttemptSteps.key()];
 	if (notice === "activity")
-		return osQuery.osWorkspaces.workspaces.activity.key();
-	if (notice === "sessions") return osQuery.workAgentSessions.key();
+		return [osQuery.osWorkspaces.workspaces.activity.key()];
+	if (notice === "sessions")
+		return [osQuery.workAgentSessions.key(), osQuery.agentTurnTriage.key()];
+	if (notice === "runs")
+		return [osQuery.kernelRuntime.key(), osQuery.skills.key()];
 	return undefined;
 }
 
@@ -180,7 +183,9 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		if (keys.includes(undefined))
 			return client.invalidateQueries({ predicate });
 		await Promise.all(
-			keys.map((queryKey) => client.invalidateQueries({ queryKey, predicate })),
+			keys
+				.flatMap((named) => named ?? [])
+				.map((queryKey) => client.invalidateQueries({ queryKey, predicate })),
 		);
 	};
 	const reads = throttledNotices(refresh, READS_GAP_MS);
@@ -196,7 +201,8 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 			clearTimeout(release);
 			release = undefined;
 			unsubscribe ??= subscribeLiveChanges({
-				onNotice: (notice) => (notice === "steps" ? steps : reads).add(notice),
+				onNotice: (notice) =>
+					(notice === "steps" || notice === "runs" ? steps : reads).add(notice),
 			});
 		} else if (unsubscribe && !release) {
 			release = setTimeout(() => {

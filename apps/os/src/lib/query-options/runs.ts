@@ -1,8 +1,12 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import type { osApi } from "@/lib/api";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
 
 export const workflowRunInspectQueryOptions = (runId: string) =>
-	osQuery.skills.inspectWorkflowRun.queryOptions({ input: { runId } });
+	osQuery.skills.inspectWorkflowRun.queryOptions({
+		input: { runId },
+		meta: LIVE_QUERY_META,
+	});
 
 export const runSensitiveDataLatchQueryOptions = (runId: string) =>
 	osQuery.skills.getRunSensitiveDataLatch.queryOptions({
@@ -13,16 +17,25 @@ export const runUsefulnessQueryOptions = (runId: string) =>
 	osQuery.skills.getRunUsefulness.queryOptions({ input: { runId } });
 
 export const workflowStepRecordsQueryOptions = (runId: string) =>
-	osQuery.skills.listWorkflowSteps.queryOptions({ input: { runId } });
+	osQuery.skills.listWorkflowSteps.queryOptions({
+		input: { runId },
+		meta: LIVE_QUERY_META,
+	});
 
 export const workflowRunTimelineQueryOptions = (runId: string) =>
-	osQuery.skills.getWorkflowRunTimeline.queryOptions({ input: { runId } });
+	osQuery.skills.getWorkflowRunTimeline.queryOptions({
+		input: { runId },
+		meta: LIVE_QUERY_META,
+	});
 
 export const workflowRunArtifactQueryOptions = (runId: string, path: string) =>
 	osQuery.skills.getRunArtifact.queryOptions({ input: { runId, path } });
 
 export const runArtifactsQueryOptions = (runId: string) =>
-	osQuery.skills.listRunArtifacts.queryOptions({ input: { runId } });
+	osQuery.skills.listRunArtifacts.queryOptions({
+		input: { runId },
+		meta: LIVE_QUERY_META,
+	});
 
 /** The engine-verified retry inbox — restartId is epoch-bound, never inferred. */
 export const workflowRetryCandidatesQueryOptions = () =>

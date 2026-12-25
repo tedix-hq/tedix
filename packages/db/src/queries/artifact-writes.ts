@@ -1,3 +1,4 @@
+import { announceRunChange } from "../core-store/work-change";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 
 import { isUniqueConstraintError } from "../utils/unique-constraint";
@@ -135,6 +136,14 @@ export function validateArtifactPath(path: string): void {
  * (`recordArtifactOnceForRun`) tamper-evident.
  */
 export async function recordRunArtifact(
+	...args: Parameters<typeof writeRunArtifact>
+): Promise<SkillRunArtifact> {
+	const artifact = await writeRunArtifact(...args);
+	announceRunChange(normalizeTenantScope(args[1]).organizationId);
+	return artifact;
+}
+
+async function writeRunArtifact(
 	db: DbClient,
 	tenantScope: TenantScope,
 	input: RecordArtifactInput,

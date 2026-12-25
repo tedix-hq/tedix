@@ -1,3 +1,4 @@
+import { announceRunChange } from "../core-store/work-change";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbClient } from "../client";
 import {
@@ -88,6 +89,7 @@ export async function settleKernelRuntimeTurn(
 			);
 		events.push({ row: replay.row, inserted: replay.inserted });
 	}
+	announceRunChange(params.run.organizationId);
 	return { runTransitioned: runRows.length > 0, events };
 }
 
@@ -186,5 +188,6 @@ export async function openKernelRuntimeTurn(
 			);
 		events.push({ row: replay.row, inserted: false });
 	}
+	announceRunChange(params.run.organizationId);
 	return { events };
 }

@@ -1,8 +1,12 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 
 /** One Home/kernel execution. Home ids are not skill-workflow run ids. */
 export const homeRunQueryOptions = (runId: string) =>
-	osQuery.kernelRuntime.readRun.queryOptions({ input: { runId } });
+	osQuery.kernelRuntime.readRun.queryOptions({
+		input: { runId },
+		meta: LIVE_QUERY_META,
+	});
 
 export const artifactReleaseTargetQueryOptions = (
 	tediId: string,
@@ -14,7 +18,10 @@ export const artifactReleaseTargetQueryOptions = (
 
 /** Converged parent + delegated-branch evidence for one Home execution. */
 export const homeRunTraceQueryOptions = (runId: string) =>
-	osQuery.kernelRuntime.readRunTrace.queryOptions({ input: { runId } });
+	osQuery.kernelRuntime.readRunTrace.queryOptions({
+		input: { runId },
+		meta: LIVE_QUERY_META,
+	});
 
 /** Canonical event/artifact evidence for one delegated tedi branch. */
 export const homeChildRunEvidenceQueryOptions = (

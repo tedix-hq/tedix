@@ -5,6 +5,7 @@
  * visible only to the person whose message it came from.
  */
 
+import { announceCommittedSupervisorChange } from "../core-store/work-change";
 import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type {
@@ -118,7 +119,7 @@ export async function recordAgentSessionRequests(
 		updatedAt: params.now,
 	}));
 	if (!rows.length) return [];
-	return db
+	const recorded = await db
 		.insert(agentSessionRequests)
 		.values(rows)
 		.onConflictDoNothing({
@@ -129,6 +130,9 @@ export async function recordAgentSessionRequests(
 			],
 		})
 		.returning();
+	if (recorded.length)
+		announceCommittedSupervisorChange(params.organizationId, "sessions");
+	return recorded;
 }
 
 export interface ListAgentSessionRequestsParams extends AgentSessionRequestOwner {
@@ -254,5 +258,7 @@ export async function recordAgentSessionEvents(
 			],
 		})
 		.returning({ id: agentSessionEvents.id });
+	if (inserted.length)
+		announceCommittedSupervisorChange(params.organizationId, "sessions");
 	return inserted.length;
 }

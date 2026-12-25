@@ -1,3 +1,4 @@
+import { announceRunChange } from "../../core-store/work-change";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
@@ -44,7 +45,14 @@ export async function insertSkillRunArtifactOnce(
 			outcome: input.outcome as typeof skillRunArtifacts.$inferSelect.outcome,
 		})
 		.onConflictDoNothing()
-		.returning({ id: skillRunArtifacts.id });
+		.returning({
+			id: skillRunArtifacts.id,
+			organizationId:
+				sql<string>`(SELECT organization_id FROM skill_runs WHERE id = ${input.runId})`.as(
+					"run_organization_id",
+				),
+		});
+	announceRunChange(rows[0]?.organizationId);
 	return rows.length > 0;
 }
 

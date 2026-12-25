@@ -1,3 +1,4 @@
+import { announceRunChange } from "../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../client";
@@ -44,6 +45,7 @@ export async function updateKernelRuntimeRunForOrg(
 				eq(kernelRuntimeRuns.organizationId, input.organizationId),
 			),
 		);
+	announceRunChange(input.organizationId);
 }
 
 export async function recordKernelRunWakeNotification(
@@ -72,6 +74,7 @@ export async function recordKernelRunWakeNotification(
 				sql`${metadata} #>> '{pushRecipient,descopeUserId}' = ${input.notification.recipientId}`,
 			),
 		);
+	announceRunChange(input.organizationId);
 }
 
 export interface TransitionKernelRuntimeRunStatusParams {
@@ -108,6 +111,7 @@ export async function transitionKernelRuntimeRunStatus(
 	input: TransitionKernelRuntimeRunStatusParams,
 ): Promise<boolean> {
 	const rows = await buildTransitionKernelRuntimeRunStatusStatement(db, input);
+	if (rows.length) announceRunChange(input.organizationId);
 	return rows.length > 0;
 }
 
