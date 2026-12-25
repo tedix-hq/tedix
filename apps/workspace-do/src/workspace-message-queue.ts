@@ -470,6 +470,13 @@ export function createWorkspaceMessageQueue(host: Host) {
 		return host.store.get<string[]>(`create-origins:${turnId}`) ?? [turnId];
 	}
 
+	/** This turn also answers the request of `originTurnId`, so its creates repeat that request's. */
+	function continueCreateOrigins(turnId: string, originTurnId: string) {
+		host.store.put(`create-origins:${turnId}`, [
+			...new Set([originTurnId, turnId].flatMap(createOrigins)),
+		]);
+	}
+
 	async function sendDecisionNotes(
 		scope: WorkspaceScope,
 		conversationId: string,
@@ -504,6 +511,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 		takeDecisionNotes,
 		continueAfterDecisions,
 		createOrigins,
+		continueCreateOrigins,
 		sendDecisionNotes,
 	};
 }

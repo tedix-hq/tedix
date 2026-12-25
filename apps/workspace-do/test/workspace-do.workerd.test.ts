@@ -1402,8 +1402,7 @@ test("a new app may read a sheet of its workspace once the person approves the c
 
 test("individual file approvals reuse creates in their continuations without duplicate cards", async () => {
 	const own = await newWorkspaceScope();
-	const { ws, run, chatEvents, played, toolScript, decide } =
-		workspaceChat(own);
+	const { ws, run, chatEvents, decide } = workspaceChat(own);
 	await ws.outputQuery(own, { op: "initialize" });
 	const files = [
 		{
@@ -1441,20 +1440,23 @@ test("individual file approvals reuse creates in their continuations without dup
 			: file,
 	);
 	for (const [index, card] of cards.entries()) {
-		const waited = await played(
+		await ws.scriptModel(own, [
+			{
+				waitForApprovalId: card.approvalId,
+				reply: "After approval I'll check that the files can be reopened.",
+			},
+			{ code: create(repeated) },
+			{ text: "Checked." },
+		]);
+		const waited = await sendUserTurn(
+			ws,
+			own,
 			"After this approval, check that the files can be reopened.",
-			[
-				{
-					waitForApprovalId: card.approvalId,
-					reply: "After approval I'll check that the files can be reopened.",
-				},
-			],
 			{ conversationId: started.conversationId },
 		);
-		await toolScript(create(repeated), "Checked.");
-		const decided = await decide(card.approvalId);
-		expect(decided.applied).toBe(true);
-		await expectFinished(ws, own, decided.turnId ?? waited.turnId);
+		await expectParked(ws, waited.turnId);
+		expect(await decide(card.approvalId)).toMatchObject({ applied: true });
+		await expectFinished(ws, own, waited.turnId, "Checked.");
 		expect(await ws.outputQuery(own, { op: "list" })).toHaveLength(index + 1);
 	}
 	expect(
@@ -4376,6 +4378,23 @@ test("Workspace Pi stays parked for approval while a reminder fires, then finish
 	expect(await ws.outputQuery(own, { op: "list" })).toHaveLength(1);
 });
 
+/** Parked: nothing here runs the turn and it waits for the decision. */
+async function expectParked(ws: ReturnType<typeof workspace>, turnId: string) {
+	await expect
+		.poll(
+			() =>
+				runInDurableObject(ws, (instance) => {
+					const { running, store } = (instance as WorkspaceDO)["svc"];
+					return (
+						!running.has(turnId) &&
+						store.get<PiApprovalRegistration>(piApprovalKey(turnId))?.pending
+					);
+				}),
+			{ timeout: 5_000 },
+		)
+		.toBe(true);
+}
+
 /** A Pi turn that stopped to wait for a person to accept its staged document. */
 async function parkedPiTurn(tediId?: string) {
 	const own = { ...scope, workspaceId: "pilot-scripts" };
@@ -4412,19 +4431,7 @@ async function parkedPiTurn(tediId?: string) {
 			const { store } = (instance as WorkspaceDO)["svc"];
 			return store.get<PiApprovalRegistration>(piApprovalKey(paused.turnId));
 		});
-	// Parked: nothing here runs the turn and it waits for the decision.
-	await expect
-		.poll(() =>
-			runInDurableObject(ws, (instance) => {
-				const { running, store } = (instance as WorkspaceDO)["svc"];
-				return (
-					!running.has(paused.turnId) &&
-					store.get<PiApprovalRegistration>(piApprovalKey(paused.turnId))
-						?.pending
-				);
-			}),
-		)
-		.toBe(true);
+	await expectParked(ws, paused.turnId);
 	const wake = () =>
 		runInDurableObject(ws, (instance) => {
 			const { store } = (instance as WorkspaceDO)["svc"];

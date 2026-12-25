@@ -75,6 +75,7 @@ interface Host {
 	readonly queue: Pick<
 		ReturnType<typeof createWorkspaceMessageQueue>,
 		| "createOrigins"
+		| "continueCreateOrigins"
 		| "queueDecisionNote"
 		| "sendDecisionNotes"
 		| "queuedMessages"
@@ -156,6 +157,8 @@ export function createWorkspaceApprovals(host: Host) {
 			});
 			return yields ? { pending: false, yields } : { pending: true };
 		}
+		// The rest of this turn continues the request that staged the change.
+		host.queue.continueCreateOrigins(turn.turn_id, approval.turn_id);
 		if (registration?.taskId === wait.taskId)
 			host.store.put(key, { ...wait, pending: false });
 		if (approval.status === "applied")
