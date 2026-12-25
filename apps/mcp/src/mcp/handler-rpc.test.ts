@@ -327,6 +327,37 @@ it("never delegates a write scope for an approved Home read", async () => {
 	expect(scopes).not.toContain("apps:write");
 });
 
+it.each(["delegated-mcp", "aih-m2m"] as const)(
+	"forwards only signed chat dispatch authority to Work activity (%s)",
+	async (credentialMode) => {
+		const apiFetch = vi.fn((_request: Request) => Response.json({ json: {} }));
+		const context = ctx({ endpoint: "workItems/listActivity" }, apiFetch);
+		context.toolId = "tedix__list_activity";
+		context.requestMeta = { "io.tedix/kernelRunId": "trace-only" };
+		context.callerIdentity = {
+			authType: "tedi",
+			tediId: "tedi_1",
+			credentialMode,
+			...(credentialMode === "delegated-mcp"
+				? {
+						requestRunId: "child",
+						requestRootRunId: "home",
+						requestWorkItemId: "work",
+					}
+				: {}),
+		};
+		await new ToolHandler().execute({}, context);
+		const headers = apiFetch.mock.calls[0]![0].headers;
+		expect(headers.get("X-Tedix-Kernel-Run-Id")).toBe("trace-only");
+		const signed = credentialMode === "delegated-mcp";
+		expect(headers.get("X-Tedix-Home-Run-Id")).toBe(signed ? "home" : null);
+		expect(headers.get("X-Tedix-Request-Run-Id")).toBe(signed ? "child" : null);
+		expect(headers.get("X-Tedix-Request-Work-Item-Id")).toBe(
+			signed ? "work" : null,
+		);
+	},
+);
+
 describe("Home read view", () => {
 	const run = {
 		id: "run_1",

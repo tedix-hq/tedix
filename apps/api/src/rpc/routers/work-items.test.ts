@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workItemsContractRouter } from "./work-items";
 import { verifiedActiveWorkActor } from "./work-items-principal";
+import { admitPersonalRequest } from "../../services/personal-request-authority";
 
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
@@ -1133,6 +1134,95 @@ describe("Work Item router collaboration ledgers", () => {
 			events: [{ id: "personal-event", workItemId: "personal-work" }],
 		});
 	});
+	it("uses the signed chat viewer's report scope for counts, buckets and evidence", async () => {
+		await seedProject({ objective: OBJECTIVE_ID });
+		await seed({ id: ITEM, projectId: PROJECT_ID, objectiveId: OBJECTIVE_ID });
+		await seed({
+			id: PARENT,
+			projectId: PROJECT_ID,
+			objectiveId: OBJECTIVE_ID,
+		});
+		await exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
+			VALUES ('m2','${ORG_ID}','member-id','member-sub','member@test','member','active');
+			UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id='${ITEM}';
+			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id,objective_id) VALUES
+			('private-event','${ORG_ID}','${ITEM}','work.completed','external_agent','agent','{}','${AT}','${PROJECT_ID}','${OBJECTIVE_ID}'),
+			('other-actor','${ORG_ID}','${PARENT}','work.completed','external_agent','other','{}','${AT}','${PROJECT_ID}','${OBJECTIVE_ID}')`);
+		const input = {
+			projectId: PROJECT_ID,
+			objectiveId: OBJECTIVE_ID,
+			insights: {
+				from: AT,
+				until: "2026-08-21T00:00:00.000Z",
+				actorId: "agent",
+			},
+		};
+		const chartInput = { ...input, limit: 3 };
+		const owner = context("owner");
+		const member: BaseContext = {
+			...context("owner"),
+			user: { sub: "member-sub", exp: Number.MAX_SAFE_INTEGER, iss: "test" },
+			userId: "member-id",
+			userRole: "member",
+		};
+		for (const [viewer, count] of [
+			[member, 0],
+			[owner, 1],
+		] as const) {
+			const homeRunId = `home-${count}`;
+			const childRunId = `child-${count}`;
+			await sql(
+				`INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id,status,delegated_tedi_id,child_run_id,metadata)
+				 VALUES ($1,$2,'chat','running','tedi-nova',$3,$4::jsonb)`,
+				[homeRunId, ORG_ID, childRunId, JSON.stringify({ workItemId: PARENT })],
+			);
+			await admitPersonalRequest(viewer, {
+				organizationId: ORG_ID,
+				runId: homeRunId,
+				conversationId: "chat",
+				createdAt: new Date().toISOString(),
+			});
+			const tedi = context("tedi");
+			tedi.serviceBindingPrincipal = "mcp-edge";
+			tedi.headers.set("X-Tedix-Home-Run-Id", homeRunId);
+			tedi.headers.set("X-Tedix-Request-Run-Id", childRunId);
+			tedi.headers.set("X-Tedix-Request-Work-Item-Id", PARENT);
+			const reply = await clientFor(tedi).listActivity({ ...input, limit: 1 });
+			const chart = await clientFor(viewer).listActivity(chartInput);
+			const report = await clientFor(viewer).listActivity({
+				...input,
+				eventTypes: chart.insightCards!.map(({ eventType }) => eventType),
+				limit: 1,
+			});
+			expect(reply).toEqual(chart);
+			expect(reply.insightCards).toEqual(report.insightCards);
+			expect(reply.insights).toEqual(report.insights);
+			expect(reply.insightCards?.map((card) => card.count).sort()).toEqual([
+				0,
+				0,
+				0,
+				0,
+				0,
+				count,
+			]);
+			expect(reply.events.map(({ id }) => id)).toEqual(
+				count ? ["private-event"] : [],
+			);
+			expect(reply.insightReportUrl).toContain(
+				`project=${PROJECT_ID}&goal=${OBJECTIVE_ID}&actor=%22agent%22`,
+			);
+
+			tedi.headers.set("X-Tedix-Request-Run-Id", "other-child");
+			await expect(clientFor(tedi).listActivity({})).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			tedi.headers.set("X-Tedix-Request-Run-Id", childRunId);
+			tedi.serviceBindingPrincipal = undefined;
+			await expect(clientFor(tedi).listActivity(input)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		}
+	});
 	it("polls activity forward only within the requested project and organization", async () => {
 		const foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 		const otherProject = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -1210,7 +1300,7 @@ describe("Work Item router collaboration ledgers", () => {
 		const itemReport = await c.listActivity({ ...input, workItemId: ITEM });
 		expect(itemReport.insightReportUrl).toBeUndefined();
 	});
-	it("leaves the private review project out of a non-admin tedi's activity feed and totals", async () => {
+	it("leaves private reviews out of a tedi's feed and declines Insights without a viewer", async () => {
 		const REVIEW = "55555555-5555-4555-8555-555555555555";
 		const reviewItem = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 		await exec(
@@ -1222,6 +1312,7 @@ describe("Work Item router collaboration ledgers", () => {
 		await exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
 			('public-event','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
 			('review-event','${ORG_ID}','${reviewItem}','work.completed','external_agent','agent','{}','2026-08-20T00:01:00.000Z','${REVIEW}'),
+			('older-review-event','${ORG_ID}','${reviewItem}','work.completed','external_agent','agent','{}','${AT}',NULL),
 			('unscoped-event','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}',NULL)`);
 		const ids = (events: { id: string }[]) => events.map((e) => e.id).sort();
 
@@ -1244,8 +1335,10 @@ describe("Work Item router collaboration ledgers", () => {
 			(await clientFor(ctx).listActivity(input)).insightCards?.find(
 				(card) => card.eventType === "work.completed",
 			)?.count;
-		expect(await closedCount(tedi)).toBe(0);
-		expect(await closedCount(owner)).toBe(1);
+		await expect(closedCount(tedi)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(await closedCount(owner)).toBe(2);
 	});
 	it("assigns the executor an owner delegates to in a comment, but not one an organization key requests", async () => {
 		const created = await client().create({

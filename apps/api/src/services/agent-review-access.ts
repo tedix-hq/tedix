@@ -9,7 +9,14 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../rpc/context";
 import { agentReviewProjectId } from "./agent-review-config";
 
-async function agentReviewProjectScope(context: BaseContext) {
+function canReadReviewProject(role: string | undefined) {
+	return role === "owner" || role === "admin";
+}
+
+async function agentReviewProjectScope(
+	context: BaseContext,
+	verifiedViewerRole?: string,
+) {
 	const projectId = agentReviewProjectId(context.env);
 	if (!projectId) return undefined;
 	const project =
@@ -23,6 +30,8 @@ async function agentReviewProjectScope(context: BaseContext) {
 		});
 
 	if (context.organizationId === project.orgId) {
+		if (verifiedViewerRole !== undefined)
+			return { project, allowed: canReadReviewProject(verifiedViewerRole) };
 		if (
 			(context.authType === "tedi" || context.authType === "service-binding") &&
 			context.tediId === project.leadTediId
@@ -34,7 +43,7 @@ async function agentReviewProjectScope(context: BaseContext) {
 			if (context.userMembershipKind) {
 				return {
 					project,
-					allowed: context.userRole === "owner" || context.userRole === "admin",
+					allowed: canReadReviewProject(context.userRole),
 				};
 			}
 			const member = context.userId
@@ -49,10 +58,7 @@ async function agentReviewProjectScope(context: BaseContext) {
 						context.user.sub,
 					)))
 				: await getMemberByUserId(context.db, project.orgId, context.user.sub);
-			if (
-				member?.status === "active" &&
-				(member.role === "owner" || member.role === "admin")
-			) {
+			if (member?.status === "active" && canReadReviewProject(member.role)) {
 				return { project, allowed: true };
 			}
 		}
@@ -65,8 +71,10 @@ async function agentReviewProjectScope(context: BaseContext) {
 export async function excludedAgentReviewProjectId(
 	context: BaseContext,
 	organizationId: string,
+	/** Role from the viewer's current, active membership in this organization. */
+	verifiedViewerRole?: string,
 ): Promise<string | undefined> {
-	const scope = await agentReviewProjectScope(context);
+	const scope = await agentReviewProjectScope(context, verifiedViewerRole);
 	return scope && !scope.allowed && scope.project.orgId === organizationId
 		? scope.project.id
 		: undefined;

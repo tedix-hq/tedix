@@ -227,6 +227,18 @@ export async function buildRpcToolHeaders(
 	if (ctx.callerIdentity?.tediId && ctx.callerIdentity.requestRootRunId) {
 		headers["X-Tedix-Home-Run-Id"] = ctx.callerIdentity.requestRootRunId;
 	}
+	// Work activity must use the viewer of the signed dispatch. Trace metadata
+	// can name a run for observability but does not authenticate its viewer.
+	if (
+		endpoint === "workItems/listActivity" &&
+		ctx.callerIdentity?.credentialMode === "delegated-mcp" &&
+		ctx.callerIdentity.requestRunId &&
+		ctx.callerIdentity.requestWorkItemId
+	) {
+		headers["X-Tedix-Request-Run-Id"] = ctx.callerIdentity.requestRunId;
+		headers["X-Tedix-Request-Work-Item-Id"] =
+			ctx.callerIdentity.requestWorkItemId;
+	}
 	// Tedix-private x-mcp-header: config-declared custom headers (rpc/rest).
 	applyMcpCustomHeaders(headers, config, params);
 	applyWorkflowExecutionHeaders(headers, ctx.callerIdentity, {

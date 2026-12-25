@@ -174,6 +174,10 @@ export async function listWorkActivity(
 				isNull(workEvents.projectId),
 				ne(workEvents.projectId, params.excludeProjectId),
 			)!,
+			or(
+				isNull(workItems.projectId),
+				ne(workItems.projectId, params.excludeProjectId),
+			)!,
 		);
 	}
 	if (params.objectiveId) {

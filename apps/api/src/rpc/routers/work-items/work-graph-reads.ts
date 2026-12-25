@@ -1,4 +1,3 @@
-import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import {
 	type ListWorkActivityInput,
 	WORK_INSIGHT_METRICS,
@@ -22,6 +21,7 @@ import { hasRequiredScope } from "../../orpc-authorization";
 import { authOs } from "./work-authorization";
 import { verifiedWorkFactoryMutator } from "./access-guards";
 import { workRelationEdge } from "./work-item-get";
+import { workActivityVisibility } from "./activity-viewer";
 
 export const getWorkGraphHealthProcedure = authOs.getWorkGraphHealth.handler(
 	async ({ input, context }) => {
@@ -195,13 +195,12 @@ export const listActivityProcedure = authOs.listActivity.handler(
 		const orgId = requireOrgId(context);
 		const result = await listWorkActivity(context.db, {
 			orgId,
-			viewerUserId: context.authType === "user" ? context.userId : undefined,
+			...(await workActivityVisibility(context, orgId, input)),
 			insights: input.insights,
 			cursor: input.cursor,
 			afterSequence: input.afterSequence,
 			workItemId: input.workItemId,
 			projectId: input.projectId,
-			excludeProjectId: await excludedAgentReviewProjectId(context, orgId),
 			objectiveId: input.objectiveId,
 			eventTypes: input.eventTypes,
 			limit: input.limit,
