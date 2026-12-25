@@ -143,6 +143,40 @@ const alive = (pid: number) => {
 
 // The sandbox is macOS's own; every other platform refuses these calls.
 describe.if(process.platform === "darwin")("a tedi's own checkout", () => {
+	test("only the Bun-backed node command runs a file script", async () => {
+		const { checkout, root, run } = await lane();
+		for (const command of ["python3 -V", "perl -v", "ruby -v"])
+			expect(await run(command)).toMatch(/^Exit code 126\b/);
+
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: () => new Response("reachable"),
+		});
+		try {
+			expect(await (await fetch(server.url)).text()).toBe("reachable");
+			writeFileSync(
+				join(checkout, "check.cjs"),
+				`
+				const assert = require("node:assert/strict");
+				const fs = require("node:fs");
+				assert.ok(process.versions.bun);
+				fs.writeFileSync("result.txt", "edited");
+				assert.throws(() => fs.readFileSync(${JSON.stringify(join(root, "owner.txt"))}), { code: "EPERM" });
+				assert.throws(() => fs.writeFileSync(${JSON.stringify(join(root, "outside.txt"))}, "outside"), { code: "EPERM" });
+				fetch(${JSON.stringify(server.url.href)}).then(() => process.exit(1), () => console.log("network denied"));
+			`,
+			);
+			const result = await run("node check.cjs");
+			expect(result).toStartWith("Exit code 0");
+			expect(result).toContain("network denied");
+			expect(readFileSync(join(checkout, "result.txt"), "utf8")).toBe("edited");
+			expect(existsSync(join(root, "outside.txt"))).toBe(false);
+		} finally {
+			server.stop(true);
+		}
+	});
+
 	test("edits, tests and commits without approval, and logs each step", async () => {
 		const { checkout, run, call, steps } = await lane();
 		const before = git(checkout, "rev-parse", "HEAD");

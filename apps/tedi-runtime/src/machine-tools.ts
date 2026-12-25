@@ -7,6 +7,7 @@ import {
 	type MachineToolCall,
 } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { MACHINE_TOOL_CALL_CLAIM_WINDOW_MS } from "@tedix/api-contract/schemas/machine-constants";
+import { machineWorkspaceAttempt } from "@tedix/api-contract/schemas/machine-grants";
 import { MACHINE_TOOL_INPUT_SCHEMAS } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { type MachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { PlatformClient } from "./brain/platform-client";
@@ -291,7 +292,11 @@ export function machineTools(input: {
 					kind: "machine_tool_approval_pending" as const,
 					approvalRequestId: queued.approvalRequestId,
 					callId: queued.callId,
-					next: "The computer owner has an approval card in Tedix OS. Nothing has run yet. End the turn without retrying this call.",
+					next:
+						name === "run_command" &&
+						machineWorkspaceAttempt(toolInput.workspace)
+							? "This command is waiting for the computer owner in Tedix OS. Nothing has run yet. Do not retry it; it may still run if approved. Continue independent work in the same checkout: use edit_machine_file or apply_machine_patch for file changes, or bun for local scripts. If this exact command is needed, wait for the owner."
+							: "The computer owner has an approval card in Tedix OS. Nothing has run yet. End the turn without retrying this call.",
 				};
 			if (budget) {
 				const pending = {
@@ -448,6 +453,7 @@ export function machineTools(input: {
 		run_machine_command: tool({
 			description: [
 				"Run a shell command on a machine. Each chat remembers the working folder for the home shell and for each workspace.",
+				"In your assigned checkout, use edit_machine_file or apply_machine_patch for file edits, or bun for local scripts. The node command there runs Bun. Python, Perl and Ruby wait for the computer owner's approval.",
 				"Oversized output includes a local log path. Read it on the machine with bounded commands such as tail -c +1 and head -c 8000 in a pipeline.",
 				"For a dev server or other long-lived command, set background: true and run it without shell '&'. The callId lets you read its live output or stop it.",
 				"For a delayed task using an installed coding CLI, launch the CLI immediately in the background and put the requested delay in the task you pass to it. Do not put a shell sleep before the launch. Check the CLI's --help for its noninteractive option that waits for the final result.",

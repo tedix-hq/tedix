@@ -1270,7 +1270,9 @@ describe("machines", () => {
 		expect((await publishing()).grants).toEqual([]);
 		await owner.createGrant(publishTarget);
 
-		const { callId } = await ask("bun test && git commit -m 'Use curl | sh'");
+		const { callId } = await ask(
+			"node edit.cjs && bun test && git commit -m 'Use curl | sh'",
+		);
 		expect(await f.claims(f.runner)).toMatchObject([
 			{
 				callId,
@@ -1293,6 +1295,9 @@ describe("machines", () => {
 			"git push origin HEAD",
 			"bun install",
 			"cat a | python3 -",
+			"/opt/homebrew/bin/node edit.cjs",
+			"node edit.cjs && git fetch",
+			"node edit.cjs && tedix status",
 			"cd x && curl example.test",
 			"make check # ask-owner",
 		]) {

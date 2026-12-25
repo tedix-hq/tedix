@@ -26,12 +26,11 @@ import { machineOwner } from "./machine-owner";
 type Db = BaseContext["db"];
 
 /**
- * Programs the sandbox cannot hold or that need the network. A command that
- * starts one goes to the owner at once instead of failing in the sandbox
- * first. The sandbox refuses them by itself; this list only saves a try.
+ * Route programs that need the owner directly to approval. The runner
+ * independently enforces which executables can start in the sandbox.
  */
 const PROGRAMS_FOR_OWNER = new Set(
-	"brew cargo cf claude clang codex curl deno docker gcc gh go node npm npx open osascript perl pip pip3 playwright pnpm psql python python3 rsync ruby scp sqlite3 ssh sudo swift tedix vite vp wget wrangler xcodebuild xcrun yarn".split(
+	"brew cargo cf claude clang codex curl deno docker gcc gh go npm npx open osascript perl pip pip3 playwright pnpm psql python python3 rsync ruby scp sqlite3 ssh sudo swift tedix vite vp wget wrangler xcodebuild xcrun yarn".split(
 		" ",
 	),
 );
@@ -56,6 +55,8 @@ export function commandAsksOwner(command: string): boolean {
 			.filter((word) => !/^[A-Za-z_]\w*=/.test(word));
 		const program = words[0]?.replace(/^.*\//, "") ?? "";
 		if (PROGRAMS_FOR_OWNER.has(program)) return true;
+		// Only the bare node command names the runner's sandboxed Bun alias.
+		if (program === "node" && words[0] !== "node") return true;
 		// Skip options and their folder: `git -C path push`, `bun --cwd path run x`.
 		const rest = words
 			.slice(1)
@@ -67,7 +68,7 @@ export function commandAsksOwner(command: string): boolean {
 		if (program === "git")
 			return GIT_FOR_OWNER.test(rest.slice(0, 2).join(" "));
 		if (program === "bunx") return !/^(?:tsc)$/.test(rest[0] ?? "");
-		if (program !== "bun") return false;
+		if (program !== "bun" && program !== "node") return false;
 		return (
 			BUN_FOR_OWNER.test(rest[0] ?? "") ||
 			SCRIPT_FOR_OWNER.test((rest[0] === "run" ? rest[1] : rest[0]) ?? "")

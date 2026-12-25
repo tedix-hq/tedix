@@ -171,6 +171,17 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		(pending as { approvalRequestId?: string }).approvalRequestId,
 		callId,
 	);
+	assert.match((pending as { next: string }).next, /End the turn/);
+	const heldEdit = await requested.run("run_machine_command", {
+		machine: "Studio",
+		workspace: `lane-${callId.replaceAll("-", "")}`,
+		command: "python3 edit.py",
+	});
+	assert.match(
+		(heldEdit as { next: string }).next,
+		/waiting for the computer owner/,
+	);
+	assert.match((heldEdit as { next: string }).next, /edit_machine_file.*bun/);
 }
 
 // Storage cleanup uses a fixed write call, including when Home delegates it.
