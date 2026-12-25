@@ -1,9 +1,4 @@
 import { callFailureText, CallNotApplied, parseInput } from "./call-failure";
-import type {
-	AppOperations,
-	ListAppOperations,
-	RunAppOperation,
-} from "@tedix/api-contract/schemas/workspace-app-operation";
 import {
 	createOsGadget,
 	deleteOsGadget,
@@ -49,11 +44,9 @@ export interface AppHost {
 		| "commitResource"
 		| "conversationId"
 		| "core"
-		| "listAppOperations"
 		| "organizationId"
 		| "publishAppDraft"
 		| "discardAppDraft"
-		| "runAppOperation"
 		| "tenant"
 		| "validateAppSource"
 		| "workspaceId"
@@ -86,28 +79,6 @@ function readableInputError(error: unknown): never {
 				.slice(0, 2000),
 		);
 	throw error;
-}
-
-export async function listAppOperations(
-	host: AppHost,
-	input: ListAppOperations,
-): Promise<AppOperations> {
-	if (!host.deps.listAppOperations)
-		throw new CallNotApplied(
-			"App steps need a person's workspace conversation",
-		);
-	return host.deps.listAppOperations(input);
-}
-
-export async function runAppOperation(
-	host: AppHost,
-	input: RunAppOperation,
-): Promise<{ result: unknown }> {
-	if (!host.deps.runAppOperation)
-		throw new CallNotApplied(
-			"App steps need a person's workspace conversation",
-		);
-	return host.deps.runAppOperation(input);
 }
 
 async function checkedNewApp(host: AppHost, input: CreateAppInput) {

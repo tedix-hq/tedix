@@ -73,9 +73,8 @@ import {
 	publishAppDraft,
 	discardAppDraft,
 } from "./data-port-app-drafts";
+import { listAppOperations, runAppOperation } from "./data-port-app-operations";
 import {
-	listAppOperations,
-	runAppOperation,
 	readableFileTitles,
 	checkNewApp,
 	createApp,
