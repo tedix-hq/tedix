@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
 import { expect, it, vi } from "vite-plus/test";
-import type { SkillRun } from "@tedix/db/schema/cognitive";
+import type { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { workAttempts, workItems } from "@tedix/db/schema-pg/core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
@@ -17,6 +17,7 @@ import { toolFreeParent, toolFreeStats } from "./tool-free-fixtures";
 import { coreSql } from "./model-catalog-setup";
 import type { PiSynthesisFixture } from "./worker";
 
+type SkillRun = NonNullable<Awaited<ReturnType<typeof getSkillRun>>>;
 const owner = { tediId: "fixture-tedi", orgId: "fixture-org" };
 const agents = "Keep organization information private.";
 
