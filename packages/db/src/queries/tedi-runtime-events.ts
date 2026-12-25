@@ -2,9 +2,11 @@ import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { getLogStores } from "../log-stores";
 import { normalizeTenantScope } from "../tenant-scope";
 import {
+	archiveColumnFilter,
 	compareCreatedAtId,
+	compareLogText,
 	mergeLogStoreRows,
-	readFilteredArchiveRows,
+	readArchivedLogRows,
 	readLogStoresAndArchives,
 } from "../utils/log-store";
 import { d1RetentionCutoff } from "./d1-retention";
@@ -36,6 +38,7 @@ export async function listTediRuntimeEventsForRouter(
 		Math.max(1, Number.isNaN(requestedLimit) ? 500 : requestedLimit),
 		MAX_TEDI_RUNTIME_EVENT_READ_LIMIT,
 	);
+	const { before } = input;
 	const stores = getLogStores(db);
 	let primaryPage: TediRuntimeEventRow[] | undefined;
 	const newestEvent = limit === 1 && input.order === "desc" && !!input.kind;
@@ -74,28 +77,34 @@ export async function listTediRuntimeEventsForRouter(
 				(limit === 1 && !!input.conversationId && !!input.kind),
 			signal: input.signal,
 			readArchive: (source) =>
-				readFilteredArchiveRows<TediRuntimeEventRow>(
+				readArchivedLogRows<TediRuntimeEventRow>(
 					source,
 					{
 						table: "tedi_runtime_events",
 						ownerId: input.organizationId,
 						from: input.since,
-						to: input.before?.createdAt,
-						cursor: input.before
-							? `${input.before.createdAt}\u0000${input.before.id}`
-							: undefined,
+						to: before?.createdAt,
+						// An archive cursor continues in reading order, which is only
+						// the direction of `before` when the newest rows come first.
+						cursor:
+							before && input.order === "desc"
+								? `${before.createdAt}\u0000${before.id}`
+								: undefined,
 						limit,
-						order: input.order ?? "desc",
+						order: input.order,
+						filters: {
+							...archiveColumnFilter("tedi_id", input.tediId),
+							...archiveColumnFilter("run_id", input.runIds ?? input.runId),
+							...archiveColumnFilter("conversation_id", input.conversationId),
+							...archiveColumnFilter("kind", input.kinds ?? input.kind),
+						},
 					},
 					(row) =>
-						row.tediId === input.tediId &&
-						(!input.conversationId ||
-							row.conversationId === input.conversationId) &&
 						(!input.runId || row.runId === input.runId) &&
-						(!input.runIds ||
-							(row.runId !== null && input.runIds.includes(row.runId))) &&
 						(!input.kind || row.kind === input.kind) &&
-						(!input.kinds || input.kinds.includes(row.kind)),
+						(!before ||
+							(compareLogText(row.createdAt, before.createdAt) ||
+								compareLogText(row.id, before.id)) < 0),
 					input.signal,
 				),
 		},

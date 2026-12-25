@@ -3,7 +3,12 @@ import type { DbQueryClient } from "../../query-client";
 import { getLogStores } from "../../log-stores";
 import { kernelRequestEvents, kernelRequests } from "../../schema-pg/core";
 import { kernelRequestEvents as logEvents } from "../../schema/kernel-requests";
-import { mergeLogStoreRows, readLogStores } from "../../utils/log-store";
+import {
+	archiveColumnFilter,
+	mergeLogStoreRows,
+	readArchivedLogRows,
+	readLogStoresAndArchives,
+} from "../../utils/log-store";
 import { requireNextAction, scoped } from "./request-guards";
 import type { KernelRequestScope } from "./transition-types";
 
@@ -62,7 +67,7 @@ export async function receiveKernelRequest(
 	)[0];
 }
 
-/** A request's history, oldest first; older events may be in the logs database. */
+/** A request's history, oldest first; older events may be in the logs database or its archive. */
 export async function listKernelRequestEvents(
 	db: DbQueryClient,
 	s: KernelRequestScope,
@@ -85,8 +90,21 @@ export async function listKernelRequestEvents(
 			.orderBy(asc(events.version))
 			.limit(100);
 	};
-	const pages = await readLogStores(db, (store) =>
-		read(store, store === main ? kernelRequestEvents : logEvents),
+	const pages = await readLogStoresAndArchives(
+		db,
+		(store) => read(store, store === main ? kernelRequestEvents : logEvents),
+		{
+			readArchive: (source) =>
+				readArchivedLogRows<typeof kernelRequestEvents.$inferSelect>(
+					source,
+					{
+						table: "kernel_request_events",
+						ownerId: s.organizationId,
+						filters: archiveColumnFilter("request_id", s.id),
+					},
+					(row) => row.ownerUserId === s.ownerUserId,
+				),
+		},
 	);
 	if (!pages) return read(db, kernelRequestEvents);
 	return mergeLogStoreRows(pages, {

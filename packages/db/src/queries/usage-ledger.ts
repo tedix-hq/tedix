@@ -18,7 +18,12 @@ import {
 } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
-import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
+import {
+	archiveColumnFilter,
+	mergeLogStoreRows,
+	readArchivedLogRows,
+	readLogStoresAndArchives,
+} from "../utils/log-store";
 import { tediCallCosts as partitionCosts } from "../schema/tedi-usage";
 import { tediCallCosts, tedis } from "../schema-pg/core";
 
@@ -44,7 +49,23 @@ export async function listOrgCallCostLedger(
 	const stores = getLogStores(db);
 	if (!stores) return readOrgCallCostLedger(db, filters);
 	const conditions = callCostLedgerConditions(filters, partitionCosts);
-	const pages = await readLogStores(
+	// Hydrate small pages in main so tedis and reviewed evidence keep their
+	// existing join semantics; historical stores hold neither parent table.
+	const hydrate = async (rows: (typeof partitionCosts.$inferSelect)[]) => {
+		const hydrated: Awaited<ReturnType<typeof readOrgCallCostLedger>> = [];
+		for (let start = 0; start < rows.length; start += 100) {
+			hydrated.push(
+				...(await readOrgCallCostLedger(
+					stores.main,
+					filters,
+					effectiveCallCostsRelation(rows.slice(start, start + 100)),
+				)),
+			);
+		}
+		return hydrated;
+	};
+	const { cursor } = filters;
+	const pages = await readLogStoresAndArchives(
 		db,
 		async (store) => {
 			if (store === stores.main)
@@ -55,21 +76,38 @@ export async function listOrgCallCostLedger(
 				.where(and(...conditions))
 				.orderBy(desc(partitionCosts.snapshotAt), desc(partitionCosts.id))
 				.limit(filters.limit ?? 500);
-			// Hydrate small pages in main so tedis and reviewed evidence keep their
-			// existing join semantics; a logs partition holds neither parent table.
-			const hydrated: Awaited<ReturnType<typeof readOrgCallCostLedger>> = [];
-			for (let start = 0; start < rows.length; start += 100) {
-				hydrated.push(
-					...(await readOrgCallCostLedger(
-						stores.main,
-						filters,
-						effectiveCallCostsRelation(rows.slice(start, start + 100)),
-					)),
-				);
-			}
-			return hydrated;
+			return hydrate(rows);
 		},
-		{ from: filters.from, to: filters.to },
+		{
+			from: filters.from,
+			to: filters.to,
+			readArchive: async (source) =>
+				hydrate(
+					await readArchivedLogRows<typeof partitionCosts.$inferSelect>(
+						source,
+						{
+							table: "tedi_call_costs",
+							ownerId: filters.organizationId,
+							from: filters.from,
+							to: filters.to,
+							cursor: cursor && `${cursor.snapshotAt}\u0000${cursor.id}`,
+							order: "desc",
+							limit: filters.limit ?? 500,
+							filters: {
+								...archiveColumnFilter("tedi_id", filters.tediId),
+								...archiveColumnFilter("source", filters.source),
+								...(filters.includeUnattributed === false
+									? { session_type: { notIn: ["unattributed"] } }
+									: {}),
+							},
+						},
+						(row) =>
+							!filters.model ||
+							row.model === filters.model ||
+							row.deployment === filters.model,
+					),
+				),
+		},
 	);
 	return mergeLogStoreRows(pages ?? [], {
 		compare: (a, b) =>

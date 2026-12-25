@@ -4,7 +4,12 @@ import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { getLogStores } from "../log-stores";
-import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
+import {
+	archiveColumnFilter,
+	mergeLogStoreRows,
+	readArchivedLogRows,
+	readLogStoresAndArchives,
+} from "../utils/log-store";
 import { listPartitionTranscriptRows } from "./tedi-runtime-event-partitions";
 import {
 	runtimeRowsBefore,
@@ -126,18 +131,43 @@ export async function listTediConversationTranscriptRows(
 	} & TenantScope,
 ): Promise<TediRuntimeEventRow[]> {
 	input = { ...input, ...normalizeTenantScope(input) };
+	const { before } = input;
+	const beforeTime = typeof before === "string" ? before : before?.createdAt;
 	const main = getLogStores(db)?.main;
-	const pages = await readLogStores(
+	const pages = await readLogStoresAndArchives(
 		db,
 		(store) =>
 			store === main
 				? listTediConversationTranscriptRows(store, input)
 				: listPartitionTranscriptRows(store, input),
 		{
-			to:
-				typeof input.before === "string"
-					? input.before
-					: input.before?.createdAt,
+			to: beforeTime,
+			readArchive: (source) =>
+				readArchivedLogRows<TediRuntimeEventRow>(
+					source,
+					{
+						table: "tedi_runtime_events",
+						ownerId: input.organizationId,
+						to: beforeTime,
+						cursor:
+							typeof before === "object"
+								? `${before.createdAt}\u0000${before.id}`
+								: undefined,
+						limit: input.limit,
+						order: "desc",
+						filters: {
+							...archiveColumnFilter("tedi_id", input.tediId),
+							...archiveColumnFilter("conversation_id", input.conversationId),
+							...archiveColumnFilter("kind", [
+								"message.received",
+								"message.delta",
+								"message.completed",
+								"run.completed",
+							]),
+						},
+					},
+					(row) => typeof before !== "string" || row.createdAt < before,
+				),
 		},
 	);
 	if (pages)

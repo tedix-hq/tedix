@@ -48,11 +48,31 @@ const OTHER_ORG = "org-other";
 const TEDI = "tedi-ada";
 const scope = { organizationId: ORG, tediId: TEDI };
 
+/** A source over in-memory pages; like every source, it applies `filters`. */
 function archiveSource(
 	readPage: LogArchiveSource["readPage"],
 ): LogArchiveSource {
 	return {
-		readPage,
+		readPage: async <T>(request: LogArchiveReadRequest) => {
+			const page = await readPage<T>(request);
+			const conditions = Object.entries(request.filters ?? {}).map(
+				([column, condition]) =>
+					[
+						column.replace(/_(.)/g, (_, letter) => letter.toUpperCase()),
+						condition,
+					] as const,
+			);
+			return {
+				...page,
+				rows: page.rows.filter((row) =>
+					conditions.every(([field, condition]) =>
+						condition.in?.includes(
+							(row as Record<string, unknown>)[field] as string,
+						),
+					),
+				),
+			};
+		},
 		listPartitions: async () => [],
 		receipt: async () => null,
 	};

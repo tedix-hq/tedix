@@ -76,12 +76,12 @@ export function registerSkillMediaRoutes(
 		if (!ok) return c.text("Invalid or expired media token", 403);
 
 		const { getRunArtifact } = await import("@tedix/db/queries/artifact-reads");
-		const [{ configureLogStore }, { coreDb }] = await Promise.all([
-			import("@tedix/db/log-stores"),
+		const [{ configureApiLogArchive }, { coreDb }] = await Promise.all([
+			import("../services/r2-log-archive"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		const db = coreDb(c.env);
-		configureLogStore(db, c.env);
+		configureApiLogArchive(db, c.env);
 		const { resolveRunArtifactTenantScope } =
 			await import("@tedix/db/queries/artifact-scope");
 		const scope = await resolveRunArtifactTenantScope(db, runId);
@@ -144,12 +144,12 @@ export function registerSkillMediaRoutes(
 		if (!payload) return c.text("Unauthorized", 401);
 
 		// --- Resolve org from the Descope tenant claim, then check run ownership ---
-		const [{ configureLogStore }, { coreDb }] = await Promise.all([
-			import("@tedix/db/log-stores"),
+		const [{ configureApiLogArchive }, { coreDb }] = await Promise.all([
+			import("../services/r2-log-archive"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		const db = coreDb(c.env);
-		configureLogStore(db, c.env);
+		configureApiLogArchive(db, c.env);
 		const orgId = await resolveMediaRouteOrgId(
 			db,
 			payload,

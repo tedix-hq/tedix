@@ -1,3 +1,5 @@
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead } from "../../core-store/pg-sql";
@@ -6,8 +8,15 @@ import {
 	type KernelConversation,
 	type KernelConversationOrigin,
 } from "../../schema/kernel-conversations";
+import type { KernelRuntimeEvent } from "../../schema/runtime-event-ledgers";
 import { kernelConversations, kernelRuntimeEvents } from "../../schema-pg/core";
-import { mergeLogStoreRows, readLogStores } from "../../utils/log-store";
+import type { LogArchiveSource } from "../../utils/log-archive";
+import {
+	archiveColumnFilter,
+	mergeLogStoreRows,
+	readArchivedLogRows,
+	readLogStoresAndArchives,
+} from "../../utils/log-store";
 import type { DbQueryClient } from "../../query-client";
 import { readPartitionOpeningTurns } from "../kernel-runtime-events/partition-reads";
 
@@ -63,12 +72,64 @@ export async function listKernelConversationOpeningTurns(
 		).flat();
 	};
 	const main = getLogStores(db)?.main;
-	const pages = await readLogStores(db, (store) =>
-		store === main
-			? read(store)
-			: readPartitionOpeningTurns(store, organizationId, conversations),
+	const pages = await readLogStoresAndArchives(
+		db,
+		async (store): Promise<Awaited<ReturnType<typeof read>>> =>
+			store === main
+				? read(store)
+				: readPartitionOpeningTurns(store, organizationId, conversations),
+		{
+			readArchive: (source) =>
+				readArchivedOpeningTurns(source, organizationId, conversations),
+		},
 	);
 	return pages ? mergeLogStoreRows(pages) : read(db);
+}
+
+async function readArchivedOpeningTurns(
+	source: LogArchiveSource,
+	organizationId: string,
+	conversations: readonly ConversationCreation[],
+) {
+	const text = (value: JsonValue | undefined) =>
+		value === undefined || value === null || typeof value === "string"
+			? (value ?? null)
+			: JSON.stringify(value);
+	const rows = await readArchivedLogRows<KernelRuntimeEvent>(
+		source,
+		{
+			table: "kernel_runtime_events",
+			ownerId: organizationId,
+			order: "asc",
+			filters: {
+				...archiveColumnFilter(
+					"conversation_id",
+					conversations.map(({ conversationId }) => conversationId),
+				),
+				...archiveColumnFilter("kind", "message.received"),
+			},
+		},
+		(row) => row.payload?.role === "user",
+	);
+	return conversations.flatMap(({ conversationId, createdAt }) =>
+		rows
+			.filter(
+				(row) =>
+					row.conversationId === conversationId && row.createdAt <= createdAt,
+			)
+			.slice(0, 2)
+			.map(({ id, createdAt, payload }) => {
+				const author = isRecord(payload?.author) ? payload.author : {};
+				return {
+					id,
+					conversationId,
+					createdAt,
+					origin: text(payload?.origin),
+					authorType: text(author.type as JsonValue),
+					authorId: text(author.id as JsonValue),
+				};
+			}),
+	);
 }
 
 export async function stampUnstampedKernelConversationOrigins(

@@ -19,6 +19,8 @@ import {
 	workResourceReservations as reservationsTable,
 } from "../../schema-pg/core";
 import { getLogStores } from "../../log-stores";
+import { findLogArchiveRow } from "../../utils/log-archive";
+import { LOG_ARCHIVE_PLATFORM_OWNER } from "../../utils/log-archive-catalog";
 import { readLogStores, mergeLogStoreRows } from "../../utils/log-store";
 import { getProviderExecutionsByIds } from "../provider-executions";
 import {
@@ -195,7 +197,7 @@ export async function getProviderCostEvidenceRelationships(
 	db: DbClient,
 	source: Pick<
 		typeof archivedCallCosts.$inferSelect,
-		"executionId" | "billingReservationId" | "gatewayLogId"
+		"orgId" | "executionId" | "billingReservationId" | "gatewayLogId"
 	>,
 ) {
 	const [execution, reservation, quarantine] = await Promise.all([
@@ -227,7 +229,23 @@ export async function getProviderCostEvidenceRelationships(
 							.where(eq(partitionQuarantines.gatewayLogId, source.gatewayLogId))
 							.limit(1),
 			);
-			return pages ? mergeLogStoreRows(pages) : readCore(db);
+			if (!pages) return readCore(db);
+			const rows = mergeLogStoreRows(pages);
+			if (rows.length) return rows;
+			// Quarantined usage can predate its organization attribution.
+			for (const ownerId of [source.orgId, LOG_ARCHIVE_PLATFORM_OWNER]) {
+				if (!ownerId) continue;
+				const row = await findLogArchiveRow<
+					typeof billingUsageQuarantines.$inferSelect
+				>(
+					getLogStores(db)?.archives ?? [],
+					{ table: "billing_usage_quarantines", ownerId },
+					(row) => row.gatewayLogId === source.gatewayLogId,
+					{ gateway_log_id: { in: [source.gatewayLogId] } },
+				);
+				if (row) return [row];
+			}
+			return [];
 		})(),
 	]);
 	return {

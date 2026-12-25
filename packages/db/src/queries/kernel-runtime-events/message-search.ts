@@ -27,8 +27,18 @@ export function messageSearchConditions(search: KernelMessageSearch) {
 	];
 }
 
+/** `json_extract` in a logs partition: text as it is, a structure as JSON. */
+function jsonText(value: unknown): string | undefined {
+	if (value === undefined || value === null) return undefined;
+	return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** The logs partitions fold ASCII only. */
+const foldAscii = (text: string) =>
+	text.replace(/[A-Z]/g, (char) => char.toLowerCase());
+
 export function buildArchivedMessageMatcher(search: KernelMessageSearch) {
-	const needle = search.query.toLowerCase();
+	const needle = foldAscii(search.query);
 	return (row: KernelRuntimeEvent): boolean => {
 		if (
 			!row.conversationId ||
@@ -41,9 +51,12 @@ export function buildArchivedMessageMatcher(search: KernelMessageSearch) {
 			message && typeof message === "object" && !Array.isArray(message)
 				? message.content
 				: undefined;
-		const text = String(
-			row.delta ?? payload?.content ?? payload?.text ?? messageContent ?? "",
-		).toLowerCase();
-		return !needle || text.includes(needle);
+		const text =
+			row.delta ??
+			jsonText(payload?.content) ??
+			jsonText(payload?.text) ??
+			jsonText(messageContent) ??
+			"";
+		return foldAscii(text).includes(needle);
 	};
 }

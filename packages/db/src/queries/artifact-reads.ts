@@ -26,6 +26,14 @@ import { skillRunArtifacts } from "../schema-pg/core";
  */
 const RUN_ID_CHUNK = 50;
 
+/**
+ * Bodies that workflow inspection parses ("operational"), as a Postgres and
+ * JavaScript pattern. The D1 form of this path test is in
+ * `artifact-partition-reads.ts`; change both together.
+ */
+const OPERATIONAL_BODY_PATH =
+	"^(steps/|epochs/[0-9]+/(steps/|manifest[.]json$|manifests/[a-f0-9]{64}[.]json$)|timeline[.]json$|manifest[.]json$)";
+
 /** Read one artifact by (runId, path). Returns null if not found. */
 export async function getRunArtifact(
 	db: DbClient,
@@ -49,6 +57,7 @@ export async function getRunArtifact(
 					)
 					.limit(1),
 			partition: (store) => readPartitionArtifacts(store, runId, { path }),
+			archived: (row) => (row.path === path ? row : undefined),
 		}),
 	);
 	return mergeLogStoreRows(pages, { limit: 1 })[0] ?? null;
@@ -90,13 +99,11 @@ export async function listRunArtifactsPage(
 	const merged = getLogStores(db) !== undefined;
 	const inlineContent = options?.inlineContent ?? "all";
 	const mergedLimit = Math.min(limit + offset, 2_001);
-	// "operational" keeps the bodies workflow inspection parses. The D1 form of
-	// this path test is in `artifact-partition-reads.ts`; change both together.
 	const contentInline =
 		inlineContent === "operational"
 			? sql<
 					string | null
-				>`case when ${skillRunArtifacts.path} ~ '^(steps/|epochs/[0-9]+/(steps/|manifest[.]json$|manifests/[a-f0-9]{64}[.]json$)|timeline[.]json$|manifest[.]json$)' then ${skillRunArtifacts.contentInline} end`
+				>`case when ${skillRunArtifacts.path} ~ ${OPERATIONAL_BODY_PATH} then ${skillRunArtifacts.contentInline} end`
 			: inlineContent === "none"
 				? sql<null>`null`
 				: skillRunArtifacts.contentInline;
@@ -114,6 +121,12 @@ export async function listRunArtifactsPage(
 				inlineContent,
 				limit: mergedLimit,
 			}),
+		archived: (row) =>
+			inlineContent === "all" ||
+			(inlineContent === "operational" &&
+				new RegExp(OPERATIONAL_BODY_PATH).test(row.path))
+				? row
+				: { ...row, contentInline: null },
 	});
 	return merged
 		? mergeLogStoreRows(pages, { compare: compareArtifactOrder, limit, offset })
@@ -280,6 +293,7 @@ export async function listRunTimelineArtifacts(
 				)
 				.orderBy(asc(skillRunArtifacts.createdAt), asc(skillRunArtifacts.path)),
 		partition: (store) => readPartitionArtifacts(store, runId, { pathPrefix }),
+		archived: (row) => (row.path.startsWith(pathPrefix) ? row : undefined),
 	});
 	return mergeLogStoreRows(pages, { compare: compareArtifactOrder });
 }

@@ -29,8 +29,21 @@ import {
 	readExternalAgentAttributionById,
 	readExternalAgentMcpAttributionBeforeWrite,
 } from "../../../../packages/db/src/queries/external-agent-identity/attribution";
-import { migratedCoreFixture } from "../../test/core-postgres";
+import { migratedCoreFixture, seedUnchecked } from "../../test/core-postgres";
+import {
+	getRunArtifact,
+	listRunArtifacts,
+} from "@tedix/db/queries/artifact-reads";
+import { getProviderCostEvidenceRelationships } from "@tedix/db/queries/billing/provider-cost-evidence";
+import { listKernelRequestEvents } from "@tedix/db/queries/kernel-requests/requests";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
+import {
+	listWithdrawnSteeringMessageIds,
+	steeringWithdrawalEventId,
+} from "@tedix/db/queries/kernel-runtime-steering";
+import { listTediConversationTranscriptRows } from "@tedix/db/queries/tedi-conversations";
+import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
+import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
 import {
 	auditDeliveryOutbox,
 	auditMetadataRefs,
@@ -224,6 +237,7 @@ const tiedTimestamp = "2026-06-12T09:00:00.000Z";
 /** Convert two sealed logs databases and serve only their archive objects. */
 async function archiveSealedSources(
 	seed: (sqlite: DatabaseSync, source: string) => void,
+	options?: { tables: string[]; runOwners: Record<string, string> },
 ) {
 	const root = mkdtempSync(join(tmpdir(), "sealed-logs-"));
 	onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -242,6 +256,12 @@ async function archiveSealedSources(
 		}
 		return snapshot;
 	});
+	const flags: string[] = [];
+	if (options) {
+		const runOwners = join(root, "run-owners.json");
+		writeFileSync(runOwners, JSON.stringify(options.runOwners));
+		flags.push("--tables", options.tables.join(","), "--run-owners", runOwners);
+	}
 	const convert = (mode: string) =>
 		JSON.parse(
 			execFileSync(
@@ -254,6 +274,7 @@ async function archiveSealedSources(
 					mode,
 					output,
 					...snapshots,
+					...flags,
 				],
 				{ stdio: "pipe" },
 			).toString(),
@@ -264,7 +285,7 @@ async function archiveSealedSources(
 	for (const key of keys)
 		if (key.startsWith("pg-archive/") && /\.(json|keys|parquet)$/.test(key))
 			await bucket.put(key, Uint8Array.from(readFileSync(join(output, key))));
-	const { db } = await migratedCoreFixture();
+	const { db, engine } = await migratedCoreFixture();
 	configureLogStore(
 		db,
 		{},
@@ -273,6 +294,7 @@ async function archiveSealedSources(
 	);
 	return {
 		db,
+		engine,
 		bucket,
 		store,
 		snapshots,
@@ -419,6 +441,236 @@ it("reads both disconnected sources for exact receipts, billing and paged daily 
 	expect(overlapping.data.map(({ id }) => id).sort()).toEqual(["A", "a"]);
 	await damageCatalog("source-two");
 	await expect(searchAuditEvents(db, request)).rejects.toThrow();
+});
+
+it("reads run events, run files, costs and request history of disconnected sources", async () => {
+	const organizationId = "org-alpha";
+	const at = (minute: number) => `2026-09-01T00:0${minute}:00.000Z`;
+	const withdrawn = steeringWithdrawalEventId(organizationId, "steer");
+	const { db, engine, verify } = await archiveSealedSources(
+		(sqlite, source) => {
+			const first = source === "source-one";
+			const insert = (
+				table: string,
+				...rows: Record<string, string | number | null>[]
+			) => {
+				for (const row of rows)
+					sqlite
+						.prepare(
+							`INSERT INTO ${table} (${Object.keys(row).join(",")}) VALUES (${Object.keys(
+								row,
+							)
+								.map(() => "?")
+								.join(",")})`,
+						)
+						.run(...Object.values(row));
+			};
+			const event = (id: string, kind: string, minute: number) => ({
+				id,
+				organization_id: organizationId,
+				kind,
+				conversation_id: "chat",
+				run_id: "run-1",
+				runtime_backend: "custom",
+				payload: JSON.stringify({ text: `Text ${id}` }),
+				created_at: at(minute),
+			});
+			const tedi = { tedi_id: "tedi-1" };
+			insert(
+				"tedi_runtime_events",
+				...(first
+					? [
+							{ ...event("t1", "run.started", 1), ...tedi },
+							{ ...event("t2", "message.received", 2), ...tedi },
+						]
+					: [
+							{ ...event("t3", "message.completed", 3), ...tedi },
+							{ ...event("t4", "message.completed", 4), tedi_id: "tedi-2" },
+							{
+								...event("t5", "message.completed", 5),
+								...tedi,
+								organization_id: "org-beta",
+							},
+						]),
+			);
+			insert(
+				"kernel_runtime_events",
+				...(first
+					? [
+							event("k1", "message.received", 1),
+							{
+								...event(withdrawn, "message.progress", 2),
+								message_id: "steer",
+							},
+						]
+					: [event("k3", "message.completed", 3)]),
+			);
+			const file = (id: string, run: string, minute: number) => ({
+				id,
+				run_id: run,
+				path: `${id}.json`,
+				content_inline: "{}",
+				created_at: at(minute),
+			});
+			insert(
+				"skill_run_artifacts",
+				...(first
+					? [file("f1", "run-1", 1), file("lost", "run-unknown", 1)]
+					: [file("f2", "run-1", 2), file("f3", "run-beta", 3)]),
+			);
+			const cost = (id: string, day: string) => ({
+				id,
+				org_id: organizationId,
+				gateway_log_id: `log-${id}`,
+				gateway_id: "gateway",
+				snapshot_at: day,
+				model: "fictional-model",
+				estimated_cost_usd: 0.01,
+				created_at: at(1),
+			});
+			insert(
+				"tedi_call_costs",
+				...(first
+					? [cost("c1", "2026-08-01")]
+					: [cost("c2", "2026-09-01"), cost("c3", "2026-09-02")]),
+			);
+			insert("billing_usage_quarantines", {
+				id: first ? "q1" : "q2",
+				gateway_log_id: first ? "log-c1" : "log-c2",
+				// Usage can be quarantined because it names no organization.
+				organization_id: first ? organizationId : null,
+				reason: "fictional",
+				source_snapshot_at: at(1),
+				created_at: at(1),
+			});
+			const change = (id: string, version: number, owner: string) => ({
+				id,
+				organization_id: organizationId,
+				owner_user_id: owner,
+				request_id: "request-1",
+				version,
+				snapshot: "{}",
+				created_at: at(version),
+			});
+			insert(
+				"kernel_request_events",
+				...(first
+					? [change("r1", 1, "user-1")]
+					: [change("r2", 2, "user-1"), change("r3", 3, "user-2")]),
+			);
+		},
+		{
+			tables: [
+				"tedi_runtime_events",
+				"kernel_runtime_events",
+				"skill_run_artifacts",
+				"tedi_call_costs",
+				"billing_usage_quarantines",
+				"kernel_request_events",
+			],
+			runOwners: { "run-1": organizationId, "run-beta": "org-beta" },
+		},
+	);
+	expect(
+		verify().totals.filter(
+			({ table }: { table: string }) => table === "skill_run_artifacts",
+		),
+	).toEqual([
+		{ source: "source-one", table: "skill_run_artifacts", rows: 1, unowned: 1 },
+		{ source: "source-two", table: "skill_run_artifacts", rows: 2, unowned: 0 },
+	]);
+	await seedUnchecked(
+		engine,
+		`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
+		VALUES ('run-1', 'org-alpha', 'skill', 'tedi-1', 'workflow-1', 'production'),
+		       ('run-beta', 'org-beta', 'skill', 'tedi-1', 'workflow-2', 'production')`,
+	);
+	const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
+	const scope = { organizationId, tediId: "tedi-1" };
+
+	expect(
+		ids(
+			await listTediRuntimeEventsForRouter(db, {
+				...scope,
+				runId: "run-1",
+				order: "asc",
+			}),
+		),
+	).toEqual(["t1", "t2", "t3"]);
+	expect(
+		ids(
+			await listTediConversationTranscriptRows(db, {
+				...scope,
+				conversationId: "chat",
+				before: { createdAt: at(3), id: "t3" },
+				limit: 5,
+			}),
+		),
+	).toEqual(["t2"]);
+
+	expect(
+		ids(
+			await listKernelRuntimeEvents(db, {
+				organizationId,
+				conversationId: "chat",
+				order: "desc",
+				limit: 2,
+			}),
+		),
+	).toEqual(["k3", withdrawn]);
+	expect(
+		await listWithdrawnSteeringMessageIds(db, {
+			organizationId,
+			conversationId: "chat",
+			messageIds: ["steer", "kept"],
+		}),
+	).toEqual(["steer"]);
+
+	expect(ids(await listRunArtifacts(db, { organizationId }, "run-1"))).toEqual(
+		expect.arrayContaining(["f1", "f2"]),
+	);
+	expect(await listRunArtifacts(db, { organizationId }, "run-beta")).toEqual(
+		[],
+	);
+	expect(
+		await getRunArtifact(db, { organizationId }, "run-1", "f2.json"),
+	).toMatchObject({ id: "f2", contentInline: "{}" });
+
+	const costs = await listOrgCallCostLedger(db, { organizationId, limit: 2 });
+	expect(ids(costs)).toEqual(["c3", "c2"]);
+	expect(
+		ids(
+			await listOrgCallCostLedger(db, {
+				organizationId,
+				limit: 2,
+				cursor: { id: "c2", snapshotAt: costs[1]!.snapshotAt },
+			}),
+		),
+	).toEqual(["c1"]);
+	for (const [gatewayLogId, id] of [
+		["log-c1", "q1"],
+		["log-c2", "q2"],
+	] as const)
+		expect(
+			(
+				await getProviderCostEvidenceRelationships(db, {
+					orgId: organizationId,
+					executionId: null,
+					billingReservationId: null,
+					gatewayLogId,
+				})
+			).quarantineSnapshot,
+		).toMatchObject({ id });
+
+	expect(
+		ids(
+			await listKernelRequestEvents(db, {
+				organizationId,
+				ownerUserId: "user-1",
+				id: "request-1",
+			}),
+		),
+	).toEqual(["r1", "r2"]);
 });
 
 it("opens only the chunks a page, filter, range or exact ID needs", async () => {

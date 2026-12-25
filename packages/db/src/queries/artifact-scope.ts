@@ -1,7 +1,11 @@
 import { type TenantScope } from "../tenant-scope";
 
 import { isTransientD1ReadError } from "../utils/d1-retry";
-import { readLogStores } from "../utils/log-store";
+import {
+	archiveColumnFilter,
+	readArchivedLogRows,
+	readLogStoresAndArchives,
+} from "../utils/log-store";
 
 import {
 	and,
@@ -103,7 +107,7 @@ export async function ownsArtifactRun(
 	return row !== undefined;
 }
 
-/** Read a run's artifacts from Postgres and from every D1 log partition. */
+/** Read a run's artifacts from Postgres, every D1 log partition and the archives. */
 export async function readScopedArtifactStores(
 	db: DbClient,
 	scope: TenantScope,
@@ -114,6 +118,8 @@ export async function readScopedArtifactStores(
 			ownership: SQL | undefined,
 		) => Promise<SkillRunArtifact[]>;
 		partition: (store: DbQueryClient) => Promise<SkillRunArtifact[]>;
+		/** Keep, shape or drop one of the run's archived artifacts. */
+		archived?: (row: SkillRunArtifact) => SkillRunArtifact | undefined;
 	},
 ): Promise<SkillRunArtifact[][]> {
 	const stores = getLogStores(db);
@@ -121,10 +127,23 @@ export async function readScopedArtifactStores(
 		read.core(store, artifactRunScope(store, scope, skillRunArtifacts.runId));
 	if (!stores) return [await readCore(db)];
 	// Log partitions only store the artifact run ID. Resolve ownership on core
-	// before sending that single scoped ID to any partition.
+	// before sending that single scoped ID to any partition or archive.
 	if (!(await ownsArtifactRun(db, scope, runId))) return [];
-	return (await readLogStores(db, (store) =>
-		store === stores.main ? readCore(stores.main) : read.partition(store),
+	return (await readLogStoresAndArchives(
+		db,
+		(store) =>
+			store === stores.main ? readCore(stores.main) : read.partition(store),
+		{
+			readArchive: async (source) => {
+				const rows = await readArchivedLogRows<SkillRunArtifact>(source, {
+					table: "skill_run_artifacts",
+					ownerId: scope.organizationId,
+					filters: archiveColumnFilter("run_id", runId),
+				});
+				const { archived } = read;
+				return archived ? rows.flatMap((row) => archived(row) ?? []) : rows;
+			},
+		},
 	))!;
 }
 

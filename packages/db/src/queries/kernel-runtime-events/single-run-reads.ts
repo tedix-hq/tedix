@@ -12,10 +12,17 @@ import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	compareCreatedAtId,
 	compareLogText,
+	archiveColumnFilter,
 	mergeLogStoreRows,
 	overlappingLogPartitions,
+	readArchivedLogRows,
 	readLogStores,
+	storedTimeMs,
 } from "../../utils/log-store";
+import {
+	findLogArchiveRow,
+	type LogArchiveSource,
+} from "../../utils/log-archive";
 import { readLogPartitionUnlessMissed } from "../log-partitions";
 import {
 	getPartitionKernelRuntimeEventById,
@@ -36,7 +43,16 @@ export async function getKernelRuntimeEventById(
 				: await getPartitionKernelRuntimeEventById(store, organizationId, id);
 		return row ? [row] : [];
 	});
-	if (pages) return mergeLogStoreRows(pages, { limit: 1 })[0];
+	if (pages)
+		return (
+			mergeLogStoreRows(pages, { limit: 1 })[0] ??
+			(await findLogArchiveRow<KernelRuntimeEvent>(
+				getLogStores(db)?.archives ?? [],
+				{ table: "kernel_runtime_events", ownerId: organizationId },
+				(row) => row.id === id,
+				{ id: { in: [id] } },
+			))
+		);
 	const [row] = await db
 		.select()
 		.from(kernelRuntimeEvents)
@@ -100,11 +116,44 @@ export async function findKernelRunAssistantReply(
 				readPartitionAssistantReply(store, input, cutoff),
 			),
 		),
+		...(stores.archives ?? []).map((source) =>
+			readArchivedAssistantReply(source, input, notBefore),
+		),
 	]).then((rows) => rows.map((row) => (row ? [row] : [])));
 	return mergeLogStoreRows(pages, {
 		compare: compareCreatedAtId("desc", compareLogText),
 		limit: 1,
 	})[0];
+}
+
+async function readArchivedAssistantReply(
+	source: LogArchiveSource,
+	input: AssistantReplyLookup,
+	notBefore: number,
+) {
+	const [row] = await readArchivedLogRows<KernelRuntimeEvent>(
+		source,
+		{
+			table: "kernel_runtime_events",
+			ownerId: input.organizationId,
+			// Stored times can lack a zone, so compare text by day only.
+			from: new Date(notBefore).toISOString().slice(0, 10),
+			order: "desc",
+			limit: 1,
+			filters: {
+				...archiveColumnFilter("run_id", input.runId),
+				...archiveColumnFilter("conversation_id", input.conversationId),
+				...archiveColumnFilter("kind", "message.completed"),
+			},
+		},
+		(row) =>
+			row.messageId === input.messageId &&
+			row.payload?.role === "assistant" &&
+			typeof row.payload.content === "string" &&
+			/[^ \t\n\r]/.test(row.payload.content) &&
+			storedTimeMs(row.createdAt) >= notBefore,
+	);
+	return row && { id: row.id, createdAt: row.createdAt };
 }
 
 async function readAssistantReply(

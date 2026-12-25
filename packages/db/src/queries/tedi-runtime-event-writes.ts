@@ -117,6 +117,7 @@ export async function getTediRuntimeEventById(
 			getLogStores(db)?.archives ?? [],
 			{ table: "tedi_runtime_events", ownerId: scope.organizationId },
 			(row) => row.id === id && (!scope.tediId || row.tediId === scope.tediId),
+			{ id: { in: [id] } },
 		)) ?? null
 	);
 }

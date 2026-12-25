@@ -18,7 +18,11 @@ import {
 	getCachedLogPartition,
 	readLogPartition,
 } from "../queries/log-partitions";
-import type { LogArchiveReadRequest, LogArchiveSource } from "./log-archive";
+import type {
+	LogArchiveFilters,
+	LogArchiveReadRequest,
+	LogArchiveSource,
+} from "./log-archive";
 
 export interface ReadLogStoresOptions {
 	from?: string;
@@ -167,6 +171,51 @@ export async function readFilteredArchiveRows<T extends { id: string }>(
 		pageSize = 1000;
 	}
 	return rows;
+}
+
+/**
+ * Archived rows that pass `filters` on physical columns and `matches` on the
+ * row, in the order the logs databases return them: their indexes run oldest
+ * first when a read names no order, and compare IDs bytewise.
+ */
+export function readArchivedLogRows<T extends { id: string }>(
+	source: LogArchiveSource,
+	request: Omit<LogArchiveReadRequest, "limit" | "order" | "binaryIdOrder"> & {
+		order?: "asc" | "desc";
+		limit?: number;
+	},
+	matches: (row: T) => boolean = () => true,
+	signal?: AbortSignal,
+): Promise<T[]> {
+	return readFilteredArchiveRows<T>(
+		source,
+		{
+			...request,
+			order: request.order ?? "asc",
+			limit: request.limit ?? Infinity,
+			binaryIdOrder: true,
+		},
+		matches,
+		signal,
+	);
+}
+
+/** Milliseconds of a stored text time; SQLite writes UTC without a zone. */
+export function storedTimeMs(value: string): number {
+	return Date.parse(
+		/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?$/.test(value)
+			? `${value.replace(" ", "T")}Z`
+			: value,
+	);
+}
+
+/** Archive filters for one exact value or a list; empty when neither is given. */
+export function archiveColumnFilter(
+	column: string,
+	value: string | readonly string[] | undefined,
+): LogArchiveFilters {
+	if (value === undefined) return {};
+	return { [column]: { in: typeof value === "string" ? [value] : value } };
 }
 
 export interface MergeLogStoreRowsOptions<T> {

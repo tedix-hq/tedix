@@ -58,6 +58,8 @@ import {
 	countLogArchiveChunks,
 	findLogArchiveKey,
 	LOG_ARCHIVE_CATALOG_SUFFIX,
+	LOG_ARCHIVE_PLATFORM_OWNER,
+	LOG_ARCHIVE_TABLES,
 	type LogArchiveCatalog,
 	logArchiveCatalogKey,
 	logArchiveChunkPartition,
@@ -223,7 +225,10 @@ function rowTimestampComparable(
 	tableSpec: D1RetentionTableSpec,
 	raw: Record<string, JsonValue>,
 ): string {
-	const val = raw[tableSpec.timestamp.name];
+	const val =
+		raw[
+			LOG_ARCHIVE_TABLES[tableSpec.tableName]?.time ?? tableSpec.timestamp.name
+		];
 	if (tableSpec.format === "epoch_seconds") {
 		return new Date(Number(val) * 1000).toISOString();
 	}
@@ -427,27 +432,26 @@ export function createR2ParquetLogArchiveSource(
 		const { columns, buckets } = catalog.keys;
 		const column = columns.find((name) => filters[name]?.in);
 		if (column === undefined) return null;
+		const wanted = new Map<number, string[]>();
+		for (const value of new Set(filters[column]!.in)) {
+			const hash = await sha256Hex(logArchiveKeyText(column, value));
+			const index = logArchiveKeyBucket(hash, buckets.length);
+			if (!buckets[index]?.bytes) continue;
+			wanted.set(index, [...(wanted.get(index) ?? []), hash]);
+		}
 		const positions = await Promise.all(
-			filters[column]!.in!.map(async (value) => {
-				const hash = await sha256Hex(logArchiveKeyText(column, value));
-				const index = logArchiveKeyBucket(hash, buckets.length);
-				const bucketRange = buckets[index];
-				if (!bucketRange?.bytes) return [];
+			[...wanted].map(async ([index, hashes]) => {
+				const { bytes: length, checksum } = buckets[index]!;
 				const offset = buckets
 					.slice(0, index)
 					.reduce((sum, { bytes }) => sum + bytes, 0);
 				const key = logArchiveKeysKey(catalog);
-				const object = await bucket.get(key, {
-					range: { offset, length: bucketRange.bytes },
-				});
+				const object = await bucket.get(key, { range: { offset, length } });
 				const bytes = object && new Uint8Array(await object.arrayBuffer());
 				// A damaged index must not read as "no such row".
-				if (
-					!bytes ||
-					`sha256:${await sha256Hex(bytes)}` !== bucketRange.checksum
-				)
+				if (!bytes || `sha256:${await sha256Hex(bytes)}` !== checksum)
 					throw new Error(`Log archive keys do not match: ${key}`);
-				return findLogArchiveKey(bytes, hash);
+				return hashes.flatMap((hash) => findLogArchiveKey(bytes, hash));
 			}),
 		);
 		return new Set(positions.flat());
@@ -505,16 +509,16 @@ export function createR2ParquetLogArchiveSource(
 			request: LogArchiveReadRequest,
 		): Promise<LogArchivePage<T>> {
 			const tableSpec = getD1RetentionTableSpec(request.table);
-			// D1 receipt copies can be archived even though the core attribution
-			// table must retain its global unique keys and is not partitioned.
+			const sealedSpec = LOG_ARCHIVE_TABLES[request.table];
+			// Sealed logs databases also hold tables that core cannot partition,
+			// because their unique keys omit the time column.
 			const partSpec =
-				request.table === "external_agent_attributions"
-					? ({
-							boundType: "text",
-							tenantScope: "organization",
-							ownerColumn: "organization_id",
-						} as const)
-					: getRetentionPartitionSpec(request.table);
+				getRetentionPartitionSpec(request.table) ??
+				(sealedSpec && {
+					boundType: "text" as const,
+					tenantScope: "organization" as const,
+					ownerColumn: sealedSpec.owner,
+				});
 			if (!tableSpec || !partSpec) return { rows: [], hasMore: false };
 
 			const fromBound = normalizeBoundForCompare(partSpec, request.from);
@@ -609,7 +613,8 @@ export function createR2ParquetLogArchiveSource(
 					if (
 						partSpec.tenantScope === "organization" &&
 						partSpec.ownerColumn &&
-						raw[partSpec.ownerColumn] !== request.ownerId
+						(raw[partSpec.ownerColumn] ?? LOG_ARCHIVE_PLATFORM_OWNER) !==
+							request.ownerId
 					)
 						throw new Error("Archive row does not match its organization");
 					const ts = rowTimestampComparable(tableSpec, raw);

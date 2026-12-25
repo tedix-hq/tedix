@@ -1,4 +1,15 @@
-/** Build or verify a private, local R2 object tree from two sealed D1 SQLite snapshots. */
+/**
+ * Build or verify a private, local R2 object tree from two sealed D1 SQLite
+ * snapshots.
+ *
+ *   bun packages/db/scripts/sealed-log-archive.ts build|verify OUTPUT SNAPSHOT_1 SNAPSHOT_2
+ *     [--tables a,b] [--run-owners runs.json]
+ *
+ * Both snapshots must hold every named table. `skill_run_artifacts` rows carry
+ * only a run ID, so that table needs `--run-owners`: a JSON object from run ID
+ * to organization ID. Rows of a run it does not name stay out of the archive
+ * and are counted as `unowned`.
+ */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -12,13 +23,14 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { parseArgs } from "node:util";
 import { Database } from "bun:sqlite";
-import { getColumns } from "drizzle-orm";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { externalAgentAttributions } from "@tedix/db/schema/external-agent-identity";
+import { getColumns, getTableName } from "drizzle-orm";
+import { LOGS_DB_TABLES } from "@tedix/db/schema/logs-db";
 import {
-	LOG_ARCHIVE_INDEXES,
 	LOG_ARCHIVE_KEY_BYTES,
+	LOG_ARCHIVE_PLATFORM_OWNER,
+	LOG_ARCHIVE_TABLES,
 	type LogArchiveCatalog,
 	type LogArchiveChunk,
 	logArchiveCatalogKey,
@@ -32,7 +44,7 @@ import { decodeParquet } from "@tedix/db/utils/parquet";
 import { expandAuditMetadata } from "../src/queries/audit/metadata";
 
 type Row = Record<string, string | number | null>;
-const tables = ["audit_events", "external_agent_attributions"] as const;
+const DEFAULT_TABLES = ["audit_events", "external_agent_attributions"];
 // One chunk is one download and decode for a page, so keep it a few megabytes.
 const CHUNK_ROWS = 5000;
 const CHUNK_CHARACTERS = 8 * 1024 * 1024;
@@ -112,7 +124,8 @@ class MonthArchive {
 			counts.set(tuple, (counts.get(tuple) ?? 0) + 1);
 			for (const column of this.index.keys) {
 				const value = row[column];
-				assert(typeof value === "string", `Missing archive key: ${column}`);
+				if (value === null) continue;
+				assert(typeof value === "string", `Invalid archive key: ${column}`);
 				this.keys.add(
 					digest(logArchiveKeyText(column, value)).slice(0, 12) +
 						position.toString(16).padStart(4, "0"),
@@ -175,11 +188,18 @@ function sealedLogArchive(
 	mode: "build" | "verify",
 	output: string,
 	snapshots: string[],
+	tables: readonly string[],
+	runOwners: Readonly<Record<string, string>>,
 ) {
 	assert.equal(snapshots.length, 2, "Expected both sealed SQLite snapshots");
 	const keys = new Set<string>();
 	const sources = new Set<string>();
-	const totals: { source: string; table: string; rows: number }[] = [];
+	const totals: {
+		source: string;
+		table: string;
+		rows: number;
+		unowned?: number;
+	}[] = [];
 	// Readers download the catalogs of every month they cover, so report their size.
 	const catalogs = { count: 0, bytes: 0, largest: 0 };
 	function object(key: string, contents: Uint8Array | string) {
@@ -215,12 +235,18 @@ function sealedLogArchive(
 			);
 			sources.add(source.id);
 			for (const table of tables) {
-				const schema =
-					table === "audit_events" ? auditEvents : externalAgentAttributions;
-				const columns = Object.values(getColumns(schema)).map(({ name }) => ({
-					name,
+				const archived = LOG_ARCHIVE_TABLES[table];
+				const schema = LOGS_DB_TABLES.find(
+					(candidate) => getTableName(candidate) === table,
+				);
+				assert(archived && schema, `Unknown archive table: ${table}`);
+				const { owner: ownerColumn, time } = archived;
+				const columns = Object.values(getColumns(schema)).map((column) => ({
+					name: column.name,
 					type:
-						name === "timestamp" ? ("double" as const) : ("string" as const),
+						column.getSQLType() === "text"
+							? ("string" as const)
+							: ("double" as const),
 				}));
 				assert.deepEqual(
 					db
@@ -232,9 +258,17 @@ function sealedLogArchive(
 					`Unexpected source schema: ${table}`,
 				);
 				const projection = columns.map((c) => c.name).join(",");
-				const time = table === "audit_events" ? "timestamp" : "occurred_at";
-				const statement = db.query<Row, []>(
-					`SELECT ${projection} FROM ${table} ORDER BY organization_id, ${time}, id`,
+				if (!ownerColumn) {
+					db.exec(
+						"CREATE TEMP TABLE run_owners (run_id TEXT PRIMARY KEY, archive_owner TEXT NOT NULL)",
+					);
+					const insert = db.query("INSERT INTO run_owners VALUES (?, ?)");
+					for (const entry of Object.entries(runOwners)) insert.run(...entry);
+				}
+				const statement = db.query<Row & { archive_owner: string }, []>(
+					ownerColumn
+						? `SELECT ${projection}, coalesce(${ownerColumn}, '${LOG_ARCHIVE_PLATFORM_OWNER}') AS archive_owner FROM ${table} ORDER BY archive_owner, ${time}, id`
+						: `SELECT ${projection}, archive_owner FROM ${table} JOIN run_owners USING (run_id) ORDER BY archive_owner, ${time}, id`,
 				);
 				let rows: Row[] = [];
 				let times: string[] = [];
@@ -289,39 +323,34 @@ function sealedLogArchive(
 					catalogs.largest = Math.max(catalogs.largest, text.length);
 					archive = undefined;
 				}
-				for (const row of statement.iterate()) {
-					assert(
-						typeof row.organization_id === "string" &&
-							row.organization_id &&
-							typeof row.id === "string" &&
-							row.id,
-					);
+				for (const { archive_owner, ...row } of statement.iterate()) {
+					assert(archive_owner && typeof row.id === "string" && row.id);
+					const value = row[time];
 					let date: string;
 					if (table === "audit_events") {
 						assert(
-							typeof row.timestamp === "number" &&
-								Number.isFinite(row.timestamp),
+							typeof value === "number" && Number.isFinite(value),
 							"Expected epoch seconds",
 						);
-						date = new Date(row.timestamp * 1000).toISOString();
-						expandMetadata(db, row);
+						date = new Date(value * 1000).toISOString();
 					} else {
 						assert(
-							typeof row.occurred_at === "string" &&
-								Number.isFinite(Date.parse(row.occurred_at)),
+							typeof value === "string" && Number.isFinite(Date.parse(value)),
+							`Expected a text time: ${table}.${time}`,
 						);
-						date = row.occurred_at;
-						if (typeof row.metadata === "string") JSON.parse(row.metadata);
+						date = value;
 					}
+					if (table === "audit_events") expandMetadata(db, row);
+					else if (typeof row.metadata === "string") JSON.parse(row.metadata);
 					const nextMonth = date.slice(0, 7);
-					if (owner !== row.organization_id || month !== nextMonth) {
+					if (owner !== archive_owner || month !== nextMonth) {
 						finishMonth();
-						owner = row.organization_id;
+						owner = archive_owner;
 						month = nextMonth;
 						pathComponent(owner);
 						archive = new MonthArchive(
 							{ table, ownerId: owner, month, source: encodedSource },
-							LOG_ARCHIVE_INDEXES[table],
+							archived,
 						);
 					} else if (
 						rows.length >= CHUNK_ROWS ||
@@ -334,13 +363,16 @@ function sealedLogArchive(
 						characters += typeof value === "string" ? value.length : 8;
 				}
 				finishMonth();
-				assert.equal(
-					count,
-					db
-						.query<{ n: number }, []>(`SELECT count(*) AS n FROM ${table}`)
-						.get()!.n,
-				);
-				totals.push({ source: source.id, table, rows: count });
+				const stored = db
+					.query<{ n: number }, []>(`SELECT count(*) AS n FROM ${table}`)
+					.get()!.n;
+				if (ownerColumn) assert.equal(count, stored);
+				totals.push({
+					source: source.id,
+					table,
+					rows: count,
+					...(ownerColumn ? {} : { unowned: stored - count }),
+				});
 			}
 			assert.equal(
 				object(`log-deletion-sources/v1/${encodedSource}`, "").length,
@@ -365,18 +397,44 @@ function sealedLogArchive(
 }
 
 if (import.meta.main) {
-	const [mode, output, ...snapshots] = process.argv.slice(2);
+	const { values, positionals } = parseArgs({
+		allowPositionals: true,
+		options: {
+			tables: { type: "string", default: DEFAULT_TABLES.join(",") },
+			"run-owners": { type: "string" },
+		},
+	});
+	const [mode, output, ...snapshots] = positionals;
 	assert(
 		(mode === "build" || mode === "verify") && output,
-		"Usage: bun packages/db/scripts/sealed-log-archive.ts build|verify OUTPUT SNAPSHOT_1 SNAPSHOT_2",
+		"Usage: bun packages/db/scripts/sealed-log-archive.ts build|verify OUTPUT SNAPSHOT_1 SNAPSHOT_2 [--tables a,b] [--run-owners runs.json]",
 	);
+	const tables = values.tables.split(",");
+	const ownersFile = values["run-owners"];
+	assert(
+		ownersFile || tables.every((table) => LOG_ARCHIVE_TABLES[table]?.owner),
+		"These tables need --run-owners",
+	);
+	const runOwners = ownersFile
+		? JSON.parse(readFileSync(ownersFile, "utf8"))
+		: {};
 	if (mode === "verify")
-		console.log(JSON.stringify(sealedLogArchive(mode, output, snapshots)));
+		console.log(
+			JSON.stringify(
+				sealedLogArchive(mode, output, snapshots, tables, runOwners),
+			),
+		);
 	else {
 		assert(!existsSync(output), "Build requires a new output directory");
 		const staging = mkdtempSync(`${output}.partial-`);
 		try {
-			const report = sealedLogArchive(mode, staging, snapshots);
+			const report = sealedLogArchive(
+				mode,
+				staging,
+				snapshots,
+				tables,
+				runOwners,
+			);
 			renameSync(staging, output);
 			console.log(JSON.stringify(report));
 		} finally {

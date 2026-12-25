@@ -7,10 +7,14 @@ import { tediRuntimeEvents } from "../../schema-pg/core";
 import { recentTediRuntimeEventPrimary } from "../tedi-runtime-event-writes";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
+	archiveColumnFilter,
 	compareCreatedAtId,
 	mergeLogStoreRows,
+	readArchivedLogRows,
 	readLogStores,
+	readLogStoresAndArchives,
 } from "../../utils/log-store";
+import { findLogArchiveRow } from "../../utils/log-archive";
 import {
 	hasPartitionTediEvent,
 	listPartitionTediEvents,
@@ -41,7 +45,7 @@ export async function listTediRuntimeEvents(
 	const recentPrimary = recentTediRuntimeEventPrimary(db, input.since);
 	if (recentPrimary) return listTediRuntimeEvents(recentPrimary, input);
 	const main = getLogStores(db)?.main;
-	const pages = await readLogStores(
+	const pages = await readLogStoresAndArchives(
 		db,
 		(store) => {
 			const page = {
@@ -65,6 +69,31 @@ export async function listTediRuntimeEvents(
 				!input.runIds &&
 				!input.offset,
 			signal: input.signal,
+			readArchive: async (source) => {
+				if (!input.organizationId) return [];
+				const { runIdPrefix } = input;
+				return readArchivedLogRows<TediRuntimeEventRow>(
+					source,
+					{
+						table: "tedi_runtime_events",
+						ownerId: input.organizationId,
+						from: input.since,
+						limit:
+							input.limit === undefined
+								? undefined
+								: input.limit + (input.offset ?? 0),
+						order: input.order,
+						filters: {
+							...archiveColumnFilter("tedi_id", input.tediId),
+							...archiveColumnFilter("run_id", input.runIds ?? input.runId),
+							...archiveColumnFilter("kind", input.kinds),
+						},
+					},
+					(row) =>
+						!runIdPrefix || (row.runId?.startsWith(runIdPrefix) ?? false),
+					input.signal,
+				);
+			},
 		},
 	);
 	if (pages)
@@ -142,7 +171,20 @@ export async function hasTediRuntimeEvent(
 	const matches = await readLogStores(db, (store) =>
 		store === main ? read(store) : hasPartitionTediEvent(store, scope),
 	);
-	return matches?.some(Boolean) ?? read(db);
+	if (!matches) return read(db);
+	return (
+		matches.some(Boolean) ||
+		(await findLogArchiveRow<TediRuntimeEventRow>(
+			getLogStores(db)?.archives ?? [],
+			{ table: "tedi_runtime_events", ownerId: organizationId },
+			() => true,
+			{
+				...archiveColumnFilter("tedi_id", input.tediId),
+				...archiveColumnFilter("run_id", input.runId),
+				...archiveColumnFilter("kind", input.kinds),
+			},
+		)) !== undefined
+	);
 }
 
 export async function countTediRuntimeEvents(

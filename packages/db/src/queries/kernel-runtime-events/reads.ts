@@ -17,10 +17,11 @@ import { getLogStores } from "../../log-stores";
 import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
+	archiveColumnFilter,
 	compareCreatedAtId,
 	compareLogText,
 	mergeLogStoreRows,
-	readFilteredArchiveRows,
+	readArchivedLogRows,
 	readLogStoresAndArchives,
 } from "../../utils/log-store";
 import {
@@ -90,23 +91,28 @@ export async function listKernelRuntimeEvents(
 				const matchesMessage = input.messageSearch
 					? buildArchivedMessageMatcher(input.messageSearch)
 					: undefined;
-				const archiveLimit = (input.limit ?? 1000) + (input.offset ?? 0);
-				return readFilteredArchiveRows<KernelRuntimeEvent>(
+				return readArchivedLogRows<KernelRuntimeEvent>(
 					source,
 					{
 						table: "kernel_runtime_events",
 						ownerId: input.organizationId,
 						to: archiveTo,
-						limit: input.id ? Math.min(archiveLimit, 1) : archiveLimit,
-						order: input.order ?? "desc",
+						limit:
+							input.limit === undefined
+								? undefined
+								: input.limit + (input.offset ?? 0),
+						order: input.order,
+						filters: {
+							...archiveColumnFilter("id", input.id),
+							...archiveColumnFilter("run_id", input.runId),
+							...archiveColumnFilter(
+								"conversation_id",
+								input.conversationId ?? input.messageSearch?.conversationIds,
+							),
+							...archiveColumnFilter("kind", input.kinds ?? input.kind),
+						},
 					},
 					(row) => {
-						if (
-							input.conversationId &&
-							row.conversationId !== input.conversationId
-						)
-							return false;
-						if (input.runId && row.runId !== input.runId) return false;
 						if (
 							input.delegatedTediId &&
 							row.delegatedTediId !== input.delegatedTediId
@@ -114,9 +120,7 @@ export async function listKernelRuntimeEvents(
 							return false;
 						if (!input.runId && input.runIdNull && row.runId !== null)
 							return false;
-						if (input.id && row.id !== input.id) return false;
 						if (input.kind && row.kind !== input.kind) return false;
-						if (input.kinds && !input.kinds.includes(row.kind)) return false;
 						if (
 							createdBefore &&
 							(row.createdAt > createdBefore ||

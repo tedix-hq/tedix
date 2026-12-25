@@ -4,9 +4,11 @@ import { getLogStores } from "../log-stores";
 import { auditEvents, tediRuntimeEvents, tedis } from "../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import {
+	archiveColumnFilter,
 	compareCreatedAtId,
 	mergeLogStoreRows,
-	readLogStores,
+	readArchivedLogRows,
+	readLogStoresAndArchives,
 } from "../utils/log-store";
 import { searchAuditEvents } from "./audit/search";
 import { auditDeliveryBindings } from "./audit-delivery-context";
@@ -122,7 +124,7 @@ export async function listTediObservabilityRows(
 			.limit(rowLimit);
 	};
 	const [runtimePages, auditRows] = await Promise.all([
-		readLogStores(
+		readLogStoresAndArchives<TediObservabilityRuntimeRow>(
 			db,
 			async (store) =>
 				store === main
@@ -131,7 +133,29 @@ export async function listTediObservabilityRows(
 							...input,
 							limit: rowLimit,
 						}),
-			input,
+			{
+				from: input.from,
+				to: input.to,
+				readArchive: async (source) =>
+					(
+						await readArchivedLogRows<TediRuntimeEventRow>(source, {
+							table: "tedi_runtime_events",
+							ownerId: input.organizationId,
+							from: input.from,
+							to: input.to,
+							limit: rowLimit,
+							order: "desc",
+							filters: archiveColumnFilter("tedi_id", input.tediId),
+						})
+					).map(({ id, kind, runId, traceId, payload, createdAt }) => ({
+						id,
+						kind,
+						runId,
+						traceId,
+						payload,
+						createdAt,
+					})),
+			},
 		).then((pages) => pages ?? readRuntimeRows(db).then((rows) => [rows])),
 		readAuditRows(),
 	]);

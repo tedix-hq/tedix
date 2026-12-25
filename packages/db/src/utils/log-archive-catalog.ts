@@ -15,9 +15,28 @@ import {
 	type LogArchivePartition,
 } from "./log-archive";
 
-/** Columns the catalog can answer for, by table. */
-export const LOG_ARCHIVE_INDEXES = {
+/** Owner of archived rows that name no organization. */
+export const LOG_ARCHIVE_PLATFORM_OWNER = "_platform";
+
+export interface LogArchiveTable {
+	/**
+	 * Column that names the owning organization. Run files carry only a run ID,
+	 * so the converter takes their owners from a separate list.
+	 */
+	owner?: string;
+	/** Column that orders the rows, and that readers bound and page by. */
+	time: string;
+	/** Columns whose value combinations the catalog counts per chunk. */
+	facets: readonly string[];
+	/** Columns whose exact values the key object finds, most selective first. */
+	keys: readonly string[];
+}
+
+/** Tables a sealed logs database is converted from, and what its catalog answers. */
+export const LOG_ARCHIVE_TABLES: Readonly<Record<string, LogArchiveTable>> = {
 	audit_events: {
+		owner: "organization_id",
+		time: "timestamp",
 		facets: [
 			"actor_id",
 			"actor_type",
@@ -28,10 +47,44 @@ export const LOG_ARCHIVE_INDEXES = {
 		keys: ["id"],
 	},
 	external_agent_attributions: {
+		owner: "organization_id",
+		time: "occurred_at",
 		facets: ["principal_id"],
 		keys: ["id", "target_id"],
 	},
-} as const;
+	tedi_runtime_events: {
+		owner: "organization_id",
+		time: "created_at",
+		facets: ["tedi_id", "kind"],
+		keys: ["id", "run_id", "conversation_id"],
+	},
+	kernel_runtime_events: {
+		owner: "organization_id",
+		time: "created_at",
+		facets: ["kind"],
+		keys: ["id", "run_id", "conversation_id"],
+	},
+	skill_run_artifacts: { time: "created_at", facets: [], keys: ["run_id"] },
+	tedi_call_costs: {
+		owner: "org_id",
+		// The cost ledger bounds and pages by the time of the call.
+		time: "snapshot_at",
+		facets: ["tedi_id", "source", "session_type"],
+		keys: ["id"],
+	},
+	billing_usage_quarantines: {
+		owner: "organization_id",
+		time: "created_at",
+		facets: [],
+		keys: ["gateway_log_id"],
+	},
+	kernel_request_events: {
+		owner: "organization_id",
+		time: "created_at",
+		facets: [],
+		keys: ["request_id"],
+	},
+};
 
 export interface LogArchiveChunk {
 	rowCount: number;

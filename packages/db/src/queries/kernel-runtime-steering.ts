@@ -2,7 +2,9 @@ import { and, eq } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import { getLogStores } from "../log-stores";
 import type { DbQueryClient } from "../query-client";
+import type { KernelRuntimeEvent } from "../schema/runtime-event-ledgers";
 import { kernelRuntimeEvents } from "../schema-pg/core";
+import { archiveColumnFilter, readArchivedLogRows } from "../utils/log-store";
 import { readPartitionSteeringWithdrawals } from "./kernel-runtime-events/steering-partition-reads";
 
 export function steeringWithdrawalEventId(
@@ -26,7 +28,7 @@ export async function listWithdrawnSteeringMessageIds(
 		steeringWithdrawalEventId(organizationId, id),
 	);
 	const stores = getLogStores(db);
-	const [coreRows, ...partitionIds] = await Promise.all([
+	const [coreRows, ...historicalIds] = await Promise.all([
 		(stores?.main ?? db)
 			.select({ messageId: kernelRuntimeEvents.messageId })
 			.from(kernelRuntimeEvents)
@@ -46,11 +48,24 @@ export async function listWithdrawnSteeringMessageIds(
 				eventIds,
 			),
 		),
+		...(stores?.archives ?? []).map(async (source) =>
+			(
+				await readArchivedLogRows<KernelRuntimeEvent>(source, {
+					table: "kernel_runtime_events",
+					ownerId: organizationId,
+					filters: {
+						...archiveColumnFilter("id", eventIds),
+						...archiveColumnFilter("conversation_id", conversationId),
+						...archiveColumnFilter("kind", "message.progress"),
+					},
+				})
+			).flatMap(({ messageId }) => (messageId ? [messageId] : [])),
+		),
 	]);
 	return [
 		...new Set([
 			...coreRows.flatMap(({ messageId }) => (messageId ? [messageId] : [])),
-			...partitionIds.flat(),
+			...historicalIds.flat(),
 		]),
 	];
 }
