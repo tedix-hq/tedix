@@ -1312,6 +1312,11 @@ Attempt. Event content carries identifiers, never instructions or credentials.
 
 ### Local runner
 
+To give Work to the tedi runner on a Mac, use
+`tedix work create --executor local:tedi`. Use `--executor tedi` instead to
+select the cloud tedi. The `local:` prefix distinguishes where the task runs;
+the Mac's runner still starts with `tedix runner serve --executor tedi`.
+
 `tedix runner serve --executor EXECUTOR --workspace CLI_PROFILE --organization ORG_SLUG`
 runs on a person's machine and picks up Work assigned to that executor. For
 the current executor names and options, run `tedix runner serve --help`. A tedi runner
