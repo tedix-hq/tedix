@@ -32,7 +32,6 @@
 	},
 	"vars": {
 		"CORE_STORE": "d1",
-		"DELETION_LEDGER_STORE": "d1",
 		"ENVIRONMENT": "development",
 		"TEDI_R2_BUCKET_NAME": "configured-via-private-overlay",
 		"SKILL_ARTIFACTS_BUCKET_NAME": "configured-via-private-overlay",
@@ -505,7 +504,6 @@
 			},
 			"vars": {
 				"CORE_STORE": "d1",
-				"DELETION_LEDGER_STORE": "d1",
 				"ENVIRONMENT": "production",
 				"TEDI_R2_BUCKET_NAME": "configured-via-private-overlay",
 				"SKILL_ARTIFACTS_BUCKET_NAME": "configured-via-private-overlay",

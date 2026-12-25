@@ -4,8 +4,7 @@
  * organization_storage_writes, organization_storage_receipts and
  * identity_routing_cache_keys.
  *
- * It lives in the core Postgres store. DELETION_LEDGER_STORE used to select
- * it and is no longer read.
+ * It lives only in the core Postgres store.
  */
 import { registerD1BindingKey } from "../d1-binding-key";
 import type { DbQueryClient } from "../query-client";
@@ -35,8 +34,7 @@ export async function withDeletionLedger<T>(
 	fn: (ledger: DbQueryClient) => Promise<T>,
 ): Promise<T> {
 	const scoped = scopedCoreQueryDb();
-	if (scoped && coreStore(scoped) === "postgres")
-		return fn(postgresDeletionLedger(scoped));
+	if (scoped) return fn(postgresDeletionLedger(scoped));
 	const store = await createCoreStore({ ...env, CORE_STORE: "postgres" });
 	try {
 		return await fn(

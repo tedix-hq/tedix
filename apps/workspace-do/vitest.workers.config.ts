@@ -37,7 +37,6 @@ export default defineConfig({
 					DO_JURISDICTION: "",
 					ENVIRONMENT: "test",
 					CORE_STORE: "postgres",
-					DELETION_LEDGER_STORE: "postgres",
 					CORE_DATABASE_URL: inject("coreDatabaseUrl"),
 					ORGANIZATION_INTERACTION_PILOT: "interaction-pilot",
 					ORGANIZATION_DISPATCH_SHADOW: "interaction-pilot,other-organization",

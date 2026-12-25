@@ -19,13 +19,6 @@ import {
 } from "./migration-receipt.ts";
 import { manageCaptureTriggers } from "./capture.ts";
 import { replayChanges } from "./replay.ts";
-import {
-	inlineStatement,
-	ledgerParity,
-	readAllLedgerRows,
-	readLedgerRows,
-	rollbackStatements,
-} from "./ledger-rows.ts";
 import { ProgressStore } from "./store.ts";
 import {
 	buildCoreCopyPlan,
@@ -999,50 +992,6 @@ describe("core-copy worker", () => {
 				"work_items",
 			]);
 			expect(await triggerCount()).toEqual([{ n: 0 }]);
-		});
-	});
-
-	test("ledger rows page by key, round-trip to D1 upserts and refuse other tables", async () => {
-		await withPg(async (engine) => {
-			await engine.exec(`CREATE TABLE identity_routing_cache_keys (
-				organization_id text NOT NULL, key text NOT NULL, expires_at text NOT NULL,
-				PRIMARY KEY (organization_id, key)
-			);
-			INSERT INTO identity_routing_cache_keys
-				SELECT 'org-' || (i % 3), 'key-' || i, '2026-12-19T13:00:00.000Z' FROM generate_series(1, 7) AS i;`);
-			const query = engine.query;
-			const all = await readAllLedgerRows(async (table, after) =>
-				table === "identity_routing_cache_keys"
-					? readLedgerRows(query, table, { after, limit: 2 })
-					: { table, rows: [], next: null },
-			);
-			expect(all.identity_routing_cache_keys).toHaveLength(7);
-			const sqlite = new DatabaseSync(":memory:");
-			sqlite.exec(`CREATE TABLE identity_routing_cache_keys (
-				organization_id TEXT NOT NULL, key TEXT NOT NULL, expires_at TEXT NOT NULL,
-				PRIMARY KEY (organization_id, key)
-			);
-			INSERT INTO identity_routing_cache_keys VALUES ('org-1', 'key-1', '2026-12-19T12:00:00.000Z');`);
-			for (const statement of rollbackStatements(all))
-				sqlite.exec(inlineStatement(statement));
-			const d1 = sqlite
-				.prepare("SELECT * FROM identity_routing_cache_keys")
-				.all() as Record<string, unknown>[];
-			sqlite.close();
-			expect(
-				ledgerParity({ identity_routing_cache_keys: d1 }, all).find(
-					(entry) => entry.table === "identity_routing_cache_keys",
-				),
-			).toMatchObject({
-				d1Rows: 7,
-				postgresRows: 7,
-				missingOnPostgres: [],
-				extraOnPostgres: [],
-				differing: [],
-			});
-			await expect(readLedgerRows(query, "organizations")).rejects.toThrow(
-				"Unknown ledger table",
-			);
 		});
 	});
 });

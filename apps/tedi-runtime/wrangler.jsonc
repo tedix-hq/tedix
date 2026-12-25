@@ -29,7 +29,6 @@
 	},
 	"vars": {
 		"CORE_STORE": "d1",
-		"DELETION_LEDGER_STORE": "d1",
 		"ENVIRONMENT": "development",
 		"TEDI_STORAGE_BUCKET_NAME": "configured-via-private-overlay",
 		"GIT_SHA": "configured-via-private-overlay",
@@ -194,7 +193,6 @@
 			"workers_dev": false,
 			"vars": {
 				"CORE_STORE": "d1",
-				"DELETION_LEDGER_STORE": "d1",
 				"ENVIRONMENT": "development",
 				"TEDI_STORAGE_BUCKET_NAME": "configured-via-private-overlay",
 				"GIT_SHA": "configured-via-private-overlay",
@@ -365,7 +363,6 @@
 			],
 			"vars": {
 				"CORE_STORE": "d1",
-				"DELETION_LEDGER_STORE": "d1",
 				"ENVIRONMENT": "production",
 				"TEDI_STORAGE_BUCKET_NAME": "configured-via-private-overlay",
 				"GIT_SHA": "configured-via-private-overlay",

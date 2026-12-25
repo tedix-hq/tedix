@@ -396,9 +396,6 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 	const coreDatabaseUrl = localCoreDatabaseUrl();
 	if (coreDatabaseUrl && isObject(config.vars) && "CORE_STORE" in config.vars) {
 		config.vars.CORE_STORE = "postgres";
-		// Local D1 holds no core tables, so the deletion ledger moves along.
-		if ("DELETION_LEDGER_STORE" in config.vars)
-			config.vars.DELETION_LEDGER_STORE = "postgres";
 		config.vars.CORE_DATABASE_URL = coreDatabaseUrl;
 	}
 	alignLocalServiceIdentities(config);

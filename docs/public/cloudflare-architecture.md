@@ -69,8 +69,7 @@ these services: simple Home answers need no delegation or MCP tool call.
   the core set, `skill_run_admission_dedup` (`apps/skill-runtime`).
 - **Deletion ledger:** the organization deletion records, storage fence and
   identity cache key directory. They live in the core Postgres store, whatever
-  `CORE_STORE` says; the Worker variable `DELETION_LEDGER_STORE` is no longer
-  read. An installation that still has these rows in D1 must copy them to
+  `CORE_STORE` says. An installation that still has these rows in D1 must copy them to
   Postgres before it upgrades.
 - **D1 (`LOGS_DB`):** append-only audit, telemetry, and runtime-event history,
   trimmed by retention jobs in `apps/api/src/jobs/d1-retention.ts`. See
