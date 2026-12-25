@@ -145,6 +145,7 @@
 	<body>
 		<div id="root">
 			<div
+				id="os-opening"
 				role="status"
 				aria-busy="true"
 				style="
@@ -207,6 +208,45 @@
 				<p style="margin: 0">Opening Tedix…</p>
 			</div>
 		</div>
+		<script>
+			// A missing static import prevents even main.tsx from running. Share
+			// its one-reload guard, but only while the original spinner is here.
+			function recoverEntry(event) {
+				var script = event.target;
+				var opening = document.getElementById("os-opening");
+				if (
+					!opening ||
+					!(script instanceof HTMLScriptElement) ||
+					script.type !== "module" ||
+					!script.src.startsWith(location.origin + "/assets/")
+				)
+					return;
+				window.removeEventListener("error", recoverEntry, true);
+				try {
+					var key = "tedix-os-chunk-reload";
+					if (sessionStorage.getItem(key) === null) {
+						sessionStorage.setItem(key, "1");
+						location.reload();
+						return;
+					}
+				} catch {
+					// Without storage we cannot prevent a reload loop.
+				}
+				opening.setAttribute("aria-busy", "false");
+				opening.textContent =
+					"Tedix couldn’t load. Check your connection and try again.";
+				var retry = document.createElement("button");
+				retry.textContent = "Try again";
+				retry.onclick = function () {
+					location.reload();
+				};
+				opening.append(retry);
+			}
+			window.addEventListener("error", recoverEntry, true);
+			window.addEventListener("load", function () {
+				window.removeEventListener("error", recoverEntry, true);
+			});
+		</script>
 		<script>
 			(function () {
 				try {
