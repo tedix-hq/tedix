@@ -3,7 +3,7 @@ import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import type { WorkstationLeaseRow } from "../schema/workstations";
 import { auditDeliveryBindings } from "./audit-delivery-context";
-import { usesOrganizationStore } from "./durable-sqlite/organization-interaction-rpc";
+import { organizationStoreRuntime } from "./durable-sqlite/organization-interaction-rpc";
 import type { WorkstationLeasePayloadStore } from "./durable-sqlite/organization-machine-rpc";
 import { workstationLeases } from "../schema-pg/core";
 
@@ -19,12 +19,11 @@ function leaseBindings(db: DbQueryClient) {
 /** Where a new lease body goes; undefined keeps it in the shared row. */
 export function leasePayloadStore(db: DbQueryClient, orgId: string) {
 	const env = leaseBindings(db);
-	if (env && usesOrganizationStore(env, orgId)) {
-		if (!env.WORKSPACE_RUNTIME)
-			throw new Error("Missing organization payload store");
-		return env.WORKSPACE_RUNTIME;
-	}
-	return env?.API_SERVICE;
+	return (
+		(env &&
+			organizationStoreRuntime<WorkstationLeasePayloadStore>(env, orgId)) ??
+		env?.API_SERVICE
+	);
 }
 
 /** Only the portable lease payload. Body-generation credentials stay in core. */
@@ -77,8 +76,7 @@ export async function readWorkstationLeasePayload(
 
 export async function resolveLeaseBody(db: DbClient, row: WorkstationLeaseRow) {
 	if (!row.payloadRevision) return row;
-	// The revision proves the body is in the organization's store, also after
-	// the organization was switched back to the shared rows.
+	// The revision proves the body is in the organization's store.
 	const env = leaseBindings(db);
 	const store = env?.API_SERVICE ?? env?.WORKSPACE_RUNTIME;
 	if (!row.orgId || !store)

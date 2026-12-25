@@ -128,7 +128,7 @@ export type MachineCommandRecovery = {
 export type { MachineToolInput };
 
 /**
- * The pilot organization's machine queue (payloads, answers), the machine
+ * The organization's machine queue (payloads, answers), the machine
  * connection lease epoch and workstation lease payloads. A claim round names
  * the lease epoch it holds and is refused atomically when a newer connection
  * has taken the lease. Export and restore move the whole state between
@@ -189,11 +189,6 @@ export interface OrganizationMachineRuntime extends WorkstationLeasePayloadStore
 		reporterId: string;
 		openedAt: number;
 	}): Promise<{ current: boolean }>;
-	organizationWorkstationLeasePayloadPut(
-		input: {
-			orgId: string;
-		} & OrganizationWorkstationLeasePayload,
-	): Promise<{ stored: boolean }>;
 	organizationWorkstationLeaseSync(input: {
 		orgId: string;
 		leaseId: string;

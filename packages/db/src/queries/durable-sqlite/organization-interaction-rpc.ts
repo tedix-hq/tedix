@@ -4,11 +4,21 @@ import type {
 } from "../../schema/work-interactions";
 import type { WorkInteractionDeliveryRow } from "../work-items/interaction-deliveries";
 
+/**
+ * The workspace runtime that holds this organization's Work, or undefined
+ * where the runtime is not installed and Work stays in the shared store.
+ */
+export function organizationStoreRuntime<Runtime extends object>(
+	bindings: object,
+	orgId: string,
+): Runtime | undefined {
+	const { WORKSPACE_RUNTIME } = bindings as { WORKSPACE_RUNTIME?: Runtime };
+	return orgId ? WORKSPACE_RUNTIME : undefined;
+}
+
 /** Work uses the organization store wherever the workspace runtime is installed. */
 export function usesOrganizationStore(bindings: object, orgId: string) {
-	return Boolean(
-		orgId && (bindings as { WORKSPACE_RUNTIME?: object }).WORKSPACE_RUNTIME,
-	);
+	return Boolean(organizationStoreRuntime(bindings, orgId));
 }
 
 export type InteractionSnapshot = {
@@ -108,7 +118,7 @@ export function isCoordinationPilotRequest(request: WorkInteraction) {
 }
 
 /**
- * The pilot organization's store for coordination requests. Every call first
+ * The organization's store for coordination requests. Every call first
  * brings the store level with the shared store (finishing an interrupted
  * publication, then adopting or restoring history page by page), so history
  * of any length stays readable. A response returns only after the shared

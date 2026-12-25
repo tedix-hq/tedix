@@ -52,7 +52,7 @@ export type WorkRecordWake = {
 };
 
 /**
- * One relation that starts or ends at a pilot Work Item. `blocking` is the
+ * One relation that starts or ends at a copied Work Item. `blocking` is the
  * shared store's readiness rule (`dependencyBlocks`) for a `blocks` edge at
  * the time of the copy; every other relation type never blocks.
  */
@@ -66,7 +66,7 @@ export type WorkRecordRelation = {
 	blocking: boolean;
 };
 
-/** One external source attached to a pilot Work Item. */
+/** One external source attached to a copied Work Item. */
 export type WorkRecordSourceRef = {
 	id: string;
 	workItemId: string;
@@ -149,47 +149,15 @@ export type OrganizationWorkRecordSnapshot = {
 	sources: (WorkRecordSourceRef & Copied)[];
 };
 
-/** Which organization owns each Work Item and project a snapshot links to. */
-export type WorkRecordLinkOwners = {
-	workItems: Record<string, string>;
-	projects: Record<string, string>;
-};
-
-export type OrganizationWorkRecordRestoreResult = {
-	records: number;
-	comments: number;
-	wakes: number;
-	relations: number;
-	sources: number;
-	replayed: boolean;
-};
-
 /**
- * The pilot organization's copy of Work identity, routing, latest admission,
+ * The organization's copy of Work identity, routing, latest admission,
  * comment history, wake outbox rows, relations and source references. The
  * shared store stays the record: sync brings one Work Item's copy level with
  * it and reports parity, including blocker readiness and source visibility.
- * Export and restore move the copy between stores; a restore keeps original
- * IDs, never reopens a finished wake or brings back a removed row, refuses a
- * link to another organization, and a repeated restore id changes nothing.
  */
 export interface OrganizationWorkRecordRuntime {
 	organizationWorkRecordSync(input: {
 		orgId: string;
 		workItemId: string;
 	}): Promise<WorkRecordParity>;
-	/** Compare the copy with the shared store without writing either. */
-	organizationWorkRecordParity(input: {
-		orgId: string;
-		workItemId: string;
-	}): Promise<WorkRecordParity>;
-	organizationWorkRecordExport(input: {
-		orgId: string;
-	}): Promise<OrganizationWorkRecordSnapshot>;
-	organizationWorkRecordRestore(input: {
-		orgId: string;
-		restoreId: string;
-		authorizedBy: string;
-		snapshot: OrganizationWorkRecordSnapshot;
-	}): Promise<OrganizationWorkRecordRestoreResult | { refused: string }>;
 }

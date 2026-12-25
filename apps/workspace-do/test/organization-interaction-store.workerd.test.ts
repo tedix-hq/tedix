@@ -234,7 +234,7 @@ test("commits one response and delivery, replays it, and restores exact tenant h
 	await expectRefused(
 		owner,
 		(object) => object.respond(orgId, { ...input, responderId: "wrong-user" }),
-		"pilot response scope",
+		"not a coordination request for this responder",
 	);
 	const [winner, duplicate] = await Promise.all([
 		owner.respond(orgId, input),
@@ -1033,7 +1033,7 @@ test("session revocation outlives the store instance and ended sessions never re
 	).toEqual({ ok: { state: "ended" } });
 });
 
-test("Work identity, comments and wakes agree with the shared store across restore and replay", async () => {
+test("Work identity, comments and wakes follow the shared store", async () => {
 	const db = coreSql.db;
 	const later = "2026-12-01T12:05:00.000Z";
 	await coreSql.seed.insert(workItems).values([
@@ -1213,82 +1213,9 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		["comment-2", true],
 		["comment-3", false],
 	]);
-
-	// Lose the copy, then restore it from the export.
-	await runInDurableObject(owner, (_instance, state) => {
-		state.storage.sql.exec(
-			"DELETE FROM work_records; DELETE FROM work_record_comments; DELETE FROM work_record_wakes;",
-		);
-	});
-	const restore = {
-		orgId,
-		restoreId: "restore-1",
-		authorizedBy: "admin",
-		snapshot: after,
-	};
-	expect(await owner.pilotWorkRecordRestore(restore)).toMatchObject({
-		replayed: false,
-	});
-	expect(await owner.pilotWorkRecordRestore(restore)).toMatchObject({
-		replayed: true,
-	});
-	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(after);
-
-	// An older snapshot reopens no wake, brings back no removed comment and
-	// keeps the newer routing and admission.
-	expect(
-		await owner.pilotWorkRecordRestore({
-			...restore,
-			restoreId: "restore-older",
-			snapshot: before,
-		}),
-	).toMatchObject({ replayed: false });
-	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(after);
-
-	// A snapshot that moves an original ID is refused whole.
-	const moved = {
-		...after,
-		records: [...after.records, { ...after.records[0]!, id: "record-2" }],
-		comments: after.comments.map((comment) =>
-			comment.id === "comment-1"
-				? { ...comment, workItemId: "record-2" }
-				: comment,
-		),
-	};
-	expect(
-		await owner.pilotWorkRecordRestore({
-			...restore,
-			restoreId: "restore-moved",
-			snapshot: moved,
-		}),
-	).toEqual({
-		refused: "Comment comment-1 belongs to another Work Item in this store",
-	});
-	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(after);
-	expect(
-		await owner.pilotWorkRecordRestore({
-			...restore,
-			restoreId: "restore-moved",
-			snapshot: after,
-		}),
-	).toMatchObject({ replayed: false });
-	expect(
-		await owner.pilotWorkRecordRestore({
-			...restore,
-			restoreId: "restore-unauthorized",
-			authorizedBy: "",
-		}),
-	).toEqual({ refused: "A restore needs the person who authorized it" });
-	expect(
-		await owner.pilotWorkRecordRestore({
-			...restore,
-			restoreId: "restore-foreign",
-			snapshot: { ...after, orgId: otherOrg },
-		}),
-	).toEqual({ refused: "The snapshot belongs to another organization" });
 });
 
-test("blocker readiness, source visibility and cross-organization denial agree before and after restore", async () => {
+test("blocker readiness, source visibility and cross-organization denial follow the shared store", async () => {
 	const db = coreSql.db;
 	const later = "2026-12-01T12:05:00.000Z";
 	const item = (id: string, owner = orgId) => ({
@@ -1405,56 +1332,4 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		visibleSources: ["source-new"],
 		mismatches: [],
 	});
-	const before = await owner.pilotWorkRecordExport({ orgId });
-
-	// Lose the copy, then restore it from the export.
-	await runInDurableObject(owner, (_instance, state) => {
-		state.storage.sql.exec(
-			"DELETE FROM work_records; DELETE FROM work_record_relations; DELETE FROM work_record_sources;",
-		);
-	});
-	const restore = {
-		orgId,
-		restoreId: "restore-links",
-		authorizedBy: "admin",
-		snapshot: before,
-	};
-	await owner.pilotWorkRecordRestore(restore);
-	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(before);
-
-	// A snapshot that links another organization is refused whole, whatever
-	// organization it claims, and the copy keeps what it had.
-	const blockers = before.relations.find((row) => row.id === "blocks-open")!;
-	const refusals: [typeof before, string][] = [
-		[
-			{
-				...before,
-				relations: [
-					...before.relations,
-					{ ...blockers, id: "blocks-foreign", fromWorkItemId: "foreign" },
-				],
-			},
-			"Relation blocks-foreign links a Work Item outside this organization",
-		],
-		[
-			{
-				...before,
-				sources: before.sources.map((row) =>
-					row.id === "source-live"
-						? { ...row, projectId: "project-foreign" }
-						: row,
-				),
-			},
-			"Source source-live links a project outside this organization",
-		],
-	];
-	for (const [snapshot, refused] of refusals)
-		expect(
-			await owner.pilotWorkRecordRestore({
-				...restore,
-				restoreId: `refused-${refused}`,
-				snapshot,
-			}),
-		).toEqual({ refused });
-	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(before);
 });

@@ -356,7 +356,7 @@ export const RespondToWorkInteractionInputSchema = z
 			.uuid()
 			.optional()
 			.describe(
-				"Reuse this ID with the same plain coordination update when retrying the organization-store pilot. Other response families do not support this key.",
+				"Reuse this ID when retrying the same plain coordination update, so the retry is not saved twice. Other response families do not support this key.",
 			),
 		expectedRequestVersion: z.number().int().positive(),
 		responseKind: WorkInteractionResponseKindSchema,

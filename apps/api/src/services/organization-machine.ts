@@ -1,10 +1,11 @@
 /**
- * The pilot organization's machine queue and connection lease live in its own
- * store. These helpers choose between that store and the shared one, so a
- * caller can still read calls queued before the organization switched stores.
+ * An organization's machine queue and connection lease live in its own store
+ * wherever the workspace runtime is installed. These helpers choose between
+ * that store and the shared one, and still read calls that were queued in the
+ * shared store.
  */
 
-import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
+import { organizationStoreRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type {
 	MachineCommandRecovery,
 	OrganizationMachineCall,
@@ -25,15 +26,10 @@ import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import { createError, ErrorCodes } from "../rpc/orpc";
 
 export function organizationMachinePilot(bindings: object, orgId: string) {
-	return usesOrganizationStore(bindings, orgId)
-		? organizationMachineRuntime(bindings)
-		: undefined;
+	return organizationStoreRuntime<OrganizationMachineRuntime>(bindings, orgId);
 }
 
-/**
- * The store itself, whatever the setting says. An organization that was
- * switched off can still read what only its own store holds.
- */
+/** The organization store for a caller that cannot work without it. */
 export function organizationMachineRuntime(bindings: object) {
 	const { WORKSPACE_RUNTIME } = bindings as {
 		WORKSPACE_RUNTIME?: OrganizationMachineRuntime;
@@ -88,12 +84,7 @@ export async function readQueuedMachineCall(
 			? pilotCallToRow(params.orgId, call)
 			: readMachineToolCall(deps.db, params);
 	}
-	const shared = await readMachineToolCall(deps.db, params);
-	if (shared || !(deps.env as { WORKSPACE_RUNTIME?: object }).WORKSPACE_RUNTIME)
-		return shared;
-	const store = organizationMachineRuntime(deps.env as object);
-	const call = await store.organizationMachineCallRead(params);
-	return call ? pilotCallToRow(params.orgId, call) : null;
+	return readMachineToolCall(deps.db, params);
 }
 
 export async function listQueuedMachineCalls(
@@ -136,7 +127,7 @@ export async function recoverQueuedMachineCommand(
 }
 
 /**
- * Restore the pilot organization's machine state from an exported snapshot.
+ * Restore an organization's machine state from an exported snapshot.
  * Only an organization administrator may restore; the same restore id sent
  * again changes nothing.
  */

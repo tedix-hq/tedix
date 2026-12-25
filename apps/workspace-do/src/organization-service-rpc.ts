@@ -87,16 +87,12 @@ export abstract class OrganizationServiceRpc
 			pilotMachineCommandRecover: OrganizationMachineRuntime["organizationMachineCommandRecover"];
 			pilotMachineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
 			pilotMachineLeaseAcquire: OrganizationMachineRuntime["organizationMachineLeaseAcquire"];
-			pilotWorkstationLeasePayloadPut: OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"];
 			pilotWorkstationLeaseSync: OrganizationMachineRuntime["organizationWorkstationLeaseSync"];
 			saveWorkstationLeaseRefs: OrganizationMachineRuntime["saveWorkstationLeaseRefs"];
 			readWorkstationLeaseRefs: OrganizationMachineRuntime["readWorkstationLeaseRefs"];
 			pilotMachineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
 			pilotMachineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
 			pilotWorkRecordSync: OrganizationWorkRecordRuntime["organizationWorkRecordSync"];
-			pilotWorkRecordParity: OrganizationWorkRecordRuntime["organizationWorkRecordParity"];
-			pilotWorkRecordExport: OrganizationWorkRecordRuntime["organizationWorkRecordExport"];
-			pilotWorkRecordRestore: OrganizationWorkRecordRuntime["organizationWorkRecordRestore"];
 		};
 	}
 
@@ -260,40 +256,6 @@ export abstract class OrganizationServiceRpc
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).pilotWorkRecordSync(input);
-	}
-
-	organizationWorkRecordParity(
-		input: Parameters<
-			OrganizationWorkRecordRuntime["organizationWorkRecordParity"]
-		>[0],
-	) {
-		return this.#interactionStore(input.orgId).pilotWorkRecordParity(input);
-	}
-
-	organizationWorkRecordExport(
-		input: Parameters<
-			OrganizationWorkRecordRuntime["organizationWorkRecordExport"]
-		>[0],
-	) {
-		return this.#interactionStore(input.orgId).pilotWorkRecordExport(input);
-	}
-
-	organizationWorkRecordRestore(
-		input: Parameters<
-			OrganizationWorkRecordRuntime["organizationWorkRecordRestore"]
-		>[0],
-	) {
-		return this.#interactionStore(input.orgId).pilotWorkRecordRestore(input);
-	}
-
-	organizationWorkstationLeasePayloadPut(
-		input: Parameters<
-			OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"]
-		>[0],
-	) {
-		return this.#interactionStore(input.orgId).pilotWorkstationLeasePayloadPut(
-			input,
-		);
 	}
 
 	organizationWorkstationLeaseSync(input: { orgId: string; leaseId: string }) {

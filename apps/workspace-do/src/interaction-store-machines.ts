@@ -113,17 +113,6 @@ export function pilotMachineLeaseAcquire(
 	);
 }
 
-export function pilotWorkstationLeasePayloadPut(
-	host: InteractionStorePilotHost,
-	input: Parameters<
-		OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"]
-	>[0],
-) {
-	return withPilotTransaction(host, input.orgId, (sql) => ({
-		stored: putLeasePayload(sql, input),
-	}));
-}
-
 export function saveWorkstationLeaseRefs(
 	host: InteractionStorePilotHost,
 	input: Parameters<OrganizationMachineRuntime["saveWorkstationLeaseRefs"]>[0],

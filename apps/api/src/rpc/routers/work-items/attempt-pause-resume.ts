@@ -89,8 +89,8 @@ export const pauseAttemptProcedure = factoryOs.pauseAttempt.handler(
 					: input.holdMinutes * 60_000,
 		};
 		try {
-			// A pilot organization's lease lives in its organization store,
-			// which pauses the shared Attempt and holds the lease with it.
+			// Where the organization store is used it holds the lease, pauses
+			// the shared Attempt and keeps the lease with it.
 			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
 			return presentPausedAttempt(
 				pilot

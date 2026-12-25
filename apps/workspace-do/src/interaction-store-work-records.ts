@@ -1,14 +1,8 @@
-import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import {
 	applyWorkRecordSource,
 	compareWorkRecord,
 } from "./organization-work-record-merge";
-import {
-	WorkRecordConflict,
-	exportWorkRecords,
-	restoreWorkRecords,
-	snapshotLinks,
-} from "./organization-work-records";
+import { exportWorkRecords } from "./organization-work-records";
 import { withPilotTransaction } from "./interaction-store-machines";
 import type { InteractionStorePilotHost } from "./organization-interaction-store";
 
@@ -40,6 +34,7 @@ export function pilotWorkRecordSync(
 	return workRecord(host, input, true);
 }
 
+/** Compare the copy with the shared store without writing either. */
 export function pilotWorkRecordParity(
 	host: InteractionStorePilotHost,
 	input: { orgId: string; workItemId: string },
@@ -54,38 +49,4 @@ export function pilotWorkRecordExport(
 	return withPilotTransaction(host, input.orgId, (sql) =>
 		exportWorkRecords(sql, input.orgId),
 	);
-}
-
-export function pilotWorkRecordRestore(
-	host: InteractionStorePilotHost,
-	input: Parameters<
-		OrganizationWorkRecordRuntime["organizationWorkRecordRestore"]
-	>[0],
-) {
-	const sql = host.store(input.orgId);
-	// A refusal is returned, so it never breaks the object's input gate.
-	if (!input.authorizedBy)
-		return Promise.resolve({
-			refused: "A restore needs the person who authorized it",
-		});
-	if (input.snapshot.orgId !== input.orgId)
-		return Promise.resolve({
-			refused: "The snapshot belongs to another organization",
-		});
-	return host.serialized(async () => {
-		const { readWorkRecordLinkOwners } =
-			await import("@tedix/db/queries/work-items/organization-records");
-		// A link is placed in this organization by the shared store, never
-		// by the snapshot that names it.
-		const owners = await host.withShared((db) =>
-			readWorkRecordLinkOwners(db, snapshotLinks(input.snapshot)),
-		);
-		try {
-			return host.transactionSync(() => restoreWorkRecords(sql, input, owners));
-		} catch (error) {
-			if (error instanceof WorkRecordConflict)
-				return { refused: error.message };
-			throw error;
-		}
-	});
 }

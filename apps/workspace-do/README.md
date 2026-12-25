@@ -360,16 +360,7 @@ the shared store.
 This config declares the `ORGANIZATION_INTERACTIONS` binding to
 `OrganizationInteractionStore` and its v3 SQLite class migration.
 
-Adding an organization to the exclusions returns it to the shared store.
-Workstation leases whose details are only in this store stay readable, and the
-next write of such a lease puts its details back in the shared row. A computer
-call queued before the change can still be read by its id, but no computer
-claims it any more, so an unclaimed one expires. The list of earlier calls
-shows only shared calls until the organization is put back. Switch an
-organization while it has no open computer calls.
-
-The same selector also moves Work Attempt lease authority for that
-organization into this store. Starting an Attempt first claims one fence per
+Work Attempt lease authority for the organization lives in this store. Starting an Attempt first claims one fence per
 Work Item here (parallel claims get one winner), then admission and the Attempt
 are written to the shared store, then the claim is confirmed with the Attempt ID
 or released if no Attempt was created. Heartbeats and settlement run here
@@ -388,8 +379,8 @@ survives a restart. Entry still starts from the shared store's identity lookup;
 an ended or revoked record here refuses it, and an unreachable store refuses
 it too. Sessions this store never saw stay with the shared lookup.
 
-The same selector pilots no-workspace Home conversations with requests tied
-to one user. The user's Home object, keyed by organization and user, replaces
+The store also serves no-workspace Home conversations with requests tied to
+one user. The user's Home object, keyed by organization and user, replaces
 the page used by Home run trace, child artifact evidence, or the kernel wake
 drain with the current shared answer. Page replacement removes entries that
 no longer appear; a saved page cannot be fetched on its own. Home read routes
@@ -398,14 +389,14 @@ their existing authorization. Only the kernel alarm acknowledges wakes, after
 a completed turn; a retry preserves the first acknowledgment. The shared
 store remains the record.
 
-The same store keeps the pilot organization's machine queue: queued calls with
+The same store keeps the organization's machine queue: queued calls with
 their input, claims and answers, and the machine connection lease epoch. A
 claim round names the epoch it holds and is refused whole, before it claims or
 stores anything, once a newer connection has taken the lease. The connection
 acknowledges an answer only when the store reports it stored (or already
 stored for the same reporter), so an answer refused because the reporter no
 longer owns the claim stays unanswered and is sent again. The shared store
-keeps only the machine's last-poll time for these calls. New pilot workstation
+keeps only the machine's last-poll time for these calls. New workstation
 leases store capabilities, adapters, approval IDs, artifact references and metadata in
 immutable organization-local revisions. The shared lease row points at a
 revision only after it exists. Reads follow that pointer; older leases still
@@ -419,7 +410,7 @@ fills gaps, never reopens a finished call, and a repeated restore id changes
 nothing. The API's `restoreOrganizationMachineState` refuses anyone who is not
 an organization administrator.
 
-The pilot covers user-targeted coordination requests with empty request metadata
+The store answers user-targeted coordination requests with empty request metadata
 (including the API's null `blockerRouting` and `internalRouting` markers).
 Send `coordination_update` with `metadata: { delivery: "none" }` and no
 artifact. Send a client-generated `responseId` and reuse it with the same
@@ -442,8 +433,7 @@ cancellation, expiry, or another response wins if it advances the shared version
 first; unpublished local responses are discarded. Shared inbox and organization
 views therefore keep the same response rows.
 
-The tedi approval pilot uses the same organization selector. The organization
-object owns the original pending payload for Home tool-write requests. A parked
+Tedi approvals use the same store. The organization object owns the original pending payload for Home tool-write requests. A parked
 Home proposal is saved there before publication to the shared approval table.
 The tedi approval list, detail, manifest and decision paths adopt older pending
 rows when they first read them. Reusing the request ID with changed arguments
@@ -458,8 +448,8 @@ Replaying the approval after Undo cannot reopen the request or run its effect.
 
 ### Work identity and comments
 
-The same selector keeps a copy of the pilot organization's Work identity and
-comments in this store. For each Work Item it holds the original ID, creation
+This store also keeps a copy of the organization's Work identity and
+comments. For each Work Item it holds the original ID, creation
 time, routing fields (executor, dispatch state, priority, start date), the
 latest admission decision, every comment, and the wake outbox rows raised by
 the Work Item, its events and its requests. The shared store stays the
@@ -470,16 +460,9 @@ Item's copy level (`organizationWorkRecordSync`), in pages of 200 with no
 length limit. A comment removed from the shared store keeps its row with a
 removal time, and a finished wake stays finished. A shared row whose original
 ID now names another organization, creation time, Work Item or wake source is
-not copied; parity reports it instead. `organizationWorkRecordParity` compares
-without writing. A failed sync leaves the copy behind until the next change or
-parity run. A finished wake the shared store has pruned is history, not a
-mismatch.
-
-`organizationWorkRecordExport` and `organizationWorkRecordRestore` move the
-copy between stores. A restore needs the person who authorized it. It keeps
-original IDs, fills gaps, takes a newer identity version, and never reopens a
-wake or brings back a removed comment. A snapshot that would give an existing
-ID another identity is refused whole. A repeated restore id changes nothing.
+not copied; the sync's parity report lists it instead. A failed sync leaves
+the copy behind until the next change. A finished wake the shared store has
+pruned is history, not a mismatch.
 
 ### Work relations and source references
 
@@ -496,17 +479,12 @@ changes for the Work Items they touch.
 
 A relation whose row or other end belongs to another organization, or a
 source whose project does, is never copied; parity lists it under `denied`.
-A restore asks the shared store who owns each Work Item and project its live
-relations and sources link to, and refuses the whole snapshot if any is
-outside the organization, whatever the snapshot claims. A removed relation
-or source stays removed, and an older copy never replaces a newer one.
+A removed relation or source stays removed.
 
-Retiring the shared rows is out of scope for the pilot. A retirement would
-cover only this organization's `work_item_comments`, `work_item_relations`
-and Work-level `work_item_sources` rows and Work identity columns. It needs
-three things first: clean parity for every copied Work Item, a restore drill
-from an export that ends in clean parity, and authorization from the
-Database owner. Global Work routing and the project index stay shared.
+The shared rows are not retired. A retirement would cover only an
+organization's `work_item_comments`, `work_item_relations` and Work-level
+`work_item_sources` rows and Work identity columns. It needs clean parity for
+every copied Work Item and authorization from the Database owner first. Global Work routing and the project index stay shared.
 Cases, epics, projects and configuration follow the classification review.
 Admission, budgets, routing writes and the wake outbox stay in the shared
 store until their own slices move them.

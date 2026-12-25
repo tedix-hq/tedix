@@ -1,6 +1,6 @@
 import {
 	isCoordinationPilotRequest,
-	usesOrganizationStore,
+	organizationStoreRuntime,
 	type OrganizationInteractionRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { WorkInteraction } from "@tedix/db/schema/work-interactions";
@@ -26,59 +26,26 @@ export function organizationInteractionPilot(
 	bindings: object,
 	request: WorkInteraction,
 ) {
-	const env = bindings as {
-		WORKSPACE_RUNTIME?: OrganizationInteractionRuntime;
-	};
-	if (
-		!usesOrganizationStore(bindings, request.orgId) ||
-		!isCoordinationPilotRequest(request)
-	)
-		return undefined;
-	if (!env.WORKSPACE_RUNTIME)
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"Organization interaction runtime is unavailable",
-		);
-	return env.WORKSPACE_RUNTIME;
+	if (!isCoordinationPilotRequest(request)) return undefined;
+	return organizationStoreRuntime<OrganizationInteractionRuntime>(
+		bindings,
+		request.orgId,
+	);
 }
 
 export function organizationApprovalPilot(bindings: object, orgId: string) {
-	if (!usesOrganizationStore(bindings, orgId)) return undefined;
-	const { WORKSPACE_RUNTIME } = bindings as {
-		WORKSPACE_RUNTIME?: OrganizationApprovalRuntime;
-	};
-	if (!WORKSPACE_RUNTIME)
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"Organization approval runtime is unavailable",
-		);
-	return WORKSPACE_RUNTIME;
+	return organizationStoreRuntime<OrganizationApprovalRuntime>(bindings, orgId);
 }
 
 export function organizationAttemptPilot(bindings: object, orgId: string) {
-	if (!usesOrganizationStore(bindings, orgId)) return undefined;
-	const { WORKSPACE_RUNTIME } = bindings as {
-		WORKSPACE_RUNTIME?: OrganizationAttemptRuntime;
-	};
-	if (!WORKSPACE_RUNTIME)
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"Organization Attempt runtime is unavailable",
-		);
-	return WORKSPACE_RUNTIME;
+	return organizationStoreRuntime<OrganizationAttemptRuntime>(bindings, orgId);
 }
 
 export function organizationWorkStatePilot(bindings: object, orgId: string) {
-	if (!usesOrganizationStore(bindings, orgId)) return undefined;
-	const { WORKSPACE_RUNTIME } = bindings as {
-		WORKSPACE_RUNTIME?: OrganizationWorkStateRuntime;
-	};
-	if (!WORKSPACE_RUNTIME)
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"Organization Work state runtime is unavailable",
-		);
-	return WORKSPACE_RUNTIME;
+	return organizationStoreRuntime<OrganizationWorkStateRuntime>(
+		bindings,
+		orgId,
+	);
 }
 
 /**
@@ -137,7 +104,7 @@ export function warmAgentSessionEntry(
 		);
 }
 
-/** Return the value, or rebuild the typed error the pilot store refused with. */
+/** Return the value, or rebuild the typed error the organization store refused with. */
 export function unwrapOrganizationAttempt<T>(
 	result: OrganizationAttemptResult<T>,
 ): T {

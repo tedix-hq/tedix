@@ -7,7 +7,7 @@ import {
 } from "./workstation-profile";
 
 /**
- * An exported copy of a pilot organization's machine queue, workstation lease
+ * An exported copy of an organization's machine queue, workstation lease
  * payloads and connection lease epochs. It carries tool results, so only an
  * owner or admin may export or restore it.
  */

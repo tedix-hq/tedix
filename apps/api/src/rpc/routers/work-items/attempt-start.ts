@@ -140,7 +140,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 					: { expectedCostUsd: null, expectedCostSource: "none" });
 			recordPhase("costForecast");
 			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
-			// The pilot store decides who holds the lease before admission runs.
+			// The organization store decides who holds the lease before admission runs.
 			const claim = pilot
 				? unwrapOrganizationAttempt(
 						await pilot.organizationAttemptClaim({

@@ -31,7 +31,7 @@ export type MachineClaimRoundResult =
 
 /**
  * The round with its fence and the answers that really were stored. With
- * `epoch` it is refused when a newer connection holds the lease: the pilot
+ * `epoch` it is refused when a newer connection holds the lease: the
  * organization's store checks it in the same step as the claim, and the
  * shared store checks its lease row in the batch that stores and claims calls.
  */

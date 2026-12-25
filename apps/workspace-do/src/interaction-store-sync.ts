@@ -49,7 +49,9 @@ export async function synchronize(
 		throw new WorkControlError("NOT_FOUND", "Interaction not found");
 	}
 	if (!isCoordinationPilotRequest(head.interaction))
-		throw new Error("Interaction is outside the pilot response scope");
+		throw new Error(
+			"Interaction is not a coordination request the organization store keeps",
+		);
 	if (matches(host, orgId, head)) return;
 	if (!(await adopt(host, db, orgId, head)))
 		await restore(host, db, orgId, head);
@@ -117,7 +119,9 @@ export function respond(
 			!isCoordinationPilotRequest(request) ||
 			request.targetId !== input.responderId
 		)
-			throw new Error("Interaction is outside the pilot response scope");
+			throw new Error(
+				"Interaction is not a coordination request for this responder",
+			);
 
 		const prior = sql
 			.exec<{ payload: string; interaction_id: string }>(

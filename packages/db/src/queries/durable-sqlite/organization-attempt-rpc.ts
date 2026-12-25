@@ -64,7 +64,7 @@ export type OrganizationAttemptResult<T> =
 export const ORGANIZATION_ATTEMPT_CLAIM_TTL_MS = 60_000;
 
 /**
- * The pilot organization's Attempt lease authority. One serialized store per
+ * The organization's Attempt lease authority. One serialized store per
  * organization decides who holds the lease for each Work Item, so parallel
  * claims produce one fence and callers holding an older fence fail before
  * they reach the shared store. The shared core store still owns admission,

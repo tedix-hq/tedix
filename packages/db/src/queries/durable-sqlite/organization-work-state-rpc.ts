@@ -28,7 +28,7 @@ export type OrganizationAgentSessionIdentity = {
 export type OrganizationAgentSessionState = "active" | "ended" | "revoked";
 
 /**
- * The pilot organization's resource reservations and Work agent-session
+ * The organization's resource reservations and Work agent-session
  * state. A reservation needs the live lease fence for its Work Item, and a
  * competing holder of a full resource is refused. Session revocation is kept
  * in the same serialized store, so a restart of the store loses nothing. The

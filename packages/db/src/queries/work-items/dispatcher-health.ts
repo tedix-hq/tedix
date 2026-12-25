@@ -201,26 +201,6 @@ function dispatchable(
 	);
 }
 
-export function listDispatchableWorkForShadow(
-	db: DbQueryClient,
-	orgId: string,
-	now: string,
-	limit: number,
-) {
-	const w = workAlias(db);
-	const candidates = db
-		.select({ id: w.id, createdAt: w.createdAt })
-		.from(w)
-		.where(dispatchable(db, w, sql`${orgId}`, sql`${now}`))
-		.orderBy(w.executorType, w.executorId, w.createdAt, w.id)
-		.limit(limit)
-		.as("shadow_dispatchable");
-	return db
-		.select({ id: candidates.id })
-		.from(candidates)
-		.orderBy(candidates.createdAt, candidates.id);
-}
-
 /**
  * Tracker-enabled organizations with dispatchable Work, and any organization
  * with an open dispatcher alert (so it can be cleared), with everything the

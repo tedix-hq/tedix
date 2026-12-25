@@ -3,13 +3,10 @@ import type {
 	TediApprovalProposalPayload,
 	WorkApprovalReceipt,
 } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
-import type { WorkInteraction } from "@tedix/db/schema/work-interactions";
 import { ATTEMPT_LEASE_SCHEMA } from "./organization-attempt-lease";
 import { MACHINE_STATE_SCHEMA } from "./organization-machine-schema";
 import { WORK_RECORD_SCHEMA } from "./organization-work-record-schema";
 import { WORK_STATE_SCHEMA } from "./organization-work-state";
-
-const INDEX_PAGE_LIMIT = 50;
 
 export const INTERACTION_STORE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS interactions (
@@ -78,7 +75,9 @@ export function saveTediApprovalPayloads(
 ) {
 	return proposals.map(({ id, payload }) => {
 		if (payload.kind !== "home_tool_write" || payload.organizationId !== orgId)
-			throw new Error("Tedi approval proposal is outside the pilot scope");
+			throw new Error(
+				"Tedi approval proposal is not one the organization store keeps",
+			);
 		const encoded = stableStringify(payload);
 		sql.exec(
 			"INSERT INTO tedi_approval_proposals VALUES (?, ?) ON CONFLICT DO NOTHING",
@@ -112,29 +111,4 @@ export function recordPendingMirror(
 		interactionId,
 		responseId,
 	);
-}
-
-export function readInteractionIndex(
-	sql: SqlStorage,
-	afterId: string,
-	limit: number,
-) {
-	if (!Number.isInteger(limit) || limit < 1 || limit > INDEX_PAGE_LIMIT)
-		throw new Error("Invalid interaction index page size");
-	const rows = sql
-		.exec<
-			Pick<WorkInteraction, "id" | "version" | "status" | "dueAt" | "createdAt">
-		>(
-			`SELECT id, version, json_extract(payload, '$.status') AS status,
-				json_extract(payload, '$.dueAt') AS dueAt,
-				json_extract(payload, '$.createdAt') AS createdAt
-			FROM interactions WHERE id > ? ORDER BY id LIMIT ?`,
-			afterId,
-			limit + 1,
-		)
-		.toArray();
-	return {
-		entries: rows.slice(0, limit),
-		next: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
-	};
 }

@@ -1,11 +1,7 @@
-import { anyIds } from "../../core-store/pg-sql";
-import { projects, workAdmissions, workItems } from "../../schema-pg/core";
+import { workAdmissions, workItems } from "../../schema-pg/core";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import type {
-	WorkRecordLinkOwners,
-	WorkRecordSource,
-} from "../durable-sqlite/organization-work-record-rpc";
+import type { WorkRecordSource } from "../durable-sqlite/organization-work-record-rpc";
 import {
 	byId,
 	readComments,
@@ -97,32 +93,5 @@ export async function readWorkRecordSource(
 			.map((row) => row.fromWorkItemId)
 			.sort(),
 		denied: [...related.denied, ...attached.denied].sort(byId),
-	};
-}
-
-/** The owning organization of each Work Item and project a restore links to. */
-export async function readWorkRecordLinkOwners(
-	db: DbQueryClient,
-	ids: { workItemIds: string[]; projectIds: string[] },
-): Promise<WorkRecordLinkOwners> {
-	const items = workItems;
-	const owners = projects;
-	const [workRows, projectRows] = await Promise.all([
-		ids.workItemIds.length
-			? db
-					.select({ id: items.id, orgId: items.orgId })
-					.from(items)
-					.where(anyIds(items.id, ids.workItemIds))
-			: [],
-		ids.projectIds.length
-			? db
-					.select({ id: owners.id, orgId: owners.orgId })
-					.from(owners)
-					.where(anyIds(owners.id, ids.projectIds))
-			: [],
-	]);
-	return {
-		workItems: Object.fromEntries(workRows.map((row) => [row.id, row.orgId])),
-		projects: Object.fromEntries(projectRows.map((row) => [row.id, row.orgId])),
 	};
 }

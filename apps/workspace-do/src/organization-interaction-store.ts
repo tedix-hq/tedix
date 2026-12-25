@@ -20,7 +20,6 @@ import { WorkControlError } from "@tedix/db/queries/work-items/factory-validatio
 import {
 	INTERACTION_STORE_SCHEMA,
 	mirrorApprovalReceipt,
-	readInteractionIndex,
 	recordPendingMirror,
 	saveTediApprovalPayloads,
 } from "./interaction-store-queries";
@@ -183,12 +182,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return machines.pilotMachineLeaseAcquire(this.#pilotHost, input);
 	}
 
-	pilotWorkstationLeasePayloadPut(
-		input: Parameters<typeof machines.pilotWorkstationLeasePayloadPut>[1],
-	) {
-		return machines.pilotWorkstationLeasePayloadPut(this.#pilotHost, input);
-	}
-
 	saveWorkstationLeaseRefs(
 		input: Parameters<typeof machines.saveWorkstationLeaseRefs>[1],
 	) {
@@ -235,12 +228,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		input: Parameters<typeof workRecords.pilotWorkRecordExport>[1],
 	) {
 		return workRecords.pilotWorkRecordExport(this.#pilotHost, input);
-	}
-
-	pilotWorkRecordRestore(
-		input: Parameters<typeof workRecords.pilotWorkRecordRestore>[1],
-	) {
-		return workRecords.pilotWorkRecordRestore(this.#pilotHost, input);
 	}
 
 	async pilotDecideApproval(
@@ -389,13 +376,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 
 	readInteraction(orgId: string, interactionId: string) {
 		return history.readInteraction(this.#pilotHost, orgId, interactionId);
-	}
-
-	listInteractionIndex(orgId: string, afterId: string, limit: number) {
-		return {
-			orgId,
-			...readInteractionIndex(this.#store(orgId), afterId, limit),
-		};
 	}
 
 	restoreInteraction(orgId: string, snapshot: InteractionSnapshot) {

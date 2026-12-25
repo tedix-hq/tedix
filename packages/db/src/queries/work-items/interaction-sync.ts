@@ -175,7 +175,7 @@ export async function mirrorCoordinationResponse(
 	)
 		throw new WorkControlError(
 			"INVALID_TRANSITION",
-			"Invalid pilot response mirror",
+			"Invalid organization store response copy",
 		);
 	const prior = await readWorkInteractionResponseReceipt(
 		db,
