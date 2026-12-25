@@ -1,9 +1,3 @@
-export interface WorkspaceEventInput {
-	turnId: string;
-	type: string;
-	data?: Record<string, unknown>;
-}
-
 export interface WorkspaceStorage {
 	exec<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[];
 	run(sql: string, ...params: unknown[]): void;
@@ -16,10 +10,11 @@ export interface WorkspaceStorage {
 export interface SandboxRunInput {
 	/** Model-authored module source exporting `default async (env) => …`. */
 	code: string;
-	/** Sandbox `env`: RPC stubs or plain values, keyed by binding name. */
+	/**
+	 * Sandbox `env`: loopback stubs keyed by binding name. Each call reaches its
+	 * stub as one `{ sequence, args }` value, numbered per script.
+	 */
 	env: Record<string, unknown>;
-	/** Loopback stubs expect a per-script sequence number before the method arguments. */
-	indexedCalls?: boolean;
 	timeoutMs?: number;
 }
 

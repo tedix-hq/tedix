@@ -58,7 +58,7 @@ import { createRunnerSandbox } from "./workspace-sandbox-runner";
 import { runTurnCode, type LoopEvent } from "./turn-code-run";
 import { admittedTurnModel } from "./workspace-turn-models";
 
-export type WorkspacePiResult =
+type WorkspacePiResult =
 	| TurnResult
 	| { stopReason: "failed"; error: string }
 	| { stopReason: "parked" };
@@ -423,7 +423,6 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 						plan: { ...plan, history, priorSummary: text },
 						compaction: {
 							summary: text,
-							droppedMessages: cut,
 							retainedMessages: history.length,
 						},
 					}
@@ -833,7 +832,6 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			text: result.text ?? "",
 			model: replies.at(-1)?.model ?? this.#modelForTurn().id,
 			appended: report ? messages : [],
-			steps: replies.length,
 			usage: this.#usage(messages),
 			stopReason:
 				result.reason === "aborted"
@@ -841,8 +839,6 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					: result.reason === "turn_limit"
 						? "step_ceiling"
 						: "answered",
-			approvalsRequested: 0,
-			addedMessages: 0,
 		};
 	}
 }

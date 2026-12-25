@@ -22,7 +22,6 @@ import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import type { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type { createWorkspaceRunReports } from "./workspace-run-reports";
-import type { createWorkspaceTurnRecords } from "./workspace-turn-records";
 
 const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 
@@ -74,7 +73,6 @@ interface Host {
 	forgetTurnConnections(turnId: string): void;
 	piCheckpoint: ReturnType<typeof createWorkspaceTurnExecution>["piCheckpoint"];
 	resumeInterruptedPiTurn(scope: WorkspaceScope, row: TurnRow): boolean;
-	saveProgress: ReturnType<typeof createWorkspaceTurnRecords>["saveProgress"];
 	showOpenAppDrafts(conversationId: string, turnId: string): void;
 	scheduleAlarm(due: number): Promise<void>;
 	turn(turnId: string): TurnRow | undefined;

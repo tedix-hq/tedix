@@ -608,7 +608,6 @@ export function wireWorkspaceDo(
 		forgetTurnConnections: dataPorts.forgetTurnConnections,
 		resumeInterruptedPiTurn: turnExecution.resumeInterruptedPiTurn,
 		piCheckpoint: turnExecution.piCheckpoint,
-		saveProgress: turnRecords.saveProgress,
 		showOpenAppDrafts: dataPorts.showOpenAppDrafts,
 		scheduleAlarm,
 		turn: host.turn,

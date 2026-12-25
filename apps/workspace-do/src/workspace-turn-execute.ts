@@ -346,11 +346,8 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							text,
 							model,
 							appended: [],
-							steps: 0,
 							usage: null,
 							stopReason: "answered",
-							approvalsRequested: 0,
-							addedMessages: 0,
 						});
 						host.events.append(conversationId, {
 							type: "assistant.done",

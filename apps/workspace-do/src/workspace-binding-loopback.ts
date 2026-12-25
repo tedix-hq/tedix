@@ -10,7 +10,7 @@ interface LoopbackProps {
 	/** The code run this stub was made for. */
 	runId: string;
 	/** Stable across executions of the same script, unlike the run's access fence. */
-	operationId?: string;
+	operationId: string;
 	binding: BindingName;
 }
 
@@ -34,28 +34,22 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 > {
 	async #call(method: string, args: unknown[]) {
 		const props = this.ctx.props;
-		let callKey: string | undefined;
-		if (props.operationId !== undefined) {
-			const call = args[0] as
-				| { sequence?: number; args?: unknown[] }
-				| undefined;
-			if (
-				args.length !== 1 ||
-				!Number.isSafeInteger(call?.sequence) ||
-				(call?.sequence ?? 0) < 1 ||
-				!Array.isArray(call?.args)
-			)
-				return {
-					ok: false,
-					error: "Missing script call identity; nothing was sent.",
-				};
-			callKey = JSON.stringify([
-				props.turnId,
-				props.operationId,
-				call.sequence,
-			]);
-			args = call.args;
-		}
+		const call = args[0] as { sequence?: number; args?: unknown[] } | undefined;
+		if (
+			args.length !== 1 ||
+			!Number.isSafeInteger(call?.sequence) ||
+			(call?.sequence ?? 0) < 1 ||
+			!Array.isArray(call?.args)
+		)
+			return {
+				ok: false,
+				error: "Missing script call identity; nothing was sent.",
+			};
+		const callKey = JSON.stringify([
+			props.turnId,
+			props.operationId,
+			call.sequence,
+		]);
 		const parent = durableObjectStubByName(
 			this.env.WORKSPACE,
 			this.env,
@@ -66,7 +60,7 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 				input: {
 					turnId: string;
 					runId: string;
-					callKey?: string;
+					callKey: string;
 					binding: string;
 					method: string;
 					args: unknown[];
@@ -81,7 +75,7 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 			callKey,
 			binding: props.binding,
 			method,
-			args,
+			args: call.args,
 		});
 	}
 	list(...args: unknown[]) {

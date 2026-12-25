@@ -34,7 +34,7 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 		input: {
 			turnId: string;
 			runId: string;
-			callKey?: string;
+			callKey: string;
 			binding: string;
 			method: string;
 			args: unknown[];
@@ -48,17 +48,10 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 			const run = host.codeRuns.get(input.turnId);
 			if (!run || run.id !== input.runId)
 				return { ok: false, error: ENDED_CODE_RUN_ERROR };
-			const { callKey } = input;
-			if (!callKey)
-				return {
-					ok: false,
-					error: "Missing script call identity; nothing was sent.",
-				};
 			const send = () => {
 				if (isAgentBrowserTurn(turn.actor_kind, turn.actor_id))
 					return runInterruptionCheckCall(host, {
 						...input,
-						callKey,
 						conversationId: turn.conversation_id,
 						actorId: turn.actor_id,
 					});
@@ -67,7 +60,7 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 					{
 						turnId: input.turnId,
 						runId: input.runId,
-						callKey,
+						callKey: input.callKey,
 						conversationId: turn.conversation_id,
 						actor: {
 							id: turn.tedi_id ?? turn.actor_id,
@@ -83,7 +76,6 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 			return host.journal.dispatch(
 				{
 					...input,
-					callKey,
 					conversationId: turn.conversation_id,
 				},
 				() =>

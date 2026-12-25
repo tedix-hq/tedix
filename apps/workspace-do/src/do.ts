@@ -193,7 +193,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		input: {
 			turnId: string;
 			runId: string;
-			callKey?: string;
+			callKey: string;
 			binding: string;
 			method: string;
 			args: unknown[];

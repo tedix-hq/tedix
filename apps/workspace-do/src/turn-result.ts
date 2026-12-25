@@ -25,7 +25,6 @@ export interface TurnResult {
 	text: string;
 	/** Messages appended this turn (user, assistant, tool results). */
 	appended: Message[];
-	steps: number;
 	usage:
 		| (Pick<Usage, "input" | "output" | "cacheRead" | "cacheWrite"> & {
 				partial: boolean;
@@ -33,19 +32,11 @@ export interface TurnResult {
 		| null;
 	model: string;
 	stopReason: "answered" | "step_ceiling" | "aborted";
-	/**
-	 * Writes that came back "Approval required". The turn does not stop at
-	 * them: the person decides on the card while the agent goes on.
-	 */
-	approvalsRequested: number;
-	/** Messages sent while the turn worked that the model read. */
-	addedMessages: number;
 	/** A staged write that must apply before the requested work can continue. */
 	waitForApprovalId?: string;
 	/** New compaction summary when the loop compacted before answering. */
 	compaction?: {
 		summary: string;
-		droppedMessages: number;
 		retainedMessages: number;
 	};
 }

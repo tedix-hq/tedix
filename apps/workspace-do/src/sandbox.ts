@@ -29,7 +29,7 @@ const CPU_LIMIT_ERROR_PATTERN = /CPU (?:time )?limit|exceeded[^.]*\bCPU\b/i;
 const SANDBOX_BUSY =
 	"Too many workspace code runs are active. Wait for one to finish, then try this call again.";
 
-export function sandboxTimeoutError(timeoutMs: number): string {
+function sandboxTimeoutError(timeoutMs: number): string {
 	return `The code did not finish within ${Math.round(timeoutMs / 1000)} s, so its result is unknown. Calls it made before then may have taken effect; later ones are refused. Read the current state before you repeat a change, and split long work into shorter runs.`;
 }
 
@@ -58,7 +58,7 @@ function failure(error) {
 // An RPC stub's own fetch is HTTP, so web.fetch travels as fetchPage.
 const RPC_NAMES = Object.assign(Object.create(null), { fetch: "fetchPage" });
 // Each env binding answers { ok, value | error }; the model's code gets a value or a throw.
-function unwrap(env, indexedCalls) {
+function unwrap(env) {
 	const out = {};
 	let sequence = 0;
 	for (const [name, stub] of Object.entries(env)) {
@@ -67,8 +67,7 @@ function unwrap(env, indexedCalls) {
 				if (typeof method !== "string") return undefined;
 				return async (...args) => {
 					// Allocate before crossing RPC, including for concurrent calls.
-					const params = indexedCalls ? [{ sequence: ++sequence, args }] : args;
-					const outcome = await stub[RPC_NAMES[method] ?? method](...params);
+					const outcome = await stub[RPC_NAMES[method] ?? method]({ sequence: ++sequence, args });
 					if (outcome && outcome.ok === true) return outcome.value;
 					throw new Error((outcome && outcome.error) || (name + "." + method + " failed"));
 				};
@@ -79,7 +78,7 @@ function unwrap(env, indexedCalls) {
 }
 export default class extends WorkerEntrypoint {
 	// Binding stubs arrive as the RPC argument: a loader manifest env cannot carry them.
-	async run(env, timeoutMs, timeoutError, indexedCalls) {
+	async run(env, timeoutMs, timeoutError) {
 		const logs = [];
 		const capture = (...args) => { if (logs.length < MAX_LOGS) logs.push(args.map(show).join(" ")); };
 		for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = capture;
@@ -95,7 +94,7 @@ export default class extends WorkerEntrypoint {
 					try {
 						const { default: main } = await import("./agent.js");
 						if (typeof main !== "function") throw new Error("Module must export default async (env) => …");
-						const result = await main(unwrap(env ?? {}, indexedCalls));
+						const result = await main(unwrap(env ?? {}));
 						return { ok: true, result: result === undefined ? undefined : JSON.parse(JSON.stringify(result)), logs };
 					} catch (error) {
 						return { ok: false, logs, error: failure(error) };
@@ -114,7 +113,6 @@ interface SandboxEntrypoint {
 		env: Record<string, unknown>,
 		timeoutMs: number,
 		timeoutError: string,
-		indexedCalls: boolean,
 	): Promise<Omit<SandboxRunResult, "durationMs">>;
 }
 
@@ -149,7 +147,6 @@ export async function runLoadedSandbox(
 			input.env,
 			timeoutMs,
 			sandboxTimeoutError(timeoutMs),
-			input.indexedCalls === true,
 		);
 		using pendingHandle = disposable(pending);
 		const outcome = await pending;

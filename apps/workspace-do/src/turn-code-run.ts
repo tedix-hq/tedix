@@ -8,11 +8,11 @@ export type LoopEvent = { type: string; data?: Record<string, unknown> };
  * Each code run of a turn has its own id, carried by the stubs in its `env`.
  * The workspace accepts a call only from the run the turn is waiting for.
  */
-export interface CodeRuns {
+interface CodeRuns {
 	/** Sandbox `env` for one run: one loopback stub per binding. */
-	env(runId: string, operationId?: string): Record<string, unknown>;
+	env(runId: string, operationId: string): Record<string, unknown>;
 	start(runId: string, supportsImages: boolean): void | Promise<void>;
-	end(runId: string, operationId?: string): Promise<CodeRunEffects | undefined>;
+	end(runId: string, operationId: string): Promise<CodeRunEffects | undefined>;
 	timeoutMs: number;
 }
 
@@ -27,7 +27,7 @@ export async function runTurnCode(
 	codeRuns: CodeRuns,
 	supportsImages: boolean,
 	code: string,
-	operationId?: string,
+	operationId: string,
 ) {
 	const runId = crypto.randomUUID();
 	await codeRuns.start(runId, supportsImages);
@@ -40,7 +40,6 @@ export async function runTurnCode(
 		result = await sandbox.run({
 			code,
 			env: codeRuns.env(runId, operationId),
-			indexedCalls: operationId !== undefined,
 			timeoutMs: codeRuns.timeoutMs,
 		});
 	} finally {
