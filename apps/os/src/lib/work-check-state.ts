@@ -20,15 +20,17 @@ export function isLiveAttempt(attempt: CheckAttempt | undefined): boolean {
 }
 
 /**
- * The state of an independent Check from its newest run. Only a recorded
- * pass or fail verdict settles it; a run that ended without one, or could not
- * judge, leaves the Check pending.
+ * The state of an independent Check from its newest run. A run's pass or fail
+ * verdict is final only once Tedix completes the Check with it. A Check that is
+ * still open stays pending, for example while its deploy proof is missing.
  */
 export function workCheckState(
+	disposition: string,
 	attempts: readonly CheckAttempt[],
 ): WorkCheckState {
 	const latest = attempts[0];
 	if (isLiveAttempt(latest)) return "running";
+	if (disposition !== "completed") return "pending";
 	const lane = latest?.metadata?.laneResult;
 	if (isRecord(lane) && lane.outcome === "review_verdict") {
 		if (lane.verdict === "pass") return "passed";

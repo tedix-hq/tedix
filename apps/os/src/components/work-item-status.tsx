@@ -247,7 +247,8 @@ export function WorkItemCheckLine({ item }: { item: WorkItem }) {
 			</Text>
 		);
 	const state = activeCheck
-		? checkAttempts.data && workCheckState(checkAttempts.data.data)
+		? checkAttempts.data &&
+			workCheckState(activeCheck.disposition, checkAttempts.data.data)
 		: verdict?.verdict === "pass"
 			? "passed"
 			: "failed";
@@ -255,7 +256,8 @@ export function WorkItemCheckLine({ item }: { item: WorkItem }) {
 		<Text as="p" tone="secondary">
 			<span>Check: </span>
 			<Link variant="record" href={`/work/items/${otherId}`}>
-				{title ?? "Open the Check"}
+				{/* A Check's own title starts with the label shown above. */}
+				{title?.replace(/^Check:\s*/i, "") || "Open the Check"}
 			</Link>
 			{state ? (
 				<>
