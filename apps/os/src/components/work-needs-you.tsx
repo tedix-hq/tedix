@@ -61,8 +61,10 @@ const WorkTriageView = lazy(() =>
 	import("./work-triage-view").then((m) => ({ default: m.WorkTriageView })),
 );
 
+// Decisions are most rows, so they carry the quiet pill; colour marks the
+// types that are rarer and need a different kind of answer.
 const TYPE_BADGE: Record<NeedsYouType, BadgeVariant> = {
-	decisions: "primary",
+	decisions: "secondary",
 	approvals: "warning",
 	questions: "info",
 	proposed: "secondary",

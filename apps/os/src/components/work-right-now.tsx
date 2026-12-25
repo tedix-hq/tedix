@@ -248,7 +248,7 @@ export function WorkRightNow({
 					<div
 						role="img"
 						aria-label={`Accepted tasks by state: ${SEGMENTS.map(({ view, label }) => `${label} ${countText(count(view)!)}`).join(", ")}`}
-						className="flex h-2 min-w-0 gap-0.5 overflow-hidden rounded-full"
+						className="flex h-1.5 min-w-0 gap-0.5 overflow-hidden rounded-full"
 					>
 						{SEGMENTS.map(({ view, color }) => {
 							const { value } = count(view)!;
