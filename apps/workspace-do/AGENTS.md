@@ -2,9 +2,11 @@
 
 Read `README.md` first. Rules that are easy to break:
 
-- The agent loop (`src/turn-loop.ts`) is pure: model, sandbox, events and
-  summariser are ports. Keep it that way so the object and facets can share
-  the same loop.
+- Every chat turn runs on Pi Durable in a facet per conversation
+  (`src/workspace-pi-facet.ts`). The facet's own storage holds only turn
+  progress; it reaches conversations, events and approvals through calls to
+  the workspace object. Do not add a second turn loop. An action whose result
+  was lost in a restart is reported as unknown, never sent again.
 - Every binding the sandbox sees goes through `wrapBinding`
   (`src/bindings.ts` and `src/bindings/`). Never hand a raw data-port method to the sandbox.
 - The sandbox manifest lives only in `src/sandbox.ts` (allow-listed in
