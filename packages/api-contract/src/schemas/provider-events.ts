@@ -347,3 +347,49 @@ export const ProviderEventStatusSchema = z.object({
 	updatedAt: z.string(),
 });
 export type ProviderEventRegister = z.infer<typeof ProviderEventRegisterSchema>;
+
+export const ProviderEventSourceSchema = z
+	.object({ providerId: z.string().min(1).max(200) })
+	.strict();
+/** An admin's choice of the tedi that hears about every occurrence of one event. */
+export const FollowProviderEventSchema = z
+	.object({
+		providerId: ProviderEventSourceSchema.shape.providerId,
+		connectionInstanceId: z.uuid(),
+		eventName: McpEventsSubscriptionSchema.shape.eventName,
+		tediId: z.uuid(),
+	})
+	.strict();
+export type FollowProviderEvent = z.infer<typeof FollowProviderEventSchema>;
+
+/**
+ * A live trigger that follows every occurrence of one event. A trigger for
+ * named threads, one that switches itself off, or one limited to a run is
+ * somebody's own watch, not the organization's follower.
+ */
+export function followsEveryEvent(
+	trigger: Pick<
+		z.infer<typeof ProviderEventStatusSchema>,
+		| "adapter"
+		| "providerId"
+		| "resourceKey"
+		| "status"
+		| "eventArguments"
+		| "eventArgumentsTruncated"
+		| "followUntil"
+		| "wakeOnce"
+	>,
+	providerId: string,
+	eventName: string,
+): boolean {
+	return (
+		trigger.adapter === "mcp_events" &&
+		trigger.providerId === providerId &&
+		trigger.resourceKey === eventName &&
+		trigger.status !== "disabled" &&
+		!trigger.wakeOnce &&
+		!trigger.followUntil &&
+		!trigger.eventArgumentsTruncated &&
+		Object.keys(trigger.eventArguments ?? {}).length === 0
+	);
+}

@@ -88,18 +88,25 @@ export async function listProviderEventSubscriptions(
 				eq(subscriptions.personalOwnerUserId, options.personalOwnerUserId),
 			)
 		: ne(subscriptions.connectionScope, "user");
-	return db
-		.select()
-		.from(subscriptions)
-		.where(
-			and(
-				eq(subscriptions.organizationId, organizationId),
-				visibleToCaller,
-				options.tediId ? eq(subscriptions.tediId, options.tediId) : undefined,
-			),
-		)
-		.orderBy(desc(subscriptions.createdAt), desc(subscriptions.id))
-		.limit(100);
+	return (
+		db
+			.select()
+			.from(subscriptions)
+			.where(
+				and(
+					eq(subscriptions.organizationId, organizationId),
+					visibleToCaller,
+					options.tediId ? eq(subscriptions.tediId, options.tediId) : undefined,
+				),
+			)
+			// Finished one-time triggers pile up; they must not push a live one out.
+			.orderBy(
+				asc(sql`${subscriptions.status} = 'disabled'`),
+				desc(subscriptions.createdAt),
+				desc(subscriptions.id),
+			)
+			.limit(100)
+	);
 }
 /** Active triggers that will wake a tedi in this conversation, oldest first. */
 export async function listConversationWakeSubscriptions(

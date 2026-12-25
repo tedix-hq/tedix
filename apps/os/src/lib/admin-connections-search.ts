@@ -12,6 +12,8 @@ import * as z from "zod/mini";
  * handoff links; scopes support tool requirements outside configured groups.
  * `server` names an MCP server to connect, with `serverName` as its suggested
  * name: Tedix opens its provider, or the filled-in Add dialog without one.
+ * `eventSource` asks for a sign-in that can send events, which is a named
+ * account and never the organization's default one.
  *
  * `zod/mini`, deliberately: route config lives in the shared entry chunk
  * (see `admin-api-keys-search.ts`).
@@ -35,6 +37,7 @@ const adminConnectionsSearchSchema = z.object({
 	capability: z.catch(z.optional(z.string()), undefined),
 	connectionInstanceId: z.catch(z.optional(z.string()), undefined),
 	scopes: z.catch(z.optional(z.string()), undefined),
+	eventSource: z.catch(z.optional(z.boolean()), undefined),
 	server: z.catch(
 		z.optional(
 			z.string().check(
@@ -68,6 +71,7 @@ export function validateAdminConnectionsSearch(
 		capability?: string;
 		connectionInstanceId?: string;
 		scopes?: string;
+		eventSource?: boolean;
 		server?: string;
 		serverName?: string;
 	} & SearchSchemaInput,

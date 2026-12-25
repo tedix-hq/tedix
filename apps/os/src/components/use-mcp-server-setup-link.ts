@@ -31,6 +31,7 @@ export function useMcpServerSetupLink({
 	const connect = (appId: string) =>
 		onSearchChange({
 			connect: appId,
+			eventSource: true,
 			server: undefined,
 			serverName: undefined,
 		});

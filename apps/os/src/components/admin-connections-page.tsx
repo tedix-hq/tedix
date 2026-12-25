@@ -57,6 +57,7 @@ import {
 	startOauthConnect,
 	startNamedOauthConnect,
 } from "@/lib/connections-actions";
+import { osApi } from "@/lib/api";
 import { useDisconnectConnection } from "@/lib/connections-hooks";
 import {
 	effectiveConnectionScope,
@@ -253,12 +254,22 @@ export function AdminConnectionsPage({
 		provider.referencedByOrg &&
 		connectionAccountMode(provider).mode === "multiple";
 	const handleAddPersonalAccount = (provider: ConnectionProvider) => {
-		if (!canAddAccount(provider) || connectingAppId) return;
+		if (canAddAccount(provider)) connectNamedAccount(provider);
+	};
+	const connectNamedAccount = (
+		provider: ConnectionProvider,
+		options?: Pick<
+			Parameters<typeof startNamedOauthConnect>[0],
+			"label" | "scopes" | "prepare"
+		>,
+	) => {
+		if (connectingAppId) return;
 		setConnectingAppId(provider.appId);
 		setActionError(null);
 		void startNamedOauthConnect({
 			appId: provider.appId,
 			effectiveScope: accountScope,
+			...options,
 		})
 			.catch((error: unknown) => {
 				setActionError(
@@ -637,6 +648,16 @@ export function AdminConnectionsPage({
 				onCancel={() => setPendingConnect(null)}
 				onContinue={(target) => {
 					setPendingConnect(null);
+					if (target.newEventSource) {
+						const { appId } = target.provider;
+						connectNamedAccount(target.provider, {
+							label: friendlyProviderName(target.provider),
+							scopes: target.requestedScopes,
+							prepare: () =>
+								osApi.providerEvents.prepareSource({ providerId: appId }),
+						});
+						return;
+					}
 					handleConnect(
 						target.provider.appId,
 						target.provider.connectionType,

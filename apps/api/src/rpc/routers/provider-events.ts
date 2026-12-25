@@ -14,6 +14,10 @@ import {
 	registerSubscription,
 	disableSubscription,
 } from "../../services/provider-events/subscriptions";
+import {
+	ensureEventSourceApp,
+	followProviderEvent,
+} from "../../services/provider-events/follow";
 const authed = implement(providerEventsContract)
 	.$context<BaseContext>()
 	.use(withAuth);
@@ -23,6 +27,14 @@ export const providerEventsContractRouter = authed.router({
 		.handler(({ context, input }) =>
 			registerSubscription(context, requireOrgId(context), input),
 		),
+	prepareSource: authed.prepareSource
+		.use(withAuthorization("integrations:manage", "integrations:manage"))
+		.handler(async ({ context, input }) => ({
+			appId: (await ensureEventSourceApp(context, input.providerId)).appId,
+		})),
+	follow: authed.follow
+		.use(withAuthorization("integrations:manage", "integrations:manage"))
+		.handler(({ context, input }) => followProviderEvent(context, input)),
 	list: authed.list
 		.use(withAuthorization("integrations:manage", "integrations:manage"))
 		.handler(async ({ context }) =>

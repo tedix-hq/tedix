@@ -2343,6 +2343,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		scope: "mcp:settings.admin",
 	},
+	"providerEvents/prepareSource": { hidden: true },
+	"providerEvents/follow": { hidden: true },
 	"providerEvents/list": {
 		tool: "list_provider_event_subscriptions",
 		kind: "read",

@@ -264,6 +264,9 @@ export async function startNamedOauthConnect(input: {
 	appId: string;
 	effectiveScope: "user" | "tenant";
 	label?: string;
+	scopes?: string[];
+	/** Runs before the account is created, while the window is already open. */
+	prepare?: () => Promise<unknown>;
 }): Promise<{ connectionInstanceId: string } | undefined> {
 	const flow: ConnectionFlow = {
 		appId: input.appId,
@@ -272,6 +275,7 @@ export async function startNamedOauthConnect(input: {
 	};
 	let popup = openConnectPopup(flow);
 	try {
+		await input.prepare?.();
 		const instance = await osApi.connections.createConnectionInstance({
 			appId: input.appId,
 			label: input.label?.trim() || "Account",
@@ -284,7 +288,10 @@ export async function startNamedOauthConnect(input: {
 			popup.close();
 			popup = null;
 		}
-		const authorizeUrl = await resolveAuthorizeUrl(flow);
+		const authorizeUrl = await resolveAuthorizeUrl({
+			...flow,
+			scopes: input.scopes,
+		});
 		if (popup?.closed) throw new Error(CONNECT_POPUP_ABANDONED_REASON);
 		if (!popup) {
 			rememberConnectReturnTo();

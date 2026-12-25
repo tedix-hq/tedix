@@ -4,8 +4,10 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
+	FollowProviderEventSchema,
 	ProviderEventRegisterSchema,
 	ProviderEventIdSchema,
+	ProviderEventSourceSchema,
 	ProviderEventStatusSchema,
 } from "../schemas/provider-events";
 export const providerEventsContract = oc
@@ -26,6 +28,25 @@ export const providerEventsContract = oc
 				},
 			})
 			.input(ProviderEventRegisterSchema)
+			.output(ProviderEventStatusSchema),
+		prepareSource: oc
+			.route({
+				method: "POST",
+				path: "/sources",
+				summary: "Prepare a connected MCP server to send events",
+				// Needs a signed-in admin; agents use register.
+				mcp: { hidden: true },
+			})
+			.input(ProviderEventSourceSchema)
+			.output(z.object({ appId: z.string() })),
+		follow: oc
+			.route({
+				method: "POST",
+				path: "/followers",
+				summary: "Choose the tedi that follows every occurrence of an event",
+				mcp: { hidden: true },
+			})
+			.input(FollowProviderEventSchema)
 			.output(ProviderEventStatusSchema),
 		list: oc
 			.route({

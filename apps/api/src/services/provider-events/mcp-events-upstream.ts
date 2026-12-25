@@ -17,7 +17,7 @@ type Upstream = { url: string; headers: Record<string, string> };
  */
 export async function resolveMcpEventsUpstream(
 	context: BaseContext,
-	row: Subscription,
+	row: Pick<Subscription, "mcpAppId" | "organizationId" | "providerId">,
 	token: string,
 ): Promise<Upstream> {
 	if (!row.mcpAppId) throw new Error("MCP event subscription has no app");
@@ -31,7 +31,8 @@ export async function resolveMcpEventsUpstream(
 	const binding = mcpConfig.tenantMcpBinding;
 	if (binding) {
 		if (
-			binding.sourceAppId !== app.sourceAppId ||
+			// An app bound without a catalog base is its own source.
+			binding.sourceAppId !== (app.sourceAppId ?? app.id) ||
 			binding.organizationId !== row.organizationId ||
 			binding.providerId !== row.providerId ||
 			validateUrl(binding.endpoint)

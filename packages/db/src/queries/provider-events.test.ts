@@ -352,6 +352,21 @@ it("applies personal subscription visibility before the inventory limit", async 
 	expect(visible.map((subscription) => subscription.id)).toEqual(["visible"]);
 });
 
+it("lists a live trigger even when newer finished ones fill the page", async () => {
+	const db = await fixture();
+	await createProviderEventSubscription(db, row);
+	for (let index = 0; index < 100; index += 1)
+		await createProviderEventSubscription(db, {
+			...row,
+			id: `finished-${index}`,
+			status: "disabled",
+			createdAt: "2099-01-01T00:00:00.000Z",
+		});
+	expect(
+		(await listProviderEventSubscriptions(db, row.organizationId))[0]?.id,
+	).toBe(row.id);
+});
+
 it("lists active channels even when newer stopped channel history fills the page", async () => {
 	const db = await fixture();
 	for (let index = 0; index < 100; index++) {

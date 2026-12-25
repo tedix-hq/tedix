@@ -25,6 +25,8 @@ export type PendingConnect = ConnectionInventoryRow & {
 	requestedScopes?: string[];
 	/** Replaces a working credential, so the dialog states the consequence. */
 	reconnect?: boolean;
+	/** Signs in with a new named account of an app that will send events. */
+	newEventSource?: boolean;
 };
 
 export function PendingConnectDialog({
@@ -67,7 +69,9 @@ export function PendingConnectDialog({
 							: null}{" "}
 						{pendingConnect?.provider.connectionType === "api_key"
 							? "Nothing changes until you save the key."
-							: "Nothing changes until you finish with the provider."}
+							: pendingConnect?.newEventSource
+								? "Tedix adds a private app for it, so it can send events. No tedi gets them until you choose one."
+								: "Nothing changes until you finish with the provider."}
 					</DialogDescription>
 				</DialogHeader>
 				{pendingConnect && (

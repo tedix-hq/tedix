@@ -84,15 +84,26 @@ an owner or admin of your Tedix organization.
    **Allow and add server**.
 4. Choose to connect, then approve the sign-in. Tedix asks only to read your
    threads and runs.
-5. Go back to Tedix Desktop.
+5. Go back to Tedix Desktop. On the same row, select **Choose tedi**, pick the
+   tedi (your organization's AI assistant) that should follow the runs, then
+   choose **Follow runs**.
 
-The row then shows two separate lines:
+That tedi now gets a message each time a run ends, up to 12 an hour. It covers
+every run the account you signed in with can see. The tedi answers in a new
+chat called **News from** and the app's name, which everyone in your
+organization can open.
+
+The row shows two separate lines:
 
 - **Connection** says whether Tedix is signed in to that app.
-- **Delivery** says when a finished run last reached Tedix and was passed to a
-  tedi, your organization's AI assistant. It says **not confirmed** until that
-  has really happened.
+- **Delivery** says when a finished run was last passed to the tedi. It says
+  **not set up** until that has really happened once, even after you choose a
+  tedi. To see it work, let any run in the app finish and look again a few
+  minutes later.
 
-Signing in does not start delivery. A tedi also has to be told to follow
-finished runs, and this row cannot do that yet. Until then, Delivery says
-**not set up**.
+To pick someone else, choose **Change tedi**. The new tedi replaces the old
+one. Choose **Stop** to stop the messages; the app stays connected.
+
+If the row says finished runs need their own sign-in, your organization signed
+in to the app earlier in a way that cannot send these messages. Choose
+**Connect** and sign in once more. The earlier sign-in stays as it is.
