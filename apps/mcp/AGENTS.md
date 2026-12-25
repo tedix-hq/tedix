@@ -182,8 +182,9 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
 
 App resolution (`src/resolution.ts`) serves a held app without waiting on
 apps/api when its epoch is confirmed. A request with no confirmed epoch waits
-up to 250 ms for the marker before resolving live without using the cache.
-The marker read can still finish in the background for later requests.
+up to 250 ms for the marker before starting a live lookup. If the marker
+finishes while that lookup is pending, a snapshot on the confirmed epoch
+can still serve the request. The unconfirmed live lookup never updates the cache.
 A copy past its one-minute TTL but under ten minutes old, on the
 current epoch, is served while one shared live lookup replaces it. That lookup
 waits for the foreground MCP response, including `tools/list`, then makes one

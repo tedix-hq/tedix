@@ -283,6 +283,36 @@ it("resolves live before the pre-tool deadline while a cold epoch read stays pen
 	expect(error).not.toHaveBeenCalled();
 });
 
+it.each([
+	{ epoch: null, expected: "snapshot" },
+	{ epoch: "obsolete", expected: "live" },
+])(
+	"checks the late marker before serving a snapshot ($expected)",
+	async ({ epoch, expected }) => {
+		vi.useFakeTimers();
+		const { bucket, ctx, resolve } = subdomainResolver(
+			`late-marker-${expected}`,
+			{ epoch },
+		);
+		const marker = Promise.withResolvers<null>();
+		bucket.head.mockReturnValueOnce(marker.promise);
+		const live = Promise.withResolvers<{ app: { id: string } }>();
+		getBySlugWithTools.mockReturnValueOnce(live.promise);
+
+		const result = resolve();
+		await vi.advanceTimersByTimeAsync(1_980);
+		expect(getBySlugWithTools).toHaveBeenCalledOnce();
+		marker.resolve(null);
+		await vi.advanceTimersByTimeAsync(0);
+		if (expected === "snapshot")
+			await expect(result).resolves.toMatchObject({ app: { id: "snapshot" } });
+		live.resolve({ app: { id: "live" } });
+		await expect(result).resolves.toMatchObject({ app: { id: expected } });
+		await ctx.drain();
+		expect(bucket.put).not.toHaveBeenCalled();
+	},
+);
+
 it("resolves live during an epoch outage, reports it once, and resumes cache reads on recovery", async () => {
 	vi.useFakeTimers();
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

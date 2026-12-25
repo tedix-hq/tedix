@@ -199,7 +199,7 @@ async function confirmedResolutionEpoch(
 			if (result === TIMED_OUT) return undefined;
 		}
 		// A purge or replacement detaches the entry. A slow read stays in
-		// waitUntil; this request takes the live path without snapshots.
+		// waitUntil; this request can start its live lookup.
 		if (
 			resolutionEpochs.get(cacheKey) === entry &&
 			entry.expiresAt > Date.now()
@@ -336,6 +336,40 @@ async function serveStaleResolutionOrThrow(
 		outcome: "unavailable",
 	});
 	throw error;
+}
+
+/** A late marker may unlock a snapshot before the already-started API read returns. */
+async function raceLateSnapshot(
+	env: CloudflareEnv,
+	cacheKey: string,
+	marker: ResolutionEpoch,
+	live: Promise<ResolvedApp | null>,
+): Promise<ResolvedApp | null> {
+	let finished = false;
+	const current = () =>
+		resolutionEpochs.get(cacheKey) === marker && marker.expiresAt > Date.now();
+	const snapshot = async () => {
+		await marker.pending;
+		if (finished || !current() || marker.epoch === undefined) return live;
+		const held = appResolutionCache.get(cacheKey);
+		if (held && held.epoch === marker.epoch) {
+			if (Date.now() < held.expiresAt) return held.value;
+			if (
+				held.value &&
+				Date.now() - held.cachedAt < APP_RESOLUTION_R2_HARD_TTL_MS
+			)
+				return held.value;
+			return live;
+		}
+		const copy = await readAppResolutionR2(env, cacheKey, marker.epoch);
+		return copy && current() ? copy.value : live;
+	};
+	try {
+		// A marker owned by an ended request cannot authorize a snapshot.
+		return await Promise.race([live, snapshot().catch(() => live)]);
+	} finally {
+		finished = true;
+	}
 }
 
 /** Read the last value for attribution without checking its TTL or epoch. */
@@ -477,6 +511,12 @@ export async function resolveCachedApp(
 				publish(durable.value, durable.cachedAt, false);
 				if (durable.stale) refreshInBackground();
 				return durable.value;
+			}
+			const marker = resolutionEpochs.get(cacheKey);
+			if (!canUseCache && marker?.pending && ctx) {
+				const live = runLive();
+				ctx.waitUntil(live.catch(() => {}));
+				return await raceLateSnapshot(env, cacheKey, marker, live);
 			}
 			const resolved = await runLive();
 			publish(resolved, Date.now(), true);
