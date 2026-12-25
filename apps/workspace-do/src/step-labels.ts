@@ -230,7 +230,8 @@ export function stepLabel(
 		},
 	};
 	const write =
-		(binding === "chat" && method === "cancelSchedule") ||
+		(binding === "chat" &&
+			["remind", "scheduleTask", "cancelSchedule"].includes(method)) ||
 		isWorkspaceFileAction(binding, method) ||
 		(binding === "outputs" &&
 			(method === "saveImage" || method === "generateImage")) ||

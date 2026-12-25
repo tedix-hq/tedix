@@ -2566,6 +2566,12 @@ describe("a guest tedi's own skills and tools", () => {
 					event.type === "step.finished" && event.stepId === card.stepId,
 			),
 		).toMatchObject({ status: "ok", summary: "Chat schedule cancelled" });
+		expect(
+			settled.find(
+				(event) =>
+					event.type === "step.started" && event.tool === "chat.remind",
+			),
+		).toMatchObject({ kind: "write" });
 	});
 
 	test("cancelling a tedi reminder reuses the held step in the same chat", async () => {
