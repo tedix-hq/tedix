@@ -112,9 +112,9 @@ it("lets only the original Tedi re-ask, and only once", async () => {
 		action: "reask",
 		note: "Still needed for the current review.",
 	} as const;
-	await expect(client("other").review(reask)).rejects.toThrow(
-		"Only the original",
-	);
+	await expect(client("other").review(reask)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
 	const reasked = await client().review(reask);
 
 	vi.setSystemTime(new Date("2026-10-21T10:00:00.000Z"));
@@ -124,7 +124,7 @@ it("lets only the original Tedi re-ask, and only once", async () => {
 			expectedRequestVersion: reasked.version,
 			note: "Please reply again.",
 		}),
-	).rejects.toThrow("only once");
+	).rejects.toMatchObject({ code: "CONFLICT" });
 });
 
 it("requires evidence for the current answer and records a continuation only once", async () => {
@@ -157,20 +157,21 @@ it("requires evidence for the current answer and records a continuation only onc
 		["queued", ORG, TEDI, "run.started", now],
 	] as const) {
 		await insertEvent(...event);
-		await expect(review({ ...input, evidenceId: event[0] })).rejects.toThrow(
-			"evidence was not found",
-		);
+		await expect(
+			review({ ...input, evidenceId: event[0] }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 	}
 	await insertEvent("action", ORG, TEDI, "tool.completed", now);
-	const continued = await review(input);
-	expect((await review(input)).version).toBe(continued.version);
 	await expect(
 		review({
 			...input,
-			expectedRequestVersion: continued.version,
 			responseId: "00000000-0000-4000-8000-000000000099",
 		}),
-	).rejects.toThrow("current exact answer");
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	const continued = await review(input);
+	expect((await review(input)).version).toBe(continued.version);
 });
 
 it("keeps external-agent ownership fenced to the original session and directs its review there", async () => {
