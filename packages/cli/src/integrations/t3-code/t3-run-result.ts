@@ -18,6 +18,11 @@ const fullReadInterval = 60_000;
 const runRecordGrace = 60_000;
 /** A turn's answer can be outside the short window used for polling. */
 const resultMessages = 40;
+/**
+ * How long a finished run waits for a read with its token counts. Only the
+ * projection has them; the CLI fallback of a busy T3 does not.
+ */
+const usageReadLimit = 2 * 60_000;
 const activeStatuses = new Set(["preparing", "queued", "starting", "running"]);
 /**
  * How long a finished run waits for the background tasks it left running. A
@@ -374,6 +379,7 @@ export function watchT3Turn(
 			let backoff = readInterval;
 			let backgroundSince: number | undefined;
 			let backgroundEndedAt: number | undefined;
+			let finishedSince: number | undefined;
 			const release = connection.hold();
 			void connection.connect().catch(() => {
 				// Reads fall back to the CLI while the connection backs off.
@@ -464,6 +470,12 @@ export function watchT3Turn(
 										Date.now() - backgroundSince < backgroundTaskLimit,
 								);
 						if (result && result.exit !== 2) {
+							finishedSince ??= Date.now();
+							if (
+								!state.providerTurns &&
+								Date.now() - finishedSince < usageReadLimit
+							)
+								return;
 							stop();
 							resolve(result);
 						}

@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
 	managedRequestSamples,
@@ -22,9 +22,14 @@ import {
 	isT3StatementFailure,
 	t3CliFailure,
 	t3Endpoint,
+	connection,
 } from "./t3-endpoint";
 import { t3Quota } from "./t3-quota";
-import { extractT3RunTelemetry, t3TurnResult } from "./t3-run-result";
+import {
+	extractT3RunTelemetry,
+	t3TurnResult,
+	watchT3Turn,
+} from "./t3-run-result";
 import { stopRetainedT3Turn, T3_INTERRUPT_STALE_MS } from "./t3-retained-turn";
 import { configSchema, type T3ThreadState } from "./t3-schemas";
 import { normalizeT3ThreadId } from "./t3-threads";
@@ -539,3 +544,65 @@ it("runs one T3 version check for preparations that start together", async () =>
 		else process.env.T3CODE_CLI_PATH = saved[1];
 	}
 });
+
+it("keeps a finished run open until a read has its token counts", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "t3-usage-"));
+	dirs.push(dir);
+	// The CLI fallback answers with the run's result but no telemetry.
+	const state = threadState({}, [
+		{ role: "assistant", runId: "run-1", text: "Done" },
+	]);
+	const cli = join(dir, "t3");
+	writeFileSync(cli, `#!/bin/sh\necho '${JSON.stringify(state)}'\n`, {
+		mode: 0o700,
+	});
+	const previous = process.env.T3CODE_CLI_PATH;
+	process.env.T3CODE_CLI_PATH = cli;
+	let projections = 0;
+	const spies = [
+		spyOn(connection, "hold").mockReturnValue(() => {}),
+		spyOn(connection, "connect").mockRejectedValue(new Error("offline")),
+		spyOn(connection, "thread").mockReturnValue({
+			id: "thread-1",
+			status: "completed",
+			latestRunId: "run-1",
+			activeRunId: null,
+			providerInstanceId: "claudeAgent",
+			modelSelection: { model: "test" },
+			worktreePath: null,
+			pendingRuntimeRequest: null,
+		} as unknown as ReturnType<typeof connection.thread>),
+		spyOn(connection, "request").mockImplementation(async () => {
+			if (++projections === 1) throw new T3Unavailable("busy");
+			return {
+				messages: state.messages,
+				providerTurns: [
+					{
+						id: "turn-1",
+						runAttemptId: "run-1",
+						status: "completed",
+						turnTokenUsage: { inputTokens: 100, outputTokens: 30 },
+					},
+				],
+			};
+		}),
+	];
+	try {
+		const read: T3ThreadState[] = [];
+		const result = await watchT3Turn(
+			"thread-1",
+			"run-1",
+			(next) => read.push(next),
+			new AbortController().signal,
+		);
+		expect(result).toEqual({ exit: 0, message: "Done" });
+		expect(extractT3RunTelemetry(read.at(-1)!, "run-1").usage).toMatchObject({
+			input: 100,
+			output: 30,
+		});
+	} finally {
+		for (const spy of spies) spy.mockRestore();
+		if (previous === undefined) delete process.env.T3CODE_CLI_PATH;
+		else process.env.T3CODE_CLI_PATH = previous;
+	}
+}, 20_000);

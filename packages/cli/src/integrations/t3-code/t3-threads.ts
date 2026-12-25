@@ -54,6 +54,7 @@ export async function showT3Thread(sessionKey: string, messages = 4) {
 	const threadId = normalizeT3ThreadId(sessionKey);
 	if (!connection.thread(threadId))
 		await connection.waitLive(firstSnapshotWait);
+	let projected: Awaited<ReturnType<typeof projectT3Thread>> | undefined;
 	if (connection.thread(threadId)) {
 		try {
 			const state = await projectT3Thread(threadId, messages);
@@ -65,12 +66,19 @@ export async function showT3Thread(sessionKey: string, messages = 4) {
 				state.messages.some(
 					(row) => row.role === "assistant" && row.runId === thread.latestRunId,
 				);
-			if (thread.threadId === threadId && answered) return state;
+			if (thread.threadId === threadId) {
+				if (answered) return state;
+				projected = state;
+			}
 		} catch {
 			// Fall back to the CLI below.
 		}
 	}
-	return showT3ThreadCli(threadId, messages);
+	const state = await showT3ThreadCli(threadId, messages);
+	if (!projected) return state;
+	// The CLI reports no run telemetry, so the projection's counts are kept.
+	const { attempts, providerTurns, turnItems } = projected;
+	return { ...state, attempts, providerTurns, turnItems };
 }
 
 async function showT3ThreadCli(threadId: string, messages: number) {
