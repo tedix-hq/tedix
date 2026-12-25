@@ -23,10 +23,16 @@ const WriteGrantsSchema = z.record(
 			})
 			.optional(),
 		stores: z
-			.strictObject({
-				intents: z.int().nonnegative(),
-				subscriptions: z.int().nonnegative(),
-			})
+			.union([
+				z.strictObject({
+					intents: z.int().nonnegative(),
+					subscriptions: z.int().nonnegative(),
+				}),
+				z.strictObject({
+					maxIntents: z.int().positive(),
+					subscriptions: z.int().nonnegative(),
+				}),
+			])
 			.optional(),
 		migration: z
 			.strictObject({

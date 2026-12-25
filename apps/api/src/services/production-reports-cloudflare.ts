@@ -253,7 +253,9 @@ async function listStoredObjectIds(
 
 export async function runStoreInspection(
 	input: ProductionReportRunInput,
-	approved: { intents: number; subscriptions: number },
+	approved:
+		| { intents: number; subscriptions: number }
+		| { maxIntents: number; subscriptions: number },
 ): Promise<ProductionReportRun> {
 	const env = input.context.env;
 	const credentials = cloudflareReportCredentials(env);
@@ -275,7 +277,9 @@ export async function runStoreInspection(
 		inventory("McpSubscriptionDurableObject"),
 	]);
 	if (
-		intents.length !== approved.intents ||
+		("maxIntents" in approved
+			? intents.length > approved.maxIntents
+			: intents.length !== approved.intents) ||
 		subscriptions.length !== approved.subscriptions ||
 		new Set(intents).size !== intents.length ||
 		new Set(subscriptions).size !== subscriptions.length
@@ -285,11 +289,26 @@ export async function runStoreInspection(
 		.update(JSON.stringify([intents, subscriptions]))
 		.digest("hex");
 	const targets = [...subscriptions, ...intents];
+	// Bind a bounded grant to the exact sorted inventory before opening any owner.
+	if ("maxIntents" in approved && !input.cursor) {
+		return {
+			rows: [
+				{
+					intents: intents.length,
+					subscriptions: subscriptions.length,
+					inspected: 0,
+				},
+			],
+			complete: targets.length === 0,
+			nextCursor: targets.length ? version + ":0" : null,
+			store: null,
+		};
+	}
 	const start = input.cursor ? Number(input.cursor.split(":")[1]) : 0;
 	if (
 		input.cursor &&
 		(!Number.isSafeInteger(start) ||
-			start < 1 ||
+			start < ("maxIntents" in approved ? 0 : 1) ||
 			start >= targets.length ||
 			input.cursor !== version + ":" + start)
 	)

@@ -58,7 +58,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	inspect_signin_wallet_stores: {
 		title: "Check sign-in and subscription store baselines (writes)",
 		description:
-			"Writes. Checks the approved inventory, upgrades older tables inside each store and rolls back if saved records change. Returns counts only. Follow each cursor until complete.",
+			"Writes. With a sign-in limit, the first page records the exact inventory without opening stores. Follow each cursor to verify the same inventory and upgrade older tables. Changes to saved records roll back the upgrade. Returns counts only.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 25000,

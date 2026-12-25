@@ -538,12 +538,13 @@ describe("production reports", () => {
 	});
 
 	it("rejects changed store counts before either owner opens and counts verified stores only", async () => {
+		let savedId = "saved";
 		vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {
 			const path = new URL(String(request)).pathname;
 			return Response.json({
 				success: true,
 				result: path.endsWith("/objects")
-					? [{ id: "saved", hasStoredData: true }]
+					? [{ id: savedId, hasStoredData: true }]
 					: [
 							{ id: "intent", class: "SessionIntentOwner" },
 							{ id: "wallet", class: "McpSubscriptionDurableObject" },
@@ -569,8 +570,23 @@ describe("production reports", () => {
 		await expect(
 			runStoreInspection(input, { intents: 2, subscriptions: 1 }),
 		).rejects.toThrow("inventory changed");
+		const bounded = { maxIntents: 2, subscriptions: 1 };
+		const snapshot = await runStoreInspection(input, bounded);
+		expect(snapshot.rows).toEqual([
+			{ intents: 1, subscriptions: 1, inspected: 0 },
+		]);
+		const resume = { ...input, cursor: snapshot.nextCursor! };
+		savedId = "replacement";
+		await expect(runStoreInspection(resume, bounded)).rejects.toThrow(
+			"inventory or cursor changed",
+		);
+		savedId = "saved";
 		expect(open).not.toHaveBeenCalled();
 		expect(inspect).not.toHaveBeenCalled();
+		await expect(runStoreInspection(resume, bounded)).resolves.toMatchObject({
+			complete: true,
+			rows: [{ inspected: 2 }],
+		});
 		await expect(
 			runStoreInspection(input, { intents: 1, subscriptions: 1 }),
 		).resolves.toMatchObject({
