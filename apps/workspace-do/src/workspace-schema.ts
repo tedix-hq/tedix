@@ -6,9 +6,13 @@ import { PERSON_CHATS_SCHEMA } from "./person-chats";
 import type { WorkspaceStorage } from "./runtime";
 import { STAGED_SCHEMA } from "./staged-change-schema";
 import { WEB_SCHEMA } from "./web";
+import {
+	WITHHELD_SCHEMA,
+	withholdStoredBillingFigures,
+} from "./withheld-billing";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 10;
+export const WORKSPACE_SCHEMA_VERSION = 11;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -137,6 +141,7 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 	storage.run(STAGED_SCHEMA);
 	storage.run(MEMORY_SCHEMA);
 	storage.run(ACTIVITY_SCHEMA);
+	storage.run(WITHHELD_SCHEMA);
 	// CREATE TABLE IF NOT EXISTS leaves an older table's columns alone. Local
 	// installs upgrade from any saved version, and some stores are already
 	// marked version 8 without these columns, so check every one.
@@ -155,6 +160,7 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		)
 			storage.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 	}
+	withholdStoredBillingFigures(storage);
 	storage.run(
 		"INSERT OR REPLACE INTO workspace_schema_version (slot, version, applied_at) VALUES (1, ?, ?)",
 		WORKSPACE_SCHEMA_VERSION,

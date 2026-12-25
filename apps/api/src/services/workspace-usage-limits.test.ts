@@ -5,7 +5,8 @@ import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../test/core-postgres";
-import { usageLimitPlans } from "../lib/plan-limits";
+import { getAgentUsageContract } from "../rpc/routers/billing/usage";
+import { getUsageLimitsContract } from "../rpc/routers/billing/usage-limits";
 import { workspaceSenderContext } from "./workspace-sender";
 import { readWorkspaceUsageLimits } from "./workspace-usage-limits";
 
@@ -16,7 +17,7 @@ const reading = (usedPercent: number, observedAt: number, label?: string) => ({
 	windows: [{ name: "Weekly", usedPercent, resetAt: Date.parse("2030-01-01") }],
 });
 
-it("shows a sender with billing access their own organization's Usage > Limits, and nobody else's", async () => {
+it("keeps the figures on the person's own Usage page and tells a chat only whether its sender may open it", async () => {
 	const { db, engine, url } = await migratedCoreFixture();
 	await seedCoreOrganizations(db, "org-1", "org-2");
 	const env = {
@@ -61,39 +62,59 @@ it("shows a sender with billing access their own organization's Usage > Limits, 
 		organizationId = "org-1",
 	) => {
 		const input = { organizationId, workspaceId, userId, turnId: "turn-1" };
+		// The person's own request, as the Usage page makes it.
+		const own = async () => {
+			const { context } = await workspaceSenderContext(env, input, "test");
+			return { ...context, workspaceAgentTurnId: undefined };
+		};
 		return {
 			limits: () =>
 				withCoreStore(env, () => readWorkspaceUsageLimits(env, input)),
 			usagePage: () =>
+				withCoreStore(env, async () =>
+					call(getUsageLimitsContract, undefined, { context: await own() }),
+				),
+			/** The same reads under the person's authority, made by a chat turn. */
+			inChat: (procedure: "limits" | "usage") =>
 				withCoreStore(env, async () => {
 					const { context } = await workspaceSenderContext(env, input, "test");
-					const { getAgentUsageContract } =
-						await import("../rpc/routers/billing/usage");
-					return call(getAgentUsageContract, { period: "7d" }, { context });
+					return procedure === "limits"
+						? call(getUsageLimitsContract, undefined, { context })
+						: call(getAgentUsageContract, { period: "7d" }, { context });
 				}),
 		};
 	};
 
-	const page = usageLimitPlans(
-		(await as("admin", "ws-private").usagePage()).limits,
-	);
-	for (const workspaceId of ["ws-private", "ws-shared"]) {
-		const result = await as("admin", workspaceId).limits();
-		if (result.status !== "limits") throw new Error(result.message);
-		expect(result.limits.plans).toEqual(page);
-	}
+	const { plans } = await as("admin", "ws-private").usagePage();
 	const used = Object.fromEntries(
-		page.map((plan) => [plan.name, plan.windows[0]?.usedPercent]),
+		plans.map((plan) => [plan.name, plan.windows[0]?.usedPercent]),
 	);
 	expect(used).toMatchObject({ "Claude Max": 27, "Team plan": 61 });
 	expect(used.Codex).toBeUndefined();
 
+	// The same person in a chat, private or shared: no figure leaves the API.
+	for (const workspaceId of ["ws-private", "ws-shared"]) {
+		expect(await as("admin", workspaceId).limits()).toEqual({
+			status: "available",
+		});
+		for (const procedure of ["limits", "usage"] as const)
+			await expect(
+				as("admin", workspaceId).inChat(procedure),
+			).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: expect.stringContaining("/usage"),
+			});
+	}
+
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	onTestFinished(() => warn.mockRestore());
-	const denied = await as("robin", "ws-shared").limits();
-	expect(denied).toEqual({
+	const denied = {
 		status: "refused",
 		message: expect.stringContaining("billing:read"),
+	};
+	expect(await as("robin", "ws-shared").limits()).toEqual(denied);
+	await expect(as("robin", "ws-shared").usagePage()).rejects.toMatchObject({
+		code: "FORBIDDEN",
 	});
 	for (const refused of [
 		// Another organization's admin, in either direction, and a former admin.
@@ -107,12 +128,12 @@ it("shows a sender with billing access their own organization's Usage > Limits, 
 			message: expect.stringContaining("Nothing was read"),
 		});
 
-	// Run history being unreadable does not take the limits with it.
+	// Losing billing access takes effect on the next read, in chat and out.
 	await engine.exec(
-		"ALTER TABLE work_attempts RENAME TO work_attempts_unavailable; ALTER TABLE work_attempt_outcomes RENAME TO work_attempt_outcomes_unavailable;",
+		"UPDATE organization_members SET role = 'member' WHERE id = 'm-admin'",
 	);
-	await expect(as("admin", "ws-shared").usagePage()).rejects.toThrow();
-	expect(await as("admin", "ws-shared").limits()).toMatchObject({
-		status: "limits",
+	expect(await as("admin", "ws-private").limits()).toEqual(denied);
+	await expect(as("admin", "ws-private").usagePage()).rejects.toMatchObject({
+		code: "FORBIDDEN",
 	});
 });

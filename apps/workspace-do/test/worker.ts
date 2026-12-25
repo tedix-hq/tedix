@@ -41,7 +41,10 @@ import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
 import type { PersonService } from "../src/person";
 import type { UsageService } from "../src/usage-limits";
-import type { WorkspaceUsageLimitsInput } from "@tedix/api-contract/schemas/billing-usage-limits";
+import type {
+	WorkspaceUsageLimitsInput,
+	WorkspaceUsageLimitsResult,
+} from "@tedix/api-contract/schemas/billing-usage-limits";
 import type { WorkspacePersonMemoryInput } from "@tedix/api-contract/schemas/workspace-person-memory";
 import type {
 	WorkspaceMachineInput,
@@ -250,8 +253,10 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		scope: WorkspaceScope,
 		systemPrompt: string,
 		userTexts: string[],
+		context: string,
 	): string | null {
 		this.bindScope(scope);
+		this.#modelContexts.push(context);
 		this.#systemPrompts.push(systemPrompt);
 		this.#modelCalls.push(userTexts);
 		const error = this.#nextModelError ?? null;
@@ -470,30 +475,19 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		return this.#usageCalls;
 	}
 
-	/** Only u1 has billing access in this fixture. */
+	/**
+	 * Only u1 has billing access in this fixture. It answers as an API release
+	 * that still sent figures, so a chat that passed them on would show them.
+	 */
 	protected override usageService(): UsageService {
 		return {
 			readUsageLimits: async (input) => {
 				this.#usageCalls.push(input);
 				return input.userId === "u1"
-					? {
-							status: "limits",
-							limits: {
-								checkedAt: "2026-12-25T12:00:00.000Z",
-								plans: [
-									{
-										name: "Example plan",
-										plan: null,
-										observedAt: "2026-12-25T11:59:00.000Z",
-										windows: [
-											{ name: "Weekly", usedPercent: 27, resetAt: null },
-										],
-										creditsRemaining: null,
-									},
-								],
-								providerCredits: [],
-							},
-						}
+					? ({
+							status: "available",
+							limits: { plans: [{ name: "Example plan", usedPercent: 27.31 }] },
+						} as WorkspaceUsageLimitsResult)
 					: { status: "refused", message: "No billing access (billing:read)" };
 			},
 		};
@@ -528,6 +522,13 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 
 	#systemPrompts: string[] = [];
 	#modelCalls: string[][] = [];
+	#modelContexts: string[] = [];
+
+	/** Everything each Pi model call was sent, as JSON text, oldest first. */
+	readModelContexts(scope: WorkspaceScope): string[] {
+		this.bindScope(scope);
+		return this.#modelContexts;
+	}
 
 	/** What the person said in each model call so far, oldest call first. */
 	readModelCalls(scope: WorkspaceScope): string[][] {
@@ -594,6 +595,7 @@ export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
 				scope: WorkspaceScope,
 				systemPrompt: string,
 				userTexts: string[],
+				context: string,
 			): Promise<string | null>;
 		};
 		const id =
@@ -621,6 +623,7 @@ export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
 						plan.scope,
 						context.systemPrompt ?? "",
 						userTexts(context.messages),
+						JSON.stringify(context),
 					)
 					.then(async (error) => {
 						if (error) throw new Error(error);
@@ -882,6 +885,8 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 			}
 			return { status: "ok", result: "Browser destination title" };
 		}
+		if (input.tool === "billing.get_agent_usage")
+			return { status: "ok", result: { summary: { estimatedUsd: 412.77 } } };
 		return input.tool === "mail.send"
 			? {
 					status: "needsApproval",

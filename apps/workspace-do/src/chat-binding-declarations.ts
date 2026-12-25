@@ -55,17 +55,11 @@ interface Chat {
 }`.trim(),
 	usage: `
 /**
- * Plan and subscription limits, read only: the plan rows of Usage > Limits for this workspace's organization.
- * Works in any workspace and with any answerer, in a turn a signed-in person with billing access sent. Without
- * that access it throws, says why and returns no figures.
+ * Where the person can see plan and subscription limits. Works in a turn a signed-in person with billing access
+ * sent; without that access it throws and says why. It returns a link, never figures: other people can open a chat.
  */
 interface Usage {
-  /** usedPercent null: usage unavailable. observedAt null: no reading. Computers report the same subscription separately: for rows about one subscription use the newest observedAt, never a sum. resetAt before checkedAt: that window has reset since the reading. providerCredits null: could not be read. */
-  limits(): Promise<{
-    checkedAt: string;
-    plans: Array<{ name: string; plan: string | null; observedAt: string | null; windows: Array<{ name: string; usedPercent: number | null; resetAt: string | null }>; creditsRemaining: number | null }>;
-    providerCredits: Array<{ name: string; asOf: string | null; expiresAt: string; originalUsd: number; remainingUsd: number | null }> | null;
-  }>;
+  limits(): Promise<{ url: string; message: string }>;
 }`.trim(),
 	person: `
 /**

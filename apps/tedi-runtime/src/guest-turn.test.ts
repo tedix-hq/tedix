@@ -80,7 +80,7 @@ for (const refused of [
 	assert.equal((await guestToolRun.call(host, refused)).status, "refused");
 assert.equal(toolCalls, 0);
 
-const usage = { groups: [{ costUsd: 12.34 }], credits: [{ credits: 56 }] };
+const usage = { groups: [{ id: "w1" }], more: [{ count: 56 }] };
 const usageHost: GuestTurnHost = {
 	...host,
 	getMcpRuntime: async () => ({
@@ -93,7 +93,7 @@ const usageHost: GuestTurnHost = {
 assert.deepEqual(
 	await guestToolRun.call(usageHost, {
 		...organizationTurn,
-		tool: "tedix.get_agent_usage",
+		tool: "tedix.list_work_items",
 		args: { period: "7d" },
 	}),
 	{ status: "ok", result: usage },

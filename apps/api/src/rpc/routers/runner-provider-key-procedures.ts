@@ -7,7 +7,10 @@ import { testProviderKey as runProviderKeyTest } from "../../services/provider-k
 import { bedrockKeyTestModel } from "../../services/provider-key-test-models";
 import { providerTestGuard } from "../../services/provider-test-guard";
 import { requireOrgId } from "../org-scope";
-import { withAuthorization } from "../orpc-authorization";
+import {
+	withAuthorization,
+	withPrivateBillingFigures,
+} from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
 import { requireOwner } from "./runner-policy-procedures";
 import { savedKeySecret } from "./runner-saved-key-secret";
@@ -86,7 +89,8 @@ export const listProviderKeyModels = os.listProviderKeyModels
 	});
 
 export const getProviderKeySpend = os.getProviderKeySpend
-	.use(withAuthorization("tedis:read", "work:read"))
+	.use(withPrivateBillingFigures)
+	.use(withAuthorization(["tedis:read", "billing:read"], "work:read"))
 	.handler(({ context, input }) =>
 		readProviderKeySpendReport(context.db, requireOrgId(context), input),
 	);

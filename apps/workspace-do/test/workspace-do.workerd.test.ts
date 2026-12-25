@@ -2412,57 +2412,248 @@ test("a machine file read reaches the original turn as its addressed tedi after 
 	]);
 });
 
-test("a fresh chat reads plan limits as its sender, and a refusal shows no figures", async () => {
-	const READ = `export default async ({usage}) => usage.limits().catch(e => e.message)`;
+/** Every synthetic billing figure the fixtures and scripts below use. */
+const FIGURES = /27\.31|72\.69|412\.77/;
+
+/** Everything a reader, search or the model gets from one chat, as text. */
+async function chatText(
+	ws: Stub,
+	own: WorkspaceScope,
+	conversationId: string,
+	turnIds: string[],
+	viewer = "u2",
+) {
+	// A colleague without billing access.
+	await fixtureSql(
+		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES ('fixture-u2', ?, 'u2', 'u2@example.test', 'member', 'active', 'human') ON CONFLICT DO NOTHING",
+		own.organizationId,
+	).run();
+	const socket = await openWorkspaceSocket(ws, own, viewer);
+	const replay = collectFrames(socket);
+	replay.send({ type: "subscribe", conversationId, cursor: null });
+	await replay.got({ type: "caught_up", conversationId });
+	socket.close();
+	return JSON.stringify([
+		replay.frames,
+		await ws.readEvents(own, { conversationId }),
+		await ws.readMessages(own, conversationId),
+		await Promise.all(turnIds.map((id) => ws.readTurn(own, id))),
+		await ws.listConversations(own),
+		await runInDurableObject(ws, (_instance, { storage }) => [
+			storage.sql.exec("SELECT * FROM binding_calls").toArray(),
+			storage.kv.get(`compaction:${conversationId}`) ?? null,
+		]),
+	]);
+}
+
+test("billing figures never reach a chat, its readers or its model, even for a sender who may read them", async () => {
+	const READ = `export default async ({usage, tedi}) => [
+		await usage.limits().catch(e => e.message),
+		await tedi.call({ tool: "billing.get_agent_usage" }).catch(e => e.message),
+	]`;
 	const ask = async (
 		own: WorkspaceScope,
 		actor: { actorKind: "user" | "tedi"; actorId: string; tediId?: string },
 	) => {
 		const ws = workspace(own);
-		await scriptTool(ws, own, READ, "Done");
+		const socket = await openWorkspaceSocket(ws, own);
+		const live = collectFrames(socket);
+		await scriptTool(ws, own, READ, "Open [Usage](/usage).");
 		const { turnId, conversationId } = await ws.sendTurn(own, {
 			...actor,
 			text: "How much of our plan is left?",
 		});
 		await expectFinished(ws, own, turnId);
-		return {
-			turnId,
-			events: JSON.stringify(await ws.readEvents(own, { conversationId })),
-			usage: await ws.readUsageCalls(own),
-			machine: await ws.readMachineCalls(own),
-		};
+		await live.got({ type: "turn.finished", turnId });
+		socket.close();
+		return { ws, turnId, conversationId, live: JSON.stringify(live.frames) };
 	};
 	const shared = await newWorkspaceScope();
 	const own = await newWorkspaceScope();
 	await privateTo(own, "u1");
+	const guest = await newWorkspaceScope();
+	await fixtureSql(
+		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+	).run();
 	const u1 = { actorKind: "user", actorId: "u1" } as const;
 	for (const [scope, actor] of [
 		[shared, u1],
 		[own, u1],
-		[await newWorkspaceScope(), { ...u1, tediId: "tedi1" }],
+		[guest, { ...u1, tediId: "tedi1" }],
 	] as const) {
-		const read = await ask(scope, actor);
-		expect(read.events).toContain("Example plan");
-		expect(read.usage).toEqual([
-			{ ...scope, userId: "u1", turnId: read.turnId },
+		const { ws, turnId, conversationId, live } = await ask(scope, actor);
+		expect(await ws.readUsageCalls(scope)).toEqual([
+			{ ...scope, userId: "u1", turnId },
 		]);
-		expect(read.machine).toEqual([]);
+		expect(await ws.readMachineCalls(scope)).toEqual([]);
+		expect(live).toContain("/usage");
+		expect(live).not.toMatch(FIGURES);
+
+		await ws.scriptModel(scope, [{ text: "It is on that page." }]);
+		const next = await ws.sendTurn(scope, {
+			...actor,
+			conversationId,
+			text: "And the number?",
+		});
+		await expectFinished(ws, scope, next.turnId);
+		const contexts = await ws.readModelContexts(scope);
+		expect(contexts.at(-1)).toContain("How much of our plan is left?");
+		expect(contexts.join()).not.toMatch(FIGURES);
+
+		// Later shared with the organization: another member opens the history.
+		await fixtureSql(
+			"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+			scope.workspaceId,
+		).run();
+		const text = await chatText(ws, scope, conversationId, [
+			turnId,
+			next.turnId,
+		]);
+		expect(text).toContain("The person can see the figures on the Limits tab");
+		expect(text).not.toMatch(FIGURES);
 	}
 
-	const denied = await ask(await newWorkspaceScope(), {
-		actorKind: "user",
-		actorId: "u2",
-	});
-	expect(denied.events).toContain("No billing access (billing:read)");
-	expect(denied.events).not.toContain("Example plan");
+	const deniedScope = await newWorkspaceScope();
+	const denied = await ask(deniedScope, { actorKind: "user", actorId: "u2" });
+	expect(denied.live).toContain("No billing access (billing:read)");
+	expect(denied.live).not.toContain("Limits tab of this page");
 
 	// No signed-in person sent it: the API is not asked at all.
-	const unattended = await ask(await newWorkspaceScope(), {
+	const unattendedScope = await newWorkspaceScope();
+	const unattended = await ask(unattendedScope, {
 		actorKind: "tedi",
 		actorId: "tedi1",
 	});
-	expect(unattended.events).toContain("Plan limits can be read only");
-	expect(unattended.usage).toEqual([]);
+	expect(unattended.live).toContain("Plan limits can be opened only");
+	expect(await unattended.ws.readUsageCalls(unattendedScope)).toEqual([]);
+});
+
+test("a chat that already holds billing figures stops showing them, and keeps the originals unserved", async () => {
+	const { source, target, from, to } = await transferWorkspaces();
+	await privateTo(source, "u1");
+	const FIGURE_READ = `export default async ({usage}) => { await usage.limits(); return { usedPercent: "27.31%" } }`;
+	const chat = async (
+		text: string,
+		steps: ScriptStep[],
+		conversationId?: string,
+	) =>
+		runFinishedTurn(from, source, text, steps, {
+			...(conversationId ? { conversationId } : {}),
+		});
+	const first = await chat("How much of our plan is left?", [
+		{ code: FIGURE_READ },
+		{ text: "You have used 27.31% of the plan." },
+	]);
+	const { conversationId } = first;
+	const later = await chat(
+		"So how much is left?",
+		[{ text: "72.69% is left." }],
+		conversationId,
+	);
+	const clean = await chat(
+		"Draft the notice.",
+		[{ text: "The notice is ready." }],
+		conversationId,
+	);
+	const other = await chat("How far is the draft?", [
+		{ text: "The draft is 50% done." },
+	]);
+	const turnIds = [first.turnId, later.turnId, clean.turnId];
+	expect(await chatText(from, source, conversationId, turnIds, "u1")).toMatch(
+		FIGURES,
+	);
+	await runInDurableObject(from, (_instance, { storage }) => {
+		// As a release that journaled and summarized the figures left them.
+		storage.sql.exec(
+			"UPDATE binding_calls SET result = ? WHERE tool = 'usage.limits'",
+			JSON.stringify({ ok: true, value: { usedPercent: 27.31 } }),
+		);
+		storage.sql.exec(
+			"INSERT INTO events (conversation_id, turn_id, at, type, body) VALUES (?, ?, 'now', 'view.shown', ?)",
+			conversationId,
+			first.turnId,
+			JSON.stringify({
+				type: "view.shown",
+				turnId: first.turnId,
+				viewId: "v1",
+				appSlug: "views",
+				resourceUri: "ui://views/table",
+				title: "Plans",
+				toolResult: { rows: [["Example plan", 27.31]] },
+			}),
+		);
+		storage.kv.put(`compaction:${conversationId}`, "They used 27.31%.");
+		storage.sql.exec("DROP TABLE withheld_records");
+		storage.sql.exec("UPDATE workspace_schema_version SET version = 10");
+	});
+	await evictDurableObject(from);
+	await fixtureSql(
+		"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+		source.workspaceId,
+	).run();
+
+	const text = await chatText(from, source, conversationId, turnIds);
+	expect(text).not.toMatch(FIGURES);
+	expect(text).toContain("no longer shown in the chat");
+	for (const kept of [
+		"How much of our plan is left?",
+		"So how much is left?",
+		"The notice is ready.",
+	])
+		expect(text).toContain(kept);
+	expect(
+		await chatText(from, source, other.conversationId, [other.turnId]),
+	).toContain("The draft is 50% done.");
+
+	await from.scriptModel(source, [{ text: "Sent." }]);
+	const next = await from.sendTurn(source, {
+		actorKind: "user",
+		actorId: "u2",
+		conversationId,
+		text: "Send the notice.",
+	});
+	await expectFinished(from, source, next.turnId);
+	const context = (await from.readModelContexts(source)).at(-1);
+	expect(context).toContain("The notice is ready.");
+	expect(context).not.toMatch(FIGURES);
+
+	const originals = () =>
+		runInDurableObject(from, (_instance, { storage }) =>
+			storage.sql
+				.exec<{ source: string; record: string }>(
+					"SELECT source, record FROM withheld_records WHERE conversation_id = ?",
+					conversationId,
+				)
+				.toArray(),
+		);
+	const kept = await originals();
+	for (const store of [
+		"events",
+		"messages",
+		"turns",
+		"binding_calls",
+		"compaction",
+	])
+		expect(
+			kept.some((row) => row.source === store && FIGURES.test(row.record)),
+			store,
+		).toBe(true);
+
+	const moved = await from.moveConversation(
+		source,
+		conversationId,
+		target.workspaceId,
+	);
+	if (!moved.ok) throw new Error(moved.reason);
+	const movedText = await chatText(
+		to,
+		target,
+		moved.destination.conversationId,
+		turnIds,
+	);
+	expect(movedText).toContain("no longer shown in the chat");
+	expect(movedText).not.toMatch(FIGURES);
+	expect(await originals()).toEqual(kept);
 });
 
 test("personal memory is read only in a workspace nobody but the sender can open", async () => {

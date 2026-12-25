@@ -34,7 +34,10 @@ export const UsageLimitsSchema = z.object({
 });
 export type UsageLimits = z.infer<typeof UsageLimitsSchema>;
 
-/** A workspace chat's read, for the signed-in person who sent the turn. */
+/**
+ * A workspace chat asks whether the person who sent the turn may read the
+ * limits. The reply never carries a figure: other people can open the chat.
+ */
 export const WorkspaceUsageLimitsInputSchema = z.strictObject({
 	organizationId: z.string().min(1),
 	workspaceId: z.string().min(1),
@@ -46,5 +49,5 @@ export type WorkspaceUsageLimitsInput = z.input<
 >;
 
 export type WorkspaceUsageLimitsResult =
-	| { status: "limits"; limits: UsageLimits }
+	| { status: "available" }
 	| { status: "refused"; message: string };

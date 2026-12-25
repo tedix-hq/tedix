@@ -168,7 +168,7 @@ export function workspaceToolGuidance(input: {
 export const WORKSPACE_TOOLS_NOTE = workspaceToolGuidance({});
 
 const PLAN_LIMITS_NOTE =
-	"Plan and subscription limits are never read from a machine or a coding app on it: call get_usage_limits. If it is not authorized, say that billing access is missing and stop.";
+	"Billing figures (costs, credits, usage and plan or subscription limits) are not given to you, because other people can read your answers. Link [Usage](/usage), where people with billing access see them, and stop. Never look for them on a machine or in a coding app on it.";
 
 const MACHINE_APPROVAL_NOTE =
 	"If a command in your assigned checkout waits for approval, continue independent work there without retrying the command. For other approval requests, tell the person and end the turn for the computer owner to decide.";

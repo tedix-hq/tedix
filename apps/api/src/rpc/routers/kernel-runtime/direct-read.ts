@@ -11,6 +11,11 @@ import type {
 	ExecuteHomeReadOnlyToolOutput,
 	HomeReadOnlyApp,
 } from "@tedix/api-contract/schemas/kernel-runtime";
+import {
+	BILLING_FIGURES_PATH,
+	endpointReturnsBillingFigures,
+} from "@tedix/api-contract/utils/billing-figure-tools";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
@@ -291,6 +296,16 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 				if (!storedTool || !storedReadOnly(storedTool.annotations)) {
 					throw new DirectReadFailure(
 						`Tool "${input.toolName}" is not declared read-only`,
+						"policy",
+						false,
+					);
+				}
+				// The receipt stays in the Home transcript, which others may open.
+				if (
+					endpointReturnsBillingFigures(asRecord(storedTool.config)?.endpoint)
+				) {
+					throw new DirectReadFailure(
+						`Billing figures are not saved in a conversation. Open ${BILLING_FIGURES_PATH} to see them.`,
 						"policy",
 						false,
 					);

@@ -13,7 +13,15 @@ import {
 } from "@tedix/mcp-shared/protocol";
 import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
 import type { BaseContext } from "../../orpc";
-import { listReadOnlyToolsRoute } from "./direct-read";
+import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
+import {
+	insertKernelRuntimeEvent,
+	insertKernelRuntimeEventWithStatus,
+} from "../kernel/kernel-event-writes";
+import {
+	executeReadOnlyToolRoute,
+	listReadOnlyToolsRoute,
+} from "./direct-read";
 import {
 	directReadConnectionRequirement,
 	reconcileLiveReadOnlyTools,
@@ -29,6 +37,8 @@ import {
 vi.mock("@tedix/db/queries/apps", { spy: true });
 vi.mock("@tedix/db/queries/app-records", { spy: true });
 vi.mock("./direct-read-mcp", { spy: true });
+vi.mock("../kernel/kernel-event-rows", { spy: true });
+vi.mock("../kernel/kernel-event-writes", { spy: true });
 
 it("warns once per failing app and keeps every unverified tool unavailable", async () => {
 	const apps = ["calendar", "notebook"].map((slug) => ({
@@ -389,4 +399,54 @@ it("binds direct-read tool calls to the current MCP protocol revision", async ()
 			[MCP_CLIENT_CAPABILITIES_META_KEY]: {},
 		},
 	});
+});
+
+it("keeps billing figures out of a Home conversation, even for an owner", async () => {
+	const saved: unknown[] = [];
+	const save = async (_context: unknown, event: object) => {
+		saved.push(event);
+		return event;
+	};
+	vi.mocked(ensureHomeConversationAccess).mockResolvedValue(undefined as never);
+	vi.mocked(insertKernelRuntimeEvent).mockImplementation(save as never);
+	vi.mocked(insertKernelRuntimeEventWithStatus).mockImplementation((async (
+		context: unknown,
+		event: object,
+	) => ({ event: await save(context, event), inserted: true })) as never);
+	vi.mocked(getAppsBySlugsWithTools).mockResolvedValue([
+		{
+			app: { slug: "billing", organizationId: "org" },
+			tools: [
+				{
+					toolId: "get_usage_limits",
+					annotations: { readOnlyHint: true },
+					config: { transport: "rpc", endpoint: "billing/getUsageLimits" },
+				},
+			],
+		},
+	] as unknown as Awaited<ReturnType<typeof getAppsBySlugsWithTools>>);
+	const edge = vi
+		.mocked(callDirectReadMcp)
+		.mockResolvedValue({ structuredContent: { usedPercent: 27.31 } } as never);
+	edge.mockClear();
+	const reply = await createRouterClient(executeReadOnlyToolRoute, {
+		context: {
+			authType: "user",
+			db: {},
+			env: {},
+			organizationId: "org",
+			userRole: "owner",
+			user: { sub: "owner", permissions: [], roles: [] },
+			headers: new Headers(),
+		} as unknown as BaseContext,
+	})({
+		conversationId: "home-1",
+		idempotencyKey: "read-1",
+		appSlug: "billing",
+		toolName: "get_usage_limits",
+		arguments: {},
+	});
+	expect(edge).not.toHaveBeenCalled();
+	expect(reply.receiptMessage.content).toContain("/usage");
+	expect(JSON.stringify([reply, saved])).not.toContain("27.31");
 });

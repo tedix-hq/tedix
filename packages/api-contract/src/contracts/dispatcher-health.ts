@@ -67,7 +67,7 @@ export const dispatcherHealthContract = oc
 				path: "/reports",
 				summary: "List current dispatcher lane health",
 				description:
-					"Each runner lane's latest report, with stale and ageSeconds for missed heartbeats. The supervisor row (executor `supervisor`) carries duty.machineEvents: counts and recent watchdog kills, runner exits, supervisor restarts, failed health reports and CLI updates, plus each runner checkout's push queue depth.",
+					"Each runner lane's latest report, with stale and ageSeconds for missed heartbeats. The supervisor row (executor `supervisor`) carries duty.machineEvents: counts and recent watchdog kills, runner exits, supervisor restarts, failed health reports and CLI updates, plus each runner checkout's push queue depth. Plan allowance readings (used shares, pace, forecasts and resets) are included only for a caller with billing access; tedis never get them.",
 			})
 			.output(ListDispatcherHealthResultSchema),
 		watchSupervisor: oc
@@ -140,6 +140,8 @@ export const dispatcherHealthContract = oc
 				method: "GET",
 				path: "/runner-policy",
 				summary: "Read the organization's current runner policy",
+				description:
+					"Prepaid provider balances (creditPool) are left out for tedis and for people without billing access.",
 			})
 			.input(getRunnerPolicyInputSchema)
 			.output(getRunnerPolicyResultSchema),
@@ -281,7 +283,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy/provider-key-spend",
 				summary: "This month's estimated spend of each own-key provider",
 				description:
-					"Sums priced own-key calls for the UTC month from the AI Gateway cost ledger and returns saved connection checks. runnerBedrock covers Attempt usage, including Bedrock calls made with credentials on the runner host. A runner-only read starts with at most one day and returns runnerRange for the window covered. Repeat each input in continuation to fetch missing sections or disjoint runner windows. A null runnerBedrock indicates no runner window was read. Unpriced calls are counted separately.",
+					"Sums priced own-key calls for the UTC month from the AI Gateway cost ledger and returns saved connection checks. runnerBedrock covers Attempt usage, including Bedrock calls made with credentials on the runner host. A runner-only read starts with at most one day and returns runnerRange for the window covered. Repeat each input in continuation to fetch missing sections or disjoint runner windows. A null runnerBedrock indicates no runner window was read. Unpriced calls are counted separately. People need billing access; tedis are refused.",
 			})
 			.input(providerKeySpendInputSchema)
 			.output(providerKeySpendResultSchema),

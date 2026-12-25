@@ -1,5 +1,10 @@
 import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { SupervisorActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	withoutAllowancePercentages,
+	withoutAllowanceText,
+	withoutPlanAllowances,
+} from "@tedix/api-contract/utils/allowance-figures";
 import { isMachineWriteTool } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-health";
 import {
@@ -17,7 +22,10 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { requireOrgId } from "../org-scope";
 import { machineReporterAccount } from "./machines-principal";
-import { withAuthorization } from "../orpc-authorization";
+import {
+	callerReceivesBillingFigures,
+	withAuthorization,
+} from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
 import { readPlatformCheckFixture } from "./platform-check-verification";
 import {
@@ -123,9 +131,11 @@ const reportProcedure = os.report
 			observedAt: input.observedAt,
 			reportedAt: now.toISOString(),
 			lastAdmissionAt: input.lastAdmissionAt,
-			topReason: input.topReason?.reason ?? null,
+			topReason: input.topReason
+				? withoutAllowancePercentages(input.topReason.reason)
+				: null,
 			topReasonCount: input.topReason?.count ?? null,
-			duty: input.duty ?? null,
+			duty: input.duty ? withoutAllowanceText(input.duty) : null,
 			machineName: input.machineName ?? null,
 			cliVersion: input.cliVersion ?? null,
 			machineTools: input.machineTools ?? null,
@@ -149,6 +159,7 @@ export const listDispatcherHealthProcedure = os.list
 	.handler(async ({ context }) => {
 		const now = new Date();
 		const orgId = requireOrgId(context);
+		const figures = callerReceivesBillingFigures(context);
 		const {
 			reportStaleAfterSeconds: staleAfterSeconds,
 			currentRoutingRevision,
@@ -202,8 +213,13 @@ export const listDispatcherHealthProcedure = os.list
 								outcome: attempt.outcome,
 							}
 						: null;
+				const report = toReport(row, now, staleAfterSeconds);
 				return {
-					...toReport(row, now, staleAfterSeconds),
+					...report,
+					duty:
+						report.duty && !figures
+							? withoutPlanAllowances(report.duty)
+							: report.duty,
 					latestAdmittedAttempt,
 				};
 			}),

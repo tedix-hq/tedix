@@ -993,6 +993,163 @@ describe("dispatcher health router", () => {
 		});
 	});
 
+	const duty = {
+		id: "codex",
+		kind: "service",
+		state: "running",
+		observedAt: NOW,
+		lastRunAt: null,
+		lastExitAt: null,
+		lastExitCode: null,
+		lastExecutor: null,
+		restartsLastHour: 0,
+		retryAt: null,
+		lastProblem: null,
+	} as const;
+
+	it("gives plan readings, credit balances and key spend only to a caller with billing access whose answers stay private", async () => {
+		const reading = {
+			source: "test",
+			observedAt: Date.parse(NOW),
+			windows: [{ name: "Weekly", usedPercent: 27.31 }],
+		};
+		mocks.listDispatcherHealthReports.mockResolvedValue([
+			{
+				...row,
+				duty: {
+					...duty,
+					planUsage: { codex: reading },
+					providers: [
+						{
+							id: "codex",
+							name: "Codex",
+							connected: true,
+							allowanceLeftPercent: 72.69,
+							pace: {
+								ahead: true,
+								usedPercent: 27.31,
+								allowedPercent: 20,
+								reservePercent: 10,
+							},
+							planUsage: reading,
+						},
+					],
+				},
+			},
+		]);
+		const [providerId, provider] = Object.entries(
+			platformRunnerPolicy.providers ?? {},
+		)[0]!;
+		const saved = {
+			...platformRunnerPolicy,
+			providers: {
+				...platformRunnerPolicy.providers,
+				[providerId]: {
+					...provider,
+					name: "Prepaid credits",
+					creditPool: {
+						originalUsd: 5000,
+						expiresAt: "2027-10-30T10:10:00.000Z",
+						balance: { asOf: NOW, remainingUsd: 412.77 },
+					},
+				},
+			},
+		};
+		const revision = {
+			revision: 1,
+			policy: saved,
+			updatedBy: "owner-id",
+			updatedAt: NOW,
+		};
+		runnerPolicy.readCurrentRunnerPolicy.mockResolvedValue(revision);
+		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([revision]);
+		const figures = /27\.31|72\.69|412\.77/;
+		const gateway = (scopes: string, caller: Record<string, string>) => ({
+			authType: undefined,
+			user: undefined,
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Org-Id": "org-1",
+				"X-Tedix-Mcp-Tool-Id": "tedis__list_dispatcher_health",
+				"X-Tedix-Tedi-Scopes": scopes,
+				...caller,
+			}),
+		});
+		const read = async (extra: Partial<BaseContext>) => {
+			const caller = client("org-1", extra);
+			return {
+				health: JSON.stringify(await caller.list()),
+				policy: JSON.stringify([
+					await caller.getRunnerPolicy(),
+					await caller.listRunnerPolicyRevisions({ limit: 5 }),
+				]),
+			};
+		};
+
+		for (const extra of [
+			{ userRole: "member" },
+			{ userRole: "owner", workspaceAgentTurnId: "turn-1" },
+			gateway("* billing:read work:read", {
+				"X-Tedix-Tedi-Id": "00000000-0000-4000-8000-000000000003",
+			}),
+		] as Partial<BaseContext>[]) {
+			const { health, policy } = await read(extra);
+			expect(health).toContain('"connected":true');
+			expect(health).not.toMatch(figures);
+			expect(policy).toContain("Prepaid credits");
+			expect(policy).not.toMatch(figures);
+			await rejects(
+				client("org-1", extra).getProviderKeySpend({}),
+				"FORBIDDEN",
+			);
+		}
+
+		const owner = await read({ userRole: "owner" });
+		expect(owner.health).toMatch(figures);
+		expect(owner.policy).toMatch(figures);
+		// A runner picks providers by balance; readings need the billing grant.
+		const agent = {
+			"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+			"X-Tedix-External-Agent-Principal-Id":
+				"00000000-0000-4000-8000-000000000004",
+			"X-Tedix-External-Agent-Session-Id":
+				"00000000-0000-4000-8000-000000000005",
+			"X-Tedix-External-Agent-Client-Record-Id": "client-1",
+		};
+		const runner = await read(gateway("work:read", agent));
+		expect(runner.health).not.toMatch(figures);
+		expect(runner.policy).toMatch(figures);
+		const granted = await read(gateway("work:read billing:read", agent));
+		expect(granted.health).toMatch(figures);
+	});
+
+	it("stores a lane's reasons without the plan share they quote", async () => {
+		await client().report({
+			...laneReport,
+			topReason: { reason: "codex: 8% remaining", count: 1 },
+			duty: {
+				...duty,
+				lastProblem: "Weekly 92.5% used",
+				skips: {
+					observedAt: NOW,
+					entries: [
+						{
+							workItemId: "11111111-1111-4111-8111-111111111111",
+							reason: "claude: 3 % remaining",
+							since: NOW,
+						},
+					],
+				},
+			},
+		});
+		const stored = JSON.stringify(
+			mocks.upsertDispatcherHealthReport.mock.calls[0]?.[1],
+		);
+		expect(stored).toContain("codex: …% remaining");
+		expect(stored).toContain("claude: …% remaining");
+		expect(stored).not.toMatch(/\d\s?%/);
+	});
+
 	it("lists reporting lanes and recent outages while omitting historical snapshots", async () => {
 		const db = await testDb();
 		const queries = await vi.importActual<

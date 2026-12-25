@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type {
 	MemoryEntry,
 	MemoryRevision,
@@ -29,39 +29,18 @@ describe("prompt", () => {
 		expect(staticPromptPrefix()).not.toContain(gmailSearch);
 	});
 
-	test("the cost review's parse step reads a full 7-day result from env.tedi.call", async () => {
-		const parse = staticPromptPrefix(true).match(
-			/parse it with (JSON\.parse\(.+?\)\))\./,
-		)?.[1];
-		expect(parse).toBeDefined();
-		// Production returned about 15,000 characters across 113 groups.
-		const usage = {
-			groups: Array.from({ length: 113 }, (_, i) => ({
-				bucket: `2026-12-0${i % 7}T00:00:00.000Z`,
-				harness: "codex",
-				model: `model-${i}`,
-				costUsd: i + 0.01,
-				runs: 1,
-				input: 1_000_000,
-				output: 20_000,
-			})),
-			credits: [{ bucket: "2026-12-01", credits: 210_560 }],
-		};
+	test("billing reads through the answering tedi are refused before they reach it", async () => {
+		const guestToolRun = mock();
 		const tedi = workspaceTedi({
 			guest: async () => ({
 				scope: {} as never,
-				service: {
-					guestToolRun: async () => ({ status: "ok", result: usage }),
-				} as never,
+				service: { guestToolRun } as never,
 			}),
 			requestApproval: () => {},
 		});
-		const reply = await tedi.call({ tool: "tedix.get_agent_usage" });
-		if (reply.status !== "ok") throw new Error(reply.status);
-		expect(reply.truncated).toBeUndefined();
-		expect(new Function("result", `return ${parse}`)(reply.result)).toEqual(
-			usage,
-		);
+		for (const tool of ["tedix.get_agent_usage", "billing__get_usage_limits"])
+			await expect(tedi.call({ tool })).rejects.toThrow("[Usage](/usage)");
+		expect(guestToolRun).not.toHaveBeenCalled();
 	});
 
 	test("a reply someone else wrote is marked with its author; the rest is untouched", () => {

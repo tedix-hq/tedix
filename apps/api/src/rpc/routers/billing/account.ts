@@ -20,7 +20,10 @@ import { getActiveBillingPlanByKey } from "@tedix/db/queries/billing/plans";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { resolveStripeEnvironment } from "../../../lib/stripe-environment";
 import { adoptSharedSealedLogPartitions } from "../../../services/shared-sealed-log-partitions";
-import { withAuthorization } from "../../orpc-authorization";
+import {
+	withAuthorization,
+	withPrivateBillingFigures,
+} from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import { memberCreditUserId, MY_CREDITS_SCOPE } from "../../human-panel-access";
@@ -47,6 +50,7 @@ const NOMINAL_TURN_CREDITS = 50;
 export const listTopUpPurchasesContract = os.listTopUpPurchases
 	.use(withAuth)
 	.use(withFleetAuthority)
+	.use(withPrivateBillingFigures)
 	.use(withAuthorization("billing:manage", "billing:write"))
 	.handler(async ({ context }) => {
 		return listPurchasedCreditPacks(context.db, billingOrganization(context));
@@ -55,6 +59,7 @@ export const listTopUpPurchasesContract = os.listTopUpPurchases
 export const getPaymentDetailsContract = os.getPaymentDetails
 	.use(withAuth)
 	.use(withFleetAuthority)
+	.use(withPrivateBillingFigures)
 	.use(withAuthorization("billing:manage", "billing:write"))
 	.handler(async ({ context }) => {
 		const billing = await getStripeBillingCustomer(context);
@@ -95,6 +100,7 @@ export const getPaymentDetailsContract = os.getPaymentDetails
 export const listInvoicesContract = os.listInvoices
 	.use(withAuth)
 	.use(withFleetAuthority)
+	.use(withPrivateBillingFigures)
 	.use(withAuthorization("billing:manage", "billing:write"))
 	.handler(async ({ context, input }) => {
 		const billing = await getStripeBillingCustomer(context);

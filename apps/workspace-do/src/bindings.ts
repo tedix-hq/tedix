@@ -33,7 +33,7 @@ import type {
 	WorkCommentWatchReceipt,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
-import type { UsageLimits } from "@tedix/api-contract/schemas/billing-usage-limits";
+import type { UsageLimitsLink } from "./usage-limits";
 import type { BindingName } from "./binding-names";
 import type { FileReference } from "./attachments";
 import { buildMemoryBinding } from "./memory-binding";
@@ -145,7 +145,7 @@ export interface BindingDeps {
 	/** Absent unless a signed-in person sent the turn themself. */
 	person?: ReturnType<typeof workspacePerson>;
 	/** Absent unless a signed-in person sent the turn themself. */
-	usageLimits?: () => Promise<UsageLimits>;
+	usageLimits?: () => Promise<UsageLimitsLink>;
 	workInbox?: (request: WorkspaceWorkInboxInput) => Promise<unknown>;
 	workInboxSender?: Pick<
 		WorkspaceWorkInboxInput,

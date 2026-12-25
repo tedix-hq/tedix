@@ -1,3 +1,4 @@
+import { BILLING_FIGURES_PATH } from "@tedix/api-contract/utils/billing-figure-tools";
 import {
 	hasPermission,
 	isTenantGrantablePermission,
@@ -168,6 +169,64 @@ export function withPermission(...permissions: Permission[]) {
 }
 
 /**
+ * Whether what this caller reads ends up in an answer other people can open.
+ * An agent's chats and runs are readable without billing access, and a
+ * workspace chat can be shared later, so neither may receive billing figures,
+ * whatever scope the agent or the sender holds.
+ */
+function answersCanBeShared(
+	context: Pick<BaseContext, "tediId" | "workspaceAgentTurnId">,
+): boolean {
+	return Boolean(context.tediId || context.workspaceAgentTurnId);
+}
+
+function assertBillingFiguresStayPrivate(context: BaseContext): void {
+	if (!answersCanBeShared(context)) return;
+	throw createReasonedError(
+		ErrorCodes.FORBIDDEN,
+		"billing_figures_private",
+		`Billing, usage and plan limit figures are not given to agents, because other people can read an agent's answers. Nothing was read. Give the person this link instead: ${BILLING_FIGURES_PATH}. It shows the figures to people with billing access.`,
+	);
+}
+
+/** For billing reads behind a wider permission, such as invoices. */
+export const withPrivateBillingFigures = base.middleware(
+	async ({ context, next }) => {
+		assertBillingFiguresStayPrivate(context);
+		return next({ context });
+	},
+);
+
+/**
+ * For a read a runner needs whole: agents whose answers others can open, and
+ * people without billing access, get it without its billing figures.
+ */
+export function withholdsBillingFigures(context: BaseContext): boolean {
+	return (
+		answersCanBeShared(context) ||
+		(context.authType === "user" &&
+			!userHoldsPermission(context, "billing:read"))
+	);
+}
+
+/**
+ * For reads that carry billing figures next to other data: whether this caller
+ * receives the figures. The same authority as AUTHZ.billingRead, except that a
+ * declared gateway tool needs the billing grant itself, because the tool was
+ * admitted under a different scope.
+ */
+export function callerReceivesBillingFigures(context: BaseContext): boolean {
+	if (answersCanBeShared(context)) return false;
+	if (context.authType === "service-binding")
+		return hasScope(context.tediScopes ?? [], "billing:read");
+	return (
+		hasRequiredScope(context, "billing:read") &&
+		(context.authType !== "user" ||
+			userHoldsPermission(context, "billing:read"))
+	);
+}
+
+/**
  * Composite two-plane guard for the common case where one procedure declares
  * both its human RBAC permission and its machine capability scope.
  *
@@ -186,6 +245,10 @@ export function withPermission(...permissions: Permission[]) {
  * resource, or role check. `null` and empty permission sets are deliberately
  * not part of the type: neither may silently turn the human branch into a
  * vacuous pass.
+ *
+ * A `billing:read` guard also refuses every agent (see
+ * `answersCanBeShared`). Only a handler-owned read, such as the public price
+ * list, stays open to them.
  *
  * `serviceBindingScope` names a narrower scope that a trusted service-binding
  * caller may hold instead of `requiredScope`. No other kind of caller can use
@@ -229,7 +292,10 @@ export function withAuthorization(
 		}
 		allOf = userAuthorization;
 	}
+	const billingFigures =
+		requiredScope === "billing:read" && !handlerOwnedUserAuthorization;
 	return base.middleware(async ({ context, next }) => {
+		if (billingFigures) assertBillingFiguresStayPrivate(context);
 		if (context.authType === "user") {
 			if (context.oidcScopes && !context.oidcScopes.includes(requiredScope))
 				throw createReasonedError(

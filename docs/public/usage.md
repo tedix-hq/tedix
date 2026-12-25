@@ -112,12 +112,17 @@ used, when the window resets, and a dotted marker for an even pace through
 the window. **Plan usage not linked to recorded runs** lists plan use that
 recorded runs do not explain.
 
-You can also ask in any workspace chat, for example "How much of our Codex
-limit is left?". The agent reads the plan rows of this tab for the workspace's
-organization. It needs you to have billing access; without it, the agent says
-so and shows no figures. In a shared workspace, other people who can open the
-chat can read the answer. Agents connected through MCP can call
-`billing.get_usage_limits` when their connection may read billing.
+Costs, credits, usage and plan limits never appear in a chat, because other
+people can open a chat, or you may share it later. When you ask an agent in
+Tedix for them, for example "How much of our Codex limit is left?", it replies
+with a link to this page if you have billing access. Without it, the agent says
+why. Earlier answers that used these figures now show a short note in their
+place.
+
+A coding agent you connect with your own account, such as Codex or Claude
+Code, can still read the figures for you when its connection may read billing
+(`billing.get_usage_limits`). They stay in that agent's own conversation, so
+check who can see it before you ask.
 
 ## Budgets
 

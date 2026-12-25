@@ -14,8 +14,12 @@ import {
 	readCurrentRunnerPolicy,
 } from "@tedix/db/queries/runner-policy";
 import { getRequestOrganizationMembership } from "../org-membership";
+import type { BaseContext } from "../context";
 import { requireOrgId } from "../org-scope";
-import { withAuthorization } from "../orpc-authorization";
+import {
+	withAuthorization,
+	withholdsBillingFigures,
+} from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
 import { runnerModelUpgrades } from "./runner-model-upgrades";
 
@@ -24,6 +28,26 @@ const runnerPolicies = new Map<
 	string,
 	NonNullable<Awaited<ReturnType<typeof readCurrentRunnerPolicy>>>
 >();
+
+/**
+ * A provider's prepaid balance is a billing figure. Runners pick providers
+ * with it, so only agents whose answers others read, and people without
+ * billing access, get the policy without it.
+ */
+function readablePolicy(
+	context: BaseContext,
+	policy: OrganizationRunnerPolicy,
+): OrganizationRunnerPolicy {
+	if (!policy.providers || !withholdsBillingFigures(context)) return policy;
+	return {
+		...policy,
+		providers: Object.fromEntries(
+			Object.entries(policy.providers).map(
+				([id, { creditPool: _creditPool, ...provider }]) => [id, provider],
+			),
+		),
+	};
+}
 
 export const getRunnerPolicy = os.getRunnerPolicy
 	.use(withAuthorization("tedis:read", "work:read"))
@@ -45,25 +69,36 @@ export const getRunnerPolicy = os.getRunnerPolicy
 				).catch(() => [])
 			: undefined;
 		if (!current)
-			return { current: null, inherited: platformRunnerPolicy, modelUpgrades };
+			return {
+				current: null,
+				inherited: readablePolicy(context, platformRunnerPolicy),
+				modelUpgrades,
+			};
 		if (runnerPolicies.size >= MAX_CACHED_RUNNER_POLICIES) {
 			runnerPolicies.delete(runnerPolicies.keys().next().value!);
 		}
 		runnerPolicies.set(organizationId, current);
-		return { current, modelUpgrades };
+		return {
+			current: { ...current, policy: readablePolicy(context, current.policy) },
+			modelUpgrades,
+		};
 	});
 
 export const policyHistory = os.listRunnerPolicyRevisions
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async ({ context, input }) => {
 		const organizationId = requireOrgId(context);
+		const revisions = await listRunnerPolicyRevisions(
+			context.db,
+			organizationId,
+			input.limit,
+			input.beforeRevision,
+		);
 		return {
-			revisions: await listRunnerPolicyRevisions(
-				context.db,
-				organizationId,
-				input.limit,
-				input.beforeRevision,
-			),
+			revisions: revisions.map((revision) => ({
+				...revision,
+				policy: readablePolicy(context, revision.policy),
+			})),
 		};
 	});
 

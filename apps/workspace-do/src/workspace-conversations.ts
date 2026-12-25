@@ -257,6 +257,12 @@ export function createWorkspaceConversations(host: Host) {
 					`DELETE FROM ${table} WHERE conversation_id = ?`,
 					conversationId,
 				);
+			// A moved chat keeps its withheld originals here; a deleted one does not.
+			if (!redirect)
+				host.store.run(
+					"DELETE FROM withheld_records WHERE conversation_id = ?",
+					conversationId,
+				);
 			host.store.run("DELETE FROM conversations WHERE id = ?", conversationId);
 			host.store.delete(`decision-notes:${conversationId}`);
 			host.store.delete(`compaction:${conversationId}`);

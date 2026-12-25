@@ -403,6 +403,50 @@ describe("tedi principals never hold billing authority", () => {
 	);
 });
 
+describe("billing figures never go to an answer other people can read", () => {
+	const reads: Array<[string, (c: ReturnType<typeof client>) => unknown]> = [
+		["getOverview", (c) => c.getOverview()],
+		["getDailyUsage", (c) => c.getDailyUsage({ window: "month" })],
+		["getAgentUsage", (c) => c.getAgentUsage({ period: "7d" })],
+		["getUsageLimits", (c) => c.getUsageLimits()],
+		["listUsageResets", (c) => c.listUsageResets()],
+		["listInvoices", (c) => c.listInvoices({})],
+		["getPaymentDetails", (c) => c.getPaymentDetails()],
+		["listTopUpPurchases", (c) => c.listTopUpPurchases()],
+	];
+	const scopes = ["*", "billing:read", "billing:write"];
+	const callers: Array<[string, () => BaseContext]> = [
+		["a tedi's own credential", tedi],
+		[
+			"a tedi through the gateway",
+			() => ({
+				...tedi(),
+				authType: "service-binding",
+				user: undefined,
+				serviceBindingAuthorization: {
+					source: "mcp-tool",
+					toolId: "billing__get_usage_limits",
+				},
+			}),
+		],
+		[
+			"a workspace chat turn an owner sent",
+			() => ({ ...context(scopes, true), workspaceAgentTurnId: "turn-1" }),
+		],
+	];
+	for (const [caller, ctx] of callers)
+		it.each(reads)(`refuses %s to ${caller}`, async (_, read) => {
+			await expect(read(client(ctx()))).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: expect.stringContaining("/usage"),
+				data: { reason: "billing_figures_private" },
+			});
+			expect(creditStorage.getCreditPoolSnapshot).not.toHaveBeenCalled();
+			expect(usageResetStorage.listUsageResetGrants).not.toHaveBeenCalled();
+			expect(resolveEnvironment).not.toHaveBeenCalled();
+		});
+});
+
 describe("own-organization billing authorization", () => {
 	beforeEach(() => {
 		creditStorage.getCreditPoolSnapshot.mockImplementation(() => {

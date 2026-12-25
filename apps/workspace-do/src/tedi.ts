@@ -12,6 +12,10 @@ import {
 	type GuestTurnLearnResult,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import {
+	BILLING_FIGURES_PATH,
+	toolReturnsBillingFigures,
+} from "@tedix/api-contract/utils/billing-figure-tools";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
 export const TEDI_UNAVAILABLE =
@@ -157,6 +161,12 @@ export function workspaceTedi(deps: {
 			const args = input?.args ?? {};
 			if (typeof args !== "object" || args === null || Array.isArray(args))
 				throw new CallNotApplied("args must be an object.");
+			// The API refuses these to every agent. Said here first, so the reply
+			// names the page whichever version answers.
+			if (toolReturnsBillingFigures(tool))
+				throw new CallNotApplied(
+					`Billing figures are not shown in a chat, because other people can open it. Give the person [Usage](${BILLING_FIGURES_PATH}) instead.`,
+				);
 			const { scope, service } = await resolve();
 			const request = {
 				...scope,
