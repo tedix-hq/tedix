@@ -54,6 +54,7 @@ import { listVoiceProviderUsageByGatewayLogIds } from "@tedix/db/queries/billing
 import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservation-reads";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
 import { estimateModelsDevCost } from "../services/models-dev-catalog";
+import { adoptSharedSealedLogPartitions } from "../services/shared-sealed-log-partitions";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import {
 	callCostAnalyticsEvent,
@@ -109,6 +110,8 @@ interface GatewayCostIngestionEnv extends FleetAuthorityEnv {
 	 * for every environment.
 	 */
 	CF_AI_GATEWAY_TOKEN: string;
+	/** Holds the sealed logs partition ranges API isolates share. */
+	IDENTITY_ROUTING_KV?: KVNamespace;
 	/** Analytics Engine sink for the call-cost mirror datapoints. */
 	D1_REQUESTS?: AnalyticsEngineDataset;
 	STRIPE_SECRET_KEY?: string;
@@ -209,12 +212,28 @@ async function ingestGateway(
 		pages.push(body);
 		if ((body.result?.length ?? 0) < PER_PAGE) break;
 	}
+	// The cursor's own millisecond is replayed every tick. A quiet gateway replays
+	// the same old log for weeks, and an execution no store holds would search
+	// every logs partition each time. A recorded log needs no execution.
+	const replayedIds = cursor
+		? pages.flatMap(({ result }) =>
+				(result ?? [])
+					.filter((row) => row.created_at <= cursor.lastLogCreatedAt)
+					.map((row) => row.id),
+			)
+		: [];
+	const recordedIds = new Set(
+		replayedIds.length
+			? await getExistingGatewayLogIds(db, gatewayId, replayedIds)
+			: [],
+	);
 	const executionIds: string[] = [];
 	let earliestLog = Infinity;
 	let latestLog = -Infinity;
 	for (const { result } of pages) {
 		for (const row of result ?? []) {
 			if (
+				recordedIds.has(row.id) ||
 				row.model === "typesafe/jev" ||
 				["web-search", "ceramic", "exa", "linkup"].includes(row.provider)
 			)
@@ -229,6 +248,9 @@ async function ingestGateway(
 			latestLog = Math.max(latestLog, time);
 		}
 	}
+	const shareSealedLogPartitions = executionIds.length
+		? await adoptSharedSealedLogPartitions(env)
+		: undefined;
 	// Partitions track authorizedAt, which can precede the log by the full send window.
 	const executions = executionIds.length
 		? await getGatewayCostExecutionsByIds(db, executionIds, {
@@ -238,6 +260,7 @@ async function ingestGateway(
 				to: new Date(latestLog).toISOString(),
 			})
 		: [];
+	await shareSealedLogPartitions?.();
 	const executionMap = new Map(
 		executions.map((execution) => [execution.id, execution]),
 	);

@@ -495,6 +495,39 @@ describe("ingestGatewayLogCosts", () => {
 		expect(await ledger()).toMatchObject([{ gatewayLogId: first.id }]);
 	});
 
+	it("looks up no execution for a replayed log the ledger already holds", async () => {
+		const recorded = validLog({ id: "log-recorded" });
+		const late = validLog({
+			id: "log-late",
+			metadata: {
+				attribution: encodeAiGatewayAttribution({
+					executionId: "late",
+					runId: execution.runId,
+					workItemId: execution.workItemId,
+				}),
+			},
+		});
+		await db.update(gatewayLogIngestionCursors).set({
+			lastLogCreatedAt: recorded.created_at,
+			lastLogId: recorded.id,
+		});
+		await insertCallCosts(db, [mapRowToCallCost(recorded, gatewayId)]);
+		lookupExecutions.mockResolvedValue([]);
+
+		stubGatewayLogs([recorded]);
+		await ingest();
+		expect(lookupExecutions).not.toHaveBeenCalled();
+
+		stubGatewayLogs([recorded, late]);
+		await ingest();
+		expect(lookupExecutions).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			["late"],
+			expect.anything(),
+		);
+		expect(await ledger()).toHaveLength(2);
+	});
+
 	it.each([
 		{
 			lookahead: second.created_at,

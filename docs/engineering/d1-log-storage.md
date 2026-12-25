@@ -509,8 +509,8 @@ the writer past 6 GB:
    Preserve all earlier numbered bindings. Never point an existing numbered
    name at another database: Home reconciliation keeps each sealed range it
    read for up to 7 days in the organization's kernel object, and the billing
-   overview shares them between API isolates for up to 7 days in
-   `IDENTITY_ROUTING_KV`. Add the corresponding placeholder
+   overview and Gateway cost ingestion share them between API isolates for up
+   to 7 days in `IDENTITY_ROUTING_KV`. Add the corresponding placeholder
    binding in `apps/api/wrangler.jsonc` only after validating and landing the
    matching private ops overlay. The product commit needs
    `Ops-Overlay: <full ops commit SHA> apps/api/wrangler.jsonc`.
