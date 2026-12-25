@@ -8,6 +8,7 @@ import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
 	runDurableObjectInventory,
+	runOrganizationStoreCensus,
 	runTediSessionStoreCensus,
 	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
@@ -136,6 +137,7 @@ const RUNNERS: Record<
 	legacy_cms_docs_preflight: runCmsDocsPreflight,
 	machine_history_preflight: runMachineHistoryPreflight,
 	organization_store_counts: runOrganizationStoreCounts,
+	organization_store_census: runOrganizationStoreCensus,
 	unused_table_counts: runUnusedTableCounts,
 };
 

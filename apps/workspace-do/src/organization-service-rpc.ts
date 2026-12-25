@@ -39,6 +39,7 @@ import type {
 } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import type { DecideWorkApprovalParams } from "@tedix/db/queries/work-items/approvals";
 import { organizationLog } from "./organization-log-stub";
+import { readOrganizationStoreCensus } from "./organization-store-census";
 
 export abstract class OrganizationServiceRpc
 	extends WorkerEntrypoint<WorkspaceEnv>
@@ -96,6 +97,11 @@ export abstract class OrganizationServiceRpc
 			pilotMachineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
 			pilotWorkRecordSync: OrganizationWorkRecordRuntime["organizationWorkRecordSync"];
 		};
+	}
+
+	/** Row counts of existing stores, by object ID; never creates one. */
+	organizationStoreCensus(objectIds: string[]) {
+		return readOrganizationStoreCensus(this.env, objectIds);
 	}
 
 	organizationInteractionRead(

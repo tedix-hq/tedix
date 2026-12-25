@@ -3,6 +3,10 @@ import {
 	type ProductionReportRow,
 } from "@tedix/api-contract/schemas/production-reports";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	countMissingResponses,
+	countOpenSessions,
+} from "@tedix/db/queries/organization-store-census";
 import { readTediObjectNames } from "@tedix/db/queries/tedi-object-names";
 import type { BaseContext } from "../rpc/context";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
@@ -465,4 +469,77 @@ export async function runWorkspaceStoreLegacyShapes(
 			};
 		objectCursor = next;
 	}
+}
+
+const ORGANIZATION_STORE_CLASS = "OrganizationInteractionStore";
+
+interface OrganizationStoreCensus {
+	organizationStoreCensus(objectIds: string[]): Promise<
+		Array<
+			| {
+					tables: { name: string; rows: number }[];
+					closedSessionIds: string[];
+					waitingResponseIds: string[];
+			  }
+			| { error: "unavailable" }
+		>
+	>;
+}
+
+/** Row counts per table over every organization store that holds data. */
+export async function runOrganizationStoreCensus(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const credentials = cloudflareReportCredentials(input.context.env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	const runtime = (
+		input.context.env as unknown as {
+			WORKSPACE_RUNTIME?: OrganizationStoreCensus;
+		}
+	).WORKSPACE_RUNTIME;
+	if (!runtime) throw new Error("Workspace runtime binding unavailable");
+	const ids = await listStoredObjectIds(
+		credentials,
+		await findNamespaceId(credentials, ORGANIZATION_STORE_CLASS),
+	);
+	const stores = await runtime.organizationStoreCensus(ids);
+	const tables = new Map<string, { stores: number; rows: number }>();
+	const closedSessionIds: string[] = [];
+	const waitingResponseIds: string[] = [];
+	let unavailable = 0;
+	for (const store of stores) {
+		if ("error" in store) {
+			unavailable++;
+			continue;
+		}
+		closedSessionIds.push(...store.closedSessionIds);
+		waitingResponseIds.push(...store.waitingResponseIds);
+		for (const { name, rows } of store.tables) {
+			const total = tables.get(name) ?? { stores: 0, rows: 0 };
+			tables.set(name, { stores: total.stores + 1, rows: total.rows + rows });
+		}
+	}
+	const { db } = input.context;
+	return {
+		rows: [
+			{
+				storesRead: stores.length - unavailable,
+				storesUnavailable: unavailable,
+				closedSessionsOpenInPostgres: await countOpenSessions(
+					db,
+					closedSessionIds,
+				),
+				waitingRepliesMissingInPostgres: await countMissingResponses(
+					db,
+					waitingResponseIds,
+				),
+			},
+			...[...tables]
+				.sort(([a], [b]) => a.localeCompare(b))
+				.map(([table, total]) => ({ table, ...total })),
+		],
+		complete: unavailable === 0,
+		nextCursor: null,
+		store: null,
+	};
 }

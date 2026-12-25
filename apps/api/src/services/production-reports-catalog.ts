@@ -264,6 +264,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	organization_store_census: {
+		title: "Rows inside the organizations' own Work stores",
+		description:
+			"For Work 1a1807c8: opens every organization store that already holds data and returns, per table, how many stores have it and its total rows. Also counts what only a store knows: sessions it holds as ended or revoked that Postgres still has open, and coordination replies waiting in it that Postgres does not have. Never creates a store. Counts only.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 12_000,
+		pages: false,
+	},
 	unused_table_counts: {
 		title: "Rows in tables no code uses, before their drop",
 		description:

@@ -28,6 +28,7 @@ import * as machines from "./interaction-store-machines";
 import * as workRecords from "./interaction-store-work-records";
 import * as history from "./interaction-store-history";
 import * as sync from "./interaction-store-sync";
+import { storeCensus } from "./organization-store-census";
 
 type StoreEnv = CoreStoreEnv & {
 	ORGANIZATION_INTERACTIONS: DurableObjectNamespace;
@@ -78,6 +79,11 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		} finally {
 			await core.close();
 		}
+	}
+
+	/** Counts only, without applying the schema or naming the organization. */
+	census() {
+		return storeCensus(this.ctx.storage.sql);
 	}
 
 	pilotAttemptClaim(input: Parameters<typeof attempts.pilotAttemptClaim>[1]) {
