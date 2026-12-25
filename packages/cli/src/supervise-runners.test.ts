@@ -48,6 +48,7 @@ import {
 	runnerLogPath,
 	runnerServeArgs,
 } from "./supervise-runner-process";
+import { spawnAtOwnPriority } from "./supervise-runner-lifecycle";
 import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runner-restart";
 import { RunnerDuties, type RunnerDutiesDeps } from "./supervise-runners";
 const runner = (extra: Partial<RunnerDuty> = {}): RunnerDuty => ({
@@ -180,27 +181,29 @@ describe("running the dispatchers", () => {
 		const supervisor = new RunnerDuties({
 			env,
 			program: () => [process.execPath, [cli]],
+			// Under the utility clamp a busy Mac can take a minute to start it.
+			spawn: spawnAtOwnPriority,
 			log: () => {},
 		});
 		const errorLine = `Dispatcher waiting for ${process.pid} to finish draining`;
 		const reason = `Runner stopped by SIGTERM — ${errorLine}`;
 		const log = runnerLogPath(env, duty);
 		writeDuties(duty);
+		// A real process: starting and exiting can take seconds on a busy Mac.
+		const deadline = Date.now() + 50_000;
+		const until = async (done: () => boolean) => {
+			while (!done() && Date.now() < deadline) await sleep(10);
+		};
 		try {
 			supervisor.tick();
 			const pid = supervisor.status()[0]?.pid;
 			expect(pid).toBeGreaterThan(1);
 			// A lock holder keeps the runner local and tells us its signal handler is installed.
-			for (
-				let i = 0;
-				i < 2000 && !readFileSync(log, "utf8").includes(errorLine);
-				i++
-			)
-				await sleep(10);
+			await until(() => readFileSync(log, "utf8").includes(errorLine));
 			expect(readFileSync(log, "utf8")).toContain(errorLine);
 			process.kill(pid!, "SIGTERM");
-			for (let i = 0; i < 200 && supervisor.status().length; i++)
-				await sleep(10);
+			await until(() => supervisor.status().length === 0);
+			expect(supervisor.status()).toEqual([]);
 
 			const duties = readDutyStatuses(env);
 			const status = buildStatusReport({
@@ -222,7 +225,7 @@ describe("running the dispatchers", () => {
 			supervisor.stop();
 			lock.release();
 		}
-	}, 30_000);
+	}, 60_000);
 
 	test("backs off repeated exits and reports the restart countdown alongside disabled runners", () => {
 		const f = setup();

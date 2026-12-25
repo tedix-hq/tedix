@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -32,7 +33,11 @@ function writeJson(path: string, value: object) {
 }
 
 function fixture(maxRuns = 2) {
-	const directory = mkdtempSync(join(tmpdir(), "machine-admission-"));
+	// In tests the guard resolves symlinks, and macOS keeps its temporary folder
+	// behind one. The receipt index is keyed by path, so use the resolved path.
+	const directory = realpathSync(
+		mkdtempSync(join(tmpdir(), "machine-admission-")),
+	);
 	directories.push(directory);
 	const settings = join(directory, "settings.json");
 	writeJson(settings, { maxRuns });
@@ -205,10 +210,14 @@ it("finds an unregistered run in the background without holding the event loop",
 		scannedAt: 1,
 	});
 	expect(guard.status().count).toBe(0);
+	// Counts event loop turns, not time: a fast refresh can end between timers.
 	let turns = 0;
-	const timer = setInterval(() => turns++, 0);
+	let counting = setImmediate(function count() {
+		turns++;
+		counting = setImmediate(count);
+	});
 	await refreshReceiptIndex(dispatchers);
-	clearInterval(timer);
+	clearImmediate(counting);
 	expect(turns).toBeGreaterThan(1);
 	expect(guard.status().count).toBe(1);
 	expect(guard.reserve(receipt(2)).token).toBeUndefined();

@@ -243,19 +243,22 @@ function lowPriorityCommand(
 	return [TASKPOLICY, ["-c", "utility", command, ...args]];
 }
 
-export const spawnRunner: SpawnRunner = (
+export const spawnRunner: SpawnRunner = (command, args, options) =>
+	spawnAtOwnPriority(...lowPriorityCommand(command, args), options);
+
+/** `spawnRunner` without the clamp, which can hold a start for a minute on a busy Mac. */
+export const spawnAtOwnPriority: SpawnRunner = (
 	command,
 	args,
 	{ cwd, env, log, stdoutLog },
 ) => {
-	const [program, programArgs] = lowPriorityCommand(command, args);
 	mkdirSync(join(log, ".."), { recursive: true, mode: 0o700 });
 	const fd = openSync(log, "a", 0o600);
 	let stdoutFd = fd;
 	let child;
 	try {
 		if (stdoutLog) stdoutFd = openSync(stdoutLog, "a", 0o600);
-		child = spawn(program, programArgs, {
+		child = spawn(command, args, {
 			cwd,
 			env,
 			detached: true,
