@@ -157,7 +157,7 @@ function Dashboard({ settings }: { settings: Settings }) {
 	const area = rows[0];
 	const data = area?.data;
 	const areaSummary = settings.areaSummary === true;
-	const overview = areaSummary || Boolean(settings.areas);
+	const overview = Boolean(settings.areas);
 	return (
 		<main aria-busy={busy}>
 			<style>{`
@@ -171,7 +171,7 @@ function Dashboard({ settings }: { settings: Settings }) {
 			.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:10px;margin:0}
 			.tiles div,.table{border:1px solid var(--tedix-border,GrayText);border-radius:var(--tedix-radius,10px);background:var(--tedix-surface,Canvas)}
 			.tiles div{padding:10px 12px}.tiles dt{color:var(--tedix-muted-fg,GrayText)}.tiles dd{font-size:1.5rem;font-variant-numeric:tabular-nums;margin:0}
-			.areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:14px;align-items:start}
+			.areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:14px;align-items:start;margin-block-end:16px}
 			.area-card{min-width:0;padding:16px;border:1px solid var(--tedix-border,GrayText);border-radius:var(--tedix-radius,10px);background:var(--tedix-surface,Canvas);overflow-wrap:anywhere}
 			.area-card h2{margin:0 0 12px}.area-card h3{font-size:1rem;margin:16px 0 0}
 			.area-card .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -265,7 +265,7 @@ function Dashboard({ settings }: { settings: Settings }) {
 									)}
 								</>
 							) : (
-								<p role="alert">{labels.unavailable}</p>
+								(overview || data) && <p role="alert">{labels.unavailable}</p>
 							)}
 						</section>
 					))}

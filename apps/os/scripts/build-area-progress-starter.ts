@@ -37,6 +37,7 @@ export async function buildAreaProgressStarter() {
 						settings: {
 							...manifest.config.settings,
 							slot,
+							areaSummary: true,
 							labels: {
 								...manifest.config.settings.labels,
 								title: "Area progress",

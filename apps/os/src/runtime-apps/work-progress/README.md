@@ -15,7 +15,9 @@ In a workspace with an active Tedix project resource, choose **+ New → App**,
 select the linked Work area on **Area progress**, and choose **Add**. The card
 does not run the app in preview. On Add, the gallery sets `settings.slot`,
 `settings.projectId`, and `settings.baseUrl` for the selected area and OS
-origin. The opened app reads the area's current Work.
+origin. The template enables `settings.areaSummary` to show the weekly counts,
+comparison with the previous week and open decisions alongside the existing
+project details.
 
 ## Manual installation
 
