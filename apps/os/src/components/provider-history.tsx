@@ -39,6 +39,12 @@ import { diffRunnerProviders } from "@/lib/runner-policy-diff";
 import { absoluteTime } from "@/lib/time";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
 
+// Scheduled jobs save revisions under their job name, which is not a member.
+const scheduledJobNames = new Map([
+	["provider-credit-refresh", "Automatic credit refresh"],
+	["routing-retune", "Automatic routing update"],
+]);
+
 type RestoreTarget = { revision: number; expectedRevision: number };
 
 function providerChanges(
@@ -187,6 +193,7 @@ export function ProviderHistory({
 											</Badge>
 											<Text as="span" role="caption" tone="secondary">
 												{directory.get(`user:${revision.updatedBy}`)?.name ??
+													scheduledJobNames.get(revision.updatedBy) ??
 													"Former member"}
 												{" · "}
 												<time dateTime={revision.updatedAt}>

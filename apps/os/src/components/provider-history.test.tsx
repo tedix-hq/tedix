@@ -11,12 +11,13 @@ import { WorkActorDirectoryContext } from "./work-actor-avatar";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-it("shows a readable name for an author missing from the directory, never the user ID", async () => {
+it("names scheduled jobs and authors missing from the directory, never the raw ID", async () => {
 	const client = new QueryClient({
 		defaultOptions: { queries: { enabled: false, staleTime: Infinity } },
 	});
 	const knownId = "user_known_0001";
 	const unknownId = "user_removed_9f3a2c";
+	const jobId = "provider-credit-refresh";
 	const revision = (n: number, updatedBy: string) => ({
 		revision: n,
 		updatedAt: `2026-12-0${n}T10:00:00.000Z`,
@@ -30,7 +31,15 @@ it("shows a readable name for an author missing from the directory, never the us
 			getNextPageParam: () => undefined,
 		}).queryKey,
 		{
-			pages: [{ revisions: [revision(2, unknownId), revision(1, knownId)] }],
+			pages: [
+				{
+					revisions: [
+						revision(3, jobId),
+						revision(2, unknownId),
+						revision(1, knownId),
+					],
+				},
+			],
 			pageParams: [undefined],
 		},
 	);
@@ -44,16 +53,18 @@ it("shows a readable name for an author missing from the directory, never the us
 					<WorkActorDirectoryContext.Provider
 						value={new Map([[`user:${knownId}`, { name: "Ada Lovelace" }]])}
 					>
-						<ProviderHistory currentRevision={2} />
+						<ProviderHistory currentRevision={3} />
 					</WorkActorDirectoryContext.Provider>
 				</QueryClientProvider>,
 			),
 		);
 		const text = host.textContent ?? "";
-		expect(text).toContain("Former member");
+		expect(text).toContain("Automatic credit refresh");
+		expect(text.match(/Former member/g)).toHaveLength(1);
 		expect(text).toContain("Ada Lovelace");
 		expect(text).not.toContain(unknownId);
 		expect(text).not.toContain(knownId);
+		expect(text).not.toContain(jobId);
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
