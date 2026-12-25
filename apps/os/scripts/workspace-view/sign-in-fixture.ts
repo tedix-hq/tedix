@@ -1,12 +1,15 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Page } from "playwright";
 import * as z from "zod";
 import {
+	readBrowserSession,
 	type TestInbox,
 	withTestEmailSession,
 } from "../../dev/test-email-sign-in";
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
 import { readGateway } from "./gateway";
+import { checkSignedInProviders } from "./providers-page";
 import { checkSignedInWork } from "./work-page";
 
 /**
@@ -74,10 +77,78 @@ export async function checkWithTestSignIn(
 	authorization: string,
 	id: string,
 ) {
-	const email = process.env.TEDIX_TEST_SIGNIN_EMAIL?.trim().toLowerCase();
+	return signInAsTestAccount(
+		"TEDIX_TEST_SIGNIN_EMAIL",
+		osUrl,
+		tenantSlug,
+		organizationId,
+		authorization,
+		(page) =>
+			checkSignedInWork(
+				page,
+				osUrl,
+				id,
+				process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
+			),
+		// Opening the Work Item signed out leads to the normal /login page.
+		new URL(`/work/items/${id}`, osUrl),
+	);
+}
+
+/**
+ * Opens Providers in a fresh browser as the test admin
+ * (TEDIX_TEST_SIGNIN_EMAIL) or the test member
+ * (TEDIX_TEST_MEMBER_SIGNIN_EMAIL).
+ */
+export async function checkProvidersWithTestSignIn(
+	osUrl: string,
+	tenantSlug: string,
+	organizationId: unknown,
+	authorization: string,
+	role: "admin" | "member",
+	screenshotDir: string,
+) {
+	const start = new URL("/account/settings/models", osUrl);
+	const view = await signInAsTestAccount(
+		role === "admin"
+			? "TEDIX_TEST_SIGNIN_EMAIL"
+			: "TEDIX_TEST_MEMBER_SIGNIN_EMAIL",
+		osUrl,
+		tenantSlug,
+		organizationId,
+		authorization,
+		async (page) => {
+			// The sign-in wrapper hides errors; keep the page check's own step.
+			try {
+				return {
+					...(await checkSignedInProviders(page, osUrl, screenshotDir, role)),
+					signedInSubject: (await readBrowserSession(page, start.origin))
+						.subject,
+				};
+			} catch (error) {
+				return { failed: (error as Error).message.split("\n")[0] };
+			}
+		},
+		start,
+	);
+	if ("failed" in view)
+		throw new Error(`Providers check as ${role} failed: ${view.failed}`);
+	return view;
+}
+
+async function signInAsTestAccount<T>(
+	variable: "TEDIX_TEST_SIGNIN_EMAIL" | "TEDIX_TEST_MEMBER_SIGNIN_EMAIL",
+	osUrl: string,
+	tenantSlug: string,
+	organizationId: unknown,
+	authorization: string,
+	useSession: (page: Page) => Promise<T>,
+	start: URL,
+) {
+	const email = process.env[variable]?.trim().toLowerCase();
 	if (!email)
 		throw new Error(
-			"Set TEDIX_TEST_SIGNIN_EMAIL to the designated test account's address.",
+			`Set ${variable} to the designated test account's address.`,
 		);
 	const gateway: AgentBrowserGateway = {
 		service: { fetch: (request) => fetch(request) },
@@ -92,14 +163,7 @@ export async function checkWithTestSignIn(
 	return withTestEmailSession(
 		tediMailboxInbox(gateway, authorization, email),
 		login,
-		(page) =>
-			checkSignedInWork(
-				page,
-				osUrl,
-				id,
-				process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
-			),
-		// Opening the Work Item signed out leads to the normal /login page.
-		new URL(`/work/items/${id}`, osUrl),
+		useSession,
+		start,
 	);
 }

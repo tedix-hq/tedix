@@ -15,7 +15,10 @@ import { checkHome } from "./workspace-view/home-page";
 import { checkInteractionView } from "./workspace-view/interaction-page";
 import { saveBaselines } from "./workspace-view/report";
 import { checkSidebarPages } from "./workspace-view/sidebar-pages";
-import { checkWithTestSignIn } from "./workspace-view/sign-in-fixture";
+import {
+	checkProvidersWithTestSignIn,
+	checkWithTestSignIn,
+} from "./workspace-view/sign-in-fixture";
 import { checkTeam } from "./workspace-view/team-page";
 import { checkWorkView } from "./workspace-view/work-page";
 import {
@@ -31,6 +34,7 @@ async function checkOsView() {
 	const verifyPayments = process.argv[2] === "--payments-budget";
 	const billing = process.argv[2] === "--billing";
 	const team = process.argv[2] === "--team";
+	const providers = signIn && process.argv[2] === "--providers";
 	const appBindings = process.argv[2] === "--app-bindings";
 	const configVersions = process.argv[2] === "--app-config-versions";
 	const timeline = process.argv[2] === "--workspace-timeline";
@@ -59,7 +63,7 @@ async function checkOsView() {
 	const interaction = process.argv[2] === "--interaction";
 	const connectedAgents = process.argv[2] === "--connected-agents";
 	const id =
-		pagesCheck || billing || verifyPayments || team
+		pagesCheck || billing || verifyPayments || team || providers
 			? ""
 			: z
 					.uuid()
@@ -88,9 +92,21 @@ async function checkOsView() {
 			"The runner session must belong to the specified Payments test organization.",
 		);
 	if (signIn) {
+		if (providers) {
+			const proof = await checkProvidersWithTestSignIn(
+				osUrl,
+				slug!,
+				claims.organizationId,
+				authorization,
+				z.enum(["admin", "member"]).parse(process.argv[3]),
+				process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
+			);
+			console.log(JSON.stringify({ ...proof, agentSessionId }));
+			return;
+		}
 		if (!work || chat)
 			throw new Error(
-				"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]",
+				"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]",
 			);
 		const proof = await checkWithTestSignIn(
 			osUrl,

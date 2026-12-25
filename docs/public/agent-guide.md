@@ -545,6 +545,41 @@ unverified; someone who administers Descope has to fix the account. Descope
 also returns E062115 to a browser that names itself `HeadlessChrome`, so the
 check opens headless Chromium under its ordinary Chrome name.
 
+### Check the Key row in Providers as a signed-in test account
+
+A runner can check what **Settings → Providers** shows for a provider's key:
+while the key list is loading, when the key is missing, and for a member who
+may not see key hints. Sign in the same way as above, once as the test admin
+and once as a test member:
+
+```bash
+TEDIX_TEST_SIGNIN_EMAIL=<test admin address> \
+  bun apps/os/scripts/check-workspace-view.ts --sign-in --providers admin [screenshot-dir]
+TEDIX_TEST_MEMBER_SIGNIN_EMAIL=<test member address> \
+  bun apps/os/scripts/check-workspace-view.ts --sign-in --providers member [screenshot-dir]
+```
+
+The check adds a test-only provider, **Verification fixture**, to the
+browser's own copy of the provider list. Its key points at an organization
+secret that does not exist. Nothing is saved: the real providers, keys and
+saved settings are only read, and the browser blocks any change the page
+tries to send.
+
+- As the admin, the check holds the key list back and confirms the Key row
+  shows a loading placeholder. It then lets the list through, confirms the
+  fixture's key really is absent, and that the row shows **Missing**.
+  **Replace key** must appear only when the account may change saved
+  providers, which today means an owner.
+- As the member, the check confirms the row says **Only owners and admins see
+  the hint**, that no **Replace key** is offered, and that the browser never
+  asked for the key list.
+
+It saves a screenshot of each state and prints the account's sign-in subject,
+the saved settings revision it read, and any blocked changes. Run both and
+check that the revision is the same. The member account must have the
+**member** role, and its sign-in mail must reach a tedi mailbox the runner can
+read.
+
 ### Check a Work request page in headless Playwright
 
 A runner can open one request page (the decision card) read-only under its own
