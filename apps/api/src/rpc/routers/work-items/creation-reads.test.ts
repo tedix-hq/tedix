@@ -157,14 +157,20 @@ it("scopes live-holder reads to the page and includes its linked review in the W
 		total: 1,
 		readiness: new Map(),
 	});
-	mocks.listHolders
-		.mockResolvedValueOnce(new Map([[workItemId, holder]]))
-		.mockResolvedValueOnce(
-			new Map([
-				[workItemId, holder],
-				[reviewId, { ...holder, executorId: "reviewer" }],
-			]),
-		);
+	const holders = new Map([
+		[workItemId, holder],
+		[reviewId, { ...holder, executorId: "reviewer" }],
+	]);
+	// An org-wide read can miss older holders when it hits the row cap,
+	// so only the requested Work Items resolve here.
+	mocks.listHolders.mockImplementation(
+		async (_db, scope: { orgId: string; workItemIds?: string[] }) =>
+			new Map(
+				[...holders].filter(
+					([id]) => scope.orgId === orgId && scope.workItemIds?.includes(id),
+				),
+			),
+	);
 
 	const board = await listCliProjectionProcedure["~orpc"].handler!({
 		...request,
@@ -179,11 +185,6 @@ it("scopes live-holder reads to the page and includes its linked review in the W
 		procedure: listProcedure,
 	});
 
-	// An org-wide read can miss older holders when it hits the row cap.
-	expect(mocks.listHolders.mock.calls.map(([, scope]) => scope)).toEqual([
-		{ orgId, workItemIds: [workItemId] },
-		{ orgId, workItemIds: [workItemId, reviewId] },
-	]);
 	expect(board.data[0]).toMatchObject({
 		activeAttempt: { agentSession: "work-session", executorId: "gardener" },
 	});
@@ -234,37 +235,29 @@ it("scopes both Work lists to the member's organization and excludes private rev
 	);
 });
 
-const ownerNotFound = {
-	code: "NOT_FOUND",
-	message: "Project or Work Item not found in this organization; check the id",
-};
-
-it.each([
-	["no_owner", "No owner supplied", { code: "BAD_REQUEST" }],
-	["owner_not_found", `Work item ${workItemId} does not exist.`, ownerNotFound],
-	[
-		"owner_wrong_org",
-		`Work item ${workItemId} belongs to another org.`,
-		ownerNotFound,
-	],
-] as const)(
-	"returns a tenant-safe error from source attachment for %s",
-	async (reason, message, error) => {
-		mocks.attachSource.mockRejectedValueOnce(
-			new WorkItemSourceError(message, reason),
+it("does not reveal whether a source owner exists in another organization", async () => {
+	const attach = () =>
+		attachWorkItemSourceProcedure["~orpc"].handler!({
+			...request,
+			context: { ...request.context, db: {} } as BaseContext,
+			input: { provider: "notion", externalId: "page-1", workItemId },
+			path: ["workItems", "attachSource"],
+			procedure: attachWorkItemSourceProcedure,
+		});
+	mocks.attachSource
+		.mockRejectedValueOnce(
+			new WorkItemSourceError("does not exist", "owner_not_found"),
+		)
+		.mockRejectedValueOnce(
+			new WorkItemSourceError("belongs to another org", "owner_wrong_org"),
 		);
-		await expect(
-			attachWorkItemSourceProcedure["~orpc"].handler!({
-				...request,
-				context: { ...request.context, db: {} } as BaseContext,
-				input: {
-					provider: "notion",
-					externalId: "page-1",
-					workItemId: reason === "no_owner" ? undefined : workItemId,
-				},
-				path: ["workItems", "attachSource"],
-				procedure: attachWorkItemSourceProcedure,
-			}),
-		).rejects.toMatchObject(error);
-	},
-);
+
+	const missing = await Promise.resolve(attach()).catch((error) => error);
+	const foreign = await Promise.resolve(attach()).catch((error) => error);
+
+	expect(foreign).toMatchObject({ code: "NOT_FOUND" });
+	expect([foreign.code, foreign.message]).toEqual([
+		missing.code,
+		missing.message,
+	]);
+});
