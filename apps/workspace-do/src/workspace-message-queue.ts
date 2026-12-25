@@ -345,6 +345,32 @@ export function createWorkspaceMessageQueue(host: Host) {
 	}
 
 	/**
+	 * Every message this turn has read, after handing it the unread ones. The
+	 * caller skips what it holds, so a reply lost on the way loses no message.
+	 */
+	function readQueuedMessages(
+		scope: WorkspaceScope,
+		turnId: string,
+	): AddedMessage[] {
+		host.bindScope(scope);
+		const read = host.store
+			.exec<QueuedMessageRow>(
+				"SELECT * FROM queued_messages WHERE turn_id = ? AND status = 'read' ORDER BY rowid ASC",
+				turnId,
+			)
+			.map((message) => {
+				const { imageAttachments } = readQueuedRequest(message);
+				return {
+					id: message.message_id,
+					text: message.model_text,
+					...(imageAttachments?.length ? { imageAttachments } : {}),
+				};
+			});
+		// The person may have put a later message first.
+		return [...read, ...takeQueuedMessages(scope, turnId)];
+	}
+
+	/**
 	 * A turn ended before it read everything sent to it: the oldest unread
 	 * message starts the next turn, and that turn reads the rest. True when a
 	 * turn started.
@@ -474,6 +500,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 		returnQueuedMessage,
 		changeQueuedMessage,
 		takeQueuedMessages,
+		readQueuedMessages,
 		startQueuedMessage,
 		queueDecisionNote,
 		takeDecisionNotes,

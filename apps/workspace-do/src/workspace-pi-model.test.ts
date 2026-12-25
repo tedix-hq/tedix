@@ -1,0 +1,151 @@
+import { describe, expect, test } from "bun:test";
+import {
+	type AssistantMessage,
+	AssistantMessageEventStream,
+	type Message,
+} from "@earendil-works/pi-ai";
+import {
+	fauxAssistantMessage,
+	fauxText,
+	fauxThinking,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
+import type { ModelPort } from "./model";
+import { RUN_CODE_TOOL } from "./prompt";
+import { turnContext } from "./turn-recovery";
+import { workspacePiModel, workspacePiModels } from "./workspace-pi-model";
+
+function reply(
+	content: Parameters<typeof fauxAssistantMessage>[0],
+	tokens: number,
+	stopReason: AssistantMessage["stopReason"] = "stop",
+): AssistantMessage {
+	return {
+		...fauxAssistantMessage(content),
+		stopReason,
+		usage: {
+			input: tokens,
+			output: tokens,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: tokens * 2,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+	};
+}
+
+/** Ask the adapter for one reply from a provider that answers `replies`. */
+async function ask(
+	replies: AssistantMessage[],
+	extra: Partial<ModelPort> = {},
+) {
+	const port: ModelPort = {
+		id: "faux",
+		contextWindow: 128_000,
+		maxOutputTokens: 4_000,
+		stream() {
+			const stream = new AssistantMessageEventStream();
+			stream.end(replies.shift()!);
+			return stream;
+		},
+		...extra,
+	};
+	const recoveries: boolean[] = [];
+	const maxTokens: number[] = [];
+	let shown = "";
+	const models = workspacePiModels(
+		port,
+		async (context, options, recovering) => {
+			recoveries.push(recovering);
+			maxTokens.push(options.maxTokens);
+			return port.stream(context, options);
+		},
+		async (event) => {
+			if (event.type === "text_delta") shown += event.delta;
+		},
+		async () => {},
+		() => {},
+	);
+	const model = models.getModel(
+		workspacePiModel.provider,
+		workspacePiModel.id,
+	)!;
+	const message = await models
+		.stream(model, { messages: [] } as never)
+		.result();
+	return { message, recoveries, maxTokens, shown };
+}
+
+const reasoningOnly = () => reply([fauxThinking("Thinking")], 10, "length");
+
+describe("the admitted model as Pi calls it", () => {
+	test("an empty reply is asked for once more and both calls are counted", async () => {
+		const { message, recoveries, maxTokens, shown } = await ask([
+			reasoningOnly(),
+			reply([fauxText("Here it is.")], 5),
+		]);
+		expect(message.content).toEqual([{ type: "text", text: "Here it is." }]);
+		expect(message.usage).toMatchObject({ input: 15, output: 15 });
+		expect(recoveries).toEqual([false, true]);
+		expect(maxTokens).toEqual([4_000, 4_000]);
+		expect(shown).toBe("Here it is.");
+	});
+
+	test("a second empty reply fails instead of finishing the turn empty", async () => {
+		const { message } = await ask([reasoningOnly(), reasoningOnly()]);
+		expect(message.stopReason).toBe("error");
+		expect(message.errorMessage).toStartWith("model returned no answer");
+	});
+
+	test("a gateway that ignores the missing tools cannot repeat a tool call", async () => {
+		const { message } = await ask(
+			[
+				reasoningOnly(),
+				reply([fauxToolCall(RUN_CODE_TOOL, { code: "x" })], 5, "toolUse"),
+			],
+			{ id: "gateway/acme" },
+		);
+		expect(message.stopReason).toBe("error");
+	});
+
+	test("a refused credit admission shows the refusal, not the SDK error", async () => {
+		const { message } = await ask(
+			[
+				{
+					...reply([], 0, "error"),
+					errorMessage: "Connection error.",
+				},
+			],
+			{ admissionRefusal: () => "Your credits are used up." },
+		);
+		expect(message.errorMessage).toBe("Your credits are used up.");
+	});
+
+	test("usage the provider did not report is not measured usage", async () => {
+		const { message } = await ask([reply([fauxText("Hi")], 7)], {
+			responseMetadata: () => ({ model: "real-model", usageReported: false }),
+		});
+		expect(message.usage.totalTokens).toBe(0);
+		expect(message.model).toBe("real-model");
+	});
+});
+
+test("a retry drops the summary and old messages but keeps this turn's tool calls", () => {
+	const user = (content: string): Message => ({
+		role: "user",
+		content,
+		timestamp: 0,
+	});
+	const turn = [user("Do it"), reply([fauxToolCall("t", {})], 1, "toolUse")];
+	const input = {
+		model: { id: "faux" },
+		systemPrompt: "sys",
+		history: [user("Old 1"), user("Old 2")],
+		turn,
+		recovering: true,
+	};
+	const summarized = turnContext({ ...input, priorSummary: "Earlier facts" });
+	expect(summarized.messages).toEqual(turn);
+	expect(summarized.systemPrompt).not.toContain("Earlier facts");
+	expect(turnContext(input).messages).toEqual([user("Old 2"), ...turn]);
+});

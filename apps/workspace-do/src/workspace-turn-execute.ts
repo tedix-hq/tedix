@@ -576,9 +576,9 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							userText: `${plan.userText}\n\nInvestigation outcome:\n${evidence}`,
 						};
 					}
-					// A run's report stays here, where its code is refused, and leaves
-					// what the person writes meanwhile to a turn of its own.
-					const pilot = !report && usesWorkspacePiPilot(host.env, scope);
+					// A run's report may not act: its code is refused, and what the
+					// person writes meanwhile is left to a turn of its own.
+					const pilot = usesWorkspacePiPilot(host.env, scope);
 					const isolate =
 						!pilot &&
 						!onRunner &&
@@ -620,7 +620,11 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						await host.scheduleAlarm(Date.now());
 						controller.signal.throwIfAborted();
 						const result = await Promise.resolve(
-							workspacePiFacet(host.ctx, conversationId).run(plan, onRunner),
+							workspacePiFacet(host.ctx, conversationId).run(plan, {
+								onRunner,
+								report,
+								restart: !recoveredPi,
+							}),
 						).catch((error: unknown) => {
 							keepPi = true;
 							throw error;

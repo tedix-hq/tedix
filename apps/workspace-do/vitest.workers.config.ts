@@ -43,10 +43,7 @@ export default defineConfig({
 					ORGANIZATION_INTERACTION_PILOT: "interaction-pilot",
 					ORGANIZATION_DISPATCH_SHADOW: "interaction-pilot,other-organization",
 					TEDI_MEMORY_OWNER_PILOT: "fictional-tedi-memory",
-					WORKSPACE_PI_DURABLE_PILOT: JSON.stringify([
-						"org_test",
-						"pilot-scripts",
-					]),
+					WORKSPACE_PI_DURABLE_PILOT: "all",
 					WORKSPACE_CONVERSATION_PILOT: JSON.stringify([
 						"org_test",
 						"11111111-1111-4111-8111-111111111111",

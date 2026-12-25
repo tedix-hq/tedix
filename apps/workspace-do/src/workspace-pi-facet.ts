@@ -11,7 +11,12 @@ import {
 	type EntryRecord,
 	type TaskId,
 } from "@earendil-works/pi-durable";
-import type { Context, Message } from "@earendil-works/pi-ai";
+import type {
+	AssistantMessageEvent,
+	Context,
+	Message,
+	Usage,
+} from "@earendil-works/pi-ai";
 // The package root loses this module's initializer in the bundled Worker.
 import { createModels } from "@earendil-works/pi-ai/models";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
@@ -38,12 +43,18 @@ import {
 } from "./prompt";
 import { runnerTurnModel } from "./runner-model";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
-import { closeOpenToolCalls } from "./turn-compaction";
-import { TURN_TOOLS, type TurnResult } from "./turn-loop";
+import { closeOpenToolCalls, compactionCut } from "./turn-compaction";
+import { toTurnUsage, TURN_TOOLS, type TurnResult } from "./turn-loop";
+import { turnContext } from "./turn-recovery";
+import { summarizeHistory } from "./turn-summary";
 import { renderRun, stepDetail } from "./turn-tool-results";
 import { loopbackEnv } from "./workspace-binding-loopback";
 import { readPiCheckpoint, writePiCheckpoint } from "./workspace-pi-checkpoint";
-import { workspacePiModel, workspacePiModels } from "./workspace-pi-model";
+import {
+	reportedUsage,
+	workspacePiModel,
+	workspacePiModels,
+} from "./workspace-pi-model";
 import type { TurnPlan } from "./workspace-plan-types";
 import { createRunnerSandbox } from "./workspace-sandbox-runner";
 import { runTurnCode, type LoopEvent } from "./workspace-turn-loop";
@@ -53,7 +64,19 @@ export type WorkspacePiResult =
 	| TurnResult
 	| { stopReason: "failed"; error: string }
 	| { stopReason: "parked" };
-type PiTurn = { plan: TurnPlan; onRunner: boolean };
+type PiTurn = {
+	/** After compaction, with the summary and the messages kept beside it. */
+	plan: TurnPlan;
+	onRunner: boolean;
+	/** Only writes a reply: shown and saved once, when it is complete. */
+	report: boolean;
+	/** Pi's name for this run. A retried report keeps its turn, not its run. */
+	operationId: string;
+	compaction?: TurnResult["compaction"];
+	compactionUsage?: Usage;
+};
+/** A message sent while the turn worked, and how many of its own preceded it. */
+type Added = { id: string; after: number; message: WorkspaceUserMessage };
 type Projection = { sequence: number; entry: number };
 const pendingProjection = "workspace-pi-projection-pending";
 const activeTurn = "workspace-pi-turn";
@@ -65,6 +88,8 @@ const approvalDecision = defineSignal({
 });
 const APPROVAL_RECHECK_MS = 60_000;
 const APPROVAL_ACCESS_RETRY_MS = 1_000;
+const addedMessages = "workspace-pi-added";
+const modelError = "workspace-pi-error";
 const images = (callId: string) => `workspace-pi-images:${callId}`;
 
 /** Give the facet Lifecycle its SQLite and route its alarm operations to the workspace. */
@@ -110,9 +135,11 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	});
 	#active?: PiTurn;
 	#model?: { turnId: string; port: ModelPort };
+	#shownModel?: string;
 	#running?: Promise<WorkspacePiResult>;
 	#driving?: Promise<void>;
 	#waiting?: AbortController;
+	#compacting?: AbortController;
 	readonly #pi = new PiHarness({
 		harness: ({ storage, context, onWake }) =>
 			Harness.open(
@@ -122,14 +149,14 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 						const { plan } = this.#turn();
 						return workspacePiModels(
 							this.#modelForTurn(),
-							(request, options) => this.#stream(plan, request, options),
-							async (event) => {
-								if (event.type === "text_delta")
-									await this.#emit(plan, {
-										type: "text_delta",
-										data: { text: event.delta },
-									});
+							(request, options, recovering) =>
+								this.#stream(request, options, recovering),
+							(event) => this.#observe(plan, event),
+							({ messages }, message) => {
+								this.ctx.storage.kv.delete(modelError);
+								return this.#showUsage([...messages, message]);
 							},
+							(error) => this.ctx.storage.kv.put(modelError, error),
 						);
 					},
 					registry: this.#registry(),
@@ -221,35 +248,193 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	async #stream(
-		plan: TurnPlan,
 		request: Context,
-		options?: { signal?: AbortSignal; maxTokens?: number },
+		options: { signal?: AbortSignal; maxTokens: number },
+		recovering: boolean,
 	) {
-		const parent = this.#parent(plan);
-		await parent.assertWorkspacePiTurn(plan.scope, plan.turnId);
+		const { plan } = this.#turn();
+		await this.#parent(plan).assertWorkspacePiTurn(plan.scope, plan.turnId);
 		await this.#project(plan);
 		const port = this.#modelForTurn();
+		const own = request.messages.filter((message) => message.role !== "system");
+		await this.#takeAdded(own);
+		const context = turnContext({
+			model: port,
+			systemPrompt: plan.systemPrompt,
+			priorSummary: plan.priorSummary,
+			history: closeOpenToolCalls(plan.history),
+			turn: this.#withAdded(this.#withImages(plan, own)),
+			recovering,
+		});
 		const messages = await hydrateWorkspaceImages(
-			[
-				...closeOpenToolCalls(plan.history),
-				...this.#withImages(
-					plan,
-					request.messages.filter((message) => message.role !== "system"),
-				),
-			],
+			context.messages,
 			this.env.SKILL_ARTIFACTS,
 			plan.scope,
 			port.supportsImages === true,
 		);
-		await this.#emit(plan, { type: "model_started", data: { model: port.id } });
+		await this.#showModel(plan, port.id);
 		return port.stream(
 			{
 				messages,
-				tools: TURN_TOOLS,
-				systemPrompt: plan.systemPrompt + priorConversation(plan.priorSummary),
+				systemPrompt: context.systemPrompt,
+				...(context.tools ? { tools: TURN_TOOLS } : {}),
 			},
 			options,
 		);
+	}
+
+	/** What the person sent meanwhile joins after a round of tool results. */
+	async #takeAdded(own: Message[]) {
+		const { plan, report } = this.#turn();
+		if (
+			report ||
+			isLocalChatModelId(plan.modelId) ||
+			own.at(-1)?.role !== "toolResult"
+		)
+			return;
+		const sent = await this.#parent(plan).workspacePiMessages(
+			plan.scope,
+			plan.turnId,
+		);
+		const held = this.ctx.storage.kv.get<Added[]>(addedMessages) ?? [];
+		const fresh = sent.filter(({ id }) => !held.some((item) => item.id === id));
+		if (fresh.length)
+			this.ctx.storage.kv.put(addedMessages, [
+				...held,
+				...fresh.map(({ id, text, imageAttachments }): Added => ({
+					id,
+					after: own.length,
+					message: {
+						role: "user",
+						content: text,
+						...(imageAttachments?.length ? { imageAttachments } : {}),
+						timestamp: Date.now(),
+					},
+				})),
+			]);
+	}
+
+	#withAdded(own: Message[]): Message[] {
+		const added = this.ctx.storage.kv.get<Added[]>(addedMessages) ?? [];
+		return own.flatMap((message, index) => [
+			message,
+			...added
+				.filter(({ after }) => after === index + 1)
+				.map((item) => item.message),
+		]);
+	}
+
+	/** Name the model once, and again when the provider reports another. */
+	async #showModel(plan: TurnPlan, model: string) {
+		const shown = `${plan.turnId}:${model}`;
+		if (this.#shownModel === shown) return;
+		this.#shownModel = shown;
+		await this.#emit(plan, { type: "model_started", data: { model } });
+	}
+
+	async #observe(plan: TurnPlan, event: AssistantMessageEvent) {
+		const port = this.#modelForTurn();
+		await this.#showModel(plan, port.responseMetadata?.().model ?? port.id);
+		if (event.type === "text_delta")
+			await this.#emit(plan, {
+				type: "text_delta",
+				data: { text: event.delta },
+			});
+		else if (event.type === "toolcall_start") {
+			// Writing the code can take minutes; the chat shows the step from
+			// its first token instead of when the code is complete.
+			const call = event.partial.content[event.contentIndex];
+			if (call?.type === "toolCall" && call.name === RUN_CODE_TOOL && call.id)
+				await this.#emit(plan, {
+					type: "tool_call_started",
+					data: { toolCallId: call.id },
+				});
+		}
+	}
+
+	/** What the turn used so far; null before any provider receipt. */
+	#usage(messages: readonly Message[]): TurnResult["usage"] {
+		const { compactionUsage } = this.#turn();
+		const receipts = [
+			...(compactionUsage ? [compactionUsage] : []),
+			...messages.flatMap((message) =>
+				message.role === "assistant" ? [message.usage] : [],
+			),
+		];
+		if (!receipts.some(({ totalTokens }) => totalTokens > 0)) return null;
+		return receipts.reduce<NonNullable<TurnResult["usage"]>>(
+			(total, usage) => ({
+				input: total.input + usage.input,
+				output: total.output + usage.output,
+				cacheRead: total.cacheRead + usage.cacheRead,
+				cacheWrite: total.cacheWrite + usage.cacheWrite,
+				partial: total.partial || usage.totalTokens === 0,
+			}),
+			{ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, partial: false },
+		);
+	}
+
+	async #showUsage(messages: readonly Message[]) {
+		const usage = this.#usage(messages);
+		if (usage)
+			await this.#emit(this.#turn().plan, {
+				type: "usage_updated",
+				data: { usage: toTurnUsage(usage) },
+			});
+	}
+
+	/**
+	 * Replace the older part of a history that no longer fits by a summary,
+	 * before the turn starts. Saved with the turn's first message.
+	 */
+	async #compact(signal: AbortSignal) {
+		const turn = this.#turn();
+		const { plan } = turn;
+		if (turn.compactionUsage) return;
+		const model = this.#modelForTurn();
+		const cut = compactionCut({
+			history: plan.history,
+			userMessage: {
+				role: "user",
+				content: plan.userText,
+				timestamp: Date.now(),
+			},
+			systemPrompt: plan.systemPrompt + priorConversation(plan.priorSummary),
+			baseSystemPrompt: plan.systemPrompt,
+			model,
+		});
+		if (cut === 0) return;
+		await this.#parent(plan).assertWorkspacePiTurn(plan.scope, plan.turnId);
+		await this.#emit(plan, {
+			type: "compacting",
+			data: { messages: plan.history.length },
+		});
+		const { summary, usage } = await summarizeHistory(
+			model,
+			closeOpenToolCalls(plan.history.slice(0, cut)),
+			plan.priorSummary,
+			signal,
+		);
+		const text = summary.trim();
+		const history = plan.history.slice(cut);
+		this.#active = {
+			...turn,
+			...(usage ? { compactionUsage: reportedUsage(model, usage) } : {}),
+			...(text
+				? {
+						plan: { ...plan, history, priorSummary: text },
+						compaction: {
+							summary: text,
+							droppedMessages: cut,
+							retainedMessages: history.length,
+						},
+					}
+				: {}),
+		};
+		writePiCheckpoint(this.ctx.storage, activeTurn, this.#active);
+		await this.#showUsage([]);
+		if (text)
+			await this.#emit(plan, { type: "compacted", data: { summary: text } });
 	}
 
 	#withImages(plan: TurnPlan, messages: Message[]): Message[] {
@@ -277,7 +462,8 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		});
 	}
 
-	#emit(plan: TurnPlan, event: LoopEvent) {
+	async #emit(plan: TurnPlan, event: LoopEvent) {
+		if (this.#turn().report && event.type === "text_delta") return;
 		return this.#parent(plan).appendTurnEvent(plan.scope, plan.turnId, event);
 	}
 
@@ -296,6 +482,9 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			plan,
 			entries.flatMap((entry) => entry.messages),
 		);
+		// A report is saved whole by the workspace, so a retry leaves no draft.
+		const { report, compaction } = this.#turn();
+		if (report) return messages;
 		let receipt = saved;
 		const pending = this.ctx.storage.kv.get<Projection>(pendingProjection);
 		const latest = entries.at(-1)?.id ?? saved.entry;
@@ -315,6 +504,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 				plan.turnId,
 				{
 					messages: messages.slice(start, end),
+					...(next.sequence === 1 && compaction ? { compaction } : {}),
 				},
 				next.sequence,
 			);
@@ -536,7 +726,11 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			const root = await pi.conversation(ROOT_CONVERSATION_ID, background);
 			const submission =
 				root &&
-				(await storage.submissionByRequest(root.id, turnId, background));
+				(await storage.submissionByRequest(
+					root.id,
+					stored.operationId,
+					background,
+				));
 			if (root && submission)
 				await this.#project(
 					stored.plan,
@@ -561,44 +755,70 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	async stop(turnId: string) {
-		if (
-			readPiCheckpoint<PiTurn>(this.ctx.storage, activeTurn)?.plan.turnId ===
-			turnId
-		) {
-			await this.#prepareModel();
-			await this.#pi.abort({ operationId: turnId });
-		}
+		const turn = readPiCheckpoint<PiTurn>(this.ctx.storage, activeTurn);
+		if (turn?.plan.turnId !== turnId) return;
+		this.#compacting?.abort();
+		await this.#prepareModel();
+		await this.#pi.abort({ operationId: turn.operationId });
 	}
 
-	async run(plan: TurnPlan, onRunner: boolean) {
+	/**
+	 * Run a turn, or go on with it after a restart. `restart` begins the same
+	 * turn again: a report whose first run failed before it wrote anything.
+	 */
+	async run(
+		plan: TurnPlan,
+		options: { onRunner: boolean; report: boolean; restart: boolean },
+	) {
 		if (!usesWorkspacePiPilot(this.env, plan.scope))
 			throw new Error("Workspace Pi pilot is disabled");
 		if (this.#running && this.#turn().plan.turnId !== plan.turnId)
 			throw new Error(
 				"Workspace Pi facet is still settling the preceding turn",
 			);
-		return (this.#running ??= this.#run(plan, onRunner).finally(() => {
+		return (this.#running ??= this.#run(plan, options).finally(() => {
 			this.#running = undefined;
 			this.#waiting = undefined;
+			this.#compacting = undefined;
 		}));
 	}
 
-	async #run(plan: TurnPlan, onRunner: boolean): Promise<WorkspacePiResult> {
+	async #run(
+		plan: TurnPlan,
+		{
+			onRunner,
+			report,
+			restart,
+		}: { onRunner: boolean; report: boolean; restart: boolean },
+	): Promise<WorkspacePiResult> {
 		const prior = readPiCheckpoint<PiTurn>(this.ctx.storage, activeTurn);
 		if (prior && prior.plan.turnId !== plan.turnId)
 			await this.stop(prior.plan.turnId);
-		if (prior?.plan.turnId !== plan.turnId) {
+		if (prior?.plan.turnId === plan.turnId && !restart) this.#active = prior;
+		else {
+			const turn: PiTurn = {
+				plan,
+				onRunner,
+				report,
+				operationId: crypto.randomUUID(),
+			};
 			this.ctx.storage.transactionSync(() => {
-				writePiCheckpoint(this.ctx.storage, activeTurn, { plan, onRunner });
-				this.ctx.storage.kv.delete(projection);
-				this.ctx.storage.kv.delete(pendingProjection);
+				writePiCheckpoint(this.ctx.storage, activeTurn, turn);
+				for (const key of [
+					projection,
+					pendingProjection,
+					addedMessages,
+					modelError,
+				])
+					this.ctx.storage.kv.delete(key);
 				for (const [key] of this.ctx.storage.kv.list({
 					prefix: "workspace-pi-images:",
 				}))
 					this.ctx.storage.kv.delete(key);
 			});
+			this.#active = turn;
 		}
-		this.#active = { plan, onRunner };
+		const { operationId } = this.#active;
 		const waiter = (this.#waiting = new AbortController());
 		await this.#prepareModel();
 		const session = await this.#pi.root({
@@ -613,24 +833,28 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		const conversation = await this.#pi.conversation(session.session.id);
 		const retained = await (
 			await this.#pi.storage()
-		).submissionByRequest(conversation.id, plan.turnId, background);
+		).submissionByRequest(conversation.id, operationId, background);
 		if (!retained) {
-			// Read the same attributed history as the old loop at the provider
-			// boundary. A fresh context prevents stale history after a pilot toggle.
+			this.#compacting = new AbortController();
+			await this.#compact(this.#compacting.signal);
+			if (this.#compacting.signal.aborted)
+				return { stopReason: "failed", error: "cancelled by user" };
+			// The workspace's attributed history is read at the provider boundary,
+			// so Pi's own context starts empty for every turn.
 			await conversation.reset(undefined, background);
-			await this.#pi.submit(plan.userText, {
-				operationId: plan.turnId,
+			await this.#pi.submit(this.#active.plan.userText, {
+				operationId,
 				whenBusy: "reject",
 			});
 		}
 		const result = await this.#pi
-			.wait(plan.turnId, { signal: waiter.signal })
+			.wait(operationId, { signal: waiter.signal })
 			.catch((error: unknown) => {
 				if (!waiter.signal.aborted) throw error;
 				return undefined;
 			});
 		if (!result) return { stopReason: "parked" };
-		const messages = await this.#project(plan);
+		const messages = await this.#project(this.#active.plan);
 		if (
 			result.status !== "done" &&
 			result.reason !== "aborted" &&
@@ -638,33 +862,18 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		)
 			return {
 				stopReason: "failed",
-				error: result.reason ?? "Workspace Pi did not answer",
+				error:
+					this.ctx.storage.kv.get<string>(modelError) ??
+					result.reason ??
+					"Workspace Pi did not answer",
 			};
 		const replies = messages.filter((message) => message.role === "assistant");
-		const hasUsage = replies.some(({ usage }) => usage.totalTokens > 0);
 		return {
 			text: result.text ?? "",
 			model: replies.at(-1)?.model ?? this.#modelForTurn().id,
-			appended: [],
+			appended: report ? messages : [],
 			steps: replies.length,
-			usage: hasUsage
-				? replies.reduce<NonNullable<TurnResult["usage"]>>(
-						(total, { usage }) => ({
-							input: total.input + usage.input,
-							output: total.output + usage.output,
-							cacheRead: total.cacheRead + usage.cacheRead,
-							cacheWrite: total.cacheWrite + usage.cacheWrite,
-							partial: total.partial || usage.totalTokens === 0,
-						}),
-						{
-							input: 0,
-							output: 0,
-							cacheRead: 0,
-							cacheWrite: 0,
-							partial: false,
-						},
-					)
-				: null,
+			usage: this.#usage(messages),
 			stopReason:
 				result.reason === "aborted"
 					? "aborted"

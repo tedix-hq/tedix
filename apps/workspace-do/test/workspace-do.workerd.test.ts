@@ -1657,7 +1657,7 @@ test("individual file approvals reuse creates in their continuations without dup
 			: file,
 	);
 	for (const [index, card] of cards.entries()) {
-		await played(
+		const waited = await played(
 			"After this approval, check that the files can be reopened.",
 			[
 				{
@@ -1670,7 +1670,7 @@ test("individual file approvals reuse creates in their continuations without dup
 		await toolScript(create(repeated), "Checked.");
 		const decided = await decide(card.approvalId);
 		expect(decided.applied).toBe(true);
-		await expectFinished(ws, own, decided.turnId!);
+		await expectFinished(ws, own, decided.turnId ?? waited.turnId);
 		expect(await ws.outputQuery(own, { op: "list" })).toHaveLength(index + 1);
 	}
 	expect(
@@ -4068,7 +4068,7 @@ test("a structured background task starts once and recovers a missed settlement 
 	expect((await ws.readBrief(own, "u1")).memoryDigest).toHaveLength(1);
 });
 
-test("a builder starts a run in the linked project and its result notice retries once", async () => {
+test("a builder starts a run in the linked project and its result notice survives an overload", async () => {
 	const { ws, run, toolScript, finished } = workspaceChat(scope);
 	const start =
 		'export default async (env) => env.work.startRun({ title: "Fix paging", brief: "Handle an empty page", doneWhen: "Paging tests pass", executor: "codex" })';
@@ -4137,14 +4137,6 @@ test("a builder starts a run in the linked project and its result notice retries
 	const report = await ws.reportAgentRun(scope, ended);
 	expect(await ws.reportAgentRun(scope, ended)).toBeNull();
 	expect(report).toMatchObject({ turnId: expect.any(String) });
-	expect(await ws.awaitTurn(scope, report!.turnId, 20_000)).toMatchObject({
-		status: "failed",
-		error: overload,
-	});
-	const pending = await ws.readEvents(scope, { conversationId });
-	expect(
-		pending.filter((event) => event.turnId === report!.turnId).at(-1)?.type,
-	).toBe("turn.retrying");
 	const attempts = async () =>
 		(
 			await fixtureSql(
@@ -4152,12 +4144,7 @@ test("a builder starts a run in the linked project and its result notice retries
 				workItemId,
 			).all()
 		).results;
-	await runInDurableObject(ws, (_instance, state) => {
-		state.storage.kv.put("run-report-retries", {
-			[report!.turnId]: Date.now(),
-		});
-	});
-	expect(await runDurableObjectAlarm(ws)).toBe(true);
+	// Pi asks the model again after a passing overload.
 	await finished(report!.turnId);
 	const reportEvents = (await ws.readEvents(scope, { conversationId })).filter(
 		(event) => event.turnId === report!.turnId,
@@ -4542,7 +4529,7 @@ test("Workspace Pi keeps both histories when the pilot is unset", async () => {
 		await runInDurableObject(ws, (instance) =>
 			(
 				instance as unknown as { enablePiInTest(value: string): void }
-			).enablePiInTest(JSON.stringify([own.organizationId, own.workspaceId])),
+			).enablePiInTest("all"),
 		);
 	}
 });
@@ -4855,45 +4842,6 @@ test.each(["a timed recheck", "a decision", "a new message"] as const)(
 		}
 	},
 );
-
-test("Workspace Pi answers a message sent during a reply once, in the next turn", async () => {
-	const own = { ...scope, workspaceId: "pilot-scripts" };
-	await seedWorkspaceRows([own]);
-	await privateTo(own, "u1");
-	const ws = workspace(own);
-	const calls = (await ws.readModelCalls(own)).length;
-	await scriptTool(
-		ws,
-		own,
-		"export default async () => { await new Promise((resolve) => setTimeout(resolve, 1500)); return 42; }",
-		"First answer.",
-	);
-	const turn = await sendUserTurn(ws, own, "Total the invoices");
-	await expect
-		.poll(async () => (await ws.readModelCalls(own)).length)
-		.toBe(calls + 1);
-	await ws.scriptModel(own, [{ text: "In euros." }]);
-	const messageId = crypto.randomUUID();
-	const queued = await sendUserTurn(ws, own, "Use euros", {
-		turnId: messageId,
-		conversationId: turn.conversationId,
-	});
-	expect(queued).toMatchObject({ queued: true });
-	// The running turn already holds its own script.
-	await ws.scriptModel(own, [{ text: "In euros." }]);
-	await expect
-		.poll(async () => (await ws.readTurn(own, messageId))?.status, {
-			timeout: 20_000,
-		})
-		.toBe("finished");
-	expect(await ws.readTurn(own, messageId)).toMatchObject({
-		text: "In euros.",
-	});
-	const asked = (await ws.readModelCalls(own))
-		.slice(calls)
-		.filter((call) => call.at(-1) === "Use euros");
-	expect(asked).toHaveLength(1);
-});
 
 test("Workspace Pi answers a message sent while parked for approval, and still continues after it", async () => {
 	const { ws, own, card, paused, send, chatEvents, decide } =
@@ -6249,8 +6197,8 @@ test.each(["before", "after"] as const)(
 		});
 		const missing = async () =>
 			(await ws.reconcileActivity(retryScope)).missing;
-		expect(await missing()).toEqual(when === "before" ? [record!.id] : []);
-		// The failed publication left a retry scheduled; nothing calls it by hand.
+		// The failed publication left a retry scheduled. An alarm during the turn
+		// may already have run it.
 		expect(
 			await runInDurableObject(ws, (_instance, state) =>
 				state.storage.getAlarm(),
@@ -6978,6 +6926,7 @@ describe("stopped, failed and interrupted turns", () => {
 			);
 			await ws.scriptModel(own, [
 				{ code: "export default async () => 'result from facet'" },
+				{ text: "Checked." },
 			]);
 			const turn = await sendUserTurn(ws, own, "Run the check.", {
 				isolate: true,
@@ -6994,12 +6943,13 @@ describe("stopped, failed and interrupted turns", () => {
 					},
 					{ timeout: 10_000 },
 				)
-				.toBe("failed");
+				.toBe("finished");
 			const messages = await restarted().readMessages(own, turn.conversationId);
 			expect(messages.map((message) => message.role)).toEqual([
 				"user",
 				"assistant",
 				"toolResult",
+				"assistant",
 			]);
 			expect(JSON.stringify(messages[2])).toContain("result from facet");
 		},
@@ -7063,13 +7013,18 @@ describe("stopped, failed and interrupted turns", () => {
 		]);
 	});
 
-	test("a restart during a guest tool call keeps completed results and stops the reply", async () => {
+	test("a restart during a guest tool call keeps completed results and finishes the reply", async () => {
+		await privateTo(scope, "u1");
+		await fixtureSql(
+			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+		).run();
 		const ws = workspace();
 		await ws.scriptModel(scope, [
 			{ code: "export default async () => 'wrote it'" },
 			{
-				code: "export default async () => { await new Promise(resolve => setTimeout(resolve, 10_000)); return 'late'; }",
+				code: "export default async () => { await new Promise(resolve => setTimeout(resolve, 3_000)); return 'late'; }",
 			},
+			{ text: "Both are done." },
 		]);
 		const turn = await sendUserTurn(ws, scope, "Write, then explain", {
 			tediId: "tedi1",
@@ -7089,26 +7044,25 @@ describe("stopped, failed and interrupted turns", () => {
 			state.abort("restart"),
 		).catch(() => {});
 		const restarted = workspace();
-		expect(await restarted.readTurn(scope, turn.turnId)).toMatchObject({
-			status: "failed",
-			error: "interrupted",
-		});
-		expectMatch(
-			await restarted.readEvents(scope, {
-				conversationId: turn.conversationId,
-			}),
-			{
-				type: "turn.finished",
-				turnId: turn.turnId,
-				errorKind: "interrupted",
-				error: "The workspace restarted before this reply finished.",
-			},
-		);
+		await expect
+			.poll(
+				async () => {
+					const stub = workspace();
+					const status = await stub.readTurn(scope, turn.turnId);
+					if (status?.status === "running") await runDurableObjectAlarm(stub);
+					return (await stub.readTurn(scope, turn.turnId))?.status;
+				},
+				{ timeout: 25_000 },
+			)
+			.toBe("finished");
 		const kept = await restarted.readMessages(scope, turn.conversationId);
-		expect(kept.slice(0, 3).map((message) => message.role)).toEqual([
+		expect(kept.map((message) => message.role)).toEqual([
 			"user",
 			"assistant",
 			"toolResult",
+			"assistant",
+			"toolResult",
+			"assistant",
 		]);
 		expect(JSON.stringify(kept[2])).toContain("wrote it");
 

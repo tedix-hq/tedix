@@ -97,23 +97,27 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	}
 
 	#script: ScriptStep[] = [];
+	/** Steps the workspace itself used, before Pi took over the turn. */
+	#ownCalls = 0;
 	#nextModelError: string | undefined;
 	#projectionFailures = 0;
 	#loseTransferReply = false;
 	override saveTurnProgress(
 		...args: Parameters<ProductionWorkspaceDO["saveTurnProgress"]>
-	) {
+	): void | Promise<void> {
 		const interrupt = this.ctx.storage.kv.get<string>(
 			"test:interruptTranscript",
 		);
 		const toolResult = args[2].messages.some(
 			(message) => message.role === "toolResult",
 		);
-		if (toolResult && interrupt === "before")
-			this.ctx.abort("Interrupted before saving tool result");
-		super.saveTurnProgress(...args);
-		if (toolResult && interrupt === "after")
-			throw new Error("Lost transcript acknowledgement");
+		if (!toolResult || !interrupt) return super.saveTurnProgress(...args);
+		// Once: the recovered turn saves the same result again.
+		this.ctx.storage.kv.delete("test:interruptTranscript");
+		if (interrupt === "after") super.saveTurnProgress(...args);
+		return this.ctx.storage
+			.sync()
+			.then(() => this.ctx.abort("Interrupted while saving a tool result"));
 	}
 	failTransferReply(scope: WorkspaceScope) {
 		this.bindScope(scope);
@@ -210,6 +214,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	scriptModel(scope: WorkspaceScope, steps: ScriptStep[]) {
 		this.bindScope(scope);
 		this.#script = steps;
+		this.#ownCalls = 0;
 		this.ctx.storage.kv.put("test:piScript", steps);
 	}
 
@@ -228,9 +233,36 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		return this.#script;
 	}
 
-	readPiScript(scope: WorkspaceScope): ScriptStep[] {
+	/** `fresh` after a restart that brought its own script. */
+	readPiScript(scope: WorkspaceScope) {
 		this.bindScope(scope);
-		return this.ctx.storage.kv.get<ScriptStep[]>("test:piScript") ?? [];
+		const kv = this.ctx.storage.kv;
+		const restarted = kv.get<ScriptStep[]>("test:restartScript");
+		if (!this.#script.length && restarted) {
+			kv.delete("test:restartScript");
+			kv.put("test:piScript", restarted);
+			return { steps: restarted, fresh: true };
+		}
+		return {
+			steps: (kv.get<ScriptStep[]>("test:piScript") ?? []).slice(
+				this.#ownCalls,
+			),
+			fresh: false,
+		};
+	}
+
+	/** Records what a Pi model call read; returns the error it must fail with. */
+	notePiModelCall(
+		scope: WorkspaceScope,
+		systemPrompt: string,
+		userTexts: string[],
+	): string | null {
+		this.bindScope(scope);
+		this.#systemPrompts.push(systemPrompt);
+		this.#modelCalls.push(userTexts);
+		const error = this.#nextModelError ?? null;
+		this.#nextModelError = undefined;
+		return error;
 	}
 
 	notePiFacet(scope: WorkspaceScope, turnId: string, facetId: string) {
@@ -510,6 +542,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 			stream: (context, options) => {
 				this.#systemPrompts.push(context.systemPrompt ?? "");
 				this.#modelCalls.push(userTexts(context.messages));
+				this.#ownCalls += 1;
 				if (this.#nextModelError) {
 					const error = this.#nextModelError;
 					this.#nextModelError = undefined;
@@ -565,13 +598,19 @@ export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
 			this.env,
 			tenantStoreName(plan.scope),
 		) as unknown as {
-			readPiScript(scope: WorkspaceScope): Promise<ScriptStep[]>;
+			readPiScript(
+				scope: WorkspaceScope,
+			): Promise<{ steps: ScriptStep[]; fresh: boolean }>;
 			notePiFacet(
 				scope: WorkspaceScope,
 				turnId: string,
 				facetId: string,
 			): Promise<void>;
-			noteModelCall(scope: WorkspaceScope, userTexts: string[]): Promise<void>;
+			notePiModelCall(
+				scope: WorkspaceScope,
+				systemPrompt: string,
+				userTexts: string[],
+			): Promise<string | null>;
 		};
 		const id =
 			this.ctx.storage.kv.get<string>("test:facetId") ?? crypto.randomUUID();
@@ -579,11 +618,12 @@ export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
 		await parent.notePiFacet(plan.scope, plan.turnId, id);
 
 		const key = `test:piModelCalls:${plan.turnId}`;
+		const { steps, fresh } = await parent.readPiScript(plan.scope);
+		if (fresh) this.ctx.storage.kv.delete(key);
 		const offset = this.ctx.storage.kv.get<number>(key) ?? 0;
-		const model = scriptedModel(
-			(await parent.readPiScript(plan.scope)).slice(offset),
-			plan.modelId,
-		);
+		if (plan.modelId !== undefined && plan.modelId !== "faux")
+			throw new Error("Model request was not propagated");
+		const model = scriptedModel(steps.slice(offset), plan.modelId);
 		return {
 			...model,
 			stream: (context, options) => {
@@ -591,12 +631,42 @@ export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
 					key,
 					(this.ctx.storage.kv.get<number>(key) ?? 0) + 1,
 				);
-				this.ctx.waitUntil(
-					parent.noteModelCall(plan.scope, userTexts(context.messages)),
-				);
-				return model.stream(context, options);
+				const stream = new AssistantMessageEventStream();
+				void parent
+					.notePiModelCall(
+						plan.scope,
+						context.systemPrompt ?? "",
+						userTexts(context.messages),
+					)
+					.then(async (error) => {
+						if (error) throw new Error(error);
+						const source = model.stream(context, options);
+						for await (const event of source) stream.push(event);
+						stream.end(await source.result());
+					})
+					.catch((error: unknown) =>
+						stream.end({
+							...fauxAssistantMessage([], {
+								stopReason: "error",
+								errorMessage:
+									error instanceof Error ? error.message : String(error),
+							}),
+						}),
+					);
+				return stream;
 			},
 		};
+	}
+
+	protected override codeTimeoutMs(plan: TurnPlan): Promise<number> {
+		const parent = durableObjectStubByName(
+			this.env.WORKSPACE,
+			this.env,
+			tenantStoreName(plan.scope),
+		) as unknown as {
+			readCodeTimeout(scope: WorkspaceScope): Promise<number>;
+		};
+		return parent.readCodeTimeout(plan.scope);
 	}
 
 	protected override async runScript(

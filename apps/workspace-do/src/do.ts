@@ -364,6 +364,12 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		return state;
 	}
 
+	/** Messages sent while this turn works, for its next model call. */
+	async workspacePiMessages(scope: WorkspaceScope, turnId: string) {
+		await this.assertWorkspacePiTurn(scope, turnId);
+		return this.svc.queue.readQueuedMessages(scope, turnId);
+	}
+
 	async workspacePiRunnerQueue(
 		scope: WorkspaceScope,
 		turnId: string,
