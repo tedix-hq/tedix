@@ -19,7 +19,6 @@ import {
 } from "@tedix/db/queries/external-agent-identity/workload-tokens";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { createError, ErrorCodes } from "../orpc";
-import { warmAgentSessionEntry } from "../../services/organization-interactions";
 import {
 	authOs as authed,
 	rethrowIdentityError,
@@ -48,11 +47,6 @@ export const authorizeWorkloadSession = authed.authorizeWorkloadSession.handler(
 		if (input.organizationId !== organizationId) {
 			throw createError(ErrorCodes.FORBIDDEN, "Organization is out of scope");
 		}
-		const warm = warmAgentSessionEntry(context.env, {
-			orgId: organizationId,
-			principalId: input.principalId,
-		});
-		if (warm) context.waitUntil?.(warm);
 		const binding = m2mBinding(principal);
 		if (
 			principal.status !== "active" ||

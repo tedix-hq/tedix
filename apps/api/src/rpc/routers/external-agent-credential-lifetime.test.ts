@@ -180,26 +180,17 @@ describe("session token exchange", () => {
 			).rows[0],
 		).toEqual({ n: 0 });
 	});
-	it("refuses a session the organization store has ended or cannot confirm", async () => {
+	it("refuses a session that has ended", async () => {
 		const grant = await workloadGrant();
-		const issue = (entry: ReturnType<typeof vi.fn>) =>
-			client(
-				{ "X-Tedix-External-Agent-Workload-Grant": grant },
-				{
-					WORKSPACE_RUNTIME: { organizationAgentSessionEntry: entry },
-				},
-			).issueMcpCredential(INPUT);
-		const ended = vi.fn().mockResolvedValue({ allowed: false, state: "ended" });
-		await expect(issue(ended)).rejects.toThrow("Active session not found");
-		expect(ended).toHaveBeenCalledWith({
-			orgId: ORG,
-			principalId: PRINCIPAL,
-			sessionId: SESSION,
-		});
-		vi.spyOn(console, "warn").mockImplementation(() => {});
+		await core.engine.query(
+			"UPDATE external_agent_sessions SET status='ended', ended_at=$1 WHERE id=$2",
+			[new Date().toISOString(), SESSION],
+		);
 		await expect(
-			issue(vi.fn().mockRejectedValue(new TypeError("binding missing"))),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+			client({
+				"X-Tedix-External-Agent-Workload-Grant": grant,
+			}).issueMcpCredential(INPUT),
+		).rejects.toThrow("Active session not found");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
 	it("survives a failing exchange counter without a 500", async () => {

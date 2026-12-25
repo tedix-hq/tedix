@@ -1,6 +1,5 @@
 import { extractJwtScopes } from "@tedix/auth/types";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
-import { assertAgentSessionEntry } from "../../services/organization-interactions";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";
 import { loadMcpServerRegistration } from "../../lib/provider-facts-cache";
 import { WorkloadIdentityError } from "@tedix/auth/workload-oidc";
@@ -106,30 +105,18 @@ export async function issueMcpCredentialForOrganization(
 	/** An audience change: the new bearer must expire by this Unix time. */
 	retarget?: { notAfter: number },
 ) {
-	// Both gates are reads; run them together so the organization store's
-	// round trip does not wait behind the core lookup. Neither may be skipped.
-	const [activeResult, entryResult] = await Promise.allSettled([
-		measureMcpIssuancePhase("resolveActiveExternalAgentSession", () =>
+	const active = await measureMcpIssuancePhase(
+		"resolveActiveExternalAgentSession",
+		() =>
 			resolveActiveExternalAgentSession(context.db, {
 				organizationId,
 				principalId: input.principalId,
 				sessionId: input.sessionId,
 			}),
-		),
-		measureMcpIssuancePhase("assertAgentSessionEntry", () =>
-			assertAgentSessionEntry(context.env, {
-				orgId: organizationId,
-				principalId: input.principalId,
-				sessionId: input.sessionId,
-			}),
-		),
-	]);
-	if (activeResult.status === "rejected") throw activeResult.reason;
-	const active = activeResult.value;
+	);
 	if (!active) {
 		throw createError(ErrorCodes.NOT_FOUND, "Active session not found");
 	}
-	if (entryResult.status === "rejected") throw entryResult.reason;
 	const allowed = await measureMcpIssuancePhase(
 		"consumeExternalAgentExchangeBudget",
 		() => consumeExchangeBudget(context, organizationId, input.principalId),

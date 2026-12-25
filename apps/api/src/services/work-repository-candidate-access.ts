@@ -13,7 +13,6 @@ import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
-import { assertAgentSessionEntry } from "./organization-interactions";
 import {
 	liveRepositoryCandidateScope,
 	recordedRepositoryCandidate,
@@ -24,7 +23,6 @@ export async function assertRepositoryCandidateAdmission(
 	db: DbClient,
 	work: WorkItem,
 	attempt: WorkAttempt,
-	bindings: object,
 ) {
 	liveRepositoryCandidateScope(work, attempt);
 	const admission = await getWorkAttemptRepositoryAdmission(db, attempt);
@@ -51,19 +49,6 @@ export async function assertRepositoryCandidateAdmission(
 			throw new RepositoryCandidateError(
 				"Repository candidate executor session is no longer active",
 			);
-		// The shared lookup may be stale: the organization store's durable
-		// ended or revoked state, or its absence, refuses entry.
-		try {
-			await assertAgentSessionEntry(bindings, {
-				orgId: work.orgId,
-				principalId: attempt.executorId,
-				sessionId: attempt.executorSessionId!,
-			});
-		} catch {
-			throw new RepositoryCandidateError(
-				"Repository candidate executor session is no longer active",
-			);
-		}
 	} else {
 		const tedi = await getTediById(db, attempt.executorId);
 		if (!tedi || tedi.organizationId !== work.orgId || tedi.retiredAt !== null)
@@ -97,7 +82,7 @@ export async function repositoryCandidateAccess(
 	]);
 	if (!work || !attempt) return denied();
 	try {
-		await assertRepositoryCandidateAdmission(db, work, attempt, env);
+		await assertRepositoryCandidateAdmission(db, work, attempt);
 		if (
 			JSON.stringify(recordedRepositoryCandidate(work, attempt)) !==
 			JSON.stringify(descriptor)

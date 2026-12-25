@@ -1,6 +1,5 @@
 import { ORPCError } from "@orpc/server";
 import { deleteDescopeMcpServerClients } from "@tedix/auth/aih-client";
-import { organizationWorkStatePilot } from "../../services/organization-interactions";
 import { forgetMcpServerClients } from "../../lib/provider-facts-cache";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { recordExternalAgentKnowledgeDisposition } from "@tedix/db/queries/external-agent-identity/knowledge-checkpoints";
@@ -160,16 +159,6 @@ export const endSession = authed.endSession.handler(
 				endedAt: new Date().toISOString(),
 				zeroWorkDisposition: input.zeroWorkDisposition,
 			});
-			await organizationWorkStatePilot(
-				context.env,
-				organizationId,
-			)?.organizationAgentSessionRecord({
-				orgId: organizationId,
-				principalId: input.principalId,
-				sessionId: input.sessionId,
-				state: "ended",
-				now: ended.endedAt ?? new Date().toISOString(),
-			});
 			let revoked: Awaited<ReturnType<typeof revokeExternalAgentMcpCredential>>;
 			try {
 				revoked = await revokeExternalAgentMcpCredential(context.db, {
@@ -222,16 +211,6 @@ export const retireAbandonedSession = authed.retireAbandonedSession.handler(
 				? requireAihEnv(context.env)
 				: null;
 		const retiredAt = new Date().toISOString();
-		// Revoke first: a retry after a partial failure still finds it final.
-		await organizationWorkStatePilot(
-			context.env,
-			organizationId,
-		)?.organizationAgentSessionRevoke({
-			orgId: organizationId,
-			principalId: input.principalId,
-			sessionId: input.sessionId,
-			now: retiredAt,
-		});
 		let session: Awaited<ReturnType<typeof endExternalAgentSession>>;
 		let alreadyEnded = false;
 		try {
