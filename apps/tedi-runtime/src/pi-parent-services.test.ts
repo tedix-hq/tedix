@@ -24,7 +24,9 @@ mock.module("chat", () => ({
 	ThreadImpl: { fromJSON: () => recoveredThread },
 }));
 mock.module("@chat-adapter/telegram", () => ({
-	createTelegramAdapter: () => ({ botUserId: "bot" }),
+	TelegramAdapter: class {
+		botUserId = "bot";
+	},
 }));
 mock.module("agents/chat-sdk", () => ({
 	ChatSdkStateAgent: class {},

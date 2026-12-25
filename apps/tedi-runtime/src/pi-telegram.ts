@@ -6,7 +6,6 @@ import {
 	type ParentServiceClaim,
 	type ParentServiceOperation,
 } from "./pi-parent-service-admission";
-import { createTelegramAdapter } from "@chat-adapter/telegram";
 import {
 	Chat,
 	ThreadImpl,
@@ -22,6 +21,7 @@ import {
 	type ChatSdkStateParent,
 } from "agents/chat-sdk";
 import type { Agent, FiberRecoveryContext, FiberRecoveryResult } from "agents";
+import { TokenSafeTelegramAdapter } from "./pi-telegram-adapter";
 import {
 	formatTelegramAuthorLabel,
 	splitTelegramReply,
@@ -85,7 +85,7 @@ export class PiTelegram {
 		this.userName = options.userName;
 		if (!options.secretToken)
 			throw new Error("Telegram webhook secret is required");
-		this.adapter = createTelegramAdapter({
+		this.adapter = new TokenSafeTelegramAdapter({
 			botToken: options.token,
 			userName: options.userName,
 			secretToken: options.secretToken,
