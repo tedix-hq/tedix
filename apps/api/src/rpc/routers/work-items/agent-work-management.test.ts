@@ -380,8 +380,8 @@ describe("verified native artifact completion", () => {
 			native.code.mockResolvedValue({
 				revision: 3,
 				files: {
-					"client.js": "export default {}",
-					"server.js": "export default {}",
+					"client.tsx": "export default {}",
+					"server.ts": "export default {}",
 				},
 			});
 			const settle = (settlement = proof, callContext = context) =>
@@ -440,7 +440,7 @@ describe("verified native artifact completion", () => {
 				await refuse(settle());
 				native.code.mockResolvedValueOnce({
 					revision: 3,
-					files: { "client.js": "" },
+					files: { "client.tsx": "" },
 				});
 			}
 			await refuse(settle());

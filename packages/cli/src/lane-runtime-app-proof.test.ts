@@ -14,10 +14,12 @@ const app = {
 
 it.each([
 	"valid",
+	"typescriptEntries",
 	"unauthorized",
 	"wrongEndpoint",
 	"unsafeCallable",
 	"missingServer",
+	"missingClient",
 ])(
 	"executes discovered runtime app reads without returning source: %s",
 	async (scenario) => {
@@ -75,8 +77,18 @@ it.each([
 								files: {
 									...(scenario === "missingServer"
 										? {}
-										: { "server.js": "fictional tenant server source" }),
-									"client.js": "fictional tenant client source",
+										: {
+												[scenario === "typescriptEntries"
+													? "server.ts"
+													: "server.js"]: "fictional tenant server source",
+											}),
+									...(scenario === "missingClient"
+										? {}
+										: {
+												[scenario === "typescriptEntries"
+													? "client.tsx"
+													: "client.js"]: "fictional tenant client source",
+											}),
 								},
 							},
 						};
@@ -119,7 +131,7 @@ it.each([
 			expect(checkScope).not.toHaveBeenCalled();
 		} else {
 			expect(await result).toEqual(
-				scenario === "missingServer"
+				scenario === "missingServer" || scenario === "missingClient"
 					? undefined
 					: {
 							...app,

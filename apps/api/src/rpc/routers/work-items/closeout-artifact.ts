@@ -2,6 +2,10 @@ import type {
 	RuntimeAppProofTarget,
 	WorkAttemptSettlement,
 } from "@tedix/api-contract/schemas/work-attempts";
+import {
+	APP_RUNTIME_CLIENT_ENTRIES,
+	APP_RUNTIME_SERVER_ENTRIES,
+} from "@tedix/api-contract/schemas/os-app-runtime";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
@@ -151,10 +155,12 @@ export async function installedRuntimeAppProblem(
 		scope,
 		proof.revisionId,
 	);
+	const has = (entries: readonly string[]) =>
+		entries.some((name) => typeof revision.files[name] === "string");
 	if (
 		revision.revision !== proof.revision ||
-		typeof revision.files["client.js"] !== "string" ||
-		typeof revision.files["server.js"] !== "string"
+		!has(APP_RUNTIME_CLIENT_ENTRIES) ||
+		!has(APP_RUNTIME_SERVER_ENTRIES)
 	)
 		return "The installed revision must include the accepted client and server code.";
 }

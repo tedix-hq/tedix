@@ -31,6 +31,16 @@ export const APP_RUNTIME_SERVER_TS_MODULE = "server.ts";
 export const APP_RUNTIME_CLIENT_MODULE = "client.js";
 export const APP_RUNTIME_CLIENT_TS_MODULE = "client.ts";
 export const APP_RUNTIME_CLIENT_TSX_MODULE = "client.tsx";
+/** A runtime app needs one file from each list. */
+export const APP_RUNTIME_SERVER_ENTRIES = [
+	APP_RUNTIME_SERVER_MODULE,
+	APP_RUNTIME_SERVER_TS_MODULE,
+] as const;
+export const APP_RUNTIME_CLIENT_ENTRIES = [
+	APP_RUNTIME_CLIENT_MODULE,
+	APP_RUNTIME_CLIENT_TS_MODULE,
+	APP_RUNTIME_CLIENT_TSX_MODULE,
+] as const;
 /**
  * Upper bound for all files of one revision together, as UTF-8 bytes of the
  * JSON text that stores them. The files are kept as one database value, and
@@ -55,23 +65,12 @@ const appRuntimeFilePath = z
 /** The source files of one app revision, keyed by file name. */
 export const AppRuntimeFilesSchema = z
 	.record(appRuntimeFilePath, z.string())
-	.refine(
-		(files) =>
-			APP_RUNTIME_SERVER_MODULE in files ||
-			APP_RUNTIME_SERVER_TS_MODULE in files,
-		{
-			message: `${APP_RUNTIME_SERVER_MODULE} (or ${APP_RUNTIME_SERVER_TS_MODULE}) is required`,
-		},
-	)
-	.refine(
-		(files) =>
-			APP_RUNTIME_CLIENT_MODULE in files ||
-			APP_RUNTIME_CLIENT_TS_MODULE in files ||
-			APP_RUNTIME_CLIENT_TSX_MODULE in files,
-		{
-			message: `${APP_RUNTIME_CLIENT_MODULE} (or ${APP_RUNTIME_CLIENT_TSX_MODULE} / ${APP_RUNTIME_CLIENT_TS_MODULE}) is required`,
-		},
-	)
+	.refine((files) => APP_RUNTIME_SERVER_ENTRIES.some((name) => name in files), {
+		message: `${APP_RUNTIME_SERVER_MODULE} (or ${APP_RUNTIME_SERVER_TS_MODULE}) is required`,
+	})
+	.refine((files) => APP_RUNTIME_CLIENT_ENTRIES.some((name) => name in files), {
+		message: `${APP_RUNTIME_CLIENT_MODULE} (or ${APP_RUNTIME_CLIENT_TSX_MODULE} / ${APP_RUNTIME_CLIENT_TS_MODULE}) is required`,
+	})
 	.refine(
 		(files) => appRuntimeFilesBytes(files) <= APP_RUNTIME_MAX_FILES_BYTES,
 		{

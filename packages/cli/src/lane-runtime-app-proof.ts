@@ -1,4 +1,8 @@
 import * as z from "zod";
+import {
+	APP_RUNTIME_CLIENT_ENTRIES,
+	APP_RUNTIME_SERVER_ENTRIES,
+} from "@tedix/api-contract/schemas/os-app-runtime";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { boardErrorFromValue } from "./work-native-errors";
@@ -125,7 +129,7 @@ export async function runtimeAppRevisionProof(
 		"get_os_gadget_code",
 		"osWorkspaces/gadgets/getCode",
 		scope,
-		'return {code:r.code === null ? null : {revisionId:r.code.revisionId,revision:r.code.revision,codeLength:r.code.codeLength,hasServer:typeof r.code.files?.["server.js"] === "string",hasClient:typeof r.code.files?.["client.js"] === "string"}};',
+		`const has = (names) => names.some((name) => typeof r.code.files?.[name] === "string"); return {code:r.code === null ? null : {revisionId:r.code.revisionId,revision:r.code.revision,codeLength:r.code.codeLength,hasServer:has(${codeModeLiteral(APP_RUNTIME_SERVER_ENTRIES)}),hasClient:has(${codeModeLiteral(APP_RUNTIME_CLIENT_ENTRIES)})}};`,
 	);
 	if (!isRecord(result) || !(result.code === null || isRecord(result.code)))
 		throw new LaneRuntimeAppProofReadError(
