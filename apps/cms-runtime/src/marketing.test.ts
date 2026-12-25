@@ -400,8 +400,6 @@ describe("public marketing adapters", () => {
 	});
 	it.each([
 		["/waitlist/?ref=a", "https://os.tedix.dev/?ref=a", 308],
-		["/eurolabs/?ref=a", "https://landing.tedix.dev/EuroLabs/?ref=a", 301],
-		["/tedixpay-demo/", "https://landing.tedix.dev/tedixpay/", 301],
 		["/docs", "https://docs.tedix.dev/", 301],
 		["/docs/getting-started/", "https://docs.tedix.dev/getting-started", 301],
 		["/install", "https://downloads.tedix.dev/install.sh", 302],
@@ -410,6 +408,12 @@ describe("public marketing adapters", () => {
 	])("preserves %s redirects", async (path, target, status) => {
 		expectRedirect(await request(path), status, target);
 	});
+	it.each(["/eurolabs", "/tedixpay-demo", "/tedixpay-demo/"])(
+		"leaves %s to the site's own redirect rules",
+		async (path) => {
+			expect(await request(path)).toBeNull();
+		},
+	);
 	it.each([
 		["/posts/article/", "/journal/article", "POST"],
 		["/posts/retired?source=old", "/journal/article", "GET"],

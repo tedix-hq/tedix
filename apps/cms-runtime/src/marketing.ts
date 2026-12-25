@@ -81,8 +81,8 @@ export async function marketingResponse(
 			},
 		});
 	}
-	if (url.pathname === "/health" || url.pathname === "/tedixpay-demo") {
-		const target = new URL(`${url.pathname}/`, url);
+	if (url.pathname === "/health") {
+		const target = new URL("/health/", url);
 		const publicHost = request.headers.get("X-Tedix-Public-Host");
 		if (
 			isMarketingTenantOrigin &&
@@ -99,8 +99,6 @@ export async function marketingResponse(
 			runtimePermitOwnerId: runtimePermitOwnerId(),
 		});
 	if (path === "/waitlist") return redirect(MANAGED_PLATFORM_ORIGINS.os, 308);
-	if (path === "/tedixpay-demo") return redirect("/tedixpay/");
-	if (path === "/eurolabs") return redirect("/EuroLabs/");
 	if (path === "/install")
 		return redirect(`https://${env.CLI_DOWNLOAD_HOST}/install.sh`, 302);
 	// Posts are served at /blog/{slug}; /posts is the collection's former path.
