@@ -17,7 +17,7 @@ import {
 } from "./capn-chat-machine";
 import { resetConversationResumeWatermarks } from "./conversation-stream";
 import { armNativeTurn } from "./native-turn-milestones";
-import { resetRealtimeConnections } from "./realtime-connection";
+import { resetRealtimeConnections } from "./realtime-conversation-manager";
 import { useCapnChat } from "./use-capn-chat";
 import { useChatTransport } from "./use-chat-transport";
 

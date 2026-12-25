@@ -14,7 +14,7 @@ import {
 	markNativeTurnMilestone,
 	readNativeTurn,
 } from "@/lib/native-turn-milestones";
-import { setActiveRealtimeConversation } from "@/lib/realtime-connection";
+import { setActiveRealtimeConversation } from "@/lib/realtime-conversation-manager";
 import { uploadChatAttachments } from "./chat-attachment-upload";
 import {
 	canUseBoundConversationCapability,

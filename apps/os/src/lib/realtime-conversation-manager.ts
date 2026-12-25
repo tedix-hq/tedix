@@ -22,10 +22,11 @@
  *   dev origin with no `/capn` — OR when it established and then went SILENT
  *   (`capn-chat-machine.ts`'s watchdog catching a dead server pump behind a
  *   healthy socket), the manager says so out loud instead of
- *   demoting to a second pipeline: `RealtimeStatusSnapshot.degraded` flips
- *   true, the shell chip renders it, and ChatThread arms its run-set /
- *   transcript polling off it. Established-conversation mutations remain on
- *   their Cap'n capability and surface unavailable until it reconnects.
+ *   demoting to a second pipeline: `RealtimeStatusSnapshot.degraded`
+ *   (`realtime-status.ts`) flips true, the shell chip renders it, and
+ *   ChatThread arms its run-set / transcript polling off it.
+ *   Established-conversation mutations remain on their Cap'n capability and
+ *   surface unavailable until it reconnects.
  * - IT DOES NOT own retry. Backoff, resume cursors and capability
  *   re-acquisition stay in `capn-chat-machine.ts`. A second reconnect
  *   implementation would drift from it invisibly.
@@ -40,15 +41,14 @@ import { connectCapnSocket } from "@/lib/capn-socket";
 import {
 	type CapnSessionHub,
 	getSharedCapnSessionHub,
-	probeSharedCapnSessionHub,
 	resetSharedCapnSessionHub,
 } from "@/lib/capn-session-hub";
 import { getSharedTransportMetrics } from "@/lib/capn-measurement";
+import { resetConversationResumeWatermarks } from "@/lib/conversation-stream";
 import {
-	type ConversationStreamStatus,
-	resetConversationResumeWatermarks,
-} from "@/lib/conversation-stream";
-import { createProjectionStore } from "@/lib/projection-store";
+	publishRealtimeStatus,
+	resetRealtimeStatus,
+} from "@/lib/realtime-status";
 import {
 	createRealtimeStreamTransport,
 	type RealtimeSubscriber,
@@ -88,106 +88,11 @@ let scheduleTeardown: (callback: () => void, ms: number) => unknown = (
 let cancelTeardown: (handle: unknown) => void = (handle) =>
 	clearTimeout(handle as ReturnType<typeof setTimeout>);
 
-// ---------------------------------------------------------------------------
-// Aggregate status — what the shell's transport indicator renders
-// ---------------------------------------------------------------------------
-
-export type RealtimeStatusSnapshot = {
-	/**
-	 * Worst status across live capabilities, so a single degraded stream is
-	 * never hidden behind a healthy one.
-	 */
-	status: ConversationStreamStatus;
-	/**
-	 * True when any live stream has failed repeatedly to connect or has stalled.
-	 * The consumer contract: render it visibly and arm
-	 * polling; reads stay correct, only push delivery is degraded.
-	 */
-	degraded: boolean;
-	/** Live server-side subscriptions (streams), not components. */
-	subscriptions: number;
-	/** Logical subscribers multiplexed onto those subscriptions. */
-	subscribers: number;
-	/** Live shared Cap'n Web sockets: 0 or 1, never one per surface. */
-	sockets: number;
-};
-
-const EMPTY_STATUS: RealtimeStatusSnapshot = {
-	status: "idle",
-	degraded: false,
-	subscriptions: 0,
-	subscribers: 0,
-	sockets: 0,
-};
-
-function sameStatus(
-	a: RealtimeStatusSnapshot,
-	b: RealtimeStatusSnapshot,
-): boolean {
-	return (
-		a.status === b.status &&
-		a.degraded === b.degraded &&
-		a.subscriptions === b.subscriptions &&
-		a.subscribers === b.subscribers &&
-		a.sockets === b.sockets
-	);
-}
-
-/**
- * Aggregate status store. `reduce` returns the SAME reference when nothing
- * moved, so the shell indicator re-renders on real transitions only.
- */
-const statusStore = createProjectionStore<
-	RealtimeStatusSnapshot,
-	RealtimeStatusSnapshot
->({
-	initial: () => EMPTY_STATUS,
-	reduce: (state, next) => (sameStatus(state, next) ? state : next),
-});
-
-/** Worst-first: trouble in any capability must reach the indicator. */
-const STATUS_SEVERITY: Record<ConversationStreamStatus, number> = {
-	idle: 0,
-	open: 1,
-	connecting: 2,
-	reconnecting: 3,
-};
-
 function publishStatus(): void {
-	if (entries.size === 0) {
-		statusStore.apply(EMPTY_STATUS);
-		return;
-	}
-	let worst: ConversationStreamStatus = "idle";
-	let subscribers = 0;
-	let degraded = false;
-	for (const { stream } of entries.values()) {
-		subscribers += stream.subscribers.size;
-		degraded = degraded || stream.degraded;
-		if (STATUS_SEVERITY[stream.status] > STATUS_SEVERITY[worst]) {
-			worst = stream.status;
-		}
-	}
-	statusStore.apply({
-		status: worst,
-		degraded,
-		subscriptions: entries.size,
-		subscribers,
-		sockets: sharedHub?.isConnected() === true ? 1 : 0,
-	});
-}
-
-export function subscribeRealtimeStatus(listener: () => void): () => void {
-	return statusStore.subscribe(listener);
-}
-
-export function getRealtimeStatus(): RealtimeStatusSnapshot {
-	return statusStore.getSnapshot();
-}
-
-/** Prove the one shared socket on browser wake; failure enters its existing retry lane. */
-export function probeRealtimeConnection(): Promise<boolean> {
-	return probeSharedCapnSessionHub();
+	publishRealtimeStatus(
+		Array.from(entries.values(), (entry) => entry.stream),
+		sharedHub?.isConnected() === true ? 1 : 0,
+	);
 }
 
 // ---------------------------------------------------------------------------
@@ -417,8 +322,7 @@ export function resetRealtimeConnections(): void {
 	scheduleTeardown = (callback, ms) => setTimeout(callback, ms);
 	cancelTeardown = (handle) =>
 		clearTimeout(handle as ReturnType<typeof setTimeout>);
-	statusStore.apply(EMPTY_STATUS);
-	statusStore.flush();
+	resetRealtimeStatus();
 }
 
 /** Live server-side subscriptions. The ref-count's observable claim. */

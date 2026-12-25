@@ -20,11 +20,13 @@ import type { ProjectionEnvelope } from "@/lib/projection-envelope";
 import {
 	acquireConversationStream,
 	getActiveRealtimeConversation,
+	subscribeActiveRealtimeConversation,
+} from "@/lib/realtime-conversation-manager";
+import {
 	getRealtimeStatus,
 	type RealtimeStatusSnapshot,
-	subscribeActiveRealtimeConversation,
 	subscribeRealtimeStatus,
-} from "@/lib/realtime-connection";
+} from "@/lib/realtime-status";
 import type {
 	RealtimeLease,
 	RealtimeStreamConfig,

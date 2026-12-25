@@ -1,8 +1,6 @@
 import { resetLiveWorkspaceSubscribers } from "@/lib/live-workspace-projection";
-import {
-	probeRealtimeConnection,
-	resetRealtimeConnections,
-} from "@/lib/realtime-connection";
+import { resetRealtimeConnections } from "@/lib/realtime-conversation-manager";
+import { probeRealtimeConnection } from "@/lib/realtime-status";
 import { resetRealtimePumps } from "@/lib/use-realtime";
 
 type PageHideEvent = { persisted?: boolean };

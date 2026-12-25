@@ -8,7 +8,7 @@ import {
 import { isCapnSupported } from "@/lib/capn-socket";
 import type { ConversationStreamStatus } from "@/lib/conversation-stream";
 import type { StreamedOverlay } from "@/lib/overlay-state";
-import { acquireConversationStream } from "@/lib/realtime-connection";
+import { acquireConversationStream } from "@/lib/realtime-conversation-manager";
 import {
 	useStreamedOverlays,
 	type UseStreamedOverlaysOptions,

@@ -8,7 +8,7 @@ import {
 	acquireConversationStream,
 	realtimeSubscriptionCount,
 	resetRealtimeConnections,
-} from "@/lib/realtime-connection";
+} from "@/lib/realtime-conversation-manager";
 
 /**
  * The capability-lifecycle singleton trap (slice-2 apex account promotion).

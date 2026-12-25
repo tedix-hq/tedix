@@ -22,7 +22,7 @@
  */
 
 import type { ConversationStreamStatus } from "@/lib/conversation-stream";
-import type { RealtimeStatusSnapshot } from "@/lib/realtime-connection";
+import type { RealtimeStatusSnapshot } from "@/lib/realtime-status";
 import { useRealtimeStatus } from "@/lib/use-realtime";
 import {
 	Tooltip,

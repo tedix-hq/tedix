@@ -96,11 +96,12 @@ export function recordStreamFrame(
  *
  * `capn-chat-machine.ts` already resumes across a SOCKET death — it holds the
  * last `(runId, offset)` the server issued and re-subscribes from it. What it
- * cannot do alone is survive its own teardown: `realtime-connection.ts` closes
- * the machine on navigation and evicts it under the client-side entry cap, so
- * the next acquire built a machine with a null cursor and the server re-served
- * the current run from offset 0 — up to a full 200-row page, fanned out as
- * LIVE frames. Parking the cursor here makes that reconnect a gap replay.
+ * cannot do alone is survive its own teardown:
+ * `realtime-conversation-manager.ts` closes the machine on navigation and
+ * evicts it under the client-side entry cap, so the next acquire built a
+ * machine with a null cursor and the server re-served the current run from
+ * offset 0 — up to a full 200-row page, fanned out as LIVE frames. Parking the
+ * cursor here makes that reconnect a gap replay.
  *
  * The store itself is the shared `@tedix/chat-transport` seam (the embedded
  * lane's cursor discipline, generalized), not a second implementation: the
