@@ -419,6 +419,8 @@ export function wireWorkspaceDo(
 			saveWorkspaceImage: (input) => host.saveWorkspaceImage(input),
 			generateWorkspaceImage: (input) => host.generateWorkspaceImage(input),
 			linkConversationWork: conversationWork.linkConversationWork,
+			followWork: conversationWork.followWork,
+			unfollowWork: conversationWork.unfollowWork,
 			workCommentWatch: conversationWork.commentWatch,
 			turnConnections: dataPorts.turnConnections,
 			accountService: () => host.accountService(),

@@ -89,6 +89,20 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 				throw new CallNotApplied("Work links are available in workspace chat");
 			return deps.linkWork(workItemId);
 		},
+		follow: (input: unknown) => {
+			if (!deps.followWork)
+				throw new CallNotApplied(
+					"A person must ask to follow Work in this chat",
+				);
+			return deps.followWork(input);
+		},
+		unfollow: (input: unknown) => {
+			if (!deps.unfollowWork)
+				throw new CallNotApplied(
+					"A person must ask to stop following Work in this chat",
+				);
+			return deps.unfollowWork(input);
+		},
 		watchComment: (input: unknown) => {
 			if (!deps.watchWorkComment)
 				throw new CallNotApplied(
@@ -175,6 +189,9 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			listOpen: { riskTier: "read", blastRadius: "none" },
 			get: { riskTier: "read", blastRadius: "none" },
 			link: { riskTier: "read", blastRadius: "none" },
+			// Like a link, a follow only posts in this chat about Work it can open.
+			follow: { riskTier: "read", blastRadius: "none" },
+			unfollow: { riskTier: "read", blastRadius: "none" },
 			watchComment: {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",

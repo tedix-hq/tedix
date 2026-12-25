@@ -41,6 +41,7 @@ import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { createWorkspaceWorkCommentWatch } from "./workspace-work-comment-watch";
+import type { FollowWorkReceipt } from "@tedix/api-contract/schemas/workspace-work-chat";
 
 export interface WorkspaceBindingHost {
 	turn(turnId: string): TurnRow | undefined;
@@ -117,6 +118,15 @@ export interface WorkspaceBindingHost {
 		turn: { conversationId: string; turnId: string },
 		workItemId: string,
 	): Promise<{ workItemId: string }>;
+	followWork(
+		scope: WorkspaceScope,
+		turn: { conversationId: string; turnId: string },
+		input: { workItemId: string; expiresInHours: number },
+	): Promise<FollowWorkReceipt>;
+	unfollowWork(
+		turn: { conversationId: string; turnId: string },
+		workItemId: string,
+	): { cancelled: boolean };
 	workCommentWatch: Pick<
 		ReturnType<typeof createWorkspaceWorkCommentWatch>,
 		"register" | "cancel"

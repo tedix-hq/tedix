@@ -23,6 +23,8 @@ export function createWorkspaceConversationWork(
 	const {
 		commentWatch,
 		linkConversationWork,
+		followWork,
+		unfollowWork,
 		deliverConversationWorkChanges,
 		reconcileConversationWork,
 		reconcileDueWorkLinks,
@@ -79,6 +81,8 @@ export function createWorkspaceConversationWork(
 	return {
 		commentWatch,
 		linkConversationWork,
+		followWork,
+		unfollowWork,
 		deliverConversationWorkChanges,
 		reconcileConversationWork,
 		visibleWorkEvents,

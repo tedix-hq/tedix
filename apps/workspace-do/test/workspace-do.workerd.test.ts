@@ -4,6 +4,8 @@ import { projectConversationWorkStatus } from "../src/conversation-work-status";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import {
 	addWorkItemComment,
 	editWorkItemComment,
@@ -197,10 +199,13 @@ async function codeReturn(
 	ws: Stub,
 	codeScope: WorkspaceScope,
 	conversationId: string,
+	turnId?: string,
 ) {
 	const step = (await conversationEvents(ws, codeScope, conversationId)).find(
 		(event) =>
-			event.type === "step.finished" && event.stepId.startsWith("tool:"),
+			event.type === "step.finished" &&
+			event.stepId.startsWith("tool:") &&
+			(!turnId || event.turnId === turnId),
 	);
 	expect(step).toMatchObject({ status: "ok" });
 	return JSON.parse(
@@ -3321,6 +3326,233 @@ test("a requested Work comment produces just one notice in its originating chat"
 	await post("w2", exactText, "user", "reviewer");
 	expect(await ws.deliverConversationWorkChanges(revoked)).toBe("gone");
 	expect(await notices(link.conversationId)).toHaveLength(1);
+});
+
+test("following Work posts one update for a real finish, need, expiry or lost access", async () => {
+	const ws = workspace();
+	const ids = Object.fromEntries(
+		["landed", "asks", "stopped", "expires", "hidden"].map((name) => [
+			name,
+			`${name}-${crypto.randomUUID()}`,
+		]),
+	) as Record<"landed" | "asks" | "stopped" | "expires" | "hidden", string>;
+	const now = new Date().toISOString();
+	const org = scope.organizationId;
+	for (const [name, id] of Object.entries(ids))
+		await fixtureSql(
+			"INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, disposition, work_kind, accountable_owner_type, accountable_owner_id, accepted_at, created_at, updated_at) VALUES ('seed', ?, ?, 'proj1', ?, 'accepted', 'coding', 'user', 'u1', ?, ?, ?)",
+			id,
+			org,
+			`Follow ${name}`,
+			now,
+			now,
+			now,
+		).run();
+	// Requests name a person's Tedix user id; the chat knows their sign-in.
+	await coreSql.batch([
+		fixtureSql(
+			"UPDATE organization_members SET user_id = 'u1-id' WHERE organization_id = ? AND descope_user_id = 'u1'",
+			org,
+		),
+		fixtureSql(
+			"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES (?, ?, 'colleague', 'colleague-id', 'colleague@example.test', 'member', 'active', 'human')",
+			crypto.randomUUID(),
+			org,
+		),
+	]);
+	const inStore = <T>(
+		run: (db: ReturnType<typeof coreQueryDb>) => Promise<T>,
+	) =>
+		runInDurableObject(ws, (_instance, ctx) =>
+			withWorkspaceCoreStore(testEnv, ctx, () => run(coreQueryDb(testEnv))),
+		);
+	const ask = (workItemId: string, targetId: string) =>
+		inStore((db) =>
+			createWorkInteraction(db, {
+				id: crypto.randomUUID(),
+				orgId: org,
+				workItemId,
+				kind: "question",
+				subject: "Which page size?",
+				prompt: "Private question text",
+				creator: { type: "system", id: "tedix" },
+				targetType: "user",
+				targetId,
+				now: new Date().toISOString(),
+			}),
+		);
+	const cancel = (workItemId: string) =>
+		inStore((db) =>
+			cancelWorkItem(db, {
+				orgId: org,
+				workItemId,
+				actor: { type: "user", id: "u1" },
+				reason: "No longer needed",
+			}),
+		);
+	const call = async (code: string, conversationId?: string) => {
+		const sent = await runFinishedTurn(
+			ws,
+			scope,
+			"Follow this until it finishes or needs me.",
+			[{ code: `export default async env => ${code}` }, { text: "Done." }],
+			{ conversationId },
+		);
+		await runDurableObjectAlarm(ws);
+		return {
+			conversationId: sent.conversationId,
+			value: await codeReturn(ws, scope, sent.conversationId, sent.turnId),
+		};
+	};
+	const follow = (workItemId: string, conversationId?: string) =>
+		call(`env.work.follow({ workItemId: "${workItemId}" })`, conversationId);
+	// "more" asks the signal to call again, as when the timer reads at once.
+	const deliver = async (conversationId: string, workItemId: string) => {
+		const link = { ...scope, conversationId, workItemId };
+		let outcome = await ws.deliverConversationWorkChanges(link);
+		for (let i = 0; outcome === "more" && i < 5; i++)
+			outcome = await ws.deliverConversationWorkChanges(link);
+		return outcome;
+	};
+	const notices = async (conversationId: string) =>
+		ofType(
+			await ws.readEvents(scope, { conversationId }),
+			"reminder.posted",
+		).map(({ text, workItemId }) => ({ text, workItemId }));
+
+	// Landing, or a question for someone else, is not the end of the Work.
+	const { conversationId, value } = await follow(ids.landed);
+	expect(value).toMatchObject({
+		status: "following",
+		workItemId: ids.landed,
+		url: `/work/items/${ids.landed}`,
+	});
+	const attemptId = crypto.randomUUID();
+	await coreSql.batch([
+		fixtureSql(
+			"INSERT INTO work_attempts (executor_session_id, external_session_key, id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, expires_at, finished_at) VALUES ('session', 'codex:fixture', ?1, ?2, ?3, 'external_agent', 'codex', 'finished', 'landed_unverified', 1, ?4, ?4, ?4, ?4)",
+			attemptId,
+			ids.landed,
+			org,
+			now,
+		),
+		fixtureSql(
+			"INSERT INTO work_events (id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, occurred_at, payload) VALUES (?, ?, ?, ?, 'attempt.settled', 'user', 'u1', ?, ?)",
+			crypto.randomUUID(),
+			org,
+			ids.landed,
+			attemptId,
+			now,
+			JSON.stringify({ outcome: "landed_unverified" }),
+		),
+	]);
+	await ask(ids.landed, "colleague-id");
+	expect(await deliver(conversationId, ids.landed)).toBe("linked");
+	expect(await notices(conversationId)).toEqual([]);
+	await coreSql.batch([
+		fixtureSql(
+			"UPDATE work_items SET disposition = 'completed', completed_at = ? WHERE org_id = ? AND id = ?",
+			now,
+			org,
+			ids.landed,
+		),
+		fixtureSql(
+			"INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at) VALUES (?, ?, ?, 'work.completed', 'user', 'u1', ?)",
+			crypto.randomUUID(),
+			org,
+			ids.landed,
+			now,
+		),
+	]);
+	await Promise.all([
+		deliver(conversationId, ids.landed),
+		deliver(conversationId, ids.landed),
+	]);
+	await deliver(conversationId, ids.landed);
+	const finished = {
+		workItemId: ids.landed,
+		text: "“Follow landed” was closed. Its change is on main but is not verified. No Check has confirmed the result.",
+	};
+	expect(await notices(conversationId)).toEqual([finished]);
+	const again = await follow(ids.landed, conversationId);
+	expect(again.value).toMatchObject({
+		status: "finished",
+		update: finished.text,
+	});
+	expect(await notices(conversationId)).toEqual([finished]);
+	const events = await ws.readEvents(scope, { conversationId });
+	// The live card follows along; no other update message is written.
+	expect(ofType(events, "work.card").at(-1)?.card.disposition).toBe(
+		"completed",
+	);
+	expect(
+		ofType(events, "turn.started").filter((event) => event.runReport),
+	).toEqual([]);
+
+	// Work this chat already links: the follow replaces its running commentary.
+	const linked = await call(`env.work.link("${ids.asks}")`);
+	const asked = await follow(ids.asks, linked.conversationId);
+	await ask(ids.asks, "u1-id");
+	await deliver(asked.conversationId, ids.asks);
+	await deliver(asked.conversationId, ids.asks);
+	expect(await notices(asked.conversationId)).toEqual([
+		{
+			workItemId: ids.asks,
+			text: "“Follow asks” is waiting for an answer from the person who asked to follow it.",
+		},
+	]);
+	expect((await follow(ids.asks, asked.conversationId)).value).toMatchObject({
+		status: "needs_you",
+	});
+
+	const stopped = await follow(ids.stopped);
+	expect(
+		(
+			await call(
+				`env.work.unfollow({ workItemId: "${ids.stopped}" })`,
+				stopped.conversationId,
+			)
+		).value,
+	).toEqual({ cancelled: true });
+	await cancel(ids.stopped);
+	await deliver(stopped.conversationId, ids.stopped);
+	expect(await notices(stopped.conversationId)).toEqual([]);
+
+	// Without any signal, the workspace's own timer still ends a follow.
+	const expires = await follow(ids.expires);
+	const lapse = (id: string, conversation: string) =>
+		runInDurableObject(ws, (_instance, { storage }) => {
+			const key = `work-link:${conversation}:${id}`;
+			const link = storage.kv.get<{ follow: object }>(key)!;
+			storage.kv.put(key, {
+				...link,
+				reconcileAt: Date.now() - 1,
+				follow: { ...link.follow, expiresAt: now },
+			});
+			return storage.setAlarm(Date.now());
+		});
+	await lapse(ids.expires, expires.conversationId);
+	await runDurableObjectAlarm(ws);
+	await cancel(ids.expires);
+	await deliver(expires.conversationId, ids.expires);
+	expect(await notices(expires.conversationId)).toEqual([
+		{
+			workItemId: ids.expires,
+			text: expect.stringMatching(/^“Follow expires” is still open/),
+		},
+	]);
+
+	const hidden = await follow(ids.hidden);
+	await fixtureSql("DELETE FROM os_workspace_projects WHERE id = 'wp1'").run();
+	await cancel(ids.hidden);
+	expect(await deliver(hidden.conversationId, ids.hidden)).toBe("gone");
+	expect(await deliver(hidden.conversationId, ids.hidden)).toBe("gone");
+	expect(await notices(hidden.conversationId)).toEqual([
+		{
+			workItemId: undefined,
+			text: "I stopped following a Work Item because this chat can no longer open it.",
+		},
+	]);
 });
 
 test("MCP Work changes reach the linked card and tedi once, and skip unlinked items", async () => {

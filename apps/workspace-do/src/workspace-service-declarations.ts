@@ -174,6 +174,17 @@ interface Work {
   listProjects(): Promise<Array<{ id: string; key: string; name: string }>>;
   /** Add a live Work card to this conversation for an existing item. */
   link(workItemId: string): Promise<{ workItemId: string }>;
+  /**
+   * Only when the person asks to follow an item. Post one update in this chat when it finishes, is cancelled or needs
+   * that person, or when the follow expires (default 168 hours, maximum 720). It also shows the live Work card.
+   * Any status other than "following" means nothing is being followed: \`update\` is the answer to give now.
+   */
+  follow(input: { workItemId: string; expiresInHours?: number }): Promise<
+    | { status: "following"; workItemId: string; url: string; expiresAt: string; now: string }
+    | { status: "finished" | "cancelled" | "needs_you"; workItemId: string; url: string; update: string }
+  >;
+  /** Stop a follow the same person asked for in this chat. The Work itself is not changed. */
+  unfollow(input: { workItemId: string }): Promise<{ cancelled: boolean }>;
   /** Only at the person's explicit request. Post one notice in this chat when someone else posts exactly this text on this Work Item. Whitespace at the ends is ignored; matching is case-sensitive. Defaults to 24 hours, maximum 168. */
   watchComment(input: { workItemId: string; exactText: string; expiresInHours?: number }): Promise<{ workItemId: string; watchId: string; expiresAt: string }>;
   /** Cancel a pending watch from this chat using its receipt. */

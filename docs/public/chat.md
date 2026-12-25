@@ -121,6 +121,25 @@ The decision is saved with the request. To check what happened afterward, open
 the linked Work Item or see [Answer what needs you](./needs-you.md) and
 [Review who did what in the audit log](./audit-log.md).
 
+## Follow a Work Item from a workspace chat
+
+In a workspace chat, ask the agent to follow a Work Item until it finishes or
+needs you, for example "Follow this task and tell me when it is done". You can
+then leave. The chat gets one message with a link to the Work Item when the
+first of these happens:
+
+- **It finished.** The message says whether a Check passed. A change that is on
+  main but was not verified is described that way.
+- **It was cancelled.**
+- **It needs you.** A question or approval is waiting for you. The agent never
+  answers or approves it for you.
+- **The follow ended.** It lasts 7 days unless you ask for another period, up
+  to 30 days.
+
+If the Work Item has already finished or already needs you, the agent says so
+at once. Ask it to stop following at any time. If the chat can no longer open
+the Work Item, the message says only that.
+
 ## Stop, steer or retry a run
 
 While an agent is working, the send button becomes a **Stop** button. Select it

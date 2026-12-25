@@ -1,7 +1,9 @@
 import { CallNotApplied, parseInput } from "./call-failure";
 import {
 	CancelWorkCommentWatchSchema,
+	FollowWorkSchema,
 	TrackWorkDraftSchema,
+	UnfollowWorkSchema,
 	WatchWorkCommentSchema,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
@@ -21,6 +23,8 @@ export function workspaceChatBindingDeps(
 ): Pick<
 	BindingDeps,
 	| "linkWork"
+	| "followWork"
+	| "unfollowWork"
 	| "watchWorkComment"
 	| "cancelWorkCommentWatch"
 	| "offerWork"
@@ -50,6 +54,17 @@ export function workspaceChatBindingDeps(
 			accountActor && policy.personSent
 				? (workItemId) => host.linkConversationWork(scope, turn, workItemId)
 				: undefined,
+		followWork: directMessage
+			? (input) =>
+					host.followWork(scope, turn, parseInput(FollowWorkSchema, input))
+			: undefined,
+		unfollowWork: directMessage
+			? (input) =>
+					host.unfollowWork(
+						turn,
+						parseInput(UnfollowWorkSchema, input).workItemId,
+					)
+			: undefined,
 		watchWorkComment: directMessage
 			? (input) =>
 					host.workCommentWatch.register(

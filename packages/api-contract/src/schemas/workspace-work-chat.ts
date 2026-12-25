@@ -58,6 +58,19 @@ export type WorkCommentWatchReceipt = {
 	expiresAt: string;
 };
 
+export const FollowWorkSchema = z.strictObject({
+	workItemId: WorkCommentWatchItemId,
+	expiresInHours: z.number().int().min(1).max(720).default(168),
+});
+export const UnfollowWorkSchema = z.strictObject({
+	workItemId: WorkCommentWatchItemId,
+});
+export type FollowWorkReceipt = { workItemId: string; url: string } & (
+	| { status: "following"; expiresAt: string; now: string }
+	/** Nothing is left to wait for: `update` is the one update. */
+	| { status: "finished" | "cancelled" | "needs_you"; update: string }
+);
+
 export interface ConversationWorkCard {
 	workItemId: string;
 	title: string;

@@ -28,6 +28,7 @@ import {
 	type WorkspaceChatDriveResult,
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type {
+	FollowWorkReceipt,
 	TrackWorkDraft,
 	WorkCommentWatchReceipt,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
@@ -89,6 +90,8 @@ export interface BindingDeps {
 	screenshotLink?: (attachmentId: string) => Promise<string>;
 	runs?: WorkspaceRunPort;
 	linkWork?: (workItemId: string) => Promise<{ workItemId: string }>;
+	followWork?: (input: unknown) => Promise<FollowWorkReceipt>;
+	unfollowWork?: (input: unknown) => { cancelled: boolean };
 	watchWorkComment?: (input: unknown) => Promise<WorkCommentWatchReceipt>;
 	cancelWorkCommentWatch?: (input: unknown) => { cancelled: boolean };
 	offerWork?: (draft: TrackWorkDraft) => { offerId: string };

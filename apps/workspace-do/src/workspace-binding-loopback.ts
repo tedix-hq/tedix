@@ -103,6 +103,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	link(...args: unknown[]) {
 		return this.#call("link", args);
 	}
+	follow(...args: unknown[]) {
+		return this.#call("follow", args);
+	}
+	unfollow(...args: unknown[]) {
+		return this.#call("unfollow", args);
+	}
 	watchComment(...args: unknown[]) {
 		return this.#call("watchComment", args);
 	}

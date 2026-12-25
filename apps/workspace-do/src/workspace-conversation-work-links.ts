@@ -2,13 +2,24 @@ import type {
 	ConversationWorkCard,
 	ConversationWorkLink,
 	ConversationWorkStatus,
+	FollowWorkReceipt,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
+import { readWorkPersonNeed } from "@tedix/db/queries/work-items/person-needs";
+import type { WorkItem } from "@tedix/db/schema/work-items";
+import { CallNotApplied } from "./call-failure";
 import { readConversationWorkCard, workLinkKey } from "./conversation-work";
+import {
+	FOLLOW_ACCESS_LOST,
+	followExpired,
+	followResult,
+	nextFollowCheck,
+	type WorkFollow,
+} from "./conversation-work-follow";
 import {
 	settledAttemptId,
 	type WorkReportDetails,
@@ -37,6 +48,9 @@ type StoredWorkLink = ConversationWorkLink & {
 	card: ConversationWorkCard;
 	details?: WorkReportDetails;
 	reconcileAt?: number;
+	/** The person asked for one update, so other changes only update the card. */
+	quiet?: boolean;
+	follow?: WorkFollow;
 };
 
 const WORK_RECONCILE_MS = 60_000;
@@ -95,10 +109,17 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		scope: WorkspaceScope,
 		turn: { conversationId: string; turnId: string },
 		workItemId: string,
+		quiet = false,
 	) {
 		const link = { ...scope, conversationId: turn.conversationId, workItemId };
 		const key = workLinkKey(link.conversationId, workItemId);
-		if (host.store.get(key)) return { workItemId };
+		const linked = host.store.get<StoredWorkLink>(key);
+		if (linked) {
+			// Asking for a link again after a follow ended turns its updates back on.
+			if (linked.quiet && !linked.follow && !quiet)
+				host.store.put(key, { ...linked, quiet: undefined });
+			return { workItemId };
+		}
 		const source = host.turn(turn.turnId);
 		if (
 			source?.actor_kind !== "user" ||
@@ -133,6 +154,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				card,
 				details,
 				reconcileAt,
+				...(quiet ? { quiet } : {}),
 			};
 			host.ctx.storage.transactionSync(() => {
 				host.store.put("activity-scope", scope);
@@ -162,6 +184,133 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		return { workItemId };
 	}
 
+	const readNeed = (item: WorkItem, subject: string) =>
+		item.disposition === "completed" || item.disposition === "cancelled"
+			? null
+			: readWorkPersonNeed(coreQueryDb(host.env), {
+					orgId: item.orgId,
+					workItemId: item.id,
+					reviewWorkItemId: item.reviewWorkItemId,
+					subject,
+					now: new Date().toISOString(),
+				});
+
+	/** Post one update when the Work finishes or needs the person who asked. */
+	async function followWork(
+		scope: WorkspaceScope,
+		turn: { conversationId: string; turnId: string },
+		{
+			workItemId,
+			expiresInHours,
+		}: { workItemId: string; expiresInHours: number },
+	): Promise<FollowWorkReceipt> {
+		const source = host.turn(turn.turnId);
+		if (
+			source?.actor_kind !== "user" ||
+			source.conversation_id !== turn.conversationId
+		)
+			throw new CallNotApplied("A person must ask to follow Work in this chat");
+		const requesterId = source.actor_id;
+		const privateChat = await host.onlyOpenableBy(scope, requesterId);
+		const port = host.tenantDataPort(scope, "user", turn, {
+			shared: !privateChat,
+		});
+		const item = await port.workForChat(workItemId);
+		if (!item)
+			throw new CallNotApplied(
+				"No Work Item with this id is reachable from this chat",
+			);
+		const { card } = await readConversationWorkCard(
+			coreQueryDb(host.env),
+			item,
+			null,
+			() => null,
+		);
+		const receipt = { workItemId, url: `/work/items/${workItemId}` };
+		const result = followResult(
+			card,
+			await readNeed(item, requesterId),
+			privateChat,
+		);
+		if (result)
+			return { ...receipt, status: result.state, update: result.text };
+
+		await linkConversationWork(scope, turn, workItemId, true);
+		const now = Date.now();
+		const key = workLinkKey(turn.conversationId, workItemId);
+		const follow = host.ctx.storage.transactionSync(() => {
+			const stored = host.store.get<StoredWorkLink>(key);
+			if (!stored) throw new CallNotApplied("This chat is no longer available");
+			const active = stored.follow;
+			if (active && Date.parse(active.expiresAt) > now) {
+				if (active.requesterId !== requesterId)
+					throw new CallNotApplied(
+						"Someone else already follows this Work Item in this chat",
+					);
+				return active;
+			}
+			const follow: WorkFollow = {
+				id: crypto.randomUUID(),
+				requesterId,
+				expiresAt: new Date(now + expiresInHours * 3_600_000).toISOString(),
+			};
+			host.store.put("activity-scope", scope);
+			host.store.put(key, { ...stored, quiet: true, follow, reconcileAt: now });
+			// An older link may have lost its subscription while access was away.
+			host.store.put(`work-subscribe:${turn.conversationId}:${workItemId}`, {
+				...scope,
+				conversationId: turn.conversationId,
+				workItemId,
+			} satisfies ConversationWorkLink);
+			return follow;
+		});
+		await host.scheduleAlarm(now);
+		return {
+			...receipt,
+			status: "following",
+			expiresAt: follow.expiresAt,
+			now: card.status?.explanation ?? "",
+		};
+	}
+
+	function unfollowWork(
+		turn: { conversationId: string; turnId: string },
+		workItemId: string,
+	) {
+		const source = host.turn(turn.turnId);
+		const key = workLinkKey(turn.conversationId, workItemId);
+		const stored = host.store.get<StoredWorkLink>(key);
+		if (
+			!stored?.follow ||
+			source?.actor_kind !== "user" ||
+			source.conversation_id !== turn.conversationId ||
+			stored.follow.requesterId !== source.actor_id
+		)
+			return { cancelled: false };
+		host.store.put(key, { ...stored, follow: undefined });
+		return { cancelled: true };
+	}
+
+	/** End a follow whose person or chat can no longer open the Work. */
+	function dropFollow(
+		key: string,
+		follow: WorkFollow | undefined,
+		tell: boolean,
+	) {
+		if (!follow) return;
+		host.ctx.storage.transactionSync(() => {
+			const current = host.store.get<StoredWorkLink>(key);
+			if (current?.follow?.id !== follow.id) return;
+			host.store.put(key, { ...current, follow: undefined });
+			if (tell)
+				host.events.append(current.conversationId, {
+					type: "reminder.posted",
+					turnId: `work-follow:${follow.id}`,
+					text: FOLLOW_ACCESS_LOST,
+				});
+		});
+	}
+
 	/** Called by the Work change signal object for an exact, registered link. */
 	async function deliverConversationWorkChanges(
 		link: ConversationWorkLink,
@@ -178,17 +327,25 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				source.conversation_id !== link.conversationId
 			)
 				return "gone";
-			const session = {
-				scope: link,
-				actorId: source.actor_id,
-				actorKind: "user",
-				scopes: null,
+			const mayOpen = async (actorId: string) => {
+				const access = await workspaceSessionAccess(
+					host.env,
+					{ scope: link, actorId, actorKind: "user", scopes: null },
+					true,
+				);
+				if (access === "unknown")
+					throw new Error("Cannot verify conversation access");
+				return access === "allowed";
 			};
-			const access = await workspaceSessionAccess(host.env, session, true);
-			if (access === "unknown")
-				throw new Error("Cannot verify conversation access");
-			if (access === "denied") return "gone";
-			const privateChat = await host.onlyOpenableBy(link, source.actor_id);
+			// In a shared chat the follower may not be who linked the item.
+			let { follow } = stored;
+			if (follow && !(await mayOpen(follow.requesterId))) {
+				dropFollow(key, follow, false);
+				follow = undefined;
+			}
+			const actorId = follow?.requesterId ?? source.actor_id;
+			if (!follow && !(await mayOpen(actorId))) return "gone";
+			const privateChat = await host.onlyOpenableBy(link, actorId);
 			const port = host.tenantDataPort(
 				link,
 				"user",
@@ -206,14 +363,21 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				limit: 30,
 			});
 			const item = await port.workForChat(link.workItemId);
-			if (!item) return "gone";
+			if (!item) {
+				dropFollow(key, follow, true);
+				return "gone";
+			}
 			const fromHere = startedInConversation(link, item.sourceSessionKey);
-			const { card, details, reconcileAt } = await readConversationWorkCard(
-				core,
-				item,
-				privateChat ? source.actor_id : null,
-				deliveryFor(link, fromHere),
-			);
+			const [read, need] = await Promise.all([
+				readConversationWorkCard(
+					core,
+					item,
+					privateChat ? actorId : null,
+					deliveryFor(link, fromHere),
+				),
+				follow ? readNeed(item, follow.requesterId) : null,
+			]);
+			const { card, details } = read;
 			const previous = stored.card.status;
 			if (
 				previous?.state === "running" &&
@@ -234,6 +398,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 			const current = host.store.get<StoredWorkLink>(key);
 			if (!current) return "gone";
 			if (
+				current.follow?.id !== follow?.id ||
 				current.cursor !== stored.cursor ||
 				JSON.stringify(current.card) !== JSON.stringify(stored.card) ||
 				current.reconcileAt !== stored.reconcileAt
@@ -264,9 +429,33 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 					);
 				return !data.disposition || data.disposition === card.disposition;
 			});
+			const settled = settledAttemptId(card) !== previousAttemptId;
+			// A run started here reports its own result, once.
+			const runReports =
+				fromHere && settled && settledAttemptId(card) !== undefined;
+			// A chat being moved takes no new messages; the follow waits for it.
+			const due =
+				follow &&
+				!host.store.get(`conversation-transfer:${link.conversationId}`)
+					? follow
+					: undefined;
+			const result = due && followResult(card, need, privateChat);
+			const update =
+				result?.text ??
+				(due && Date.parse(due.expiresAt) <= Date.now()
+					? followExpired(card)
+					: undefined);
+			const reconcileAt =
+				follow && !update
+					? Math.min(
+							read.reconcileAt ?? Infinity,
+							nextFollowCheck(follow, Date.now()),
+						)
+					: read.reconcileAt;
 			if (
 				page.events.length ||
 				changed ||
+				update ||
 				current.reconcileAt !== reconcileAt
 			) {
 				host.ctx.storage.transactionSync(() => {
@@ -276,8 +465,9 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 						card,
 						details,
 						reconcileAt,
+						...(update ? { follow: undefined } : {}),
 					});
-					if (events.length || settledAttemptId(card) !== previousAttemptId)
+					if ((events.length || settled) && (!current.quiet || runReports))
 						queueWorkReport(host, current, card, details, events, fromHere);
 					if (changed) {
 						host.events.append(link.conversationId, {
@@ -286,6 +476,14 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 							card,
 						});
 					}
+					// A run's own report already tells the person its result.
+					if (follow && update && !(result && runReports))
+						host.events.append(link.conversationId, {
+							type: "reminder.posted",
+							turnId: `work-follow:${follow.id}`,
+							workItemId: link.workItemId,
+							text: update,
+						});
 				});
 			}
 			if (hasPendingWorkReports(host)) await host.scheduleAlarm(Date.now());
@@ -517,6 +715,8 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 	return {
 		commentWatch,
 		linkConversationWork,
+		followWork,
+		unfollowWork,
 		deliverConversationWorkChanges,
 		reconcileConversationWork,
 		reconcileDueWorkLinks,
