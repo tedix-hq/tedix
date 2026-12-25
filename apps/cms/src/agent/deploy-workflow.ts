@@ -19,17 +19,17 @@ import {
 } from "./cms-restore-permit";
 import type { CmsDeployWorkflowParams } from "./deploy-admission";
 import { removeDeployAttemptWorkspace } from "./deploy-attempt-workspace";
-import {
-	buildDeployAttempt,
-	createSourceWorkspace,
-	resolveTemplateSlug,
-} from "./deploy-build";
+import { buildDeployAttempt } from "./deploy-build";
 import { cleanupDeployBuildWorkspaces } from "./deploy-build-cleanup";
 import { CmsDeployFailure, type DeployRollback } from "./deploy-failure";
 import { checkDeployHealth } from "./deploy-health-check";
 import { releaseLiveThemeDeployBlocks } from "./deploy-live-theme";
 import { publishStagedCmsBundle } from "./deploy-publish";
 import { stageDeploySnapshot } from "./deploy-snapshot-io";
+import {
+	createSourceWorkspace,
+	resolveTemplateSlug,
+} from "./deploy-source-workspace";
 import { cleanupStagedBundle } from "./deploy-staging";
 import { type DeployPhaseState, recordDeployPhase } from "./deploy-status";
 import {

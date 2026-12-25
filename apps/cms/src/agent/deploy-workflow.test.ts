@@ -22,10 +22,8 @@ import {
 	runCmsSandboxBuildToCompletion,
 } from "./build-runner";
 import { removeDeployAttemptWorkspace } from "./deploy-attempt-workspace";
-import {
-	CMS_BUILD_PREPARATION_BUDGET_MS,
-	processFailureMessage,
-} from "./deploy-build";
+import { CMS_BUILD_PREPARATION_BUDGET_MS } from "./deploy-build";
+import { processFailureMessage } from "./deploy-build-process";
 import { deployStatusKey } from "./deploy-status";
 import { DeployWorkflow } from "./deploy-workflow";
 import { CMS_SNAPSHOT_STAGING_BUDGET_MS } from "./deploy-workflow-budgets";

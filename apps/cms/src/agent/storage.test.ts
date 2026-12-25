@@ -603,7 +603,7 @@ describe("CMS tenant bundle activation CAS", () => {
 		},
 	);
 
-	it.each([
+	it.each<{ version: string; modules: Record<string, string> }>([
 		{ version: "1.5.0", modules: {} },
 		{
 			// Emdash 1.8 compiles `version.mjs` to `version_*`.
