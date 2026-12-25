@@ -1912,6 +1912,107 @@ describe("bounded CLI projections", () => {
 			c.listAttemptCliProjection({ id, limit: 1, cursor: a.nextCursor! }),
 		).resolves.toMatchObject({ data: [{ id: failed }], nextCursor: null });
 	});
+	it("shows run costs, plan readings and routing figures only to a caller with billing access", async () => {
+		const id = "00000000-0000-4000-8000-000000000010";
+		const attempt = "00000000-0000-4000-8000-000000000011";
+		await seed({ id, disposition: "accepted", workKind: "coding" });
+		const at = "2026-10-07T00:00:00.000Z";
+		// Synthetic figures.
+		const reading = { windows: [{ name: "Weekly", usedPercent: 41.7 }] };
+		const metadata = {
+			runnerSubscription: { window: "Weekly", before: 41.7, after: 58.3 },
+			runnerPlanUsageAtStart: reading,
+			runnerCostMicros: 7_190_000,
+			expectedCostUsd: 7.19,
+			runnerMetrics: {
+				modelId: "example-model",
+				tokensIn: 1200,
+				estimatedCostUsd: 7.19,
+				planUsageAtStart: reading,
+			},
+		};
+		await allowDirectAttemptSeeds();
+		await sql(
+			"INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,metadata) VALUES ($1,$2,$3,'tedi','actor','finished','succeeded',$4,1,$4,$4,$5)",
+			[attempt, id, ORG_ID, at, JSON.stringify(metadata)],
+		);
+		await sql(
+			"INSERT INTO work_item_comments (id,work_item_id,org_id,author_type,author_id,body,metadata,created_at) VALUES ('note',$1,$2,'user','owner-1',$3,'{}',$4)",
+			[
+				id,
+				ORG_ID,
+				"Clef chose Codex: Allowance pacing chose codex (Weekly within pace: 41.7% used). About $7.19 per run.",
+				at,
+			],
+		);
+		const read = async (ctx: BaseContext) => {
+			const c = clientFor(ctx);
+			return JSON.stringify([
+				await c.listAttempts({ id, limit: 5 }),
+				await c.listAttemptCliProjection({ id, limit: 5 }),
+				await c.listAttemptCliProjection({ workItemIds: [id], limit: 2 }),
+				await c.listAttemptProjection({ workItemId: id, limit: 5 }),
+				await c.listComments({ id }),
+				await c.getById({ id }),
+				await c.list({ includeCost: true }),
+				await c.getAttemptOutcomeSummary({
+					since: "2026-10-01T00:00:00.000Z",
+					until: "2026-10-08T00:00:00.000Z",
+				}),
+			]);
+		};
+		const figures = /41\.7|58\.3|7\.19|7190000/;
+		const gateway = (scopes: string, agent: Record<string, string>) => ({
+			...context("api"),
+			authType: undefined,
+			apiKey: undefined,
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Org-Id": ORG_ID,
+				"X-Tedix-Mcp-Tool-Id": "work__list_work_item_attempts",
+				"X-Tedix-Tedi-Scopes": scopes,
+				...agent,
+			}),
+		});
+		const scopes = "mcp:work.read mcp:messaging.write mcp:messaging.read";
+		const connected = {
+			"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+			"X-Tedix-External-Agent-Principal-Id":
+				"00000000-0000-4000-8000-000000000004",
+			"X-Tedix-External-Agent-Session-Id":
+				"00000000-0000-4000-8000-000000000005",
+			"X-Tedix-External-Agent-Client-Record-Id": "client-1",
+		};
+		await exec(
+			`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('m2','${ORG_ID}','member-1','member-1','member@test','member','active')`,
+		);
+		const member = {
+			...context("owner"),
+			user: { sub: "member-1" },
+			userId: "member-1",
+			userRole: "member",
+		} as BaseContext;
+		for (const caller of [
+			member,
+			{ ...context("owner"), workspaceAgentTurnId: "turn-1" },
+			gateway(`${scopes} billing:read`, { "X-Tedix-Tedi-Id": "tedi-nova" }),
+			gateway(scopes, connected),
+		]) {
+			const answer = await read(caller);
+			expect(answer).toContain("example-model");
+			expect(answer).toContain("Clef chose Codex");
+			expect(answer).not.toMatch(figures);
+		}
+		for (const caller of [
+			context("owner"),
+			gateway(`${scopes} billing:read`, connected),
+		]) {
+			const answer = await read(caller);
+			for (const figure of ["41.7", "58.3", "7.19", "7190000"])
+				expect(answer).toContain(figure);
+		}
+	});
+
 	it("filters the evidence ledger by claim key and disposition before paging", async () => {
 		await seed({ id: ITEM });
 		const insert = (id: string, claimKey: string, uri: string) =>

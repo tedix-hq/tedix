@@ -39,7 +39,7 @@ import {
 	upsertRoutingModeSetting,
 } from "@tedix/db/queries/routing-mode/settings";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { AUTHZ } from "../orpc-authorization";
+import { AUTHZ, withoutPrivateBillingFigures } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
@@ -50,7 +50,10 @@ import { readRoutingOutcomes } from "./routing-outcomes";
 import { readRoutingProfile } from "./routing-profile-resolver";
 
 const os = implement(routingModeContract).$context<BaseContext>();
-const authed = os.use(withAuth).use(osAudit(ROUTING_MODE_AUDIT));
+const authed = os
+	.use(withAuth)
+	.use(withoutPrivateBillingFigures)
+	.use(osAudit(ROUTING_MODE_AUDIT));
 
 async function isOwner(context: BaseContext, organizationId: string) {
 	if (

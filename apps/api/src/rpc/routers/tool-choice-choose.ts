@@ -12,12 +12,17 @@ import type { RouteReason } from "@tedix/api-contract/schemas/work-tool-choice";
 import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { requireOrgId } from "../org-scope";
+import { withoutPrivateBillingFigures } from "../orpc-authorization";
 import { logStepTimings, readOs } from "./tool-choice-deadlines";
 import { decideTool } from "./tool-choice-decide";
 
-/** Use measured outcomes when available and ask Clef for cold starts. */
-export const chooseTool = readOs.chooseTool.handler(
-	async ({ input, context }) => {
+/**
+ * Use measured outcomes when available and ask Clef for cold starts. The saved
+ * decision keeps the figures; a runner signed in with billing access gets them.
+ */
+export const chooseTool = readOs.chooseTool
+	.use(withoutPrivateBillingFigures)
+	.handler(async ({ input, context }) => {
 		const organizationId = requireOrgId(context);
 		const now = Date.now();
 		const {
@@ -206,5 +211,4 @@ export const chooseTool = readOs.chooseTool.handler(
 			);
 			return finish({ ...answer, routingMode });
 		}
-	},
-);
+	});

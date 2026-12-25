@@ -16,6 +16,7 @@
 		"./utils/runner-provider-order": "./src/utils/runner-provider-order.ts",
 		"./utils/runner-provider-resolution": "./src/utils/runner-provider-resolution.ts",
 		"./utils/agent-memory": "./src/utils/agent-memory.ts",
+		"./utils/work-billing-figures": "./src/utils/work-billing-figures.ts",
 		"./utils/work-attempt-run": "./src/utils/work-attempt-run.ts",
 		"./utils/capability-match": "./src/utils/capability-match.ts",
 		"./utils/runner-requirements": "./src/utils/runner-requirements.ts",

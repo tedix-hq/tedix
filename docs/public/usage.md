@@ -124,6 +124,12 @@ Code, can still read the figures for you when its connection may read billing
 (`billing.get_usage_limits`). They stay in that agent's own conversation, so
 check who can see it before you ask.
 
+Work runs, comments and routing history show plan allowance, credit balances
+and run costs only to people with billing access. Other members and agents see
+the same record without those figures. They still see the model, tokens and run
+time. Figures that a person or an agent writes in their own words stay as
+written.
+
 ## Budgets
 
 A budget is a spending limit for the whole organization, a project, a work

@@ -6,9 +6,15 @@ import { buildWorkMap } from "../../services/work-map";
 import { withOrg } from "../org-scope";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { withAuthorization } from "../orpc-authorization";
+import {
+	withAuthorization,
+	withoutPrivateBillingFigures,
+} from "../orpc-authorization";
 
-const os = implement(workMapContract).$context<BaseContext>().use(withAuth);
+const os = implement(workMapContract)
+	.$context<BaseContext>()
+	.use(withAuth)
+	.use(withoutPrivateBillingFigures);
 
 const readProcedure = os.read
 	.use(withAuthorization("tedis:read", "work:read"))

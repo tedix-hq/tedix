@@ -136,7 +136,11 @@ export const AttemptOutcomeSummaryRowSchema = z.object({
 	decidedByExplore: z.number().int().nonnegative(),
 	tokensIn: z.number().int().nonnegative(),
 	tokensOut: z.number().int().nonnegative(),
-	costUsd: z.number().nonnegative(),
+	costUsd: z
+		.number()
+		.nonnegative()
+		.nullable()
+		.describe("Null for agents and for people without billing access."),
 	successRate: z.number().min(0).max(1),
 	landedRate: z.number().min(0).max(1),
 	reworkRate: z.number().min(0).max(1),

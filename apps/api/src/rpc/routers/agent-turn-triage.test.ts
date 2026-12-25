@@ -170,7 +170,8 @@ async function routingSetup() {
 			await engine.exec("SET session_replication_role = origin");
 		}
 	};
-	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	// A runner signed in with billing access sees what a route costs.
+	const context = apiKeyContext(env, ["mcp:messaging.read", "billing:read"]);
 	const router = client(context);
 	const choose = (
 		input: Partial<Parameters<typeof router.chooseTool>[0]> = {},

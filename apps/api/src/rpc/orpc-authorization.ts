@@ -1,5 +1,9 @@
 import { BILLING_FIGURES_PATH } from "@tedix/api-contract/utils/billing-figure-tools";
 import {
+	withoutBillingFigures,
+	withoutHomeRunCosts,
+} from "@tedix/api-contract/utils/work-billing-figures";
+import {
 	hasPermission,
 	isTenantGrantablePermission,
 	roleImpliesPermission,
@@ -225,6 +229,38 @@ export function callerReceivesBillingFigures(context: BaseContext): boolean {
 			userHoldsPermission(context, "billing:read"))
 	);
 }
+
+/**
+ * For Work and routing reads: a caller who may not read billing figures gets
+ * the answer without them. Apply it after `withAuth`, which names the caller.
+ */
+export const withoutPrivateBillingFigures = base.middleware(
+	async ({ context, next }) => {
+		const result = await next({ context });
+		return callerReceivesBillingFigures(context)
+			? result
+			: { ...result, output: withoutBillingFigures(result.output) };
+	},
+);
+
+/**
+ * The same for Home runs. Tedix's own Workers read run costs to stop a goal at
+ * its budget, so a service call that names no agent keeps them.
+ */
+export const withoutPrivateHomeRunCosts = base.middleware(
+	async ({ context, next }) => {
+		const result = await next({ context });
+		const internal =
+			context.authType === "service-binding" &&
+			!answersCanBeShared(context) &&
+			!context.externalAgentPrincipalId &&
+			!context.gatewayEndUserId &&
+			!context.serviceBindingAuthorization;
+		return internal || callerReceivesBillingFigures(context)
+			? result
+			: { ...result, output: withoutHomeRunCosts(result.output) };
+	},
+);
 
 /**
  * Composite two-plane guard for the common case where one procedure declares

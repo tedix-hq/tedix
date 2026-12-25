@@ -1,11 +1,16 @@
 import { implement } from "@orpc/server";
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import type { BaseContext } from "../../orpc";
-import { withAuthorization } from "../../orpc-authorization";
+import {
+	withAuthorization,
+	withoutPrivateBillingFigures,
+} from "../../orpc-authorization";
 import { withAuth } from "../../orpc-forwarded-identity";
 
 export const workItemsOs = implement(workItemsContract).$context<BaseContext>();
-export const authOs = workItemsOs.use(withAuth);
+export const authOs = workItemsOs
+	.use(withAuth)
+	.use(withoutPrivateBillingFigures);
 
 export const factoryOs = authOs.use(
 	withAuthorization(

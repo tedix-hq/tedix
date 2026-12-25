@@ -3,7 +3,10 @@ import { workAgentSessionsContract } from "@tedix/api-contract/contracts/work-ag
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { withAuthorization } from "../orpc-authorization";
+import {
+	withAuthorization,
+	withoutPrivateBillingFigures,
+} from "../orpc-authorization";
 import {
 	AGENT_SESSION_READ_SCOPE,
 	boardOwnerIdentity,
@@ -12,7 +15,9 @@ import {
 export const sessionsOs = implement(
 	workAgentSessionsContract,
 ).$context<BaseContext>();
-export const authenticatedOs = sessionsOs.use(withAuth);
+export const authenticatedOs = sessionsOs
+	.use(withAuth)
+	.use(withoutPrivateBillingFigures);
 
 export const writeOs = authenticatedOs.use(
 	withAuthorization(

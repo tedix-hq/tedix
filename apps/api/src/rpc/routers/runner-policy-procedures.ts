@@ -13,6 +13,7 @@ import {
 	listRunnerPolicyRevisions,
 	readCurrentRunnerPolicy,
 } from "@tedix/db/queries/runner-policy";
+import { withoutBillingFigureText } from "@tedix/api-contract/utils/work-billing-figures";
 import { getRequestOrganizationMembership } from "../org-membership";
 import type { BaseContext } from "../context";
 import { requireOrgId } from "../org-scope";
@@ -38,14 +39,32 @@ function readablePolicy(
 	context: BaseContext,
 	policy: OrganizationRunnerPolicy,
 ): OrganizationRunnerPolicy {
-	if (!policy.providers || !withholdsBillingFigures(context)) return policy;
+	if (!withholdsBillingFigures(context)) return policy;
+	const { startupCredits: _startupCredits, ...routing } = policy.routing ?? {};
 	return {
 		...policy,
-		providers: Object.fromEntries(
-			Object.entries(policy.providers).map(
-				([id, { creditPool: _creditPool, ...provider }]) => [id, provider],
+		...(policy.routing && { routing }),
+		...(policy.providers && {
+			providers: Object.fromEntries(
+				Object.entries(policy.providers).map(
+					([id, { creditPool: _creditPool, ...provider }]) => [id, provider],
+				),
 			),
-		),
+		}),
+	};
+}
+
+/** A saved revision; a balance refresh names the new balance in its reason. */
+function readableRevision<
+	T extends { policy: OrganizationRunnerPolicy; reason?: string | null },
+>(context: BaseContext, revision: T): T {
+	return {
+		...revision,
+		policy: readablePolicy(context, revision.policy),
+		...(revision.reason &&
+			withholdsBillingFigures(context) && {
+				reason: withoutBillingFigureText(revision.reason),
+			}),
 	};
 }
 
@@ -79,7 +98,7 @@ export const getRunnerPolicy = os.getRunnerPolicy
 		}
 		runnerPolicies.set(organizationId, current);
 		return {
-			current: { ...current, policy: readablePolicy(context, current.policy) },
+			current: readableRevision(context, current),
 			modelUpgrades,
 		};
 	});
@@ -95,10 +114,9 @@ export const policyHistory = os.listRunnerPolicyRevisions
 			input.beforeRevision,
 		);
 		return {
-			revisions: revisions.map((revision) => ({
-				...revision,
-				policy: readablePolicy(context, revision.policy),
-			})),
+			revisions: revisions.map((revision) =>
+				readableRevision(context, revision),
+			),
 		};
 	});
 

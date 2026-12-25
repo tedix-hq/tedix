@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/member-reads", () => ({
 
 let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let db: DbClient;
-const createClient = () =>
+const createClient = (extra: Partial<BaseContext> = {}) =>
 	createRouterClient(routingModeRouter, {
 		context: {
 			organizationId: "org-a",
@@ -40,6 +40,7 @@ const createClient = () =>
 				roles: ["admin"],
 				permissions: ["os:read", "settings:manage"],
 			},
+			...extra,
 		} as BaseContext,
 	});
 let api: ReturnType<typeof createClient>;
@@ -233,6 +234,105 @@ it("pages tenant history by decision group and keeps individual Work picks", asy
 	await expect(api.history({ workItemId: "work-b" })).rejects.toMatchObject({
 		code: "NOT_FOUND",
 	});
+});
+
+it("gives balances, allowance and route costs only to a reader with billing access", async () => {
+	const at = "2026-10-01T10:00:00.000Z";
+	// Synthetic figures.
+	const choice = {
+		tool: "t3",
+		effort: null,
+		attempts: 4,
+		measured: true,
+		expectedSuccess: 0.8,
+		expectedCostUsd: 7.19,
+		expectedCostPerLandedUsd: 7.19,
+	};
+	const reason =
+		"Allowance pacing chose codex plan (Weekly within pace: 41.7% used). About $7.19 per run.";
+	await db.insert(routingDecisions).values({
+		id: "priced",
+		organizationId: "org-a",
+		workItemId: "work-a",
+		mode: "adaptive",
+		modeSource: "default",
+		status: "ok",
+		executor: "t3",
+		model: "tedix/measured-v1",
+		offered: ["t3"],
+		latencyMs: 1,
+		createdAt: at,
+		workVersion: 1,
+		decider: "Clef",
+		reason,
+		detail: {
+			selectedModel: "plan",
+			effort: null,
+			chosenKey: "plan",
+			afterAttemptId: null,
+			scoring: {
+				chosen: "plan",
+				fallback: null,
+				summary: reason,
+				choices: [
+					{
+						...choice,
+						key: "plan",
+						model: "plan",
+						costBasis: "subscription_share",
+						allowance: { state: "within_pace", summary: "41.7% used" },
+					},
+					{
+						...choice,
+						key: "credits",
+						model: "credits",
+						costBasis: "metered_rate",
+						creditPool: {
+							id: "pool",
+							name: "Example credits",
+							asOf: at,
+							expiresAt: "2027-10-01T10:00:00.000Z",
+							originalUsd: 1000,
+							remainingUsd: 612.44,
+							windowSpentUsd: null,
+							windowElapsed: null,
+							constraint: "available",
+						},
+					},
+				],
+			},
+			probabilities: null,
+			menu: [
+				{
+					executor: "t3",
+					routes: ["plan", "credits"].map((model) => ({ model, effort: null })),
+				},
+			],
+		},
+	});
+	const read = async (extra: Partial<BaseContext>) => {
+		const caller = createClient(extra);
+		return JSON.stringify([
+			await caller.history({ workItemId: "work-a", explain: true }),
+			await caller.get({}),
+		]);
+	};
+	const owner = await read({ userRole: "owner" });
+	for (const figure of ["41.7", "7.19", "612.44"])
+		expect(owner).toContain(figure);
+	const chat = await read({
+		userRole: "owner",
+		workspaceAgentTurnId: "turn-1",
+	});
+	const member = await read({
+		userRole: "member",
+		userPermissionOverrides: ["settings:manage"],
+	});
+	for (const answer of [chat, member]) {
+		expect(answer).toContain("Allowance pacing chose codex plan");
+		expect(answer).toContain('"expectedSuccess":0.8');
+		expect(answer).not.toMatch(/41\.7|7\.19|612\.44|within_pace/);
+	}
 });
 
 it("layers the default route and route preferences and reads older profiles", async () => {

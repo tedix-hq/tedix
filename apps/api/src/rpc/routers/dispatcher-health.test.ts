@@ -1042,6 +1042,12 @@ describe("dispatcher health router", () => {
 		)[0]!;
 		const saved = {
 			...platformRunnerPolicy,
+			routing: {
+				...platformRunnerPolicy.routing,
+				startupCredits: {
+					[providerId]: { balanceUsd: 412.77, expiresAt: "2027-10-30" },
+				},
+			},
 			providers: {
 				...platformRunnerPolicy.providers,
 				[providerId]: {
@@ -1058,6 +1064,7 @@ describe("dispatcher health router", () => {
 		const revision = {
 			revision: 1,
 			policy: saved,
+			reason: `Refreshed from provider billing. Prepaid credits: $412.77 left as of ${NOW}`,
 			updatedBy: "owner-id",
 			updatedAt: NOW,
 		};

@@ -19,6 +19,7 @@ import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-event
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { withoutPrivateHomeRunCosts } from "../../orpc-authorization";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {
 	HOME_PLAN_ASSIGNMENT_SCOPE_INSTRUCTIONS,
@@ -39,7 +40,9 @@ export const kernelRuntimeOs = implement(
 	kernelRuntimeContract,
 ).$context<BaseContext>();
 
-export const authed = kernelRuntimeOs.use(withAuth);
+export const authed = kernelRuntimeOs
+	.use(withAuth)
+	.use(withoutPrivateHomeRunCosts);
 
 /**
  * Whether the EXPLICIT (operator-picked) delegation requested an embodied

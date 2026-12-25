@@ -3,6 +3,7 @@ import { ensureWorkspaceTediRole } from "../../../services/os-workspace-tedi-rol
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
+import { withoutBillingFigureText } from "@tedix/api-contract/utils/work-billing-figures";
 import { listRecentWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
@@ -263,7 +264,11 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 										.reverse()
 										.map((comment) => ({
 											id: comment.id,
-											body: comment.body.slice(0, 2000),
+											// An agent reads this; its answer can be shared.
+											body: withoutBillingFigureText(comment.body).slice(
+												0,
+												2000,
+											),
 											truncated: comment.body.length > 2000,
 										})),
 								}
