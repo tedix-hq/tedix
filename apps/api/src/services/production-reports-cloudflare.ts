@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+import {
+	durableObjectNamespace,
+	durableObjectIdFromString,
+} from "@tedix/worker-kit/durable-objects";
 import {
 	PRODUCTION_REPORT_ROW_LIMIT,
 	type ProductionReportRow,
@@ -244,6 +249,94 @@ async function listStoredObjectIds(
 		if (!cursor || json.result.length === 0) return ids;
 	}
 	throw new Error("Cloudflare object listing did not finish");
+}
+
+export async function runStoreInspection(
+	input: ProductionReportRunInput,
+	approved: { intents: number; subscriptions: number },
+): Promise<ProductionReportRun> {
+	const env = input.context.env;
+	const credentials = cloudflareReportCredentials(env);
+	const wallets = env.WALLET;
+	const broker = env.INTENT_STORE_INSPECTION as unknown as
+		| { inspect(id: string): Promise<unknown> }
+		| undefined;
+	if (!credentials || !wallets || !broker)
+		throw new Error("Store inspection unavailable");
+	const inventory = async (name: string) =>
+		(
+			await listStoredObjectIds(
+				credentials,
+				await findNamespaceId(credentials, name),
+			)
+		).sort();
+	const [intents, subscriptions] = await Promise.all([
+		inventory("SessionIntentOwner"),
+		inventory("McpSubscriptionDurableObject"),
+	]);
+	if (
+		intents.length !== approved.intents ||
+		subscriptions.length !== approved.subscriptions ||
+		new Set(intents).size !== intents.length ||
+		new Set(subscriptions).size !== subscriptions.length
+	)
+		throw new Error("Approved inventory changed");
+	const version = createHash("sha256")
+		.update(JSON.stringify([intents, subscriptions]))
+		.digest("hex");
+	const targets = [...subscriptions, ...intents];
+	const start = input.cursor ? Number(input.cursor.split(":")[1]) : 0;
+	if (
+		input.cursor &&
+		(!Number.isSafeInteger(start) ||
+			start < 1 ||
+			start >= targets.length ||
+			input.cursor !== version + ":" + start)
+	)
+		throw new Error("Store inventory or cursor changed");
+	let at = start;
+	const counts = { current: 0, absent: 0, upgraded: 0 };
+	const end = Math.min(start + 400, targets.length);
+	while (at < end && Date.now() + 4000 < input.deadline) {
+		const batch = targets.slice(at, Math.min(end, at + 10));
+		const results = await Promise.allSettled(
+			batch.map(async (id, i) => {
+				if (at + i >= subscriptions.length) return broker.inspect(id);
+				const stub = durableObjectNamespace(wallets, env).get(
+					durableObjectIdFromString(wallets, env, id),
+				);
+				const result = await stub.fetch(
+					"https://store-inspection.internal/check-wallet-baseline",
+					{ method: "POST" },
+				);
+				if (!result.ok) throw new Error("Subscription check unavailable");
+				return result.json();
+			}),
+		);
+		for (const result of results) {
+			if (
+				result.status !== "fulfilled" ||
+				(result.value !== "upgraded" &&
+					result.value !== "absent" &&
+					result.value !== "current")
+			)
+				throw new Error(
+					"Store inspection stopped on an incomplete or failed check",
+				);
+			counts[result.value]++;
+		}
+		at += batch.length;
+	}
+	if (at === start && at < targets.length)
+		throw new Error("No time left for a store check");
+	return {
+		rows: [
+			{ ...counts, inspected: at - start, through: at, total: targets.length },
+		],
+		complete: at === targets.length,
+		nextCursor: at < targets.length ? version + ":" + at : null,
+		store: null,
+	};
 }
 
 const CENSUS_COUNTS = [

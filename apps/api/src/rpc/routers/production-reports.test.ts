@@ -20,7 +20,10 @@ import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { runProductionReport } from "../../services/production-reports";
-import { runWorkspaceStoreLegacyShapes } from "../../services/production-reports-cloudflare";
+import {
+	runStoreInspection,
+	runWorkspaceStoreLegacyShapes,
+} from "../../services/production-reports-cloudflare";
 import type { BaseContext } from "../orpc";
 import { productionReportsContractRouter } from "./production-reports";
 import * as admin from "./tedis/runtime-admin";
@@ -534,6 +537,47 @@ describe("production reports", () => {
 		});
 	});
 
+	it("rejects changed store counts before either owner opens and counts verified stores only", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {
+			const path = new URL(String(request)).pathname;
+			return Response.json({
+				success: true,
+				result: path.endsWith("/objects")
+					? [{ id: "saved", hasStoredData: true }]
+					: [
+							{ id: "intent", class: "SessionIntentOwner" },
+							{ id: "wallet", class: "McpSubscriptionDurableObject" },
+						],
+				result_info: { page: 1, total_pages: 1 },
+			});
+		});
+		const inspect = vi.fn().mockResolvedValue("upgraded");
+		const open = vi.fn(() => ({ fetch: async () => Response.json("current") }));
+		const input = {
+			context: {
+				env: {
+					PRODUCTION_REPORT_CF_API_TOKEN: "token",
+					CF_ACCOUNT_ID: "account",
+					INTENT_STORE_INSPECTION: { inspect },
+					WALLET: { idFromString: (id: string) => id, get: open },
+				},
+			} as unknown as BaseContext,
+			organizationId: ORG_ID,
+			deadline: Date.now() + 10000,
+			now: new Date(),
+		};
+		await expect(
+			runStoreInspection(input, { intents: 2, subscriptions: 1 }),
+		).rejects.toThrow("inventory changed");
+		expect(open).not.toHaveBeenCalled();
+		expect(inspect).not.toHaveBeenCalled();
+		await expect(
+			runStoreInspection(input, { intents: 1, subscriptions: 1 }),
+		).resolves.toMatchObject({
+			complete: true,
+			rows: [{ current: 1, upgraded: 1, inspected: 2 }],
+		});
+	});
 	it("resumes namespace listing after the page cap and requires Cloudflare exhaustion metadata", async () => {
 		const { clientFor } = await fixture();
 		const client = clientFor({

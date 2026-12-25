@@ -55,6 +55,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		writes: true,
 	},
+	inspect_signin_wallet_stores: {
+		title: "Check sign-in and subscription store baselines (writes)",
+		description:
+			"Writes. Checks the approved inventory, upgrades older tables inside each store and rolls back if saved records change. Returns counts only. Follow each cursor until complete.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 25000,
+		pages: true,
+		writes: true,
+	},
 	migrate_nonlive_session_stores: {
 		title: "Migrate older retired and unmatched session tables (writes)",
 		description:

@@ -7,6 +7,7 @@ import type { BaseContext } from "../rpc/context";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
+	runStoreInspection,
 	runDurableObjectInventory,
 	runOrganizationStoreCensus,
 	runTediSessionStoreCensus,
@@ -95,6 +96,14 @@ const RUNNERS: Record<
 	legacy_guest_reminder_targets: runLegacyGuestReminders,
 	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
 	session_entries_upgrade: runSessionEntriesUpgrade,
+	inspect_signin_wallet_stores: (input) => {
+		const stores = productionWriteGrant(
+			"inspect_signin_wallet_stores",
+			input.context.env,
+		)?.stores;
+		if (!stores) throw new Error("Missing approved inventory");
+		return runStoreInspection(input, stores);
+	},
 	tedi_session_store_census: runTediSessionStoreCensus,
 	migrate_nonlive_session_stores: (input) => {
 		const migration = productionWriteGrant(

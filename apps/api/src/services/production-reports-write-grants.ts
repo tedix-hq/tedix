@@ -22,6 +22,12 @@ const WriteGrantsSchema = z.record(
 				destination: z.string().regex(/^[0-9a-f]{64}$/),
 			})
 			.optional(),
+		stores: z
+			.strictObject({
+				intents: z.int().nonnegative(),
+				subscriptions: z.int().nonnegative(),
+			})
+			.optional(),
 		migration: z
 			.strictObject({
 				retired: z.int().nonnegative(),
@@ -70,6 +76,11 @@ export async function productionWriteRefusal(input: {
 		interactionId: grant.approvalRequestId,
 	};
 	const request = await getWorkInteraction(input.context.db, scope);
+	if (
+		input.id === "inspect_signin_wallet_stores" &&
+		request?.workItemId !== input.workItemId
+	)
+		return "Store inspection requires approval on this Work Item.";
 	if (
 		(input.id === "migrate_inline_leases" ||
 			input.id === "backup_inline_leases") &&

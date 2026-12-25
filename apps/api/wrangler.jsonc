@@ -886,6 +886,11 @@
 					"entrypoint": "InternalEntrypoint",
 				},
 				{
+					"binding": "INTENT_STORE_INSPECTION",
+					"service": "public-installation-session-broker",
+					"entrypoint": "IntentStoreInspection",
+				},
+				{
 					"binding": "SKILL_RUNTIME",
 					"service": "public-installation-skill-runtime",
 					"entrypoint": "InternalEntrypoint",
