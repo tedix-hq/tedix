@@ -5,10 +5,8 @@ import { createMigratedPostgres } from "../../test/test-postgres";
 import { chunkForBoundParams } from "../../utils/batch";
 import { acceptWorkItem } from "./work-item-accept";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import {
-	PROPOSAL_DIGEST_SCHEMA,
-	retireStaleProposalDigests,
-} from "./proposal-digests";
+import { PROPOSAL_DIGEST_SCHEMA } from "@tedix/api-contract/utils/proposal-digest";
+import { retireStaleProposalDigests } from "./proposal-digests";
 import {
 	listUndeliveredProposalHolds,
 	readProposalVerdictState,

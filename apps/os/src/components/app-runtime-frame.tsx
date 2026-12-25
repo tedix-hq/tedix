@@ -11,6 +11,8 @@ export interface AppRuntimeFrameProps extends AppRuntimeBridgeOptions {
 	/** Saved content stays readable until the client reports app.ready. */
 	loadingContent?: ReactNode;
 	overlay?: ReactNode;
+	/** Tedix draws this app's view beside the frame, so an empty app page takes no space. */
+	hostDrawsView?: boolean;
 }
 
 /**
@@ -20,6 +22,7 @@ export interface AppRuntimeFrameProps extends AppRuntimeBridgeOptions {
 export function AppRuntimeFrame({
 	loadingContent,
 	overlay,
+	hostDrawsView = false,
 	...options
 }: AppRuntimeFrameProps) {
 	const { title, layout = "content" } = options;
@@ -29,6 +32,7 @@ export function AppRuntimeFrame({
 		state,
 		presenting,
 		contentReady,
+		contentEmpty,
 		contentHeight,
 		retry,
 	} = useAppRuntimeFrameBridge(options);
@@ -36,7 +40,8 @@ export function AppRuntimeFrame({
 	return (
 		<div
 			ref={frameRoot}
-			className="relative flex min-h-0 min-w-0 flex-col"
+			hidden={hostDrawsView && contentEmpty && state === "ready"}
+			className="relative flex min-h-0 min-w-0 flex-col [&[hidden]]:hidden"
 			data-app-runtime-frame
 			data-presenting={presenting || undefined}
 			data-state={state}

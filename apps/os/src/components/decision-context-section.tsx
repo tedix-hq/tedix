@@ -1,11 +1,6 @@
 import { useContext, useDeferredValue, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/kumo/button";
-import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
 import { PageSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { DecisionRailContext, RAIL_SECTIONS } from "./decision-rail-context";
@@ -15,13 +10,12 @@ export function DecisionContextSection({
 	children,
 	trigger = false,
 	sectionId,
-	defaultOpen = false,
 }: {
 	title: ReactNode;
 	children: ReactNode;
+	/** Show a button beside the content that opens this section in the panel. */
 	trigger?: boolean;
 	sectionId?: string;
-	defaultOpen?: boolean;
 }) {
 	const rail = useContext(DecisionRailContext);
 	const generatedId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -43,9 +37,9 @@ export function DecisionContextSection({
 				{children}
 			</section>
 		);
-	const expanded = rail.open && rail.activeSection === id;
 	// A closed rail fills in a new card's sections after the card is on screen.
 	const show = rail.open || painted;
+	const expanded = rail.open && rail.activeSection === id;
 	return (
 		<>
 			{trigger && (
@@ -81,26 +75,10 @@ export function DecisionContextSection({
 								event.stopPropagation();
 						}}
 					>
-						{trigger && !defaultOpen ? (
-							<Collapsible
-								open={rail.activeSection === id}
-								onOpenChange={(open) => rail.openSection(open ? id : undefined)}
-							>
-								<Text as="h3" role="section" weight="semibold" tone="strong">
-									<CollapsibleDefaultTrigger>{title}</CollapsibleDefaultTrigger>
-								</Text>
-								<CollapsibleDefaultContent>
-									{children}
-								</CollapsibleDefaultContent>
-							</Collapsible>
-						) : (
-							<>
-								<Text as="h3" role="section" weight="semibold" tone="strong">
-									{title}
-								</Text>
-								{children}
-							</>
-						)}
+						<Text as="h3" role="section" weight="semibold" tone="strong">
+							{title}
+						</Text>
+						{children}
 					</PageSection>,
 					rail.target.querySelector(`[data-rail-slot="${slot}"]`)!,
 				)}

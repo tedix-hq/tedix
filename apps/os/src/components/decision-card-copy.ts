@@ -1,7 +1,7 @@
-import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { renderDecisionCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import type { offeredChoices } from "@/components/decision-card-choices";
+import { clearPresentation } from "@/lib/decision-question";
 import type { decisionCaptureSummary } from "@/lib/work-interaction-display";
 import type * as z from "zod";
 
@@ -15,9 +15,7 @@ export function decisionCardPresentation(
 ) {
 	const storedPresentation = sourceCopy
 		? undefined
-		: DecisionCardPresentationSchema.safeParse(
-				request.metadata?.cardPresentation,
-			).data;
+		: clearPresentation(request.metadata?.cardPresentation);
 	const presentation = storedPresentation
 		? renderDecisionCardDates(
 				storedPresentation,

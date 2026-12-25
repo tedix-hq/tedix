@@ -89,6 +89,7 @@ export function useAppRuntimeSurfaces(manifest: OsGadgetManifest) {
 		displayWork,
 		setCatalogSurface,
 		usesContentLayout: Boolean(workRole || dashboard || catalogSurface),
+		hostDrawsView: Boolean(workOptions || catalogSurface),
 		workRole,
 		workOptions,
 		dashboard,

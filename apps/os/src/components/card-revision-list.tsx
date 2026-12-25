@@ -27,12 +27,7 @@ export function CardRevisionList({
 	return (
 		<>
 			{revisions.length > 0 && (
-				<DecisionContextSection
-					title="Versions"
-					sectionId="why"
-					trigger
-					defaultOpen
-				>
+				<DecisionContextSection title="Versions" sectionId="why" trigger>
 					<Collapsible open={historyOpen} onOpenChange={setHistoryOpen}>
 						<CollapsibleDefaultTrigger className="group/disclosure w-full">
 							Version history

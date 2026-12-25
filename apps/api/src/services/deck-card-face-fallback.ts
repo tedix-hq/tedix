@@ -9,6 +9,7 @@ import { decisionCardFallbackTitle } from "@tedix/api-contract/utils/decision-ca
 import {
 	checkDecisionCardCopy,
 	recommendationIssues,
+	UNNAMED_ASK_TITLE,
 } from "@tedix/api-contract/utils/decision-card-copy-validation";
 import { hasRelativeCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import {
@@ -112,7 +113,6 @@ const FALLBACK_LINES = {
 		effectStatus: "known",
 	},
 } as const;
-const FALLBACK_TITLE = "Review this request?";
 const FALLBACK_WHY_ME = "This was sent to you.";
 const FALLBACK_RECOMMENDATION = "Open Details first to see the full request.";
 
@@ -144,7 +144,7 @@ export function fallbackDeckCardFace(
 		source.subject,
 		copySpec.fields.title.maxLength - 1,
 	).replace(/[.!?。！？]+$/u, "");
-	const titles = [`${sourceTitle}?`, FALLBACK_TITLE];
+	const titles = [`${sourceTitle}?`, UNNAMED_ASK_TITLE];
 	const whyMes = [firstSentence(source.metadata.reason), FALLBACK_WHY_ME];
 	for (const title of titles)
 		for (const whyMe of whyMes) {

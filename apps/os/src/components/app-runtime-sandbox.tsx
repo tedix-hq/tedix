@@ -370,6 +370,7 @@ export function AppRuntimeSandbox({
 				return onCall(method, args);
 			}}
 			layout={surfaces.usesContentLayout ? "content" : layout}
+			hostDrawsView={surfaces.hostDrawsView}
 			overlay={
 				fileLayout &&
 				fileLayout.slots.length > 0 && (

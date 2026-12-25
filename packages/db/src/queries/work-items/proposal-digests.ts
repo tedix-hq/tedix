@@ -4,10 +4,10 @@ import {
 	workInteractions,
 	workItems,
 } from "../../schema-pg/core";
+import { PROPOSAL_DIGEST_SCHEMA } from "@tedix/api-contract/utils/proposal-digest";
 import { and, asc, eq, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 
-export const PROPOSAL_DIGEST_SCHEMA = "tedix.work-proposal-digest.v1";
 export const PROPOSAL_TRIAGE_ACTOR = { type: "system", id: "tedix" } as const;
 export const PROPOSAL_DIGEST_RETIREMENT_PREFIX = "proposal-digest-retired:";
 

@@ -1,5 +1,6 @@
 import type { ContextType } from "react";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
+import { PROPOSAL_DIGEST_SCHEMA } from "@tedix/api-contract/utils/proposal-digest";
 import { laneRequestHarness } from "@tedix/api-contract/utils/lane-runner-asker";
 import { DecisionOutputSources } from "./cited-output";
 import { DecisionContextSection } from "@/components/decision-context-section";
@@ -39,6 +40,14 @@ export function decisionDeckProposer(
 	{ row, project }: SelectedDecision,
 ): ContextType<typeof ProposerContext> {
 	const request = row?.request;
+	// A digest covers several tasks; the one it is filed under says nothing about it.
+	const work =
+		request?.metadata.schema === PROPOSAL_DIGEST_SCHEMA
+			? undefined
+			: {
+					title: row?.workItem?.title,
+					id: row?.workItem?.id ?? request?.workItemId,
+				};
 	return {
 		source: request
 			? {
@@ -50,8 +59,8 @@ export function decisionDeckProposer(
 		project: project ? deck.projectLabel(project) : undefined,
 		projectId: deck.projectNames.has(project) ? project : undefined,
 		requestingHarness: codingToolMark(request?.metadata),
-		workItemTitle: row?.workItem?.title,
-		workItemId: row?.workItem?.id ?? request?.workItemId ?? undefined,
+		workItemTitle: work?.title,
+		workItemId: work?.id ?? undefined,
 		actor: request
 			? workActorReference(
 					request.creatorType,
@@ -191,6 +200,7 @@ export function DecisionDeckSelectedCard({
 		return (
 			<DecisionEnvelopeCard
 				cardId={practiceMode ? undefined : id}
+				question={request?.prompt}
 				revisionTarget={revisionTarget}
 				decision={current}
 				requestSources={request?.metadata?.decisionSources}

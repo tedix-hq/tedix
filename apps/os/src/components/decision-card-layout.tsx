@@ -19,12 +19,15 @@ import {
 import type { useDecisionExposure } from "@/components/use-decision-exposure";
 import type { useDecisionGestures } from "@/components/use-decision-gestures";
 import type { useDecisionMotion } from "@/components/use-decision-motion";
+import { Link } from "@/components/kumo/link";
+import { Text } from "@/components/kumo/text";
 import { WorkLayoutRegion } from "@/components/work-layout";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 export function DecisionCardLayout({
 	heading,
 	pageTitle,
+	task,
 	askerActor,
 	askedAt,
 	motion,
@@ -34,6 +37,8 @@ export function DecisionCardLayout({
 }: {
 	heading: string;
 	pageTitle?: string;
+	/** The task's title, when the question alone does not say what it is about. */
+	task?: { id?: string; title: string };
 	askerActor?: WorkActorReference;
 	askedAt?: string;
 	motion: ReturnType<typeof useDecisionMotion>;
@@ -112,6 +117,21 @@ export function DecisionCardLayout({
 										) : null}
 									</div>
 								</CardDescription>
+								{task && (
+									<Text role="label" tone="secondary" data-decision-task>
+										{task.id ? (
+											<Link
+												href={`/work/items/${task.id}`}
+												variant="record"
+												className="max-w-full"
+											>
+												{task.title}
+											</Link>
+										) : (
+											task.title
+										)}
+									</Text>
+								)}
 								{heading !== pageTitle && (
 									<CardTitle className="text-xl leading-snug">
 										<DecisionProposalHeading title={heading} />
@@ -122,7 +142,10 @@ export function DecisionCardLayout({
 						request: (
 							<CardContent>
 								<DecisionRequestBody view={view} />
-								<DecisionSourceLinks />
+								<DecisionSourceLinks
+									heading={heading}
+									taskLinked={Boolean(task?.id)}
+								/>
 							</CardContent>
 						),
 						actions: <DecisionFooter view={view} />,

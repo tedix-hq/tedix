@@ -37,7 +37,7 @@ export function filterDecisionDeckQueue({
 		urgency: string;
 		search: string;
 	};
-	pinned: Map<string, number>;
+	pinned: Map<string, number> | null;
 	optimisticIds: readonly string[];
 	skipped: readonly string[];
 }) {
@@ -55,9 +55,18 @@ export function filterDecisionDeckQueue({
 		(mode !== "decide" || band === "all" || row.priority?.band === band) &&
 		matchesOtherFilters(row);
 
-	const rows = projectedRows.toSorted(compare);
-	// Keep visible cards in place as more sources arrive.
-	if (mode === "decide") {
+	const sorted = projectedRows.toSorted(compare);
+	// Proposals that only miss details are one group, apart from real decisions.
+	const isDetailsOnly = (row: Projection["rows"][number]) =>
+		mode === "decide" && row.missingDetails !== null;
+	const rows = sorted.filter((row) => !isDetailsOnly(row));
+	const detailsOnly = sorted.filter(
+		(row) =>
+			isDetailsOnly(row) &&
+			matchesFilters(row) &&
+			!optimisticIds.includes(row.id),
+	);
+	if (mode === "decide" && pinned) {
 		for (const row of rows)
 			if (!pinned.has(row.id)) pinned.set(row.id, pinned.size);
 		rows.sort((a, b) => pinned.get(a.id)! - pinned.get(b.id)!);
@@ -85,6 +94,7 @@ export function filterDecisionDeckQueue({
 
 	return {
 		rows,
+		detailsOnly,
 		available,
 		filtered,
 		remaining,

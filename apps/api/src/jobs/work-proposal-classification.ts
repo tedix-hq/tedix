@@ -4,6 +4,7 @@ import {
 	WorkProposalTriageOverrideSchema,
 	type WorkProposalVerdict,
 } from "@tedix/api-contract/schemas/work-proposal-triage";
+import { missingDetailsReason } from "@tedix/api-contract/utils/proposal-digest";
 import type { DbClient } from "@tedix/db/client";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
@@ -194,7 +195,7 @@ export async function judgeProposal(
 	const missing = missingForAcceptance(item, contract);
 	if (missing.length)
 		return hold(
-			`The proposal is missing ${missing.join(", ")}.`,
+			missingDetailsReason(missing),
 			"Fill in the missing details and review the proposal.",
 		);
 	const executor = item.executorType && item.executorId;

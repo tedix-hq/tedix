@@ -22,8 +22,35 @@ const bareActionTitle =
 	/^\s*(?:execute|run|send|approve|reject|allow|deny|confirm|continue|proceed|start|stop|create|update|delete|remove|publish|save|submit|apply|authorize|review|call|use)[\s.!?…]*$/i;
 const listPrefix = new RegExp(copySpec.listPrefixPattern, "i");
 
+/** The fixed title of a face that could not name its subject. */
+export const UNNAMED_ASK_TITLE = "Review this request?";
+
 export function isBareActionTitle(text: string): boolean {
 	return bareActionTitle.test(text);
+}
+
+/** Words that say a decision is wanted without saying which one. */
+const genericAskWords = new Set(
+	"a all an and any answer approve approval ask be can card choice choices choose confirm continue could decide decision decisions do does for go in is it its make need needed needs next now of ok okay on one option options or our pick please proceed proposal question reject request respond review select should shall step submit that the them then these they this those to up us we what which with yes you your".split(
+		" ",
+	),
+);
+const danglingObject = /\b(?:it|this|that|them|these|those)[\s.!?…]*$/i;
+
+/**
+ * An ask nobody can answer from its title alone, such as "Ask the choice?",
+ * "Approve this?" or "Enable it?": it names no subject. Only English titles are
+ * judged; the words of other languages are never taken for missing.
+ */
+export function isVagueAsk(title: string): boolean {
+	if (/[^\x00-\x7f]/.test(title.replace(/[\u2010-\u2026¿¡]/g, "")))
+		return false;
+	const subject = (
+		withoutListPrefix(title)
+			.toLowerCase()
+			.match(/[a-z0-9]+/g) ?? []
+	).filter((word) => word.length > 1 && !genericAskWords.has(word));
+	return subject.length < (danglingObject.test(title) ? 2 : 1);
 }
 
 /** "Review 07 — Send the draft?" reads as "Send the draft?": list numbers are not part of the ask. */
@@ -126,6 +153,8 @@ export function checkDecisionCardCopy(copy: CardCopy) {
 	if (!copy.title.endsWith("?")) issues.push("ask_question");
 	if (isBareActionTitle(withoutListPrefix(copy.title)))
 		issues.push("bare_action_title");
+	if (isVagueAsk(copy.title) && copy.title !== UNNAMED_ASK_TITLE)
+		issues.push("vague_ask");
 	if (listPrefix.test(copy.title)) issues.push("list_prefix");
 	const text = [
 		copy.title,

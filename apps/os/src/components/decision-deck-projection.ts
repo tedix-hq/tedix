@@ -7,6 +7,7 @@ import {
 	compareDecisionFreshness,
 	deckCardPriorityInput,
 } from "@tedix/api-contract/utils/deck-card-ranking";
+import { proposalsMissingDetails } from "@tedix/api-contract/utils/proposal-digest";
 import { isCriticalDeckCard } from "@tedix/api-contract/utils/deck-curator";
 import { deckPriority } from "@tedix/api-contract/utils/deck-priority";
 import { factoryCardDeadline } from "@tedix/api-contract/utils/card-schedule";
@@ -15,9 +16,9 @@ import {
 	deckAsk,
 	isUrgentRuntimeApproval,
 } from "@tedix/api-contract/utils/deck-ask";
-import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { decisionCardFallbackTitle } from "@tedix/api-contract/utils/decision-card-copy";
 import { decisionEnvelope } from "@/lib/decision-deck";
+import { clearPresentation, questionHeading } from "@/lib/decision-question";
 import { interactionCardKind } from "@/lib/interaction-card-kind";
 import { decisionCaptureSummary } from "@/lib/work-interaction-display";
 import type { CardOrigin } from "@/lib/card-source-filter";
@@ -119,9 +120,9 @@ export function projectDecisionDeck({
 										original.proposal,
 								}
 							: original;
-					const presentation = DecisionCardPresentationSchema.safeParse(
+					const presentation = clearPresentation(
 						row.request.metadata.cardPresentation,
-					).data;
+					);
 					const metadata = row.request.metadata;
 					const cardKind = interactionCardKind(row.request);
 					// Deadline cards stored before the title fix read "Review <task
@@ -137,7 +138,12 @@ export function projectDecisionDeck({
 						label:
 							decision?.classId === "lane-delegation"
 								? decision.proposal
-								: (taskTitle ?? row.request.subject),
+								: (taskTitle ??
+									questionHeading(
+										row.request.subject,
+										row.workItem?.title,
+										row.request.prompt,
+									)),
 						project:
 							row.workItem?.projectId ?? row.request.projectId ?? "Unfiled",
 						urgency: decisionCaptureSummary(metadata)?.urgency ?? "later",
@@ -251,6 +257,7 @@ export function projectDecisionDeck({
 		const card = priorityCard(row);
 		return {
 			...row,
+			missingDetails: row.row ? proposalsMissingDetails(row.row.request) : null,
 			priority: deckPriority(
 				deckCardPriorityInput(card, isCriticalDeckCard(card)),
 				now,

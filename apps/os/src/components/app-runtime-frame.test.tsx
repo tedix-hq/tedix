@@ -123,6 +123,49 @@ describe("runtime app frame", () => {
 		await act(async () => root.unmount());
 		node.remove();
 	});
+	it("takes no space while Tedix draws the view and the app's own page is empty", async () => {
+		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
+			() => {},
+		);
+		const node = document.createElement("div");
+		document.body.append(node);
+		const root = createRoot(node);
+		const render = (hostDrawsView: boolean) =>
+			act(async () =>
+				root.render(
+					<AppRuntimeFrame
+						html="<p>app</p>"
+						title="Fictional app"
+						hostDrawsView={hostDrawsView}
+						onCall={async () => ({ ok: true, value: null }) as never}
+					/>,
+				),
+			);
+		await render(false);
+		const proxy = node.querySelector("iframe")!.contentWindow!;
+		vi.spyOn(proxy, "postMessage").mockImplementation(() => {});
+		const send = (method: string, params: object) =>
+			act(async () => {
+				window.dispatchEvent(
+					new MessageEvent("message", {
+						source: proxy,
+						origin: window.location.origin,
+						data: { jsonrpc: "2.0", method, params },
+					}),
+				);
+			});
+		const hidden = () =>
+			node.querySelector<HTMLElement>("[data-app-runtime-frame]")!.hidden;
+		await send("ui/notifications/sandbox-proxy-ready", {});
+		await send("tedix/resize", { height: 240, empty: true });
+		expect(hidden()).toBe(false);
+		await render(true);
+		expect(hidden()).toBe(true);
+		await send("tedix/resize", { height: 0, empty: false });
+		expect(hidden()).toBe(false);
+		await act(async () => root.unmount());
+		node.remove();
+	});
 	it("tells its app about its own state changes and no other app's", async () => {
 		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
 			() => {},

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from "@phosphor-icons/react";
 import { recordDeckChoice } from "./deck-learning-events";
 import type { DeckBandFilter } from "@/components/deck-priority-bands";
 import { DecisionCardSettings } from "@/components/decision-card-settings";
+import { DeckMissingDetails } from "@/components/deck-missing-details";
 import { DeckCurationFooter } from "@/components/deck-curation-footer";
 import { DeckCurationInbox } from "@/components/deck-curation-inbox";
 import { DecisionContextRail } from "@/components/decision-context-rail";
@@ -123,6 +124,7 @@ function DecisionDeckContent({
 		selected,
 		focusedFactoryCard,
 		filtered,
+		detailsOnly,
 		rank,
 		selectedViewKey,
 		current,
@@ -329,6 +331,7 @@ function DecisionDeckContent({
 						phonePaging={phonePaging}
 					/>
 				</DecisionDeckList>
+				<DeckMissingDetails rows={detailsOnly} />
 				<DecisionCardSettings
 					defaultLayout={config.cardLayout}
 					open={cardSettingsOpen}

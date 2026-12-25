@@ -295,10 +295,24 @@ ${importMapTag}</head>
 			stateHandlers.add(entry);
 			return function(){stateHandlers.delete(entry);};
 		},
-		resize:function(height){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/resize",params:{height:height}},"*");},
+		resize:function(height){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/resize",params:{height:height,empty:drawsNothing()}},"*");},
 		present:function(active){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/present",params:{active:active===true}},"*");}
 	};
-	new ResizeObserver(function(){window.tedix.resize(document.documentElement.scrollHeight);}).observe(document.body);
+	// An app that only asks Tedix to draw a view leaves its own page empty. The
+	// host then gives the frame no space, where no size change would be reported,
+	// so the first content of its own is reported as it is added.
+	var root=document.getElementById("app");
+	function drawsNothing(){
+		return Array.prototype.every.call(document.body.childNodes,function(node){
+			if(node.nodeType!==1)return node.nodeType!==3||!node.nodeValue.trim();
+			return /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(node.tagName)||(node===root&&!node.firstElementChild&&!node.textContent.trim());
+		});
+	}
+	var wasEmpty=true;
+	function reportSize(){wasEmpty=drawsNothing();window.tedix.resize(document.documentElement.scrollHeight);}
+	new ResizeObserver(reportSize).observe(document.body);
+	var content=new MutationObserver(function(){if(drawsNothing()!==wasEmpty)reportSize();});
+	content.observe(document.body,{childList:true,subtree:true,characterData:true});
 	var clientLine=0;
 	try{var here=/:(\\d+):\\d+\\)?\\s*$/m.exec(new Error().stack||"");if(here)clientLine=Number(here[1])+${CLIENT_LINE_MARKER};}catch(e){}
 	var reports=0;

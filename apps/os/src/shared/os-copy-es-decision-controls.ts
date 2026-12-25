@@ -10,6 +10,19 @@ export const SPANISH_DECISION_CONTROLS: Record<string, string> = {
 	"Answer yes": "Responder que sí",
 	"Snooze until": "Posponer hasta",
 	"Snooze until tomorrow": "Posponer hasta mañana",
+	"Snooze until…": "Posponer hasta…",
+	"Could not hand this to the CTO tedi. Refresh and try again.":
+		"No se pudo entregar al tedi CTO. Actualiza y vuelve a intentarlo.",
+	"1 proposal is missing details": "A 1 propuesta le faltan detalles",
+	"{count} proposals are missing details":
+		"A {count} propuestas les faltan detalles",
+	"There is nothing to decide until the details are filled in, so these are not counted above.":
+		"No hay nada que decidir hasta completar los detalles, así que no se cuentan arriba.",
+	"Missing:": "Falta:",
+	"Review proposed work": "Revisar trabajo propuesto",
+	"Only proposals that miss details are left.":
+		"Solo quedan propuestas a las que les faltan detalles.",
+	"Let the CTO tedi decide": "Que decida el tedi CTO",
 	"Snooze until chosen time": "Posponer hasta la hora elegida",
 	Customize: "Personalizar",
 	"Decided by agents": "Decisiones de agentes",

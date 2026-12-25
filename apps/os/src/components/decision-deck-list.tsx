@@ -48,6 +48,7 @@ export function DecisionDeckList({
 		decisions,
 		learningQuery,
 		filtered,
+		detailsOnly,
 		filtersActive,
 		saving,
 		expiresAt,
@@ -79,7 +80,8 @@ export function DecisionDeckList({
 	const historyRead = mode === "history" ? history : undefined;
 	return (
 		<>
-			{(counting || (!waitingMode && selected)) && (
+			{(counting ||
+				(!waitingMode && filtered.some((row) => row.id === selected?.id))) && (
 				<DeckProgress
 					counting={counting}
 					partial={countPartial}
@@ -201,6 +203,7 @@ export function DecisionDeckList({
 						total={progress.total}
 						filtered={filtersActive}
 						saving={saving}
+						detailsOnly={detailsOnly.length > 0}
 						onClearFilters={() => {
 							setBand("all");
 							setKind("all");
@@ -224,9 +227,11 @@ export function DecisionDeckList({
 								? practice.length > 0
 									? `${practice.length} practice choices in this preview.`
 									: undefined
-								: metrics.decisionsToday > 0
-									? OS_COPY.feedDeckVisual.doneToday(metrics.decisionsToday)
-									: undefined
+								: detailsOnly.length > 0
+									? decisionText("Only proposals that miss details are left.")
+									: metrics.decisionsToday > 0
+										? OS_COPY.feedDeckVisual.doneToday(metrics.decisionsToday)
+										: undefined
 						}
 						streak={
 							!practiceMode && config.gamification && metrics.streak > 0

@@ -84,11 +84,14 @@ export function DeckCompletion({
 	total,
 	filtered,
 	saving,
+	detailsOnly,
 	onClearFilters,
 }: {
 	total: number;
 	filtered: boolean;
 	saving: boolean;
+	/** Proposals that only miss details are still listed under the deck. */
+	detailsOnly: boolean;
 	onClearFilters: () => void;
 }) {
 	return (
@@ -101,7 +104,9 @@ export function DeckCompletion({
 			<Text tone="secondary">
 				{filtered
 					? "Clear your filters to see what else is waiting."
-					: "Nothing else waiting in Decisions."}
+					: detailsOnly
+						? decisionText("Only proposals that miss details are left.")
+						: "Nothing else waiting in Decisions."}
 			</Text>
 			{filtered && (
 				<Button variant="outline" onClick={onClearFilters}>

@@ -10,6 +10,7 @@ import {
 	type DeckPriorityInput,
 } from "./deck-priority";
 import { scoreLearning, type LearningCandidate } from "./decision-learning";
+import { proposalsMissingDetails } from "./proposal-digest";
 
 export function rankDecision<
 	T extends {
@@ -137,6 +138,7 @@ export function deckCardPriorityInput(
 	const approvalWork = card.workApproval?.workItem;
 	const metadataRisk = card.interaction?.request.metadata.riskLevel;
 	const runtimeRisk = card.runtimeApproval?.payload.riskLevel;
+	const triage = card.interaction?.request.metadata.triage;
 	return {
 		deadline: card.deadline ?? card.dueAt,
 		workDeadline:
@@ -155,6 +157,14 @@ export function deckCardPriorityInput(
 			Boolean(
 				card.runtimeApproval && isUrgentRuntimeApproval(card.runtimeApproval),
 			),
+		neededNow:
+			!!triage &&
+			typeof triage === "object" &&
+			"urgency" in triage &&
+			triage.urgency === "now",
+		detailsOnly: Boolean(
+			card.interaction && proposalsMissingDetails(card.interaction.request),
+		),
 		costs: moneyEffect(card),
 		riskLevel:
 			work?.riskLevel ??

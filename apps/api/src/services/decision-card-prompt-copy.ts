@@ -173,6 +173,11 @@ export function copyRepairFeedback(
 			...instructions,
 			"Replace each bannedTerms entry with its everyday meaning throughout the card, including button labels.",
 		];
+	if (failures.includes("vague_ask"))
+		instructions = [
+			...instructions,
+			"Name in the title the thing being decided, in the source's own words. A reader who sees only the title must know what the choice is about.",
+		];
 	return JSON.stringify({
 		failedChecks: failures,
 		instructions: instructions.length ? instructions : undefined,

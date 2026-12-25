@@ -1,7 +1,6 @@
 import { useContext } from "react";
 import {
-	DeckCurationContext,
-	DeckFooterContext,
+	DeckHelpersContext,
 	DeckNoticeContext,
 } from "@/components/deck-presentation-context";
 import { DecisionCardLayout } from "@/components/decision-card-layout";
@@ -14,8 +13,7 @@ import { useDecisionCardActions } from "@/components/use-decision-card-actions";
 /** Shared review surface. Callers own authorization, persistence and provider effects. */
 export function WorkDecisionCard(props: WorkDecisionCardProps) {
 	const metadata = useDecisionCardMetadata(props);
-	const deckFooter = useContext(DeckFooterContext);
-	const deckCuration = useContext(DeckCurationContext);
+	const deckHelpers = useContext(DeckHelpersContext);
 	const deckNotice = useContext(DeckNoticeContext);
 	const rail = useContext(DecisionRailContext);
 	const learnedWhy = useContext(DecisionLearningContext);
@@ -28,6 +26,7 @@ export function WorkDecisionCard(props: WorkDecisionCardProps) {
 		<DecisionCardLayout
 			heading={metadata.heading}
 			pageTitle={props.pageTitle}
+			task={metadata.task}
 			askerActor={props.askerActor ?? props.actor}
 			askedAt={metadata.askedAt}
 			motion={motion}
@@ -44,8 +43,7 @@ export function WorkDecisionCard(props: WorkDecisionCardProps) {
 				editContent: props.editContent,
 				why: props.why,
 				deckNotice,
-				deckFooter,
-				deckCuration,
+				deckHelpers,
 				rail,
 				learnedWhy,
 				...metadata,

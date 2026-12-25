@@ -80,7 +80,6 @@ export function FeedDeckDisclosure({
 						</>
 					)
 				}
-				defaultOpen
 			>
 				{children}
 			</DecisionContextSection>
@@ -214,12 +213,21 @@ export function ProposerChip({
 	);
 }
 
-export function DecisionSourceLinks() {
+/** The project and task a card belongs to; a title already on the card is not repeated. */
+export function DecisionSourceLinks({
+	heading,
+	taskLinked,
+}: {
+	heading: string;
+	/** The card links its task above the question. */
+	taskLinked: boolean;
+}) {
 	const context = useContext(ProposerContext);
 	const project = context.project;
-	if (!project && !context.workItemId) return null;
+	const workItemId = taskLinked ? undefined : context.workItemId;
+	if (!project && !workItemId) return null;
 	return (
-		<div className="fd-proposer-meta flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-kumo-subtle type-tedix-label">
+		<div className="fd-proposer-meta mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-kumo-subtle type-tedix-label">
 			{project ? (
 				context.projectId ? (
 					<Link
@@ -233,14 +241,16 @@ export function DecisionSourceLinks() {
 					<span className="max-sm:truncate">{project}</span>
 				)
 			) : null}
-			{context.workItemId ? (
+			{workItemId ? (
 				<Link
-					href={`/work/items/${context.workItemId}`}
+					href={`/work/items/${workItemId}`}
 					variant="record"
 					className="min-w-0 max-sm:max-w-full"
 				>
 					<span className="max-sm:truncate">
-						{context.workItemTitle ?? OS_COPY.workHome.openWork}
+						{context.workItemTitle && context.workItemTitle !== heading
+							? context.workItemTitle
+							: OS_COPY.workHome.openWork}
 					</span>
 				</Link>
 			) : null}

@@ -6,7 +6,10 @@ import {
 	decisionCardFaceText,
 	decisionCardFallbackTitle,
 } from "@tedix/api-contract/utils/decision-card-copy";
-import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy-validation";
+import {
+	checkDecisionCardCopy,
+	isVagueAsk,
+} from "@tedix/api-contract/utils/decision-card-copy-validation";
 import { renderDecisionCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import { cardPresentationSourceFingerprint } from "./card-presentation-source";
 import { fallbackDeckCardFace } from "./deck-card-face-fallback";
@@ -33,7 +36,12 @@ export function displayDeckCard(
 	return {
 		...card,
 		presentation: presentation ?? null,
-		label: rendered?.title ?? decisionCardFallbackTitle(card.label),
+		label:
+			rendered?.title ??
+			decisionCardFallbackTitle(
+				(isVagueAsk(card.label) && card.interaction?.workItem?.title) ||
+					card.label,
+			),
 		faceText:
 			!presentation && unavailable
 				? copySpec.unavailableFace

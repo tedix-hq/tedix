@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
 import { markCardDetails } from "@/lib/card-first-view";
 import { decisionDeadlinePassed, workIsUnowned } from "@/lib/decision-deck";
+import { clearPresentation } from "@/lib/decision-question";
 import { osQuery } from "@/lib/os-query-options";
 import { workItemListQueryOptions } from "@/lib/query-options/work";
 import { useOsPreferences } from "@/lib/use-os-preferences";
@@ -103,13 +103,12 @@ export function useDecisionDeckCard({
 			preparedCard.data?.interaction?.request.version ===
 				selected.row.request.version);
 	// The list already carries the stored summary, so the card renders from it at once.
-	const listPresentation =
-		DecisionCardPresentationSchema.safeParse(
-			selected?.row?.request.metadata.cardPresentation,
-		).data ?? null;
 	const presentation =
-		(preparedSourceMatches ? preparedCard.data?.presentation : null) ??
-		listPresentation;
+		(preparedSourceMatches
+			? clearPresentation(preparedCard.data?.presentation)
+			: undefined) ??
+		clearPresentation(selected?.row?.request.metadata.cardPresentation) ??
+		null;
 	const storedPreferences = cardPreferences.query.data?.preferences;
 	const cardType = classId ?? "decision";
 	const faceState =

@@ -23,7 +23,6 @@ export function decisionCardActionPresentation({
 	answer,
 	editing,
 	saved,
-	hasRail,
 	face,
 	faceState,
 	heading,
@@ -42,7 +41,6 @@ export function decisionCardActionPresentation({
 	answer: string;
 	editing: boolean;
 	saved: boolean;
-	hasRail: boolean;
 }) {
 	const answerAction = actions.find(
 		(action) => action.intent === "approve" && !action.disabled,
@@ -92,13 +90,6 @@ export function decisionCardActionPresentation({
 						? decisionText("Decide for me")
 						: action.label,
 		);
-	const overflowActions = actions.filter(
-		(action) =>
-			action.intent === "delegate" &&
-			!action.disabled &&
-			!hasRail &&
-			!outcomeRow,
-	);
 	const approve = editing && editAction ? editAction : answerAction;
 	const reject = actions.find((action) => action.intent === "reject");
 	// "Wait — …" fills no button, so Yes never sits highlighted beside advice not to say yes.
@@ -144,7 +135,9 @@ export function decisionCardActionPresentation({
 		!saved
 			? actions.flatMap((action): [string, string, string][] => {
 					const effect =
-						!action.disabled && action.intent !== "delegate"
+						!action.disabled &&
+						action.intent !== "delegate" &&
+						action.intent !== "later"
 							? effectOf(action)
 							: undefined;
 					if (!effect) return [];
@@ -165,7 +158,6 @@ export function decisionCardActionPresentation({
 		highlighted,
 		outcomeRow,
 		multiOption: !outcomeRow && optionCount > 1,
-		overflowActions,
 		actionLabel,
 		buttonLabel,
 		outcomes,

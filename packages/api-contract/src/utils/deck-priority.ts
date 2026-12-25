@@ -18,6 +18,10 @@ export type DeckPriorityInput = {
 	/** A waiting Work Item has a live Attempt. */
 	blocksRunning?: boolean;
 	urgent?: boolean;
+	/** The asker marked the question as needed now; it stops counting once the ask is old. */
+	neededNow?: boolean;
+	/** Only missing details are asked for, so every real decision goes first. */
+	detailsOnly?: boolean;
 	/** Answering commits money. */
 	costs?: boolean;
 	riskLevel?: string | null;
@@ -37,6 +41,10 @@ const BAND_ORDER: Record<DeckPriorityBand, number> = {
 	whenever: 2,
 };
 const HOUR = 3_600_000;
+/** An ask this old goes after newer ones unless something still depends on it today. */
+const OLD_ASK_DAYS = 14;
+/** A deadline missed by more than this no longer makes an ask urgent. */
+const MISSED_DEADLINE_HOURS = 48;
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 
 function validDate(value?: string | null) {
@@ -103,9 +111,11 @@ function earliest(values: (string | null | undefined)[]) {
 
 /**
  * One priority per ask, shared by the API projection, OS and agents:
- * deadline, blocked Work, cost or risk, and waiting time add up to a score;
- * the learned ranker only breaks near-ties. The largest factor becomes the
- * card's plain reason and the deadline and running blocked Work set its band.
+ * deadline, blocked Work, cost or risk, and how recently it was asked add up
+ * to a score; the learned ranker only breaks near-ties. The largest factor
+ * becomes the card's plain reason and the deadline and running blocked Work set
+ * its band. Age never raises an ask: an old one with no current deadline and
+ * no running Work behind it follows everything newer.
  */
 export function deckPriority(
 	input: DeckPriorityInput,
@@ -124,12 +134,18 @@ export function deckPriority(
 				(24 * HOUR),
 		),
 	);
+	const missedLongAgo = hours !== null && hours < -MISSED_DEADLINE_HOURS;
+	const currentDeadline = hours !== null && !missedLongAgo && hours <= 7 * 24;
+	const last =
+		Boolean(input.detailsOnly) ||
+		(waitedDays >= OLD_ASK_DAYS &&
+			!input.urgent &&
+			!input.blocksRunning &&
+			!currentDeadline);
 	const factors: [DeckPriorityFactor, number, string][] = [
 		[
 			"overdue",
-			overdue && hours !== null
-				? 60 + Math.min(10, Math.floor(-hours / 24))
-				: 0,
+			overdue ? (missedLongAgo ? 20 : 60) : 0,
 			deadline ? `Overdue since ${deckPriorityDay(deadline, timeZone)}` : "",
 		],
 		[
@@ -163,15 +179,20 @@ export function deckPriority(
 			input.objective?.top ? 15 : input.objective ? 5 : 0,
 			input.objective?.top ? "Serves the top goal" : "Serves a goal",
 		],
-		[
-			"waiting",
-			Math.min(15, waitedDays * 1.5),
-			`Waiting ${waitedDays} ${waitedDays === 1 ? "day" : "days"}`,
-		],
 	];
-	const top = factors.reduce((best, factor) =>
-		factor[1] > best[1] ? factor : best,
-	);
+	// Waiting time explains a card but never adds to its score.
+	const waiting: (typeof factors)[number] = [
+		"waiting",
+		Math.min(15, waitedDays * 1.5),
+		`Waiting ${waitedDays} ${waitedDays === 1 ? "day" : "days"}`,
+	];
+	const top =
+		last && waitedDays > 0
+			? waiting
+			: [...factors, waiting].reduce((best, factor) =>
+					factor[1] > best[1] ? factor : best,
+				);
+	const neededNow = Boolean(input.neededNow) && !last;
 	const factory = (factoryCardScore({ score: input.factoryScore }) ?? 0) * 10;
 	const learned =
 		typeof input.learnedScore === "number" &&
@@ -179,12 +200,22 @@ export function deckPriority(
 			? Math.min(1, Math.max(-1, input.learnedScore))
 			: 0;
 	const score =
-		factors.reduce((sum, [, value]) => sum + value, 0) + factory + learned;
-	const band: DeckPriorityBand =
-		input.urgent ||
-		overdue ||
-		(hours !== null && hours <= 48) ||
-		input.blocksRunning
+		factors.reduce((sum, [, value]) => sum + value, 0) +
+		factory +
+		learned +
+		(neededNow ? 40 : 0) +
+		// Newer first; every old ask comes after every current one, and a request
+		// for missing details after every decision.
+		(last
+			? -200 - Math.min(100, waitedDays)
+			: Math.max(0, OLD_ASK_DAYS - waitedDays)) -
+		(input.detailsOnly ? 1000 : 0);
+	const band: DeckPriorityBand = last
+		? "whenever"
+		: input.urgent ||
+			  neededNow ||
+			  (hours !== null && hours <= 48 && !missedLongAgo) ||
+			  input.blocksRunning
 			? "today"
 			: (hours !== null && hours <= 7 * 24) ||
 				  blocks > 0 ||
@@ -199,7 +230,8 @@ export function deckPriority(
 		score: Math.round(score * 100) / 100,
 		band,
 		factor: top[1] > 0 ? top[0] : "none",
-		reason: top[1] > 0 ? top[2] : "Nothing waits on it",
+		reason:
+			top[1] > 0 ? top[2] : neededNow ? "Needs you now" : "Nothing waits on it",
 		deadline,
 	};
 }

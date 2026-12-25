@@ -22,6 +22,7 @@ import { decisionText } from "@/shared/os-copy-decisions";
 export function DecisionEnvelopeCard({
 	decision,
 	cardId,
+	question,
 	requestSources,
 	askedBy,
 	revisionTarget,
@@ -33,6 +34,8 @@ export function DecisionEnvelopeCard({
 }: {
 	decision: DecisionEnvelope;
 	cardId?: string;
+	/** The request as it was written, in full. */
+	question?: string;
 	requestSources?: unknown;
 	askedBy: string;
 	revisionTarget?: CardRevisionTarget;
@@ -79,6 +82,7 @@ export function DecisionEnvelopeCard({
 			askedBy={askedBy}
 			revisionTarget={revisionTarget}
 			body={decision.preview?.body ?? decision.recommendation}
+			agentDetails={question}
 			disabled={disabled}
 			allowEdits={!decision.options.some((option) => option.effect)}
 			citedSources={
@@ -149,6 +153,10 @@ export function DecisionEnvelopeCard({
 			}
 			content={
 				<div className="grid min-w-0 gap-3 break-words">
+					{question &&
+						![decision.proposal, decision.preview?.body].includes(question) && (
+							<DecisionProposalBody body={question} />
+						)}
 					{decision.preview && !delegation && (
 						<DecisionProposalBody body={decision.preview.body} />
 					)}

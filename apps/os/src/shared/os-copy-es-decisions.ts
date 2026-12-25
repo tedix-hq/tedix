@@ -150,7 +150,7 @@ export const SPANISH_DECISION_DECK_COPY = {
 		draftedNotSent: "Redactado, sin enviar",
 	},
 	notUseful: {
-		button: "No es útil",
+		button: "Esta tarjeta no es útil…",
 		prompt: "¿Por qué no es útil esta tarjeta?",
 		reasons: {
 			already_decided: "Ya decidido",

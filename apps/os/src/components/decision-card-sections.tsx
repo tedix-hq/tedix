@@ -13,7 +13,10 @@ import type {
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 import type { DecisionRailContext } from "@/components/decision-rail-context";
 import type { DecisionLearningContext } from "@/components/decision-learning-context";
-import type { CardFaceContext } from "@/components/deck-presentation-context";
+import type {
+	CardFaceContext,
+	DeckHelpersContext,
+} from "@/components/deck-presentation-context";
 import type {
 	DecisionCardAction,
 	DecisionCardKind,
@@ -26,6 +29,8 @@ import type {
 export interface DecisionCardView {
 	kind: DecisionCardKind;
 	title: string;
+	/** The question as asked, when the headline names its task instead. */
+	originalQuestion?: string;
 	body: string;
 	agentDetails?: string;
 	askedBy: string;
@@ -43,8 +48,7 @@ export interface DecisionCardView {
 	editContent: ReactNode;
 	why: ReactNode;
 	deckNotice: ReactNode;
-	deckFooter: ReactNode;
-	deckCuration: ReactNode;
+	deckHelpers: ContextType<typeof DeckHelpersContext>;
 	rail: ContextType<typeof DecisionRailContext>;
 	learnedWhy: ContextType<typeof DecisionLearningContext>;
 	faceState: ContextType<typeof CardFaceContext>;
@@ -116,7 +120,6 @@ export interface DecisionCardView {
 	setWhyTarget: Dispatch<SetStateAction<HTMLDivElement | null>>;
 	outcomeRow: boolean;
 	multiOption: boolean;
-	overflowActions: readonly DecisionCardAction[];
 	suggested?: DecisionCardAction;
 	highlighted?: DecisionCardAction;
 	stagedOptionId: string | null;

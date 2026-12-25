@@ -142,7 +142,6 @@ export function useDecisionCardActions(
 		answer,
 		editing,
 		saved,
-		hasRail: Boolean(rail),
 	});
 	const { delegateAction, recommended, approve, reject, yesNo } = presentation;
 	const decideAction = delegateAction ?? recommended;

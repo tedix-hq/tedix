@@ -104,7 +104,10 @@ export function useDecisionDeck(
 	}));
 	const [practice, setPractice] = useState<DecisionLearningReceipt[]>([]);
 	const [skipped, setSkipped] = useState<string[]>([]);
-	const pinnedOrder = useRef({ mode, order: new Map<string, number>() });
+	const pinnedOrder = useRef({
+		mode,
+		order: new Map<string, number>(),
+	});
 	const decisions = useDeckInbox(config, "deck");
 	const { inbox, approvals } = decisions;
 	const history = useQuery({
@@ -206,8 +209,11 @@ export function useDecisionDeck(
 		);
 	if (pinnedOrder.current.mode !== mode)
 		pinnedOrder.current = { mode, order: new Map() };
+	// Wait for the inbox and approvals before pinning the first card's position.
+	const counting = mode === "decide" && decisions.queuePending;
 	const {
 		rows,
+		detailsOnly,
 		available,
 		filtered,
 		remaining,
@@ -219,7 +225,10 @@ export function useDecisionDeck(
 		compare,
 		mode,
 		filters: { band, kind, source, project, urgency, search },
-		pinned: pinnedOrder.current.order,
+		pinned:
+			counting && pinnedOrder.current.order.size === 0
+				? null
+				: pinnedOrder.current.order,
 		optimisticIds,
 		skipped,
 	});
@@ -233,14 +242,15 @@ export function useDecisionDeck(
 	// then 1 of 99…), so the counter says it is still counting instead. Factory
 	// card sheets load slowly (outputs, then every sheet), so they do not hold
 	// the counter back: it shows "+" until they arrive.
-	const counting = mode === "decide" && decisions.queuePending;
 	const countPartial =
 		mode === "decide" && !counting && decisions.factoryPending;
 	const selected = waitingMode
 		? undefined
 		: mode === "decide" && focusCard
-			? filtered.find((row) => row.id === focusCard)
-			: filtered[Math.min(index, Math.max(0, filtered.length - 1))];
+			? [...filtered, ...detailsOnly].find((row) => row.id === focusCard)
+			: counting && pinnedOrder.current.order.size === 0
+				? undefined
+				: filtered[Math.min(index, Math.max(0, filtered.length - 1))];
 	// A factory card routing kept out of the decide queue can still be opened
 	// from the Waiting list: show it through the same in-deck review view.
 	const focusedFactoryKey =
@@ -427,7 +437,11 @@ export function useDecisionDeck(
 		if (mode === "decide" && band !== "all") {
 			setBand("all");
 			setFocusCard(cardId);
-			return rows.some((row) => row.id === cardId);
+			return [...rows, ...detailsOnly].some((row) => row.id === cardId);
+		}
+		if (detailsOnly.some((row) => row.id === cardId)) {
+			setFocusCard(cardId);
+			return true;
 		}
 		const position = filtered.findIndex((row) => row.id === cardId);
 		if (position < 0) return false;
@@ -543,6 +557,7 @@ export function useDecisionDeck(
 		practiceMode,
 		waitingMode,
 		rows,
+		detailsOnly,
 		rank,
 		matchesOtherFilters,
 		available,

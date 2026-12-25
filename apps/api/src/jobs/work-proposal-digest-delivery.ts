@@ -2,14 +2,15 @@ import {
 	WorkProposalVerdictSchema,
 	type WorkProposalVerdict,
 } from "@tedix/api-contract/schemas/work-proposal-triage";
+import {
+	PROPOSAL_DIGEST_SCHEMA,
+	proposalDigestPrompt,
+} from "@tedix/api-contract/utils/proposal-digest";
 import type { DbClient } from "@tedix/db/client";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
-import {
-	PROPOSAL_DIGEST_SCHEMA,
-	PROPOSAL_TRIAGE_ACTOR,
-} from "@tedix/db/queries/work-items/proposal-digests";
+import { PROPOSAL_TRIAGE_ACTOR } from "@tedix/db/queries/work-items/proposal-digests";
 import { listUndeliveredProposalHolds } from "@tedix/db/queries/work-items/proposal-triage";
 import { humanOwner, lookupHumanOwner } from "./work-proposal-owner";
 
@@ -90,15 +91,6 @@ export async function deliverProposalDigests(db: DbClient, tick: number) {
 		const verdictIds = rows.map(({ verdict }) => verdict.id).sort();
 		const id = await digestId(orgId, ownerId, tick, verdictIds);
 		if (await getWorkInteraction(db, { orgId, interactionId: id })) continue;
-		const lines = rows.map(
-			({ id, title, verdict }) =>
-				`- [${
-					title
-						.replace(/[^\p{L}\p{N}\s.,:;!?'-]/gu, "")
-						.replace(/\s+/gu, " ")
-						.slice(0, 100) || "Open Work"
-				}](/work/items/${id})\n  ${verdict.reason} ${verdict.recommendation}`,
-		);
 		await createWorkInteraction(db, {
 			id,
 			orgId,
@@ -108,7 +100,13 @@ export async function deliverProposalDigests(db: DbClient, tick: number) {
 			targetType: "user",
 			targetId: ownerId,
 			subject: "Work proposals for your decision",
-			prompt: `Review these proposals and decide what should happen to each.\n\n${lines.join("\n")}`,
+			prompt: proposalDigestPrompt(
+				rows.map(({ id, title, verdict }) => ({
+					id,
+					title,
+					reason: `${verdict.reason} ${verdict.recommendation}`,
+				})),
+			),
 			metadata: {
 				schema: PROPOSAL_DIGEST_SCHEMA,
 				triage: { status: "ok", urgency: "now" },

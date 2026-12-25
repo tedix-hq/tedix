@@ -25,10 +25,14 @@ export const CardFaceContext = createContext<{
 	onOpenSettings?: () => void;
 } | null>(null);
 
-export const DeckFooterContext = createContext<ReactNode>(null);
-
-/** Deck curation ("Not useful"), rendered inside the card's action row. */
-export const DeckCurationContext = createContext<ReactNode>(null);
+/**
+ * What the deck offers besides the answers: items for the card's "⋯" menu, and
+ * what they open or report, shown above the answer row.
+ */
+export const DeckHelpersContext = createContext<{
+	menu: ReactNode;
+	panel: ReactNode;
+} | null>(null);
 
 export const DeckNoticeContext = createContext<ReactNode>(null);
 

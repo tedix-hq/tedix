@@ -189,7 +189,7 @@ export const DECISIONS_COPY = {
 			draftedNotSent: "Drafted, not sent",
 		},
 		notUseful: {
-			button: "Not useful",
+			button: "This card is not useful…",
 			prompt: "Why is this card not useful?",
 			reasons: {
 				already_decided: "Already decided",

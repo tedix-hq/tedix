@@ -4,6 +4,8 @@ import type { CardCopy } from "./decision-card-copy-types";
 import {
 	checkDecisionCardCopy,
 	isBareActionTitle,
+	isVagueAsk,
+	UNNAMED_ASK_TITLE,
 	withoutListPrefix,
 } from "./decision-card-copy-validation";
 
@@ -83,8 +85,6 @@ export function decisionCardActionLabel(
 	return fallback;
 }
 
-const FALLBACK_TITLE = "Review this request?";
-
 /** Headline when no checked story exists: the original request text, never the pending or unavailable placeholder. */
 export function decisionCardFallbackTitle(
 	label: string | null | undefined,
@@ -96,9 +96,10 @@ export function decisionCardFallbackTitle(
 		plain === copySpec.pendingTitle ||
 		plain === copySpec.unavailableTitle ||
 		isBareActionTitle(plain) ||
+		isVagueAsk(plain) ||
 		containsCardSecret(plain)
 	)
-		return FALLBACK_TITLE;
+		return UNNAMED_ASK_TITLE;
 	if (plain.length <= limit) return plain;
 	const cut = plain.slice(0, limit - 1);
 	const atWord = cut.lastIndexOf(" ");
