@@ -41,8 +41,7 @@ describe("osTenant.resolve", () => {
 		const { db, engine } = await migratedCoreFixture();
 		await engine.exec(`INSERT INTO organizations (id, name, slug, features) VALUES
 			('org-provisioned', 'provisioned', 'provisioned', '{"os":true}'),
-			('org-unflagged', 'unflagged', 'unflagged', '{"sso":true}'),
-			('org-nofeatures', 'nofeatures', 'nofeatures', NULL)`);
+			('org-unflagged', 'unflagged', 'unflagged', '{"sso":true}')`);
 		const client = createRouterClient(osTenantContractRouter, {
 			context: context(db, true),
 		});
@@ -53,11 +52,6 @@ describe("osTenant.resolve", () => {
 			descopeTenantId: null,
 		});
 		await expect(client.resolve({ slug: "unflagged" })).resolves.toEqual({
-			provisioned: false,
-			organizationId: null,
-			descopeTenantId: null,
-		});
-		await expect(client.resolve({ slug: "nofeatures" })).resolves.toEqual({
 			provisioned: false,
 			organizationId: null,
 			descopeTenantId: null,

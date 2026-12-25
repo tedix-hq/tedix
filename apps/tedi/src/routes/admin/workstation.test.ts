@@ -1208,7 +1208,6 @@ describe("workstation release route", () => {
 			adapterCleanup: { status: "timed_out" },
 		});
 		expect(dbMocks.releaseWorkstationLease).toHaveBeenCalledWith(
-			f.env.API_SERVICE,
 			fakeDb,
 			preserveRepo.leaseId,
 			expect.objectContaining({ expectedOrganizationId: "org_tedix" }),
@@ -1411,7 +1410,6 @@ describe("workstation join route", () => {
 		});
 		expect(result.status).toBe(200);
 		expect(dbMocks.joinWorkstationLease).toHaveBeenCalledWith(
-			f.env.API_SERVICE,
 			fakeDb,
 			leaseId,
 			[
@@ -1672,7 +1670,6 @@ describe("bootstrap and native preview policy", () => {
 					}),
 				}),
 			}),
-			f.env.API_SERVICE,
 		);
 	});
 

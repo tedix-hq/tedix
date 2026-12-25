@@ -128,7 +128,7 @@ async function seedTedi(input: {
 			input.runtimeOverrides === undefined
 				? null
 				: JSON.stringify(input.runtimeOverrides),
-			input.runtimeProfileId ?? null,
+			input.runtimeProfileId ?? "fixture-runtime",
 		],
 	);
 }

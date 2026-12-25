@@ -141,7 +141,6 @@ describe("portable Git read access", () => {
 			repoFound: false,
 			identity: { name: "Tedi A", slug: "tedi-a" },
 			bindings: {
-				runtimeProfile: null,
 				policyPack: null,
 				workspaceTemplateSet: null,
 				apps: [],

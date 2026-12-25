@@ -347,6 +347,7 @@ export async function createKernelRuntimeDb(opts?: {
 					subjectId: `kernel:${ORG_ID}`,
 					sourceKind: "home",
 					status: "admitted",
+					phase: "admitted",
 				})),
 			);
 		},

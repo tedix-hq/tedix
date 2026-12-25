@@ -24,6 +24,7 @@ const postgresTests = [
 	"src/jobs/retention-maintenance.test.ts",
 	"src/jobs/routing-calibration.test.ts",
 	"src/jobs/routing-retune.test.ts",
+	"src/jobs/scheduled-dispatch.test.ts",
 	"src/jobs/stall-recovery.test.ts",
 	"src/jobs/tedi-memory-reflection.test.ts",
 	"src/jobs/work-due.test.ts",
