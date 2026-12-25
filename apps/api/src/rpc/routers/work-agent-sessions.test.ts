@@ -25,6 +25,9 @@ import {
 } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { workAgentSessionsContractRouter } from "./work-agent-sessions";
+import { useDeletionLedger } from "../../../test/deletion-ledger-env";
+
+useDeletionLedger();
 
 const continuity = vi.hoisted(() => ({
 	read: vi

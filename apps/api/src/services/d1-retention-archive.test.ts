@@ -43,6 +43,9 @@ import {
 	publishArchiveReceipts,
 } from "./d1-retention-archive-chunks";
 import { readPlatformCallCostParitySnapshot } from "./platform-call-cost-parity";
+import { useDeletionLedger } from "../../test/deletion-ledger-env";
+
+useDeletionLedger();
 
 // Settlement must never reach the real Stripe client.
 vi.mock("../lib/stripe", () => ({ getStripe: async () => ({}) }));
