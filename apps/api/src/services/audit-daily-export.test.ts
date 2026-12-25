@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { createLogPartitionClient } from "@tedix/db/log-stores";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { logPartition } from "@tedix/db/schema/logs-db";
@@ -71,7 +72,7 @@ async function fixture() {
 		scoped,
 		// Writes straight to the core audit table, as rows delivered earlier.
 		plainDb: core.db,
-		logsDb: createDbClient(binding),
+		logsDb: createLogPartitionClient(binding) as DbClient,
 		bucket,
 		exportRun: (clock?: () => number) =>
 			scoped((db) =>

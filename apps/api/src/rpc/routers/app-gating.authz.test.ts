@@ -1,7 +1,4 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as runtimeTools from "../../lib/app-gating-runtime-tools";
@@ -16,15 +13,10 @@ const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/app-gating",
 });
 
-it.each(["d1", "postgres"] as const)(
-	"reads eligibility through the request's %s client",
-	async (dialect) => {
-		const sqlite = dialect === "d1" ? createMigratedSqlite() : undefined;
-		const postgres =
-			dialect === "postgres" ? await createMigratedPostgres() : undefined;
-		try {
-			const db = postgres?.db ?? createDbClient(createD1Facade(sqlite!));
-			const seed = `
+it("reads eligibility through the request's Postgres client", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	try {
+		await engine.exec(`
 				INSERT INTO organizations (id, name, slug)
 				VALUES ('${ORGANIZATION_ID}', 'Organization', 'test-org');
 				INSERT INTO apps (id, organization_id, name, slug)
@@ -34,35 +26,29 @@ it.each(["d1", "postgres"] as const)(
 					('live', 'fixture', 'Live', '${APP_ID}', 'live_tool', true, 'live'),
 					('disabled', 'fixture', 'Disabled', '${APP_ID}', 'disabled_tool', false, 'live'),
 					('pending', 'fixture', 'Pending', '${APP_ID}', 'unapproved_tool', true, 'pending');
-			`;
-			sqlite?.exec(seed);
-			await postgres?.engine.exec(seed);
-			const client = createRouterClient(appGatingContractRouter, {
-				context: userContext({
-					permissions: ["apps:read"],
-					db,
-					env: {
-						CORE_STORE: dialect,
-						DB: {
-							prepare() {
-								throw new Error("Use the request client, not env.DB");
-							},
+			`);
+		const client = createRouterClient(appGatingContractRouter, {
+			context: userContext({
+				permissions: ["apps:read"],
+				db,
+				env: {
+					CORE_STORE: "postgres",
+					DB: {
+						prepare() {
+							throw new Error("Use the request client, not env.DB");
 						},
-					} as CloudflareEnv,
-				}),
-			});
-			await expect(
-				client.eligibility({ appId: APP_ID }),
-			).resolves.toMatchObject({
-				eligible: true,
-				availableTools: ["live_tool"],
-			});
-		} finally {
-			sqlite?.close();
-			await postgres?.close();
-		}
-	},
-);
+					},
+				} as CloudflareEnv,
+			}),
+		});
+		await expect(client.eligibility({ appId: APP_ID })).resolves.toMatchObject({
+			eligible: true,
+			availableTools: ["live_tool"],
+		});
+	} finally {
+		await close();
+	}
+});
 
 it("returns runtime tools only for a tedi in the caller's organization", async () => {
 	const { db, engine, close } = await createMigratedPostgres();

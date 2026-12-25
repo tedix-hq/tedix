@@ -1,4 +1,4 @@
-import { kernelRuntimeEvents } from "@tedix/db/schema";
+import { kernelRuntimeEvents } from "@tedix/db/schema-pg/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createAnswerDeltaBatcher } from "../../kernel/answer-delta-batcher";
 import {

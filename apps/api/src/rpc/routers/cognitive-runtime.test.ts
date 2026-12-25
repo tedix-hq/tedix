@@ -30,9 +30,6 @@ import type { BaseContext } from "../orpc";
 import { cognitiveRuntimeContractRouter } from "./cognitive-runtime";
 import { buildInternalServiceBindingContext } from "./kernel/internal-service-binding-context";
 import { notifyKernelChildComplete } from "./cognitive-runtime/kernel-child-notifications";
-import { useDeletionLedger } from "../../../test/deletion-ledger-env";
-
-useDeletionLedger();
 
 const mocks = vi.hoisted(() => ({
 	cancelRuntimeTurn: vi.fn(),

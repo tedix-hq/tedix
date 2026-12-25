@@ -30,9 +30,6 @@ import {
 	pgArchiveObjectKey,
 	pgArchiveReceiptKey,
 } from "./r2-log-archive";
-import { useDeletionLedger } from "../../test/deletion-ledger-env";
-
-useDeletionLedger();
 
 interface StoredObject {
 	body: Uint8Array;

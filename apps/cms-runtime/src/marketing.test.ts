@@ -1,7 +1,6 @@
 import { env as workerEnv } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { SiteRoutingDefinitionSchema } from "@tedix/api-contract/schemas/site-routing";
-import "@tedix/db/test/register-mocked-d1-client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { EmDashDB } from "./emdash-db";
 const mocks = vi.hoisted(() => ({
@@ -17,8 +16,8 @@ vi.mock("./marketing-api", () => ({
 vi.mock("@tedix/db/queries/site-routing", () => ({
 	getSiteRoutingPolicy: mocks.routing,
 }));
-vi.mock("@tedix/db/client", () => ({ createDbClient: vi.fn(() => ({})) }));
 import { marketingResponse } from "./marketing";
+import { withTestCoreStore } from "./test-core-store";
 import type { MarketingEnv } from "./marketing-env";
 import { patchReverseProxyHtml } from "./public-proxy-html";
 import { tenantMediaKeyFromHref } from "./tenant-media";
@@ -34,9 +33,11 @@ const env = {
 const tenantEnv = { ...env, MARKETING_SITE_SLUG: "tedix-landing" };
 
 function request(path: string, requestEnv = env, init?: RequestInit) {
-	return marketingResponse(
-		new Request(new URL(path, landingOrigin), init),
-		requestEnv,
+	return withTestCoreStore(() =>
+		marketingResponse(
+			new Request(new URL(path, landingOrigin), init),
+			requestEnv,
+		),
 	);
 }
 

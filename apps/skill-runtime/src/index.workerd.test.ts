@@ -1,16 +1,11 @@
 import { env, exports } from "cloudflare:workers";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { createDbClient } from "@tedix/db/client";
-import {
-	type NewSkillRun,
-	skillRuns,
-	skillWorkflowSources,
-} from "@tedix/db/schema/cognitive";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { workerCorePostgres } from "@tedix/db/test/worker-postgres";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { beforeAll, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
-import { snapshotMatchesAdmission } from "./control-admission";
-import { loadSkillRunSnapshot } from "./db-runs";
+import { createSkillRun } from "./db-runs";
 import { loadSkillRuntime } from "./runner";
 import type {
 	LoadSkillRuntimeInput,
@@ -26,6 +21,9 @@ const internal = (exports as typeof exports & { InternalEntrypoint: Fetcher })
 	.InternalEntrypoint;
 const factories = exports as unknown as SkillRuntimeExportFactories;
 const origin = "https://skill-runtime.tedix.dev";
+const coreSql = workerCorePostgres(
+	(env as unknown as { CORE_DATABASE_URL: string }).CORE_DATABASE_URL,
+);
 
 function post(entry: Fetcher, path: string, body: string) {
 	return entry.fetch(`${origin}${path}`, {
@@ -68,23 +66,6 @@ it.each([
 		expect(await response.json()).toMatchObject({ error: "invalid_request" });
 	},
 );
-
-// Local test persistence for the production ArtifactBridge called by dispatch.
-beforeAll(async () => {
-	const db = env.DB;
-	await db.exec(
-		`CREATE TABLE IF NOT EXISTS skill_run_artifacts (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, path TEXT NOT NULL, mime_type TEXT NOT NULL DEFAULT 'application/json', size_bytes INTEGER NOT NULL DEFAULT 0, content_inline TEXT, content_r2_key TEXT, sha256 TEXT, attempt INTEGER NOT NULL DEFAULT 1, outcome TEXT NOT NULL DEFAULT 'success', created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(run_id,path))`,
-	);
-	await db.exec(
-		`CREATE TABLE IF NOT EXISTS skill_runs(id TEXT PRIMARY KEY,skill_id TEXT,tedi_id TEXT,organization_id TEXT,workflow_instance_id TEXT,params TEXT,status TEXT,error TEXT,started_at TEXT,workflow_source TEXT,workflow_source_hash TEXT,skill_doc TEXT,skill_revision INTEGER,skill_slug TEXT,capability_manifest TEXT,runtime_environment TEXT,created_by TEXT, certification INTEGER DEFAULT 0,work_item_id TEXT,origin_tedi_run_id TEXT,resource_access_envelope TEXT,execution_epoch INTEGER DEFAULT 0,workflow_retired_at TEXT,restart_requested_at TEXT,restart_command_id TEXT,last_reconciled_at TEXT,result TEXT,cost_summary TEXT,completed_at TEXT,paused_at TEXT,sensitive_data_latch TEXT)`,
-	);
-	await db.exec(
-		"CREATE TABLE IF NOT EXISTS os_gadget_executions (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, workspace_id TEXT NOT NULL)",
-	);
-	await db.exec(
-		"CREATE TABLE IF NOT EXISTS skill_workflow_sources(skill_id TEXT NOT NULL, sha256 TEXT NOT NULL, workflow_source TEXT NOT NULL, PRIMARY KEY(skill_id, sha256))",
-	);
-});
 
 function skillInput(code: string): LoadSkillRuntimeInput {
 	const hash = crypto.randomUUID();
@@ -134,26 +115,21 @@ function skillInput(code: string): LoadSkillRuntimeInput {
 	};
 }
 
-async function seedRun(runId: string, organizationId: string) {
-	await env.DB.prepare(
-		"INSERT INTO skill_runs (id, organization_id) VALUES (?, ?)",
-	)
-		.bind(runId, organizationId)
-		.run();
-}
-
-// The admission writer uses Postgres; seed existing D1 rows for the read paths.
-async function seedPinnedD1Run(run: NewSkillRun, workflowSource: string) {
-	const db = createDbClient(env.DB);
-	const sha256 = await sha256Hex(workflowSource);
-	await db.batch([
-		db.insert(skillWorkflowSources).values({
-			skillId: run.skillId,
-			sha256,
-			workflowSource,
-		}),
-		db.insert(skillRuns).values({ ...run, workflowSourceHash: sha256 }),
-	]);
+async function seedRun(
+	runId: string,
+	orgId: string,
+	run: Partial<Parameters<typeof createSkillRun>[1]> = {},
+) {
+	await createSkillRun(coreSql.seed, {
+		runId,
+		orgId,
+		skillId: "skill",
+		tediId: "tedi",
+		workflowInstanceId: runId,
+		params: {},
+		runtimeEnvironment: "development",
+		...run,
+	});
 }
 
 it("dispatches through native bindings without exposing host credentials or ambient fetch", async () => {
@@ -201,13 +177,14 @@ it("dispatches through native bindings without exposing host credentials or ambi
 		factory: input.factory,
 		factoryFrozen: true,
 	});
-	const key = await env.DB.prepare(
-		"SELECT content_r2_key FROM skill_run_artifacts WHERE run_id = ? AND path = 'manifest.json'",
-	)
-		.bind(input.runId)
-		.first<string>("content_r2_key");
-	expect(key).toBeTruthy();
-	const artifact = await env.SKILL_ARTIFACTS.get(key!);
+	const row = await coreSql
+		.statement(
+			"SELECT content_r2_key FROM skill_run_artifacts WHERE run_id = ? AND path = 'manifest.json'",
+			input.runId,
+		)
+		.first<{ content_r2_key: string }>();
+	expect(row?.content_r2_key).toBeTruthy();
+	const artifact = await env.SKILL_ARTIFACTS.get(row!.content_r2_key);
 	expect(await artifact?.json()).toMatchObject({
 		runId: input.runId,
 		orgId: input.orgId,
@@ -223,102 +200,25 @@ it("blocks Worker environment imports at the production loader entry", () => {
 	);
 });
 
-it("reads source consent independently of caller params in a real D1 run snapshot", async () => {
-	const db = env.DB;
-	const id = crypto.randomUUID();
-	const envelope = {
-		version: 1 as const,
-		sources: [
-			{
-				workspaceResourceId: id,
-				workspaceId: id,
-				providerId: "google",
-				resourceType: "calendar",
-				providerResourceId: "calendar-a",
-				connectionScope: "user" as const,
-				personalOwnerUserId: "owner",
-				connectionInstanceId: id,
-				delegationId: id,
-				requiredScopes: ["read"],
-				operations: ["read"],
-				toolIds: ["list_events"],
-			},
-		],
-	};
-	const params = {
-		_tedixContext: { resourceAccessEnvelope: { version: 1, sources: [] } },
-	};
-	const admission = {
-		skillId: id,
-		tediId: id,
-		orgId: id,
-		params,
-		workflowSource: "export default {}",
-		skillDoc: "Pinned skill",
-		skillRevision: 1,
-		skillSlug: "calendar",
-		resourceAccessEnvelope: envelope,
-		certification: true,
-		capabilityManifest: {},
-		createdBy: "user:owner",
-	};
-	const { orgId, workflowSource, ...snapshotFields } = admission;
-	await seedPinnedD1Run(
-		{
-			...snapshotFields,
-			id,
-			organizationId: orgId,
-			workflowInstanceId: id,
-			runtimeEnvironment: "development",
-		},
-		workflowSource,
-	);
-	const snapshot = await loadSkillRunSnapshot(db, id);
-	expect(snapshot).toMatchObject({
-		params,
-		resourceAccessEnvelope: envelope,
-		certification: true,
-		createdBy: "user:owner",
-	});
-	const matches = (changes: Partial<typeof admission> = {}) =>
-		snapshotMatchesAdmission(
-			db,
-			{ ...admission, ...changes },
-			id,
-			"development",
-		);
-	expect(await matches()).toBe(true);
-	expect(await matches({ certification: false })).toBe(false);
-	expect(await matches({ createdBy: "user:other" })).toBe(false);
-});
-
 it("copies and restores one retired run and sealed artifact through the runtime binding", async () => {
-	const { DB, SKILL_ARTIFACTS } = env;
+	const { SKILL_ARTIFACTS } = env;
 	const runId = crypto.randomUUID();
 	const organizationId = crypto.randomUUID();
 	const tediId = crypto.randomUUID();
 	const path = "epochs/0/effect.json";
 	const workflowSource = "export default {}";
-	await seedPinnedD1Run(
-		{
-			id: runId,
-			skillId: crypto.randomUUID(),
-			tediId,
-			organizationId,
-			workflowInstanceId: runId,
-			params: { requestId: "effect-1" },
-			runtimeEnvironment: "development",
-		},
+	await seedRun(runId, organizationId, {
+		tediId,
+		params: { requestId: "effect-1" },
 		workflowSource,
-	);
-	await recordArtifactOnceForRun(
-		DB,
-		runId,
-		{
-			path,
-			value: { effectId: "effect-1" },
-		},
-		SKILL_ARTIFACTS,
+	});
+	await withCoreStore(env, () =>
+		recordArtifactOnceForRun(
+			env.DB,
+			runId,
+			{ path, value: { effectId: "effect-1" } },
+			SKILL_ARTIFACTS,
+		),
 	);
 	const request = (operation: string, extra: object = {}) =>
 		post(
@@ -335,10 +235,11 @@ it("copies and restores one retired run and sealed artifact through the runtime 
 			}),
 		);
 	expect((await request("inspect")).status).toBe(409);
-	await DB.prepare(
-		"UPDATE skill_runs SET status = 'canceled', error = NULL, completed_at = CURRENT_TIMESTAMP, workflow_retired_at = CURRENT_TIMESTAMP WHERE id = ?",
-	)
-		.bind(runId)
+	await coreSql
+		.statement(
+			"UPDATE skill_runs SET status = 'canceled', error = NULL, completed_at = CURRENT_TIMESTAMP, workflow_retired_at = CURRENT_TIMESTAMP WHERE id = ?",
+			runId,
+		)
 		.run();
 	expect(
 		(await request("inspect", { organizationId: crypto.randomUUID() })).status,
@@ -396,10 +297,12 @@ it("stores step timeline receipts inline as compact schema 2 with a digest", asy
 			status: "succeeded",
 		},
 	});
-	const row = await env.DB.prepare(
-		"SELECT content_inline, content_r2_key, sha256 FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
-	)
-		.bind(runId, `timeline/${path}`)
+	const row = await coreSql
+		.statement(
+			"SELECT content_inline, content_r2_key, sha256 FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
+			runId,
+			`timeline/${path}`,
+		)
 		.first<{
 			content_inline: string;
 			content_r2_key: string | null;

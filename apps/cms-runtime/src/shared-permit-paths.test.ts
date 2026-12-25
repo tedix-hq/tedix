@@ -44,6 +44,7 @@ vi.mock("@tedix/db/queries/cms-restore-fences/leases", async (original) => ({
 }));
 import { enterCmsRestorePermit } from "@tedix/db/queries/cms-restore-fences/permits";
 import worker from "./index";
+import { testCoreStore } from "./test-core-store";
 
 const namespace = (
 	env as unknown as { DB_DO: DurableObjectNamespace<EmDashDB> }
@@ -110,7 +111,7 @@ async function fixture(closeBeforeBorrow = false) {
 		},
 	);
 	const runtimeEnv = {
-		PLATFORM_DB: (env as unknown as { PLATFORM_DB: D1Database }).PLATFORM_DB,
+		...testCoreStore,
 		DB_DO: {
 			idFromName: (name: string) => name,
 			get: () => ({ runWithRestorePermit: borrow }),

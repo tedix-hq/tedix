@@ -21,7 +21,8 @@ import {
 	type CmsThemeCandidate,
 } from "@tedix/provisioning/cms-theme-candidate";
 import { COMPRESSED_CMS_BUNDLE_KEY } from "@tedix/provisioning/cms-bundle";
-import { serveThemePreview } from "./theme-preview-response";
+import { serveThemePreview as renderThemePreview } from "./theme-preview-response";
+import { withTestCoreStore } from "./test-core-store";
 import { cleanupThemeCandidates } from "./theme-candidate-cleanup";
 import { themePreviewEntrypoint } from "./theme-preview-entrypoint";
 import { lookupOrg, type OrgInfo } from "./cms-org-info";
@@ -45,6 +46,9 @@ vi.mock("./tenant-restore-fence", async (original) => ({
 	...(await original<typeof import("./tenant-restore-fence")>()),
 	withSharedCmsRestorePermit: vi.fn(async (_env, _identity, run) => run()),
 }));
+
+const serveThemePreview = (...args: Parameters<typeof renderThemePreview>) =>
+	withTestCoreStore(() => renderThemePreview(...args));
 
 const secret = "test-preview-signing-secret";
 function fixture() {

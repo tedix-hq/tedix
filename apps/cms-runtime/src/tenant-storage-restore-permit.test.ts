@@ -9,6 +9,8 @@ import {
 	PAGE_REVISION_HEADER,
 	type PageCacheRevisions,
 } from "./native-page-cache";
+// Load the Worker exports before the test pool resolves DB_DO.
+import "./index";
 
 // Permit admission, fence closure and the page-cache revision are shared-core
 // queries, covered on migrated Postgres in

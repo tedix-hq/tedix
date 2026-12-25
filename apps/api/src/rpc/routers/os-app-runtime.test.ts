@@ -68,9 +68,6 @@ import {
 } from "../test-context";
 import { createOsAppRuntimeRouter } from "./os-app-runtime";
 import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-code";
-import { useDeletionLedger } from "../../../test/deletion-ledger-env";
-
-useDeletionLedger();
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */
 async function insertGadgetCode(
@@ -487,7 +484,7 @@ describe("workspace app runtime API admission", () => {
 		const call = (method: string) =>
 			client.call({ ...scope, session, method, args: [] });
 		const runs = async () =>
-			(await db.select().from(coreTable(db, osGadgetExecutions))).map(
+			(await db.select().from(osGadgetExecutions)).map(
 				({ input, status }) => `${JSON.parse(input!).method} ${status}`,
 			);
 		const readOnly = { "X-Tedix-App-Read-Only": "1" };

@@ -1,16 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { createDbClient } from "@tedix/db/client";
-import {
-	organizationStorageDeletions,
-	organizationStorageWrites,
-} from "@tedix/db/schema/deletion-inventory";
-import { traceBundles } from "@tedix/db/schema/harness-trace-bundles";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { env } from "cloudflare:workers";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { harnessContractRouter } from "./harness";
@@ -19,7 +9,6 @@ import { stampHarnessEvalRecorder } from "./harness-eval";
 import { KERNEL_TRACE_BUNDLE_FILE_NAMES } from "./kernel/kernel-trace-bundle-writer";
 import { readOsGadgetCode } from "../../services/gadget-code-archive";
 import { deleteConversationHarnessSubjectTraceBundleArchives } from "../../services/harness-subject-trace-bundle-archive";
-import { moveTraceBundleBodies } from "../../services/trace-bundle-archive";
 import { osGadgetCodeSha256 } from "@tedix/db/queries/os-workspaces/gadget-code";
 import { createApiPostgresFixture } from "./__tests__/api-postgres";
 
@@ -68,18 +57,6 @@ async function routeFixture() {
 async function archiveFixture() {
 	const fixture = await routeFixture();
 	const { clientFor } = fixture;
-	// Object writes use the independent storage fence ledger.
-	const ledger = new DatabaseSync(":memory:");
-	onTestFinished(() => ledger.close());
-	ledger.exec(
-		schemaDdl(organizationStorageDeletions, organizationStorageWrites),
-	);
-	const previousDb = env.DB;
-	Object.assign(env, { DB: createD1Facade(ledger) });
-	onTestFinished(() => {
-		Object.assign(env, { DB: previousDb });
-	});
-
 	const operator = clientFor({
 		authType: "apikey",
 		user: undefined,
@@ -732,40 +709,6 @@ describe("harness RPC ownership effects", () => {
 		await expect(
 			operator.moveTraceBundleBodies({ ...org, action: "parity" }),
 		).resolves.toMatchObject({ rows: 4, matched: 4, mismatched: [] });
-	});
-
-	test("reports legacy D1 bundles with malformed JSON instead of archiving them", async () => {
-		const sqlite = new DatabaseSync(":memory:", {
-			enableForeignKeyConstraints: false,
-		});
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(schemaDdl(traceBundles));
-		sqlite.exec(`
-			INSERT INTO trace_bundles (id, tedi_id, org_id, run_id, harness_version_id, outcome, metadata, created_at)
-			VALUES ('malformed', 'tedi-target', 'org-target', 'run-1', 'hv-target', 'success', '{', '2026-09-22')
-		`);
-		const db = createDbClient(createD1Facade(sqlite));
-		const bucket = { put: vi.fn() } as unknown as R2Bucket;
-		const env = { TRACE_BUNDLE_R2_PILOT: "org-target" };
-		const input = {
-			organizationId: "org-target",
-			table: "trace_bundles",
-		} as const;
-		await expect(
-			moveTraceBundleBodies(db, bucket, env, { ...input, action: "archive" }),
-		).resolves.toMatchObject({
-			rows: 1,
-			changed: 0,
-			conflicts: ["malformed"],
-		});
-		await expect(
-			moveTraceBundleBodies(db, bucket, env, { ...input, action: "parity" }),
-		).resolves.toMatchObject({
-			rows: 1,
-			matched: 0,
-			mismatched: ["malformed"],
-		});
-		expect(bucket.put).not.toHaveBeenCalled();
 	});
 
 	test("moves a pilot organization's subject trace bundle bodies to R2 with parity and restore", async () => {

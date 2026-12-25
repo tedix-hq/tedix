@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { d1RetentionPolicyCutoff } from "@tedix/db/queries/d1-retention";
@@ -12,7 +12,6 @@ import {
 import { deleteD1RetentionRows } from "@tedix/db/queries/d1-retention-guards";
 import { DatabaseSync } from "node:sqlite";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { createDbClient } from "@tedix/db/client";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { searchAuditEvents } from "@tedix/db/queries/audit/search";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
@@ -26,10 +25,6 @@ import {
 } from "@tedix/db/queries/tedi-usage";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import {
-	tediCallCosts as replayCosts,
-	type NewTediCallCost,
-} from "@tedix/db/schema/tedi-usage";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	readD1RetentionArchiveReceipt,
@@ -43,9 +38,6 @@ import {
 	publishArchiveReceipts,
 } from "./d1-retention-archive-chunks";
 import { readPlatformCallCostParitySnapshot } from "./platform-call-cost-parity";
-import { useDeletionLedger } from "../../test/deletion-ledger-env";
-
-useDeletionLedger();
 
 // Settlement must never reach the real Stripe client.
 vi.mock("../lib/stripe", () => ({ getStripe: async () => ({}) }));
@@ -184,36 +176,19 @@ async function gunzipLines(bytes: Uint8Array): Promise<string[]> {
 	return text.trim().split("\n");
 }
 
-it.each(["d1", "postgres"])(
-	"replays an interrupted settled-call archive on %s without changing the ledger or its charge",
-	async (store) => {
-		const pg = store === "postgres" ? await postgresFixture() : null;
-		const main = pg ? null : createMigratedSqlite();
-		const db = pg ? pg.db : createDbClient(createD1Facade(main!));
-		// The historical D1 replay starts with SQLite receipts. Live ingestion writes Postgres.
-		const seedReceipts = (rows: NewTediCallCost[]) =>
-			pg
-				? insertCallCosts(db, rows)
-				: db
-						.insert(replayCosts)
-						.values(rows)
-						.onConflictDoNothing({ target: replayCosts.gatewayLogId });
-		const logs = logsFixture();
-		const logsRows = () =>
-			logs.sqlite.prepare("SELECT * FROM tedi_call_costs").all();
-		const bucket = new MemoryBucket();
-		const organizationId = "fictional-lighthouse";
-		configureLogStore(
-			db,
-			{ LOGS_DB: logs.d1 },
-			[],
-			pg ? postgresClientView(db) : undefined,
-		);
+it("replays an interrupted settled-call archive without changing the ledger or its charge", async () => {
+	const { db, engine, close } = await postgresFixture();
+	const logs = logsFixture();
+	const logsRows = () =>
+		logs.sqlite.prepare("SELECT * FROM tedi_call_costs").all();
+	const bucket = new MemoryBucket();
+	const organizationId = "fictional-lighthouse";
+	configureLogStore(db, { LOGS_DB: logs.d1 }, [], postgresClientView(db));
 
-		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(NOW);
-		try {
-			const seed = `
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(NOW);
+	try {
+		await engine.exec(`
 			INSERT INTO organizations (id, name, slug) VALUES ('fictional-lighthouse', 'Lighthouse', 'lighthouse') ON CONFLICT DO NOTHING;
 			INSERT INTO billing_plan_versions (id, plan_key, version, status, name, currency,
 				max_tedis, max_cron_jobs_per_tedi, max_iterations_per_task, included_monthly_credits, allow_overage,
@@ -226,151 +201,116 @@ it.each(["d1", "postgres"])(
 				stripe_environment, stripe_customer_id, period_start, period_end)
 			VALUES ('fictional-lighthouse', 'test-plan', 'stripe', 'active', 'live', 'cus_fixture',
 				'2026-10-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z');
-		`;
-			if (pg) await pg.engine.exec(seed);
-			else main!.exec(seed);
-			const embeddedAttribution = {
-				appId: "33333333-3333-4333-8333-333333333333",
-				appName: "Example app",
-				userId: "opaque-user",
-				conversationId: "tedi:ledger:embed:session",
-			};
-			const call = {
-				id: "settled-call",
-				orgId: organizationId,
-				sessionType: "kernel" as const,
-				gatewayLogId: "gateway-call",
-				gatewayId: "fixture-gateway",
-				snapshotAt: NOW.toISOString(),
-				provider: "workers-ai",
-				model: "fixture-model",
-				billingReservationId: "test-hold",
-				inputTokens: 25,
-				totalTokens: 25,
-				rawReportedCostUsd: 0.05,
-				estimatedCostUsd: 0.05,
-				costBasis: "gateway_reported" as const,
-				embeddedAttribution,
-			};
-			await seedReceipts([
-				call,
-				{
-					...call,
-					id: "held-call",
-					gatewayLogId: "held-gateway-call",
-					dataQuality: "quarantined_no_pricing",
-					embeddedAttribution: null,
-				},
-			]);
-			// The product ledger reads Postgres; the D1 replay compares its own two stores.
-			const replayLedger = async () => {
-				const rows = await Promise.all(
-					[db, logs.db].map((store) =>
-						store
-							.select()
-							.from(replayCosts)
-							.where(eq(replayCosts.orgId, organizationId)),
-					),
-				);
-				return [
-					...new Map(rows.flat().map((row) => [row.id, row])).values(),
-				].sort((a, b) => b.id.localeCompare(a.id));
-			};
-			const ledger = () =>
-				pg ? listOrgCallCostLedger(db, { organizationId }) : replayLedger();
-			const queue = () => listSettledCallCostsToArchive(db, organizationId, 20);
-			const charges = () =>
-				db.all(sql`
+		`);
+		const embeddedAttribution = {
+			appId: "33333333-3333-4333-8333-333333333333",
+			appName: "Example app",
+			userId: "opaque-user",
+			conversationId: "tedi:ledger:embed:session",
+		};
+		const call = {
+			id: "settled-call",
+			orgId: organizationId,
+			sessionType: "kernel" as const,
+			gatewayLogId: "gateway-call",
+			gatewayId: "fixture-gateway",
+			snapshotAt: NOW.toISOString(),
+			provider: "workers-ai",
+			model: "fixture-model",
+			billingReservationId: "test-hold",
+			inputTokens: 25,
+			totalTokens: 25,
+			rawReportedCostUsd: 0.05,
+			estimatedCostUsd: 0.05,
+			costBasis: "gateway_reported" as const,
+			embeddedAttribution,
+		};
+		await insertCallCosts(db, [
+			call,
+			{
+				...call,
+				id: "held-call",
+				gatewayLogId: "held-gateway-call",
+				dataQuality: "quarantined_no_pricing",
+				embeddedAttribution: null,
+			},
+		]);
+		const ledger = () => listOrgCallCostLedger(db, { organizationId });
+		const queue = () => listSettledCallCostsToArchive(db, organizationId, 20);
+		const charges = () =>
+			db.all(sql`
 			SELECT id AS charge_id, gateway_log_id, credits FROM billing_usage_charges
 		`);
-			const archive = () =>
-				archiveSettledOrgCallCosts(
-					db,
-					logs.db,
-					bucket as unknown as R2Bucket,
-					organizationId,
-				);
-			const settlement = () =>
-				settleUnbilledGatewayCosts(
-					db,
-					{
-						wallet: async () => ({
-							found: true,
-							credits: 5,
-							periodStart: "2026-10-01T00:00:00.000Z",
-							periodEnd: "2026-11-01T00:00:00.000Z",
-						}),
-					},
-					organizationId,
-				);
-			if (main) {
-				// D1 recovery replays a historical settlement, including its pending archive.
-				main.exec(`
-					INSERT INTO billing_usage_periods (id, organization_id, plan_version_id, period_start, period_end)
-					SELECT 'period', organization_id, plan_version_id, period_start, period_end FROM billing_accounts;
-					INSERT INTO billing_usage_charges (id, organization_id, usage_period_id, gateway_log_id, provider, model, source, occurred_at, credits)
-					SELECT 'charge', org_id, 'period', gateway_log_id, provider, model, 'kernel', snapshot_at, 5 FROM tedi_call_costs WHERE id='settled-call';
-					INSERT INTO billing_usage_quarantines (id, gateway_log_id, organization_id, reason, source_snapshot_at)
-					SELECT 'hold', gateway_log_id, org_id, 'unpriced_usage', snapshot_at FROM tedi_call_costs WHERE id='held-call';
-					INSERT INTO billing_call_cost_archive_outbox (call_id, organization_id)
-					SELECT id, org_id FROM tedi_call_costs WHERE id='settled-call';
-				`);
-			} else {
-				expect(await settlement()).toMatchObject({
-					settled: 1,
-					quarantined: 1,
-				});
-			}
-			const exactRows = await ledger();
-			expect(exactRows.map((row) => row.id)).toEqual([
-				"settled-call",
-				"held-call",
-			]);
-			expect(exactRows[0]?.embeddedAttribution).toEqual(embeddedAttribution);
-			expect(await queue()).toHaveLength(1);
+		const archive = () =>
+			archiveSettledOrgCallCosts(
+				db,
+				logs.db,
+				bucket as unknown as R2Bucket,
+				organizationId,
+			);
+		const settlement = () =>
+			settleUnbilledGatewayCosts(
+				db,
+				{
+					wallet: async () => ({
+						found: true,
+						credits: 5,
+						periodStart: "2026-10-01T00:00:00.000Z",
+						periodEnd: "2026-11-01T00:00:00.000Z",
+					}),
+				},
+				organizationId,
+			);
+		expect(await settlement()).toMatchObject({
+			settled: 1,
+			quarantined: 1,
+		});
+		const exactRows = await ledger();
+		expect(exactRows.map((row) => row.id)).toEqual([
+			"settled-call",
+			"held-call",
+		]);
+		expect(exactRows[0]?.embeddedAttribution).toEqual(embeddedAttribution);
+		expect(await queue()).toHaveLength(1);
 
-			const chargeRows = await charges();
-			expect(chargeRows).toHaveLength(1);
+		const chargeRows = await charges();
+		expect(chargeRows).toHaveLength(1);
 
-			bucket.shortPuts = true;
-			await expect(archive()).rejects.toThrow("archive object not confirmed");
-			expect(logsRows()).toHaveLength(1);
-			expect(await queue()).toHaveLength(1);
-			expect(await ledger()).toEqual(exactRows);
+		bucket.shortPuts = true;
+		await expect(archive()).rejects.toThrow("archive object not confirmed");
+		expect(logsRows()).toHaveLength(1);
+		expect(await queue()).toHaveLength(1);
+		expect(await ledger()).toEqual(exactRows);
 
-			// Replay the same Gateway identity and retry settlement before the archive drain.
-			await seedReceipts([{ ...call, id: "duplicate-call" }]);
-			if (pg)
-				expect(await settlement()).toMatchObject({ settled: 0, failed: 0 });
-			bucket.shortPuts = false;
-			expect(await archive()).toEqual({ settledCallCostsArchived: 1 });
-			expect(await archive()).toEqual({ settledCallCostsArchived: 0 });
-			expect(await ledger()).toEqual(exactRows);
-			expect(await queue()).toHaveLength(0);
-			expect(bucket.objects.size).toBe(1);
-			const [bytes] = bucket.objects.values();
-			expect(
-				(await gunzipLines(bytes!)).map((line) => JSON.parse(line)),
-			).toEqual(logsRows());
-			expect(await charges()).toEqual(chargeRows);
+		// Replay the same Gateway identity and retry settlement before the archive drain.
+		await insertCallCosts(db, [{ ...call, id: "duplicate-call" }]);
+		expect(await settlement()).toMatchObject({ settled: 0, failed: 0 });
+		bucket.shortPuts = false;
+		expect(await archive()).toEqual({ settledCallCostsArchived: 1 });
+		expect(await archive()).toEqual({ settledCallCostsArchived: 0 });
+		expect(await ledger()).toEqual(exactRows);
+		expect(await queue()).toHaveLength(0);
+		expect(bucket.objects.size).toBe(1);
+		const [bytes] = bucket.objects.values();
+		expect((await gunzipLines(bytes!)).map((line) => JSON.parse(line))).toEqual(
+			logsRows(),
+		);
+		expect(await charges()).toEqual(chargeRows);
 
-			await fenceOrganizationLogPartition(logs.db, organizationId, []);
-			await deleteOrganizationLogPartition(logs.db, organizationId);
-			expect(logsRows()).toHaveLength(0);
-			expect(() =>
-				logs.sqlite
-					.prepare("INSERT INTO tedi_call_costs (id, org_id) VALUES (?, ?)")
-					.run(call.id, organizationId),
-			).toThrow("Organization log storage has been purged");
-		} finally {
-			vi.useRealTimers();
-			await pg?.close();
-			main?.close();
-			logs.sqlite.close();
-		}
-	},
-	30_000,
-);
+		await fenceOrganizationLogPartition(logs.db, organizationId, []);
+		await deleteOrganizationLogPartition(logs.db, organizationId);
+		expect(logsRows()).toHaveLength(0);
+		expect(() =>
+			logs.sqlite
+				.prepare("INSERT INTO tedi_call_costs (id, org_id) VALUES (?, ?)")
+				.run(call.id, organizationId),
+		).toThrow("Organization log storage has been purged");
+	} finally {
+		vi.useRealTimers();
+		await close();
+		logs.sqlite.close();
+	}
+}, 30_000);
 
 type RetentionOptions = Parameters<typeof runD1Retention>[0];
 const retain = (

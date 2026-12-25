@@ -17,29 +17,7 @@
  * Only the symbols actually referenced by code-under-test need to be present.
  */
 
-import { onTestFinished, afterAll } from "vite-plus/test";
-import { DatabaseSync } from "node:sqlite";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import {
-	organizationStorageDeletions,
-	organizationStorageWrites,
-	organizationStorageReceipts,
-	identityRoutingCacheKeys,
-} from "@tedix/db/schema/deletion-inventory";
-
-// This binding serves the dedicated D1 deletion ledger and routing-cache
-// fallback. Tests supply their own core database when they need core rows.
-const storageLedger = new DatabaseSync(":memory:");
-storageLedger.exec(
-	schemaDdl(
-		organizationStorageDeletions,
-		organizationStorageWrites,
-		organizationStorageReceipts,
-		identityRoutingCacheKeys,
-	),
-);
-afterAll(() => storageLedger.close());
+import { onTestFinished } from "vite-plus/test";
 
 export const exports = {};
 
@@ -90,7 +68,6 @@ const outputBodies = new Map<
 >();
 let nextOutputBodyEtag = 0;
 export const env = {
-	DB: createD1Facade(storageLedger),
 	TEDI_R2_BUCKET_NAME: "test-tedi-artifacts",
 	SKILL_ARTIFACTS_BUCKET_NAME: "test-skill-artifacts",
 	R2_BUCKET_NAME: "test-assets",

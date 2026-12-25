@@ -4,8 +4,6 @@ import { POPPY_AGENT_SIGNING_KEY_SECRET } from "@tedix/api-contract/schemas/popp
 import { createCoreStore } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { readAuthContextCacheVersion } from "@tedix/db/queries/auth-context-cache";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
@@ -24,91 +22,67 @@ vi.mock("@tedix/db/core-store/client", async (original) => ({
 	createCoreStore: vi.fn(),
 }));
 
-it.each(["postgres", "d1"] as const)(
-	"authorizes runner policy from current %s membership without the KV deletion ledger",
-	async (dialect) => {
-		const pg =
-			dialect === "postgres" ? await createMigratedPostgres() : undefined;
-		const sqlite = pg ? undefined : createMigratedSqlite();
-		const statements: string[] = [];
-		const kv = { get: vi.fn(), put: vi.fn() };
-		const env = {
-			CORE_STORE: dialect,
-			DB:
-				sqlite &&
-				createD1Facade(sqlite, { onPrepare: (sql) => statements.push(sql) }),
-			IDENTITY_ROUTING_KV: kv,
-			DESCOPE_PROJECT_ID: "P2fictional",
-		} as unknown as CloudflareEnv;
-		if (pg)
-			vi.mocked(createCoreStore).mockResolvedValue({
-				db: pg.db,
-				close: async () => {},
-			});
-		const execute = (sql: string) =>
-			pg ? pg.engine.exec(sql) : sqlite!.exec(sql);
-		const handler = new RPCHandler(
-			{ dispatcherHealth: { getRunnerPolicy } },
-			{
-				clientInterceptors: [withD1ReadRouting],
-			},
-		);
-		const read = () =>
-			withCoreStore(env, async () => {
-				const claims = {
-					sub: "caller",
-					iss: "https://api.descope.com/P2fictional",
-					exp: 4_000_000_000,
-				};
-				const request = new Request(
-					"https://api.test/rpc/dispatcherHealth/getRunnerPolicy",
-					{
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							"X-Service-Binding": "true",
-							"X-Tedix-Caller-Type": "mcp-edge-user",
-							"X-Forwarded-Authorization": `Bearer e30.${btoa(JSON.stringify(claims))}.signature`,
-							"X-Tedix-Org-Id": "org_example",
-						},
-						body: "{}",
+it("authorizes runner policy from current membership without the KV deletion ledger", async () => {
+	const pg = await createMigratedPostgres();
+	const kv = { get: vi.fn(), put: vi.fn() };
+	const env = {
+		CORE_STORE: "postgres",
+		IDENTITY_ROUTING_KV: kv,
+		DESCOPE_PROJECT_ID: "P2fictional",
+	} as unknown as CloudflareEnv;
+	vi.mocked(createCoreStore).mockResolvedValue({
+		db: pg.db,
+		close: async () => {},
+	});
+	const handler = new RPCHandler(
+		{ dispatcherHealth: { getRunnerPolicy } },
+		{
+			clientInterceptors: [withD1ReadRouting],
+		},
+	);
+	const read = () =>
+		withCoreStore(env, async () => {
+			const claims = {
+				sub: "caller",
+				iss: "https://api.descope.com/P2fictional",
+				exp: 4_000_000_000,
+			};
+			const request = new Request(
+				"https://api.test/rpc/dispatcherHealth/getRunnerPolicy",
+				{
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Service-Binding": "true",
+						"X-Tedix-Caller-Type": "mcp-edge-user",
+						"X-Forwarded-Authorization": `Bearer e30.${btoa(JSON.stringify(claims))}.signature`,
+						"X-Tedix-Org-Id": "org_example",
 					},
-				);
-				bindMcpServicePrincipal(request);
-				const result = await handler.handle(request, {
-					prefix: "/rpc",
-					context: createContext(request, env),
-				});
-				return result.response?.status;
+					body: "{}",
+				},
+			);
+			bindMcpServicePrincipal(request);
+			const result = await handler.handle(request, {
+				prefix: "/rpc",
+				context: createContext(request, env),
 			});
-		try {
-			await execute(`INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-one','One','one','org_example');
+			return result.response?.status;
+		});
+	try {
+		await pg.engine
+			.exec(`INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-one','One','one','org_example');
 				INSERT INTO organization_members (id, organization_id, descope_user_id, email, role) VALUES ('member-one','org-one','caller','caller@example.test','member')`);
-			expect(await read()).toBe(200);
-			if (sqlite) {
-				const membership = statements.filter((sql) =>
-					sql.includes('from "organization_members"'),
-				);
-				expect(membership).toHaveLength(1);
-				const query = membership[0]!;
-				const plan = sqlite
-					.prepare(`EXPLAIN QUERY PLAN ${query}`)
-					.all(...Array((query.match(/\?/g) ?? []).length).fill(null));
-				expect(plan.map((row) => row.detail)).toContainEqual(
-					expect.stringMatching(
-						/SEARCH .*organization_id=\? AND descope_user_id=\?/,
-					),
-				);
-			}
-			await execute("DELETE FROM organization_members WHERE id = 'member-one'");
-			expect(await read()).toBe(403);
-			expect(kv.get).not.toHaveBeenCalled();
-		} finally {
-			vi.mocked(createCoreStore).mockReset();
-			await pg?.close();
-		}
-	},
-);
+		expect(await read()).toBe(200);
+		await pg.engine.exec(
+			"DELETE FROM organization_members WHERE id = 'member-one'",
+		);
+		expect(await read()).toBe(403);
+		expect(kv.get).not.toHaveBeenCalled();
+	} finally {
+		vi.mocked(createCoreStore).mockReset();
+		await pg.close();
+	}
+});
 
 it("serves public branding, identity documents and RPC contexts from Postgres", async () => {
 	const pg = await createMigratedPostgres();

@@ -34,7 +34,9 @@ vi.mock("./cms-org-info", () => ({
 	lookupOrg: mocks.lookupOrg,
 }));
 
+import { createExecutionContext } from "cloudflare:test";
 import cmsRuntime from "./index";
+import { testCoreStore } from "./test-core-store";
 import { PUBLISHED_FALLBACK_ADMIN_PATH } from "./published-fallback";
 import { pageCacheEntry, pageCacheKey } from "./tenant-page-cache";
 import {
@@ -48,8 +50,16 @@ const marketingEnv = {
 	MARKETING_SITE_SLUG: "tedix-landing",
 };
 
-function fetchRuntime(request: Request, env: object = {}, ctx: object = {}) {
-	return cmsRuntime.fetch(request, env as never, ctx as never);
+function fetchRuntime(
+	request: Request,
+	env: object = {},
+	ctx: object = createExecutionContext(),
+) {
+	return cmsRuntime.fetch(
+		request,
+		{ ...testCoreStore, ...env } as never,
+		ctx as never,
+	);
 }
 
 beforeEach(() => {

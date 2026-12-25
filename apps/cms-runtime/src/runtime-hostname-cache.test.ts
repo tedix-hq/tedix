@@ -2,42 +2,60 @@ vi.mock("@tedix/db/queries/site-routing", () => ({
 	getSiteRoutingPolicy: vi.fn(async () => null),
 }));
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import "@tedix/db/test/register-mocked-d1-client";
+import { createExecutionContext } from "cloudflare:test";
 
 const mocks = vi.hoisted(() => ({
 	getSiteByActiveWwwAlias: vi.fn(),
 	getSiteByHostname: vi.fn(),
-	createDb: vi.fn(() => ({})),
+	getSiteBySlug: vi.fn(),
 }));
 
-vi.mock("@tedix/db/client", () => ({ createDbClient: mocks.createDb }));
 vi.mock("@tedix/db/queries/cms-sites/records", () => ({
 	getCmsSiteByActiveWwwAlias: mocks.getSiteByActiveWwwAlias,
 	getCmsSiteByHostname: mocks.getSiteByHostname,
-	getCmsSiteBySlug: vi.fn(),
+	getCmsSiteBySlug: mocks.getSiteBySlug,
+}));
+vi.mock("./tenant-restore-fence", async (original) => ({
+	...(await original<typeof import("./tenant-restore-fence")>()),
+	withCmsRestoreResponsePermit: vi.fn(async (_db, _identity, run) => ({
+		admitted: true,
+		value: await run(),
+	})),
 }));
 
 import cmsRuntime from "./index";
+import { testCoreStore } from "./test-core-store";
 
 beforeEach(() => {
 	mocks.getSiteByHostname.mockReset().mockResolvedValue(null);
 	mocks.getSiteByActiveWwwAlias.mockReset().mockResolvedValue(null);
+	mocks.getSiteBySlug.mockReset().mockResolvedValue(null);
 });
 
 describe("CMS custom hostname routing", () => {
 	it("does not serve a removed hostname from an isolate cache", async () => {
-		mocks.getSiteByHostname.mockResolvedValue({ slug: "alpha" });
+		const site = { id: "site-alpha", slug: "alpha", restoreEpoch: 0 };
+		mocks.getSiteByHostname.mockResolvedValue(site);
+		mocks.getSiteBySlug.mockResolvedValue(site);
 		const env = {
 			ENVIRONMENT: "production",
-			PLATFORM_DB: {},
+			...testCoreStore,
 		} as never;
 		const request = new Request("https://blog.example.com/");
-		const first = await cmsRuntime.fetch(request, env, {} as never);
+		const first = await cmsRuntime.fetch(
+			request,
+			env,
+			createExecutionContext(),
+		);
 		// The hostname resolves, but the test lacks tenant provider bindings.
 		expect(first.status).toBe(503);
-		expect(first.headers.get("X-Tedix-Cms-Unavailable")).toBe("transient");
+		expect(await first.text()).toContain("cms-runtime misconfigured");
 		mocks.getSiteByHostname.mockResolvedValue(null);
-		const removed = await cmsRuntime.fetch(request, env, {} as never);
+		const removed = await cmsRuntime.fetch(
+			request,
+			env,
+			createExecutionContext(),
+		);
 		expect(removed.status).toBe(404);
 	});
 
@@ -47,8 +65,8 @@ describe("CMS custom hostname routing", () => {
 		);
 		const response = await cmsRuntime.fetch(
 			new Request("https://blog.example.com/posts"),
-			{ ENVIRONMENT: "production", PLATFORM_DB: {} } as never,
-			{} as never,
+			{ ENVIRONMENT: "production", ...testCoreStore } as never,
+			createExecutionContext(),
 		);
 		expect(response.status).toBe(404);
 		expect(mocks.getSiteByHostname.mock.calls.length).toBeGreaterThan(1);
@@ -60,8 +78,8 @@ describe("CMS custom hostname routing", () => {
 		);
 		const response = await cmsRuntime.fetch(
 			new Request("https://blog.example.com/contact", { method: "POST" }),
-			{ ENVIRONMENT: "production", PLATFORM_DB: {} } as never,
-			{} as never,
+			{ ENVIRONMENT: "production", ...testCoreStore } as never,
+			createExecutionContext(),
 		);
 		expect(response.status).toBe(503);
 		expect(response.headers.get("X-Tedix-Cms-Unavailable")).toBe("transient");
@@ -72,13 +90,13 @@ describe("CMS custom hostname routing", () => {
 		mocks.getSiteByActiveWwwAlias.mockResolvedValue({
 			customDomain: "example.com",
 		});
-		const env = { PLATFORM_DB: {} } as never;
+		const env = { ...testCoreStore } as never;
 		const url = "https://www.example.com/about/team?src=mail&v=2";
 		for (const method of ["HEAD", "GET"]) {
 			const response = await cmsRuntime.fetch(
 				new Request(url, { method }),
 				env,
-				{} as never,
+				createExecutionContext(),
 			);
 			expect(response.status).toBe(301);
 			expect(response.headers.get("location")).toBe(
@@ -87,7 +105,11 @@ describe("CMS custom hostname routing", () => {
 		}
 		expect(mocks.getSiteByHostname).not.toHaveBeenCalled();
 		mocks.getSiteByActiveWwwAlias.mockResolvedValue(null);
-		const removed = await cmsRuntime.fetch(new Request(url), env, {} as never);
+		const removed = await cmsRuntime.fetch(
+			new Request(url),
+			env,
+			createExecutionContext(),
+		);
 		expect(removed.status).toBe(404);
 	});
 
@@ -103,8 +125,8 @@ describe("CMS custom hostname routing", () => {
 	])("does not redirect an editor or service path: %s", async (path) => {
 		const response = await cmsRuntime.fetch(
 			new Request(`https://www.example.com${path}`),
-			{ ENVIRONMENT: "production", PLATFORM_DB: {} } as never,
-			{} as never,
+			{ ENVIRONMENT: "production", ...testCoreStore } as never,
+			createExecutionContext(),
 		);
 		expect(response.status).toBe(404);
 		expect(mocks.getSiteByActiveWwwAlias).not.toHaveBeenCalled();
@@ -113,8 +135,8 @@ describe("CMS custom hostname routing", () => {
 	it("does not redirect POST requests", async () => {
 		const response = await cmsRuntime.fetch(
 			new Request("https://www.example.com/posts/one", { method: "POST" }),
-			{ ENVIRONMENT: "production", PLATFORM_DB: {} } as never,
-			{} as never,
+			{ ENVIRONMENT: "production", ...testCoreStore } as never,
+			createExecutionContext(),
 		);
 		expect(response.status).toBe(404);
 		expect(mocks.getSiteByActiveWwwAlias).not.toHaveBeenCalled();

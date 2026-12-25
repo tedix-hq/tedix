@@ -53,9 +53,6 @@ import {
 	openOsShareSession,
 } from "./os-share-redemption";
 import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-code";
-import { useDeletionLedger } from "../../test/deletion-ledger-env";
-
-useDeletionLedger();
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */
 async function insertGadgetCode(

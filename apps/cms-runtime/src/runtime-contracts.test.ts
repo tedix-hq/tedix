@@ -2,7 +2,7 @@ vi.mock("@tedix/db/queries/site-routing", () => ({
 	getSiteRoutingPolicy: vi.fn(async () => null),
 }));
 import { env as workerEnv } from "cloudflare:workers";
-import { runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import {
 	afterEach,
 	beforeAll,
@@ -11,6 +11,13 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
+import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
+import {
+	cmsDeprovisionOperations,
+	cmsSites,
+	organizations,
+	tenantBundles,
+} from "@tedix/db/schema-pg/core";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 
 import cmsRuntime from "./index";
@@ -43,18 +50,21 @@ import {
 } from "./public-proxy-sitemap";
 import { shouldRedirectCmsOriginRequest, isSoftNotFound } from "./public-proxy";
 import { EmDashDB } from "./emdash-db";
+import { testCoreStore, withTestCoreStore } from "./test-core-store";
+
+vi.mock("@tedix/db/queries/cms-sites/records", { spy: true });
 
 afterEach(() => {
+	vi.mocked(getCmsSiteBySlug).mockClear();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
 
-const { PLATFORM_DB: mediaAdminD1, DB_DO: tenantDatabases } =
-	workerEnv as unknown as {
-		PLATFORM_DB: D1Database;
-		DB_DO: DurableObjectNamespace<EmDashDB>;
-	};
+const { DB_DO: tenantDatabases } = workerEnv as unknown as {
+	DB_DO: DurableObjectNamespace<EmDashDB>;
+};
+const organizationId = "runtime-contracts";
 
 async function seedTenantStorage(
 	sql: string,
@@ -67,46 +77,55 @@ async function seedTenantStorage(
 	return stub;
 }
 
-beforeAll(async () => {
-	await mediaAdminD1.exec(
-		`
-CREATE TABLE IF NOT EXISTS cms_sites (id TEXT PRIMARY KEY, organization_id TEXT, slug TEXT NOT NULL UNIQUE, name TEXT, description TEXT, status TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, canonical_url TEXT, custom_domain TEXT, public_path_prefix TEXT, template_slug TEXT, config TEXT, mcp_app_id TEXT, authoring_app_id TEXT, created_at TEXT, updated_at TEXT);
-CREATE TABLE IF NOT EXISTS cms_restore_fences (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL, capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
-CREATE TABLE IF NOT EXISTS cms_deprovision_operations (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL, authoring_app_id TEXT, status TEXT NOT NULL DEFAULT 'queued', stage TEXT NOT NULL DEFAULT 'queued', deleted TEXT NOT NULL DEFAULT '[]', errors TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
-CREATE TABLE IF NOT EXISTS cms_restore_permits (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, entered_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
-CREATE TABLE IF NOT EXISTS cms_capture_cron_pauses (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL, expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER);
-	`.trim(),
-	);
-});
+beforeAll(() =>
+	withTestCoreStore((db) =>
+		db.insert(organizations).values({
+			id: organizationId,
+			slug: organizationId,
+			name: "Runtime contracts",
+		}),
+	),
+);
 
 async function mediaAdminSite(
 	status: "active" | "paused" | "provisioning" = "active",
 ) {
 	const siteId = crypto.randomUUID();
 	const slug = `media-${siteId}`;
-	await mediaAdminD1
-		.prepare(
-			"INSERT INTO cms_sites (id, organization_id, slug, status) VALUES (?, ?, ?, ?)",
-		)
-		.bind(siteId, "test-org", slug, status)
-		.run();
+	await withTestCoreStore((db) =>
+		db.insert(cmsSites).values({
+			id: siteId,
+			organizationId,
+			slug,
+			status,
+			name: slug,
+			canonicalUrl: `https://${slug}.example.test`,
+		}),
+	);
 	return { siteId, slug };
 }
 
-async function mediaAdminDeprovisionReceipt(siteId: string, slug: string) {
-	await mediaAdminD1
-		.prepare(
-			"INSERT INTO cms_deprovision_operations (id, organization_id, slug, status) VALUES (?, ?, ?, 'running')",
-		)
-		.bind(siteId, "test-org", slug)
-		.run();
+async function mediaAdminDeprovisionReceipt(
+	siteId: string,
+	slug: string,
+	status: "queued" | "running" = "running",
+) {
+	await withTestCoreStore((db) =>
+		db
+			.insert(cmsDeprovisionOperations)
+			.values({ id: siteId, organizationId, slug, status })
+			.onConflictDoUpdate({
+				target: cmsDeprovisionOperations.id,
+				set: { slug, status },
+			}),
+	);
 }
 
-const brokenD1 = {
-	prepare: () => {
-		throw new Error("D1 unavailable");
-	},
-} as unknown as D1Database;
+function failSiteLookup() {
+	vi.mocked(getCmsSiteBySlug).mockRejectedValueOnce(
+		new Error("Postgres unavailable"),
+	);
+}
 
 function adminArgs(
 	path: string,
@@ -116,7 +135,6 @@ function adminArgs(
 		token = "internal-secret",
 		siteId,
 		intent,
-		platformDb = mediaAdminD1,
 		stub,
 	}: {
 		slug?: string;
@@ -124,7 +142,6 @@ function adminArgs(
 		token?: string;
 		siteId?: string;
 		intent?: string;
-		platformDb?: D1Database;
 		stub?: object;
 	} = {},
 ) {
@@ -139,34 +156,26 @@ function adminArgs(
 		request: new Request(url, { method, headers }),
 		env: {
 			CMS_INTERNAL_AUTH_TOKEN: "internal-secret",
-			PLATFORM_DB: platformDb,
 			DB_DO: { idFromName: (name: string) => name, get: () => stub },
 		} as never,
 	};
 }
 
 function mediaRequest(options: Parameters<typeof adminArgs>[1]) {
-	return mediaBucketAdminResponse({
-		accountId: "account",
-		r2Token: "r2-token",
-		...adminArgs("media-bucket", options),
-	});
+	return withTestCoreStore(() =>
+		mediaBucketAdminResponse({
+			accountId: "account",
+			r2Token: "r2-token",
+			...adminArgs("media-bucket", options),
+		}),
+	);
 }
 
-function provision(
-	site: { slug: string; siteId?: string },
-	intent?: string,
-	platformDb = mediaAdminD1,
-) {
-	return mediaRequest({ ...site, method: "POST", intent, platformDb });
+function provision(site: { slug: string; siteId?: string }, intent?: string) {
+	return mediaRequest({ ...site, method: "POST", intent });
 }
 
-function recoveryPurgeArgs(
-	identity: { siteId: string; slug: string },
-	options: {
-		platformDb?: D1Database;
-	} = {},
-) {
+function recoveryPurgeArgs(identity: { siteId: string; slug: string }) {
 	const captureId = crypto.randomUUID();
 	const prefix = `recovery/${identity.siteId}/${captureId}/`;
 	const objects = new Map<string, string>([
@@ -207,7 +216,7 @@ function recoveryPurgeArgs(
 	};
 	const args = adminArgs(
 		`database-runtime/recovery-captures?siteId=${identity.siteId}&captureId=${captureId}`,
-		{ slug: identity.slug, method: "DELETE", platformDb: options.platformDb },
+		{ slug: identity.slug, method: "DELETE" },
 	);
 	return {
 		prefix,
@@ -217,7 +226,6 @@ function recoveryPurgeArgs(
 			...args,
 			env: {
 				CMS_INTERNAL_AUTH_TOKEN: "internal-secret",
-				PLATFORM_DB: options.platformDb ?? mediaAdminD1,
 				RECOVERY_STORAGE: storage,
 				CMS_RECOVERY_WORKFLOW: {
 					get: async () => {
@@ -230,12 +238,14 @@ function recoveryPurgeArgs(
 }
 
 describe("CMS recovery capture purge admission", () => {
-	test("unavailable D1 denies purge before accessing recovery storage", async () => {
+	test("unavailable Postgres denies purge before accessing recovery storage", async () => {
 		const identity = await mediaAdminSite();
-		const { args, storage } = recoveryPurgeArgs(identity, {
-			platformDb: brokenD1,
-		});
-		expect((await cmsRecoveryAdminResponse(args))?.status).toBe(503);
+		const { args, storage } = recoveryPurgeArgs(identity);
+		failSiteLookup();
+		const response = await withTestCoreStore(() =>
+			cmsRecoveryAdminResponse(args),
+		);
+		expect(response?.status).toBe(503);
 		expect(storage.get).not.toHaveBeenCalled();
 		expect(storage.delete).not.toHaveBeenCalled();
 	});
@@ -382,13 +392,14 @@ describe("CMS media bucket administration", () => {
 			}),
 			{
 				ENVIRONMENT: "production",
+				...testCoreStore,
 				CF_ACCOUNT_ID: "account",
 				CLOUDFLARE_R2_API_TOKEN: "r2-token",
 				CMS_INTERNAL_AUTH_TOKEN: "internal-secret",
-				// No PLATFORM_DB: tenant lookup would fail if it ran before cleanup.
 			} as never,
-			{} as never,
+			createExecutionContext(),
 		);
+		expect(getCmsSiteBySlug).not.toHaveBeenCalled();
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({
 			success: true,
@@ -410,7 +421,7 @@ describe("CMS media bucket administration", () => {
 	});
 
 	test.each(["create", "repair"])(
-		"%s requires an exact site and readable D1 before provider work",
+		"%s requires an exact site and readable Postgres before provider work",
 		async (intent) => {
 			const site = await mediaAdminSite(
 				intent === "create" ? "provisioning" : "active",
@@ -422,7 +433,8 @@ describe("CMS media bucket administration", () => {
 				(await provision({ ...site, siteId: crypto.randomUUID() }, intent))
 					?.status,
 			).toBe(409);
-			expect((await provision(site, intent, brokenD1))?.status).toBe(503);
+			failSiteLookup();
+			expect((await provision(site, intent))?.status).toBe(503);
 			expect(fetch).not.toHaveBeenCalled();
 		},
 	);
@@ -460,15 +472,11 @@ describe("CMS deprovisioning", () => {
 		expect(await remove({ siteId: undefined })).toBe(400);
 		expect(await remove({ siteId: crypto.randomUUID() })).toBe(409);
 		expect(await remove({})).toBe(409);
-		expect(await remove({ platformDb: brokenD1 })).toBe(503);
+		failSiteLookup();
+		expect(await remove({})).toBe(503);
 		await mediaAdminDeprovisionReceipt(siteId, "different-slug");
 		expect(await remove({})).toBe(409);
-		await mediaAdminD1
-			.prepare(
-				"UPDATE cms_deprovision_operations SET slug = ?, status = 'queued' WHERE id = ?",
-			)
-			.bind(slug, siteId)
-			.run();
+		await mediaAdminDeprovisionReceipt(siteId, slug, "queued");
 		expect(await remove({})).toBe(409);
 		expect(fetch).not.toHaveBeenCalled();
 	});
@@ -485,13 +493,15 @@ describe("CMS deprovisioning", () => {
 			site.slug,
 		);
 		const remove = (token?: string) =>
-			databaseDeprovisionAdminResponse(
-				adminArgs("database-runtime/deprovision", {
-					...site,
-					method: "DELETE",
-					token,
-					stub,
-				}),
+			withTestCoreStore(() =>
+				databaseDeprovisionAdminResponse(
+					adminArgs("database-runtime/deprovision", {
+						...site,
+						method: "DELETE",
+						token,
+						stub,
+					}),
+				),
 			);
 		const tables = () =>
 			runInDurableObject(stub, (_instance, state) =>
@@ -586,17 +596,33 @@ describe("CMS deprovisioning", () => {
 	});
 
 	test("recovery bundle lookup rejects duplicate active rows", async () => {
-		await mediaAdminD1.exec(
-			`
-CREATE TABLE tenant_bundles (id TEXT PRIMARY KEY, slug TEXT, version INTEGER, r2_prefix TEXT, main_module TEXT, etag TEXT, modules_json TEXT, source_revision TEXT, is_active INTEGER, created_at TEXT, deployed_at TEXT, deployed_by TEXT, summary TEXT);
-INSERT INTO tenant_bundles (id, slug, version, etag, is_active) VALUES ('old', 'tenant', 83, 'old', 1), ('new', 'tenant', 84, 'new', 1);
-		`.trim(),
+		const bundle = {
+			slug: "tenant",
+			r2Prefix: "tenant/",
+			mainModule: "entry.js",
+			modulesJson: ["entry.js"],
+			deployedAt: "2026-01-02T03:04:05.000Z",
+			isActive: true,
+		};
+		const old = { ...bundle, id: "old", version: 83, etag: "old" };
+		await withTestCoreStore((db) =>
+			db
+				.insert(tenantBundles)
+				.values([old, { ...bundle, id: "new", version: 84, etag: "new" }]),
 		);
 		const lookup = () =>
-			lookupUniqueRecoveryBundle(workerEnv as never, "tenant");
+			withTestCoreStore(() =>
+				lookupUniqueRecoveryBundle(workerEnv as never, "tenant"),
+			);
 		expect(await lookup()).toBeNull();
-		await mediaAdminD1.exec(
-			"UPDATE tenant_bundles SET is_active = 0 WHERE id = 'old'",
+		await withTestCoreStore((db) =>
+			db
+				.insert(tenantBundles)
+				.values(old)
+				.onConflictDoUpdate({
+					target: tenantBundles.id,
+					set: { isActive: false },
+				}),
 		);
 		expect(await lookup()).toEqual({
 			slug: "tenant",
@@ -614,15 +640,16 @@ INSERT INTO tenant_bundles (id, slug, version, etag, is_active) VALUES ('old', '
 			),
 			{
 				ENVIRONMENT: "production",
+				...testCoreStore,
 				CF_ACCOUNT_ID: "account",
 				CLOUDFLARE_R2_API_TOKEN: "r2-token",
 				CMS_INTERNAL_AUTH_TOKEN: "internal-secret",
 				DB_DO: { idFromName },
-				// No PLATFORM_DB: authentication must run before site lookup.
 			} as never,
-			{} as never,
+			createExecutionContext(),
 		);
 		expect(response.status).toBe(401);
+		expect(getCmsSiteBySlug).not.toHaveBeenCalled();
 		expect(idFromName).not.toHaveBeenCalled();
 	});
 
@@ -762,23 +789,28 @@ INSERT INTO tenant_bundles (id, slug, version, etag, is_active) VALUES ('old', '
 			throw new Error("Durable Object reset");
 		});
 		const recover = (token?: string) =>
-			databaseRecoverAdminResponse(
-				adminArgs("database-runtime/recover-deleted", {
-					slug,
-					method: "POST",
-					token,
-					stub: { restoreTenantDataAt, query: async () => ({ rows }) },
-				}),
+			withTestCoreStore(() =>
+				databaseRecoverAdminResponse(
+					adminArgs("database-runtime/recover-deleted", {
+						slug,
+						method: "POST",
+						token,
+						stub: { restoreTenantDataAt, query: async () => ({ rows }) },
+					}),
+				),
 			);
 		expect((await recover("wrong"))?.status).toBe(401);
 		// No finished deprovision: nothing to undo.
 		expect((await recover())?.status).toBe(409);
-		await mediaAdminD1
-			.prepare(
-				"INSERT INTO cms_deprovision_operations (id, organization_id, slug, status, created_at) VALUES (?, ?, ?, 'succeeded', '2026-01-02 03:04:05')",
-			)
-			.bind(crypto.randomUUID(), "test-org", slug)
-			.run();
+		await withTestCoreStore((db) =>
+			db.insert(cmsDeprovisionOperations).values({
+				id: crypto.randomUUID(),
+				organizationId,
+				slug,
+				status: "succeeded",
+				createdAt: "2026-01-02 03:04:05",
+			}),
+		);
 		const recovered = await recover();
 		expect(recovered?.status).toBe(200);
 		expect(await recovered?.json()).toMatchObject({
