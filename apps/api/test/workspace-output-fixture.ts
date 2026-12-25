@@ -226,7 +226,10 @@ export function workspaceOutputFixture(
 				excerpts.set(query.revision.id, query.excerpt);
 			if (query.op === "revise" && query.excerpt)
 				excerpts.set(query.params.id, query.excerpt);
-			return executeOutputQuery(tenant, scope, query);
+			return executeOutputQuery(tenant, scope, query, {
+				core,
+				storage: objectStorage,
+			});
 		},
 		refreshOutputProjection: async (scope, outputId) => {
 			const output = await executeOutputQuery(tenant, scope, {

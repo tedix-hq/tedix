@@ -13,6 +13,11 @@ import type {
 } from "../../tenant-store/outputs-schema";
 import type { TenantStoreImportBatch } from "../../tenant-store/store";
 import type { TenantStoreDb } from "./tenant-store";
+import {
+	commitAcceptedOutputProposal,
+	rejectUnappliedOutputProposal,
+	type OutputProposalDecisionStore,
+} from "./output-proposal-decisions";
 import * as outputs from "./os-outputs";
 import * as revisions from "./os-output-revisions";
 import * as folders from "./os-output-folders";
@@ -80,6 +85,7 @@ export interface OutputQueryInputs {
 	};
 	revise: { params: revisions.CreateOsOutputRevisionParams; excerpt?: string };
 	mergeProposal: CommitCollaborationOutputParams;
+	rejectProposal: Parameters<typeof rejectUnappliedOutputProposal>[3];
 	thin: Parameters<typeof revisions.thinOsOutputRevisions>[2] & {
 		/** Origin of export links, for the core reference recheck before deletion. */
 		exportOrigin: string;
@@ -125,7 +131,8 @@ export interface OutputQueryResults {
 				projectionQueued?: true;
 		  }
 		| Extract<revisions.CreateOsOutputRevisionResult, { ok: false }>;
-	mergeProposal: ReturnType<typeof revisions.mergeOsOutputProposal>;
+	mergeProposal: Awaited<ReturnType<typeof commitAcceptedOutputProposal>>;
+	rejectProposal: Awaited<ReturnType<typeof rejectUnappliedOutputProposal>>;
 	thin: string[];
 	bodyReferences: string[];
 	rebody: boolean;
@@ -164,8 +171,9 @@ export async function executeOutputQuery<K extends OutputOperation>(
 	db: TenantStoreDb,
 	scope: OsWorkspaceScopeParams,
 	query: OutputQuery<K>,
+	proposalStore?: OutputProposalDecisionStore,
 ): Promise<OutputQueryResult<K>> {
-	return execute(db, scope, query as OutputQuery) as Promise<
+	return execute(db, scope, query as OutputQuery, proposalStore) as Promise<
 		OutputQueryResult<K>
 	>;
 }
@@ -174,6 +182,7 @@ async function execute(
 	db: TenantStoreDb,
 	scope: OsWorkspaceScopeParams,
 	query: OutputQuery,
+	proposalStore?: OutputProposalDecisionStore,
 ): Promise<OutputQueryResult> {
 	const owned = async (outputId: string, hideRemovedFile = false) => {
 		const row = await outputs.getOsOutput(db, {
@@ -270,7 +279,11 @@ async function execute(
 				throw new Error("Output create scope mismatch");
 			return outputs.createOsOutput(db, query.output, query.revision);
 		case "mergeProposal":
-			return revisions.mergeOsOutputProposal(db, scope, query);
+			if (!proposalStore) throw new Error("Missing output proposal store");
+			return commitAcceptedOutputProposal(db, scope, proposalStore, query);
+		case "rejectProposal":
+			if (!proposalStore) throw new Error("Missing output proposal store");
+			return rejectUnappliedOutputProposal(db, scope, proposalStore, query);
 		case "revise":
 			if (query.params.organizationId !== scope.organizationId)
 				throw new Error("Output revision scope mismatch");

@@ -1303,12 +1303,27 @@ describe("collaboration proposals", () => {
 			revision: { revision: 2 },
 		});
 		await expect(
+			c.org1.collaboration.reject({
+				proposalId: proposal.id,
+				expectedSequence: 1,
+				rationale: "Too late to reject",
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(
+			c.org1.collaboration.get({ proposalId: proposal.id }),
+		).resolves.toEqual({ proposal: merged.proposal });
+		await expect(
 			c.org1.outputs.get({ outputId: output.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("audits rejection without changing the canonical revision and enforces tenant scope", async () => {
 		const { output, proposal } = await proposalFixture();
+		await c.org1.collaboration.accept({
+			proposalId: proposal.id,
+			expectedSequence: 0,
+			rationale: "Initial review approved the preview",
+		});
 		const rejected = await c.org1.collaboration.reject({
 			proposalId: proposal.id,
 			expectedSequence: 0,

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { osCollaborationProposals, osGadgets } from "../../schema-pg/core";
 import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
@@ -12,16 +12,18 @@ import {
 	type OsCollaborationProposalScope,
 } from "./collaboration";
 
+export type CollaborationDecisionParams = OsCollaborationProposalScope & {
+	expectedSequence: number;
+	decision: "accepted" | "rejected";
+	rationale: string;
+	evidenceRefs: string;
+	decidedByKind: OsCollaborationProposalRow["createdByKind"];
+	decidedById: string;
+};
+
 async function decideOsCollaborationProposalUnannounced(
 	db: DbQueryClient,
-	params: OsCollaborationProposalScope & {
-		expectedSequence: number;
-		decision: "accepted" | "rejected";
-		rationale: string;
-		evidenceRefs: string;
-		decidedByKind: OsCollaborationProposalRow["createdByKind"];
-		decidedById: string;
-	},
+	params: CollaborationDecisionParams,
 ): Promise<OsCollaborationProposalRow | StaleProposalResult | undefined> {
 	let acceptance:
 		| Pick<
@@ -108,6 +110,9 @@ async function decideOsCollaborationProposalUnannounced(
 				// bound-params: allowed-transition guard over the closed status enum
 				inArray(osCollaborationProposals.status, [...allowedStatuses]),
 				eq(osCollaborationProposals.sequence, params.expectedSequence),
+				params.decision === "rejected"
+					? isNull(osCollaborationProposals.resultRevisionId)
+					: undefined,
 			),
 		)
 		.returning();
@@ -116,14 +121,7 @@ async function decideOsCollaborationProposalUnannounced(
 
 export async function decideOsCollaborationProposal(
 	db: DbQueryClient,
-	params: OsCollaborationProposalScope & {
-		expectedSequence: number;
-		decision: "accepted" | "rejected";
-		rationale: string;
-		evidenceRefs: string;
-		decidedByKind: OsCollaborationProposalRow["createdByKind"];
-		decidedById: string;
-	},
+	params: CollaborationDecisionParams,
 ): Promise<OsCollaborationProposalRow | StaleProposalResult | undefined> {
 	const result = await decideOsCollaborationProposalUnannounced(db, params);
 	if (result && "workspaceId" in result) {

@@ -123,7 +123,8 @@ function outputRevisionUnreferenced(
 				AND ${osCollaborationProposals.documentType} = 'output'
 				AND ${osCollaborationProposals.documentId} = ${outputId}
 				AND (${osCollaborationProposals.baseRevisionId} = ${revisionId}
-				OR ${osCollaborationProposals.resultRevisionId} = ${revisionId}))
+				OR ${osCollaborationProposals.resultRevisionId} = ${revisionId}
+				OR ${osCollaborationProposals.id} = ${revisionId}))
 			AND NOT EXISTS (
 				SELECT 1 FROM ${kernelRuntimeRuns}
 				WHERE ${kernelRuntimeRuns.organizationId} = ${organizationId}

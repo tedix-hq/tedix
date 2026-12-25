@@ -29,6 +29,7 @@ import {
 	listOsGadgetRevisions,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsOutputRevisions } from "../../services/workspace-output-storage-reads";
+import { workspaceDocumentRuntime } from "../../services/workspace-document-owner";
 import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-collaboration-proposals";
 import type { OsGadgetRevisionRow } from "@tedix/db/schema/os-gadgets";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
@@ -290,6 +291,7 @@ async function collaborationDecision(
 	await requireAppDraftBuilder(context, proposal);
 	if (
 		decision === "rejected" &&
+		proposal.documentType === "gadget" &&
 		proposal.status === "rejected" &&
 		proposal.sequence === input.expectedSequence
 	) {
@@ -297,16 +299,29 @@ async function collaborationDecision(
 		return { proposal: mapCollaborationProposal(proposal) };
 	}
 	const creator = resolveCreator(context);
-	const updated = await decideOsCollaborationProposal(queryDb(context), {
-		organizationId: proposal.organizationId,
+	const params = {
 		proposalId: proposal.id,
 		expectedSequence: input.expectedSequence,
-		decision,
 		rationale: input.rationale,
 		evidenceRefs: JSON.stringify(input.evidenceRefs),
 		decidedByKind: creator.kind,
 		decidedById: creator.id,
-	});
+	};
+	const scope = {
+		organizationId: proposal.organizationId,
+		workspaceId: proposal.workspaceId,
+	};
+	const updated =
+		decision === "rejected" && proposal.documentType === "output"
+			? await workspaceDocumentRuntime().outputQuery(scope, {
+					op: "rejectProposal",
+					...params,
+				})
+			: await decideOsCollaborationProposal(queryDb(context), {
+					...params,
+					organizationId: scope.organizationId,
+					decision,
+				});
 	if (!updated) {
 		throw createError(
 			ErrorCodes.CONFLICT,

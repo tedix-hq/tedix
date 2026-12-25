@@ -50,7 +50,7 @@ export type CommitCollaborationOutput = (
 	params: CommitCollaborationOutputParams,
 ) => Promise<
 	| { ok: true; revision: OsOutputRevisionRow }
-	| { ok: false; reason: "revision_conflict" }
+	| { ok: false; reason: "revision_conflict" | "proposal_conflict" }
 >;
 
 export async function mergeOsCollaborationProposalUnannounced(

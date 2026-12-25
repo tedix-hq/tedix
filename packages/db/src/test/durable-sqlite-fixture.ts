@@ -84,7 +84,14 @@ function normalizeParam(value: unknown): SqlStorageValue {
 export function createDurableSqliteFixture(
 	db: SyncSqliteDatabase,
 ): DurableObjectStorage {
+	const values = new Map<string, unknown>();
 	const storage = {
+		kv: {
+			get: (key: string) => values.get(key),
+			put: (key: string, value: unknown) => values.set(key, value),
+			delete: (key: string) => values.delete(key),
+		},
+		sync: async () => {},
 		sql: {
 			exec: (query: string, ...params: unknown[]) => {
 				const statement = db.prepare(query);

@@ -163,6 +163,9 @@ export function createWorkspaceOutputQuery(host: Host) {
 					host.db,
 					scope,
 					authorizedQuery,
+					operation.op === "mergeProposal" || operation.op === "rejectProposal"
+						? { core: coreQueryDb(host.env), storage: host.ctx.storage }
+						: undefined,
 				);
 				if (operation.op === "revise") {
 					const revised = result as OutputQueryResult<"revise">;
@@ -205,7 +208,7 @@ export function createWorkspaceOutputQuery(host: Host) {
 			};
 			const committed = outputId
 				? host.projection.commitOutput(scope, outputId, write)
-				: operation.op === "rebody"
+				: operation.op === "rebody" || operation.op === "rejectProposal"
 					? host.projection.writeOutputs(write)
 					: write();
 			if (!excerptRevisionId) return committed;

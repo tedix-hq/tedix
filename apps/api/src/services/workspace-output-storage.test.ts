@@ -66,7 +66,8 @@ async function fixture() {
 	// Core has no file tables. Nothing may look there for a shared copy.
 	const sharedCopyQueries = () =>
 		queries.filter((query) => query.includes("os_output"));
-	const tenant = createTenantStoreDb(createDurableSqliteFixture(objectSql));
+	const objectStorage = createDurableSqliteFixture(objectSql);
+	const tenant = createTenantStoreDb(objectStorage);
 	const workspace = {
 		id: scope.workspaceId,
 		organizationId: scope.organizationId,
@@ -84,7 +85,10 @@ async function fixture() {
 			bound: typeof scope,
 			query: OutputQuery<K>,
 		) => {
-			return executeOutputQuery(tenant, bound, query);
+			return executeOutputQuery(tenant, bound, query, {
+				core,
+				storage: objectStorage,
+			});
 		},
 		refreshOutputProjection: async (bound, outputId) => {
 			const output = await executeOutputQuery(tenant, bound, {
@@ -380,6 +384,18 @@ async function collaborationFixture() {
 	return { ...f, proposal, mergeParams };
 }
 
+function rejectProposal(proposalId: string) {
+	return config.env.WORKSPACE_RUNTIME!.outputQuery(scope, {
+		op: "rejectProposal",
+		proposalId,
+		expectedSequence: 0,
+		rationale: "Reconsidered",
+		evidenceRefs: '["run://other-review"]',
+		decidedByKind: "user",
+		decidedById: "user-2",
+	});
+}
+
 describe("object-first collaboration merge", () => {
 	it("repairs a failed D1 receipt after a later edit and rejects a changed replay digest", async () => {
 		const {
@@ -404,9 +420,10 @@ describe("object-first collaboration merge", () => {
 		await expect(merge()).rejects.toMatchObject({
 			cause: expect.objectContaining({ message: "receipt unavailable" }),
 		});
-		expect(await getOsCollaborationProposal(core, mergeParams)).toMatchObject({
-			status: "accepted",
-		});
+		await expect(rejectProposal(proposal.id)).resolves.toBeUndefined();
+		expect(await getOsCollaborationProposal(core, mergeParams)).toEqual(
+			proposal,
+		);
 		await engine.exec(
 			"DROP TRIGGER fail_receipt ON os_collaboration_proposals",
 		);
@@ -454,6 +471,38 @@ describe("object-first collaboration merge", () => {
 			(await reads.listOsOutputRevisions(core, params)).map((row) => row.id),
 		).toEqual([later.id, proposal.id, revision.id]);
 		expect(sharedCopyQueries()).toEqual([]);
+	});
+
+	it("fences a stale Apply while a failed Reject is retried", async () => {
+		const { core, engine, params, proposal, mergeParams, revision } =
+			await collaborationFixture();
+		await engine.exec(`CREATE FUNCTION fail_reject() RETURNS trigger LANGUAGE plpgsql
+			AS $$ BEGIN RAISE EXCEPTION 'reject receipt unavailable'; END $$;
+			CREATE TRIGGER fail_reject BEFORE UPDATE ON os_collaboration_proposals
+			FOR EACH ROW WHEN (NEW.status = 'rejected') EXECUTE FUNCTION fail_reject();`);
+		const merge = () =>
+			mergeOsCollaborationProposal(core, mergeParams, async (commit) => {
+				await expect(rejectProposal(proposal.id)).rejects.toMatchObject({
+					cause: expect.objectContaining({
+						message: "reject receipt unavailable",
+					}),
+				});
+				return storage.commitCollaborationOutput(commit);
+			});
+		await expect(merge()).resolves.toEqual({
+			ok: false,
+			reason: "proposal_conflict",
+		});
+		expect(await getOsCollaborationProposal(core, mergeParams)).toEqual(
+			proposal,
+		);
+		await engine.exec("DROP TRIGGER fail_reject ON os_collaboration_proposals");
+		await expect(rejectProposal(proposal.id)).resolves.toMatchObject({
+			status: "rejected",
+		});
+		expect(
+			(await reads.listOsOutputRevisions(core, params)).map((row) => row.id),
+		).toEqual([revision.id]);
 	});
 
 	it("refuses a stale base without changing the revision history or shared receipt", async () => {
