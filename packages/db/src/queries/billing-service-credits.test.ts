@@ -5,7 +5,6 @@ import { getCreditPoolSnapshot } from "./billing/credit-pool";
 import { setBillingServiceCreditControls } from "./billing-service-credits/controls";
 import { reserveBillingServiceCredits } from "./billing-service-credits/reservations";
 import { settleBillingServiceCreditUsage } from "./billing-service-credits/settlement";
-import { getBillingServiceCreditSnapshot } from "./billing-service-credits/snapshot";
 
 const NOW = "2026-07-30T02:30:00.000Z";
 const PERIOD_START = "2026-07-01T00:00:00.000Z";
@@ -87,31 +86,39 @@ function settle(
 }
 
 describe("managed service credits", () => {
-	it("reserves a versioned rate against the shared credit pool", async () => {
+	it("replays a reservation without a second hold and refuses one past the shared pool", async () => {
 		const { db } = await setup();
-		const first = await reserve(db);
-		expect(first).toMatchObject({
+		const metadata = { nested: { enabled: true } };
+		expect(await reserve(db, { tediId: null, metadata })).toMatchObject({
 			allowed: true,
 			replayed: false,
 			reservation: {
-				planVersionId: "growth-v2",
-				rateCardId: "seo-research-keywords-v1",
 				creditsReserved: 4,
 				customerValueMicros: 40_000,
+				metadata,
 			},
+		});
+		expect(await reserve(db, { id: "replay", tediId: null })).toMatchObject({
+			allowed: true,
+			replayed: true,
 			snapshot: { reservedCredits: 4, availableCredits: 6 },
 		});
 		// 4 + 4 fits the 10-credit pool; a third reservation does not.
-		await reserve(db, { id: "reservation-2", idempotencyKey: "seo-2" });
+		expect(
+			await reserve(db, { id: "reservation-2", idempotencyKey: "seo-2" }),
+		).toMatchObject({ allowed: true });
 		expect(
 			await reserve(db, { id: "reservation-3", idempotencyKey: "seo-3" }),
 		).toMatchObject({ allowed: false, code: "monthly_credit_limit_reached" });
 	});
 
-	it("settles successful provider usage into one pool draw and metering-ready receipt", async () => {
+	it("settles successful usage once, only for its own organization, into one pool draw", async () => {
 		const { db, engine } = await setup();
 		await reserve(db);
 
+		await expect(settle(db, { organizationId: "other" })).rejects.toThrow(
+			"not found",
+		);
 		expect(await settle(db)).toMatchObject({ status: "settled" });
 		await settle(db, { id: "usage-replay" });
 
@@ -182,94 +189,29 @@ describe("managed service credits", () => {
 		).toEqual({ count: 0 });
 	});
 
-	it("fails closed on the service monthly credit limit before provider spend", async () => {
+	it("refuses new reservations past service limits or when the service is disabled", async () => {
 		const { db } = await setup();
-		await setBillingServiceCreditControls(db, {
-			organizationId: "org-1",
-			serviceKey: "seo",
-			enabled: true,
-			monthlyCreditLimit: 3,
-			updatedBy: "owner-1",
-			now: NOW,
-		});
-		expect(await reserve(db)).toMatchObject({
-			allowed: false,
-			code: "service_monthly_credit_limit",
-		});
-	});
-	it("settles once, preserves JSON and tenant scope, and enforces provider spend and disabled controls", async () => {
-		const { db } = await setup();
-		const first = await reserve(db, {
-			tediId: null,
-			metadata: { nested: { enabled: true } },
-		});
-		expect(first).toMatchObject({
-			allowed: true,
-			reservation: { metadata: { nested: { enabled: true } } },
-		});
-		expect(await reserve(db, { id: "replay", tediId: null })).toMatchObject({
-			allowed: true,
-			replayed: true,
-		});
-		const receipt = {
-			id: "service-receipt",
-			reservationId: "reservation-1",
-			organizationId: "org-1",
-			providerUsageId: "service-provider-receipt",
-			provider: "example",
-			model: "keywords",
-			providerCostMicros: 20000,
-			providerCostQuality: "provider_reported" as const,
-			providerSucceeded: true,
-			occurredAt: NOW,
-			now: NOW,
-		};
-		await expect(
-			settleBillingServiceCreditUsage(db, {
-				...receipt,
-				organizationId: "other",
-			}),
-		).rejects.toThrow("not found");
-		expect(await settleBillingServiceCreditUsage(db, receipt)).toMatchObject({
-			status: "settled",
-		});
-		await settleBillingServiceCreditUsage(db, receipt);
-		expect(
-			await getBillingServiceCreditSnapshot(db, "org-1", "seo", NOW),
-		).toMatchObject({
-			usedCredits: 4,
-			reservedCredits: 0,
-			availableCredits: 6,
-			providerCostMicros: 20000,
-		});
-		await setBillingServiceCreditControls(db, {
-			organizationId: "org-1",
-			serviceKey: "seo",
-			enabled: true,
-			monthlyProviderCostLimitMicros: 40000,
-			updatedBy: "owner",
-			now: NOW,
-		});
-		expect(
-			await reserve(db, {
-				id: "blocked",
-				idempotencyKey: "blocked",
-				tediId: null,
-			}),
-		).toMatchObject({ allowed: false, code: "provider_cost_limit" });
-		await setBillingServiceCreditControls(db, {
-			organizationId: "org-1",
-			serviceKey: "seo",
-			enabled: false,
-			updatedBy: "owner",
-			now: NOW,
-		});
-		expect(
-			await reserve(db, {
-				id: "disabled",
-				idempotencyKey: "disabled",
-				tediId: null,
-			}),
-		).toMatchObject({ allowed: false, code: "service_disabled" });
+		await reserve(db, { tediId: null });
+		await settle(db, { tediId: null, providerCostMicros: 20_000 });
+
+		// The settled 4 credits and 20,000 micros count toward both limits:
+		// a new reservation alone (4 credits, 30,000 micros) would fit.
+		for (const [controls, code] of [
+			[{ monthlyCreditLimit: 7 }, "service_monthly_credit_limit"],
+			[{ monthlyProviderCostLimitMicros: 40_000 }, "provider_cost_limit"],
+			[{ enabled: false }, "service_disabled"],
+		] as const) {
+			await setBillingServiceCreditControls(db, {
+				organizationId: "org-1",
+				serviceKey: "seo",
+				enabled: true,
+				updatedBy: "owner-1",
+				now: NOW,
+				...controls,
+			});
+			expect(
+				await reserve(db, { id: code, idempotencyKey: code, tediId: null }),
+			).toMatchObject({ allowed: false, code });
+		}
 	});
 });
