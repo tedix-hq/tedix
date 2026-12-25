@@ -1,25 +1,47 @@
-import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type {
+	ConversationWorkCard,
+	WorkNotice,
+	WorkNoticeLink,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkPersonNeed } from "@tedix/db/queries/work-items/person-needs";
 import { isRunStopHeld } from "@tedix/db/queries/work-items/factory-state";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+
+/** What people call each place a change is served from. */
+const SURFACE_NAME: Record<string, string> = {
+	api: "the Tedix API",
+	os: "Tedix OS",
+	mcp: "the Tedix MCP server",
+	tedi: "the tedi service",
+	"tedi-runtime": "the tedi runtime",
+};
+
+const quoted = (title: string) => `“${title.slice(0, 200)}”`;
+
+function workLink(label: string, workItemId: string): WorkNoticeLink {
+	return { label, href: `/work/items/${workItemId}` };
+}
 
 /** Keep evidence on the scoped Check. Never copy runner text into a shared chat. */
 export function liveRunUpdate(
 	item: WorkItem,
 	review: WorkItem | null,
 	expired: boolean,
-) {
+): WorkNotice | undefined {
 	const surface = item.metadata?.shipAndVerify;
 	if (typeof surface !== "string") return;
-	const link = `/work/items/${item.id}`;
+	const title = quoted(item.title);
+	const place = SURFACE_NAME[surface] ?? surface;
 	if (
 		item.disposition === "cancelled" ||
 		isRunStopHeld(item) ||
 		review?.disposition === "cancelled" ||
 		(review && isRunStopHeld(review))
 	)
-		return `Stopped the ship and verify request. ${link}`;
+		return {
+			text: `Stopped ${title} before it was confirmed live. You can ask here to start it again.`,
+		};
 	const last = item.metadata?.reviewLastVerdict;
 	if (item.disposition === "completed") {
 		if (
@@ -29,37 +51,69 @@ export function liveRunUpdate(
 			last.receipt.surface === surface &&
 			typeof last.receipt.sha === "string" &&
 			typeof last.checkWorkItemId === "string"
-		)
-			return `Verified on ${surface} at ${last.receipt.sha}. Evidence: /work/items/${last.checkWorkItemId}. Task: ${link}`;
-		return `Closed without an independent live result. Review the closeout at ${link}`;
+		) {
+			const expected = item.acceptanceContract?.doneLooksLike
+				?.replace(/\s+/g, " ")
+				.trim()
+				.slice(0, 400);
+			return {
+				text: `${title} is live in ${place}, and you can use it now. An independent Check tried it there and it passed${expected ? `: “${expected}”` : "."}`,
+				links: [workLink("View evidence", last.checkWorkItemId)],
+				details: [`Release on ${surface}: ${last.receipt.sha}`],
+			};
+		}
+		return {
+			text: `${title} was closed, but no independent Check confirmed that it works in ${place}. Look at how it was closed before you rely on it.`,
+		};
 	}
 	if (item.handedInAt && item.reviewPolicy === "approval")
-		return `A reviewer must approve the delivery at ${link}`;
+		return {
+			text: `${title} is ready and waits for a reviewer to approve it on the Work Item.`,
+		};
 	const current = review ?? item;
-	const step = `/work/items/${current.id}`;
+	const step = review ? [workLink("Open Check", review.id)] : undefined;
 	const block = current.metadata?.runBlock;
 	if (isRecord(block) && block.version === current.version) {
 		if (block.kind === "deploy" && !block.liveAt)
 			return expired
-				? `Ship has not confirmed ${block.commitSha} on ${surface}. Check the serving revision and Ship receipt at ${step}`
+				? {
+						text: `${title} is on main, but Tedix could not confirm that it is live in ${place}. It may not work there yet.`,
+						links: step,
+						details: [`Commit waiting for release: ${block.commitSha}`],
+					}
 				: undefined;
 		if (
 			block.kind === "capability" &&
 			(block.handoff || block.reroute === false)
 		)
-			return `A runner needs ${block.capability} to continue. Review the missing capability at ${step}`;
+			return {
+				text: `${title} cannot continue until a runner has the access it is missing.`,
+				links: step,
+				details: [`Missing access: ${block.capability}`],
+			};
 	}
 	if (review?.dispatchState === "held" && review.metadata?.reviewStep === "fix")
-		return `The repair limit was reached. The owner must review the remaining findings and decide whether to resume ${step}`;
+		return {
+			text: `${title} still has problems after the allowed number of repairs. Its owner must decide whether to try again.`,
+			links: [workLink("Open repair", review.id)],
+		};
 	if (
 		review?.dispatchState === "held" &&
 		review.metadata?.reviewStep === "check"
 	)
-		return `The independent Check is on hold. Review its last attempt and requeue it when the missing evidence or access is available: ${step}`;
+		return {
+			text: `The independent Check of ${title} is on hold. It can run again once the evidence or access it is missing is available.`,
+			links: step,
+		};
 	if (item.dispatchState === "held" && !item.handedInAt)
-		return `Dispatch is on hold. Review the runner or repair decision at ${step}`;
+		return {
+			text: `${title} is on hold. Its owner must decide how it continues.`,
+		};
 	if (expired)
-		return `Live verification on ${surface} is still open. Inspect the current run and its prerequisites at ${step}`;
+		return {
+			text: `${title} has not been confirmed live in ${place} in the time set for it. The Work Item shows what it is waiting for.`,
+			links: step,
+		};
 }
 
 /**
@@ -86,17 +140,18 @@ export function nextFollowCheck(follow: WorkFollow, now: number) {
 }
 
 function finished(card: ConversationWorkCard) {
-	if (card.check === "pass") return "finished, and its Check passed.";
+	if (card.check === "pass")
+		return "is finished, and an independent Check confirmed the result.";
 	const unchecked =
 		card.check === "fail"
-			? "Its last Check failed."
+			? "Its last Check failed, so review it before you rely on it."
 			: "No Check has confirmed the result.";
 	if (card.attempt?.outcome === "landed_unverified")
 		return `was closed. Its change is on main but is not verified. ${unchecked}`;
 	if (card.landed)
-		return `finished. Its change is on main and the run reported success. ${unchecked}`;
+		return `is finished. Its change is on main and the run reported success. ${unchecked}`;
 	return card.attempt?.outcome === "succeeded"
-		? `finished. The run reported success. ${unchecked}`
+		? `is finished. The run reported success. ${unchecked}`
 		: `was closed as completed. ${unchecked}`;
 }
 
@@ -109,25 +164,33 @@ export function followResult(
 	card: ConversationWorkCard,
 	need: WorkPersonNeed | null,
 	privateChat: boolean,
-): { state: "finished" | "cancelled" | "needs_you"; text: string } | null {
-	const title = `“${card.title.slice(0, 200)}”`;
+	checkWorkItemId?: string | null,
+): (WorkNotice & { state: "finished" | "cancelled" | "needs_you" }) | null {
+	const title = quoted(card.title);
 	if (card.disposition === "cancelled")
 		return { state: "cancelled", text: `${title} was cancelled.` };
 	if (card.disposition === "completed")
-		return { state: "finished", text: `${title} ${finished(card)}` };
+		return {
+			state: "finished",
+			text: `${title} ${finished(card)}`,
+			...(checkWorkItemId && (card.check === "pass" || card.check === "fail")
+				? { links: [workLink("View evidence", checkWorkItemId)] }
+				: {}),
+		};
 	if (!need) return null;
 	const who = privateChat ? "you" : "the person who asked to follow it";
+	const approval = need.kind === "approval";
 	return {
 		state: "needs_you",
-		text:
-			need === "approval"
-				? `${title} is waiting for an approval from ${who}.`
-				: `${title} is waiting for an answer from ${who}.`,
+		text: `${title} is waiting for an ${approval ? "approval" : "answer"} from ${who}.`,
+		links: [
+			{ label: approval ? "Open approval" : "Open question", href: need.href },
+		],
 	};
 }
 
 export function followExpired(card: ConversationWorkCard) {
-	return `“${card.title.slice(0, 200)}” is still open, and the time set for following it has ended.${card.status ? ` ${card.status.explanation}` : ""} Ask again to keep following it.`;
+	return `${quoted(card.title)} is still open, and the time set for following it has ended.${card.status ? ` ${card.status.explanation}` : ""} Ask again to keep following it.`;
 }
 
 /** Names no Work: whoever reads this chat may no longer open it. */

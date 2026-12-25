@@ -6,6 +6,7 @@
  * there. The chat's agent then tells the person in its own words.
  */
 
+import { FINISHED_WORK_REPLY_GUIDANCE } from "@tedix/api-contract/utils/finished-work-reply";
 import { claimAgentRunPersonUpdate } from "@tedix/db/queries/work-items/agent-run-supervision";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -60,7 +61,7 @@ export function agentRunPersonUpdate(
 			tediId: work.stewardId,
 			conversationId,
 			idempotencyKey: `agent-run-update:${work.id}:${window}`,
-			content: `[System: while checking on the agent run for "${work.title}", which you started from this chat, you decided the person should know the following. Tell them in your own words. Do not start new work.] ${text}`,
+			content: `[System: while checking on the agent run for "${work.title}", which you started from this chat, you decided the person should know the following. Tell them in your own words. Do not start new work. ${FINISHED_WORK_REPLY_GUIDANCE}] ${text}`,
 		};
 	if (conversationId.startsWith("home:"))
 		return {
@@ -68,7 +69,7 @@ export function agentRunPersonUpdate(
 			organizationId: work.orgId,
 			conversationId,
 			idempotencyKey: `agent-run-update-${work.id}-${window}`,
-			content: `[System: the tedi that started the agent run for "${work.title}" from this chat has an update for the person. Tell the person. Do not start new work.] ${text}`,
+			content: `[System: the tedi that started the agent run for "${work.title}" from this chat has an update for the person. Tell the person. Do not start new work. ${FINISHED_WORK_REPLY_GUIDANCE}] ${text}`,
 		};
 	return null;
 }

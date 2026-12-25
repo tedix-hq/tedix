@@ -162,7 +162,9 @@ describe("settling an agent run started from a tedi chat", () => {
 				tediId: "tedi-1",
 				conversationId: sessionKey,
 				idempotencyKey: "agent-run-ended:attempt-1",
-				content: `The run for "Rename the button" ended: cancelled. Stopped by the person. Task: /work/items/${id}`,
+				content: expect.stringContaining(
+					`The run for "Rename the button" ended: cancelled. Stopped by the person. Task: /work/items/${id}`,
+				),
 				metadata: { source: "agent-run-ended", dispatchMode: "async" },
 			});
 			const events = await settleEvents();

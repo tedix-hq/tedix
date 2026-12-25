@@ -13,7 +13,6 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { Link } from "@/components/kumo/link";
 import { ChatCard } from "@/components/workspace-chat-card";
 import {
 	StagedChangesCard,
@@ -51,6 +50,7 @@ import { ContinueInNewChatButton } from "./continue-in-new-chat-button";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { TurnAttachments } from "./workspace-chat-turn-attachments";
 import { TurnPrompt } from "./workspace-chat-turn-prompt";
+import { WorkspaceChatNotice } from "./workspace-chat-notice";
 import { WorkReportHistory } from "./workspace-chat-work-report-history";
 import {
 	isTurnStopped,
@@ -409,19 +409,7 @@ export function TurnView({
 						{onToggleReply &&
 						turn.status === "done" &&
 						foldedReply ? null : turn.plainNotice ? (
-							<p>
-								{turn.reply}
-								{turn.noticeWorkItemId ? (
-									<>
-										{" "}
-										<Link
-											href={`/work/items/${encodeURIComponent(turn.noticeWorkItemId)}`}
-										>
-											Open Work Item
-										</Link>
-									</>
-								) : null}
-							</p>
+							<WorkspaceChatNotice turn={turn} />
 						) : latest &&
 						  turn.status === "done" &&
 						  turn.reply.includes("/work?") ? (
@@ -509,7 +497,7 @@ export function TurnView({
 											: null}
 										<div className="workspace-chat-prose">
 											{report.plainNotice ? (
-												<p>{report.reply}</p>
+												<WorkspaceChatNotice turn={report} />
 											) : (
 												<ChatMarkdown content={report.reply} />
 											)}

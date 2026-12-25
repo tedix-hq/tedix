@@ -29,6 +29,7 @@ import type {
 	ConversationWorkCard,
 	StartWorkspaceRun,
 	TrackWorkDraft,
+	WorkNoticeLink,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type {
 	StagedOutputPreview,
@@ -310,11 +311,15 @@ export type WorkspaceChatLedgerEvent =
 			title?: string;
 			turnId: string;
 			text: string;
+			/** Release and run facts, shown in a closed section. */
+			details?: string[];
 	  })
 	| (Stamped & {
 			type: "reminder.posted";
 			turnId: string;
 			text: string;
+			links?: WorkNoticeLink[];
+			details?: string[];
 			/** The item a one-time Work notice is about; plain reminders have none. */
 			workItemId?: string;
 	  })

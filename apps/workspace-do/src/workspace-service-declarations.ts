@@ -177,11 +177,11 @@ interface Work {
   /**
    * Only when the person asks to follow an item. Post one update in this chat when it finishes, is cancelled or needs
    * that person, or when the follow expires (default 168 hours, maximum 720). It also shows the live Work card.
-   * Any status other than "following" means nothing is being followed: \`update\` is the answer to give now.
+   * Any status other than "following" means nothing is being followed: \`update\` is the answer to give now, with its \`links\`.
    */
   follow(input: { workItemId: string; expiresInHours?: number }): Promise<
     | { status: "following"; workItemId: string; url: string; expiresAt: string; now: string }
-    | { status: "finished" | "cancelled" | "needs_you"; workItemId: string; url: string; update: string }
+    | { status: "finished" | "cancelled" | "needs_you"; workItemId: string; url: string; update: string; links?: Array<{ label: string; href: string }> }
   >;
   /** Stop a follow the same person asked for in this chat. The Work itself is not changed. */
   unfollow(input: { workItemId: string }): Promise<{ cancelled: boolean }>;

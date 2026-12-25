@@ -3,6 +3,7 @@ import {
 	type PollWorkStateChangesResultSchema,
 } from "@tedix/api-contract/schemas/mcp-events";
 import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
+import { FINISHED_WORK_REPLY_GUIDANCE } from "@tedix/api-contract/utils/finished-work-reply";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { z } from "zod";
 import { RUN_LESSON_INSTRUCTION } from "./run-report";
@@ -14,6 +15,8 @@ export type WorkChange = z.infer<
 export type WorkReportDetails = {
 	attemptSummary: string | null;
 	checkFindings: string | null;
+	/** The Check whose verdict the Work Item carries. */
+	checkWorkItemId?: string | null;
 };
 
 export function settledAttemptId(card: ConversationWorkCard) {
@@ -36,7 +39,7 @@ export function conversationWorkReport(
 				JSON.stringify(previous.card[key as keyof typeof fields]),
 		),
 	);
-	const { attemptSummary, checkFindings } = current.details;
+	const { attemptSummary, checkFindings, checkWorkItemId } = current.details;
 	const attemptId = settledAttemptId(current.card);
 	const settled = attemptId !== settledAttemptId(previous.card);
 	const checked = events.some((event) =>
@@ -47,8 +50,10 @@ export function conversationWorkReport(
 	const lessonAttemptId = settled && attemptSummary ? attemptId : undefined;
 	const message = [
 		"Give a brief update about only the new changes listed below. Explain a new Check verdict if new findings give a reason. Relay a newly opened or changed question. Never answer for the person, change Work, or start a run.",
+		FINISHED_WORK_REPLY_GUIDANCE,
 		...(lessonAttemptId ? [RUN_LESSON_INSTRUCTION] : []),
 		`Work Item: /work/items/${workItemId}`,
+		...(checkWorkItemId ? [`Check: /work/items/${checkWorkItemId}`] : []),
 		wrapUntrustedInput(
 			JSON.stringify({
 				events: events.map((event) => ({

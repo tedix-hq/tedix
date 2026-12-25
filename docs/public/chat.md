@@ -130,13 +130,17 @@ needs you, for example "Follow this task and tell me when it is done". You can
 then leave. The chat gets one message with a link to the Work Item when the
 first of these happens:
 
-- **It finished.** The message says whether a Check passed. A change that is on
-  main but was not verified is described that way.
+- **It finished.** The message says whether a Check passed and links its
+  evidence. A change that is on main but was not verified is described that way.
 - **It was cancelled.**
-- **It needs you.** A question or approval is waiting for you. The agent never
-  answers or approves it for you.
+- **It needs you.** A question or approval is waiting for you, and the message
+  links it. The agent never answers or approves it for you.
 - **The follow ended.** It lasts 7 days unless you ask for another period, up
   to 30 days.
+
+When an agent reports finished work, the first lines say what changed and what
+you can do now. Release IDs, file paths and test output are under **Details**,
+which stays closed until you open it.
 
 If the Work Item has already finished or already needs you, the agent says so
 at once. Ask it to stop following at any time. If the chat can no longer open

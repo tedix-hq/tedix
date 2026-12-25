@@ -3,6 +3,7 @@ import type {
 	ConversationWorkLink,
 	ConversationWorkStatus,
 	FollowWorkReceipt,
+	WorkNotice,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
@@ -236,7 +237,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 			throw new CallNotApplied(
 				"No Work Item with this id is reachable from this chat",
 			);
-		const { card } = await readConversationWorkCard(
+		const { card, details } = await readConversationWorkCard(
 			coreQueryDb(host.env),
 			item,
 			null,
@@ -247,9 +248,15 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 			card,
 			await readNeed(item, requesterId),
 			privateChat,
+			details.checkWorkItemId,
 		);
 		if (result)
-			return { ...receipt, status: result.state, update: result.text };
+			return {
+				...receipt,
+				status: result.state,
+				update: result.text,
+				...(result.links ? { links: result.links } : {}),
+			};
 
 		await linkConversationWork(scope, turn, workItemId, true);
 		const now = Date.now();
@@ -458,8 +465,9 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				!host.store.get(`conversation-transfer:${link.conversationId}`)
 					? follow
 					: undefined;
-			const result = due && followResult(card, need, privateChat);
-			const update =
+			const result =
+				due && followResult(card, need, privateChat, details.checkWorkItemId);
+			const update: WorkNotice | undefined =
 				(due && current.liveRun
 					? liveRunUpdate(
 							item,
@@ -467,9 +475,9 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 							Date.parse(due.expiresAt) <= Date.now(),
 						)
 					: undefined) ??
-				result?.text ??
+				result ??
 				(due && Date.parse(due.expiresAt) <= Date.now()
-					? followExpired(card)
+					? { text: followExpired(card) }
 					: undefined);
 			const reconcileAt =
 				follow && !update
@@ -508,7 +516,9 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 							type: "reminder.posted",
 							turnId: `work-follow:${follow.id}`,
 							workItemId: link.workItemId,
-							text: update,
+							text: update.text,
+							links: update.links,
+							details: update.details,
 						});
 				});
 			}

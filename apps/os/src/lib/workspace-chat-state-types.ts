@@ -4,6 +4,7 @@ import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
+	WorkNoticeLink,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
@@ -180,6 +181,9 @@ export type ChatTurn = {
 	plainNotice?: true;
 	/** The Work Item a plain notice links to. */
 	noticeWorkItemId?: string;
+	/** What else a plain notice links to, and the facts it keeps closed. */
+	noticeLinks?: WorkNoticeLink[];
+	noticeDetails?: string[];
 	/** A run started here asks a question: its card, to answer it here. */
 	agentRunAsk?: { workItemId: string; title: string; executor: string };
 	workCards?: Record<string, { card: ConversationWorkCard; seq: number }>;

@@ -1361,6 +1361,46 @@ describe("WorkspaceChat", () => {
 		]);
 	});
 
+	it("keeps release facts of a finished Work notice closed until opened", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const sha = "b".repeat(40);
+		act(() =>
+			fake.feed([
+				{
+					seq: 1,
+					at,
+					conversationId: "c1",
+					type: "reminder.posted",
+					turnId: "reminder-1",
+					text: "“Paging” is live in Tedix OS, and you can use it now.",
+					workItemId: "w1",
+					links: [
+						{ label: "View evidence", href: "/work/items/check1" },
+						{ label: "Elsewhere", href: "//example.test/x" },
+					],
+					details: [`Release on os: ${sha}`],
+				},
+			]),
+		);
+		const prose = host.querySelector(".workspace-chat-prose")!;
+		expect(
+			[...prose.querySelectorAll("a")].map((link) => [
+				link.textContent,
+				link.getAttribute("href"),
+			]),
+		).toEqual([
+			["View evidence", "/work/items/check1"],
+			["Open Work Item", "/work/items/w1"],
+		]);
+		expect(prose.textContent).not.toContain(sha);
+		const details = [...prose.querySelectorAll("button")].find(
+			(button) => button.textContent === "Details",
+		)!;
+		act(() => details.click());
+		expect(prose.textContent).toContain(sha);
+	});
+
 	it("never shows a recorded turn error the workspace did not sort", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

@@ -1,4 +1,5 @@
 import type { MemoryPolicy } from "@tedix/api-contract/schemas/memory-policy";
+import { FINISHED_WORK_REPLY_GUIDANCE } from "@tedix/api-contract/utils/finished-work-reply";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
 export const RUN_LESSON_INSTRUCTION =
@@ -92,14 +93,32 @@ export const RUN_OUTCOME_LINE: Record<EndedReport["outcome"], string> = {
 	cancelled: "Run stopped",
 };
 
+const RUN_NOTICE: Record<EndedReport["outcome"], string> = {
+	succeeded: "is finished. Open the Work Item to see the result.",
+	landed_unverified:
+		"is on main, but nobody has confirmed yet that it works. Open the Work Item to see what is left to check.",
+	failed:
+		"did not finish. The reason is in Details. You can ask here for another try.",
+	cancelled: "was stopped before it finished. You can ask here to start again.",
+};
+
 /** The plain notice when no turn can report the run. */
-export function runEndedNotice(report: EndedReport): string {
-	const note = report.result
-		.replace(/\s+/g, " ")
-		.trim()
-		.slice(0, 500)
-		.replace(/[.\s]+$/, "");
-	return `The run for "${report.title}" ended: ${report.outcome === "landed_unverified" ? "landed, not verified" : report.outcome}.${note ? ` ${note}.` : ""} Task: /work/items/${report.workItemId}`;
+export function runEndedNotice(report: EndedReport) {
+	const line = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 500);
+	const result = line(report.result);
+	const details = [
+		...(result ? [`Result: ${result}`] : []),
+		...(report.unverified ? [`Not verified: ${line(report.unverified)}`] : []),
+		...(report.commits.length ? [`Commits: ${report.commits.join(", ")}`] : []),
+	];
+	const said =
+		report.outcome === "failed" && !details.length
+			? "did not finish and gave no reason. You can ask here for another try."
+			: RUN_NOTICE[report.outcome];
+	return {
+		text: `“${report.title}” ${said}`,
+		...(details.length ? { details } : {}),
+	};
 }
 
 /**
@@ -107,10 +126,11 @@ export function runEndedNotice(report: EndedReport): string {
  * turn only writes the reply.
  */
 export function runReportPrompt(report: EndedReport): string {
-	const link = `/work/items/${report.workItemId}`;
 	return [
-		`The agent run "${report.title}" that was started from this conversation has ended: ${report.outcome === "landed_unverified" ? "landed, not verified" : report.outcome}. Tell the person in a short reply, without being asked: the outcome; what changed (each commit SHA with its title when the result names it, else the result itself); what is still unverified; and the link ${link}.${report.outcome === "failed" ? " Give the real reason it failed, from the result." : ""} This reply only reports: do not run code, call tools, ask for approval or start new work. If the person wants more, they will ask.`,
+		`The agent run "${report.title}" that was started from this conversation has ended: ${report.outcome === "landed_unverified" ? "landed, not verified" : report.outcome}. Tell the person in a short reply, without being asked: the outcome, what changed and what is still unverified.${report.outcome === "failed" ? " Give the real reason it failed, from the result." : ""} This reply only reports: do not run code, call tools, ask for approval or start new work. If the person wants more, they will ask.`,
+		FINISHED_WORK_REPLY_GUIDANCE,
 		RUN_LESSON_INSTRUCTION,
+		`Work Item: /work/items/${report.workItemId}`,
 		`Commits landed: ${report.commits.length ? report.commits.join(", ") : "none recorded"}`,
 		`Unverified: ${report.unverified ? wrapUntrustedInput(report.unverified, "agent_run") : "nothing reported"}`,
 		`Result: ${report.result.trim() ? wrapUntrustedInput(report.result, "agent_run") : "none reported"}`,

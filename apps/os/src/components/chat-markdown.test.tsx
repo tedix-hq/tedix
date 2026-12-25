@@ -41,6 +41,18 @@ function render(content: string): string {
 	return renderToStaticMarkup(<ChatMarkdown content={content} />);
 }
 
+describe("ChatMarkdown details", () => {
+	it("keeps a details block closed and leaves the words and links before it open", () => {
+		const html = render(
+			"Paging works now. [Open Work Item](/work/items/w1)\n\n```details\n- Commit: abc123\n```",
+		);
+		expect(html).toContain('href="/work/items/w1"');
+		expect(html).toContain("Details");
+		expect(html).toContain('aria-expanded="false"');
+		expect(html).not.toContain("abc123");
+	});
+});
+
 describe("ChatMarkdown links", () => {
 	it("opens https links in a new tab with rel=noopener", () => {
 		const html = render("[docs](https://docs.tedix.dev/x)");

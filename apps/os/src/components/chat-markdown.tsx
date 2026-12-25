@@ -3,6 +3,7 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	Children,
 	cloneElement,
+	type ComponentProps,
 	isValidElement,
 	type MouseEvent,
 	type ReactElement,
@@ -10,7 +11,10 @@ import {
 	useContext,
 	useState,
 } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, {
+	type Components,
+	type ExtraProps,
+} from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Button } from "@/components/kumo/button";
 import { CodeBlock, CodeInline } from "@/components/kumo/code";
@@ -24,6 +28,8 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { toast } from "@/components/kumo/toast";
+import { CHAT_DETAILS_LANGUAGE } from "@tedix/api-contract/utils/finished-work-reply";
+import { ChatReplyDetails } from "./chat-reply-details";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { outputIdFromHref } from "@/lib/output-navigation";
 import {
@@ -197,6 +203,24 @@ function isPlainPrimaryClick(event: MouseEvent<HTMLAnchorElement>): boolean {
 	);
 }
 
+/**
+ * A fenced block of a reply. A `details` fence is the reply's closed section,
+ * written as Markdown. This stays one component across renders, so an open
+ * section or an unfolded block does not close while the chat updates.
+ */
+function ReplyBlock({ node, children }: ComponentProps<"pre"> & ExtraProps) {
+	const fenced = fencedCode(node as MarkdownNode | undefined);
+	if (!fenced)
+		return <pre className="max-w-full overflow-x-auto">{children}</pre>;
+	if (fenced.lang === CHAT_DETAILS_LANGUAGE)
+		return (
+			<ChatReplyDetails>
+				<ChatMarkdown content={fenced.code} />
+			</ChatReplyDetails>
+		);
+	return <ChatCodeBlock code={fenced.code} fold={false} lang={fenced.lang} />;
+}
+
 /** Safe rich-text rendering for durable chat content. Raw HTML remains text. */
 export function ChatMarkdown({
 	content,
@@ -312,18 +336,7 @@ export function ChatMarkdown({
 					),
 					// `react-markdown` renders a fenced block as `pre > code`, so the
 					// block is claimed here and `ChatCodeBlock` brings its own `<pre>`.
-					pre: ({ node, children }) => {
-						const fenced = fencedCode(node as MarkdownNode | undefined);
-						return fenced ? (
-							<ChatCodeBlock
-								code={fenced.code}
-								fold={false}
-								lang={fenced.lang}
-							/>
-						) : (
-							<pre className="max-w-full overflow-x-auto">{children}</pre>
-						);
-					},
+					pre: ReplyBlock,
 					code: ({ children }) => <CodeInline>{children}</CodeInline>,
 					a: ({ href, children }) => {
 						const resolved = resolveChatMarkdownHref(href);

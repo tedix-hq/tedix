@@ -9,7 +9,11 @@ import {
 	workItems,
 } from "../../schema-pg/core";
 
-export type WorkPersonNeed = "answer" | "approval";
+export type WorkPersonNeed = {
+	kind: "answer" | "approval";
+	/** The page where the person answers or decides it. */
+	href: string;
+};
 
 /**
  * What this Work, or its open Check, waits for from this exact person. A
@@ -99,6 +103,10 @@ export async function readWorkPersonNeed(
 			)
 			.limit(1),
 	]);
-	if (proposal || tool) return "approval";
-	return ask ? "answer" : null;
+	const approvals = "/work?tab=needs-you&type=approvals";
+	if (proposal)
+		return { kind: "approval", href: `${approvals}&proposal=${proposal.id}` };
+	if (tool)
+		return { kind: "approval", href: `${approvals}&approval=${tool.id}` };
+	return ask ? { kind: "answer", href: `/work/interactions/${ask.id}` } : null;
 }

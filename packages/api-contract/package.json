@@ -417,6 +417,7 @@
 		"./contracts/work-scheduler": "./src/contracts/work-scheduler.ts",
 		"./contracts/workflows": "./src/contracts/workflows.ts",
 		"./errors": "./src/errors.ts",
+		"./utils/finished-work-reply": "./src/utils/finished-work-reply.ts",
 		"./utils/generated-reply-guidance": "./src/utils/generated-reply-guidance.ts",
 		"./utils/generated-reply-spec": "./src/utils/generated-reply-spec.ts",
 		"./generated/layout-catalog-prompt": "./src/generated/layout-catalog-prompt.ts",

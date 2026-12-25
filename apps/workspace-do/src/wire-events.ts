@@ -5,6 +5,7 @@ import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/worksp
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
+	WorkNoticeLink,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunRef } from "./env";
 import type { InvestigationBlockCode } from "./machine";
@@ -87,6 +88,7 @@ export type WireEventBody =
 			type: "agent_run.ended";
 			turnId: string;
 			text: string;
+			details?: string[];
 			workItemId?: string;
 			title?: string;
 	  }
@@ -94,6 +96,8 @@ export type WireEventBody =
 			type: "reminder.posted";
 			turnId: string;
 			text: string;
+			links?: WorkNoticeLink[];
+			details?: string[];
 			workItemId?: string;
 	  }
 	/** A run started here asks the person a question; its card takes the answer. */

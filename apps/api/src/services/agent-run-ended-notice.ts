@@ -4,6 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/work-attempts";
 import { createRouterClient } from "@orpc/server";
 import { z } from "zod";
+import { FINISHED_WORK_REPLY_GUIDANCE } from "@tedix/api-contract/utils/finished-work-reply";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-run-sources";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
@@ -130,7 +131,7 @@ export function agentRunEndedMessage(
 	return {
 		...chat,
 		idempotencyKey: `agent-run-ended:${attempt.id}`,
-		content,
+		content: `[System: an agent run you started from this chat has ended. Tell the person the result. ${FINISHED_WORK_REPLY_GUIDANCE}] ${content}`,
 	};
 }
 
@@ -172,7 +173,7 @@ export function agentRunEndedHomeMessage(
 		conversationId,
 		delegateToTediId: work.stewardId,
 		idempotencyKey: `agent-run-ended-${attempt.id}`,
-		content: `[System: an agent run that a tedi started from this chat has ended. Tell the person the result. Do not start new work.] ${sentence}`,
+		content: `[System: an agent run that a tedi started from this chat has ended. Tell the person the result. Do not start new work. ${FINISHED_WORK_REPLY_GUIDANCE}] ${sentence}`,
 	};
 }
 

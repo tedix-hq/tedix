@@ -78,6 +78,8 @@ export function reduceTurnCardEvent(
 			return place(event.turnId)((turn) => ({
 				...turn,
 				...(workItemId ? { noticeWorkItemId: workItemId } : {}),
+				noticeLinks: event.links,
+				noticeDetails: event.details,
 				reply:
 					workItemId && event.text.endsWith(savedLink)
 						? event.text.slice(0, -savedLink.length)
@@ -95,6 +97,8 @@ export function reduceTurnCardEvent(
 				...(event.workItemId && event.title
 					? { runReport: { workItemId: event.workItemId, title: event.title } }
 					: {}),
+				...(event.workItemId ? { noticeWorkItemId: event.workItemId } : {}),
+				noticeDetails: event.details,
 				reply: event.text,
 				replyMessageId: event.turnId,
 				replyDone: true,

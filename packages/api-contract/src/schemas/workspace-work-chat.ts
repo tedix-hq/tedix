@@ -66,10 +66,31 @@ export const FollowWorkSchema = z.strictObject({
 export const UnfollowWorkSchema = z.strictObject({
 	workItemId: WorkCommentWatchItemId,
 });
+
+/** A page of this app a notice points to, named by what the person does there. */
+export interface WorkNoticeLink {
+	label: string;
+	href: string;
+}
+
+/**
+ * What a notice about Work says: plain words, links beside the Work Item's own,
+ * and release or test facts that chat keeps in a closed section.
+ */
+export interface WorkNotice {
+	text: string;
+	links?: WorkNoticeLink[];
+	details?: string[];
+}
+
 export type FollowWorkReceipt = { workItemId: string; url: string } & (
 	| { status: "following"; expiresAt: string; now: string }
 	/** Nothing is left to wait for: `update` is the one update. */
-	| { status: "finished" | "cancelled" | "needs_you"; update: string }
+	| {
+			status: "finished" | "cancelled" | "needs_you";
+			update: string;
+			links?: WorkNoticeLink[];
+	  }
 );
 
 export interface ConversationWorkCard {

@@ -4003,6 +4003,12 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 	]);
 	expect((await follow(ids.asks, asked.conversationId)).value).toMatchObject({
 		status: "needs_you",
+		links: [
+			{
+				label: "Open question",
+				href: expect.stringMatching(/^\/work\/interactions\/[\w-]+$/),
+			},
+		],
 	});
 
 	const stopped = await follow(ids.stopped);
@@ -4881,7 +4887,18 @@ test.each(["cancel", "pass"])(
 		await deliver();
 		const notices = ofType(await events(), "reminder.posted");
 		expect(notices).toHaveLength(1);
-		expect(notices[0]?.text).toContain(outcome === "cancel" ? "Stopped" : sha);
+		// The release ID stays in the closed details, never in the words.
+		expect(notices[0]?.text).not.toMatch(/\/work\/|b{40}/);
+		expect(notices[0]).toMatchObject(
+			outcome === "cancel"
+				? { workItemId, text: expect.stringContaining("Stopped") }
+				: {
+						workItemId,
+						text: "“Paging” is live in Tedix OS, and you can use it now. An independent Check tried it there and it passed: “Next opens page two in production”",
+						links: [{ label: "View evidence", href: "/work/items/proof" }],
+						details: [`Release on os: ${sha}`],
+					},
+		);
 		expect(
 			ofType(await events(), "turn.started").filter((event) => event.runReport),
 		).toHaveLength(0);

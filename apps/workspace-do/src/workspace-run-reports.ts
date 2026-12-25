@@ -834,7 +834,7 @@ export function createWorkspaceRunReports(host: Host) {
 			notice({
 				type: "agent_run.ended",
 				turnId: noticeId,
-				text: runEndedNotice(report),
+				...runEndedNotice(report),
 				workItemId: report.workItemId,
 				title: report.title,
 			});

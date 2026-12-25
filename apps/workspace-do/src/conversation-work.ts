@@ -189,6 +189,11 @@ export async function readConversationWorkCard(
 				: null,
 		},
 		details: {
+			checkWorkItemId:
+				isRecord(item.metadata?.reviewLastVerdict) &&
+				typeof item.metadata.reviewLastVerdict.checkWorkItemId === "string"
+					? item.metadata.reviewLastVerdict.checkWorkItemId
+					: null,
 			attemptSummary: attempt?.summary?.slice(0, 2_500) || null,
 			checkFindings:
 				Array.isArray(findings) && findings.length
