@@ -298,8 +298,8 @@ export const billingContract = oc
 				path: "/tedis/{tediId}/credits",
 				summary: "Get a tedi's monthly credit cap",
 				description:
-					"Anyone who can read tedis: return one tedi's credits used this billing period, its monthly cap, the credits left under it, and when it renews (periodEnd). The cap is null when the tedi has no cap.",
-				mcp: { endpointScope: true, scope: "mcp:tedis.read" },
+					"Return one tedi's credits used this billing period, its monthly cap, the credits left under it, and when it renews (periodEnd). The cap is null when the tedi has no cap. Tedis are refused, because other people can read their answers: link Usage (/usage) instead.",
+				mcp: { endpointScope: true, scope: "mcp:billing.read" },
 			})
 			.input(z.object({ tediId: z.string().min(1).max(255) }))
 			.output(CreditAllowanceSchema),

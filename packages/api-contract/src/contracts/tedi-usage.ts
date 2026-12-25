@@ -247,8 +247,8 @@ export const tediUsageContract = oc
 				path: "/{tediId}/usage",
 				summary: "Get tedi token usage and efficiency analysis",
 				description:
-					"Returns token usage totals, efficiency metrics, optimization recommendations, and daily cost history for a tedi over a configurable time period, ingested directly from AI Gateway logs.",
-				mcp: { scope: "mcp:tedis.read" },
+					"Returns token usage totals, efficiency metrics, optimization recommendations, and daily cost history for a tedi over a configurable time period, ingested directly from AI Gateway logs. Tedis are refused, because other people can read their answers: link Usage (/usage) instead.",
+				mcp: { scope: "mcp:billing.read" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -269,8 +269,8 @@ export const tediUsageContract = oc
 				path: "/{tediId}/call-costs",
 				summary: "Get per-model call cost attribution",
 				description:
-					"Returns direct per-call cost rows ingested from AI Gateway logs (one row per gateway log row), with a per-model summary for billing attribution.",
-				mcp: { scope: "mcp:tedis.read" },
+					"Returns direct per-call cost rows ingested from AI Gateway logs (one row per gateway log row), with a per-model summary for billing attribution. Tedis are refused, because other people can read their answers: link Usage (/usage) instead.",
+				mcp: { scope: "mcp:billing.read" },
 			})
 			.input(
 				TediIdParamSchema.extend({

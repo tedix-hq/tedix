@@ -8,7 +8,7 @@
 export const BILLING_FIGURES_PATH = "/usage";
 
 const FIGURE_ENDPOINT =
-	/^(?:billing|orgUsage|mcpPayments)\/|^dispatcherHealth\/(?:list|getRunnerPolicy|listRunnerPolicyRevisions|getProviderKeySpend)$/;
+	/^(?:billing|orgUsage|mcpPayments|tediUsage)\/|^dispatcherHealth\/(?:list|getRunnerPolicy|listRunnerPolicyRevisions|getProviderKeySpend)$|^osCompute\/posture$|\/(?:conversationCharges|readConversationCharges)$/;
 /** The public price list, the same for every organization. */
 const PRICE_LIST_ENDPOINTS = ["billing/listPlans", "billing/listTopUpPacks"];
 
@@ -20,7 +20,19 @@ export function endpointReturnsBillingFigures(endpoint: unknown): boolean {
 	);
 }
 
+/** Reads behind a wider scope than billing, listed after the first release. */
+export const WIDER_SCOPE_FIGURE_TOOLS = [
+	"get_call_costs",
+	"get_my_credits",
+	"get_os_compute_posture",
+	"get_tedi_credits",
+	"get_tedi_usage",
+	"get_workspace_conversation_charges",
+	"read_conversation_charges",
+] as const;
+
 export const BILLING_FIGURE_TOOLS = [
+	...WIDER_SCOPE_FIGURE_TOOLS,
 	"get_agent_usage",
 	"get_billing_ledger",
 	"get_billing_overview",

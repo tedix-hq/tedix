@@ -12,7 +12,7 @@ import {
 } from "./withheld-billing";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 11;
+export const WORKSPACE_SCHEMA_VERSION = 12;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -160,7 +160,7 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		)
 			storage.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 	}
-	withholdStoredBillingFigures(storage);
+	withholdStoredBillingFigures(storage, version);
 	storage.run(
 		"INSERT OR REPLACE INTO workspace_schema_version (slot, version, applied_at) VALUES (1, ?, ?)",
 		WORKSPACE_SCHEMA_VERSION,

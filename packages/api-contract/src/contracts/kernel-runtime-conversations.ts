@@ -334,8 +334,8 @@ export const kernelRuntimeConversationsContract = {
 			path: "/conversations/{conversationId}/charges",
 			summary: "Read a Tedix Home conversation's credit usage",
 			description:
-				"Sums the Tedix credits recorded for the conversation's runs and their delegated child runs. Unsettled usage is not included.",
-			mcp: { scope: "mcp:tedis.read" },
+				"Sums the Tedix credits recorded for the conversation's runs and their delegated child runs. Unsettled usage is not included. Tedis are refused, because other people can read their answers.",
+			mcp: { scope: "mcp:billing.read" },
 		})
 		.input(ReadHomeConversationChargesInputSchema)
 		.output(HomeConversationChargesSchema),

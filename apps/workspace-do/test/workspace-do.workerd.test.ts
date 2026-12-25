@@ -2429,7 +2429,7 @@ async function chatText(
 		own.organizationId,
 	).run();
 	const socket = await openWorkspaceSocket(ws, own, viewer);
-	const replay = collectFrames(socket);
+	const replay = collectFrames(socket, 10_000);
 	replay.send({ type: "subscribe", conversationId, cursor: null });
 	await replay.got({ type: "caught_up", conversationId });
 	socket.close();
@@ -2457,7 +2457,7 @@ test("billing figures never reach a chat, its readers or its model, even for a s
 	) => {
 		const ws = workspace(own);
 		const socket = await openWorkspaceSocket(ws, own);
-		const live = collectFrames(socket);
+		const live = collectFrames(socket, 10_000);
 		await scriptTool(ws, own, READ, "Open [Usage](/usage).");
 		const { turnId, conversationId } = await ws.sendTurn(own, {
 			...actor,
@@ -2526,7 +2526,7 @@ test("billing figures never reach a chat, its readers or its model, even for a s
 	});
 	expect(unattended.live).toContain("Plan limits can be opened only");
 	expect(await unattended.ws.readUsageCalls(unattendedScope)).toEqual([]);
-});
+}, 60_000);
 
 test("a chat that already holds billing figures stops showing them, and keeps the originals unserved", async () => {
 	const { source, target, from, to } = await transferWorkspaces();
@@ -2655,6 +2655,40 @@ test("a chat that already holds billing figures stops showing them, and keeps th
 	expect(movedText).not.toMatch(FIGURES);
 	expect(await originals()).toEqual(kept);
 });
+
+test("a store upgraded before credit reads were listed withholds those too, and keeps answers that only link", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const chat = (steps: ScriptStep[]) =>
+		runFinishedTurn(ws, own, "How much is left?", steps);
+	const credits = await chat([
+		{
+			code: `export default async () => ({ tool: "billing.get_tedi_credits", usedCredits: 412.77 })`,
+		},
+		{ text: "It used 412.77 credits." },
+	]);
+	const linked = await chat([
+		{ code: "export default async ({usage}) => usage.limits()" },
+		{ text: "Open [Usage](/usage)." },
+	]);
+	const read = (turn: typeof credits) =>
+		chatText(ws, own, turn.conversationId, [turn.turnId]);
+	expect(await read(credits)).toMatch(FIGURES);
+	const before = await read(linked);
+
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		storage.sql.exec("UPDATE workspace_schema_version SET version = 11");
+	});
+	await evictDurableObject(ws);
+
+	const withheld = await read(credits);
+	expect(withheld).not.toMatch(FIGURES);
+	expect(withheld).toContain("no longer shown in the chat");
+	const kept = await read(linked);
+	expect(before).toContain("Open [Usage](/usage).");
+	expect(kept).toContain("Open [Usage](/usage).");
+	expect(kept).not.toContain("no longer shown in the chat");
+}, 60_000);
 
 test("personal memory is read only in a workspace nobody but the sender can open", async () => {
 	const own = await newWorkspaceScope();

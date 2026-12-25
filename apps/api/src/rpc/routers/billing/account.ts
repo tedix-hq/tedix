@@ -208,6 +208,7 @@ export const getOverviewContract = os.getOverview
 export const getMyCreditsContract = os.getMyCredits
 	.use(withAuth)
 	.use(withFleetAuthority)
+	.use(withPrivateBillingFigures)
 	.use(
 		withAuthorization(
 			{
@@ -234,7 +235,7 @@ export const getMyCreditsContract = os.getMyCredits
 export const getTediCreditsContract = os.getTediCredits
 	.use(withAuth)
 	.use(withFleetAuthority)
-	.use(withAuthorization("tedis:read", "tedis:read"))
+	.use(withAuthorization("tedis:read", "billing:read"))
 	.handler(async ({ context, input }) => {
 		const organizationId = billingOrganization(context);
 		const tedi = await getTediByIdForOrganization(

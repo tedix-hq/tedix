@@ -206,7 +206,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		metered: false,
 	},
 	"billing/getMyCredits": { endpointScope: true, scope: "mcp:apps.read" },
-	"billing/getTediCredits": { endpointScope: true, scope: "mcp:tedis.read" },
+	"billing/getTediCredits": { endpointScope: true, scope: "mcp:billing.read" },
 	"billing/getDailyUsage": { endpointScope: true, scope: "mcp:billing.read" },
 	"billing/getAgentUsage": { endpointScope: true, scope: "mcp:billing.read" },
 	"billing/getUsageLimits": {
@@ -765,7 +765,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		homeScope: "mcp:messaging.write",
 		endpointScope: "mcp:tedis.write",
 	},
-	"kernelRuntime/readConversationCharges": { scope: "mcp:tedis.read" },
+	"kernelRuntime/readConversationCharges": { scope: "mcp:billing.read" },
 	"kernelRuntime/listConversationWaits": { scope: "mcp:tedis.read" },
 	"kernelRuntime/stopConversationWait": { scope: "mcp:tedis.write" },
 	"kernelRuntime/readConversationEvents": {
@@ -1368,7 +1368,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osCompute/posture": {
 		tool: "get_os_compute_posture",
 		renameFrom: "posture_os_compute",
-		scope: "mcp:apps.read",
+		scope: "mcp:billing.read",
 	},
 	"osShares/reviews/create": {
 		tool: "create_os_review_batch",
@@ -3119,8 +3119,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"tediSecrets/set": { scope: "mcp:tedis.write" },
 	"tediSecrets/copy": { scope: "mcp:tedis.write" },
 	"tediSecrets/delete": { scope: "mcp:tedis.admin" },
-	"tediUsage/getTediUsage": { scope: "mcp:tedis.read" },
-	"tediUsage/getCallCosts": { scope: "mcp:tedis.read" },
+	"tediUsage/getTediUsage": { scope: "mcp:billing.read" },
+	"tediUsage/getCallCosts": { scope: "mcp:billing.read" },
 	"tedis/getSetup": { scope: "mcp:tedis.read" },
 	"tedis/runTediDurableCode": {
 		requireToolBinding: true,

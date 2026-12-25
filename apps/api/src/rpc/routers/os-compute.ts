@@ -52,7 +52,7 @@ import { CLOUDFLARE_CREDENTIAL_CONDITION_KEY } from "../../lib/cloudflare-creden
 import { resolveAiGatewayAdmissionPolicy } from "../../services/ai-gateway-admission-policy";
 import { buildModelCatalogProjection } from "../../services/model-catalog-projection";
 import { withOrg } from "../org-scope";
-import { AUTHZ } from "../orpc-authorization";
+import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 
@@ -204,7 +204,8 @@ function fallbackDetail(
 
 const posture = os.posture
 	.use(withAuth)
-	.use(AUTHZ.osRead)
+	// It carries the credit budget, so agents are refused.
+	.use(withAuthorization("os:read", "billing:read"))
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const organizationId = context.organizationId;

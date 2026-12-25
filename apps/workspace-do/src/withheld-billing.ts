@@ -1,6 +1,7 @@
 import {
 	BILLING_FIGURE_TOOLS,
 	BILLING_FIGURES_PATH,
+	WIDER_SCOPE_FIGURE_TOOLS,
 } from "@tedix/api-contract/utils/billing-figure-tools";
 import type { WorkspaceStorage } from "./runtime";
 
@@ -28,6 +29,8 @@ const WITHHELD_SUMMARY =
 	"The summary of earlier messages in this conversation is withheld because it could contain billing figures. Ask the person to repeat anything you need from before.";
 
 const BILLING_READS = [...BILLING_FIGURE_TOOLS, "usage.limits"];
+/** The first store version whose chats no longer held a listed read's figures. */
+const FIRST_WITHHELD_VERSION = 11;
 /** A share, an amount of money, or a count of credits or tokens. */
 const FIGURE =
 	/\d\s?%|[$€£]\s?\d|\d\s?(?:[KMB]\s?)?(?:USD|EUR|credits?|tokens?)\b/i;
@@ -76,24 +79,26 @@ function withoutFigures(body: Json, notice: () => string): Json | null {
 	}
 }
 
-function seededTurns(storage: WorkspaceStorage) {
+function seededTurns(storage: WorkspaceStorage, reads: readonly string[]) {
 	const mentions = (column: string) =>
-		`(${BILLING_READS.map(() => `instr(${column}, ?) > 0`).join(" OR ")})`;
+		`(${reads.map(() => `instr(${column}, ?) > 0`).join(" OR ")})`;
 	const turns = new Map<string, Set<string>>();
 	for (const { conversation_id, turn_id } of [
 		...storage.exec<{ conversation_id: string; turn_id: string }>(
 			`SELECT DISTINCT conversation_id, turn_id FROM events
 			 WHERE type IN ('step.started', 'step.finished') AND turn_id IS NOT NULL AND ${mentions("body")}`,
-			...BILLING_READS,
+			...reads,
 		),
 		...storage.exec<{ conversation_id: string; turn_id: string }>(
 			`SELECT DISTINCT conversation_id, turn_id FROM messages
 			 WHERE ${mentions("message")} AND json_extract(message, '$.role') != 'user'`,
-			...BILLING_READS,
+			...reads,
 		),
-		...storage.exec<{ conversation_id: string; turn_id: string }>(
-			"SELECT DISTINCT conversation_id, turn_id FROM binding_calls WHERE tool = 'usage.limits'",
-		),
+		...(reads.includes("usage.limits")
+			? storage.exec<{ conversation_id: string; turn_id: string }>(
+					"SELECT DISTINCT conversation_id, turn_id FROM binding_calls WHERE tool = 'usage.limits'",
+				)
+			: []),
 	]) {
 		const seen = turns.get(conversation_id) ?? new Set();
 		turns.set(conversation_id, seen.add(turn_id));
@@ -101,8 +106,19 @@ function seededTurns(storage: WorkspaceStorage) {
 	return turns;
 }
 
-/** Run once per store, inside the schema upgrade's transaction. */
-export function withholdStoredBillingFigures(storage: WorkspaceStorage): void {
+/**
+ * Run once per store, inside the schema upgrade's transaction. A store that
+ * already withheld the first list looks only for the reads added since: its
+ * newer `usage.limits` answers hold a link, not figures.
+ */
+export function withholdStoredBillingFigures(
+	storage: WorkspaceStorage,
+	fromVersion: number,
+): void {
+	const reads =
+		fromVersion < FIRST_WITHHELD_VERSION
+			? BILLING_READS
+			: WIDER_SCOPE_FIGURE_TOOLS;
 	const now = new Date().toISOString();
 	const keep = (
 		conversationId: string,
@@ -210,7 +226,7 @@ export function withholdStoredBillingFigures(storage: WorkspaceStorage): void {
 		}
 	}
 
-	for (const [conversationId, seeds] of seededTurns(storage)) {
+	for (const [conversationId, seeds] of seededTurns(storage, reads)) {
 		let read = false;
 		for (const turn of storage.exec<{ turn_id: string; text: string | null }>(
 			"SELECT turn_id, text FROM turns WHERE conversation_id = ? ORDER BY started_at, rowid",

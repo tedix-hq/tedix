@@ -71,7 +71,7 @@ function context(db: ReturnType<typeof createDbClient>): BaseContext {
 			id: "key",
 			name: "fictional",
 			organizationId: ORG,
-			scopes: ["tedis:read"],
+			scopes: ["billing:read"],
 		},
 		db,
 		env: { ENVIRONMENT: "test", DB: {} },

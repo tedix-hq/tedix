@@ -140,6 +140,9 @@ vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: async () => null,
 }));
 import { billingContractRouter } from "./billing";
+import { kernelRuntimeContractRouter } from "./kernel-runtime";
+import { osComputeContractRouter } from "./os-compute";
+import { tediUsageContractRouter } from "./tedi-usage";
 
 const organizationId = "5eed0026-0000-4000-8000-000000000026";
 const tediId = "d3b0f0a2-51f6-4a7e-9a36-2a8f1f0b1f11";
@@ -413,6 +416,37 @@ describe("billing figures never go to an answer other people can read", () => {
 		["listInvoices", (c) => c.listInvoices({})],
 		["getPaymentDetails", (c) => c.getPaymentDetails()],
 		["listTopUpPurchases", (c) => c.listTopUpPurchases()],
+		["getMyCredits", (c) => c.getMyCredits()],
+		["getTediCredits", (c) => c.getTediCredits({ tediId })],
+	];
+	/** Figures served outside the billing router. */
+	const otherReads: Array<[string, (context: BaseContext) => unknown]> = [
+		[
+			"tediUsage.getTediUsage",
+			(context) =>
+				createRouterClient(tediUsageContractRouter, { context }).getTediUsage({
+					tediId,
+				}),
+		],
+		[
+			"tediUsage.getCallCosts",
+			(context) =>
+				createRouterClient(tediUsageContractRouter, { context }).getCallCosts({
+					tediId,
+				}),
+		],
+		[
+			"osCompute.posture",
+			(context) =>
+				createRouterClient(osComputeContractRouter, { context }).posture({}),
+		],
+		[
+			"kernelRuntime.readConversationCharges",
+			(context) =>
+				createRouterClient(kernelRuntimeContractRouter, {
+					context,
+				}).readConversationCharges({ conversationId: "home-1" }),
+		],
 	];
 	const scopes = ["*", "billing:read", "billing:write"];
 	const callers: Array<[string, () => BaseContext]> = [
@@ -434,9 +468,23 @@ describe("billing figures never go to an answer other people can read", () => {
 			() => ({ ...context(scopes, true), workspaceAgentTurnId: "turn-1" }),
 		],
 	];
+	const all = [
+		...reads.map(
+			([name, read]) =>
+				[name, (ctx: BaseContext) => read(client(ctx))] as const,
+		),
+		...otherReads,
+	];
+	it("needs billing:read from a connected agent, not just agent or app reads", async () => {
+		const narrow = context(["tedis:read", "apps:read", "os:read"]);
+		for (const [name, read] of all)
+			await expect(read(narrow), name).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+	});
 	for (const [caller, ctx] of callers)
-		it.each(reads)(`refuses %s to ${caller}`, async (_, read) => {
-			await expect(read(client(ctx()))).rejects.toMatchObject({
+		it.each(all)(`refuses %s to ${caller}`, async (_, read) => {
+			await expect(read(ctx())).rejects.toMatchObject({
 				code: "FORBIDDEN",
 				message: expect.stringContaining("/usage"),
 				data: { reason: "billing_figures_private" },
