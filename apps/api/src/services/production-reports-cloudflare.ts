@@ -368,6 +368,7 @@ export async function runTediSessionStoreCensus(
 				liveTedisOnUsedStoreName: names.liveOnUsedName,
 				liveTedis: names.live.length,
 				liveTedisNotActive: names.liveNotActive,
+				tedisWithoutRuntimeProfile: names.missingRuntimeProfiles,
 				retiredTedis: names.retired.length,
 			},
 		],

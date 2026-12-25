@@ -110,6 +110,7 @@ export async function readTediObjectNames(db: DbQueryClient) {
 				isolateAgentId: tedis.isolateAgentId,
 				bodyGenerationExternalId: tedis.bodyGenerationExternalId,
 				status: tedis.status,
+				runtimeProfileId: tedis.runtimeProfileId,
 				retiredAt: tedis.retiredAt,
 				createdAt: tedis.createdAt,
 				lastActivityAt: tedis.lastActivityAt,
@@ -201,6 +202,8 @@ export async function readTediObjectNames(db: DbQueryClient) {
 		/** The live names whose tedi was never used, so may have no store yet. */
 		neverUsed: live.filter((row) => neverUsed.has(row.id)).map(current),
 		liveNotActive: live.filter((row) => row.status !== "active").length,
+		missingRuntimeProfiles: rows.filter((row) => row.runtimeProfileId === null)
+			.length,
 		retired: rows.filter((row) => row.retiredAt !== null).map(current),
 		former: [
 			...new Set(

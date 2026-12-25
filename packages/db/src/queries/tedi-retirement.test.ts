@@ -143,6 +143,7 @@ describe("retireTedi — identity handling", () => {
 			edgeSlug: "cto",
 			live: ["cto"],
 			liveNotActive: 1,
+			missingRuntimeProfiles: 2,
 			retired: ["cto-rebind-2"],
 		});
 		expect(names.former).toEqual(
