@@ -3,6 +3,7 @@ import {
 	localModelProviders,
 	type LocalModelProvider,
 } from "./local-model-client";
+import { ollamaMemoryNotice } from "./local-model-memory";
 import { settings } from "./setup-runtime";
 
 /** One kind of AI model server, and what Tedix found on its port. */
@@ -12,6 +13,8 @@ export interface LocalModelFound {
 	port: number;
 	models: number;
 	reachable: boolean;
+	/** Set when its models can take most of this Mac's memory. */
+	memory?: string;
 }
 
 const FRESH_MS = 10_000;
@@ -36,7 +39,18 @@ export async function discoverLocalModels() {
 							id.length <= 300 &&
 							!/[,\x00-\x1f\x7f]/.test(id),
 					) ?? [];
-				return { provider, label, port, ids, reachable: models !== undefined };
+				const memory =
+					provider === "ollama" && ids.length
+						? await ollamaMemoryNotice(port, ids)
+						: undefined;
+				return {
+					provider,
+					label,
+					port,
+					ids,
+					reachable: models !== undefined,
+					memory,
+				};
 			},
 		),
 	);

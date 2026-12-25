@@ -87,6 +87,11 @@ export function folderOptionsPage(
 	const models = choices.length
 		? `<form action="${actionOrigin}//models"><label>Local model<select name="model">${choices.join("")}</select></label><button class="primary">Open Chat</button></form>`
 		: "";
+	const memory = servers
+		.map((server) => server.memory)
+		.filter((notice) => notice !== undefined)
+		.map((notice) => `<p role="note"><strong>${escape(notice)}</strong></p>`)
+		.join("");
 	const ports = servers.length
 		? `<details><summary>Local server ports</summary><form action="${actionOrigin}//ports">${servers.map(({ provider, label, port }) => `<label>${escape(label)}<input name="${provider}" type="number" min="1" max="65535" required value="${Number(port)}"></label>`).join("")}<button>Save and check models</button></form></details>`
 		: "";
@@ -99,7 +104,7 @@ export function folderOptionsPage(
 		<h2>AI (optional)</h2>
 		<p>Tasks for Me need no AI. To let AI work on tasks, use a model on this Mac or your own API key. Agents can edit files in the folder and send their contents to a provider, which may charge you.</p>
 		<p role="status">${escape(message)}</p>
-		${models}${ports}<div class="actions">${action("choose", "Check models")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div>
+		${models}${memory}${ports}<div class="actions">${action("choose", "Check models")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div>
 		<h2>Setup</h2>
 		<div class="actions">${action("back", "Back to setup")}</div></main>`;
 }
@@ -147,5 +152,6 @@ export function cloudflarePage(
 
 export function workspaceToolbar(folder: string | undefined, chat: string) {
 	const name = folder ? escape(basename(folder) || folder) : "";
-	return `<nav><span>On this Mac${name ? ` · ${name}` : ""} · ${chat}</span>${action("folder", "Change folder")}${action("choose", "Options")}${action("back", "Back to setup")}</nav>`;
+	const text = `On this Mac${name ? ` · ${name}` : ""} · ${chat}`;
+	return `<nav><span title="${text}">${text}</span>${action("folder", "Change folder")}${action("choose", "Options")}${action("back", "Back to setup")}</nav>`;
 }

@@ -46,6 +46,7 @@ import {
 	removeKeychainKey,
 	saveKeychainKey,
 } from "./local-api-keys";
+import { ollamaMemoryNotice } from "./local-model-memory";
 import { discoverLocalModels } from "./local-model-scan";
 import { validModelPort, localModelProviders } from "./local-model-client";
 import { findModelServer, taskSources } from "./local-task-sources";
@@ -67,6 +68,8 @@ let accounts: CloudflareAccount[] = [];
 let returnToSetup: (() => void) | undefined;
 /** The open folder's workspace page, once it is ready. */
 let workspacePath: string | undefined;
+let memoryCheck: NodeJS.Timeout | undefined;
+const MEMORY_CHECK_MS = 30_000;
 
 function showPage(body: string) {
 	setupPage = setupPageUrl(body);
@@ -87,6 +90,7 @@ function showError(
 }
 
 function hideWorkspace() {
+	clearInterval(memoryCheck);
 	if (!workspace) return;
 	window?.contentView.removeChildView(workspace);
 	workspace.webContents.close();
@@ -413,23 +417,47 @@ function layOutWorkspace() {
 	workspace.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
 }
 
-function loadWorkspace() {
-	if (!window) return;
-	if (bundled) {
-		const inference = demoInference();
-		const chat = !inference
-			? "Chat is off in this workspace"
-			: "port" in inference
-				? "Chat uses a model on this Mac"
-				: "Cloudflare chat is on";
+/** The bar above the workspace, which says when a local model takes most of the memory. */
+function showToolbar() {
+	const inference = demoInference();
+	const show = (chat: string) =>
 		showPage(
 			workspaceToolbar(
 				workspacePath === "/chat" ? undefined : settings().localFolder,
 				chat,
 			),
 		);
-	}
+	if (!inference || !("port" in inference))
+		return show(
+			inference ? "Cloudflare chat is on" : "Chat is off in this workspace",
+		);
+	const { port, ids } = inference;
+	show("Chat uses a model on this Mac");
+	const ollama =
+		settings().localModels?.ports?.ollama ?? localModelProviders.ollama.port;
+	if (port !== ollama) return;
+	let page = setupPage;
+	let warned = false;
+	const check = async () => {
+		const heavy = Boolean(await ollamaMemoryNotice(port, ids.slice(0, 1)));
+		// Another page is open now, or the bar already says this.
+		if (setupPage !== page || heavy === warned) return;
+		warned = heavy;
+		show(
+			heavy
+				? "Local model can use most of this Mac’s memory (see Options)"
+				: "Chat uses a model on this Mac",
+		);
+		page = setupPage;
+	};
+	void check();
+	memoryCheck = setInterval(() => void check(), MEMORY_CHECK_MS);
+}
+
+function loadWorkspace() {
+	if (!window) return;
 	hideWorkspace();
+	if (bundled) showToolbar();
 	const view = new WebContentsView({
 		webPreferences: {
 			session: session.fromPartition(PARTITION),

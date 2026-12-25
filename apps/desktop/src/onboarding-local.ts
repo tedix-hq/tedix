@@ -27,6 +27,7 @@ export function localScreen(now: PanelState): Screen {
 				: server.reachable
 					? "Running. Load a chat model, then check again."
 					: "Not running. Start it if you want to use it.",
+			note: server.memory,
 			control: server.models ? done("Found") : undefined,
 		}),
 	);

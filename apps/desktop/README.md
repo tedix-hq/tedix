@@ -108,7 +108,10 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   **AI options for this Mac** link lists the AI models found on this Mac
   (Ollama, LM Studio, another OpenAI-compatible server such as LLM Gateway),
   the agent apps found on this Mac, and the optional Cloudflare connection
-  (Workers AI, AI Gateway); a missing model is normal. After sign-in, the guide goes straight to your
+  (Workers AI, AI Gateway); a missing model is normal. When Ollama's models
+  use, or can use, more than half of the Mac's memory, this list, **Options**
+  and the bar above the local workspace say so and how to limit it. Tedix
+  only reads from Ollama and never changes its settings. After sign-in, the guide goes straight to your
   apps, each with its own icon, and looks for apps again in full when you
   come back to it (at most every 15 seconds). The setup guide is also in
   **Settings → This Mac**.

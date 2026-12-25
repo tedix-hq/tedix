@@ -150,7 +150,9 @@ Requests that need tools work better with a larger model.
 
 In Tedix Desktop, **Try on this Mac** uses a chat model it finds on a
 running local server. In **Options**, choose a local model and select
-**Open Chat** to use it in Tedix OS.
+**Open Chat** to use it in Tedix OS. Ollama can take most of a Mac's memory
+if you set no limit; see
+[Keep Ollama from filling your Mac's memory](./desktop-app.md#keep-ollama-from-filling-your-macs-memory).
 
 #### Use Workers AI
 
