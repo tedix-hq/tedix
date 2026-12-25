@@ -8,7 +8,7 @@ import { STAGED_SCHEMA } from "./staged-change-schema";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 8;
+export const WORKSPACE_SCHEMA_VERSION = 9;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -137,15 +137,24 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 	storage.run(STAGED_SCHEMA);
 	storage.run(MEMORY_SCHEMA);
 	storage.run(ACTIVITY_SCHEMA);
-	if (
-		version < 7 &&
-		!storage
-			.exec<{ name: string }>("PRAGMA table_info(turns)")
-			.some((entry) => entry.name === "progress_seq")
-	)
-		storage.run(
-			"ALTER TABLE turns ADD COLUMN progress_seq INTEGER NOT NULL DEFAULT 0",
-		);
+	// CREATE TABLE IF NOT EXISTS leaves an older table's columns alone. Local
+	// installs upgrade from any saved version, and some stores are already
+	// marked version 8 without these columns, so check every one.
+	for (const [table, column, type] of [
+		["conversations", "pinned_at", "TEXT"],
+		["person_chats", "pinned_at", "TEXT"],
+		["person_chats", "tedi_id", "TEXT"],
+		["change_records", "record_digest", "TEXT"],
+		["change_records", "chain_hash", "TEXT"],
+		["turns", "progress_seq", "INTEGER NOT NULL DEFAULT 0"],
+	] as const) {
+		if (
+			!storage
+				.exec<{ name: string }>(`PRAGMA table_info(${table})`)
+				.some((entry) => entry.name === column)
+		)
+			storage.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+	}
 	storage.run(
 		"INSERT OR REPLACE INTO workspace_schema_version (slot, version, applied_at) VALUES (1, ?, ?)",
 		WORKSPACE_SCHEMA_VERSION,

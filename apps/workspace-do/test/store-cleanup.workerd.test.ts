@@ -9,6 +9,7 @@ import {
 	WORKSPACE_SCHEMA_VERSION,
 } from "../src/workspace-schema";
 import type { WorkspaceStorage } from "../src/runtime";
+import { personChatsName } from "../src/person-chats";
 
 const testEnv = env as unknown as WorkspaceEnv;
 
@@ -38,6 +39,36 @@ test("creates command rules on reopen of a pre-command-rule v5 store", async () 
 	expect((await rpc.readOwnSchemaVersion()).version).toBe(
 		WORKSPACE_SCHEMA_VERSION,
 	);
+});
+
+test("a chat index that a release marked v8 without its columns lists its chats", async () => {
+	const owner = { organizationId: "org_test", userId: crypto.randomUUID() };
+	const index = testEnv.WORKSPACE.getByName(personChatsName(owner));
+	await runInDurableObject(index, (_instance, { storage }) => {
+		storage.sql.exec("ALTER TABLE person_chats DROP COLUMN pinned_at");
+		storage.sql.exec("ALTER TABLE person_chats DROP COLUMN tedi_id");
+		storage.sql.exec("ALTER TABLE conversations DROP COLUMN pinned_at");
+		storage.sql.exec("UPDATE workspace_schema_version SET version = 8");
+		storage.sql.exec(
+			"INSERT INTO person_chats (workspace_id, conversation_id, title, last_message_at) VALUES ('space', 'chat', 'November chat', '2026-11-22T17:10:00.000Z')",
+		);
+	});
+	await evictDurableObject(index);
+	expect(
+		await (index as unknown as WorkspaceRpc).listPersonChats(owner),
+	).toEqual([
+		{
+			workspaceId: "space",
+			conversationId: "chat",
+			title: "November chat",
+			lastMessageAt: "2026-11-22T17:10:00.000Z",
+		},
+	]);
+	await runInDurableObject(index, (_instance, { storage }) => {
+		expect(
+			storage.sql.exec("SELECT pinned_at FROM conversations").toArray(),
+		).toEqual([]);
+	});
 });
 
 test("a v6 transcript survives migration and replay of a facet message batch", async () => {
