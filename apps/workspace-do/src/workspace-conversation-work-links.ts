@@ -8,12 +8,11 @@ import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects"
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
+import { readConversationWorkCard, workLinkKey } from "./conversation-work";
 import {
-	readConversationWorkCard,
 	settledAttemptId,
 	type WorkReportDetails,
-	workLinkKey,
-} from "./conversation-work";
+} from "./conversation-work-report";
 import { comparableWorkStatus } from "./conversation-work-status";
 import { runEndedReportId } from "./run-report";
 import { withWorkspaceCoreStore } from "./core-store";

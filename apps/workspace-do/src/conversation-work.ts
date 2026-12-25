@@ -1,8 +1,4 @@
 import {
-	WORK_STATE_CHANGED_EVENT,
-	type PollWorkStateChangesResultSchema,
-} from "@tedix/api-contract/schemas/mcp-events";
-import {
 	WorkAttemptRepositoryLifecycleSchema,
 	WorkAttemptSettlementSchema,
 } from "@tedix/api-contract/schemas/work-attempts";
@@ -12,28 +8,17 @@ import type {
 	ConversationWorkStatus,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { readWorkChatQuestion } from "@tedix/db/queries/work-items/interactions";
-import type { z } from "zod";
 import { getDispatcherHealthSettings } from "@tedix/db/queries/work-items/dispatcher-health-settings";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
 import { getWorkRunBlockWait } from "@tedix/db/queries/work-items/run-block-waits";
 import { workspaceLog } from "./log";
 import { projectConversationWorkStatus } from "./conversation-work-status";
-import { RUN_LESSON_INSTRUCTION } from "./run-report";
-
-export type WorkChange = z.infer<
-	typeof PollWorkStateChangesResultSchema
->["events"][number];
-
-export type WorkReportDetails = {
-	attemptSummary: string | null;
-	checkFindings: string | null;
-};
+import type { WorkReportDetails } from "./conversation-work-report";
 
 export function workLinkKey(conversationId: string, workItemId: string) {
 	return `work-link:${conversationId}:${workItemId}`;
@@ -209,62 +194,4 @@ export async function readConversationWorkCard(
 					: null,
 		},
 	};
-}
-
-export function settledAttemptId(card: ConversationWorkCard) {
-	const attempt = card.attempt;
-	return attempt?.outcome && attempt.outcome !== "expired"
-		? attempt.id
-		: undefined;
-}
-
-export function conversationWorkReport(
-	events: WorkChange[],
-	previous: { card: ConversationWorkCard; details?: WorkReportDetails },
-	current: { card: ConversationWorkCard; details: WorkReportDetails },
-) {
-	const { workItemId, status: _status, ...fields } = current.card;
-	const changes = Object.fromEntries(
-		Object.entries(fields).filter(
-			([key, value]) =>
-				JSON.stringify(value) !==
-				JSON.stringify(previous.card[key as keyof typeof fields]),
-		),
-	);
-	const { attemptSummary, checkFindings } = current.details;
-	const attemptId = settledAttemptId(current.card);
-	const settled = attemptId !== settledAttemptId(previous.card);
-	const checked = events.some((event) =>
-		["check_observed", "check_failed", "check_cannot_judge"].includes(
-			event.data.change,
-		),
-	);
-	const lessonAttemptId = settled && attemptSummary ? attemptId : undefined;
-	const message = [
-		"Give a brief update about only the new changes listed below. Explain a new Check verdict if new findings give a reason. Relay a newly opened or changed question. Never answer for the person, change Work, or start a run.",
-		...(lessonAttemptId ? [RUN_LESSON_INSTRUCTION] : []),
-		`Work Item: /work/items/${workItemId}`,
-		wrapUntrustedInput(
-			JSON.stringify({
-				events: events.map((event) => ({
-					name: WORK_STATE_CHANGED_EVENT,
-					...event,
-				})),
-				changes,
-				...(attemptSummary &&
-				(lessonAttemptId ||
-					(changes.attempt &&
-						attemptSummary !== previous.details?.attemptSummary))
-					? { attemptSummary }
-					: {}),
-				...(checkFindings &&
-				checked &&
-				checkFindings !== previous.details?.checkFindings
-					? { checkFindings }
-					: {}),
-			}),
-			"work_events",
-		),
-	].join("\n\n");
-	return { message, lessonAttemptId };
 }

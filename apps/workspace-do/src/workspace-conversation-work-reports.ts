@@ -7,7 +7,7 @@ import {
 	settledAttemptId,
 	type WorkChange,
 	type WorkReportDetails,
-} from "./conversation-work";
+} from "./conversation-work-report";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";

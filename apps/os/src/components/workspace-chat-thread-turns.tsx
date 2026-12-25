@@ -1,6 +1,6 @@
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import type { ComponentProps, Ref } from "react";
-import { repeatsWorkReport } from "@/lib/workspace-chat-report-status";
+import { groupRepeatedRunUpdates } from "@/lib/workspace-chat-run-updates";
 import type { ChatTurn, WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { launchedRuns } from "./workspace-chat-linked-work";
 import { TurnView, type StagedReview } from "./workspace-chat-turn";
@@ -16,24 +16,16 @@ export function groupThreadTurns(
 		]),
 	);
 	const reports = new Map<string, ChatTurn[]>();
-	const repeatedReports = new Map<string, ChatTurn[]>();
+	const repeatedReports = groupRepeatedRunUpdates(
+		turns,
+		launches,
+		unreadTurnId,
+	);
+	const repeated = new Set([...repeatedReports.values()].flat());
 	const turnsById = new Map(turns.map((turn) => [turn.turnId, turn]));
 	const review = stagedReview(turns);
-	let firstReportId: string;
-	const visibleTurns = turns.filter((turn, index) => {
-		const previous = turns[index - 1];
-		// An unread anchor must remain visible without opening the disclosure.
-		if (
-			previous &&
-			turn.turnId !== unreadTurnId &&
-			repeatsWorkReport(previous, turn)
-		) {
-			const history = repeatedReports.get(firstReportId) ?? [];
-			history.push(turn);
-			repeatedReports.set(firstReportId, history);
-			return false;
-		}
-		firstReportId = turn.turnId;
+	const visibleTurns = turns.filter((turn) => {
+		if (repeated.has(turn)) return false;
 		const id = turn.runReport?.workItemId;
 		if (!id || !launches.has(id) || !turn.reply || turn.status !== "done")
 			return true;

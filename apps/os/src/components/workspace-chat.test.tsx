@@ -23,8 +23,11 @@ import type { WorkspaceChatLedgerEvent } from "@/lib/workspace-chat-protocol";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
 import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
-import { WORK_STATE_CHANGED_EVENT } from "@tedix/api-contract/schemas/mcp-events";
-import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
+import {
+	conversationWorkReport,
+	type WorkChange,
+} from "../../../workspace-do/src/conversation-work-report";
 const notifyChatPosted = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
@@ -349,155 +352,183 @@ describe("LinkedWorkCard", () => {
 
 describe("WorkspaceChat", () => {
 	it.each([true, false])(
-		"groups unchanged Work updates during live delivery and replay (linked card: %s)",
+		"groups a task's runner losses and restarts, live and after reload (linked card: %s)",
 		(linked) => {
-			const launch: WorkspaceChatLedgerEvent[] = linked
-				? [
-						started,
-						{
-							...started,
-							seq: 2,
-							type: "work.card",
-							card: {
-								workItemId: "task",
-								title: "Menus",
-								disposition: "accepted",
-								attempt: null,
-								waiting: null,
-								landed: false,
-								check: null,
-							},
-						},
-					]
-				: [started];
-			const progress = "The task is still accepted.";
+			const accepted: ConversationWorkCard = {
+				workItemId: "task",
+				title: "Menus",
+				disposition: "accepted",
+				attempt: null,
+				waiting: null,
+				landed: false,
+				check: null,
+			};
+			const launch: WorkspaceChatLedgerEvent[] = [
+				started,
+				...(linked
+					? [{ ...started, seq: 2, type: "work.card" as const, card: accepted }]
+					: []),
+			];
+			const cards = new Map<string, ConversationWorkCard>();
+			/** One update as the workspace writes it: the real report, any reply. */
 			const update = (
 				minute: number,
-				{
-					workItemId = "task",
-					change = "accepted",
-					changes = {},
-					reply = progress,
-				}: {
-					workItemId?: string;
-					change?: string;
-					changes?: object;
-					reply?: string;
-				} = {},
+				change: WorkChange["data"]["change"],
+				reply: string,
+				patch: Partial<ConversationWorkCard> = {},
+				workItemId = "task",
 			): WorkspaceChatLedgerEvent[] => {
-				const turnId = `update-${minute}`;
+				const turnId = `work-report:${minute}`;
 				const at = `2026-11-07T12:${String(minute).padStart(2, "0")}:00.000Z`;
-				const seq = minute * 10;
 				const stamp = { turnId, at, conversationId: "c1" };
+				const previous = cards.get(workItemId) ?? { ...accepted, workItemId };
+				const card = { ...previous, ...patch };
+				cards.set(workItemId, card);
+				const outcome = card.attempt?.outcome ?? null;
 				return [
 					{
 						...started,
 						...stamp,
-						seq,
+						seq: minute * 10,
 						displayText: "Work update",
-						runReport: { workItemId, title: "Menus" },
-						text: `Give a brief update.\n\n${wrapUntrustedInput(
-							JSON.stringify({
-								events: [
-									{
-										name: WORK_STATE_CHANGED_EVENT,
-										eventId: turnId,
-										timestamp: at,
-										data: {
-											organization_id: "org",
-											work_item_id: workItemId,
-											change,
-											disposition: "accepted",
-											attempt_id: null,
-											attempt_outcome: null,
-										},
+						runReport: { workItemId, title: card.title },
+						text: conversationWorkReport(
+							[
+								{
+									eventId: turnId,
+									timestamp: at,
+									data: {
+										organization_id: "org",
+										work_item_id: workItemId,
+										change,
+										disposition: null,
+										attempt_id: card.attempt?.id ?? null,
+										attempt_outcome: outcome,
 									},
-								],
-								changes,
-							}),
-							"work_events",
-						)}`,
+								},
+							],
+							{ card: previous },
+							{
+								card,
+								details: {
+									attemptSummary: outcome === "succeeded" ? "Done." : null,
+									checkFindings: null,
+								},
+							},
+						).message,
 					},
 					{
 						...stamp,
-						seq: seq + 1,
+						seq: minute * 10 + 1,
 						type: "assistant.done",
 						messageId: turnId,
 						text: reply,
 					},
 					{
 						...stamp,
-						seq: seq + 2,
+						seq: minute * 10 + 2,
 						type: "turn.finished",
 						status: "done",
 						durationMs: 0,
 					},
 				];
 			};
-			const first = [...launch, ...update(1)];
-			const repeated = [...update(2), ...update(3)];
-			const otherTurns: WorkspaceChatLedgerEvent[] = [
+			const run = (id: string, state = "running", outcome?: string) => ({
+				attempt: { id, state, outcome: outcome ?? null },
+			});
+			const first = [
+				...launch,
+				...update(1, "attempt_started", "The first run began.", run("one")),
+				...update(2, "lane_stale", "The runner went quiet."),
+			];
+			const expired = update(
+				3,
+				"attempt_expired",
+				"The first run timed out.",
+				run("one", "expired", "expired"),
+			);
+			const repeated = [
+				...update(4, "attempt_started", "Other work began.", run("x"), "other"),
+				...update(5, "attempt_started", "A second run began.", run("two")),
+				...update(6, "lane_stale", "Quiet once more."),
+				...update(
+					7,
+					"attempt_expired",
+					"The second run timed out.",
+					run("two", "expired", "expired"),
+				),
+				...update(8, "attempt_started", "A third run began.", run("three")),
+			];
+			const later: WorkspaceChatLedgerEvent[] = [
 				{
 					...started,
-					seq: 35,
+					seq: 85,
 					turnId: "human",
-					at: "2026-11-07T12:03:30.000Z",
+					at: "2026-11-07T12:08:30.000Z",
 					text: "Show me the deployment.",
 				},
-				...update(4),
-				...update(5, { workItemId: "another-task" }),
-				...update(6, {
-					changes: { waiting: { prompt: "Choose a release." } },
-					reply: "A decision is needed.",
+				...update(9, "lane_stale", "Quiet after your message."),
+				...update(10, "lane_stale", "A decision is needed.", {
+					waiting: { prompt: "Choose a release." },
 				}),
-				...update(7, {
-					change: "lane_stale",
-					reply: "The runner lost contact.",
-				}),
-				...update(8, {
-					changes: { attempt: { id: "new", state: "running" } },
-					reply: "A new run started.",
-				}),
-				...update(9, {
-					change: "attempt_settled",
-					reply: "The test report is ready.",
+				...update(11, "lane_stale", "Quiet after the decision."),
+				...update(12, "attempt_settled", "The report is ready.", {
+					...run("three", "finished", "succeeded"),
 				}),
 			];
 			const buttons = () =>
 				[...host.querySelectorAll("button")].filter((button) =>
-					/^\d repeated updates?$/.test(button.textContent ?? ""),
+					/^\d repeated updates?/.test(button.textContent ?? ""),
 				);
 			const live = fakeClient("c1");
 			live.feed(first);
 			mount(live);
 			expect(buttons()).toHaveLength(0);
-			act(() => live.feed(repeated.slice(0, 3)));
-			expect(buttons()[0]?.textContent).toBe("1 repeated update");
+			act(() => live.feed(expired));
+			expect(buttons()[0]?.textContent).toMatch(
+				/^1 repeated update · Latest: run expired, /,
+			);
 			act(() => buttons()[0]?.click());
-			expect(
-				host.querySelector('time[datetime="2026-11-07T12:02:00.000Z"]'),
-			).not.toBeNull();
-			act(() => live.feed([...repeated.slice(3), ...otherTurns]));
+			expect(host.textContent).toContain("The first run timed out.");
+			act(() => live.feed(repeated));
 			expect(buttons()).toHaveLength(1);
-			expect(buttons()[0]?.textContent).toBe("2 repeated updates");
+			expect(buttons()[0]?.textContent).toMatch(
+				/^5 repeated updates · Latest: run restarted, /,
+			);
 			expect(buttons()[0]?.getAttribute("aria-expanded")).toBe("true");
-			expect(
-				host.querySelector('time[datetime="2026-11-07T12:03:00.000Z"]'),
-			).not.toBeNull();
+			expect(host.textContent).toContain("A third run began.");
+			act(() => live.feed(later));
 
 			act(() => root.unmount());
 			root = createRoot(host);
 			const reload = fakeClient("c1");
-			reload.feed([...first, ...repeated, ...otherTurns]);
+			reload.feed([...first, ...expired, ...repeated, ...later]);
 			mount(reload);
 			expect(buttons()).toHaveLength(1);
 			expect(buttons()[0]?.getAttribute("aria-expanded")).toBe("false");
-			expect(host.textContent?.split(progress)).toHaveLength(4);
-			expect(host.textContent).toContain("Show me the deployment.");
-			expect(host.textContent).toContain("A decision is needed.");
-			expect(host.textContent).toContain("The runner lost contact.");
-			expect(host.textContent).toContain("A new run started.");
-			expect(host.textContent).toContain("The test report is ready.");
+			// An update that is not on the task's card stays below a message.
+			expect(buttons()[0]?.textContent).toMatch(linked ? /^6 / : /^5 /);
+			expect(host.textContent?.includes("Quiet after your message.")).toBe(
+				!linked,
+			);
+			for (const folded of [
+				"The first run timed out.",
+				"A second run began.",
+				"Quiet once more.",
+				"The second run timed out.",
+				"A third run began.",
+			])
+				expect(host.textContent).not.toContain(folded);
+			for (const visible of [
+				"The first run began.",
+				"The runner went quiet.",
+				"Other work began.",
+				"Show me the deployment.",
+				"A decision is needed.",
+				"Quiet after the decision.",
+				"The report is ready.",
+			])
+				expect(host.textContent).toContain(visible);
 			expect(reload.getSnapshot().state.turns).toEqual(
 				live.getSnapshot().state.turns,
 			);

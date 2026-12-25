@@ -18,6 +18,7 @@ import type {
 	TurnUsage,
 	UsageTotals,
 } from "./workspace-chat-protocol";
+import type { WorkRunChange } from "./workspace-chat-run-updates";
 import type { WorkspaceChatStagedCard } from "./workspace-chat-staged";
 
 export type ChatStep = {
@@ -158,7 +159,8 @@ export type ChatTurn = {
 	handedFrom?: { tediId: string | null };
 	/** The run this turn reports on; `text` is the one-line note. */
 	runReport?: { workItemId: string; title: string };
-	workReportStatusKey?: string;
+	/** Set when this report only says that a run stopped, expired or started. */
+	workRunChanges?: WorkRunChange[];
 	commandReport?: true;
 	resumedWork?: true;
 	text: string;
