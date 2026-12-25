@@ -1182,6 +1182,10 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		.update(commitmentWakeOutbox)
 		.set({ completedAt: later })
 		.where(eq(commitmentWakeOutbox.id, `work_item:record:${later}`));
+	// The request's wake finished and was pruned with no sync in between.
+	await db
+		.delete(commitmentWakeOutbox)
+		.where(eq(commitmentWakeOutbox.id, `interaction:owner-update:${later}`));
 
 	const drift = await owner.pilotWorkRecordParity(record);
 	expect(
@@ -1195,10 +1199,13 @@ test("Work identity, comments and wakes agree with the shared store across resto
 			"comment:comment-3:missing",
 			"comment:comment-2:extra",
 			`wake:work_item:record:${later}:changed`,
+			`wake:interaction:owner-update:${later}:extra`,
 		].sort(),
 	);
 	expect((await owner.pilotWorkRecordSync(record)).mismatches).toEqual([]);
 	const after = await owner.pilotWorkRecordExport({ orgId });
+	expect(after.wakes).toHaveLength(3);
+	expect(after.wakes.every((wake) => wake.completedAt !== null)).toBe(true);
 	expect(
 		after.comments.map((comment) => [comment.id, comment.removedAt !== null]),
 	).toEqual([

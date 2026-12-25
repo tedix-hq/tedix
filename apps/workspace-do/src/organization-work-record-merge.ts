@@ -77,7 +77,8 @@ function copiedVisibleSources(rows: SourceRow[]) {
  * Bring one Work Item's copy level with the shared store. Rows whose original
  * ID now names something else are left as first copied, so parity reports
  * them instead of the copy silently following. A comment gone from the shared
- * store keeps its row with a removal time; a finished wake stays finished.
+ * store keeps its row with a removal time; a finished wake stays finished, and
+ * an open one the shared store no longer has is finished at the sync time.
  */
 export function applyWorkRecordSource(
 	sql: SqlStorage,
@@ -126,7 +127,9 @@ export function applyWorkRecordSource(
 				at,
 				row.id,
 			);
+	const wakes = new Set<string>();
 	for (const wake of source.wakes) {
+		wakes.add(wake.id);
 		const existing = readWake(sql, wake.id);
 		if (existing && !sameWakeIdentity(existing, wake)) continue;
 		sql.exec(
@@ -141,6 +144,20 @@ export function applyWorkRecordSource(
 			wake.completedAt,
 		);
 	}
+	// The shared store prunes only finished wakes, so an open copy of a pruned
+	// one missed its completion. Left open, it would wake its owner again.
+	for (const row of sql
+		.exec<{ id: string }>(
+			"SELECT id FROM work_record_wakes WHERE work_item_id = ? AND completed_at IS NULL",
+			identity.id,
+		)
+		.toArray())
+		if (!wakes.has(row.id))
+			sql.exec(
+				"UPDATE work_record_wakes SET completed_at = ? WHERE id = ?",
+				at,
+				row.id,
+			);
 	const relations = new Set<string>();
 	for (const relation of source.relations) {
 		relations.add(relation.id);
