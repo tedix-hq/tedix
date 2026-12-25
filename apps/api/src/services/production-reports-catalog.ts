@@ -61,7 +61,8 @@ export const PRODUCTION_REPORTS: Readonly<
 			"Writes. With a sign-in limit, the first page records the exact inventory without opening stores. Follow each cursor to verify the same inventory and upgrade older tables. Changes to saved records roll back the upgrade. Returns counts only.",
 		scope: "platform",
 		source: "cloudflare_api",
-		timeLimitMs: 25000,
+		// Leave room for admission and the receipt inside the 15 s MCP call.
+		timeLimitMs: 11000,
 		pages: true,
 		writes: true,
 	},

@@ -19,6 +19,7 @@ import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
+import { PRODUCTION_REPORTS } from "../../services/production-reports-catalog";
 import { runProductionReport } from "../../services/production-reports";
 import {
 	runStoreInspection,
@@ -539,12 +540,16 @@ describe("production reports", () => {
 
 	it("rejects changed store counts before either owner opens and counts verified stores only", async () => {
 		let savedId = "saved";
+		let intentCount = 1;
 		vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {
 			const path = new URL(String(request)).pathname;
 			return Response.json({
 				success: true,
 				result: path.endsWith("/objects")
-					? [{ id: savedId, hasStoredData: true }]
+					? Array.from(
+							{ length: path.includes("/intent/") ? intentCount : 1 },
+							(_, i) => ({ id: savedId + i, hasStoredData: true }),
+						)
 					: [
 							{ id: "intent", class: "SessionIntentOwner" },
 							{ id: "wallet", class: "McpSubscriptionDurableObject" },
@@ -593,6 +598,32 @@ describe("production reports", () => {
 			complete: true,
 			rows: [{ current: 1, upgraded: 1, inspected: 2 }],
 		});
+		// Slow owner calls must yield a receipt and resume without repeating an upgrade.
+		intentCount = 12;
+		const limits = { maxIntents: 12, subscriptions: 1 };
+		const first = await runStoreInspection(input, limits);
+		const started = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(started);
+		inspect.mockClear().mockImplementation(async () => {
+			clock.mockReturnValue(started + 8000);
+			return "current";
+		});
+		const budget = PRODUCTION_REPORTS.inspect_signin_wallet_stores.timeLimitMs;
+		const page = await runStoreInspection(
+			{ ...input, deadline: started + budget, cursor: first.nextCursor! },
+			limits,
+		);
+		expect(page.complete).toBe(false);
+		clock.mockRestore();
+		const last = await runStoreInspection(
+			{ ...input, deadline: Date.now() + budget, cursor: page.nextCursor! },
+			limits,
+		);
+		expect(last.complete).toBe(true);
+		expect(inspect).toHaveBeenCalledTimes(intentCount);
+		expect(new Set(inspect.mock.calls.map(([id]) => id)).size).toBe(
+			intentCount,
+		);
 	});
 	it("resumes namespace listing after the page cap and requires Cloudflare exhaustion metadata", async () => {
 		const { clientFor } = await fixture();
