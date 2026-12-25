@@ -14,21 +14,24 @@ import { getDescopeManagement } from "../lib/descope-management";
 import type { BaseContext } from "../rpc/orpc";
 import { resolveConnectionAccessCheck } from "./connection-access-check";
 
-const domain = "tedix:default-tenant-api-key-revision:v1";
+const apiKeyDomain = "tedix:default-tenant-api-key-revision:v1";
+const oauthDomain = "tedix:default-tenant-oauth-revision:v1";
 type DefaultToken = {
 	id?: string;
 	accessToken?: string;
 	expiresAt?: number;
 	reconnectNeeded?: boolean;
 	externalIdentifier?: string;
+	tokenSub?: string;
 };
 
-/** Metadata-only reference. The opaque key never leaves the server's HMAC input. */
+/** Metadata-only reference. Secret material never leaves the server's HMAC input. */
 export async function defaultTenantCredentialReference(input: {
 	masterKey?: string;
 	organizationId: string;
 	tenantId: string;
 	providerId: string;
+	providerType?: "api_key" | "oauth";
 	token: DefaultToken;
 }): Promise<SelectedConnectionCredential | null> {
 	const { token } = input;
@@ -46,6 +49,15 @@ export async function defaultTenantCredentialReference(input: {
 				token.expiresAt <= Date.now() / 1000))
 	)
 		return null;
+	const oauth = input.providerType === "oauth";
+	const domain = oauth ? oauthDomain : apiKeyDomain;
+	// Without a subject from the vault, an OAuth refresh requires a new
+	// review. The previous token cannot vouch for a replacement account.
+	const identity = oauth
+		? token.tokenSub
+			? ["subject", token.tokenSub]
+			: ["access-token", token.accessToken]
+		: token.accessToken;
 	const key = await deriveHkdfHmacKey(input.masterKey, domain);
 	const bytes = await hmacSha256(
 		key,
@@ -56,7 +68,7 @@ export async function defaultTenantCredentialReference(input: {
 			input.providerId,
 			"tenant-default",
 			token.id,
-			token.accessToken,
+			identity,
 		]),
 	);
 	return {

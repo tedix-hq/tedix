@@ -44,7 +44,7 @@ export function matchesTenantPolicyCredential(
 		return false;
 	const left = reviewed.data;
 	const right = selected.data;
-	// Only the skill-consent path requests a digest of the actual default API key.
+	// Only the skill-consent path requests a revision digest for a default connection.
 	if (!(left.connectionInstanceId && right.connectionInstanceId)) {
 		if (!skillConsent || left.scope !== "tenant" || right.scope !== "tenant")
 			return false;

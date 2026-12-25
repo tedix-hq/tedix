@@ -150,8 +150,10 @@ export async function fetchTenantConnectionToken(
 			return null;
 		}
 
+		const tokenSub = (token as unknown as Record<string, unknown>).tokenSub;
 		return {
 			id: token.id,
+			...(typeof tokenSub === "string" && tokenSub ? { tokenSub } : {}),
 			accessToken,
 			expiresAt: Number(token.accessTokenExpiry) || undefined,
 			...connectionRefreshState(token),

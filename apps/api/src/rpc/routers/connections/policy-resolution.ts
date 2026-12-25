@@ -191,12 +191,13 @@ export async function resolveCredentialChain(
 			args.includeAccountRevision &&
 			selectedCredential.scope === "tenant" &&
 			selectedCredential.providerId === args.providerId &&
-			registeredProvider?.type === "api_key"
+			registeredProvider
 				? ((await defaultTenantCredentialReference({
 						masterKey: context.env.SECRETS_MASTER_KEY,
 						organizationId: args.organizationId,
 						tenantId: args.descopeTenantId,
 						providerId: args.providerId,
+						providerType: registeredProvider.type,
 						token: { ...token, expiresAt },
 					})) ?? selectedCredential)
 				: selectedCredential,

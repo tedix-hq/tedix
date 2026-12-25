@@ -97,6 +97,44 @@ describe("opaque default credential revision", () => {
 	);
 });
 
+describe("opaque default OAuth revision", () => {
+	it("pins the vault grant and subject across refresh and refuses an unknown replacement", async () => {
+		const oauth = { ...input, providerType: "oauth" as const };
+		const token = { ...input.token, tokenSub: "provider-account" };
+		const pin = (await defaultTenantCredentialReference({ ...oauth, token }))!
+			.accountRevisionDigest;
+		for (const rotated of [
+			{ ...token, tokenSub: "other-account" },
+			{ ...token, id: "other-vault-grant" },
+			{ ...token, tokenSub: undefined },
+		]) {
+			expect(
+				(await defaultTenantCredentialReference({ ...oauth, token: rotated }))
+					?.accountRevisionDigest,
+			).not.toBe(pin);
+		}
+		expect(
+			(
+				await defaultTenantCredentialReference({
+					...oauth,
+					token: { ...token, accessToken: "refreshed-access-token" },
+				})
+			)?.accountRevisionDigest,
+		).toBe(pin);
+		const fallback = (await defaultTenantCredentialReference(oauth))
+			?.accountRevisionDigest;
+		expect(fallback).toMatch(/^[a-f0-9]{64}$/);
+		expect(
+			(
+				await defaultTenantCredentialReference({
+					...oauth,
+					token: { ...input.token, accessToken: "refreshed-access-token" },
+				})
+			)?.accountRevisionDigest,
+		).not.toBe(fallback);
+	});
+});
+
 describe("native registered repository credential", () => {
 	it("checks both normalized resources and permits the actual policy consumer", async () => {
 		mocks.resources.mockResolvedValue(
