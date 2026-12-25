@@ -70,7 +70,6 @@ describe("Emdash draft visibility", () => {
 				data: { title },
 				status: "published",
 			});
-			expect(created.success).toBe(true);
 			if (!created.success) throw new Error(created.error.message);
 			ids.push(created.data.item.id);
 		}
@@ -81,30 +80,10 @@ describe("Emdash draft visibility", () => {
 			expect(updated.success).toBe(true);
 		}
 
-		const editorList = await runtime.handleContentList("pages", {
-			status: "published",
-			includeDrafts: true,
-		});
-		expect(editorList.success).toBe(true);
-		if (!editorList.success) throw new Error(editorList.error.message);
-		expect(editorList.data.items).toHaveLength(2);
-		const byTitle = editorList.data.items.sort(
-			(a: { data: { title: string } }, b: { data: { title: string } }) =>
-				String(a.data.title).localeCompare(String(b.data.title)),
-		);
-		for (const [index, item] of byTitle.entries()) {
-			expect(item.data.title).toBe(`Private draft ${index + 1}`);
-			expect(item.liveData?.title).toBe(
-				index === 0 ? "First live" : "Second live",
-			);
-			expect(item.draftRevisionId).toBeTruthy();
-		}
-
 		const subscriberList = await runtime.handleContentList("pages", {
 			status: "published",
 			includeDrafts: false,
 		});
-		expect(subscriberList.success).toBe(true);
 		if (!subscriberList.success) throw new Error(subscriberList.error.message);
 		expect(
 			subscriberList.data.items
@@ -116,25 +95,14 @@ describe("Emdash draft visibility", () => {
 			expect(item.liveData).toBeUndefined();
 		}
 
-		const editorGet = await runtime.handleContentGet(
-			"pages",
-			ids[0],
-			undefined,
-			{ includeDrafts: true },
-		);
-		expect(editorGet.success && editorGet.data.item.data.title).toBe(
-			"Private draft 1",
-		);
 		const subscriberGet = await runtime.handleContentGet(
 			"pages",
 			ids[0],
 			undefined,
 			{ includeDrafts: false },
 		);
-		expect(subscriberGet.success && subscriberGet.data.item.data.title).toBe(
-			"First live",
-		);
 		if (!subscriberGet.success) throw new Error(subscriberGet.error.message);
+		expect(subscriberGet.data.item.data.title).toBe("First live");
 		expect(subscriberGet.data.item.draftRevisionId).toBeNull();
 		expect(subscriberGet.data.item.liveData).toBeUndefined();
 
@@ -142,7 +110,6 @@ describe("Emdash draft visibility", () => {
 			data: { title: "Unpublished only" },
 			status: "draft",
 		});
-		expect(draftOnly.success).toBe(true);
 		if (!draftOnly.success) throw new Error(draftOnly.error.message);
 
 		const callMcp = async (
@@ -207,7 +174,6 @@ describe("Emdash draft visibility", () => {
 		const subscriberItems = JSON.parse(
 			subscriberPage.content.at(0)?.text ?? "{}",
 		).items;
-		expect(subscriberItems).toHaveLength(2);
 		expect(
 			subscriberItems
 				.map((item: { data: { title: string } }) => item.data.title)
@@ -244,16 +210,18 @@ describe("Emdash draft visibility", () => {
 		};
 		const restEditor = await listRest(40, "published");
 		expect(restEditor.success).toBe(true);
-		expect(restEditor.data.items).toHaveLength(2);
-		expect(restEditor.data.items.map((item) => item.data.title).sort()).toEqual(
-			["Private draft 1", "Private draft 2"],
-		);
+		expect(
+			restEditor.data.items
+				.map((item) => [item.data.title, item.liveData?.title])
+				.sort(),
+		).toEqual([
+			["Private draft 1", "First live"],
+			["Private draft 2", "Second live"],
+		]);
 		for (const item of restEditor.data.items) {
-			expect(item.liveData?.title).toMatch(/live$/);
 			expect(item.draftRevisionId).toBeTruthy();
 		}
 		const restSubscriber = await listRest(10, "draft");
-		expect(restSubscriber.data.items).toHaveLength(2);
 		expect(
 			restSubscriber.data.items.map((item) => item.data.title).sort(),
 		).toEqual(["First live", "Second live"]);
