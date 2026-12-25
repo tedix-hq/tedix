@@ -12,10 +12,13 @@ import {
 	claimMachineToolCalls,
 } from "@tedix/db/queries/machines/claim-round";
 import { recordMachineToolPoll } from "@tedix/db/queries/machines/polls";
-import type { DbQueryClient } from "@tedix/db/query-client";
+import type { BaseContext } from "../rpc/orpc";
+import { recheckAttemptCheckoutCall } from "./machine-attempt-checkout";
 import { writeMachineToolResultRecords } from "./machine-change-records";
 import type { PushedMachineToolCall } from "./machine-connection-protocol";
 import { organizationMachinePilot } from "./organization-machine";
+
+type Db = BaseContext["db"];
 
 export type MachineClaimRoundResult =
 	| { fenced: true; answeredCallIds: string[] }
@@ -33,7 +36,7 @@ export type MachineClaimRoundResult =
  * shared store checks its lease row in the batch that stores and claims calls.
  */
 export async function runMachineClaimRoundChecked(
-	db: DbQueryClient,
+	db: Db,
 	params: ClaimMachineToolCallsParams,
 	options: {
 		bindings?: object;
@@ -106,11 +109,16 @@ export async function runMachineClaimRoundChecked(
 	// what it claimed expires unanswered and is queued again by its caller.
 	if (options.stillCurrent && !options.stillCurrent())
 		return { fenced: true, answeredCallIds };
-	return {
-		fenced: false,
-		answeredCallIds,
-		calls: rows.map((call) => {
-			const { input, commandSession } = readStoredMachineToolInput(call.input);
+	const calls = await Promise.all(
+		rows.map(async (call) => {
+			const stored = readStoredMachineToolInput(call.input);
+			const { commandSession } = stored;
+			const input = await recheckAttemptCheckoutCall(
+				db,
+				params.orgId,
+				params.machineName,
+				{ ...call, input: stored.input },
+			);
 			// Older runners ignore envelope metadata and still validate the same tool input.
 			return {
 				callId: call.id,
@@ -120,11 +128,12 @@ export async function runMachineClaimRoundChecked(
 				requestedBy: { type: call.requestedByType, id: call.requestedById },
 			};
 		}),
-	};
+	);
+	return { fenced: false, answeredCallIds, calls };
 }
 
 export async function runMachineClaimRound(
-	db: DbQueryClient,
+	db: Db,
 	params: ClaimMachineToolCallsParams,
 	options: { bindings?: object } = {},
 ): Promise<PushedMachineToolCall[]> {

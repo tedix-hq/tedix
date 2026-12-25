@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
+import { setAttemptStepLog } from "./attempt-checkout";
 import { resolveStoredLoginAuth } from "./auth-resolve";
 import { resolveCodeResult } from "./code-result";
 import { fileDiscoveryCache } from "./discovery-cache";
@@ -220,6 +221,13 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 	if (unserved)
 		throw new Error(`The machine workspace is not serving: ${unserved}`);
 	await machineWorkspaceFolder(configDir, values.get("--workspace")!);
+	// Commands that need no approval run only while this log records them.
+	if (process.env.TEDIX_LANE_STEP_LOG)
+		await setAttemptStepLog(
+			configDir,
+			values.get("--workspace")!,
+			process.env.TEDIX_LANE_STEP_LOG,
+		);
 	const { auth, loginError } = await resolveStoredLoginAuth(workspace, {
 		consentPrompt: false,
 	});

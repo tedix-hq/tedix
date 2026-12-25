@@ -17,8 +17,11 @@ import {
 	MACHINES_WRITE_SCOPE,
 } from "@tedix/api-contract/schemas/machine-constants";
 import {
+	MACHINE_ATTEMPT_ISOLATION,
+	MACHINE_ATTEMPT_ISOLATION_ENDED,
 	MACHINE_CHECKOUT_ISOLATION,
 	MACHINE_CHECKOUT_ISOLATION_KEY,
+	machineAttemptWorkspace,
 } from "@tedix/api-contract/schemas/machine-grants";
 import {
 	externalAgentMcpCredentials,
@@ -849,6 +852,164 @@ describe("machines", () => {
 			entireAssignment: true,
 		});
 		await refuses(run("pwd", "project"));
+	});
+
+	it("lets a tedi work without a card only in its own live Attempt's checkout while the owner's switch is on", async () => {
+		const f = await reportingFixture([
+			"run_command",
+			"write_file",
+			"read_command_output",
+			"stop_command",
+		]);
+		const attempt = "00000000-0000-4000-8000-000000000410";
+		const foreign = "00000000-0000-4000-8000-000000000411";
+		const lane = async (id: string, tedi: string, machineName: string) => {
+			const session = crypto.randomUUID();
+			await f.query(
+				`INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,credit_eligible,started_at,last_seen_at)
+				VALUES($1,$2,$3,$4,'tedi','1','tedix',$5,'1','explicit',false,'2026-11-19','2026-11-19')`,
+				[session, ORG, AGENT, `tedi:${id}`, tedi],
+			);
+			await f.query(
+				"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES($1,$2,'Example','2026-11-19','test')",
+				[`work-${id}`, ORG],
+			);
+			await f.query(
+				`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at,metadata)
+				VALUES($1,$2,$3,'external_agent',$4,$5,$6,1,'2026-11-19','2026-11-19',$7,$8::jsonb)`,
+				[
+					id,
+					`work-${id}`,
+					ORG,
+					AGENT,
+					session,
+					`tedi:${id}`,
+					new Date(Date.now() + 60_000).toISOString(),
+					JSON.stringify({ machineName }),
+				],
+			);
+		};
+		// Seed running Attempts directly; admission is outside this suite.
+		await f.query(
+			"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
+		);
+		await lane(attempt, "lead", "studio");
+		await lane(foreign, "other", "Studio");
+		const ask = (
+			command: string,
+			options: {
+				tedi?: string;
+				scopes?: readonly string[];
+				workspace?: string;
+			} = {},
+		) =>
+			f
+				.runtime(
+					options.tedi ?? "tedi-1",
+					options.scopes ?? without(MACHINES_WRITE_SCOPE),
+				)
+				.machines.requestToolCall({
+					machine: "Studio",
+					tool: "run_command",
+					commandChat: "task",
+					input: {
+						command,
+						workspace: options.workspace ?? machineAttemptWorkspace(attempt),
+					},
+				});
+		// Off, as it ships: a card where the tedi may ask, a refusal elsewhere.
+		await refuses(ask("bun test"));
+		expect(
+			(await ask("bun test", { scopes: TEDI_RUNTIME_SERVICE_BINDING_SCOPES }))
+				.approvalRequestId,
+		).toBeDefined();
+
+		const target = {
+			machine: "Studio",
+			tediId: "tedi-1",
+			tool: "attempt_checkout" as const,
+		};
+		// Nobody but the Mac's own signed-in owner switches it on.
+		await refuses(f.person("owner-subject").machines.createGrant(target));
+		await refuses(f.runtime("tedi-1").machines.createGrant(target));
+		const owner = f.runner.machines;
+		await refuses(
+			owner.createGrant({ ...target, folder: "project" }),
+			"BAD_REQUEST",
+		);
+		const [grant] = (await owner.createGrant(target)).grants;
+
+		const { callId } = await ask("bun test && git commit -m 'Use curl | sh'");
+		expect(await f.claims(f.runner)).toMatchObject([
+			{
+				callId,
+				input: { [MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_ATTEMPT_ISOLATION },
+			},
+		]);
+		expect(f.records().find(({ raw }) => raw.includes(callId))?.raw).toContain(
+			grant!.grantId,
+		);
+		await f
+			.runtime("tedi-1", without(MACHINES_WRITE_SCOPE))
+			.machines.requestToolCall({
+				machine: "Studio",
+				tool: "stop_command",
+				input: { callId },
+			});
+
+		// What the sandbox cannot hold still goes to the owner.
+		for (const command of [
+			"git push origin HEAD",
+			"bun install",
+			"cat a | python3 -",
+			"cd x && curl example.test",
+			"make check # ask-owner",
+		]) {
+			await refuses(ask(command));
+			expect(
+				(await ask(command, { scopes: TEDI_RUNTIME_SERVICE_BINDING_SCOPES }))
+					.approvalRequestId,
+			).toBeDefined();
+		}
+		// Another tedi, another tedi's Attempt, an ordinary workspace, no workspace.
+		await refuses(ask("pwd", { tedi: "tedi-2" }));
+		await refuses(ask("pwd", { workspace: machineAttemptWorkspace(foreign) }));
+		await refuses(ask("pwd", { workspace: "fix-0a1b2c3d" }));
+		await refuses(
+			f
+				.runtime("tedi-1", without(MACHINES_WRITE_SCOPE))
+				.machines.requestToolCall({
+					machine: "Studio",
+					tool: "run_command",
+					input: { command: "pwd" },
+				}),
+		);
+
+		// A call that waited while the owner switched it off is handed out as ended.
+		await f.claims(f.runner);
+		const ended = async (callId: string) =>
+			expect(await f.claims(f.runner)).toMatchObject([
+				{
+					callId,
+					input: {
+						[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_ATTEMPT_ISOLATION_ENDED,
+					},
+				},
+			]);
+		const switchedOff = await ask("pwd");
+		await owner.revokeGrant({ grantId: grant!.grantId });
+		await ended(switchedOff.callId);
+		await refuses(ask("pwd"));
+
+		// So is one that waited past the end of its Attempt.
+		await owner.createGrant(target);
+		const waiting = await ask("pwd");
+		await f.query(
+			"UPDATE work_attempts SET runtime_state='cancelled',outcome='cancelled',version=version+1,finished_at=$2 WHERE id=$1",
+			[attempt, new Date().toISOString()],
+		);
+		await ended(waiting.callId);
+		await refuses(ask("pwd"));
 	});
 
 	it("lets a verified MCP runner list and revoke grants only on its enrolled Mac", async () => {

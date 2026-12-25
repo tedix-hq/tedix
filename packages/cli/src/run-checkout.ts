@@ -1,3 +1,4 @@
+import { isOwnCheckout } from "./attempt-mark";
 import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
 import { configuredModelAllowed } from "@tedix/api-contract/schemas/runner-routing";
 import { laneCommand } from "./lane-command";
@@ -147,10 +148,21 @@ export async function prepareRunCheckout(
 			item.id,
 			`Retained run checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; provisioning a fresh worktree`,
 		);
-	const separateCheckout = abandonedCheckout || wedgedLane;
+	// What a tedi changed without approval for each step may include files the
+	// next agent or the runner would start by itself, such as its settings.
+	const ownCheckout =
+		!adopted &&
+		!abandonedCheckout &&
+		!wedgedLane &&
+		!!previousLane?.repo &&
+		!previousLane.repoFree &&
+		(await isOwnCheckout(previousLane.repo));
+	const separateCheckout = abandonedCheckout || wedgedLane || ownCheckout;
 	const checkoutReason = abandonedCheckout
 		? "may still be reachable by an abandoned T3 turn"
-		: "stopped inside an unfinished Git operation";
+		: ownCheckout
+			? "was a tedi's own checkout, where it worked without approval for each step,"
+			: "stopped inside an unfinished Git operation";
 	for (const { repo, attemptId, sourceRepo } of missing) {
 		if (
 			basename(repo) === "task" ||

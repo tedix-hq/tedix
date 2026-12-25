@@ -1,4 +1,5 @@
-import { lstat, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { isMachineHomePath } from "@tedix/api-contract/schemas/machine-tool-names";
 import { type MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
@@ -12,6 +13,26 @@ import {
 
 const FILE_LINE_LIMIT = 400;
 const LINE_LIMIT = 300;
+
+/** macOS: refuse the open when any part of the path is a link. */
+const O_NOFOLLOW_ANY = 0x20000000;
+
+/**
+ * Reads the file its checked path leads to. A command can still be running in
+ * the workspace, so a folder swapped for a link after the check is refused.
+ */
+async function readWithoutLinks(target: string) {
+	const file = await open(
+		await realpath(target),
+		constants.O_RDONLY |
+			(process.platform === "darwin" ? O_NOFOLLOW_ANY : constants.O_NOFOLLOW),
+	);
+	try {
+		return await file.readFile("utf8");
+	} finally {
+		await file.close();
+	}
+}
 
 function numbered(lines: string[], input: MachineToolInput) {
 	if (lines.at(-1) === "") lines.pop();
@@ -59,9 +80,8 @@ export function machineFileTools(
 			}
 			if (input.workspace !== undefined) {
 				// The file as the workspace has it now, committed or not.
-				const text = await readFile(
+				const text = await readWithoutLinks(
 					await workspaces.filePath(String(input.workspace), path),
-					"utf8",
 				).catch(() => {
 					throw new Error(`No such file in the workspace: ${path}`);
 				});

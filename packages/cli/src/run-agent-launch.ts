@@ -511,6 +511,7 @@ export async function launchRunAgent(
 				laneState.recordingCommits = undefined;
 			});
 	};
+	laneState.leaseExpiry = leaseExpiry;
 	laneState.lease = runner.watchLease(
 		{
 			receipt: activeLeaseReceipt,
@@ -518,6 +519,8 @@ export async function launchRunAgent(
 			heartbeatPath: join(runner.directory, RUN_HEARTBEAT_FILE),
 		},
 		(event) => {
+			if (event.kind === "lost") laneState.leaseExpiry = 0;
+			else if (event.kind !== "log") laneState.leaseExpiry = event.expiry;
 			if (event.kind === "lost") stopExpiredChild(event.missingSession);
 			else if (event.kind === "log") {
 				runner.log(event.event, item.id, event.detail);

@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isOwnCheckout } from "./attempt-mark";
 import { laneChildEnv } from "./lane-child-env";
 import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { tedixConfigDir } from "./lane-retention-config";
@@ -142,6 +143,9 @@ export async function installLaneDependencies(repo: string) {
 		!existsSync(join(repo, "bun.lockb"))
 	)
 		return;
+	// Its packages were installed before the tedi's first command, and an
+	// install would run scripts the tedi may have changed.
+	if (await isOwnCheckout(repo)) return;
 	const configDir = tedixConfigDir(process.env);
 	try {
 		await runDependencySeedJob("restore", repo, configDir);
@@ -164,6 +168,8 @@ export async function canPushRetainedLane(
 ) {
 	if (!existsSync(join(repo, ".git")) || !existsSync(join(repo, "bun.lock")))
 		return false;
+	// Publishing a tedi's own work keeps its own approval.
+	if (await isOwnCheckout(repo)) return false;
 	if (
 		(await gitOutput(repo, ["status", "--porcelain"])) ||
 		(await laneCheckoutInterrupted(repo))

@@ -56,6 +56,8 @@ export type PreparedRunState = {
 	childFinished: boolean;
 	recordingCommits?: Promise<void>;
 	lease?: ReturnType<ReturnType<typeof createLeaseWatch>>;
+	/** When the lease last confirmed ends, in milliseconds; 0 once it is lost. */
+	leaseExpiry?: number;
 	killTimer?: ReturnType<typeof setTimeout>;
 	stepLog?: ReturnType<typeof createRunStepLog>;
 	nativeAgent?: LaneAgent;

@@ -176,6 +176,6 @@ export function runnerFailure(
 
 export const tediLaneTurnReceiptSchema = z.object({
 	followUpTurns: z.number().int().min(0).max(MAX_FOLLOW_UP_TURNS),
-	workspace: z.string().regex(/^lane-[0-9a-f]{24}$/),
+	workspace: z.string().regex(/^lane-[0-9a-f]{24}(?:[0-9a-f]{8})?$/),
 	messageIds: z.array(z.string()).optional(),
 });

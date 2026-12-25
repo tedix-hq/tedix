@@ -1,4 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+	MACHINE_GRANT_ATTEMPT_CHECKOUT,
+	type MachineToolGrant,
+} from "@tedix/api-contract/schemas/machine-grants";
 import { LoadError } from "@/components/kumo/alert";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -6,6 +10,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery } from "@/lib/os-query-options";
 import { useTediNames } from "@/lib/use-tedi-names";
 import { GrantRow, NewGrantForm } from "./machine-grant-controls";
+import { OwnCheckoutSwitches } from "./machine-own-checkout";
 
 /**
  * Standing grants that let a tedi use a tool on a machine without asking
@@ -31,6 +36,14 @@ export function MachineGrantsPanel({
 		...osQuery.machines.list.queryOptions(),
 		enabled: machine === undefined,
 	});
+	const machineNames = (machines.data?.machines ?? []).map(
+		(entry) => entry.machineName,
+	);
+	const [ownCheckout, toolGrants] = [true, false].map((own) =>
+		(grants.data?.grants ?? []).filter(
+			(grant) => (grant.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT) === own,
+		),
+	) as [MachineToolGrant[], MachineToolGrant[]];
 	return (
 		<Surface className="grid gap-0 overflow-hidden">
 			<div className="grid gap-0.5 border-b border-kumo-hairline px-4 py-3">
@@ -43,6 +56,15 @@ export function MachineGrantsPanel({
 					automatically or you can revoke it early.
 				</Text>
 			</div>
+			{grants.isSuccess ? (
+				<OwnCheckoutSwitches
+					machine={machine}
+					tediId={tediId}
+					machines={machineNames}
+					names={names}
+					grants={ownCheckout}
+				/>
+			) : null}
 			{grants.isPending ? (
 				<div className="px-4 py-2.5">
 					<ListSkeleton rows={2} rowClassName="h-10" />
@@ -54,7 +76,7 @@ export function MachineGrantsPanel({
 					onRetry={() => void grants.refetch()}
 					retrying={grants.isFetching}
 				/>
-			) : grants.data.grants.length === 0 ? (
+			) : toolGrants.length === 0 ? (
 				<Text className="px-4 py-2.5" role="label" tone="secondary">
 					No active grants.
 				</Text>
@@ -62,7 +84,7 @@ export function MachineGrantsPanel({
 				<ul className="grid">
 					{Array.from(
 						Map.groupBy(
-							grants.data.grants,
+							toolGrants,
 							(grant) => grant.assignmentId ?? grant.grantId,
 						),
 						([id, members]) => {
@@ -79,13 +101,7 @@ export function MachineGrantsPanel({
 					)}
 				</ul>
 			)}
-			<NewGrantForm
-				machine={machine}
-				tediId={tediId}
-				machines={(machines.data?.machines ?? []).map(
-					(entry) => entry.machineName,
-				)}
-			/>
+			<NewGrantForm machine={machine} tediId={tediId} machines={machineNames} />
 		</Surface>
 	);
 }

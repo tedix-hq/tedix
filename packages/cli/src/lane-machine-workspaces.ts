@@ -5,6 +5,7 @@ import {
 	type MachineToolInput,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { type MACHINE_WRITE_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
+import { attemptCheckouts } from "./attempt-checkout";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import { refusedMachinePath } from "./lane-machine-refused";
@@ -60,10 +61,11 @@ export function machineWorkspaces(options: {
 	const { folder, open, close } = machineWorkspaceLifecycle(options, env);
 	const { filePath, approvedFolder, approvedFilePath, location, inputFile } =
 		machineWorkspaceSelectors(folder, options);
+	const attempts = attemptCheckouts({ configDir: options.configDir, env });
 	const editing = new Set<string>();
 	const editWorkspace =
 		(handler: Handler): Handler =>
-		async (input) => {
+		async (input, context) => {
 			const folderName = input.folder;
 			const id = String(input.workspace);
 			const key =
@@ -79,11 +81,23 @@ export function machineWorkspaces(options: {
 			}
 			editing.add(key);
 			try {
-				return await handler(input);
+				return await handler(input, context);
 			} finally {
 				editing.delete(key);
 			}
 		};
+	/** Under the owner's switch, a file change needs the live Attempt too. */
+	const inAttempt =
+		(tool: string, handler: Handler): Handler =>
+		(input, context) =>
+			context?.attemptIsolation
+				? attempts.change(
+						String(input.workspace),
+						tool,
+						[String(input.path)],
+						() => handler(input),
+					)
+				: handler(input);
 	return {
 		folder,
 		filePath,
@@ -103,69 +117,73 @@ export function machineWorkspaces(options: {
 				return `Closed workspace ${id}.${rescueRef ? ` Its commits are kept as ${rescueRef}.` : ""}`;
 			}),
 
-			write_file: editWorkspace(async (input) => {
-				const path = String(input.path);
-				const refused = refusedMachinePath(path);
-				if (refused) throw new Error(`Refused: ${refused}`);
-				const target = await inputFile(input, path);
-				const existing = await lstat(target).catch(() => undefined);
-				if (existing?.isDirectory()) throw new Error(`${path} is a folder`);
-				if (existing?.isSymbolicLink())
-					throw new Error(`${path} is a link; links are not written through`);
-				await mkdir(dirname(target), { recursive: true });
-				const content = String(input.content);
-				await writeFile(target, content, "utf8");
-				return `${existing ? "Replaced" : "Created"} ${path} (${content.length} characters)`;
-			}),
+			write_file: editWorkspace(
+				inAttempt("write_file", async (input) => {
+					const path = String(input.path);
+					const refused = refusedMachinePath(path);
+					if (refused) throw new Error(`Refused: ${refused}`);
+					const target = await inputFile(input, path);
+					const existing = await lstat(target).catch(() => undefined);
+					if (existing?.isDirectory()) throw new Error(`${path} is a folder`);
+					if (existing?.isSymbolicLink())
+						throw new Error(`${path} is a link; links are not written through`);
+					await mkdir(dirname(target), { recursive: true });
+					const content = String(input.content);
+					await writeFile(target, content, "utf8");
+					return `${existing ? "Replaced" : "Created"} ${path} (${content.length} characters)`;
+				}),
+			),
 
-			edit_file: editWorkspace(async (input) => {
-				const path = String(input.path);
-				const refused = refusedMachinePath(path);
-				if (refused) throw new Error(`Refused: ${refused}`);
-				const target = await inputFile(input, path);
-				const existing = await lstat(target).catch(() => undefined);
-				if (!existing?.isFile())
-					throw new Error(
-						existing ? `${path} is not a file` : `No such file: ${path}`,
+			edit_file: editWorkspace(
+				inAttempt("edit_file", async (input) => {
+					const path = String(input.path);
+					const refused = refusedMachinePath(path);
+					if (refused) throw new Error(`Refused: ${refused}`);
+					const target = await inputFile(input, path);
+					const existing = await lstat(target).catch(() => undefined);
+					if (!existing?.isFile())
+						throw new Error(
+							existing ? `${path} is not a file` : `No such file: ${path}`,
+						);
+					const content = await readFile(target, "utf8");
+					const oldText = String(input.oldText);
+					const newText = String(input.newText);
+					if (oldText === newText)
+						throw new Error(
+							"oldText and newText are the same; nothing to change",
+						);
+					const count = content.split(oldText).length - 1;
+					if (count === 0)
+						throw new Error(
+							`oldText was not found in ${path}. ${
+								oldText.trim() !== oldText && content.includes(oldText.trim())
+									? "Spaces or line breaks at its start or end differ from the file."
+									: content
+												.replace(/\s+/g, " ")
+												.includes(oldText.replace(/\s+/g, " ").trim())
+										? "Line breaks or indentation differ from the file."
+										: "Read the file again and copy the exact text."
+							}`,
+						);
+					if (count > 1 && input.replaceAll !== true)
+						throw new Error(
+							`oldText occurs ${count} times in ${path}. Add surrounding text so it occurs once, or set replaceAll.`,
+						);
+					const index = content.indexOf(oldText);
+					await writeFile(
+						target,
+						input.replaceAll === true
+							? content.split(oldText).join(newText)
+							: content.slice(0, index) +
+									newText +
+									content.slice(index + oldText.length),
+						"utf8",
 					);
-				const content = await readFile(target, "utf8");
-				const oldText = String(input.oldText);
-				const newText = String(input.newText);
-				if (oldText === newText)
-					throw new Error(
-						"oldText and newText are the same; nothing to change",
-					);
-				const count = content.split(oldText).length - 1;
-				if (count === 0)
-					throw new Error(
-						`oldText was not found in ${path}. ${
-							oldText.trim() !== oldText && content.includes(oldText.trim())
-								? "Spaces or line breaks at its start or end differ from the file."
-								: content
-											.replace(/\s+/g, " ")
-											.includes(oldText.replace(/\s+/g, " ").trim())
-									? "Line breaks or indentation differ from the file."
-									: "Read the file again and copy the exact text."
-						}`,
-					);
-				if (count > 1 && input.replaceAll !== true)
-					throw new Error(
-						`oldText occurs ${count} times in ${path}. Add surrounding text so it occurs once, or set replaceAll.`,
-					);
-				const index = content.indexOf(oldText);
-				await writeFile(
-					target,
-					input.replaceAll === true
-						? content.split(oldText).join(newText)
-						: content.slice(0, index) +
-								newText +
-								content.slice(index + oldText.length),
-					"utf8",
-				);
-				return `Replaced ${count} occurrence${count === 1 ? "" : "s"} in ${path}, the first at line ${content.slice(0, index).split("\n").length}`;
-			}),
+					return `Replaced ${count} occurrence${count === 1 ? "" : "s"} in ${path}, the first at line ${content.slice(0, index).split("\n").length}`;
+				}),
+			),
 
-			apply_patch: editWorkspace(async (input) => {
+			apply_patch: editWorkspace(async (input, context) => {
 				const id = String(input.workspace);
 				const repo = await folder(id);
 				const patch = String(input.patch);
@@ -206,24 +224,29 @@ export function machineWorkspaces(options: {
 					});
 				if (paths.length === 0)
 					throw new Error("The patch has no file changes");
-				for (const path of paths) {
-					const refused = refusedMachinePath(path.toLowerCase());
-					if (refused) throw new Error(`Refused: ${refused}`);
-					const target = await filePath(id, path);
-					const existing = await lstat(target).catch(
-						(error: NodeJS.ErrnoException) => {
-							if (error.code !== "ENOENT") throw error;
-						},
-					);
-					if (existing && !existing.isFile())
-						throw new Error(`${path} is not a regular file`);
-				}
-				// Without --reject, Git checks every hunk before writing any file.
-				const applied = await apply();
-				if (applied.status !== 0)
-					throw new Error(
-						`Patch did not apply: ${applied.stderr.trim() || applied.error?.message || "git apply failed"}`,
-					);
+				const change = async () => {
+					for (const path of paths) {
+						const refused = refusedMachinePath(path.toLowerCase());
+						if (refused) throw new Error(`Refused: ${refused}`);
+						const target = await filePath(id, path);
+						const existing = await lstat(target).catch(
+							(error: NodeJS.ErrnoException) => {
+								if (error.code !== "ENOENT") throw error;
+							},
+						);
+						if (existing && !existing.isFile())
+							throw new Error(`${path} is not a regular file`);
+					}
+					// Without --reject, Git checks every hunk before writing any file.
+					const applied = await apply();
+					if (applied.status !== 0)
+						throw new Error(
+							`Patch did not apply: ${applied.stderr.trim() || applied.error?.message || "git apply failed"}`,
+						);
+				};
+				await (context?.attemptIsolation
+					? attempts.change(id, "apply_patch", paths, change)
+					: change());
 				return `Applied patch to ${new Set(paths).size} files\n${paths.join("\n")}`;
 			}),
 
@@ -277,6 +300,7 @@ export function machineWorkspaces(options: {
 				home: options.home,
 				env,
 				location,
+				attempts,
 			}),
 		},
 	};

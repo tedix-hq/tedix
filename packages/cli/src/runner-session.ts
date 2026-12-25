@@ -1,5 +1,8 @@
+import { registerAttemptCheckout } from "./attempt-checkout";
 import { agentTraits } from "./agent-traits";
+import { machineAttemptWorkspace } from "@tedix/api-contract/schemas/machine-grants";
 import type { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -35,6 +38,8 @@ interface SessionTurn {
 	stopping: () => boolean;
 	save: () => void;
 	launch: (args: string[]) => ReturnType<RunnerDeps["launch"]>;
+	/** When the Attempt's confirmed lease ends, in milliseconds; 0 once it is lost. */
+	leaseExpiry: () => number;
 	renewAttemptCredential: () => Promise<void>;
 	onNativeReturn: () => void;
 	tediStatus: RunnerOffers["tediStatus"];
@@ -135,9 +140,35 @@ export async function runSessionTurn(turnBrief: string, input: SessionTurn) {
 		repo,
 		priorTurn?.followUpTurns === run.followUpTurns
 			? priorTurn.workspace
-			: undefined,
+			: machineAttemptWorkspace(receipt.attemptId!),
 	);
+	// The checkout stays the Attempt's own only while its lease is confirmed.
+	const checkout = await realpath(repo);
+	let written: number | undefined;
+	const register = async () => {
+		const expiresAt = leaseWritesStopped(receipt) ? 0 : input.leaseExpiry();
+		if (
+			expiresAt === written ||
+			workspace !== machineAttemptWorkspace(receipt.attemptId!)
+		)
+			return;
+		await registerAttemptCheckout(configDir, {
+			attemptId: receipt.attemptId!,
+			workItemId: item.id,
+			session: receipt.session!,
+			checkout,
+			expiresAt,
+		});
+		written = expiresAt;
+	};
+	let registering = register();
+	const keepRegistered = setInterval(() => {
+		registering = registering.then(register).catch((error) => {
+			input.log("attempt-checkout-register-failed", item.id, String(error));
+		});
+	}, 1_000);
 	try {
+		await registering;
 		delete receipt.telemetry;
 		receipt.tediTurn = {
 			followUpTurns: run.followUpTurns,
@@ -163,6 +194,9 @@ export async function runSessionTurn(turnBrief: string, input: SessionTurn) {
 			machineName,
 		]);
 	} finally {
+		clearInterval(keepRegistered);
+		// A late write must not bring the registration back after the release.
+		await registering.catch(() => {});
 		await releaseMachineWorkspace(configDir, workspace).catch((error) =>
 			input.log("machine-workspace-release-failed", item.id, String(error)),
 		);

@@ -1,3 +1,5 @@
+import { dirname } from "node:path";
+import { agentTraits } from "./agent-traits";
 import { rememberUsageTurn } from "./runner-usage-recovery";
 import { contextCostMonitor } from "./run-context-cost";
 import type { OwnKeyCredential } from "./own-key-credential";
@@ -157,6 +159,7 @@ export function createRunTurn(
 				resumeNativeTurn = undefined;
 			},
 			tediStatus: () => runner.offers.tediStatus(),
+			leaseExpiry: () => laneState.leaseExpiry ?? 0,
 			log: runner.log.bind(runner),
 			launch: (args) =>
 				runner.deps.launch(args, {
@@ -165,7 +168,9 @@ export function createRunTurn(
 						? receipt.limitState?.startedAt
 						: undefined,
 					label: item.title,
-					cwd: repo,
+					// A tedi works through the Mac's tools, not in this process. Bun
+					// starts scripts a folder's settings name, so stay outside it.
+					cwd: agentTraits(executor).remoteTurn ? dirname(repo) : repo,
 					childScope,
 					detachedChild: true,
 					detachedOutputDirectory: outputDirectory,

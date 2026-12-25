@@ -14,6 +14,9 @@ import {
 } from "@tedix/api-contract/schemas/machine-constants";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
+	MACHINE_ATTEMPT_CHECKOUT_TOOLS,
+	MACHINE_ATTEMPT_ISOLATION,
+	MACHINE_ATTEMPT_ISOLATION_ENDED,
 	MACHINE_CHECKOUT_ISOLATION,
 	MACHINE_CHECKOUT_ISOLATION_KEY,
 } from "@tedix/api-contract/schemas/machine-grants";
@@ -75,16 +78,28 @@ export async function answerMachineToolCall(
 			Object.hasOwn(input, MACHINE_CHECKOUT_ISOLATION_KEY)
 		) {
 			const { [MACHINE_CHECKOUT_ISOLATION_KEY]: isolation, ...args } = input;
+			if (isolation === MACHINE_ATTEMPT_ISOLATION_ENDED)
+				throw new Error(
+					"Not run: this task's Attempt has ended, or the Mac's owner switched off work in its own checkout",
+				);
+			const attempt =
+				isolation === MACHINE_ATTEMPT_ISOLATION &&
+				MACHINE_ATTEMPT_CHECKOUT_TOOLS.includes(known);
 			if (
 				!context ||
-				known !== "run_command" ||
-				isolation !== MACHINE_CHECKOUT_ISOLATION
+				!(
+					attempt ||
+					(known === "run_command" && isolation === MACHINE_CHECKOUT_ISOLATION)
+				)
 			)
 				throw new Error(
 					"Runner does not support the requested checkout isolation",
 				);
 			input = args;
-			context = { ...context, checkoutIsolation: true };
+			context = {
+				...context,
+				...(attempt ? { attemptIsolation: true } : { checkoutIsolation: true }),
+			};
 		}
 		const parsed = parseMachineToolInput(known, input);
 		if (!parsed.ok) throw new Error(parsed.message);

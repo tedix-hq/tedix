@@ -51,7 +51,7 @@ export async function checkoutCommandIsolation(checkout: string) {
 			GIT_CONFIG_GLOBAL: "/dev/null",
 			GIT_OPTIONAL_LOCKS: "0",
 			TEDIX_ASSIGNED_CHECKOUT: checkout,
-		},
+		} as NodeJS.ProcessEnv,
 	};
 }
 

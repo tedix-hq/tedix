@@ -274,6 +274,43 @@ checks. Git commands that need metadata outside the checkout, as some linked
 worktrees do, may fail. Commands outside the assignment still need their own
 permission.
 
+### Let a tedi work on its assigned tasks without asking
+
+When you assign a task to a tedi on your Mac, Tedix makes a separate copy of
+the project for that task. The **Assigned tasks** switch lets the tedi edit
+files, run tests and commit in that copy without an approval card for each
+step. It is off until you turn it on, and only the Mac's owner can.
+
+1. Open **Machine grants** in the Desktop app's This Mac settings (Advanced) or
+   on the tedi's page in Tedix OS.
+2. Under **Assigned tasks**, choose the tedi or the computer, then turn the
+   switch on. It covers that one tedi on that one Mac and turns itself off after
+   30 days.
+3. Turn it off at any time. The next command is then refused or asks you again.
+   A command that is already running finishes; to stop it, cancel the task's
+   run.
+
+While the switch is on, macOS keeps each command inside the task's copy:
+
+- It can change only that copy and a temporary folder. Installed packages,
+  Git's own files and Git hooks stay read-only.
+- It cannot read your home folder, passwords, keychain or other projects.
+- It has no network access.
+- It can start only basic file tools, Git, Bun and the TypeScript checker.
+- It ends when the task's run ends, expires or is cancelled. Tedix also stops
+  anything the command left running.
+
+Everything else still asks you: `git push`, installing packages, Node.js,
+Python, compiled programs and any command that needs the network. Tests that
+need one of these do too. Publishing, production changes and spending keep
+their own approvals, and Tedix never publishes these commits by itself. If the
+task runs again later, the new run gets a fresh copy and brings the commits
+over. These limits decide what a command can reach, not whether
+the tedi's work is right, so review its commits as usual.
+
+Every command and changed file appears in the log of the task's run. If the log
+cannot be written, nothing runs.
+
 ## Related
 
 - [Desktop app (beta)](./desktop-app.md): install the Mac app and sign in.

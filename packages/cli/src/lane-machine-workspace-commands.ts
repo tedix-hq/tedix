@@ -4,6 +4,8 @@ import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS } from "@tedix/api-contract/schemas/machine-constants";
 import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { MACHINE_ASK_OWNER_MARK } from "@tedix/api-contract/schemas/machine-grants";
+import type { attemptCheckouts } from "./attempt-checkout";
 import {
 	checkoutCommandIsolation,
 	verifyCheckoutCommandStart,
@@ -17,7 +19,25 @@ export type MachineCommandContext = {
 	onChatText?: (text: string) => void;
 	commandSession?: string;
 	checkoutIsolation?: boolean;
+	/** Only in the sandbox of the Attempt the named workspace belongs to. */
+	attemptIsolation?: boolean;
 };
+
+/** Told after a failed command, so the tedi knows how to reach the owner. */
+const SANDBOX_NOTE = `This ran in the checkout sandbox: no network, no files outside the checkout and its temporary folder ($TMPDIR), and only basic tools, Git, Bun and the TypeScript checker start (run a script with bash file.sh or bun file.ts). If the task needs more, run the same command with "${MACHINE_ASK_OWNER_MARK}" at its end to ask the Mac's owner.`;
+
+function statusLine(
+	ran: Awaited<ReturnType<typeof runShellCommand>>,
+	seconds: number,
+) {
+	return ran.cancelled
+		? "Stopped"
+		: ran.timedOut
+			? `Stopped after ${seconds} seconds (the timeout)`
+			: ran.exitCode === null
+				? `Ended by signal ${ran.signal}`
+				: `Exit code ${ran.exitCode}`;
+}
 
 const COMMAND_LOG_IDLE_MS = 24 * 60 * 60_000;
 const MAX_COMMAND_SESSIONS = 1_000;
@@ -27,8 +47,9 @@ export function machineWorkspaceCommands(options: {
 	home: string;
 	env: NodeJS.ProcessEnv;
 	location: (input: MachineToolInput) => Promise<string>;
+	attempts: ReturnType<typeof attemptCheckouts>;
 }) {
-	const { configDir, home, env, location } = options;
+	const { configDir, home, env, location, attempts } = options;
 	const logs = join(configDir, "machine-command-output");
 	const workingFolders = new Map<string, string>();
 	const commands = new Map<
@@ -70,7 +91,10 @@ export function machineWorkspaceCommands(options: {
 				(typeof input.folder !== "string" || input.workspace !== undefined)
 			)
 				throw new Error("Checkout isolation requires an approved folder");
-			const refused = refusedMachineCommand(command);
+			// The sandbox holds what these text rules can only ask for.
+			const refused = context?.attemptIsolation
+				? undefined
+				: refusedMachineCommand(command);
 			if (refused) throw new Error(`Refused: ${refused}`);
 			const seconds = Number(
 				input.timeoutSeconds ?? MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS,
@@ -81,6 +105,30 @@ export function machineWorkspaceCommands(options: {
 				: stop.signal;
 			let output = () => "";
 			const finished = (async () => {
+				if (context?.attemptIsolation) {
+					await removeOldLogs();
+					const ran = await attempts.runCommand(
+						String(input.workspace),
+						command,
+						{
+							timeoutMs: seconds * 1_000,
+							signal,
+							openOutputLog,
+							onStart: (read) => {
+								output = read;
+							},
+						},
+					);
+					return [
+						statusLine(ran, seconds),
+						...(ran.commit
+							? [`Committed: the checkout is now at ${ran.commit}`]
+							: []),
+						...(ran.commitProblem ? [ran.commitProblem] : []),
+						...(ran.exitCode === 0 ? [] : [SANDBOX_NOTE]),
+						ran.output || "(no output)",
+					].join("\n");
+				}
 				const base =
 					input.workspace === undefined && input.folder === undefined
 						? home
@@ -136,13 +184,7 @@ export function machineWorkspaceCommands(options: {
 						if (oldest !== undefined) workingFolders.delete(oldest);
 					}
 				}
-				const status = ran.cancelled
-					? "Stopped"
-					: ran.timedOut
-						? `Stopped after ${seconds} seconds (the timeout)`
-						: ran.exitCode === null
-							? `Ended by signal ${ran.signal}`
-							: `Exit code ${ran.exitCode}`;
+				const status = statusLine(ran, seconds);
 				const proof =
 					isolation && ran.cwd === cwd ? `Isolated checkout: ${cwd}\n` : "";
 				return `${status}\n${proof}${ran.output || "(no output)"}`;

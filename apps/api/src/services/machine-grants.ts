@@ -5,7 +5,9 @@
  */
 
 import {
+	MACHINE_ATTEMPT_ISOLATION,
 	MACHINE_CHECKOUT_ISOLATION,
+	MACHINE_GRANT_ATTEMPT_CHECKOUT,
 	MACHINE_ISOLATED_COMMAND_GRANT,
 	type MachineToolGrant,
 	machineGrantCommandParts,
@@ -13,9 +15,11 @@ import {
 	machineGrantRule,
 } from "@tedix/api-contract/schemas/machine-grants";
 import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { isMachineCommandControl } from "@tedix/api-contract/schemas/machine-tool-names";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
 import type { MachineToolGrantRow } from "@tedix/db/schema/machines";
 import type { BaseContext } from "../rpc/orpc";
+import { attemptCheckoutCovers } from "./machine-attempt-checkout";
 import { machineOwner } from "./machine-owner";
 
 type Deps = Pick<BaseContext, "db">;
@@ -53,7 +57,8 @@ export function toMachineToolGrant(
  * A grant counts only while the one who made it still owns the machine. A
  * combined check such as `cd <folder> && pwd && git status --short` needs
  * such a grant for each of its commands; any other command leaves the whole
- * call to the usual review.
+ * call to the usual review. Where no other grant covers the call, the owner's
+ * own-checkout switch may, for a live Attempt of this tedi.
  */
 export async function machineGrantApproval(
 	deps: Deps,
@@ -138,8 +143,24 @@ export async function machineGrantApproval(
 				));
 	if (
 		!used?.every((grant): grant is MachineToolGrantRow => grant !== undefined)
-	)
-		return undefined;
+	) {
+		const own = owned.find(
+			(grant) => grant.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT,
+		);
+		if (!own) return undefined;
+		// The queue checks that the tedi reads or stops only its own command.
+		const control = isMachineCommandControl(params.tool);
+		if (!control && !(await attemptCheckoutCovers(deps.db, { ...params, at })))
+			return undefined;
+		return {
+			approverId: owner.id,
+			approvedAt: own.createdAt,
+			kind: "durable_grant" as const,
+			singleUse: false,
+			commandIsolation: control ? undefined : MACHINE_ATTEMPT_ISOLATION,
+			policy: { ruleId: `machine_grant:${own.id}` },
+		};
+	}
 	const distinct = [...new Set(used)];
 	return {
 		approverId: owner.id,

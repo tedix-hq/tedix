@@ -8,6 +8,11 @@
  * at once; each becomes its own grant that is listed and revoked apart.
  * A combined check such as `cd <folder> && pwd && git status --short` is
  * covered only when a grant covers each of its commands.
+ *
+ * `attempt_checkout` is the owner's on/off switch for a tedi's assigned tasks.
+ * It names no command: it covers file changes and commands only in the
+ * checkout the runner prepared for a live Attempt of that tedi on that
+ * machine, and the runner holds each command inside a sandbox.
  */
 
 import * as z from "zod";
@@ -25,9 +30,12 @@ import { MachineNameSchema } from "./machines";
 
 /** A grant for every write tool at once. */
 export const MACHINE_GRANT_WRITE_TOOLS = "write_tools" as const;
+/** Work in the checkout of the tedi's own live Attempt, held in a sandbox. */
+export const MACHINE_GRANT_ATTEMPT_CHECKOUT = "attempt_checkout" as const;
 export const MACHINE_GRANT_TOOL_VALUES = [
 	...MACHINE_TOOL_NAMES,
 	MACHINE_GRANT_WRITE_TOOLS,
+	MACHINE_GRANT_ATTEMPT_CHECKOUT,
 ] as const;
 export const MachineGrantToolSchema = z.enum(MACHINE_GRANT_TOOL_VALUES);
 export type MachineGrantTool = z.infer<typeof MachineGrantToolSchema>;
@@ -42,6 +50,35 @@ export const MACHINE_STORED_GRANT_TOOL_VALUES = [
 // fields instead of silently running the command with their normal rights.
 export const MACHINE_CHECKOUT_ISOLATION_KEY = "runnerRequiresCheckoutIsolation";
 export const MACHINE_CHECKOUT_ISOLATION = "checkout-v1";
+/** The call runs only in the sandbox of the Attempt its workspace belongs to. */
+export const MACHINE_ATTEMPT_ISOLATION = "attempt-v1";
+/** The Attempt or the switch ended before the machine took the call. */
+export const MACHINE_ATTEMPT_ISOLATION_ENDED = "attempt-ended";
+/** The tools `attempt_checkout` covers. */
+export const MACHINE_ATTEMPT_CHECKOUT_TOOLS: readonly string[] = [
+	"run_command",
+	"write_file",
+	"edit_file",
+	"apply_patch",
+];
+/** A command that carries this comment goes to the owner instead of the sandbox. */
+export const MACHINE_ASK_OWNER_MARK = "# ask-owner";
+const ATTEMPT_WORKSPACE =
+	/^lane-([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
+
+/** The workspace id of an Attempt's checkout; the runner makes it, never the tedi. */
+export function machineAttemptWorkspace(attemptId: string): string {
+	return `lane-${attemptId.toLowerCase().replaceAll("-", "")}`;
+}
+
+/** The Attempt a workspace id was made for, or undefined for any other workspace. */
+export function machineWorkspaceAttempt(
+	workspace: unknown,
+): string | undefined {
+	const parts =
+		typeof workspace === "string" ? ATTEMPT_WORKSPACE.exec(workspace) : null;
+	return parts ? parts.slice(1).join("-") : undefined;
+}
 
 export const MACHINE_GRANT_DEFAULT_MINUTES = 120;
 export const MACHINE_GRANT_MAX_MINUTES = 30 * 24 * 60;
@@ -164,6 +201,8 @@ export function machineGrantCovers(
 	input: MachineToolInput,
 ): boolean {
 	const control = isMachineCommandControl(tool);
+	// The switch depends on a live Attempt, which its caller checks.
+	if (grant.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT) return false;
 	const toolCovered =
 		grant.tool === tool ||
 		(grant.tool === MACHINE_GRANT_WRITE_TOOLS && isMachineWriteTool(tool)) ||
@@ -229,7 +268,7 @@ export const CreateMachineToolGrantInputSchema = z
 			.max(MACHINE_GRANT_MAX_COMMANDS)
 			.optional(),
 		tool: MachineGrantToolSchema.optional().describe(
-			"One machine tool, or write_tools for every tool that changes files or runs commands",
+			"One machine tool, write_tools for every tool that changes files or runs commands, or attempt_checkout to let the tedi's assigned tasks change files and run sandboxed commands only in the checkout prepared for each task",
 		),
 		command: MachineGrantCommandSchema.optional().describe(
 			"For run_command only: the command, such as `git status`, or `git status:*` to allow arguments after it",
@@ -271,6 +310,15 @@ export const CreateMachineToolGrantInputSchema = z
 		{
 			message: "A command applies only to run_command",
 			path: ["command"],
+		},
+	)
+	.refine(
+		(input) =>
+			input.tool !== MACHINE_GRANT_ATTEMPT_CHECKOUT ||
+			input.folder === undefined,
+		{
+			message: "attempt_checkout always uses the task's own checkout",
+			path: ["folder"],
 		},
 	)
 	.refine(

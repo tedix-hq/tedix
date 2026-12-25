@@ -10,8 +10,11 @@ import {
 	utimes,
 } from "node:fs/promises";
 import { join } from "node:path";
+import { endAttemptCheckout } from "./attempt-checkout";
 import { machineWorktree } from "./lane-machine-worktree";
 
+/** A checkout's workspace id: its Attempt's id, or a random one. */
+export const LANE_WORKSPACE_ID = /^lane-[0-9a-f]{24}(?:[0-9a-f]{8})?$/;
 const WORKSPACE_IDLE_MS = 24 * 60 * 60_000;
 
 function workspaceRoot(configDir: string): string {
@@ -23,8 +26,7 @@ export async function adoptMachineWorkspace(
 	checkout: string,
 	id = `lane-${randomBytes(12).toString("hex")}`,
 ) {
-	if (!/^lane-[0-9a-f]{24}$/.test(id))
-		throw new Error("Invalid lane workspace ID");
+	if (!LANE_WORKSPACE_ID.test(id)) throw new Error("Invalid lane workspace ID");
 	const target = await realpath(checkout);
 	const directory = join(workspaceRoot(configDir), id);
 	await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -53,6 +55,7 @@ export async function releaseMachineWorkspace(configDir: string, id: string) {
 		)?.isSymbolicLink()
 	)
 		return false;
+	await endAttemptCheckout(configDir, id);
 	await rm(directory, { recursive: true, force: true });
 	return true;
 }
