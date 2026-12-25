@@ -9,7 +9,7 @@ streams the model's answer.
 1. A user message arrives (`sendTurn`). The object writes a `turn_started`
    event and answers at once with a turn id and a sequence number.
 2. The model gets a system prompt whose first part never changes for a
-   workspace (rules plus the TypeScript declarations of the sandbox `env`),
+   workspace (rules plus a sandbox method index with types available via `describe_binding`),
    so the provider caches it, and a short second part (workspace name, time,
    the guest tedi's persona when one runs).
 3. The model writes JavaScript. A separate Durable Object for each run

@@ -1,11 +1,11 @@
-import { BINDING_DECLARATIONS, SHARED_TYPES } from "./binding-declarations";
+import { BINDING_DECLARATIONS } from "./binding-declarations";
 import { BINDING_NAMES } from "./binding-names";
 
-/** Render the sandbox's TypeScript declarations for the cached system prompt. */
-export function renderEnvDeclarations(): string {
-	return [
-		SHARED_TYPES,
-		...BINDING_NAMES.map((name) => BINDING_DECLARATIONS[name]),
-		`interface Env { documents: Documents; sheets: Sheets; presentations: Presentations; outputs: Outputs; apps: Apps; resources: Resources; accounts: Accounts; work: Work; views: Views; web: Web; machine: Machine; memory: Memory; usage: Usage; person: Person; tedi: Tedi; chat: Chat; }`,
-	].join("\n\n");
-}
+/** Only advertise methods here. describe_binding serves their full types on demand. */
+export const bindingIndex = BINDING_NAMES.map((name) => {
+	const methods = Array.from(
+		BINDING_DECLARATIONS[name].matchAll(/^  (\w+)\(/gm),
+		(match) => match[1],
+	);
+	return `env.${name}: ${methods.join(", ")}`;
+}).join("\n");

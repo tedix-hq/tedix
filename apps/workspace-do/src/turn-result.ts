@@ -1,6 +1,7 @@
 /** What a chat turn hands back, and the tools its model may call. */
 import type { Message, Tool, Usage } from "@earendil-works/pi-ai";
 import { obj, str } from "@earendil-works/pi-schema";
+import { BINDING_NAMES } from "./binding-names";
 import type { WorkspaceImageAttachment } from "./attachments";
 import {
 	CONTINUE_AFTER_REVIEW_TOOL,
@@ -55,8 +56,7 @@ export const TURN_TOOLS: Tool[] = [
 		description: "Return the full TypeScript declaration of one env binding.",
 		parameters: obj({
 			name: str({
-				description:
-					"outputs | documents | sheets | presentations | apps | resources | accounts | work | views | web | machine | memory",
+				description: BINDING_NAMES.join(" | "),
 			}),
 		}),
 	},

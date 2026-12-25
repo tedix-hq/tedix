@@ -9,6 +9,8 @@ import {
 	markOtherReplies,
 	staticPromptPrefix,
 } from "./prompt";
+import { describeBinding } from "./binding-declarations";
+import { BINDING_NAMES } from "./binding-names";
 import { workspaceTedi } from "./tedi";
 
 describe("prompt", () => {
@@ -20,7 +22,17 @@ describe("prompt", () => {
 		});
 		expect(prompt.startsWith("You are Pat Example, a tedi.")).toBe(true);
 		expect(prompt).not.toContain("You are the agent of one Tedix workspace");
-		expect(prompt).toContain("interface Env");
+		for (const name of BINDING_NAMES) {
+			const declaration = describeBinding(name)!;
+			expect(prompt).not.toContain(declaration);
+			const methods = prompt
+				.split("\n")
+				.find((line) => line.startsWith(`env.${name}: `))
+				?.split(": ")[1];
+			expect(methods).toBeTruthy();
+			for (const method of methods!.split(", "))
+				expect(declaration).toContain(`${method}(`);
+		}
 		const gmailSearch = 'env.tedi.list({ query: "search_threads" })';
 		expect(prompt.indexOf(gmailSearch)).toBeGreaterThan(0);
 		expect(prompt.indexOf(gmailSearch)).toBeLessThan(

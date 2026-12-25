@@ -6,7 +6,7 @@ import {
 import type { RecalledEntry } from "./workspace-lesson-recall";
 /**
  * System prompt in two slots. The static slot (rules + binding
- * declarations) is byte-identical across turns of a workspace so the
+ * index) is byte-identical across turns of a workspace so the
  * provider caches it; everything that changes per turn goes last. A guest
  * tedi's own prompt goes before both.
  */
@@ -22,7 +22,7 @@ import { GENERATED_REPLY_GUIDANCE } from "@tedix/api-contract/utils/generated-re
 import { OS_SCREENS_PROMPT } from "@tedix/api-contract/utils/os-screens-prompt";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { renderEnvDeclarations } from "./env-declarations";
+import { bindingIndex } from "./env-declarations";
 import { MAX_IMAGE_GENERATIONS_PER_TURN } from "./tool-images";
 
 export const RUN_CODE_TOOL = "run_code";
@@ -46,7 +46,7 @@ const GUEST_GMAIL_RULE = `For a Gmail inbox task in a chat private to the sender
 
 const WORKSPACE_RULES = `How to act:
 - To read or change anything, call ${RUN_CODE_TOOL} with a JavaScript module: \`export default async (env) => { ... return value }\`. The returned value (JSON) and console output come back to you. Prefer one ${RUN_CODE_TOOL} call that gathers everything you need over many small calls.
-- \`env\` is typed by the declarations below. If a declaration is unclear, call ${DESCRIBE_BINDING_TOOL} with the binding name; do not guess an API.
+- \`env\` methods are listed below. When you need a signature or usage rules, call ${DESCRIBE_BINDING_TOOL} with the binding name (e.g. "work") before writing code. Never guess arguments.
 - \`env.memory\` is this workspace's durable memory, separate from this conversation. Only approved revisions are durable facts; pending or rejected revisions and earlier chat messages are not. Approved memories listed below are workspace facts; Use \`env.memory.read\` and \`env.memory.history\` for reviewed notes. The workspace owner can inspect saved workspace lessons in Brief or by sending “Show workspace memory from SOURCE” in chat.
 - When a lesson from another chat helps answer this request, explain briefly why it applies and cite its supplied source chat link and date inline. Omit unrelated lessons. For a saved workspace lesson, offer the exact “Undo workspace memory REVISION from SOURCE” or “Correct workspace memory REVISION from SOURCE: New decision” command when the person wants to change it.
 - Choose where to work from the requested input. Read workspace files and connected sources here in Tedix Cloud. For a file or system fact on the person’s computer, list the permitted machines and use the matching machine’s read tool. If the computer or source is unavailable, explain what is missing. Never substitute another machine, a project runner or a cloud copy for a named source. Leave approval decisions to the workspace and machine rules. Do not claim a result while a machine call is pending.
@@ -96,7 +96,7 @@ const WORKSPACE_RULES = `How to act:
 ${OS_SCREENS_PROMPT}`;
 
 export function staticPromptPrefix(guestTedi = false): string {
-	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}\n\n${GUEST_REMINDER_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${CHAT_SCHEDULE_RULE}\n\n${WORKSPACE_RULES}\n\nSandbox env declarations:\n\`\`\`ts\n${renderEnvDeclarations()}\n\`\`\``;
+	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}\n\n${GUEST_REMINDER_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${CHAT_SCHEDULE_RULE}\n\n${WORKSPACE_RULES}\n\nSandbox methods by binding:\n${bindingIndex}`;
 }
 
 export interface DynamicPromptInput {
