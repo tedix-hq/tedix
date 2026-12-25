@@ -8,29 +8,23 @@ const paths = z.array(z.string().min(1)).nonempty();
  * published first and checked after.
  *
  * Judge an area by where a rule is enforced, not by what a screen offers: a
- * button cannot give anyone more rights than the server allows. `review` names
- * the code that decides or carries out something sensitive, by `paths` or by
- * `serverNames`, the file and folder names it has in `serverSource`. It wins
- * over `everyday`, which lists the apps and packages we have today, so a new
- * area needs a review until someone adds it. A `.test.ts` file changes nothing
- * people can do, so only an area with `tests` holds it back.
+ * button cannot give anyone more rights than the server allows. So `everyday`
+ * takes screens and tests whole, but names each server and shared file that
+ * only counts, formats or words things. A file name does not show whether
+ * server code decides who may see or change something, so server code nobody
+ * listed needs a review. `review` wins over `everyday`: it names the sensitive
+ * parts of the everyday areas. A `.test.ts` file changes nothing people can
+ * do, so only an area with `tests` holds it back.
  */
 const policySchema = z.strictObject({
-	version: z.literal(3),
-	serverSource: z.string().min(1),
+	version: z.literal(4),
 	review: z
 		.array(
-			z
-				.strictObject({
-					reason: z.string().min(1),
-					tests: z.literal(true).optional(),
-					paths: paths.optional(),
-					serverNames: z
-						.array(z.string().regex(/^[a-z0-9]+(?:[/-][a-z0-9]+)*$/))
-						.nonempty()
-						.optional(),
-				})
-				.refine((area) => area.paths || area.serverNames),
+			z.strictObject({
+				reason: z.string().min(1),
+				tests: z.literal(true).optional(),
+				paths,
+			}),
 		)
 		.nonempty(),
 	everyday: z
@@ -42,14 +36,7 @@ const policySchema = z.strictObject({
 function pathJudge(policy: z.infer<typeof policySchema>) {
 	const review = policy.review.map((area) => ({
 		...area,
-		patterns: [
-			...(area.paths ?? []),
-			...(area.serverNames
-				? [
-						`${policy.serverSource}(?:.*[/-])?(?:${area.serverNames.join("|")})[/.-]`,
-					]
-				: []),
-		].map((pattern) => new RegExp(pattern, "i")),
+		patterns: area.paths.map((pattern) => new RegExp(pattern, "i")),
 	}));
 	const everyday = policy.everyday.flatMap((area) =>
 		area.paths.map((pattern) => new RegExp(pattern)),

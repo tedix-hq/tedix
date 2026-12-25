@@ -58,7 +58,7 @@ test("judges each commit with the bare origin's policy, including changes remove
 			"apps/os/src/components/workspace-share-dialog.tsx",
 			"void osApi.workItems.delete({ id });",
 		],
-		["apps/api/src/services/web-search.ts", "export {};"],
+		["apps/api/src/lib/ooxml/xlsx.ts", "export {};"],
 		["packages/auth/src/session.test.ts", "export {};"],
 	] as const)
 		write(path, text);
@@ -78,9 +78,11 @@ test("judges each commit with the bare origin's policy, including changes remove
 		"packages/auth/src/session.ts",
 		"apps/api/src/rpc/context.ts",
 		"apps/api/src/services/organization-approvals.ts",
-		"apps/workspace-do/src/workspace-conversations.ts",
 		"packages/db/src/queries/billing/account.ts",
-		"packages/db/src/queries/work-items/activity.ts",
+		// Their names do not say that they decide who sees or changes something.
+		"apps/api/src/services/memory-search-filter.ts",
+		"apps/workspace-do/src/workspace-do-wiring.ts",
+		"packages/db/src/queries/app-aggregate-sources.ts",
 		"apps/os/src/widgets/frame.ts",
 		"packages/cli/src/agent-traits.ts",
 		"packages/cli/src/agent-traits.test.ts",
