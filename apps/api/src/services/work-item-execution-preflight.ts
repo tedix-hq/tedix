@@ -7,7 +7,6 @@ import {
 	getPolicyPackById,
 	getRuntimeProfileById,
 	getSystemDefaultPolicyPack,
-	getSystemDefaultRuntimeProfile,
 } from "@tedix/db/queries/control-plane/definitions";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
@@ -108,11 +107,10 @@ export async function resolveWorkItemExecutionPreflight(input: {
 		});
 	}
 
-	// Match the runtime: absent pins select system defaults; dangling pins fail.
 	const [runtimeProfile, policyPack, capabilityCards] = await Promise.all([
 		tedi.runtimeProfileId
 			? getRuntimeProfileById(input.db, tedi.runtimeProfileId)
-			: getSystemDefaultRuntimeProfile(input.db),
+			: null,
 		tedi.policyPackId
 			? getPolicyPackById(input.db, tedi.policyPackId)
 			: getSystemDefaultPolicyPack(input.db),

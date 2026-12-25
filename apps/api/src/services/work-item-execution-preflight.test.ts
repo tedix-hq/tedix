@@ -1,17 +1,8 @@
-/**
- * Control-plane resolution in the Work Item execution preflight.
- *
- * Nullable runtime-profile and policy-pack FKs resolve to published system
- * defaults, matching `apps/tedi/src/resolve.ts`. Preflight must distinguish a
- * missing system default from a dangling per-tedi pin.
- */
-
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	getRuntimeProfileById: vi.fn(),
 	getPolicyPackById: vi.fn(),
-	getSystemDefaultRuntimeProfile: vi.fn(),
 	getSystemDefaultPolicyPack: vi.fn(),
 	getTediById: vi.fn(),
 	getTediCapabilityCards: vi.fn(),
@@ -26,7 +17,6 @@ vi.mock(
 		>()),
 		getRuntimeProfileById: mocks.getRuntimeProfileById,
 		getPolicyPackById: mocks.getPolicyPackById,
-		getSystemDefaultRuntimeProfile: mocks.getSystemDefaultRuntimeProfile,
 		getSystemDefaultPolicyPack: mocks.getSystemDefaultPolicyPack,
 	}),
 );
@@ -63,8 +53,7 @@ function tediRow(overrides: Record<string, unknown> = {}) {
 		status: "active",
 		runtimeState: "idle",
 		governanceOverride: null,
-		// Null FKs select the published system defaults.
-		runtimeProfileId: null,
+		runtimeProfileId: "assigned",
 		policyPackId: null,
 		...overrides,
 	};
@@ -128,9 +117,6 @@ beforeEach(() => {
 		activeProfile("system-default"),
 	);
 	mocks.getPolicyPackById.mockResolvedValue(activePack("system-default"));
-	mocks.getSystemDefaultRuntimeProfile.mockResolvedValue(
-		activeProfile("system-default"),
-	);
 	mocks.getSystemDefaultPolicyPack.mockResolvedValue(
 		activePack("system-default"),
 	);
@@ -201,8 +187,15 @@ describe("an unresolvable profile still blocks, and names the real cause", () =>
 		expect(result.status).toBe("blocked");
 	});
 
-	it("still blocks an inactive profile — the fallback never overrides status", async () => {
-		mocks.getSystemDefaultRuntimeProfile.mockResolvedValue({
+	it("blocks a missing profile binding before dispatch", async () => {
+		mocks.getTediById.mockResolvedValue(tediRow({ runtimeProfileId: null }));
+		const result = await resolve();
+		expect(decisionFor(result, "runtime_profile")?.verdict).toBe("missing");
+		expect(result.status).toBe("blocked");
+	});
+
+	it("blocks an inactive assigned profile", async () => {
+		mocks.getRuntimeProfileById.mockResolvedValue({
 			...activeProfile("system-default"),
 			status: "archived",
 		});

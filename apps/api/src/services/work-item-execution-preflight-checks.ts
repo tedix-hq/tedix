@@ -78,7 +78,7 @@ export function checkTediExecution({
 			? `runtime profile ${runtimeProfile.slug} is ${runtimeProfile.status}`
 			: tedi.runtimeProfileId
 				? `runtime profile ${tedi.runtimeProfileId} is pinned on this tedi but no longer exists`
-				: "no active published system-default runtime profile exists in this deployment";
+				: "this agent has no assigned runtime profile";
 		decisions.push({
 			kind: "runtime_profile",
 			subject: runtimeProfile?.slug ?? "runtime_profile",
