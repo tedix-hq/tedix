@@ -4,14 +4,12 @@ import {
 	factRelationshipType,
 	graphEdgeParams,
 	toNumber,
-	type AdoptUnownedLegacyNodes,
 } from "./neo4j-params";
 import type { GraphSyncEdge } from "./types";
 import type { GraphWriter } from "./graph-writer";
 
 export function createNeo4jRelationshipWrites(
 	http: HttpClient,
-	adoptUnownedLegacyNodes: AdoptUnownedLegacyNodes,
 ): Pick<
 	GraphWriter,
 	| "upsertEdge"
@@ -191,14 +189,6 @@ export function createNeo4jRelationshipWrites(
 
 		async upsertCapabilityLink(link) {
 			const label = capabilityLinkLabel(link.entityKind);
-			await adoptUnownedLegacyNodes([
-				{
-					label: "Capability",
-					id: link.capabilityId,
-					orgId: link.orgId,
-				},
-				{ label, id: link.entityId, orgId: link.orgId },
-			]);
 			await runQuery(
 				http,
 				`
@@ -249,10 +239,6 @@ export function createNeo4jRelationshipWrites(
 			projectionRepairEpoch,
 			projectionEpoch,
 		) {
-			await adoptUnownedLegacyNodes([
-				{ label: "Tedi", id: tediId, orgId },
-				{ label: "Domain", id: domainId, orgId },
-			]);
 			await runQuery(
 				http,
 				`

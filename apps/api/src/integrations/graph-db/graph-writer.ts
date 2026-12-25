@@ -25,7 +25,7 @@ import type {
  */
 export interface GraphWriter {
 	upsertFact(fact: GraphFact): Promise<void>;
-	/** Optional UNWIND path with legacy adoption and committed-state verification. */
+	/** Optional UNWIND path with committed-state verification. */
 	upsertFacts?(facts: GraphFact[]): Promise<void>;
 	upsertEdge(edge: GraphSyncEdge): Promise<void>;
 	/** Optional allowlisted UNWIND path with per-type committed-state verification. */

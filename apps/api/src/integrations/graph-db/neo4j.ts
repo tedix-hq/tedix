@@ -23,8 +23,6 @@ import {
 	decisionBatchParams,
 	parseEvidenceFactIds,
 	toNumber,
-	type ProjectionNodeLabel,
-	type AdoptUnownedLegacyNodes,
 } from "./neo4j-params";
 import { createNeo4jReads } from "./neo4j-reads";
 import { createNeo4jWrites } from "./neo4j-writes";
@@ -39,63 +37,16 @@ import type {
 
 export function createNeo4jGraphClient(config: GraphDbConfig) {
 	const http = createHttpClient(config);
-	async function adoptUnownedLegacyNodes(
-		nodes: Array<{
-			label: ProjectionNodeLabel;
-			id: string | null | undefined;
-			orgId: string;
-		}>,
-	): Promise<void> {
-		const byLabel = new Map<
-			ProjectionNodeLabel,
-			Map<string, { id: string; orgId: string }>
-		>();
-		for (const node of nodes) {
-			if (!node.id) continue;
-			const group = byLabel.get(node.label) ?? new Map();
-			const existing = group.get(node.id);
-			if (existing && existing.orgId !== node.orgId) {
-				throw new Error(
-					`Neo4j legacy ${node.label} identity ${node.id} spans organizations`,
-				);
-			}
-			group.set(node.id, {
-				id: node.id,
-				orgId: node.orgId,
-			});
-			byLabel.set(node.label, group);
-		}
-		for (const [label, group] of byLabel) {
-			await runQuery(
-				http,
-				`
-				UNWIND $nodes AS item
-				OPTIONAL MATCH (legacy:${label} {id: item.id})
-				WHERE legacy.orgId IS NULL
-				SET legacy.orgId = item.orgId
-				`,
-				{ nodes: [...group.values()] },
-			);
-		}
-	}
-	const decisions = createDecisionWriter(
-		http,
-		adoptUnownedLegacyNodes,
-		() => writer,
-	);
+	const decisions = createDecisionWriter(http, () => writer);
 	const client = { ...createNeo4jReads(http), ...createNeo4jMaintenance(http) };
-	const writer = createNeo4jWrites(http, adoptUnownedLegacyNodes, decisions);
+	const writer = createNeo4jWrites(http, decisions);
 	return { client, writer };
 }
 
 /** The Neo4j read client; the only graph read implementation. */
 export type GraphClient = ReturnType<typeof createNeo4jGraphClient>["client"];
 
-function createDecisionWriter(
-	http: HttpClient,
-	adoptUnownedLegacyNodes: AdoptUnownedLegacyNodes,
-	getWriter: () => GraphWriter,
-) {
+function createDecisionWriter(http: HttpClient, getWriter: () => GraphWriter) {
 	async function rebuildDecisionPredecessors(
 		decisions: GraphDecision[],
 	): Promise<void> {
@@ -192,35 +143,6 @@ function createDecisionWriter(
 				);
 			}
 			const items = decisions.map(decisionBatchParams);
-			await adoptUnownedLegacyNodes(
-				items.flatMap((decision) => [
-					{
-						label: "Decision" as const,
-						id: decision.id,
-						orgId: decision.orgId,
-					},
-					{
-						label: "Tedi" as const,
-						id: decision.tediId,
-						orgId: decision.orgId,
-					},
-					{
-						label: "Outcome" as const,
-						id: decision.outcomeId,
-						orgId: decision.orgId,
-					},
-					{
-						label: "Objective" as const,
-						id: decision.objectiveId,
-						orgId: decision.orgId,
-					},
-					{
-						label: "ApprovalRequest" as const,
-						id: decision.approvalRequestId,
-						orgId: decision.orgId,
-					},
-				]),
-			);
 			const records = await runQuery(
 				http,
 				`
@@ -389,21 +311,6 @@ function createDecisionWriter(
 		async upsertDecision(decision) {
 			const outcomeId = `${decision.id}:outcome`;
 
-			await adoptUnownedLegacyNodes([
-				{ label: "Decision", id: decision.id, orgId: decision.orgId },
-				{ label: "Tedi", id: decision.tediId, orgId: decision.orgId },
-				{ label: "Outcome", id: outcomeId, orgId: decision.orgId },
-				{
-					label: "Objective",
-					id: decision.objectiveId,
-					orgId: decision.orgId,
-				},
-				{
-					label: "ApprovalRequest",
-					id: decision.approvalRequestId,
-					orgId: decision.orgId,
-				},
-			]);
 			await runQuery(
 				http,
 				`

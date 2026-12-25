@@ -72,34 +72,14 @@ const CAPABILITY_LINK_LABELS: Record<
 	objective: "Objective",
 };
 
-export type ProjectionNodeLabel =
-	| "Fact"
-	| "Domain"
-	| "Tedi"
-	| "ExternalAgent"
-	| "Decision"
-	| "Outcome"
-	| "KnowledgeEntry"
-	| "Skill"
-	| "Capability"
-	| "App"
-	| "Objective"
-	| "ApprovalRequest"
-	| "Entity"
-	| "EntityResolution"
-	| "EntityResolutionDecision"
-	| "Project"
-	| "WorkItem"
-	| "WorkItemSource";
-
 export function capabilityLinkLabel(
 	entityKind: GraphCapabilityLink["entityKind"],
-): ProjectionNodeLabel {
+): string {
 	const label = CAPABILITY_LINK_LABELS[entityKind];
 	if (!label) {
 		throw new Error(`Unknown capability link entity kind: ${entityKind}`);
 	}
-	return label as ProjectionNodeLabel;
+	return label;
 }
 
 export function decisionBatchParams(decision: GraphDecision) {
@@ -152,11 +132,3 @@ function factField(fact: unknown, key: "id" | "factId"): unknown {
 	if (typeof fact !== "object" || fact === null) return undefined;
 	return (fact as Record<string, unknown>)[key];
 }
-
-export type AdoptUnownedLegacyNodes = (
-	nodes: Array<{
-		label: ProjectionNodeLabel;
-		id: string | null | undefined;
-		orgId: string;
-	}>,
-) => Promise<void>;

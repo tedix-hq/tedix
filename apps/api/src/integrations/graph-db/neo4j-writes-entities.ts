@@ -1,14 +1,9 @@
 import { runQuery, type HttpClient } from "./neo4j-http";
-import {
-	graphFactParams,
-	toNumber,
-	type AdoptUnownedLegacyNodes,
-} from "./neo4j-params";
+import { graphFactParams, toNumber } from "./neo4j-params";
 import type { GraphWriter } from "./graph-writer";
 
 export function createNeo4jEntityWrites(
 	http: HttpClient,
-	adoptUnownedLegacyNodes: AdoptUnownedLegacyNodes,
 ): Pick<
 	GraphWriter,
 	| "upsertFact"
@@ -24,11 +19,6 @@ export function createNeo4jEntityWrites(
 > {
 	return {
 		async upsertFact(fact) {
-			await adoptUnownedLegacyNodes([
-				{ label: "Fact", id: fact.id, orgId: fact.orgId },
-				{ label: "Domain", id: fact.domainId, orgId: fact.orgId },
-				{ label: "Tedi", id: fact.tediId, orgId: fact.orgId },
-			]);
 			await runQuery(
 				http,
 				`
@@ -88,24 +78,6 @@ export function createNeo4jEntityWrites(
 					"Neo4j verified fact batches require a stable projectionEpoch",
 				);
 			}
-			await runQuery(
-				http,
-				`
-				UNWIND $facts AS item
-				OPTIONAL MATCH (legacyFact:Fact {id: item.id})
-				WHERE legacyFact.orgId IS NULL
-				SET legacyFact.orgId = item.orgId
-				WITH item
-				OPTIONAL MATCH (legacyDomain:Domain {id: item.domainId})
-				WHERE item.domainId IS NOT NULL AND legacyDomain.orgId IS NULL
-				SET legacyDomain.orgId = item.orgId
-				WITH item
-				OPTIONAL MATCH (legacyTedi:Tedi {id: item.tediId})
-				WHERE item.tediId IS NOT NULL AND legacyTedi.orgId IS NULL
-				SET legacyTedi.orgId = item.orgId
-				`,
-				{ facts: projectedFacts },
-			);
 			await runQuery(
 				http,
 				`
@@ -170,10 +142,6 @@ export function createNeo4jEntityWrites(
 		},
 
 		async upsertDomain(domain) {
-			await adoptUnownedLegacyNodes([
-				{ label: "Domain", id: domain.id, orgId: domain.orgId },
-				{ label: "Domain", id: domain.parentId, orgId: domain.orgId },
-			]);
 			await runQuery(
 				http,
 				`
@@ -208,9 +176,6 @@ export function createNeo4jEntityWrites(
 		},
 
 		async upsertTedi(tedi) {
-			await adoptUnownedLegacyNodes([
-				{ label: "Tedi", id: tedi.id, orgId: tedi.orgId },
-			]);
 			await runQuery(
 				http,
 				`
@@ -232,14 +197,6 @@ export function createNeo4jEntityWrites(
 		},
 
 		async upsertKnowledgeEntry(entry) {
-			await adoptUnownedLegacyNodes([
-				{
-					label: "KnowledgeEntry",
-					id: entry.id,
-					orgId: entry.orgId,
-				},
-				{ label: "Domain", id: entry.domainId, orgId: entry.orgId },
-			]);
 			await runQuery(
 				http,
 				`
@@ -292,10 +249,6 @@ export function createNeo4jEntityWrites(
 		},
 
 		async upsertSkill(skill) {
-			await adoptUnownedLegacyNodes([
-				{ label: "Skill", id: skill.id, orgId: skill.orgId },
-				{ label: "Domain", id: skill.domainId, orgId: skill.orgId },
-			]);
 			await runQuery(
 				http,
 				`
@@ -338,18 +291,6 @@ export function createNeo4jEntityWrites(
 		},
 
 		async upsertCapability(capability) {
-			await adoptUnownedLegacyNodes([
-				{
-					label: "Capability",
-					id: capability.id,
-					orgId: capability.orgId,
-				},
-				{
-					label: "Capability",
-					id: capability.parentId,
-					orgId: capability.orgId,
-				},
-			]);
 			await runQuery(
 				http,
 				`
@@ -392,9 +333,6 @@ export function createNeo4jEntityWrites(
 		},
 
 		async upsertProject(project) {
-			await adoptUnownedLegacyNodes([
-				{ label: "Project", id: project.id, orgId: project.orgId },
-			]);
 			await runQuery(
 				http,
 				`
@@ -431,10 +369,6 @@ export function createNeo4jEntityWrites(
 		},
 
 		async upsertWorkItem(item) {
-			await adoptUnownedLegacyNodes([
-				{ label: "WorkItem", id: item.id, orgId: item.orgId },
-				{ label: "Tedi", id: item.assigneeTediId, orgId: item.orgId },
-			]);
 			// IN_PROJECT / CHILD_OF / ASSIGNED_TO are managed edges: deleted and
 			// rebuilt each upsert so a re-parent or re-assign never leaves the old
 			// edge behind. Same discipline as OPERATES_IN on Skill.
@@ -491,9 +425,6 @@ export function createNeo4jEntityWrites(
 		},
 
 		async upsertWorkItemSource(source) {
-			await adoptUnownedLegacyNodes([
-				{ label: "WorkItemSource", id: source.id, orgId: source.orgId },
-			]);
 			// SOURCE_FOR points at whichever owner the row carries; both may be set,
 			// which is a real relationship (the same page attached to a project and
 			// to one specific item), not a duplicate.
