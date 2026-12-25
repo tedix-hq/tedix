@@ -301,7 +301,7 @@ export class LaneResultProof {
 			let afterSequence: number | null = null;
 			do {
 				let page: {
-					events: z.infer<typeof WorkEventSchema>[];
+					events: Partial<z.infer<typeof WorkEventSchema>>[];
 					nextSequence: number | null;
 				};
 				try {
@@ -313,6 +313,8 @@ export class LaneResultProof {
 							"--input",
 							JSON.stringify({
 								limit: 100,
+								// The default compact rows leave out payload, actor and session.
+								detail: "full",
 								...(afterSequence === null ? {} : { afterSequence }),
 							}),
 						],
@@ -329,7 +331,7 @@ export class LaneResultProof {
 					throw new LaneOutcomeReadError(String(error));
 				}
 				for (const event of page.events) {
-					const version = event.payload.workItemVersion;
+					const version = event.payload?.workItemVersion;
 					if (
 						event.eventType === "work.specification_updated" &&
 						event.workItemId === receipt.itemId &&

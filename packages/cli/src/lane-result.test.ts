@@ -1,4 +1,10 @@
-import { resultRefusalReason } from "./lane-result-proof-helpers";
+import type { DispatcherCall } from "./lane-dispatch-gateway";
+import type { Receipt } from "./lane-receipts";
+import { LaneResultProof } from "./lane-result-proof";
+import {
+	LaneResultRevisionError,
+	resultRefusalReason,
+} from "./lane-result-proof-helpers";
 import { describe, expect, it } from "bun:test";
 import * as z from "zod";
 import {
@@ -529,4 +535,81 @@ it("keeps the whole reason Tedix gave for refusing a result", () => {
 		'NOT_READY: [ { "path": ["output"], "message": "expected object" } ]',
 	);
 	expect(resultRefusalReason(error.slice(0, -40))).toContain("output");
+});
+
+it("reads who revised the Work during a run when an event has no payload", async () => {
+	const session = "t3:fictional-session";
+	const own = { actorType: "external_agent", actorId: "machine" };
+	const check = async (editor: Record<string, string>) => {
+		const receipt = {
+			itemId: base.workItemId,
+			version: base.workVersion,
+			attemptId: "attempt",
+			session,
+			phase: "settling",
+			laneResult: {
+				...base,
+				outcome: "blocked",
+				blocked: { kind: "capability", capability: "browser" },
+			},
+		} as Receipt;
+		const call = async (args: string[]) => {
+			if (args[1] === "get")
+				return {
+					workItem: {
+						id: base.workItemId,
+						title: "Fictional Work",
+						disposition: "accepted",
+						version: base.workVersion + 1,
+						acceptanceContract: {
+							version: base.contractVersion,
+							doneLooksLike: base.outcomeText,
+						},
+					},
+				};
+			if (args[1] === "attempts")
+				return {
+					data: [
+						{
+							id: "attempt",
+							executorId: "machine",
+							executorSessionId: "session-row",
+							externalSessionKey: session,
+							expiresAt: new Date(Date.now() + 60_000).toISOString(),
+							metadata: { dispatchVersion: base.workVersion },
+						},
+					],
+				};
+			const compact = {
+				workItemId: base.workItemId,
+				eventType: "work.specification_updated",
+			};
+			// Like the gateway, return payloads and actors only for full reads.
+			const full = JSON.parse(args.at(-1)!).detail === "full";
+			return {
+				events: [
+					compact,
+					full
+						? {
+								...compact,
+								...editor,
+								payload: { workItemVersion: base.workVersion + 1 },
+							}
+						: compact,
+				],
+				nextSequence: null,
+			};
+		};
+		await new LaneResultProof(
+			call as unknown as DispatcherCall,
+			() => {},
+		).checkResultFence(receipt);
+		return receipt.settlementWorkVersion;
+	};
+	expect(await check({ ...own, actorSessionId: "session-row" })).toBe(
+		base.workVersion + 1,
+	);
+	await expect(
+		check({ actorType: "user", actorId: "fictional-owner" }),
+	).rejects.toBeInstanceOf(LaneResultRevisionError);
 });
