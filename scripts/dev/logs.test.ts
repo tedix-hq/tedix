@@ -1,6 +1,50 @@
 import { expect, test } from "bun:test";
 import { compactRow } from "./logs-compact.ts";
-import { buildQuery, filterGatewayEvents } from "./logs-query.ts";
+import {
+	buildQuery,
+	filterGatewayEvents,
+	usage,
+	wantsHelp,
+} from "./logs-query.ts";
+
+test("searches help-like option values while standalone help never queries", () => {
+	for (const help of ["--help", "-h"]) {
+		for (const args of [
+			["--needle", help],
+			["--", "--needle", help],
+			[`--needle=${help}`],
+		]) {
+			expect(wantsHelp(args)).toBe(false);
+			expect(buildQuery(args).query.parameters.needle).toEqual({
+				value: help,
+				isRegex: false,
+			});
+		}
+		expect(wantsHelp(["--service", help])).toBe(false);
+		expect(buildQuery(["--service", help]).service).toBe(help);
+		for (const args of [
+			[help],
+			[help, "--needle", "complete"],
+			["--needle", "complete", help],
+			["--needle", help, help],
+		]) {
+			expect(wantsHelp(args)).toBe(true);
+			const child = Bun.spawnSync(
+				[process.execPath, "scripts/dev/logs.ts", ...args],
+				{
+					env: { ...process.env, PATH: "" },
+				},
+			);
+			expect(child.exitCode).toBe(0);
+			expect(child.stdout.toString().trim()).toBe(usage);
+			expect(child.stderr.toString()).toBe("");
+		}
+	}
+	for (const args of [["--needle"], ["--needle", "--gateway"]]) {
+		expect(wantsHelp(args)).toBe(false);
+		expect(() => buildQuery(args)).toThrow(/--needle/);
+	}
+});
 
 test("keeps safe context source failure diagnostics in compact logs", () => {
 	const source = {

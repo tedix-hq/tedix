@@ -15,13 +15,40 @@ const deployedServices: Record<string, string> = {
 	os: "tedix-os",
 };
 
+const valueOptions = new Set([
+	"--service",
+	"--needle",
+	"--trace",
+	"--since",
+	"--until",
+	"--limit",
+]);
+
+function normalizeArgs(args: string[]) {
+	const normalized = args[0] === "--" ? args.slice(1) : [...args];
+	for (let index = 0; index < normalized.length; index++) {
+		const arg = normalized[index]!;
+		if (arg === "--") break;
+		const next = normalized[index + 1];
+		// parseArgs otherwise treats these separate string values as ambiguous.
+		if (valueOptions.has(arg) && (next === "--help" || next === "-h")) {
+			normalized.splice(index, 2, `${arg}=${next}`);
+		}
+	}
+	return normalized;
+}
+
 export function wantsHelp(args: string[]) {
-	return args.some((arg) => arg === "--help" || arg === "-h");
+	for (const arg of normalizeArgs(args)) {
+		if (arg === "--") break;
+		if (arg === "--help" || arg === "-h") return true;
+	}
+	return false;
 }
 
 export function buildQuery(args: string[], now = Date.now()) {
 	const { values } = parseArgs({
-		args: args[0] === "--" ? args.slice(1) : args,
+		args: normalizeArgs(args),
 		options: {
 			service: { type: "string" },
 			needle: { type: "string" },
