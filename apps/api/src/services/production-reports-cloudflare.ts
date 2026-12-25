@@ -262,6 +262,14 @@ const CENSUS_COUNTS = [
 ] as const;
 /** Null until the deployed runtime reports them. */
 const CENSUS_LATER_COUNTS = [
+	"liveShapesInspected",
+	"guestRemindersWithoutOwner",
+	"subAgentRowsNotPathV2",
+	"outboxEntriesWithoutClass",
+	"pendingDailyEntries",
+	"legacyPendingPush",
+	"runtimeAdmissionPredatesChain",
+
 	"liveTedisNeverUsedWithoutStore",
 	"liveOwnerMatches",
 	"liveOwnerMissing",

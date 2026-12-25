@@ -102,6 +102,7 @@ import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import { NativeToolLedger } from "./native-tool-ledger";
 import { RuntimeEventOutbox } from "./runtime-event-outbox";
 import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox-queue";
+import { readRuntimeLegacyShapes } from "./request-admin-legacy-shapes";
 import type { DoRationaleStateStore } from "./rationale-store-do";
 import {
 	DoSkillGuidanceStore,
@@ -185,8 +186,15 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		return upgradeSessionStore(this.ctx.storage);
 	}
 	/** Read-only operator RPC; see `session-store-census.ts`. */
-	readSessionStore(): SessionStoreState {
-		return readSessionStore(this.ctx.storage);
+	async readSessionStore(includeShapes = false): Promise<SessionStoreState> {
+		const store = readSessionStore(this.ctx.storage);
+		if (includeShapes)
+			store.shapes = await readRuntimeLegacyShapes({
+				ctx: this.ctx,
+				state: this.state,
+				listSchedules: () => this.listSchedules(),
+			});
+		return store;
 	}
 	private requestHost(): RuntimeRequestHost {
 		return requestHost(this);

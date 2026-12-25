@@ -19,6 +19,7 @@ import {
 	durableObjectStubByName,
 } from "@tedix/worker-kit/durable-objects";
 import * as z from "zod";
+import type { RuntimeLegacyShapes } from "./request-admin-legacy-shapes";
 import { releaseOnExit } from "./rpc-lifetime";
 import { refuseFleetOperatorRequest } from "./session-store-upgrade";
 
@@ -59,6 +60,7 @@ const CensusInput = z.object({
 });
 
 export interface SessionStoreState {
+	shapes?: RuntimeLegacyShapes;
 	state: "no_table" | "current" | "predates_chain";
 	entries: number;
 	/** The identity saved in the object, or null when it has none yet. */
@@ -185,6 +187,13 @@ export async function handleSessionStoreCensus(
 		liveOwnerMissing: 0,
 		liveOwnerOtherTedi: 0,
 		liveOwnerOtherOrganization: 0,
+		liveShapesInspected: 0,
+		guestRemindersWithoutOwner: 0,
+		subAgentRowsNotPathV2: 0,
+		outboxEntriesWithoutClass: 0,
+		pendingDailyEntries: 0,
+		legacyPendingPush: 0,
+		runtimeAdmissionPredatesChain: 0,
 	};
 	type Target = { name: string } | { id: string };
 	const older: { target: Target; entries: number }[] = [];
@@ -204,7 +213,7 @@ export async function handleSessionStoreCensus(
 		using _stub = releaseOnExit(stub);
 		try {
 			return await Promise.race([
-				stub.readSessionStore(),
+				stub.readSessionStore(!expected),
 				new Promise<null>((resolve) =>
 					setTimeout(() => resolve(null), OPEN_TIMEOUT_MS),
 				),
@@ -230,6 +239,18 @@ export async function handleSessionStoreCensus(
 				continue;
 			}
 			live.liveSessionEntries += store.entries;
+			if (!expected && store.shapes) {
+				live.liveShapesInspected++;
+				live.guestRemindersWithoutOwner +=
+					store.shapes.guestRemindersWithoutOwner;
+				live.subAgentRowsNotPathV2 += store.shapes.subAgentRowsNotPathV2;
+				live.outboxEntriesWithoutClass +=
+					store.shapes.outboxEntriesWithoutClass;
+				live.pendingDailyEntries += store.shapes.pendingDailyEntries;
+				live.legacyPendingPush += store.shapes.legacyPendingPush;
+				live.runtimeAdmissionPredatesChain +=
+					store.shapes.runtimeAdmissionPredatesChain;
+			}
 			if (store.owner && unusedIds.has(store.owner.tediId))
 				unusedOwnStore = true;
 			const expectedOwner =
