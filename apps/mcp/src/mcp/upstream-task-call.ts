@@ -27,6 +27,7 @@ import { resolveServiceBinding } from "./service-binding";
 import {
 	readToolConfigExtension,
 	readToolConfigString,
+	readToolSite,
 } from "./tool-config-extensions";
 import { resolveOrgToolGateway } from "./tool-gateway";
 import {
@@ -57,7 +58,6 @@ export async function upstreamTaskCallTarget(
 		Accept: "application/json, text/event-stream",
 	};
 	const connectionLabel = route.connectionLabel ?? input.connectionLabel;
-	if (connectionLabel) Object.assign(headers, cmsSiteHeaders(connectionLabel));
 	let url = route.url;
 	let fetcher: typeof globalThis.fetch = globalThis.fetch.bind(globalThis);
 	let modernOnly = false;
@@ -157,6 +157,10 @@ export async function upstreamTaskCallTarget(
 			}
 			headers.Authorization = `Bearer ${env.PLATFORM_SERVICE_TOKEN}`;
 			headers["X-Service-Binding"] = "true";
+			if (binding === env.CMS || binding === env.DOCS) {
+				const site = readToolSite(config, connectionLabel);
+				if (site) Object.assign(headers, cmsSiteHeaders(site));
+			}
 			const managedTediHost = getTedixManagedTediHost(route.url);
 			if (managedTediHost) {
 				modernOnly = true;

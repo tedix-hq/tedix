@@ -67,7 +67,7 @@ describe("catalog scan transport", () => {
 			for (const [request] of selected.mock.calls) {
 				expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
 				expect(request.headers.get("X-Service-Binding")).toBe("true");
-				expect(request.headers.get("X-Tedix-Connection-Label")).toBe(label);
+				expect(request.headers.has("X-Tedix-Connection-Label")).toBe(false);
 				expect(request.headers.get("X-Tedix-CMS-Site")).toBe(label);
 				expect(request.headers.get("X-Tedix-Host")).toBe(host);
 				expect(request.headers.get("X-Tedix-Delegated-Scope")).toBeNull();

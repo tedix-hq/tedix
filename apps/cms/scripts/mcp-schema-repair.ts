@@ -183,7 +183,7 @@ async function siteBuilderToolsList(): Promise<SiteBuilderTool[]> {
 			Accept: "application/json, text/event-stream",
 			Authorization: `Bearer ${token}`,
 			"Content-Type": "application/json",
-			"X-Tedix-Connection-Label": String(values["connection-label"]),
+			"X-Tedix-CMS-Site": String(values["connection-label"]),
 		},
 		body: JSON.stringify({
 			id: crypto.randomUUID(),

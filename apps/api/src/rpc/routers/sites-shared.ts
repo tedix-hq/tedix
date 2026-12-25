@@ -9,7 +9,10 @@ import {
 	getAggregateAppLinkTargets,
 } from "@tedix/db/queries/aggregate-app-links";
 import { getAppBySlug } from "@tedix/db/queries/apps";
-import { getCmsSiteByIdForOrganization } from "@tedix/db/queries/cms-sites/records";
+import {
+	getCmsSiteByAuthoringApp,
+	getCmsSiteByIdForOrganization,
+} from "@tedix/db/queries/cms-sites/records";
 import { getDocsSiteById } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { purgeMcpAggregateCache } from "../../lib/mcp-cache-invalidation";
@@ -42,11 +45,10 @@ export async function getPlatformCmsApp(db: BaseContext["db"]) {
 	return cmsApp ?? null;
 }
 
-/** The app slug and source must both match: a same-name app is not reusable by itself. */
+/** The app's owner, access settings and source must all match: a same-name app is not reusable by itself. */
 export function isCmsAuthoringProxy(
 	app: NonNullable<Awaited<ReturnType<typeof getAppBySlug>>>,
 	organizationId: string,
-	slug: string,
 	cmsApp: { id: string; slug: string } | null | undefined,
 ): boolean {
 	const config = getAppMetadataJson(app)?.mcpConfig;
@@ -59,7 +61,6 @@ export function isCmsAuthoringProxy(
 		config?.authMode === "authenticated" &&
 		config.codeMode === true &&
 		config.expectedAudience === buildTedixMcpResourceUri(app.slug) &&
-		config?.connectionLabel === slug &&
 		Array.isArray(config.aggregateApps) &&
 		config.aggregateApps.length === 1 &&
 		aggregateAppEntryMatches(
@@ -68,6 +69,20 @@ export function isCmsAuthoringProxy(
 		) &&
 		Object.keys(entry ?? {}).every((key) => key === "slug" || key === "appId")
 	);
+}
+
+/** An authoring app serves one site: true when it already serves a different one. */
+export async function authorsAnotherCmsSite(
+	db: BaseContext["db"],
+	app: { id: string },
+	organizationId: string,
+	slug: string,
+): Promise<boolean> {
+	const site = await getCmsSiteByAuthoringApp(db, {
+		authoringAppId: app.id,
+		organizationId,
+	});
+	return !!site && site.slug !== slug;
 }
 
 /** The private proxy app that exposes one CMS site's authoring tools. */
@@ -94,7 +109,6 @@ export async function createCmsAuthoringApp(
 					authMode: "authenticated",
 					codeMode: true,
 					expectedAudience: buildTedixMcpResourceUri(appSlug),
-					connectionLabel: input.slug,
 					aggregateApps: [
 						input.cmsApp ? aggregateAppLink(input.cmsApp) : { slug: "cms" },
 					],
@@ -104,7 +118,7 @@ export async function createCmsAuthoringApp(
 	);
 }
 
-/** Keep the CMS site label on the gateway link so nested authoring calls route correctly. */
+/** Mount a site's authoring app in the organization gateway under its own prefix. */
 export async function linkCmsAuthoringGateway(
 	context: BaseContext,
 	organizationId: string,
@@ -125,7 +139,6 @@ export async function linkCmsAuthoringGateway(
 			found.id,
 			{
 				...aggregateAppLink(app),
-				connectionLabel: siteSlug,
 				prefix: `cms_${siteSlug.replaceAll("-", "_")}`,
 			},
 		);

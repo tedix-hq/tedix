@@ -60,7 +60,7 @@ describe("private CMS recovery bookmark relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "other",
+					"X-Tedix-CMS-Site": "other",
 				},
 			},
 			env as never,
@@ -79,7 +79,7 @@ describe("private CMS recovery bookmark relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 				},
 			},
 			{
@@ -109,7 +109,7 @@ describe("private CMS recovery bookmark relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 					"X-Forwarded-Authorization": "Bearer user-secret",
 				},
 			},
@@ -152,7 +152,7 @@ describe("private CMS published-fallback relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "other",
+					"X-Tedix-CMS-Site": "other",
 				},
 				body: JSON.stringify({ action: "block", token: "deprovision" }),
 			},
@@ -177,7 +177,7 @@ describe("private CMS published-fallback relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify({ action: "block", token: "deprovision" }),

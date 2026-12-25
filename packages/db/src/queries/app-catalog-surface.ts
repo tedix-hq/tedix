@@ -9,6 +9,7 @@ import {
 	buildAppSurfaceCspStatement,
 	buildAppSurfaceToolsStatement,
 	buildCatalogMcpSurfaceStatements,
+	buildCmsAuthoringSiteStatement,
 	type CatalogMcpSurface,
 	type CatalogMcpSurfaceRows,
 	emptyCatalogMcpSurface,
@@ -71,6 +72,8 @@ type AppSurfaceTool = AppSurfaceToolRow & {
 export type LoadedAppSurface = {
 	app: AppRow;
 	tools: AppSurfaceTool[];
+	/** Slug of the CMS site this app authors, from `cms_sites.authoring_app_id`. */
+	cmsSite: string | null;
 } & CatalogMcpSurface;
 
 /** Groups tool reads that share one selection in the batched surface load. */
@@ -84,7 +87,7 @@ function toolSelectionKey(options: ToolSelectionOptions): string {
 /**
  * Hydrate resolved apps into tool surfaces with a constant number of round
  * trips, whatever the number of apps, selections or organizations: one batch
- * for tools (one statement per distinct selection), CSP and catalog, then at
+ * for tools (one statement per distinct selection), CSP, CMS sites and catalog, then at
  * most one connection-resource batch. Postgres pays a network round trip per
  * statement outside a batch, so nothing here reads per app.
  *
@@ -145,7 +148,23 @@ export async function hydrateAppSurfaces(
 	const catalogReads = catalogAppIds.length
 		? buildCatalogMcpSurfaceStatements(db, catalogAppIds)
 		: [];
-	const statements = [...toolReads, ...cspReads, ...catalogReads];
+	// A CMS authoring app only mounts the shared CMS app, so an app without
+	// aggregate entries never authors a site.
+	const proxyAppIds = [
+		...new Set(
+			entries.flatMap((entry) => {
+				const metadata = entry?.app.metadata as AppMetadata | null | undefined;
+				const mounts = metadata?.mcpConfig?.aggregateApps;
+				return entry && Array.isArray(mounts) && mounts.length
+					? [entry.app.id]
+					: [];
+			}),
+		),
+	];
+	const siteReads = proxyAppIds.length
+		? [buildCmsAuthoringSiteStatement(db, proxyAppIds)]
+		: [];
+	const statements = [...toolReads, ...cspReads, ...siteReads, ...catalogReads];
 	// One round trip for every read above.
 	const results: unknown[] = statements.length
 		? await db.batch(batchNonEmpty(statements))
@@ -174,6 +193,14 @@ export async function hydrateAppSurfaces(
 			list.push(row);
 			toolCspByToolId.set(row.appToolId, list);
 		}
+	}
+	const siteByAppId = new Map<string, string>();
+	if (siteReads.length) {
+		for (const row of results[cursor++] as Array<{
+			appId: string;
+			siteSlug: string;
+		}>)
+			siteByAppId.set(row.appId, row.siteSlug);
 	}
 	const catalogSurfaces = catalogReads.length
 		? groupCatalogMcpSurfaces(
@@ -216,7 +243,12 @@ export async function hydrateAppSurfaces(
 	return prepared.map((entry) => {
 		if (!entry) return null;
 		const tools = filteredTools[filteredCursor++] ?? [];
-		return { app: entry.app, tools, ...entry.catalog };
+		return {
+			app: entry.app,
+			tools,
+			cmsSite: siteByAppId.get(entry.app.id) ?? null,
+			...entry.catalog,
+		};
 	});
 }
 

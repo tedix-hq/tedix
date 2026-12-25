@@ -31,6 +31,11 @@ export type AggregateAppEntry = {
 	/** The selected organization's own gateway, mounted by a Connect selection. */
 	organizationMount?: boolean;
 	connectionLabel?: string;
+	/**
+	 * CMS site of the authoring app this entry was reached through. Runtime
+	 * only: the gateway takes it from the resolved app, never from stored metadata.
+	 */
+	cmsSite?: string;
 	/** Runtime-only routing default; discarded at a provider-bound child. */
 	inheritedRoutingLabel?: string;
 	connectionProviderId?: string;
@@ -73,6 +78,8 @@ export interface InternalResolveResult {
 	appSlug?: string | null;
 	/** The resolved app's organization; hosts the nested `aggregateApps` entries. */
 	organizationId?: string | null;
+	/** Slug of the CMS site this app authors (`cms_sites.authoring_app_id`). */
+	cmsSite?: string | null;
 	upstreamMcpUrl: string | null;
 	connectionLabel: string | null;
 	connectionProviderId: string | null;

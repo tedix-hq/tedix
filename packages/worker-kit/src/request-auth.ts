@@ -34,21 +34,15 @@ export const PLATFORM_CALLER_TEDI_EDGE = "tedi-edge";
 
 /** Selects the CMS or docs site (its organization slug) a request targets. */
 export const CMS_SITE_HEADER = "X-Tedix-CMS-Site";
-/** Older name for {@link CMS_SITE_HEADER}, still read and sent during the switch. */
-export const LEGACY_CONNECTION_LABEL_HEADER = "X-Tedix-Connection-Label";
 
-/** Site-selection headers for a CMS or docs call. Sends both names until every reader takes the new one. */
+/** Site-selection header for a CMS or docs call. */
 export function cmsSiteHeaders(site: string): Record<string, string> {
-	return { [CMS_SITE_HEADER]: site, [LEGACY_CONNECTION_LABEL_HEADER]: site };
+	return { [CMS_SITE_HEADER]: site };
 }
 
-/** The requested CMS or docs site, preferring the new header over the legacy label. */
+/** The requested CMS or docs site. */
 export function readCmsSiteHeader(headers: Headers): string | undefined {
-	return (
-		headers.get(CMS_SITE_HEADER) ??
-		headers.get(LEGACY_CONNECTION_LABEL_HEADER) ??
-		undefined
-	);
+	return headers.get(CMS_SITE_HEADER) ?? undefined;
 }
 
 /**
@@ -119,7 +113,7 @@ export const INTERNAL_TRUST_HEADERS: readonly string[] = [
 	// Internal exchanged token (token exchange pilot), MCP edge to API only.
 	"X-Tedix-Exchanged-Token",
 	// Connection / credential selection.
-	LEGACY_CONNECTION_LABEL_HEADER,
+	"X-Tedix-Connection-Label",
 	CMS_SITE_HEADER,
 	// Routing trust (only ever honored on the internal binding).
 	"X-Tedix-Host",

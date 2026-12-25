@@ -140,6 +140,24 @@ export async function getCmsSiteByIdForOrganization(
 	return row ?? null;
 }
 
+/** The CMS site an organization's authoring app serves. */
+export async function getCmsSiteByAuthoringApp(
+	db: DbQueryClient,
+	input: { authoringAppId: string; organizationId: string },
+): Promise<CmsSite | null> {
+	const [row] = await db
+		.select()
+		.from(cmsSites)
+		.where(
+			and(
+				eq(cmsSites.authoringAppId, input.authoringAppId),
+				eq(cmsSites.organizationId, input.organizationId),
+			),
+		)
+		.limit(1);
+	return row ?? null;
+}
+
 export async function setCmsSiteStatus(
 	db: DbQueryClient,
 	id: string,

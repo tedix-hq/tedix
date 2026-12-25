@@ -15,7 +15,12 @@ const { getApiClient, getBySlugWithTools, mountMcp, buildMcpServer } =
 			})),
 			mountMcp: async () => Response.json({ ok: true }),
 			buildMcpServer: vi.fn(
-				async (_app: { tools: Array<{ toolId: string }> }) => ({}),
+				async (_app: {
+					tools: Array<{
+						toolId: string;
+						config?: Record<string, unknown> | null;
+					}>;
+				}) => ({}),
 			),
 		};
 	});
@@ -102,7 +107,7 @@ function appResponse(
 	};
 }
 
-async function mountedToolIds(hostSlug: string, prefix = "vendor__") {
+async function mountedTools(hostSlug: string) {
 	buildMcpServer.mockClear();
 	await worker.fetch(
 		new Request(`https://${hostSlug}.mcp.tedix.tech/mcp`, {
@@ -115,12 +120,59 @@ async function mountedToolIds(hostSlug: string, prefix = "vendor__") {
 	);
 	const mounted = buildMcpServer.mock.lastCall?.[0];
 	if (!mounted) throw new Error(`No server mounted for ${hostSlug}`);
+	return mounted.tools;
+}
+
+async function mountedToolIds(hostSlug: string, prefix = "vendor__") {
 	// Platform built-ins are always present; this asserts the aggregated surface.
-	return mounted.tools
+	return (await mountedTools(hostSlug))
 		.map((entry) => entry.toolId)
 		.filter((toolId) => toolId.startsWith(prefix))
 		.sort();
 }
+
+describe("CMS authoring mounts", () => {
+	it("stamps the authoring app's own site, ignoring a site or label stored on the entry", async () => {
+		const mounts = (...aggregateApps: Record<string, unknown>[]) => ({
+			authMode: "public",
+			aggregateApps,
+		});
+		getBySlugWithTools.mockImplementation(async ({ slug }: { slug: string }) =>
+			slug === "cms"
+				? appResponse("cms", undefined, [tool("content_list", "read")])
+				: slug === "cms-short"
+					? {
+							...appResponse(slug, mounts({ slug: "cms" }), []),
+							cmsSite: "long-site-name",
+						}
+					: appResponse(
+							slug,
+							mounts(
+								{
+									slug: "cms-short",
+									prefix: "cms_short",
+									connectionLabel: "stale",
+								},
+								{ slug: "cms", prefix: "bare", cmsSite: "forged" },
+							),
+							[],
+						),
+		);
+		const sites = async (hostSlug: string) =>
+			Object.fromEntries(
+				(await mountedTools(hostSlug))
+					.filter(({ toolId }) => toolId.endsWith("content_list"))
+					.map(({ toolId, config }) => [toolId, config?._aggregateCmsSite]),
+			);
+		expect(await sites("site-gateway")).toEqual({
+			cms_short__content_list: "long-site-name",
+			bare__content_list: undefined,
+		});
+		expect(await sites("cms-short")).toEqual({
+			cms__content_list: "long-site-name",
+		});
+	});
+});
 
 describe("read-only aggregate mounting", () => {
 	it("mounts only the source's read tools when the entry declares readOnly", async () => {

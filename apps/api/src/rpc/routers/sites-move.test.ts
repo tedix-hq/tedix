@@ -4,6 +4,7 @@ import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
 	getSite: vi.fn(),
+	getSiteByApp: vi.fn(),
 	listSites: vi.fn(),
 	moveSite: vi.fn(),
 	setAuthoringApp: vi.fn(),
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tedix/db/queries/cms-sites/records", () => ({
+	getCmsSiteByAuthoringApp: mocks.getSiteByApp,
 	getCmsSiteByIdForOrganization: mocks.getSite,
 	listCmsSitesByOrganization: mocks.listSites,
 	moveCmsSiteToOrganization: mocks.moveSite,
@@ -84,7 +86,6 @@ const newApp = {
 			authMode: "authenticated",
 			codeMode: true,
 			expectedAudience: "https://cms-acme.mcp.tedix.dev/mcp",
-			connectionLabel: "acme",
 			aggregateApps: [{ appId: CMS_APP.id, slug: "cms" }],
 		},
 	},
@@ -190,7 +191,6 @@ describe("moveCms", () => {
 			TARGET,
 			targetGateway.id,
 			{
-				connectionLabel: "acme",
 				appId: newApp.id,
 				slug: newApp.slug,
 				prefix: "cms_acme",

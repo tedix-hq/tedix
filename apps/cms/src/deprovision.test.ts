@@ -44,7 +44,7 @@ const SITE_ID = "11111111-1111-4111-8111-111111111111";
 const URL = "https://builder.tedix.dev/api/internal/deployments/acme";
 const HEADERS = {
 	Authorization: "Bearer service-secret",
-	"X-Tedix-Connection-Label": "acme",
+	"X-Tedix-CMS-Site": "acme",
 	"X-Tedix-CMS-Site-Id": SITE_ID,
 };
 
@@ -106,7 +106,7 @@ describe("private CMS deprovision endpoint", () => {
 				method: "DELETE",
 				headers: {
 					Authorization: HEADERS.Authorization,
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 				},
 			},
 			env as never,
@@ -227,7 +227,7 @@ describe("private CMS resource inspection", () => {
 		const { env } = fixture();
 		const response = await app.request(
 			`${URL}/resources`,
-			{ headers: { ...HEADERS, "X-Tedix-Connection-Label": "other" } },
+			{ headers: { ...HEADERS, "X-Tedix-CMS-Site": "other" } },
 			env as never,
 		);
 		expect(response.status).toBe(403);

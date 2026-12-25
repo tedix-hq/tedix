@@ -178,6 +178,11 @@ export const AppCatalogMcpMetadataSchema = z.object({
 export const AppWithToolsSchema = z.object({
 	app: AppSchema.nullable(),
 	tools: z.array(AppToolSchema),
+	cmsSite: z
+		.string()
+		.nullable()
+		.optional()
+		.describe("Slug of the CMS site this app authors; null for other apps."),
 	catalogMcp: AppCatalogMcpMetadataSchema.nullable().optional(),
 	catalogResources: z.array(CatalogMcpResourceSchema).optional(),
 	catalogResourceTemplates: z

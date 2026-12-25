@@ -1,5 +1,4 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import {
 	aggregateAppEntryMatches,
 	aggregateAppLink,
@@ -33,6 +32,7 @@ import {
 import {
 	aggregateEntries,
 	authedSitesOs,
+	authorsAnotherCmsSite,
 	createCmsAuthoringApp,
 	getPlatformCmsApp,
 	isCmsAuthoringProxy,
@@ -116,7 +116,13 @@ export const createCmsSiteProcedure = authedSitesOs.createCms
 		}
 		if (
 			!authoringApp ||
-			!isCmsAuthoringProxy(authoringApp, organizationId, input.slug, cmsApp)
+			!isCmsAuthoringProxy(authoringApp, organizationId, cmsApp) ||
+			(await authorsAnotherCmsSite(
+				context.db,
+				authoringApp,
+				organizationId,
+				input.slug,
+			))
 		)
 			throw createError(
 				ErrorCodes.CONFLICT,
@@ -210,19 +216,20 @@ export const registerCmsSiteProcedure = authedSitesOs.registerCms
 		const apps = await getAppsByOrganization(context.db, organizationId);
 		const authoringApp = apps.find((app) => app.id === input.authoringAppId);
 		const cmsApp = await getPlatformCmsApp(context.db);
-		const config = authoringApp
-			? getAppMetadataJson(authoringApp as never)?.mcpConfig
-			: null;
 		if (
-			!config ||
-			config.connectionLabel !== input.slug ||
 			!authoringApp ||
 			!aggregateEntries(authoringApp).some((entry) =>
 				aggregateAppEntryMatches(
 					entry,
 					cmsApp ? aggregateAppLink(cmsApp) : { appId: null, slug: "cms" },
 				),
-			)
+			) ||
+			(await authorsAnotherCmsSite(
+				context.db,
+				authoringApp,
+				organizationId,
+				input.slug,
+			))
 		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,

@@ -185,3 +185,54 @@ it("returns 502 for an upstream MCP tool error and preserves the error text and 
 		},
 	});
 });
+
+describe("CMS and docs site header", () => {
+	it.each([
+		{
+			upstream: "CMS",
+			url: "https://builder.tedix.dev/mcp",
+			tool: {
+				_aggregateCmsSite: "acme-site",
+				_aggregateConnectionLabel: "stale",
+			},
+			site: "acme-site",
+		},
+		{
+			// A docs mount has no cms_sites row and still stores its label.
+			upstream: "docs",
+			url: "https://docs-admin.tedix.dev/mcp",
+			tool: { _aggregateConnectionLabel: "acme" },
+			site: "acme",
+		},
+		{
+			upstream: "another provider",
+			url: "https://shared-upstream.example/mcp",
+			tool: { _aggregateConnectionLabel: "business" },
+			site: undefined,
+		},
+	])("sends $site to $upstream", async ({ url, tool, site }) => {
+		upstreamCall.mockReset().mockRejectedValue(new Error("stop here"));
+		const { ctx } = gatewayContext({ gateway: null }, { body: {} });
+		const env = {
+			...ctx.env,
+			PLATFORM_SERVICE_TOKEN: "service",
+			CMS: { fetch: vi.fn() },
+			DOCS: { fetch: vi.fn() },
+		} as unknown as CloudflareEnv;
+		await executeMcpTransport(
+			{},
+			{ ...ctx, env },
+			{
+				transport: "mcp",
+				mcpServerUrl: url,
+				mcpToolName: "read",
+				...tool,
+			} as unknown as ToolConfig,
+			{ fetchConnectionToken: vi.fn() },
+		).catch(() => {});
+		expect(upstreamCall).toHaveBeenCalled();
+		const headers = new Headers(upstreamCall.mock.calls[0]![0].headers);
+		expect(headers.get("X-Tedix-CMS-Site") ?? undefined).toBe(site);
+		expect(headers.has("X-Tedix-Connection-Label")).toBe(false);
+	});
+});

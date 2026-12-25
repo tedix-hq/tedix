@@ -6,10 +6,7 @@ import {
 	MCP_CORS_METHODS,
 } from "@tedix/worker-kit/cors";
 import { installHonoErrorHandlers } from "@tedix/worker-kit/errors";
-import {
-	CMS_SITE_HEADER,
-	LEGACY_CONNECTION_LABEL_HEADER,
-} from "@tedix/worker-kit/request-auth";
+import { CMS_SITE_HEADER } from "@tedix/worker-kit/request-auth";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { authorizeDocsRequest, DocsAuthError, requestedOrg } from "./auth";
@@ -34,7 +31,6 @@ app.use(
 		allowHeaders: [
 			...MCP_CORS_HEADERS,
 			CMS_SITE_HEADER,
-			LEGACY_CONNECTION_LABEL_HEADER,
 			"X-Tedix-Delegated-Scope",
 			"X-Forwarded-Authorization",
 			"X-Tedix-Actor-Type",

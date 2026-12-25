@@ -52,7 +52,7 @@ const tediHeaders = {
 	"X-Tedix-Tedi-Scopes": "mcp:content.admin platform:admin",
 	"X-Tedix-Actor-Type": "tedi",
 	"X-Tedix-Actor-Id": "cto-1",
-	"X-Tedix-Connection-Label": "tedix",
+	"X-Tedix-CMS-Site": "tedix",
 };
 function request(headers: Record<string, string>) {
 	return new Request("https://builder.tedix.dev/mcp", { headers });
@@ -149,7 +149,7 @@ describe("CMS tedi platform delegation", () => {
 	it("does not elevate a valid ordinary user token using tedi headers", async () => {
 		jwt.validateToken.mockResolvedValue({ sub: "human-1" });
 		const headers = { ...tediHeaders, Authorization: "Bearer human-token" };
-		delete (headers as Partial<typeof headers>)["X-Tedix-Connection-Label"];
+		delete (headers as Partial<typeof headers>)["X-Tedix-CMS-Site"];
 		expect(await authenticateRequest(request(headers), env)).toMatchObject({
 			authenticated: true,
 			authType: "user",
@@ -282,7 +282,7 @@ describe("CMS external-agent site tools", () => {
 					"X-Tedix-Actor-Type": "external_agent",
 					"X-Tedix-Actor-Id": principalId,
 					"X-Tedix-Agent-Session-Id": options.session ?? sessionId,
-					"X-Tedix-Connection-Label": options.slug ?? "landing",
+					"X-Tedix-CMS-Site": options.slug ?? "landing",
 					"Content-Type": "application/json",
 					Accept: "application/json, text/event-stream",
 					"MCP-Protocol-Version": "2026-07-28",
@@ -737,11 +737,10 @@ describe("built theme version service", () => {
 			{},
 			{
 				Authorization: "Bearer service-secret",
-				"X-Tedix-Connection-Label": "other",
+				"X-Tedix-CMS-Site": "other",
 			},
 			{
 				Authorization: "Bearer service-secret",
-				"X-Tedix-CMS-Site": "other",
 				"X-Tedix-Connection-Label": "acme",
 			},
 		];
@@ -771,7 +770,7 @@ describe("built theme version service", () => {
 			{
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 				},
 			},
 			{

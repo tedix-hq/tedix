@@ -15,6 +15,7 @@ import type { AppTool } from "./server-context";
 import type { ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import { retryOnceOnTransientFailure } from "./approval-caller-checks";
+import { readApprovalPolicy } from "./approval-policy";
 
 function approvalContext(
 	elicitInput: (params: unknown) => Promise<unknown>,
@@ -420,7 +421,8 @@ describe("destructive tool approval — Work Item authorization", () => {
 						transport: "mcp",
 						mcpServerUrl: "https://builder.tedix.dev/mcp",
 						mcpToolName: action,
-						_aggregateConnectionLabel: "example",
+						_aggregateCmsSite: "example",
+						_aggregateConnectionLabel: "stale",
 						approvalPolicies: { [`shop:cms_example__${action}`]: "work_item" },
 					},
 				},
@@ -444,6 +446,19 @@ describe("destructive tool approval — Work Item authorization", () => {
 			expect(elicitInput).not.toHaveBeenCalled();
 		},
 	);
+
+	it.each<Record<string, string>>([
+		{ _aggregateCmsSite: "tedix" },
+		{ _aggregateCmsSite: "other", _aggregateConnectionLabel: "tedix" },
+	])("keeps an owned site's publish gated for %o", (stamped) => {
+		expect(
+			readApprovalPolicy(grantApprovalContext({ elicitInput: vi.fn() }), {
+				...publishTool,
+				toolId: "renamed__content_publish",
+				config: { ownedChannelPublish, ...stamped },
+			}),
+		).toBe("work_item");
+	});
 
 	it("denies before agent auto-confirm when the receipt is absent", async () => {
 		const elicitInput = vi.fn();

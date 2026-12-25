@@ -16,6 +16,7 @@ import { createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import {
 	authedSitesOs,
+	authorsAnotherCmsSite,
 	createCmsAuthoringApp,
 	getPlatformCmsApp,
 	isCmsAuthoringProxy,
@@ -111,7 +112,11 @@ export const moveCmsSiteProcedure = authedSitesOs.moveCms
 			name: site.name,
 			cmsApp,
 		});
-		if (!app || !isCmsAuthoringProxy(app, targetId, site.slug, cmsApp))
+		if (
+			!app ||
+			!isCmsAuthoringProxy(app, targetId, cmsApp) ||
+			(await authorsAnotherCmsSite(db, app, targetId, site.slug))
+		)
 			throw createError(
 				ErrorCodes.CONFLICT,
 				"CMS authoring app slug already belongs to another resource",

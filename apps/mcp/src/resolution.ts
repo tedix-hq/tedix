@@ -91,6 +91,7 @@ async function resolveHostnameSnapshot(
 							appStoreStatus: result.app.appStoreStatus,
 							visibility: result.app.visibility,
 							discoveryStatus: result.app.discoveryStatus,
+							cmsSite: result.cmsSite ?? null,
 							metadata,
 						},
 						metadata: metadata ?? null,

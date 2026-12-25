@@ -32,15 +32,14 @@ export async function upsertCmsGatewayMember(
 	member: {
 		appId: string;
 		slug: string;
-		connectionLabel: string;
 		prefix: string;
 	},
 ) {
-	const { appId, slug, connectionLabel, prefix: preferredPrefix } = member;
+	const { appId, slug, prefix: preferredPrefix } = member;
 	const members = aggregateArrayRead("aggregateApps");
 	const matches = sql`coalesce(value ->> 'appId' = ${appId} OR value ->> 'slug' = ${slug}, false)`;
 	const prefix = sql`nullif(value ->> 'prefix', '')`;
-	const fresh = sql`${sql.param({ appId, slug, connectionLabel, prefix: preferredPrefix }, apps.metadata)}::jsonb`;
+	const fresh = sql`${sql.param({ appId, slug, prefix: preferredPrefix }, apps.metadata)}::jsonb`;
 	const routingPrefix = sql`coalesce(${prefix}, ${preferredPrefix})`;
 	const stamped = sql`value || ${fresh} || jsonb_build_object('prefix', ${routingPrefix}::text)`;
 	const updated = sql`(select ${stamped} from ${aggregateArrayRows(members)} where ${matches} order by (${prefix} is not null) desc, position limit 1)`;

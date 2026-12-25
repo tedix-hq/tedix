@@ -67,18 +67,25 @@ export function withAggregateConnectionProvider(
  * organization or to the platform organization, so the host is always taken
  * from the resolved app — never from a value stored in the entry itself. An
  * id-linked entry of a host with no known organization resolves to nothing.
+ * The host's CMS site is stamped the same way when the host is an authoring app.
  */
 export function withAggregateHostOrganization(
 	entries: AggregateAppEntry[],
 	hostOrganizationId: string | null | undefined,
+	hostCmsSite?: string | null,
 ): AggregateAppEntry[] {
 	return entries.map((entry) => {
 		const {
 			hostOrganizationId: _stored,
 			tenantMcpBinding: _binding,
+			cmsSite: _storedSite,
 			...rest
 		} = entry;
-		return hostOrganizationId ? { ...rest, hostOrganizationId } : rest;
+		return {
+			...rest,
+			...(hostOrganizationId ? { hostOrganizationId } : {}),
+			...(hostCmsSite ? { cmsSite: hostCmsSite } : {}),
+		};
 	});
 }
 

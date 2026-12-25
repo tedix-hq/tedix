@@ -406,7 +406,7 @@ describe("tenant gateway membership", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(gatewayMocks.write).not.toHaveBeenCalled();
 	});
-	it("enables a CMS authoring proxy with its site routing label and prefix", async () => {
+	it("enables a CMS authoring proxy under its site prefix", async () => {
 		const proxy = {
 			id: APP_ID,
 			slug: "cms-acme",
@@ -417,7 +417,6 @@ describe("tenant gateway membership", () => {
 					authMode: "authenticated",
 					codeMode: true,
 					expectedAudience: "https://cms-acme.mcp.tedix.dev/mcp",
-					connectionLabel: "acme",
 					aggregateApps: [{ appId: "cms-base", slug: "cms" }],
 				},
 			},
@@ -428,7 +427,12 @@ describe("tenant gateway membership", () => {
 			...gateway,
 			organizationId: "org-1",
 		});
-		const db = await auditDb();
+		const { db, engine } = await migratedCoreFixture();
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'One', 'one');
+			INSERT INTO apps (id, organization_id, slug, name) VALUES ('${APP_ID}', 'org-1', 'cms-acme', 'Acme CMS');
+			INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, authoring_app_id) VALUES ('site-1', 'org-1', 'acme-main', 'Acme', 'https://acme.example', '${APP_ID}');
+		`);
 		await expect(
 			client(db).setGatewayMembership({ appId: APP_ID, enabled: true }),
 		).resolves.toEqual({ success: true });
@@ -440,8 +444,7 @@ describe("tenant gateway membership", () => {
 			{
 				appId: APP_ID,
 				slug: proxy.slug,
-				connectionLabel: "acme",
-				prefix: "cms_acme",
+				prefix: "cms_acme_main",
 			},
 		);
 		expect(gatewayMocks.purgeAggregate).toHaveBeenCalled();

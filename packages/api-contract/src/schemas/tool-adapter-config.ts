@@ -203,8 +203,8 @@ export interface ToolConfig {
 	 * Declares this tool as a publisher to an organization-owned channel. A
 	 * call is on the owned-channel publish boundary — Work Item authorization
 	 * for every non-user caller, whatever `approvalPolicy` says — when its
-	 * `{gatewayAppSlug}:{toolId}` is listed in `routes`, or when the effective
-	 * connection label (trimmed, lowercase) is listed in `connectionLabels`.
+	 * `{gatewayAppSlug}:{toolId}` is listed in `routes`, or when its CMS site or
+	 * stored connection label (trimmed, lowercase) is listed in `connectionLabels`.
 	 * Aggregated tools inherit the declaration from their source row.
 	 */
 	ownedChannelPublish?: {

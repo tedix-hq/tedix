@@ -77,7 +77,7 @@ export async function assertTenantMcpConfigAllowed(
 		) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				`mcpConfig.upstreamMcpUrl points at the same-zone MCP edge (${hostname}) — proxying another *.mcp.tedix.dev app through upstreamMcpUrl loops the request back into this Worker. Use D1 tools or mcpConfig.connectionLabel instead.`,
+				`mcpConfig.upstreamMcpUrl points at the same-zone MCP edge (${hostname}) — proxying another *.mcp.tedix.dev app through upstreamMcpUrl loops the request back into this Worker. Use D1 tools or an mcpConfig.aggregateApps entry instead.`,
 			);
 		}
 	}

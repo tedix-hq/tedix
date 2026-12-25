@@ -87,7 +87,7 @@ export async function validateSiteBuilderSurface(
 				"MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
 				"Mcp-Method": method,
 				...(targetName ? { "Mcp-Name": targetName } : {}),
-				"X-Tedix-Connection-Label": options.connectionLabel,
+				"X-Tedix-CMS-Site": options.connectionLabel,
 			},
 			body: JSON.stringify({
 				id: requestId,

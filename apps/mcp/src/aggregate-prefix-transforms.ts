@@ -26,6 +26,7 @@ export function prefixAggregateTools({
 		appId: sourceAppId,
 		organizationId: sourceOrganizationId,
 		embeddedHostDelegation: sourceEmbeddedHostDelegation,
+		cmsSite: appCmsSite,
 		connectionLabel: appConnectionLabel,
 		connectionProviderId: appConnectionProviderId,
 		connectionInstanceId: appConnectionInstanceId,
@@ -38,6 +39,7 @@ export function prefixAggregateTools({
 		entry.forwardedQueryParams ?? appForwardedQueryParams ?? undefined;
 	const effectiveLabel =
 		entry.connectionLabel ?? routingLabel ?? appConnectionLabel ?? undefined;
+	const cmsSite = appCmsSite ?? entry.cmsSite;
 	const effectiveConnectionProviderId =
 		entry.connectionProviderId ?? appConnectionProviderId ?? undefined;
 	const inheritedAccount =
@@ -123,6 +125,7 @@ export function prefixAggregateTools({
 				// several tenant content proxies all use `content/*`
 				// endpoints).
 				...(entry.prefix ? { _aggregateNamespace: entry.prefix } : {}),
+				...(cmsSite ? { _aggregateCmsSite: cmsSite } : {}),
 				...(effectiveLabel !== undefined
 					? { _aggregateConnectionLabel: effectiveLabel }
 					: {}),

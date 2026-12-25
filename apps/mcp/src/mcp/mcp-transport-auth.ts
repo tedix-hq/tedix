@@ -31,6 +31,7 @@ import { applyInternalTediHeaders } from "./mcp-transport-tedi-headers";
 import {
 	readToolConfigExtension,
 	readToolConfigString,
+	readToolSite,
 } from "./tool-config-extensions";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
 
@@ -115,17 +116,21 @@ export async function resolveMcpTransportAuth(
 		);
 	}
 
-	// Forward connection label as a routing hint to upstream MCP servers
-	// (independent of auth path). Used by multi-tenant upstreams like
-	// builder.tedix.dev/mcp to dispatch to the right org's isolate. Comes
-	// either from this tool's _aggregateConnectionLabel (set by
-	// aggregateAndPrefixTools when the tool was loaded from a materialized
-	// tenant/project app) or from the inbound request's own header.
+	// CMS and docs each serve every tenant and pick the site from this header.
+	// No other upstream receives it.
+	const site =
+		serviceBinding &&
+		(serviceBinding === ctx.env.CMS || serviceBinding === ctx.env.DOCS)
+			? readToolSite(config, ctx.connectionLabel)
+			: undefined;
+	if (site) Object.assign(headers, cmsSiteHeaders(site));
+
+	// Credential label, kept with an upstream task so a later poll selects the
+	// same credential.
 	const forwardLabel =
 		(readToolConfigExtension(config, "_aggregateConnectionLabel") as
 			| string
 			| undefined) ?? ctx.connectionLabel;
-	if (forwardLabel) Object.assign(headers, cmsSiteHeaders(forwardLabel));
 
 	// Managed MCP auth is only needed for remote managed MCP endpoints. Tedix
 	// tedi MCP calls routed through TEDI_SERVICE are authenticated by the

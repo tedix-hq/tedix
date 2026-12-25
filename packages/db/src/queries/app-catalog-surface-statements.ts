@@ -15,6 +15,8 @@ import {
 	appCatalogMcpResourceTemplates,
 	appToolCspDomains,
 	appTools,
+	apps,
+	cmsSites,
 } from "../schema-pg/core";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 
@@ -113,6 +115,23 @@ export function buildCatalogMcpSurfaceStatements(
 				asc(appCatalogMcpPrompts.promptName),
 			),
 	] as const;
+}
+
+/** The CMS site each authoring app serves; both must belong to one organization. */
+export function buildCmsAuthoringSiteStatement(db: DbClient, appIds: string[]) {
+	return db
+		.select({ appId: apps.id, siteSlug: cmsSites.slug })
+		.from(cmsSites)
+		.innerJoin(
+			apps,
+			and(
+				eq(apps.id, cmsSites.authoringAppId),
+				eq(apps.organizationId, cmsSites.organizationId),
+			),
+		)
+		.where(
+			sql`${cmsSites.authoringAppId} = ANY(${pgTextArray(appIds)}::text[])`,
+		);
 }
 
 export type CatalogMcpSurfaceRows = readonly [

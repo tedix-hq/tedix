@@ -131,8 +131,7 @@ async function isPayloadAuthorizedForOrg(
 /**
  * Resolve the target org slug for this request and authorize the caller for it.
  *
- * Routing precedence: X-Tedix-Cms-Site header → legacy
- * X-Tedix-Connection-Label header → ?org= query param.
+ * Routing precedence: X-Tedix-CMS-Site header → ?org= query param.
  * The site is just a routing hint — authorization is enforced at runtime
  * against the caller's Descope tenant memberships, which scales to N
  * tenants without any per-tenant Descope Console configuration.

@@ -25,6 +25,8 @@ export interface AppData {
 	visibility?: "public" | "private" | "disabled" | null;
 	openaiChallengeToken?: string | null;
 	metadata?: AppMetadata | null;
+	/** Slug of the CMS site this app authors. */
+	cmsSite?: string | null;
 }
 
 export interface ResolvedApp {

@@ -34,7 +34,7 @@ import app from "./index";
 const url = "https://builder.tedix.dev/api/internal/deployments/acme/media";
 const authHeaders = {
 	Authorization: "Bearer service-secret",
-	"X-Tedix-Connection-Label": "acme",
+	"X-Tedix-CMS-Site": "acme",
 	"X-Tedix-CMS-Site-Id": "11111111-1111-4111-8111-111111111111",
 };
 
@@ -63,7 +63,7 @@ describe("private CMS media intent relay", () => {
 						method: "POST",
 						headers: {
 							...authHeaders,
-							"X-Tedix-Connection-Label": "other",
+							"X-Tedix-CMS-Site": "other",
 							"X-Tedix-CMS-Media-Intent": "create",
 						},
 					},
@@ -102,7 +102,7 @@ describe("private CMS media intent relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: authHeaders.Authorization,
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 					"X-Tedix-CMS-Media-Intent": "create",
 				},
 			},

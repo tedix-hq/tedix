@@ -47,6 +47,7 @@ export async function prefixAggregateEntry({
 		appId: sourceAppId,
 		appSlug: resolvedAppSlug,
 		organizationId: sourceOrganizationId,
+		cmsSite: appCmsSite,
 		upstreamMcpUrl,
 		aggregateApps: nestedAggregateApps,
 		tenantMcpBinding,
@@ -139,6 +140,7 @@ export async function prefixAggregateEntry({
 				(appProviderMatches ? appConnectionLabel : undefined) ??
 				undefined,
 			inheritedRoutingLabel: routingLabel,
+			cmsSite: appCmsSite ?? entry.cmsSite,
 			connectionProviderId: providerId ?? undefined,
 			connectionInstanceId:
 				entry.connectionInstanceId ?? subAccount ?? appAccount,

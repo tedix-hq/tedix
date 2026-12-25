@@ -2,8 +2,8 @@ import { implement } from "@orpc/server";
 import { appsContract } from "@tedix/api-contract/contracts/apps";
 import type { DbClient } from "@tedix/db/client";
 import { aggregateAppEntryMatches } from "@tedix/db/queries/aggregate-app-links";
-import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { setAppGatewayMembership } from "@tedix/db/queries/app-gateway-membership";
+import { getCmsSiteByAuthoringApp } from "@tedix/db/queries/cms-sites/records";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { requireOrgId } from "../org-scope";
@@ -59,12 +59,18 @@ async function gatewayMembershipContext(
 		);
 	};
 	const createsCycle = gateway && reachesGateway(app.slug);
-	const label = getAppMetadataJson(app)?.mcpConfig?.connectionLabel;
-	const cmsSiteSlug =
-		typeof label === "string" &&
-		isCmsAuthoringProxy(app, orgId, label, await getPlatformCmsApp(db))
-			? label
-			: null;
+	const cmsSiteSlug = isCmsAuthoringProxy(
+		app,
+		orgId,
+		await getPlatformCmsApp(db),
+	)
+		? ((
+				await getCmsSiteByAuthoringApp(db, {
+					authoringAppId: app.id,
+					organizationId: orgId,
+				})
+			)?.slug ?? null)
+		: null;
 	const unavailableReason = !gateway
 		? "This organization has no unified gateway yet."
 		: app.id === gateway.id

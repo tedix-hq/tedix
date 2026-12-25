@@ -29,7 +29,7 @@ this Worker only handles authoring and deploy orchestration.
 Requests to `/mcp` authenticate via Descope JWT (`Authorization: Bearer`) or,
 for internal calls from `apps/mcp`, a `PLATFORM_SERVICE_TOKEN` service token
 carrying a forwarded human JWT (`X-Forwarded-Authorization`). The target org
-is resolved from `X-Tedix-Connection-Label` or `?org=` and authorized against
+is resolved from `X-Tedix-CMS-Site` or `?org=` and authorized against
 the caller's Descope tenant memberships (with a 5-minute in-memory cache for
 Descope user-load lookups), not per-tenant Descope Console scopes — this
 scales to N tenants without manual console configuration per customer.

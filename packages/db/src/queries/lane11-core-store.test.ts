@@ -940,13 +940,11 @@ describe("Lane 11 core store", () => {
 		const marketing = {
 			appId: "marketing-app",
 			slug: "cms-acme-marketing",
-			connectionLabel: "acme-marketing",
 			prefix: "cms_acme_marketing",
 		};
 		const news = {
 			appId: "news-app",
 			slug: "cms-acme-news",
-			connectionLabel: "acme-news",
 			prefix: "cms_acme_news",
 		};
 		const existing = { appId: "mail", slug: "mail" };

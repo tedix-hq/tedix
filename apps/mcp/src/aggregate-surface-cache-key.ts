@@ -18,7 +18,7 @@ export const DISCOVERY_SHARD_LAST_PREFIX = "aggregate-discovery-last/v1/";
 
 // Bump when aggregation changes the meaning or shape of a serialized surface.
 // D1 tool-contract changes are fenced separately by the activation epoch.
-const AGGREGATE_SNAPSHOT_FORMAT = "aggregate-surface-v5";
+const AGGREGATE_SNAPSHOT_FORMAT = "aggregate-surface-v6";
 
 export function aggregateSurfaceCacheKey(
 	entries: AggregateAppEntry[],
@@ -42,6 +42,7 @@ export function aggregateSurfaceCacheKey(
 			prefix: entry.prefix ?? null,
 			organizationMount: entry.organizationMount ?? false,
 			connectionLabel: entry.connectionLabel ?? null,
+			cmsSite: entry.cmsSite ?? null,
 			inheritedRoutingLabel: entry.inheritedRoutingLabel ?? null,
 			tenantMcpBinding: entry.tenantMcpBinding ?? null,
 			connectionProviderId: entry.connectionProviderId ?? null,

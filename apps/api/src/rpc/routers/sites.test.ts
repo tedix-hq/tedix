@@ -19,6 +19,7 @@ const { mocks, partial } = vi.hoisted(() => {
 	const mocks = {
 		listSiteVersionProjects: vi.fn(),
 		controlCmsPublishedFallback: vi.fn(async () => "generation"),
+		getCmsSiteByAuthoringApp: vi.fn(),
 		getCmsSiteByIdForOrganization: vi.fn(),
 		getCmsSiteById: vi.fn(),
 		getDocsSiteById: vi.fn(async () => null),
@@ -652,7 +653,6 @@ describe("CMS site registration", () => {
 				id: registration.authoringAppId,
 				metadata: {
 					mcpConfig: {
-						connectionLabel: site.slug,
 						aggregateApps: [{ slug: "cms" }],
 					},
 				},
@@ -702,7 +702,6 @@ describe("CMS site creation", () => {
 				authMode: "authenticated",
 				codeMode: true,
 				expectedAudience: "https://cms-acme-marketing.mcp.tedix.dev/mcp",
-				connectionLabel: input.slug,
 				aggregateApps: [{ appId: CMS_APP.id, slug: "cms-renamed" }],
 			},
 		},
@@ -800,19 +799,21 @@ describe("CMS site creation", () => {
 		await expect(api.createCms(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		const mcpConfig = {
-			...authoringApp.metadata.mcpConfig,
-			connectionLabel: "other",
-		};
-		for (const app of [
-			{ ...authoringApp, organizationId: "foreign-org" },
-			{ ...authoringApp, metadata: { mcpConfig } },
-		]) {
-			mocks.getAppBySlug.mockResolvedValueOnce(app);
-			await expect(api.createCms(input)).rejects.toMatchObject({
-				code: "CONFLICT",
-			});
-		}
+		mocks.getAppBySlug.mockResolvedValueOnce({
+			...authoringApp,
+			organizationId: "foreign-org",
+		});
+		await expect(api.createCms(input)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		// The app already authors a site whose slug differs from the app's own.
+		mocks.getCmsSiteByAuthoringApp.mockResolvedValueOnce({
+			...site,
+			slug: "other",
+		});
+		await expect(api.createCms(input)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 		expect(mocks.createApp).not.toHaveBeenCalled();
 		expect(mocks.registerCmsSiteWithinQuota).not.toHaveBeenCalled();
 	});

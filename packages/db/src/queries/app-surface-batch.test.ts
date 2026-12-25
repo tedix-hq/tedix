@@ -142,6 +142,27 @@ describe("getAppsBySlugsWithTools", () => {
 		expect(statements.join("\n")).not.toMatch(/app_tools|app_tool_csp_domains/);
 	});
 
+	it("names the CMS site only for an authoring app of the site's organization", async () => {
+		const { client, engine } = await surfaceFixture();
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org-other', 'Other', 'other');
+			UPDATE apps SET metadata = '{"mcpConfig":{"aggregateApps":[{"slug":"cms"}]}}' WHERE id IN ('app-alpha', 'app-beta', 'app-gamma');
+			INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, authoring_app_id) VALUES
+				('site-alpha', 'org-surface', 'long-site-name', 'Alpha', 'https://alpha.example', 'app-alpha'),
+				('site-foreign', 'org-other', 'foreign', 'Foreign', 'https://foreign.example', 'app-beta');
+		`);
+		const surfaces = await getAppsBySlugsWithTools(client, [
+			{ slug: "alpha", projection: "contract" },
+			{ slug: "beta" },
+			{ slug: "gamma" },
+		]);
+		expect(surfaces.map((surface) => surface?.cmsSite)).toEqual([
+			"long-site-name",
+			null,
+			null,
+		]);
+	});
+
 	it("hydrates a large app and resolves oversized selections", async () => {
 		const { client, toolIds } = await surfaceFixture(1898);
 		const selectedIds = toolIds.slice(0, 105);

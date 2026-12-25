@@ -1,4 +1,5 @@
 import { resolveServiceBinding } from "./service-binding";
+import { readToolSite } from "./tool-config-extensions";
 import { normalizeCallerIdentity } from "./caller-identity-resolution";
 import { isTedixManagedMcpUrl } from "./managed-mcp-auth";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -18,19 +19,20 @@ export function isTedixOwnedChannelPublishBoundary(
 	const config = isRecord(tool.config) ? tool.config : {};
 	const declared = config.ownedChannelPublish;
 	if (!isRecord(declared)) return false;
-	const configuredLabel =
-		typeof config._aggregateConnectionLabel === "string"
-			? config._aggregateConnectionLabel
-			: undefined;
-	const connectionLabel = (configuredLabel ?? agent.connectionLabel)
-		?.trim()
-		.toLowerCase();
+	// Declared `connectionLabels` name the CMS sites this publisher owns. Test
+	// the site and any stored label: a match on either keeps the call gated.
+	const labels = [
+		config._aggregateCmsSite,
+		config._aggregateConnectionLabel ?? agent.connectionLabel,
+	].flatMap((label) =>
+		typeof label === "string" ? [label.trim().toLowerCase()] : [],
+	);
+	const ownedLabels = declared.connectionLabels;
 	return (
 		(Array.isArray(declared.routes) &&
 			declared.routes.includes(`${agent.appSlug ?? ""}:${tool.toolId}`)) ||
-		(connectionLabel !== undefined &&
-			Array.isArray(declared.connectionLabels) &&
-			declared.connectionLabels.includes(connectionLabel))
+		(Array.isArray(ownedLabels) &&
+			labels.some((label) => ownedLabels.includes(label)))
 	);
 }
 
@@ -265,10 +267,7 @@ export async function resolveWorkItemAuthorization(
 	if (!subjectId) return unavailable("authorization_subject_unavailable");
 
 	const config = tool.config;
-	const site =
-		isRecord(config) && typeof config._aggregateConnectionLabel === "string"
-			? config._aggregateConnectionLabel
-			: agent.connectionLabel;
+	const site = readToolSite(config, agent.connectionLabel);
 	const action = WebsiteWorkActionSchema.safeParse(config?.mcpToolName);
 	const websiteCall =
 		site &&

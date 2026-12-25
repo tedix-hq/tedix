@@ -138,7 +138,7 @@ Proxying another `*.mcp.tedix.dev` app (or `mcp.tedix.dev`) through
 `mcpConfig.upstreamMcpUrl` loops the request back into this same Worker. The
 write-guard rejects it for every principal in `assertTenantMcpConfigAllowed`
 (`apps/api/src/rpc/routers/apps.ts`, its `UPSTREAM_SAME_ZONE` check). Use
-D1 tools or `mcpConfig.connectionLabel` instead.
+D1 tools or an `mcpConfig.aggregateApps` entry instead.
 
 ## Module-cache discipline
 

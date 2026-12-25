@@ -55,7 +55,7 @@ describe("private CMS recovery capture relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 				},
 			},
 			env as never,
@@ -74,7 +74,7 @@ describe("private CMS recovery capture relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 					"X-Forwarded-Authorization": "Bearer user-secret",
 				},
 			},
@@ -117,7 +117,7 @@ describe("private CMS site restore relay", () => {
 				method: "POST",
 				headers: {
 					Authorization: "Bearer service-secret",
-					"X-Tedix-Connection-Label": "acme",
+					"X-Tedix-CMS-Site": "acme",
 					"Content-Type": "application/json",
 					"X-Forwarded-Authorization": "Bearer user-secret",
 				},
