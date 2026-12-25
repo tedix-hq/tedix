@@ -123,7 +123,7 @@ export function AppTechnicalDetailsDialog({
 				}
 			>
 				<DialogHeader>
-					<DialogTitle className="wrap-anywhere">
+					<DialogTitle>
 						Technical details{app ? ` · ${app.name}` : ""}
 					</DialogTitle>
 				</DialogHeader>

@@ -259,7 +259,7 @@ function DialogContent({
 
 /* Header and footer stay pinned while the body scrolls (phones and long forms). */
 const stickyHeaderClasses =
-	"sticky -top-4 z-10 -mx-4 -mt-4 bg-kumo-base p-4 pr-12 sm:-top-5 sm:-mx-5 sm:-mt-5 sm:p-5 sm:pr-14";
+	"sticky -top-4 z-10 -mx-4 -mt-4 bg-kumo-base p-4 pr-12 wrap-anywhere sm:-top-5 sm:-mx-5 sm:-mt-5 sm:p-5 sm:pr-14";
 const stickyFooterClasses =
 	"sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-kumo-hairline bg-kumo-base p-4 sm:-bottom-5 sm:-mx-5 sm:-mb-5 sm:px-5";
 const dialogActionsClasses =

@@ -9,7 +9,10 @@ function Banner({ className, ...props }: BannerProps) {
 	return (
 		<KumoBanner
 			data-slot="banner"
-			className={cn("min-w-0 flex-wrap gap-2", className)}
+			className={cn(
+				"min-w-0 flex-wrap gap-2 wrap-anywhere [&>div>div:first-child]:min-w-0",
+				className,
+			)}
 			{...props}
 		/>
 	);
