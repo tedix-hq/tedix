@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 
 export const projectListQueryOptions = (
@@ -17,11 +18,15 @@ export const projectListPagesQueryOptions = (
 	});
 
 export const projectRollupQueryOptions = (id: string) =>
-	osQuery.projects.getRollup.queryOptions({ input: { id } });
+	osQuery.projects.getRollup.queryOptions({
+		meta: LIVE_QUERY_META,
+		input: { id },
+	});
 
 /** The whole Portfolio home in one read; a tab switch never refetches it. */
 export const projectPortfolioQueryOptions = () =>
 	osQuery.projects.getPortfolio.queryOptions({
+		meta: LIVE_QUERY_META,
 		input: {},
 		staleTime: 30_000,
 		refetchOnWindowFocus: false,
@@ -65,4 +70,4 @@ export const factoryHealthQueryOptions = () =>
 	});
 
 export const projectDetailQueryOptions = (id: string) =>
-	osQuery.projects.get.queryOptions({ input: { id } });
+	osQuery.projects.get.queryOptions({ meta: LIVE_QUERY_META, input: { id } });

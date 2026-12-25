@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import type { QueryClient } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
@@ -12,13 +13,17 @@ export type WorkFactoryCursor = { at: string; id: string };
 export const WORK_ITEM_LEDGER_LIMIT = 50;
 
 export const workItemDetailQueryOptions = (id: string) =>
-	osQuery.workItems.getById.queryOptions({ input: { id } });
+	osQuery.workItems.getById.queryOptions({
+		meta: LIVE_QUERY_META,
+		input: { id },
+	});
 
 export const workItemCommentsQueryOptions = (
 	id: string,
 	cursor?: { at: string; id: string },
 ) =>
 	osQuery.workItems.listComments.queryOptions({
+		meta: LIVE_QUERY_META,
 		input: { id, cursor },
 		enabled: cursor !== undefined,
 	});
@@ -26,26 +31,35 @@ export const workItemCommentsQueryOptions = (
 /** Direct sub-tasks of one Work Item. */
 export const workItemChildrenQueryOptions = (parentWorkItemId: string) =>
 	osQuery.workItems.list.queryOptions({
+		meta: LIVE_QUERY_META,
 		input: { parentWorkItemId, limit: 50 },
 	});
 
 /** The one row for this Work Item, with the tasks it is waiting for. */
 export const workItemBlockersQueryOptions = (id: string) =>
 	osQuery.workItems.list.queryOptions({
+		meta: LIVE_QUERY_META,
 		input: { idPrefix: id, includeRelationships: true, limit: 1 },
 	});
 
 export const workItemReadinessQueryOptions = (id: string) =>
-	osQuery.workItems.getReadiness.queryOptions({ input: { id } });
+	osQuery.workItems.getReadiness.queryOptions({
+		meta: LIVE_QUERY_META,
+		input: { id },
+	});
 
 export const workProposalVerdictQueryOptions = (id: string) =>
-	osQuery.workItems.getProposalVerdict.queryOptions({ input: { id } });
+	osQuery.workItems.getProposalVerdict.queryOptions({
+		meta: LIVE_QUERY_META,
+		input: { id },
+	});
 
 export const workItemAttemptsQueryOptions = (
 	id: string,
 	cursor?: WorkFactoryCursor,
 ) =>
 	osQuery.workItems.listAttempts.queryOptions({
+		meta: LIVE_QUERY_META,
 		input: {
 			id,
 			limit: WORK_ITEM_LEDGER_LIMIT,
@@ -151,6 +165,7 @@ export const workItemEvidenceQueryOptions = (
 	cursor?: WorkFactoryCursor,
 ) =>
 	osQuery.workItems.listEvidence.queryOptions({
+		meta: LIVE_QUERY_META,
 		input: {
 			id,
 			limit: WORK_ITEM_LEDGER_LIMIT,
@@ -169,7 +184,10 @@ export const workItemRoutingModeQueryOptions = (workItemId: string) =>
 	osQuery.routingMode.resolve.queryOptions({ input: { workItemId } });
 
 export const workItemEventsQueryOptions = (id: string) =>
-	osQuery.workItems.listEvents.queryOptions({ input: { id, limit: 100 } });
+	osQuery.workItems.listEvents.queryOptions({
+		meta: LIVE_QUERY_META,
+		input: { id, limit: 100 },
+	});
 
 /** Outgoing links from a Work Item, including links beyond the detail preview. */
 export const workItemRelationPagesQueryOptions = (workItemId: string) =>

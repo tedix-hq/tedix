@@ -38,7 +38,7 @@ export const GOALS_PAGE_LIMIT = 100;
 
 export const workItemListQueryOptions = (
 	input: ClientInput<typeof osApi.workItems.list>,
-) => osQuery.workItems.list.queryOptions({ input });
+) => osQuery.workItems.list.queryOptions({ meta: LIVE_QUERY_META, input });
 
 // Created on first use, so tests that stub `@/lib/api` need not supply it.
 let workListRead: typeof osQuery | undefined;
@@ -96,6 +96,7 @@ export const workItemPagesQueryOptions = (
 	>,
 ) =>
 	workListReadQuery().workItems.list.infiniteOptions({
+		meta: LIVE_QUERY_META,
 		input: (offset: number) => ({
 			...filters,
 			includeDelivery: true,
@@ -112,6 +113,7 @@ export const workItemPagesQueryOptions = (
 /** Triage: one queue of proposals plus how much waits in every queue. */
 export const workTriageQueryOptions = (projectId?: string) =>
 	osQuery.workItems.listTriage.queryOptions({
+		meta: LIVE_QUERY_META,
 		input: { ...(projectId ? { projectId } : {}), limit: 100, offset: 0 },
 	});
 
@@ -228,6 +230,7 @@ export const workCaseListQueryOptions = (
 
 export const goalListQueryOptions = () =>
 	osQuery.tediObjectives.list.infiniteOptions({
+		meta: LIVE_QUERY_META,
 		input: (offset: number) => ({ limit: GOALS_PAGE_LIMIT, offset }),
 		initialPageParam: 0,
 		getNextPageParam: (page, _pages, offset) =>
@@ -245,6 +248,7 @@ export const goalDeleteMutationOptions = () =>
 
 export const goalEpicListQueryOptions = () =>
 	osQuery.workItems.listCases.infiniteOptions({
+		meta: LIVE_QUERY_META,
 		input: (cursor: { at: string; id: string } | undefined) => ({
 			limit: WORK_CASES_LIMIT,
 			...(cursor ? { cursor } : {}),
