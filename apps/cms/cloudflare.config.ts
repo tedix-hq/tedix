@@ -180,6 +180,10 @@ export default defineConfig(({ mode }) => {
 							CF_ACCOUNT_ID: bindings.secret(),
 							PLATFORM_SERVICE_TOKEN: bindings.secret(),
 							CMS_INTERNAL_AUTH_TOKEN: bindings.secret(),
+							// No code reads these two, but the live Worker still holds them and a
+							// deploy deletes undeclared secrets. Drop them only after an operator does.
+							GEMINI_API_KEY: bindings.secret(),
+							CF_AI_GATEWAY_TOKEN: bindings.secret(),
 						}),
 			},
 		}),

@@ -151,9 +151,11 @@ export default defineConfig(({ mode }) => {
 				DESCOPE_BASE_URL: bindings.text(
 					local ? localLane.descopeBaseUrl : liveUrl("auth"),
 				),
+				// No code reads this secret, but the live Worker still holds it and a
+				// deploy deletes undeclared secrets. Drop it only after an operator does.
 				...(local
 					? { TEDIX_LOCAL_DEMO_ENABLED: bindings.text(localLane.demoEnabled) }
-					: {}),
+					: { TEDIX_PROVIDER_COHORT_API_KEY: bindings.secret() }),
 				GIT_SHA: bindings.text(releaseSha),
 				RELEASE_REPOSITORY: bindings.text(
 					runtimeEnv?.RELEASE_REPOSITORY ?? PLACEHOLDER,
