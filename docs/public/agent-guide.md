@@ -886,7 +886,9 @@ kind of read. With `--item`, it fails unless that Work Item is on the Timeline
 and prints its dates line.
 
 Each page of 100 Work Items is a separate gateway request, and a session gets
-100 a minute. For a Workspace with thousands of open or recently finished
+100 a minute. The panel loads all open items but only the 100 most recently
+finished items of each linked project, until someone chooses **Show more
+finished work**. For a Workspace with many linked projects or thousands of open
 items, pass `--project` to load one linked project. People can use the same
 address: `workView` keeps the List, Board or Timeline choice and `workProject`
 keeps the project filter. The agent sees only the Work panel. Other panes,

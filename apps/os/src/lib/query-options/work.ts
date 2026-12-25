@@ -164,17 +164,45 @@ export const workGraphItemsQueryOptions = (
 
 export const WORKSPACE_WORK_PAGE_SIZE = 100;
 
-export const workspaceWorkItemsQueryOptions = (
+/** One page of a project's open Work, read again on every live notice. */
+export const workspaceOpenWorkQueryOptions = (
 	projectId: string,
-	offset = 0,
+	page: number,
 	openOrFinishedSince?: string,
 ) =>
 	workItemListQueryOptions({
 		projectId,
-		offset,
+		openOnly: true,
+		offset: page * WORKSPACE_WORK_PAGE_SIZE,
 		limit: WORKSPACE_WORK_PAGE_SIZE,
 		includeRelationships: true,
 		...(openOrFinishedSince ? { openOrFinishedSince } : {}),
+	});
+
+/** One page of a project's finished Work, newest first. Not live: a project's
+ * history can be thousands of items. Without a disposition the page can also
+ * hold accepted Work, because one request cannot name two dispositions. */
+export const workspaceFinishedWorkQueryOptions = (
+	projectId: string,
+	page: number,
+	{
+		disposition,
+		...filters
+	}: Pick<
+		ClientInput<typeof osApi.workItems.list>,
+		"disposition" | "epicId" | "titleContains" | "openOrFinishedSince"
+	>,
+) =>
+	osQuery.workItems.list.queryOptions({
+		input: {
+			projectId,
+			...(disposition ? { disposition } : { excludeDisposition: "proposed" }),
+			sortBy: "completion",
+			offset: page * WORKSPACE_WORK_PAGE_SIZE,
+			limit: WORKSPACE_WORK_PAGE_SIZE,
+			includeRelationships: true,
+			...filters,
+		},
 	});
 
 export const workItemRelationsQueryOptions = (

@@ -23,6 +23,7 @@ type WorkItemListRow = z.infer<typeof WorkItemListRowSchema>;
 export function filterWorkspaceWork(
 	items: WorkItemListRow[],
 	attempts: Parameters<typeof workProgress>[1],
+	projectEpics: readonly { id: string; title: string }[],
 	{
 		projectId,
 		epicId,
@@ -32,7 +33,9 @@ export function filterWorkspaceWork(
 ) {
 	const epics = [
 		...new Map(
-			items.flatMap((item) => item.epics ?? []).map((epic) => [epic.id, epic]),
+			[...projectEpics, ...items.flatMap((item) => item.epics ?? [])].map(
+				({ id, title }) => [id, { id, title }],
+			),
 		).values(),
 	].sort((a, b) => a.title.localeCompare(b.title));
 	const effectiveEpicId = epics.some((epic) => epic.id === epicId)
@@ -91,6 +94,7 @@ export function WorkspaceWorkList({
 	effectiveEpicId,
 	boardGrouping,
 	hideEmpty,
+	hasMoreFinished,
 	showProjectNames,
 	projectName,
 	setScheduledItem,
@@ -102,10 +106,16 @@ export function WorkspaceWorkList({
 	effectiveEpicId: string;
 	boardGrouping: string;
 	hideEmpty: boolean;
+	hasMoreFinished: boolean;
 	showProjectNames: boolean;
 	projectName: (id: string | null) => string;
 	setScheduledItem: (item: WorkItem) => void;
 }) {
+	// Finished Work is loaded a page at a time, so its count can be partial.
+	const count = (items: WorkItem[]) =>
+		hasMoreFinished && items.some((item) => !canSchedule(item))
+			? `${items.length}+`
+			: items.length;
 	const groups = WORK_PROGRESS.map((disposition) => ({
 		disposition,
 		items: work.filter((item) => workProgress(item, attempts) === disposition),
@@ -178,7 +188,7 @@ export function WorkspaceWorkList({
 					<SectionTitle className="mb-2">
 						{label(group.disposition)}{" "}
 						<Text as="span" role="label" tone="secondary" className="ml-1">
-							{group.items.length}
+							{count(group.items)}
 						</Text>
 					</SectionTitle>
 					<Collection aria-label={label(group.disposition)}>
@@ -199,7 +209,7 @@ export function WorkspaceWorkList({
 						<SectionTitle className="mb-3 [overflow-wrap:anywhere]">
 							{group.title}{" "}
 							<Text as="span" role="label" tone="secondary" className="ml-1">
-								{group.items.length}
+								{count(group.items)}
 							</Text>
 						</SectionTitle>
 						<div className="grid gap-2">

@@ -9,11 +9,22 @@ import { ScheduleDialog } from "./workspace-work-schedule-dialog";
 
 const {
 	listAttemptProjection,
+	listWork,
 	updateSpecification,
 	listLinks,
 	listProjects,
 	getProject,
 } = vi.hoisted(() => ({
+	listWork: vi.fn(
+		async (_input: {
+			projectId: string;
+			openOnly?: boolean;
+			offset: number;
+		}): Promise<{ data: unknown[]; pagination: { total: number } }> => ({
+			data: [],
+			pagination: { total: 0 },
+		}),
+	),
 	listAttemptProjection: vi.fn(),
 	updateSpecification: vi.fn(),
 	listLinks: vi.fn(async () => ({
@@ -41,7 +52,7 @@ vi.mock("@/lib/api", () => ({
 			get: getProject,
 		},
 		workItems: {
-			list: async () => ({ data: [], pagination: { total: 0 } }),
+			list: listWork,
 			listCases: async () => ({ data: [] }),
 			listAttemptProjection,
 			updateSpecification,
@@ -276,6 +287,99 @@ it("lets a failed schedule save be retried, but requires reload for a conflict",
 		);
 		await act(async () => reload!.click());
 		expect(close).toHaveBeenCalledOnce();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
+it("reads only open Work again on a live notice, and history when Work finishes", async () => {
+	const row = (id: string, disposition: string) => ({
+		id,
+		title: id,
+		disposition,
+		priority: "normal",
+		projectId: "large",
+		startAt: null,
+	});
+	let open = [row("open-1", "accepted"), row("open-2", "accepted")];
+	const finished = Array.from({ length: 2_500 }, (_, index) =>
+		row(`done-${index}`, "completed"),
+	);
+	listLinks.mockResolvedValueOnce({ items: [{ projectId: "large" }] });
+	listAttemptProjection.mockResolvedValue({ data: [], hasMore: false });
+	listWork.mockClear();
+	listWork.mockImplementation(async ({ openOnly, offset }) => {
+		const rows = openOnly ? open : finished;
+		return {
+			data: rows.slice(offset, offset + 100),
+			pagination: { total: rows.length },
+		};
+	});
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const settled = () =>
+		vi.waitFor(async () => {
+			expect(client.isFetching()).toBe(0);
+			// Render the last answer, and start any read that follows from it.
+			await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+			expect(client.isFetching()).toBe(0);
+			expect(host.querySelector('a[href="/work/items/done-0"]')).toBeTruthy();
+		});
+	// What installLiveQueryUpdates does for a Work notice.
+	const notice = async () => {
+		listWork.mockClear();
+		await act(() =>
+			client.invalidateQueries({
+				predicate: (query) => query.meta?.live === true,
+			}),
+		);
+		await settled();
+		return listWork.mock.calls.map(([input]) => [
+			input.openOnly ? "open" : "finished",
+			input.offset,
+		]);
+	};
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceWorkPanel workspaceId="workspace-1" />
+				</QueryClientProvider>,
+			);
+		});
+		await settled();
+		expect(listWork).toHaveBeenCalledTimes(2);
+
+		const more = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Show more finished work",
+		);
+		await act(async () => more!.click());
+		await settled();
+		expect(listWork).toHaveBeenCalledTimes(3);
+		expect(host.querySelector('a[href="/work/items/done-199"]')).toBeTruthy();
+
+		expect(await notice()).toEqual([["open", 0]]);
+
+		open = [row("open-1", "accepted")];
+		finished.unshift(row("open-2", "completed"));
+		expect(await notice()).toEqual([
+			["open", 0],
+			["finished", 0],
+			["finished", 100],
+		]);
+		expect(
+			host.querySelector(
+				'section[aria-label="Completed"] a[href="/work/items/open-2"]',
+			),
+		).toBeTruthy();
+		expect(await notice()).toEqual([["open", 0]]);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

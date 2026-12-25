@@ -10,9 +10,8 @@ import { WorkspacePaneSkeleton } from "@/components/workspace-pane";
 import {
 	projectActiveAttemptsQueryOptions,
 	workCaseListQueryOptions,
-	WORKSPACE_WORK_PAGE_SIZE,
-	workspaceWorkItemsQueryOptions,
 } from "@/lib/query-options/work";
+import { useWorkspaceWorkItems } from "./use-workspace-work-items";
 import {
 	filterWorkspaceWork,
 	WorkspaceWorkEmpty,
@@ -89,35 +88,16 @@ export function WorkspaceWorkPanel({
 		today - TIMELINE_HISTORY_DAYS * DAY,
 	).toISOString();
 	const timelineCutoff = view === "timeline" ? openOrFinishedSince : undefined;
-	const firstPages = useQueries({
-		queries: visibleIds.map((id) =>
-			workspaceWorkItemsQueryOptions(id, 0, timelineCutoff),
-		),
+	const {
+		items: allItems,
+		queries: itemQueries,
+		...reads
+	} = useWorkspaceWorkItems(visibleIds, {
+		since: timelineCutoff,
+		epicId,
+		status,
+		search,
 	});
-	const laterPages = useQueries({
-		queries: visibleIds.flatMap((id, index) => {
-			const total = firstPages[index]?.data?.pagination.total ?? 0;
-			return Array.from(
-				{
-					length: Math.max(0, Math.ceil(total / WORKSPACE_WORK_PAGE_SIZE) - 1),
-				},
-				(_, page) =>
-					workspaceWorkItemsQueryOptions(
-						id,
-						(page + 1) * WORKSPACE_WORK_PAGE_SIZE,
-						timelineCutoff,
-					),
-			);
-		}),
-	});
-	const itemQueries = [...firstPages, ...laterPages];
-	const allItems = [
-		...new Map(
-			itemQueries
-				.flatMap((query) => query.data?.data ?? [])
-				.map((item) => [item.id, item]),
-		).values(),
-	];
 	const epicQueries = useQueries({
 		queries: visibleIds.map((id) =>
 			workCaseListQueryOptions({ projectId: id, limit: 50 }),
@@ -137,6 +117,7 @@ export function WorkspaceWorkPanel({
 	const { work, epics, effectiveEpicId, hasFilters } = filterWorkspaceWork(
 		allItems,
 		attempts,
+		epicQueries.flatMap((query) => query.data?.data ?? []),
 		{ projectId: effectiveProjectId, epicId, status, search },
 	);
 	// An open epic with a target date is the dated checkpoint on the timeline.
@@ -216,7 +197,8 @@ export function WorkspaceWorkPanel({
 					/>
 				) : null}
 				{links.isError ? null : links.isPending ||
-				  itemQueries.some((query) => query.isPending) ? (
+				  reads.loadingOpen ||
+				  (!work.length && reads.loadingFinished) ? (
 					<WorkspacePaneSkeleton label="Loading work" />
 				) : !linked.length ? (
 					<Empty
@@ -256,6 +238,7 @@ export function WorkspaceWorkPanel({
 						effectiveEpicId={effectiveEpicId}
 						boardGrouping={boardGrouping}
 						hideEmpty={hideEmpty}
+						hasMoreFinished={reads.hasMoreFinished}
 						showProjectNames={
 							effectiveProjectId === "all" && visibleIds.length > 1
 						}
@@ -263,15 +246,26 @@ export function WorkspaceWorkPanel({
 						setScheduledItem={setScheduledItem}
 					/>
 				)}
+				{!reads.loadingOpen && reads.hasMoreFinished ? (
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+						<Text role="caption" tone="secondary">
+							Only the newest finished work is shown.
+						</Text>
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={reads.loadingFinished}
+							onClick={reads.showMoreFinished}
+						>
+							Show more finished work
+						</Button>
+					</div>
+				) : null}
 			</div>
 			<WorkspaceWorkProjectManager
 				workspaceId={workspaceId}
 				projects={projects}
-				projectWorkTotal={(id) =>
-					view !== "timeline"
-						? firstPages[visibleIds.indexOf(id)]?.data?.pagination.total
-						: undefined
-				}
+				projectWorkTotal={reads.projectTotal}
 			/>
 			{scheduledItem ? (
 				<ScheduleDialog
