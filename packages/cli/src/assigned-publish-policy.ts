@@ -2,25 +2,70 @@ import * as z from "zod";
 import { gitOutput, isCommitObjectId } from "./lane-git";
 
 const policyPath = "scripts/dev/assigned-publish-policy.json";
-const rule = z.strictObject({ pattern: z.string().min(1), reason: z.string() });
+const paths = z.array(z.string().min(1)).nonempty();
 /**
- * `everyday` names the only areas that may skip review; every other path needs
- * one. Name only code that reads and shows things, never a whole screen family:
- * a word list cannot find every way to spell a sensitive action. In those areas,
- * a path that matches `review`, or a file whose old or new text matches
- * `reviewContent` or imports a module that matches `review`, still needs one.
- * Prose is judged by path only.
+ * Which changes need a review before they are published. Everything else is
+ * published first and checked after.
+ *
+ * Judge an area by where a rule is enforced, not by what a screen offers: a
+ * button cannot give anyone more rights than the server allows. `review` names
+ * the code that decides or carries out something sensitive, by `paths` or by
+ * `serverNames`, the file and folder names it has in `serverSource`. It wins
+ * over `everyday`, which lists the apps and packages we have today, so a new
+ * area needs a review until someone adds it. A `.test.ts` file changes nothing
+ * people can do, so only an area with `tests` holds it back.
  */
 const policySchema = z.strictObject({
-	version: z.literal(2),
-	review: z.array(rule).nonempty(),
-	reviewContent: z.array(rule).nonempty(),
+	version: z.literal(3),
+	serverSource: z.string().min(1),
+	review: z
+		.array(
+			z
+				.strictObject({
+					reason: z.string().min(1),
+					tests: z.literal(true).optional(),
+					paths: paths.optional(),
+					serverNames: z
+						.array(z.string().regex(/^[a-z0-9]+(?:[/-][a-z0-9]+)*$/))
+						.nonempty()
+						.optional(),
+				})
+				.refine((area) => area.paths || area.serverNames),
+		)
+		.nonempty(),
 	everyday: z
-		.array(rule.extend({ prose: z.literal(true).optional() }))
+		.array(z.strictObject({ reason: z.string().min(1), paths }))
 		.nonempty(),
 });
-const compile = <T extends z.infer<typeof rule>>(rules: T[], flags?: string) =>
-	rules.map((entry) => ({ ...entry, regex: new RegExp(entry.pattern, flags) }));
+
+/** Why a path needs a review, or undefined for an everyday one. */
+function pathJudge(policy: z.infer<typeof policySchema>) {
+	const review = policy.review.map((area) => ({
+		...area,
+		patterns: [
+			...(area.paths ?? []),
+			...(area.serverNames
+				? [
+						`${policy.serverSource}(?:.*[/-])?(?:${area.serverNames.join("|")})[/.-]`,
+					]
+				: []),
+		].map((pattern) => new RegExp(pattern, "i")),
+	}));
+	const everyday = policy.everyday.flatMap((area) =>
+		area.paths.map((pattern) => new RegExp(pattern)),
+	);
+	return (path: string) => {
+		const isTest = /\.test\.tsx?$/.test(path);
+		const area = review.find(
+			({ tests, patterns }) =>
+				(tests || !isTest) && patterns.some((pattern) => pattern.test(path)),
+		);
+		if (area) return area.reason;
+		return everyday.some((pattern) => pattern.test(path))
+			? undefined
+			: "Not in an everyday area";
+	};
+}
 
 /** Read objects from the runner's source repository, never the candidate's files or index. */
 export async function assignedPublishReviewReason(input: {
@@ -42,12 +87,11 @@ export async function assignedPublishReviewReason(input: {
 	try {
 		if ((await git(["rev-parse", "refs/remotes/origin/main"])) !== base)
 			return "The base is no longer origin/main";
-		const policy = policySchema.parse(
-			JSON.parse(await git(["show", `${base}:${policyPath}`])),
+		const reviewReason = pathJudge(
+			policySchema.parse(
+				JSON.parse(await git(["show", `${base}:${policyPath}`])),
+			),
 		);
-		const review = compile(policy.review, "i");
-		const reviewContent = compile(policy.reviewContent, "i");
-		const everyday = compile(policy.everyday);
 		const history = await git([
 			"rev-list",
 			"--reverse",
@@ -89,33 +133,15 @@ export async function assignedPublishReviewReason(input: {
 				return "Unreadable changed paths";
 			for (let i = 0; i < changes.length; i += 2) {
 				const path = changes[i + 1]!;
-				const entry =
-					/^:(?:100644|000000) (?:100644|000000) ([a-f0-9]+) ([a-f0-9]+) [AMD]$/.exec(
+				if (
+					!/^:(?:100644|000000) (?:100644|000000) [a-f0-9]+ [a-f0-9]+ [AMD]$/.test(
 						changes[i]!,
-					);
-				if (!entry)
+					)
+				)
 					return "A changed entry is not an ordinary non-executable file";
 				if (path === policyPath) return "Publication policy changed";
-				const sensitive = review.find((rule) => rule.regex.test(path));
-				if (sensitive) return `${sensitive.reason}: ${JSON.stringify(path)}`;
-				const area = everyday.find((rule) => rule.regex.test(path));
-				if (!area) return `Not in an everyday area: ${JSON.stringify(path)}`;
-				if (area.prose) continue;
-				for (const blob of entry.slice(1)) {
-					if (/^0+$/.test(blob)) continue;
-					const text = await git(["cat-file", "blob", blob]);
-					const imports = [
-						...text.matchAll(
-							/\b(?:from|import|mock)\s*\(?\s*["'](?:(?:\.{1,2}|@)\/)*([^"']+)["']/g,
-						),
-					].map((match) => match[1]!);
-					const found =
-						reviewContent.find((rule) => rule.regex.test(text)) ??
-						review.find((rule) =>
-							imports.some((name) => rule.regex.test(name)),
-						);
-					if (found) return `${found.reason}: ${JSON.stringify(path)}`;
-				}
+				const reason = reviewReason(path);
+				if (reason) return `${reason}: ${JSON.stringify(path)}`;
 			}
 			parent = sha;
 		}

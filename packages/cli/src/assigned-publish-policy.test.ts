@@ -41,18 +41,28 @@ test("judges each commit with the bare origin's policy, including changes remove
 		);
 		return candidate("rev-parse", "HEAD");
 	};
-	const approvals = "apps/os/src/components/work-items-columns.tsx";
-	mkdirSync(join(repo, "apps/os/src/components"), { recursive: true });
-	writeFileSync(join(repo, approvals), "client.setApprovalMode(id, mode);\n");
 	const base = commit("Base");
 	candidate("push", "-q", "origin", "main");
-	mkdirSync(join(repo, "docs/public"), { recursive: true });
-	writeFileSync(join(repo, "docs/public/tables.md"), "Add a row.\n");
-	writeFileSync(
-		join(repo, "apps/os/src/components/work-insights.tsx"),
-		"export const title = 'Rows';\n",
-	);
-	const ordinary = commit("Explain table rows");
+	const write = (path: string, text: string) => {
+		mkdirSync(join(repo, path, ".."), { recursive: true });
+		writeFileSync(join(repo, path), `${text}\n`);
+	};
+	// The server decides who may do these things, so the screens are everyday.
+	for (const [path, text] of [
+		["docs/public/billing.md", "Charges."],
+		[
+			"apps/os/src/components/work-approval-dialog.tsx",
+			"void osApi.approvals.respond({ id });",
+		],
+		[
+			"apps/os/src/components/workspace-share-dialog.tsx",
+			"void osApi.workItems.delete({ id });",
+		],
+		["apps/api/src/services/web-search.ts", "export {};"],
+		["packages/auth/src/session.test.ts", "export {};"],
+	] as const)
+		write(path, text);
+	const ordinary = commit("Change everyday areas");
 	const reason = (head: string, risk = "low") =>
 		assignedPublishReviewReason({
 			repo,
@@ -64,31 +74,28 @@ test("judges each commit with the bare origin's policy, including changes remove
 		});
 	expect(await reason(ordinary)).toBeUndefined();
 	expect(await reason(ordinary, "critical")).toContain("risk");
-	const report = "apps/os/src/components/work-insights.tsx";
-	for (const [path, text = "export {};"] of [
-		["packages/cli/src/agent-traits.ts"],
-		["apps/api/src/rpc/context.ts"],
-		["packages/new-area/src/rows.ts"],
-		["apps/os/src/components/workspace-chat-header.tsx"],
-		["apps/os/src/lib/use-chat-transport.ts"],
-		// A read-only screen that starts to do more needs a review too.
-		[report, "void osApi.workItems.cancel({ id });"],
-		[report, 'import { Panel } from "./workspace-share-dialog";'],
-		[report, "<Row onStop={stop} />;"],
-	] as const) {
-		mkdirSync(join(repo, path, ".."), { recursive: true });
-		writeFileSync(join(repo, path), `${text}\n`);
+	for (const path of [
+		"packages/auth/src/session.ts",
+		"apps/api/src/rpc/context.ts",
+		"apps/api/src/services/organization-approvals.ts",
+		"apps/workspace-do/src/workspace-conversations.ts",
+		"packages/db/src/queries/billing/account.ts",
+		"packages/db/src/queries/work-items/activity.ts",
+		"apps/os/src/widgets/frame.ts",
+		"packages/cli/src/agent-traits.ts",
+		"packages/cli/src/agent-traits.test.ts",
+		"packages/new-area/src/rows.ts",
+	]) {
+		write(path, "export {};");
 		expect(await reason(commit(`Add ${path}`))).toContain(path);
 		candidate("switch", "-q", "--detach", ordinary);
 	}
-	candidate("rm", "-q", approvals);
-	expect(await reason(commit("Remove the approval mode"))).toContain(approvals);
-	candidate("switch", "-q", "--detach", ordinary);
-	writeFileSync(join(repo, "docs/public/billing.md"), "Charges.\n");
-	const sensitive = commit("Edit billing");
-	candidate("rm", "-q", "docs/public/billing.md");
-	expect(await reason(commit("Restore billing"))).toContain("billing.md");
-	expect(await reason(sensitive)).toContain("billing.md");
+	const context = "apps/api/src/rpc/context.ts";
+	write(context, "export {};");
+	const sensitive = commit("Edit who may call");
+	candidate("rm", "-q", context);
+	expect(await reason(commit("Undo it"))).toContain(context);
+	expect(await reason(sensitive)).toContain(context);
 	candidate("switch", "-q", "--detach", ordinary);
 	writeFileSync(join(repo, "mystery.txt"), "Unknown area\n");
 	writeFileSync(

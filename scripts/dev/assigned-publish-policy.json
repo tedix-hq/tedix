@@ -1,91 +1,515 @@
 {
-	"version": 2,
+	"version": 3,
+	"serverSource": "^(apps/(api|tedi-runtime|workspace-do)|packages/(?!cli/)[^/]+)/src/(?!queries/legacy-cleanup-preflight)",
 	"review": [
 		{
-			"pattern": "(?<!variance-)auth|sign[-_]?(in|out|up)|login|logout|identity|descope|cookie|passkey|api-key|session-(broker|boundary|binding|store|core)|permission|approv|grant|consent|delegat|membership|owner|admi(n|ssion)|rbac|scope|invit|visibility|decision|interaction|proposal|promotion|staged|confirm|hand-in|request-check|(?<!p)review|security|jwt|crypto|egress|enroll|sharing|shared[-_]|guest|write-codemode|work-outbound|(^|[/._-])(acl|sso|access|roles?|shares?|policy|policies)([/._-]|$)",
-			"reason": "Identity, permissions, approvals or sharing"
+			"reason": "The runner, its sandbox and its checks",
+			"tests": true,
+			"paths": [
+				"^packages/cli/src/(?!((activity|banner|composer|flow|format|ink|learn|live-panel|markdown|org-usage|terminal|theme|tui|usage|work-(board|date|epics|format|list|metrics|outcomes|portfolio|query|render|usage))[a-z-]*|work\\.test)\\.)",
+				"^apps/desktop/src/.*runner",
+				"^apps/(skill-runtime|tedi|tedi-workstation-[a-z-]+)/src/",
+				"^packages/(agent-runtime|container-runtime|tedi-codemode-core)/src/"
+			]
 		},
 		{
-			"pattern": "secret|credential|password|(?<!design-)token|keychain|private-key|delet|purge|decommission|retire|clean-?up|retention|erasur|billing|billable|cost|budget|spend|payment|charge|stripe|invoice|wallet|credit|subscription",
-			"reason": "Secrets, data removal or money"
+			"reason": "Database migrations",
+			"tests": true,
+			"paths": ["migrat", "^packages/db/(?!src/|README)"]
 		},
 		{
-			"pattern": "schema-pg|/schema/|/schema[.-]|migrat|drizzle",
-			"reason": "Schema or migrations"
+			"reason": "Agent instructions",
+			"tests": true,
+			"paths": [
+				"(^|/)(AGENTS|AGENT-REVIEW|CLAUDE|SKILL)\\.md$",
+				"^docs/public/agent-guide\\.md$"
+			]
 		},
 		{
-			"pattern": "runner|sandbox|isolation|workstation|dispatch|supervisor|worktree|checkout|settlement|assigned-publish|lane-|attempt-|machine-tool|machine-terminal|agent-(adapter|runtime)|packages/cli/src/integrations/|push|preflight|(^|/)(scripts|ci|hooks?|node_modules|patches)/",
-			"reason": "Runner isolation or publication checks"
+			"reason": "Sign-in",
+			"paths": [
+				"^(apps/session-broker|packages/(agent-governance|auth|ssrf-guard|tenant-directory))/src/",
+				"^apps/os/src/(account|auth|collab)/",
+				"^apps/os/src/(oauth|os-worker|share-preview|worker)[a-z-]*\\.ts$",
+				"^apps/os/src/(capnweb/|(lib|shared)/(consent-|descope|os-tenant|session-|share-|step-up))"
+			]
 		},
 		{
-			"pattern": "(^|/)(\\.(?!changeset/)|package\\.json$|[^/]*lock(b|\\.yaml|\\.json)?$|[^/]*config[./-]|Dockerfile|wrangler|deploy|AGENTS\\.md$|CLAUDE\\.md$|SKILL\\.md$|skills?/|instructions?/)|webmcp|agent-(brief|guide|start|instructions)|system-prompt",
-			"reason": "Dependencies, configuration or agent instructions"
-		}
-	],
-	"reviewContent": [
-		{
-			"pattern": "\\b\\w*(api|rpc)(\\?\\.|[.(\\[])|from [\"'][^\"']*/api[\"']|mutat|\\bfetch\\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource",
-			"reason": "Code that calls the server"
+			"reason": "The desktop app where it signs in, installs, updates or reaches the computer",
+			"paths": [
+				"^apps/desktop/src/(?!((dock|help|tray|view)-menu|desktop-(help|input-bar|menu|menu-items|panel|question|quit|restart-overlay|window-state|window-zoom)|hotkey|icons|input-bar|log|onboarding-view|panel-startup|question-window|quit-guard|recent-chats|status[a-z-]*|task-notice-view|task-notifications|ui-dom|version|window-bounds)\\.)"
+			]
 		},
 		{
-			"pattern": "approv|decision|decide|accept(?!able|ed\\b)|reject|declin|revok|invit|publish|share(?!d)|sharing|disconnect|transfer|cancel(?!l?ed\\b|AnimationFrame)|confirm|\\bsign(ed)?[- ]?(in|out)\\b|log(in|out)\\b",
-			"reason": "Code that offers a decision, sharing or sign-in"
+			"reason": "API procedures, routes and webhooks: each says who may call it",
+			"paths": [
+				"^apps/api/src/((http|kernel|middleware|rpc|webhooks)/|[^/]+$)",
+				"^packages/api-contract/src/(config|contracts)/",
+				"^apps/tedi-runtime/src/(index|(runtime-)?request-[a-z-]+)\\.ts$",
+				"^apps/workspace-do/src/(index|[a-z-]*rpc[a-z-]*)\\.ts$"
+			]
 		},
 		{
-			"pattern": "\\bon(?!(Click|Change|ValueChange|FiltersChange|TabChange|OpenChange|Input|Key(Down|Up)|Blur|Focus|(Pointer|Mouse)(Down|Up|Move|Enter|Leave|Cancel)|Scroll|Resize|Load|LoadingStatusChange|Error|Select|Search|Retry|Previous|Next|Back|ShowAll|ClearFilters|e|ly|ce|to|line)\\b)[a-z]+\\s*[=?:,]",
-			"reason": "A callback that does more than filter, page or retry"
+			"reason": "The gateway that checks every tool call, and customer sites",
+			"paths": [
+				"^apps/(artifact-gateway|cms|docs|docs-runtime|mcp)/src/(?!.*\\.generated\\.json$)",
+				"^apps/cms-runtime/src/(?!components/|marketing(-(catalog|downloads|legacy-routing|release|style)[a-z-]*)?\\.)"
+			]
 		},
 		{
-			"pattern": "access(?!ib|or)|(?<!re)member(ship)?\\b|consent|grant(s|ed)?\\b|permissions?\\b|can(Manage|Invite|Edit|Share|Administer)|authori[sz]|authenticat|credential|secret|password|bearer|oauth|cookie|\\bguest|(set|confirm|change|update)Visibility|collaborator|\\brole\\b *[=!]==? *[\"'](owner|admin|member|build|edit|view)",
-			"reason": "Code for identity, permissions, approvals or sharing"
+			"reason": "Database schema and the move between stores",
+			"paths": [
+				"^apps/core-copy/src/",
+				"^packages/db/src/(core-store|schema|schema-pg|[a-z-]+-store)/"
+			],
+			"serverNames": [
+				"census",
+				"fence",
+				"leftover-tables",
+				"schema-sweep",
+				"session-store",
+				"upgrade"
+			]
 		},
 		{
-			"pattern": "delet|purge|erase|retire|restor(?!ed\\b)|archiv|discard|(?<!\\b(container|element|host)\\.)remov(?!e(EventListener|Child|Attribute|Property|Item)|ed\\b)|billing|payment|\\bcredits?\\b",
-			"reason": "Code for data removal or money"
+			"reason": "Server side of the runner and its checks",
+			"serverNames": [
+				"accept",
+				"acceptance",
+				"agent-review",
+				"attempt",
+				"attempts",
+				"browser",
+				"check",
+				"checkout",
+				"checks",
+				"code-mode",
+				"code-run",
+				"codemode",
+				"codex-cloud",
+				"coding-push",
+				"command-rules",
+				"commands",
+				"computer",
+				"dispatch",
+				"dispatcher",
+				"execution-preflight",
+				"hand-in",
+				"investigation",
+				"lane",
+				"lanes",
+				"lease",
+				"leases",
+				"live-review",
+				"machine",
+				"machines",
+				"preflight-checks",
+				"repo",
+				"repository",
+				"review-event",
+				"review-findings",
+				"review-level",
+				"review-policy",
+				"review-rules",
+				"review-steps",
+				"run-block",
+				"run-question-routing",
+				"runner",
+				"runners",
+				"sandbox",
+				"scheduler",
+				"settle",
+				"settlement",
+				"turn-execute",
+				"verification",
+				"work-item-accept",
+				"work-item-complete",
+				"workstation",
+				"workstations"
+			]
 		},
 		{
-			"pattern": "sandbox|redact|safe-?(external)?-?url|skipHtml|DOMPurify|escapeHtml|innerHTML(?! = [\"']{2})|srcdoc|postMessage|child_process|\\bspawn|\\beval\\(|new Function|\\bimport\\(|\\brequire\\(|globalThis\\[|javascript:|[\"']node:|\\bprocess\\.|\\bBun\\.|stripControlChars",
-			"reason": "Code for isolation or running other code"
+			"reason": "Code that isolates apps and untrusted content",
+			"paths": [
+				"^apps/os/src/(lib/webmcp|webmcp|widgets)/",
+				"^apps/os/src/runtime-apps/.*/(manifest\\.json|server\\.js)$",
+				"^apps/os/src/(components|lib)/.*(app-runtime-(bridge|document|frame|host|protocol|sandbox|session)|browser-view|sandbox|svg|untrusted|widget-(app-)?(bridge|frame|proxy|resource))",
+				"^apps/(mcp-ui|widget)/src/(?!embed/(branding|ui/)|json-render/|styles/)",
+				"^packages/(chat-transport|webmcp-core|widget-ui)/src/.*(bridge|embedded|escape|markdown|page-tool|registry|safe-url|untrusted)"
+			],
+			"serverNames": [
+				"binding",
+				"bindings",
+				"content-sanitize",
+				"data-port",
+				"escape-html",
+				"gadget",
+				"gadgets",
+				"os-app",
+				"untrusted",
+				"untrusted-input",
+				"untrusted-origin",
+				"view-app",
+				"workspace-app"
+			]
+		},
+		{
+			"reason": "Server code for identity, permissions and sharing",
+			"serverNames": [
+				"access",
+				"acl",
+				"admin",
+				"admission",
+				"admissions",
+				"admitted",
+				"aih",
+				"app-gating",
+				"auth",
+				"authority",
+				"authority-helpers",
+				"authorization",
+				"authorize",
+				"autonomy",
+				"catalog/install",
+				"channel",
+				"channels",
+				"chat-push",
+				"collaboration",
+				"collaborator",
+				"collaborators",
+				"connection",
+				"connections",
+				"consent",
+				"consents",
+				"control-plane",
+				"cors",
+				"cors-origins",
+				"credential",
+				"credentials",
+				"crypto",
+				"decision-hygiene",
+				"delegate",
+				"delegated",
+				"delegation",
+				"descope",
+				"egress",
+				"elicitation",
+				"email",
+				"embedded",
+				"encryption",
+				"enrollment",
+				"entrypoint",
+				"evaluation-context",
+				"gate",
+				"gated",
+				"gates",
+				"gateway",
+				"governance",
+				"grant",
+				"grants",
+				"guard",
+				"guards",
+				"guest",
+				"guests",
+				"hostname",
+				"hostnames",
+				"http",
+				"human-mcp",
+				"identities",
+				"identity",
+				"install-app",
+				"installation",
+				"installations",
+				"internal-route",
+				"invitation",
+				"invitations",
+				"invite",
+				"invites",
+				"issuer",
+				"issuer-registry",
+				"key",
+				"keys",
+				"mcp-apikey",
+				"mcp-client-connect",
+				"mcp-mount",
+				"mcp-network-security",
+				"member",
+				"members",
+				"membership",
+				"memberships",
+				"oauth",
+				"oidc-sessions",
+				"operator",
+				"organization-domains",
+				"organizations",
+				"os-default-workspace",
+				"outbound",
+				"owned",
+				"owner",
+				"ownership",
+				"permission",
+				"permissions",
+				"person",
+				"personal",
+				"pi-telegram",
+				"platform-client-factory",
+				"platform-hosts",
+				"policies",
+				"policy",
+				"poppy-issuer",
+				"principal",
+				"principals",
+				"private",
+				"project-metadata",
+				"projects/crud",
+				"protected-resource",
+				"provision",
+				"provisioning",
+				"push",
+				"redact",
+				"redaction",
+				"revocation",
+				"revoke",
+				"role",
+				"roles",
+				"safe-log-metadata",
+				"scope",
+				"scoped",
+				"scopes",
+				"secret",
+				"secrets",
+				"security",
+				"sensitive-data-latch",
+				"share",
+				"shares",
+				"sharing",
+				"sign-in",
+				"sign-ins",
+				"signed",
+				"signing",
+				"site-routing",
+				"skill-tool-policy",
+				"slug-routing",
+				"socket",
+				"sso",
+				"staged",
+				"support",
+				"tedi-reads",
+				"tedi-setup",
+				"tedi-slug-lookups",
+				"tedis",
+				"telegram",
+				"telegram-config",
+				"tenant-bundles",
+				"tenant-directory",
+				"tenant-rpc",
+				"tenant-scope",
+				"tenant-store",
+				"ticket",
+				"tickets",
+				"timing-safe-compare",
+				"token",
+				"tokens",
+				"tool-schema-overrides",
+				"trust",
+				"trusted",
+				"turn-execution-restriction",
+				"user",
+				"users",
+				"viewer",
+				"visibility",
+				"voice-routes",
+				"web-push",
+				"webhooks",
+				"work-item-sources",
+				"workspace-sender"
+			]
+		},
+		{
+			"reason": "Server code for approvals and the answers people give",
+			"serverNames": [
+				"approval",
+				"approvals",
+				"approve",
+				"blueprint-layout-decisions",
+				"blueprint-steward-decisions",
+				"card-context-feedback",
+				"card-revision-history",
+				"card-revisions",
+				"card-style-rules",
+				"critical-actions",
+				"decision-action",
+				"decision-action-recheck",
+				"decision-answer",
+				"decision-answer-board",
+				"decision-answers",
+				"decision-card-effect",
+				"decision-card-effects",
+				"decision-sources",
+				"decision-yes-assign",
+				"deck-action-boundary",
+				"deck-curation",
+				"deck-curator-ranker",
+				"deck-learning",
+				"home-run-finished",
+				"home-tool-proposal",
+				"human-only-ask",
+				"interaction",
+				"interactions",
+				"internal-decision",
+				"kernel-requests",
+				"request-filing",
+				"request-filings",
+				"run-block-waits"
+			]
+		},
+		{
+			"reason": "Server reads that depend on who is looking",
+			"paths": [
+				"^packages/db/src/queries/work-items/(activity|agent-scorecard|commitment-(change-list|digests)|map|projection|routing-outcome|task-label-report|work-cost-variance|work-item-(list|reads|search))"
+			],
+			"serverNames": [
+				"calendar-coordinator",
+				"event-subscriptions",
+				"mcp-event-subscriptions",
+				"mcp-subscription-targets",
+				"os-workspace",
+				"os-workspaces",
+				"provider-events",
+				"workspace-resources"
+			]
+		},
+		{
+			"reason": "Stored memory, lessons and the graph, kept apart by organization and person",
+			"paths": ["^apps/api/src/integrations/graph-db/"],
+			"serverNames": [
+				"agent-memory",
+				"decision-learning",
+				"learning-feed",
+				"lesson-map",
+				"lesson-map-reduce",
+				"lesson-plan",
+				"lesson-write",
+				"memory-graph",
+				"memory-reflection-workflow",
+				"request-ledger-lessons",
+				"session-feedback",
+				"situational-recall",
+				"tedi-memory",
+				"tenant-memory"
+			]
+		},
+		{
+			"reason": "Server code that deletes, moves or hands out customer data",
+			"serverNames": [
+				"archive",
+				"archives",
+				"artifact",
+				"artifacts",
+				"attachment",
+				"attachments",
+				"cms",
+				"conversation-access",
+				"conversation-helpers",
+				"conversation-move",
+				"conversation-transfer",
+				"conversations",
+				"delete",
+				"deleted",
+				"deletion",
+				"dependents",
+				"deprovision",
+				"docs-sites",
+				"document",
+				"documents",
+				"drive",
+				"evidence-resolution",
+				"export",
+				"file",
+				"files",
+				"gc",
+				"gmail-draft",
+				"history-export",
+				"log-archive",
+				"os-blueprint",
+				"output",
+				"outputs",
+				"portable",
+				"portable-tedi",
+				"prune",
+				"purge",
+				"r2-mount",
+				"recovery",
+				"removal",
+				"residency",
+				"restore",
+				"retention",
+				"retire",
+				"retired",
+				"retirement",
+				"sheet-cell-patch",
+				"storage-reset",
+				"thinning",
+				"transfer",
+				"transfers"
+			]
+		},
+		{
+			"reason": "Server code for payments and billing",
+			"serverNames": [
+				"billing",
+				"budget",
+				"budgets",
+				"charge",
+				"charges",
+				"credit",
+				"credits",
+				"entitlement",
+				"entitlements",
+				"invoice",
+				"invoices",
+				"limit",
+				"limits",
+				"llm",
+				"meter",
+				"metering",
+				"model-for-route",
+				"no-funds-turn",
+				"observed-cost",
+				"payment",
+				"payments",
+				"plan-limit",
+				"pricing",
+				"provider-cost-evidence",
+				"quota",
+				"runtime-inference-provider-source",
+				"spend",
+				"stripe",
+				"tenant-paid-usage",
+				"wallet",
+				"workers-ai-client"
+			]
 		}
 	],
 	"everyday": [
 		{
-			"pattern": "^(docs/public/(?!(index|getting-started|how-work-is-organized|build-operate-tune-factory|installation-manifests|self-hosted-boundary|release-status|mcp-app-platform|dependency-pins)\\.md$)[a-z0-9/_-]+|packages/cli/README)\\.md$",
-			"reason": "Guides for readers, except the pages agents are told to follow",
-			"prose": true
+			"reason": "Ordinary source and tests of the apps and packages we have today",
+			"paths": [
+				"^(apps/(api|artifact-gateway|cms|cms-runtime|core-copy|desktop|docs|docs-runtime|mcp|mcp-ui|os|session-broker|skill-runtime|tedi|tedi-runtime|widget|workspace-do)|packages/(agent-governance|agent-runtime|api-client|api-contract|auth|chat-transport|cli|container-runtime|context-core|db|design-tokens|mcp-client-core|mcp-shared|ssrf-guard|tedi-codemode-core|tedi-session|tenant-directory|voice|webmcp-core|widget-i18n|widget-ui|worker-kit|workers-ai|workspace-feed))/(src|test)/.*\\.(astro|css|js|json|mjs|ts|tsx)$"
+			]
 		},
 		{
-			"pattern": "^\\.changeset/[a-z0-9-]+\\.md$",
-			"reason": "Release notes",
-			"prose": true
+			"reason": "Guides and release notes",
+			"paths": [
+				"^(docs/.*|(apps|packages)/[a-z0-9-]+/README|\\.changeset/[a-z0-9-]+)\\.md$"
+			]
 		},
 		{
-			"pattern": "^(apps/os/src/components/[a-z0-9-]+|packages/(design-tokens|widget-ui)/src/([a-z]+/)?[a-z0-9-]+)\\.css$",
-			"reason": "Styles"
-		},
-		{
-			"pattern": "^apps/os/src/components/kumo/(avatar|badge|banner|card|empty|event-chart|grid|icon-frame|kbd|label|layer-card|metric-grid|page|page-shell|progress|separator|skeleton|table-of-contents|text|tooltip)(\\.test)?\\.tsx?$",
-			"reason": "Tedix OS layout parts that take no input"
-		},
-		{
-			"pattern": "^apps/os/src/components/(work-(actor-avatar|continuity-panel|dashboard-(areas|attempts|finished-this-week|overview|shared|stuck-work)|in-progress(-rows)?|insight-[a-z]+|insights|items-(columns|filters|row-facts|row-labels)|layout|ledger-row|map-(app|graph|presentation|purpose-tree|status)|page|project-(contributors|epics)|read-region|right-now|shell|surface-primitives)|catalog-(chart|chart-axis|data-table|date-range)|list-skeleton|list-state|memory-knowledge-map-layout|metric-tile|run-timeline|run-timeline-(chart|replay|style))(\\.test)?\\.tsx?$",
-			"reason": "Read-only Work, run and chart screens"
-		},
-		{
-			"pattern": "^apps/os/src/lib/(run-timeline|work-(dashboard-metrics|home-search|insight-[a-z]+|step-label|wave-bars|wave-chart))(\\.test)?\\.tsx?$",
-			"reason": "Filters, labels and sums for those screens"
-		},
-		{
-			"pattern": "^apps/os/src/(components/(sheet-read-(cells|view)|slide-(deck-bar|motion|navigation))|gadgets/(sheet-grid-(cells|metrics|paint)|slides-(pointer-geometry|style|zoom))|lib/(sheet-(function-groups|grid)|slide-(fonts|snap)|workbook-(custom-functions|date-text-functions|expression|function-matching)))(\\.test)?\\.tsx?$",
-			"reason": "Drawing sheets and slides and working out formulas, not saving them"
-		},
-		{
-			"pattern": "^apps/os/src/shared/os-copy[a-z-]*\\.ts$",
-			"reason": "Tedix OS wording and translations"
-		},
-		{
-			"pattern": "^packages/widget-ui/src/(components/(avatar|badge|card|chart|chart-[a-z]+|chip|empty-message|generated-chart|separator|skeleton|table|comparison/price-card-[a-z-]+)|layouts/comparison/(batch-multi-row|constants|default-compare-table|states|strings|vertical))(\\.test)?\\.tsx?$",
-			"reason": "Charts, tables and product comparison in chat results"
+			"reason": "Local demo, sample data and log search",
+			"paths": [
+				"^scripts/((dev-local|local-[a-z-]+|run-local)\\.ts|dev/logs[a-z-]*(\\.test)?\\.ts)$",
+				"^apps/os/(browser-tests|dev)/.*\\.(json|ts|tsx)$"
+			]
 		}
 	]
 }
