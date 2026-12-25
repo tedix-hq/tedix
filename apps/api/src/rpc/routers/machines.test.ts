@@ -29,12 +29,13 @@ import {
 	externalAgentSessions,
 } from "@tedix/db/schema-pg/core";
 import { GatewayChangeRecordSchema } from "@tedix/api-contract/schemas/audit";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
 import { MachineConnectionDO } from "../../services/machine-connection-do";
 import { acquireMachineConnectionLease } from "../../services/machine-connection-lease";
 import { verifyMachineConnectionTicket } from "../../services/machine-connections";
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { createPostgresSessionStore } from "@tedix/db/test/test-postgres";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
 import { createOrganizationMachineFixture } from "../../../test/organization-machine-fixture";
@@ -218,6 +219,7 @@ async function fixture() {
 	const claims = async (client: Client, extra: Partial<Claim> = {}) =>
 		(await client.machines.claimToolCalls({ ...claim, ...extra })).calls;
 	return {
+		url: core.url,
 		query,
 		machines,
 		store,
@@ -238,6 +240,41 @@ async function reportingFixture(machineTools?: string[]) {
 	const runner = f.person("member-subject");
 	await f.report(runner, machineTools === undefined ? {} : { machineTools });
 	return { ...f, runner };
+}
+
+/** Seeds running Attempts of a tedi directly; admission is outside this suite. */
+async function attemptSeeder(
+	f: Pick<Awaited<ReturnType<typeof fixture>>, "query">,
+) {
+	await f.query(
+		"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
+	);
+	return async (id: string, tedi: string, machineName: string) => {
+		const session = crypto.randomUUID();
+		await f.query(
+			`INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,credit_eligible,started_at,last_seen_at)
+			VALUES($1,$2,$3,$4,'tedi','1','tedix',$5,'1','explicit',false,'2026-11-19','2026-11-19')`,
+			[session, ORG, AGENT, `tedi:${id}`, tedi],
+		);
+		await f.query(
+			"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision,disposition) VALUES($1,$2,'Example','2026-11-19','test','accepted')",
+			[id, ORG],
+		);
+		await f.query(
+			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at,metadata)
+			VALUES($1,$2,$3,'external_agent',$4,$5,$6,1,'2026-11-19','2026-11-19',$7,$8::jsonb)`,
+			[
+				id,
+				id,
+				ORG,
+				AGENT,
+				session,
+				`tedi:${id}`,
+				new Date(Date.now() + 60_000).toISOString(),
+				JSON.stringify({ machineName, dispatchVersion: 1 }),
+			],
+		);
+	};
 }
 
 describe("machines", () => {
@@ -1161,36 +1198,7 @@ describe("machines", () => {
 		]);
 		const attempt = "00000000-0000-4000-8000-000000000410";
 		const foreign = "00000000-0000-4000-8000-000000000411";
-		const lane = async (id: string, tedi: string, machineName: string) => {
-			const session = crypto.randomUUID();
-			await f.query(
-				`INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,credit_eligible,started_at,last_seen_at)
-				VALUES($1,$2,$3,$4,'tedi','1','tedix',$5,'1','explicit',false,'2026-11-19','2026-11-19')`,
-				[session, ORG, AGENT, `tedi:${id}`, tedi],
-			);
-			await f.query(
-				"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision,disposition) VALUES($1,$2,'Example','2026-11-19','test','accepted')",
-				[id, ORG],
-			);
-			await f.query(
-				`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at,metadata)
-				VALUES($1,$2,$3,'external_agent',$4,$5,$6,1,'2026-11-19','2026-11-19',$7,$8::jsonb)`,
-				[
-					id,
-					id,
-					ORG,
-					AGENT,
-					session,
-					`tedi:${id}`,
-					new Date(Date.now() + 60_000).toISOString(),
-					JSON.stringify({ machineName, dispatchVersion: 1 }),
-				],
-			);
-		};
-		// Seed running Attempts directly; admission is outside this suite.
-		await f.query(
-			"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
-		);
+		const lane = await attemptSeeder(f);
 		await lane(attempt, "lead", "studio");
 		await lane(foreign, "other", "Studio");
 		const ask = (
@@ -1430,6 +1438,98 @@ describe("machines", () => {
 		await refuses(ask("pwd"));
 		// With the switch still on, the tedi's own Attempt no longer holds it.
 		await outside(elsewhere);
+	});
+
+	it("runs an approved checkout command only while its Attempt is live", async () => {
+		const f = await reportingFixture(["run_command"]);
+		const lane = await attemptSeeder(f);
+		const seed = async () => {
+			const id = crypto.randomUUID();
+			await lane(id, "lead", "studio");
+			return id;
+		};
+		const END =
+			"UPDATE work_attempts SET runtime_state='cancelled',outcome='cancelled',version=version+1,finished_at=$2 WHERE id=$1";
+		const end = (id: string) => f.query(END, [id, new Date().toISOString()]);
+		const ask = (id: string) =>
+			f.runtime("tedi-1").machines.requestToolCall({
+				machine: "Studio",
+				tool: "run_command",
+				commandChat: "task",
+				input: {
+					command: "python3 edit.py",
+					workspace: machineAttemptWorkspace(id),
+				},
+			});
+		const status = async (id: string) =>
+			(await getApprovalRequestById(f.base.db, id))?.status;
+
+		// Live: the card stays open while another run ends, and approving runs it.
+		const [live, other] = [await seed(), await seed()];
+		const card = await ask(live);
+		await end(other);
+		expect(await status(card.callId)).toBe("pending");
+		await f.decideWrite(card.callId);
+		const [ran] = await f.claims(f.runner);
+		expect(ran?.callId).toBe(card.callId);
+		expect(ran?.input).not.toHaveProperty(MACHINE_CHECKOUT_ISOLATION_KEY);
+
+		// Approved and queued, but the Mac takes the call after the run ended.
+		const queued = await ask(live);
+		await f.decideWrite(queued.callId);
+		const undecided = await ask(live);
+		await end(live);
+		expect(await f.claims(f.runner)).toMatchObject([
+			{
+				callId: queued.callId,
+				input: {
+					[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_ATTEMPT_ISOLATION_ENDED,
+				},
+			},
+		]);
+		expect(await status(undecided.callId)).toBe("cancelled");
+		await expect(f.decideWrite(undecided.callId)).rejects.toThrow();
+		await refuses(ask(live), "CONFLICT");
+
+		// Approved, but the run ended before the approval was dispatched.
+		const late = await seed();
+		const { callId } = await ask(late);
+		await f.query(
+			`UPDATE tedi_approval_requests SET status='approved',resolved_at=$2,resolved_by='user:member-subject',
+				payload=payload||'{"approvalScope":"once","approvalPolicyRevision":0}' WHERE id=$1`,
+			[callId, new Date().toISOString()],
+		);
+		await end(late);
+		const approved = await getApprovalRequestById(f.base.db, callId);
+		await dispatchApprovedHomeMachineWrite(f.base, approved!);
+		expect(await f.claims(f.runner)).toEqual([]);
+		expect(f.records().find(({ raw }) => raw.includes(callId))).toMatchObject({
+			decision: { verdict: "deny", reason: "checkout_run_ended" },
+		});
+
+		// The run ends while the card is being written: it is never left open.
+		const racing = await seed();
+		const settling = await createPostgresSessionStore(f.url);
+		try {
+			await settling.engine.exec("BEGIN");
+			await settling.engine.query(END, [racing, new Date().toISOString()]);
+			const asked = refuses(ask(racing), "CONFLICT");
+			await vi.waitFor(async () => {
+				const { rows } = await settling.engine.query(
+					"SELECT 1 FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()",
+				);
+				expect(rows).not.toEqual([]);
+			});
+			await settling.engine.exec("COMMIT");
+			await asked;
+		} finally {
+			await settling.close();
+		}
+		expect(
+			await f.query(
+				"SELECT id FROM tedi_approval_requests WHERE status='pending'",
+			),
+		).toEqual([]);
 	});
 
 	it("lets a verified MCP runner list and revoke grants only on its enrolled Mac", async () => {

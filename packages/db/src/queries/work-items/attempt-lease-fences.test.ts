@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { machineAttemptWorkspace } from "@tedix/api-contract/schemas/machine-grants";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
@@ -50,6 +51,7 @@ import { appendWorkAttemptSteps } from "./attempt-step-writes";
 import { listWorkAttemptSteps } from "./attempt-step-reads";
 import { sendWorkAttemptMessage } from "./attempt-messages";
 import {
+	auditDeliveryOutbox,
 	projects,
 	tediApprovalRequests,
 	workAdmissions,
@@ -1935,6 +1937,96 @@ describe("Run blocker routing", () => {
 			.where(eq(tediApprovalRequests.id, proposalId));
 		expect(await getWorkRunBlockWait(db, "org", "work", at)).toBeNull();
 	});
+
+	it("closes only the ended Attempt's own checkout cards, also one that arrives late", async () => {
+		const { db, engine } = await fixture("tedi");
+		await addTedi(engine, "gardener");
+		await db.update(workItems).set({
+			acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
+		});
+		await db.update(workAttempts).set({
+			version: 2,
+			metadata: { lane: true, routing: { model: "gardener" } },
+		});
+		const attemptId = crypto.randomUUID();
+		await unguarded(engine, () =>
+			db.update(workAttempts).set({ id: attemptId }),
+		);
+		const card = async (workspace: string | null, fields = {}) => {
+			const id = crypto.randomUUID();
+			await db.insert(tediApprovalRequests).values({
+				id,
+				orgId: "org",
+				tediId: "gardener",
+				actionType: "machine.home_write",
+				description: "Run a command",
+				payload: {
+					call: {
+						commandChat: "session",
+						input: {
+							command: "python3 edit.py",
+							...(workspace && { workspace }),
+						},
+					},
+				},
+				createdAt: start,
+				expiresAt: expiry,
+				...fields,
+			});
+			return id;
+		};
+		const own = machineAttemptWorkspace(attemptId);
+		const mine = await card(own);
+		const approved = await card(own, { status: "approved", resolvedAt: at });
+		const kept = [
+			await card(null),
+			await card("fix-0a1b2c3d"),
+			await card(machineAttemptWorkspace(crypto.randomUUID())),
+			await card(own, { actionType: "mcp.tool_call" }),
+		];
+		const status = async (id: string) =>
+			(
+				await db
+					.select()
+					.from(tediApprovalRequests)
+					.where(eq(tediApprovalRequests.id, id))
+			)[0]?.status;
+		// Pausing keeps the Attempt, so its card stays.
+		await db.update(workAttempts).set({ runtimeState: "waiting", version: 3 });
+		expect(await status(mine)).toBe("pending");
+		await db.update(workAttempts).set({ runtimeState: "running", version: 4 });
+
+		await settleWorkItemAttempt(db, {
+			...caller,
+			attemptId,
+			externalSessionKey: "tedi:session",
+			outcome: "cancelled",
+			settledAt: at,
+			metadata: laneResult("blocked", {
+				blocked: { kind: "approval", proposalId: mine },
+			}),
+		});
+		expect(await status(mine)).toBe("cancelled");
+		expect(await status(approved)).toBe("approved");
+		for (const id of kept) expect(await status(id)).toBe("pending");
+		// Nobody can approve the closed card, so the Work asks for a review.
+		expect(await getWorkRunBlockWait(db, "org", "work", at)).toContain(
+			`Waiting for review of approval ${mine}`,
+		);
+
+		const late = await card(own);
+		expect(await status(late)).toBe("cancelled");
+		const audits = await db.select().from(auditDeliveryOutbox);
+		expect(
+			audits
+				.filter((row) => row.action === "approval.cancelled")
+				.map((row) => [row.resourceId, row.metadata?.attemptId]),
+		).toEqual([
+			[mine, attemptId],
+			[late, attemptId],
+		]);
+	});
+
 	it.each([
 		["Which test fixture covers this case?", true, "tedi"],
 		["Can you sign in and complete OAuth consent?", true, "user"],

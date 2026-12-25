@@ -295,7 +295,7 @@ export function machineTools(input: {
 					next:
 						name === "run_command" &&
 						machineWorkspaceAttempt(toolInput.workspace)
-							? "This command is waiting for the computer owner in Tedix OS. Nothing has run yet. Do not retry it; it may still run if approved. Continue independent work in the same checkout: use edit_machine_file or apply_machine_patch for file changes, or bun for local scripts. If this exact command is needed, wait for the owner."
+							? "This command is waiting for the computer owner in Tedix OS. Nothing has run yet. Do not retry it; it may still run if approved. Continue independent work in the same checkout: use edit_machine_file or apply_machine_patch for file changes, or bun for local scripts. The card closes when your run ends, so if this exact command is needed, wait for the owner before you finish."
 							: "The computer owner has an approval card in Tedix OS. Nothing has run yet. End the turn without retrying this call.",
 				};
 			if (budget) {

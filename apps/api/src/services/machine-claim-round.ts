@@ -70,12 +70,12 @@ export async function runMachineClaimRoundChecked(
 	const calls = await Promise.all(
 		rows.map(async (call) => {
 			const stored = readStoredMachineToolInput(call.input);
-			const { commandSession } = stored;
+			const { commandSession, approvedOnCard } = stored;
 			const input = await recheckAttemptCheckoutCall(
 				db,
 				params.orgId,
 				params.machineName,
-				{ ...call, input: stored.input },
+				{ ...call, input: stored.input, approvedOnCard },
 			);
 			// Older runners ignore envelope metadata and still validate the same tool input.
 			return {
@@ -110,6 +110,8 @@ export function readStoredMachineToolInput(stored: string): {
 	workspaceCommandOrigin?: string;
 	workspaceCommandRetryDevice?: string;
 	approvedMachineOwner?: string;
+	/** The owner approved this checkout command on a card. */
+	approvedOnCard?: boolean;
 	terminalGranted?: boolean;
 	terminalPerson?: string;
 } {
@@ -119,6 +121,7 @@ export function readStoredMachineToolInput(stored: string): {
 		workspaceCommandOrigin,
 		workspaceCommandRetryDevice,
 		approvedMachineOwner,
+		approvedOnCard,
 		terminalGranted,
 		terminalPerson,
 		...input
@@ -136,6 +139,7 @@ export function readStoredMachineToolInput(stored: string): {
 		...(typeof approvedMachineOwner === "string"
 			? { approvedMachineOwner }
 			: {}),
+		...(approvedOnCard === true ? { approvedOnCard } : {}),
 		...(terminalGranted === true ? { terminalGranted } : {}),
 		...(typeof terminalPerson === "string" ? { terminalPerson } : {}),
 	};

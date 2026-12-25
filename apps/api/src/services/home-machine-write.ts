@@ -12,6 +12,11 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import {
+	CHECKOUT_RUN_ENDED,
+	checkoutRunEnded,
+} from "./machine-attempt-checkout";
+import { writeMachineToolRefusedRecord } from "./machine-change-records";
 import { machineOwner } from "./machine-owner";
 import type { MachineCallRequest } from "./machine-tool-call-model";
 import { queueMachineToolCall } from "./machine-tool-call-queue";
@@ -116,7 +121,7 @@ export async function reviewHomeMachineWrite(
 	const description = `Allow this tedi to ${action} on ${call.machine}?`;
 	// Omit undefined optional input fields from the persisted JSON.
 	const { commandChat, replyConversationId, ...request } = call;
-	await createApprovalRequestWithAudit(
+	const card = await createApprovalRequestWithAudit(
 		deps.db,
 		{
 			id,
@@ -150,6 +155,9 @@ export async function reviewHomeMachineWrite(
 			metadata: { actionType: HOME_MACHINE_WRITE_ACTION, argsHash },
 		},
 	);
+	// The run ended while the card was being made: the database stored it closed.
+	if (card.status !== "pending")
+		throw createError(ErrorCodes.CONFLICT, CHECKOUT_RUN_ENDED);
 	try {
 		await startHomeMachineWriteApprovalWorkflow(deps.env, {
 			id,
@@ -204,6 +212,18 @@ export async function startHomeMachineWriteApprovalWorkflow(
 	});
 }
 
+/** True for a card about the checkout of a run that has ended. */
+export async function homeMachineWriteRunEnded(
+	deps: Pick<Deps, "db">,
+	approval: Pick<TediApprovalRequest, "actionType" | "orgId" | "payload">,
+): Promise<boolean> {
+	if (approval.actionType !== HOME_MACHINE_WRITE_ACTION) return false;
+	const call = RequestMachineToolCallInputSchema.safeParse(
+		approval.payload.call,
+	).data;
+	return checkoutRunEnded(deps.db, approval.orgId, call?.input.workspace);
+}
+
 /** The workflow can retry this dispatch, but the approval ID can queue only one call. */
 export async function dispatchApprovedHomeMachineWrite(
 	deps: Deps,
@@ -238,6 +258,19 @@ export async function dispatchApprovedHomeMachineWrite(
 	const tedi = await getTediByIdForOrganization(deps.db, tediId, orgId);
 	if (!tedi || tedi.retiredAt !== null) return;
 	if (await readQueuedMachineCall(deps, { orgId, id })) return;
+	if (await homeMachineWriteRunEnded(deps, approval)) {
+		// Approved in the moment its run ended: record that it never ran.
+		await writeMachineToolRefusedRecord({
+			orgId,
+			callId: id,
+			machineName: call.machine,
+			tool: call.tool,
+			input: call.input,
+			requester: { type: "tedi", id: tediId },
+			reason: "checkout_run_ended",
+		});
+		return;
+	}
 	await queueMachineToolCall(deps, {
 		orgId,
 		requester: { type: "tedi", id: tediId },

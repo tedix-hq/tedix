@@ -19,11 +19,34 @@ import {
 } from "@tedix/api-contract/schemas/machine-grants";
 import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
-import { listTediMachineAttempts } from "@tedix/db/queries/machines/attempt-checkout";
+import {
+	hasAttemptEnded,
+	listTediMachineAttempts,
+} from "@tedix/db/queries/machines/attempt-checkout";
 import type { BaseContext } from "../rpc/orpc";
 import { machineOwner } from "./machine-owner";
 
 type Db = BaseContext["db"];
+
+export const CHECKOUT_RUN_ENDED =
+	"The run this checkout was made for has ended, so nothing was asked or run there";
+
+/** True when the call names the checkout of an Attempt that has ended. */
+export async function checkoutRunEnded(
+	db: Db,
+	orgId: string,
+	workspace: unknown,
+): Promise<boolean> {
+	const attemptId = machineWorkspaceAttempt(workspace);
+	return (
+		attemptId !== undefined &&
+		(await hasAttemptEnded(db, {
+			orgId,
+			attemptId,
+			at: new Date().toISOString(),
+		}))
+	);
+}
 
 /**
  * Route programs that need the owner directly to approval. The runner
@@ -139,7 +162,8 @@ export async function attemptCheckoutDecision(
 
 /**
  * Asks again when the machine takes a waiting call: the Attempt may have ended
- * or the owner may have switched this off since the call was queued.
+ * or the owner may have switched this off since the call was queued. A command
+ * the owner approved on a card also counts only while that Attempt is live.
  */
 export async function recheckAttemptCheckoutCall(
 	db: Db,
@@ -150,10 +174,19 @@ export async function recheckAttemptCheckoutCall(
 		requestedByType: string;
 		requestedById: string;
 		input: MachineToolInput;
+		approvedOnCard?: boolean;
 	},
 ): Promise<MachineToolInput> {
 	const { [MACHINE_CHECKOUT_ISOLATION_KEY]: isolation, ...input } = call.input;
-	if (isolation !== MACHINE_ATTEMPT_ISOLATION) return call.input;
+	const ended = {
+		...input,
+		[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_ATTEMPT_ISOLATION_ENDED,
+	};
+	if (isolation !== MACHINE_ATTEMPT_ISOLATION)
+		return call.approvedOnCard &&
+			(await checkoutRunEnded(db, orgId, input.workspace))
+			? ended
+			: call.input;
 	const decision =
 		call.requestedByType === "tedi"
 			? await attemptCheckoutDecision(db, {
@@ -164,10 +197,5 @@ export async function recheckAttemptCheckoutCall(
 					input,
 				})
 			: undefined;
-	return decision?.approval
-		? call.input
-		: {
-				...input,
-				[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_ATTEMPT_ISOLATION_ENDED,
-			};
+	return decision?.approval ? call.input : ended;
 }

@@ -8,6 +8,7 @@ import {
 	workAttempts,
 	workItems,
 } from "../../schema-pg/core";
+import { isWorkAttemptLive } from "../work-items/attempt-liveness";
 import { ACTIVE_ATTEMPT_STATES } from "../work-items/factory-state";
 
 /**
@@ -56,6 +57,27 @@ export async function listTediMachineAttempts(
 			),
 		);
 	return attempts.map((attempt) => attempt.id);
+}
+
+/** True when this organization's Attempt has ended or its lease ran out. */
+export async function hasAttemptEnded(
+	db: DbQueryClient,
+	params: { orgId: string; attemptId: string; at: string },
+): Promise<boolean> {
+	const [attempt] = await db
+		.select({
+			runtimeState: workAttempts.runtimeState,
+			outcome: workAttempts.outcome,
+			expiresAt: workAttempts.expiresAt,
+		})
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.orgId, params.orgId),
+				eq(workAttempts.id, params.attemptId),
+			),
+		);
+	return attempt !== undefined && !isWorkAttemptLive(attempt, params.at);
 }
 
 /** Resolve the grantee from the admitted session, never from a commit trailer. */

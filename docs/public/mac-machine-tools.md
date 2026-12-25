@@ -311,7 +311,8 @@ inside the task's copy:
 Everything else still asks you: `git push`, installing packages, Node.js,
 Python, compiled programs and any command that needs the network. Tests that
 need one of these do too. A command you approve on a card runs outside these
-limits, with your normal rights, so read it first.
+limits, with your normal rights, so read it first. The card closes by itself
+when the task's run ends, and a command approved too late does not run.
 
 Other permissions do not widen this. While the switch is on and the tedi has a
 task running on this Mac:

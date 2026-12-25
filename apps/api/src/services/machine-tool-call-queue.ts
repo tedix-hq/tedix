@@ -34,7 +34,11 @@ import {
 	writeMachineToolRefusedRecord,
 } from "./machine-change-records";
 import { pushMachineToolCalls } from "./machine-connections";
-import { attemptCheckoutDecision } from "./machine-attempt-checkout";
+import {
+	attemptCheckoutDecision,
+	CHECKOUT_RUN_ENDED,
+	checkoutRunEnded,
+} from "./machine-attempt-checkout";
 import { machineGrantApproval } from "./machine-grants";
 import { ownOpenTerminal, terminalOpenGrant } from "./machine-terminals";
 import type { MachineCallRequest } from "./machine-tool-call-model";
@@ -400,6 +404,12 @@ export async function queueMachineToolCall(
 				),
 				machine.machineName,
 			);
+		if (await checkoutRunEnded(deps.db, orgId, checked.input.workspace))
+			throw await refuse(
+				"checkout_run_ended",
+				createError(ErrorCodes.CONFLICT, CHECKOUT_RUN_ENDED),
+				machine.machineName,
+			);
 		const review = await params.reviewWrite(
 			{
 				...input,
@@ -462,6 +472,12 @@ export async function queueMachineToolCall(
 			workspaceCommandOrigin: params.workspaceCommandOrigin,
 			workspaceCommandRetryDevice: retryOwner ? device?.id : undefined,
 			approvedMachineOwner: approval?.approverId,
+			approvedOnCard:
+				approval &&
+				!grantApproval &&
+				machineWorkspaceAttempt(checked.input.workspace)
+					? true
+					: undefined,
 			...(input.tool === "terminal_open"
 				? {
 						terminalGranted: grantApproval ? true : undefined,

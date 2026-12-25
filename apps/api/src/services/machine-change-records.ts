@@ -49,6 +49,7 @@ export type MachineToolRefusal =
 	| "machine_offline"
 	| "tool_not_accepted"
 	| "invalid_input"
+	| "checkout_run_ended"
 	| "queue_full";
 
 const REFUSAL_GATES: Record<MachineToolRefusal, Decision["gate"]> = {
@@ -57,6 +58,7 @@ const REFUSAL_GATES: Record<MachineToolRefusal, Decision["gate"]> = {
 	machine_offline: "edge_access",
 	tool_not_accepted: "tool_scope",
 	invalid_input: "tool_scope",
+	checkout_run_ended: "tool_scope",
 	queue_full: "risk_rate_limit",
 };
 

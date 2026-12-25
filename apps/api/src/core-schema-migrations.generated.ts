@@ -186,4 +186,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261225211246_require_agent_runtime_profile",
 	"20261225212159_tighten-loose-columns",
 	"20261225213849_retire_replaced_run_blockers",
+	"20261225225442_close_checkout_command_cards",
 ];

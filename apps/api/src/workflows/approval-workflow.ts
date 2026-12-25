@@ -168,6 +168,13 @@ export class ApprovalWorkflow extends WorkflowEntrypoint<
 			async () => {
 				const request = await getApprovalRequestById(db, approvalRequestId);
 				if (!request) return { notified: false, reason: "request_not_found" };
+				if (request.actionType === HOME_MACHINE_WRITE_ACTION) {
+					// The run that asked is over, so no turn is left to tell.
+					const { homeMachineWriteRunEnded } =
+						await import("../services/home-machine-write");
+					if (await homeMachineWriteRunEnded({ db }, request))
+						return { notified: false, reason: "run_ended" };
+				}
 
 				// Look up the tedi to get its slug for routing
 				const tedi = await getTediById(db, tediId);

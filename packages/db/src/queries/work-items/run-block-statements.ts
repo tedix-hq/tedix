@@ -11,6 +11,7 @@ import { auditWriteTable } from "../audit-delivery/tables";
 import { interactionAuditTime } from "./interaction-store";
 import { and, eq, gte, lte, ne, sql, type SQL } from "drizzle-orm";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
+import { machineAttemptWorkspace } from "@tedix/api-contract/schemas/machine-grants";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
 import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
@@ -89,15 +90,18 @@ export async function buildWorkRunBlockStatements(
 						eq(approvals.id, block.proposalId),
 					),
 				);
-			const approval =
-				proposal ??
-				(await readAttemptMachineApproval(
-					db,
-					attempt,
-					block.proposalId,
-					settledAt,
-				));
-			machineApproval = !proposal && !!approval;
+			const card = proposal
+				? undefined
+				: await readAttemptMachineApproval(
+						db,
+						attempt,
+						block.proposalId,
+						settledAt,
+					);
+			const approval = proposal ?? card;
+			const closesWithAttempt =
+				card?.workspace === machineAttemptWorkspace(attempt.id);
+			machineApproval = !!card;
 			if (!approval)
 				throw new WorkFactoryError(
 					"NOT_READY",
@@ -114,6 +118,11 @@ export async function buildWorkRunBlockStatements(
 			) {
 				detail = `Waiting for review of approval ${block.proposalId}`;
 				review = `${detail}. The approval is no longer actionable or the approved run could not continue.`;
+			} else if (approval.status === "pending" && closesWithAttempt) {
+				// The database closes this card in the same transaction that ends
+				// the Attempt, so nobody can approve it any more.
+				detail = `Waiting for review of approval ${block.proposalId}`;
+				review = `${detail}. The run ended before the computer's owner decided, so the card closed and its command did not run.`;
 			}
 			break;
 		}
@@ -324,6 +333,7 @@ async function readAttemptMachineApproval(
 			status: cards.status,
 			resolvedAt: cards.resolvedAt,
 			expiresAt: cards.expiresAt,
+			workspace: jsonRead(cards.payload, ["call", "input", "workspace"]),
 		})
 		.from(cards)
 		.innerJoin(
