@@ -179,22 +179,34 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   key each parsed a snapshot and missed the pre-tool deadline (16 Dec 2026).
 
 App resolution (`src/resolution.ts`) serves a held app without waiting on
-apps/api when its epoch is confirmed. A request with no confirmed epoch waits
-up to 250 ms for the marker before starting a live lookup. If the marker
-finishes while that lookup is pending, a snapshot on the confirmed epoch
-can still serve the request. The unconfirmed live lookup never updates the cache.
+apps/api when its epoch is confirmed. An isolate with no copy reads the marker
+and the R2 snapshot together. A request with no confirmed epoch waits up to
+250 ms for the marker before starting a live lookup, or up to one second while
+there is a copy the marker could unlock. If the marker finishes while that
+lookup is pending, a snapshot on the confirmed epoch can still serve the
+request, and the lookup is aborted so it does not hold a cold API isolate the
+request's grant check needs (three refusals on 25 Dec 2026). The unconfirmed
+live lookup never updates the cache.
 A copy past its one-minute TTL but under ten minutes old, on the
 current epoch, is served while one shared live lookup replaces it. That lookup
 waits for the foreground MCP response, including `tools/list`, then makes one
 25-second attempt. Its 30-second wedge timer starts after that wait, so a slow
 foreground turn cannot trip `step_budget.exceeded`. A purge rolls
 the epoch and ends use of the old copy at once. Only a host with no usable copy
-resolves live. A live refresh updates the isolate copy. It also renews the R2
-snapshot once it reaches half of its ten-minute lifetime, even if the content
+resolves live. A snapshot past ten minutes but under a day old, on the current
+epoch, answers a request whose live lookup has run for one second; the lookup
+keeps running and replaces it (`resolution.slow_lookup_fallback`). A live
+refresh updates the isolate copy. It also renews the R2 snapshot once it reaches half of its ten-minute lifetime, even if the content
 is unchanged. A conditional write lets one isolate replace the observed R2
 version. On R2's same-key rate limit, retry once only if the version and epoch
 are still current. Other write failures and exhausted retries log
 `resolution.cache_write_failed`.
+
+Skill notes on aggregated tool descriptions (`src/mcp/skill-cache.ts`) are
+optional, so they never decide whether a call starts. Expired summaries up to an
+hour old are served while one refresh runs after the response. A `tools/call`
+with none waits at most one second, and the load fills the cache for the next
+call. Don't await optional text without such a bound before the tool starts.
 
 Org-visible skill discovery uses `src/mcp/skill-discovery-cache.ts`: one minute,
 300 organizations, concurrent reads coalesced, each load limited to 2.5 s,

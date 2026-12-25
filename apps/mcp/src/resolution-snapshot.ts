@@ -22,6 +22,11 @@ const APP_RESOLUTION_WRITE_RETRY_DELAY_MS = 1_000;
 // across colos without hydrating hundreds of tool schemas from apps/api.
 // Negative results stay local so a new app isn't hidden across all colos.
 export const APP_RESOLUTION_R2_HARD_TTL_MS = 600_000;
+/**
+ * Oldest snapshot that may stand in for a live lookup that is still running.
+ * Only an app that no isolate refreshed for ten minutes gets this old.
+ */
+export const APP_RESOLUTION_SLOW_LOOKUP_MAX_AGE_MS = 24 * 60 * 60_000;
 
 function appResolutionR2Key(cacheKey: string): string {
 	// Keys are short and already opaque (`mcp-subdomain:<slug>` /
@@ -39,6 +44,7 @@ export async function readAppResolutionEpoch(
 	bucket: R2Bucket,
 	cacheKey: string,
 	onHeaders?: () => void,
+	onLegacyMarker?: (etag: string, epoch: string) => void,
 ): Promise<string | null> {
 	const key = appResolutionEpochR2Key(cacheKey);
 	const metadata = await bucket.head(key);
@@ -56,7 +62,23 @@ export async function readAppResolutionEpoch(
 	const value = (await object.json()) as { epoch?: unknown };
 	if (typeof value?.epoch !== "string")
 		throw new Error("Invalid app resolution epoch");
+	onLegacyMarker?.(object.etag, value.epoch);
 	return value.epoch;
+}
+
+/** Store the same epoch as metadata so later reads need one R2 request. */
+export async function upgradeAppResolutionEpoch(
+	bucket: R2Bucket,
+	cacheKey: string,
+	etag: string,
+	epoch: string,
+): Promise<void> {
+	// A purge that already replaced the marker wins.
+	await bucket.put(
+		appResolutionEpochR2Key(cacheKey),
+		JSON.stringify({ epoch }),
+		{ customMetadata: { epoch }, onlyIf: { etagMatches: etag } },
+	);
 }
 
 export async function writeAppResolutionEpochs(
@@ -80,12 +102,17 @@ export function deleteAppResolutionSnapshots(
 	return bucket.delete(keys.map(appResolutionR2Key));
 }
 
-export async function readAppResolutionR2(
+export interface StoredAppResolution {
+	cachedAt?: number;
+	app?: ResolvedApp;
+	epoch?: string | null;
+}
+
+/** Read the stored snapshot. Check its epoch and age before serving it. */
+export async function readStoredAppResolution(
 	env: CloudflareEnv,
 	cacheKey: string,
-	epoch: string | null,
-	options?: { allowExpired?: boolean },
-): Promise<{ value: ResolvedApp; stale: boolean; cachedAt: number } | null> {
+): Promise<StoredAppResolution | null> {
 	try {
 		if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return null;
 		const bucket = env.AGGREGATE_CACHE;
@@ -93,31 +120,16 @@ export async function readAppResolutionR2(
 		// the shared in-flight resolver below into a silent hang. On the budget
 		// tripping the helper emits the
 		// structured diagnosis line and this read fails open to the live resolve.
-		const wrapped = await withStepBudget(
+		return await withStepBudget(
 			"app_resolution_l2_read",
 			CACHE_TIER_BUDGET_MS,
 			(async () => {
 				const obj = await bucket.get(appResolutionR2Key(cacheKey));
 				if (!obj) return null;
-				return (await obj.json()) as {
-					cachedAt?: number;
-					app?: ResolvedApp;
-					epoch?: string | null;
-				};
+				return (await obj.json()) as StoredAppResolution;
 			})(),
 			cacheKey,
 		);
-		if (!wrapped) return null;
-		const value = wrapped?.app;
-		if (!value?.app) return null;
-		if ((wrapped.epoch ?? null) !== epoch) return null;
-		const cachedAt =
-			typeof wrapped.cachedAt === "number" ? wrapped.cachedAt : 0;
-		const age = Date.now() - cachedAt;
-		if (age >= APP_RESOLUTION_R2_HARD_TTL_MS && !options?.allowExpired) {
-			return null;
-		}
-		return { value, stale: age >= APP_RESOLUTION_TTL_MS, cachedAt };
 	} catch (error) {
 		// A budget trip already emitted its structured diagnosis line.
 		if (!(error instanceof StepBudgetExceededError)) {
@@ -129,6 +141,28 @@ export async function readAppResolutionR2(
 		}
 		return null;
 	}
+}
+
+/** The snapshot if it was stored under `epoch`, with its age. */
+export function snapshotForEpoch(
+	stored: StoredAppResolution | null,
+	epoch: string | null,
+): {
+	value: ResolvedApp;
+	stale: boolean;
+	expired: boolean;
+	cachedAt: number;
+} | null {
+	const value = stored?.app;
+	if (!value?.app || (stored?.epoch ?? null) !== epoch) return null;
+	const cachedAt = typeof stored?.cachedAt === "number" ? stored.cachedAt : 0;
+	const age = Date.now() - cachedAt;
+	return {
+		value,
+		stale: age >= APP_RESOLUTION_TTL_MS,
+		expired: age >= APP_RESOLUTION_R2_HARD_TTL_MS,
+		cachedAt,
+	};
 }
 
 export async function writeAppResolutionR2(

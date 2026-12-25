@@ -55,7 +55,7 @@ function memoryBucket() {
 						body: new ReadableStream(),
 						json: async () => JSON.parse(body),
 					}
-				: { json: async () => JSON.parse(body) };
+				: { etag: body, json: async () => JSON.parse(body) };
 		}),
 		put: vi.fn(async (key: string, value: string, options?: R2PutOptions) => {
 			const existing = head(key);
@@ -272,7 +272,6 @@ it("resolves live before the pre-tool deadline while a cold epoch read stays pen
 	const response = await cold;
 	expect(response.status).toBe(200);
 	expect(await response.text()).toBe("live");
-	expect(bucket.get).not.toHaveBeenCalled();
 	expect(bucket.put).not.toHaveBeenCalled();
 
 	marker.resolve();
@@ -306,12 +305,109 @@ it.each([
 		await vi.advanceTimersByTimeAsync(0);
 		if (expected === "snapshot")
 			await expect(result).resolves.toMatchObject({ app: { id: "snapshot" } });
+		// A lookup that lost must stop holding a cold apps/api isolate.
+		expect(getBySlugWithTools.mock.lastCall![1].signal.aborted).toBe(
+			expected === "snapshot",
+		);
 		live.resolve({ app: { id: "live" } });
 		await expect(result).resolves.toMatchObject({ app: { id: expected } });
 		await ctx.drain();
 		expect(bucket.put).not.toHaveBeenCalled();
 	},
 );
+
+it("reads the snapshot beside a slow marker instead of starting a live lookup", async () => {
+	vi.useFakeTimers();
+	const { bucket, ctx, resolve } = subdomainResolver("parallel-read", {});
+	bucket.head.mockImplementationOnce(async () => {
+		await new Promise((done) => setTimeout(done, 800));
+		return null;
+	});
+	const get = bucket.get.getMockImplementation()!;
+	bucket.get.mockImplementationOnce(async (key) => {
+		await new Promise((done) => setTimeout(done, 800));
+		return get(key);
+	});
+
+	const result = resolve();
+	await vi.advanceTimersByTimeAsync(800);
+	await expect(result).resolves.toMatchObject({ app: { id: "snapshot" } });
+	await ctx.drain();
+	expect(getBySlugWithTools).not.toHaveBeenCalled();
+});
+
+it.each([
+	{ age: "expired", ageMs: 2 * 60 * 60_000, epoch: null, expected: "snapshot" },
+	{ age: "too-old", ageMs: 25 * 60 * 60_000, epoch: null, expected: "live" },
+	{
+		age: "purged",
+		ageMs: 2 * 60 * 60_000,
+		epoch: "obsolete",
+		expected: "live",
+	},
+])(
+	"answers a slow lookup from a snapshot only when it is on the epoch and under a day old ($age)",
+	async ({ age, ageMs, epoch, expected }) => {
+		vi.useFakeTimers();
+		const { bucket, ctx, resolve } = subdomainResolver(`slow-api-${age}`, {
+			cachedAt: Date.now() - ageMs,
+			epoch,
+		});
+		const live = Promise.withResolvers<{ app: { id: string } }>();
+		getBySlugWithTools.mockReturnValueOnce(live.promise);
+
+		let served: string | undefined;
+		const result = resolve().then((app) => (served = app?.app.id));
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(served).toBe(expected === "snapshot" ? "snapshot" : undefined);
+		live.resolve({ app: { id: "live" } });
+		await expect(result).resolves.toBe(expected);
+
+		// The lookup finishes behind the request and replaces the old copy.
+		await ctx.drain();
+		await expect(resolve()).resolves.toMatchObject({ app: { id: "live" } });
+		expect(getBySlugWithTools).toHaveBeenCalledOnce();
+		expect(JSON.parse(bucket.put.mock.lastCall![1]).app.app.id).toBe("live");
+	},
+);
+
+it("does not serve an expired snapshot after a purge during the lookup", async () => {
+	vi.useFakeTimers();
+	const { env, ctx, resolve } = subdomainResolver("purged-while-slow", {
+		cachedAt: Date.now() - 2 * 60 * 60_000,
+	});
+	const live = Promise.withResolvers<{ app: { id: string } }>();
+	getBySlugWithTools.mockReturnValueOnce(live.promise);
+
+	const result = resolve();
+	await vi.advanceTimersByTimeAsync(500);
+	const purge = purgeAppResolutionCacheKeys(env, [
+		"mcp-subdomain:purged-while-slow",
+	]);
+	await vi.advanceTimersByTimeAsync(1_000);
+	live.resolve({ app: { id: "live" } });
+	await expect(result).resolves.toMatchObject({ app: { id: "live" } });
+	await purge;
+	await ctx.drain();
+});
+
+it("stores a marker's epoch as metadata without overwriting a newer purge", async () => {
+	const key = "app-resolution-epoch/v1/mcp-subdomain%3Alegacy-marker";
+	const { bucket, objects, env, ctx, resolve } = subdomainResolver(
+		"legacy-marker",
+		{ epoch: "current" },
+	);
+	objects.set(key, JSON.stringify({ epoch: "current" }));
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "snapshot" } });
+	await ctx.drain();
+	expect((await bucket.head(key))?.customMetadata).toEqual({
+		epoch: "current",
+	});
+	const { onlyIf } = bucket.put.mock.lastCall![2]!;
+	expect(onlyIf).toEqual({ etagMatches: expect.any(String) });
+	await purgeAppResolutionCacheKeys(env, ["mcp-subdomain:legacy-marker"]);
+	expect(objects.get(key)).not.toContain("current");
+});
 
 it("resolves live during an epoch outage, reports it once, and resumes cache reads on recovery", async () => {
 	vi.useFakeTimers();
@@ -334,7 +430,8 @@ it("resolves live during an epoch outage, reports it once, and resumes cache rea
 		await expect(resolve()).resolves.toMatchObject({ app: { id: "live" } });
 	}
 	expect(bucket.head).toHaveBeenCalledTimes(2);
-	expect(bucket.get).not.toHaveBeenCalled();
+	// The first request reads the snapshot; the rest skip it while markers fail.
+	expect(bucket.get).toHaveBeenCalledOnce();
 	expect(
 		warn.mock.calls
 			.flat()
@@ -348,7 +445,8 @@ it("resolves live during an epoch outage, reports it once, and resumes cache rea
 
 	await vi.advanceTimersByTimeAsync(2_500);
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "snapshot" } });
-	expect(bucket.get).toHaveBeenCalledExactlyOnceWith(
+	expect(bucket.get).toHaveBeenCalledTimes(2);
+	expect(bucket.get).toHaveBeenLastCalledWith(
 		"app-resolution/v1/mcp-subdomain%3Aepoch-outage",
 	);
 	await ctx.drain();

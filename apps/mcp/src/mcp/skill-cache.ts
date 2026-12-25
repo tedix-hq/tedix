@@ -1,9 +1,12 @@
 import { Buffer } from "node:buffer";
 import type { ApiClient } from "../lib/api-client";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
+import { foregroundResponseReady } from "../foreground-response";
 import { withStepBudget } from "../lib/step-budget";
+import { TIMED_OUT, waitWithin } from "../lib/step-budget-deadline";
 import { createMcpLogger } from "../log";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "../upstream";
+import { requestPhaseTimings } from "./phase-timings";
 import {
 	breakerIsOpen,
 	type CachedSkillSummary,
@@ -20,6 +23,16 @@ const log = createMcpLogger("mcp.skill_cache");
 const SKILL_SUMMARY_NEGATIVE_CACHE_TTL_MS = 30_000;
 const SKILL_SUMMARY_FETCH_TIMEOUT_MS = 2_500;
 const MAX_SKILL_SUMMARY_CACHE_ENTRIES = 500;
+/** Oldest summaries that may describe a tool while a refresh runs. */
+const SKILL_SUMMARY_MAX_STALE_MS = 60 * 60_000;
+/**
+ * Longest a `tools/call` waits for summaries this isolate has never loaded.
+ * On 25 Dec 2026 five calls with sign-in and catalog ready were refused at the
+ * pre-tool deadline because this optional text came from a cold apps/api.
+ */
+export const SKILL_SUMMARY_PRE_TOOL_WAIT_MS = 1_000;
+/** Time left to register and start the tool after that wait. */
+const SKILL_SUMMARY_PRE_TOOL_RESERVE_MS = 1_000;
 /**
  * Budget for one batched `skills.listSummariesByApps` call.
  *
@@ -38,8 +51,9 @@ const MAX_SKILL_SUMMARY_CACHE_ENTRIES = 500;
  * `AGGREGATE_JOIN_DEADLINE_MS` (8s) bounds waiting on the aggregate *surface*,
  * but skill enrichment runs later, in `buildMcpServer` on the request path
  * (`buildServerInstructions` and `enrichToolsWithSkills`), so it is not covered
- * by that deadline. Worst-case foreground therefore rises from 8+8=16s to
- * 8+12=20s, still comfortably inside the MCP client's 60s negotiation probe —
+ * by that deadline. A `tools/call` stops waiting earlier (see
+ * {@link SKILL_SUMMARY_PRE_TOOL_WAIT_MS}). For other methods worst-case
+ * foreground therefore rises from 8+8=16s to 8+12=20s, still comfortably inside the MCP client's 60s negotiation probe —
  * the budget a real negotiation timeout actually blew. Both call sites share one cache key (`limit: 50`), so a
  * request pays this at most once.
  *
@@ -52,12 +66,21 @@ export const SKILL_SUMMARY_BATCH_FETCH_TIMEOUT_MS = UPSTREAM_ATTEMPT_TIMEOUT_MS;
 // even starts, so cold misses go straight to the bounded API call.
 const skillSummaryCache = new Map<
 	string,
-	{ summaries: CachedSkillSummary[]; expiresAt: number }
+	{
+		summaries: CachedSkillSummary[];
+		expiresAt: number;
+		/** When the summaries were loaded; absent after a failed first load. */
+		loadedAt?: number;
+	}
 >();
 
 function cacheSkillSummaries(
 	key: string,
-	value: { summaries: CachedSkillSummary[]; expiresAt: number },
+	value: {
+		summaries: CachedSkillSummary[];
+		expiresAt: number;
+		loadedAt?: number;
+	},
 ): void {
 	setBoundedCacheEntry(
 		skillSummaryCache,
@@ -170,6 +193,11 @@ export async function getCachedSkillSummaries(params: {
  *
  * A cache hit never reaches the API, and an open breaker returns `[]` for
  * the remaining apps without a round trip.
+ *
+ * With `ctx`, expired summaries are served at once and refreshed after the
+ * response. A `tools/call` waits only {@link SKILL_SUMMARY_PRE_TOOL_WAIT_MS} for
+ * apps with no summaries; the load then finishes in the background, so the
+ * next call has them.
  */
 export async function getCachedSkillSummariesForApps(params: {
 	apiClient: ApiClient;
@@ -177,10 +205,13 @@ export async function getCachedSkillSummariesForApps(params: {
 	orgId: string | undefined;
 	tediId?: string;
 	limit?: number;
+	ctx?: Pick<ExecutionContext, "waitUntil">;
 }): Promise<Map<string, CachedSkillSummary[]>> {
+	const { ctx } = params;
 	const now = Date.now();
 	const out = new Map<string, CachedSkillSummary[]>();
 	const missing: string[] = [];
+	const stale: string[] = [];
 
 	for (const appId of new Set(params.appIds.filter(Boolean))) {
 		const key = skillSummaryCacheKey({ ...params, appId });
@@ -189,24 +220,71 @@ export async function getCachedSkillSummariesForApps(params: {
 			out.set(appId, cached.summaries);
 			continue;
 		}
+		if (
+			ctx &&
+			cached?.loadedAt !== undefined &&
+			now - cached.loadedAt < SKILL_SUMMARY_MAX_STALE_MS
+		) {
+			out.set(appId, cached.summaries);
+			stale.push(appId);
+			// One refresh at a time: later requests use this copy meanwhile.
+			cached.expiresAt = now + SKILL_SUMMARY_NEGATIVE_CACHE_TTL_MS;
+			continue;
+		}
 		missing.push(appId);
 	}
 
+	if (ctx && stale.length > 0 && !breakerIsOpen()) {
+		// The response comes first: its own checks may need the same API isolate.
+		ctx.waitUntil(
+			(foregroundResponseReady(ctx) ?? Promise.resolve()).then(() =>
+				loadSkillSummaryBatch(params, stale),
+			),
+		);
+	}
 	if (missing.length === 0) return out;
 	if (breakerIsOpen()) {
 		for (const appId of missing) out.set(appId, []);
 		return out;
 	}
 
+	const load = loadSkillSummaryBatch(params, missing);
+	const budgetMs =
+		ctx &&
+		requestPhaseTimings(ctx).preToolBudgetMs(SKILL_SUMMARY_PRE_TOOL_RESERVE_MS);
+	let loaded: Map<string, CachedSkillSummary[]> | typeof TIMED_OUT;
+	if (ctx && budgetMs !== undefined) {
+		ctx.waitUntil(load);
+		loaded = await waitWithin(
+			load,
+			Math.min(SKILL_SUMMARY_PRE_TOOL_WAIT_MS, budgetMs),
+		);
+	} else loaded = await load;
+	for (const appId of missing)
+		out.set(appId, loaded === TIMED_OUT ? [] : (loaded.get(appId) ?? []));
+	return out;
+}
+
+/** Load one batch into the cache. A failure keeps any earlier summaries. */
+async function loadSkillSummaryBatch(
+	params: {
+		apiClient: ApiClient;
+		orgId: string | undefined;
+		tediId?: string;
+		limit?: number;
+	},
+	appIds: string[],
+): Promise<Map<string, CachedSkillSummary[]>> {
+	const out = new Map<string, CachedSkillSummary[]>();
 	try {
 		const result = await withTimeout(
 			params.apiClient.skills.listSummariesByApps({
-				appIds: missing,
+				appIds,
 				tediId: params.tediId,
 				...(params.limit ? { limit: params.limit } : {}),
 			}),
 			SKILL_SUMMARY_BATCH_FETCH_TIMEOUT_MS,
-			`skills.listSummariesByApps(${missing.length} apps)`,
+			`skills.listSummariesByApps(${appIds.length} apps)`,
 		);
 		const byApp = Object.fromEntries(
 			Object.entries(result.summariesByApp ?? {}).map(([appId, summaries]) => [
@@ -214,31 +292,36 @@ export async function getCachedSkillSummariesForApps(params: {
 				summaries.map(projectSkillSummary),
 			]),
 		);
-		measureSkillSummaryPayload(params.orgId, byApp, missing.length);
+		measureSkillSummaryPayload(params.orgId, byApp, appIds.length);
 		recordSkillSummarySuccess();
-		const expiresAt = Date.now() + SKILL_SUMMARY_CACHE_TTL_MS;
-		for (const appId of missing) {
+		const loadedAt = Date.now();
+		for (const appId of appIds) {
 			const summaries = byApp[appId] ?? [];
 			cacheSkillSummaries(skillSummaryCacheKey({ ...params, appId }), {
 				summaries,
-				expiresAt,
+				expiresAt: loadedAt + SKILL_SUMMARY_CACHE_TTL_MS,
+				loadedAt,
 			});
 			out.set(appId, summaries);
 		}
 	} catch (error) {
 		recordSkillSummaryBatchFailure();
 		console.warn(
-			`[MCP] Optional skill summary batch skipped for ${missing.length} app(s):`,
+			`[MCP] Optional skill summary batch skipped for ${appIds.length} app(s):`,
 			error instanceof Error ? error.message : error,
 		);
-		// Negative-cache the batch so a failing upstream is not re-asked per app
-		// for the next 30s, and degrade to empty — these summaries are optional.
-		for (const appId of missing) {
-			cacheSkillSummaries(skillSummaryCacheKey({ ...params, appId }), {
-				summaries: [],
+		// Hold the batch for 30s so a failing upstream is not re-asked per app,
+		// and degrade to the earlier summaries or none — they are optional.
+		for (const appId of appIds) {
+			const key = skillSummaryCacheKey({ ...params, appId });
+			const earlier = skillSummaryCache.get(key);
+			const summaries = earlier?.summaries ?? [];
+			cacheSkillSummaries(key, {
+				summaries,
 				expiresAt: Date.now() + SKILL_SUMMARY_NEGATIVE_CACHE_TTL_MS,
+				loadedAt: earlier?.loadedAt,
 			});
-			out.set(appId, []);
+			out.set(appId, summaries);
 		}
 	}
 	return out;

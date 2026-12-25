@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { ApiClient } from "../lib/api-client";
+import { PRE_TOOL_DEADLINE_MS, requestPhaseTimings } from "./phase-timings";
 import {
 	getCachedSkillSummaries,
 	getCachedSkillSummariesForApps,
+	SKILL_SUMMARY_PRE_TOOL_WAIT_MS,
 } from "./skill-cache";
 
 it("keeps a shared app's cached summaries separate across organizations", async () => {
@@ -77,5 +79,55 @@ it("fetches a cold batch directly and reuses the in-memory summaries in either a
 	} finally {
 		info.mockRestore();
 		vi.unstubAllGlobals();
+	}
+});
+
+it("starts a tool call without slow summaries, then serves and refreshes them", async () => {
+	vi.useFakeTimers();
+	try {
+		const response = (id: string) => ({
+			summariesByApp: { app: [{ id, title: "Guide" }] },
+		});
+		const slow = Promise.withResolvers<ReturnType<typeof response>>();
+		const listSummariesByApps = vi
+			.fn()
+			.mockReturnValueOnce(slow.promise)
+			.mockResolvedValueOnce(response("second"))
+			.mockRejectedValueOnce(new Error("unavailable"));
+		const orgId = crypto.randomUUID();
+		const call = () => {
+			const tasks: Promise<unknown>[] = [];
+			const ctx = { waitUntil: (task: Promise<unknown>) => tasks.push(task) };
+			requestPhaseTimings(ctx).armPreToolDeadline(PRE_TOOL_DEADLINE_MS);
+			const ids = getCachedSkillSummariesForApps({
+				apiClient: { skills: { listSummariesByApps } } as unknown as ApiClient,
+				appIds: ["app"],
+				orgId,
+				ctx,
+			}).then((byApp) => byApp.get("app")?.map(({ id }) => id));
+			return { ids, settle: () => Promise.all(tasks) };
+		};
+
+		const cold = call();
+		await vi.advanceTimersByTimeAsync(SKILL_SUMMARY_PRE_TOOL_WAIT_MS);
+		await expect(cold.ids).resolves.toEqual([]);
+		slow.resolve(response("first"));
+		await cold.settle();
+
+		await vi.advanceTimersByTimeAsync(6 * 60_000);
+		const expired = call();
+		await expect(expired.ids).resolves.toEqual(["first"]);
+		await expired.settle();
+		await expect(call().ids).resolves.toEqual(["second"]);
+
+		// A failed refresh keeps the last summaries.
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		await vi.advanceTimersByTimeAsync(6 * 60_000);
+		await call().settle();
+		await expect(call().ids).resolves.toEqual(["second"]);
+		expect(listSummariesByApps).toHaveBeenCalledTimes(3);
+	} finally {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
 	}
 });

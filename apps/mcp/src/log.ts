@@ -131,6 +131,8 @@ export type McpLogFields = {
 	lateMs: number;
 	/** A slow background write: when it is reported and how long it queued. */
 	thresholdMs: number;
+	/** Age of a cached copy that was served. */
+	ageMs: number;
 	queuedMs: number;
 	/** Serialized cache payload size, without the payload itself. */
 	appCount: number;

@@ -62,7 +62,8 @@ async function resolveHostnameSnapshot(
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<ResolvedApp | null> {
 	const cacheKey = resolutionCacheKey(hostnameInfo);
-	return resolveCachedApp(cacheKey, env, ctx, (retry) => {
+	return resolveCachedApp(cacheKey, env, ctx, (options = {}) => {
+		const { signal, ...retry } = options;
 		const client = getApiClient({
 			serviceFetch: env.API_SERVICE,
 			headers: { "X-Tedix-Tedi-Scopes": "apps:read" },
@@ -70,9 +71,10 @@ async function resolveHostnameSnapshot(
 		return withUpstreamRetry(
 			async () => {
 				if (hostnameInfo.type === "subdomain" && hostnameInfo.appSlug) {
-					const result = await client.apps.getBySlugWithTools({
-						slug: hostnameInfo.appSlug,
-					});
+					const result = await client.apps.getBySlugWithTools(
+						{ slug: hostnameInfo.appSlug },
+						{ signal },
+					);
 					if (!result.app) return null;
 					const metadata = result.app.metadata as AppMetadata | null;
 					return {
@@ -103,9 +105,10 @@ async function resolveHostnameSnapshot(
 					};
 				}
 				if (hostnameInfo.type === "custom" && hostnameInfo.customDomain) {
-					const domainResult = await client.apps.getByDomain({
-						domain: hostnameInfo.customDomain,
-					});
+					const domainResult = await client.apps.getByDomain(
+						{ domain: hostnameInfo.customDomain },
+						{ signal },
+					);
 					if (!domainResult.app) return null;
 
 					return {

@@ -85,6 +85,7 @@ export async function enrichToolsWithSkills(
 		orgId: agent.app?.organizationId,
 		tediId: agent.callerIdentity?.tediId,
 		limit: 50,
+		ctx: agent.ctx,
 	});
 	const enrichmentCounts = await mapWithConcurrency(
 		Array.from(sourceAppIds),

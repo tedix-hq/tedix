@@ -16,10 +16,14 @@ import {
 } from "./log";
 import {
 	APP_RESOLUTION_R2_HARD_TTL_MS,
+	APP_RESOLUTION_SLOW_LOOKUP_MAX_AGE_MS,
 	APP_RESOLUTION_TTL_MS,
 	deleteAppResolutionSnapshots,
 	readAppResolutionEpoch,
-	readAppResolutionR2,
+	readStoredAppResolution,
+	snapshotForEpoch,
+	type StoredAppResolution,
+	upgradeAppResolutionEpoch,
 	writeAppResolutionEpochs,
 	writeAppResolutionR2,
 } from "./resolution-snapshot";
@@ -44,12 +48,22 @@ interface ResolutionEpoch {
 	refreshAt: number;
 	readFailed?: boolean;
 	pending?: Promise<void>;
+	/** Read beside the marker while the isolate holds no copy of the app. */
+	stored?: Promise<StoredAppResolution | null>;
 }
 
 const APP_RESOLUTION_EPOCH_TTL_MS = 5_000;
 // Give a fast marker read a chance to unlock the snapshot, leaving most of the
 // four-second pre-tool budget for the live lookup and authentication.
 const APP_RESOLUTION_EPOCH_WAIT_MS = 250;
+/**
+ * Longest wait for the marker when there is a copy it could unlock. On 25 Dec
+ * 2026 a new isolate took 0.4 to 2.9 s to read it, and the live lookup started
+ * at 250 ms then competed with the grant check for a cold apps/api isolate.
+ */
+const APP_RESOLUTION_EPOCH_WAIT_WITH_COPY_MS = 1_000;
+/** How long a live lookup may run before an expired snapshot stands in for it. */
+const APP_RESOLUTION_EXPIRED_COPY_AFTER_MS = 1_000;
 /**
  * No request waits on a background refresh, so give it one attempt that
  * outlasts a cold apps/api isolate. A retry after the 12 s request deadline
@@ -80,6 +94,7 @@ async function refreshResolutionEpoch(
 	cacheKey: string,
 	entry: ResolutionEpoch,
 	startedAt: number,
+	ctx: Pick<ExecutionContext, "waitUntil">,
 ): Promise<void> {
 	let r2HeadersMs: number | undefined;
 	// Requests can stop waiting without cancelling this refresh. Its timer also
@@ -99,9 +114,25 @@ async function refreshResolutionEpoch(
 		});
 	}, CACHE_TIER_BUDGET_MS);
 	try {
-		const epoch = await readAppResolutionEpoch(bucket, cacheKey, () => {
-			r2HeadersMs = Date.now() - startedAt;
-		});
+		const epoch = await readAppResolutionEpoch(
+			bucket,
+			cacheKey,
+			() => {
+				r2HeadersMs = Date.now() - startedAt;
+			},
+			(etag, legacyEpoch) =>
+				ctx.waitUntil(
+					upgradeAppResolutionEpoch(bucket, cacheKey, etag, legacyEpoch).catch(
+						(error: unknown) =>
+							log.warn("App resolution epoch upgrade failed", {
+								event: "resolution.epoch_upgrade_failed",
+								outcome: "unavailable",
+								resourceKey: cacheKey,
+								...mcpFailureClass(error),
+							}),
+					),
+				),
+		);
 		// Update only this read's entry. A purge or replacement detaches it,
 		// so a late R2 response cannot republish an obsolete epoch.
 		entry.epoch = epoch;
@@ -171,10 +202,20 @@ function refreshResolutionEpochIfDue(
 			cacheKey,
 			entry,
 			now,
+			ctx,
 		).finally(() => {
 			entry.pending = undefined;
 		});
 		entry.pending = pending;
+		// During a marker outage no snapshot can be used, so don't read one.
+		if (
+			epoch === undefined &&
+			!entry.readFailed &&
+			!appResolutionCache.has(cacheKey)
+		) {
+			entry.stored = readStoredAppResolution(env, cacheKey);
+			ctx.waitUntil(entry.stored);
+		}
 		ctx.waitUntil(pending);
 	}
 	return epoch;
@@ -191,15 +232,24 @@ async function confirmedResolutionEpoch(
 	const pending = waited?.pending;
 	if (!pending) return undefined;
 	const wait = async (entry: ResolutionEpoch) => {
-		if (entry.pending) {
-			const result = await waitWithin(
-				entry.pending,
-				APP_RESOLUTION_EPOCH_WAIT_MS,
-			);
-			if (result === TIMED_OUT) return undefined;
+		const { pending: read } = entry;
+		if (read) {
+			const answer = await waitWithin(read, APP_RESOLUTION_EPOCH_WAIT_MS);
+			const copy = appResolutionCache.has(cacheKey) || entry.stored;
+			if (answer === TIMED_OUT && copy) {
+				await waitWithin(
+					Promise.race([
+						read,
+						// With no copy to unlock, start the live lookup now.
+						Promise.resolve(copy).then((found) => (found ? read : undefined)),
+					]),
+					APP_RESOLUTION_EPOCH_WAIT_WITH_COPY_MS - APP_RESOLUTION_EPOCH_WAIT_MS,
+				);
+			}
 		}
-		// A purge or replacement detaches the entry. A slow read stays in
-		// waitUntil; this request can start its live lookup.
+		// A purge or replacement detaches the entry, and an unfinished read
+		// leaves it expired. The read stays in waitUntil; this request can
+		// start its live lookup.
 		if (
 			resolutionEpochs.get(cacheKey) === entry &&
 			entry.expiresAt > Date.now()
@@ -293,10 +343,71 @@ function setCachedResolvedApp(
 	);
 }
 
+/** The R2 snapshot on `epoch`, reusing the copy read beside the marker. */
+async function readSnapshotForEpoch(
+	env: CloudflareEnv,
+	cacheKey: string,
+	epoch: string | null,
+) {
+	const entry = resolutionEpochs.get(cacheKey);
+	const early = entry?.stored;
+	if (early && entry) {
+		entry.stored = undefined;
+		try {
+			const stored = await early;
+			const snapshot = snapshotForEpoch(stored, epoch);
+			if (snapshot || !stored) return snapshot;
+		} catch {
+			// The request that started this read has ended. Read it again.
+		}
+	}
+	return snapshotForEpoch(await readStoredAppResolution(env, cacheKey), epoch);
+}
+
+/** Serve an expired copy briefly so recovery is picked up quickly. */
+function serveExpiredCopy(
+	cacheKey: string,
+	epoch: string | null,
+	copy: { value: ResolvedApp; cachedAt: number },
+	forMs: number,
+): ResolvedApp {
+	setBoundedCacheEntry(
+		appResolutionCache,
+		cacheKey,
+		{
+			value: copy.value,
+			expiresAt: Date.now() + forMs,
+			epoch,
+			cachedAt: copy.cachedAt,
+		},
+		MAX_APP_RESOLUTION_CACHE_ENTRIES,
+	);
+	return copy.value;
+}
+
+function reportSlowLookupFallback(cacheKey: string, cachedAt: number): void {
+	log.info("Serving an expired app resolution while the lookup runs", {
+		event: "resolution.slow_lookup_fallback",
+		outcome: "ok",
+		resourceKey: cacheKey,
+		ageMs: Date.now() - cachedAt,
+	});
+}
+
+function canStandInForSlowLookup(copy: {
+	expired: boolean;
+	cachedAt: number;
+}): boolean {
+	return (
+		copy.expired &&
+		Date.now() - copy.cachedAt < APP_RESOLUTION_SLOW_LOOKUP_MAX_AGE_MS
+	);
+}
+
 /**
  * apps/api is unreachable or too slow. A stale surface beats no surface:
- * without this the MCP handshake fails outright. Bounded by the hard TTL, and
- * cached only briefly so recovery is picked up quickly.
+ * without this the MCP handshake fails outright. Cached only briefly so
+ * recovery is picked up quickly.
  */
 async function serveStaleResolutionOrThrow(
 	env: CloudflareEnv,
@@ -306,9 +417,7 @@ async function serveStaleResolutionOrThrow(
 ): Promise<ResolvedApp> {
 	const fallback =
 		epoch !== undefined
-			? await readAppResolutionR2(env, cacheKey, epoch, {
-					allowExpired: true,
-				})
+			? await readSnapshotForEpoch(env, cacheKey, epoch)
 			: null;
 	if (fallback) {
 		log.warn("Serving stale app resolution", {
@@ -316,18 +425,12 @@ async function serveStaleResolutionOrThrow(
 			error: contentFreeMcpException(error),
 			outcome: "unavailable",
 		});
-		setBoundedCacheEntry(
-			appResolutionCache,
+		return serveExpiredCopy(
 			cacheKey,
-			{
-				value: fallback.value,
-				expiresAt: Date.now() + APP_RESOLUTION_NEGATIVE_TTL_MS,
-				epoch: epoch ?? null,
-				cachedAt: fallback.cachedAt,
-			},
-			MAX_APP_RESOLUTION_CACHE_ENTRIES,
+			epoch ?? null,
+			fallback,
+			APP_RESOLUTION_NEGATIVE_TTL_MS,
 		);
-		return fallback.value;
 	}
 	log.error("Failed to resolve app", {
 		event: "resolution.app_lookup_failed",
@@ -338,37 +441,66 @@ async function serveStaleResolutionOrThrow(
 	throw error;
 }
 
-/** A late marker may unlock a snapshot before the already-started API read returns. */
+/**
+ * A late marker may unlock a snapshot before the already-started API read
+ * returns. The snapshot then ends that read, so it cannot hold a cold apps/api
+ * isolate while the same request's grant check waits for one.
+ */
 async function raceLateSnapshot(
 	env: CloudflareEnv,
 	cacheKey: string,
 	marker: ResolutionEpoch,
 	live: Promise<ResolvedApp | null>,
+	stopLive: () => void,
 ): Promise<ResolvedApp | null> {
 	let finished = false;
+	let usedCopy = false;
+	const startedAt = Date.now();
 	const current = () =>
 		resolutionEpochs.get(cacheKey) === marker && marker.expiresAt > Date.now();
 	const snapshot = async () => {
 		await marker.pending;
 		if (finished || !current() || marker.epoch === undefined) return live;
+		const { epoch } = marker;
 		const held = appResolutionCache.get(cacheKey);
-		if (held && held.epoch === marker.epoch) {
-			if (Date.now() < held.expiresAt) return held.value;
-			if (
-				held.value &&
-				Date.now() - held.cachedAt < APP_RESOLUTION_R2_HARD_TTL_MS
-			)
-				return held.value;
-			return live;
+		const ownsCopy = held?.epoch === epoch;
+		if (ownsCopy && Date.now() < held.expiresAt) {
+			usedCopy = true;
+			return held.value;
 		}
-		const copy = await readAppResolutionR2(env, cacheKey, marker.epoch);
-		return copy && current() ? copy.value : live;
+		const copy =
+			ownsCopy && held.value
+				? {
+						value: held.value,
+						cachedAt: held.cachedAt,
+						expired:
+							Date.now() - held.cachedAt >= APP_RESOLUTION_R2_HARD_TTL_MS,
+					}
+				: await readSnapshotForEpoch(env, cacheKey, epoch);
+		if (!copy || finished) return live;
+		if (copy.expired) {
+			if (!canStandInForSlowLookup(copy)) return live;
+			await waitWithin(
+				live,
+				Math.max(
+					0,
+					startedAt + APP_RESOLUTION_EXPIRED_COPY_AFTER_MS - Date.now(),
+				),
+			);
+		}
+		if (finished || !current()) return live;
+		if (copy.expired) reportSlowLookupFallback(cacheKey, copy.cachedAt);
+		// The next request on the confirmed marker refreshes an old copy.
+		usedCopy = true;
+		return copy.value;
 	};
 	try {
 		// A marker owned by an ended request cannot authorize a snapshot.
 		return await Promise.race([live, snapshot().catch(() => live)]);
 	} finally {
 		finished = true;
+		// Stop the lookup only once its answer can no longer win the race.
+		if (usedCopy) stopLive();
 	}
 }
 
@@ -384,9 +516,10 @@ export async function resolveCachedApp(
 	cacheKey: string,
 	env: CloudflareEnv,
 	ctx: Pick<ExecutionContext, "waitUntil"> | undefined,
-	runLive: (retry?: {
-		timeoutMs: number;
-		maxAttempts: number;
+	runLive: (options?: {
+		timeoutMs?: number;
+		maxAttempts?: number;
+		signal?: AbortSignal;
 	}) => Promise<ResolvedApp | null>,
 ): Promise<ResolvedApp | null> {
 	// A failed marker read permits a live lookup but cannot authorize cache use.
@@ -505,22 +638,47 @@ export async function resolveCachedApp(
 			// A snapshot inside the hard TTL is served even when stale, and
 			// refreshed behind the request.
 			const durable = canUseCache
-				? await readAppResolutionR2(env, cacheKey, epoch)
+				? await readSnapshotForEpoch(env, cacheKey, epoch)
 				: null;
-			if (durable && (!durable.stale || ctx)) {
+			if (durable && !durable.expired && (!durable.stale || ctx)) {
 				publish(durable.value, durable.cachedAt, false);
 				if (durable.stale) refreshInBackground();
 				return durable.value;
 			}
 			const marker = resolutionEpochs.get(cacheKey);
 			if (!canUseCache && marker?.pending && ctx) {
-				const live = runLive();
+				const stop = new AbortController();
+				const live = runLive({ signal: stop.signal });
 				ctx.waitUntil(live.catch(() => {}));
-				return await raceLateSnapshot(env, cacheKey, marker, live);
+				return await raceLateSnapshot(env, cacheKey, marker, live, () =>
+					stop.abort(),
+				);
 			}
-			const resolved = await runLive();
-			publish(resolved, Date.now(), true);
-			return resolved;
+			const live = runLive().then((resolved) => {
+				publish(resolved, Date.now(), true);
+				return resolved;
+			});
+			if (canUseCache && ctx && durable && canStandInForSlowLookup(durable)) {
+				ctx.waitUntil(live.catch(() => {}));
+				const answer = await waitWithin(
+					live,
+					APP_RESOLUTION_EXPIRED_COPY_AFTER_MS,
+				);
+				if (answer !== TIMED_OUT) return answer;
+				// A purge during the wait ends use of the copy.
+				if (resolutionEpochs.get(cacheKey)?.epoch === epoch) {
+					reportSlowLookupFallback(cacheKey, durable.cachedAt);
+					// The lookup keeps running and replaces this copy. Hold the copy
+					// long enough that later requests don't start another one.
+					return serveExpiredCopy(
+						cacheKey,
+						epoch,
+						durable,
+						APP_RESOLUTION_REFRESH_BACKOFF_MS,
+					);
+				}
+			}
+			return await live;
 		} catch (error) {
 			return serveStaleResolutionOrThrow(env, cacheKey, epoch, error);
 		}
