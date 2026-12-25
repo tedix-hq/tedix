@@ -205,6 +205,43 @@ export const ListMachineToolCallsResultSchema = z.object({
 	nextCursor: MachineToolCallListCursorSchema.nullable(),
 });
 
+export const ReadMachineCallReceiptsInputSchema = z.strictObject({
+	checkWorkItemId: z.uuid().describe("Your Check Work Item"),
+	attemptId: z.uuid().describe("Your current Attempt on that Check"),
+	callIds: z
+		.array(MachineToolCallIdSchema)
+		.min(1)
+		.max(30)
+		.describe(
+			"Call IDs the reviewed Work cites as `machine-call:<id>` evidence",
+		),
+});
+
+/** What a call did, with none of its input, output or error text. */
+export const MachineCallReceiptSchema = z.strictObject({
+	callId: MachineToolCallIdSchema,
+	machine: z.string(),
+	tool: StoredMachineToolNameSchema,
+	status: MachineToolCallStatusSchema,
+	/** The runner process that claimed the call; absent when none did. */
+	runnerId: z.string().optional(),
+	/** The machine refused the call instead of running it. */
+	refused: z.boolean(),
+	/** How a command ended, such as `Exit code 0`. */
+	commandEnd: z.string().max(100).optional(),
+	createdAt: z.iso.datetime(),
+	claimedAt: z.iso.datetime().optional(),
+	finishedAt: z.iso.datetime().optional(),
+});
+export type MachineCallReceipt = z.infer<typeof MachineCallReceiptSchema>;
+
+export const ReadMachineCallReceiptsResultSchema = z.strictObject({
+	reviewedWorkItemId: z.uuid(),
+	receipts: z.array(MachineCallReceiptSchema).max(30),
+	/** Asked for, but not cited by the reviewed Work or without a receipt. */
+	unavailable: z.array(MachineToolCallIdSchema).max(30),
+});
+
 export const MACHINE_IMAGE_DATA_PREFIX = "data:image/jpeg;base64,";
 export function machineImageData(result: string): string | undefined {
 	if (

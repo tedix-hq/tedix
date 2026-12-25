@@ -529,6 +529,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"machines/list": { tool: "list_machines", kind: "read" },
 	"machines/requestToolCall": { tool: "request_machine_tool", kind: "write" },
 	"machines/readToolCall": { tool: "read_machine_tool_call", kind: "read" },
+	"machines/readCallReceipts": {
+		tool: "read_machine_call_receipts",
+		kind: "read",
+	},
 	"machines/listDevices": { tool: "list_machine_devices", kind: "read" },
 	"machines/linkDevice": { tool: "link_machine_device", kind: "write" },
 	"machines/revokeDevice": { tool: "revoke_machine_device", kind: "write" },

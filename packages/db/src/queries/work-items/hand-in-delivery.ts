@@ -1,3 +1,4 @@
+import { MACHINE_CALL_REF_PREFIX } from "@tedix/api-contract/schemas/machine-constants";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	WorkAttemptSettlementSchema,
@@ -63,6 +64,10 @@ export function originalEvidence(attempt: WorkAttempt): string {
 		: [];
 	if (evidenceRefs.length)
 		lines.push(`Evidence refs: ${evidenceRefs.join(", ")}`);
+	if (evidenceRefs.some((ref) => ref.startsWith(MACHINE_CALL_REF_PREFIX)))
+		lines.push(
+			"Read the cited machine calls with read_machine_call_receipts, giving your Check, your Attempt and the call IDs.",
+		);
 	const unverified = textOf(lane.unverified, 1000);
 	if (unverified)
 		lines.push(`Not confirmed by the original run: ${unverified}`);

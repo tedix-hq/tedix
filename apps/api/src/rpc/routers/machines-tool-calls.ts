@@ -7,6 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/machine-constants";
 import { listMachineToolCallsInRange } from "@tedix/db/queries/machines/tool-calls";
 import { reviewHomeMachineWrite } from "../../services/home-machine-write";
+import { readMachineCallReceipts } from "../../services/machine-call-receipts";
 import { readStoredMachineToolInput } from "../../services/machine-claim-round";
 import {
 	queueMachineToolCall,
@@ -116,6 +117,14 @@ export const readToolCallProcedure = machinesOs.readToolCall
 			callId: input.callId,
 		});
 	});
+
+/** An independent Check's view of the calls the Work it reviews cites. */
+export const readCallReceiptsProcedure = machinesOs.readCallReceipts
+	.use(withAuthorization("tedis:read", "mcp:work.read"))
+	.use(withOrg)
+	.handler(async ({ input, context }) =>
+		readMachineCallReceipts(context, context.organizationId, input),
+	);
 
 /**
  * An owner's or admin's list of the organization's calls, with their input,

@@ -16,6 +16,7 @@ export const WORK_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	list_machines: "mcp:work",
 	request_machine_tool: "mcp:work",
 	read_machine_tool_call: "mcp:work",
+	read_machine_call_receipts: "mcp:work",
 	claim_machine_tool_calls: "mcp:work",
 	restore_machine_state: "mcp:work",
 	list_machine_grants: "mcp:work",

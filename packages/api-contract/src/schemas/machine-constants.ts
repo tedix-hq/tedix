@@ -44,6 +44,9 @@ export const MACHINE_WRITE_INPUT_MAX_CHARS = 220_000;
 export const MACHINE_TOOL_RESULT_MAX_CHARS = 20_000;
 export const MACHINE_TOOL_ERROR_MAX_CHARS = 1_000;
 
+/** Work evidence cites a machine call as `machine-call:<call id>`. */
+export const MACHINE_CALL_REF_PREFIX = "machine-call:";
+
 /** A chat turn waits this long for the person's machine to come online. */
 export const MACHINE_CHAT_TURN_CLAIM_WINDOW_MS = 30 * 60_000;
 /** A claimed chat turn may take this long to answer. */

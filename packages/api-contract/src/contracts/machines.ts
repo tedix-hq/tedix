@@ -8,6 +8,8 @@ import {
 	ListMachineToolCallsInputSchema,
 	ListMachineToolCallsResultSchema,
 	MachineToolCallSchema,
+	ReadMachineCallReceiptsInputSchema,
+	ReadMachineCallReceiptsResultSchema,
 	ReadMachineToolCallInputSchema,
 	RequestMachineToolCallInputSchema,
 	RequestMachineToolCallResultSchema,
@@ -76,6 +78,17 @@ export const machinesContract = oc
 			})
 			.input(ReadMachineToolCallInputSchema)
 			.output(MachineToolCallSchema),
+		readCallReceipts: oc
+			.route({
+				mcp: { tool: "read_machine_call_receipts", kind: "read" },
+				method: "POST",
+				path: "/call-receipts",
+				summary: "Read receipts for the machine calls a reviewed Work cites",
+				description:
+					"For an independent Check with a current Attempt: confirm the tool, machine, runner, outcome and times of the machine calls that the Work under review cites as `machine-call:<id>` evidence. Returns no input, output or error text, and nothing about a call that Work does not cite.",
+			})
+			.input(ReadMachineCallReceiptsInputSchema)
+			.output(ReadMachineCallReceiptsResultSchema),
 		listDevices: oc
 			.route({
 				mcp: { tool: "list_machine_devices", kind: "read" },

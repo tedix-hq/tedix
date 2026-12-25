@@ -965,6 +965,7 @@
 		"./queries/work-items/relations": "./src/queries/work-items/relations.ts",
 		"./queries/work-items/hand-in": "./src/queries/work-items/hand-in.ts",
 		"./queries/work-items/check-statements": "./src/queries/work-items/check-statements.ts",
+		"./queries/work-items/cited-machine-calls": "./src/queries/work-items/cited-machine-calls.ts",
 		"./queries/work-items/landed-work-close": "./src/queries/work-items/landed-work-close.ts",
 		"./queries/work-items/review-findings": "./src/queries/work-items/review-findings.ts",
 		"./queries/work-items/review-steps": "./src/queries/work-items/review-steps.ts",

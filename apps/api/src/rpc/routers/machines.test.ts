@@ -1286,4 +1286,79 @@ describe("listing machine tool calls", () => {
 		expect(oldestFirst).toEqual([...queued.slice(0, 3).sort(), queued[3]]);
 		expect(await readPages("newest")).toEqual([...oldestFirst].reverse());
 	});
+	it("gives a Check's current Attempt receipts for cited calls only, without their output", async () => {
+		const f = await reportingFixture(["read_file", "run_command"]);
+		const [original, check, attempt] = [1, 2, 3].map(() => crypto.randomUUID());
+		const now = new Date().toISOString();
+		const later = new Date(Date.now() + 600_000).toISOString();
+		const [cited, uncited] = [
+			(await f.runner.machines.requestToolCall(readFile)).callId,
+			(await f.runner.machines.requestToolCall(readFile)).callId,
+		];
+		await f.claims(f.runner);
+		await f.claims(f.runner, {
+			results: [{ callId: cited, ok: true, result: SECRET }],
+		});
+		await f.query(
+			`INSERT INTO work_items (id,org_id,title,disposition,review_of_work_item_id,admission_spec_revision,metadata,created_at)
+			VALUES ('${original}','${ORG}','Original','accepted',NULL,'original','{}','${now}'),
+				('${check}','${ORG}','Check','accepted','${original}','check','{"reviewStep":"check"}','${now}')`,
+		);
+		await f.query(
+			`INSERT INTO work_evidence (id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at)
+			VALUES ('e1','${original}','${ORG}','verification','test_report','machine-call:${cited}','user','member','${now}')`,
+		);
+		await f.query(
+			`INSERT INTO external_agent_mcp_credentials (id,organization_id,principal_id,session_id,client_record_id,mcp_server_id,mcp_server_url,issued_at,expires_at)
+			VALUES ('credential','${ORG}','${AGENT}','${AGENT_SESSION}','client','server','https://mcp.example.test','${now}','${later}')`,
+		);
+		await f.query(
+			`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+			VALUES ('admission','${ORG}','${check}',1,'check','external_agent','${AGENT}','${AGENT_SESSION}','codex:one','admitted','${now}','${later}','${now}')`,
+		);
+		await f.query(
+			`INSERT INTO work_attempts (id,admission_id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at)
+			VALUES ('${attempt}','admission','${ORG}','${check}','external_agent','${AGENT}','${AGENT_SESSION}','codex:one',1,'${now}','${now}','${later}')`,
+		);
+		const checker = createRouterClient(router, {
+			context: {
+				...f.base,
+				headers: new Headers(),
+				organizationId: ORG,
+				authType: "apikey",
+				apiKey: { id: "key", scopes: ["mcp:work.read"] },
+				externalAgentPrincipalId: AGENT,
+				externalAgentSessionId: AGENT_SESSION,
+				externalAgentClientRecordId: "client",
+			} as unknown as BaseContext,
+		}).machines;
+		const ask = {
+			checkWorkItemId: check!,
+			attemptId: attempt!,
+			callIds: [cited, uncited],
+		};
+
+		const answer = await checker.readCallReceipts(ask);
+		expect(answer).toMatchObject({
+			reviewedWorkItemId: original,
+			receipts: [
+				{
+					callId: cited,
+					machine: "Studio",
+					tool: "read_file",
+					status: "done",
+					runnerId: "reporter-1",
+					refused: false,
+				},
+			],
+			unavailable: [uncited],
+		});
+		expect(JSON.stringify(answer)).not.toContain(SECRET);
+		// The receipt opens no other read, and needs the Check's own Attempt.
+		await refuses(checker.readToolCall({ callId: cited }));
+		await refuses(f.person("owner-subject").machines.readCallReceipts(ask));
+		await refuses(
+			checker.readCallReceipts({ ...ask, attemptId: crypto.randomUUID() }),
+		);
+	});
 });

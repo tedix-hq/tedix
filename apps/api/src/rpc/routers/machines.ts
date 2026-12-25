@@ -22,6 +22,7 @@ import { exportStateProcedure, restoreStateProcedure } from "./machines-state";
 import {
 	listProcedure,
 	listToolCallsProcedure,
+	readCallReceiptsProcedure,
 	readToolCallProcedure,
 	requestToolCallProcedure,
 } from "./machines-tool-calls";
@@ -30,6 +31,7 @@ export const machinesContractRouter = machinesOs.router({
 	list: listProcedure,
 	requestToolCall: requestToolCallProcedure,
 	readToolCall: readToolCallProcedure,
+	readCallReceipts: readCallReceiptsProcedure,
 	listToolCalls: listToolCallsProcedure,
 	listDevices: listDevicesProcedure,
 	linkDevice: linkDeviceProcedure,
