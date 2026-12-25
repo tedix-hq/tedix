@@ -135,7 +135,9 @@ async function fixture(
 			signal: undefined,
 			lastEventId: undefined,
 		});
-	return { settle };
+	const settleEvents = async () =>
+		(await core.engine.query("SELECT id FROM work_events ORDER BY id")).rows;
+	return { settle, settleEvents };
 }
 
 describe("settling an agent run started from a tedi chat", () => {
@@ -152,10 +154,9 @@ describe("settling an agent run started from a tedi chat", () => {
 		"messages $sessionKey once, and a repeated settle does not send again",
 		async ({ sessionKey, provenance }) => {
 			enqueueMessage.mockResolvedValue({ status: "queued" });
-			const { settle } = await fixture(sessionKey, provenance);
-			await expect(settle("cancelled")).resolves.toMatchObject({
-				attempt: { outcome: "cancelled" },
-			});
+			const { settle, settleEvents } = await fixture(sessionKey, provenance);
+			const settled = await settle("cancelled");
+			expect(settled).toMatchObject({ attempt: { outcome: "cancelled" } });
 			expect(enqueueMessage).toHaveBeenCalledTimes(1);
 			expect(enqueueMessage).toHaveBeenCalledWith({
 				tediId: "tedi-1",
@@ -164,7 +165,12 @@ describe("settling an agent run started from a tedi chat", () => {
 				content: `The run for "Rename the button" ended: cancelled. Stopped by the person. Task: /work/items/${id}`,
 				metadata: { source: "agent-run-ended", dispatchMode: "async" },
 			});
-			await expect(settle("cancelled")).rejects.toBeDefined();
+			const events = await settleEvents();
+			expect((await settle("cancelled")).attempt).toEqual(settled.attempt);
+			await expect(settle("succeeded")).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
+			expect(await settleEvents()).toEqual(events);
 			expect(enqueueMessage).toHaveBeenCalledTimes(1);
 		},
 	);

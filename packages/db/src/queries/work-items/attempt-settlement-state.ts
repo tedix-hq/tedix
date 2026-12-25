@@ -105,6 +105,8 @@ export async function validateSettlementOutcome(
 			params = {
 				...params,
 				outcome: "failed",
+				// An exact retry is matched on the outcome the caller asked for.
+				metadata: { ...params.metadata, requestedOutcome: params.outcome },
 				summary: `${
 					reviewVerdictOf(params.metadata?.laneResult)
 						? `A verdict covers only the version its check was opened for (${String(reviewed.metadata?.reviewVersion)}); this one named another version.`

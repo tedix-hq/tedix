@@ -1,9 +1,5 @@
 import { heartbeatWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-heartbeat";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
-import {
-	organizationAttemptPilot,
-	unwrapOrganizationAttempt,
-} from "../../../services/organization-interactions";
 import { requireOrgId } from "../../org-scope";
 import { createErrorWithData, ErrorCodes } from "../../orpc";
 import { assertWorkItemAccess } from "./access-guards";
@@ -22,7 +18,6 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 		let authenticatedAt: number | undefined;
 		let refusedAt: number | undefined;
 		let workAccessStartedAt: number | undefined;
-		let phase: "organization" | "shared" | undefined;
 		let outcome = "success";
 		try {
 			const orgId = requireOrgId(context);
@@ -31,7 +26,9 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 				orgId,
 			);
 			authenticatedAt = Date.now();
-			const heartbeat = {
+			// The scoped renewal's composite Work Item FK guarantees the returned
+			// Attempt belongs to this organization's Work.
+			return await heartbeatWorkItemAttempt(context.db, {
 				orgId,
 				workItemId: input.id,
 				attemptId: input.attemptId,
@@ -43,16 +40,7 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 				leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 				costMicros: input.costMicros,
 				runnerSample: input.runnerSample,
-			};
-			const pilot = organizationAttemptPilot(context.env, orgId);
-			phase = pilot ? "organization" : "shared";
-			// Both routes end in the scoped renewal. Its composite Work Item FK
-			// guarantees the returned Attempt belongs to this organization's Work.
-			return pilot
-				? unwrapOrganizationAttempt(
-						await pilot.organizationAttemptHeartbeat(heartbeat),
-					)
-				: await heartbeatWorkItemAttempt(context.db, heartbeat);
+			});
 		} catch (error) {
 			refusedAt = Date.now();
 			const factoryError =
@@ -83,7 +71,6 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 			if (refusedAt !== undefined || handlerMs >= 200 || Math.random() < 0.05)
 				console.info({
 					event: "work_attempt_heartbeat_timing",
-					phase,
 					outcome,
 					executorAuthMs: (authenticatedAt ?? renewalEndedAt) - startedAt,
 					fencedRenewalMs: renewalEndedAt - (authenticatedAt ?? renewalEndedAt),

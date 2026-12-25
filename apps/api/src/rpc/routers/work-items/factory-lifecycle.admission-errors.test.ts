@@ -488,22 +488,18 @@ describe("Work pinned to the organization's own Bedrock key", () => {
 });
 
 describe("startAttempt admission rejections", () => {
-	it("passes prepared claims to the owner and releases shared holds even if owner cleanup fails", async () => {
-		const resourceClaims = [
-			{ poolId: "pool", resourceKey: "device", quantity: 1, capacity: 1 },
-		];
+	it("releases shared holds even if owner cleanup fails", async () => {
 		const expiresAt = "2026-09-29T12:05:00.000Z";
 		const admissionId = "adm";
 		mocks.admit.mockResolvedValue({
 			id: admissionId,
 			expiresAt,
-			resourceClaims,
 		});
-		const reservationError = new Error("reservation RPC failed");
+		const startError = new Error("start failed");
+		mocks.start.mockRejectedValueOnce(startError);
 		const fence = { ok: { fence: "fence" } };
 		const owner = {
 			organizationAttemptClaim: vi.fn().mockResolvedValue(fence),
-			organizationResourceReserve: vi.fn().mockRejectedValue(reservationError),
 			organizationAttemptRelease: vi.fn().mockRejectedValue(new Error("down")),
 		};
 		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -512,15 +508,7 @@ describe("startAttempt admission rejections", () => {
 			start({
 				WORKSPACE_RUNTIME: owner,
 			}),
-		).rejects.toBe(reservationError);
-		expect(owner.organizationResourceReserve).toHaveBeenCalledWith(
-			expect.objectContaining({
-				fence: "fence",
-				resources: resourceClaims,
-				expiresAt,
-			}),
-		);
-		expect(mocks.start).not.toHaveBeenCalled();
+		).rejects.toBe(startError);
 		expect(owner.organizationAttemptRelease).toHaveBeenCalledWith({
 			orgId: workItem.orgId,
 			workItemId: workItem.id,

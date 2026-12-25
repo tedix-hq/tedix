@@ -14,7 +14,6 @@ import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { assertWorkItemAccess } from "./access-guards";
 import { factoryOs } from "./work-authorization";
 import { rethrowAttemptWriteError } from "./work-item-errors";
-import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import { releaseWorkAdmissionHolds } from "@tedix/db/queries/work-items/resources";
 import { admitWorkAttempt, startWorkItemAttempt } from "./attempt-admission";
 import {
@@ -186,22 +185,6 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 								},
 								admissionOptions,
 							);
-				// Use the prepared claims: the shared reservations are inserted
-				// only when the start batch commits.
-				if (pilot && claim)
-					unwrapOrganizationAttempt(
-						await (
-							pilot as unknown as OrganizationWorkStateRuntime
-						).organizationResourceReserve({
-							orgId: workItem.orgId,
-							workItemId: workItem.id,
-							fence: claim.fence,
-							resources: admission.resourceClaims,
-							now: startedAt,
-							expiresAt: admission.expiresAt,
-						}),
-					);
-				recordPhase("pilotReserve");
 				started = await startWorkItemAttempt(context, {
 					orgId: workItem.orgId,
 					workItemId: workItem.id,

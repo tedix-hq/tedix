@@ -3,7 +3,11 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
-import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
+import { findRecordedSettlement } from "@tedix/db/queries/work-items/attempt-settlement-replay";
+import {
+	getScopedWorkItem,
+	WorkFactoryError,
+} from "@tedix/db/queries/work-items/factory-state";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	logAttemptMetadataShape,
@@ -11,10 +15,6 @@ import {
 } from "../../../lib/safe-log-metadata";
 import { themeCommitProblem } from "../../../services/cms-theme-commit";
 import { skillRevisionProblem } from "../../../services/skill-revision-proof";
-import {
-	organizationAttemptPilot,
-	unwrapOrganizationAttempt,
-} from "../../../services/organization-interactions";
 import { createError, ErrorCodes } from "../../orpc";
 import { stampExternalAgentMetadata } from "../work-items-principal";
 import { assertWorkItemAccess } from "./access-guards";
@@ -35,6 +35,29 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 			context,
 			workItem.orgId,
 		);
+		const recordedSettlement = async () => {
+			const attempt = await findRecordedSettlement(context.db, {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				attemptId: input.attemptId,
+				executor,
+				sessionId:
+					executor.type === "external_agent" ? executor.sessionId : undefined,
+				externalSessionKey: external?.externalSessionKey,
+				outcome: input.outcome,
+			});
+			return (
+				attempt && {
+					workItem: await getScopedWorkItem(
+						context.db,
+						workItem.orgId,
+						workItem.id,
+					),
+					attempt,
+					settlement: input.settlement,
+				}
+			);
+		};
 		try {
 			const { complete, settlement } = input;
 			if (input.metadata && "runQuestion" in input.metadata)
@@ -77,31 +100,10 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 						).data,
 					};
 			}
-			// An exact retry of a settled Attempt gets the stored receipt before
-			// any check that needs the Attempt to still be active.
-			const earlyPilot = organizationAttemptPilot(context.env, workItem.orgId);
-			if (earlyPilot) {
-				const { receipt } = unwrapOrganizationAttempt(
-					await earlyPilot.organizationAttemptReplay({
-						orgId: workItem.orgId,
-						workItemId: workItem.id,
-						attemptId: input.attemptId,
-						executor,
-						sessionId:
-							executor.type === "external_agent"
-								? executor.sessionId
-								: undefined,
-						externalSessionKey: external?.externalSessionKey,
-						outcome: input.outcome,
-					}),
-				);
-				if (receipt)
-					return {
-						workItem: receipt.workItem,
-						attempt: receipt.attempt,
-						settlement,
-					};
-			}
+			// An exact retry gets the recorded result before any check that needs
+			// the Attempt to still be active.
+			const recorded = await recordedSettlement();
+			if (recorded) return recorded;
 			const attempt = await getAuthoritativeWorkItemAttempt(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
@@ -241,22 +243,10 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				costMicros: resolvedCostMicros,
 				settledAt,
 			};
-			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
-			const pilotSettled = pilot
-				? unwrapOrganizationAttempt(
-						await pilot.organizationAttemptSettle(attemptSettlement),
-					)
-				: undefined;
-			// An exact retry gets the stored receipt; nothing else runs again.
-			if (pilotSettled?.replayed)
-				return {
-					workItem: pilotSettled.workItem,
-					attempt: pilotSettled.attempt,
-					settlement,
-				};
-			const settled =
-				pilotSettled ??
-				(await settleWorkItemAttempt(context.db, attemptSettlement));
+			const settled = await settleWorkItemAttempt(
+				context.db,
+				attemptSettlement,
+			);
 			if (
 				isRecord(mergedMetadata.routing) &&
 				typeof mergedMetadata.routing.modelProvider === "string" &&
@@ -331,6 +321,11 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				await recordWorkCompletedLearning(context, settled.workItem);
 			return { ...settled, settlement };
 		} catch (error) {
+			// A parallel retry may have settled this Attempt after the first check.
+			if (error instanceof WorkFactoryError && error.code === "STALE_ATTEMPT") {
+				const recorded = await recordedSettlement().catch(() => null);
+				if (recorded) return recorded;
+			}
 			rethrowWorkItemWriteError(error);
 		}
 	},

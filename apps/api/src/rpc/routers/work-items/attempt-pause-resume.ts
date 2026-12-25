@@ -15,10 +15,6 @@ import { workItemStewardActor } from "./steward-policy";
 import { rethrowWorkItemWriteError } from "./work-item-errors";
 import { factoryOs } from "./work-authorization";
 import {
-	organizationAttemptPilot,
-	unwrapOrganizationAttempt,
-} from "../../../services/organization-interactions";
-import {
 	WORK_ATTEMPT_LEASE_TTL_MS,
 	resolveAttemptIdentity,
 } from "./attempt-start";
@@ -89,15 +85,8 @@ export const pauseAttemptProcedure = factoryOs.pauseAttempt.handler(
 					: input.holdMinutes * 60_000,
 		};
 		try {
-			// Where the organization store is used it holds the lease, pauses
-			// the shared Attempt and keeps the lease with it.
-			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
 			return presentPausedAttempt(
-				pilot
-					? unwrapOrganizationAttempt(
-							await pilot.organizationAttemptPause(pause),
-						)
-					: await pauseWorkItemAttempt(context.db, pause),
+				await pauseWorkItemAttempt(context.db, pause),
 			);
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
@@ -137,13 +126,8 @@ export const resumeAttemptProcedure = factoryOs.resumeAttempt.handler(
 			leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 		};
 		try {
-			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
 			return presentPausedAttempt(
-				pilot
-					? unwrapOrganizationAttempt(
-							await pilot.organizationAttemptResume(resume),
-						)
-					: await resumeWorkItemAttempt(context.db, resume),
+				await resumeWorkItemAttempt(context.db, resume),
 			);
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
