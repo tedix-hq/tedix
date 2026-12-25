@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * Tests for the untrusted-content fence (`wrapUntrustedInput`).
  *

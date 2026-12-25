@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * Facet-fleet Analytics Engine observability. Console lines get sampled away
  * under load, so AE datapoints are the queryable record for facet latency and

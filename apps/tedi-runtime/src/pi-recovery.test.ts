@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { PiTurnAccounting } from "./pi-turn-accounting";
 import { memoryStorage, tediDo } from "../test/tedi-do";

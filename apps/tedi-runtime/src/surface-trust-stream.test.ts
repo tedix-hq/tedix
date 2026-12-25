@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * `streamChatTurn` honours the turn's surface trust: an unverified author
  * keeps only the channel's read-only allowlist, reads the "Unverified Sender"

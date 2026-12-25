@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * Warming the embedded tool schemas while the panel opens.
  *

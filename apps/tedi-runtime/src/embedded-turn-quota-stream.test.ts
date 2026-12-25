@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * `streamChatTurn` refuses an embedded turn past the visitor's hourly ceiling
  * with the capacity error the widget already understands, before the model

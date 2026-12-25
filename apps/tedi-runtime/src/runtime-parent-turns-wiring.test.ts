@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { memoryStorage, tediDo } from "../test/tedi-do";
 import { workflowDispatchDiagnostics } from "./durable-messages-send";

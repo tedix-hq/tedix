@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import { SkillGuidanceTurnGate } from "./skill-guidance-store-do";
 import { buildRetrievalCorpus } from "./skill-retrieval-corpus-store-do";
 import assert from "node:assert/strict";

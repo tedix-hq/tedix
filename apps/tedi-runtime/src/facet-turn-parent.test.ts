@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * Parent-side contract for facet-per-conversation turns (the facet itself is
  * covered by conversation-facet.test.ts). Every MCP, workflow and SSE turn runs

@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import { CODEMODE_EXECUTE_WRITE_KIND } from "@tedix/api-contract/schemas/codemode-execute-write";
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";

@@ -926,6 +926,8 @@ async function compactionFixture(state: DurableObjectState) {
 	const parent = admittedTediDo(state, owner);
 	parent.ensureIdentity = async () => undefined;
 	parent.modelOverrideForSurface = () => null;
+	// Compaction opens a core store: bind the suite's migrated Postgres.
+	parent.env = { ...parent.env, ...(env as unknown as object) };
 	const sessions = new TediSessionRepo({
 		readDurable: async () => ({ entries: [], compaction: null }),
 		storage: state.storage,

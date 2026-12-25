@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { RuntimeConfigCache } from "./runtime-config-cache";
 import { AGENT_PROMPT_VERSION } from "./runtime-tool-guidance";

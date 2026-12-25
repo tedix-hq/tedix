@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { readDailyLogQueue } from "./runtime-memory-daily-log";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";

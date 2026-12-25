@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { BillingAdmissionError } from "./billing-policy-denial";
 import {

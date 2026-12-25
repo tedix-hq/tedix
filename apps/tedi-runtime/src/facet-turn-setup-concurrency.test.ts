@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { MCP_FACET_TURN_INPUT, mcpFacetTurnProbe } from "../test/tedi-do";
 import { AgentMcpRuntime } from "./mcp-client-runtime";

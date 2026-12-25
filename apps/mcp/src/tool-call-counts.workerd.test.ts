@@ -14,6 +14,7 @@ import { toolCallCountStub } from "./tool-call-counts";
 
 it("reports 100 unresolved MCP tool calls under one counter", async () => {
 	const day = new Date().toISOString().slice(0, 10);
+	const contexts: ExecutionContext[] = [];
 	for (let index = 0; index < 100; index++) {
 		const ctx = createExecutionContext();
 		const response = await worker.fetch(
@@ -36,8 +37,10 @@ it("reports 100 unresolved MCP tool calls under one counter", async () => {
 		expect(await response.json()).toMatchObject({
 			error: { code: -32602 },
 		});
-		await waitOnExecutionContext(ctx);
+		contexts.push(ctx);
 	}
+	// Each context holds its core store open for a grace period: wait together.
+	await Promise.all(contexts.map(waitOnExecutionContext));
 	const report = await toolCallCountStub(
 		env as unknown as CloudflareEnv,
 		day,

@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /** Every pre-dispatch branch that must seal an opened named-cron row, and the
  * terminal settlement, redrive, budget-suppression and orphan paths around it. */
 import assert from "node:assert/strict";

@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * The tedi DO serves its privileged `/__internal/*` routes by exact pathname
  * and trusts that only this Worker's own edge or a service-binding caller can

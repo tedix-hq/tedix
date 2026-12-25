@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { describe, expect, it, vi } from "vite-plus/test";
 vi.mock("cloudflare:workers", () => ({
 	WorkerEntrypoint: class {},

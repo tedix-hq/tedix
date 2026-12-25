@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import {
 	TEDI_CORE_MEMORY_LIMIT,

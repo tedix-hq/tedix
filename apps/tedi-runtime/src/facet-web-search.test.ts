@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import type { Tool } from "ai";
 import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";

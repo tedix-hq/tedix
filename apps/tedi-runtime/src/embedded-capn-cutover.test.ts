@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 // Exercise the runtime edge and the embedded capability it mounts at /chat/capn.
 import assert from "node:assert/strict";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";

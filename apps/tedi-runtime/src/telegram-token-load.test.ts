@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * The API strips `botToken` from `tedis.channels` and stores it encrypted in
  * `tedi_secrets`; the runtime must read it from there.

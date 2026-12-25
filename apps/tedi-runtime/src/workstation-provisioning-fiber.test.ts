@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * Structural guard for the durable workstation provisioning handoff.
  *

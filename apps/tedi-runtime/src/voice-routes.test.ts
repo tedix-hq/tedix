@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { issueGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
 import { EDGE_TEDI, edgeFetch, tediRequest } from "../test/tedi-edge";

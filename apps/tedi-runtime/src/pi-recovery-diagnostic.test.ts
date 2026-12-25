@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import type { HarnessInspection } from "@earendil-works/pi-durable";
 import { PiAgent } from "./pi-agent";

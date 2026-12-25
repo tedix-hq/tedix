@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { chatTurnProbe, sseFrames } from "../test/tedi-do";
 import { edgeFetch, tediRequest } from "../test/tedi-edge";

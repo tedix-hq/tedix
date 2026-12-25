@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";

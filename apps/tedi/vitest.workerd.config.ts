@@ -6,6 +6,11 @@ export default defineConfig({
 		cloudflareTest({
 			config: true,
 			remoteBindings: false,
+			// Every request opens a core store. These tests send no query, so the
+			// lazy client never connects.
+			miniflare: {
+				bindings: { CORE_DATABASE_URL: "postgres://unused/tedix" },
+			},
 		}),
 	],
 	test: {

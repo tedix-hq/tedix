@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { checkLiveThemeCompatibility } from "./theme-content-compatibility";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { uploadTenantBundle } from "@tedix/provisioning/cms";

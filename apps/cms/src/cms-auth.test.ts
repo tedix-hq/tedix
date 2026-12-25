@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { getCmsTemplateSelection, listCmsFleetBundles } from "./agent/storage";

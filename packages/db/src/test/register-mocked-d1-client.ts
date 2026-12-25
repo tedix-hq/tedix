@@ -8,6 +8,8 @@ vi.mock("../core-store/scope", async (original) => {
 	const client = (env: CoreStoreEnv) => createDbClient(env.DB as D1Database);
 	return {
 		...scope,
+		// Their fake contexts have no waitUntil for a real scope to close on.
+		withCoreStore: async (_env: CoreStoreEnv, fn: () => unknown) => fn(),
 		coreDb: client,
 		coreQueryDb: client,
 		scopedCoreQueryDb: vi.fn(() => client({})),

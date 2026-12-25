@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { memoryStorage, tediDo } from "../test/tedi-do";

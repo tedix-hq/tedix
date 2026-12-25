@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { memoryStorage, tediDo } from "../test/tedi-do";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";

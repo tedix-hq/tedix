@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * Cron schedule and recovery contracts. Fire, suppression and redrive wiring
  * are exercised in cron-terminal-wiring.test.ts.

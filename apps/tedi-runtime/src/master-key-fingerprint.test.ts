@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * The fleet fingerprint route answers only over a service binding and never
  * echoes the key; a public request falls through to the tedi path (404 here,

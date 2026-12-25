@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * Native read_skill availability and correlation. The parent DO builds several
  * independent per-turn ToolSets; every one must include read_skill, and each

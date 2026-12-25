@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 

@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * The email facet turn. The `AgentEmail` bridge is valid ONLY while `onEmail`
  * is on the stack, so the facet turn runs in-band and the reply flushes

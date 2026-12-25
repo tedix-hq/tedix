@@ -46,6 +46,9 @@ export default defineConfig({
 					GIT_SHA: "workerd-test",
 					DEFAULT_APP_SLUG: "",
 					DO_NOT_TRACK: "1",
+					// Every request opens a core store; the lazy client only connects
+					// for a query, and these lookups fail open.
+					CORE_DATABASE_URL: "postgres://127.0.0.1:1/unused",
 				},
 				serviceBindings: {
 					API_SERVICE: { name: "fixture-api" },

@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * The tedi DO guards its own `/__internal/*` routes. The Worker edge already
  * refuses an untrusted caller before any DO wake (`internal-route-edge`), but

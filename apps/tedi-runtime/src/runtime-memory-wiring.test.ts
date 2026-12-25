@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
 import { tediDo } from "../test/tedi-do";

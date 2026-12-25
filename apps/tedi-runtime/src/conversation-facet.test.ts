@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /** Native Worker fixtures cover the actual conversation loop and durable services.
  * These tests exercise the app's passive transcript and transport projections. */
 import assert from "node:assert/strict";

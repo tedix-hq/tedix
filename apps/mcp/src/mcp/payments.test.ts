@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 // Register the D1 client so the outage test reaches the failing binding.
 import "@tedix/db/client";
 import { X402_PAYMENT_META_KEY } from "@tedix/mcp-shared/payment";
@@ -54,6 +55,7 @@ function agentWithFailingDb(): ServerContext {
 	return {
 		...agentWithoutDb(),
 		env: {
+			CORE_DATABASE_URL: "postgres://unused/tedix",
 			DB: {
 				prepare: boom,
 				batch: boom,

@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * The signed embedded callable allowlist stays bound end to end: from the DO
  * route into the turn binding, the prepared tool adapter, and Jev tool-fit

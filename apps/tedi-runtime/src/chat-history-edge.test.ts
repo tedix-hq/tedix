@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 /**
  * The tedi DO replays conversation history on `/get-messages` and on every
  * WebSocket connect, and trusts the caller identity this Worker stamps. This

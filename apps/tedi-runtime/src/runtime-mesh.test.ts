@@ -1,3 +1,4 @@
+import "../test/mocked-core-store";
 import assert from "node:assert/strict";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { createMcpServer } from "@tedix/mcp-shared/server";
