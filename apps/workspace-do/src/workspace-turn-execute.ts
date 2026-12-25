@@ -64,6 +64,7 @@ import {
 	chooseInvestigationFile,
 	type InvestigationRead,
 	investigationUsage,
+	packageConfigPaths,
 } from "./workspace-investigation";
 
 interface PiCheckpoint {
@@ -504,6 +505,16 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							}
 							reads.push(read);
 							if (!read.canContinue) break;
+							if (read.fileResult) {
+								for (const config of packageConfigPaths(
+									path,
+									read.fileResult,
+								)) {
+									if (paths.length >= 12) break;
+									if (!attempted.has(config) && !paths.includes(config))
+										paths.push(config);
+								}
+							}
 						}
 						if (reads.length && (await allowed())) {
 							evidence = reads.map(({ text }) => text).join("\n\n");

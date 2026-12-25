@@ -10088,6 +10088,13 @@ describe("approval modes and computer access", () => {
 		},
 		{
 			selection: "1",
+			read: "apps/tedi-runtime/scripts/run-tests.ts",
+			second: "1",
+			reference: "apps/tedi-runtime/vitest.workers.config.ts",
+			bareConfig: true,
+		},
+		{
+			selection: "1",
 			read: "scripts/run-tests.ts",
 			second: "1",
 			reference: "apps/tedi-runtime/vitest.workers.config.ts",
@@ -10260,14 +10267,21 @@ describe("approval modes and computer access", () => {
 						? `The config delegates to \`vitestNodeConfig\` (${config}:2).`
 						: (scenario.stop ?? "Must not answer.");
 			const fileEvidence = scenario.reference
-				? `const config = "${config}";`
+				? `const config = "${scenario.bareConfig ? "vitest.workers.config.ts" : config}";`
 				: scenario.read === manifest
 					? '"test": "vp test run"'
 					: "export default defineConfig(vitestNodeConfig());";
 			await ws.scriptModel(own, [
 				{ text: scenario.selection ?? "1" },
 				...(scenario.second
-					? [{ text: scenario.reference ? `path: ${config}` : scenario.second }]
+					? [
+							{
+								text:
+									scenario.reference && !scenario.bareConfig
+										? `path: ${config}`
+										: scenario.second,
+							},
+						]
 					: []),
 				...(readsConfig
 					? [{ text: scenario.reference ? `path: ${config}` : "0" }]

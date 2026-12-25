@@ -18,6 +18,24 @@ function mentionsPath(fileResult: string, path: string): boolean {
 	return false;
 }
 
+// A package script may pass a bare config filename to a runner launched
+// from the package root. Offer only quoted config names in numbered lines.
+export function packageConfigPaths(source: string, result: string): string[] {
+	const directory = /^(.*\/)scripts\/[^/]+$/.exec(source)?.[1];
+	if (!directory) return [];
+	const paths = new Set<string>();
+	for (const [, line] of result.matchAll(/^\d+\t(.*)$/gm)) {
+		for (const [, , name] of line!.matchAll(
+			/(["'])([\w-][\w.-]*\.config\.[\w-]+)\1/g,
+		)) {
+			const path = directory + name;
+			if (isInvestigationPath(path)) paths.add(path);
+			if (paths.size === 12) return [...paths];
+		}
+	}
+	return [...paths];
+}
+
 export async function chooseInvestigationFile(
 	model: ModelPort,
 	request: string,
