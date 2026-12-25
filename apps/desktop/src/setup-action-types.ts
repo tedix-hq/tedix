@@ -21,6 +21,7 @@ const ACTIONS = [
 	"account-sign-in",
 	"open-sign-in",
 	"link-mac",
+	"follow-runs",
 ] as const;
 
 export type SetupAction = (typeof ACTIONS)[number];
@@ -36,6 +37,8 @@ export interface SetupHost {
 	/** Links this Mac to the signed-in organization; returns the name it got. */
 	linkMac: () => Promise<string>;
 	openSignIn: (url: string) => Promise<void>;
+	/** Opens a Tedix OS page in the browser, where provider sign-ins finish. */
+	openOsInBrowser: (path: string) => Promise<void>;
 	/** Starts this Mac's runners when none run; leaves running ones alone. */
 	startRunnersIfStopped: () => Promise<void>;
 	/** Asks the person before Tedix is taken out of an agent. */

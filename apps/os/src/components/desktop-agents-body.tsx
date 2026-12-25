@@ -24,6 +24,7 @@ import {
 	claudeCoworkStatusRow,
 } from "./desktop-agent-chat-status";
 import { runnerStatusRow, toolStatusRow } from "./desktop-agent-tool-status";
+import { RunEventsRow } from "./desktop-run-events-row";
 import { PanelGroup } from "./desktop-settings-panel-parts";
 
 /**
@@ -222,6 +223,7 @@ export function AgentsBody({
 						{items.map((row) => (
 							<AgentStatusRow key={row.key} row={row} />
 						))}
+						<RunEventsRow api={api} name={name} state={state} toolId={app} />
 					</PanelGroup>
 				);
 			})}

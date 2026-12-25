@@ -198,6 +198,7 @@ const host: SetupHost = {
 	appSignIn: async () => {},
 	linkMac: async () => "Mac",
 	openSignIn: async () => {},
+	openOsInBrowser: async () => {},
 	startRunnersIfStopped: async () => {
 		starts++;
 	},

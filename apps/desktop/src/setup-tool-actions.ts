@@ -1,6 +1,7 @@
 import { delimiter, dirname } from "node:path";
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import { desktopAppPath, harnessPath, harnessTarget } from "./harness-target";
+import { followRunsPath, readRunEventAddress } from "./run-events";
 import { readRunners, setRunnerField } from "./runners-file";
 import type { SetupAction, SetupHost } from "./setup-action-types";
 import { installDesktopPlugin } from "./setup-desktop-plugin";
@@ -15,7 +16,7 @@ import { refreshSetup } from "./setup-state";
 import { step } from "./setup-step";
 import { connectTool, verifyTool } from "./setup-tool-connection";
 import { TOOLS } from "./setup-tool-specs";
-import { setVerified, toolRows } from "./setup-tools";
+import { setVerified, toolFacts, toolRows } from "./setup-tools";
 import { enableTasks } from "./setup-tasks";
 import { run } from "./shell";
 import { T3_DESKTOP_SPEC } from "./t3-target";
@@ -23,7 +24,12 @@ import { T3_DESKTOP_SPEC } from "./t3-target";
 export async function runToolAction(
 	action: SetupAction,
 	id: string,
-	{ confirmRemove, tasksChanged, startRunnersIfStopped }: SetupHost,
+	{
+		confirmRemove,
+		openOsInBrowser,
+		tasksChanged,
+		startRunnersIfStopped,
+	}: SetupHost,
 ): Promise<void> {
 	const tool = TOOLS.find((item) => item.id === id);
 	if (!tool) return;
@@ -80,6 +86,20 @@ export async function runToolAction(
 			return `Tedix is removed from ${toolName}. Choose Connect to add it again.`;
 		});
 		return refreshSetup(true);
+	}
+	if (action === "follow-runs") {
+		const source = tool.runEvents;
+		if (!source || !command) return;
+		return step(`follow-runs:${tool.id}`, async (say) => {
+			say(`Asking ${toolName} for its address…`);
+			// Read again on every click: the address changes when it is linked anew.
+			const found = await readRunEventAddress(command, source);
+			const facts = toolFacts[tool.id];
+			if (facts?.command === command) facts.runEvents = found;
+			if (!found.address) throw new Error(found.problem);
+			await openOsInBrowser(followRunsPath(found.address, toolName, source));
+			return "Approve the connection in your browser, then come back here.";
+		});
 	}
 	if (action === "verify") {
 		await verifyTool(target);

@@ -4,6 +4,7 @@ import { CONNECT_URL } from "./cli-profiles";
 import { codexConnection } from "./codex-account";
 import { checkDevinConnection } from "./devin-connection";
 import type { Harness } from "./harness-target";
+import type { RunEventSource } from "./run-events";
 import { run } from "./shell";
 import { T3_DESKTOP_SPEC } from "./t3-target";
 import {
@@ -45,6 +46,8 @@ export interface Tool {
 	 * sign-in. The other tools share one between both.
 	 */
 	separateSignIns?: boolean;
+	/** Set when Tedix Cloud can follow the tool's runs over its own address. */
+	runEvents?: RunEventSource;
 }
 const home = homedir();
 /**
@@ -161,6 +164,7 @@ export const TOOLS: Tool[] = [
 		add: "--t3",
 		say: T3_DESKTOP_SPEC.say,
 		signInSay: T3_DESKTOP_SPEC.signInSay,
+		runEvents: T3_DESKTOP_SPEC.runEvents,
 	},
 	{
 		id: "antigravity",

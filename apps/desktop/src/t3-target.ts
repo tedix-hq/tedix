@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { RunEventSource } from "./run-events";
 
 export interface T3DesktopConfig {
 	name: string;
@@ -15,6 +16,7 @@ export interface T3DesktopConfig {
 	installerReleaseRepo?: string;
 	say: string;
 	signInSay: string;
+	runEvents?: RunEventSource;
 }
 
 export interface T3DesktopSpec extends T3DesktopConfig {

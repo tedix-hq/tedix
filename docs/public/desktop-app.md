@@ -201,6 +201,8 @@ provider, Tedix uses the Mac app when its coding tool is ready.
   You don't need it to use Tedix. Choose **Connect** on the T3 row. Tedix adds its
   MCP server to the app's settings, opens the app when needed, and checks that
   at least one agent inside it is ready.
+  To let Tedix hear when a run in that app ends, see
+  [Follow finished runs from the T3 app](./notifications.md#follow-finished-runs-from-the-t3-app).
 
 To let an agent work on your Tedix tasks from this Mac, switch it on in
 **Settings → Agents**. Each app shows its own icon. Which agent takes which

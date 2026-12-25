@@ -1,7 +1,8 @@
 /**
  * Add a custom MCP server by URL. The API reads the server's OAuth metadata and
- * creates the provider; this dialog only collects the URL and name and turns
- * the two discovery failures into plain next steps.
+ * creates the provider; this dialog collects the URL and name and turns the
+ * two discovery failures into plain next steps. A server that only registers
+ * apps automatically needs a reason and a review date, which are stored.
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -21,11 +22,17 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
+const ADD_FAILED = "Could not add this MCP server";
+const needsRegistrationReason = (error: unknown) =>
+	/would use dynamic client registration/i.test(
+		errorMessage(error, ADD_FAILED),
+	);
+
 /** Plain-language copy for the API's two OAuth discovery failures. */
 function addMcpErrorMessage(error: unknown): string {
-	const message = errorMessage(error, "Could not add this MCP server");
-	if (/dynamic client registration/i.test(message)) {
-		return "This server needs Dynamic Client Registration, which Tedix only allows with a recorded exception. Ask the server's owner to support client ID metadata documents, or ask a Tedix admin to add it with an exception.";
+	const message = errorMessage(error, ADD_FAILED);
+	if (needsRegistrationReason(error)) {
+		return "This server registers every new app automatically (Dynamic Client Registration), an older sign-in method. Tedix allows it only with a reason and a review date. Both are saved with your name.";
 	}
 	if (/unable to fetch|authorization_servers|oauth/i.test(message)) {
 		return "This server does not publish OAuth metadata. Check the URL points at the MCP endpoint (for example https://example.com/mcp) and that the server supports OAuth sign-in.";
@@ -33,32 +40,61 @@ function addMcpErrorMessage(error: unknown): string {
 	return message;
 }
 
+/** What a setup link filled in; the person reviews it before adding. */
+export type McpServerSetup = { url: string; name: string; scopes: string[] };
+
+const reviewDate = (days: number) =>
+	new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
 export function AddMcpServerDialog({
 	open,
+	setup,
+	onAdded,
 	onClose,
 }: {
 	open: boolean;
+	setup?: McpServerSetup;
+	onAdded?: (appId: string) => void;
 	onClose: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const urlInput = useRef<HTMLInputElement>(null);
-	const [url, setUrl] = useState("");
-	const [name, setName] = useState("");
+	const [url, setUrl] = useState(setup?.url ?? "");
+	const [name, setName] = useState(setup?.name ?? "");
+	const [askReason, setAskReason] = useState(false);
+	const [reason, setReason] = useState("");
+	const [reviewBy, setReviewBy] = useState(() => reviewDate(180));
 	const mutation = useMutation({
 		mutationFn: () =>
 			osApi.connections.createProviderFromMcp({
 				mcpEndpointUrl: url.trim(),
 				name: name.trim(),
 				connectionType: "oauth",
+				...(setup?.scopes.length ? { connectionScopes: setup.scopes } : {}),
+				...(askReason
+					? { dcrException: { justification: reason.trim(), reviewBy } }
+					: {}),
 			}),
-		onSuccess: () => {
+		onSuccess: ({ appId }) => {
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.connections(),
 			});
-			onClose();
+			if (onAdded) onAdded(appId);
+			else onClose();
+		},
+		onError: (error) => {
+			if (askReason || !needsRegistrationReason(error)) return;
+			setAskReason(true);
+			if (setup)
+				setReason(
+					`${name.trim()} only offers automatic app registration for sign-in.`,
+				);
 		},
 	});
-	const canSubmit = url.trim() !== "" && name.trim() !== "";
+	const canSubmit =
+		url.trim() !== "" &&
+		name.trim() !== "" &&
+		(!askReason || (reason.trim().length >= 20 && reviewBy !== ""));
 
 	return (
 		<Dialog
@@ -70,6 +106,9 @@ export function AddMcpServerDialog({
 				if (next) return;
 				setUrl("");
 				setName("");
+				setAskReason(false);
+				setReason("");
+				setReviewBy(reviewDate(180));
 				mutation.reset();
 			}}
 		>
@@ -77,8 +116,9 @@ export function AddMcpServerDialog({
 				<DialogHeader>
 					<DialogTitle>Add MCP server</DialogTitle>
 					<DialogDescription>
-						Enter the server's URL. Tedix reads its sign-in details and adds it
-						as a service you can connect.
+						{setup
+							? "Check the address below. Tedix reads its sign-in details, then asks you to approve the connection."
+							: "Enter the server's URL. Tedix reads its sign-in details and adds it as a service you can connect."}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -112,6 +152,28 @@ export function AddMcpServerDialog({
 							</AlertDescription>
 						</Alert>
 					)}
+					{askReason && (
+						<>
+							<Input
+								label="Why you need this server"
+								description="At least 20 characters."
+								type="text"
+								name="registrationReason"
+								maxLength={500}
+								value={reason}
+								onChange={(event) => setReason(event.target.value)}
+							/>
+							<Input
+								label="Review by"
+								type="date"
+								name="registrationReviewBy"
+								min={reviewDate(1)}
+								max={reviewDate(365)}
+								value={reviewBy}
+								onChange={(event) => setReviewBy(event.target.value)}
+							/>
+						</>
+					)}
 					<DialogFooter>
 						<Button
 							type="button"
@@ -126,7 +188,7 @@ export function AddMcpServerDialog({
 							loading={mutation.isPending}
 							disabled={!canSubmit || mutation.isPending}
 						>
-							Add server
+							{askReason ? "Allow and add server" : "Add server"}
 						</Button>
 					</DialogFooter>
 				</form>

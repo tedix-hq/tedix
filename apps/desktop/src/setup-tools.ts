@@ -11,6 +11,7 @@ import {
 	locateDesktopApps,
 } from "./harness-target";
 import { log } from "./log";
+import { readRunEventAddress, type RunEventAddress } from "./run-events";
 import { cancelled, steps, stops, tedix } from "./setup-runtime";
 import {
 	grantIdentity,
@@ -121,6 +122,8 @@ export let toolFacts: Record<
 		 */
 		coworkConnector?: Connection | "absent";
 		signInWorks: boolean;
+		/** The address the tool says Tedix Cloud can reach it at. */
+		runEvents?: RunEventAddress;
 		/** The standalone command, when Tedix uses the Mac app's own tool. */
 		other?: { command: string; version: string; connection?: Connection };
 	}
@@ -204,6 +207,7 @@ export async function readToolFacts(): Promise<void> {
 				otherVersion,
 				otherConnection,
 				connections,
+				runEvents,
 			] = await Promise.all([
 				!tool.hasTedix || hasTedix
 					? (tool.connection?.(command) ?? ("unknown" as const))
@@ -217,6 +221,9 @@ export async function readToolFacts(): Promise<void> {
 				other && tool.separateSignIns ? tool.connection?.(other) : undefined,
 				tool.id === "claude"
 					? run(command, ["mcp", "list"], { timeoutMs: 45_000 })
+					: undefined,
+				tool.runEvents
+					? readRunEventAddress(command, tool.runEvents)
 					: undefined,
 			]);
 			facts[tool.id] = {
@@ -235,6 +242,7 @@ export async function readToolFacts(): Promise<void> {
 							: "unknown"
 						: undefined,
 				version,
+				runEvents,
 				other: other
 					? {
 							command: other,

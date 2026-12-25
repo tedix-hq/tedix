@@ -10,6 +10,7 @@ read_when:
   - Turning web push on or off in a browser or installed web app
   - Checking which Tedix events send a notification
   - Managing task notifications in Tedix Desktop
+  - Letting Tedix follow finished runs in the T3 app
 visibility: public
 ---
 
@@ -63,3 +64,35 @@ In Tedix Desktop, open **Settings → This Mac** and use **Notify about tasks**
 to turn these alerts on or off. This setting is separate from web push. If
 Mac task alerts are on but you don't see them, check **System Settings →
 Notifications** on your Mac and allow notifications for Tedix.
+
+## Follow finished runs from the T3 app
+
+If you use the T3 app on your Mac, Tedix can hear when one of its runs ends:
+finished, failed or stopped. You set this up from Tedix Desktop, with no
+Terminal and no address to copy.
+
+You need version 0.1.17 or later of that app, with its remote access
+(**Settings → Sharing & access**) switched on, and you must be
+an owner or admin of your Tedix organization.
+
+1. In Tedix Desktop, open **Settings → Agents** and find **Run finished** on
+   the T3 row.
+2. Choose **Set up**. Your browser opens **Connections** with the app's
+   address filled in.
+3. Choose **Add server**. The app uses an older way to sign in, so Tedix asks why
+   you need it and when to review it. Check both, then choose
+   **Allow and add server**.
+4. Choose to connect, then approve the sign-in. Tedix asks only to read your
+   threads and runs.
+5. Go back to Tedix Desktop.
+
+The row then shows two separate lines:
+
+- **Connection** says whether Tedix is signed in to that app.
+- **Delivery** says when a finished run last reached Tedix and was passed to a
+  tedi, your organization's AI assistant. It says **not confirmed** until that
+  has really happened.
+
+Signing in does not start delivery. A tedi also has to be told to follow
+finished runs, and this row cannot do that yet. Until then, Delivery says
+**not set up**.

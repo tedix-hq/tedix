@@ -130,6 +130,11 @@ export const ConnectionProviderSchema = z.object({
 	referencedByOrg: z.boolean().default(false),
 	/** True for a custom provider this organization created; only these can be edited or deleted here. */
 	ownedByOrg: z.boolean().optional(),
+	/**
+	 * The MCP server this provider signs in to. Owners and admins see it, for
+	 * providers their organization created or uses.
+	 */
+	mcpServerUrl: z.string().optional(),
 });
 
 export type ConnectionProvider = z.infer<typeof ConnectionProviderSchema>;

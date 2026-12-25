@@ -109,6 +109,12 @@ export type Reach =
 	| "signed-out"
 	| "unavailable";
 
+export interface RunEventAddress {
+	event: string;
+	address?: string;
+	problem?: string;
+}
+
 export interface SetupState {
 	cli: CliState;
 	app: AppSignIn;
@@ -127,6 +133,11 @@ export interface SetupState {
 	linkedMac?: { name: string; linkedAt: string; lastSeenAt?: string | null };
 	tools: ToolRow[];
 	t3Name?: string;
+	/**
+	 * Tools whose finished runs Tedix can follow, by tool id. `address` is what
+	 * the tool itself reported. Absent in Desktop versions before run events.
+	 */
+	runEvents?: Record<string, RunEventAddress>;
 	report: string;
 	sessionProjects: SessionProject[];
 	sessionsChosen: boolean;
@@ -257,7 +268,8 @@ export type SetupAction =
 	| "sessions-off"
 	| "account-sign-in"
 	| "open-sign-in"
-	| "link-mac";
+	| "link-mac"
+	| "follow-runs";
 
 export type PanelAction =
 	| "restart"

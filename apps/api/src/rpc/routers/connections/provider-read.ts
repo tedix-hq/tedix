@@ -9,6 +9,7 @@ import { getDescopeManagement } from "../../../lib/descope-management";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
+import { userHoldsPermission } from "../../orpc-authorization";
 import { auditOutboundAppRecord } from "./provider-audit";
 import { discoverOutboundAppMetadataForAudit } from "./provider-discovery";
 import { collectReferencedProviders } from "./provider-references";
@@ -45,6 +46,9 @@ export async function readConnectionProviders(context: BaseContext) {
 				listConnectionProviderOwnershipAppIds(context.db, orgId),
 			]);
 		const ownedApps = new Set(ownedAppIds);
+		const managesProviders =
+			context.authType === "user" &&
+			userHoldsPermission(context, "integrations:manage");
 		const { byDescopeAppId: providerMap } =
 			buildConnectionProviderMaps(providers);
 		const accountModeByProvider = new Map(
@@ -106,6 +110,18 @@ export async function readConnectionProviders(context: BaseContext) {
 					{ connectionType, registrationMode },
 					accountModeByProvider.get(app.id),
 				);
+				const referencedByOrg = referencedProviders.ids.has(app.id);
+				const ownedByOrg = ownedApps.has(app.id);
+				const mcpServerUrl =
+					managesProviders && (ownedByOrg || referencedByOrg)
+						? getUrlParam(
+								urlParamsArray(
+									(app as unknown as Record<string, unknown>)
+										.authorizationUrlParams,
+								),
+								"resource",
+							)
+						: null;
 				return {
 					appId: app.id,
 					name: app.name,
@@ -123,8 +139,9 @@ export async function readConnectionProviders(context: BaseContext) {
 					recommendedScope,
 					...accountPolicy,
 					credentialProfile,
-					referencedByOrg: referencedProviders.ids.has(app.id),
-					ownedByOrg: ownedApps.has(app.id),
+					referencedByOrg,
+					ownedByOrg,
+					...(mcpServerUrl ? { mcpServerUrl } : {}),
 				};
 			}),
 		};

@@ -12,4 +12,14 @@ export const t3DesktopConfig = {
 	say: "Open T3 Code and check that at least one agent is ready, then choose Check connection.",
 	signInSay:
 		"Open T3 Code, set up at least one agent on its Welcome screen, then choose Check connection.",
+	// `t3 mcp url` came with T3 Code 0.1.17.
+	runEvents: {
+		addressCommand: ["mcp", "url", "--json"] as readonly string[],
+		event: "thread.run_settled",
+		scopes: ["orchestration:read"] as readonly string[],
+		turnOnSay:
+			"Turn on T3 Connect in T3 Code under Settings → Sharing & access, then try again.",
+		retrySay:
+			"T3 Code did not give its address. Open T3 Code, update it to 0.1.17 or later, then try again.",
+	},
 };

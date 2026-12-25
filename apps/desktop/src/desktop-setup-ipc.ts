@@ -4,6 +4,7 @@ import { redactSupportText } from "@tedix/api-contract/utils/support-report";
 import { app, type BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { DesktopPanel } from "./desktop-panel";
 import type { DesktopRunners } from "./desktop-runners";
+import { osPageUrl } from "./desktop-window-navigation";
 import type { fromLocalPage as checkLocalPage } from "./desktop-window-preload";
 import { windowState } from "./desktop-window-state";
 import { configureLocalClaude, prepareLocalAgentGateway } from "./local-agent";
@@ -217,6 +218,7 @@ export function registerDesktopSetupIpc({
 				}
 			},
 			openSignIn: (url) => shell.openExternal(url),
+			openOsInBrowser: (path) => shell.openExternal(osPageUrl(path)),
 			// Called once an agent was switched on for tasks.
 			startRunnersIfStopped: runners.startTaskRunners,
 			confirmRemove: async (name) =>

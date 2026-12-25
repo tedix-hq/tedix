@@ -10,6 +10,8 @@ import * as z from "zod/mini";
  * `connect` opens setup review on arrival. Capability and named-account
  * selectors retain the exact requirement and credential in server-minted
  * handoff links; scopes support tool requirements outside configured groups.
+ * `server` names an MCP server to connect, with `serverName` as its suggested
+ * name: Tedix opens its provider, or the filled-in Add dialog without one.
  *
  * `zod/mini`, deliberately: route config lives in the shared entry chunk
  * (see `admin-api-keys-search.ts`).
@@ -33,6 +35,19 @@ const adminConnectionsSearchSchema = z.object({
 	capability: z.catch(z.optional(z.string()), undefined),
 	connectionInstanceId: z.catch(z.optional(z.string()), undefined),
 	scopes: z.catch(z.optional(z.string()), undefined),
+	server: z.catch(
+		z.optional(
+			z.string().check(
+				z.maxLength(2048),
+				z.refine((value) => URL.parse(value)?.protocol === "https:"),
+			),
+		),
+		undefined,
+	),
+	serverName: z.catch(
+		z.optional(z.string().check(z.maxLength(100))),
+		undefined,
+	),
 });
 
 export type AdminConnectionsSearch = z.infer<
@@ -53,6 +68,8 @@ export function validateAdminConnectionsSearch(
 		capability?: string;
 		connectionInstanceId?: string;
 		scopes?: string;
+		server?: string;
+		serverName?: string;
 	} & SearchSchemaInput,
 ): AdminConnectionsSearch {
 	return adminConnectionsSearchSchema.parse(search);

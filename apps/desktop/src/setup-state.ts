@@ -11,6 +11,7 @@ import {
 	locateDesktopApps,
 } from "./harness-target";
 import { linkedMacView } from "./machine-link";
+import type { RunEventAddress } from "./run-events";
 import { loginRecovered, loginRecovery } from "./setup-login-recovery";
 import {
 	type Reach,
@@ -91,6 +92,11 @@ export interface SetupState {
 	linkedMac?: ReturnType<typeof linkedMacView>;
 	tools: ToolRow[];
 	t3Name: string;
+	/**
+	 * Tools whose finished runs Tedix Cloud can follow, by tool id. `address`
+	 * is what the tool itself reported; without one, `problem` says what to do.
+	 */
+	runEvents: Record<string, { event: string } & RunEventAddress>;
 	/** What setup found on this Mac, in plain text, for "Copy setup details". */
 	report: string;
 	/** Tedix projects; `on` says, per coding tool, whether its sessions show there. */
@@ -236,6 +242,14 @@ export function setupState(): SetupState {
 		})),
 		tools,
 		t3Name: T3_DESKTOP_SPEC.name,
+		runEvents: Object.fromEntries(
+			TOOLS.flatMap(({ id, runEvents }) => {
+				const found = toolFacts[id]?.runEvents;
+				return runEvents && found
+					? [[id, { event: runEvents.event, ...found }]]
+					: [];
+			}),
+		),
 		report: setupReport(tools),
 		sessionProjects,
 		sessionsChosen,

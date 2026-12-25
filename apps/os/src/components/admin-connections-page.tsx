@@ -24,7 +24,12 @@ import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connect
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, Plugs } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { SearchInput } from "@/components/kumo/search-input";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
@@ -89,6 +94,7 @@ import { renderAccountGrants } from "@/components/connections-account-grants";
 import { useConnectionAccountMutations } from "@/components/use-connection-account-mutations";
 import { useConnectionServiceHealth } from "@/components/use-connection-service-health";
 import { useConnectionSetupLink } from "@/components/use-connection-setup-link";
+import { useMcpServerSetupLink } from "@/components/use-mcp-server-setup-link";
 
 export function AdminConnectionsPage({
 	search,
@@ -120,6 +126,12 @@ export function AdminConnectionsPage({
 		scope === "organization" &&
 		canManageConnections;
 	const activeTab: ConnectionsTab = showAccess ? "access" : scope;
+
+	const serverSetup = useMcpServerSetupLink({
+		search,
+		enabled: scope === "organization" && canManageConnections,
+		onSearchChange,
+	});
 
 	const providersQuery = useQuery(
 		connectionsOverviewQueryOptions({
@@ -393,6 +405,15 @@ export function AdminConnectionsPage({
 				</Alert>
 			)}
 
+			{serverSetup.failed && (
+				<LoadError
+					title="Could not check whether this server is already added"
+					error={serverSetup.error}
+					onRetry={serverSetup.retry}
+					retrying={serverSetup.retrying}
+				/>
+			)}
+
 			{actionError && (
 				<Alert variant="destructive">
 					<AlertTitle>The last action failed</AlertTitle>
@@ -644,8 +665,14 @@ export function AdminConnectionsPage({
 			) : null}
 
 			<AddMcpServerDialog
-				open={addMcpOpen}
-				onClose={() => setAddMcpOpen(false)}
+				key={serverSetup.setup?.url ?? "manual"}
+				open={addMcpOpen || serverSetup.setup !== undefined}
+				setup={serverSetup.setup}
+				onAdded={serverSetup.setup ? serverSetup.connect : undefined}
+				onClose={() => {
+					setAddMcpOpen(false);
+					if (serverSetup.setup) serverSetup.dismiss();
+				}}
 			/>
 			<CustomProvidersDialog
 				open={manageCustomOpen}
