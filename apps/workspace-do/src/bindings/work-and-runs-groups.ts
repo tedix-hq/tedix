@@ -88,6 +88,20 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 				throw new CallNotApplied("Work links are available in workspace chat");
 			return deps.linkWork(workItemId);
 		},
+		watchComment: (input: unknown) => {
+			if (!deps.watchWorkComment)
+				throw new CallNotApplied(
+					"A person must request this watch from this chat",
+				);
+			return deps.watchWorkComment(input);
+		},
+		cancelCommentWatch: (input: unknown) => {
+			if (!deps.cancelWorkCommentWatch)
+				throw new CallNotApplied(
+					"A person must request cancellation from this chat",
+				);
+			return deps.cancelWorkCommentWatch(input);
+		},
 		offer: (draft: TrackWorkDraft) => {
 			if (!deps.offerWork)
 				throw new CallNotApplied("Work offers are available in workspace chat");
@@ -160,6 +174,14 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			listOpen: { riskTier: "read", blastRadius: "none" },
 			get: { riskTier: "read", blastRadius: "none" },
 			link: { riskTier: "read", blastRadius: "none" },
+			watchComment: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			cancelCommentWatch: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
 			offer: { riskTier: "read", blastRadius: "none" },
 			runs: { riskTier: "read", blastRadius: "none" },
 			runnerHealth: { riskTier: "read", blastRadius: "none" },

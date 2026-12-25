@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { runMachineClaimRoundChecked } from "./machine-claim-round";
 import { MachineConnectionDO } from "./machine-connection-do";
 
@@ -29,6 +30,61 @@ vi.mock("@tedix/db/core-store/scope", () => ({
 	coreDb: () => ({}),
 	withCoreStore: (_env: unknown, run: () => Promise<unknown>) => run(),
 }));
+
+it("relays a comment watch separately from linked Work and cleans it up at its one deadline", async () => {
+	const values = new Map<string, unknown>();
+	let next: number | null = null;
+	const txn = {
+		get: async (key: string) => structuredClone(values.get(key)),
+		put: async (key: string, value: unknown) => {
+			values.set(key, value);
+		},
+		delete: async (key: string) => values.delete(key),
+		getAlarm: async () => next,
+		setAlarm: async (at: number) => {
+			next = at;
+		},
+	};
+	const state = {
+		storage: {
+			kv: { get: (key: string) => structuredClone(values.get(key)) },
+			transaction: (run: (storage: typeof txn) => Promise<unknown>) => run(txn),
+		},
+	} as unknown as DurableObjectState;
+	const link = {
+		organizationId: "org",
+		workspaceId: "ws",
+		conversationId: "chat",
+		workItemId: "work",
+	};
+	const expiry = Date.now() + 3_600_000;
+	const watch = {
+		...link,
+		commentWatch: { id: "watch", expiresAt: new Date(expiry).toISOString() },
+	};
+	const deliverConversationWorkChanges = vi.fn(
+		async (link: ConversationWorkLink) =>
+			link.commentWatch && closed ? "gone" : "linked",
+	);
+	let closed = false;
+	const relay = new MachineConnectionDO(state, {
+		WORKSPACE_RUNTIME: { deliverConversationWorkChanges },
+	} as unknown as CloudflareEnv);
+	await relay.subscribeConversationToWork(link);
+	await relay.subscribeConversationToWork(watch);
+	next = null;
+	await relay.alarm();
+	expect(deliverConversationWorkChanges.mock.calls).toEqual([[link], [watch]]);
+	expect(next).toBe(expiry);
+
+	closed = true;
+	next = null;
+	await relay.alarm();
+	expect(next).toBeNull();
+	deliverConversationWorkChanges.mockClear();
+	await relay.alarm();
+	expect(deliverConversationWorkChanges.mock.calls).toEqual([[link]]);
+});
 
 describe("external-agent exchange counter", () => {
 	it("keeps the remaining exchange budget across object restarts and rejects old windows", async () => {

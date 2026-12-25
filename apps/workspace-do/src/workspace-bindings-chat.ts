@@ -1,5 +1,9 @@
 import { CallNotApplied, parseInput } from "./call-failure";
-import { TrackWorkDraftSchema } from "@tedix/api-contract/schemas/workspace-work-chat";
+import {
+	CancelWorkCommentWatchSchema,
+	TrackWorkDraftSchema,
+	WatchWorkCommentSchema,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { workspaceChat } from "./chat";
 import { chatSchedules } from "./chat-schedules";
@@ -17,6 +21,8 @@ export function workspaceChatBindingDeps(
 ): Pick<
 	BindingDeps,
 	| "linkWork"
+	| "watchWorkComment"
+	| "cancelWorkCommentWatch"
 	| "offerWork"
 	| "browserApprovalId"
 	| "workInboxSender"
@@ -29,11 +35,36 @@ export function workspaceChatBindingDeps(
 > {
 	const { scope, turn, policy, started, accountActor, approvalRequestId } =
 		context;
+	const [startEvent] = host.events.ofTurn(turn.turnId, "turn.started");
+	const directMessage =
+		accountActor &&
+		policy.personSent &&
+		startEvent?.type === "turn.started" &&
+		!startEvent.handedFrom &&
+		!startEvent.runReport &&
+		!startEvent.commandReport &&
+		!startEvent.checkoutContinuation &&
+		!startEvent.backgroundTask;
 	return {
 		linkWork:
 			accountActor && policy.personSent
 				? (workItemId) => host.linkConversationWork(scope, turn, workItemId)
 				: undefined,
+		watchWorkComment: directMessage
+			? (input) =>
+					host.workCommentWatch.register(
+						scope,
+						turn,
+						parseInput(WatchWorkCommentSchema, input),
+					)
+			: undefined,
+		cancelWorkCommentWatch: directMessage
+			? (input) =>
+					host.workCommentWatch.cancel(
+						turn,
+						parseInput(CancelWorkCommentWatchSchema, input),
+					)
+			: undefined,
 		offerWork:
 			accountActor && policy.personSent
 				? (input) => {

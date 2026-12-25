@@ -143,6 +143,47 @@ export async function listWorkItemEvents(
 		.limit(params.limit ?? 100);
 }
 
+/** Find a newly posted, exact comment without returning any comment text. */
+export async function hasMatchingWorkCommentEvent(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		workItemId: string;
+		afterSequence: number;
+		since: string;
+		expiresAt: string;
+		postedTextHash: string;
+		requesterId: string;
+		tediId: string | null;
+	},
+): Promise<boolean> {
+	const [match] = await db
+		.select({ id: workEvents.id })
+		.from(workEvents)
+		.where(
+			and(
+				eq(workEvents.orgId, input.orgId),
+				eq(workEvents.workItemId, input.workItemId),
+				eq(workEvents.eventType, "comment"),
+				gt(workEvents.sequence, input.afterSequence),
+				gte(workEvents.occurredAt, input.since),
+				sql`${workEvents.occurredAt} < ${input.expiresAt}`,
+				eq(
+					jsonRead(workEvents.payload, ["postedTextHash"]),
+					input.postedTextHash,
+				),
+				sql`${jsonRead(workEvents.payload, ["commentId"])} = ${workEvents.id}`,
+				sql`NOT (
+					${workEvents.actorType} = 'system'
+					OR (${workEvents.actorType} = 'user' AND ${workEvents.actorId} = ${input.requesterId})
+					OR (${workEvents.actorType} = 'tedi' AND ${workEvents.actorId} IS NOT DISTINCT FROM ${input.tediId})
+				)`,
+			),
+		)
+		.limit(1);
+	return Boolean(match);
+}
+
 export async function listWorkItemVersionChanges(
 	db: DbQueryClient,
 	params: {
@@ -510,10 +551,16 @@ export async function listWorkLifecycleEvents(
 export async function getWorkEventHeadSequence(
 	db: DbQueryClient,
 	orgId: string,
+	workItemId?: string,
 ): Promise<number> {
 	const [row] = await db
 		.select({ head: max(workEvents.sequence) })
 		.from(workEvents)
-		.where(eq(workEvents.orgId, orgId));
+		.where(
+			and(
+				eq(workEvents.orgId, orgId),
+				workItemId ? eq(workEvents.workItemId, workItemId) : undefined,
+			),
+		);
 	return row?.head ?? 0;
 }

@@ -3,6 +3,11 @@ import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-heal
 import { projectConversationWorkStatus } from "../src/conversation-work-status";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
+import {
+	addWorkItemComment,
+	editWorkItemComment,
+} from "@tedix/db/queries/work-items/comments";
 import worker, {
 	InternalEntrypoint,
 	type WorkspaceOutputReadEntrypoint,
@@ -3154,6 +3159,136 @@ test("resuming linked Work keeps its recipient and deduplicates delivery within 
 		clientTurnId: turnId,
 		message: "This task is not linked to this conversation.",
 	});
+});
+
+test("a requested Work comment produces just one notice in its originating chat", async () => {
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	await fixtureSql(
+		"UPDATE os_workspaces SET highest_approval_mode = 'auto' WHERE id = ?",
+		scope.workspaceId,
+	).run();
+	await fixtureSql(
+		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+	).run();
+	const exactText = "Verification passed";
+	const post = (
+		workItemId: string,
+		body: string,
+		authorType: "user" | "tedi",
+		authorId: string,
+	) =>
+		runInDurableObject(ws, (_instance, ctx) =>
+			withWorkspaceCoreStore(testEnv, ctx, () =>
+				addWorkItemComment(coreQueryDb(testEnv), {
+					id: crypto.randomUUID(),
+					orgId: scope.organizationId,
+					workItemId,
+					authorType,
+					authorId,
+					body,
+					recordActivity: true,
+					createdAt: new Date().toISOString(),
+				}),
+			),
+		);
+	await post("w1", exactText, "user", "reviewer");
+	const other = await runFinishedTurn(ws, scope, "Another chat", [
+		{ text: "Ready." },
+	]);
+	const register = async (workItemId: string, conversationId?: string) => {
+		const started = await runFinishedTurn(
+			ws,
+			scope,
+			`Notify me here when someone posts '${exactText}' on ${workItemId}.`,
+			[
+				{
+					code: `export default async env => env.work.watchComment(${JSON.stringify({ workItemId, exactText })})`,
+				},
+				{ text: "Watching." },
+			],
+			{ conversationId, tediId: "tedi1" },
+		);
+		await runDurableObjectAlarm(ws);
+		const link = await runInDurableObject(ws, (_instance, state) =>
+			state.storage.get<ConversationWorkLink>(
+				workSubscriptionKey(started.conversationId, workItemId),
+			),
+		);
+		const steps = ofType(
+			await ws.readEvents(scope, { conversationId: started.conversationId }),
+			"step.finished",
+		).filter((event) => event.turnId === started.turnId);
+		expect(link?.commentWatch, JSON.stringify(steps)).toMatchObject({
+			id: expect.any(String),
+			expiresAt: expect.any(String),
+		});
+		return link!;
+	};
+	const notices = async (conversationId: string) =>
+		ofType(await ws.readEvents(scope, { conversationId }), "reminder.posted");
+	const link = await register("w1");
+	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
+	await post("w2", exactText, "user", "reviewer");
+	await post("w1", exactText, "user", "u1");
+	await post("w1", exactText, "tedi", "tedi1");
+	const unrelated = await post(
+		"w1",
+		`${exactText} except mobile`,
+		"user",
+		"reviewer",
+	);
+	await runInDurableObject(ws, (_instance, ctx) =>
+		withWorkspaceCoreStore(testEnv, ctx, () =>
+			editWorkItemComment(coreQueryDb(testEnv), {
+				orgId: scope.organizationId,
+				workItemId: "w1",
+				commentId: unrelated.id,
+				authorType: "user",
+				authorId: "reviewer",
+				body: exactText,
+				editedAt: new Date().toISOString(),
+			}),
+		),
+	);
+	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
+	expect(await notices(link.conversationId)).toEqual([]);
+	await post("w1", exactText, "user", "reviewer");
+	await Promise.all([
+		ws.deliverConversationWorkChanges(link),
+		ws.deliverConversationWorkChanges(link),
+	]);
+	await post("w1", exactText, "user", "reviewer");
+	expect(await ws.deliverConversationWorkChanges(link)).toBe("gone");
+	expect(await notices(link.conversationId)).toEqual([
+		expect.objectContaining({
+			workItemId: "w1",
+			text: "The requested comment arrived. [Open Work Item](/work/items/w1).",
+		}),
+	]);
+	expect(await notices(other.conversationId)).toEqual([]);
+
+	const cancelled = await register("w1", link.conversationId);
+	await runFinishedTurn(
+		ws,
+		scope,
+		"Cancel that watch.",
+		[
+			{
+				code: `export default async env => env.work.cancelCommentWatch(${JSON.stringify({ workItemId: "w1", watchId: cancelled.commentWatch!.id })})`,
+			},
+			{ text: "Cancelled." },
+		],
+		{ conversationId: link.conversationId, tediId: "tedi1" },
+	);
+	await post("w1", exactText, "user", "reviewer");
+	expect(await ws.deliverConversationWorkChanges(cancelled)).toBe("gone");
+
+	const revoked = await register("w2", link.conversationId);
+	await fixtureSql("DELETE FROM os_workspace_projects WHERE id = 'wp1'").run();
+	await post("w2", exactText, "user", "reviewer");
+	expect(await ws.deliverConversationWorkChanges(revoked)).toBe("gone");
+	expect(await notices(link.conversationId)).toHaveLength(1);
 });
 
 test("MCP Work changes reach the linked card and tedi once, and skip unlinked items", async () => {

@@ -174,6 +174,10 @@ interface Work {
   listProjects(): Promise<Array<{ id: string; key: string; name: string }>>;
   /** Add a live Work card to this conversation for an existing item. */
   link(workItemId: string): Promise<{ workItemId: string }>;
+  /** Only at the person's explicit request. Post one notice in this chat when someone else posts exactly this text on this Work Item. Whitespace at the ends is ignored; matching is case-sensitive. Defaults to 24 hours, maximum 168. */
+  watchComment(input: { workItemId: string; exactText: string; expiresInHours?: number }): Promise<{ workItemId: string; watchId: string; expiresAt: string }>;
+  /** Cancel a pending watch from this chat using its receipt. */
+  cancelCommentWatch(input: { workItemId: string; watchId: string }): Promise<{ cancelled: boolean }>;
   /** Offer to track a long-running request. A person reviews and edits the done-when before filing it. */
   offer(draft: { title: string; brief: string; doneWhen: string; projectId?: string }): Promise<{ offerId: string }>;
   /**

@@ -29,6 +29,7 @@ import {
 	queueWorkReport,
 } from "./workspace-conversation-work-reports";
 import { listKvKeys } from "./workspace-do-storage";
+import { createWorkspaceWorkCommentWatch } from "./workspace-work-comment-watch";
 
 type StoredWorkLink = ConversationWorkLink & {
 	turnId: string;
@@ -56,6 +57,7 @@ export interface ConversationWorkLinkHost extends Pick<
 > {
 	bindScope(scope: WorkspaceScope): void;
 	conversationRow(conversationId: string): unknown;
+	hasConversation(scope: WorkspaceScope, conversationId: string): boolean;
 	scheduleAlarm(due: number): Promise<void>;
 	subscribeConversationToWork(link: ConversationWorkLink): Promise<void>;
 }
@@ -70,6 +72,8 @@ function startedInConversation(
 }
 
 export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
+	const commentWatch = createWorkspaceWorkCommentWatch(host);
+
 	function deliveryFor(link: ConversationWorkLink, fromHere: boolean) {
 		return (attemptId: string): ConversationWorkStatus["delivery"] => {
 			if (!fromHere) return null;
@@ -164,6 +168,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 	): Promise<"linked" | "more" | "gone"> {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			host.bindScope(link);
+			if (link.commentWatch) return commentWatch.deliver(link);
 			const key = workLinkKey(link.conversationId, link.workItemId);
 			const stored = host.store.get<StoredWorkLink>(key);
 			if (!stored) return "gone";
@@ -355,7 +360,10 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		for (const key of listKvKeys(storage, "work-subscribe:")) {
 			const link = storage.get<ConversationWorkLink>(key);
 			if (!link) continue;
-			if (!host.store.get(workLinkKey(link.conversationId, link.workItemId))) {
+			const current = link.commentWatch
+				? commentWatch.isCurrent(link)
+				: host.store.get(workLinkKey(link.conversationId, link.workItemId));
+			if (!current) {
 				storage.delete(key);
 				continue;
 			}
@@ -463,7 +471,8 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				if (event.type === "work.card") workItemId = event.card.workItemId;
 				else if (
 					event.type === "agent_run.ended" ||
-					event.type === "agent_run.question"
+					event.type === "agent_run.question" ||
+					event.type === "reminder.posted"
 				)
 					workItemId = event.workItemId;
 				else if (
@@ -506,6 +515,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 	}
 
 	return {
+		commentWatch,
 		linkConversationWork,
 		deliverConversationWorkChanges,
 		reconcileConversationWork,

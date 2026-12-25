@@ -159,7 +159,11 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			const key = "work-chat-subscribers";
 			const subscribers =
 				(await txn.get<Record<string, ConversationWorkLink>>(key)) ?? {};
-			subscribers[link.workspaceId + ":" + link.conversationId] = link;
+			const conversation = `${link.workspaceId}:${link.conversationId}`;
+			const id = link.commentWatch
+				? `${conversation}:comment:${link.commentWatch.id}`
+				: conversation;
+			subscribers[id] = link;
 			await txn.put(key, subscribers);
 			// Catch changes committed between capturing the cursor and subscribing.
 			await txn.setAlarm(Date.now());
@@ -190,6 +194,20 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 				else await txn.delete(key);
 			});
 		}
+		// A watch has one deadline even when the Work Item is quiet. An
+		// announcement arriving during delivery may already have set an earlier alarm.
+		if (!Object.values(subscribers).some((link) => link.commentWatch)) return;
+		await storage.transaction(async (txn) => {
+			const current = await txn.get<Record<string, ConversationWorkLink>>(key);
+			let expiry = Infinity;
+			for (const link of Object.values(current ?? {})) {
+				if (link.commentWatch)
+					expiry = Math.min(expiry, Date.parse(link.commentWatch.expiresAt));
+			}
+			if (!Number.isFinite(expiry)) return;
+			const alarm = await txn.getAlarm();
+			if (alarm === null || expiry < alarm) await txn.setAlarm(expiry);
+		});
 	}
 
 	async consumeExternalAgentExchange(

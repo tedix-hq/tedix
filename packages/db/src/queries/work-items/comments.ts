@@ -5,6 +5,7 @@ import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { and, asc, count, desc, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemCommentAuthorType } from "../../schema/work-item-enums";
@@ -88,6 +89,11 @@ export async function addWorkItemComment(
 	if (!recordActivity && !ownerUpdate) return (await insert)[0]!;
 	if (recordActivity && !params.authorId)
 		throw new Error("Comment activity requires an authenticated author");
+	// Edits update the activity summary. Only the original posted text may
+	// satisfy a one-shot comment watch.
+	const postedTextHash = recordActivity
+		? await sha256Hex(params.body.trim())
+		: undefined;
 	const [rows] = await db.batch([
 		insert,
 		...(recordActivity
@@ -103,6 +109,7 @@ export async function addWorkItemComment(
 							...params.metadata,
 							summary: params.body,
 							commentId: params.id,
+							postedTextHash: postedTextHash!,
 						},
 						occurredAt: params.createdAt,
 					}),

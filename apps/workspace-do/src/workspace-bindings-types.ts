@@ -40,6 +40,7 @@ import type { SqlEventLedger } from "./event-ledger";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
+import type { createWorkspaceWorkCommentWatch } from "./workspace-work-comment-watch";
 
 export interface WorkspaceBindingHost {
 	turn(turnId: string): TurnRow | undefined;
@@ -116,6 +117,10 @@ export interface WorkspaceBindingHost {
 		turn: { conversationId: string; turnId: string },
 		workItemId: string,
 	): Promise<{ workItemId: string }>;
+	workCommentWatch: Pick<
+		ReturnType<typeof createWorkspaceWorkCommentWatch>,
+		"register" | "cancel"
+	>;
 	turnConnections(
 		scope: WorkspaceScope,
 		turnId: string,

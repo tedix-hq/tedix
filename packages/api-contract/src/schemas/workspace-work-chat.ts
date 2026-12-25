@@ -39,7 +39,24 @@ export interface ConversationWorkLink {
 	workspaceId: string;
 	conversationId: string;
 	workItemId: string;
+	commentWatch?: { id: string; expiresAt: string };
 }
+
+const WorkCommentWatchItemId = z.string().regex(/^[a-zA-Z0-9-]{1,64}$/);
+export const WatchWorkCommentSchema = z.strictObject({
+	workItemId: WorkCommentWatchItemId,
+	exactText: z.string().trim().min(1).max(2_000),
+	expiresInHours: z.number().int().min(1).max(168).default(24),
+});
+export const CancelWorkCommentWatchSchema = z.strictObject({
+	workItemId: WorkCommentWatchItemId,
+	watchId: z.uuid(),
+});
+export type WorkCommentWatchReceipt = {
+	watchId: string;
+	workItemId: string;
+	expiresAt: string;
+};
 
 export interface ConversationWorkCard {
 	workItemId: string;

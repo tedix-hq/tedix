@@ -21,6 +21,7 @@ export function createWorkspaceConversationWork(
 	host: ConversationWorkLinkHost & ConversationWorkReportHost,
 ) {
 	const {
+		commentWatch,
 		linkConversationWork,
 		deliverConversationWorkChanges,
 		reconcileConversationWork,
@@ -76,6 +77,7 @@ export function createWorkspaceConversationWork(
 	}
 
 	return {
+		commentWatch,
 		linkConversationWork,
 		deliverConversationWorkChanges,
 		reconcileConversationWork,

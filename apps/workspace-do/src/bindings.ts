@@ -27,7 +27,10 @@ import {
 	type WorkspaceChatDriveInput,
 	type WorkspaceChatDriveResult,
 } from "@tedix/api-contract/schemas/os-workspace-resources";
-import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type {
+	TrackWorkDraft,
+	WorkCommentWatchReceipt,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import type { BindingName } from "./binding-names";
 import type { FileReference } from "./attachments";
@@ -86,6 +89,8 @@ export interface BindingDeps {
 	screenshotLink?: (attachmentId: string) => Promise<string>;
 	runs?: WorkspaceRunPort;
 	linkWork?: (workItemId: string) => Promise<{ workItemId: string }>;
+	watchWorkComment?: (input: unknown) => Promise<WorkCommentWatchReceipt>;
+	cancelWorkCommentWatch?: (input: unknown) => { cancelled: boolean };
 	offerWork?: (draft: TrackWorkDraft) => { offerId: string };
 	compliance: ComplianceAdapter;
 	accountability: AccountabilityAdapter;

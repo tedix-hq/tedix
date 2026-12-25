@@ -90,7 +90,12 @@ export type WireEventBody =
 			workItemId?: string;
 			title?: string;
 	  }
-	| { type: "reminder.posted"; turnId: string; text: string }
+	| {
+			type: "reminder.posted";
+			turnId: string;
+			text: string;
+			workItemId?: string;
+	  }
 	/** A run started here asks the person a question; its card takes the answer. */
 	| {
 			type: "agent_run.question";
