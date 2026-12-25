@@ -39,6 +39,7 @@ const NON_INHERITABLE_KEYS = new Set([
 	"images",
 	"k2",
 	"kv_namespaces",
+	"oidc_tokens",
 	"queues",
 	"r2_buckets",
 	"ratelimits",
@@ -74,6 +75,7 @@ const EU_ADAPTER_ENTRYPOINTS: Record<string, string> = {
 
 const PLATFORM_KEYS: Record<string, string> = {
 	version_metadata: "Version metadata",
+	oidc_tokens: "Worker identity token",
 };
 
 /** Top-level settings the runtime does not model. They change nothing the Worker's code can see. */
@@ -520,8 +522,10 @@ export function buildSelfhostProfile(
 		}
 		if (services.length) config.services = services;
 		for (const [key, category] of Object.entries(PLATFORM_KEYS)) {
-			const entry = asObject(source[key]);
-			if (entry)
+			const value = source[key];
+			for (const entry of asArray(
+				Array.isArray(value) ? value : [value ?? null],
+			))
 				drop(
 					key,
 					String(entry.binding),

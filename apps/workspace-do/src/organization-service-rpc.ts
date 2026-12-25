@@ -38,19 +38,19 @@ export abstract class OrganizationServiceRpc
 		) as unknown as {
 			leaseRevisionBackup: OrganizationInteractionStore["leaseRevisionBackup"];
 			copyInlineLeaseBodies: OrganizationInteractionStore["copyInlineLeaseBodies"];
-			pilotMachineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
-			pilotMachineCallCoverage: OrganizationMachineRuntime["organizationMachineCallCoverage"];
-			pilotMachineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
-			pilotMachineCallsList: OrganizationMachineRuntime["organizationMachineCallsList"];
-			pilotMachineTediCalls: OrganizationMachineRuntime["organizationMachineTediCalls"];
-			pilotMachineCommandStop: OrganizationMachineRuntime["organizationMachineCommandStop"];
-			pilotMachineCommandRecover: OrganizationMachineRuntime["organizationMachineCommandRecover"];
-			pilotMachineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
-			pilotMachineLeaseAcquire: OrganizationMachineRuntime["organizationMachineLeaseAcquire"];
+			machineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
+			machineCallCoverage: OrganizationMachineRuntime["organizationMachineCallCoverage"];
+			machineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
+			machineCallsList: OrganizationMachineRuntime["organizationMachineCallsList"];
+			machineTediCalls: OrganizationMachineRuntime["organizationMachineTediCalls"];
+			machineCommandStop: OrganizationMachineRuntime["organizationMachineCommandStop"];
+			machineCommandRecover: OrganizationMachineRuntime["organizationMachineCommandRecover"];
+			machineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
+			machineLeaseAcquire: OrganizationMachineRuntime["organizationMachineLeaseAcquire"];
 			saveWorkstationLeaseRefs: OrganizationMachineRuntime["saveWorkstationLeaseRefs"];
 			readWorkstationLeaseRefs: OrganizationMachineRuntime["readWorkstationLeaseRefs"];
-			pilotMachineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
-			pilotMachineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
+			machineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
+			machineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
 		};
 	}
 
@@ -81,11 +81,11 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineCallCreate"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineCallCreate(input);
+		return this.#interactionStore(input.orgId).machineCallCreate(input);
 	}
 
 	organizationMachineCallCoverage(input: { orgId: string; ids: string[] }) {
-		return this.#interactionStore(input.orgId).pilotMachineCallCoverage(input);
+		return this.#interactionStore(input.orgId).machineCallCoverage(input);
 	}
 
 	organizationMachineCallRead(
@@ -93,7 +93,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineCallRead"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineCallRead(input);
+		return this.#interactionStore(input.orgId).machineCallRead(input);
 	}
 
 	organizationMachineCallsList(
@@ -101,7 +101,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineCallsList"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineCallsList(input);
+		return this.#interactionStore(input.orgId).machineCallsList(input);
 	}
 
 	organizationMachineTediCalls(
@@ -109,7 +109,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineTediCalls"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineTediCalls(input);
+		return this.#interactionStore(input.orgId).machineTediCalls(input);
 	}
 
 	organizationMachineCommandStop(
@@ -117,7 +117,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineCommandStop"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineCommandStop(input);
+		return this.#interactionStore(input.orgId).machineCommandStop(input);
 	}
 
 	organizationMachineCommandRecover(
@@ -125,9 +125,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineCommandRecover"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineCommandRecover(
-			input,
-		);
+		return this.#interactionStore(input.orgId).machineCommandRecover(input);
 	}
 
 	organizationMachineClaim(
@@ -135,7 +133,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineClaim"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineClaim(input);
+		return this.#interactionStore(input.orgId).machineClaim(input);
 	}
 
 	organizationMachineLeaseAcquire(
@@ -143,7 +141,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineLeaseAcquire"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineLeaseAcquire(input);
+		return this.#interactionStore(input.orgId).machineLeaseAcquire(input);
 	}
 
 	organizationMachineStateExport(
@@ -151,7 +149,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineStateExport"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineStateExport(input);
+		return this.#interactionStore(input.orgId).machineStateExport(input);
 	}
 
 	organizationMachineStateRestore(
@@ -159,7 +157,7 @@ export abstract class OrganizationServiceRpc
 			OrganizationMachineRuntime["organizationMachineStateRestore"]
 		>[0],
 	) {
-		return this.#interactionStore(input.orgId).pilotMachineStateRestore(input);
+		return this.#interactionStore(input.orgId).machineStateRestore(input);
 	}
 
 	saveWorkstationLeaseRefs(

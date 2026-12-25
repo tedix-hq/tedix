@@ -68,7 +68,7 @@ const transientReadFailure =
 	"D1_ERROR: Failed to parse body as JSON, got: Error: Network connection lost.";
 
 describe("kernel runtime router: child-evidence", () => {
-	it("requires a parent conversation grant before serving evidence or history through the personal pilot", async () => {
+	it("requires a parent conversation grant before serving evidence or history", async () => {
 		const conversationId = "home:private";
 		const runId = "private-parent";
 		const owner = { organizationId: ORG_ID, userId: "someone-else" };

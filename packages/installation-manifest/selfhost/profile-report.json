@@ -233,6 +233,14 @@
 			"followUp": "platform"
 		},
 		{
+			"app": "api",
+			"key": "oidc_tokens",
+			"binding": "AZURE_BILLING_OIDC",
+			"category": "Worker identity token",
+			"reason": "the runtime does not provide this binding",
+			"followUp": "platform"
+		},
+		{
 			"app": "os",
 			"key": "services",
 			"binding": "OS_SESSION_BROKER",

@@ -23,7 +23,7 @@ type StoreEnv = CoreStoreEnv & {
 	DO_JURISDICTION?: string;
 };
 
-export interface InteractionStorePilotHost {
+export interface InteractionStoreHost {
 	store(orgId: string): SqlStorage;
 	serialized<T>(operation: () => Promise<T>): Promise<T>;
 	withShared<T>(operation: (db: DbQueryClient) => Promise<T>): Promise<T>;
@@ -37,7 +37,7 @@ export interface InteractionStorePilotHost {
 export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	#initialized = false;
 
-	readonly #pilotHost: InteractionStorePilotHost = {
+	readonly #host: InteractionStoreHost = {
 		store: (orgId) => this.#store(orgId),
 		serialized: (operation) => this.#serialized(operation),
 		withShared: (operation) => this.#withShared(operation),
@@ -71,74 +71,62 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return storeCensus(this.ctx.storage.sql);
 	}
 
-	pilotMachineCallCreate(
-		input: Parameters<typeof machines.pilotMachineCallCreate>[1],
-	) {
-		return machines.pilotMachineCallCreate(this.#pilotHost, input);
+	machineCallCreate(input: Parameters<typeof machines.machineCallCreate>[1]) {
+		return machines.machineCallCreate(this.#host, input);
 	}
 
-	pilotMachineCallRead(
-		input: Parameters<typeof machines.pilotMachineCallRead>[1],
-	) {
-		return machines.pilotMachineCallRead(this.#pilotHost, input);
+	machineCallRead(input: Parameters<typeof machines.machineCallRead>[1]) {
+		return machines.machineCallRead(this.#host, input);
 	}
 
-	pilotMachineCallsList(
-		input: Parameters<typeof machines.pilotMachineCallsList>[1],
-	) {
-		return machines.pilotMachineCallsList(this.#pilotHost, input);
+	machineCallsList(input: Parameters<typeof machines.machineCallsList>[1]) {
+		return machines.machineCallsList(this.#host, input);
 	}
 
-	pilotMachineTediCalls(
-		input: Parameters<typeof machines.pilotMachineTediCalls>[1],
-	) {
-		return machines.pilotMachineTediCalls(this.#pilotHost, input);
+	machineTediCalls(input: Parameters<typeof machines.machineTediCalls>[1]) {
+		return machines.machineTediCalls(this.#host, input);
 	}
 
-	pilotMachineCommandStop(
-		input: Parameters<typeof machines.pilotMachineCommandStop>[1],
-	) {
-		return machines.pilotMachineCommandStop(this.#pilotHost, input);
+	machineCommandStop(input: Parameters<typeof machines.machineCommandStop>[1]) {
+		return machines.machineCommandStop(this.#host, input);
 	}
 
-	pilotMachineCommandRecover(
-		input: Parameters<typeof machines.pilotMachineCommandRecover>[1],
+	machineCommandRecover(
+		input: Parameters<typeof machines.machineCommandRecover>[1],
 	) {
-		return machines.pilotMachineCommandRecover(this.#pilotHost, input);
+		return machines.machineCommandRecover(this.#host, input);
 	}
 
-	pilotMachineClaim(input: Parameters<typeof machines.pilotMachineClaim>[1]) {
-		return machines.pilotMachineClaim(this.#pilotHost, input);
+	machineClaim(input: Parameters<typeof machines.machineClaim>[1]) {
+		return machines.machineClaim(this.#host, input);
 	}
 
-	pilotMachineLeaseAcquire(
-		input: Parameters<typeof machines.pilotMachineLeaseAcquire>[1],
+	machineLeaseAcquire(
+		input: Parameters<typeof machines.machineLeaseAcquire>[1],
 	) {
-		return machines.pilotMachineLeaseAcquire(this.#pilotHost, input);
+		return machines.machineLeaseAcquire(this.#host, input);
 	}
 
 	saveWorkstationLeaseRefs(
 		input: Parameters<typeof machines.saveWorkstationLeaseRefs>[1],
 	) {
-		return machines.saveWorkstationLeaseRefs(this.#pilotHost, input);
+		return machines.saveWorkstationLeaseRefs(this.#host, input);
 	}
 
 	readWorkstationLeaseRefs(
 		input: Parameters<typeof machines.readWorkstationLeaseRefs>[1],
 	) {
-		return machines.readWorkstationLeaseRefs(this.#pilotHost, input);
+		return machines.readWorkstationLeaseRefs(this.#host, input);
 	}
 
-	pilotMachineStateExport(
-		input: Parameters<typeof machines.pilotMachineStateExport>[1],
-	) {
-		return machines.pilotMachineStateExport(this.#pilotHost, input);
+	machineStateExport(input: Parameters<typeof machines.machineStateExport>[1]) {
+		return machines.machineStateExport(this.#host, input);
 	}
 
-	pilotMachineStateRestore(
-		input: Parameters<typeof machines.pilotMachineStateRestore>[1],
+	machineStateRestore(
+		input: Parameters<typeof machines.machineStateRestore>[1],
 	) {
-		return machines.pilotMachineStateRestore(this.#pilotHost, input);
+		return machines.machineStateRestore(this.#host, input);
 	}
 
 	// A preflight must not initialize the schema or run its cleanup statements.
@@ -182,7 +170,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		});
 	}
 
-	pilotMachineCallCoverage({ orgId, ids }: { orgId: string; ids: string[] }) {
+	machineCallCoverage({ orgId, ids }: { orgId: string; ids: string[] }) {
 		this.#assertOwner(orgId);
 		if (ids.length > 500) throw new Error("Too many machine call ids");
 		const { sql } = this.ctx.storage;

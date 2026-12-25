@@ -134,7 +134,9 @@ async function generate(argv: string[]): Promise<void> {
 			`--store must be one of: ${Object.keys(STORES).join(", ")}`,
 		);
 	const args = argv.filter(
-		(arg, i) => arg !== "--check" && i !== storeAt && i !== storeAt + 1,
+		(arg, i) =>
+			arg !== "--check" &&
+			(storeAt < 0 || (i !== storeAt && i !== storeAt + 1)),
 	);
 	// --check covers every store; generation targets one (TenantStore by default).
 	const stores = check

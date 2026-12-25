@@ -24,7 +24,7 @@ export async function readConversationSessionPolicyLayer(
 		organizationId: string;
 		conversationId: string | undefined;
 		targetTediId: string | null | undefined;
-		/** Rows the workspace pilot already read after the grant check. */
+		/** Rows the caller already read after the grant check. */
 		projectedPolicies?: Awaited<
 			ReturnType<typeof listConversationSessionPolicies>
 		>;

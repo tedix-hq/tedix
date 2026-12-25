@@ -6,7 +6,7 @@
  *     --mcp https://tedix.<mcp-host>/mcp --workspace <workspaceId> \
  *     --question "Read-only check: ..."
  *
- * Prints time to first streamed text, total time, steps, and the answer. The
+ * Prints time to first streamed text, total time, and the answer. The
  * token is any bearer the gateway accepts for the organization that owns the
  * workspace (for example the one `tedix -w connect` holds).
  */
@@ -100,7 +100,6 @@ console.log(
 			status: outcome.status,
 			firstTokenMs: firstText ? Date.parse(firstText.at) - t0 : null,
 			totalMs: finished ? Date.parse(finished.at) - t0 : finishedAt - sentAt,
-			steps: finished?.data.steps ?? null,
 			codeRuns: mine.filter((event) => event.type === "code_finished").length,
 			changeRecords: mine.filter((event) => event.type === "change_recorded")
 				.length,

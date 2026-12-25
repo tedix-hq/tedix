@@ -26,7 +26,7 @@ export function organizationMachineRuntime(bindings: object) {
 	return WORKSPACE_RUNTIME;
 }
 
-export function pilotCallToRow(
+export function storeCallToRow(
 	orgId: string,
 	call: OrganizationMachineCall,
 ): MachineToolCallRow {
@@ -54,7 +54,7 @@ export async function createQueuedMachineCall(
 			requestedById: params.requestedBy.id,
 		},
 	});
-	return call ? pilotCallToRow(params.orgId, call) : null;
+	return call ? storeCallToRow(params.orgId, call) : null;
 }
 
 export async function readQueuedMachineCall(
@@ -64,7 +64,7 @@ export async function readQueuedMachineCall(
 	const call = await organizationMachineRuntime(
 		deps.env as object,
 	).organizationMachineCallRead(params);
-	return call && pilotCallToRow(params.orgId, call);
+	return call && storeCallToRow(params.orgId, call);
 }
 
 export async function listQueuedMachineCalls(

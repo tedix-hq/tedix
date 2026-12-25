@@ -10,7 +10,7 @@ const now = "2026-12-01T12:00:00.000Z";
 
 test("wake pages continue past acknowledged rows and an exact retry keeps the first receipt", async () => {
 	const db = coreSql.db;
-	const organizationId = "interaction-pilot";
+	const organizationId = "interaction-store";
 	const conversationId = "parent";
 	const wakes = Array.from({ length: 51 }, (_, index) => ({
 		id: `wake-${String(index).padStart(2, "0")}`,

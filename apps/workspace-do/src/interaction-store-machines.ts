@@ -14,11 +14,11 @@ import {
 	saveLeaseRefs,
 } from "./organization-machine-leases";
 import { exportState, restoreState } from "./organization-machine-state";
-import type { InteractionStorePilotHost } from "./organization-interaction-store";
+import type { InteractionStoreHost } from "./organization-interaction-store";
 
 /** Run one machine-state step serialized. */
-export function withPilotTransaction<T>(
-	host: InteractionStorePilotHost,
+export function withStoreTransaction<T>(
+	host: InteractionStoreHost,
 	orgId: string,
 	operation: (sql: SqlStorage) => T,
 ): Promise<T> {
@@ -28,13 +28,13 @@ export function withPilotTransaction<T>(
 	);
 }
 
-export function pilotMachineCallCreate(
-	host: InteractionStorePilotHost,
+export function machineCallCreate(
+	host: InteractionStoreHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineCallCreate"]
 	>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		createCall(sql, {
 			call: input.call,
 			maxWaiting: input.maxWaiting,
@@ -43,46 +43,46 @@ export function pilotMachineCallCreate(
 	);
 }
 
-export function pilotMachineCallRead(
-	host: InteractionStorePilotHost,
+export function machineCallRead(
+	host: InteractionStoreHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineCallRead"]
 	>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		readCall(sql, input.id, input.at ?? new Date().toISOString()),
 	);
 }
 
-export function pilotMachineCallsList(
-	host: InteractionStorePilotHost,
+export function machineCallsList(
+	host: InteractionStoreHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineCallsList"]
 	>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		listCalls(sql, input),
 	);
 }
 
-export function pilotMachineTediCalls(
-	host: InteractionStorePilotHost,
+export function machineTediCalls(
+	host: InteractionStoreHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineTediCalls"]
 	>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		listTediCalls(sql, input),
 	);
 }
 
-export function pilotMachineCommandStop(
-	host: InteractionStorePilotHost,
+export function machineCommandStop(
+	host: InteractionStoreHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineCommandStop"]
 	>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		stopPendingCommand(
 			sql,
 			input.id,
@@ -92,71 +92,71 @@ export function pilotMachineCommandStop(
 	);
 }
 
-export function pilotMachineCommandRecover(
-	host: InteractionStorePilotHost,
+export function machineCommandRecover(
+	host: InteractionStoreHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineCommandRecover"]
 	>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		recoverCommand(sql, input),
 	);
 }
 
-export function pilotMachineClaim(
-	host: InteractionStorePilotHost,
+export function machineClaim(
+	host: InteractionStoreHost,
 	input: Parameters<OrganizationMachineRuntime["organizationMachineClaim"]>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		claimRound(sql, { ...input, at: input.at ?? new Date().toISOString() }),
 	);
 }
 
-export function pilotMachineLeaseAcquire(
-	host: InteractionStorePilotHost,
+export function machineLeaseAcquire(
+	host: InteractionStoreHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineLeaseAcquire"]
 	>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		acquireConnectionLease(sql, input),
 	);
 }
 
 export function saveWorkstationLeaseRefs(
-	host: InteractionStorePilotHost,
+	host: InteractionStoreHost,
 	input: Parameters<OrganizationMachineRuntime["saveWorkstationLeaseRefs"]>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		saveLeaseRefs(sql, input),
 	);
 }
 
 export function readWorkstationLeaseRefs(
-	host: InteractionStorePilotHost,
+	host: InteractionStoreHost,
 	input: Parameters<OrganizationMachineRuntime["readWorkstationLeaseRefs"]>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		readLeaseRefs(sql, input.leaseId, input.revision),
 	);
 }
 
-export function pilotMachineStateExport(
-	host: InteractionStorePilotHost,
+export function machineStateExport(
+	host: InteractionStoreHost,
 	input: { orgId: string },
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) =>
+	return withStoreTransaction(host, input.orgId, (sql) =>
 		exportState(sql, input.orgId),
 	);
 }
 
-export function pilotMachineStateRestore(
-	host: InteractionStorePilotHost,
+export function machineStateRestore(
+	host: InteractionStoreHost,
 	input: Parameters<
 		OrganizationMachineRuntime["organizationMachineStateRestore"]
 	>[0],
 ) {
-	return withPilotTransaction(host, input.orgId, (sql) => {
+	return withStoreTransaction(host, input.orgId, (sql) => {
 		// A refusal is returned, so it never breaks the object's input gate.
 		if (!input.authorizedBy)
 			return { refused: "A restore needs the person who authorized it" };

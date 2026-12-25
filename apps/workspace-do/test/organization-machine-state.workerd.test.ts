@@ -3,7 +3,7 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
 
-const orgId = "interaction-pilot";
+const orgId = "interaction-store";
 const at = "2026-12-01T12:00:00.000Z";
 const later = "2026-12-01T12:00:05.000Z";
 
@@ -20,8 +20,7 @@ function store(owner: string) {
 			OrganizationInteractionStore,
 			Extract<
 				keyof OrganizationInteractionStore,
-				| `pilotMachine${string}`
-				| `pilotWorkstation${string}`
+				| `machine${string}`
 				| "saveWorkstationLeaseRefs"
 				| "readWorkstationLeaseRefs"
 				| "copyInlineLeaseBodies"
@@ -42,7 +41,7 @@ const call = (id: string) => ({
 test("history preflight counts only this organization's copies without initializing an idle store", async () => {
 	const owner = store(orgId);
 	const ids = ["local", "shared"];
-	expect(await owner.pilotMachineCallCoverage({ orgId, ids })).toBe(0);
+	expect(await owner.machineCallCoverage({ orgId, ids })).toBe(0);
 	await runInDurableObject(owner, (_, state) => {
 		expect(
 			state.storage.sql
@@ -50,16 +49,16 @@ test("history preflight counts only this organization's copies without initializ
 				.toArray(),
 		).toEqual([]);
 	});
-	await owner.pilotMachineCallCreate({
+	await owner.machineCallCreate({
 		orgId,
 		call: call("local"),
 		maxWaiting: 20,
 		at,
 	});
-	expect(await owner.pilotMachineCallCoverage({ orgId, ids })).toBe(1);
+	expect(await owner.machineCallCoverage({ orgId, ids })).toBe(1);
 	await runInDurableObject(owner, (instance) => {
 		expect(() =>
-			(instance as OrganizationInteractionStore).pilotMachineCallCoverage({
+			(instance as OrganizationInteractionStore).machineCallCoverage({
 				orgId: "other",
 				ids,
 			}),
@@ -73,7 +72,7 @@ test("the organization queue recovers a never-claimed command only once; Stop wi
 	const reconnectedAt = "2026-12-01T12:01:20.000Z";
 	const deadline = "2026-12-01T12:03:00.000Z";
 	const create = (id: string) =>
-		owner.pilotMachineCallCreate({
+		owner.machineCallCreate({
 			orgId,
 			call: {
 				...call(id),
@@ -88,9 +87,9 @@ test("the organization queue recovers a never-claimed command only once; Stop wi
 			at,
 		});
 	const read = (id: string, now = reconnectedAt) =>
-		owner.pilotMachineCallRead({ orgId, id, at: now });
+		owner.machineCallRead({ orgId, id, at: now });
 	const recover = (id: string) =>
-		owner.pilotMachineCommandRecover({
+		owner.machineCommandRecover({
 			orgId,
 			id,
 			firstExpiry,
@@ -108,7 +107,7 @@ test("the organization queue recovers a never-claimed command only once; Stop wi
 		claimedAt: null,
 	});
 	expect(
-		await owner.pilotMachineCommandStop({
+		await owner.machineCommandStop({
 			orgId,
 			id: "stopped",
 			at: reconnectedAt,
@@ -121,7 +120,7 @@ test("the organization queue recovers a never-claimed command only once; Stop wi
 		false,
 	]);
 	const claim = (deviceId: string) =>
-		owner.pilotMachineClaim({
+		owner.machineClaim({
 			orgId,
 			machineName: "mac",
 			reporterId: "runner",
@@ -142,13 +141,13 @@ test("a typed line without an answer ends as unknown, not as not run", async () 
 	const machineName = "terminal-mac";
 	const late = "2026-12-01T12:10:00.000Z";
 	for (const tool of ["terminal_write", "terminal_read"] as const)
-		await owner.pilotMachineCallCreate({
+		await owner.machineCallCreate({
 			orgId,
 			call: { ...call(tool), machineName, tool },
 			maxWaiting: 20,
 			at,
 		});
-	await owner.pilotMachineClaim({
+	await owner.machineClaim({
 		orgId,
 		machineName,
 		reporterId: "runner",
@@ -156,20 +155,20 @@ test("a typed line without an answer ends as unknown, not as not run", async () 
 		at,
 	});
 	expect(
-		await owner.pilotMachineCallRead({ orgId, id: "terminal_write", at: late }),
+		await owner.machineCallRead({ orgId, id: "terminal_write", at: late }),
 	).toMatchObject({
 		status: "failed",
 		error: expect.stringMatching(/^Unknown whether this was typed/),
 	});
 	expect(
-		await owner.pilotMachineCallRead({ orgId, id: "terminal_read", at: late }),
+		await owner.machineCallRead({ orgId, id: "terminal_read", at: late }),
 	).toMatchObject({ error: "The machine did not answer in time" });
 });
 
 test("a local chat streams only from the runner signed in as its sender", async () => {
 	const owner = store(orgId);
 	const callId = "local-chat";
-	await owner.pilotMachineCallCreate({
+	await owner.machineCallCreate({
 		orgId,
 		call: { ...call(callId), tool: "run_local_chat_turn" },
 		maxWaiting: 20,
@@ -177,9 +176,9 @@ test("a local chat streams only from the runner signed in as its sender", async 
 	});
 	const round = (
 		reporterAccount: string,
-		results?: Parameters<typeof owner.pilotMachineClaim>[0]["results"],
+		results?: Parameters<typeof owner.machineClaim>[0]["results"],
 	) =>
-		owner.pilotMachineClaim({
+		owner.machineClaim({
 			orgId,
 			machineName: "mac",
 			reporterId: "runner",
@@ -192,8 +191,7 @@ test("a local chat streams only from the runner signed in as its sender", async 
 	expect(await round("user:person")).toMatchObject({ calls: [{ id: callId }] });
 	const partial = { callId, ok: true, partial: true as const, result: "Hello" };
 	await round("user:other", [partial]);
-	const read = () =>
-		owner.pilotMachineCallRead({ orgId, id: callId, at: later });
+	const read = () => owner.machineCallRead({ orgId, id: callId, at: later });
 	expect(await read()).toMatchObject({ status: "claimed", result: null });
 	expect(await round("user:person", [partial])).toMatchObject({
 		storedCalls: [],
@@ -213,14 +211,14 @@ test("a superseded lease epoch claims and stores nothing; the answer is acknowle
 		reporterId,
 		openedAt: 1,
 	});
-	await owner.pilotMachineLeaseAcquire(lease(1, "a"));
-	await owner.pilotMachineCallCreate({
+	await owner.machineLeaseAcquire(lease(1, "a"));
+	await owner.machineCallCreate({
 		orgId,
 		call: call("c1"),
 		maxWaiting: 20,
 		at,
 	});
-	const first = await owner.pilotMachineClaim({
+	const first = await owner.machineClaim({
 		orgId,
 		machineName: "mac",
 		reporterId: "a",
@@ -233,13 +231,13 @@ test("a superseded lease epoch claims and stores nothing; the answer is acknowle
 	expect(first.calls.map((c) => c.id)).toEqual(["c1"]);
 
 	// A competing connection takes the lease; the old epoch is refused whole.
-	expect(await owner.pilotMachineLeaseAcquire(lease(2, "b"))).toEqual({
+	expect(await owner.machineLeaseAcquire(lease(2, "b"))).toEqual({
 		current: true,
 	});
-	expect(await owner.pilotMachineLeaseAcquire(lease(1, "a"))).toEqual({
+	expect(await owner.machineLeaseAcquire(lease(1, "a"))).toEqual({
 		current: false,
 	});
-	const stale = await owner.pilotMachineClaim({
+	const stale = await owner.machineClaim({
 		orgId,
 		machineName: "mac",
 		reporterId: "a",
@@ -250,11 +248,11 @@ test("a superseded lease epoch claims and stores nothing; the answer is acknowle
 	});
 	expect(stale).toEqual({ fenced: true });
 	expect(
-		(await owner.pilotMachineCallRead({ orgId, id: "c1", at: later }))?.status,
+		(await owner.machineCallRead({ orgId, id: "c1", at: later }))?.status,
 	).toBe("claimed");
 
 	// The reporter that does not own the claim is not acknowledged.
-	const other = await owner.pilotMachineClaim({
+	const other = await owner.machineClaim({
 		orgId,
 		machineName: "mac",
 		reporterId: "b",
@@ -276,30 +274,29 @@ test("a superseded lease epoch claims and stores nothing; the answer is acknowle
 		results: [{ callId: "c1", ok: true, result: "x" }],
 		at: later,
 	};
-	const stored = await owner.pilotMachineClaim(owned);
+	const stored = await owner.machineClaim(owned);
 	if (stored.fenced) throw new Error("unreachable");
 	expect(stored.answeredCallIds).toEqual(["c1"]);
 	expect(stored.storedCalls).toHaveLength(1);
-	const resent = await owner.pilotMachineClaim(owned);
+	const resent = await owner.machineClaim(owned);
 	if (resent.fenced) throw new Error("unreachable");
 	expect(resent.answeredCallIds).toEqual(["c1"]);
 	expect(resent.storedCalls).toEqual([]);
 
 	// An answer arriving after its call timed out was not stored, so it is
 	// not acknowledged even though this reporter held the claim.
-	await owner.pilotMachineCallCreate({
+	await owner.machineCallCreate({
 		orgId,
 		call: call("c2"),
 		maxWaiting: 20,
 		at,
 	});
-	await owner.pilotMachineClaim({ ...owned, results: [] });
+	await owner.machineClaim({ ...owned, results: [] });
 	const nextDay = "2026-12-02T12:00:00.000Z";
 	expect(
-		(await owner.pilotMachineCallRead({ orgId, id: "c2", at: nextDay }))
-			?.status,
+		(await owner.machineCallRead({ orgId, id: "c2", at: nextDay }))?.status,
 	).toBe("failed");
-	const late = await owner.pilotMachineClaim({
+	const late = await owner.machineClaim({
 		...owned,
 		results: [{ callId: "c2", ok: true, result: "late" }],
 		at: nextDay,
@@ -311,7 +308,7 @@ test("a superseded lease epoch claims and stores nothing; the answer is acknowle
 
 test("restore rebuilds queue and lease payloads exactly, never reopens a call, and repeats safely", async () => {
 	const source = store(orgId);
-	await source.pilotMachineLeaseAcquire({
+	await source.machineLeaseAcquire({
 		orgId,
 		machineName: "mac",
 		epoch: 3,
@@ -319,13 +316,13 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		openedAt: 1,
 	});
 	for (const id of ["c1", "c2"])
-		await source.pilotMachineCallCreate({
+		await source.machineCallCreate({
 			orgId,
 			call: call(id),
 			maxWaiting: 20,
 			at,
 		});
-	await source.pilotMachineClaim({
+	await source.machineClaim({
 		orgId,
 		machineName: "mac",
 		reporterId: "a",
@@ -354,7 +351,7 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	expect(await source.leaseRevisionBackup(orgId, [body.leaseId])).toEqual(
 		previous,
 	);
-	const snapshot = await source.pilotMachineStateExport({ orgId });
+	const snapshot = await source.machineStateExport({ orgId });
 	expect(snapshot.leasePayloadRevisions).toMatchObject([{ revision }]);
 	expect(snapshot.calls).toHaveLength(2);
 
@@ -370,20 +367,20 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 			state.storage.sql.exec(`DELETE FROM ${table}`);
 	});
 	const target = source;
-	await target.pilotMachineCallCreate({
+	await target.machineCallCreate({
 		orgId,
 		call: call("c1"),
 		maxWaiting: 20,
 		at,
 	});
-	await target.pilotMachineClaim({
+	await target.machineClaim({
 		orgId,
 		machineName: "mac",
 		reporterId: "z",
 		limit: 1,
 		at,
 	});
-	await target.pilotMachineClaim({
+	await target.machineClaim({
 		orgId,
 		machineName: "mac",
 		reporterId: "z",
@@ -397,14 +394,14 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		authorizedBy: "admin",
 		snapshot,
 	};
-	const first = await target.pilotMachineStateRestore(restore);
+	const first = await target.machineStateRestore(restore);
 	if ("refused" in first) throw new Error(first.refused);
 	expect(first.replayed).toBe(false);
 	expect(first.leasePayloads).toBe(1);
-	const again = await target.pilotMachineStateRestore(restore);
+	const again = await target.machineStateRestore(restore);
 	expect(again).toEqual({ ...first, replayed: true });
 
-	const copy = await target.pilotMachineStateExport({ orgId });
+	const copy = await target.machineStateExport({ orgId });
 	expect(copy.leasePayloadRevisions).toEqual(snapshot.leasePayloadRevisions);
 	expect(
 		await target.readWorkstationLeaseRefs({
@@ -424,21 +421,21 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	expect(copy.connectionLeases).toEqual(snapshot.connectionLeases);
 
 	// A new restore into a store already holding the same revisions succeeds.
-	const repeat = await target.pilotMachineStateRestore({
+	const repeat = await target.machineStateRestore({
 		...restore,
 		restoreId: "restore-4",
 	});
 	if ("refused" in repeat) throw new Error(repeat.refused);
 
 	expect(
-		await target.pilotMachineStateRestore({
+		await target.machineStateRestore({
 			...restore,
 			restoreId: "restore-2",
 			authorizedBy: "",
 		}),
 	).toHaveProperty("refused");
 	expect(
-		await target.pilotMachineStateRestore({
+		await target.machineStateRestore({
 			...restore,
 			restoreId: "restore-3",
 			snapshot: { ...snapshot, orgId: "other" },
@@ -452,7 +449,7 @@ test("a claim round deletes finished calls past the retention window and keeps o
 	const iso = (ms: number) => new Date(ms).toISOString();
 	const start = Date.parse(at);
 	const round = (reporterId: string, now: number) =>
-		owner.pilotMachineClaim({
+		owner.machineClaim({
 			orgId,
 			machineName: "mac",
 			reporterId,
@@ -460,7 +457,7 @@ test("a claim round deletes finished calls past the retention window and keeps o
 			at: iso(now),
 		});
 	const make = (id: string, now: number) =>
-		owner.pilotMachineCallCreate({
+		owner.machineCallCreate({
 			orgId,
 			call: call(id),
 			maxWaiting: 20,
@@ -470,7 +467,7 @@ test("a claim round deletes finished calls past the retention window and keeps o
 	await make("old-done", start);
 	await make("old-failed", start);
 	await round("runner", start + 1000);
-	await owner.pilotMachineClaim({
+	await owner.machineClaim({
 		orgId,
 		machineName: "mac",
 		reporterId: "runner",
@@ -486,7 +483,7 @@ test("a claim round deletes finished calls past the retention window and keeps o
 	// Day 29: the finished ones are still inside the window.
 	await round("runner", start + 29 * day);
 	const calls = () =>
-		owner.pilotMachineCallsList({
+		owner.machineCallsList({
 			orgId,
 			from: iso(start - day),
 			until: iso(start + 60 * day),
@@ -500,7 +497,7 @@ test("a claim round deletes finished calls past the retention window and keeps o
 	await make("claimed", start + 31 * day - 1000);
 	await round("runner", start + 31 * day - 500);
 	await make("pending", start + 31 * day - 400);
-	await owner.pilotMachineClaim({
+	await owner.machineClaim({
 		orgId,
 		machineName: "other",
 		reporterId: "runner",
@@ -517,7 +514,7 @@ test("a claim round deletes finished calls past the retention window and keeps o
 test("the scorecard counts only tedi calls queued inside its window", async () => {
 	const owner = store(orgId);
 	const make = (id: string, requestedByType: "tedi" | "user", at: string) =>
-		owner.pilotMachineCallCreate({
+		owner.machineCallCreate({
 			orgId,
 			call: { ...call(id), requestedByType, requestedById: "t1" },
 			maxWaiting: 20,
@@ -528,7 +525,7 @@ test("the scorecard counts only tedi calls queued inside its window", async () =
 	await make("person", "user", "2026-12-01T11:00:00.000Z");
 	await make("after", "tedi", "2026-12-01T12:00:00.001Z");
 	expect(
-		await owner.pilotMachineTediCalls({
+		await owner.machineTediCalls({
 			orgId,
 			from: "2026-11-30T12:00:00.000Z",
 			until: "2026-12-01T12:00:00.000Z",
