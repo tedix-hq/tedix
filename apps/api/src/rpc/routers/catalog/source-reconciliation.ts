@@ -219,6 +219,7 @@ export const reconcileCatalogAppProcedure = fleetCatalogOs.reconcileApp
 					context,
 					catalogApp,
 					mcpServerUrl,
+					baseApp?.organizationId,
 				);
 				firstPartyRelease = drift.firstPartyRelease;
 				pushReconcileStage(

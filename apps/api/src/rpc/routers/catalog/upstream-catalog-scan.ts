@@ -37,6 +37,7 @@ export async function scanUpstreamCatalogAppNow(
 	context: BaseContext,
 	catalogApp: CatalogAppRecord,
 	mcpServerUrl: string,
+	baseOrganizationId: string | null | undefined,
 ): Promise<{
 	addedTools: number;
 	changedTools: number;
@@ -57,8 +58,7 @@ export async function scanUpstreamCatalogAppNow(
 		await import("@tedix/db/queries/catalog/get-app");
 	const fetchFn = createCatalogScanFetch(mcpServerUrl, context.env, () =>
 		resolveCatalogBuilderSite(db, {
-			catalogAppId: catalogApp.id,
-			organizationId: catalogApp.scanOrganizationId,
+			organizationId: baseOrganizationId ?? catalogApp.scanOrganizationId,
 		}),
 	);
 	const headers = fetchFn

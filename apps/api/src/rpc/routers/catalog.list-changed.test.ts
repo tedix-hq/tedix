@@ -350,6 +350,12 @@ describe("catalog reconcile aggregate cache activation", () => {
 	it("activates refreshed schemas and resolves drift before returning", async () => {
 		const { client, flush, purges } = makeHarness();
 		await reconcile(client, { dryRun: false });
+		expect(mocks.scanUpstreamCatalogAppNow).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ id: CATALOG_APP_ID }),
+			"https://builder.tedix.dev/mcp",
+			"org-base",
+		);
 		expect(purges).toContain(SCHEMA_SYNC_PURGE);
 		expect(mocks.resolveDriftReport).toHaveBeenCalledExactlyOnceWith(
 			{},
