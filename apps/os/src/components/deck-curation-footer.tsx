@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -22,7 +23,7 @@ export function DeckCurationFooter() {
 	const client = useQueryClient();
 	const status = useQuery({
 		...osQuery.attention.getDeckPipelineStatus.queryOptions({ input: {} }),
-		refetchInterval: 5 * 60_000,
+		meta: LIVE_QUERY_META,
 	});
 	const [pendingRule, setPendingRule] = useState<{
 		id: string;

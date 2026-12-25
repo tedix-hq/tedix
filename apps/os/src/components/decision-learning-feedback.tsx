@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
@@ -15,7 +16,7 @@ export function DecisionLearningFeedback({
 }) {
 	const query = useQuery({
 		...osQuery.learningFeedback.model.queryOptions({ input: {} }),
-		refetchInterval: 60000,
+		meta: LIVE_QUERY_META,
 	});
 	const client = useQueryClient();
 	const [busy, setBusy] = useState(false);

@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { LoadError } from "@/components/kumo/alert";
@@ -9,7 +10,7 @@ export function DecisionClassCalibration({ classId }: { classId: string }) {
 			input: { classId },
 		}),
 		staleTime: 30000,
-		refetchInterval: 60000,
+		meta: LIVE_QUERY_META,
 	});
 	if (calibration.isError)
 		return (

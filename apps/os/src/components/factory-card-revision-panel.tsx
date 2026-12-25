@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -104,11 +105,13 @@ export function FactoryCardRevisionPanel({
 			initialPageParam: undefined,
 			getNextPageParam: (page) => page.nextBeforeRevision ?? undefined,
 		}),
+		meta: LIVE_QUERY_META,
+		// Only while a revision is generating: its progress announces nothing.
 		refetchInterval: (query) =>
 			!document.hidden &&
 			(optimistic || query.state.data?.pages[0]?.pending.length)
 				? 2000
-				: 120000,
+				: false,
 	});
 	const pending =
 		optimistic ||

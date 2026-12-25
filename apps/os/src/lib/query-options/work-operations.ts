@@ -205,7 +205,7 @@ export const agentSessionRequestsQueryOptions = () =>
 export const workProjectContributorsQueryOptions = (projectId: string) =>
 	osQuery.workAgentSessions.contributors.queryOptions({
 		input: { projectId },
-		refetchInterval: WORK_AGENT_SESSIONS_REFETCH_MS,
+		meta: LIVE_QUERY_META,
 		refetchOnWindowFocus: true,
 	});
 

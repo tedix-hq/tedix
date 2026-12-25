@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { formatDateTime } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
@@ -35,7 +36,7 @@ export function LearnedToday({ timeZone }: { timeZone?: string }) {
 		...osQuery.agentTurnTriage.listLessons.queryOptions({
 			input: { limit: 100 },
 		}),
-		refetchInterval: 30_000,
+		meta: LIVE_QUERY_META,
 	});
 	if (query.isError)
 		return <Text tone="secondary">Learned today is unavailable.</Text>;

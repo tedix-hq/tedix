@@ -1,3 +1,4 @@
+import { announceCommittedSupervisorChange } from "../core-store/work-change";
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
 import { workAgentSessions } from "../schema-pg/core";
 import {
@@ -188,7 +189,11 @@ export async function reportWorkAgentSessionStatus(
 				),
 			);
 	}
-	return { row: current, changed: existing?.state !== current.state };
+	const changed = existing?.state !== current.state;
+	// Heartbeats that keep the state announce nothing.
+	if (changed)
+		announceCommittedSupervisorChange(params.organizationId, "sessions");
+	return { row: current, changed };
 }
 
 export interface ListWorkAgentSessionsParams {

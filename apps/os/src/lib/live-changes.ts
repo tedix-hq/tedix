@@ -153,6 +153,8 @@ function readsNamedBy(notice: LiveChangeNotice): QueryKey | undefined {
 	if (notice === "steps") return osQuery.workItems.listAttemptSteps.key();
 	if (notice === "activity")
 		return osQuery.osWorkspaces.workspaces.activity.key();
+	if (notice === "sessions")
+		return osQuery.workAgentSessions.contributors.key();
 	return undefined;
 }
 
