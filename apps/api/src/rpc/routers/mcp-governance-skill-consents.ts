@@ -130,6 +130,10 @@ export const issueSkillToolConsent = authOs.issueSkillToolConsent
 			org.descopeTenantId,
 			userId,
 			mount,
+			{
+				tediId: input.tediId,
+				skill: { id: skill.id, revision: skill.revision },
+			},
 		);
 		if (
 			expectedAccountRevision &&

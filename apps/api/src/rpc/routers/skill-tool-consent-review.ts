@@ -1,9 +1,14 @@
+import { ORPCError } from "@orpc/server";
 import { SkillToolConsentMountSchema } from "@tedix/api-contract/schemas/mcp-governance";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { resolveSkillMcpNamespaceSlugs } from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import {
+	CONNECTION_CONSUMER_NOT_GRANTED,
+	type ConsentReviewConsumer,
+} from "./connections/consumer-grant-resolution";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import { hasVerifiedUserScope } from "./mcp-governance-context";
 import { readLatestSkillToolConsent } from "@tedix/db/queries/skill-tool-consents";
@@ -170,13 +175,18 @@ export async function skillConsentRows(
 	return rows;
 }
 
-/** Both preview and issue must resolve exactly the account the gateway would use. */
+/**
+ * Both preview and issue must resolve exactly the account the gateway would use.
+ * The connection's own limits are checked for the reviewed tedi and skill
+ * revision; only the account's digest leaves this function, never a credential.
+ */
 export async function consentAccountRevision(
 	context: BaseContext,
 	organizationId: string,
 	descopeTenantId: string,
 	userId: string,
 	mount: NonNullable<Awaited<ReturnType<typeof readConsentMount>>>,
+	consentReview: ConsentReviewConsumer,
 ) {
 	const headers = new Headers(context.headers);
 	headers.set("X-Tedix-Mcp-Tool-Id", mount.sourceToolId);
@@ -192,6 +202,7 @@ export async function consentAccountRevision(
 			scope: "tenant",
 			includeAccountRevision: true,
 			delegatedToolUse: { appId: mount.sourceAppId, arguments: {} },
+			consentReview,
 		},
 	);
 	if (
@@ -259,6 +270,7 @@ export async function reviewSkillConsentRows(
 			if (instance) account = `${mount.providerId} · ${instance.label}`;
 		} else if (mount)
 			account = `${mount.providerId} · Default organization account`;
+		let accountRefusal: string | null = null;
 		const accountRevision =
 			account &&
 			mount &&
@@ -270,7 +282,15 @@ export async function reviewSkillConsentRows(
 						org.descopeTenantId,
 						userId,
 						mount,
-					).catch(() => null)
+						{ tediId, skill: { id: skill.id, revision: skill.revision } },
+					).catch((error: unknown) => {
+						if (
+							error instanceof ORPCError &&
+							error.data?.reason === CONNECTION_CONSUMER_NOT_GRANTED
+						)
+							accountRefusal = error.message;
+						return null;
+					})
 				: null;
 		tools.push({
 			...tool,
@@ -284,6 +304,7 @@ export async function reviewSkillConsentRows(
 					: account,
 			mountDigest: mount?.mountDigest ?? null,
 			accountRevision,
+			accountRefusal,
 		});
 	}
 	return tools;

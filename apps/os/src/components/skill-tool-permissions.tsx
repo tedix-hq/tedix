@@ -186,9 +186,8 @@ function PermissionRows({
 										!review.consentId &&
 										!review.accountRevision && (
 											<span>
-												Tedix could not check this account, so you cannot allow
-												the tool now. Check the account in Admin &gt;
-												Connections.
+												{review.accountRefusal ??
+													"Tedix could not check this account, so you cannot allow the tool now. Check the account in Admin > Connections."}
 											</span>
 										)}
 									{(review.consentId || review.accountRevision) && (

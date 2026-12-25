@@ -19,6 +19,12 @@ import {
 export const CONNECTION_CONSUMER_NOT_GRANTED =
 	"connection_consumer_not_granted";
 
+/** The tedi and exact skill revision a signed-in owner is reviewing a tool for. */
+export type ConsentReviewConsumer = {
+	tediId: string;
+	skill: { id: string; revision: number };
+};
+
 export async function enforceConnectionConsumerGrants(
 	context: BaseContext,
 	input: {
@@ -26,6 +32,11 @@ export async function enforceConnectionConsumerGrants(
 		providerId: string;
 		connectionInstanceId?: string;
 		personalUserId?: string;
+		/**
+		 * Check an organization connection's limits for this consumer instead of
+		 * the caller. Set only by a consent review that returns no credential.
+		 */
+		consentReview?: ConsentReviewConsumer;
 	},
 	ownerConsent?: "verified-owner-consent",
 ) {
@@ -78,6 +89,26 @@ export async function enforceConnectionConsumerGrants(
 	if (input.connectionInstanceId)
 		policies.push(await readPolicy(input.connectionInstanceId));
 	if (policies.every((policy) => !policy || policy.mode === "all")) return;
+	const reviewed = input.personalUserId ? undefined : input.consentReview;
+	if (reviewed) {
+		const listed = policies.every(
+			(policy) =>
+				!policy ||
+				policy.mode === "all" ||
+				policy.tediIds.includes(reviewed.tediId) ||
+				policy.skills.some(
+					(skill) =>
+						skill.id === reviewed.skill.id &&
+						skill.revision === reviewed.skill.revision,
+				),
+		);
+		if (listed) return;
+		throw createReasonedError(
+			ErrorCodes.FORBIDDEN,
+			CONNECTION_CONSUMER_NOT_GRANTED,
+			"This connection is limited to chosen tedis and skill revisions, and neither this tedi nor this skill revision is on the list. Add one in Admin > Connections, then try again.",
+		);
+	}
 	// The MCP edge strips public skill headers; only its trusted binding carries run provenance.
 	const runId =
 		context.authType === "service-binding" &&

@@ -86,6 +86,8 @@ export const ReviewedSkillToolSchema = SkillToolStatusSchema.extend({
 	account: z.string().nullable(),
 	mountDigest: SkillConsentDigestSchema.nullable(),
 	accountRevision: SkillConsentDigestSchema.nullable(),
+	/** Why the connection's own limits refuse this tedi and skill revision. */
+	accountRefusal: z.string().nullable(),
 });
 
 export const SkillToolConsentScopeSchema = z.object({

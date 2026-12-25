@@ -1,3 +1,4 @@
+import { createRouterClient } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	getConnectionConsumerGrants,
@@ -16,6 +17,8 @@ import {
 } from "./connections/policy-resolution";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
+import { userContext } from "../test-context";
+import * as consents from "./mcp-governance-skill-consents";
 
 vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
 	getSkillRun: vi.fn(),
@@ -681,4 +684,120 @@ it("keeps a request open when the owner's selected-consumer list is full", async
 	await expect(f.respond()).rejects.toThrow("resolution race");
 	expect(await f.read()).toEqual({ ...denied, tediIds });
 	expect((await f.cards())[0]!.status).toBe("open");
+});
+
+it("lets an owner allow a skill tool only when the limited connection lists its tedi or revision", async () => {
+	const f = await fixture("tenant");
+	await f.seedAccount(["vault-grant"], "provider-subject");
+	f.fetch.mockImplementation(async () =>
+		Response.json({
+			token: {
+				id: "vault-grant",
+				accessToken: "opaque",
+				appId: "example",
+				tenantId: "tenant-1",
+				externalIdentifier: `tedix_${instanceId}`,
+				tokenSub: "provider-subject",
+			},
+		}),
+	);
+	await f.engine.exec(`
+		UPDATE organizations SET descope_tenant_id='tenant-1' WHERE id='org-1';
+		INSERT INTO apps (id, organization_id, name, slug) VALUES ('files-app', 'org-1', 'Files', 'files');
+		INSERT INTO app_tools (id, tool_type_id, title, app_id, tool_id, annotations)
+		VALUES ('delete', 'fixture', 'Delete file', 'files-app', 'delete-file', '{"destructiveHint":true}');
+	`);
+	await f.engine.query(
+		`UPDATE skill_entries SET lifecycle_state='active', files='{"scripts/workflow.ts":"export function run() {}"}', content=$1 WHERE id=$2`,
+		[
+			"---\ncapabilities:\n  mcp:\n    files: [delete_file]\n  expectedAnnotations:\n    destructive: true\n---",
+			skillId,
+		],
+	);
+	const context = userContext({
+		db: f.context.db,
+		organizationId: "org-1",
+		userRole: "owner",
+		userId: "owner-sub",
+		sub: "owner-sub",
+		env: {
+			...f.context.env,
+			SECRETS_MASTER_KEY: "test-key-not-production",
+			MCP_SERVICE: {
+				fetch: async () =>
+					Response.json({
+						sourceAppId: "files-app",
+						sourceToolId: "delete-file",
+						providerId: "example",
+						connectionInstanceId: instanceId,
+						requestedScopes: [],
+						mountDigest: "a".repeat(64),
+					}),
+			},
+		} as unknown as CloudflareEnv,
+	});
+	const owner = createRouterClient(consents, { context });
+	const review = async () =>
+		(await owner.listSkillToolConsents({ skillId, reviewForTedi: tediId }))
+			.tools?.[0];
+	const allow = () =>
+		owner.issueSkillToolConsent({
+			skillId,
+			skillRevision: 2,
+			tediId,
+			namespace: "files",
+			method: "delete_file",
+			appSlug: "files",
+			toolId: "delete-file",
+			expiresAt: "2099-01-01T00:00:00.000Z",
+		});
+	const selected = (tediIds: string[], revision?: number) => ({
+		mode: "selected" as const,
+		tediIds,
+		skills: revision ? [{ id: skillId, revision }] : [],
+	});
+	const refusal = expect.stringContaining(
+		"neither this tedi nor this skill revision is on the list",
+	);
+
+	for (const policy of [
+		selected(["00000000-0000-4000-8000-000000000009"]),
+		selected([], 1),
+	]) {
+		await f.set(policy, instanceId);
+		expect(await review()).toMatchObject({
+			accountRevision: null,
+			accountRefusal: refusal,
+		});
+		await expect(allow()).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: refusal,
+		});
+	}
+	expect(f.fetch).not.toHaveBeenCalled();
+
+	for (const policy of [selected([tediId]), selected([], 2)]) {
+		await f.set(policy, instanceId);
+		expect(await review()).toMatchObject({
+			accountRevision: expect.stringMatching(/^[0-9a-f]{64}$/),
+			accountRefusal: null,
+		});
+		await expect(allow()).resolves.toMatchObject({ tediId, skillRevision: 2 });
+		// The same owner session still cannot use the limited connection itself.
+		await expect(
+			resolveCredentialChain(context, {
+				organizationId: "org-1",
+				descopeTenantId: "tenant-1",
+				providerId: "example",
+				scope: "tenant",
+				callerUserId: "owner-sub",
+				connectionInstanceId: instanceId,
+			}),
+		).rejects.toMatchObject({
+			data: { reason: "connection_consumer_not_granted" },
+		});
+	}
+	// A provider-wide limit still applies on top of the account's own list.
+	await f.set();
+	expect(await review()).toMatchObject({ accountRefusal: refusal });
 });

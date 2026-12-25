@@ -29,7 +29,10 @@ import {
 	type CredentialPreference,
 	type CredentialScope,
 } from "./connection-candidates";
-import { enforceConnectionConsumerGrants } from "./consumer-grant-resolution";
+import {
+	type ConsentReviewConsumer,
+	enforceConnectionConsumerGrants,
+} from "./consumer-grant-resolution";
 import { lookupDefaultCredential } from "./default-credential-resolution";
 import {
 	assertNamedOrganizationAccount,
@@ -60,6 +63,8 @@ export type CredentialChainArgs = {
 	requireExactAccount?: true;
 	includeAccountRevision?: true;
 	delegatedToolUse?: { appId: string; arguments: JsonValue };
+	/** Consent review only: never return the resolved credential to the caller. */
+	consentReview?: ConsentReviewConsumer;
 };
 
 export type AuthorizeTenantProvider = (providerId: string) => Promise<void>;
