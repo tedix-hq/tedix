@@ -27,7 +27,7 @@ const workControlError = (code: string, message: string) =>
 
 const { mocks, partial } = vi.hoisted(() => ({
 	mocks: Object.fromEntries(
-		"access ownerAdmin activeMember external tediAccess start heartbeat admit releaseHolds replace readiness preview grant grantShared project appendSteps submitEvidence observer normalizeEvidence recordRepository providers credits"
+		"access ownerAdmin activeMember external tediAccess start heartbeat admit replace readiness preview grant grantShared project appendSteps submitEvidence observer normalizeEvidence recordRepository providers credits"
 			.split(" ")
 			.map((name) => [name, vi.fn()]),
 	),
@@ -84,10 +84,6 @@ vi.mock(
 vi.mock("@tedix/db/queries/work-items/attempt-heartbeat", () => ({
 	heartbeatWorkItemAttempt: mocks.heartbeat,
 }));
-vi.mock(
-	"@tedix/db/queries/work-items/resources",
-	partial({ releaseWorkAdmissionHolds: mocks.releaseHolds }),
-);
 vi.mock(
 	"@tedix/db/queries/work-items/admission-specifications",
 	partial({ replaceWorkAdmissionSpecification: mocks.replace }),
@@ -488,43 +484,6 @@ describe("Work pinned to the organization's own Bedrock key", () => {
 });
 
 describe("startAttempt admission rejections", () => {
-	it("releases shared holds even if owner cleanup fails", async () => {
-		const expiresAt = "2026-09-29T12:05:00.000Z";
-		const admissionId = "adm";
-		mocks.admit.mockResolvedValue({
-			id: admissionId,
-			expiresAt,
-		});
-		const startError = new Error("start failed");
-		mocks.start.mockRejectedValueOnce(startError);
-		const fence = { ok: { fence: "fence" } };
-		const owner = {
-			organizationAttemptClaim: vi.fn().mockResolvedValue(fence),
-			organizationAttemptRelease: vi.fn().mockRejectedValue(new Error("down")),
-		};
-		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-		await expect(
-			start({
-				WORKSPACE_RUNTIME: owner,
-			}),
-		).rejects.toBe(startError);
-		expect(owner.organizationAttemptRelease).toHaveBeenCalledWith({
-			orgId: workItem.orgId,
-			workItemId: workItem.id,
-			fence: "fence",
-		});
-		expect(mocks.releaseHolds).toHaveBeenCalledWith(
-			{},
-			{ orgId: workItem.orgId, admissionId, now: expect.any(String) },
-		);
-		expect(warn).toHaveBeenCalledWith("Work start cleanup failed", {
-			workItemId: workItem.id,
-			admissionId,
-			exception: { type: "Error" },
-		});
-	});
-
 	const reason = "Resource file:repo:a.ts lacks capacity";
 	it.each([
 		[

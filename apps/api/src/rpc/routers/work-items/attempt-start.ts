@@ -1,7 +1,4 @@
-import {
-	logAttemptMetadataShape,
-	safeExceptionTopology,
-} from "../../../lib/safe-log-metadata";
+import { logAttemptMetadataShape } from "../../../lib/safe-log-metadata";
 import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/work-cost-variance";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { recordWorkAttemptRepository } from "@tedix/db/queries/work-items/attempt-repository";
@@ -14,12 +11,7 @@ import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { assertWorkItemAccess } from "./access-guards";
 import { factoryOs } from "./work-authorization";
 import { rethrowAttemptWriteError } from "./work-item-errors";
-import { releaseWorkAdmissionHolds } from "@tedix/db/queries/work-items/resources";
 import { admitWorkAttempt, startWorkItemAttempt } from "./attempt-admission";
-import {
-	organizationAttemptPilot,
-	unwrapOrganizationAttempt,
-} from "../../../services/organization-interactions";
 import {
 	findAssignedActiveAttempt,
 	isAssignedTediExecutor,
@@ -138,115 +130,55 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 					? { expectedCostUsd: measured, expectedCostSource: "measured" }
 					: { expectedCostUsd: null, expectedCostSource: "none" });
 			recordPhase("costForecast");
-			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
-			// The organization store decides who holds the lease before admission runs.
-			const claim = pilot
-				? unwrapOrganizationAttempt(
-						await pilot.organizationAttemptClaim({
-							orgId: workItem.orgId,
-							workItemId: workItem.id,
-							executorType: executor.type,
-							executorId: executor.id,
-							sessionId:
-								executor.type === "external_agent"
-									? executor.sessionId
-									: undefined,
-							externalSessionKey: external?.externalSessionKey,
-							now: startedAt,
-						}),
-					)
-				: undefined;
-			recordPhase("pilotClaim");
 			const admissionOptions = { workSnapshot: workItem, recordPhase };
-			let admission: Awaited<ReturnType<typeof admitWorkAttempt>> | undefined;
-			let started: Awaited<ReturnType<typeof startWorkItemAttempt>>;
-			try {
-				admission =
-					executor.type === "external_agent"
-						? await admitWorkAttempt(
-								context.db,
-								{
-									workItem,
-									executor,
-									externalSessionKey: external!.externalSessionKey,
-									expectedCostUsd: forecast.expectedCostUsd,
-									leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
-									now: startedAt,
-								},
-								admissionOptions,
-							)
-						: await admitWorkAttempt(
-								context.db,
-								{
-									workItem,
-									executor,
-									leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
-									now: startedAt,
-								},
-								admissionOptions,
-							);
-				started = await startWorkItemAttempt(context, {
-					orgId: workItem.orgId,
-					workItemId: workItem.id,
-					admissionId: admission.id,
-					admission,
-					executor,
-					sessionId:
-						executor.type === "external_agent" ? executor.sessionId : undefined,
-					externalSessionKey: external?.externalSessionKey,
-					runId: input.runId,
-					expiresAt: admission.expiresAt,
-					metadata: external
-						? toJsonRecord(
-								stampExternalAgentMetadata(external, {
-									...input.metadata,
-									...forecast,
-								}),
-							)
-						: input.metadata
-							? toJsonRecord(input.metadata)
-							: undefined,
-					startedAt,
-					recordPhase,
-				});
-			} catch (error) {
-				if (pilot && claim) {
-					// A failure reaching the owner store must not skip shared cleanup.
-					const cleanup = await Promise.allSettled([
-						pilot.organizationAttemptRelease({
-							orgId: workItem.orgId,
-							workItemId: workItem.id,
-							fence: claim.fence,
-						}),
-						admission &&
-							releaseWorkAdmissionHolds(context.db, {
-								orgId: workItem.orgId,
-								admissionId: admission.id,
-								now: new Date().toISOString(),
+			const admission =
+				executor.type === "external_agent"
+					? await admitWorkAttempt(
+							context.db,
+							{
+								workItem,
+								executor,
+								externalSessionKey: external!.externalSessionKey,
+								expectedCostUsd: forecast.expectedCostUsd,
+								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+								now: startedAt,
+							},
+							admissionOptions,
+						)
+					: await admitWorkAttempt(
+							context.db,
+							{
+								workItem,
+								executor,
+								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+								now: startedAt,
+							},
+							admissionOptions,
+						);
+			const started = await startWorkItemAttempt(context, {
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				admissionId: admission.id,
+				admission,
+				executor,
+				sessionId:
+					executor.type === "external_agent" ? executor.sessionId : undefined,
+				externalSessionKey: external?.externalSessionKey,
+				runId: input.runId,
+				expiresAt: admission.expiresAt,
+				metadata: external
+					? toJsonRecord(
+							stampExternalAgentMetadata(external, {
+								...input.metadata,
+								...forecast,
 							}),
-					]);
-					for (const result of cleanup) {
-						if (result.status === "rejected")
-							console.warn("Work start cleanup failed", {
-								workItemId: workItem.id,
-								admissionId: admission?.id,
-								exception: safeExceptionTopology(result.reason),
-							});
-					}
-				}
-				throw error;
-			}
-			if (pilot && claim)
-				unwrapOrganizationAttempt(
-					await pilot.organizationAttemptConfirm({
-						orgId: workItem.orgId,
-						workItemId: workItem.id,
-						fence: claim.fence,
-						attemptId: started.attempt.id,
-						expiresAt: started.attempt.expiresAt ?? startedAt,
-					}),
-				);
-			recordPhase("pilotConfirm");
+						)
+					: input.metadata
+						? toJsonRecord(input.metadata)
+						: undefined,
+				startedAt,
+				recordPhase,
+			});
 			if (!input.repository) return started;
 			const repository = await provisionWorkAttemptRepository({
 				db: context.db,

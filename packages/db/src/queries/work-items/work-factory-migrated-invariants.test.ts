@@ -43,7 +43,6 @@ import {
 	updateWorkBudgetEnvelope,
 } from "./budgets";
 import { deliverCreditBudgetAlert } from "./credit-budget-alerts";
-import { releaseWorkAdmissionHolds } from "./resources";
 import { respondToWorkInteraction } from "./interaction-responses";
 import { createWorkInteraction } from "./interaction-creation";
 import {
@@ -2454,27 +2453,6 @@ INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity
 				});
 			return { engine, db, params, admission, start };
 		}
-
-		it.each(["abandoned", "started"])(
-			"releases only unused holds (%s)",
-			async (state) => {
-				const { engine, db, params, admission, start } = await prepared();
-				if (state === "started") await start();
-				else await evaluateAndRecordWorkAdmission(db, params);
-				await releaseWorkAdmissionHolds(db, {
-					orgId: params.orgId,
-					admissionId: admission.id,
-					now: params.now,
-				});
-
-				const holds = [{ state: state === "started" ? "active" : "released" }];
-				for (const kind of ["resource", "budget"])
-					expect(
-						(await engine.query(`SELECT state FROM work_${kind}_reservations`))
-							.rows,
-					).toEqual(holds);
-			},
-		);
 
 		it("admits and starts snake_case required capabilities through a kebab-case org slug", async () => {
 			const { db, engine } = await postgresFixture();

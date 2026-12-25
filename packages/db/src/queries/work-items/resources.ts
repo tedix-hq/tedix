@@ -1,13 +1,12 @@
 import { anyIds } from "../../core-store/pg-sql";
 import {
 	workAttempts,
-	workBudgetReservations,
 	workItems,
 	workResourcePools,
 	workResourceReservations,
 } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkResourcePool } from "../../schema/work-factory";
 import { WorkControlError } from "./factory-validation";
@@ -84,60 +83,6 @@ export async function updateWorkResourcePool(
 			"Resource pool changed or capacity is below active reservations",
 		);
 	return row;
-}
-/**
- * Give back every active resource and budget hold one admission set aside,
- * for a start that was abandoned before any Attempt used it.
- */
-export async function releaseWorkAdmissionHolds(
-	db: DbQueryClient,
-	p: { orgId: string; admissionId: string; now: string },
-) {
-	// A failed response can follow a committed start. Its holds still belong
-	// to the Attempt and must go through the normal expiry or settlement path.
-	const unusedAdmission = notExists(
-		db
-			.select({ id: workAttempts.id })
-			.from(workAttempts)
-			.where(
-				and(
-					eq(workAttempts.orgId, p.orgId),
-					eq(workAttempts.admissionId, p.admissionId),
-				),
-			),
-	);
-	await db.batch([
-		db
-			.update(workResourceReservations)
-			.set({
-				state: "released",
-				settledAt: p.now,
-				version: sql`${workResourceReservations.version} + 1`,
-			})
-			.where(
-				and(
-					eq(workResourceReservations.orgId, p.orgId),
-					eq(workResourceReservations.admissionId, p.admissionId),
-					eq(workResourceReservations.state, "active"),
-					unusedAdmission,
-				),
-			),
-		db
-			.update(workBudgetReservations)
-			.set({
-				state: "released",
-				settledAt: p.now,
-				version: sql`${workBudgetReservations.version} + 1`,
-			})
-			.where(
-				and(
-					eq(workBudgetReservations.orgId, p.orgId),
-					eq(workBudgetReservations.admissionId, p.admissionId),
-					eq(workBudgetReservations.state, "active"),
-					unusedAdmission,
-				),
-			),
-	]);
 }
 export async function getWorkResourcePoolByKey(
 	db: DbQueryClient,
