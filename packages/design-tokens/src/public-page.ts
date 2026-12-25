@@ -3,10 +3,10 @@
  * Node, and standalone Bun CLI binaries can inline it without bundler-specific
  * CSS loaders. */
 export const PUBLIC_PAGE_FONT_SANS =
-	'"FT Kunst Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
+	'-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 
 export const PUBLIC_PAGE_FONT_MONO =
-	'"Apercu Mono Pro", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+	"ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
 
 export const PUBLIC_PAGE_TOKENS_CSS = `:root {
 	color-scheme: light dark;

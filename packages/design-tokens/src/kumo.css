@@ -8,9 +8,9 @@
 	--spacing-tedix-card: 1.25rem;
 	--spacing-tedix-section: 2rem;
 	--font-sans:
-		"FT Kunst Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-		"Helvetica Neue", sans-serif;
-	--font-mono: "Apercu Mono Pro", "SF Mono", Menlo, Monaco, Consolas, monospace;
+		-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+		sans-serif;
+	--font-mono: "SF Mono", Menlo, Monaco, Consolas, monospace;
 	--text-tedix-caption: 0.6875rem;
 	--text-tedix-caption--line-height: 1rem;
 	--text-tedix-label: 0.75rem;

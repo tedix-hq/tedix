@@ -45,7 +45,7 @@ const UI_FONT_OPTIONS: Array<{ value: OsUiFont; label: string }> = [
 ];
 
 const CODE_FONT_OPTIONS: Array<{ value: OsCodeFont; label: string }> = [
-	{ value: "tedix-mono", label: "Apercu Mono" },
+	{ value: "tedix-mono", label: "Tedix" },
 	{ value: "system-mono", label: "System mono" },
 ];
 

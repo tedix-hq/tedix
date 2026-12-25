@@ -10,14 +10,13 @@ import type { OsThemeMode } from "@/lib/theme";
 
 const UI_FONTS = {
 	tedix:
-		'"FT Kunst Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
+		'-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
 	system: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
 	serif: 'ui-serif, Georgia, Cambria, "Times New Roman", serif',
 } as const;
 
 const CODE_FONTS = {
-	"tedix-mono":
-		'"Apercu Mono Pro", "SF Mono", Menlo, Monaco, Consolas, monospace',
+	"tedix-mono": '"SF Mono", Menlo, Monaco, Consolas, monospace',
 	"system-mono": 'ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace',
 } as const;
 
