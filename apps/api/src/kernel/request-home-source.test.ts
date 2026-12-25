@@ -2,7 +2,8 @@ import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { createOsOutput } from "../services/workspace-output-revisions";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
 import { coreTable } from "@tedix/db/core-store/client";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
@@ -39,7 +40,14 @@ vi.mock("../rpc/routers/kernel/conversation-index-writes", () => ({
 }));
 const now = "2026-10-17T10:00:00.000Z";
 async function fixture(revisionId = "revision-one", replyOnly = false) {
-	const { db, engine, queries } = await createWorkspaceTestCore("org-example");
+	const { db, engine, queries, url } =
+		await createWorkspaceTestCore("org-example");
+	// Output writes check the deletion ledger through the Worker env.
+	Object.assign(workerEnv, { CORE_STORE: "postgres", CORE_DATABASE_URL: url });
+	onTestFinished(() => {
+		delete (workerEnv as Record<string, unknown>).CORE_STORE;
+		delete (workerEnv as Record<string, unknown>).CORE_DATABASE_URL;
+	});
 	workspaceOutputFixture(db);
 	const context = {
 		db,
