@@ -184,6 +184,15 @@ headless resume in a folder it cannot read and logs why: macOS keeps
 background programs out of Documents, Desktop and Downloads, so keep checkouts
 somewhere else, for example `~/Developer`.
 
+On macOS the host agent also reads the memory use of `fseventsd`, the system
+service that reports file changes, every two minutes. Above 2 GiB (about 10 MB
+is normal) it saves the list of running processes as
+`~/.tedix/supervisor/fseventsd-<time>.txt`, writes one line to
+`supervisor.log` and shows one notification. To fix it, restart the service
+with `sudo killall fseventsd`, which needs an admin password. Runners keep
+working, and the alert comes back only after the memory has dropped below 1 GiB
+and grown again.
+
 The [host agent](./how-work-is-organized.md#work-run-glossary) keeps runners active on this machine. They
 pick up accepted Work for one executor in one workspace each (Codex, Claude
 Code, Cursor, Antigravity, OpenCode, Devin, `t3` or a tedi, or a `local-<name>` or `any-local` pool) and carry it out. `tedix runner serve --install` no longer

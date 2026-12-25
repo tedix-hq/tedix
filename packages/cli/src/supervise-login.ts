@@ -8,15 +8,17 @@ import { beginFileLock } from "./local-file-lock";
 import { configDir, supervisorLog } from "./supervise-runtime";
 import { readRunnerDuties } from "./supervise-runner-records";
 
-function notifyLoginOwner(message: string): boolean {
+/** A local macOS notification; false when macOS did not accept it. */
+export function notifyMacOwner(title: string, message: string): boolean {
 	if (process.platform !== "darwin") return false;
 	return (
 		spawnSync(
 			"/usr/bin/osascript",
 			[
 				"-e",
-				'on run argv\ndisplay notification (item 1 of argv) with title "Tedix needs sign-in"\nend run',
+				"on run argv\ndisplay notification (item 1 of argv) with title (item 2 of argv)\nend run",
 				message,
+				title,
 			],
 			{ timeout: 5_000, stdio: "ignore" },
 		).status === 0
@@ -26,7 +28,7 @@ function notifyLoginOwner(message: string): boolean {
 /** Local notification still works after the gateway stops accepting the shared login. */
 export function alertStrandedLogins(
 	env: NodeJS.ProcessEnv,
-	notify = notifyLoginOwner,
+	notify = (message: string) => notifyMacOwner("Tedix needs sign-in", message),
 ): number {
 	if (env.TEDIX_DESKTOP_LOGIN_ALERTS === "1") return 0;
 	const directory = configDir(env);

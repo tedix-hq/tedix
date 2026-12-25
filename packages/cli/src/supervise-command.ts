@@ -27,6 +27,7 @@ import {
 } from "./supervise-launch-agent";
 import { readRunnersPause } from "./runners-pause";
 import { parseLogsArgs, runLogs } from "./supervise-logs";
+import { startFseventsdWatch } from "./supervise-fseventsd";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import { RunnerDuties } from "./supervise-runners";
 import {
@@ -341,6 +342,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		);
 		const stopRetention = startRetention(env, HOST_AGENT_INTERVAL_MS);
 		const stopUpdates = startCliUpdates(env, requestReload);
+		const stopFseventsdWatch = startFseventsdWatch(env);
 		const beatTimer = setInterval(
 			() => void hostAgent.beat(),
 			SUPERVISOR_BEAT_INTERVAL_MS,
@@ -360,6 +362,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			clearInterval(healthTimer);
 			stopRetention();
 			stopUpdates();
+			stopFseventsdWatch();
 			if (managed) rmSync(updatePid, { force: true });
 			// Detached runners survive bootout and the replacement adopts them.
 			if (!reloading) runners?.stop();
