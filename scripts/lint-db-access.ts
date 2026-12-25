@@ -535,6 +535,8 @@ const SQLITE_QUERY_STORES: Record<string, string> = {
 	"agent-session-turn-reads.ts": "D1 log partitions",
 	"analytics-audit/partition-sql.ts": "D1 log partitions",
 	"artifact-partition-reads.ts": "D1 log partitions",
+	"audit-delivery/drain.ts": "D1 log partitions",
+	"audit-delivery/read.ts": "D1 log partitions",
 	"audit-delivery/tables.ts": "D1 log partitions",
 	"audit/compaction.ts": "D1 log partitions",
 	"billing/active-agent-activity.ts": "D1 log partitions",
@@ -567,8 +569,7 @@ const SCHEMA_VALUE_IMPORT_RE =
 
 /**
  * A SQLite table object sent to the core Postgres compiles and mostly works,
- * but maps JSON and booleans for SQLite. Files that still pick a store with
- * the dual-store helpers are checked once they stop importing them.
+ * but maps JSON and booleans for SQLite.
  */
 export function analyzeSqliteTableQueries(files: SourceFile[]): string[] {
 	const tables = new Set(
@@ -586,7 +587,6 @@ export function analyzeSqliteTableQueries(files: SourceFile[]): string[] {
 		if (Object.keys(SQLITE_QUERY_STORES).some((path) => name.startsWith(path)))
 			continue;
 		const source = stripComments(file.text);
-		if (DUAL_STORE_IMPORT_RE.test(source)) continue;
 		for (const match of source.matchAll(SCHEMA_VALUE_IMPORT_RE)) {
 			const used = match[1]!
 				.split(",")
