@@ -1,4 +1,22 @@
-import { SelectedConnectionCredentialSchema } from "@tedix/api-contract/schemas/connection-credentials";
+import {
+	SelectedConnectionCredentialSchema,
+	type SelectedConnectionCredential,
+} from "@tedix/api-contract/schemas/connection-credentials";
+import type { SkillConsentCredential } from "./approval-skill-consent";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+
+export type ExpectedPolicyCredential =
+	| SelectedConnectionCredential
+	| SkillConsentCredential;
+
+export function hasSkillConsentCredential(
+	credential: unknown,
+): credential is SkillConsentCredential {
+	return (
+		isRecord(credential) &&
+		typeof credential.revalidateSkillConsent === "function"
+	);
+}
 
 /** Compare a service-resolved selection and an independently verified account revision. */
 export function matchesTenantPolicyCredential(
@@ -6,7 +24,17 @@ export function matchesTenantPolicyCredential(
 	actual: unknown,
 	expectedAccountRevision: string,
 ): boolean {
-	const reviewed = SelectedConnectionCredentialSchema.safeParse(expected);
+	const skillConsent = hasSkillConsentCredential(expected);
+	const selection = skillConsent
+		? {
+				organizationId: expected.organizationId,
+				providerId: expected.providerId,
+				scope: expected.scope,
+				connectionInstanceId: expected.connectionInstanceId,
+				accountRevisionDigest: expected.accountRevisionDigest,
+			}
+		: expected;
+	const reviewed = SelectedConnectionCredentialSchema.safeParse(selection);
 	const selected = SelectedConnectionCredentialSchema.safeParse(actual);
 	if (!reviewed.success || !selected.success) return false;
 	if (
@@ -16,8 +44,11 @@ export function matchesTenantPolicyCredential(
 		return false;
 	const left = reviewed.data;
 	const right = selected.data;
-	// A default vault credential has no proven stable external-account binding.
-	if (!left.connectionInstanceId || !right.connectionInstanceId) return false;
+	// Only the skill-consent path requests a digest of the actual default API key.
+	if (!(left.connectionInstanceId && right.connectionInstanceId)) {
+		if (!skillConsent || left.scope !== "tenant" || right.scope !== "tenant")
+			return false;
+	}
 	return (
 		left.organizationId === right.organizationId &&
 		left.providerId === right.providerId &&

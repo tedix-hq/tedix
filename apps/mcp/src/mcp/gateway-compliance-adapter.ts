@@ -14,6 +14,7 @@ import type {
 import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
 import { enforceExpectedAnnotations } from "./annotation-enforcement";
 import { requireDestructiveToolApproval } from "./destructive-approval";
+import type { SkillConsentCredential } from "./approval-skill-consent";
 import { readRetryAfter } from "./gateway-call-utils";
 import type { GatewayCallGates, GatewayRefusedCall } from "./gateway-adapters";
 import { INPUT_REQUIRED_META_KEY } from "./mrtr";
@@ -80,6 +81,7 @@ export function describeGatewayCall(
 export class GatewayComplianceAdapter implements ComplianceAdapter {
 	verifiedHomeAgentPrincipalId?: string;
 	verifiedOwnerToolUserId?: string;
+	skillConsentCredential?: SkillConsentCredential;
 	/**
 	 * Evidence from the approval path that let the call through. A path that
 	 * consumes its approval during execution sets it then, so read it when the
@@ -105,6 +107,7 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 		this.failure = null;
 		this.verifiedHomeAgentPrincipalId = undefined;
 		this.verifiedOwnerToolUserId = undefined;
+		this.skillConsentCredential = undefined;
 		this.approvalEvidence = undefined;
 		const base = {
 			riskTier: call.riskTier,
@@ -144,6 +147,9 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 		const approvalFailure = await timedStep(agent, "approval", () =>
 			requireDestructiveToolApproval(agent, tool, annotations, {
 				...approval,
+				onSkillConsentVerified: (credential) => {
+					this.skillConsentCredential = credential;
+				},
 				onOwnerToolVerified: (userId) => {
 					this.verifiedOwnerToolUserId = userId;
 				},

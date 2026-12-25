@@ -264,6 +264,7 @@ export async function registerTextOnlyTool(
 				executionArgs,
 				verifiedHomeAgentPrincipalId,
 				verifiedOwnerToolUserId,
+				skillConsentCredential,
 			) => {
 				signal?.throwIfAborted();
 				const payment = await checkToolPayment({
@@ -283,6 +284,7 @@ export async function registerTextOnlyTool(
 						homeApprovedCall: isApprovedReplayCall(agent, { extra }),
 						verifiedHomeAgentPrincipalId,
 						verifiedOwnerToolUserId,
+						expectedPolicyCredential: skillConsentCredential,
 						secretEgressDecision: secretEgress.decision,
 						toolGateway,
 						...(nativeCandidate

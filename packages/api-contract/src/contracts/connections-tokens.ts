@@ -116,6 +116,7 @@ export const connectionTokensProcedures = {
 					.optional(),
 				connectionInstanceId: z.uuid().optional(),
 				requireExactAccount: z.literal(true).optional(),
+				includeAccountRevision: z.literal(true).optional(),
 				/** Descope outbound app ID for the provider */
 				providerId: z.string().min(1),
 				/** Optional scopes to request */

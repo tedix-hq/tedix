@@ -30,6 +30,99 @@ function approvalContext(
 const tool = { toolId: "delete_app", title: "Delete app" };
 
 describe("destructive tool approval", () => {
+	it("passes revision consent and its credential fence only for the verified workflow, and refuses after revocation", async () => {
+		const resolve = vi.fn().mockResolvedValue({
+			consent: {
+				id: "consent-1",
+				consentedBy: "owner-1",
+				consentedAt: "2026-12-01T00:00:00.000Z",
+				skillId: "skill-1",
+				skillRevision: 7,
+			},
+			accountRevisionDigest: "a".repeat(64),
+		});
+		const graphTool = {
+			id: "source-tool-1",
+			toolId: "graph__write-cypher",
+			title: "Write graph data",
+			config: {
+				transport: "mcp",
+				mcpServerUrl: "https://graph.example.net/mcp",
+				mcpToolName: "write-cypher",
+				auth: { type: "connection", scope: "tenant", connectionId: "graph" },
+			},
+			annotations: { destructiveHint: true },
+		};
+		const agent = {
+			...approvalContext(vi.fn()),
+			env: {},
+			appId: "graph-proxy-1",
+			appSlug: "graph",
+			app: { organizationId: "org-1" },
+			callerIdentity: {
+				authType: "service",
+				organizationId: "org-1",
+				tediId: "tedi-1",
+				skillId: "skill-1",
+				skillRunId: "run-1",
+				workflowExecutionEpoch: 0,
+			},
+			apiClient: {
+				mcpGovernance: {
+					resolveAgentTransportPolicy: agentTransportPolicyStub(),
+					resolveRunSensitiveDataLatch: vi
+						.fn()
+						.mockResolvedValue({ latch: null }),
+					resolveSkillToolConsent: resolve,
+				},
+			},
+		} as unknown as ServerContext;
+		const onSkillConsentVerified = vi.fn();
+		const onApprovalEvidence = vi.fn();
+		const options = { onSkillConsentVerified, onApprovalEvidence };
+		await expect(
+			requireDestructiveToolApproval(
+				agent,
+				graphTool,
+				graphTool.annotations,
+				options,
+			),
+		).resolves.toBeNull();
+		expect(resolve).toHaveBeenCalledWith(
+			expect.objectContaining({
+				organizationId: "org-1",
+				tediId: "tedi-1",
+				skillId: "skill-1",
+				runId: "run-1",
+				executionEpoch: 0,
+				toolId: "write-cypher",
+			}),
+		);
+		expect(onSkillConsentVerified).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				revalidateSkillConsent: expect.any(Function),
+				accountRevisionDigest: "a".repeat(64),
+			}),
+		);
+		expect(onApprovalEvidence).toHaveBeenCalledWith(
+			expect.objectContaining({
+				approverId: "owner-1",
+				policy: { ruleId: "consent-1" },
+			}),
+		);
+		resolve.mockResolvedValue({
+			consent: { id: "consent-1", revokedAt: "2026-12-02T00:00:00.000Z" },
+		});
+		const result = await requireDestructiveToolApproval(
+			agent,
+			graphTool,
+			graphTool.annotations,
+			options,
+		);
+		expect(result?.isError).toBe(true);
+		expect(onSkillConsentVerified).toHaveBeenCalledTimes(1);
+	});
+
 	it("fails closed when elicitation is unavailable", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const elicitInput = vi.fn(async () => {

@@ -68,6 +68,65 @@ export const ResolveSkillManifestAuthorizationResponseSchema = z.object({
 	denialReason: z.literal("skill_draft").optional(),
 });
 
+const SkillConsentDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const SkillToolConsentScopeSchema = z.object({
+	skillId: z.string().min(1).max(128),
+	tediId: z.string().min(1).max(128),
+	appSlug: z
+		.string()
+		.regex(/^[a-z0-9][a-z0-9_-]*$/)
+		.max(100),
+	toolId: z
+		.string()
+		.regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/)
+		.max(200),
+	namespace: z
+		.string()
+		.regex(/^[a-zA-Z0-9_]+$/)
+		.max(100),
+	method: z
+		.string()
+		.regex(/^[a-zA-Z0-9_]+$/)
+		.max(100),
+});
+
+export const IssueSkillToolConsentInputSchema =
+	SkillToolConsentScopeSchema.extend({
+		skillRevision: z.number().int().positive(),
+		expiresAt: z.iso.datetime(),
+	});
+
+export const SkillToolConsentSchema = IssueSkillToolConsentInputSchema.extend({
+	id: z.uuid(),
+	workflowSha256: SkillConsentDigestSchema,
+	consentedBy: z.string().min(1),
+	consentedAt: z.iso.datetime(),
+	revokedAt: z.iso.datetime().nullable(),
+});
+
+export const SkillToolConsentMountSchema = z.object({
+	sourceAppId: z.string().min(1),
+	sourceToolId: z.string().min(1),
+	providerId: z.string().min(1),
+	connectionInstanceId: z.uuid().optional(),
+	requestedScopes: z.array(z.string()),
+	mountDigest: SkillConsentDigestSchema,
+});
+
+export const ResolveSkillToolConsentInputSchema =
+	SkillToolConsentScopeSchema.extend({
+		organizationId: z.string().min(1),
+		runId: z.string().min(1),
+		executionEpoch: z.number().int().nonnegative(),
+		mountDigest: SkillConsentDigestSchema.nullable(),
+	});
+
+export const ResolveSkillToolConsentResponseSchema = z.object({
+	consent: SkillToolConsentSchema.nullable(),
+	accountRevisionDigest: SkillConsentDigestSchema.optional(),
+});
+
 export const McpToolApprovalGrantKindSchema = z.enum(["once", "always"]);
 export type McpToolApprovalGrantKind = z.infer<
 	typeof McpToolApprovalGrantKindSchema

@@ -204,6 +204,7 @@ export async function registerDynamicTool(
 					executionArgs,
 					verifiedHomeAgentPrincipalId,
 					verifiedOwnerToolUserId,
+					skillConsentCredential,
 				) => {
 					signal?.throwIfAborted();
 					return projectNativeOutputEvidence(
@@ -213,6 +214,7 @@ export async function registerDynamicTool(
 							homeApprovedCall: isApprovedReplayCall(agent, { extra }),
 							verifiedHomeAgentPrincipalId,
 							verifiedOwnerToolUserId,
+							expectedPolicyCredential: skillConsentCredential,
 							toolGateway,
 							resultStrategy:
 								(tool.resultStrategy as ResultStrategy) ?? "merge",

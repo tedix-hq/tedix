@@ -43,11 +43,13 @@ export function requiresSeparatePlatformApproval(
 	agent: ApprovalContext,
 	tool: ApprovalTool,
 	source: "native" | "tenant",
+	acceptedApprovalPolicy?: "always",
 ): boolean {
 	const declared = ToolActionTypeSchema.safeParse(tool.actionType);
+	const approvalPolicy = readApprovalPolicy(agent, tool);
 	return (
 		isTedixOwnedChannelPublishBoundary(agent, tool) ||
-		Boolean(readApprovalPolicy(agent, tool)) ||
+		(approvalPolicy !== null && approvalPolicy !== acceptedApprovalPolicy) ||
 		humanReservedActionClasses(
 			`${agent.appSlug ?? ""}:${tool.toolId} ${tool.config?.endpoint ?? ""}${
 				source === "tenant" ? ` ${tool.config?.mcpToolName ?? ""}` : ""

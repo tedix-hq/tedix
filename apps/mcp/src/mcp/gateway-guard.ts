@@ -1,3 +1,4 @@
+import type { SkillConsentCredential } from "./approval-skill-consent";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { hashValue } from "@tedix/agent-governance/hash";
 import type {
@@ -93,6 +94,7 @@ export async function guardGatewayCall(
 		executionArgs: Record<string, unknown>,
 		verifiedHomeAgentPrincipalId?: string,
 		verifiedOwnerToolUserId?: string,
+		skillConsentCredential?: SkillConsentCredential,
 	) => Promise<CallToolResult>,
 ): Promise<GuardedGatewayCall> {
 	const compliance = new GatewayComplianceAdapter(gates);
@@ -110,6 +112,7 @@ export async function guardGatewayCall(
 					executionArgs,
 					compliance.verifiedHomeAgentPrincipalId,
 					compliance.verifiedOwnerToolUserId,
+					compliance.skillConsentCredential,
 				),
 			{
 				compliance,
@@ -139,6 +142,7 @@ export async function guardGatewayCall(
 export interface AdmittedGatewayCall {
 	verifiedHomeAgentPrincipalId?: string;
 	verifiedOwnerToolUserId?: string;
+	skillConsentCredential?: SkillConsentCredential;
 	failure: CallToolResult | null;
 	decision: ComplianceDecision;
 	executionArgs: Record<string, unknown>;
@@ -193,6 +197,7 @@ export async function admitGatewayCall(
 		executionArgs,
 		verifiedHomeAgentPrincipalId: compliance.verifiedHomeAgentPrincipalId,
 		verifiedOwnerToolUserId: compliance.verifiedOwnerToolUserId,
+		skillConsentCredential: compliance.skillConsentCredential,
 		settle: async (outcome) => {
 			if (settled) return null;
 			settled = true;

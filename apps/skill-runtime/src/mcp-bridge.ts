@@ -360,10 +360,7 @@ async function executeMcpTool(
 			"tedix/expectedConnection": connectionBinding,
 		};
 	const expected = props.manifest.expectedAnnotations;
-	if (
-		expected &&
-		(expected.destructive === false || expected.readOnly === true)
-	) {
+	if (expected) {
 		params._meta = {
 			...params._meta,
 			"com.tedix/expectedAnnotations": {

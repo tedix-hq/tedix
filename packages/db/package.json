@@ -204,6 +204,7 @@
 		"./queries/mcp-event-subscriptions": "./src/queries/mcp-event-subscriptions.ts",
 		"./queries/mcp-governance": "./src/queries/mcp-governance.ts",
 		"./queries/mcp-grants": "./src/queries/mcp-grants.ts",
+		"./queries/skill-tool-consents": "./src/queries/skill-tool-consents.ts",
 		"./queries/mcp-action-type-opt-ins": "./src/queries/mcp-action-type-opt-ins.ts",
 		"./queries/mcp-auto-approval": "./src/queries/mcp-auto-approval.ts",
 		"./queries/owned-channel-authorization": "./src/queries/owned-channel-authorization.ts",

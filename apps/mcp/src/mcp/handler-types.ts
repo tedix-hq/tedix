@@ -1,5 +1,5 @@
 import type { AppCapabilities } from "@tedix/api-contract/schemas/app-capabilities";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
+import type { ExpectedPolicyCredential } from "./tenant-policy-credential";
 import type {
 	CatalogueTransportCallback,
 	NativeProjectionTransportCallback,
@@ -61,7 +61,7 @@ export interface ToolExecutionContext<TConfig = unknown> {
 		requireTenantCredential?: boolean;
 	};
 	/** Internal policy evidence, never populated from arguments or request metadata. */
-	expectedPolicyCredential?: SelectedConnectionCredential;
+	expectedPolicyCredential?: ExpectedPolicyCredential;
 	/** A server-derived native rule, rechecked immediately before dispatch. */
 	expectedNativePolicyRevalidate?: () => Promise<boolean>;
 	/** Server-derived connection restriction; never read from tool arguments. */

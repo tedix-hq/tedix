@@ -14,6 +14,7 @@ import {
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { assertOrganizationConnectionResourceArguments } from "../../../services/connection-resource-policy";
+import { defaultTenantCredentialReference } from "../../../services/default-connection-reference";
 import {
 	type BaseContext,
 	ErrorCodes,
@@ -57,6 +58,7 @@ export type CredentialChainArgs = {
 	label?: string;
 	connectionInstanceId?: string;
 	requireExactAccount?: true;
+	includeAccountRevision?: true;
 	delegatedToolUse?: { appId: string; arguments: JsonValue };
 };
 
@@ -185,7 +187,19 @@ export async function resolveCredentialChain(
 		accessToken: token.accessToken,
 		expiresAt,
 		scopes: token.scopes ?? undefined,
-		selectedCredential,
+		selectedCredential:
+			args.includeAccountRevision &&
+			selectedCredential.scope === "tenant" &&
+			selectedCredential.providerId === args.providerId &&
+			registeredProvider?.type === "api_key"
+				? ((await defaultTenantCredentialReference({
+						masterKey: context.env.SECRETS_MASTER_KEY,
+						organizationId: args.organizationId,
+						tenantId: args.descopeTenantId,
+						providerId: args.providerId,
+						token: { ...token, expiresAt },
+					})) ?? selectedCredential)
+				: selectedCredential,
 	};
 }
 

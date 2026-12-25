@@ -42,6 +42,24 @@ describe("tenant policy credential identity", () => {
 		);
 	});
 
+	it("accepts a pinned default tenant key only for skill consent and refuses a repointed key", () => {
+		const { connectionInstanceId: _, ...unnamed } = tenant;
+		const consent = { ...unnamed, revalidateSkillConsent: async () => true };
+		expect(matchesTenantPolicyCredential(consent, unnamed, revision)).toBe(
+			true,
+		);
+		expect(
+			matchesTenantPolicyCredential(
+				consent,
+				{ ...unnamed, accountRevisionDigest: "b".repeat(64) },
+				revision,
+			),
+		).toBe(false);
+		expect(matchesTenantPolicyCredential(consent, tenant, revision)).toBe(
+			false,
+		);
+	});
+
 	it("also binds a personal account to its verified owner", () => {
 		const personal = { ...tenant, scope: "user", userId: "one" };
 		expect(matchesTenantPolicyCredential(personal, personal, revision)).toBe(

@@ -1,4 +1,4 @@
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
+import type { ExpectedPolicyCredential } from "./tenant-policy-credential";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { AdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
 import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
@@ -36,7 +36,7 @@ export async function executeTool(
 		verifiedHomeAgentPrincipalId?: string;
 		verifiedOwnerToolUserId?: string;
 		/** Only from a verified server-side policy decision. */
-		expectedPolicyCredential?: SelectedConnectionCredential;
+		expectedPolicyCredential?: ExpectedPolicyCredential;
 		expectedPolicyProbe?: ToolExecutionContext<ToolConfig>["expectedPolicyProbe"];
 		expectedNativePolicyRevalidate?: () => Promise<boolean>;
 		secretEgressDecision?: Record<string, string>;

@@ -3,7 +3,10 @@ import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readInputRequiredResult } from "@tedix/mcp-shared/protocol";
 import { stripMemberOnlyInjectFields } from "@tedix/mcp-shared/auth/caller-trust";
-import { matchesTenantPolicyCredential } from "./tenant-policy-credential";
+import {
+	hasSkillConsentCredential,
+	matchesTenantPolicyCredential,
+} from "./tenant-policy-credential";
 import { recordUpstreamOutcome } from "./upstream-health-recorder";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { auditConnectionAccountUse } from "./connection-account-audit";
@@ -69,6 +72,25 @@ export async function callMcpTransport(
 		outboundTrace,
 		outboundTraceparent,
 	} = connection;
+	const expected = ctx.expectedPolicyCredential;
+	const skillConsent = hasSkillConsentCredential(expected)
+		? expected
+		: undefined;
+	if (
+		skillConsent &&
+		(toolGateway ||
+			!matchesTenantPolicyCredential(
+				skillConsent,
+				selectedCredential,
+				skillConsent.accountRevisionDigest,
+			) ||
+			!(await skillConsent.revalidateSkillConsent()))
+	) {
+		return {
+			status: 403,
+			data: { error: "Skill tool consent or its reviewed connection changed" },
+		};
+	}
 	if (ctx.prepareIdentityProbe) {
 		if (!probeCredential || !ctx.env.PLATFORM_SERVICE_TOKEN)
 			return {
@@ -281,6 +303,11 @@ export async function callMcpTransport(
 							status: 403,
 							error:
 								"Reviewed identity or policy changed; the call was not replayed",
+						};
+					if (skillConsent && !(await skillConsent.revalidateSkillConsent()))
+						return {
+							status: 403,
+							error: "Skill tool consent changed; the call was not replayed",
 						};
 					return result.token
 						? undefined

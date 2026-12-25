@@ -7893,6 +7893,46 @@ export const mcpToolApprovalGrants = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const skillToolConsents = pgTable(
+	"skill_tool_consents",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		skillId: text("skill_id").notNull(),
+		skillRevision: bigint("skill_revision", { mode: "number" }).notNull(),
+		tediId: text("tedi_id").notNull(),
+		workflowSha256: text("workflow_sha256").notNull(),
+		appSlug: text("app_slug").notNull(),
+		toolId: text("tool_id").notNull(),
+		namespace: text("namespace").notNull(),
+		method: text("method").notNull(),
+		mountDigest: text("mount_digest").notNull(),
+		accountRevisionDigest: text("account_revision_digest").notNull(),
+		consentedBy: text("consented_by").notNull(),
+		consentedAt: text("consented_at").notNull(),
+		expiresAt: text("expires_at").notNull(),
+		revokedAt: text("revoked_at"),
+	},
+	(t) => [
+		index("idx_skill_tool_consents_scope").on(
+			t.organizationId,
+			t.skillId,
+			t.tediId,
+			t.appSlug,
+			t.toolId,
+		),
+		foreignKey({
+			name: "skill_tool_consents_organization_id_organizations_id_fk",
+			columns: [t.organizationId],
+			foreignColumns: [organizations.id],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "skill_tool_consents_skill_id_skill_entries_id_fk",
+			columns: [t.skillId],
+			foreignColumns: [skillEntries.id],
+		}).onDelete("cascade"),
+	],
+);
 export const memoryDomains = pgTable(
 	"memory_domains",
 	{

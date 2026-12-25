@@ -196,6 +196,7 @@ export async function executeCodeModeInnerTool(
 				ownerHostSession: executionRefs.ownerHostSession,
 				verifiedHomeAgentPrincipalId: admission.verifiedHomeAgentPrincipalId,
 				verifiedOwnerToolUserId: admission.verifiedOwnerToolUserId,
+				expectedPolicyCredential: admission.skillConsentCredential,
 				...(nativeCandidate
 					? { expectedNativePolicyRevalidate: nativeCandidate.revalidate }
 					: {}),

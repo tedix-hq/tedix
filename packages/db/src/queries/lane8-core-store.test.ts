@@ -9,6 +9,7 @@ import {
 	apps,
 	appTools,
 	auditEvents,
+	skillEntries,
 	workItems,
 	workDue,
 	projects,
@@ -68,6 +69,11 @@ import {
 	OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
 } from "@tedix/db/queries/owned-channel-authorization";
 import { resolveWorkItemAuthorization } from "@tedix/db/queries/mcp-governance";
+import {
+	insertSkillToolConsent,
+	readLatestSkillToolConsent,
+	revokeSkillToolConsent,
+} from "./skill-tool-consents";
 
 const at = "2026-11-01T00:00:00.000Z";
 const later = "2026-11-01T01:00:00.000Z";
@@ -432,6 +438,79 @@ describe("external agent identity", () => {
 			consumedAtIso: at,
 		});
 		expect((await findActiveGrant(db, args))?.id).toBe("global");
+	});
+	it("records issue and revoke audit with tenant-scoped skill consent and never restores an older decision", async () => {
+		await db.insert(skillEntries).values({
+			id: "consent-skill",
+			organizationId: "org",
+			title: "Consent skill",
+			content: "# Consent skill",
+			revision: 1,
+		});
+		const input = {
+			organizationId: "org",
+			skillId: "consent-skill",
+			tediId: "tedi-test",
+			skillRevision: 1,
+			workflowSha256: "a".repeat(64),
+			appSlug: "app",
+			toolId: "write",
+			namespace: "app",
+			method: "write",
+			mountDigest: "b".repeat(64),
+			accountRevisionDigest: "c".repeat(64),
+			consentedBy: "owner",
+			consentedAt: at,
+			expiresAt: "2099-12-01T00:00:00.000Z",
+		};
+		await insertSkillToolConsent(db, { ...input, id: "earlier-consent" });
+		await insertSkillToolConsent(db, {
+			...input,
+			id: "current-consent",
+			consentedAt: later,
+		});
+		await expect(
+			readLatestSkillToolConsent(db, { ...input, toolId: "other-write" }),
+		).resolves.toBeUndefined();
+		await expect(
+			revokeSkillToolConsent(db, "other", "current-consent", "other-owner"),
+		).resolves.toBeUndefined();
+		await expect(readLatestSkillToolConsent(db, input)).resolves.toMatchObject({
+			id: "current-consent",
+			revokedAt: null,
+		});
+
+		const revoked = await revokeSkillToolConsent(
+			db,
+			"org",
+			"current-consent",
+			"owner",
+		);
+		expect(revoked?.revokedAt).toEqual(expect.any(String));
+		await revokeSkillToolConsent(db, "org", "current-consent", "owner");
+		await expect(readLatestSkillToolConsent(db, input)).resolves.toMatchObject({
+			id: "current-consent",
+			revokedAt: revoked?.revokedAt,
+		});
+		const audit = await db
+			.select()
+			.from(auditEvents)
+			.where(
+				and(
+					eq(auditEvents.organizationId, "org"),
+					eq(auditEvents.resourceId, input.skillId),
+				),
+			);
+		expect(audit.map((event) => event.action).sort()).toEqual([
+			"skill.tool_consent.issued",
+			"skill.tool_consent.issued",
+			"skill.tool_consent.revoked",
+		]);
+		expect(audit.every((event) => event.actorId === "owner")).toBe(true);
+		expect(
+			audit.find((event) => event.action === "skill.tool_consent.revoked")
+				?.metadata,
+		).toMatchObject({ consentId: "current-consent", skillRevision: 1 });
 	});
 	it("joins immutable execution and review evidence without losing JSON or review independence", async () => {
 		await createPrincipal("owner-host", "owner_user", "human");

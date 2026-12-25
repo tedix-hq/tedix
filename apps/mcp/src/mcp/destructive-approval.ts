@@ -51,6 +51,7 @@ import {
 	checkPolicyCandidates,
 } from "./approval-automatic";
 import { classifyApproval } from "./approval-classify";
+import { checkSkillToolConsent } from "./approval-skill-consent";
 import { boundedStep, GatewayStepDeadlineError } from "./phase-timings";
 import { REQUEST_WORK_PLATFORM_APPROVAL } from "@tedix/api-contract/schemas/work-platform-approval";
 import { REQUEST_WORK_GMAIL_DRAFT } from "@tedix/api-contract/schemas/work-gmail-draft";
@@ -220,6 +221,15 @@ export async function requireDestructiveToolApproval(
 				agent.callerIdentity?.authType === "tedi"))
 	)
 		return null;
+	const skillConsent = await checkSkillToolConsent(
+		agent,
+		tool,
+		classification,
+		options,
+		organizationApproval,
+		automaticApproval,
+	);
+	if (skillConsent !== undefined) return skillConsent;
 	const platformDecision = await checkPlatformAuthorization(
 		agent,
 		tool,

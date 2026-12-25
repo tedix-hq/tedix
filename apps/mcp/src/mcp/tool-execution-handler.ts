@@ -11,7 +11,7 @@ import {
 	workReadFields,
 	workReadProjection,
 } from "./work-read-detail";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
+import type { ExpectedPolicyCredential } from "./tenant-policy-credential";
 import { hasNoFundsRestriction } from "./no-funds-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
@@ -98,7 +98,7 @@ export async function executeWithHandler(
 	args: Record<string, unknown>,
 	executionId?: string,
 	clientSupportsTasks?: boolean,
-	expectedPolicyCredential?: SelectedConnectionCredential,
+	expectedPolicyCredential?: ExpectedPolicyCredential,
 	expectedPolicyProbe?: ToolExecutionContext<ToolConfig>["expectedPolicyProbe"],
 	expectedNativePolicyRevalidate?: () => Promise<boolean>,
 	secretEgressDecision?: Record<string, string>,

@@ -12,6 +12,7 @@ import "../utils/mcp-route-meta";
 
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
+import { signedInOnly } from "../utils/signed-in-route";
 import * as z from "zod";
 import {
 	CreateProviderIdentityProfileInputSchema,
@@ -86,6 +87,10 @@ import {
 	ListActionTypeOptInsResponseSchema,
 	SetActionTypeOptInInputSchema,
 	SetActionTypeOptInResponseSchema,
+	IssueSkillToolConsentInputSchema,
+	SkillToolConsentSchema,
+	ResolveSkillToolConsentInputSchema,
+	ResolveSkillToolConsentResponseSchema,
 	OrganizationAutoApprovalSchema,
 	SetOrganizationAutoApprovalInputSchema,
 } from "../schemas/mcp-governance";
@@ -183,6 +188,60 @@ export const mcpGovernanceContract = oc
 			})
 			.input(ResolveToolGatewayInputSchema)
 			.output(ResolveToolGatewayResponseSchema),
+		issueSkillToolConsent: oc
+			.route({
+				method: "POST",
+				path: "/skill-tool-consents",
+				summary: "Consent to a destructive tool on one active skill revision",
+				tags: [signedInOnly("admin-or-owner")],
+				mcp: {
+					tool: "issue_skill_tool_consent",
+					kind: "write",
+					scope: "mcp:settings.write",
+					endpointScope: true,
+				},
+			})
+			.input(IssueSkillToolConsentInputSchema)
+			.output(SkillToolConsentSchema),
+		listSkillToolConsents: oc
+			.route({
+				method: "GET",
+				path: "/skill-tool-consents",
+				summary: "List destructive tool consents for a skill",
+				tags: [signedInOnly("admin-or-owner")],
+				mcp: {
+					tool: "list_skill_tool_consents",
+					kind: "read",
+					scope: "mcp:settings.read",
+					endpointScope: true,
+				},
+			})
+			.input(z.object({ skillId: z.string().min(1).max(128) }).strict())
+			.output(z.object({ data: z.array(SkillToolConsentSchema) })),
+		revokeSkillToolConsent: oc
+			.route({
+				method: "DELETE",
+				path: "/skill-tool-consents/{id}",
+				summary: "Revoke a skill revision's destructive tool consent",
+				tags: [signedInOnly("admin-or-owner")],
+				mcp: {
+					tool: "revoke_skill_tool_consent",
+					kind: "write",
+					scope: "mcp:settings.write",
+					endpointScope: true,
+				},
+			})
+			.input(z.object({ id: z.uuid() }))
+			.output(SkillToolConsentSchema),
+		resolveSkillToolConsent: oc
+			.route({
+				method: "POST",
+				path: "/resolve-skill-tool-consent",
+				summary: "Resolve a live skill run's exact destructive tool consent",
+				mcp: { hidden: true },
+			})
+			.input(ResolveSkillToolConsentInputSchema)
+			.output(ResolveSkillToolConsentResponseSchema),
 		resolveToolApprovalGrant: oc
 			.route({
 				method: "POST",

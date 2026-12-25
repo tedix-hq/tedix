@@ -28,6 +28,11 @@ export async function handleInternalRoutes(
 			return handleMachineProbe(request, env);
 		case "/_internal/tenant-tool-policy/probe-profile":
 			return handleProfileProbe(request, env, ctx);
+		case "/_internal/skill-tool-consent/mount": {
+			const { handleSkillToolConsentMount } =
+				await import("./mcp/skill-tool-consent-mount");
+			return handleSkillToolConsentMount(request, env);
+		}
 		case "/_internal/tenant-tool-policy/prepare":
 		case "/_internal/tenant-tool-policy/prepare-profile":
 		case "/_internal/tenant-tool-policy/prepare-native":

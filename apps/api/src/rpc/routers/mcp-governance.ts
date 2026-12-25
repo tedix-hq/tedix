@@ -1,5 +1,11 @@
 import { mcpGovernanceOs } from "./mcp-governance-context";
 import {
+	issueSkillToolConsent,
+	listSkillToolConsents,
+	resolveSkillToolConsent,
+	revokeSkillToolConsent,
+} from "./mcp-governance-skill-consents";
+import {
 	latchRunSensitiveData,
 	resolveAgentLifecycleAuthorization,
 	resolveAgentTransportPolicy,
@@ -79,6 +85,10 @@ import {
 } from "./mcp-governance-opt-ins";
 
 export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
+	issueSkillToolConsent,
+	listSkillToolConsents,
+	resolveSkillToolConsent,
+	revokeSkillToolConsent,
 	resolveHomeToolApproval,
 	recordPolicyToolApproval,
 	prepareOwnerPolicyReplay,
