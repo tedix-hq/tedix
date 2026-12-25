@@ -81,6 +81,17 @@ async function purgeWithLedger(
 		partitions.set(directory.id, partition);
 		await fenceOrganizationLogPartition(partition.db, organizationId, runIds);
 	}
+	for (const source of inventory.sources) {
+		for (const target of source.targets) {
+			if (
+				target.kind === "logs-partition" &&
+				!partitions.has(target.partitionId) &&
+				!completed.has(`logs-db:${target.partitionId}`)
+			) {
+				throw new Error(`Missing deletion partition: ${target.partitionId}`);
+			}
+		}
+	}
 	// Writers admit from isolate fence checks without a ledger row while short.
 	if (
 		Date.now() <

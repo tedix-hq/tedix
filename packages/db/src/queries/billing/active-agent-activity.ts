@@ -19,6 +19,7 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { getLogStores } from "../../log-stores";
+import { readLogArchivePages } from "../../utils/log-archive";
 import { overlappingLogPartitions } from "../../utils/log-store";
 import {
 	externalAgentAttributions as attributions,
@@ -115,5 +116,25 @@ export async function activeExternalPrincipalIds(
 		`),
 		),
 	);
-	return mergeActivity([...core, ...logs.flat()]);
+	const latest = mergeActivity([...core, ...logs.flat()]);
+	for await (const rows of readLogArchivePages<
+		typeof attributions.$inferSelect
+	>(getLogStores(db)?.archives ?? [], {
+		table: "external_agent_attributions",
+		ownerId: params.organizationId,
+		from: params.periodStart,
+		to: params.periodEnd,
+	})) {
+		for (const row of rows) {
+			if (
+				row.organizationId === params.organizationId &&
+				row.occurredAt >= params.periodStart &&
+				row.occurredAt < params.periodEnd &&
+				row.occurredAt > (latest.get(row.principalId) ?? "")
+			) {
+				latest.set(row.principalId, row.occurredAt);
+			}
+		}
+	}
+	return latest;
 }

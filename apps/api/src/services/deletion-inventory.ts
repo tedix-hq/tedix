@@ -173,7 +173,7 @@ function inventoryWithLedger(
 ) {
 	const { organizationId } = owner;
 	const shared: Sources = {
-		"logs-db": () => logsInventory(context.db, owner),
+		"logs-db": () => logsInventory(context, owner),
 		kv: () => identityRoutingInventory(organizationId),
 	};
 	if (owner.kind === "tedi") {

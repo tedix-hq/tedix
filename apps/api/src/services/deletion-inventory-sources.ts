@@ -104,15 +104,12 @@ export function tediStorage(tedis: readonly TediOwner[]): SourceContents {
 }
 
 export async function logsInventory(
-	db: BaseContext["db"],
+	context: BaseContext,
 	owner: DeletionInventoryOwner,
 ): Promise<SourceContents> {
-	const partitions = getLogStores(db)?.partitions ?? [];
+	const partitions = getLogStores(context.db)?.partitions ?? [];
 	const partitionIds = new Set<string>();
 	const unresolved: NonNullable<SourceContents["unresolved"]> = [];
-	if (partitions.length === 0) {
-		throw new Error("No live logs partition is registered on this request");
-	}
 	const directory = await Promise.all(
 		partitions.map(async ({ binding, db }) => ({
 			binding,
@@ -126,6 +123,32 @@ export async function logsInventory(
 			throw new Error(`No stable partition ID was reported by ${binding}`);
 		}
 	}
+	if (owner.kind === "organization") {
+		// Before unbinding, the operator registers each retained D1's stable
+		// directory ID here. These global markers contain no tenant records.
+		const prefix = "log-deletion-sources/v1/";
+		let cursor: string | undefined;
+		do {
+			const page = await context.env.TEDI_R2_BUCKET.list({ prefix, cursor });
+			for (const { key } of page.objects) {
+				const encoded = key.slice(prefix.length);
+				const id = decodeURIComponent(encoded);
+				if (!id || encodeURIComponent(id) !== encoded)
+					throw new Error("Invalid retained logs partition marker");
+				if (!partitionIds.has(id)) {
+					partitionIds.add(id);
+					unresolved.push({
+						target: `logs-partition:${id}`,
+						reason:
+							"Restore access to the retained database before purging organization records.",
+					});
+				}
+			}
+			cursor = page.truncated ? page.cursor : undefined;
+		} while (cursor);
+	}
+	if (!partitionIds.size)
+		throw new Error("No logs partition is registered on this request");
 	if (owner.kind === "tedi") {
 		unresolved.push({
 			target: "logs-db-indirect-attribution",

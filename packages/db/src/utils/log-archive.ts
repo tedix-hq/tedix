@@ -69,6 +69,8 @@ export interface LogArchiveReadRequest
 	partitionIds?: readonly string[];
 	limit: number;
 	order: "asc" | "desc";
+	/** Daily audit exports use the bytewise ID order of the live SQL cursor. */
+	binaryIdOrder?: boolean;
 }
 
 export interface LogArchivePage<T = Record<string, unknown>> {
@@ -95,11 +97,10 @@ export interface LogArchiveSource {
 	receipt(partition: LogArchivePartition): Promise<LogArchiveReceipt | null>;
 }
 
-export async function findLogArchiveRow<T>(
+export async function* readLogArchivePages<T>(
 	sources: readonly LogArchiveSource[],
-	scope: LogArchiveScope,
-	matches: (row: T) => boolean,
-): Promise<T | undefined> {
+	scope: LogArchiveScope & LogArchiveRange,
+) {
 	for (const source of sources) {
 		let cursor: string | undefined;
 		for (;;) {
@@ -109,8 +110,7 @@ export async function findLogArchiveRow<T>(
 				limit: 1000,
 				order: "desc",
 			});
-			const row = page.rows.find(matches);
-			if (row !== undefined) return row;
+			yield page.rows;
 			if (!page.hasMore) break;
 			if (!page.nextCursor || page.nextCursor === cursor)
 				throw new Error(
@@ -118,6 +118,17 @@ export async function findLogArchiveRow<T>(
 				);
 			cursor = page.nextCursor;
 		}
+	}
+}
+
+export async function findLogArchiveRow<T>(
+	sources: readonly LogArchiveSource[],
+	scope: LogArchiveScope,
+	matches: (row: T) => boolean,
+): Promise<T | undefined> {
+	for await (const rows of readLogArchivePages<T>(sources, scope)) {
+		const row = rows.find(matches);
+		if (row !== undefined) return row;
 	}
 	return undefined;
 }

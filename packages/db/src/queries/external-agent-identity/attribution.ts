@@ -1,8 +1,9 @@
 import { externalAgentAttributions } from "../../schema-pg/core";
-import { and, eq, type SQL } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
 import { getLogStores } from "../../log-stores";
+import { findLogArchiveRow } from "../../utils/log-archive";
 import {
 	type ExternalAgentAttribution,
 	externalAgentAttributions as d1ExternalAgentAttributions,
@@ -44,11 +45,7 @@ function attributionKeyWhere(
 
 async function readAttribution(
 	db: DbClient,
-	where: (
-		table:
-			| typeof d1ExternalAgentAttributions
-			| typeof externalAgentAttributions,
-	) => SQL | undefined,
+	key: AttributionKey | Pick<ExternalAgentAttribution, "organizationId" | "id">,
 	includeLogs: boolean,
 ): Promise<ExternalAgentAttribution | undefined> {
 	const read = (
@@ -57,7 +54,14 @@ async function readAttribution(
 			| typeof d1ExternalAgentAttributions
 			| typeof externalAgentAttributions,
 	) => {
-		return store.select().from(table).where(where(table)).limit(1);
+		const where =
+			"id" in key
+				? and(
+						eq(table.organizationId, key.organizationId),
+						eq(table.id, key.id),
+					)
+				: attributionKeyWhere(table, key);
+		return store.select().from(table).where(where).limit(1);
 	};
 	// Retention copies before deleting, so read core before looking in logs.
 	const [core] = await read(db, externalAgentAttributions);
@@ -67,18 +71,27 @@ async function readAttribution(
 			read(store, d1ExternalAgentAttributions),
 		),
 	);
-	return pages.find(([row]) => row)?.[0];
+	const live = pages.find(([row]) => row)?.[0];
+	if (live) return live;
+	return findLogArchiveRow<ExternalAgentAttribution>(
+		getLogStores(db)?.archives ?? [],
+		{ table: "external_agent_attributions", ownerId: key.organizationId },
+		(row) =>
+			row.organizationId === key.organizationId &&
+			("id" in key
+				? row.id === key.id
+				: row.targetType === key.targetType &&
+					row.targetId === key.targetId &&
+					row.role === key.role &&
+					row.principalId === key.principalId),
+	);
 }
 
 export function readExternalAgentAttributionByKey(
 	db: DbClient,
 	key: AttributionKey,
 ) {
-	return readAttribution(
-		db,
-		(table) => attributionKeyWhere(table, key),
-		key.targetType === "mcp_execution",
-	);
+	return readAttribution(db, key, key.targetType === "mcp_execution");
 }
 
 /**
@@ -104,11 +117,7 @@ export async function readExternalAgentMcpAttributionBeforeWrite(
 		Number.isFinite(occurredAtMs) &&
 		occurredAtMs >
 			Date.now() - (EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS - 1) * DAY_MS;
-	return readAttribution(
-		db,
-		(table) => attributionKeyWhere(table, key),
-		!recent,
-	);
+	return readAttribution(db, key, !recent);
 }
 
 export function readExternalAgentAttributionById(
@@ -116,9 +125,5 @@ export function readExternalAgentAttributionById(
 	organizationId: string,
 	id: string,
 ) {
-	return readAttribution(
-		db,
-		(table) => and(eq(table.organizationId, organizationId), eq(table.id, id)),
-		true,
-	);
+	return readAttribution(db, { organizationId, id }, true);
 }

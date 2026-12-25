@@ -120,7 +120,19 @@ it("selects owner namespaces from the workspace, tedi and logs directories", asy
 		createdAt: "2026-11-01T00:00:00.000Z",
 	});
 	configureLogStore(db, { LOGS_DB }, [], postgresClientView(db));
-	const env = { CORE_STORE: "postgres", CORE_DATABASE_URL: url };
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+		TEDI_R2_BUCKET: {
+			list: async () => ({
+				objects: [
+					{ key: "log-deletion-sources/v1/retired-one" },
+					{ key: "log-deletion-sources/v1/retired-two" },
+				],
+				truncated: false,
+			}),
+		} as unknown as R2Bucket,
+	};
 	const result = await withCoreStore(env, () =>
 		inventoryOwnerDeletion(
 			{ db, env } as BaseContext,
@@ -148,6 +160,18 @@ it("selects owner namespaces from the workspace, tedi and logs directories", asy
 		partitionId: "verified-partition",
 		owner,
 	});
+	for (const id of ["retired-one", "retired-two"]) {
+		expect(targets).toContainEqual({
+			kind: "logs-partition",
+			partitionId: id,
+			owner,
+		});
+		expect(
+			result.sources.find((s) => s.source === "logs-db")?.unresolved,
+		).toContainEqual(
+			expect.objectContaining({ target: `logs-partition:${id}` }),
+		);
+	}
 	expect(targets).toContainEqual({
 		kind: "r2-prefix",
 		binding: "TEDI_STORAGE",

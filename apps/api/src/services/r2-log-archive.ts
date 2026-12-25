@@ -12,6 +12,13 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { DbClient } from "@tedix/db/client";
+import { postgresClientView } from "@tedix/db/core-store/client";
+import {
+	configureLogArchives,
+	configureLogStore,
+	getLogStores,
+} from "@tedix/db/log-stores";
 import {
 	type D1RetentionTableSpec,
 	getD1RetentionTableSpec,
@@ -214,7 +221,7 @@ export function formatArchiveCursor(timestamp: string, id: string): string {
 }
 
 function normalizeBoundForCompare(
-	spec: RetentionPartitionSpec,
+	spec: Pick<RetentionPartitionSpec, "boundType">,
 	bound: string | undefined,
 ): string | undefined {
 	if (!bound) return undefined;
@@ -310,7 +317,16 @@ export function createR2ParquetLogArchiveSource(
 			request: LogArchiveReadRequest,
 		): Promise<LogArchivePage<T>> {
 			const tableSpec = getD1RetentionTableSpec(request.table);
-			const partSpec = getRetentionPartitionSpec(request.table);
+			// D1 receipt copies can be archived even though the core attribution
+			// table must retain its global unique keys and is not partitioned.
+			const partSpec =
+				request.table === "external_agent_attributions"
+					? ({
+							boundType: "text",
+							tenantScope: "organization",
+							ownerColumn: "organization_id",
+						} as const)
+					: getRetentionPartitionSpec(request.table);
 			if (!tableSpec || !partSpec) return { rows: [], hasMore: false };
 
 			const fromBound = normalizeBoundForCompare(partSpec, request.from);
@@ -338,7 +354,7 @@ export function createR2ParquetLogArchiveSource(
 			const limit = Math.max(0, request.limit);
 			const matched: Array<{ ts: string; id: string; hydrated: T }> = [];
 			const compareText =
-				request.table === "kernel_runtime_events"
+				request.binaryIdOrder || request.table === "kernel_runtime_events"
 					? compareLogText
 					: (a: string, b: string) => a.localeCompare(b);
 
@@ -403,4 +419,12 @@ export function createR2ParquetLogArchiveSource(
 	};
 
 	return createTenantLogArchiveReader(rawSource, authorize);
+}
+
+export function configureApiLogArchive(db: DbClient, env: CloudflareEnv): void {
+	const stores = getLogStores(db);
+	if (!env.TEDI_R2_BUCKET || stores?.archives?.length) return;
+	const archives = [createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET)];
+	if (stores) configureLogArchives(db, archives);
+	else configureLogStore(db, env, archives, postgresClientView(db));
 }

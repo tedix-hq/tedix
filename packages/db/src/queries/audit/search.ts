@@ -191,7 +191,7 @@ async function queryAuditEvents(
 			cachedRangesOnly: dailyExport ? undefined : "no-refresh",
 		},
 	);
-	const archives = dailyExport ? [] : (getLogStores(db)?.archives ?? []);
+	const archives = getLogStores(db)?.archives ?? [];
 	if (pages) {
 		const archivePages = await Promise.all(
 			archives.map((source) =>
@@ -199,6 +199,7 @@ async function queryAuditEvents(
 					source,
 					{
 						ownerId: organizationId,
+						binaryIdOrder: dailyExport,
 						from: options.startDate,
 						to: options.endDate,
 						cursor: options.cursor

@@ -32,21 +32,15 @@ import {
 	configureIdentityRoutingCache,
 	identityRoutingCacheConfigured,
 } from "@tedix/db/identity-routing-cache";
-import { postgresClientView } from "@tedix/db/core-store/client";
 import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { createR2ParquetLogArchiveSource } from "../services/r2-log-archive";
+import { configureApiLogArchive } from "../services/r2-log-archive";
 import { getServiceBindingPrincipal } from "../service-principal";
 
 // Type-only: erased at compile time, so it costs the eager graph nothing.
 import type { ApiKeyPurpose } from "@tedix/api-contract/schemas/organization-api-keys";
 import type { JWTPayload } from "@tedix/auth/types";
 import type { createDbClient, DbSession } from "@tedix/db/client";
-import {
-	configureLogArchives,
-	configureLogStore,
-	getLogStores,
-} from "@tedix/db/log-stores";
 
 /** Canonical request-auth discriminator after edge authentication succeeds. */
 export type ApiAuthType =
@@ -261,13 +255,7 @@ export function createContext(
 					directory && identityRoutingDirectoryWriter(directory, env),
 				);
 			}
-			const stores = getLogStores(db);
-			if (env.TEDI_R2_BUCKET && !stores?.archives?.length) {
-				const archives = [createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET)];
-				// withCoreStore already registered the D1 partitions for this request.
-				if (stores) configureLogArchives(db, archives);
-				else configureLogStore(db, env, archives, postgresClientView(db));
-			}
+			configureApiLogArchive(db, env);
 			return db;
 		},
 		dbBookmark: () => null,

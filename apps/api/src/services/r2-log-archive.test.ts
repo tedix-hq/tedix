@@ -1,8 +1,21 @@
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
-import { searchAuditEvents } from "@tedix/db/queries/audit/search";
-import { listPgRetentionPartitions } from "@tedix/db/queries/d1-retention-partitions";
+import {
+	readAuditDailyExportPage,
+	searchAuditEvents,
+} from "@tedix/db/queries/audit/search";
+import {
+	listPgRetentionPartitions,
+	parquetColumnsForRetentionTable,
+} from "@tedix/db/queries/d1-retention-partitions";
+import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention-tables";
+import { listActiveBillingAgents } from "@tedix/db/queries/billing/active-agents";
+import {
+	readExternalAgentAttributionById,
+	readExternalAgentMcpAttributionBeforeWrite,
+} from "../../../../packages/db/src/queries/external-agent-identity/attribution";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import {
 	auditDeliveryOutbox,
@@ -85,6 +98,49 @@ function createMemoryR2() {
 
 const NOW = new Date("2026-11-28T12:00:00.000Z");
 
+async function archiveRows(
+	bucket: R2Bucket,
+	table: string,
+	ownerId: string,
+	month: string,
+	id: string,
+	rows: Parameters<typeof encodeParquet>[1],
+) {
+	const objectKey = pgArchiveObjectKey(table, ownerId, month, id);
+	const bytes = encodeParquet(
+		parquetColumnsForRetentionTable(getD1RetentionTableSpec(table)!),
+		rows,
+	);
+	const identity = {
+		table,
+		ownerId,
+		month,
+		objectKey,
+		format: LOG_ARCHIVE_FORMAT,
+		rowCount: rows.length,
+	};
+	const verifiedAt = NOW.toISOString();
+	const partition: LogArchivePartition = {
+		...retentionPartitionMonth(month),
+		...identity,
+		id,
+		createdAt: verifiedAt,
+		receipt: {
+			...identity,
+			id: `receipt-${id}`,
+			partitionId: id,
+			checksum: `sha256:${await sha256Hex(bytes)}`,
+			verifiedAt,
+		},
+	};
+	await bucket.put(objectKey, bytes);
+	await bucket.put(
+		pgArchiveReceiptKey(table, ownerId, month, id),
+		JSON.stringify(partition),
+	);
+	return objectKey;
+}
+
 describe("R2 Parquet archive pagination", () => {
 	it.each([
 		["asc", ["2026-06-05", "2026-06-06"], ["2026-06-07", "2026-07-05"]],
@@ -97,50 +153,15 @@ describe("R2 Parquet archive pagination", () => {
 			const ownerId = "org-alpha";
 			const objectKeys = new Map<string, string>();
 			for (const month of ["2026-06", "2026-07", "2026-08"]) {
-				const { from, to } = retentionPartitionMonth(month);
 				const id = `partition-${month}`;
-				const objectKey = pgArchiveObjectKey(table, ownerId, month, id);
-				objectKeys.set(month, objectKey);
 				const rows = ["07", "05", "06"].map((day) => ({
 					id: `${month}-${day}`,
 					organization_id: ownerId,
 					created_at: `${month}-${day}T00:00:00.000Z`,
 				}));
-				const bytes = encodeParquet(
-					[
-						{ name: "id", type: "string" },
-						{ name: "organization_id", type: "string" },
-						{ name: "created_at", type: "string" },
-					],
-					rows,
-				);
-				const identity = {
-					table,
-					ownerId,
+				objectKeys.set(
 					month,
-					objectKey,
-					format: LOG_ARCHIVE_FORMAT,
-					rowCount: rows.length,
-				};
-				const verifiedAt = NOW.toISOString();
-				const partition: LogArchivePartition = {
-					...identity,
-					id,
-					from,
-					to,
-					createdAt: verifiedAt,
-					receipt: {
-						...identity,
-						id: `receipt-${id}`,
-						partitionId: id,
-						checksum: `sha256:${await sha256Hex(bytes)}`,
-						verifiedAt,
-					},
-				};
-				await bucket.put(objectKey, bytes);
-				await bucket.put(
-					pgArchiveReceiptKey(table, ownerId, month, id),
-					JSON.stringify(partition),
+					await archiveRows(bucket, table, ownerId, month, id, rows),
 				);
 			}
 
@@ -172,6 +193,110 @@ const auditSpec = getRetentionPartitionSpec("audit_events")!;
 const kernelSpec = getRetentionPartitionSpec("kernel_runtime_events")!;
 const cronSpec = getRetentionPartitionSpec("platform_cron_executions")!;
 const tiedTimestamp = "2026-06-12T09:00:00.000Z";
+
+it("reads both disconnected sources for exact receipts, billing and paged daily exports", async () => {
+	const { db } = await migratedCoreFixture();
+	const { bucket } = createMemoryR2();
+	const organizationId = "org-alpha";
+	const periodEnd = "2026-06-13T00:00:00.000Z";
+	for (const [source, id] of [
+		["source-one", "A"],
+		["source-two", "a"],
+	] as const) {
+		const receipt = {
+			id,
+			organization_id: organizationId,
+			principal_id: id,
+			session_id: `session-${id}`,
+			target_type: "mcp_execution",
+			target_id: `target-${id}`,
+			role: "executor",
+			occurred_at: tiedTimestamp,
+			metadata: "{}",
+		};
+		await archiveRows(
+			bucket,
+			"external_agent_attributions",
+			organizationId,
+			"2026-06",
+			source,
+			[
+				receipt,
+				{
+					...receipt,
+					id: `${id}-end`,
+					target_id: `end-${id}`,
+					occurred_at: periodEnd,
+				},
+			],
+		);
+		await archiveRows(
+			bucket,
+			"audit_events",
+			organizationId,
+			"2026-06",
+			source,
+			[
+				{
+					id,
+					organization_id: organizationId,
+					timestamp: Date.parse(tiedTimestamp) / 1000,
+				},
+			],
+		);
+	}
+	configureLogStore(
+		db,
+		{},
+		[createR2ParquetLogArchiveSource(bucket)],
+		postgresClientView(db),
+	);
+	for (const id of ["A", "a"]) {
+		const key = {
+			organizationId,
+			targetType: "mcp_execution",
+			targetId: `target-${id}`,
+			role: "executor",
+			principalId: id,
+		} as const;
+		expect(
+			await readExternalAgentAttributionById(db, organizationId, id),
+		).toMatchObject({ id, metadata: {} });
+		expect(
+			await readExternalAgentMcpAttributionBeforeWrite(db, key, tiedTimestamp),
+		).toMatchObject({ principalId: id, targetId: key.targetId });
+		expect(
+			await readExternalAgentAttributionById(db, "org-beta", id),
+		).toBeUndefined();
+	}
+	const agents = await listActiveBillingAgents(db, {
+		organizationId,
+		periodStart: tiedTimestamp,
+		periodEnd,
+	});
+	expect(
+		agents.map(({ id, lastActivityAt }) => [id, lastActivityAt]).sort(),
+	).toEqual([
+		["A", tiedTimestamp],
+		["a", tiedTimestamp],
+	]);
+	const request = {
+		organizationId,
+		startDate: tiedTimestamp,
+		endDate: periodEnd,
+		limit: 1,
+	};
+	const first = await readAuditDailyExportPage(db, request);
+	expect(first.map((row) => row.id)).toEqual(["a"]);
+	expect(
+		(
+			await readAuditDailyExportPage(db, {
+				...request,
+				cursor: { timestamp: tiedTimestamp, id: "a" },
+			})
+		).map((row) => row.id),
+	).toEqual(["A"]);
+});
 
 async function createRetentionFixture() {
 	const pg = await createPGliteFacade();

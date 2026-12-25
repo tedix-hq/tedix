@@ -1,4 +1,3 @@
-import { coreDb } from "@tedix/db/core-store/scope";
 import type {
 	RetentionCleanupContext,
 	RetentionStep,
@@ -182,14 +181,13 @@ export function runtimeRetentionSteps({
 	const auditExport: RetentionStep = {
 		id: "audit-daily-export",
 		run: async ({ deadlineMs }) => {
-			const { configureLogStore } = await import("@tedix/db/log-stores");
+			const { configureApiLogArchive } =
+				await import("../services/r2-log-archive");
 			const { runAuditDailyExport } =
 				await import("../services/audit-daily-export");
-			// Tool events live in the logs store; read both like the audit API does.
-			const exportDb = coreDb(env);
-			configureLogStore(exportDb, env);
+			configureApiLogArchive(db, env);
 			const auditExport = await runAuditDailyExport({
-				db: exportDb,
+				db,
 				bucket: env.R2_BUCKET,
 				now: scheduledDate,
 				budgetMs: Math.max(

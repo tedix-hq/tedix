@@ -79,6 +79,15 @@ async function fixture() {
 		["os-output-revisions/v1/purge-org/one", "private"],
 		["os-output-revisions/v1/purge-org/two", "private"],
 		["os-output-revisions/v1/other-org/one", "keep"],
+		[
+			"pg-archive/v1/audit_events/purge-org/2026-06/source-one.parquet",
+			"private",
+		],
+		[
+			"pg-archive/v1/external_agent_attributions/purge-org/2026-06/source-two.receipt.json",
+			"private",
+		],
+		["pg-archive/v1/audit_events/other-org/2026-06/source-one.parquet", "keep"],
 	]);
 	const bucket = {
 		list: vi.fn(async ({ prefix }: { prefix: string }) => ({
@@ -189,7 +198,14 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	);
 	expect(f.kv.put).toHaveBeenCalledTimes(puts);
 	vi.setSystemTime(Date.now() + 120_000);
-	f.bucket.delete.mockRejectedValueOnce(new Error("R2 unavailable"));
+	const remove = f.bucket.delete.getMockImplementation()!;
+	f.bucket.delete.mockImplementation(async (keys) => {
+		if (keys.some((key) => key.startsWith("os-output-revisions/"))) {
+			f.bucket.delete.mockImplementation(remove);
+			throw new Error("R2 unavailable");
+		}
+		await remove(keys);
+	});
 	await expect(f.purge()).rejects.toThrow("R2 unavailable");
 	expect(
 		(await readOrganizationStorageReceipts(f.db, "purge-org")).some(
@@ -207,6 +223,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	expect(f.cacheEntries()).toEqual([]);
 	expect([...f.objects.keys()]).toEqual([
 		"os-output-revisions/v1/other-org/one",
+		"pg-archive/v1/audit_events/other-org/2026-06/source-one.parquet",
 	]);
 	expect(f.logs.prepare("SELECT id FROM audit_events").all()).toEqual([
 		{ id: "other" },
@@ -224,4 +241,14 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	).toThrow("purged");
 	await fencedOrganizationBucket(f.bucket, "other-org").put();
 	expect(f.bucket.put).toHaveBeenCalledTimes(2);
+});
+
+it("does not start removing tenant data while a retained source is unbound", async () => {
+	const f = await fixture();
+	f.objects.set("log-deletion-sources/v1/old-partition", "");
+	await expect(f.purge()).rejects.toThrow(
+		"Missing deletion partition: old-partition",
+	);
+	expect(f.memory.deleteProfile).not.toHaveBeenCalled();
+	expect(f.bucket.delete).not.toHaveBeenCalled();
 });
