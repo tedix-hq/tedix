@@ -3,6 +3,7 @@ import {
 	billingAccounts,
 	billingPlanVersions,
 	organizations,
+	principalIdentities,
 } from "../schema-pg/core";
 import {
 	beforeEach,
@@ -11,7 +12,6 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
-import { principalIdentities } from "../schema/principal-identities";
 import { createOrganization } from "./organizations/records";
 import { ensureOrgAndMember } from "./organization-sync";
 

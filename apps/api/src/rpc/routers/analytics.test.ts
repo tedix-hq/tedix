@@ -638,7 +638,7 @@ describe("activity review trace evidence", () => {
 					riskTier: "external_side_effect",
 				},
 			])
-			.mockResolvedValueOnce([]);
+			.mockResolvedValue([]);
 		const client = createClient(createContext(dbAll));
 
 		const result = await client.getHumanActivityReview({

@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import {
 	platformRunnerPolicy,
@@ -170,14 +171,16 @@ beforeEach(() => {
 			mocks.find.mockResolvedValue(row);
 		},
 	);
+	// Admission writes the dispatch row, and holds credits only for managed calls.
 	mocks.budget.mockImplementation(async (input) => {
-		if (input.execution) mocks.find.mockResolvedValue(input.execution);
+		if (input.execution) await mocks.insert(input.db, input.execution);
+		const held = input.tenantPaid ? undefined : input.execution;
 		return {
 			allowed: true,
 			settlementMode: "managed",
-			reservationId: input.execution?.billingReservationId ?? null,
-			expiresAt: input.execution?.sendBefore ?? null,
-			estimatedCredits: input.execution ? 1 : null,
+			reservationId: held?.billingReservationId ?? null,
+			expiresAt: held?.sendBefore ?? null,
+			estimatedCredits: held ? 1 : null,
 		};
 	});
 	workers.mockResolvedValue({

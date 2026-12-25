@@ -1,6 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
+import { organizations, tedis } from "@tedix/db/schema-pg/core";
 import {
 	createIsolatedDatabase,
 	createMigratedPostgres,
