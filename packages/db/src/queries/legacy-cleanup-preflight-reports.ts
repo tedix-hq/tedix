@@ -12,6 +12,7 @@ import type { DbQueryClient } from "../query-client";
 import { columnFixPreflightChecks } from "./legacy-cleanup-preflight/column-fix";
 import { identityPreflightChecks } from "./legacy-cleanup-preflight/identity";
 import { memoryPreflightChecks } from "./legacy-cleanup-preflight/memory";
+import { organizationStoreChecks } from "./legacy-cleanup-preflight/organization-store";
 import { settingsPolicyPreflightChecks } from "./legacy-cleanup-preflight/settings-policy";
 import type { PreflightCheck } from "./legacy-cleanup-preflight/types";
 import { explainReportQuery } from "./report-explain";
@@ -112,4 +113,11 @@ export function readMemoryPreflight(
 	input: { deadline: number },
 ) {
 	return runChecks(db, memoryPreflightChecks(), input.deadline);
+}
+
+export function readOrganizationStoreCounts(
+	db: DbQueryClient,
+	input: { deadline: number },
+) {
+	return runChecks(db, organizationStoreChecks(), input.deadline);
 }

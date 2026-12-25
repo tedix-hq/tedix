@@ -5,6 +5,7 @@ import {
 	readColumnFixPreflight,
 	readIdentityPreflight,
 	readMemoryPreflight,
+	readOrganizationStoreCounts,
 	readSettingsPolicyPreflight,
 } from "./legacy-cleanup-preflight-reports";
 
@@ -51,6 +52,20 @@ const byCheck = (rows: Array<Record<string, unknown>>, prefix: string) =>
 	rows.find((row) => String(row.check).startsWith(prefix));
 
 describe("legacy clean-up preflight reports", () => {
+	it("counts Work rows per organization on the migrated Postgres schema", async () => {
+		const { rows, complete } = await readOrganizationStoreCounts(
+			await fixture(),
+			{ deadline: Date.now() + 60_000 },
+		);
+		expect(rows.filter((row) => row.error)).toEqual([]);
+		expect(complete).toBe(true);
+		expect(byCheck(rows, "external_agent_sessions")).toMatchObject({
+			organizationId: "org-a",
+			rows: 2,
+			open: 2,
+		});
+	});
+
 	// Each statement is checked-in SQL against the real Postgres schema; a
 	// renamed column would otherwise surface only as read_failed in production.
 	it("plans and counts every check on the migrated Postgres schema", async () => {

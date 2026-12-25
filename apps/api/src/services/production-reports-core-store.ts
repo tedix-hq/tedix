@@ -27,6 +27,7 @@ import {
 	readColumnFixPreflight,
 	readIdentityPreflight,
 	readMemoryPreflight,
+	readOrganizationStoreCounts,
 	readSettingsPolicyPreflight,
 } from "@tedix/db/queries/legacy-cleanup-preflight-reports";
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
@@ -287,4 +288,8 @@ export const runIdentityPreflight = preflightRunner(
 export const runMemoryPreflight = preflightRunner(
 	"legacy_memory_preflight",
 	readMemoryPreflight,
+);
+export const runOrganizationStoreCounts = preflightRunner(
+	"organization_store_counts",
+	readOrganizationStoreCounts,
 );

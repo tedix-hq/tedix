@@ -224,4 +224,14 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	organization_store_counts: {
+		title: "Work rows per organization in the core store",
+		description:
+			"For Work 46aea6d5: per organization, the rows in work_items, work_attempts (and active), work_interactions (coordination and open), responses, deliveries, approval decisions, agent sessions (and active), machine_tool_calls (and open) and workstation_leases, including leases whose details live only in the organization's own store. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Counts only.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+		postgresOnly: true,
+	},
 });

@@ -19,6 +19,7 @@ import {
 	runLegacyDisplayStates,
 	runLegacySkillRunFallbacks,
 	runMemoryPreflight,
+	runOrganizationStoreCounts,
 	runRetentionBacklog,
 	runRetiredPluginTables,
 	runScorecardQueryPlan,
@@ -116,6 +117,7 @@ const RUNNERS: Record<
 	legacy_column_fix_preflight: runColumnFixPreflight,
 	legacy_identity_preflight: runIdentityPreflight,
 	legacy_memory_preflight: runMemoryPreflight,
+	organization_store_counts: runOrganizationStoreCounts,
 };
 
 export async function runProductionReport(
