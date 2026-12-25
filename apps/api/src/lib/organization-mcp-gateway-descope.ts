@@ -14,18 +14,6 @@ import {
 } from "@tedix/auth/aih-mcp-server";
 import { updateMcpServerRegistration } from "./provider-facts-cache";
 
-const LEGACY_CAPABILITY_SCOPES = new Set([
-	"mcp:tedis",
-	"mcp:apps",
-	"mcp:memory",
-	"mcp:skills",
-	"mcp:content",
-	"mcp:catalog",
-	"mcp:observe",
-	"mcp:messaging",
-	"mcp:settings",
-]);
-
 function requireAihEnv(env: CloudflareEnv): AihEnv {
 	if (!env.DESCOPE_PROJECT_ID || !env.DESCOPE_MANAGEMENT_KEY) {
 		throw new Error("Descope AIH management credentials are not configured");
@@ -54,9 +42,7 @@ function mergeApprovedScopes(
 	);
 	const desiredNames = new Set(desired.map((scope) => scope.name));
 	const retained = (existing?.connectionsScopes ?? []).filter(
-		(scope) =>
-			!desiredNames.has(scope.name) &&
-			!LEGACY_CAPABILITY_SCOPES.has(scope.name),
+		(scope) => !desiredNames.has(scope.name),
 	);
 	return {
 		...existing,
