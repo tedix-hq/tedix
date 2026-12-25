@@ -1,7 +1,7 @@
 import {
 	deleteConnectionTokens,
 	deleteTenantTokens,
-} from "@tedix/auth/connection-token-uploads";
+} from "@tedix/auth/stored-connection-tokens";
 import {
 	fetchConnectionToken,
 	fetchTenantConnectionToken,

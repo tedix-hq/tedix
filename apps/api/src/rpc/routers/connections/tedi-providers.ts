@@ -2,10 +2,8 @@ import { getDescopeManagement } from "../../../lib/descope-management";
 import { createScopeMiddleware } from "../../orpc-authorization";
 import { type BaseContext } from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
-import {
-	deleteTenantTokens,
-	uploadTenantApiKeyToken,
-} from "@tedix/auth/connection-token-uploads";
+import { uploadTenantApiKeyToken } from "@tedix/auth/connection-token-uploads";
+import { deleteTenantTokens } from "@tedix/auth/stored-connection-tokens";
 import { createConnectionProvider } from "@tedix/auth/connection-providers";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { createConnectionProviderOwnership } from "@tedix/db/queries/connection-providers";

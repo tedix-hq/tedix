@@ -32,6 +32,7 @@
 		"./named-connection-tokens": "./src/named-connection-tokens.ts",
 		"./connection-token-scopes": "./src/connection-token-scopes.ts",
 		"./connection-token-uploads": "./src/connection-token-uploads.ts",
+		"./stored-connection-tokens": "./src/stored-connection-tokens.ts",
 		"./connection-discovery": "./src/connection-discovery.ts",
 		"./connection-discovery-types": "./src/connection-discovery-types.ts",
 		"./connection-adaptive-connect": "./src/connection-adaptive-connect.ts",

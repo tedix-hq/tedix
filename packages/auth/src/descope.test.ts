@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { checkUserTenantMembership, createDescopeClient } from "./descope";
-import { deleteTenantTokens } from "./connection-token-uploads.ts";
+import { deleteTenantTokens } from "./stored-connection-tokens.ts";
 
 const env = {
 	DESCOPE_PROJECT_ID: "P3fictional",
