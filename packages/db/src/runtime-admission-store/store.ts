@@ -47,17 +47,21 @@ export function openRuntimeAdmissionStore(
  */
 export function ensureRuntimeAdmissionTables(storage: AdmissionStorage): void {
 	const db = openRuntimeAdmissionStore(storage);
-	assertAdmissionBaseline(db);
+	const legacyInitialized = initializedBeforeChain(db);
 	migrate(db, { migrations: runtimeAdmissionStoreMigrations });
+	if (legacyInitialized)
+		db.insert(runtimeAdmissionInitialized)
+			.values({ id: 1 })
+			.onConflictDoNothing()
+			.run();
 }
 
-// A missing migration record cannot establish whether this object was initialized.
-function assertAdmissionBaseline(db: RuntimeAdmissionDb) {
-	if (missingBaseline(db))
-		throw new Error("Runtime admission storage: missing migration baseline");
-}
-
-function missingBaseline(db: RuntimeAdmissionDb): boolean {
+/**
+ * Before the chain, `runtime_admission` was created only by `initialize`, in
+ * the same transaction as its row, so its presence meant initialized. That
+ * holds only until this object applies the chain.
+ */
+function initializedBeforeChain(db: RuntimeAdmissionDb): boolean {
 	if (db.all(sql`PRAGMA table_info(runtime_admission)`).length === 0)
 		return false;
 	if (db.all(sql`PRAGMA table_info(__drizzle_migrations)`).length === 0)
@@ -75,7 +79,7 @@ function missingBaseline(db: RuntimeAdmissionDb): boolean {
 export function runtimeAdmissionPredatesChain(
 	storage: AdmissionStorage,
 ): boolean {
-	return missingBaseline(openRuntimeAdmissionStore(storage));
+	return initializedBeforeChain(openRuntimeAdmissionStore(storage));
 }
 
 /** Whether `initialize` ever committed in this object, even if its state row is gone. */
@@ -83,7 +87,7 @@ export function runtimeAdmissionWasInitialized(
 	storage: AdmissionStorage,
 ): boolean {
 	const db = openRuntimeAdmissionStore(storage);
-	assertAdmissionBaseline(db);
+	if (initializedBeforeChain(db)) return true;
 	if (
 		db.all(sql`PRAGMA table_info(runtime_admission_initialized)`).length === 0
 	)
