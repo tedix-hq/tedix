@@ -112,7 +112,7 @@ describe("workspace agent data storage on Postgres", () => {
 		);
 		await insert(
 			"skill_runs",
-			"id, organization_id, skill_id, tedi_id, workflow_instance_id, execution_epoch, status, started_at, completed_at, created_by, runtime_environment",
+			"id, organization_id, skill_id, skill_revision, tedi_id, workflow_instance_id, execution_epoch, status, started_at, completed_at, created_by, runtime_environment",
 			...[
 				["track-restarted", 1, now.toISOString()] as const,
 				["track-done", 0, earlier] as const,
@@ -120,6 +120,7 @@ describe("workspace agent data storage on Postgres", () => {
 				id,
 				organizationId,
 				"tracker",
+				1,
 				"tedi",
 				id,
 				epoch,
