@@ -228,8 +228,9 @@ jobs:
         if: matrix.check == 'policy'
         uses: ./.github/actions/actionlint
 
-  # Push gates check the office editor bundles that Ship builds. The check
-  # needs nothing from the plan, so it runs beside the plan, not after it.
+  # Push gates check the office editor bundles and the Tedix OS production build
+  # that Ship runs. The checks need nothing from the plan, so they run beside
+  # the plan, not after it.
   office-editors:
     name: repository (office-editors)
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -260,6 +261,20 @@ jobs:
           bun run --cwd apps/os doc:check
           bun run --cwd apps/os sheet:check
           bun run --cwd apps/os slides:check
+      - name: Provide the Vite+ package manager
+        uses: ./.github/actions/vite-plus-package-manager
+      # Node loads vite.config.ts and the shared packages it imports. Type-check
+      # and tests resolve imports with a bundler, so only a build finds one that
+      # Node cannot resolve.
+      - name: Build Tedix OS for production
+        if: ${{ !cancelled() }}
+        env:
+          TEDIX_BUILD_API_URL: https://api.example.test
+          TEDIX_BUILD_DESCOPE_PROJECT_ID: public-ci-placeholder
+          TEDIX_BUILD_DESCOPE_BASE_URL: https://auth.example.test
+          TEDIX_BUILD_OS_URL: https://os.example.test
+          TEDIX_BUILD_SESSION_BROKER_URL: https://auth.example.test
+        run: bun run --cwd apps/os build --mode production
 
   aggregate:
     name: Main CI
