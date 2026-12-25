@@ -26,7 +26,7 @@ export const SETTINGS_PAGES = {
 	models: {
 		label: "Providers",
 		description:
-			"Choose which providers and models your organization uses for chat and coding, add your own keys, and set spend limits.",
+			"Choose models for your organization, manage agent access, and set monthly spending limits.",
 	},
 	"connected-agents": {
 		label: "Connected agents",

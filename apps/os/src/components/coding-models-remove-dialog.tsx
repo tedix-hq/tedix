@@ -50,8 +50,8 @@ export function RemoveProviderDialog({
 					</AlertDialogTitle>
 					<AlertDialogDescription>
 						{removesKey
-							? "Chat and coding stop using it right away, and Tedix deletes its stored key. To use it again, add it with a new key."
-							: "Chat and coding stop using it right away. You can add it again from Add provider."}
+							? "Tedix stops using this provider immediately, and Tedix deletes its stored key. To use it again, add it with a new key."
+							: "Tedix stops using this provider immediately. You can add it again from Add provider."}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<div className="grid gap-2 px-4 pb-3 sm:px-5">

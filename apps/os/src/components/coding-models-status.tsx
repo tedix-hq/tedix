@@ -26,7 +26,7 @@ export function providerStatus(
 		return {
 			label: "Off",
 			variant: "secondary",
-			detail: "Chat and coding skip this provider.",
+			detail: "Tedix skips this provider.",
 		};
 	if (
 		provider.monthlySpendLimitUsd !== undefined &&
