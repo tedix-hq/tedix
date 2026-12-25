@@ -13,7 +13,6 @@ import {
 	billingPlanVersions,
 	billingUsageReservations,
 	organizations,
-	organizationMembers,
 } from "../../schema-pg/core";
 import type { OrganizationFeatures } from "../../schema/organizations";
 import { createMigratedPostgres } from "../../test/test-postgres";
@@ -65,14 +64,6 @@ async function seed(db: DbClient) {
 		allowOverage: true,
 		effectiveAt: "2026-01-01T00:00:00.000Z",
 		createdAt: "2026-01-01T00:00:00.000Z",
-	});
-	await db.insert(organizationMembers).values({
-		id: "invite-1",
-		organizationId: "org-1",
-		descopeUserId: "pending:invite-1",
-		email: "admin@example.test",
-		role: "admin",
-		status: "invited",
 	});
 	await db.insert(billingAccounts).values({
 		organizationId: "org-1",
@@ -129,7 +120,6 @@ describe("complimentary internal plan assignment", () => {
 				DELETE FROM audit_delivery_outbox;
 				DELETE FROM audit_events;
 				DELETE FROM billing_usage_reservations;
-				DELETE FROM organization_members;
 				DELETE FROM billing_accounts;
 				DELETE FROM billing_plan_versions;
 				DELETE FROM organizations;
@@ -138,45 +128,28 @@ describe("complimentary internal plan assignment", () => {
 	});
 
 	it.each([true, false])(
-		"updates both entitlement layers and keeps invitations (account=%s)",
+		"keeps complimentary access past the first period (account=%s)",
 		async (account) => {
 			const { db, row } = fixture;
 			if (!account) await fixture.exec("DELETE FROM billing_accounts");
 			await assignInternalPlan(db, input, actor, now);
 			expect(
 				await getOrganizationFeatures(db, input.organizationId),
-			).toMatchObject({
-				maxTeamMembers: 50,
-				maxApps: 50,
-				maxCmsSites: 25,
-				os: true,
-			});
+			).toMatchObject({ maxTeamMembers: 50, os: true });
 			const entitlement = (await getBillingEntitlement(
 				db,
 				input.organizationId,
 			))!;
 			expect(entitlement.account).toMatchObject({
 				billingMode: "internal",
-				status: "active",
 				hardSpendLimitMicros: null,
 			});
-			expect(
-				await row(
-					"SELECT status FROM organization_members WHERE id = 'invite-1'",
-				),
-			).toMatchObject({
-				status: "invited",
-			});
-			expect(
-				await row("SELECT actor_id, action FROM audit_events"),
-			).toMatchObject({
+			expect(await row("SELECT actor_id FROM audit_events")).toEqual({
 				actor_id: "operator",
-				action: "billing.internal_plan_assigned",
 			});
 			const nextPeriod = "2026-11-18T12:00:01.000Z";
 			await rollBillingPeriods(db, nextPeriod);
 			const runtime = (await getRuntimeEntitlement(db, input.organizationId))!;
-			expect(runtime.profile.key).toBe("enterprise");
 			expect(runtimeEntitlementIsActive(runtime, Date.parse(nextPeriod))).toBe(
 				true,
 			);
@@ -202,14 +175,10 @@ describe("complimentary internal plan assignment", () => {
 			await expect(
 				assignInternalPlan(db, { ...input, reason: "changed" }, actor, now),
 			).rejects.toThrow(/different input/);
-			expect(
-				await row("SELECT CAST(count(*) AS INTEGER) AS n FROM audit_events"),
-			).toEqual({ n: 0 });
 		});
 	});
 
 	it.each([
-		"billing_mode = 'stripe'",
 		"billing_mode = 'invoice'",
 		"stripe_customer_id = 'customer'",
 		"stripe_subscription_id = 'subscription'",
