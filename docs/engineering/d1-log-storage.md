@@ -519,9 +519,11 @@ the writer past 6 GB:
    partition. Preserve its lower bound and set an inclusive upper bound
    covering every stored event; a wrong bound hides rows. Do not skip the
    seal: readers re-read an active range every 30 seconds and search it for
-   every old reply, and waking an idle multi-gigabyte partition takes about
-   10 seconds. Once sealed, Home reconciliation saves the range and asks the
-   partition only once for a reply it does not hold.
+   every old reply, and waking a multi-gigabyte partition that has been idle
+   for 70 seconds or more takes about 8 seconds (see
+   [the measurements](platform/observability.md#a-slow-call-whose-sql-took-under-1-ms)).
+   Once sealed, Home reconciliation saves the range and asks the partition only
+   once for a reply it does not hold.
 5. Release the activation migration only after the logs migrations and new
    bindings are installed. Read the engine's own `d1.retention.run` and
    `last_report` records for moved/deleted counts and errors. Production row

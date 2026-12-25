@@ -81,6 +81,40 @@ unindexed column is enough to throttle production. Three bursts on
 `EXPLAIN QUERY PLAN` before any remote read, and run unavoidable scans against
 a Time Travel restore or copy.
 
+### A slow call whose SQL took under 1 ms
+
+`db.query.slow` times the whole native call. Before you add an index, find the
+same statement in `events.d1Queries` at the second the warning was logged. If
+its `queryDurationMs` is a few milliseconds or less, the time went on waking an
+idle database and a faster query will not help.
+
+Measured on the core D1 from 18 to 25 December 2026, by time since it last ran
+a statement:
+
+| Idle time before the call | Calls that then waited over 1 s |
+| ------------------------- | ------------------------------- |
+| Under 60 s                | about 0.1%                      |
+| 60 to 70 s                | 0 of 451                        |
+| 70 to 200 s               | 12%                             |
+| 200 to 600 s              | 27%                             |
+
+The dataset drops rows under load, which can make a busy database look idle.
+The same steps appear in the stretches where every row has `sampleInterval` 1;
+use only those stretches when you repeat this.
+
+Cloudflare evicts an idle Durable Object after 70 to 140 seconds, and D1
+databases start behaving this way at the same point. That D1 follows the same
+rule is our inference; Cloudflare has not confirmed it. The wait grows with file
+size: a median of about 13 s for the 9.3 GB core database, 8 s for log databases
+of 6 to 7 GB and 2 s for one of 1.2 GB. Calls that arrive during a wake all
+finish together when it ends.
+
+- An index, smaller batches or Worker placement cannot shorten a wake.
+- A timeout with a retry does not help: the retry waits for the same wake, and
+  the first write may still commit.
+- Avoid the read. Pass time bounds so readers skip sealed log partitions, and
+  reuse saved partition ranges (see [D1 log storage](../d1-log-storage.md)).
+
 Existing incident regressions live in
 `apps/api/src/jobs/commitment-wakes.test.ts` and
 `packages/db/src/queries/memory-graph.lesson-evidence.test.ts`. They run in their
