@@ -44,7 +44,7 @@ import { notifyWatchFinished } from "./watch-finished";
  * current dispatcher; null database values are treated as invalid runs.
  */
 export async function createSkillRun(
-	db: D1Database | DbClient,
+	db: DbClient,
 	input: CreatePinnedSkillRunParams,
 ): Promise<void> {
 	await createPinnedSkillRun(skillRuntimeDb(db), input);
@@ -52,7 +52,7 @@ export async function createSkillRun(
 
 /** Same snapshot insert, refused (false) once `cap.max` runs of the skill are open. */
 export function createSkillRunWithinCap(
-	db: D1Database | DbClient,
+	db: DbClient,
 	input: CreatePinnedSkillRunParams,
 	cap: { max: number; since: string },
 ): Promise<boolean> {
@@ -61,7 +61,7 @@ export function createSkillRunWithinCap(
 
 /** Load the pinned source, SKILL.md and slug. Invalid runs have no snapshot. */
 export async function loadSkillRunSnapshot(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 ): Promise<SkillRunSnapshot | null> {
 	const row = await runReads.loadSkillRunSnapshotRow(skillRuntimeDb(db), runId);
@@ -74,7 +74,7 @@ export async function loadSkillRunSnapshot(
 }
 
 export async function getSkillRun(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	expectedEnvironment?: SkillRunEnvironment,
 ): Promise<SkillRunRow | null> {
@@ -92,7 +92,7 @@ export async function getSkillRun(
 
 /** Reserve a collision-free identity epoch before an explicit engine restart. */
 export async function reserveSkillRunExecutionEpoch(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	expectedExecutionEpoch: number,
 	restartCommandId: string,
@@ -115,7 +115,7 @@ export async function reserveSkillRunExecutionEpoch(
  * Restart clears stale terminal output/error data.
  */
 export async function updateSkillRunAfterControl(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	status: string,
 	options: {
@@ -140,7 +140,7 @@ export async function updateSkillRunAfterControl(
  * from clearing a newer restart's intent.
  */
 export async function clearSkillRunRestartIntent(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	executionEpoch: number,
 ): Promise<boolean> {
@@ -158,7 +158,7 @@ export async function clearSkillRunRestartIntent(
  * the already-canceled row after this mutation rather than reopening it.
  */
 export async function finalizeAbortedSkillRunRestart(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	executionEpoch: number,
 	restartCommandId: string,
@@ -177,7 +177,7 @@ export async function finalizeAbortedSkillRunRestart(
  * cron without checking current status.
  */
 export async function reconcileSkillRun(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	patch: {
 		status: string;
@@ -263,7 +263,7 @@ export async function reconcileSkillRun(
 
 /** Pending/running rows plus terminal rows with an unresolved restart intent. */
 export async function listNonTerminalRuns(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runtimeEnvironment: SkillRunEnvironment,
 	limit = 50,
 ): Promise<
@@ -292,7 +292,7 @@ export async function listNonTerminalRuns(
 
 /** Advance the fair-scan cursor even when engine state did not change. */
 export async function touchSkillRunReconciled(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	executionEpoch: number,
 ): Promise<void> {

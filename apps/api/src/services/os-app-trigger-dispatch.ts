@@ -205,7 +205,7 @@ async function dispatchAppWork(
 export async function dispatchDueAppTriggers(
 	env: Pick<
 		CloudflareEnv,
-		| "DB"
+		| "CORE_STORE"
 		| "TEDI_SERVICE"
 		| "ENVIRONMENT"
 		| "SECRETS_MASTER_KEY"

@@ -16,7 +16,6 @@ export interface AzureGatewayEnv {
 export type WorkspaceModelEnv = AzureGatewayEnv &
 	AiGatewayTransportEnv &
 	LocalModelEnv & {
-		DB?: D1Database;
 		ENVIRONMENT?: string;
 		TEDIX_LOCAL_WORKERS_AI_ROUTE?: string;
 		/** The platform's own Bedrock account and region; an own key brings its own. */

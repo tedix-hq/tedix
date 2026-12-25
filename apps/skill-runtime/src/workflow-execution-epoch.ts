@@ -93,7 +93,7 @@ export async function fingerprintRawEmptyWorkflowError(
  * even loader/validation failures have an epoch fence.
  */
 export async function recordWorkflowExecutionEpochStarted(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	executionEpoch: number;
 }): Promise<void> {
@@ -126,7 +126,7 @@ export async function recordWorkflowExecutionEpochStarted(input: {
 
 /** Durable proof that the new epoch entered the static workflow factory. */
 export async function hasWorkflowExecutionEpochStarted(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	executionEpoch: number,
 ): Promise<boolean> {
@@ -139,7 +139,7 @@ export async function hasWorkflowExecutionEpochStarted(
 
 /** Record a factory-level failure before the dynamic tenant module can run. */
 export async function recordWorkflowExecutionEpochOutcome(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	executionEpoch: number;
 	outcome: Exclude<WorkflowExecutionEpochOutcome, null>;
@@ -187,7 +187,7 @@ export async function recordWorkflowExecutionEpochOutcome(input: {
 
 /** Read terminal proof emitted by the exact execution epoch. */
 export async function getWorkflowExecutionEpochOutcome(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	executionEpoch: number,
 ): Promise<WorkflowExecutionEpochOutcomeEvidence | null> {

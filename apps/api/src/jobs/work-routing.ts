@@ -116,7 +116,7 @@ export async function routeOrganizationWork(
 }
 
 export async function dispatchWorkRouting(
-	env: Pick<CloudflareEnv, "DB" | "ENVIRONMENT" | "TEDI_SERVICE">,
+	env: Pick<CloudflareEnv, "CORE_STORE" | "ENVIRONMENT" | "TEDI_SERVICE">,
 	scheduledTime: number,
 ): Promise<{ delegated: number; reserved: number }> {
 	const db = coreDb(env);

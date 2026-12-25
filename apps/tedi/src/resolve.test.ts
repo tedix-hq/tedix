@@ -53,10 +53,8 @@ const tedi = {
 	updatedAt: "2026-06-12T00:00:00.000Z",
 } satisfies Partial<Tedi>;
 
-const DB = {} as D1Database;
-
 function resolve(masterKey?: string) {
-	return resolveTedi({ DB }, "cto.tedi.tedix.dev", "production", masterKey);
+	return resolveTedi({}, "cto.tedi.tedix.dev", "production", masterKey);
 }
 
 describe("resolveTedi", () => {

@@ -5,7 +5,7 @@ import { deployValues } from "./index";
 const values = {
 	schemaVersion: 1,
 	workers: { api: "api-example" },
-	d1: { core: { id: "d1-id-example", name: "core-example" } },
+	kv: { sessions: { id: "kv-id-example" } },
 	vars: { shared: { LOG_LEVEL: "info" } },
 };
 
@@ -15,9 +15,7 @@ it("throws for a missing key in production instead of falling back", () => {
 		env: { TEDIX_DEPLOY_VALUES: JSON.stringify(values) },
 	});
 	expect(() => live.worker("os", "os")).toThrow(/missing key "workers\.os"/);
-	expect(() => live.d1("logs", { id: "p", name: "p" })).toThrow(
-		/missing key "d1\.logs\.id"/,
-	);
+	expect(() => live.kv("logs", "p")).toThrow(/missing key "kv\.logs\.id"/);
 	expect(() => live.vars("api", "NOPE", "x")).toThrow(
 		/vars\.api\.NOPE.*vars\.shared\.NOPE/,
 	);

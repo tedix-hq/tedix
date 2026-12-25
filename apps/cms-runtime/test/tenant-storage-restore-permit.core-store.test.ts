@@ -81,12 +81,6 @@ const namespace = {
 };
 const env = {
 	CORE_STORE: "postgres",
-	// Any accidental D1 access must fail on the Postgres path.
-	PLATFORM_DB: {
-		prepare() {
-			throw new Error("Postgres request touched D1");
-		},
-	} as unknown as D1Database,
 	DB_DO: namespace,
 };
 

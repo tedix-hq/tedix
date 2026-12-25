@@ -1,3 +1,4 @@
+import { skillRuntimeDb } from "../db";
 import type { Context } from "hono";
 import type * as z from "zod";
 import { readEngineStatus, type RunStatus } from "../control-admission";
@@ -33,7 +34,7 @@ export async function retireUnstartedRestart(
 		? null
 		: await readEngineStatus(await c.env.WORKFLOWS.get(instanceId));
 	const retirement = await retireUnstartedWorkflowRestart({
-		db: c.env.DB,
+		db: skillRuntimeDb(),
 		runId: run.runId,
 		organizationId: run.orgId,
 		runtimeEnvironment: run.runtimeEnvironment,
@@ -47,7 +48,7 @@ export async function retireUnstartedRestart(
 	});
 	try {
 		const settled = await settleAbortedWorkflowRestartSubmission({
-			db: c.env.DB,
+			db: skillRuntimeDb(),
 			runId: run.runId,
 			organizationId: run.orgId,
 			restartId: request.restartId,
@@ -64,13 +65,13 @@ export async function retireUnstartedRestart(
 				503,
 			);
 		await finalizeAbortedSkillRunRestart(
-			c.env.DB,
+			skillRuntimeDb(),
 			run.runId,
 			run.executionEpoch,
 			request.restartId,
 		);
 		const current = await getSkillRun(
-			c.env.DB,
+			skillRuntimeDb(),
 			run.runId,
 			run.runtimeEnvironment,
 		);
@@ -134,7 +135,7 @@ export async function abortUnknownRestart(
 	}
 	if (!run.restartRequestedAt || run.restartCommandId !== request.restartId) {
 		const replay = await abortAmbiguousWorkflowRestart({
-			db: c.env.DB,
+			db: skillRuntimeDb(),
 			runId: run.runId,
 			restartId: request.restartId,
 			executionEpoch: run.executionEpoch,
@@ -160,7 +161,7 @@ export async function abortUnknownRestart(
 	}
 	if (
 		await hasWorkflowExecutionEpochStarted(
-			c.env.DB,
+			skillRuntimeDb(),
 			run.runId,
 			run.executionEpoch,
 		)
@@ -187,7 +188,7 @@ export async function abortUnknownRestart(
 		);
 	}
 	const aborted = await abortAmbiguousWorkflowRestart({
-		db: c.env.DB,
+		db: skillRuntimeDb(),
 		runId: run.runId,
 		restartId: request.restartId,
 		executionEpoch: run.executionEpoch,
@@ -195,7 +196,7 @@ export async function abortUnknownRestart(
 		reason: request.reason,
 	});
 	const submissionAborted = await settleAbortedWorkflowRestartSubmission({
-		db: c.env.DB,
+		db: skillRuntimeDb(),
 		runId: run.runId,
 		organizationId: run.orgId,
 		restartId: request.restartId,
@@ -214,12 +215,12 @@ export async function abortUnknownRestart(
 		);
 	}
 	await finalizeAbortedSkillRunRestart(
-		c.env.DB,
+		skillRuntimeDb(),
 		run.runId,
 		run.executionEpoch,
 		request.restartId,
 	);
-	const current = await getSkillRun(c.env.DB, run.runId);
+	const current = await getSkillRun(skillRuntimeDb(), run.runId);
 	const projectionReady = Boolean(
 		current &&
 		current.executionEpoch === run.executionEpoch &&

@@ -92,23 +92,6 @@ describe("real local D1 prefix snapshots", () => {
 		dbRoot = path.join(root, "db");
 		cacheDirectory = path.join(root, "cache");
 		mkdirSync(dbRoot);
-		writeFileSync(
-			path.join(dbRoot, "wrangler.jsonc"),
-			JSON.stringify({
-				name: "chain-fixture",
-				send_metrics: false,
-				d1_databases: [
-					{
-						binding: "DB",
-						database_name: "fixture",
-						database_id: "00000000-0000-0000-0000-000000000000",
-						migrations_dir: "drizzle",
-						migrations_pattern: "drizzle/*/migration.sql",
-						migrations_table: "tedix_drizzle_migrations",
-					},
-				],
-			}),
-		);
 		migration(names[0]!, "CREATE TABLE parent (id INTEGER PRIMARY KEY);");
 		manifest([names[0]!]);
 		expect(await check()).toEqual({ cachedCount: 0, appliedCount: 1 });

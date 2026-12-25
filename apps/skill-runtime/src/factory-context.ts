@@ -1,10 +1,11 @@
+import type { DbClient } from "@tedix/db/client";
 import type { FactoryRunContext } from "@tedix/db/queries/factories/build-state";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import { getSkillRunArtifactInlineContent } from "./db-artifacts";
 
 /** First load freezes even an absent binding; resumes never follow mutable pins. */
 export async function loadPinnedFactoryContext(
-	db: D1Database,
+	db: DbClient,
 	runId: string,
 	resolve: () => Promise<FactoryRunContext | null>,
 ): Promise<FactoryRunContext | null> {

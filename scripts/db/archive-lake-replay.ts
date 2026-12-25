@@ -5,23 +5,27 @@ import { S3Client } from "bun";
 import { z } from "zod";
 import {
 	LOGS_EXPORT_TABLES,
-	MAIN_EXPORT_TABLES,
 	mapLakeObjects,
 	monotonicMs,
 	stderrLog,
 } from "./archive-lake-export";
 import { decodeArchiveRows, resend, sha256 } from "./history-export";
 
-const tableNames = [...LOGS_EXPORT_TABLES, ...MAIN_EXPORT_TABLES] as const;
+/**
+ * Runs before the core database moved to Postgres also exported `work_events`
+ * from the main D1 database, bound as `DB`. Their chunks stay in the lake, and
+ * their manifests must still replay.
+ */
+export const RETIRED_MAIN_TABLES = ["work_events"] as const;
+const tableNames = [...LOGS_EXPORT_TABLES, ...RETIRED_MAIN_TABLES] as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const expectedLakeBindings = z
 	.array(z.string().regex(/^(DB|LOGS_DB(_\d+)?)$/))
 	.refine(
 		(bindings) =>
 			new Set(bindings).size === bindings.length &&
-			bindings.includes("DB") &&
 			bindings.includes("LOGS_DB"),
-		"Release must name DB, LOGS_DB and every additional logs binding once",
+		"Release must name LOGS_DB and every additional binding once",
 	);
 const replayInput = z.object({
 	sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
@@ -103,7 +107,7 @@ export function verifyReplayManifest(
 
 	const awaiting = new Set(
 		receipt.expectedBindings.flatMap((binding) =>
-			(binding === "DB" ? MAIN_EXPORT_TABLES : LOGS_EXPORT_TABLES).map(
+			(binding === "DB" ? RETIRED_MAIN_TABLES : LOGS_EXPORT_TABLES).map(
 				(table) => `${binding}/${table}`,
 			),
 		),

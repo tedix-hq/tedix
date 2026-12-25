@@ -160,7 +160,7 @@ export async function publishWorkspaceChangeSafely(
 
 /** Apply one `workspace_change` queue message. Poison acks; a gap or failure retries. */
 export async function handleWorkspaceChangeMessage(
-	env: Pick<CloudflareEnv, "DB">,
+	env: Pick<CloudflareEnv, "CORE_STORE">,
 	body: unknown,
 ): Promise<"ack" | "retry"> {
 	const message = parseWorkspaceChangeMessage(body);

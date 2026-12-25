@@ -3,7 +3,6 @@ import {
 	EXPECTED_CONTENT_OPERATOR_TOOLS,
 	EXPECTED_THEME_CONTROL_TOOLS,
 	missingExpected,
-	type SiteBuilderTool,
 } from "./mcp-surface-tools";
 import { readSiteBuilderRpcEnvelope } from "./site-builder-rpc";
 
@@ -144,8 +143,9 @@ export async function validateSiteBuilderSurface(
 			`Site Builder MCP server/discover did not advertise ${MCP_PROTOCOL_VERSION}`,
 		);
 	}
-	const list = await siteBuilderRpc<{ tools: SiteBuilderTool[] }>("tools/list");
-	const liveToolsByName = new Map(list.tools.map((tool) => [tool.name, tool]));
+	const list = await siteBuilderRpc<{ tools: { name: string }[] }>(
+		"tools/list",
+	);
 	const toolNames = list.tools.map((tool) => tool.name);
 	const missingThemeTools = missingExpected(
 		EXPECTED_THEME_CONTROL_TOOLS,
@@ -430,5 +430,5 @@ export async function validateSiteBuilderSurface(
 			};
 		}
 	}
-	return { siteBuilder, liveToolsByName };
+	return siteBuilder;
 }

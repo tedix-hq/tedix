@@ -1,11 +1,8 @@
 /**
- * D1 size alert. Every retention tick (15 minutes) measures the main database and,
- * when bound, the logs database, and pages the ops channel when either is
- * near its ceiling:
- *
- * - main `DB` at or above 9 GB: the 10 GB cap is days away at current growth.
- * - `LOGS_DB` at or above 6 GB: the rotation trigger. Ops creates the next
- *   logs database and rebinds before this one reaches its cap.
+ * D1 size alert. Every retention tick (15 minutes) measures the logs database,
+ * when bound, and pages the ops channel at 6 GB. That is the rotation trigger:
+ * ops creates the next logs database and rebinds before this one reaches its
+ * 10 GB cap.
  *
  * The size comes from D1's own `meta.size_after` on a trivial statement
  * (`@tedix/db/queries/d1-size/size-probe`); no table is scanned. Paging follows
@@ -23,33 +20,16 @@ import {
 import { type SendOpsAlertResult, sendOpsAlert } from "./ops-alert-egress";
 
 const GB = 1_000_000_000;
-const MAIN_D1_ALERT_BYTES = 9 * GB;
 const LOGS_D1_ALERT_BYTES = 6 * GB;
 
-const D1_SIZE_CONDITION_KEYS = {
-	main: "d1-size:main",
-	logs: "d1-size:logs",
-} as const;
+const LOGS_D1_CONDITION_KEY = "d1-size:logs";
 
 /** The egress needs the email binding plus the two alert vars. */
 export type D1SizeAlertEnv = Partial<Pick<CloudflareEnv, "EMAIL">> &
 	Pick<CloudflareEnv, "HEALTH_ALERT_EMAIL" | "HEALTH_ALERT_WEBHOOK">;
 
-export interface D1SizeProbe {
-	store: "main" | "logs";
-	bytes: number | null;
-}
-
-function d1SizeThreshold(store: D1SizeProbe["store"]): number {
-	return store === "main" ? MAIN_D1_ALERT_BYTES : LOGS_D1_ALERT_BYTES;
-}
-
-function describeD1Size(probe: D1SizeProbe): string {
-	const gb = probe.bytes === null ? "unknown" : (probe.bytes / GB).toFixed(2);
-	const limit = (d1SizeThreshold(probe.store) / GB).toFixed(0);
-	return probe.store === "main"
-		? `Main D1 is ${gb} GB (alert at ${limit} GB, hard cap 10 GB). Move or archive log tables before it fills.`
-		: `Logs D1 is ${gb} GB (rotation trigger ${limit} GB, hard cap 10 GB). Create the next logs database and rebind LOGS_DB.`;
+function describeLogsD1Size(bytes: number): string {
+	return `Logs D1 is ${(bytes / GB).toFixed(2)} GB (rotation trigger ${LOGS_D1_ALERT_BYTES / GB} GB, hard cap 10 GB). Create the next logs database and rebind LOGS_DB.`;
 }
 
 type D1SizeAlertLifecycle =
@@ -66,38 +46,38 @@ export interface D1SizeAlertOutcome {
 }
 
 /**
- * Reconcile one store's size against its alert state. Returns what happened,
+ * Reconcile the logs database's size against its alert state. Returns what happened,
  * including which channels delivered a page, so the cron receipt can prove
  * delivery. A probe that returned no size leaves the state untouched.
  */
 export async function reconcileD1SizeAlert(
 	db: DbClient,
 	env: D1SizeAlertEnv,
-	probe: D1SizeProbe,
+	bytes: number | null,
 	nowIso: string,
 ): Promise<D1SizeAlertOutcome> {
-	if (probe.bytes === null) return { lifecycle: "unchanged", delivery: null };
-	const key = D1_SIZE_CONDITION_KEYS[probe.store];
+	if (bytes === null) return { lifecycle: "unchanged", delivery: null };
+	const key = LOGS_D1_CONDITION_KEY;
 	const previous = await getAlertState(db, key);
-	const firing = probe.bytes >= d1SizeThreshold(probe.store);
+	const firing = bytes >= LOGS_D1_ALERT_BYTES;
 	if (!firing) {
 		if (previous?.status !== "open")
 			return { lifecycle: "unchanged", delivery: null };
 		await markAlertsResolved(db, [key], nowIso);
 		const delivery = await sendOpsAlert(env, {
-			subject: `[Tedix Health] resolved · ${probe.store === "main" ? "Main" : "Logs"} D1 size`,
-			text: `RESOLVED: ${describeD1Size(probe)}`,
+			subject: "[Tedix Health] resolved · Logs D1 size",
+			text: `RESOLVED: ${describeLogsD1Size(bytes)}`,
 			emailRecipients: env.HEALTH_ALERT_EMAIL,
 			webhookUrl: env.HEALTH_ALERT_WEBHOOK,
-			meta: { conditionKey: key, lifecycle: "resolved", bytes: probe.bytes },
+			meta: { conditionKey: key, lifecycle: "resolved", bytes },
 		});
 		return { lifecycle: "resolved", delivery };
 	}
 	// Re-page only when the size crosses the next quarter gigabyte.
-	const bucket = String(Math.floor(probe.bytes / (GB / 4)));
+	const bucket = String(Math.floor(bytes / (GB / 4)));
 	const isNew = previous?.status !== "open";
 	const escalated = !isNew && bucket > previous.metricBucket;
-	const detail = describeD1Size(probe);
+	const detail = describeLogsD1Size(bytes);
 	await recordAlertState(db, {
 		conditionKey: key,
 		severity: "P1",
@@ -113,11 +93,11 @@ export async function reconcileD1SizeAlert(
 	let delivery: SendOpsAlertResult | null = null;
 	if (lifecycle !== "ongoing") {
 		delivery = await sendOpsAlert(env, {
-			subject: `[Tedix Health] P1 · ${probe.store === "main" ? "Main" : "Logs"} D1 is near its size cap`,
+			subject: "[Tedix Health] P1 · Logs D1 is near its size cap",
 			text: `${lifecycle.toUpperCase()}: ${detail}`,
 			emailRecipients: env.HEALTH_ALERT_EMAIL,
 			webhookUrl: env.HEALTH_ALERT_WEBHOOK,
-			meta: { conditionKey: key, lifecycle, bytes: probe.bytes },
+			meta: { conditionKey: key, lifecycle, bytes },
 		});
 	}
 	console.warn(
@@ -125,7 +105,7 @@ export async function reconcileD1SizeAlert(
 			signal: "platform.health.finding",
 			conditionKey: key,
 			lifecycle,
-			bytes: probe.bytes,
+			bytes,
 			asOf: nowIso,
 		}),
 	);

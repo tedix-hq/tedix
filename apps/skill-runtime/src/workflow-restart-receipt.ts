@@ -145,7 +145,7 @@ export function parseWorkflowRestartReceipt(
 
 /** Bind the next epoch to the pending receipt before reserving the run row. */
 export async function bindWorkflowRestartExecutionEpoch(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	path: string;
 	pendingContent: string;
@@ -220,7 +220,7 @@ export async function findWorkflowRestartReceipt(input: {
  * the exact run-reserved pending/unknown command to accepted.
  */
 export async function resolveAcceptedWorkflowRestart(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	executionEpoch: number;
 	restartCommandId?: string | null;
@@ -266,7 +266,7 @@ export async function resolveAcceptedWorkflowRestart(input: {
  * guessed or retried.
  */
 export async function claimWorkflowRestart(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	restartId: string;
 	from?: WorkflowRestartFrom | null;
@@ -338,7 +338,7 @@ export async function claimWorkflowRestart(input: {
 
 /** Persist the definitive or ambiguous outcome of one reserved restart. */
 export async function finalizeWorkflowRestart(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	path: string;
 	restartId: string;

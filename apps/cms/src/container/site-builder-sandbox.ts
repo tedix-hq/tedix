@@ -17,7 +17,6 @@ import {
 
 interface SiteBuilderEnv {
 	ENVIRONMENT?: string;
-	DB: D1Database;
 	SITE_BUILDER_STORAGE: R2Bucket;
 }
 

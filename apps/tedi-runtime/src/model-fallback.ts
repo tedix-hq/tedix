@@ -8,7 +8,7 @@ import {
 } from "@tedix/api-contract/schemas/model-catalog-config";
 
 export async function loadTediModelFallback(
-	env: CoreStoreEnv & { DB: D1Database },
+	env: CoreStoreEnv,
 	tediId: string | undefined,
 	catalog?: ModelCatalogConfig,
 	organizationId?: string,

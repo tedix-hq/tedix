@@ -90,7 +90,6 @@ function captureEnv(
 	storage = memoryStorage(),
 ) {
 	return {
-		PLATFORM_DB: {},
 		DB_DO: {
 			idFromName: (slug: string) => slug,
 			get: () => ({ captureRecoverySnapshot: snapshot }),
@@ -241,7 +240,6 @@ describe("CMS recovery workflow", () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		const failure = new Error("capture storage unavailable");
 		const env = {
-			PLATFORM_DB: {},
 			RECOVERY_STORAGE: {
 				get: async () => {
 					throw failure;

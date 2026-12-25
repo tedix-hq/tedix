@@ -1,3 +1,5 @@
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { skillRuntimeDb } from "./db";
 import type { TenantScope } from "@tedix/db/tenant-scope";
 /**
  * Artifact bridge for tenant skill workflows.
@@ -41,8 +43,7 @@ const ArtifactBlobSchema = z.object({
 
 type ArtifactBlobInput = z.infer<typeof ArtifactBlobSchema>;
 
-export interface ArtifactBridgeEnv {
-	DB: D1Database;
+export interface ArtifactBridgeEnv extends CoreStoreEnv {
 	SKILL_ARTIFACTS: R2Bucket;
 }
 
@@ -232,7 +233,7 @@ export class ArtifactBridge extends WorkerEntrypoint<
 			);
 		}
 		await recordArtifactOnceForRun(
-			this.env.DB,
+			skillRuntimeDb(),
 			this.ctx.props.runId,
 			parsed.data,
 			this.env.SKILL_ARTIFACTS,

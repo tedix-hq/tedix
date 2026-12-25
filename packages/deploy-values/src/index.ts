@@ -15,7 +15,6 @@ import { readFileSync } from "node:fs";
 export const DEPLOY_VALUES_ENV = "TEDIX_DEPLOY_VALUES";
 export const DEPLOY_VALUES_SCHEMA_VERSION = 1;
 
-export type D1Value = { id: string; name: string };
 export type R2Value = { name: string; jurisdiction?: string };
 export type RouteValue = { pattern: string; zone: string };
 
@@ -25,7 +24,6 @@ export type DeployValues = {
 	account(fallback: string): string;
 	worker(surface: string, fallback: string): string;
 	container(surface: string, fallback: string): string;
-	d1(name: string, fallback: D1Value): D1Value;
 	kv(name: string, fallback: string): string;
 	hyperdrive(name: string, fallback: string): string;
 	/** A surface's own Hyperdrive config when the installation names one, else `fallback`. */
@@ -142,13 +140,6 @@ export function deployValues(options: DeployValuesOptions): DeployValues {
 		account: (fallback) => string(["account", "id"], fallback),
 		worker: (surface, fallback) => string(["workers", surface], fallback),
 		container: (surface, fallback) => string(["containers", surface], fallback),
-		d1: (name, fallback) =>
-			values
-				? {
-						id: string(["d1", name, "id"], fallback.id),
-						name: string(["d1", name, "name"], fallback.name),
-					}
-				: fallback,
 		kv: (name, fallback) => string(["kv", name, "id"], fallback),
 		hyperdrive: (name, fallback) =>
 			string(["hyperdrive", name, "id"], fallback),

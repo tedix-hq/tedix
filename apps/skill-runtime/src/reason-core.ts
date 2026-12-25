@@ -9,6 +9,7 @@
  * See `reason.ts` for why the primitive exists and what it deliberately is not.
  */
 
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { WORKFLOW_SYNTH_SESSION_PREFIX } from "@tedix/api-contract/utils/runtime-identity";
 import type { CapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import type { McpBridgeProps } from "./mcp-bridge-types";
@@ -164,8 +165,7 @@ export const AskRequestSchema = z.object({
 	workflow: WorkflowContextSchema.optional(),
 });
 
-export interface ReasonBridgeEnv {
-	DB: D1Database;
+export interface ReasonBridgeEnv extends CoreStoreEnv {
 	SKILL_ARTIFACTS: R2Bucket;
 	MCP_SERVICE: Fetcher;
 }

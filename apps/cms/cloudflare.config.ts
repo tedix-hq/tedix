@@ -100,14 +100,6 @@ export default defineConfig(({ mode }) => {
 					type: "unsafe:durable_object_namespace",
 					class_name: "SiteBuilderSandboxRuntime",
 				},
-				// Local runs use the zero id every local Worker shares.
-				DB: bindings.d1({
-					...live.d1("main", {
-						id: "00000000-0000-0000-0000-000000000000",
-						name: "public-installation-database",
-					}),
-					dev: { remote: remoteDev },
-				}),
 				// Core tables live in Postgres. Only production binds this Hyperdrive
 				// config; local and development lanes use CORE_DATABASE_URL.
 				...(production

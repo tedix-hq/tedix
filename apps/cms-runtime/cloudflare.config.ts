@@ -142,15 +142,6 @@ export default defineConfig(({ mode }) => {
 					exportName: "CmsSiteRestoreDrillWorkflow",
 					name: workflow("cms-site-restore-drill"),
 				}),
-				// Read-only slug -> org and active bundle lookup. Local runs use the
-				// zero id every local Worker shares.
-				PLATFORM_DB: bindings.d1({
-					...live.d1("main", {
-						id: "00000000-0000-0000-0000-000000000000",
-						name: "public-installation-database",
-					}),
-					dev: { remote: remoteDev },
-				}),
 				// Core tables live in Postgres. Only production binds this Hyperdrive
 				// config; local and development lanes use CORE_DATABASE_URL.
 				...(production
@@ -190,8 +181,8 @@ export default defineConfig(({ mode }) => {
 					namespace: "1011",
 					simple: { limit: 60, period: 60 },
 				}),
-				// Public catalog searches that miss the edge cache read main D1, which
-				// the app shares. Per-colo bound per visitor IP, not accounting.
+				// Public catalog searches that miss the edge cache read the
+				// core database, which the app shares. Per-colo bound per visitor IP, not accounting.
 				CATALOG_SEARCH_RATE_LIMITER: bindings.rateLimit({
 					namespace: "1012",
 					simple: { limit: 30, period: 60 },

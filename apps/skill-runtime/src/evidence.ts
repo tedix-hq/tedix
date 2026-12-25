@@ -10,6 +10,8 @@
  * @see evidence-entailment.ts for the judge ladder and evidence-core.ts for scoring.
  */
 
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { skillRuntimeDb } from "./db";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { sha256HexSafe } from "@tedix/db/queries/artifact-writes";
@@ -68,8 +70,7 @@ import type { WorkflowMcpCallContext } from "./workflow-identity";
 
 const SCRAPE_CONCURRENCY = 4;
 
-export interface EvidenceBridgeEnv {
-	DB: D1Database;
+export interface EvidenceBridgeEnv extends CoreStoreEnv {
 	SKILL_ARTIFACTS: R2Bucket;
 	MCP_SERVICE: Fetcher;
 }
@@ -137,7 +138,7 @@ export class EvidenceBridge extends WorkerEntrypoint<
 		);
 
 		const sealedByOrdinal = await readSealedEvidence(
-			this.env.DB,
+			skillRuntimeDb(),
 			runId,
 			identified.map((entry) => evidenceItemId(entry.index)),
 			this.env.SKILL_ARTIFACTS,
@@ -147,7 +148,7 @@ export class EvidenceBridge extends WorkerEntrypoint<
 			return Boolean(sealed) && sealed?.digest !== entry.digest;
 		});
 		const sealedByDigest = await readSealedEvidence(
-			this.env.DB,
+			skillRuntimeDb(),
 			runId,
 			collided.map((entry) => evidenceItemId(entry.index, entry.digest)),
 			this.env.SKILL_ARTIFACTS,
@@ -408,7 +409,7 @@ export class EvidenceBridge extends WorkerEntrypoint<
 	/** First writer wins — a replay can never rewrite a verdict already recorded. */
 	private async seal(runId: string, item: EvidenceItem): Promise<EvidenceItem> {
 		await recordArtifactOnceForRun(
-			this.env.DB,
+			skillRuntimeDb(),
 			runId,
 			{
 				path: evidenceArtifactPath(item.id),
@@ -418,7 +419,7 @@ export class EvidenceBridge extends WorkerEntrypoint<
 			this.env.SKILL_ARTIFACTS,
 		);
 		const readBack = await readSealedEvidence(
-			this.env.DB,
+			skillRuntimeDb(),
 			runId,
 			[item.id],
 			this.env.SKILL_ARTIFACTS,

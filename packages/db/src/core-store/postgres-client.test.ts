@@ -544,12 +544,8 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 	});
 });
 
-it("never falls back to a legacy binding when Postgres is missing", async () => {
-	const env = {
-		get DB(): D1Database {
-			throw new Error("backup accessed");
-		},
-	};
+it("refuses to open a store when Postgres is missing", async () => {
+	const env = {};
 	await expect(createCoreStore(env)).rejects.toThrow(
 		"requires CORE_HYPERDRIVE",
 	);

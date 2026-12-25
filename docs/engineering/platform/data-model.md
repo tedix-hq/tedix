@@ -158,8 +158,8 @@ The core Postgres schema is authored in `packages/db/src/schema-pg/core.ts`.
 `db:migrate:generate` diffs it against the latest `packages/db/drizzle-pg/`
 snapshot and writes the next Postgres migration, plus the core-copy bundle
 and the API's required-migration list; `--custom` writes an empty migration
-for a data change. While shared D1 consumers remain, a change to a table in
-`packages/db/src/schema` also gets its D1 migration from the same command.
+for a data change. `packages/db/src/schema` keeps the SQLite schema that tests
+and retention use; a change there gets its D1 migration from the same command.
 See `packages/db/README.md` for the full flow.
 
 Each D1 migration is `packages/db/drizzle/<timestamp>_<slug>/` with
@@ -189,4 +189,4 @@ bun run db:migrate:check   # schema, history, digests, gates, D1 chain rehearsal
 - These gates judge only migrations after `APPLIED_BASELINE`
   (`packages/db/scripts/check-migrations.ts`).
 
-Ship applies the Postgres schema before deploying Workers. Keep the old shared D1 database disconnected.
+Ship applies the Postgres schema before deploying Workers. No Worker, job or script uses the old shared D1 database.

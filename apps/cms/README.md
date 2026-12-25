@@ -123,7 +123,7 @@ Workflow's own instance status, so `mapWorkflowStatus`/
 
 | Binding                     | Type                       | Description                                                     |
 | --------------------------- | -------------------------- | --------------------------------------------------------------- |
-| `DB`                        | D1                         | Platform site and bundle metadata                               |
+| `CORE_HYPERDRIVE`           | Hyperdrive                 | Core Postgres: platform site and bundle metadata                |
 | `SITE_BUILDER_STORAGE`      | R2                         | Theme files, service keys, deploy/image-gen status snapshots    |
 | `BUNDLES_BUCKET`            | R2                         | Built theme bundles and versions                                |
 | `ARTIFACTS`                 | Cloudflare Artifacts       | Artifacts namespace from the installation manifest              |

@@ -158,14 +158,6 @@
 			"remote": false,
 		},
 	],
-	"d1_databases": [
-		{
-			"binding": "DB",
-			"database_name": "public-installation-database",
-			"database_id": "00000000-0000-0000-0000-000000000000",
-			"remote": false,
-		},
-	],
 	"services": [
 		{
 			"binding": "API_SERVICE",
@@ -319,14 +311,6 @@
 				{
 					"binding": "ARTIFACTS",
 					"namespace": "public-installation-namespace",
-					"remote": false,
-				},
-			],
-			"d1_databases": [
-				{
-					"binding": "DB",
-					"database_name": "public-installation-database",
-					"database_id": "00000000-0000-0000-0000-000000000000",
 					"remote": false,
 				},
 			],
@@ -506,14 +490,6 @@
 				{
 					"binding": "CORE_HYPERDRIVE",
 					"id": "00000000000000000000000000000000",
-				},
-			],
-			"d1_databases": [
-				{
-					"binding": "DB",
-					"database_name": "public-installation-database",
-					"database_id": "00000000-0000-0000-0000-000000000000",
-					"remote": false,
 				},
 			],
 			"services": [

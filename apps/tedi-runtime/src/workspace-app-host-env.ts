@@ -1,3 +1,4 @@
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkspaceOutputRead } from "./workspace-app-output-read";
 
@@ -12,11 +13,10 @@ export interface PendingAppTrace {
 	events: JsonValue[];
 }
 
-export interface WorkspaceAppHostEnv {
+export interface WorkspaceAppHostEnv extends CoreStoreEnv {
 	LOADER: WorkerLoader;
 	SECRETS_MASTER_KEY: string;
 	API_SERVICE: Fetcher;
-	DB: D1Database;
 	WORKSPACE_APP_HOST: DurableObjectNamespace<
 		Rpc.DurableObjectBranded & {
 			recordTail(trace: PendingAppTrace): Promise<void>;

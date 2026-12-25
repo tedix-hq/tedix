@@ -1,9 +1,3 @@
-export type SiteBuilderTool = {
-	inputSchema?: unknown;
-	name: string;
-	outputSchema?: unknown;
-};
-
 export const EXPECTED_THEME_CONTROL_TOOLS = [
 	"provision_theme_artifact_repo",
 	"read_theme_artifact_head",
@@ -40,12 +34,6 @@ export const EXPECTED_THEME_CONTROL_TOOLS = [
 	"theme_workspace_status",
 	"theme_list_versions",
 	"theme_rollback",
-] as const;
-
-export const EXPECTED_PREVIEW_LIFECYCLE_TOOLS = [
-	"theme_preview_start",
-	"theme_preview_status",
-	"theme_preview_stop",
 ] as const;
 
 export const EXPECTED_CONTENT_OPERATOR_TOOLS = [

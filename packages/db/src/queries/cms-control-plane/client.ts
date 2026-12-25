@@ -1,15 +1,11 @@
-import type { D1Database } from "@cloudflare/workers-types";
-import { scopedCoreQueryDb } from "../../core-store/scope";
 import { coreStore } from "../../core-store/client-kind";
 import type { DbQueryClient } from "../../query-client";
 
-export type CmsDatabase = DbQueryClient | D1Database;
+export type CmsDatabase = DbQueryClient;
 
-/** Legacy callers pass env.DB; only the scoped Postgres client may serve them. */
+/** Control-plane queries run on the core Postgres client only. */
 export function cmsQueryDb(db: CmsDatabase): DbQueryClient {
-	if (db && !("prepare" in db) && coreStore(db) === "postgres") return db;
-	const scoped = scopedCoreQueryDb();
-	if (scoped) return scoped;
+	if (coreStore(db) === "postgres") return db;
 	throw new Error(
 		"CMS control-plane queries require CORE_STORE=postgres and a Postgres client",
 	);

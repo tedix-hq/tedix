@@ -88,7 +88,6 @@ describe("tedi edge Worker boundary", () => {
 
 	it("binds local storage and no remote-only binding", () => {
 		const bindings = env as unknown as Record<string, unknown>;
-		expect(bindings.DB).toBeDefined();
 		expect(bindings.TEDI_STORAGE).toBeDefined();
 		expect(bindings.ARTIFACTS).toBeUndefined();
 	});

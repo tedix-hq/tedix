@@ -1,3 +1,4 @@
+import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { CmsSandbox } from "../sandbox";
 import type { AppBindings } from "../types";
@@ -71,7 +72,7 @@ export async function buildDeployAttempt({
 		// Patch the org locale in this attempt's config only.
 		const localePatch = await patchLocaleConfig(
 			sandbox,
-			env.DB,
+			coreQueryDb(env),
 			orgSlug,
 			attemptWorkspace,
 		);
@@ -82,7 +83,7 @@ export async function buildDeployAttempt({
 			localePatch,
 		);
 		const privacyBannerEnabled = await resolveCmsPrivacyBannerEnabled(
-			env.DB,
+			coreQueryDb(env),
 			orgSlug,
 		);
 		await record(
@@ -222,7 +223,10 @@ export async function buildDeployAttempt({
 				0,
 				128,
 			);
-		const publicBuildRoute = await getCmsPublicBuildRoute(env.DB, orgSlug);
+		const publicBuildRoute = await getCmsPublicBuildRoute(
+			coreQueryDb(env),
+			orgSlug,
+		);
 		if (!publicBuildRoute)
 			throw new Error(`CMS site ${orgSlug} has no active public build route`);
 		await record(

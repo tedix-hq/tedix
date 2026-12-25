@@ -1,3 +1,4 @@
+import { skillRuntimeDb } from "../db";
 import { wrapWorkflowBinding } from "@cloudflare/dynamic-workflows";
 import type { Hono } from "hono";
 import { logRuntimeFailure } from "../control-log";
@@ -102,7 +103,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 			});
 			implicitFingerprint = fingerprint;
 			const claimed = await claimImplicitWorkflowAdmission({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				fingerprint,
 				candidateRunId: crypto.randomUUID(),
 			});
@@ -110,17 +111,17 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 			implicitDeduplication = claimed.deduplicated;
 			ownsImplicitReservation = !claimed.deduplicated;
 			c.executionCtx.waitUntil(
-				pruneExpiredWorkflowAdmissionDedup(c.env.DB).catch((error) => {
+				pruneExpiredWorkflowAdmissionDedup(skillRuntimeDb()).catch((error) => {
 					logRuntimeFailure("workflow.admission_dedup_prune.failed", error);
 				}),
 			);
 		}
 		if (admissionRunId) {
-			let existing = await getSkillRun(c.env.DB, admissionRunId);
+			let existing = await getSkillRun(skillRuntimeDb(), admissionRunId);
 			if (!existing && implicitDeduplication) {
 				for (let attempt = 0; attempt < 4 && !existing; attempt += 1) {
 					await new Promise((resolve) => setTimeout(resolve, 25));
-					existing = await getSkillRun(c.env.DB, admissionRunId);
+					existing = await getSkillRun(skillRuntimeDb(), admissionRunId);
 				}
 				if (!existing) {
 					return c.json(
@@ -143,7 +144,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 				if (
 					environmentMismatch ||
 					!(await snapshotMatchesAdmission(
-						c.env.DB,
+						skillRuntimeDb(),
 						parsed.data,
 						admissionRunId,
 						skillRunEnvironment(c.env.ENVIRONMENT),
@@ -208,7 +209,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 		if (!rateLimitAllowed) {
 			if (ownsImplicitReservation && implicitFingerprint && admissionRunId) {
 				await releaseImplicitWorkflowAdmission({
-					db: c.env.DB,
+					db: skillRuntimeDb(),
 					fingerprint: implicitFingerprint,
 					runId: admissionRunId,
 				});
@@ -255,9 +256,9 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 				originTediRunId: originTediRunId ?? null,
 				runtimeEnvironment: skillRunEnvironment(c.env.ENVIRONMENT),
 			};
-			if (!openRunCap) await createSkillRun(c.env.DB, runRow);
+			if (!openRunCap) await createSkillRun(skillRuntimeDb(), runRow);
 			else if (
-				!(await createSkillRunWithinCap(c.env.DB, runRow, {
+				!(await createSkillRunWithinCap(skillRuntimeDb(), runRow, {
 					max: openRunCap.max,
 					since: new Date(
 						Date.now() - openRunCap.windowHours * 3_600_000,
@@ -266,7 +267,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 			) {
 				if (ownsImplicitReservation && implicitFingerprint)
 					await releaseImplicitWorkflowAdmission({
-						db: c.env.DB,
+						db: skillRuntimeDb(),
 						fingerprint: implicitFingerprint,
 						runId,
 					});
@@ -283,7 +284,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 			// Close the create race for every reserved admission identity. A matching
 			// row is a deduplicated success; any mismatch remains a hard conflict.
 			if (admissionRunId) {
-				const existing = await getSkillRun(c.env.DB, admissionRunId);
+				const existing = await getSkillRun(skillRuntimeDb(), admissionRunId);
 				if (existing) {
 					const environmentMismatch = workflowEnvironmentMismatch(
 						existing,
@@ -292,7 +293,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 					if (
 						environmentMismatch ||
 						!(await snapshotMatchesAdmission(
-							c.env.DB,
+							skillRuntimeDb(),
 							parsed.data,
 							admissionRunId,
 							skillRunEnvironment(c.env.ENVIRONMENT),
@@ -344,7 +345,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 			}
 			if (ownsImplicitReservation && implicitFingerprint) {
 				await releaseImplicitWorkflowAdmission({
-					db: c.env.DB,
+					db: skillRuntimeDb(),
 					fingerprint: implicitFingerprint,
 					runId,
 				});
@@ -367,7 +368,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 
 		try {
 			const submissionReady = await ensureWorkflowSubmissionStarted({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId,
 				organizationId: orgId,
 				tediId,
@@ -379,7 +380,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			await reconcileSkillRun(c.env.DB, runId, {
+			await reconcileSkillRun(skillRuntimeDb(), runId, {
 				status: "failed",
 				error: `${WORKFLOW_ADMISSION_CREATE_FAILED} submission admission failed: ${message}`,
 				expectedExecutionEpoch: 0,
@@ -411,7 +412,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 				} catch {}
 				const message = `workflow id mismatch: expected ${runId}, got ${instanceId}`;
 				const submissionSettled = await settleWorkflowSubmissionBeforeTerminal({
-					db: c.env.DB,
+					db: skillRuntimeDb(),
 					runId,
 					organizationId: orgId,
 					executionEpoch: 0,
@@ -419,7 +420,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 					error: message,
 				});
 				if (submissionSettled) {
-					await reconcileSkillRun(c.env.DB, runId, {
+					await reconcileSkillRun(skillRuntimeDb(), runId, {
 						status: "failed",
 						error: message,
 						expectedExecutionEpoch: 0,
@@ -436,7 +437,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 				return c.json({ error: "workflow_id_mismatch", message }, 500);
 			}
 			const admitted = await updateSkillRunAfterControl(
-				c.env.DB,
+				skillRuntimeDb(),
 				runId,
 				"queued",
 				{
@@ -463,7 +464,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 				// Keep the run non-terminal until the matching durable submission
 				// settles. This closes the engine-accepted/response-lost crash window.
 				await updateSkillRunAfterControl(
-					c.env.DB,
+					skillRuntimeDb(),
 					runId,
 					terminal ? "running" : status,
 					{
@@ -476,7 +477,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 					const engineError = workflowEngineErrorText(accepted.error);
 					const submissionSettled =
 						await settleWorkflowSubmissionBeforeTerminal({
-							db: c.env.DB,
+							db: skillRuntimeDb(),
 							runId,
 							organizationId: orgId,
 							executionEpoch: 0,
@@ -493,7 +494,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 							idempotencyKey: idempotencyKey ?? null,
 						});
 					}
-					await reconcileSkillRun(c.env.DB, runId, {
+					await reconcileSkillRun(skillRuntimeDb(), runId, {
 						status,
 						result: status === "completed" ? accepted.output : undefined,
 						error: status === "failed" ? engineError : null,
@@ -518,7 +519,7 @@ export function registerRunRoutes(app: Hono<AppEnv>) {
 					idempotencyKey: idempotencyKey ?? null,
 				});
 			}
-			await reconcileSkillRun(c.env.DB, runId, {
+			await reconcileSkillRun(skillRuntimeDb(), runId, {
 				status: "failed",
 				error: `${WORKFLOW_ADMISSION_CREATE_FAILED} ${message}`,
 			});

@@ -42,7 +42,7 @@ function captureLooksBroken(
 }
 
 export async function runCaptureHealthHeartbeat(
-	env: Pick<CloudflareEnv, "DB">,
+	env: Pick<CloudflareEnv, "CORE_STORE">,
 	scheduledTime: number,
 ): Promise<Record<string, number>> {
 	const db = coreDb(env);

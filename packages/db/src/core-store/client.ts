@@ -5,7 +5,6 @@ import type { CoreStoreStats } from "./postgres";
 export interface CoreStoreEnv {
 	/** Optional deployment marker. Only Postgres is supported. */
 	CORE_STORE?: string;
-	DB?: D1Database;
 	CORE_HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
 	CORE_HYPERDRIVE_CACHED?: Pick<Hyperdrive, "connectionString">;
 	/**

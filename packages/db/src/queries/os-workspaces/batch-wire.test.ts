@@ -88,7 +88,6 @@ it(
 
 			core = await createCoreStore({
 				CORE_STORE: "postgres",
-				DB: undefined as unknown as D1Database,
 				CORE_HYPERDRIVE: { connectionString: url.href },
 			});
 			const db = core.db;

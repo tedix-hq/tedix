@@ -1,3 +1,4 @@
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import {
 	azureDirectExecutionIdentity,
 	azureExecutionIdentity,
@@ -20,13 +21,13 @@ import {
 import { reserveKernelBilling } from "../rpc/routers/kernel/billing-reservation";
 import { kernelGatewayMetadata } from "../rpc/routers/kernel/gateway-attribution";
 
-export type LedgerGatewayEnv = AiGatewayTransportEnv & {
-	DB?: D1Database;
-	TEDIX_BILLING_SETTLEMENT_MODE?: string;
-	SECRETS_MASTER_KEY?: string;
-	AI_GATEWAY_LLM_ID?: string;
-	AZURE_OPENAI_RESOURCE?: string;
-};
+export type LedgerGatewayEnv = AiGatewayTransportEnv &
+	CoreStoreEnv & {
+		TEDIX_BILLING_SETTLEMENT_MODE?: string;
+		SECRETS_MASTER_KEY?: string;
+		AI_GATEWAY_LLM_ID?: string;
+		AZURE_OPENAI_RESOURCE?: string;
+	};
 
 /**
  * The caller owns organization egress admission before invoking this transport.

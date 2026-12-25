@@ -1,6 +1,9 @@
 import { vi } from "vite-plus/test";
 import { createDbClient } from "../client";
-import type { CoreStoreEnv } from "../core-store/client";
+import type { CoreStoreEnv as StoreEnv } from "../core-store/client";
+
+// The database double travels in the env these handlers receive.
+type CoreStoreEnv = StoreEnv & { DB?: D1Database };
 
 // Route unit tests supply a client double and invoke handlers outside a Worker.
 vi.mock("../core-store/scope", async (original) => {

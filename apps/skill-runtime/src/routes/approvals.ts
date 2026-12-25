@@ -1,3 +1,4 @@
+import { skillRuntimeDb } from "../db";
 import type { SkillRuntimeEnv } from "../env";
 import type { Hono } from "hono";
 
@@ -58,7 +59,7 @@ async function deliverApprovalDecision(input: {
 	const handle = await input.env.WORKFLOWS.get(input.run.instanceId);
 	const approvalId = input.approvalId!;
 	const claim = await claimWorkflowApprovalDecision({
-		db: input.env.DB,
+		db: skillRuntimeDb(),
 		runId: input.run.runId,
 		executionEpoch: input.run.executionEpoch,
 		approvalId,
@@ -80,7 +81,7 @@ async function deliverApprovalDecision(input: {
 				}),
 			);
 			await finalizeWorkflowApprovalDecision({
-				db: input.env.DB,
+				db: skillRuntimeDb(),
 				runId: input.run.runId,
 				path: claim.path,
 				executionEpoch: input.run.executionEpoch,
@@ -92,7 +93,7 @@ async function deliverApprovalDecision(input: {
 			});
 		} catch (error) {
 			await finalizeWorkflowApprovalDecision({
-				db: input.env.DB,
+				db: skillRuntimeDb(),
 				runId: input.run.runId,
 				path: claim.path,
 				executionEpoch: input.run.executionEpoch,
@@ -117,7 +118,7 @@ async function deliverApprovalDecision(input: {
 			const engineError = workflowEngineErrorText(engine.error);
 			if (terminal) {
 				const submissionSettled = await settleWorkflowSubmissionBeforeTerminal({
-					db: input.env.DB,
+					db: skillRuntimeDb(),
 					runId: input.run.runId,
 					organizationId: input.run.orgId,
 					executionEpoch: input.run.executionEpoch,
@@ -127,7 +128,7 @@ async function deliverApprovalDecision(input: {
 				if (!submissionSettled) {
 					throw new Error("workflow_submission_settlement_pending");
 				}
-				await reconcileSkillRun(input.env.DB, input.run.runId, {
+				await reconcileSkillRun(skillRuntimeDb(), input.run.runId, {
 					status,
 					result: status === "completed" ? engine.output : undefined,
 					error: status === "failed" ? engineError : null,
@@ -135,7 +136,7 @@ async function deliverApprovalDecision(input: {
 				});
 			} else {
 				await updateSkillRunAfterControl(
-					input.env.DB,
+					skillRuntimeDb(),
 					input.run.runId,
 					status,
 					{
@@ -178,7 +179,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>) {
 			);
 		}
 		const run = await getSkillRun(
-			c.env.DB,
+			skillRuntimeDb(),
 			parsed.data.runId,
 			skillRunEnvironment(c.env.ENVIRONMENT),
 		);
@@ -230,7 +231,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>) {
 			);
 		}
 		const run = await getSkillRun(
-			c.env.DB,
+			skillRuntimeDb(),
 			parsed.data.runId,
 			skillRunEnvironment(c.env.ENVIRONMENT),
 		);
@@ -287,7 +288,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>) {
 			);
 		}
 		const run = await getSkillRun(
-			c.env.DB,
+			skillRuntimeDb(),
 			parsed.data.runId,
 			skillRunEnvironment(c.env.ENVIRONMENT),
 		);

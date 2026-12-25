@@ -14,6 +14,8 @@
  * (`SkillWorkflow`).
  */
 
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { skillRuntimeDb } from "./db";
 import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	renewFactoryHealthPurpose,
@@ -77,9 +79,8 @@ import {
 	outboundProxyConfig,
 } from "./workflow-runtime-compatibility";
 
-interface SkillWorkflowEnv {
+interface SkillWorkflowEnv extends CoreStoreEnv {
 	LOADER: WorkerLoader;
-	DB: D1Database;
 	SKILL_ARTIFACTS: R2Bucket;
 	VIDEO_BUCKET: R2Bucket;
 	MCP_SERVICE: Fetcher;
@@ -134,7 +135,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 					// so in-flight runs cannot drift when the skill row changes.
 					const snapshot = await withWorkflowEvidenceRetry(
 						"snapshot.read",
-						() => loadSkillRunSnapshot(env.DB, meta.runId!),
+						() => loadSkillRunSnapshot(skillRuntimeDb(), meta.runId!),
 					);
 					if (!snapshot) {
 						throw new Error(
@@ -165,7 +166,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 						"epoch.started",
 						() =>
 							recordWorkflowExecutionEpochStarted({
-								db: env.DB,
+								db: skillRuntimeDb(),
 								runId: meta.runId!,
 								executionEpoch: executionEpoch!,
 							}),
@@ -182,26 +183,30 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 					const factory = await withWorkflowEvidenceRetry(
 						"factory.context",
 						() =>
-							loadPinnedFactoryContext(env.DB, meta.runId!, async () => {
-								const db = coreDb(env);
-								const lane = {
-									orgId: snapshot.orgId,
-									skillId: snapshot.skillId,
-								};
-								const context = await resolveFactoryRunContext(db, lane);
-								if (
-									context?.healthWorkItemId &&
-									snapshot.createdBy === "schedule" &&
-									!(isRecord(snapshot.params) && snapshot.params.probe)
-								) {
-									await renewFactoryHealthPurpose(db, {
-										...lane,
-										healthWorkItemId: context.healthWorkItemId,
-										now: new Date().toISOString(),
-									});
-								}
-								return context;
-							}),
+							loadPinnedFactoryContext(
+								skillRuntimeDb(),
+								meta.runId!,
+								async () => {
+									const db = coreDb(env);
+									const lane = {
+										orgId: snapshot.orgId,
+										skillId: snapshot.skillId,
+									};
+									const context = await resolveFactoryRunContext(db, lane);
+									if (
+										context?.healthWorkItemId &&
+										snapshot.createdBy === "schedule" &&
+										!(isRecord(snapshot.params) && snapshot.params.probe)
+									) {
+										await renewFactoryHealthPurpose(db, {
+											...lane,
+											healthWorkItemId: context.healthWorkItemId,
+											now: new Date().toISOString(),
+										});
+									}
+									return context;
+								},
+							),
 					);
 					const manifest = readPinnedCapabilityManifest(
 						snapshot.capabilityManifest,
@@ -219,24 +224,28 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 						});
 					}
 					const namespaces = Object.keys(manifest.mcp ?? {});
-					const namespaceToSlug = await resolveSkillNamespaceSlugs(env.DB, {
-						orgId: snapshot.orgId,
-						skillId: snapshot.skillId,
-						namespaces,
-						runId: meta.runId,
-					});
+					const namespaceToSlug = await resolveSkillNamespaceSlugs(
+						skillRuntimeDb(),
+						{
+							orgId: snapshot.orgId,
+							skillId: snapshot.skillId,
+							namespaces,
+							runId: meta.runId,
+						},
+					);
 					// Routing for the PLATFORM's evidence scrape. Resolved separately from
 					// the tenant map so grounding works for every skill without the skill
 					// declaring — or being able to widen — scrape access.
-					const evidenceNamespaceToSlug = await resolveNamespaceSlugs(env.DB, [
-						EVIDENCE_SCRAPE_NAMESPACE,
-					]);
+					const evidenceNamespaceToSlug = await resolveNamespaceSlugs(
+						skillRuntimeDb(),
+						[EVIDENCE_SCRAPE_NAMESPACE],
+					);
 					// Resolve the org-owned Code Mode gateway and the tedi's configured
 					// namespace from D1. Neither can be inferred from Tedix's own
 					// `tedix-unified`/slug conventions. This lookup grants no capability:
 					// manifest gates still run before every call.
 					const aggregateGateway = await resolveSkillWorkflowMcpGateway(
-						env.DB,
+						skillRuntimeDb(),
 						snapshot.orgId,
 						snapshot.tediId,
 					);
@@ -340,7 +349,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 					};
 					await withWorkflowEvidenceRetry("epoch.runtime_pin", () =>
 						assertWorkflowExecutionEpochRuntimePin({
-							db: env.DB,
+							db: skillRuntimeDb(),
 							runId: meta.runId!,
 							pin: {
 								executionEpoch: snapshot.executionEpoch,
@@ -412,7 +421,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 													let after = "";
 													for (;;) {
 														const rows = await listWorkflowCallReceiptStorage(
-															env.DB,
+															skillRuntimeDb(),
 															snapshot.orgId,
 															meta.runId!,
 															snapshot.executionEpoch,
@@ -471,7 +480,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 													withCoreStore(env, () =>
 														enforceGroundingPolicy({
 															organizationId: snapshot.orgId,
-															db: env.DB,
+															db: skillRuntimeDb(),
 															artifacts: env.SKILL_ARTIFACTS,
 															runId: meta.runId!,
 															policy: manifest.grounding,
@@ -523,7 +532,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 											() =>
 												withCoreStore(env, async () => {
 													await recordWorkflowExecutionEpochOutcome({
-														db: env.DB,
+														db: skillRuntimeDb(),
 														runId: meta.runId!,
 														executionEpoch: snapshot.executionEpoch,
 														outcome: "completed",
@@ -551,7 +560,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 											() =>
 												withCoreStore(env, async () => {
 													await recordWorkflowExecutionEpochOutcome({
-														db: env.DB,
+														db: skillRuntimeDb(),
 														runId: meta.runId!,
 														executionEpoch: snapshot.executionEpoch,
 														outcome: "failed",
@@ -582,7 +591,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 								"epoch.failed",
 								() =>
 									recordWorkflowExecutionEpochOutcome({
-										db: env.DB,
+										db: skillRuntimeDb(),
 										runId: meta.runId!,
 										executionEpoch: executionEpoch!,
 										outcome: "failed",

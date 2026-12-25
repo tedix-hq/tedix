@@ -26,7 +26,7 @@ const inputSchema = z
 /** Only InternalEntrypoint routes here; public HTTP cannot assert a socket identity. */
 export async function workspaceSessionAccess(
 	request: Request,
-	env: Pick<CloudflareEnv, "DB">,
+	env: Pick<CloudflareEnv, "CORE_STORE">,
 ) {
 	if (request.method !== "POST") return new Response(null, { status: 405 });
 	const parsed = inputSchema.safeParse(await request.json().catch(() => null));

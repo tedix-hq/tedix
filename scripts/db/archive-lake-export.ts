@@ -1,7 +1,7 @@
 /**
  * Paced, read-only export of D1 rows that never reach the EU `d1-archive`:
- * history rows still in the logs databases (including MCP telemetry written
- * there directly before the Logpush cutover) and main `work_events`.
+ * history rows still in the logs databases, including MCP telemetry written
+ * there directly before the Logpush cutover.
  *
  * Each source table is read in `rowid` order after a cursor kept in the lake
  * bucket, 500 rows per statement with a pause between pages. Every page is
@@ -25,11 +25,10 @@ export const LOGS_EXPORT_TABLES = [
 	"tedi_call_costs",
 	"tedi_usage_events",
 ] as const;
-export const MAIN_EXPORT_TABLES = ["work_events"] as const;
 /** Same pause as the retention mover's pages on live D1. */
 export const EXPORT_PAGE_PAUSE_MS = 1000;
 const CURSORS = "lake/v1/_export_cursors";
-/** Archive owner for rows whose owner column is empty or whose tedi is gone. */
+/** Archive owner for rows whose owner column is empty or whose tedi was deleted. */
 const PLATFORM_OWNER = "_platform";
 const UNATTRIBUTED_OWNER = "_unattributed";
 const utf8 = new TextEncoder();
@@ -76,6 +75,15 @@ export interface ExportStore {
 	binding: string;
 	read: HistoryRead;
 }
+
+/**
+ * Organization of each existing tedi, from the core database. Deleted tedis
+ * are absent. It throws when it cannot read them, so a missing answer always
+ * means a deleted tedi.
+ */
+export type TediOrganizations = (
+	ids: readonly string[],
+) => Promise<ReadonlyMap<string, string>>;
 
 export interface ExportCursor {
 	binding: string;
@@ -182,13 +190,13 @@ async function preparePage(
 	binding: string,
 	rows: HistoryRow[],
 	after: number,
-	mainReader: ReturnType<typeof createHistoryReader>,
+	tediOrganizations: TediOrganizations,
 ): Promise<ExportPage> {
 	const days: Record<string, number> = {};
 	const groups = new Map<string, HistoryRow[]>();
 	const tediOwners =
 		table.table === "tedi_usage_events"
-			? await mainReader.tediOrganizations([
+			? await tediOrganizations([
 					...new Set(rows.map((row) => String(row.tedi_id))),
 				])
 			: null;
@@ -223,8 +231,8 @@ async function preparePage(
 }
 
 export async function exportD1ToLake(params: {
-	main: ExportStore;
 	logs: ExportStore[];
+	tediOrganizations: TediOrganizations;
 	bucket: Bucket;
 	/** Pages per table per run; the cursor resumes the rest next night. */
 	maxPages: number;
@@ -239,31 +247,20 @@ export async function exportD1ToLake(params: {
 	clock?: () => number;
 	log?: LakeLog;
 }): Promise<ExportTableResult[]> {
-	const { main, logs, bucket } = params;
+	const { logs, bucket, tediOrganizations } = params;
 	const sleep = params.sleep ?? ((ms: number) => Bun.sleep(ms));
 	const now = params.now ?? (() => new Date());
 	const clock = params.clock ?? monotonicMs;
 	const log = params.log ?? (() => {});
 	const pauseMs = params.pauseMs ?? EXPORT_PAGE_PAUSE_MS;
-	if (
-		main.binding !== "DB" ||
-		logs.some((s) => !/^LOGS_DB(_\d+)?$/.test(s.binding))
-	)
-		throw new Error("Export reads DB and LOGS_DB bindings only");
+	if (logs.some((s) => !/^LOGS_DB(_\d+)?$/.test(s.binding)))
+		throw new Error("Export reads LOGS_DB bindings only");
 	const deadline =
 		params.timeBudgetMs === undefined
 			? undefined
 			: clock() + params.timeBudgetMs;
-	const mainReader = createHistoryReader(main.read);
 	// After one database fails, the others stop before their next page.
 	let failure: { reason: unknown } | undefined;
-	const databases = [
-		...logs.map((store) => ({
-			store,
-			tables: LOGS_EXPORT_TABLES as readonly string[],
-		})),
-		{ store: main, tables: MAIN_EXPORT_TABLES as readonly string[] },
-	];
 
 	/** Read a table's cursor and high water; `run` then exports its pages. */
 	const openTable = async (store: ExportStore, tableName: string) => {
@@ -355,7 +352,7 @@ export async function exportD1ToLake(params: {
 						store.binding,
 						rows,
 						result.after,
-						mainReader,
+						tediOrganizations,
 					);
 					const writeStarted = clock();
 					await saveCursor(result.after, pending);
@@ -395,7 +392,7 @@ export async function exportD1ToLake(params: {
 	// Page reads keep at least the pause between the end of one read and the
 	// start of the next, so writing a page to R2 overlaps the pause.
 	const perDatabase = await Promise.all(
-		databases.map(async ({ store, tables }) => {
+		logs.map(async (store) => {
 			let lastReadEnd: number | undefined;
 			const pacedRead = async <T>(read: () => Promise<T>) => {
 				if (lastReadEnd !== undefined) {
@@ -410,7 +407,7 @@ export async function exportD1ToLake(params: {
 			};
 			const opened = [];
 			try {
-				for (const tableName of tables)
+				for (const tableName of LOGS_EXPORT_TABLES)
 					opened.push(await openTable(store, tableName));
 				const order = [...opened].sort(
 					(a, b) => a.rowidSpanLeft - b.rowidSpanLeft,

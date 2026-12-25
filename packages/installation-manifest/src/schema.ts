@@ -538,11 +538,11 @@ function semanticIssues(manifest: ManifestDocument): SemanticIssue[] {
 	);
 	if (
 		manifest.fleetAuthority.mode === "co-located" &&
-		!bindingNames.has("DB")
+		!bindingNames.has("CORE_HYPERDRIVE")
 	) {
 		issues.push({
 			code: "fleet-authority.tenant-binding-missing",
-			message: "co-located fleet authority requires DB",
+			message: "co-located fleet authority requires CORE_HYPERDRIVE",
 			path: ["fleetAuthority", "mode"],
 		});
 	}

@@ -44,7 +44,7 @@ const pollResult = z.object({
 });
 type Env = Pick<
 	CloudflareEnv,
-	"DB" | "TEDI_SERVICE" | "ENVIRONMENT" | "SECRETS_MASTER_KEY"
+	"CORE_STORE" | "TEDI_SERVICE" | "ENVIRONMENT" | "SECRETS_MASTER_KEY"
 >;
 
 async function readSubscriptionTarget(

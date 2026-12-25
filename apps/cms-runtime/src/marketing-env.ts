@@ -1,7 +1,6 @@
 import type { CmsCoreStoreEnv } from "./core-store";
 
 export interface MarketingEnv extends CmsCoreStoreEnv {
-	PLATFORM_DB: D1Database;
 	API_SERVICE?: Fetcher;
 	API_URL: string;
 	SESSION: KVNamespace;

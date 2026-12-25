@@ -34,7 +34,6 @@ describe("docs runtime Worker boundary", () => {
 			const response = await docsRuntime.fetch(
 				new Request("https://docs.tedix.dev/private?key=request-secret"),
 				{
-					DB: undefined as unknown as D1Database,
 					DOCS_BUILDS: undefined as unknown as R2Bucket,
 					ENVIRONMENT: "test",
 					GIT_SHA: "test",

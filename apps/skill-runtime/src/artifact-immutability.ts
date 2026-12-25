@@ -1,3 +1,4 @@
+import type { DbClient } from "@tedix/db/client";
 import {
 	INLINE_THRESHOLD_BYTES,
 	sha256HexSafe,
@@ -66,7 +67,7 @@ function settle(
  * a re-write of sealed history was attempted.
  */
 export async function recordArtifactOnceForRun(
-	db: D1Database,
+	db: DbClient,
 	runId: string,
 	input: ImmutableArtifactInput,
 	bucket?: R2Bucket,

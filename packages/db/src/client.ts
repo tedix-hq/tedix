@@ -92,7 +92,7 @@ export interface DbSession {
  * a behavioural no-op until the database setting is flipped.
  *
  * @example
- * const session = createDbSession(env.DB, request.headers.get(D1_BOOKMARK_HEADER));
+ * const session = createDbSession(env.LOGS_DB, request.headers.get(D1_BOOKMARK_HEADER));
  * // ... use session.db for every query in this request ...
  * response.headers.set(D1_BOOKMARK_HEADER, session.getBookmark() ?? "");
  */

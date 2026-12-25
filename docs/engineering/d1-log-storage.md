@@ -436,13 +436,12 @@ organization.
 The same tick measures both databases through D1's own
 `meta.size_after` (`@tedix/db/queries/d1-size/size-probe`) and pages the ops channel
 (`ops_alert_state` plus `sendOpsAlert`, the platform-health path) when the
-main database reaches 9 GB or the logs database reaches 6 GB. The logs alert
-is the rotation trigger: create the next logs database, apply the logs
+logs database reaches 6 GB. The alert is the rotation trigger: create the next logs database, apply the logs
 schema, rebind `LOGS_DB`, and keep the old database bound as `LOGS_DB_<n>`
 so merged readers still query it. R2 is the permanent archive, not the SQL
 read path. Plan rotation before the alert threshold when enabling a backlog.
-Both conditions re-page when the size crosses the next 0.25 GB and page once
-more on recovery. The cron receipt carries `d1MainSizeMb` and `d1LogsSizeMb`.
+It re-pages when the size crosses the next 0.25 GB and pages once
+more on recovery. The cron receipt carries `d1LogsSizeMb`.
 
 ## Operations
 
@@ -481,7 +480,7 @@ Steps, in order:
 4. Add the `LOGS_DB` binding to the api overlay and release. From that deploy
    on, the logs database holds the delivered audit projection and the merged
    readers are active.
-5. Watch one `d1-retention` receipt (`d1MainSizeMb`, `d1LogsSizeMb`,
+5. Watch one `d1-retention` receipt (`d1LogsSizeMb`,
    each table's `dry_run` report), then switch tables to `move_to_logs_db`
    one at a time with the `UPDATE` above.
 

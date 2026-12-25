@@ -9,6 +9,7 @@
  * Uses Cloudflare Email Routing (GA, free) on tedix.tech domain.
  */
 
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { readRuntimeReplicaFirst } from "./runtime-core-store";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { getTediEmailIngressRouteBySlug } from "@tedix/db/queries/tedi-runtime-bootstrap";
@@ -37,9 +38,8 @@ import {
 	isAutoSubmittedEmail,
 } from "./email-sender-policy";
 
-interface Env {
+interface Env extends CoreStoreEnv {
 	API_SERVICE: Fetcher;
-	DB: D1Database;
 	TEDI_AGENT?: DurableObjectNamespace;
 	TEDI_STORAGE: R2Bucket;
 }

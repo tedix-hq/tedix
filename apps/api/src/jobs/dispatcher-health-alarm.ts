@@ -73,7 +73,7 @@ function ownerAnsweredThisStall(row: DispatcherHealthOrgRow): boolean {
 }
 
 export async function runDispatcherHealthAlarm(
-	env: Pick<CloudflareEnv, "DB" | "ENVIRONMENT">,
+	env: Pick<CloudflareEnv, "CORE_STORE" | "ENVIRONMENT">,
 	scheduledTime: number,
 ): Promise<Record<string, number>> {
 	const db = coreDb(env);

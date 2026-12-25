@@ -15,7 +15,6 @@ export interface EmDashContext {
 		| "RECOVERY_STORAGE"
 		| "CORE_STORE"
 		| "CORE_HYPERDRIVE"
-		| "PLATFORM_DB"
 		| "TENANT_BUNDLES"
 	>;
 }

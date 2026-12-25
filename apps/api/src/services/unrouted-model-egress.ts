@@ -1,6 +1,6 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { scopedCoreQueryDb } from "@tedix/db/core-store/scope";
 import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	WORKERS_AI_KEY_ORIGIN,
@@ -86,7 +86,7 @@ export function organizationModelEnv<
 ): T {
 	const check: EgressCheck = (checkOptions) =>
 		requireUnrestrictedModelEgress(
-			env.CORE_STORE || "DB" in env ? coreQueryDb(env) : db,
+			scopedCoreQueryDb() ?? db,
 			organizationId,
 			"This auxiliary model feature",
 			checkOptions,

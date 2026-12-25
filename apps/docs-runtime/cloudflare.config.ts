@@ -50,13 +50,6 @@ export default defineConfig(({ mode }) => {
 				logs: { invocationLogs: true, headSamplingRate: 1 },
 			},
 			env: {
-				DB: bindings.d1({
-					...live.d1("main", {
-						id: "00000000-0000-0000-0000-000000000000",
-						name: "public-installation-database",
-					}),
-					dev: { remote: false },
-				}),
 				// Core tables live in Postgres. Only production binds this Hyperdrive
 				// config; local and development lanes use CORE_DATABASE_URL.
 				...(production

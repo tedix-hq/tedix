@@ -202,7 +202,7 @@ Worker's exports).
 
 ## Bindings
 
-- D1 `DB` (the tenant database) — `skill_runs`, `skill_run_artifacts`.
+- Hyperdrive `CORE_HYPERDRIVE` (core Postgres) — `skill_runs`, `skill_run_artifacts`.
 - R2 `SKILL_ARTIFACTS` — spilled artifact payloads.
 - `worker_loaders.LOADER` — Dynamic Worker Loader used to run tenant skill
   code with a run/epoch/config-scoped cache identity. Isolates are disposable;

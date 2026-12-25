@@ -28,9 +28,8 @@ How each column was derived:
 - **Retention**: the main-store floor from `D1_RETENTION_TABLES`, otherwise
   whether rows are append-only or live as long as their owner row.
 
-Cost is not in this page. Row counts and bytes need an authorized read on the
-operator host (`scripts/db/core-capacity-snapshot.ts`, or the PlanetScale
-table-size view); keep those numbers in ops. Each staged move measures its
+Cost is not in this page. Row counts and bytes need an authorized read of the
+PlanetScale table-size view; keep those numbers in ops. Each staged move measures its
 own tables before its pilot.
 
 ## Rules for a move

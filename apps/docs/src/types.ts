@@ -1,3 +1,4 @@
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { DocsBuildSandbox } from "./container/docs-build-sandbox";
 import type { DocsBuildWorkflowParams } from "./workflow";
 
@@ -122,10 +123,9 @@ export interface ArtifactsBinding {
 	}): Promise<ArtifactsRepoHandle>;
 }
 
-export interface AppBindings {
+export interface AppBindings extends CoreStoreEnv {
 	DOCS_BUILD_SANDBOX: DurableObjectNamespace<DocsBuildSandbox>;
 	DOCS_BUILD_WORKFLOW: Workflow<DocsBuildWorkflowParams>;
-	DB: D1Database;
 	DOCS_BUILDS: R2Bucket;
 	DOCS_AI_SEARCH?: AiSearchNamespace;
 	ARTIFACTS?: ArtifactsBinding;

@@ -54,7 +54,7 @@ export const developerInstallationManifest = {
 				},
 			],
 			bindings: [
-				{ kind: "d1", name: "DB", resource: "primary-database" },
+				{ kind: "d1", name: "LOGS_DB", resource: "logs-database" },
 				{ kind: "r2", name: "ARTIFACTS", resource: "artifact-bucket" },
 				{ kind: "kv", name: "CACHE", resource: "cache-namespace" },
 				{ kind: "durable-object", name: "AGENT", resource: "agent-state" },
@@ -69,7 +69,11 @@ export const developerInstallationManifest = {
 				{ kind: "browser", name: "BROWSER", resource: "browser-service" },
 				{ kind: "ai", name: "AI", resource: "workers-ai" },
 				{ kind: "vectorize", name: "VECTOR", resource: "memory-index" },
-				{ kind: "hyperdrive", name: "GRAPH_DB", resource: "graph-hyperdrive" },
+				{
+					kind: "hyperdrive",
+					name: "CORE_HYPERDRIVE",
+					resource: "core-hyperdrive",
+				},
 				{
 					kind: "container",
 					name: "WORKSTATION",
@@ -97,12 +101,12 @@ export const developerInstallationManifest = {
 	],
 	resources: [
 		{
-			id: "primary-database",
+			id: "logs-database",
 			kind: "d1",
 			provisioning: "create",
 			requirement: "required",
 			databaseId: resolved("example-d1-database"),
-			databaseName: "acme-developer",
+			databaseName: "acme-developer-logs",
 		},
 		{
 			id: "artifact-bucket",
@@ -175,10 +179,10 @@ export const developerInstallationManifest = {
 			metric: "cosine",
 		},
 		{
-			id: "graph-hyperdrive",
+			id: "core-hyperdrive",
 			kind: "hyperdrive",
 			provisioning: "create",
-			requirement: "optional",
+			requirement: "required",
 			configurationId: resolved("example-hyperdrive-configuration"),
 		},
 		{
@@ -262,7 +266,7 @@ export const developerInstallationManifest = {
 	lifecycle: {
 		backup: {
 			required: true,
-			resourceIds: ["primary-database", "artifact-bucket"],
+			resourceIds: ["logs-database", "artifact-bucket"],
 			retentionDays: 14,
 			restoreTestRequired: true,
 		},

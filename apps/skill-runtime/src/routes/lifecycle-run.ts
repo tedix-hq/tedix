@@ -1,3 +1,4 @@
+import { skillRuntimeDb } from "../db";
 import type { Context } from "hono";
 import {
 	invokeControlWithConfirmation,
@@ -31,7 +32,7 @@ export async function pauseRun(c: Context<AppEnv>) {
 	);
 	if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
 	const run = await getSkillRun(
-		c.env.DB,
+		skillRuntimeDb(),
 		parsed.data.runId,
 		skillRunEnvironment(c.env.ENVIRONMENT),
 	);
@@ -52,7 +53,7 @@ export async function pauseRun(c: Context<AppEnv>) {
 		const handle = await c.env.WORKFLOWS.get(run.instanceId);
 		const before = await readEngineStatus(handle);
 		if (["paused", "waitingForPause"].includes(before.status)) {
-			await updateSkillRunAfterControl(c.env.DB, run.runId, "paused", {
+			await updateSkillRunAfterControl(skillRuntimeDb(), run.runId, "paused", {
 				expectedExecutionEpoch: run.executionEpoch,
 			});
 			return c.json({
@@ -86,7 +87,7 @@ export async function pauseRun(c: Context<AppEnv>) {
 		if (!status) {
 			throw new Error("workflow engine returned an unrecognized status");
 		}
-		await updateSkillRunAfterControl(c.env.DB, run.runId, status, {
+		await updateSkillRunAfterControl(skillRuntimeDb(), run.runId, status, {
 			expectedExecutionEpoch: run.executionEpoch,
 		});
 		logRunEvent("run.paused", {
@@ -122,7 +123,7 @@ export async function resumeRun(c: Context<AppEnv>) {
 	);
 	if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
 	const run = await getSkillRun(
-		c.env.DB,
+		skillRuntimeDb(),
 		parsed.data.runId,
 		skillRunEnvironment(c.env.ENVIRONMENT),
 	);
@@ -147,7 +148,7 @@ export async function resumeRun(c: Context<AppEnv>) {
 			if (!status) {
 				throw new Error("workflow engine returned an unrecognized status");
 			}
-			await updateSkillRunAfterControl(c.env.DB, run.runId, status, {
+			await updateSkillRunAfterControl(skillRuntimeDb(), run.runId, status, {
 				expectedExecutionEpoch: run.executionEpoch,
 			});
 			return c.json({
@@ -199,7 +200,7 @@ export async function resumeRun(c: Context<AppEnv>) {
 		if (["completed", "failed", "canceled"].includes(status)) {
 			const engineError = workflowEngineErrorText(confirmed.engine.error);
 			const submissionSettled = await settleWorkflowSubmissionBeforeTerminal({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId: run.runId,
 				organizationId: run.orgId,
 				executionEpoch: run.executionEpoch,
@@ -209,14 +210,14 @@ export async function resumeRun(c: Context<AppEnv>) {
 			if (!submissionSettled) {
 				return c.json({ error: "workflow_submission_settlement_pending" }, 503);
 			}
-			await reconcileSkillRun(c.env.DB, run.runId, {
+			await reconcileSkillRun(skillRuntimeDb(), run.runId, {
 				status,
 				result: status === "completed" ? confirmed.engine.output : undefined,
 				error: status === "failed" ? engineError : null,
 				expectedExecutionEpoch: run.executionEpoch,
 			});
 		} else {
-			await updateSkillRunAfterControl(c.env.DB, run.runId, status, {
+			await updateSkillRunAfterControl(skillRuntimeDb(), run.runId, status, {
 				expectedExecutionEpoch: run.executionEpoch,
 			});
 		}
@@ -253,7 +254,7 @@ export async function cancelRun(c: Context<AppEnv>) {
 	);
 	if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
 	const run = await getSkillRun(
-		c.env.DB,
+		skillRuntimeDb(),
 		parsed.data.runId,
 		skillRunEnvironment(c.env.ENVIRONMENT),
 	);
@@ -275,7 +276,7 @@ export async function cancelRun(c: Context<AppEnv>) {
 		const before = await readEngineStatus(handle);
 		if (before.status === "terminated") {
 			const submissionSettled = await settleWorkflowSubmissionBeforeTerminal({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId: run.runId,
 				organizationId: run.orgId,
 				executionEpoch: run.executionEpoch,
@@ -284,10 +285,15 @@ export async function cancelRun(c: Context<AppEnv>) {
 			if (!submissionSettled) {
 				return c.json({ error: "workflow_submission_settlement_pending" }, 503);
 			}
-			await updateSkillRunAfterControl(c.env.DB, run.runId, "canceled", {
-				clearRestartIntent: true,
-				expectedExecutionEpoch: run.executionEpoch,
-			});
+			await updateSkillRunAfterControl(
+				skillRuntimeDb(),
+				run.runId,
+				"canceled",
+				{
+					clearRestartIntent: true,
+					expectedExecutionEpoch: run.executionEpoch,
+				},
+			);
 			return c.json({
 				ok: true,
 				runId: run.runId,
@@ -317,7 +323,7 @@ export async function cancelRun(c: Context<AppEnv>) {
 			accept: (status) => status === "terminated",
 		});
 		const submissionSettled = await settleWorkflowSubmissionBeforeTerminal({
-			db: c.env.DB,
+			db: skillRuntimeDb(),
 			runId: run.runId,
 			organizationId: run.orgId,
 			executionEpoch: run.executionEpoch,
@@ -326,7 +332,7 @@ export async function cancelRun(c: Context<AppEnv>) {
 		if (!submissionSettled) {
 			return c.json({ error: "workflow_submission_settlement_pending" }, 503);
 		}
-		await updateSkillRunAfterControl(c.env.DB, run.runId, "canceled", {
+		await updateSkillRunAfterControl(skillRuntimeDb(), run.runId, "canceled", {
 			clearRestartIntent: true,
 			expectedExecutionEpoch: run.executionEpoch,
 		});

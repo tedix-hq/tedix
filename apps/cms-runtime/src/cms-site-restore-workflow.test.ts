@@ -152,7 +152,6 @@ function exactRestore(
 				json: async () => ({ state: "running" }),
 			}),
 		},
-		PLATFORM_DB: {},
 		DB_DO: {
 			idFromName: (slug: string) => slug,
 			get: () => ({ closeCmsSiteRestoreFence: mocks.closeFence, ...provider }),

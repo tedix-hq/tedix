@@ -24,7 +24,6 @@ export interface WorkspaceOutputRead {
 }
 
 export interface WorkspaceAppOutputReadEnv extends CoreStoreEnv {
-	DB: D1Database;
 	SECRETS_MASTER_KEY: string;
 	/** Bound by the ops overlay when the canonical read entrypoint is live; absent keeps the API path. */
 	WORKSPACE_OUTPUT_READ?: WorkspaceOutputRead;

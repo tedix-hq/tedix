@@ -61,7 +61,7 @@ export async function assertRepositoryCandidateAdmission(
 /** Trusted OS binding only: no browser-supplied identity reaches this handler. */
 export async function repositoryCandidateAccess(
 	request: Request,
-	env: Pick<CloudflareEnv, "DB"> & object,
+	env: Pick<CloudflareEnv, "CORE_STORE"> & object,
 ) {
 	if (request.method !== "POST") return new Response(null, { status: 405 });
 	const parsed = RepositoryCandidateAccessInputSchema.safeParse(

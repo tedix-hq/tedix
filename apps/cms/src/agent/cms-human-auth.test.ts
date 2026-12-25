@@ -1,3 +1,4 @@
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import type { JWTPayload } from "@tedix/auth/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -75,7 +76,7 @@ describe("CMS editorial authority", () => {
 	const descope = { DESCOPE_PROJECT_ID: "project" };
 	const resolve = (user: JWTPayload = human) =>
 		resolveCmsHumanAuthorization({
-			db: {} as D1Database,
+			db: {} as CmsDatabase,
 			descope,
 			slug: editor.slug,
 			user,

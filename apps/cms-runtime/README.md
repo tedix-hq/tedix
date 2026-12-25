@@ -100,7 +100,8 @@ concern.
 - `LOADER` (worker_loaders) — Dynamic Worker isolate factory
 - `DB_DO` (durable_objects) — Emdash Durable Object SQLite namespace
 - `TENANT_BUNDLES` (R2) — per-tenant bundle blobs
-- `PLATFORM_DB` (D1) — site and bundle lookup, restore admission and permits
+- `CORE_HYPERDRIVE` (production) — core Postgres: site and bundle lookup,
+  restore admission and permits
 - `SESSION` (KV) — shared session storage (per-tenant prefixed)
 - `CMS_SESSION_BROKER` (Service Binding, production) — named auth-host broker
   entrypoint used by `dual`/`on` session modes

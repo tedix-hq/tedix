@@ -1,3 +1,5 @@
+import type { DbClient } from "@tedix/db/client";
+import { skillRuntimeDb } from "./db";
 import { EVIDENCE_JUDGE_SESSION_PREFIX } from "@tedix/api-contract/utils/runtime-identity";
 import { sha256HexSafe } from "@tedix/db/queries/artifact-writes";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
@@ -186,7 +188,7 @@ async function sealJudgeExchange(
 ): Promise<void> {
 	try {
 		await recordArtifactOnceForRun(
-			env.DB,
+			skillRuntimeDb(),
 			runId,
 			{ path, value, outcome: value.error ? "failure" : "success" },
 			env.SKILL_ARTIFACTS,
@@ -276,7 +278,7 @@ export async function mapWithConcurrency<T, R>(
 
 /** Read the sealed evidence records for a set of ids. Host-side authority. */
 export async function readSealedEvidence(
-	db: D1Database,
+	db: DbClient,
 	runId: string,
 	ids: string[],
 	bucket?: R2Bucket,

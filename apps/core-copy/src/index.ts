@@ -276,6 +276,7 @@ export default {
 		return Response.json({ error: "not found" }, { status: 404 });
 	},
 
-	// The previous schedule remains bound until the ops overlay retires it.
+	// `cf deploy` leaves a live schedule in place when the config names none, so
+	// an installation that still has one calls this until it is cleared.
 	async scheduled(): Promise<void> {},
 };

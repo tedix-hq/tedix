@@ -2,10 +2,6 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import {
-	D1MigrationEvidenceInputSchema,
-	D1MigrationEvidenceOutputSchema,
-} from "../schemas/d1-migration-evidence";
-import {
 	PlatformCallCostParityInputSchema,
 	PlatformCallCostParityOutputSchema,
 } from "../schemas/platform-call-cost-parity";
@@ -19,18 +15,6 @@ import {
 } from "../schemas/provider-model-pricing";
 
 export const connectionEvidenceProcedures = {
-	readD1MigrationEvidence: oc
-		.route({
-			method: "POST",
-			path: "/d1-migration-evidence",
-
-			summary:
-				"Read the migration ledgers and pinned EU archive for an admitted Check",
-			mcp: { scope: "connections.execute" },
-		})
-		.input(D1MigrationEvidenceInputSchema)
-		.output(D1MigrationEvidenceOutputSchema),
-
 	readPlatformCallCostParity: oc
 		.route({
 			method: "POST",

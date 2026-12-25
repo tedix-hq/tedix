@@ -56,7 +56,6 @@ const config = {
 		CORE_STORE: "postgres",
 		CORE_DATABASE_URL: coreUrl,
 	},
-	d1_databases: src.d1_databases,
 	durable_objects: {
 		bindings: src.durable_objects.bindings.filter(
 			(b: { script_name?: string }) => !b.script_name,

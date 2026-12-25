@@ -97,9 +97,9 @@ namespaces and procedures.
 The API requires the non-secret `TEDIX_FLEET_AUTHORITY_MODE`. `disabled` makes
 fleet-commercial API procedures, Stripe webhooks, and commercial schedules
 unavailable before they read commercial tables or provider secrets.
-`co-located` explicitly uses the tenant `DB` binding and preserves Tedix Cloud's
+`co-located` explicitly uses the core Postgres database and preserves Tedix Cloud's
 current managed deployment. Any other value fails closed. Runtime entitlements
-remain on tenant `DB` in every mode.
+remain in that database in every mode.
 
 Not every fleet-commercial table is separate yet. Stripe receipts and
 subscriptions, provider reconciliation, and global alert state use the fleet

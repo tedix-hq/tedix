@@ -3,10 +3,9 @@
  * (`bun run lint:remote-d1` blocks the raw forms elsewhere).
  *
  * Every remote statement goes through here so the actor is recorded before the
- * database is touched: who ran it, which transport carried it (Wrangler
- * `d1 execute --remote`, the pinned `cf d1 query`, or the Cloudflare REST
- * `/d1/database/<id>/query`), which database, and a SHA-256 fingerprint of the
- * SQL. The statement text itself is never logged — callers ship ciphertext and
+ * database is touched: who ran it, which transport carried it (a Wrangler `d1`
+ * command or the Cloudflare REST `/d1/database/<id>/query`), which database, and
+ * a SHA-256 fingerprint of the SQL. The statement text itself is never logged — callers ship ciphertext and
  * provider payloads through this path.
  *
  * The trail is one JSON object per line at `.cache/remote-d1-audit.jsonl`
@@ -15,38 +14,16 @@
  * than letting an unrecorded remote write through.
  */
 
-import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse as parseJsonc } from "jsonc-parser";
 
 export const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const D1_AUDIT_LOG_ENV = "TEDIX_D1_AUDIT_LOG";
 export const D1_AUDIT_ACTOR_ENV = "TEDIX_D1_ACTOR";
 const DEFAULT_AUDIT_LOG = ".cache/remote-d1-audit.jsonl";
 const CLOUDFLARE_API_BASE_URL = "https://api.cloudflare.com/client/v4";
-const MAX_BUFFER = 30 * 1024 * 1024;
-
-export type RemoteD1Transport =
-	| "wrangler-d1-execute"
-	| "cf-d1-query"
-	| "rest-d1-query";
-
-/** One row of Wrangler's/cf's `--json` D1 envelope. */
-export interface RemoteD1StatementResult {
-	results: Record<string, unknown>[];
-	success: boolean;
-	meta?: {
-		changes?: number;
-		duration?: number;
-		rows_read?: number;
-		rows_written?: number;
-	};
-	error?: unknown;
-}
 
 export interface RemoteD1AuditEntry {
 	readonly at: string;
@@ -186,182 +163,6 @@ export function auditRemoteD1Argv(
 	);
 }
 
-function projectBin(name: "wrangler" | "cf"): string {
-	const packageRoot = dirname(
-		createRequire(import.meta.url).resolve(`${name}/package.json`),
-	);
-	return join(packageRoot, name === "wrangler" ? "bin/wrangler.js" : "bin/cf");
-}
-
-/**
- * `d1 execute --remote --json --command <sql>` argv for the project-installed
- * Wrangler (everything after the runtime + wrangler.js executable).
- */
-function remoteD1ExecuteArgv(options: {
-	database: string;
-	sql: string;
-	config?: string;
-}): string[] {
-	const argv = ["d1", "execute", options.database, "--remote"];
-	if (options.config) argv.push("--config", options.config);
-	argv.push("--json", "--command", options.sql);
-	return argv;
-}
-
-/** `cf d1 query <uuid> --sql <sql>` argv for the pinned project `cf` binary. */
-function cfD1QueryArgv(options: { databaseId: string }): [string, ...string[]] {
-	return [projectBin("cf"), "d1", "query", options.databaseId, "--sql"];
-}
-
-function parseD1JsonEnvelope(
-	stdout: string,
-	label: string,
-): RemoteD1StatementResult[] {
-	const parsed = JSON.parse(stdout) as RemoteD1StatementResult[];
-	if (!Array.isArray(parsed) || parsed.some((r) => r.success !== true)) {
-		throw new Error(`${label} returned a failed statement`);
-	}
-	return parsed;
-}
-
-export interface RemoteD1ExecuteOptions {
-	/** Wrangler target: the D1 binding or database name the config resolves. */
-	database: string;
-	sql: string;
-	/** Wrangler config path; omit when `cwd` already carries wrangler.jsonc. */
-	config?: string;
-	cwd?: string;
-	caller?: string;
-	env?: NodeJS.ProcessEnv;
-	maxBuffer?: number;
-}
-
-export function auditedRemoteD1ExecuteArgv(
-	options: RemoteD1ExecuteOptions,
-): string[] {
-	recordRemoteD1Audit(
-		{
-			transport: "wrangler-d1-execute",
-			database: options.database,
-			sql: options.sql,
-			caller: options.caller,
-		},
-		options.env ?? process.env,
-	);
-	return remoteD1ExecuteArgv(options);
-}
-
-/** Run one remote statement through Wrangler, audited, sync. */
-export function remoteD1ExecuteSync(
-	options: RemoteD1ExecuteOptions,
-): RemoteD1StatementResult[] {
-	const result = spawnSync(
-		process.execPath,
-		[projectBin("wrangler"), ...auditedRemoteD1ExecuteArgv(options)],
-		{
-			cwd: options.cwd ?? REPO_ROOT,
-			encoding: "utf8",
-			env: options.env ?? process.env,
-			maxBuffer: options.maxBuffer ?? MAX_BUFFER,
-		},
-	);
-	if (result.status !== 0 || result.error) {
-		throw new Error(
-			`wrangler d1 execute --remote failed` +
-				`${result.error ? ` (${result.error.message})` : ""}:\n${result.stderr || result.stdout}`,
-		);
-	}
-	return parseD1JsonEnvelope(result.stdout, "wrangler d1 execute");
-}
-
-/** Run one remote statement through Wrangler, audited, async. */
-export async function remoteD1Execute(
-	options: RemoteD1ExecuteOptions,
-): Promise<RemoteD1StatementResult[]> {
-	const stdout = await collectStdout(
-		[
-			process.execPath,
-			projectBin("wrangler"),
-			...auditedRemoteD1ExecuteArgv(options),
-		],
-		{ cwd: options.cwd ?? REPO_ROOT, env: options.env ?? process.env },
-	);
-	return parseD1JsonEnvelope(stdout, "wrangler d1 execute");
-}
-
-export function remoteDatabaseId(configPath: string, database: string): string {
-	const uuid =
-		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-	let id = database;
-	if (!uuid.test(database)) {
-		const parsed = parseJsonc(readFileSync(configPath, "utf8")) as {
-			d1_databases?: {
-				binding?: string;
-				database_name?: string;
-				database_id?: string;
-			}[];
-		};
-		const matches = parsed.d1_databases?.filter(
-			(entry) => entry.binding === database || entry.database_name === database,
-		);
-		if (matches?.length !== 1) {
-			throw new Error(
-				`${configPath} must declare exactly one D1 target for ${database}`,
-			);
-		}
-		id = matches[0]?.database_id ?? "";
-	}
-	if (!uuid.test(id) || id === "00000000-0000-0000-0000-000000000000") {
-		throw new Error("Remote query requires a configured D1 database UUID");
-	}
-	return id;
-}
-
-interface CfQueryOptions {
-	databaseId: string;
-	sql: string;
-	caller?: string;
-	env?: NodeJS.ProcessEnv;
-}
-
-function auditedCfQuery(options: CfQueryOptions): [string, ...string[]] {
-	recordRemoteD1Audit(
-		{
-			transport: "cf-d1-query",
-			database: options.databaseId,
-			sql: options.sql,
-			caller: options.caller,
-		},
-		options.env ?? process.env,
-	);
-	return [...cfD1QueryArgv(options), options.sql];
-}
-
-/** Run one remote statement through the project-installed cf CLI. */
-export async function remoteD1CfQuery(
-	options: CfQueryOptions,
-): Promise<RemoteD1StatementResult[]> {
-	const stdout = await collectStdout(auditedCfQuery(options), {
-		env: options.env ?? process.env,
-	});
-	return parseD1JsonEnvelope(stdout, "cf d1 query");
-}
-
-export function remoteD1CfQuerySync(
-	options: CfQueryOptions,
-): RemoteD1StatementResult[] {
-	const [command, ...args] = auditedCfQuery(options);
-	const result = spawnSync(command, args, {
-		encoding: "utf8",
-		env: options.env ?? process.env,
-		maxBuffer: MAX_BUFFER,
-	});
-	if (result.error) throw result.error;
-	if (result.status !== 0)
-		throw new Error(`cf d1 query failed: ${result.stderr || result.stdout}`);
-	return parseD1JsonEnvelope(result.stdout, "cf d1 query");
-}
-
 export interface RemoteD1RestResult {
 	ok: boolean;
 	status: number;
@@ -444,36 +245,4 @@ export async function remoteD1QueryRest(options: {
 			? `${firstError.code ?? "unknown"}: ${firstError.message ?? ""}`
 			: undefined,
 	};
-}
-
-function collectStdout(
-	argv: string[],
-	options: { cwd?: string; env: NodeJS.ProcessEnv },
-): Promise<string> {
-	return new Promise((resolvePromise, reject) => {
-		const child = spawn(argv[0]!, argv.slice(1), {
-			cwd: options.cwd ?? REPO_ROOT,
-			env: options.env,
-			stdio: ["ignore", "pipe", "pipe"],
-		});
-		const chunks: Buffer[] = [];
-		let stderrTail = "";
-		child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
-		child.stderr.on("data", (chunk: Buffer) => {
-			stderrTail = (stderrTail + chunk.toString("utf8")).slice(-2000);
-		});
-		child.on("error", (error) => reject(error));
-		child.on("close", (code) => {
-			const stdout = Buffer.concat(chunks).toString("utf8");
-			if (code !== 0) {
-				reject(
-					new Error(
-						`${argv[0]} exited ${String(code)}:\n${stderrTail || stdout.slice(-2000)}`,
-					),
-				);
-				return;
-			}
-			resolvePromise(stdout);
-		});
-	});
 }

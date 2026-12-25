@@ -23,7 +23,7 @@ export async function readOwnedRuntimeWorkflow(input: {
 	tediId: string;
 	orgId: string;
 	agentName: string;
-	env: Pick<Cloudflare.Env, "DB" | "CHAT_TURN_WORKFLOW" | "GIT_SHA">;
+	env: Pick<Cloudflare.Env, "CORE_STORE" | "CHAT_TURN_WORKFLOW" | "GIT_SHA">;
 	storage: Pick<DurableObjectStorage, "get">;
 }) {
 	if (

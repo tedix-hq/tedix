@@ -35,7 +35,6 @@ function harness(mode: "restore" | "roundtrip" = "roundtrip") {
 	const create = vi.fn(async () => ({}));
 	const env = {
 		CMS_INTERNAL_AUTH_TOKEN: "internal-secret",
-		PLATFORM_DB: {},
 		RECOVERY_STORAGE: {
 			list: vi.fn(async ({ prefix }: { prefix: string }) => ({
 				objects: [...objects.keys()]

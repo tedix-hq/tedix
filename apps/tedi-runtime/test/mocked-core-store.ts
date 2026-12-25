@@ -5,7 +5,9 @@
  * opens a scope, so `coreDb` also answers outside one. Import this first.
  */
 import { createDbClient } from "@tedix/db/client";
-import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import type { CoreStoreEnv as StoreEnv } from "@tedix/db/core-store/client";
+
+type CoreStoreEnv = StoreEnv & { DB?: D1Database };
 
 const bunTestModule = "bun:test";
 const { mock } = await import(bunTestModule);

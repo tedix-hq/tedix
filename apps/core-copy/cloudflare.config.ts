@@ -1,10 +1,4 @@
-import {
-	bindings,
-	defineConfig,
-	defineWorker,
-	exports,
-	triggers,
-} from "cf/config";
+import { bindings, defineConfig, defineWorker, exports } from "cf/config";
 import { deployValues } from "@tedix/deploy-values";
 
 const runtimeEnv = (
@@ -42,10 +36,6 @@ export default defineConfig(({ mode }) => {
 			workersDev: productionIngress.workersDev,
 			previewUrls: productionIngress.previewUrls,
 			logpush: true,
-			// The cron only walks the plan while the run state says running.
-			triggers: production
-				? [triggers.scheduled({ schedule: "*/2 * * * *" })]
-				: undefined,
 			observability: {
 				enabled: true,
 				logs: { invocationLogs: true, headSamplingRate: 1 },
@@ -57,13 +47,6 @@ export default defineConfig(({ mode }) => {
 				CheckpointDO: exports.durableObject({ storage: "sqlite" }),
 			},
 			env: {
-				// Core D1 database; the copy only reads from it.
-				DB: bindings.d1(
-					live.d1("main", {
-						id: "00000000-0000-0000-0000-000000000000",
-						name: "public-installation-database",
-					}),
-				),
 				HYPERDRIVE: bindings.hyperdrive({
 					id: live.hyperdrive("hyperdrive", "00000000000000000000000000000000"),
 				}),

@@ -16,7 +16,7 @@ Multitenant documentation publishing for Git-backed Markdown and MDX sites.
 `@cloudflare/nimbus-docs` renderer. A Cloudflare Workflow checks out source in
 an isolated Sandbox container and stages a static Astro build under an
 immutable R2 prefix. Builds are private previews by default. A separate
-admin-scoped release action atomically switches the site's active build in D1.
+admin-scoped release action atomically switches the site's active build in core Postgres.
 The request plane is a least-privilege Worker in `apps/docs-runtime`; tenant
 MDX never executes on a live request.
 

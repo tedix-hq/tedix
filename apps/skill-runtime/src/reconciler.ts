@@ -20,6 +20,7 @@
  *   terminated    → canceled
  */
 
+import { skillRuntimeDb } from "./db";
 import { wrapWorkflowBinding } from "@cloudflare/dynamic-workflows";
 import type { SubmissionSettleOutcome } from "@tedix/db/queries/runtime-submissions/settlement";
 import { logRuntimeFailure, logSkillRuntimeWarning } from "./control-log";
@@ -119,7 +120,6 @@ export async function reconcileWorkflowAbortIntent(input: {
 }
 
 export interface ReconcileEnv {
-	DB: D1Database;
 	WORKFLOWS: Workflow;
 	ENVIRONMENT: "development" | "staging" | "production";
 }
@@ -160,14 +160,14 @@ async function endRunWithLostEngine(
 	// The epoch's own terminal proof outlives the engine instance, so a run
 	// that finished before its instance expired ends with that outcome.
 	const epochOutcome = await getWorkflowExecutionEpochOutcome(
-		env.DB,
+		skillRuntimeDb(),
 		row.runId,
 		row.executionEpoch,
 	);
 	const status = epochOutcome?.outcome ?? "failed";
 	const error = status === "failed" ? LOST_ENGINE_ERROR : null;
 	const settled = await settleLostWorkflowSubmission({
-		db: env.DB,
+		db: skillRuntimeDb(),
 		runId: row.runId,
 		organizationId: row.organizationId,
 		executionEpoch: row.executionEpoch,
@@ -175,7 +175,7 @@ async function endRunWithLostEngine(
 		error,
 	});
 	if (!settled) return false;
-	const reconciled = await reconcileSkillRun(env.DB, row.runId, {
+	const reconciled = await reconcileSkillRun(skillRuntimeDb(), row.runId, {
 		status,
 		error,
 		expectedExecutionEpoch: row.executionEpoch,
@@ -196,7 +196,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 	failed: number;
 }> {
 	const rows = await listNonTerminalRuns(
-		env.DB,
+		skillRuntimeDb(),
 		env.ENVIRONMENT,
 		RECONCILE_BATCH_LIMIT,
 	);
@@ -207,14 +207,14 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 		try {
 			let persistedStatus = row.status;
 			const abortRequested = await hasWorkflowSubmissionAbortIntent({
-				db: env.DB,
+				db: skillRuntimeDb(),
 				runId: row.runId,
 				organizationId: row.organizationId,
 				executionEpoch: row.executionEpoch,
 			});
 			const executionEpochStarted = row.restartRequestedAt
 				? await hasWorkflowExecutionEpochStarted(
-						env.DB,
+						skillRuntimeDb(),
 						row.runId,
 						row.executionEpoch,
 					)
@@ -224,7 +224,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 			> = null;
 			if (row.restartRequestedAt) {
 				acceptedRestart = await resolveAcceptedWorkflowRestart({
-					db: env.DB,
+					db: skillRuntimeDb(),
 					runId: row.runId,
 					executionEpoch: row.executionEpoch,
 					restartCommandId: row.restartCommandId,
@@ -232,7 +232,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 				});
 				if (acceptedRestart) {
 					const submissionReady = await ensureWorkflowRestartSubmissionAttempt({
-						db: env.DB,
+						db: skillRuntimeDb(),
 						runId: row.runId,
 						organizationId: row.organizationId,
 						restartId: acceptedRestart.restartId,
@@ -240,7 +240,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 					});
 					if (!submissionReady) continue;
 					const staged = await updateSkillRunAfterControl(
-						env.DB,
+						skillRuntimeDb(),
 						row.runId,
 						"queued",
 						{
@@ -299,14 +299,18 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 				(!engine.status || engine.status === "unknown")
 			) {
 				const submissionReady = await ensureWorkflowSubmissionStarted({
-					db: env.DB,
+					db: skillRuntimeDb(),
 					runId: row.runId,
 					organizationId: row.organizationId,
 					tediId: row.tediId,
 				});
 				if (!submissionReady) continue;
 				const admissionExecutionStarted =
-					await hasWorkflowExecutionEpochStarted(env.DB, row.runId, 0);
+					await hasWorkflowExecutionEpochStarted(
+						skillRuntimeDb(),
+						row.runId,
+						0,
+					);
 				if (!admissionExecutionStarted) {
 					const workflows = wrapWorkflowBinding({
 						skillId: row.skillId,
@@ -364,7 +368,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 			if (row.restartRequestedAt) {
 				const executionEpochOutcome = acceptedRestart
 					? await getWorkflowExecutionEpochOutcome(
-							env.DB,
+							skillRuntimeDb(),
 							row.runId,
 							row.executionEpoch,
 						)
@@ -381,7 +385,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 				});
 				if (restartBarrier === "blocked") continue;
 				const cleared = await clearSkillRunRestartIntent(
-					env.DB,
+					skillRuntimeDb(),
 					row.runId,
 					row.executionEpoch,
 				);
@@ -392,7 +396,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 					? "running"
 					: nextStatus;
 				const clearedAdmissionFailure = await updateSkillRunAfterControl(
-					env.DB,
+					skillRuntimeDb(),
 					row.runId,
 					recoveryStatus,
 					{
@@ -412,7 +416,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 				// non-terminal skill_runs row remains eligible for the next sweep;
 				// the exactly-once settlement path then replays as a harmless no-op.
 				const submissionSettled = await settleWorkflowSubmissionBeforeTerminal({
-					db: env.DB,
+					db: skillRuntimeDb(),
 					runId: row.runId,
 					organizationId: row.organizationId,
 					executionEpoch: row.executionEpoch,
@@ -421,7 +425,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 				});
 				if (!submissionSettled) continue;
 			}
-			const reconciled = await reconcileSkillRun(env.DB, row.runId, {
+			const reconciled = await reconcileSkillRun(skillRuntimeDb(), row.runId, {
 				status: nextStatus,
 				result: nextStatus === "completed" ? engine.output : undefined,
 				error: nextStatus === "failed" ? error : null,
@@ -448,7 +452,7 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 			});
 		} finally {
 			await touchSkillRunReconciled(
-				env.DB,
+				skillRuntimeDb(),
 				row.runId,
 				row.executionEpoch,
 			).catch((error) =>

@@ -101,7 +101,7 @@ function anyIds(column: SQLWrapper, ids: readonly string[]) {
 	return sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 }
 
-/** Read a D1 log database, or the archive lake's frozen D1 export, through a query callback. */
+/** Read a D1 logs database through a query callback. */
 export function createHistoryReader(source: HistoryRead) {
 	const db = new QueryBuilder();
 	const read = (query: {
@@ -111,24 +111,6 @@ export function createHistoryReader(source: HistoryRead) {
 		return source(built.sql, built.params as (string | number | null)[]);
 	};
 	return {
-		/** Current organization of each tedi; deleted tedis are absent. */
-		async tediOrganizations(ids: readonly string[]) {
-			const owners = new Map<string, string>();
-			for (let start = 0; start < ids.length; start += 500) {
-				const rows = await read(
-					db
-						.select({
-							id: sql`id`,
-							organization_id: sql`organization_id`.as("organization_id"),
-						})
-						.from(sql`tedis`)
-						.where(anyIds(sql`id`, ids.slice(start, start + 500))),
-				);
-				for (const row of rows)
-					owners.set(String(row.id), String(row.organization_id));
-			}
-			return owners;
-		},
 		/** Every owner's rows after a sequence cursor, for the paced lake export. */
 		sequencePage(
 			table: HistoryTable,

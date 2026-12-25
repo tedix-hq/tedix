@@ -173,14 +173,14 @@
 	],
 	"d1_databases": [
 		{
-			"binding": "DB",
+			"binding": "LOGS_DB",
 			"database_id": "example-d1-database",
-			"database_name": "acme-developer"
+			"database_name": "acme-developer-logs"
 		}
 	],
 	"hyperdrive": [
 		{
-			"binding": "GRAPH_DB",
+			"binding": "CORE_HYPERDRIVE",
 			"id": "example-hyperdrive-configuration"
 		}
 	],

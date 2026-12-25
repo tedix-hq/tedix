@@ -1,3 +1,4 @@
+import { skillRuntimeDb } from "../db";
 import type { Context } from "hono";
 import {
 	type EngineStatusSnapshot,
@@ -48,7 +49,7 @@ export async function restartRun(c: Context<AppEnv>) {
 			400,
 		);
 	const run = await getSkillRun(
-		c.env.DB,
+		skillRuntimeDb(),
 		parsed.data.runId,
 		skillRunEnvironment(c.env.ENVIRONMENT),
 	);
@@ -70,7 +71,7 @@ export async function restartRun(c: Context<AppEnv>) {
 		}
 		const handle = await c.env.WORKFLOWS.get(run.instanceId);
 		const claim = await claimWorkflowRestart({
-			db: c.env.DB,
+			db: skillRuntimeDb(),
 			runId: run.runId,
 			restartId: parsed.data.restartId,
 			from: parsed.data.from,
@@ -89,7 +90,7 @@ export async function restartRun(c: Context<AppEnv>) {
 			}
 			const executionEpoch = claim.receipt.executionEpoch;
 			const submissionReady = await ensureWorkflowRestartSubmissionAttempt({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId: run.runId,
 				organizationId: run.orgId,
 				restartId: parsed.data.restartId,
@@ -107,7 +108,7 @@ export async function restartRun(c: Context<AppEnv>) {
 					503,
 				);
 			}
-			const current = await getSkillRun(c.env.DB, run.runId);
+			const current = await getSkillRun(skillRuntimeDb(), run.runId);
 			if (!current || current.executionEpoch !== executionEpoch) {
 				return c.json(
 					{
@@ -122,14 +123,19 @@ export async function restartRun(c: Context<AppEnv>) {
 			// after engine acceptance and before the run row reset. Repair only that
 			// state; never erase a result that a later reconciler already settled.
 			if (current.restartRequestedAt) {
-				await updateSkillRunAfterControl(c.env.DB, run.runId, "queued", {
-					restart: true,
-					clearRestartIntent: false,
-					expectedExecutionEpoch: executionEpoch,
-					requireRestartIntent: true,
-				});
+				await updateSkillRunAfterControl(
+					skillRuntimeDb(),
+					run.runId,
+					"queued",
+					{
+						restart: true,
+						clearRestartIntent: false,
+						expectedExecutionEpoch: executionEpoch,
+						requireRestartIntent: true,
+					},
+				);
 			}
-			const repaired = await getSkillRun(c.env.DB, run.runId);
+			const repaired = await getSkillRun(skillRuntimeDb(), run.runId);
 			return c.json({
 				ok: true,
 				runId: run.runId,
@@ -151,7 +157,7 @@ export async function restartRun(c: Context<AppEnv>) {
 			before = await readEngineStatus(handle);
 		} catch (error) {
 			await finalizeWorkflowRestart({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId: run.runId,
 				path: claim.path,
 				restartId: parsed.data.restartId,
@@ -170,7 +176,7 @@ export async function restartRun(c: Context<AppEnv>) {
 		}
 		if (before.status !== "complete" && before.status !== "errored") {
 			await finalizeWorkflowRestart({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId: run.runId,
 				path: claim.path,
 				restartId: parsed.data.restartId,
@@ -192,14 +198,14 @@ export async function restartRun(c: Context<AppEnv>) {
 
 		const proposedExecutionEpoch = run.executionEpoch + 1;
 		const boundPendingContent = await bindWorkflowRestartExecutionEpoch({
-			db: c.env.DB,
+			db: skillRuntimeDb(),
 			runId: run.runId,
 			path: claim.path,
 			pendingContent: claim.pendingContent,
 			executionEpoch: proposedExecutionEpoch,
 		});
 		const executionEpoch = await reserveSkillRunExecutionEpoch(
-			c.env.DB,
+			skillRuntimeDb(),
 			run.runId,
 			run.executionEpoch,
 			parsed.data.restartId,
@@ -215,7 +221,7 @@ export async function restartRun(c: Context<AppEnv>) {
 		);
 		if (executionEpoch == null) {
 			await finalizeWorkflowRestart({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId: run.runId,
 				path: claim.path,
 				restartId: parsed.data.restartId,
@@ -243,7 +249,7 @@ export async function restartRun(c: Context<AppEnv>) {
 			await handle.restart({ from: parsed.data.from });
 		} catch (error) {
 			await finalizeWorkflowRestart({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId: run.runId,
 				path: claim.path,
 				restartId: parsed.data.restartId,
@@ -266,7 +272,7 @@ export async function restartRun(c: Context<AppEnv>) {
 		}
 
 		await finalizeWorkflowRestart({
-			db: c.env.DB,
+			db: skillRuntimeDb(),
 			runId: run.runId,
 			path: claim.path,
 			restartId: parsed.data.restartId,
@@ -275,7 +281,7 @@ export async function restartRun(c: Context<AppEnv>) {
 			result: { status: "accepted", executionEpoch },
 		});
 		const submissionReady = await ensureWorkflowRestartSubmissionAttempt({
-			db: c.env.DB,
+			db: skillRuntimeDb(),
 			runId: run.runId,
 			organizationId: run.orgId,
 			restartId: parsed.data.restartId,
@@ -296,13 +302,13 @@ export async function restartRun(c: Context<AppEnv>) {
 		// A resolved native restart call is acceptance. Reset the prior terminal
 		// projection and return queued; an immediate status read can still be the
 		// pre-restart terminal snapshot, so reconciliation is deliberately async.
-		await updateSkillRunAfterControl(c.env.DB, run.runId, "queued", {
+		await updateSkillRunAfterControl(skillRuntimeDb(), run.runId, "queued", {
 			restart: true,
 			clearRestartIntent: false,
 			expectedExecutionEpoch: executionEpoch,
 			requireRestartIntent: true,
 		});
-		const restartedRun = await getSkillRun(c.env.DB, run.runId);
+		const restartedRun = await getSkillRun(skillRuntimeDb(), run.runId);
 		logRunEvent("run.restarted", {
 			runId: run.runId,
 			workflowInstanceId: run.instanceId,

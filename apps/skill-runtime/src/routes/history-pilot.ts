@@ -60,7 +60,7 @@ export function registerHistoryPilot(app: Hono<AppEnv>) {
 				return c.json({ error: "invalid_artifact_path" }, 400);
 			}
 
-			const db = skillRuntimeDb(c.env.DB);
+			const db = skillRuntimeDb();
 			const run = await getSkillRun(
 				db,
 				input.runId,

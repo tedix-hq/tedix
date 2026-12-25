@@ -19,7 +19,8 @@ Read `README.md` first. Rules that are easy to break:
   `this.db`. The first document or resource operation initializes the store
   from its shared workspace directory row; a missing row fails closed.
   Browser and agent operations use the workspace store without falling back
-  to D1. Core rows (apps, Work, tedis) use the `DB` binding. The object never
+  to core Postgres. Core rows (apps, Work, tedis) are read from core Postgres
+  through `CORE_HYPERDRIVE`. The object never
   reads another workspace's rows.
 - Worker startup is capped at 1 s of CPU (Cloudflare 10021). Load the OpenAI
   SDK only through pi-ai's `*.lazy` providers (`src/model-*.ts`), and check

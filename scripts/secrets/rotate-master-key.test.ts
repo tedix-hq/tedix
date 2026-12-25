@@ -1,118 +1,135 @@
-import { describe, expect, test } from "bun:test";
-import {
-	decryptSecret,
-	encryptSecret,
-} from "../../packages/db/src/utils/secrets-encryption";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { SQL } from "bun";
+import setupTestPostgres from "../../packages/db/src/test/postgres-global-setup";
+import { createMigratedPostgres } from "../../packages/db/src/test/test-postgres";
 import { generateMasterKey } from "../../packages/db/src/utils/secrets-key-derivation";
-import {
-	type D1Runner,
-	type D1StatementResult,
-	ENCRYPTED_TABLES,
-	parseCli,
-	rotateTable,
-} from "./rotate-master-key";
+import type { CoreQuery } from "../lib/core-postgres";
+import { ENCRYPTED_TABLES, parseCli, rotateAll } from "./rotate-master-key";
 
 const newKey = generateMasterKey();
 const oldKey = generateMasterKey();
 const lostKey = generateMasterKey();
-const orgTable = ENCRYPTED_TABLES[0]!;
+const keys = [newKey, oldKey];
 
-type Row = { id: string; salt: string; value: string };
+let stopPostgres: (() => void) | undefined;
+let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
+let client: SQL;
+const query: CoreQuery = async (text, params = []) => [
+	...(await client.unsafe(text, [...params])),
+];
 
-/**
- * In-memory D1 that understands exactly the two statement shapes the script
- * emits: the keyset SELECT and the optimistic UPDATE.
- */
-function fakeD1(tables: Record<string, Row[]>): D1Runner {
-	return async (sql) => {
-		const results: D1StatementResult[] = [];
-		for (const statement of sql.split(";\n")) {
-			const select = statement.match(
-				/^SELECT id, (\w+) AS salt, (\w+) AS value FROM (\w+) WHERE .*?(?:id > '([^']*)')? ORDER BY id LIMIT (\d+)$/,
+beforeAll(async () => {
+	stopPostgres = await setupTestPostgres();
+	fixture = await createMigratedPostgres();
+	client = new SQL(fixture.url, { adapter: "postgres", max: 1 });
+}, 60_000);
+afterAll(async () => {
+	await client?.close();
+	await fixture?.close();
+	stopPostgres?.();
+});
+
+/** One row per encrypted table, every value under `key`. */
+beforeEach(async () => {
+	await query("SET session_replication_role = replica");
+	for (const { table } of ENCRYPTED_TABLES) await query(`DELETE FROM ${table}`);
+	const [org, app, tedi, catalog, channel] = await Promise.all(
+		ENCRYPTED_TABLES.map(({ codec, saltColumn }) =>
+			codec.encrypt(oldKey, saltColumn === "id" ? "row" : "salt", "hunter2"),
+		),
+	);
+	const now = "2026-01-01T00:00:00.000Z";
+	for (const [table, column, value] of [
+		["organization_secrets", "organization_id", org!],
+		["app_secrets", "app_id", app!],
+		["tedi_secrets", "tedi_id", tedi!],
+	] as const)
+		await query(
+			`INSERT INTO ${table} (id, ${column}, name, encrypted_value, created_at, updated_at) VALUES ('row', 'salt', 'KEY', $1, $2, $2)`,
+			[value, now],
+		);
+	await query(
+		"INSERT INTO catalog.app_catalog (id, name, connector_type, scan_auth_headers, last_synced_at) VALUES ('row', 'App', 'custom', $1, $2)",
+		[catalog!, now],
+	);
+	await query(
+		"INSERT INTO provider_event_channels (id, subscription_id, organization_id, token_hash, signing_secret_ciphertext, status, expires_at, created_at) VALUES ('row', 'sub', 'salt', 'hash', $1, 'active', $2, $2)",
+		[channel!, now],
+	);
+});
+
+async function values() {
+	return Promise.all(
+		ENCRYPTED_TABLES.map(async ({ table, valueColumn }) => {
+			const [row] = await query<{ value: string }>(
+				`SELECT ${valueColumn} AS value FROM ${table} WHERE id = 'row'`,
 			);
-			if (select) {
-				const [, , , table, afterId, limit] = select;
-				const rows = (tables[table!] ?? [])
-					.filter((r) => afterId === undefined || r.id > afterId)
-					.sort((a, b) => (a.id < b.id ? -1 : 1))
-					.slice(0, Number(limit));
-				results.push({ results: rows });
-				continue;
-			}
-			const update = statement.match(
-				/^UPDATE (\w+) SET \w+ = '([^']*)' WHERE id = '([^']*)' AND \w+ = '([^']*)'$/,
-			);
-			if (update) {
-				const [, table, next, id, previous] = update;
-				const row = (tables[table!] ?? []).find(
-					(r) => r.id === id && r.value === previous,
-				);
-				if (row) row.value = next!;
-				results.push({ results: [], meta: { changes: row ? 1 : 0 } });
-				continue;
-			}
-			throw new Error(`fake D1 cannot run: ${statement}`);
-		}
-		return results;
-	};
+			return row!.value;
+		}),
+	);
 }
 
-describe("rotate-master-key", () => {
-	test("a row readable only with key[1] is re-encrypted under key[0]", async () => {
-		const rows = [
-			{
-				id: "s1",
-				salt: "org_a",
-				value: await encryptSecret(oldKey, "org_a", "hunter2"),
-			},
-		];
-		const before = rows[0]!.value;
-		const run = fakeD1({ organization_secrets: rows });
+test("a rotation re-encrypts every table under the new key, and only with --apply", async () => {
+	const before = await values();
+	const dry = await rotateAll(query, { keys, apply: false, limit: null });
+	expect(dry.map(({ staleByKey }) => staleByKey)).toEqual(
+		ENCRYPTED_TABLES.map(() => ({ 1: 1 })),
+	);
+	expect(await values()).toEqual(before);
 
-		const dry = await rotateTable(run, orgTable, {
-			keys: [newKey, oldKey],
-			apply: false,
-			limit: null,
-		});
-		expect(dry.staleByKey).toEqual({ 1: 1 });
-		expect(rows[0]!.value).toBe(before);
+	const applied = await rotateAll(query, { keys, apply: true, limit: null });
+	expect(applied.map(({ rewritten }) => rewritten)).toEqual(
+		ENCRYPTED_TABLES.map(() => 1),
+	);
+	const after = await values();
+	for (const [index, { codec, saltColumn }] of ENCRYPTED_TABLES.entries())
+		expect(
+			await codec.decrypt(
+				newKey,
+				saltColumn === "id" ? "row" : "salt",
+				after[index]!,
+			),
+		).toBe("hunter2");
+});
 
-		const applied = await rotateTable(run, orgTable, {
-			keys: [newKey, oldKey],
-			apply: true,
-			limit: null,
-		});
-		expect(applied.rewritten).toBe(1);
-		await expect(decryptSecret(newKey, "org_a", rows[0]!.value)).resolves.toBe(
-			"hunter2",
-		);
+test("an unreadable row and a row changed meanwhile are left untouched", async () => {
+	const { codec, table } = ENCRYPTED_TABLES[0]!;
+	const lost = await codec.encrypt(lostKey, "salt", "gone");
+	await query(
+		`INSERT INTO ${table} (id, organization_id, name, encrypted_value, created_at, updated_at) VALUES ('lost', 'salt', 'LOST', $1, '', '')`,
+		[lost],
+	);
+	const changed = await codec.encrypt(newKey, "salt", "changed");
+	const racing: CoreQuery = async (text, params) => {
+		if (text.startsWith("UPDATE"))
+			await query(`UPDATE ${table} SET encrypted_value = $1 WHERE id = 'row'`, [
+				changed,
+			]);
+		return query(text, params);
+	};
+	const [report] = await rotateAll(racing, {
+		keys,
+		apply: true,
+		limit: null,
+		tables: [ENCRYPTED_TABLES[0]!],
 	});
-
-	test("an unreadable row is reported by id and left untouched", async () => {
-		const value = await encryptSecret(lostKey, "org_a", "gone");
-		const rows = [{ id: "s-lost", salt: "org_a", value }];
-		const run = fakeD1({ organization_secrets: rows });
-		const report = await rotateTable(run, orgTable, {
-			keys: [newKey, oldKey],
-			apply: true,
-			limit: null,
-		});
-		expect(report.unreadableIds).toEqual(["s-lost"]);
-		expect(report.rewritten).toBe(0);
-		expect(rows[0]!.value).toBe(value);
+	expect(report).toMatchObject({
+		unreadableIds: ["lost"],
+		rewritten: 0,
+		skipped: 1,
 	});
+	const rows = await query(`SELECT id, encrypted_value FROM ${table}`);
+	expect(rows).toEqual(
+		expect.arrayContaining([
+			{ id: "lost", encrypted_value: lost },
+			{ id: "row", encrypted_value: changed },
+		]),
+	);
+});
 
-	test("parseCli requires a target and makes writes opt-in", () => {
-		expect(() => parseCli([])).toThrow();
-		expect(parseCli(["--remote", "--limit", "5"])).toMatchObject({
-			apply: false,
-			limit: 5,
-			target: "--remote",
-		});
-		expect(parseCli(["--local", "--apply", "--database", "DB"])).toMatchObject({
-			apply: true,
-			database: "DB",
-		});
-		expect(() => parseCli(["--remote", "--limit", "0"])).toThrow();
-	});
+test("parseCli makes writes opt-in", () => {
+	expect(parseCli(["--limit", "5"])).toEqual({ apply: false, limit: 5 });
+	expect(parseCli(["--apply"])).toEqual({ apply: true, limit: null });
+	expect(() => parseCli(["--limit", "0"])).toThrow();
+	expect(() => parseCli(["--remote"])).toThrow("Unknown argument");
 });

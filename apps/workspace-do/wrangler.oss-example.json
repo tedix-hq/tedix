@@ -59,11 +59,10 @@
 	"ai": {
 		"binding": "AI"
 	},
-	"d1_databases": [
+	"hyperdrive": [
 		{
-			"binding": "DB",
-			"database_id": "example-d1-database",
-			"database_name": "acme-developer"
+			"binding": "CORE_HYPERDRIVE",
+			"id": "example-hyperdrive-configuration"
 		}
 	],
 	"r2_buckets": [

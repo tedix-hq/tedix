@@ -3,7 +3,7 @@ import * as runtimeStore from "@tedix/db/queries/skill-runtime-store/admission";
 import { skillRuntimeDb } from "./db";
 
 export async function claimSkillWorkflowAdmissionFence(
-	db: D1Database | DbClient,
+	db: DbClient,
 	input: {
 		fingerprint: string;
 		candidateRunId: string;
@@ -18,7 +18,7 @@ export async function claimSkillWorkflowAdmissionFence(
 }
 
 export async function getSkillWorkflowAdmissionFence(
-	db: D1Database | DbClient,
+	db: DbClient,
 	fingerprint: string,
 ): Promise<{ run_id: string; expires_at: string } | null> {
 	return runtimeStore.getSkillWorkflowAdmissionFence(
@@ -28,7 +28,7 @@ export async function getSkillWorkflowAdmissionFence(
 }
 
 export async function pruneSkillWorkflowAdmissionFences(
-	db: D1Database | DbClient,
+	db: DbClient,
 	retentionCutoff: string,
 ): Promise<void> {
 	return runtimeStore.pruneSkillWorkflowAdmissionFences(
@@ -38,7 +38,7 @@ export async function pruneSkillWorkflowAdmissionFences(
 }
 
 export async function releaseSkillWorkflowAdmissionFence(
-	db: D1Database | DbClient,
+	db: DbClient,
 	input: { fingerprint: string; runId: string },
 ): Promise<void> {
 	return runtimeStore.releaseSkillWorkflowAdmissionFence(

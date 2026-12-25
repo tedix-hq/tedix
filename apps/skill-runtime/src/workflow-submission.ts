@@ -1,3 +1,4 @@
+import type { DbClient } from "@tedix/db/client";
 import { skillRuntimeDb } from "./db";
 import { admitSubmission } from "@tedix/db/queries/runtime-submissions/admission";
 import {
@@ -17,7 +18,7 @@ import {
 type TerminalWorkflowStatus = "completed" | "failed" | "canceled";
 
 export async function ensureWorkflowSubmissionStarted(args: {
-	db: D1Database;
+	db: DbClient;
 	runId: string;
 	organizationId: string;
 	tediId: string;
@@ -51,7 +52,7 @@ export async function ensureWorkflowSubmissionStarted(args: {
 }
 
 export async function ensureWorkflowRestartSubmissionAttempt(args: {
-	db: D1Database;
+	db: DbClient;
 	runId: string;
 	organizationId: string;
 	restartId: string;
@@ -77,7 +78,7 @@ export async function ensureWorkflowRestartSubmissionAttempt(args: {
  * retry idempotent after either the reopen or settlement boundary.
  */
 export async function settleAbortedWorkflowRestartSubmission(args: {
-	db: D1Database;
+	db: DbClient;
 	runId: string;
 	organizationId: string;
 	restartId: string;
@@ -146,7 +147,7 @@ export function workflowSubmissionHasAbortIntent(
 
 /** Read the active epoch's durable abort intent for skill-runtime recovery. */
 export async function hasWorkflowSubmissionAbortIntent(args: {
-	db: D1Database;
+	db: DbClient;
 	runId: string;
 	organizationId: string;
 	executionEpoch: number;
@@ -166,7 +167,7 @@ export async function hasWorkflowSubmissionAbortIntent(args: {
  * run active so admission/restart repair can complete and retry safely.
  */
 export async function settleWorkflowSubmissionBeforeTerminal(args: {
-	db: D1Database;
+	db: DbClient;
 	runId: string;
 	organizationId: string;
 	executionEpoch: number;
@@ -210,7 +211,7 @@ export async function settleWorkflowSubmissionBeforeTerminal(args: {
  * submission for this epoch is already closed with another outcome, may end.
  */
 export async function settleLostWorkflowSubmission(args: {
-	db: D1Database;
+	db: DbClient;
 	runId: string;
 	organizationId: string;
 	executionEpoch: number;

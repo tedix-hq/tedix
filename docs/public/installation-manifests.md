@@ -62,7 +62,7 @@ has turned pay-as-you-go on with a monthly cap; see
 `fleetAuthority.mode` is also required and is emitted as
 `TEDIX_FLEET_AUTHORITY_MODE`. The sanitized developer/OSS manifest uses
 `disabled` and requires no Stripe secret names. `co-located` requires the
-worker's `DB` binding. No other mode is accepted.
+worker's `CORE_HYPERDRIVE` binding. No other mode is accepted.
 
 Installation authority is also distinct from tenant and fleet authority.
 Runtime entitlements stay in `tenant-product`; bootstrap, upgrade, backup,
@@ -245,11 +245,11 @@ for the identity check above. Target settings come only from the manifest.
 Provisioning creates resources, not a complete running installation; it does
 not deploy Workers or replace the remaining bootstrap and identity setup.
 
-## Defaults stored in D1
+## Defaults stored in the core database
 
 Before enabling agent-turn triage, setting up Work apps for new organizations,
 or starting local runners, an installation administrator must publish these
-defaults in D1's `policy_packs`:
+defaults in the core database's `policy_packs`:
 
 | Slug                  | Definition field    | Public validator                                                                 |
 | --------------------- | ------------------- | -------------------------------------------------------------------------------- |
@@ -335,13 +335,13 @@ apps. An API deployment alone does not provide workspace storage.
 The workspace example declares these connections using the existing manifest
 schema; no new resource kind is needed:
 
-| Worker       | Binding                 | Target                                          |
-| ------------ | ----------------------- | ----------------------------------------------- |
-| API, MCP, OS | `WORKSPACE_RUNTIME`     | Workspace Worker's `InternalEntrypoint`         |
-| Workspace    | `WORKSPACE`             | Its own SQLite `WorkspaceDO` class              |
-| Workspace    | `TEDI_AGENT`            | `AgentTediDO` in `apps/tedi-runtime`            |
-| Workspace    | `DB`, `R2_BUCKET`, `AI` | Installation D1, document R2 bucket, Workers AI |
-| Workspace    | `MCP_SERVICE`           | Installation MCP Worker (default entrypoint)    |
+| Worker       | Binding                              | Target                                        |
+| ------------ | ------------------------------------ | --------------------------------------------- |
+| API, MCP, OS | `WORKSPACE_RUNTIME`                  | Workspace Worker's `InternalEntrypoint`       |
+| Workspace    | `WORKSPACE`                          | Its own SQLite `WorkspaceDO` class            |
+| Workspace    | `TEDI_AGENT`                         | `AgentTediDO` in `apps/tedi-runtime`          |
+| Workspace    | `CORE_HYPERDRIVE`, `R2_BUCKET`, `AI` | Core Postgres, document R2 bucket, Workers AI |
+| Workspace    | `MCP_SERVICE`                        | Installation MCP Worker (default entrypoint)  |
 
 Use the same workspace Worker name for its manifest `scriptName`, the
 `workspace-service` resource, and the `workspace-state` resource. The overlay

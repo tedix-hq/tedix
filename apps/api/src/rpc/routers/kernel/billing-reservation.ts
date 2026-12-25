@@ -1,3 +1,4 @@
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { modelInputModality } from "@tedix/api-contract/schemas/data-residency";
 import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
@@ -118,12 +119,11 @@ async function releaseRejectedReservation(
 export async function reserveKernelBilling(
 	env:
 		| CloudflareEnv
-		| {
-				DB?: D1Database;
+		| (CoreStoreEnv & {
 				TEDIX_BILLING_SETTLEMENT_MODE?: string;
 				WALLET?: DurableObjectNamespace;
 				MCP_SERVICE?: unknown;
-		  },
+		  }),
 	input: {
 		context: KernelGatewayContext | string | undefined;
 		execution: ProviderExecutionIdentity;

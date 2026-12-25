@@ -8,13 +8,11 @@ import {
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
 
-export interface CmsCoreStoreEnv extends Omit<CoreStoreEnv, "DB"> {
-	PLATFORM_DB: D1Database;
-}
+export type CmsCoreStoreEnv = CoreStoreEnv;
 
 export function cmsDb(env: CmsCoreStoreEnv) {
 	cmsQueryDb(env);
-	return coreDb({ ...env, DB: env.PLATFORM_DB });
+	return coreDb(env);
 }
 
 export function cmsQueryDb(_env: CmsCoreStoreEnv) {
@@ -30,13 +28,7 @@ export function withCmsCoreStore<T>(
 	graceMs?: number,
 	label?: string,
 ): Promise<T> {
-	return withCoreStore(
-		{ ...env, DB: env.PLATFORM_DB },
-		run,
-		schedule,
-		graceMs,
-		label,
-	);
+	return withCoreStore(env, run, schedule, graceMs, label);
 }
 
 export function withFreshCmsCoreStore<T>(
@@ -44,14 +36,7 @@ export function withFreshCmsCoreStore<T>(
 	run: () => T | Promise<T>,
 	schedule?: (promise: Promise<unknown>) => void,
 ): Promise<T> {
-	return withCoreStore(
-		{ ...env, DB: env.PLATFORM_DB },
-		run,
-		schedule,
-		0,
-		undefined,
-		true,
-	);
+	return withCoreStore(env, run, schedule, 0, undefined, true);
 }
 
 export type WithCmsQueryDb = <T>(

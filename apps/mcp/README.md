@@ -119,7 +119,7 @@ protocol request. Without a configured recipient, the agent explains that no
 person is available. This does not grant account access.
 
 Deploy the API, MCP edge and tedi runtime through the installation's release
-procedure before enabling Company Agent discovery. No new shared D1 migration
+procedure before enabling Company Agent discovery. No core database migration
 is needed for its runtime-local SQLite state.
 
 For staging acceptance, generate a validator identity with the company kit's

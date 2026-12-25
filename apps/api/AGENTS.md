@@ -187,7 +187,7 @@ mapped positionally — use `prefixedColumns()`. Test with `createD1Facade()`,
 which rejects both. Bound
 parameters cap at 100 per query; chunk ≤50.
 
-Shared-D1 statement construction belongs in
+Core database statement construction belongs in
 `packages/db/src/queries/<domain>[/<capability>].ts`, including statements
 called by jobs, services, workflows, kernel modules, and `worker-app.ts`. API
 code imports the exact owning `@tedix/db/queries/<domain>[/<capability>]` path

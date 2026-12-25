@@ -1,6 +1,6 @@
 import { EmbeddedUsageAttributionSchema } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb } from "@tedix/db/core-store/scope";
+import { coreDb, scopedCoreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	captureCloudflareAutoRouting,
 	type BedrockEnv,
@@ -160,9 +160,8 @@ export async function authorizeRuntimeInference(
 			context.selectedGeneration = origin.selected.generation;
 		}
 		enterPhase("residency_and_replay_reads");
-		// Read the selected store without a caller-supplied D1 bookmark.
-		const residencyDb =
-			input.env.CORE_STORE || "DB" in input.env ? coreDb(input.env) : input.db;
+		// Prefer the request's own core client over one the caller captured.
+		const residencyDb = scopedCoreQueryDb() ? coreDb(input.env) : input.db;
 		// Residency and grant failures take precedence over a parallel replay-read failure.
 		const existingRead = readProviderExecutionReplay(
 			input.db,

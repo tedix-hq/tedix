@@ -1,3 +1,4 @@
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { ImageGenerationWorkflowParams } from "./image-generation-types";
 import { getCmsAppMetadata } from "./storage";
@@ -55,7 +56,7 @@ function stringArray(value: unknown): string[] | undefined {
 }
 
 export async function loadTenantDefaults(
-	db: D1Database,
+	db: CmsDatabase,
 	orgSlug: string,
 ): Promise<TenantImageDefaults> {
 	const metadata = parseJsonRecord(await getCmsAppMetadata(db, orgSlug));

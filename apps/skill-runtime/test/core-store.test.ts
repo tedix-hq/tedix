@@ -99,11 +99,6 @@ const { snapshotMatchesAdmission } = await import("../src/control-admission");
 
 describe("skill runtime core store: PostgreSQL", () => {
 	let db: DbClient;
-	const binding = {
-		prepare(): never {
-			throw new Error("Postgres workflow fixture used D1");
-		},
-	} as D1Database;
 	let postgresEngine: PostgresTestEngine;
 	let close: () => void | Promise<void>;
 	let stopPostgres: (() => void) | undefined;
@@ -294,7 +289,6 @@ describe("skill runtime core store: PostgreSQL", () => {
 		};
 		const env = {
 			CORE_STORE: "postgres" as const,
-			DB: binding,
 			ENVIRONMENT: "production",
 			PLATFORM_SERVICE_TOKEN: "example-token",
 			WORKER_VERSION: { id: "example-version" },
@@ -355,7 +349,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 				expect(closeStepStore.mock.calls.length - before).toBe(steps.length);
 				expect(
 					await withCoreStore(env, () =>
-						getWorkflowExecutionEpochOutcome(binding, runId, 0),
+						getWorkflowExecutionEpochOutcome(db, runId, 0),
 					),
 				).toMatchObject({ outcome });
 				if (!failTenant)
@@ -414,10 +408,10 @@ describe("skill runtime core store: PostgreSQL", () => {
 			"createCoreStore",
 		).mockResolvedValue({ db, close: async () => {} });
 		try {
-			await withCoreStore({ CORE_STORE: "postgres", DB: binding }, async () => {
+			await withCoreStore({ CORE_STORE: "postgres" }, async () => {
 				const matches = (changes: Partial<typeof input> = {}) =>
 					snapshotMatchesAdmission(
-						binding,
+						db,
 						{ ...input, ...changes },
 						input.runId,
 						input.runtimeEnvironment,

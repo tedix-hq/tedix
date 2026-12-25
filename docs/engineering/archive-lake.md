@@ -17,12 +17,14 @@ and the source credentials. Use private ops configuration for these values.
   lake-only Object Read Only credential through `LAKE_REPLAY_ACCESS_KEY_ID`
   and `LAKE_REPLAY_SECRET_ACCESS_KEY`. The lake contains copies of raw archive
   rows.
-- Set `LAKE_EXPECTED_D1_BINDINGS` to the comma-separated approved bindings,
-  including `DB`, `LOGS_DB` and every approved `LOGS_DB_*` shard. Set
+- Set `LAKE_EXPECTED_D1_BINDINGS` to the comma-separated approved bindings:
+  `LOGS_DB` and every approved `LOGS_DB_*` shard. The job refuses `DB`, the
+  retired main D1 database. Set
   `LAKE_EXPORT_D1_DATABASES` to the binding-to-database map for that exact
   set and `LAKE_EXPORT_D1_API_TOKEN` to the approved export credential.
 - Supply `LAKE_WORK_POSTGRES_READ_URL` with the approved standby connection
-  described below, and pin `LAKE_SOURCE_COMMIT` to the source being run.
+  described below, and pin `LAKE_SOURCE_COMMIT` to the source being run. The
+  export needs this connection, also with `--partial`.
 
 The job lists the source table prefixes on every run. Late chunks enter the
 correct UTC day using each row's timestamp. The source key supplies the
@@ -97,7 +99,7 @@ source SHA it runs. When releasing the schedule, post a receipt on the
 verification Work Item readable by the checker through Tedix. Include the
 private scheduler release ID and deployment time in UTC, the pinned source
 SHA, the UTC schedule, and the owner-approved list of expected D1 bindings
-(frozen `DB`, `LOGS_DB`, and any `LOGS_DB_*` shards). Cite the approval and
+(`LOGS_DB` and any `LOGS_DB_*` shards). Cite the approval and
 attest the EU jurisdiction and approved scopes for the archive reader, lake
 writer, paced D1 exporter, standby reader, and dedicated lake replay reader.
 Publish role descriptions and approval references; keep credentials and
@@ -116,11 +118,12 @@ An approved EU replay environment can recheck the exact receipt:
 
 ```sh
 bun scripts/db/archive-lake-replay.ts \
-  "$source_commit" "$manifest_key" "$manifest_sha256" DB LOGS_DB
+  "$source_commit" "$manifest_key" "$manifest_sha256" LOGS_DB
 ```
 
 Pass the full binding list from the release receipt, including all additional
-shards. Configure `CLOUDFLARE_ACCOUNT_ID`, `LAKE_PARQUET_BUCKET` and the
+shards. Receipts from before the main D1 database retired also list `DB`; pass
+it for those runs. Configure `CLOUDFLARE_ACCOUNT_ID`, `LAKE_PARQUET_BUCKET` and the
 approved lake-only Object Read Only `LAKE_REPLAY_ACCESS_KEY_ID` and
 `LAKE_REPLAY_SECRET_ACCESS_KEY` in that environment. The replay reads only
 the named manifest and the Parquet and reject keys it pins. It verifies the manifest
@@ -159,8 +162,7 @@ DuckDB and the archive conversion step need only object storage. Coverage for
 `tedi_call_costs`, `audit_events` and `tedi_usage_events` depends on the
 retention writer and any separately authorized, paced `LOGS_DB` export.
 Rows written directly to `LOGS_DB` may be missing until that export runs.
-For Work throughput, run the paced export for the frozen main D1
-`work_events` and set `LAKE_WORK_POSTGRES_READ_URL` in private ops to an
+For Work throughput, set `LAKE_WORK_POSTGRES_READ_URL` in private ops to an
 authorized read-only connection to the EU Postgres standby with `SELECT`
 only on the `archive_lake.work_completions` view (`org_id`, `work_item_id`,
 `occurred_at` of `work.completed` events). The EU primary already has this
@@ -174,5 +176,17 @@ installation, create that role and grant it after the rollout. The job
 publishes a snapshot of completion
 events with only organization ID, Work item ID, and timestamp. The snapshot
 key includes the Parquet digest and is recorded in the run manifest. DuckDB
-reads that exact snapshot, combines it with the frozen D1 export, and counts
-each Work item once per organization and UTC week.
+reads that exact snapshot, combines it with the `work_events` chunks exported
+before the main D1 database retired, and counts each Work item once per
+organization and UTC week.
+
+The same connection gives `tedi_usage_events` rows their organization, because
+those rows name only a tedi. The job reads it from a second view,
+`archive_lake.tedi_organizations`, with exactly two columns: `id` and
+`organization_id` of `public.tedis`. No migration creates this view. The
+installation's owner creates it on the primary and grants the standby reader
+role `SELECT` on it. Before exporting anything, the job checks that it can read
+the view and that the view has rows. If not, it stops with
+`Cannot read tedi organizations`, exports nothing and leaves the cursors where
+they were. Only a tedi that no longer exists files its rows under
+`_unattributed`.

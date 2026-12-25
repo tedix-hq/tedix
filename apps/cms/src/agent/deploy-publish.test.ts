@@ -155,7 +155,9 @@ describe("publishStagedCmsBundle restore fence", () => {
 			"CMS restore permit denied",
 		);
 		expect(withExactCmsSiteRestorePermit).toHaveBeenCalledWith(
-			expect.objectContaining({ $client: db }),
+			expect.objectContaining({
+				$client: (input.env as unknown as { DB: D1Database }).DB,
+			}),
 			input.site,
 			expect.any(Function),
 		);
@@ -189,7 +191,9 @@ describe("publishStagedCmsBundle restore fence", () => {
 			release,
 		);
 		expect(reclaimCmsBundleRetentionPermits).toHaveBeenCalledWith(
-			expect.objectContaining({ $client: input.env.DB }),
+			expect.objectContaining({
+				$client: (input.env as unknown as { DB: D1Database }).DB,
+			}),
 			input.site,
 		);
 		expect(bundles.objects.get(assetKey)).toEqual(

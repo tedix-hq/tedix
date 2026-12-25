@@ -22,6 +22,7 @@
  * behaviour the two deleted app-local transport copies had.
  */
 
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { BillingUsageSource } from "@tedix/db/schema/billing-usage";
 import type { WorkersAiClient } from "@tedix/workers-ai/key-authorization";
 import type { WorkersAiTransportEnv } from "@tedix/workers-ai/transport-types";
@@ -37,9 +38,9 @@ import {
 	kernelGatewayMetadata,
 } from "./gateway-attribution";
 
-/** Env the kernel's Workers AI client reads: the transport's, plus D1 for billing. */
-export interface KernelWorkersAiEnv extends WorkersAiTransportEnv {
-	DB?: D1Database;
+/** Env the kernel's Workers AI client reads: the transport's, plus billing. */
+export interface KernelWorkersAiEnv
+	extends WorkersAiTransportEnv, CoreStoreEnv {
 	/** Analytics Engine sink for call-cost mirror datapoints. */
 	D1_REQUESTS?: AnalyticsEngineDataset;
 	TEDIX_BILLING_SETTLEMENT_MODE?: string;

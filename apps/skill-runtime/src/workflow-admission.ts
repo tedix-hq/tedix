@@ -1,3 +1,4 @@
+import type { DbClient } from "@tedix/db/client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	claimSkillWorkflowAdmissionFence,
@@ -117,7 +118,7 @@ export interface WorkflowAdmissionDedupClaim {
  * run may reserve a fresh identity. Explicit caller keys bypass this path.
  */
 export async function claimImplicitWorkflowAdmission(input: {
-	db: D1Database;
+	db: DbClient;
 	fingerprint: string;
 	candidateRunId: string;
 	now?: Date;
@@ -165,7 +166,7 @@ export async function claimImplicitWorkflowAdmission(input: {
 
 /** Bound table growth without touching any currently active fence. */
 export async function pruneExpiredWorkflowAdmissionDedup(
-	db: D1Database,
+	db: DbClient,
 	now = new Date(),
 ): Promise<void> {
 	const retentionCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -178,7 +179,7 @@ export async function pruneExpiredWorkflowAdmissionDedup(
  * the bounded expiry. A winner can never delete a replacement reservation.
  */
 export async function releaseImplicitWorkflowAdmission(input: {
-	db: D1Database;
+	db: DbClient;
 	fingerprint: string;
 	runId: string;
 }): Promise<void> {

@@ -1,3 +1,4 @@
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { CmsSandbox } from "../sandbox";
 import { normalizeCmsTemplateSlug } from "../template-policy";
@@ -30,7 +31,7 @@ const DEFAULT_TEMPLATE_SLUG = "tedix";
  * metadata still selects the historical Tedix starter.
  */
 export async function resolveTemplateSlug(
-	db: D1Database,
+	db: CmsDatabase,
 	orgSlug: string,
 ): Promise<string> {
 	const row = await getCmsTemplateSelection(db, orgSlug);

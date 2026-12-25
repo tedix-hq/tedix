@@ -1,3 +1,5 @@
+import type { DbClient } from "@tedix/db/client";
+import { skillRuntimeDb } from "./db";
 import type * as z from "zod";
 import { logSkillRuntimeWarning } from "./control-log";
 import { getSkillRunArtifactInlineContent } from "./db-artifacts";
@@ -149,7 +151,7 @@ export function buildEvidenceItem(input: {
  * the dashboard and API without being unrecoverable.
  */
 export async function enforceGroundingPolicy(input: {
-	db: D1Database;
+	db: DbClient;
 	organizationId: string;
 	artifacts: R2Bucket;
 	runId: string;
@@ -184,7 +186,6 @@ export async function enforceGroundingPolicy(input: {
 	// The policy verdict is re-evaluated per epoch (an operator restart must be
 	// able to clear a warning), so this path is a normal upsert — unlike the
 	// evidence records and the grounding summary, which are sealed.
-	const { skillRuntimeDb } = await import("./db");
 	const { recordRunArtifact } =
 		await import("@tedix/db/queries/artifact-writes");
 	await recordRunArtifact(
@@ -221,7 +222,7 @@ export async function scoreEvidence(
 		]),
 	];
 	const sealed = await readSealedEvidence(
-		env.DB,
+		skillRuntimeDb(),
 		runId,
 		ids,
 		env.SKILL_ARTIFACTS,

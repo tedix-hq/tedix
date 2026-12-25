@@ -1,3 +1,4 @@
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { getActiveCmsSiteForPermit } from "./cms-restore-permit";
@@ -79,7 +80,7 @@ function fixture() {
 		pins,
 		currentOrgSlug: pins.orgSlug,
 		isPlatformAdmin: true,
-		db: {} as D1Database,
+		db: {} as CmsDatabase,
 		bundlesBucket: { get: bucketGet } as unknown as R2Bucket,
 		storage: { get: storageGet } as unknown as R2Bucket,
 		artifacts: { get } as never,

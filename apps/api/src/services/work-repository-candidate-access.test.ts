@@ -101,7 +101,7 @@ function call(input: unknown = { descriptor, userIds: ["browser"] }) {
 			method: "POST",
 			body: JSON.stringify(input),
 		}),
-		{ DB: {} } as Pick<CloudflareEnv, "DB">,
+		{} as Pick<CloudflareEnv, "CORE_STORE">,
 	);
 }
 beforeEach(() => {

@@ -8,6 +8,11 @@ const workspaceRuntime = {
 	resource: "workspace-service",
 	entrypoint: "InternalEntrypoint",
 };
+const coreDatabase = {
+	kind: "hyperdrive" as const,
+	name: "CORE_HYPERDRIVE",
+	resource: "core-hyperdrive",
+};
 
 /** Sanitized workspace storage wiring; not a certified installation. */
 export const workspaceInstallationManifest: InstallationManifest = {
@@ -44,7 +49,7 @@ export const workspaceInstallationManifest: InstallationManifest = {
 					name: "TEDI_AGENT",
 					resource: "tedi-agent-state",
 				},
-				{ kind: "d1", name: "DB", resource: "primary-database" },
+				coreDatabase,
 				{ kind: "r2", name: "R2_BUCKET", resource: "artifact-bucket" },
 				{ kind: "ai", name: "AI", resource: "workers-ai" },
 				{ kind: "service", name: "MCP_SERVICE", resource: "mcp-service" },
@@ -61,7 +66,7 @@ export const workspaceInstallationManifest: InstallationManifest = {
 			routes: [],
 			bindings: [
 				workspaceRuntime,
-				{ kind: "d1", name: "DB", resource: "primary-database" },
+				coreDatabase,
 				{ kind: "r2", name: "AGGREGATE_CACHE", resource: "artifact-bucket" },
 				{
 					kind: "durable-object",

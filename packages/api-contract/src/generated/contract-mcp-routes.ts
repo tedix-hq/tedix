@@ -344,7 +344,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"connections/resolveToolGatewaySecret": { audience: "platform" },
 	"connections/fetchToken": { audience: "platform" },
 	"connections/storeTediApiKey": { scope: "mcp:settings.write" },
-	"connections/readD1MigrationEvidence": { scope: "connections.execute" },
 	"connections/readPlatformCallCostParity": {
 		fixedScope: "connections.read",
 		scope: "connections.read",

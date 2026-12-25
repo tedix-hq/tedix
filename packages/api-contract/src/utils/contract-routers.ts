@@ -275,9 +275,9 @@ export interface ResolvedContractEndpoint {
  * oRPC v1 handed back a single merged `route.path`. v2 propagates the router
  * prefix onto each leaf but keeps it in a separate `prefix` field, so reading
  * `path` alone silently drops it — `/flywheel/orphan-run-health` came back as
- * `/orphan-run-health`. Consumers here (the MCP tool projection, drift checks,
- * `sync-tool-schemas`) treat `route.path` as the full REST path, so the join
- * happens once, here.
+ * `/orphan-run-health`. Consumers here (the MCP tool projection and drift
+ * checks) treat `route.path` as the full REST path, so the join happens once,
+ * here.
  *
  * Collection procedures use `path: ""`, so joining a prefix preserves the
  * canonical unslashed collection path.

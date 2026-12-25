@@ -1,3 +1,4 @@
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type {
 	CmsGenerationInput,
 	CmsGenerationResult,
@@ -10,12 +11,11 @@ import type { CmsPlatformHostEnv } from "./platform-hosts";
 // Cloudflare's generated binding types are the provider contract.
 export type ArtifactsBinding = Pick<Artifacts, "get" | "create">;
 
-export interface AppBindings extends CmsPlatformHostEnv {
+export interface AppBindings extends CmsPlatformHostEnv, CoreStoreEnv {
 	API_SERVICE: Fetcher & {
 		generateCmsModel(input: CmsGenerationInput): Promise<CmsGenerationResult>;
 	};
 	SITE_BUILDER_SANDBOX: DurableObjectNamespace<SiteBuilderSandboxRuntime>;
-	DB: D1Database;
 	SITE_BUILDER_STORAGE: R2Bucket;
 	BUNDLES_BUCKET: R2Bucket;
 	ARTIFACTS?: ArtifactsBinding;

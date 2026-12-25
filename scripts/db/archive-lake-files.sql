@@ -35,8 +35,7 @@ SELECT CASE WHEN
      WHERE workCompletions.key IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM unnest(exports) AS t(e) WHERE e.stoppedBy IS DISTINCT FROM 'done')
        AND (SELECT count(DISTINCT e."table") FROM unnest(exports) AS t(e)
-            WHERE (e.binding = 'LOGS_DB' AND e."table" IN ('audit_events', 'tedi_call_costs', 'tedi_usage_events'))
-               OR (e.binding = 'DB' AND e."table" = 'work_events')) = 4) <> 1
+            WHERE e.binding = 'LOGS_DB' AND e."table" IN ('audit_events', 'tedi_call_costs', 'tedi_usage_events')) = 3) <> 1
     OR (SELECT count(DISTINCT table_name) FROM lake_tables
         WHERE table_name IN ('audit_events', 'tedi_call_costs', 'tedi_usage_events', 'work_events')
           AND (source_objects = 0) = (files = 0 AND rejected_rows = 0)) <> 4

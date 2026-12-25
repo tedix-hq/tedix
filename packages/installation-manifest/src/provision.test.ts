@@ -106,12 +106,12 @@ describe("provisionCloudflareResources", () => {
 				"GET /d1/database?name=": () =>
 					jsonResponse(200, {
 						success: true,
-						result: [{ name: "acme-developer", uuid: "existing-d1-uuid" }],
+						result: [{ name: "acme-developer-logs", uuid: "existing-d1-uuid" }],
 					}),
 			}),
 		});
 		const database = report.entries.find(
-			(entry) => entry.id === "primary-database",
+			(entry) => entry.id === "logs-database",
 		);
 		expect(database?.action).toBe("adopted");
 	});

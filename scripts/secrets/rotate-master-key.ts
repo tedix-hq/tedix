@@ -7,24 +7,19 @@
  * This script finds rows still encrypted under an older entry, re-encrypts
  * them under index 0 and writes them back, so the older entries can be dropped.
  *
- *   SECRETS_MASTER_KEY='<new>,<old>' bun scripts/secrets/rotate-master-key.ts \
- *     --remote [--apply] [--database DB] [--config apps/api/wrangler.jsonc] [--limit N]
+ *   SECRETS_MASTER_KEY='<new>,<old>' CORE_DATABASE_URL=... \
+ *     bun scripts/secrets/rotate-master-key.ts [--apply] [--limit N]
  *
- * The key comes from the environment only, so it never lands in shell history.
- * Remote rows are read and written through the project-installed `cf d1 query`.
- * Local stores still use Wrangler until cf supports local D1 queries. The default
- * is a dry run that classifies every row and prints counts, never plaintext,
- * key material or ciphertext. Row ids are printed only for unreadable rows.
+ * Both values come from the environment only, so they never land in shell
+ * history. The default is a dry run in read-only transactions that classifies
+ * every row and prints counts, never plaintext, key material or ciphertext.
+ * Row ids are printed only for unreadable rows.
  *
- * Writes are optimistic (`WHERE id = ? AND encrypted_value = ?`): a row that
- * changed between read and write is skipped, not clobbered, and never uses a
- * transaction. The `key_version` column is a value revision counter, not a
+ * Writes are optimistic (`WHERE id = $2 AND encrypted_value = $3`): a row that
+ * changed between read and write is skipped, not clobbered. The `key_version` column is a value revision counter, not a
  * key id, so it is left alone.
  */
 
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { parse as parseJsonc } from "jsonc-parser";
 import {
 	decryptAppSecret,
 	decryptCatalogAppSecret,
@@ -36,7 +31,7 @@ import {
 	encryptTediSecret,
 } from "../../packages/db/src/utils/secrets-encryption";
 import { splitMasterKeys } from "../../packages/db/src/utils/secrets-key-derivation";
-import { remoteD1CfQuery, remoteDatabaseId } from "../lib/remote-d1.ts";
+import { type CoreQuery, withCorePostgres } from "../lib/core-postgres.ts";
 
 // ---------------------------------------------------------------------------
 // Table inventory: every column holding a master-key-encrypted value, with the
@@ -83,7 +78,7 @@ export const ENCRYPTED_TABLES: readonly EncryptedTable[] = [
 		codec: { decrypt: decryptTediSecret, encrypt: encryptTediSecret },
 	},
 	{
-		table: "app_catalog",
+		table: "catalog.app_catalog",
 		saltColumn: "id",
 		valueColumn: "scan_auth_headers",
 		codec: {
@@ -91,59 +86,37 @@ export const ENCRYPTED_TABLES: readonly EncryptedTable[] = [
 			encrypt: encryptCatalogAppSecret,
 		},
 	},
+	{
+		// Webhook signing secrets of provider event channels, for as long as a
+		// channel can still receive events.
+		table: "provider_event_channels",
+		saltColumn: "organization_id",
+		valueColumn: "signing_secret_ciphertext",
+		codec: { decrypt: decryptSecret, encrypt: encryptSecret },
+	},
 ];
 
 // ---------------------------------------------------------------------------
 // SQL (the only place statements are built)
 // ---------------------------------------------------------------------------
 
-/** Keyset page size. Each row is a small base64 string; 200 keeps JSON small. */
+/** Keyset page size. Each row is a small base64 string. */
 export const PAGE_SIZE = 200;
-/**
- * UPDATE statements per D1 query. Each UPDATE carries three
- * literal values; 30 keeps a batch under D1's 100-bound-parameter ceiling even
- * if these statements were ever rewritten to use placeholders.
- */
-export const UPDATE_BATCH_SIZE = 30;
 
-function sqlString(value: string): string {
-	return `'${value.replaceAll("'", "''")}'`;
-}
-
-export function selectPageSql(
-	spec: EncryptedTable,
-	afterId: string | null,
-	limit: number,
-): string {
-	const where = [`${spec.valueColumn} IS NOT NULL`];
-	if (afterId !== null) where.push(`id > ${sqlString(afterId)}`);
+function selectPageSql(spec: EncryptedTable): string {
 	return (
 		`SELECT id, ${spec.saltColumn} AS salt, ${spec.valueColumn} AS value ` +
-		`FROM ${spec.table} WHERE ${where.join(" AND ")} ORDER BY id LIMIT ${String(limit)}`
+		`FROM ${spec.table} WHERE ${spec.valueColumn} IS NOT NULL ` +
+		`AND ($1::text IS NULL OR id > $1) ORDER BY id LIMIT $2`
 	);
 }
 
-export function updateRowSql(
-	spec: EncryptedTable,
-	row: { id: string; previous: string; next: string },
-): string {
+function updateRowSql(spec: EncryptedTable): string {
 	return (
-		`UPDATE ${spec.table} SET ${spec.valueColumn} = ${sqlString(row.next)} ` +
-		`WHERE id = ${sqlString(row.id)} AND ${spec.valueColumn} = ${sqlString(row.previous)}`
+		`UPDATE ${spec.table} SET ${spec.valueColumn} = $1 ` +
+		`WHERE id = $2 AND ${spec.valueColumn} = $3 RETURNING id`
 	);
 }
-
-// ---------------------------------------------------------------------------
-// Runner: one function that executes SQL and returns one result per statement.
-// Tests back it with an in-memory table.
-// ---------------------------------------------------------------------------
-
-export type D1StatementResult = {
-	readonly results: readonly Record<string, unknown>[];
-	readonly meta?: { readonly changes?: number };
-};
-
-export type D1Runner = (sql: string) => Promise<D1StatementResult[]>;
 
 export type EncryptedRow = {
 	readonly id: string;
@@ -152,7 +125,7 @@ export type EncryptedRow = {
 };
 
 export async function* readRows(
-	run: D1Runner,
+	query: CoreQuery,
 	spec: EncryptedTable,
 	limit: number | null,
 ): AsyncGenerator<EncryptedRow> {
@@ -161,8 +134,10 @@ export async function* readRows(
 	while (limit === null || seen < limit) {
 		const pageLimit =
 			limit === null ? PAGE_SIZE : Math.min(PAGE_SIZE, limit - seen);
-		const [page] = await run(selectPageSql(spec, afterId, pageLimit));
-		const rows = page?.results ?? [];
+		const rows: Record<string, unknown>[] = await query(selectPageSql(spec), [
+			afterId,
+			pageLimit,
+		]);
 		for (const raw of rows) {
 			const id = raw["id"];
 			const salt = raw["salt"];
@@ -172,7 +147,7 @@ export async function* readRows(
 				typeof salt !== "string" ||
 				typeof value !== "string"
 			) {
-				throw new Error(`${spec.table}: unexpected row shape from D1`);
+				throw new Error(`${spec.table}: unexpected row shape`);
 			}
 			yield { id, salt, value };
 			afterId = id;
@@ -236,7 +211,7 @@ export type RotateOptions = {
 };
 
 export async function rotateTable(
-	run: D1Runner,
+	query: CoreQuery,
 	spec: EncryptedTable,
 	options: RotateOptions,
 ): Promise<TableReport> {
@@ -252,26 +227,7 @@ export async function rotateTable(
 	const primary = options.keys[0];
 	if (primary === undefined) throw new Error("No master key configured");
 
-	let pending: { id: string; previous: string; next: string }[] = [];
-	const flush = async () => {
-		if (pending.length === 0) return;
-		const batch = pending;
-		pending = [];
-		const results = await run(
-			batch.map((row) => updateRowSql(spec, row)).join(";\n"),
-		);
-		if (results.length !== batch.length) {
-			throw new Error(
-				`${spec.table}: expected ${String(batch.length)} statement results, got ${String(results.length)}`,
-			);
-		}
-		for (const result of results) {
-			if (result.meta?.changes === 1) report.rewritten += 1;
-			else report.skipped += 1;
-		}
-	};
-
-	for await (const row of readRows(run, spec, options.limit)) {
+	for await (const row of readRows(query, spec, options.limit)) {
 		report.total += 1;
 		const classified = await classifyRow(options.keys, spec.codec, row);
 		if (classified.kind === "current") {
@@ -285,24 +241,25 @@ export async function rotateTable(
 		report.staleByKey[classified.keyIndex] =
 			(report.staleByKey[classified.keyIndex] ?? 0) + 1;
 		if (!options.apply) continue;
-		pending.push({
-			id: row.id,
-			previous: row.value,
-			next: await spec.codec.encrypt(primary, row.salt, classified.plaintext),
-		});
-		if (pending.length >= UPDATE_BATCH_SIZE) await flush();
+		const next = await spec.codec.encrypt(
+			primary,
+			row.salt,
+			classified.plaintext,
+		);
+		const updated = await query(updateRowSql(spec), [next, row.id, row.value]);
+		if (updated.length === 1) report.rewritten += 1;
+		else report.skipped += 1;
 	}
-	await flush();
 	return report;
 }
 
 export async function rotateAll(
-	run: D1Runner,
+	query: CoreQuery,
 	options: RotateOptions,
 ): Promise<TableReport[]> {
 	const reports: TableReport[] = [];
 	for (const spec of options.tables ?? ENCRYPTED_TABLES) {
-		reports.push(await rotateTable(run, spec, options));
+		reports.push(await rotateTable(query, spec, options));
 	}
 	return reports;
 }
@@ -336,100 +293,22 @@ export function renderReport(
 export type CliArgs = {
 	readonly apply: boolean;
 	readonly limit: number | null;
-	readonly database: string | null;
-	readonly config: string;
-	readonly target: "--remote" | "--local";
 };
 
 export function parseCli(argv: readonly string[]): CliArgs {
 	let apply = false;
 	let limit: number | null = null;
-	let database: string | null = null;
-	let config = resolve(import.meta.dir, "../../apps/api/wrangler.jsonc");
-	let target: "--remote" | "--local" | null = null;
 	for (let i = 0; i < argv.length; i += 1) {
 		const arg = argv[i]!;
-		const next = () => {
-			const value = argv[i + 1];
-			if (value === undefined) throw new Error(`${arg} needs a value`);
-			i += 1;
-			return value;
-		};
 		if (arg === "--apply") apply = true;
-		else if (arg === "--remote" || arg === "--local") {
-			if (target !== null && target !== arg)
-				throw new Error("Pass only one of --remote or --local");
-			target = arg;
-		} else if (arg === "--limit") {
-			const value = next();
+		else if (arg === "--limit") {
+			const value = argv[(i += 1)] ?? "";
 			limit = Number(value);
 			if (!/^\d+$/.test(value) || !Number.isSafeInteger(limit) || limit <= 0)
 				throw new Error("--limit must be a positive safe integer");
-		} else if (arg === "--database") database = next();
-		else if (arg === "--config") config = resolve(next());
-		else throw new Error(`Unknown argument: ${arg}`);
+		} else throw new Error(`Unknown argument: ${arg}`);
 	}
-	if (target === null) throw new Error("Pass --remote or --local");
-	return { apply, limit, database, config, target };
-}
-
-/** The first D1 binding name in a wrangler.jsonc (top-level, not env-scoped). */
-export function defaultDatabaseFromConfig(configPath: string): string {
-	const parsed = parseJsonc(readFileSync(configPath, "utf8")) as {
-		d1_databases?: { binding?: string }[];
-	};
-	const binding = parsed.d1_databases?.[0]?.binding;
-	if (!binding) throw new Error(`${configPath} declares no d1_databases`);
-	return binding;
-}
-
-export function localRotationCommand(
-	args: CliArgs,
-	database: string,
-): string[] {
-	return [
-		resolve(import.meta.dir, "../../node_modules/.bin/wrangler"),
-		"d1",
-		"execute",
-		database,
-		"--local",
-		"--config",
-		args.config,
-		"--json",
-		"--command",
-	];
-}
-
-function d1Runner(args: CliArgs, database: string): D1Runner {
-	if (args.target === "--remote") {
-		const databaseId = remoteDatabaseId(args.config, database);
-		return (sql) =>
-			remoteD1CfQuery({
-				databaseId,
-				sql,
-				caller: "scripts/secrets/rotate-master-key.ts",
-			});
-	}
-	const command = localRotationCommand(args, database);
-	const label = "wrangler d1 execute";
-	return async (sql) => {
-		const proc = Bun.spawn([...command, sql], {
-			stdout: "pipe",
-			stderr: "pipe",
-		});
-		const stdout = await new Response(proc.stdout).text();
-		const stderr = await new Response(proc.stderr).text();
-		if ((await proc.exited) !== 0) {
-			throw new Error(`${label} failed:\n${stderr}`);
-		}
-		const parsed = JSON.parse(stdout) as (D1StatementResult & {
-			success?: boolean;
-		})[];
-		if (!Array.isArray(parsed) || parsed.some((r) => r.success !== true)) {
-			throw new Error(`${label} returned a failed statement`);
-		}
-		return parsed;
-	};
+	return { apply, limit };
 }
 
 async function main(): Promise<void> {
@@ -437,18 +316,18 @@ async function main(): Promise<void> {
 	const masterKey = process.env["SECRETS_MASTER_KEY"];
 	if (!masterKey) throw new Error("SECRETS_MASTER_KEY is not set");
 	const keys = splitMasterKeys(masterKey);
-	const database = args.database ?? defaultDatabaseFromConfig(args.config);
-	console.log(
-		`${args.apply ? "APPLY" : "DRY RUN"}: ${String(keys.length)} key(s), database ${database} (${args.target.slice(2)})`,
+	const reports = await withCorePostgres(
+		{ write: args.apply },
+		(query, target) => {
+			console.log(
+				`${args.apply ? "APPLY" : "DRY RUN"}: ${String(keys.length)} key(s), database ${target}`,
+			);
+			if (keys.length === 1 && args.apply) {
+				console.log("Only one key configured; nothing can be stale.");
+			}
+			return rotateAll(query, { keys, ...args });
+		},
 	);
-	if (keys.length === 1 && args.apply) {
-		console.log("Only one key configured; nothing can be stale.");
-	}
-	const reports = await rotateAll(d1Runner(args, database), {
-		keys,
-		apply: args.apply,
-		limit: args.limit,
-	});
 	console.log(renderReport(reports, args.apply));
 	const unreadable = reports.reduce((n, r) => n + r.unreadableIds.length, 0);
 	if (unreadable > 0) process.exitCode = 2;

@@ -70,7 +70,7 @@ async function approvalRequestDigest(input: {
 /** Reserve one approval decision before sendEvent so caller retries cannot
  * enqueue the same generic `approval` event twice. */
 export async function claimWorkflowApprovalDecision(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	executionEpoch: number;
 	approvalId: string;
@@ -148,7 +148,7 @@ export async function claimWorkflowApprovalDecision(input: {
 }
 
 export async function finalizeWorkflowApprovalDecision(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	path: string;
 	executionEpoch: number;

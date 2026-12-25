@@ -10,7 +10,7 @@ import { encodeWorkflowArtifactPathSegment } from "../src/workflow-path";
 import { retireUnstartedWorkflowRestart } from "../src/workflow-restart";
 
 type CoreFixture = Awaited<ReturnType<typeof createMigratedPostgres>> & {
-	env: { CORE_STORE: "postgres"; CORE_DATABASE_URL: string; DB: D1Database };
+	env: { CORE_STORE: "postgres"; CORE_DATABASE_URL: string };
 };
 
 async function seedRetirement({ db, engine }: CoreFixture) {

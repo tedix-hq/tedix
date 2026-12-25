@@ -7,7 +7,6 @@ import { parseHostAliases, resolveSiteSlug, serveDocsSite } from "./serving";
 import { getRuntimeDocsSiteBySlug } from "./site-adapter";
 
 type DocsRuntimeEnv = CoreStoreEnv & {
-	DB: D1Database;
 	DOCS_BUILDS: R2Bucket;
 	ENVIRONMENT: string;
 	GIT_SHA: string;

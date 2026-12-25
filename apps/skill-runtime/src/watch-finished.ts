@@ -1,13 +1,15 @@
+import type { DbClient } from "@tedix/db/client";
+import { skillRuntimeDb } from "./db";
 import { logRuntimeFailure } from "./control-log";
 
 /** Slug of the platform flow.watch skill (apps/api flow-watch-skill.ts). */
 const WATCH_SKILL_SLUG = "tedix-flow-watch";
 const NOTIFY_TIMEOUT_MS = 2_000;
 
-type WatchFinishedEnv = { DB: D1Database; MCP_SERVICE?: Fetcher };
+type WatchFinishedEnv = { MCP_SERVICE?: Fetcher };
 
 type SnapshotLoader = (
-	db: D1Database,
+	db: DbClient,
 	runId: string,
 ) => Promise<{ skillSlug: string | null; orgId: string } | null>;
 
@@ -39,7 +41,7 @@ export async function notifyWatchFinished(
 	const env = notifierEnv;
 	if (!env?.MCP_SERVICE || !loadSnapshot) return;
 	try {
-		const snapshot = await loadSnapshot(env.DB, runId);
+		const snapshot = await loadSnapshot(skillRuntimeDb(), runId);
 		if (snapshot?.skillSlug !== WATCH_SKILL_SLUG) return;
 		const response = await env.MCP_SERVICE.fetch(
 			"https://mcp/__internal/flow-watch/finished",

@@ -39,7 +39,7 @@ interface CascadeHazard {
  * Every ON DELETE CASCADE edge in the database, as SQLite reports it.
  *
  * `pragma_table_info`-style table-valued join, one round trip. The name filter
- * matches `schema-introspection.ts` so SQLite/D1 internals never appear.
+ * keeps SQLite/D1 internals out.
  */
 const CASCADE_CHILD_SQL =
 	'SELECT m.name AS child, f."table" AS parent, f."from" AS column_name, f.on_delete AS on_delete ' +
@@ -205,8 +205,7 @@ export function checkCascadeSafety(
 ): void {
 	const database = new DatabaseSync(":memory:");
 	try {
-		// Matches the replay in `expected-schema.ts`: migrations reference tables
-		// created later and backfill against an empty database. The graph is
+		// Migrations reference tables created later and backfill against an empty database. The graph is
 		// read, never enforced.
 		database.exec("PRAGMA foreign_keys = OFF");
 		for (const name of files) {

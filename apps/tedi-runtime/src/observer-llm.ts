@@ -23,7 +23,6 @@ import type { LanguageModel } from "ai";
 
 export type ObserverEnv = ObserverCallOptions["env"] &
 	WorkersAiRuntimeEnv & {
-		DB?: D1Database;
 		CORE_STORE?: string;
 		CORE_HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
 		CORE_DATABASE_URL?: string;

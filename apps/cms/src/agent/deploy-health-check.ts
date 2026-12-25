@@ -1,3 +1,4 @@
+import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { listTenantBundleVersions } from "@tedix/provisioning/cms";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import type { AppBindings } from "../types";
@@ -29,7 +30,7 @@ export async function checkDeployHealth({
 }) {
 	const orgSlug = site.slug;
 	const signal = AbortSignal.timeout(firstPublication ? 90_000 : 50_000);
-	const publicRoute = await getCmsPublicBuildRoute(env.DB, orgSlug);
+	const publicRoute = await getCmsPublicBuildRoute(coreQueryDb(env), orgSlug);
 	const probe = await probeCmsDeploy({
 		url: `${url}${publicRoute?.publicPathPrefix ?? ""}`,
 		publicUrl: publicRoute
@@ -85,7 +86,7 @@ export async function checkDeployHealth({
 				return { ok: false, status: res.status, probeUrl };
 			}
 			const rollback = await rollbackCmsTenantBundle(
-				env.DB,
+				coreQueryDb(env),
 				env.BUNDLES_BUCKET,
 				{
 					site,
@@ -146,7 +147,7 @@ export async function checkDeployHealth({
 		return { ok: false, status: res.status, probeUrl };
 	}
 	const versions = await listTenantBundleVersions(
-		{ platformDb: env.DB, bundlesBucket: env.BUNDLES_BUCKET },
+		{ platformDb: coreQueryDb(env), bundlesBucket: env.BUNDLES_BUCKET },
 		orgSlug,
 	);
 	const active = versions.filter((version) => version.isActive);

@@ -17,17 +17,20 @@ import {
 	type ExportStore,
 	monotonicMs,
 	stderrLog,
+	type TediOrganizations,
 } from "./archive-lake-export";
 import {
 	createLakeReplayReader,
 	expectedLakeBindings,
 	replayArchiveLake,
 } from "./archive-lake-replay";
+import type { HistoryRead } from "@tedix/db/queries/history-export";
 import type { HistoryBucket } from "./history-bucket";
 import {
 	createHistoryBucket,
 	d1RestReader,
 	parseD1Targets,
+	postgresReader,
 	resend,
 	sha256,
 } from "./history-export";
@@ -98,6 +101,58 @@ async function exportPostgresWorkCompletions(
 	}
 }
 
+/** Refuse a primary, so the export never adds load to the live database. */
+async function requireStandby(read: HistoryRead) {
+	const [replica] = await read("select pg_is_in_recovery() as in_recovery", []);
+	if (replica?.in_recovery !== true)
+		throw new Error(
+			"LAKE_WORK_POSTGRES_READ_URL must target a Postgres standby",
+		);
+}
+
+/**
+ * Each tedi's organization from the `archive_lake.tedi_organizations` view.
+ * Checks up front that the view can be read and holds rows: without it, usage
+ * rows would lose their organization, so the export must stop instead.
+ */
+export async function openTediOrganizations(
+	read: HistoryRead,
+): Promise<TediOrganizations> {
+	const refuse = (reason: string, cause?: unknown) =>
+		new Error(
+			`Cannot read tedi organizations from archive_lake.tedi_organizations: ${reason}. Give the LAKE_WORK_POSTGRES_READ_URL login SELECT on that view, then run again. Export cursors have not moved past any affected row.`,
+			{ cause },
+		);
+	const query = async (text: string, params: string[]) => {
+		try {
+			return await read(text, params);
+		} catch (error) {
+			throw refuse(
+				error instanceof Error ? error.message : String(error),
+				error,
+			);
+		}
+	};
+	const [any] = await query(
+		"select id, organization_id from archive_lake.tedi_organizations limit 1",
+		[],
+	);
+	if (!any) throw refuse("the view returned no rows");
+	return async (ids) => {
+		const owners = new Map<string, string>();
+		const rows = await query(
+			"select id, organization_id from archive_lake.tedi_organizations where id in (select json_array_elements_text($1::text::json))",
+			[JSON.stringify(ids)],
+		);
+		for (const { id, organization_id: organization } of rows) {
+			if (typeof id !== "string" || typeof organization !== "string")
+				throw refuse("a tedi has no organization");
+			owners.set(id, organization);
+		}
+		return owners;
+	};
+}
+
 function required(name: string) {
 	const value = process.env[name];
 	if (!value) throw new Error(`Set ${name} from the authorized installation`);
@@ -117,13 +172,20 @@ async function main() {
 		: required("LAKE_SOURCE_COMMIT");
 	if (sourceCommit !== undefined && !/^[a-f0-9]{40}$/.test(sourceCommit))
 		throw new Error("LAKE_SOURCE_COMMIT must be the full source commit SHA");
-	const postgresUrl = partial
-		? process.env.LAKE_WORK_POSTGRES_READ_URL
-		: required("LAKE_WORK_POSTGRES_READ_URL");
 	const d1 = partial
 		? process.env.LAKE_EXPORT_D1_DATABASES
 		: required("LAKE_EXPORT_D1_DATABASES");
+	// The export takes each tedi's organization from Postgres, so it needs the
+	// standby connection too.
+	const postgresUrl =
+		partial && !d1
+			? process.env.LAKE_WORK_POSTGRES_READ_URL
+			: required("LAKE_WORK_POSTGRES_READ_URL");
 	const targets = d1 ? parseD1Targets("LAKE_EXPORT_D1_DATABASES", d1) : null;
+	if (targets && ("DB" in targets || !targets.LOGS_DB))
+		throw new Error(
+			"LAKE_EXPORT_D1_DATABASES takes LOGS_DB and its shards only; the main D1 database is retired",
+		);
 	const expectedBindings = partial
 		? null
 		: expectedLakeBindings.parse(
@@ -185,8 +247,6 @@ async function main() {
 				caller: "scripts/db/archive-lake.ts",
 			}),
 		});
-		if (!targets.DB || !targets.LOGS_DB)
-			throw new Error("LAKE_EXPORT_D1_DATABASES needs DB and LOGS_DB");
 		const maxPages = Number(process.env.LAKE_EXPORT_MAX_PAGES ?? 2000);
 		if (!Number.isSafeInteger(maxPages) || maxPages < 1)
 			throw new Error("LAKE_EXPORT_MAX_PAGES must be a positive integer");
@@ -198,21 +258,25 @@ async function main() {
 			throw new Error(
 				"LAKE_EXPORT_TIME_BUDGET_MINUTES must be a positive integer",
 			);
+		const postgres = new SQL(postgresUrl!, { adapter: "postgres", max: 1 });
 		log(
 			`Starting paced D1 export maxPages=${maxPages} timeBudgetMinutes=${budgetMinutes}`,
 		);
 		const exportStarted = monotonicMs();
-		exports = await exportD1ToLake({
-			main: store("DB"),
-			logs: Object.keys(targets)
-				.filter((binding) => binding !== "DB")
-				.sort()
-				.map(store),
-			bucket: lakeBucket,
-			maxPages,
-			timeBudgetMs: budgetMinutes * 60_000,
-			log,
-		});
+		try {
+			const read = postgresReader(postgres);
+			await requireStandby(read);
+			exports = await exportD1ToLake({
+				logs: Object.keys(targets).sort().map(store),
+				tediOrganizations: await openTediOrganizations(read),
+				bucket: lakeBucket,
+				maxPages,
+				timeBudgetMs: budgetMinutes * 60_000,
+				log,
+			});
+		} finally {
+			await postgres.close();
+		}
 		phases.exportMs = Math.round(monotonicMs() - exportStarted);
 		log(`Paced D1 export finished elapsedMs=${phases.exportMs}`);
 	}

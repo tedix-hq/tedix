@@ -42,7 +42,7 @@ import { TRACKED_CLOSE_DELAY_MS } from "@tedix/db/core-store/scope";
  *
  * Flow:
  *   1. Extract slug from Host.
- *   2. Look up org in PLATFORM_DB (cached 5 min per isolate).
+ *   2. Look up org in the core store (cached 5 min per isolate).
  *   3. Look up active bundle row (`tenant_bundles`) for that slug.
  *   4. Fetch main + chunked modules from R2 TENANT_BUNDLES.
  *   5. Build TenantR2 / TenantSession RPC stubs with per-tenant `props`.

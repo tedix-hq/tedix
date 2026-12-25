@@ -1,3 +1,4 @@
+import type { DbClient } from "@tedix/db/client";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import { getSkillRunArtifactInlineContent } from "./db-artifacts";
 
@@ -47,7 +48,7 @@ function runtimePinPath(executionEpoch: number): string {
 }
 
 async function readPinnedRuntimeIdentity(
-	db: D1Database,
+	db: DbClient,
 	runId: string,
 	path: string,
 ): Promise<StoredRuntimeIdentity> {
@@ -88,7 +89,7 @@ async function readPinnedRuntimeIdentity(
  * A native restart opens a new epoch and can deliberately adopt a new runtime.
  */
 export async function assertWorkflowExecutionEpochRuntimePin(input: {
-	db: D1Database;
+	db: DbClient;
 	runId: string;
 	pin: WorkflowRuntimePin;
 }): Promise<void> {

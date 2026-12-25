@@ -15,12 +15,9 @@ import {
 	loadSourceIndex,
 	publishSourceIndex,
 } from "./archive-lake-compaction";
-import {
-	exportD1ToLake,
-	LOGS_EXPORT_TABLES,
-	MAIN_EXPORT_TABLES,
-} from "./archive-lake-export";
-import { replayArchiveLake } from "./archive-lake-replay";
+import { openTediOrganizations } from "./archive-lake";
+import { exportD1ToLake, LOGS_EXPORT_TABLES } from "./archive-lake-export";
+import { replayArchiveLake, RETIRED_MAIN_TABLES } from "./archive-lake-replay";
 import { decodeArchiveRows, sha256 } from "./history-export";
 
 test.skipIf(!Bun.which("duckdb"))(
@@ -76,7 +73,7 @@ test.skipIf(!Bun.which("duckdb"))(
 					table,
 					stoppedBy: "done",
 				})),
-				...MAIN_EXPORT_TABLES.map((table) => ({
+				...RETIRED_MAIN_TABLES.map((table) => ({
 					binding: "DB",
 					table,
 					stoppedBy: "done",
@@ -106,14 +103,20 @@ test.skipIf(!Bun.which("duckdb"))(
 						: [],
 				};
 			});
-			const replay = async (rows: number, corruptKey?: string) => {
+			const replay = async (
+				rows: number,
+				corruptKey?: string,
+				retiredMain = true,
+			) => {
 				const bytes = new TextEncoder().encode(
 					JSON.stringify({
 						sourceCommit,
 						startedAt: timestamp,
 						completedAt: timestamp,
 						tables,
-						exports,
+						exports: exports.filter(
+							({ binding }) => retiredMain || binding !== "DB",
+						),
 						workCompletions: { ...snapshot, rows },
 					}),
 				);
@@ -123,7 +126,7 @@ test.skipIf(!Bun.which("duckdb"))(
 						sourceCommit,
 						manifestKey,
 						manifestSha256: sha256(bytes),
-						expectedBindings: ["DB", "LOGS_DB"],
+						expectedBindings: retiredMain ? ["DB", "LOGS_DB"] : ["LOGS_DB"],
 					},
 					(key) => {
 						reads.push(key);
@@ -146,6 +149,11 @@ test.skipIf(!Bun.which("duckdb"))(
 			expect(reads.sort()).toEqual(
 				[manifestKey, costs.key, work.key, snapshot.key].sort(),
 			);
+			// A run after the main D1 database retired still reports its chunks.
+			expect((await replay(1, undefined, false)).receipt).toMatchObject({
+				replay: "passed",
+				parquetFilesVerified: 3,
+			});
 			await expect(replay(2)).rejects.toThrow(
 				"Postgres Work snapshot row count mismatch",
 			);
@@ -327,7 +335,6 @@ test("paced D1 export keeps the pause between reads of one database and resumes 
 			db.exec(
 				`CREATE TABLE ${spec.table} (id TEXT, ${spec.owner} TEXT${spec.time ? `, ${spec.time} ${spec.epoch ? "REAL" : "TEXT"}` : ""})`,
 			);
-		db.exec("CREATE TABLE tedis (id TEXT, organization_id TEXT)");
 		const insert = db.query(
 			"INSERT INTO audit_events (id, organization_id, timestamp) VALUES (?, 'org-a', 1767312000)",
 		);
@@ -361,12 +368,11 @@ test("paced D1 export keeps the pause between reads of one database and resumes 
 			return bytes ? (JSON.parse(new TextDecoder().decode(bytes)) as T) : null;
 		},
 	};
-	const main = store("DB", 0);
 	const logs = [store("LOGS_DB", 1_200), store("LOGS_DB_1", 1_200)];
 	const run = (options: { maxPages?: number; timeBudgetMs?: number }) =>
 		exportD1ToLake({
-			main,
 			logs,
+			tediOrganizations: async () => new Map(),
 			bucket,
 			maxPages: options.maxPages ?? 100,
 			timeBudgetMs: options.timeBudgetMs,
@@ -418,4 +424,66 @@ test("paced D1 export keeps the pause between reads of one database and resumes 
 		for (let i = 1; i < reads.length; i++)
 			expect(reads[i]!.start - reads[i - 1]!.end).toBeGreaterThanOrEqual(1000);
 	}
+});
+
+test("usage rows take their organization from Postgres and wait when it cannot be read", async () => {
+	const db = new Database(":memory:");
+	for (const spec of HISTORY_TABLES)
+		db.exec(
+			`CREATE TABLE ${spec.table} (id TEXT, ${spec.owner} TEXT${spec.time ? `, ${spec.time} TEXT` : ""})`,
+		);
+	db.exec(
+		"INSERT INTO tedi_usage_events (id, tedi_id, created_at) VALUES ('u1', 'live', '2026-01-02T00:00:00Z'), ('u2', 'deleted', '2026-01-02T00:00:00Z')",
+	);
+	const objects = new Map<string, Uint8Array>();
+	const bucket = {
+		get: async (key: string) => objects.get(key)!,
+		put: async (key: string, bytes: Uint8Array) => {
+			objects.set(key, bytes);
+		},
+		readJson: async <T>(key: string) => {
+			const bytes = objects.get(key);
+			return bytes ? (JSON.parse(new TextDecoder().decode(bytes)) as T) : null;
+		},
+	};
+	let denied = false;
+	const standby: HistoryRead = async (_sql, params) => {
+		if (denied) throw new Error("permission denied for view");
+		const rows = [{ id: "live", organization_id: "org-a" }];
+		return params.length
+			? rows.filter(({ id }) => String(params[0]).includes(`"${id}"`))
+			: rows;
+	};
+	const tediOrganizations = await openTediOrganizations(standby);
+	const run = () =>
+		exportD1ToLake({
+			logs: [
+				{
+					binding: "LOGS_DB",
+					read: async (sql, params) =>
+						db.query(sql).all(...params) as Record<string, unknown>[],
+				},
+			],
+			tediOrganizations,
+			bucket,
+			maxPages: 10,
+			pauseMs: 0,
+		});
+
+	denied = true;
+	await expect(openTediOrganizations(standby)).rejects.toThrow(
+		"Cannot read tedi organizations from archive_lake.tedi_organizations: permission denied",
+	);
+	await expect(run()).rejects.toThrow("Cannot read tedi organizations");
+	expect([...objects.keys()]).toEqual([]);
+	await expect(openTediOrganizations(async () => [])).rejects.toThrow(
+		"the view returned no rows",
+	);
+
+	denied = false;
+	await run();
+	const owners = [...objects.keys()]
+		.filter((key) => key.includes("/tedi_usage_events/LOGS_DB/"))
+		.map((key) => key.split("/")[4]);
+	expect(owners.sort()).toEqual(["_unattributed", "org-a"]);
 });

@@ -75,12 +75,6 @@ import { workflowSubmissionHasAbortIntent } from "../src/workflow-submission";
 let postgresServer: ReturnType<typeof setupTestPostgres> | undefined;
 afterAll(async () => (await postgresServer)?.());
 
-const unusedD1 = {
-	prepare() {
-		assert.fail("Postgres workflow fixture used D1");
-	},
-} as unknown as D1Database;
-
 async function workflowCoreFixture(runId?: string, status = "completed") {
 	await (postgresServer ??= setupTestPostgres());
 	const fixture = await createMigratedPostgres();
@@ -102,7 +96,6 @@ async function workflowCoreFixture(runId?: string, status = "completed") {
 			env: {
 				CORE_STORE: "postgres" as const,
 				CORE_DATABASE_URL: fixture.url,
-				DB: unusedD1,
 			},
 			[Symbol.asyncDispose]: fixture.close,
 		};
@@ -773,7 +766,9 @@ test("a resumed factory run keeps its pinned context instead of resolving a newe
 		runId: string,
 		resolve: Parameters<typeof loadPinnedFactoryContext>[2],
 	) =>
-		withCoreStore(env, () => loadPinnedFactoryContext(env.DB, runId, resolve));
+		withCoreStore(env, () =>
+			loadPinnedFactoryContext(fixture.db, runId, resolve),
+		);
 	assert.deepEqual(
 		await load("run-factory", async () => factoryContext),
 		factoryContext,
@@ -852,7 +847,7 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 		bucket?: R2Bucket,
 	) =>
 		withCoreStore(env, () =>
-			recordArtifactOnceForRun(env.DB, "run-1", input, bucket),
+			recordArtifactOnceForRun(fixture.db, "run-1", input, bucket),
 		);
 	const sealed = await record({
 		path: "inputs.json",
@@ -1026,7 +1021,7 @@ test("a failed or lost evidence insert never deletes R2 bytes a committed row st
 		try {
 			const write = withCoreStore(env, () =>
 				recordArtifactOnceForRun(
-					env.DB,
+					fixture.db,
 					runId,
 					{ path, value: "incoming" },
 					bucket,

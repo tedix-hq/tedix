@@ -1,5 +1,5 @@
 /**
- * The shared-core (PLATFORM_DB) half of the mixed Workerd suites, run against
+ * The core store half of the mixed Workerd suites, run against
  * migrated Postgres. The Workerd suites keep the DB_DO tenant SQLite, Worker
  * Loader and RPC behaviour; this file runs the same site, fence, permit and
  * deprovision queries through the runtime code that issues them.
@@ -67,12 +67,6 @@ let db: DbClient;
 const queryDb = () => db as unknown as DbQueryClient;
 const env = {
 	CORE_STORE: "postgres",
-	// Any accidental D1 access must fail on the Postgres path.
-	PLATFORM_DB: {
-		prepare() {
-			throw new Error("Postgres request touched D1");
-		},
-	} as unknown as D1Database,
 	CMS_INTERNAL_AUTH_TOKEN: "internal-secret",
 } satisfies CmsCoreStoreEnv & Record<string, unknown>;
 

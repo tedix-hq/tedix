@@ -32,6 +32,7 @@
  * So a workflow must declare `capabilities.reason` and the
  * bridge enforces a hard per-run call ceiling that tenant code cannot raise.
  */
+import { skillRuntimeDb } from "./db";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { SkillWorkflowTediTaskReference } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -204,7 +205,7 @@ export class ReasonBridge extends WorkerEntrypoint<
 	}): Promise<void> {
 		try {
 			await recordArtifactOnceForRun(
-				this.env.DB,
+				skillRuntimeDb(),
 				this.ctx.props.runId,
 				{
 					path: input.path,

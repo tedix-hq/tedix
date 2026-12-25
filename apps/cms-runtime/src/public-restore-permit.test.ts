@@ -45,7 +45,6 @@ import {
 } from "./native-page-cache";
 
 const marketingEnv = {
-	PLATFORM_DB: {},
 	MARKETING_DOMAINS: "tedix.dev",
 	MARKETING_SITE_SLUG: "tedix-landing",
 };
@@ -159,7 +158,6 @@ describe("early public restore gate", () => {
 		const response = fetchRuntime(
 			new Request("https://tenant.cms.tedix.dev/"),
 			{
-				PLATFORM_DB: {},
 				ENVIRONMENT: "production",
 				LOADER: { get: loader },
 			},
@@ -323,11 +321,7 @@ describe("early public restore gate", () => {
 
 	it.each([
 		["https://tedix.dev/", marketingEnv, 503],
-		[
-			"https://no-such-site.cms.tedix.dev/",
-			{ PLATFORM_DB: {}, ENVIRONMENT: "production" },
-			404,
-		],
+		["https://no-such-site.cms.tedix.dev/", { ENVIRONMENT: "production" }, 404],
 	])("handles a missing site at %s", async (url, env, status) => {
 		mocks.getSiteBySlug.mockResolvedValue(null);
 		const response = await fetchRuntime(new Request(url), env);
@@ -342,7 +336,6 @@ describe("published outage fallback", () => {
 		const request = new Request(`https://${slug}.cms.tedix.dev/`);
 		const env = {
 			DB_DO: (workerEnv as unknown as { DB_DO: DurableObjectNamespace }).DB_DO,
-			PLATFORM_DB: {},
 			ENVIRONMENT: "production",
 			CMS_INTERNAL_AUTH_TOKEN: "test-fallback-control",
 		};

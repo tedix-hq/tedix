@@ -1,3 +1,4 @@
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import {
 	closeCmsRestoreFence,
 	getCmsRestoreFenceState,
@@ -118,7 +119,7 @@ describe("theme version release inputs", () => {
 		);
 		const versions = await listVersions(
 			{ get } as unknown as R2Bucket,
-			{} as D1Database,
+			{} as CmsDatabase,
 			"site-a",
 		);
 		expect(versions.map((v) => v.release)).toEqual([release, null]);

@@ -69,7 +69,7 @@ export function workflowRestartBarrierState(input: {
  * the engine; the route separately checks engine status and epoch-start proof.
  */
 export async function abortAmbiguousWorkflowRestart(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	restartId: string;
 	executionEpoch: number;
@@ -189,7 +189,7 @@ interface UnstartedRestartRetirement {
 
 /** Retire before submission repair; the original accepted command stays immutable. */
 export async function retireUnstartedWorkflowRestart(input: {
-	db: D1Database | DbClient;
+	db: DbClient;
 	runId: string;
 	organizationId: string;
 	runtimeEnvironment: string;

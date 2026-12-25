@@ -1,3 +1,4 @@
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import type { CmsSandbox } from "../sandbox";
 import { getCmsDefaultLocale } from "./storage";
 
@@ -32,7 +33,7 @@ export function rewriteTenantLocaleConfig(
  */
 export async function patchLocaleConfig(
 	sandbox: CmsSandbox,
-	db: D1Database,
+	db: CmsDatabase,
 	orgSlug: string,
 	workspace: string,
 ): Promise<{ locale: string; patched: boolean }> {

@@ -272,7 +272,6 @@ connections/initiateConnection	initiate_connection	write	mcp:settings.write	mcp:
 connections/listOrganizationAccountAccess	list_organization_account_access	read	mcp:settings.read	mcp:settings.read	mcp:settings.admin	mcp:settings.admin
 connections/listProviders	list_providers	read	mcp:settings.read	mcp:settings.read	mcp:settings.read	mcp:settings.read
 connections/preparePersonalConnection	prepare_personal_connection	write	mcp:settings.write	mcp:settings.write	mcp:settings.write	mcp:settings.write
-connections/readD1MigrationEvidence	read_d1_migration_evidence	read	mcp:settings.read	mcp:settings.read	connections.execute	connections.execute
 connections/readOrganizationLogRetention	read_organization_log_retention	read	connections.read	connections.read	connections.read	connections.read
 connections/readPlatformCallCostParity	read_platform_call_cost_parity	read	connections.read	connections.read	connections.read	connections.read
 connections/readProviderModelRateReceipt	read_provider_model_rate_receipt	read	connections.read	connections.read	connections.read	connections.read

@@ -4,8 +4,8 @@
  * Read-only operator report. Supply explicit installation targets from private
  * ops; this script never infers production from checked-in example configs.
  *
- * CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN,
- * D1_SIZE_MAIN_DATABASE_ID, D1_SIZE_LOGS_DATABASE_ID are required.
+ * CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and D1_SIZE_LOGS_DATABASE_ID are
+ * required.
  *
  * bun scripts/db/d1-size-report.ts --sizes-only
  * bun scripts/db/d1-size-report.ts
@@ -70,26 +70,16 @@ async function main() {
 		throw new Error("Only --sizes-only is supported");
 	const accountId = required("CLOUDFLARE_ACCOUNT_ID");
 	const apiToken = required("CLOUDFLARE_API_TOKEN");
-	const mainId = required("D1_SIZE_MAIN_DATABASE_ID");
-	const logsId = required("D1_SIZE_LOGS_DATABASE_ID");
-	if (mainId === logsId)
-		throw new Error("Main and LOGS_DB must be distinct explicit targets");
-	const clients = {
-		DB: createSizeReportClient({ accountId, databaseId: mainId, apiToken }),
-		LOGS_DB: createSizeReportClient({
-			accountId,
-			databaseId: logsId,
-			apiToken,
-		}),
-	};
-	const reports: Record<string, unknown> = {};
-	for (const [binding, db] of Object.entries(clients)) {
-		reports[binding] = args.includes("--sizes-only")
-			? { bytes: await readD1SizeBytes(db) }
-			: await readD1StorageReport(db);
-	}
+	const logs = createSizeReportClient({
+		accountId,
+		databaseId: required("D1_SIZE_LOGS_DATABASE_ID"),
+		apiToken,
+	});
+	const LOGS_DB = args.includes("--sizes-only")
+		? { bytes: await readD1SizeBytes(logs) }
+		: await readD1StorageReport(logs);
 	console.log(
-		JSON.stringify({ at: new Date().toISOString(), ...reports }, null, 2),
+		JSON.stringify({ at: new Date().toISOString(), LOGS_DB }, null, 2),
 	);
 }
 

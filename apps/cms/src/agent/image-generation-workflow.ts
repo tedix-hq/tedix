@@ -1,4 +1,4 @@
-import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	WorkflowEntrypoint,
 	type WorkflowEvent,
@@ -58,7 +58,7 @@ export class ImageGenerationWorkflow extends WorkflowEntrypoint<
 				{ retries: { limit: 2, delay: "2 seconds" }, timeout: "20 seconds" },
 				() =>
 					withCoreStore(this.env, () =>
-						loadTenantDefaults(this.env.DB, params.orgSlug),
+						loadTenantDefaults(coreQueryDb(this.env), params.orgSlug),
 					),
 			);
 			const { prompt, model, apiAspectRatio } = prepareImagePrompt(

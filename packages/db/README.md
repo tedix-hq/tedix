@@ -178,7 +178,7 @@ matching change in `src/schema`. The exception is a table that retention copies
 to the logs database (`src/queries/d1-retention-tables.ts`): add the column to
 its SQLite table too, and to `logs-db/migrations`.
 `src/queries/d1-retention.test.ts` fails when the two differ. If you do edit a
-shared D1 table, the same `db:migrate:generate` writes its migration in
+table there, the same `db:migrate:generate` writes its migration in
 `drizzle/` (`--d1-hints` answers D1 rename questions); record it with
 `bun scripts/migration-integrity.ts --write`. D1 migration history stays
 append-only.
@@ -272,25 +272,26 @@ and `agent-review-triage.ts` (dependent batch writes and bounded reads).
 ### Creating a Client
 
 ```typescript
-import { createDbClient } from "@tedix/db/client";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 
 export default {
-	async fetch(request, env) {
-		const db = createDbClient(env.DB);
-		// Use db...
-	},
+	fetch: (request, env) =>
+		withCoreStore(env, async () => {
+			const db = coreDb(env);
+			// Use db...
+		}),
 };
 ```
 
-Small Workers that only call Core API query leaves use the relation-free
-factory so importing a narrow query does not initialize the full Relations v2
-graph:
+Inside the same scope, small Workers that only call Core API query leaves use
+the relation-free client, so importing a narrow query does not initialize the
+full Relations v2 graph:
 
 ```typescript
-import { createDbQueryClient } from "@tedix/db/query-client";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getRuntimeDocsSiteBySlug } from "@tedix/db/queries/docs-sites/sites";
 
-const db = createDbQueryClient(env.DB);
+const db = coreQueryDb(env);
 const site = await getRuntimeDocsSiteBySlug(db, "handbook");
 ```
 
@@ -347,7 +348,7 @@ a memory-owner identity, and a memory-only object cannot become a workspace.
 Changing ownership requires a separately reviewed conversion; this interface
 does not perform conversions or reinterpret existing records.
 
-Shared D1 supports organization ownership only. Workspace and personal
+Core tables support organization ownership only. Workspace and personal
 requests fail rather than falling back to organization data. The owner
 contract does not change `tediId`, `visibility`, `memoryScope` or `usePolicy`.
 The API memory browser uses the authenticated owner read boundary; other
@@ -488,8 +489,8 @@ dry-run found SQL changes and fails the gate. Drizzle commands run through the
 package-installed binary, never a download-on-demand `bunx` fallback.
 A destructive migration requires maintainer review plus a data-preservation
 and rollback plan; review is not a safety waiver.
-Core migrations run through the Postgres release procedure. Keep the old
-shared D1 database disconnected. Local mode keeps its core store in Postgres
+Core migrations run through the Postgres release procedure. Nothing uses the
+old shared D1 database. Local mode keeps its core store in Postgres
 and never reads or changes a D1 file an earlier version left behind.
 
 ## Architecture

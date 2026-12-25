@@ -55,12 +55,9 @@ vi.mock("cloudflare:workers", () => ({
 	},
 }));
 
-it("rejects an unscoped platform binding before building CMS queries", () => {
-	const prepare = vi.fn();
-	const env = { PLATFORM_DB: { prepare } as unknown as D1Database };
-	expect(() => cmsDb(env)).toThrow("CORE_STORE=postgres");
-	expect(() => cmsQueryDb(env)).toThrow("CORE_STORE=postgres");
-	expect(prepare).not.toHaveBeenCalled();
+it("rejects CMS queries outside a core store scope", () => {
+	expect(() => cmsDb({})).toThrow("CORE_STORE=postgres");
+	expect(() => cmsQueryDb({})).toThrow("CORE_STORE=postgres");
 });
 
 describe("CMS and docs entrypoints on migrated Postgres", () => {
@@ -77,11 +74,6 @@ describe("CMS and docs entrypoints on migrated Postgres", () => {
 		close = fixture.close;
 		env = {
 			CORE_STORE: "postgres",
-			PLATFORM_DB: {
-				prepare() {
-					throw new Error("Postgres request touched D1");
-				},
-			} as unknown as D1Database,
 		};
 		factory.create.mockImplementation(() => ({ db, close: closeScope }));
 		await db
@@ -139,7 +131,6 @@ describe("CMS and docs entrypoints on migrated Postgres", () => {
 		const response = await docsRuntime.fetch(
 			new Request("https://handbook.docs.example.test/"),
 			{
-				DB: env.PLATFORM_DB,
 				CORE_STORE: "postgres",
 				DOCS_BUILDS: {} as R2Bucket,
 				ENVIRONMENT: "test",

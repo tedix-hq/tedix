@@ -69,7 +69,7 @@ const WORKSPACE_SUMMARY_EVENT_KINDS = new Set([
  * rebuildable projection, never authoritative state.
  */
 export async function publishOsWorkspaceSummary(
-	env: Pick<CloudflareEnv, "AUTOMATION_EVENTS" | "DB">,
+	env: Pick<CloudflareEnv, "AUTOMATION_EVENTS" | "CORE_STORE">,
 	params: { organizationId: string; workspaceId: string },
 	now = Date.now(),
 ): Promise<{ queued: boolean }> {
@@ -99,7 +99,7 @@ export async function publishOsWorkspaceSummary(
  */
 export function scheduleOsWorkspaceSummaryPublish(
 	context: {
-		env: Pick<CloudflareEnv, "AUTOMATION_EVENTS" | "DB">;
+		env: Pick<CloudflareEnv, "AUTOMATION_EVENTS" | "CORE_STORE">;
 		waitUntil?: (promise: Promise<unknown>) => void;
 	},
 	params: { organizationId: string; workspaceId: string },
@@ -124,7 +124,7 @@ export function scheduleOsWorkspaceSummaryPublish(
  */
 export async function publishOsWorkspaceSummaryForKernelEvent(
 	context: {
-		env: Pick<CloudflareEnv, "AUTOMATION_EVENTS" | "DB">;
+		env: Pick<CloudflareEnv, "AUTOMATION_EVENTS" | "CORE_STORE">;
 		waitUntil?: (promise: Promise<unknown>) => void;
 	},
 	db: DbClient,
@@ -164,7 +164,7 @@ export async function publishOsWorkspaceSummaryForKernelEvent(
  * asks for redelivery.
  */
 export async function handleWorkspaceSummaryMessage(
-	env: Pick<CloudflareEnv, "AUTOMATION_EVENTS"> & { DB: D1Database },
+	env: Pick<CloudflareEnv, "AUTOMATION_EVENTS" | "CORE_STORE">,
 	body: unknown,
 ): Promise<"ack" | "retry"> {
 	const parsed = WorkspaceSummaryQueueMessageSchema.safeParse(body);

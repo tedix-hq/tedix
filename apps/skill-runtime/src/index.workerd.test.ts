@@ -5,6 +5,7 @@ import { workerCorePostgres } from "@tedix/db/test/worker-postgres";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { expect, it } from "vite-plus/test";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
+import { skillRuntimeDb } from "./db";
 import { createSkillRun } from "./db-runs";
 import { loadSkillRuntime } from "./runner";
 import type {
@@ -214,7 +215,7 @@ it("copies and restores one retired run and sealed artifact through the runtime 
 	});
 	await withCoreStore(env, () =>
 		recordArtifactOnceForRun(
-			env.DB,
+			skillRuntimeDb(),
 			runId,
 			{ path, value: { effectId: "effect-1" } },
 			SKILL_ARTIFACTS,

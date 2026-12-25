@@ -137,7 +137,7 @@ trace tokens without pending writes schedule only their expiration cleanup.
 
 ### Bindings
 
-- D1 `DB` — tedi/organization rows, ledger, skill/rationale tables.
+- Hyperdrive `CORE_HYPERDRIVE` (core Postgres) — tedi/organization rows, ledger, skill/rationale tables.
 - R2 `TEDI_STORAGE` and `ARTIFACTS` — tedi file storage and the Artifacts
   repo (SOUL/IDENTITY/USER docs, generated files).
 - `worker_loaders.LOADER` — Dynamic Worker Loader for durable Code Mode and

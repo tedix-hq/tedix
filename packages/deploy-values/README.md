@@ -20,13 +20,13 @@ import { deployValues } from "@tedix/deploy-values";
 
 export default defineConfig(({ mode }) => {
 	const live = deployValues({ mode });
-	const db = live.d1("core", { id: "local-core", name: "tedix-core" });
+	const sessions = live.kv("sessions", "local-sessions");
 	const apiHost = live.host("api", "api.example.test");
 	// ...
 });
 ```
 
-Accessors: `account`, `worker`, `container`, `d1`, `kv`, `r2`, `aiSearch`,
+Accessors: `account`, `worker`, `container`, `kv`, `r2`, `aiSearch`,
 `analytics`, `artifacts`, `aiGateway`, `host`, `routes`, `domains` and
 `vars`. Each takes the placeholder as its last argument.
 `vars(surface, name, fallback)` looks in the surface's own section first,
@@ -43,7 +43,6 @@ then in `vars.shared`.
 	"zone": { "name": "", "id": "", "cmsSaasZoneId": "" },
 	"workers": { "<surface>": "<worker name>" },
 	"containers": { "<surface>": "<container application name>" },
-	"d1": { "<key>": { "id": "", "name": "" } },
 	"kv": { "<key>": { "id": "" } },
 	"r2": { "jurisdiction": "eu", "buckets": { "<key>": "<bucket name>" } },
 	"aiSearch": { "<key>": "<AI Search namespace>" },

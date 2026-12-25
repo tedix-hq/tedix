@@ -8,6 +8,7 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -69,11 +70,25 @@ export function assertLocalMigrationInspection(
 	}
 }
 
-/**
- * Addressed by binding, not database name: the chain runs against a throwaway
- * local store, and a public installation renames the database.
- */
 const D1_BINDING = "DB";
+
+/**
+ * The chain only ever runs against a throwaway local store, so its Wrangler
+ * config is written next to that store and names no real database.
+ */
+const LOCAL_CHAIN_CONFIG = JSON.stringify({
+	name: "local-d1-migration-chain",
+	d1_databases: [
+		{
+			binding: D1_BINDING,
+			database_name: "local-d1-migration-chain",
+			database_id: "00000000-0000-0000-0000-000000000000",
+			migrations_dir: "drizzle",
+			migrations_pattern: "drizzle/*/migration.sql",
+			migrations_table: "tedix_drizzle_migrations",
+		},
+	],
+});
 
 const DB_ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -144,7 +159,6 @@ export async function checkD1MigrationChain(
 		.update(readFileSync(fileURLToPath(import.meta.url)))
 		.update(readFileSync(new URL("./wrangler-command.ts", import.meta.url)))
 		.update(readFileSync(path.join(DB_ROOT, "../../bun.lock")))
-		.update(readFileSync(path.join(dbRoot, "wrangler.jsonc")))
 		.update(JSON.stringify([process.version, process.platform, process.arch]));
 	const keys = migrations.map((migration) => {
 		hash.update(JSON.stringify(migration));
@@ -158,9 +172,18 @@ export async function checkD1MigrationChain(
 	// Keep Wrangler's debug log out of both the snapshot tree and ~/.wrangler/logs
 	// so every invocation skips scanning and pruning the shared global log dir.
 	const wranglerLogPath = `${persistencePath}.wrangler.log`;
+	const configRoot = `${persistencePath}.config`;
+	const configPath = path.join(configRoot, "wrangler.jsonc");
 	const previousRegistryPath = process.env.WRANGLER_REGISTRY_PATH;
 	let cachedCount = 0;
 	try {
+		mkdirSync(configRoot);
+		writeFileSync(configPath, LOCAL_CHAIN_CONFIG);
+		symlinkSync(
+			path.resolve(dbRoot, "drizzle"),
+			path.join(configRoot, "drizzle"),
+			"dir",
+		);
 		const restoreStarted = performance.now();
 		if (!fullReplay) {
 			for (let count = keys.length; count > 0; count--) {
@@ -189,7 +212,7 @@ export async function checkD1MigrationChain(
 			"--persist-to",
 			persistencePath,
 			"--config",
-			"wrangler.jsonc",
+			configPath,
 		];
 		const applyStarted = performance.now();
 		if (cachedCount < expectedNames.length) {
@@ -216,7 +239,7 @@ export async function checkD1MigrationChain(
 		process.env.WRANGLER_REGISTRY_PATH = `${persistencePath}.registry`;
 		// Read the same workerd store without booting a second Wrangler CLI.
 		const proxy = await getPlatformProxy<{ DB: D1Database }>({
-			configPath: path.join(dbRoot, "wrangler.jsonc"),
+			configPath,
 			persist: { path: path.join(persistencePath, "v3") },
 			remoteBindings: false,
 			envFiles: [],
@@ -269,6 +292,7 @@ export async function checkD1MigrationChain(
 		}
 		rmSync(persistencePath, { recursive: true, force: true });
 		rmSync(`${persistencePath}.registry`, { recursive: true, force: true });
+		rmSync(configRoot, { recursive: true, force: true });
 		rmSync(wranglerLogPath, { force: true });
 	}
 }

@@ -15,7 +15,7 @@ import { skillRuntimeDb } from "./db";
  * an underscore→dash fallback handled by the dispatch shim.
  */
 export async function resolveNamespaceSlugs(
-	db: D1Database | DbClient,
+	db: DbClient,
 	namespaces: string[],
 ): Promise<Record<string, string>> {
 	if (namespaces.length === 0) return {};
@@ -58,7 +58,7 @@ export async function resolveNamespaceSlugs(
  * best-effort and never changes this run's routing.
  */
 export async function resolveSkillNamespaceSlugs(
-	db: D1Database | DbClient,
+	db: DbClient,
 	params: {
 		orgId: string;
 		skillId: string;
@@ -161,7 +161,7 @@ function configuredTediNamespace(
 }
 
 export async function resolveSkillWorkflowMcpGateway(
-	db: D1Database | DbClient,
+	db: DbClient,
 	organizationId: string,
 	tediId: string,
 ): Promise<SkillWorkflowMcpGateway | null> {

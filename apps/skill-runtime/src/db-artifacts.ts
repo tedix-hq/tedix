@@ -8,7 +8,7 @@ export type SkillRunArtifactStorageRow = NonNullable<
 >;
 
 export async function getSkillRunArtifactStorageRow(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	path: string,
 ): Promise<SkillRunArtifactStorageRow | null> {
@@ -20,7 +20,7 @@ export async function getSkillRunArtifactStorageRow(
 }
 
 export async function insertSkillRunArtifactOnce(
-	db: D1Database | DbClient,
+	db: DbClient,
 	input: {
 		id: string;
 		runId: string;
@@ -38,7 +38,7 @@ export async function insertSkillRunArtifactOnce(
 }
 
 export async function listSkillRunArtifactInlineContent(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	paths: string[],
 	bucket?: R2Bucket,
@@ -58,7 +58,7 @@ export async function listSkillRunArtifactInlineContent(
 }
 
 export async function getSkillRunArtifactInlineContent(
-	db: D1Database | DbClient,
+	db: DbClient,
 	runId: string,
 	path: string,
 	bucket?: R2Bucket,
@@ -87,7 +87,7 @@ export async function getSkillRunArtifactInlineContent(
 
 /** Bounded, epoch-scoped scan used before asserting workflow completion. */
 export async function listWorkflowCallReceiptStorage(
-	db: D1Database | DbClient,
+	db: DbClient,
 	organizationId: string,
 	runId: string,
 	executionEpoch: number,

@@ -1,3 +1,5 @@
+import type { DbClient } from "@tedix/db/client";
+import { skillRuntimeDb } from "./db";
 import type { SkillRuntimeEnv } from "./env";
 import { wrapWorkflowBinding } from "@cloudflare/dynamic-workflows";
 import * as z from "zod";
@@ -203,7 +205,7 @@ export async function invokeControlWithConfirmation(input: {
 }
 
 export async function snapshotMatchesAdmission(
-	db: D1Database,
+	db: DbClient,
 	input: z.infer<typeof RunRequestSchema>,
 	runId: string,
 	runtimeEnvironment: SkillRunEnvironment,
@@ -243,7 +245,7 @@ export async function recoverFailedAdmission(
 	input: z.infer<typeof RunRequestSchema>,
 	runId: string,
 ): Promise<RunStatus | null> {
-	const failedRun = await getSkillRun(env.DB, runId);
+	const failedRun = await getSkillRun(skillRuntimeDb(), runId);
 	if (!failedRun) return null;
 	if (
 		!skillRunEnvironmentMatches(
@@ -255,14 +257,14 @@ export async function recoverFailedAdmission(
 	}
 	if (!isAdmissionCreateFailureMarker(failedRun)) return null;
 	const submissionReady = await ensureWorkflowSubmissionStarted({
-		db: env.DB,
+		db: skillRuntimeDb(),
 		runId,
 		organizationId: failedRun.orgId,
 		tediId: failedRun.tediId,
 	});
 	if (!submissionReady) return null;
 	const executionStarted = await hasWorkflowExecutionEpochStarted(
-		env.DB,
+		skillRuntimeDb(),
 		runId,
 		0,
 	);
@@ -294,7 +296,7 @@ export async function recoverFailedAdmission(
 	if (!status) return null;
 	const terminal = ["completed", "failed", "canceled"].includes(status);
 	await updateSkillRunAfterControl(
-		env.DB,
+		skillRuntimeDb(),
 		runId,
 		terminal ? "running" : status,
 		{
@@ -308,7 +310,7 @@ export async function recoverFailedAdmission(
 	if (terminal) {
 		const engineError = workflowEngineErrorText(accepted.error);
 		const submissionSettled = await settleWorkflowSubmissionBeforeTerminal({
-			db: env.DB,
+			db: skillRuntimeDb(),
 			runId,
 			organizationId: failedRun.orgId,
 			executionEpoch: failedRun.executionEpoch,
@@ -316,7 +318,7 @@ export async function recoverFailedAdmission(
 			error: engineError,
 		});
 		if (!submissionSettled) return "running";
-		await reconcileSkillRun(env.DB, runId, {
+		await reconcileSkillRun(skillRuntimeDb(), runId, {
 			status,
 			result: status === "completed" ? accepted.output : undefined,
 			error: status === "failed" ? engineError : null,

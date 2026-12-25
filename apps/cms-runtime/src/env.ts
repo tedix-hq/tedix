@@ -15,7 +15,6 @@ export interface Env
 	CMS_SITE_RESTORE_WORKFLOW: Workflow<
 		import("./cms-site-restore-workflow").CmsSiteRestoreParams
 	>;
-	PLATFORM_DB: D1Database;
 	SESSION: KVNamespace;
 	AI_SEARCH: TenantAiSearchNamespace;
 	WEBMCP_RATE_LIMITER: RateLimit;

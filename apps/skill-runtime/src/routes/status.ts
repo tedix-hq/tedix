@@ -1,3 +1,4 @@
+import { skillRuntimeDb } from "../db";
 import type { Hono } from "hono";
 import { logRuntimeFailure } from "../control-log";
 import {
@@ -50,7 +51,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 			return c.json({ error: "invalid_request" }, 400);
 		}
 		const run = await getSkillRun(
-			c.env.DB,
+			skillRuntimeDb(),
 			parsed.data.runId,
 			skillRunEnvironment(c.env.ENVIRONMENT),
 		);
@@ -76,7 +77,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 		let pausedAt: string | null = null;
 		const executionEpochStarted = run.restartRequestedAt
 			? await hasWorkflowExecutionEpochStarted(
-					c.env.DB,
+					skillRuntimeDb(),
 					run.runId,
 					run.executionEpoch,
 				)
@@ -84,7 +85,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 		const acceptedRestart =
 			run.executionEpoch > 0
 				? await resolveAcceptedWorkflowRestart({
-						db: c.env.DB,
+						db: skillRuntimeDb(),
 						runId: run.runId,
 						executionEpoch: run.executionEpoch,
 						restartCommandId: run.restartCommandId,
@@ -93,7 +94,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 				: null;
 		if (run.restartRequestedAt && acceptedRestart) {
 			const submissionReady = await ensureWorkflowRestartSubmissionAttempt({
-				db: c.env.DB,
+				db: skillRuntimeDb(),
 				runId: run.runId,
 				organizationId: run.orgId,
 				restartId: acceptedRestart.restartId,
@@ -112,7 +113,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 				});
 			}
 			const staged = await updateSkillRunAfterControl(
-				c.env.DB,
+				skillRuntimeDb(),
 				run.runId,
 				"queued",
 				{
@@ -123,7 +124,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 				},
 			);
 			if (!staged) {
-				const current = await getSkillRun(c.env.DB, run.runId);
+				const current = await getSkillRun(skillRuntimeDb(), run.runId);
 				if (!current) return c.json({ error: "not_found" }, 404);
 				return c.json({
 					status: current.status as RunStatus,
@@ -185,7 +186,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 							? "running"
 							: mapped;
 						const stagedAdmission = await updateSkillRunAfterControl(
-							c.env.DB,
+							skillRuntimeDb(),
 							run.runId,
 							admissionStatus,
 							{
@@ -195,7 +196,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 							},
 						);
 						if (!stagedAdmission) {
-							const current = await getSkillRun(c.env.DB, run.runId);
+							const current = await getSkillRun(skillRuntimeDb(), run.runId);
 							if (!current) return c.json({ error: "not_found" }, 404);
 							return c.json({
 								status: current.status as RunStatus,
@@ -226,7 +227,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 					if (run.restartRequestedAt && acceptedRestart) {
 						const executionEpochOutcome =
 							await getWorkflowExecutionEpochOutcome(
-								c.env.DB,
+								skillRuntimeDb(),
 								run.runId,
 								run.executionEpoch,
 							);
@@ -242,12 +243,12 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 						});
 						if (restartBarrier === "released") {
 							const cleared = await clearSkillRunRestartIntent(
-								c.env.DB,
+								skillRuntimeDb(),
 								run.runId,
 								run.executionEpoch,
 							);
 							if (!cleared) {
-								const current = await getSkillRun(c.env.DB, run.runId);
+								const current = await getSkillRun(skillRuntimeDb(), run.runId);
 								if (
 									!current ||
 									current.executionEpoch !== run.executionEpoch ||
@@ -274,7 +275,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 								: null;
 						const terminalSubmissionReady = terminalMapped
 							? await settleWorkflowSubmissionBeforeTerminal({
-									db: c.env.DB,
+									db: skillRuntimeDb(),
 									runId: run.runId,
 									organizationId: run.orgId,
 									executionEpoch: run.executionEpoch,
@@ -290,14 +291,18 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 								executionEpoch: run.executionEpoch,
 							});
 						} else {
-							const applied = await reconcileSkillRun(c.env.DB, run.runId, {
-								status: mapped,
-								result: mapped === "completed" ? engine.output : undefined,
-								error: mapped === "failed" ? errText : null,
-								expectedExecutionEpoch: run.executionEpoch,
-							});
+							const applied = await reconcileSkillRun(
+								skillRuntimeDb(),
+								run.runId,
+								{
+									status: mapped,
+									result: mapped === "completed" ? engine.output : undefined,
+									error: mapped === "failed" ? errText : null,
+									expectedExecutionEpoch: run.executionEpoch,
+								},
+							);
 							if (!applied) {
-								const current = await getSkillRun(c.env.DB, run.runId);
+								const current = await getSkillRun(skillRuntimeDb(), run.runId);
 								if (!current) return c.json({ error: "not_found" }, 404);
 								return c.json({
 									status: current.status as RunStatus,
@@ -333,7 +338,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 		}
 
 		if (TERMINAL.includes(status)) {
-			const fresh = await getSkillRun(c.env.DB, run.runId);
+			const fresh = await getSkillRun(skillRuntimeDb(), run.runId);
 			completedAt = fresh?.completedAt ?? null;
 			pausedAt = fresh?.pausedAt ?? null;
 		}

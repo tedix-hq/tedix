@@ -26,7 +26,6 @@ import { pruneExpiredOfficeSnapshots } from "@tedix/db/queries/office-activity/o
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	type D1SizeAlertEnv,
-	type D1SizeProbe,
 	reconcileD1SizeAlert,
 } from "../lib/d1-size-health";
 import { runD1Retention } from "../services/d1-retention-archive";
@@ -206,44 +205,36 @@ function d1RetentionCounts(
 	};
 }
 
-/** Measure logs D1, reconcile the size alerts, report megabytes. */
+/** Measure logs D1, reconcile the size alert, report megabytes. */
 export async function runD1SizeCheck(
-	env: Pick<CloudflareEnv, "DB" | "CORE_STORE"> & D1SizeAlertEnv,
+	env: Pick<CloudflareEnv, "CORE_STORE"> & D1SizeAlertEnv,
 	nowIso: string,
 ): Promise<Record<string, number>> {
 	const logs = logsDatabase(env);
-	const probes: D1SizeProbe[] = [
-		...(logs
-			? [
-					{
-						store: "logs" as const,
-						bytes: await readD1SizeBytes(createDbQueryClient(logs)),
-					},
-				]
-			: []),
-	];
-	const db = coreDb(env);
 	const numbers: Record<string, number> = {};
-	for (const probe of probes) {
-		const prefix = `d1${probe.store === "main" ? "Main" : "Logs"}`;
-		if (probe.bytes !== null)
-			numbers[`${prefix}SizeMb`] = Math.round(probe.bytes / 1e6);
-		try {
-			const { delivery } = await reconcileD1SizeAlert(db, env, probe, nowIso);
-			// Receipt of a page: proves which channel delivered it.
-			if (delivery) {
-				numbers[`${prefix}AlertEmailed`] = delivery.emailed ? 1 : 0;
-				numbers[`${prefix}AlertWebhookPosted`] = delivery.webhookPosted ? 1 : 0;
-			}
-		} catch (error) {
-			console.error(
-				JSON.stringify({
-					signal: "d1.size.alert_failed",
-					store: probe.store,
-					exception: safeExceptionTopology(error),
-				}),
-			);
+	if (!logs) return numbers;
+	const bytes = await readD1SizeBytes(createDbQueryClient(logs));
+	if (bytes !== null) numbers.d1LogsSizeMb = Math.round(bytes / 1e6);
+	try {
+		const { delivery } = await reconcileD1SizeAlert(
+			coreDb(env),
+			env,
+			bytes,
+			nowIso,
+		);
+		// Receipt of a page: proves which channel delivered it.
+		if (delivery) {
+			numbers.d1LogsAlertEmailed = delivery.emailed ? 1 : 0;
+			numbers.d1LogsAlertWebhookPosted = delivery.webhookPosted ? 1 : 0;
 		}
+	} catch (error) {
+		console.error(
+			JSON.stringify({
+				signal: "d1.size.alert_failed",
+				store: "logs",
+				exception: safeExceptionTopology(error),
+			}),
+		);
 	}
 	return numbers;
 }

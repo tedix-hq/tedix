@@ -216,7 +216,6 @@ export default {
 			async () => {
 				try {
 					const summary = await reconcileSkillRuns({
-						DB: env.DB,
 						WORKFLOWS: env.WORKFLOWS,
 						ENVIRONMENT: skillRunEnvironment(env.ENVIRONMENT),
 					});

@@ -55,12 +55,6 @@ let db: DbClient;
 const queryDb = () => db as unknown as DbQueryClient;
 const env = {
 	CORE_STORE: "postgres",
-	// Any accidental D1 access must fail on the Postgres path.
-	PLATFORM_DB: {
-		prepare() {
-			throw new Error("Postgres request touched D1");
-		},
-	} as unknown as D1Database,
 };
 
 beforeAll(async () => {

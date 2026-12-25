@@ -5,7 +5,7 @@ import {
 	type WorkflowStepConfig,
 } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	buildSurfaceUrl,
 	platformDomainForEnvironment,
@@ -125,7 +125,7 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 			options?: { retainPermitOnUnknownProcessOutcome: true },
 		) =>
 			withExactCmsSiteRestorePermit(
-				env.DB,
+				coreQueryDb(env),
 				{ siteId, slug: orgSlug, restoreEpoch },
 				operation,
 				options,
@@ -294,7 +294,10 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 				// Resolve the tenant's Site Builder starter slug. Absent/"tedix" => the
 				// historical default path (no template overlay; locked resync uses the
 				// tedix snapshot). Unknown slugs fail before a workspace is changed.
-				const templateSlug = await resolveTemplateSlug(env.DB, orgSlug);
+				const templateSlug = await resolveTemplateSlug(
+					coreQueryDb(env),
+					orgSlug,
+				);
 				const prepareWorkspace = (sandbox: CmsSandbox) =>
 					createSourceWorkspace(sandbox, {
 						env,

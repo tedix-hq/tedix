@@ -5,10 +5,7 @@ import type { Env } from "./env";
 
 /** Fresh storage authority; recovery does not require a human Descope tenant. */
 export async function readRecoveryAuthority(
-	env: Pick<
-		Env,
-		"CORE_STORE" | "CORE_HYPERDRIVE" | "PLATFORM_DB" | "TENANT_BUNDLES"
-	>,
+	env: Pick<Env, "CORE_STORE" | "CORE_HYPERDRIVE" | "TENANT_BUNDLES">,
 	slug: string,
 ): Promise<{
 	siteId: string;
