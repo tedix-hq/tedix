@@ -1,10 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { postgresClientView } from "../../core-store/client";
-import { coreStore, indexedIdPredicates } from "../../core-store/dialect";
-import { getLogStores } from "../../log-stores";
+import { getLogStores, isLogPartition } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { auditEvents } from "../../schema/audit-events";
+import { chunkForBoundParams } from "../../utils/batch";
 import { findLogArchiveRow } from "../../utils/log-archive";
 import {
 	readLogStores,
@@ -24,15 +24,13 @@ export async function readAuditStores<T>(
 	read: (store: DbQueryClient) => Promise<T>,
 	options: ReadLogStoresOptions = {},
 ): Promise<T[] | null> {
-	if (reading.has(db)) return null;
-	let queued: T[] = [];
-	if (coreStore(db) === "postgres") {
-		// Read pending first: delivery may remove it after writing the projection.
-		const outbox = postgresClientView(db as DbClient);
-		reading.add(outbox);
-		markAuditOutboxReader(outbox);
-		queued = [await read(outbox)];
-	}
+	// A log partition holds only its own rows: no pending delivery or other store.
+	if (reading.has(db) || isLogPartition(db)) return null;
+	// Read pending first: delivery may remove it after writing the projection.
+	const outbox = postgresClientView(db as DbClient);
+	reading.add(outbox);
+	markAuditOutboxReader(outbox);
+	const queued = [await read(outbox)];
 	const pages = await readLogStores(
 		db,
 		(store) => {
@@ -41,7 +39,6 @@ export async function readAuditStores<T>(
 		},
 		options,
 	);
-	if (!queued.length) return pages;
 	if (pages) return [...pages, ...queued];
 	const main = postgresClientView(db as DbClient);
 	reading.add(main);
@@ -53,8 +50,9 @@ export async function readProjectedAuditEventsByIds(
 	logs: DbQueryClient,
 	ids: readonly string[],
 ) {
-	const [first, ...rest] = indexedIdPredicates(logs, auditEvents.id, ids).map(
-		(predicate) => logs.select().from(auditEvents).where(predicate),
+	const [first, ...rest] = chunkForBoundParams([...new Set(ids)], 100).map(
+		(chunk) =>
+			logs.select().from(auditEvents).where(inArray(auditEvents.id, chunk)),
 	);
 	if (!first) return [];
 	return rest.length

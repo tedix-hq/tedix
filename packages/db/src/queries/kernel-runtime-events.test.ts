@@ -21,6 +21,7 @@ import {
 	updateKernelRuntimeEventMetadata,
 } from "./kernel-runtime-events/writes";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
+import { readPartitionAssistantReply } from "./kernel-runtime-events/partition-reads";
 import {
 	countKernelConversationTitleGuardEvents,
 	findKernelRunAssistantReply,
@@ -30,7 +31,7 @@ import { listHomeRunFinishedEvents } from "./kernel-runtime-events/home-run-fini
 import { listTediArtifacts } from "./kernel-runtime-events/artifact-reads";
 import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 
-it("indexes existing D1 replies without reading event rows at lookup time", async () => {
+it("indexes existing partition replies without reading event rows at lookup time", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec(`
@@ -84,13 +85,16 @@ it("indexes existing D1 replies without reading event rows at lookup time", asyn
 				},
 			}),
 		);
-		const reply = await findKernelRunAssistantReply(db, {
-			organizationId: "org",
-			conversationId: "conversation",
-			runId: "run",
-			messageId: "answer",
-			notBefore: "2026-01-01",
-		});
+		const reply = await readPartitionAssistantReply(
+			db,
+			{
+				organizationId: "org",
+				conversationId: "conversation",
+				runId: "run",
+				messageId: "answer",
+			},
+			"2026-01-01T00:00:00.000Z",
+		);
 		expect(reply).toEqual({ id: "b", createdAt: "2026-01-01 00:00:00" });
 		// SQLite 3.53 omits COVERING even though the bytecode reads only index
 		// columns. The top-one sort preserves text ordering for legacy timestamps.

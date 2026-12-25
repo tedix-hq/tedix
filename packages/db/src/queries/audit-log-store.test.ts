@@ -16,8 +16,8 @@ import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
 import type { OrganizationAuditEvent } from "./durable-sqlite/organization-log-rpc";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { configureLogStore } from "../log-stores";
+import type { DbClient } from "../client";
+import { configureLogStore, createLogPartitionClient } from "../log-stores";
 import { postgresClientView } from "../core-store/client";
 import { configureAuditDelivery } from "./audit-delivery-context";
 import {
@@ -64,24 +64,17 @@ import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 
 function store() {
 	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(auditEvents, auditMetadataRefs, logPartition),
-	);
+	sqlite.exec(schemaDdl(auditEvents, auditMetadataRefs, logPartition));
 	sqlite.exec(
 		"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
 	);
 	const binding = createD1Facade(sqlite);
-	return { sqlite, binding, db: createDbClient(binding) };
+	return {
+		sqlite,
+		binding,
+		db: createLogPartitionClient(binding) as DbClient,
+	};
 }
-
-function logStores() {
-	const main = store();
-	const logs = store();
-	configureLogStore(main.db, { LOGS_DB: logs.binding });
-	return { main, logs };
-}
-
-const coreDialects = ["d1", "postgres"] as const;
 
 async function compactionStores(
 	onTestFinished: (cleanup: () => void | Promise<void>) => void,
@@ -98,12 +91,39 @@ async function compactionStores(
 	);
 	return { main, logs };
 }
-type CoreDialect = (typeof coreDialects)[number];
+/** A core store with its pending-delivery view, and no logs database yet. */
+async function coreAuditStore() {
+	const main = await createMigratedPostgres();
+	const logs = store();
+	const another = store();
+	return {
+		main,
+		logs,
+		another,
+		configure(
+			bindings: object,
+			archives: readonly LogArchiveSource[] = [],
+		): void {
+			configureLogStore(
+				main.db,
+				bindings,
+				archives,
+				postgresClientView(main.db),
+			);
+		},
+		async close() {
+			logs.sqlite.close();
+			another.sqlite.close();
+			await main.close();
+		},
+	};
+}
 
-async function auditCore(dialect: CoreDialect) {
-	if (dialect === "postgres") return createMigratedPostgres();
-	const { db, sqlite } = store();
-	return { db, close: () => sqlite.close() };
+async function coreIds(
+	main: Awaited<ReturnType<typeof createMigratedPostgres>>,
+) {
+	const rows = await main.pg.select({ id: coreEvents.id }).from(coreEvents);
+	return rows.map((row) => row.id).sort();
 }
 
 async function scopedCoreBindings(
@@ -163,8 +183,11 @@ const event = {
 };
 
 describe("optional audit log store", () => {
-	it("fills filtered archive pages before applying the limit and offset", async () => {
-		const main = store();
+	it("fills filtered archive pages before applying the limit and offset", async ({
+		onTestFinished,
+	}) => {
+		const { main, configure, close } = await coreAuditStore();
+		onTestFinished(close);
 		const timestamp = new Date("2026-01-01T00:00:00Z");
 		const cursor = { timestamp: timestamp.toISOString(), id: "8" };
 		const boundary = `${cursor.timestamp}\u0000${cursor.id}`;
@@ -200,7 +223,7 @@ describe("optional audit log store", () => {
 				};
 			},
 		};
-		configureLogStore(main.db, {}, [source]);
+		configure({}, [source]);
 
 		const result = await searchAuditEvents(main.db, {
 			...event,
@@ -343,48 +366,13 @@ describe("optional audit log store", () => {
 		).toEqual([{ id: "fresh-approval" }, { id: "fresh-expiry" }]);
 	});
 
-	it("persists access denials with full attribution when the dictionary is overloaded", async () => {
-		const { main, logs } = logStores();
-		const prepare = main.binding.prepare.bind(main.binding);
-		vi.spyOn(main.binding, "prepare").mockImplementation((query) => {
-			if (query.includes("audit_metadata_refs"))
-				throw new Error("D1_ERROR: database is overloaded");
-			return prepare(query);
-		});
-		await insertAuditEvent(main.db, {
-			...event,
-			id: "denied",
-			action: "mcp.access.denied",
-		});
-		expect(
-			main.sqlite
-				.prepare(
-					"SELECT action, metadata FROM audit_events WHERE id = 'denied'",
-				)
-				.get(),
-		).toEqual({
-			action: "mcp.access.denied",
-			metadata: JSON.stringify({
-				appId: "app-example",
-				clientId: "client-example",
-			}),
-		});
-		expect(
-			logs.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-		).toEqual({ n: 0 });
-		main.sqlite.close();
-		logs.sqlite.close();
-	});
-
-	it("redirects execution telemetry while retaining authority, payments and batch audit in main", async () => {
-		const main = store();
-		const logs = store();
-		await insertAuditEvent(main.db, {
-			...event,
-			id: "legacy",
-			occurredAt: new Date("2026-10-06T12:00:00Z"),
-		});
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+	it("redirects execution telemetry while retaining authority, payments and batch audit in main", async ({
+		onTestFinished,
+	}) => {
+		const { main, logs, configure, close } = await coreAuditStore();
+		onTestFinished(close);
+		await insertAuditEvent(main.db, { ...event, id: "legacy" });
+		configure({ LOGS_DB: logs.binding });
 		await insertAuditEvent(main.db, { ...event, id: "telemetry" });
 		const retained = [
 			"mcp.payment.required",
@@ -398,28 +386,12 @@ describe("optional audit log store", () => {
 			buildInsertAuditEventStatement(main.db, { ...event, id: "batch" })
 				.statement,
 		]);
-		expect(
-			main.sqlite.prepare("SELECT id FROM audit_events ORDER BY id").all(),
-		).toEqual([...retained, "batch", "legacy"].sort().map((id) => ({ id })));
+		expect(await coreIds(main)).toEqual(
+			[...retained, "batch", "legacy"].sort(),
+		);
 		expect(logs.sqlite.prepare("SELECT id FROM audit_events").all()).toEqual([
 			{ id: "telemetry" },
 		]);
-		const table = getD1RetentionTableSpec("audit_events")!;
-		const cutoff = d1RetentionPolicyCutoff(
-			table,
-			new Date("2026-10-21T12:00:00Z"),
-			{ keepDays: 90 },
-		);
-		const expired = (await readD1RetentionPage(main.db, table, null)).filter(
-			(row) => isD1RetentionExpired(table, row.timestamp, cutoff, row.action),
-		);
-		const copied = await copyD1RetentionRowsToLogs(logs.db, table, expired);
-		const verification = verifyD1LogsCopy(table, expired, copied);
-		expect(verification.missing).toEqual([]);
-		expect(verification.mismatched).toEqual([]);
-		expect(await deleteD1RetentionRows(main.db, table, expired, cutoff)).toBe(
-			1,
-		);
 		const resource = await getAuditEventsByResource(
 			main.db,
 			event.organizationId,
@@ -433,14 +405,12 @@ describe("optional audit log store", () => {
 			"legacy",
 			"telemetry",
 		]);
-		expect(resource.find(({ id }) => id === "legacy")?.metadata).toEqual({
-			appId: "app-example",
-			clientId: "client-example",
-		});
 	});
 
-	it("combines analytics from main and logs", async () => {
-		const { main, logs } = logStores();
+	it("combines analytics from main and logs", async ({ onTestFinished }) => {
+		const { main, logs, configure, close } = await coreAuditStore();
+		onTestFinished(close);
+		configure({ LOGS_DB: logs.binding });
 		await insertAuditEvent(main.db, {
 			...event,
 			id: "old",
@@ -486,14 +456,19 @@ describe("optional audit log store", () => {
 			codeExecutions: 0,
 		});
 		expect(freshness.latestRow?.action).toBe("mcp.access.denied");
-		main.sqlite.close();
-		logs.sqlite.close();
 	});
 
-	it("preserves audit search across rotation with duplicates and tenant scope", async () => {
-		const main = store();
-		const old = store();
-		const active = store();
+	it("preserves audit search across rotation with duplicates and tenant scope", async ({
+		onTestFinished,
+	}) => {
+		const {
+			main,
+			logs: old,
+			another: active,
+			configure,
+			close,
+		} = await coreAuditStore();
+		onTestFinished(close);
 		await insertAuditEvent(old.db, {
 			...event,
 			id: "old",
@@ -514,10 +489,7 @@ describe("optional audit log store", () => {
 			id: "new",
 			occurredAt: new Date("2026-01-03"),
 		});
-		configureLogStore(main.db, {
-			LOGS_DB: active.binding,
-			LOGS_DB_9: old.binding,
-		});
+		configure({ LOGS_DB: active.binding, LOGS_DB_9: old.binding });
 		const result = await searchAuditEvents(main.db, {
 			organizationId: event.organizationId,
 			limit: 2,
@@ -540,44 +512,36 @@ describe("optional audit log store", () => {
 	});
 });
 
-it.each(coreDialects)(
-	"applies the same tied timestamp cursor in %s core and LOGS_DB before merging",
-	async (dialect) => {
-		const main = await auditCore(dialect);
-		const logs = store();
-		try {
-			for (const [db, ids] of [
-				[main.db, ["d", "b"]],
-				[logs.db, ["e", "c", "a"]],
-			] as const) {
-				for (const id of ids)
-					await insertAuditEvent(db, {
-						...event,
-						id,
-						occurredAt: new Date("2026-01-01T00:00:00Z"),
-					});
-			}
-			configureLogStore(
-				main.db,
-				{ LOGS_DB: logs.binding },
-				[],
-				dialect === "postgres" ? postgresClientView(main.db) : undefined,
-			);
-			const result = await searchAuditEvents(main.db, {
-				organizationId: event.organizationId,
-				limit: 2,
-				cursor: { timestamp: "2026-01-01T00:00:00Z", id: "d" },
+it("applies the same tied timestamp cursor in the core store and LOGS_DB before merging", async ({
+	onTestFinished,
+}) => {
+	const { main, logs, configure, close } = await coreAuditStore();
+	onTestFinished(close);
+	for (const [db, ids] of [
+		[main.db, ["d", "b"]],
+		[logs.db, ["e", "c", "a"]],
+	] as const) {
+		for (const id of ids)
+			await insertAuditEvent(db, {
+				...event,
+				id,
+				occurredAt: new Date("2026-01-01T00:00:00Z"),
 			});
-			expect(result.data.map((row) => row.id)).toEqual(["c", "b"]);
-		} finally {
-			logs.sqlite.close();
-			await main.close();
-		}
-	},
-);
+	}
+	configure({ LOGS_DB: logs.binding });
+	const result = await searchAuditEvents(main.db, {
+		organizationId: event.organizationId,
+		limit: 2,
+		cursor: { timestamp: "2026-01-01T00:00:00Z", id: "d" },
+	});
+	expect(result.data.map((row) => row.id)).toEqual(["c", "b"]);
+});
 
-it("finds an audit event by ID beyond the newest archive page", async () => {
-	const main = store();
+it("finds an audit event by ID beyond the newest archive page", async ({
+	onTestFinished,
+}) => {
+	const { main, configure, close } = await coreAuditStore();
+	onTestFinished(close);
 	const archived = { ...event, id: "old" };
 	const readPage = vi.fn(async ({ cursor }: LogArchiveReadRequest) =>
 		cursor === "older"
@@ -591,27 +555,23 @@ it("finds an audit event by ID beyond the newest archive page", async () => {
 					nextCursor: "older",
 				},
 	);
-	configureLogStore(main.db, {}, [
+	configure({}, [
 		{
 			listPartitions: async () => [],
 			readPage: readPage as LogArchiveSource["readPage"],
 			receipt: async () => null,
 		},
 	]);
-	try {
-		expect(
-			await readAuditEventById(main.db, event.organizationId, archived.id),
-		).toEqual(archived);
-		expect(readPage).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				table: "audit_events",
-				ownerId: event.organizationId,
-				cursor: "older",
-			}),
-		);
-	} finally {
-		main.sqlite.close();
-	}
+	expect(
+		await readAuditEventById(main.db, event.organizationId, archived.id),
+	).toEqual(archived);
+	expect(readPage).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			table: "audit_events",
+			ownerId: event.organizationId,
+			cursor: "older",
+		}),
+	);
 });
 
 it("keeps core audit delivery atomic and pending until both stores confirm", async ({

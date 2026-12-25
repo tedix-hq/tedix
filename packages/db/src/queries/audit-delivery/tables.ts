@@ -1,4 +1,4 @@
-import { coreStore } from "../../core-store/dialect";
+import { isLogPartition } from "../../log-stores";
 import { auditEvents as logEvents } from "../../schema/audit-events";
 import {
 	auditDeliveryOutbox as coreOutbox,
@@ -17,13 +17,13 @@ export function coreAuditWriteTable(db: object) {
 	return auditDeliveryBindings(db) ? coreOutbox : coreEvents;
 }
 
-/** The core outbox or ledger on Postgres; the audit log in a SQLite log partition. */
+/** The core outbox or ledger, or the audit log of a SQLite log partition. */
 export function auditWriteTable(db: object) {
-	return coreStore(db) === "postgres" ? coreAuditWriteTable(db) : logEvents;
+	return isLogPartition(db) ? logEvents : coreAuditWriteTable(db);
 }
 
 export function auditReadTable(db: object) {
-	if (coreStore(db) !== "postgres") return logEvents;
+	if (isLogPartition(db)) return logEvents;
 	return outboxReaders.has(db) ? coreOutbox : coreEvents;
 }
 

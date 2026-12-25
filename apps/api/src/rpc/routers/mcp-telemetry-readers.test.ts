@@ -1,8 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { gzipSync } from "node:zlib";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { configureLogStore } from "@tedix/db/log-stores";
+import {
+	configureLogStore,
+	createLogPartitionClient,
+} from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditEvents } from "@tedix/db/schema/audit-events";
@@ -73,17 +75,20 @@ it("reads recent Logpush and historical D1 telemetry through the org-scoped read
 			["older", org],
 			["foreign-older", other],
 		] as const) {
-			await insertAuditEvent(createDbClient(logsBinding), {
-				id,
-				organizationId,
-				actorId,
-				actorType: "service",
-				action,
-				resourceType,
-				resourceId: id,
-				occurredAt: new Date("2026-11-15T12:00:00Z"),
-				metadata: { traceId, executionId },
-			});
+			await insertAuditEvent(
+				createLogPartitionClient(logsBinding) as typeof db,
+				{
+					id,
+					organizationId,
+					actorId,
+					actorType: "service",
+					action,
+					resourceType,
+					resourceId: id,
+					occurredAt: new Date("2026-11-15T12:00:00Z"),
+					metadata: { traceId, executionId },
+				},
+			);
 		}
 		configureLogStore(db, { LOGS_DB: logsBinding }, [], postgresClientView(db));
 		const context = {

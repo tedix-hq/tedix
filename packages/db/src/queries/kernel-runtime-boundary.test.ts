@@ -26,6 +26,11 @@ import {
 	KernelRuntimeEventConflictError,
 } from "./kernel-runtime-events/writes";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
+import {
+	hasPartitionTediEvent,
+	listPartitionKernelRuntimeEvents,
+	listPartitionTediEvents,
+} from "./kernel-runtime-events/partition-reads";
 import { insertTediRuntimeEvent } from "./tedi-runtime-event-writes";
 import { listPartitionTediRuntimeEvents } from "./tedi-runtime-event-partitions";
 import {
@@ -225,15 +230,14 @@ describe("kernel runtime query boundary", () => {
 		`);
 		const statements = captureStatements(sqlite);
 		await expect(
-			listKernelRuntimeEvents(db, {
+			listPartitionKernelRuntimeEvents(db, {
 				organizationId: "org-1",
 				conversationId: "conversation-1",
 				runIdNull: true,
 				order: "asc",
-				limit: 1,
-				offset: 1,
+				limit: 2,
 			}),
-		).resolves.toMatchObject([{ id: "b" }]);
+		).resolves.toMatchObject([{ id: "a" }, { id: "b" }]);
 		const plan = queryPlan(sqlite, statements.at(-1)!);
 		expect(plan).toContain(
 			"USING INDEX idx_kernel_runtime_events_conversation_run_created (organization_id=? AND conversation_id=? AND run_id=?)",
@@ -403,16 +407,16 @@ describe("run-scoped runtime event reads under production statistics", () => {
 			runId: "run-1",
 			kinds: ["run.started", "run.completed", "run.failed", "run.canceled"],
 		} as const;
-		await expect(hasTediRuntimeEvent(db, input)).resolves.toBe(true);
+		await expect(hasPartitionTediEvent(db, input)).resolves.toBe(true);
 		const statement = statements.at(-1)!;
 		expect(queryPlan(sqlite, statement)).toContain(
 			"USING COVERING INDEX idx_tedi_runtime_events_org_run_kind_cursor (organization_id=? AND tedi_id=? AND run_id=? AND kind=?)",
 		);
 		await expect(
-			hasTediRuntimeEvent(db, { ...input, organizationId: "org-2" }),
+			hasPartitionTediEvent(db, { ...input, organizationId: "org-2" }),
 		).resolves.toBe(false);
 		await expect(
-			hasTediRuntimeEvent(db, { ...input, kinds: ["message.completed"] }),
+			hasPartitionTediEvent(db, { ...input, kinds: ["message.completed"] }),
 		).resolves.toBe(false);
 	});
 
@@ -436,7 +440,7 @@ describe("run-scoped runtime event reads under production statistics", () => {
 			limit: 1,
 		} satisfies Parameters<typeof listPartitionTediRuntimeEvents>[1];
 		for (const read of [
-			listTediRuntimeEvents,
+			listPartitionTediEvents,
 			listPartitionTediRuntimeEvents,
 		]) {
 			await expect(read(db, input)).resolves.toMatchObject([{ id: "e-2" }]);

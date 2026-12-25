@@ -533,7 +533,9 @@ export function analyzeNativeQueries(files: SourceFile[]): string[] {
  */
 const SQLITE_QUERY_STORES: Record<string, string> = {
 	"agent-session-turn-reads.ts": "D1 log partitions",
+	"analytics-audit/partition-sql.ts": "D1 log partitions",
 	"artifact-partition-reads.ts": "D1 log partitions",
+	"audit-delivery/tables.ts": "D1 log partitions",
 	"audit/compaction.ts": "D1 log partitions",
 	"billing/active-agent-activity.ts": "D1 log partitions",
 	"billing/provider-cost-evidence.ts": "D1 log partitions",
@@ -548,6 +550,7 @@ const SQLITE_QUERY_STORES: Record<string, string> = {
 	"external-agent-identity/attribution.ts": "D1 log partitions",
 	"factories/email-delivery.ts": "D1 log partitions",
 	"kernel-requests/requests.ts": "D1 log partitions",
+	"kernel-runtime-events/partition-reads.ts": "D1 log partitions",
 	"kernel-runtime-events/steering-partition-reads.ts": "D1 log partitions",
 	"log-partitions.ts": "D1 log partitions",
 	"provider-executions.ts": "D1 log partitions",

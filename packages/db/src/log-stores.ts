@@ -27,6 +27,19 @@ export interface LogStores {
 }
 
 const logStores = new WeakMap<object, LogStores>();
+const logPartitions = new WeakSet<object>();
+
+/** A client over one SQLite log partition. */
+export function createLogPartitionClient(binding: D1Database): DbQueryClient {
+	const partition = createDbQueryClient(binding);
+	logPartitions.add(partition);
+	return partition;
+}
+
+/** True for a client that reads one SQLite log partition. */
+export function isLogPartition(db: object): boolean {
+	return logPartitions.has(db);
+}
 
 /**
  * The plain main store for `db`. A registered client keeps its main: on the
@@ -59,7 +72,7 @@ export function configureLogStore(
 		.flatMap(([binding, value]: [string, D1Database]) => {
 			if (seen.has(value)) return [];
 			seen.add(value);
-			return [{ binding, db: createDbQueryClient(value) }];
+			return [{ binding, db: createLogPartitionClient(value) }];
 		});
 	if (!partitions.length && !archives.length) return;
 	logStores.set(db, {

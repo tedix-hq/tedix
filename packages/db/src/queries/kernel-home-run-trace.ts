@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { jsonRead } from "../core-store/dialect";
+import { auditSqlFor } from "./analytics-audit/store-sql";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadTable } from "./audit-delivery/tables";
 import { kernelWakeQueue, workstationLeases } from "../schema-pg/core";
@@ -34,10 +34,11 @@ export async function listHomeRunAuditReferences(
 	);
 	if (pages) return mergeLogStoreRows(pages, { limit: input.limit });
 	const auditEvents = auditReadTable(db);
+	const traceId = auditSqlFor(db).text(auditEvents.metadata, ["traceId"]);
 	return db
 		.select({
 			id: auditEvents.id,
-			traceId: sql<string>`${jsonRead(db, auditEvents.metadata, ["traceId"])}`,
+			traceId: sql<string>`${traceId}`,
 		})
 		.from(auditEvents)
 		.where(
@@ -45,7 +46,7 @@ export async function listHomeRunAuditReferences(
 				eq(auditEvents.organizationId, input.organizationId),
 				gte(auditEvents.timestamp, input.from),
 				lte(auditEvents.timestamp, input.to),
-				sql`${jsonRead(db, auditEvents.metadata, ["traceId"])} IN (${sql.join(
+				sql`${traceId} IN (${sql.join(
 					input.childRunIds.map((id) => sql`${id}`),
 					sql`, `,
 				)})`,

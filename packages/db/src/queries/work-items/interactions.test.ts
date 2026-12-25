@@ -7,8 +7,8 @@ import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { routeWorkOwnershipRequest } from "./route-ownership-request";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { configureLogStore } from "../../log-stores";
+import type { DbClient } from "../../client";
+import { configureLogStore, createLogPartitionClient } from "../../log-stores";
 import { searchAuditEvents } from "../audit/search";
 import type { DbQueryClient } from "../../query-client";
 import { postgresClientView } from "../../core-store/client";
@@ -1178,7 +1178,9 @@ describe("obsolete Work interactions", () => {
 		).toBe(0);
 		expect(await count(f.engine, "audit_delivery_outbox")).toBe(0);
 		const receipt = (
-			await expiryReceipts(createDbClient(createD1Facade(logs)))
+			await expiryReceipts(
+				createLogPartitionClient(createD1Facade(logs)) as DbClient,
+			)
 		)[0]!;
 		const input = {
 			orgId: "org",

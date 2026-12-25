@@ -1,15 +1,15 @@
 import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { jsonRead } from "../../core-store/pg-sql";
+import { getLogStores } from "../../log-stores";
 import {
 	type KernelConversation,
 	type KernelConversationOrigin,
 } from "../../schema/kernel-conversations";
-import { kernelConversations } from "../../schema-pg/core";
-import { kernelRuntimeEvents } from "../../schema/runtime-event-ledgers";
+import { kernelConversations, kernelRuntimeEvents } from "../../schema-pg/core";
 import { mergeLogStoreRows, readLogStores } from "../../utils/log-store";
 import type { DbQueryClient } from "../../query-client";
+import { readPartitionOpeningTurns } from "../kernel-runtime-events/partition-reads";
 
 type ConversationCreation = Pick<
 	KernelConversation,
@@ -28,39 +28,46 @@ export async function listKernelConversationOpeningTurns(
 	conversations: readonly [ConversationCreation, ...ConversationCreation[]],
 ) {
 	const read = async (store: DbQueryClient) => {
-		const events = coreTable(store, kernelRuntimeEvents);
 		const statement = ({ conversationId, createdAt }: ConversationCreation) =>
 			store
 				.select({
-					id: events.id,
-					conversationId: events.conversationId,
-					createdAt: events.createdAt,
-					origin: jsonRead(store, events.payload, ["origin"]).as("origin"),
-					authorType: jsonRead(store, events.payload, ["author", "type"]).as(
-						"author_type",
+					id: kernelRuntimeEvents.id,
+					conversationId: kernelRuntimeEvents.conversationId,
+					createdAt: kernelRuntimeEvents.createdAt,
+					origin: jsonRead(kernelRuntimeEvents.payload, ["origin"]).as(
+						"origin",
 					),
-					authorId: jsonRead(store, events.payload, ["author", "id"]).as(
+					authorType: jsonRead(kernelRuntimeEvents.payload, [
+						"author",
+						"type",
+					]).as("author_type"),
+					authorId: jsonRead(kernelRuntimeEvents.payload, ["author", "id"]).as(
 						"author_id",
 					),
 				})
-				.from(events)
+				.from(kernelRuntimeEvents)
 				.where(
 					and(
-						eq(events.organizationId, organizationId),
-						eq(events.conversationId, conversationId),
-						lte(events.createdAt, createdAt),
-						eq(events.kind, "message.received"),
-						sql`${jsonRead(store, events.payload, ["role"])} = 'user'`,
+						eq(kernelRuntimeEvents.organizationId, organizationId),
+						eq(kernelRuntimeEvents.conversationId, conversationId),
+						lte(kernelRuntimeEvents.createdAt, createdAt),
+						eq(kernelRuntimeEvents.kind, "message.received"),
+						sql`${jsonRead(kernelRuntimeEvents.payload, ["role"])} = 'user'`,
 					),
 				)
-				.orderBy(asc(events.createdAt))
+				.orderBy(asc(kernelRuntimeEvents.createdAt))
 				.limit(2);
 		const [first, ...rest] = conversations;
 		return (
 			await store.batch([statement(first), ...rest.map(statement)])
 		).flat();
 	};
-	const pages = await readLogStores(db, read);
+	const main = getLogStores(db)?.main;
+	const pages = await readLogStores(db, (store) =>
+		store === main
+			? read(store)
+			: readPartitionOpeningTurns(store, organizationId, conversations),
+	);
 	return pages ? mergeLogStoreRows(pages) : read(db);
 }
 

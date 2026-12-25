@@ -1,7 +1,6 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { getLogStores } from "../../log-stores";
-import { coreStore, jsonRead, likeText } from "../../core-store/dialect";
 import { readAuditStores } from "../audit-delivery/read";
 import { auditExpressions, withAuditMetadataRefs } from "./expressions";
 import type {
@@ -14,6 +13,7 @@ export async function listAnalyticsExecutionAuditRows(
 	input: { executionId: string; organizationId?: string },
 ): Promise<AnalyticsAuditDrilldownRow[]> {
 	const {
+		dialect,
 		auditEvents,
 		auditTimestamp,
 		auditMetadataNumeric,
@@ -56,7 +56,7 @@ export async function listAnalyticsExecutionAuditRows(
 			.from(auditEvents)
 			.where(
 				and(
-					sql`${jsonRead(db, auditEvents.metadata, ["executionId"])} = ${input.executionId}`,
+					sql`${dialect.text(auditEvents.metadata, ["executionId"])} = ${input.executionId}`,
 					inArray(auditEvents.action, [
 						"mcp.code.execute",
 						"mcp.code.error",
@@ -74,7 +74,7 @@ export async function listAnalyticsTraceActivity(
 	db: DbQueryClient,
 	input: { traceId: string; organizationId?: string },
 ): Promise<(AnalyticsAuditActivityRow & { id: string })[]> {
-	const { auditEvents, auditActivityFields, optionalOrganization } =
+	const { dialect, auditEvents, auditActivityFields, optionalOrganization } =
 		auditExpressions(db);
 	const pages = await readAuditStores(
 		db,
@@ -93,11 +93,8 @@ export async function listAnalyticsTraceActivity(
 			.from(auditEvents)
 			.where(
 				and(
-					// The Pg scaffold does not yet generate trace_id; retain D1's index.
-					coreStore(db) === "postgres"
-						? sql`${jsonRead(db, auditEvents.metadata, ["traceId"])} = ${input.traceId}`
-						: eq(auditEvents.traceId, input.traceId),
-					likeText(db, auditEvents.action, "mcp.%"),
+					dialect.traceIs(auditEvents, input.traceId),
+					dialect.like(auditEvents.action, "mcp.%"),
 					optionalOrganization(input.organizationId),
 				),
 			)

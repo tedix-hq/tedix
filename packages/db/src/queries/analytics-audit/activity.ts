@@ -1,5 +1,4 @@
 import { and, desc, sql } from "drizzle-orm";
-import { likeText } from "../../core-store/dialect";
 import { readAuditStores } from "../audit-delivery/read";
 import {
 	auditExpressions,
@@ -18,7 +17,7 @@ export async function listRecentAnalyticsAuditActivity(
 		limit: number;
 	},
 ): Promise<AnalyticsAuditActivityRow[]> {
-	const { auditEvents, auditActivityFields, optionalActivityScope } =
+	const { dialect, auditEvents, auditActivityFields, optionalActivityScope } =
 		auditExpressions(db);
 	const pages = await readAuditStores(
 		db,
@@ -37,7 +36,7 @@ export async function listRecentAnalyticsAuditActivity(
 			.from(auditEvents)
 			.where(
 				and(
-					likeText(db, auditEvents.action, "mcp.%"),
+					dialect.like(auditEvents.action, "mcp.%"),
 					...optionalActivityScope(refs, input),
 				),
 			)
@@ -57,7 +56,7 @@ export async function listAnalyticsAuditActivityWindow(
 		limit: number;
 	},
 ): Promise<AnalyticsAuditActivityRow[]> {
-	const { auditEvents, auditActivityFields, optionalActivityScope } =
+	const { dialect, auditEvents, auditActivityFields, optionalActivityScope } =
 		auditExpressions(db);
 	const pages = await readAuditStores(
 		db,
@@ -80,7 +79,7 @@ export async function listAnalyticsAuditActivityWindow(
 			.from(auditEvents)
 			.where(
 				and(
-					likeText(db, auditEvents.action, "mcp.%"),
+					dialect.like(auditEvents.action, "mcp.%"),
 					sql`${auditEvents.timestamp} >= ${auditWindowTime(db, input.startSeconds)}`,
 					sql`${auditEvents.timestamp} <= ${auditWindowTime(db, input.endSeconds)}`,
 					...optionalActivityScope(refs, input),

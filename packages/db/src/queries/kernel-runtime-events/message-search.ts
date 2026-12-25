@@ -1,41 +1,26 @@
 import { sql } from "drizzle-orm";
-import {
-	anyIds,
-	containsText,
-	coreStore,
-	jsonRead,
-} from "../../core-store/dialect";
-import type { DbQueryClient } from "../../query-client";
-import type {
-	KernelRuntimeEvent,
-	kernelRuntimeEvents,
-} from "../../schema/runtime-event-ledgers";
+import { anyIds, containsText, jsonRead } from "../../core-store/pg-sql";
+import type { KernelRuntimeEvent } from "../../schema/runtime-event-ledgers";
+import { kernelRuntimeEvents } from "../../schema-pg/core";
 
-const D1_IN_LIST_CHUNK = 50;
+const SEARCH_BATCH_SIZE = 50;
 
 export type KernelMessageSearch = { conversationIds: string[]; query: string };
 
 export function assertMessageSearchBatch(search: KernelMessageSearch): void {
-	if (search.conversationIds.length > D1_IN_LIST_CHUNK)
+	if (search.conversationIds.length > SEARCH_BATCH_SIZE)
 		throw new Error("Search up to 50 conversations per batch");
 }
 
-export function messageSearchConditions(
-	db: DbQueryClient,
-	table: typeof kernelRuntimeEvents,
-	search: KernelMessageSearch,
-) {
-	const text = sql`coalesce(${table.delta}, ${jsonRead(db, table.payload, ["content"])}, ${jsonRead(db, table.payload, ["text"])}, ${jsonRead(db, table.payload, ["message", "content"])}, '')`;
-	// Match SQLite's ASCII-only lower() behavior on Postgres.
-	const folded =
-		coreStore(db) === "postgres"
-			? sql`translate(${text}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`
-			: sql`lower(${text})`;
+export function messageSearchConditions(search: KernelMessageSearch) {
+	const { delta, payload, conversationId } = kernelRuntimeEvents;
+	const text = sql`coalesce(${delta}, ${jsonRead(payload, ["content"])}, ${jsonRead(payload, ["text"])}, ${jsonRead(payload, ["message", "content"])}, '')`;
+	// Fold ASCII only, as the archive matcher's partitions do.
+	const folded = sql`translate(${text}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
 	return [
 		// bound-params: the caller checks the conversation batch with assertMessageSearchBatch.
-		anyIds(db, table.conversationId, search.conversationIds),
+		anyIds(conversationId, search.conversationIds),
 		containsText(
-			db,
 			folded,
 			search.query.replace(/[A-Z]/g, (char) => char.toLowerCase()),
 		),

@@ -10,13 +10,10 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	kernelRuntimeEvents as d1KernelRuntimeEvents,
-	type KernelRuntimeEvent,
-} from "../../schema/runtime-event-ledgers";
+import { type KernelRuntimeEvent } from "../../schema/runtime-event-ledgers";
+import { kernelRuntimeEvents } from "../../schema-pg/core";
+import { getLogStores } from "../../log-stores";
 import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
@@ -32,6 +29,7 @@ import {
 	type KernelMessageSearch,
 	messageSearchConditions,
 } from "./message-search";
+import { listPartitionKernelRuntimeEvents } from "./partition-reads";
 
 export async function listKernelRuntimeEvents(
 	db: DbQueryClient,
@@ -56,7 +54,6 @@ export async function listKernelRuntimeEvents(
 		offset?: number;
 	} & TenantScope,
 ): Promise<KernelRuntimeEvent[]> {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
 	if (input.messageSearch) assertMessageSearchBatch(input.messageSearch);
 	if (input.kinds?.length === 0) return [];
@@ -69,17 +66,22 @@ export async function listKernelRuntimeEvents(
 			: createdBefore;
 	// Rows older than the retention keep window live in the logs database or R2 archive.
 	// Each store applies the same filters; offset applies to the merged set.
+	const main = getLogStores(db)?.main;
 	const pages = await readLogStoresAndArchives(
 		db,
-		(store) =>
-			listKernelRuntimeEvents(store, {
+		(store) => {
+			const page = {
 				...input,
 				limit:
 					input.limit === undefined
 						? undefined
 						: input.limit + (input.offset ?? 0),
 				offset: undefined,
-			}),
+			};
+			return store === main
+				? listKernelRuntimeEvents(store, page)
+				: listPartitionKernelRuntimeEvents(store, page);
+		},
 		{
 			to: createdBefore,
 			readArchive: async (source) => {
@@ -131,11 +133,8 @@ export async function listKernelRuntimeEvents(
 			limit: input.limit,
 			offset: input.offset,
 		});
-	// Match SQLite's binary ID ordering in Postgres and the archive.
-	const eventId =
-		coreStore(db) === "postgres"
-			? sql`${kernelRuntimeEvents.id} collate "C"`
-			: sql`${kernelRuntimeEvents.id}`;
+	// Match the partitions' and archive's binary ID ordering.
+	const eventId = sql`${kernelRuntimeEvents.id} collate "C"`;
 	const conditions = [
 		...(input.organizationId
 			? [eq(kernelRuntimeEvents.organizationId, input.organizationId)]
@@ -149,7 +148,7 @@ export async function listKernelRuntimeEvents(
 				? [isNull(kernelRuntimeEvents.runId)]
 				: []),
 		...(input.messageSearch
-			? messageSearchConditions(db, kernelRuntimeEvents, input.messageSearch)
+			? messageSearchConditions(input.messageSearch)
 			: []),
 		...(input.id ? [eq(kernelRuntimeEvents.id, input.id)] : []),
 		...(input.kind ? [eq(kernelRuntimeEvents.kind, input.kind)] : []),
@@ -183,9 +182,6 @@ export async function listKernelRuntimeEvents(
 		return query.limit(input.limit).offset(input.offset);
 	}
 	if (input.limit !== undefined) return query.limit(input.limit);
-	if (input.offset)
-		return coreStore(db) === "postgres"
-			? query.offset(input.offset)
-			: query.limit(-1).offset(input.offset);
+	if (input.offset) return query.offset(input.offset);
 	return query;
 }

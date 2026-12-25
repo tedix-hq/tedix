@@ -1,21 +1,11 @@
-import { auditMetadataRefs as coreAuditMetadataRefs } from "../../schema-pg/core";
 import { eq, sql } from "drizzle-orm";
-import {
-	booleanValue,
-	coreStore,
-	dateTime,
-	jsonRead,
-	unixTime,
-} from "../../core-store/dialect";
-import { auditMetadataRefs as logAuditMetadataRefs } from "../../schema/audit-metadata-refs";
 import { isMissingAuditMetadataRefsTable } from "../../utils/audit-metadata-refs";
 import { auditReadTable } from "../audit-delivery/tables";
 import type { DbQueryClient } from "../../query-client";
+import { auditSqlFor } from "./store-sql";
 
 export function auditWindowTime(db: DbQueryClient, seconds: number) {
-	return coreStore(db) === "postgres"
-		? dateTime(db, sql`${seconds}`)
-		: sql`${seconds}`;
+	return auditSqlFor(db).windowTime(seconds);
 }
 
 /**
@@ -36,33 +26,29 @@ export async function withAuditMetadataRefs<T>(
 
 export function auditExpressions(db: DbQueryClient) {
 	const auditEvents = auditReadTable(db);
-	const auditMetadataRefs =
-		coreStore(db) === "postgres" ? coreAuditMetadataRefs : logAuditMetadataRefs;
+	const dialect = auditSqlFor(db);
+	const { auditMetadataRefs } = dialect;
 	const auditSubjectUserId = sql<string | null>`coalesce(
-		${jsonRead(db, auditEvents.metadata, ["subjectUserId"])},
-		CASE WHEN ${jsonRead(db, auditEvents.metadata, ["subjectIsActor"], "boolean")} = ${booleanValue(db, true)} THEN ${auditEvents.actorId} END
+		${dialect.text(auditEvents.metadata, ["subjectUserId"])},
+		CASE WHEN ${dialect.isTrue(auditEvents.metadata, ["subjectIsActor"])} THEN ${auditEvents.actorId} END
 	)`;
 	// Consumers merge log pages using epoch seconds, not decoded Dates.
 	const auditTimestamp =
-		sql<number>`${coreStore(db) === "postgres" ? unixTime(db, auditEvents.timestamp) : auditEvents.timestamp}`.mapWith(
-			Number,
-		);
+		sql<number>`${dialect.epochSeconds(auditEvents.timestamp)}`.mapWith(Number);
 	function auditMetadata(key: string) {
-		return sql<string | null>`${jsonRead(db, auditEvents.metadata, [key])}`.as(
+		return sql<string | null>`${dialect.text(auditEvents.metadata, [key])}`.as(
 			key,
 		);
 	}
 	function auditMetadataNumber(key: string) {
-		return sql<
-			number | null
-		>`${jsonRead(db, auditEvents.metadata, [key], "json")}`
+		return sql<number | null>`${dialect.value(auditEvents.metadata, [key])}`
 			.mapWith(Number)
 			.as(key);
 	}
 	function auditMetadataNumeric(key: string) {
 		return sql<
 			number | string | null
-		>`${jsonRead(db, auditEvents.metadata, [key], "json")}`.as(key);
+		>`${dialect.value(auditEvents.metadata, [key])}`.as(key);
 	}
 	function auditReferencedMetadata(
 		refs: boolean,
@@ -71,14 +57,14 @@ export function auditExpressions(db: DbQueryClient) {
 		kind: "app" | "client",
 	) {
 		if (!refs)
-			return sql<string | null>`${jsonRead(db, auditEvents.metadata, [key])}`;
+			return sql<string | null>`${dialect.text(auditEvents.metadata, [key])}`;
 		return sql<string | null>`coalesce(
-		${jsonRead(db, auditEvents.metadata, [key])},
+		${dialect.text(auditEvents.metadata, [key])},
 		(
 			select ${auditMetadataRefs.value}
 			from ${auditMetadataRefs}
 			where ${auditMetadataRefs.organizationId} = ${auditEvents.organizationId}
-				and ${auditMetadataRefs.ref} = ${jsonRead(db, auditEvents.metadata, ["_r", refKey])}
+				and ${auditMetadataRefs.ref} = ${dialect.text(auditEvents.metadata, ["_r", refKey])}
 				and ${auditMetadataRefs.kind} = ${kind}
 		)
 	)`;
@@ -94,10 +80,10 @@ export function auditExpressions(db: DbQueryClient) {
 
 	function auditAppMatches(refs: boolean, appId: string) {
 		if (!refs)
-			return sql`${jsonRead(db, auditEvents.metadata, ["appId"])} = ${appId}`;
+			return sql`${dialect.text(auditEvents.metadata, ["appId"])} = ${appId}`;
 		return sql`(
-		${jsonRead(db, auditEvents.metadata, ["appId"])} = ${appId}
-		or ${jsonRead(db, auditEvents.metadata, ["_r", "a"])} = (
+		${dialect.text(auditEvents.metadata, ["appId"])} = ${appId}
+		or ${dialect.text(auditEvents.metadata, ["_r", "a"])} = (
 			select ${auditMetadataRefs.ref}
 			from ${auditMetadataRefs}
 			where ${auditMetadataRefs.organizationId} = ${auditEvents.organizationId}
@@ -110,7 +96,7 @@ export function auditExpressions(db: DbQueryClient) {
 	function auditOauthClientId(refs: boolean) {
 		return sql<
 			string | null
-		>`coalesce(${auditClientId(refs)}, ${jsonRead(db, auditEvents.metadata, ["oauthClientId"])})`;
+		>`coalesce(${auditClientId(refs)}, ${dialect.text(auditEvents.metadata, ["oauthClientId"])})`;
 	}
 
 	function auditActivityFields(refs: boolean) {
@@ -158,6 +144,7 @@ export function auditExpressions(db: DbQueryClient) {
 		];
 	}
 	return {
+		dialect,
 		auditEvents,
 		auditSubjectUserId,
 		auditTimestamp,

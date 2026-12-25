@@ -1,14 +1,13 @@
 import { and, desc, eq, or, sql } from "drizzle-orm";
-import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import { jsonRead, jsonType } from "../../core-store/pg-sql";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import type { TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
 import {
 	KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS,
-	kernelRuntimeEvents as d1KernelRuntimeEvents,
 	type KernelRuntimeEvent,
 } from "../../schema/runtime-event-ledgers";
+import { kernelRuntimeEvents } from "../../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	compareCreatedAtId,
@@ -18,16 +17,23 @@ import {
 	readLogStores,
 } from "../../utils/log-store";
 import { readLogPartitionUnlessMissed } from "../log-partitions";
+import {
+	getPartitionKernelRuntimeEventById,
+	readPartitionAssistantReply,
+} from "./partition-reads";
 
 export async function getKernelRuntimeEventById(
 	db: DbQueryClient,
 	tenantScope: TenantScope,
 	id: string,
 ): Promise<KernelRuntimeEvent | undefined> {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	const { organizationId } = normalizeTenantScope(tenantScope);
+	const main = getLogStores(db)?.main;
 	const pages = await readLogStores(db, async (store) => {
-		const row = await getKernelRuntimeEventById(store, tenantScope, id);
+		const row =
+			store === main
+				? await getKernelRuntimeEventById(store, tenantScope, id)
+				: await getPartitionKernelRuntimeEventById(store, organizationId, id);
 		return row ? [row] : [];
 	});
 	if (pages) return mergeLogStoreRows(pages, { limit: 1 })[0];
@@ -91,7 +97,7 @@ export async function findKernelRunAssistantReply(
 		// partition once instead of waking it on every poll.
 		...logs.map((store) =>
 			readLogPartitionUnlessMissed(store, lookup, () =>
-				readAssistantReply(store, input, cutoff),
+				readPartitionAssistantReply(store, input, cutoff),
 			),
 		),
 	]).then((rows) => rows.map((row) => (row ? [row] : [])));
@@ -106,7 +112,6 @@ async function readAssistantReply(
 	input: AssistantReplyLookup,
 	cutoff: string,
 ) {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	const { id, createdAt, organizationId, runId, conversationId, messageId } =
 		kernelRuntimeEvents;
 	const scope = and(
@@ -116,19 +121,8 @@ async function readAssistantReply(
 		eq(messageId, input.messageId),
 	);
 	// Keep the event cursor's text ordering for legacy timestamps and ties.
-	if (coreStore(db) !== "postgres") {
-		// Use D1's object-row read so slow-query logs include the actual rows read.
-		const row = await db.get<{ id: string; createdAt: string }>(sql`
-			SELECT ${id}, ${createdAt} AS "createdAt"
-			FROM ${kernelRuntimeEvents} INDEXED BY idx_kernel_runtime_events_assistant_reply_lookup
-			WHERE ${scope}
-				AND ${kernelRuntimeEvents.assistantReplyJulian} >= julianday(${cutoff})
-			ORDER BY ${createdAt} DESC, ${id} DESC LIMIT 1
-		`);
-		return row ?? undefined;
-	}
 	const { kind, payload } = kernelRuntimeEvents;
-	const content = jsonRead(db, payload, ["content"]);
+	const content = jsonRead(payload, ["content"]);
 	const [row] = await db
 		.select({ id, createdAt })
 		.from(kernelRuntimeEvents)
@@ -137,8 +131,8 @@ async function readAssistantReply(
 				scope,
 				sql`${kind} = 'message.completed'`,
 				sql`CASE WHEN pg_input_is_valid(${createdAt}, 'timestamptz') THEN ${createdAt}::timestamptz END >= ${cutoff}::timestamptz`,
-				sql`${jsonRead(db, payload, ["role"])} = 'assistant'`,
-				sql`${jsonType(db, payload, ["content"])} = 'string'`,
+				sql`${jsonRead(payload, ["role"])} = 'assistant'`,
+				sql`${jsonType(payload, ["content"])} = 'string'`,
 				sql`btrim(${content}, chr(32) || chr(9) || chr(10) || chr(13)) <> ''`,
 			),
 		)
@@ -155,7 +149,6 @@ export async function countKernelConversationTitleGuardEvents(
 		conversationId: string;
 	} & TenantScope,
 ): Promise<Map<TediRuntimeEventKind, number>> {
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const rows = await db
 		.select({
@@ -171,7 +164,7 @@ export async function countKernelConversationTitleGuardEvents(
 					eq(kernelRuntimeEvents.kind, "message.completed"),
 					and(
 						eq(kernelRuntimeEvents.kind, "conversation.updated"),
-						sql`(${jsonRead(db, kernelRuntimeEvents.payload, ["conversation", "title"])} IS NOT NULL OR ${jsonRead(db, kernelRuntimeEvents.payload, ["title"])} IS NOT NULL)`,
+						sql`(${jsonRead(kernelRuntimeEvents.payload, ["conversation", "title"])} IS NOT NULL OR ${jsonRead(kernelRuntimeEvents.payload, ["title"])} IS NOT NULL)`,
 					),
 				),
 			),

@@ -1,4 +1,3 @@
-import { auditMetadataRefs as coreAuditMetadataRefs } from "../../schema-pg/core";
 import { Buffer } from "node:buffer";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
@@ -14,11 +13,10 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
-import { getLogStores } from "../../log-stores";
+import { getLogStores, isLogPartition } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import type { auditEvents } from "../../schema/audit-events";
-import { auditMetadataRefs as logAuditMetadataRefs } from "../../schema/audit-metadata-refs";
+import { auditSqlFor } from "../analytics-audit/store-sql";
 import { chunkForBoundParams } from "../../utils/batch";
 import type {
 	LogArchiveReadRequest,
@@ -73,8 +71,7 @@ async function expandAuditMetadataRefs<
 	];
 	if (refs.length === 0) return rows.map(expandAuditMetadata);
 	const values = new Map<string, string>();
-	const auditMetadataRefs =
-		coreStore(db) === "postgres" ? coreAuditMetadataRefs : logAuditMetadataRefs;
+	const { auditMetadataRefs } = auditSqlFor(db);
 	for (const chunk of chunkForBoundParams(refs, 50)) {
 		const mappings = await db
 			.select()
@@ -119,7 +116,7 @@ export async function searchAuditEvents(
 	return queryAuditEvents(db, options, false);
 }
 
-/** Recent audit rows, ordered at D1's timestamp precision across stores. */
+/** Recent audit rows, ordered at the partitions' whole-second precision. */
 export async function readAuditDailyExportPage(
 	db: DbClient,
 	options: Pick<
@@ -182,7 +179,7 @@ async function queryAuditEvents(
 				dailyExport,
 			),
 		{
-			// D1 stores whole seconds, so the directory must include both partial seconds.
+			// Log partitions store whole seconds, so the directory must include both partial seconds.
 			from:
 				!dailyExport && Number.isFinite(startMs)
 					? new Date(Math.floor(startMs / 1000) * 1000).toISOString()
@@ -261,9 +258,9 @@ async function queryAuditEvents(
 
 	const whereClause = and(...conditions);
 	const cursor = options.cursor;
-	// Delivery can move a pending Postgres row to D1, truncating its timestamp.
+	// Delivery can move a pending core row to a partition, truncating its timestamp.
 	// Page on whole seconds and use the same bytewise ID order in both stores.
-	const exportFromPostgres = dailyExport && coreStore(db) === "postgres";
+	const exportFromPostgres = dailyExport && !isLogPartition(db);
 	const orderTimestamp = exportFromPostgres
 		? sql`date_trunc('second', ${auditEvents.timestamp})`
 		: auditEvents.timestamp;
@@ -299,8 +296,8 @@ async function queryAuditEvents(
 		.limit(limit)
 		.offset(offset);
 
-	if (!dailyExport && coreStore(db) === "d1") {
-		// Keep the page and its unpaginated count in one D1 call per store.
+	if (!dailyExport && isLogPartition(db)) {
+		// Keep the page and its unpaginated count in one call per partition.
 		const [data, totals] = await db.batch([
 			page,
 			db

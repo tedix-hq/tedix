@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { postgresClientView } from "../core-store/client";
-import { configureLogStore } from "../log-stores";
+import { configureLogStore, createLogPartitionClient } from "../log-stores";
 import {
 	kernelRuntimeEvents as pgKernelRuntimeEvents,
 	organizations,
@@ -58,7 +58,11 @@ function store() {
 			.join("\n"),
 	);
 	const binding = createD1Facade(sqlite);
-	return { sqlite, binding, db: createDbClient(binding) };
+	return {
+		sqlite,
+		binding,
+		db: createLogPartitionClient(binding) as DbClient,
+	};
 }
 
 async function split<T extends { db: DbClient }>(main: T, view?: DbClient) {
@@ -329,7 +333,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("fans unbounded analytics out to historical bindings with tenant filters", async () => {
-		const { main } = await split(store());
+		const { main } = await runtimeSplit();
 		const execution = await listAnalyticsExecutionAuditRows(main.db, {
 			organizationId: ORG,
 			executionId: "execution-example",
@@ -353,7 +357,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("passes date windows to directory pruning for search and analytics", async () => {
-		const { main, active } = await split(store());
+		const { main, active } = await runtimeSplit();
 		using prepare = vi.spyOn(active.binding, "prepare");
 		const startSeconds = Date.parse("2026-01-01") / 1000;
 		const endSeconds = Date.parse("2026-01-31") / 1000;
@@ -385,7 +389,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("queries cold audit partitions in one batch each without reading their directories", async () => {
-		const { main, old, active } = await split(store());
+		const { main, old, active } = await runtimeSplit();
 		const logStores = [old, active];
 		const prepares = logStores.map(({ binding }) =>
 			vi.spyOn(binding, "prepare"),
@@ -412,7 +416,7 @@ describe("partition-aware query callers", () => {
 	])(
 		"keeps a cached sealed partition whose %s audit second overlaps",
 		async (_edge, partitionTime, searchTime) => {
-			const { main, bindings } = await split(store());
+			const { main, bindings } = await runtimeSplit();
 			seedSealedLogPartitions(
 				bindings,
 				[
@@ -482,10 +486,10 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("reads historical dictionary references alongside inline identifiers across partitions", async () => {
-		const { main, old, active } = await split(store());
-		// Main and one logs database are migrated; the sealed partition is not.
+		const { main, old, active } = await runtimeSplit();
+		// The core store and one logs database have it; the sealed partition does not.
 		const ddl = tableDdl(auditMetadataRefs, { foreignKeys: false }).join("\n");
-		for (const { sqlite } of [main, active]) sqlite.exec(ddl);
+		active.sqlite.exec(ddl);
 		await active.db.insert(auditMetadataRefs).values([
 			{ organizationId: ORG, ref: "a1", kind: "app", value: "app-example" },
 			{
@@ -531,7 +535,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("still fails when a store is broken for another reason", async () => {
-		const { main, old } = await split(store());
+		const { main, old } = await runtimeSplit();
 		old.sqlite.exec("DROP TABLE audit_events");
 		await expect(
 			listRecentAnalyticsAuditActivity(main.db, {
@@ -539,7 +543,7 @@ describe("partition-aware query callers", () => {
 				limit: 5,
 			}),
 		).rejects.toThrow();
-		main.sqlite.exec("DROP TABLE audit_events");
+		await main.engine.exec("DROP TABLE audit_events CASCADE");
 		await expect(
 			insertAuditEvent(main.db, {
 				organizationId: ORG,
