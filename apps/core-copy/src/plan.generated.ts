@@ -3230,6 +3230,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"telemetry": "json",
 			"project_id": "value",
 			"work_item_id": "value",
+			"machine_name": "value",
 			"state": "value",
 			"summary": "value",
 			"state_since": "value",

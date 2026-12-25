@@ -23,6 +23,7 @@ import {
 	gte,
 	inArray,
 	isNotNull,
+	isNull,
 	ne,
 	or,
 	sql,
@@ -55,6 +56,8 @@ export interface ReportWorkAgentSessionStatusParams {
 	projectId?: string | null;
 	/** Selected Work Item; null keeps the stored selection. */
 	workItemId?: string | null;
+	/** Computer a person started the session on; absent keeps the stored one. */
+	machineName?: string;
 	/** ISO 8601 observation time. */
 	now: string;
 }
@@ -137,6 +140,7 @@ export async function reportWorkAgentSessionStatus(
 			telemetry: params.telemetry,
 			projectId: workItem?.projectId ?? project?.id ?? null,
 			workItemId: workItem?.id ?? null,
+			machineName: params.machineName ?? null,
 			state: params.state,
 			summary: params.summary,
 			stateSince: params.now,
@@ -160,6 +164,7 @@ export async function reportWorkAgentSessionStatus(
 				label: sql`CASE WHEN excluded.label = '' THEN ${workAgentSessions.label} ELSE excluded.label END`,
 				projectId: sql`COALESCE(excluded.project_id, ${workAgentSessions.projectId})`,
 				workItemId: sql`COALESCE(excluded.work_item_id, ${workAgentSessions.workItemId})`,
+				machineName: sql`COALESCE(excluded.machine_name, ${workAgentSessions.machineName})`,
 				stateSince: sql`CASE WHEN ${workAgentSessions.state} = excluded.state THEN ${workAgentSessions.stateSince} ELSE excluded.state_since END`,
 				state: sql`excluded.state`,
 				summary: sql`excluded.summary`,
@@ -190,8 +195,9 @@ export async function reportWorkAgentSessionStatus(
 			);
 	}
 	const changed = existing?.state !== current.state;
-	// Heartbeats that keep the state announce nothing.
-	if (changed)
+	// A local report also refreshes the computer's last-seen time at the same
+	// session state. Lane heartbeats that keep the state announce nothing.
+	if (changed || params.machineName)
 		announceCommittedSupervisorChange(params.organizationId, "sessions");
 	return { row: current, changed };
 }
@@ -201,6 +207,8 @@ export interface ListWorkAgentSessionsParams {
 	userId: string;
 	/** Include ended sessions reported within the last 24 hours. */
 	includeEnded: boolean;
+	/** True selects sessions with a computer, false excludes them. */
+	discovered?: boolean;
 	/** ISO 8601 observation time. */
 	now: string;
 }
@@ -214,6 +222,10 @@ export async function listWorkAgentSessions(
 		Date.parse(params.now) - WORK_AGENT_SESSION_ENDED_RETENTION_MS,
 	).toISOString();
 	const notEnded = ne(workAgentSessions.state, "ended");
+	const discoveryFilter =
+		params.discovered === undefined
+			? undefined
+			: (params.discovered ? isNotNull : isNull)(workAgentSessions.machineName);
 	return db
 		.select({
 			...getColumns(workAgentSessions),
@@ -234,6 +246,7 @@ export async function listWorkAgentSessions(
 			and(
 				eq(workAgentSessions.organizationId, params.organizationId),
 				eq(workAgentSessions.userId, params.userId),
+				discoveryFilter,
 				params.includeEnded
 					? or(notEnded, gte(workAgentSessions.lastEventAt, endedCutoff))
 					: notEnded,
@@ -276,6 +289,7 @@ const sessionReportColumns = {
 	telemetry: workAgentSessions.telemetry,
 	projectId: workAgentSessions.projectId,
 	workItemId: workAgentSessions.workItemId,
+	machineName: workAgentSessions.machineName,
 	state: workAgentSessions.state,
 	// Project contributors are organization-visible; turn text stays owner-only.
 	summary: sql<string>`''`.as("summary"),

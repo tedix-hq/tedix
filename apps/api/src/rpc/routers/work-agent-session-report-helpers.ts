@@ -50,6 +50,7 @@ export function sessionOutput(
 		projectId: row.projectId,
 		workItemId: row.workItemId,
 		workItemTitle: row.workItemTitle ?? null,
+		machineName: row.machineName,
 		stateSince: row.stateSince,
 		lastEventAt: row.lastEventAt,
 	};

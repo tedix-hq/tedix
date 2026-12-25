@@ -3,13 +3,18 @@ import type { WorkAgentSessionEffectiveStateSchema } from "@tedix/api-contract/s
 import type { ListWorkAgentSessionsResultSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { AgentsConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import type * as z from "zod";
+import type { SessionHost } from "@/lib/discovered-sessions";
 import { formatCount, formatPercent, formatUsd } from "@/lib/format";
 import { dayKey } from "@/lib/time";
 
-export type AgentSessionList = z.output<
-	typeof ListWorkAgentSessionsResultSchema
->;
-export type AgentSession = AgentSessionList["sessions"][number];
+type SessionList = z.output<typeof ListWorkAgentSessionsResultSchema>;
+export type AgentSession = SessionList["sessions"][number] & {
+	/** Chat only: the computer of a session a person started themselves. */
+	host?: SessionHost;
+};
+export type AgentSessionList = Omit<SessionList, "sessions"> & {
+	sessions: AgentSession[];
+};
 export type BoardState = Exclude<
 	z.output<typeof WorkAgentSessionEffectiveStateSchema>,
 	"ended"
@@ -47,9 +52,9 @@ export function sortAgentSessions(
 		.map((session, index) => ({ session, index }))
 		.sort(
 			(a, b) =>
-				(URGENCY.get(a.session.effectiveState as BoardState) ?? 0) -
-					(URGENCY.get(b.session.effectiveState as BoardState) ?? 0) ||
-				a.index - b.index,
+				(URGENCY.get(a.session.effectiveState as BoardState) ?? URGENCY.size) -
+					(URGENCY.get(b.session.effectiveState as BoardState) ??
+						URGENCY.size) || a.index - b.index,
 		)
 		.map(({ session }) => session);
 }
@@ -129,6 +134,7 @@ export function describeSession(
 				? "Hosted · Tedi"
 				: harnessLabel
 			: null,
+		session.host?.name,
 		session.projectId ? projectNames.get(session.projectId) : null,
 		sessionControls ? lane?.provider : null,
 		lane?.model?.trim() || null,

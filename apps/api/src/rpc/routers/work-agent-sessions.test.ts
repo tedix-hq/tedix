@@ -324,6 +324,25 @@ describe("workAgentSessions router", () => {
 		await expect(tediClient.list({})).rejects.toMatchObject(forbidden);
 	});
 
+	it("lists a person's own local sessions with their computer, apart from lanes and other people", async () => {
+		const { ada, grace } = await fixture();
+		await ada.report({ ...report, sessionKey: "lane" });
+		await ada.report({
+			...report,
+			harness: "opencode",
+			sessionKey: "ses_own",
+			machineName: "Studio",
+		});
+		expect((await ada.list({ discovered: true })).sessions).toMatchObject([
+			{ harness: "opencode", sessionKey: "ses_own", machineName: "Studio" },
+		]);
+		expect((await ada.list({ discovered: false })).sessions).toMatchObject([
+			{ sessionKey: "lane" },
+		]);
+		expect((await ada.list({})).sessions).toHaveLength(2);
+		expect((await grace.list({ discovered: true })).sessions).toEqual([]);
+	});
+
 	it("returns before the lesson model and never lets a late lesson overwrite a newer turn", async () => {
 		const replies: Array<(response: string) => void> = [];
 		const background: Promise<unknown>[] = [];

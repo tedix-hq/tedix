@@ -1,6 +1,11 @@
+import {
+	LOCAL_SESSION_ANSWER_DELIVERY,
+	type LocalSessionAnswerDelivery,
+} from "@tedix/api-contract/utils/local-session-delivery";
+
 export interface LocalSessionTraits {
 	/** How the supervisor may deliver to a captured local session. */
-	answerDelivery: "queue-or-resume" | "resume-when-closed" | "resume";
+	answerDelivery: LocalSessionAnswerDelivery;
 	/** The original spelling of a case-sensitive session ID is required. */
 	requiresNativeSession?: boolean;
 	/** What the supervisor can do with drafts after the hooks stop waiting. */
@@ -8,14 +13,20 @@ export interface LocalSessionTraits {
 }
 
 const LOCAL_SESSION_TRAITS = {
-	codex: { answerDelivery: "queue-or-resume", draftDelivery: "queue" },
+	codex: {
+		answerDelivery: LOCAL_SESSION_ANSWER_DELIVERY.codex,
+		draftDelivery: "queue",
+	},
 	"claude-code": {
-		answerDelivery: "resume-when-closed",
+		answerDelivery: LOCAL_SESSION_ANSWER_DELIVERY["claude-code"],
 		draftDelivery: "observe",
 	},
-	devin: { answerDelivery: "resume", draftDelivery: "skip" },
+	devin: {
+		answerDelivery: LOCAL_SESSION_ANSWER_DELIVERY.devin,
+		draftDelivery: "skip",
+	},
 	opencode: {
-		answerDelivery: "resume",
+		answerDelivery: LOCAL_SESSION_ANSWER_DELIVERY.opencode,
 		requiresNativeSession: true,
 		draftDelivery: "observe",
 	},

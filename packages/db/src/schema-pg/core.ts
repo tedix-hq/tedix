@@ -14664,6 +14664,7 @@ export const workAgentSessions = pgTable(
 			>(),
 		projectId: text("project_id"),
 		workItemId: text("work_item_id"),
+		machineName: text("machine_name"),
 		state: text("state")
 			.$type<NonNullable<(typeof d1WorkAgentSessions.$inferSelect)["state"]>>()
 			.notNull(),

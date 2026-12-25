@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { OfficeObservationSchema } from "@tedix/api-contract/schemas/office-activity";
+import { MachineNameSchema } from "@tedix/api-contract/schemas/machines";
 import { selfCommand, looksLikeUuid } from "../shared";
 import {
 	loadConfig,
@@ -69,6 +70,9 @@ export function reportInput(payload: JsonObject): string {
 			: {}),
 		...uuidField("projectId", payload.projectId),
 		...uuidField("workItemId", payload.workItemId),
+		...(MachineNameSchema.safeParse(payload.machineName).success
+			? { machineName: payload.machineName }
+			: {}),
 		...(payload.telemetry ? { telemetry: payload.telemetry } : {}),
 		...(payload.observation
 			? { observation: OfficeObservationSchema.parse(payload.observation) }

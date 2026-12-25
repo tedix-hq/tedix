@@ -22,6 +22,7 @@ import type {
 	AgentSession,
 	SessionView,
 } from "@/components/agent-session-labels";
+import { sessionCapabilities } from "@/lib/discovered-sessions";
 import { formatCount } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
@@ -48,20 +49,26 @@ export function AgentStateBadge({
 	state,
 	lastSeenAt,
 	reason,
+	host,
 	now = new Date(),
 }: {
 	state: AgentStateBadgeState;
 	lastSeenAt?: string;
+	host?: AgentSession["host"];
 	reason?: string;
 	now?: Date;
 }) {
 	const badge = STATE_BADGE[state];
 	const label =
-		state === "idle" && lastSeenAt
-			? inactiveSessionLabel(lastSeenAt, now)
-			: state === "error" && reason
-				? attentionCopy("blockedReason", { reason })
-				: badge.label;
+		state === "idle" && host?.state === "offline"
+			? attentionCopy("offlineLastSeen", {
+					when: relativeTime(host.lastSeenAt, now),
+				})
+			: state === "idle" && lastSeenAt
+				? inactiveSessionLabel(lastSeenAt, now)
+				: state === "error" && reason
+					? attentionCopy("blockedReason", { reason })
+					: badge.label;
 	// A blocked reason can be a sentence; it truncates instead of running
 	// past a phone-width row.
 	return (
@@ -126,14 +133,16 @@ export function SessionIdentity({
 }) {
 	return (
 		<div className="grid min-w-0 gap-0.5">
-			{sessionControls && session.workItemId ? (
+			{sessionControls && (session.host || session.workItemId) ? (
 				<Button
 					type="button"
 					size="xs"
 					variant="ghost"
 					className="-ms-2 min-w-0 justify-start"
 					title={view.title}
-					onClick={() => onInspect({ session, view: "run" })}
+					onClick={() =>
+						onInspect({ session, view: session.host ? "details" : "run" })
+					}
 				>
 					<span className="truncate">{view.title}</span>
 				</Button>
@@ -221,7 +230,7 @@ export function SessionActivity({
 }
 
 export const hasRowActions = (session: AgentSession) =>
-	Boolean(session.workItemId || session.telemetry);
+	Boolean(session.workItemId || session.telemetry || session.host);
 
 export function SessionRowActions({
 	session,
@@ -239,12 +248,12 @@ export function SessionRowActions({
 					Open task
 				</DropdownMenuLinkItem>
 			) : null}
-			{sessionControls && session.workItemId ? (
+			{sessionControls && session.workItemId && !session.host ? (
 				<DropdownMenuItem onClick={() => onInspect({ session, view: "run" })}>
 					Show run
 				</DropdownMenuItem>
 			) : null}
-			{session.telemetry ? (
+			{session.telemetry || session.host ? (
 				<DropdownMenuItem
 					onClick={() => onInspect({ session, view: "details" })}
 				>
@@ -252,6 +261,41 @@ export function SessionRowActions({
 				</DropdownMenuItem>
 			) : null}
 		</>
+	);
+}
+
+/** A session a person started in a local agent app: what Tedix knows and can do. */
+export function DiscoveredSessionDetails({
+	session,
+	host,
+}: {
+	session: AgentSession;
+	host: NonNullable<AgentSession["host"]>;
+}) {
+	const { read, reply } = sessionCapabilities(session);
+	return (
+		<div className="grid gap-4">
+			<div className="grid gap-1.5">
+				<Text role="body">
+					{host.state === "unknown"
+						? `Tedix cannot tell whether ${host.name} is online.`
+						: `${host.name} is ${host.state}.`}{" "}
+					Last seen {absoluteTime(host.lastSeenAt)}.
+				</Text>
+				<Text role="body">
+					Last report from this session: {absoluteTime(session.lastEventAt)}.
+				</Text>
+				{session.summary ? <Text role="body">{session.summary}</Text> : null}
+			</div>
+			<div className="grid gap-1.5">
+				<Text role="body">What Tedix can read: {read}</Text>
+				<Text role="body">What Tedix can send: {reply}</Text>
+				{session.effectiveState === "needs_you" ? (
+					<Link href="/inbox">Open your inbox</Link>
+				) : null}
+			</div>
+			<SessionDetails session={session} />
+		</div>
 	);
 }
 

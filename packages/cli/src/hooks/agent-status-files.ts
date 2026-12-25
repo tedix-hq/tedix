@@ -8,7 +8,7 @@ import {
 	statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import {
 	type AgentContextOptions,
 	resolveAgentContext,
@@ -78,6 +78,19 @@ export function baseDir(env: NodeJS.ProcessEnv): string {
 
 export function statusDir(env: NodeJS.ProcessEnv): string {
 	return join(baseDir(env), "agent-status");
+}
+
+/**
+ * The lane reports its own session. The checkout path identifies it when
+ * the host starts the agent without the lane's environment variables.
+ */
+export function laneSession(env: NodeJS.ProcessEnv, cwd: string): boolean {
+	if (env.TEDIX_LANE_ID || env.TEDIX_LANE_LOG) return true;
+	const [dispatcher, runs, run] = relative(
+		join(baseDir(env), "dispatchers"),
+		cwd,
+	).split(sep);
+	return dispatcher !== ".." && runs === "runs" && Boolean(run);
 }
 
 /** The log's path, after moving a full log aside. One older log is kept. */

@@ -8,6 +8,7 @@ export const ATTENTION_COPY = {
 	done: "Done",
 	inactive: "Inactive",
 	inactiveLastSeen: "Inactive · last seen {{minutes}} min ago",
+	offlineLastSeen: "Offline · last seen {{when}}",
 	heartbeatUnknown: "Heartbeat not reported",
 	ended: "Ended",
 	unknown: "Status unknown",

@@ -210,7 +210,7 @@ describe("listWorkAgentSessions", () => {
 		).toEqual(["recent", "b", "a"]);
 	});
 
-	it("bounds the result", async () => {
+	it("bounds the result without letting lanes crowd out a person's own sessions", async () => {
 		const { db } = await postgresFixture();
 		const sessions = Array.from(
 			{ length: WORK_AGENT_SESSION_LIST_LIMIT + 1 },
@@ -228,13 +228,22 @@ describe("listWorkAgentSessions", () => {
 			}),
 		);
 		await db.insert(workAgentSessions).values(sessions);
-		const rows = await listWorkAgentSessions(db, {
+		const own = { sessionKey: "own", now: "2026-10-01T10:00:00.000Z" };
+		await report(db, { ...own, machineName: "Ada's MacBook" });
+		// A later report without the computer, from an older CLI, keeps it.
+		await report(db, own);
+		const params = {
 			organizationId: ORG,
 			userId: USER,
 			includeEnded: false,
 			now: T2,
-		});
+		};
+		const rows = await listWorkAgentSessions(db, params);
 		expect(rows).toHaveLength(WORK_AGENT_SESSION_LIST_LIMIT);
+		expect(rows.some((row) => row.sessionKey === "own")).toBe(false);
+		expect(
+			await listWorkAgentSessions(db, { ...params, discovered: true }),
+		).toMatchObject([{ sessionKey: "own", machineName: "Ada's MacBook" }]);
 	});
 });
 

@@ -73,6 +73,7 @@ describe("tedix hooks status", () => {
 			sessionName: () => undefined,
 			captureOwnsStop: () => false,
 			label: () => "repo · main",
+			machineName: () => "Studio",
 			spawn: (args, options) => spawned.push([args, options]),
 		});
 		const [args, options] = spawned.find(([a]) => a[0] === "tedix")!;
@@ -100,12 +101,41 @@ describe("tedix hooks status", () => {
 			state: "done",
 			summary: expect.stringContaining("café"),
 			label: expect.any(String),
+			machineName: "Studio",
 			observation: expect.objectContaining({
 				trigger: "Stop",
 				sessionKey: "codex:thread",
 			}),
 		});
 		expect(JSON.stringify(decoded.observation)).not.toContain("evil");
+	});
+
+	test.each([
+		["a person's checkout", "/work/repo", {}, "Studio"],
+		["a lane with its environment", "/work/repo", { TEDIX_LANE_ID: "l" }, null],
+		["a T3 lane checkout", "dispatchers/d/runs/work-1/repo", {}, null],
+	])("names the computer only outside lanes: %s", async (_, cwd, env, name) => {
+		writeFileSync(
+			join(base, "agent-status.json"),
+			JSON.stringify({ enabled: true, profile: "connect" }),
+		);
+		const spawned: string[][] = [];
+		await runAgentStatus({
+			env: { TEDIX_CONFIG_DIR: base, TEDIX_HOOK_HOST: "opencode", ...env },
+			stdin: JSON.stringify({
+				session_id: "ses_abc",
+				cwd: cwd.startsWith("/") ? cwd : join(base, cwd),
+				hook_event_name: "UserPromptSubmit",
+			}),
+			cwd: base,
+			binding: () => ({}),
+			sessionName: () => undefined,
+			label: () => "repo · main",
+			machineName: () => "Studio",
+			spawn: (args) => spawned.push(args),
+		});
+		const report = JSON.parse(spawned.find(([c]) => c === "tedix")![6]!);
+		expect(report.machineName ?? null).toBe(name);
 	});
 
 	test("rejects a report with an invalid session key", () => {

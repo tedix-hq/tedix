@@ -33,6 +33,7 @@ export const listProcedure = readOs.list.handler(async ({ input, context }) => {
 	const rows = await listWorkAgentSessions(context.db, {
 		...owner,
 		includeEnded: input.includeEnded === true,
+		discovered: input.discovered,
 		now,
 	});
 	const requests = await listAgentSessionRequests(context.db, {
@@ -41,11 +42,13 @@ export const listProcedure = readOs.list.handler(async ({ input, context }) => {
 		limit: 200,
 		newestFirst: true,
 	});
-	const tediSources = await listTediLaneSources(
-		context.db,
-		owner.organizationId,
-		new Date(Date.parse(now) - 24 * 60 * 60 * 1000).toISOString(),
-	);
+	const tediSources = input.discovered
+		? { attempts: [], costs: [], events: [] }
+		: await listTediLaneSources(
+				context.db,
+				owner.organizationId,
+				new Date(Date.parse(now) - 24 * 60 * 60 * 1000).toISOString(),
+			);
 	const tediLanes = tediSources.attempts.map((attempt) => {
 		const calls = tediSources.costs.filter(
 			(call) => call.runId === attempt.runId,

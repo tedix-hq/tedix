@@ -185,12 +185,24 @@ export const workAttentionQueryOptions = (workspaceId?: string) =>
 		staleTime: 0,
 	});
 
-export const workAgentSessionsQueryOptions = (includeEnded = false) =>
+export const workAgentSessionsQueryOptions = (
+	includeEnded = false,
+	discovered?: boolean,
+) =>
 	osQuery.workAgentSessions.list.queryOptions({
-		input: includeEnded ? { includeEnded: true } : {},
-		refetchInterval: WORK_AGENT_SESSIONS_REFETCH_MS,
+		input: {
+			...(includeEnded ? { includeEnded: true } : {}),
+			...(discovered === undefined ? {} : { discovered }),
+		},
+		...(discovered
+			? { meta: LIVE_QUERY_META }
+			: { refetchInterval: WORK_AGENT_SESSIONS_REFETCH_MS }),
 		refetchOnWindowFocus: true,
 	});
+
+/** Sessions the caller started in a local agent app, outside Tedix lanes. */
+export const discoveredAgentSessionsQueryOptions = () =>
+	workAgentSessionsQueryOptions(true, true);
 
 /** The caller's private request ledger: what they asked their local agents. */
 export const agentSessionRequestsQueryOptions = () =>

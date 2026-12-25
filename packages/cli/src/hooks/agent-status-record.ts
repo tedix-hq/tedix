@@ -3,7 +3,9 @@ import { OfficeObservationSchema } from "@tedix/api-contract/schemas/office-acti
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_IDENTITY_ENV, CLI_VERSION, looksLikeUuid } from "../shared";
+import { machineToolsIdentity } from "../machine-tools-identity";
 import {
+	laneSession,
 	pruneStatusFiles,
 	statusDir,
 	statusSettings,
@@ -80,6 +82,8 @@ export interface StatusDeps {
 		env: NodeJS.ProcessEnv,
 	) => string | undefined;
 	now?: () => Date;
+	/** The name this computer's runners report. */
+	machineName?: () => string;
 	/**
 	 * True when `tedix hooks capture-stop` owns this chat's Stop status, so this
 	 * hook leaves it alone. Defaults to the local decision-capture opt-in check.
@@ -317,6 +321,9 @@ export function recordStatus(
 		// stored login, never an exported agent identity.
 		const userEnv = { ...env };
 		for (const key of AGENT_IDENTITY_ENV) delete userEnv[key];
+		const machineName = laneSession(env, cwd)
+			? undefined
+			: (deps.machineName ?? (() => machineToolsIdentity(env).machineName))();
 		start(
 			[
 				"tedix",
@@ -331,6 +338,7 @@ export function recordStatus(
 				reportInput({
 					...record,
 					...(observation.success ? { observation: observation.data } : {}),
+					machineName,
 					sessionKey: reportSession,
 					...(reportSession !== sessionKey
 						? { replacesSessionKey: sessionKey }

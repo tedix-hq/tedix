@@ -37,6 +37,7 @@ import {
 	sortAgentSessions,
 } from "@/components/agent-session-labels";
 import {
+	DiscoveredSessionDetails,
 	SessionDetails,
 	STATE_BADGE,
 	type Inspect,
@@ -45,8 +46,13 @@ import { AgentSessionsTable } from "@/components/agent-sessions-table";
 import { DeckAttentionMetrics } from "@/components/deck-attention-metrics";
 import { ChatSessionRun } from "@/components/chat-session-run";
 import { RunnersNowBlock } from "@/components/runners-now-block";
+import { chatSessions } from "@/lib/discovered-sessions";
+import { osQuery } from "@/lib/os-query-options";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
-import { workAgentSessionsQueryOptions } from "@/lib/query-options/work-operations";
+import {
+	discoveredAgentSessionsQueryOptions,
+	workAgentSessionsQueryOptions,
+} from "@/lib/query-options/work-operations";
 import { useOsFormattingPreferences } from "@/lib/format";
 
 export function AgentSessionsBoard({
@@ -68,17 +74,29 @@ export function AgentSessionsBoard({
 		sessionControls ||
 		config.states?.includes("ended") === true ||
 		state === "ended";
-	const query = useQuery(workAgentSessionsQueryOptions(includeEnded));
+	const query = useQuery(
+		workAgentSessionsQueryOptions(
+			includeEnded,
+			sessionControls ? false : undefined,
+		),
+	);
+	const discovered = useQuery({
+		...discoveredAgentSessionsQueryOptions(),
+		enabled: sessionControls === true,
+	});
+	const machines = useQuery({
+		...osQuery.machines.list.queryOptions(),
+		enabled: sessionControls === true,
+		refetchInterval: 60_000,
+	});
 	const source =
 		query.data && sessionControls
-			? {
-					...query.data,
-					sessions: query.data.sessions.filter(
-						(session) =>
-							session.workItemId &&
-							(session.harness === "t3" || session.harness === "tedi"),
-					),
-				}
+			? chatSessions(
+					query.data,
+					discovered.data?.sessions ?? [],
+					machines.data?.machines ?? [],
+					now,
+				)
 			: query.data;
 	const projects = useQuery(projectListQueryOptions(100));
 	const projectNames = useMemo(
@@ -280,6 +298,14 @@ export function AgentSessionsBoard({
 						{totalsText}
 					</Text>
 				) : null}
+				{discovered.isError && !discovered.data ? (
+					<LoadError
+						title="Sessions from your computers unavailable"
+						error={discovered.error}
+						onRetry={() => void discovered.refetch()}
+						retrying={discovered.isFetching}
+					/>
+				) : null}
 				{query.isError && !data ? (
 					<LoadError
 						title="Agent sessions unavailable"
@@ -321,6 +347,11 @@ export function AgentSessionsBoard({
 							<ChatSessionRun
 								session={inspect.session}
 								workItemId={inspect.session.workItemId}
+							/>
+						) : inspect?.session.host ? (
+							<DiscoveredSessionDetails
+								session={inspect.session}
+								host={inspect.session.host}
 							/>
 						) : inspect ? (
 							<SessionDetails session={inspect.session} />

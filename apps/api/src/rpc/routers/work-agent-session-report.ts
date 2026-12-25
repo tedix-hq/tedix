@@ -95,6 +95,7 @@ export const reportProcedure = writeOs.report.handler(
 			label,
 			projectId: mappedProjectId ?? input.projectId,
 			workItemId: input.workItemId,
+			machineName: input.machineName,
 			now:
 				input.telemetry?.source === "import"
 					? input.telemetry.heartbeatAt

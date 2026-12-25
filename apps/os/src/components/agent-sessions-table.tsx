@@ -65,6 +65,7 @@ export function AgentSessionsTable({
 				<AgentStateBadge
 					state={session.effectiveState}
 					lastSeenAt={session.lastEventAt}
+					host={session.host}
 					now={now}
 				/>
 			),
@@ -144,6 +145,7 @@ export function AgentSessionsTable({
 								<AgentStateBadge
 									state={session.effectiveState}
 									lastSeenAt={session.lastEventAt}
+									host={session.host}
 									now={now}
 								/>
 								<SessionOwner session={session} view={view} />

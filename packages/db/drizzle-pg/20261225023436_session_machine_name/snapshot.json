@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "c78884fb-000b-4789-bb38-dff21c722f0b",
+	"prevIds": ["eb65aacd-16a9-4f69-9903-5d8a4ffe984b"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_agent_sessions",
+				"machine_name"
+			],
+			"writes": [
+				"s|col|public.work_agent_sessions.machine_name",
+				"n|col|public.work_agent_sessions.machine_name",
+				"e|col|public.work_agent_sessions.machine_name"
+			],
+			"reads": ["n|tbl|public.work_agent_sessions", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_agent_sessions",
+				"name": "machine_name",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

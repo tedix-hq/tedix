@@ -101,6 +101,8 @@ export const workAgentSessions = sqliteTable(
 		projectId: text("project_id"),
 		/** Work Item the session has selected, if any (same rule). */
 		workItemId: text("work_item_id"),
+		/** Computer a person started the session on; null for Tedix lanes. */
+		machineName: text("machine_name"),
 		state: text("state", { enum: WORK_AGENT_SESSION_STATE_VALUES }).notNull(),
 		summary: text("summary").notNull().default(""),
 		/** When the stored state last changed (ISO 8601). */

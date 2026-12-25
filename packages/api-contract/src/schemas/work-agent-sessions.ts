@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { LocalExecutorSchema } from "./local-executor";
+import { MachineNameSchema } from "./machines";
 import { OfficeObservationSchema } from "./office-activity";
 
 /** Local coding-agent hosts that report turn status through the Tedix plugin. */
@@ -194,6 +195,9 @@ export const ReportWorkAgentSessionStatusInputSchema = z.strictObject({
 		.describe(
 			"Work project the session's checkout is bound to; ignored unless it belongs to the caller's organization.",
 		),
+	machineName: MachineNameSchema.optional().describe(
+		"Computer a person started this session on, by the name its runners report; omitted for sessions a Tedix lane started.",
+	),
 	workItemId: z
 		.uuid()
 		.optional()
@@ -237,6 +241,13 @@ export const WorkAgentSessionStatusSchema = z.strictObject({
 		.nullable()
 		.describe("Null when the session has no selected Work Item."),
 	workItemTitle: z.string().nullable().optional(),
+	machineName: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			"Computer a person started this session on; null for Tedix lanes and for reports that named no computer.",
+		),
 	stateSince: z.iso.datetime(),
 	lastEventAt: z.iso.datetime(),
 });
@@ -250,6 +261,12 @@ export const ReportWorkAgentSessionStatusResultSchema = z.strictObject({
 
 export const ListWorkAgentSessionsInputSchema = z.strictObject({
 	includeEnded: z.boolean().optional(),
+	discovered: z
+		.boolean()
+		.optional()
+		.describe(
+			"True selects sessions the caller started on a computer outside Tedix lanes. False excludes those sessions. Omit to list both.",
+		),
 });
 
 export const ListWorkAgentSessionsResultSchema = z.strictObject({
