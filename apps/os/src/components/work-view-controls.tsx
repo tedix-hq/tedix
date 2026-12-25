@@ -64,13 +64,20 @@ export function WorkViewControls({
 			role="group"
 			className="flex min-w-0 flex-wrap items-center gap-2"
 		>
-			<WorkGroupSelect
-				value={search.group}
-				onChange={(group) => changeScope({ group })}
-			/>
-			<div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
-				<TitleSearch value={search.q} onChange={(q) => changeScope({ q })} />
-			</div>
+			{search.tab !== "insights" && (
+				<>
+					<WorkGroupSelect
+						value={search.group}
+						onChange={(group) => changeScope({ group })}
+					/>
+					<div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
+						<TitleSearch
+							value={search.q}
+							onChange={(q) => changeScope({ q })}
+						/>
+					</div>
+				</>
+			)}
 			<Popover open={open} onOpenChange={setOpen}>
 				<PopoverTrigger render={<Button variant="outline" />}>
 					Views

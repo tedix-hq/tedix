@@ -13,7 +13,9 @@ import {
 	type WorkWaitKind,
 } from "@tedix/api-contract/schemas/work-readiness";
 
+const periods = ["today", "yesterday", "24h", "7d", "30d", "custom"] as const;
 export const WORK_TABS = [
+	"insights",
 	"overview",
 	"updates",
 	"needs-you",
@@ -44,6 +46,11 @@ export const PLANNED_WORK_ENTRY = "tedix:app/planned-work";
 export type WorkHomeSearch = {
 	/** Without a tab, Work opens Needs you when anything waits, else In progress. */
 	tab?: WorkTab;
+	period?: (typeof periods)[number];
+	from?: string;
+	until?: string;
+	actor?: string;
+	metric?: string;
 	type?: NeedsYouType;
 	plan?: PlannedView;
 	/** Approvals: waiting (default), automatic rules or history. */
@@ -100,6 +107,18 @@ export function workHomeSearch(
 ): WorkHomeSearch {
 	const values: WorkHomeSearch = {
 		tab: oneOf(WORK_TABS, search.tab),
+		period: oneOf(periods, search.period),
+		from:
+			typeof search.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.from)
+				? search.from
+				: undefined,
+		until:
+			typeof search.until === "string" &&
+			/^\d{4}-\d{2}-\d{2}$/.test(search.until)
+				? search.until
+				: undefined,
+		actor: shortText(search.actor),
+		metric: shortText(search.metric),
 		type: oneOf(NEEDS_YOU_TYPES, search.type),
 		plan: oneOf(PLANNED_VIEWS, search.plan),
 		approvals: oneOf(["auto", "history"] as const, search.approvals),

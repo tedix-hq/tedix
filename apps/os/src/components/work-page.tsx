@@ -42,7 +42,11 @@ const WorkCasesPage = lazy(() =>
 	import("./work-cases-list").then((m) => ({ default: m.WorkCasesPage })),
 );
 
+const WorkInsights = lazy(() =>
+	import("./work-insights").then((m) => ({ default: m.WorkInsights })),
+);
 const TAB_LABELS: Record<WorkTab, string> = {
+	insights: "Insights",
 	overview: "Overview",
 	updates: "Updates",
 	"needs-you": "Needs you",
@@ -181,7 +185,13 @@ export function WorkPage({
 	);
 	return (
 		<PageShell width="full" className="max-sm:gap-4" title="Work">
-			{tab === "overview" || tab === "updates" ? (
+			{tab === "insights" ? (
+				<ListLayout filters={segments}>
+					<Suspense fallback={<ListLoading />}>
+						<WorkInsights search={search} navigate={navigate} />
+					</Suspense>
+				</ListLayout>
+			) : tab === "overview" || tab === "updates" ? (
 				<ListLayout filters={segments}>
 					{tab === "overview" ? (
 						<div className="mx-auto w-full max-w-[44rem]">
