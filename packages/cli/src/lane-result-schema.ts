@@ -131,8 +131,20 @@ export const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 			findings: z.array(checkFinding).max(20).optional(),
 			missing: z.string().trim().min(1).max(1800).optional(),
 			missingCapability: z.string().trim().min(1).max(200).optional(),
-			// Older prompts asked for this; Tedix now adds it to what is missing.
+			// Set when time alone is missing: Tedix runs the check again then.
 			recheckAt: z.iso.datetime().optional(),
+			// Who can supply anything else that is missing. "person" only when no
+			// agent may do it, because it asks the Work's owner.
+			suppliedBy: z
+				.strictObject({
+					kind: z.enum(["person", "agent", "runner"]),
+					name: z
+						.string()
+						.trim()
+						.min(1)
+						.overwrite((name) => name.slice(0, 200)),
+				})
+				.optional(),
 			// cannot_judge when the result is landed but not live: the check waits,
 			// without runs, for a Ship deploy containing this commit.
 			blocked: WorkRunBlockSchema.optional(),

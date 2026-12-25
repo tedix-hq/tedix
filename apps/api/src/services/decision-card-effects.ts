@@ -248,6 +248,43 @@ export async function dispatchDecisionCardEffect(
 				state: effect.kind === "own_work" ? "owned" : "queued",
 			};
 		}
+		case "settle_waiting_check": {
+			const orgId = requireOrgId(context);
+			const card = await getWorkInteraction(context.db, {
+				orgId,
+				interactionId: requestId,
+			});
+			if (card?.workItemId !== effect.workItemId)
+				throw createError(ErrorCodes.NOT_FOUND, "The Check is unavailable");
+			const { verifiedActiveWorkActor } =
+				await import("../rpc/routers/work-items-principal");
+			const { rethrowWorkItemWriteError } =
+				await import("../rpc/routers/work-items/work-item-errors");
+			const { settleWaitingCheck } =
+				await import("@tedix/db/queries/work-items/hand-in");
+			const actor = await verifiedActiveWorkActor(context, orgId);
+			if (actor.type !== "user")
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only the Work's accountable person can decide",
+				);
+			try {
+				const work = await settleWaitingCheck(context.db, {
+					orgId,
+					checkId: effect.workItemId,
+					actorId: actor.id,
+					action: effect.action,
+					at: new Date().toISOString(),
+				});
+				return {
+					kind: effect.kind,
+					targetId: work.id,
+					state: effect.action === "accept" ? work.disposition : "sent_back",
+				};
+			} catch (error) {
+				return rethrowWorkItemWriteError(error);
+			}
+		}
 		case "publish_docs": {
 			const { docsContractRouter } = await import("../rpc/routers/docs");
 			const published = await call(

@@ -873,6 +873,9 @@ When a Check cannot judge because something only a person can supply is
 missing, such as a page no agent session can open, it waits and names what
 is missing. The Work Item's accountable owner can add that evidence directly,
 without an Attempt, with `work.submit_work_evidence` and no `attemptId`.
+A check names who can supply the missing thing in `suppliedBy`, and asks the
+owner with a card only when its kind is `person`. A check that returns only a
+later time in `recheckAt` needs no evidence and runs again by itself then.
 Evidence the owner adds to the Work Item or its Check after the Check stopped
 lets the Check run again. Other people and agents still need an active
 Attempt to add evidence.

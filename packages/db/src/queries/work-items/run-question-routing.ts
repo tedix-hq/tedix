@@ -8,6 +8,11 @@ import {
 } from "@tedix/api-contract/utils/human-only-ask";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
+import {
+	missingKey,
+	requestTargetName,
+	supplierDetail,
+} from "./check-suppliers";
 import { checkPrerequisiteSubject } from "./run-block";
 import { buildBlockInteraction } from "./run-block-statements";
 import {
@@ -92,8 +97,16 @@ export async function reconcileUnassignedRunQuestions(
 				: null;
 			const target = route ? route.target : await workAnswerer(db, item);
 			if (!target || Date.now() >= deadlineMs) continue;
+			const missing =
+				check && typeof block.missing === "string" ? block.missing : null;
 			const detail =
-				route?.detail ??
+				(missing && typeof block.supplier === "string"
+					? supplierDetail({
+							supplier: block.supplier,
+							asked: await requestTargetName(db, orgId, target),
+							missing,
+						})
+					: route?.detail) ??
 				`Waiting for the ${target.type === "user" ? "Work steward" : "verification delegate"} to review this blocker: ${handoff}`;
 			const id = crypto.randomUUID();
 			const updatedBlock = jsonWrite(
@@ -123,6 +136,7 @@ export async function reconcileUnassignedRunQuestions(
 					id,
 					target,
 					subject: check ? checkPrerequisiteSubject : undefined,
+					metadata: missing ? { missing: missingKey(missing) } : undefined,
 					prompt: route?.prompt ?? handoff!,
 					at,
 					kind: route ? "question" : "handoff",
@@ -230,8 +244,10 @@ export async function rerouteOwnerRunQuestions(
 			const check =
 				row.metadata?.reviewStep === "check" &&
 				block.checkPrerequisite === true;
-			// Clef already judged it owner-only, or its words name an owner-only class.
+			// The Check said only a person can supply it, Clef already judged it
+			// owner-only, or its words name an owner-only class.
 			if (
+				(check && block.supplierKind === "person") ||
 				row.requestDisposition === "owner" ||
 				requiresOwnerApproval(row) ||
 				ownerOnlyAskClass({ subject: block.question }) !== null

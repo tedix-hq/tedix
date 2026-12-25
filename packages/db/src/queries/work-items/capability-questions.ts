@@ -84,7 +84,7 @@ export async function capabilityQuestion(
 		prompt: open
 			? null
 			: `Independent Checks are waiting because no available runner offers ${capability}. Work ${work.id} (${work.title}) provides it. Reply with evidence once a runner has it, or complete that Work; every waiting Check then runs again. New Checks that miss ${capability} join this question.`,
-		detail: `Waiting for ${capability}, asked once for every Check on Work ${work.id} (${work.title})`,
+		detail: `Waiting for a runner with ${capability}, asked once for every Check on Work ${work.id} (${work.title})`,
 	};
 }
 

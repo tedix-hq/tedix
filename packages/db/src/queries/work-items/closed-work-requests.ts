@@ -88,6 +88,7 @@ export function outlivesClosedWork(row: WorkInteraction) {
 		return (
 			row.kind === "question" &&
 			row.subject !== checkPrerequisiteSubject &&
+			m.checkPrerequisite !== true &&
 			answerer !== "delegate" &&
 			answerer !== "steward" &&
 			ownerOnlyAskClass({ subject: row.prompt }) !== null

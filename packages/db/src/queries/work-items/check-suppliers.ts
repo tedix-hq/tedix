@@ -1,0 +1,267 @@
+import { jsonRead } from "../../core-store/pg-sql";
+import {
+	externalAgentPrincipals,
+	tedis,
+	users,
+	workInteractions,
+} from "../../schema-pg/core";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
+import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { toJsonRecord } from "../../utils/json";
+import type { DbQueryClient } from "../../query-client";
+import { type WorkItem } from "../../schema/work-items";
+import { closedRequestNote } from "./closed-work-requests";
+import { checkPrerequisiteDecisionClass } from "./run-block";
+import { textOf } from "./review-verification";
+
+/** Who can supply what a Check lacks, as the Check itself named it. */
+export type CheckSupplier = {
+	/** `person` only when no agent may do it: sign-in, consent, money, a decision. */
+	kind: "person" | "agent" | "runner";
+	name: string;
+};
+
+type RequestTarget = { type: "user" | "tedi" | "external_agent"; id: string };
+
+export function checkSupplierOf(value: unknown): CheckSupplier | undefined {
+	if (!isRecord(value)) return;
+	const { kind } = value;
+	const name = textOf(value.name, 200);
+	return name && (kind === "person" || kind === "agent" || kind === "runner")
+		? { kind, name }
+		: undefined;
+}
+
+/** The name people know a request's recipient by. */
+export async function requestTargetName(
+	db: DbQueryClient,
+	orgId: string,
+	target: RequestTarget,
+) {
+	const [row] =
+		target.type === "user"
+			? await db
+					.select({ name: users.name })
+					.from(users)
+					.where(eq(users.id, target.id))
+			: target.type === "tedi"
+				? await db
+						.select({ name: tedis.name })
+						.from(tedis)
+						.where(
+							and(eq(tedis.organizationId, orgId), eq(tedis.id, target.id)),
+						)
+				: await db
+						.select({ name: externalAgentPrincipals.displayName })
+						.from(externalAgentPrincipals)
+						.where(
+							and(
+								eq(externalAgentPrincipals.organizationId, orgId),
+								eq(externalAgentPrincipals.id, target.id),
+							),
+						);
+	return (
+		row?.name?.trim() ||
+		(target.type === "user" ? "the Work's owner" : "the verification delegate")
+	);
+}
+
+/** Two verdicts name the same missing thing when their words match. */
+export const missingKey = (missing: string) =>
+	missing
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}]+/gu, " ")
+		.trim()
+		.slice(0, 500);
+
+/**
+ * What this Check already asked. An open request for the same thing from the
+ * same recipient is used again; any other open one is `outdated`, so a Check
+ * never has two questions open. `answeredAt` is set when the recipient already
+ * answered for this same thing and the Check still could not confirm it.
+ */
+export async function priorCheckRequests(
+	db: DbQueryClient,
+	check: Pick<WorkItem, "orgId" | "id">,
+	target: RequestTarget | null,
+	missing: string,
+) {
+	const requests = workInteractions;
+	const rows = await db
+		.select({
+			id: requests.id,
+			orgId: requests.orgId,
+			workItemId: requests.workItemId,
+			subject: requests.subject,
+			version: requests.version,
+			status: requests.status,
+			targetType: requests.targetType,
+			targetId: requests.targetId,
+			resolvedAt: requests.resolvedAt,
+			missing: sql<string | null>`${jsonRead(requests.metadata, [
+				"missing",
+			])}`.as("request_missing"),
+		})
+		.from(requests)
+		.where(
+			and(
+				eq(requests.orgId, check.orgId),
+				eq(requests.workItemId, check.id),
+				eq(requests.creatorType, "system"),
+				inArray(requests.status, ["open", "resolved"]),
+				sql`${jsonRead(requests.metadata, ["source"])} = 'work-run-block'`,
+			),
+		)
+		.orderBy(desc(requests.createdAt), desc(requests.id))
+		.limit(20);
+	const same = (row: (typeof rows)[number]) =>
+		!!target &&
+		row.targetType === target.type &&
+		row.targetId === target.id &&
+		row.missing === missingKey(missing);
+	const open = rows.filter((row) => row.status === "open");
+	const reuse = open.find(same);
+	return {
+		openId: reuse?.id ?? null,
+		outdated: open.filter((row) => row !== reuse),
+		answeredAt:
+			rows.find((row) => row.status === "resolved" && same(row))?.resolvedAt ??
+			null,
+	};
+}
+
+export type PriorCheckRequest = Awaited<
+	ReturnType<typeof priorCheckRequests>
+>["outdated"][number];
+
+/** Names who can supply the missing thing, and who was asked when that differs. */
+export function supplierDetail(params: {
+	supplier: string;
+	asked: string | null;
+	missing: string;
+}) {
+	const { supplier, asked, missing } = params;
+	return `Waiting for ${supplier}${
+		!asked
+			? " (nobody is set up to be asked)"
+			: supplier === asked
+				? ""
+				: ` (asked ${asked})`
+	}: ${missing.slice(0, 900)}`;
+}
+
+/** Close a question the Check no longer asks. Nobody's answer is recorded. */
+export function withdrawCheckRequest(
+	db: DbQueryClient,
+	row: PriorCheckRequest,
+	at: string,
+	after: SQL,
+) {
+	const requests = workInteractions;
+	const fence = crypto.randomUUID();
+	return [
+		db
+			.update(requests)
+			.set({
+				status: "cancelled",
+				cancelledAt: at,
+				resolutionFence: fence,
+				version: sql`${requests.version} + 1`,
+			})
+			.where(
+				and(
+					eq(requests.orgId, row.orgId),
+					eq(requests.id, row.id),
+					eq(requests.version, row.version),
+					eq(requests.status, "open"),
+					after,
+				),
+			),
+		closedRequestNote(db, {
+			row,
+			reason: "The Check ran again and its question changed.",
+			metadata: { cause: "check_question_changed", answered: false },
+			now: at,
+			closed: eq(requests.resolutionFence, fence),
+		}),
+	];
+}
+
+/** The owner's one card: provide it, accept without that proof, or send it back. */
+export function ownerCheckDecision(params: {
+	check: Pick<WorkItem, "id">;
+	parent: WorkItem;
+	missing: string;
+	supplier: string;
+}): { subject: string; metadata: Record<string, JsonValue> } {
+	const { check, parent, missing } = params;
+	const effect = (action: "accept" | "send_back") => ({
+		kind: "settle_waiting_check" as const,
+		workItemId: check.id,
+		action,
+	});
+	const subject = `The Check of “${parent.title.slice(0, 300)}” needs you`;
+	const decision = DecisionEnvelopeSchema.parse({
+		version: 1,
+		kind: "decision",
+		classId: checkPrerequisiteDecisionClass,
+		proposal: subject,
+		whyNow: `The Check could not confirm the result. Missing: ${missing}`.slice(
+			0,
+			2000,
+		),
+		recommendation: `Provide it if you can; the Check then runs again. It can come from: ${params.supplier}.`,
+		reversibility: "two_way",
+		tasteOrStrategy: true,
+		blastRadius: "Only this Work and its Check.",
+		confidence: null,
+		costOfWaiting: "The Work stays open and its Check does not run.",
+		reasoning:
+			"The Check said that only a person can supply this. Agents and runners were not able to.",
+		options: [
+			{
+				id: "provided",
+				label: "I provided it",
+				intent: "approve",
+				consequence: "The Check runs again and looks for it.",
+				cost: "One more Check run.",
+			},
+			// Critical and destructive Work never completes without its Check.
+			...(workCompletionNeedsCheckNote(parent)
+				? [
+						{
+							id: "accept",
+							label: "Accept without this proof",
+							intent: "approve",
+							consequence: "Completes the Work and closes its Check.",
+							cost: "Nobody has confirmed this part of the result.",
+							effect: effect("accept"),
+						},
+					]
+				: []),
+			{
+				id: "send-back",
+				label: "Send it back",
+				intent: "reject",
+				consequence:
+					"Reopens the Work for another run and closes this Check. The next result gets a new Check.",
+				cost: "Another run of the Work.",
+				effect: effect("send_back"),
+			},
+			{
+				id: "later",
+				label: "Later",
+				intent: "later",
+				consequence: "Keeps this card; the Check waits.",
+				cost: "The Work stays open.",
+			},
+		],
+	});
+	return {
+		subject,
+		metadata: toJsonRecord({ checkPrerequisite: true, decisionDeck: decision }),
+	};
+}

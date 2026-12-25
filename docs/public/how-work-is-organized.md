@@ -267,9 +267,14 @@ verdict:
   that still fails, the accountable owner decides with
   `tedix work decide-review <id> close --reason "<reason>"` or `recheck`.
 - **Cannot judge**: if the change is on the main branch but not deployed yet,
-  the check waits for Ship to report the deploy and then runs again. If
-  something else is missing, such as access or time for data to build up, the
-  Work's owner gets a question in the app. Answering it runs the check again.
+  the check waits for Ship to report the deploy and then runs again. If only
+  time must pass, for example for data to build up, the check names a time and
+  runs again by itself then. If something else is missing, the Work Item names
+  the person, agent or runner that can supply it. The Work's owner gets a card
+  only when a person is needed, such as for a sign-in or consent. The owner
+  can say it is provided, which runs the check again, accept the Work without
+  that proof, or send it back. Everything else goes to the owner's lead agent.
+  A check asks for the same missing thing only once at a time.
   A check that waits for a Tedix for Mac or CLI release runs again once the
   published release contains the commit. On a regular release check and after
   each Ship deploy, Tedix reads the published Desktop release (stable, or also

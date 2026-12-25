@@ -79,6 +79,12 @@ export const DecisionEffectSchema = z.discriminatedUnion("kind", [
 		workItemId: z.uuid(),
 		workVersion: z.number().int().positive(),
 	}),
+	// The owner's answer to a Check that only a person can unblock.
+	z.strictObject({
+		kind: z.literal("settle_waiting_check"),
+		workItemId: z.uuid().describe("The waiting Check"),
+		action: z.enum(["accept", "send_back"]),
+	}),
 	// Raises a spent credit budget; fenced on the limit the card was made for.
 	z.strictObject({
 		kind: z.literal("raise_budget_limit"),

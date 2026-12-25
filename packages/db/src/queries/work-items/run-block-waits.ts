@@ -78,6 +78,7 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 					AND provider.disposition IN ('completed','cancelled')
 			) THEN ${field("detail")} END
 			WHEN 'deploy' THEN CASE WHEN ${field("liveAt")} IS NULL THEN ${field("detail")} END
+			WHEN 'time' THEN CASE WHEN ${field("until")} > ${now} THEN ${field("detail")} END
 			WHEN 'capability' THEN CASE WHEN ${jsonRead(item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(false)}
 				OR ${field("handoff")} IS NOT NULL THEN ${field("detail")} END
 			WHEN 'done' THEN ${field("detail")}

@@ -127,7 +127,12 @@ export function evaluateWorkItemReadiness(
 				: eligibility.detail!;
 	} else if (facts.humanWait) {
 		state = "evaluation_required";
-		detail = HUMAN_WAIT_DETAIL;
+		const block = item.metadata?.runBlock;
+		// A Check that only a person can unblock names that person.
+		detail =
+			facts.runBlockWait && isRecord(block) && block.supplierKind === "person"
+				? facts.runBlockWait
+				: HUMAN_WAIT_DETAIL;
 		listReason = "waiting_for_person";
 	} else if (notBefore || facts.deferralWait) {
 		state = "not_before";
@@ -137,7 +142,9 @@ export function evaluateWorkItemReadiness(
 			listReason = facts.runBlockWait
 				? isRecord(block) && block.kind === "capability"
 					? "waiting_for_executor"
-					: "run_blocked"
+					: isRecord(block) && block.kind === "time"
+						? "deferred"
+						: "run_blocked"
 				: "deferred";
 		}
 	} else if (item.executorId === "any-local" && facts.reassignmentWait) {

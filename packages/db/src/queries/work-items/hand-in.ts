@@ -4,14 +4,15 @@ import {
 	workItemComments,
 	workItems,
 } from "../../schema-pg/core";
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { getRunnerChecks } from "../runner-policy";
 import {
 	containsCardSecret,
 	CARD_SECRET_MESSAGE,
 } from "@tedix/api-contract/utils/card-secrets";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { getWorkRunBlockWait } from "./run-block-waits";
+import { completeCheckedWork } from "./landed-work-close";
+import { getWorkRunBlockWait, workAccountableHuman } from "./run-block-waits";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";
 import {
@@ -372,9 +373,34 @@ export async function sendBackWorkHandIn(
 			"This hand-in is no longer awaiting your review",
 		);
 
+	return reopenHandIn(db, item, {
+		actorId: params.reviewerId,
+		reason,
+		at: new Date().toISOString(),
+		fence: and(
+			eq(workItems.reviewPolicy, "approval"),
+			eq(workItems.reviewerType, "user"),
+			eq(workItems.reviewerId, params.reviewerId),
+		),
+	});
+}
+
+/** Reopen handed-in Work for another run, with the person's reason on it. */
+async function reopenHandIn(
+	db: DbQueryClient,
+	item: WorkItem,
+	params: {
+		actorId: string;
+		reason: string;
+		at: string;
+		fence: SQL | undefined;
+		/** The waiting Check this decision closes. */
+		check?: WorkItem;
+	},
+) {
 	const items = workItems;
 	const comments = workItemComments;
-	const at = new Date().toISOString();
+	const { actorId, reason, at, check } = params;
 	const commentId = crypto.randomUUID();
 	const recorded = sql`${jsonRead(items.metadata, ["handInFeedback", "commentId"])} = ${commentId}`;
 	const [updated] = await db.batch([
@@ -402,19 +428,17 @@ export async function sendBackWorkHandIn(
 				and(
 					eq(items.orgId, item.orgId),
 					eq(items.id, item.id),
-					eq(items.version, params.expectedVersion),
+					eq(items.version, item.version),
 					eq(items.disposition, "accepted"),
 					isNotNull(items.handedInAt),
-					eq(items.reviewPolicy, "approval"),
-					eq(items.reviewerType, "user"),
-					eq(items.reviewerId, params.reviewerId),
+					params.fence,
 				),
 			)
 			.returning({ id: items.id }),
 		reviewEvent(db, {
 			item,
 			reviewedAttemptId: item.handedInAttemptId,
-			actorId: params.reviewerId,
+			actorId,
 			event: "work.hand_in_sent_back",
 			at,
 			after: recorded,
@@ -438,7 +462,7 @@ export async function sendBackWorkHandIn(
 						orgId: items.orgId,
 						workItemId: items.id,
 						authorType: sql<"user">`'user'`.as("author_type"),
-						authorId: sql<string>`${params.reviewerId}`.as("author_id"),
+						authorId: sql<string>`${actorId}`.as("author_id"),
 						body: sql<string>`${`Sent back for changes: ${reason}`}`.as("body"),
 						createdAt: sql<string>`${at}`.as("created_at"),
 					})
@@ -447,6 +471,36 @@ export async function sendBackWorkHandIn(
 						and(eq(items.orgId, item.orgId), eq(items.id, item.id), recorded),
 					),
 			),
+		...(check
+			? [
+					db
+						.update(items)
+						.set({
+							disposition: "cancelled",
+							cancelledAt: at,
+							dispatchState: "held",
+							updatedAt: at,
+							version: check.version + 1,
+						})
+						.where(
+							and(
+								eq(items.orgId, check.orgId),
+								eq(items.id, check.id),
+								eq(items.version, check.version),
+								sql`EXISTS (SELECT 1 FROM ${items} WHERE ${items.orgId} = ${item.orgId}
+									AND ${items.id} = ${item.id} AND ${recorded})`,
+							),
+						),
+					reviewEvent(db, {
+						item: check,
+						actorId,
+						at,
+						after: sql`${items.disposition} = 'cancelled'`,
+						event: "work.cancelled",
+						payload: { reason, sourceWorkItemId: item.id },
+					}),
+				]
+			: []),
 	]);
 	if (!updated.length)
 		throw new WorkFactoryError(
@@ -454,7 +508,69 @@ export async function sendBackWorkHandIn(
 			"This hand-in changed before it could be sent back",
 		);
 	announceCommittedWorkItemChange(item.orgId, item.id);
+	if (check) announceCommittedWorkItemChange(check.orgId, check.id);
 	return getScopedWorkItem(db, item.orgId, item.id);
+}
+
+/**
+ * The accountable person's answer to a Check only they can unblock: accept the
+ * Work without that proof, or send it back for another run. Returns the
+ * original Work.
+ */
+export async function settleWaitingCheck(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		checkId: string;
+		actorId: string;
+		action: "accept" | "send_back";
+		at: string;
+	},
+): Promise<WorkItem> {
+	const { orgId, actorId, action, at } = params;
+	const check = await getScopedWorkItem(db, orgId, params.checkId);
+	const block = check.metadata?.runBlock;
+	const original =
+		check.metadata?.reviewStep === "check" && check.reviewOfWorkItemId
+			? await getScopedWorkItem(db, orgId, check.reviewOfWorkItemId)
+			: undefined;
+	if (
+		!original ||
+		check.disposition !== "accepted" ||
+		original.disposition !== "accepted" ||
+		original.reviewWorkItemId !== check.id ||
+		!isRecord(block) ||
+		block.supplierKind !== "person" ||
+		!(await getWorkRunBlockWait(db, orgId, check.id, at))
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"This Check is no longer waiting for your decision",
+		);
+	const owner = await workAccountableHuman(db, original);
+	if (owner?.id !== actorId)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Only the Work's accountable person can decide",
+		);
+	const missing = textOf(block.missing, 1500) ?? "a proof the Check needed";
+	if (action === "accept") {
+		await completeCheckedWork(
+			db,
+			original,
+			actorId,
+			`Accepted without this proof: ${missing}.`,
+			at,
+		);
+		return getScopedWorkItem(db, orgId, original.id);
+	}
+	return reopenHandIn(db, original, {
+		actorId,
+		reason: `The Check could not confirm this, and the owner sent the Work back: ${missing}.`,
+		at,
+		fence: eq(workItems.reviewWorkItemId, check.id),
+		check,
+	});
 }
 
 export function workReviewWaitDetail(

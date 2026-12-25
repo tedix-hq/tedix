@@ -8,10 +8,26 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { checkPrerequisiteSubject } from "./run-block";
 import { buildBlockInteraction } from "./run-block-statements";
-import { deployWaitDetail, workVerificationTarget } from "./run-block-waits";
+import {
+	deployWaitDetail,
+	workAccountableHuman,
+	workVerificationTarget,
+} from "./run-block-waits";
+import {
+	checkSupplierOf,
+	missingKey,
+	ownerCheckDecision,
+	priorCheckRequests,
+	requestTargetName,
+	supplierDetail,
+	withdrawCheckRequest,
+	type CheckSupplier,
+	type PriorCheckRequest,
+} from "./check-suppliers";
 import {
 	askCapabilityQuestion,
 	capabilityQuestion,
@@ -39,11 +55,18 @@ export type ReviewVerdict = {
 	 * not a failed check, so no Fix or rethink is opened for it.
 	 */
 	deploy?: { commitSha: string; surface: string | null };
+	/**
+	 * cannot_judge only: the time from which it can be judged. When nothing
+	 * else is missing, the check runs again by itself then.
+	 */
+	recheckAt?: string;
+	/** cannot_judge only: who can supply what is missing. */
+	suppliedBy?: CheckSupplier;
 	/** The result version the check judged; it must be the one it was opened for. */
 	coversVersion?: string;
 };
 
-const futureTime = (value: unknown) => {
+const isoTime = (value: unknown) => {
 	const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
 	return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
 };
@@ -70,24 +93,23 @@ export function reviewVerdictOf(
 	const verdict = laneResult.verdict;
 	if (verdict !== "pass" && verdict !== "fail" && verdict !== "cannot_judge")
 		return;
-	// Older check prompts asked for recheckAt; the owner now decides when to
-	// run the check again, so the time is kept as part of what is missing.
-	const recheckAt = futureTime(laneResult.recheckAt);
-	const missing = [
-		textOf(laneResult.missing, 1700),
-		recheckAt ? `It can be judged from ${recheckAt}.` : undefined,
-	]
-		.filter(Boolean)
-		.join(" ");
+	const recheckAt = isoTime(laneResult.recheckAt);
+	const suppliedBy = checkSupplierOf(laneResult.suppliedBy);
 	return {
 		verdict,
 		evidence: textOf(laneResult.evidence, 1800),
 		findings: Array.isArray(laneResult.findings)
 			? laneResult.findings.flatMap((f) => textOf(f, 600) ?? [])
 			: [],
-		missing: missing || undefined,
+		missing: textOf(laneResult.missing, 1700),
 		missingCapability: textOf(laneResult.missingCapability, 200),
-		...(verdict === "cannot_judge" ? deployWaitOf(laneResult.blocked) : {}),
+		...(verdict === "cannot_judge"
+			? {
+					...deployWaitOf(laneResult.blocked),
+					...(recheckAt ? { recheckAt } : {}),
+					...(suppliedBy ? { suppliedBy } : {}),
+				}
+			: {}),
 		...(coversVersion ? { coversVersion } : {}),
 	};
 }
@@ -244,36 +266,168 @@ export async function failedCheckRunStatements(
 
 type CheckWait =
 	| { kind: "deploy"; commitSha: string; surface: string | null }
+	| { kind: "time"; until: string; restarts: number; missing: string }
 	| {
 			kind: "person";
 			question: string;
-			target: { type: "external_agent" | "tedi"; id: string } | null;
+			missing: string;
+			/** Who can supply it, and who was asked to bring it about. */
+			supplier: string;
+			supplierKind: CheckSupplier["kind"];
+			detail: string;
+			target: Parameters<typeof buildBlockInteraction>[1]["target"] | null;
+			interactionId: string | null;
 			/** Asked once for every Check missing the same capability. */
 			shared: CapabilityQuestion | null;
+			/** The request to create; null when nobody can be asked or one is open. */
+			ask: Pick<
+				Parameters<typeof buildBlockInteraction>[1],
+				"target" | "prompt" | "subject" | "metadata" | "route"
+			> | null;
 	  };
+
+/** After this many timed restarts in a row, someone looks at the Check. */
+const MAX_TIMED_RESTARTS = 5;
+
+/** The wait when time alone is missing; anything else needs its supplier. */
+function timeWait(
+	check: WorkItem,
+	verdict: ReviewVerdict,
+	missing: string,
+	at: string,
+): Extract<CheckWait, { kind: "time" }> | undefined {
+	const until = verdict.recheckAt;
+	if (!until || until <= at || verdict.suppliedBy || verdict.missingCapability)
+		return;
+	const previous = check.metadata?.runBlock;
+	const restarts =
+		isRecord(previous) &&
+		previous.kind === "time" &&
+		typeof previous.restarts === "number"
+			? previous.restarts + 1
+			: 1;
+	if (restarts > MAX_TIMED_RESTARTS) return;
+	return {
+		kind: "time",
+		until,
+		restarts,
+		missing,
+	};
+}
+
+/** Name who can supply what is missing, and what to ask of whom. */
+async function supplierWait(
+	db: DbQueryClient,
+	params: {
+		check: WorkItem;
+		parent: WorkItem;
+		verdict: ReviewVerdict;
+		missing: string;
+	},
+): Promise<{
+	wait: Extract<CheckWait, { kind: "person" }>;
+	outdated: PriorCheckRequest[];
+}> {
+	const { check, parent, verdict, missing } = params;
+	const capability = verdict.missingCapability;
+	const shared = capability
+		? await capabilityQuestion(db, check.orgId, capability)
+		: null;
+	// Equipment such as computer use comes from a runner, never from a person.
+	const equipment =
+		!!shared || !!(capability && reportedRunnerCapability(capability));
+	const named = verdict.suppliedBy;
+	const supplierKind = equipment
+		? "runner"
+		: (named?.kind ?? (capability ? "runner" : "agent"));
+	const person =
+		supplierKind === "person" ? await workAccountableHuman(db, check) : null;
+	const target =
+		person ?? shared?.target ?? (await workVerificationTarget(db, check));
+	const asked = target
+		? await requestTargetName(db, check.orgId, target)
+		: null;
+	const supplier =
+		(named?.kind === supplierKind ? named.name : undefined) ??
+		(capability ? `a runner with ${capability}` : asked) ??
+		"someone who can supply it";
+	const prior = await priorCheckRequests(
+		db,
+		check,
+		shared ? null : target,
+		missing,
+	);
+	const answered = prior.answeredAt
+		? `This was answered on ${prior.answeredAt}, but the Check still could not confirm it.`
+		: "";
+	const question = `The independent Check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}. Reply with evidence once the prerequisite is in place so the Check of “${parent.title}” can run again. ${ownerEvidenceHint(parent)}`;
+	const card = person
+		? ownerCheckDecision({
+				check,
+				parent,
+				missing: `${missing}. ${answered}`.trim(),
+				supplier,
+			})
+		: null;
+	return {
+		wait: {
+			kind: "person",
+			question: question.slice(0, 900),
+			missing,
+			supplier,
+			supplierKind,
+			detail: shared?.detail ?? supplierDetail({ supplier, asked, missing }),
+			target,
+			interactionId:
+				shared?.interactionId ??
+				prior.openId ??
+				(target ? crypto.randomUUID() : null),
+			shared,
+			ask:
+				shared || prior.openId || !target
+					? null
+					: {
+							target,
+							prompt: [answered, question].filter(Boolean).join("\n\n"),
+							subject: card?.subject ?? checkPrerequisiteSubject,
+							metadata: { ...card?.metadata, missing: missingKey(missing) },
+							route: {
+								judgment: null,
+								ownerClass: null,
+								answererRole: person ? "owner" : "delegate",
+							},
+						},
+		},
+		outdated: prior.outdated,
+	};
+}
+
+function waitDetail(wait: CheckWait) {
+	switch (wait.kind) {
+		case "deploy":
+			return deployWaitDetail(wait.commitSha, wait.surface);
+		case "time":
+			return `Waiting until ${wait.until}. The Check runs again by itself then: ${wait.missing}`;
+		case "person":
+			return wait.detail;
+	}
+}
 
 function waitCheckStatements(
 	db: DbQueryClient,
 	params: {
 		check: WorkItem;
 		wait: CheckWait;
+		outdated: PriorCheckRequest[];
 		startedAt: string;
 		at: string;
 		fence: SQL;
 	},
 ): BatchItem<"sqlite">[] {
-	const { check, wait, startedAt, at, fence } = params;
+	const { check, wait, outdated, startedAt, at, fence } = params;
 	const items = workItems;
-	const target = wait.kind === "person" ? wait.target : null;
-	const shared = wait.kind === "person" ? wait.shared : null;
-	const interactionId =
-		shared?.interactionId ?? (target ? crypto.randomUUID() : null);
-	const question = wait.kind === "person" ? wait.question.slice(0, 900) : "";
-	const detail =
-		wait.kind === "deploy"
-			? deployWaitDetail(wait.commitSha, wait.surface)
-			: (shared?.detail ??
-				`Waiting for the verification delegate to confirm the prerequisite: ${question}`);
+	const person = wait.kind === "person" ? wait : null;
+	const interactionId = person?.interactionId ?? null;
 	const update = db
 		.update(items)
 		.set({
@@ -281,16 +435,23 @@ function waitCheckStatements(
 			metadata: {
 				...check.metadata,
 				runBlock: {
-					...(wait.kind === "deploy"
-						? wait
-						: { kind: "person", question, checkPrerequisite: true }),
-					...(shared
+					...(wait.kind === "person"
 						? {
-								capability: shared.capability,
-								capabilityWorkItemId: shared.workItemId,
+								kind: "person",
+								question: wait.question,
+								checkPrerequisite: true,
+								missing: wait.missing,
+								supplier: wait.supplier,
+								supplierKind: wait.supplierKind,
+							}
+						: wait),
+					...(person?.shared
+						? {
+								capability: person.shared.capability,
+								capabilityWorkItemId: person.shared.workItemId,
 							}
 						: {}),
-					detail,
+					detail: waitDetail(wait),
 					version: check.version + 1,
 					interactionId,
 					startedAt,
@@ -311,21 +472,20 @@ function waitCheckStatements(
 		);
 	return [
 		update,
-		...(shared
+		...outdated.flatMap((row) => withdrawCheckRequest(db, row, at, fence)),
+		...(person?.shared
 			? askCapabilityQuestion(db, {
 					orgId: check.orgId,
 					checkId: check.id,
-					question: shared,
+					question: person.shared,
 					at,
 				})
 			: []),
-		...(!shared && interactionId && target
+		...(person?.ask && interactionId
 			? [
 					buildBlockInteraction(db, {
+						...person.ask,
 						id: interactionId,
-						target,
-						subject: checkPrerequisiteSubject,
-						prompt: question,
 						at,
 						kind: "question",
 						expiresAt: null,
@@ -349,10 +509,10 @@ function ownerEvidenceHint(parent: WorkItem) {
 const CHECK_DESCRIPTION_LIMIT = 10_000;
 
 /**
- * A Check parked on a missing prerequisite takes the owner's posted report as
- * evidence: the comment joins its brief and the version change lets it run
- * again. Only a parked Check changes; a running one keeps the brief it was
- * admitted with.
+ * A Check parked on a missing prerequisite or a later time takes the owner's
+ * posted report as evidence: the comment joins its brief and the version
+ * change lets it run again. Only a parked Check changes; a running one keeps
+ * the brief it was admitted with.
  */
 export async function shareOwnerEvidenceWithParkedChecks(
 	db: DbQueryClient,
@@ -394,8 +554,8 @@ export async function shareOwnerEvidenceWithParkedChecks(
 		const block = check.metadata?.runBlock;
 		return (
 			isRecord(block) &&
-			block.kind === "person" &&
-			block.checkPrerequisite === true &&
+			(block.kind === "time" ||
+				(block.kind === "person" && block.checkPrerequisite === true)) &&
 			block.version === check.version
 		);
 	});
@@ -487,7 +647,7 @@ export async function shareOwnerEvidenceWithParkedChecks(
 	return shared;
 }
 
-/** The Check waits for Ship or asks a verification delegate for the missing fact. */
+/** The Check waits for Ship, for a time, or for whoever can supply the missing thing. */
 export async function cannotJudgeStatements(
 	db: DbQueryClient,
 	params: {
@@ -504,43 +664,51 @@ export async function cannotJudgeStatements(
 	const items = workItems;
 	const comments = workItemComments;
 	const deploy = checks.waitForDeploy ? verdict.deploy : undefined;
-	const capability = verdict.missingCapability;
-	const missing =
+	const missing = (
 		verdict.missing ??
 		(verdict.deploy
 			? `deployment evidence for ${verdict.deploy.commitSha}`
-			: "the evidence or access needed");
-	const shared =
-		deploy || !capability
-			? null
-			: await capabilityQuestion(db, check.orgId, capability);
-	const target =
-		shared?.target ?? (deploy ? null : await workVerificationTarget(db, check));
-	const prerequisite = `The independent Check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}.`;
+			: "the evidence or access needed")
+	).replace(/[\s.]+$/, "");
+	const time = deploy ? undefined : timeWait(check, verdict, missing, at);
+	const simple: CheckWait | undefined = deploy
+		? { kind: "deploy", ...deploy }
+		: time;
+	const { wait, outdated } = simple
+		? {
+				wait: simple,
+				outdated: (await priorCheckRequests(db, check, null, missing)).outdated,
+			}
+		: await supplierWait(db, {
+				check,
+				parent,
+				verdict,
+				missing: verdict.recheckAt
+					? `${missing}. It can be judged from ${verdict.recheckAt}`
+					: missing,
+			});
 	const statements = waitCheckStatements(db, {
 		check,
-		wait: deploy
-			? { kind: "deploy", ...deploy }
-			: {
-					kind: "person",
-					target,
-					shared,
-					question: `${prerequisite} Reply with evidence once the prerequisite is in place so the Check of “${parent.title}” can run again. ${ownerEvidenceHint(parent)}`,
-				},
+		wait,
+		outdated,
 		startedAt: attempt.startedAt,
 		at,
 		fence: winner,
 	});
+	const person = wait.kind === "person" ? wait : null;
 	const note = deploy
 		? `The independent Check waits for Ship to deploy ${deploy.commitSha} and runs again then.${verdict.missing ? ` ${verdict.missing}` : ""}`
-		: `${prerequisite} ${shared ? `${shared.detail}.` : target ? `Check ${check.id} is waiting for verification from ${target.type} ${target.id}.` : `Check ${check.id} is held because no verification delegate is configured.`} ${ownerEvidenceHint(parent)}`;
+		: time
+			? `The independent Check could not judge yet: ${missing}. It runs again by itself from ${time.until}; nobody needs to act.`
+			: `The independent Check could not judge: ${missing}. Check ${check.id}: ${waitDetail(wait)}. ${ownerEvidenceHint(parent)}`;
 
 	return [
 		...statements,
 		db
 			.update(items)
 			.set({
-				reviewDueAt: reviewDue(at, checks),
+				// The deadline counts from when the Check can run again.
+				reviewDueAt: reviewDue(time?.until ?? at, checks),
 				updatedAt: at,
 				version: sql`${items.version} + 1`,
 			})
@@ -562,9 +730,21 @@ export async function cannotJudgeStatements(
 			payload: {
 				reviewWorkItemId: check.id,
 				missing,
-				missingCapability: capability ?? null,
-				wait: deploy ? "deploy" : target ? "verification_delegate" : "held",
-				...(target ? { answerer: target } : {}),
+				missingCapability: verdict.missingCapability ?? null,
+				wait:
+					wait.kind !== "person"
+						? wait.kind
+						: wait.interactionId
+							? wait.supplierKind
+							: "held",
+				...(person
+					? {
+							supplier: person.supplier,
+							interactionId: person.interactionId,
+							...(person.target ? { answerer: person.target } : {}),
+						}
+					: {}),
+				...(time ? { recheckAt: time.until } : {}),
 				...(deploy ? { deployCommitSha: deploy.commitSha } : {}),
 			},
 		}),

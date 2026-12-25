@@ -6,6 +6,7 @@ import {
 	workItems,
 } from "../../schema-pg/core";
 import { and, eq, sql, type SQL } from "drizzle-orm";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
 import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
 import type { DbQueryClient } from "../../query-client";
@@ -344,6 +345,7 @@ export function buildBlockInteraction(
 		reroutedFrom?: string;
 		/** The missing capability every Check sharing this request waits for. */
 		capability?: string;
+		metadata?: Record<string, JsonValue>;
 		fence: SQL | undefined;
 	},
 ) {
@@ -369,7 +371,7 @@ export function buildBlockInteraction(
 				expiresAt: sql<string | null>`${input.expiresAt}`.as("expires_at"),
 				createdAt: sql<string>`${input.at}`.as("created_at"),
 				metadata:
-					sql`${jsonParameter({ source: "work-run-block", ...(input.capability ? { capability: input.capability } : {}), ...(input.route ? { triage: { ...questionGateRecord(input.route), ...(input.reroutedFrom ? { reroutedFrom: input.reroutedFrom } : {}) } } : {}) })}`.as(
+					sql`${jsonParameter({ ...input.metadata, source: "work-run-block", ...(input.capability ? { capability: input.capability } : {}), ...(input.route ? { triage: { ...questionGateRecord(input.route), ...(input.reroutedFrom ? { reroutedFrom: input.reroutedFrom } : {}) } } : {}) })}`.as(
 						"metadata",
 					),
 			})

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { addWorkItemComment } from "./comments";
@@ -38,6 +39,7 @@ import {
 	decideEscalatedWorkReview,
 	recordOverdueWorkReviews,
 	sendBackWorkHandIn,
+	settleWaitingCheck,
 } from "./hand-in";
 import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
 import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
@@ -806,6 +808,141 @@ describe("Work review on hand-in", () => {
 		await post("owner", later);
 		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toBeNull();
 	});
+
+	it("runs a Check that only needs time again by itself at that time", async () => {
+		const { settleCheck, startCheck, db, checkId, original } =
+			await handedInCheck();
+		const until = "2026-10-01T06:20:00.000Z";
+		const cannotJudge = verdictMetadata({
+			verdict: "cannot_judge",
+			missing: "An hour of runner load.",
+			recheckAt: until,
+		});
+		await settleCheck("succeeded", cannotJudge);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBe(
+			`Waiting until ${until}. The Check runs again by itself then: An hour of runner load`,
+		);
+		expect((await readiness(db, checkId, at))?.ready).toBe(false);
+		expect((await readiness(db, checkId, until))?.reasons).toEqual([]);
+		expect(await db.select().from(workInteractions)).toEqual([]);
+		// The Work must not lapse before its Check can run.
+		expect((await original()).reviewDueAt! > until).toBe(true);
+		// A time that has already passed cannot restart the Check in a loop.
+		await startCheck(2);
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "An hour of runner load",
+				recheckAt: at,
+			}),
+			{ number: 2 },
+		);
+		expect(await getWorkRunBlockWait(db, "org", checkId, until)).toContain(
+			"nobody is set up to be asked",
+		);
+	});
+
+	const needsConsent = (missing: string) =>
+		verdictMetadata({
+			verdict: "cannot_judge",
+			missing,
+			suppliedBy: { kind: "person", name: "a billing admin" },
+		});
+
+	it("asks the owner once for what only a person can supply and resumes on the answer", async () => {
+		const { settleCheck, startCheck, db, engine, checkId } =
+			await handedInCheck();
+		await addTedi(engine, "verifier");
+		await settleCheck("succeeded", needsConsent("Consent for the export."));
+		const [card, ...others] = await db.select().from(workInteractions);
+		expect(others).toEqual([]);
+		expect(card).toMatchObject({ targetType: "user", targetId: "owner" });
+		expect(
+			DecisionEnvelopeSchema.parse(card!.metadata.decisionDeck).options.map(
+				(option) => option.id,
+			),
+		).toEqual(["provided", "accept", "send-back", "later"]);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toMatch(
+			/^Waiting for a billing admin \(asked .+\): Consent for the export$/,
+		);
+		// The question gate leaves it with the person.
+		expect(await rerouteOwnerRunQuestions(db, "org", at)).toBe(0);
+
+		// Another run missing the same thing joins the open card.
+		await startCheck(2);
+		await settleCheck("succeeded", needsConsent("consent for the export"), {
+			number: 2,
+		});
+		expect(await db.select().from(workInteractions)).toHaveLength(1);
+		// A different missing thing replaces it, so only one card is open.
+		await startCheck(3);
+		await settleCheck("succeeded", needsConsent("A signed contract"), {
+			number: 3,
+		});
+		const open = (await db.select().from(workInteractions)).filter(
+			(row) => row.status === "open",
+		);
+		expect(open).toHaveLength(1);
+		expect(open[0]!.id).not.toBe(card!.id);
+		await answer(db, open[0]!, owner);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
+	});
+
+	it("asks the delegate, not the owner, for what an agent can supply", async () => {
+		const { settleCheck, db, engine, checkId } = await handedInCheck();
+		await addTedi(engine, "verifier");
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "The owner's sign-in log",
+				suppliedBy: { kind: "agent", name: "an agent with gateway logs" },
+			}),
+		);
+		expect(await db.select().from(workInteractions)).toMatchObject([
+			{ targetType: "tedi", targetId: "verifier" },
+		]);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBe(
+			"Waiting for an agent with gateway logs (asked verifier): The owner's sign-in log",
+		);
+	});
+
+	it.each(["accept", "send_back"] as const)(
+		"lets only the accountable owner %s Work its Check could not prove",
+		async (action) => {
+			const { settleCheck, db, checkId, original } = await handedInCheck();
+			await settleCheck("succeeded", needsConsent("Consent for the export"));
+			const decide = (actorId: string) =>
+				settleWaitingCheck(db, {
+					orgId: "org",
+					checkId,
+					actorId,
+					action,
+					at: "2026-10-01T00:04:00.000Z",
+				});
+			await expect(decide("peer")).rejects.toThrow(/accountable person/);
+			await decide("owner");
+			const check = await readWork(db, checkId);
+			if (action === "accept") {
+				expect((await original()).disposition).toBe("completed");
+				expect(check.disposition).toBe("completed");
+			} else {
+				expect(await original()).toMatchObject({
+					disposition: "accepted",
+					handedInAt: null,
+					reviewWorkItemId: null,
+					metadata: {
+						handInFeedback: {
+							reason: expect.stringContaining("Consent for the export"),
+						},
+					},
+				});
+				expect(check.disposition).toBe("cancelled");
+			}
+			await expect(decide("owner")).rejects.toThrow(/no longer waiting/);
+		},
+	);
 
 	const provideComputerUse = (db: Db) =>
 		db.insert(workItems).values(

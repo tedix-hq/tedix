@@ -131,7 +131,9 @@ export async function executeDecisionCardEffect(
 			!(
 				option.intent === "reject" &&
 				(option.effect.kind === "file_request" ||
-					option.effect.kind === "cancel_work")
+					option.effect.kind === "cancel_work" ||
+					(option.effect.kind === "settle_waiting_check" &&
+						option.effect.action === "send_back"))
 			)) ||
 		input.responseKind !==
 			(request.kind === "input" ? "input_provided" : "answer")
