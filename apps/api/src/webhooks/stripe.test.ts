@@ -91,7 +91,7 @@ describe("Stripe settlement mode", () => {
 				"/webhooks/stripe",
 				{ method: "POST" },
 				{
-					DB: {} as D1Database,
+					CORE_DATABASE_URL: "postgres://unused/tedix",
 					TEDIX_FLEET_AUTHORITY_MODE: fleetMode,
 					TEDIX_BILLING_SETTLEMENT_MODE: settlementMode,
 				} as CloudflareEnv,

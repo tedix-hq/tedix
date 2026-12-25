@@ -20,7 +20,7 @@ describe("durable kernel turn lifecycle", () => {
 		};
 		const fake = {
 			state: { organizationId: null },
-			env: {},
+			env: { CORE_DATABASE_URL: "postgres://unused/tedix" },
 			ctx: { id: {}, storage, waitUntil: vi.fn() },
 			turnContextModule: async () => ({}),
 		};
@@ -45,7 +45,10 @@ describe("durable kernel turn lifecycle", () => {
 		});
 		const fake = {
 			state: { organizationId: null, activeTurn: null },
-			env: { KERNEL_ASYNC_PLANNER: "true" },
+			env: {
+				CORE_DATABASE_URL: "postgres://unused/tedix",
+				KERNEL_ASYNC_PLANNER: "true",
+			},
 			setState(state: Record<string, unknown>) {
 				this.state = state as typeof this.state;
 				states.push(state);

@@ -1,3 +1,4 @@
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { memoryFacts } from "@tedix/db/schema-pg/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -27,25 +28,25 @@ import { reconcileReflectedMemory } from "./memory-reflection-projection";
 import { MemoryReflectionWorkflow } from "./memory-reflection-workflow";
 
 it("skips ownerless incremental reflection without starting any steps", async () => {
-	const workflow = new MemoryReflectionWorkflow(
-		{} as ExecutionContext,
-		{
-			DB: {} as D1Database,
-		} as CloudflareEnv,
-	);
+	const env = {
+		CORE_DATABASE_URL: "postgres://unused/tedix",
+	} as unknown as CloudflareEnv;
+	const workflow = new MemoryReflectionWorkflow({} as ExecutionContext, env);
 	const step = {
 		do: vi.fn(() => {
 			throw new Error("Unexpected reflection step");
 		}),
 	};
 
-	const result = await workflow.run(
-		{
-			instanceId: "lessons-inc-org-1",
-			timestamp: new Date(),
-			payload: { organizationId: "org-1", scope: "lessons-incremental" },
-		},
-		step as unknown as WorkflowStep,
+	const result = await withCoreStore(env, () =>
+		workflow.run(
+			{
+				instanceId: "lessons-inc-org-1",
+				timestamp: new Date(),
+				payload: { organizationId: "org-1", scope: "lessons-incremental" },
+			},
+			step as unknown as WorkflowStep,
+		),
 	);
 
 	expect(step.do).not.toHaveBeenCalled();

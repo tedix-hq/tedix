@@ -52,6 +52,11 @@ vi.mock("../work-interactions-delivery", async () => {
 			}),
 	};
 });
+// A pool close needs a real timer, and these cases run on fake ones.
+vi.mock("@tedix/db/core-store/client", async (original) => ({
+	...(await original<typeof import("@tedix/db/core-store/client")>()),
+	createCoreStore: async () => ({ db: core.db, close: async () => {} }),
+}));
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	installCoreChangeSink,

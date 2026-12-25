@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { hasRequiredScope } from "../rpc/orpc-authorization";
 
 vi.mock("cloudflare:workers", () => ({
@@ -14,16 +15,15 @@ vi.mock("cloudflare:workers", () => ({
 import { internalKernelContext } from "./kernel-goal-loop-workflow";
 
 describe("internalKernelContext", () => {
-	// `withSession` is the minimum a D1 stub needs: createContext opens one
-	// session per request. An empty object used to pass here only because nothing
-	// touched the binding — the same too-permissive-double trap that let a
-	// db.transaction() call reach production.
-	const fakeEnv = {
-		DB: { withSession: () => ({ getBookmark: () => null }) },
+	const env = {
+		CORE_DATABASE_URL: "postgres://unused/tedix",
 	} as unknown as CloudflareEnv;
 
-	it("marks the request as a service-binding call", () => {
-		const context = internalKernelContext(fakeEnv, "org-1");
+	it("marks the request as a service-binding call", async () => {
+		// The workflow step owns the store scope this context reads from.
+		const context = await withCoreStore(env, () =>
+			internalKernelContext(env, "org-1"),
+		);
 		expect(context.headers.get("X-Service-Binding")).toBe("true");
 		expect(context.headers.get("X-Tedix-Org-Id")).toBe("org-1");
 		expect(context.authType).toBe("service-binding");

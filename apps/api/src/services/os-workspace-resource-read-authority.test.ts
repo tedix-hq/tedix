@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 import {
@@ -24,9 +25,6 @@ vi.mock("./personal-resource-delegation-run", () => ({
 }));
 vi.mock("@tedix/db/queries/os-workspace-access/roles", () => ({
 	readWorkspaceRuntimeRole: mocks.workspaceRole,
-}));
-vi.mock("@tedix/db/query-client", () => ({
-	createDbQueryClient: () => ({}),
 }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 	getOsWorkspace: mocks.workspace,

@@ -57,6 +57,11 @@ afterEach(() => vi.restoreAllMocks());
 
 const mockStore = postgresMockStore();
 
+// The write planner is stubbed here, so these cases choose no planning model.
+vi.mock("./llm", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./llm")>()),
+	configuredKernelPlanningModel: async () => null,
+}));
 vi.mock("./organization-gateway-app", () => ({
 	organizationGatewayApp: vi.fn(async () => "org-1-unified"),
 }));

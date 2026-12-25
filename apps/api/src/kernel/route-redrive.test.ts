@@ -28,7 +28,7 @@ async function fixture(
 	status = "queued",
 	metadata: Record<string, unknown> = {},
 ) {
-	const { db, close } = await createMigratedPostgres();
+	const { db, close, url } = await createMigratedPostgres();
 	await db.insert(organizations).values({
 		id: input.organizationId,
 		name: "Fictional",
@@ -48,7 +48,8 @@ async function fixture(
 	});
 	const { KernelDOv4 } = await import("./kernel-do");
 	const fake = {
-		env: {},
+		env: { CORE_DATABASE_URL: url },
+		ctx: { waitUntil: vi.fn() },
 		turnContext: async () => ({ db }),
 		schedule: vi.fn(async () => ({ id: "schedule" })),
 		runPlannerStep: vi.fn(async () => ({})),

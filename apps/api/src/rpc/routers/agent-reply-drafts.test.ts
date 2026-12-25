@@ -21,8 +21,9 @@ import {
 } from "@tedix/api-contract/test/model-catalog";
 import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
+import * as scope from "@tedix/db/core-store/scope";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import {
@@ -110,6 +111,8 @@ const uuid = () =>
 
 async function fixture(options: { waitUntil?: boolean } = {}) {
 	const { db, engine } = await migratedCoreFixture();
+	const scoped = vi.spyOn(scope, "coreDb").mockReturnValue(db);
+	onTestFinished(() => scoped.mockRestore());
 	const run = (sql: string, params: unknown[] = []) =>
 		engine.query(sql, params);
 	const rows = async (sql: string, params: unknown[] = []) =>

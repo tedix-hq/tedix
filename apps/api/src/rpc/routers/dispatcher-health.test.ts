@@ -41,6 +41,12 @@ vi.mock("@tedix/db/queries/data-residency", () => ({
 	listResidencyProviders: vi.fn(async () => []),
 }));
 vi.mock("../org-membership", () => membership);
+// The stream's membership check opens a client of its own. A real pool closes
+// on a real timer, and these cases run on fake ones.
+vi.mock("@tedix/db/core-store/client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/core-store/client")>()),
+	createCoreStore: async () => ({ db: {}, close: async () => {} }),
+}));
 const memberReads = vi.hoisted(() => ({
 	getMemberByIdForOrganization: vi.fn(),
 }));

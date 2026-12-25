@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 /**
  * `runKernel` pass loop — compaction is re-checked after every step, not once
  * per turn.

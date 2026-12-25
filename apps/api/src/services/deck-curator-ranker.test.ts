@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";

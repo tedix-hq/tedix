@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { type WorkspaceFileManifest } from "@tedix/api-contract/schemas/workspace-files";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { uploadWorkspaceFilePart } from "./workspace-file-routes";
@@ -7,7 +8,6 @@ const queries = vi.hoisted(() => ({ getWorkspace: vi.fn() }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 	getOsWorkspace: queries.getWorkspace,
 }));
-vi.mock("@tedix/db/query-client", () => ({ createDbQueryClient: () => ({}) }));
 vi.mock("../rpc/orpc", () => ({ createContext: vi.fn() }));
 vi.mock("../rpc/routers/os-workspace-files", () => ({ getFile: vi.fn() }));
 

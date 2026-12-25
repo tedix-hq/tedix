@@ -15,6 +15,12 @@ import {
 	seedTwoOwnerPlanRun,
 } from "./__tests__/kernel-runtime-db";
 
+// The write planner is stubbed here, so these cases choose no planning model.
+vi.mock("./kernel/llm", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./kernel/llm")>()),
+	configuredKernelPlanningModel: async () => null,
+}));
+
 type KernelStub = Parameters<typeof kernelRuntimeTestHooks.setKernelForTest>[0];
 type TestContext = BaseContext & { waitUntilPromises: Promise<unknown>[] };
 

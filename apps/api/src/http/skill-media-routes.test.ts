@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { signMediaUrl } from "../lib/skill-media-url";
@@ -11,10 +12,7 @@ vi.mock("@tedix/db/queries/artifact-reads", () => ({
 vi.mock("@tedix/db/queries/artifact-scope", () => ({
 	resolveRunArtifactTenantScope: async () => ({ organizationId: "org-1" }),
 }));
-vi.mock("@tedix/db/d1-client-factory", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/d1-client-factory")>()),
-	d1ClientFactory: () => ({ createDbClient: () => ({}) }),
-}));
+vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 
 const env = {
 	SECRETS_MASTER_KEY: "test-media-signing-key",

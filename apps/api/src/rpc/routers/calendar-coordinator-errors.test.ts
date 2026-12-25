@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { RPCHandler } from "@orpc/server/fetch";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -19,9 +20,7 @@ vi.mock("@tedix/db/queries/calendar-coordinator", () => ({
 	getCalendarCoordinator: mocks.configuration,
 	disableCalendarCoordinator: mocks.resetConfiguration,
 }));
-vi.mock("@tedix/db/query-client", () => ({
-	createDbQueryClient: () => ({}),
-}));
+vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("../../services/calendar-coordinator/state", () => ({
 	loadCalendarConfig: mocks.load,
 	calendarMonitoringStatus: vi.fn(),

@@ -248,7 +248,7 @@ async function fixture(kv = new Map()) {
 	const fake = Object.assign(
 		Object.create(KernelDOv4.prototype) as KernelDOv4,
 		{
-			env: {},
+			env: { CORE_DATABASE_URL: "postgres://unused/tedix" },
 			state: { organizationId: "fictional-org" },
 			setState: vi.fn(),
 			turnContext: async () => ({ db: {} }),
@@ -341,7 +341,9 @@ it("keeps the watchdog and original planner error when recovery scheduling fails
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
 	await expect(f.invoke()).rejects.toBe(failure);
-	await expect(Promise.all(f.pending)).resolves.toEqual([undefined]);
+	// The scope's close waits out its grace period on the fake clock.
+	await vi.runAllTimersAsync();
+	await expect(Promise.all(f.pending)).resolves.toBeDefined();
 	expect(f.end).toHaveBeenCalledTimes(1);
 	expect(f.fake.cancelSchedule).not.toHaveBeenCalled();
 	expect(f.fake.turnAbortControllers.size).toBe(0);

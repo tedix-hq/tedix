@@ -21,7 +21,7 @@ import {
 	tedixCreditsOff,
 	tedixFallbackAllowed,
 } from "@tedix/api-contract/utils/runner-provider-order";
-import { coreDb, scopedCoreQueryDb } from "@tedix/db/core-store/scope";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { withModelFallback } from "@tedix/workers-ai/model-fallback";
 import { isVendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
 import { wrapLanguageModel } from "ai";
@@ -166,7 +166,6 @@ export function kernelModel(
 		!selected ||
 		env.TEDIX_LOCAL_DEMO_ENABLED === "true" ||
 		typeof selected.model === "string" ||
-		!scopedCoreQueryDb() ||
 		!catalog ||
 		typeof gatewayContext !== "object" ||
 		!gatewayContext?.runId ||

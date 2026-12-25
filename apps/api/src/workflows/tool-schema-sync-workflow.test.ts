@@ -156,7 +156,7 @@ function releaseEnv(
 ) {
 	const receipts = new Map<string, string>();
 	return {
-		DB: {},
+		CORE_DATABASE_URL: "postgres://unused/tedix",
 		GIT_SHA: CURRENT_RELEASE,
 		CF_VERSION_METADATA: EARLIER_UPLOAD,
 		MCP_SERVICE: {

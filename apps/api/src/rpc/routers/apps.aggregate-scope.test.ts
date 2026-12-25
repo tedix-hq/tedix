@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import mcpAppDiscoveryApp from "../../http/mcp-app-discovery-app";

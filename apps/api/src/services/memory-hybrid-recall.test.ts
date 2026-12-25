@@ -28,6 +28,7 @@ vi.mock("@tedix/db/queries/memory-graph/lexical-recall", () => ({
 vi.mock("@tedix/db/core-store/scope", async (original) => ({
 	...(await original<typeof import("@tedix/db/core-store/scope")>()),
 	coreDb: () => db,
+	scopedCoreQueryDb: () => db,
 }));
 vi.mock("./runtime-entitlement-admission", () => ({
 	authorizeRuntimeInference: vi.fn(),

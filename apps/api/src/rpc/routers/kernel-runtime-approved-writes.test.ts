@@ -33,6 +33,11 @@ vi.mock(
 		getExternalAgentPrincipal: externalAgentPrincipal,
 	}),
 );
+// The write planner is stubbed here, so these cases choose no planning model.
+vi.mock("./kernel/llm", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./kernel/llm")>()),
+	configuredKernelPlanningModel: async () => null,
+}));
 
 describe("home approved-write layer (v1)", () => {
 	afterEach(() => {

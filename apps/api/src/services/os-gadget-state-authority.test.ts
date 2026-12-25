@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 const mocks = vi.hoisted(() => ({
@@ -12,7 +13,6 @@ vi.mock("../rpc/routers/workspace-guards", () => ({
 	requireWorkspace: mocks.workspace,
 	requireGadget: mocks.gadget,
 }));
-vi.mock("@tedix/db/query-client", () => ({ createDbQueryClient: () => ({}) }));
 vi.mock("@tedix/db/queries/os-workspaces/executions", () => ({
 	getOsGadgetExecutionByRunId: mocks.execution,
 }));
