@@ -154,14 +154,16 @@ describe("workstation lease owner fence", () => {
 			artifactRefs: ["artifact"],
 			metadata: lease.metadata,
 		});
-		// The API uses the organization store by default, until excluded.
+		// The API uses the organization store wherever the runtime is bound.
 		configureAuditDelivery(db, {
 			WORKSPACE_RUNTIME: runtime,
 		});
 		await upsertWorkstationLeaseBundle(db, bundle);
+		// A caller that can read the store but not save to it.
 		configureAuditDelivery(db, {
-			ORGANIZATION_WORK_STORE_EXCLUSIONS: "org-2, org_tedix",
-			WORKSPACE_RUNTIME: runtime,
+			API_SERVICE: {
+				readWorkstationLeaseRefs: runtime.readWorkstationLeaseRefs,
+			},
 		});
 		const switchedOff = await getWorkstationLeaseBundle(db, lease.id);
 		expect(switchedOff?.workstationLease).toMatchObject({

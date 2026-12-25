@@ -1,5 +1,4 @@
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
-import { dispatchShadowOrganizations } from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
 import type { PlatformCronExecutionSummary } from "@tedix/db/queries/platform-cron-executions/types";
 import {
 	PLATFORM_CRON_DEFINITIONS,
@@ -53,10 +52,7 @@ export function buildPlatformCronHealth(input: {
 					? "Fleet authority is intentionally disabled"
 					: definition.requiresBinding && !input.env[definition.requiresBinding]
 						? `${definition.requiresBinding} is not configured`
-						: definition.id === "work-dispatch-shadow" &&
-							  dispatchShadowOrganizations(input.env).length === 0
-							? "The dispatch shadow has no configured tenant cohort"
-							: null;
+						: null;
 		const enabled = optOutReason === null;
 		const graceMinutes = Math.max(
 			5,

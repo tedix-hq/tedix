@@ -353,13 +353,12 @@ WorkspaceDO version and supply the corresponding migration.
 
 ## Organization Work store
 
-The API uses an organization's own SQLite Work store by default.
-`ORGANIZATION_WORK_STORE_EXCLUSIONS` lists comma-separated organization IDs
-to keep on the shared store in an emergency. An empty list excludes no one.
-Only the API reads the setting; this Worker serves whichever organization the API names.
+The API uses each organization's own SQLite Work store wherever it has the
+workspace runtime bound. No setting selects organizations; this Worker serves
+whichever organization the API names. An API without the runtime keeps Work in
+the shared store.
 This config declares the `ORGANIZATION_INTERACTIONS` binding to
-`OrganizationInteractionStore` and its v3 SQLite class migration. The production
-value and deployment belong to the private ops release.
+`OrganizationInteractionStore` and its v3 SQLite class migration.
 
 Adding an organization to the exclusions returns it to the shared store.
 Workstation leases whose details are only in this store stay readable, and the
@@ -511,33 +510,3 @@ Database owner. Global Work routing and the project index stay shared.
 Cases, epics, projects and configuration follow the classification review.
 Admission, budgets, routing writes and the wake outbox stay in the shared
 store until their own slices move them.
-
-## Work dispatch shadow
-
-The private release can enable `ORGANIZATION_DISPATCH_SHADOW` in both API and
-workspace runtime with the same comma-separated list of two to eight pilot
-organization IDs. Choose test organizations with mixed work, due timers and
-resource claims. The odd-minute cron samples one organization in rotation
-between the normal due-claim ticks.
-Record the sequence of organizations checked, including unavailable and
-truncated samples, from the `work-dispatch-shadow` cron receipts and its
-checkpoint.
-
-The first sample creates four projection tables and one receipt table in
-that organization's existing SQLite object. It compares lane-ready Work,
-dispatcher-health Work, pending due claims, and resource pool availability
-with core at one clock. The local sample carries up to 48 Work items, due
-timers and pools each, and 128 active reservations. Samples that exceed a
-limit or disagree with core publish no current summary. The global checkpoint
-holds counts, sample generations and health for at most eight organizations.
-The detailed Work and resource identifiers stay inside each organization.
-
-To exercise stale-summary refusal, let a sample complete, then move one of its
-ready Work items to a future start date. On that organization's next turn,
-check the receipt for `staleSummaryRefused` and `previousCandidatesRefused`.
-To rehearse restoration in a test installation, restore the org's shadow
-tables to a point older than the global checkpoint, leaving core and the
-Attempt tables intact. Verify `restored`, zero mismatches, and the current
-counts in the next receipt. Shadow samples cannot claim work or resources.
-Core continues to own admission, billing, due claims and dispatch. Clearing
-the allowlist disables shadow sampling.

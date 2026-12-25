@@ -29,10 +29,6 @@ import * as machines from "./interaction-store-machines";
 import * as workRecords from "./interaction-store-work-records";
 import * as history from "./interaction-store-history";
 import * as sync from "./interaction-store-sync";
-import {
-	dispatchShadowOrganizations,
-	type DispatchShadowSampleInput,
-} from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
 
 type StoreEnv = CoreStoreEnv & {
 	ORGANIZATION_INTERACTIONS: DurableObjectNamespace;
@@ -83,28 +79,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		} finally {
 			await core.close();
 		}
-	}
-
-	async pilotDispatchShadowSample(input: DispatchShadowSampleInput) {
-		if (!dispatchShadowOrganizations(this.env).includes(input.orgId))
-			throw new Error("Organization dispatch shadow is unavailable");
-		this.#store(input.orgId);
-		const { readDispatchShadowSource, readDispatchShadowReference } =
-			await import("@tedix/db/queries/work-items/dispatch-shadow");
-		const { recordDispatchShadowSample } =
-			await import("./organization-dispatch-shadow");
-		return this.#withShared(async (db) => {
-			const source = await readDispatchShadowSource(db, input);
-			const reference = source
-				? await readDispatchShadowReference(db, input)
-				: null;
-			return recordDispatchShadowSample(
-				this.ctx.storage,
-				input,
-				source,
-				reference,
-			);
-		});
 	}
 
 	pilotAttemptClaim(input: Parameters<typeof attempts.pilotAttemptClaim>[1]) {

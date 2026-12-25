@@ -30,7 +30,6 @@ export const PLATFORM_CRON_IDS = [
 	"work-attempt-lease-sweep",
 	"expired-attempt-cost",
 	"work-due",
-	"work-dispatch-shadow",
 	"lane-stale",
 	"outbound-review",
 	"stale-delegation",
@@ -124,12 +123,6 @@ const everyTwoMinutes = everyTwoMinuteIds.map((id) => ({
 
 export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 	...everyTwoMinutes,
-	{
-		id: "work-dispatch-shadow",
-		cron: MAINTENANCE_TRIGGER,
-		intervalMinutes: 2,
-		requiresFleet: true,
-	},
 	{
 		id: "dispatcher-health-alarm",
 		cron: "*/15 * * * *",

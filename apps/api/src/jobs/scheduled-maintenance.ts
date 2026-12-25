@@ -1,4 +1,3 @@
-import { dispatchShadowOrganizations } from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
 import { trackPlatformCronPath } from "./scheduled-cron-path";
 import {
 	runLogAndCacheRetention,
@@ -22,19 +21,6 @@ export async function dispatchStaggeredMaintenance(
 				const { runDecisionOutcomeLabeller } =
 					await import("./decision-outcome-labeller");
 				return runDecisionOutcomeLabeller(env, event.scheduledTime);
-			},
-		);
-	}
-
-	if (fleetEnabled && dispatchShadowOrganizations(env).length > 0) {
-		await trackPlatformCronPath(
-			env,
-			event,
-			"work-dispatch-shadow",
-			async () => {
-				const { runWorkDispatchShadow } =
-					await import("./work-dispatch-shadow");
-				return runWorkDispatchShadow(env, event.scheduledTime);
 			},
 		);
 	}

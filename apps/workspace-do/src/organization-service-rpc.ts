@@ -37,11 +37,6 @@ import type {
 	OrganizationResourceReserveInput,
 	OrganizationWorkStateRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
-import {
-	dispatchShadowOrganizations,
-	type DispatchShadowSampleInput,
-	type OrganizationDispatchShadowRuntime,
-} from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
 import type { DecideWorkApprovalParams } from "@tedix/db/queries/work-items/approvals";
 import { organizationLog } from "./organization-log-stub";
 
@@ -55,18 +50,14 @@ export abstract class OrganizationServiceRpc
 		OrganizationAttemptRuntime,
 		OrganizationWorkStateRuntime,
 		OrganizationWorkRecordRuntime,
-		OrganizationDispatchShadowRuntime,
 		OrganizationInteractionRuntime
 {
-	#interactionStore(orgId: string, dispatchShadow = false) {
+	#interactionStore(orgId: string) {
 		const bindings = this.env as WorkspaceEnv & {
 			ORGANIZATION_INTERACTIONS?: DurableObjectNamespace;
 		};
-		if (
-			!bindings.ORGANIZATION_INTERACTIONS ||
-			(dispatchShadow && !dispatchShadowOrganizations(bindings).includes(orgId))
-		)
-			throw new Error("Organization interaction pilot is unavailable");
+		if (!bindings.ORGANIZATION_INTERACTIONS)
+			throw new Error("Organization Work store is unavailable");
 		return durableObjectStubByName(
 			bindings.ORGANIZATION_INTERACTIONS,
 			bindings,
@@ -85,7 +76,6 @@ export abstract class OrganizationServiceRpc
 			pilotAttemptPause: OrganizationAttemptRuntime["organizationAttemptPause"];
 			pilotAttemptResume: OrganizationAttemptRuntime["organizationAttemptResume"];
 			pilotAttemptReplay: OrganizationAttemptRuntime["organizationAttemptReplay"];
-			pilotDispatchShadowSample: OrganizationDispatchShadowRuntime["organizationDispatchShadowSample"];
 			pilotResourceReserve: OrganizationWorkStateRuntime["organizationResourceReserve"];
 			pilotAgentSessionRecord: OrganizationWorkStateRuntime["organizationAgentSessionRecord"];
 			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
@@ -170,12 +160,6 @@ export abstract class OrganizationServiceRpc
 
 	organizationAttemptSettle(input: OrganizationAttemptSettleInput) {
 		return this.#interactionStore(input.orgId).pilotAttemptSettle(input);
-	}
-
-	organizationDispatchShadowSample(input: DispatchShadowSampleInput) {
-		return this.#interactionStore(input.orgId, true).pilotDispatchShadowSample(
-			input,
-		);
 	}
 
 	organizationResourceReserve(input: OrganizationResourceReserveInput) {

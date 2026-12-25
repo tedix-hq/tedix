@@ -4,22 +4,10 @@ import type {
 } from "../../schema/work-interactions";
 import type { WorkInteractionDeliveryRow } from "../work-items/interaction-deliveries";
 
-/**
- * Work uses the organization store wherever the runtime is installed, except
- * for organizations explicitly kept on the shared store.
- */
+/** Work uses the organization store wherever the workspace runtime is installed. */
 export function usesOrganizationStore(bindings: object, orgId: string) {
-	const { WORKSPACE_RUNTIME, ORGANIZATION_WORK_STORE_EXCLUSIONS } =
-		bindings as {
-			WORKSPACE_RUNTIME?: object;
-			ORGANIZATION_WORK_STORE_EXCLUSIONS?: string;
-		};
 	return Boolean(
-		orgId &&
-		WORKSPACE_RUNTIME &&
-		!ORGANIZATION_WORK_STORE_EXCLUSIONS?.split(",").some(
-			(id) => id.trim() === orgId,
-		),
+		orgId && (bindings as { WORKSPACE_RUNTIME?: object }).WORKSPACE_RUNTIME,
 	);
 }
 

@@ -15,7 +15,6 @@ import {
 	workApprovalDecisions,
 	workApprovalProposals,
 	workAttempts,
-	workDue,
 	workEvents,
 	workInteractions,
 	workItemComments,
@@ -96,71 +95,6 @@ async function addMember(userId: string) {
 		status: "active",
 	});
 }
-
-test("dispatch shadow counts only its organization and refuses an old summary", async () => {
-	const db = coreSql.db;
-	const next = "2026-12-01T12:02:00.000Z";
-	const future = "2026-12-01T12:10:00.000Z";
-	await coreSql.seed
-		.insert(organizations)
-		.values([orgId, otherOrg].map((id) => ({ id, name: id, slug: id })));
-	await coreSql.seed.insert(workItems).values(
-		[orgId, otherOrg].map((id) => ({
-			id: `work-${id}`,
-			orgId: id,
-			title: "Work",
-			admissionSpecRevision: "seed",
-			disposition: "accepted" as const,
-			executorType: "external_agent" as const,
-			executorId: "lane",
-			dispatchState: "ready" as const,
-			createdAt: now,
-		})),
-	);
-	await coreSql.seed.insert(workDue).values(
-		[orgId, otherOrg].map((id) => ({
-			orgId: id,
-			kind: "lane-stale" as const,
-			objectId: "ready",
-			dueAt: now,
-		})),
-	);
-
-	const primary = store(orgId);
-	const first = await primary.pilotDispatchShadowSample({
-		orgId,
-		now,
-		previous: null,
-	});
-	expect(first).toMatchObject({
-		summary: { ready: 1, dispatchable: 1, due: 1 },
-		mismatches: 0,
-	});
-	await runInDurableObject(primary, async (instance) => {
-		await expect(
-			(instance as unknown as StoreMethods).pilotDispatchShadowSample({
-				orgId: otherOrg,
-				now,
-				previous: null,
-			}),
-		).rejects.toThrow("organization mismatch");
-	});
-
-	await db
-		.update(workItems)
-		.set({ startAt: future, version: 2 })
-		.where(eq(workItems.id, `work-${orgId}`));
-	const changed = await primary.pilotDispatchShadowSample({
-		orgId,
-		now: next,
-		previous: first.summary,
-	});
-	expect(changed).toMatchObject({
-		summary: { ready: 0, dispatchable: 0 },
-		staleSummaryRefused: true,
-		previousCandidatesRefused: 1,
-	});
-});
 
 test("rebuilds the exact approval receipt after a retry and keeps the inbox in sync", async () => {
 	const db = coreSql.db;

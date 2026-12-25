@@ -38,7 +38,6 @@ export default defineConfig({
 					ENVIRONMENT: "test",
 					CORE_STORE: "postgres",
 					CORE_DATABASE_URL: inject("coreDatabaseUrl"),
-					ORGANIZATION_DISPATCH_SHADOW: "interaction-pilot,other-organization",
 					CHANGE_RECORD_SIGNING_KEY: signingKey,
 				},
 				durableObjects: {

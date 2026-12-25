@@ -92,8 +92,6 @@
 		"CF_OS_SAAS_ZONE_ID": "configured-via-private-overlay",
 		"CF_OS_SAAS_TARGET_DOMAIN": "configured-via-private-overlay",
 		"CF_OS_CUSTOM_ORIGIN": "configured-via-private-overlay",
-		// Organizations kept on the shared Work store: comma-separated ids. Empty = none.
-		"ORGANIZATION_WORK_STORE_EXCLUSIONS": "",
 		// Comma-separated organization ids that may run platform production reports. Empty = none.
 		"PRODUCTION_REPORT_OPERATOR_ORGS": "",
 		"PRODUCTION_WRITE_REPORT_GRANTS": "",
@@ -576,8 +574,6 @@
 				"CF_ACCOUNT_HASH": "configured-via-private-overlay",
 				"GRAPH_DB_URI": "configured-via-private-overlay",
 				"GRAPH_DB_USER": "configured-via-private-overlay",
-				// Organizations kept on the shared Work store: comma-separated ids. Empty = none.
-				"ORGANIZATION_WORK_STORE_EXCLUSIONS": "",
 				// Comma-separated organization ids that may run platform production reports. Empty = none.
 				"PRODUCTION_REPORT_OPERATOR_ORGS": "",
 				"PRODUCTION_WRITE_REPORT_GRANTS": "",
