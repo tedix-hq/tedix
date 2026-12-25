@@ -90,7 +90,7 @@ const TERMINAL_RUN_STATUSES = new Set([
 	"canceled",
 	"requires_approval",
 ]);
-const POLL_INTERVAL_SECONDS = 10;
+const POLL_INTERVAL = "10 seconds";
 /** ~15 minutes per turn before the loop settles it as whatever status it last read. */
 const MAX_POLL_ATTEMPTS = 90;
 
@@ -175,7 +175,7 @@ export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 				attempt += 1;
 				await step.sleep(
 					`goal-turn-${turn}-poll-wait-${attempt}`,
-					POLL_INTERVAL_SECONDS,
+					POLL_INTERVAL,
 				);
 				runStatus = await step.do(
 					`goal-turn-${turn}-poll-${attempt}`,

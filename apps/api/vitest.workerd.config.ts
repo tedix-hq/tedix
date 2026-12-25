@@ -13,11 +13,20 @@ import { wranglerCompatibilityDate } from "../../scripts/vite/task-config";
 export default defineConfig({
 	plugins: [
 		cloudflareTest({
+			main: path.resolve(import.meta.dirname, "test/workflow-step-fixture.ts"),
 			miniflare: {
 				compatibilityDate: wranglerCompatibilityDate(
 					path.resolve(import.meta.dirname, "wrangler.jsonc"),
 				),
 				compatibilityFlags: ["nodejs_compat"],
+				// Only opens a scope; the fixture sends no query, so nothing connects.
+				bindings: { CORE_DATABASE_URL: "postgres://unused.example.test/core" },
+				workflows: {
+					STEP_FIXTURE: {
+						name: "step-fixture",
+						className: "WorkflowStepFixture",
+					},
+				},
 				outboundService: (request) => {
 					if (request.url === "https://gateway.example.test/v1/models")
 						return Response.json({ data: [{ id: "fixture-model" }] });

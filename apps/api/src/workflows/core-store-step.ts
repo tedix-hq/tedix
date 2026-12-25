@@ -20,7 +20,10 @@ export function withCoreStoreSteps(
 		get(target, key) {
 			if (key === "do") return doStep;
 			const value = Reflect.get(target, key, target);
-			return typeof value === "function" ? value.bind(target) : value;
+			// The step is a remote stub: `value.bind` would be a call to the engine.
+			return typeof value === "function"
+				? (...args: unknown[]) => Reflect.apply(value, target, args)
+				: value;
 		},
 	});
 }
