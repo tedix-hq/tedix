@@ -127,11 +127,14 @@ approved lake-only Object Read Only `LAKE_REPLAY_ACCESS_KEY_ID` and
 `LAKE_REPLAY_SECRET_ACCESS_KEY` in that environment. The replay reads only
 the named manifest and the Parquet and reject keys it pins. It verifies the manifest
 digest and source revision and rejects missing or incomplete paced exports.
-DuckDB uses its `httpfs` extension to check the Parquet files directly in the
-EU lake, without downloading a local copy of the lake. The first replay needs
-access to DuckDB's extension repository to install `httpfs` if it isn't already
-installed. Do not attach the Parquet files, raw report results, or credentials
-to Work.
+It downloads the Parquet files 500 at a time, one request per file, checks
+each batch in DuckDB and deletes it before the next, so the lake can be larger
+than the runner's disk. Files for `tedi_call_costs` and `work_events` stay on
+disk until the closing report has read them. DuckDB does not read the lake over
+the network: it needs several small requests per file, which took more than
+four hours for 50,000 files. The log reports files checked, download time and
+check time after each batch. Do not attach the Parquet files, raw report
+results, or credentials to Work.
 
 ### Manual analytics
 
@@ -141,8 +144,8 @@ the lake read-only credential, preserving object keys as paths. From the
 root of the mirror, set the path of that run's manifest and run DuckDB:
 
 ```sh
-duckdb -bail -cmd "SET VARIABLE lake_manifest = 'lake/v1/_runs/YYYY-MM-DD/RUN-ID.json'" \
-  < /path/to/tedix/scripts/db/archive-lake-analytics.sql
+cat /path/to/tedix/scripts/db/archive-lake-{files,analytics}.sql |
+  duckdb -bail -cmd "SET VARIABLE lake_manifest = 'lake/v1/_runs/YYYY-MM-DD/RUN-ID.json'"
 ```
 
 The SQL checks file digests, counts and rowid bounds before reporting daily

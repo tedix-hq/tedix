@@ -106,11 +106,7 @@ test.skipIf(!Bun.which("duckdb"))(
 						: [],
 				};
 			});
-			const replay = (
-				rows: number,
-				duckdbSetup = "",
-				diagnosticSecrets: string[] = [],
-			) => {
+			const replay = async (rows: number, corruptKey?: string) => {
 				const bytes = new TextEncoder().encode(
 					JSON.stringify({
 						sourceCommit,
@@ -121,32 +117,42 @@ test.skipIf(!Bun.which("duckdb"))(
 						workCompletions: { ...snapshot, rows },
 					}),
 				);
-				return replayArchiveLake(
+				const reads: string[] = [];
+				const receipt = await replayArchiveLake(
 					{
 						sourceCommit,
 						manifestKey,
 						manifestSha256: sha256(bytes),
 						expectedBindings: ["DB", "LOGS_DB"],
 					},
-					{
-						parquetRoot: `${root}/`,
-						read: () => new Blob([bytes]),
-						duckdbSetup,
-						diagnosticSecrets,
+					(key) => {
+						reads.push(key);
+						if (key === manifestKey) return new Blob([bytes]);
+						return key === corruptKey
+							? new Blob(["changed"])
+							: Bun.file(join(root, key));
 					},
+					// One partition per batch, so the report spans several batches.
+					{ batchFiles: 1, log: () => {} },
 				);
+				return { receipt, reads };
 			};
-			await expect(replay(1)).resolves.toMatchObject({
+			const { receipt, reads } = await replay(1);
+			expect(receipt).toMatchObject({
 				replay: "passed",
+				parquetFilesVerified: 3,
 			});
+			// Repeated small reads per file made the nightly replay pass 4 hours.
+			expect(reads.sort()).toEqual(
+				[manifestKey, costs.key, work.key, snapshot.key].sort(),
+			);
 			await expect(replay(2)).rejects.toThrow(
 				"Postgres Work snapshot row count mismatch",
 			);
-			await expect(
-				replay(1, "SELECT error('fixture credential');", [
-					"fixture credential",
-				]),
-			).rejects.toThrow(/^(?![\s\S]*fixture credential)[\s\S]*\[redacted\]/);
+			// The first batch: a later batch passing must not hide it.
+			await expect(replay(1, costs.key)).rejects.toThrow(
+				"Run Parquet digest mismatch",
+			);
 		} finally {
 			await rm(root, { recursive: true, force: true });
 		}

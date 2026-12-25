@@ -224,7 +224,7 @@ async function main() {
 		replayReader && expectedBindings
 			? async ({ manifestKey, manifestSha256 }) => {
 					const bytes = new Uint8Array(
-						await resend(() => replayReader.read(manifestKey).arrayBuffer()),
+						await resend(() => replayReader(manifestKey).arrayBuffer()),
 					);
 					if (sha256(bytes) !== manifestSha256)
 						throw new Error(
