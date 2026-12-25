@@ -59,8 +59,9 @@ including test cases and commit messages. Findings print locations only.
 
 - Keep analysis in pure functions and let a thin runner own I/O and exit
   codes.
-- Use `bun test <file>` for focused script tests. `bun run test:scripts` runs
-  the script suite.
+- Use `bun test <file>` or `bun run test:run <file>` for focused script tests.
+  `bun run test:scripts`, or `bun run test:run` with no file, runs the script
+  suite.
 - Opt new code into type checking through `scripts/tsconfig.json`'s `include`
   list (`bun run type-check:scripts`).
 - Changing what a gate enforces is its own stated change, never a side effect
