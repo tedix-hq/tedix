@@ -1,12 +1,8 @@
 import { and, inArray, eq } from "drizzle-orm";
-import { coreStore } from "../../core-store/dialect";
 import { organizations, projects } from "../../schema-pg/core";
 import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
-import {
-	organizations as sqliteOrganizations,
-	type Organization,
-} from "../../schema/organizations";
+import { type Organization } from "../../schema/organizations";
 
 /**
  * True once offboarding has started: phase-one cancellation stamps
@@ -29,12 +25,10 @@ async function getOrganizationRoutingMetadata(db: DbQueryClient, id: string) {
 		db,
 		["organization-metadata", id],
 		async () => {
-			const table =
-				coreStore(db) === "d1" ? sqliteOrganizations : organizations;
 			const [row] = await db
-				.select({ metadata: table.metadata })
-				.from(table)
-				.where(eq(table.id, id))
+				.select({ metadata: organizations.metadata })
+				.from(organizations)
+				.where(eq(organizations.id, id))
 				.limit(1);
 			return row?.metadata;
 		},

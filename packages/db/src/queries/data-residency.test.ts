@@ -1,10 +1,6 @@
+import { postgresClientView } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { it, expect, vi } from "vite-plus/test";
-import { createDbSession } from "../client";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
 import {
 	getOrganizationResidencyPolicy,
 	setOrganizationResidencyPolicy,
@@ -13,21 +9,6 @@ import {
 	recordResidencyExecution,
 } from "./data-residency";
 
-function createResidencyD1(sqlite: DatabaseSync) {
-	sqlite.exec(
-		"PRAGMA foreign_keys=ON; CREATE TABLE organizations (id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org_lark'), ('org_elm'); CREATE TABLE audit_events (id TEXT PRIMARY KEY, organization_id TEXT, actor_id TEXT, actor_type TEXT, action TEXT, resource_type TEXT, resource_id TEXT, metadata TEXT, timestamp INTEGER)",
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261017223106_organization-data-residency/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	return createDbQueryClient(createD1Facade(sqlite));
-}
 const member = {
 	memberKey: "regional-text",
 	modalities: ["text" as const, "image" as const],
@@ -74,20 +55,23 @@ const receipt = {
 	createdAt: policyUpdate.now,
 };
 
-it("shares pending policy reads across D1 sessions and refreshes after a write or expiry", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const db = createResidencyD1(sqlite);
+it("shares pending policy reads across clients and refreshes after a write or expiry", async () => {
+	const queries: string[] = [];
+	const pg = await createMigratedPostgres((sql) => queries.push(sql));
+	const { db, engine } = pg;
 	const readPolicy = () =>
-		getOrganizationResidencyPolicy(createDbSession(db.$client).db, "org_lark");
+		getOrganizationResidencyPolicy(postgresClientView(db), "org_lark");
 	const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
 	try {
-		const prepare = vi.spyOn(sqlite, "prepare");
+		await engine.exec(
+			"INSERT INTO organizations (id, name, slug) VALUES ('org_lark','Lark','lark')",
+		);
 		await Promise.all([readPolicy(), readPolicy()]);
-		expect(prepare).toHaveBeenCalledTimes(1);
+		expect(queries).toHaveLength(1);
 
 		await setOrganizationResidencyPolicy(db, policyUpdate);
 		expect(await readPolicy()).toMatchObject({ mode: "eu" });
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE organization_residency_policies SET mode='unrestricted'",
 		);
 		expect(await readPolicy()).toMatchObject({ mode: "eu" });
@@ -95,70 +79,8 @@ it("shares pending policy reads across D1 sessions and refreshes after a write o
 		expect(await readPolicy()).toMatchObject({ mode: "unrestricted" });
 	} finally {
 		clock.mockRestore();
+		await pg.close();
 	}
-});
-
-it("scopes D1 policy reads and revision-checked writes to the selected organization", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const db = createResidencyD1(sqlite);
-	await setOrganizationResidencyPolicy(db, policyUpdate);
-	await expect(
-		setOrganizationResidencyPolicy(db, policyUpdate),
-	).rejects.toThrow("revision conflict");
-	await expect(
-		setOrganizationResidencyPolicy(db, {
-			...nextPolicy,
-			organizationId: "org_elm",
-		}),
-	).rejects.toThrow("revision conflict");
-	await setOrganizationResidencyPolicy(db, nextPolicy);
-
-	expect(await getOrganizationResidencyPolicy(db, "org_lark")).toMatchObject({
-		mode: "unrestricted",
-		revision: 2,
-	});
-	expect(await getOrganizationResidencyPolicy(db, "org_elm")).toBeNull();
-	expect(
-		sqlite.prepare("SELECT organization_id FROM audit_events").all(),
-	).toEqual([{ organization_id: "org_lark" }, { organization_id: "org_lark" }]);
-});
-
-it("rolls back a D1 policy write when its audit write fails", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const db = createResidencyD1(sqlite);
-	sqlite.exec(
-		"CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
-	);
-	await expect(
-		setOrganizationResidencyPolicy(db, policyUpdate),
-	).rejects.toThrow("audit unavailable");
-	expect(await getOrganizationResidencyPolicy(db, "org_lark")).toBeNull();
-});
-
-it("preserves the original D1 execution evidence across receipt replays", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const db = createResidencyD1(sqlite);
-	await recordResidencyExecution(db, receipt);
-	await recordResidencyExecution(db, {
-		...receipt,
-		createdAt: "2026-10-18T00:01:00.000Z",
-	});
-	await expect(
-		recordResidencyExecution(db, { ...receipt, policyRevision: 2 }),
-	).rejects.toThrow("receipt conflict");
-	expect(
-		sqlite
-			.prepare(
-				"SELECT policy_revision, credential_ref, created_at FROM residency_execution_receipts",
-			)
-			.all(),
-	).toEqual([
-		{
-			policy_revision: 1,
-			credential_ref: receipt.credentialRef,
-			created_at: receipt.createdAt,
-		},
-	]);
 });
 
 it("preserves policy isolation, atomic audit, immutable catalog revisions and receipt replay on Postgres", async () => {
@@ -172,6 +94,12 @@ it("preserves policy isolation, atomic audit, immutable catalog revisions and re
 		expect(await getOrganizationResidencyPolicy(db, "org_elm")).toBeNull();
 		await expect(
 			setOrganizationResidencyPolicy(db, policyUpdate),
+		).rejects.toThrow("revision conflict");
+		await expect(
+			setOrganizationResidencyPolicy(db, {
+				...nextPolicy,
+				organizationId: "org_elm",
+			}),
 		).rejects.toThrow("revision conflict");
 		expect(
 			(await engine.query("SELECT id FROM audit_events")).rows,
@@ -196,10 +124,26 @@ it("preserves policy isolation, atomic audit, immutable catalog revisions and re
 		expect(await listResidencyProviders(db)).toEqual([disabled]);
 
 		await recordResidencyExecution(db, receipt);
-		await recordResidencyExecution(db, receipt);
+		await recordResidencyExecution(db, {
+			...receipt,
+			createdAt: "2026-10-18T00:01:00.000Z",
+		});
 		await expect(
 			recordResidencyExecution(db, { ...receipt, policyRevision: 2 }),
 		).rejects.toThrow("receipt conflict");
+		expect(
+			(
+				await engine.query(
+					"SELECT policy_revision, credential_ref, created_at FROM residency_execution_receipts",
+				)
+			).rows,
+		).toEqual([
+			{
+				policy_revision: 1,
+				credential_ref: receipt.credentialRef,
+				created_at: receipt.createdAt,
+			},
+		]);
 	} finally {
 		await pg.close();
 	}

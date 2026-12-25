@@ -1,3 +1,4 @@
+import type { KERNEL_HOME_APPROVAL_MIRROR_STATUS_VALUES } from "../schema/kernel-child-run-coordination";
 import type { connectionInstances as d1ConnectionInstances } from "../schema/connection-instances";
 import type { connectionProviders as d1ConnectionProviders } from "../schema/connection-providers";
 import type { connectionProviderSettings as d1ConnectionProviderSettings } from "../schema/connection-providers";
@@ -3982,10 +3983,12 @@ export const connectionConnectTickets = pgTable(
 		organizationId: text("organization_id").notNull(),
 		userId: text("user_id").notNull(),
 		providerId: text("provider_id").notNull(),
-		scope: text("scope").notNull(),
+		scope: text("scope", { enum: ["tenant", "user"] }).notNull(),
 		connectionInstanceId: text("connection_instance_id"),
 		ticketHash: text("ticket_hash").notNull(),
-		status: text("status").notNull().default("staged"),
+		status: text("status", { enum: ["staged", "redeemed"] })
+			.notNull()
+			.default("staged"),
 		expiresAt: text("expires_at").notNull(),
 		createdAt: text("created_at").notNull(),
 		redeemedAt: text("redeemed_at"),
@@ -6367,7 +6370,10 @@ export const kernelHomeApprovalMirrors = pgTable(
 		childRunId: text("child_run_id").notNull(),
 		approvalRequestId: text("approval_request_id").notNull(),
 		delegatedTediId: text("delegated_tedi_id"),
-		status: text("status").notNull().default("pending"),
+		status: text("status")
+			.$type<(typeof KERNEL_HOME_APPROVAL_MIRROR_STATUS_VALUES)[number]>()
+			.notNull()
+			.default("pending"),
 		blockedAt: text("blocked_at").notNull(),
 		escalateAt: bigint("escalate_at", { mode: "number" }).notNull(),
 		escalatedAt: text("escalated_at"),
@@ -17149,7 +17155,7 @@ export const organizationResidencyPolicies = pgTable(
 	"organization_residency_policies",
 	{
 		organizationId: text("organization_id").primaryKey(),
-		mode: text("mode").notNull(),
+		mode: text("mode", { enum: ["unrestricted", "eu"] }).notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
 		updatedAt: text("updated_at").notNull(),
 		updatedBy: text("updated_by").notNull(),

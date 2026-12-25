@@ -1,12 +1,10 @@
-import { coreTable } from "../../core-store/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { tediArtifacts } from "../../schema/tedi-artifacts";
-import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import {
 	recordTediArtifactContributionReceipt,
 	TediArtifactContributionReceiptConflictError,
 } from "./contributions";
+import { tediArtifacts, tediRuntimeEvents } from "../../schema-pg/core";
 
 async function fixture(
 	artifact: Partial<typeof tediArtifacts.$inferInsert> = {},
@@ -19,7 +17,7 @@ async function fixture(
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1','org-1','One','one'), ('tedi-2','org-2','Two','two');
 	`);
 	const { db } = fixture;
-	await db.insert(coreTable(db, tediRuntimeEvents)).values({
+	await db.insert(tediRuntimeEvents).values({
 		id: receipt.producerRuntimeEventId,
 		organizationId: receipt.organizationId,
 		tediId: receipt.tediId,
@@ -30,7 +28,7 @@ async function fixture(
 		runtimeBackend: "cloudflare-agents",
 		createdAt: receipt.createdAt,
 	});
-	await db.insert(coreTable(db, tediArtifacts)).values({
+	await db.insert(tediArtifacts).values({
 		id: receipt.artifactId,
 		organizationId: receipt.organizationId,
 		tediId: receipt.tediId,

@@ -1,13 +1,12 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { osCollaborationProposals as d1OsCollaborationProposals } from "../schema/os-collaboration-proposals";
-import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
-import {
-	osShareLinks as d1OsShareLinks,
-	osShareSkillReadGrants as d1OsShareSkillReadGrants,
-} from "../schema/os-shares";
 import { LIVE_EXECUTION_STATES } from "../utils/row-dependent-helpers";
+import {
+	osCollaborationProposals,
+	osGadgetExecutions,
+	osShareLinks,
+	osShareSkillReadGrants,
+} from "../schema-pg/core";
 
 export async function loadGadgetDependentCounts(
 	db: DbQueryClient,
@@ -15,10 +14,6 @@ export async function loadGadgetDependentCounts(
 	gadgetId: string,
 	readGrantCount?: number,
 ) {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osShareSkillReadGrants = coreTable(db, d1OsShareSkillReadGrants);
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
 	const [openProposals, shares, liveExecutions] = await db.batch([
 		db
 			.select({ count: sql<number>`count(*)`.mapWith(Number) })

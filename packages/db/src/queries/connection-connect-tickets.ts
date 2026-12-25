@@ -1,17 +1,15 @@
 import { and, asc, eq, gt, inArray, lt } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
 import {
-	connectionConnectTickets as d1ConnectionConnectTickets,
 	type ConnectionConnectTicketRow,
 	type NewConnectionConnectTicketRow,
 } from "../schema/connection-connect-tickets";
+import { connectionConnectTickets } from "../schema-pg/core";
 
 export async function stageConnectionConnectTicket(
 	db: DbQueryClient,
 	row: NewConnectionConnectTicketRow,
 ): Promise<ConnectionConnectTicketRow> {
-	const connectionConnectTickets = coreTable(db, d1ConnectionConnectTickets);
 	const rows = await db
 		.insert(connectionConnectTickets)
 		.values(row)
@@ -23,7 +21,6 @@ export async function getConnectionConnectTicketByHash(
 	db: DbQueryClient,
 	ticketHash: string,
 ): Promise<ConnectionConnectTicketRow | undefined> {
-	const connectionConnectTickets = coreTable(db, d1ConnectionConnectTickets);
 	const rows = await db
 		.select()
 		.from(connectionConnectTickets)
@@ -45,7 +42,6 @@ export async function redeemConnectionConnectTicket(
 		now: string;
 	},
 ): Promise<ConnectionConnectTicketRow | undefined> {
-	const connectionConnectTickets = coreTable(db, d1ConnectionConnectTickets);
 	const rows = await db
 		.update(connectionConnectTickets)
 		.set({ status: "redeemed", redeemedAt: params.now })
@@ -83,27 +79,29 @@ export async function pruneExpiredConnectionConnectTickets(
 	batches: number;
 	stoppedBy: "drained" | "limit";
 }> {
-	const tickets = coreTable(db, d1ConnectionConnectTickets);
 	const cutoff = new Date(
 		now.getTime() - CONNECT_TICKET_DELETE_GRACE_MS,
 	).toISOString();
 	let deletedRows = 0;
 	for (let batch = 1; batch <= maxBatches; batch++) {
 		const deleted = await db
-			.delete(tickets)
+			.delete(connectionConnectTickets)
 			.where(
 				// bound-params: a SQL subquery, not a caller-supplied list.
 				inArray(
-					tickets.id,
+					connectionConnectTickets.id,
 					db
-						.select({ id: tickets.id })
-						.from(tickets)
-						.where(lt(tickets.expiresAt, cutoff))
-						.orderBy(asc(tickets.expiresAt), asc(tickets.id))
+						.select({ id: connectionConnectTickets.id })
+						.from(connectionConnectTickets)
+						.where(lt(connectionConnectTickets.expiresAt, cutoff))
+						.orderBy(
+							asc(connectionConnectTickets.expiresAt),
+							asc(connectionConnectTickets.id),
+						)
 						.limit(batchSize),
 				),
 			)
-			.returning({ id: tickets.id });
+			.returning({ id: connectionConnectTickets.id });
 		deletedRows += deleted.length;
 		if (deleted.length < batchSize)
 			return { deletedRows, batches: batch, stoppedBy: "drained" };

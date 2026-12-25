@@ -1,12 +1,7 @@
 import { and, eq, exists, isNull, notExists, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import {
-	emptyJsonDocument,
-	jsonLiteral,
-	jsonStringValue,
-	jsonSetPaths,
-} from "./kernel-run-json";
+import { jsonLiteral, jsonSetPaths } from "./kernel-run-json";
 import { type KernelRuntimeRun } from "./kernel-runtime-runs";
 import { jsonRead } from "../core-store/pg-sql";
 import {
@@ -150,12 +145,11 @@ export async function compareAndTouchKernelRuntimeRun(
 			...(input.requireNoDelegationResumeClaim
 				? {
 						metadata: jsonSetPaths(
-							db,
-							sql`coalesce(${kernelRuntimeRuns.metadata}, ${emptyJsonDocument(db)})`,
+							sql`coalesce(${kernelRuntimeRuns.metadata}, '{}'::jsonb)`,
 							[
 								[
 									["homeDelegationResolutionClaim"],
-									jsonLiteral(db, {
+									jsonLiteral({
 										version: 1,
 										phase: "resolving",
 										claimId: input.delegationResolutionClaimId,
@@ -172,7 +166,7 @@ export async function compareAndTouchKernelRuntimeRun(
 								],
 								[
 									["homeDelegationResolutionClaim", "conversationId"],
-									jsonStringValue(db, kernelRuntimeRuns.conversationId),
+									sql`to_jsonb(${kernelRuntimeRuns.conversationId})`,
 								],
 							],
 						),
@@ -244,14 +238,14 @@ export async function markHomeDelegationResolutionAdmissionFailed(
 	const rows = await db
 		.update(kernelRuntimeRuns)
 		.set({
-			metadata: jsonSetPaths(db, kernelRuntimeRuns.metadata, [
+			metadata: jsonSetPaths(kernelRuntimeRuns.metadata, [
 				[
 					["homeDelegationResolutionClaim", "phase"],
-					jsonLiteral(db, "admission_failed"),
+					jsonLiteral("admission_failed"),
 				],
 				[
 					["homeDelegationResolutionClaim", "admissionFailedAt"],
-					jsonLiteral(db, input.now),
+					jsonLiteral(input.now),
 				],
 			]),
 		})

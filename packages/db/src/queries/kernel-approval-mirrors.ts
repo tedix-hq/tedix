@@ -1,8 +1,9 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { tediApprovalRequests } from "../schema/approvals";
-import { kernelHomeApprovalMirrors } from "../schema/kernel-child-run-coordination";
+import {
+	kernelHomeApprovalMirrors,
+	tediApprovalRequests,
+} from "../schema-pg/core";
 
 export type ActiveKernelApprovalMirror = Pick<
 	typeof kernelHomeApprovalMirrors.$inferSelect,
@@ -30,20 +31,18 @@ export async function createKernelApprovalMirror(
 		escalateAt: number;
 	},
 ): Promise<void> {
-	const table = coreTable(db, kernelHomeApprovalMirrors);
-	const approvals = coreTable(db, tediApprovalRequests);
 	await db
-		.insert(table)
+		.insert(kernelHomeApprovalMirrors)
 		.select(
 			db
 				.select({
 					id: sql<string>`${input.id}`.as("id"),
-					organizationId: approvals.orgId,
+					organizationId: tediApprovalRequests.orgId,
 					parentConversationId: sql<string>`${input.parentConversationId}`.as(
 						"parent_conversation_id",
 					),
 					childRunId: sql<string>`${input.childRunId}`.as("child_run_id"),
-					approvalRequestId: sql<string>`${approvals.id}`.as(
+					approvalRequestId: sql<string>`${tediApprovalRequests.id}`.as(
 						"approval_request_id",
 					),
 					delegatedTediId: sql<
@@ -57,16 +56,16 @@ export async function createKernelApprovalMirror(
 					createdAt: sql<string>`${input.blockedAt}`.as("created_at"),
 					updatedAt: sql<string>`${input.blockedAt}`.as("updated_at"),
 				})
-				.from(approvals)
+				.from(tediApprovalRequests)
 				.where(
 					and(
-						eq(approvals.id, input.approvalRequestId),
-						eq(approvals.orgId, input.organizationId),
-						eq(approvals.status, "pending"),
+						eq(tediApprovalRequests.id, input.approvalRequestId),
+						eq(tediApprovalRequests.orgId, input.organizationId),
+						eq(tediApprovalRequests.status, "pending"),
 					),
 				),
 		)
-		.onConflictDoNothing({ target: table.id });
+		.onConflictDoNothing({ target: kernelHomeApprovalMirrors.id });
 }
 
 /** A mirror row this call — and only this call — moved to `escalated`. */
@@ -91,11 +90,10 @@ export async function escalateKernelApprovalMirrors(
 	db: DbClient,
 	input: { organizationId: string; ids: string[]; escalatedAt: string },
 ): Promise<EscalatedKernelApprovalMirror[]> {
-	const table = coreTable(db, kernelHomeApprovalMirrors);
 	// Production D1 can choose a table scan for a multi-ID predicate.
 	const [first, ...rest] = [...new Set(input.ids)].map((id) =>
 		db
-			.update(table)
+			.update(kernelHomeApprovalMirrors)
 			.set({
 				status: "escalated",
 				escalatedAt: input.escalatedAt,
@@ -103,15 +101,15 @@ export async function escalateKernelApprovalMirrors(
 			})
 			.where(
 				and(
-					eq(table.organizationId, input.organizationId),
-					eq(table.id, id),
-					eq(table.status, "pending"),
-					isNull(table.clearedAt),
+					eq(kernelHomeApprovalMirrors.organizationId, input.organizationId),
+					eq(kernelHomeApprovalMirrors.id, id),
+					eq(kernelHomeApprovalMirrors.status, "pending"),
+					isNull(kernelHomeApprovalMirrors.clearedAt),
 				),
 			)
 			.returning({
-				id: table.id,
-				approvalRequestId: table.approvalRequestId,
+				id: kernelHomeApprovalMirrors.id,
+				approvalRequestId: kernelHomeApprovalMirrors.approvalRequestId,
 			}),
 	);
 	return first ? (await db.batch([first, ...rest])).flat() : [];
@@ -127,19 +125,26 @@ export async function clearKernelApprovalMirrors(
 		clearedAt: string;
 	},
 ): Promise<void> {
-	const table = coreTable(db, kernelHomeApprovalMirrors);
 	await db
-		.update(table)
+		.update(kernelHomeApprovalMirrors)
 		.set({ clearedAt: input.clearedAt, updatedAt: input.clearedAt })
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				eq(table.parentConversationId, input.parentConversationId),
-				eq(table.childRunId, input.childRunId),
+				eq(kernelHomeApprovalMirrors.organizationId, input.organizationId),
+				eq(
+					kernelHomeApprovalMirrors.parentConversationId,
+					input.parentConversationId,
+				),
+				eq(kernelHomeApprovalMirrors.childRunId, input.childRunId),
 				...(input.approvalRequestId
-					? [eq(table.approvalRequestId, input.approvalRequestId)]
+					? [
+							eq(
+								kernelHomeApprovalMirrors.approvalRequestId,
+								input.approvalRequestId,
+							),
+						]
 					: []),
-				isNull(table.clearedAt),
+				isNull(kernelHomeApprovalMirrors.clearedAt),
 			),
 		);
 }

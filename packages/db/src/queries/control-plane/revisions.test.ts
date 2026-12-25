@@ -1,7 +1,5 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { tedis as schemaTedis } from "../../schema/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { withD1Ledger } from "../../d1-ledger";
 import {
@@ -16,6 +14,7 @@ import {
 	rollbackPolicyPackRevision,
 } from "./revisions";
 import { getActiveSystemPolicy } from "./system-policy";
+import { tedis } from "../../schema-pg/core";
 
 const trustPolicy = {
 	name: "Trust",
@@ -40,7 +39,6 @@ async function setup() {
 			(id, organization_id, name, slug, runtime_profile_id)
 		VALUES ('tedi-1', 'org-1', 'Tedi', 'tedi', 'rp-1');
 	`);
-	const tedis = coreTable(db, schemaTedis);
 	const setPolicyStatus = (id: string, status: string) =>
 		engine.query("UPDATE policy_packs SET status = $1 WHERE id = $2", [
 			status,

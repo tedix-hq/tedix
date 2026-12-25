@@ -1,20 +1,17 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { countActiveDelegatedRunsByTedi } from "./kernel-run-reads";
+import { kernelRuntimeRuns, organizations, tedis } from "../schema-pg/core";
 
 describe("live delegated load", () => {
 	it("counts only fresh queued or running delegations in the organization", async () => {
 		const { db, close } = await createMigratedPostgres();
 		onTestFinished(close);
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "org-globex", name: "Globex", slug: "globex" },
 			{ id: "org-initech", name: "Initech", slug: "initech" },
 		]);
-		await db.insert(coreTable(db, tedis)).values([
+		await db.insert(tedis).values([
 			{
 				id: "tedi-builder",
 				organizationId: "org-globex",
@@ -47,7 +44,7 @@ describe("live delegated load", () => {
 			updatedAt: fresh,
 			...fields,
 		});
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
+		await db.insert(kernelRuntimeRuns).values([
 			row("run-1", {}),
 			row("run-2", { status: "queued" }),
 			// The stored legacy timestamp spelling still counts.

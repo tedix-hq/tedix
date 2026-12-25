@@ -11,24 +11,6 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
-import { chatDispatchIdempotency } from "../../schema/chat-dispatch-idempotency";
-import {
-	kernelConversationGrants,
-	kernelConversations,
-} from "../../schema/kernel-conversations";
-import {
-	kernelHomeApprovalMirrors,
-	kernelWakeQueue,
-} from "../../schema/kernel-child-run-coordination";
-import { kernelRuntimeEvents } from "../../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
-import { kernelConversationArtifactPins } from "../../schema/conversation-artifact-pins";
-import { kernelConversationCapabilities } from "../../schema/conversation-capabilities";
-import { kernelConversationSessionPolicies } from "../../schema/conversation-session-policies";
-import { harnessSubjectTraceBundles } from "../../schema/harness-trace-bundles";
-import { runtimeSubmissions } from "../../schema/runtime-submissions";
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
@@ -38,6 +20,21 @@ import {
 	type EvictedKernelToolResult,
 } from "../kernel-tool-results";
 import { kernelConversationRowId } from "./row-id";
+import {
+	chatDispatchIdempotency,
+	harnessSubjectTraceBundles,
+	kernelConversationArtifactPins,
+	kernelConversationCapabilities,
+	kernelConversationGrants,
+	kernelConversationSessionPolicies,
+	kernelConversations,
+	kernelHomeApprovalMirrors,
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	kernelWakeQueue,
+	runtimeSubmissions,
+} from "../../schema-pg/core";
+import { anyIds } from "../../core-store/pg-sql";
 
 /**
  * Permanently remove content owned by one Home conversation while retaining a
@@ -97,70 +94,70 @@ export async function purgeKernelConversations(
 			conversationId: ids,
 			evictedAt: input.deletedAt,
 		}),
-		db.delete(coreTable(db, kernelConversationArtifactPins)).where(
+		db.delete(kernelConversationArtifactPins).where(
 			and(
 				eq(kernelConversationArtifactPins.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(kernelConversationArtifactPins.conversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, kernelConversationCapabilities)).where(
+		db.delete(kernelConversationCapabilities).where(
 			and(
 				eq(kernelConversationCapabilities.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(kernelConversationCapabilities.conversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, kernelRuntimeEvents)).where(
+		db.delete(kernelRuntimeEvents).where(
 			and(
 				eq(kernelRuntimeEvents.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(kernelRuntimeEvents.conversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, kernelRuntimeRuns)).where(
+		db.delete(kernelRuntimeRuns).where(
 			and(
 				eq(kernelRuntimeRuns.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(kernelRuntimeRuns.conversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, kernelConversationGrants)).where(
+		db.delete(kernelConversationGrants).where(
 			and(
 				eq(kernelConversationGrants.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(kernelConversationGrants.conversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, kernelHomeApprovalMirrors)).where(
+		db.delete(kernelHomeApprovalMirrors).where(
 			and(
 				eq(kernelHomeApprovalMirrors.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(kernelHomeApprovalMirrors.parentConversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, kernelWakeQueue)).where(
+		db.delete(kernelWakeQueue).where(
 			and(
 				eq(kernelWakeQueue.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(kernelWakeQueue.parentConversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, chatDispatchIdempotency)).where(
+		db.delete(chatDispatchIdempotency).where(
 			and(
 				eq(chatDispatchIdempotency.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(chatDispatchIdempotency.conversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, runtimeSubmissions)).where(
+		db.delete(runtimeSubmissions).where(
 			and(
 				eq(runtimeSubmissions.organizationId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
 				inArray(runtimeSubmissions.conversationId, ids),
 			),
 		),
-		db.delete(coreTable(db, harnessSubjectTraceBundles)).where(
+		db.delete(harnessSubjectTraceBundles).where(
 			and(
 				eq(harnessSubjectTraceBundles.orgId, org),
 				// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
@@ -169,7 +166,7 @@ export async function purgeKernelConversations(
 		),
 		...(input.clearSessionPolicies
 			? [
-					db.delete(coreTable(db, kernelConversationSessionPolicies)).where(
+					db.delete(kernelConversationSessionPolicies).where(
 						and(
 							eq(kernelConversationSessionPolicies.organizationId, org),
 							// bound-params: ids is capped at KERNEL_CONVERSATION_PURGE_CHUNK
@@ -204,9 +201,8 @@ function buildKernelConversationTombstoneStatement(
 	db: DbClient,
 	input: { organizationId: string; conversationId: string; deletedAt: string },
 ) {
-	const table = coreTable(db, kernelConversations);
 	return db
-		.insert(table)
+		.insert(kernelConversations)
 		.values({
 			id: kernelConversationRowId(input.organizationId, input.conversationId),
 			organizationId: input.organizationId,
@@ -218,7 +214,7 @@ function buildKernelConversationTombstoneStatement(
 			updatedAt: input.deletedAt,
 		})
 		.onConflictDoUpdate({
-			target: table.id,
+			target: kernelConversations.id,
 			set: {
 				title: null,
 				titleSource: null,
@@ -229,7 +225,7 @@ function buildKernelConversationTombstoneStatement(
 				workpieceId: null,
 				lastMessageAt: input.deletedAt,
 				messageCount: 0,
-				deletedAt: sql`COALESCE(${table.deletedAt}, ${input.deletedAt})`,
+				deletedAt: sql`COALESCE(${kernelConversations.deletedAt}, ${input.deletedAt})`,
 				archivedAt: null,
 				pinnedAt: null,
 				updatedAt: input.deletedAt,
@@ -260,34 +256,33 @@ function archivedConversationFilter(
 	db: DbClient,
 	params: ArchivedKernelConversationPurgeParams,
 ) {
-	const table = coreTable(db, kernelConversations);
-	const events = coreTable(db, kernelRuntimeEvents);
 	const archivedBefore =
 		params.archivedBefore === undefined
 			? undefined
-			: coreStore(db) === "postgres"
-				? sql`COALESCE(${table.archivedAt}, ${table.deletedAt})::timestamptz < ${params.archivedBefore}::timestamptz`
-				: sql`datetime(COALESCE(${table.archivedAt}, ${table.deletedAt})) < datetime(${params.archivedBefore})`;
+			: sql`COALESCE(${kernelConversations.archivedAt}, ${kernelConversations.deletedAt})::timestamptz < ${params.archivedBefore}::timestamptz`;
 	return and(
-		eq(table.organizationId, params.organizationId),
+		eq(kernelConversations.organizationId, params.organizationId),
 		params.afterConversationId === undefined
 			? undefined
-			: gt(table.conversationId, params.afterConversationId),
+			: gt(kernelConversations.conversationId, params.afterConversationId),
 		or(
-			isNotNull(table.archivedAt),
+			isNotNull(kernelConversations.archivedAt),
 			and(
-				isNotNull(table.deletedAt),
+				isNotNull(kernelConversations.deletedAt),
 				or(
-					gt(table.messageCount, 0),
-					isNotNull(table.title),
+					gt(kernelConversations.messageCount, 0),
+					isNotNull(kernelConversations.title),
 					exists(
 						db
-							.select({ id: events.id })
-							.from(events)
+							.select({ id: kernelRuntimeEvents.id })
+							.from(kernelRuntimeEvents)
 							.where(
 								and(
-									eq(events.organizationId, params.organizationId),
-									eq(events.conversationId, table.conversationId),
+									eq(kernelRuntimeEvents.organizationId, params.organizationId),
+									eq(
+										kernelRuntimeEvents.conversationId,
+										kernelConversations.conversationId,
+									),
 								),
 							),
 					),
@@ -302,16 +297,15 @@ export async function listArchivedKernelConversationPurgeCandidates(
 	db: DbClient,
 	params: ArchivedKernelConversationPurgeParams & { limit: number },
 ): Promise<ArchivedKernelConversationPurgeCandidate[]> {
-	const table = coreTable(db, kernelConversations);
 	return db
 		.select({
-			conversationId: table.conversationId,
-			workspaceId: table.workspaceId,
-			pinnedAt: table.pinnedAt,
+			conversationId: kernelConversations.conversationId,
+			workspaceId: kernelConversations.workspaceId,
+			pinnedAt: kernelConversations.pinnedAt,
 		})
-		.from(table)
+		.from(kernelConversations)
 		.where(archivedConversationFilter(db, params))
-		.orderBy(asc(table.conversationId))
+		.orderBy(asc(kernelConversations.conversationId))
 		.limit(params.limit);
 }
 
@@ -319,10 +313,9 @@ export async function countArchivedKernelConversationPurgeCandidates(
 	db: DbClient,
 	params: ArchivedKernelConversationPurgeParams,
 ): Promise<number> {
-	const table = coreTable(db, kernelConversations);
 	const [row] = await db
 		.select({ total: count() })
-		.from(table)
+		.from(kernelConversations)
 		.where(archivedConversationFilter(db, params));
 	return row?.total ?? 0;
 }
@@ -333,16 +326,19 @@ export async function listKernelConversationIdsWithActiveRuns(
 	params: { organizationId: string; conversationIds: string[] },
 ): Promise<Set<string>> {
 	const found = new Set<string>();
-	const table = coreTable(db, kernelRuntimeRuns);
 	if (params.conversationIds.length === 0) return found;
 	const rows = await db
-		.selectDistinct({ conversationId: table.conversationId })
-		.from(table)
+		.selectDistinct({ conversationId: kernelRuntimeRuns.conversationId })
+		.from(kernelRuntimeRuns)
 		.where(
 			and(
-				eq(table.organizationId, params.organizationId),
-				anyIds(db, table.conversationId, params.conversationIds),
-				inArray(table.status, ["queued", "running", "requires_approval"]),
+				eq(kernelRuntimeRuns.organizationId, params.organizationId),
+				anyIds(kernelRuntimeRuns.conversationId, params.conversationIds),
+				inArray(kernelRuntimeRuns.status, [
+					"queued",
+					"running",
+					"requires_approval",
+				]),
 			),
 		);
 	for (const row of rows) found.add(row.conversationId);

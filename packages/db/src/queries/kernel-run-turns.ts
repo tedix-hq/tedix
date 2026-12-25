@@ -1,7 +1,5 @@
 import type { BatchItem } from "drizzle-orm/batch";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
 import {
 	buildRecordKernelConversationMessageStatement,
 	type RecordKernelConversationMessageParams,
@@ -29,6 +27,7 @@ import {
 	type TransitionKernelRuntimeRunStatusParams,
 	buildTransitionKernelRuntimeRunStatusStatement,
 } from "./kernel-run-updates";
+import { kernelRuntimeRuns } from "../schema-pg/core";
 
 export interface SettleKernelRuntimeTurnParams {
 	approvalReceipt?: RecordApprovalExecutionReceiptParams;
@@ -141,7 +140,6 @@ export async function openKernelRuntimeTurn(
 	params: OpenKernelRuntimeTurnParams,
 ): Promise<OpenKernelRuntimeTurnResult> {
 	const [received, started] = params.events;
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const eventStatements = [
 		buildInsertKernelRuntimeEventStatement(db, received),
 		buildInsertKernelRuntimeEventStatement(db, started),

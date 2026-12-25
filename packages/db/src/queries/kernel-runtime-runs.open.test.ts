@@ -1,7 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { runtimeSubmissionAttempts } from "../schema/runtime-submissions";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getKernelConversation } from "./kernel-conversations/reads";
 import { KernelRuntimeEventConflictError } from "./kernel-runtime-events/writes";
@@ -11,6 +9,7 @@ import { openKernelRuntimeTurn } from "./kernel-run-turns";
 import { admitSubmission } from "./runtime-submissions/admission";
 import { startAttempt } from "./runtime-submissions/attempts";
 import { getSubmissionById } from "./runtime-submissions/read-models";
+import { runtimeSubmissionAttempts } from "../schema-pg/core";
 
 const CREATED_AT = "2026-10-11T10:00:00.000Z";
 
@@ -189,9 +188,7 @@ describe("openKernelRuntimeTurn", () => {
 			attemptCount: 1,
 			currentAttemptId: winner.attempt?.id,
 		});
-		const attempts = await db
-			.select()
-			.from(coreTable(db, runtimeSubmissionAttempts));
+		const attempts = await db.select().from(runtimeSubmissionAttempts);
 		expect(attempts.map((attempt) => attempt.id)).toEqual([winner.attempt?.id]);
 	});
 });

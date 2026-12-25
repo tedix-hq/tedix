@@ -1,8 +1,5 @@
-import { coreTable } from "../../core-store/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { artifactReleaseReviews } from "../../schema/artifact-releases";
-import { tediArtifacts } from "../../schema/tedi-artifacts";
 import {
 	appendArtifactReleaseReview,
 	ArtifactReleaseConflictError,
@@ -10,6 +7,7 @@ import {
 	getActiveArtifactReleaseApproval,
 	getArtifactReleaseReviewHead,
 } from "./releases";
+import { artifactReleaseReviews, tediArtifacts } from "../../schema-pg/core";
 
 const PARENT_DIGEST = "a".repeat(64);
 const CHILD_DIGEST = "b".repeat(64);
@@ -35,7 +33,7 @@ async function seedArtifacts(
 		childTediId?: string;
 	} = {},
 ) {
-	await db.insert(coreTable(db, tediArtifacts)).values([
+	await db.insert(tediArtifacts).values([
 		{
 			id: "parent-1",
 			organizationId: "org-1",
@@ -143,9 +141,7 @@ describe("artifact release persistence", () => {
 			engine.exec("DELETE FROM tedis WHERE id = 'tedi-1'"),
 		).rejects.toThrow();
 		await engine.exec("DELETE FROM organization_members WHERE id = 'member-1'");
-		expect(
-			await db.select().from(coreTable(db, artifactReleaseReviews)),
-		).toHaveLength(1);
+		expect(await db.select().from(artifactReleaseReviews)).toHaveLength(1);
 		expect(
 			await getActiveArtifactReleaseApproval(db, {
 				organizationId: "org-1",

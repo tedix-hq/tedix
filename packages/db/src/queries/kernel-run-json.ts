@@ -1,133 +1,58 @@
-import { and, getColumns, type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import type { DbClient } from "../client";
-import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead } from "../core-store/dialect";
-import { pgTextArray } from "../core-store/pg-sql";
+import { getColumns, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { jsonRead, pgTextArray } from "../core-store/pg-sql";
+import { kernelRuntimeRuns } from "../schema-pg/core";
 
-export type StoreDb = DbClient | DbQueryClient;
-
-export function postgres(db: StoreDb): boolean {
-	return coreStore(db) === "postgres";
-}
-
-/** SQLite JSON path text bound as a parameter; segments are fixed code paths, never caller SQL. */
-function sqliteJsonPath(path: readonly string[]): string {
-	return (
-		"$" +
-		path
-			.map((segment) =>
-				/^[A-Za-z_][A-Za-z_0-9]*$/.test(segment)
-					? "." + segment
-					: "." + JSON.stringify(segment),
-			)
-			.join("")
-	);
-}
-
-/** `json_type`/`jsonb_typeof` of a whole JSON document expression. */
-export function jsonDocumentKind(db: StoreDb, document: SQL): SQL {
-	return postgres(db)
-		? sql`jsonb_typeof(${document})`
-		: sql`json_type(${document})`;
-}
-
-/** Empty JSON object literal matching the active store's JSON type. */
-export function emptyJsonDocument(db: StoreDb): SQL {
-	return postgres(db) ? sql`'{}'::jsonb` : sql`'{}'`;
-}
-
-/** A bound JSON value usable as a `json_set`/`jsonb_set` target document. */
-export function jsonDocument(db: StoreDb, value: unknown): SQL {
+/** A bound value as a JSON document. */
+export function jsonLiteral(value: unknown): SQL {
 	const text = JSON.stringify(value);
 	if (text === undefined) throw new Error("JSON values must be serializable");
-	return postgres(db) ? sql`${text}::text::jsonb` : sql`${text}`;
+	return sql`${text}::text::jsonb`;
 }
 
-/** A JSON literal for `json_set`/`jsonb_set` values. */
-export function jsonLiteral(db: StoreDb, value: unknown): SQL {
-	const text = JSON.stringify(value);
-	if (text === undefined) throw new Error("JSON values must be serializable");
-	return postgres(db) ? sql`${text}::text::jsonb` : sql`json(${text})`;
-}
-
-/** A scalar string as a JSON value (`json_set` stores text as a JSON string). */
-export function jsonStringValue(db: StoreDb, value: SQLWrapper): SQL {
-	return postgres(db) ? sql`to_jsonb(${value})` : sql`${value}`;
-}
-
-/**
- * `json_set`/`jsonb_set` over path/value pairs applied in order. `base` is the
- * document expression (a column, a bound document, or a CASE expression).
- */
+/** `jsonb_set` over path/value pairs applied in order. */
 export function jsonSetPaths(
-	db: StoreDb,
 	base: SQLWrapper,
 	pairs: readonly (readonly [path: readonly string[], value: SQL])[],
 ): SQL {
-	if (postgres(db)) {
-		let document: SQLWrapper = base;
-		for (const [path, value] of pairs)
-			document = sql`jsonb_set(${document}, ${pgTextArray(path)}::text[], coalesce(${value}, 'null'::jsonb), true)`;
-		return pairs.length ? (document as SQL) : sql`${base}`;
-	}
-	return sql`json_set(${base}, ${sql.join(
-		pairs.flatMap(([path, value]) => [sql`${sqliteJsonPath(path)}`, value]),
-		sql`, `,
-	)})`;
+	let document = sql`${base}`;
+	for (const [path, value] of pairs)
+		document = sql`jsonb_set(${document}, ${pgTextArray(path)}::text[], coalesce(${value}, 'null'::jsonb), true)`;
+	return document;
 }
 
-/** Run-row columns readers select/return; generated columns stay in SQL only. */
-export function kernelRunStoredColumns(db: StoreDb) {
+/** Run-row columns readers select/return, without the unused lookup columns. */
+export function kernelRunStoredColumns() {
 	const {
 		workItemId: _workItemId,
 		targetTediId: _targetTediId,
 		...columns
-	} = getColumns(coreTable(db, d1KernelRuntimeRuns));
+	} = getColumns(kernelRuntimeRuns);
 	return columns;
 }
 
-/**
- * D1 `work_item_id` is a generated column over `metadata.workItemId`; the
- * Postgres column is a plain NULL, so read the same JSON path there.
- */
-export function runWorkItemId(db: StoreDb): SQL {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	return postgres(db)
-		? jsonRead(db, kernelRuntimeRuns.metadata, ["workItemId"])
-		: sql`${kernelRuntimeRuns.workItemId}`;
+/** The `work_item_id` column is a plain NULL; the ID is in the run metadata. */
+export function runWorkItemId(): SQL {
+	return jsonRead(kernelRuntimeRuns.metadata, ["workItemId"]);
 }
 
-/** Same split for the generated `target_tedi_id` column. */
-export function runTargetTediId(db: StoreDb): SQL {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	return postgres(db)
-		? jsonRead(db, kernelRuntimeRuns.metadata, [
-				"homeDelegation",
-				"workOrder",
-				"targetTediId",
-			])
-		: sql`${kernelRuntimeRuns.targetTediId}`;
+/** Same for the `target_tedi_id` column. */
+export function runTargetTediId(): SQL {
+	return jsonRead(kernelRuntimeRuns.metadata, [
+		"homeDelegation",
+		"workOrder",
+		"targetTediId",
+	]);
+}
+
+/** Whether the text is a canonical ISO instant. */
+export function canonicalIsoInstant(value: SQL): SQL {
+	return sql`${value} ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'`;
 }
 
 /**
- * `value = strftime('%Y-%m-%dT%H:%M:%fZ', value)`: the text is a canonical ISO
- * instant. Postgres matches the same shape with a regex instead.
+ * Text as comparable epoch seconds. A shape guard makes a malformed value NULL
+ * instead of an error.
  */
-export function canonicalIsoInstant(db: StoreDb, value: SQL): SQL {
-	return postgres(db)
-		? sql`${value} ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'`
-		: sql`${value} = strftime('%Y-%m-%dT%H:%M:%fZ', ${value})`;
-}
-
-/**
- * `julianday(value)` as a comparable instant. Postgres casts ISO and
- * `CURRENT_TIMESTAMP`-style text to timestamptz behind a shape guard so a
- * malformed value yields NULL instead of an error.
- */
-export function instantSeconds(db: StoreDb, value: SQL): SQL {
-	return postgres(db)
-		? sql`CASE WHEN ${value} ~ '^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z)?$' AND pg_input_is_valid((${value})::text, 'timestamptz') THEN extract(epoch FROM (${value})::timestamptz) END`
-		: sql`julianday(${value})`;
+export function instantSeconds(value: SQL): SQL {
+	return sql`CASE WHEN ${value} ~ '^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z)?$' AND pg_input_is_valid((${value})::text, 'timestamptz') THEN extract(epoch FROM (${value})::timestamptz) END`;
 }

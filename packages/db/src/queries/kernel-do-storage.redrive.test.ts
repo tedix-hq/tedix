@@ -1,11 +1,10 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	claimUnroutedKernelRunForRedrive,
 	getKernelRunForRecovery,
 } from "./kernel-do-storage";
+import { kernelRuntimeRuns } from "../schema-pg/core";
 
 type RunValues = Partial<typeof kernelRuntimeRuns.$inferInsert>;
 
@@ -16,7 +15,7 @@ async function setup(values: RunValues = {}) {
 		INSERT INTO organizations (id,name,slug) VALUES ('org-1','Org One','org-1'),('org-2','Org Two','org-2');
 		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('tedi-1','org-1','Worker','worker');
 	`);
-	await db.insert(coreTable(db, kernelRuntimeRuns)).values({
+	await db.insert(kernelRuntimeRuns).values({
 		id: "run-1",
 		organizationId: "org-1",
 		conversationId: "home:main",

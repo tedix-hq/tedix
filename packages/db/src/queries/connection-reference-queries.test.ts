@@ -1,15 +1,12 @@
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { apps } from "../schema/apps";
-import { organizations } from "../schema/organizations";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { appTools } from "../schema/tools";
 import {
 	listAppReferenceMetadataByOrganization,
 	listAppReferenceMetadataBySlugs,
 } from "./apps";
 import { listConnectionToolPoliciesByAppIds } from "./tools/discovery";
+import { appTools, apps, organizations } from "../schema-pg/core";
 
 function makeReadDb() {
 	const selections: string[][] = [];
@@ -61,14 +58,14 @@ describe("connection reference bulk queries", () => {
 		const { db, close } = await createMigratedPostgres();
 		onTestFinished(close);
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org", name: "Org", slug: "org" });
 		const ids = Array.from({ length: 151 }, (_, index) => `app-${index}`);
 		for (const appId of [...ids, "outside"]) {
 			await db
-				.insert(coreTable(db, apps))
+				.insert(apps)
 				.values({ id: appId, slug: appId, name: appId, organizationId: "org" });
-			await db.insert(coreTable(db, appTools)).values({
+			await db.insert(appTools).values({
 				id: appId,
 				appId,
 				toolId: "read",

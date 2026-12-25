@@ -1,21 +1,19 @@
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonParameter } from "../core-store/dialect";
 import { getD1BindingKey } from "../d1-binding-key";
 import { and, eq, desc, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import {
-	organizationResidencyPolicies as schemaOrganizationResidencyPolicies,
-	residencyProviderVersions as schemaResidencyProviderVersions,
-	residencyExecutionReceipts as schemaResidencyExecutionReceipts,
-} from "../schema/data-residency";
-import { auditWriteTable } from "./audit-delivery/tables";
+import { coreAuditWriteTable } from "./audit-delivery/tables";
 import {
 	ResidencyProviderSchema,
 	type ResidencyProvider,
 } from "@tedix/api-contract/schemas/data-residency";
+import {
+	organizationResidencyPolicies,
+	residencyExecutionReceipts,
+	residencyProviderVersions,
+} from "../schema-pg/core";
+import { jsonParameter } from "../core-store/pg-sql";
 
-type ResidencyPolicyRow =
-	typeof schemaOrganizationResidencyPolicies.$inferSelect;
+type ResidencyPolicyRow = typeof organizationResidencyPolicies.$inferSelect;
 const policySnapshots = new WeakMap<
 	object,
 	Map<string, { expiresAt: number; row: Promise<ResidencyPolicyRow | null> }>
@@ -25,10 +23,6 @@ export async function getOrganizationResidencyPolicy(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const organizationResidencyPolicies = coreTable(
-		db,
-		schemaOrganizationResidencyPolicies,
-	);
 	const key = getD1BindingKey(db.$client);
 	let policies = policySnapshots.get(key);
 	if (!policies) {
@@ -67,10 +61,6 @@ export async function setOrganizationResidencyPolicy(
 		now: string;
 	},
 ) {
-	const organizationResidencyPolicies = coreTable(
-		db,
-		schemaOrganizationResidencyPolicies,
-	);
 	const { organizationId, mode, expectedRevision, actorId, now } = input;
 	const values = {
 		organizationId,
@@ -110,88 +100,44 @@ export async function setOrganizationResidencyPolicy(
 						),
 					)
 					.returning({ revision: organizationResidencyPolicies.revision });
-	if (coreStore(db) === "postgres") {
-		const changed = db
-			.$with("changed", { revision: organizationResidencyPolicies.revision })
-			.as(update.getSQL());
-		const auditTable = auditWriteTable(db);
-		const audited = db.$with("audited", { id: auditTable.id }).as(
-			db
-				.insert(auditTable)
-				.select(
-					db
-						.select({
-							id: sql<string>`${crypto.randomUUID()}`.as("id"),
-							organizationId: sql<string>`${organizationId}`.as(
-								"organization_id",
-							),
-							actorId: sql<string>`${actorId}`.as("actor_id"),
-							actorType: sql<string>`'user'`.as("actor_type"),
-							action: sql<string>`'organization.residency.updated'`.as(
-								"action",
-							),
-							resourceType: sql<string>`'organization'`.as("resource_type"),
-							resourceId: sql<string>`${organizationId}`.as("resource_id"),
-							metadata: jsonParameter(db, {
-								mode,
-								revision: expectedRevision + 1,
-							}).as("metadata"),
-							timestamp:
-								sql<Date>`to_timestamp(${Math.floor(Date.parse(now) / 1000)})`.as(
-									"timestamp",
-								),
-						})
-						.from(changed),
-				)
-				.returning({ id: auditTable.id })
-				.getSQL(),
-		);
-		const rows = await db
-			.with(changed, audited)
-			.select({ revision: changed.revision })
-			.from(changed);
-		if (rows.length !== 1)
-			throw new Error("Residency policy revision conflict");
-		policySnapshots.get(getD1BindingKey(db.$client))?.delete(organizationId);
-		return {
-			mode,
-			revision: expectedRevision + 1,
-			updatedAt: now,
-			updatedBy: actorId,
-		};
-	}
-
-	// The policy row exists whenever the upsert changed it, so it doubles as the
-	// one-row source for an audit insert gated on changes().
-	const audit = db.insert(auditWriteTable(db)).select(
+	const changed = db
+		.$with("changed", { revision: organizationResidencyPolicies.revision })
+		.as(update.getSQL());
+	const auditTable = coreAuditWriteTable(db);
+	const audited = db.$with("audited", { id: auditTable.id }).as(
 		db
-			.select({
-				id: sql<string>`${crypto.randomUUID()}`.as("id"),
-				organizationId: organizationResidencyPolicies.organizationId,
-				actorId: sql<string>`${actorId}`.as("actor_id"),
-				actorType: sql<string>`'user'`.as("actor_type"),
-				action: sql<string>`'organization.residency.updated'`.as("action"),
-				resourceType: sql<string>`'organization'`.as("resource_type"),
-				resourceId: sql<string>`${organizationId}`.as("resource_id"),
-				metadata:
-					sql<string>`${JSON.stringify({ mode, revision: expectedRevision + 1 })}`.as(
-						"metadata",
-					),
-				timestamp: sql<number>`${Math.floor(Date.parse(now) / 1000)}`.as(
-					"timestamp",
-				),
-			})
-			.from(organizationResidencyPolicies)
-			.where(
-				and(
-					eq(organizationResidencyPolicies.organizationId, organizationId),
-					sql`changes() > 0`,
-				),
-			),
+			.insert(auditTable)
+			.select(
+				db
+					.select({
+						id: sql<string>`${crypto.randomUUID()}`.as("id"),
+						organizationId: sql<string>`${organizationId}`.as(
+							"organization_id",
+						),
+						actorId: sql<string>`${actorId}`.as("actor_id"),
+						actorType: sql<string>`'user'`.as("actor_type"),
+						action: sql<string>`'organization.residency.updated'`.as("action"),
+						resourceType: sql<string>`'organization'`.as("resource_type"),
+						resourceId: sql<string>`${organizationId}`.as("resource_id"),
+						metadata: jsonParameter({
+							mode,
+							revision: expectedRevision + 1,
+						}).as("metadata"),
+						timestamp:
+							sql<Date>`to_timestamp(${Math.floor(Date.parse(now) / 1000)})`.as(
+								"timestamp",
+							),
+					})
+					.from(changed),
+			)
+			.returning({ id: auditTable.id })
+			.getSQL(),
 	);
-	const [result] = await db.batch([update, audit]);
-	if (result.length !== 1)
-		throw new Error("Residency policy revision conflict");
+	const rows = await db
+		.with(changed, audited)
+		.select({ revision: changed.revision })
+		.from(changed);
+	if (rows.length !== 1) throw new Error("Residency policy revision conflict");
 	policySnapshots.get(getD1BindingKey(db.$client))?.delete(organizationId);
 	return {
 		mode,
@@ -204,10 +150,6 @@ export async function setOrganizationResidencyPolicy(
 export async function listResidencyProviders(
 	db: DbQueryClient,
 ): Promise<ResidencyProvider[]> {
-	const residencyProviderVersions = coreTable(
-		db,
-		schemaResidencyProviderVersions,
-	);
 	const rows = await db
 		.select()
 		.from(residencyProviderVersions)
@@ -226,10 +168,6 @@ export async function publishResidencyProvider(
 	actorId: string,
 	now: string,
 ) {
-	const residencyProviderVersions = coreTable(
-		db,
-		schemaResidencyProviderVersions,
-	);
 	const config = ResidencyProviderSchema.parse(member);
 	await db.insert(residencyProviderVersions).values({
 		id: crypto.randomUUID(),
@@ -244,12 +182,8 @@ export async function publishResidencyProvider(
 
 export async function recordResidencyExecution(
 	db: DbQueryClient,
-	receipt: typeof schemaResidencyExecutionReceipts.$inferInsert,
+	receipt: typeof residencyExecutionReceipts.$inferInsert,
 ) {
-	const residencyExecutionReceipts = coreTable(
-		db,
-		schemaResidencyExecutionReceipts,
-	);
 	const [inserted] = await db
 		.insert(residencyExecutionReceipts)
 		.values(receipt)

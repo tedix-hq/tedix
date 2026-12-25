@@ -1,16 +1,10 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead, jsonType } from "../core-store/dialect";
-import {
-	type KernelRuntimeRun,
-	kernelRuntimeRuns,
-	kernelRuntimeRunStoredColumns,
-} from "../schema/kernel-runtime-runs";
-import {
-	kernelWakeQueue,
-	type KernelWakeQueue,
-} from "../schema/kernel-child-run-coordination";
+import type { KernelRuntimeRun } from "../schema/kernel-runtime-runs";
+import { type KernelWakeQueue } from "../schema/kernel-child-run-coordination";
+import { kernelRuntimeRuns, kernelWakeQueue } from "../schema-pg/core";
+import { anyIds, jsonType } from "../core-store/pg-sql";
+import { kernelRunStoredColumns } from "./kernel-run-json";
 
 export type KernelWakeCursor = Pick<KernelWakeQueue, "queuedAt" | "id">;
 
@@ -18,11 +12,15 @@ export async function hasPendingKernelWake(
 	db: DbClient,
 	organizationId: string,
 ): Promise<boolean> {
-	const table = coreTable(db, kernelWakeQueue);
 	const [row] = await db
-		.select({ id: table.id })
-		.from(table)
-		.where(and(eq(table.organizationId, organizationId), isNull(table.ackedAt)))
+		.select({ id: kernelWakeQueue.id })
+		.from(kernelWakeQueue)
+		.where(
+			and(
+				eq(kernelWakeQueue.organizationId, organizationId),
+				isNull(kernelWakeQueue.ackedAt),
+			),
+		)
 		.limit(1);
 	return row !== undefined;
 }
@@ -36,18 +34,17 @@ export async function listPendingKernelWakes(
 		receipt?: { conversationId: string; rowIds: string[] };
 	},
 ) {
-	const table = coreTable(db, kernelWakeQueue);
 	const { after, receipt } = input;
 	if (receipt) {
 		const rows = await db
 			.select()
-			.from(table)
+			.from(kernelWakeQueue)
 			.where(
 				and(
-					eq(table.organizationId, input.organizationId),
-					eq(table.parentConversationId, receipt.conversationId),
-					isNull(table.ackedAt),
-					anyIds(db, table.id, receipt.rowIds),
+					eq(kernelWakeQueue.organizationId, input.organizationId),
+					eq(kernelWakeQueue.parentConversationId, receipt.conversationId),
+					isNull(kernelWakeQueue.ackedAt),
+					anyIds(kernelWakeQueue.id, receipt.rowIds),
 				),
 			);
 		const order = new Map(receipt.rowIds.map((id, index) => [id, index]));
@@ -55,16 +52,16 @@ export async function listPendingKernelWakes(
 	}
 	return db
 		.select()
-		.from(table)
+		.from(kernelWakeQueue)
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				isNull(table.ackedAt),
+				eq(kernelWakeQueue.organizationId, input.organizationId),
+				isNull(kernelWakeQueue.ackedAt),
 				after &&
-					sql`(${table.queuedAt}, ${table.id}) > (${after.queuedAt}, ${after.id})`,
+					sql`(${kernelWakeQueue.queuedAt}, ${kernelWakeQueue.id}) > (${after.queuedAt}, ${after.id})`,
 			),
 		)
-		.orderBy(asc(table.queuedAt), asc(table.id))
+		.orderBy(asc(kernelWakeQueue.queuedAt), asc(kernelWakeQueue.id))
 		.limit(input.limit);
 }
 
@@ -78,16 +75,15 @@ export async function acknowledgeKernelWake(
 	},
 ): Promise<void> {
 	if (input.ids.length === 0) return;
-	const table = coreTable(db, kernelWakeQueue);
 	await db
-		.update(table)
+		.update(kernelWakeQueue)
 		.set({ ackedAt: input.ackedAt })
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
-				eq(table.parentConversationId, input.conversationId),
-				anyIds(db, table.id, input.ids),
-				isNull(table.ackedAt),
+				eq(kernelWakeQueue.organizationId, input.organizationId),
+				eq(kernelWakeQueue.parentConversationId, input.conversationId),
+				anyIds(kernelWakeQueue.id, input.ids),
+				isNull(kernelWakeQueue.ackedAt),
 			),
 		);
 }
@@ -101,9 +97,8 @@ export async function failActiveKernelRun(
 		now: string;
 	},
 ): Promise<boolean> {
-	const table = coreTable(db, kernelRuntimeRuns);
 	const rows = await db
-		.update(table)
+		.update(kernelRuntimeRuns)
 		.set({
 			status: "failed",
 			progressLabel: "Model unavailable",
@@ -113,12 +108,12 @@ export async function failActiveKernelRun(
 		})
 		.where(
 			and(
-				eq(table.id, input.id),
-				eq(table.organizationId, input.organizationId),
-				inArray(table.status, ["running", "queued"]),
+				eq(kernelRuntimeRuns.id, input.id),
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
+				inArray(kernelRuntimeRuns.status, ["running", "queued"]),
 			),
 		)
-		.returning({ id: table.id });
+		.returning({ id: kernelRuntimeRuns.id });
 	return rows.length > 0;
 }
 
@@ -130,18 +125,17 @@ export async function listKernelRunsByStatus(
 		limit: number;
 	},
 ) {
-	const table = coreTable(db, kernelRuntimeRuns);
 	return db
-		.select(kernelRuntimeRunStoredColumns)
-		.from(table)
+		.select(kernelRunStoredColumns())
+		.from(kernelRuntimeRuns)
 		.where(
 			and(
-				eq(table.organizationId, input.organizationId),
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
 				// bound-params: subset of the closed KernelRuntimeRun status enum
-				inArray(table.status, input.statuses),
+				inArray(kernelRuntimeRuns.status, input.statuses),
 			),
 		)
-		.orderBy(asc(table.updatedAt))
+		.orderBy(asc(kernelRuntimeRuns.updatedAt))
 		.limit(input.limit);
 }
 
@@ -149,14 +143,13 @@ export async function getKernelRunForRecovery(
 	db: DbClient,
 	input: { id: string; organizationId: string },
 ) {
-	const table = coreTable(db, kernelRuntimeRuns);
 	const [row] = await db
-		.select(kernelRuntimeRunStoredColumns)
-		.from(table)
+		.select(kernelRunStoredColumns())
+		.from(kernelRuntimeRuns)
 		.where(
 			and(
-				eq(table.id, input.id),
-				eq(table.organizationId, input.organizationId),
+				eq(kernelRuntimeRuns.id, input.id),
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
 			),
 		)
 		.limit(1);
@@ -172,18 +165,17 @@ export async function transitionKernelRunForRecovery(
 		patch: Partial<typeof kernelRuntimeRuns.$inferInsert>;
 	},
 ): Promise<boolean> {
-	const table = coreTable(db, kernelRuntimeRuns);
 	const rows = await db
-		.update(table)
+		.update(kernelRuntimeRuns)
 		.set(input.patch)
 		.where(
 			and(
-				eq(table.id, input.id),
-				eq(table.organizationId, input.organizationId),
-				eq(table.status, input.expectedStatus),
+				eq(kernelRuntimeRuns.id, input.id),
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
+				eq(kernelRuntimeRuns.status, input.expectedStatus),
 			),
 		)
-		.returning({ id: table.id });
+		.returning({ id: kernelRuntimeRuns.id });
 	return rows.length > 0;
 }
 
@@ -205,22 +197,21 @@ export async function claimUnroutedKernelRunForRedrive(
 		>;
 	},
 ): Promise<boolean> {
-	const table = coreTable(db, kernelRuntimeRuns);
 	const rows = await db
-		.update(table)
+		.update(kernelRuntimeRuns)
 		.set(input.patch)
 		.where(
 			and(
-				eq(table.id, input.id),
-				eq(table.organizationId, input.organizationId),
-				eq(table.status, input.expectedStatus),
-				isNull(table.delegatedTediId),
-				isNull(table.childRunId),
+				eq(kernelRuntimeRuns.id, input.id),
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
+				eq(kernelRuntimeRuns.status, input.expectedStatus),
+				isNull(kernelRuntimeRuns.delegatedTediId),
+				isNull(kernelRuntimeRuns.childRunId),
 				// 'null' is the stored "route not decided yet" marker; an absent key proves nothing.
-				sql`${jsonType(db, table.metadata, ["kernelRoute"])} = 'null'`,
-				sql`coalesce(${jsonType(db, table.metadata, ["homeDelegation"])}, 'null') = 'null'`,
+				sql`${jsonType(kernelRuntimeRuns.metadata, ["kernelRoute"])} = 'null'`,
+				sql`coalesce(${jsonType(kernelRuntimeRuns.metadata, ["homeDelegation"])}, 'null') = 'null'`,
 			),
 		)
-		.returning({ id: table.id });
+		.returning({ id: kernelRuntimeRuns.id });
 	return rows.length > 0;
 }

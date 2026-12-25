@@ -7,8 +7,6 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { connectionConnectTickets } from "../schema/connection-connect-tickets";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getConnectionConnectTicketByHash,
@@ -16,6 +14,7 @@ import {
 	redeemConnectionConnectTicket,
 	stageConnectionConnectTicket,
 } from "./connection-connect-tickets";
+import { connectionConnectTickets } from "../schema-pg/core";
 
 describe("connection connect tickets", () => {
 	let db: DbClient;
@@ -28,7 +27,7 @@ describe("connection connect tickets", () => {
 	}, 30_000);
 
 	beforeEach(async () => {
-		await db.delete(coreTable(db, connectionConnectTickets));
+		await db.delete(connectionConnectTickets);
 	});
 
 	afterAll(async () => {

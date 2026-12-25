@@ -1,13 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
-import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { organizations } from "../schema/organizations";
-import { runtimeSubmissions } from "../schema/runtime-submissions";
-import { tedis } from "../schema/tedis";
-import { workItems } from "../schema/work-items";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { insertKernelRuntimeRunIfAbsent } from "./kernel-runtime-runs";
 import {
@@ -42,6 +34,15 @@ import {
 	recordApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeStopOutcome,
 } from "./kernel-home-delegation-resume-dispatch";
+import {
+	chatDispatchIdempotency,
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	organizations,
+	runtimeSubmissions,
+	tedis,
+	workItems,
+} from "../schema-pg/core";
 
 const at = "2026-11-20T12:00:00.000Z";
 const later = "2026-11-20T12:05:00.000Z";
@@ -52,11 +53,11 @@ describe("kernel runtime runs on Postgres", () => {
 		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		close = fixture.close;
-		await db.insert(coreTable(db, organizations)).values([
+		await db.insert(organizations).values([
 			{ id: "org", name: "Org", slug: "org" },
 			{ id: "other", name: "Other", slug: "other" },
 		]);
-		await db.insert(coreTable(db, tedis)).values([
+		await db.insert(tedis).values([
 			{
 				id: "tedi-1",
 				organizationId: "org",
@@ -76,8 +77,7 @@ describe("kernel runtime runs on Postgres", () => {
 	});
 
 	it("reads runs through stored columns, lists and id lookups", async () => {
-		const runs = coreTable(db, kernelRuntimeRuns);
-		await db.insert(runs).values([
+		await db.insert(kernelRuntimeRuns).values([
 			{
 				id: "run-pending",
 				organizationId: "org",
@@ -200,7 +200,6 @@ describe("kernel runtime runs on Postgres", () => {
 	});
 
 	it("writes runs idempotently and preserves delegation claims on metadata patches", async () => {
-		const runs = coreTable(db, kernelRuntimeRuns);
 		const value = {
 			id: "run-ifabsent",
 			organizationId: "org",
@@ -267,8 +266,7 @@ describe("kernel runtime runs on Postgres", () => {
 	});
 
 	it("guards status transitions and delegation-resolution claims", async () => {
-		const runs = coreTable(db, kernelRuntimeRuns);
-		await db.insert(runs).values({
+		await db.insert(kernelRuntimeRuns).values({
 			id: "run-cas",
 			organizationId: "org",
 			conversationId: "conv-1",
@@ -295,7 +293,7 @@ describe("kernel runtime runs on Postgres", () => {
 			}),
 		).toBe(false);
 
-		await db.insert(runs).values({
+		await db.insert(kernelRuntimeRuns).values({
 			id: "run-claim",
 			organizationId: "org",
 			conversationId: "conv-1",
@@ -303,8 +301,7 @@ describe("kernel runtime runs on Postgres", () => {
 			createdAt: at,
 			updatedAt: at,
 		});
-		const events = coreTable(db, kernelRuntimeEvents);
-		await db.insert(events).values({
+		await db.insert(kernelRuntimeEvents).values({
 			id: "claim-receipt",
 			organizationId: "org",
 			conversationId: "conv-1",
@@ -350,8 +347,7 @@ describe("kernel runtime runs on Postgres", () => {
 	});
 
 	it("lists pending delegations, quiet delegated runs and output lookups", async () => {
-		const dispatch = coreTable(db, chatDispatchIdempotency);
-		await db.insert(dispatch).values({
+		await db.insert(chatDispatchIdempotency).values({
 			idempotencyKey: "run-pending:turn-1",
 			tediId: "tedi-1",
 			conversationId: "conv-1",
@@ -402,8 +398,7 @@ describe("kernel runtime runs on Postgres", () => {
 			}),
 		).toEqual(new Map([["tedi-1", 1]]));
 
-		const runs = coreTable(db, kernelRuntimeRuns);
-		await db.insert(runs).values([
+		await db.insert(kernelRuntimeRuns).values([
 			{
 				id: "run-hint",
 				organizationId: "org",
@@ -453,10 +448,6 @@ describe("kernel runtime runs on Postgres", () => {
 	});
 
 	it("claims, dispatches and settles an approved Home delegation resume", async () => {
-		const runs = coreTable(db, kernelRuntimeRuns);
-		const events = coreTable(db, kernelRuntimeEvents);
-		const items = coreTable(db, workItems);
-		const submissions = coreTable(db, runtimeSubmissions);
 		const expectedMetadata = {
 			homeDelegation: {
 				decision: { mode: "needs_approval", approvalRoute: "human" },
@@ -467,7 +458,7 @@ describe("kernel runtime runs on Postgres", () => {
 			},
 			keep: "untouched",
 		};
-		await db.insert(items).values({
+		await db.insert(workItems).values({
 			id: "work-resume",
 			orgId: "org",
 			title: "Existing Work",
@@ -477,7 +468,7 @@ describe("kernel runtime runs on Postgres", () => {
 			createdAt: at,
 			updatedAt: at,
 		});
-		await db.insert(runs).values({
+		await db.insert(kernelRuntimeRuns).values({
 			id: "run-resume",
 			organizationId: "org",
 			conversationId: "conv-resume",
@@ -488,7 +479,7 @@ describe("kernel runtime runs on Postgres", () => {
 			metadata: expectedMetadata,
 			runtimeMetadata: { workItemId: "work-resume" },
 		});
-		await db.insert(events).values({
+		await db.insert(kernelRuntimeEvents).values({
 			id: "resume-receipt",
 			organizationId: "org",
 			conversationId: "conv-resume",
@@ -585,7 +576,7 @@ describe("kernel runtime runs on Postgres", () => {
 			childConversationId: "child-conv-resume",
 		});
 
-		await db.insert(submissions).values({
+		await db.insert(runtimeSubmissions).values({
 			id: "submission-resume",
 			organizationId: "org",
 			subjectKind: "kernel",

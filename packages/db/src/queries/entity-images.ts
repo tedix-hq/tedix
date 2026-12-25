@@ -1,10 +1,7 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { likeText } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
 import type { DbClient } from "../client";
-import { apps as schemaApps } from "../schema/apps";
-import { organizations as schemaOrganizations } from "../schema/organizations";
-import { tedis as schemaTedis } from "../schema/tedis";
+import { apps, organizations, tedis } from "../schema-pg/core";
+import { likeText } from "../core-store/pg-sql";
 
 export type ImageEntityType = "organization" | "app" | "tedi";
 
@@ -14,9 +11,6 @@ export async function listLegacyEntityImagesForPlatform(
 	entityType: ImageEntityType,
 	limit: number,
 ): Promise<Array<{ id: string; url: string | null }>> {
-	const apps = coreTable(db, schemaApps);
-	const organizations = coreTable(db, schemaOrganizations);
-	const tedis = coreTable(db, schemaTedis);
 	const legacyPattern = "%imagedelivery.net%";
 	switch (entityType) {
 		case "organization":
@@ -26,7 +20,7 @@ export async function listLegacyEntityImagesForPlatform(
 				.where(
 					and(
 						isNotNull(organizations.logoUrl),
-						sql`NOT (${likeText(db, organizations.logoUrl, legacyPattern)})`,
+						sql`NOT (${likeText(organizations.logoUrl, legacyPattern)})`,
 					),
 				)
 				.limit(limit);
@@ -37,7 +31,7 @@ export async function listLegacyEntityImagesForPlatform(
 				.where(
 					and(
 						isNotNull(apps.logoUrl),
-						sql`NOT (${likeText(db, apps.logoUrl, legacyPattern)})`,
+						sql`NOT (${likeText(apps.logoUrl, legacyPattern)})`,
 					),
 				)
 				.limit(limit);
@@ -48,7 +42,7 @@ export async function listLegacyEntityImagesForPlatform(
 				.where(
 					and(
 						isNotNull(tedis.avatar),
-						sql`NOT (${likeText(db, tedis.avatar, legacyPattern)})`,
+						sql`NOT (${likeText(tedis.avatar, legacyPattern)})`,
 					),
 				)
 				.limit(limit);
@@ -63,9 +57,6 @@ export async function getEntityImageUrl(
 		organizationId: string;
 	},
 ): Promise<string | null> {
-	const apps = coreTable(db, schemaApps);
-	const organizations = coreTable(db, schemaOrganizations);
-	const tedis = coreTable(db, schemaTedis);
 	switch (input.entityType) {
 		case "organization": {
 			const [row] = await db
@@ -118,9 +109,6 @@ export async function updateEntityImageUrl(
 		url: string | null;
 	},
 ): Promise<void> {
-	const apps = coreTable(db, schemaApps);
-	const organizations = coreTable(db, schemaOrganizations);
-	const tedis = coreTable(db, schemaTedis);
 	switch (input.entityType) {
 		case "organization":
 			await db
@@ -166,9 +154,6 @@ export async function updateEntityImageUrlForPlatform(
 		url: string | null;
 	},
 ): Promise<void> {
-	const apps = coreTable(db, schemaApps);
-	const organizations = coreTable(db, schemaOrganizations);
-	const tedis = coreTable(db, schemaTedis);
 	switch (input.entityType) {
 		case "organization":
 			await db

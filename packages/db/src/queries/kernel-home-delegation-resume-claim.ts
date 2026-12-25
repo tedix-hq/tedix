@@ -4,9 +4,6 @@ import type { DbQueryClient } from "../query-client";
 import { pgTextArray, jsonRead, jsonType } from "../core-store/pg-sql";
 import type { KernelRuntimeEvent } from "../schema/runtime-event-ledgers";
 import {
-	type StoreDb,
-	postgres,
-	jsonDocument,
 	jsonLiteral,
 	jsonSetPaths,
 	kernelRunStoredColumns,
@@ -89,7 +86,6 @@ export function validApprovalEventSet(
 
 /** Freeze the complete approval history, including producer fields, through the send boundary. */
 export function approvedHomeApprovalHistoryGuard(
-	db: StoreDb,
 	input: Pick<
 		ClaimApprovedHomeDelegationResumeParams,
 		| "organizationId"
@@ -118,62 +114,34 @@ export function approvedHomeApprovalHistoryGuard(
 				event.kind !== "approval.resolved",
 		)
 	)
-		return postgres(db) ? sql`false` : sql`0`;
-	if (postgres(db)) {
-		const field = (name: string) => sql`(approval_snapshot.value ->> ${name})`;
-		return sql`
-		${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "expiresAt"])} = ${proof.originalExpiresAt}
-		and (select count(*) from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved') = ${proof.events.length}
-		and not exists (
-			select 1 from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved'
-			and not exists (select 1 from jsonb_array_elements(${JSON.stringify(proof.events)}::text::jsonb) as approval_snapshot(value) where
-				${kernelRuntimeEvents.id} IS NOT DISTINCT FROM ${field("id")}
-				and ${kernelRuntimeEvents.organizationId} IS NOT DISTINCT FROM ${field("organizationId")}
-				and ${kernelRuntimeEvents.runId} IS NOT DISTINCT FROM ${field("runId")}
-				and ${kernelRuntimeEvents.conversationId} IS NOT DISTINCT FROM ${field("conversationId")}
-				and ${kernelRuntimeEvents.kind} IS NOT DISTINCT FROM ${field("kind")}
-				and ${kernelRuntimeEvents.createdAt} IS NOT DISTINCT FROM ${field("createdAt")}
-				and coalesce(${kernelRuntimeEvents.payload}, 'null'::jsonb) = (approval_snapshot.value -> 'payload')
-				and coalesce(${kernelRuntimeEvents.runtimeMetadata}, 'null'::jsonb) = (approval_snapshot.value -> 'runtimeMetadata')
-				and ${kernelRuntimeEvents.runtimeBackend} IS NOT DISTINCT FROM ${field("runtimeBackend")}
-				and ${kernelRuntimeEvents.runtimeExternalId} IS NOT DISTINCT FROM ${field("runtimeExternalId")}
-				and ${kernelRuntimeEvents.runtimeExternalUrl} IS NOT DISTINCT FROM ${field("runtimeExternalUrl")}
-				and ${kernelRuntimeEvents.delegatedTediId} IS NOT DISTINCT FROM ${field("delegatedTediId")}
-				and ${kernelRuntimeEvents.childRunId} IS NOT DISTINCT FROM ${field("childRunId")}
-				and ${kernelRuntimeEvents.causeEventId} IS NOT DISTINCT FROM ${field("causeEventId")}
-				and ${kernelRuntimeEvents.messageId} IS NOT DISTINCT FROM ${field("messageId")}
-				and ${kernelRuntimeEvents.sequence} IS NOT DISTINCT FROM (${field("sequence")})::bigint
-				and ${kernelRuntimeEvents.delta} IS NOT DISTINCT FROM ${field("delta")}
-				and ${kernelRuntimeEvents.traceId} IS NOT DISTINCT FROM ${field("traceId")}
-			)
-		)`;
-	}
+		return sql`false`;
+	const field = (name: string) => sql`(approval_snapshot.value ->> ${name})`;
 	return sql`
-		json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegation.expiresAt') = ${proof.originalExpiresAt}
-		and (select count(*) from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved') = ${proof.events.length}
-		and not exists (
-			select 1 from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved'
-			and not exists (select 1 from json_each(${JSON.stringify(proof.events)}) as approval_snapshot where
-				${kernelRuntimeEvents.id} is json_extract(approval_snapshot.value, '$.id')
-				and ${kernelRuntimeEvents.organizationId} is json_extract(approval_snapshot.value, '$.organizationId')
-				and ${kernelRuntimeEvents.runId} is json_extract(approval_snapshot.value, '$.runId')
-				and ${kernelRuntimeEvents.conversationId} is json_extract(approval_snapshot.value, '$.conversationId')
-				and ${kernelRuntimeEvents.kind} is json_extract(approval_snapshot.value, '$.kind')
-				and ${kernelRuntimeEvents.createdAt} is json_extract(approval_snapshot.value, '$.createdAt')
-				and json(${kernelRuntimeEvents.payload}) is json_extract(approval_snapshot.value, '$.payload')
-				and json(${kernelRuntimeEvents.runtimeMetadata}) is json_extract(approval_snapshot.value, '$.runtimeMetadata')
-				and ${kernelRuntimeEvents.runtimeBackend} is json_extract(approval_snapshot.value, '$.runtimeBackend')
-				and ${kernelRuntimeEvents.runtimeExternalId} is json_extract(approval_snapshot.value, '$.runtimeExternalId')
-				and ${kernelRuntimeEvents.runtimeExternalUrl} is json_extract(approval_snapshot.value, '$.runtimeExternalUrl')
-				and ${kernelRuntimeEvents.delegatedTediId} is json_extract(approval_snapshot.value, '$.delegatedTediId')
-				and ${kernelRuntimeEvents.childRunId} is json_extract(approval_snapshot.value, '$.childRunId')
-				and ${kernelRuntimeEvents.causeEventId} is json_extract(approval_snapshot.value, '$.causeEventId')
-				and ${kernelRuntimeEvents.messageId} is json_extract(approval_snapshot.value, '$.messageId')
-				and ${kernelRuntimeEvents.sequence} is json_extract(approval_snapshot.value, '$.sequence')
-				and ${kernelRuntimeEvents.delta} is json_extract(approval_snapshot.value, '$.delta')
-				and ${kernelRuntimeEvents.traceId} is json_extract(approval_snapshot.value, '$.traceId')
-			)
-		)`;
+	${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "expiresAt"])} = ${proof.originalExpiresAt}
+	and (select count(*) from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved') = ${proof.events.length}
+	and not exists (
+		select 1 from ${kernelRuntimeEvents} where ${kernelRuntimeEvents.organizationId} = ${input.organizationId} and ${kernelRuntimeEvents.runId} = ${input.runId} and ${kernelRuntimeEvents.kind} = 'approval.resolved'
+		and not exists (select 1 from jsonb_array_elements(${JSON.stringify(proof.events)}::text::jsonb) as approval_snapshot(value) where
+			${kernelRuntimeEvents.id} IS NOT DISTINCT FROM ${field("id")}
+			and ${kernelRuntimeEvents.organizationId} IS NOT DISTINCT FROM ${field("organizationId")}
+			and ${kernelRuntimeEvents.runId} IS NOT DISTINCT FROM ${field("runId")}
+			and ${kernelRuntimeEvents.conversationId} IS NOT DISTINCT FROM ${field("conversationId")}
+			and ${kernelRuntimeEvents.kind} IS NOT DISTINCT FROM ${field("kind")}
+			and ${kernelRuntimeEvents.createdAt} IS NOT DISTINCT FROM ${field("createdAt")}
+			and coalesce(${kernelRuntimeEvents.payload}, 'null'::jsonb) = (approval_snapshot.value -> 'payload')
+			and coalesce(${kernelRuntimeEvents.runtimeMetadata}, 'null'::jsonb) = (approval_snapshot.value -> 'runtimeMetadata')
+			and ${kernelRuntimeEvents.runtimeBackend} IS NOT DISTINCT FROM ${field("runtimeBackend")}
+			and ${kernelRuntimeEvents.runtimeExternalId} IS NOT DISTINCT FROM ${field("runtimeExternalId")}
+			and ${kernelRuntimeEvents.runtimeExternalUrl} IS NOT DISTINCT FROM ${field("runtimeExternalUrl")}
+			and ${kernelRuntimeEvents.delegatedTediId} IS NOT DISTINCT FROM ${field("delegatedTediId")}
+			and ${kernelRuntimeEvents.childRunId} IS NOT DISTINCT FROM ${field("childRunId")}
+			and ${kernelRuntimeEvents.causeEventId} IS NOT DISTINCT FROM ${field("causeEventId")}
+			and ${kernelRuntimeEvents.messageId} IS NOT DISTINCT FROM ${field("messageId")}
+			and ${kernelRuntimeEvents.sequence} IS NOT DISTINCT FROM (${field("sequence")})::bigint
+			and ${kernelRuntimeEvents.delta} IS NOT DISTINCT FROM ${field("delta")}
+			and ${kernelRuntimeEvents.traceId} IS NOT DISTINCT FROM ${field("traceId")}
+		)
+	)`;
 }
 
 export interface ClaimApprovedHomeDelegationResumeParams {
@@ -226,24 +194,19 @@ export async function claimApprovedHomeDelegationResume(
 				eq(kernelRuntimeEvents.createdAt, input.approvalResolvedAt),
 				sql`${jsonRead(kernelRuntimeEvents.payload, ["status"])} = 'approved'`,
 				sql`${jsonType(kernelRuntimeEvents.payload, ["delegationWorkOrder"])} = 'object'`,
-				sql`${jsonRead(kernelRuntimeEvents.payload, ["delegationWorkOrder", "targetTediId"])} = ${runTargetTediId(db)}`,
+				sql`${jsonRead(kernelRuntimeEvents.payload, ["delegationWorkOrder", "targetTediId"])} = ${runTargetTediId()}`,
 				sql`(${jsonRead(kernelRuntimeEvents.payload, ["delegationWorkOrder", "workItemId"])} is null or ${jsonRead(kernelRuntimeEvents.payload, ["delegationWorkOrder", "workItemId"])} = ${input.workItemId})`,
 			),
 		);
-	const receiptWorkOrder = postgres(db)
-		? sql`((${approvedReceipt}) #> '{delegationWorkOrder}')`
-		: sql`json_extract((${approvedReceipt}), '$.delegationWorkOrder')`;
+	const receiptWorkOrder = sql`((${approvedReceipt}) #> '{delegationWorkOrder}')`;
 	const receiptField = (key: string) =>
-		postgres(db)
-			? sql`((${approvedReceipt}) #> ${pgTextArray([key])}::text[])`
-			: sql`json_extract((${approvedReceipt}), ${"$." + key})`;
+		sql`((${approvedReceipt}) #> ${pgTextArray([key])}::text[])`;
 	const [run] = await db
 		.update(kernelRuntimeRuns)
 		.set({
 			updatedAt: input.now,
 			metadata: jsonSetPaths(
-				db,
-				jsonDocument(db, {
+				jsonLiteral({
 					...input.expectedMetadata,
 					homeDelegationResume: {
 						version: 1,
@@ -266,10 +229,10 @@ export async function claimApprovedHomeDelegationResume(
 				[
 					[["homeDelegation", "workOrder"], receiptWorkOrder],
 					[["delegationWorkOrder"], receiptWorkOrder],
-					[["homeDelegation", "resolutionStatus"], jsonLiteral(db, "approved")],
+					[["homeDelegation", "resolutionStatus"], jsonLiteral("approved")],
 					[
 						["homeDelegation", "resolvedAt"],
-						jsonLiteral(db, input.approvalResolvedAt),
+						jsonLiteral(input.approvalResolvedAt),
 					],
 					[["homeDelegation", "resolution"], receiptField("resolution")],
 					[["homeDelegation", "resolvedBy"], receiptField("resolvedBy")],
@@ -294,8 +257,8 @@ export async function claimApprovedHomeDelegationResume(
 				sql`(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim"])} is null or (${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "phase"])} = 'admission_failed' and ${homeDelegationResolutionReceiptExists(db)} and ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalEventId"])} = ${input.approvalEventId} and ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "approvalResolvedAt"])} = ${input.approvalResolvedAt} and (${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "workItemId"])} is null or ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "workItemId"])} = ${input.workItemId}) and (${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "scopeDigest"])} is null or ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResolutionClaim", "scopeDigest"])} = ${input.scopeDigest})))`,
 				sql`${jsonType(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder"])} = 'object'`,
 				sql`coalesce(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "resolutionStatus"])}, '') <> 'rejected'`,
-				sql`coalesce(${runWorkItemId(db)}, ${jsonRead(kernelRuntimeRuns.runtimeMetadata, ["workItemId"])}, ${jsonRead(kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])}, ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])}) = ${input.workItemId}`,
-				sql`(${runWorkItemId(db)} is null or ${runWorkItemId(db)} = ${input.workItemId})`,
+				sql`coalesce(${runWorkItemId()}, ${jsonRead(kernelRuntimeRuns.runtimeMetadata, ["workItemId"])}, ${jsonRead(kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])}, ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])}) = ${input.workItemId}`,
+				sql`(${runWorkItemId()} is null or ${runWorkItemId()} = ${input.workItemId})`,
 				sql`(${jsonRead(kernelRuntimeRuns.runtimeMetadata, ["workItemId"])} is null or ${jsonRead(kernelRuntimeRuns.runtimeMetadata, ["workItemId"])} = ${input.workItemId})`,
 				sql`(${jsonRead(kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])} is null or ${jsonRead(kernelRuntimeRuns.metadata, ["redriveInput", "runtimeMetadata", "workItemId"])} = ${input.workItemId})`,
 				sql`(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])} is null or ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegation", "workOrder", "workItemId"])} = ${input.workItemId})`,
@@ -348,7 +311,7 @@ export async function claimApprovedHomeDelegationResume(
 						),
 				),
 
-				approvedHomeApprovalHistoryGuard(db, input, input.now),
+				approvedHomeApprovalHistoryGuard(input, input.now),
 				exists(currentWork),
 				exists(approvedReceipt),
 				notExists(
@@ -365,6 +328,6 @@ export async function claimApprovedHomeDelegationResume(
 				),
 			),
 		)
-		.returning(kernelRunStoredColumns(db));
+		.returning(kernelRunStoredColumns());
 	return run ?? null;
 }

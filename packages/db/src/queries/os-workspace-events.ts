@@ -1,12 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
 import { announceCommittedWorkspaceChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
-import {
-	type OsWorkspaceEventRow,
-	osWorkspaceEvents as d1OsWorkspaceEvents,
-} from "../schema/os-collaborators";
-import { osWorkspaces as d1OsWorkspaces } from "../schema/os-workspaces";
+import { type OsWorkspaceEventRow } from "../schema/os-collaborators";
+import { osWorkspaceEvents, osWorkspaces } from "../schema-pg/core";
 
 export type OsWorkspaceEventKind = OsWorkspaceEventRow["kind"];
 
@@ -41,8 +37,6 @@ export async function recordOsWorkspaceEvent(
 		kind: OsWorkspaceEventKind;
 	},
 ): Promise<number> {
-	const osWorkspaceEvents = coreTable(db, d1OsWorkspaceEvents);
-	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const [row] = await db
 		.insert(osWorkspaceEvents)
 		.select(
@@ -95,7 +89,6 @@ export async function getLatestOsWorkspaceEventCursor(
 	db: DbQueryClient,
 	scope: OsWorkspaceEventScope,
 ): Promise<number> {
-	const osWorkspaceEvents = coreTable(db, d1OsWorkspaceEvents);
 	const [row] = await db
 		.select({ cursor: osWorkspaceEvents.seq })
 		.from(osWorkspaceEvents)
@@ -115,7 +108,6 @@ export async function listOsWorkspaceEventsAfter(
 	db: DbQueryClient,
 	params: OsWorkspaceEventScope & { after: number; limit: number },
 ): Promise<Array<{ cursor: number; kind: OsWorkspaceEventKind }>> {
-	const osWorkspaceEvents = coreTable(db, d1OsWorkspaceEvents);
 	return db
 		.select({ cursor: osWorkspaceEvents.seq, kind: osWorkspaceEvents.kind })
 		.from(osWorkspaceEvents)

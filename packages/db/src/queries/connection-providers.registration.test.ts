@@ -1,12 +1,11 @@
-import { coreTable } from "../core-store/client";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { connectionProviders } from "../schema/connection-providers";
 import {
 	pinConnectionProviderIssuer,
 	recordConnectionProviderRegistration,
 } from "./connection-providers";
+import { connectionProviders } from "../schema-pg/core";
 
 const exception = {
 	justification: "Upstream offers no client ID metadata document support.",
@@ -22,15 +21,14 @@ async function setup() {
 }
 
 async function read(db: Awaited<ReturnType<typeof setup>>, id: string) {
-	const table = coreTable(db, connectionProviders);
 	const [row] = await db
 		.select({
-			name: table.name,
-			registrationProvenance: table.registrationProvenance,
-			dcrException: table.dcrException,
+			name: connectionProviders.name,
+			registrationProvenance: connectionProviders.registrationProvenance,
+			dcrException: connectionProviders.dcrException,
 		})
-		.from(table)
-		.where(eq(table.id, id));
+		.from(connectionProviders)
+		.where(eq(connectionProviders.id, id));
 	return row;
 }
 

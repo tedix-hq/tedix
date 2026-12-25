@@ -13,10 +13,7 @@
  */
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { policyPacks } from "../schema/control-plane";
-import { organizations } from "../schema/organizations";
-import { policyPacks as postgresPolicyPacks, tedis } from "../schema-pg/core";
+import { policyPacks, tedis, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getPolicyPackBySlugForOrganization,
@@ -30,7 +27,7 @@ const NOW = "2026-08-17T12:00:00.000Z";
 it("lists policy pack heads with decoded definitions and tenant filtering", async () => {
 	const { db, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	await db.insert(coreTable(db, organizations)).values([
+	await db.insert(organizations).values([
 		{ id: "org-1", name: "First Org", slug: "first" },
 		{ id: "org-2", name: "Second Org", slug: "second" },
 	]);
@@ -50,7 +47,7 @@ it("lists policy pack heads with decoded definitions and tenant filtering", asyn
 		definition: { governancePolicy: { level: "strict" } },
 	});
 	await db
-		.insert(coreTable(db, policyPacks))
+		.insert(policyPacks)
 		.values([
 			row("old", "org-1", "organization"),
 			row("current", "org-1", "organization", 2),
@@ -94,7 +91,7 @@ async function setup() {
 
 it("finds bindings on earlier revisions without including another organization's family", async () => {
 	const db = await setup();
-	await db.insert(postgresPolicyPacks).values({
+	await db.insert(policyPacks).values({
 		id: "pp-foreign",
 		organizationId: "org-2",
 		slug: "revenue-ops",

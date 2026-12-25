@@ -13,15 +13,10 @@
 
 import { and, desc, eq, getColumns, max, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds, jsonRead, unixTime } from "../core-store/dialect";
-import {
-	type NewWidgetEvent,
-	widgetEvents as d1WidgetEvents,
-} from "../schema/analytics";
-import { apps as d1Apps } from "../schema/apps";
-import { providerInstallations as d1ProviderInstallations } from "../schema/provider-installations";
+import { type NewWidgetEvent } from "../schema/analytics";
 import { chunkForBoundParams } from "../utils/batch";
+import { apps, providerInstallations, widgetEvents } from "../schema-pg/core";
+import { anyIds, jsonRead, unixTime } from "../core-store/pg-sql";
 
 // =============================================================================
 // Type Definitions
@@ -38,7 +33,6 @@ export async function getOrganizationIdForApp(
 	db: DbClient,
 	appId: string,
 ): Promise<string | null> {
-	const apps = coreTable(db, d1Apps);
 	const rows = await db
 		.select({ organizationId: apps.organizationId })
 		.from(apps)
@@ -56,11 +50,10 @@ export async function getOrganizationIdsForApps(
 	appIds: string[],
 ): Promise<Map<string, string>> {
 	if (appIds.length === 0) return new Map();
-	const apps = coreTable(db, d1Apps);
 	const results = await db
 		.select({ id: apps.id, organizationId: apps.organizationId })
 		.from(apps)
-		.where(anyIds(db, apps.id, appIds));
+		.where(anyIds(apps.id, appIds));
 	return new Map(results.map((row) => [row.id, row.organizationId]));
 }
 
@@ -76,7 +69,6 @@ export async function trackWidgetEvent(
 	db: DbClient,
 	event: NewWidgetEvent,
 ): Promise<void> {
-	const widgetEvents = coreTable(db, d1WidgetEvents);
 	await db.insert(widgetEvents).values(event);
 }
 
@@ -86,7 +78,7 @@ export async function trackWidgetEvent(
  * bound-parameter ceiling.
  */
 const WIDGET_EVENT_INSERT_CHUNK_SIZE = Math.floor(
-	100 / Object.keys(getColumns(d1WidgetEvents)).length,
+	100 / Object.keys(getColumns(widgetEvents)).length,
 );
 
 /**
@@ -98,7 +90,6 @@ export async function trackWidgetEvents(
 	db: DbClient,
 	events: NewWidgetEvent[],
 ): Promise<void> {
-	const widgetEvents = coreTable(db, d1WidgetEvents);
 	const [first, ...rest] = chunkForBoundParams(
 		events,
 		WIDGET_EVENT_INSERT_CHUNK_SIZE,
@@ -111,7 +102,6 @@ export async function trackEmbeddedAttentionOutcome(
 	db: DbClient,
 	event: NewWidgetEvent,
 ): Promise<void> {
-	const widgetEvents = coreTable(db, d1WidgetEvents);
 	await db.insert(widgetEvents).values(event).onConflictDoNothing({
 		target: widgetEvents.id,
 	});
@@ -121,7 +111,6 @@ export async function trackEmbeddedAttentionOutcomes(
 	db: DbClient,
 	events: NewWidgetEvent[],
 ): Promise<void> {
-	const widgetEvents = coreTable(db, d1WidgetEvents);
 	const [first, ...rest] = chunkForBoundParams(
 		events,
 		WIDGET_EVENT_INSERT_CHUNK_SIZE,
@@ -161,16 +150,14 @@ export async function listEmbeddedProviderActivity(
 		hostUserId?: string;
 	},
 ): Promise<EmbeddedProviderActivityRow[]> {
-	const widgetEvents = coreTable(db, d1WidgetEvents);
-	const providerInstallations = coreTable(db, d1ProviderInstallations);
-	const installationId = sql<string>`${jsonRead(db, widgetEvents.metadata, ["installationId"])}`;
-	const hostUserId = sql<string>`${jsonRead(db, widgetEvents.metadata, ["hostUserId"])}`;
+	const installationId = sql<string>`${jsonRead(widgetEvents.metadata, ["installationId"])}`;
+	const hostUserId = sql<string>`${jsonRead(widgetEvents.metadata, ["hostUserId"])}`;
 	const hostUserLabel = sql<
 		string | null
-	>`${jsonRead(db, widgetEvents.metadata, ["hostUserLabel"])}`;
+	>`${jsonRead(widgetEvents.metadata, ["hostUserLabel"])}`;
 	const hostRole = sql<
 		string | null
-	>`${jsonRead(db, widgetEvents.metadata, ["hostRole"])}`;
+	>`${jsonRead(widgetEvents.metadata, ["hostRole"])}`;
 	return db
 		.select({
 			id: widgetEvents.id,
@@ -196,8 +183,8 @@ export async function listEmbeddedProviderActivity(
 		)
 		.where(
 			and(
-				sql`${unixTime(db, widgetEvents.createdAt)} >= ${unixTime(db, sql`${input.from}`)}`,
-				sql`${unixTime(db, widgetEvents.createdAt)} <= ${unixTime(db, sql`${input.to}`)}`,
+				sql`${unixTime(widgetEvents.createdAt)} >= ${unixTime(sql`${input.from}`)}`,
+				sql`${unixTime(widgetEvents.createdAt)} <= ${unixTime(sql`${input.to}`)}`,
 				sql`${hostUserId} IS NOT NULL`,
 				input.installationId
 					? eq(providerInstallations.id, input.installationId)
@@ -233,7 +220,6 @@ export async function listEmbeddedAttentionReviews(
 	},
 ): Promise<EmbeddedAttentionReview[]> {
 	if (input.attentionRefs.length === 0) return [];
-	const widgetEvents = coreTable(db, d1WidgetEvents);
 	const attentionRefs = [...new Set(input.attentionRefs)].slice(0, 2);
 	// One row per reference: a global row cap before deduplication let one
 	// often-reviewed reference crowd out the other's latest review.
@@ -248,12 +234,12 @@ export async function listEmbeddedAttentionReviews(
 				eq(widgetEvents.organizationId, input.organizationId),
 				eq(widgetEvents.appId, input.appId),
 				eq(widgetEvents.eventType, "attention_review"),
-				anyIds(db, widgetEvents.widgetKey, attentionRefs),
-				sql`${jsonRead(db, widgetEvents.metadata, ["installationId"])} = ${input.installationId}`,
-				sql`${jsonRead(db, widgetEvents.metadata, ["tediId"])} = ${input.tediId}`,
-				sql`${jsonRead(db, widgetEvents.metadata, ["hostOrganizationId"])} = ${input.hostOrganizationId}`,
-				sql`${jsonRead(db, widgetEvents.metadata, ["hostUserId"])} = ${input.hostUserId}`,
-				sql`${jsonRead(db, widgetEvents.metadata, ["origin"])} = ${input.origin}`,
+				anyIds(widgetEvents.widgetKey, attentionRefs),
+				sql`${jsonRead(widgetEvents.metadata, ["installationId"])} = ${input.installationId}`,
+				sql`${jsonRead(widgetEvents.metadata, ["tediId"])} = ${input.tediId}`,
+				sql`${jsonRead(widgetEvents.metadata, ["hostOrganizationId"])} = ${input.hostOrganizationId}`,
+				sql`${jsonRead(widgetEvents.metadata, ["hostUserId"])} = ${input.hostUserId}`,
+				sql`${jsonRead(widgetEvents.metadata, ["origin"])} = ${input.origin}`,
 			),
 		)
 		.groupBy(widgetEvents.widgetKey);

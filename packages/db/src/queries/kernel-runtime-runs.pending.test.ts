@@ -1,18 +1,16 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { organizations } from "../schema/organizations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listKernelRuntimeRuns,
 	listPendingDelegationRuns,
 } from "./kernel-run-reads";
 import { readLatestRunAwaitingDelegationApproval } from "./kernel-run-lookups";
+import { kernelRuntimeRuns, organizations } from "../schema-pg/core";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	await db.insert(coreTable(db, organizations)).values(
+	await db.insert(organizations).values(
 		["org-fixture", "other-org", "org-other"].map((id) => ({
 			id,
 			name: id,
@@ -48,7 +46,7 @@ it.each([
 	async (orderBy, expected) => {
 		const { db, row, target } = await fixture();
 		await db
-			.insert(coreTable(db, kernelRuntimeRuns))
+			.insert(kernelRuntimeRuns)
 			.values([
 				row("a", { createdAt: "2026-10-21T18:05:00.000Z" }),
 				row("b", { updatedAt: "2026-10-21T18:05:00.000Z" }),
@@ -79,7 +77,7 @@ const delegation = {
 describe("conversation pending approval lookups", () => {
 	it("finds the requested worker behind another pending delegation", async () => {
 		const { db, row, target } = await fixture();
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
+		await db.insert(kernelRuntimeRuns).values([
 			row("worker-card", { metadata: delegation }),
 			row("newer-card", {
 				updatedAt: "2026-10-21T18:05:00.000Z",
@@ -115,7 +113,7 @@ describe("conversation pending approval lookups", () => {
 				('two','org-fixture','ws:two','space-two','2026-10-21T18:00:00.000Z'),
 				('foreign','other-org','ws:foreign','space-one','2026-10-21T18:00:00.000Z')
 		`);
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
+		await db.insert(kernelRuntimeRuns).values([
 			row("in-one", { conversationId: "ws:one", metadata: delegation }),
 			row("in-two", { conversationId: "ws:two", metadata: delegation }),
 			row("no-workspace", { metadata: delegation }),
@@ -141,7 +139,7 @@ describe("conversation pending approval lookups", () => {
 
 	it("limits the global Home projection to held Home delegations", async () => {
 		const { db, row } = await fixture();
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
+		await db.insert(kernelRuntimeRuns).values([
 			row("home-delegation", { metadata: delegation }),
 			row("workstation", {
 				metadata: { delegationWorkOrder: { kind: "workstation.attach" } },
@@ -162,7 +160,7 @@ describe("conversation pending approval lookups", () => {
 	it("filters tenant, conversation, caller run and malformed or resolved targets before limiting", async () => {
 		const { db, row, target } = await fixture();
 		const newer = { updatedAt: "2026-10-21T18:05:00.000Z" };
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
+		await db.insert(kernelRuntimeRuns).values([
 			row("delegation-a", { metadata: delegation }),
 			row("delegation-z", { metadata: delegation }),
 			// A pending card can be older than the five most recent replies.

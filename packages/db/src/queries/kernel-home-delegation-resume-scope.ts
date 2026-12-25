@@ -2,7 +2,6 @@ import { and, eq, exists, notExists, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../query-client";
 import { pgTextArray, jsonRead } from "../core-store/pg-sql";
-import { type StoreDb, postgres } from "./kernel-run-json";
 import {
 	type ApprovedHomeDelegationApprovalEventSet,
 	type ClaimApprovedHomeDelegationResumeParams,
@@ -89,7 +88,6 @@ export function parseApprovedHomeDelegationResumeScope(input: {
 }
 
 export function approvedHomeResumeScope(
-	db: StoreDb,
 	input: ApprovedHomeDelegationResumeScope,
 ) {
 	return and(
@@ -97,9 +95,7 @@ export function approvedHomeResumeScope(
 		eq(kernelRuntimeRuns.organizationId, input.organizationId),
 		eq(kernelRuntimeRuns.conversationId, input.conversationId),
 		sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "version"], "number")} = 1`,
-		postgres(db)
-			? sql`(${kernelRuntimeRuns.metadata} #>> ${pgTextArray(["homeDelegationResume", "approvalEventSet"])}::text[]) IS NOT DISTINCT FROM (${JSON.stringify({ proof: input.approvalEventSet ?? null })}::text::jsonb #>> '{proof}')`
-			: sql`json_extract(${kernelRuntimeRuns.metadata}, '$.homeDelegationResume.approvalEventSet') is json_extract(${JSON.stringify({ proof: input.approvalEventSet ?? null })}, '$.proof')`,
+		sql`(${kernelRuntimeRuns.metadata} #>> ${pgTextArray(["homeDelegationResume", "approvalEventSet"])}::text[]) IS NOT DISTINCT FROM (${JSON.stringify({ proof: input.approvalEventSet ?? null })}::text::jsonb #>> '{proof}')`,
 		...(
 			[
 				"claimId",

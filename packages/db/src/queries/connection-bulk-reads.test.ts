@@ -1,13 +1,11 @@
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import { coreTable } from "../core-store/client";
-import { connectionInstances } from "../schema/connection-instances";
-import { organizations } from "../schema/organizations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	buildOrganizationConnectionLimitsStatement,
 	organizationConnectionAllowedResources,
 } from "./connection-providers";
 import { listOrganizationConnectionInstances } from "./connection-instances";
+import { connectionInstances, organizations } from "../schema-pg/core";
 
 it("reads each large set once and excludes foreign, personal, missing and mismatched pairs", async () => {
 	const { db, close } = await createMigratedPostgres();
@@ -18,7 +16,7 @@ it("reads each large set once and excludes foreign, personal, missing and mismat
 			resourceId: "example/repo",
 		},
 	];
-	await db.insert(coreTable(db, organizations)).values([
+	await db.insert(organizations).values([
 		{
 			id: "org",
 			name: "Org",
@@ -43,7 +41,7 @@ it("reads each large set once and excludes foreign, personal, missing and mismat
 		["foreign", "git/hub", "other", policy],
 		["personal", "git/hub", null, policy],
 	] as const)
-		await db.insert(coreTable(db, connectionInstances)).values({
+		await db.insert(connectionInstances).values({
 			id,
 			providerId,
 			organizationId,

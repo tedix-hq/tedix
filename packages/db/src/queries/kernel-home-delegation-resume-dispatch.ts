@@ -42,33 +42,30 @@ export async function beginApprovedHomeDelegationResumeDispatch(
 		.update(kernelRuntimeRuns)
 		.set({
 			updatedAt: input.now,
-			metadata: jsonSetPaths(db, kernelRuntimeRuns.metadata, [
-				[["homeDelegationResume", "phase"], jsonLiteral(db, "dispatching")],
+			metadata: jsonSetPaths(kernelRuntimeRuns.metadata, [
+				[["homeDelegationResume", "phase"], jsonLiteral("dispatching")],
 				[
 					["homeDelegationResume", "expectedChildRunId"],
-					jsonLiteral(db, input.expectedChildRunId),
+					jsonLiteral(input.expectedChildRunId),
 				],
 				[
 					["homeDelegationResume", "targetTediId"],
-					jsonLiteral(db, input.targetTediId),
+					jsonLiteral(input.targetTediId),
 				],
-				[
-					["homeDelegationResume", "dispatchStartedAt"],
-					jsonLiteral(db, input.now),
-				],
+				[["homeDelegationResume", "dispatchStartedAt"], jsonLiteral(input.now)],
 			]),
 		})
 		.where(
 			and(
-				approvedHomeResumeScope(db, input),
+				approvedHomeResumeScope(input),
 				approvedHomeResumeAuthority(db, input),
-				approvedHomeApprovalHistoryGuard(db, input, input.now),
+				approvedHomeApprovalHistoryGuard(input, input.now),
 				eq(kernelRuntimeRuns.status, "requires_approval"),
 				isNull(kernelRuntimeRuns.childRunId),
 				isNull(kernelRuntimeRuns.delegatedTediId),
 				isNull(kernelRuntimeRuns.childConversationId),
 				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'claimed'`,
-				sql`${runTargetTediId(db)} = ${input.targetTediId}`,
+				sql`${runTargetTediId()} = ${input.targetTediId}`,
 			),
 		)
 		.returning({ id: kernelRuntimeRuns.id });
@@ -111,14 +108,14 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 	const observed = db
 		.update(kernelRuntimeRuns)
 		.set({
-			metadata: jsonSetPaths(db, kernelRuntimeRuns.metadata, [
-				[["homeDelegationResume", "phase"], jsonLiteral(db, "observed")],
-				[["homeDelegationResume", "observation"], jsonLiteral(db, observation)],
+			metadata: jsonSetPaths(kernelRuntimeRuns.metadata, [
+				[["homeDelegationResume", "phase"], jsonLiteral("observed")],
+				[["homeDelegationResume", "observation"], jsonLiteral(observation)],
 			]),
 		})
 		.where(
 			and(
-				approvedHomeResumeScope(db, input),
+				approvedHomeResumeScope(input),
 				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'dispatching'`,
 				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "expectedChildRunId"])} = ${input.expectedChildRunId}`,
 				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation"])} is null`,
@@ -128,16 +125,13 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 	const lateObserved = db
 		.update(kernelRuntimeRuns)
 		.set({
-			metadata: jsonSetPaths(db, kernelRuntimeRuns.metadata, [
-				[
-					["homeDelegationResume", "lateObservation"],
-					jsonLiteral(db, observation),
-				],
+			metadata: jsonSetPaths(kernelRuntimeRuns.metadata, [
+				[["homeDelegationResume", "lateObservation"], jsonLiteral(observation)],
 			]),
 		})
 		.where(
 			and(
-				approvedHomeResumeScope(db, input),
+				approvedHomeResumeScope(input),
 				sql`${outcome} = 'acknowledged'`,
 				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "phase"])} = 'observed'`,
 				sql`${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation", "outcome"])} = 'unknown'`,
@@ -170,7 +164,7 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 		})
 		.where(
 			and(
-				approvedHomeResumeScope(db, input),
+				approvedHomeResumeScope(input),
 				approvedHomeResumeAuthority(db, input),
 				inArray(kernelRuntimeRuns.status, [
 					"requires_approval",
@@ -181,10 +175,10 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 				outcome === "acknowledged"
 					? and(
 							sql`${jsonType(kernelRuntimeRuns.metadata, ["homeDelegationResume", "dispatchStartedAt"])} = 'string'`,
-							canonicalIsoInstant(db, dispatchStartedAt),
-							sql`${instantSeconds(db, dispatchStartedAt)} <= ${instantSeconds(db, sql`${input.now}`)}`,
-							sql`${instantSeconds(db, dispatchStartedAt)} >= ${instantSeconds(db, jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "claimedAt"]))}`,
-							sql`${instantSeconds(db, dispatchStartedAt)} >= ${instantSeconds(db, jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "approvalResolvedAt"]))}`,
+							canonicalIsoInstant(dispatchStartedAt),
+							sql`${instantSeconds(dispatchStartedAt)} <= ${instantSeconds(sql`${input.now}`)}`,
+							sql`${instantSeconds(dispatchStartedAt)} >= ${instantSeconds(jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "claimedAt"]))}`,
+							sql`${instantSeconds(dispatchStartedAt)} >= ${instantSeconds(jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "approvalResolvedAt"]))}`,
 						)
 					: undefined,
 				sql`(${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "observation", "id"])} = ${observationId} or ${jsonRead(kernelRuntimeRuns.metadata, ["homeDelegationResume", "lateObservation", "id"])} = ${observationId})`,
@@ -196,9 +190,9 @@ export async function recordApprovedHomeDelegationResumeDispatch(
 		)
 		.returning({ id: kernelRuntimeRuns.id });
 	const canonical = db
-		.select(kernelRunStoredColumns(db))
+		.select(kernelRunStoredColumns())
 		.from(kernelRuntimeRuns)
-		.where(approvedHomeResumeScope(db, input))
+		.where(approvedHomeResumeScope(input))
 		.limit(1);
 	const [saved, lateSaved, live, runs] = await db.batch([
 		observed,
@@ -234,20 +228,20 @@ export async function recordApprovedHomeDelegationResumeStopOutcome(
 		.update(kernelRuntimeRuns)
 		.set({
 			metadata: attempt
-				? jsonSetPaths(db, kernelRuntimeRuns.metadata, [
+				? jsonSetPaths(kernelRuntimeRuns.metadata, [
 						[
 							["homeDelegationResume", "stopObservation"],
-							jsonLiteral(db, {
+							jsonLiteral({
 								attemptId: input.stopAttemptId,
 								outcome: "attempted",
 								attemptedAt: input.now,
 							}),
 						],
 					])
-				: jsonSetPaths(db, kernelRuntimeRuns.metadata, [
+				: jsonSetPaths(kernelRuntimeRuns.metadata, [
 						[
 							["homeDelegationResume", "stopObservation", "completion"],
-							jsonLiteral(db, {
+							jsonLiteral({
 								outcome: input.outcome,
 								completedAt: input.now,
 								error: input.error?.slice(0, 1000) ?? null,
@@ -257,7 +251,7 @@ export async function recordApprovedHomeDelegationResumeStopOutcome(
 		})
 		.where(
 			and(
-				approvedHomeResumeScope(db, input),
+				approvedHomeResumeScope(input),
 				acknowledgement,
 				sql`${read(["homeDelegationResume", "phase"])} = 'observed'`,
 				attempt

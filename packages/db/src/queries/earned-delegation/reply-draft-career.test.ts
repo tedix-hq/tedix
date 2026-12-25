@@ -1,6 +1,4 @@
-import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { entrustableActivities } from "../../schema/earned-delegation-roles";
 import type { CompetencyCareerLadder } from "@tedix/api-contract/schemas/competency-career-ladder";
 import { EvidencePolicySchema } from "@tedix/api-contract/schemas/earned-delegation";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -10,6 +8,7 @@ import {
 	getReplyDraftingActivity,
 	readReplyDraftingConfig,
 } from "./reply-draft-career";
+import { entrustableActivities } from "../../schema-pg/core";
 
 const LADDER: CompetencyCareerLadder = {
 	version: 1,
@@ -99,13 +98,13 @@ describe("reply-draft career ladder", () => {
 it("does not resurrect older or platform policy behind a retired or malformed organization head", async () => {
 	const { db, engine } = await seed();
 	const platform = await seedActivity(db);
-	await db.insert(coreTable(db, entrustableActivities)).values({
+	await db.insert(entrustableActivities).values({
 		...platform,
 		id: "tenant-ladder-v1",
 		organizationId: "org",
 		version: 1,
 	});
-	await db.insert(coreTable(db, entrustableActivities)).values({
+	await db.insert(entrustableActivities).values({
 		...platform,
 		id: "tenant-ladder-v2",
 		organizationId: "org",
@@ -116,7 +115,7 @@ it("does not resurrect older or platform policy behind a retired or malformed or
 	await engine.exec(
 		"UPDATE entrustable_activities SET status='retired' WHERE id='tenant-ladder-v1'",
 	);
-	await db.insert(coreTable(db, entrustableActivities)).values({
+	await db.insert(entrustableActivities).values({
 		...platform,
 		id: "tenant-ladder-v3",
 		organizationId: "org",
@@ -134,7 +133,7 @@ it("does not resurrect older or platform policy behind a retired or malformed or
 it("does not resurrect an older platform policy behind its retired head", async () => {
 	const { db } = await seed();
 	const platform = await seedActivity(db);
-	await db.insert(coreTable(db, entrustableActivities)).values({
+	await db.insert(entrustableActivities).values({
 		...platform,
 		id: "platform-ladder-v2",
 		version: 2,

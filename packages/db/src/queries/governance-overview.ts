@@ -11,14 +11,15 @@
 
 import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { tediApprovalRequests } from "../schema/approvals";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadTable } from "./audit-delivery/tables";
-import { skillEntries } from "../schema/cognitive";
-import { tediCronExecutions } from "../schema/cron-executions";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 import type { DbQueryClient } from "../query-client";
+import {
+	skillEntries,
+	tediApprovalRequests,
+	tediCronExecutions,
+} from "../schema-pg/core";
 
 /** Grouped count keyed by tedi. `tediId: null` = org-scoped rows. */
 export interface TediGovernanceCount {
@@ -34,15 +35,19 @@ export async function countPendingApprovalsByTedi(
 	db: DbClient,
 	organizationId: string,
 ): Promise<TediGovernanceCount[]> {
-	const table = coreTable(db, tediApprovalRequests);
 	const rows = await db
 		.select({
-			tediId: table.tediId,
+			tediId: tediApprovalRequests.tediId,
 			count: sql<number>`count(*)`,
 		})
-		.from(table)
-		.where(and(eq(table.orgId, organizationId), eq(table.status, "pending")))
-		.groupBy(table.tediId);
+		.from(tediApprovalRequests)
+		.where(
+			and(
+				eq(tediApprovalRequests.orgId, organizationId),
+				eq(tediApprovalRequests.status, "pending"),
+			),
+		)
+		.groupBy(tediApprovalRequests.tediId);
 	return rows.map((row) => ({ tediId: row.tediId, count: Number(row.count) }));
 }
 
@@ -56,21 +61,20 @@ export async function countReviewFlaggedSkillsByTedi(
 	db: DbClient,
 	organizationId: string,
 ): Promise<TediGovernanceCount[]> {
-	const table = coreTable(db, skillEntries);
 	const rows = await db
 		.select({
-			tediId: table.tediId,
+			tediId: skillEntries.tediId,
 			count: sql<number>`count(*)`,
 		})
-		.from(table)
+		.from(skillEntries)
 		.where(
 			and(
-				eq(table.organizationId, organizationId),
-				isNotNull(table.reviewFlaggedAt),
-				sql`coalesce(${table.lifecycleState}, 'draft') <> 'archived'`,
+				eq(skillEntries.organizationId, organizationId),
+				isNotNull(skillEntries.reviewFlaggedAt),
+				sql`coalesce(${skillEntries.lifecycleState}, 'draft') <> 'archived'`,
 			),
 		)
-		.groupBy(table.tediId);
+		.groupBy(skillEntries.tediId);
 	return rows.map((row) => ({ tediId: row.tediId, count: Number(row.count) }));
 }
 
@@ -90,17 +94,21 @@ export async function summarizeCronExecutionsByTedi(
 	organizationId: string,
 	sinceIso: string,
 ): Promise<TediCronExecutionSummary[]> {
-	const table = coreTable(db, tediCronExecutions);
 	const rows = await db
 		.select({
-			tediId: table.tediId,
+			tediId: tediCronExecutions.tediId,
 			fires: sql<number>`count(*)`,
-			failures: sql<number>`sum(case when ${table.status} = 'failure' then 1 else 0 end)`,
-			lastFireAt: sql<string | null>`max(${table.startedAt})`,
+			failures: sql<number>`sum(case when ${tediCronExecutions.status} = 'failure' then 1 else 0 end)`,
+			lastFireAt: sql<string | null>`max(${tediCronExecutions.startedAt})`,
 		})
-		.from(table)
-		.where(and(eq(table.orgId, organizationId), gte(table.startedAt, sinceIso)))
-		.groupBy(table.tediId);
+		.from(tediCronExecutions)
+		.where(
+			and(
+				eq(tediCronExecutions.orgId, organizationId),
+				gte(tediCronExecutions.startedAt, sinceIso),
+			),
+		)
+		.groupBy(tediCronExecutions.tediId);
 	return rows.map((row) => ({
 		tediId: row.tediId,
 		fires: Number(row.fires),
