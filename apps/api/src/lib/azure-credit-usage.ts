@@ -58,13 +58,37 @@ const costs = z.object({
 	}),
 });
 
-async function read(url: string, init: RequestInit) {
+async function read(
+	stage: "exchange" | "balance" | "cost",
+	url: string,
+	init: RequestInit,
+) {
 	const response = await fetch(url, {
 		...init,
 		redirect: "manual",
 		signal: AbortSignal.timeout(10_000),
 	});
-	if (response.status !== 200) throw new Error("Azure billing read failed");
+	if (response.status !== 200) {
+		// Provider error descriptions may contain tenant, credential or account details.
+		const failure = z
+			.object({
+				error_codes: z.array(z.number().int()).optional(),
+				error: z
+					.object({ code: z.string().regex(/^[A-Za-z]{2,64}$/) })
+					.optional()
+					.catch(undefined),
+			})
+			.safeParse(await response.json().catch(() => null));
+		console.warn(
+			JSON.stringify({
+				event: "azure_credit_read.failed",
+				stage,
+				status: response.status,
+				code: failure.data?.error_codes?.[0] ?? failure.data?.error?.code,
+			}),
+		);
+		throw new Error("Azure billing read failed");
+	}
 	return response.json();
 }
 
@@ -72,6 +96,7 @@ async function read(url: string, init: RequestInit) {
 export async function readAzureCredits(p: Profile, from: string, to: string) {
 	const token = z.object({ access_token: z.string().min(1) }).parse(
 		await read(
+			"exchange",
 			`https://login.microsoftonline.com/${p.tenantId}/oauth2/v2.0/token`,
 			{
 				method: "POST",
@@ -96,21 +121,26 @@ export async function readAzureCredits(p: Profile, from: string, to: string) {
 	};
 	const [credit, usage] = await Promise.all([
 		read(
+			"balance",
 			`${root}/Microsoft.Consumption/credits/balanceSummary?api-version=2024-08-01`,
 			{ headers },
 		),
-		read(`${root}/Microsoft.CostManagement/query?api-version=2025-03-01`, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({
-				type: "ActualCost",
-				timeframe: "Custom",
-				timePeriod: { from, to },
-				dataset: {
-					aggregation: { totalCost: { name: "CostUSD", function: "Sum" } },
-				},
-			}),
-		}),
+		read(
+			"cost",
+			`${root}/Microsoft.CostManagement/query?api-version=2025-03-01`,
+			{
+				method: "POST",
+				headers,
+				body: JSON.stringify({
+					type: "ActualCost",
+					timeframe: "Custom",
+					timePeriod: { from, to },
+					dataset: {
+						aggregation: { totalCost: { name: "CostUSD", function: "Sum" } },
+					},
+				}),
+			},
+		),
 	]);
 	const { balanceSummary, pendingEligibleCharges, billingCurrency } =
 		summary.parse(credit).properties;
