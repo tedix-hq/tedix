@@ -1,3 +1,4 @@
+import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
@@ -68,6 +69,7 @@ export function ChatThreadTranscript({
 	finishedDelegations,
 	liveDelegations,
 	onStartSideChat,
+	onCarryAnswer,
 }: {
 	conversationId: string | null;
 	workspaceId: string | undefined;
@@ -111,6 +113,7 @@ export function ChatThreadTranscript({
 	finishedDelegations: ReturnType<typeof finishedDelegationsByMessage>;
 	liveDelegations: ReturnType<typeof activeDelegations>;
 	onStartSideChat?: (text: string) => void;
+	onCarryAnswer?: (answer: CarriedAnswer) => void;
 }) {
 	const { activeRunIds, isActive, heldSendKeys } = stream;
 	const readingMode = useChatReadingMode();
@@ -220,6 +223,7 @@ export function ChatThreadTranscript({
 										folded={foldedReplies.has(message.id)}
 										onFold={(folded) => foldReply(message.id, folded)}
 										onStartSideChat={onStartSideChat}
+										onCarryAnswer={onCarryAnswer}
 										latest={latest}
 										onRegenerate={
 											regenerateSource && latest

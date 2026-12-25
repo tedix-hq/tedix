@@ -16,6 +16,15 @@ import { useChatListRows } from "@/components/use-chat-list-rows";
 import { useChatPersonalWorkspace } from "@/components/use-chat-personal-workspace";
 import { useChatSideChat } from "@/components/use-chat-side-chat";
 import { useChatWebMcpTools } from "@/components/use-chat-webmcp";
+import { WORKSPACE_AGENT } from "@/components/composer-recipients";
+import { toast } from "@/components/kumo/toast";
+import {
+	carriedAnswerDraftScope,
+	carriedAnswerRecipient,
+	type CarriedAnswer,
+	saveCarriedAnswerDraft,
+} from "@/lib/carried-answer";
+import { errorMessage } from "@/lib/orpc-error";
 import type { ChatSearch } from "@/lib/canvas-search";
 import {
 	parseTediChatConversationId,
@@ -64,15 +73,14 @@ export function ChatConversations() {
 	} | null>(null);
 	const tediChat = parseTediChatConversationId(activeConversationId);
 	const showTediChat = activeConversationId === null || tediChat !== null;
-	const { personal, personalWorkspace, ensurePersonal } =
+	const { personal, personalWorkspace, ensurePersonal, openPrivateWorkspace } =
 		useChatPersonalWorkspace({
 			needsFreshChat: activeConversationId === null && !search.workspace,
 		});
 	const { sideChat, sideOpen, setSideOpen, parentOfSideChat, startSideChat } =
 		useChatSideChat({
 			activeConversationId,
-			personalWorkspace,
-			ensurePersonal,
+			openPrivateWorkspace,
 		});
 	const tediWorkspaceId =
 		tediChat?.workspaceId ?? search.workspace ?? personalWorkspace?.id ?? null;
@@ -95,6 +103,23 @@ export function ChatConversations() {
 	const topicId = activeConversation?.workspaceId ?? tediWorkspaceId;
 	const account =
 		identity?.subject || personalWorkspace?.ownerUserId || temporaryAccount;
+	const carriedFrom =
+		activeConversationId === null && search.answer ? search.from : undefined;
+	const carried =
+		carriedFrom &&
+		search.answer &&
+		personalWorkspace?.visibility === "private" &&
+		tediWorkspaceId === personalWorkspace.id
+			? {
+					draftScope: carriedAnswerDraftScope(
+						account,
+						personalWorkspace.id,
+						carriedFrom,
+						search.answer,
+					),
+					onBack: () => selectConversation(carriedFrom),
+				}
+			: undefined;
 	const currentDraft = useRef<string | null>(null);
 	const draftInstance = JSON.stringify([
 		account,
@@ -155,6 +180,51 @@ export function ChatConversations() {
 			replace: true,
 		}).then(focusConversation);
 	};
+
+	const carryAnswer =
+		activeConversationId && openPrivateWorkspace
+			? (answer: CarriedAnswer) => {
+					void (async () => {
+						try {
+							const workspace = await openPrivateWorkspace();
+							const saved = saveCarriedAnswerDraft(
+								carriedAnswerDraftScope(
+									identity?.subject || workspace.ownerUserId,
+									workspace.id,
+									activeConversationId,
+									answer.id,
+								),
+								activeConversationId,
+								answer.text,
+							);
+							if (!saved)
+								throw new Error("This browser couldn't keep the draft.");
+							currentDraft.current = null;
+							setKeepDirectoryFocus(false);
+							setBriefDraft(null);
+							setNewConversationKey((key) => key + 1);
+							// A history entry of its own, so Back returns to the source.
+							await navigate({
+								to: "/chat",
+								search: {
+									workspace: workspace.id,
+									from: activeConversationId,
+									answer: answer.id,
+									recipient:
+										answer.tediId === null ? WORKSPACE_AGENT : answer.tediId,
+								},
+							});
+						} catch (error) {
+							toast.error(
+								errorMessage(
+									error,
+									"Could not quote this answer in a new chat.",
+								),
+							);
+						}
+					})();
+				}
+			: undefined;
 
 	return (
 		<ChatExecutionDetailsProvider
@@ -231,17 +301,20 @@ export function ChatConversations() {
 							}}
 						/>
 						{showTediChat ? (
-							tediWorkspaceId ? (
+							tediWorkspaceId && !(carriedFrom && personal.isPending) ? (
 								<ChatTediThread
 									key={draftInstance}
 									workspaceId={tediWorkspaceId}
 									defaultWorkspace={personalWorkspace}
 									draftScope={`chat:${JSON.stringify([account, tediWorkspaceId])}`}
+									carried={carried}
 									briefRecipient={
-										activeConversationId === null &&
-										briefDraft?.workspaceId === tediWorkspaceId
-											? briefDraft.recipient
-											: undefined
+										carried
+											? carriedAnswerRecipient(search.recipient)
+											: activeConversationId === null &&
+												  briefDraft?.workspaceId === tediWorkspaceId
+												? briefDraft.recipient
+												: undefined
 									}
 									onChooseWorkspace={(id) => selectTopic(id, false)}
 									autoFocusComposer={!keepDirectoryFocus && !mobileListOpen}
@@ -249,6 +322,7 @@ export function ChatConversations() {
 									conversationId={tediChat?.conversationId ?? null}
 									onOpenList={toggleList}
 									onStartSideChat={startSideChat}
+									onCarryAnswer={carryAnswer}
 									onFreshChat={(tediId) => selectConversation(null, { tediId })}
 									onSelectConversation={(conversationId) => {
 										selectConversation(
@@ -320,6 +394,7 @@ export function ChatConversations() {
 								}
 								conversationId={activeConversationId}
 								onStartSideChat={startSideChat}
+								onCarryAnswer={carryAnswer}
 								workspaceId={activeConversation?.workspaceId ?? undefined}
 							/>
 						)}

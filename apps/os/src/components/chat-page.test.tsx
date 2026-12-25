@@ -136,13 +136,13 @@ it("waits for the private chat list before declaring Recent chats empty", async 
 const sendButton = (host: HTMLElement) =>
 	host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
 
-async function fillDraft(host: HTMLElement) {
+async function fillDraft(host: HTMLElement, text = "Fresh question") {
 	const input = host.querySelector("textarea")!;
 	await act(async () => {
 		Object.getOwnPropertyDescriptor(
 			HTMLTextAreaElement.prototype,
 			"value",
-		)!.set!.call(input, "Fresh question");
+		)!.set!.call(input, text);
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
@@ -509,3 +509,123 @@ it.each([
 		]);
 	},
 );
+
+it("quotes an answer in a new private chat and keeps every draft when the person goes back", async () => {
+	const at = "2026-12-18T12:00:00Z";
+	const chats = { ...support, name: "Chats", visibility: "private" };
+	const sourceId = tediChatConversationId(desktop.id, "source");
+	const source = fakeWorkspaceChatClient("source");
+	source.feed([
+		{
+			seq: 1,
+			at,
+			conversationId: "source",
+			type: "turn.started",
+			turnId: "t1",
+			text: "Which plan?",
+			authorId: "person",
+			authorKind: "person",
+			respondingTediId: lead.id,
+		},
+		{
+			seq: 2,
+			at,
+			conversationId: "source",
+			type: "assistant.done",
+			turnId: "t1",
+			messageId: "m1",
+			text: "Decision: ship plan B.\n\nIt costs less.",
+		},
+		{
+			seq: 3,
+			at,
+			conversationId: "source",
+			type: "turn.finished",
+			turnId: "t1",
+			status: "done",
+			durationMs: 1000,
+		},
+	]);
+	const shared = fakeWorkspaceChatClient(null);
+	const personal = fakeWorkspaceChatClient(null);
+	createChatClient.mockImplementation(({ workspaceId, conversationId }) =>
+		workspaceId === chats.id
+			? personal.client
+			: conversationId
+				? source.client
+				: shared.client,
+	);
+	const cache = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+	});
+	cache.setQueryData<unknown>(
+		osQuery.osWorkspaces.workspaces.personal.queryKey({
+			input: { create: false, defaultChats: true },
+		}),
+		{ workspace: { ...chats, ownerUserId: "person" } },
+	);
+	cache.setQueryData<unknown>(activeWorkspacesQueryOptions().queryKey, {
+		items: [desktop],
+	});
+	cache.setQueryData<unknown>(tediNamesQueryOptions().queryKey, {
+		data: [lead, helper],
+	});
+	cache.setQueryData<unknown>(tediDetailQueryOptions(lead.id).queryKey, lead);
+	cache.setQueryData<unknown>(
+		tediDetailQueryOptions(helper.id).queryKey,
+		helper,
+	);
+	cache.setQueryData<unknown>(userPreferencesQueryOptions().queryKey, {
+		preferences: { conversationTediId: helper.id },
+	});
+	cache.setQueryData<unknown>(operationalContextQueryOptions().queryKey, {
+		authority: { permissions: [] },
+	});
+	cache.setQueryData<unknown>(modelCatalogQueryOptions().queryKey, {});
+	const { host, router, click } = await mountChat(
+		cache,
+		`/chat?workspace=${chats.id}`,
+	);
+	const text = () => host.querySelector("textarea")!.value;
+	const open = (search: Record<string, string>) =>
+		act(async () => {
+			await router.navigate({ to: "/chat", search });
+		});
+	const sends = (chat: typeof personal) =>
+		chat.calls.filter(([name]) => name === "sendTurn");
+
+	// Unsent text in the ordinary new chat and in the source chat.
+	await fillDraft(host, "Unrelated new chat");
+	await open({ conversation: sourceId });
+	await fillDraft(host, "Unsent reply to the source");
+
+	await click("Continue in new chat");
+	const quoted = `From [an earlier chat](/chat?conversation=${encodeURIComponent(sourceId)}):\n\n> Decision: ship plan B.\n>\n> It costs less.\n\n`;
+	expect(text()).toBe(quoted);
+	expect(router.state.location.search).toMatchObject({
+		workspace: chats.id,
+		from: sourceId,
+	});
+	// The tedi that gave the answer replies, not the person's usual one.
+	expect(host.querySelector('[aria-label="Send to CTO"]')).not.toBeNull();
+
+	const edited = `${quoted}Plan the rollout.`;
+	await fillDraft(host, edited);
+	await click("Back to source chat");
+	expect(router.state.location.search.conversation).toBe(sourceId);
+	expect(host.textContent).toContain("Decision: ship plan B.");
+	expect(text()).toBe("Unsent reply to the source");
+	await open({ workspace: chats.id });
+	expect(text()).toBe("Unrelated new chat");
+
+	await open({ conversation: sourceId });
+	await click("Continue in new chat");
+	expect(text()).toBe(edited);
+	expect([source, shared, personal].flatMap(sends)).toEqual([]);
+
+	await act(async () => sendButton(host).click());
+	expect(sends(personal)).toEqual([
+		["sendTurn", { text: edited, tediId: lead.id }],
+	]);
+	expect([source, shared].flatMap(sends)).toEqual([]);
+});

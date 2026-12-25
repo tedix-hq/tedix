@@ -1,5 +1,7 @@
+import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import { ChatReplyDisclosure } from "./chat-reply-disclosure";
+import { ContinueInNewChatButton } from "./continue-in-new-chat-button";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { DelegationSummaryRow } from "@/components/chat-delegation-cards";
 import { AgentRunCard } from "@/components/agent-run-card";
@@ -23,6 +25,7 @@ export function ChatThreadMessageRow({
 	folded: foldedReply,
 	onFold,
 	onStartSideChat,
+	onCarryAnswer,
 	latest,
 	onRegenerate,
 	regenerateDisabled,
@@ -41,6 +44,7 @@ export function ChatThreadMessageRow({
 	folded: boolean;
 	onFold: (folded: boolean) => void;
 	onStartSideChat?: (text: string) => void;
+	onCarryAnswer?: (answer: CarriedAnswer) => void;
 	latest: boolean;
 	onRegenerate?: () => void;
 	regenerateDisabled: boolean;
@@ -60,11 +64,13 @@ export function ChatThreadMessageRow({
 		onStartSideChat &&
 		text &&
 		(message.role === "user" || message.role === "assistant");
+	const canCarryAnswer =
+		onCarryAnswer && message.role === "assistant" && !runActive && text;
 	const folded = canFold && foldedReply;
 	const work = finishedDelegations.get(message.id);
 	return (
 		<>
-			{canFold || canStartSideChat ? (
+			{canFold || canStartSideChat || canCarryAnswer ? (
 				<li
 					className={`-mb-3 flex gap-1 ${message.role === "user" ? "justify-end" : ""}`}
 				>
@@ -76,6 +82,11 @@ export function ChatThreadMessageRow({
 					) : null}
 					{canStartSideChat ? (
 						<StartSideChatButton onClick={() => onStartSideChat(text)} />
+					) : null}
+					{canCarryAnswer ? (
+						<ContinueInNewChatButton
+							onClick={() => onCarryAnswer({ id: message.id, text })}
+						/>
 					) : null}
 				</li>
 			) : null}

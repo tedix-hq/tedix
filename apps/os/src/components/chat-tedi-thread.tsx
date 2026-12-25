@@ -27,6 +27,7 @@ import {
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
 
 /**
@@ -54,6 +55,8 @@ export function ChatTediThread({
 	briefRecipient,
 	onOpenList,
 	onStartSideChat,
+	onCarryAnswer,
+	carried,
 	onFreshChat,
 	onSelectConversation,
 	onConversationCreated,
@@ -74,6 +77,9 @@ export function ChatTediThread({
 	briefRecipient?: { tediId: string | null | undefined };
 	onOpenList: () => void;
 	onStartSideChat?: StartSideChat;
+	onCarryAnswer?: (answer: CarriedAnswer) => void;
+	/** This new chat's draft quotes an answer; it stays apart from other drafts. */
+	carried?: { draftScope: string; onBack: () => void };
 	onFreshChat: (tediId: string | null | undefined) => void;
 	onSelectConversation: (conversationId: string | null) => void;
 	onConversationCreated: (conversationId: string) => void;
@@ -203,6 +209,19 @@ export function ChatTediThread({
 			data-new-chat={conversationId === null ? "" : undefined}
 			data-testid="chat-tedi-thread"
 		>
+			{carried && (
+				<Alert
+					className="workspace-chat-notice"
+					role="status"
+					variant="info"
+					description="This draft quotes an answer from another chat. Nothing is sent until you press Send. If you go back, the draft is kept with that answer."
+					action={
+						<Button onClick={carried.onBack} size="sm" variant="outline">
+							Back to source chat
+						</Button>
+					}
+				/>
+			)}
 			{recipientUnavailable && (
 				<Alert
 					className="workspace-chat-notice"
@@ -217,6 +236,15 @@ export function ChatTediThread({
 				listOpen={false}
 				onOpenList={onOpenList}
 				onStartSideChat={onStartSideChat}
+				onCarryAnswer={
+					onCarryAnswer &&
+					((answer) =>
+						onCarryAnswer(
+							answer.tediId === undefined
+								? { ...answer, tediId: displayedTediId }
+								: answer,
+						))
+				}
 				onFreshChat={() => onFreshChat(tediId)}
 				onSelectConversation={onSelectConversation}
 				onConversationCreated={(id) => {
@@ -238,12 +266,15 @@ export function ChatTediThread({
 				starters={CHAT_STARTERS}
 				composerLabel="Message Tedix"
 				draftScope={draftScope}
+				newDraftScope={carried?.draftScope}
+				isolateNewDraftFiles={carried !== undefined}
 				composerSlot={(canChooseWorkspace) => (
 					<>
 						<ChatWorkspacePicker
 							workspaceId={workspaceId}
 							conversationId={conversationId}
-							defaultWorkspace={defaultWorkspace}
+							// A quoted answer stays in the private workspace.
+							defaultWorkspace={carried ? null : defaultWorkspace}
 							onChooseWorkspace={onChooseWorkspace}
 							canChooseWorkspace={canChooseWorkspace}
 						/>

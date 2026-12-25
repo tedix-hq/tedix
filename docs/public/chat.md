@@ -41,6 +41,20 @@ Each new chat is saved in your private workspace, so only you can see it
 unless you move it. You can also start a chat from a workspace; see
 [Keep chats, files and apps together in a workspace](./workspaces.md).
 
+## Carry an answer into a new chat
+
+To act on a decision without typing it again, choose **Continue in new
+chat** above the answer. Tedix opens a new chat in your private workspace. The
+message box holds the quoted answer and a link to the chat it came from, and
+the agent that gave the answer stays selected if it is available to you.
+
+Edit the text, add your request, and press **Send** when you are ready.
+Nothing is sent before that, and nothing is added to the original chat.
+
+To cancel, choose **Back to source chat**. The quoted draft is kept in this
+browser tab; choose **Continue in new chat** on the same answer to return to
+it. Unsent text in your other chats doesn't change.
+
 ## Continue a ChatGPT or Claude conversation
 
 Choose **Import** beside **New** in the conversation list. Paste a public

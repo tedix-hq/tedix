@@ -1,4 +1,5 @@
 import { optionalUuidSearchParam } from "@/lib/route-params";
+import type { CarriedAnswerSearch } from "./carried-answer";
 import { cardSourceSearch } from "./card-source-filter";
 import { parseTediChatConversationId } from "./chat-tedi-conversations";
 
@@ -181,7 +182,7 @@ export function canvasDocsSearchValue(
 		.join(",");
 }
 
-export type ChatSearch = {
+export type ChatSearch = CarriedAnswerSearch & {
 	/** Durable Home conversation open on `/chat`; absent = the new-thread state. */
 	conversation?: string;
 	workspace?: string;
@@ -204,17 +205,28 @@ function optionalRunIdSearchParam(value: unknown): string | undefined {
 		: undefined;
 }
 
+function chatConversationFromSearch(value: unknown): string | undefined {
+	return (
+		canvasConversationFromSearch(value) ??
+		(typeof value === "string" && parseTediChatConversationId(value)
+			? value
+			: undefined)
+	);
+}
+
 /** Conversation and execution selections are bounded URL identifiers. */
 export function validateChatSearch(
 	search: Record<string, unknown>,
 ): ChatSearch {
 	// A chat with a picked tedi lives in the person's private workspace.
-	const conversation =
-		canvasConversationFromSearch(search.conversation) ??
-		(typeof search.conversation === "string" &&
-		parseTediChatConversationId(search.conversation)
-			? search.conversation
-			: undefined);
+	const conversation = chatConversationFromSearch(search.conversation);
+	const from = conversation
+		? undefined
+		: chatConversationFromSearch(search.from);
+	const answer = from ? optionalRunIdSearchParam(search.answer) : undefined;
+	const recipient = answer
+		? optionalRunIdSearchParam(search.recipient)
+		: undefined;
 	const details = optionalRunIdSearchParam(search.details);
 	const workspace = optionalUuidSearchParam(search.workspace);
 	const branch = details ? optionalRunIdSearchParam(search.branch) : undefined;
@@ -223,6 +235,8 @@ export function validateChatSearch(
 		...(workspace ? { workspace } : {}),
 		...(details ? { details } : {}),
 		...(branch ? { branch } : {}),
+		...(from && answer ? { from, answer } : {}),
+		...(recipient ? { recipient } : {}),
 	};
 }
 

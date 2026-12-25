@@ -36,7 +36,12 @@ export function useComposerInputControls({
 				document.activeElement !== document.body
 			)
 				return;
-			textarea.current?.focus({ preventScroll: true });
+			const input = textarea.current;
+			if (!input) return;
+			// A restored draft starts with the caret at 0; typing continues it.
+			if (input.selectionEnd === 0)
+				input.setSelectionRange(input.value.length, input.value.length);
+			input.focus({ preventScroll: true });
 		});
 		return () => cancelAnimationFrame(frame);
 	}, [canFocus, draftConversationId, workspaceId]);

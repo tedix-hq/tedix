@@ -5,24 +5,14 @@ import { toast } from "@/components/kumo/toast";
 import { errorMessage } from "@/lib/orpc-error";
 import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
 
-type PersonalWorkspace = {
-	id: string;
-	visibility: string;
-	ownerUserId?: string | null;
-};
-
 /** The private side chat opened from a message of the active conversation. */
 export function useChatSideChat({
 	activeConversationId,
-	personalWorkspace,
-	ensurePersonal,
+	openPrivateWorkspace,
 }: {
 	activeConversationId: string | null;
-	personalWorkspace: PersonalWorkspace | null;
-	ensurePersonal: {
-		isPending: boolean;
-		mutateAsync: () => Promise<{ workspace: PersonalWorkspace | null }>;
-	};
+	/** Absent while the private workspace is being created. */
+	openPrivateWorkspace: (() => Promise<{ id: string }>) | undefined;
 }) {
 	const [sideChat, setSideChat] = useState<SideChatSession | null>(null);
 	const [sideOpen, setSideOpen] = useState(false);
@@ -35,7 +25,7 @@ export function useChatSideChat({
 		}
 	}, [parentOfSideChat, sideChat]);
 	const startSideChat: StartSideChat | undefined =
-		activeConversationId && !ensurePersonal.isPending
+		activeConversationId && openPrivateWorkspace
 			? (text, appendToParent) => {
 					const trigger =
 						document.activeElement instanceof HTMLElement
@@ -43,15 +33,7 @@ export function useChatSideChat({
 							: null;
 					void (async () => {
 						try {
-							const workspace =
-								personalWorkspace ??
-								(await ensurePersonal.mutateAsync()).workspace;
-							if (
-								!workspace ||
-								workspace.visibility !== "private" ||
-								!workspace.ownerUserId
-							)
-								throw new Error("A private Chats workspace is required.");
+							const workspace = await openPrivateWorkspace();
 							const id = `side:${crypto.randomUUID()}`;
 							writeWorkspaceChatDraft(
 								id,

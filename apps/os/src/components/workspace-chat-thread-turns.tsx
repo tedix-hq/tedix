@@ -102,6 +102,7 @@ type TurnListProps = Pick<
 	ComponentProps<typeof TurnView>,
 	| "onStartSideChat"
 	| "onUseReply"
+	| "onCarryAnswer"
 	| "onTrackWork"
 	| "onResumeWork"
 	| "onSelectInvestigationOffer"

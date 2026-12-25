@@ -29,6 +29,7 @@ import { BROWSER_VIEW_ENTRY } from "@/components/browser-view-app";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
+import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { ChatApproval, ChatTurn } from "@/lib/workspace-chat-state";
 import { Activity } from "./workspace-chat-activity";
 import { AddedMessages } from "./workspace-chat-queued";
@@ -46,6 +47,7 @@ import {
 } from "./workspace-chat-linked-work";
 
 import { ChatReplyDisclosure } from "./chat-reply-disclosure";
+import { ContinueInNewChatButton } from "./continue-in-new-chat-button";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { TurnAttachments } from "./workspace-chat-turn-attachments";
 import { TurnPrompt } from "./workspace-chat-turn-prompt";
@@ -100,6 +102,7 @@ export function TurnView({
 	onToggleReply,
 	onStartSideChat,
 	onUseReply,
+	onCarryAnswer,
 	showPrompt,
 	onTrackWork,
 	onResumeWork,
@@ -131,6 +134,7 @@ export function TurnView({
 	onToggleReply?: () => void;
 	onStartSideChat?: (text: string) => void;
 	onUseReply?: (text: string) => void;
+	onCarryAnswer?: (answer: CarriedAnswer) => void;
 	showPrompt: boolean;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	onResumeWork?: (conversationId: string, workItemId: string) => void;
@@ -369,26 +373,39 @@ export function TurnView({
 						className="workspace-chat-prose"
 						data-streaming={!turn.replyDone}
 					>
-						{onToggleReply && turn.status === "done" ? (
-							<ChatReplyDisclosure
-								folded={foldedReply}
-								onToggle={onToggleReply}
-							/>
-						) : null}
-						{onStartSideChat && turn.status === "done" ? (
-							<StartSideChatButton
-								onClick={() => onStartSideChat(turn.reply)}
-							/>
-						) : null}
-						{onUseReply && turn.status === "done" ? (
-							<Button
-								onClick={() => onUseReply(turn.reply)}
-								size="xs"
-								variant="ghost"
-							>
-								Use as conclusion
-							</Button>
-						) : null}
+						<div className="flex flex-wrap gap-1 empty:hidden">
+							{onToggleReply && turn.status === "done" ? (
+								<ChatReplyDisclosure
+									folded={foldedReply}
+									onToggle={onToggleReply}
+								/>
+							) : null}
+							{onStartSideChat && turn.status === "done" ? (
+								<StartSideChatButton
+									onClick={() => onStartSideChat(turn.reply)}
+								/>
+							) : null}
+							{onCarryAnswer && turn.status === "done" ? (
+								<ContinueInNewChatButton
+									onClick={() =>
+										onCarryAnswer({
+											id: turn.turnId,
+											text: turn.reply,
+											tediId: turn.respondingTediId,
+										})
+									}
+								/>
+							) : null}
+							{onUseReply && turn.status === "done" ? (
+								<Button
+									onClick={() => onUseReply(turn.reply)}
+									size="xs"
+									variant="ghost"
+								>
+									Use as conclusion
+								</Button>
+							) : null}
+						</div>
 						{onToggleReply &&
 						turn.status === "done" &&
 						foldedReply ? null : turn.plainNotice ? (

@@ -1,5 +1,6 @@
 import { ChatMoveDialog } from "./chat-move-dialog";
 import { ChatDetails } from "./chat-details";
+import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
@@ -48,6 +49,8 @@ export type WorkspaceChatProps = {
 	hideHeader?: boolean;
 	onStartSideChat?: StartSideChat;
 	onUseReply?: (text: string) => void;
+	/** Quotes an answer in a new private chat, as an unsent draft. */
+	onCarryAnswer?: (answer: CarriedAnswer) => void;
 	onSelectConversation: (conversationId: string | null) => void;
 	/** The Brief action can carry the source recipient into the new draft. */
 	onFreshChat?: () => void;
@@ -127,6 +130,7 @@ export function WorkspaceChat({
 	hideHeader = false,
 	onStartSideChat,
 	onUseReply,
+	onCarryAnswer,
 	onSelectConversation,
 	onFreshChat,
 	onConversationCreated,
@@ -402,6 +406,7 @@ export function WorkspaceChat({
 						: undefined
 				}
 				onUseReply={onUseReply}
+				onCarryAnswer={onCarryAnswer}
 				emptyText={emptyText}
 				starters={starters}
 				turns={state.turns}

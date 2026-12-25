@@ -51,6 +51,7 @@ import { ChatThreadApprovals } from "./chat-thread-approvals";
 import { ChatThreadBody, useChatThreadTranscript } from "./chat-thread-body";
 import { ChatThreadHeader } from "./chat-thread-header";
 import { ChatThreadRunNotices } from "./chat-thread-run-notices";
+import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
 import { useChatThreadSend } from "./use-chat-thread-send";
 
@@ -66,6 +67,7 @@ export function ChatThread({
 	onSendMessageReady,
 	onOutputCreated,
 	onStartSideChat,
+	onCarryAnswer,
 	detailsActions,
 }: {
 	/** `null` = fresh conversation not yet created; the first send creates it. */
@@ -102,6 +104,8 @@ export function ChatThread({
 	 */
 	onOutputCreated?: (outputId: string) => void;
 	onStartSideChat?: StartSideChat;
+	/** Quotes an answer in a new private chat, as an unsent draft. */
+	onCarryAnswer?: (answer: CarriedAnswer) => void;
 	/** Conversation-level actions shown in the "Chat details" panel. */
 	detailsActions?: ReactNode;
 }) {
@@ -540,6 +544,13 @@ export function ChatThread({
 									return true;
 								})
 						: undefined,
+					onCarryAnswer:
+						onCarryAnswer &&
+						((answer) =>
+							onCarryAnswer({
+								...answer,
+								tediId: selectedTediId ?? undefined,
+							})),
 				}}
 				composerProps={{
 					conversationId,

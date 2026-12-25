@@ -43,5 +43,18 @@ export function useChatPersonalWorkspace({
 	useEffect(() => {
 		if (needsPersonal && ensureIdle) ensure();
 	}, [needsPersonal, ensureIdle, ensure]);
-	return { personal, personalWorkspace, ensurePersonal };
+	const openPrivateWorkspace = ensurePersonal.isPending
+		? undefined
+		: async () => {
+				const workspace =
+					personalWorkspace ?? (await ensurePersonal.mutateAsync()).workspace;
+				if (
+					!workspace ||
+					workspace.visibility !== "private" ||
+					!workspace.ownerUserId
+				)
+					throw new Error("A private Chats workspace is required.");
+				return { id: workspace.id, ownerUserId: workspace.ownerUserId };
+			};
+	return { personal, personalWorkspace, ensurePersonal, openPrivateWorkspace };
 }

@@ -1,3 +1,4 @@
+import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
 import { ArrowDown } from "@phosphor-icons/react";
@@ -77,6 +78,7 @@ export function Thread({
 	onInput,
 	onStartSideChat,
 	onUseReply,
+	onCarryAnswer,
 }: {
 	workspaceId: string;
 	conversationId: string | null;
@@ -116,6 +118,7 @@ export function Thread({
 	onInput: (text: string) => boolean;
 	onStartSideChat?: (text: string) => void;
 	onUseReply?: (text: string) => void;
+	onCarryAnswer?: (answer: CarriedAnswer) => void;
 }) {
 	const tediNames = useTediNames();
 	const readingMode = useChatReadingMode();
@@ -273,6 +276,7 @@ export function Thread({
 							readingMode,
 							onStartSideChat,
 							onUseReply,
+							onCarryAnswer,
 							onTrackWork,
 							onResumeWork,
 							onSelectInvestigationOffer,
