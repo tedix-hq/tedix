@@ -497,3 +497,25 @@ test("a claim round deletes finished calls past the retention window and keeps o
 	);
 	expect(status).toEqual({ claimed: "claimed", pending: "pending" });
 });
+
+test("the scorecard counts only tedi calls queued inside its window", async () => {
+	const owner = store(orgId);
+	const make = (id: string, requestedByType: "tedi" | "user", at: string) =>
+		owner.pilotMachineCallCreate({
+			orgId,
+			call: { ...call(id), requestedByType, requestedById: "t1" },
+			maxWaiting: 20,
+			at,
+		});
+	await make("before", "tedi", "2026-11-30T11:59:59.999Z");
+	await make("inside", "tedi", "2026-12-01T11:00:00.000Z");
+	await make("person", "user", "2026-12-01T11:00:00.000Z");
+	await make("after", "tedi", "2026-12-01T12:00:00.001Z");
+	expect(
+		await owner.pilotMachineTediCalls({
+			orgId,
+			from: "2026-11-30T12:00:00.000Z",
+			until: "2026-12-01T12:00:00.000Z",
+		}),
+	).toMatchObject([{ id: "inside", tediId: "t1", finishedAt: null }]);
+});

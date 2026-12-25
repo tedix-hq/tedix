@@ -160,6 +160,12 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return machines.pilotMachineCallsList(this.#pilotHost, input);
 	}
 
+	pilotMachineTediCalls(
+		input: Parameters<typeof machines.pilotMachineTediCalls>[1],
+	) {
+		return machines.pilotMachineTediCalls(this.#pilotHost, input);
+	}
+
 	pilotMachineCommandStop(
 		input: Parameters<typeof machines.pilotMachineCommandStop>[1],
 	) {

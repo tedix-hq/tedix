@@ -134,6 +134,14 @@ export type { MachineToolInput };
  * has taken the lease. Export and restore move the whole state between
  * stores; restore only fills gaps and never reopens a finished call.
  */
+export type OrganizationMachineTediCall = {
+	id: string;
+	tediId: string;
+	status: OrganizationMachineCall["status"];
+	startedAt: string;
+	finishedAt: string | null;
+};
+
 export interface OrganizationMachineRuntime extends WorkstationLeasePayloadStore {
 	organizationMachineCallCreate(input: {
 		orgId: string;
@@ -169,6 +177,12 @@ export interface OrganizationMachineRuntime extends WorkstationLeasePayloadStore
 			resultChars: number | null;
 		})[]
 	>;
+	/** Calls tedis queued in `[from, until]`, as the agent scorecard counts them. */
+	organizationMachineTediCalls(input: {
+		orgId: string;
+		from: string;
+		until: string;
+	}): Promise<OrganizationMachineTediCall[]>;
 	organizationMachineCommandStop(input: {
 		orgId: string;
 		id: string;

@@ -1,8 +1,12 @@
+import type { OrganizationMachineTediCall } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import type { readAgentScorecardActivity } from "@tedix/db/queries/work-items/agent-scorecard";
 import type { GetAgentScorecardResultSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
 import type * as z from "zod";
 
-type Activity = Awaited<ReturnType<typeof readAgentScorecardActivity>>;
+type Activity = Awaited<ReturnType<typeof readAgentScorecardActivity>> & {
+	/** Read from the organization store; empty for a project-scoped scorecard. */
+	machineCalls: OrganizationMachineTediCall[];
+};
 type Row = z.infer<typeof GetAgentScorecardResultSchema>["tedis"][number];
 
 const nonNegativeNumber = (value: unknown): number | null =>

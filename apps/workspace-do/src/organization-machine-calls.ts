@@ -125,6 +125,33 @@ export function listCalls(
 		});
 }
 
+export function listTediCalls(
+	sql: SqlStorage,
+	input: { from: string; until: string },
+) {
+	return sql
+		.exec<
+			Pick<
+				CallRow,
+				"id" | "requested_by_id" | "status" | "created_at" | "finished_at"
+			>
+		>(
+			`SELECT id, requested_by_id, status, created_at, finished_at
+			FROM machine_tool_calls
+			WHERE requested_by_type = 'tedi' AND created_at >= ? AND created_at <= ?`,
+			input.from,
+			input.until,
+		)
+		.toArray()
+		.map((row) => ({
+			id: row.id,
+			tediId: row.requested_by_id,
+			status: row.status as OrganizationMachineCall["status"],
+			startedAt: row.created_at,
+			finishedAt: row.finished_at,
+		}));
+}
+
 export function stopPendingCommand(
 	sql: SqlStorage,
 	id: string,

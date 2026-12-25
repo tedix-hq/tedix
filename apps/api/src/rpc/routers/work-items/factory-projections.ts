@@ -14,6 +14,7 @@ import {
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { summarizeAgentWeeklyScorecard } from "../../../services/agent-weekly-scorecard";
 import { summarizeTediScorecard } from "../../../services/agent-scorecard";
+import { organizationMachineRuntime } from "../../../services/organization-machine";
 import {
 	listOrgWorkAttempts,
 	listOrgWorkRecovery,
@@ -287,7 +288,7 @@ export const getAgentScorecardProcedure =
 		};
 		// Both projections share the request's connection pool; a read waits
 		// for a free connection, so neither waits for the other to finish.
-		const [activity, history] = await Promise.all([
+		const [activity, history, machineCalls] = await Promise.all([
 			readAgentScorecardActivity(context.db, {
 				...scope,
 				since: new Date(now - DAY_MS).toISOString(),
@@ -299,8 +300,16 @@ export const getAgentScorecardProcedure =
 				// text bound gets a day of margin for zoneless stored times.
 				taskFeaturesSince: new Date(now - 8 * DAY_MS).toISOString(),
 			}),
+			// A computer call names no Work, so a project scorecard counts none.
+			input.projectId || input.projectIds
+				? []
+				: organizationMachineRuntime(context.env).organizationMachineTediCalls({
+						orgId: scope.orgId,
+						from: new Date(now - DAY_MS).toISOString(),
+						until: scope.now,
+					}),
 		]);
-		const tedis = summarizeTediScorecard(activity, now);
+		const tedis = summarizeTediScorecard({ ...activity, machineCalls }, now);
 		const facts = prepareScorecardFacts(history, now);
 		const daily = [
 			...summarizeDailyRunnerScorecard(facts, now),

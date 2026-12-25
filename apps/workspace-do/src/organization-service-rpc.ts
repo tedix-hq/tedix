@@ -83,6 +83,7 @@ export abstract class OrganizationServiceRpc
 			pilotMachineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
 			pilotMachineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
 			pilotMachineCallsList: OrganizationMachineRuntime["organizationMachineCallsList"];
+			pilotMachineTediCalls: OrganizationMachineRuntime["organizationMachineTediCalls"];
 			pilotMachineCommandStop: OrganizationMachineRuntime["organizationMachineCommandStop"];
 			pilotMachineCommandRecover: OrganizationMachineRuntime["organizationMachineCommandRecover"];
 			pilotMachineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
@@ -198,6 +199,14 @@ export abstract class OrganizationServiceRpc
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).pilotMachineCallsList(input);
+	}
+
+	organizationMachineTediCalls(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineTediCalls"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineTediCalls(input);
 	}
 
 	organizationMachineCommandStop(

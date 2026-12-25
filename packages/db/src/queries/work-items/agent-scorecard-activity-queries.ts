@@ -14,7 +14,6 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	kernelRuntimeRuns as home,
 	skillRuns as skills,
-	machineToolCalls as machines,
 	tedis,
 	tediCallCosts as costs,
 	billingUsageCharges as charges,
@@ -201,30 +200,6 @@ export function buildScorecardAgentsQuery(
 							eq(tedis.ownerUserId, input.viewerUserId),
 						)
 					: undefined,
-			),
-		);
-}
-
-export function buildScorecardMachineCallsQuery(
-	db: DbQueryClient,
-	input: ScorecardScope,
-	agentIds: string[],
-) {
-	return db
-		.select({
-			id: machines.id,
-			tediId: machines.requestedById,
-			status: machines.status,
-			startedAt: machines.createdAt,
-			finishedAt: machines.finishedAt,
-		})
-		.from(machines)
-		.where(
-			and(
-				eq(machines.orgId, input.orgId),
-				eq(machines.requestedByType, "tedi"),
-				sql`${machines.requestedById} = ANY(${pgTextArray(agentIds)}::text[])`,
-				activityWindow(input, machines.createdAt),
 			),
 		);
 }

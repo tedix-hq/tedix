@@ -4,7 +4,6 @@ import {
 	buildScorecardAgentsQuery,
 	buildScorecardCodeRunsQuery,
 	buildScorecardHomeRunsQuery,
-	buildScorecardMachineCallsQuery,
 	readScorecardUsage,
 } from "./agent-scorecard-activity-queries";
 import {
@@ -191,16 +190,13 @@ export async function readAgentScorecardActivity(
 	);
 	const agentIds = agents.map((agent) => agent.id);
 	// The request-scoped Postgres pool has three connections.
-	const [homeRuns, codeRuns, machineCalls] = await timed(
+	const [homeRuns, codeRuns] = await timed(
 		onPhase,
 		"activity_runs",
 		() =>
 			Promise.all([
 				buildScorecardHomeRunsQuery(db, input),
 				agentIds.length ? buildScorecardCodeRunsQuery(db, input, agentIds) : [],
-				input.projectId || input.projectIds || !agentIds.length
-					? []
-					: buildScorecardMachineCallsQuery(db, input, agentIds),
 			]),
 		(runs) => runs.reduce((total, list) => total + list.length, 0),
 	);
@@ -256,7 +252,6 @@ export async function readAgentScorecardActivity(
 		agents,
 		homeRuns,
 		codeRuns,
-		machineCalls,
 		usage,
 		ledger,
 		localMetrics,

@@ -4,6 +4,7 @@ import {
 	claimRound,
 	createCall,
 	listCalls,
+	listTediCalls,
 	readCall,
 	recoverCommand,
 	stopPendingCommand,
@@ -63,6 +64,17 @@ export function pilotMachineCallsList(
 ) {
 	return withPilotTransaction(host, input.orgId, (sql) =>
 		listCalls(sql, input),
+	);
+}
+
+export function pilotMachineTediCalls(
+	host: InteractionStorePilotHost,
+	input: Parameters<
+		OrganizationMachineRuntime["organizationMachineTediCalls"]
+	>[0],
+) {
+	return withPilotTransaction(host, input.orgId, (sql) =>
+		listTediCalls(sql, input),
 	);
 }
 
