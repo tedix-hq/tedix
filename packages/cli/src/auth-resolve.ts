@@ -279,6 +279,8 @@ export function assertSessionWorkspaceBinding(
 export async function resolveAuth(
 	options: CliOptions,
 	{ workspace, organization } = resolveCliSelectors(options),
+	/** See SessionExchangeOptions.urgent. */
+	urgent = false,
 ): Promise<AuthResolution> {
 	// 1. Explicit MCP credential wins.
 	const direct = readMcpAuthHeaders();
@@ -297,6 +299,7 @@ export async function resolveAuth(
 			selector: externalAgentSelector,
 			organization,
 			...(options.urlExplicit ? { targetUrl: options.url } : {}),
+			urgent,
 		});
 	}
 

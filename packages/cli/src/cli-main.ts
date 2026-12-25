@@ -213,7 +213,14 @@ export async function runGatewayCommand() {
 
 	const selectors = resolveCliSelectors(options);
 	const workspaceName = selectors.workspace;
-	const auth = await resolveAuth(options, selectors);
+	// A run is lost if these calls wait too long for a credential.
+	const keepsRunAlive =
+		process.env.TEDIX_CLI_COMPONENT === "dispatcher" ||
+		(command === "work" &&
+			["heartbeat", "settle", "complete"].includes(
+				options.positionals?.[0] ?? "",
+			));
+	const auth = await resolveAuth(options, selectors, keepsRunAlive);
 
 	// `who` runs AFTER the credential and BEFORE any workspace or gateway call.
 	// Both halves are deliberate. It needs an account because the point of

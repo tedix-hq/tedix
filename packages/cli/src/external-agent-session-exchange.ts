@@ -61,6 +61,12 @@ export interface SessionExchangeOptions {
 	 * an issuance the server still completes is cached instead of discarded.
 	 */
 	lateIssuanceMs?: number;
+	/**
+	 * Heartbeats, settlements and the renewals they rely on. These callers use
+	 * exchange slots other traffic cannot take, and wait only briefly for
+	 * another process that is already exchanging for the same session.
+	 */
+	urgent?: boolean;
 	/** Filled in as the exchange runs, so a timeout can say where time went. */
 	phases?: ExchangePhases;
 }
@@ -202,7 +208,7 @@ async function exchangeSessionRequest(
 						: undefined;
 				return { result: { response, payload, retryAt }, retryAt };
 			},
-			deadline,
+			{ deadline, urgent: options.urgent },
 		).catch((error: unknown) => {
 			if (!(error instanceof ExchangeSlotUnavailableError)) throw error;
 			phases.queuedMs += Date.now() - queuedAt;
@@ -240,7 +246,7 @@ async function exchangeSessionRequest(
 			await sleep(baseMs + Math.random() * baseMs, undefined, { signal });
 			continue;
 		}
-		// This refusal comes before issuance. The shared queue waits until the
+		// This refusal comes before issuance. The shared cooldown lasts until the
 		// next window before sending the same immutable session again.
 		if (
 			attempt.retryAt !== undefined &&

@@ -38,6 +38,7 @@ import {
 import {
 	markLaneRenewalAttempt,
 	readExternalAgentCredentialEntry,
+	withExternalAgentCredentialLock,
 	writeExternalAgentCredential,
 } from "./external-agent-credential-cache";
 
@@ -148,15 +149,18 @@ describe("lane credential handoff", () => {
 		});
 	});
 
-	test("an exchange that times out or is cancelled leaves its send time for the next caller", async () => {
+	test("a caller that waits or gives up holds no slot, so others still send", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const signal = new AbortController().signal;
 		const send = async () => ({ result: "sent" });
-		expect(await pacedExternalAgentExchange(profile, signal, send)).toBe(
-			"sent",
-		);
+		await pacedExternalAgentExchange(profile, signal, async () => ({
+			result: "rate limited",
+			retryAt: Date.now() + 700,
+		}));
 		await expect(
-			pacedExternalAgentExchange(profile, signal, send, Date.now() + 1_000),
+			pacedExternalAgentExchange(profile, signal, send, {
+				deadline: Date.now() + 100,
+			}),
 		).rejects.toBeInstanceOf(ExchangeSlotUnavailableError);
 		const cancelled = new AbortController();
 		const cancelledSend = pacedExternalAgentExchange(
@@ -168,73 +172,151 @@ describe("lane credential handoff", () => {
 		);
 		cancelled.abort();
 		await expect(cancelledSend).rejects.toHaveProperty("name", "AbortError");
-		// A reservation left by the cancelled caller would push this one out by 2.2 s.
 		expect(
-			await pacedExternalAgentExchange(
-				profile,
-				signal,
-				send,
-				Date.now() + 3_500,
-			),
+			await pacedExternalAgentExchange(profile, signal, send, {
+				deadline: Date.now() + 3_000,
+			}),
 		).toBe("sent");
 	});
 
-	test("retry and stored exchange timestamps cannot queue a caller beyond 15 minutes", async () => {
+	test("a frozen process that is waiting for a slot does not hold up other processes", async () => {
+		const config = temp();
+		process.env.TEDIX_CONFIG_DIR = config;
+		const signal = new AbortController().signal;
+		await pacedExternalAgentExchange(profile, signal, async () => ({
+			result: "rate limited",
+			retryAt: Date.now() + 2_000,
+		}));
+		// A second process joins the wait, then its event loop stands still.
+		const frozen = Bun.spawn(
+			[
+				process.execPath,
+				"-e",
+				`const { pacedExternalAgentExchange } = await import(${JSON.stringify(join(import.meta.dir, "external-agent-exchange-pacing.ts"))});
+				void pacedExternalAgentExchange(${JSON.stringify({ organizationId: profile.organizationId, principalId: profile.principalId })}, new AbortController().signal, async () => ({ result: 1 }));
+				setTimeout(() => { require("node:fs").writeSync(1, "waiting"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000); }, 100);`,
+			],
+			{ env: { ...process.env, TEDIX_CONFIG_DIR: config }, stdout: "pipe" },
+		);
+		try {
+			await frozen.stdout.getReader().read();
+			expect(
+				await pacedExternalAgentExchange(
+					profile,
+					signal,
+					async () => ({ result: "sent" }),
+					{ deadline: Date.now() + 5_000 },
+				),
+			).toBe("sent");
+		} finally {
+			frozen.kill("SIGKILL");
+			await frozen.exited;
+		}
+	}, 20_000);
+
+	test("a stored cooldown cannot hold a caller beyond 15 minutes", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const now = Date.now();
 		setSystemTime(new Date(now));
 		const signal = new AbortController().signal;
-		await pacedExternalAgentExchange(profile, signal, async () => ({
-			result: "rate limited",
-			retryAt: now + 1e12,
-		}));
+		await pacedExternalAgentExchange(
+			profile,
+			signal,
+			async () => ({ result: "rate limited", retryAt: now + 1e12 }),
+			{ urgent: true },
+		);
 		const send = async () => ({ result: "sent" });
 		const capMs = 15 * 60_000;
 		await expect(
-			pacedExternalAgentExchange(profile, signal, send, now),
+			pacedExternalAgentExchange(profile, signal, send, { deadline: now }),
 		).rejects.toMatchObject({ queuedMs: capMs });
 
-		// Timestamps past the cap, e.g. from a skewed clock, are ignored.
+		// A time past the cap, e.g. from a skewed clock, is ignored.
 		const locks = join(credentialDirectory(), "locks");
 		const [exchangeDirectory] = readdirSync(locks);
-		for (const name of ["cooldown-until", "sent-at"])
-			writeFileSync(
-				join(locks, exchangeDirectory!, name),
-				String(now + capMs + 1),
-			);
-		expect(await pacedExternalAgentExchange(profile, signal, send, now)).toBe(
-			"sent",
+		writeFileSync(
+			join(locks, exchangeDirectory!, "cooldown-until"),
+			String(now + 1_000 + capMs + 1),
 		);
+		setSystemTime(new Date(now + 1_000));
+		expect(
+			await pacedExternalAgentExchange(profile, signal, send, { urgent: true }),
+		).toBe("sent");
 	});
 
-	test("waiters that wake together after a stall still send one slot apart", async () => {
+	test("60 runs that wake together after a stall all send within the API's limit", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const signal = new AbortController().signal;
-		const sentAt: number[] = [];
-		// Record the slot the pacer claimed, not the later wall clock: on a busy
-		// runner the gap between claiming a slot and calling send varies.
+		const slots: number[] = [];
+		// Read the slot the pacer claimed, not the later wall clock: on a busy
+		// machine the gap between claiming a slot and calling send varies.
 		const send = async () => {
 			const locks = join(credentialDirectory(), "locks");
-			const [exchangeDirectory] = readdirSync(locks);
-			const slot = readFileSync(
-				join(locks, exchangeDirectory!, "sent-at"),
-				"utf8",
+			const [directory] = readdirSync(locks);
+			const claimed = readdirSync(join(locks, directory!)).filter((name) =>
+				name.startsWith("slot-"),
 			);
-			return { result: sentAt.push(Number(slot)) };
+			return { result: slots.push(Number(claimed.at(-1)!.slice(5))) };
 		};
-		const callers = [1, 2, 3].map((caller) =>
-			pacedExternalAgentExchange(profile, signal, async () => {
-				expect(sentAt).toHaveLength(caller - 1);
-				return send();
-			}),
+		const callers = Array.from({ length: 60 }, () =>
+			pacedExternalAgentExchange(profile, signal, send, { urgent: true }),
 		);
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		// Block the event loop past both remaining slots, as a busy runner does.
-		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_000);
+		// Block the event loop past many slots, as a busy runner does.
+		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_000);
 		await Promise.all(callers);
-		expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(2_200);
-		expect(sentAt[2]! - sentAt[1]!).toBeGreaterThanOrEqual(2_200);
-	}, 15_000);
+		expect(new Set(slots).size).toBe(60);
+	}, 60_000);
+
+	test("other traffic leaves every second slot to urgent callers", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		const signal = new AbortController().signal;
+		const order: string[] = [];
+		const call = (kind: string, urgent: boolean) =>
+			pacedExternalAgentExchange(
+				profile,
+				signal,
+				async () => ({ result: order.push(kind) }),
+				{ urgent },
+			);
+		const others = Array.from({ length: 8 }, () => call("other", false));
+		await call("heartbeat", true);
+		await call("settlement", true);
+		// Eight others need 3.5 s of their slots; the urgent two do not wait.
+		expect(order.filter((kind) => kind === "other").length).toBeLessThan(6);
+		await Promise.all(others);
+	}, 20_000);
+
+	test("a heartbeat stops waiting for a stuck process that holds its session's exchange", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		writeExternalAgentProfile("connect", profile);
+		const stored = readExternalAgentProfile("connect")!;
+		const session = stored.sessions[sessionKey]!;
+		const release = Promise.withResolvers<void>();
+		const deadline = Date.now() + 10_000;
+		const holder = withExternalAgentCredentialLock(
+			"connect",
+			stored,
+			session,
+			deadline,
+			() => release.promise,
+		);
+		try {
+			expect(
+				await withExternalAgentCredentialLock(
+					"connect",
+					stored,
+					session,
+					deadline,
+					async () => "exchanged",
+					undefined,
+					Date.now() + 100,
+				),
+			).toBe("exchanged");
+		} finally {
+			release.resolve();
+			await holder;
+		}
+	});
 
 	test("ten peers renew while one exchange stalls, then the quiet run retries independently", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();

@@ -58,6 +58,10 @@ export function discardExternalAgentCredential(
  * independent. A waiter returns whatever `adopt` finds, such as a credential
  * the holder cached, instead of waiting for the lock. The operation may pass
  * `hold` an exchange that outlives it; the lock stays held until it settles.
+ *
+ * The lock only saves a duplicate exchange; the server accepts two for one
+ * session. From `proceedAt` a waiter runs the operation without it, because
+ * the holder may be a process that is alive but stuck.
  */
 export async function withExternalAgentCredentialLock<T>(
 	workspace: string,
@@ -66,6 +70,7 @@ export async function withExternalAgentCredentialLock<T>(
 	deadline: number,
 	operation: (hold: (pending: Promise<unknown>) => void) => Promise<T>,
 	adopt?: () => T | undefined,
+	proceedAt = Number.POSITIVE_INFINITY,
 ): Promise<T> {
 	const key = createHash("sha256")
 		.update(JSON.stringify([workspace, credentialBinding(profile, session)]))
@@ -87,6 +92,7 @@ export async function withExternalAgentCredentialLock<T>(
 				throw new Error(
 					"Timed out waiting for this session's credential exchange; retry shortly. No credentials were issued by this waiting command.",
 				);
+			if (now >= proceedAt) break;
 			await new Promise((resolve) => setTimeout(resolve, 25));
 		}
 		return await operation((pending) => {

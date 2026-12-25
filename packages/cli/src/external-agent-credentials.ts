@@ -129,6 +129,8 @@ export async function resolveExternalAgentAuth(options: {
 	reuseValidCredentialForMs?: number;
 	/** See SessionExchangeOptions.lateIssuanceMs. */
 	lateIssuanceMs?: number;
+	/** See SessionExchangeOptions.urgent. */
+	urgent?: boolean;
 	/** Resume the parked approval without requesting a replacement. */
 	resumeEnrollmentOnly?: boolean;
 	createClient?: GatewayClientFactory;
@@ -303,6 +305,11 @@ async function exchangeCredentialAudience(
 	return payload.accessToken;
 }
 
+/** How long an urgent caller waits for another process's exchange. */
+const STUCK_HOLDER_WAIT_MS = 5_000;
+/** A runner's exchange that takes this long is logged. */
+const SLOW_EXCHANGE_MS = 5_000;
+
 /** Reuse the cached session credential when it outlives `minimumMs`, else exchange. */
 async function issueSessionCredential(
 	slot: string,
@@ -338,7 +345,7 @@ async function issueSessionCredential(
 			: undefined;
 	};
 	try {
-		return await withExternalAgentCredentialLock(
+		const credential = await withExternalAgentCredentialLock(
 			slot,
 			profile,
 			stored,
@@ -395,10 +402,17 @@ async function issueSessionCredential(
 				Date.now() >= deadline
 					? readExternalAgentCredentialEntry(slot, profile, stored)
 					: undefined),
+			options.urgent ? calledAt + STUCK_HOLDER_WAIT_MS : undefined,
 		);
+		if (options.lateIssuanceMs && Date.now() - calledAt >= SLOW_EXCHANGE_MS)
+			logExchange("slow", stored, calledAt, {
+				lockWaitMs: (exchangeStartedAt ?? Date.now()) - calledAt,
+				...phases,
+			});
+		return credential;
 	} catch (error) {
 		// Say where a timed-out caller spent its time: waiting for this session's
-		// lock, minting the identity token, queued for the principal's exchange
+		// lock, minting the identity token, waiting for the principal's exchange
 		// slot, or in the request itself.
 		if (
 			error instanceof Error &&
@@ -448,11 +462,11 @@ function laneCredentialError(
 }
 
 /**
- * One dispatcher log line per timed-out exchange, and one when an exchange
- * settles after its waiter timed out, each with the elapsed phases.
+ * One dispatcher log line per timed-out or slow exchange, and one when an
+ * exchange settles after its waiter timed out, each with the elapsed phases.
  */
 function logExchange(
-	kind: "timeout" | "late",
+	kind: "timeout" | "late" | "slow",
 	session: StoredExternalAgentSession,
 	startedAt: number,
 	fields: ExchangePhases & Record<string, unknown>,
@@ -511,6 +525,7 @@ export async function writeLaneExternalAgentCredential(options: {
 		{
 			sessionExchangeTimeoutMs: RUNNER_CREDENTIAL_EXCHANGE_MS,
 			lateIssuanceMs: RUNNER_CREDENTIAL_EXCHANGE_MS,
+			urgent: true,
 			...options,
 		},
 		120_000,
