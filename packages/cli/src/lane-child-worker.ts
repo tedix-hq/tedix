@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { CliReadError } from "./hooks/cli-json-read";
+import { RUNNER_CREDENTIAL_EXCHANGE_MS } from "./external-agent-session-exchange";
 import {
 	callFailure,
 	type RunCall,
@@ -69,7 +70,11 @@ export function childLaneWorker(
 			for (const [id, pending] of calls) {
 				if (id > through) break;
 				pending.waitedMs += elapsed;
-				if (pending.waitedMs < callTimeoutMs) continue;
+				const budget =
+					pending.run.kind === "credential"
+						? RUNNER_CREDENTIAL_EXCHANGE_MS + tickMs * 2
+						: callTimeoutMs;
+				if (pending.waitedMs < budget) continue;
 				const error = new Error(
 					"Lease worker did not answer the run call in time",
 				);
@@ -242,5 +247,26 @@ export function childLaneWorker(
 		reportInspection: async (receipt, input) => {
 			await call({ kind: "inspection", receipt: identity(receipt), input });
 		},
+		writeLaneCredential: ({
+			itemId,
+			attemptId,
+			sessionKey,
+			principalKey,
+			workspace,
+			organization,
+			storeDir,
+		}) =>
+			call({
+				kind: "credential",
+				receipt: {
+					itemId,
+					attemptId,
+					session: sessionKey,
+					executorKey: principalKey,
+				},
+				workspace,
+				organization,
+				storeDir,
+			}) as ReturnType<RunCallHandlers["writeLaneCredential"]>,
 	};
 }

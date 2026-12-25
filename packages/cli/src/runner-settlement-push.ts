@@ -42,6 +42,8 @@ export class SettlementPush {
 				renewal: laneCredentialRenewal(
 					() =>
 						this.host.deps.writeLaneCredential({
+							itemId: receipt.itemId,
+							attemptId,
 							workspace: scope[scope.indexOf("--workspace") + 1]!,
 							organization: scope[scope.indexOf("--organization") + 1]!,
 							sessionKey: session,

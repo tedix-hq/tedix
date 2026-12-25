@@ -38,6 +38,10 @@ export function createRunnerExecution(
 			? worker.reportInspection
 			: deps.createInspectionReporter(scope);
 	return {
+		writeLaneCredential:
+			worker && !overrides.writeLaneCredential
+				? worker.writeLaneCredential
+				: deps.writeLaneCredential,
 		renewLease,
 		latestAttempt,
 		watchLease,

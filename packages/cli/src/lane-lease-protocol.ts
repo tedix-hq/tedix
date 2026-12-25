@@ -1,4 +1,5 @@
 import { CliReadError } from "./hooks/cli-json-read";
+import type { writeLaneExternalAgentCredential } from "./external-agent-credentials";
 import type {
 	createLaneInspectionReporter,
 	createLaneStepSender,
@@ -16,12 +17,26 @@ export type ReportInspection = ReturnType<typeof createLaneInspectionReporter>;
 export type RunCallHandlers = {
 	sendSteps: SendSteps;
 	reportInspection: ReportInspection;
+	writeLaneCredential: (
+		input: Omit<
+			Parameters<typeof writeLaneExternalAgentCredential>[0],
+			"fetch"
+		> &
+			Pick<RunIdentity, "itemId" | "attemptId">,
+	) => ReturnType<typeof writeLaneExternalAgentCredential>;
 };
 export type RunIdentity = Pick<
 	LeaseReceipt,
 	"itemId" | "attemptId" | "session" | "executorKey"
 >;
 export type RunCall =
+	| {
+			kind: "credential";
+			receipt: RunIdentity;
+			workspace: string;
+			organization?: string;
+			storeDir: string;
+	  }
 	| {
 			kind: "steps";
 			receipt: RunIdentity;

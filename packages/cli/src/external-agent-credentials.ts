@@ -306,7 +306,7 @@ async function exchangeCredentialAudience(
 }
 
 /** How long an urgent caller waits for another process's exchange. */
-const STUCK_HOLDER_WAIT_MS = 5_000;
+const STUCK_HOLDER_WAIT_MS = 1_000;
 /** A runner's exchange that takes this long is logged. */
 const SLOW_EXCHANGE_MS = 5_000;
 
@@ -404,22 +404,27 @@ async function issueSessionCredential(
 					: undefined),
 			options.urgent ? calledAt + STUCK_HOLDER_WAIT_MS : undefined,
 		);
-		if (options.lateIssuanceMs && Date.now() - calledAt >= SLOW_EXCHANGE_MS)
-			logExchange("slow", stored, calledAt, {
-				lockWaitMs: (exchangeStartedAt ?? Date.now()) - calledAt,
-				...phases,
-			});
+		if (options.lateIssuanceMs)
+			logExchange(
+				Date.now() - calledAt >= SLOW_EXCHANGE_MS ? "slow" : "ready",
+				stored,
+				calledAt,
+				{
+					lockWaitMs: (exchangeStartedAt ?? Date.now()) - calledAt,
+					...phases,
+				},
+			);
 		return credential;
 	} catch (error) {
 		// Say where a timed-out caller spent its time: waiting for this session's
 		// lock, minting the identity token, waiting for the principal's exchange
 		// slot, or in the request itself.
-		if (
+		const timedOut =
 			error instanceof Error &&
 			(error.message === CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE ||
-				error.message.startsWith("Timed out waiting for this session's"))
-		)
-			logExchange("timeout", stored, calledAt, {
+				error.message.startsWith("Timed out waiting for this session's"));
+		if (timedOut || options.lateIssuanceMs)
+			logExchange(timedOut ? "timeout" : "failed", stored, calledAt, {
 				lockWaitMs: (exchangeStartedAt ?? Date.now()) - calledAt,
 				...phases,
 			});
@@ -462,11 +467,11 @@ function laneCredentialError(
 }
 
 /**
- * One dispatcher log line per timed-out or slow exchange, and one when an
- * exchange settles after its waiter timed out, each with the elapsed phases.
+ * Count runner waits locally: multiple callers may adopt one server issuance.
+ * A late issuance is logged separately from its caller's timeout.
  */
 function logExchange(
-	kind: "timeout" | "late" | "slow",
+	kind: "timeout" | "late" | "slow" | "ready" | "failed",
 	session: StoredExternalAgentSession,
 	startedAt: number,
 	fields: ExchangePhases & Record<string, unknown>,

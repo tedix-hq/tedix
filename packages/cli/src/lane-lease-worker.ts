@@ -6,6 +6,7 @@ import {
 import { serveLeaseWatches } from "./lane-lease-server";
 import { createLeaseWatch } from "./lane-leases";
 import { latestLeaseAttempt } from "./lane-dispatch-calls";
+import { writeLaneExternalAgentCredential } from "./external-agent-credentials";
 
 export function runLaneLeaseWorker(scope: string[]) {
 	serveLeaseWatches(
@@ -13,6 +14,7 @@ export function runLaneLeaseWorker(scope: string[]) {
 		{
 			sendSteps: createLaneStepSender(scope),
 			reportInspection: createLaneInspectionReporter(scope),
+			writeLaneCredential: writeLaneExternalAgentCredential,
 		},
 	);
 }

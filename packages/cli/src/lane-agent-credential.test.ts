@@ -244,47 +244,31 @@ describe("lane credential handoff", () => {
 		).toBe("sent");
 	});
 
-	test("60 runs that wake together after a stall all send within the API's limit", async () => {
+	test("30 simultaneous callers can send without waiting, with urgent capacity reserved in every window", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const signal = new AbortController().signal;
-		const slots: number[] = [];
-		// Read the slot the pacer claimed, not the later wall clock: on a busy
-		// machine the gap between claiming a slot and calling send varies.
-		const send = async () => {
-			const locks = join(credentialDirectory(), "locks");
-			const [directory] = readdirSync(locks);
-			const claimed = readdirSync(join(locks, directory!)).filter((name) =>
-				name.startsWith("slot-"),
-			);
-			return { result: slots.push(Number(claimed.at(-1)!.slice(5))) };
-		};
-		const callers = Array.from({ length: 60 }, () =>
-			pacedExternalAgentExchange(profile, signal, send, { urgent: true }),
-		);
-		// Block the event loop past many slots, as a busy runner does.
-		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_000);
-		await Promise.all(callers);
-		expect(new Set(slots).size).toBe(60);
-	}, 60_000);
-
-	test("other traffic leaves every second slot to urgent callers", async () => {
-		process.env.TEDIX_CONFIG_DIR = temp();
-		const signal = new AbortController().signal;
-		const order: string[] = [];
-		const call = (kind: string, urgent: boolean) =>
+		const minute = Math.floor(Date.now() / 60_000) * 60_000;
+		let sent = 0;
+		const call = (urgent: boolean) =>
 			pacedExternalAgentExchange(
 				profile,
 				signal,
-				async () => ({ result: order.push(kind) }),
-				{ urgent },
+				async () => ({ result: ++sent }),
+				{ urgent, deadline: Date.now() + 4_999 },
 			);
-		const others = Array.from({ length: 8 }, () => call("other", false));
-		await call("heartbeat", true);
-		await call("settlement", true);
-		// Eight others need 3.5 s of their slots; the urgent two do not wait.
-		expect(order.filter((kind) => kind === "other").length).toBeLessThan(6);
-		await Promise.all(others);
-	}, 20_000);
+		for (let window = 0; window < 6; window++) {
+			setSystemTime(new Date(minute + window * 10_000));
+			await Promise.all(Array.from({ length: 32 }, () => call(false)));
+			await expect(call(false)).rejects.toBeInstanceOf(
+				ExchangeSlotUnavailableError,
+			);
+			await Promise.all(Array.from({ length: 8 }, () => call(true)));
+			await expect(call(true)).rejects.toBeInstanceOf(
+				ExchangeSlotUnavailableError,
+			);
+		}
+		expect(sent).toBe(240);
+	});
 
 	test("a heartbeat stops waiting for a stuck process that holds its session's exchange", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();

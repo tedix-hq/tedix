@@ -22,6 +22,7 @@ import {
 	type T3ThreadRow,
 } from "./t3";
 import { writeLaneExternalAgentCredential } from "./external-agent-credentials";
+import type { RunCallHandlers } from "./lane-lease-protocol";
 import { cachedExecutorProbe, executorBinary } from "./lane-executor-probe";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import type { AgentOpenSession } from "./agent-adapter";
@@ -151,7 +152,7 @@ export interface RunnerDeps {
 		modelProvider: string;
 	}>;
 	launch: typeof runSessionProcess;
-	writeLaneCredential: typeof writeLaneExternalAgentCredential;
+	writeLaneCredential: RunCallHandlers["writeLaneCredential"];
 	waitForIdentity: typeof waitForLaneProcessIdentity;
 	darkWake: () => boolean | Promise<boolean>;
 	provision: (

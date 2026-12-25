@@ -69,6 +69,21 @@ export function serveRunCalls(
 	const runCall = async (run: RunCall): Promise<unknown> => {
 		const key = keyFor(run.receipt);
 		prune(clock());
+		if (run.kind === "credential") {
+			if (rejected.has(key)) throw refused();
+			const { itemId, attemptId, session, executorKey } = run.receipt;
+			if (!session || !attemptId || !executorKey)
+				throw new Error("Lane credential renewal requires an admitted session");
+			return calls.writeLaneCredential({
+				itemId,
+				attemptId,
+				sessionKey: session,
+				principalKey: executorKey,
+				workspace: run.workspace,
+				organization: run.organization,
+				storeDir: run.storeDir,
+			});
+		}
 		if (run.kind === "inspection") {
 			if (rejected.has(key)) throw refused();
 			return calls.reportInspection(receiptFor(key, run.receipt), run.input);

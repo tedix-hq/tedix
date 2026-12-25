@@ -182,6 +182,8 @@ export async function steerRun(
 		laneCredentialRenewal(
 			() =>
 				runner.deps.writeLaneCredential({
+					itemId: receipt.itemId,
+					attemptId: receipt.attemptId,
 					workspace: childScope.workspace,
 					organization: childScope.organization,
 					sessionKey: receipt.session!,

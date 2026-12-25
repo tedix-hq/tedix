@@ -642,6 +642,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			() => nextMinute - 3_000 + Math.floor(performance.now() - start),
 		);
 		const jitter = spyOn(Math, "random").mockReturnValue(0);
+		const refusal = Promise.withResolvers<void>();
 		const sent: { key: string; at: number; body: string }[] = [];
 		const options = {
 			sessionExchangeTimeoutMs: 15_000,
@@ -649,14 +650,18 @@ describe("one profile shared by parallel harness sessions", () => {
 				const body = String(init?.body);
 				const key = JSON.parse(body).externalSessionKey;
 				sent.push({ key, at: Date.now(), body });
+				if (sent.length === 1) setImmediate(refusal.resolve);
 				return sent.length === 1
 					? Response.json({ code: "exchange_rate_limited" }, { status: 429 })
 					: echoExchange(url, init);
 			}),
 		};
 		try {
+			const first = exchangeSession(profile, session, options);
+			// The refusal applies to callers arriving after the first response.
+			await refusal.promise;
 			await Promise.all([
-				exchangeSession(profile, session, options),
+				first,
 				exchangeSession(
 					profile,
 					{ ...session, externalSessionKey: "codex:session-2" },
@@ -665,7 +670,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			]);
 			expect(sent).toHaveLength(3);
 			expect(sent[1]!.at).toBeGreaterThanOrEqual(nextMinute + 250);
-			expect(sent[2]!.at).toBeGreaterThan(sent[1]!.at);
+			expect(sent[2]!.at).toBeGreaterThanOrEqual(nextMinute + 250);
 			expect(
 				sent.filter(({ key }) => key === sent[0]!.key).map(({ body }) => body),
 			).toEqual([sent[0]!.body, sent[0]!.body]);

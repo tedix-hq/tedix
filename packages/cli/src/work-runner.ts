@@ -350,6 +350,7 @@ export class WorkRunner {
 			deps,
 		);
 		this.watchLease = this.execution.watchLease;
+		this.deps.writeLaneCredential = this.execution.writeLaneCredential;
 		this.pollMessages = this.execution.pollMessages;
 		this.sendSteps = this.execution.sendSteps;
 		this.reportInspection = this.execution.reportInspection;

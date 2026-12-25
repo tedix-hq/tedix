@@ -17,7 +17,9 @@ import type { StoredExternalAgentProfile } from "./external-agent-store";
 // The API allows 300 exchanges per principal per UTC minute
 // (EXTERNAL_AGENT_EXCHANGES_PER_MINUTE). At most 240 slots fit in a minute,
 // which leaves room for callers outside this CLI.
-const exchangeSlotMs = 250;
+const exchangeWindowMs = 10_000;
+const slotsPerWindow = 40;
+const reservedSlots = 8;
 const maxCooldownMs = 15 * 60_000;
 
 /** The principal's next free slot is past this caller's deadline. */
@@ -37,8 +39,8 @@ export class ExchangeSlotUnavailableError extends Error {
  * one runner whose event loop stood still for minutes kept its place at the
  * head, and every other process timed out behind it.
  *
- * Every other slot is only for urgent callers, so other traffic never holds
- * up a run's heartbeat or settlement.
+ * Thirty runners can wake together. Let them use the current window's
+ * allowance immediately, with places reserved for heartbeats and settlements.
  */
 export async function pacedExternalAgentExchange<T>(
 	profile: Pick<StoredExternalAgentProfile, "organizationId" | "principalId">,
@@ -56,15 +58,10 @@ export async function pacedExternalAgentExchange<T>(
 		signal.throwIfAborted();
 		const now = Date.now();
 		const cooldownUntil = readCooldown(directory, now);
-		const slot = Math.floor(now / exchangeSlotMs);
-		if (
-			cooldownUntil <= now &&
-			(urgent || slot % 2 === 0) &&
-			claimSlot(directory, slot)
-		)
-			break;
-		const step = urgent || slot % 2 === 1 ? 1 : 2;
-		const readyAt = Math.max(cooldownUntil, (slot + step) * exchangeSlotMs);
+		const window = Math.floor(now / exchangeWindowMs);
+		if (cooldownUntil <= now && claimSlot(directory, window, urgent)) break;
+		const readyAt =
+			cooldownUntil > now ? cooldownUntil : (window + 1) * exchangeWindowMs;
 		if (readyAt > deadline)
 			throw new ExchangeSlotUnavailableError(readyAt - now);
 		await sleep(readyAt - now, undefined, { signal });
@@ -76,17 +73,27 @@ export async function pacedExternalAgentExchange<T>(
 }
 
 /** Creating the slot's file is atomic, so one caller on this machine gets it. */
-function claimSlot(directory: string, slot: number): boolean {
-	try {
-		closeSync(openSync(join(directory, `slot-${slot}`), "wx", 0o600));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-		throw error;
-	}
-	for (const name of readdirSync(directory))
-		if (name.startsWith("slot-") && Number(name.slice(5)) < slot)
+function claimSlot(
+	directory: string,
+	window: number,
+	urgent: boolean,
+): boolean {
+	const first = window * slotsPerWindow;
+	const names = new Set(readdirSync(directory));
+	for (const name of names)
+		if (name.startsWith("burst-") && Number(name.slice(6)) < first)
 			rmSync(join(directory, name), { force: true });
-	return true;
+	for (let i = urgent ? 0 : reservedSlots; i < slotsPerWindow; i++) {
+		const name = `burst-${first + i}`;
+		if (names.has(name)) continue;
+		try {
+			closeSync(openSync(join(directory, name), "wx", 0o600));
+			return true;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		}
+	}
+	return false;
 }
 
 function readCooldown(directory: string, now: number): number {

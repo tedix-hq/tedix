@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vite-plus/test";
@@ -25,7 +25,10 @@ it("reuses the run receipt and delivers worker replies across a dispatcher stall
 import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))};
 import { RunStepsUnavailableError } from ${JSON.stringify(join(import.meta.dirname, "lane-steps.ts"))};
 let firstReceipt;
-serveLeaseWatches(() => ({ update() {}, stop() {} }), {
+serveLeaseWatches((_state, notify) => {
+	notify({ kind: "confirmed", expiry: Date.now() + 300_000 });
+	return { update() {}, stop() {} };
+}, {
 	sendSteps: async (receipt, steps, applied) => {
 		if (receipt.attemptId === "stale")
 			throw new CliReadError("CONFLICT: STALE_ATTEMPT", "CONFLICT", 409);
@@ -37,6 +40,11 @@ serveLeaseWatches(() => ({ update() {}, stop() {} }), {
 		return { receipt, steps, applied, reused };
 	},
 	reportInspection: async () => {},
+	writeLaneCredential: async ({ sessionKey, principalKey, storeDir }) => {
+		if (sessionKey !== "codex:session" || storeDir !== "isolated") throw new Error("wrong lane");
+		require("node:fs").writeFileSync(${JSON.stringify(join(dir, "renewed"))}, "ok");
+		return { principalKey, expiresAt: 100, usableUntil: 120 };
+	},
 });
 `,
 	);
@@ -46,14 +54,30 @@ serveLeaseWatches(() => ({ update() {}, stop() {} }), {
 		() => [process.versions.bun ? process.execPath : "bun", [fixture]],
 		{ callTimeoutMs: 400, tickMs: 50 },
 	);
-	const watch = worker.watch({ receipt: identity }, () => {});
+	const ready = Promise.withResolvers<void>();
+	const watch = worker.watch({ receipt: identity }, () => ready.resolve());
 	const step = { seq: 0, at: 1, kind: "message", text: "hi" };
 	try {
+		await ready.promise;
 		await worker.sendSteps({ ...identity, costMicros: 5 }, [], []);
 		const answer = worker.sendSteps(identity, [step], ["m1"]);
+		const renewal = worker.writeLaneCredential({
+			itemId: identity.itemId,
+			attemptId: identity.attemptId,
+			sessionKey: identity.session,
+			principalKey: identity.executorKey,
+			storeDir: "isolated",
+			workspace: "test",
+		});
 		// The worker answers after 100 ms; this process cannot read it for 1 s.
 		const blockedUntil = Date.now() + 1_000;
 		while (Date.now() < blockedUntil);
+		expect(existsSync(join(dir, "renewed"))).toBe(true);
+		expect(await renewal).toEqual({
+			principalKey: "runner",
+			expiresAt: 100,
+			usableUntil: 120,
+		});
 		expect(await answer).toEqual({
 			receipt: identity,
 			steps: [step],
@@ -124,6 +148,9 @@ it("fails inspection reports and step sends locally once a run is rejected, even
 			},
 			reportInspection: async () => {
 				reports++;
+			},
+			writeLaneCredential: async () => {
+				throw new Error("unexpected renewal");
 			},
 		},
 		() => clock,
