@@ -99,7 +99,7 @@ const InsightRangeSchema = z
 export const ListWorkActivityInputSchema = z
 	.object({
 		insights: InsightRangeSchema.optional().describe(
-			"On-demand Work Insights. UTC from inclusive, until exclusive, up to 32 days. Counts all matching events in 12 equal time buckets before the evidence page limit. Filter by actorId, projectId, objectiveId or eventTypes. work.landed means committed, work.went_live means deployed, work.completed means closed. Counts are events, not unique items.",
+			"On-demand Work Insights. UTC from inclusive, until exclusive, up to 32 days. Use insightTotals for exact event counts before the evidence page limit, including zeroes for requested eventTypes. Use insights only for charting 12 equal time buckets. Filter by actorId, projectId, objectiveId or eventTypes. work.landed means committed, work.went_live means deployed, work.completed means closed. Counts are events, not unique items.",
 		),
 		cursor: WorkActivityCursorSchema.optional(),
 		afterSequence: z
@@ -147,6 +147,14 @@ export const ListWorkActivityInputSchema = z
 export type ListWorkActivityInput = z.infer<typeof ListWorkActivityInputSchema>;
 
 export const ListWorkActivityResultSchema = z.object({
+	insightTotals: z
+		.array(
+			z.object({
+				eventType: z.string(),
+				count: z.number().int().nonnegative(),
+			}),
+		)
+		.optional(),
 	insights: z
 		.array(
 			z.object({

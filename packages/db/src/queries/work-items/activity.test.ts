@@ -45,6 +45,17 @@ describe("listWorkActivity", () => {
 		};
 		const first = await listWorkActivity(db, params);
 		expect(first.events.map((e) => e.id)).toEqual(["e3"]);
+		expect(
+			(
+				await listWorkActivity(db, {
+					...params,
+					eventTypes: ["attempt.started", "work.completed"],
+				})
+			).insightTotals,
+		).toEqual([
+			{ eventType: "attempt.started", count: 2 },
+			{ eventType: "work.completed", count: 0 },
+		]);
 		expect(first.insights).toEqual(
 			[0, 6].map((bucket) => ({
 				bucket,

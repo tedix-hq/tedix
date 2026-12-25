@@ -150,7 +150,14 @@ export function WorkInsights({
 		const buckets = Array<number>(12).fill(0);
 		for (const row of rows ?? [])
 			if (row.eventType === type) buckets[row.bucket] = row.count;
-		return { type, label, buckets, count: buckets.reduce((a, b) => a + b, 0) };
+		return {
+			type,
+			label,
+			buckets,
+			count:
+				query.data?.insightTotals?.find((row) => row.eventType === type)
+					?.count ?? 0,
+		};
 	});
 	const metric =
 		requested ?? totals.find((t) => t.count)?.type ?? "work.went_live";
@@ -273,7 +280,7 @@ export function WorkInsights({
 				/>
 			) : query.isPending ? (
 				<p role="status">Reading Work history…</p>
-			) : !rows ? (
+			) : !rows || !query.data?.insightTotals ? (
 				<p role="alert">This server does not yet provide Insights.</p>
 			) : (
 				<>
@@ -317,7 +324,8 @@ export function WorkInsights({
 						</h2>
 						<p className="type-tedix-caption text-kumo-subtle">
 							{absoluteTime(range.from)} – {absoluteTime(range.until)} · Event
-							counts can include the same task more than once.
+							counts cover the Work you can see and can include a task more than
+							once.
 						</p>
 					</div>
 					<div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

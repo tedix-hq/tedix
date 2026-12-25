@@ -85,7 +85,9 @@ function Watch({
 		}),
 		retry: false,
 	});
-	const count = result.data?.insights?.reduce((sum, row) => sum + row.count, 0);
+	const count = result.data?.insightTotals?.find(
+		(row) => row.eventType === metric,
+	)?.count;
 	return (
 		<Button
 			className="w-fit max-w-full whitespace-normal"

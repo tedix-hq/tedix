@@ -108,6 +108,7 @@ export async function listWorkActivity(
 	db: DbQueryClient,
 	params: ListWorkActivityParams,
 ): Promise<{
+	insightTotals?: { eventType: string; count: number }[];
 	insights?: { eventType: string; bucket: number; count: number }[];
 	events: WorkActivityRow[];
 	truncated: boolean;
@@ -265,8 +266,22 @@ export async function listWorkActivity(
 		}),
 	);
 	const last = events.at(-1);
+	const totals = new Map<string, number>();
+	if (insights) {
+		for (const type of params.eventTypes ?? []) totals.set(type, 0);
+		for (const { eventType, count } of insights)
+			totals.set(eventType, (totals.get(eventType) ?? 0) + count);
+	}
 	return {
-		...(insights ? { insights } : {}),
+		...(insights
+			? {
+					insightTotals: Array.from(totals, ([eventType, count]) => ({
+						eventType,
+						count,
+					})),
+					insights,
+				}
+			: {}),
 		events,
 		truncated: rows.length > cap,
 		nextCursor:
