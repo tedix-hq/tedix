@@ -93,8 +93,6 @@ export async function autoProvisionFirstTedi(
 		policyPackId: defaultPolicyPack?.id ?? null,
 		workspaceTemplateSetId: defaultWorkspaceTemplateSet?.id ?? null,
 		runtimeKind: "agent",
-		// Agent-runtime tedis are addressed by isolate_agent_id (defaults to slug).
-		isolateAgentId: slug,
 	});
 
 	console.log(

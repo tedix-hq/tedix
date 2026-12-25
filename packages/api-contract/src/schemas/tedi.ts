@@ -185,11 +185,6 @@ export const CreateTediInputSchema = z.object({
 	runtimeKind: RuntimeKindSchema.optional().describe(
 		"Runtime adapter tier: 'agent' (Worker+DO Agent runtime).",
 	),
-	isolateAgentId: z
-		.string()
-		.nullable()
-		.optional()
-		.describe("Optional DO agent id pin for the Agent runtime."),
 	registerDescopeAih: z
 		.boolean()
 		.optional()

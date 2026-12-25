@@ -141,6 +141,7 @@ export async function resolveCanonicalRuntimeParentIdentity(
 	);
 }
 
+/** An exact id wins, then the current slug; a storage name comes last. */
 export async function resolveTediRuntimeIdentity(
 	db: DbQueryClient,
 	lookup: string,
@@ -152,7 +153,9 @@ export async function resolveTediRuntimeIdentity(
 	return (
 		(await db.get<TediRuntimeIdentityRow>(sql`SELECT id, organization_id AS "orgId", slug,
   isolate_agent_id AS "isolateAgentId", runtime_kind AS "runtimeKind", status
-  FROM ${tedis} WHERE ${where} LIMIT 1`)) ?? null
+  FROM ${tedis} WHERE ${where}
+  ORDER BY CASE WHEN id = ${lookup} THEN 0 WHEN slug = ${lookup} THEN 1 ELSE 2 END LIMIT 1`)) ??
+		null
 	);
 }
 

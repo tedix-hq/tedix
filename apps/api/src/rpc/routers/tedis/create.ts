@@ -337,7 +337,6 @@ async function createTediResources(
 		policyPackId: defaultPolicyPack.id,
 		workspaceTemplateSetId: defaultWorkspaceTemplateSet?.id ?? null,
 		runtimeKind: input.runtimeKind ?? "agent",
-		isolateAgentId: input.isolateAgentId ?? slug,
 		budgets: resolveNewTediBudgets(entitlement.limits),
 	});
 

@@ -16,7 +16,7 @@ import {
  *
  * ============================ DATA FLOW ============================
  *   browser ──WS──▶ /voice/input?slug=…  (edge: index.ts, auth mirrors /voice/call)
- *                      │  idFromName(`${slug}:input`)
+ *                      │  idFromName(`${isolateAgentId}:input`)
  *                      ▼
  *                 VoiceInputDO  (this file — withVoiceInput(Agent))
  *                      │  onTranscript → #vlog only (mixin auto-sends frames)
@@ -135,7 +135,7 @@ export class VoiceInputDO extends VoiceInputBase {
 	/**
 	 * Single-active-session enforcement: tracks the connection.id of the
 	 * currently active dictation session. A second connection into the same
-	 * `VoiceInputDO` instance (keyed `${slug}:input`) is rejected in
+	 * `VoiceInputDO` instance (one per tedi) is rejected in
 	 * `beforeCallStart` until the first caller ends or disconnects.
 	 * Cleared in both `onCallEnd` (explicit end_call) and `onClose` (socket
 	 * drop without end_call) — a crashed tab never deadlocks the DO.

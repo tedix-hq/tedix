@@ -26,7 +26,7 @@ export class VoiceCallSessions {
 	capture(connection: Connection, request: Request, name: string): void {
 		const url = new URL(request.url);
 		const separator = (name ?? "").indexOf(":");
-		// The edge names each object `${slug}:${conversationKey}`.
+		// The edge names each object `${isolateAgentId}:${conversationKey}`.
 		const slug =
 			url.searchParams.get("slug") ??
 			(separator > 0 ? name.slice(0, separator) : (name ?? ""));

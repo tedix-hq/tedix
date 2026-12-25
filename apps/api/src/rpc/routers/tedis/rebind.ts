@@ -20,7 +20,8 @@ import {
 /**
  * Compute a fresh `isolate_agent_id` for a rebind.
  *
- * Convention: `{slug}-rebind-{epochMs}`. Guarantees the result differs from the
+ * Convention: `{tediId}-rebind-{epochMs}`. The tedi id keeps the name out of
+ * reach of any other tedi. Guarantees the result differs from the
  * current value (guards the astronomically unlikely same-millisecond collision
  * by appending a short random suffix). Pure — no DB/auth — so it is unit
  * testable.
@@ -32,15 +33,14 @@ export function computeRebindAgentId(args: {
 	now?: number;
 	randomSuffix?: () => string;
 }): { isolateAgentId: string; previous: string } {
-	const slugPart = args.slug ?? args.id;
-	const previous = args.currentIsolateAgentId ?? slugPart;
+	const previous = args.currentIsolateAgentId ?? args.slug ?? args.id;
 	const epochMs = args.now ?? Date.now();
-	let isolateAgentId = `${slugPart}-rebind-${epochMs}`;
+	let isolateAgentId = `${args.id}-rebind-${epochMs}`;
 	if (isolateAgentId === previous) {
 		const suffix = (
 			args.randomSuffix ?? (() => crypto.randomUUID().slice(0, 8))
 		)();
-		isolateAgentId = `${slugPart}-rebind-${epochMs}-${suffix}`;
+		isolateAgentId = `${args.id}-rebind-${epochMs}-${suffix}`;
 	}
 	return { isolateAgentId, previous };
 }
@@ -82,7 +82,7 @@ export async function performRebindIsolate(
 	context: BaseContext,
 	tedi: Awaited<ReturnType<typeof requireTediAccess>>,
 ): Promise<{ isolateAgentId: string; previous: string }> {
-	// Fresh-name convention: `{slug}-rebind-{epochMs}`. Date.now() is fine in
+	// Fresh-name convention: `{tediId}-rebind-{epochMs}`. Date.now() is fine in
 	// apps/api Workers.
 	const { isolateAgentId, previous } = computeRebindAgentId({
 		slug: tedi.slug,

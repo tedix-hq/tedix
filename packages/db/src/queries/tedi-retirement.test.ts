@@ -13,8 +13,9 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import { getTediById } from "./tedi-reads";
 import { readTediObjectNames } from "./tedi-object-names";
 import { getTedisByOrganization } from "./tedi-roster";
+import { resolveTediRuntimeIdentity } from "./tedi-runtime-bootstrap";
 import { getTediByGlobalSlug } from "./tedi-slug-lookups";
-import { deleteTedi, retireTedi } from "./tedis";
+import { createTedi, deleteTedi, retireTedi } from "./tedis";
 
 const RETIRED_AT = "2026-08-16T12:00:00.000Z";
 
@@ -128,6 +129,9 @@ describe("retireTedi — identity handling", () => {
 
 		const names = await readTediObjectNames(db);
 		expect(names).toMatchObject({
+			liveSharingName: 0,
+			liveOnUsedName: 1,
+			owners: { cto: { tediId: "tedi-2", orgId: "org-1" } },
 			edgeSlug: "cto",
 			live: ["cto"],
 			liveNotActive: 1,
@@ -159,6 +163,33 @@ describe("retireTedi — identity handling", () => {
 			slug: "cto",
 		});
 		expect((await getTediByGlobalSlug(db, "cto"))?.id).toBe("tedi-2");
+	});
+
+	it("gives a tedi that takes a retired or purged name its own object", async () => {
+		const { db } = await setup();
+		await seed(db);
+		await db
+			.insert(organizations)
+			.values({ id: "org-2", name: "Other", slug: "other" });
+		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
+
+		const reuse = (id: string) =>
+			createTedi(db, { id, organizationId: "org-2", name: "CTO", slug: "cto" });
+		expect((await reuse("tedi-2")).isolateAgentId).toBe("tedi-2");
+		expect(await readTediObjectNames(db)).toMatchObject({
+			live: ["tedi-2"],
+			retired: ["cto"],
+			liveSharingName: 0,
+			liveOnUsedName: 0,
+		});
+		// A peer lookup by name finds the current holder, not the retired one.
+		expect(await resolveTediRuntimeIdentity(db, "cto", true)).toMatchObject({
+			id: "tedi-2",
+			isolateAgentId: "tedi-2",
+		});
+
+		await deleteTedi(db, "tedi-2");
+		expect((await reuse("tedi-3")).isolateAgentId).toBe("tedi-3");
 	});
 
 	it("does not overwrite an explicit isolateAgentId", async () => {

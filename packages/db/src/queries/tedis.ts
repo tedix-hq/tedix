@@ -21,14 +21,22 @@ import { tediCustomDomains, tedis } from "../schema-pg/core";
 // Write Operations
 // ============================================================================
 
-export async function createTedi(db: DbClient, data: NewTedi): Promise<Tedi> {
+/**
+ * `isolate_agent_id` names the tedi's stored runtime object. It is the tedi's
+ * own id, never its slug: a slug is free again after a retire or a purge.
+ */
+export async function createTedi(
+	db: DbClient,
+	data: Omit<NewTedi, "isolateAgentId">,
+): Promise<Tedi> {
+	const id = data.id ?? crypto.randomUUID();
 	const ownerUserId =
 		data.ownerUserId == null
 			? null
 			: await canonicalTediOwner(db, data.organizationId, data.ownerUserId);
 	const results = await db
 		.insert(tedis)
-		.values({ ...data, ownerUserId })
+		.values({ ...data, id, isolateAgentId: id, ownerUserId })
 		.returning();
 	return results[0]!;
 }

@@ -41,24 +41,45 @@ const CensusInput = z.object({
 	retired: z.array(z.string().min(1)).max(5_000),
 	/** Names a tedi used before a rebind, rename or purge. */
 	former: z.array(z.string().min(1)).max(20_000),
+	/** The tedi each live name belongs to, to compare with the stored owner. */
+	owners: z
+		.record(z.string(), z.object({ tediId: z.string(), orgId: z.string() }))
+		.optional(),
 });
 
 export interface SessionStoreState {
 	state: "no_table" | "current" | "predates_chain";
 	entries: number;
+	/** The identity saved in the object, or null when it has none yet. */
+	owner: { tediId: string; orgId: string } | null;
+}
+
+function readStoredOwner(sql: SqlStorage): SessionStoreState["owner"] {
+	const table = sql.exec(
+		"SELECT 1 FROM sqlite_master WHERE type='table' AND name='cf_agents_state'",
+	);
+	if (table.toArray().length === 0) return null;
+	const [row] = sql
+		.exec<{ tediId: string | null; orgId: string | null }>(
+			"SELECT json_extract(state, '$.tediId') AS tediId, json_extract(state, '$.orgId') AS orgId FROM cf_agents_state WHERE id = 'cf_state_row_id'",
+		)
+		.toArray();
+	return row?.tediId ? { tediId: row.tediId, orgId: row.orgId ?? "" } : null;
 }
 
 export function readSessionStore(
 	storage: Pick<DurableObjectStorage, "sql" | "transactionSync">,
 ): SessionStoreState {
+	const owner = readStoredOwner(storage.sql);
 	const exists =
 		storage.sql
 			.exec(
 				"SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_entries'",
 			)
 			.toArray().length > 0;
-	if (!exists) return { state: "no_table", entries: 0 };
+	if (!exists) return { state: "no_table", entries: 0, owner };
 	return {
+		owner,
 		state: sessionEntriesPredateChain(openSessionEntriesStore(storage))
 			? "predates_chain"
 			: "current",
@@ -144,6 +165,10 @@ export async function handleSessionStoreCensus(
 		livePredatingChain: 0,
 		liveUnavailable: 0,
 		liveSessionEntries: 0,
+		liveOwnerMatches: 0,
+		liveOwnerMissing: 0,
+		liveOwnerOtherTedi: 0,
+		liveOwnerOtherOrganization: 0,
 	};
 	const read = async (
 		target: { name: string } | { id: string },
@@ -173,14 +198,24 @@ export async function handleSessionStoreCensus(
 		}
 	};
 	for (let at = 0; at < targets.length; at += OPEN_CONCURRENCY)
-		for (const store of await Promise.all(
-			targets.slice(at, at + OPEN_CONCURRENCY).map(read),
+		for (const { target, store } of await Promise.all(
+			targets
+				.slice(at, at + OPEN_CONCURRENCY)
+				.map(async (target) => ({ target, store: await read(target) })),
 		)) {
 			if (!store) {
 				live.liveUnavailable++;
 				continue;
 			}
 			live.liveSessionEntries += store.entries;
+			const expectedOwner =
+				"name" in target ? input.data.owners?.[target.name] : undefined;
+			if (!store.owner) live.liveOwnerMissing++;
+			else if (store.owner.tediId !== expectedOwner?.tediId)
+				live.liveOwnerOtherTedi++;
+			else if (store.owner.orgId !== expectedOwner.orgId)
+				live.liveOwnerOtherOrganization++;
+			else live.liveOwnerMatches++;
 			if (store.state === "no_table") live.liveWithoutSessionTable++;
 			else if (store.state === "current") live.liveCurrent++;
 			else live.livePredatingChain++;

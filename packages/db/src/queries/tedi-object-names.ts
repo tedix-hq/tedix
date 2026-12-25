@@ -20,6 +20,7 @@ export async function readTediObjectNames(db: DbQueryClient) {
 		db
 			.select({
 				id: tedis.id,
+				organizationId: tedis.organizationId,
 				slug: tedis.slug,
 				retiredSlug: tedis.retiredSlug,
 				isolateAgentId: tedis.isolateAgentId,
@@ -31,6 +32,7 @@ export async function readTediObjectNames(db: DbQueryClient) {
 			.limit(ROW_LIMIT),
 		db
 			.select({
+				tediId: auditEvents.resourceId,
 				slug: sql<string | null>`${auditEvents.metadata}->>'slug'`,
 				retiredSlug: sql<
 					string | null
@@ -52,7 +54,10 @@ export async function readTediObjectNames(db: DbQueryClient) {
 			)
 			.limit(ROW_LIMIT),
 		db
-			.selectDistinct({ objectName: billingHistoricalExposures.objectName })
+			.selectDistinct({
+				tediId: billingHistoricalExposures.tediId,
+				objectName: billingHistoricalExposures.objectName,
+			})
 			.from(billingHistoricalExposures)
 			.limit(ROW_LIMIT),
 	]);
@@ -61,7 +66,42 @@ export async function readTediObjectNames(db: DbQueryClient) {
 	const live = rows.filter((row) => row.retiredAt === null);
 	const current = (row: (typeof rows)[number]) =>
 		row.isolateAgentId ?? row.slug;
+	const currentOwners = new Map<string, number>();
+	for (const row of rows)
+		currentOwners.set(current(row), (currentOwners.get(current(row)) ?? 0) + 1);
+	const formerOwners = new Map<string, Set<string>>();
+	const usedBy = (tediId: string | null, names: (string | null)[]) => {
+		for (const name of names) {
+			if (!name) continue;
+			const owners = formerOwners.get(name) ?? new Set<string>();
+			formerOwners.set(name, owners.add(tediId ?? "unknown"));
+		}
+	};
+	for (const row of rows)
+		usedBy(row.id, [
+			row.slug,
+			row.retiredSlug,
+			row.bodyGenerationExternalId,
+			current(row),
+		]);
+	for (const { tediId, ...names } of audited)
+		usedBy(tediId, Object.values(names));
+	for (const row of exposed) usedBy(row.tediId, [row.objectName]);
 	return {
+		/** Live tedis whose current name is also another tedi's current name. */
+		liveSharingName: live.filter((row) => currentOwners.get(current(row))! > 1)
+			.length,
+		/** Live tedis whose current name another tedi has, or once had, as its name or slug. */
+		liveOnUsedName: live.filter((row) =>
+			[...(formerOwners.get(current(row)) ?? [])].some((id) => id !== row.id),
+		).length,
+		/** Each live tedi's identity by its current name. */
+		owners: Object.fromEntries(
+			live.map((row) => [
+				current(row),
+				{ tediId: row.id, orgId: row.organizationId },
+			]),
+		),
 		/** Any live tedi's hostname; the census itself is not scoped to it. */
 		edgeSlug: live[0]?.slug ?? null,
 		live: live.map(current),

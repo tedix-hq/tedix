@@ -22,9 +22,10 @@ function census(
 				return {
 					readSessionStore: async () => {
 						if (name === "broken") throw new Error("unavailable");
+						const owner = { tediId: "tedi-a", orgId: "org-a" };
 						return name === "older"
-							? { state: "predates_chain", entries: 3 }
-							: { state: "current", entries: 2 };
+							? { state: "predates_chain", entries: 3, owner }
+							: { state: "current", entries: 2, owner };
 					},
 				};
 			},
@@ -53,6 +54,10 @@ function census(
 				],
 				retired: ["reused", "gone"],
 				former: ["reused", "before-rebind", "never-stored"],
+				owners: {
+					reused: { tediId: "tedi-b", orgId: "org-a" },
+					older: { tediId: "tedi-a", orgId: "org-b" },
+				},
 			}),
 		},
 	);
@@ -80,6 +85,10 @@ it("puts every stored object in one group and opens only live tedis' stores", as
 			livePredatingChain: 1,
 			liveUnavailable: 1,
 			liveSessionEntries: 5,
+			liveOwnerMatches: 0,
+			liveOwnerMissing: 0,
+			liveOwnerOtherTedi: 1,
+			liveOwnerOtherOrganization: 1,
 		},
 	});
 	expect(opened).toStrictEqual(["reused", "older", "broken"]);

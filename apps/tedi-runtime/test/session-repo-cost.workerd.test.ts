@@ -197,6 +197,7 @@ it("upgrades an older session table without changing a row, and rolls back one t
 		expect(readSessionStore(state.storage)).toStrictEqual({
 			state: "predates_chain",
 			entries: 2,
+			owner: null,
 		});
 		const rejected = upgradeSessionStore(state.storage, (db) => {
 			ensureSessionEntriesTables(db);
@@ -211,9 +212,17 @@ it("upgrades an older session table without changing a row, and rolls back one t
 		});
 		expect(rows()).toMatchObject(before);
 		expect(upgradeSessionStore(state.storage).state).toBe("current");
+		sql.exec(
+			"CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY, state TEXT)",
+		);
+		sql.exec(
+			"INSERT OR REPLACE INTO cf_agents_state (id, state) VALUES ('cf_state_row_id', ?)",
+			JSON.stringify({ tediId: "tedi-1", orgId: "org-1" }),
+		);
 		expect(readSessionStore(state.storage)).toStrictEqual({
 			state: "current",
 			entries: 2,
+			owner: { tediId: "tedi-1", orgId: "org-1" },
 		});
 	});
 });

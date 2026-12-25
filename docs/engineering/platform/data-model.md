@@ -35,6 +35,10 @@ holds shared platform tables.
 
 ## Lifecycle Invariants
 
+- **A tedi's runtime object is named by its own id.** `createTedi` sets
+  `isolate_agent_id` to the tedi id, and a rebind derives the new name from it.
+  A slug can be used again after a retire or a hard purge, so a slug never names
+  stored data. Tedis created before this rule keep their slug as the object name.
 - **Retire, never delete.** Tedi-scoped tables cascade on delete, so
   `DELETE /v1/tedis/{tediId}` retires instead (`retireTedi` in
   `packages/db/src/queries/tedis.ts`): it stamps `retired_at`, parks the

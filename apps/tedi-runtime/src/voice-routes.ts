@@ -45,12 +45,13 @@ export function handleVoiceCall(
 	voiceUrl.searchParams.set("conversation", conversationKey);
 	return forwardVoiceSocket(request, env, tedi, voiceUrl, {
 		binding: "VOICE_CALL",
-		name: `${tedi.slug}:${conversationKey}`,
+		// The object keeps call history, so its name must stay with this tedi.
+		name: `${tedi.isolateAgentId}:${conversationKey}`,
 		service: "tedi-runtime-voice",
 	});
 }
 
-// Dictation sessions are per-slug. VoiceInputDO enforces one active session.
+// Dictation sessions are per tedi. VoiceInputDO enforces one active session.
 export function handleVoiceInput(
 	request: Request,
 	env: Cloudflare.Env,
@@ -58,7 +59,7 @@ export function handleVoiceInput(
 ): Promise<Response> {
 	return forwardVoiceSocket(request, env, tedi, new URL(request.url), {
 		binding: "VOICE_INPUT",
-		name: `${tedi.slug}:input`,
+		name: `${tedi.isolateAgentId}:input`,
 		service: "tedi-runtime-voice-input",
 	});
 }

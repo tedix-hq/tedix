@@ -256,6 +256,13 @@ const CENSUS_COUNTS = [
 	"liveUnavailable",
 	"liveSessionEntries",
 ] as const;
+/** Null until the deployed runtime reports them. */
+const CENSUS_OWNER_COUNTS = [
+	"liveOwnerMatches",
+	"liveOwnerMissing",
+	"liveOwnerOtherTedi",
+	"liveOwnerOtherOrganization",
+] as const;
 
 /**
  * Reconciles the tedi runtime namespace against tedi records. The inventory is
@@ -285,6 +292,7 @@ export async function runTediSessionStoreCensus(
 				live: names.live,
 				retired: names.retired,
 				former: names.former,
+				owners: names.owners,
 				inspection,
 			},
 			timeoutMs: Math.max(1, input.deadline - Date.now()),
@@ -325,6 +333,14 @@ export async function runTediSessionStoreCensus(
 		rows: [
 			{
 				...row,
+				...Object.fromEntries(
+					CENSUS_OWNER_COUNTS.map((key) => [
+						key,
+						typeof counts[key] === "number" ? counts[key] : null,
+					]),
+				),
+				liveTedisSharingStoreName: names.liveSharingName,
+				liveTedisOnUsedStoreName: names.liveOnUsedName,
 				liveTedis: names.live.length,
 				liveTedisNotActive: names.liveNotActive,
 				retiredTedis: names.retired.length,

@@ -46,8 +46,8 @@ export const runtimeEmailChannel = {
 	 *
 	 * Threading IDs come from the parsed message headers (Message-Id /
 	 * In-Reply-To / References). The Agents SDK doesn't pass tediId/orgId so
-	 * we hydrate identity via `this.state` and `this.name` (the slug-derived
-	 * DO name).
+	 * we hydrate identity via `this.state`, or from the core store by object
+	 * name on first contact.
 	 *
 	 * Persists via:
 	 *   - {@link mirrorTurnToLedger} → tedi_runtime_events (channel-tagged)
@@ -60,9 +60,7 @@ export const runtimeEmailChannel = {
 	 */
 	async onEmail(this: RuntimeChannelsHost, email: AgentEmail): Promise<void> {
 		const outcomeStartedAt = Date.now();
-		await this.ensureIdentity({
-			slug: this.state.slug || this.name || undefined,
-		});
+		await this.ensureIdentity({ slug: this.state.slug || undefined });
 		// Parse the raw email body into structured text/html via postal-mime —
 		// matches the example-email-agent reference. The SDK gives us from/to/
 		// headers eagerly, but body content + Message-Id headers come from the

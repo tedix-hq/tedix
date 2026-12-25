@@ -170,14 +170,15 @@ export const parentTurnIdentity = {
 			this.maybeReconcileCrons();
 			return;
 		}
-		let resolvedSlug =
-			hintSlug ?? cachedSlug ?? identityValue(this.name) ?? "tedi";
+		const knownSlug = hintSlug ?? cachedSlug;
+		let resolvedSlug = knownSlug ?? identityValue(this.name) ?? "tedi";
 		let tediId = hintTediId ?? cachedTediId;
 		let orgId = hintOrgId ?? cachedOrgId ?? "";
 
-		if (!tediId) {
+		// The object name is a storage id, so a missing slug is looked up too.
+		if (!tediId || !knownSlug) {
 			const resolved = await this.resolveIdentityFromD1();
-			if (resolved) {
+			if (resolved && (!tediId || tediId === resolved.tediId)) {
 				tediId = resolved.tediId;
 				orgId = orgId || resolved.orgId;
 				resolvedSlug = resolved.slug;
@@ -187,7 +188,7 @@ export const parentTurnIdentity = {
 		if (!tediId) {
 			this.setState({
 				...this.state,
-				slug: resolvedSlug,
+				slug: knownSlug ?? "",
 				orgId,
 				identityLoaded: false,
 				authSubject: hints?.authSubject ?? this.state.authSubject,

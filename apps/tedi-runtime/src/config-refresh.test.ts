@@ -186,6 +186,28 @@ for (const start of ["cold", "warm"] as const) {
 	assert.deepEqual(agent.state.toolPolicy, { allow: ["fresh"] }, start);
 }
 
+// First contact without a slug (a workspace guest turn) must not name the tedi
+// after its storage id.
+{
+	const agent = tediDo({
+		name: identity.tediId,
+		runtimeConfigCache: new RuntimeConfigCache(async () => null),
+		state: {},
+		setState(next: unknown) {
+			this.state = next;
+		},
+		maybeReconcileCrons() {},
+		resolveIdentityFromD1: async () => identity,
+		loadTelegramChannel: async () => null,
+		loadTediGovernance: async () => ({ toolPolicy: {}, budgets: {} }),
+	});
+	await agent.ensureIdentity({
+		tediId: identity.tediId,
+		orgId: identity.orgId,
+	});
+	assert.equal(agent.state.slug, identity.slug);
+}
+
 // Neither a stale API policy nor a stale storage fallback may survive refresh.
 for (const via of ["api", "storage", "storage-failure"] as const) {
 	const cache = new RuntimeConfigCache(async () => null);

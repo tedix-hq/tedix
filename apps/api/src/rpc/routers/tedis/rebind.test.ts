@@ -37,13 +37,18 @@ describe("computeRebindAgentId", () => {
 		const { isolateAgentId, previous } = computeRebindAgentId({
 			slug: "echo",
 			id: "33333333-3333-3333-3333-333333333333",
-			currentIsolateAgentId: "echo-rebind-1790000000000",
+			currentIsolateAgentId:
+				"33333333-3333-3333-3333-333333333333-rebind-1790000000000",
 			now: 1_790_000_000_000,
 			randomSuffix: () => "abcd1234",
 		});
 
-		expect(previous).toBe("echo-rebind-1790000000000");
-		expect(isolateAgentId).toBe("echo-rebind-1790000000000-abcd1234");
+		expect(previous).toBe(
+			"33333333-3333-3333-3333-333333333333-rebind-1790000000000",
+		);
+		expect(isolateAgentId).toBe(
+			"33333333-3333-3333-3333-333333333333-rebind-1790000000000-abcd1234",
+		);
 		expect(isolateAgentId).not.toBe(previous);
 	});
 });
