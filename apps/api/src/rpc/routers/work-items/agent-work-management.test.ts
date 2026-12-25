@@ -1,4 +1,5 @@
 import {
+	cmsSites,
 	externalAgentPrincipals,
 	gitCommitAliases,
 	workAttempts,
@@ -465,6 +466,87 @@ describe("verified native artifact completion", () => {
 			).toHaveLength(1);
 		},
 	);
+});
+
+it("completes coding Work on a theme commit only while the organization's own site serves it", async () => {
+	const { db, sql, context, codingWork } = await fixture();
+	const commit = "a".repeat(40);
+	const proof = {
+		mode: "cms_theme_commit" as const,
+		evidenceId: "55555555-5555-4555-8555-555555555555",
+		evidenceUri: `tedix://cms/theme-commits/${commit}/receipts/tac-example`,
+	};
+	await codingWork();
+	await admitBot(db, "theme-admission");
+	await insertAttempt(db, {
+		id: "theme-attempt",
+		admissionId: "theme-admission",
+	});
+	await db.insert(workEvidence).values({
+		id: proof.evidenceId,
+		orgId: "org",
+		workItemId: id,
+		attemptId: "theme-attempt",
+		claimKey: "delivery",
+		kind: proof.mode,
+		uri: proof.evidenceUri,
+		submittedByType: "external_agent",
+		submittedById: "bot",
+		submittedAt: new Date().toISOString(),
+	});
+	for (const [slug, organizationId] of [
+		["acme-site", "org"],
+		["foreign-site", "other-org"],
+	] as const)
+		await db.insert(cmsSites).values({
+			id: `${slug}-id`,
+			organizationId,
+			slug,
+			name: slug,
+			canonicalUrl: `https://${slug}.example.test`,
+			status: "active",
+		});
+	const committedAt = later();
+	const live = { receipt: { commit, committedAt }, activeVersion: 340 };
+	const none = { receipt: null, activeVersion: null };
+	const settle = (acme: object, foreign: object = none) =>
+		call(
+			settleAttemptProcedure,
+			{
+				...context,
+				env: {
+					...context.env,
+					CMS: {
+						fetch: async (request: Request) =>
+							Response.json(request.url.includes("acme-site") ? acme : foreign),
+					},
+				},
+			} as unknown as BaseContext,
+			{
+				id,
+				attemptId: "theme-attempt",
+				outcome: "succeeded",
+				settlement: proof,
+				complete: { expectedWorkItemVersion: 1 },
+			},
+		);
+	await expect(settle(none, live)).rejects.toThrow("NOT_READY: No commit_");
+	await expect(settle({ ...live, activeVersion: null })).rejects.toThrow(
+		"is not in the active theme version",
+	);
+	await expect(
+		settle({
+			...live,
+			receipt: { commit, committedAt: "2020-01-01T00:00:00.000Z" },
+		}),
+	).rejects.toThrow("before this Work existed");
+	expect((await sql.query("SELECT outcome FROM work_attempts")).rows).toEqual([
+		{ outcome: null },
+	]);
+	await expect(settle(live)).resolves.toMatchObject({
+		workItem: { disposition: "completed", workKind: "coding" },
+		attempt: { outcome: "succeeded", metadata: { settlement: proof } },
+	});
 });
 
 describe("owner-granted external-agent Work management", () => {

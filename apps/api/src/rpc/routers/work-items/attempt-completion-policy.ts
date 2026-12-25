@@ -151,9 +151,12 @@ export async function ownAttemptCompletionProblem(
 		settlement?.mode === "skill_revision" ||
 		settlement?.mode === "runtime_app_revision" ||
 		settlement?.mode === "native_sheet_revision";
+	// Settlement already checked the receipt and the active theme version.
+	const themeCommit = settlement?.mode === "cms_theme_commit";
 	if (
 		item.workKind === "coding" &&
 		!artifact &&
+		!themeCommit &&
 		!workSettlementCommits(settlement).length
 	)
 		return "Coding closeout requires full commit IDs or verified delivery of the configured artifact.";

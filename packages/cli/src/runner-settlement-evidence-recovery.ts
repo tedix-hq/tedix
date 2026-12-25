@@ -1,14 +1,11 @@
 import { existsSync } from "node:fs";
+import { THEME_COMMIT_EVIDENCE_KIND } from "@tedix/api-contract/schemas/site-versions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { Receipt } from "./lane-receipts";
 import { LaneOutcomeReadError } from "./lane-result";
 import type { SettlementHost } from "./runner-settlement-host";
 
-export async function findVerificationEvidence(
-	host: SettlementHost,
-	receipt: Receipt,
-	evidenceRefs?: string[],
-): Promise<{ id: string; uri: string } | undefined> {
+async function attemptEvidence(host: SettlementHost, receipt: Receipt) {
 	let ledger: { data: unknown[] };
 	try {
 		ledger = await host.call(
@@ -17,23 +14,41 @@ export async function findVerificationEvidence(
 			receipt.executorKey,
 		);
 		if (!Array.isArray(ledger?.data))
-			throw new Error("Verification evidence ledger is unavailable");
+			throw new Error("Work evidence ledger is unavailable");
 	} catch (error) {
 		throw new LaneOutcomeReadError(String(error));
 	}
-	const evidence = ledger.data.find(
-		(row) =>
+	return ledger.data.filter(
+		(row): row is Record<string, unknown> & { id: string; uri: string } =>
 			isRecord(row) &&
 			row.attemptId === receipt.attemptId &&
+			typeof row.id === "string" &&
+			typeof row.uri === "string",
+	);
+}
+
+export async function findVerificationEvidence(
+	host: SettlementHost,
+	receipt: Receipt,
+	evidenceRefs?: string[],
+): Promise<{ id: string; uri: string } | undefined> {
+	return (await attemptEvidence(host, receipt)).find(
+		(row) =>
 			row.kind === "test_report" &&
 			row.claimKey === "verification" &&
-			typeof row.id === "string" &&
-			typeof row.uri === "string" &&
 			(evidenceRefs?.includes(row.id) || evidenceRefs?.includes(row.uri)),
 	);
-	return isRecord(evidence)
-		? { id: evidence.id as string, uri: evidence.uri as string }
-		: undefined;
+}
+
+/** The newest CMS theme commit this Attempt submitted as evidence. */
+export async function findThemeCommitEvidence(
+	host: SettlementHost,
+	receipt: Receipt,
+): Promise<{ evidenceId: string; evidenceUri: string } | undefined> {
+	const evidence = (await attemptEvidence(host, receipt)).find(
+		(row) => row.kind === THEME_COMMIT_EVIDENCE_KIND,
+	);
+	return evidence && { evidenceId: evidence.id, evidenceUri: evidence.uri };
 }
 
 export async function recoverLandedCommits(
@@ -75,6 +90,7 @@ export async function recoverLandedCommits(
 		delete receipt.localBranchProof;
 		delete receipt.skillRevisionProof;
 		delete receipt.runtimeAppProof;
+		delete receipt.themeCommitProof;
 		delete receipt.existingProof;
 		delete receipt.repositoryProof;
 		delete receipt.existingCommitsProven;

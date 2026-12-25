@@ -12137,6 +12137,27 @@
 								"properties": {
 									"mode": {
 										"type": "string",
+										"const": "cms_theme_commit"
+									},
+									"evidenceId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"evidenceUri": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2000
+									}
+								},
+								"required": ["mode", "evidenceId", "evidenceUri"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"mode": {
+										"type": "string",
 										"const": "local_branch"
 									},
 									"evidenceId": {

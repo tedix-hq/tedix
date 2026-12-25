@@ -1494,6 +1494,19 @@ evidence on the admitted Attempt with the URI
 The server reads the current active sheet and its saved content at that exact
 revision. A missing, archived, superseded or invalid sheet cannot close Work.
 
+A CMS theme change lands in the site's theme repository, so it has no product
+commit. It needs no `artifactKind`. After `commit_theme_artifact_files` and the
+theme release, check that `theme_list_versions` shows the change in the active
+version. Then submit evidence for the held Attempt with
+`--claim-key delivery --evidence-kind cms_theme_commit` and
+`--evidence tedix://cms/theme-commits/<commit>/receipts/<jobId>`, using
+`result.commit` and `jobId` from the commit receipt. When the Attempt settles as
+succeeded, the server reads that receipt and the active theme version from the
+organization's own CMS sites. The commit must be newer than the Work, and the
+active version must be built from it or from a later commit that contains it.
+Otherwise the settlement is refused with the reason, and a runner records the
+Attempt as failed.
+
 For a direct native sheet or runtime app Attempt, use `settle_work_attempt`
 with `outcome: "succeeded"`, `complete.expectedWorkItemVersion` and a typed
 `settlement`: `mode`, `evidenceId`, `evidenceUri`, and the configured artifact

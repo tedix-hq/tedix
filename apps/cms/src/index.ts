@@ -14,6 +14,7 @@ import {
 	getActiveCmsSiteForPermit,
 	hasExactCmsDeprovisionAuthority,
 } from "./agent/cms-restore-permit";
+import { readThemeCommitRelease } from "./agent/deploy-live-theme";
 import { getCmsTemplateSelection } from "./agent/storage";
 import { themeArtifactRepoName } from "./agent/theme-artifact-repo";
 import { listThemeCandidatePreviews } from "./agent/theme-candidate";
@@ -144,6 +145,17 @@ app.get("/api/internal/deployments/:slug/theme-version", async (c) => {
 			release: release ? await release.json() : null,
 		},
 	});
+});
+
+app.get("/api/internal/deployments/:slug/theme-commits/:jobId", async (c) => {
+	const auth = await authenticateRequest(c.req.raw, c.env);
+	const slug = c.req.param("slug");
+	if (!isInternalDeploymentRequestAuthorized(auth, slug)) {
+		return c.json({ error: "Internal service authorization required" }, 403);
+	}
+	return c.json(
+		await readThemeCommitRelease(c.env, slug, c.req.param("jobId")),
+	);
 });
 
 app.get("/api/internal/deployments/:slug/resources", async (c) => {

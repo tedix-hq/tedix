@@ -168,6 +168,8 @@ export interface Receipt {
 	}>;
 	skillRevisionProof?: SkillRevisionProof;
 	runtimeAppProof?: RuntimeAppProof;
+	/** Evidence of a CMS theme commit; the server checks it when the Attempt settles. */
+	themeCommitProof?: { evidenceId: string; evidenceUri: string };
 	localBranchProof?: LocalBranchProof;
 	pendingCommitProof?: string;
 	laneResult?: LaneResult;

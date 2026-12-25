@@ -346,6 +346,10 @@ export const WorkAttemptSettlementSchema = z.discriminatedUnion("mode", [
 		skillRunId: z.string().min(1),
 	}),
 	z.strictObject({
+		mode: z.literal("cms_theme_commit"),
+		...SettlementEvidence,
+	}),
+	z.strictObject({
 		mode: z.literal("local_branch"),
 		...SettlementEvidence,
 		branch: z.string().min(1).max(200),

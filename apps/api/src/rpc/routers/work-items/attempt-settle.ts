@@ -3,11 +3,13 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
+import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	logAttemptMetadataShape,
 	safeExceptionTopology,
 } from "../../../lib/safe-log-metadata";
+import { themeCommitProblem } from "../../../services/cms-theme-commit";
 import {
 	organizationAttemptPilot,
 	unwrapOrganizationAttempt,
@@ -124,6 +126,18 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 					ErrorCodes.FORBIDDEN,
 					"Recovered commits require custody from an admitted Attempt of this Work and its recorded session",
 				);
+			}
+			if (
+				input.outcome === "succeeded" &&
+				settlement?.mode === "cms_theme_commit"
+			) {
+				const problem = await themeCommitProblem(
+					context,
+					workItem,
+					attempt.id,
+					settlement,
+				);
+				if (problem) throw new WorkFactoryError("NOT_READY", problem);
 			}
 			let completion:
 				| { actor: WorkActor; expectedWorkItemVersion: number }

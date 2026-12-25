@@ -17,7 +17,10 @@ import {
 	runtimeAppRevisionProof,
 } from "./lane-runtime-app-proof";
 import { transientReadFailure } from "./read-retry";
-import { findVerificationEvidence } from "./runner-settlement-evidence-recovery";
+import {
+	findThemeCommitEvidence,
+	findVerificationEvidence,
+} from "./runner-settlement-evidence-recovery";
 import type { SettlementHost } from "./runner-settlement-host";
 
 export { recoverLandedCommits } from "./runner-settlement-evidence-recovery";
@@ -267,15 +270,24 @@ export async function verifyPendingCommitProof(
 				if ("reason" in result) localBranchReason = result.reason;
 				else receipt.localBranchProof = result;
 			}
+			delete receipt.themeCommitProof;
 			if (
 				!receipt.skillRevisionProof &&
 				!receipt.runtimeAppProof &&
+				!receipt.localBranchArtifact &&
+				receipt.laneResult?.outcome === "completed"
+			)
+				receipt.themeCommitProof = await findThemeCommitEvidence(host, receipt);
+			if (
+				!receipt.skillRevisionProof &&
+				!receipt.runtimeAppProof &&
+				!receipt.themeCommitProof &&
 				!receipt.localBranchProof
 			) {
 				receipt.outcome = "failed";
 				receipt.note = localBranchReason
 					? `Local branch delivery is not proven: ${localBranchReason}. ${receipt.note}`
-					: `No landed commit SHA on origin/main, completed skill revision evidence or installed runtime app revision evidence for coding Work. A task that asks for no code change must not be of kind coding. ${receipt.note}`;
+					: `No landed commit or other accepted proof for coding Work. Any one of these counts: a landed commit SHA on origin/main, completed skill revision evidence, installed runtime app revision evidence, or cms_theme_commit evidence for a CMS theme commit in the active theme version. A task that asks for no code change must not be of kind coding. ${receipt.note}`;
 			}
 		}
 	} catch (error) {
@@ -322,14 +334,16 @@ export function settlementEvidence(
 			? { mode: "skill_revision", ...receipt.skillRevisionProof }
 			: receipt.runtimeAppProof
 				? { mode: "runtime_app_revision", ...receipt.runtimeAppProof }
-				: receipt.existingCommitsProven && receipt.commits?.length
-					? {
-							mode: "existing_commits",
-							commitShas: receipt.commits,
-						}
-					: (receipt.repositoryProof ??
-						receipt.existingProof ??
-						(receipt.commits?.length
-							? { mode: "commit", commitShas: receipt.commits }
-							: undefined));
+				: receipt.themeCommitProof
+					? { mode: "cms_theme_commit", ...receipt.themeCommitProof }
+					: receipt.existingCommitsProven && receipt.commits?.length
+						? {
+								mode: "existing_commits",
+								commitShas: receipt.commits,
+							}
+						: (receipt.repositoryProof ??
+							receipt.existingProof ??
+							(receipt.commits?.length
+								? { mode: "commit", commitShas: receipt.commits }
+								: undefined));
 }
