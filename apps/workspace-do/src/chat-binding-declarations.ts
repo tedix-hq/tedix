@@ -60,7 +60,7 @@ interface Chat {
  * that access it throws, says why and returns no figures.
  */
 interface Usage {
-  /** usedPercent null: usage unavailable. observedAt null: no reading. resetAt before checkedAt: that window has reset since the reading. providerCredits null: could not be read. */
+  /** usedPercent null: usage unavailable. observedAt null: no reading. Computers report the same subscription separately: for rows about one subscription use the newest observedAt, never a sum. resetAt before checkedAt: that window has reset since the reading. providerCredits null: could not be read. */
   limits(): Promise<{
     checkedAt: string;
     plans: Array<{ name: string; plan: string | null; observedAt: string | null; windows: Array<{ name: string; usedPercent: number | null; resetAt: string | null }>; creditsRemaining: number | null }>;

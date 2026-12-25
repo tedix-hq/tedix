@@ -339,7 +339,7 @@ export const billingContract = oc
 				path: "/usage-limits",
 				summary: "Get subscription and plan limits",
 				description:
-					"The plan rows of Usage > Limits: for each subscription or plan the organization's agents use (such as Codex or Claude) and for Tedix credits, the share of each allowance window used (usedPercent), when it resets (resetAt), any credits left, and when it was last read (observedAt; null means no reading). providerCredits lists prepaid provider credit balances. Takes no arguments and reads the latest readings only, so use it instead of get_agent_usage to answer how much of a limit is used or left. This is the only source for these figures: do not run commands on a computer for them. If billing access is missing, say so and stop.",
+					"The plan rows of Usage > Limits: for each subscription or plan the organization's agents use (such as Codex or Claude) and for Tedix credits, the share of each allowance window used (usedPercent), when it resets (resetAt), any credits left, and when it was last read (observedAt; null means no reading). Computers report the same subscription separately, so for rows about one subscription use the newest observedAt and never add them up. providerCredits lists prepaid provider credit balances. Takes no arguments and reads the latest readings only, so use it instead of get_agent_usage to answer how much of a limit is used or left. This is the only source for these figures: do not run commands on a computer for them. If billing access is missing, say so and stop.",
 				mcp: { endpointScope: true, scope: "mcp:billing.read", metered: false },
 			})
 			.output(UsageLimitsSchema),
