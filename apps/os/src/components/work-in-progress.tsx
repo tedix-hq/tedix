@@ -95,11 +95,16 @@ const GROUPS: readonly {
 
 export function useInProgress(search: WorkHomeSearch = {}) {
 	const titleContains = workTitleFilter(search.q);
+	// Why comes from the classified row. A title-only query would drop its matches.
+	const stuckText =
+		search.tab === "in-progress" && search.show === "stuck"
+			? titleContains?.toLowerCase()
+			: undefined;
 	const scoped = Boolean(search.group || titleContains || search.project);
 	const query = useQuery({
 		...workMapQueryOptions(STALLED_AFTER_HOURS, {
 			...workGroupScopeFilters(search.group),
-			...(titleContains ? { titleContains } : {}),
+			...(titleContains && !stuckText ? { titleContains } : {}),
 			...(search.project ? { projectId: search.project } : {}),
 		}),
 		meta: LIVE_QUERY_META,
@@ -135,9 +140,17 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 				reason: value.ready ? null : (value.reasons[0]?.detail ?? null),
 			});
 	});
-	const rows = query.data
+	const allRows = query.data
 		? inProgressRows(query.data, viewer.data?.id, readiness)
 		: undefined;
+	const rows = stuckText
+		? allRows?.filter(
+				(row) =>
+					row.title.toLowerCase().includes(stuckText) ||
+					(row.group === "stuck" &&
+						row.reason?.toLowerCase().includes(stuckText)),
+			)
+		: allRows;
 	const refetch = () =>
 		Promise.all([
 			query.refetch(),
@@ -290,7 +303,9 @@ export function WorkInProgress({
 					}
 					description={
 						scoped
-							? "Try another title, project or work group."
+							? show === "stuck"
+								? "Try another title, reason, project or work group."
+								: "Try another title, project or work group."
 							: "Accepted work appears here while agents and people work on it."
 					}
 				/>

@@ -348,7 +348,7 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 					signals: [
 						{
 							kind: "stalled",
-							reason: "Quiet.",
+							reason: "Owner paused the task.",
 							since: null,
 							actor: { type: "unassigned" },
 						},
@@ -361,6 +361,16 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 							reason: "Which date?",
 							since: null,
 							actor: { type: "user", id: "viewer" },
+						},
+					],
+				}),
+				task("another hold", {
+					signals: [
+						{
+							kind: "held",
+							reason: "Waiting for access.",
+							since: null,
+							actor: { type: "unassigned" },
 						},
 					],
 				}),
@@ -383,9 +393,19 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 	await render(<WorkPage search={search} navigate={() => {}} />);
 	expect(counts()).toEqual([
 		expect.stringContaining("Running1+"),
-		expect.stringContaining("Stuck1+"),
+		expect.stringContaining("Stuck2+"),
 		expect.stringContaining("Needs you2+"),
 	]);
 	expect(host.textContent).toContain("Only the newest tasks are counted");
+	expect(rowTitles()).toEqual(["quiet", "another hold"]);
+	await render(
+		<WorkPage search={{ ...search, q: "owner paused" }} navigate={() => {}} />,
+	);
 	expect(rowTitles()).toEqual(["quiet"]);
+	await render(
+		<WorkPage search={{ ...search, q: "another" }} navigate={() => {}} />,
+	);
+	expect(rowTitles()).toEqual(["another hold"]);
+	await render(<WorkPage search={search} navigate={() => {}} />);
+	expect(rowTitles()).toEqual(["quiet", "another hold"]);
 });

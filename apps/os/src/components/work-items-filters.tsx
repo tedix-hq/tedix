@@ -96,9 +96,11 @@ function FilterSelect<T extends string>({
 export function TitleSearch({
 	value,
 	onChange,
+	includeReason = false,
 }: {
 	value: string | undefined;
 	onChange: (q: string | undefined) => void;
+	includeReason?: boolean;
 }) {
 	const [text, setText] = useState(value ?? "");
 	useEffect(() => setText(value ?? ""), [value]);
@@ -110,8 +112,12 @@ export function TitleSearch({
 	}, [text, value, onChange]);
 	return (
 		<SearchInput
-			aria-label={OS_COPY.work.searchTitle}
-			placeholder={OS_COPY.work.searchTitlePlaceholder}
+			aria-label={
+				includeReason ? "Search by title or reason" : OS_COPY.work.searchTitle
+			}
+			placeholder={
+				includeReason ? "Title or reason" : OS_COPY.work.searchTitlePlaceholder
+			}
 			maxLength={200}
 			containerClassName="w-full"
 			value={text}

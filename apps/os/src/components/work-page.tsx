@@ -116,9 +116,9 @@ export function WorkPage({
 }) {
 	useOsLocale();
 	const needsYou = useNeedsYouList(search);
-	const progress = useInProgress(search);
-	const scoped = Boolean(search.group || workTitleFilter(search.q));
 	const tab = search.tab ?? defaultWorkTab(needsYou);
+	const progress = useInProgress({ ...search, tab });
+	const scoped = Boolean(search.group || workTitleFilter(search.q));
 	const plannedApp = useInstalledApp(
 		PLANNED_WORK_ENTRY,
 		tab === "planned" && !search.plan,

@@ -72,6 +72,9 @@ export function WorkViewControls({
 					/>
 					<div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
 						<TitleSearch
+							includeReason={
+								search.tab === "in-progress" && search.show === "stuck"
+							}
 							value={search.q}
 							onChange={(q) => changeScope({ q })}
 						/>
