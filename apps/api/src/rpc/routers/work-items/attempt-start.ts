@@ -27,6 +27,8 @@ import {
 } from "./delegated-assignment";
 import { provisionWorkAttemptRepository } from "../../../services/work-artifacts-repository-provision";
 import { runnerCostForecast } from "./work-item-readiness";
+import { pinnedRouteCreditHold } from "../../../services/pinned-route-credit-hold";
+import { WorkAdmissionError } from "@tedix/db/queries/work-items/admissions";
 
 export const WORK_ATTEMPT_LEASE_TTL_MS = 5 * 60_000;
 
@@ -112,6 +114,10 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 		}
 		recordPhase("accessAndIdentity");
 		try {
+			const creditHold = await pinnedRouteCreditHold(context, workItem);
+			if (creditHold)
+				throw new WorkAdmissionError("budget_blocked", creditHold);
+			recordPhase("creditPool");
 			const routedForecast = external
 				? runnerCostForecast(input.metadata)
 				: undefined;

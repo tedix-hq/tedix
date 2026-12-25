@@ -320,6 +320,9 @@ current policy when saving a revision. The standard OpenCode entries are
 - On a Bedrock pool, set `awsAccountId` to the AWS account the credits pay
   for. Clef then also counts coding chats, such as OpenCode sessions, that call
   Bedrock directly.
+  Your own Bedrock key in the same account then shares this pool, so coding
+  Work on the key follows its budget and balance too. The pool's provider must
+  be on, and the key needs its account ID, which **Save and test** fills in.
 
 Every three hours Tedix checks each Bedrock pool with `awsAccountId`. When
 its balance is at least 12 hours old, Tedix reads the account's remaining
@@ -341,7 +344,9 @@ reading, so each call counts once. The meter usually records a call within
 read the account in the last two hours, Clef treats the pool's spend as
 unavailable. Other vendor charges are reflected when you refresh the balance.
 Clef holds a configured route when the pool runs ahead of its budget, runs
-out, expires, lacks a current balance, or its spend is unavailable. Open
+out, expires, lacks a current balance, or its spend is unavailable. Work
+pinned to a model on the pool waits for the same reasons, and its readiness
+names the pool. Open
 **Usage → Limits** to see each pool's estimated spend against its budget and
 when its balance was read.
 

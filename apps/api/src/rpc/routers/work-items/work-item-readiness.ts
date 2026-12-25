@@ -14,6 +14,7 @@ import { factoryOs } from "./work-authorization";
 import { rethrowAttemptWriteError } from "./work-item-errors";
 import { previewWorkAttempt } from "./attempt-admission";
 import { requireOrgId } from "../../org-scope";
+import { pinnedRouteCreditHold } from "../../../services/pinned-route-credit-hold";
 
 export const getReadinessProcedure = factoryOs.getReadiness.handler(
 	async ({ input, context }) => {
@@ -38,7 +39,7 @@ export const getReadinessProcedure = factoryOs.getReadiness.handler(
 			readiness.state === "landed_verifying" ||
 			hasLaneResultHold(readiness)
 		)
-			return readiness;
+			return creditReadiness(context, workItem, readiness);
 		if (!external)
 			await assertTediAccess(context, context.tediId!, workItem.orgId);
 		try {
@@ -54,12 +55,37 @@ export const getReadinessProcedure = factoryOs.getReadiness.handler(
 						executor: { type: "tedi", id: context.tediId! },
 						now,
 					});
-			return executorReadiness(readiness, preview.rejection);
+			return await creditReadiness(
+				context,
+				workItem,
+				executorReadiness(readiness, preview.rejection),
+			);
 		} catch (error) {
 			rethrowAttemptWriteError(error);
 		}
 	},
 );
+
+/** Hold otherwise ready Work whose pinned model's credit pool has no room. */
+async function creditReadiness(
+	context: Parameters<typeof pinnedRouteCreditHold>[0],
+	workItem: Parameters<typeof pinnedRouteCreditHold>[1],
+	readiness: WorkItemReadinessResult,
+): Promise<WorkItemReadinessResult> {
+	const detail = readiness.ready
+		? await pinnedRouteCreditHold(context, workItem)
+		: null;
+	if (!detail) return readiness;
+	return {
+		...readiness,
+		state: "budget_blocked",
+		ready: false,
+		reasons: [{ code: "budget_blocked", detail }],
+		gates: readiness.gates.map((gate) =>
+			gate.gate === "budget" ? { ...gate, evaluation: "failed", detail } : gate,
+		),
+	};
+}
 
 function executorReadiness(
 	readiness: WorkItemReadinessResult,

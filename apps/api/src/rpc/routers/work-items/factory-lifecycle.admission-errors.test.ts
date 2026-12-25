@@ -27,7 +27,7 @@ const workControlError = (code: string, message: string) =>
 
 const { mocks, partial } = vi.hoisted(() => ({
 	mocks: Object.fromEntries(
-		"access ownerAdmin activeMember external tediAccess start heartbeat admit releaseHolds replace readiness preview grant project appendSteps submitEvidence observer normalizeEvidence recordRepository"
+		"access ownerAdmin activeMember external tediAccess start heartbeat admit releaseHolds replace readiness preview grant project appendSteps submitEvidence observer normalizeEvidence recordRepository providers credits"
 			.split(" ")
 			.map((name) => [name, vi.fn()]),
 	),
@@ -103,9 +103,16 @@ vi.mock(
 vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 	deriveWorkItemReadiness: mocks.readiness,
 	readWorkItemReadiness: async () => ({
-		workItem,
+		workItem: readinessItem,
 		readiness: await mocks.readiness(),
 	}),
+}));
+vi.mock(
+	"@tedix/db/queries/runner-policy",
+	partial({ getOrganizationProviders: mocks.providers }),
+);
+vi.mock("../../../services/provider-credit-usage", () => ({
+	readProviderCreditUsage: mocks.credits,
 }));
 vi.mock(
 	"./attempt-admission",
@@ -132,6 +139,7 @@ const workItem = {
 	accountableOwnerType: null,
 	accountableOwnerId: null,
 };
+let readinessItem = workItem;
 const attemptId = "22222222-2222-4222-8222-222222222222";
 
 function call(procedure: any, input: object, context: object): Promise<any> {
@@ -153,8 +161,14 @@ function asExternal(sessionId = "session-1", key = "t3:session-1") {
 
 const start = (env: object = {}) =>
 	call(startAttemptProcedure, {}, { env, tediId: "tedi-1" });
-const readiness = (context: Partial<BaseContext> = {}) =>
-	call(getReadinessProcedure, {}, { organizationId: "org-1", ...context });
+const readiness = (context: Partial<BaseContext> = {}, item = workItem) => {
+	readinessItem = item;
+	return call(
+		getReadinessProcedure,
+		{},
+		{ organizationId: "org-1", ...context },
+	);
+};
 const heartbeat = () =>
 	call(
 		heartbeatAttemptProcedure,
@@ -406,6 +420,67 @@ describe("verified executor readiness", () => {
 			detail: reason,
 		});
 	});
+});
+
+describe("Work pinned to the organization's own Bedrock key", () => {
+	const pool = "opencode/amazon-bedrock";
+	const pinned = {
+		...workItem,
+		metadata: {
+			laneDispatch: {
+				executor: "opencode",
+				model: "key/aws-bedrock/us.anthropic.claude-haiku-5-5",
+			},
+		},
+	};
+
+	it.each(["budget exhausted", "balance exhausted"])(
+		"is held by its AWS account's credit pool: %s",
+		async (constraint) => {
+			mocks.access.mockResolvedValue(pinned);
+			mocks.preview.mockResolvedValue({});
+			mocks.providers.mockResolvedValue({
+				"key/aws-bedrock": {
+					enabled: true,
+					apiKey: { vendor: "aws-bedrock", accountId: "111122223333" },
+				},
+				[pool]: {
+					enabled: true,
+					creditPool: { awsAccountId: "111122223333" },
+				},
+			});
+			const reading = { id: pool, name: "Amazon Bedrock", asOf: null };
+			mocks.credits.mockResolvedValue([{ ...reading, constraint }]);
+			const held = {
+				ready: false,
+				state: "budget_blocked",
+				reasons: [
+					{
+						code: "budget_blocked",
+						// Runners recheck a "Waiting." detail without a new checkout.
+						detail: expect.stringMatching(
+							new RegExp(
+								`^Waiting\\. Amazon Bedrock credit pool ${constraint}`,
+							),
+						),
+					},
+				],
+			};
+			expect(await readiness({ tediId: "tedi-1" }, pinned)).toMatchObject(held);
+			await rejectsAsClientError(start(), {
+				code: "CONFLICT",
+				data: { rejectionCode: "budget_blocked" },
+			});
+			expect(mocks.admit).not.toHaveBeenCalled();
+
+			mocks.credits.mockResolvedValue([
+				{ ...reading, constraint: "available" },
+			]);
+			expect(await readiness({ tediId: "tedi-1" }, pinned)).toMatchObject({
+				ready: true,
+			});
+		},
+	);
 });
 
 describe("startAttempt admission rejections", () => {

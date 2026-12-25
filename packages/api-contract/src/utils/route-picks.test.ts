@@ -280,3 +280,48 @@ it("routes subscription overflow only through credit pools with budget and a fre
 			.fallback,
 	).toBe("no_route");
 });
+
+it("funds an own Bedrock key from the credit pool of its AWS account", () => {
+	const account = "111122223333";
+	const defaults = effectiveProviders(platformRunnerPolicy);
+	const providers = (
+		keyAccount: string,
+		poolOn = true,
+	): ReturnType<typeof effectiveProviders> => ({
+		...defaults,
+		"key/aws-bedrock": {
+			name: "Amazon Bedrock (your key)",
+			kind: "api_key",
+			enabled: true,
+			billing: "Your own key",
+			efforts: [],
+			models: {},
+			apiKey: {
+				vendor: "aws-bedrock",
+				region: "us-east-1",
+				accountId: keyAccount,
+				secretRef: "PROVIDER_KEY_AWS_BEDROCK",
+			},
+		},
+		"opencode/amazon-bedrock": {
+			...defaults["opencode/amazon-bedrock"]!,
+			enabled: poolOn,
+			creditPool: {
+				originalUsd: 100,
+				expiresAt: "2026-12-31T00:00:00Z",
+				awsAccountId: account,
+			},
+		},
+	});
+	const model = "us.anthropic.claude-haiku-5-5";
+	const offered = { tool: "opencode", model: `key/aws-bedrock/${model}` };
+	const settled = { tool: "opencode", model, provider: "key/aws-bedrock" };
+	for (const row of [offered, settled]) {
+		expect(routeCreditPoolId(providers(account), row)).toBe(
+			"opencode/amazon-bedrock",
+		);
+		expect(routeCreditPoolId(providers("444455556666"), row)).toBeUndefined();
+		// A provider that is off keeps a balance nobody refreshes.
+		expect(routeCreditPoolId(providers(account, false), row)).toBeUndefined();
+	}
+});

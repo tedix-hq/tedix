@@ -130,7 +130,23 @@ export function routeProvider(
 	return best;
 }
 
-/** Resolve an explicit credit-funded route namespace on a direct or T3 runner. */
+/**
+ * The provider whose credit pool pays for this one: its own, else the enabled
+ * pool of the AWS account an own Bedrock key belongs to. The balance of a
+ * disabled provider is no longer refreshed, so its pool is not shared.
+ */
+function providerCreditPoolId(providers: RunnerProviders, id: string) {
+	const provider = providers[id];
+	if (provider?.creditPool) return id;
+	const key = provider?.apiKey;
+	if (key?.vendor !== "aws-bedrock" || !key.accountId) return undefined;
+	return Object.entries(providers).find(
+		([, other]) =>
+			other.enabled && other.creditPool?.awsAccountId === key.accountId,
+	)?.[0];
+}
+
+/** The provider whose credit pool funds a route on a direct or T3 runner. */
 export function routeCreditPoolId(
 	providers: RunnerProviders,
 	route: {
@@ -148,18 +164,23 @@ export function routeCreditPoolId(
 				})
 			: null;
 	if (namespaced?.id.includes("/"))
-		return namespaced.provider.creditPool ? namespaced.id : undefined;
+		return providerCreditPoolId(providers, namespaced.id);
 	const resolved = routeProvider(providers, {
 		tool: route.tool,
 		model: route.model,
 	});
 	if (resolved?.id.includes("/"))
-		return resolved.provider.creditPool ? resolved.id : undefined;
+		return providerCreditPoolId(providers, resolved.id);
 	// Settled T3 attempts can carry the full namespace beside a bare model.
 	const key = route.provider;
-	if (key && Object.hasOwn(providers, key) && providers[key]?.creditPool)
-		return key;
-	return resolved?.provider.creditPool ? resolved.id : undefined;
+	const pool =
+		key && Object.hasOwn(providers, key)
+			? providerCreditPoolId(providers, key)
+			: undefined;
+	return (
+		pool ??
+		(resolved ? providerCreditPoolId(providers, resolved.id) : undefined)
+	);
 }
 
 const escapeRegExp = (text: string) =>
