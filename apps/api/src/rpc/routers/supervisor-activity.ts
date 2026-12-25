@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { LiveChangeNoticeSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
 import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode/decisions";
@@ -23,6 +24,9 @@ const STREAM_MS = 120_000;
  * May this signed-in caller still hear about the organization's changes?
  * Sign-in was checked when the stream opened; this reads what can change while
  * it stays open: the session's end and the caller's membership.
+ *
+ * The request's database client closes once the stream's response has started,
+ * so each check reads through a client of its own.
  */
 async function mayStillFollow(
 	context: BaseContext,
@@ -32,10 +36,18 @@ async function mayStillFollow(
 	if (expiresAt && expiresAt * 1000 <= Date.now()) return false;
 	const memberId = context.organizationMembership?.id;
 	if (!memberId) return true;
-	const member = await getMemberByIdForOrganization(context.db, {
-		organizationId,
-		memberId,
-	});
+	const member = await withCoreStore(
+		context.env,
+		() =>
+			getMemberByIdForOrganization(coreDb(context.env), {
+				organizationId,
+				memberId,
+			}),
+		undefined,
+		0,
+		"watchSupervisor.member",
+		true,
+	);
 	return (
 		member?.status === "active" &&
 		userHoldsPermission(
@@ -86,9 +98,10 @@ export const watchSupervisor = os.watchSupervisor
 				const wait = sentAt + NOTICE_GAP_MS - Date.now();
 				if (wait > 0) await sleep(wait, signal);
 				sentAt = Date.now();
-				for (const topic of subscription.takeTopics()) {
+				const topics = subscription.takeTopics();
+				if (!(await mayStillFollow(context, organizationId))) return;
+				for (const topic of topics) {
 					const notice = LiveChangeNoticeSchema.safeParse(topic).data;
-					if (!(await mayStillFollow(context, organizationId))) return;
 					yield notice ?? ("changed" as const);
 				}
 			}

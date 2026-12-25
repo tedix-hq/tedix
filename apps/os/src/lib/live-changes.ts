@@ -23,6 +23,8 @@ type Listener = {
 /** The server ends a stream after ten minutes; give up a silent one after. */
 const STREAM_TIMEOUT_MS = 11 * 60_000;
 const MAX_RETRY_MS = 20_000;
+/** A stream that ends sooner than this is failing: keep backing off. */
+const SETTLED_STREAM_MS = 30_000;
 
 const listeners = new Set<Listener>();
 let state: LiveState = "connecting";
@@ -36,6 +38,7 @@ function setState(next: LiveState) {
 async function follow(signal: AbortSignal) {
 	let retry = 1_000;
 	while (!signal.aborted) {
+		let connectedAt: number | undefined;
 		try {
 			const notices = await osSupervisorStream(undefined, {
 				signal: AbortSignal.any([
@@ -45,7 +48,7 @@ async function follow(signal: AbortSignal) {
 			});
 			for await (const notice of notices) {
 				if (signal.aborted) return;
-				retry = 1_000;
+				connectedAt ??= Date.now();
 				if (state !== "live") setState("live");
 				if (notice !== "heartbeat")
 					for (const listener of listeners) listener.onNotice(notice);
@@ -54,6 +57,10 @@ async function follow(signal: AbortSignal) {
 			// The last fetched data remains visible while reconnecting.
 		}
 		if (signal.aborted) return;
+		// Every reconnect reads everything again, so a stream that keeps
+		// failing right after it opens must not restart every second.
+		if (connectedAt && Date.now() - connectedAt >= SETTLED_STREAM_MS)
+			retry = 1_000;
 		setState("reconnecting");
 		await new Promise<void>((resolve) => {
 			const wake = () => {

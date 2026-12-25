@@ -416,8 +416,10 @@ describe("dispatcher health router", () => {
 			...member,
 		}));
 		const signedIn = { ...context("org-1").user!, exp: 4_000_000_000 };
+		const requestDb = context("org-1").db;
 		const primary = await client("org-1", {
 			env,
+			db: requestDb,
 			user: signedIn,
 			organizationMembership: {
 				organizationId: "org-1",
@@ -467,6 +469,9 @@ describe("dispatcher health router", () => {
 			const afterRevoke = primary.next();
 			await vi.advanceTimersByTimeAsync(1_000);
 			expect((await afterRevoke).done).toBe(true);
+			// The request's client is closed while the stream is still open.
+			for (const [db] of memberReads.getMemberByIdForOrganization.mock.calls)
+				expect(db).not.toBe(requestDb);
 		} finally {
 			installCoreChangeSink();
 			stop.abort();
