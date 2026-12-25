@@ -134,6 +134,10 @@ class PhaseTimings {
 		this.refused = true;
 		return true;
 	}
+	/** The caller already has its refusal; what still runs only warms caches. */
+	get refusedBeforeTool(): boolean {
+		return this.refused;
+	}
 	/** Longest steps first, whole milliseconds. */
 	slowestSteps(limit = REPORTED_STEPS): Array<[string, number]> {
 		return [...this.steps]

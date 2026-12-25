@@ -15,6 +15,7 @@ import {
 	type requestPhaseTimings,
 } from "./mcp/phase-timings";
 import type { ResolvedApp } from "./resolution-types";
+import { preToolDeadlineResponse } from "./upstream";
 
 /**
  * Longest one external-agent session check may hold a call. Past it the call
@@ -30,6 +31,9 @@ const EXTERNAL_AGENT_SESSION_BUDGET_MS = 3_000;
  * and caps this budget to the time left before it.
  */
 const EXTERNAL_AGENT_SESSION_LIVE_BUDGET_MS = 10_000;
+
+/** The pre-tool deadline already refused this call, so no check starts for it. */
+class CallAlreadyRefusedError extends Error {}
 
 function liveSessionBudgetMs(
 	phaseTimings: ReturnType<typeof requestPhaseTimings>,
@@ -127,6 +131,11 @@ export async function authenticateExternalAgentSession({
 				},
 				(promise) => ctx.waitUntil(promise),
 				() => {
+					// A slow app lookup can outlive the deadline: on 23 and 24 Dec callers
+					// were refused at 4 s and this step began 10 to 20 s later with
+					// 1 ms left, logging a session failure no caller received.
+					if (phaseTimings.refusedBeforeTool)
+						throw new CallAlreadyRefusedError();
 					budgetMs = liveSessionBudgetMs(phaseTimings);
 				},
 			);
@@ -139,6 +148,8 @@ export async function authenticateExternalAgentSession({
 			);
 		});
 	} catch (error) {
+		if (error instanceof CallAlreadyRefusedError)
+			return preToolDeadlineResponse();
 		recordExternalAgentValidation({
 			env,
 			appId: earlyResolvedApp?.app.id,

@@ -314,7 +314,9 @@ through that mount or wrapper must call `reachTool()` first. The
 external-agent session check also has its own 3 s budget; one with no cached
 answer, which must wait for apps/api, gets up to 10 s and extends the deadline
 to `PRE_TOOL_LIVE_SESSION_DEADLINE_MS` (12 s), capped to the time left before it less
-250 ms. The session lookup retries a 503 once on a fresh API request only
+250 ms. If the deadline already refused the call (a slow app lookup), that check
+does not start and logs no session failure; look for `tool_call.pre_tool_deadline`.
+The session lookup retries a 503 once on a fresh API request only
 if the first answer arrived within two seconds. A live session check still
 unanswered after three seconds also sends one more API request outside the
 coalesced read cache and uses whichever answers first, as the grant check does:

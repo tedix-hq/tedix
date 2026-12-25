@@ -721,13 +721,14 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 				},
 			}),
 		);
-		const authenticate = (elapsed: number) => {
+		const authenticate = (elapsed: number, alreadyRefused = false) => {
 			const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
 			const phaseTimings = requestPhaseTimings(
 				ctx,
 				performance.now() - elapsed,
 			);
 			phaseTimings.armPreToolDeadline(4_000);
+			if (alreadyRefused) phaseTimings.refuseBeforeTool();
 			return authenticateExternalAgentSession({
 				headers: new Headers(),
 				env: apiEnv(fetch),
@@ -743,6 +744,15 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 				markAuth: () => {},
 			});
 		};
+		// The deadline refused this call before its session check began, so it
+		// is not a session failure.
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const late = await authenticate(16_000, true);
+		expect(await (late as Response).json()).toMatchObject({
+			error: "gateway_pre_tool_deadline",
+		});
+		expect(warn).not.toHaveBeenCalled();
+		warn.mockRestore();
 		const refusal = await authenticate(12_000);
 		expect(refusal).toMatchObject({ status: 503 });
 		expect(await (refusal as Response).json()).toMatchObject({
@@ -751,6 +761,7 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 		expect(fetch).not.toHaveBeenCalled();
 		await expect(authenticate(5_000)).resolves.toBeNull();
 		await expect(authenticate(12_000)).resolves.toBeNull();
+		await expect(authenticate(16_000, true)).resolves.toBeNull();
 		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 
