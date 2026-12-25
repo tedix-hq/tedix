@@ -1,4 +1,4 @@
-import { getLogStores } from "@tedix/db/log-stores";
+import { deletionLogPartitions } from "./deletion-inventory-sources";
 import { withDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { listIdentityRoutingCacheKeys } from "@tedix/db/queries/deletion-inventory/identity-routing-cache-keys";
@@ -16,7 +16,6 @@ import {
 import {
 	deleteOrganizationLogPartition,
 	fenceOrganizationLogPartition,
-	readLogPartition,
 } from "@tedix/db/queries/log-partitions";
 import type { OrganizationStorageSource } from "@tedix/db/schema/deletion-inventory";
 import type { BaseContext } from "../rpc/orpc";
@@ -71,16 +70,9 @@ async function purgeWithLedger(
 	const runIds = (
 		await listOrganizationDeletionSkillRuns(context.db, organizationId)
 	).map(({ id }) => id);
-	const partitions = new Map<
-		string,
-		NonNullable<ReturnType<typeof getLogStores>>["partitions"][number]
-	>();
-	for (const partition of getLogStores(context.db)?.partitions ?? []) {
-		const directory = await readLogPartition(partition.db);
-		if (!directory) throw new Error("Logs partition has no deletion identity");
-		partitions.set(directory.id, partition);
-		await fenceOrganizationLogPartition(partition.db, organizationId, runIds);
-	}
+	const partitions = await deletionLogPartitions(context);
+	for (const db of partitions.values())
+		await fenceOrganizationLogPartition(db, organizationId, runIds);
 	for (const source of inventory.sources) {
 		for (const target of source.targets) {
 			if (
@@ -129,7 +121,7 @@ async function purgeWithLedger(
 				const partition = partitions.get(target.partitionId);
 				if (!partition)
 					throw new Error(`Missing deletion partition: ${target.partitionId}`);
-				await deleteOrganizationLogPartition(partition.db, organizationId);
+				await deleteOrganizationLogPartition(partition, organizationId);
 			});
 		} else if (target.kind === "identity-routing-kv") {
 			await clean("kv", "IDENTITY_ROUTING_KV", async () => {

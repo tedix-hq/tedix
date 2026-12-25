@@ -133,7 +133,7 @@ async function readMatchingAuditArchiveRows(
 	source: LogArchiveSource,
 	request: Omit<LogArchiveReadRequest, "table" | "order">,
 	matches: (row: typeof auditEvents.$inferSelect) => boolean,
-): Promise<(typeof auditEvents.$inferSelect)[]> {
+) {
 	const rows: (typeof auditEvents.$inferSelect)[] = [];
 	let cursor = request.cursor;
 	while (rows.length < request.limit) {
@@ -145,17 +145,19 @@ async function readMatchingAuditArchiveRows(
 			// Small result pages can still contain long runs of non-matching rows.
 			limit: Math.max(request.limit, 100),
 		});
+		if (request.auditSearch && page.total !== undefined)
+			return { rows: page.rows.slice(0, request.limit), total: page.total };
 		for (const row of page.rows) {
 			if (!matches(row)) continue;
 			rows.push(row);
-			if (rows.length === request.limit) return rows;
+			if (rows.length === request.limit) return { rows, total: rows.length };
 		}
 		if (!page.hasMore) break;
 		if (page.nextCursor === undefined || page.nextCursor === cursor)
 			throw new Error("Audit archive page did not advance its cursor");
 		cursor = page.nextCursor;
 	}
-	return rows;
+	return { rows, total: rows.length };
 }
 
 async function queryAuditEvents(
@@ -200,6 +202,15 @@ async function queryAuditEvents(
 					{
 						ownerId: organizationId,
 						binaryIdOrder: dailyExport,
+						auditSearch: dailyExport
+							? undefined
+							: {
+									actor_id: options.actorId,
+									actor_type: options.actorType,
+									action: options.action,
+									resource_type: options.resourceType,
+									resource_id: options.resourceId,
+								},
 						from: options.startDate,
 						to: options.endDate,
 						cursor: options.cursor
@@ -218,12 +229,15 @@ async function queryAuditEvents(
 			),
 		);
 		const archiveTotal = archivePages.reduce(
-			(sum, rows) => sum + rows.length,
+			(sum, page) => sum + page.total,
 			0,
 		);
 		return {
 			data: mergeLogStoreRows(
-				[...pages.map((page) => page.data), ...archivePages],
+				[
+					...pages.map((page) => page.data),
+					...archivePages.map((page) => page.rows),
+				],
 				{
 					compare: dailyExport
 						? (a, b) =>
@@ -354,10 +368,13 @@ export async function getAuditEventsByResource(
 				),
 			),
 		);
-		return mergeLogStoreRows([...pages, ...archivePages], {
-			compare: compareTimestampId("desc"),
-			limit,
-		});
+		return mergeLogStoreRows(
+			[...pages, ...archivePages.map((page) => page.rows)],
+			{
+				compare: compareTimestampId("desc"),
+				limit,
+			},
+		);
 	}
 	const auditEvents = auditReadTable(db);
 	const rows = await db

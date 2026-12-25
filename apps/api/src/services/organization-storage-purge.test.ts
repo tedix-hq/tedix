@@ -1,11 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { env } from "cloudflare:workers";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
-import { configureLogStore } from "@tedix/db/log-stores";
-import {
-	postgresClientView,
-	type CoreStoreEnv,
-} from "@tedix/db/core-store/client";
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -45,24 +41,23 @@ async function fixture() {
 			ON CONFLICT (id) DO UPDATE SET version = excluded.version;
 	`);
 	const logs = new DatabaseSync(":memory:");
-	logs.exec(renderLogsDbSchema());
+	const otherLogs = new DatabaseSync(":memory:");
+	for (const [index, partition] of [logs, otherLogs].entries()) {
+		partition.exec(renderLogsDbSchema());
+		partition
+			.prepare(
+				"INSERT INTO log_partition VALUES (?, 'sealed', '2026-01-01', '2026-02-01', '2026-01-01')",
+			)
+			.run(`logs-${index + 1}`);
+		partition.exec(
+			"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp) VALUES ('owned', 'purge-org', 'actor', 'user', 'test', 'test', 1), ('other', 'other-org', 'actor', 'user', 'test', 'test', 1)",
+		);
+	}
 	logs.exec(
 		"INSERT INTO skill_run_artifacts (id, run_id, path) VALUES ('owned-artifact', 'owned-run', 'result'), ('other-artifact', 'other-run', 'result')",
 	);
 	logs.exec(
-		"INSERT INTO log_partition VALUES ('logs-one', 'active', '2026-01-01', NULL, '2026-01-01')",
-	);
-	logs.exec(
-		"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp) VALUES ('owned', 'purge-org', 'actor', 'user', 'test', 'test', 1), ('other', 'other-org', 'actor', 'user', 'test', 'test', 1)",
-	);
-	logs.exec(
 		"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('owned-step', 'purge-org', 'owned-work', 'owned-attempt', 0, 1, 'message', 'test'), ('other-step', 'other-org', 'other-work', 'other-attempt', 0, 1, 'message', 'test')",
-	);
-	configureLogStore(
-		db,
-		{ LOGS_DB: createD1Facade(logs) },
-		[],
-		postgresClientView(db),
 	);
 	const core = { CORE_STORE: "postgres", CORE_DATABASE_URL: url };
 	const previous = {
@@ -73,6 +68,7 @@ async function fixture() {
 	onTestFinished(() => {
 		Object.assign(env, previous);
 		logs.close();
+		otherLogs.close();
 		vi.useRealTimers();
 	});
 	const objects = new Map<string, string>([
@@ -116,6 +112,8 @@ async function fixture() {
 		db,
 		env: {
 			...core,
+			DELETION_LOGS_DB_1: createD1Facade(logs),
+			DELETION_LOGS_DB_2: createD1Facade(otherLogs),
 			R2_BUCKET: bucket,
 			TEDI_R2_BUCKET: bucket,
 			IDENTITY_ROUTING_KV: kv,
@@ -128,6 +126,7 @@ async function fixture() {
 	return {
 		db,
 		logs,
+		otherLogs,
 		bucket,
 		objects,
 		kv,
@@ -225,9 +224,16 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 		"os-output-revisions/v1/other-org/one",
 		"pg-archive/v1/audit_events/other-org/2026-06/source-one.parquet",
 	]);
-	expect(f.logs.prepare("SELECT id FROM audit_events").all()).toEqual([
-		{ id: "other" },
-	]);
+	expect(
+		result.receipts
+			.filter((row) => row.source === "logs-db")
+			.map((row) => row.target)
+			.sort(),
+	).toEqual(["logs-1", "logs-2"]);
+	for (const partition of [f.logs, f.otherLogs])
+		expect(partition.prepare("SELECT id FROM audit_events").all()).toEqual([
+			{ id: "other" },
+		]);
 	expect(f.logs.prepare("SELECT id FROM skill_run_artifacts").all()).toEqual([
 		{ id: "other-artifact" },
 	]);

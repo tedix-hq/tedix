@@ -71,10 +71,18 @@ export interface LogArchiveReadRequest
 	order: "asc" | "desc";
 	/** Daily audit exports use the bytewise ID order of the live SQL cursor. */
 	binaryIdOrder?: boolean;
+	/** Count the matching audit rows before applying cursor and limit. */
+	auditSearch?: Partial<
+		Record<
+			"actor_id" | "actor_type" | "action" | "resource_type" | "resource_id",
+			string
+		>
+	>;
 }
 
 export interface LogArchivePage<T = Record<string, unknown>> {
 	rows: T[];
+	total?: number;
 	nextCursor?: string;
 	hasMore: boolean;
 }

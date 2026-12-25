@@ -245,22 +245,13 @@ export function createR2ParquetLogArchiveSource(
 		range: LogArchiveRange = {},
 	): Promise<readonly LogArchivePartition[]> => {
 		const prefix = `${PG_ARCHIVE_PREFIX}${scope.table}/${encodeURIComponent(scope.ownerId)}/`;
-		const keys: string[] = [];
-		let cursor: string | undefined;
-		do {
-			const listed = await bucket.list({ prefix, cursor });
-			for (const obj of listed.objects) {
-				if (obj.key.endsWith(".receipt.json")) keys.push(obj.key);
-			}
-			cursor = listed.truncated ? listed.cursor : undefined;
-		} while (cursor);
-
 		const partitions: LogArchivePartition[] = [];
-		const fetched = await Promise.all(keys.map((key) => bucket.get(key)));
-		for (const obj of fetched) {
-			if (!obj) continue;
+		const readManifest = async (key: string) => {
+			const obj = await bucket.get(key);
+			if (!obj) return;
+			const text = await obj.text();
 			try {
-				const parsed = JSON.parse(await obj.text()) as LogArchivePartition;
+				const parsed = JSON.parse(text) as LogArchivePartition;
 				if (
 					parsed &&
 					parsed.table === scope.table &&
@@ -281,14 +272,31 @@ export function createR2ParquetLogArchiveSource(
 							parsed.id,
 						)
 				) {
-					if (range.to && parsed.from >= range.to) continue;
-					if (range.from && parsed.to <= range.from) continue;
+					if (range.to && parsed.from >= range.to) return;
+					if (range.from && parsed.to <= range.from) return;
 					partitions.push(parsed);
 				}
 			} catch {
 				// Ignore corrupt manifests; logArchiveRemovalBlocker never admits them.
 			}
-		}
+		};
+		let cursor: string | undefined;
+		do {
+			const listed = await bucket.list({ prefix, cursor });
+			const keys = listed.objects
+				.map((obj) => obj.key)
+				.filter((key) => {
+					const month = key.slice(prefix.length, prefix.length + 7);
+					return (
+						key.endsWith(".receipt.json") &&
+						(!range.from || month >= range.from.slice(0, 7)) &&
+						(!range.to || month <= range.to.slice(0, 7))
+					);
+				});
+			for (let i = 0; i < keys.length; i += 16)
+				await Promise.all(keys.slice(i, i + 16).map(readManifest));
+			cursor = listed.truncated ? listed.cursor : undefined;
+		} while (cursor);
 		partitions.sort(
 			(a, b) => a.month.localeCompare(b.month) || a.id.localeCompare(b.id),
 		);
@@ -353,14 +361,23 @@ export function createR2ParquetLogArchiveSource(
 			const parsedCursor = parseArchiveCursor(request.cursor);
 			const limit = Math.max(0, request.limit);
 			const matched: Array<{ ts: string; id: string; hydrated: T }> = [];
+			const filters =
+				request.auditSearch && Object.entries(request.auditSearch);
+			let total = 0;
 			const compareText =
 				request.binaryIdOrder || request.table === "kernel_runtime_events"
 					? compareLogText
 					: (a: string, b: string) => a.localeCompare(b);
 
+			const sign = request.order === "desc" ? -1 : 1;
+			const sortPage = () =>
+				matched.sort(
+					(a, b) => sign * (compareText(a.ts, b.ts) || compareText(a.id, b.id)),
+				);
 			for (const [index, part] of orderedPartitions.entries()) {
 				// A later month in scan order cannot change a page that already has a lookahead row.
 				if (
+					!filters &&
 					matched.length > limit &&
 					part.month !== orderedPartitions[index - 1]?.month
 				)
@@ -386,6 +403,16 @@ export function createR2ParquetLogArchiveSource(
 					const id = String(raw.id ?? "");
 					if (fromBound && ts < fromBound) continue;
 					if (toBound && ts > toBound) continue;
+					if (filters) {
+						if (
+							filters.some(
+								([column, value]) =>
+									value !== undefined && raw[column] !== value,
+							)
+						)
+							continue;
+						total++;
+					}
 					if (parsedCursor) {
 						const cmp =
 							compareText(ts, parsedCursor.timestamp) ||
@@ -398,18 +425,20 @@ export function createR2ParquetLogArchiveSource(
 						hydrated: hydrateRetentionArchiveRow(tableSpec, raw) as T,
 					});
 				}
+				if (matched.length > limit + 1) {
+					sortPage();
+					matched.length = limit + 1;
+				}
 			}
 
-			const sign = request.order === "desc" ? -1 : 1;
-			matched.sort(
-				(a, b) => sign * (compareText(a.ts, b.ts) || compareText(a.id, b.id)),
-			);
+			sortPage();
 
 			const hasMore = matched.length > limit;
 			const page = matched.slice(0, limit);
 			const last = page[page.length - 1];
 			return {
 				rows: page.map((item) => item.hydrated),
+				...(filters ? { total } : {}),
 				hasMore,
 				...(hasMore && last
 					? { nextCursor: formatArchiveCursor(last.ts, last.id) }

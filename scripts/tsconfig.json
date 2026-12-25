@@ -15,6 +15,7 @@
 		"chat-table-check.ts",
 		"lib/test-account-sign-in.ts",
 		"db/core-capacity-snapshot.ts",
+		"../packages/db/scripts/sealed-log-archive.ts",
 		"db/prepare-audit-index-rebuild.ts",
 		"db/prepare-audit-index-rebuild.test.ts",
 		"db/audit-provider-capabilities.ts",

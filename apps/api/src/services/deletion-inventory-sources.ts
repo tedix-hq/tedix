@@ -7,7 +7,7 @@ import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention-tables";
 import { D1_ARCHIVE_RECEIPT_FAMILY } from "./d1-retention-archive-receipts";
 import { agentMemoryOrgProfileName } from "../integrations/cloudflare/agent-memory";
-import { getLogStores } from "@tedix/db/log-stores";
+import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
 import { readLogPartition } from "@tedix/db/queries/log-partitions";
 import { listRowDependents } from "@tedix/db/queries/row-dependents";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
@@ -103,29 +103,39 @@ export function tediStorage(tedis: readonly TediOwner[]): SourceContents {
 	return { targets, unresolved };
 }
 
+export async function deletionLogPartitions(context: BaseContext) {
+	const partitions = [...(getLogStores(context.db)?.partitions ?? [])];
+	for (const [binding, value] of Object.entries(context.env)) {
+		if (/^DELETION_LOGS_DB_\d+$/.test(binding))
+			partitions.push({
+				binding,
+				db: createLogPartitionClient(value as D1Database),
+			});
+	}
+	const directory = new Map<string, DbQueryClient>();
+	for (const { binding, db } of partitions) {
+		const partition = await readLogPartition(db);
+		if (!partition)
+			throw new Error(`No stable partition ID was reported by ${binding}`);
+		if (binding.startsWith("DELETION_") && partition.state !== "sealed")
+			throw new Error(
+				`Deletion-only binding ${binding} must identify a sealed partition`,
+			);
+		if (directory.has(partition.id))
+			throw new Error(`Duplicate deletion partition: ${partition.id}`);
+		directory.set(partition.id, db);
+	}
+	return directory;
+}
+
 export async function logsInventory(
 	context: BaseContext,
 	owner: DeletionInventoryOwner,
 ): Promise<SourceContents> {
-	const partitions = getLogStores(context.db)?.partitions ?? [];
-	const partitionIds = new Set<string>();
+	const partitionIds = new Set((await deletionLogPartitions(context)).keys());
 	const unresolved: NonNullable<SourceContents["unresolved"]> = [];
-	const directory = await Promise.all(
-		partitions.map(async ({ binding, db }) => ({
-			binding,
-			partition: await readLogPartition(db),
-		})),
-	);
-	for (const { binding, partition } of directory) {
-		if (partition) {
-			partitionIds.add(partition.id);
-		} else {
-			throw new Error(`No stable partition ID was reported by ${binding}`);
-		}
-	}
 	if (owner.kind === "organization") {
-		// Before unbinding, the operator registers each retained D1's stable
-		// directory ID here. These global markers contain no tenant records.
+		// The archive converter emits a marker even for an empty sealed source.
 		const prefix = "log-deletion-sources/v1/";
 		let cursor: string | undefined;
 		do {

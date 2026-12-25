@@ -1,3 +1,15 @@
+import { execFileSync } from "node:child_process";
+import {
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { renderLogsDbSchema } from "../../../../packages/db/scripts/logs-db-schema";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
@@ -199,52 +211,92 @@ it("reads both disconnected sources for exact receipts, billing and paged daily 
 	const { bucket } = createMemoryR2();
 	const organizationId = "org-alpha";
 	const periodEnd = "2026-06-13T00:00:00.000Z";
+	const root = mkdtempSync(join(tmpdir(), "sealed-logs-"));
+	onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+	const output = join(root, "objects");
+	const snapshots: string[] = [];
 	for (const [source, id] of [
 		["source-one", "A"],
 		["source-two", "a"],
 	] as const) {
-		const receipt = {
-			id,
-			organization_id: organizationId,
-			principal_id: id,
-			session_id: `session-${id}`,
-			target_type: "mcp_execution",
-			target_id: `target-${id}`,
-			role: "executor",
-			occurred_at: tiedTimestamp,
-			metadata: "{}",
-		};
-		await archiveRows(
-			bucket,
-			"external_agent_attributions",
-			organizationId,
-			"2026-06",
-			source,
-			[
-				receipt,
-				{
-					...receipt,
-					id: `${id}-end`,
-					target_id: `end-${id}`,
-					occurred_at: periodEnd,
-				},
-			],
-		);
-		await archiveRows(
-			bucket,
-			"audit_events",
-			organizationId,
-			"2026-06",
-			source,
-			[
-				{
+		const snapshot = join(root, `${source}.sqlite`);
+		snapshots.push(snapshot);
+		const sqlite = new DatabaseSync(snapshot);
+		try {
+			sqlite.exec(renderLogsDbSchema());
+			sqlite
+				.prepare("INSERT INTO log_partition VALUES (?, 'sealed', ?, ?, ?)")
+				.run(source, tiedTimestamp, periodEnd, tiedTimestamp);
+			sqlite
+				.prepare("INSERT INTO audit_metadata_refs VALUES (?, 'ref', 'app', ?)")
+				.run(organizationId, source);
+			sqlite
+				.prepare(
+					"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp, metadata) VALUES (?, ?, ?, 'user', 'read', 'item', ?, ?)",
+				)
+				.run(
 					id,
-					organization_id: organizationId,
-					timestamp: Date.parse(tiedTimestamp) / 1000,
-				},
-			],
-		);
+					organizationId,
+					id,
+					Date.parse(tiedTimestamp) / 1000,
+					JSON.stringify({
+						_r: { a: "ref" },
+						subjectIsActor: true,
+						traceId: source,
+					}),
+				);
+			const receipt = sqlite.prepare(
+				"INSERT INTO external_agent_attributions (id, organization_id, principal_id, session_id, target_type, target_id, role, occurred_at) VALUES (?, ?, ?, ?, 'mcp_execution', ?, 'executor', ?)",
+			);
+			receipt.run(
+				id,
+				organizationId,
+				id,
+				`session-${id}`,
+				`target-${id}`,
+				tiedTimestamp,
+			);
+			receipt.run(
+				`${id}-end`,
+				organizationId,
+				id,
+				`session-${id}`,
+				`end-${id}`,
+				periodEnd,
+			);
+		} finally {
+			sqlite.close();
+		}
 	}
+	const convert = (mode: string) =>
+		execFileSync(
+			"bun",
+			[
+				resolve(
+					import.meta.dirname,
+					"../../../../packages/db/scripts/sealed-log-archive.ts",
+				),
+				mode,
+				output,
+				...snapshots,
+			],
+			{ stdio: "pipe" },
+		);
+	convert("build");
+	expect(JSON.parse(convert("verify").toString()).objects).toBe(10);
+	const files = readdirSync(output, { recursive: true, encoding: "utf8" });
+	for (const key of files) {
+		if (key.endsWith(".parquet") || key.endsWith(".receipt.json"))
+			await bucket.put(key, Uint8Array.from(readFileSync(join(output, key))));
+	}
+	writeFileSync(
+		join(
+			output,
+			files.find((key) => key.endsWith(".parquet"))!,
+		),
+		"corrupt",
+	);
+	expect(() => convert("verify")).toThrow();
 	configureLogStore(
 		db,
 		{},
@@ -287,6 +339,20 @@ it("reads both disconnected sources for exact receipts, billing and paged daily 
 		limit: 1,
 	};
 	const first = await readAuditDailyExportPage(db, request);
+	expect((await searchAuditEvents(db, request)).total).toBe(2);
+	expect(
+		(await searchAuditEvents(db, { ...request, actorId: "A" })).data,
+	).toMatchObject([
+		{
+			id: "A",
+			traceId: "source-one",
+			metadata: { appId: "source-one", subjectUserId: "A" },
+		},
+	]);
+	expect(first[0]).toMatchObject({
+		traceId: "source-two",
+		metadata: { appId: "source-two", subjectUserId: "a" },
+	});
 	expect(first.map((row) => row.id)).toEqual(["a"]);
 	expect(
 		(

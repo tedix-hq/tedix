@@ -46,10 +46,6 @@ export function hydrateRetentionArchiveRow(
 	>;
 	const hydrated: Record<string, unknown> = {};
 	for (const [propKey, col] of entries) {
-		if (col.generated) {
-			hydrated[propKey] = null;
-			continue;
-		}
 		const val = raw[col.name] ?? null;
 		if (val === null || val === undefined) {
 			hydrated[propKey] = null;
