@@ -4,6 +4,7 @@ import { isPlatformPrincipal, type JWTPayload } from "@tedix/auth/types";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import {
 	extractBearerToken,
+	readCmsSiteHeader,
 	secureEqual,
 } from "@tedix/worker-kit/request-auth";
 import type { CmsExternalAgent } from "./agent/cms-external-agent-auth";
@@ -45,10 +46,9 @@ function sanitizeOrgSlug(candidate: string | undefined): string | undefined {
 
 function getRequestedOrgSlug(request: Request): string | undefined {
 	const url = new URL(request.url);
-	const headerLabel =
-		request.headers.get("X-Tedix-Connection-Label") ?? undefined;
+	const headerSite = readCmsSiteHeader(request.headers);
 	const queryOrg = url.searchParams.get("org") ?? undefined;
-	return sanitizeOrgSlug(headerLabel ?? queryOrg);
+	return sanitizeOrgSlug(headerSite ?? queryOrg);
 }
 
 function isJwtLike(token: string | undefined): token is string {
@@ -131,8 +131,9 @@ async function isPayloadAuthorizedForOrg(
 /**
  * Resolve the target org slug for this request and authorize the caller for it.
  *
- * Routing precedence: X-Tedix-Connection-Label header → ?org= query param.
- * The label is just a routing hint — authorization is enforced at runtime
+ * Routing precedence: X-Tedix-Cms-Site header → legacy
+ * X-Tedix-Connection-Label header → ?org= query param.
+ * The site is just a routing hint — authorization is enforced at runtime
  * against the caller's Descope tenant memberships, which scales to N
  * tenants without any per-tenant Descope Console configuration.
  *

@@ -1,3 +1,4 @@
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 import { implement, ORPCError } from "@orpc/server";
 import { z } from "zod";
 import {
@@ -302,7 +303,7 @@ async function docsTool<T>(
 		args,
 		headers: {
 			Authorization: `Bearer ${context.env.PLATFORM_SERVICE_TOKEN}`,
-			"X-Tedix-Connection-Label": organization.slug,
+			...cmsSiteHeaders(organization.slug),
 			"X-Tedix-Delegated-Scope": publish
 				? "mcp:content.admin"
 				: DOCS_DELEGATED_SCOPE_BY_TOOL[name],

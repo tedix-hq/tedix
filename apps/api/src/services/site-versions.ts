@@ -1,3 +1,4 @@
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 import {
 	ActiveThemeVersionSchema,
 	SiteVersionCheckConfigSchema,
@@ -157,7 +158,7 @@ export async function checkSiteVersions(input: {
 							{
 								headers: {
 									Authorization: `Bearer ${input.env.PLATFORM_SERVICE_TOKEN}`,
-									"X-Tedix-Connection-Label": site.slug,
+									...cmsSiteHeaders(site.slug),
 								},
 							},
 						),

@@ -1,3 +1,4 @@
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 /** Invalidate before pausing a site; a D1 failure must never revive it.
  * The CMS builder relays this to the runtime, which owns the fallback store. */
 export async function controlCmsPublishedFallback(
@@ -14,7 +15,7 @@ export async function controlCmsPublishedFallback(
 				method: "POST",
 				headers: {
 					Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
-					"X-Tedix-Connection-Label": slug,
+					...cmsSiteHeaders(slug),
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify({ action, token, generation }),

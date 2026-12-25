@@ -1,3 +1,5 @@
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
+
 export type CmsMediaResourceState = "ready" | "missing" | "unknown";
 
 export interface CmsMediaResourceInspection {
@@ -29,7 +31,7 @@ function request(
 				method,
 				headers: {
 					Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
-					"X-Tedix-Connection-Label": slug,
+					...cmsSiteHeaders(slug),
 					...(intent ? { "X-Tedix-CMS-Media-Intent": intent } : {}),
 					...(siteId ? { "X-Tedix-CMS-Site-Id": siteId } : {}),
 				},

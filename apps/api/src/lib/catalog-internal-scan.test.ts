@@ -68,6 +68,7 @@ describe("catalog scan transport", () => {
 				expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
 				expect(request.headers.get("X-Service-Binding")).toBe("true");
 				expect(request.headers.get("X-Tedix-Connection-Label")).toBe(label);
+				expect(request.headers.get("X-Tedix-CMS-Site")).toBe(label);
 				expect(request.headers.get("X-Tedix-Host")).toBe(host);
 				expect(request.headers.get("X-Tedix-Delegated-Scope")).toBeNull();
 				expect(request.headers.get("X-Tedix-Actor-Type")).toBeNull();

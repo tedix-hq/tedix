@@ -1,3 +1,4 @@
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 import {
 	WorkflowEntrypoint,
 	type WorkflowEvent,
@@ -237,7 +238,7 @@ export class CmsDeprovisionWorkflow extends WorkflowEntrypoint<
 								method: "DELETE",
 								headers: {
 									Authorization: `Bearer ${this.env.PLATFORM_SERVICE_TOKEN}`,
-									"X-Tedix-Connection-Label": operation.slug,
+									...cmsSiteHeaders(operation.slug),
 									"X-Tedix-CMS-Site-Id": siteId,
 								},
 							},

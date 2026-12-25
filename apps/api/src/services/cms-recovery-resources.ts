@@ -1,3 +1,4 @@
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 type CmsRecoveryEnv = Pick<CloudflareEnv, "CMS" | "PLATFORM_SERVICE_TOKEN">;
 
 export interface CmsRecoveryStatus {
@@ -29,7 +30,7 @@ async function callRecovery(
 			method: args.method,
 			headers: {
 				Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
-				"X-Tedix-Connection-Label": args.slug,
+				...cmsSiteHeaders(args.slug),
 			},
 		}),
 	);
@@ -98,7 +99,7 @@ export async function inspectLatestCmsRecoveryCapture(
 			new Request(url, {
 				headers: {
 					Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
-					"X-Tedix-Connection-Label": slug,
+					...cmsSiteHeaders(slug),
 				},
 			}),
 		);
@@ -184,7 +185,7 @@ async function callSiteRestore(
 			method: args.method,
 			headers: {
 				Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
-				"X-Tedix-Connection-Label": args.slug,
+				...cmsSiteHeaders(args.slug),
 				...(args.method === "POST"
 					? { "Content-Type": "application/json" }
 					: {}),

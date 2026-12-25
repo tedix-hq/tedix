@@ -1,3 +1,4 @@
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 import { SiteThemeCandidateSchema } from "@tedix/api-contract/schemas/site-theme-candidate";
 import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
@@ -41,7 +42,7 @@ export async function inspectCmsProviderResources(
 			new Request(url, {
 				headers: {
 					Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
-					"X-Tedix-Connection-Label": slug,
+					...cmsSiteHeaders(slug),
 				},
 			}),
 		);
@@ -130,7 +131,7 @@ export async function recoverDeletedCmsData(
 				method: "POST",
 				headers: {
 					Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
-					"X-Tedix-Connection-Label": slug,
+					...cmsSiteHeaders(slug),
 				},
 			},
 		),
@@ -166,7 +167,7 @@ export async function readCmsContentRows(
 		new Request(url, {
 			headers: {
 				Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
-				"X-Tedix-Connection-Label": slug,
+				...cmsSiteHeaders(slug),
 			},
 		}),
 	);

@@ -4,6 +4,7 @@ import {
 	type DocsToolName,
 } from "@tedix/api-contract/contracts/docs-tool-scopes";
 import { McpTaskError } from "@tedix/mcp-shared/tasks";
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 import {
 	CALLER_TRUST_HEADER,
 	resolveCallerTrustTier,
@@ -56,9 +57,7 @@ export async function upstreamTaskCallTarget(
 		Accept: "application/json, text/event-stream",
 	};
 	const connectionLabel = route.connectionLabel ?? input.connectionLabel;
-	if (connectionLabel) {
-		headers["X-Tedix-Connection-Label"] = connectionLabel;
-	}
+	if (connectionLabel) Object.assign(headers, cmsSiteHeaders(connectionLabel));
 	let url = route.url;
 	let fetcher: typeof globalThis.fetch = globalThis.fetch.bind(globalThis);
 	let modernOnly = false;

@@ -1,3 +1,4 @@
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 import type { DbClient } from "@tedix/db/client";
 import { getCatalogBaseApp } from "@tedix/db/queries/apps";
 import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites/records";
@@ -110,7 +111,8 @@ export function createCatalogScanFetch(
 				throw new McpScanPreconditionError(
 					"Catalog builder scan requires an active CMS site",
 				);
-			headers.set("X-Tedix-Connection-Label", site);
+			for (const [name, value] of Object.entries(cmsSiteHeaders(site)))
+				headers.set(name, value);
 		}
 
 		return binding.fetch(

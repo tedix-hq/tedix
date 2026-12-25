@@ -739,6 +739,11 @@ describe("built theme version service", () => {
 				Authorization: "Bearer service-secret",
 				"X-Tedix-Connection-Label": "other",
 			},
+			{
+				Authorization: "Bearer service-secret",
+				"X-Tedix-CMS-Site": "other",
+				"X-Tedix-Connection-Label": "acme",
+			},
 		];
 		for (const headers of cases) {
 			const response = await app.request(

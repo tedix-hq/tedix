@@ -4,6 +4,7 @@ import {
 	resolveCallerTrustTier,
 } from "@tedix/mcp-shared/auth/caller-trust";
 import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
+import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 import {
 	connectionCredentialReceipt,
 	type ForwardedConnectionCredential,
@@ -124,9 +125,7 @@ export async function resolveMcpTransportAuth(
 		(readToolConfigExtension(config, "_aggregateConnectionLabel") as
 			| string
 			| undefined) ?? ctx.connectionLabel;
-	if (forwardLabel) {
-		headers["X-Tedix-Connection-Label"] = forwardLabel;
-	}
+	if (forwardLabel) Object.assign(headers, cmsSiteHeaders(forwardLabel));
 
 	// Managed MCP auth is only needed for remote managed MCP endpoints. Tedix
 	// tedi MCP calls routed through TEDI_SERVICE are authenticated by the

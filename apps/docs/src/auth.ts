@@ -3,6 +3,7 @@ import { isUserToken, validateToken } from "@tedix/auth/jwt";
 import { isPlatformPrincipal, type JWTPayload } from "@tedix/auth/types";
 import {
 	extractBearerToken,
+	readCmsSiteHeader,
 	secureEqual,
 } from "@tedix/worker-kit/request-auth";
 import type { AppBindings, DocsActor } from "./types";
@@ -48,8 +49,7 @@ function forwardedBearerToken(request: Request): string | null {
 export function requestedOrg(request: Request): string | null {
 	const url = new URL(request.url);
 	const value =
-		request.headers.get("X-Tedix-Connection-Label") ??
-		url.searchParams.get("org");
+		readCmsSiteHeader(request.headers) ?? url.searchParams.get("org");
 	if (!value || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(value)) return null;
 	return value;
 }
