@@ -258,7 +258,7 @@ export function ChatConversations() {
 				width="bleed"
 				// On a phone an open conversation runs edge to edge; the chat keeps
 				// its own 16px inset.
-				className={`flex min-h-0 flex-1 flex-col gap-0 md:flex-row md:gap-4 ${mobileListOpen ? "" : "max-md:p-0"}`}
+				className={`flex min-h-0 flex-1 flex-col gap-0 md:flex-row md:gap-0 md:p-0! ${mobileListOpen ? "" : "max-md:p-0"}`}
 			>
 				<h1 className="sr-only">Chat</h1>
 				<ChatDirectoryPanel

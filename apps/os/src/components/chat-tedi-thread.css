@@ -20,7 +20,7 @@
 
 .chat-header-context {
 	color: var(--color-kumo-subtle);
-	font-size: var(--text-tedix-caption);
+	font-size: var(--text-tedix-control);
 	white-space: nowrap;
 }
 

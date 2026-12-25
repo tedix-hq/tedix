@@ -57,7 +57,7 @@ export function ChatDirectoryPanel({
 					onCloseMobileList();
 				}
 			}}
-			className={`${mobileListOpen ? "block" : "hidden"} ${desktopListOpen ? "md:block" : "md:hidden"} min-h-0 flex-1 overflow-y-auto md:max-h-none md:w-72 md:flex-none md:border-r md:border-kumo-line md:pr-3`}
+			className={`${mobileListOpen ? "block" : "hidden"} ${desktopListOpen ? "md:block" : "md:hidden"} min-h-0 flex-1 overflow-y-auto md:max-h-none md:w-76 md:flex-none md:border-r md:border-kumo-hairline md:px-3 md:py-4`}
 		>
 			<Button
 				aria-label="Return to conversation"
