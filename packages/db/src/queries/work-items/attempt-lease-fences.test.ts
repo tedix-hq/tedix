@@ -48,6 +48,7 @@ import { listWorkAttemptSteps } from "./attempt-step-reads";
 import { sendWorkAttemptMessage } from "./attempt-messages";
 import {
 	projects,
+	tediApprovalRequests,
 	workAdmissions,
 	workAttemptMessages,
 	workAttempts,
@@ -107,15 +108,19 @@ const lease = { orgId: "org", workItemId: "work", expiresAt: expiry };
 const seedAgents = `INSERT INTO external_agent_principals (id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('agent','org','agent','Agent','active','api_key','key','user','person');
 		INSERT INTO external_agent_sessions (id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,status,started_at,last_seen_at) VALUES ('session','org','agent','codex:session','codex','1','openai','m','1','attested','active','${start}','${start}'),
 			('other-session','org','agent','codex:other','codex','1','openai','m','1','attested','active','${start}','${start}');`;
-async function fixture() {
+async function fixture(harness: "codex" | "tedi" = "codex") {
 	const { db, engine, close } = await createMigratedPostgres();
+	const identity = {
+		...agentIdentity,
+		externalSessionKey: `${harness}:session`,
+	};
 	onTestFinished(close);
 	await engine.exec(`
 		INSERT INTO organizations (id,slug,name) VALUES ('org','org','Example');
 		INSERT INTO users (id,email) VALUES ('owner','owner@example.test'), ('peer','peer@example.test');
 		INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status)
 		VALUES ('member','org','owner','owner','owner@example.test','owner','active');
-		${seedAgents}
+		${seedAgents.replaceAll("codex", harness)}
 	`);
 	// The area's owners ask for a check on everything handed in under it.
 	await db.insert(projects).values({
@@ -138,7 +143,7 @@ async function fixture() {
 	});
 	await db.insert(workAdmissions).values({
 		...lease,
-		...agentIdentity,
+		...identity,
 		id: "admission",
 		workItemVersion: 1,
 		admissionSpecRevision: "original",
@@ -189,7 +194,7 @@ async function fixture() {
 	});
 	await db.insert(workAttempts).values({
 		...lease,
-		...agentIdentity,
+		...identity,
 		id: "attempt",
 		admissionId: "admission",
 		runtimeState: "running",
@@ -1627,6 +1632,59 @@ describe("Work review on hand-in", () => {
 });
 
 describe("Run blocker routing", () => {
+	it("parks a tedi lane only on its own machine approval until the owner decides", async () => {
+		const { db, engine } = await fixture("tedi");
+		await addTedi(engine, "gardener");
+		await db
+			.update(workItems)
+			.set({
+				acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
+			});
+		await db
+			.update(workAttempts)
+			.set({
+				version: 2,
+				metadata: { lane: true, routing: { model: "gardener" } },
+			});
+		const proposalId = crypto.randomUUID();
+		const payload = (chat: string) => ({ call: { commandChat: chat } });
+		await db.insert(tediApprovalRequests).values({
+			id: proposalId,
+			orgId: "org",
+			tediId: "gardener",
+			actionType: "machine.home_write",
+			description: "Check the checkout",
+			payload: payload("another-session"),
+			createdAt: start,
+			expiresAt: expiry,
+		});
+		const settle = () =>
+			settleWorkItemAttempt(db, {
+				...caller,
+				externalSessionKey: "tedi:session",
+				outcome: "cancelled",
+				settledAt: at,
+				metadata: laneResult("blocked", {
+					blocked: { kind: "approval", proposalId },
+				}),
+			});
+		await expect(settle()).rejects.toThrow(
+			"Approval must belong to this Work revision",
+		);
+		await db
+			.update(tediApprovalRequests)
+			.set({ payload: payload("session") })
+			.where(eq(tediApprovalRequests.id, proposalId));
+		await settle();
+		expect(await getWorkRunBlockWait(db, "org", "work", at)).toBe(
+			`Waiting for approval ${proposalId}`,
+		);
+		await db
+			.update(tediApprovalRequests)
+			.set({ status: "approved", resolvedAt: at })
+			.where(eq(tediApprovalRequests.id, proposalId));
+		expect(await getWorkRunBlockWait(db, "org", "work", at)).toBeNull();
+	});
 	it.each([
 		["Which test fixture covers this case?", true, "tedi"],
 		["Can you sign in and complete OAuth consent?", true, "user"],

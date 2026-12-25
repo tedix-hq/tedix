@@ -32,6 +32,7 @@ test("recovers and completes a turn whose reply is followed by a newer message",
 		sessionKey: "tedi-session",
 		deadline: AbortSignal.timeout(1_000),
 		wait: async () => {},
+		readTurn: async (id) => messages.find((m) => m.runId === id),
 		call: async (_method, input) => ({
 			messages: messages.slice(-(input as { limit: number }).limit),
 		}),
@@ -53,14 +54,14 @@ test("emits a failed terminal when the deadline interrupts a message read", asyn
 		sessionKey: "tedi-session",
 		deadline: deadline.signal,
 		wait: async () => {},
-		call: async (method, _input, signal) => {
+		call: async (method) => {
 			if (method === "run_tedi_turn") return { accepted: true, run_id: runId };
-			if (signal) {
-				const pending = sleep(10_000, undefined, { signal });
-				deadline.abort();
-				await pending;
-			}
 			return { messages: [] };
+		},
+		readTurn: async (_id, signal) => {
+			const pending = sleep(10_000, undefined, { signal });
+			deadline.abort();
+			await pending;
 		},
 	}).openSession(options);
 	try {
@@ -81,6 +82,7 @@ test("starts another turn in the same session after the provider rejects", async
 	const session = await createTediAgentAdapter({
 		sessionKey: "test-session",
 		deadline: new AbortController().signal,
+		readTurn: async () => null,
 		async call(method, input) {
 			if (method === "messages_read") return { messages: [] };
 			starts.push(input);
@@ -125,24 +127,17 @@ function fakeCloud(reads: { fail: number; pendingReads: number }) {
 						return { accepted: true, run_id: `tedi:mcp:${id}` };
 					}
 					signal?.throwIfAborted();
+					return { messages: sends.map((id) => ({ runId: `tedi:mcp:${id}` })) };
+				},
+				readTurn: async (runId: string) => {
 					if (reads.fail > 0) {
 						reads.fail--;
 						throw Object.assign(new Error("socket hang up"), {
 							code: "ECONNRESET",
 						});
 					}
-					if (!sends.length) return { messages: [] };
-					const done = reads.pendingReads-- <= 0;
-					return {
-						messages: [
-							{
-								role: "assistant",
-								runId: `tedi:mcp:${sends[0]}`,
-								status: done ? "completed" : "streaming",
-								text: done ? "Done" : undefined,
-							},
-						],
-					};
+					if (reads.pendingReads-- > 0) return null;
+					return { runId, status: "completed", text: "Done" };
 				},
 			};
 		},

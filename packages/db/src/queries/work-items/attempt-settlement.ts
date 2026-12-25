@@ -228,6 +228,7 @@ export async function settleWorkItemAttempt(
 			typeof activeBlock === "object" &&
 			!Array.isArray(activeBlock) &&
 			activeBlock.kind === "approval" &&
+			activeBlock.approvalSource !== "machine" &&
 			activeBlock.version === currentWork.version &&
 			typeof activeBlock.startedAt === "string" &&
 			activeBlock.startedAt < prior.startedAt

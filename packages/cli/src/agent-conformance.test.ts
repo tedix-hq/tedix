@@ -7,6 +7,7 @@ it("allows a retry without duplicate delivery when saving the send intent fails"
 	const adapter = createTediAgentAdapter({
 		sessionKey: "test",
 		deadline: new AbortController().signal,
+		readTurn: async () => null,
 		async call(method, input) {
 			if (method === "messages_read") return { messages: [] };
 			sends++;

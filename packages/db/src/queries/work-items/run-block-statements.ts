@@ -1,11 +1,14 @@
-import { jsonParameter, jsonWrite } from "../../core-store/pg-sql";
+import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import {
+	tediApprovalRequests,
+	tedis,
 	workApprovalProposals,
 	workInteractions,
 	workItemRelations,
 	workItems,
 } from "../../schema-pg/core";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
 import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
@@ -43,6 +46,7 @@ export async function buildWorkRunBlockStatements(
 		winner,
 	);
 	let detail = "";
+	let machineApproval = false;
 	let review: string | undefined;
 	let excludedExecutors: string[] = [];
 	let reroute = false;
@@ -68,7 +72,7 @@ export async function buildWorkRunBlockStatements(
 			break;
 		}
 		case "approval": {
-			const [approval] = await db
+			const [proposal] = await db
 				.select({
 					status: approvals.status,
 					resolvedAt: approvals.resolvedAt,
@@ -83,6 +87,15 @@ export async function buildWorkRunBlockStatements(
 						eq(approvals.id, block.proposalId),
 					),
 				);
+			const approval =
+				proposal ??
+				(await readAttemptMachineApproval(
+					db,
+					attempt,
+					block.proposalId,
+					settledAt,
+				));
+			machineApproval = !proposal && !!approval;
 			if (!approval)
 				throw new WorkFactoryError(
 					"NOT_READY",
@@ -93,6 +106,7 @@ export async function buildWorkRunBlockStatements(
 				approval.expiresAt <= settledAt ||
 				approval.status === "rejected" ||
 				approval.status === "cancelled" ||
+				approval.status === "expired" ||
 				(approval.status === "approved" &&
 					(approval.resolvedAt ?? "") < attempt.startedAt)
 			) {
@@ -249,6 +263,7 @@ export async function buildWorkRunBlockStatements(
 	}
 	const metadata = jsonWrite(items.metadata, ["runBlock"], {
 		...block,
+		...(machineApproval && { approvalSource: "machine" }),
 		detail,
 		version: item.version,
 		interactionId,
@@ -275,6 +290,48 @@ export async function buildWorkRunBlockStatements(
 			.where(workFence),
 	);
 	return statements;
+}
+
+/** A machine card is a tedi approval, not a Work proposal. Only this
+ * admitted session's own call during this Attempt can hold the Work. */
+async function readAttemptMachineApproval(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+	id: string,
+	settledAt: string,
+) {
+	const routing = attempt.metadata.routing;
+	if (!attempt.externalSessionKey?.startsWith("tedi:") || !isRecord(routing))
+		return;
+	const slug = routing.model ?? routing.configuredModel;
+	if (typeof slug !== "string" || !slug) return;
+	const cards = tediApprovalRequests;
+	const [card] = await db
+		.select({
+			status: cards.status,
+			resolvedAt: cards.resolvedAt,
+			expiresAt: cards.expiresAt,
+		})
+		.from(cards)
+		.innerJoin(
+			tedis,
+			and(eq(tedis.id, cards.tediId), eq(tedis.organizationId, cards.orgId)),
+		)
+		.where(
+			and(
+				eq(cards.id, id),
+				eq(cards.orgId, attempt.orgId),
+				eq(cards.actionType, HOME_MACHINE_WRITE_ACTION),
+				eq(tedis.slug, slug),
+				eq(
+					jsonRead(cards.payload, ["call", "commandChat"]),
+					attempt.externalSessionKey.slice("tedi:".length),
+				),
+				gte(cards.createdAt, attempt.startedAt),
+				lte(cards.createdAt, settledAt),
+			),
+		);
+	return card;
 }
 
 /** What the question gate decided, kept on the request for the owner digest and replay. */

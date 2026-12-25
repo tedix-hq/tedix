@@ -35,6 +35,7 @@ export function createTediAgentAdapter(provider: {
 		input: object,
 		signal?: AbortSignal,
 	): Promise<unknown>;
+	readTurn(runId: string, signal: AbortSignal): Promise<unknown>;
 	wait(ms: number, signal: AbortSignal): Promise<unknown>;
 }): AgentAdapter {
 	return {
@@ -93,9 +94,9 @@ export function createTediAgentAdapter(provider: {
 						signal.throwIfAborted();
 						await provider.wait(delay, signal);
 						signal.throwIfAborted();
-						let replies: Record<string, unknown>[];
+						let reply: unknown;
 						try {
-							replies = messages(await read());
+							reply = await provider.readTurn(turnId, signal);
 						} catch (error) {
 							signal.throwIfAborted();
 							const failure = agentFailure(error, "turn");
@@ -107,22 +108,23 @@ export function createTediAgentAdapter(provider: {
 							)
 								throw error;
 							// Observation is unavailable; the cloud turn has not failed.
-							delay = Math.min(delay * 2, 60_000);
+							delay = Math.min(delay * 2, 15_000);
 							continue;
 						}
 						signal.throwIfAborted();
 						delay = 3_000;
-						// The server returns the recent window oldest first.
-						const reply = replies
-							.reverse()
-							.find((m) => m.runId === turnId && m.role === "assistant");
 						events.push({ type: "session_status", status: "running" });
-						if (
-							!reply ||
-							reply.status === "pending" ||
-							reply.status === "streaming"
-						)
-							continue;
+						if (reply === null) continue;
+						if (!isRecord(reply) || reply.runId !== turnId)
+							throw new Error("Invalid Tedi turn observation");
+						if (reply.status === "canceled") {
+							events.push({
+								type: "turn_terminal",
+								turnId,
+								status: "interrupted",
+							});
+							return;
+						}
 						if (reply.status !== "completed" || typeof reply.text !== "string")
 							throw new Error(
 								`Tedi turn ${turnId} ended with ${reply.status}: ${reply.error ?? "no reply"}`,

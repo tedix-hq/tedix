@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { resolveStoredLoginAuth } from "./auth-resolve";
 import { resolveCodeResult } from "./code-result";
 import { fileDiscoveryCache } from "./discovery-cache";
@@ -27,6 +28,42 @@ const TURN_DEADLINE_MS = 60 * 60_000;
 const RUNTIME_EVENTS_INTERVAL_MS = 3_000;
 const RUNTIME_EVENTS_CALLABLE =
 	/^[A-Za-z_$][\w$]*\.list_cognitive_runtime_events$/;
+
+/** Read the terminal boundary and its answer without loading the lane brief or tool history. */
+export function tediTurnObservationCode(
+	callable: string,
+	conversationId: string,
+	runId: string,
+) {
+	if (!RUNTIME_EVENTS_CALLABLE.test(callable))
+		throw new Error("Invalid runtime events callable");
+	const scope = {
+		conversationId,
+		runId,
+		tediId: runId.split(":")[0],
+		limit: 1,
+	};
+	return `async () => {
+		const scope = ${codeModeLiteral(scope)};
+		const read = async (kind, fields) => {
+			const r = await ${callable}({ ...scope, kind, _fields: ["events.kind", "events.runId", "events.conversationId", ...fields] });
+			if (!Array.isArray(r?.events)) throw new Error("Invalid Tedi event response for " + kind);
+			const e = r.events[0];
+			if (e && (e.kind !== kind || e.runId !== scope.runId || e.conversationId !== scope.conversationId)) throw new Error("Mismatched Tedi event");
+			return e;
+		};
+		const [completed, failed, canceled] = await Promise.all([
+			read("run.completed", []), read("run.failed", ["events.payload.error"]), read("run.canceled", [])
+		]);
+		if (failed) return { runId: scope.runId, status: "failed", error: failed.payload?.error };
+		if (canceled) return { runId: scope.runId, status: "canceled" };
+		if (!completed) return null;
+		const reply = await read("message.completed", ["events.payload.role", "events.payload.content", "events.payload.text"]);
+		const text = reply?.payload?.content ?? reply?.payload?.text;
+		if (reply?.payload?.role !== "assistant" || typeof text !== "string") throw new Error("Completed Tedi run has no assistant answer");
+		return { runId: scope.runId, status: "completed", text };
+	}`;
+}
 
 /**
  * Project one tedi cognitive runtime event to a compact, masked step record.
@@ -85,7 +122,10 @@ export function tediRuntimeEventToStepRecord(
 }
 
 export function createRuntimeStepPoller(
-	readPage: (before?: string) => Promise<unknown>,
+	readPage: (
+		before: string | undefined,
+		signal: AbortSignal,
+	) => Promise<unknown>,
 	writeStep: (record: Record<string, unknown>) => void,
 	now = () => performance.now(),
 ) {
@@ -96,9 +136,11 @@ export function createRuntimeStepPoller(
 		if (!terminal && startedAt < nextPollAt) return;
 		nextPollAt = startedAt + RUNTIME_EVENTS_INTERVAL_MS;
 		let before: string | undefined;
+		const signal = AbortSignal.timeout(3_000);
 		try {
 			do {
-				const page = await readPage(before);
+				signal.throwIfAborted();
+				const page = await readPage(before, signal);
 				if (!isRecord(page) || !Array.isArray(page.events)) return;
 				const ordered = page.events.filter(isRecord).sort((a, b) => {
 					const seqA = typeof a.sequence === "number" ? a.sequence : 0;
@@ -216,23 +258,44 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 			);
 		}
 	};
-	const adapter = createTediAgentAdapter({
-		sessionKey,
-		deadline: signal,
-		wait: (ms, signal) => sleep(ms, undefined, { signal }),
-		call: (method, input, callSignal) =>
-			run(
-				method,
-				method === "messages_read"
-					? `async () => { const r = await ${namespace}.read_messages(${codeModeLiteral(input)}); if (!r || r.__tedix_truncated || !Array.isArray(r.messages)) throw new Error("Tedi messages unavailable"); return { messages: r.messages.map(m => ({ role: m.role, runId: m.runId, status: m.status, error: m.error, text: m.role === "assistant" ? m.text : undefined })) }; }`
-					: `async () => await ${namespace}.run_tedi_turn(${codeModeLiteral(input)})`,
-				callSignal,
-			),
-	});
-	const runtime = new AgentRuntime(adapter);
+	let session: Awaited<ReturnType<AgentRuntime["openSession"]>> | undefined;
 	let runId: string | undefined;
-	let session: Awaited<ReturnType<typeof runtime.openSession>> | undefined;
 	try {
+		const eventsCallable = await run(
+			"discover_runtime_events",
+			`async () => { const r = await discover.search({ query: "list_cognitive_runtime_events", limit: 3 }); return r.results.find(item => item.callable.endsWith(".list_cognitive_runtime_events") && item.authorized !== false)?.callable; }`,
+		);
+		if (
+			typeof eventsCallable !== "string" ||
+			!RUNTIME_EVENTS_CALLABLE.test(eventsCallable)
+		)
+			throw new Error(
+				"Cannot observe tedi turns: list_cognitive_runtime_events is required",
+			);
+		const conversationId = buildTediConversationId({
+			tediRef: slug,
+			sessionKey,
+		});
+		const adapter = createTediAgentAdapter({
+			sessionKey,
+			deadline: signal,
+			wait: (ms, signal) => sleep(ms, undefined, { signal }),
+			readTurn: (turnId, signal) =>
+				run(
+					"read_turn",
+					tediTurnObservationCode(eventsCallable, conversationId, turnId),
+					signal,
+				),
+			call: (method, input, callSignal) =>
+				run(
+					method,
+					method === "messages_read"
+						? `async () => { const r = await ${namespace}.read_messages(${codeModeLiteral(input)}); if (!r || r.__tedix_truncated || !Array.isArray(r.messages)) throw new Error("Tedi messages unavailable"); return { messages: r.messages.map(m => ({ role: m.role, runId: m.runId, status: m.status, error: m.error, text: m.role === "assistant" ? m.text : undefined })) }; }`
+						: `async () => await ${namespace}.run_tedi_turn(${codeModeLiteral(input)})`,
+					callSignal,
+				),
+		});
+		const runtime = new AgentRuntime(adapter);
 		session = await runtime.openSession({
 			cwd: process.cwd(),
 			model: slug,
@@ -248,23 +311,10 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 		runId = session.snapshot().pending!.turnId!;
 		const stepLogPath = process.env.TEDIX_LANE_STEP_LOG;
 		const tediId = runId.includes(":") ? runId.split(":")[0] : undefined;
-		let eventsCallable: string | undefined;
-		if (stepLogPath && tediId) {
-			try {
-				const found = await run(
-					"discover_runtime_events",
-					`async () => { const r = await discover.search({ query: "list_cognitive_runtime_events", limit: 3 }); const list = (r && r.results) || []; const hit = list.find((item) => item && typeof item.callable === "string" && item.callable.endsWith(".list_cognitive_runtime_events") && item.authorized !== false); return hit ? hit.callable : null; }`,
-				);
-				if (typeof found === "string" && RUNTIME_EVENTS_CALLABLE.test(found))
-					eventsCallable = found;
-			} catch {
-				/* Step polling is best-effort and never blocks the tedi turn. */
-			}
-		}
 		const pollRuntimeSteps =
-			stepLogPath && tediId && eventsCallable
+			stepLogPath && tediId
 				? createRuntimeStepPoller(
-						(before) =>
+						(before, stepSignal) =>
 							run(
 								"list_cognitive_runtime_events",
 								`async () => {
@@ -286,6 +336,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 									}).filter(Boolean);
 									return { events, nextBefore: r?.nextBefore };
 								}`,
+								AbortSignal.any([signal, stepSignal]),
 							),
 						(record) =>
 							appendFileSync(stepLogPath, JSON.stringify(record) + "\n", {

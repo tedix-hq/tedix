@@ -1,5 +1,6 @@
 import { booleanValue, jsonRead } from "../../core-store/pg-sql";
 import {
+	tediApprovalRequests,
 	tedis,
 	workApprovalProposals,
 	workEvidence,
@@ -9,6 +10,7 @@ import {
 } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";
 import { preferredVerificationDelegate } from "./approval-actors";
@@ -43,7 +45,12 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 					AND (CASE dependency.disposition WHEN 'completed' THEN dependency.completed_at
 						ELSE dependency.cancelled_at END) >= ${field("startedAt")}
 			) THEN ${field("detail")} END
-			WHEN 'approval' THEN CASE WHEN NOT EXISTS (
+			WHEN 'approval' THEN CASE WHEN ${field("approvalSource")} = 'machine' THEN CASE WHEN NOT EXISTS (
+				SELECT 1 FROM ${tediApprovalRequests} card WHERE card.org_id = ${item.orgId}
+					AND card.id = ${field("proposalId")} AND card.action_type = ${HOME_MACHINE_WRITE_ACTION}
+					AND card.status = 'approved' AND card.resolved_at >= ${field("startedAt")}
+					AND card.resolved_at < card.expires_at
+			) THEN ${field("detail")} END WHEN NOT EXISTS (
 				SELECT 1 FROM ${approvals} approval WHERE approval.org_id = ${item.orgId}
 					AND approval.work_item_id = ${item.id} AND approval.id = ${field("proposalId")}
 					AND approval.work_item_version = ${item.version} AND approval.status = 'approved'

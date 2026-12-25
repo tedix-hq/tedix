@@ -267,7 +267,10 @@ export function mapRunOutcome(
 		}
 		if (result?.outcome === "blocked") {
 			receipt.outcome = "cancelled";
-			receipt.note = `Waiting on a ${result.blocked.kind} blocker. Work remains open.`;
+			receipt.note =
+				result.blocked.kind === "approval"
+					? `Waiting for approval ${result.blocked.proposalId}. Work remains open.`
+					: `Waiting on a ${result.blocked.kind} blocker. Work remains open.`;
 		}
 		if (result?.outcome === "deferred") {
 			receipt.outcome = "cancelled";
