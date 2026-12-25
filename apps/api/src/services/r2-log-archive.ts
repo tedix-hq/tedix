@@ -6,6 +6,10 @@
  * and one matching `.receipt.json` manifest per tenant owner under
  * `pg-archive/v1/<table>/<ownerId>/<YYYY-MM>/<partitionId>.parquet`.
  *
+ * Sealed logs databases are converted offline instead
+ * (`packages/db/scripts/sealed-log-archive.ts`) into many chunks a month, with
+ * one catalog that says which chunks a read has to open.
+ *
  * Readers use `createR2ParquetLogArchiveSource(bucket)` (always wrapped with
  * `createTenantLogArchiveReader`) so unverified or mismatched partitions are
  * never served and cross-tenant reads are rejected.
@@ -36,6 +40,7 @@ import {
 import {
 	LOG_ARCHIVE_FORMAT,
 	type LogArchiveAuthorizer,
+	type LogArchiveFilters,
 	type LogArchivePage,
 	type LogArchivePartition,
 	type LogArchiveRange,
@@ -45,8 +50,20 @@ import {
 	type LogArchiveSource,
 	createTenantLogArchiveReader,
 	logArchiveRemovalBlocker,
-	readableLogArchivePartitions,
 } from "@tedix/db/utils/log-archive";
+import {
+	countLogArchiveChunks,
+	findLogArchiveKey,
+	LOG_ARCHIVE_CATALOG_SUFFIX,
+	type LogArchiveCatalog,
+	logArchiveCatalogKey,
+	logArchiveChunkPartition,
+	logArchiveKeyBucket,
+	logArchiveKeysKey,
+	logArchiveKeyText,
+	logArchiveObjectPath,
+	matchesLogArchiveFilter,
+} from "@tedix/db/utils/log-archive-catalog";
 import { compareLogText } from "@tedix/db/utils/log-store";
 import { decodeParquet } from "@tedix/db/utils/parquet";
 import { encodeParquet } from "@tedix/db/utils/parquet-encode";
@@ -61,7 +78,7 @@ export function pgArchiveObjectKey(
 	month: string,
 	partitionId: string,
 ): string {
-	return `${PG_ARCHIVE_PREFIX}${table}/${encodeURIComponent(ownerId)}/${month}/${encodeURIComponent(partitionId)}.parquet`;
+	return `${logArchiveObjectPath(table, ownerId, month, partitionId)}.parquet`;
 }
 
 export function pgArchiveReceiptKey(
@@ -70,7 +87,7 @@ export function pgArchiveReceiptKey(
 	month: string,
 	partitionId: string,
 ): string {
-	return `${PG_ARCHIVE_PREFIX}${table}/${encodeURIComponent(ownerId)}/${month}/${encodeURIComponent(partitionId)}.receipt.json`;
+	return `${logArchiveObjectPath(table, ownerId, month, partitionId)}.receipt.json`;
 }
 
 /**
@@ -232,94 +249,222 @@ function normalizeBoundForCompare(
 	return bound;
 }
 
+/** One readable Parquet object, with its catalog position when it has one. */
+interface ArchiveEntry {
+	partition: LogArchivePartition;
+	catalog?: LogArchiveCatalog;
+	position: number;
+	/** Every row's timestamp lies in `[lower, upper]`. */
+	lower: string;
+	upper: string;
+}
+
+function parseReceiptManifest(
+	key: string,
+	scope: LogArchiveScope,
+	text: string,
+): ArchiveEntry[] {
+	let parsed: LogArchivePartition;
+	try {
+		parsed = JSON.parse(text) as LogArchivePartition;
+	} catch {
+		// Ignore corrupt manifests; logArchiveRemovalBlocker never admits them.
+		return [];
+	}
+	if (
+		parsed?.table !== scope.table ||
+		parsed.ownerId !== scope.ownerId ||
+		!/^\d{4}-(0[1-9]|1[0-2])$/.test(parsed.month) ||
+		key !==
+			pgArchiveReceiptKey(
+				scope.table,
+				scope.ownerId,
+				parsed.month,
+				parsed.id,
+			) ||
+		parsed.objectKey !==
+			pgArchiveObjectKey(scope.table, scope.ownerId, parsed.month, parsed.id)
+	)
+		return [];
+	return [
+		{ partition: parsed, position: 0, lower: parsed.from, upper: parsed.to },
+	];
+}
+
+/** A catalog stands for a whole month, so a bad one fails the read instead of hiding it. */
+function parseCatalog(
+	key: string,
+	scope: LogArchiveScope,
+	text: string,
+): ArchiveEntry[] {
+	const catalog = JSON.parse(text) as LogArchiveCatalog;
+	if (
+		catalog.version !== 1 ||
+		catalog.table !== scope.table ||
+		catalog.ownerId !== scope.ownerId ||
+		logArchiveCatalogKey(catalog) !== key
+	)
+		throw new Error(`Invalid log archive catalog: ${key}`);
+	return catalog.chunks.map(({ min, max }, position) => ({
+		partition: logArchiveChunkPartition(catalog, position),
+		catalog,
+		position,
+		lower: min,
+		upper: max,
+	}));
+}
+
 /**
  * Create a tenant-enforced `LogArchiveSource` backed by R2 Parquet partitions
- * written by `writeR2ParquetArchivePartition`.
+ * written by `writeR2ParquetArchivePartition` or the sealed-database converter.
  */
 export function createR2ParquetLogArchiveSource(
 	bucket: R2Bucket,
 	authorize: LogArchiveAuthorizer = () => {},
 ): LogArchiveSource {
-	const listPartitions = async (
+	// Every page lists the directory again, so new archives show at once. Only
+	// the parsed manifests are kept, by version, for a request's later pages.
+	const manifests = new Map<string, Promise<ArchiveEntry[]>>();
+
+	const readManifest = (
+		{ key, etag }: Pick<R2Object, "key" | "etag">,
+		scope: LogArchiveScope,
+	): Promise<ArchiveEntry[]> => {
+		const version = `${key}\u0000${etag}`;
+		let entries = manifests.get(version);
+		if (!entries) {
+			entries = (async () => {
+				const object = await bucket.get(key);
+				if (!object) return [];
+				const parse = key.endsWith(LOG_ARCHIVE_CATALOG_SUFFIX)
+					? parseCatalog
+					: parseReceiptManifest;
+				return parse(key, scope, await object.text());
+			})();
+			manifests.set(version, entries);
+			entries.catch(() => manifests.delete(version));
+		}
+		return entries;
+	};
+
+	const listEntries = async (
 		scope: LogArchiveScope,
 		range: LogArchiveRange = {},
-	): Promise<readonly LogArchivePartition[]> => {
+	): Promise<ArchiveEntry[]> => {
 		const prefix = `${PG_ARCHIVE_PREFIX}${scope.table}/${encodeURIComponent(scope.ownerId)}/`;
-		const partitions: LogArchivePartition[] = [];
-		const readManifest = async (key: string) => {
-			const obj = await bucket.get(key);
-			if (!obj) return;
-			const text = await obj.text();
-			try {
-				const parsed = JSON.parse(text) as LogArchivePartition;
-				if (
-					parsed &&
-					parsed.table === scope.table &&
-					parsed.ownerId === scope.ownerId &&
-					/^\d{4}-(0[1-9]|1[0-2])$/.test(parsed.month) &&
-					obj.key ===
-						pgArchiveReceiptKey(
-							scope.table,
-							scope.ownerId,
-							parsed.month,
-							parsed.id,
-						) &&
-					parsed.objectKey ===
-						pgArchiveObjectKey(
-							scope.table,
-							scope.ownerId,
-							parsed.month,
-							parsed.id,
-						)
-				) {
-					if (range.to && parsed.from >= range.to) return;
-					if (range.from && parsed.to <= range.from) return;
-					partitions.push(parsed);
-				}
-			} catch {
-				// Ignore corrupt manifests; logArchiveRemovalBlocker never admits them.
-			}
-		};
+		const entries: ArchiveEntry[] = [];
 		let cursor: string | undefined;
 		do {
 			const listed = await bucket.list({ prefix, cursor });
-			const keys = listed.objects
-				.map((obj) => obj.key)
-				.filter((key) => {
-					const month = key.slice(prefix.length, prefix.length + 7);
-					return (
-						key.endsWith(".receipt.json") &&
-						(!range.from || month >= range.from.slice(0, 7)) &&
-						(!range.to || month <= range.to.slice(0, 7))
-					);
-				});
-			for (let i = 0; i < keys.length; i += 16)
-				await Promise.all(keys.slice(i, i + 16).map(readManifest));
+			const objects = listed.objects.filter(({ key }) => {
+				const month = key.slice(prefix.length, prefix.length + 7);
+				return (
+					(key.endsWith(".receipt.json") ||
+						key.endsWith(LOG_ARCHIVE_CATALOG_SUFFIX)) &&
+					(!range.from || month >= range.from.slice(0, 7)) &&
+					(!range.to || month <= range.to.slice(0, 7))
+				);
+			});
+			for (let i = 0; i < objects.length; i += 16)
+				entries.push(
+					...(
+						await Promise.all(
+							objects
+								.slice(i, i + 16)
+								.map((object) => readManifest(object, scope)),
+						)
+					).flat(),
+				);
 			cursor = listed.truncated ? listed.cursor : undefined;
 		} while (cursor);
-		partitions.sort(
-			(a, b) => a.month.localeCompare(b.month) || a.id.localeCompare(b.id),
+		return entries.filter(
+			({ partition }) =>
+				!(range.to && partition.from >= range.to) &&
+				!(range.from && partition.to <= range.from),
 		);
-		return partitions;
+	};
+
+	/** Chunks a catalog's key object records for the filtered IDs, or null when it has none to look up. */
+	const findKeyedChunks = async (
+		catalog: LogArchiveCatalog,
+		filters: LogArchiveFilters,
+	): Promise<Set<number> | null> => {
+		const { columns, buckets } = catalog.keys;
+		const column = columns.find((name) => filters[name]?.in);
+		if (column === undefined) return null;
+		const positions = await Promise.all(
+			filters[column]!.in!.map(async (value) => {
+				const hash = await sha256Hex(logArchiveKeyText(column, value));
+				const index = logArchiveKeyBucket(hash, buckets.length);
+				const bucketRange = buckets[index];
+				if (!bucketRange?.bytes) return [];
+				const offset = buckets
+					.slice(0, index)
+					.reduce((sum, { bytes }) => sum + bytes, 0);
+				const key = logArchiveKeysKey(catalog);
+				const object = await bucket.get(key, {
+					range: { offset, length: bucketRange.bytes },
+				});
+				const bytes = object && new Uint8Array(await object.arrayBuffer());
+				// A damaged index must not read as "no such row".
+				if (
+					!bytes ||
+					`sha256:${await sha256Hex(bytes)}` !== bucketRange.checksum
+				)
+					throw new Error(`Log archive keys do not match: ${key}`);
+				return findLogArchiveKey(bytes, hash);
+			}),
+		);
+		return new Set(positions.flat());
+	};
+
+	/** Rows of each entry that can match, or undefined when only its data can tell. */
+	const countMatches = async (
+		entries: readonly ArchiveEntry[],
+		filters: LogArchiveFilters,
+	) => {
+		if (Object.keys(filters).length === 0)
+			return (entry: ArchiveEntry): number | undefined =>
+				entry.partition.rowCount;
+		const catalogs = new Set(
+			entries.flatMap(({ catalog }) => (catalog ? [catalog] : [])),
+		);
+		const answers = new Map(
+			await Promise.all(
+				[...catalogs].map(
+					async (catalog) =>
+						[
+							catalog,
+							{
+								...countLogArchiveChunks(catalog, filters),
+								keyed: await findKeyedChunks(catalog, filters),
+							},
+						] as const,
+				),
+			),
+		);
+		return ({ catalog, position }: ArchiveEntry): number | undefined => {
+			const answer = catalog && answers.get(catalog);
+			if (!answer) return undefined;
+			if (answer.keyed && !answer.keyed.has(position)) return 0;
+			const count = answer.counts[position]!;
+			return answer.exact || count === 0 ? count : undefined;
+		};
 	};
 
 	const rawSource: LogArchiveSource = {
-		listPartitions,
+		async listPartitions(scope, range) {
+			return (await listEntries(scope, range))
+				.map(({ partition }) => partition)
+				.sort(
+					(a, b) => a.month.localeCompare(b.month) || a.id.localeCompare(b.id),
+				);
+		},
 		async receipt(partition) {
-			const key = pgArchiveReceiptKey(
-				partition.table,
-				partition.ownerId,
-				partition.month,
-				partition.id,
+			const entry = (await listEntries(partition, partition)).find(
+				(candidate) => candidate.partition.id === partition.id,
 			);
-			const obj = await bucket.get(key);
-			if (!obj) return null;
-			try {
-				const parsed = JSON.parse(await obj.text()) as LogArchivePartition;
-				return parsed.receipt ?? null;
-			} catch {
-				return null;
-			}
+			return entry?.partition.receipt ?? null;
 		},
 		async readPage<T = Record<string, unknown>>(
 			request: LogArchiveReadRequest,
@@ -339,49 +484,75 @@ export function createR2ParquetLogArchiveSource(
 
 			const fromBound = normalizeBoundForCompare(partSpec, request.from);
 			const toBound = normalizeBoundForCompare(partSpec, request.to);
-			const all = await listPartitions(request, {
-				from: fromBound,
-				to: toBound,
-			});
-			const verified = readableLogArchivePartitions(all, {
-				from: fromBound,
-				to: toBound,
-			});
-			const selected = request.partitionIds
-				? verified.filter((p) => request.partitionIds!.includes(p.id))
-				: verified;
+			const requested =
+				request.partitionIds && new Set<string>(request.partitionIds);
+			const selected = (
+				await listEntries(request, { from: fromBound, to: toBound })
+			).filter(
+				({ partition, lower, upper }) =>
+					logArchiveRemovalBlocker(partition) === null &&
+					(!requested || requested.has(partition.id)) &&
+					!(toBound && lower > toBound) &&
+					!(fromBound && upper < fromBound),
+			);
 			if (selected.length === 0) return { rows: [], hasMore: false };
 
-			const orderedPartitions = [...selected].sort((a, b) =>
-				request.order === "desc"
-					? b.month.localeCompare(a.month) || b.id.localeCompare(a.id)
-					: a.month.localeCompare(b.month) || a.id.localeCompare(b.id),
+			const desc = request.order === "desc";
+			// In this order, no later object can hold a row before `upper` (`lower`
+			// when ascending) of the one at hand, so a full page ends the scan.
+			selected.sort(
+				(a, b) =>
+					(desc
+						? compareLogText(b.upper, a.upper)
+						: compareLogText(a.lower, b.lower)) ||
+					compareLogText(a.partition.id, b.partition.id),
 			);
 
 			const parsedCursor = parseArchiveCursor(request.cursor);
 			const limit = Math.max(0, request.limit);
-			const matched: Array<{ ts: string; id: string; hydrated: T }> = [];
-			const filters =
-				request.auditSearch && Object.entries(request.auditSearch);
+			const matched: Array<{
+				ts: string;
+				id: string;
+				raw: Record<string, JsonValue>;
+			}> = [];
+			const filters = request.filters ?? {};
+			const conditions = Object.entries(filters);
+			const matchesIn = await countMatches(selected, filters);
 			let total = 0;
 			const compareText =
 				request.binaryIdOrder || request.table === "kernel_runtime_events"
 					? compareLogText
 					: (a: string, b: string) => a.localeCompare(b);
 
-			const sign = request.order === "desc" ? -1 : 1;
+			const sign = desc ? -1 : 1;
 			const sortPage = () =>
 				matched.sort(
 					(a, b) => sign * (compareText(a.ts, b.ts) || compareText(a.id, b.id)),
 				);
-			for (const [index, part] of orderedPartitions.entries()) {
-				// A later month in scan order cannot change a page that already has a lookahead row.
-				if (
-					!filters &&
-					matched.length > limit &&
-					part.month !== orderedPartitions[index - 1]?.month
-				)
-					break;
+			for (const entry of selected) {
+				const { partition: part, lower, upper } = entry;
+				const matches = matchesIn(entry);
+				if (matches === 0) continue;
+				// A page is settled once its lookahead row precedes everything left.
+				const lookahead = matched[limit];
+				const settled =
+					lookahead !== undefined &&
+					(desc ? upper < lookahead.ts : lower > lookahead.ts);
+				const beforeCursor =
+					parsedCursor !== null &&
+					(desc
+						? lower > parsedCursor.timestamp
+						: upper < parsedCursor.timestamp);
+				const counted =
+					!request.withTotal ||
+					(matches !== undefined &&
+						(!fromBound || lower >= fromBound) &&
+						(!toBound || upper <= toBound));
+				if (counted && request.withTotal) total += matches!;
+				if (counted && (settled || beforeCursor)) {
+					if (settled && !request.withTotal) break;
+					continue;
+				}
 
 				const obj = await bucket.get(part.objectKey);
 				if (!obj) continue;
@@ -403,29 +574,22 @@ export function createR2ParquetLogArchiveSource(
 					const id = String(raw.id ?? "");
 					if (fromBound && ts < fromBound) continue;
 					if (toBound && ts > toBound) continue;
-					if (filters) {
-						if (
-							filters.some(
-								([column, value]) =>
-									value !== undefined && raw[column] !== value,
-							)
+					if (
+						!conditions.every(([column, filter]) =>
+							matchesLogArchiveFilter(filter, raw[column]),
 						)
-							continue;
-						total++;
-					}
+					)
+						continue;
+					if (!counted) total++;
 					if (parsedCursor) {
 						const cmp =
 							compareText(ts, parsedCursor.timestamp) ||
 							compareText(id, parsedCursor.id);
-						if (request.order === "desc" ? cmp >= 0 : cmp <= 0) continue;
+						if (desc ? cmp >= 0 : cmp <= 0) continue;
 					}
-					matched.push({
-						ts,
-						id,
-						hydrated: hydrateRetentionArchiveRow(tableSpec, raw) as T,
-					});
+					matched.push({ ts, id, raw });
 				}
-				if (matched.length > limit + 1) {
+				if (matched.length > limit) {
 					sortPage();
 					matched.length = limit + 1;
 				}
@@ -437,8 +601,10 @@ export function createR2ParquetLogArchiveSource(
 			const page = matched.slice(0, limit);
 			const last = page[page.length - 1];
 			return {
-				rows: page.map((item) => item.hydrated),
-				...(filters ? { total } : {}),
+				rows: page.map(
+					({ raw }) => hydrateRetentionArchiveRow(tableSpec, raw) as T,
+				),
+				...(request.withTotal ? { total } : {}),
 				hasMore,
 				...(hasMore && last
 					? { nextCursor: formatArchiveCursor(last.ts, last.id) }

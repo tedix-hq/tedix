@@ -61,6 +61,12 @@ export interface LogArchivePartition {
 	receipt: LogArchiveReceipt | null;
 }
 
+/** Accepted (`in`) or excluded (`notIn`) values per physical column. */
+export type LogArchiveFilters = Record<
+	string,
+	{ in?: readonly string[]; notIn?: readonly string[] }
+>;
+
 export interface LogArchiveReadRequest
 	extends LogArchiveScope, LogArchiveRange {
 	/** Opaque source cursor; sources must not reinterpret it across owners. */
@@ -71,13 +77,10 @@ export interface LogArchiveReadRequest
 	order: "asc" | "desc";
 	/** Daily audit exports use the bytewise ID order of the live SQL cursor. */
 	binaryIdOrder?: boolean;
-	/** Count the matching audit rows before applying cursor and limit. */
-	auditSearch?: Partial<
-		Record<
-			"actor_id" | "actor_type" | "action" | "resource_type" | "resource_id",
-			string
-		>
-	>;
+	/** Conditions on physical columns; every one must hold. */
+	filters?: LogArchiveFilters;
+	/** Also count the matching rows, before applying cursor and limit. */
+	withTotal?: boolean;
 }
 
 export interface LogArchivePage<T = Record<string, unknown>> {
@@ -95,8 +98,8 @@ export interface LogArchiveSource {
 	): Promise<readonly LogArchivePartition[]>;
 	/**
 	 * Read one page. Implementations MUST apply the same tenant scope, time
-	 * range, cursor, and order as the Postgres readers, and MUST NOT return rows
-	 * for a partition whose receipt is missing or does not verify.
+	 * range, filters, cursor, and order as the Postgres readers, and MUST NOT
+	 * return rows for a partition whose receipt is missing or does not verify.
 	 */
 	readPage<T = Record<string, unknown>>(
 		request: LogArchiveReadRequest,
@@ -105,20 +108,28 @@ export interface LogArchiveSource {
 	receipt(partition: LogArchivePartition): Promise<LogArchiveReceipt | null>;
 }
 
-export async function* readLogArchivePages<T>(
+/**
+ * First archived row that `matches`, newest first. `filters` lets an indexed
+ * source open only the chunks that can hold the row.
+ */
+export async function findLogArchiveRow<T>(
 	sources: readonly LogArchiveSource[],
-	scope: LogArchiveScope & LogArchiveRange,
-) {
+	scope: LogArchiveScope,
+	matches: (row: T) => boolean,
+	filters?: LogArchiveFilters,
+): Promise<T | undefined> {
 	for (const source of sources) {
 		let cursor: string | undefined;
 		for (;;) {
 			const page = await source.readPage<T>({
 				...scope,
+				filters,
 				cursor,
-				limit: 1000,
+				limit: filters ? 1 : 1000,
 				order: "desc",
 			});
-			yield page.rows;
+			const row = page.rows.find(matches);
+			if (row !== undefined) return row;
 			if (!page.hasMore) break;
 			if (!page.nextCursor || page.nextCursor === cursor)
 				throw new Error(
@@ -126,17 +137,6 @@ export async function* readLogArchivePages<T>(
 				);
 			cursor = page.nextCursor;
 		}
-	}
-}
-
-export async function findLogArchiveRow<T>(
-	sources: readonly LogArchiveSource[],
-	scope: LogArchiveScope,
-	matches: (row: T) => boolean,
-): Promise<T | undefined> {
-	for await (const rows of readLogArchivePages<T>(sources, scope)) {
-		const row = rows.find(matches);
-		if (row !== undefined) return row;
 	}
 	return undefined;
 }

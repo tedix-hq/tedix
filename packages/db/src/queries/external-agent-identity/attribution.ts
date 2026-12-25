@@ -84,6 +84,14 @@ async function readAttribution(
 					row.targetId === key.targetId &&
 					row.role === key.role &&
 					row.principalId === key.principalId),
+		"id" in key
+			? { id: { in: [key.id] } }
+			: {
+					target_type: { in: [key.targetType] },
+					target_id: { in: [key.targetId] },
+					role: { in: [key.role] },
+					principal_id: { in: [key.principalId] },
+				},
 	);
 }
 

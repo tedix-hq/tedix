@@ -19,7 +19,6 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { getLogStores } from "../../log-stores";
-import { readLogArchivePages } from "../../utils/log-archive";
 import { overlappingLogPartitions } from "../../utils/log-store";
 import {
 	externalAgentAttributions as attributions,
@@ -117,23 +116,30 @@ export async function activeExternalPrincipalIds(
 		),
 	);
 	const latest = mergeActivity([...core, ...logs.flat()]);
-	for await (const rows of readLogArchivePages<
-		typeof attributions.$inferSelect
-	>(getLogStores(db)?.archives ?? [], {
-		table: "external_agent_attributions",
-		ownerId: params.organizationId,
-		from: params.periodStart,
-		to: params.periodEnd,
-	})) {
-		for (const row of rows) {
-			if (
-				row.organizationId === params.organizationId &&
-				row.occurredAt >= params.periodStart &&
-				row.occurredAt < params.periodEnd &&
-				row.occurredAt > (latest.get(row.principalId) ?? "")
-			) {
+	// The newest row of each principal, one principal at a time, so an indexed
+	// archive opens a chunk or two per principal instead of the whole period.
+	for (const source of getLogStores(db)?.archives ?? []) {
+		const seen: string[] = [];
+		for (;;) {
+			const {
+				rows: [row],
+			} = await source.readPage<typeof attributions.$inferSelect>({
+				table: "external_agent_attributions",
+				ownerId: params.organizationId,
+				from: params.periodStart,
+				to: params.periodEnd,
+				// Rows at the period's end belong to the next period.
+				cursor: `${params.periodEnd}\u0000`,
+				filters: { principal_id: { notIn: seen } },
+				limit: 1,
+				order: "desc",
+			});
+			if (!row) break;
+			if (seen.includes(row.principalId))
+				throw new Error("Log archive ignored its principal filter");
+			seen.push(row.principalId);
+			if (row.occurredAt > (latest.get(row.principalId) ?? ""))
 				latest.set(row.principalId, row.occurredAt);
-			}
 		}
 	}
 	return latest;

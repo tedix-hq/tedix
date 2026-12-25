@@ -18,10 +18,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { auditEvents } from "../../schema/audit-events";
 import { auditSqlFor } from "../analytics-audit/store-sql";
 import { chunkForBoundParams } from "../../utils/batch";
-import type {
-	LogArchiveReadRequest,
-	LogArchiveSource,
-} from "../../utils/log-archive";
+import type { LogArchiveFilters } from "../../utils/log-archive";
 import { compareTimestampId, mergeLogStoreRows } from "../../utils/log-store";
 import { readAuditStores } from "../audit-delivery/read";
 import { auditReadColumns, auditReadTable } from "../audit-delivery/tables";
@@ -129,35 +126,15 @@ export async function readAuditDailyExportPage(
 	return (await queryAuditEvents(db, options, true)).data;
 }
 
-async function readMatchingAuditArchiveRows(
-	source: LogArchiveSource,
-	request: Omit<LogArchiveReadRequest, "table" | "order">,
-	matches: (row: typeof auditEvents.$inferSelect) => boolean,
-) {
-	const rows: (typeof auditEvents.$inferSelect)[] = [];
-	let cursor = request.cursor;
-	while (rows.length < request.limit) {
-		const page = await source.readPage<typeof auditEvents.$inferSelect>({
-			...request,
-			table: "audit_events",
-			order: "desc",
-			cursor,
-			// Small result pages can still contain long runs of non-matching rows.
-			limit: Math.max(request.limit, 100),
-		});
-		if (request.auditSearch && page.total !== undefined)
-			return { rows: page.rows.slice(0, request.limit), total: page.total };
-		for (const row of page.rows) {
-			if (!matches(row)) continue;
-			rows.push(row);
-			if (rows.length === request.limit) return { rows, total: rows.length };
-		}
-		if (!page.hasMore) break;
-		if (page.nextCursor === undefined || page.nextCursor === cursor)
-			throw new Error("Audit archive page did not advance its cursor");
-		cursor = page.nextCursor;
-	}
-	return { rows, total: rows.length };
+/** Archive filters for the given physical columns; undefined ones do not filter. */
+function auditArchiveFilters(
+	columns: Record<string, string | readonly string[] | undefined>,
+): LogArchiveFilters {
+	return Object.fromEntries(
+		Object.entries(columns).flatMap(([column, value]) =>
+			value === undefined ? [] : [[column, { in: [value].flat() }]],
+		),
+	);
 }
 
 async function queryAuditEvents(
@@ -197,39 +174,35 @@ async function queryAuditEvents(
 	if (pages) {
 		const archivePages = await Promise.all(
 			archives.map((source) =>
-				readMatchingAuditArchiveRows(
-					source,
-					{
-						ownerId: organizationId,
-						binaryIdOrder: dailyExport,
-						auditSearch: dailyExport
-							? undefined
-							: {
-									actor_id: options.actorId,
-									actor_type: options.actorType,
-									action: options.action,
-									resource_type: options.resourceType,
-									resource_id: options.resourceId,
-								},
-						from: options.startDate,
-						to: options.endDate,
-						cursor: options.cursor
-							? `${options.cursor.timestamp}\u0000${options.cursor.id}`
-							: undefined,
-						limit: limit + offset,
-					},
-					(row) =>
-						(!options.actorId || row.actorId === options.actorId) &&
-						(!options.actorType || row.actorType === options.actorType) &&
-						(!options.action || row.action === options.action) &&
-						(!options.resourceType ||
-							row.resourceType === options.resourceType) &&
-						(!options.resourceId || row.resourceId === options.resourceId),
-				),
+				source.readPage<typeof auditEvents.$inferSelect>({
+					table: "audit_events",
+					ownerId: organizationId,
+					order: "desc",
+					binaryIdOrder: dailyExport,
+					filters: auditArchiveFilters({
+						actor_id: options.actorId || undefined,
+						actor_type: options.actorType || undefined,
+						action: options.action || undefined,
+						resource_type: options.resourceType || undefined,
+						resource_id: options.resourceId || undefined,
+					}),
+					withTotal: !dailyExport,
+					from: options.startDate,
+					// A whole-second end still includes that second's rows, also at a
+					// month's start, where the archive's own upper bound is exclusive.
+					to:
+						endMs % 1000 === 0
+							? new Date(endMs + 1).toISOString()
+							: options.endDate,
+					cursor: options.cursor
+						? `${options.cursor.timestamp}\u0000${options.cursor.id}`
+						: undefined,
+					limit: limit + offset,
+				}),
 			),
 		);
 		const archiveTotal = archivePages.reduce(
-			(sum, page) => sum + page.total,
+			(sum, page) => sum + (page.total ?? 0),
 			0,
 		);
 		return {
@@ -358,14 +331,17 @@ export async function getAuditEventsByResource(
 	if (pages) {
 		const archivePages = await Promise.all(
 			archives.map((source) =>
-				readMatchingAuditArchiveRows(
-					source,
-					{ ownerId: organizationId, limit },
-					(row) =>
-						row.resourceType === resourceType &&
-						row.resourceId === resourceId &&
-						(!actions || actions.includes(row.action)),
-				),
+				source.readPage<typeof auditEvents.$inferSelect>({
+					table: "audit_events",
+					ownerId: organizationId,
+					order: "desc",
+					filters: auditArchiveFilters({
+						resource_type: resourceType,
+						resource_id: resourceId,
+						action: actions,
+					}),
+					limit,
+				}),
 			),
 		);
 		return mergeLogStoreRows(

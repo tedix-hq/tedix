@@ -13,7 +13,9 @@ import { renderLogsDbSchema } from "../../../../packages/db/scripts/logs-db-sche
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
+import { readAuditEventById } from "../../../../packages/db/src/queries/audit-delivery/read";
 import {
+	getAuditEventsByResource,
 	readAuditDailyExportPage,
 	searchAuditEvents,
 } from "@tedix/db/queries/audit/search";
@@ -65,6 +67,7 @@ function createMemoryR2() {
 	const store = new Map<string, StoredObject>();
 	const toR2Object = (key: string, entry: StoredObject) => ({
 		key,
+		etag: entry.sha256,
 		size: entry.body.byteLength,
 		checksums: { toJSON: () => ({ sha256: entry.sha256 }) },
 		async arrayBuffer() {
@@ -94,8 +97,15 @@ function createMemoryR2() {
 		async head(key: string) {
 			return get(key);
 		},
-		async get(key: string) {
-			return get(key);
+		async get(key: string, options?: { range: R2Range & { length: number } }) {
+			const entry = store.get(key);
+			if (!entry || !options) return get(key);
+			const { offset = 0, length } = options.range as {
+				offset?: number;
+				length: number;
+			};
+			const body = entry.body.slice(offset, offset + length);
+			return toR2Object(key, { ...entry, body });
 		},
 		async list({ prefix = "" } = {}) {
 			const objects = [...store.entries()]
@@ -206,27 +216,72 @@ const kernelSpec = getRetentionPartitionSpec("kernel_runtime_events")!;
 const cronSpec = getRetentionPartitionSpec("platform_cron_executions")!;
 const tiedTimestamp = "2026-06-12T09:00:00.000Z";
 
-it("reads both disconnected sources for exact receipts, billing and paged daily exports", async () => {
-	const { db } = await migratedCoreFixture();
-	const { bucket } = createMemoryR2();
-	const organizationId = "org-alpha";
-	const periodEnd = "2026-06-13T00:00:00.000Z";
+/** Convert two sealed logs databases and serve only their archive objects. */
+async function archiveSealedSources(
+	seed: (sqlite: DatabaseSync, source: string) => void,
+) {
 	const root = mkdtempSync(join(tmpdir(), "sealed-logs-"));
 	onTestFinished(() => rmSync(root, { recursive: true, force: true }));
 	const output = join(root, "objects");
-	const snapshots: string[] = [];
-	for (const [source, id] of [
-		["source-one", "A"],
-		["source-two", "a"],
-	] as const) {
+	const snapshots = ["source-one", "source-two"].map((source) => {
 		const snapshot = join(root, `${source}.sqlite`);
-		snapshots.push(snapshot);
 		const sqlite = new DatabaseSync(snapshot);
 		try {
 			sqlite.exec(renderLogsDbSchema());
 			sqlite
 				.prepare("INSERT INTO log_partition VALUES (?, 'sealed', ?, ?, ?)")
-				.run(source, tiedTimestamp, periodEnd, tiedTimestamp);
+				.run(source, tiedTimestamp, "2026-11-26T00:00:00.000Z", tiedTimestamp);
+			seed(sqlite, source);
+		} finally {
+			sqlite.close();
+		}
+		return snapshot;
+	});
+	const convert = (mode: string) =>
+		JSON.parse(
+			execFileSync(
+				"bun",
+				[
+					resolve(
+						import.meta.dirname,
+						"../../../../packages/db/scripts/sealed-log-archive.ts",
+					),
+					mode,
+					output,
+					...snapshots,
+				],
+				{ stdio: "pipe" },
+			).toString(),
+		);
+	convert("build");
+	const { bucket } = createMemoryR2();
+	const keys = readdirSync(output, { recursive: true, encoding: "utf8" });
+	for (const key of keys)
+		if (key.startsWith("pg-archive/") && /\.(json|keys|parquet)$/.test(key))
+			await bucket.put(key, Uint8Array.from(readFileSync(join(output, key))));
+	const { db } = await migratedCoreFixture();
+	configureLogStore(
+		db,
+		{},
+		[createR2ParquetLogArchiveSource(bucket)],
+		postgresClientView(db),
+	);
+	return {
+		db,
+		bucket,
+		snapshots,
+		output,
+		keys,
+		verify: () => convert("verify"),
+	};
+}
+
+it("reads both disconnected sources for exact receipts, billing and paged daily exports", async () => {
+	const organizationId = "org-alpha";
+	const periodEnd = "2026-06-13T00:00:00.000Z";
+	const { db, output, keys, verify } = await archiveSealedSources(
+		(sqlite, source) => {
+			const id = source === "source-one" ? "A" : "a";
 			sqlite
 				.prepare("INSERT INTO audit_metadata_refs VALUES (?, 'ref', 'app', ?)")
 				.run(organizationId, source);
@@ -264,45 +319,19 @@ it("reads both disconnected sources for exact receipts, billing and paged daily 
 				`end-${id}`,
 				periodEnd,
 			);
-		} finally {
-			sqlite.close();
-		}
-	}
-	const convert = (mode: string) =>
-		execFileSync(
-			"bun",
-			[
-				resolve(
-					import.meta.dirname,
-					"../../../../packages/db/scripts/sealed-log-archive.ts",
-				),
-				mode,
-				output,
-				...snapshots,
-			],
-			{ stdio: "pipe" },
-		);
-	convert("build");
-	expect(JSON.parse(convert("verify").toString()).objects).toBe(10);
-	const files = readdirSync(output, { recursive: true, encoding: "utf8" });
-	for (const key of files) {
-		if (key.endsWith(".parquet") || key.endsWith(".receipt.json"))
-			await bucket.put(key, Uint8Array.from(readFileSync(join(output, key))));
-	}
-	writeFileSync(
-		join(
+		},
+	);
+	expect(verify().objects).toBe(14);
+	for (const extension of [".parquet", ".keys", ".catalog.json"]) {
+		const file = join(
 			output,
-			files.find((key) => key.endsWith(".parquet"))!,
-		),
-		"corrupt",
-	);
-	expect(() => convert("verify")).toThrow();
-	configureLogStore(
-		db,
-		{},
-		[createR2ParquetLogArchiveSource(bucket)],
-		postgresClientView(db),
-	);
+			keys.find((key) => key.endsWith(extension))!,
+		);
+		const intact = readFileSync(file);
+		writeFileSync(file, "corrupt");
+		expect(verify).toThrow();
+		writeFileSync(file, intact);
+	}
 	for (const id of ["A", "a"]) {
 		const key = {
 			organizationId,
@@ -363,6 +392,172 @@ it("reads both disconnected sources for exact receipts, billing and paged daily 
 		).map((row) => row.id),
 	).toEqual(["A"]);
 });
+
+it("opens only the chunks a page, filter, range or exact ID needs", async () => {
+	const organizationId = "org-alpha";
+	// Three chunks per source and month, with the two sources' times interleaved.
+	const { db, bucket, snapshots } = await archiveSealedSources(
+		(sqlite, source) => {
+			const shift = source === "source-one" ? 0 : 1;
+			for (const month of ["2026-08", "2026-09"])
+				sqlite.exec(`
+					WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 10999)
+					INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, resource_id, timestamp)
+					SELECT '${source}-${month}-' || printf('%05d', i), '${organizationId}',
+						'actor-' || (i % 3), CASE i % 2 WHEN 0 THEN 'user' ELSE 'tedi' END,
+						CASE WHEN i % 5 = 0 THEN 'tool.error' ELSE 'tool.execute' END, 'app',
+						CASE WHEN i BETWEEN 700 AND 702 THEN 'rare' WHEN i % 7 = 0 THEN NULL ELSE 'app-' || (i % 4) END,
+						unixepoch('${month}-01') + i * 60 + ${shift} FROM n`);
+			sqlite.exec(`
+				WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 10999)
+				INSERT INTO external_agent_attributions (id, organization_id, principal_id, session_id, target_type, target_id, role, occurred_at)
+				SELECT '${source}-' || i, '${organizationId}', CASE i WHEN 3 THEN '${source}' ELSE 'agent' END, 'session',
+					'mcp_execution', '${source}-target-' || i, 'executor',
+					strftime('%Y-%m-%dT%H:%M:%fZ', unixepoch('2026-09-01') + i * 60, 'unixepoch') FROM n`);
+		},
+	);
+	const get = vi.spyOn(bucket, "get");
+	const opened = () => {
+		const count = get.mock.calls.filter(([key]) =>
+			key.endsWith(".parquet"),
+		).length;
+		get.mockClear();
+		return count;
+	};
+	const sources = snapshots.map(
+		(snapshot) => new DatabaseSync(snapshot, { readOnly: true }),
+	);
+	onTestFinished(() => sources.forEach((sqlite) => sqlite.close()));
+	const original = (where: string) =>
+		sources
+			.flatMap(
+				(sqlite) =>
+					sqlite
+						.prepare(`SELECT id, timestamp FROM audit_events WHERE ${where}`)
+						.all() as { id: string; timestamp: number }[],
+			)
+			.sort((a, b) => b.timestamp - a.timestamp || b.id.localeCompare(a.id))
+			.map(({ id }) => id);
+	const day = (date: string) => Date.parse(date) / 1000;
+
+	// `reads` bounds the 12 archived audit chunks a query may open.
+	for (const { filters, where, reads } of [
+		{ filters: {}, where: "1", reads: 2 },
+		{
+			filters: { actorId: "actor-1", action: "tool.error" },
+			where: "actor_id = 'actor-1' AND action = 'tool.error'",
+			reads: 2,
+		},
+		{
+			filters: { actorType: "tedi", resourceType: "app" } as const,
+			where: "actor_type = 'tedi' AND resource_type = 'app'",
+			reads: 2,
+		},
+		{
+			filters: { resourceId: "rare" },
+			where: "resource_id = 'rare'",
+			reads: 4,
+		},
+		{ filters: { action: "absent" }, where: "0", reads: 0 },
+		{
+			// One partly covered chunk per source at each end of the range.
+			filters: {
+				startDate: "2026-08-02T00:00:00.000Z",
+				endDate: "2026-09-01T00:00:00.000Z",
+			},
+			where: `timestamp BETWEEN ${day("2026-08-02")} AND ${day("2026-09-01")}`,
+			reads: 6,
+		},
+		{
+			// The next day's first row is one millisecond past the end.
+			filters: { endDate: "2026-08-04T23:59:59.999Z" },
+			where: `timestamp < ${day("2026-08-05")}`,
+			reads: 4,
+		},
+	]) {
+		const expected = original(where);
+		get.mockClear();
+		const page = await searchAuditEvents(db, {
+			organizationId,
+			...filters,
+			limit: 50,
+			offset: 3,
+		});
+		expect(page.total, where).toBe(expected.length);
+		expect(
+			page.data.map(({ id }) => id),
+			where,
+		).toEqual(expected.slice(3, 53));
+		expect(opened(), where).toBeLessThanOrEqual(reads);
+	}
+
+	const all = original("1");
+	const middle = all[30_000]!;
+	const row = (await readAuditEventById(db, organizationId, middle))!;
+	expect(row.id).toBe(middle);
+	expect(opened()).toBe(1);
+	const next = await searchAuditEvents(db, {
+		organizationId,
+		limit: 50,
+		cursor: { timestamp: row.timestamp.toISOString(), id: row.id },
+	});
+	expect(next.data.map(({ id }) => id)).toEqual(all.slice(30_001, 30_051));
+	expect(next.total).toBe(all.length);
+	expect(opened()).toBeLessThanOrEqual(4);
+
+	expect(
+		(
+			await getAuditEventsByResource(db, organizationId, "app", "rare", 100, [
+				"tool.error",
+			])
+		).map(({ id }) => id),
+	).toEqual(original("resource_id = 'rare' AND action = 'tool.error'"));
+	expect(opened()).toBeLessThanOrEqual(4);
+	expect(
+		await readAuditEventById(db, organizationId, "absent"),
+	).toBeUndefined();
+	expect(opened()).toBe(0);
+
+	expect(
+		await readExternalAgentMcpAttributionBeforeWrite(
+			db,
+			{
+				organizationId,
+				targetType: "mcp_execution",
+				targetId: "source-two-target-7",
+				role: "executor",
+				principalId: "agent",
+			},
+			"2026-09-01T00:07:00.000Z",
+		),
+	).toMatchObject({ id: "source-two-7" });
+	expect(opened()).toBe(1);
+	expect(
+		(
+			await listActiveBillingAgents(db, {
+				organizationId,
+				periodStart: "2026-09-01T00:00:00.000Z",
+				periodEnd: "2026-10-01T00:00:00.000Z",
+			})
+		)
+			.map(({ id, lastActivityAt }) => [id, lastActivityAt])
+			.sort(),
+	).toEqual([
+		["agent", "2026-09-08T15:19:00.000Z"],
+		["source-one", "2026-09-01T00:03:00.000Z"],
+		["source-two", "2026-09-01T00:03:00.000Z"],
+	]);
+	// Two chunks for the busy agent, then the two that hold the single rows.
+	expect(opened()).toBeLessThanOrEqual(5);
+
+	// A damaged ID index fails the lookup instead of reporting the row absent.
+	const { objects } = await bucket.list();
+	for (const { key } of objects)
+		if (key.endsWith(".keys")) await bucket.put(key, "damaged");
+	await expect(readAuditEventById(db, organizationId, middle)).rejects.toThrow(
+		"Log archive keys do not match",
+	);
+}, 60_000);
 
 async function createRetentionFixture() {
 	const pg = await createPGliteFacade();

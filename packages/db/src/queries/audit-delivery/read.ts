@@ -80,5 +80,6 @@ export async function readAuditEventById(
 		getLogStores(db)?.archives ?? [],
 		{ table: "audit_events", ownerId: organizationId },
 		(row) => row.id === id,
+		{ id: { in: [id] } },
 	);
 }
