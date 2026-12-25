@@ -15,16 +15,18 @@ bun run type-check:scripts
 ## Ship release locks
 
 To check whether core-copy can grant release locks, first send `POST /ship-lock/inspect`
-with `{"surface":"production-migration"}`. All four routes use the existing core-copy
+with `{"surface":"production-migration"}`. All routes use the existing core-copy
 admin bearer token (or `x-tedix-core-copy-token`). Send JSON objects with exactly
 the fields below and no query parameters. Keep tokens and holder values out of logs.
 
-| POST path            | JSON body                                     | HTTP 200 response                                                                                                                          |
-| -------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/ship-lock/inspect` | `{"surface":"production-migration"}`          | `{"active":false,"ever_granted":false,"holder":null}` on a fresh install; otherwise current flags and that surface's full holder or `null` |
-| `/ship-lock/acquire` | `{"holder":T}` or `{"holder":T,"previous":P}` | `{"ok":true}`                                                                                                                              |
-| `/ship-lock/assert`  | `{"holder":T}`                                | `{"ok":true}`                                                                                                                              |
-| `/ship-lock/release` | `{"holder":T}`                                | `{"ok":true}`                                                                                                                              |
+| POST path               | JSON body                                     | HTTP 200 response                                                                                                                          |
+| ----------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/ship-lock/inspect`    | `{"surface":"production-migration"}`          | `{"active":false,"ever_granted":false,"holder":null}` on a fresh install; otherwise current flags and that surface's full holder or `null` |
+| `/ship-lock/acquire`    | `{"holder":T}` or `{"holder":T,"previous":P}` | `{"ok":true}`                                                                                                                              |
+| `/ship-lock/assert`     | `{"holder":T}`                                | `{"ok":true}`                                                                                                                              |
+| `/ship-lock/release`    | `{"holder":T}`                                | `{"ok":true}`                                                                                                                              |
+| `/ship-lock/activate`   | `{"confirm":"d1-fence-verified"}`             | `{"active":true}`                                                                                                                          |
+| `/ship-lock/deactivate` | `{"confirm":"before-first-grant"}`            | `{"active":false}`                                                                                                                         |
 
 `T` and `P` stand for complete objects, for example:
 
@@ -65,15 +67,32 @@ probe or activation is needed. Save both receipts without credentials.
 
 **Separate private ops switch:** with releases paused and all callers drained,
 confirm D1 is empty, fence D1 inserts, then read it a second time and confirm it
-is still empty. Only the separately authorized operator may activate on the
-primary with `UPDATE public.ship_lock_state SET active=true WHERE singleton AND NOT active AND NOT ever_granted AND holders='{}'::jsonb RETURNING active`.
-Require exactly one returned row and verify by inspect. Switch all callers
-together; never fall back to D1. Before the first grant, rollback is
-`UPDATE public.ship_lock_state SET active=false WHERE singleton AND active AND NOT ever_granted RETURNING active`.
-Only a confirmed disable and disabled readback permit restoring D1 callers and
-removing the fence while paused. A first grant sets `ever_granted` in the same
-update; even releasing the last lock cannot clear it. If rollback returns no
-row or its outcome is unknown, keep D1 fenced. Neither switch has an HTTP route.
+is still empty. Only the separately authorized operator may then send
+`POST /ship-lock/activate` with `{"confirm":"d1-fence-verified"}`. The Worker cannot
+see D1: that value is the operator's statement that the fence is in place and D1 is
+empty. Require HTTP 200 and verify by inspect. Switch all callers together;
+never fall back to D1.
+
+Before the first grant, rollback is `POST /ship-lock/deactivate` with
+`{"confirm":"before-first-grant"}`. Only an inspect showing `active:false` afterwards
+permits restoring D1 callers and removing the fence while paused. A first grant
+sets `ever_granted` in the same update; even releasing the last lock cannot
+clear it, so rollback is then refused for good. If rollback is refused or its
+outcome is unknown, keep D1 fenced.
+
+Each switch is one guarded update that needs the opposite `active` value,
+`ever_granted:false` and no holders. Otherwise it changes nothing and returns 409
+with the current flags, for example
+`{"error":"switch_refused","active":true,"ever_granted":false}`. A missing or wrong
+confirmation, or any extra field, returns 400 before any SQL runs, so sending `{}`
+shows that a route is deployed without switching anything.
+
+After any response other than 200, including a lost one, inspect before doing
+anything else. The update may have committed: `active:true` with
+`ever_granted:false` means activation succeeded. Never answer an unclear
+activate with a blind retry or a deactivate.
+
+Both routes are temporary. Remove them once the switch is confirmed.
 
 ## Restore-uniques migration receipt
 
