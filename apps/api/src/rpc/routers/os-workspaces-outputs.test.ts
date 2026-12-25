@@ -1,13 +1,20 @@
 import { workspaceRoomName } from "@tedix/api-contract/utils/workspace-room";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { coreTable } from "@tedix/db/core-store/client";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
+import {
+	auditDeliveryOutbox,
+	kernelConversationGrants,
+	kernelRuntimeRuns,
+	osCollaborationProposals,
+	osGadgets,
+	osWorkspaceAccessEdges,
+	skillRuns,
+	tedis,
+	workspaceActivity,
+	workspaceFeedLedger,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/core";
 import { unzipSync } from "fflate";
 import { RPCHandler } from "@orpc/server/fetch";
-import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
-import { osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
 	osOutputRevisions,
 	osOutputs,
@@ -18,14 +25,6 @@ import {
 	storeOutputRevisionBody,
 	outputRevisionBodyKey,
 } from "../../services/os-output-revision-body-store";
-import {
-	workspaceActivity,
-	workspaceFeedLedger,
-	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
-import { tedis } from "@tedix/db/schema/tedis";
-import { skillRuns } from "@tedix/db/schema/cognitive";
-import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
 import { findWorkspaceOutputResource } from "../../services/workspace-resource-storage";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { and, eq } from "drizzle-orm";
@@ -141,7 +140,7 @@ describe("outputs", () => {
 			title: "Working preferences",
 		});
 		await c.env.db
-			.delete(coreTable(c.env.db, workspaceOutputIndex))
+			.delete(workspaceOutputIndex)
 			.where(eq(workspaceOutputIndex.outputId, output.id));
 		await expect(
 			c.org1.outputs.get({ outputId: output.id }),
@@ -192,7 +191,7 @@ describe("outputs", () => {
 		const db = c.env.db;
 		const tediId = crypto.randomUUID();
 		const runId = crypto.randomUUID();
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: tediId,
 			organizationId: "org-1",
 			name: "Shopper",
@@ -213,7 +212,7 @@ describe("outputs", () => {
 			outputId: output.id,
 		});
 		if (!resource) throw new Error("Expected sheet resource");
-		await db.insert(coreTable(db, osWorkspaceAccessEdges)).values({
+		await db.insert(osWorkspaceAccessEdges).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId,
@@ -291,10 +290,7 @@ describe("outputs", () => {
 				expectedRevision: 1,
 			});
 		const setRun = (values: Partial<typeof skillRuns.$inferInsert>) =>
-			db
-				.update(coreTable(db, skillRuns))
-				.set(values)
-				.where(eq(skillRuns.id, runId));
+			db.update(skillRuns).set(values).where(eq(skillRuns.id, runId));
 		const only = (change: Partial<typeof source>) => ({
 			resourceAccessEnvelope: {
 				version: 1 as const,
@@ -334,7 +330,7 @@ describe("outputs", () => {
 		});
 		await setRun({ resourceAccessEnvelope: envelope });
 		await db
-			.delete(coreTable(db, osWorkspaceAccessEdges))
+			.delete(osWorkspaceAccessEdges)
 			.where(eq(osWorkspaceAccessEdges.targetUserId, tediId));
 		await expect(read()).rejects.toMatchObject({
 			code: "NOT_FOUND",
@@ -435,7 +431,7 @@ describe("outputs", () => {
 				.set({ accessEnvelope: null, skillRunId, createdByKind: "tedi" })
 				.where(eq(osOutputRevisions.id, revisionId));
 			await db
-				.update(coreTable(db, workspaceOutputIndex))
+				.update(workspaceOutputIndex)
 				.set({
 					accessEnvelope: null,
 					skillRunId,
@@ -569,7 +565,7 @@ describe("outputs", () => {
 		const reader = workspaceClient({
 			context: readerContext,
 		});
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values({
+		await db.insert(kernelRuntimeRuns).values({
 			id: "home-author",
 			organizationId: "org-1",
 			conversationId: "private-conversation",
@@ -593,7 +589,7 @@ describe("outputs", () => {
 			(await c.machine.outputs.get({ outputId: created.output.id }))
 				.authoringHomeRun,
 		).toBeNull();
-		await db.insert(coreTable(db, kernelConversationGrants)).values({
+		await db.insert(kernelConversationGrants).values({
 			id: "grant-1",
 			organizationId: "org-1",
 			conversationId: "private-conversation",
@@ -977,7 +973,7 @@ describe("outputs", () => {
 
 		const audit = await c.env.db
 			.select()
-			.from(coreTable(c.env.db, auditDeliveryOutbox))
+			.from(auditDeliveryOutbox)
 			.where(eq(auditDeliveryOutbox.action, "os.output.moved"));
 		expect(audit.map((event) => event.resourceId)).toEqual([created.output.id]);
 		// Another org's workspace and output stay hidden.
@@ -1046,7 +1042,7 @@ describe("outputs", () => {
 		);
 		const audit = await c.env.db
 			.select()
-			.from(coreTable(c.env.db, auditDeliveryOutbox))
+			.from(auditDeliveryOutbox)
 			.where(eq(auditDeliveryOutbox.action, "os.output.duplicated"));
 		expect(audit.map((event) => event.resourceId)).toEqual([copy.output.id]);
 		await expect(
@@ -1603,7 +1599,7 @@ describe("output patch verbs", () => {
 		expect(saved).toMatchObject({ revision: { revision: 2 }, catchUp: null });
 		const indexed = await c.env.db
 			.select({ searchText: workspaceOutputIndex.searchText })
-			.from(coreTable(c.env.db, workspaceOutputIndex))
+			.from(workspaceOutputIndex)
 			.where(eq(workspaceOutputIndex.revisionId, saved.revision.id));
 		expect(indexed[0]?.searchText).toContain("description");
 		const changes = await c.org1.outputs.changes({
@@ -2543,19 +2539,19 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			feed: (
 				await db
 					.select()
-					.from(coreTable(db, workspaceFeedLedger))
+					.from(workspaceFeedLedger)
 					.where(eq(workspaceFeedLedger.entityId, output.id))
 			).length,
 			activity: (
 				await db
 					.select()
-					.from(coreTable(db, workspaceActivity))
+					.from(workspaceActivity)
 					.where(eq(workspaceActivity.entityId, output.id))
 			).length,
 			audit: (
 				await db
 					.select()
-					.from(coreTable(db, auditDeliveryOutbox))
+					.from(auditDeliveryOutbox)
 					.where(eq(auditDeliveryOutbox.resourceId, output.id))
 			).length,
 		});
@@ -2767,7 +2763,7 @@ describe("app proposal stale acceptance", () => {
 			name: "Cards",
 		});
 		await c.env.db
-			.update(coreTable(c.env.db, osGadgets))
+			.update(osGadgets)
 			.set({ currentRevisionId: crypto.randomUUID() })
 			.where(eq(osGadgets.id, gadget.id));
 
@@ -2920,7 +2916,7 @@ describe("saving whole characters", () => {
 			rationale: "Reviewed",
 		});
 		await c.env.db
-			.update(coreTable(c.env.db, osCollaborationProposals))
+			.update(osCollaborationProposals)
 			.set({ content: JSON.stringify(body("document", half)) })
 			.where(eq(osCollaborationProposals.id, proposal.id));
 		await expect(

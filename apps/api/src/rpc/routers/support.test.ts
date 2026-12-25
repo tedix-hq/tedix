@@ -1,8 +1,7 @@
+import { organizationMembers, tedis } from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
 import {
 	SupportConfigurationSchema,
 	SupportReportSchema,

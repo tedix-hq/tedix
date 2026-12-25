@@ -1,8 +1,6 @@
 import { env } from "cloudflare:workers";
 import { expect, it } from "vite-plus/test";
-import { coreTable } from "@tedix/db/core-store/client";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
+import { osWorkspaces, workspaceOutputIndex } from "@tedix/db/schema-pg/core";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { publishWorkspaceChange } from "./workspace-feed";
@@ -13,7 +11,7 @@ it.each(["uninitialized", "no runtime", "initialized"])(
 		const { db } = await createWorkspaceTestCore("org-test");
 		const store = workspaceOutputFixture(db, { uninitialized: true });
 		const scope = { organizationId: "org-test", workspaceId: "workspace" };
-		await db.insert(coreTable(db, osWorkspaces)).values({
+		await db.insert(osWorkspaces).values({
 			id: scope.workspaceId,
 			organizationId: scope.organizationId,
 			name: "Example",
@@ -48,7 +46,7 @@ it.each(["uninitialized", "no runtime", "initialized"])(
 			revisionCreatedAt: now,
 			updatedAt: now,
 		}));
-		const index = coreTable(db, workspaceOutputIndex);
+		const index = workspaceOutputIndex;
 		await db.insert(index).values(rows);
 		await publishWorkspaceChange(
 			{ db },

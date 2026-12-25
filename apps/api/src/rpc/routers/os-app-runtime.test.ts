@@ -1,5 +1,3 @@
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
@@ -15,49 +13,44 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
 import { validateAppSourceFixture } from "../../../test/app-source-validation-fixture";
 import type { DbClient } from "@tedix/db/client";
-import { coreTable } from "@tedix/db/core-store/client";
-import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
-	osWorkspaces,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
-import {
-	osGadgets,
-	osGadgetRevisions,
+	auditDeliveryOutbox,
+	externalAgentPrincipals,
+	externalAgentSessions,
+	kernelConversations,
+	kernelRuntimeRuns,
+	organizationMembers,
+	organizations,
+	osCollaborationProposals,
 	osGadgetCode,
 	osGadgetCodeBlobs,
-} from "@tedix/db/schema/os-gadgets";
-import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
+	osGadgetExecutions,
+	osGadgetRevisions,
+	osGadgets,
+	osWorkspaceAccessEdges,
+	osWorkspaceCollaborators,
+	osWorkspaceResources,
+	osWorkspaces,
+	projects,
+	tedis,
+	workAttemptOutcomes,
+	workAttempts,
+	workCaseItems,
+	workCases,
+	workEvents,
+	workEvidence,
+	workItemRelations,
+	workItems,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/core";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	osOutputs,
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "@tedix/db/schema/external-agent-identity";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { bindForwardedOwnerHostSession } from "../owner-host-session-binding";
 import { osCollaborationProcedures } from "./os-workspace-collaboration";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
-import { projects } from "@tedix/db/schema/projects";
-import {
-	workAttemptOutcomes,
-	workAttempts,
-} from "@tedix/db/schema/work-attempts";
-import { workEvents } from "@tedix/db/schema/work-events";
-import { workEvidence } from "@tedix/db/schema/work-evidence";
-import { workItemRelations, workItems } from "@tedix/db/schema/work-items";
-import { workCaseItems, workCases } from "@tedix/db/schema/work-cases";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-} from "@tedix/db/schema/os-collaborators";
 import { eq } from "drizzle-orm";
 import {
 	mintWorkspaceAppSession,
@@ -81,11 +74,8 @@ async function insertGadgetCode(
 	row: typeof osGadgetCode.$inferInsert,
 ) {
 	const { blob, code } = await splitOsGadgetCodeRow(row);
-	await db
-		.insert(coreTable(db, osGadgetCodeBlobs))
-		.values(blob)
-		.onConflictDoNothing();
-	await db.insert(coreTable(db, osGadgetCode)).values(code);
+	await db.insert(osGadgetCodeBlobs).values(blob).onConflictDoNothing();
+	await db.insert(osGadgetCode).values(code);
 }
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
@@ -121,9 +111,9 @@ async function fixture(
 	const { db, engine, url } = await createWorkspaceTestCore();
 	const outputs = workspaceOutputFixture(db);
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values({ id: organizationId, name: "Fictional Org", slug: "fictional" });
-	await db.insert(coreTable(db, organizationMembers)).values(
+	await db.insert(organizationMembers).values(
 		[
 			{ id: "1", role: "member" },
 			{ id: "2", role: "viewer" },
@@ -138,19 +128,19 @@ async function fixture(
 		})),
 	);
 	const author = { organizationId, ...createdBy };
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		id: workspaceId,
 		...author,
 		name: "Fictional apps",
 	});
-	await db.insert(coreTable(db, osGadgets)).values({
+	await db.insert(osGadgets).values({
 		id: gadgetId,
 		...author,
 		workspaceId,
 		name: "Counter",
 		currentRevisionId: revisionId,
 	});
-	await db.insert(coreTable(db, osGadgetRevisions)).values({
+	await db.insert(osGadgetRevisions).values({
 		id: revisionId,
 		...author,
 		gadgetId,
@@ -222,12 +212,12 @@ function setProposal(
 	id: string,
 	values: Partial<typeof osCollaborationProposals.$inferInsert>,
 ) {
-	const proposals = coreTable(db, osCollaborationProposals);
+	const proposals = osCollaborationProposals;
 	return db.update(proposals).set(values).where(eq(proposals.id, id));
 }
 
 function setCurrentRevision(db: Fixture["db"], currentRevisionId: string) {
-	const gadgets = coreTable(db, osGadgets);
+	const gadgets = osGadgets;
 	return db
 		.update(gadgets)
 		.set({ currentRevisionId })
@@ -353,16 +343,16 @@ describe("workspace app operation discovery and invocation", () => {
 		);
 		// Discovery reads only the manifest; an older one declares no operations.
 		await db
-			.delete(coreTable(db, osGadgetCode))
-			.where(eq(coreTable(db, osGadgetCode).revisionId, revisionId));
+			.delete(osGadgetCode)
+			.where(eq(osGadgetCode.revisionId, revisionId));
 		expect(await reader.listOperations(scope)).toEqual({
 			revisionId,
 			operations: [operation],
 		});
 		await db
-			.update(coreTable(db, osGadgetRevisions))
+			.update(osGadgetRevisions)
 			.set({ manifest: JSON.stringify(manifest) })
-			.where(eq(coreTable(db, osGadgetRevisions).id, revisionId));
+			.where(eq(osGadgetRevisions.id, revisionId));
 		expect(await reader.listOperations(scope)).toMatchObject({
 			operations: [],
 		});
@@ -393,9 +383,7 @@ describe("workspace app operation discovery and invocation", () => {
 			"FORBIDDEN",
 		);
 		expect(fetch).not.toHaveBeenCalled();
-		expect(await db.select().from(coreTable(db, osGadgetExecutions))).toEqual(
-			[],
-		);
+		expect(await db.select().from(osGadgetExecutions)).toEqual([]);
 	});
 });
 
@@ -473,9 +461,7 @@ describe("workspace app runtime API admission", () => {
 		expect(await client.call(countCall(session))).toEqual({
 			result: { count: 1 },
 		});
-		const [completed] = await db
-			.select()
-			.from(coreTable(db, osGadgetExecutions));
+		const [completed] = await db.select().from(osGadgetExecutions);
 		expect(completed).toMatchObject({
 			gadgetId,
 			revisionId,
@@ -523,17 +509,17 @@ describe("workspace app runtime API admission", () => {
 			};
 			const [failed] = await db
 				.select()
-				.from(coreTable(db, osGadgetExecutions))
-				.where(eq(coreTable(db, osGadgetExecutions).id, callId));
+				.from(osGadgetExecutions)
+				.where(eq(osGadgetExecutions.id, callId));
 			expect(failed).toMatchObject({
 				status: "failed",
 				output: null,
 			});
 			if (message) expect(failed!.error).toBe(message);
 		}
-		expect(
-			await db.select().from(coreTable(db, osGadgetExecutions)),
-		).toHaveLength(1 + failures.length);
+		expect(await db.select().from(osGadgetExecutions)).toHaveLength(
+			1 + failures.length,
+		);
 	});
 	it("lists and deletes server.js storage only for a signed-in builder, and audits the delete", async () => {
 		const { router, env, client, fetch, db } = await fixture();
@@ -569,7 +555,7 @@ describe("workspace app runtime API admission", () => {
 			key: "n",
 		});
 		expect(
-			(await db.select().from(coreTable(db, auditDeliveryOutbox)))
+			(await db.select().from(auditDeliveryOutbox))
 				.filter((row) => row.action === "os.app_storage.deleted")
 				.map((row) => ({
 					actor: row.actorId,
@@ -608,7 +594,7 @@ describe("workspace app runtime API admission", () => {
 			client.call({ ...countCall(session), workspaceId: previewId }),
 			"NOT_FOUND",
 		);
-		await db.insert(coreTable(db, osGadgets)).values({
+		await db.insert(osGadgets).values({
 			...appOwner,
 			id: previewId,
 			workspaceId,
@@ -653,9 +639,7 @@ describe("workspace app runtime API admission", () => {
 			vi.useRealTimers();
 		}
 		expect(fetch).not.toHaveBeenCalled();
-		expect(await db.select().from(coreTable(db, osGadgetExecutions))).toEqual(
-			[],
-		);
+		expect(await db.select().from(osGadgetExecutions)).toEqual([]);
 	});
 	it("denies preview to use-only callers and machine read scopes", async () => {
 		const { router, env } = await fixture();
@@ -724,7 +708,7 @@ describe("workspace app runtime API admission", () => {
 		const { db } = f;
 		const { session } = await f.client.open(scope);
 		await f.client.call(countCall(session));
-		const [call] = await db.select().from(coreTable(db, osGadgetExecutions));
+		const [call] = await db.select().from(osGadgetExecutions);
 		const internal = internalClient(f);
 		const trace = {
 			...scope,
@@ -741,12 +725,10 @@ describe("workspace app runtime API admission", () => {
 			expect(await internal.recordTail({ ...trace, ...overrides })).toEqual({
 				recorded: false,
 			});
-		expect(await db.select().from(coreTable(db, osGadgetExecutions))).toEqual([
-			call,
-		]);
+		expect(await db.select().from(osGadgetExecutions)).toEqual([call]);
 		expect(await internal.recordTail(trace)).toEqual({ recorded: true });
 		expect(await internal.recordTail(trace)).toEqual({ recorded: true });
-		const rows = await db.select().from(coreTable(db, osGadgetExecutions));
+		const rows = await db.select().from(osGadgetExecutions);
 		expect(rows).toHaveLength(2);
 		expect(
 			JSON.parse(rows.find((row) => row.id === trace.tailId)!.output!),
@@ -758,12 +740,12 @@ describe("workspace app runtime API admission", () => {
 			});
 			const [row] = await db
 				.select()
-				.from(coreTable(db, osGadgetExecutions))
-				.where(eq(coreTable(db, osGadgetExecutions).id, tailId));
+				.from(osGadgetExecutions)
+				.where(eq(osGadgetExecutions.id, tailId));
 			expect(JSON.parse(row!.output!)).toEqual({ events: trace.events });
 		};
 		await expectUnlinked(trace.tailId);
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "org-2",
 			name: "Other organization",
 			slug: "org-2",
@@ -775,14 +757,14 @@ describe("workspace app runtime API admission", () => {
 			{ revisionId: previewId },
 		]) {
 			await db
-				.update(coreTable(db, osGadgetExecutions))
+				.update(osGadgetExecutions)
 				.set(overrides)
-				.where(eq(coreTable(db, osGadgetExecutions).id, call!.id));
+				.where(eq(osGadgetExecutions.id, call!.id));
 			await expectUnlinked(call!.id);
 			await db
-				.update(coreTable(db, osGadgetExecutions))
+				.update(osGadgetExecutions)
 				.set({ organizationId: "org-1", workspaceId, gadgetId, revisionId })
-				.where(eq(coreTable(db, osGadgetExecutions).id, call!.id));
+				.where(eq(osGadgetExecutions.id, call!.id));
 		}
 	});
 	async function browserErrorsFixture() {
@@ -803,13 +785,8 @@ describe("workspace app runtime API admission", () => {
 		const receipts = () =>
 			db
 				.select()
-				.from(coreTable(db, osGadgetExecutions))
-				.where(
-					eq(
-						coreTable(db, osGadgetExecutions).createdById,
-						"workspace-app-client",
-					),
-				);
+				.from(osGadgetExecutions)
+				.where(eq(osGadgetExecutions.createdById, "workspace-app-client"));
 		return { db, reader, limit, report, receipts };
 	}
 
@@ -850,23 +827,18 @@ describe("workspace app runtime API admission", () => {
 			);
 		expect(await receipts()).toHaveLength(20);
 		await db
-			.update(coreTable(db, osGadgetExecutions))
+			.update(osGadgetExecutions)
 			.set({ revision: 0 })
-			.where(
-				eq(
-					coreTable(db, osGadgetExecutions).createdById,
-					"workspace-app-client",
-				),
-			);
+			.where(eq(osGadgetExecutions.createdById, "workspace-app-client"));
 		expect(await reader.clientErrorStatus(scope)).toMatchObject({
 			failingSinceRevision: null,
 		});
 		// A gap breaks the failing streak; the query suite covers large histories.
 		await db
-			.update(coreTable(db, osGadgetRevisions))
+			.update(osGadgetRevisions)
 			.set({ revision: 4 })
-			.where(eq(coreTable(db, osGadgetRevisions).id, revisionId));
-		await db.insert(coreTable(db, osGadgetExecutions)).values(
+			.where(eq(osGadgetRevisions.id, revisionId));
+		await db.insert(osGadgetExecutions).values(
 			[1, 3, 4].map((revision) => ({
 				...receipt!,
 				id: crypto.randomUUID(),
@@ -897,13 +869,13 @@ describe("workspace app runtime API under attack", () => {
 	};
 
 	async function collaborator(f: Fixture, role: "use" | "build" = "use") {
-		await f.db.insert(coreTable(f.db, osWorkspaceCollaborators)).values({
+		await f.db.insert(osWorkspaceCollaborators).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId,
 			userId: "outside",
 		});
-		await f.db.insert(coreTable(f.db, osWorkspaceAccessEdges)).values({
+		await f.db.insert(osWorkspaceAccessEdges).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId,
@@ -949,7 +921,7 @@ describe("workspace app runtime API under attack", () => {
 				outside.readOutput({ ...read, session: read.session + "x" }),
 				"FORBIDDEN",
 			);
-			await f.db.delete(coreTable(f.db, osWorkspaceAccessEdges));
+			await f.db.delete(osWorkspaceAccessEdges);
 			await expectErrorCode(outside.client(scope), "FORBIDDEN");
 			await expectErrorCode(outside.readOutput(read), "FORBIDDEN");
 		},
@@ -1008,26 +980,24 @@ describe("workspace app runtime API under attack", () => {
 			.set({ workspaceId })
 			.where(eq(osOutputs.id, outputId));
 		await f.db
-			.update(coreTable(f.db, workspaceOutputIndex))
+			.update(workspaceOutputIndex)
 			.set({ workspaceId })
-			.where(eq(coreTable(f.db, workspaceOutputIndex).outputId, outputId));
-		await f.db
-			.update(coreTable(f.db, osWorkspaceAccessEdges))
-			.set({ role: "use" });
+			.where(eq(workspaceOutputIndex.outputId, outputId));
+		await f.db.update(osWorkspaceAccessEdges).set({ role: "use" });
 		await expectErrorCode(readBrowser(session), "FORBIDDEN");
 		const current = await outside.client(scope);
 		expect(await readBrowser(current.session)).toMatchObject(document);
 		await f.db
-			.update(coreTable(f.db, osGadgetRevisions))
+			.update(osGadgetRevisions)
 			.set({
 				manifest: JSON.stringify({ ...manifest, resourceGrants: [] }),
 			})
-			.where(eq(coreTable(f.db, osGadgetRevisions).id, revisionId));
+			.where(eq(osGadgetRevisions.id, revisionId));
 		await expectErrorCode(readBrowser(current.session), "FORBIDDEN");
 		await f.db
-			.update(coreTable(f.db, osGadgetRevisions))
+			.update(osGadgetRevisions)
 			.set({ manifest: JSON.stringify(manifest) })
-			.where(eq(coreTable(f.db, osGadgetRevisions).id, revisionId));
+			.where(eq(osGadgetRevisions.id, revisionId));
 		await setCurrentRevision(f.db, otherGadgetId);
 		await expectErrorCode(readBrowser(current.session), "FORBIDDEN");
 		await expectErrorCode(
@@ -1076,7 +1046,7 @@ describe("workspace app runtime API under attack", () => {
 				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
 			},
 		);
-		await f.db.insert(coreTable(f.db, osWorkspaceResources)).values({
+		await f.db.insert(osWorkspaceResources).values({
 			...appOwner,
 			id: crypto.randomUUID(),
 			workspaceId,
@@ -1118,7 +1088,7 @@ describe("workspace app runtime API under attack", () => {
 		});
 		for (let index = 0; index < 200; index++) {
 			const slot = `earlier-${index}`;
-			await f.db.insert(coreTable(f.db, osWorkspaceResources)).values({
+			await f.db.insert(osWorkspaceResources).values({
 				...appOwner,
 				id: crypto.randomUUID(),
 				workspaceId,
@@ -1164,9 +1134,9 @@ describe("workspace app runtime API under attack", () => {
 			builder ? { ok: true } : { output: { id: outputId } },
 		);
 		await f.db
-			.update(coreTable(f.db, organizationMembers))
+			.update(organizationMembers)
 			.set(change)
-			.where(eq(coreTable(f.db, organizationMembers).id, "member-" + user));
+			.where(eq(organizationMembers.id, "member-" + user));
 		await expectErrorCode(caller.call(countCall(session)), "FORBIDDEN");
 		await expectErrorCode(internal.capability(after), "FORBIDDEN");
 		expect(f.fetch).not.toHaveBeenCalled();
@@ -1298,8 +1268,8 @@ describe("workspace app runtime API under attack", () => {
 			});
 		await save(updated);
 		await f.db
-			.delete(coreTable(f.db, workspaceOutputIndex))
-			.where(eq(coreTable(f.db, workspaceOutputIndex).revision, 2));
+			.delete(workspaceOutputIndex)
+			.where(eq(workspaceOutputIndex.revision, 2));
 		const committed = {
 			revision: { revision: 2, content: { rows: updated.rows } },
 		};
@@ -1338,12 +1308,12 @@ describe("app chat drafts", () => {
 			const { proposal } = await f.client.proposeEdit(f.input);
 			const setRole = (role: "member" | "viewer") =>
 				f.db
-					.update(coreTable(f.db, organizationMembers))
+					.update(organizationMembers)
 					.set({ role })
-					.where(eq(coreTable(f.db, organizationMembers).id, "member-2"));
+					.where(eq(organizationMembers.id, "member-2"));
 			const context = apiKeyContext({ env: f.env, scopes: ["apps:write"] });
 			if (kind === "tedi") {
-				await f.db.insert(coreTable(f.db, tedis)).values({
+				await f.db.insert(tedis).values({
 					id: "tedi-viewer",
 					organizationId: "org-1",
 					name: "Viewer",
@@ -1384,9 +1354,7 @@ describe("app chat drafts", () => {
 				(await f.collaboration.get({ proposalId: proposal.id })).proposal
 					.status,
 			).toBe("accepted");
-			expect(
-				await f.db.select().from(coreTable(f.db, osGadgetRevisions)),
-			).toHaveLength(1);
+			expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 			if (kind === "tedi") {
 				await setRole("member");
 				const merged = await caller.merge(merge);
@@ -1429,9 +1397,7 @@ describe("app chat drafts", () => {
 			expectedSequence: 1,
 			rationale: "Reviewed changes",
 		});
-		expect(
-			await f.db.select().from(coreTable(f.db, osGadgetRevisions)),
-		).toHaveLength(2);
+		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(2);
 		expect(
 			(await revisionFiles(f.db, accepted.revision.id))["server.js"],
 		).toContain("return 3");
@@ -1509,12 +1475,8 @@ describe("app chat drafts", () => {
 			f.client.proposeEdit(f.input),
 		]);
 		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-		expect(
-			await f.db.select().from(coreTable(f.db, osCollaborationProposals)),
-		).toHaveLength(1);
-		expect(
-			await f.db.select().from(coreTable(f.db, osGadgetRevisions)),
-		).toHaveLength(1);
+		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(1);
+		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 	});
 
 	it("surfaces database failures from proposeEdit as internal errors", async () => {
@@ -1541,9 +1503,7 @@ describe("app chat drafts", () => {
 		});
 		const { proposal } = await f.client.proposeEdit(f.input);
 		expect(await revisionFiles(f.db, revisionId)).toEqual(appFiles);
-		expect(
-			await f.db.select().from(coreTable(f.db, osGadgetRevisions)),
-		).toHaveLength(1);
+		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 		const { session } = await f.client.draft({
 			...scope,
 			proposalId: proposal.id,
@@ -1557,9 +1517,7 @@ describe("app chat drafts", () => {
 			files: { "server.js": f.input.edits[0]!.after },
 		});
 		// A draft runs its own code once without emitting the owner's trigger.
-		expect(
-			await f.db.select().from(coreTable(f.db, osGadgetExecutions)),
-		).toHaveLength(1);
+		expect(await f.db.select().from(osGadgetExecutions)).toHaveLength(1);
 		const invoke = () => f.client.call(countCall(session));
 		await setProposal(f.db, proposal.id, { sequence: proposal.sequence + 1 });
 		await expectErrorCode(invoke(), "CONFLICT");
@@ -1598,7 +1556,7 @@ describe("app chat drafts", () => {
 			"FORBIDDEN",
 		);
 		await expectErrorCode(reader.proposeEdit(f.input), "FORBIDDEN");
-		await f.db.insert(coreTable(f.db, osWorkspaces)).values({
+		await f.db.insert(osWorkspaces).values({
 			...appOwner,
 			id: previewId,
 			name: "Another workspace",
@@ -1632,9 +1590,9 @@ describe("app chat drafts", () => {
 			expect(result.proposal.status).toBe(
 				decision === "merge" ? "merged" : "rejected",
 			);
-			expect(
-				await f.db.select().from(coreTable(f.db, osGadgetRevisions)),
-			).toHaveLength(decision === "merge" ? 2 : 1);
+			expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(
+				decision === "merge" ? 2 : 1,
+			);
 			expect(f.fetch).toHaveBeenCalledTimes(2);
 			expect(await f.fetch.mock.calls[1]![0].json()).toMatchObject({
 				proposalId: proposal.id,
@@ -1664,7 +1622,7 @@ describe("Code drafts and rebasing", () => {
 		manifest: object,
 		files: Record<string, string>,
 	) {
-		await db.insert(coreTable(db, osGadgetRevisions)).values({
+		await db.insert(osGadgetRevisions).values({
 			...appOwner,
 			id: previewId,
 			gadgetId,
@@ -1723,10 +1681,8 @@ describe("Code drafts and rebasing", () => {
 		});
 		const [stored] = await f.db
 			.select()
-			.from(coreTable(f.db, osCollaborationProposals))
-			.where(
-				eq(coreTable(f.db, osCollaborationProposals).id, saved.proposal.id),
-			);
+			.from(osCollaborationProposals)
+			.where(eq(osCollaborationProposals.id, saved.proposal.id));
 		expect(JSON.parse(stored!.content).files["manifest.json"]).toBe(
 			content.files["manifest.json"],
 		);
@@ -2008,9 +1964,7 @@ describe("MCP app editing", () => {
 			agent.restoreRevision({ ...restore, expectedRevisionId: previewId }),
 			"CONFLICT",
 		);
-		expect(
-			await f.db.select().from(coreTable(f.db, osGadgetRevisions)),
-		).toHaveLength(1);
+		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 		const published = await f.client.acceptEdit(decision);
 		expect((await f.client.acceptEdit(decision)).revision.id).toBe(
 			published.revision.id,
@@ -2032,7 +1986,7 @@ describe("owner-host app collaboration provenance", () => {
 	const sessionId = "55555555-5555-4555-8555-555555555555";
 	async function ownerHostFixture(userId = "user-1") {
 		const f = await fixture();
-		await f.db.insert(coreTable(f.db, externalAgentPrincipals)).values({
+		await f.db.insert(externalAgentPrincipals).values({
 			id: "owner-host-principal",
 			organizationId: "org-1",
 			key: "owner-host-fixture",
@@ -2042,7 +1996,7 @@ describe("owner-host app collaboration provenance", () => {
 			createdByType: "user",
 			createdById: userId,
 		});
-		await f.db.insert(coreTable(f.db, externalAgentSessions)).values({
+		await f.db.insert(externalAgentSessions).values({
 			id: sessionId,
 			organizationId: "org-1",
 			principalId: "owner-host-principal",
@@ -2111,9 +2065,9 @@ describe("owner-host app collaboration provenance", () => {
 			createdById: "user-1",
 		};
 		expect(proposal).toMatchObject(producer);
-		expect(
-			await f.db.select().from(coreTable(f.db, osCollaborationProposals)),
-		).toMatchObject([{ id: proposal.id, sourceAttestationVersion: 1 }]);
+		expect(await f.db.select().from(osCollaborationProposals)).toMatchObject([
+			{ id: proposal.id, sourceAttestationVersion: 1 },
+		]);
 		await expectErrorCode(
 			f.collaboration.create({ ...input, sourceId: previewId }),
 			"FORBIDDEN",
@@ -2133,9 +2087,7 @@ describe("owner-host app collaboration provenance", () => {
 		const proposed = await f.client.proposeEdit(draftEdit);
 		for (const draft of [saved.proposal, proposed.proposal])
 			expect(draft).toMatchObject(producer);
-		expect(
-			await f.db.select().from(coreTable(f.db, osGadgetRevisions)),
-		).toHaveLength(1);
+		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 	});
 	it("does not treat a raw header or a claimed source id as attestation", async () => {
 		const f = await ownerHostFixture();
@@ -2149,17 +2101,13 @@ describe("owner-host app collaboration provenance", () => {
 			interceptors: [workspaceTestRequest],
 		});
 		await expectErrorCode(client.create(f.attested), "FORBIDDEN");
-		expect(
-			await f.db.select().from(coreTable(f.db, osCollaborationProposals)),
-		).toHaveLength(0);
+		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(0);
 	});
 	it("does not grant a validated owner-host user the builder role", async () => {
 		const f = await ownerHostFixture("user-2");
 		await expectErrorCode(f.saveDraft(), "FORBIDDEN");
 		await expectErrorCode(f.client.proposeEdit(draftEdit), "FORBIDDEN");
-		expect(
-			await f.db.select().from(coreTable(f.db, osCollaborationProposals)),
-		).toHaveLength(0);
+		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(0);
 	});
 	it("attributes room edits to the verified host session, separately from the human", async () => {
 		const f = await ownerHostFixture();
@@ -2214,7 +2162,7 @@ describe("app edits from a delegated tedi", () => {
 	) {
 		const f = await fixture();
 		// The delegated tedi reaches the workspace through its own builder grant.
-		await f.db.insert(coreTable(f.db, tedis)).values({
+		await f.db.insert(tedis).values({
 			id: tediId,
 			organizationId: "org-1",
 			name: "App fixer",
@@ -2222,7 +2170,7 @@ describe("app edits from a delegated tedi", () => {
 			status: "active",
 			scope: "organization",
 		});
-		await f.db.insert(coreTable(f.db, osWorkspaceAccessEdges)).values({
+		await f.db.insert(osWorkspaceAccessEdges).values({
 			id: "edge-delegated-tedi",
 			organizationId: "org-1",
 			workspaceId,
@@ -2232,14 +2180,14 @@ describe("app edits from a delegated tedi", () => {
 			sharerUserId: "user-1",
 			role: "build",
 		});
-		await f.db.insert(coreTable(f.db, kernelConversations)).values({
+		await f.db.insert(kernelConversations).values({
 			id: `org-1:${conversationId}`,
 			organizationId: "org-1",
 			conversationId,
 			workspaceId: conversationWorkspace,
 			lastMessageAt: new Date().toISOString(),
 		});
-		await f.db.insert(coreTable(f.db, kernelRuntimeRuns)).values({
+		await f.db.insert(kernelRuntimeRuns).values({
 			id: homeRunId,
 			organizationId: "org-1",
 			conversationId,
@@ -2323,7 +2271,7 @@ describe("workspace app live Work board reads", () => {
 			"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
 		);
 		try {
-			await f.db.insert(coreTable(f.db, workAttempts)).values(
+			await f.db.insert(workAttempts).values(
 				attempts.map((attempt) => ({
 					id: crypto.randomUUID(),
 					orgId,
@@ -2347,7 +2295,7 @@ describe("workspace app live Work board reads", () => {
 		organizationId = "org-1",
 	) {
 		const f = await fixture({ resourceGrants: grants }, organizationId);
-		await f.db.insert(coreTable(f.db, projects)).values(
+		await f.db.insert(projects).values(
 			[projectId, otherProjectId].map((id) => ({
 				id,
 				orgId: organizationId,
@@ -2356,7 +2304,7 @@ describe("workspace app live Work board reads", () => {
 				createdAt: at,
 			})),
 		);
-		await f.db.insert(coreTable(f.db, workItems)).values(
+		await f.db.insert(workItems).values(
 			[
 				{ id: boardItem, projectId },
 				{ id: otherItem, projectId: otherProjectId },
@@ -2369,7 +2317,7 @@ describe("workspace app live Work board reads", () => {
 				updatedAt: at,
 			})),
 		);
-		await f.db.insert(coreTable(f.db, osWorkspaceResources)).values({
+		await f.db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
 			organizationId,
 			workspaceId,
@@ -2396,7 +2344,7 @@ describe("workspace app live Work board reads", () => {
 	});
 
 	function seedGroups(f: Fixture, groups: { id: string; projectId: string }[]) {
-		return f.db.insert(coreTable(f.db, workCases)).values(
+		return f.db.insert(workCases).values(
 			groups.map((group) => ({
 				...group,
 				orgId: "org-1",
@@ -2412,7 +2360,7 @@ describe("workspace app live Work board reads", () => {
 	}
 
 	function seedGroupMembers(f: Fixture, caseId: string, workItemIds: string[]) {
-		return f.db.insert(coreTable(f.db, workCaseItems)).values(
+		return f.db.insert(workCaseItems).values(
 			workItemIds.map((workItemId) => ({
 				id: crypto.randomUUID(),
 				orgId: "org-1",
@@ -2452,13 +2400,8 @@ describe("workspace app live Work board reads", () => {
 		});
 		const receipts = await f.db
 			.select()
-			.from(coreTable(f.db, osGadgetExecutions))
-			.where(
-				eq(
-					coreTable(f.db, osGadgetExecutions).grantedCapabilities,
-					'["work.read"]',
-				),
-			);
+			.from(osGadgetExecutions)
+			.where(eq(osGadgetExecutions.grantedCapabilities, '["work.read"]'));
 		expect(receipts).toMatchObject([
 			{ createdByKind: "service", createdById: "key-1" },
 		]);
@@ -2495,9 +2438,7 @@ describe("workspace app live Work board reads", () => {
 			rows: [{ id: boardItem }],
 			pagination: { total: 1 },
 		});
-		const receipts = await f.db
-			.select()
-			.from(coreTable(f.db, osGadgetExecutions));
+		const receipts = await f.db.select().from(osGadgetExecutions);
 		expect(receipts).toHaveLength(1);
 		expect(JSON.parse(receipts[0]!.input!)).toMatchObject({
 			kind: "connection_observation",
@@ -2514,19 +2455,17 @@ describe("workspace app live Work board reads", () => {
 			role: "viewer",
 		});
 		await expectErrorCode(f.internal.capability(request(token)), "FORBIDDEN");
-		await f.db.insert(coreTable(f.db, organizations)).values({
+		await f.db.insert(organizations).values({
 			id: "org-other",
 			name: "Other organization",
 			slug: "org-other",
 		});
 		await f.db
-			.update(coreTable(f.db, projects))
+			.update(projects)
 			.set({ orgId: "org-other" })
-			.where(eq(coreTable(f.db, projects).id, projectId));
+			.where(eq(projects.id, projectId));
 		await expectErrorCode(f.readBoard(), "FORBIDDEN");
-		expect(
-			await f.db.select().from(coreTable(f.db, osGadgetExecutions)),
-		).toHaveLength(1);
+		expect(await f.db.select().from(osGadgetExecutions)).toHaveLength(1);
 		// A bound board slot granting only another operation still refuses Work reads.
 		const outputsOnly = await boardFixture([
 			{ slot: "board", operations: ["outputs.read"] },
@@ -2539,14 +2478,9 @@ describe("workspace app live Work board reads", () => {
 		const f = await boardFixture(undefined, orgId);
 		for (const suffix of ["1", "2"])
 			await f.db
-				.update(coreTable(f.db, organizationMembers))
+				.update(organizationMembers)
 				.set({ userId: `account-${suffix}` })
-				.where(
-					eq(
-						coreTable(f.db, organizationMembers).descopeUserId,
-						`user-${suffix}`,
-					),
-				);
+				.where(eq(organizationMembers.descopeUserId, `user-${suffix}`));
 		const now = new Date().toISOString();
 		const future = new Date(Date.now() + 60_000).toISOString();
 		const runningItem = crypto.randomUUID();
@@ -2558,7 +2492,7 @@ describe("workspace app live Work board reads", () => {
 			workClass: "maintenance",
 			purposeExceptionExpiresAt: future,
 		} as const;
-		await f.db.insert(coreTable(f.db, workItems)).values(
+		await f.db.insert(workItems).values(
 			[runningItem, crypto.randomUUID()].map((id) => ({
 				...areaTask,
 				id,
@@ -2594,7 +2528,7 @@ describe("workspace app live Work board reads", () => {
 		const args = { view: "areaSummary", projectId };
 		const daysAgo = (days: number) =>
 			new Date(Date.now() - days * 86_400_000).toISOString();
-		await f.db.insert(coreTable(f.db, workItems)).values(
+		await f.db.insert(workItems).values(
 			[
 				{ completedAt: daysAgo(1), landedAt: daysAgo(1) },
 				{ completedAt: daysAgo(2), landedAt: null },
@@ -2624,24 +2558,22 @@ describe("workspace app live Work board reads", () => {
 		const args = { view: "attemptOutcomes" };
 		await expectErrorCode(f.readBoard(args), "FORBIDDEN");
 		await f.db
-			.update(coreTable(f.db, osWorkspaceResources))
+			.update(osWorkspaceResources)
 			.set({
 				resourceType: "organization",
 				providerResourceId: "org-1",
 			})
-			.where(eq(coreTable(f.db, osWorkspaceResources).slot, "board"));
+			.where(eq(osWorkspaceResources.slot, "board"));
 		await expectErrorCode(f.readBoard(args), "FORBIDDEN");
 		await f.db
-			.update(coreTable(f.db, organizationMembers))
+			.update(organizationMembers)
 			.set({ role: "admin" })
-			.where(eq(coreTable(f.db, organizationMembers).descopeUserId, "user-2"));
+			.where(eq(organizationMembers.descopeUserId, "user-2"));
 		const reopened = await f.reader.open(scope);
 		expect(
 			await f.internal.capability(request(reopened.session, args)),
 		).toMatchObject({ rows: [] });
-		const [receipt] = await f.db
-			.select()
-			.from(coreTable(f.db, osGadgetExecutions));
+		const [receipt] = await f.db.select().from(osGadgetExecutions);
 		expect(JSON.parse(receipt!.input!)).toMatchObject({
 			toolId: "read_work_attempt_outcomes",
 			providerResourceId: "org-1",
@@ -2660,7 +2592,7 @@ describe("workspace app live Work board reads", () => {
 			{ id: epicId, projectId },
 			{ id: otherEpicId, projectId: otherProjectId },
 		]);
-		await f.db.insert(coreTable(f.db, workItems)).values(
+		await f.db.insert(workItems).values(
 			[
 				{ id: second, title: "Second member", createdAt: at },
 				{
@@ -2678,7 +2610,7 @@ describe("workspace app live Work board reads", () => {
 			].map((item) => ({ ...workDefaults, orgId, projectId, ...item })),
 		);
 		await seedGroupMembers(f, epicId, [boardItem, second, otherItem]);
-		await f.db.insert(coreTable(f.db, workItemRelations)).values(
+		await f.db.insert(workItemRelations).values(
 			[second, otherItem].map((fromWorkItemId) => ({
 				id: crypto.randomUUID(),
 				orgId,
@@ -2711,7 +2643,7 @@ describe("workspace app live Work board reads", () => {
 				},
 			},
 		]);
-		await f.db.insert(coreTable(f.db, workEvidence)).values({
+		await f.db.insert(workEvidence).values({
 			id: evidenceId,
 			orgId,
 			workItemId: boardItem,
@@ -2723,7 +2655,7 @@ describe("workspace app live Work board reads", () => {
 			submittedById: "test",
 			submittedAt: at,
 		});
-		await f.db.insert(coreTable(f.db, workAttemptOutcomes)).values({
+		await f.db.insert(workAttemptOutcomes).values({
 			id: crypto.randomUUID(),
 			orgId,
 			attemptId,
@@ -2794,7 +2726,7 @@ describe("workspace app live Work board reads", () => {
 			{ ...changes, epicId: otherEpicId },
 		])
 			await expectErrorCode(f.readBoard(denied), "FORBIDDEN");
-		await f.db.insert(coreTable(f.db, workEvents)).values(
+		await f.db.insert(workEvents).values(
 			[boardItem, otherItem, second].map((workItemId) => ({
 				id: crypto.randomUUID(),
 				orgId,
@@ -2840,7 +2772,7 @@ describe("workspace app live Work board reads", () => {
 		const epicId = crypto.randomUUID();
 		const earlier = crypto.randomUUID();
 		await seedGroups(f, [{ id: epicId, projectId }]);
-		await f.db.insert(coreTable(f.db, workItems)).values({
+		await f.db.insert(workItems).values({
 			...workDefaults,
 			id: earlier,
 			orgId: "org-1",
@@ -2850,11 +2782,11 @@ describe("workspace app live Work board reads", () => {
 			updatedAt: at,
 		});
 		await f.db
-			.update(coreTable(f.db, workItems))
+			.update(workItems)
 			.set({ title: "Wave 3C10" })
-			.where(eq(coreTable(f.db, workItems).id, boardItem));
+			.where(eq(workItems.id, boardItem));
 		await seedGroupMembers(f, epicId, [earlier, boardItem, otherItem]);
-		await f.db.insert(coreTable(f.db, workItemRelations)).values({
+		await f.db.insert(workItemRelations).values({
 			id: crypto.randomUUID(),
 			orgId: "org-1",
 			fromWorkItemId: earlier,
@@ -2892,7 +2824,7 @@ describe("workspace app live Work board reads", () => {
 		const head = "a".repeat(40);
 		const pushId = crypto.randomUUID();
 		const pushedAt = new Date(Date.now() - 60_000).toISOString();
-		await f.db.insert(coreTable(f.db, workItems)).values({
+		await f.db.insert(workItems).values({
 			id: pushId,
 			orgId: "org-1",
 			projectId,
@@ -3010,9 +2942,9 @@ describe("workspace chat app draft publication", () => {
 	it("publishes only the sender's exact conversation draft and records the agent turn as its source", async () => {
 		const f = await fixture();
 		await f.db
-			.update(coreTable(f.db, osWorkspaces))
+			.update(osWorkspaces)
 			.set({ visibility: "private", ownerUserId: "user-1" })
-			.where(eq(coreTable(f.db, osWorkspaces).id, workspaceId));
+			.where(eq(osWorkspaces.id, workspaceId));
 		const conversationId = "55555555-5555-4555-8555-555555555555";
 		const turnId = "66666666-6666-4666-8666-666666666666";
 		const proposal = await proposeOsAppFileEdits(
@@ -3054,22 +2986,18 @@ describe("workspace chat app draft publication", () => {
 				"not staged by this conversation",
 			);
 		await f.db
-			.update(coreTable(f.db, osWorkspaces))
+			.update(osWorkspaces)
 			.set({ highestApprovalMode: "ask_for_changes" })
-			.where(eq(coreTable(f.db, osWorkspaces).id, workspaceId));
+			.where(eq(osWorkspaces.id, workspaceId));
 		await expect(publish(input)).rejects.toThrow("chat card");
-		expect(
-			await f.db.select().from(coreTable(f.db, osGadgetRevisions)),
-		).toHaveLength(1);
+		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 		await f.db
-			.update(coreTable(f.db, osWorkspaces))
+			.update(osWorkspaces)
 			.set({ highestApprovalMode: "auto", visibility: "org" })
-			.where(eq(coreTable(f.db, osWorkspaces).id, workspaceId));
+			.where(eq(osWorkspaces.id, workspaceId));
 		const published = await publish(input);
 		expect(published).toMatchObject({ id: gadgetId, revision: 2 });
-		const [record] = await f.db
-			.select()
-			.from(coreTable(f.db, osCollaborationProposals));
+		const [record] = await f.db.select().from(osCollaborationProposals);
 		expect(record).toMatchObject({
 			status: "merged",
 			decidedByKind: "user",

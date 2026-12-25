@@ -1,3 +1,20 @@
+import {
+	osWorkspaces,
+	osWorkspaceResources,
+	osGadgets,
+	osGadgetRevisions,
+	osGadgetCode,
+	osGadgetCodeBlobs,
+	osConnectionSubscriptions,
+	osConnectionDeliveries,
+	osGadgetExecutions,
+	organizations,
+	auditDeliveryOutbox,
+	connectionInstances,
+	organizationMembers,
+	skillEntries,
+	skillRuns,
+} from "@tedix/db/schema-pg/core";
 import { createHmac } from "node:crypto";
 import { Hono } from "hono";
 import { createRouterClient } from "@orpc/server";
@@ -9,25 +26,7 @@ import {
 	seedCoreTedi,
 } from "../../test/core-postgres";
 import { workspaceTestRequest } from "../../test/workspace-test-core";
-import {
-	osWorkspaces,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	osGadgets,
-	osGadgetRevisions,
-	osGadgetCode,
-	osGadgetCodeBlobs,
-	osConnectionSubscriptions,
-	osConnectionDeliveries,
-} from "@tedix/db/schema/os-gadgets";
-import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
-import { organizations } from "@tedix/db/schema/organizations";
-import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { dispatchConnectionEvents } from "./os-connection-events";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { skillEntries, skillRuns } from "@tedix/db/schema/cognitive";
 import {
 	mintWorkspaceAppSession,
 	verifyWorkspaceAppSession,

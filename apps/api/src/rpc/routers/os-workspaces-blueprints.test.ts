@@ -1,6 +1,10 @@
-import { coreTable } from "@tedix/db/core-store/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { skillEntries } from "@tedix/db/schema/cognitive";
+import {
+	organizationMembers,
+	osGadgetCode,
+	osWorkspaceResources,
+	osWorkspaces,
+	skillEntries,
+} from "@tedix/db/schema-pg/core";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
 import * as namedVault from "./connections/connection-candidates";
 /**
@@ -8,11 +12,6 @@ import * as namedVault from "./connections/connection-candidates";
  * publish and catalog gates, dependency preflight, export/import, upgrades and
  * saving a workspace as a blueprint.
  */
-import { osGadgetCode } from "@tedix/db/schema/os-gadgets";
-import {
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -343,7 +342,7 @@ describe("blueprints", () => {
 			c.org1.blueprints.restore({ blueprintId: blueprint.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await c.env.db
-			.update(coreTable(c.env.db, organizationMembers))
+			.update(organizationMembers)
 			.set({ role: "owner", userId: "human-1", kind: "human" })
 			.where(eq(organizationMembers.id, "member-1"));
 		await c.org1.blueprints.archive({ blueprintId: blueprint.id });
@@ -956,7 +955,7 @@ describe("blueprint gallery", () => {
 				"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1,'org-2','Reviewer','reviewer')",
 				[SOURCE_TEDI_ID],
 			);
-			await db.insert(coreTable(db, skillEntries)).values({
+			await db.insert(skillEntries).values({
 				id: SOURCE_SKILL_ID,
 				organizationId: "org-2",
 				tediId: SOURCE_TEDI_ID,
@@ -967,7 +966,7 @@ describe("blueprint gallery", () => {
 				lifecycleState: "active",
 				revision: 3,
 			});
-			await db.insert(coreTable(db, osWorkspaceResources)).values({
+			await db.insert(osWorkspaceResources).values({
 				id: crypto.randomUUID(),
 				organizationId: "org-2",
 				workspaceId: workspace.id,
@@ -1855,7 +1854,7 @@ describe("save workspace as blueprint", () => {
 			files,
 		});
 		const db = c.env.db;
-		await db.insert(coreTable(db, osWorkspaceResources)).values({
+		await db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId: workspace.id,
@@ -1987,7 +1986,7 @@ describe("save workspace as blueprint", () => {
 	it("refuses corrupt saved data or missing runtime code without leaving a blueprint", async () => {
 		const c = await clients();
 		const broken = await c.org1.workspaces.create({ name: "Broken resource" });
-		await c.env.db.insert(coreTable(c.env.db, osWorkspaceResources)).values({
+		await c.env.db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId: broken.workspace.id,
@@ -2031,7 +2030,7 @@ describe("save workspace as blueprint", () => {
 			files: { "server.js": "export class App {}", "client.js": "" },
 		});
 		await c.env.db
-			.delete(coreTable(c.env.db, osGadgetCode))
+			.delete(osGadgetCode)
 			.where(eq(osGadgetCode.revisionId, revision.id));
 		await expect(
 			c.org1.blueprints.saveWorkspace({
@@ -2077,7 +2076,7 @@ describe("save workspace as blueprint", () => {
 			name: "Unbound workspace",
 		});
 		await c.env.db
-			.update(coreTable(c.env.db, osWorkspaces))
+			.update(osWorkspaces)
 			.set({
 				sourceBlueprintId: blueprint.id,
 				sourceBlueprintRevisionId: revision.id,

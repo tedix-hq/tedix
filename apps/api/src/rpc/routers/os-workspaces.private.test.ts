@@ -7,7 +7,17 @@ import {
 	workspaceTestRequest,
 } from "../../../test/workspace-test-core";
 import { eq } from "drizzle-orm";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	auditDeliveryOutbox,
+	osWorkspaceAccessEdges,
+	osWorkspaceResources,
+	skillEntries,
+	skillRuns,
+	workspaceActivity,
+	workspaceFeedCursors,
+	workspaceFeedLedger,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/core";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { publishWorkspaceAction } from "@tedix/db/queries/workspace-feed/action-publication";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
@@ -19,21 +29,11 @@ import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output
  */
 
 import { createRouterClient } from "@orpc/server";
-import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { skillEntries, skillRuns } from "@tedix/db/schema/cognitive";
 import {
 	handleOsShareOpen,
 	handleOsShareSessionOutput,
 	handleOsShareSessionRead,
 } from "../../lib/os-share-redemption";
-import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
-import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
-import {
-	workspaceActivity,
-	workspaceFeedCursors,
-	workspaceFeedLedger,
-	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
@@ -297,7 +297,7 @@ describe("private OS workspaces", () => {
 			workspaceId: workspace.id,
 		});
 		expect(history.items).toHaveLength(1);
-		const audit = coreTable(env.testDb, auditDeliveryOutbox);
+		const audit = auditDeliveryOutbox;
 		const [record] = await env.testDb
 			.select()
 			.from(audit)
@@ -805,7 +805,7 @@ describe("a scheduled skill run in a private workspace", () => {
 	async function linkedWorkspace(env: TestEnv) {
 		const workspace = await createWorkspace(env);
 		const db = env.testDb;
-		await db.insert(coreTable(db, osWorkspaceResources)).values({
+		await db.insert(osWorkspaceResources).values({
 			id: "link-inbox",
 			organizationId: "org-1",
 			workspaceId: workspace.id,
@@ -819,14 +819,14 @@ describe("a scheduled skill run in a private workspace", () => {
 			createdAt: "2026-10-16T08:00:00.000Z",
 			updatedAt: "2026-10-16T08:00:00.000Z",
 		});
-		await db.insert(coreTable(db, skillEntries)).values({
+		await db.insert(skillEntries).values({
 			id: "skill-inbox",
 			organizationId: "org-1",
 			tediId: "shared-org-tedi",
 			title: "Inbox cards",
 			content: "# Inbox cards",
 		});
-		await db.insert(coreTable(db, skillRuns)).values({
+		await db.insert(skillRuns).values({
 			id: RUN,
 			organizationId: "org-1",
 			skillId: "skill-inbox",
@@ -871,9 +871,9 @@ describe("a scheduled skill run in a private workspace", () => {
 		expect(await visible()).toBe(false);
 		await grant();
 		expect(await visible()).toBe(true);
-		await db.update(coreTable(db, skillRuns)).set({ status: "completed" });
+		await db.update(skillRuns).set({ status: "completed" });
 		expect(await visible()).toBe(true);
-		await db.delete(coreTable(db, osWorkspaceAccessEdges));
+		await db.delete(osWorkspaceAccessEdges);
 		expect(await visible()).toBe(false);
 		await grant();
 		expect(await visible()).toBe(false);
@@ -915,7 +915,7 @@ it("filters recorded workspace activity on the server and preserves safe action 
 	const team = await createWorkspace(env, "org");
 	const teamOutput = await createNotes(env, team.id, "Team notes");
 	const db = env.testDb;
-	const index = coreTable(db, workspaceOutputIndex);
+	const index = workspaceOutputIndex;
 	const scope = { organizationId: "org-1", workspaceId: team.id };
 	const output = await runtime.outputQuery(scope, {
 		op: "get",
@@ -927,9 +927,9 @@ it("filters recorded workspace activity on the server and preserves safe action 
 	});
 	// Start the explicit publication with an empty ledger and projection.
 	await db.delete(index);
-	await db.delete(coreTable(db, workspaceFeedCursors));
-	await db.delete(coreTable(db, workspaceFeedLedger));
-	await db.delete(coreTable(db, workspaceActivity));
+	await db.delete(workspaceFeedCursors);
+	await db.delete(workspaceFeedLedger);
+	await db.delete(workspaceActivity);
 	await publishOutputProjection(db, output!, revision!);
 	await publishAction(env, privateWorkspace.id, "private-action");
 	await publishAction(
@@ -1155,7 +1155,7 @@ describe("a member's personal workspace", () => {
 			OWNER,
 			input,
 		);
-		const audit = coreTable(env.testDb, auditDeliveryOutbox);
+		const audit = auditDeliveryOutbox;
 		const records = await env.testDb
 			.select()
 			.from(audit)

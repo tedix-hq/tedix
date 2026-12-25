@@ -1,4 +1,4 @@
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
+import { connectionInstances } from "@tedix/db/schema-pg/core";
 import { expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,

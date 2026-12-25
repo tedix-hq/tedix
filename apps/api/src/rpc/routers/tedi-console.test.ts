@@ -6,12 +6,13 @@ import {
 import { createOsOutput } from "../../services/workspace-output-revisions";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { coreTable } from "@tedix/db/core-store/client";
-import { tedis } from "@tedix/db/schema/tedis";
-import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import {
+	auditDeliveryOutbox,
+	organizationMembers,
+	organizations,
+	osWorkspaces,
+	tedis,
+} from "@tedix/db/schema-pg/core";
 import { withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext } from "../orpc";
 import { implement } from "@orpc/server";
@@ -35,13 +36,13 @@ async function fixture() {
 		CORE_DATABASE_URL: url,
 		SECRETS_MASTER_KEY: secret,
 	} as CloudflareEnv;
-	await db.insert(coreTable(db, organizations)).values({
+	await db.insert(organizations).values({
 		id: "org-acme",
 		name: "Acme",
 		slug: "acme",
 		descopeTenantId: "tenant-acme",
 	});
-	await db.insert(coreTable(db, tedis)).values({
+	await db.insert(tedis).values({
 		id: tediId,
 		organizationId: "org-acme",
 		name: "Atlas",
@@ -49,7 +50,7 @@ async function fixture() {
 		status: "active",
 		descopeUserId: "identity-atlas",
 	});
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: "member-acme",
 		organizationId: "org-acme",
 		descopeUserId: "human-acme",
@@ -57,7 +58,7 @@ async function fixture() {
 		role: "admin",
 		status: "active",
 	});
-	await db.insert(coreTable(db, osWorkspaces)).values(
+	await db.insert(osWorkspaces).values(
 		[workspaceId, otherWorkspaceId].map((id, index) => ({
 			id,
 			organizationId: "org-acme",
@@ -175,7 +176,7 @@ describe("tedi-owned console authority", () => {
 			workspaces: [{ id: workspaceId }],
 			outputs: [{ id: "output-acme" }],
 		});
-		const events = coreTable(f.db, auditDeliveryOutbox);
+		const events = auditDeliveryOutbox;
 		const audit = await f.db.select().from(events).orderBy(events.timestamp);
 		expect(
 			audit

@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import {
 	deleteOutputAssets,
@@ -7,6 +7,11 @@ import {
 	readOutputAsset,
 	storeOutputAsset,
 } from "./os-output-assets";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
+
+beforeEach(async () => {
+	await createWorkspaceTestCore("org-1", "org-a");
+});
 
 function bucket() {
 	const objects = new Map<

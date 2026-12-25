@@ -1,10 +1,9 @@
 import { expect, it, vi } from "vite-plus/test";
-import { coreTable } from "@tedix/db/core-store/client";
-import { osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
-	osWorkspaces,
+	osGadgets,
 	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
+	osWorkspaces,
+} from "@tedix/db/schema-pg/core";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
@@ -30,7 +29,7 @@ const resource = {
 const identity = { ...scope, resourceId: resource.id };
 async function fixture(owned: boolean) {
 	const { db } = await createWorkspaceTestCore(scope.organizationId);
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		id: scope.workspaceId,
 		organizationId: scope.organizationId,
 		name: "Files",
@@ -43,7 +42,7 @@ async function fixture(owned: boolean) {
 			organizationId: scope.organizationId,
 			id: scope.workspaceId,
 		});
-	return { ...object, db, resources: coreTable(db, osWorkspaceResources) };
+	return { ...object, db, resources: osWorkspaceResources };
 }
 
 it("does not write the list index when the object rejects the write", async () => {
@@ -103,7 +102,7 @@ it.each([
 			slot: "doc",
 			metadata,
 		});
-		await f.db.insert(coreTable(f.db, osGadgets)).values({
+		await f.db.insert(osGadgets).values({
 			id: "editor",
 			organizationId: scope.organizationId,
 			workspaceId: scope.workspaceId,

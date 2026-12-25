@@ -1,3 +1,4 @@
+import { workspaceOutputIndex } from "@tedix/db/schema-pg/core";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
@@ -12,7 +13,6 @@ import {
 	osOutputs,
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

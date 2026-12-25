@@ -1,9 +1,7 @@
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../../test/workspace-test-core";
-import { coreTable } from "@tedix/db/core-store/client";
+import { appTools, apps } from "@tedix/db/schema-pg/core";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { apps } from "@tedix/db/schema/apps";
-import { appTools } from "@tedix/db/schema/tools";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { personalAccessNeed } from "./schedule-access";
@@ -15,7 +13,7 @@ const GMAIL_SCOPES = [
 
 async function setup() {
 	const { db } = await createWorkspaceTestCore("org-1");
-	await db.insert(coreTable(db, apps)).values([
+	await db.insert(apps).values([
 		{
 			id: "app-mail",
 			organizationId: "org-1",
@@ -55,7 +53,7 @@ async function setup() {
 			scopes: GMAIL_SCOPES,
 		},
 	});
-	await db.insert(coreTable(db, appTools)).values([
+	await db.insert(appTools).values([
 		tool("t1", "app-mail", "search_threads", mail("search_threads")),
 		tool("t2", "app-mail", "create_draft", mail("create_draft")),
 		tool("t4", "app-calendar", "list_events", {
@@ -142,7 +140,7 @@ it("recognizes a declared internal session activity read without a provider conn
 });
 
 it("backfills local slots on an existing skill resource without replacing it", async () => {
-	const { osWorkspaces } = await import("@tedix/db/schema/os-workspaces");
+	const { osWorkspaces } = await import("@tedix/db/schema-pg/core");
 	const { ensureWorkspaceSkillLink } = await import("./os-workspaces-shared");
 	const { listOsWorkspaceResources } =
 		await import("@tedix/db/queries/os-workspaces/resources");
@@ -157,7 +155,7 @@ it("backfills local slots on an existing skill resource without replacing it", a
 		authType: "user",
 		user: { sub: "user-1" },
 	} as unknown as BaseContext;
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		id: "workspace",
 		organizationId: "org-1",
 		name: "Factory",

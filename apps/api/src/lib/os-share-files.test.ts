@@ -1,7 +1,12 @@
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	osShareLinkInvitees,
+	osShareLinks,
+	osWorkspaceResources,
+	osWorkspaces,
+} from "@tedix/db/schema-pg/core";
 import { eq } from "drizzle-orm";
 import {
 	createOsShareLink,
@@ -11,11 +16,6 @@ import {
 	createOsOutput,
 	createOsOutputRevision,
 } from "../services/workspace-output-revisions";
-import { osShareLinkInvitees, osShareLinks } from "@tedix/db/schema/os-shares";
-import {
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
 import { describe, expect, it } from "vite-plus/test";
 import { handleOsShareFile, serveOsShareFile } from "./os-share-files";
 import { openOsShareSession } from "./os-share-redemption";
@@ -102,7 +102,7 @@ async function fixture(verifiedEmail?: string) {
 		[ORG],
 	);
 	workspaceOutputFixture(db);
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		...accountability,
 		id: WORKSPACE,
 		name: "Pilot",
@@ -114,7 +114,7 @@ async function fixture(verifiedEmail?: string) {
 		["out-video", VIDEO, "highlights.mp4"],
 		["out-other", OTHER_FILE, "other.mp4"],
 	] as const) {
-		await db.insert(coreTable(db, osWorkspaceResources)).values({
+		await db.insert(osWorkspaceResources).values({
 			...accountability,
 			id: resourceId,
 			workspaceId: WORKSPACE,
@@ -163,7 +163,7 @@ async function fixture(verifiedEmail?: string) {
 		role: "viewer",
 		access: verifiedEmail ? "invited" : "anyone_with_link",
 	});
-	const invitees = coreTable(db, osShareLinkInvitees);
+	const invitees = osShareLinkInvitees;
 	if (verifiedEmail) {
 		await db.insert(invitees).values({
 			id: crypto.randomUUID(),
@@ -189,7 +189,7 @@ async function fixture(verifiedEmail?: string) {
 	return {
 		db,
 		invitees,
-		links: coreTable(db, osShareLinks),
+		links: osShareLinks,
 		linkId: link.id,
 		metadata,
 		async signedUrl() {

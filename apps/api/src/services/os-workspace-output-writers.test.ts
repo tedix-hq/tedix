@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { coreTable } from "@tedix/db/core-store/client";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import { osWorkspaces } from "@tedix/db/schema-pg/core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	confirmOsWorkspaceFile,
@@ -29,7 +28,7 @@ async function fixture() {
 		...object,
 		engine,
 		db,
-		workspaces: coreTable(db, osWorkspaces),
+		workspaces: osWorkspaces,
 		bucket,
 	};
 }

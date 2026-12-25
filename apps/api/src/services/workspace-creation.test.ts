@@ -1,9 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { coreTable } from "@tedix/db/core-store/client";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
+import { osWorkspaces, workspaceOutputIndex } from "@tedix/db/schema-pg/core";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
@@ -18,7 +16,7 @@ vi.mock("./workspace-document-transfer", () => ({
 		_organizationId: string,
 		transfer: { outputId: string; targetWorkspaceId: string },
 	) => {
-		const index = coreTable(db, workspaceOutputIndex);
+		const index = workspaceOutputIndex;
 		await db
 			.update(index)
 			.set({ workspaceId: transfer.targetWorkspaceId })
@@ -78,7 +76,7 @@ it("recovers the first write from a directory row and refuses a missing director
 	await expect(firstWrite(f.db, row.id)).rejects.toThrow(
 		"directory is missing",
 	);
-	await f.db.insert(coreTable(f.db, osWorkspaces)).values(row);
+	await f.db.insert(osWorkspaces).values(row);
 	expect((await firstWrite(f.db, row.id)).output.workspaceId).toBe(row.id);
 });
 
@@ -106,7 +104,5 @@ it("permanently removes an object workspace and its documents instead of creatin
 	expect(
 		f.objectSql.prepare("SELECT count(*) AS n FROM os_output_revisions").get(),
 	).toEqual({ n: 0 });
-	expect(
-		await f.db.select().from(coreTable(f.db, workspaceOutputIndex)),
-	).toHaveLength(0);
+	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
 });

@@ -10,20 +10,20 @@ import {
  */
 import { createRouterClient } from "@orpc/server";
 import * as coreStore from "@tedix/db/core-store/client";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	kernelConversationGrants,
+	kernelConversations,
+	kernelRuntimeRuns,
+	osCollaborationProposals,
+	osGadgetRevisions,
+	osGadgets,
+	osWorkspaces,
+} from "@tedix/db/schema-pg/core";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
 import { announceCoreChanges } from "../../services/work-change-signal";
-import {
-	kernelConversations,
-	kernelConversationGrants,
-} from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
 import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
-import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
 import { savePushConfig } from "@tedix/db/queries/web-push";
 import * as clock from "@tedix/worker-kit/sleep";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
@@ -205,9 +205,7 @@ describe("workspace collaborators", () => {
 				user: undefined,
 				tediId: TEDI,
 			} as BaseContext;
-			const workspace = (
-				await env.testDb.select().from(coreTable(env.testDb, osWorkspaces))
-			)[0]!;
+			const workspace = (await env.testDb.select().from(osWorkspaces))[0]!;
 			const visible = () =>
 				withCoreStore(env, () =>
 					assertOsWorkspaceVisible(tediContext, workspace),
@@ -288,7 +286,7 @@ describe("workspace collaborators", () => {
 			const gadgetId = "44444444-4444-4444-8444-444444444444";
 			const proposalId = "55555555-5555-4555-8555-555555555555";
 			const baseRevisionId = "66666666-6666-4666-8666-666666666666";
-			await db.insert(coreTable(db, osGadgets)).values({
+			await db.insert(osGadgets).values({
 				id: gadgetId,
 				organizationId: "org-1",
 				workspaceId,
@@ -297,7 +295,7 @@ describe("workspace collaborators", () => {
 				createdByKind: "user",
 				createdById: ROBIN,
 			});
-			await db.insert(coreTable(db, osCollaborationProposals)).values({
+			await db.insert(osCollaborationProposals).values({
 				id: proposalId,
 				organizationId: condition === "foreign" ? "org-2" : "org-1",
 				workspaceId,
@@ -336,21 +334,21 @@ describe("workspace collaborators", () => {
 			await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 			const ctx = context(env, KAI);
 			ctx.user!.permissions = [...ctx.user!.permissions, "tedis:read"];
-			await ctx.db.insert(coreTable(ctx.db, kernelConversations)).values({
+			await ctx.db.insert(kernelConversations).values({
 				id: "chat-1",
 				organizationId: "org-1",
 				conversationId: "chat-1",
 				workspaceId,
 				lastMessageAt: new Date().toISOString(),
 			});
-			await ctx.db.insert(coreTable(ctx.db, kernelConversationGrants)).values({
+			await ctx.db.insert(kernelConversationGrants).values({
 				id: "grant-1",
 				organizationId: "org-1",
 				conversationId: "chat-1",
 				granteeDescopeUserId: KAI,
 				access: "owner",
 			});
-			await ctx.db.insert(coreTable(ctx.db, kernelRuntimeRuns)).values({
+			await ctx.db.insert(kernelRuntimeRuns).values({
 				id: "chat-run-1",
 				organizationId: "org-1",
 				conversationId: "chat-1",
@@ -498,7 +496,7 @@ describe("workspace collaborators", () => {
 		for (const [index, entry] of entries.entries()) {
 			const gadgetId = crypto.randomUUID();
 			const revisionId = crypto.randomUUID();
-			await db.insert(coreTable(db, osGadgets)).values({
+			await db.insert(osGadgets).values({
 				id: gadgetId,
 				organizationId: "org-1",
 				workspaceId,
@@ -508,7 +506,7 @@ describe("workspace collaborators", () => {
 				createdByKind: "user",
 				createdById: ROBIN,
 			});
-			await db.insert(coreTable(db, osGadgetRevisions)).values({
+			await db.insert(osGadgetRevisions).values({
 				id: revisionId,
 				organizationId: "org-1",
 				gadgetId,

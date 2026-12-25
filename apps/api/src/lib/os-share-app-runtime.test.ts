@@ -7,7 +7,20 @@ import { createOsOutput } from "../services/workspace-output-revisions";
 import { createRouterClient } from "@orpc/server";
 import { verifyWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { DbClient } from "@tedix/db/client";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	organizationMembers,
+	organizations,
+	osGadgetCode,
+	osGadgetCodeBlobs,
+	osGadgetExecutions,
+	osGadgetRevisions,
+	osGadgets,
+	osShareLinkInvitees,
+	osShareLinks,
+	osShareSessions,
+	osWorkspaceResources,
+	osWorkspaces,
+} from "@tedix/db/schema-pg/core";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	createOsShareLink,
@@ -18,25 +31,7 @@ import {
 	approvedGuestSkillRead,
 	prepareGuestSkillReadGrants,
 } from "../services/os-share-skill-read-grants";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizations } from "@tedix/db/schema/organizations";
-import {
-	type NewOsShareLinkRow,
-	osShareLinks,
-	osShareSessions,
-	osShareLinkInvitees,
-} from "@tedix/db/schema/os-shares";
-import {
-	osGadgetCode,
-	osGadgetCodeBlobs,
-	osGadgetRevisions,
-	osGadgets,
-} from "@tedix/db/schema/os-gadgets";
-import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
-import {
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
+import { type NewOsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -65,11 +60,8 @@ async function insertGadgetCode(
 	row: typeof osGadgetCode.$inferInsert,
 ) {
 	const { blob, code } = await splitOsGadgetCodeRow(row);
-	await db
-		.insert(coreTable(db, osGadgetCodeBlobs))
-		.values(blob)
-		.onConflictDoNothing();
-	await db.insert(coreTable(db, osGadgetCode)).values(code);
+	await db.insert(osGadgetCodeBlobs).values(blob).onConflictDoNothing();
+	await db.insert(osGadgetCode).values(code);
 }
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
@@ -127,7 +119,7 @@ async function seedSheet(
 			...by,
 		},
 	);
-	await db.insert(coreTable(db, osWorkspaceResources)).values({
+	await db.insert(osWorkspaceResources).values({
 		id: crypto.randomUUID(),
 		organizationId: "org-1",
 		workspaceId,
@@ -145,15 +137,15 @@ async function fixture() {
 	const { db, url } = await createWorkspaceTestCore();
 	const { tenant: outputDb } = workspaceOutputFixture(db);
 	await db
-		.insert(coreTable(db, organizations))
+		.insert(organizations)
 		.values({ id: "org-1", name: "Fictional Org", slug: "fictional" });
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		id: workspaceId,
 		organizationId: "org-1",
 		name: "Reddit opportunities",
 		...by,
 	});
-	await db.insert(coreTable(db, osGadgets)).values([
+	await db.insert(osGadgets).values([
 		{
 			id: gadgetId,
 			organizationId: "org-1",
@@ -171,7 +163,7 @@ async function fixture() {
 			...by,
 		},
 	]);
-	await db.insert(coreTable(db, osGadgetRevisions)).values([
+	await db.insert(osGadgetRevisions).values([
 		{
 			id: revisionId,
 			organizationId: "org-1",
@@ -259,7 +251,7 @@ async function guest(
 
 /** Change what the app's current revision may reach. */
 function setGrants(db: Fixture["db"], resourceGrants: Grants) {
-	const revisions = coreTable(db, osGadgetRevisions);
+	const revisions = osGadgetRevisions;
 	return db
 		.update(revisions)
 		.set({ manifest: runtimeManifest(resourceGrants) })
@@ -408,7 +400,7 @@ describe("share-link guests on a runtime app", () => {
 		});
 		expect(signed.actorUserId).toBeUndefined();
 		expect(body).not.toHaveProperty("CALLER");
-		const executions = coreTable(db, osGadgetExecutions);
+		const executions = osGadgetExecutions;
 		const [execution] = await db
 			.select()
 			.from(executions)
@@ -460,7 +452,7 @@ describe("share-link guests on a runtime app", () => {
 		const { db, env, fetch } = await fixture();
 		const { sessionToken } = await guest(db);
 		const session = await openSession(env, db, sessionToken);
-		await db.insert(coreTable(db, osWorkspaceResources)).values({
+		await db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId,
@@ -542,14 +534,12 @@ describe("share-link guests on a runtime app", () => {
 		const { sessionToken } = await guest(db);
 		const session = await openSession(env, db, sessionToken);
 		if (change === "workspace made private") {
-			await db
-				.update(coreTable(db, osWorkspaces))
-				.set({ visibility: "private" });
+			await db.update(osWorkspaces).set({ visibility: "private" });
 		} else if (change === "session expired") {
-			await db.update(coreTable(db, osShareSessions)).set({ expiresAt: past });
+			await db.update(osShareSessions).set({ expiresAt: past });
 		} else {
 			await db
-				.update(coreTable(db, osShareLinks))
+				.update(osShareLinks)
 				.set(
 					change === "link revoked"
 						? { revokedAt: past }
@@ -602,13 +592,13 @@ describe("Anyone-with-the-link workspace links", () => {
 		const appGuest = await guest(db);
 		const appSession = await openSession(env, db, appGuest.sessionToken);
 		const otherWorkspaceId = crypto.randomUUID();
-		await db.insert(coreTable(db, osWorkspaces)).values({
+		await db.insert(osWorkspaces).values({
 			id: otherWorkspaceId,
 			organizationId: "org-1",
 			name: "Other workspace",
 			...by,
 		});
-		const gadgets = coreTable(db, osGadgets);
+		const gadgets = osGadgets;
 		await db
 			.update(gadgets)
 			.set({ workspaceId: otherWorkspaceId })
@@ -648,7 +638,7 @@ describe("owner-approved guest skill reads", () => {
 
 	async function researchFixture() {
 		const f = await fixture();
-		await f.db.insert(coreTable(f.db, organizationMembers)).values({
+		await f.db.insert(organizationMembers).values({
 			id: "owner-member",
 			organizationId: "org-1",
 			userId: "user-1",
@@ -658,7 +648,7 @@ describe("owner-approved guest skill reads", () => {
 			status: "active",
 		});
 		await setGrants(f.db, [researchGrant]);
-		await f.db.insert(coreTable(f.db, osWorkspaceResources)).values({
+		await f.db.insert(osWorkspaceResources).values({
 			id: "research-resource",
 			organizationId: "org-1",
 			workspaceId,
@@ -781,8 +771,8 @@ describe("owner-approved guest skill reads", () => {
 		const f = await researchFixture();
 		await f.approve();
 		const scope = { ...f.scope };
-		const resources = coreTable(f.db, osWorkspaceResources);
-		const members = coreTable(f.db, organizationMembers);
+		const resources = osWorkspaceResources;
+		const members = organizationMembers;
 		if (change === "resource rebound")
 			await f.db
 				.update(resources)
@@ -794,7 +784,7 @@ describe("owner-approved guest skill reads", () => {
 			await f.db.update(members).set({ role: "member" });
 		if (change === "new revision adds skills.run") {
 			scope.revisionId = crypto.randomUUID();
-			await f.db.insert(coreTable(f.db, osGadgetRevisions)).values({
+			await f.db.insert(osGadgetRevisions).values({
 				id: scope.revisionId,
 				organizationId: "org-1",
 				gadgetId,
@@ -810,7 +800,7 @@ describe("owner-approved guest skill reads", () => {
 
 	it("rejects a corrupt stored manifest with a typed error", async () => {
 		const f = await researchFixture();
-		const revisions = coreTable(f.db, osGadgetRevisions);
+		const revisions = osGadgetRevisions;
 		await f.db
 			.update(revisions)
 			.set({ manifest: "{}" })
@@ -824,7 +814,7 @@ describe("owner-approved guest skill reads", () => {
 		"returns a conflict when the link has a past %s",
 		async (field) => {
 			const f = await researchFixture();
-			const links = coreTable(f.db, osShareLinks);
+			const links = osShareLinks;
 			await f.db
 				.update(links)
 				.set({ [field]: past })
@@ -847,9 +837,7 @@ describe("owner-approved guest skill reads", () => {
 				["research"],
 			),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await f.db
-			.update(coreTable(f.db, organizationMembers))
-			.set({ role: "member" });
+		await f.db.update(organizationMembers).set({ role: "member" });
 		await expect(
 			prepareGuestSkillReadGrants(f.context, f.row, ["research"]),
 		).rejects.toMatchObject(forbidden);
@@ -885,7 +873,7 @@ describe("invited visitors on an app link", () => {
 		if (overrides.access === "anyone_with_link") {
 			sessionToken = await redeem(db, seeded.token);
 		} else {
-			await db.insert(coreTable(db, osShareLinkInvitees)).values({
+			await db.insert(osShareLinkInvitees).values({
 				id: crypto.randomUUID(),
 				organizationId: "org-1",
 				shareLinkId: seeded.id,
@@ -893,7 +881,7 @@ describe("invited visitors on an app link", () => {
 				addedByKind: "user",
 				addedById: "user-1",
 			});
-			const links = coreTable(db, osShareLinks);
+			const links = osShareLinks;
 			const [link] = await db
 				.select()
 				.from(links)
@@ -977,7 +965,7 @@ describe("invited visitors on an app link", () => {
 			method: "verdicts",
 		});
 		expect(call.status).toBe(200);
-		const executions = coreTable(db, osGadgetExecutions);
+		const executions = osGadgetExecutions;
 		const [execution] = await db
 			.select()
 			.from(executions)
@@ -989,7 +977,7 @@ describe("invited visitors on an app link", () => {
 		expect(await useOutput(env, body.session)).toMatchObject({
 			output: { id: outputId },
 		});
-		await db.delete(coreTable(db, osShareLinkInvitees));
+		await db.delete(osShareLinkInvitees);
 		await expect(useOutput(env, body.session)).rejects.toMatchObject(forbidden);
 		expect((await save()).status).toBe(404);
 		expect(await revisions()).toHaveLength(1);
@@ -1023,9 +1011,7 @@ describe("invited visitors on an app link", () => {
 	] as const)("refuses a save after %s", async (change) => {
 		const { db, outputDb, save, revisions } = await visitor();
 		if (change === "link capped at use")
-			await db
-				.update(coreTable(db, osShareLinks))
-				.set({ policyMaxRole: "use" });
+			await db.update(osShareLinks).set({ policyMaxRole: "use" });
 		else if (change === "app grant narrowed to read")
 			await setGrants(db, [readGrant]);
 		else

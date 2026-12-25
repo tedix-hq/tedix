@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "@tedix/db/client";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	osWorkspaceSummaries,
+	osWorkspaces,
+	workspaceActivity,
+} from "@tedix/db/schema-pg/core";
 import {
 	coreQueryDb,
 	TRACKED_CLOSE_DELAY_MS,
@@ -11,11 +15,6 @@ import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "@tedix/db/test/test-postgres";
-import {
-	osWorkspaces,
-	osWorkspaceSummaries,
-} from "@tedix/db/schema/os-workspaces";
-import { workspaceActivity } from "@tedix/db/schema/workspace-feed";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { createWorkspaceActivity } from "../src/workspace-activity";
 import { withWorkspaceCoreStore } from "../src/core-store";
@@ -86,7 +85,7 @@ it("publishes activity, usage and prices through Postgres and closes each scope"
 			AI_GATEWAY_ACCOUNT_ID: "fixture-account",
 		};
 		const connection = bindPostgres(env, db);
-		await db.insert(coreTable(db, osWorkspaces)).values({
+		await db.insert(osWorkspaces).values({
 			id: scope.workspaceId,
 			organizationId: scope.organizationId,
 			name: "Fixture",
@@ -94,7 +93,7 @@ it("publishes activity, usage and prices through Postgres and closes each scope"
 			createdByKind: "user",
 			createdById: "fixture-user",
 		});
-		await db.insert(coreTable(db, osWorkspaceSummaries)).values({
+		await db.insert(osWorkspaceSummaries).values({
 			workspaceId: scope.workspaceId,
 			organizationId: scope.organizationId,
 			revision: 1,
@@ -142,12 +141,8 @@ it("publishes activity, usage and prices through Postgres and closes each scope"
 				latestRun: { id: "turn-1", status: "completed", updatedAt: at },
 			},
 		});
-		expect(
-			await db.select().from(coreTable(db, workspaceActivity)),
-		).toHaveLength(1);
-		const [summary] = await db
-			.select()
-			.from(coreTable(db, osWorkspaceSummaries));
+		expect(await db.select().from(workspaceActivity)).toHaveLength(1);
+		const [summary] = await db.select().from(osWorkspaceSummaries);
 		expect(JSON.parse(summary!.usage!)).toMatchObject({
 			conversationCount: 1,
 			messageCount: 2,

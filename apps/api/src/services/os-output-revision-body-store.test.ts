@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
@@ -6,6 +6,11 @@ import {
 	outputRevisionBodyKey,
 	storeOutputRevisionBody,
 } from "./os-output-revision-body-store";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
+
+beforeEach(async () => {
+	await createWorkspaceTestCore("org-1", "org-a");
+});
 
 function bucket() {
 	const objects = new Map<string, ArrayBuffer>();

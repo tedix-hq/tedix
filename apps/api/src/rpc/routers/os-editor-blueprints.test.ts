@@ -1,10 +1,9 @@
-import { coreTable } from "@tedix/db/core-store/client";
+import { osGadgets } from "@tedix/db/schema-pg/core";
 import { createOsOutput } from "../../services/workspace-output-revisions";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { eq } from "drizzle-orm";
-import { osGadgets } from "@tedix/db/schema/os-gadgets";
 import { clients } from "./__tests__/os-workspaces-clients";
 
 async function seedOutputWithoutEditor(
@@ -95,7 +94,7 @@ describe("workspace editor blueprints", () => {
 		const installed = await c.org1.gadgets.installOutputEditor(input);
 		const db = c.env.db;
 		await db
-			.update(coreTable(c.env.db, osGadgets))
+			.update(osGadgets)
 			.set({ sourceBlueprintRevisionId: null })
 			.where(eq(osGadgets.id, installed.gadget.id));
 		const upgrade = {

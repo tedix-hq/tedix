@@ -1,8 +1,7 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
-import { coreTable } from "@tedix/db/core-store/client";
+import { organizationMembers } from "@tedix/db/schema-pg/core";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { describe, expect, it } from "vite-plus/test";
 import { ensureDefaultOsWorkspace } from "./os-default-workspace";
 
@@ -17,7 +16,7 @@ async function addMember(
 	descopeUserId: string,
 	name: string,
 ) {
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: `member-${descopeUserId}`,
 		organizationId: "org-1",
 		descopeUserId,

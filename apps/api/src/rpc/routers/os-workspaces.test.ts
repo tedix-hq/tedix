@@ -1,12 +1,13 @@
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	kernelConversations,
+	kernelRuntimeRuns,
+	osCollaborationProposals,
+	osWorkspaceResources,
+	providerInstallations,
+} from "@tedix/db/schema-pg/core";
 import * as workspaceAccess from "@tedix/db/queries/os-workspace-access/batch-reads";
 import * as appDrafts from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
-import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
-import { providerInstallations } from "@tedix/db/schema/provider-installations";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
@@ -141,7 +142,7 @@ describe("workspaces", () => {
 			title: "Unrelated",
 			workspaceId: general.id,
 		});
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values({
+		await db.insert(kernelRuntimeRuns).values({
 			id: "chat-run",
 			organizationId: "org-1",
 			conversationId: "home:os:chat-1",
@@ -150,7 +151,7 @@ describe("workspaces", () => {
 			updatedAt: "2026-10-16",
 			outputRevisionId: made.revision.id,
 		});
-		await db.insert(coreTable(db, kernelConversations)).values({
+		await db.insert(kernelConversations).values({
 			id: "org-1:home:os:chat-1",
 			organizationId: "org-1",
 			conversationId: "home:os:chat-1",
@@ -182,7 +183,7 @@ describe("workspaces", () => {
 		).toBe(general.id);
 		const [conversation] = await db
 			.select()
-			.from(coreTable(db, kernelConversations))
+			.from(kernelConversations)
 			.where(eq(kernelConversations.conversationId, "home:os:chat-1"));
 		// The documents moved; the chat stays a Home chat.
 		expect(conversation?.workspaceId).toBeNull();
@@ -344,7 +345,7 @@ describe("workspaces", () => {
  INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview) VALUES ('partner-key','org-2','Partner','test-hash','test');
  INSERT INTO tedis (id, organization_id, name, slug) VALUES ('partner-tedi','org-1','Partner','partner');
 `);
-			await db.insert(coreTable(db, providerInstallations)).values({
+			await db.insert(providerInstallations).values({
 				id: "installation-1",
 				providerOrganizationId: "org-2",
 				providerAppId: "partner-app",
@@ -461,7 +462,7 @@ it("pages collaboration proposals beyond the maximum page size", async () => {
 	const baseRevisionId = crypto.randomUUID();
 	const ids = Array.from({ length: 201 }, () => crypto.randomUUID()).sort();
 	for (const id of ids) {
-		await db.insert(coreTable(db, osCollaborationProposals)).values({
+		await db.insert(osCollaborationProposals).values({
 			id,
 			organizationId: workspace.organizationId,
 			workspaceId: workspace.id,
@@ -498,7 +499,7 @@ describe("Workspace resources", () => {
 		const names = ["Beta", "Alpha", "Alpha", "Aardvark"];
 		const ids = names.map(() => crypto.randomUUID());
 		for (const [index, name] of names.entries()) {
-			await db.insert(coreTable(db, osWorkspaceResources)).values({
+			await db.insert(osWorkspaceResources).values({
 				id: ids[index]!,
 				organizationId: workspace.organizationId,
 				workspaceId: workspace.id,

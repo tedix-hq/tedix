@@ -1,7 +1,9 @@
 import { createRouterClient } from "@orpc/server";
-import { coreTable } from "@tedix/db/core-store/client";
-import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import {
+	osGadgetRevisions,
+	osGadgets,
+	osWorkspaces,
+} from "@tedix/db/schema-pg/core";
 import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
@@ -42,19 +44,19 @@ async function fixture() {
 		createdByKind: "user" as const,
 		createdById: "user-1",
 	};
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		...creator,
 		id: workspaceId,
 		name: "Research",
 	});
-	const gadgets = coreTable(db, osGadgets);
+	const gadgets = osGadgets;
 	await db.insert(gadgets).values({
 		...creator,
 		id: gadgetId,
 		workspaceId,
 		name: "Review",
 	});
-	await db.insert(coreTable(db, osGadgetRevisions)).values({
+	await db.insert(osGadgetRevisions).values({
 		...creator,
 		id: gadgetRevisionId,
 		gadgetId,
@@ -233,7 +235,7 @@ describe("bounded share reviews", () => {
 			h.reader.reviews.listFeedback({ shareId: h.input.shareId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await h.db
-			.update(coreTable(h.db, osWorkspaces))
+			.update(osWorkspaces)
 			.set({ visibility: "private", ownerUserId: "user-1" });
 		await expect(
 			h.asUser({ userRole: "admin", sub: "outsider" }).reviews.listFeedback({

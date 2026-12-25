@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
 	readGadgetExecutionBody,
 	storeGadgetExecutionBody,
 } from "./os-gadget-execution-body-store";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
+
+beforeEach(async () => {
+	await createWorkspaceTestCore("org-1", "org-a");
+});
 
 describe("gadget execution bodies", () => {
 	it("round trips exact strings, rejects cross-tenant reads and refuses missing or corrupted storage", async () => {

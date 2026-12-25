@@ -1,10 +1,11 @@
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	auditDeliveryOutbox,
+	kernelConversations,
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+} from "@tedix/db/schema-pg/core";
 import * as providerInstallations from "@tedix/db/queries/provider-installations";
-import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 
 import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { eq } from "drizzle-orm";
@@ -71,7 +72,7 @@ async function seedConversation(
 	conversationId: string,
 	fields: Partial<typeof kernelConversations.$inferInsert> = {},
 ) {
-	await t.db.insert(coreTable(t.db, kernelConversations)).values({
+	await t.db.insert(kernelConversations).values({
 		id: `org-1:${conversationId}`,
 		organizationId: "org-1",
 		conversationId,
@@ -82,7 +83,7 @@ async function seedConversation(
 		updatedAt: "2026-10-01T00:00:00.000Z",
 		...fields,
 	});
-	await t.db.insert(coreTable(t.db, kernelRuntimeEvents)).values({
+	await t.db.insert(kernelRuntimeEvents).values({
 		id: `event:${conversationId}`,
 		organizationId: "org-1",
 		kind: "message.received",
@@ -95,7 +96,7 @@ async function seedConversation(
 async function conversationRow(t: Setup, conversationId: string) {
 	const [row] = await t.db
 		.select()
-		.from(coreTable(t.db, kernelConversations))
+		.from(kernelConversations)
 		.where(eq(kernelConversations.id, `org-1:${conversationId}`));
 	return row;
 }
@@ -103,7 +104,7 @@ async function conversationRow(t: Setup, conversationId: string) {
 async function conversationsWithEvents(t: Setup) {
 	const rows = await t.db
 		.select({ conversationId: kernelRuntimeEvents.conversationId })
-		.from(coreTable(t.db, kernelRuntimeEvents));
+		.from(kernelRuntimeEvents);
 	return rows.map((row) => row.conversationId).sort();
 }
 
@@ -257,12 +258,12 @@ describe("purge_archived_os_items", () => {
 
 		const receipts = await t.db
 			.select()
-			.from(coreTable(t.db, auditDeliveryOutbox))
+			.from(auditDeliveryOutbox)
 			.where(eq(auditDeliveryOutbox.resourceId, gone.id));
 		expect(receipts.map((row) => row.action)).toContain("os.workspace.deleted");
 		const summary = await t.db
 			.select()
-			.from(coreTable(t.db, auditDeliveryOutbox))
+			.from(auditDeliveryOutbox)
 			.where(eq(auditDeliveryOutbox.resourceId, result.purgeId));
 		expect(summary.map((row) => row.action)).toEqual([
 			"os.archived_items.purged",
@@ -301,7 +302,7 @@ describe("purge_archived_os_items", () => {
 		expect(workspaces.map(({ id }) => id)).toEqual([last]);
 		const receipts = await t.db
 			.select({ resourceId: auditDeliveryOutbox.resourceId })
-			.from(coreTable(t.db, auditDeliveryOutbox))
+			.from(auditDeliveryOutbox)
 			.where(eq(auditDeliveryOutbox.action, "os.workspace.deleted"));
 		expect(receipts.map(({ resourceId }) => resourceId).sort()).toEqual([
 			first,
@@ -323,7 +324,7 @@ describe("purge_archived_os_items", () => {
 		await seedConversation(t, "chat-running", {
 			archivedAt: "2026-10-02T00:00:00.000Z",
 		});
-		await t.db.insert(coreTable(t.db, kernelRuntimeRuns)).values({
+		await t.db.insert(kernelRuntimeRuns).values({
 			id: "run-live",
 			organizationId: "org-1",
 			conversationId: "chat-running",
@@ -369,7 +370,7 @@ describe("purge_archived_os_items", () => {
 		expect(again.conversations).toMatchObject({ examined: 2, eligible: 0 });
 		const receipts = await t.db
 			.select()
-			.from(coreTable(t.db, auditDeliveryOutbox))
+			.from(auditDeliveryOutbox)
 			.where(eq(auditDeliveryOutbox.action, "kernel.conversation.deleted"));
 		expect(receipts.map((row) => row.resourceId).sort()).toEqual([
 			"chat-archived",

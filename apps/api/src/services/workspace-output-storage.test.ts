@@ -1,3 +1,4 @@
+import { workspaceOutputIndex } from "@tedix/db/schema-pg/core";
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -25,7 +26,6 @@ import {
 	osOutputs,
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 
 const config = vi.hoisted(() => ({

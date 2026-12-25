@@ -1,19 +1,19 @@
 import type { CreatePersonalResourceDelegation } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { createRouterClient } from "@orpc/server";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	appTools,
+	apps,
+	connectionInstances,
+	osWorkspaceAccessEdges,
+	osWorkspaceResources,
+	personalResourceDelegations,
+	skillEntries,
+	skillSchedules,
+	tedis,
+} from "@tedix/db/schema-pg/core";
 import * as connectionAuth from "@tedix/auth/connections";
 import * as namedConnectionTokens from "@tedix/auth/named-connection-tokens";
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
-import { apps } from "@tedix/db/schema/apps";
-import { appTools } from "@tedix/db/schema/tools";
-import { skillSchedules, skillEntries } from "@tedix/db/schema/cognitive";
-import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
-import {
-	type NewOsWorkspaceResourceRow,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
-import { personalResourceDelegations } from "@tedix/db/schema/personal-resource-delegations";
-import { tedis } from "@tedix/db/schema/tedis";
+import { type NewOsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
@@ -146,7 +146,7 @@ const GMAIL_TOOLS = [
 async function setupWorkspace() {
 	const fixture = await createEnv();
 	const { db } = fixture;
-	await db.insert(coreTable(db, apps)).values([
+	await db.insert(apps).values([
 		{
 			id: "app-mail",
 			organizationId: "org-1",
@@ -155,7 +155,7 @@ async function setupWorkspace() {
 		},
 	] as never);
 	for (const [index, toolId] of GMAIL_TOOLS.entries())
-		await db.insert(coreTable(db, appTools)).values({
+		await db.insert(appTools).values({
 			id: `t${index}`,
 			appId: "app-mail",
 			toolId,
@@ -274,7 +274,7 @@ describe("background read consent with a default personal login", () => {
 	async function setup() {
 		mocks.realConsent = true;
 		const { db, readConsent, owner } = await setupWorkspace();
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: TEDI,
 			organizationId: "org-1",
 			name: "Inbox helper",
@@ -294,9 +294,7 @@ describe("background read consent with a default personal login", () => {
 		await expect(
 			owner.schedules.allowPersonalRead(request),
 		).resolves.toMatchObject({ status: "allowed" });
-		const [account] = await db
-			.select()
-			.from(coreTable(db, connectionInstances));
+		const [account] = await db.select().from(connectionInstances);
 		expect(account).toMatchObject({
 			ownerUserId: OWNER,
 			organizationId: null,
@@ -304,9 +302,7 @@ describe("background read consent with a default personal login", () => {
 			tokenIds: [token.id],
 			tokenSub: token.tokenSub,
 		});
-		const [grant] = await db
-			.select()
-			.from(coreTable(db, personalResourceDelegations));
+		const [grant] = await db.select().from(personalResourceDelegations);
 		expect(grant).toMatchObject({
 			ownerUserId: OWNER,
 			connectionInstanceId: account!.id,
@@ -315,9 +311,7 @@ describe("background read consent with a default personal login", () => {
 			toolIds: ["search_threads"],
 		});
 		await owner.schedules.allowPersonalRead(request);
-		expect(
-			await db.select().from(coreTable(db, connectionInstances)),
-		).toHaveLength(1);
+		expect(await db.select().from(connectionInstances)).toHaveLength(1);
 	});
 
 	it.each([null, { ...token, tokenSub: undefined }])(
@@ -331,12 +325,10 @@ describe("background read consent with a default personal login", () => {
 					providerId: "google-gmail",
 				},
 			);
-			expect(
-				await db.select().from(coreTable(db, connectionInstances)),
-			).toHaveLength(0);
-			expect(
-				await db.select().from(coreTable(db, personalResourceDelegations)),
-			).toHaveLength(0);
+			expect(await db.select().from(connectionInstances)).toHaveLength(0);
+			expect(await db.select().from(personalResourceDelegations)).toHaveLength(
+				0,
+			);
 		},
 	);
 
@@ -356,9 +348,7 @@ describe("background read consent with a default personal login", () => {
 		await expect(
 			owner.schedules.allowPersonalRead(request),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			await db.select().from(coreTable(db, personalResourceDelegations)),
-		).toHaveLength(0);
+		expect(await db.select().from(personalResourceDelegations)).toHaveLength(0);
 	});
 
 	it("refuses a default login missing the required read scope", async () => {
@@ -367,14 +357,12 @@ describe("background read consent with a default personal login", () => {
 		await expect(
 			owner.schedules.allowPersonalRead(request),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			await db.select().from(coreTable(db, personalResourceDelegations)),
-		).toHaveLength(0);
+		expect(await db.select().from(personalResourceDelegations)).toHaveLength(0);
 	});
 
 	it("keeps an existing named account instead of adopting the default", async () => {
 		const { owner, db, request, fetchDefault, fetchNamed } = await setup();
-		await db.insert(coreTable(db, connectionInstances)).values({
+		await db.insert(connectionInstances).values({
 			id: ACCOUNT,
 			ownerUserId: OWNER,
 			providerId: "google-gmail",
@@ -393,12 +381,8 @@ describe("background read consent with a default personal login", () => {
 			owner.schedules.allowPersonalRead(request),
 		).resolves.toMatchObject({ status: "allowed" });
 		expect(fetchDefault).not.toHaveBeenCalled();
-		expect(
-			await db.select().from(coreTable(db, connectionInstances)),
-		).toHaveLength(1);
-		const [grant] = await db
-			.select()
-			.from(coreTable(db, personalResourceDelegations));
+		expect(await db.select().from(connectionInstances)).toHaveLength(1);
+		const [grant] = await db.select().from(personalResourceDelegations);
 		expect(grant!.connectionInstanceId).toBe(ACCOUNT);
 	});
 });
@@ -455,7 +439,7 @@ describe("schedule permissions", () => {
 		const fixture = await setupWorkspace();
 		const { db, workspaceId, access, readConsent, setAccess } = fixture;
 		await setAccess("organise");
-		await db.insert(coreTable(db, osWorkspaceAccessEdges)).values({
+		await db.insert(osWorkspaceAccessEdges).values({
 			id: "build-access",
 			organizationId: "org-1",
 			workspaceId,
@@ -549,20 +533,20 @@ describe("run a linked skill now", () => {
 
 	it("runs a scheduled skill early with exactly its schedule's params", async () => {
 		const { db, workspaceId, owner } = await setupWorkspace();
-		await db.insert(coreTable(db, tedis)).values({
+		await db.insert(tedis).values({
 			id: TEDI,
 			organizationId: "org-1",
 			name: "Inbox helper",
 			slug: "inbox-helper",
 		});
-		await db.insert(coreTable(db, skillEntries)).values({
+		await db.insert(skillEntries).values({
 			id: FACTORY,
 			organizationId: "org-1",
 			tediId: TEDI,
 			title: "Inbox factory",
 			content: "# Inbox factory",
 		});
-		await db.insert(coreTable(db, skillSchedules)).values({
+		await db.insert(skillSchedules).values({
 			id: "schedule-1",
 			organizationId: "org-1",
 			skillId: FACTORY,
@@ -583,7 +567,7 @@ describe("run a linked skill now", () => {
 		const now = new Date().toISOString();
 		// These files and the seeded Gmail mailbox sort before "Inbox actions".
 		for (let i = 0; i < 199; i++) {
-			await db.insert(coreTable(db, osWorkspaceResources)).values({
+			await db.insert(osWorkspaceResources).values({
 				id: crypto.randomUUID(),
 				organizationId: "org-1",
 				workspaceId,

@@ -1,5 +1,4 @@
-import { coreTable } from "@tedix/db/core-store/client";
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
+import { connectionInstances } from "@tedix/db/schema-pg/core";
 import { expect, it, vi } from "vite-plus/test";
 import {
 	workspaceClient,
@@ -154,7 +153,7 @@ it("pins a default personal login only on add and preserves a named organization
 	const { workspace } = await c.org1.workspaces.create({
 		name: "Default account",
 	});
-	await c.env.db.insert(coreTable(c.env.db, connectionInstances)).values({
+	await c.env.db.insert(connectionInstances).values({
 		id: "00000000-0000-4000-8000-000000000005",
 		organizationId: "org-1",
 		ownerUserId: "admin",

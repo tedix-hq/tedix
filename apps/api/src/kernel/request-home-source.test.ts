@@ -4,13 +4,15 @@ import { createOsOutput } from "../services/workspace-output-revisions";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
-import { coreTable } from "@tedix/db/core-store/client";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workItems, workItemComments } from "@tedix/db/schema/work-items";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	organizationMembers,
+	osWorkspaces,
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "@tedix/db/schema-pg/core";
 import { getHomeKernelRequest } from "@tedix/db/queries/kernel-requests/home";
 import type { BaseContext } from "../rpc/orpc";
 import { captureHomeKernelRequest } from "./request-home-capture";
@@ -55,14 +57,14 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 		authType: "user",
 		user: { sub: "user-ada" },
 	} as BaseContext;
-	await db.insert(coreTable(db, organizationMembers)).values({
+	await db.insert(organizationMembers).values({
 		id: "member-one",
 		organizationId: "org-example",
 		descopeUserId: "user-ada",
 		email: "ada@example.com",
 		status: "active",
 	});
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		id: "workspace-one",
 		organizationId: "org-example",
 		name: "Example workspace",
@@ -113,8 +115,8 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 					},
 				],
 	});
-	const runs = coreTable(db, kernelRuntimeRuns);
-	const events = coreTable(db, kernelRuntimeEvents);
+	const runs = kernelRuntimeRuns;
+	const events = kernelRuntimeEvents;
 	await db.insert(runs).values({
 		id: "run-one",
 		organizationId: "org-example",
@@ -125,7 +127,7 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 		createdAt: now,
 		updatedAt: now,
 	});
-	await db.insert(coreTable(db, workItems)).values({
+	await db.insert(workItems).values({
 		id: "work-one",
 		orgId: "org-example",
 		title: "Read the requested revision",
@@ -137,7 +139,7 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 	await engine.exec(
 		"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
 	);
-	await db.insert(coreTable(db, workAttempts)).values({
+	await db.insert(workAttempts).values({
 		id: "attempt-one",
 		orgId: "org-example",
 		workItemId: "work-one",
@@ -240,9 +242,7 @@ describe("Home request source adapter", () => {
 				});
 				expect(await reconcileDueHomeKernelRequests(context, orgId)).toBe(0);
 				expect((await readRequest()).version).toBe(closed.version);
-				expect(await db.select().from(coreTable(db, workItemComments))).toEqual(
-					[],
-				);
+				expect(await db.select().from(workItemComments)).toEqual([]);
 			} finally {
 				read.mockRestore();
 				vi.useRealTimers();
@@ -291,9 +291,7 @@ describe("Home request source adapter", () => {
 			outcome: "failed",
 		});
 		expect(await db.select().from(events)).toHaveLength(0);
-		expect(
-			await db.select().from(coreTable(db, workItemComments)),
-		).toHaveLength(1);
+		expect(await db.select().from(workItemComments)).toHaveLength(1);
 		expect(final.nextOwner).toBe("kernel-example");
 		expect(final.nextDueAt).not.toBeNull();
 	});

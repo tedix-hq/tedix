@@ -9,16 +9,15 @@ import {
  * the redemption handler proving the minted token actually redeems.
  */
 
-import { tedis } from "@tedix/db/schema/tedis";
 import { createRouterClient } from "@orpc/server";
-import { coreTable } from "@tedix/db/core-store/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
+	kernelRuntimeRuns,
+	organizationMembers,
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
-} from "@tedix/db/schema/os-shares";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+	tedis,
+} from "@tedix/db/schema-pg/core";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
@@ -208,7 +207,7 @@ describe("shares.create", () => {
 		// The workspace stores the document; read its current version from there.
 		const { output } = await h.outputs.outputs.get({ outputId });
 		const revisionId = output!.currentRevisionId!;
-		const runs = coreTable(h.db, kernelRuntimeRuns);
+		const runs = kernelRuntimeRuns;
 		await h.db.insert(runs).values({
 			id: "home-author",
 			organizationId: "org-1",
@@ -434,7 +433,7 @@ describe("shares.update", () => {
 		async (kind) => {
 			const h = await harness();
 			const { share } = await seedShare(h);
-			const members = coreTable(h.db, organizationMembers);
+			const members = organizationMembers;
 			await h.db.insert(members).values({
 				id: "viewer",
 				organizationId: "org-1",
@@ -443,7 +442,7 @@ describe("shares.update", () => {
 				role: "viewer",
 				status: "active",
 			});
-			await h.db.insert(coreTable(h.db, tedis)).values({
+			await h.db.insert(tedis).values({
 				id: "tedi-viewer",
 				organizationId: "org-1",
 				name: "Viewer",
@@ -476,12 +475,10 @@ describe("shares.update", () => {
 				"FORBIDDEN",
 			);
 			await rejects(caller.shares.delete({ shareId: share.id }), "FORBIDDEN");
-			expect(
-				(await h.db.select().from(coreTable(h.db, osShareLinks)))[0]?.access,
-			).toBe("anyone_with_link");
-			expect(
-				await h.db.select().from(coreTable(h.db, osShareLinkInvitees)),
-			).toHaveLength(0);
+			expect((await h.db.select().from(osShareLinks))[0]?.access).toBe(
+				"anyone_with_link",
+			);
+			expect(await h.db.select().from(osShareLinkInvitees)).toHaveLength(0);
 			if (kind === "tedi") {
 				await h.db
 					.update(members)
@@ -689,7 +686,7 @@ describe("shares.invitees", () => {
 	it("admins keep an invite list that decides who an invited link admits", async () => {
 		const h = await harness();
 		const input = await seedOutput(h);
-		await h.db.insert(coreTable(h.db, organizationMembers)).values({
+		await h.db.insert(organizationMembers).values({
 			id: "m-kai",
 			organizationId: "org-2",
 			descopeUserId: "kai-user",
@@ -751,9 +748,7 @@ describe("shares.invitees", () => {
 		expect(prompt).toMatchObject({ needsSignIn: false, needsEmailCode: true });
 		expect(prompt).not.toHaveProperty("resource");
 		expect(prompt).not.toHaveProperty("sessionToken");
-		expect(await h.db.select().from(coreTable(h.db, osShareSessions))).toEqual(
-			[],
-		);
+		expect(await h.db.select().from(osShareSessions)).toEqual([]);
 		const opened = await openAs(asKai);
 		expect(opened.status).toBe(200);
 		const { sessionToken } = (await opened.json()) as { sessionToken: string };

@@ -1,12 +1,18 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
-import { coreTable } from "@tedix/db/core-store/client";
+import {
+	organizationMembers,
+	osShareEmailCodes,
+	osShareLinkInvitees,
+	osShareLinks,
+	osShareSessions,
+	osWorkspaces,
+} from "@tedix/db/schema-pg/core";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	requestOsShareEmailCode,
 	verifyOsShareEmailCode,
 } from "./os-share-email-code";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { eq } from "drizzle-orm";
 import {
 	createOsShareLink,
@@ -20,14 +26,7 @@ import {
 	createOsOutput,
 	createOsOutputRevision,
 } from "../services/workspace-output-revisions";
-import {
-	type NewOsShareLinkRow,
-	osShareLinkInvitees,
-	osShareEmailCodes,
-	osShareLinks,
-	osShareSessions,
-} from "@tedix/db/schema/os-shares";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import { type NewOsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	generateOsShareToken,
@@ -170,7 +169,7 @@ async function seedGadget(
 		notes: "private build notes",
 	}),
 ) {
-	await db.insert(coreTable(db, osWorkspaces)).values({
+	await db.insert(osWorkspaces).values({
 		...accountability,
 		id: "workspace-1",
 		name: "Shared workspace",
@@ -252,7 +251,7 @@ describe("handleOsShareOpen", () => {
 		});
 		expect((await openById(db)).status).toBe(404);
 		expect((await handleOsShareRedemption(db, token)).status).toBe(404);
-		const links = coreTable(db, osShareLinks);
+		const links = osShareLinks;
 		await db
 			.update(links)
 			.set({ disabledAt: null })
@@ -316,10 +315,8 @@ describe("handleOsShareOpen", () => {
 
 	it("an invited link offers email verification, then admits people on its list by user id or email", async () => {
 		const { db } = await outputShare({ access: "invited" });
-		const link = (
-			await db.select().from(coreTable(db, osShareLinks)).limit(1)
-		)[0]!;
-		const invitees = coreTable(db, osShareLinkInvitees);
+		const link = (await db.select().from(osShareLinks).limit(1))[0]!;
+		const invitees = osShareLinkInvitees;
 		const prompt = await openById(db);
 		expect(prompt.status).toBe(200);
 		const signedOut = await prompt.json();
@@ -334,7 +331,7 @@ describe("handleOsShareOpen", () => {
 		});
 		expect(outsider.status).toBe(200);
 		expect(await outsider.json()).toEqual(signedOut);
-		expect(await db.select().from(coreTable(db, osShareSessions))).toEqual([]);
+		expect(await db.select().from(osShareSessions)).toEqual([]);
 		await db.insert(invitees).values({
 			id: "invitee-1",
 			organizationId: "org-1",
@@ -418,7 +415,7 @@ describe("handleOsSharePreview", () => {
 		]) {
 			expect(await (await preview(db, options)).json()).toEqual(GENERIC);
 		}
-		const [link] = await db.select().from(coreTable(db, osShareLinks));
+		const [link] = await db.select().from(osShareLinks);
 		await revokeOsShareLink(db, {
 			organizationId: "org-1",
 			shareLinkId: link!.id,
@@ -615,8 +612,8 @@ describe("invited email codes", () => {
 			resourceType,
 			resourceId: resourceType === "output" ? "out-1" : "workspace-1",
 		});
-		const link = (await db.select().from(coreTable(db, osShareLinks)))[0]!;
-		await db.insert(coreTable(db, osShareLinkInvitees)).values({
+		const link = (await db.select().from(osShareLinks))[0]!;
+		await db.insert(osShareLinkInvitees).values({
 			id: "email-invite",
 			organizationId: "org-1",
 			shareLinkId: link.id,
@@ -649,15 +646,13 @@ describe("invited email codes", () => {
 
 	it("opens an invited workspace without provisioning an account or storing the plain code", async () => {
 		const t = await setup("workspace");
-		const members = coreTable(t.db, organizationMembers);
-		const workspaces = coreTable(t.db, osWorkspaces);
+		const members = organizationMembers;
+		const workspaces = osWorkspaces;
 		const beforeMembers = await t.db.select().from(members);
 		const beforeWorkspaces = await t.db.select().from(workspaces);
 		await t.request({ email: " Guest@Example.test " });
 		const code = t.sentCode();
-		const [challenge] = await t.db
-			.select()
-			.from(coreTable(t.db, osShareEmailCodes));
+		const [challenge] = await t.db.select().from(osShareEmailCodes);
 		expect(challenge!.codeHash).not.toContain(code);
 		expect(t.send.mock.calls[0]![0].text).toContain("Maya Chen");
 		expect(t.send.mock.calls[0]![0].text).toContain("Shared workspace");
@@ -682,7 +677,7 @@ describe("invited email codes", () => {
 				shareLinkId: t.link.id,
 			}),
 		).toEqual([]);
-		await t.db.delete(coreTable(t.db, osShareLinkInvitees));
+		await t.db.delete(osShareLinkInvitees);
 		expect((await read()).status).toBe(404);
 	});
 
@@ -742,13 +737,11 @@ describe("invited email codes", () => {
 				await t.verify(t.sentCode(), { email: "stranger@example.test" })
 			).json(),
 		).toHaveProperty("error");
-		expect(
-			await t.db.select().from(coreTable(t.db, osShareSessions)),
-		).toHaveLength(0);
+		expect(await t.db.select().from(osShareSessions)).toHaveLength(0);
 	});
 
 	it("rejects a code at ten minutes or after five incorrect guesses", async () => {
-		vi.useFakeTimers();
+		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-11-10T18:00:00Z"));
 		const t = await setup();
 		await t.request();
@@ -773,22 +766,18 @@ describe("invited email codes", () => {
 			sessionToken?: string;
 		}>;
 		expect(bodies.filter((r) => r.sessionToken)).toHaveLength(1);
-		expect(
-			await t.db.select().from(coreTable(t.db, osShareSessions)),
-		).toHaveLength(1);
+		expect(await t.db.select().from(osShareSessions)).toHaveLength(1);
 	});
 
 	it("limits sends to three per email and twenty per IP in a rolling fifteen minutes", async () => {
-		vi.useFakeTimers();
+		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-11-10T18:00:00Z"));
 		const t = await setup();
 		await Promise.all(Array.from({ length: 8 }, () => t.request()));
 		expect(t.send).toHaveBeenCalledTimes(3);
 		for (let i = 0; i < 25; i++)
 			await t.request({ email: `stranger${i}@example.test` });
-		expect(
-			await t.db.select().from(coreTable(t.db, osShareEmailCodes)),
-		).toHaveLength(20);
+		expect(await t.db.select().from(osShareEmailCodes)).toHaveLength(20);
 		await t.request({ email: "guest@example.test", ip: "192.0.2.2" });
 		expect(t.send).toHaveBeenCalledTimes(3);
 		vi.setSystemTime(new Date("2026-11-10T18:15:00Z"));
@@ -797,7 +786,7 @@ describe("invited email codes", () => {
 	});
 
 	it("refuses a removed invitee's unredeemed code and an expired session", async () => {
-		vi.useFakeTimers();
+		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-11-10T18:00:00Z"));
 		const t = await setup();
 		await t.request();
@@ -810,7 +799,7 @@ describe("invited email codes", () => {
 		vi.setSystemTime(new Date("2026-11-17T18:00:00Z"));
 		expect((await read()).status).toBe(404);
 		await t.request();
-		await t.db.delete(coreTable(t.db, osShareLinkInvitees));
+		await t.db.delete(osShareLinkInvitees);
 		expect(await (await t.verify(t.sentCode())).json()).toHaveProperty("error");
 	});
 });
