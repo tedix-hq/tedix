@@ -6,6 +6,7 @@ import type { Receipt } from "./lane-receipts";
 import { hasRetryCheckout } from "./lane-retry-state";
 import { requiredRepository } from "./lane-dispatch-assignment";
 import type { DispatchItem } from "./lane-dispatch-projection";
+import { recordIndexedReceipt } from "./receipt-index";
 import type { WorkRunner } from "./work-runner";
 
 export function createLaneStorage(host: ReturnType<WorkRunner["storageHost"]>) {
@@ -91,6 +92,7 @@ export function createLaneStorage(host: ReturnType<WorkRunner["storageHost"]>) {
 		}
 		writeFileSync(`${path}.tmp`, JSON.stringify(receipt), { mode: 0o600 });
 		renameSync(`${path}.tmp`, path);
+		recordIndexedReceipt(path, receipt);
 		host.maintenance.receiptChanged(receipt.itemId);
 		if (receipt.held && !previouslyHeld)
 			recordDispatcherReliability(host.directory, {

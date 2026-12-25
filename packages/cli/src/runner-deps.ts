@@ -48,7 +48,10 @@ import {
 } from "./lane-heartbeat";
 import { prefixLaneBrief } from "./lane";
 import { confirmStoredAccess } from "./login-recovery";
-import { collectDispatcherHealth } from "./dispatcher-health";
+import {
+	collectDispatcherHealth,
+	type LocalDispatcherHealth,
+} from "./dispatcher-health";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { evictedLaneWork } from "./lane-worktree-eviction";
 import { gitOutput } from "./lane-git";
@@ -85,7 +88,8 @@ export interface RunnerDeps {
 	repository: (folder: string) => Promise<string | undefined>;
 	sourceFolders: (env: NodeJS.ProcessEnv) => string[];
 	runners: typeof readRunnerDuties;
-	health: typeof collectDispatcherHealth;
+	/** Which runners this Mac has and whether they run. */
+	health: (env: NodeJS.ProcessEnv) => LocalDispatcherHealth[];
 	cli: typeof cli;
 	createHeartbeat: typeof createLaneHeartbeat;
 	createAttemptControl: typeof createLaneAttemptControl;
@@ -206,23 +210,25 @@ export interface RunnerDeps {
 	/** Test clock for the lease renewer's wait; production leaves it unset. */
 	leaseTiming?: { now?: () => number; wait?: (ms: number) => Promise<void> };
 }
+const admission = () => machineAdmission({ background: true });
+
 export const defaultDeps: RunnerDeps = {
 	machineAdmission: {
-		sharedAccountLoad: () => machineAdmission().sharedAccountLoad(),
-		status: (receipt) => machineAdmission().status(receipt),
-		reserve: (receipt, continuing) =>
-			machineAdmission().reserve(receipt, continuing),
-		requestPreemption: (urgent) => machineAdmission().requestPreemption(urgent),
-		preemptionFor: (receipt) => machineAdmission().preemptionFor(receipt),
+		sharedAccountLoad: () => admission().sharedAccountLoad(),
+		status: (receipt) => admission().status(receipt),
+		reserve: (receipt, continuing) => admission().reserve(receipt, continuing),
+		requestPreemption: (urgent) => admission().requestPreemption(urgent),
+		preemptionFor: (receipt) => admission().preemptionFor(receipt),
 		answerPreemption: (receipt, paused) =>
-			machineAdmission().answerPreemption(receipt, paused),
-		canResume: (receipt) => machineAdmission().canResume(receipt),
+			admission().answerPreemption(receipt, paused),
+		canResume: (receipt) => admission().canResume(receipt),
 	},
 	hasRepository,
 	repository: checkoutRepository,
 	sourceFolders,
 	runners: readRunnerDuties,
-	health: collectDispatcherHealth,
+	health: (env) =>
+		collectDispatcherHealth(env, undefined, undefined, undefined, false),
 	cli,
 	createHeartbeat: createLaneHeartbeat,
 	createAttemptControl: createLaneAttemptControl,

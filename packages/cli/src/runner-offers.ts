@@ -18,6 +18,7 @@ import {
 } from "./lane-routing";
 import type { ServeOptions } from "./lane-serve-options";
 import { readToolLoad, recordToolPick, type ToolLoad } from "./lane-tool-load";
+import { refreshReceiptIndex } from "./receipt-index";
 import type { LocalModelServers } from "./local-model-placement";
 import { configuredLocalServers } from "./local-model-servers";
 import type { RunnerDeps } from "./runner-deps";
@@ -380,8 +381,16 @@ export class RunnerOffers {
 		});
 	}
 
+	/** Reads changed records of this Mac's runners without holding the loop. */
+	async refreshToolLoad() {
+		const parent = dirname(this.host.directory);
+		if (basename(parent) === "dispatchers") await refreshReceiptIndex(parent);
+	}
+
 	// Every runner on this Mac keeps its records beside this one.
 	toolLoad(now: number) {
+		// A pass over a long list outlasts one refresh.
+		void this.refreshToolLoad();
 		return readToolLoad(
 			basename(dirname(this.host.directory)) === "dispatchers"
 				? dirname(this.host.directory)

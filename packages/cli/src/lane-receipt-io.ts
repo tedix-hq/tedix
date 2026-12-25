@@ -15,6 +15,11 @@ import { NativeProviderActivitySchema } from "@tedix/api-contract/schemas/dispat
 import { LaneResultSchema } from "./lane-result-schema";
 import { tediLaneTurnReceiptSchema } from "./lane-receipt-schema";
 import type { Receipt, WorkAttempt } from "./lane-receipts";
+import {
+	isReceiptFile,
+	readChangedReceipts,
+	receiptStamp,
+} from "./receipt-index";
 import { UUID_RE } from "./work-identity";
 import { lastLaneOutputTurn } from "./lane-output";
 
@@ -25,7 +30,11 @@ interface InvalidLaneReceipt {
 }
 
 export function readReceipt(path: string): Receipt {
-	const row = JSON.parse(readFileSync(path, "utf8"));
+	return parseReceipt(readFileSync(path, "utf8"));
+}
+
+function parseReceipt(text: string): Receipt {
+	const row = JSON.parse(text);
 	if (isRecord(row)) {
 		// Older runners held an unproven landing even after settlement failed.
 		if (
@@ -76,20 +85,142 @@ export function readReceipt(path: string): Receipt {
 	return row as Receipt;
 }
 
+type LaneReceiptCache = Map<string, { stamp: string; row: Receipt }>;
+
+const NAMED_RECEIPT = /^([0-9a-f-]{36})-(\d+)\.json$/;
+
+/** Nothing for a JSON file that is not a receipt; throws when one is invalid. */
+function checkedReceipt(file: string, row: unknown): Receipt | undefined {
+	const named = NAMED_RECEIPT.exec(file);
+	if (
+		isRecord(row) &&
+		!named &&
+		row.itemId === undefined &&
+		![
+			"phase",
+			"pid",
+			"session",
+			"executorKey",
+			"attemptId",
+			"processIdentity",
+			"repo",
+			"admissionState",
+			"outcome",
+		].some((key) => key in row)
+	)
+		return;
+	if (
+		!isRecord(row) ||
+		typeof row.itemId !== "string" ||
+		!UUID_RE.test(row.itemId) ||
+		!Number.isSafeInteger(row.version) ||
+		Number(row.version) < 1 ||
+		(named && (named[1] !== row.itemId || Number(named[2]) !== row.version)) ||
+		typeof row.phase !== "string" ||
+		![
+			"preparing",
+			"deferred",
+			"admitted",
+			"running",
+			"settling",
+			"settled",
+			"failed",
+		].includes(row.phase) ||
+		(row.tediTurn !== undefined &&
+			!tediLaneTurnReceiptSchema.safeParse(row.tediTurn).success) ||
+		(row.pid !== undefined &&
+			(!Number.isSafeInteger(row.pid) || Number(row.pid) <= 0)) ||
+		(row.nativeResumeCount !== undefined &&
+			(!Number.isSafeInteger(row.nativeResumeCount) ||
+				Number(row.nativeResumeCount) < 0)) ||
+		(row.sessionRecovery !== undefined &&
+			row.sessionRecovery !== "pending" &&
+			row.sessionRecovery !== "attempted") ||
+		(row.leaseRejected !== undefined &&
+			typeof row.leaseRejected !== "boolean") ||
+		(row.transportInterrupted !== undefined &&
+			typeof row.transportInterrupted !== "boolean") ||
+		[
+			"session",
+			"executorKey",
+			"attemptId",
+			"retainedAttemptId",
+			"processIdentity",
+			"repo",
+		].some(
+			(key) =>
+				row[key] !== undefined && (typeof row[key] !== "string" || !row[key]),
+		) ||
+		(row.admissionState !== undefined &&
+			(typeof row.admissionState !== "string" ||
+				!["not_sent", "unknown", "rejected", "admitted"].includes(
+					row.admissionState,
+				))) ||
+		(row.outcome !== undefined &&
+			!WorkAttemptOutcomeSchema.safeParse(row.outcome).success) ||
+		(row.approvalWait !== undefined &&
+			!AppendWorkAttemptStepsResultSchema.shape.approvalWait.safeParse(
+				row.approvalWait,
+			).success) ||
+		(row.laneResult !== undefined &&
+			(!LaneResultSchema.safeParse(row.laneResult).success ||
+				!isRecord(row.laneResult) ||
+				row.laneResult.workItemId !== row.itemId ||
+				row.laneResult.workVersion !== row.version)) ||
+		(row.waitResponseId !== undefined &&
+			(typeof row.waitResponseId !== "string" ||
+				!UUID_RE.test(row.waitResponseId))) ||
+		(row.nativeActivity !== undefined &&
+			!NativeProviderActivitySchema.safeParse(row.nativeActivity).success) ||
+		(row.providerRecovery !== undefined &&
+			(!isRecord(row.providerRecovery) ||
+				row.providerRecovery.reason !== "provider_stall" ||
+				row.providerRecovery.safeToRetry !== true ||
+				typeof row.providerRecovery.observedAt !== "string" ||
+				!Number.isFinite(Date.parse(row.providerRecovery.observedAt))))
+	)
+		throw new Error("Invalid receipt ownership fields");
+	return row as unknown as Receipt;
+}
+
+/**
+ * Fills `cache` without holding the event loop, so the first
+ * `readLaneReceipts` of a runner only checks which files changed.
+ */
+export async function warmLaneReceipts(
+	directory: string,
+	cache: LaneReceiptCache,
+) {
+	await readChangedReceipts(
+		directory,
+		(file) => cache.get(file)?.stamp,
+		(file, { stamp }, text) => {
+			try {
+				const row = checkedReceipt(file, parseReceipt(text));
+				if (row) cache.set(file, { stamp, row });
+			} catch {
+				// readLaneReceipts reports the invalid file.
+			}
+		},
+	);
+}
+
 export function readLaneReceipts(
 	directory: string,
-	cache = new Map<string, { stamp: string; row: Receipt }>(),
+	cache: LaneReceiptCache = new Map(),
+	/** Read only the receipts of this Work Item. */
+	itemId?: string,
 ) {
 	const receipts: Receipt[] = [];
 	const invalid: InvalidLaneReceipt[] = [];
 	for (const file of readdirSync(directory)) {
-		if (!file.endsWith(".json") || file === "health-source.json") continue;
-		const named = /^([0-9a-f-]{36})-(\d+)\.json$/.exec(file);
+		if (!isReceiptFile(file)) continue;
+		const named = NAMED_RECEIPT.exec(file);
+		if (itemId && named?.[1] !== itemId) continue;
 		let receiptItemId: unknown;
 		try {
 			const path = join(directory, file);
-			const stat = statSync(path);
-			const stamp = `${stat.mtimeMs}:${stat.size}`;
+			const stamp = receiptStamp(statSync(path));
 			const cached = cache.get(file);
 			if (cached?.stamp === stamp) {
 				receipts.push(cached.row);
@@ -97,98 +228,8 @@ export function readLaneReceipts(
 			}
 			const row: unknown = readReceipt(path);
 			receiptItemId = isRecord(row) ? row.itemId : undefined;
-			if (
-				isRecord(row) &&
-				!named &&
-				row.itemId === undefined &&
-				![
-					"phase",
-					"pid",
-					"session",
-					"executorKey",
-					"attemptId",
-					"processIdentity",
-					"repo",
-					"admissionState",
-					"outcome",
-				].some((key) => key in row)
-			)
-				continue;
-			if (
-				!isRecord(row) ||
-				typeof row.itemId !== "string" ||
-				!UUID_RE.test(row.itemId) ||
-				!Number.isSafeInteger(row.version) ||
-				Number(row.version) < 1 ||
-				(named &&
-					(named[1] !== row.itemId || Number(named[2]) !== row.version)) ||
-				typeof row.phase !== "string" ||
-				![
-					"preparing",
-					"deferred",
-					"admitted",
-					"running",
-					"settling",
-					"settled",
-					"failed",
-				].includes(row.phase) ||
-				(row.tediTurn !== undefined &&
-					!tediLaneTurnReceiptSchema.safeParse(row.tediTurn).success) ||
-				(row.pid !== undefined &&
-					(!Number.isSafeInteger(row.pid) || Number(row.pid) <= 0)) ||
-				(row.nativeResumeCount !== undefined &&
-					(!Number.isSafeInteger(row.nativeResumeCount) ||
-						Number(row.nativeResumeCount) < 0)) ||
-				(row.sessionRecovery !== undefined &&
-					row.sessionRecovery !== "pending" &&
-					row.sessionRecovery !== "attempted") ||
-				(row.leaseRejected !== undefined &&
-					typeof row.leaseRejected !== "boolean") ||
-				(row.transportInterrupted !== undefined &&
-					typeof row.transportInterrupted !== "boolean") ||
-				[
-					"session",
-					"executorKey",
-					"attemptId",
-					"retainedAttemptId",
-					"processIdentity",
-					"repo",
-				].some(
-					(key) =>
-						row[key] !== undefined &&
-						(typeof row[key] !== "string" || !row[key]),
-				) ||
-				(row.admissionState !== undefined &&
-					(typeof row.admissionState !== "string" ||
-						!["not_sent", "unknown", "rejected", "admitted"].includes(
-							row.admissionState,
-						))) ||
-				(row.outcome !== undefined &&
-					!WorkAttemptOutcomeSchema.safeParse(row.outcome).success) ||
-				(row.approvalWait !== undefined &&
-					!AppendWorkAttemptStepsResultSchema.shape.approvalWait.safeParse(
-						row.approvalWait,
-					).success) ||
-				(row.laneResult !== undefined &&
-					(!LaneResultSchema.safeParse(row.laneResult).success ||
-						!isRecord(row.laneResult) ||
-						row.laneResult.workItemId !== row.itemId ||
-						row.laneResult.workVersion !== row.version)) ||
-				(row.waitResponseId !== undefined &&
-					(typeof row.waitResponseId !== "string" ||
-						!UUID_RE.test(row.waitResponseId))) ||
-				(row.nativeActivity !== undefined &&
-					!NativeProviderActivitySchema.safeParse(row.nativeActivity)
-						.success) ||
-				(row.providerRecovery !== undefined &&
-					(!isRecord(row.providerRecovery) ||
-						row.providerRecovery.reason !== "provider_stall" ||
-						row.providerRecovery.safeToRetry !== true ||
-						typeof row.providerRecovery.observedAt !== "string" ||
-						!Number.isFinite(Date.parse(row.providerRecovery.observedAt))))
-			)
-				throw new Error("Invalid receipt ownership fields");
-			const receipt = row as unknown as Receipt;
+			const receipt = checkedReceipt(file, row);
+			if (!receipt) continue;
 			cache.set(file, { stamp, row: receipt });
 			receipts.push(receipt);
 		} catch {

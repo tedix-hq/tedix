@@ -88,6 +88,8 @@ export async function startRequestedWork(
 					await sleep(2_000);
 				}
 			}
+			await runner.readReceipts();
+			await runner.offers.refreshToolLoad();
 			if (leaving()) return false;
 			const item = page.data?.find((row) => row.id === workItemId);
 			const { receipts, blockers } = runner.scanReceipts();

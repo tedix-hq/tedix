@@ -58,6 +58,7 @@ export function refreshHealth(
 		try {
 			const status = machineAdmission({
 				configRoot: configDir(state.deps.env),
+				background: true,
 			}).status();
 			admission = {
 				availableMemoryBytes: status.availableMemoryBytes,

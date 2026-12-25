@@ -201,6 +201,7 @@ async function runTick(
 		runner.log("deferred", undefined, "Stopping or macOS dark wake");
 		return;
 	}
+	await runner.readReceipts();
 	await runner.leases.bridgeLeftLeases();
 	if (await holdForLogin(runner)) return;
 	if (!(await readGatewayState(tickGatewayHost(runner)))) return;
@@ -215,6 +216,7 @@ async function runTick(
 			undefined,
 			`${storage.dependencyCachePruned} cache entries pruned; available bytes ${storage.freeBefore} -> ${storage.freeAfter}${storage.errors.length ? `; ${storage.errors.join("; ")}` : ""}`,
 		);
+	await runner.offers.refreshToolLoad();
 	const { retained, blockers, diskHold } = await takeOverRetainedRuns(
 		tickTakeoverHost(runner),
 	);

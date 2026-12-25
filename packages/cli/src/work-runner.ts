@@ -32,6 +32,7 @@ import {
 	type DispatcherSkipObservation,
 } from "./dispatcher-health-source";
 import { type UnavailableRunner } from "./lane-idle";
+import { warmLaneReceipts } from "./lane-receipt-io";
 import type { Receipt } from "./lane-receipts";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { serialCalls } from "./lane-dispatch-calls";
@@ -521,6 +522,16 @@ export class WorkRunner {
 		return this.storage.path(item);
 	}
 	readonly leases: RunnerLeases;
+	private receiptsRead?: Promise<void>;
+	/** Reads the retained receipts once, before the first scan needs them. */
+	readReceipts() {
+		return (this.receiptsRead ??= warmLaneReceipts(
+			this.directory,
+			this.receipts,
+		).catch(() => {
+			// The scan reads what is missing and reports what it cannot read.
+		}));
+	}
 	scanReceipts() {
 		return this.storage.scanReceipts();
 	}

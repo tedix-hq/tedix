@@ -110,7 +110,7 @@ export function retainedLaneWorktree(
 			.filter((row) => !row.outcome && !leaseMayBeLive(row))
 			.map((row) => [row.id, row.externalSessionKey]),
 	);
-	const { receipts, invalid } = readLaneReceipts(directory);
+	const { receipts, invalid } = readLaneReceipts(directory, undefined, itemId);
 	const blocker = invalid.find((row) => row.workItemIds.includes(itemId));
 	if (blocker) throw new Error(blocker.reason);
 	const previous = receipts

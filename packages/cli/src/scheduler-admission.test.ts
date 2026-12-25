@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { MachineMemory } from "./machine-memory";
+import { refreshReceiptIndex } from "./receipt-index";
 import { machineAdmission } from "./scheduler-admission";
 
 const admissionImport = `import { machineAdmission } from ${JSON.stringify(new URL("./scheduler-admission.ts", import.meta.url).pathname)};`;
@@ -180,6 +181,40 @@ it("counts a live legacy receipt and reclaims its slot when it settles", () => {
 	expect(guard.reserve(receipt(2)).token).toBeUndefined();
 	writeJson(receipt(), { phase: "settled", pid: process.pid });
 	expect(guard.reserve(receipt(2)).token).toBeDefined();
+});
+
+it("finds an unregistered run in the background without holding the event loop", async () => {
+	const { directory, options, receipt } = fixture(1);
+	const dispatchers = join(options.configRoot, "dispatchers");
+	const guard = machineAdmission({ ...options, background: true });
+	for (let n = 0; n < 200; n++)
+		writeJson(
+			join(
+				dispatchers,
+				"lane",
+				`00000000-0000-4000-8000-${String(n).padStart(12, "0")}-1.json`,
+			),
+			{ phase: "settled", attemptId: "ended" },
+		);
+	expect(guard.status().count).toBe(0);
+	// A run an older CLI started, after the store's last scan went stale.
+	writeRunningReceipt(receipt(), "normal");
+	const statePath = join(directory, "state.json");
+	writeJson(statePath, {
+		...JSON.parse(readFileSync(statePath, "utf8")),
+		scannedAt: 1,
+	});
+	expect(guard.status().count).toBe(0);
+	let turns = 0;
+	const timer = setInterval(() => turns++, 0);
+	await refreshReceiptIndex(dispatchers);
+	clearInterval(timer);
+	expect(turns).toBeGreaterThan(1);
+	expect(guard.status().count).toBe(1);
+	expect(guard.reserve(receipt(2)).token).toBeUndefined();
+	// A receipt that cannot be read holds new runs until it is repaired.
+	writeFileSync(receipt(), "{");
+	expect(guard.status().holdReason).toContain("admission check failed");
 });
 
 it("reclaims a dead child's slot after its runner releases it", () => {

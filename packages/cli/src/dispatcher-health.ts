@@ -110,6 +110,11 @@ export function collectDispatcherHealth(
 		serving?: { workspace: string; organization: string };
 	},
 	previous?: ReadonlyMap<string, LocalDispatcherHealth>,
+	/**
+	 * Summing up what each runner is doing reads every receipt it kept, which
+	 * can hold the event loop for minutes. Pass false when nothing shows it.
+	 */
+	withActivity = true,
 ): LocalDispatcherHealth[] {
 	const root = join(
 		env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
@@ -241,7 +246,9 @@ export function collectDispatcherHealth(
 			if (latestAdmission) latestAdmissions.set(name, latestAdmission);
 			const activity =
 				prior?.duty?.activity ??
-				(!prior ? receiptActivity(directory, source, now).activity : undefined);
+				(!prior && withActivity
+					? receiptActivity(directory, source, now).activity
+					: undefined);
 			if (activity) activities.set(name, activity);
 			const counts = dispatcherReliability(source, now);
 			if (counts) reliability.set(name, counts);
@@ -451,7 +458,13 @@ export function collectSupervisorBeats(
 	const reporterId = dispatcherReporterId(env);
 	const observedAt = new Date(now).toISOString();
 	const scopes = new Map<string, { workspace: string; organization: string }>();
-	for (const report of collectDispatcherHealth(env, now))
+	for (const report of collectDispatcherHealth(
+		env,
+		now,
+		undefined,
+		undefined,
+		false,
+	))
 		scopes.set(`${report.organization}\0${report.workspace}`, report);
 	return [...scopes.values()].map(({ workspace, organization }) => ({
 		workspace,

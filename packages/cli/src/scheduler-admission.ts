@@ -30,7 +30,13 @@ import {
 	type MachineAdmissionStatus,
 	readAvailableDisk,
 } from "./scheduler-admission-checks";
-import { alive, readJson, readReceipt } from "./scheduler-admission-receipts";
+import { receiptIndex, refreshReceiptIndex } from "./receipt-index";
+import {
+	alive,
+	readJson,
+	readReceipt,
+	slotUse,
+} from "./scheduler-admission-receipts";
 import { sharedAccountCapReason } from "./scheduler-shared-accounts";
 import {
 	type PreemptionRequest,
@@ -46,6 +52,8 @@ const lockSymbols = {
 let machineLockLibrary:
 	| ReturnType<typeof dlopen<typeof lockSymbols>>
 	| undefined;
+
+const RECEIPT_NAME = /^[\da-f-]{36}-\d+\.json$/i;
 
 const State = z.object({
 	roots: z.array(z.string()),
@@ -145,6 +153,12 @@ export function machineAdmission(
 		configRoot?: string;
 		memory?: () => MachineMemory;
 		freeDiskBytes?: () => number;
+		/**
+		 * Find unregistered runs in the background instead of reading every
+		 * receipt before answering. For runners and the supervisor, whose event
+		 * loops must stay free. A one-shot command leaves it unset.
+		 */
+		background?: boolean;
 	} = {},
 ) {
 	const home = join(homedir(), ".tedix");
@@ -224,10 +238,43 @@ export function machineAdmission(
 	const freeDiskBytes =
 		options.freeDiskBytes ??
 		(() => readAvailableDisk(join(configPath, "dispatchers")));
+	/**
+	 * The last complete background read, or nothing when the store already
+	 * holds a newer one. Every run a current runner starts is registered by its
+	 * reservation, so only runs from another root or an old CLI wait for this.
+	 */
+	const discoverInBackground = (roots: string[], scannedAt: number) => {
+		const scannedRoots = new Set(roots);
+		const indexes = [...scannedRoots].map((root) => {
+			const dispatchers = checkPath(join(root, "dispatchers"));
+			void refreshReceiptIndex(dispatchers);
+			return receiptIndex(dispatchers);
+		});
+		const startedAt = Math.min(
+			...indexes.map((index) => index?.startedAt ?? 0),
+		);
+		if (startedAt <= scannedAt) return;
+		const receipts: string[] = [];
+		for (const { directory, receipts: known } of indexes.flatMap(
+			(index) => index?.directories ?? [],
+		))
+			for (const [name, { receipt }] of known) {
+				if (!RECEIPT_NAME.test(name)) continue;
+				// An unreadable receipt is read again under the lock, which
+				// holds new runs until it is repaired.
+				const use = receipt && slotUse(receipt);
+				if (!use || use.liveProcess || use.liveAttempt)
+					receipts.push(join(directory, name));
+			}
+		return { scannedRoots, startedAt, receipts };
+	};
 	const discover = () => {
 		const { roots, scannedAt } = readState();
 		const startedAt = Date.now();
 		if (roots.includes(configPath) && startedAt - scannedAt < 30_000) return;
+		// A root nobody has read yet can hold runs the store has never seen.
+		if (options.background && roots.includes(configPath))
+			return discoverInBackground(roots, scannedAt);
 		const scannedRoots = new Set([...roots, configPath]);
 		const receipts: string[] = [];
 		// Legacy receipts can number in the thousands. Only carry potentially
@@ -237,7 +284,7 @@ export function machineAdmission(
 			for (const lane of names(checkPath(dispatchers), true)) {
 				const folder = join(dispatchers, lane);
 				for (const name of names(checkPath(folder))) {
-					if (!/^[\da-f-]{36}-\d+\.json$/i.test(name)) continue;
+					if (!RECEIPT_NAME.test(name)) continue;
 					const path = join(folder, name);
 					const { liveProcess, liveAttempt } = readReceipt(checkPath(path));
 					if (liveProcess || liveAttempt) receipts.push(path);
