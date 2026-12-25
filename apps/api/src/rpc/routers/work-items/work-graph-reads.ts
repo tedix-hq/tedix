@@ -4,6 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/work-activity";
 import { getOrgGraphHealth } from "@tedix/db/queries/org-graph-health/report";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { findChatActorMatches } from "@tedix/db/queries/tedi-roster";
 import { getWorkGraphHealth } from "@tedix/db/queries/work-graph-health";
 import { runWorkGraphSteward } from "@tedix/db/queries/work-graph-steward";
 import {
@@ -191,9 +192,29 @@ function buildInsightCards(
 }
 
 export const listActivityProcedure = authOs.listActivity.handler(
-	async ({ input, context }) => {
+	async ({ input: request, context }) => {
 		const orgId = requireOrgId(context);
-		const visibility = await workActivityVisibility(context, orgId, input);
+		const visibility = await workActivityVisibility(context, orgId, request);
+		let input = request;
+		if (context.tediId && request.insights?.actorId) {
+			const actor = request.insights.actorId;
+			const [match, other] = await findChatActorMatches(
+				context.db,
+				orgId,
+				context.tediId,
+				actor,
+			);
+			if (other && match?.id !== actor)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"More than one tedi matches this actor. Use its actor ID.",
+				);
+			if (match)
+				input = {
+					...request,
+					insights: { ...request.insights, actorId: match.id },
+				};
+		}
 		if ("viewerReportOnly" in visibility) {
 			const viewerOrigin = await osOrigin(context, orgId);
 			const reportUrl = viewerOrigin && insightReportUrl(viewerOrigin, input);

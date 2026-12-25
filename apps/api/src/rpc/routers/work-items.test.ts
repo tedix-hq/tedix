@@ -1238,8 +1238,9 @@ describe("Work Item router collaboration ledgers", () => {
 			('m2','${ORG_ID}','member-id','member-sub','member@test','member','active'),
 			('m3','${ORG_ID}','former-id','former-sub','former@test','member','suspended');
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
-			('open-event','${ORG_ID}','${ITEM}','work.completed','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
-			('review-event','${ORG_ID}','${PARENT}','work.completed','external_agent','agent','{}','${AT}','${REVIEW}')`);
+			('open-event','${ORG_ID}','${ITEM}','work.completed','tedi','tedi-nova','{}','${AT}','${PROJECT_ID}'),
+			('review-event','${ORG_ID}','${PARENT}','work.completed','tedi','tedi-nova','{}','${AT}','${REVIEW}');
+			UPDATE tedis SET display_name='Nova Lead' WHERE id='tedi-nova'`);
 		const env = {
 			AGENT_REVIEW_PROJECT_ID: REVIEW,
 			SECRETS_MASTER_KEY: secret,
@@ -1248,7 +1249,7 @@ describe("Work Item router collaboration ledgers", () => {
 			insights: {
 				from: AT,
 				until: "2026-08-21T00:00:00.000Z",
-				actorId: "agent",
+				actorId: "tedi-nova",
 			},
 		};
 		const viewer = {
@@ -1280,10 +1281,12 @@ describe("Work Item router collaboration ledgers", () => {
 			userId: "member-id",
 			userRole: "member",
 		};
-		const reply = await ask(token, input);
+		const reply = await ask(token, {
+			insights: { ...input.insights, actorId: "Nova Lead" },
+		});
 		expect(reply).toEqual(await clientFor(member).listActivity(input));
 		expect(reply.events.map(({ id }) => id)).toEqual(["open-event"]);
-		expect(reply.insightReportUrl).toContain("actor=%22agent%22");
+		expect(reply.insightReportUrl).toContain("actor=%22tedi-nova%22");
 
 		await expect(
 			ask(token, { ...input, projectId: REVIEW }),
@@ -1301,7 +1304,11 @@ describe("Work Item router collaboration ledgers", () => {
 		};
 		const ownReport = await clientFor(owner).listActivity(input);
 		expect(ownReport.events).toHaveLength(2);
-		expect(await ask(ownerToken, input)).toEqual({
+		expect(
+			await ask(ownerToken, {
+				insights: { ...input.insights, actorId: "nova" },
+			}),
+		).toEqual({
 			events: [],
 			truncated: false,
 			insightReportUrl: ownReport.insightReportUrl,
