@@ -10,7 +10,7 @@ import {
 } from "@tedix/api-contract/utils/runner-providers";
 import { AwsV4Signer } from "aws4fetch";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb } from "@tedix/db/core-store/scope";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
 import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "@tedix/db/queries/billing/provider-key-spend";
 import {
@@ -311,13 +311,31 @@ export async function handleAttemptGatewayRequest(
 		upstream,
 		(usage) => {
 			if (!usage) return;
+			// The reply can end long after the request closed its database client,
+			// so the row gets a client of its own.
 			waitUntil(
-				recordAttemptGatewayCall(env, db, claims, baseUrl, route, providers, {
-					inputTokens: usage.inputTokens ?? 0,
-					outputTokens: usage.outputTokens ?? 0,
-					cacheReadTokens: usage.cacheReadTokens ?? 0,
-					cacheWriteTokens: usage.cacheWriteTokens ?? 0,
-				}).catch((cause: unknown) =>
+				withCoreStore(
+					env,
+					() =>
+						recordAttemptGatewayCall(
+							env,
+							coreDb(env),
+							claims,
+							baseUrl,
+							route,
+							providers,
+							{
+								inputTokens: usage.inputTokens ?? 0,
+								outputTokens: usage.outputTokens ?? 0,
+								cacheReadTokens: usage.cacheReadTokens ?? 0,
+								cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+							},
+						),
+					undefined,
+					undefined,
+					"attempt-gateway-ledger",
+					true,
+				).catch((cause: unknown) =>
 					console.warn("Attempt gateway ledger row failed", {
 						workItemId: claims.workItemId,
 						attemptId: claims.attemptId,

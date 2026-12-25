@@ -3,6 +3,7 @@ import {
 	listProviderKeyUsage,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { publishResidencyProvider } from "@tedix/db/queries/data-residency";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { recordOwnKeyAttemptUsage } from "../../../services/own-key-attempt-usage";
 import type { BaseContext } from "../../orpc";
@@ -119,7 +120,7 @@ function seedAttempt(routing: Record<string, string>) {
 		INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES('${attempt}','${work}','${org}','tedi','runner','running',1,'2026-12-10T00:00:00.000Z','2026-12-10T00:00:00.000Z','${expiresAt}','${JSON.stringify({ routing })}');`;
 }
 
-function contexts(db: BaseContext["db"]) {
+function contexts(db: BaseContext["db"], url: string) {
 	mocks.providers.mockResolvedValue({ "key/aws-bedrock": key });
 	mocks.secret.mockResolvedValue({ encryptedValue: "sealed" });
 	mocks.session.mockResolvedValue({
@@ -139,12 +140,13 @@ function contexts(db: BaseContext["db"]) {
 				SECRETS_MASTER_KEY: "master",
 				PLATFORM_SERVICE_TOKEN: "platform-token",
 				API_URL: "https://api.example.com",
+				CORE_DATABASE_URL: url,
 			},
 		}) as unknown as BaseContext;
 }
 
 async function fixture(routing: Record<string, string>) {
-	const { db, engine, close } = await createMigratedPostgres();
+	const { db, engine, url, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(
 		"DROP TRIGGER work_attempt_admission_insert_guard ON work_attempts",
@@ -154,7 +156,7 @@ async function fixture(routing: Record<string, string>) {
 		engine.exec(
 			`INSERT INTO organization_residency_policies(organization_id,mode,revision,updated_at,updated_by) VALUES('${org}','eu',1,'2026-12-10T00:00:00.000Z','owner')`,
 		);
-	return Object.assign(contexts(db), { engine, euOnly });
+	return Object.assign(contexts(db, url), { engine, euOnly });
 }
 
 const call = (
@@ -534,6 +536,51 @@ describe("own-key credentials for an Attempt", () => {
 		expect(streaming.status).toBe(200);
 		await vi.advanceTimersByTimeAsync(60_001);
 		expect(await streaming.text()).toBe(first + last);
+	});
+
+	it("records a reply that ends after the request closed its database client", async () => {
+		const as = await fixture(gatewayRoute);
+		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
+		const { env } = as("runner");
+		const credential = await relayCredential(
+			as("runner"),
+			gatewayRoute.modelProvider,
+		);
+		const reply = new TransformStream<Uint8Array, Uint8Array>();
+		vi.stubGlobal(
+			"fetch",
+			async () =>
+				new Response(reply.readable, {
+					headers: { "content-type": "text/event-stream" },
+				}),
+		);
+		const closing: Promise<unknown>[] = [];
+		const recording: Promise<unknown>[] = [];
+		const response = await withCoreStore(
+			env,
+			() =>
+				handleAttemptGatewayRequest(
+					new Request(`${credential.baseUrl}/chat/completions`, {
+						method: "POST",
+						headers: { authorization: `Bearer ${credential.apiKey}` },
+						body: JSON.stringify({ model: gatewayRoute.model, stream: true }),
+					}),
+					env,
+					(work) => recording.push(work),
+				),
+			(promise) => closing.push(promise),
+			0,
+		);
+		await Promise.all(closing);
+		const read = response.text();
+		const writer = reply.writable.getWriter();
+		await writer.write(new TextEncoder().encode(sse(chatStream)));
+		await writer.close();
+		await read;
+		await Promise.all(recording);
+		expect(
+			(await as.engine.query("SELECT total_tokens FROM tedi_call_costs")).rows,
+		).toEqual([{ total_tokens: 120 }]);
 	});
 
 	it("runs a pinned runner's Attempt for an EU-only organization only on a verified EU route", async () => {
