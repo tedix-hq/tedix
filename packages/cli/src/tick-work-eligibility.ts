@@ -28,6 +28,7 @@ export async function checkWorkEligibility(
 > {
 	let reason =
 		host.needsProjectFolder(item) ??
+		host.leftToProjectRunner(item) ??
 		(await host.pollRevisionSkip(item)) ??
 		liveDispatchSkip(item, []);
 	let current = item;

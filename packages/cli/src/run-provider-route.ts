@@ -339,6 +339,7 @@ export async function selectProviderRoute(
 	const reason = adopted
 		? undefined
 		: (runner.needsProjectFolder(item) ??
+			runner.leftToProjectRunner(item) ??
 			dispatchSkip(
 				item,
 				detail.comments ?? [],

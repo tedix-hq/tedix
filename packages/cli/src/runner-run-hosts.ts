@@ -26,6 +26,7 @@ export function runProviderRouteHost(runner: WorkRunner) {
 		leases: runner.leases,
 		log: runner.log,
 		logSkipped: runner.logSkipped.bind(runner),
+		leftToProjectRunner: runner.leftToProjectRunner.bind(runner),
 		needsProjectFolder: runner.needsProjectFolder.bind(runner),
 		offers: runner.offers,
 		get options() {

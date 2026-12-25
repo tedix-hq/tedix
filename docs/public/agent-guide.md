@@ -1279,6 +1279,11 @@ Each project has its own runner lock. When replacing an older runner
 that used the organization-wide lock, let its in-flight Attempts
 settle before stopping it and switching that project to the new duty.
 
+A runner without `--project` leaves a project's Work alone when that project
+has its own enabled runner with a different `--repo` on the same computer and
+the Work names no repository. Work that names one in
+`metadata.laneDispatch.repository` starts on any runner that has it.
+
 The Scheduler saves placement decisions on the server in each Attempt's
 `metadata.routing`: the rule, executor, actual and configured models, skipped routes and
 matching Clef choice. Clef choices are also saved as Work comments before a

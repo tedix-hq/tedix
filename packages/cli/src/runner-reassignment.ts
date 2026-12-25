@@ -278,6 +278,7 @@ export async function takeIdleWork(runner: WorkRunner) {
 		);
 		for (const item of page.data) {
 			if (
+				runner.leftToProjectRunner(item) ||
 				dispatchSkip(
 					item,
 					[],

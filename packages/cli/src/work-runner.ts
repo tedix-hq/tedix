@@ -49,6 +49,7 @@ import { createLaneStorage } from "./lane-storage";
 import { createLaneRecovery } from "./lane-recovery";
 import { createLaneServeLifecycle } from "./lane-serve-lifecycle";
 import { runDispatchPass } from "./runner-tick";
+import { leftToProjectRunner } from "./runner-placement-filters";
 import type { MissingSessionReads } from "./tick-receipt-eligibility";
 import { startRequestedWork } from "./runner-request";
 import { runnerServes, wakeRunner } from "./runner-reassignment";
@@ -635,6 +636,9 @@ export class WorkRunner {
 	}
 	needsProjectFolder(item: DispatchItem): string | undefined {
 		return needsProjectFolder(this, item);
+	}
+	leftToProjectRunner(item: DispatchItem): string | undefined {
+		return leftToProjectRunner(this, item);
 	}
 	private recoverUndeclaredResult(receipt: Receipt) {
 		return this.recovery.recoverUndeclaredResult(receipt);

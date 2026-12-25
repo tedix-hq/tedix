@@ -1,6 +1,11 @@
+import { resolve } from "node:path";
 import type { RunnerModelChoice } from "@tedix/api-contract/schemas/runner-routing";
 import type { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
-import { assignedExecutor, keepsItsTool } from "./lane-dispatch-assignment";
+import {
+	assignedExecutor,
+	keepsItsTool,
+	requiredRepository,
+} from "./lane-dispatch-assignment";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { ruleFor } from "./lane-route-pool";
 import {
@@ -9,21 +14,45 @@ import {
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
+import type { ServeOptions } from "./lane-serve-options";
 import {
 	placementWorkLabels,
 	type PlacementOffer,
 } from "./runner-offer-routing";
 import { placementMenu, placementRoutes } from "./runner-placement-routes";
+import { runnerOnMenu } from "./runner-policy-client";
 import { backoffEta } from "./scheduler-backoff";
 import type { ExecutorBudgets } from "./scheduler-budget";
 import type { readRunnerDuties } from "./supervise-runner-records";
-import { runnersForWork } from "./supervise-runner-schema";
+import { type RunnerDuty, runnersForWork } from "./supervise-runner-schema";
 
 export type ProjectRunnerHost = {
 	options: { scope: readonly string[] };
 	deps: { runners: typeof readRunnerDuties };
 	ownerEnv: NodeJS.ProcessEnv;
 };
+
+/** The enabled runners on this machine that serve only this Work's project. */
+function projectRunners(
+	item: DispatchItem,
+	host: ProjectRunnerHost,
+): RunnerDuty[] {
+	if (!item.projectId) return [];
+	const scope = host.options.scope;
+	const organization = scope.indexOf("--organization");
+	if (organization < 0) return [];
+	const workspace = scope.indexOf("--workspace");
+	try {
+		return runnersForWork(
+			host.deps.runners(host.ownerEnv),
+			scope[organization + 1]!,
+			item.projectId,
+			workspace < 0 ? undefined : scope[workspace + 1],
+		).filter((duty) => duty.project === item.projectId);
+	} catch {
+		return [];
+	}
+}
 
 /**
  * A project with dedicated runners can only use the executors they serve.
@@ -33,26 +62,34 @@ export function projectRunnerExecutors(
 	item: DispatchItem,
 	host: ProjectRunnerHost,
 ): ReadonlySet<string> | undefined {
-	if (!item.projectId) return undefined;
-	const scope = host.options.scope;
-	const organization = scope.indexOf("--organization");
-	if (organization < 0) return undefined;
-	const workspace = scope.indexOf("--workspace");
-	let duties: ReturnType<typeof runnersForWork>;
-	try {
-		duties = runnersForWork(
-			host.deps.runners(host.ownerEnv),
-			scope[organization + 1]!,
-			item.projectId,
-			workspace < 0 ? undefined : scope[workspace + 1],
-		);
-	} catch {
-		return undefined;
-	}
-	const named = duties.filter(
-		(duty) => duty.project === item.projectId && duty.executor !== "any-local",
+	const named = projectRunners(item, host).filter(
+		(duty) => duty.executor !== "any-local",
 	);
 	return named.length ? new Set(named.map((duty) => duty.executor)) : undefined;
+}
+
+/**
+ * Why a runner without a project leaves Work that names no repository: the
+ * project has its own runner here with another repository, and this runner
+ * would check out the wrong one. Read on each pass, never cached, so the Work
+ * can start here again once that project runner is turned off.
+ */
+export function leftToProjectRunner(
+	host: ProjectRunnerHost & {
+		options: Pick<ServeOptions, "project" | "repo">;
+		organizationPolicy: Parameters<typeof runnerOnMenu>[1];
+	},
+	item: DispatchItem,
+): string | undefined {
+	if (host.options.project || requiredRepository(item)) return;
+	const serving = projectRunners(item, host).filter((duty) =>
+		runnerOnMenu(duty, host.organizationPolicy),
+	);
+	if (
+		serving.length &&
+		!serving.some((duty) => resolve(duty.repo) === resolve(host.options.repo))
+	)
+		return "Work names no repository; its project has its own runner with another repository, which starts it";
 }
 
 type PlacementMenuFilters = {

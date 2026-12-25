@@ -916,13 +916,12 @@ it("keeps a refused assignment across restarts and retries the move only on a ne
 	expect(moves()).toBe(2);
 	expect(f.item.executorId).toBe("codex");
 });
-it("offers Clef only the executors with a runner for a project that has its own runners", async () => {
-	const f = fixture();
-	const runner = (
-		executor: RunnerDuty["executor"],
-		repo: string,
-		project?: string,
-	): RunnerDuty => ({
+function runnerDuty(
+	executor: RunnerDuty["executor"],
+	repo: string,
+	project?: string,
+): RunnerDuty {
+	return {
 		workspace: "acme",
 		organization: "org_acme",
 		executor,
@@ -931,15 +930,32 @@ it("offers Clef only the executors with a runner for a project that has its own 
 		coordinated: true,
 		acceptProposed: false,
 		enabled: true,
-	});
+	};
+}
+it("leaves Work of a project with its own repository to that project's runner", async () => {
+	const f = fixture();
+	f.item.metadata = { executor: "codex" };
+	const ops = runnerDuty("codex", "/runners/ops", f.item.projectId!);
+	f.duties.push(runnerDuty("codex", f.dir), ops);
+	const general = f.create({ executor: "codex", repo: f.dir });
+	await pass(general);
+	expect(f.control.launches).toEqual([]);
+
+	// A project runner that is off serves nothing: the same revision starts here.
+	ops.enabled = false;
+	await pass(general);
+	expect(f.control.launches).toEqual(["codex"]);
+});
+it("offers Clef only the executors with a runner for a project that has its own runners", async () => {
+	const f = fixture();
 	// Codex uses the source checkout; only Claude Code and a scoped any-local
 	// runner have the project's own checkout.
 	f.duties.push(
-		runner("codex", "/runners/source"),
-		runner("claude-code", "/runners/ops", f.item.projectId!),
-		runner("any-local", "/runners/ops", f.item.projectId!),
+		runnerDuty("codex", "/runners/source"),
+		runnerDuty("claude-code", "/runners/ops", f.item.projectId!),
+		runnerDuty("any-local", "/runners/ops", f.item.projectId!),
 	);
-	await f.create().tick();
+	await f.create({ project: f.item.projectId!, repo: "/runners/ops" }).tick();
 	// The live ask and its shadow both leave Codex out.
 	expect(
 		new Set(

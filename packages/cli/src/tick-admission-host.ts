@@ -79,6 +79,7 @@ export function tickAdmissionHost(runner: WorkRunner) {
 		holdFailedItem: runner.holdFailedItem.bind(runner),
 		holdRecheck: runner.holdRecheck.bind(runner),
 		identityApproval: runner.identityApproval.bind(runner),
+		leftToProjectRunner: runner.leftToProjectRunner.bind(runner),
 		needsProjectFolder: runner.needsProjectFolder.bind(runner),
 		pollRevisionSkip: runner.pollRevisionSkip.bind(runner),
 		reassignRoutedWork: reassignRoutedWork.bind(undefined, runner),
