@@ -3,6 +3,7 @@ import {
 	MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_FILE_ANSWER_WINDOW_MS,
+	MACHINE_TERMINAL_WRITE_UNKNOWN_ERROR,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 } from "@tedix/api-contract/schemas/machine-constants";
@@ -42,7 +43,7 @@ export function buildSettleOverdueStatement(
 		.update(machineToolCalls)
 		.set({
 			status: sql`CASE WHEN ${machineToolCalls.status} = 'pending' THEN 'expired' ELSE 'failed' END`,
-			error: sql`CASE WHEN ${machineToolCalls.status} = 'pending' THEN ${machineToolCalls.error} ELSE ${MACHINE_TOOL_CALL_TIMEOUT_ERROR} END`,
+			error: sql`CASE WHEN ${machineToolCalls.status} = 'pending' THEN ${machineToolCalls.error} WHEN ${machineToolCalls.tool} = 'terminal_write' THEN ${MACHINE_TERMINAL_WRITE_UNKNOWN_ERROR} ELSE ${MACHINE_TOOL_CALL_TIMEOUT_ERROR} END`,
 			finishedAt: params.at,
 		})
 		.where(

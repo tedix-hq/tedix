@@ -4,6 +4,7 @@ import {
 	MACHINE_FILE_ANSWER_WINDOW_MS,
 	MACHINE_FINISHED_CALL_RETENTION_MS,
 	MACHINE_STORAGE_CLEAN_ANSWER_WINDOW_MS,
+	MACHINE_TERMINAL_WRITE_UNKNOWN_ERROR,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 } from "@tedix/api-contract/schemas/machine-constants";
@@ -78,7 +79,7 @@ export function settleOverdue(
 	sql.exec(
 		`UPDATE machine_tool_calls SET
 			status = CASE WHEN status = 'pending' THEN 'expired' ELSE 'failed' END,
-			error = CASE WHEN status = 'pending' THEN error ELSE ? END,
+			error = CASE WHEN status = 'pending' THEN error WHEN tool = 'terminal_write' THEN ? ELSE ? END,
 			finished_at = ?
 		WHERE ${where} AND (
 			(status = 'pending' AND expires_at <= ?)
@@ -88,6 +89,7 @@ export function settleOverdue(
 				WHEN tool IN ('read_file', 'read_image') THEN ?
 				WHEN tool IN ('run_chat_turn', 'run_local_chat_turn') THEN ?
 				ELSE ? END))`,
+		MACHINE_TERMINAL_WRITE_UNKNOWN_ERROR,
 		MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 		at,
 		key,

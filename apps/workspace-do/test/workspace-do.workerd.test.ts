@@ -2466,31 +2466,35 @@ describe("a guest tedi's own skills and tools", () => {
 		});
 	});
 
-	test("Auto holds destructive commands and sends, and links to the tedi's own approval after the send is approved here", async () => {
+	test("Auto holds destructive commands, typing into a terminal and sends, and links to the tedi's own approval after the send is approved here", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");
 		await seedWorkspaceApprovalPreference(ws, "auto");
 		await ws.scriptMachine(own, [
 			studioMachine("run_command", new Date().toISOString()),
+			studioMachine("terminal_write", new Date().toISOString()),
 		]);
 		const { conversationId, events } = await ask(
 			ws,
 			own,
 			`export default async ({machine, tedi}) => {
 				await machine.call({ machine: "Studio", tool: "run_command", input: { command: "rm -rf build" } }).catch(e => e.message);
+				await machine.call({ machine: "Studio", tool: "terminal_write", input: { terminal: "11111111-2222-4333-8444-555555555555", text: "ls" } }).catch(e => e.message);
 				return tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } });
 			}`,
 			"Waiting for approval.",
 			"Send Sam the notes.",
 			"tedi1",
 		);
-		const [command, send] = ofType(events, "approval.requested");
+		const [command, typed, send] = ofType(events, "approval.requested");
 		expect(command?.input).toMatchObject({
 			tool: "run_command",
 			input: { command: "rm -rf build" },
 		});
+		expect(typed?.input).toMatchObject({ tool: "terminal_write" });
 		expect(send?.input).toMatchObject({ tool: "mail.send" });
 		expect((await ws.readMachineCalls(own)).map((call) => call.op)).toEqual([
+			"list",
 			"list",
 		]);
 		expect(

@@ -111,7 +111,9 @@ assert.deepEqual(Object.keys(build().tools), NAMES);
 // workspace tool.
 assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	"clean_machine_storage",
+	"close_machine_terminal",
 	"list_machines",
+	"open_machine_terminal",
 	"read_machine_command_output",
 	"read_machine_deployed_commits",
 	"read_machine_desktop_nightly_diff",
@@ -119,10 +121,34 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	"read_machine_runner_state",
 	"read_machine_ship_owed",
 	"read_machine_storage",
+	"read_machine_terminal",
 	"read_machine_tool_result",
 	"run_machine_command",
 	"stop_machine_command",
+	"write_machine_terminal",
 ]);
+
+// A typed line whose request got no answer is sent once and never reported as
+// not run: the tedi would type it again.
+{
+	let sent = 0;
+	const lost = build({
+		write: true,
+		platform: {
+			async requestMachineToolCall() {
+				sent += 1;
+				throw new Error("network connection lost");
+			},
+		},
+	});
+	const result = await lost.run("write_machine_terminal", {
+		machine: "Studio",
+		terminal: callId,
+		text: "make deploy",
+	});
+	assert.match(JSON.stringify(result), /may have been typed/);
+	assert.equal(sent, 1);
+}
 
 // A held Home command returns the approval card ID without polling the runner.
 {

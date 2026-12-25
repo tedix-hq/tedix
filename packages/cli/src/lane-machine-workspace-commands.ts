@@ -15,6 +15,8 @@ import { runShellCommand } from "./lane-shell-command";
 
 export type MachineCommandContext = {
 	callId: string;
+	/** Who asked, as the server names them. */
+	requestedBy?: { type: "user" | "tedi"; id: string };
 	signal?: AbortSignal;
 	onChatText?: (text: string) => void;
 	commandSession?: string;

@@ -13,12 +13,18 @@
  * It names no command: it covers file changes and commands only in the
  * checkout the runner prepared for a live Attempt of that tedi on that
  * machine, and the runner holds each command inside a sandbox.
+ *
+ * Only a `terminal_open` grant covers live terminals: opening one and using
+ * the tedi's own ones. A program in a terminal reads whatever is typed later,
+ * so no command, write_tools or attempt_checkout grant ever stands in for it.
  */
 
 import * as z from "zod";
 import profileCatalog from "../assets/machine-permission-profiles.v1.json";
 import {
 	isMachineCommandControl,
+	isMachineTerminalTool,
+	isMachineTerminalUse,
 	isMachineWriteTool,
 	MACHINE_TOOL_NAMES,
 } from "./machine-tool-names";
@@ -28,7 +34,7 @@ import {
 } from "./machine-tool-inputs";
 import { MachineNameSchema } from "./machines";
 
-/** A grant for every write tool at once. */
+/** A grant for every write tool at once, except live terminals. */
 export const MACHINE_GRANT_WRITE_TOOLS = "write_tools" as const;
 /** Work in the checkout of the tedi's own live Attempt, held in a sandbox. */
 export const MACHINE_GRANT_ATTEMPT_CHECKOUT = "attempt_checkout" as const;
@@ -193,7 +199,8 @@ function commandCovered(pattern: string, command: string): boolean {
 
 /**
  * True when the grant covers this checked call. A command grant also covers
- * reading and stopping the tedi's own background commands.
+ * reading and stopping the tedi's own background commands. For a call on an
+ * open terminal, `input.folder` is the folder that terminal was opened in.
  */
 export function machineGrantCovers(
 	grant: MachineGrantScope,
@@ -203,6 +210,12 @@ export function machineGrantCovers(
 	const control = isMachineCommandControl(tool);
 	// The switch depends on a live Attempt, which its caller checks.
 	if (grant.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT) return false;
+	if (isMachineTerminalTool(tool))
+		return (
+			grant.tool === "terminal_open" &&
+			grant.command === null &&
+			(grant.folder === null || input.folder === grant.folder)
+		);
 	const toolCovered =
 		grant.tool === tool ||
 		(grant.tool === MACHINE_GRANT_WRITE_TOOLS && isMachineWriteTool(tool)) ||
@@ -268,7 +281,7 @@ export const CreateMachineToolGrantInputSchema = z
 			.max(MACHINE_GRANT_MAX_COMMANDS)
 			.optional(),
 		tool: MachineGrantToolSchema.optional().describe(
-			"One machine tool, write_tools for every tool that changes files or runs commands, or attempt_checkout to let the tedi's assigned tasks change files and run sandboxed commands only in the checkout prepared for each task",
+			"One machine tool, write_tools for every tool that changes files or runs commands (not live terminals), terminal_open to open live terminals and type into the tedi's own ones, or attempt_checkout to let the tedi's assigned tasks change files and run sandboxed commands only in the checkout prepared for each task",
 		),
 		command: MachineGrantCommandSchema.optional().describe(
 			"For run_command only: the command, such as `git status`, or `git status:*` to allow arguments after it",
@@ -303,6 +316,11 @@ export const CreateMachineToolGrantInputSchema = z
 					input.command === undefined,
 		{ message: "Choose either a profile revision or an individual tool" },
 	)
+	.refine((input) => !isMachineTerminalUse(input.tool), {
+		message:
+			"Grant terminal_open: it covers typing into, reading and closing the tedi's own terminals",
+		path: ["tool"],
+	})
 	.refine(
 		(input) =>
 			(input.command === undefined && input.commands === undefined) ||

@@ -107,11 +107,20 @@ function machineCallDestroys(call: unknown): boolean {
 		workspace?: unknown;
 	};
 	return (
-		tool === "run_command" &&
+		(tool === "run_command" || tool === "terminal_open") &&
 		typeof command === "string" &&
 		isDestructiveCommand(command, { inWorkspace: Boolean(workspace) })
 	);
 }
+
+/**
+ * Computer calls that ask in every mode. What a typed line does depends on
+ * the program reading it, so no text check can clear one for Auto.
+ */
+const ALWAYS_MACHINE_TOOLS = new Set<unknown>([
+	"push_branch",
+	"terminal_write",
+]);
 
 function alwaysAsks(call: {
 	resource: string;
@@ -121,7 +130,9 @@ function alwaysAsks(call: {
 	const [first] = call.args;
 	if (
 		call.resource === MACHINE_WRITE_RESOURCE &&
-		((first as { tool?: unknown } | null | undefined)?.tool === "push_branch" ||
+		(ALWAYS_MACHINE_TOOLS.has(
+			(first as { tool?: unknown } | null | undefined)?.tool,
+		) ||
 			machineCallDestroys(first))
 	)
 		return true;

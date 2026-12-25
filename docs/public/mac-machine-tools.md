@@ -10,6 +10,7 @@ read_when:
   - Deciding whether a tedi may read or edit files on your Mac
   - Turning machine tools on or off for one Mac or for your organization
   - Checking what a tedi ran on your Mac
+  - Letting a tedi keep a live terminal open on your Mac
 visibility: public
 ---
 
@@ -71,7 +72,10 @@ them. They let a tedi:
 - push a branch from its work folder (`push_branch`);
 - run the Tedix storage cleanup pass (`clean_storage`) with approval;
 - run a command, read its output and stop it (`run_command`,
-  `read_command_output`, `stop_command`).
+  `read_command_output`, `stop_command`);
+- keep a terminal open between messages (`terminal_open`, `terminal_write`,
+  `terminal_read`, `terminal_close`). See
+  [Let a tedi keep a terminal open](#let-a-tedi-keep-a-terminal-open).
 
 When write tools are on, a tedi can also list folders (`list_folder`), read
 images (`read_image`) and read files (`read_file`) under your home folder, such
@@ -236,6 +240,9 @@ For the organization-wide record of who did what, see
   starts with a setting such as `TEDIX_AGENT_SESSION=…`, the whole command
   waits for your approval as before. Revoking any one of the grants stops the
   combined command too. The machine's change record names every grant used.
+- **Live terminals need their own grant.** A grant to run commands, to use
+  every write tool or to work on assigned tasks does not let a tedi open a
+  terminal. Only **Live terminals** does.
 - **Refused actions stay refused.** The list above applies even when write
   tools are on. Those actions need you to do them yourself.
 - **Tedi approval rules still apply.** A tedi's changes to Work, workspaces and
@@ -310,6 +317,80 @@ the tedi's work is right, so review its commits as usual.
 
 Every command and changed file appears in the log of the task's run. If the log
 cannot be written, nothing runs.
+
+## Let a tedi keep a terminal open
+
+With `run_command`, each command starts fresh and ends. Some work needs a
+terminal that stays open: a setup program that asks questions, a Python session
+that remembers what you loaded, or a server you want to watch. A tedi can open a
+**live terminal** on your Mac, type into it, and come back to it in a later
+message. The terminal keeps running when the Tedix runner on your Mac restarts
+or updates. It ends when the Mac restarts.
+
+Live terminals work on Macs only. Computers with Linux or Windows do not offer
+them.
+
+### Allow it
+
+A tedi needs your permission to open a terminal and to type into it. You can
+give it in two ways:
+
+- **Each time.** In a Home chat, you get an approval card when the tedi wants to
+  open a terminal, and one for what it wants to type. If you choose to allow
+  typing for the rest of the chat, that covers the one terminal on the card and
+  no other. In a workspace chat, everything the tedi types asks you first, also
+  when the chat is set to **Auto**.
+- **For a while.** Open **Machine grants**, choose the Mac and the tedi, pick
+  **Live terminals** and how long it lasts. The tedi can then open terminals and
+  type into them without a card. You can limit the grant to terminals that start
+  in one approved folder.
+
+Reading and closing a terminal never needs a card, because nothing is typed.
+
+A terminal belongs to the tedi or person who opened it. No other tedi or person
+can read it, type into it or close it. If a tedi opened it for you in a
+workspace chat, the tedi can use it only when you ask.
+
+### What a tedi can type
+
+The same [refusals](#what-a-tedi-is-never-allowed-to-do-on-your-mac) apply to
+every line as to a command, for example `sudo` and credential files. A tedi
+types whole lines, and Enter is pressed after each one. It can also press Ctrl-C
+to interrupt and Ctrl-D to end input. Tab, arrow keys, history shortcuts such as
+`!!` and lines that end in a backslash are refused, so you always see the full
+text of what will run.
+
+What a line does depends on the program that reads it. The refusals check the
+text; they cannot know what every program will do with it. As with commands,
+this is a list of refusals and not a sandbox: give **Live terminals** only to a
+tedi you would let run any command. A folder limit decides where a terminal
+starts, not which files its programs can reach. Terminals cannot be opened in
+the separate copy Tedix makes for an assigned task.
+
+Do not ask a tedi to type a password. What it types is stored with the call.
+
+### Limits and clean-up
+
+- Each tedi or person can have 3 terminals open on a Mac, and a Mac can have 8 in
+  total.
+- A terminal closes after 2 hours without use, and always after 24 hours.
+- The Mac keeps the last 4 MiB of a terminal's output. When a tedi asks for
+  older output, the answer says how much is gone.
+- Tedix closes a tedi's terminals within about a minute when its grant ends or
+  you revoke it, when the tedi is retired, or when the Mac gets another owner. A
+  person's terminals close when that person leaves the organization. Turning off
+  write tools, on the Mac or for the organization, closes all of them.
+- Closing happens while Tedix is running on the Mac. If Tedix is not running,
+  nobody can use the terminals, and each one still ends after 24 hours.
+- Choosing **Pause machine tools** stops tedis from using terminals but leaves
+  the programs in them running. The 2-hour limit still counts.
+
+If the Mac loses its connection while a tedi is typing, Tedix reports that it is
+**unknown whether this was typed**. It never types the text a second time by
+itself. The tedi reads the terminal first to see what happened.
+
+Every open, write, read and close is a call like any other, so you find them in
+[the same two records](#see-what-a-tedi-did-on-your-mac).
 
 ## Related
 

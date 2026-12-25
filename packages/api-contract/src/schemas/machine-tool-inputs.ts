@@ -4,9 +4,11 @@ import {
 	MACHINE_COMMAND_MAX_TIMEOUT_SECONDS,
 	MACHINE_FILE_CONTENT_MAX_CHARS,
 	MACHINE_READ_FILE_MAX_LINES,
+	MACHINE_TERMINAL_READ_MAX_WAIT_SECONDS,
 	MACHINE_TOOL_INPUT_MAX_CHARS,
 	MACHINE_WRITE_INPUT_MAX_CHARS,
 } from "./machine-constants";
+import { machineTerminalTextProblem } from "./machine-terminal-text";
 import {
 	isMachineHomePath,
 	MACHINE_CHAT_TURN_TOOL,
@@ -94,6 +96,11 @@ const oneWriteLocation = (input: { workspace?: string; folder?: string }) =>
 	(input.workspace === undefined) !== (input.folder === undefined);
 const writeLocationMessage =
 	"Give either a workspace id or an approved folder name";
+
+/** The call id `terminal_open` returned; it names the terminal from then on. */
+const TerminalIdSchema = z.uuid({
+	error: "Give the terminal id terminal_open returned",
+});
 
 const MachineChatTurnSchema = z.strictObject({
 	system: z.string().max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
@@ -280,6 +287,52 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 		),
 	read_command_output: z.strictObject({ callId: z.uuid() }),
 	stop_command: z.strictObject({ callId: z.uuid() }),
+	terminal_open: z
+		.strictObject({
+			...fileLocation,
+			/** The program the terminal runs; a shell when omitted. */
+			command: z
+				.string()
+				.min(1)
+				.max(3_500)
+				.regex(/^[^\0]+$/, "A command cannot hold a null character")
+				.optional(),
+		})
+		.refine(
+			(input) => !(input.workspace && input.folder),
+			writeLocationMessage,
+		),
+	terminal_write: z
+		.strictObject({
+			terminal: TerminalIdSchema,
+			/** Whole lines; Enter is pressed after each one. */
+			text: z
+				.string()
+				.max(3_500)
+				.superRefine((text, context) => {
+					const problem = machineTerminalTextProblem(text);
+					if (problem) context.addIssue({ code: "custom", message: problem });
+				})
+				.optional(),
+			key: z.enum(["ctrl_c", "ctrl_d"]).optional(),
+		})
+		.refine(
+			(input) => (input.text === undefined) !== (input.key === undefined),
+			"Give either text or key",
+		),
+	terminal_read: z.strictObject({
+		terminal: TerminalIdSchema,
+		/** Where to continue: the next offset an earlier call returned. */
+		offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+		/** Wait this long for output after the offset before answering. */
+		waitSeconds: z
+			.number()
+			.int()
+			.min(0)
+			.max(MACHINE_TERMINAL_READ_MAX_WAIT_SECONDS)
+			.optional(),
+	}),
+	terminal_close: z.strictObject({ terminal: TerminalIdSchema }),
 	run_chat_turn: MachineChatTurnSchema,
 	run_local_chat_turn: MachineChatTurnSchema.extend({
 		server: LocalChatServerSchema,

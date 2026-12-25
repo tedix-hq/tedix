@@ -12,6 +12,16 @@ const KILL_GRACE_MS = 2_000;
 const OUTPUT_HEAD_CHARS = 9_000;
 const OUTPUT_TAIL_CHARS = 9_000;
 
+/** The owner's shell when it is bash or zsh, else the system's own. */
+export function loginShell(env: NodeJS.ProcessEnv): string {
+	const named = env.SHELL ?? "";
+	return /\/(?:bash|zsh)$/.test(named)
+		? named
+		: process.platform === "darwin"
+			? "/bin/zsh"
+			: "/bin/bash";
+}
+
 /**
  * Runs one command line through the login shell in its own process group,
  * with standard output and error combined in arrival order. On the timeout the
@@ -50,12 +60,7 @@ export function runShellCommand(
 			});
 			return;
 		}
-		const named = options.env.SHELL ?? "";
-		const shell = /\/(?:bash|zsh)$/.test(named)
-			? named
-			: process.platform === "darwin"
-				? "/bin/zsh"
-				: "/bin/bash";
+		const shell = loginShell(options.env);
 		// Keep the directory out of stdout and stderr. The EXIT trap also runs
 		// after a nonzero exit, as long as the shell had a chance to exit normally.
 		const isolation = options.isolation;

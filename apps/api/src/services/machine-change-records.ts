@@ -61,7 +61,7 @@ const REFUSAL_GATES: Record<MachineToolRefusal, Decision["gate"]> = {
 };
 
 /**
- * Running a command can do anything the machine's account can; the other
+ * Running a command, also in a live terminal, can do anything the machine's account can; the other
  * write tools change files inside one workspace. The machine is outside
  * Tedix, so every machine effect counts as an external system's.
  */
@@ -69,7 +69,10 @@ function machineToolRisk(tool: StoredMachineToolName) {
 	return {
 		riskTier: !isMachineWriteTool(tool)
 			? ("read" as const)
-			: tool === "run_command" || tool === "push_branch"
+			: tool === "run_command" ||
+				  tool === "push_branch" ||
+				  tool === "terminal_open" ||
+				  tool === "terminal_write"
 				? ("high_impact_write" as const)
 				: ("bounded_write" as const),
 		blastRadius: "external_system" as const,

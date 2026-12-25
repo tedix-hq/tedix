@@ -38,6 +38,10 @@ export const MACHINE_WRITE_TOOL_NAMES = [
 	"run_command",
 	"read_command_output",
 	"stop_command",
+	"terminal_open",
+	"terminal_write",
+	"terminal_read",
+	"terminal_close",
 ] as const;
 export const MACHINE_TOOL_NAMES = [
 	...MACHINE_READ_TOOL_NAMES,
@@ -83,6 +87,8 @@ export const HOME_MACHINE_WRITE_TOOLS = [
 	"apply_patch",
 	"run_command",
 	"push_branch",
+	"terminal_open",
+	"terminal_write",
 ] as const;
 export type HomeMachineWriteTool = (typeof HOME_MACHINE_WRITE_TOOLS)[number];
 export function needsMachineWriteApproval(
@@ -98,6 +104,28 @@ export function isMachineCommandControl(
 	tool: unknown,
 ): tool is "read_command_output" | "stop_command" {
 	return tool === "read_command_output" || tool === "stop_command";
+}
+/** Tools of a terminal that stays open between calls. */
+export function isMachineTerminalTool(
+	tool: unknown,
+): tool is
+	| "terminal_open"
+	| "terminal_write"
+	| "terminal_read"
+	| "terminal_close" {
+	return tool === "terminal_open" || isMachineTerminalUse(tool);
+}
+/** Calls that name a terminal an earlier `terminal_open` call opened. */
+export function isMachineTerminalUse(
+	tool: unknown,
+): tool is "terminal_write" | "terminal_read" | "terminal_close" {
+	return tool === "terminal_write" || isMachineTerminalControl(tool);
+}
+/** Reading or closing one's own terminal types nothing, so it asks nobody. */
+export function isMachineTerminalControl(
+	tool: unknown,
+): tool is "terminal_read" | "terminal_close" {
+	return tool === "terminal_read" || tool === "terminal_close";
 }
 /** A path under the owner's home folder, written from `~`: `~/Downloads`. */
 export function isMachineHomePath(path: string): boolean {

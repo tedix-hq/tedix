@@ -36,6 +36,18 @@ export const MACHINE_COMMAND_ANSWER_WINDOW_MS =
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS;
 export const MACHINE_TOOL_CALL_TIMEOUT_ERROR =
 	"The machine did not answer in time";
+/** Typed text cannot be taken back, so a lost answer never counts as "not typed". */
+export const MACHINE_TERMINAL_WRITE_UNKNOWN_ERROR =
+	"Unknown whether this was typed: the machine did not answer in time. Read the terminal before you send it again";
+export const MACHINE_TERMINAL_READ_MAX_WAIT_SECONDS = 20;
+/** Open terminals one tedi or person may hold on one machine. */
+export const MACHINE_TERMINALS_PER_REQUESTER = 3;
+/** Open terminals on one machine, whoever opened them. */
+export const MACHINE_TERMINALS_PER_MACHINE = 8;
+/** A terminal nobody used for this long is closed. */
+export const MACHINE_TERMINAL_IDLE_MS = 2 * 60 * 60_000;
+/** A terminal ends after this long even while it is used. */
+export const MACHINE_TERMINAL_MAX_AGE_MS = 24 * 60 * 60_000;
 
 export const MACHINE_TOOL_INPUT_MAX_CHARS = 4_000;
 export const MACHINE_FILE_CONTENT_MAX_CHARS = 200_000;

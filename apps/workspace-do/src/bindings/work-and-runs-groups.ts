@@ -6,6 +6,7 @@ import {
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import {
 	isMachineCommandControl,
+	isMachineTerminalControl,
 	isMachineWriteTool,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import { MACHINE_RETRY_PRIVATE_WORKSPACE } from "@tedix/api-contract/schemas/workspace-machine";
@@ -297,8 +298,12 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 			const retry = input?.retryOnReconnect === true;
 			if (retry && deps.computerReadsAsk)
 				throw new CallNotApplied(MACHINE_RETRY_PRIVATE_WORKSPACE);
-			// The API checks that the original command belongs to this requester.
-			if (isMachineCommandControl(input?.tool)) return port.call(input);
+			// The API checks that the original command or terminal belongs to this requester.
+			if (
+				isMachineCommandControl(input?.tool) ||
+				isMachineTerminalControl(input?.tool)
+			)
+				return port.call(input);
 			// An investigation that cannot start says why before anyone is asked.
 			const blocked = await port.blockedInvestigation(input);
 			if (blocked) return blocked;

@@ -55,6 +55,8 @@ function text(value: unknown): string | null {
 
 const MACHINE_ACTIONS: Record<string, { verb: string; field: string }> = {
 	run_command: { verb: "Run on", field: "command" },
+	terminal_open: { verb: "Open a terminal on", field: "command" },
+	terminal_write: { verb: "Type into a terminal on", field: "text" },
 	write_file: { verb: "Write a file on", field: "path" },
 	edit_file: { verb: "Edit a file on", field: "path" },
 	open_workspace: { verb: "Open a workspace on", field: "name" },

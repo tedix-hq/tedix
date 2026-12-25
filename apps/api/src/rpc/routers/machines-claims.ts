@@ -1,5 +1,6 @@
 import { isMachineReporter } from "@tedix/db/queries/machines/reports";
 import { runMachineClaimRound } from "../../services/machine-claim-round";
+import { terminalsToClose } from "../../services/machine-terminals";
 import { mintMachineConnectionTicket } from "../../services/machine-connections";
 import { machineClaimRefusal } from "../../services/machine-devices";
 import { withOrg } from "../org-scope";
@@ -56,7 +57,7 @@ export const claimToolCallsProcedure = machinesOs.claimToolCalls
 			reporterAccount: account,
 			...(input.device ? { deviceId: input.device.id } : {}),
 		};
-		const [calls, connection] = await Promise.all([
+		const [calls, connection, closeTerminals] = await Promise.all([
 			runMachineClaimRound(
 				context.db,
 				{
@@ -67,6 +68,17 @@ export const claimToolCallsProcedure = machinesOs.claimToolCalls
 				{ bindings: context.env },
 			),
 			mintMachineConnectionTicket(context.env, identity),
+			input.terminals?.length
+				? terminalsToClose(context, {
+						orgId,
+						machineName: input.machineName,
+						terminals: input.terminals,
+					})
+				: [],
 		]);
-		return { calls, ...(connection ? { connection } : {}) };
+		return {
+			calls,
+			...(closeTerminals.length ? { closeTerminals } : {}),
+			...(connection ? { connection } : {}),
+		};
 	});

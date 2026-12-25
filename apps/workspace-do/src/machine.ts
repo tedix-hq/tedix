@@ -158,7 +158,7 @@ export function workspaceMachine(deps: {
 		...(deps.tediId ? { tediId: deps.tediId } : {}),
 	};
 	const { list, listMachines, readCall, queueCall } = machineRpc(deps, acting);
-	let fileSubmission = Promise.resolve();
+	let orderedSubmission = Promise.resolve();
 	return {
 		/**
 		 * The result for an investigation that cannot start: nothing is queued
@@ -274,11 +274,14 @@ export function workspaceMachine(deps: {
 			signal?.throwIfAborted();
 			fileSignal?.throwIfAborted();
 			const submit = () => queueCall(input, machine, tool, background);
-			// File changes sent together are queued in the order they were made.
-			const fileMutation = tool === "edit_file" || tool === "write_file";
-			const submission = fileMutation ? fileSubmission.then(submit) : submit();
-			if (fileMutation)
-				fileSubmission = submission.then(
+			// File changes and typed lines sent together keep the order they were made in.
+			const ordered =
+				tool === "edit_file" ||
+				tool === "write_file" ||
+				tool === "terminal_write";
+			const submission = ordered ? orderedSubmission.then(submit) : submit();
+			if (ordered)
+				orderedSubmission = submission.then(
 					() => {},
 					() => {},
 				);
@@ -286,7 +289,11 @@ export function workspaceMachine(deps: {
 			if (queued.status !== "queued")
 				throw queued.status === "refused"
 					? new CallNotApplied(queued.message)
-					: new Error("The machine call could not be queued.");
+					: new Error(
+							tool === "terminal_write"
+								? "Unknown whether this was typed. Read the terminal before sending it again."
+								: "The machine call could not be queued.",
+						);
 			const stop = () => {
 				const stopping = deps.api
 					.useMachine({

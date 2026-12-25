@@ -268,7 +268,7 @@ export function readOutput(
 }
 
 export function studioMachine(
-	tool: "open_workspace" | "push_branch" | "run_command",
+	tool: "open_workspace" | "push_branch" | "run_command" | "terminal_write",
 	lastSeenAt: string,
 	...otherTools: "stop_command"[]
 ): WorkspaceMachineResult {

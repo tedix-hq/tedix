@@ -248,6 +248,13 @@ interface Web {
  *   Use the person's explicit timeout if they specified one.
  * - read_command_output and stop_command take the original command's {callId}. These calls read output
  *   while the command is running or stop the command and its process group.
+ * - terminal_open opens a terminal on a Mac that stays open between calls and messages, also after the
+ *   runner restarts. Use it for a program that asks questions or keeps state; use run_command for one
+ *   command. Its result gives the terminal id. terminal_write {terminal, text} types whole lines and
+ *   presses Enter after each, and always asks the person; {terminal, key: "ctrl_c"} interrupts. Never type a
+ *   password or other secret. terminal_read {terminal, offset, waitSeconds} continues from the next offset
+ *   an earlier call returned. Close a terminal with terminal_close when done. After a write whose
+ *   outcome is unknown, read the terminal; do not send the text again unless the output shows it is missing.
  * - open_workspace makes a separate checkout of the connected repository and returns its id.
  *   Pass the id as workspace, or pass a folder name approved in the machine owner's settings as folder.
  *   Use that location for read_file, write_file, edit_file and run_command. File paths are relative
@@ -275,7 +282,9 @@ interface Machine {
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};
    * clean_storage {} runs Tedix retention with approval; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
    * push_branch {workspace?, folder?, commit, branch, remote};
-   * read_command_output {callId}; stop_command {callId}.
+   * read_command_output {callId}; stop_command {callId};
+   * terminal_open {command?, workspace?, folder?}; terminal_write {terminal, text? | key?: "ctrl_c" | "ctrl_d"};
+   * terminal_read {terminal, offset?, waitSeconds?}; terminal_close {terminal}.
    * A background run_command returns immediately and posts its final result in this conversation.
    * Set retryOnReconnect only when the person explicitly asks to retry a missed pickup.
    * In a private workspace, a plain uptime, date, or tedix --version command can retry on their linked computer.

@@ -109,6 +109,35 @@ test("the organization queue recovers a never-claimed command only once; Stop wi
 	expect(await claim("linked")).toMatchObject({ calls: [] });
 });
 
+test("a typed line without an answer ends as unknown, not as not run", async () => {
+	const owner = store(orgId);
+	const machineName = "terminal-mac";
+	const late = "2026-12-01T12:10:00.000Z";
+	for (const tool of ["terminal_write", "terminal_read"] as const)
+		await owner.pilotMachineCallCreate({
+			orgId,
+			call: { ...call(tool), machineName, tool },
+			maxWaiting: 20,
+			at,
+		});
+	await owner.pilotMachineClaim({
+		orgId,
+		machineName,
+		reporterId: "runner",
+		limit: 10,
+		at,
+	});
+	expect(
+		await owner.pilotMachineCallRead({ orgId, id: "terminal_write", at: late }),
+	).toMatchObject({
+		status: "failed",
+		error: expect.stringMatching(/^Unknown whether this was typed/),
+	});
+	expect(
+		await owner.pilotMachineCallRead({ orgId, id: "terminal_read", at: late }),
+	).toMatchObject({ error: "The machine did not answer in time" });
+});
+
 test("a local chat streams only from the runner signed in as its sender", async () => {
 	const owner = store(orgId);
 	const callId = "local-chat";

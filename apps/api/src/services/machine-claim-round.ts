@@ -142,8 +142,8 @@ export async function runMachineClaimRound(
 }
 
 /**
- * A stored call keeps the command session and the wake conversation next to
- * its arguments. They are routing data, never one of the tool's arguments.
+ * A stored call keeps the command session, the wake conversation and how a
+ * terminal was allowed next to its arguments. They are routing data, never one of the tool's arguments.
  */
 export function readStoredMachineToolInput(stored: string): {
 	input: MachineToolInput;
@@ -151,13 +151,18 @@ export function readStoredMachineToolInput(stored: string): {
 	replyConversationId?: string;
 	workspaceCommandOrigin?: string;
 	workspaceCommandRetryDevice?: string;
+	approvedMachineOwner?: string;
+	terminalGranted?: boolean;
+	terminalPerson?: string;
 } {
 	const {
 		commandSession,
 		replyConversationId,
 		workspaceCommandOrigin,
 		workspaceCommandRetryDevice,
-		approvedMachineOwner: _approvedMachineOwner,
+		approvedMachineOwner,
+		terminalGranted,
+		terminalPerson,
 		...input
 	} = JSON.parse(stored) as MachineToolInput;
 	return {
@@ -170,5 +175,10 @@ export function readStoredMachineToolInput(stored: string): {
 		...(typeof workspaceCommandRetryDevice === "string"
 			? { workspaceCommandRetryDevice }
 			: {}),
+		...(typeof approvedMachineOwner === "string"
+			? { approvedMachineOwner }
+			: {}),
+		...(terminalGranted === true ? { terminalGranted } : {}),
+		...(typeof terminalPerson === "string" ? { terminalPerson } : {}),
 	};
 }

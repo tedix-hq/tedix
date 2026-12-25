@@ -11,6 +11,8 @@ import {
 	forgetLinkedMachineDevice,
 	linkedMachineDevice,
 } from "./machine-device";
+import { supportsMachineTerminals } from "./machine-terminal-daemon";
+import { createMachineTerminals } from "./machine-terminals";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
 	appendMachineToolAudit,
@@ -38,6 +40,8 @@ const POLICY_RETRY_MS = 5_000;
 const POLICY_MAX_AGE_MS = 5 * 60_000;
 // The child spends this budget on CLI startup, auth and the gateway read.
 const POLICY_READ_TIMEOUT_MS = 60_000;
+/** How often open terminals are checked here and reported to Tedix. */
+const TERMINAL_CHECK_MS = 30_000;
 
 function policyReadFailure(error: unknown): string {
 	if (error instanceof ZodError) return "invalid-policy-response";
@@ -185,6 +189,30 @@ export async function serveMachineTools(
 		log,
 	);
 	let policyStarted = false;
+	const terminals = supportsMachineTerminals()
+		? createMachineTerminals({ configDir, env, log })
+		: undefined;
+	const terminalsFailed = (error: unknown) =>
+		log(
+			"machine-terminals-failed",
+			(error instanceof Error ? error.message : String(error)).slice(0, 200),
+		);
+	const allTerminalsOff = () =>
+		!identity.write || policy.current().writePolicy === "off";
+	let terminalsCheckedAt = Number.NEGATIVE_INFINITY;
+	let terminalsReconciled = false;
+	/** Closes terminals past their limits; what stays open is reported. */
+	async function openTerminals(): Promise<string[]> {
+		if (!terminals || Date.now() - terminalsCheckedAt < TERMINAL_CHECK_MS)
+			return [];
+		terminalsCheckedAt = Date.now();
+		if (!terminalsReconciled) {
+			await terminals.reconcile();
+			terminalsReconciled = true;
+		}
+		await terminals.sweep(allTerminalsOff());
+		return terminals.ids();
+	}
 	const loop = createMachineToolsLoop({
 		reporterId: dispatcherReporterId(env),
 		machineName: identity.machineName,
@@ -193,12 +221,22 @@ export async function serveMachineTools(
 			const device = identity.deviceId
 				? linkedMachineDevice(env, scope.organization)
 				: undefined;
+			const open = await openTerminals().catch((error: unknown) => {
+				terminalsFailed(error);
+				return [];
+			});
 			try {
-				const result = await claim(
-					device?.deviceId === identity.deviceId && device
-						? { ...input, device: { id: device.deviceId, key: device.key } }
-						: input,
-				);
+				const result = await claim({
+					...input,
+					...(device?.deviceId === identity.deviceId && device
+						? { device: { id: device.deviceId, key: device.key } }
+						: {}),
+					...(open.length ? { terminals: open.slice(0, 50) } : {}),
+				});
+				if (isRecord(result) && Array.isArray(result.closeTerminals))
+					void terminals
+						?.close(result.closeTerminals.map(String))
+						.catch(terminalsFailed);
 				if (isRecord(result) && Array.isArray(result.calls)) {
 					await writeFile(
 						`${servingPath}.tmp`,
@@ -217,8 +255,10 @@ export async function serveMachineTools(
 			} catch (error) {
 				await clearServing();
 				// A revoked link is forgotten; the changed identity restarts this loop.
-				if (device && String(error).includes(MACHINE_DEVICE_REVOKED_MESSAGE))
+				if (device && String(error).includes(MACHINE_DEVICE_REVOKED_MESSAGE)) {
 					forgetLinkedMachineDevice(env, device.deviceId);
+					await terminals?.sweep(true).catch(terminalsFailed);
+				}
 				throw error;
 			}
 		},
@@ -229,6 +269,7 @@ export async function serveMachineTools(
 			env,
 			write: identity.write,
 			approvedFolders: identity.approvedFolders,
+			terminals,
 		}),
 		writeUnavailable: () =>
 			identity.write

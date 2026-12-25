@@ -753,6 +753,198 @@ describe("machines", () => {
 		).toBeDefined();
 	});
 
+	it("lets a tedi use live terminals only under their own permission, and only the ones it opened", async () => {
+		const terminalTools = [
+			"terminal_open",
+			"terminal_write",
+			"terminal_read",
+			"terminal_close",
+		];
+		const { runner: owner, ...f } = await reportingFixture([
+			"run_command",
+			...terminalTools,
+		]);
+		const request = (
+			tool: string,
+			input: Record<string, string | number>,
+			tedi = "tedi-1",
+			commandChat?: string,
+		) =>
+			f
+				.runtime(tedi, commandChat ? undefined : without(MACHINES_WRITE_SCOPE))
+				.machines.requestToolCall({
+					machine: "Studio",
+					tool: tool as "terminal_open",
+					input,
+					...(commandChat ? { commandChat } : {}),
+				});
+		const answered = async (callId: string) => {
+			await f.claims(owner);
+			await f.claims(owner, { results: [{ callId, ok: true, result: "ok" }] });
+			return callId;
+		};
+		const toClose = async (...terminals: string[]) =>
+			(await owner.machines.claimToolCalls({ ...claim, terminals }))
+				.closeTerminals;
+		const target = {
+			machine: "Studio",
+			tediId: "tedi-1",
+			durationMinutes: 60,
+		};
+
+		// No permission, and permission to run any command, both open nothing.
+		await refuses(request("terminal_open", {}));
+		await owner.machines.createGrant({ ...target, tool: "run_command" });
+		await owner.machines.createGrant({ ...target, tool: "write_tools" });
+		await owner.machines.createGrant({ ...target, tool: "attempt_checkout" });
+		await request("run_command", { command: "ls" });
+		await refuses(request("terminal_open", { command: "ls" }));
+		await refuses(
+			owner.machines.createGrant({ ...target, tool: "terminal_write" }),
+			"BAD_REQUEST",
+		);
+
+		const {
+			grants: [grant],
+		} = await owner.machines.createGrant({ ...target, tool: "terminal_open" });
+		const terminal = await answered(
+			(await request("terminal_open", {})).callId,
+		);
+		const typed = await request("terminal_write", { terminal, text: "ls" });
+		expect(
+			f.records().find((row) => row.source.traceId === typed.callId),
+		).toMatchObject({
+			decision: { riskTier: "high_impact_write" },
+			approval: { policy: { ruleId: `machine_grant:${grant!.grantId}` } },
+		});
+
+		// Another tedi, even with its own permission, and a signed-in person.
+		await owner.machines.createGrant({
+			...target,
+			tediId: "tedi-2",
+			tool: "terminal_open",
+		});
+		for (const tool of ["terminal_read", "terminal_close"])
+			await refuses(request(tool, { terminal }, "tedi-2"), "NOT_FOUND");
+		await refuses(
+			request("terminal_write", { terminal, text: "ls" }, "tedi-2"),
+			"NOT_FOUND",
+		);
+		await refuses(
+			owner.machines.requestToolCall({
+				machine: "Studio",
+				tool: "terminal_read",
+				input: { terminal },
+			}),
+			"NOT_FOUND",
+		);
+		// A call that opened no terminal names none.
+		await refuses(
+			request("terminal_read", { terminal: typed.callId }),
+			"NOT_FOUND",
+		);
+
+		// Text that would hide, join or recall a command is never typed.
+		for (const text of ["ls\t", "\u001b[A", "git pu\\", "!!", "^a^b"])
+			await refuses(
+				request("terminal_write", { terminal, text }),
+				"BAD_REQUEST",
+			);
+
+		// A lost answer never reads as "not typed".
+		await f.claims(owner);
+		await f.query(
+			"UPDATE machine_tool_calls SET claimed_at = '2026-01-01T00:00:00.000Z' WHERE id = $1",
+			[typed.callId],
+		);
+		expect(
+			await f.runtime("tedi-1").machines.readToolCall({
+				callId: typed.callId,
+			}),
+		).toMatchObject({
+			status: "failed",
+			error: expect.stringMatching(/^Unknown whether this was typed/),
+		});
+
+		// The machine reports what is open and is told what to close.
+		const second = await answered(
+			(await request("terminal_open", {}, "tedi-2")).callId,
+		);
+		expect(await toClose(terminal, second)).toBeUndefined();
+		expect(await toClose(terminal, typed.callId)).toEqual([typed.callId]);
+		await owner.machines.revokeGrant({ grantId: grant!.grantId });
+		expect(await toClose(terminal, second)).toEqual([terminal]);
+		await refuses(request("terminal_write", { terminal, text: "ls" }));
+		await f.query("UPDATE tedis SET retired_at = '2026-01-01' WHERE id = $1", [
+			"tedi-2",
+		]);
+		expect(await toClose(second)).toEqual([second]);
+
+		// A folder grant follows the folder a terminal was opened in.
+		await owner.machines.createGrant({
+			...target,
+			tool: "terminal_open",
+			folder: "project",
+		});
+		await refuses(request("terminal_open", {}));
+		await refuses(request("terminal_read", { terminal }));
+		const inFolder = await answered(
+			(await request("terminal_open", { folder: "project" })).callId,
+		);
+		await request("terminal_write", { terminal: inFolder, text: "ls" });
+		// A task's own checkout must keep its commands in the sandbox.
+		await refuses(
+			request("terminal_open", {
+				workspace: machineAttemptWorkspace(
+					"00000000-0000-4000-8000-000000000410",
+				),
+			}),
+			"BAD_REQUEST",
+		);
+	});
+
+	it("asks the owner in chat before typing, and allows one terminal at a time", async () => {
+		const f = await reportingFixture([
+			"terminal_open",
+			"terminal_write",
+			"terminal_read",
+			"terminal_close",
+		]);
+		const chat = (
+			tool: "terminal_open" | "terminal_write" | "terminal_read",
+			input: Record<string, string>,
+		) =>
+			f.runtime("tedi-1").machines.requestToolCall({
+				machine: "Studio",
+				tool,
+				commandChat: "home-chat",
+				input,
+			});
+		const open = async () => {
+			const card = await chat("terminal_open", {});
+			await f.decideWrite(card.callId);
+			await f.claims(f.runner);
+			await f.claims(f.runner, {
+				results: [{ callId: card.callId, ok: true, result: "ok" }],
+			});
+			return card.callId;
+		};
+		const [first, second] = [await open(), await open()];
+		const card = await chat("terminal_write", { terminal: first, text: "ls" });
+		expect(card.approvalRequestId).toBeDefined();
+		await f.decideWrite(card.callId, "approve_for_grant");
+		const typed = await chat("terminal_write", { terminal: first, text: "id" });
+		expect(typed.approvalRequestId).toBeUndefined();
+		expect(
+			(await chat("terminal_write", { terminal: second, text: "id" }))
+				.approvalRequestId,
+		).toBeDefined();
+		// Reading one's own terminal types nothing.
+		expect(
+			(await chat("terminal_read", { terminal: second })).approvalRequestId,
+		).toBeUndefined();
+	});
+
 	it("keeps development edits and inspection checks inside the assigned folder", async () => {
 		const f = await reportingFixture(["write_file", "run_command"]);
 		const target = { machine: "Studio", tediId: "tedi-1", folder: "project" };

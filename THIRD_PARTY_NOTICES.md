@@ -28,6 +28,12 @@ Includes a bundled copy of the delta module of @earendil-works/chord 1.11.0, unc
 
 License: MIT (`LICENSES/third-party/earendil-pi-MIT.txt`)
 
+## earendil-pi-env
+
+The macOS builds of the Tedix CLI include the unmodified `pi-env` program of @earendil-works/pi-env 1.11.0, which keeps live terminals open, Copyright (c) 2026 Earendil Inc., under the MIT License.
+
+License: MIT (`LICENSES/third-party/earendil-pi-MIT.txt`)
+
 ## emdash-blog-scaffold
 
 Includes modified presentation and seed from EmDash templates/blog-cloudflare at revision b66d3d18df5ce8eb86fddba91d66ac3495c2cdfe, Copyright 2026 Cloudflare Inc., under the MIT License. Tedix supplies hosting, authentication and trusted plugin integration; local provenance is recorded in apps/cms/templates/blog/UPSTREAM.md.

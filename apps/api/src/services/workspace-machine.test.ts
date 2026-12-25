@@ -14,6 +14,7 @@ import {
 	readStoredMachineToolInput,
 	runMachineClaimRound,
 } from "./machine-claim-round";
+import { terminalsToClose } from "./machine-terminals";
 import { useWorkspaceMachine } from "./workspace-machine";
 
 async function setup() {
@@ -469,4 +470,56 @@ it("gives the same link instructions for a missing link and a link under another
 	await engine.exec("DELETE FROM machine_devices");
 	expect(await submit("date")).toEqual(differentAccount);
 	expect(await sql("SELECT id FROM machine_tool_calls")).toEqual([]);
+});
+
+it("keeps a terminal a tedi opened for one person from everyone else, and closes it when that person leaves", async () => {
+	const { engine, sql, env, use } = await setup();
+	installOrganizationLogFixture();
+	await engine.exec(`
+		UPDATE dispatcher_health_reports SET machine_tools = '["terminal_open","terminal_read"]' WHERE reporter_id = 'reporter-1';
+		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at)
+		VALUES ('ws-kai', 'org-1', 'Kai', 'private', 'member-kai', 'user', 'member-kai', '2026-11-01', '2026-11-01');
+	`);
+	const call = (
+		tool: string,
+		input: object,
+		workspaceId = "ws-private",
+		userId = "member-robin",
+	) =>
+		use({
+			organizationId: "org-1",
+			workspaceId,
+			userId,
+			tediId: "tedi-research",
+			op: "call",
+			call: { machine: "Studio", tool, input },
+		});
+	const opened = await call("terminal_open", {});
+	if (opened.status !== "queued") throw new Error(JSON.stringify(opened));
+	const terminal = opened.callId;
+	await sql("UPDATE machine_tool_calls SET status = 'done' WHERE id = $1", [
+		terminal,
+	]);
+	expect(await call("terminal_read", { terminal })).toMatchObject({
+		status: "queued",
+	});
+	expect(
+		await call("terminal_read", { terminal }, "ws-kai", "member-kai"),
+	).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("Terminal not found"),
+	});
+
+	const toClose = () =>
+		withCoreStore(env, () =>
+			terminalsToClose(
+				{ db: coreDb(env), env },
+				{ orgId: "org-1", machineName: "Studio", terminals: [terminal] },
+			),
+		);
+	expect(await toClose()).toEqual([]);
+	await sql(
+		"UPDATE organization_members SET status = 'removed' WHERE user_id = 'robin'",
+	);
+	expect(await toClose()).toEqual([terminal]);
 });

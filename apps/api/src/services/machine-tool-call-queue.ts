@@ -8,13 +8,17 @@
 
 import {
 	isMachineCommandControl,
+	isMachineTerminalUse,
 	isMachineWriteTool,
 	machineCallNeedsPerson,
 	needsMachineWriteApproval,
 	type HomeMachineWriteTool,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import { MACHINE_CHECKOUT_ISOLATION_KEY } from "@tedix/api-contract/schemas/machine-grants";
+import {
+	MACHINE_CHECKOUT_ISOLATION_KEY,
+	machineWorkspaceAttempt,
+} from "@tedix/api-contract/schemas/machine-grants";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
 import { findMachineDeviceForName } from "@tedix/db/queries/machine-devices";
 import { listMachines } from "@tedix/db/queries/machines/reports";
@@ -29,6 +33,7 @@ import {
 } from "./machine-change-records";
 import { pushMachineToolCalls } from "./machine-connections";
 import { machineGrantApproval } from "./machine-grants";
+import { ownOpenTerminal } from "./machine-terminals";
 import type { MachineCallRequest } from "./machine-tool-call-model";
 import {
 	commandRecoveryWindow,
@@ -72,6 +77,8 @@ export async function queueMachineToolCall(
 		workspaceCommandRetryOwner?: string;
 		/** Set only by the workspace chat approval path. */
 		workspaceChat?: boolean;
+		/** The person a tedi acts for in a workspace chat. */
+		workspacePerson?: string;
 		input: MachineCallRequest;
 		/** Set only after validating a stored human decision. */
 		approvedWrite?: { callId: string; receipt: MachineWriteApproval };
@@ -204,6 +211,38 @@ export async function queueMachineToolCall(
 			createError(ErrorCodes.BAD_REQUEST, RETRY_NEEDS_LINKED_DEVICE),
 			machine.machineName,
 		);
+	if (
+		input.tool === "terminal_open" &&
+		machineWorkspaceAttempt(checked.input.workspace)
+	)
+		throw await refuse(
+			"invalid_input",
+			createError(
+				ErrorCodes.BAD_REQUEST,
+				"A task's own checkout takes no live terminal, because its commands must stay in the sandbox. Use run_command there",
+			),
+			machine.machineName,
+		);
+	const terminalPerson =
+		requester.type === "tedi" ? params.workspacePerson : undefined;
+	const terminal = isMachineTerminalUse(input.tool)
+		? await ownOpenTerminal(deps, {
+				orgId,
+				id: String(checked.input.terminal),
+				machineName: machine.machineName,
+				requester,
+				person: terminalPerson,
+			})
+		: undefined;
+	if (isMachineTerminalUse(input.tool) && !terminal)
+		throw await refuse(
+			"invalid_input",
+			createError(
+				ErrorCodes.NOT_FOUND,
+				"Terminal not found: it is not open yet, or someone else opened it",
+			),
+			machine.machineName,
+		);
 	const grantApproval =
 		requester.type === "tedi" &&
 		!params.approvedWrite &&
@@ -214,7 +253,10 @@ export async function queueMachineToolCall(
 					tediId: requester.id,
 					machineName: machine.machineName,
 					tool: input.tool,
-					input: checked.input,
+					// A folder grant covers a terminal by where that terminal started.
+					input: terminal
+						? { ...checked.input, folder: terminal.folder ?? "" }
+						: checked.input,
 				})
 			: undefined;
 	if (grantRequired && !grantApproval)
@@ -358,6 +400,12 @@ export async function queueMachineToolCall(
 			workspaceCommandOrigin: params.workspaceCommandOrigin,
 			workspaceCommandRetryDevice: retryOwner ? device?.id : undefined,
 			approvedMachineOwner: approval?.approverId,
+			...(input.tool === "terminal_open"
+				? {
+						terminalGranted: grantApproval ? true : undefined,
+						terminalPerson,
+					}
+				: {}),
 		}),
 		requestedBy: { type: requester.type, id: requester.id },
 	});

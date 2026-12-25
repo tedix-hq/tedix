@@ -20,6 +20,7 @@ import { readDesktopNightlyDiff } from "./machine-tool-desktop-nightly";
 import { machineFileTools } from "./machine-tool-files";
 import { machineRepositoryTools } from "./machine-tool-repository";
 import { machineSystemTools } from "./machine-tool-system";
+import type { MachineTerminals } from "./machine-terminals";
 import { readRunnerDuties } from "./supervise-runner-records";
 import { runnersForWork } from "./supervise-runner-schema";
 
@@ -42,6 +43,8 @@ export function machineToolHandlers(options: {
 	 */
 	write?: boolean;
 	approvedFolders?: Readonly<Record<string, string>>;
+	/** Live terminals, where this machine supports them. */
+	terminals?: MachineTerminals;
 	/** The owner's home folder. */
 	home?: string;
 	fetch?: typeof fetch;
@@ -73,6 +76,7 @@ export function machineToolHandlers(options: {
 		...(options.write
 			? {
 					...workspaces.handlers,
+					...options.terminals?.handlers(workspaces.location),
 					clean_storage,
 					list_folder: (input: MachineToolInput) =>
 						home.listFolder(String(input.path)),

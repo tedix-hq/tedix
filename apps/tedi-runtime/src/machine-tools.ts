@@ -47,6 +47,9 @@ const machine = z
 	.max(100)
 	.describe("The machine's name, as list_machines returns it.");
 const path = z.string().min(1).max(1_000);
+const terminal = z
+	.uuid()
+	.describe("The terminal id open_machine_terminal returned.");
 const sha = z.string().min(7).max(40);
 const workspace = z
 	.string()
@@ -71,7 +74,7 @@ const workspace = z
  * with a person. A machine accepts these tools only when its owner switched
  * them on in the runner's settings on that machine.
  *
- * With `write: "commands"`, the tedi gets only the command tools,
+ * With `write: "commands"`, the tedi gets only the command and terminal tools,
  * `list_machines`, `read_machine_tool_result` and the read-only status tools
  * (machine health, runner state, storage and deploy status), plus approved storage cleanup. The caller sets it for a
  * run Home delegated: no person is in the chat, but a person asked for the
@@ -92,7 +95,7 @@ export function machineTools(input: {
 		input.wait ??
 		((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 	const now = input.now ?? (() => Date.now());
-	let fileSubmission = Promise.resolve();
+	let orderedSubmission = Promise.resolve();
 	async function platformClient() {
 		const platform = await input.getPlatform();
 		if (!platform) throw new Error("Tedi platform identity is unavailable");
@@ -271,11 +274,14 @@ export function machineTools(input: {
 				});
 				return { platform, queued };
 			};
-			// Submit parallel edits from one model step in the order it made them.
-			const fileMutation = name === "edit_file" || name === "write_file";
-			const submission = fileMutation ? fileSubmission.then(submit) : submit();
-			if (fileMutation)
-				fileSubmission = submission.then(
+			// Submit parallel edits and typed lines of one model step in order.
+			const ordered =
+				name === "edit_file" ||
+				name === "write_file" ||
+				name === "terminal_write";
+			const submission = ordered ? orderedSubmission.then(submit) : submit();
+			if (ordered)
+				orderedSubmission = submission.then(
 					() => {},
 					() => {},
 				);
@@ -362,7 +368,9 @@ export function machineTools(input: {
 			}
 		} catch (error) {
 			return refused(
-				`The machine did not run ${name}. ${safeFailureReason(error)}`,
+				name === "terminal_write"
+					? `terminal_write was not confirmed. ${safeFailureReason(error)} Unless that is a refusal, the text may have been typed: read the terminal before sending it again.`
+					: `The machine did not run ${name}. ${safeFailureReason(error)}`,
 			);
 		}
 	}
@@ -469,6 +477,50 @@ export function machineTools(input: {
 			inputSchema: z.strictObject({ machine, callId: z.uuid() }),
 			execute: ({ machine, callId }) =>
 				call(machine, "stop_command", { callId }),
+		}),
+		open_machine_terminal: tool({
+			description: [
+				"Open a live terminal on a Mac. It stays open between your calls and messages, also after the runner on the Mac restarts, for up to 24 hours or until nobody uses it for two hours.",
+				"Use it for a program that asks questions or keeps state between steps; for one command use run_machine_command.",
+				"The result gives the terminal id the other terminal tools need; if the call is pending, read its result first. Give command to run a program instead of a shell. You can have three open terminals per machine, so close each one when you are done.",
+				`Opening needs the owner's approval or a live terminals grant; a grant for commands does not cover it.${about}`,
+			].join(" "),
+			inputSchema: z.strictObject({
+				machine,
+				workspace: workspace.optional(),
+				command: z.string().min(1).max(3_500).optional(),
+			}),
+			execute: ({ machine, ...rest }) => call(machine, "terminal_open", rest),
+		}),
+		write_machine_terminal: tool({
+			description: [
+				"Type into a terminal you opened. Give text for whole lines, with Enter pressed after each one, or key for Ctrl-C or Ctrl-D.",
+				"Every line follows the same rules as run_machine_command and may need the owner's approval. Never type a password or another secret.",
+				`The result has the output that followed and the next offset. If the outcome is unknown, read the terminal and do not type the same text again unless its output shows it is missing.${about}`,
+			].join(" "),
+			inputSchema: z.strictObject({
+				machine,
+				terminal,
+				text: z.string().max(3_500).optional(),
+				key: z.enum(["ctrl_c", "ctrl_d"]).optional(),
+			}),
+			execute: ({ machine, ...rest }) => call(machine, "terminal_write", rest),
+		}),
+		read_machine_terminal: tool({
+			description: `Read a terminal you opened. Pass the next offset from your last call to continue without losing output; without an offset you get the oldest output still kept. waitSeconds waits up to 20 seconds for new output. The result says when older output was dropped and when the program ended.${about}`,
+			inputSchema: z.strictObject({
+				machine,
+				terminal,
+				offset: z.number().int().min(0).optional(),
+				waitSeconds: z.number().int().min(0).max(20).optional(),
+			}),
+			execute: ({ machine, ...rest }) => call(machine, "terminal_read", rest),
+		}),
+		close_machine_terminal: tool({
+			description: `Close a terminal you opened and end the program in it.${about}`,
+			inputSchema: z.strictObject({ machine, terminal }),
+			execute: ({ machine, terminal }) =>
+				call(machine, "terminal_close", { terminal }),
 		}),
 	} satisfies ToolSet;
 	const tools = {
@@ -637,6 +689,10 @@ export function machineTools(input: {
 		run_machine_command: writeTools.run_machine_command,
 		read_machine_command_output: writeTools.read_machine_command_output,
 		stop_machine_command: writeTools.stop_machine_command,
+		open_machine_terminal: writeTools.open_machine_terminal,
+		write_machine_terminal: writeTools.write_machine_terminal,
+		read_machine_terminal: writeTools.read_machine_terminal,
+		close_machine_terminal: writeTools.close_machine_terminal,
 		list_machines: tools.list_machines,
 		// Status reads change nothing, so they need no owner approval card.
 		read_machine_health: tools.read_machine_health,

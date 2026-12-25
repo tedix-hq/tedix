@@ -57,7 +57,7 @@ export const machinesContract = oc
 				path: "/tool-calls",
 				summary: "Queue a tool call for a machine",
 				description:
-					"Queue one tool call for a named machine: read a file, search code, list or read commits, read CI runs or a CI job log, read the state of its runners, or wake a runner to check one Work Item. A machine whose owner switched the write tools on also accepts: open or close a workspace (its own checkout of the repository), write or edit a file in it, and run a command in it. Refused when the machine is unknown, offline or does not accept the tool. Read the result with read_machine_tool_call.",
+					"Queue one tool call for a named machine: read a file, search code, list or read commits, read CI runs or a CI job log, read the state of its runners, or wake a runner to check one Work Item. A machine whose owner switched the write tools on also accepts: open or close a workspace (its own checkout of the repository), write or edit a file in it, run a command in it, and on a Mac keep a live terminal open between calls. Refused when the machine is unknown, offline or does not accept the tool. Read the result with read_machine_tool_call.",
 			})
 			.errors({
 				PRECONDITION_FAILED: {
@@ -182,7 +182,7 @@ export const machinesContract = oc
 				path: "/grants",
 				summary: "Grant a tedi a machine tool",
 				description:
-					"Let one tedi use one tool on one machine for a limited time, two hours unless another duration is given and at most 30 days. Narrow it to one approved folder and, for run_command, one command or up to 20 commands at once: `git status` runs only that, `git status:*` also takes arguments, and never a command with ; & | ` $ < > ( ). Each command becomes its own grant, listed and revoked apart, and each call it covers is recorded with the grant's id. Only the machine's signed-in owner can grant. The machine must still accept the tool.",
+					"Let one tedi use one tool on one machine for a limited time, two hours unless another duration is given and at most 30 days. Narrow it to one approved folder and, for run_command, one command or up to 20 commands at once: `git status` runs only that, `git status:*` also takes arguments, and never a command with ; & | ` $ < > ( ). Each command becomes its own grant, listed and revoked apart, and each call it covers is recorded with the grant's id. Live terminals need their own terminal_open grant; a run_command or write_tools grant never covers them. Only the machine's signed-in owner can grant. The machine must still accept the tool.",
 			})
 			.input(CreateMachineToolGrantInputSchema)
 			.output(CreateMachineToolGrantsResultSchema),

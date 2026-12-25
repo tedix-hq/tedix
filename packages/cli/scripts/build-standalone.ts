@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { t3ModulePath } from "../src/t3";
 import { buildVersion } from "./build-version";
+import { terminalDaemon } from "./terminal-daemon";
 
 const root = join(import.meta.dir, "..");
 const baseVersion = buildVersion(root);
@@ -46,7 +47,12 @@ const cleanupTemps = () => {
 	}
 };
 const result = await Bun.build({
-	entrypoints: [join(root, "src/index.ts")],
+	// macOS builds carry the program that keeps live terminals.
+	entrypoints: [
+		join(root, "src/index.ts"),
+		...(os === "darwin" ? [await terminalDaemon(root, arch)] : []),
+	],
+	loader: { ".daemon": "file" },
 	root,
 	compile: {
 		outfile,

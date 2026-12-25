@@ -124,6 +124,8 @@ export interface MachineToolClaimInput {
 	reporterId: string;
 	machineName: string;
 	device?: { id: string; key: string };
+	/** The terminals open here, so the server can say which to close. */
+	terminals?: string[];
 	limit: number;
 	results?: Array<{
 		callId: string;
@@ -294,6 +296,7 @@ export function createMachineToolsLoop(options: {
 				? Promise.resolve({ ok: false as const, error: unavailable })
 				: answerMachineToolCall(options.handlers, tool, call.input, {
 						callId,
+						...requester(call.requestedBy),
 						signal: shutdown.signal,
 						onChatText: localChat ? onChatText : undefined,
 						commandSession:

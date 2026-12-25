@@ -37,7 +37,12 @@ type Handler = (
 ) => Promise<string>;
 
 export interface MachineWorkspaces {
-	handlers: Record<Exclude<WriteToolName, "clean_storage">, Handler>;
+	handlers: Record<
+		Exclude<WriteToolName, "clean_storage" | `terminal_${string}`>,
+		Handler
+	>;
+	/** The checkout or approved folder a call names. */
+	location(input: MachineToolInput): Promise<string>;
 	/** The folder of an open workspace; throws when there is none. */
 	folder(id: string): Promise<string>;
 	/** The path of a file inside a workspace; refuses a link that leaves it. */
@@ -102,6 +107,7 @@ export function machineWorkspaces(options: {
 		folder,
 		filePath,
 		approvedFilePath,
+		location,
 		handlers: {
 			async open_workspace(input) {
 				const { id, commit } = await open(

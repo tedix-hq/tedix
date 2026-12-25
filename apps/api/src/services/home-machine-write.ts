@@ -64,7 +64,8 @@ export async function reviewHomeMachineWrite(
 		);
 	const now = new Date();
 	const argsHash = await hashValue(call.input);
-	// A standing decision is limited to this tedi, computer, tool, chat and location.
+	// A standing decision is limited to this tedi, computer, tool, chat and
+	// location, and for typing to the one terminal it was asked for.
 	// Without a chat identity only a one-time decision is offered.
 	const grantKey = call.commandChat
 		? await hashValue([
@@ -73,6 +74,7 @@ export async function reviewHomeMachineWrite(
 				call.commandChat,
 				call.input.workspace ?? null,
 				call.input.folder ?? null,
+				...(call.input.terminal === undefined ? [] : [call.input.terminal]),
 			])
 		: null;
 	const grant = grantKey
@@ -102,7 +104,13 @@ export async function reviewHomeMachineWrite(
 
 	const id = crypto.randomUUID();
 	const workflowId = `approval-${id}`;
-	const description = `Allow this tedi to ${call.tool.replaceAll("_", " ")} on ${call.machine}?`;
+	const action =
+		call.tool === "terminal_open"
+			? "open a live terminal"
+			: call.tool === "terminal_write"
+				? "type into its live terminal"
+				: call.tool.replaceAll("_", " ");
+	const description = `Allow this tedi to ${action} on ${call.machine}?`;
 	// Omit undefined optional input fields from the persisted JSON.
 	const { commandChat, replyConversationId, ...request } = call;
 	await createApprovalRequestWithAudit(

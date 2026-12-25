@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import {
+	isMachineTerminalTool,
 	isMachineWriteTool,
 	MACHINE_CHAT_TURN_TOOL,
 	MACHINE_HOME_TOOL_NAMES,
@@ -14,6 +15,7 @@ import { agentTraits } from "./agent-traits";
 import { supportsMachineImageRead } from "./lane-machine-home";
 import { claudeInstalled } from "./machine-chat-turn";
 import { linkedMachineDevice } from "./machine-device";
+import { supportsMachineTerminals } from "./machine-terminal-daemon";
 import { readRunnerDuties } from "./supervise-runner-records";
 import { runnerKey, type RunnerDuty } from "./supervise-runner-schema";
 
@@ -91,7 +93,10 @@ export function machineToolsIdentity(
 								...MACHINE_HOME_TOOL_NAMES.filter(
 									(name) => name !== "read_image" || supportsMachineImageRead,
 								),
-								...MACHINE_WRITE_TOOL_NAMES,
+								...MACHINE_WRITE_TOOL_NAMES.filter(
+									(name) =>
+										!isMachineTerminalTool(name) || supportsMachineTerminals(),
+								),
 							]
 						: []),
 				]

@@ -190,6 +190,7 @@ export async function useWorkspaceMachine(
 					requester,
 					tediMayWrite: true,
 					workspaceChat: true,
+					workspacePerson: member.userId,
 					workspaceCommandRetryOwner: request.retryOnReconnect
 						? member.userId
 						: undefined,
