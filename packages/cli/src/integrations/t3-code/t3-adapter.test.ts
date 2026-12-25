@@ -264,6 +264,39 @@ it("abandons only the interrupted T3 run after a full window without progress", 
 	expect(interruptions).toEqual([["thread-1", "run-1"]]);
 });
 
+it("reports a later T3 run without interrupting it", async () => {
+	const run = (ordinal: number) => `run:thread:thread-1:ordinal:${ordinal}`;
+	// A background task finished and T3 continued the thread by itself.
+	const state = threadState({
+		status: "running",
+		latestRunId: run(2),
+		activeRunId: run(2),
+	});
+	const interruptions: string[][] = [];
+	const deps = {
+		read: async () => state,
+		interrupt: async (...args: string[]) => {
+			interruptions.push(args);
+		},
+	};
+	const turn = { marker: "Work marker", runId: run(1) };
+	const superseded = {
+		status: "superseded" as const,
+		runId: run(1),
+		laterRunId: run(2),
+	};
+	expect(await stopRetainedT3Turn("thread-1", turn, deps)).toEqual(superseded);
+	// Between turns the thread still waits on its background task.
+	state.thread.activeRunId = null;
+	state.thread.status = "waiting";
+	expect(await stopRetainedT3Turn("thread-1", turn, deps)).toEqual(superseded);
+	state.thread.status = "completed";
+	expect(await stopRetainedT3Turn("thread-1", turn, deps)).toEqual({
+		status: "stopped",
+	});
+	expect(interruptions).toEqual([]);
+});
+
 it("only accepts a terminal response from the run sent by the admitted Attempt", () => {
 	const state = threadState({ latestRunId: "run-2" }, [
 		{ role: "assistant", runId: "run-1", text: "Earlier reply" },

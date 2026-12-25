@@ -1,6 +1,8 @@
 import type { WorkRunner } from "./work-runner";
 import { reassignRoutedWork } from "./runner-reassignment";
 import { operatorUserId } from "./runner-waits";
+import type { Receipt } from "./lane-receipts";
+import { isolateLiveCheckout } from "./runner-live-checkouts";
 import {
 	devinStatus,
 	t3Availability,
@@ -79,6 +81,9 @@ export function runCheckoutHost(runner: WorkRunner) {
 		},
 		rules: runner.rules,
 		stopRetainedT3: stopRetainedT3.bind(undefined, runner),
+		isolateLiveCheckout: isolateLiveCheckout.bind(undefined, runner),
+		saveRetained: (row: Receipt) =>
+			runner.save(runner.path({ id: row.itemId, version: row.version }), row),
 	};
 }
 

@@ -54,6 +54,8 @@ export type DispatchItem = Pick<
 	/** Owner-granted retries; every `dispatchReadyOnly` list row carries it. */
 	attemptGrantCount: number;
 	handedInAt?: WorkItem["handedInAt"];
+	parentWorkItemId?: WorkItem["parentWorkItemId"];
+	reviewOfWorkItemId?: WorkItem["reviewOfWorkItemId"];
 	provenance?: WorkItem["provenance"];
 	riskLevel?: WorkItem["riskLevel"];
 	priority?: WorkItem["priority"];

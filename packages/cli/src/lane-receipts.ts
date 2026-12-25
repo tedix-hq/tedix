@@ -40,6 +40,20 @@ export interface SkillRevisionProof {
 	skillRunId: string;
 }
 
+/** A checkout an ended run left to a later turn of its own agent session. */
+export interface LiveCheckout {
+	repo: string;
+	session: string;
+	/** The recorded turn; the session is watched until no later one runs. */
+	turn: { marker: string; runId: string };
+	/** The separate checkout prepared for the retry, reused until it is admitted. */
+	retryRepo?: string;
+	/** Why no separate checkout may be used yet, and when that is checked again. */
+	blocked?: { reason: string; retryAt: number };
+	/** The blocker is already on the parent Work. */
+	blockerPosted?: boolean;
+}
+
 export interface Receipt {
 	itemId: string;
 	/** The task's title, so the Tedix app can name what runs on this Mac. */
@@ -72,6 +86,8 @@ export interface Receipt {
 	pid?: number;
 	processIdentity?: string;
 	t3Turn?: T3TurnReceipt;
+	/** Checkouts later turns still use. Nothing in their run folder is cleaned up. */
+	liveCheckouts?: LiveCheckout[];
 	usageTurns?: Array<{ marker: string; runId?: string }>;
 	usageRecovery?: {
 		tries: number;

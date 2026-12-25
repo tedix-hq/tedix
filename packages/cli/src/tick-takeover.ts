@@ -103,6 +103,7 @@ export async function takeOverRetainedRuns(
 		host.log("orphan-recovery-deferred", row.itemId, reason);
 	};
 	for (const row of retained) {
+		if (row.liveCheckouts?.length) await host.watchLiveCheckouts(row);
 		if (hasSettledOutcome(row)) continue;
 		if (row.leaseRejected && row.phase !== "deferred") {
 			// Its turn can outlive the stop and queue a push later.
@@ -273,7 +274,7 @@ export async function takeOverRetainedRuns(
 				if (row.t3Turn) {
 					// A closed observer is not a stopped turn. In particular,
 					// don't resume or settle over an unacknowledged interrupt.
-					if (!(await host.stopRetainedT3(row))) {
+					if (!(await host.stopRetainedT3(row, { attemptLive: true }))) {
 						holdOrphan(row, "Waiting for the T3 turn to stop");
 						continue;
 					}

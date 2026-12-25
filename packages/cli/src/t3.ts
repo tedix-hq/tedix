@@ -23,6 +23,8 @@ export interface T3StopCheck {
 export type T3RetainedTurnStatus =
 	| { status: "pending"; check?: T3StopCheck }
 	| { status: "stopped" }
+	/** A later run on the thread owns the checkout; the runner leaves it alone. */
+	| { status: "superseded"; runId: string; laterRunId: string }
 	| { status: "abandoned"; runId: string; provider: string; model: string };
 
 export interface T3Status {

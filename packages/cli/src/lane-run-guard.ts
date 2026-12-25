@@ -121,6 +121,7 @@ export function runFolderDeferred(
 		for (const { row } of runFolderReceipts(runDir)) {
 			if (
 				(row.pid && alive(row.pid)) ||
+				!!row.liveCheckouts?.length ||
 				sessionBusy(row) ||
 				row.admissionState === "unknown" ||
 				row.sessionRecovery === "pending" ||
@@ -149,6 +150,7 @@ function runRecordState(
 		for (const { path, row } of runFolderReceipts(runDir)) {
 			if (
 				(!!row.pid && alive(row.pid)) ||
+				!!row.liveCheckouts?.length ||
 				row.admissionState === "unknown" ||
 				(!evictRetry && awaitsRetry(row)) ||
 				// A pending observation is telemetry; it never reads the checkout.

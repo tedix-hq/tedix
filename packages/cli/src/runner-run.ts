@@ -113,6 +113,7 @@ export async function prepareAndRun(
 				: undefined,
 		nativeResumeCount: previous?.nativeResumeCount,
 		admissionState: previous?.admissionState ?? "not_sent",
+		liveCheckouts: previous?.liveCheckouts,
 		...retainedCheckout(
 			runner.directory,
 			candidate,

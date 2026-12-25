@@ -215,6 +215,14 @@ export async function checkReceiptEligibility(
 		delete previous.notBeforeDeferred;
 		host.save(host.path(item), previous);
 	}
+	const blocked = previous?.liveCheckouts?.find(
+		(live) => Date.now() < (live.blocked?.retryAt ?? 0),
+	)?.blocked;
+	if (blocked) {
+		host.events.admissionErrors.set(item.id, blocked.reason);
+		observeSkip(item, blocked.reason, blocked.retryAt);
+		return;
+	}
 	if (Date.now() < (previous?.admissionRetryAt ?? 0)) {
 		if (previous?.note && !isNotBeforeDeferral(previous))
 			host.events.admissionErrors.set(item.id, previous.note);

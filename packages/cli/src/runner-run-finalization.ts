@@ -356,6 +356,8 @@ export async function finalizeRun(
 				sourceRepo: interrupted.sourceRepo,
 				baseCommit: interrupted.baseCommit,
 				session: interrupted.session,
+				// Without it the next try would reuse the checkout unchecked.
+				t3Turn: interrupted.t3Turn,
 				executorKey: interrupted.executorKey,
 				attemptId: interrupted.attemptId,
 				retainedAttemptId: interrupted.retainedAttemptId,

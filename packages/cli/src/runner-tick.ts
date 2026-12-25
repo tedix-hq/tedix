@@ -21,6 +21,7 @@ import {
 	t3Availability,
 	stopRetainedT3,
 } from "./runner-availability";
+import { watchLiveCheckouts } from "./runner-live-checkouts";
 import { holdForLogin, resumeIdentityApprovals } from "./runner-login";
 import { preflightRunnerStorage } from "./runner-storage-preflight";
 
@@ -137,6 +138,7 @@ export function tickTakeoverHost(runner: WorkRunner) {
 		recoverPendingTurnEnd: runner.recovery.recoverPendingTurnEnd,
 		resumeAfterRestart: runner.recovery.resumeAfterRestart,
 		stopRetainedT3: stopRetainedT3.bind(undefined, runner),
+		watchLiveCheckouts: watchLiveCheckouts.bind(undefined, runner),
 		stopForResume: runner.recovery.stopForResume,
 		reconcileOpenCodeTerminalEvidence:
 			runner.recovery.reconcileOpenCodeTerminalEvidence,

@@ -40,7 +40,7 @@ import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { CliReadError } from "./hooks/cli-json-read";
 import { beginFileLock } from "./local-file-lock";
-import { tryRunFolderLock } from "./lane-run-guard";
+import { runFolderSettled, tryRunFolderLock } from "./lane-run-guard";
 import {
 	completedResult,
 	dirs,
@@ -2260,6 +2260,131 @@ it("re-admits expired T3 Work in a separate checkout and backs off only the stuc
 	expect(
 		retry.offers.routeBackoff(work, "t3", "opencode/azure/other"),
 	).toBeUndefined();
+});
+
+describe("an expired run whose T3 session started a later turn", () => {
+	async function laterTurn() {
+		const f = fixture();
+		const { repo: source } = gitFixture();
+		const work = f.items[0]!;
+		const parent = "44444444-4444-4444-8444-444444444444";
+		work.metadata = { ...work.metadata, reviewStep: "check" };
+		work.reviewOfWorkItemId = parent;
+		const run = join(f.dir, "runs", `${work.id}-${work.version}`);
+		const repo = join(run, "repo");
+		await provisionLaneWorktree(source, repo);
+		const attemptId = "99999999-9999-4999-8999-999999999999";
+		const session = "t3:thread-1";
+		saveReceipt(f.dir, {
+			phase: "deferred",
+			outcome: "expired",
+			leaseRejected: true,
+			admissionState: "admitted",
+			attemptId,
+			session,
+			executorKey: "key",
+			repo,
+			sourceRepo: source,
+			t3Turn: { marker: "prior turn", runId: "run-1", stopRequested: true },
+		});
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				runtimeState: "expired",
+				outcome: "expired",
+				metadata: { dispatchVersion: work.version },
+			},
+		];
+		const thread = { live: true };
+		f.deps.t3StopRetainedTurn = async (id) =>
+			id === "thread-1" && thread.live
+				? { status: "superseded" as const, runId: "run-1", laterRunId: "run-2" }
+				: { status: "stopped" };
+		f.deps.provision = (from, to) => provisionLaneWorktree(from, to);
+		f.control.releaseTurnsImmediately = true;
+		const pass = async () => {
+			const runner = f.restart();
+			runner.options.repo = source;
+			await runner.tick();
+			await runner.drain();
+			return runner;
+		};
+		const comments = () =>
+			f.events.filter(
+				(event) => event.verb === "comment" && event.args[6] === parent,
+			);
+		return { ...f, repo, run, thread, pass, comments };
+	}
+
+	it("retries a Check in its own checkout and protects the live one", async () => {
+		const f = await laterTurn();
+		const install = f.deps.installDependencies;
+		// The first try stops after its checkout exists but before admission.
+		f.deps.installDependencies = async () => {
+			throw new Error("Install failed");
+		};
+		await f.pass();
+		expect(workStarts(f.events)).toHaveLength(0);
+		const failed = readReceipt(f.dir);
+		expect(failed.repo).toBe(f.repo);
+		expect(failed.t3Turn).toMatchObject({ runId: "run-1" });
+		const retryRepo = failed.liveCheckouts![0]!.retryRepo!;
+		delete failed.preparationFailure;
+		writeFileSync(
+			join(f.dir, `${failed.itemId}-${failed.version}.json`),
+			JSON.stringify(failed),
+		);
+
+		f.deps.installDependencies = install;
+		await f.pass();
+		expect(workStarts(f.events)).toHaveLength(1);
+		expect(f.control.installed).toEqual([retryRepo]);
+		expect(retryRepo).not.toBe(f.repo);
+		expect(f.briefs[0]).toContain("still uses the earlier checkout");
+		expect(f.comments()).toHaveLength(0);
+
+		// The retry ended, but cleanup would stop every process in the folder.
+		const settled = readReceipt(f.dir);
+		expect(settled).toMatchObject({
+			repo: retryRepo,
+			attemptId: "fictional-attempt",
+		});
+		expect(settled.liveCheckouts).toMatchObject([{ repo: f.repo }]);
+		expect(runFolderSettled(f.run, true)).toBe(false);
+		expect(existsSync(f.repo)).toBe(true);
+
+		f.items.splice(0);
+		f.thread.live = false;
+		await f.pass();
+		expect(readReceipt(f.dir).liveCheckouts).toBeUndefined();
+		expect(runFolderSettled(f.run, true)).toBe(true);
+	});
+
+	it("tells the parent once when the live checkout may hold work", async () => {
+		const f = await laterTurn();
+		writeFileSync(join(f.repo, "unsaved.txt"), "only copy");
+		await f.pass();
+		const { blocked } = readReceipt(f.dir).liveCheckouts![0]!;
+		expect(blocked!.reason).toContain("uncommitted changes");
+		const receipt = readReceipt(f.dir);
+		receipt.liveCheckouts![0]!.blocked!.retryAt = 0;
+		writeFileSync(
+			join(f.dir, `${receipt.itemId}-${receipt.version}.json`),
+			JSON.stringify(receipt),
+		);
+		await f.pass();
+		expect(f.comments()).toHaveLength(1);
+		expect(f.comments()[0]!.args.at(-1)).toContain("t3:thread-1");
+		expect(workStarts(f.events)).toHaveLength(0);
+		expect(readFileSync(join(f.repo, "unsaved.txt"), "utf8")).toBe("only copy");
+
+		// The turn ended: its checkout can be resumed like any other.
+		f.thread.live = false;
+		await f.pass();
+		expect(workStarts(f.events)).toHaveLength(1);
+		expect(f.control.installed).toEqual([f.repo]);
+	});
 });
 
 describe("watching and steering a run", () => {

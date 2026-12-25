@@ -20,6 +20,7 @@ import { UUID_RE } from "./work-identity";
 import { RestartResumeFallback } from "./lane-receipt-schema";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
 import { retainedLaneWorktree } from "./lane-retained-checkout";
+import { liveCheckout } from "./runner-live-checkouts";
 import { sharesHistoryWithMain, laneCheckoutInterrupted } from "./lane-git";
 import type { runCheckoutHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
@@ -119,6 +120,14 @@ export async function prepareRunCheckout(
 		laneState.preflightPaused = true;
 		return;
 	}
+	const live =
+		!adopted && retainedLane ? liveCheckout(retainedLane) : undefined;
+	if (live && !(await runner.isolateLiveCheckout(item, retainedLane!, live))) {
+		laneState.preflightPaused = true;
+		return;
+	}
+	if (!adopted && retainedLane?.version === receipt.version)
+		receipt.liveCheckouts = retainedLane.liveCheckouts;
 	const wantsRepoFree =
 		!required &&
 		(!runner.deps.hasRepository(source) ||
@@ -138,6 +147,7 @@ export async function prepareRunCheckout(
 	const abandonedCheckout = !adopted && previousLane?.t3Turn?.abandoned;
 	const wedgedLane =
 		!adopted &&
+		!live &&
 		!abandonedCheckout &&
 		!!previousLane?.repo &&
 		!previousLane.repoFree &&
@@ -152,12 +162,14 @@ export async function prepareRunCheckout(
 	// next agent or the runner would start by itself, such as its settings.
 	const ownCheckout =
 		!adopted &&
+		!live &&
 		!abandonedCheckout &&
 		!wedgedLane &&
 		!!previousLane?.repo &&
 		!previousLane.repoFree &&
 		(await isOwnCheckout(previousLane.repo));
-	const separateCheckout = abandonedCheckout || wedgedLane || ownCheckout;
+	const separateCheckout =
+		!!live || abandonedCheckout || wedgedLane || ownCheckout;
 	const checkoutReason = abandonedCheckout
 		? "may still be reachable by an abandoned T3 turn"
 		: ownCheckout
@@ -221,9 +233,11 @@ export async function prepareRunCheckout(
 		UUID_RE.test(runBlock.interactionId)
 			? `Read the resolving answer on Work Interaction ${runBlock.interactionId} before continuing. Discover get_work_interaction for the exact tool schema. The answer grants no new provider permission.\n\n`
 			: "";
-	const separateCheckoutBrief = separateCheckout
-		? `The earlier checkout ${previousLane?.repo} ${checkoutReason} and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are objects in this repository. Review and import this task's changes into your checkout with supported Git operations, then commit and push normally.`
-		: "";
+	const separateCheckoutBrief = live
+		? `A later turn of the earlier agent session still uses the earlier checkout ${live.repo}. It held no work to recover. Do not read, change or stop anything there; do this check from the start in your own checkout.`
+		: separateCheckout
+			? `The earlier checkout ${previousLane?.repo} ${checkoutReason} and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are objects in this repository. Review and import this task's changes into your checkout with supported Git operations, then commit and push normally.`
+			: "";
 	const resume =
 		decisionBrief +
 		handInBrief +
@@ -262,11 +276,14 @@ export async function prepareRunCheckout(
 			: undefined;
 	// Provisioning can reuse a clean destination. An unreferenced checkout
 	// may still belong to an abandoned turn whose receipt has been replaced.
+	// An earlier Work revision left its checkout in its own run folder.
+	const liveHere = retainedLane?.version === receipt.version ? live : undefined;
 	const destination =
-		!retainedRepo &&
-		(abandonedCheckout || (!prepared && existsSync(defaultRepo)))
+		liveHere?.retryRepo ??
+		(!retainedRepo &&
+		(liveHere || abandonedCheckout || (!prepared && existsSync(defaultRepo)))
 			? join(dir, `repo-${Date.now()}`)
-			: (prepared ?? defaultRepo);
+			: (prepared ?? defaultRepo));
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const repo =
 		retainedRepo ??
@@ -274,6 +291,11 @@ export async function prepareRunCheckout(
 			? join(dir, "task")
 			: await runner.deps.provision(source, destination, checkoutLog));
 	if (receipt.repoFree) mkdirSync(repo, { recursive: true, mode: 0o700 });
+	if (liveHere && liveHere.retryRepo !== repo) {
+		// A try that stops before admission leaves this checkout for the next.
+		liveHere.retryRepo = repo;
+		runner.saveRetained(retainedLane!);
+	}
 	receipt.repo = repo;
 	receipt.sourceRepo = receipt.repoFree ? undefined : source;
 	const checkoutName =
@@ -289,7 +311,7 @@ export async function prepareRunCheckout(
 	// it reuses, so a preparation that fails before admission (a read
 	// error, a refusal) leaves the next try that same checkout.
 	const reusedAttemptId =
-		!adopted && !abandonedCheckout && previousLane
+		!adopted && !live && !abandonedCheckout && previousLane
 			? (previousLane.attemptId ?? previousLane.retainedAttemptId)
 			: undefined;
 	if (reusedAttemptId) receipt.retainedAttemptId = reusedAttemptId;
@@ -338,13 +360,14 @@ export async function prepareRunCheckout(
 		executorTraits.freshSessionAfterProviderStall &&
 		previous?.providerRecovery?.reason === "provider_stall" &&
 		previous.providerRecovery.safeToRetry === true;
-	const sessionLane = abandonedCheckout
-		? undefined
-		: previousLane?.session
-			? previousLane
-			: interrupted?.repo === repo
-				? interrupted
-				: undefined;
+	const sessionLane =
+		live || abandonedCheckout
+			? undefined
+			: previousLane?.session
+				? previousLane
+				: interrupted?.repo === repo
+					? interrupted
+					: undefined;
 	const retainedSession = sessionLane?.session;
 	// A T3 session preparation that failed after its thread was allocated
 	// — an enrollment parked on approval, a pin mismatch — left that idle

@@ -7,6 +7,11 @@ import {
 import { t3ProviderKey } from "@tedix/api-contract/utils/routing-route";
 import { recordT3Name, recordT3Problem } from "./dispatcher-health-record";
 import { type Receipt } from "./lane-receipts";
+import {
+	liveCheckout,
+	recordLiveCheckout,
+	releaseLiveCheckout,
+} from "./runner-live-checkouts";
 import type { WorkRunner } from "./work-runner";
 
 type AvailabilityHost = Pick<
@@ -119,9 +124,15 @@ export async function t3Availability(
 	}
 }
 
+/**
+ * Whether the retained turn can no longer act for its Attempt. True does not
+ * always free its checkout: an abandoned turn, or a later turn recorded in
+ * `liveCheckouts`, may still use it.
+ */
 export async function stopRetainedT3(
 	runner: WorkRunner,
 	row: Receipt,
+	{ attemptLive = false } = {},
 ): Promise<boolean> {
 	const threadId = row.session?.startsWith("t3:")
 		? row.session.slice("t3:".length)
@@ -132,8 +143,20 @@ export async function stopRetainedT3(
 	const result = await runner.deps
 		.t3StopRetainedTurn(threadId, turn)
 		.catch(() => undefined);
+	const live = liveCheckout(row);
+	if (result?.status === "stopped") {
+		if (live) releaseLiveCheckout(runner, row, live);
+		return true;
+	}
+	if (result?.status === "superseded") {
+		if (!live) recordLiveCheckout(runner, row, result);
+		if (attemptLive) return false;
+		runner.leases.withdrawPush(row);
+		return true;
+	}
+	// The later turn was seen before; a failed read does not end it.
+	if (live) return !attemptLive;
 	if (!result) return false;
-	if (result.status === "stopped") return true;
 	const path = runner.path({ id: row.itemId, version: row.version });
 	if (result.status === "pending") {
 		if (turn.stopCheck !== result.check) {
