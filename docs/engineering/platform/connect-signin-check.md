@@ -24,6 +24,22 @@ sign-in is involved.
   (`tedis.list_tedi_email_inbox`), so the agent needs read access to that
   mailbox. It writes no Tedix CLI credentials and keeps tokens in memory.
 
+## Which sign-in to use
+
+Both paths work for the test account:
+
+- **Tedix OS pages:** use the email link from the normal `/login` page. Run
+  `check-workspace-view.ts --sign-in`, described in
+  [Check Work as the signed-in test account](../../public/agent-guide.md#check-work-as-the-signed-in-test-account).
+- **Connect sign-in, consent and tokens:** use the six-digit email code on the
+  consent page. The scripts on this page do that.
+
+If you write your own headless check for the email link, sign in with
+`withTestEmailSession` from `apps/os/dev/test-email-sign-in.ts`. Descope refuses
+the link with E062115 ("unverified email or phone") when the browser names
+itself `HeadlessChrome`, even though the account's address is verified. The
+helper opens Chromium under its ordinary Chrome name.
+
 ## Run it
 
 Set `TEDIX_TEST_SIGNIN_EMAIL` in your environment to the designated test
@@ -111,8 +127,7 @@ TEDIX_ORGANIZATION=org_tedix TEDIX_WORKSPACE=connect \
 
 Use a workspace kept for these tests, never one where people work; the Work
 Item that asks for the check names it. The script signs in with the email code and leaves the consent page before
-answering it, so it adds no sign-in or authorization to the account. The OS
-email link still fails for this account (Work 83fada82), so do not use it.
+answering it, so it adds no sign-in or authorization to the account.
 
 In a fresh headless browser it:
 
