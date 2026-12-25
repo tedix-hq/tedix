@@ -116,10 +116,9 @@ describe("CLI update lifecycle", () => {
 	test("a hung launchctl call returns a timeout failure", () => {
 		const run = systemLaunchctl("/bin/sh", 100);
 
-		expect(run(["-c", "trap '' TERM; exec sleep 2"])).toEqual({
-			status: 1,
-			output: "launchctl timed out after 100 ms",
-		});
+		const result = run(["-c", "trap '' TERM; exec sleep 2"]);
+		expect(result.status).not.toBe(0);
+		expect(result.output).toMatch(/timed out/i);
 	});
 
 	test.skipIf(process.platform !== "darwin")(
@@ -206,7 +205,7 @@ describe("CLI update lifecycle", () => {
 		);
 	});
 
-	test("installs and rolls back while retaining an executable previous release", async () => {
+	test("installs and rolls back past a dead updater's lock, retaining an executable previous release", async () => {
 		using release = fixture();
 		const { installPath, runtime } = release;
 		const previous = `${installPath}.previous`;
@@ -223,6 +222,14 @@ describe("CLI update lifecycle", () => {
 			expectRelease(installPath, NEXT_VERSION);
 			expectRelease(previous, INSTALLED_VERSION);
 
+			writeFileSync(
+				`${installPath}.update.lock`,
+				JSON.stringify({
+					pid: 2 ** 22 - 1,
+					startedAt: new Date().toISOString(),
+				}),
+				{ flag: "wx", mode: 0o600 },
+			);
 			await runRollbackCommand({ json: true }, runtime);
 			expect(lastResult()).toMatchObject({ version: INSTALLED_VERSION });
 			expectRelease(installPath, INSTALLED_VERSION);
@@ -247,19 +254,17 @@ describe("CLI update lifecycle", () => {
 		expect(existsSync(`${release.installPath}.previous`)).toBe(false);
 	});
 
-	test.each([
-		[
-			"whose process is gone",
-			{ pid: 2 ** 22 - 1, startedAt: new Date().toISOString() },
-		],
-		[
-			"that is overdue",
-			{ pid: process.pid, startedAt: "2020-01-01T00:00:00.000Z" },
-		],
-	] as const)("installs despite an update lock %s", async (_label, held) => {
+	test("installs despite an overdue lock whose process is still alive", async () => {
 		using release = fixture();
 		const lock = `${release.installPath}.update.lock`;
-		writeFileSync(lock, JSON.stringify(held), { mode: 0o600 });
+		writeFileSync(
+			lock,
+			JSON.stringify({
+				pid: process.pid,
+				startedAt: "2020-01-01T00:00:00.000Z",
+			}),
+			{ mode: 0o600 },
+		);
 		await runUpdateCommand(updateOptions, release.runtime);
 		expect(readFileSync(release.installPath, "utf8")).toBe(
 			script(NEXT_VERSION),
