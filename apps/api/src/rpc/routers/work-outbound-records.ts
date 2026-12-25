@@ -38,6 +38,10 @@ export async function record(
 	context: BaseContext,
 	workItemId: string,
 ): Promise<OutboundRecord> {
+	return (await recordWithCard(context, workItemId)).current;
+}
+
+export async function recordWithCard(context: BaseContext, workItemId: string) {
 	const row = await item(context, workItemId);
 	const state = OutboundStateSchema.safeParse(row.metadata?.outbound);
 	if (!state.success)
@@ -46,7 +50,7 @@ export async function record(
 		orgId: requireOrgId(context),
 		interactionId: state.data.interactionId,
 	});
-	return {
+	const current: OutboundRecord = {
 		requestVersion: request?.version,
 		workItemId: row.id,
 		projectId: row.projectId,
@@ -54,6 +58,7 @@ export async function record(
 		version: row.version,
 		outbound: state.data,
 	};
+	return { current, card: request, disposition: row.disposition };
 }
 
 export async function save(

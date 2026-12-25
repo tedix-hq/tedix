@@ -44,6 +44,7 @@ import {
 	human,
 	item,
 	record,
+	recordWithCard,
 	save,
 } from "./work-outbound-records";
 
@@ -276,8 +277,12 @@ export const outboundRouter = os.router({
 	}),
 	requestReview: write.requestReview.handler(async ({ input, context }) => {
 		const actor = await verifiedActiveWorkActor(context, requireOrgId(context));
-		const current = await record(context, input.workItemId);
+		const { current, card, disposition } = await recordWithCard(
+			context,
+			input.workItemId,
+		);
 		if (
+			["completed", "cancelled"].includes(disposition) ||
 			current.version !== input.expectedVersion ||
 			!["reviewing", "feedback", "waiting_on_you"].includes(
 				current.outbound.status,
@@ -298,12 +303,33 @@ export const outboundRouter = os.router({
 				ErrorCodes.FORBIDDEN,
 				"Only this draft's author, owner or reviewer can request its review",
 			);
+		const state = current.outbound;
+		// Replace only a prematurely expired generated card. saveOutbound still
+		// fences the original deadline and Work version, including concurrent retries.
+		const replace =
+			card?.status === "expired" &&
+			card.workItemId === current.workItemId &&
+			card.targetType === "user" &&
+			card.targetId === state.ownerUserId &&
+			card.metadata.schema === OUTBOUND_SCHEMA &&
+			card.metadata.personId === state.draft.recipient &&
+			card.metadata.decisionSources === undefined &&
+			card.metadata.decisionDeck === undefined &&
+			!!state.stageExpiresAt &&
+			Date.parse(state.stageExpiresAt) > Date.now();
 		// Dispatch keys use the Work version; a failed run must not absorb retries.
 		const next = await save(
 			context,
 			current,
-			{ ...current.outbound, status: "reviewing" },
+			{
+				...state,
+				status: "reviewing",
+				review: null,
+				interactionId: replace ? crypto.randomUUID() : state.interactionId,
+			},
 			"review_requested",
+			undefined,
+			replace,
 		);
 		await dispatchReview(context, next);
 		return next;

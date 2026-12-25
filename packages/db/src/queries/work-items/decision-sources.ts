@@ -6,6 +6,11 @@ import {
 	workspaceOutputIndex,
 } from "../../schema-pg/core";
 import { informationalCapture } from "@tedix/api-contract/utils/deck-ask";
+import {
+	OUTBOUND_SCHEMA,
+	outboundIsPending,
+} from "@tedix/api-contract/schemas/outbound";
+import { outboundInteractionOverlays } from "./outbound-overlays";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import {
 	DecisionEnvelopeSchema,
@@ -105,6 +110,24 @@ export async function decisionSourcesReview(
 		envelope.success ? envelope.data.sources : undefined,
 	].filter((raw) => raw !== undefined);
 	if (!records.length) {
+		// Generated draft cards use the Work's revision and independent review.
+		// The schema alone is caller-supplied; the Work must point back here.
+		if (
+			request.metadata.schema === OUTBOUND_SCHEMA &&
+			request.id &&
+			request.workItemId
+		) {
+			const [card] = await outboundInteractionOverlays(db, orgId, [request.id]);
+			const state = card?.record.outbound;
+			return state &&
+				card.workItemId === request.workItemId &&
+				state.ownerUserId === request.targetId &&
+				state.draft.recipient === request.metadata.personId &&
+				outboundIsPending(state.status) &&
+				(!state.stageExpiresAt || Date.parse(state.stageExpiresAt) > Date.now())
+				? current
+				: changed;
+		}
 		// Lane Done acknowledges a step the person performed; it approves no effect.
 		const follow = request.metadata.followThrough;
 		const handoff =

@@ -1,4 +1,6 @@
 export type DecisionSourceRequest = {
+	id?: string;
+	targetId?: string | null;
 	workItemId?: string | null;
 	creatorType?: string;
 	creatorId?: string;

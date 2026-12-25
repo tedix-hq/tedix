@@ -8,6 +8,7 @@ import { type OutboundState } from "@tedix/api-contract/schemas/outbound";
 import type { AutomationEvent } from "@tedix/api-contract/schemas/automation-events";
 import type { BaseContext } from "../orpc";
 import { outboundRouter } from "./work-outbound";
+import { refreshDecisionSourceCards } from "../../services/decision-sources";
 
 const gmail = vi.hoisted(() => ({
 	credential: vi.fn(async () => "fictional-token"),
@@ -151,7 +152,7 @@ async function fixture(overrides: Partial<OutboundState> = {}) {
 				},
 			} as unknown as BaseContext,
 		});
-	return { engine, client, queue, sendMail };
+	return { db, engine, client, queue, sendMail };
 }
 
 beforeEach(() => {
@@ -160,6 +161,61 @@ beforeEach(() => {
 });
 
 describe("outbound authorization and delivery", () => {
+	it("keeps the linked email through refresh and requires fresh review after early expiry", async () => {
+		const { db, client, engine, queue } = await fixture();
+		await engine.query(
+			"UPDATE work_items SET metadata='{}', disposition='accepted' WHERE id=$1",
+			[WORK],
+		);
+		const staged = await client().submit({
+			...pending,
+			ownerUserId: "rosa",
+			draft: { ...state.draft, subject: "Tedi inbox send test" },
+		});
+		const id = staged.outbound.interactionId;
+		// A copy with identical metadata has no authority from the Work.
+		await engine.query(
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			 SELECT $2,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata FROM work_interactions WHERE id=$1`,
+			[id, crypto.randomUUID()],
+		);
+		expect(await refreshDecisionSourceCards(db, ORG, "rosa")).toMatchObject({
+			scanned: 3,
+			superseded: 1,
+		});
+		const reviewed = await client(REVIEWER, ORG, true).review({
+			workItemId: WORK,
+			expectedVersion: staged.version,
+			review: {
+				draftRevision: 1,
+				verdict: "ready",
+				notes: "Ready",
+				voice: "Checked",
+				grounding: "Sources checked",
+				risks: "None",
+			},
+		});
+		expect(reviewed.outbound.review?.verdict).toBe("ready");
+		expect((await refreshDecisionSourceCards(db, ORG, "rosa")).superseded).toBe(
+			0,
+		);
+		await engine.query(
+			"UPDATE work_interactions SET status='expired', expired_at=$2, resolution_fence=$3, version=version+1 WHERE id=$1",
+			[id, new Date().toISOString(), crypto.randomUUID()],
+		);
+		const retry = await client().requestReview({
+			workItemId: WORK,
+			expectedVersion: reviewed.version,
+		});
+		expect(retry.outbound.interactionId).not.toBe(id);
+		expect(retry.outbound.stageExpiresAt).toBe(staged.outbound.stageExpiresAt);
+		expect(retry.outbound.review).toBeNull();
+		expect(queue).toHaveBeenCalledTimes(2);
+		await expect(
+			client().act({ ...approveSend, expectedVersion: retry.version }),
+		).rejects.toThrow(/exact draft/);
+		expect(gmail.send).not.toHaveBeenCalled();
+	});
 	it("stages email on an owner card without creating a Work blocker or contacting Gmail", async () => {
 		const { client, engine, queue } = await fixture();
 		await engine.query(
