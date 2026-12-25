@@ -63,15 +63,21 @@ import {
 const JOB_ACTOR = "provider-credit-refresh";
 const MAX_APPEND_ATTEMPTS = 3;
 
-function duePools(providers: RunnerProviders | undefined, nowMs: number) {
-	return Object.entries(providers ?? {}).filter(([, provider]) => {
+function duePools(
+	providers: RunnerProviders | undefined,
+	nowMs: number,
+	azureProviderId?: string,
+) {
+	return Object.entries(providers ?? {}).filter(([id, provider]) => {
 		const pool = provider.creditPool;
 		return (
 			provider.enabled &&
 			pool !== undefined &&
 			Date.parse(pool.expiresAt) > nowMs &&
-			(!pool.balance ||
-				nowMs - Date.parse(pool.balance.asOf) >= CREDIT_REFRESH_AFTER_MS)
+			(azureProviderId !== undefined
+				? id === azureProviderId && !pool.awsAccountId
+				: !pool.balance ||
+					nowMs - Date.parse(pool.balance.asOf) >= CREDIT_REFRESH_AFTER_MS)
 		);
 	});
 }
@@ -127,19 +133,46 @@ async function readAzureBalance(
 	};
 }
 
+export async function refreshAzurePool(
+	db: DbClient,
+	env: {
+		AZURE_CREDIT_PROFILES?: string;
+		AZURE_BILLING_OIDC?: { getToken(): Promise<string> };
+	},
+	organizationId: string,
+	providerId: string,
+	updatedBy: string,
+	now: Date,
+) {
+	const profiles = azureCreditProfiles(
+		env.AZURE_CREDIT_PROFILES,
+		env.AZURE_BILLING_OIDC,
+	);
+	const result = await refreshOrganization(
+		db,
+		null,
+		profiles,
+		organizationId,
+		now,
+		{ providerId, updatedBy },
+	);
+	return { refreshed: result.refreshed === 1 };
+}
+
 async function refreshOrganization(
 	db: DbClient,
 	reader: BedrockUsageReader | null,
 	profiles: ReturnType<typeof azureCreditProfiles>,
 	organizationId: string,
 	now: Date,
+	manual?: { providerId: string; updatedBy: string },
 ): Promise<CreditRefreshCounts> {
 	const nowMs = now.getTime();
 	let conflicts = 0;
 	for (let attempt = 0; attempt < MAX_APPEND_ATTEMPTS; attempt++) {
 		const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
 		const providers = current?.policy.providers;
-		const due = duePools(providers, nowMs);
+		const due = duePools(providers, nowMs, manual?.providerId);
 		if (!current || !providers || due.length === 0)
 			return { refreshed: 0, failed: 0, conflicts, unsupported: 0 };
 		const balances = new Map<string, Balance>();
@@ -237,7 +270,7 @@ async function refreshOrganization(
 			expectedRevision: current.revision,
 			policy,
 			updatedAt: now.toISOString(),
-			updatedBy: JOB_ACTOR,
+			updatedBy: manual?.updatedBy ?? JOB_ACTOR,
 			reason: `Refreshed from provider billing. ${reason}`.slice(0, 2_000),
 		});
 		if (saved) {

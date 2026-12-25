@@ -482,6 +482,13 @@ export const listRunnerPolicyRevisionsInputSchema = z.strictObject({
 export const listRunnerPolicyRevisionsResultSchema = z.object({
 	revisions: z.array(runnerPolicyRevisionSchema),
 });
+export const refreshAzureCreditsInputSchema = z.strictObject({
+	providerId: z.string().min(1).max(200),
+});
+export const refreshAzureCreditsResultSchema = z.object({
+	refreshed: z.boolean(),
+});
+
 export const setRunnerPolicyInputSchema = z.strictObject({
 	expectedRevision: z.number().int().nonnegative().max(2147483646),
 	policy: organizationRunnerPolicySchema.superRefine((policy, ctx) => {

@@ -139,6 +139,22 @@ function administratorMayApply(
 	);
 }
 
+export const refreshAzureCredits = os.refreshAzureCredits
+	.use(withAuthorization("settings:manage", "work:write"))
+	.handler(async ({ context, input }) => {
+		const { organizationId, updatedBy } = await requireOwner(context);
+		const { refreshAzurePool } =
+			await import("../../jobs/provider-credit-refresh");
+		return refreshAzurePool(
+			context.db,
+			context.env,
+			organizationId,
+			input.providerId,
+			updatedBy,
+			new Date(),
+		);
+	});
+
 export const setRunnerPolicy = os.setRunnerPolicy
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {

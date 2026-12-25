@@ -7,7 +7,10 @@ import {
 	listRunnerPolicyRevisions,
 } from "@tedix/db/queries/runner-policy";
 import type { BedrockUsageReader } from "../lib/aws-bedrock-usage";
-import { refreshProviderCreditBalances } from "./provider-credit-refresh";
+import {
+	refreshProviderCreditBalances,
+	refreshAzurePool,
+} from "./provider-credit-refresh";
 
 const mocks = vi.hoisted(() => ({ cursor: vi.fn(), ledger: vi.fn() }));
 vi.mock("@tedix/db/queries/gateway-log-ingestion", () => ({
@@ -157,6 +160,7 @@ describe("refreshProviderCreditBalances", () => {
 				},
 			});
 			const usd = (value: number) => ({ value, currency: "USD" });
+			let expectedEnd = NOW;
 			let partial = true;
 			let measure = "PreTaxCost";
 			const request = vi.fn(async (url: string, init: RequestInit) => {
@@ -185,7 +189,7 @@ describe("refreshProviderCreditBalances", () => {
 				expect(query.dataset.aggregation.totalCost.name).toBe("CostUSD");
 				expect(query.timePeriod).toEqual({
 					from: "2026-12-14T00:00:00.000Z",
-					to: NOW.toISOString(),
+					to: expectedEnd.toISOString(),
 				});
 				return Response.json({
 					properties: {
@@ -220,6 +224,24 @@ describe("refreshProviderCreditBalances", () => {
 				await expect(refresh("org")).resolves.toMatchObject({ refreshed: 1 });
 				const [latest] = await listRunnerPolicyRevisions(db, "org", 1);
 				expect(latest!.revision).toBe(2);
+				const config = {
+					AZURE_BILLING_OIDC: { getToken: async () => "worker-assertion" },
+					AZURE_CREDIT_PROFILES: JSON.stringify([
+						{ ...binding, organizationId: "org" },
+					]),
+				};
+				const next = new Date(NOW.getTime() + 60000);
+				expectedEnd = next;
+				await expect(
+					refreshAzurePool(db, config, "org", "other", "owner", next),
+				).resolves.toEqual({ refreshed: false });
+				await expect(
+					refreshAzurePool(db, config, "org", providerId, "owner", next),
+				).resolves.toEqual({ refreshed: true });
+				const [manual] = await listRunnerPolicyRevisions(db, "org", 1);
+				expect(
+					manual?.policy.providers?.[providerId]?.creditPool?.balance?.asOf,
+				).toBe(next.toISOString());
 				expect(latest!.policy.providers![providerId]!.creditPool).toEqual({
 					...pool,
 					balance: {

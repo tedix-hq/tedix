@@ -16,6 +16,8 @@ import {
 	listRunnerPolicyRevisionsInputSchema,
 	listRunnerPolicyRevisionsResultSchema,
 	runnerPolicyRevisionSchema,
+	refreshAzureCreditsInputSchema,
+	refreshAzureCreditsResultSchema,
 	setRunnerPolicyInputSchema,
 } from "../schemas/runner-policy";
 import {
@@ -153,6 +155,20 @@ export const dispatcherHealthContract = oc
 			})
 			.input(listRunnerPolicyRevisionsInputSchema)
 			.output(listRunnerPolicyRevisionsResultSchema),
+		refreshAzureCredits: oc
+			.route({
+				mcp: {
+					tool: "sync_azure_credits",
+					nameScopes: { sync_azure_credits: "mcp:work" },
+				},
+				tags: [signedInOnly("owner")],
+				method: "POST",
+				path: "/runner-policy/refresh-azure-credits",
+				summary:
+					"Refresh one configured Azure billing profile balance as an organization owner",
+			})
+			.input(refreshAzureCreditsInputSchema)
+			.output(refreshAzureCreditsResultSchema),
 		setRunnerPolicy: oc
 			.route({
 				mcp: {

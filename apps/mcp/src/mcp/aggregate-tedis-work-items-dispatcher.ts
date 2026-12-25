@@ -80,6 +80,18 @@ export const WORK_ITEM_DISPATCHER_TOOLS: TediToolSpec[] = [
 		includeTediIdParam: false,
 	},
 	{
+		name: "sync_azure_credits",
+		remoteName: "sync_azure_credits",
+		description:
+			"Refresh one configured Azure billing profile balance as an organization owner.",
+		inputSchema: zodToToolInputJsonSchema(
+			procedureInputSchema(dispatcherHealthContract.refreshAzureCredits),
+		),
+		annotations: MUTATING,
+		rpcEndpoint: "dispatcherHealth/refreshAzureCredits",
+		includeTediIdParam: false,
+	},
+	{
 		name: "set_runner_policy",
 		remoteName: "set_runner_policy",
 		description: "Save the organization's runner policy as an owner.",

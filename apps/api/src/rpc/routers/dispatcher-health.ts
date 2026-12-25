@@ -24,6 +24,7 @@ import {
 	getRunnerPolicy,
 	policyHistory,
 	restoreRunnerProviders,
+	refreshAzureCredits,
 	setRunnerPolicy,
 } from "./runner-policy-procedures";
 import {
@@ -312,6 +313,7 @@ export const dispatcherHealthContractRouter = os.router({
 	getRunnerRules: rulesProcedure,
 	getRunnerPolicy,
 	listRunnerPolicyRevisions: policyHistory,
+	refreshAzureCredits,
 	setRunnerPolicy,
 	restoreRunnerProviders,
 	importOpenCodeGateways,

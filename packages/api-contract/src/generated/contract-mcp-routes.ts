@@ -498,6 +498,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "list_runner_policy_revisions",
 		nameScopes: { list_runner_policy_revisions: "mcp:work" },
 	},
+	"dispatcherHealth/refreshAzureCredits": {
+		tool: "sync_azure_credits",
+		nameScopes: { sync_azure_credits: "mcp:work" },
+	},
 	"dispatcherHealth/setRunnerPolicy": {
 		tool: "set_runner_policy",
 		nameScopes: { set_runner_policy: "mcp:work" },
