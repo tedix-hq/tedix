@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { pgTableDdl } from "@tedix/db/test/pg-schema-ddl";
 import {
+	providerModelRateVersions,
 	routingModeSettings,
 	workAttemptOutcomes,
 } from "@tedix/db/schema-pg/core";
@@ -43,6 +44,7 @@ async function fixture() {
 			),
 		);
 	for (const ddl of [
+		...pgTableDdl(providerModelRateVersions),
 		...pgTableDdl(workAttemptOutcomes),
 		...pgTableDdl(routingModeSettings),
 	])
