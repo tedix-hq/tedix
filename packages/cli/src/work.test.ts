@@ -1527,6 +1527,11 @@ describe("canonical work lifecycle", () => {
 		expect(unexpectedCalls).toEqual([]);
 		expect(attemptStore.get(ATTEMPT_KEY)).toBe(ATTEMPT);
 		expect((await capture(`heartbeat ${ITEM}`, ctx)).code).toBe(0);
+		ctx.work.input = JSON.stringify({ attemptId: "another-attempt" });
+		expect((await capture(`submit-evidence ${ITEM}`, ctx)).code).toBe(2);
+		expect(sources).toHaveLength(1);
+		expect(attemptStore.get(ATTEMPT_KEY)).toBe(ATTEMPT);
+		ctx.work.input = JSON.stringify({ attemptId: ATTEMPT });
 		expect((await capture(`submit-evidence ${ITEM}`, ctx)).code).toBe(0);
 		ctx.work.input = JSON.stringify({
 			complete: { expectedWorkItemVersion: 2 },

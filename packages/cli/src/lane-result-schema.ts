@@ -1,6 +1,8 @@
 import * as z from "zod";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
+import { WorkEvidenceUriSchema } from "@tedix/api-contract/schemas/work-evidence";
+import { THEME_COMMIT_EVIDENCE_KIND } from "@tedix/api-contract/schemas/site-versions";
 
 const contractVersionSchema = z.number().int().positive();
 export const evidenceRefsSchema = z
@@ -81,6 +83,25 @@ export const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 		...repositoryProof,
 		...existingCommits,
 		...taskOutput,
+		attemptEvidence: z
+			.discriminatedUnion("claimKey", [
+				z.strictObject({
+					claimKey: z.literal("delivery"),
+					kind: z.enum([
+						THEME_COMMIT_EVIDENCE_KIND,
+						"skill_revision",
+						"runtime_app_revision",
+						"test_report",
+					]),
+					uri: WorkEvidenceUriSchema,
+				}),
+				z.strictObject({
+					claimKey: z.literal("verification"),
+					kind: z.literal("test_report"),
+					uri: WorkEvidenceUriSchema,
+				}),
+			])
+			.optional(),
 		outcome: z.literal("completed"),
 	}),
 	z.strictObject({

@@ -193,6 +193,26 @@ export async function workSubmitEvidence(
 	if (!id) throw new Error("work submit-evidence requires a work item id");
 	id = await resolveWorkItemId(ctx, id);
 	const attemptId = cachedAttemptId(ctx, id);
+	const input = ctx.work.input
+		? parseObjectArgument(ctx.work.input, "--input")
+		: undefined;
+	if (
+		input &&
+		(Object.keys(input).length !== 1 || typeof input.attemptId !== "string")
+	)
+		throw new Error(
+			"submit-evidence --input accepts only an expected attemptId",
+		);
+	if (input && input.attemptId !== attemptId)
+		return fail(
+			ctx,
+			{
+				code: "CONFLICT",
+				message:
+					"STALE_ATTEMPT: cached Attempt differs from the expected Attempt",
+			},
+			`Could not submit evidence for ${id}: the cached Attempt differs from the expected Attempt.`,
+		);
 	if (!attemptId)
 		return fail(
 			ctx,

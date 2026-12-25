@@ -35,6 +35,7 @@ export class LaneResultProof {
 	) {}
 	async skillRevisionProof(
 		receipt: Receipt,
+		evidenceId?: string,
 	): Promise<SkillRevisionProof | undefined> {
 		const expected = receipt.skillRevisionArtifact;
 		if (!expected && receipt.laneResult?.outcome !== "completed")
@@ -56,7 +57,9 @@ export class LaneResultProof {
 			throw new LaneSkillProofReadError("Skill evidence ledger is unavailable");
 		const candidates = ledger.data.filter(
 			(row) =>
-				row.kind === "skill_revision" && row.attemptId === receipt.attemptId,
+				row.kind === "skill_revision" &&
+				row.attemptId === receipt.attemptId &&
+				(evidenceId === undefined || row.id === evidenceId),
 		);
 		for (const evidence of candidates) {
 			const uri = typeof evidence.uri === "string" ? evidence.uri : "";

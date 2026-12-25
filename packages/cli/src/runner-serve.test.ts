@@ -1132,6 +1132,9 @@ describe("dispatcher admission", () => {
 		};
 		const tedi = await brief("tedi");
 		expect(tedi).toContain("`match_work_rules`");
+		expect(tedi).toContain("attemptEvidence");
+		expect(tedi).not.toContain("submit-evidence");
+		expect(tedi).not.toContain("--evidence-kind");
 		expect(tedi).not.toContain("tedix work");
 		expect(tedi).not.toContain("CLI command work wait");
 		const codex = await brief("codex");
@@ -1161,6 +1164,85 @@ describe("dispatcher admission", () => {
 		expect(settlement[settlement.indexOf("--outcome") + 1]).toBe("failed");
 		expect(events.some((event) => event.verb === "status")).toBe(false);
 	});
+	it.each([
+		{
+			claimKey: "delivery",
+			kind: "cms_theme_commit",
+			uri: `tedix://cms/theme-commits/${"a".repeat(40)}/receipts/tac-example`,
+		},
+		{
+			claimKey: "delivery",
+			kind: "skill_revision",
+			uri: "tedix://skills/66666666-6666-4666-8666-666666666666/revisions/139/runs/44444444-4444-4444-8444-444444444444",
+		},
+		{
+			claimKey: "verification",
+			kind: "test_report",
+			uri: "https://example.com/reports/live",
+		},
+	])(
+		"submits declared $kind under the admitted Attempt before settlement",
+		async (declaration) => {
+			const f = fixture();
+			f.items[0]!.workKind = "coding";
+			const existing = declaration.claimKey === "verification";
+			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
+				...completedResult(),
+				...(existing ? { existingCommits: ["b".repeat(40)] } : {}),
+				attemptEvidence: declaration,
+			})}`;
+			f.deps.existingCommits = async () => undefined;
+			f.deps.landedDeployments = async () => [];
+			const cli = f.deps.cli!;
+			const evidenceId = "55555555-5555-4555-8555-555555555555";
+			let submissions = 0;
+			f.deps.cli = async <T>(...args: Parameters<typeof cli>) => {
+				const [command, env] = args;
+				if (command[5] !== "submit-evidence") return cli<T>(...args);
+				submissions++;
+				const receipt = readReceipt(f.dir);
+				expect(env).toMatchObject({
+					TEDIX_CLI_COMPONENT: "dispatcher",
+					TEDIX_AGENT_SESSION: receipt.session,
+					TEDIX_EXTERNAL_AGENT: receipt.executorKey,
+				});
+				const value = (flag: string) => command[command.indexOf(flag) + 1]!;
+				expect(JSON.parse(value("--input"))).toEqual({
+					attemptId: receipt.attemptId,
+				});
+				expect(JSON.parse(value("--evidence-metadata"))).toEqual({
+					source: "lane_result",
+				});
+				const row = {
+					id: evidenceId,
+					attemptId: receipt.attemptId,
+					claimKey: value("--claim-key"),
+					kind: value("--evidence-kind"),
+					uri: value("--evidence"),
+				};
+				expect(row).toMatchObject(declaration);
+				f.control.evidence.data.push(row);
+				return row as T;
+			};
+			await runTurn(f, () => exposeLiveAttempt(f));
+			expect(submissions).toBe(1);
+			const settlement = f.events.find((event) => event.verb === "settle")!;
+			expect(settlement.args[settlement.args.indexOf("--outcome") + 1]).toBe(
+				"succeeded",
+			);
+			expect(settlement.input).toMatchObject({
+				settlement: existing
+					? { mode: "existing_commits", commitShas: ["b".repeat(40)] }
+					: { mode: declaration.kind, evidenceId },
+				metadata: {
+					laneResult: {
+						attemptEvidence: declaration,
+						evidenceRefs: [evidenceId],
+					},
+				},
+			});
+		},
+	);
 	it.each([
 		{
 			kind: "cms_theme_commit",

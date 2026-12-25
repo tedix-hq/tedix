@@ -1,4 +1,5 @@
 import type { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
+import { THEME_COMMIT_EVIDENCE_KIND } from "@tedix/api-contract/schemas/site-versions";
 import type * as z from "zod";
 import { CliReadError } from "./hooks/cli-json-read";
 import type { DeploymentSchema } from "./lane-deployment-schema";
@@ -20,6 +21,7 @@ import { transientReadFailure } from "./read-retry";
 import {
 	findThemeCommitEvidence,
 	findVerificationEvidence,
+	submitDeclaredAttemptEvidence,
 } from "./runner-settlement-evidence-recovery";
 import type { SettlementHost } from "./runner-settlement-host";
 
@@ -43,6 +45,16 @@ export async function verifyPendingCommitProof(
 	try {
 		delete receipt.recoveredCommits;
 		delete receipt.existingCommitsProven;
+		const declaredEvidence = await submitDeclaredAttemptEvidence(host, receipt);
+		if (
+			declaredEvidence &&
+			receipt.laneResult &&
+			!receipt.laneResult.evidenceRefs?.includes(declaredEvidence.id)
+		)
+			receipt.laneResult.evidenceRefs = [
+				declaredEvidence.id,
+				...(receipt.laneResult.evidenceRefs ?? []).slice(0, 29),
+			];
 		if (receipt.repoFree) {
 			receipt.commits = [];
 			if (
@@ -237,7 +249,15 @@ export async function verifyPendingCommitProof(
 			receipt.laneResult?.outcome !== "already_satisfied" &&
 			!receipt.commits?.length
 		) {
-			receipt.skillRevisionProof = await host.proof.skillRevisionProof(receipt);
+			receipt.skillRevisionProof =
+				declaredEvidence?.kind === THEME_COMMIT_EVIDENCE_KIND
+					? undefined
+					: await host.proof.skillRevisionProof(
+							receipt,
+							declaredEvidence?.kind === "skill_revision"
+								? declaredEvidence.id
+								: undefined,
+						);
 			receipt.runtimeAppProof = receipt.runtimeAppArtifact
 				? await runtimeAppRevisionProof(
 						receipt.runtimeAppArtifact,
@@ -275,7 +295,16 @@ export async function verifyPendingCommitProof(
 				!receipt.localBranchArtifact &&
 				receipt.laneResult?.outcome === "completed"
 			)
-				receipt.themeCommitProof = await findThemeCommitEvidence(host, receipt);
+				receipt.themeCommitProof =
+					declaredEvidence?.kind === "skill_revision"
+						? undefined
+						: await findThemeCommitEvidence(
+								host,
+								receipt,
+								declaredEvidence?.kind === THEME_COMMIT_EVIDENCE_KIND
+									? declaredEvidence.id
+									: undefined,
+							);
 			if (
 				!receipt.skillRevisionProof &&
 				!receipt.runtimeAppProof &&
