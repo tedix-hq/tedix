@@ -115,7 +115,11 @@ export type GuestToolRunResult =
 			decidedIn: "tedix_approvals";
 	  }
 	| { status: "refused"; reason: string }
-	| { status: "error"; message: string };
+	/**
+	 * The call failed. It may still have changed something, unless
+	 * `notApplied` says the tool proved it did not.
+	 */
+	| { status: "error"; message: string; notApplied?: true };
 
 /** A step's result is cut to this many characters before anything else. */
 export const GUEST_TURN_STEP_RESULT_CHARS = 2_000;

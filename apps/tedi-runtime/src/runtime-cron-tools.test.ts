@@ -99,7 +99,12 @@ const job = {
 	});
 	assert.deepEqual(
 		await agent.cronTool({ action: "remove", jobId: "old-job" }),
-		{ ok: false, error: "protected by policy", protected: true },
+		{
+			ok: false,
+			error: "protected by policy",
+			protected: true,
+			notApplied: true,
+		},
 	);
 }
 

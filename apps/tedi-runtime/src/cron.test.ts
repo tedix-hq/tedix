@@ -107,6 +107,7 @@ import { type RuntimeCronHost } from "./runtime-cron";
 		{
 			ok: false,
 			error: "No active reminder with that ID in this chat.",
+			notApplied: true,
 		},
 	);
 	assert.deepEqual(

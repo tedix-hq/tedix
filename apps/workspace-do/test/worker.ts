@@ -789,7 +789,12 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 					}
 				: {
 						status: "error",
-						message: "No active reminder with that ID in this chat.",
+						...(input.args.id === "missing"
+							? {
+									message: "No active reminder with that ID in this chat.",
+									notApplied: true,
+								}
+							: { message: "The connection closed before the answer." }),
 					};
 		if (input.tool === "browser_execute") {
 			if (

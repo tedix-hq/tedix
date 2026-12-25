@@ -274,3 +274,45 @@ assert.deepEqual(
 	}),
 	{ status: "ok", result: { ok: true, removed: true } },
 );
+
+// Only the scheduler's own "nothing changed" answer is passed on as proof.
+const missing = { ok: false, error: "No active reminder.", notApplied: true };
+const removeMissing = {
+	...turn,
+	tool: "cron",
+	args: { action: "remove", id: "missing" },
+};
+assert.deepEqual(
+	await guestToolRun.call(
+		{ ...host, scheduleGuestReminder: async () => missing },
+		removeMissing,
+	),
+	{ status: "error", message: "No active reminder.", notApplied: true },
+);
+assert.deepEqual(
+	await guestToolRun.call(
+		{
+			...host,
+			scheduleGuestReminder: async () => {
+				throw new Error("The connection closed.");
+			},
+		},
+		removeMissing,
+	),
+	{ status: "error", message: "The connection closed." },
+);
+assert.deepEqual(
+	await guestToolRun.call(
+		{
+			...host,
+			getGuestBrowserTools: () => ({
+				browser_execute: tool({
+					inputSchema: z.object({ code: z.string() }),
+					execute: async () => missing,
+				}),
+			}),
+		},
+		{ ...turn, tool: "browser_execute", args: { code: "x" } },
+	),
+	{ status: "error", message: "No active reminder." },
+);

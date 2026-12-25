@@ -148,6 +148,11 @@ export async function guestToolRun(
 				return done({
 					status: "error",
 					message: oneLine(result.error, 600) || "The tedi tool failed.",
+					// Only the scheduler's own answer counts: a browser result can
+					// carry anything the page or the script returned.
+					...(input.tool === GUEST_CRON_TOOL && result.notApplied === true
+						? { notApplied: true as const }
+						: {}),
 				});
 			return done({ status: "ok", result });
 		}

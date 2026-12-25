@@ -211,7 +211,9 @@ export function workspaceTedi(deps: {
 				case "refused":
 					throw new CallNotApplied(result.reason);
 				case "error":
-					throw new Error(result.message);
+					throw result.notApplied
+						? new CallNotApplied(result.message)
+						: new Error(result.message);
 			}
 		},
 	};

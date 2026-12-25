@@ -2513,6 +2513,7 @@ describe("a guest tedi's own skills and tools", () => {
 		for (const [id, expected] of [
 			["reminder", "applied"],
 			["missing", "failed"],
+			["interrupted", "unknown"],
 		] as const) {
 			const held = await ask(
 				ws,

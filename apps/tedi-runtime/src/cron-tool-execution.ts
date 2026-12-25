@@ -264,6 +264,7 @@ export async function executeCronTool(
 				return {
 					ok: false,
 					error: "No active reminder with that ID in this chat.",
+					notApplied: true,
 				};
 			if (row?.callback !== "onCronFire") {
 				return { ok: false, error: `no cron job with id ${id}` };
@@ -284,7 +285,12 @@ export async function executeCronTool(
 				action === "remove" ? "remove" : "replace",
 			);
 			if (protectionError)
-				return { ok: false, error: protectionError, protected: true };
+				return {
+					ok: false,
+					error: protectionError,
+					protected: true,
+					notApplied: true,
+				};
 			if (action === "remove") {
 				if (editable) {
 					await deleteEditableCron(host, editable);
@@ -296,7 +302,10 @@ export async function executeCronTool(
 					removed,
 					id,
 					...(!removed
-						? { error: "The scheduled job is no longer active." }
+						? {
+								error: "The scheduled job is no longer active.",
+								notApplied: true,
+							}
 						: {}),
 				};
 			}
