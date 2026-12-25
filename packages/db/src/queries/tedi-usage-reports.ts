@@ -96,7 +96,7 @@ export async function getCallCostTotals(
 			...callCostAggregates(tediCallCosts.totalTokens),
 			callCount: sql<number>`COUNT(*)`,
 		})
-		.from(effectiveCallCostsRelation(undefined, db))
+		.from(effectiveCallCostsRelation())
 		.where(and(...conditions));
 
 	const row = rows[0];
@@ -211,7 +211,7 @@ export async function getCallCostBreakdowns(
 				sessionCount: sql<number>`COALESCE(MAX(${tediCallCosts.sessionCount}), 0)`,
 				...aggregates,
 			})
-			.from(effectiveCallCostsRelation(undefined, db))
+			.from(effectiveCallCostsRelation())
 			.where(and(...conditions))
 			.groupBy(tediCallCosts.provider, providerResource, tediCallCosts.model),
 		db
@@ -220,12 +220,12 @@ export async function getCallCostBreakdowns(
 				sessionType: tediCallCosts.sessionType,
 				...aggregates,
 			})
-			.from(effectiveCallCostsRelation(undefined, db))
+			.from(effectiveCallCostsRelation())
 			.where(and(...conditions))
 			.groupBy(tediCallCosts.source, tediCallCosts.sessionType),
 		db
 			.select({ caller, ...aggregates })
-			.from(effectiveCallCostsRelation(undefined, db))
+			.from(effectiveCallCostsRelation())
 			.where(and(...conditions))
 			.groupBy(caller),
 	]);
@@ -318,7 +318,7 @@ export async function getCallCostHistory(
 			...callCostAggregates(tediCallCosts.totalTokens),
 			callCount: sql<number>`COUNT(*)`,
 		})
-		.from(effectiveCallCostsRelation(undefined, db))
+		.from(effectiveCallCostsRelation())
 		.where(and(...conditions))
 		.groupBy(dateBucket)
 		.orderBy(dateBucket);
@@ -391,7 +391,7 @@ export async function getOrgCallCostProvenanceGroups(
 			totalTokens: sql<number>`COALESCE(SUM(${tediCallCosts.totalTokens}), 0)`,
 			costUsd: sql<number>`COALESCE(SUM(CASE WHEN ${hasCost} = 1 THEN ${tediCallCosts.estimatedCostUsd} ELSE 0 END), 0)`,
 		})
-		.from(effectiveCallCostsRelation(undefined, db))
+		.from(effectiveCallCostsRelation())
 		.where(
 			and(
 				eq(tediCallCosts.orgId, organizationId),

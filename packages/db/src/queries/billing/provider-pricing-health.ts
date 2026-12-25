@@ -171,7 +171,7 @@ export async function getRecentProviderPricingHealth(
 				sql`COALESCE(SUM(${sourceRetiredProjection}),0)`,
 			),
 		})
-		.from(effectiveCallCostsRelation(undefined, db))
+		.from(effectiveCallCostsRelation())
 		.where(
 			and(
 				gte(tediCallCosts.snapshotAt, window.sinceInclusive),

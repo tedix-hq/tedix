@@ -112,7 +112,7 @@ export async function listScheduledWorkflowUsageBySkill(
 			})
 			.from(scheduled)
 			.leftJoin(
-				effectiveCallCostsRelation(undefined, db, {
+				effectiveCallCostsRelation(undefined, {
 					organizationId: params.organizationId,
 					runIds: sql`select id from scheduled_workflow_runs`,
 				}),

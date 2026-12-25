@@ -1,8 +1,5 @@
 import { coreStore } from "../../core-store/dialect";
-import {
-	auditDeliveryOutbox as sqliteOutbox,
-	auditEvents as sqliteEvents,
-} from "../../schema/audit-events";
+import { auditEvents as logEvents } from "../../schema/audit-events";
 import {
 	auditDeliveryOutbox as coreOutbox,
 	auditEvents as coreEvents,
@@ -20,15 +17,14 @@ export function coreAuditWriteTable(db: object) {
 	return auditDeliveryBindings(db) ? coreOutbox : coreEvents;
 }
 
+/** The core outbox or ledger on Postgres; the audit log in a SQLite log partition. */
 export function auditWriteTable(db: object) {
-	if (coreStore(db) === "postgres") return coreAuditWriteTable(db);
-	return auditDeliveryBindings(db) ? sqliteOutbox : sqliteEvents;
+	return coreStore(db) === "postgres" ? coreAuditWriteTable(db) : logEvents;
 }
 
 export function auditReadTable(db: object) {
-	const pending = outboxReaders.has(db);
-	if (coreStore(db) === "postgres") return pending ? coreOutbox : coreEvents;
-	return pending ? sqliteOutbox : sqliteEvents;
+	if (coreStore(db) !== "postgres") return logEvents;
+	return outboxReaders.has(db) ? coreOutbox : coreEvents;
 }
 
 /** Exclude delivery bookkeeping from audit reader rows. */

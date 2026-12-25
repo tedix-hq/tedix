@@ -163,7 +163,7 @@ export async function getCallCosts(
 			providerCostEvidence: providerCostEvidenceProjection,
 			sourceRetired: sourceRetiredProjection,
 		})
-		.from(effectiveCallCostsRelation(undefined, db))
+		.from(effectiveCallCostsRelation())
 		.where(and(...conditions))
 		.orderBy(desc(tediCallCosts.snapshotAt))
 		.limit(opts.limit ?? 500);
@@ -176,7 +176,7 @@ export async function getCallCosts(
 
 /**
  * Platform spend window for one provider, read off the base `tedi_call_costs`
- * table — deliberately NOT `effectiveCallCostsRelation(undefined, db)`. A dispatch
+ * table — deliberately NOT `effectiveCallCostsRelation()`. A dispatch
  * admission check runs on every upstream call and must stay cheap; reviewed
  * evidence overrides refine reporting later and do not change what admission
  * recorded. `knownCostUsd` counts only `dataQuality='ok'` priced rows; the

@@ -2,8 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { postgresClientView } from "../../core-store/client";
 import { coreStore, indexedIdPredicates } from "../../core-store/dialect";
-import { d1ClientFactory } from "../../d1-client-factory";
-import { configureLogStore, getLogStores } from "../../log-stores";
+import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { auditEvents } from "../../schema/audit-events";
 import { findLogArchiveRow } from "../../utils/log-archive";
@@ -11,7 +10,6 @@ import {
 	readLogStores,
 	type ReadLogStoresOptions,
 } from "../../utils/log-store";
-import { auditDeliveryBindings } from "../audit-delivery-context";
 import {
 	auditReadColumns,
 	auditReadTable,
@@ -27,17 +25,9 @@ export async function readAuditStores<T>(
 	options: ReadLogStoresOptions = {},
 ): Promise<T[] | null> {
 	if (reading.has(db)) return null;
-	const bindings = auditDeliveryBindings(db);
 	let queued: T[] = [];
-	if (bindings && coreStore(db) === "d1") {
-		configureLogStore(db as DbClient, bindings);
-		const outbox = d1ClientFactory().createDbClient((db as DbClient).$client);
-		reading.add(outbox);
-		markAuditOutboxReader(outbox);
+	if (coreStore(db) === "postgres") {
 		// Read pending first: delivery may remove it after writing the projection.
-		queued = [await read(outbox)];
-	} else if (coreStore(db) === "postgres") {
-		// Rows still queued at the switch were copied into the Postgres outbox.
 		const outbox = postgresClientView(db as DbClient);
 		reading.add(outbox);
 		markAuditOutboxReader(outbox);
@@ -53,10 +43,7 @@ export async function readAuditStores<T>(
 	);
 	if (!queued.length) return pages;
 	if (pages) return [...pages, ...queued];
-	const main =
-		coreStore(db) === "postgres"
-			? postgresClientView(db as DbClient)
-			: d1ClientFactory().createDbClient((db as DbClient).$client);
+	const main = postgresClientView(db as DbClient);
 	reading.add(main);
 	return [await read(main), ...queued];
 }

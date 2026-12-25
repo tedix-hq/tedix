@@ -63,10 +63,7 @@ export async function listOrgCallCostLedger(
 					...(await readOrgCallCostLedger(
 						stores.main,
 						filters,
-						effectiveCallCostsRelation(
-							rows.slice(start, start + 100),
-							stores.main,
-						),
+						effectiveCallCostsRelation(rows.slice(start, start + 100)),
 					)),
 				);
 			}
@@ -124,7 +121,7 @@ function callCostLedgerConditions(
 async function readOrgCallCostLedger(
 	db: DbClient,
 	filters: UsageLedgerFilters,
-	relation = effectiveCallCostsRelation(undefined, db),
+	relation = effectiveCallCostsRelation(),
 ) {
 	const conditions = callCostLedgerConditions(filters, tediCallCosts);
 	// The insertion sequence belongs to core settlement, not the public ledger.

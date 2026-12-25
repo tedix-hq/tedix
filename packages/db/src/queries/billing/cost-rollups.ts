@@ -40,7 +40,7 @@ export async function rebuildCostRollupDay(
 	if (day >= today) throw new Error(`Cost rollup day ${day} is not closed`);
 	const nextDay = nextUtcDay(day);
 	const computedAt = now.toISOString();
-	const effective = effectiveCallCostsRelation(undefined, db);
+	const effective = effectiveCallCostsRelation();
 
 	const replace = db.insert(rollups).select(
 		db
@@ -166,7 +166,7 @@ export async function foldCostRollupDays(
 			tediName: tedis.name,
 			tediSlug: tedis.slug,
 		})
-		.from(effectiveCallCostsRelation(undefined, db))
+		.from(effectiveCallCostsRelation())
 		.leftJoin(
 			tedis,
 			and(

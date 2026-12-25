@@ -1,6 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { MCP_TELEMETRY_ACTIONS } from "../../utils/audit-telemetry";
@@ -53,15 +52,14 @@ export interface InsertAuditEventParams {
 /**
  * Insert a single audit event.
  *
- * D1 entrypoints queue delivery to the organization store and read projection.
- * Standalone clients keep their configured local audit store.
+ * Worker entrypoints queue delivery to the organization store and read
+ * projection. Standalone clients keep their configured audit store.
  */
 export async function insertAuditEvent(
 	db: DbClient,
 	event: InsertAuditEventParams,
 ): Promise<string> {
-	// High-volume routine receipts skip the outbox on Postgres and land in
-	// LOGS_DB directly; D1 keeps queueing everything for the organization log.
+	// High-volume routine receipts skip the outbox and land in LOGS_DB directly.
 	const routine =
 		MCP_TELEMETRY_ACTIONS.has(event.action) ||
 		event.action === "interaction.expiry.run" ||
@@ -69,12 +67,7 @@ export async function insertAuditEvent(
 			(event.actorId === "policy" ||
 				event.metadata?.resolvedBy === "policy" ||
 				event.metadata?.resolverProvenance === "policy"));
-	const target =
-		auditDeliveryBindings(db) && coreStore(db) === "d1"
-			? db
-			: routine
-				? (getLogStores(db)?.logs ?? db)
-				: db;
+	const target = routine ? (getLogStores(db)?.logs ?? db) : db;
 	// Keep attribution inline: a dictionary lookup must not block the audit write.
 	const { id, statement } = buildInsertAuditEventStatement(target, event);
 	await statement;

@@ -192,7 +192,7 @@ export async function getDailySpendRate(
 			calls: sql<number>`COUNT(*)`,
 			quarantinedCalls: sql<number>`COALESCE(SUM(CASE WHEN ${tediCallCosts.dataQuality} != 'ok' THEN 1 ELSE 0 END), 0)`,
 		})
-		.from(effectiveCallCostsRelation(undefined, db))
+		.from(effectiveCallCostsRelation())
 		.where(
 			and(
 				...tediFilter,
@@ -247,7 +247,7 @@ export async function getDailySpendRate(
 			unpricedCalls: sql<number>`SUM(CASE WHEN NOT ${effectiveCostKnown} THEN 1 ELSE 0 END)`,
 			cost: sql<number>`COALESCE(SUM(CASE WHEN ${effectiveCostKnown} THEN ${effectiveCostUsd} ELSE 0 END), 0)`,
 		})
-		.from(effectiveCallCostsRelation(undefined, db))
+		.from(effectiveCallCostsRelation())
 		.where(
 			and(
 				...tediFilter,

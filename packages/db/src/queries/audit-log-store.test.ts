@@ -2,7 +2,7 @@ import { count, eq, sql } from "drizzle-orm";
 import { listGovernanceAuditEvents } from "./governance-overview";
 import { listHomeOperatorDecisionAuditEvents } from "./home-reflection";
 import { coreDb, withCoreStore } from "../core-store/scope";
-import { organizations } from "../schema/organizations";
+import { organizations } from "../schema-pg/core";
 import {
 	getOrganizationById,
 	updateOrganization,
@@ -18,7 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { configureLogStore } from "../log-stores";
-import { coreTable, postgresClientView } from "../core-store/client";
+import { postgresClientView } from "../core-store/client";
 import { configureAuditDelivery } from "./audit-delivery-context";
 import {
 	createIsolatedDatabase,
@@ -26,8 +26,11 @@ import {
 	migratedTemplate,
 	testPostgresUrl,
 } from "../test/test-postgres";
-import { auditDeliveryOutbox, auditEvents } from "../schema/audit-events";
-import { auditEvents as coreEvents } from "../schema-pg/core";
+import { auditEvents } from "../schema/audit-events";
+import {
+	auditDeliveryOutbox as coreOutbox,
+	auditEvents as coreEvents,
+} from "../schema-pg/core";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
@@ -62,12 +65,7 @@ import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 function store() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(
-		schemaDdl(
-			auditDeliveryOutbox,
-			auditEvents,
-			auditMetadataRefs,
-			logPartition,
-		),
+		schemaDdl(auditEvents, auditMetadataRefs, logPartition),
 	);
 	sqlite.exec(
 		"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
@@ -144,9 +142,9 @@ async function failOutboxOperation(
 
 async function coreRowCount(
 	db: DbClient,
-	table: typeof auditEvents | typeof auditDeliveryOutbox,
+	table: typeof coreEvents | typeof coreOutbox,
 ) {
-	const [row] = await db.select({ n: count() }).from(coreTable(db, table));
+	const [row] = await db.select({ n: count() }).from(table);
 	return row?.n;
 }
 
@@ -643,7 +641,7 @@ it("keeps core audit delivery atomic and pending until both stores confirm", asy
 	};
 	await withCoreStore(bindings, async () => {
 		const db = coreDb(bindings);
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: event.organizationId,
 			name: "Before",
 			slug: "example",
@@ -691,7 +689,7 @@ it("keeps core audit delivery atomic and pending until both stores confirm", asy
 		await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
 			"pending",
 		);
-		expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(3);
+		expect(await coreRowCount(db, coreOutbox)).toBe(3);
 		unavailable = false;
 		const restoreDelete = await failOutboxOperation(db, "DELETE");
 		await expect(drainAuditDeliveryOutbox(db, bindings)).rejects.toThrow(
@@ -719,8 +717,8 @@ it("keeps core audit delivery atomic and pending until both stores confirm", asy
 				})
 			).data,
 		).toHaveLength(2);
-		expect(await coreRowCount(db, auditEvents)).toBe(0);
-		expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(0);
+		expect(await coreRowCount(db, coreEvents)).toBe(0);
+		expect(await coreRowCount(db, coreOutbox)).toBe(0);
 		expect(
 			logs.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
 		).toEqual({ n: 3 });
@@ -780,7 +778,7 @@ it("delivers older expiry receipts before newer events with smaller IDs", async 
 				.prepare("SELECT id FROM audit_events WHERE id = 'z-expiry'")
 				.get(),
 		).toEqual({ id: "z-expiry" });
-		expect(await coreRowCount(db, auditDeliveryOutbox)).toBe(401);
+		expect(await coreRowCount(db, coreOutbox)).toBe(401);
 		expect(await drainAuditDeliveryOutbox(db, bindings)).toBe(100);
 		expect(append.mock.calls[1]![1][0]?.id).toBe("a-newer-099");
 	} finally {
