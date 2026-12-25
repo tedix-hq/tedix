@@ -112,6 +112,8 @@ export async function decisionSourcesReview(
 	if (!records.length) {
 		// Generated draft cards use the Work's revision and independent review.
 		// The schema alone is caller-supplied; the Work must point back here.
+		// metadata.personId is the recipient at creation, not the current one: an
+		// owner edit may change it, and that edit already requires a fresh review.
 		if (
 			request.metadata.schema === OUTBOUND_SCHEMA &&
 			request.id &&
@@ -122,7 +124,6 @@ export async function decisionSourcesReview(
 			return state &&
 				card.workItemId === request.workItemId &&
 				state.ownerUserId === request.targetId &&
-				state.draft.recipient === request.metadata.personId &&
 				outboundIsPending(state.status) &&
 				(!state.stageExpiresAt || Date.parse(state.stageExpiresAt) > Date.now())
 				? current

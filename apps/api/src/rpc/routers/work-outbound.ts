@@ -312,7 +312,6 @@ export const outboundRouter = os.router({
 			card.targetType === "user" &&
 			card.targetId === state.ownerUserId &&
 			card.metadata.schema === OUTBOUND_SCHEMA &&
-			card.metadata.personId === state.draft.recipient &&
 			card.metadata.decisionSources === undefined &&
 			card.metadata.decisionDeck === undefined &&
 			!!state.stageExpiresAt &&

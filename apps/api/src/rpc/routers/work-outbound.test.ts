@@ -161,7 +161,7 @@ beforeEach(() => {
 });
 
 describe("outbound authorization and delivery", () => {
-	it("keeps the linked email through refresh and requires fresh review after early expiry", async () => {
+	it("keeps the linked email through refresh and requires fresh review after a recipient edit or early expiry", async () => {
 		const { db, client, engine, queue } = await fixture();
 		await engine.query(
 			"UPDATE work_items SET metadata='{}', disposition='accepted' WHERE id=$1",
@@ -183,34 +183,61 @@ describe("outbound authorization and delivery", () => {
 			scanned: 3,
 			superseded: 1,
 		});
+		const review = {
+			draftRevision: 1,
+			verdict: "ready",
+			notes: "Ready",
+			voice: "Checked",
+			grounding: "Sources checked",
+			risks: "None",
+		} as const;
 		const reviewed = await client(REVIEWER, ORG, true).review({
 			workItemId: WORK,
 			expectedVersion: staged.version,
-			review: {
-				draftRevision: 1,
-				verdict: "ready",
-				notes: "Ready",
-				voice: "Checked",
-				grounding: "Sources checked",
-				risks: "None",
-			},
+			review,
 		});
 		expect(reviewed.outbound.review?.verdict).toBe("ready");
 		expect((await refreshDecisionSourceCards(db, ORG, "rosa")).superseded).toBe(
 			0,
 		);
+		// The card's metadata keeps the first recipient; the Work holds the edit.
+		const edited = await client().act({
+			workItemId: WORK,
+			expectedVersion: reviewed.version,
+			action: "edit",
+			draft: { ...reviewed.outbound.draft, recipient: "mara@example.test" },
+		});
+		expect(edited.outbound).toMatchObject({
+			interactionId: id,
+			draftRevision: 2,
+			review: null,
+		});
+		expect((await refreshDecisionSourceCards(db, ORG, "rosa")).superseded).toBe(
+			0,
+		);
+		const rereviewed = await client(REVIEWER, ORG, true).review({
+			workItemId: WORK,
+			expectedVersion: edited.version,
+			review: { ...review, draftRevision: 2 },
+		});
+		expect(rereviewed.outbound).toMatchObject({
+			interactionId: id,
+			status: "waiting_on_you",
+			review: { verdict: "ready", draftRevision: 2 },
+		});
 		await engine.query(
 			"UPDATE work_interactions SET status='expired', expired_at=$2, resolution_fence=$3, version=version+1 WHERE id=$1",
 			[id, new Date().toISOString(), crypto.randomUUID()],
 		);
 		const retry = await client().requestReview({
 			workItemId: WORK,
-			expectedVersion: reviewed.version,
+			expectedVersion: rereviewed.version,
 		});
 		expect(retry.outbound.interactionId).not.toBe(id);
 		expect(retry.outbound.stageExpiresAt).toBe(staged.outbound.stageExpiresAt);
+		expect(retry.outbound.draft.recipient).toBe("mara@example.test");
 		expect(retry.outbound.review).toBeNull();
-		expect(queue).toHaveBeenCalledTimes(2);
+		expect(queue).toHaveBeenCalledTimes(3);
 		await expect(
 			client().act({ ...approveSend, expectedVersion: retry.version }),
 		).rejects.toThrow(/exact draft/);
