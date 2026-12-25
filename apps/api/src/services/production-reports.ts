@@ -16,7 +16,6 @@ import {
 	runCmsDocsPreflight,
 	runColumnFixPreflight,
 	runIdentityPreflight,
-	runLedgerTimestampCensus,
 	runLegacyAppMetadataShapes,
 	runLegacyDisplayStates,
 	runLegacySkillRunFallbacks,
@@ -85,8 +84,6 @@ export function productionReportUnavailableReason(
 		!cloudflareReportCredentials(env)
 	)
 		return "The installation has no read-only Cloudflare report token (PRODUCTION_REPORT_CF_API_TOKEN) or account id.";
-	if (id === "legacy_ledger_timestamps" && !env.SECRETS_MASTER_KEY)
-		return "The installation has no key to protect the report cursor.";
 	return null;
 }
 
@@ -122,7 +119,6 @@ const RUNNERS: Record<
 	},
 	durable_object_inventory: runDurableObjectInventory,
 	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
-	legacy_ledger_timestamps: runLedgerTimestampCensus,
 	agent_scorecard_query_plan: runScorecardQueryPlan,
 	runner_usage_query_plan: runRunnerUsageQueryPlan,
 	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
@@ -169,10 +165,8 @@ export function productionReportReceipt(input: {
 	cursor?: string;
 }): string {
 	const definition = PRODUCTION_REPORTS[input.id];
-	// A ledger cursor can be longer than the comment; keep it in metadata.
-	const includeCursors = input.id !== "legacy_ledger_timestamps";
-	const cursor = includeCursors ? input.cursor : undefined;
-	const nextCursor = includeCursors ? input.run.nextCursor : null;
+	const { cursor } = input;
+	const { nextCursor } = input.run;
 	const lines = [
 		`Production report receipt: \`${input.id}\` (${definition.title}), ran ${input.ranAt} in ${input.durationMs} ms.`,
 		`Scope ${definition.scope}; source ${definition.source}${input.run.store ? ` (${input.run.store})` : ""}; ${input.run.rows.length} row(s); ${input.run.complete ? "complete" : "incomplete"}${cursor ? `; resumed from cursor \`${cursor}\`` : ""}${nextCursor ? `; next cursor \`${nextCursor}\`` : ""}.`,

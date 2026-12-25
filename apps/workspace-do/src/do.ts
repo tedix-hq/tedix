@@ -1,5 +1,4 @@
 import type { ActivityPageInput } from "./workspace-rpc";
-import { countZeroUsageReplies } from "./event-ledger";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import type {
@@ -105,7 +104,6 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		return {
 			objectId: this.ctx.id.toString(),
 			...readWorkspaceSchemaVersion(this.svc.store),
-			zeroUsageReplies: countZeroUsageReplies(this.svc.store),
 		};
 	}
 

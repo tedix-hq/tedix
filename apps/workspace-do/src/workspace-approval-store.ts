@@ -63,9 +63,8 @@ export function createWorkspaceApprovalStore(store: WorkspaceStorage) {
 			);
 		},
 		interrupted() {
-			// Older workspaces used approved for the same window.
 			return store.exec<ApprovalRow>(
-				"SELECT * FROM approvals WHERE status IN ('sending', 'approved')",
+				"SELECT * FROM approvals WHERE status = 'sending'",
 			);
 		},
 		recordExecution(

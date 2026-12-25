@@ -130,11 +130,7 @@ export function createWorkspaceApprovals(host: Host) {
 			return { error: "No staged approval for this sender and conversation." };
 		const key = piApprovalKey(turn.turn_id);
 		const registration = host.store.get<PiApprovalRegistration>(key);
-		if (
-			approval.status === "pending" ||
-			approval.status === "sending" ||
-			approval.status === "approved"
-		) {
+		if (approval.status === "pending" || approval.status === "sending") {
 			// A message sent meanwhile must not wait for the decision: end this
 			// turn, so the message gets the next one.
 			const yields =

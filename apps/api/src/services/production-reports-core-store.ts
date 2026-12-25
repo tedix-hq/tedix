@@ -1,7 +1,4 @@
-import {
-	LEDGER_REPORT_CURSOR_LIMIT,
-	type ProductionReportRow,
-} from "@tedix/api-contract/schemas/production-reports";
+import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import {
 	explainAgentScorecardReads,
 	explainRunnerUsageReads,
@@ -14,11 +11,6 @@ import {
 } from "@tedix/db/queries/legacy-skill-display-reports";
 import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
 import { readUnusedTableCountsReport } from "@tedix/db/queries/unused-table-counts-report";
-import { readLedgerTimestampCensusPage } from "@tedix/db/queries/tedi-storage-census";
-import {
-	decryptSecret,
-	encryptSecret,
-} from "@tedix/db/utils/secrets-encryption";
 import {
 	readCmsDocsPreflight,
 	readColumnFixPreflight,
@@ -208,37 +200,6 @@ function preflightRunner(
 			}),
 		);
 		return { rows, complete, nextCursor: null, store };
-	};
-}
-
-export async function runLedgerTimestampCensus(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const { db, env } = input.context;
-	const cursorScope = `production-report:legacy_ledger_timestamps:${input.organizationId}`;
-	const afterId = input.cursor
-		? await decryptSecret(env.SECRETS_MASTER_KEY, cursorScope, input.cursor)
-		: undefined;
-	const result = await readLedgerTimestampCensusPage(
-		db,
-		afterId,
-		input.deadline - Date.now(),
-	);
-	const nextCursor =
-		result.afterId === null
-			? null
-			: await encryptSecret(
-					env.SECRETS_MASTER_KEY,
-					cursorScope,
-					result.afterId,
-				);
-	if (nextCursor && nextCursor.length > LEDGER_REPORT_CURSOR_LIMIT)
-		throw new Error("Ledger report cursor exceeds the production report limit");
-	return {
-		rows: [{ ...result.counts }],
-		complete: nextCursor === null,
-		nextCursor,
-		store: "postgres",
 	};
 }
 

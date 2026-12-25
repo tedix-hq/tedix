@@ -53,7 +53,6 @@ export interface ApprovalRow {
 	/** `expired`: a staged change nobody decided in time. */
 	status:
 		| "pending"
-		| "approved"
 		| "sending"
 		| "unknown"
 		| "denied"

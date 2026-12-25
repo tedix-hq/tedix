@@ -15,7 +15,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"migrate_nonlive_session_stores",
 	"workspace_store_legacy_shapes",
 	"durable_object_inventory",
-	"legacy_ledger_timestamps",
 	"agent_scorecard_query_plan",
 	"runner_usage_query_plan",
 	"legacy_app_metadata_shapes",
@@ -93,40 +92,24 @@ export const ListProductionReportsOutputSchema = z.object({
 	reports: z.array(ProductionReportCatalogEntrySchema),
 });
 
-/** The ledger cursor encrypts a Postgres text primary key, not a UUID. */
-export const LEDGER_REPORT_CURSOR_LIMIT = 4_096;
-const REPORT_CURSOR_LIMIT = 512;
-
-export const RunProductionReportInputSchema = z
-	.strictObject({
-		reportId: ProductionReportIdSchema.describe(
-			"A report id from list_production_reports. Any other value is refused.",
-		),
-		workItemId: z
-			.uuid()
-			.describe(
-				"The Work Item the report is for. Its receipt is posted there.",
-			),
-		attemptId: z
-			.uuid()
-			.describe("The caller's active admitted Attempt on workItemId."),
-		cursor: z
-			.string()
-			.trim()
-			.min(1)
-			.max(LEDGER_REPORT_CURSOR_LIMIT)
-			.optional()
-			.describe("The nextCursor of an earlier call of the same paged report."),
-	})
-	.refine(
-		({ reportId, cursor }) =>
-			reportId === "legacy_ledger_timestamps" ||
-			(cursor?.length ?? 0) <= REPORT_CURSOR_LIMIT,
-		{
-			path: ["cursor"],
-			message: `Cursor must be at most ${REPORT_CURSOR_LIMIT} characters`,
-		},
-	);
+export const RunProductionReportInputSchema = z.strictObject({
+	reportId: ProductionReportIdSchema.describe(
+		"A report id from list_production_reports. Any other value is refused.",
+	),
+	workItemId: z
+		.uuid()
+		.describe("The Work Item the report is for. Its receipt is posted there."),
+	attemptId: z
+		.uuid()
+		.describe("The caller's active admitted Attempt on workItemId."),
+	cursor: z
+		.string()
+		.trim()
+		.min(1)
+		.max(512)
+		.optional()
+		.describe("The nextCursor of an earlier call of the same paged report."),
+});
 
 const ReportCellSchema = z.union([
 	z.string().max(500),

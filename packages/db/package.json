@@ -17,7 +17,6 @@
 		"./queries/unused-table-counts-report": "./src/queries/unused-table-counts-report.ts",
 		"./queries/legacy-cleanup-preflight-reports": "./src/queries/legacy-cleanup-preflight-reports.ts",
 		"./queries/organization-store-census": "./src/queries/organization-store-census.ts",
-		"./queries/tedi-storage-census": "./src/queries/tedi-storage-census.ts",
 		"./queries/routing-calibration": "./src/queries/routing-calibration.ts",
 		"./core-store/client": "./src/core-store/client.ts",
 		"./core-store/cached": "./src/core-store/cached.ts",

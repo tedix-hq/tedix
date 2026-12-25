@@ -85,9 +85,9 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 	},
 	workspace_store_legacy_shapes: {
-		title: "Workspace store schema and older usage rows",
+		title: "Workspace store schema versions",
 		description:
-			"Across every workspace store with stored data: how many were read or unavailable, how many are below the Worker's schema version, and how many finished replies were stored with zero usage and no cost by older runtimes. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
+			"Across every workspace store with stored data: how many were read or unavailable, and how many are below the Worker's schema version. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 10_000,
@@ -101,16 +101,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		source: "cloudflare_api",
 		timeLimitMs: 10_000,
 		pages: true,
-	},
-	legacy_ledger_timestamps: {
-		title: "Conversation history with unreadable timestamps",
-		description:
-			"Counts messages in the primary Postgres ledger whose timestamps the runtime cannot read. Also counts possible sources of timestamps for messages reconstructed from streamed text, separately. Run every page and add the counts; older copies in other stores are outside this report.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 9_000,
-		pages: true,
-		postgresOnly: true,
 	},
 	agent_scorecard_query_plan: {
 		title: "Agent scorecard query plans",

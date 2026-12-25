@@ -377,7 +377,7 @@ interface WorkspaceSchemaSweep {
 	sweepOwnSchemaVersions(objectIds: string[]): Promise<{
 		expectedVersion: number;
 		stores: Array<
-			| { objectId: string; version: number; zeroUsageReplies: number }
+			| { objectId: string; version: number }
 			| { objectId: string; error: "unavailable" }
 		>;
 	}>;
@@ -385,8 +385,8 @@ interface WorkspaceSchemaSweep {
 
 /**
  * Pages through the WORKSPACE namespace's stored objects and reads each
- * store's schema version and zero-usage replies through the workspace
- * Worker. Opening a store applies its pending schema steps.
+ * store's schema version through the workspace Worker. Opening a store
+ * applies its pending schema steps.
  */
 export async function runWorkspaceStoreLegacyShapes(
 	input: ProductionReportRunInput,
@@ -408,7 +408,6 @@ export async function runWorkspaceStoreLegacyShapes(
 		storesRead: 0,
 		storesUnavailable: 0,
 		storesBelowExpectedVersion: 0,
-		zeroUsageReplies: 0,
 		expectedVersion: 0,
 	};
 	for (;;) {
@@ -454,7 +453,6 @@ export async function runWorkspaceStoreLegacyShapes(
 				counts.storesRead++;
 				if (store.version < sweep.expectedVersion)
 					counts.storesBelowExpectedVersion++;
-				counts.zeroUsageReplies += store.zeroUsageReplies;
 			}
 		}
 		const info = isRecord(json.result_info) ? json.result_info : null;
