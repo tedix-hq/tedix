@@ -107,19 +107,14 @@ async function exchangeAccessKey(
 		};
 	}
 	const baseUrl = env.DESCOPE_BASE_URL || "https://auth.tedix.dev";
+	let sessionJwt: string;
 	try {
-		const sessionJwt = await new DescopeAccessKeyExchange({
+		sessionJwt = await new DescopeAccessKeyExchange({
 			descopeAccessKey,
 			descopeProjectId: env.DESCOPE_PROJECT_ID,
 			descopeBaseUrl: baseUrl,
 			timeoutMs: 10_000,
 		}).getToken();
-		const payload = decodeTokenUnsafe(sessionJwt);
-		return {
-			ok: true,
-			rotateAt: tediAccessKeyRotateAt(payload) * 1000,
-			missingScopes: findMissingRuntimeApiScopes(payload),
-		};
 	} catch (err) {
 		return {
 			ok: false,
@@ -127,6 +122,13 @@ async function exchangeAccessKey(
 			retryable: isRetryableExchangeFailure(err),
 		};
 	}
+	// Outside the catch: a key without a rotation deadline is refused, not kept.
+	const payload = decodeTokenUnsafe(sessionJwt);
+	return {
+		ok: true,
+		rotateAt: tediAccessKeyRotateAt(payload) * 1000,
+		missingScopes: findMissingRuntimeApiScopes(payload),
+	};
 }
 
 async function readEncryptedTediSecret(

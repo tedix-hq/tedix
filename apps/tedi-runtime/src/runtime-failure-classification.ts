@@ -76,6 +76,7 @@ const SAFE_FAILURE_NAMES: ReadonlySet<string> = new Set([
 	"TimeoutError",
 	"AbortError",
 	"MissingTediSecretError",
+	"TediAccessKeyRotateAtError",
 	"StateBatchOperationError",
 	"BrowserBudgetExceededError",
 	"WorkspacePathError",

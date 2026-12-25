@@ -149,9 +149,6 @@ async function keyStore(tediId: string, projectId?: string) {
 				return success();
 			};
 		},
-		failRotation() {
-			onRotate = () => new Response("unavailable", { status: 503 });
-		},
 	};
 }
 
@@ -230,18 +227,14 @@ function exchangeResponse(claims: Record<string, unknown> = {}) {
 			exchangeResponse({
 				[TEDI_RUNTIME_API_SCOPES_CLAIM]: TEDI_RUNTIME_API_SCOPES,
 			});
-		const legacy = await keyStore("tedi-legacy-key", "project-test");
-		legacy.failRotation();
+		const undated = await keyStore("tedi-undated-key", "project-test");
+		await assert.rejects(undated.readKey(), {
+			name: "TediAccessKeyRotateAtError",
+		});
 		assert.equal(
-			await legacy.readKey(),
-			"old-key",
-			"keep the key when rotation fails",
-		);
-		await legacy.readKey();
-		assert.equal(
-			legacy.rotations.length,
-			2,
-			"retry rotation for a legacy key without a deadline",
+			undated.rotations.length,
+			0,
+			"a key without a deadline is refused, not rotated",
 		);
 
 		for (const [label, probe] of [

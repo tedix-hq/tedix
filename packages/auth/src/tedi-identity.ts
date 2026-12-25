@@ -97,14 +97,21 @@ export const TEDI_ACCESS_KEY_DEFAULT_TTL_SECONDS = 90 * 24 * 60 * 60;
 export const TEDI_ACCESS_KEY_ROTATION_SECONDS = 60 * 24 * 60 * 60;
 export const TEDI_ACCESS_KEY_ROTATE_AT_CLAIM = "tedixAccessKeyRotateAt";
 
-/** Missing or malformed deadlines migrate legacy keys on their next use. */
+/** Every tedi key is minted with a rotation deadline; one without it is refused. */
+export class TediAccessKeyRotateAtError extends Error {
+	constructor() {
+		super("Tedi access key has no valid rotation deadline");
+		this.name = "TediAccessKeyRotateAtError";
+	}
+}
+
 export function tediAccessKeyRotateAt(
 	payload: Record<string, unknown> | null,
 ): number {
 	const value = payload?.[TEDI_ACCESS_KEY_ROTATE_AT_CLAIM];
-	return typeof value === "number" && Number.isFinite(value) && value > 0
-		? value
-		: 0;
+	if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+		throw new TediAccessKeyRotateAtError();
+	return value;
 }
 
 /**
