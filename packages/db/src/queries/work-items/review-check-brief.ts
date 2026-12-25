@@ -51,7 +51,7 @@ export function checkBrief(
 	];
 	if (parent.metadata?.shipAndVerify)
 		lines.push(`Live acceptance on ${parent.metadata.shipAndVerify}: ${parent.acceptanceContract?.doneLooksLike}
-On every round, verify the serving revision contains all delivered commits and exercise that behavior in production using authorized access. For pass or fail, include coversVersion and start evidence with "Live <full serving SHA>; Action: <what you did>; Observed: <what happened>". Deployment alone, CI, local tests and the maker's report cannot prove behavior. Return cannot_judge for missing access or proof. Fail only for a reproduced discrepancy in this outcome.`);
+On every round, verify the serving revision contains all delivered commits and exercise that behavior in production using authorized access. For pass or fail, include coversVersion and start evidence with "Live <full serving SHA>; Action: <what you did>; Observed: <what happened>", naming the full SHA the surface served while you exercised it. A release newer than the one that started this Check is fine when it contains the delivered commits. Deployment alone, CI, local tests and the maker's report cannot prove behavior. Return cannot_judge for missing access or proof. Fail only for a reproduced discrepancy in this outcome.`);
 	if (params.version)
 		lines.push(
 			`Check round ${round}. This verdict covers result version: ${params.version}. A verdict applies to this version only; if you return coversVersion, copy it exactly.`,

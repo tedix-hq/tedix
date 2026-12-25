@@ -10,7 +10,9 @@ import {
 } from "@tedix/api-contract/schemas/work-run-block";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
+	listOpenLiveReviewCommits,
 	listOpenWorkDeployBlockCommits,
+	recordLiveReviewRevision,
 	releaseWorkDeployBlocks,
 } from "@tedix/db/queries/work-items/deploy-blocks";
 import type { BaseContext } from "../rpc/orpc";
@@ -25,6 +27,7 @@ export async function releaseServingRevisionWaits(
 	now: string,
 ) {
 	let deployment: Awaited<ReturnType<typeof readTedixDeployment>> | undefined;
+	const reviewing = await listOpenLiveReviewCommits(context.db, orgId);
 	for (const surface of SERVING_REVISION_SURFACES) {
 		if (event.surface !== "all" && event.surface !== surface) continue;
 		const waiting = await listOpenWorkDeployBlockCommits(
@@ -34,7 +37,8 @@ export async function releaseServingRevisionWaits(
 			true,
 			event.kind === "release_check",
 		);
-		if (!waiting.length) continue;
+		const reviewed = reviewing.get(surface);
+		if (!waiting.length && !reviewed) continue;
 		deployment ??= await readTedixDeployment(context.env);
 		const sha = deployment.surfaces.find((row) => row.surface === surface)?.sha;
 		if (!sha) continue;
@@ -43,9 +47,18 @@ export async function releaseServingRevisionWaits(
 			orgId,
 			event,
 			sha,
-			waiting,
+			[...new Set([...waiting, ...(reviewed ?? [])])],
 		);
-		if (liveCommits.length)
+		if (reviewed)
+			await recordLiveReviewRevision(context.db, {
+				orgId,
+				surface,
+				repository: event.repository,
+				sha,
+				at: deployment.readAt,
+				liveCommits,
+			});
+		if (waiting.length && liveCommits.length)
 			await releaseWorkDeployBlocks(context.db, {
 				orgId,
 				surface,

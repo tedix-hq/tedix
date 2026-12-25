@@ -223,6 +223,25 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 						  runnerCostMicros >= 0
 						? Math.round(runnerCostMicros)
 						: undefined);
+			if (
+				input.outcome === "succeeded" &&
+				workItem.metadata?.liveReviewReceipt
+			) {
+				const { recordRevisionServedAtHandIn } =
+					await import("../../../services/live-review-revision");
+				// Without this proof the hand-in waits for the next release report.
+				await recordRevisionServedAtHandIn(
+					context,
+					workItem,
+					attempt.startedAt,
+					mergedMetadata.laneResult,
+				).catch((error: unknown) =>
+					console.warn("live review revision read failed", {
+						workItemId: workItem.id,
+						exception: safeExceptionTopology(error),
+					}),
+				);
+			}
 			const settledAt = new Date().toISOString();
 			const attemptSettlement = {
 				orgId: workItem.orgId,

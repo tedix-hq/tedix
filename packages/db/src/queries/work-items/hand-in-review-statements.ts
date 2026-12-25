@@ -11,6 +11,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import { type WorkItem } from "../../schema/work-items";
 import { checkRunComment, type ReviewVerdict } from "./check-statements";
+import type { liveReviewReceiptOf } from "./deploy-blocks";
 import { buildDetachedReviewFixStepStatement } from "./hand-in-detached-review-fix-statement";
 import {
 	originalEvidence,
@@ -59,6 +60,8 @@ export function buildHandInReviewStatements(
 		at: string;
 		winner: SQL;
 		verdict: ReviewVerdict | undefined;
+		/** The recorded deployment of the revision a live verdict observed. */
+		liveReceipt?: ReturnType<typeof liveReviewReceiptOf>;
 		summary?: string;
 	},
 ): { statements: BatchItem<"sqlite">[]; passParent?: WorkItem } {
@@ -238,7 +241,7 @@ export function buildHandInReviewStatements(
 				version: checkedVersion ?? null,
 				checkWorkItemId: item.id,
 				...(parent.metadata?.shipAndVerify
-					? { receipt: item.metadata?.liveReviewReceipt }
+					? { receipt: params.liveReceipt }
 					: {}),
 				at,
 			}

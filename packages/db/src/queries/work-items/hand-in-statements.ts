@@ -19,7 +19,7 @@ import {
 	getScopedWorkItem,
 	isRunStopHeld,
 } from "./factory-state";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { liveReviewOpening, liveReviewReceiptOf } from "./deploy-blocks";
 import { buildHandInItemStatements } from "./hand-in-item-statements";
 import {
 	buildDetachedReviewFixStatement,
@@ -73,39 +73,48 @@ export async function buildHandInStatements(
 	)
 		return { statements: [] };
 	const surface = original?.metadata?.shipAndVerify;
+	let liveReceipt: ReturnType<typeof liveReviewReceiptOf>;
 	if (typeof surface === "string" && verdict) {
 		const version = item.metadata?.reviewVersion;
 		const commitSha =
 			typeof version === "string" &&
 			version.match(/^commits ([a-f0-9]{40})(?:, |$)/)?.[1];
-		const receipt = item.metadata?.liveReviewReceipt;
+		const { startedAt } = attempt;
 		const observed = liveObservationSha(verdict);
+		liveReceipt = observed
+			? liveReviewReceiptOf(item.metadata, {
+					surface,
+					sha: observed,
+					startedAt,
+				})
+			: undefined;
+		const proved = observed
+			? liveReceipt
+			: verdict.verdict === "cannot_judge" &&
+				liveReviewOpening(item.metadata, surface, startedAt);
 		if (!commitSha || version !== item.metadata?.liveReviewVersion) {
 			verdict = {
 				verdict: "cannot_judge",
 				findings: [],
 				missing: "Record the landed commit for the live Check.",
 			};
-		} else if (
-			!isRecord(receipt) ||
-			receipt.surface !== surface ||
-			typeof receipt.sha !== "string" ||
-			typeof receipt.at !== "string" ||
-			receipt.at > attempt.startedAt ||
-			verdict.deploy ||
-			(observed && observed !== receipt.sha)
-		) {
+		} else if (!proved || verdict.deploy) {
+			const unproved =
+				observed && !liveReceipt
+					? `No recorded ${surface} deployment proves that ${observed} was serving ${version} during this Check.`
+					: undefined;
 			verdict =
 				attempt.attemptNumber <= 2
 					? {
 							verdict: "cannot_judge",
 							findings: [],
 							deploy: { commitSha, surface },
+							missing: unproved,
 						}
 					: {
 							verdict: "cannot_judge",
 							findings: [],
-							missing: `Reconcile the ${surface} serving revision with the Ship receipt for ${version} before retrying.`,
+							missing: `${unproved ? `${unproved} ` : ""}Reconcile the ${surface} serving revision with the Ship receipt for ${version} before retrying.`,
 						};
 		}
 	}
@@ -208,6 +217,7 @@ export async function buildHandInStatements(
 		...params,
 		parent,
 		verdict,
+		liveReceipt,
 	});
 	statements.push(...review.statements);
 	return { statements, passParent: review.passParent };

@@ -20,7 +20,10 @@ import { respondToWorkInteraction } from "./interaction-responses";
 import { submitWorkItemEvidence } from "./evidence";
 import { getWorkRunBlockWait } from "./run-block-waits";
 import {
+	listOpenLiveReviewCommits,
 	listOpenWorkDeployBlockCommits,
+	liveReviewReceiptOf,
+	recordLiveReviewRevision,
 	releaseWorkDeployBlocks,
 } from "./deploy-blocks";
 import {
@@ -697,6 +700,114 @@ describe("Work review on hand-in", () => {
 		expect(await children()).toMatchObject([
 			{ id: checkId, dispatchState: "held" },
 		]);
+	});
+
+	it("judges a live Check on the newer recorded revision it observed", async () => {
+		const { db, checkId, original, startCheck, settleCheck } =
+			await handedInCheck({ shipAndVerify: true, startAttempt: false });
+		const [landed, first, newer, unrelated, unrecorded] = [..."abcde"].map(
+			(digit) => digit.repeat(40),
+		) as [string, string, string, string, string];
+		const release = (now: string) =>
+			releaseWorkDeployBlocks(db, {
+				orgId: "org",
+				surface: "os",
+				repository: "example/repo",
+				now,
+				liveCommits: [landed],
+				servingRevision: true,
+				servingSha: first,
+			});
+		const serve = (sha: string, time: string, params = {}) =>
+			recordLiveReviewRevision(db, {
+				orgId: "org",
+				surface: "os",
+				repository: "example/repo",
+				sha,
+				at: `2026-10-01T00:${time}.000Z`,
+				liveCommits: [landed],
+				...params,
+			});
+		const revisions = async () =>
+			(await readWork(db, checkId)).metadata?.liveReviewRevisions;
+		const observe = (number: number, sha: string) =>
+			settleCheck(
+				"succeeded",
+				verdictMetadata({
+					verdict: "pass",
+					coversVersion: `commits ${landed}`,
+					evidence: `Live ${sha}; Action: clicked Next; Observed: next invoice shown`,
+				}),
+				{ number },
+			);
+
+		// A parked Check has no opening receipt, so nothing is recorded for it.
+		await serve(newer, "00:50");
+		expect(await revisions()).toBeUndefined();
+		await release(at);
+		expect(await listOpenLiveReviewCommits(db, "org")).toEqual(
+			new Map([["os", new Set([landed])]]),
+		);
+
+		await startCheck(1);
+		await serve(newer, "01:10", { surface: "api" });
+		await serve(newer, "01:10", { orgId: "other" });
+		await serve(unrelated, "01:20", { liveCommits: [first] });
+		await serve(unrelated, "01:30", { liveCommits: [first] });
+		expect(await revisions()).toEqual([
+			expect.objectContaining({ sha: unrelated, contains: false }),
+		]);
+		// Served, but without the delivered commit.
+		await observe(1, unrelated);
+		expect((await original()).disposition).toBe("accepted");
+
+		await release(at);
+		await startCheck(2);
+		await serve(newer, "01:40");
+		// Named by the Check, but no surface was ever read to serve it.
+		await observe(2, unrecorded);
+		expect((await original()).disposition).toBe("accepted");
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(landed);
+
+		await release(at);
+		await startCheck(3);
+		await observe(3, newer);
+		expect(await original()).toMatchObject({
+			disposition: "completed",
+			metadata: {
+				reviewLastVerdict: {
+					verdict: "pass",
+					receipt: { surface: "os", sha: newer, contains: true },
+				},
+			},
+		});
+	});
+
+	it("does not accept a revision that was replaced before the Attempt started", () => {
+		const row = (sha: string, minute: string) => ({
+			surface: "os",
+			sha,
+			at: `2026-10-01T00:${minute}:00.000Z`,
+			contains: true,
+		});
+		const metadata = {
+			liveReviewReceipt: row("first", "01"),
+			liveReviewRevisions: [
+				row("replaced", "02"),
+				row("current", "03"),
+				row("later", "05"),
+			],
+		};
+		const accepts = (sha: string, surface = "os") =>
+			!!liveReviewReceiptOf(metadata, {
+				surface,
+				sha,
+				startedAt: "2026-10-01T00:04:00.000Z",
+			});
+		expect(
+			["first", "replaced", "current", "later"].map((s) => accepts(s)),
+		).toEqual([false, false, true, true]);
+		expect(accepts("current", "api")).toBe(false);
 	});
 
 	it.each(["pass", "fail"])(

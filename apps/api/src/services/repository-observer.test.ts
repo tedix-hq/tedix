@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { recordRevisionServedAtHandIn } from "./live-review-revision";
 import { observeRepositoryEvent } from "./repository-observer";
 import { repairPathsAllowed } from "./repository-observer-repair";
 
@@ -39,6 +40,8 @@ const recoveryDeps = vi.hoisted(() => ({
 		): Promise<string[]> => [],
 	),
 	releaseBlocks: vi.fn(async (..._args: unknown[]) => {}),
+	liveReviews: vi.fn(async () => new Map<string, Set<string>>()),
+	recordRevision: vi.fn(async (..._args: unknown[]) => {}),
 	pushPage: vi.fn(async (): Promise<unknown[]> => []),
 	policy: vi.fn(async (): Promise<unknown> => null),
 }));
@@ -61,7 +64,12 @@ vi.mock("@tedix/db/queries/projects/crud", () => ({
 		},
 	}),
 }));
-vi.mock("@tedix/db/queries/work-items/deploy-blocks", () => ({
+vi.mock("@tedix/db/queries/work-items/deploy-blocks", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/work-items/deploy-blocks")
+	>()),
+	listOpenLiveReviewCommits: recoveryDeps.liveReviews,
+	recordLiveReviewRevision: recoveryDeps.recordRevision,
 	listOpenWorkDeployBlockCommits: recoveryDeps.deployBlocks,
 	releaseWorkDeployBlocks: recoveryDeps.releaseBlocks,
 }));
@@ -95,6 +103,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	recoveryDeps.deployBlocks.mockResolvedValue([]);
 	recoveryDeps.policy.mockResolvedValue(null);
+	recoveryDeps.liveReviews.mockResolvedValue(new Map());
 	vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
 });
 
@@ -175,6 +184,89 @@ it.each(["ship_green", "release_check"] as const)(
 		]);
 	},
 );
+
+it("records the newer revision for a running live Check with no open wait", async () => {
+	const landed = "a".repeat(40);
+	const osHead = "b".repeat(40);
+	recoveryDeps.liveReviews.mockResolvedValue(
+		new Map([["os", new Set([landed])]]),
+	);
+	let status = "ahead";
+	vi.stubGlobal("fetch", async (url: string) =>
+		Response.json(
+			url === "https://os.example/version.json"
+				? { sha: osHead }
+				: { status, merge_base_commit: { sha: landed } },
+		),
+	);
+	await observe({ kind: "release_check", surface: "all" });
+	status = "diverged";
+	await observe({ kind: "ship_green", surface: "os" });
+	const recorded = { surface: "os", sha: osHead, repository: "example/repo" };
+	expect(
+		recoveryDeps.recordRevision.mock.calls.map(([, revision]) => revision),
+	).toEqual([
+		expect.objectContaining({ ...recorded, liveCommits: [landed] }),
+		expect.objectContaining({ ...recorded, liveCommits: [] }),
+	]);
+	expect(recoveryDeps.releaseBlocks).not.toHaveBeenCalled();
+});
+
+it("proves a revision at hand-in only when the surface serves it", async () => {
+	const landed = "a".repeat(40);
+	const osHead = "b".repeat(40);
+	const compared: string[] = [];
+	vi.stubGlobal("fetch", async (url: string) => {
+		if (url === "https://os.example/version.json")
+			return Response.json({ sha: osHead });
+		compared.push(url);
+		return Response.json({
+			status: "ahead",
+			merge_base_commit: { sha: landed },
+		});
+	});
+	const version = `commits ${landed}`;
+	const check = {
+		id: "check",
+		orgId: "org-example",
+		metadata: {
+			liveReviewSurface: "os",
+			liveReviewVersion: version,
+			liveReviewReceipt: {
+				surface: "os",
+				sha: landed,
+				at: "2026-10-01T00:00:00.000Z",
+				repository: "example/repo",
+			},
+		},
+	} as unknown as Parameters<typeof recordRevisionServedAtHandIn>[1];
+	const handIn = (sha: string) =>
+		recordRevisionServedAtHandIn(
+			observerContext,
+			check,
+			"2026-10-01T00:01:00.000Z",
+			{
+				outcome: "review_verdict",
+				verdict: "pass",
+				coversVersion: version,
+				evidence: `Live ${sha}; Action: opened Work; Observed: rows shown`,
+			},
+		);
+	await handIn("c".repeat(40));
+	await handIn(landed);
+	expect(compared).toEqual([]);
+	expect(recoveryDeps.recordRevision).not.toHaveBeenCalled();
+	await handIn(osHead);
+	expect(recoveryDeps.recordRevision).toHaveBeenCalledExactlyOnceWith(
+		observerContext.db,
+		expect.objectContaining({
+			workItemId: "check",
+			surface: "os",
+			sha: osHead,
+			liveCommits: [landed],
+		}),
+	);
+});
 
 it("releases every deploy blocker the green deploy contains, past any page or comparison cap", async () => {
 	const open = Array.from({ length: 30 }, (_, n) => sha(n + 1));

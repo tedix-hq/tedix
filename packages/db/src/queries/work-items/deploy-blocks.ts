@@ -14,6 +14,8 @@ import {
 } from "@tedix/api-contract/schemas/work-run-block";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { WorkItem } from "../../schema/work-items";
 import { recordObservedWorkDeployments } from "./events";
 
 const independentSurfaces = [
@@ -184,11 +186,155 @@ export async function releaseWorkDeployBlocks(
 		.set({
 			metadata: servingSha
 				? sql`CASE WHEN ${liveVersion} IS NULL THEN ${releasedBlock}
-				ELSE ${jsonWrite(releasedBlock, ["liveReviewReceipt"], { surface: event.surface, sha: servingSha, at: event.now })} END`
+				ELSE ${jsonWrite(releasedBlock, ["liveReviewReceipt"], { surface: event.surface, sha: servingSha, at: event.now, repository: event.repository })} END`
 				: releasedBlock,
 		})
 		.where(matches)
 		.returning({ id: items.id });
 	for (const { id } of released)
 		announceCommittedWorkItemChange(event.orgId, id);
+}
+
+/** Kept per Check. One Attempt spans far fewer releases than this. */
+const LIVE_REVISION_LIMIT = 50;
+
+/** The delivered commits of each open live Check, by the surface it reads. */
+export async function listOpenLiveReviewCommits(
+	db: DbQueryClient,
+	orgId: string,
+) {
+	const items = workItems;
+	const surface = jsonRead(items.metadata, ["liveReviewReceipt", "surface"]);
+	const rows = await db
+		.select({
+			surface: sql<string>`${surface}`.as("surface"),
+			version:
+				sql<string>`${jsonRead(items.metadata, ["liveReviewVersion"])}`.as(
+					"version",
+				),
+		})
+		.from(items)
+		.where(
+			and(
+				eq(items.orgId, orgId),
+				eq(items.disposition, "accepted"),
+				sql`${jsonRead(items.metadata, ["liveReviewVersion"])} IS NOT NULL`,
+				sql`${surface} IS NOT NULL`,
+			),
+		);
+	const commits = new Map<string, Set<string>>();
+	for (const row of rows) {
+		const known = commits.get(row.surface) ?? new Set<string>();
+		for (const sha of row.version.match(/\b[a-f0-9]{40}\b/g) ?? [])
+			known.add(sha);
+		commits.set(row.surface, known);
+	}
+	return commits;
+}
+
+/**
+ * Main moves faster than a Check. Add the revision a surface was just read to
+ * serve to the history of its open live Checks. The caller reads the surface's
+ * own version endpoint and proves which delivered commits the revision
+ * contains; a revision missing any of them is kept too, because it ends the
+ * time the one before it was served.
+ */
+export async function recordLiveReviewRevision(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		surface: string;
+		repository: string;
+		sha: string;
+		/** When the surface answered. */
+		at: string;
+		liveCommits: readonly string[];
+		workItemId?: string;
+	},
+) {
+	const items = workItems;
+	const { surface, repository, sha, at } = params;
+	const version = jsonRead(items.metadata, ["liveReviewVersion"]);
+	const last = (name: string) =>
+		jsonRead(items.metadata, ["liveReviewRevisions", "-1", name]);
+	const contains = sql`(string_to_array(substr(${version}, 9), ', ') <@ ${pgTextArray(params.liveCommits)}::text[])`;
+	const entry = sql`${JSON.stringify({ surface, sha, at, repository })}::text::jsonb || jsonb_build_object('contains', ${contains})`;
+	const revisions = sql`coalesce(${jsonRead(items.metadata, ["liveReviewRevisions"], "json")}, '[]'::jsonb) || jsonb_build_array(${entry})`;
+	await db
+		.update(items)
+		.set({
+			metadata: sql`jsonb_set(${items.metadata}, '{liveReviewRevisions}', jsonb_path_query_array(${revisions}, ${sql.raw(`'$[last - ${LIVE_REVISION_LIMIT - 1} to last]'`)}))`,
+		})
+		.where(
+			and(
+				eq(items.orgId, params.orgId),
+				eq(items.disposition, "accepted"),
+				params.workItemId ? eq(items.id, params.workItemId) : undefined,
+				sql`${version} IS NOT NULL`,
+				sql`${jsonRead(items.metadata, ["liveReviewReceipt", "surface"])} = ${surface}`,
+				sql`(${last("sha")} IS DISTINCT FROM ${sha} OR ${last("contains")} IS DISTINCT FROM ${contains}::text)`,
+			),
+		);
+}
+
+type LiveReviewReceipt = {
+	surface: string;
+	sha: string;
+	at: string;
+	repository?: string;
+	contains?: boolean;
+};
+
+function isReceipt(
+	value: unknown,
+	surface: string,
+): value is LiveReviewReceipt {
+	return (
+		isRecord(value) &&
+		value.surface === surface &&
+		typeof value.sha === "string" &&
+		typeof value.at === "string"
+	);
+}
+
+/** The receipt that let a live Check start; the Attempt must begin after it. */
+export function liveReviewOpening(
+	metadata: WorkItem["metadata"],
+	surface: string,
+	startedAt: string,
+): LiveReviewReceipt | undefined {
+	const receipt = metadata?.liveReviewReceipt;
+	return isReceipt(receipt, surface) &&
+		Date.parse(receipt.at) <= Date.parse(startedAt)
+		? receipt
+		: undefined;
+}
+
+/**
+ * The recorded receipt for the revision a Check says it observed. It must
+ * contain every delivered commit and have been served during the Attempt: one
+ * already replaced when the Attempt started cannot be what the Check saw.
+ */
+export function liveReviewReceiptOf(
+	metadata: WorkItem["metadata"],
+	observed: { surface: string; sha: string; startedAt: string },
+): LiveReviewReceipt | undefined {
+	const { surface, sha, startedAt } = observed;
+	const opening = liveReviewOpening(metadata, surface, startedAt);
+	if (!opening) return;
+	const recorded: unknown = metadata?.liveReviewRevisions;
+	const served = [
+		{ ...opening, contains: true },
+		...(Array.isArray(recorded) ? recorded : []).filter((row) =>
+			isReceipt(row, surface),
+		),
+	].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+	return served.find((row, index) => {
+		const next = served[index + 1];
+		return (
+			row.sha === sha &&
+			row.contains === true &&
+			(!next || Date.parse(next.at) > Date.parse(startedAt))
+		);
+	});
 }
