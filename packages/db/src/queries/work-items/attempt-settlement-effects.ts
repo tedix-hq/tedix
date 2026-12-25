@@ -122,6 +122,14 @@ export function runnerRecoveryStatements(
 ) {
 	const q = workInteractions;
 	const fence = crypto.randomUUID();
+	const capability = sql`trim(lower(regexp_replace(a.metadata #>> '{laneResult,blocked,capability}', '[:_. -]+', ' ', 'g')))`;
+	const harness = prior.externalSessionKey?.split(":", 1)[0] ?? "";
+	const lane = harness.toLowerCase().replace(/[:_. -]+/g, " ") + " ";
+	// Strip a named harness only when the successful run proves that harness works.
+	const fault = sql`CASE WHEN starts_with(${capability}, ${lane})
+		THEN substr(${capability}, ${lane.length + 1})
+		WHEN ${harness === "claude-code"} AND starts_with(${capability}, 'claude ')
+		THEN substr(${capability}, 8) ELSE ${capability} END`;
 	return [
 		db
 			.update(q)
@@ -148,8 +156,7 @@ export function runnerRecoveryStatements(
 				AND split_part(a.external_session_key, ':', 1) = split_part(${prior.externalSessionKey}, ':', 1)
 				AND a.outcome = 'cancelled' AND a.metadata #>> '{laneResult,outcome}' = 'blocked'
 				AND a.metadata #>> '{laneResult,blocked,kind}' = 'capability'
-				AND lower(regexp_replace(a.metadata #>> '{laneResult,blocked,capability}', '[:_. -]+', ' ', 'g'))
-					~ '^(runner |dispatcher |tedix cli |lane )?(expired sign in|sign in expired|missing checkout|checkout missing|credential store version( mismatch)?)$')`,
+				AND ${fault} ~ '^(runner |dispatcher |tedix cli |lane )?(expired sign in|sign in expired|missing (source )?checkout|(source )?checkout missing|(newer )?credential store version( mismatch)?)$')`,
 				),
 			),
 		db

@@ -140,7 +140,7 @@ export function evaluateWorkItemReadiness(
 					: "run_blocked"
 				: "deferred";
 		}
-	} else if (facts.reassignmentWait) {
+	} else if (item.executorId === "any-local" && facts.reassignmentWait) {
 		state = "evaluation_required";
 		detail = facts.reassignmentWait;
 	}

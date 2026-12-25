@@ -224,6 +224,7 @@ export async function steerRun(
 			)
 		: undefined;
 	const verificationInstruction =
+		"For a fault in this runner itself, report capability 'runner:expired-sign-in', 'runner:missing-checkout' or 'runner:credential-store-version' as applicable. A later success on this lane clears that handoff. Name the specific provider or project instead for missing external access. " +
 		"For missing controls report capability 'browser' or 'computer-use' exactly, with details in note. If controls work but the designated test environment is missing, report 'demo-web' or 'demo-desktop' instead. Never treat a missing grant or consent as a missing control. " +
 		"Agents own testing and verification. Do console and dashboard proof steps yourself with authorized browser or computer use, or route them to an agent that has that access. This includes clicking controls, submitting test answers on test accounts, and collecting proof. Never ask the owner to run a test, supply a test answer, or collect evidence. Only sign-in, consent and MFA go to the person in a verification flow; never act as them. Use test identities or a scoped verification tool for owner-only surfaces. If no authorized verification path is available, report the missing capability rather than turning the test into an owner question.";
 	const localResearch =
