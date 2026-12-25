@@ -124,7 +124,13 @@ export const AttemptOutcomeSummaryRowSchema = z.object({
 	rejected: z.number().int().nonnegative(),
 	cancelled: z.number().int().nonnegative(),
 	expired: z.number().int().nonnegative(),
-	reworked: z.number().int().nonnegative(),
+	reworked: z
+		.number()
+		.int()
+		.nonnegative()
+		.describe(
+			"Attempts that handed in a result a later Attempt had to redo. A retry after a run that broke or expired is not counted.",
+		),
 	decidedByClef: z.number().int().nonnegative(),
 	decidedByRules: z.number().int().nonnegative(),
 	decidedByExplore: z.number().int().nonnegative(),

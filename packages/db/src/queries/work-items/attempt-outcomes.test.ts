@@ -1358,7 +1358,7 @@ describe("attempt outcome records", () => {
 	});
 
 	it("lists the rejection reason and marks only the earlier outcome as reworked on retry", async () => {
-		const { db, seedWork } = await postgresFixture();
+		const { db, seedWork, insertOutcomes } = await postgresFixture();
 		await seedWork("work", { admissions: ["a1", "a2"] });
 		const reason =
 			"Accepted outcome incomplete: production verification is pending.";
@@ -1403,6 +1403,30 @@ describe("attempt outcome records", () => {
 		expect(await outcomeRows()).toMatchObject([
 			{ attemptId: rejected.id, reworkedAt: retriedAt },
 			{ attemptId: second.attempt.id, reworkedAt: null },
+		]);
+
+		// A retry after a run that delivered nothing is not rework, and the
+		// report names the tedi that ran.
+		await insertOutcomes(
+			(["expired", "failed", "waiting_on_user"] as const).map((outcome) => ({
+				id: outcome,
+				outcome,
+				reworkedAt: retriedAt,
+			})),
+		);
+		const report = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			includeReportMetrics: true,
+		});
+		expect(
+			report.rows.map(({ model, attempts, reworked }) => ({
+				model,
+				attempts,
+				reworked,
+			})),
+		).toEqual([
+			{ model: "worker", attempts: 3, reworked: 0 },
+			{ model: "worker", attempts: 2, reworked: 1 },
 		]);
 	});
 });

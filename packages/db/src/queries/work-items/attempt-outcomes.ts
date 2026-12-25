@@ -14,11 +14,13 @@
  * decider), usage (tokens, committed and estimated cost), wall time, and the
  * outcome. Failure provenance remains on the original Attempt.
  * `reworked_at` is stamped when a later Attempt is admitted on the same Work
- * Item — the rework-or-reopen signal.
+ * Item. After a run that handed in a result that is rework; after a run that
+ * broke, expired or waited it is only a retry.
  */
 
 import { and, desc, eq, gte, lte, ne, sql, type SQL } from "drizzle-orm";
 import {
+	tedis,
 	workAttemptOutcomes as outcomes,
 	workItems as items,
 	workInteractions as interactions,
@@ -56,7 +58,7 @@ export interface WorkAttemptOutcomeSummaryRow {
 	successRate: number;
 	/** `(succeeded + landed_unverified) / attempts`. */
 	landedRate: number;
-	/** Share of rows a later Attempt marked reworked. */
+	/** Share of Attempts whose handed-in result a later Attempt had to redo. */
 	reworkRate: number;
 	/** Reported spend over succeeded Attempts divided by their count. */
 	costPerSuccessMicros: number | null;
@@ -156,11 +158,23 @@ export async function summarizeWorkAttemptOutcomes(
 						.as("g_report_person_seconds"),
 			}
 		: undefined;
+	// A tedi's own runs record no model. The report names the tedi, as a runner
+	// that hands Work to a tedi already does, so its runs are not anonymous.
+	const reportModel = sql<string | null>`coalesce(${outcomes.model}, (${db
+		.select({ slug: tedis.slug })
+		.from(tedis).where(sql`${outcomes.executorType} = 'tedi'
+			and ${tedis.organizationId} = ${outcomes.orgId}
+			and ${tedis.id} = ${outcomes.executorId}`)}))`;
+	const modelGroup = params.includeReportMetrics
+		? sql.raw("g_report_model")
+		: outcomes.model;
 	const attemptSummary = db
 		.select({
 			workKind: outcomes.workKind,
 			tool: outcomes.tool,
-			model: outcomes.model,
+			model: params.includeReportMetrics
+				? reportModel.as("g_report_model")
+				: outcomes.model,
 			effort: outcomes.effort,
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
 			succeeded:
@@ -192,7 +206,7 @@ export async function summarizeWorkAttemptOutcomes(
 					.mapWith(Number)
 					.as("g_expired"),
 			reworked:
-				sql<number>`sum(case when ${outcomes.reworkedAt} is not null then 1 else 0 end)`
+				sql<number>`sum(case when ${outcomes.reworkedAt} is not null and ${outcomes.outcome} in ('succeeded', 'landed_unverified', 'rejected') then 1 else 0 end)`
 					.mapWith(Number)
 					.as("g_reworked"),
 			decidedByClef:
@@ -300,12 +314,12 @@ export async function summarizeWorkAttemptOutcomes(
 				params.until ? lte(outcomes.finishedAt, params.until) : undefined,
 			),
 		)
-		.groupBy(outcomes.workKind, outcomes.tool, outcomes.model, outcomes.effort)
+		.groupBy(outcomes.workKind, outcomes.tool, modelGroup, outcomes.effort)
 		.orderBy(
 			desc(sql`count(*)`),
 			outcomes.workKind,
 			outcomes.tool,
-			outcomes.model,
+			modelGroup,
 			outcomes.effort,
 		)
 		.limit(limit);

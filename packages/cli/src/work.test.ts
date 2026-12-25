@@ -1084,10 +1084,10 @@ test("work outcomes sends its filters and prints one row per bucket", async () =
 		succeeded: 3,
 		landedUnverified: 0,
 		waitingOnUser: 0,
-		failed: 1,
+		failed: 0,
 		rejected: 0,
 		cancelled: 0,
-		expired: 0,
+		expired: 1,
 		reworked: 1,
 		decidedByClef: 0,
 		decidedByRules: 4,
@@ -1139,7 +1139,7 @@ test("work outcomes sends its filters and prints one row per bucket", async () =
 		})})`,
 	]);
 	expect(result.out[1]).toMatch(
-		/^coding\s+codex\s+gpt\s+—\s+4\s+75%\s+75%\s+25%\s+\$3\.00\s+\$1\.00\s+2m 5s$/,
+		/^coding\s+codex\s+gpt\s+—\s+4\s+75%\s+75%\s+25%\s+25%\s+\$3\.00\s+\$1\.00\s+2m 5s$/,
 	);
 });
 

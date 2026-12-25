@@ -157,7 +157,8 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
            · scorecard [--json] (tedi and runner activity over the last 24 hours)
            · outcomes [--project <id>] [--kind <kind>] [--since <duration|iso>]
                 [--until <duration|iso>] [--limit <n>] [--json] (finished Attempts by task
-                kind, tool and model: success, landed and rework rates, cost and time per success)
+                kind, tool and model: success, landed, expired and rework
+                rates, cost and time per success; a retry after a broken run is not rework)
            · lead-time [--project <id> [--epic <id>] | --objective <id>] [--json]
              (median Work lead time, last 7 days against the 7 before; the organization by default)
            In a terminal, list and find shorten titles to fit the width; piped output keeps
