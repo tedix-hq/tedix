@@ -21,11 +21,8 @@ export interface GatewayCallUsage {
 }
 
 /**
- * Put the organization's key on a request to its own gateway. A Cloudflare
- * AI Gateway takes the Cloudflare API token as the bearer key (stored keys or
- * unified billing pay the upstream) and, when the gateway requires
- * authentication, as `cf-aig-authorization` too. Tedix's own gateway headers
- * never leave for a customer gateway.
+ * Cloudflare authenticates the gateway token separately from the upstream
+ * provider. An Authorization header would override the gateway's stored key.
  */
 export function applyGatewayKey(
 	headers: Headers,
@@ -37,9 +34,12 @@ export function applyGatewayKey(
 		if (name.startsWith("cf-aig-")) headers.delete(name);
 	headers.delete("api-key");
 	headers.delete("x-api-key");
-	headers.set("authorization", `Bearer ${apiKey}`);
-	if (new URL(url).hostname === "gateway.ai.cloudflare.com")
+	if (new URL(url).hostname === "gateway.ai.cloudflare.com") {
+		headers.delete("authorization");
 		headers.set("cf-aig-authorization", `Bearer ${apiKey}`);
+	} else {
+		headers.set("authorization", `Bearer ${apiKey}`);
+	}
 	// The gateway's own extra headers (OpenRouter `X-Title`, Portkey config).
 	// They never replace the key headers set above.
 	for (const [name, value] of Object.entries(extraHeaders ?? {})) {

@@ -40,6 +40,18 @@ it("sends completions to the gateway URL without its trailing slashes", async ()
 	}
 });
 
+it("authenticates to Cloudflare without overriding the stored upstream key", () => {
+	const headers = new Headers({ Authorization: "Bearer sdk-placeholder" });
+	applyGatewayKey(
+		headers,
+		"https://gateway.ai.cloudflare.com/v1/account/team/compat/chat/completions",
+		"gateway-token",
+		{ Authorization: "Bearer extra" },
+	);
+	expect(headers.get("cf-aig-authorization")).toBe("Bearer gateway-token");
+	expect(headers.has("authorization")).toBe(false);
+});
+
 it("adds the gateway's extra headers but never lets them replace the key", () => {
 	const headers = new Headers();
 	applyGatewayKey(
