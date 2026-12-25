@@ -103,7 +103,9 @@ for API parity, and 30 seconds for an authorization read. Once the one-minute
 load exceeds the core count, these budgets grow with load per core, up to four
 times, subject to their enclosing command's deadline. Each authorization pass
 is capped at three minutes, and the gate lock waits up to 30 seconds. A shared
-gate timeout leaves the candidate's tickets queued. The next candidate runs its
+gate timeout leaves the candidate's tickets queued. A single-lane push whose
+20-second `git fetch` or `git rebase` times out also keeps its ticket and
+place. After five such retries the next timeout refuses it. The next candidate runs its
 full checks and both live authorization passes.
 
 Every lock hold appends its duration to

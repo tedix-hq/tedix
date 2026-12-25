@@ -147,7 +147,9 @@ export type PushRefusal =
 	| { reason: "gate"; verdict: GateVerdict }
 	| { reason: "dependencies" }
 	| { reason: "fetch" }
+	| { reason: "git-timeout"; command: string; tries: number }
 	| { reason: "conflict" }
+	| { reason: "rebase-unrestored" }
 	| { reason: "replaced-history" }
 	| { reason: "expected-main" }
 	| { reason: "checkout-changed" }
@@ -200,8 +202,12 @@ export function refusalSentence(refusal: PushRefusal): string {
 			return "Push refused: the pre-push checks could not load their dependencies; run bun install --frozen-lockfile, then bun run push again.";
 		case "fetch":
 			return "Push refused: origin/main could not be fetched or checked out; check the network, then run bun run push again.";
+		case "git-timeout":
+			return `Push refused: ${refusal.command} timed out on the last of ${refusal.tries} tries to bring this change onto origin/main, so nothing was checked or pushed; the machine or the network is slow, not the change, so run bun run push again later.`;
 		case "conflict":
 			return "Push refused: this change conflicts with origin/main or with a change published just before it; rebase onto origin/main, resolve the conflict, then run bun run push again.";
+		case "rebase-unrestored":
+			return "Push refused: git rebase timed out and this checkout could not be put back as it was; run git status, finish or abort the rebase, then run bun run push again.";
 		case "replaced-history":
 			return "Push refused: this checkout shares no history with origin/main, whose history was replaced; never rebase or merge it, make a fresh checkout of origin/main and re-apply only your own change there.";
 		case "expected-main":

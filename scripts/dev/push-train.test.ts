@@ -9,9 +9,11 @@ import {
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	cpSync,
 	existsSync,
 	mkdtempSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
@@ -572,4 +574,84 @@ test("conditional automated pushes refuse a moved main before running a gate", (
 	expect(result.status).toBe(1);
 	expect(git(f.remote, "rev-parse", "main")).toBe(base);
 	expect(existsSync(join(f.root, "pushes"))).toBe(false);
+});
+
+describe("a single-lane push whose git step times out", () => {
+	/** Runs the real queue with a shorter Git limit and no pause between holds. */
+	const push = (f: TrainFixture, gitTimeoutMs: number, path = env.PATH) => {
+		const queue = join(f.root, "queue");
+		for (const dir of ["dev", "ci", "oss"])
+			cpSync(resolve(import.meta.dirname, "..", dir), join(queue, dir), {
+				recursive: true,
+			});
+		for (const [file, from, to] of [
+			[
+				"push-timeout.ts",
+				"GIT_TIMEOUT_MS = 20_000",
+				`GIT_TIMEOUT_MS = ${gitTimeoutMs}`,
+			],
+			["push-queue.ts", "REQUEUE_PAUSE_MS = 5000", "REQUEUE_PAUSE_MS = 0"],
+		] as const) {
+			const source = readFileSync(join(queue, "dev", file), "utf8");
+			expect(source).toContain(from);
+			writeFileSync(join(queue, "dev", file), source.replace(from, to));
+		}
+		return spawnSync(process.execPath, [join(queue, "dev/push-queue.ts")], {
+			cwd: f.tickets[0]!.lane.cwd,
+			env: { ...env, PATH: path, TEDIX_PUSH_QUEUE_SNAPSHOT: "fixture" },
+			encoding: "utf8",
+		});
+	};
+
+	test("a fetch that never answers is retried five times, then refused", () => {
+		const f = fixture(1);
+		const base = git(f.remote, "rev-parse", "main");
+		const bin = join(f.root, "bin");
+		mkdirSync(bin);
+		writeFileSync(
+			join(bin, "git"),
+			`#!/bin/sh
+if [ "$1" = fetch ]; then echo x >> '${f.root}/fetches'; exec sleep 60; fi
+PATH='${env.PATH}' exec git "$@"
+`,
+			{ mode: 0o755 },
+		);
+		const result = push(f, 1000, `${bin}:${env.PATH}`);
+		expect(result.status).toBe(1);
+		expect(result.stdout.match(/git fetch timed out \(retry/g)).toHaveLength(5);
+		expect(result.stderr).toContain(
+			"Push refused: git fetch timed out on the last of 6 tries",
+		);
+		expect(readFileSync(join(f.root, "fetches"), "utf8")).toBe("x\n".repeat(6));
+		expect(git(f.remote, "rev-parse", "main")).toBe(base);
+		expect(readdirSync(join(f.common, "push-queue"))).toEqual([]);
+	}, 60_000);
+
+	test("a rebase killed halfway through its checkout lands on the retry", () => {
+		const f = fixture(1);
+		const { cwd } = f.tickets[0]!.lane;
+		const hang = join(f.root, "hang");
+		// Main adds a file before the one whose checkout hangs, so the killed
+		// rebase leaves both an index lock and a file the retry must replace.
+		git(
+			f.repo,
+			"config",
+			"filter.hang.smudge",
+			`sh -c 'if rm "${hang}" 2>/dev/null; then sleep 60; fi; cat'`,
+		);
+		writeFileSync(join(f.repo, ".gitattributes"), "z-slow filter=hang\n");
+		writeFileSync(join(f.repo, "a-new"), "from main\n");
+		writeFileSync(join(f.repo, "z-slow"), "slow\n");
+		git(f.repo, "add", ".");
+		git(f.repo, "commit", "-m", "main advanced");
+		git(f.repo, "push", "origin", "main");
+		writeFileSync(join(cwd, "notes"), "untracked\n");
+		writeFileSync(hang, "");
+		const result = push(f, 5000);
+		expect(result.stdout).toContain("git rebase timed out (retry 1/5)");
+		expect(result.status).toBe(0);
+		expect(git(f.remote, "show", "main:file-0")).toBe("0");
+		expect(git(f.remote, "show", "main:a-new")).toBe("from main");
+		expect(git(cwd, "status", "--porcelain")).toBe("?? notes");
+	}, 60_000);
 });

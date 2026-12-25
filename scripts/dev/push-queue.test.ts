@@ -96,6 +96,7 @@ test.each([
 				"dev/push-gate-timing.ts",
 				"dev/push-queue-history.ts",
 				"dev/push-queue.ts",
+				"dev/push-rebase.ts",
 				"dev/push-ticket.ts",
 				"dev/push-timeout.py",
 				"dev/push-timeout.ts",

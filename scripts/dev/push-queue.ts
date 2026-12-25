@@ -14,8 +14,10 @@
  * them (skipping, not stopping at, incompatible ones) in a temporary worktree
  * and pushes once through the same hook. Conflicting lanes are left out and
  * retried alone; a rejected candidate is split in halves and re-gated. A
- * single ticket keeps the original rebase/push path. Waiting sessions print
- * their place and an estimate from recent lock holds (push-queue-history.jsonl).
+ * single ticket keeps the original rebase/push path; when its fetch or rebase
+ * times out it keeps its place and retries up to five times. Waiting sessions
+ * print their place and an estimate from recent lock holds
+ * (push-queue-history.jsonl).
  *
  * Previous failures are diagnostic history, never a reason to skip new gates.
  * Every refusal ends with one sentence that says what stopped this push and
@@ -63,6 +65,7 @@ import {
 } from "./push-authorization";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { fetchPushMain } from "./push-fetch";
+import { rebaseOntoMain } from "./push-rebase";
 import {
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
@@ -116,6 +119,8 @@ const REQUEUE_PAUSE_MS = 5000;
 /** How often a waiting runner lane asks its own CLI whether its run ended. */
 const RUN_CHECK_MS = 2 * 60_000;
 const MAX_RETRIES = 2;
+/** How often one ticket goes back in the queue after its fetch or rebase timed out. */
+const MAX_GIT_TIMEOUT_RETRIES = 5;
 export const GC_EVERY_MS = 24 * 60 * 60 * 1000;
 
 export function ticketKey(cwd: string): string {
@@ -221,7 +226,7 @@ export function sharesHistoryWithMain(cwd = process.cwd()): boolean {
 function fetchAndRebase(
 	deadline: number,
 	expectedMain?: string,
-): "ready" | "expired" | "failed" {
+): "ready" | "expired" | "failed" | { timedOut: "git fetch" | "git rebase" } {
 	if (Date.now() >= deadline) return "expired";
 	const fetch = fetchPushMain(
 		process.cwd(),
@@ -229,7 +234,8 @@ function fetchAndRebase(
 		Math.min(deadline, Date.now() + GIT_TIMEOUT_MS),
 	);
 	if (fetch.stderr) process.stderr.write(fetch.stderr);
-	if (fetch.status === TIMED_OUT && Date.now() >= deadline) return "expired";
+	if (fetch.status === TIMED_OUT)
+		return Date.now() >= deadline ? "expired" : { timedOut: "git fetch" };
 	if (fetch.status !== 0) {
 		if (fetch.error) console.error(fetch.error.message);
 		console.error(refusalSentence({ reason: "fetch" }));
@@ -244,24 +250,16 @@ function fetchAndRebase(
 		return "failed";
 	}
 	if (Date.now() >= deadline) return "expired";
-	const rebase = runBounded(
-		["git", "rebase", "origin/main"],
+	const rebase = rebaseOntoMain(
 		Math.min(GIT_TIMEOUT_MS, deadline - Date.now()),
-		{
-			encoding: "utf8",
-			stdio: "inherit",
-		},
 	);
-	if (rebase.status === 0) return "ready";
-	git(["rebase", "--abort"]);
-	if (rebase.status === TIMED_OUT && Date.now() >= deadline) return "expired";
+	if (rebase === "ready") return "ready";
+	if (rebase === "timed-out")
+		return Date.now() >= deadline ? "expired" : { timedOut: "git rebase" };
 	console.error(
-		rebase.status === TIMED_OUT
-			? refusalSentence({
-					reason: "gate",
-					verdict: { kind: "infrastructure", gate: "rebase" },
-				})
-			: refusalSentence({ reason: "conflict" }),
+		refusalSentence({
+			reason: rebase === "conflict" ? "conflict" : "rebase-unrestored",
+		}),
 	);
 	return "failed";
 }
@@ -559,6 +557,7 @@ async function main() {
 	};
 	let expectedHead = head.out;
 	let recoveringTrain = false;
+	let gitTimeouts = 0;
 	queue: for (;;) {
 		await waitForLock();
 		held = true;
@@ -681,6 +680,22 @@ async function main() {
 			if (integration === "failed") process.exit(1);
 			if (integration === "expired") {
 				await requeue("queue hold expired");
+				continue queue;
+			}
+			if (integration !== "ready") {
+				if (gitTimeouts++ === MAX_GIT_TIMEOUT_RETRIES) {
+					console.error(
+						refusalSentence({
+							reason: "git-timeout",
+							command: integration.timedOut,
+							tries: gitTimeouts,
+						}),
+					);
+					process.exit(1);
+				}
+				await requeue(
+					`${integration.timedOut} timed out (retry ${gitTimeouts}/${MAX_GIT_TIMEOUT_RETRIES})`,
+				);
 				continue queue;
 			}
 			const rebased = git(["rev-parse", "HEAD"]);
