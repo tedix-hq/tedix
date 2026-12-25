@@ -1,5 +1,7 @@
 import { execFile, type ExecFileOptions } from "node:child_process";
 
+const COMMAND_DRAIN_MS = 5_000;
+
 /** Keep process deadlines off the event loop that renews Work leases. */
 export function laneCommand(
 	command: string,
@@ -7,6 +9,7 @@ export function laneCommand(
 	options: ExecFileOptions = {},
 	input?: string,
 ) {
+	const { timeout = 0, ...execOptions } = options;
 	return new Promise<{
 		status: number | null;
 		signal: NodeJS.Signals | null;
@@ -14,11 +17,13 @@ export function laneCommand(
 		stdout: string;
 		stderr: string;
 	}>((resolve) => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		const child = execFile(
 			command,
 			args,
-			{ ...options, encoding: "utf8" },
+			{ ...execOptions, encoding: "utf8" },
 			(error, stdout, stderr) => {
+				clearTimeout(timer);
 				const failure = error as
 					| (NodeJS.ErrnoException & {
 							killed?: boolean;
@@ -46,6 +51,17 @@ export function laneCommand(
 				});
 			},
 		);
+		if (timeout > 0) {
+			// Signal first so a command finishing at the deadline can still
+			// deliver its output. Bound the wait for descendants holding pipes.
+			timer = setTimeout(() => {
+				child.kill(execOptions.killSignal);
+				timer = setTimeout(() => {
+					child.stdout?.destroy();
+					child.stderr?.destroy();
+				}, COMMAND_DRAIN_MS);
+			}, timeout);
+		}
 		if (input !== undefined) child.stdin?.on("error", () => {});
 		child.stdin?.end(input);
 	});

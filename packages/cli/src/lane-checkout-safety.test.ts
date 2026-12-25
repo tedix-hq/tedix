@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeWorkspaceCredentials } from "./credential-store";
+import { laneCommand } from "./lane-command";
 import { landedDeployments } from "./lane-deployments";
 import { gitCommonDir, runGit } from "./lane-git";
 import { canPushRetainedLane, checkoutRepository } from "./lane-landing";
@@ -221,6 +222,24 @@ it("keeps the output of a Git that finishes at its time limit", async () => {
 	);
 	const env = { ...process.env, PATH: `${root}:${process.env.PATH}` };
 	expect(await runGit(["status"], { timeout: 500, env })).toBe("answer\n");
+});
+
+it("keeps stdout and stderr when a lane command succeeds at its time limit", async () => {
+	const result = await laneCommand(
+		"/bin/sh",
+		[
+			"-c",
+			"trap 'echo answer; echo diagnostic >&2; exit 0' TERM\nwhile :; do sleep 0.05; done",
+		],
+		{ timeout: 500 },
+	);
+	expect(result).toEqual({
+		status: 0,
+		signal: null,
+		error: undefined,
+		stdout: "answer\n",
+		stderr: "diagnostic\n",
+	});
 });
 
 it("restores a missing origin/main and falls back to it only while fresh enough", async () => {
