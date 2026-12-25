@@ -161,4 +161,18 @@ describe("CMS signed Descope session authentication", () => {
 			authenticate(request(await sign({ dct: "org_other" })), config),
 		).rejects.toThrow(/required tenant/);
 	});
+
+	it("rejects a signed session that names the tenant only in a tenants claim", async () => {
+		await expect(
+			authenticate(
+				request(
+					await sign({
+						dct: undefined,
+						tenants: { [config.tenantId]: { roles: ["editor"] } },
+					}),
+				),
+				config,
+			),
+		).rejects.toThrow(/required tenant/);
+	});
 });

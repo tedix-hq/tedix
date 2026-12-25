@@ -14,7 +14,6 @@
  *   name      — display name
  *   dct       — active Descope tenant ID
  *   roles     — roles flattened to the active `dct` tenant
- *   tenants   — legacy compatibility claim (older session shapes only)
  *   tediId    — (V2 JWT) associated tedi ID
  *   descopeUserId — (V2 JWT) Descope user ID
  */
@@ -101,27 +100,6 @@ export interface DescopeConfig {
 	internalAuthTokenEnvVar?: string;
 }
 
-interface DescopeTenantInfo {
-	tenantId: string;
-	roles?: string[];
-	permissions?: string[];
-}
-
-type RawDescopeTenant =
-	| {
-			tenantId?: unknown;
-			id?: unknown;
-			roles?: unknown;
-			roleNames?: unknown;
-			permissions?: unknown;
-	  }
-	| null
-	| undefined;
-
-type RawDescopeTenantsClaim =
-	| Record<string, RawDescopeTenant>
-	| RawDescopeTenant[];
-
 interface DescopeJwtPayload extends JWTPayload {
 	dct?: string;
 	displayName?: string;
@@ -131,7 +109,6 @@ interface DescopeJwtPayload extends JWTPayload {
 	givenName?: string;
 	given_name?: string;
 	name?: string;
-	tenants?: RawDescopeTenantsClaim;
 	roles?: string[];
 	roleNames?: string[];
 	permissions?: string[];
@@ -428,41 +405,6 @@ function readStringArray(value: unknown): string[] {
 	);
 }
 
-function normalizeTenantRoles(
-	raw: RawDescopeTenant,
-): Omit<DescopeTenantInfo, "tenantId"> {
-	if (!raw || typeof raw !== "object") return {};
-
-	return {
-		roles: [...readStringArray(raw.roles), ...readStringArray(raw.roleNames)],
-		permissions: readStringArray(raw.permissions),
-	};
-}
-
-function normalizeTenantsClaim(
-	raw: RawDescopeTenantsClaim | undefined,
-): DescopeTenantInfo[] {
-	if (!raw || typeof raw !== "object") return [];
-
-	if (Array.isArray(raw)) {
-		return raw.flatMap((tenant) => {
-			if (!tenant || typeof tenant !== "object") return [];
-			const tenantId =
-				typeof tenant.tenantId === "string"
-					? tenant.tenantId
-					: typeof tenant.id === "string"
-						? tenant.id
-						: undefined;
-			return tenantId ? [{ tenantId, ...normalizeTenantRoles(tenant) }] : [];
-		});
-	}
-
-	return Object.entries(raw).map(([tenantId, tenant]) => ({
-		tenantId,
-		...normalizeTenantRoles(tenant),
-	}));
-}
-
 function mapRole(
 	roles: string[],
 	roleMapping: Record<string, number> | undefined,
@@ -478,43 +420,26 @@ function mapRole(
 	return defaultRole;
 }
 
-export function resolveDescopeTenantRole(
+function resolveDescopeTenantRole(
 	payload: DescopeJwtPayload,
 	config: DescopeConfig,
 ): number {
 	const defaultRole = config.defaultRole ?? EMDASH_ROLES.EDITOR;
 	const tenantId = resolveRequiredTenantId(config);
 
-	// Current Descope user sessions flatten roles to the selected `dct` tenant.
-	// Treat dct only as a verified token binding, never as authority derived from
-	// the CMS hostname. A mismatched selected tenant fails closed even if an old
-	// multi-tenant claim also happens to name the required tenant.
-	if (payload.dct) {
-		if (payload.dct !== tenantId) {
-			throw new Error(
-				`Descope JWT is not authorized for required tenant ${tenantId}`,
-			);
-		}
-		return mapRole(
-			[
-				...readStringArray(payload.roles),
-				...readStringArray(payload.roleNames),
-			],
-			config.roleMapping,
-			defaultRole,
-		);
-	}
-
-	// Compatibility for sessions minted before Descope's selected-tenant shape
-	// was adopted. Remove only after the broker migration's legacy window closes.
-	const tenants = normalizeTenantsClaim(payload.tenants);
-	const tenant = tenants.find((item) => item.tenantId === tenantId);
-	if (!tenant) {
+	// Descope flattens roles to the selected `dct` tenant. Treat dct only as a
+	// verified token binding, never as authority derived from the CMS hostname.
+	// A missing or different selected tenant fails closed.
+	if (payload.dct !== tenantId) {
 		throw new Error(
 			`Descope JWT is not authorized for required tenant ${tenantId}`,
 		);
 	}
-	return mapRole(tenant.roles ?? [], config.roleMapping, defaultRole);
+	return mapRole(
+		[...readStringArray(payload.roles), ...readStringArray(payload.roleNames)],
+		config.roleMapping,
+		defaultRole,
+	);
 }
 
 function firstNonEmptyString(
@@ -715,7 +640,6 @@ export async function authenticate(
 		metadata: {
 			tediId: payload.tediId,
 			descopeUserId: payload.descopeUserId,
-			tenants: normalizeTenantsClaim(payload.tenants),
 			permissions: payload.permissions,
 		},
 	};
