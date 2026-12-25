@@ -71,6 +71,12 @@ export const WorkActivityEventSchema = z.object({
 	id: z.string(),
 	workItemId: z.string(),
 	workItemTitle: z.string(),
+	workItemUrl: z
+		.url()
+		.optional()
+		.describe(
+			"Tedix OS page for this Work Item, the same page Recent evidence opens in Desktop. Link it as returned; do not build a Work link from the ID.",
+		),
 	workItemDisposition: WorkItemDispositionSchema,
 	workItemKind: WorkItemKindSchema.optional(),
 	eventType: z.string(),
@@ -108,7 +114,7 @@ const InsightRangeSchema = z
 export const ListWorkActivityInputSchema = z
 	.object({
 		insights: InsightRangeSchema.optional().describe(
-			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
+			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. Link each example with its event workItemUrl. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
 		),
 		cursor: WorkActivityCursorSchema.optional(),
 		afterSequence: z

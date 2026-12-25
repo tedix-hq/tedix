@@ -337,6 +337,8 @@ Pass `insights` with UTC timestamps `from` (inclusive) and `until` (exclusive),
 up to 32 days apart. Leave `eventTypes` out to get all six Desktop cards in
 `insightCards`, including zeros. For whole UTC days, use `insightReportUrl` to
 open the report in Desktop with the same dates, project, goal and actor.
+Link each example with the `workItemUrl` on its event, which opens the same page
+as Recent evidence in Desktop. Do not build the link from the Work Item ID.
 Set `limit: 1` for one supporting record; the totals still cover the full range.
 Pass `eventTypes` to count only selected events and use `insightTotals` for
 event types that have no Desktop card. An item can appear several times.

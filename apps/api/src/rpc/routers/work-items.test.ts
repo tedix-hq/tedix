@@ -1176,7 +1176,12 @@ describe("Work Item router collaboration ledgers", () => {
 		};
 		const c = client();
 		const result = await c.listActivity(input);
-		expect(result.events).toHaveLength(1);
+		expect(result.events).toMatchObject([
+			{
+				workItemId: ITEM,
+				workItemUrl: `https://example.os.tedix.tech/work/items/${ITEM}`,
+			},
+		]);
 		expect(
 			result.insightCards?.map(({ label, count }) => [label, count]),
 		).toEqual([

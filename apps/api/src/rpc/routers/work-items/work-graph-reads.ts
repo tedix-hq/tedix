@@ -138,9 +138,15 @@ export const listWorkItemSourcesProcedure = authOs.listWorkItemSources.handler(
 	},
 );
 
-async function insightReportUrl(
-	context: BaseContext,
-	orgId: string,
+async function osOrigin(context: BaseContext, orgId: string) {
+	const organization = await getOrganizationById(context.db, orgId);
+	return buildSurfaceUrl("os", organization?.slug, {
+		platformDomain: platformDomain(context.env),
+	});
+}
+
+function insightReportUrl(
+	origin: string,
 	{ insights, projectId, objectiveId, workItemId }: ListWorkActivityInput,
 ) {
 	if (!insights || workItemId || (insights.actorId?.length ?? 0) > 200)
@@ -151,11 +157,6 @@ async function insightReportUrl(
 	// Desktop's custom range accepts whole UTC dates, with an inclusive end.
 	if (from % day !== 0 || until % day !== 0) return undefined;
 
-	const organization = await getOrganizationById(context.db, orgId);
-	const origin = buildSurfaceUrl("os", organization?.slug, {
-		platformDomain: platformDomain(context.env),
-	});
-	if (!origin) return undefined;
 	const report = new URL("/work", origin);
 	report.searchParams.set("tab", "insights");
 	report.searchParams.set("period", "custom");
@@ -205,6 +206,10 @@ export const listActivityProcedure = authOs.listActivity.handler(
 			eventTypes: input.eventTypes,
 			limit: input.limit,
 		});
+		const origin =
+			result.insightTotals || result.events.length
+				? await osOrigin(context, orgId)
+				: null;
 		return {
 			...result,
 			...(result.insightTotals
@@ -213,11 +218,16 @@ export const listActivityProcedure = authOs.listActivity.handler(
 							result.insightTotals,
 							input.eventTypes,
 						),
-						insightReportUrl: await insightReportUrl(context, orgId, input),
+						insightReportUrl: origin
+							? insightReportUrl(origin, input)
+							: undefined,
 					}
 				: {}),
 			events: result.events.map(({ workItemStatus, ...event }) => ({
 				...event,
+				workItemUrl: origin
+					? new URL(`/work/items/${event.workItemId}`, origin).href
+					: undefined,
 				workItemDisposition: workItemStatus,
 			})),
 		};
