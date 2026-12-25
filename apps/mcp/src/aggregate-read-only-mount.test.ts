@@ -1,30 +1,41 @@
 import "@tedix/db/test/register-mocked-d1-client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const { getApiClient, getBySlugWithTools, mountMcp, buildMcpServer } =
-	vi.hoisted(() => {
-		const getBySlugWithTools = vi.fn();
-		return {
-			getBySlugWithTools,
-			getApiClient: vi.fn(() => ({
-				apps: { getByDomain: vi.fn(), getBySlugWithTools },
-				osTenant: {
-					personalAgentSession: vi.fn(async () => ({
-						status: "not_configured",
-					})),
-				},
-			})),
-			mountMcp: async () => Response.json({ ok: true }),
-			buildMcpServer: vi.fn(
-				async (_app: {
-					tools: Array<{
-						toolId: string;
-						config?: Record<string, unknown> | null;
-					}>;
-				}) => ({}),
-			),
-		};
-	});
+const {
+	getApiClient,
+	getBySlugWithTools,
+	getPolicyMountMetadata,
+	mountMcp,
+	buildMcpServer,
+} = vi.hoisted(() => {
+	const getBySlugWithTools = vi.fn();
+	const getPolicyMountMetadata = vi.fn();
+	return {
+		getBySlugWithTools,
+		getPolicyMountMetadata,
+		getApiClient: vi.fn(() => ({
+			apps: {
+				getByDomain: vi.fn(),
+				getBySlugWithTools,
+				getPolicyMountMetadata,
+			},
+			osTenant: {
+				personalAgentSession: vi.fn(async () => ({
+					status: "not_configured",
+				})),
+			},
+		})),
+		mountMcp: async () => Response.json({ ok: true }),
+		buildMcpServer: vi.fn(
+			async (_app: {
+				tools: Array<{
+					toolId: string;
+					config?: Record<string, unknown> | null;
+				}>;
+			}) => ({}),
+		),
+	};
+});
 
 vi.mock("./lib/api-client", () => ({ getApiClient }));
 vi.mock("@tedix/mcp-shared/transport", async (importOriginal) => ({
@@ -37,6 +48,7 @@ vi.mock("./mcp/server-factory", async (importOriginal) => ({
 }));
 
 import worker from "./index";
+import { handleSkillToolConsentMount } from "./mcp/skill-tool-consent-mount";
 import { readToolSite } from "./mcp/tool-config-extensions";
 
 function createEnv() {
@@ -135,6 +147,50 @@ async function mountedToolIds(hostSlug: string, prefix = "vendor__") {
 		.filter((toolId) => toolId.startsWith(prefix))
 		.sort();
 }
+
+it("reviews the provider's destructive tool under its configured mount name", async () => {
+	const source = appResponse("vendor", undefined, [
+		{
+			...tool("delete_file", "destructive"),
+			config: {
+				transport: "mcp",
+				mcpServerUrl: "https://vendor.example/mcp",
+				mcpToolName: "delete_file",
+				auth: { type: "connection", connectionId: "vendor", scope: "tenant" },
+			},
+			annotations: { destructiveHint: true },
+		},
+	]);
+	const host = appResponse(
+		"files-team",
+		{ aggregateApps: [{ slug: "vendor", prefix: "files" }] },
+		[],
+	);
+	source.app.organizationId = host.app.organizationId;
+	getPolicyMountMetadata.mockImplementation(({ appId }) =>
+		appId === host.app.id ? host : source,
+	);
+	getBySlugWithTools.mockResolvedValue(source);
+	const result = await handleSkillToolConsentMount(
+		new Request("https://mcp.internal/_internal/skill-tool-consent/mount", {
+			method: "POST",
+			headers: { "X-Service-Binding": "true" },
+			body: JSON.stringify({
+				organizationId: host.app.organizationId,
+				rootAppId: host.app.id,
+				appSlug: host.app.slug,
+				toolId: "delete_file",
+				mountedToolId: "files__delete_file",
+			}),
+		}),
+		createEnv(),
+	);
+	expect(await result.json()).toMatchObject({
+		sourceAppId: source.app.id,
+		sourceToolId: "delete_file",
+		providerId: "vendor",
+	});
+});
 
 describe("CMS authoring mounts", () => {
 	it("stamps the authoring app's own site, ignoring a site or label stored on the entry", async () => {

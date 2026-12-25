@@ -101,10 +101,11 @@ export async function handleSkillToolConsentMount(
 
 	try {
 		const { organizationId, rootAppId, appSlug, toolId } = input;
-		for (const mountedToolId of new Set([
-			toolId,
-			`${sanitizeToolName(appSlug)}__${toolId}`,
-		])) {
+		const candidates =
+			typeof input.mountedToolId === "string"
+				? [input.mountedToolId]
+				: [toolId, `${sanitizeToolName(appSlug)}__${toolId}`];
+		for (const mountedToolId of new Set(candidates)) {
 			const mount = await resolveSkillToolConsentMount({
 				env,
 				organizationId,

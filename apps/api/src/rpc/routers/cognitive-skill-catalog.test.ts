@@ -136,8 +136,10 @@ it("lets an owner's ordinary Tedix session allow a tool until the skill is edite
 		INSERT INTO organization_members (id,organization_id,descope_user_id,email,role,status)
 		VALUES ('owner','org-fixture','user-1','owner@example.test','owner','active');
 		INSERT INTO apps (id, organization_id, name, slug) VALUES ('files-app', 'org-fixture', 'Files', 'files');
+		INSERT INTO apps (id, organization_id, name, slug) VALUES ('source', 'org-fixture', 'Provider', 'file-provider');
+		UPDATE apps SET metadata='{"mcpConfig":{"aggregateApps":[{"slug":"file-provider","prefix":"provider"}]}}' WHERE id='files-app';
 		INSERT INTO app_tools (id, tool_type_id, title, description, app_id, tool_id, annotations)
-		VALUES ('delete', 'fixture', 'Delete file', 'Removes a file for good.', 'files-app', 'delete-file', '{"destructiveHint":true}');
+		VALUES ('delete', 'fixture', 'Delete file', 'Removes a file for good.', 'source', 'delete-file', '{"destructiveHint":true}');
 		UPDATE skill_entries SET lifecycle_state='active', revision=2, files='{"scripts/workflow.ts":"export function run() {}"}' WHERE id='skill-1';
 	`);
 	await engine.query("UPDATE skill_entries SET content=$1 WHERE id='skill-1'", [
@@ -152,7 +154,7 @@ it("lets an owner's ordinary Tedix session allow a tool until the skill is edite
 		},
 	});
 	const mount = {
-		sourceAppId: "files-app",
+		sourceAppId: "source",
 		sourceToolId: "delete-file",
 		providerId: "files",
 		requestedScopes: [],
@@ -171,7 +173,15 @@ it("lets an owner's ordinary Tedix session allow a tool until the skill is edite
 					userId: "user-1",
 					env: {
 						ENVIRONMENT: "test",
-						MCP_SERVICE: { fetch: async () => Response.json(mount) },
+						MCP_SERVICE: {
+							fetch: async (_url: string, init: { body: string }) => {
+								const target = JSON.parse(init.body);
+								return target.rootAppId === "files-app" &&
+									target.mountedToolId === "provider__delete-file"
+									? Response.json(mount)
+									: new Response(null, { status: 404 });
+							},
+						},
 					} as unknown as CloudflareEnv,
 					claims,
 				}),

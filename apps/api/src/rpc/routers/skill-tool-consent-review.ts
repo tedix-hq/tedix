@@ -14,6 +14,7 @@ import { isProductSessionWithConnectionAccess } from "../orpc-authorization";
 import {
 	collectPreviewToolsForApp,
 	loadPreviewGraph,
+	type PreviewTool,
 } from "./mcp-server-preview";
 import { ACTIVE_SKILL_STATES } from "./skill-tool-run";
 
@@ -32,6 +33,14 @@ export function canReviewConsentAccount(
 	);
 }
 
+/** The skill runtime calls the bare name first, then a unique prefixed name. */
+export function consentCatalogTarget(tools: PreviewTool[], toolId: string) {
+	const direct = tools.find((tool) => tool.toolId === toolId);
+	if (direct) return direct;
+	const matches = tools.filter((tool) => tool.toolId.endsWith(`__${toolId}`));
+	return matches.length === 1 ? matches[0] : undefined;
+}
+
 export async function readConsentMount(
 	context: BaseContext,
 	target: {
@@ -39,6 +48,8 @@ export async function readConsentMount(
 		rootAppId: string;
 		appSlug: string;
 		toolId: string;
+		mountedToolId: string;
+		sourceAppId: string;
 	},
 ) {
 	const response = await context.env.MCP_SERVICE.fetch(
@@ -59,7 +70,10 @@ export async function readConsentMount(
 			"Could not check the tool's connected account",
 		);
 	const mount = SkillToolConsentMountSchema.parse(await response.json());
-	return mount.sourceToolId === target.toolId ? mount : null;
+	return mount.sourceToolId === target.toolId &&
+		mount.sourceAppId === target.sourceAppId
+		? mount
+		: null;
 }
 
 export async function skillConsentRows(
@@ -87,10 +101,7 @@ export async function skillConsentRows(
 			app,
 			await loadPreviewGraph(context.db, app),
 		);
-		const declared = new Map<
-			string,
-			{ title: string | null; sourceAppId: string }
-		>();
+		const declared = new Map<string, PreviewTool>();
 		for (const tool of catalog.tools) {
 			if (
 				tool.annotations?.destructiveHint !== true ||
@@ -100,14 +111,19 @@ export async function skillConsentRows(
 			const id = tool.prefix
 				? tool.toolId.slice(tool.prefix.length + 2)
 				: tool.toolId;
-			declared.set(id, {
-				title: tool.title ?? null,
-				sourceAppId: tool.sourceAppId,
-			});
+			declared.set(id, tool);
 		}
-		for (const [toolId, { title, sourceAppId }] of declared) {
+		for (const [toolId, declaredTool] of declared) {
 			const method = toolId.replaceAll("-", "_");
 			if (!manifest.mcp[namespace]?.includes(method)) continue;
+			const target = consentCatalogTarget(catalog.tools, toolId);
+			if (
+				target &&
+				(target.annotations?.destructiveHint !== true ||
+					target.annotations.readOnlyHint === true)
+			)
+				continue;
+			const { title, sourceAppId } = target ?? declaredTool;
 			const latest = await readLatestSkillToolConsent(context.db, {
 				organizationId,
 				skillId: skill.id,
@@ -140,8 +156,9 @@ export async function skillConsentRows(
 				status,
 				appSlug,
 				toolId,
-				title,
+				title: title ?? null,
 				rootAppId: app.id,
+				mountedToolId: target?.toolId ?? null,
 				sourceAppId,
 				eligible,
 				consentId: current ? latest.id : null,
@@ -208,6 +225,7 @@ export async function reviewSkillConsentRows(
 	)) {
 		const {
 			rootAppId,
+			mountedToolId,
 			sourceAppId,
 			eligible,
 			recordedAccount,
@@ -219,14 +237,17 @@ export async function reviewSkillConsentRows(
 			sourceAppId,
 			tool.toolId,
 		);
-		const mount = eligible
-			? await readConsentMount(context, {
-					organizationId,
-					rootAppId,
-					appSlug: tool.appSlug,
-					toolId: tool.toolId,
-				}).catch(() => null)
-			: null;
+		const mount =
+			eligible && mountedToolId
+				? await readConsentMount(context, {
+						organizationId,
+						rootAppId,
+						mountedToolId,
+						sourceAppId,
+						appSlug: tool.appSlug,
+						toolId: tool.toolId,
+					}).catch(() => null)
+				: null;
 		let account: string | null = null;
 		if (mount?.connectionInstanceId) {
 			const instance = await getConnectionInstance(

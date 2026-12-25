@@ -1,11 +1,16 @@
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
 	canReviewConsentAccount,
+	consentCatalogTarget,
 	consentAccountRevision,
 	readConsentMount,
 	reviewSkillConsentRows,
 } from "./skill-tool-consent-review";
 import { assertExpectedSkillRevision } from "./cognitive-skill-runs/shared";
+import {
+	collectPreviewToolsForApp,
+	loadPreviewGraph,
+} from "./mcp-server-preview";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
@@ -95,12 +100,21 @@ export const issueSkillToolConsent = authOs.issueSkillToolConsent
 				"The skill's organization gateway app is unavailable",
 			);
 		const { expectedMountDigest, expectedAccountRevision, ...scope } = input;
-		const mount = await readConsentMount(context, {
-			organizationId,
-			rootAppId: app.id,
-			appSlug: input.appSlug,
-			toolId: input.toolId,
-		});
+		const catalog = collectPreviewToolsForApp(
+			app,
+			await loadPreviewGraph(context.db, app),
+		);
+		const target = consentCatalogTarget(catalog.tools, input.toolId);
+		const mount =
+			target &&
+			(await readConsentMount(context, {
+				organizationId,
+				rootAppId: app.id,
+				appSlug: input.appSlug,
+				toolId: input.toolId,
+				mountedToolId: target.toolId,
+				sourceAppId: target.sourceAppId,
+			}));
 		if (
 			!mount ||
 			(expectedMountDigest && mount.mountDigest !== expectedMountDigest) ||
