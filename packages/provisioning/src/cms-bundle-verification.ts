@@ -111,10 +111,11 @@ export async function readCompiledEmdashVersion(
 	modules: string[],
 	read: (module: string) => Promise<string>,
 ): Promise<string> {
-	// Emdash 1.5 also emits a `version-*` chunk for site-settings revisions;
-	// only the release chunk declares `VERSION`.
+	// Emdash 1.8 ships `version.mjs`, which compiles to `version_*`; earlier
+	// releases compile to `version-*`. Emdash 1.5 also emits a `version-*` chunk
+	// for site-settings revisions; only the release chunk declares `VERSION`.
 	const candidates = modules.filter((module) =>
-		/^chunks\/version-[^/]+\.mjs$/.test(module),
+		/^chunks\/version[-_][^/]+\.mjs$/.test(module),
 	);
 	const versions: string[] = [];
 	for (const module of candidates) {

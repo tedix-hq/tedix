@@ -603,23 +603,37 @@ describe("CMS tenant bundle activation CAS", () => {
 		},
 	);
 
-	it("reads the release version beside Emdash 1.5's site-settings version chunk", async () => {
-		const { db, bucket, seed, active } = await createPostgresBundleFixture();
-		await seed(5, true);
-		await seed(4, false, "1.5.0", {
-			"chunks/version-settings.mjs":
-				"function normalizeSiteSettingsVersion(input) { return input; }",
-		});
+	it.each([
+		{ version: "1.5.0", modules: {} },
+		{
+			// Emdash 1.8 compiles `version.mjs` to `version_*`.
+			version: "1.8.0",
+			modules: {
+				"chunks/version-test.mjs": "var SITE_PACKAGE_VERSION = 1;",
+				"chunks/version_test.mjs": 'var VERSION = "1.8.0";',
+			},
+		},
+	])(
+		"reads the Emdash $version release version beside its other version chunks",
+		async ({ version, modules }) => {
+			const { db, bucket, seed, active } = await createPostgresBundleFixture();
+			await seed(5, true);
+			await seed(4, false, version, {
+				"chunks/version-settings.mjs":
+					"function normalizeSiteSettingsVersion(input) { return input; }",
+				...modules,
+			});
 
-		await expect(
-			activateTenantBundleVersion(
-				{ platformDb: db, bundlesBucket: bucket },
-				"acme",
-				4,
-			),
-		).resolves.toEqual({ success: true, humanAuthority: "unchanged" });
-		expect(await active()).toEqual([4]);
-	});
+			await expect(
+				activateTenantBundleVersion(
+					{ platformDb: db, bundlesBucket: bucket },
+					"acme",
+					4,
+				),
+			).resolves.toEqual({ success: true, humanAuthority: "unchanged" });
+			expect(await active()).toEqual([4]);
+		},
+	);
 
 	it("refuses a missing compiled module before changing the active bundle", async () => {
 		const { db, bucket, objects, seed, active } =
