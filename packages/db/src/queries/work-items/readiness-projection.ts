@@ -47,6 +47,7 @@ import {
 	heldLandingAttemptId,
 	workWaitsForChildren,
 } from "./dependency-readiness";
+import { hasDelegatedWork } from "./child-delegation-tree";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	selectedStoredColumns,
@@ -73,6 +74,7 @@ import {
 	readinessInheritedAuthority,
 } from "./readiness-review";
 import { reassignmentWait } from "./reassignment-wait";
+import { readinessSharedRunLimit } from "./shared-run-limit";
 import { workRunBlockWait } from "./run-block-waits";
 import { taskContractRefusal } from "./task-contract";
 
@@ -205,6 +207,11 @@ export async function listWorkItemReadinessProjection(
 				attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 					"attempt_limit_available",
 				),
+				// Nested SQL preserves outer-column qualification in SELECT projections.
+				hasDelegatedWork:
+					sql<boolean>`${hasDelegatedWork(workItems.orgId, workItems.id)}`.as(
+						"has_delegated_work",
+					),
 				ownerDelegated: ownerWorkDelegation(db, workItems, observedAt).as(
 					"owner_delegated",
 				),
@@ -517,6 +524,12 @@ export async function listWorkItemReadinessProjection(
 			item,
 			ownerDelegated: Boolean(rows[index]?.ownerDelegated),
 			attemptLimitAvailable: Boolean(rows[index]?.attemptLimitAvailable),
+			runLimit: await readinessSharedRunLimit(
+				db,
+				item,
+				Boolean(rows[index]?.hasDelegatedWork),
+				observedAt,
+			),
 			latestTaskFailureId: rows[index]?.latestTaskFailureId,
 			unverifiedLandingAttemptId: rows[index]?.unverifiedLandingAttemptId,
 			settledResult: rows[index] ? !rows[index].settledResultFree : false,

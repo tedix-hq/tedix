@@ -27,7 +27,7 @@ const workControlError = (code: string, message: string) =>
 
 const { mocks, partial } = vi.hoisted(() => ({
 	mocks: Object.fromEntries(
-		"access ownerAdmin activeMember external tediAccess start heartbeat admit releaseHolds replace readiness preview grant project appendSteps submitEvidence observer normalizeEvidence recordRepository providers credits"
+		"access ownerAdmin activeMember external tediAccess start heartbeat admit releaseHolds replace readiness preview grant grantShared project appendSteps submitEvidence observer normalizeEvidence recordRepository providers credits"
 			.split(" ")
 			.map((name) => [name, vi.fn()]),
 	),
@@ -95,6 +95,10 @@ vi.mock(
 vi.mock(
 	"@tedix/db/queries/work-items/lane-attempt-grants",
 	partial({ grantLaneAttempt: mocks.grant }),
+);
+vi.mock(
+	"@tedix/db/queries/work-items/shared-run-limit",
+	partial({ grantSharedRun: mocks.grantShared }),
 );
 vi.mock(
 	"@tedix/db/queries/projects/crud",
@@ -843,6 +847,42 @@ describe("grantLaneAttempt", () => {
 		mocks.access.mockResolvedValueOnce(held);
 		await grant(writer, workItem.version);
 		expect(mocks.grant).toHaveBeenCalledWith({}, tediGrant);
+	});
+
+	it("lets only a person who owns the Work raise its shared run limit", async () => {
+		const shared = (context: object) =>
+			call(
+				grantLaneAttemptProcedure,
+				{ reason: "One more run" },
+				{ userId: "user-1", ...context },
+			);
+		const forbidden = (context: object) =>
+			expect(shared(context)).rejects.toMatchObject({ code: "FORBIDDEN" });
+		mocks.access.mockResolvedValue({
+			...workItem,
+			accountableOwnerType: "user",
+			accountableOwnerId: "work-owner",
+		});
+		await forbidden(cto);
+		const member = (userId: string, role = "member") =>
+			mocks.activeMember.mockResolvedValueOnce({ role, userId });
+		member("other-member");
+		await forbidden({});
+		asExternal();
+		await forbidden({});
+		mocks.external.mockResolvedValue(null);
+		expect(mocks.grantShared).not.toHaveBeenCalled();
+		member("work-owner");
+		await shared({});
+		member("admin", "admin");
+		await shared({});
+		expect(
+			mocks.grantShared.mock.calls.map(([, params]) => params),
+		).toMatchObject([
+			{ userId: "work-owner", requireAccountableOwner: true },
+			{ userId: "admin", requireAccountableOwner: false },
+		]);
+		expect(mocks.grant).not.toHaveBeenCalled();
 	});
 
 	it("records the owner as the grantor of the named Attempt", async () => {

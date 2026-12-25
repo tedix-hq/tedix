@@ -135,11 +135,19 @@ export const LaneCheckpointSchema = z
 	.strict();
 export type LaneCheckpoint = z.infer<typeof LaneCheckpointSchema>;
 
-/** An owner's grant of one extra lane Attempt, replacing a named failed one. */
+/**
+ * An owner's grant of one extra Attempt: a replacement for a named failed one,
+ * or one more run past the limit shared with parent and child Work.
+ */
 export const LaneAttemptGrantInputSchema = z
 	.object({
 		id: z.uuid(),
-		attemptId: z.uuid(),
+		attemptId: z
+			.uuid()
+			.optional()
+			.describe(
+				"The failed, rejected or expired Attempt to replace. Omit it to allow one more run when readiness reports runLimit, the reached run limit this Work shares with its parent and child Work.",
+			),
 		reason: z.string().trim().min(1).max(1000),
 		expectedWorkItemVersion: z
 			.number()
@@ -147,7 +155,7 @@ export const LaneAttemptGrantInputSchema = z
 			.positive()
 			.optional()
 			.describe(
-				"For an owner, admin or authorized supervisor tedi acting on a displayed failure-limit hold, require that Work revision and that the hold still applies.",
+				"For an owner, admin or authorized supervisor tedi acting on a displayed failure-limit hold, require that Work revision and that the hold still applies. Without attemptId it is the Work revision whose shared run limit was displayed.",
 			),
 	})
 	.strict();

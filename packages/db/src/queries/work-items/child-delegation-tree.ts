@@ -65,7 +65,21 @@ export async function workDelegationAncestors(
 	return ancestors;
 }
 
-export function rootAttemptBudgetAvailable(
+/** Runs counted against the limit a root shares with its delegated Work. */
+export interface RunLimitUsage {
+	used: number;
+	limit: number;
+}
+
+/** Whether any Work was delegated under this root; only then is its limit shared. */
+export function hasDelegatedWork(
+	orgId: string | SQLWrapper,
+	rootId: string | SQLWrapper,
+) {
+	return sql`EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id=${orgId} AND delegated.delegation_root_id=${rootId})`;
+}
+
+function rootAttemptBudget(
 	db: object,
 	orgId: string | SQLWrapper,
 	rootId: string | SQLWrapper,
@@ -76,7 +90,7 @@ export function rootAttemptBudgetAvailable(
 	// org-wide rather than bound to the parent tree: reparenting or detaching a
 	// delegated row leaves its recorded delegation_root_id outside that tree,
 	// and pre-cutover copies may carry the same shape.
-	const delegatedExists = sql`EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id=${orgId} AND delegated.delegation_root_id=${rootId})`;
+	const delegatedExists = hasDelegatedWork(orgId, rootId);
 	const metadata = sql`root_attempt.metadata`;
 	const counted = sql`(root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user'))
 		AND NOT (root_attempt.executor_type = 'external_agent'
@@ -86,16 +100,44 @@ export function rootAttemptBudgetAvailable(
 				WHEN 'failed' THEN (${laneEnvironmentFailure(db, metadata)})
 				ELSE root_attempt.outcome IS NULL AND coalesce(root_attempt.expires_at <= ${now}, false)
 			END)`;
+	// A shared grant records how many runs it adds; every other grant adds one.
 	const cap = sql`COALESCE((SELECT budget_root.max_attempts FROM work_items budget_root WHERE budget_root.org_id=${orgId} AND budget_root.id=${rootId}),${WORK_DELEGATION_DEFAULTS.maxAttempts})
-		+ (SELECT COUNT(*) FROM work_events WHERE org_id=${orgId} AND work_item_id=${rootId} AND event_type='lane.attempt_granted')`;
+		+ (SELECT COALESCE(SUM(COALESCE(${jsonRead(sql`grant_event.payload`, ["sharedRuns"], "number")}, 1)), 0) FROM work_events grant_event WHERE grant_event.org_id=${orgId} AND grant_event.work_item_id=${rootId} AND grant_event.event_type='lane.attempt_granted')`;
 	// A childless root's tree is at most the root itself, so its own Attempts
 	// under the cap prove the tree count is too. Checking that first keeps the
 	// common leaf admission off the org-wide delegated lookup, which a store
 	// without the delegation-root index answers by scanning work_items.
 	const childlessUnderCap = sql`(NOT EXISTS (SELECT 1 FROM work_items root_child WHERE root_child.org_id=${orgId} AND root_child.parent_work_item_id=${rootId})
 		AND (SELECT COUNT(*) FROM work_attempts root_attempt WHERE root_attempt.org_id=${orgId} AND root_attempt.work_item_id=${rootId} AND ${counted}) < ${cap})`;
-	return sql`(${childlessUnderCap} OR (NOT ${delegatedExists}) OR ((SELECT COUNT(*) FROM work_attempts root_attempt
+	const used = sql`(SELECT COUNT(*) FROM work_attempts root_attempt
 		WHERE root_attempt.org_id=${orgId} AND ${workTreeContains(orgId, rootId, sql`root_attempt.work_item_id`)}
-		AND ${counted})
-		< ${cap}))`;
+		AND ${counted})`;
+	return {
+		available: sql`(${childlessUnderCap} OR (NOT ${delegatedExists}) OR (${used} < ${cap}))`,
+		used,
+		cap,
+	};
+}
+
+export function rootAttemptBudgetAvailable(
+	...args: Parameters<typeof rootAttemptBudget>
+) {
+	return rootAttemptBudget(...args).available;
+}
+
+/** Runs a grant must add for one more to start; a tree can be past its limit. */
+export function rootRunShortfall(
+	...args: Parameters<typeof rootAttemptBudget>
+) {
+	const { used, cap } = rootAttemptBudget(...args);
+	return sql`(${used} - (${cap}) + 1)`;
+}
+
+/** The count once the shared limit refuses another run; NULL while it has room. */
+export function rootRunLimitReached(
+	...args: Parameters<typeof rootAttemptBudget>
+) {
+	const { available, used, cap } = rootAttemptBudget(...args);
+	return sql<RunLimitUsage | null>`CASE WHEN NOT ${available}
+		THEN jsonb_build_object('used', ${used}, 'limit', ${cap}) END`;
 }

@@ -4,6 +4,7 @@ import {
 	settlementCommitShas,
 } from "@tedix/db/queries/git-commit-aliases";
 import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
+import { grantSharedRun } from "@tedix/db/queries/work-items/shared-run-limit";
 import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/approval-actors";
 import { getProjectById } from "@tedix/db/queries/projects/crud";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
@@ -65,6 +66,43 @@ export const grantLaneAttemptProcedure = authOs
 				ErrorCodes.FORBIDDEN,
 				"Only the organization's designated LEAD can grant an agent retry on accepted coding Work within the owner's delegation",
 			);
+		if (input.attemptId === undefined) {
+			// Agents spend this limit, so only a person can raise it.
+			if (external || (context.tediId && context.authType !== "user"))
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only a person can allow a run past the shared run limit",
+				);
+			const member = await verifiedActiveUserMembership(
+				context,
+				workItem.orgId,
+			);
+			const requireAccountableOwner =
+				member.role !== "owner" && member.role !== "admin";
+			if (
+				requireAccountableOwner &&
+				(workItem.accountableOwnerType !== "user" ||
+					workItem.accountableOwnerId !== member.userId)
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only the Work owner or an organization owner or admin can act on this hold",
+				);
+			try {
+				return await grantSharedRun(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					userId: member.userId,
+					expectedWorkItemVersion:
+						input.expectedWorkItemVersion ?? workItem.version,
+					requireAccountableOwner,
+					reason: input.reason,
+					now: new Date().toISOString(),
+				});
+			} catch (error) {
+				rethrowAttemptWriteError(error);
+			}
+		}
 		const failureLimit = input.expectedWorkItemVersion !== undefined;
 		if (external && failureLimit)
 			throw createError(

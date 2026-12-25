@@ -41,6 +41,8 @@ export interface WorkItemReadinessResult {
 	/** Distinguishes list summary reasons that share a readiness state. */
 	listReason?: string;
 	attemptLimitReached?: true;
+	/** Present when the run limit shared with child Work is why it cannot start. */
+	runLimit?: { workItemVersion: number; used: number; limit: number };
 	derivedAt: string;
 	gates: WorkItemReadinessGate[];
 }

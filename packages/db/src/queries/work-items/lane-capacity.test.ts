@@ -24,7 +24,9 @@ import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
 import type { LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { grantLaneAttempt } from "./lane-attempt-grants";
+import { grantSharedRun } from "./shared-run-limit";
 
 const now = "2026-08-20T01:00:00.000Z";
 const taskContract = {
@@ -792,10 +794,95 @@ it("admits a child on its running parent's grant, shares root limits and reports
 	const sibling = (await create())!;
 	await f.startAdmitted(await f.admit(sibling));
 	const last = (await create())!;
-	expect(await f.admit(last)).toMatchObject({
+	const refused = await f.admit(last);
+	expect(refused).toMatchObject({
 		decision: "rejected",
 		rejectionCode: "budget_blocked",
+		rejectionReason: expect.stringContaining("used 3 of 3 runs"),
 	});
+	const at = { orgId: "org", workItemId: last.id, derivedAt: now };
+	const held = {
+		state: "budget_blocked",
+		runLimit: { workItemVersion: last.version, used: 3, limit: 3 },
+		reasons: [{ code: "budget_blocked", detail: refused.rejectionReason }],
+	};
+	expect(await deriveWorkItemReadiness(f.db, at)).toMatchObject(held);
+	const list = await listWorkItemReadinessProjection(f.db, {
+		orgId: "org",
+		workItemIds: [last.id],
+		observedAt: now,
+	});
+	expect(list.data[0]?.readiness).toMatchObject(held);
+	// The root's own run is live, so its readiness names that run instead.
+	expect(
+		await deriveWorkItemReadiness(f.db, { ...at, workItemId: "root" }),
+	).toMatchObject({ state: "already_running" });
+
+	const grant = {
+		orgId: "org",
+		workItemId: last.id,
+		userId: "owner",
+		expectedWorkItemVersion: last.version,
+		requireAccountableOwner: true,
+		reason: "Allow one more run",
+		now,
+	};
+	await expect(
+		grantLaneAttempt(f.db, {
+			...grant,
+			attemptId: run.attempt.id,
+			actor: { type: "user", id: "owner" },
+			requireFailureLimit: true,
+		}),
+	).rejects.toThrow("used 3 of 3 runs");
+	const setRootOwner = (owner: string) =>
+		f.engine.query(
+			"UPDATE work_items SET accountable_owner_id=$1 WHERE id='root'",
+			[owner],
+		);
+	// Owning the child alone cannot raise the limit of another person's root.
+	await setRootOwner("someone-else");
+	await expect(grantSharedRun(f.db, grant)).rejects.toThrow(/CONFLICT/);
+	await setRootOwner("owner");
+	const grants = await Promise.allSettled([
+		grantSharedRun(f.db, grant),
+		grantSharedRun(f.db, grant),
+	]);
+	expect(grants.map(({ status }) => status).sort()).toEqual([
+		"fulfilled",
+		"rejected",
+	]);
+	expect((await deriveWorkItemReadiness(f.db, at)).state).not.toBe(
+		"budget_blocked",
+	);
+	expect((await f.admit(last, "-granted")).decision).toBe("admitted");
+
+	// Work that is its own root reads the count together with its own row.
+	await f.settle(rootRun.attempt, "failed");
+	await f.engine.exec(`UPDATE work_items SET max_attempts=1 WHERE id='root';
+		UPDATE work_items SET disposition='completed' WHERE parent_work_item_id='root';`);
+	const rootHeld = {
+		state: "budget_blocked",
+		runLimit: { used: 3, limit: 2 },
+	};
+	expect(
+		await deriveWorkItemReadiness(f.db, { ...at, workItemId: "root" }),
+	).toMatchObject(rootHeld);
+	const rootList = await listWorkItemReadinessProjection(f.db, {
+		orgId: "org",
+		workItemIds: ["root"],
+		observedAt: now,
+	});
+	expect(rootList.data[0]?.readiness).toMatchObject(rootHeld);
+	// One grant is enough even when the tree is already past its limit.
+	await grantSharedRun(f.db, {
+		...grant,
+		workItemId: "root",
+		expectedWorkItemVersion: 1,
+	});
+	expect(
+		(await deriveWorkItemReadiness(f.db, { ...at, workItemId: "root" })).state,
+	).not.toBe("budget_blocked");
 });
 
 it("pins task terms, rejects excess child limits and invalid results, and caps heartbeat expiry", async () => {

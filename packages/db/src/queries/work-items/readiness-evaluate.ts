@@ -7,6 +7,7 @@ import {
 	type WorkAdmissionApprovalDecision,
 } from "./admission-approval-policy";
 import { workAttemptLimitReason } from "./attempt-limit";
+import type { RunLimitUsage } from "./child-delegation-tree";
 import { WAITING_FOR_CHILDREN_DETAIL } from "./dependency-readiness";
 import { workReviewWaitDetail } from "./hand-in";
 import { HUMAN_WAIT_DETAIL } from "./human-wait";
@@ -32,6 +33,8 @@ export interface ReadinessFacts {
 	item: WorkItem;
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
+	/** The reached run limit this Work shares with its delegation tree. */
+	runLimit?: (RunLimitUsage & { detail: string }) | null;
 	latestTaskFailureId?: string | null;
 	/** The landed, unconfirmed Attempt that keeps this Work off runner lists. */
 	unverifiedLandingAttemptId?: string | null;
@@ -77,7 +80,8 @@ export function evaluateWorkItemReadiness(
 	);
 	let state: WorkItemReadiness = "ready",
 		detail: string | undefined,
-		listReason: string | undefined;
+		listReason: string | undefined,
+		runLimit: WorkItemReadinessResult["runLimit"];
 	if (terminal) {
 		state = "terminal";
 		detail = `Disposition is ${item.disposition}`;
@@ -105,6 +109,14 @@ export function evaluateWorkItemReadiness(
 		state = "evaluation_required";
 		detail = workAttemptLimitReason(item, facts.latestTaskFailureId);
 		listReason = "failure_limit";
+	} else if (facts.runLimit && !activeAttemptId) {
+		state = "budget_blocked";
+		detail = facts.runLimit.detail;
+		runLimit = {
+			workItemVersion: item.version,
+			used: facts.runLimit.used,
+			limit: facts.runLimit.limit,
+		};
 	} else if (!eligibility.eligible) {
 		state = eligibility.blocker!;
 		detail =
@@ -164,6 +176,7 @@ export function evaluateWorkItemReadiness(
 		...(facts.reassignmentWait && { reassignmentWait: facts.reassignmentWait }),
 		listReason,
 		...(listReason === "failure_limit" ? { attemptLimitReached: true } : {}),
+		...(runLimit && { runLimit }),
 		reasons,
 		derivedAt,
 		gates,

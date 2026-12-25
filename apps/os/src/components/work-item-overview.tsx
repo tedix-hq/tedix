@@ -25,6 +25,7 @@ import {
 	WorkItemApprovalRequest,
 	WorkItemCheckLine,
 	WorkItemLaneRetry,
+	WorkItemRunLimit,
 	WorkItemStatusSummary,
 } from "./work-item-status";
 import {
@@ -77,6 +78,18 @@ export function WorkItemOverview({
 							key={readiness.laneRetry.attemptId}
 							itemId={item.id}
 							retry={readiness.laneRetry}
+							ownerId={
+								item.accountableOwnerType === "user"
+									? item.accountableOwnerId
+									: undefined
+							}
+						/>
+					) : readiness?.runLimit ? (
+						<WorkItemRunLimit
+							key={readiness.runLimit.limit}
+							itemId={item.id}
+							runLimit={readiness.runLimit}
+							detail={readiness.reasons[0]?.detail}
 							ownerId={
 								item.accountableOwnerType === "user"
 									? item.accountableOwnerId

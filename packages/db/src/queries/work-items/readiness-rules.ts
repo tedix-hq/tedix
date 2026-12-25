@@ -211,24 +211,27 @@ export function evaluateReadinessRules(
 		},
 		{
 			gate: "budget",
-			evaluation: facts.spentCreditBudget
-				? "failed"
-				: !hasBudgetEnvelope
-					? "passed"
-					: facts.budgetAdmissible === undefined
-						? "unknown"
-						: facts.budgetAdmissible
-							? "passed"
-							: "failed",
-			detail: facts.spentCreditBudget
-				? `The ${facts.spentCreditBudget.scopeType.replace("_", " ")} credit budget is used up; raise its limit to continue`
-				: !hasBudgetEnvelope
-					? "No credit budget is used up and no per-Attempt budget applies"
-					: facts.budgetAdmissible === undefined
-						? "Applicable budget envelope was not evaluated"
-						: facts.budgetAdmissible
-							? "Budget is admissible"
-							: "Budget is inadmissible",
+			evaluation:
+				facts.runLimit || facts.spentCreditBudget
+					? "failed"
+					: !hasBudgetEnvelope
+						? "passed"
+						: facts.budgetAdmissible === undefined
+							? "unknown"
+							: facts.budgetAdmissible
+								? "passed"
+								: "failed",
+			detail: facts.runLimit
+				? facts.runLimit.detail
+				: facts.spentCreditBudget
+					? `The ${facts.spentCreditBudget.scopeType.replace("_", " ")} credit budget is used up; raise its limit to continue`
+					: !hasBudgetEnvelope
+						? "No credit budget is used up and no per-Attempt budget applies"
+						: facts.budgetAdmissible === undefined
+							? "Applicable budget envelope was not evaluated"
+							: facts.budgetAdmissible
+								? "Budget is admissible"
+								: "Budget is inadmissible",
 		},
 		{
 			gate: "resources",

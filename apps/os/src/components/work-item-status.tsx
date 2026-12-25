@@ -325,35 +325,6 @@ export function WorkItemLaneRetry({
 	ownerId?: string | null;
 	canDecide?: boolean;
 }) {
-	const role = useOsOperationalContext().data?.authority?.role;
-	const currentUserId = useContext(WorkActorOwnerContext);
-	const allowed =
-		canDecide ??
-		(role === "owner" ||
-			role === "admin" ||
-			Boolean(ownerId && currentUserId === ownerId));
-	const client = useQueryClient();
-	const grant = useMutation({
-		mutationFn: () =>
-			osApi.workItems.grantLaneAttempt({
-				id: itemId,
-				attemptId: retry.attemptId,
-				expectedWorkItemVersion: retry.workItemVersion,
-				reason: canDecide
-					? "Allowed one more run from Needs you."
-					: "Allowed one more run from the Work Item page.",
-			}),
-		onSuccess: () =>
-			Promise.all([
-				client.invalidateQueries({
-					queryKey: osQuery.workItems.key(),
-				}),
-				client.invalidateQueries({
-					queryKey: osQuery.workInteractions.key({ type: "query" }),
-				}),
-			]),
-	});
-
 	return (
 		<div className="grid gap-2">
 			<Text as="p" tone="secondary">
@@ -365,6 +336,87 @@ export function WorkItemLaneRetry({
 					retry.summary?.trim() || "No failure summary was recorded.",
 				)}
 			</Text>
+			<AllowOneMoreRun
+				ownerId={ownerId}
+				canDecide={canDecide}
+				input={{
+					id: itemId,
+					attemptId: retry.attemptId,
+					expectedWorkItemVersion: retry.workItemVersion,
+					reason: canDecide
+						? "Allowed one more run from Needs you."
+						: "Allowed one more run from the Work Item page.",
+				}}
+			/>
+		</div>
+	);
+}
+
+/** Work held by the run limit it shares with its parent and child Work. */
+export function WorkItemRunLimit({
+	itemId,
+	runLimit,
+	detail,
+	ownerId,
+}: {
+	itemId: string;
+	runLimit: NonNullable<
+		Awaited<ReturnType<typeof osApi.workItems.getReadiness>>["runLimit"]
+	>;
+	detail?: string;
+	ownerId?: string | null;
+}) {
+	return (
+		<div className="grid gap-2">
+			<Text as="p" tone="secondary" className="break-words">
+				{detail
+					? workStatusDetail(detail)
+					: `Shared run limit reached: ${runLimit.used} of ${runLimit.limit} runs used.`}
+			</Text>
+			<AllowOneMoreRun
+				ownerId={ownerId}
+				input={{
+					id: itemId,
+					expectedWorkItemVersion: runLimit.workItemVersion,
+					reason:
+						"Allowed one more run past the shared limit from the Work Item page.",
+				}}
+			/>
+		</div>
+	);
+}
+
+function AllowOneMoreRun({
+	input,
+	ownerId,
+	canDecide,
+}: {
+	input: Parameters<typeof osApi.workItems.grantLaneAttempt>[0];
+	ownerId?: string | null;
+	canDecide?: boolean;
+}) {
+	const role = useOsOperationalContext().data?.authority?.role;
+	const currentUserId = useContext(WorkActorOwnerContext);
+	const allowed =
+		canDecide ??
+		(role === "owner" ||
+			role === "admin" ||
+			Boolean(ownerId && currentUserId === ownerId));
+	const client = useQueryClient();
+	const grant = useMutation({
+		mutationFn: () => osApi.workItems.grantLaneAttempt(input),
+		onSuccess: () =>
+			Promise.all([
+				client.invalidateQueries({
+					queryKey: osQuery.workItems.key(),
+				}),
+				client.invalidateQueries({
+					queryKey: osQuery.workInteractions.key({ type: "query" }),
+				}),
+			]),
+	});
+	return (
+		<>
 			{allowed ? (
 				<Button
 					size="sm"
@@ -386,7 +438,7 @@ export function WorkItemLaneRetry({
 					</span>
 				</Text>
 			) : null}
-		</div>
+		</>
 	);
 }
 

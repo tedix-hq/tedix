@@ -40,6 +40,7 @@ import {
 	heldLandingAttemptId,
 	workWaitsForChildren,
 } from "./dependency-readiness";
+import { hasDelegatedWork } from "./child-delegation-tree";
 import { selectedStoredColumns } from "./factory-state";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { normalizeWorkItemRow } from "./normalization";
@@ -62,6 +63,7 @@ export interface ReadinessCapacity {
 	item: WorkItem;
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
+	hasDelegatedWork: boolean;
 	latestTaskFailureId: string | null;
 	unverifiedLandingAttemptId: string | null;
 	settledResultFree: boolean;
@@ -223,6 +225,11 @@ export async function loadReadinessCapacities(
 				attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 					"attempt_limit_available",
 				),
+				// Nested SQL preserves outer-column qualification in SELECT projections.
+				hasDelegatedWork:
+					sql<boolean>`${hasDelegatedWork(workItems.orgId, workItems.id)}`.as(
+						"has_delegated_work",
+					),
 				waitsForChildren: workWaitsForChildren(db, workItems).as(
 					"waits_for_children",
 				),

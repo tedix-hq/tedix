@@ -279,7 +279,9 @@ Factory controls (--input accepts inline JSON or @path):
   interaction-draft-delivered <id> --input '{"draftId":…,"via":"hook"}' (an auto draft reached the session: answer in the tedi's name)
   claim-files <id> --repo-key <stable-repo-key> --path <relative-file> [--path ...]
     Declare file requirements with existing owner/admin authority; reservation occurs at start.
-  admission-get · admission-replace · attempt-grant · resource-list · resource-put
+  admission-get · admission-replace · resource-list · resource-put
+  attempt-grant <id> --input '{"attemptId":…,"reason":…}' (replace a failed Attempt)
+  attempt-grant <id> --input '{"reason":…}' (allow one run past the shared run limit)
   budget-list · budget-put
   readiness-projection (default 25; --limit above 50 uses 50 and prints a notice)
   fleet · scheduler · clusters --executor-tedi <uuid>

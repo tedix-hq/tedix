@@ -18,6 +18,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
+import { getScopedWorkItem } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import {
 	laneFailureDecisionId,
@@ -28,6 +29,7 @@ import {
 	buildReleaseGrantedCheckVerdictHold,
 	LANE_ATTEMPT_GRANTED,
 } from "./lane-verdict-hold-grants";
+import { readinessSharedRunLimit } from "./shared-run-limit";
 
 /**
  * Record a grant of one extra lane Attempt, replacing one failed, rejected or
@@ -182,12 +184,17 @@ export async function grantLaneAttempt(
 		),
 	]);
 	const [grant] = grants;
-	if (!grant)
+	if (!grant) {
+		const item = await getScopedWorkItem(db, p.orgId, p.workItemId);
+		const runLimit = await readinessSharedRunLimit(db, item, true, p.now);
 		throw new WorkControlError(
 			"CONFLICT",
-			p.requireFailureLimit
-				? "The failure-limit hold changed. Refresh this Work Item before allowing another run."
-				: "Only a failed, rejected or expired Attempt of unchanged open Work can be replaced, and only once. A LEAD cannot replace its own Attempt",
+			runLimit
+				? `${runLimit.detail} Leave out attemptId to grant it.`
+				: p.requireFailureLimit
+					? "The failure-limit hold changed. Refresh this Work Item before allowing another run."
+					: "Only a failed, rejected or expired Attempt of unchanged open Work can be replaced, and only once. A LEAD cannot replace its own Attempt",
 		);
+	}
 	return { ...grant, workItemId: p.workItemId, reason: p.reason };
 }

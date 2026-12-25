@@ -63,6 +63,16 @@ export const WorkItemReadinessSchema = z.object({
 			summary: z.string().nullable(),
 		})
 		.optional(),
+	runLimit: z
+		.object({
+			workItemVersion: z.number().int().positive(),
+			used: z.number().int().nonnegative(),
+			limit: z.number().int().nonnegative(),
+		})
+		.optional()
+		.describe(
+			"Present when this Work cannot start because it reached the run limit it shares with its parent and child Work. An owner can grant one more run.",
+		),
 	reasons: z.array(
 		z.object({
 			code: WorkItemReadinessStateSchema.exclude(["ready"]),

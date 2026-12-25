@@ -145,7 +145,11 @@ function runRequestedAfterLanding(db: DbQueryClient, landing: LandingAttempt) {
 					eq(request.workItemId, landing.workItemId),
 					gt(request.occurredAt, landing.finishedAt),
 					or(
-						eq(request.eventType, "lane.attempt_granted").inlineParams(),
+						and(
+							eq(request.eventType, "lane.attempt_granted").inlineParams(),
+							// A shared run granted for child Work does not rerun its root.
+							sql`coalesce(${jsonRead(request.payload, ["grantedForWorkItemId"])}, ${request.workItemId}) = ${request.workItemId}`,
+						),
 						and(
 							eq(
 								request.eventType,

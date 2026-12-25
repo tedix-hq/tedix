@@ -15,6 +15,7 @@ import {
 } from "./readiness-review";
 import { ensureWorkRiskApproval } from "./risk-approvals";
 import { workRunnerOwnerIds } from "./runner-owners";
+import { readinessSharedRunLimit } from "./shared-run-limit";
 import { taskContractRefusal } from "./task-contract";
 
 export async function deriveReadinessFromCapacity(
@@ -79,6 +80,12 @@ export async function deriveReadinessFromCapacity(
 		humanWait: Boolean(capacity.humanWait),
 		ownerDelegated: capacity.ownerDelegated,
 		attemptLimitAvailable: capacity.attemptLimitAvailable,
+		runLimit: await readinessSharedRunLimit(
+			db,
+			item,
+			capacity.hasDelegatedWork,
+			derivedAt,
+		),
 		latestTaskFailureId: capacity.latestTaskFailureId,
 		unverifiedLandingAttemptId: capacity.unverifiedLandingAttemptId,
 		settledResult: !capacity.settledResultFree,

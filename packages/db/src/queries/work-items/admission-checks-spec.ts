@@ -3,13 +3,11 @@ import { hasRunnerPlacement } from "./idle-reassignment";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import { HUMAN_WAIT_DETAIL } from "./human-wait";
 import { workAttemptLimitReason } from "./attempt-limit";
+import { readSharedRunLimit } from "./shared-run-limit";
 import { WAITING_FOR_CHILDREN_DETAIL } from "./dependency-readiness";
 import { taskContractRefusal } from "./task-contract";
 import { inheritedChildAuthority } from "./child-delegation-authority";
-import {
-	workDelegationAncestors,
-	rootAttemptBudgetAvailable,
-} from "./child-delegation-tree";
+import { workDelegationAncestors } from "./child-delegation-tree";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
 import { type LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
@@ -214,7 +212,6 @@ export async function resolveDelegation(
 			},
 		};
 	const ancestors = await workDelegationAncestors(db, item);
-	const root = ancestors.at(-1)!;
 	let inheritedAuthority = false;
 	try {
 		inheritedAuthority = await inheritedChildAuthority(
@@ -235,27 +232,18 @@ export async function resolveDelegation(
 			},
 		};
 	}
-	{
-		const [budget] =
-			ancestors.length === 1
-				? [{ available: item.rootBudgetAvailable }]
-				: await db
-						.select({
-							available: sql<boolean>`${rootAttemptBudgetAvailable(db, p.orgId, root.id, p.now)}`,
-						})
-						.from(workItems)
-						.where(eq(workItems.id, root.id))
-						.limit(1);
-		if (!budget?.available)
-			return {
-				refusal: {
-					...empty,
-					rejection: {
-						code: "budget_blocked",
-						reason: "Root Work attempt budget exhausted",
-					},
-				},
-			};
-	}
+	const runLimit = await readSharedRunLimit(
+		db,
+		ancestors,
+		item.rootBudgetAvailable,
+		p.now,
+	);
+	if (runLimit)
+		return {
+			refusal: {
+				...empty,
+				rejection: { code: "budget_blocked", reason: runLimit.detail },
+			},
+		};
 	return { policy: lane.policy, ancestors, inheritedAuthority };
 }

@@ -1006,6 +1006,7 @@
 		"./queries/work-items/attempt-inspections": "./src/queries/work-items/attempt-inspections.ts",
 		"./queries/work-items/tool-approval-wait": "./src/queries/work-items/tool-approval-wait.ts",
 		"./queries/work-items/lane-attempt-grants": "./src/queries/work-items/lane-attempt-grants.ts",
+		"./queries/work-items/shared-run-limit": "./src/queries/work-items/shared-run-limit.ts",
 		"./queries/work-items/lane-state": "./src/queries/work-items/lane-state.ts",
 		"./queries/work-items/lane-stop-notices": "./src/queries/work-items/lane-stop-notices.ts",
 		"./queries/work-items/lane-recovery": "./src/queries/work-items/lane-recovery.ts",

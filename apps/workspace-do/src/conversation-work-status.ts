@@ -157,7 +157,7 @@ const readinessExplanation = {
 	dependencies_blocked: "Work is waiting for a dependency.",
 	capability_blocked: "Work needs a capability before it can start.",
 	approval_blocked: "Work needs approval before it can start.",
-	budget_blocked: "Work is waiting for budget.",
+	budget_blocked: "Work reached its budget or run limit.",
 	resource_blocked: "Work is waiting for a required resource.",
 	task_contract_blocked:
 		"Work needs clearer instructions or acceptance criteria.",

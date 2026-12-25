@@ -4,7 +4,6 @@ const STATE_LABELS: Record<string, string> = {
 	not_accepted: "acceptance",
 	purpose_blocked: "purpose",
 	approval_blocked: "approval",
-	budget_blocked: "budget",
 	resource_blocked: "resource",
 	task_contract_blocked: "task contract",
 	evaluation_required: "decision",
@@ -15,7 +14,7 @@ const STATE_LABELS: Record<string, string> = {
 /**
  * What a not-ready Work Item waits for, in a few words taken from its list
  * readiness: a capability, a person's answer, a start date, a Check, a
- * failure limit or a dependency id. Null when it is ready or has no readiness.
+ * failure limit, a run limit or a dependency id. Null when it is ready or has no readiness.
  */
 export function waitingFor(readiness: unknown): string | null {
 	if (!isRecord(readiness) || readiness.ready !== false) return null;
@@ -45,6 +44,8 @@ export function waitingFor(readiness: unknown): string | null {
 			const capability = match(/Waiting for an executor with (\S+)/);
 			return capability ? `capability ${capability}` : "deferred";
 		}
+		case "budget_blocked":
+			return /^Shared run limit/.test(reason) ? "run limit" : "budget";
 		case "evaluation_required":
 			if (/Waiting on a person's answer/.test(reason)) return "person's answer";
 			if (/failure limit|retry limit/.test(reason)) return "failure limit";

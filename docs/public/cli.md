@@ -648,8 +648,16 @@ and `--limit <n>` to narrow the search.
 
 For accepted Work, `tedix work list` adds a WAITING column. For Work that cannot
 start yet it names what it waits for: a capability, a person's answer, a start
-date, a Check, a failure limit or a dependency id. `--json` returns the same
+date, a Check, a failure limit, a run limit or a dependency id. `--json` returns the same
 text as `waiting` on each row. Try `tedix work list --readiness not-ready`.
+
+A Work Item shares its run limit with the child Work created under it. When the
+limit is reached, `tedix work readiness <id>` shows how many runs were used. The
+owner allows one more run without naming an Attempt:
+
+```bash
+tedix work attempt-grant <id> --input '{"reason":"<why>"}'
+```
 
 ### Read Work comments
 
