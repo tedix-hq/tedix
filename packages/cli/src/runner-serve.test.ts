@@ -1126,43 +1126,58 @@ describe("dispatcher admission", () => {
 		expect(settlement[settlement.indexOf("--outcome") + 1]).toBe("failed");
 		expect(events.some((event) => event.verb === "status")).toBe(false);
 	});
-	it("settles coding Work on a CMS theme commit and fails it when the server refuses the proof", async () => {
-		const evidence = {
-			id: "55555555-5555-4555-8555-555555555555",
-			attemptId: "fictional-attempt",
+	it.each([
+		{
 			kind: "cms_theme_commit",
 			uri: `tedix://cms/theme-commits/${"a".repeat(40)}/receipts/tac-example`,
-		};
-		const settles = async (refusal?: Error) => {
-			const f = fixture();
-			f.items[0]!.workKind = "coding";
-			f.control.evidence.data = [evidence];
-			f.control.settlementError = refusal;
-			await runTurn(f);
-			return f.events
-				.filter((event) => event.verb === "settle")
-				.map(({ args, input }) => ({
-					outcome: args[args.indexOf("--outcome") + 1],
-					settlement: input?.settlement,
-				}));
-		};
-		const proven = {
-			outcome: "succeeded",
-			settlement: {
-				mode: "cms_theme_commit",
-				evidenceId: evidence.id,
-				evidenceUri: evidence.uri,
+			target: {},
+		},
+		{
+			kind: "skill_revision",
+			uri: "tedix://skills/66666666-6666-4666-8666-666666666666/revisions/139/runs/44444444-4444-4444-8444-444444444444",
+			target: {
+				skillId: "66666666-6666-4666-8666-666666666666",
+				skillRevision: 139,
+				skillRunId: "44444444-4444-4444-8444-444444444444",
 			},
-		};
-		expect(await settles()).toEqual([proven]);
-		expect(
-			await settles(
-				new CliReadError(
-					"NOT_READY: Theme commit is not in the active theme version.",
-				),
-			),
-		).toEqual([proven, { outcome: "failed", settlement: undefined }]);
-	});
+		},
+	])(
+		"settles coding Work on $kind evidence and fails it when the server refuses the proof",
+		async ({ kind, uri, target }) => {
+			const evidence = {
+				id: "55555555-5555-4555-8555-555555555555",
+				attemptId: "fictional-attempt",
+				kind,
+				uri,
+			};
+			const settles = async (refusal?: Error) => {
+				const f = fixture();
+				f.items[0]!.workKind = "coding";
+				f.control.evidence.data = [evidence];
+				f.control.settlementError = refusal;
+				await runTurn(f);
+				return f.events
+					.filter((event) => event.verb === "settle")
+					.map(({ args, input }) => ({
+						outcome: args[args.indexOf("--outcome") + 1],
+						settlement: input?.settlement,
+					}));
+			};
+			const proven = {
+				outcome: "succeeded",
+				settlement: {
+					mode: kind,
+					evidenceId: evidence.id,
+					evidenceUri: uri,
+					...target,
+				},
+			};
+			expect(await settles()).toEqual([proven]);
+			expect(
+				await settles(new CliReadError("NOT_READY: The proof is refused.")),
+			).toEqual([proven, { outcome: "failed", settlement: undefined }]);
+		},
+	);
 	it("stops before admission when the owner revises Work during preparation, then admits the new revision", async () => {
 		const f = fixture();
 		f.control.releaseTurnsImmediately = true;

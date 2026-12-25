@@ -237,9 +237,7 @@ export async function verifyPendingCommitProof(
 			receipt.laneResult?.outcome !== "already_satisfied" &&
 			!receipt.commits?.length
 		) {
-			receipt.skillRevisionProof = receipt.skillRevisionArtifact
-				? await host.proof.skillRevisionProof(receipt)
-				: undefined;
+			receipt.skillRevisionProof = await host.proof.skillRevisionProof(receipt);
 			receipt.runtimeAppProof = receipt.runtimeAppArtifact
 				? await runtimeAppRevisionProof(
 						receipt.runtimeAppArtifact,

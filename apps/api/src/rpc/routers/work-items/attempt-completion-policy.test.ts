@@ -260,8 +260,9 @@ describe("canCompleteOwnSucceededAttempt", () => {
 			workItemId: work.id,
 		});
 		artifact.skill.mockResolvedValue({
+			organizationId: work.orgId,
 			lifecycleState: "active",
-			tediId: null,
+			revision: proof.skillRevision,
 		});
 		artifact.evidence.mockResolvedValueOnce({
 			...evidence,

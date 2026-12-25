@@ -10,6 +10,7 @@ import {
 	safeExceptionTopology,
 } from "../../../lib/safe-log-metadata";
 import { themeCommitProblem } from "../../../services/cms-theme-commit";
+import { skillRevisionProblem } from "../../../services/skill-revision-proof";
 import {
 	organizationAttemptPilot,
 	unwrapOrganizationAttempt,
@@ -132,6 +133,20 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				settlement?.mode === "cms_theme_commit"
 			) {
 				const problem = await themeCommitProblem(
+					context,
+					workItem,
+					attempt.id,
+					settlement,
+				);
+				if (problem) throw new WorkFactoryError("NOT_READY", problem);
+			}
+			// Checked here and not only at closeout: a runner whose closeout is
+			// refused settles the same outcome again without completing Work.
+			if (
+				input.outcome === "succeeded" &&
+				settlement?.mode === "skill_revision"
+			) {
+				const problem = await skillRevisionProblem(
 					context,
 					workItem,
 					attempt.id,

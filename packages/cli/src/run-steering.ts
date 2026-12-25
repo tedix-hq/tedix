@@ -4,6 +4,7 @@ import {
 	THEME_COMMIT_EVIDENCE_KIND,
 	themeCommitEvidenceUri,
 } from "@tedix/api-contract/schemas/site-versions";
+import { skillRevisionEvidenceUri } from "@tedix/api-contract/schemas/work-attempts";
 import { laneLimitsSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { t3ProviderKey } from "@tedix/api-contract/utils/routing-route";
 import { runtimeAppEvidenceUri } from "./lane-runtime-app-proof";
@@ -155,14 +156,15 @@ export async function steerRun(
 		}
 	};
 	let last = adopted?.nativeAgentTurn?.outputPath ?? resultFile();
+	const skillRevisionEvidence = `submit evidence for this Attempt with --claim-key delivery --evidence-kind skill_revision --evidence ${skillRevisionEvidenceUri({ skillId: "<skillId>", skillRevision: "<revision>", skillRunId: "<runId>" })}, naming a completed run on the live revision. The skill may belong to a tedi or to another organization where the person accountable for this Work is an owner or admin. Tedix checks the run and the live revision at settlement; no repository commit is needed.`;
 	const artifactEvidenceInstruction = receipt.runtimeAppArtifact
 		? ` For the configured installed runtime app ${JSON.stringify(receipt.runtimeAppArtifact)}, submit evidence for this Attempt with --claim-key delivery --evidence-kind runtime_app_revision --evidence ${runtimeAppEvidenceUri(receipt.runtimeAppArtifact)}. The dispatcher reads back the installed revision and code before settlement; no repository commit is needed for this artifact.`
 		: receipt.skillRevisionArtifact
-			? " For a completed versioned organization skill result that needs no repository change, submit Attempt evidence with `--evidence-kind skill_revision --evidence skill://runs/<runId>`; the dispatcher verifies the run before settlement."
+			? ` For a completed versioned skill result that needs no repository change, ${skillRevisionEvidence}`
 			: receipt.localBranchArtifact
 				? ` This Work is delivered as the local branch ${receipt.localBranchArtifact.branch} based on ${receipt.localBranchArtifact.baseCommit}; do not push it. Commit on that branch in this checkout with the trailers below, leave the checkout clean with the branch checked out, submit the test results for this Attempt with --claim-key delivery --evidence-kind test_report --evidence <uri>, and declare the branch tip as commitSha in TEDIX_LANE_RESULT. The dispatcher verifies the commit, its ancestry and custody, the clean checkout and that evidence before settlement.`
 				: receipt.expectsCode && !receipt.repoFree
-					? ` If the only change is a CMS theme commit, wait until theme_list_versions shows it active, then submit evidence for this Attempt with --claim-key delivery --evidence-kind ${THEME_COMMIT_EVIDENCE_KIND} --evidence ${themeCommitEvidenceUri("<commit>", "<jobId>")}, using result.commit and jobId from commit_theme_artifact_files. Tedix checks the receipt and the active version at settlement; no repository commit is needed, and commitSha stays out of the result.`
+					? ` If the only change is a CMS theme commit, wait until theme_list_versions shows it active, then submit evidence for this Attempt with --claim-key delivery --evidence-kind ${THEME_COMMIT_EVIDENCE_KIND} --evidence ${themeCommitEvidenceUri("<commit>", "<jobId>")}, using result.commit and jobId from commit_theme_artifact_files. Tedix checks the receipt and the active version at settlement; no repository commit is needed, and commitSha stays out of the result. If the only change is a live skill revision, ${skillRevisionEvidence}`
 					: "";
 	const { machineName } = machineToolsIdentity(process.env);
 	const harnessVersion = thread.thread.cliVersion;

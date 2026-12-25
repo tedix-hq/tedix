@@ -1,6 +1,7 @@
 import type { DispatcherCall } from "./lane-dispatch-gateway";
 import type { RunnerLog } from "./runner-log";
 import { type WorkEventSchema } from "@tedix/api-contract/schemas/work-activity";
+import { parseSkillRevisionEvidenceUri } from "@tedix/api-contract/schemas/work-attempts";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 import { LaneOutcomeReadError } from "./lane-result";
@@ -36,7 +37,8 @@ export class LaneResultProof {
 		receipt: Receipt,
 	): Promise<SkillRevisionProof | undefined> {
 		const expected = receipt.skillRevisionArtifact;
-		if (!expected) return undefined;
+		if (!expected && receipt.laneResult?.outcome !== "completed")
+			return undefined;
 		let ledger: {
 			data?: Array<Record<string, unknown>>;
 			nextCursor?: unknown;
@@ -58,6 +60,24 @@ export class LaneResultProof {
 		);
 		for (const evidence of candidates) {
 			const uri = typeof evidence.uri === "string" ? evidence.uri : "";
+			// This form may name a skill in an organization this runner cannot
+			// read; the server checks the run and the live revision at settlement.
+			const target = parseSkillRevisionEvidenceUri(uri);
+			if (target) {
+				if (
+					receipt.laneResult?.outcome !== "completed" ||
+					(expected &&
+						(target.skillId !== expected.skillId ||
+							target.skillRevision !== expected.skillRevision))
+				)
+					continue;
+				return {
+					evidenceId: String(evidence.id),
+					evidenceUri: uri,
+					...target,
+				};
+			}
+			if (!expected) continue;
 			const runId = uri.startsWith("skill://runs/")
 				? uri.slice("skill://runs/".length)
 				: "";
@@ -111,7 +131,7 @@ export class LaneResultProof {
 				skillRunId: runId,
 			};
 		}
-		if (ledger.nextCursor !== null)
+		if (expected && ledger.nextCursor !== null)
 			throw new LaneSkillProofReadError(
 				"Complete skill evidence ledger is unavailable",
 			);

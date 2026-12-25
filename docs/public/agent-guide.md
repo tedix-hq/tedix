@@ -1512,13 +1512,25 @@ the fix and left the item open. When the runner will not count a commit a
 session cited, it writes a `custody-rejected` line with the reason to
 `dispatcher.log` in that runner's folder under `~/.tedix/dispatchers/`.
 Read that line before retrying a session that settled with "No landed commit".
-Work accepted with
-`metadata.artifactKind` set to `skill_revision`, `metadata.artifactSkillId` set
-to the expected skill UUID and `metadata.artifactSkillRevision` set to the
-expected revision can instead submit `skill_revision` evidence for the held
-Attempt using `skill://runs/<runId>`. The runner checks that the run
-completed for that active organization skill and records its pinned skill and
-revision.
+
+A change delivered as a new skill revision has no commit either, and needs no
+`artifactKind`. Activate the revision, complete a run on it, then submit
+evidence for the held Attempt with
+`--claim-key delivery --evidence-kind skill_revision` and
+`--evidence tedix://skills/<skillId>/revisions/<revision>/runs/<runId>`. When
+the Attempt settles as succeeded, the server checks that this revision is the
+live one and that the run completed on it after the Work was filed. The skill
+may belong to a tedi. It may also belong to another organization, such as a
+customer's, when the person accountable for the Work is an active owner or admin
+there. Otherwise the settlement is refused with the reason, and a runner records
+the Attempt as failed.
+
+To fix the revision in advance, accept Work with `metadata.artifactKind` set to
+`skill_revision`, `metadata.artifactSkillId` set to the skill UUID and
+`metadata.artifactSkillRevision` set to the revision. Only that revision then
+counts, and the run may be older than the Work. For an active skill of the
+Work's own organization that belongs to no tedi, the evidence can also be
+`skill://runs/<runId>`.
 
 For an installed runtime app, accept Work with `metadata.artifactKind` set to
 `runtime_app_revision` and `metadata.artifactRuntimeApp` set to an object with

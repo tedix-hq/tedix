@@ -2,6 +2,9 @@ import {
 	cmsSites,
 	externalAgentPrincipals,
 	gitCommitAliases,
+	organizationMembers,
+	skillEntries,
+	skillRuns,
 	workAttempts,
 	workEvidence,
 	workAdmissions,
@@ -11,6 +14,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
+	seedCoreTedi,
 	seedUnchecked,
 } from "../../../../test/core-postgres";
 import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
@@ -544,6 +548,134 @@ it("completes coding Work on a theme commit only while the organization's own si
 		{ outcome: null },
 	]);
 	await expect(settle(live)).resolves.toMatchObject({
+		workItem: { disposition: "completed", workKind: "coding" },
+		attempt: { outcome: "succeeded", metadata: { settlement: proof } },
+	});
+});
+
+it("completes coding Work on a customer's live skill revision only with a completed run on it", async () => {
+	const { db, query, context, codingWork } = await fixture();
+	const skillId = "33333333-3333-4333-8333-333333333333";
+	const skillRunId = "44444444-4444-4444-8444-444444444444";
+	const proof = {
+		mode: "skill_revision" as const,
+		skillId,
+		skillRevision: 139,
+		skillRunId,
+		evidenceId: "55555555-5555-4555-8555-555555555555",
+		evidenceUri: `tedix://skills/${skillId}/revisions/139/runs/${skillRunId}`,
+	};
+	await codingWork();
+	await query(
+		"UPDATE work_items SET accountable_owner_type='user',accountable_owner_id='owner'",
+	);
+	await admitBot(db, "skill-admission");
+	await insertAttempt(db, {
+		id: "skill-attempt",
+		admissionId: "skill-admission",
+		metadata: {
+			lane: true,
+			dispatchVersion: 1,
+			laneResult: {
+				workItemId: id,
+				workVersion: 1,
+				contractVersion: contract.version,
+				outcomeText: contract.doneLooksLike,
+				outcome: "completed",
+			},
+		},
+	});
+	await db.insert(workEvidence).values({
+		id: proof.evidenceId,
+		orgId: "org",
+		workItemId: id,
+		attemptId: "skill-attempt",
+		claimKey: "delivery",
+		kind: proof.mode,
+		uri: proof.evidenceUri,
+		submittedByType: "external_agent",
+		submittedById: "bot",
+		submittedAt: new Date().toISOString(),
+	});
+	await db.insert(organizationMembers).values(
+		["org", "other-org"].map((organizationId) => ({
+			id: `${organizationId}-owner`,
+			organizationId,
+			userId: "owner",
+			descopeUserId: "owner-subject",
+			email: "owner@example.test",
+			role: "admin" as const,
+			status: "active" as const,
+			kind: "human" as const,
+		})),
+	);
+	await seedCoreTedi(db, "other-org", "customer-tedi");
+	await db.insert(skillEntries).values({
+		id: skillId,
+		organizationId: "other-org",
+		tediId: "customer-tedi",
+		slug: "research",
+		title: "Research",
+		content: "Research",
+		lifecycleState: "proven",
+		revision: 139,
+	});
+	await db.insert(skillRuns).values({
+		id: skillRunId,
+		skillId,
+		organizationId: "other-org",
+		tediId: "customer-tedi",
+		workflowInstanceId: "customer-run",
+		runtimeEnvironment: "development",
+		skillRevision: 139,
+		status: "completed",
+		startedAt: later(),
+	});
+	const settle = () =>
+		call(
+			settleAttemptProcedure,
+			{
+				...context,
+				env: { ...context.env, ENVIRONMENT: "development" },
+			} as BaseContext,
+			{
+				id,
+				attemptId: "skill-attempt",
+				outcome: "succeeded",
+				settlement: proof,
+				complete: { expectedWorkItemVersion: 1 },
+			},
+		);
+	for (const [change, undo, refusal] of [
+		[
+			"UPDATE skill_runs SET status='failed'",
+			"UPDATE skill_runs SET status='completed'",
+			"NOT_READY: A completed run on skill revision 139 is required",
+		],
+		[
+			"UPDATE skill_runs SET skill_revision=138",
+			"UPDATE skill_runs SET skill_revision=139",
+			"NOT_READY: A completed run on skill revision 139 is required",
+		],
+		[
+			"UPDATE skill_entries SET revision=140",
+			"UPDATE skill_entries SET revision=139",
+			"NOT_READY: Skill revision 139 is not live",
+		],
+		[
+			"UPDATE organization_members SET role='member' WHERE organization_id='other-org'",
+			"UPDATE organization_members SET role='admin'",
+			"NOT_READY: The skill was not found",
+		],
+	] as const) {
+		await query(change);
+		await expect(settle()).rejects.toThrow(refusal);
+		await query(undo);
+	}
+	expect(await query("SELECT outcome FROM work_attempts")).toEqual([
+		{ outcome: null },
+	]);
+	await expect(settle()).resolves.toMatchObject({
 		workItem: { disposition: "completed", workKind: "coding" },
 		attempt: { outcome: "succeeded", metadata: { settlement: proof } },
 	});

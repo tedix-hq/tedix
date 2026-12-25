@@ -361,6 +361,37 @@ export const WorkAttemptSettlementSchema = z.discriminatedUnion("mode", [
 
 export type WorkAttemptSettlement = z.infer<typeof WorkAttemptSettlementSchema>;
 
+type SkillRevisionTarget = Pick<
+	Extract<WorkAttemptSettlement, { mode: "skill_revision" }>,
+	"skillId" | "skillRevision" | "skillRunId"
+>;
+/**
+ * Work evidence naming a live skill revision and a completed run on it. The
+ * skill may belong to another organization, so the server reads both.
+ */
+export function skillRevisionEvidenceUri(target: {
+	skillId: string;
+	skillRevision: number | string;
+	skillRunId: string;
+}): string {
+	return `tedix://skills/${target.skillId}/revisions/${target.skillRevision}/runs/${target.skillRunId}`;
+}
+export function parseSkillRevisionEvidenceUri(
+	uri: string,
+): SkillRevisionTarget | undefined {
+	const match =
+		/^tedix:\/\/skills\/([a-f0-9-]{36})\/revisions\/([1-9]\d{0,8})\/runs\/([a-f0-9-]{36})$/.exec(
+			uri,
+		);
+	return match
+		? {
+				skillId: match[1]!,
+				skillRevision: Number(match[2]),
+				skillRunId: match[3]!,
+			}
+		: undefined;
+}
+
 export function workSettlementCommits(
 	settlement: WorkAttemptSettlement | undefined,
 ): string[] {

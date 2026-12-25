@@ -8,12 +8,11 @@ import {
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
-import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
+import { skillRevisionProblem } from "../../../services/skill-revision-proof";
 import type { BaseContext } from "../../orpc";
 
 type ArtifactSettlement = Extract<
@@ -27,6 +26,8 @@ export async function artifactCloseoutProblem(
 	attempt: WorkAttempt,
 	proof: ArtifactSettlement,
 ): Promise<string | undefined> {
+	if (proof.mode === "skill_revision")
+		return skillRevisionProblem(context, work, attempt.id, proof);
 	const metadata = work.metadata;
 	if (metadata?.artifactKind !== proof.mode)
 		return "The settlement artifact type does not match the accepted Work.";
@@ -41,34 +42,6 @@ export async function artifactCloseoutProblem(
 		evidence.uri !== proof.evidenceUri
 	)
 		return "Submit evidence for this artifact on the admitted Attempt before closing Work.";
-
-	if (proof.mode === "skill_revision") {
-		if (
-			metadata.artifactSkillId !== proof.skillId ||
-			metadata.artifactSkillRevision !== proof.skillRevision ||
-			proof.evidenceUri !== `skill://runs/${proof.skillRunId}`
-		)
-			return "The skill run does not match the accepted skill revision.";
-		const [run, skill] = await Promise.all([
-			getSkillRun(
-				context.db,
-				proof.skillRunId,
-				work.orgId,
-				context.env.ENVIRONMENT,
-			),
-			getSkillEntry(context.db, proof.skillId, work.orgId),
-		]);
-		if (
-			run?.status !== "completed" ||
-			run.skillId !== proof.skillId ||
-			run.skillRevision !== proof.skillRevision ||
-			(run.workItemId && run.workItemId !== work.id) ||
-			skill?.lifecycleState !== "active" ||
-			skill.tediId !== null
-		)
-			return "A completed run of the accepted active organization skill revision is required.";
-		return;
-	}
 
 	if (proof.mode === "native_sheet_revision") {
 		const expected = metadata.artifactNativeSheet;

@@ -61,6 +61,7 @@ export class RunnerSettlement {
 				this.host.log("settlement-refused", receipt.itemId, error.message);
 				delete receipt.laneResult;
 				delete receipt.themeCommitProof;
+				delete receipt.skillRevisionProof;
 				delete receipt.pendingCommitProof;
 				delete receipt.missingResultPush;
 				await this.settleRun(receipt, lease);
