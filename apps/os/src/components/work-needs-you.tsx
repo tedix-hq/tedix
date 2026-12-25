@@ -27,6 +27,7 @@ import {
 	type ApprovalsView,
 	type NeedsYouType,
 	type WorkHomeSearch,
+	workHref,
 	workTitleFilter,
 } from "@/lib/work-home-search";
 import {
@@ -340,7 +341,22 @@ export function WorkNeedsYou({
 					/>
 				</Suspense>
 			) : (
-				<NeedsYouTable list={list} sort={sort} />
+				<>
+					{/* "Nothing needs you" would be wrong while projects hold proposals. */}
+					{list.rows.length || !list.ready || !list.unlistedProposed ? (
+						<NeedsYouTable list={list} sort={sort} />
+					) : null}
+					{list.ready && list.unlistedProposed > 0 ? (
+						<Text tone="secondary">
+							{list.unlistedProposed} more proposed{" "}
+							{list.unlistedProposed === 1 ? "task is" : "tasks are"} not listed
+							here.{" "}
+							<Link href={workHref({ tab: "needs-you", type: "proposed" })}>
+								Review proposed work by project
+							</Link>
+						</Text>
+					) : null}
+				</>
 			)}
 		</ListLayout>
 	);

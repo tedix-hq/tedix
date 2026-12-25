@@ -287,6 +287,11 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	return {
 		rows,
 		counts,
+		/** Proposed work in the count that has no row, such as a project's queue. */
+		unlistedProposed: Math.max(
+			0,
+			proposedTotal - rows.filter((row) => row.type === "proposed").length,
+		),
 		total,
 		scoped,
 		more:

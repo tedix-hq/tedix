@@ -107,7 +107,7 @@ function CountLink({
 /**
  * What is running, what is stuck and what needs you, above the Work tabs. The
  * counts come from the same reads as the In progress and Needs you lists they
- * open, so a count and its list always agree.
+ * open.
  */
 export function WorkRightNow({
 	progress,
@@ -141,7 +141,8 @@ export function WorkRightNow({
 				? { value: needsYou.total, more: needsYou.more || needsYouPartial }
 				: undefined;
 	const needsYouDetail =
-		NEEDS_YOU_TYPES.filter((type) => needsYou.counts[type] > 0)
+		// Kinds load one by one, so the split waits for the whole count.
+		NEEDS_YOU_TYPES.filter((type) => needsYouCount && needsYou.counts[type] > 0)
 			.map(
 				(type) =>
 					`${formatCount(needsYou.counts[type])} ${NEEDS_YOU_LABELS[type].toLowerCase()}`,
