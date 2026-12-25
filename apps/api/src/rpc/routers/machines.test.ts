@@ -1052,6 +1052,10 @@ describe("machines", () => {
 			"write_file",
 			"read_command_output",
 			"stop_command",
+			"read_file",
+			"list_folder",
+			"open_workspace",
+			"terminal_open",
 		]);
 		const attempt = "00000000-0000-4000-8000-000000000410";
 		const foreign = "00000000-0000-4000-8000-000000000411";
@@ -1177,6 +1181,68 @@ describe("machines", () => {
 				}),
 		);
 
+		// A read-only list needs no card; making a worktree does.
+		await ask("git worktree list --porcelain");
+		await refuses(ask("git worktree add ../other"));
+
+		// While its Attempt is live, no broader permission takes the tedi out of
+		// the sandbox, whether it is a grant or a chat's standing approval.
+		const homeFile = "cat /Users/owner/marker.txt";
+		const inChat = { scopes: TEDI_RUNTIME_SERVICE_BINDING_SCOPES };
+		const elsewhere = { ...inChat, workspace: "fix-0a1b2c3d" };
+		for (const permission of [
+			{ tool: "run_command" as const, command: "cat:*" },
+			{ tool: "write_tools" as const },
+			{ tool: "terminal_open" as const },
+		])
+			await owner.createGrant({
+				machine: "Studio",
+				tediId: "tedi-1",
+				...permission,
+			});
+		await f.claims(f.runner);
+		const contained = await ask(homeFile);
+		expect(await f.claims(f.runner)).toMatchObject([
+			{
+				callId: contained.callId,
+				input: { [MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_ATTEMPT_ISOLATION },
+			},
+		]);
+		for (const [text, options] of [
+			[`${homeFile} # ask-owner`, inChat],
+			[homeFile, elsewhere],
+		] as const) {
+			await refuses(
+				ask(text, { ...options, scopes: without(MACHINES_WRITE_SCOPE) }),
+			);
+			const card = await ask(text, options);
+			expect(card.approvalRequestId).toBeDefined();
+			expect(
+				(await getApprovalRequestById(f.base.db, card.callId))?.payload
+					.grantKey,
+			).toBeNull();
+		}
+		for (const [tool, input] of [
+			["read_file", { path: "~/marker.txt" }],
+			["list_folder", { path: "~" }],
+			["open_workspace", {}],
+		] as const)
+			await refuses(
+				f
+					.runtime("tedi-1")
+					.machines.requestToolCall({ machine: "Studio", tool, input }),
+			);
+		expect(
+			(
+				await f.runtime("tedi-1").machines.requestToolCall({
+					machine: "Studio",
+					tool: "terminal_open",
+					input: {},
+				})
+			).approvalRequestId,
+		).toBeDefined();
+		await f.runtime("tedi-1").machines.requestToolCall(readFile);
+
 		// A call that waited while the owner switched it off is handed out as ended.
 		await f.claims(f.runner);
 		const ended = async (callId: string) =>
@@ -1191,10 +1257,29 @@ describe("machines", () => {
 		const switchedOff = await ask("pwd");
 		await owner.revokeGrant({ grantId: grant!.grantId });
 		await ended(switchedOff.callId);
+		// The other grants count again, and an owner's approval for the chat too.
+		const outside = async (options: Parameters<typeof ask>[1]) => {
+			const { callId, approvalRequestId } = await ask(homeFile, options);
+			expect(approvalRequestId).toBeUndefined();
+			const [call] = await f.claims(f.runner);
+			expect(call?.callId).toBe(callId);
+			expect(call?.input).not.toHaveProperty(MACHINE_CHECKOUT_ISOLATION_KEY);
+		};
+		await outside({});
+		await outside({ ...elsewhere });
+		await f.query(
+			"UPDATE machine_tool_grants SET revoked_at = $1 WHERE revoked_at IS NULL",
+			[new Date().toISOString()],
+		);
 		await refuses(ask("pwd"));
+		const standing = await ask("pwd", elsewhere);
+		await f.decideWrite(standing.callId, "approve_for_grant");
+		await f.claims(f.runner);
+		await outside(elsewhere);
 
 		// So is one that waited past the end of its Attempt.
 		await owner.createGrant(target);
+		expect((await ask(homeFile, elsewhere)).approvalRequestId).toBeDefined();
 		const waiting = await ask("pwd");
 		await f.query(
 			"UPDATE work_attempts SET runtime_state='cancelled',outcome='cancelled',version=version+1,finished_at=$2 WHERE id=$1",
@@ -1202,6 +1287,8 @@ describe("machines", () => {
 		);
 		await ended(waiting.callId);
 		await refuses(ask("pwd"));
+		// With the switch still on, the tedi's own Attempt no longer holds it.
+		await outside(elsewhere);
 	});
 
 	it("lets a verified MCP runner list and revoke grants only on its enrolled Mac", async () => {

@@ -86,11 +86,12 @@ export const requestToolCallProcedure = machinesOs.requestToolCall
 			requester,
 			tediMayWrite: context.tediScopes?.includes(MACHINES_WRITE_SCOPE) ?? false,
 			input,
-			reviewWrite: (call) =>
+			reviewWrite: (call, onceOnly) =>
 				reviewHomeMachineWrite(context, {
 					orgId,
 					tediId: requester.id,
 					call,
+					onceOnly,
 				}),
 		});
 	});

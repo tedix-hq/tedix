@@ -293,11 +293,12 @@ step. It is off until you turn it on, and only the Mac's owner can.
 2. Under **Assigned tasks**, choose the tedi or the computer, then turn the
    switch on. It covers that one tedi on that one Mac and turns itself off after
    30 days.
-3. Turn it off at any time. The next command is then refused or asks you again.
-   A command that is already running finishes; to stop it, cancel the task's
-   run.
+3. Turn it off at any time. The next command is then refused or asks you again,
+   unless another machine grant covers it. A command that is already running
+   finishes; to stop it, cancel the task's run.
 
-While the switch is on, macOS keeps each command inside the task's copy:
+While the switch is on, macOS keeps each command that runs without a card
+inside the task's copy:
 
 - It can change only that copy and a temporary folder. Installed packages,
   Git's own files and Git hooks stay read-only.
@@ -309,11 +310,35 @@ While the switch is on, macOS keeps each command inside the task's copy:
 
 Everything else still asks you: `git push`, installing packages, Node.js,
 Python, compiled programs and any command that needs the network. Tests that
-need one of these do too. Publishing, production changes and spending keep
-their own approvals, and Tedix never publishes these commits by itself. If the
-task runs again later, the new run gets a fresh copy and brings the commits
-over. These limits decide what a command can reach, not whether
-the tedi's work is right, so review its commits as usual.
+need one of these do too. A command you approve on a card runs outside these
+limits, with your normal rights, so read it first.
+
+Other permissions do not widen this. While the switch is on and the tedi has a
+task running on this Mac:
+
+- The tedi's other machine grants on this Mac do not count, however broad they
+  are. With a grant for `cat:*`, for example, `cat` still cannot read your home
+  folder from the task's copy.
+- A command or file change outside the task's copy asks you each time, also in
+  a Home chat with the same tedi. An earlier **Always for this grant** does
+  not count, and the card offers only **Approve once**. Where no card can
+  be shown, the call is refused.
+- Reading files in your home folder and opening or closing another work folder
+  are refused.
+- The tedi can still read and stop commands it started, and read and close
+  terminals it opened, including those from before the task. The read tools for
+  the repository, CI and the runners work as usual.
+- When you ask the tedi for something in a workspace chat, that chat's own
+  approvals apply, except in the task's copy, where only the commands above run.
+
+When the task's run ends, or when you turn the switch off, your other grants
+work as before. Grants on another Mac are not affected.
+
+Publishing, production changes and spending keep their own approvals, and Tedix
+never publishes these commits by itself. If the task runs again later, the new
+run gets a fresh copy and brings the commits over. These limits decide what a
+command can reach, not whether the tedi's work is right, so review its commits
+as usual.
 
 Every command and changed file appears in the log of the task's run. If the log
 cannot be written, nothing runs.

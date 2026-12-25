@@ -53,6 +53,8 @@ export async function reviewHomeMachineWrite(
 		orgId: string;
 		tediId: string;
 		call: MachineCallRequest & { tool: HomeMachineWriteTool };
+		/** Offer and accept no standing decision for the rest of the chat. */
+		onceOnly?: boolean;
 	},
 ) {
 	const { orgId, tediId, call } = params;
@@ -67,16 +69,17 @@ export async function reviewHomeMachineWrite(
 	// A standing decision is limited to this tedi, computer, tool, chat and
 	// location, and for typing to the one terminal it was asked for.
 	// Without a chat identity only a one-time decision is offered.
-	const grantKey = call.commandChat
-		? await hashValue([
-				call.machine,
-				call.tool,
-				call.commandChat,
-				call.input.workspace ?? null,
-				call.input.folder ?? null,
-				...(call.input.terminal === undefined ? [] : [call.input.terminal]),
-			])
-		: null;
+	const grantKey =
+		call.commandChat && !params.onceOnly
+			? await hashValue([
+					call.machine,
+					call.tool,
+					call.commandChat,
+					call.input.workspace ?? null,
+					call.input.folder ?? null,
+					...(call.input.terminal === undefined ? [] : [call.input.terminal]),
+				])
+			: null;
 	const grant = grantKey
 		? await findHomeMachineWriteGrant(deps.db, {
 				orgId,

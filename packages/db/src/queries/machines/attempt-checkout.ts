@@ -1,33 +1,28 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	externalAgentSessions,
 	tedis,
 	workAttempts,
 } from "../../schema-pg/core";
-import { isWorkAttemptLive } from "../work-items/attempt-liveness";
+import { ACTIVE_ATTEMPT_STATES } from "../work-items/factory-state";
 
 /**
- * True only while this Attempt is live, runs on this machine and is carried
- * out by this tedi. The runner recorded all three when it admitted the
- * Attempt; nothing here comes from the tedi's call but the workspace id.
+ * The live Attempts this tedi carries out on this machine. The runner recorded
+ * tedi, machine and lease when it admitted each one; nothing here comes from
+ * a tedi's call.
  */
-export async function tediHoldsMachineAttempt(
+export async function listTediMachineAttempts(
 	db: DbQueryClient,
 	params: {
 		orgId: string;
-		attemptId: string;
 		tediId: string;
 		machineName: string;
 		at: string;
 	},
-): Promise<boolean> {
-	const [attempt] = await db
-		.select({
-			runtimeState: workAttempts.runtimeState,
-			outcome: workAttempts.outcome,
-			expiresAt: workAttempts.expiresAt,
-		})
+): Promise<string[]> {
+	const attempts = await db
+		.select({ id: workAttempts.id })
 		.from(workAttempts)
 		.innerJoin(
 			externalAgentSessions,
@@ -47,14 +42,15 @@ export async function tediHoldsMachineAttempt(
 		.where(
 			and(
 				eq(workAttempts.orgId, params.orgId),
-				eq(workAttempts.id, params.attemptId),
+				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+				isNull(workAttempts.outcome),
+				gt(workAttempts.expiresAt, params.at),
 				eq(workAttempts.executorType, "external_agent"),
 				eq(externalAgentSessions.harness, "tedi"),
 				eq(externalAgentSessions.status, "active"),
 				eq(tedis.id, params.tediId),
 				sql`lower(${workAttempts.metadata} ->> 'machineName') = ${params.machineName.toLowerCase()}`,
 			),
-		)
-		.limit(1);
-	return attempt !== undefined && isWorkAttemptLive(attempt, params.at);
+		);
+	return attempts.map((attempt) => attempt.id);
 }

@@ -3,6 +3,9 @@
  * checkout without a card for each call. The switch alone allows nothing: the
  * call must also name the checkout of a live Attempt of the same tedi on the
  * same machine. The machine then runs it only inside that checkout's sandbox.
+ *
+ * The switch also holds the tedi there: while it is on and such an Attempt is
+ * live, no other standing permission covers a call that needs the owner.
  */
 
 import {
@@ -16,7 +19,7 @@ import {
 } from "@tedix/api-contract/schemas/machine-grants";
 import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
-import { tediHoldsMachineAttempt } from "@tedix/db/queries/machines/attempt-checkout";
+import { listTediMachineAttempts } from "@tedix/db/queries/machines/attempt-checkout";
 import type { BaseContext } from "../rpc/orpc";
 import { machineOwner } from "./machine-owner";
 
@@ -32,7 +35,9 @@ const PROGRAMS_FOR_OWNER = new Set(
 		" ",
 	),
 );
-const GIT_FOR_OWNER = /^(?:push|fetch|pull|clone|worktree|submodule)$/;
+// Listing worktrees changes nothing; every other worktree command does.
+const GIT_FOR_OWNER =
+	/^(?:push|fetch|pull|clone|submodule|worktree(?! list$))(?: |$)/;
 const BUN_FOR_OWNER =
 	/^(?:install|i|add|remove|update|upgrade|publish|x|create|link|outdated)$/;
 const SCRIPT_FOR_OWNER = /^(?:push|deploy|release|publish|ship)(?:$|[:-])/;
@@ -59,7 +64,8 @@ export function commandAsksOwner(command: string): boolean {
 					!word.startsWith("-") &&
 					!/^(?:-C|-c|--cwd)$/.test(all[index - 1] ?? ""),
 			);
-		if (program === "git") return GIT_FOR_OWNER.test(rest[0] ?? "");
+		if (program === "git")
+			return GIT_FOR_OWNER.test(rest.slice(0, 2).join(" "));
 		if (program === "bunx") return !/^(?:tsc)$/.test(rest[0] ?? "");
 		if (program !== "bun") return false;
 		return (
@@ -87,8 +93,13 @@ async function attemptCheckoutSwitch(
 	return grants.find((grant) => grant.grantedBy === owner?.id);
 }
 
-/** True when this checked call may run in the sandbox of the tedi's own Attempt. */
-export async function attemptCheckoutCovers(
+/**
+ * What the switch decides about this checked call, or undefined when it is off
+ * or the tedi has no live Attempt on this machine. A decision without an
+ * approval means the call must ask the owner or be refused, whatever other
+ * grants the tedi holds.
+ */
+export async function attemptCheckoutDecision(
 	db: Db,
 	params: {
 		orgId: string;
@@ -96,20 +107,33 @@ export async function attemptCheckoutCovers(
 		machineName: string;
 		tool: string;
 		input: MachineToolInput;
-		at: string;
 	},
-): Promise<boolean> {
-	const attemptId = machineWorkspaceAttempt(params.input.workspace);
-	return (
+) {
+	const at = new Date().toISOString();
+	const own = await attemptCheckoutSwitch(db, { ...params, at });
+	if (!own) return undefined;
+	const attempts = await listTediMachineAttempts(db, { ...params, at });
+	if (attempts.length === 0) return undefined;
+	const { tool, input } = params;
+	const attemptId = machineWorkspaceAttempt(input.workspace);
+	const inSandbox =
 		attemptId !== undefined &&
-		params.input.folder === undefined &&
-		MACHINE_ATTEMPT_CHECKOUT_TOOLS.includes(params.tool) &&
-		!(
-			params.tool === "run_command" &&
-			commandAsksOwner(String(params.input.command))
-		) &&
-		(await tediHoldsMachineAttempt(db, { ...params, attemptId }))
-	);
+		attempts.includes(attemptId) &&
+		input.folder === undefined &&
+		MACHINE_ATTEMPT_CHECKOUT_TOOLS.includes(tool) &&
+		!(tool === "run_command" && commandAsksOwner(String(input.command)));
+	return {
+		approval: inSandbox
+			? {
+					approverId: own.grantedBy,
+					approvedAt: own.createdAt,
+					kind: "durable_grant" as const,
+					singleUse: false,
+					commandIsolation: MACHINE_ATTEMPT_ISOLATION,
+					policy: { ruleId: `machine_grant:${own.id}` },
+				}
+			: undefined,
+	};
 }
 
 /**
@@ -129,19 +153,17 @@ export async function recheckAttemptCheckoutCall(
 ): Promise<MachineToolInput> {
 	const { [MACHINE_CHECKOUT_ISOLATION_KEY]: isolation, ...input } = call.input;
 	if (isolation !== MACHINE_ATTEMPT_ISOLATION) return call.input;
-	const params = {
-		orgId,
-		machineName,
-		tediId: call.requestedById,
-		tool: call.tool,
-		input,
-		at: new Date().toISOString(),
-	};
-	const allowed =
-		call.requestedByType === "tedi" &&
-		(await attemptCheckoutSwitch(db, params)) !== undefined &&
-		(await attemptCheckoutCovers(db, params));
-	return allowed
+	const decision =
+		call.requestedByType === "tedi"
+			? await attemptCheckoutDecision(db, {
+					orgId,
+					machineName,
+					tediId: call.requestedById,
+					tool: call.tool,
+					input,
+				})
+			: undefined;
+	return decision?.approval
 		? call.input
 		: {
 				...input,

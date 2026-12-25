@@ -8,6 +8,7 @@
 
 import {
 	isMachineCommandControl,
+	isMachineTerminalControl,
 	isMachineTerminalUse,
 	isMachineWriteTool,
 	machineCallNeedsPerson,
@@ -32,6 +33,7 @@ import {
 	writeMachineToolRefusedRecord,
 } from "./machine-change-records";
 import { pushMachineToolCalls } from "./machine-connections";
+import { attemptCheckoutDecision } from "./machine-attempt-checkout";
 import { machineGrantApproval } from "./machine-grants";
 import { ownOpenTerminal } from "./machine-terminals";
 import type { MachineCallRequest } from "./machine-tool-call-model";
@@ -60,7 +62,8 @@ const RETRY_NEEDS_LINKED_DEVICE =
  * a read under the owner's home folder outside a chat with a signed-in person,
  * unless an active grant from the machine's owner covers the call (which also
  * stands in for the owner's approval card), or when the machine is unknown or
- * does not accept the tool. A known offline
+ * does not accept the tool. While the owner's own-checkout switch holds the
+ * tedi to its task's checkout, no such grant counts. A known offline
  * machine can pick the call up when it reconnects within the claim window.
  * Every refusal is recorded in the change
  * ledger; a failed record write is logged and the original error still thrown.
@@ -84,6 +87,8 @@ export async function queueMachineToolCall(
 		approvedWrite?: { callId: string; receipt: MachineWriteApproval };
 		reviewWrite?: (
 			call: MachineCallRequest & { tool: HomeMachineWriteTool },
+			/** Ask for this call alone; no earlier decision covers it. */
+			onceOnly: boolean,
 		) => Promise<{ pendingId: string } | { receipt: MachineWriteApproval }>;
 	},
 ) {
@@ -243,11 +248,31 @@ export async function queueMachineToolCall(
 			),
 			machine.machineName,
 		);
-	const grantApproval =
+	const asksOwner =
+		needsMachineWriteApproval(input.tool) && !params.workspaceChat;
+	// While a task of this tedi runs here with the owner's switch on, only the
+	// switch decides. Reading or ending what was started before runs nothing
+	// new. In a workspace chat a person asks; only the checkout is held there.
+	const held =
 		requester.type === "tedi" &&
 		!params.approvedWrite &&
-		(grantRequired ||
-			(needsMachineWriteApproval(input.tool) && !params.workspaceChat))
+		machineCallNeedsPerson(input.tool, checked.input) &&
+		!isMachineCommandControl(input.tool) &&
+		!isMachineTerminalControl(input.tool) &&
+		(!params.workspaceChat || machineWorkspaceAttempt(checked.input.workspace))
+			? await attemptCheckoutDecision(deps.db, {
+					orgId,
+					tediId: requester.id,
+					machineName: machine.machineName,
+					tool: input.tool,
+					input: checked.input,
+				})
+			: undefined;
+	const grantApproval = held
+		? held.approval
+		: requester.type === "tedi" &&
+			  !params.approvedWrite &&
+			  (grantRequired || asksOwner)
 			? await machineGrantApproval(deps, {
 					orgId,
 					tediId: requester.id,
@@ -259,6 +284,15 @@ export async function queueMachineToolCall(
 						: checked.input,
 				})
 			: undefined;
+	if (held && !grantApproval && (grantRequired || !asksOwner))
+		throw await refuse(
+			"write_scope_missing",
+			createError(
+				ErrorCodes.FORBIDDEN,
+				`While this tedi's task runs on ${machine.machineName}, it works only in the checkout made for that task, and this ${input.tool} call is outside what that checkout allows. Other grants do not count until the task's run ends`,
+			),
+			machine.machineName,
+		);
 	if (grantRequired && !grantApproval)
 		throw await refuse(
 			"write_scope_missing",
@@ -341,12 +375,15 @@ export async function queueMachineToolCall(
 				),
 				machine.machineName,
 			);
-		const review = await params.reviewWrite({
-			...input,
-			tool: input.tool,
-			machine: machine.machineName,
-			input: checked.input,
-		});
+		const review = await params.reviewWrite(
+			{
+				...input,
+				tool: input.tool,
+				machine: machine.machineName,
+				input: checked.input,
+			},
+			held !== undefined,
+		);
 		if ("pendingId" in review)
 			return {
 				callId: review.pendingId,

@@ -12,7 +12,8 @@
  * `attempt_checkout` is the owner's on/off switch for a tedi's assigned tasks.
  * It names no command: it covers file changes and commands only in the
  * checkout the runner prepared for a live Attempt of that tedi on that
- * machine, and the runner holds each command inside a sandbox.
+ * machine, and the runner holds each command inside a sandbox. While such an
+ * Attempt is live, no other grant covers that tedi's calls on that machine.
  *
  * Only a `terminal_open` grant covers live terminals: opening one and using
  * the tedi's own ones. A program in a terminal reads whatever is typed later,
