@@ -12,7 +12,7 @@ import type { RouteReason } from "@tedix/api-contract/schemas/work-tool-choice";
 import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { requireOrgId } from "../org-scope";
-import { withoutPrivateBillingFigures } from "../orpc-authorization";
+import { withoutPrivateRoutingFigures } from "../orpc-authorization";
 import { logStepTimings, readOs } from "./tool-choice-deadlines";
 import { decideTool } from "./tool-choice-decide";
 
@@ -21,7 +21,7 @@ import { decideTool } from "./tool-choice-decide";
  * decision keeps the figures; a runner signed in with billing access gets them.
  */
 export const chooseTool = readOs.chooseTool
-	.use(withoutPrivateBillingFigures)
+	.use(withoutPrivateRoutingFigures)
 	.handler(async ({ input, context }) => {
 		const organizationId = requireOrgId(context);
 		const now = Date.now();

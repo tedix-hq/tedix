@@ -13,13 +13,14 @@ import {
 	listRunnerPolicyRevisions,
 	readCurrentRunnerPolicy,
 } from "@tedix/db/queries/runner-policy";
-import { withoutBillingFigureText } from "@tedix/api-contract/utils/work-billing-figures";
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import { getRequestOrganizationMembership } from "../org-membership";
 import type { BaseContext } from "../context";
 import { requireOrgId } from "../org-scope";
 import {
 	withAuthorization,
-	withholdsBillingFigures,
+	callerReceivesBillingFigures,
+	withholdsRoutingFigures,
 } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
 import { runnerModelUpgrades } from "./runner-model-upgrades";
@@ -31,19 +32,28 @@ const runnerPolicies = new Map<
 >();
 
 /**
- * A provider's prepaid balance is a billing figure. Runners pick providers
- * with it, so only agents whose answers others read, and people without
- * billing access, get the policy without it.
+ * A provider's prepaid balance is a billing figure. The API weighs it when it
+ * scores routes, so only a person with billing access gets it here. A runner
+ * paces its own routes by `startupCredits`, so the current policy keeps those
+ * for it (`forRunner`).
  */
 function readablePolicy(
 	context: BaseContext,
 	policy: OrganizationRunnerPolicy,
+	forRunner = false,
 ): OrganizationRunnerPolicy {
-	if (!withholdsBillingFigures(context)) return policy;
-	const { startupCredits: _startupCredits, ...routing } = policy.routing ?? {};
+	if (callerReceivesBillingFigures(context)) return policy;
+	const { startupCredits, ...routing } = policy.routing ?? {};
 	return {
 		...policy,
-		...(policy.routing && { routing }),
+		...(policy.routing && {
+			routing: {
+				...routing,
+				...(startupCredits &&
+					forRunner &&
+					!withholdsRoutingFigures(context) && { startupCredits }),
+			},
+		}),
 		...(policy.providers && {
 			providers: Object.fromEntries(
 				Object.entries(policy.providers).map(
@@ -57,14 +67,46 @@ function readablePolicy(
 /** A saved revision; a balance refresh names the new balance in its reason. */
 function readableRevision<
 	T extends { policy: OrganizationRunnerPolicy; reason?: string | null },
->(context: BaseContext, revision: T): T {
+>(context: BaseContext, revision: T, forRunner = false): T {
 	return {
 		...revision,
-		policy: readablePolicy(context, revision.policy),
+		policy: readablePolicy(context, revision.policy, forRunner),
 		...(revision.reason &&
-			withholdsBillingFigures(context) && {
-				reason: withoutBillingFigureText(revision.reason),
+			!callerReceivesBillingFigures(context) && {
+				reason: publicWorkText(revision.reason),
 			}),
+	};
+}
+
+/**
+ * A caller that could not read the credits cannot mean to remove them, so
+ * saving the policy it read keeps the stored ones.
+ */
+function withStoredCredits(
+	policy: OrganizationRunnerPolicy,
+	stored: OrganizationRunnerPolicy | undefined,
+): OrganizationRunnerPolicy {
+	const startupCredits = stored?.routing?.startupCredits;
+	return {
+		...policy,
+		...(policy.routing &&
+			startupCredits &&
+			!policy.routing.startupCredits && {
+				routing: { ...policy.routing, startupCredits },
+			}),
+		...(policy.providers && {
+			providers: Object.fromEntries(
+				Object.entries(policy.providers).map(([id, provider]) => {
+					const creditPool = stored?.providers?.[id]?.creditPool;
+					return [
+						id,
+						creditPool && !provider.creditPool
+							? { ...provider, creditPool }
+							: provider,
+					];
+				}),
+			),
+		}),
 	};
 }
 
@@ -90,7 +132,7 @@ export const getRunnerPolicy = os.getRunnerPolicy
 		if (!current)
 			return {
 				current: null,
-				inherited: readablePolicy(context, platformRunnerPolicy),
+				inherited: readablePolicy(context, platformRunnerPolicy, true),
 				modelUpgrades,
 			};
 		if (runnerPolicies.size >= MAX_CACHED_RUNNER_POLICIES) {
@@ -98,7 +140,7 @@ export const getRunnerPolicy = os.getRunnerPolicy
 		}
 		runnerPolicies.set(organizationId, current);
 		return {
-			current: readableRevision(context, current),
+			current: readableRevision(context, current, true),
 			modelUpgrades,
 		};
 	});
@@ -215,20 +257,22 @@ export const setRunnerPolicy = os.setRunnerPolicy
 			context,
 			true,
 		);
-		const policy = input.policy;
+		const creditsHidden = !callerReceivesBillingFigures(context);
+		let policy = input.policy;
 		const conflict = () =>
 			baseErrorConstructors.CONFLICT({
 				message:
 					"Runner policy changed. Read its current revision before saving again.",
 			});
-		if (role === "admin") {
+		if (role === "admin" || creditsHidden) {
 			const [current] = await listRunnerPolicyRevisions(
 				context.db,
 				organizationId,
 				1,
 			);
 			if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
-			if (!administratorMayApply(current?.policy, policy))
+			if (creditsHidden) policy = withStoredCredits(policy, current?.policy);
+			if (role === "admin" && !administratorMayApply(current?.policy, policy))
 				throw baseErrorConstructors.FORBIDDEN({
 					message:
 						"Administrators can add key providers and change machine write tools.",
@@ -242,7 +286,7 @@ export const setRunnerPolicy = os.setRunnerPolicy
 			updatedBy,
 		});
 		if (!revision) throw conflict();
-		return revision;
+		return readableRevision(context, revision);
 	});
 
 export const restoreRunnerProviders = os.restoreRunnerProviders
@@ -333,5 +377,5 @@ export const restoreRunnerProviders = os.restoreRunnerProviders
 			policy: restored,
 		});
 		if (!saved) throw conflict();
-		return saved;
+		return readableRevision(context, saved);
 	});

@@ -31,6 +31,16 @@ const WITHHELD_SUMMARY =
 const BILLING_READS = [...BILLING_FIGURE_TOOLS, "usage.limits"];
 /** The first store version whose chats no longer held a listed read's figures. */
 const FIRST_WITHHELD_VERSION = 11;
+// Mixed Work and Home reads are safe when they only returned status. Match
+// the old receipt inside the result rather than every call of those tools.
+const ROUTING_RECEIPT_MARKERS = [
+	"Runner choice:",
+	"Allowance pacing chose",
+	"expectedCostUsd",
+	"estimatedCostUsd",
+	"remainingUsd",
+	"settledCharge",
+];
 /** A share, an amount of money, or a count of credits or tokens. */
 const FIGURE =
 	/\d\s?%|[$€£]\s?\d|\d\s?(?:[KMB]\s?)?(?:USD|EUR|credits?|tokens?)\b/i;
@@ -99,6 +109,11 @@ function seededTurns(storage: WorkspaceStorage, reads: readonly string[]) {
 					"SELECT DISTINCT conversation_id, turn_id FROM binding_calls WHERE tool = 'usage.limits'",
 				)
 			: []),
+		...storage.exec<{ conversation_id: string; turn_id: string }>(
+			`SELECT DISTINCT conversation_id, turn_id FROM binding_calls
+			 WHERE result IS NOT NULL AND ${mentions("result")}`,
+			...reads,
+		),
 	]) {
 		const seen = turns.get(conversation_id) ?? new Set();
 		turns.set(conversation_id, seen.add(turn_id));
@@ -115,10 +130,14 @@ export function withholdStoredBillingFigures(
 	storage: WorkspaceStorage,
 	fromVersion: number,
 ): void {
-	const reads =
-		fromVersion < FIRST_WITHHELD_VERSION
+	const reads = [
+		...ROUTING_RECEIPT_MARKERS,
+		...(fromVersion < FIRST_WITHHELD_VERSION
 			? BILLING_READS
-			: WIDER_SCOPE_FIGURE_TOOLS;
+			: fromVersion < 12
+				? WIDER_SCOPE_FIGURE_TOOLS
+				: []),
+	];
 	const now = new Date().toISOString();
 	const keep = (
 		conversationId: string,

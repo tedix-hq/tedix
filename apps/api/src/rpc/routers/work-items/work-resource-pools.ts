@@ -19,7 +19,9 @@ import {
 	WorkResourcePoolProjectionSchema,
 	WorkResourcePoolSchema,
 } from "@tedix/api-contract/schemas/work-readiness";
+import { BILLING_FIGURES_PATH } from "@tedix/api-contract/utils/billing-figure-tools";
 import { createError, ErrorCodes } from "../../orpc";
+import { callerReceivesBillingFigures } from "../../orpc-authorization";
 import { requireOwnerAdminWorkItemAuthor } from "./access-guards";
 import { factoryOs } from "./work-authorization";
 import { rethrowAdmissionError } from "./work-item-errors";
@@ -253,6 +255,11 @@ export const listBudgetEnvelopesProcedure =
 		const orgId = context.organizationId;
 		if (!orgId)
 			throw createError(ErrorCodes.FORBIDDEN, "Organization context required");
+		if (!callerReceivesBillingFigures(context))
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				`Budgets show billing figures. People with billing access see them on ${BILLING_FIGURES_PATH}.`,
+			);
 		const observedAt = new Date().toISOString();
 		const limit = input?.limit ?? 50;
 		const page = await listWorkBudgetEnvelopes(context.db, {

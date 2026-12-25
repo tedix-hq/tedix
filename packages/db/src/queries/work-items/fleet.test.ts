@@ -64,7 +64,7 @@ it("reports overflow separately and summarizes only the first 5,000 rows by ID",
 		poolCount: 5000,
 		totalCapacity: 5000,
 	});
-	expect(poolsOverflow.budgets.truncated).toBe(false);
+	expect(poolsOverflow.budgets?.truncated).toBe(false);
 
 	await insertBudgets(0, 0, 1);
 	const bothOverflow = await read();

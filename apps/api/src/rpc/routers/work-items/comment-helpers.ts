@@ -1,3 +1,4 @@
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import type { WorkItemCommentMention } from "@tedix/api-contract/schemas/work-item-comments";
 import { mentionedIds } from "@tedix/api-contract/utils/mentioned-people";
 import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
@@ -146,7 +147,7 @@ export function wakeMentionedTedi(
 					workItemId: workItem.id,
 					title: workItem.title,
 					commentId: comment.id,
-					body: comment.body,
+					body: publicWorkText(comment.body),
 				},
 			)}`,
 		}),
@@ -216,7 +217,7 @@ export async function shareOwnerReport(
 			orgId: workItem.orgId,
 			workItemId: workItem.id,
 			commentId: comment.id,
-			body: comment.body,
+			body: publicWorkText(comment.body),
 			at: new Date().toISOString(),
 		});
 	} catch (error) {

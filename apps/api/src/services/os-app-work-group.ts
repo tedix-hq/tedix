@@ -13,7 +13,6 @@ import { readWorkGroupChanges } from "@tedix/db/queries/work-items/events";
 import { listGroupVerificationEvidence } from "@tedix/db/queries/work-items/evidence";
 import { readWorkListReadiness } from "@tedix/db/queries/work-items/list-readiness";
 import { listActiveWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
-import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/work-run-costs";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { z } from "zod";
@@ -93,31 +92,29 @@ export async function readWorkspaceWorkGroup(
 	const accepted = page.data
 		.filter(({ disposition }) => disposition === "accepted")
 		.map(({ id }) => id);
-	const [readiness, holders, attempts, blockers, costs, evidence] =
-		await Promise.all([
-			readWorkListReadiness(db, {
-				orgId,
-				workItemIds: accepted,
-				observedAt: readAt,
-				includeWaitingFor: true,
-			}),
-			listLiveWorkAttemptHolders(db, { orgId, workItemIds }),
-			listLatestWorkAttemptSummaries(db, {
-				orgId,
-				workItemIds,
-				includeDelivery: true,
-				includeCommitProof: true,
-				includeCiEvidence: true,
-			}),
-			accepted.length
-				? listActiveWorkItemBlockers(db, orgId, accepted, {
-						projectId: args.projectId,
-						limit: BLOCKER_LIMIT + 1,
-					})
-				: [],
-			sumWorkItemRunCosts(db, { orgId, workItemIds }),
-			listGroupVerificationEvidence(db, orgId, workItemIds),
-		]);
+	const [readiness, holders, attempts, blockers, evidence] = await Promise.all([
+		readWorkListReadiness(db, {
+			orgId,
+			workItemIds: accepted,
+			observedAt: readAt,
+			includeWaitingFor: true,
+		}),
+		listLiveWorkAttemptHolders(db, { orgId, workItemIds }),
+		listLatestWorkAttemptSummaries(db, {
+			orgId,
+			workItemIds,
+			includeDelivery: true,
+			includeCommitProof: true,
+			includeCiEvidence: true,
+		}),
+		accepted.length
+			? listActiveWorkItemBlockers(db, orgId, accepted, {
+					projectId: args.projectId,
+					limit: BLOCKER_LIMIT + 1,
+				})
+			: [],
+		listGroupVerificationEvidence(db, orgId, workItemIds),
+	]);
 
 	// Match the first settlement commit of each row against observed pushes in
 	// this project. Ship results come from the actual push that carried it.
@@ -213,7 +210,8 @@ export async function readWorkspaceWorkGroup(
 						),
 						hasMore: proof.nextCursor !== null,
 					},
-					cost: costs.get(id) ?? null,
+					// An app's data can be shared, so run costs stay on /usage.
+					cost: null,
 				};
 			},
 		),

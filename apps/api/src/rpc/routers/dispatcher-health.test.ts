@@ -1114,7 +1114,9 @@ describe("dispatcher health router", () => {
 		const owner = await read({ userRole: "owner" });
 		expect(owner.health).toMatch(figures);
 		expect(owner.policy).toMatch(figures);
-		// A runner picks providers by balance; readings need the billing grant.
+		// Agents get no readings, whatever they were granted. A runner signs in
+		// the same way and paces its routes by the owner's startup credits, so
+		// the current policy keeps those and nothing else.
 		const agent = {
 			"X-Tedix-Caller-Type": "mcp-edge-external-agent",
 			"X-Tedix-External-Agent-Principal-Id":
@@ -1123,11 +1125,40 @@ describe("dispatcher health router", () => {
 				"00000000-0000-4000-8000-000000000005",
 			"X-Tedix-External-Agent-Client-Record-Id": "client-1",
 		};
-		const runner = await read(gateway("work:read", agent));
-		expect(runner.health).not.toMatch(figures);
-		expect(runner.policy).toMatch(figures);
-		const granted = await read(gateway("work:read billing:read", agent));
-		expect(granted.health).toMatch(figures);
+		for (const scopes of ["work:read", "work:read billing:read"]) {
+			const runner = client("org-1", gateway(scopes, agent));
+			expect(JSON.stringify(await runner.list())).not.toMatch(figures);
+			expect(
+				JSON.stringify(await runner.listRunnerPolicyRevisions({ limit: 5 })),
+			).not.toMatch(figures);
+			const { current } = await runner.getRunnerPolicy();
+			const { startupCredits, ...routing } = current!.policy.routing!;
+			expect(startupCredits).toEqual(saved.routing.startupCredits);
+			expect(
+				JSON.stringify({ ...current, policy: { ...current!.policy, routing } }),
+			).not.toMatch(figures);
+		}
+
+		// An owner's chat that saves the policy it read must not drop the credits.
+		const ownerAgent = client("org-1", {
+			userRole: "owner",
+			workspaceAgentTurnId: "turn-1",
+		});
+		const { current } = await ownerAgent.getRunnerPolicy();
+		runnerPolicy.appendRunnerPolicyRevision.mockClear();
+		asRole("owner");
+		const written = await ownerAgent.setRunnerPolicy({
+			expectedRevision: 1,
+			policy: current!.policy,
+			reason: "Synthetic save",
+		});
+		expect(JSON.stringify(written)).not.toMatch(figures);
+		const stored =
+			runnerPolicy.appendRunnerPolicyRevision.mock.calls[0]![1].policy;
+		expect(stored.providers[providerId].creditPool).toEqual(
+			saved.providers[providerId]!.creditPool,
+		);
+		expect(stored.routing.startupCredits).toEqual(saved.routing.startupCredits);
 	});
 
 	it("stores a lane's reasons without the plan share they quote", async () => {

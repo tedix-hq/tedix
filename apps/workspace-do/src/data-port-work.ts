@@ -1,6 +1,7 @@
 import { CallNotApplied, parseInput } from "./call-failure";
 import { z } from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import {
 	LIVE_WORK_ATTEMPT_RUNTIME_STATES,
 	listWorkItemAttempts,
@@ -263,7 +264,10 @@ export async function getWork(
 	return {
 		...workSummary(item),
 		description: item.description
-			? wrapUntrustedInput(item.description.slice(0, 4000), "work_item")
+			? wrapUntrustedInput(
+					publicWorkText(item.description).slice(0, 4000),
+					"work_item",
+				)
 			: null,
 		project: project?.name ?? null,
 		executor:
@@ -274,11 +278,17 @@ export async function getWork(
 		dispatchState: item.dispatchState,
 		holdReason:
 			typeof hold?.reason === "string"
-				? wrapUntrustedInput(hold.reason.slice(0, 300), "dispatch_reason")
+				? wrapUntrustedInput(
+						publicWorkText(hold.reason).slice(0, 300),
+						"dispatch_reason",
+					)
 				: null,
 		holdNote:
 			typeof hold?.note === "string"
-				? wrapUntrustedInput(hold.note.slice(0, 2000), "dispatch_note")
+				? wrapUntrustedInput(
+						publicWorkText(hold.note).slice(0, 2000),
+						"dispatch_note",
+					)
 				: null,
 		tediNames: Object.fromEntries(
 			tedis.map((tedi) => [tedi.id, tedi.displayName || tedi.name]),
@@ -314,7 +324,10 @@ export async function getWork(
 						!!run.expiresAt &&
 						Date.parse(run.expiresAt) > Date.now(),
 					report: run.summary
-						? wrapUntrustedInput(run.summary.slice(0, 4000), "attempt_report")
+						? wrapUntrustedInput(
+								publicWorkText(run.summary).slice(0, 4000),
+								"attempt_report",
+							)
 						: null,
 				}
 			: null,

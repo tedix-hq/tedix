@@ -2,6 +2,11 @@ import { anyIds, jsonRead, jsonType, jsonWrite } from "../../core-store/pg-sql";
 import { workEvents, workItemComments, workItems } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
+	publicRoutingNote,
+	publicWorkMetadata,
+	publicWorkText,
+} from "@tedix/api-contract/utils/work-billing-notes";
+import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
@@ -29,6 +34,20 @@ export interface AddWorkItemCommentParams {
 	opensOwnerUpdate?: boolean;
 }
 
+/**
+ * A comment for people, agents and chats to read. Reads that only compare or
+ * resume from a comment use the stored row.
+ */
+function publicComment<
+	T extends { body: string; metadata?: Record<string, JsonValue> | null },
+>(row: T) {
+	return {
+		...row,
+		body: publicWorkText(row.body),
+		...(row.metadata && { metadata: publicWorkMetadata(row.metadata) }),
+	};
+}
+
 export async function getWorkItemCommentById(
 	db: DbQueryClient,
 	id: string,
@@ -42,10 +61,12 @@ export async function getWorkItemCommentById(
 				eq(workItemComments.workItemId, scope.workItemId),
 			)
 		: byId;
-	return (
-		(await db.select().from(workItemComments).where(condition).limit(1))[0] ??
-		null
-	);
+	const [row] = await db
+		.select()
+		.from(workItemComments)
+		.where(condition)
+		.limit(1);
+	return row ?? null;
 }
 
 export async function addWorkItemComment(
@@ -54,6 +75,9 @@ export async function addWorkItemComment(
 ): Promise<WorkItemComment> {
 	if (containsCardSecret([params.body, params.metadata]))
 		throw new Error(CARD_SECRET_MESSAGE);
+	// Runners that predate the short routing note still post the whole decision.
+	const routingNote = publicRoutingNote(params.body);
+	if (routingNote !== null) params = { ...params, body: routingNote };
 	const item = (
 		await db
 			.select({
@@ -287,7 +311,7 @@ export async function listWorkItemCommentPage(
 			])
 		: [await page, []];
 	const boundary = rows.length > limit ? rows[limit - 1] : undefined;
-	const pageRows = rows.slice(0, limit);
+	const pageRows = rows.slice(0, limit).map(publicComment);
 	return {
 		comments: oldestFirst ? pageRows : pageRows.reverse(),
 		commentCount: totals[0]?.total ?? null,
@@ -352,7 +376,8 @@ export async function listRecentWorkItemComments(
 			),
 		)
 		.orderBy(desc(workItemComments.createdAt), desc(workItemComments.id))
-		.limit(p.limit);
+		.limit(p.limit)
+		.then((rows) => rows.map(publicComment));
 }
 
 /** Oldest comment on a Work Item whose metadata `source` matches. */

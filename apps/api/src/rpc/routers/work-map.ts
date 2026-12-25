@@ -8,13 +8,13 @@ import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import {
 	withAuthorization,
-	withoutPrivateBillingFigures,
+	withoutBillingFiguresInReads,
 } from "../orpc-authorization";
 
 const os = implement(workMapContract)
 	.$context<BaseContext>()
 	.use(withAuth)
-	.use(withoutPrivateBillingFigures);
+	.use(withoutBillingFiguresInReads);
 
 const readProcedure = os.read
 	.use(withAuthorization("tedis:read", "work:read"))

@@ -236,7 +236,7 @@ it("pages tenant history by decision group and keeps individual Work picks", asy
 	});
 });
 
-it("gives balances, allowance and route costs only to a reader with billing access", async () => {
+it("keeps balances, allowance and route costs out of routing history for every reader", async () => {
 	const at = "2026-10-01T10:00:00.000Z";
 	// Synthetic figures.
 	const choice = {
@@ -318,8 +318,6 @@ it("gives balances, allowance and route costs only to a reader with billing acce
 		]);
 	};
 	const owner = await read({ userRole: "owner" });
-	for (const figure of ["41.7", "7.19", "612.44"])
-		expect(owner).toContain(figure);
 	const chat = await read({
 		userRole: "owner",
 		workspaceAgentTurnId: "turn-1",
@@ -328,7 +326,7 @@ it("gives balances, allowance and route costs only to a reader with billing acce
 		userRole: "member",
 		userPermissionOverrides: ["settings:manage"],
 	});
-	for (const answer of [chat, member]) {
+	for (const answer of [owner, chat, member]) {
 		expect(answer).toContain("Allowance pacing chose codex plan");
 		expect(answer).toContain('"expectedSuccess":0.8');
 		expect(answer).not.toMatch(/41\.7|7\.19|612\.44|within_pace/);
@@ -431,8 +429,8 @@ it("reports tenant-scoped outcomes for the last 7 and 30 days", async () => {
 	);
 	const { outcomes } = await api.get({});
 	expect(outcomes.windows).toMatchObject([
-		{ days: 7, attempts: 2, successRate: 0.5, costPerSuccessUsd: 4 },
-		{ days: 30, attempts: 3, landedItems: 2, costPerSuccessUsd: 3 },
+		{ days: 7, attempts: 2, successRate: 0.5, costPerSuccessUsd: null },
+		{ days: 30, attempts: 3, landedItems: 2, costPerSuccessUsd: null },
 	]);
 	expect(outcomes.agents).toMatchObject([{ executor: "codex", model: "gpt" }]);
 });

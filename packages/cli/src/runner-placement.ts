@@ -12,6 +12,7 @@ import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comm
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
+import { publicRoutingNote } from "@tedix/api-contract/utils/work-billing-notes";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -512,7 +513,7 @@ export class RunnerToolChoice {
 			model: settings?.model ?? null,
 			effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
 			decider,
-			reason,
+			reason: "Selected from the eligible routes",
 		};
 		const skippedHeadroom = answer.scoring?.subscriptionHeadroomSkipped ?? [];
 		const belowMarginHeadroom =
@@ -591,7 +592,15 @@ export class RunnerToolChoice {
 					this.host.postedChoices.keys().next().value!,
 				);
 			await this.host
-				.call(["work", "comment", item.id, "--body", body])
+				.call([
+					"work",
+					"comment",
+					item.id,
+					"--body",
+					// The comment is read back after a restart, so it keeps the
+					// receipt without its prices, balances and explanation.
+					publicRoutingNote(body) ?? `${decider} chose ${name}.`,
+				])
 				.catch((error) =>
 					this.host.log("pick-note-failed", item.id, String(error)),
 				);

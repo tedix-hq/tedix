@@ -205,7 +205,7 @@ const CONVERSATION_CHARGE_RUN_PAGE = 100;
 const CONVERSATION_CHARGE_RUN_PAGES = 20;
 
 export const readConversationChargesRoute = authed.readConversationCharges
-	.use(withAuthorization("tedis:read", "billing:read"))
+	.use(withAuthorization(["tedis:read", "billing:read"], "billing:read"))
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
 		await ensureHomeConversationAccess(context, {

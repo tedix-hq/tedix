@@ -12,12 +12,14 @@ const authOs = workFleetOs.use(withAuth).use(AUTHZ.messagingRead);
 
 const getControlTowerProcedure = authOs.getControlTower
 	.use(withOrg)
-	.handler(async ({ context }) =>
-		getWorkFleetProjection(context.db, {
-			orgId: context.organizationId,
-			now: new Date().toISOString(),
-		}),
-	);
+	.handler(async ({ context }) => {
+		// Budget amounts are billing figures; the attention counts stay.
+		const { budgets: _budgets, ...fleet } = await getWorkFleetProjection(
+			context.db,
+			{ orgId: context.organizationId, now: new Date().toISOString() },
+		);
+		return fleet;
+	});
 
 // Release SHAs only: no tenant data, and no Cloudflare account access.
 const getDeployedRevisionsProcedure = workFleetOs.getDeployedRevisions

@@ -5,6 +5,7 @@
  * memory writes take, so recall finds it when the tedi briefs its next run.
  */
 
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import { createRouterClient } from "@orpc/server";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-run-sources";
@@ -106,7 +107,9 @@ export function agentRunOutcomeLesson(
 		typeof declared === "string" && /^[a-f0-9]{40}$/.test(declared)
 			? declared
 			: null;
-	const note = settlementNote(attempt.summary);
+	const note = settlementNote(
+		attempt.summary && publicWorkText(attempt.summary),
+	);
 	const worked = attempt.outcome === "succeeded";
 	const content = [
 		`Agent run I started: asked ${executor} to "${title}".`,

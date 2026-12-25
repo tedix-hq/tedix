@@ -119,16 +119,14 @@ with a link to this page if you have billing access. Without it, the agent says
 why. Earlier answers that used these figures now show a short note in their
 place.
 
-A coding agent you connect with your own account, such as Codex or Claude
-Code, can still read the figures for you when its connection may read billing
-(`billing.get_usage_limits`). They stay in that agent's own conversation, so
-check who can see it before you ask.
+The same applies to a coding agent you connect with your own account, such as
+Codex or Claude Code, and to `tedix usage` in a terminal: Tedix replies with a
+link to this page instead of the figures.
 
-Work runs, comments and routing history show plan allowance, credit balances
-and run costs only to people with billing access. Other members and agents see
-the same record without those figures. They still see the model, tokens and run
-time. Figures that a person or an agent writes in their own words stay as
-written.
+Work Items follow the same rule for everyone. Runs, comments and routing
+history leave out plan allowance, credit balances and run costs, and show
+`[see /usage]` where a note quoted one. You still see the model, tokens and run
+time.
 
 ## Budgets
 
@@ -159,10 +157,8 @@ The page has no agent filter. To compare agents:
 - On **Overview**, read each agent's colour in the chart and its share in the
   strip below it.
 - On **Models**, open a model's breakdown to see it split by agent.
-- From a terminal, `tedix usage agents --period 30d` prints runs, tokens,
-  estimated cost and unpriced runs for each agent and each model.
 - For one tedi's cost, owners can use **Cost by tedi** on **Billing →
-  Overview**, or run `tedix usage cost --tedi <id>`.
+  Overview**.
 
 ## How this page relates to credits and caps
 

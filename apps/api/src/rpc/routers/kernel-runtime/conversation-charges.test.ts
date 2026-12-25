@@ -38,7 +38,8 @@ import { kernelRuntimeContractRouter } from "../kernel-runtime";
 
 const ORG_ID = "org-fictional";
 
-function client() {
+/** Tedix's own Workers, unless the caller says otherwise. */
+function client(caller: Partial<BaseContext> = {}) {
 	const context = {
 		apiKey: {
 			id: "api-key-1",
@@ -46,7 +47,8 @@ function client() {
 			organizationId: ORG_ID,
 			scopes: ["*"],
 		},
-		authType: "apikey",
+		authType: "service-binding",
+		tediScopes: ["*"],
 		db: {},
 		env: { ENVIRONMENT: "test" },
 		headers: new Headers(),
@@ -54,6 +56,7 @@ function client() {
 		rateLimiter: { limit: vi.fn(async () => ({ success: true })) },
 		url: new URL("https://api.tedix.test/rpc/kernel-runtime"),
 		waitUntil: () => {},
+		...caller,
 	} as unknown as BaseContext;
 	return createRouterClient(kernelRuntimeContractRouter, { context });
 }
@@ -121,6 +124,30 @@ describe("readRunSet settled delegated charges", () => {
 			undefined,
 			undefined,
 		]);
+	});
+
+	it("gives no reader a run's cost, not even an owner or a granted agent", async () => {
+		for (const caller of [
+			{ authType: "user", user: { sub: "owner" }, userRole: "owner" },
+			{ authType: "apikey" },
+			{ tediId: "tedi-fictional" },
+			{ externalAgentPrincipalId: "agent-fictional" },
+		] as Partial<BaseContext>[]) {
+			mocks.listRuns.mockResolvedValueOnce([
+				{
+					...delegatedRow("run-1", "tedi:child"),
+					metadata: { usage: { totalTokens: 9, costUsd: 98765 } },
+				},
+			]);
+			mocks.sumChargesByRun.mockResolvedValueOnce(
+				new Map([["tedi:child", { credits: 98765, chargeCount: 1 }]]),
+			);
+			const { runSet } = await client(caller).readRunSet({
+				conversationId: "home:fictional",
+			});
+			expect(runSet.runs).toMatchObject([{ id: "run-1", status: "completed" }]);
+			expect(JSON.stringify(runSet)).not.toContain("98765");
+		}
 	});
 
 	it("skips the charge read without delegations and survives a failed one", async () => {

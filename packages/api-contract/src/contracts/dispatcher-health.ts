@@ -141,7 +141,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy",
 				summary: "Read the organization's current runner policy",
 				description:
-					"Prepaid provider balances (creditPool) are left out for tedis and for people without billing access.",
+					"Prepaid provider balances (creditPool) are left out for agents and for people without billing access.",
 			})
 			.input(getRunnerPolicyInputSchema)
 			.output(getRunnerPolicyResultSchema),

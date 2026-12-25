@@ -3,14 +3,15 @@ import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import type { BaseContext } from "../../orpc";
 import {
 	withAuthorization,
-	withoutPrivateBillingFigures,
+	withoutBillingFiguresInReads,
 } from "../../orpc-authorization";
 import { withAuth } from "../../orpc-forwarded-identity";
 
 export const workItemsOs = implement(workItemsContract).$context<BaseContext>();
+/** On the shared builder, so a Work read added later is covered too. */
 export const authOs = workItemsOs
 	.use(withAuth)
-	.use(withoutPrivateBillingFigures);
+	.use(withoutBillingFiguresInReads);
 
 export const factoryOs = authOs.use(
 	withAuthorization(

@@ -1,3 +1,4 @@
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
@@ -106,7 +107,7 @@ function runEndedSentence(
 		attempt.outcome === "landed_unverified"
 			? attempt.outcome
 			: "failed";
-	const note = (attempt.summary ?? "")
+	const note = publicWorkText(attempt.summary ?? "")
 		.replace(/\s+/g, " ")
 		.trim()
 		.slice(0, NOTE_LIMIT)
@@ -280,7 +281,7 @@ export function workspaceRunEndedReport(
 				attempt.outcome === "landed_unverified"
 					? attempt.outcome
 					: "failed",
-			result: (attempt.summary ?? "").slice(0, 4_000),
+			result: publicWorkText(attempt.summary ?? "").slice(0, 4_000),
 			commits: shas.slice(0, 10),
 			unverified: unverified?.slice(0, 1_800) ?? null,
 		},

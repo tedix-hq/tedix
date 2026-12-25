@@ -75,16 +75,18 @@ export const WorkFleetControlTowerSchema = z.strictObject({
 		saturatedPoolCount: CountSchema,
 		saturatedResourceKeys: z.array(z.string()),
 	}),
-	budgets: z.strictObject({
-		truncated: z.boolean(),
-		envelopeCount: CountSchema,
-		byScope: z.strictObject({
-			organization: BudgetScopeProjectionSchema,
-			project: BudgetScopeProjectionSchema,
-			case: BudgetScopeProjectionSchema,
-			work_item: BudgetScopeProjectionSchema,
-		}),
-	}),
+	budgets: z
+		.strictObject({
+			truncated: z.boolean(),
+			envelopeCount: CountSchema,
+			byScope: z.strictObject({
+				organization: BudgetScopeProjectionSchema,
+				project: BudgetScopeProjectionSchema,
+				case: BudgetScopeProjectionSchema,
+				work_item: BudgetScopeProjectionSchema,
+			}),
+		})
+		.optional(),
 	attention: z.strictObject({
 		staleAttemptLeases: CountSchema,
 		rejectedAdmissions: CountSchema,

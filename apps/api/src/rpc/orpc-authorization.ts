@@ -3,6 +3,7 @@ import {
 	withoutBillingFigures,
 	withoutHomeRunCosts,
 } from "@tedix/api-contract/utils/work-billing-figures";
+import { publicWorkResponse } from "@tedix/api-contract/utils/work-billing-notes";
 import {
 	hasPermission,
 	isTenantGrantablePermission,
@@ -172,16 +173,29 @@ export function withPermission(...permissions: Permission[]) {
 	});
 }
 
+/** A chat or a tedi: its conversations and runs can be opened by others. */
+function isChatOrTedi(context: BaseContext): boolean {
+	return Boolean(
+		context.tediId || context.workspaceAgentTurnId || context.browserAgentSeat,
+	);
+}
+
 /**
- * Whether what this caller reads ends up in an answer other people can open.
- * An agent's chats and runs are readable without billing access, and a
- * workspace chat can be shared later, so neither may receive billing figures,
- * whatever scope the agent or the sender holds.
+ * Whether what this caller reads can end up in an answer other people open.
+ * That is every agent: chats and tedis, connected coding agents, and anything
+ * that reads through MCP on a person's behalf. None may receive billing
+ * figures, whatever scope the agent or the person holds. Only the signed-in
+ * Usage page is left.
  */
-function answersCanBeShared(
-	context: Pick<BaseContext, "tediId" | "workspaceAgentTurnId">,
-): boolean {
-	return Boolean(context.tediId || context.workspaceAgentTurnId);
+function answersCanBeShared(context: BaseContext): boolean {
+	return Boolean(
+		isChatOrTedi(context) ||
+		context.externalAgentSessionId ||
+		context.externalAgentPrincipalId ||
+		context.externalAgentClientRecordId ||
+		context.ownerHostSessionId ||
+		context.headers?.has("X-Tedix-Mcp-Tool-Id"),
+	);
 }
 
 function assertBillingFiguresStayPrivate(context: BaseContext): void {
@@ -202,12 +216,13 @@ export const withPrivateBillingFigures = base.middleware(
 );
 
 /**
- * For a read a runner needs whole: agents whose answers others can open, and
- * people without billing access, get it without its billing figures.
+ * For the two answers a runner routes on: its policy and its picked route. A
+ * runner signs in like a connected coding agent, so both receive them. Chats,
+ * tedis and people without billing access do not.
  */
-export function withholdsBillingFigures(context: BaseContext): boolean {
+export function withholdsRoutingFigures(context: BaseContext): boolean {
 	return (
-		answersCanBeShared(context) ||
+		isChatOrTedi(context) ||
 		(context.authType === "user" &&
 			!userHoldsPermission(context, "billing:read"))
 	);
@@ -215,12 +230,22 @@ export function withholdsBillingFigures(context: BaseContext): boolean {
 
 /**
  * For reads that carry billing figures next to other data: whether this caller
- * receives the figures. The same authority as AUTHZ.billingRead, except that a
- * declared gateway tool needs the billing grant itself, because the tool was
- * admitted under a different scope.
+ * receives the figures. Only a signed-in person with billing access does.
  */
 export function callerReceivesBillingFigures(context: BaseContext): boolean {
-	if (answersCanBeShared(context)) return false;
+	return (
+		context.authType === "user" &&
+		!answersCanBeShared(context) &&
+		holdsBillingRead(context)
+	);
+}
+
+/**
+ * The same authority as AUTHZ.billingRead, except that a declared gateway tool
+ * needs the billing grant itself, because the tool was admitted under a
+ * different scope.
+ */
+function holdsBillingRead(context: BaseContext): boolean {
 	if (context.authType === "service-binding")
 		return hasScope(context.tediScopes ?? [], "billing:read");
 	return (
@@ -230,22 +255,43 @@ export function callerReceivesBillingFigures(context: BaseContext): boolean {
 	);
 }
 
+const VERBATIM_READS = new Set([
+	// The exact text an executor was admitted with; settlement compares it.
+	"getAdmissionSpecification",
+	// Usage > Budgets. It refuses callers without billing access itself.
+	"listBudgetEnvelopes",
+]);
+
 /**
- * For Work and routing reads: a caller who may not read billing figures gets
- * the answer without them. Apply it after `withAuth`, which names the caller.
+ * For Work and routing answers: nobody gets billing figures from them, because
+ * people and agents quote these answers. Usage shows the figures. Stored
+ * records stay whole for routing, admission and settlement.
  */
-export const withoutPrivateBillingFigures = base.middleware(
+export const withoutBillingFiguresInReads = base.middleware(
+	async ({ context, next, path }) => {
+		const result = await next({ context });
+		return VERBATIM_READS.has(path.at(-1) ?? "")
+			? result
+			: { ...result, output: publicWorkResponse(result.output) };
+	},
+);
+
+/**
+ * For the route a runner asked for. Its cost forecast decides whether the run
+ * fits the budget, so a runner granted billing access gets it.
+ */
+export const withoutPrivateRoutingFigures = base.middleware(
 	async ({ context, next }) => {
 		const result = await next({ context });
-		return callerReceivesBillingFigures(context)
+		return !isChatOrTedi(context) && holdsBillingRead(context)
 			? result
 			: { ...result, output: withoutBillingFigures(result.output) };
 	},
 );
 
 /**
- * The same for Home runs. Tedix's own Workers read run costs to stop a goal at
- * its budget, so a service call that names no agent keeps them.
+ * Home runs without what they cost. Tedix's own Workers read run costs to stop
+ * a goal at its budget, so a service call that names no agent keeps them.
  */
 export const withoutPrivateHomeRunCosts = base.middleware(
 	async ({ context, next }) => {
@@ -253,10 +299,9 @@ export const withoutPrivateHomeRunCosts = base.middleware(
 		const internal =
 			context.authType === "service-binding" &&
 			!answersCanBeShared(context) &&
-			!context.externalAgentPrincipalId &&
 			!context.gatewayEndUserId &&
 			!context.serviceBindingAuthorization;
-		return internal || callerReceivesBillingFigures(context)
+		return internal
 			? result
 			: { ...result, output: withoutHomeRunCosts(result.output) };
 	},

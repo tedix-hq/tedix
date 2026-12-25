@@ -103,7 +103,12 @@ export function withoutBillingFigureText(text: string): string {
 		.join("\n");
 }
 
-function withoutFigure(key: string, value: unknown): unknown {
+/** One field by its name: null, undefined to leave it out, or walked further. */
+export function withoutFigure(
+	key: string,
+	value: unknown,
+	walk: (value: unknown) => unknown = withoutBillingFigures,
+): unknown {
 	if (NULLED.has(key)) return null;
 	if (OMITTED.has(key)) return undefined;
 	if (isRecord(value)) {
@@ -127,7 +132,7 @@ function withoutFigure(key: string, value: unknown): unknown {
 	}
 	// The trend compares cost per success; its words give the direction away.
 	if (key === "costPerSuccess" && typeof value === "string") return "unknown";
-	return withoutBillingFigures(value);
+	return walk(value);
 }
 
 /** The same value, with every billing figure in its fields and notes left out. */
@@ -166,7 +171,9 @@ export function withoutHomeRunCosts<T>(value: T): T {
 }
 
 /** Dates, streams and other class instances pass through untouched. */
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
+export function isPlainRecord(
+	value: unknown,
+): value is Record<string, unknown> {
 	if (!isRecord(value)) return false;
 	const prototype: unknown = Object.getPrototypeOf(value);
 	return prototype === Object.prototype || prototype === null;

@@ -1912,7 +1912,7 @@ describe("bounded CLI projections", () => {
 			c.listAttemptCliProjection({ id, limit: 1, cursor: a.nextCursor! }),
 		).resolves.toMatchObject({ data: [{ id: failed }], nextCursor: null });
 	});
-	it("shows run costs, plan readings and routing figures only to a caller with billing access", async () => {
+	it("shows run costs, plan readings and routing figures to no caller, whatever their billing access", async () => {
 		const id = "00000000-0000-4000-8000-000000000010";
 		const attempt = "00000000-0000-4000-8000-000000000011";
 		await seed({ id, disposition: "accepted", workKind: "coding" });
@@ -1994,22 +1994,16 @@ describe("bounded CLI projections", () => {
 		} as BaseContext;
 		for (const caller of [
 			member,
+			context("owner"),
 			{ ...context("owner"), workspaceAgentTurnId: "turn-1" },
 			gateway(`${scopes} billing:read`, { "X-Tedix-Tedi-Id": "tedi-nova" }),
 			gateway(scopes, connected),
+			gateway(`${scopes} billing:read`, connected),
 		]) {
 			const answer = await read(caller);
 			expect(answer).toContain("example-model");
 			expect(answer).toContain("Clef chose Codex");
 			expect(answer).not.toMatch(figures);
-		}
-		for (const caller of [
-			context("owner"),
-			gateway(`${scopes} billing:read`, connected),
-		]) {
-			const answer = await read(caller);
-			for (const figure of ["41.7", "58.3", "7.19", "7190000"])
-				expect(answer).toContain(figure);
 		}
 	});
 
@@ -2268,6 +2262,79 @@ describe("epic owner controls", () => {
 			),
 		).toEqual([{ project_id: PROJECT_ID, work_item_id: ITEM }]);
 	});
+});
+
+it("withholds billing figures from every Work read and leaves the stored records whole", async () => {
+	await seed({ id: ITEM, disposition: "accepted" });
+	await allowDirectAttemptSeeds();
+	const note =
+		'Clef chose Codex: balance: 98765\nRunner choice: {"workVersion":1,"scoring":{"choices":[{"expectedCostUsd":98765}]}}';
+	const metadata = JSON.stringify({
+		status: "kept",
+		runnerMetrics: { modelId: "example", estimatedCostUsd: 98765 },
+		routing: { executor: "codex", clef: { reason: note } },
+		nested: [{ note: "The runner has $98765 left" }],
+	});
+	await sql("UPDATE work_items SET metadata=$1 WHERE id=$2", [metadata, ITEM]);
+	await sql(
+		`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary,metadata) VALUES ('99999999-9999-4999-8999-999999999999',$1,$2,'tedi','tedi-nova','finished','succeeded',1,$3,$3,$3,'Done. This run cost $98765.',$4)`,
+		[ITEM, ORG_ID, AT, metadata],
+	);
+	await sql(
+		`INSERT INTO work_item_comments(id,work_item_id,org_id,author_type,author_id,body,metadata,created_at) VALUES ('old-note',$1,$2,'user','owner-1',$3,$4,$5)`,
+		[ITEM, ORG_ID, note, metadata, AT],
+	);
+	await sql(
+		`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES (gen_random_uuid()::text,$1,$2,'comment','user','owner-1',$3,$4)`,
+		[ORG_ID, ITEM, JSON.stringify({ summary: note, costMicros: 98765 }), AT],
+	);
+
+	for (const kind of ["owner", "api"] as const) {
+		const reader = client(kind);
+		const reads = await Promise.all([
+			reader.getById({ id: ITEM }),
+			reader.getMany({ ids: [ITEM] }),
+			reader.list({ includeCost: true }),
+			reader.listComments({ id: ITEM }),
+			reader.listEvents({ id: ITEM }),
+			reader.listAttempts({ id: ITEM }),
+			reader.listAttemptProjection({ workItemId: ITEM }),
+			reader.listActivity({ workItemId: ITEM }),
+		]);
+		for (const [index, read] of reads.entries())
+			expect(JSON.stringify(read), `${kind} read ${index}`).not.toContain(
+				"98765",
+			);
+		expect(reads[0].workItem.metadata).toMatchObject({
+			status: "kept",
+			routing: { executor: "codex" },
+		});
+		expect(reads[3].comments[0]?.body).toContain("Clef chose Codex.");
+	}
+	const stored = await sql("SELECT metadata FROM work_attempts");
+	expect(JSON.stringify(stored)).toContain("98765");
+
+	// Usage > Budgets reads through Work: a person with billing access keeps it.
+	await sql(
+		`INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,mode,created_at) VALUES ('99999999-9999-4999-8999-999999999998',$1,'work_item',$2,98765,43210,'USD','alert',$3)`,
+		[ORG_ID, ITEM, AT],
+	);
+	const budgets = await client("owner").listBudgetEnvelopes({});
+	expect(budgets.data).toMatchObject([
+		{
+			envelope: { limitMicros: 98765 },
+			workCost: { expectedMicros: 43210 },
+			availableMicros: 98765,
+		},
+	]);
+	for (const refused of [
+		context("api"),
+		{ ...context("owner"), workspaceAgentTurnId: "turn-1" },
+		{ ...context("owner"), userRole: "member" },
+	])
+		await expect(
+			clientFor(refused).listBudgetEnvelopes({}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 it("preserves request order and keeps other organizations private in batch reads", async () => {

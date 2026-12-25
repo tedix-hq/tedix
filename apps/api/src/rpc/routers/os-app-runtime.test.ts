@@ -2832,7 +2832,7 @@ describe("workspace app live Work board reads", () => {
 						evidence: [{ id: evidenceId, href }],
 						hasMore: false,
 					},
-					cost: { usd: 0.125, runs: 1, unreported: 0 },
+					cost: null,
 				},
 			],
 		});

@@ -6,6 +6,9 @@ import {
 	addWorkItemComment,
 	deleteWorkItemComment,
 	editWorkItemComment,
+	getWorkItemCommentById,
+	listRecentWorkItemComments,
+	listWorkItemCommentPage,
 } from "./comments";
 import {
 	organizations,
@@ -43,6 +46,41 @@ async function seedComment(db: DbClient, recordActivity: boolean) {
 }
 
 describe("author edits and deletes", () => {
+	it("withholds figures in new and historical notes, and keeps a person's own words stored", async () => {
+		const { db, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await seedComment(db, false);
+		const note = {
+			...scope,
+			...ada,
+			createdAt,
+			body: "Clef chose a route: example allowance 98765 remaining",
+		};
+		// An older runner still posts its whole decision.
+		await addWorkItemComment(db, { ...note, id: "new", recordActivity: true });
+		const [event] = await db.select().from(workEvents);
+		expect(event?.payload).toMatchObject({ summary: "Clef chose a route." });
+		await db.insert(workItemComments).values([
+			{
+				...note,
+				id: "historical",
+				metadata: { audit: [{ expectedCostUsd: 98765, status: "ok" }] },
+			},
+			{ ...note, id: "written", body: "The runner has $98765 left." },
+		]);
+		const page = await listWorkItemCommentPage(db, { ...scope, limit: 10 });
+		const recent = await listRecentWorkItemComments(db, {
+			...scope,
+			limit: 10,
+		});
+		expect(JSON.stringify([page, recent])).not.toContain("98765");
+		expect(
+			page.comments.find((c) => c.id === "historical")?.metadata,
+		).toMatchObject({ audit: [{ status: "ok" }] });
+		expect((await getWorkItemCommentById(db, "written"))?.body).toBe(
+			"The runner has $98765 left.",
+		);
+	});
 	it("edits only as the author and updates the activity JSON", async () => {
 		const { db, close } = await createMigratedPostgres();
 		onTestFinished(close);

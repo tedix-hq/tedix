@@ -113,6 +113,21 @@ vi.mock("../../lib/stripe-environment", async (importOriginal) => ({
 	resolveStripeEnvironment: resolveEnvironment,
 }));
 const historicalMember = vi.hoisted(() => vi.fn());
+const limitReports = vi.hoisted(() => vi.fn());
+const liveMember = vi.hoisted(() => vi.fn());
+vi.mock("@tedix/db/queries/member-reads", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/member-reads")>()),
+	getMemberByUserId: liveMember,
+}));
+vi.mock(
+	"@tedix/db/queries/work-items/dispatcher-health-reports",
+	async (original) => ({
+		...(await original<
+			typeof import("@tedix/db/queries/work-items/dispatcher-health-reports")
+		>()),
+		listDispatcherHealthReports: limitReports,
+	}),
+);
 vi.mock(
 	"@tedix/db/queries/billing/historical-billing-readers",
 	async (importOriginal) => ({
@@ -449,7 +464,48 @@ describe("billing figures never go to an answer other people can read", () => {
 		],
 	];
 	const scopes = ["*", "billing:read", "billing:write"];
+	it("reads the current plan for a human, and denies the next request after revocation", async () => {
+		// The request keeps saying "owner"; only the stored member changes.
+		const ctx = context(["billing:read"], true);
+		const owner = { role: "owner", status: "active", kind: "human" };
+		liveMember.mockResolvedValue(owner);
+		limitReports.mockResolvedValue([
+			{
+				duty: {
+					planUsage: {
+						codex: {
+							observedAt: Date.now(),
+							windows: [{ name: "Synthetic window", usedPercent: 37 }],
+						},
+					},
+				},
+			},
+		]);
+		const current = await client(ctx).getUsageLimits();
+		expect(current.plans.flatMap((p) => p.windows)).toContainEqual(
+			expect.objectContaining({ usedPercent: 37 }),
+		);
+		for (const changed of [
+			{ ...owner, role: "viewer" },
+			{ ...owner, status: "suspended" },
+			{ ...owner, kind: "agent" },
+			undefined,
+		]) {
+			liveMember.mockResolvedValue(changed);
+			await expect(client(ctx).getUsageLimits()).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		}
+		expect(limitReports).toHaveBeenCalledTimes(1);
+	});
 	const callers: Array<[string, () => BaseContext]> = [
+		[
+			"a hosted agent with owner permissions",
+			() => ({
+				...context(scopes, true),
+				ownerHostSessionId: "synthetic-session",
+			}),
+		],
 		["a tedi's own credential", tedi],
 		[
 			"a tedi through the gateway",

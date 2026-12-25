@@ -1,3 +1,4 @@
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { getKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import { transitionKernelRequest } from "@tedix/db/queries/kernel-requests/transitions";
@@ -189,7 +190,7 @@ export async function reconcileWorkAttemptKernelRequest(
 			reason:
 				attempt.outcome === "succeeded"
 					? `Settled succeeded but delivery not verified: ${reasons.join("; ")}`
-					: `Attempt ${attempt.outcome}: ${attempt.summary ?? "no summary"}`,
+					: `Attempt ${attempt.outcome}: ${publicWorkText(attempt.summary ?? "no summary")}`,
 			now: now(),
 		});
 		if (!repair) return row;

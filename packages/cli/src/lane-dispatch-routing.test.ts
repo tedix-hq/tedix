@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runnerChoice } from "./lane-dispatch-routing";
 import { WorkRunner } from "./work-runner";
 import type { ServeOptions } from "./lane-serve-options";
 import type { DispatchItem } from "./lane-dispatch-projection";
@@ -830,8 +831,16 @@ it("leaves one 'Clef chose' comment when a pick moves Work, and keeps the note w
 			?.detail;
 		expect(detail ?? "").not.toContain("Clef chose");
 		expect(f.control.comments).toEqual([
-			expect.stringMatching(/Clef chose[\s\S]*\nRunner choice:/),
+			expect.stringMatching(/^Clef chose [^\n:]+\.\nRunner choice: /),
 		]);
+		expect(f.control.comments[0]).not.toMatch(/usd|scoring|chosen"/i);
+		// A restarted runner has only this comment to resume the pick from.
+		expect(
+			runnerChoice(
+				[{ body: f.control.comments[0]!, createdAt: "2026-10-01" }],
+				f.item.version,
+			),
+		).toMatchObject({ selected: { executor: "codex" } });
 	}
 });
 it.each([
