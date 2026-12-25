@@ -55,7 +55,7 @@ async function invoke(procedure: string, input: Record<string, unknown>) {
 			prefix: "/rpc",
 			context: {
 				authType: "user",
-				user: { sub: "owner", permissions: ["settings:manage"] },
+				user: { sub: "owner", permissions: ["os:read", "os:author", "os:run"] },
 				organizationId: id,
 				headers: new Headers(),
 				env: {},

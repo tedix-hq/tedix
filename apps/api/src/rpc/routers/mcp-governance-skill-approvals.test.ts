@@ -88,7 +88,7 @@ capabilities:
 const env = { ENVIRONMENT: "test" } as unknown as CloudflareEnv;
 const { apiKeyContext, userContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/tediApprovals/resolve",
-	user: { permissions: ["settings:manage"], sub: "owner-1" },
+	user: { permissions: ["os:approve"], sub: "owner-1" },
 });
 
 async function fixture() {

@@ -219,6 +219,22 @@ it("lets an owner's ordinary Tedix session allow a tool until the skill is edite
 			code: "FORBIDDEN",
 		});
 	}
+	// These are also MCP tools, so an agent acting for the owner can call them.
+	for (const agent of [
+		client({}, { externalAgentPrincipalId: "agent-1" }),
+		client({}, { ownerHostSessionId: "session-1" }),
+		client({}, { tediId: CTO_TEDI_ID }),
+	]) {
+		for (const denied of [
+			() => agent.listSkillToolConsents({ skillId: "skill-1" }),
+			() => agent.issueSkillToolConsent(input),
+			() => agent.revokeSkillToolConsent({ id: crypto.randomUUID() }),
+		])
+			await expect(denied()).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: expect.stringContaining("active organization owner or admin"),
+			});
+	}
 	expect(resolveCredentialChain).not.toHaveBeenCalled();
 
 	expect(await review()).toMatchObject([

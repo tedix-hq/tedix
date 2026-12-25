@@ -1,5 +1,7 @@
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import type { ToolSchemaSyncInput } from "@tedix/api-contract/contracts/tool-schema-sync";
+import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
+import { signedInOnlyRole } from "@tedix/api-contract/utils/signed-in-route";
 import * as toolJsonSchema from "@tedix/api-contract/utils/tool-json-schema";
 import type { AppTool } from "@tedix/db/schema";
 import { apps, appTools, organizations } from "@tedix/db/schema-pg/core";
@@ -393,13 +395,24 @@ describe("tool projection", () => {
 		}
 	});
 
-	it("projects only the machine proof capability from MCP governance", () => {
+	it("projects only the machine proof and skill tool consent tools from MCP governance", () => {
+		const { endpoints } = planToolSchemaSyncProjection(
+			{ router: "mcpGovernance", includeInternal: true },
+			TEST_ADMIN_APP_ID,
+		);
+		// The consent tools are for a signed-in owner or admin. The routes
+		// declare that, so the gateway never offers an agent an approval card.
 		expect(
-			planToolSchemaSyncProjection(
-				{ router: "mcpGovernance", includeInternal: true },
-				TEST_ADMIN_APP_ID,
-			).endpoints,
-		).toEqual(["mcpGovernance/prepareMachineIdentityProbe"]);
+			endpoints.map((endpoint) => [
+				endpoint,
+				signedInOnlyRole(resolveContractEndpoint(endpoint)?.route?.tags),
+			]),
+		).toEqual([
+			["mcpGovernance/issueSkillToolConsent", "admin_or_owner"],
+			["mcpGovernance/listSkillToolConsents", "admin_or_owner"],
+			["mcpGovernance/prepareMachineIdentityProbe", undefined],
+			["mcpGovernance/revokeSkillToolConsent", "admin_or_owner"],
+		]);
 	});
 
 	it.each([
