@@ -44,16 +44,6 @@ export const MachineStateSnapshotSchema = z.object({
 			}),
 		)
 		.optional(),
-	leasePayloads: z.array(
-		z.object({
-			leaseId: z.string().min(1),
-			workItemId: z.string().nullable(),
-			attemptId: z.string().nullable(),
-			status: z.string(),
-			payload: z.string(),
-			updatedAt: z.string(),
-		}),
-	),
 	connectionLeases: z.array(
 		z.object({
 			machineName: z.string().min(1),

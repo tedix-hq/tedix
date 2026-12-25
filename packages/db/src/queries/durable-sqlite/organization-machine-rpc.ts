@@ -68,20 +68,9 @@ export type OrganizationMachineClaimResult =
 			answeredCallIds: string[];
 	  };
 
-/** Workstation lease payload: the JSON a lease carries beyond its identity. */
-export type OrganizationWorkstationLeasePayload = {
-	leaseId: string;
-	workItemId: string | null;
-	attemptId: string | null;
-	status: string;
-	payload: string;
-	updatedAt: string;
-};
-
 export type OrganizationMachineSnapshot = {
 	orgId: string;
 	calls: OrganizationMachineCall[];
-	leasePayloads: OrganizationWorkstationLeasePayload[];
 	leasePayloadRevisions?: WorkstationLeasePayloadRevision[];
 	connectionLeases: {
 		machineName: string;
@@ -207,10 +196,6 @@ export interface OrganizationMachineRuntime extends WorkstationLeasePayloadStore
 		reporterId: string;
 		openedAt: number;
 	}): Promise<{ current: boolean }>;
-	organizationWorkstationLeaseSync(input: {
-		orgId: string;
-		leaseId: string;
-	}): Promise<void>;
 	organizationMachineStateExport(input: {
 		orgId: string;
 	}): Promise<OrganizationMachineSnapshot>;

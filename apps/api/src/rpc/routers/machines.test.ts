@@ -1669,7 +1669,6 @@ describe("listing machine tool calls", () => {
 		const snapshot = {
 			orgId: ORG,
 			calls: [],
-			leasePayloads: [],
 			connectionLeases: [],
 		};
 		const restore = { restoreId: "r1", snapshot };

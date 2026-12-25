@@ -1,11 +1,9 @@
-import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import type { WorkstationLeaseRow } from "../schema/workstations";
 import { auditDeliveryBindings } from "./audit-delivery-context";
 import { organizationStoreRuntime } from "./durable-sqlite/organization-interaction-rpc";
 import type { WorkstationLeasePayloadStore } from "./durable-sqlite/organization-machine-rpc";
-import { workstationLeases } from "../schema-pg/core";
 
 function leaseBindings(db: DbQueryClient) {
 	return auditDeliveryBindings(db) as
@@ -24,54 +22,6 @@ export function leasePayloadStore(db: DbQueryClient, orgId: string) {
 			organizationStoreRuntime<WorkstationLeasePayloadStore>(env, orgId)) ??
 		env?.API_SERVICE
 	);
-}
-
-/** Only the portable lease payload. Body-generation credentials stay in core. */
-export async function readWorkstationLeasePayload(
-	db: DbQueryClient,
-	input: { orgId: string; leaseId: string },
-) {
-	const [row] = await db
-		.select({
-			leaseId: workstationLeases.id,
-			workItemId: workstationLeases.workItemId,
-			attemptId: workstationLeases.attemptId,
-			status: workstationLeases.status,
-			updatedAt: workstationLeases.updatedAt,
-			capabilities: workstationLeases.capabilities,
-			adapters: workstationLeases.adapters,
-			approvalIds: workstationLeases.approvalIds,
-			artifactRefs: workstationLeases.artifactRefs,
-			payloadRevision: workstationLeases.payloadRevision,
-			metadata: workstationLeases.metadata,
-		})
-		.from(workstationLeases)
-		.where(
-			and(
-				eq(workstationLeases.orgId, input.orgId),
-				eq(workstationLeases.id, input.leaseId),
-			),
-		)
-		.limit(1);
-	if (!row) return null;
-	const {
-		leaseId,
-		workItemId,
-		attemptId,
-		status,
-		updatedAt,
-		payloadRevision,
-		...payload
-	} = row;
-	return {
-		leaseId,
-		workItemId,
-		attemptId,
-		status,
-		updatedAt,
-		payloadRevision,
-		payload,
-	};
 }
 
 export async function resolveLeaseBody(db: DbClient, row: WorkstationLeaseRow) {

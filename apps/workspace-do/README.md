@@ -372,9 +372,7 @@ leases store capabilities, adapters, approval IDs, artifact references and metad
 immutable organization-local revisions. The shared lease row points at a
 revision only after it exists. Reads follow that pointer; older leases still
 read their inline fields. Status, owner and metadata used for readiness and
-tracing remain shared. When the workstation service saves, joins or releases
-a lease it also copies the committed status and metadata for export.
-Body-generation credentials are excluded.
+tracing stay in Postgres only, as do body-generation credentials.
 `organizationMachineStateExport` and `organizationMachineStateRestore` move the
 whole state between stores: a restore needs the person who authorized it, only
 fills gaps, never reopens a finished call, and a repeated restore id changes

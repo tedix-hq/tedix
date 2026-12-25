@@ -1,9 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { workstationLeases } from "@tedix/db/schema-pg/core";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
-import { coreSql } from "./storage-fence-setup";
 
 const orgId = "interaction-pilot";
 const at = "2026-12-01T12:00:00.000Z";
@@ -345,27 +343,8 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	};
 	const revision = await source.saveWorkstationLeaseRefs(body);
 	expect(await source.saveWorkstationLeaseRefs(body)).toBe(revision);
-	await coreSql.db.insert(workstationLeases).values({
-		orgId,
-		id: "lease-1",
-		workstationId: "station",
-		profileId: "general",
-		workItemId: "work",
-		attemptId: "attempt",
-		status: "active",
-		payloadRevision: revision,
-		createdAt: at,
-		updatedAt: at,
-	});
-	await source.pilotWorkstationLeaseSync({ orgId, leaseId: "lease-1" });
 	const snapshot = await source.pilotMachineStateExport({ orgId });
-	expect(JSON.parse(snapshot.leasePayloads[0]!.payload)).toEqual({
-		capabilities: ["shell"],
-		adapters: [],
-		approvalIds: ["approval"],
-		artifactRefs: ["artifact"],
-		metadata: { purpose: "restore test", "10": "a", "2": "b" },
-	});
+	expect(snapshot.leasePayloadRevisions).toMatchObject([{ revision }]);
 	expect(snapshot.calls).toHaveLength(2);
 
 	// Lose the machine state, then bring back one call finished locally:
@@ -373,7 +352,6 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	await runInDurableObject(source, (_object, state) => {
 		for (const table of [
 			"machine_tool_calls",
-			"workstation_lease_payloads",
 			"workstation_lease_revisions",
 			"machine_connection_leases",
 			"machine_state_restores",
@@ -411,7 +389,7 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	const first = await target.pilotMachineStateRestore(restore);
 	if ("refused" in first) throw new Error(first.refused);
 	expect(first.replayed).toBe(false);
-	expect(first.leasePayloads).toBe(2);
+	expect(first.leasePayloads).toBe(1);
 	const again = await target.pilotMachineStateRestore(restore);
 	expect(again).toEqual({ ...first, replayed: true });
 
@@ -432,7 +410,6 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	expect(copy.calls.find((c) => c.id === "c2")).toEqual(
 		snapshot.calls.find((c) => c.id === "c2"),
 	);
-	expect(copy.leasePayloads).toEqual(snapshot.leasePayloads);
 	expect(copy.connectionLeases).toEqual(snapshot.connectionLeases);
 
 	// A new restore into a store already holding the same revisions succeeds.

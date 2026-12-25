@@ -41,7 +41,6 @@ export abstract class OrganizationServiceRpc
 			pilotMachineCommandRecover: OrganizationMachineRuntime["organizationMachineCommandRecover"];
 			pilotMachineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
 			pilotMachineLeaseAcquire: OrganizationMachineRuntime["organizationMachineLeaseAcquire"];
-			pilotWorkstationLeaseSync: OrganizationMachineRuntime["organizationWorkstationLeaseSync"];
 			saveWorkstationLeaseRefs: OrganizationMachineRuntime["saveWorkstationLeaseRefs"];
 			readWorkstationLeaseRefs: OrganizationMachineRuntime["readWorkstationLeaseRefs"];
 			pilotMachineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
@@ -138,10 +137,6 @@ export abstract class OrganizationServiceRpc
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).pilotMachineStateRestore(input);
-	}
-
-	organizationWorkstationLeaseSync(input: { orgId: string; leaseId: string }) {
-		return this.#interactionStore(input.orgId).pilotWorkstationLeaseSync(input);
 	}
 
 	saveWorkstationLeaseRefs(

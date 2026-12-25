@@ -25,14 +25,6 @@ CREATE TABLE IF NOT EXISTS machine_connection_leases (
 	reporter_id TEXT NOT NULL,
 	opened_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS workstation_lease_payloads (
-	lease_id TEXT PRIMARY KEY NOT NULL,
-	work_item_id TEXT,
-	attempt_id TEXT,
-	status TEXT NOT NULL,
-	payload TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS machine_state_restores (
 	restore_id TEXT PRIMARY KEY NOT NULL,
 	authorized_by TEXT NOT NULL,

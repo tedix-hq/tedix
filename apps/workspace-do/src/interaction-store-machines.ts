@@ -1,4 +1,3 @@
-import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import {
 	claimRound,
@@ -11,7 +10,6 @@ import {
 } from "./organization-machine-calls";
 import {
 	acquireConnectionLease,
-	putLeasePayload,
 	readLeaseRefs,
 	saveLeaseRefs,
 } from "./organization-machine-leases";
@@ -140,32 +138,6 @@ export function readWorkstationLeaseRefs(
 ) {
 	return withPilotTransaction(host, input.orgId, (sql) =>
 		readLeaseRefs(sql, input.leaseId, input.revision),
-	);
-}
-
-export async function pilotWorkstationLeaseSync(
-	host: InteractionStorePilotHost,
-	input: { orgId: string; leaseId: string },
-) {
-	const sql = host.store(input.orgId);
-	const { readWorkstationLeasePayload } =
-		await import("@tedix/db/queries/workstation-lease-payload");
-	await host.serialized(() =>
-		host.withShared(async (db) => {
-			const lease = await readWorkstationLeasePayload(db, input);
-			if (!lease) return;
-			const refs = lease.payloadRevision
-				? readLeaseRefs(sql, lease.leaseId, lease.payloadRevision)
-				: undefined;
-			putLeasePayload(sql, {
-				...lease,
-				payload: stableStringify({
-					...lease.payload,
-					...refs,
-					metadata: { ...refs?.metadata, ...lease.payload.metadata },
-				}),
-			});
-		}),
 	);
 }
 

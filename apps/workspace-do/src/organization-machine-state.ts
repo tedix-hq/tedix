@@ -11,7 +11,6 @@ import {
 } from "./organization-machine-call-sqlite";
 import {
 	encodeLeaseBody,
-	putLeasePayload,
 	writeConnectionLease,
 } from "./organization-machine-leases";
 
@@ -35,24 +34,6 @@ export function exportState(
 			.exec<CallRow>("SELECT * FROM machine_tool_calls ORDER BY created_at, id")
 			.toArray()
 			.map(toCall),
-		leasePayloads: sql
-			.exec<{
-				lease_id: string;
-				work_item_id: string | null;
-				attempt_id: string | null;
-				status: string;
-				payload: string;
-				updated_at: string;
-			}>("SELECT * FROM workstation_lease_payloads ORDER BY lease_id")
-			.toArray()
-			.map((row) => ({
-				leaseId: row.lease_id,
-				workItemId: row.work_item_id,
-				attemptId: row.attempt_id,
-				status: row.status,
-				payload: row.payload,
-				updatedAt: row.updated_at,
-			})),
 		connectionLeases: sql
 			.exec<{
 				machine_name: string;
@@ -161,8 +142,6 @@ export function restoreState(
 			);
 		leasePayloads += inserted;
 	}
-	for (const lease of input.snapshot.leasePayloads)
-		if (putLeasePayload(sql, lease)) leasePayloads++;
 	let connectionLeases = 0;
 	for (const lease of input.snapshot.connectionLeases)
 		if (writeConnectionLease(sql, lease) === "acquired") connectionLeases++;

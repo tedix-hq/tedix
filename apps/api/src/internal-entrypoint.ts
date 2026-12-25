@@ -39,15 +39,6 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		return organizationMachineRuntime(this.env).readWorkstationLeaseRefs(input);
 	}
 
-	async syncWorkstationLease(input: { orgId: string; leaseId: string }) {
-		const { organizationMachinePilot } =
-			await import("./services/organization-machine");
-		await organizationMachinePilot(
-			this.env,
-			input.orgId,
-		)?.organizationWorkstationLeaseSync(input);
-	}
-
 	/** Lets tedi-runtime reuse this Worker's KV-shared organization storage fence. */
 	async organizationStorageWriteDeadline(organizationId: string) {
 		const { organizationStorageWriteDeadline } =

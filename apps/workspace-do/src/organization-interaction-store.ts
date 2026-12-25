@@ -120,12 +120,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return machines.readWorkstationLeaseRefs(this.#pilotHost, input);
 	}
 
-	pilotWorkstationLeaseSync(
-		input: Parameters<typeof machines.pilotWorkstationLeaseSync>[1],
-	) {
-		return machines.pilotWorkstationLeaseSync(this.#pilotHost, input);
-	}
-
 	pilotMachineStateExport(
 		input: Parameters<typeof machines.pilotMachineStateExport>[1],
 	) {

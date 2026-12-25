@@ -1,7 +1,6 @@
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type {
 	OrganizationMachineSnapshot,
-	OrganizationWorkstationLeasePayload,
 	WorkstationLeaseRefs,
 } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 
@@ -44,27 +43,6 @@ export function acquireConnectionLease(
 	lease: OrganizationMachineSnapshot["connectionLeases"][number],
 ) {
 	return { current: writeConnectionLease(sql, lease) !== "stale" };
-}
-
-export function putLeasePayload(
-	sql: SqlStorage,
-	lease: OrganizationWorkstationLeasePayload,
-) {
-	const written = sql.exec(
-		`INSERT INTO workstation_lease_payloads VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (lease_id) DO UPDATE SET
-			status = excluded.status, payload = excluded.payload,
-			updated_at = excluded.updated_at
-		WHERE excluded.updated_at >= workstation_lease_payloads.updated_at
-		RETURNING lease_id`,
-		lease.leaseId,
-		lease.workItemId,
-		lease.attemptId,
-		lease.status,
-		lease.payload,
-		lease.updatedAt,
-	);
-	return written.toArray().length > 0;
 }
 
 export function saveLeaseRefs(
