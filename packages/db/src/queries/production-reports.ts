@@ -103,6 +103,20 @@ export interface RetiredPluginTableReportRow {
 	sha256: string | null;
 }
 
+/** One unused table, or the leftover rows of one that stays. */
+export type UnusedTableCountReportRow = {
+	/** Schema-qualified when the table is outside the default schema. */
+	table: string;
+	/** The condition counted, or null for the whole table. */
+	filter: string | null;
+	/** Null when the table could not be looked up. */
+	exists: boolean | null;
+	/** Exact row count; null when the table does not exist or was not read. */
+	rows: number | null;
+	/** Set when this count could not be read; the other counts still report. */
+	error?: "read_failed" | "deadline";
+};
+
 /** One legacy clean-up preflight count; the other cells are the check's named counts. */
 export type LegacyCleanupPreflightRow = Record<
 	string,

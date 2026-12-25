@@ -28,6 +28,7 @@ import {
 	runSettingsPolicyPreflight,
 	runTedisWithoutRuntimeProfile,
 	runUnreservedTokenCalls,
+	runUnusedTableCounts,
 	runWorkLegacyShapes,
 } from "./production-reports-core-store";
 import {
@@ -133,6 +134,7 @@ const RUNNERS: Record<
 	legacy_memory_preflight: runMemoryPreflight,
 	legacy_cms_docs_preflight: runCmsDocsPreflight,
 	organization_store_counts: runOrganizationStoreCounts,
+	unused_table_counts: runUnusedTableCounts,
 };
 
 export async function runProductionReport(

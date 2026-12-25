@@ -31,6 +31,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"legacy_memory_preflight",
 	"legacy_cms_docs_preflight",
 	"organization_store_counts",
+	"unused_table_counts",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);

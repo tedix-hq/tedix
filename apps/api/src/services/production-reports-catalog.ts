@@ -254,4 +254,14 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	unused_table_counts: {
+		title: "Rows in tables no code uses, before their drop",
+		description:
+			"For a fixed list of core store tables that no code reads or writes: whether each still exists and its exact row count (null when it does not exist). The list is token_exchange_grants, learning_interaction_org_summaries, release_locks, tedi_plugins, tedi_plugin_installs, tedi_plugin_events, cutover_changes, tedi_tasks, work_approval_executions, work_case_dependencies, work_item_projections and kernel_archive_pilot.kernel_runtime_events. Also counts the rows a removed schedule left behind: platform_cron_checkpoints whose schedule id starts with work-dispatch-shadow and platform_cron_executions for schedule work-dispatch-shadow. Reads the core store replica when the installation has one. Each count runs under a statement timeout; one that fails or times out is marked and the others still report. Counts only.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+		postgresOnly: true,
+	},
 });
