@@ -9,6 +9,7 @@ import {
 	AppRuntimeFilesSchema,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
+	type AppInvocationResult,
 	type AppRuntimeCallerContext,
 	appRuntimeCodeDigest,
 	appRuntimeCodeId,
@@ -32,6 +33,7 @@ import {
 } from "./workspace-app-storage-proxy";
 import {
 	AppBuildCapability,
+	AppCallReport,
 	AppConsole,
 	AppReadCapability,
 	CAPABILITY_METHODS,
@@ -41,6 +43,33 @@ type VerifiedSession = Awaited<ReturnType<typeof verifyWorkspaceAppSession>>;
 /** Transient delivery failures a queued trace may have before it is dropped. */
 const MAX_TAIL_DELIVERY_FAILURES = 5;
 type StoredAppTrace = PendingAppTrace & { failures?: number };
+/** How long a declared read's trace waits for the API to record its run. */
+const DECLARED_READ_TRACE_DELAY_MS = 2000;
+
+interface AppCallInput {
+	callId?: string;
+	session: string;
+	/** Required for drafts; a published revision's code is read on a cold start. */
+	files?: Record<string, string>;
+	/** The API's access check for this call, forwarded with each data read. */
+	callGrant?: string;
+	/** The author declared this method a read; the reply says whether it was one. */
+	declaredRead?: boolean;
+	method: string;
+	args: unknown[];
+}
+
+export interface AppCallResult {
+	value: unknown;
+	/** The app's own error message; there is no value then. */
+	failed?: string;
+	/** How long the app waited on Tedix capabilities. */
+	capabilityMs: number;
+	/** The published app's own storage changed. Always false for a draft or preview. */
+	changed: boolean;
+	/** The call did nothing worth recording: no change, no grant used, no log line. */
+	readOnly: boolean;
+}
 
 export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 	#calls = new Map<string, Promise<unknown>>();
@@ -86,6 +115,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 		)
 			throw new Error("Workspace trace scope mismatch");
 		const { traceTokens, ...pending } = trace;
+		let declaredRead = false;
 		if (traceTokens) {
 			// Resolve only host-issued tokens; app console output cannot choose a receipt.
 			const link = traceTokens
@@ -95,6 +125,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 						gadgetId: string;
 						revisionId: string;
 						expiresAt: number;
+						declaredRead?: boolean;
 					}>(`app-call:${token}`),
 				)
 				.find(
@@ -105,11 +136,21 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 						entry.expiresAt > Date.now(),
 				);
 			if (link) pending.callId = link.callId;
+			declaredRead = link?.declaredRead === true;
 		}
-		await this.ctx.storage.put(`app-tail:${trace.tailId}`, pending);
 		for (const token of traceTokens ?? [])
 			this.ctx.storage.kv.delete(`app-call:${token}`);
+		// A read that ended well and logged nothing has nothing to trace.
+		if (declaredRead && isEmptyTrace(trace)) return;
+		await this.ctx.storage.put(`app-tail:${trace.tailId}`, pending);
 		this.#tailVersion += 1;
+		if (declaredRead) {
+			// Its run is recorded only after the call, and the trace links to it.
+			await this.ctx.storage.setAlarm(
+				Date.now() + DECLARED_READ_TRACE_DELAY_MS,
+			);
+			return;
+		}
 		await this.ctx.storage.setAlarm(Date.now() + 60000);
 		this.ctx.waitUntil(this.#flushTails());
 	}
@@ -284,20 +325,13 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			return cut !== undefined && issuedAt <= cut;
 		});
 	}
-	async call(input: Parameters<WorkspaceAppHostDO["callTimed"]>[0]) {
-		return (await this.callTimed(input)).value;
+	async call(input: AppCallInput) {
+		const { value, failed } = await this.callTimed(input);
+		if (failed !== undefined) throw new Error(failed);
+		return value;
 	}
-	/** `call` plus how long the app waited on Tedix capabilities. */
-	async callTimed(input: {
-		callId?: string;
-		session: string;
-		/** Required for drafts; a published revision's code is read on a cold start. */
-		files?: Record<string, string>;
-		/** The API's access check for this call, forwarded with each data read. */
-		callGrant?: string;
-		method: string;
-		args: unknown[];
-	}) {
+	/** `call` plus what the call did; see `AppCallResult`. */
+	async callTimed(input: AppCallInput): Promise<AppCallResult> {
 		const session = await verifyWorkspaceAppSession(
 			this.env.SECRETS_MASTER_KEY,
 			input.session,
@@ -382,7 +416,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 		if (this.ctx.storage.kv.get(`closed:${name}`))
 			throw new Error("App draft closed");
 		// The invocation wrapper is cached alongside user code by Worker Loader.
-		const codeId = `${appRuntimeCodeId({ ...session, draftId: session.previewId })}${session.proposalId ? `:s${session.proposalSequence}` : ""}:host-v4`;
+		const codeId = `${appRuntimeCodeId({ ...session, draftId: session.previewId })}${session.proposalId ? `:s${session.proposalSequence}` : ""}:host-v5`;
 		const previous = this.ctx.storage.kv.get<string>(`code:${name}`);
 		if (previous && previous !== codeId)
 			this.ctx.facets.abort(name, new Error("App revision changed"));
@@ -415,16 +449,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			return { class: worker.getDurableObjectClass("AppInvocation") };
 		});
 	}
-	async #call(input: {
-		callId?: string;
-		session: string;
-		/** Required for drafts; a published revision's code is read on a cold start. */
-		files?: Record<string, string>;
-		/** The API's access check for this call, forwarded with each data read. */
-		callGrant?: string;
-		method: string;
-		args: unknown[];
-	}) {
+	async #call(input: AppCallInput): Promise<AppCallResult> {
 		const session = await verifyWorkspaceAppSession(
 			this.env.SECRETS_MASTER_KEY,
 			input.session,
@@ -448,9 +473,15 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			? `connection-event:${session.gadgetId}:${session.principal.id}`
 			: undefined;
 		if (deliveryKey && this.ctx.storage.kv.get(deliveryKey))
-			return { value: null, capabilityMs: 0 };
+			return {
+				value: null,
+				capabilityMs: 0,
+				changed: false,
+				readOnly: false,
+			};
 		const facet = await this.#facet(session, input.files);
 		const timing = { capabilityMs: 0 };
+		let usedGrant = false;
 		const endpoint = this.ctx.exports.WorkspaceAppCapability({
 			props: {
 				...session,
@@ -464,6 +495,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 				if (typeof key !== "string" || !CAPABILITY_METHODS.has(key))
 					return Reflect.get(target, key);
 				return async (...args: unknown[]) => {
+					usedGrant = true;
 					const started = Date.now();
 					try {
 						return await (
@@ -503,23 +535,27 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 				gadgetId: session.gadgetId,
 				revisionId: session.revisionId,
 				expiresAt,
+				...(input.declaredRead ? { declaredRead: true } : {}),
 			});
 			await this.#scheduleExpiry(expiresAt);
 		}
+		const report = new AppCallReport();
+		const published = session.previewId === undefined;
 		try {
 			if (this.#cutOff(session)) throw new Error("App access changed");
 			// App storage can retain provider data after a grant or revision is removed.
 			if (connectionEvent) this.ctx.storage.kv.put(connectedApp, true);
-			const value = await (
+			const { value, changed, logs } = await (
 				facet as unknown as {
 					invoke(
 						method: string,
 						args: unknown[],
 						capability: unknown,
 						caller: AppRuntimeCallerContext,
-						traceToken?: string,
-						console?: AppConsole,
-					): Promise<unknown>;
+						traceToken: string | undefined,
+						console: AppConsole | undefined,
+						report: AppCallReport,
+					): Promise<AppInvocationResult>;
 				}
 			).invoke(
 				method,
@@ -527,7 +563,9 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 				invocation,
 				caller,
 				traceToken,
-				input.callId
+				// Live lines link to a run; a declared read may not get one, and its
+				// lines arrive with the trace after the call.
+				input.callId && !input.declaredRead
 					? new AppConsole(async (level, message, timestamp, sequence) => {
 							await this.recordTail({
 								organizationId: session.organizationId,
@@ -549,16 +587,47 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 							});
 						})
 					: undefined,
+				report,
 			);
+			const did = {
+				capabilityMs: timing.capabilityMs,
+				changed: published && changed,
+				readOnly: !changed && !usedGrant && logs === 0,
+			};
 			if (deliveryKey) {
 				this.ctx.storage.kv.put(deliveryKey, true);
-				return { value: null, capabilityMs: timing.capabilityMs };
+				return { value: null, ...did };
 			}
-			return { value, capabilityMs: timing.capabilityMs };
+			return { value, ...did };
+		} catch (error) {
+			if (!published || !report.storageChanged) throw error;
+			// An error thrown across the object boundary could not carry `changed`.
+			return {
+				value: null,
+				failed: error instanceof Error ? error.message : String(error),
+				capabilityMs: timing.capabilityMs,
+				changed: true,
+				readOnly: false,
+			};
 		} finally {
 			invocation.close();
 		}
 	}
+}
+
+/** A trace that says only "this call ended well". */
+function isEmptyTrace(trace: PendingAppTrace) {
+	return trace.events.every((event) => {
+		const { outcome, logs, exceptions, truncated } = event as {
+			outcome?: string;
+			logs?: unknown[];
+			exceptions?: unknown[];
+			truncated?: boolean;
+		};
+		return (
+			outcome === "ok" && !truncated && !logs?.length && !exceptions?.length
+		);
+	});
 }
 
 function appFacetName(session: VerifiedSession) {

@@ -49,6 +49,14 @@ export class AppConsole extends RpcTarget {
 	}
 }
 
+/** Lets a call that fails still say that it changed the app's storage first. */
+export class AppCallReport extends RpcTarget {
+	storageChanged = false;
+	changed() {
+		this.storageChanged = true;
+	}
+}
+
 export class AppReadCapability extends RpcTarget {
 	#active = true;
 	#endpoint: Service<WorkspaceAppCapability>;

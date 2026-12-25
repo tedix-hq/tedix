@@ -19,8 +19,15 @@ import {
 	type AppRuntimeRole,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
-import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
-import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
+import {
+	OsGadgetManifestSchema,
+	type OsGadgetManifest,
+} from "@tedix/api-contract/schemas/os-gadgets";
+import {
+	APP_CALL_CHANGED_HEADER,
+	APP_CALL_READ_ONLY_HEADER,
+	appRuntimeCodeDigest,
+} from "@tedix/api-contract/utils/app-runtime";
 import {
 	createOsGadgetExecution,
 	settleOsAppCallExecution,
@@ -29,6 +36,7 @@ import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revi
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { createError, ErrorCodes, type ErrorCode } from "../rpc/orpc";
+import { notifyAppState } from "@tedix/workspace-feed/output-revision-notice";
 import { readOsGadgetCode } from "./gadget-code-archive";
 
 function invalidAppRevision() {
@@ -116,10 +124,38 @@ export type AppRuntimeRevision = Awaited<
 	ReturnType<typeof loadAppRuntimeRevision>
 >;
 
+/** The methods a revision declares as reads. */
+export function appReadMethods(
+	manifest: Pick<OsGadgetManifest, "operations">,
+): string[] {
+	return (manifest.operations ?? [])
+		.filter((operation) => operation.effect === "read")
+		.map((operation) => operation.name);
+}
+
+/** Tell the app's open screens that its own state changed. Never fails. */
+export function announceAppState(
+	db: DbQueryClient,
+	app: { organizationId: string; workspaceId: string; gadgetId: string },
+): Promise<void> {
+	return notifyAppState(
+		{
+			db,
+			rooms: env.APP_DRAFT_ROOM,
+			env,
+			development: env.ENVIRONMENT === "development",
+		},
+		app,
+		{ appId: app.gadgetId },
+	);
+}
+
 /**
  * Run one method on the app host and record it. The receipt names who called
  * (`createdBy`) and why it was allowed (`policy`), and settles as completed or
- * failed; a failed call is never recorded as a write.
+ * failed; a failed call is never recorded as a write. The one call that leaves
+ * no receipt is a declared read that the host saw do nothing but read the
+ * app's own storage: open screens repeat it after every change.
  */
 export async function runAppRuntimeCall(
 	env: Pick<CloudflareEnv, "TEDI_SERVICE" | "ENVIRONMENT">,
@@ -146,6 +182,8 @@ export async function runAppRuntimeCall(
 		executionId?: string;
 		/** Claim a scheduled occurrence before calling the app, even on overlapping ticks. */
 		recordBeforeCalling?: boolean;
+		/** The revision declares the method a read; the host checks that it was one. */
+		declaredRead?: boolean;
 		/** Receives `Server-Timing` entries for each hop of this call. */
 		timing?: string[];
 		/** Settles the receipt after the response instead of before it. */
@@ -157,42 +195,54 @@ export async function runAppRuntimeCall(
 	const executionId = input.executionId ?? crypto.randomUUID();
 	const started = Date.now();
 	const receiptScope = { organizationId: input.organizationId, executionId };
-	// The receipt is written while the host runs; the call fails if it is not stored.
-	const receipt = createOsGadgetExecution(db, {
-		id: executionId,
-		organizationId: input.organizationId,
-		workspaceId: input.workspaceId,
-		gadgetId: input.gadgetId,
-		revisionId: input.revisionId,
-		revision: input.code.revision,
-		status: "running",
-		input: JSON.stringify({ method: input.method, args: input.args }),
-		grantedCapabilities: JSON.stringify(["app.call"]),
-		policyDecision: JSON.stringify({
-			allowed: true,
-			reasons: ["app.call"],
-			role: input.role,
-			resourceGrants: input.code.grants,
-			...input.policy,
-		}),
-		createdByKind: input.createdBy.kind,
-		createdById: input.createdBy.id,
-		runtimeEnvironment: env.ENVIRONMENT,
-	}).then(() => {
-		input.timing?.push(`receipt;dur=${Date.now() - started}`);
-	});
+	const declaredRead =
+		input.declaredRead === true && !input.recordBeforeCalling;
+	let receipt: Promise<void> | undefined;
+	const record = () =>
+		(receipt ??= createOsGadgetExecution(db, {
+			id: executionId,
+			organizationId: input.organizationId,
+			workspaceId: input.workspaceId,
+			gadgetId: input.gadgetId,
+			revisionId: input.revisionId,
+			revision: input.code.revision,
+			status: "running",
+			input: JSON.stringify({ method: input.method, args: input.args }),
+			grantedCapabilities: JSON.stringify(["app.call"]),
+			policyDecision: JSON.stringify({
+				allowed: true,
+				reasons: ["app.call"],
+				role: input.role,
+				resourceGrants: input.code.grants,
+				...input.policy,
+			}),
+			createdByKind: input.createdBy.kind,
+			createdById: input.createdBy.id,
+			runtimeEnvironment: env.ENVIRONMENT,
+		}).then(() => {
+			input.timing?.push(`receipt;dur=${Date.now() - started}`);
+		}));
+	// The receipt is written while the host runs; the call fails if it is not
+	// stored. A declared read waits for the host to say whether it needs one.
+	if (!declaredRead) void record();
+	const announce = async (response: Response) => {
+		if (!response.headers.has(APP_CALL_CHANGED_HEADER)) return;
+		const announced = announceAppState(db, input);
+		if (input.waitUntil) input.waitUntil(announced);
+		else await announced;
+	};
 	const settle = (
 		outcome:
 			| { status: "completed"; output: string }
 			| { status: "failed"; error: string },
 	) =>
-		receipt.then(() =>
+		record().then(() =>
 			settleOsAppCallExecution(db, { ...receiptScope, ...outcome }),
 		);
 	let result: JsonValue;
 	let failureReason = "Workspace app call failed";
 	try {
-		if (input.recordBeforeCalling) await receipt;
+		if (input.recordBeforeCalling) await record();
 		const response = await serviceBindingFetch(env.TEDI_SERVICE)(
 			"https://tedi-runtime/__internal/workspace-app/call",
 			{
@@ -206,11 +256,13 @@ export async function runAppRuntimeCall(
 					session: input.session,
 					...(input.code.files ? { files: input.code.files } : {}),
 					...(input.callGrant ? { callGrant: input.callGrant } : {}),
+					...(declaredRead ? { declaredRead } : {}),
 					method: input.method,
 					args: input.args,
 				}),
 			},
 		);
+		await announce(response);
 		if (!response.ok) {
 			const appError = await readAppCallError(response);
 			if (appError) {
@@ -230,7 +282,9 @@ export async function runAppRuntimeCall(
 		input.timing?.push(`runtime;dur=${Date.now() - started}`);
 		const runtimeTiming = response.headers.get("Server-Timing");
 		if (runtimeTiming) input.timing?.push(runtimeTiming);
-		await receipt;
+		if (declaredRead && response.headers.has(APP_CALL_READ_ONLY_HEADER))
+			return result;
+		await record();
 	} catch (error) {
 		await settle({
 			status: "failed",

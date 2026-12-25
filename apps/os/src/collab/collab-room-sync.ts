@@ -24,7 +24,11 @@ import {
 } from "./collab-room-presence";
 import { LiveDocumentTooLargeError } from "./live-documents";
 
-export { appDraftRequest, outputRevisionRequest } from "./collab-room-requests";
+export {
+	appDraftRequest,
+	appStateRequest,
+	outputRevisionRequest,
+} from "./collab-room-requests";
 
 const logger = createLogger({ component: "os.collab.room-sync" });
 const FILE_OPEN_FAILED = "This file could not be opened. Try again.";

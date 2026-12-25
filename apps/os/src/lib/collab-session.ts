@@ -69,7 +69,7 @@ type SessionHandlers = {
 	onParticipants(participants: CollabParticipant[]): void;
 	/** A file of this workspace has a new saved revision (workspace room only). */
 	onOutputRevision?(notice: WorkspaceOutputRevisionNotice): void;
-	/** A live document frame that is not a reply (workspace room only). */
+	/** A live document or app state frame that is not a reply (workspace room only). */
 	onLive?(notice: OutputLiveNotice): void;
 	onBlocked(blocked: OtBlockedState | null): void;
 	onDirty(unsynced: boolean): void;
@@ -615,6 +615,7 @@ export class CollabSession implements OtEditSession {
 			case "output":
 				this.handlers.onOutputRevision?.(frame);
 				return;
+			case "app":
 			case "live.changes":
 			case "live.stamp":
 			case "live.closed":

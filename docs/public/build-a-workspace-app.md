@@ -783,8 +783,9 @@ one. A server entry (`server.js` or `server.ts`) and a browser entry
 be up to 1,800,000 bytes, with no limit on how many. Other names are lowercase,
 single-segment `.js`, `.ts`, `.tsx`, `.json` or `.txt`, plus the exact optional
 `README.md`. The sandbox provides a zero-network `importmap` for `"react"`,
-`"react-dom/client"`, `"@tedix/gadget-ui"`, `"tedix:ui"`, `"tedix:charts"` and
-`"tedix:icons"`, and resolves relative imports across the app's client files.
+`"react-dom/client"`, `"@tedix/gadget-ui"`, `"tedix:ui"`, `"tedix:charts"`,
+`"tedix:icons"` and `"tedix:delta"`, and resolves relative imports across the
+app's client files. Server files can import `"tedix:delta"` too.
 For structured dashboards and forms that need no custom code, use
 `entry: "tedix:app/catalog"` (or call `tedix.call("catalog.display", surface)`
 from `client.js`) to render native Kumo components directly. The README travels
@@ -874,7 +875,9 @@ not permission grants or proof of what the code does. Invocation uses the
 existing app session, caller access and resource grants; stale sessions fail.
 Machine invocation requires `apps:write`. The generic invocation tool keeps
 its destructive annotation because a saved app can declare destructive work;
-an app's claimed effect cannot lower that tool's access checks.
+an app's claimed effect cannot lower that tool's access checks. The one thing
+`"effect": "read"` changes is the **Runs** tab: a read that only read is not
+listed there, see [Keep open screens up to date](#keep-open-screens-up-to-date).
 
 ### Browser and server contract
 
@@ -1053,6 +1056,112 @@ with images stored separately. When saving through MCP, the entire request body,
 including the JSON-RPC envelope and tool arguments, is limited to 4 MiB
 (4,194,304 bytes). Use `os.patch_os_output` to send smaller changes to large
 Outputs and keep each request within that limit.
+
+### Keep open screens up to date
+
+When several people have the same app open, each screen can follow what the
+others save without asking on a timer. Give the page a function to run when
+the app's stored state changes:
+
+```js
+async function refresh() {
+	const reply = await tedix.call("app.call", {
+		method: "changes",
+		args: [{ since: version }],
+	});
+	show(reply);
+}
+const stop = tedix.onStateChange(refresh);
+await refresh(); // the first load is yours to start
+```
+
+Tedix runs the function after any call, trigger or agent changes what the app
+keeps with `ctx.storage`, including a change made from the same screen. The
+notice carries no data, so the function reads what it needs with the viewer's
+own access. A few rules keep this cheap:
+
+- An open screen that nobody changes makes no calls.
+- One run at a time: changes that arrive during a run lead to one more run
+  after it, not one each.
+- A tab in the background waits. It runs once when the person comes back.
+- It also runs when a dropped connection returns, because a change may have
+  been missed.
+- Previews and drafts keep their own state, and changes to it are not
+  announced. Where the page has no live workspace connection, the function
+  runs only when the person returns to the tab.
+
+Do not save anything in the method the function calls. A save is a change, so
+every open screen would run again, without end. Await your writes inside the
+server method: a change counts when it is stored before the method returns.
+
+Declare that method in the manifest's `operations` with `"effect": "read"`. A
+call to a declared read is then left out of the app's **Runs** when it only
+read the app's own storage. It is still listed when it stored something, used
+`env.TEDIX`, wrote a console line or failed, whatever the manifest says, and
+when it starts an `interaction` trigger.
+
+To send only what changed, import `"tedix:delta"` on both sides. The server
+records each change as a short list of operations, and the page replays them:
+
+```js
+// server.js
+import { track } from "tedix:delta";
+
+export class App {
+	constructor(ctx) {
+		this.kv = ctx.storage.kv;
+	}
+	rename({ id, title }) {
+		const { version, doc } = this.kv.get("doc") ?? {
+			version: 0,
+			doc: { items: {} },
+		};
+		const change = track(doc).beginChange();
+		change.state.items[id] = { title: String(title).slice(0, 200) };
+		const { ops, value } = change.prepare();
+		if (!ops.length) return { version };
+		this.kv.put("doc", { version: version + 1, doc: value });
+		this.kv.put(`ops:${version + 1}`, ops);
+		this.kv.delete(`ops:${version + 1 - 100}`); // keep the last 100
+		return { version: version + 1 };
+	}
+	changes({ since }) {
+		const { version, doc } = this.kv.get("doc") ?? {
+			version: 0,
+			doc: { items: {} },
+		};
+		// A first load, or the saved data was deleted since.
+		if (since == null || since > version) return { version, doc };
+		const batches = [];
+		for (let next = since + 1; next <= version; next++) {
+			const ops = this.kv.get(`ops:${next}`);
+			if (!ops) return { version, doc }; // too far behind
+			batches.push(ops);
+		}
+		return { version, batches };
+	}
+}
+```
+
+```js
+// client.js
+import { applyImmutable } from "tedix:delta";
+
+function show(reply) {
+	if (reply.doc) doc = reply.doc;
+	else for (const ops of reply.batches) doc = applyImmutable(doc, ops);
+	version = reply.version;
+	render(doc);
+}
+```
+
+`tedix:delta` is the delta part of the open source `@earendil-works/chord`
+library. It exports `track`, `appendText` and `applyImmutable`. It does not
+merge two people's typing: the server applies changes in the order they
+arrive, and the last save of a field wins. If a later revision of your app
+stores the document in another shape, convert it once where it is loaded, raise
+`version` and delete the saved operations, so every screen takes the whole
+document again.
 
 ### See, download and delete saved app data
 

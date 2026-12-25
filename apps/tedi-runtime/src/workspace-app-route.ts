@@ -4,7 +4,11 @@ import {
 	AppRuntimeFilesSchema,
 	AppServerStorageKeySchema,
 } from "@tedix/api-contract/schemas/os-app-runtime";
-import { loadAppRuntimeWorker } from "@tedix/api-contract/utils/app-runtime";
+import {
+	APP_CALL_CHANGED_HEADER,
+	APP_CALL_READ_ONLY_HEADER,
+	loadAppRuntimeWorker,
+} from "@tedix/api-contract/utils/app-runtime";
 import {
 	AppSourceValidationError,
 	validateAppModuleSyntax,
@@ -90,21 +94,37 @@ export async function handleWorkspaceAppCall(
 	);
 	const started = Date.now();
 	try {
-		const { value, capabilityMs } = await host.callTimed(input);
-		// The API forwards these so a slow app call names its slow hop.
+		const { value, failed, capabilityMs, changed, readOnly } =
+			await host.callTimed(input);
+		// The API sends open screens a notice for a change, failed call or not.
+		if (failed !== undefined)
+			return appCallErrorResponse(new Error(failed), {
+				[APP_CALL_CHANGED_HEADER]: "1",
+			});
 		return Response.json(value, {
 			headers: {
+				// The API forwards these so a slow app call names its slow hop.
 				"Server-Timing": `rt-host;dur=${Date.now() - started}, rt-capability;dur=${capabilityMs}`,
+				...(changed ? { [APP_CALL_CHANGED_HEADER]: "1" } : {}),
+				...(readOnly ? { [APP_CALL_READ_ONLY_HEADER]: "1" } : {}),
 			},
 		});
 	} catch (error) {
-		const classified = classifyAppCallError(error);
-		if (!classified) throw error;
-		return Response.json(
-			{ error: { code: classified.code, message: classified.message } },
-			{ status: classified.status },
-		);
+		return appCallErrorResponse(error);
 	}
+}
+
+/** The app's own failure as a typed answer; anything else is thrown again. */
+function appCallErrorResponse(
+	error: unknown,
+	headers?: Record<string, string>,
+): Response {
+	const classified = classifyAppCallError(error);
+	if (!classified) throw error;
+	return Response.json(
+		{ error: { code: classified.code, message: classified.message } },
+		{ status: classified.status, headers },
+	);
 }
 
 const session = z.string().min(1).max(16000);
@@ -162,12 +182,7 @@ export async function handleWorkspaceAppStorage(
 	try {
 		return Response.json(await host.storage(parsed.data));
 	} catch (error) {
-		const classified = classifyAppCallError(error);
-		if (!classified) throw error;
-		return Response.json(
-			{ error: { code: classified.code, message: classified.message } },
-			{ status: classified.status },
-		);
+		return appCallErrorResponse(error);
 	}
 }
 

@@ -1,5 +1,6 @@
 import kitSource from "../../../../plugins/tedix/skills/tedix-build-app/assets/ui-kit.js?raw";
 import { TEDIX_GADGET_UI_MODULE_SOURCE } from "./app-runtime-gadget-ui";
+import { TEDIX_DELTA_MODULE_SOURCE } from "@tedix/api-contract/generated/tedix-delta-module";
 import { TEDIX_REACT_MODULE_SOURCE } from "./app-runtime-react-module";
 import {
 	TEDIX_JSX_RUNTIME_MODULE_SOURCE,
@@ -9,7 +10,8 @@ import {
 /**
  * Zero-network ES module sources injected into the gadget sandbox `<script type="importmap">`.
  * Every specifier resolves to an immutable `data:text/javascript;base64,...` URL so apps
- * import `tedix:ui`, `tedix:charts`, and `tedix:icons` with zero external network access.
+ * import `tedix:ui`, `tedix:charts`, `tedix:icons` and `tedix:delta` with zero external
+ * network access. The app host gives server code the same `tedix:delta`.
  */
 
 export const TEDIX_UI_MODULE_SOURCE = `${kitSource}
@@ -119,6 +121,7 @@ export const BUILTIN_GADGET_MODULES: Readonly<Record<string, string>> = {
 	"tedix:ui": TEDIX_UI_MODULE_SOURCE,
 	"tedix:charts": TEDIX_CHARTS_MODULE_SOURCE,
 	"tedix:icons": TEDIX_ICONS_MODULE_SOURCE,
+	"tedix:delta": TEDIX_DELTA_MODULE_SOURCE,
 	react: TEDIX_REACT_MODULE_SOURCE,
 	"react/jsx-runtime": TEDIX_JSX_RUNTIME_MODULE_SOURCE,
 	"react-dom/client": TEDIX_REACT_DOM_CLIENT_MODULE_SOURCE,

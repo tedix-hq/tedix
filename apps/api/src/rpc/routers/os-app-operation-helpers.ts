@@ -164,6 +164,7 @@ export async function callAppRuntime(
 			method: input.method,
 			args: input.args,
 			createdBy: scope.principal,
+			declaredRead: session.readMethods.includes(input.method),
 			timing: context.serverTiming,
 			callGrant: session.proposalId
 				? undefined

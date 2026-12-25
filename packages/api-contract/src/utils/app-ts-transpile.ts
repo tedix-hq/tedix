@@ -38,3 +38,15 @@ export function rewriteServerTsImports(code: string): string {
 			`${prefix}${quote}${stem}.js${quote}`,
 	);
 }
+
+const DELTA_IMPORT =
+	/(\b(?:import|export)\b(?:[^"'`;]*?\bfrom)?\s*)(["'])tedix:delta\2/g;
+
+/** Point `tedix:delta` imports in server code at the module the host adds beside it. */
+export function rewriteDeltaImports(code: string, module: string): string {
+	return code.replace(
+		DELTA_IMPORT,
+		(_full, prefix: string, quote: string) =>
+			`${prefix}${quote}./${module}${quote}`,
+	);
+}

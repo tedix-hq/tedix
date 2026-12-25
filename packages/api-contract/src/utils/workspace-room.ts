@@ -19,6 +19,14 @@ export function workspaceRoomDocKey(workspaceId: string): string {
 export const WORKSPACE_ROOM_OUTPUT_REVISION_PATH =
 	"/__internal/output-revision";
 
+/** Internal route on the room that tells its members an app's own state changed. */
+export const WORKSPACE_ROOM_APP_STATE_PATH = "/__internal/app-state";
+
+/** Which app changed. The new state is not sent: a screen reads it as its own caller. */
+export interface WorkspaceAppStateNotice {
+	appId: string;
+}
+
 /** What a change notice carries: which file, and the revision it is at now. */
 export interface WorkspaceOutputRevisionNotice {
 	outputId: string;

@@ -1,6 +1,7 @@
 import { call as callProcedure } from "@orpc/server";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { openWorkspaceAsCollaborator } from "../../services/workspace-collaborator-open";
+import { appReadMethods } from "../../services/os-app-runtime-code";
 import { createError, ErrorCodes } from "../orpc";
 import {
 	reportClientErrors,
@@ -63,6 +64,7 @@ const open = read.open.handler(async ({ context, input }) => {
 			config: code.config,
 			compatibilityDate: code.compatibilityDate,
 		},
+		appReadMethods(code.manifest),
 	);
 	return {
 		session: session.token,

@@ -58,6 +58,7 @@ import {
 	mintAppCallGrant,
 	verifyAppCallGrant,
 } from "@tedix/auth/workspace-app-session";
+import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	userContext as testUserContext,
@@ -67,6 +68,9 @@ import {
 } from "../test-context";
 import { createOsAppRuntimeRouter } from "./os-app-runtime";
 import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-code";
+import { useDeletionLedger } from "../../../test/deletion-ledger-env";
+
+useDeletionLedger();
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */
 async function insertGadgetCode(
@@ -453,6 +457,79 @@ describe("workspace app runtime API admission", () => {
 			expect(signed.actorUserId).toBe(kind === "user" ? "user-1" : undefined);
 		},
 	);
+	it("records no run for a declared read that only read, and tells open screens about a change", async () => {
+		const operation = (name: string, effect: string) => ({
+			name,
+			description: name,
+			input: { type: "object" },
+			effect,
+		});
+		const { client, db, fetch } = await fixture({
+			operations: [operation("list", "read"), operation("add", "write")],
+		});
+		const { session } = await client.open(scope);
+		const room = vi.fn(
+			async (_request: Request) => new Response(null, { status: 204 }),
+		);
+		const binding = workerEnv.APP_DRAFT_ROOM;
+		workerEnv.APP_DRAFT_ROOM = {
+			getByName: () => ({ fetch: room }),
+		} as unknown as typeof binding;
+		const host = (headers: Record<string, string>, status = 200) =>
+			fetch.mockResolvedValueOnce(
+				Response.json(
+					status === 200
+						? []
+						: { error: { code: "CONFLICT", message: "row_changed" } },
+					{ status, headers },
+				),
+			);
+		const call = (method: string) =>
+			client.call({ ...scope, session, method, args: [] });
+		const runs = async () =>
+			(await db.select().from(coreTable(db, osGadgetExecutions))).map(
+				({ input, status }) => `${JSON.parse(input!).method} ${status}`,
+			);
+		const readOnly = { "X-Tedix-App-Read-Only": "1" };
+		const changed = { "X-Tedix-App-Changed": "1" };
+		try {
+			host(readOnly);
+			await call("list");
+			expect(await runs()).toEqual([]);
+			// The declaration alone is not enough: the host saw something else.
+			host({});
+			await call("list");
+			expect(await runs()).toEqual(["list completed"]);
+			// Nor is a quiet write: only a declared read may leave no run.
+			host(readOnly);
+			await call("add");
+			expect(room).not.toHaveBeenCalled();
+			host(changed);
+			await call("add");
+			host(changed, 409);
+			await expect(call("list")).rejects.toMatchObject({ code: "CONFLICT" });
+			expect((await runs()).sort()).toEqual([
+				"add completed",
+				"add completed",
+				"list completed",
+				"list failed",
+			]);
+			// Both changes are announced, the one that then failed too.
+			expect(
+				await Promise.all(
+					room.mock.calls.map(async ([request]) => [
+						new URL(request.url).pathname,
+						await request.json(),
+					]),
+				),
+			).toEqual([
+				["/__internal/app-state", { appId: gadgetId }],
+				["/__internal/app-state", { appId: gadgetId }],
+			]);
+		} finally {
+			workerEnv.APP_DRAFT_ROOM = binding;
+		}
+	});
 	it("dispatches a pinned invocation and records successful and failed calls", async () => {
 		const f = await fixture();
 		const { fetch, db } = f;
@@ -608,6 +685,7 @@ describe("workspace app runtime API admission", () => {
 		const {
 			expiresAt: _expiresAt,
 			sessionId: _sessionId,
+			readMethods: _readMethods,
 			...claims
 		} = await verifyWorkspaceAppSession(key, session);
 		const wrongActor = await mintWorkspaceAppSession(key, {
@@ -2449,7 +2527,12 @@ describe("workspace app live Work board reads", () => {
 		});
 
 		const signed = await verifyWorkspaceAppSession(key, session);
-		const { expiresAt: _expiresAt, sessionId: _sessionId, ...claims } = signed;
+		const {
+			expiresAt: _expiresAt,
+			sessionId: _sessionId,
+			readMethods: _readMethods,
+			...claims
+		} = signed;
 		const { token } = await mintWorkspaceAppSession(key, {
 			...claims,
 			role: "viewer",

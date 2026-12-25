@@ -806,11 +806,13 @@
 		"./utils/catalog-sheet-rows": "./src/utils/catalog-sheet-rows.ts",
 		"./utils/catalog-surface-export": "./src/utils/catalog-surface-export.ts",
 		"./utils/app-ts-transpile": "./src/utils/app-ts-transpile.ts",
+		"./generated/tedix-delta-module": "./src/generated/tedix-delta-module.ts",
 		"./utils/agent-harness-name": "./src/utils/agent-harness-name.ts",
 		"./test/agent-turn-defaults": "./src/test/agent-turn-defaults.ts"
 	},
 	"scripts": {
 		"clean": "true",
+		"generate:delta-module": "bun scripts/generate-delta-module.ts",
 		"generate:mcp-routes": "bun scripts/generate-contract-mcp-routes.ts",
 		"test": "bun run test:run",
 		"test:run": "vp test run",

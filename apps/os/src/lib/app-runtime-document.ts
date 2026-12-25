@@ -17,6 +17,7 @@ import {
 	APP_RUNTIME_MAX_ERROR_REPORTS,
 	APP_RUNTIME_LANGUAGE_METHOD,
 	APP_RUNTIME_NAVIGATE_METHOD,
+	APP_RUNTIME_STATE_CHANGED_METHOD,
 	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
 	APP_RUNTIME_TRANSLATION_METHOD,
 	APP_RUNTIME_TRANSLATE_METHOD,
@@ -221,7 +222,7 @@ ${importMapTag}</head>
 <div id="app"></div>
 <script>
 (function(){
-	var pending=new Map();var exports=new Map();var navHandlers=new Set();var lastAnchor=null;var seq=0;
+	var pending=new Map();var exports=new Map();var navHandlers=new Set();var stateHandlers=new Set();var lastAnchor=null;var seq=0;
 	window.addEventListener("message",function(event){
 		var data=event.data;
 		if(!data||typeof data!=="object"||data.jsonrpc!=="2.0")return;
@@ -235,6 +236,7 @@ ${importMapTag}</head>
 			navHandlers.forEach(function(fn){try{fn(lastAnchor);}catch(e){}});
 			return;
 		}
+		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_STATE_CHANGED_METHOD)}){stateChanged();return;}
 		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_EXPORT_METHOD)}&&data.params){
 			var request=data.params;
 			var reply=function(text){
@@ -255,6 +257,19 @@ ${importMapTag}</head>
 		if(data.error)entry.reject(Object.assign(new Error(data.error.message||data.error.code),{code:data.error.code,detail:data.error.data}));
 		else entry.resolve(data.result);
 	});
+	// One run at a time per handler: a notice that arrives during a run asks for
+	// one more after it. A hidden page waits until the person comes back.
+	function stateChanged(){stateHandlers.forEach(runStateHandler);}
+	function runStateHandler(entry){
+		if(document.hidden)return;
+		if(entry.running){entry.again=true;return;}
+		entry.running=true;entry.again=false;
+		Promise.resolve().then(entry.handler).catch(function(error){console.error(error);}).then(function(){
+			entry.running=false;
+			if(entry.again&&stateHandlers.has(entry))runStateHandler(entry);
+		});
+	}
+	document.addEventListener("visibilitychange",stateChanged);
 	${escapeScript(appRuntimeFormattingBootstrap())}
 	window.tedix={
 		format:formatters,
@@ -274,6 +289,11 @@ ${importMapTag}</head>
 			navHandlers.add(handler);
 			if(lastAnchor!==null){return Promise.resolve().then(function(){return handler(lastAnchor);}).then(function(){});}
 			return Promise.resolve();
+		},
+		onStateChange:function(handler){
+			var entry={handler:function(){return handler();},running:false,again:false};
+			stateHandlers.add(entry);
+			return function(){stateHandlers.delete(entry);};
 		},
 		resize:function(height){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/resize",params:{height:height}},"*");},
 		present:function(active){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/present",params:{active:active===true}},"*");}

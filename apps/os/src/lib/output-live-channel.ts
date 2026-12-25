@@ -18,7 +18,9 @@ export type OutputLiveReply = Extract<
 >;
 export type OutputLiveNotice =
 	| Exclude<CollabLiveServerFrame, OutputLiveReply>
-	| { t: "live.connection"; outputId?: undefined; connected: boolean };
+	| { t: "live.connection"; outputId?: undefined; connected: boolean }
+	/** An app of this workspace changed its own state. */
+	| { t: "app"; outputId?: undefined; appId: string };
 
 export interface OutputLiveChannel {
 	readonly connected: boolean;

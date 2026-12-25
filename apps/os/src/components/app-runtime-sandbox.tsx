@@ -384,6 +384,7 @@ export function AppRuntimeSandbox({
 			colorMode={effectiveColorMode}
 			outputRevisions={outputRevisions}
 			liveWorkspaceId={workspaceId}
+			liveAppId={draftScopeId ? undefined : gadget.id}
 			onError={officeEditor ? undefined : onAppError}
 		/>
 	);

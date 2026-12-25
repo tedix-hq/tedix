@@ -22,6 +22,12 @@ Includes modified logging, compaction, operational-transform, and theme primitiv
 
 License: Apache-2.0 (`LICENSES/third-party/cloudflare-os-Apache-2.0.txt`)
 
+## earendil-chord-delta
+
+Includes a bundled copy of the delta module of @earendil-works/chord 1.11.0, unchanged, which workspace apps import as `tedix:delta`, Copyright (c) 2026 Earendil Inc., under the MIT License.
+
+License: MIT (`LICENSES/third-party/earendil-pi-MIT.txt`)
+
 ## emdash-blog-scaffold
 
 Includes modified presentation and seed from EmDash templates/blog-cloudflare at revision b66d3d18df5ce8eb86fddba91d66ac3495c2cdfe, Copyright 2026 Cloudflare Inc., under the MIT License. Tedix supplies hosting, authentication and trusted plugin integration; local provenance is recorded in apps/cms/templates/blog/UPSTREAM.md.

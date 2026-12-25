@@ -392,6 +392,81 @@ describe("workspace app supervisor in workerd", () => {
 			expect(await running).toBe("finished");
 		}
 	});
+	it("tells a read of the app's own storage from a change, a used grant, a log line and a failure", async () => {
+		const stub = createHost();
+		const listFiles = {
+			"client.js": "",
+			"server.ts": `
+import { applyImmutable, track } from "tedix:delta";
+export class App {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+  read() { return this.ctx.storage.kv.get('doc') ?? null; }
+  add(item: string) {
+    const doc = this.read() ?? { items: [] };
+    const change = track(doc).beginChange();
+    change.state.items.push(item);
+    const { ops, value } = change.prepare();
+    this.ctx.storage.kv.put('doc', value);
+    return applyImmutable(doc, ops);
+  }
+  addThenFail() { this.add('kept'); throw new Error('row_changed'); }
+  fail() { throw new Error('row_changed'); }
+  async clear() { await this.ctx.storage.deleteAll(); }
+  removeMissing() { return this.ctx.storage.kv.delete('missing'); }
+  logged() { console.log('looked'); return this.read(); }
+  async granted() { try { await this.env.TEDIX.outputsRead('sheet', {}); } catch {} return this.read(); }
+}`,
+		};
+		const run = async (
+			method: string,
+			args: unknown[] = [],
+			previewId?: string,
+		) => {
+			const { token } = await mint(stub, listFiles, { previewId });
+			return stub.callTimed({
+				callId: crypto.randomUUID(),
+				declaredRead: true,
+				session: token,
+				files: listFiles,
+				method,
+				args,
+			});
+		};
+		const read = { changed: false, readOnly: true };
+		const changed = { changed: true, readOnly: false };
+		const recorded = { changed: false, readOnly: false };
+		expect(await run("read")).toMatchObject({ ...read, value: null });
+		expect(await run("add", ["milk"])).toMatchObject({
+			...changed,
+			value: { items: ["milk"] },
+		});
+		expect(await run("read")).toMatchObject({
+			...read,
+			value: { items: ["milk"] },
+		});
+		expect(await run("removeMissing")).toMatchObject(read);
+		expect(await run("addThenFail")).toMatchObject({
+			...changed,
+			failed: "row_changed",
+		});
+		await expect(run("fail")).rejects.toThrow("row_changed");
+		expect(await run("logged")).toMatchObject(recorded);
+		expect(await run("granted")).toMatchObject(recorded);
+		expect(await run("clear")).toMatchObject(changed);
+		expect(await run("read")).toMatchObject({ ...read, value: null });
+		// A draft has its own storage; nobody else's screen shows it.
+		expect(await run("add", ["draft"], crypto.randomUUID())).toMatchObject(
+			recorded,
+		);
+		// Only the call that logged leaves a trace; a failure is in its run.
+		await vi.waitFor(async () =>
+			expect(
+				(await appTails(stub)).map(({ events }) =>
+					events[0]!.logs.map(({ message }) => message),
+				),
+			).toEqual([['["looked"]']]),
+		);
+	});
 	it("isolates app SQLite from sibling apps and the supervisor", async () => {
 		const stub = createHost();
 		await runInDurableObject(stub, (_instance, state) => {

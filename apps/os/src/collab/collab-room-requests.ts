@@ -2,22 +2,46 @@ import { broadcast, type CollabRoomContext } from "./collab-room-presence";
 import { parseCollabVerifiedIdentity } from "./presence";
 import {
 	isOversizedMessage,
+	parseAppStateNotice,
 	parseClientFrame,
 	parseOutputRevisionNotice,
+	type CollabServerFrame,
 } from "./protocol";
 
-const MAX_OUTPUT_REVISION_BYTES = 1_024;
+const MAX_NOTICE_BYTES = 1_024;
 
 /** The API tells a workspace's room that one of its files has a new revision. */
-export async function outputRevisionRequest(
+export function outputRevisionRequest(
 	room: CollabRoomContext,
 	request: Request,
 ): Promise<Response> {
+	return noticeRequest(room, request, (body) => {
+		const notice = parseOutputRevisionNotice(body);
+		return notice && { t: "output", ...notice };
+	});
+}
+
+/** The API tells a workspace's room that an app changed its own state. */
+export function appStateRequest(
+	room: CollabRoomContext,
+	request: Request,
+): Promise<Response> {
+	return noticeRequest(room, request, (body) => {
+		const notice = parseAppStateNotice(body);
+		return notice && { t: "app", ...notice };
+	});
+}
+
+async function noticeRequest(
+	room: CollabRoomContext,
+	request: Request,
+	toFrame: (body: unknown) => CollabServerFrame | null,
+): Promise<Response> {
 	if (request.method !== "POST") return new Response(null, { status: 405 });
-	if (Number(request.headers.get("Content-Length")) > MAX_OUTPUT_REVISION_BYTES)
+	if (Number(request.headers.get("Content-Length")) > MAX_NOTICE_BYTES)
 		return new Response(null, { status: 413 });
 	const text = await request.text();
-	if (text.length > MAX_OUTPUT_REVISION_BYTES)
+	if (text.length > MAX_NOTICE_BYTES)
 		return new Response(null, { status: 413 });
 	let body: unknown;
 	try {
@@ -25,9 +49,9 @@ export async function outputRevisionRequest(
 	} catch {
 		return new Response(null, { status: 400 });
 	}
-	const notice = parseOutputRevisionNotice(body);
-	if (!notice) return new Response(null, { status: 400 });
-	broadcast(room, { t: "output", ...notice });
+	const frame = toFrame(body);
+	if (!frame) return new Response(null, { status: 400 });
+	broadcast(room, frame);
 	return new Response(null, { status: 204 });
 }
 

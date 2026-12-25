@@ -69,11 +69,17 @@ async function signingKey(secret: string) {
 export async function mintWorkspaceAppSession(
 	secret: string,
 	session: WorkspaceAppSession,
+	/**
+	 * Methods the revision declares as reads. Signed beside the session, not
+	 * inside it: a host that does not know the claim yet ignores it.
+	 */
+	readMethods: string[] = [],
 ) {
 	const now = Math.floor(Date.now() / 1000);
 	const expiresAt = now + APP_SESSION_TTL_SECONDS;
 	const token = await new SignJWT({
 		app: WorkspaceAppSessionSchema.parse(session),
+		...(readMethods.length ? { readMethods } : {}),
 	})
 		.setProtectedHeader({ alg: "HS256", typ: "tedix.workspace-app" })
 		.setIssuer(issuer)
@@ -109,6 +115,7 @@ export async function verifyWorkspaceAppSession(secret: string, token: string) {
 		...WorkspaceAppSessionSchema.parse(payload.app),
 		expiresAt: payload.exp,
 		sessionId: payload.jti,
+		readMethods: z.array(z.string()).catch([]).parse(payload.readMethods),
 	};
 }
 

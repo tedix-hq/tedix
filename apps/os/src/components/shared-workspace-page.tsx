@@ -151,6 +151,8 @@ function SharedRuntimeApp({
 				title={app.name}
 				onCall={onCall}
 				layout="content"
+				liveWorkspaceId={workspaceId}
+				liveAppId={app.id}
 			/>
 		</>
 	);

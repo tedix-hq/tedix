@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { publishOutputLive } from "@/lib/output-live-channel";
 import { AppRuntimeFrame } from "./app-runtime-frame";
 
 (
@@ -119,6 +120,59 @@ describe("runtime app frame", () => {
 		await send({ kind: "notice", message: "Not an error" });
 		await send({ kind: "error" });
 		expect(onError).toHaveBeenCalledTimes(1);
+		await act(async () => root.unmount());
+		node.remove();
+	});
+	it("tells its app about its own state changes and no other app's", async () => {
+		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
+			() => {},
+		);
+		const node = document.createElement("div");
+		document.body.append(node);
+		const root = createRoot(node);
+		await act(async () => {
+			root.render(
+				<AppRuntimeFrame
+					html="<p>app</p>"
+					title="Fictional app"
+					onCall={async () => ({ ok: true, value: null }) as never}
+					liveWorkspaceId="workspace-1"
+					liveAppId="app-1"
+				/>,
+			);
+		});
+		const proxy = node.querySelector("iframe")!.contentWindow!;
+		const postMessage = vi
+			.spyOn(proxy, "postMessage")
+			.mockImplementation(() => {});
+		await act(async () => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: proxy,
+					origin: window.location.origin,
+					data: {
+						jsonrpc: "2.0",
+						method: "ui/notifications/sandbox-proxy-ready",
+					},
+				}),
+			);
+		});
+		const notices = () =>
+			postMessage.mock.calls.filter(
+				([message]) => message?.method === "tedix/state-changed",
+			).length;
+		publishOutputLive("workspace-1", { t: "app", appId: "app-2" });
+		publishOutputLive("workspace-2", { t: "app", appId: "app-1" });
+		publishOutputLive("workspace-1", {
+			t: "live.connection",
+			connected: false,
+		});
+		expect(notices()).toBe(0);
+		publishOutputLive("workspace-1", { t: "app", appId: "app-1" });
+		expect(notices()).toBe(1);
+		// A change may have been missed while the connection was down.
+		publishOutputLive("workspace-1", { t: "live.connection", connected: true });
+		expect(notices()).toBe(2);
 		await act(async () => root.unmount());
 		node.remove();
 	});

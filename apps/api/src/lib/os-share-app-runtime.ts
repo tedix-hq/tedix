@@ -24,6 +24,7 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { z } from "zod";
 import {
+	appReadMethods,
 	loadAppRuntimeManifest,
 	loadAppRuntimeRevision,
 } from "../services/os-app-runtime-code";
@@ -245,6 +246,7 @@ export async function handleGuestAppCall(
 					session: input.data.session,
 					method: input.data.method,
 					args: input.data.args,
+					declaredRead: appReadMethods(manifest).includes(input.data.method),
 					timing,
 					createdBy: {
 						kind: "service",

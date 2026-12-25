@@ -12,6 +12,7 @@ import {
 	APP_RUNTIME_NAVIGATE_METHOD,
 	APP_RUNTIME_OUTPUTS_CHANGED_METHOD,
 	APP_RUNTIME_OUTPUT_LIVE_METHOD,
+	APP_RUNTIME_STATE_CHANGED_METHOD,
 	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
 	APP_RUNTIME_TRANSLATION_METHOD,
 	readAppRuntimeError,
@@ -55,6 +56,8 @@ export interface AppRuntimeBridgeOptions {
 	 * files in `outputRevisions`; they are passed into the app as they arrive.
 	 */
 	liveWorkspaceId?: string;
+	/** The app whose published state this frame shows; a draft has its own state. */
+	liveAppId?: string;
 	/** An uncaught error, unhandled rejection or `console.error` in the app. */
 	onError?: (error: AppRuntimeError) => void;
 	/** Active spot inside the app reported via `tedix.reportFocus`. */
@@ -86,6 +89,7 @@ export function useAppRuntimeFrameBridge({
 	colorMode,
 	outputRevisions = [],
 	liveWorkspaceId,
+	liveAppId,
 	onError,
 	onFocusChange,
 }: AppRuntimeBridgeOptions) {
@@ -325,6 +329,19 @@ export function useAppRuntimeFrameBridge({
 	useEffect(() => {
 		if (state !== "ready" || !liveWorkspaceId) return;
 		return subscribeOutputLive(liveWorkspaceId, (notice) => {
+			// Notices sent while the connection was down are gone, so its return
+			// counts as a change.
+			if (
+				liveAppId &&
+				(notice.t === "app"
+					? notice.appId === liveAppId
+					: notice.t === "live.connection" && notice.connected)
+			)
+				postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+					jsonrpc: "2.0",
+					method: APP_RUNTIME_STATE_CHANGED_METHOD,
+				});
+			if (notice.t === "app") return;
 			const row =
 				notice.t === "live.connection"
 					? undefined
@@ -338,7 +355,7 @@ export function useAppRuntimeFrameBridge({
 				params: { ...notice, ...(row ? { slot: row.slot } : {}) },
 			});
 		});
-	}, [liveWorkspaceId, state]);
+	}, [liveAppId, liveWorkspaceId, state]);
 
 	useEffect(() => {
 		if (state !== "ready") return;

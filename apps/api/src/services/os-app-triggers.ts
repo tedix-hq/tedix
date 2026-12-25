@@ -222,15 +222,17 @@ export async function runInteractiveAppCall(
 	waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<JsonValue> {
 	const callId = input.executionId ?? crypto.randomUUID();
-	const result = await runAppRuntimeCall(env, db, {
-		...input,
-		executionId: callId,
-		waitUntil,
-	});
 	const triggers = (input.code.config.triggers ?? []).filter(
 		(trigger) =>
 			trigger.kind === "interaction" && trigger.methods.includes(input.method),
 	);
+	const result = await runAppRuntimeCall(env, db, {
+		...input,
+		// The follow-up work names this call, so its receipt has to exist.
+		declaredRead: input.declaredRead && triggers.length === 0,
+		executionId: callId,
+		waitUntil,
+	});
 	if (triggers.length === 0) return result;
 	const work = (async () => {
 		const [gadget, revision, workspace] = await Promise.all([

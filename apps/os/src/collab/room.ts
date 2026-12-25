@@ -54,7 +54,10 @@
  * `worker.ts` stays testable without Workers-only globals.
  */
 import type { FetcherLike } from "@tedix/api-client/internal";
-import { WORKSPACE_ROOM_OUTPUT_REVISION_PATH } from "@tedix/api-contract/utils/workspace-room";
+import {
+	WORKSPACE_ROOM_APP_STATE_PATH,
+	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
+} from "@tedix/api-contract/utils/workspace-room";
 import { RepositoryCandidateRoom } from "./repository-candidate-room";
 import { OtAuthority } from "./ot/authority";
 import { ChunkedRoomStorage } from "./chunked-storage";
@@ -76,6 +79,7 @@ import {
 } from "./collab-room-auth";
 import {
 	appDraftRequest,
+	appStateRequest,
 	documentFrame,
 	liveFrame,
 	outputRevisionRequest,
@@ -137,6 +141,8 @@ export class CollabRoom {
 		// revision. Like the route above, only a namespace binding reaches it.
 		if (new URL(request.url).pathname === WORKSPACE_ROOM_OUTPUT_REVISION_PATH)
 			return outputRevisionRequest(room, request);
+		if (new URL(request.url).pathname === WORKSPACE_ROOM_APP_STATE_PATH)
+			return appStateRequest(room, request);
 		return upgrade(room, request);
 	}
 

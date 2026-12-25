@@ -3,6 +3,7 @@ import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { listOsGadgetRevisions } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import {
+	announceAppState,
 	listAppServerStorage,
 	deleteAppServerStorage,
 	loadAppRuntimeRevision,
@@ -69,6 +70,7 @@ export const deleteStorage = author.deleteStorage.handler(
 			key: input.key,
 		});
 		if (result.deleted) {
+			await announceAppState(queryDb(context), scope);
 			const actor = auditActor(context);
 			try {
 				await emitAuditEvent(context.db, {

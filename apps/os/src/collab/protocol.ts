@@ -25,7 +25,10 @@
  * an exception that would tear the room down.
  */
 
-import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/workspace-room";
+import type {
+	WorkspaceAppStateNotice,
+	WorkspaceOutputRevisionNotice,
+} from "@tedix/api-contract/utils/workspace-room";
 import type {
 	LiveChange,
 	LiveDocumentView,
@@ -222,6 +225,8 @@ export type CollabLiveServerFrame =
  *   has a new saved revision. The API posts it after storing the revision; it
  *   names the file and the revision only, and a tab showing that file fetches
  *   what changed under its own access check.
+ * - `app` tells them that an app changed its own state. The API posts it after
+ *   the call that made the change; an open app reads its state again.
  * - `error` reports a request that could not be served at all.
  */
 export type CollabServerFrame =
@@ -246,6 +251,7 @@ export type CollabServerFrame =
 	| { t: "row"; row: CodeChangeRow }
 	| { t: "presence"; peers: [number, unknown][] }
 	| ({ t: "output" } & WorkspaceOutputRevisionNotice)
+	| ({ t: "app" } & WorkspaceAppStateNotice)
 	| { t: "error"; id: number | null; message: string }
 	| CollabLiveServerFrame;
 
@@ -434,6 +440,10 @@ export function parseServerFrame(data: string): CollabServerFrame | null {
 			const notice = parseOutputRevisionNotice(input);
 			return notice ? { t: "output", ...notice } : null;
 		}
+		case "app": {
+			const notice = parseAppStateNotice(input);
+			return notice ? { t: "app", ...notice } : null;
+		}
 		case "error": {
 			const id = input.id === null ? null : requestId(input.id);
 			return typeof input.message === "string"
@@ -618,6 +628,16 @@ export function parseOutputRevisionNotice(
 				revisionId: value.revisionId,
 				revision: Number(value.revision),
 			}
+		: null;
+}
+
+/** An app state notice's fields, or null when malformed. */
+export function parseAppStateNotice(
+	input: unknown,
+): WorkspaceAppStateNotice | null {
+	const appId = record(input)?.appId;
+	return typeof appId === "string" && /^[0-9a-f-]{36}$/i.test(appId)
+		? { appId }
 		: null;
 }
 

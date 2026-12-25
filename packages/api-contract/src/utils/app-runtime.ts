@@ -8,7 +8,12 @@ import {
 } from "../schemas/os-app-runtime";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { JsonValue } from "../schemas/common";
-import { rewriteServerTsImports, transpileAppModule } from "./app-ts-transpile";
+import { TEDIX_DELTA_MODULE_SOURCE } from "../generated/tedix-delta-module";
+import {
+	rewriteDeltaImports,
+	rewriteServerTsImports,
+	transpileAppModule,
+} from "./app-ts-transpile";
 
 /** True when a manifest describes an app that runs its own code. */
 export function isAppRuntimeManifest(
@@ -58,6 +63,24 @@ export interface AppRuntimeCallerContext {
 
 export const APP_RUNTIME_DEFAULT_COMPATIBILITY_DATE = "2026-10-01";
 
+/**
+ * What one app call did, as the host sees it. `changed` covers the app's own
+ * storage only; grants used by the call are counted by the host itself.
+ */
+export interface AppInvocationResult {
+	value: unknown;
+	changed: boolean;
+	/** Console lines the call wrote. */
+	logs: number;
+}
+
+/** The app host's answer to a call: the published app's own storage changed. */
+export const APP_CALL_CHANGED_HEADER = "X-Tedix-App-Changed";
+/** The app host's answer to a call: nothing changed, no grant used, no log line. */
+export const APP_CALL_READ_ONLY_HEADER = "X-Tedix-App-Read-Only";
+
+/** App file names cannot start with an underscore, so neither name can collide. */
+const DELTA_MODULE_NAME = "__tedix_delta.js";
 const INVOCATION_MODULE_NAME = "__tedix_invocation.js";
 const INVOCATION_MODULE = `
 import { DurableObject } from 'cloudflare:workers';
@@ -70,14 +93,23 @@ for (const level of ['debug', 'log', 'info', 'warn', 'error']) {
     original(...values);
     const active = consoleContext.getStore();
     if (!active || active.sequence >= 200) return;
+    active.sequence += 1;
+    if (!active.sink) return;
     let message;
     try { message = JSON.stringify(values); } catch { message = values.map(String).join(' '); }
     // Console delivery cannot fail the app; the native tail remains the final record.
-    try { active.ctx.waitUntil(active.sink.write(level, message.slice(0, 2000), Date.now(), ++active.sequence).catch(() => {})); } catch {}
+    try { active.ctx.waitUntil(active.sink.write(level, message.slice(0, 2000), Date.now(), active.sequence).catch(() => {})); } catch {}
   };
 }
+// Rows written on this connection, plus the size for what that count leaves
+// out (deleteAll, DROP TABLE). Calls to one app run one at a time, so a
+// difference across a call is that call's own.
+const storageMark = ({ storage: { sql } }) =>
+  sql.exec('SELECT total_changes() AS rows').one().rows + ':' + sql.databaseSize;
 export class AppInvocation extends DurableObject {
-  async invoke(method, args, capability, caller, traceToken, sink) {
+  // Returns { value, changed, logs }. A call that throws after changing
+  // storage says so through report, because an error carries no result.
+  async invoke(method, args, capability, caller, traceToken, sink, report) {
     if (traceToken) console.info('__tedix_app_trace__', traceToken);
     const descriptor = Object.getOwnPropertyDescriptor(App.prototype, method);
     if (!descriptor || typeof descriptor.value !== 'function' || method === 'constructor')
@@ -89,7 +121,15 @@ export class AppInvocation extends DurableObject {
       const app = new App(this.ctx, Object.freeze({ CONFIG: this.env.CONFIG, TEDIX: capability, CALLER: caller }));
       return await descriptor.value.apply(app, args);
     };
-    return sink ? await consoleContext.run({ sink, ctx: this.ctx, sequence: 0 }, run) : await run();
+    const active = { sink, ctx: this.ctx, sequence: 0 };
+    const before = storageMark(this.ctx);
+    try {
+      const value = await consoleContext.run(active, run);
+      return { value, changed: storageMark(this.ctx) !== before, logs: active.sequence };
+    } catch (error) {
+      if (storageMark(this.ctx) !== before) await report.changed();
+      throw error;
+    }
   }
   // Host-owned storage view for the app's builders. These read and delete this
   // object's own key-value records; they never construct App or hand out a
@@ -122,23 +162,28 @@ interface AppRuntimeLoaderOptions<TTail> {
 /**
  * What the host hands to the Worker Loader for one revision. JavaScript files
  * are executable modules; `.json` and `.txt` import as strings through explicit
- * text modules. Network access is never inherited.
+ * text modules. Code that imports `tedix:delta` gets that module beside it.
+ * Network access is never inherited.
  */
 export function appRuntimeLoaderManifest<TTail = never>(
 	files: AppRuntimeFiles,
 	options: AppRuntimeLoaderOptions<TTail> = {},
 ) {
 	const modules: Record<string, string | { text: string }> = {};
+	const addCode = (path: string, compiled: string) => {
+		const code = rewriteServerTsImports(compiled);
+		modules[path] = rewriteDeltaImports(code, DELTA_MODULE_NAME);
+		if (modules[path] !== code)
+			modules[DELTA_MODULE_NAME] = TEDIX_DELTA_MODULE_SOURCE;
+	};
 	for (const [path, source] of Object.entries(files)) {
 		if (path === "README.md" || path.endsWith(".tsx")) continue;
 		if (path.endsWith(".js")) {
-			modules[path] = rewriteServerTsImports(source);
+			addCode(path, source);
 		} else if (path.endsWith(".ts")) {
 			const jsPath = `${path.slice(0, -3)}.js`;
 			if (!Object.hasOwn(files, jsPath)) {
-				modules[jsPath] = rewriteServerTsImports(
-					transpileAppModule(path, source),
-				);
+				addCode(jsPath, transpileAppModule(path, source));
 			}
 		} else {
 			modules[path] = { text: source };

@@ -91,6 +91,8 @@ scripts or arbitrary npm packages, the sandbox provides a zero-network
   `Skeleton`, `EmptyState`, `Alert`, `Status`, `Icon`, `useTedixContext`,
   `useFocusAnchor`),
 - `"tedix:ui"`, `"tedix:charts"` and `"tedix:icons"` for modular ES module apps,
+- `"tedix:delta"` (`track`, `appendText`, `applyImmutable`) to send only what
+  changed in shared state; server files can import it too,
 - relative static imports (`./header.tsx`, `./metrics.js`, `./copy.json`) across
   the app's own files (excluding `server.js` / `server.ts`).
 
@@ -161,6 +163,13 @@ button.addEventListener("click", async () => {
 Export `class App` from `server.js`; its constructor receives `(ctx, env)`.
 Use synchronous `ctx.storage.kv.get/put/delete/list` for durable app state.
 An App instance is created per call; instance fields are not persistence.
+To show other people's saves on open screens, never poll. Register
+`tedix.onStateChange(refresh)` in the client: Tedix runs `refresh` after any
+stored change, once at a time, and not while the tab is hidden. `refresh`
+calls a method that saves nothing (a save would make every screen run again),
+declared in `operations` with `"effect": "read"` so plain reads stay out of
+the app's Runs. Load once yourself on start.
+
 `env.CONFIG` is the full manifest config (settings under `.settings`).
 `env.TEDIX` is a scoped capability valid only during that invocation:
 

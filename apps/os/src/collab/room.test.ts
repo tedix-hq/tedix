@@ -26,7 +26,10 @@ import {
 	repositoryCandidateDocKey,
 	repositoryCandidateRoomName,
 } from "@tedix/api-contract/utils/repository-candidate";
-import { WORKSPACE_ROOM_OUTPUT_REVISION_PATH } from "@tedix/api-contract/utils/workspace-room";
+import {
+	WORKSPACE_ROOM_APP_STATE_PATH,
+	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
+} from "@tedix/api-contract/utils/workspace-room";
 import type { CodeChangeSubmission } from "./ot/wire";
 
 const identity: CollabVerifiedIdentity = {
@@ -160,6 +163,23 @@ function submission(
 }
 
 describe("CollabRoom requests", () => {
+	it("passes an app's state notice to every open tab and nothing else it carries", async () => {
+		const room = new CollabRoom(state());
+		const post = (body: unknown) =>
+			room.fetch(
+				new Request(`https://collab.internal${WORKSPACE_ROOM_APP_STATE_PATH}`, {
+					method: "POST",
+					body: JSON.stringify(body),
+				}),
+			);
+		const tabs = [await connect(room), await connect(room, other)];
+		const appId = "22222222-2222-4222-8222-222222222222";
+		expect((await post({ appId: "not-an-app" })).status).toBe(400);
+		expect((await post({ appId, state: "private" })).status).toBe(204);
+		for (const tab of tabs)
+			expect(tab.of("app")).toEqual([{ t: "app", appId }]);
+	});
+
 	it("refuses an upgrade without the Worker's verified presence envelope", async () => {
 		const room = new CollabRoom(state());
 		expect((await room.fetch(upgrade(null))).status).toBe(403);
