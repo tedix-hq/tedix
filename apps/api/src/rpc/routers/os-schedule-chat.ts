@@ -1,14 +1,12 @@
 import { ORPCError } from "@orpc/server";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
-import type { PersonChatsRuntime } from "../../services/workspace-recent-chats";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { signedInActor } from "./os-schedule-actor";
 
 type WorkspaceScope = { organizationId: string; workspaceId: string };
-type ChatRuntime = Pick<PersonChatsRuntime, "listPersonChats"> & {
+type ChatRuntime = {
 	listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,
@@ -22,23 +20,6 @@ type ChatRuntime = Pick<PersonChatsRuntime, "listPersonChats"> & {
 
 function chatRuntime(context: BaseContext) {
 	return context.env.WORKSPACE_RUNTIME as unknown as ChatRuntime;
-}
-
-/** Older guest reminders recorded only a hash of the caller and chat. */
-export async function legacyGuestTargets(
-	context: BaseContext,
-	organizationId: string,
-	userId: string,
-) {
-	const runtime = chatRuntime(context);
-	if (!runtime) return [];
-	const chats = await runtime.listPersonChats({ organizationId, userId }, 200);
-	return Promise.all(
-		chats.map(
-			async (chat) =>
-				`workspace-reminder:${await sha256Hex(JSON.stringify([userId, chat.workspaceId, chat.conversationId]))}`,
-		),
-	);
 }
 
 async function canOpenChat(

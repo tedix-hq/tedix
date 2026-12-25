@@ -13,7 +13,7 @@ vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
 	getTediByIdForOrganization: getTedi,
 }));
 
-it("only shows a private guest reminder to its sender, including pre-upgrade reminders", () => {
+it("only shows a private guest reminder to its recorded sender", () => {
 	const tedi = { id: "tedi", name: "Tedi", displayName: null };
 	const runtimeRow = {
 		id: "reminder",
@@ -40,15 +40,7 @@ it("only shows a private guest reminder to its sender, including pre-upgrade rem
 	expect(projectTediSchedule(runtimeRow, tedi, null, true)).toBeNull();
 
 	const legacy = { ...runtimeRow, guestReminder: undefined };
-	expect(projectTediSchedule(legacy, tedi, sender, false)).toBeNull();
-	const legacySender = {
-		...sender,
-		legacyTargets: new Set([legacy.sessionTarget]),
-	};
-	expect(projectTediSchedule(legacy, tedi, legacySender, false)).toMatchObject({
-		name: "Reminder from chat",
-		canManage: true,
-	});
+	expect(projectTediSchedule(legacy, tedi, tediOwner, false)).toBeNull();
 });
 
 const TEDI_ID = "11111111-1111-4111-8111-111111111111";

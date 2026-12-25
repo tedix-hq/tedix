@@ -42,10 +42,7 @@ export async function manageSchedules(
 		)
 			return Response.json({ removed: false }, { status: 404 });
 		const guest = schedule.sessionTarget?.startsWith("workspace-reminder:");
-		const ownsGuest = schedule.guestReminder
-			? schedule.guestReminder.userId === input.userId
-			: Array.isArray(input.legacySessionTargets) &&
-				input.legacySessionTargets.includes(schedule.sessionTarget);
+		const ownsGuest = schedule.guestReminder?.userId === input.userId;
 		if (guest ? !ownsGuest : !input.ownsTedi)
 			return Response.json({ removed: false }, { status: 404 });
 		const result = host.unknownRecord(

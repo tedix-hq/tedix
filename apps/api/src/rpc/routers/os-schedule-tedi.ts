@@ -24,7 +24,6 @@ import {
 	type ScheduleActor,
 	signedInActor,
 } from "./os-schedule-actor";
-import { legacyGuestTargets } from "./os-schedule-chat";
 import { projectTediSchedule } from "./os-schedule-projection";
 import { agentAdminFetch } from "./tedis/runtime-admin";
 
@@ -81,7 +80,6 @@ export async function readTediSchedules(
 	context: BaseContext,
 	tedi: Tedi,
 	actor: ScheduleActor | null,
-	getLegacyTargets: () => Promise<ReadonlySet<string>>,
 ) {
 	const result = await agentAdminFetch(context, tedi, "/__admin/schedules", {
 		method: "GET",
@@ -93,17 +91,6 @@ export async function readTediSchedules(
 		body?.ok === true && Array.isArray(body.schedules) ? body.schedules : null;
 	const owner =
 		ownsTedi(actor, tedi) || userHoldsPermission(context, "tedis:update");
-	const legacyTargets =
-		actor &&
-		schedules?.some(
-			(raw: unknown) =>
-				isRecord(raw) &&
-				typeof raw.sessionTarget === "string" &&
-				raw.sessionTarget.startsWith("workspace-reminder:") &&
-				raw.guestReminder == null,
-		)
-			? await getLegacyTargets()
-			: undefined;
 	const events = await readTediEventTriggers(context, tedi, actor).catch(
 		(): OsScheduleRow[] => [],
 	);
@@ -114,7 +101,7 @@ export async function readTediSchedules(
 				const row = projectTediSchedule(
 					raw,
 					tedi,
-					actor && { userId: actor.userId, ownsTedi: owner, legacyTargets },
+					actor && { userId: actor.userId, ownsTedi: owner },
 					context.tediId === tedi.id,
 				);
 				return row ? [row] : [];
@@ -140,11 +127,6 @@ export async function cancelTediSchedule(
 		organizationId,
 	);
 	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Schedule not found");
-	const legacySessionTargets = await legacyGuestTargets(
-		context,
-		organizationId,
-		actor.userId,
-	).catch(() => []);
 	const result = await agentAdminFetch(
 		context,
 		tedi,
@@ -156,7 +138,6 @@ export async function cancelTediSchedule(
 				userId: actor.userId,
 				ownsTedi:
 					ownsTedi(actor, tedi) || userHoldsPermission(context, "tedis:update"),
-				legacySessionTargets,
 			},
 			timeoutMs: RUNTIME_TIMEOUT_MS,
 		},

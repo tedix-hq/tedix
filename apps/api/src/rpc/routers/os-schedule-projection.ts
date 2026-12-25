@@ -8,7 +8,6 @@ export function projectTediSchedule(
 	actor: {
 		userId: string;
 		ownsTedi: boolean;
-		legacyTargets?: ReadonlySet<string>;
 	} | null,
 	isSelf: boolean,
 ): OsScheduleRow | null {
@@ -21,11 +20,7 @@ export function projectTediSchedule(
 	const target = typeof raw.sessionTarget === "string" ? raw.sessionTarget : "";
 	const guest = target.startsWith("workspace-reminder:");
 	const reminder = isRecord(raw.guestReminder) ? raw.guestReminder : null;
-	const ownedGuest =
-		actor &&
-		(reminder
-			? reminder.userId === actor.userId
-			: actor.legacyTargets?.has(target));
+	const ownedGuest = actor && reminder?.userId === actor.userId;
 	if (guest ? !ownedGuest : !actor?.ownsTedi && !isSelf) return null;
 	const name = guest ? (reminder?.text ?? "Reminder from chat") : raw.name;
 	return {

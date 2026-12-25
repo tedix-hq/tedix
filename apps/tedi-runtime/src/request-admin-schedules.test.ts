@@ -16,6 +16,12 @@ const rows: Array<Record<string, unknown>> = [
 		},
 	},
 	{
+		id: "ownerless-guest",
+		callback: "onCronFire",
+		type: "scheduled",
+		payload: { sessionKey: "workspace-reminder:chat" },
+	},
+	{
 		id: "wake",
 		callback: "onCronFire",
 		type: "cron",
@@ -30,8 +36,9 @@ const host = {
 			? (value as Record<string, unknown>)
 			: null,
 	listSchedules: async () => rows,
-	cronTool: async (input: unknown, session?: string) => {
+	cronTool: async (input: { action: string }, session?: string) => {
 		calls.push({ input, session });
+		if (input.action === "remove") return { removed: true };
 		return { ok: true, job: { id: "wake" } };
 	},
 	ctx: { storage: { list: async () => new Map() } },
@@ -48,6 +55,29 @@ async function post(path: string, body: unknown) {
 	);
 	return { status: response.status, body: await response.json() };
 }
+
+const cancel = "/__admin/schedules/cancel";
+assert.equal(
+	(await post(cancel, { id: "guest", userId: "other", ownsTedi: true })).status,
+	404,
+);
+assert.equal(
+	(
+		await post(cancel, {
+			id: "ownerless-guest",
+			userId: "u",
+			ownsTedi: true,
+			legacySessionTargets: ["workspace-reminder:chat"],
+		})
+	).status,
+	404,
+);
+assert.equal(calls.length, 0);
+assert.deepEqual(
+	await post(cancel, { id: "guest", userId: "u", ownsTedi: false }),
+	{ status: 200, body: { removed: true } },
+);
+assert.deepEqual(calls.pop()?.input, { action: "remove", id: "guest" });
 
 const job = {
 	name: "supervise",

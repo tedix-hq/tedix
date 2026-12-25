@@ -16,7 +16,7 @@ import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { userHoldsPermission } from "../orpc-authorization";
 import { signedInActor } from "./os-schedule-actor";
-import { legacyGuestTargets, readChatSchedules } from "./os-schedule-chat";
+import { readChatSchedules } from "./os-schedule-chat";
 import { readTediSchedules } from "./os-schedule-tedi";
 
 const PAGE_SIZE = 10;
@@ -126,22 +126,9 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			});
 		}
 	}
-	let legacyTargets: Promise<ReadonlySet<string>> | undefined;
-	let legacyUnavailable = false;
-	const getLegacyTargets = () =>
-		(legacyTargets ??= actor
-			? legacyGuestTargets(context, organizationId, actor.userId)
-					.then((targets) => new Set(targets))
-					.catch(() => {
-						legacyUnavailable = true;
-						return new Set<string>();
-					})
-			: Promise.resolve(new Set<string>()));
 	const [tediSchedules, workspaceSchedules] = await Promise.all([
 		Promise.all(
-			tedis.data.map((tedi) =>
-				readTediSchedules(context, tedi, actor, getLegacyTargets),
-			),
+			tedis.data.map((tedi) => readTediSchedules(context, tedi, actor)),
 		),
 		actor
 			? Promise.allSettled(
@@ -169,7 +156,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 		apps.length > PAGE_SIZE ||
 		workspaces.length > PAGE_SIZE;
 	const warnings: string[] = [];
-	if (legacyUnavailable || tediSchedules.some((result) => result.unavailable))
+	if (tediSchedules.some((result) => result.unavailable))
 		warnings.push(
 			"Some tedi schedules could not be read. Reload to try again.",
 		);
