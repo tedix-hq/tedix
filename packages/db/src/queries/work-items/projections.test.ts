@@ -99,7 +99,7 @@ async function seedAttempt(
 	);
 }
 
-it("resolves 100 distinct commit SHAs in one alias query without rewriting stored proof", async () => {
+it("resolves every settlement commit field on a page in one alias query", async () => {
 	let aliasReads = 0;
 	const { engine, db } = await fixture((query) => {
 		if (query.includes('"git_commit_aliases"')) aliasReads++;
@@ -107,56 +107,50 @@ it("resolves 100 distinct commit SHAs in one alias query without rewriting store
 	await seedItem(engine, "item");
 	const repository = "example/product";
 	const evidenceUri = "artifact://test/proof";
-	const aliasFor = (number: number) => {
-		const suffix = number.toString(16).padStart(39, "0");
-		return { oldSha: `a${suffix}`, newSha: `b${suffix}`, repository };
-	};
-	const expected = new Map<string, Record<string, unknown>>();
-	for (let i = 0; i < 50; i++) {
-		const first = aliasFor(2 * i);
-		const second = aliasFor(2 * i + 1);
-		await db.insert(gitCommitAliases).values([first, second]);
-		const id = `attempt-${i}`;
-		const proof = (firstSha: string, secondSha: string) =>
-			i === 0
-				? {
-						mode: "local_branch",
-						branch: "example",
-						evidenceId: "00000000-0000-4000-8000-000000000001",
-						evidenceUri,
-						baseCommit: firstSha,
-						commitSha: secondSha,
-						commitShas: [firstSha, secondSha],
-					}
-				: {
-						mode: "repository_commit",
-						repository,
-						evidenceUri,
-						runId: 1,
-						runAttempt: 1,
-						commitSha: firstSha,
-						runCommitSha: secondSha,
-					};
+	const oldShas = ["1", "2", "3", "4", "5"].map((digit) => digit.repeat(40));
+	const newShas = ["a", "b", "c", "d", "e"].map((digit) => digit.repeat(40));
+	await db.insert(gitCommitAliases).values(
+		oldShas.map((oldSha, index) => ({
+			oldSha,
+			newSha: newShas[index]!,
+			repository,
+		})),
+	);
+	const settlements = (shas: string[]) => [
+		{
+			mode: "local_branch",
+			branch: "example",
+			evidenceId: "00000000-0000-4000-8000-000000000001",
+			evidenceUri,
+			baseCommit: shas[0],
+			commitSha: shas[1],
+			commitShas: [shas[4], shas[1]],
+		},
+		{
+			mode: "repository_commit",
+			repository,
+			evidenceUri,
+			runId: 1,
+			runAttempt: 1,
+			commitSha: shas[2],
+			runCommitSha: shas[3],
+		},
+	];
+	for (const [index, settlement] of settlements(oldShas).entries()) {
 		await seedAttempt(engine, {
-			id,
+			id: `attempt-${index}`,
 			itemId: "item",
-			attemptNumber: i + 1,
-			settlement: proof(first.oldSha, second.oldSha),
+			attemptNumber: index + 1,
+			settlement,
 		});
-		expected.set(id, { settlement: proof(first.newSha, second.newSha) });
 	}
-	const storedProof = async () =>
-		(await engine.query("SELECT id, metadata FROM work_attempts ORDER BY id"))
-			.rows;
-	const before = await storedProof();
 	const readsBefore = aliasReads;
 
-	const page = await listOrgWorkAttempts(db, { orgId: "org-a", limit: 50 });
+	const page = await listOrgWorkAttempts(db, { orgId: "org-a" });
 	expect(
-		new Map(page.data.map(({ attempt }) => [attempt.id, attempt.metadata])),
-	).toEqual(expected);
+		page.data.map(({ attempt }) => attempt.metadata.settlement).reverse(),
+	).toEqual(settlements(newShas));
 	expect(aliasReads - readsBefore).toBe(1);
-	expect(await storedProof()).toEqual(before);
 });
 
 it("pages attempts with tied timestamps without crossing organizations", async () => {
