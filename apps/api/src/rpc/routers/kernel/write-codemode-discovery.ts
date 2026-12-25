@@ -107,8 +107,8 @@ export function codeModeCanonicalDescribeParams(
  * gateway is the compact surface (`code`, `ask`, ...), so a stored native tool
  * can only be re-validated through the gateway's own catalog: search by the
  * bare tool name, or the persisted RPC endpoint after a rename, with metadata.
- * Replay needs no input or output schemas;
- * describing hits hydrates those definitions concurrently in the gateway.
+ * Replay returns wire metadata only. Search can fold tedi tools into another
+ * callable, so follow the catalog's owner references to recover their wires.
  */
 export function codeModeReplayLookupParams(
 	toolName: string,
@@ -128,12 +128,27 @@ export function codeModeReplayLookupParams(
 		: `hit.tool === ${JSON.stringify(projectedName)}`;
 	const match = `const rowsOf = (page) => (page.results ?? []).filter((hit) => ${predicate} && typeof hit.callable === "string"); `;
 	const hits = `let hits = rowsOf(page).slice(0, 8); `;
-	// Unfiltered search shows a tool every tedi has (`open_computer`) as one
-	// representative row and lists the other tedis in `equivalentTediOwners`.
-	// A namespace-filtered search returns each owner's own row and wire name.
 	const owners = rpcEndpoint
 		? ""
-		: `const seen = new Set(hits.map((hit) => hit.callable)); const owners = hits.flatMap((hit) => Array.isArray(hit.equivalentTediOwners) ? hit.equivalentTediOwners : []).filter((owner) => owner && typeof owner.namespace === "string" && typeof owner.callable === "string" && !seen.has(owner.callable) && seen.add(owner.callable)).slice(0, 16); const owned = await Promise.all(owners.map((owner) => discover.search({ ...${JSON.stringify({ query, limit: 5, includeMetadata: true })}, namespace: owner.namespace }).then(rowsOf, () => []))); hits = [...hits, ...owned.flat().filter((hit) => !hits.some((prior) => prior.callable === hit.callable))]; `;
+		: `
+			const seen = new Set(hits.map((hit) => hit.callable));
+			const owners = (page.results ?? [])
+				.flatMap((hit) => Array.isArray(hit.equivalentTediOwners) ? hit.equivalentTediOwners : [])
+				.filter((owner) => typeof owner?.callable === "string" &&
+					owner.callable.endsWith(${JSON.stringify(`.${projectedName}`)}) &&
+					!seen.has(owner.callable) && seen.add(owner.callable))
+				.slice(0, 16);
+			// Even a namespace-filtered search can fold a workflow mirror.
+			const owned = await Promise.all(owners.map(async (owner) => {
+				try {
+					const hit = await discover.describe({ callable: owner.callable });
+					return hit?.callable === owner.callable ? [hit] : [];
+				} catch {
+					return [];
+				}
+			}));
+			hits = [...hits, ...owned.flat()];
+		`;
 	return {
 		name: CODE_MODE_TOOL_NAME,
 		arguments: {

@@ -94,22 +94,21 @@ describe("write discovery contracts", () => {
 			annotations: { readOnlyHint: false },
 			wire: { name: `${namespace}__open_computer` },
 		});
-		const search = async ({ namespace }: { namespace?: string }) =>
-			namespace
-				? { results: [row(namespace)] }
-				: {
-						results: [
-							{
-								...row("cfo"),
-								equivalentTediOwners: [
-									{ namespace: "cto", callable: "cto.open_computer" },
-								],
-							},
-						],
-					};
 		const result = await runGenerated(
 			codeModeReplayLookupParams(replayToolBaseName("cto__open_computer")),
-			{ search },
+			{
+				search: async () => ({
+					results: [
+						{
+							...row("cfo"),
+							equivalentTediOwners: [
+								{ namespace: "cto", callable: "cto.open_computer" },
+							],
+						},
+					],
+				}),
+				describe: async () => row("cto"),
+			},
 		);
 		expect(
 			resolveReplayCatalogEntry(
@@ -121,6 +120,46 @@ describe("write discovery contracts", () => {
 			wire: { name: "cto__open_computer" },
 		});
 	});
+	it.each([
+		["run_skill_workflow", "flow.run"],
+		["get_skill_workflow_status", "skills.run_workflow_status"],
+		["inspect_skill_workflow_run", "skills.inspect_skill_workflow_run"],
+		["list_skill_workflow_history", "skills.run_workflow_history"],
+	])(
+		"recovers %s by wire when search returns only %s",
+		async (tool, canonical) => {
+			const owners = ["ceo", "cto"].map((namespace) => ({
+				namespace,
+				callable: `${namespace}.${tool}`,
+			}));
+			const storedToolId = `cto__${tool}`;
+			const search = vi.fn(async () => ({
+				results: [
+					{
+						callable: canonical,
+						tool: canonical.split(".")[1],
+						equivalentTediOwners: owners,
+					},
+				],
+			}));
+			const result = await runGenerated(codeModeReplayLookupParams(tool), {
+				search,
+				describe: async ({ callable }: { callable: string }) => ({
+					callable,
+					wire: { name: callable.replace(".", "__") },
+				}),
+			});
+			const entries = parseCodeModeCatalogValue(result);
+			expect(search).toHaveBeenCalledTimes(1);
+			expect(resolveReplayCatalogEntry(entries, storedToolId)).toMatchObject({
+				name: `cto.${tool}`,
+				wire: { name: storedToolId },
+			});
+			expect(
+				resolveReplayCatalogEntry(entries, `cfo__${tool}`),
+			).toBeUndefined();
+		},
+	);
 	it("drops reads and skills from the search envelope before the planner's cut", async () => {
 		const rows = [
 			...Array.from({ length: 12 }, (_, i) => ({
