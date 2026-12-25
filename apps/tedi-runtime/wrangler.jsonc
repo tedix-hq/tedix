@@ -28,7 +28,7 @@
 		"inspector_port": 19242,
 	},
 	"vars": {
-		"CORE_STORE": "d1",
+		"CORE_STORE": "postgres",
 		"ENVIRONMENT": "development",
 		"TEDI_STORAGE_BUCKET_NAME": "configured-via-private-overlay",
 		"GIT_SHA": "configured-via-private-overlay",
@@ -192,7 +192,7 @@
 		"development": {
 			"workers_dev": false,
 			"vars": {
-				"CORE_STORE": "d1",
+				"CORE_STORE": "postgres",
 				"ENVIRONMENT": "development",
 				"TEDI_STORAGE_BUCKET_NAME": "configured-via-private-overlay",
 				"GIT_SHA": "configured-via-private-overlay",
@@ -362,7 +362,7 @@
 				},
 			],
 			"vars": {
-				"CORE_STORE": "d1",
+				"CORE_STORE": "postgres",
 				"ENVIRONMENT": "production",
 				"TEDI_STORAGE_BUCKET_NAME": "configured-via-private-overlay",
 				"GIT_SHA": "configured-via-private-overlay",

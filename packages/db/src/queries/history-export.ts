@@ -2,14 +2,18 @@ import {
 	and,
 	asc,
 	eq,
+	getColumns,
 	gt,
 	gte,
 	lt,
 	lte,
+	type SQL,
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
+import { PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { QueryBuilder } from "drizzle-orm/sqlite-core";
+import * as core from "../schema-pg/core";
 
 /** Raw storage rows for evidence, without Drizzle's timestamp/JSON coercion. */
 export type HistoryRow = Record<string, unknown>;
@@ -97,7 +101,7 @@ function anyIds(column: SQLWrapper, ids: readonly string[]) {
 	return sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 }
 
-/** Read the D1 core backup and the D1 log databases through a query callback. */
+/** Read a D1 log database, or the archive lake's frozen D1 export, through a query callback. */
 export function createHistoryReader(source: HistoryRead) {
 	const db = new QueryBuilder();
 	const read = (query: {
@@ -107,25 +111,6 @@ export function createHistoryReader(source: HistoryRead) {
 		return source(built.sql, built.params as (string | number | null)[]);
 	};
 	return {
-		async owners(table: "skill_runs" | "tedis", organization: string) {
-			const ids: string[] = [];
-			let after = "";
-			while (true) {
-				const rows = await read(
-					db
-						.select({ id: sql`id` })
-						.from(sql`${sql.identifier(table)}`)
-						.where(
-							and(eq(sql`organization_id`, organization), gt(sql`id`, after)),
-						)
-						.orderBy(asc(sql`id`))
-						.limit(500),
-				);
-				for (const row of rows) ids.push(String(row.id));
-				if (rows.length < 500) return ids;
-				after = String(rows.at(-1)!.id);
-			}
-		},
 		/** Current organization of each tedi; deleted tedis are absent. */
 		async tediOrganizations(ids: readonly string[]) {
 			const owners = new Map<string, string>();
@@ -213,4 +198,109 @@ export function createHistoryReader(source: HistoryRead) {
 			);
 		},
 	};
+}
+
+const CORE_TABLES: Readonly<Record<string, PgTable>> = {
+	audit_events: core.auditEvents,
+	audit_metadata_refs: core.auditMetadataRefs,
+	tedi_runtime_events: core.tediRuntimeEvents,
+	kernel_runtime_events: core.kernelRuntimeEvents,
+	skill_run_artifacts: core.skillRunArtifacts,
+	external_agent_attributions: core.externalAgentAttributions,
+	tedi_call_costs: core.tediCallCosts,
+	kernel_request_events: core.kernelRequestEvents,
+	tedi_usage_events: core.tediUsageEvents,
+	widget_events: core.widgetEvents,
+	work_events: core.workEvents,
+	skill_runs: core.skillRuns,
+	tedis: core.tedis,
+};
+
+/**
+ * Read one organization's history from the core Postgres database.
+ *
+ * Rows arrive as one JSON text column, so no driver decodes them. They have
+ * the shape of the logs databases and archives: JSON columns as text, epoch
+ * seconds for timestamps and 0 or 1 for booleans.
+ */
+export function createPostgresHistoryReader(source: HistoryRead) {
+	const dialect = new PgDialect();
+	/** Read up to one page of a subquery named `page`. */
+	const read = async (page: SQL): Promise<HistoryRow[]> => {
+		const query = dialect.sqlToQuery(
+			sql`SELECT row_to_json(page)::text AS row FROM (${page} LIMIT 500) AS page`,
+		);
+		const rows = await source(
+			query.sql,
+			query.params as (string | number | null)[],
+		);
+		return rows.map((row) => JSON.parse(String(row.row)) as HistoryRow);
+	};
+	const coreTable = (name: string) => {
+		const table = CORE_TABLES[name];
+		if (!table) throw new Error(`Unknown core history table ${name}`);
+		return table;
+	};
+	const projection = (table: PgTable) =>
+		sql.join(
+			Object.values(getColumns(table)).map((column) => {
+				const type = column.getSQLType();
+				const value =
+					type === "jsonb"
+						? sql`${column}::text`
+						: type.startsWith("timestamp")
+							? sql`extract(epoch FROM ${column})::double precision`
+							: type === "boolean"
+								? sql`${column}::integer`
+								: sql`${column}`;
+				return sql`${value} AS ${sql.identifier(column.name)}`;
+			}),
+			sql`, `,
+		);
+	return {
+		async owners(table: "skill_runs" | "tedis", organization: string) {
+			const ids: string[] = [];
+			while (true) {
+				const rows = await read(
+					sql`SELECT id FROM ${coreTable(table)} WHERE organization_id = ${organization} AND id > ${ids.at(-1) ?? ""} ORDER BY id`,
+				);
+				for (const row of rows) ids.push(String(row.id));
+				if (rows.length < 500) return ids;
+			}
+		},
+		/** The next rows in `postgresHistoryKey` order after the key `after`. */
+		page(
+			table: HistoryTable,
+			params: { organization: string; from: string; to: string; after: string },
+		) {
+			const owner = sql.identifier(table.owner);
+			const key = sql.identifier(postgresHistoryKey(table));
+			const conditions = [
+				table.indirect
+					? sql`${owner} IN (SELECT id FROM ${coreTable(table.indirect)} WHERE organization_id = ${params.organization})`
+					: eq(owner, params.organization),
+				gt(key, params.after),
+			];
+			if (table.time) {
+				const column = sql.identifier(table.time);
+				// Text times without a zone are UTC, whatever the session's zone is.
+				const time = table.epoch
+					? sql`${column}`
+					: sql`(CASE WHEN ${column} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN ${column} ELSE ${column} || 'Z' END)::timestamptz`;
+				conditions.push(
+					gte(time, sql`${params.from}::timestamptz`),
+					lt(time, sql`${params.to}::timestamptz`),
+				);
+			}
+			const source = coreTable(table.table);
+			return read(
+				sql`SELECT ${projection(source)} FROM ${source} WHERE ${and(...conditions)} ORDER BY ${key}`,
+			);
+		},
+	};
+}
+
+/** Unique within one organization: the dictionary's key is (organization, ref). */
+export function postgresHistoryKey(table: HistoryTable): string {
+	return table.table === "audit_metadata_refs" ? "ref" : "id";
 }

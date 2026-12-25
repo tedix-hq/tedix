@@ -26,7 +26,7 @@
 	},
 	"ai": { "binding": "AI", "remote": false },
 	"vars": {
-		"CORE_STORE": "d1",
+		"CORE_STORE": "postgres",
 		"ENVIRONMENT": "development",
 		"GIT_SHA": "configured-via-private-overlay",
 		// Every workspace object is created in this jurisdiction. Empty = none (local dev).
@@ -139,7 +139,7 @@
 			"workers_dev": false,
 			"ai": { "binding": "AI" },
 			"vars": {
-				"CORE_STORE": "d1",
+				"CORE_STORE": "postgres",
 				"ENVIRONMENT": "production",
 				"GIT_SHA": "configured-via-private-overlay",
 				"DO_JURISDICTION": "eu",

@@ -4,19 +4,24 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { parseArgs } from "node:util";
-import { S3Client } from "bun";
+import { S3Client, SQL } from "bun";
 import {
 	createHistoryReader,
+	createPostgresHistoryReader,
 	HISTORY_TABLES,
 	type HistoryRead,
 	type HistoryRow,
 	type HistoryTable,
+	postgresHistoryKey,
 } from "@tedix/db/queries/history-export";
 import { remoteD1QueryRest } from "../lib/remote-d1";
 import { type HistoryBucket, objectKeys } from "./history-bucket";
 import { verifyLedger } from "./history-ledger";
 import { collectLedger } from "./history-ledger-collection";
 import { inRange } from "./history-range";
+
+/** Names the core Postgres database in a pack. */
+const MAIN_SOURCE = "postgres";
 
 type Sleep = (ms: number) => Promise<unknown>;
 
@@ -88,7 +93,8 @@ export function rowTime(table: HistoryTable, row: HistoryRow): string | null {
 	const raw = row[table.time];
 	const value =
 		table.epoch && typeof raw === "number"
-			? raw * 1000
+			? // Postgres epoch seconds carry microseconds; floor to milliseconds.
+				Math.floor(Math.round(raw * 1_000_000) / 1000)
 			: typeof raw === "string"
 				? Date.parse(
 						/(Z|[+-]\d\d:\d\d)$/.test(raw) ? raw : `${raw.replace(" ", "T")}Z`,
@@ -135,27 +141,27 @@ export async function exportHistory(params: {
 	from: string;
 	to: string;
 	output: string;
-	stores: { binding: string; read: HistoryRead }[];
+	/** The core Postgres database. */
+	main: HistoryRead;
+	/** Every D1 logs partition. */
+	logs: { binding: string; read: HistoryRead }[];
 	bucket: HistoryBucket;
 	verifier: Uint8Array;
 	ledgerKeys?: Record<string, string>;
 	ledgerKeyProvenance?: string;
 }) {
-	const { organization, bucket, stores } = params;
+	const { organization, bucket, logs } = params;
 	if (!organization || organization === "_platform")
 		throw new Error("An organization is required");
 	const from = new Date(params.from).toISOString();
 	const to = new Date(params.to).toISOString();
 	if (from >= to) throw new Error("from must precede to (exclusive)");
 	if (
-		stores[0]?.binding !== "DB" ||
-		!stores.some((store) => store.binding === "LOGS_DB") ||
-		new Set(stores.map((store) => store.binding)).size !== stores.length ||
-		stores.some((store) => !/^(DB|LOGS_DB(?:_\d+)?)$/.test(store.binding))
+		!logs.some((store) => store.binding === "LOGS_DB") ||
+		new Set(logs.map((store) => store.binding)).size !== logs.length ||
+		logs.some((store) => !/^LOGS_DB(?:_\d+)?$/.test(store.binding))
 	)
-		throw new Error(
-			"Supply DB, LOGS_DB and every numbered logs binding exactly once",
-		);
+		throw new Error("Supply LOGS_DB and every numbered logs binding once");
 	const startedAt = new Date().toISOString();
 	const prefix = `history-exports/v1/${encodeURIComponent(organization)}/${randomUUID()}/`;
 	// Refuse to mix a new pack with an earlier or incomplete export.
@@ -208,17 +214,32 @@ export async function exportHistory(params: {
 			},
 		);
 	};
-	const main = createHistoryReader(stores[0]!.read);
+	const main = createPostgresHistoryReader(params.main);
 	const owners = {
 		skill_runs: await main.owners("skill_runs", organization),
 		tedis: await main.owners("tedis", organization),
 	};
 	// Source order follows retention: main -> logs -> archive, so a forward move
 	// during collection can add copies but cannot remove an unread source row.
-	for (const store of stores) {
+	for (const table of HISTORY_TABLES) {
+		const scan = { table: table.table, source: MAIN_SOURCE, rows: 0 };
+		let after = "";
+		while (true) {
+			const rows = await main.page(table, { organization, from, to, after });
+			await writeRows(table, MAIN_SOURCE, rows);
+			scan.rows += rows.length;
+			if (rows.length < 500) break;
+			const next = rows.at(-1)?.[postgresHistoryKey(table)];
+			if (typeof next !== "string" || next === after)
+				throw new Error("Postgres pagination did not advance");
+			after = next;
+		}
+		scans.push(scan);
+	}
+	for (const store of logs) {
 		const reader = createHistoryReader(store.read);
 		for (const table of HISTORY_TABLES) {
-			if (store.binding !== "DB" && !table.logs) continue;
+			if (!table.logs) continue;
 			const highWater = await reader.highWater(table);
 			const scan = {
 				table: table.table,
@@ -366,13 +387,13 @@ export async function exportHistory(params: {
 		finishedAt: new Date().toISOString(),
 		prefix,
 		consistency:
-			"Per-store rowid high waters; collection interval, not a cross-store snapshot. Copies and conflicting versions are retained. Counts are physical rows, not unique events.",
+			"Postgres pages follow each table's key and logs databases a rowid high water; collection interval, not a cross-store snapshot. Copies and conflicting versions are retained. Counts are physical rows, not unique events.",
 		exclusions: [
 			"Platform-only cron/workflow rows and platform call costs",
 			"Business-state tables outside the declared history inventory",
 		],
 		indirectOwnership:
-			"D1 artifacts/usage use the organization's current main skill_runs/tedis IDs; R2 uses the organization prefix recorded at archival time. Deleted parents cannot be attributed from D1 alone.",
+			"Postgres and logs database artifacts/usage use the organization's current skill_runs/tedis IDs in Postgres; R2 uses the organization prefix recorded at archival time. Rows with deleted parents cannot be attributed from the logs databases alone.",
 		ledger: {
 			...ledger,
 			keyProvenance:
@@ -380,7 +401,7 @@ export async function exportHistory(params: {
 				"Operator-supplied SPKI keys; independent source not recorded. Embedded bundle keys are not trusted.",
 		},
 		tables: [...HISTORY_TABLES, auditTable],
-		stores: stores.map((store) => store.binding),
+		stores: [MAIN_SOURCE, ...logs.map((store) => store.binding)],
 		scans,
 		files,
 	};
@@ -448,6 +469,14 @@ export function d1RestReader(target: {
 	};
 }
 
+/** Read the core Postgres database, each statement in a read-only transaction. */
+export function postgresReader(client: SQL): HistoryRead {
+	return (query, params) =>
+		resend(() =>
+			client.begin("read only", (tx) => tx.unsafe<HistoryRow[]>(query, params)),
+		);
+}
+
 /** Parse a binding-to-database-UUID map such as HISTORY_D1_DATABASES. */
 export function parseD1Targets(name: string, value: string) {
 	const targets = JSON.parse(value) as Record<string, string>;
@@ -492,8 +521,12 @@ async function main() {
 		"HISTORY_D1_DATABASES",
 		required("HISTORY_D1_DATABASES"),
 	);
-	const stores = Object.entries(targets)
-		.sort(([a], [b]) => (a === "DB" ? -1 : b === "DB" ? 1 : a.localeCompare(b)))
+	if ("DB" in targets)
+		throw new Error(
+			"HISTORY_D1_DATABASES takes logs bindings only; main rows come from HISTORY_POSTGRES_READ_URL",
+		);
+	const logs = Object.entries(targets)
+		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([binding, databaseId]) => ({
 			binding,
 			read: d1RestReader({
@@ -504,6 +537,10 @@ async function main() {
 				caller: "scripts/db/history-export.ts",
 			}),
 		}));
+	const postgres = new SQL(required("HISTORY_POSTGRES_READ_URL"), {
+		adapter: "postgres",
+		max: 1,
+	});
 	// The jurisdiction endpoint refuses buckets outside EU; no global fallback.
 	const client = new S3Client({
 		endpoint: `https://${accountId}.eu.r2.cloudflarestorage.com`,
@@ -516,24 +553,25 @@ async function main() {
 	const verifier = new Uint8Array(
 		await readFile(new URL("./verify-history-pack.py", import.meta.url)),
 	);
-	console.log(
-		JSON.stringify(
-			await exportHistory({
-				...values,
-				organization: values.organization,
-				from: values.from,
-				to: values.to,
-				output: values.output,
-				stores,
-				bucket,
-				verifier,
-				ledgerKeys: process.env.HISTORY_LEDGER_KEYS
-					? JSON.parse(process.env.HISTORY_LEDGER_KEYS)
-					: {},
-				ledgerKeyProvenance: process.env.HISTORY_LEDGER_KEY_PROVENANCE,
-			}),
-		),
-	);
+	try {
+		const receipt = await exportHistory({
+			organization: values.organization,
+			from: values.from,
+			to: values.to,
+			output: values.output,
+			main: postgresReader(postgres),
+			logs,
+			bucket,
+			verifier,
+			ledgerKeys: process.env.HISTORY_LEDGER_KEYS
+				? JSON.parse(process.env.HISTORY_LEDGER_KEYS)
+				: {},
+			ledgerKeyProvenance: process.env.HISTORY_LEDGER_KEY_PROVENANCE,
+		});
+		console.log(JSON.stringify(receipt));
+	} finally {
+		await postgres.close();
+	}
 }
 
 if (import.meta.main) await main();

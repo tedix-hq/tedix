@@ -35,12 +35,20 @@ function store() {
 			`CREATE TABLE ${spec.table} (id TEXT, ${spec.owner} TEXT${spec.time ? `, ${spec.time} ${spec.epoch ? "REAL" : "TEXT"}` : ""}, payload TEXT)`,
 		);
 	}
-	db.exec(
-		"CREATE TABLE skill_runs (id TEXT, organization_id TEXT); CREATE TABLE tedis (id TEXT, organization_id TEXT)",
-	);
 	const read: HistoryRead = async (sql, params) =>
 		db.query(sql).all(...params) as Record<string, unknown>[];
 	return { db, read };
+}
+
+/** Answers the named table with one row and every other query with none. */
+function postgres(rows: Record<string, Record<string, unknown>> = {}) {
+	const read: HistoryRead = async (sql) => {
+		const table = Object.keys(rows).find((name) =>
+			sql.includes(`FROM "${name}" WHERE`),
+		);
+		return table ? [{ row: JSON.stringify(rows[table]) }] : [];
+	};
+	return read;
 }
 
 function bucket() {
@@ -73,8 +81,7 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 	const root = await mkdtemp(join(tmpdir(), "history-ledger-"));
 	roots.push(root);
 	const output = join(root, "pack");
-	const main = store(),
-		logs = store();
+	const logs = store();
 	const { api, objects } = bucket();
 	const pair = generateKeyPairSync("ed25519");
 	const key = await importSigningKey(
@@ -185,10 +192,15 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 			from,
 			to,
 			output,
-			stores: [
-				{ binding: "DB", read: main.read },
-				{ binding: "LOGS_DB", read: logs.read },
-			],
+			// Postgres keeps microseconds; the pack must still verify offline.
+			main: postgres({
+				audit_events: {
+					id: "audit-main",
+					organization_id: organization,
+					timestamp: 1767312000.123456,
+				},
+			}),
+			logs: [{ binding: "LOGS_DB", read: logs.read }],
 			bucket: api,
 			verifier: new Uint8Array(
 				await readFile(new URL("./verify-history-pack.py", import.meta.url)),
@@ -198,6 +210,13 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 		const manifest = JSON.parse(
 			await readFile(join(output, "manifest.json"), "utf8"),
 		);
+		expect(manifest.stores).toEqual(["postgres", "LOGS_DB"]);
+		expect(manifest.files[0]).toMatchObject({
+			table: "audit_events",
+			source: "postgres",
+			rows: 1,
+			from: "2026-01-02T00:00:00.123Z",
+		});
 		expect(manifest.ledger.selectedRecords).toBe(3);
 		expect(manifest.ledger.contextRecords).toBe(2);
 		expect(manifest.ledger.duplicateRecords).toBe(2);
@@ -276,7 +295,6 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 			"tenant",
 		);
 	} finally {
-		main.db.close();
 		logs.db.close();
 	}
 }, 20_000);
@@ -468,8 +486,7 @@ test("archive listing rejects a repeated continuation token", async () => {
 
 test("an upload failure leaves the partial export without a manifest", async () => {
 	const { api, objects } = bucket();
-	const main = store(),
-		logs = store();
+	const logs = store();
 	const root = await mkdtemp(join(tmpdir(), "history-failure-"));
 	roots.push(root);
 	const output = join(root, "pack");
@@ -480,10 +497,8 @@ test("an upload failure leaves the partial export without a manifest", async () 
 				from,
 				to,
 				output,
-				stores: [
-					{ binding: "DB", read: main.read },
-					{ binding: "LOGS_DB", read: logs.read },
-				],
+				main: postgres(),
+				logs: [{ binding: "LOGS_DB", read: logs.read }],
 				bucket: {
 					...api,
 					put: async (key, bytes) => {
@@ -499,7 +514,6 @@ test("an upload failure leaves the partial export without a manifest", async () 
 			[...objects.keys()].some((key) => key.endsWith("manifest.json")),
 		).toBe(false);
 	} finally {
-		main.db.close();
 		logs.db.close();
 	}
 });

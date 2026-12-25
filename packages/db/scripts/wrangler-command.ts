@@ -85,14 +85,3 @@ export function runWrangler(
 	}
 	return result.stdout?.trim() ?? "";
 }
-
-export function parseWranglerJson(stdout: string, context: string): unknown {
-	if (!stdout) throw new WranglerCommandError(`${context} returned empty JSON`);
-	try {
-		return JSON.parse(stdout);
-	} catch (error) {
-		throw new WranglerCommandError(
-			`${context} returned malformed JSON: ${error instanceof Error ? error.message : String(error)}`,
-		);
-	}
-}

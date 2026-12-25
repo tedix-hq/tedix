@@ -11,6 +11,8 @@
 			"id": "api",
 			"script": "tedix-api",
 			"requiredSecrets": [
+				"AWS_BEDROCK_METER_ACCESS_KEY_ID",
+				"AWS_BEDROCK_METER_SECRET_ACCESS_KEY",
 				"CF_ACCOUNT_ID",
 				"CF_AI_GATEWAY_TOKEN",
 				"CF_ANALYTICS_TOKEN",
@@ -370,10 +372,6 @@
 	"adjustments": [
 		{
 			"app": "api",
-			"change": "CORE_STORE set to postgres (was \"d1\")"
-		},
-		{
-			"app": "api",
 			"change": "Hyperdrive CORE_HYPERDRIVE replaced by the secret CORE_DATABASE_URL"
 		},
 		{
@@ -518,10 +516,6 @@
 		},
 		{
 			"app": "workspace-do",
-			"change": "CORE_STORE set to postgres (was \"d1\")"
-		},
-		{
-			"app": "workspace-do",
 			"change": "Hyperdrive CORE_HYPERDRIVE replaced by the secret CORE_DATABASE_URL"
 		},
 		{
@@ -538,7 +532,7 @@
 		},
 		{
 			"app": "workspace-do",
-			"change": "replayed 3 migrations into one new_sqlite_classes list; a fresh self-host installation has no earlier state to migrate"
+			"change": "replayed 4 migrations into one new_sqlite_classes list; a fresh self-host installation has no earlier state to migrate"
 		},
 		{
 			"app": "workspace-do",
@@ -575,10 +569,6 @@
 		{
 			"app": "workspace-do",
 			"change": "setting secrets not carried over"
-		},
-		{
-			"app": "tedi-runtime",
-			"change": "CORE_STORE set to postgres (was \"d1\")"
 		},
 		{
 			"app": "tedi-runtime",
@@ -635,10 +625,6 @@
 		{
 			"app": "tedi-runtime",
 			"change": "setting secrets not carried over"
-		},
-		{
-			"app": "mcp",
-			"change": "CORE_STORE set to postgres (was \"d1\")"
 		},
 		{
 			"app": "mcp",

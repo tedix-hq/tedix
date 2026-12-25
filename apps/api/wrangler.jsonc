@@ -31,7 +31,7 @@
 		"port": 8787,
 	},
 	"vars": {
-		"CORE_STORE": "d1",
+		"CORE_STORE": "postgres",
 		"ENVIRONMENT": "development",
 		"TEDI_R2_BUCKET_NAME": "configured-via-private-overlay",
 		"SKILL_ARTIFACTS_BUCKET_NAME": "configured-via-private-overlay",
@@ -503,7 +503,7 @@
 				],
 			},
 			"vars": {
-				"CORE_STORE": "d1",
+				"CORE_STORE": "postgres",
 				"ENVIRONMENT": "production",
 				"TEDI_R2_BUCKET_NAME": "configured-via-private-overlay",
 				"SKILL_ARTIFACTS_BUCKET_NAME": "configured-via-private-overlay",

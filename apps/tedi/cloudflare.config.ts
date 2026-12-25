@@ -69,9 +69,8 @@ export default defineConfig(({ mode }) => {
 					}),
 					dev: { remote: remoteDev },
 				}),
-				// Core tables stay on D1 while CORE_STORE is "d1"; "postgres" switches
-				// them to this Hyperdrive config. Only production binds it, so local
-				// and development lanes need no Postgres.
+				// Core tables live in Postgres. Only production binds this Hyperdrive
+				// config; local and development lanes use CORE_DATABASE_URL.
 				...(production
 					? {
 							CORE_HYPERDRIVE: bindings.hyperdrive({
@@ -82,10 +81,7 @@ export default defineConfig(({ mode }) => {
 							}),
 						}
 					: {}),
-				// Production reads it from the deploy values: switching is an ops edit.
-				CORE_STORE: bindings.text(
-					production ? live.vars("tedi", "CORE_STORE", "d1") : "d1",
-				),
+				CORE_STORE: bindings.text("postgres"),
 				// Tedi workspace persistence, namespaced per tedi (tedis/{tediId}/*).
 				TEDI_STORAGE: bindings.r2({
 					...live.r2("tedi", { name: "public-installation-bucket" }),

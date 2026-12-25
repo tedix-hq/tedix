@@ -6,18 +6,24 @@ description: "Organization history packs"
 # Organization history packs
 
 An authorized installation operator can collect one organization's history for
-an inclusive `--from` and exclusive `--to`. The command reads main D1, every
-supplied logs partition and the organization's archives and signed ledger, writes
-a local working copy, and publishes the pack in the private EU R2 bucket.
-It does not change source rows or archive objects.
+an inclusive `--from` and exclusive `--to`. The command reads the core Postgres
+database, every supplied D1 logs partition and the organization's archives and
+signed ledger, writes a local working copy, and publishes the pack in the
+private EU R2 bucket. It does not change source rows or archive objects.
 
 Use private ops inventory and credentials. Do not infer targets from the
 example Worker configuration. Set:
 
-- `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with D1 read access.
-- `HISTORY_D1_DATABASES`: a JSON object mapping `DB`, `LOGS_DB` and **every**
+- `HISTORY_POSTGRES_READ_URL`: a connection to the core Postgres database whose
+  login can `SELECT` the tables listed below, `skill_runs` and `tedis`. Each
+  statement runs in a read-only transaction. A standby works if it has replayed
+  every change up to `--to`.
+- `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with D1 read access to the
+  logs databases.
+- `HISTORY_D1_DATABASES`: a JSON object mapping `LOGS_DB` and **every**
   historical `LOGS_DB_<n>` binding to its database UUID. Omitting a binding
   omits its data; the command cannot discover Worker bindings from D1 access.
+  It refuses `DB`: the old shared D1 database is a frozen backup, not a source.
 - `HISTORY_R2_BUCKET`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for
   the existing private EU archive bucket, with object list/read/write access.
   The command uses the account's `.eu.r2.cloudflarestorage.com` endpoint;
@@ -49,8 +55,8 @@ separately from the pack. The manifest is not digitally signed.
 
 ## Contents and limits
 
-The manifest declares its table inventory, stores, collection interval, scanned
-rowid high waters, empty scans, physical row counts, observed time ranges,
+The manifest declares its table inventory, stores, collection interval, the
+rowid high water of each logs database scan, empty scans, physical row counts, observed time ranges,
 file sizes and SHA-256 hashes of the exact exported bytes. Archive-derived
 files also identify their original object key and compressed input hash.
 Archive keys are scanned under each organization/table prefix without a day
@@ -88,16 +94,19 @@ bodies can be restored.
 
 Each source's copies remain separate, including conflicting versions and
 duplicates made during retention moves. Do not sum counts as unique events.
-The read order is main, logs, then R2, following the direction of retention
+Postgres rows use the shape of the logs databases and archives: JSON columns as
+text, booleans as 0 or 1 and audit timestamps as epoch seconds.
+The read order is Postgres, logs, then R2, following the direction of retention
 moves. This is a collection interval with per-store bounds, not an atomic
 cross-store snapshot. Use a closed historical range and coordinate partition
 rotation with the operator. Late writes, mutable rows, deleted source history
 and omitted installation targets cannot be proven absent offline.
 
-D1 skill artifacts and usage events use the organization's current main
-`skill_runs` and `tedis` IDs. R2 uses the organization prefix assigned when the
-row was archived, including rows whose parent no longer exists in main.
-Unarchived rows with deleted parents cannot be attributed from D1 alone.
+Skill artifacts and usage events in Postgres and the logs databases use the
+organization's current `skill_runs` and `tedis` IDs in Postgres. R2 uses the
+organization prefix assigned when the row was archived, including rows whose
+parent no longer exists. Unarchived logs rows with deleted parents cannot be
+attributed from the logs databases alone.
 Malformed archives, tenant mismatches, missing tables, denied reads and broken
 pagination fail the export instead of producing a successful partial manifest.
 
@@ -127,6 +136,7 @@ keys copied from the pack as proof of signing-key provenance.
 Focused development checks:
 
 ```sh
+bun run --cwd packages/db test:run src/queries/history-export.test.ts
 bun test scripts/db/history-export.test.ts
 python3 scripts/db/test_verify_history_pack.py
 bun run type-check:scripts

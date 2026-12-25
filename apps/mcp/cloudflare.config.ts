@@ -114,11 +114,10 @@ export default defineConfig(({ mode }) => {
 					}),
 					dev: { remote: remoteDev },
 				}),
-				// Core tables stay on D1 while CORE_STORE is "d1"; "postgres" switches
-				// them to this Hyperdrive config. Only production binds it, so local
-				// and development lanes need no Postgres. An installation can give MCP
-				// its own config (mcpCoreHyperdrive), for example a data-only login;
-				// otherwise it shares the core config.
+				// Core tables live in Postgres. Only production binds this Hyperdrive
+				// config; local and development lanes use CORE_DATABASE_URL. An
+				// installation can give MCP its own config (mcpCoreHyperdrive), for
+				// example a data-only login; otherwise it shares the core config.
 				...(production
 					? {
 							CORE_HYPERDRIVE: bindings.hyperdrive({
@@ -132,10 +131,7 @@ export default defineConfig(({ mode }) => {
 							}),
 						}
 					: {}),
-				// Production reads it from the deploy values: switching is an ops edit.
-				CORE_STORE: bindings.text(
-					production ? live.vars("mcp", "CORE_STORE", "d1") : "d1",
-				),
+				CORE_STORE: bindings.text("postgres"),
 				// Precomputed aggregate tool surface, read by a cold isolate instead of
 				// re-running the live fan-out.
 				AGGREGATE_CACHE: bindings.r2({

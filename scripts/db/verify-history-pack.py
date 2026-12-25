@@ -10,9 +10,13 @@ from pathlib import Path
 
 def timestamp(value, epoch=False):
     if epoch:
-        return datetime.datetime.fromtimestamp(value, datetime.timezone.utc)
-    parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return parsed.replace(tzinfo=datetime.timezone.utc) if parsed.tzinfo is None else parsed
+        parsed = datetime.datetime.fromtimestamp(value, datetime.timezone.utc)
+    else:
+        parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    # The manifest records milliseconds; rows can carry microseconds.
+    return parsed.replace(microsecond=parsed.microsecond // 1000 * 1000)
 
 
 def verify(root, expected, keys=None, ledger_verifier=None):

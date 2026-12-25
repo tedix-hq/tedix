@@ -57,8 +57,8 @@ export default defineConfig(({ mode }) => {
 					}),
 					dev: { remote: false },
 				}),
-				// Core tables stay on D1 while CORE_STORE is "d1"; "postgres" switches
-				// them to this Hyperdrive config. Only production binds it.
+				// Core tables live in Postgres. Only production binds this Hyperdrive
+				// config; local and development lanes use CORE_DATABASE_URL.
 				...(production
 					? {
 							CORE_HYPERDRIVE: bindings.hyperdrive({
@@ -69,10 +69,7 @@ export default defineConfig(({ mode }) => {
 							}),
 						}
 					: {}),
-				// Production reads it from the deploy values: switching is an ops edit.
-				CORE_STORE: bindings.text(
-					production ? live.vars("docs-runtime", "CORE_STORE", "d1") : "d1",
-				),
+				CORE_STORE: bindings.text("postgres"),
 				DOCS_BUILDS: bindings.r2({
 					...live.r2("docsBuilds", { name: "public-installation-bucket" }),
 					dev: { remote: false },
