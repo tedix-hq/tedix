@@ -84,6 +84,7 @@ function settlementFromMetadata(
 export interface ListWorkActivityParams {
 	orgId: string;
 	viewerUserId?: string;
+	insights?: { from: string; until: string; actorId?: string };
 	cursor?: { at: string; id: string };
 	afterSequence?: number;
 	workItemId?: string;
@@ -107,6 +108,7 @@ export async function listWorkActivity(
 	db: DbQueryClient,
 	params: ListWorkActivityParams,
 ): Promise<{
+	insights?: { eventType: string; bucket: number; count: number }[];
 	events: WorkActivityRow[];
 	truncated: boolean;
 	nextCursor: { at: string; id: string } | null;
@@ -123,10 +125,6 @@ export async function listWorkActivity(
 		conditions.push(personalWorkFeedPredicate(db, params.viewerUserId)!);
 	if (params.afterSequence !== undefined)
 		conditions.push(gt(workEvents.sequence, params.afterSequence));
-	if (params.cursor)
-		conditions.push(
-			sql`(${workEvents.occurredAt}, ${workEvents.id}) < (${params.cursor.at}, ${params.cursor.id})`,
-		);
 	if (params.workItemId) {
 		conditions.push(eq(workEvents.workItemId, params.workItemId));
 	}
@@ -149,6 +147,40 @@ export async function listWorkActivity(
 		// bound-params: API contract caps eventTypes at 50 values
 		conditions.push(inArray(workEvents.eventType, params.eventTypes));
 	}
+	// The evidence cursor narrows only the page. Totals share the complete visibility predicate.
+	const itemJoin = and(
+		eq(workItems.id, workEvents.workItemId),
+		eq(workItems.orgId, workEvents.orgId),
+	);
+	let insights;
+	if (params.insights) {
+		const { from, until, actorId } = params.insights;
+		const start = Date.parse(from),
+			end = Date.parse(until);
+		conditions.push(
+			sql`${workEvents.occurredAt} >= ${new Date(start).toISOString()} AND ${workEvents.occurredAt} < ${new Date(end).toISOString()}`,
+		);
+		if (actorId) conditions.push(eq(workEvents.actorId, actorId));
+		const bucket =
+			sql<number>`floor((extract(epoch from ${workEvents.occurredAt}::timestamptz)*1000 - ${start}::numeric)*12 / ${end - start}::numeric)::int`.as(
+				"time_bucket",
+			);
+		insights = await db
+			.select({
+				eventType: workEvents.eventType,
+				bucket,
+				count: sql<number>`count(*)::int`.as("event_count"),
+			})
+			.from(workEvents)
+			.innerJoin(workItems, itemJoin)
+			.where(and(...conditions))
+			.groupBy(workEvents.eventType, sql`time_bucket`)
+			.orderBy(sql`time_bucket`, workEvents.eventType);
+	}
+	if (params.cursor)
+		conditions.push(
+			sql`(${workEvents.occurredAt}, ${workEvents.id}) < (${params.cursor.at}, ${params.cursor.id})`,
+		);
 	const rows = await db
 		.select({
 			sequence: workEvents.sequence,
@@ -164,13 +196,7 @@ export async function listWorkActivity(
 			createdAt: workEvents.occurredAt,
 		})
 		.from(workEvents)
-		.innerJoin(
-			workItems,
-			and(
-				eq(workItems.id, workEvents.workItemId),
-				eq(workItems.orgId, workEvents.orgId),
-			),
-		)
+		.innerJoin(workItems, itemJoin)
 		.where(and(...conditions))
 		.orderBy(
 			...(params.afterSequence !== undefined
@@ -240,6 +266,7 @@ export async function listWorkActivity(
 	);
 	const last = events.at(-1);
 	return {
+		...(insights ? { insights } : {}),
 		events,
 		truncated: rows.length > cap,
 		nextCursor:

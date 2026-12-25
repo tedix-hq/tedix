@@ -36,6 +36,41 @@ async function seed(equalTimes = false, onQuery?: (query: string) => void) {
 }
 
 describe("listWorkActivity", () => {
+	it("counts the scoped half-open interval before paging evidence", async () => {
+		const db = await seed();
+		const params = {
+			orgId: "org",
+			insights: { from: "2026-08-28T04:31:00Z", until: "2026-08-28T04:33:00Z" },
+			limit: 1,
+		};
+		const first = await listWorkActivity(db, params);
+		expect(first.events.map((e) => e.id)).toEqual(["e3"]);
+		expect(first.insights).toEqual(
+			[0, 6].map((bucket) => ({
+				bucket,
+				count: 1,
+				eventType: "attempt.started",
+			})),
+		);
+		expect(
+			(await listWorkActivity(db, { ...params, cursor: first.nextCursor! }))
+				.insights,
+		).toEqual(first.insights);
+		expect(
+			(await listWorkActivity(db, { ...params, workItemId: "sweep" })).insights,
+		).toEqual(first.insights!.slice(0, 1));
+		expect(
+			(
+				await listWorkActivity(db, {
+					...params,
+					insights: { ...params.insights, actorId: "other" },
+				})
+			).insights,
+		).toEqual([]);
+		expect(
+			(await listWorkActivity(db, { ...params, orgId: "elsewhere" })).insights,
+		).toEqual([]);
+	});
 	it("continues through equal timestamps without duplicates and retains tenant scope", async () => {
 		const db = await seed(true);
 		const first = await listWorkActivity(db, { orgId: "org", limit: 1 });

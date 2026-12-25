@@ -136,6 +136,7 @@ export const listActivityProcedure = authOs.listActivity.handler(
 		const result = await listWorkActivity(context.db, {
 			orgId,
 			viewerUserId: context.authType === "user" ? context.userId : undefined,
+			insights: input.insights,
 			cursor: input.cursor,
 			afterSequence: input.afterSequence,
 			workItemId: input.workItemId,

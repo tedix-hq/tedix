@@ -85,8 +85,22 @@ export const WorkActivityEventSchema = z.object({
 });
 export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>;
 
+const InsightRangeSchema = z
+	.strictObject({
+		from: z.iso.datetime(),
+		until: z.iso.datetime(),
+		actorId: z.string().min(1).max(300).optional(),
+	})
+	.refine(({ from, until }) => {
+		const span = Date.parse(until) - Date.parse(from);
+		return span > 0 && span <= 32 * 86400000;
+	}, "Choose a positive interval up to 32 days");
+
 export const ListWorkActivityInputSchema = z
 	.object({
+		insights: InsightRangeSchema.optional().describe(
+			"On-demand Work Insights. UTC from inclusive, until exclusive, up to 32 days. Counts all matching events in 12 equal time buckets before the evidence page limit. Filter by actorId, projectId, objectiveId or eventTypes. work.landed means committed, work.went_live means deployed, work.completed means closed. Counts are events, not unique items.",
+		),
 		cursor: WorkActivityCursorSchema.optional(),
 		afterSequence: z
 			.number()
@@ -123,12 +137,25 @@ export const ListWorkActivityInputSchema = z
 	// indistinguishable from an honest empty scope at the call site.
 	.strict()
 	.refine(
+		(input) => !input.insights || input.afterSequence === undefined,
+		"Insights do not support forward polling",
+	)
+	.refine(
 		(input) => input.cursor === undefined || input.afterSequence === undefined,
 		{ message: "cursor and afterSequence are mutually exclusive" },
 	);
 export type ListWorkActivityInput = z.infer<typeof ListWorkActivityInputSchema>;
 
 export const ListWorkActivityResultSchema = z.object({
+	insights: z
+		.array(
+			z.object({
+				eventType: z.string(),
+				bucket: z.number().int().min(0).max(11),
+				count: z.number().int().positive(),
+			}),
+		)
+		.optional(),
 	events: z.array(WorkActivityEventSchema),
 	truncated: z.boolean(),
 	nextCursor: WorkActivityCursorSchema.nullable().optional(),
