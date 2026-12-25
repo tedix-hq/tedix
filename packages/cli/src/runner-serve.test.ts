@@ -1103,6 +1103,37 @@ describe("dispatcher admission", () => {
 			expect(f.events.filter((event) => event.verb === "edit")).toHaveLength(0);
 		},
 	);
+	// A tedi's `tedix` commands go to the owner for approval, so a brief that
+	// tells it to run one stops finished work there.
+	it("tells a tedi to check Work rules with its own tool and others with the CLI", async () => {
+		const brief = async (executor: "tedi" | "codex") => {
+			const f = fixture({ executor });
+			Object.assign(f.items[0]!, {
+				workKind: "coding",
+				executorType: "external_agent",
+				executorId: executor,
+			});
+			let text = "";
+			f.deps.recall = async (brief) => {
+				// The brief is complete; stop before a turn adopts a workspace.
+				text = brief;
+				runner.stop();
+				return { brief, recall: "", recallStatus: "none" };
+			};
+			const runner = f.restart();
+			runner.offers.tediStatus = () => ({ available: true });
+			await runner.tick();
+			await runner.drain();
+			return text;
+		};
+		const tedi = await brief("tedi");
+		expect(tedi).toContain("`match_work_rules`");
+		expect(tedi).not.toContain("tedix work");
+		expect(tedi).not.toContain("CLI command work wait");
+		const codex = await brief("codex");
+		expect(codex).toContain(`tedix work rules ${item().id} --changes-from /`);
+		expect(codex).not.toContain("match_work_rules");
+	});
 	it("does not use skill revision evidence from another Attempt", async () => {
 		const f = fixture();
 		const { items, control, events } = f;
