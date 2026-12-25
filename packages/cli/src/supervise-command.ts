@@ -1,4 +1,5 @@
 import {
+	SUPERVISOR_HANDOVER_SIGNAL,
 	SUPERVISOR_RELOAD_EXIT_CODE,
 	SUPERVISOR_UPDATE_PID,
 } from "@tedix/api-contract/utils/desktop-shell";
@@ -41,6 +42,14 @@ import { newerInstalledVersion } from "./update-versions";
 
 export { startCliUpdates };
 
+/**
+ * How long the runners go on without the Tedix app that started them. An
+ * update quits the app and opens the new version, which takes over from here.
+ */
+const APP_RETURN_MS = 5 * 60_000;
+/** How soon a stopped runner's replacement is started once it has exited. */
+const REPLACEMENT_CHECK_MS = 2_000;
+
 export const hostAgentUsage = `Run the host agent on macOS or Linux to keep runners active and deliver replies.
 The previous command, tedix supervise, still works.
 
@@ -50,7 +59,8 @@ The previous command, tedix supervise, still works.
   tedix host-agent uninstall   Stop it and remove the LaunchAgent
 
 On a Mac with the Tedix app, the app runs tedix host-agent itself while it is
-open and removes the LaunchAgent; install is for Macs without the app.
+open and removes the LaunchAgent; install is for Macs without the app. Runners
+go on for up to five minutes while an update replaces the app.
   tedix host-agent runners [--json]
                               List the runners it keeps running (table in a terminal)
   tedix host-agent runners disable|enable|remove <key>
@@ -175,11 +185,24 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		let reloadDeadline: number | undefined;
 		let reloading = false;
 		let exitCode = 0;
-		// Started by the Tedix app: stop when the app is gone, also after a crash.
+		// Started by the Tedix app: stop when the app is gone and stays gone.
 		const parent = Number(env.TEDIX_SUPERVISOR_PARENT);
 		delete env.TEDIX_SUPERVISOR_PARENT;
 		const appStarted = Number.isSafeInteger(parent) && parent > 1;
-		const orphaned = () => appStarted && process.ppid !== parent;
+		let appGoneAt: number | undefined;
+		const appGone = () => {
+			if (!appStarted || process.ppid === parent) return false;
+			if (appGoneAt === undefined) {
+				appGoneAt = performance.now();
+				// Nobody would start this supervisor again after a reload.
+				reloadDeadline = undefined;
+				supervisorLog(
+					env,
+					"the Tedix app that started this supervisor is gone; keeping its runners for up to five minutes until Tedix opens again",
+				);
+			}
+			return true;
+		};
 		const managed =
 			IS_STANDALONE_BUILD &&
 			(appStarted || env.XPC_SERVICE_NAME === LAUNCH_AGENT_LABEL);
@@ -221,7 +244,8 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			if (!reloading) reloadFailed();
 		};
 		const requestReload = () => {
-			if (!managed || stopped || reloadDeadline !== undefined) return;
+			if (!managed || stopped || reloadDeadline !== undefined || appGone())
+				return;
 			observedUpgrade = true;
 			reloadDeadline = performance.now() + 5 * 60_000;
 			supervisorLog(
@@ -237,8 +261,14 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		let pauseLogged = false;
 		const checkRunners = async () => {
 			try {
+				const waitsForApp = appGone();
 				if (reloadDeadline !== undefined) return tryReload();
-				if (managed && !observedUpgrade && (await installedVersion()))
+				if (
+					managed &&
+					!observedUpgrade &&
+					!waitsForApp &&
+					(await installedVersion())
+				)
 					return requestReload();
 				if (stopped || reloadDeadline !== undefined) return;
 				// Paused by the person: no runner runs, the read-only machine tools do.
@@ -284,6 +314,17 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		};
 		checkRunners();
 		const runnerTimer = setInterval(checkRunners, HOST_AGENT_INTERVAL_MS);
+		const replacementTimer = setInterval(() => {
+			if (reloadDeadline !== undefined || paused()) return;
+			try {
+				runners?.tickReplacements();
+			} catch (error) {
+				supervisorLog(
+					env,
+					`runners: tick failed: ${String(error).slice(0, 200)}`,
+				);
+			}
+		}, REPLACEMENT_CHECK_MS);
 		const healthTimer = setInterval(
 			() => hostAgent.refreshHealth(true),
 			LIVE_HEALTH_INTERVAL_MS,
@@ -305,6 +346,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			if (stopped) return;
 			stopped = true;
 			clearInterval(runnerTimer);
+			clearInterval(replacementTimer);
 			clearInterval(healthTimer);
 			stopRetention();
 			stopUpdates();
@@ -316,6 +358,12 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		};
 		process.once("SIGTERM", stop);
 		process.once("SIGINT", stop);
+		process.once(SUPERVISOR_HANDOVER_SIGNAL, () => {
+			if (stopped) return;
+			supervisorLog(env, "leaving the runners to the next supervisor");
+			reloading = true;
+			stop();
+		});
 		while (!stopped) {
 			// A question pass can take minutes; a stop does not wait for it.
 			if (!paused()) await Promise.race([hostAgent.tick(), halted]);
@@ -324,11 +372,8 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 				waited < HOST_AGENT_INTERVAL_MS && !stopped;
 				waited += 1000
 			) {
-				if (orphaned()) {
-					supervisorLog(
-						env,
-						"the Tedix app that started this supervisor is gone",
-					);
+				if (appGone() && performance.now() - appGoneAt! >= APP_RETURN_MS) {
+					supervisorLog(env, "Tedix did not open again; stopping");
 					stop();
 					break;
 				}

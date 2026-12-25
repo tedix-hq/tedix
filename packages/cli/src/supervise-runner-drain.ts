@@ -16,8 +16,9 @@ import { readRunnerLockWait } from "./supervise-runner-process";
  * sessions and checkouts, but must wait for the executor's lock.
  */
 export const RUNNER_STOP_DRAIN_MS = 10_000;
-/** A stopping runner still alive this long after its drain time is hung. */
-const PREDECESSOR_GRACE_MS = 30_000;
+/** A stopping runner still alive this long after its drain time is hung. Together
+ * with the drain time and the replacement's start this stays under 30 seconds. */
+const PREDECESSOR_GRACE_MS = 5_000;
 
 interface PredecessorDeps {
 	env: NodeJS.ProcessEnv;

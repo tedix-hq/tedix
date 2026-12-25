@@ -65,7 +65,11 @@ commands. The shared shell CLI and background runners are managed by Tedix.
 - **Run this Mac's runners.** The app starts `tedix supervise`, which runs
   the runners in `~/.tedix/supervisor-runners.json`, as its own child
   process, and stops it when you quit (it waits up to 30 seconds before it
-  stops the runners by force). If it ends by itself, the app starts it
+  stops the runners by force). A restart into an update, or a TERM signal
+  from an installer, does not stop it: the supervisor and its runners go on
+  while the app is replaced, and the new version takes the runners over. If
+  Tedix does not open again within five minutes, the supervisor stops them.
+  If it ends by itself, the app starts it
   again after 5 seconds, waiting longer after each quick end. Its output
   goes to `~/.tedix/supervisor.app.log`; its log stays
   `~/.tedix/supervisor.log`.
@@ -76,9 +80,10 @@ commands. The shared shell CLI and background runners are managed by Tedix.
     still start when you log in. The app does this on every start, so a
     later `tedix supervise install` is undone too. Macs without the app keep
     using the login service.
-  - A supervisor left behind by an app that crashed is stopped; the
-    command-line tool also stops by itself when the app that started it is
-    gone. One started from a terminal is left alone, and the menu says so.
+  - A supervisor left behind by an app that was updated or crashed is asked
+    to exit without stopping its runners (`SIGUSR2`), and the new one adopts
+    them. Runners on an older command-line tool are replaced instead. A
+    supervisor started from a terminal is left alone, and the menu says so.
   - A Mac with no runners starts them from **Set up this Mac**.
   - The copy run from source leaves the runners to the installed app; start
     it with `TEDIX_DEV_RUNNERS=1` to run them from there.

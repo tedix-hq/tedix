@@ -1,4 +1,7 @@
-import { SUPERVISOR_RELOAD_EXIT_CODE } from "@tedix/api-contract/utils/desktop-shell";
+import {
+	SUPERVISOR_HANDOVER_SIGNAL,
+	SUPERVISOR_RELOAD_EXIT_CODE,
+} from "@tedix/api-contract/utils/desktop-shell";
 import { isolatedDesktop } from "./channel";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
@@ -28,9 +31,10 @@ import { configDir, findTedix, personEnv, type RunResult, run } from "./shell";
 /**
  * This Mac's runners run under `tedix supervise`. On a Mac with the app, the
  * app starts it as its own child process while it is open and stops it when
- * it quits. The CLI's login service (`tedix supervise install`) stays for
- * Macs without the app; the app removes it, because two supervisors cannot
- * run at once.
+ * the person quits. Over an update it keeps running, and the new version
+ * takes its runners over. The CLI's login service (`tedix supervise install`)
+ * stays for Macs without the app; the app removes it, because two supervisors
+ * cannot run at once.
  */
 const SERVICE = "dev.tedix.supervisor";
 const servicePlist = () =>
@@ -109,8 +113,9 @@ function otherSupervisor(): number | undefined {
 
 /**
  * A supervisor left behind by an earlier copy of this app that ended
- * without stopping it (a crash, or a CLI too old to notice): its parent is
- * gone, so it is stopped. One started from a terminal is left alone.
+ * without stopping it (an update or a crash): its parent is gone, so it is
+ * asked to exit and leave its runners, which the next supervisor adopts.
+ * One started from a terminal is left alone.
  */
 async function stopLeftBehind(): Promise<void> {
 	const pid = otherSupervisor();
@@ -121,20 +126,23 @@ async function stopLeftBehind(): Promise<void> {
 	if (!ps.ok) return;
 	const [ppid, ...command] = ps.output.trim().split(/\s+/);
 	if (ppid !== "1" || !command.join(" ").includes("supervise")) return;
-	log(`runners: stopping a supervisor left behind (pid ${pid})`);
-	await stopPid(pid);
+	log(`runners: taking over from a supervisor left behind (pid ${pid})`);
+	await stopPid(pid, SUPERVISOR_HANDOVER_SIGNAL);
 }
 
-async function stopPid(pid: number): Promise<void> {
+async function stopPid(
+	pid: number,
+	signal: "SIGTERM" | typeof SUPERVISOR_HANDOVER_SIGNAL = "SIGTERM",
+): Promise<void> {
 	try {
-		process.kill(pid, "SIGTERM");
+		process.kill(pid, signal);
 	} catch {
 		return;
 	}
 	for (let waited = 0; waited < STOP_WAIT_MS && alive(pid); waited += 250)
 		await pause(250);
 	if (!alive(pid)) return;
-	await stopRunnerProcesses();
+	if (signal === "SIGTERM") await stopRunnerProcesses();
 	try {
 		process.kill(pid, "SIGKILL");
 	} catch {
@@ -174,7 +182,7 @@ async function stopRunnerProcesses(): Promise<void> {
 function supervisorEnv(): NodeJS.ProcessEnv {
 	const env = personEnv();
 	env.PATH = harnessPath();
-	// The supervisor stops when this app is gone, also after a crash.
+	// The supervisor stops when this app is gone and does not open again.
 	env.TEDIX_SUPERVISOR_PARENT = String(process.pid);
 	env.TEDIX_DESKTOP_LOGIN_ALERTS = "1";
 	return env;
@@ -318,6 +326,17 @@ export function stopRunners(): Promise<void> {
 		stopping = undefined;
 	});
 	return stopping;
+}
+
+/**
+ * Lets the app end without its supervisor, which keeps the runners going
+ * until the next start takes over, or stops them when none comes.
+ */
+export function leaveRunners(): void {
+	wanted = false;
+	clearTimeout(runnerState.restartTimer);
+	runnerState.restartTimer = undefined;
+	log("runners: left running for the next start");
 }
 
 /**

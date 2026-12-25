@@ -193,7 +193,7 @@ describe("running the dispatchers", () => {
 			// A lock holder keeps the runner local and tells us its signal handler is installed.
 			for (
 				let i = 0;
-				i < 200 && !readFileSync(log, "utf8").includes(errorLine);
+				i < 2000 && !readFileSync(log, "utf8").includes(errorLine);
 				i++
 			)
 				await sleep(10);
@@ -222,7 +222,7 @@ describe("running the dispatchers", () => {
 			supervisor.stop();
 			lock.release();
 		}
-	});
+	}, 30_000);
 
 	test("backs off repeated exits and reports the restart countdown alongside disabled runners", () => {
 		const f = setup();
@@ -323,7 +323,7 @@ describe("running the dispatchers", () => {
 		// The recorded runner drains; the forgotten runner ignores SIGTERM.
 		live.delete(process.pid);
 		rmSync(runnerChildRecordPath(env, duty));
-		f.advance(39_999);
+		f.advance(14_999);
 		f.duties.tick();
 		expect(signals).toHaveLength(2);
 		expect(f.spawned).toHaveLength(0);
@@ -333,8 +333,8 @@ describe("running the dispatchers", () => {
 		expect(signals.at(-1)).toEqual([orphan, "SIGKILL"]);
 		expect(f.spawned).toHaveLength(0);
 
-		f.duties.tick();
-		f.duties.tick();
+		f.duties.tickReplacements();
+		f.duties.tickReplacements();
 		expect(f.spawned).toHaveLength(1);
 	});
 

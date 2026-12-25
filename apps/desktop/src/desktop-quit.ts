@@ -4,7 +4,7 @@ import { windowState } from "./desktop-window-state";
 import { log } from "./log";
 import { startExitGuard } from "./quit-guard";
 import { runnersRunning } from "./runner-state";
-import { stopRunners } from "./runners";
+import { leaveRunners, stopRunners } from "./runners";
 import { readyVersion, restartToUpdate } from "./update";
 
 /**
@@ -21,7 +21,9 @@ export function quitFrom(source: string): void {
 /**
  * How the app quits: a quit by hand while tasks run asks first, a downloaded
  * update installs on the way out, and this Mac's runners stop before the app
- * ends. Each step is logged, so a stall shows where it stopped.
+ * ends. A restart into an update leaves them running for the new version, as
+ * does a TERM signal, which installers send to replace the app. Each step is
+ * logged, so a stall shows where it stopped.
  */
 export function registerQuitHandlers({
 	activeRuns,
@@ -89,7 +91,7 @@ export function registerQuitHandlers({
 	powerMonitor.on("shutdown", () => {
 		quit.source = "macOS shutting down";
 	});
-	// Quitting stops this Mac's runners first: they are this app's child.
+	// A quit by hand stops this Mac's runners first: they are this app's child.
 	app.on("before-quit", (event) => {
 		const byHand = ![
 			"an update",
@@ -126,6 +128,10 @@ export function registerQuitHandlers({
 		if (!runnersRunning()) {
 			exitSoon();
 			return void stopRunners();
+		}
+		if (["an update", "a TERM signal"].includes(quit.source)) {
+			leaveRunners();
+			return exitSoon();
 		}
 		event.preventDefault();
 		log("quit: stopping this Mac's runners first");

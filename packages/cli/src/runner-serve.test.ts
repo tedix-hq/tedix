@@ -30,6 +30,7 @@ import {
 	runnerDutyFromServeOptions,
 	runnerServeArgs,
 } from "./supervise-runner-process";
+import { RUNNER_STOP_DRAIN_MS } from "./supervise-runner-drain";
 import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runner-restart";
 import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
@@ -185,6 +186,47 @@ it("waits for the predecessor to drain before taking over the dispatcher lock", 
 		else process.env.TEDIX_CONFIG_DIR = previous;
 		expect(process.listenerCount("SIGTERM")).toBe(signals[0]);
 		expect(process.listenerCount("SIGINT")).toBe(signals[1]);
+	}
+});
+
+it("exits on SIGTERM while a pickup pass is still running", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "lane-stop-"));
+	dirs.push(directory);
+	const previous = process.env.TEDIX_CONFIG_DIR;
+	process.env.TEDIX_CONFIG_DIR = directory;
+	const tick = spyOn(WorkRunner.prototype, "tick").mockReturnValue(
+		new Promise(() => {}),
+	);
+	const throughput = spyOn(
+		WorkRunner.prototype,
+		"reportThroughput",
+	).mockImplementation(() => {});
+	const stderr = spyOn(process.stderr, "write").mockReturnValue(true);
+	const kill = spyOn(process, "kill").mockReturnValue(true);
+	const exit = spyOn(process, "exit").mockImplementation(
+		(() => {}) as unknown as typeof process.exit,
+	);
+	const schedule = globalThis.setTimeout;
+	const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
+		...args: Parameters<typeof setTimeout>
+	) => {
+		if (args[1] === RUNNER_STOP_DRAIN_MS) args[1] = 1;
+		return schedule(...args);
+	}) as typeof setTimeout);
+	try {
+		const running = serveWork(
+			["--executor", "codex", ...options.scope],
+			async () => undefined,
+		);
+		await until(() => tick.mock.calls.length === 1);
+		process.emit("SIGTERM", "SIGTERM");
+		await running;
+		expect(exit).toHaveBeenCalledWith(0);
+	} finally {
+		for (const spy of [tick, throughput, stderr, kill, exit, timer])
+			spy.mockRestore();
+		if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
+		else process.env.TEDIX_CONFIG_DIR = previous;
 	}
 });
 

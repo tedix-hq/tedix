@@ -114,6 +114,8 @@ export class RunnerDuties {
 	private readonly policyCache = new RunnerPolicyCache();
 	private readonly policyErrors = new Map<string, string>();
 	private readonly reportedMenuOverrides = new Set<string>();
+	/** A runner is between its old and new process: check again in seconds. */
+	private replacing = false;
 	private checkedAt = 0;
 	private awakeAt = 0;
 
@@ -265,8 +267,18 @@ export class RunnerDuties {
 		);
 	}
 
+	/**
+	 * Finishes replacements the last check left open. A stopped runner exits
+	 * within seconds, and its runs wait for the next one to renew them, so the
+	 * replacement does not wait for the regular check.
+	 */
+	tickReplacements(): void {
+		if (this.replacing) this.tick();
+	}
+
 	/** Starts missing dispatchers, notes exits, stops removed ones. */
 	tick(): void {
+		this.replacing = false;
 		this.pruneStopping();
 		let runners: RunnerDuty[];
 		try {
@@ -428,6 +440,7 @@ export class RunnerDuties {
 			);
 			this.log(`${runnerTag(runner, pid)} adopted`);
 		} else {
+			if (result.state === "waiting") this.replacing = true;
 			this.record(runner, result, now);
 		}
 		return true;
@@ -505,6 +518,7 @@ export class RunnerDuties {
 					`${runnerTag(runner, entry.pid)} exited for a planned restart`,
 				);
 				this.record(runner, { state: "waiting", retryAt: null }, at);
+				this.replacing = true;
 				return;
 			}
 			this.noteExit(key, runner, code, at, signal, entry.pid);

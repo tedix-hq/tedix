@@ -44,6 +44,20 @@ const COOLDOWN_WAKE_JITTER_MS = 5_000;
 
 /** Leave time for the bounded stop and supervisor restart within five minutes. */
 const RESTART_GRACE_MS = 4 * 60_000;
+
+/** Waits for `work`, at most `ms`; false when it was still running then. */
+async function endsWithin(work: Promise<void>, ms: number): Promise<boolean> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<false>((done) => {
+		if (Number.isFinite(ms)) timer = setTimeout(() => done(false), ms);
+	});
+	try {
+		return await Promise.race([work.then(() => true as const), deadline]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 export function createLaneServeLifecycle(host: LifecycleHost) {
 	let stopping = false;
 	let restartDeadline: number | undefined;
@@ -120,27 +134,15 @@ export function createLaneServeLifecycle(host: LifecycleHost) {
 	 * the next runner recovers them as orphans, so a stop never holds this
 	 * executor's lock for a whole model turn.
 	 */
-	async function drain(
-		deadlineMs = Number.POSITIVE_INFINITY,
-	): Promise<boolean> {
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const deadline = new Promise<false>((done) => {
-			if (Number.isFinite(deadlineMs))
-				timer = setTimeout(() => done(false), deadlineMs);
-		});
-		try {
-			return await Promise.race([
-				(async () => {
-					await Promise.all(host.running.values());
-					await Promise.all(host.identityReads);
-					await Promise.all(host.maintenance.pending());
-					return true as const;
-				})(),
-				deadline,
-			]);
-		} finally {
-			clearTimeout(timer);
-		}
+	function drain(deadlineMs = Number.POSITIVE_INFINITY): Promise<boolean> {
+		return endsWithin(
+			(async () => {
+				await Promise.all(host.running.values());
+				await Promise.all(host.identityReads);
+				await Promise.all(host.maintenance.pending());
+			})(),
+			deadlineMs,
+		);
 	}
 
 	/** Work items still in flight, for the stop message. */
@@ -219,8 +221,10 @@ export async function runServeLifecycle(
 	let updating = false;
 	let updateTimer: ReturnType<typeof setInterval> | undefined;
 	const stopWaiting = new AbortController();
+	const stopRequested = Promise.withResolvers<void>();
 	const stop = () => {
 		stopping = true;
+		stopRequested.resolve();
 		stopWaiting.abort();
 		dispatcher?.stop();
 	};
@@ -301,12 +305,14 @@ export async function runServeLifecycle(
 				lane.startRequested(workItemId),
 			);
 		}
+		let pass = Promise.resolve();
 		do {
-			try {
-				await lane.tick();
-			} catch (error) {
+			pass = lane.tick().catch((error) => {
 				process.stderr.write(`Dispatcher deferred: ${String(error)}\n`);
-			}
+			});
+			// A pass over a long backlog or slow reads takes minutes. A stop does
+			// not wait for its end, or the supervisor kills this runner first.
+			await (options.once ? pass : Promise.race([pass, stopRequested.promise]));
 			if (options.once || stopping) break;
 			await checkUpdate();
 			if (stopping) break;
@@ -323,10 +329,14 @@ export async function runServeLifecycle(
 			await dispatcher.drain();
 			return 0;
 		}
-		abandoned = !(await dispatcher.drain(RUNNER_STOP_DRAIN_MS));
+		// The pass can still add runs, so it ends before the runs are counted.
+		const drainFrom = performance.now();
+		const passEnded = await endsWithin(pass, RUNNER_STOP_DRAIN_MS);
+		const left = RUNNER_STOP_DRAIN_MS - (performance.now() - drainFrom);
+		abandoned = !passEnded || !(await dispatcher.drain(Math.max(0, left)));
 		if (abandoned)
 			process.stderr.write(
-				`Dispatcher stopped after draining ${RUNNER_STOP_DRAIN_MS / 1000}s; left ${dispatcher.inFlight().join(", ")} running for the next runner to continue\n`,
+				`Dispatcher stopped after draining ${RUNNER_STOP_DRAIN_MS / 1000}s; left ${[...(passEnded ? [] : ["a pickup pass"]), ...dispatcher.inFlight()].join(", ")} running for the next runner to continue\n`,
 			);
 		return updating ? RUNNER_UPDATE_EXIT_CODE : 0;
 	} finally {
