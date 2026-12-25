@@ -38,12 +38,6 @@ import { flushWorkInteractionDigests } from "./interaction-digests";
 import { reviewWorkInteraction } from "./interaction-reviews";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { respondToWorkInteraction } from "./interaction-responses";
-import {
-	listWorkInteractionDeliveriesPage,
-	listWorkInteractionResponsesByVersion,
-	readWorkInteractionResponseReceipt,
-	readWorkInteractionSyncHead,
-} from "@tedix/db/queries/work-items/interaction-sync";
 import { addWorkItemComment } from "./comments";
 import { recordWorkDecisionContinuation } from "./decision-continuation";
 import { recordWorkConfirmation } from "./observation-ledger";
@@ -900,51 +894,25 @@ describe("Work question and deck queries on Postgres", () => {
 		).toEqual([{ sourceId: reply.id }]);
 	});
 
-	it("commits a no-delivery receipt with its response and pages organization-store sync reads", async () => {
-		const synced = { orgId: "orchard", interactionId: "synced" };
-		await ask("synced", "coordination", at);
-		for (const version of [1, 2, 3])
-			await respondToWorkInteraction(db, {
-				...synced,
-				id: `synced-${version}`,
-				expectedVersion: version,
-				responder: { type: "user", id: "someone" },
-				responseKind: "coordination_update",
-				body: `Update ${version}`,
-				resolvesRequest: false,
-				metadata: { delivery: "none" },
-				now: `2026-11-25T13:0${version}:00.000Z`,
-			});
-		expect(
-			await readWorkInteractionSyncHead(db, "orchard", "synced"),
-		).toMatchObject({
-			interaction: { id: "synced", version: 4 },
-			responseCount: 3,
-			latestResponseId: "synced-3",
-			deliveryCount: 3,
-			deliveryUpdatedAt: "2026-11-25T13:03:00.000Z",
+	it("commits a no-delivery receipt with its response", async () => {
+		await ask("receipt", "coordination", at);
+		await respondToWorkInteraction(db, {
+			orgId: "orchard",
+			interactionId: "receipt",
+			id: "receipt-1",
+			expectedVersion: 1,
+			responder: { type: "user", id: "someone" },
+			responseKind: "coordination_update",
+			body: "Update",
+			resolvesRequest: false,
+			metadata: { delivery: "none" },
+			now: "2026-11-25T13:01:00.000Z",
 		});
 		expect(
-			await readWorkInteractionSyncHead(db, "elsewhere", "synced"),
-		).toBeNull();
-		const byVersion = await listWorkInteractionResponsesByVersion(db, {
-			...synced,
-			afterVersion: 2,
-			throughVersion: 3,
-			limit: 5,
-		});
-		expect(byVersion.map((row) => row.id)).toEqual(["synced-2"]);
-		const deliveries = await listWorkInteractionDeliveriesPage(db, {
-			...synced,
-			afterResponseId: "synced-1",
-			limit: 1,
-		});
-		expect(deliveries.map((row) => row.responseId)).toEqual(["synced-2"]);
-		expect(
-			await readWorkInteractionResponseReceipt(db, "orchard", "synced-3"),
-		).toMatchObject({
-			response: { id: "synced-3", body: "Update 3" },
-			delivery: { responseId: "synced-3", deliveredVia: null },
-		});
+			await listWorkInteractionDeliveries(db, {
+				orgId: "orchard",
+				interactionId: "receipt",
+			}),
+		).toMatchObject([{ responseId: "receipt-1", deliveredVia: null }]);
 	});
 });

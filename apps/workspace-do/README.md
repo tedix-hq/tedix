@@ -353,23 +353,14 @@ WorkspaceDO version and supply the corresponding migration.
 
 ## Organization Work store
 
-The API uses each organization's own SQLite Work store wherever it has the
-workspace runtime bound. No setting selects organizations; this Worker serves
-whichever organization the API names. An API without the runtime keeps Work in
-the shared store.
+Each organization has its own SQLite store for its computer calls, connection
+leases and workstation lease details; the API names the organization on every
+call. Postgres keeps the rest of the organization's Work: Work Items, Attempts,
+approvals, requests and agent sessions.
 This config declares the `ORGANIZATION_INTERACTIONS` binding to
 `OrganizationInteractionStore` and its v3 SQLite class migration.
 
-Starting an Attempt claims one fence per Work Item here, then admission and the
-Attempt are written to Postgres, then the claim is confirmed with the Attempt ID
-or released. Postgres owns the Attempt itself: renewal, pause, settlement,
-budgets, reservations and the charge.
-
-This store also keeps each agent session's ended or revoked state. Entry still
-starts from the Postgres session; an ended or revoked record here refuses it, and
-an unreachable store refuses it too. Sessions this store never saw stay with the shared lookup.
-
-The same store keeps the organization's machine queue: queued calls with
+The store keeps the organization's machine queue: queued calls with
 their input, claims and answers, and the machine connection lease epoch. A
 claim round names the epoch it holds and is refused whole, before it claims or
 stores anything, once a newer connection has taken the lease. The connection
@@ -390,28 +381,11 @@ fills gaps, never reopens a finished call, and a repeated restore id changes
 nothing. The API's `restoreOrganizationMachineState` refuses anyone who is not
 an organization administrator.
 
-The store answers user-targeted coordination requests with empty request metadata
-(including the API's null `blockerRouting` and `internalRouting` markers).
-Send `coordination_update` with `metadata: { delivery: "none" }` and no
-artifact. Send a client-generated `responseId` and reuse it with the same
+A person's plain coordination update uses `coordination_update` with
+`metadata: { delivery: "none" }` and no artifact, on a request with empty
+metadata. Send a client-generated `responseId` and reuse it with the same
 payload when retrying; without one the API picks an ID and a retry is a new
-update. Other updates keep their shared-store path and cannot use this key.
-Authenticated detail reads page this request family from the organization store.
-
-Every call first brings the copy level with the shared store. It finishes an
-interrupted publication, then compares the request row, response count, latest
-response and receipt state. New responses are appended and changed receipts
-refreshed, read in pages of 200; a missing or diverged copy is restored from
-the shared store the same way. History has no length limit.
-
-A local response CAS records a pending mirror, then publishes through the shared
-response version and membership guards. The shared insert writes the delivery
-receipt in the same batch, so a response never commits without it. The store
-returns success only after reading both rows back from the shared store; an
-exact retry also writes a receipt missing from older history. Shared
-cancellation, expiry, or another response wins if it advances the shared version
-first; unpublished local responses are discarded. Shared inbox and organization
-views therefore keep the same response rows.
+update. Other updates cannot use this key.
 
 The owner can undo a delegated decision to withdraw any remaining execution
 authority. Undo retains the original reviewer, choice, reason and timestamp

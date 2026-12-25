@@ -5,21 +5,8 @@ import {
 	type CoreStoreEnv,
 } from "@tedix/db/core-store/client";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import {
-	sameCoordinationResponse,
-	type CoordinationResponse,
-	type InteractionHistory,
-	type InteractionHistoryPage,
-	type InteractionSnapshot,
-} from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
-import {
-	INTERACTION_STORE_SCHEMA,
-	recordPendingMirror,
-} from "./interaction-store-queries";
-import * as attempts from "./interaction-store-attempts";
+import { INTERACTION_STORE_SCHEMA } from "./interaction-store-queries";
 import * as machines from "./interaction-store-machines";
-import * as history from "./interaction-store-history";
-import * as sync from "./interaction-store-sync";
 import { storeCensus } from "./organization-store-census";
 
 type StoreEnv = CoreStoreEnv & {
@@ -35,11 +22,8 @@ export interface InteractionStorePilotHost {
 }
 
 /**
- * One organization's copy of its plain coordination requests, their responses
- * and delivery receipts. The API decides which organizations use it. The shared store stays the published
- * record; this store owns the version check for plain updates and serves
- * history. The internal caller must verify the actor's organization
- * membership before forwarding a response.
+ * One organization's computer calls, connection leases and workstation lease
+ * details. Postgres keeps everything else about the organization's Work.
  */
 export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	#initialized = false;
@@ -76,40 +60,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	/** Counts only, without applying the schema or naming the organization. */
 	census() {
 		return storeCensus(this.ctx.storage.sql);
-	}
-
-	pilotAttemptClaim(input: Parameters<typeof attempts.pilotAttemptClaim>[1]) {
-		return attempts.pilotAttemptClaim(this.#pilotHost, input);
-	}
-
-	pilotAttemptConfirm(
-		input: Parameters<typeof attempts.pilotAttemptConfirm>[1],
-	) {
-		return attempts.pilotAttemptConfirm(this.#pilotHost, input);
-	}
-
-	pilotAttemptRelease(
-		input: Parameters<typeof attempts.pilotAttemptRelease>[1],
-	) {
-		return attempts.pilotAttemptRelease(this.#pilotHost, input);
-	}
-
-	pilotAgentSessionRecord(
-		input: Parameters<typeof attempts.pilotAgentSessionRecord>[1],
-	) {
-		return attempts.pilotAgentSessionRecord(this.#pilotHost, input);
-	}
-
-	pilotAgentSessionRevoke(
-		input: Parameters<typeof attempts.pilotAgentSessionRevoke>[1],
-	) {
-		return attempts.pilotAgentSessionRevoke(this.#pilotHost, input);
-	}
-
-	pilotAgentSessionEntry(
-		input: Parameters<typeof attempts.pilotAgentSessionEntry>[1],
-	) {
-		return attempts.pilotAgentSessionEntry(this.#pilotHost, input);
 	}
 
 	pilotMachineCallCreate(
@@ -186,104 +136,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		input: Parameters<typeof machines.pilotMachineStateRestore>[1],
 	) {
 		return machines.pilotMachineStateRestore(this.#pilotHost, input);
-	}
-
-	/** Bring the copy level with the shared store, then read one history page. */
-	async pilotRead(
-		orgId: string,
-		interactionId: string,
-		page: InteractionHistoryPage,
-	): Promise<InteractionHistory> {
-		return this.#serialized(() =>
-			this.#withShared(async (db) => {
-				await sync.synchronize(this.#pilotHost, db, orgId, interactionId);
-				return this.readHistory(orgId, interactionId, page);
-			}),
-		);
-	}
-
-	/**
-	 * Version-checked plain update. Success means this store and the shared
-	 * store both hold the response and its delivery receipt; an exact retry
-	 * with the same response ID returns the same response.
-	 */
-	async pilotRespond(orgId: string, input: CoordinationResponse) {
-		const { readWorkInteractionResponseReceipt, mirrorCoordinationResponse } =
-			await import("@tedix/db/queries/work-items/interaction-sync");
-		return this.#serialized(() =>
-			this.#withShared(async (db) => {
-				await sync.synchronize(this.#pilotHost, db, orgId, input.interactionId);
-				const result = this.ctx.storage.transactionSync(() => {
-					const result = this.respond(orgId, input);
-					if (!result.replayed)
-						recordPendingMirror(
-							this.#store(orgId),
-							input.interactionId,
-							input.id,
-						);
-					return result;
-				});
-				await sync.synchronize(this.#pilotHost, db, orgId, input.interactionId);
-				let published = await readWorkInteractionResponseReceipt(
-					db,
-					orgId,
-					result.response.id,
-				);
-				if (published.response && !published.delivery) {
-					// A published response without its receipt: write the receipt.
-					await mirrorCoordinationResponse(db, orgId, published.response);
-					await sync.synchronize(
-						this.#pilotHost,
-						db,
-						orgId,
-						input.interactionId,
-					);
-					published = await readWorkInteractionResponseReceipt(
-						db,
-						orgId,
-						result.response.id,
-					);
-				}
-				const local = history.readChild(
-					this.#pilotHost,
-					orgId,
-					result.response.id,
-				);
-				if (
-					!published.response ||
-					!sameCoordinationResponse(published.response, result.response) ||
-					!local
-				)
-					throw new Error("Interaction response lost its version check");
-				if (!published.delivery || !local.delivery)
-					throw new Error("Interaction response receipt was not saved");
-				const request = history.readRequest(
-					this.#store(orgId),
-					input.interactionId,
-				)!;
-				return { ...result, request };
-			}),
-		);
-	}
-
-	readHistory(
-		orgId: string,
-		interactionId: string,
-		page: InteractionHistoryPage,
-	) {
-		return history.readHistory(this.#pilotHost, orgId, interactionId, page);
-	}
-
-	readInteraction(orgId: string, interactionId: string) {
-		return history.readInteraction(this.#pilotHost, orgId, interactionId);
-	}
-
-	restoreInteraction(orgId: string, snapshot: InteractionSnapshot) {
-		return history.restoreInteraction(this.#pilotHost, orgId, snapshot);
-	}
-
-	respond(orgId: string, input: CoordinationResponse) {
-		return sync.respond(this.#pilotHost, orgId, input);
 	}
 
 	// A preflight must not initialize the schema or run its cleanup statements.

@@ -10,22 +10,7 @@ import type {
 	OrganizationAuditRuntime,
 	OrganizationAuditEvent,
 } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
-import type {
-	CoordinationResponse,
-	InteractionHistoryPage,
-	OrganizationInteractionRuntime,
-} from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
-import type {
-	OrganizationAttemptClaimInput,
-	OrganizationAttemptConfirmInput,
-	OrganizationAttemptReleaseInput,
-	OrganizationAttemptRuntime,
-} from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
 import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
-import type {
-	OrganizationAgentSessionIdentity,
-	OrganizationWorkStateRuntime,
-} from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import { organizationLog } from "./organization-log-stub";
 import { readOrganizationStoreCensus } from "./organization-store-census";
 
@@ -34,10 +19,7 @@ export abstract class OrganizationServiceRpc
 	implements
 		OrganizationLogRuntime,
 		OrganizationLogRetentionRuntime,
-		OrganizationAuditRuntime,
-		OrganizationAttemptRuntime,
-		OrganizationWorkStateRuntime,
-		OrganizationInteractionRuntime
+		OrganizationAuditRuntime
 {
 	#interactionStore(orgId: string) {
 		const bindings = this.env as WorkspaceEnv & {
@@ -50,14 +32,6 @@ export abstract class OrganizationServiceRpc
 			bindings,
 			`org:${orgId}`,
 		) as unknown as {
-			pilotRead: OrganizationInteractionRuntime["organizationInteractionRead"];
-			pilotRespond: OrganizationInteractionRuntime["organizationInteractionRespond"];
-			pilotAttemptClaim: OrganizationAttemptRuntime["organizationAttemptClaim"];
-			pilotAttemptConfirm: OrganizationAttemptRuntime["organizationAttemptConfirm"];
-			pilotAttemptRelease: OrganizationAttemptRuntime["organizationAttemptRelease"];
-			pilotAgentSessionRecord: OrganizationWorkStateRuntime["organizationAgentSessionRecord"];
-			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
-			pilotAgentSessionEntry: OrganizationWorkStateRuntime["organizationAgentSessionEntry"];
 			pilotMachineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
 			pilotMachineCallCoverage: OrganizationMachineRuntime["organizationMachineCallCoverage"];
 			pilotMachineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
@@ -78,44 +52,6 @@ export abstract class OrganizationServiceRpc
 	/** Row counts of existing stores, by object ID; never creates one. */
 	organizationStoreCensus(objectIds: string[]) {
 		return readOrganizationStoreCensus(this.env, objectIds);
-	}
-
-	organizationInteractionRead(
-		orgId: string,
-		interactionId: string,
-		page: InteractionHistoryPage,
-	) {
-		return this.#interactionStore(orgId).pilotRead(orgId, interactionId, page);
-	}
-
-	organizationInteractionRespond(orgId: string, input: CoordinationResponse) {
-		return this.#interactionStore(orgId).pilotRespond(orgId, input);
-	}
-
-	organizationAttemptClaim(input: OrganizationAttemptClaimInput) {
-		return this.#interactionStore(input.orgId).pilotAttemptClaim(input);
-	}
-
-	organizationAttemptConfirm(input: OrganizationAttemptConfirmInput) {
-		return this.#interactionStore(input.orgId).pilotAttemptConfirm(input);
-	}
-
-	organizationAttemptRelease(input: OrganizationAttemptReleaseInput) {
-		return this.#interactionStore(input.orgId).pilotAttemptRelease(input);
-	}
-
-	organizationAgentSessionRecord(
-		input: Parameters<
-			OrganizationWorkStateRuntime["organizationAgentSessionRecord"]
-		>[0],
-	) {
-		return this.#interactionStore(input.orgId).pilotAgentSessionRecord(input);
-	}
-
-	organizationAgentSessionRevoke(
-		input: OrganizationAgentSessionIdentity & { now: string },
-	) {
-		return this.#interactionStore(input.orgId).pilotAgentSessionRevoke(input);
 	}
 
 	organizationMachineCallCreate(
@@ -222,10 +158,6 @@ export abstract class OrganizationServiceRpc
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).readWorkstationLeaseRefs(input);
-	}
-
-	organizationAgentSessionEntry(input: OrganizationAgentSessionIdentity) {
-		return this.#interactionStore(input.orgId).pilotAgentSessionEntry(input);
 	}
 
 	async organizationAuditAppend(

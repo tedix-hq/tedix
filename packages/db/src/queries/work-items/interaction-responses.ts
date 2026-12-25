@@ -52,8 +52,6 @@ import { validateActor } from "./interaction-creation";
 
 export interface RespondWorkInteractionParams {
 	id: string;
-	/** Internal owner-store mirror; never accepted from a public input. */
-	resolutionFence?: string;
 	orgId: string;
 	interactionId: string;
 	expectedVersion: number;
@@ -189,7 +187,7 @@ export async function respondToWorkInteraction(
 					await import("../connection-access/grant-statements")
 				).buildConnectionAccessGrantStatements(db, request, p.id, p.responder)
 			: undefined;
-	const resolutionFence = p.resolutionFence ?? crypto.randomUUID();
+	const resolutionFence = crypto.randomUUID();
 	const resolvedVersion = p.expectedVersion + 1;
 	const responseInsert = db
 		.insert(workInteractionResponses)
