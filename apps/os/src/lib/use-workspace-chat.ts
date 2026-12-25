@@ -11,6 +11,17 @@ export type WorkspaceChatHandle = {
 	client: WorkspaceChatClient | null;
 };
 
+export function isConversationListLoading({
+	state,
+	connection,
+}: WorkspaceChatSnapshot) {
+	return (
+		!state.conversationsLoaded &&
+		connection.phase !== "unavailable" &&
+		connection.phase !== "closed"
+	);
+}
+
 const IDLE: WorkspaceChatSnapshot = {
 	state: initialWorkspaceChatState(null),
 	connection: { phase: "connecting", attempt: 0 },

@@ -11,12 +11,11 @@ import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 export function useChatListRows(
 	personalWorkspace: { id: string; organizationId: string } | null,
 ) {
-	const [tediConversations, setTediConversations] = useState<
-		readonly ConversationSummary[]
-	>([]);
+	const [tediConversations, setTediConversations] =
+		useState<readonly ConversationSummary[]>();
 	const tediRows = useMemo(
 		() =>
-			personalWorkspace
+			personalWorkspace && tediConversations
 				? tediChatListRows(
 						personalWorkspace.id,
 						personalWorkspace.organizationId,
@@ -41,5 +40,9 @@ export function useChatListRows(
 		],
 		[tediRows, recentWorkspaceChats.data, personalWorkspace],
 	);
-	return { listRows, setTediConversations };
+	// An initial empty socket snapshot says nothing about saved conversations.
+	const pending =
+		recentWorkspaceChats.isPending ||
+		(personalWorkspace !== null && !tediConversations);
+	return { listRows, pending, setTediConversations };
 }

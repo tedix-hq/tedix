@@ -95,6 +95,44 @@ async function mountChat(queryClient: QueryClient, path: string) {
 	return { host, router, click };
 }
 
+it("waits for the private chat list before declaring Recent chats empty", async () => {
+	onlineManager.setOnline(false);
+	onTestFinished(() => onlineManager.setOnline(true));
+	const draft = fakeWorkspaceChatClient(null);
+	createChatClient.mockReturnValue(draft.client);
+	const cache = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity } },
+	});
+	cache.setQueryData(
+		conversationListQueryOptions(undefined, false, undefined, true).queryKey,
+		{ pages: [{ conversations: [] }], pageParams: [undefined] },
+	);
+	cache.setQueryData(
+		osQuery.workspaceUnread.recentChats.queryKey({ input: {} }),
+		{ chats: [] },
+	);
+	cache.setQueryData<unknown>(
+		osQuery.osWorkspaces.workspaces.personal.queryKey({
+			input: { create: false, defaultChats: true },
+		}),
+		{
+			workspace: {
+				id: "f39e23d8-52cc-46bd-8655-06beae1c7422",
+				name: "Chats",
+				ownerUserId: "person",
+			},
+		},
+	);
+	const { host } = await mountChat(cache, "/chat");
+	expect(host.textContent).not.toContain("No conversations yet");
+	await act(async () =>
+		draft.set({
+			state: { ...draft.client.getSnapshot().state, conversationsLoaded: true },
+		}),
+	);
+	expect(host.textContent).toContain("No conversations yet");
+});
+
 const sendButton = (host: HTMLElement) =>
 	host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
 

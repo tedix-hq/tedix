@@ -29,6 +29,7 @@ export function ChatSidebar({
 	workspaceId,
 	topicId,
 	onSelectTopic,
+	listPending,
 	extraConversations,
 	personalWorkspace,
 	importAction,
@@ -50,6 +51,7 @@ export function ChatSidebar({
 	 * Conversations kept in the private workspace, listed with
 	 * the Home ones by recency, plus recent chats from other workspaces.
 	 */
+	listPending: boolean;
 	extraConversations?: readonly TediChatListRow[];
 }) {
 	const [showArchived, setShowArchived] = useState(false);
@@ -129,7 +131,7 @@ export function ChatSidebar({
 			}
 			onSelect={onSelect}
 			placeholder={
-				conversations.isPending || messageSearch.isFetching ? (
+				listPending || conversations.isPending || messageSearch.isFetching ? (
 					<SidebarLoading label="Loading conversations" />
 				) : undefined
 			}

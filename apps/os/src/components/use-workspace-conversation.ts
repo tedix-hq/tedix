@@ -6,7 +6,10 @@ import {
 } from "@/lib/app-edit-approval";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
-import { useWorkspaceChat } from "@/lib/use-workspace-chat";
+import {
+	isConversationListLoading,
+	useWorkspaceChat,
+} from "@/lib/use-workspace-chat";
 import { WorkActorDirectoryContext } from "./work-actor-avatar";
 import { mentionedPeople, notifyChatPosted } from "@/lib/workspace-chat-notify";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -56,9 +59,10 @@ export function useWorkspaceConversation({
 		onOutputChanged,
 	);
 	const { state, connection, catchingUp } = snapshot;
+	const loadingConversations = isConversationListLoading(snapshot);
 	useEffect(() => {
-		onConversations?.(state.conversations);
-	}, [onConversations, state.conversations]);
+		if (!loadingConversations) onConversations?.(state.conversations);
+	}, [loadingConversations, onConversations, state.conversations]);
 	const running = activeTurn(state);
 	const approval = pendingApproval(running);
 	// Approvals from across the workspace sit above the composer. Staged
@@ -164,11 +168,6 @@ export function useWorkspaceConversation({
 		onSelectConversation,
 		onOpenList,
 	]);
-
-	const loadingConversations =
-		!state.conversationsLoaded &&
-		connection.phase !== "unavailable" &&
-		connection.phase !== "closed";
 
 	return {
 		state,

@@ -20,7 +20,10 @@ import {
 } from "@/lib/query-options/workspaces";
 import { useChatTediPreference } from "@/lib/use-chat-model-preference";
 import { usePickableTedis, useTediName } from "@/lib/use-tedi-names";
-import { useWorkspaceChat } from "@/lib/use-workspace-chat";
+import {
+	isConversationListLoading,
+	useWorkspaceChat,
+} from "@/lib/use-workspace-chat";
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -287,9 +290,11 @@ export function ChatTediListFeed({
 	workspaceId: string;
 	onConversations: (conversations: readonly ConversationSummary[]) => void;
 }) {
-	const { conversations } = useWorkspaceChat(workspaceId, null).snapshot.state;
+	const { snapshot } = useWorkspaceChat(workspaceId, null);
+	const { conversations } = snapshot.state;
+	const loading = isConversationListLoading(snapshot);
 	useEffect(() => {
-		onConversations(conversations);
-	}, [onConversations, conversations]);
+		if (!loading) onConversations(conversations);
+	}, [loading, onConversations, conversations]);
 	return null;
 }
