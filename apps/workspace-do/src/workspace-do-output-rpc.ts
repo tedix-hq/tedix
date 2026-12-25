@@ -2,7 +2,6 @@ import {
 	TenantStore,
 	type TenantStoreImportRow,
 } from "@tedix/db/tenant-store/store";
-import { requireWorkspaceScope } from "@tedix/db/tenant-store/router";
 import type {
 	DocumentTransfer,
 	DocumentTransferPackage,
@@ -18,16 +17,11 @@ import type {
 import type { WorkspaceCurrentOutput } from "./app-output-read";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceServices } from "./workspace-do-wiring";
-import type {
-	SkillCollaborationMoveAction,
-	SkillCollaborationMoveReport,
-	SkillCollaborationWorkspaceParity,
-} from "./workspace-skill-collaboration-parity";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
 
 export type OutputRpcServices = Pick<
 	WorkspaceServices,
-	"outputAdmin" | "outputQuery" | "skillCollaborationAdmin" | "transfers"
+	"outputAdmin" | "outputQuery" | "workspaceSkillCollaboration" | "transfers"
 >;
 
 /** The object's output, gadget and document-transfer RPC methods. */
@@ -87,32 +81,7 @@ export abstract class WorkspaceDoOutputRpc extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		query: SkillCollaborationQuery<K>,
 	): Promise<SkillCollaborationResult<K>> {
-		return this.svc.skillCollaborationAdmin.workspaceSkillCollaboration(
-			scope,
-			query,
-		);
-	}
-
-	moveWorkspaceSkillCollaboration(
-		scope: WorkspaceScope,
-		action: SkillCollaborationMoveAction,
-		operatorId: string,
-	): Promise<SkillCollaborationMoveReport> {
-		return this.svc.skillCollaborationAdmin.moveWorkspaceSkillCollaboration(
-			scope,
-			action,
-			operatorId,
-		);
-	}
-
-	reportWorkspaceSkillCollaborationParity(
-		requested: WorkspaceScope,
-	): Promise<SkillCollaborationWorkspaceParity> {
-		const scope = requireWorkspaceScope(requested);
-		this.assertReadScope(scope);
-		return this.svc.skillCollaborationAdmin.reportWorkspaceSkillCollaborationParity(
-			scope,
-		);
+		return this.svc.workspaceSkillCollaboration(scope, query);
 	}
 
 	outputQuery<K extends OutputQuery["op"]>(

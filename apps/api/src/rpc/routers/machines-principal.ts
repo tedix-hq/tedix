@@ -65,7 +65,7 @@ export async function requireMachineGrantRunner(
 		context.serviceBindingPrincipal !== "mcp-edge" ||
 		context.tediId ||
 		(toolId !== tool && toolId !== `tedix__${tool}`) ||
-		!(context.exchangedToken?.scopes ?? context.tediScopes)?.includes(scope) ||
+		!context.tediScopes?.includes(scope) ||
 		!principalId ||
 		!sessionId ||
 		!clientRecordId

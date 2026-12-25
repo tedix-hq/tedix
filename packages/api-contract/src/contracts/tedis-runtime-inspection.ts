@@ -17,8 +17,6 @@ import {
 	TediRuntimeOutboxDiagnosticResponseSchema,
 	TediRuntimeRecoveryQuerySchema,
 	TediRuntimeRecoveryDiagnosticResponseSchema,
-	TelegramSecretPilotPhaseSchema,
-	TelegramSecretPilotReceiptSchema,
 	PrivateDelegationCheckReceiptSchema,
 } from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 
@@ -81,21 +79,6 @@ export function createTedisRuntimeInspectionProcedures() {
 			})
 			.input(TediIdParamSchema.extend(TediRuntimeRecoveryQuerySchema.shape))
 			.output(TediRuntimeRecoveryDiagnosticResponseSchema),
-
-		runTelegramSecretPilot: oc
-			.route({
-				method: "POST",
-				path: "/{tediId}/telegram-secret-pilot",
-				summary: "Run one step of the owner-local Telegram token pilot",
-				description:
-					"Platform-admin-only, for the one tedi the operator designated. Moves its Telegram bot token between the shared secret store and the tedi's own store, or checks it there. Returns counters and denial codes, never the token or its ciphertext.",
-				// Benchmark and pilot procedures are available through the API only.
-				mcp: { retired: true, audience: "platform", hidden: true },
-			})
-			.input(
-				TediIdParamSchema.extend({ phase: TelegramSecretPilotPhaseSchema }),
-			)
-			.output(TelegramSecretPilotReceiptSchema),
 
 		checkPrivateDelegationStore: oc
 			.route({

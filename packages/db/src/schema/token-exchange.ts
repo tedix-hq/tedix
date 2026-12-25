@@ -1,5 +1,6 @@
 /**
- * Internal RFC 8693 token exchange lineage (pilot).
+ * Internal RFC 8693 token exchange lineage. Unused: the pilot that wrote these
+ * rows was removed, and dropping the table needs its own migration.
  *
  * One row per exchanged token the API broker issues: who the originating
  * subject is, the actor chain from the current actor back to the first, the

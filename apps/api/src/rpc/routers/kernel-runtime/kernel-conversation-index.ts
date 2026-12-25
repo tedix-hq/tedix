@@ -1,4 +1,3 @@
-import { readWorkspaceConversationProjection } from "../../../services/workspace-conversation-projection";
 import type { BaseContext } from "../../orpc";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
@@ -106,8 +105,7 @@ export async function listKernelConversationsFromIndex(
 		exact &&
 		(!input.list.workspaceId || exact.workspaceId === input.list.workspaceId) &&
 		!exact.deletedAt
-			? ((await readWorkspaceConversationProjection(context, exact))
-					?.conversation ?? exact)
+			? exact
 			: undefined;
 	const rows = input.list.conversationId
 		? selected

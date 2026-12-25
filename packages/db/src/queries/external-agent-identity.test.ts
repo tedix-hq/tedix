@@ -624,11 +624,12 @@ describe("external-agent identity", () => {
 		});
 	});
 
-	it("commits one credential-authenticated MCP receipt across retries and rotation", async () => {
+	it("commits one credential-authenticated MCP receipt across retries and retention", async () => {
 		const db = await fixture();
 		await principal(db);
 		await session(db);
 		const now = new Date().toISOString();
+		const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
 		const { clientRecordId } = await credential(db, { expiresAt: now });
 		const input: Parameters<typeof recordVerifiedExternalAgentMcpExecution>[1] =
 			{
@@ -639,24 +640,23 @@ describe("external-agent identity", () => {
 				metadata: { tool: { name: "test-tool" } },
 				occurredAt: now,
 			};
-		const write = (overrides: Partial<typeof input> = {}, routeToLogs = true) =>
-			recordVerifiedExternalAgentMcpExecution(
-				db,
-				{ ...input, ...overrides },
-				routeToLogs,
-			);
+		const write = (overrides: Partial<typeof input> = {}) =>
+			recordVerifiedExternalAgentMcpExecution(db, { ...input, ...overrides });
 		const read = (id: string, organizationId = ORG) =>
 			readExternalAgentAttributionById(db, organizationId, id);
-		const legacy = await write({ id: "legacy", targetId: "legacy" }, false);
-		const first = logPartition("first", "active", now, null);
+		let logReads = 0;
+		const logs = logPartition("active", "active", old, null, (query) => {
+			if (
+				/^\s*select/i.test(query) &&
+				query.includes('"external_agent_attributions"')
+			)
+				logReads += 1;
+		});
 		configureLogStore(
 			db,
-			{ LOGS_DB: first.binding },
+			{ LOGS_DB: logs.binding },
 			[],
 			postgresClientView(db),
-		);
-		expect(await write({ id: "retry", targetId: legacy.targetId })).toEqual(
-			legacy,
 		);
 
 		await expect(
@@ -664,140 +664,40 @@ describe("external-agent identity", () => {
 		).rejects.toMatchObject({ reason: "credential_inactive" });
 		expect(await read(input.id)).toBeUndefined();
 
-		first.sqlite
-			.exec(`CREATE TRIGGER reject_receipt BEFORE INSERT ON external_agent_attributions
-			BEGIN SELECT RAISE(ABORT, 'destination unavailable'); END;`);
-		await expect(write()).rejects.toThrow();
-		expect(await read(input.id)).toBeUndefined();
-		first.sqlite.exec("DROP TRIGGER reject_receipt");
-
-		const [receipt, duplicate] = await Promise.all([
-			write(),
-			write({ id: "concurrent" }),
+		// A new receipt cannot be in the logs yet, so writing it reads none.
+		logReads = 0;
+		const receipt = await write();
+		expect(logReads).toBe(0);
+		expect(await write({ id: "retry" })).toEqual(receipt);
+		await expect(
+			write({ id: "changed", metadata: { changed: true } }),
+		).rejects.toMatchObject({ reason: "binding_conflict" });
+		expect(await db.select().from(externalAgentAttributions)).toEqual([
+			receipt,
 		]);
-		expect(duplicate).toEqual(receipt);
-		expect(await db.select().from(externalAgentAttributions)).toEqual([legacy]);
-		expect(await read(receipt.id)).toEqual(receipt);
 		expect(await read(receipt.id, OTHER_ORG)).toBeUndefined();
 
-		// Reviewable receipts stay in core; plain receipts cannot be reviewed.
-		const reputationMetadata = { reputationContext: REVIEW_CONTEXT };
-		const reviewable = await write({
-			id: "reviewable",
-			targetId: "reviewable",
-			metadata: reputationMetadata,
-		});
-		expect(
-			await db
-				.select()
-				.from(externalAgentAttributions)
-				.where(eq(externalAgentAttributions.id, reviewable.id)),
-		).toEqual([reviewable]);
-		await expect(
-			recordExternalAgentReviewEvidence(db, reviewInput(reviewable.id)),
-		).resolves.toMatchObject({ executionAttributionId: reviewable.id });
-		await expect(
-			recordExternalAgentReviewEvidence(db, reviewInput(receipt.id)),
-		).rejects.toMatchObject(CONFLICT);
-
-		const crossRoute = { id: "direct-race", targetId: "cross-route" };
-		const race = await Promise.allSettled([
-			write(crossRoute),
-			write({ ...crossRoute, id: "core-race", metadata: reputationMetadata }),
-		]);
-		expect(race.filter((result) => result.status === "fulfilled")).toHaveLength(
-			1,
-		);
-		expect(
-			[await read("direct-race"), await read("core-race")].filter(Boolean),
-		).toHaveLength(1);
-
-		first.sqlite
-			.prepare("UPDATE log_partition SET state = 'sealed', to_ts = ?")
-			.run(now);
-		await expect(
-			write({ id: "stale-writer", targetId: "new-call" }),
-		).rejects.toThrow("destination did not commit");
-		const next = logPartition("next", "active", now, null);
-		configureLogStore(db, { LOGS_DB: next.binding, LOGS_DB_1: first.binding });
-		expect(await write({ id: "after-rotation" })).toEqual(receipt);
-		expect(
-			await write(
-				{
-					id: "after-rollback",
-					occurredAt: new Date(Date.now() - 30 * 86_400_000).toISOString(),
-				},
-				false,
-			),
-		).toEqual(receipt);
-		expect(
-			next.sqlite.prepare("SELECT id FROM external_agent_attributions").all(),
-		).toEqual([]);
-	});
-
-	it("reads only the log partitions that can hold a new MCP receipt", async () => {
-		const db = await fixture();
-		await principal(db);
-		await session(db);
-		const daysAgo = (days: number) =>
-			new Date(Date.now() - days * 86_400_000).toISOString();
-		const { clientRecordId } = await credential(db, { expiresAt: daysAgo(-1) });
-		const reads: Record<string, number> = {};
-		const partition = (id: string, state: string, toTs: string | null) =>
-			logPartition(id, state, daysAgo(30), toTs, (query) => {
-				if (
-					/^\s*select/i.test(query) &&
-					query.includes('"external_agent_attributions"')
-				)
-					reads[id] = (reads[id] ?? 0) + 1;
-			}).binding;
-		configureLogStore(
-			db,
-			{
-				LOGS_DB: partition("active", "active", null),
-				LOGS_DB_1: partition("recent", "sealed", daysAgo(0)),
-				LOGS_DB_2: partition("old", "sealed", daysAgo(3)),
-			},
-			[],
-			postgresClientView(db),
-		);
-		const input = {
-			...IDS,
-			id: "receipt",
-			clientRecordId,
-			targetId: "call",
-			occurredAt: daysAgo(0),
-		};
-
-		await recordVerifiedExternalAgentMcpExecution(db, input, true);
-		expect(reads).toEqual({ recent: 1 });
-		await expect(
-			recordVerifiedExternalAgentMcpExecution(
-				db,
-				{ ...input, id: "other", metadata: { changed: true } },
-				true,
-			),
-		).rejects.toMatchObject({ reason: "binding_conflict" });
-
-		for (const key of Object.keys(reads)) delete reads[key];
-		await recordVerifiedExternalAgentMcpExecution(db, {
-			...input,
-			id: "core-write",
-			targetId: "core-call",
-		});
-		expect(reads).toEqual({});
-
-		await recordVerifiedExternalAgentMcpExecution(
-			db,
-			{
-				...input,
-				id: "stale",
-				targetId: "stale-call",
-				occurredAt: daysAgo(10),
-			},
-			true,
-		);
-		expect(reads).toEqual({ recent: 1, old: 1 });
+		// Retention moves old receipts to the logs; a late retry still finds one.
+		await db.delete(externalAgentAttributions);
+		logs.sqlite
+			.prepare(
+				`INSERT INTO external_agent_attributions
+					(id, organization_id, principal_id, session_id, target_type, target_id, role, metadata, occurred_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.run(
+				receipt.id,
+				receipt.organizationId,
+				receipt.principalId,
+				receipt.sessionId,
+				receipt.targetType,
+				receipt.targetId,
+				receipt.role,
+				JSON.stringify(receipt.metadata),
+				receipt.occurredAt,
+			);
+		expect(await write({ id: "late-retry", occurredAt: old })).toEqual(receipt);
+		expect(await db.select().from(externalAgentAttributions)).toEqual([]);
 	});
 
 	it("retries a credential insert once after a Postgres connection failure", async () => {

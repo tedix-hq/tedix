@@ -17,11 +17,6 @@ export interface TelegramChannelLike extends TelegramTurnPolicyConfig {
 	enabled?: boolean;
 	botToken?: string;
 	botUsername?: string;
-	/**
-	 * Set by the runtime for a tedi whose token lives only in its own store
-	 * (`telegram-secret-pilot.ts`).
-	 */
-	tokenAuthority?: "owner_local";
 }
 
 export interface TelegramWebhookEnv {

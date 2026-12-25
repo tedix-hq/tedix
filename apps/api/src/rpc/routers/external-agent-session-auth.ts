@@ -28,7 +28,6 @@ import {
 } from "./external-agent-identity-policy";
 import { m2mBinding } from "./external-agent-principal-payloads";
 import {
-	routeMcpAttributionToLogs,
 	type VerifiedWorkloadAssertion,
 	verifyM2mBindingToken,
 } from "./external-agent-session-auth-helpers";
@@ -245,24 +244,20 @@ export const recordVerifiedMcpExecution =
 			);
 		}
 		try {
-			return await recordVerifiedExternalAgentMcpExecution(
-				context.db,
-				{
-					id: crypto.randomUUID(),
-					organizationId: input.organizationId,
-					principalId: input.principalId,
-					sessionId: input.sessionId,
-					targetId: input.targetId,
-					clientRecordId: input.clientRecordId,
-					metadata:
-						input.metadata === undefined
-							? undefined
-							: toJsonRecord(input.metadata),
-					occurredAt: input.occurredAt,
-					requestStartedAt: input.requestStartedAt,
-				},
-				routeMcpAttributionToLogs(context.env, input.organizationId),
-			);
+			return await recordVerifiedExternalAgentMcpExecution(context.db, {
+				id: crypto.randomUUID(),
+				organizationId: input.organizationId,
+				principalId: input.principalId,
+				sessionId: input.sessionId,
+				targetId: input.targetId,
+				clientRecordId: input.clientRecordId,
+				metadata:
+					input.metadata === undefined
+						? undefined
+						: toJsonRecord(input.metadata),
+				occurredAt: input.occurredAt,
+				requestStartedAt: input.requestStartedAt,
+			});
 		} catch (error) {
 			rethrowIdentityError(error);
 		}

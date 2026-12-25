@@ -45,7 +45,6 @@ type RuntimeAgent = Agent<Cloudflare.Env, State>;
 
 export interface RuntimeRequestHost {
 	handlePoppy: (request: Request) => Promise<Response>;
-	sessionObjectivePilotInstance: () => string;
 	pageToolBroker: PageToolBroker;
 	hintsFromHeaders: (headers: Headers) => {
 		slug?: string;

@@ -9,18 +9,8 @@ export type WorkspaceEnv = Cloudflare.Env &
 	WorkspaceModelEnv & {
 		/** Set only by the local demo launcher. */
 		LOCAL_WORKSPACE_SEED_TOKEN?: string;
-		/** JSON pair [organizationId, workspaceId] selected for the conversation pilot. */
-		WORKSPACE_CONVERSATION_PILOT?: string;
 		/** Exact JSON pair [organizationId, workspaceId]; unset outside the Pi pilot. */
 		WORKSPACE_PI_DURABLE_PILOT?: string;
-		/** JSON pair [organizationId, workspaceId] selected for the feed owner-store pilot. */
-		WORKSPACE_FEED_PILOT?: string;
-		/** JSON pair [organizationId, workspaceId] selected for the calendar owner-store pilot. */
-		WORKSPACE_CALENDAR_PILOT?: string;
-		/** Installation operator opt-in for one `organization/workspace`, or one organization for all its workspaces, after all callers are deployed. */
-		WORKSPACE_SKILL_COLLABORATION_PILOT?: string;
-		/** Organization ID whose tedi memory an operator may move to its owner store. */
-		TEDI_MEMORY_OWNER_PILOT?: string;
 	};
 
 export type ActorKind = "user" | "tedi" | "external_agent" | "service";

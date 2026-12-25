@@ -2,6 +2,7 @@ import { createExecutionContext, env } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { sharedTediMemoryStore } from "@tedix/db/queries/tedi-memory-store";
 import { TediMemoryAdapter } from "@tedix/db/queries/tedi-memory-adapter";
+import { importTediMemoryToOwner } from "@tedix/db/queries/tedi-memory-move/mutations";
 import { tedis } from "@tedix/db/schema-pg/core";
 import { MemoryOwnerOrganizationRefusal } from "@tedix/db/tenant-store/memory-owner";
 import { InternalEntrypoint } from "../src/index";
@@ -86,7 +87,7 @@ describe("memory through the runtime service entrypoint", () => {
 		).rejects.toThrow(MemoryOwnerOrganizationRefusal);
 	});
 
-	test("moves one organization's tedi memory to its owner object and back", async () => {
+	test("serves one organization's moved tedi memory from its owner object and restores it", async () => {
 		const organizationId = "fictional-tedi-memory";
 		const scope = { organizationId, tediId: "tedi-a" };
 		const shared = coreSql.db;
@@ -115,10 +116,16 @@ describe("memory through the runtime service entrypoint", () => {
 			workspaceIds: [],
 		};
 		const notes = { operation: "notes", input: {} } as const;
-		await expect(
-			runtime.moveTediMemory("fictional-unselected", "import", "operator-a"),
-		).rejects.toThrow("not selected");
-		await runtime.moveTediMemory(organizationId, "import", "operator-a");
+		await importTediMemoryToOwner({
+			organizationId,
+			actor: "operator:operator-a",
+			shared,
+			owner: createTediMemoryOwnerPort(
+				env as unknown as WorkspaceEnv,
+				organizationId,
+				"operator:operator-a",
+			),
+		});
 		expect(
 			await runtime.ownedTediMemory(owner, access, "tedi-a", notes),
 		).toEqual([

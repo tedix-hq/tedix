@@ -21,17 +21,12 @@ import {
 	generateSecretHint,
 } from "@tedix/db/utils/secrets-encryption";
 import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
-import {
-	isTelegramSecretPilotTarget,
-	TELEGRAM_SECRET_NAME,
-} from "@tedix/db/utils/telegram-secret-pilot";
 import { buildProvisioningConfig, invalidateConfig } from "@tedix/provisioning";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { requireTediAccess, type TediAccessPolicy } from "../tedi-access";
-import { writePilotTelegramToken } from "./tedis/telegram-secret-pilot";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 
 const tediSecretsOs = implement(tediSecretsContract).$context<BaseContext>();
@@ -143,14 +138,7 @@ export const listTediSecrets = authedOs.list
 			input.tediId,
 			TEDI_SECRETS_TEDI_ACCESS,
 		);
-		const ownerLocal = isTelegramSecretPilotTarget(
-			context.env,
-			tedi.organizationId,
-			tedi.id,
-		);
-		const secrets = (await listTediSecretsQuery(context.db, tedi.id)).filter(
-			(secret) => !ownerLocal || secret.name !== TELEGRAM_SECRET_NAME,
-		);
+		const secrets = await listTediSecretsQuery(context.db, tedi.id);
 		return {
 			data: secrets,
 			pagination: {
@@ -172,31 +160,6 @@ export const setTediSecret = authedOs.set
 		);
 		const userId =
 			(context as BaseContext & { user?: { sub: string } }).user?.sub ?? null;
-		if (
-			input.name === TELEGRAM_SECRET_NAME &&
-			isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id)
-		) {
-			// The pilot tedi keeps this token in its own store: no shared row, no hint.
-			const { revision } = await writePilotTelegramToken(
-				context,
-				tedi,
-				input.value,
-			);
-			await auditTediSecret(context, tedi, "tedi.secret.set", {
-				name: input.name,
-				keyVersion: revision,
-			});
-			const now = new Date().toISOString();
-			return {
-				id: `owner-local:${tedi.id}`,
-				name: input.name,
-				hint: null,
-				keyVersion: revision,
-				createdBy: userId,
-				createdAt: now,
-				updatedAt: now,
-			};
-		}
 		const masterKey = getMasterKey(context.env);
 
 		const encryptedValue = await encryptTediSecret(
@@ -248,16 +211,6 @@ export const copyTediSecret = authedOs.copy
 			input.tediId,
 			TEDI_SECRETS_TEDI_ACCESS,
 		);
-		if (
-			input.name === TELEGRAM_SECRET_NAME &&
-			[sourceTedi, targetTedi].some((tedi) =>
-				isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id),
-			)
-		)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"The owner-local Telegram token cannot be copied between tedis",
-			);
 		const source = await getTediSecret(context.db, sourceTedi.id, input.name);
 		if (!source)
 			throw createError(ErrorCodes.NOT_FOUND, "Source secret not found");
@@ -318,14 +271,6 @@ export const deleteTediSecretProcedure = authedOs.delete
 			tedi.id,
 		);
 		if (!existing) throw createError(ErrorCodes.NOT_FOUND, "Secret not found");
-		if (
-			existing.name === TELEGRAM_SECRET_NAME &&
-			isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id)
-		)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Use the Telegram pilot retire step to remove the shared copy",
-			);
 
 		const deleted = await deleteTediSecretQuery(context.db, existing.id);
 		if (deleted)

@@ -443,28 +443,6 @@ read path. Plan rotation before the alert threshold when enabling a backlog.
 Both conditions re-page when the size crosses the next 0.25 GB and page once
 more on recovery. The cron receipt carries `d1MainSizeMb` and `d1LogsSizeMb`.
 
-## MCP attribution write pilot
-
-Ship applies logs migration `0025_mcp_attribution_routing.sql` before the API
-deploy. The LEAD session enables the pilot with `MCP_ATTRIBUTION_LOGS_PILOT_ORG`
-in the private API overlay. The active database must have one `active`
-`log_partition` row, and every prior receipt partition must stay bound. Leave
-the variable unset for the first deployment.
-
-Drain attribution requests across Worker versions before enabling or disabling
-the pilot. For rotation, stop admission and drain in-flight attribution writes
-before sealing the old partition. Bind it as historical on the same release
-that activates the new writer, then resume requests. Keep the compatibility
-readers deployed when turning the pilot off. Keep the existing attribution
-retention policy under Database-owner control during the pilot.
-
-Check a credential-authenticated write and retry for the same receipt ID, a
-receipt from core and from a sealed partition, billing visibility, and a
-destination error followed by lookup for the attempted ID. Work-bound and
-reviewable receipts remain in core for the review foreign key. Keep receipt
-partitions bound until exact lookup has a verified replacement. Bulk backfill
-and source retirement require separate parity, restore and owner receipts.
-
 ## Operations
 
 The `LOGS_DB` binding belongs in the **api** Worker's private overlay and

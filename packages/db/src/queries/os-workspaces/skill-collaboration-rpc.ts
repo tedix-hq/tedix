@@ -1,7 +1,4 @@
-/**
- * The skill collaboration queries a workspace serves. Core Postgres and the
- * workspace object's SQLite each implement them on their own tables.
- */
+/** The skill collaboration queries a workspace serves. */
 import type {
 	NewOsShareSkillReadGrantRow,
 	OsShareSkillReadGrantRow,
@@ -204,28 +201,4 @@ export async function submitSkillDraftProposal<Db>(
 		? await store.createProposal(db, newProposal)
 		: await store.getProposal(db, params);
 	return { allowed: true as const, proposal };
-}
-
-export const SKILL_GRANT_PILOT_LIMIT = 250;
-export const SKILL_PROPOSAL_PILOT_LIMIT = 10;
-
-export class SkillCollaborationPilotLimitError extends Error {}
-
-export interface WorkspaceSkillCollaborationSnapshot {
-	grantRows: DraftGrantRow[];
-	proposalRows: DraftProposalRow[];
-	shareRows: OsShareSkillReadGrantRow[];
-}
-
-export function checkSkillCollaborationPilotLimit(
-	snapshot: WorkspaceSkillCollaborationSnapshot,
-) {
-	if (
-		snapshot.grantRows.length > SKILL_GRANT_PILOT_LIMIT ||
-		snapshot.proposalRows.length > SKILL_PROPOSAL_PILOT_LIMIT ||
-		snapshot.shareRows.length > SKILL_GRANT_PILOT_LIMIT
-	)
-		throw new SkillCollaborationPilotLimitError(
-			"Workspace skill collaboration exceeds the pilot migration limit",
-		);
 }

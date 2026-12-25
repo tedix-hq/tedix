@@ -42,14 +42,7 @@ export default defineConfig({
 					CORE_DATABASE_URL: inject("coreDatabaseUrl"),
 					ORGANIZATION_INTERACTION_PILOT: "interaction-pilot",
 					ORGANIZATION_DISPATCH_SHADOW: "interaction-pilot,other-organization",
-					TEDI_MEMORY_OWNER_PILOT: "fictional-tedi-memory",
 					WORKSPACE_PI_DURABLE_PILOT: "all",
-					WORKSPACE_CONVERSATION_PILOT: JSON.stringify([
-						"org_test",
-						"11111111-1111-4111-8111-111111111111",
-					]),
-					WORKSPACE_SKILL_COLLABORATION_PILOT:
-						"org_test/skill-collaboration-pilot",
 					CHANGE_RECORD_SIGNING_KEY: signingKey,
 				},
 				durableObjects: {

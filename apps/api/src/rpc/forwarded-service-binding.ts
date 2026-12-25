@@ -142,35 +142,3 @@ export function readServiceBindingAgentIdentity(context: BaseContext): void {
 	}
 	readGatewayAgentIdentityHeaders(context);
 }
-
-export async function bindExchangedToken(
-	context: BaseContext,
-	exchangedToken: string,
-	path: readonly string[],
-): Promise<void> {
-	const { verifyForwardedExchangedToken } =
-		await import("../services/token-exchange-broker");
-	let claims: Awaited<ReturnType<typeof verifyForwardedExchangedToken>>;
-	try {
-		claims = await verifyForwardedExchangedToken(
-			context,
-			exchangedToken,
-			path.join("/"),
-		);
-	} catch (error) {
-		if (error instanceof Error && error.name === "TokenExchangeRefused")
-			throw createError(ErrorCodes.UNAUTHORIZED, error.message);
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"Exchanged token verification is temporarily unavailable",
-			error,
-		);
-	}
-	context.exchangedToken = {
-		jti: claims.jti,
-		subject: claims.sub,
-		actorChain: claims.actorChain,
-		scopes: claims.scopes,
-	};
-	context.tediScopes = claims.scopes;
-}

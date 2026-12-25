@@ -7,7 +7,6 @@ import {
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { purgeWorkspaceDocuments } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
-import { purgeWorkspaceSkillCollaboration } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
 import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
 import type { SqlActivityRecords } from "./activity-records";
 import { withWorkspaceCoreStore } from "./core-store";
@@ -64,7 +63,6 @@ export function createWorkspaceOutputQuery(host: Host) {
 					await host.projection.published();
 					const outputIds = host.ctx.storage.transactionSync(() => {
 						const purgedIds = purgeWorkspaceDocuments(host.db, scope);
-						purgeWorkspaceSkillCollaboration(host.db, scope);
 						host.store.delete("pending-output-projections");
 						for (const [key] of host.ctx.storage.kv.list({
 							prefix: "output-excerpt:",

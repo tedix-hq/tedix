@@ -46,15 +46,11 @@ export function ownedTediMemory(
 export async function moveTediMemory(
 	env: WorkspaceEnv,
 	organizationId: string,
-	action: "import" | "abort" | "restore",
+	action: "abort" | "restore",
 	operatorId: string,
 ) {
 	if (!operatorId.trim())
 		throw new Error("A tedi memory move names its operator");
-	if (action === "import" && env.TEDI_MEMORY_OWNER_PILOT !== organizationId)
-		throw new Error(
-			"This organization is not selected for the tedi memory owner store",
-		);
 	const { moveTediMemory } = await import("./tedi-memory-move");
 	return moveTediMemory(env, organizationId, action, operatorId);
 }

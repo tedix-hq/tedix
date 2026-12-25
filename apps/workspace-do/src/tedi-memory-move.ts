@@ -1,7 +1,6 @@
 import { createCoreStore } from "@tedix/db/core-store/client";
 import {
 	abortTediMemoryImport,
-	importTediMemoryToOwner,
 	restoreTediMemoryToShared,
 } from "@tedix/db/queries/tedi-memory-move/mutations";
 import type { TediMemoryOwnerPort } from "@tedix/db/queries/tedi-memory-move/types";
@@ -52,7 +51,7 @@ export function createTediMemoryOwnerPort(
 export async function moveTediMemory(
 	env: WorkspaceEnv,
 	organizationId: string,
-	action: "import" | "abort" | "restore",
+	action: "abort" | "restore",
 	operatorId: string,
 ) {
 	const actor = `operator:${operatorId}`;
@@ -61,8 +60,6 @@ export async function moveTediMemory(
 	try {
 		const input = { organizationId, actor, shared: core.db, owner: port };
 		switch (action) {
-			case "import":
-				return await importTediMemoryToOwner(input);
 			case "abort":
 				return await abortTediMemoryImport(input);
 			case "restore":

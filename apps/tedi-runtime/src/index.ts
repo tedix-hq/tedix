@@ -39,12 +39,6 @@ import {
 	MASTER_KEY_FINGERPRINT_PATH,
 } from "./master-key-fingerprint";
 import { targetsInternalRoute } from "./internal-route";
-import {
-	isSessionObjectivePilotTarget,
-	SESSION_OBJECTIVE_PILOT_PATH,
-} from "./session-objective-pilot";
-import { isTelegramSecretPilotTarget } from "@tedix/db/utils/telegram-secret-pilot";
-import { TELEGRAM_SECRET_PILOT_PATH } from "./telegram-secret-pilot";
 import { PRIVATE_DELEGATION_CHECK_PATH } from "./private-delegation-check";
 import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
 import { TEDI_MCP_SCOPES } from "@tedix/mcp-shared/auth/scopes";
@@ -421,18 +415,6 @@ const worker = {
 		// by `/hooks/chat-stream`. Keeping the gate inside the DO means the
 		// secret never crosses the Worker bundle boundary.
 		if (isAdmin) {
-			if (url.pathname === SESSION_OBJECTIVE_PILOT_PATH) {
-				if (!isServiceBinding(request.headers))
-					return new Response("Forbidden", { status: 403 });
-				if (!isSessionObjectivePilotTarget(env, tedi.orgId, tedi.id))
-					return new Response("Not Found", { status: 404 });
-			}
-			if (url.pathname === TELEGRAM_SECRET_PILOT_PATH) {
-				if (!isServiceBinding(request.headers))
-					return new Response("Forbidden", { status: 403 });
-				if (!isTelegramSecretPilotTarget(env, tedi.orgId, tedi.id))
-					return new Response("Not Found", { status: 404 });
-			}
 			if (
 				url.pathname === PRIVATE_DELEGATION_CHECK_PATH &&
 				!isServiceBinding(request.headers)

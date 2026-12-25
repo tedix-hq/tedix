@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { and, eq } from "drizzle-orm";
 import { env } from "cloudflare:workers";
 import { onTestFinished } from "vite-plus/test";
-import { executeWorkspaceSkillCollaboration } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import { executeCoreSkillCollaboration } from "@tedix/db/queries/os-workspaces/skill-collaboration";
 import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { coreStore } from "@tedix/db/core-store/dialect";
@@ -28,11 +28,6 @@ import {
 	osOutputs,
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
-import {
-	osWorkspaceSkillDraftGrants,
-	osWorkspaceSkillDraftProposals,
-	tenantShareSkillReadGrants,
-} from "@tedix/db/tenant-store/skill-collaboration-schema";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -47,15 +42,7 @@ export function workspaceOutputFixture(
 	const objectSql = new DatabaseSync(":memory:");
 	objectSql.exec("CREATE TABLE organizations(id TEXT PRIMARY KEY)");
 	objectSql.exec(
-		schemaDdl(
-			osWorkspaces,
-			osOutputs,
-			osOutputRevisions,
-			osWorkspaceResources,
-			osWorkspaceSkillDraftGrants,
-			osWorkspaceSkillDraftProposals,
-			tenantShareSkillReadGrants,
-		),
+		schemaDdl(osWorkspaces, osOutputs, osOutputRevisions, osWorkspaceResources),
 	);
 	const objectStorage = createDurableSqliteFixture(objectSql);
 	const tenant = createTenantStoreDb(objectStorage);
@@ -88,7 +75,7 @@ export function workspaceOutputFixture(
 		DocumentTransferRuntime &
 		WorkspaceSkillCollaborationRuntime = {
 		workspaceSkillCollaboration: (scope, query) =>
-			executeWorkspaceSkillCollaboration(tenant, scope, query),
+			executeCoreSkillCollaboration(core, scope, query),
 		async prepareDocumentTransfer(scope, transfer) {
 			await initialize(scope);
 			const key = `${scope.organizationId}:${transfer.transferId}`;

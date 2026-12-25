@@ -266,7 +266,7 @@ describe("tool projection", () => {
 	});
 
 	it("keeps retired and RPC-only endpoints out of full, router and explicit repair plans", () => {
-		const retired = ["tokenExchange/exchange", "plugins/events/emit"];
+		const retired = ["cognitiveRuntime/getTurnMemory", "plugins/events/emit"];
 		const rpcOnly = [
 			"workItems/closeoutDelegated",
 			"workItems/copySettledAttemptSteps",
@@ -291,10 +291,10 @@ describe("tool projection", () => {
 
 	it("prunes retired RPC tools once and preserves active and external bindings", async () => {
 		const fixture = await makeFixture([
-			rpcTool("old_exchange_name", "tokenExchange/exchange"),
+			rpcTool("old_exchange_name", "tokenExchange/revoke"),
 			rpcTool("events_emit", "plugins/events/emit"),
 			rpcTool("track_widget_lifecycle", "analytics/trackWidgetLifecycle"),
-			rpcTool("external_exchange", "tokenExchange/exchange", {
+			rpcTool("external_exchange", "tokenExchange/revoke", {
 				config: { transport: "external" },
 			}),
 		]);

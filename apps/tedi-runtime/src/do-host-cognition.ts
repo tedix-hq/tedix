@@ -84,12 +84,10 @@ export abstract class AgentTediDOCognitionMethods extends AgentTediDOMemoryMetho
 
 	protected async loadTelegramChannel(
 		tediId: string,
-		orgId?: string,
 	): Promise<TelegramChannelLike | null> {
 		return runtimeParentTurns.loadTelegramChannel.call(
 			this.parentTurnsHost(),
 			tediId,
-			orgId,
 		);
 	}
 

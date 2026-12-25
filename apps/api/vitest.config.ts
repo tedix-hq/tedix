@@ -289,7 +289,6 @@ const postgresTests = [
 	"src/services/skill-scheduler.test.ts",
 	"src/services/support-email.test.ts",
 	"src/services/tenant-behavioral-eval-archive.test.ts",
-	"src/services/token-exchange-broker.test.ts",
 	"src/services/tool-schema-sync-incremental.test.ts",
 	"src/services/tool-schema-sync.test.ts",
 	"src/services/voice-billing.test.ts",

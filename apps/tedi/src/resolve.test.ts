@@ -55,13 +55,8 @@ const tedi = {
 
 const DB = {} as D1Database;
 
-function resolve(masterKey?: string, telegramSecretPilot?: string) {
-	return resolveTedi(
-		{ DB, TELEGRAM_SECRET_PILOT: telegramSecretPilot },
-		"cto.tedi.tedix.dev",
-		"production",
-		masterKey,
-	);
+function resolve(masterKey?: string) {
+	return resolveTedi({ DB }, "cto.tedi.tedix.dev", "production", masterKey);
 }
 
 describe("resolveTedi", () => {
@@ -114,18 +109,6 @@ describe("resolveTedi", () => {
 		mocks.getRuntimeProfileById.mockResolvedValue({ config: {} });
 
 		expect(await resolve()).toMatchObject({ workstationEgress: null });
-	});
-
-	it("stops serving the shared Telegram token when the tedi enters the pilot", async () => {
-		mocks.getAllTediSecrets.mockResolvedValue([
-			{ name: "TELEGRAM_BOT_TOKEN", encryptedValue: "telegram-ciphertext" },
-		]);
-		mocks.decryptTediSecret.mockResolvedValue("shared-token");
-
-		expect(await resolve("master-key")).toMatchObject({
-			secrets: { TELEGRAM_BOT_TOKEN: "shared-token" },
-		});
-		expect((await resolve("master-key", "org-1:tedi-1"))?.secrets).toEqual({});
 	});
 
 	it("rejects an undecryptable secret without exposing private details", async () => {

@@ -723,8 +723,6 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		);
 	}
 
-	private sessionObjectivePilotInstanceId?: string;
-
 	override async onRequest(request: Request): Promise<Response> {
 		return withCoreStore(
 			this.env,

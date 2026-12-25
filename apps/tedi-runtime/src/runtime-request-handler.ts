@@ -5,7 +5,10 @@ import {
 	manageBrowserLoginSession,
 	readBrowserTakeoverStatus,
 } from "./request-browser-admin";
-import { handlePilotRequest } from "./request-pilots";
+import {
+	handlePrivateDelegationCheck,
+	PRIVATE_DELEGATION_CHECK_PATH,
+} from "./private-delegation-check";
 import {
 	readChatHistory,
 	readEmbeddedTranscript,
@@ -45,8 +48,8 @@ export async function handleRuntimeRequest(
 	request: Request,
 ): Promise<Response> {
 	const url = new URL(request.url);
-	const pilot = handlePilotRequest(host, request, url);
-	if (pilot) return pilot;
+	if (url.pathname === PRIVATE_DELEGATION_CHECK_PATH)
+		return handlePrivateDelegationCheck(request, host.ctx, host.env);
 	// `/__internal/*` and `/debug/*` are this DO's privileged control surface. The Worker edge
 	// refuses an untrusted caller before the DO wakes, but the DO's `fetch` is
 	// reachable by anything holding the `TEDI_AGENT` binding and by any later

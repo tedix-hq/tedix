@@ -22,22 +22,14 @@ import type { ChangeRecordQuery } from "./accountability-adapter";
 import type { runWorkspaceRecoveryDrill } from "./workspace-recovery-drill";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
 import type { Message } from "@earendil-works/pi-ai";
-import type { ConversationProjection } from "./conversation-projection";
 import type { WorkspaceCurrentOutput } from "./app-output-read";
 import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
-import type {
-	SkillCollaborationMoveAction,
-	SkillCollaborationMoveReport,
-	SkillCollaborationWorkspaceParity,
-} from "./workspace-skill-collaboration-parity";
 import type {
 	OutputQuery,
 	OutputQueryResult,
 	OutputTransferResult,
 	DocumentTransferRuntime,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import type { FeedOwnerReadout } from "./feed-owner-store";
-import type { CalendarOwnerReadout } from "./calendar-owner-store";
 import type { TenantStoreImportRow } from "@tedix/db/tenant-store/store";
 import type { PersonalHomeRuntime } from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
 import type {
@@ -105,21 +97,6 @@ export interface WorkspaceRpc
 		DocumentTransferRuntime,
 		AgentBrowserChatRuntime,
 		PersonalHomeRuntime {
-	syncFeedOwnerStore(
-		scope: WorkspaceScope,
-	): Promise<FeedOwnerReadout | "disabled">;
-	syncCalendarOwnerStore(
-		scope: WorkspaceScope,
-	): Promise<CalendarOwnerReadout | "disabled">;
-	readKernelConversationProjection(
-		scope: WorkspaceScope,
-		input: {
-			conversationId: string;
-			userId: string;
-			includePins: boolean;
-			includePolicy?: boolean;
-		},
-	): Promise<ConversationProjection | "disabled" | null>;
 	readOwnSchemaVersion(): {
 		objectId: string;
 		version: number;
@@ -187,14 +164,6 @@ export interface WorkspaceRpc
 		outputId: string,
 	): Promise<void>;
 	workspaceSkillCollaboration: WorkspaceSkillCollaborationRuntime["workspaceSkillCollaboration"];
-	moveWorkspaceSkillCollaboration(
-		scope: WorkspaceScope,
-		action: SkillCollaborationMoveAction,
-		operatorId: string,
-	): Promise<SkillCollaborationMoveReport>;
-	reportWorkspaceSkillCollaborationParity(
-		scope: WorkspaceScope,
-	): Promise<SkillCollaborationWorkspaceParity>;
 	outputQuery<K extends OutputQuery["op"]>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,

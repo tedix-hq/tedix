@@ -210,9 +210,6 @@ export const apiRouter = {
 	poppyAgent: lazyRouter(() =>
 		import("./poppy-agent").then((m) => m.poppyAgentContractRouter),
 	),
-	tokenExchange: lazyRouter(() =>
-		import("./token-exchange").then((m) => m.tokenExchangeContractRouter),
-	),
 	workAgentSessions: lazyRouter(() =>
 		import("./work-agent-sessions").then(
 			(m) => m.workAgentSessionsContractRouter,

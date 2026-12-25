@@ -152,28 +152,3 @@ export async function listWorkspaceOutputIndexRevisionAccess(
 	if (!first) return [];
 	return rest.length ? (await db.batch([first, ...rest])).flat() : await first;
 }
-
-/**
- * One workspace's current index rows in library order (newest change first,
- * then output id). Pilot parity compares these with the owner store.
- */
-export async function listWorkspaceOutputIndexCurrent(
-	db: DbQueryClient,
-	params: { organizationId: string; workspaceId: string; limit?: number },
-): Promise<WorkspaceOutputIndexRow[]> {
-	return db
-		.select()
-		.from(workspaceOutputIndex)
-		.where(
-			and(
-				eq(workspaceOutputIndex.organizationId, params.organizationId),
-				eq(workspaceOutputIndex.workspaceId, params.workspaceId),
-				eq(workspaceOutputIndex.isCurrent, 1),
-			),
-		)
-		.orderBy(
-			desc(workspaceOutputIndex.updatedAt),
-			desc(workspaceOutputIndex.outputId),
-		)
-		.limit(Math.min(Math.max(params.limit ?? 500, 1), 1_000));
-}

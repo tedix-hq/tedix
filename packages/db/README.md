@@ -383,7 +383,8 @@ Postgres, shared writes hold a per-organization advisory lock in shared mode
 and route changes hold it alone, so a route change waits for writes already
 in flight. Restoring keeps
 the owner rows, read-only, and reports rows of tedis since deleted from the
-shared store.
+shared store. The internal binding exposes only the abort and the restore; no
+deployed path starts an import.
 
 ## Development
 

@@ -30,23 +30,6 @@ export async function listKernelConversationGrants(
 		.limit(input.limit ?? 50);
 }
 
-export async function hasKernelConversationGrants(
-	db: DbQueryClient,
-	input: { organizationId: string; conversationId: string },
-): Promise<boolean> {
-	const [grant] = await db
-		.select({ id: grants.id })
-		.from(grants)
-		.where(
-			and(
-				eq(grants.organizationId, input.organizationId),
-				eq(grants.conversationId, input.conversationId),
-			),
-		)
-		.limit(1);
-	return grant !== undefined;
-}
-
 /** Every grant row of each conversation in `conversationIds`, grouped by conversation. */
 export async function listKernelConversationGrantsByConversation(
 	db: DbClient,

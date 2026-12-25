@@ -80,7 +80,6 @@ const SAFE_FAILURE_NAMES: ReadonlySet<string> = new Set([
 	"BrowserBudgetExceededError",
 	"WorkspacePathError",
 	"ChatTurnReceiptError",
-	"SessionObjectiveDeniedError",
 	"DelegationStateDeniedError",
 ]);
 

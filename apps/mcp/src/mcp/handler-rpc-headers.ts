@@ -15,7 +15,6 @@ import {
 	TEDIX_TRACE_BUNDLE_META_KEY,
 	metaString,
 } from "./handler-request-context";
-import { attachExchangedToken } from "./token-exchange-pilot";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
 
@@ -233,27 +232,10 @@ export async function buildRpcToolHeaders(
 	applyWorkflowExecutionHeaders(headers, ctx.callerIdentity, {
 		includeTedixProvenance: true,
 	});
-	// Token exchange pilot (off unless TOKEN_EXCHANGE_PILOT is "on"): a
-	// tedi's RPC call carries a one-call token narrowed to this tool.
-	if (transport === "rpc")
-		await attachExchangedToken({
-			env: ctx.env,
-			endpoint,
-			toolId: ctx.toolId,
-			config: config as unknown as Record<string, unknown>,
-			mcpConfig: ctx.appMetadata?.mcpConfig as
-				| Record<string, unknown>
-				| undefined,
-			readOnlyHint: ctx.readOnlyHint,
-			callerOrganizationId: ctx.callerIdentity?.organizationId,
-			headers,
-			serviceBinding: true,
-			signal: ctx.signal,
-		});
 	// An approved Home write: governance verified the receipt for exactly
 	// this tool and these arguments. Delegate only the scopes this tool
 	// requires, for this one request; apps/api still runs its guard and
-	// tenant and member checks. An exchanged token keeps narrowing instead.
+	// tenant and member checks.
 	if (
 		ctx.callerIdentity?.authType === "service" &&
 		ctx.callerIdentity.kernel === true &&

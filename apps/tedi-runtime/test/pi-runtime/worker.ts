@@ -1,13 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
-	handleSessionObjectivePilot,
-	SESSION_OBJECTIVE_PILOT_PATH,
-} from "../../src/session-objective-pilot";
-import {
-	handleTelegramSecretPilot,
-	TELEGRAM_SECRET_PILOT_PATH,
-} from "../../src/telegram-secret-pilot";
-import {
 	handlePrivateDelegationCheck,
 	PRIVATE_DELEGATION_CHECK_PATH,
 } from "../../src/private-delegation-check";
@@ -82,27 +74,14 @@ interface State {
 	stall: boolean;
 }
 export class PiRuntimeFixture extends Agent<Cloudflare.Env, State> {
-	private pilotInstanceId?: string;
 	override onRequest(request: Request) {
 		const { pathname } = new URL(request.url);
-		if (pathname === TELEGRAM_SECRET_PILOT_PATH)
-			return handleTelegramSecretPilot(request, this.ctx, {
-				SECRETS_MASTER_KEY: request.headers.get("X-Fixture-Master-Key"),
-				TELEGRAM_SECRET_PILOT: "fixture-org:fixture-tedi",
-			});
 		if (pathname === PRIVATE_DELEGATION_CHECK_PATH)
 			return handlePrivateDelegationCheck(request, this.ctx, {
 				SECRETS_MASTER_KEY: "pi-native-fixture-token",
 				GIT_SHA: "fixture-sha",
 			});
-		if (pathname !== SESSION_OBJECTIVE_PILOT_PATH)
-			return super.onRequest(request);
-		return handleSessionObjectivePilot(
-			request,
-			this.ctx,
-			{ ...this.env, SESSION_OBJECTIVE_PILOT: "fixture-org:fixture-tedi" },
-			() => (this.pilotInstanceId ??= crypto.randomUUID()),
-		);
+		return super.onRequest(request);
 	}
 
 	initialState: State = {

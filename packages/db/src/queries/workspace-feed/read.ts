@@ -32,9 +32,6 @@ export const getWorkspaceOutputIndexRevision: typeof outputIndexRead.getWorkspac
 export const getWorkspaceOutputLocation: typeof outputIndexRead.getWorkspaceOutputLocation =
 	(db, params) => outputIndexRead.getWorkspaceOutputLocation(db, params);
 
-export const listWorkspaceOutputIndexCurrent: typeof outputIndexRead.listWorkspaceOutputIndexCurrent =
-	(db, params) => outputIndexRead.listWorkspaceOutputIndexCurrent(db, params);
-
 export const listWorkspaceOutputIndexRevisionAccess: typeof outputIndexRead.listWorkspaceOutputIndexRevisionAccess =
 	(db, params) =>
 		outputIndexRead.listWorkspaceOutputIndexRevisionAccess(db, params);

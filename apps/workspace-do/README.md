@@ -203,35 +203,9 @@ the image bytes are loaded for the model request.
   require membership in a project workspace.
   `ownedTediMemory` serves an organization's tedi memory documents once they
   have moved to its owner object. `moveTediMemory(organizationId, action,
-  operatorId)` is the operator port: `import` (only for the organization named
-  in `TEDI_MEMORY_OWNER_PILOT`), `abort` and `restore`. Each returns the
+  operatorId)` is the operator port: `abort` stops an unfinished
+  import and `restore` copies the rows back to core. Each returns the
   parity report; see `packages/db/README.md`.
-  To compare the skill collaboration copies, authorized operators use
-  `reportOrganizationSkillCollaborationParity(organizationId, operatorId)` or
-  `reportWorkspaceSkillCollaborationParity(scope, operatorId)` through this
-  internal binding. The caller must authorize and audit the operator and
-  scope before invoking either method. Leave the pilot switch off for the
-  baseline. The report returns authority, row counts and content hashes for
-  each of the three tables, without returning rows or changing ownership.
-  Organization totals and hashes cover only the successfully compared
-  workspaces, in workspace ID order. Check `coverage.complete`, confirm the
-  workspace inventory independently, and check `parity` before relying on the
-  totals. An empty inventory cannot pass parity. A workspace that exceeds the
-  row limits, is missing, or cannot be read is listed without table data.
-  This is a series of reads, so use the approved traffic fence when comparing
-  receipts across a drill. Starting a workspace object can run its normal
-  startup maintenance; the report itself does not initialize, import or
-  change skill collaboration data.
-  `moveOrganizationSkillCollaboration(organizationId, action, operatorId)`
-  runs the skill drafts pilot (draft grants, draft proposals and share-skill
-  read grants, which move as one family) over every workspace of one
-  organization. `parity` reports row counts and content hashes per table,
-  core against the owner store, per workspace and for the organization.
-  `import` (only when `WORKSPACE_SKILL_COLLABORATION_PILOT` names the
-  organization) copies core rows in and makes the owner authoritative.
-  `restore` copies owner rows back to core and returns authority to core
-  only when parity then matches; it keeps the owner rows, deletes nothing in
-  core, and blocks automatic cutover until the next `import`.
 - WebSocket: forward the upgrade to `InternalEntrypoint.fetch` with
   `X-Workspace-Org`, `X-Workspace-Id`, `X-Workspace-Actor-Id` and a path
   ending in `/subscribe`. Frames follow `src/wire.ts`: the client sends

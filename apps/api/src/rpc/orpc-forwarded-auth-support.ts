@@ -156,7 +156,6 @@ export function isUnattributedMcpBootstrapRead(
 		!context.externalAgentPrincipalId &&
 		!context.approvedToolUserId &&
 		!context.headers.has("X-Tedix-Mcp-Tool-Id") &&
-		!context.exchangedToken &&
 		(path.join("/") === "apps/getBySlugWithTools" ||
 			path.join("/") === "externalAgentIdentity/resolveSessionAuth")
 	);

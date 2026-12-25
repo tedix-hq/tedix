@@ -18,7 +18,6 @@ import {
 } from "./forwarded-mcp-user";
 import {
 	bindApprovedToolUser,
-	bindExchangedToken,
 	bindForwardedMcpUser,
 	bindWorkloadExchange,
 	hasVerifiedForwardedMcpUser,
@@ -153,20 +152,6 @@ export const withAuth = base.middleware(async (options, input) => {
 		const approvedToolUser = context.headers.get("X-Tedix-Approved-Tool-User");
 		if (approvedToolUser) await bindApprovedToolUser(context, approvedToolUser);
 		readServiceBindingAgentIdentity(context);
-		// Token exchange pilot: a forwarded exchanged token must verify for this
-		// exact procedure and then narrows the call to its scopes. With the
-		// pilot off the header is ignored and nothing changes.
-		const exchangedToken = context.headers.get("X-Tedix-Exchanged-Token");
-		// A nested in-process call reuses the context; its token is already
-		// consumed and keeps narrowing the inner call.
-		if (
-			exchangedToken &&
-			!context.exchangedToken &&
-			(context.env as CloudflareEnv & { TOKEN_EXCHANGE_PILOT?: string })
-				.TOKEN_EXCHANGE_PILOT === "on"
-		) {
-			await bindExchangedToken(context, exchangedToken, options.path);
-		}
 		return next({ context });
 	}
 

@@ -26,8 +26,6 @@ import {
 } from "./runtime-parent-identity";
 import { resolveGovernedStepCeiling } from "./tedi-governance";
 import { selectTelegramMessengerConfig } from "./telegram-config";
-import { ownerLocalTelegramChannel } from "./telegram-secret-pilot";
-import { isTelegramSecretPilotTarget } from "@tedix/db/utils/telegram-secret-pilot";
 import { FINAL_STEP_STOP_RULE } from "./turn-model-selection";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { parentTurnIdentity } from "./parent-turn-identity";
@@ -124,28 +122,13 @@ export const runtimeParentTurns = {
 	async nativeTelegram(
 		this: RuntimeParentTurnsHost,
 	): Promise<PiTelegram | null> {
-		const { orgId, tediId } = this.state;
-		if (
-			(!orgId || !tediId) &&
-			"TELEGRAM_SECRET_PILOT" in this.env &&
-			this.env.TELEGRAM_SECRET_PILOT
-		)
-			return null;
-		const ownerLocal = isTelegramSecretPilotTarget(this.env, orgId, tediId);
 		const selected = selectTelegramMessengerConfig(
-			ownerLocal
-				? await ownerLocalTelegramChannel(
-						this.ctx.storage,
-						this.env,
-						{ orgId, tediId },
-						this.state.telegramChannel,
-					)
-				: (this.state.telegramChannel ?? undefined),
+			this.state.telegramChannel ?? undefined,
 			this.env as { TELEGRAM_WEBHOOK_SECRET?: string },
 			this.state.slug || this.state.tediId || "tedi",
 		);
 		if (!selected) return null;
-		const key = `${ownerLocal}|${selected.token}|${selected.userName}|${selected.secretToken}`;
+		const key = `${selected.token}|${selected.userName}|${selected.secretToken}`;
 		if (this.nativeTelegramConfigKey === key)
 			return this.nativeTelegramInstance;
 		this.nativeTelegramInstance = new PiTelegram(
@@ -183,7 +166,6 @@ export const runtimeParentTurns = {
 				token: selected.token,
 				userName: selected.userName,
 				secretToken: selected.secretToken ?? "",
-				ownerLocal,
 			},
 		);
 		this.nativeTelegramConfigKey = key;

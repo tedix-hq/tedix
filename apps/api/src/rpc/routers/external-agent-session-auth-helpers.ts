@@ -69,14 +69,3 @@ export async function verifyM2mBindingToken(
 		expiresAt: payload.exp,
 	};
 }
-
-// The private API overlay selects one organization for the guarded pilot.
-export function routeMcpAttributionToLogs(
-	env: CloudflareEnv,
-	organizationId: string,
-): boolean {
-	return (
-		(env as { MCP_ATTRIBUTION_LOGS_PILOT_ORG?: string })
-			.MCP_ATTRIBUTION_LOGS_PILOT_ORG === organizationId
-	);
-}

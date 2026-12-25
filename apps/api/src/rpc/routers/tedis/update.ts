@@ -25,12 +25,10 @@ import {
 } from "./helpers";
 import { requireOrgId } from "../../org-scope";
 import { materializeManagedAppAssignments } from "./identity-provisioning";
-import { writePilotTelegramToken } from "./telegram-secret-pilot";
 import {
-	isTelegramSecretPilotTarget,
 	TELEGRAM_SECRET_NAME,
 	withoutTelegramToken,
-} from "@tedix/db/utils/telegram-secret-pilot";
+} from "@tedix/db/utils/telegram-secret";
 
 export const updateTediProcedure = authedTedisOs.update
 	.use(AUTHZ.tedisAppsWrite)
@@ -117,34 +115,25 @@ export const updateTediProcedure = authedTedisOs.update
 			const telegram = channelsObj?.telegram;
 			const token = telegram?.botToken;
 			const masterKey = context.env.SECRETS_MASTER_KEY;
-			const ownerLocal = isTelegramSecretPilotTarget(
-				context.env,
-				existingTedi.organizationId,
-				tediId,
-			);
 			if (
 				telegram &&
 				typeof token === "string" &&
 				token &&
 				!token.includes("…")
 			) {
-				if (ownerLocal) {
-					await writePilotTelegramToken(context, existingTedi, token);
-				} else {
-					if (!masterKey)
-						throw createError(
-							ErrorCodes.INTERNAL_SERVER_ERROR,
-							"Secrets encryption not configured. SECRETS_MASTER_KEY is missing.",
-						);
-					await upsertTediSecret(
-						context.db,
-						tediId,
-						TELEGRAM_SECRET_NAME,
-						await encryptTediSecret(masterKey, tediId, token),
-						null,
-						null,
+				if (!masterKey)
+					throw createError(
+						ErrorCodes.INTERNAL_SERVER_ERROR,
+						"Secrets encryption not configured. SECRETS_MASTER_KEY is missing.",
 					);
-				}
+				await upsertTediSecret(
+					context.db,
+					tediId,
+					TELEGRAM_SECRET_NAME,
+					await encryptTediSecret(masterKey, tediId, token),
+					null,
+					null,
+				);
 			}
 			updateData.channels = telegram
 				? { ...channelsObj, telegram: withoutTelegramToken(telegram) }

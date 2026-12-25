@@ -93,8 +93,6 @@ export function channelsHost(parent: AgentTediDO): RuntimeChannelsHost {
 export function requestHost(parent: AgentTediDO): RuntimeRequestHost {
 	return {
 		handlePoppy: (request) => parent["poppy"].handle(request),
-		sessionObjectivePilotInstance: () =>
-			(parent["sessionObjectivePilotInstanceId"] ??= crypto.randomUUID()),
 		hintsFromHeaders: (...args) => parent["hintsFromHeaders"](...args),
 		ensureIdentity: (...args) => parent["ensureIdentity"](...args),
 		get state() {

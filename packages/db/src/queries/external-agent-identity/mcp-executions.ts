@@ -7,14 +7,10 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { getLogStores } from "../../log-stores";
 import { type ExternalAgentAttribution } from "../../schema/external-agent-identity";
 import {
-	insertMcpAttributionInLogs,
 	readExternalAgentAttributionByKey,
 	readExternalAgentMcpAttributionBeforeWrite,
-	requireMcpAttributionLogs,
-	reserveCoreMcpAttributionKey,
 	stableAttributionJson,
 } from "./attribution";
 import { ExternalAgentIdentityError } from "./errors";
@@ -32,7 +28,6 @@ export async function recordVerifiedExternalAgentMcpExecution(
 		occurredAt: string;
 		requestStartedAt?: string;
 	},
-	routeMcpToLogs = false,
 ): Promise<ExternalAgentAttribution> {
 	// A credential can expire or rotate while an authenticated request runs.
 	const authorizationTime = input.requestStartedAt ?? input.occurredAt;
@@ -110,55 +105,19 @@ export async function recordVerifiedExternalAgentMcpExecution(
 				),
 			),
 		);
-	const insertCore = async () => {
+	let existing = await readExternalAgentMcpAttributionBeforeWrite(
+		db,
+		key,
+		input.occurredAt,
+	);
+	if (!existing) {
 		const [inserted] = await db
 			.insert(externalAgentAttributions)
 			.select(authorized)
 			.onConflictDoNothing()
 			.returning();
-		return inserted;
-	};
-	// A routed insert is conflict-checked on the active partition itself, so
-	// the pre-read skips it. A core insert needs no partition read for a recent
-	// occurrence. A conflict or an empty insert falls back to the full read
-	// below.
-	let existing = await readExternalAgentMcpAttributionBeforeWrite(
-		db,
-		key,
-		input.occurredAt,
-		routeMcpToLogs,
-		routeMcpToLogs ? getLogStores(db)?.logs : undefined,
-	);
-	if (!existing) {
-		let routed = false;
-		if (!routeMcpToLogs) {
-			const inserted = await insertCore();
-			if (inserted) return inserted;
-		} else if ((await authorized.limit(1))[0]) {
-			routed = true;
-			const logs = requireMcpAttributionLogs(db);
-			// A gateway receipt with an immutable review context is authority-bearing.
-			if ("reputationContext" in metadata) {
-				if (await reserveCoreMcpAttributionKey(logs, key)) {
-					const inserted = await insertCore();
-					if (inserted) return inserted;
-				}
-			} else {
-				const inserted = await insertMcpAttributionInLogs(logs, {
-					...key,
-					id: input.id,
-					sessionId: input.sessionId,
-					workItemId: null,
-					metadata,
-					occurredAt: input.occurredAt,
-				});
-				if (inserted) return inserted;
-			}
-		}
+		if (inserted) return inserted;
 		existing = await readExternalAgentAttributionByKey(db, key);
-		if (routed && !existing) {
-			throw new Error("MCP attribution destination did not commit a receipt");
-		}
 	}
 	if (
 		existing?.sessionId === input.sessionId &&

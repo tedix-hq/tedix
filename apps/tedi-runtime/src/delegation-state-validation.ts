@@ -7,9 +7,18 @@ import { TEDI_CAREER_STAGES } from "@tedix/api-contract/schemas/tedi-career-stag
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type { TediEntrustmentRow } from "@tedix/db/schema/earned-delegation-entrustments";
 import type { TediRoleAssignmentRow } from "@tedix/db/schema/earned-delegation-roles";
-import type { SessionObjectiveAccess } from "./session-objective-store-do";
 
-export type Owner = Pick<SessionObjectiveAccess, "orgId" | "tediId">;
+export interface Owner {
+	orgId: string;
+	tediId: string;
+}
+/** Who is calling, and the entitlement it was admitted under. */
+export interface DelegationStateAccess extends Owner {
+	/** Monotonic entitlement epoch from the API admission that sent this call. */
+	entitlementEpoch: number;
+	/** Epoch ms after which the admission no longer holds. */
+	entitlementExpiresAt: number;
+}
 export type RowsByKind = {
 	role: TediRoleAssignmentRow;
 	grant: TediEntrustmentRow;

@@ -1,9 +1,5 @@
 import { sweepWorkspaceSchemaVersions } from "./schema-sweep";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
-import type {
-	SkillCollaborationMoveAction,
-	SkillCollaborationWorkspaceParity,
-} from "./workspace-skill-collaboration-parity";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
 import { archiveDetachedGadgetExecutionOutput } from "./gadget-execution-archive";
@@ -54,18 +50,8 @@ import {
 	ownedTediMemory,
 } from "./workspace-memory-rpc";
 import { outputQuery } from "./workspace-output-rpc";
-import {
-	readKernelConversationProjection,
-	syncCalendarOwnerStore,
-	syncFeedOwnerStore,
-} from "./workspace-projection-rpc";
 import { rehearseStorageRecovery } from "./workspace-recovery-rpc";
 import { personChatsStub, workspaceStub } from "./workspace-service-stubs";
-import {
-	moveOrganizationSkillCollaboration,
-	reportOrganizationSkillCollaborationParity,
-	reportWorkspaceSkillCollaborationParity,
-} from "./workspace-skill-collaboration-rpc";
 
 export class InternalEntrypoint
 	extends OrganizationServiceRpc
@@ -90,18 +76,11 @@ export class InternalEntrypoint
 		return sweepWorkspaceSchemaVersions(this.env, objectIds);
 	}
 
-	syncFeedOwnerStore(scope: WorkspaceScope) {
-		return syncFeedOwnerStore(this.env, scope);
+	/** Work d39083aa: an API released before this one still asks. */
+	readKernelConversationProjection() {
+		return "disabled" as const;
 	}
-	syncCalendarOwnerStore(scope: WorkspaceScope) {
-		return syncCalendarOwnerStore(this.env, scope);
-	}
-	readKernelConversationProjection(
-		scope: WorkspaceScope,
-		input: Parameters<WorkspaceRpc["readKernelConversationProjection"]>[1],
-	) {
-		return readKernelConversationProjection(this.env, scope, input);
-	}
+
 	rehearseStorageRecovery(
 		organizationId: string,
 		agentId: string,
@@ -209,44 +188,6 @@ export class InternalEntrypoint
 		);
 	}
 
-	/** Internal binding only. The caller must authorize and audit the operator and scope. */
-	reportWorkspaceSkillCollaborationParity(
-		requested: WorkspaceScope,
-		operatorId: string,
-	): Promise<SkillCollaborationWorkspaceParity> {
-		return reportWorkspaceSkillCollaborationParity(
-			this.env,
-			requested,
-			operatorId,
-		);
-	}
-
-	reportOrganizationSkillCollaborationParity(
-		organizationId: string,
-		operatorId: string,
-	) {
-		return reportOrganizationSkillCollaborationParity(
-			this.env,
-			this.ctx,
-			organizationId,
-			operatorId,
-		);
-	}
-
-	moveOrganizationSkillCollaboration(
-		organizationId: string,
-		action: SkillCollaborationMoveAction,
-		operatorId: string,
-	) {
-		return moveOrganizationSkillCollaboration(
-			this.env,
-			this.ctx,
-			organizationId,
-			action,
-			operatorId,
-		);
-	}
-
 	outputQuery<K extends OutputOperation>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
@@ -273,13 +214,13 @@ export class InternalEntrypoint
 	}
 
 	/**
-	 * Operator move of one organization's tedi memory: `import` copies the
-	 * shared rows into its owner store and switches when parity passes,
-	 * `abort` stops an unfinished import, `restore` copies back and switches.
+	 * Operator recovery for one organization's tedi memory: `abort` stops an
+	 * unfinished import into its owner store, `restore` copies the rows back
+	 * to the shared store and switches.
 	 */
 	moveTediMemory(
 		organizationId: string,
-		action: "import" | "abort" | "restore",
+		action: "abort" | "restore",
 		operatorId: string,
 	) {
 		return moveTediMemory(this.env, organizationId, action, operatorId);

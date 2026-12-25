@@ -3171,11 +3171,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:tedis.write",
 	},
 	"tedis/inspectRuntimeRecovery": { audience: "platform" },
-	"tedis/runTelegramSecretPilot": {
-		retired: true,
-		audience: "platform",
-		hidden: true,
-	},
 	"tedis/checkPrivateDelegationStore": { scope: "mcp:tedis.write" },
 	"tedis/inspectRuntimeOutbox": { audience: "platform" },
 	"tedis/inspectAgentMemory": { audience: "platform" },
@@ -3732,12 +3727,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"poppyAgent/decideConsent": { hidden: true },
 	"poppyAgent/get": { scope: "mcp:tedis.read" },
 	"poppyAgent/setEnabled": { scope: "mcp:tedis.write" },
-	"tokenExchange/exchange": {
-		retired: true,
-		audience: "service",
-		hidden: true,
-	},
-	"tokenExchange/revoke": { scope: "mcp:settings.admin" },
 	"workAgentSessions/recordOperation": {
 		tool: "record_office_operation",
 		kind: "write",

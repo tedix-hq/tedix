@@ -1,4 +1,3 @@
-import { createWorkspaceOwnerStorePilots } from "./workspace-owner-store-pilots";
 import {
 	WorkspaceOutputAdmin,
 	type WorkspaceOutputAdminDeps,
@@ -6,7 +5,7 @@ import {
 import { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import { createWorkspaceOutputQuery } from "./workspace-output-query";
 import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
-import { WorkspaceSkillCollaborationAdmin } from "./workspace-skill-collaboration-admin";
+import { createWorkspaceSkillCollaboration } from "./workspace-skill-collaboration";
 
 type OutputDependencies = Omit<
 	Parameters<typeof createWorkspaceOutputProjection>[0],
@@ -39,14 +38,9 @@ export function createWorkspaceOutputServices(deps: OutputDependencies) {
 		projection,
 		outputQuery,
 	});
-	const skillCollaborationAdmin = new WorkspaceSkillCollaborationAdmin({
+	const workspaceSkillCollaboration = createWorkspaceSkillCollaboration({
 		...workspace,
-		db,
-		projection,
 		initializeOutputs,
-	});
-	const ownerStorePilots = createWorkspaceOwnerStorePilots({
-		...workspace,
 		writeOutputs: projection.writeOutputs,
 	});
 	const transfers = createWorkspaceOutputTransfers({
@@ -77,8 +71,7 @@ export function createWorkspaceOutputServices(deps: OutputDependencies) {
 		projection,
 		outputQuery,
 		outputAdmin,
-		skillCollaborationAdmin,
-		ownerStorePilots,
+		workspaceSkillCollaboration,
 		transfers,
 	};
 }

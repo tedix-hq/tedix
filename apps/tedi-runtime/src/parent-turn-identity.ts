@@ -26,11 +26,7 @@ import {
 	AGENT_RUNTIME_PROMPT,
 } from "./runtime-tool-guidance";
 import { type TelegramChannelLike } from "./telegram-config";
-import { telegramChannelIsCurrent } from "./telegram-secret-pilot";
-import {
-	isTelegramSecretPilotTarget,
-	TELEGRAM_SECRET_NAME,
-} from "@tedix/db/utils/telegram-secret-pilot";
+import { TELEGRAM_SECRET_NAME } from "@tedix/db/utils/telegram-secret";
 import {
 	composeSystemPrompt,
 	readIdentityFilesWithDiagnostics,
@@ -46,30 +42,22 @@ export const parentTurnIdentity = {
 	 * `tedis.channels` JSON column. Returns the `telegram` sub-config with its
 	 * bot token read from `tedi_secrets`, or `null` when there is none (so the
 	 * caller persists "loaded, none"). Fail-soft: a read/parse error returns null.
-	 * The Telegram secret pilot tedi gets its config without any shared token.
 	 */
 	async loadTelegramChannel(
 		this: RuntimeParentTurnsHost,
 		tediId: string,
-		orgId?: string,
 	): Promise<TelegramChannelLike | null> {
 		const key = identityValue(tediId);
 		if (!key) return null;
-		const pilot = isTelegramSecretPilotTarget(this.env, orgId, key);
 		try {
 			const channels = await getTediRuntimeChannels(coreQueryDb(this.env), key);
 			const parsed =
 				typeof channels === "string" ? JSON.parse(channels) : channels;
 			const stored = (parsed as { telegram?: TelegramChannelLike } | null)
 				?.telegram;
-			// A token never comes from the channels column, even a stale copy.
-			const { botToken: _stale, ...config } = stored ?? {};
-			if (pilot) {
-				return { ...config, tokenAuthority: "owner_local" };
-			}
 			if (!stored) return null;
-			// Only the runtime sets the owner-local marker.
-			const { tokenAuthority: _marker, ...telegram } = config;
+			// A token never comes from the channels column, even a stale copy.
+			const { botToken: _stale, ...telegram } = stored;
 			// The token lives encrypted in `tedi_secrets`; the channels column
 			// never holds it. A missing secret leaves Telegram off.
 			const encrypted = await getTediRuntimeEncryptedSecret(
@@ -88,7 +76,7 @@ export const parentTurnIdentity = {
 			console.warn(`[isolate.telegram] failed to load channels for ${tediId}`, {
 				exception: exceptionTopology(err),
 			});
-			return pilot ? { tokenAuthority: "owner_local" } : null;
+			return null;
 		}
 	},
 	async loadTediGovernance(
@@ -157,10 +145,7 @@ export const parentTurnIdentity = {
 			this.state.systemPromptVersion === AGENT_PROMPT_VERSION &&
 			this.state.identityDiagnostics &&
 			this.state.identityDiagnostics.missingFiles.length === 0 &&
-			telegramChannelIsCurrent(
-				this.state.telegramChannel,
-				isTelegramSecretPilotTarget(this.env, cachedOrgId, cachedTediId),
-			)
+			this.state.telegramChannel !== undefined
 		) {
 			if (
 				!this.state.toolPolicy ||
@@ -232,7 +217,7 @@ export const parentTurnIdentity = {
 		if (tediId !== cachedTediId || orgId !== cachedOrgId) {
 			this.platformClient = null;
 		}
-		const telegramChannel = await this.loadTelegramChannel(tediId, orgId);
+		const telegramChannel = await this.loadTelegramChannel(tediId);
 		const governance = await this.loadTediGovernance(tediId);
 		if (configGeneration !== this.runtimeConfigCache.generation)
 			return this.ensureIdentity(hints);

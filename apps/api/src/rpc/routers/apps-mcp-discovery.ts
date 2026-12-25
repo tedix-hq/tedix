@@ -68,8 +68,7 @@ function isUnattributedAppDiscoveryBinding(context: BaseContext): boolean {
 		!context.descopeUserId &&
 		!context.gatewayEndUserId &&
 		!context.tediId &&
-		!context.externalAgentPrincipalId &&
-		!context.exchangedToken
+		!context.externalAgentPrincipalId
 	);
 }
 

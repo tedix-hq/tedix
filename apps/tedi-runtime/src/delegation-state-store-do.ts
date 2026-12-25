@@ -19,8 +19,8 @@ import {
 	validateDecisionChanges,
 	validateRecord,
 	validateSnapshotRevision,
+	type DelegationStateAccess,
 } from "./delegation-state-validation";
-import type { SessionObjectiveAccess } from "./session-objective-store-do";
 
 export {
 	DelegationStateDeniedError,
@@ -88,7 +88,7 @@ export class DoDelegationStateStore {
 	}
 
 	/** Persist the admission floor before opening a rollbackable state transaction. */
-	private admit(access: SessionObjectiveAccess, now: number): void {
+	private admit(access: DelegationStateAccess, now: number): void {
 		assertOwner(this.owner, access);
 		const { entitlementEpoch, entitlementExpiresAt } = access;
 		assertEntitlement(entitlementEpoch, entitlementExpiresAt, now);
@@ -148,7 +148,7 @@ export class DoDelegationStateStore {
 	}
 
 	read(
-		access: SessionObjectiveAccess,
+		access: DelegationStateAccess,
 		now = Date.now(),
 	): DelegationStateSnapshot {
 		this.admit(access, now);
@@ -162,7 +162,7 @@ export class DoDelegationStateStore {
 	 * The dispatch-time envelope alone cannot prove the setting is still on.
 	 */
 	isCurrentGrant(
-		access: SessionObjectiveAccess,
+		access: DelegationStateAccess,
 		envelope: DelegationAuthorityEnvelope,
 		now = Date.now(),
 		currentOwnerPermission?: {
@@ -241,7 +241,7 @@ export class DoDelegationStateStore {
 
 	/** Apply one already-authorized decision, or provision the initial shadow role. */
 	apply(
-		access: SessionObjectiveAccess,
+		access: DelegationStateAccess,
 		input: {
 			operationId: string;
 			decisionId: string | null;
@@ -294,7 +294,7 @@ export class DoDelegationStateStore {
 	 * replacement object. An initialized object only accepts identical state.
 	 */
 	restore(
-		access: SessionObjectiveAccess,
+		access: DelegationStateAccess,
 		snapshot: DelegationStateSnapshot,
 		currentRevision: number,
 		now = Date.now(),

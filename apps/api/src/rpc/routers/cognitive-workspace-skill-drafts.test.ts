@@ -63,7 +63,7 @@ async function fixture() {
 		('${RESOURCE}','org-fixture','${WS}','tedix','tenant','skill','source','Research','user','owner','2026-01-01','2026-01-01'),
 		('${OTHER_RESOURCE}','org-fixture','${OTHER_WS}','tedix','tenant','skill','source','Research elsewhere','user','owner','2026-01-01','2026-01-01');
 	`);
-	const { objectSql } = workspaceOutputFixture(db);
+	workspaceOutputFixture(db);
 	function client(
 		sub = "agent",
 		role = "member",
@@ -102,7 +102,7 @@ async function fixture() {
 	const owner = client("owner", "owner");
 	const agent = client();
 	const grant = () => owner.set(grantInput());
-	return { engine, objectSql, client, owner, agent, grant };
+	return { engine, client, owner, agent, grant };
 }
 
 describe("workspace skill draft grants", () => {
@@ -219,17 +219,18 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("denies expired or malformed grants", async () => {
-		const { agent, grant, objectSql } = await fixture();
+		const { agent, grant, engine } = await fixture();
 		await grant();
-		const setExpiry = objectSql.prepare(
-			"UPDATE os_workspace_skill_draft_grants SET expires_at=?",
-		);
-		setExpiry.run(EXPIRED);
+		const setExpiry = (expiresAt: string) =>
+			engine.exec(
+				`UPDATE os_workspace_skill_draft_grants SET expires_at='${expiresAt}'`,
+			);
+		await setExpiry(EXPIRED);
 		expect((await agent.get(TARGET)).effective).toBe(false);
 		await expect(agent.propose(INPUT)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		setExpiry.run("not-a-date");
+		await setExpiry("not-a-date");
 		await expect(agent.propose(INPUT)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});

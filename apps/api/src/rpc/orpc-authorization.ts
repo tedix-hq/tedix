@@ -33,14 +33,10 @@ export function hasRequiredScope(
 		| "serviceBindingAuthorization"
 		| "tediScopes"
 		| "oidcScopes"
-		| "exchangedToken"
 	>,
 	requiredScope: string,
 ): boolean {
 	if (context.authType === "service-binding") {
-		// A verified exchanged token replaces the MCP tool pre-authorization.
-		if (context.exchangedToken)
-			return hasScope(context.exchangedToken.scopes, requiredScope);
 		// A Cloudflare service binding authenticates the transport, not the
 		// procedure. The trusted upstream must explicitly delegate the machine
 		// capability in X-Tedix-Tedi-Scopes; external ingress cannot forge that
