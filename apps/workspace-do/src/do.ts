@@ -298,6 +298,8 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		due: number | null,
 	) {
 		this.bindScope(scope);
+		// Sent before the chat was deleted; there is nothing left to wake.
+		if (!this.svc.conversations.hasConversation(scope, conversationId)) return;
 		return this.svc.alarmDeadlines.schedulePiWake(conversationId, due);
 	}
 

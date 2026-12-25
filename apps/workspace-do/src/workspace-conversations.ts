@@ -16,6 +16,7 @@ import {
 	firstMessageTitle,
 	type WorkspaceConversationHelperHost,
 } from "./workspace-conversation-helpers";
+import { deleteWorkspacePiFacet } from "./workspace-pi-alarm";
 
 interface Host extends WorkspaceConversationHelperHost {
 	runningTurnIn(conversationId: string): TurnRow | undefined;
@@ -225,6 +226,9 @@ export function createWorkspaceConversations(host: Host) {
 	): void {
 		// Read before the turns go; their lists drop it on the next flush.
 		const participants = conversationParticipants(host.store, conversationId);
+		// It holds only turn progress. Deleted first, so a failure leaves the
+		// chat in the list to delete again instead of a store nobody can find.
+		deleteWorkspacePiFacet(host.ctx, conversationId);
 		host.ctx.storage.transactionSync(() => {
 			// The web grants table exists only once a turn has used the web.
 			host.store.run(WEB_SCHEMA);

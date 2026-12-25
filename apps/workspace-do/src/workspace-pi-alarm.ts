@@ -43,6 +43,18 @@ export function restartWorkspacePiFacet(
 	);
 }
 
+/**
+ * Delete a chat's object with its storage and its next wake. A wake that stayed
+ * would open the chat's object again, with an empty store.
+ */
+export function deleteWorkspacePiFacet(
+	ctx: DurableObjectState,
+	conversationId: string,
+) {
+	ctx.facets.delete(`pi:${conversationId}`);
+	ctx.storage.kv.delete(facetDeadline + conversationId);
+}
+
 /** Wake a parked turn so it reads the decision, or a message sent meanwhile. */
 export function wakeParkedPiTurn(
 	ctx: DurableObjectState,
@@ -109,6 +121,8 @@ export function createWorkspaceAlarmDeadlines(
 		});
 		for (const id of due) {
 			if (pending.has(id)) continue;
+			// The chat was deleted since the read above.
+			if (ctx.storage.kv.get(facetDeadline + id) === undefined) continue;
 			pending.add(id);
 			ctx.waitUntil(
 				Promise.resolve(workspacePiFacet(ctx, id).drive())

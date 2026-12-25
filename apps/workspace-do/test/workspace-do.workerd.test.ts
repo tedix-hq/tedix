@@ -11,6 +11,7 @@ import {
 	addWorkItemComment,
 	editWorkItemComment,
 } from "@tedix/db/queries/work-items/comments";
+import { listKvKeys } from "../src/workspace-do-storage";
 import worker, {
 	InternalEntrypoint,
 	type WorkspaceOutputReadEntrypoint,
@@ -560,6 +561,41 @@ test("a verified browser session can read and remove only its own disposable cha
 	expect(await ws.agentBrowserChat(scope, sessionId, read)).toBeNull();
 	expect(await ws.agentBrowserChat(scope, sessionId, remove)).toBe("deleted");
 	expect(await ws.agentBrowserChat(scope, sessionId, send)).toBeNull();
+});
+
+test("deleting a chat deletes its child store and leaves the other chat's store", async () => {
+	const { own, ws } = await newWorkspace();
+	const [gone, kept] = [
+		await runFinishedTurn(ws, own, "First chat", [{ text: "Ready." }]),
+		await runFinishedTurn(ws, own, "Second chat", [{ text: "Ready." }]),
+	].map((turn) => turn.conversationId) as [string, string];
+	const storeMark = (conversationId: string) =>
+		runInDurableObject(ws, (_instance, state) =>
+			(
+				workspacePiFacet(state, conversationId) as unknown as {
+					readStoreMark(): Promise<string | null>;
+				}
+			).readStoreMark(),
+		);
+	const keptMark = await storeMark(kept);
+	expect(keptMark).toEqual(expect.any(String));
+	expect(await storeMark(gone)).toEqual(expect.any(String));
+
+	await runInDurableObject(ws, async (instance: WorkspaceDO, { storage }) => {
+		const later = Date.now() + 60_000;
+		await instance.scheduleWorkspacePiWake(own, gone, later);
+		await instance.scheduleWorkspacePiWake(own, kept, later);
+		instance.deleteConversation(own, gone);
+		// A wake the child sent before it was deleted can still arrive.
+		await instance.scheduleWorkspacePiWake(own, gone, later);
+		// A due wake would open the deleted store again.
+		expect(listKvKeys(storage.kv, "workspace-pi-deadline:")).toEqual([
+			`workspace-pi-deadline:${kept}`,
+		]);
+		await instance.scheduleWorkspacePiWake(own, kept, null);
+	});
+	expect(await storeMark(gone)).toBeNull();
+	expect(await storeMark(kept)).toBe(keptMark);
 });
 
 test("an agent test chat restarted during its script repeats no action and finishes its reply", async () => {

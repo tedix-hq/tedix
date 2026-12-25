@@ -537,6 +537,11 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 }
 
 export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
+	/** The mark the chat's first turn left here; null in an empty store. */
+	readStoreMark(): string | null {
+		return this.ctx.storage.kv.get<string>("test:facetId") ?? null;
+	}
+
 	protected override async modelFor(plan: TurnPlan): Promise<ModelPort> {
 		const parent = durableObjectStubByName(
 			this.env.WORKSPACE,

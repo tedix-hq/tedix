@@ -158,6 +158,7 @@ streams the model's answer.
    the turn's progress: after a restart the turn goes on where it was, and an
    action whose result was lost is reported as unknown, never sent again.
    History that no longer fits the model is summarised before the turn starts.
+   Deleting or moving a conversation away deletes its facet and the facet's store.
 7. One conversation has one working turn. A message sent while it works
    starts no second turn: it is queued (`message.queued`) and the turn reads
    it after its current tool results, before its next model call
