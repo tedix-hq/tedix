@@ -1,15 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useState } from "react";
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { RoutingScoreSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { z } from "zod";
-import {
-	type LiveState,
-	subscribeLiveChanges,
-	throttledNotices,
-} from "@/lib/live-changes";
+import { type LiveState, subscribeLiveChanges } from "@/lib/live-changes";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { formatNumber, formatPercent } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
@@ -69,23 +65,9 @@ export function resetsIn(iso: string, now: number) {
 	return `in ${formatNumber(Math.round(ahead / DAY_MS))} d`;
 }
 
-export function useHostAgentUpdates(refresh: () => Promise<unknown>) {
+export function useHostAgentUpdates() {
 	const [state, setState] = useState<LiveState>("connecting");
-	const refreshQueries = useEffectEvent(refresh);
-	useEffect(() => {
-		const reads = throttledNotices(() => refreshQueries(), 0);
-		const unsubscribe = subscribeLiveChanges({
-			// Run steps and workspace files do not change what this view counts.
-			onNotice: (notice) => {
-				if (notice !== "steps" && notice !== "activity") reads.add(notice);
-			},
-			onState: setState,
-		});
-		return () => {
-			unsubscribe();
-			reads.stop();
-		};
-	}, []);
+	useEffect(() => subscribeLiveChanges({ onState: setState }), []);
 	return state;
 }
 

@@ -2,7 +2,11 @@ import "@/lib/zod-jitless";
 import { focusManager, QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { OsRouteError, OsRoutePending } from "@/components/os-route-boundaries";
-import { retryWorkRead, workRetryDelay } from "@/lib/work-refresh";
+import {
+	isCoolingDown,
+	retryWorkRead,
+	workRetryDelay,
+} from "@/lib/work-refresh";
 import { routeTree } from "@/routeTree.gen";
 
 // Query v5 observes visibility by default; also reconcile on native window focus.
@@ -22,6 +26,10 @@ export const osQueryClient = new QueryClient({
 			staleTime: 30_000,
 			retry: retryWorkRead,
 			retryDelay: workRetryDelay,
+			refetchOnWindowFocus: (query) =>
+				!query.meta?.live && !isCoolingDown(query),
+			refetchOnReconnect: (query) => !query.meta?.live && !isCoolingDown(query),
+			refetchOnMount: (query) => !isCoolingDown(query),
 		},
 	},
 });

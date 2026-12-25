@@ -13,6 +13,7 @@ import {
 	TEDIX_SUPERVISE_SETUP_URL,
 } from "@/lib/public-links-config";
 import { useNow } from "@/lib/use-now";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { Badge } from "./kumo/badge";
 import { LoadError } from "./kumo/alert";
 import { Button } from "./kumo/button";
@@ -50,9 +51,13 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 	const [eventType, setEventType] = useState<string | null>(null);
 	const day = new Date(now);
 	day.setHours(0, 0, 0, 0);
-	const health = useQuery(dispatcherHealthQueryOptions());
+	const health = useQuery({
+		...dispatcherHealthQueryOptions(),
+		meta: LIVE_QUERY_META,
+	});
 	const runs = useQuery(
 		osQuery.workItems.listAttemptProjection.queryOptions({
+			meta: LIVE_QUERY_META,
 			input: {
 				runtimeStates: ["running"],
 				includeLaneState: false,
@@ -62,26 +67,31 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 	);
 	const backlog = useQuery(
 		osQuery.workItems.list.queryOptions({
+			meta: LIVE_QUERY_META,
 			input: { disposition: "accepted", limit: 1, offset: 0 },
 		}),
 	);
 	const questions = useQuery(
 		osQuery.workInteractions.listInbox.queryOptions({
+			meta: LIVE_QUERY_META,
 			input: { states: ["open"], limit: 100 },
 		}),
 	);
 	const approvals = useQuery(
 		osQuery.workApprovals.listInbox.queryOptions({
+			meta: LIVE_QUERY_META,
 			input: { statuses: ["pending"], limit: 100 },
 		}),
 	);
 	const activity = useQuery(
 		osQuery.dispatcherHealth.getSupervisorActivity.queryOptions({
+			meta: LIVE_QUERY_META,
 			input: { since: day.toISOString() },
 		}),
 	);
 	const landings = useQuery(
 		osQuery.workItems.listActivity.queryOptions({
+			meta: LIVE_QUERY_META,
 			input: { eventTypes: ["work.landed"], limit: 30 },
 		}),
 	);
@@ -95,11 +105,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 		landings,
 	];
 	const failedQueries = queries.filter((query) => query.isError);
-	const live = useHostAgentUpdates(() =>
-		Promise.all(
-			queries.map((query) => query.refetch({ cancelRefetch: false })),
-		),
-	);
+	const live = useHostAgentUpdates();
 
 	const active = (runs.data?.data ?? [])
 		.filter(

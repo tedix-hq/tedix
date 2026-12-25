@@ -137,7 +137,7 @@ it("reads only the newest page again on a pushed notice and keeps older activity
 		newest = page([5, 4], "before-4");
 		await act(async () => {
 			push("activity");
-			await vi.advanceTimersByTimeAsync(10_000);
+			await vi.advanceTimersByTimeAsync(30_000);
 		});
 		await act(async () => vi.advanceTimersByTimeAsync(1));
 		await act(async () => vi.advanceTimersByTimeAsync(1));

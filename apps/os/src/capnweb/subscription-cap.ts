@@ -247,7 +247,7 @@ export class SubscriptionCap extends RpcTarget implements CapnSubscriptionApi {
 						console.warn(
 							`capnweb subscription poll failed (${refreshFailures}/${SUBSCRIBE_MAX_POLL_FAILURES}): ${(result.error as Error).message}`,
 						);
-						scheduleRefresh(pollRetryDelay(refreshFailures));
+						scheduleRefresh(pollRetryDelay(refreshFailures, result.error));
 						continue;
 					}
 
@@ -336,7 +336,7 @@ export class SubscriptionCap extends RpcTarget implements CapnSubscriptionApi {
 					console.warn(
 						`capnweb subscription poll failed (${failures}/${SUBSCRIBE_MAX_POLL_FAILURES}): ${(result.error as Error).message}`,
 					);
-					schedulePoll(result.runId, pollRetryDelay(failures));
+					schedulePoll(result.runId, pollRetryDelay(failures, result.error));
 					continue;
 				}
 
