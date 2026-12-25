@@ -57,79 +57,23 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 				</div>
 			) : faceState ? (
 				<div className="fd-face grid gap-3">
-					{(whyNow || due) && (
-						<p className="fd-card-context" data-why-now>
-							{due && (
-								<strong
-									className="fd-due"
-									data-overdue={/overdue/.test(due) || undefined}
-								>
-									{due.charAt(0).toUpperCase() + due.slice(1)}
-								</strong>
-							)}
-							{due && whyNow ? " · " : null}
-							{whyNow && <InlineMarkdown text={whyNow} />}
-						</p>
-					)}
-					{face && "whyMe" in face && plainWhyMe(face.whyMe) && (
-						<Text data-why-me>
-							<strong>{decisionText("Why you:")}</strong>{" "}
-							<InlineMarkdown text={plainWhyMe(face.whyMe)} />
+					{face?.body && (
+						<Text>
+							<InlineMarkdown text={face.body} />
 						</Text>
 					)}
-					{face &&
-						!/^review scope before allowing[.!]?$/i.test(
-							face.recommendation.trim(),
-						) &&
-						!face.recommendation.startsWith(
-							"Read the task before allowing",
-						) && (
-							<Text className="fd-recommendation">
-								<strong>{decisionText("Recommended:")}</strong>{" "}
-								<InlineMarkdown text={face.recommendation} />
-							</Text>
-						)}
 					{stakes && (
 						<Text className="fd-stakes">
 							<InlineMarkdown text={stakes} />
 						</Text>
 					)}
-					{faceContent}
 					{!face && (
 						// No summary yet: the original ask, as written, right away.
 						<div className="fd-face-original grid gap-2">
 							{content ?? <DecisionProposalBody body={body || title} />}
 						</div>
 					)}
-					{outcomes.length > 0 && (
-						<DecisionOutcomes>
-							<dl
-								className="fd-outcomes"
-								aria-label={decisionText("What happens")}
-							>
-								{outcomes.map(([label, effect, actionId]) => (
-									<div key={actionId ?? label}>
-										<dt
-											data-recommended={
-												(displayRecommended &&
-													actionId === displayRecommended.id) ||
-												undefined
-											}
-										>
-											{label}
-											{displayRecommended &&
-												actionId === displayRecommended.id && (
-													<span> · {decisionText("Recommended")}</span>
-												)}
-										</dt>
-										<dd>
-											<InlineMarkdown text={effect} />
-										</dd>
-									</div>
-								))}
-							</dl>
-						</DecisionOutcomes>
-					)}
+					{faceContent}
 					{autoAction && autoId && (
 						<p role="status" className="fd-auto-decide">
 							<span>
@@ -152,6 +96,67 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 						onOpenChange={setDetailsOpen}
 					>
 						<div className="grid min-w-0 gap-3 break-words">
+							{(whyNow || due) && (
+								<p className="fd-card-context" data-why-now>
+									{due && (
+										<strong
+											className="fd-due"
+											data-overdue={/overdue/.test(due) || undefined}
+										>
+											{due.charAt(0).toUpperCase() + due.slice(1)}
+										</strong>
+									)}
+									{due && whyNow ? " · " : null}
+									{whyNow && <InlineMarkdown text={whyNow} />}
+								</p>
+							)}
+							{face && "whyMe" in face && plainWhyMe(face.whyMe) && (
+								<Text data-why-me>
+									<strong>{decisionText("Why you:")}</strong>{" "}
+									<InlineMarkdown text={plainWhyMe(face.whyMe)} />
+								</Text>
+							)}
+							{face &&
+								!/^review scope before allowing[.!]?$/i.test(
+									face.recommendation.trim(),
+								) &&
+								!face.recommendation.startsWith(
+									"Read the task before allowing",
+								) && (
+									<Text className="fd-recommendation">
+										<strong>{decisionText("Recommended:")}</strong>{" "}
+										<InlineMarkdown text={face.recommendation} />
+									</Text>
+								)}
+							{outcomes.length > 0 && (
+								<DecisionOutcomes>
+									<dl
+										className="fd-outcomes"
+										aria-label={decisionText("What happens")}
+									>
+										{outcomes.map(([label, effect, actionId]) => (
+											<div key={actionId ?? label}>
+												<dt
+													data-recommended={
+														(displayRecommended &&
+															actionId === displayRecommended.id) ||
+														undefined
+													}
+												>
+													{label}
+													{displayRecommended &&
+														actionId === displayRecommended.id && (
+															<span> · {decisionText("Recommended")}</span>
+														)}
+												</dt>
+												<dd>
+													<InlineMarkdown text={effect} />
+												</dd>
+											</div>
+										))}
+									</dl>
+								</DecisionOutcomes>
+							)}
 							{faceState.lastRelatedDecision && (
 								<Text>
 									<strong>{decisionText("Last time:")}</strong>{" "}
@@ -164,10 +169,7 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 							{face &&
 								(content ??
 									(body ? (
-										<DecisionProposalBody
-											body={plainDecisionSource(body)}
-											inline
-										/>
+										<DecisionProposalBody body={plainDecisionSource(body)} />
 									) : null))}
 						</div>
 					</FeedDeckDisclosure>

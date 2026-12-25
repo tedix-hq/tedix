@@ -1,3 +1,4 @@
+import { decisionText } from "@/shared/os-copy-decisions";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
 	Select,
@@ -19,19 +20,19 @@ export function WorkGroupSelect({
 	const rows = groups.data?.pages.flatMap((page) => page.data) ?? [];
 	const selectedId = value && value !== "none" ? value : undefined;
 	const labels = new Map([
-		["all", "All work groups"],
-		["none", "No work group"],
+		["all", decisionText("All work groups")],
+		["none", decisionText("No work group")],
 		...rows.map((row) => [row.id, row.title] as const),
 	]);
 	if (selectedId && !labels.has(selectedId)) {
-		labels.set(selectedId, "Selected work group");
+		labels.set(selectedId, decisionText("Selected work group"));
 	}
 	if (groups.isPending || groups.isFetchingNextPage) {
-		labels.set("loading", "Loading work groups…");
+		labels.set("loading", decisionText("Loading work groups…"));
 	} else if (groups.isError) {
-		labels.set("retry", "Couldn’t load work groups. Retry");
+		labels.set("retry", decisionText("Couldn’t load work groups. Retry"));
 	} else if (groups.hasNextPage) {
-		labels.set("more", "Load more groups");
+		labels.set("more", decisionText("Load more groups"));
 	}
 	return (
 		<Select
@@ -49,7 +50,10 @@ export function WorkGroupSelect({
 				}
 			}}
 		>
-			<SelectTrigger aria-label="Work group" className="w-full sm:w-44">
+			<SelectTrigger
+				aria-label={decisionText("Work group")}
+				className="w-full sm:w-44"
+			>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>

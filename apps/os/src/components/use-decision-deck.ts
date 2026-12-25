@@ -17,7 +17,6 @@ import {
 } from "@/lib/deck-detail-prefetch";
 import { DecisionRailContext } from "@/components/decision-rail-context";
 import { useDeckProgress } from "@/lib/use-deck-progress";
-import { useDeckViewport } from "@/lib/use-deck-viewport";
 import { useDecisionInstrumentation } from "@/lib/use-decision-instrumentation";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -56,7 +55,7 @@ export function useDecisionDeck(
 	config: DecisionDeckConfig,
 	workspaceId: string | undefined,
 ) {
-	const deckRoot = useDeckViewport();
+	const deckRoot = useRef<HTMLDivElement>(null);
 	const rail = useContext(DecisionRailContext);
 	useOsLocale();
 	const PROJECT_LABELS: Record<string, string> = OS_COPY.decisionDeck.projects;

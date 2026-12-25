@@ -1,6 +1,8 @@
+import { createPortal } from "react-dom";
+import { DecisionToolbarSlots } from "./decision-toolbar-slots";
 import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useContext, useState } from "react";
 import { ConfiguredApp } from "@/components/configured-app";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
@@ -70,16 +72,17 @@ function StandardWorkApp({
 	const permissions = useOsOperationalContext().data?.authority.permissions;
 	const canCustomize =
 		permissions?.includes("os:admin") && permissions.includes("os:author");
+	const slots = useContext(DecisionToolbarSlots);
+	const customize =
+		canCustomize &&
+		(installed ? installed.manifest.entry === fallback.entry : complete) ? (
+			<WorkAppearance key={role} role={role} installed={installed} />
+		) : null;
 	return (
 		<>
-			{canCustomize &&
-				(installed
-					? installed.manifest.entry === fallback.entry
-					: complete) && (
-					<div className="flex justify-end">
-						<WorkAppearance key={role} role={role} installed={installed} />
-					</div>
-				)}
+			{slots
+				? slots.filters && createPortal(customize, slots.filters)
+				: customize && <div className="flex justify-end">{customize}</div>}
 			<ConfiguredApp
 				lookup={{ installed, complete, pending, retry }}
 				fallback={fallback}

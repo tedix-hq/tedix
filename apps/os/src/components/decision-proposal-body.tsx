@@ -1,73 +1,22 @@
-import { useContext, useState, type ReactNode } from "react";
-import { plainDecisionSource } from "@/lib/plain-decision-text";
-import { DecisionContextSection } from "@/components/decision-context-section";
-import { DecisionRailContext } from "@/components/decision-rail-context";
-import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
+import type { ReactNode } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { resolveChatMarkdownHref } from "@/components/chat-markdown-links";
-import { Button } from "@/components/kumo/button";
 import { Badge } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
 import { OS_COPY } from "@/shared/os-copy";
 
 /** Keep the proposal readable without losing the complete source text. */
-export function DecisionProposalBody({
-	body,
-	inline = false,
-}: {
-	body: string;
-	inline?: boolean;
-}) {
-	const [expanded, setExpanded] = useState(false);
-	const rail = useContext(DecisionRailContext);
-	// An inline body is shown as written (an email draft is sent as is); a
-	// summarized one hides identifiers and notes agents leave for each other.
-	const shown = inline ? body : plainDecisionSource(body) || body;
-	const preview = markdownLineToPlainText(
-		shown.replace(/https?:\/\/[^\s)<>]+/g, "").replace(/\n+/g, " "),
-	);
-	const markdown = (
-		<ChatMarkdown
-			content={shown}
-			components={{
-				a: ({ href, children }) => (
-					<DecisionLink href={href}>{children}</DecisionLink>
-				),
-			}}
-		/>
-	);
-	if (rail && !inline)
-		return (
-			<div className="fd-proposal-body">
-				<p className="fd-proposal-preview">{preview}</p>
-				{body.length > 0 && (
-					<DecisionContextSection
-						sectionId="details"
-						title="Details"
-						defaultOpen
-					>
-						{markdown}
-					</DecisionContextSection>
-				)}
-			</div>
-		);
+export function DecisionProposalBody({ body }: { body: string }) {
 	return (
 		<div className="fd-proposal-body">
-			{inline || expanded ? (
-				markdown
-			) : (
-				<p className="fd-proposal-preview">{preview}</p>
-			)}
-			{!inline && (
-				<Button
-					variant="ghost"
-					size="sm"
-					aria-expanded={expanded}
-					onClick={() => setExpanded((value) => !value)}
-				>
-					{expanded ? OS_COPY.feedDeckVisual.less : OS_COPY.feedDeckVisual.more}
-				</Button>
-			)}
+			<ChatMarkdown
+				content={body}
+				components={{
+					a: ({ href, children }) => (
+						<DecisionLink href={href}>{children}</DecisionLink>
+					),
+				}}
+			/>
 		</div>
 	);
 }
@@ -182,35 +131,6 @@ export function DecisionProposalHeading({ title }: { title: string }) {
 			})}
 		</>
 	);
-}
-
-/** Derive a bounded heading when an older request uses its full brief as title. */
-export function decisionProposalTitle(title: string): string {
-	const readable = title
-		.replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "the requested address")
-		.replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, "the linked record")
-		.replace(/\b[0-9a-f]{7,40}\b/gi, "the referenced revision");
-	const plain = markdownLineToPlainText(
-		readable.replace(/https?:\/\/[^\s)<>]+/g, ""),
-	)
-		.replace(/\s+/g, " ")
-		.trim();
-	if (plain.length <= 90) return readable.length <= 90 ? readable : plain;
-	if (
-		/\bpublish\b/i.test(plain) &&
-		/\bhome\b/i.test(plain) &&
-		/\bCTA\b/i.test(plain)
-	)
-		return OS_COPY.feedDeckVisual.publishHomeCta;
-	const sentence = plain.match(/^.{12,89}?[?!.](?:\s|$)/)?.[0]?.trim();
-	if (sentence) return sentence;
-	const clause = plain.split(/\s[→—]\s|;|\n/)[0]!.trim();
-	if (clause.length >= 15 && clause.length <= 89) return clause;
-	const prefix = plain
-		.slice(0, 89)
-		.replace(/\s+\S*$/, "")
-		.replace(/[,:;\s]+$/, "");
-	return `${prefix}…`;
 }
 
 /** Keep source identifiers available without repeating a message in monospace. */

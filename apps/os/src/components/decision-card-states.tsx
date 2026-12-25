@@ -106,7 +106,6 @@ export function DecisionCardPreview({
 						) : (
 							<DecisionProposalBody
 								body={previewDecision?.preview?.body ?? preview.request.prompt}
-								inline={previewDecision?.kind === "outbound"}
 							/>
 						)}
 						{!readFailed && (

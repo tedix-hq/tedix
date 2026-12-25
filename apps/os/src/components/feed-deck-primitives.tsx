@@ -174,11 +174,9 @@ export const ProposerContext = createContext<{
 export function ProposerChip({
 	name,
 	actor,
-	detail,
 }: {
 	name: string;
 	actor?: WorkActorReference;
-	detail?: ReactNode;
 }) {
 	const context = useContext(ProposerContext);
 	const project = context.project;
@@ -211,36 +209,41 @@ export function ProposerChip({
 				>
 					{context.requestingHarness ? name : resolved.label}
 				</Text>
-				{(detail || project || context.workItemId) && (
-					<div className="fd-proposer-meta flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-kumo-subtle type-tedix-label">
-						{project ? (
-							context.projectId ? (
-								<Link
-									href={`/work/projects/${context.projectId}`}
-									variant="record"
-									className="max-sm:max-w-full"
-								>
-									<span className="max-sm:truncate">{project}</span>
-								</Link>
-							) : (
-								<span className="max-sm:truncate">{project}</span>
-							)
-						) : null}
-						{detail ? <span className="max-sm:truncate">{detail}</span> : null}
-						{context.workItemId ? (
-							<Link
-								href={`/work/items/${context.workItemId}`}
-								variant="record"
-								className="min-w-0 max-sm:max-w-full"
-							>
-								<span className="max-sm:truncate">
-									{context.workItemTitle ?? OS_COPY.workHome.openWork}
-								</span>
-							</Link>
-						) : null}
-					</div>
-				)}
 			</div>
+		</div>
+	);
+}
+
+export function DecisionSourceLinks() {
+	const context = useContext(ProposerContext);
+	const project = context.project;
+	if (!project && !context.workItemId) return null;
+	return (
+		<div className="fd-proposer-meta flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-kumo-subtle type-tedix-label">
+			{project ? (
+				context.projectId ? (
+					<Link
+						href={`/work/projects/${context.projectId}`}
+						variant="record"
+						className="max-sm:max-w-full"
+					>
+						<span className="max-sm:truncate">{project}</span>
+					</Link>
+				) : (
+					<span className="max-sm:truncate">{project}</span>
+				)
+			) : null}
+			{context.workItemId ? (
+				<Link
+					href={`/work/items/${context.workItemId}`}
+					variant="record"
+					className="min-w-0 max-sm:max-w-full"
+				>
+					<span className="max-sm:truncate">
+						{context.workItemTitle ?? OS_COPY.workHome.openWork}
+					</span>
+				</Link>
+			) : null}
 		</div>
 	);
 }

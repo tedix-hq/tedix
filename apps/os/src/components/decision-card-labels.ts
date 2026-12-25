@@ -11,7 +11,6 @@ const QUESTION_WORD = /^(?:who|whom|whose|what|which|when|where|why|how)\b/i;
 /** Asks that need typed input even when phrased as an instruction. */
 const INPUT_VERB =
 	/^(?:choose|pick|select|set|name|enter|provide|give|share|write|describe|list|suggest|specify|tell|draft|add)\b/i;
-const PREPOSITION = /^(?:to|for|with|on|in|at|by|from|into|onto|of)$/i;
 const AUXILIARY =
 	/^(?:is|are|am|was|were|should|shall|can|could|do|does|did|will|would|may|might|must|has|have|had)\b/i;
 
@@ -39,11 +38,8 @@ export function yesNoAnswerLabel(
 		/\bor\b/i.test(ask)
 	)
 		return null;
-	const words = ask.split(/\s+/);
-	if (AUXILIARY.test(ask) || words.length > 4) return decisionText("Yes");
-	// "Keep dark-factory private" -> "Keep private": the verb and its result.
-	if (words.length <= 2) return ask;
-	return PREPOSITION.test(words.at(-2)!)
-		? decisionText("Yes")
-		: `${words[0]} ${words.at(-1)}`;
+	// Keep a short action intact, including negations and qualifiers.
+	return AUXILIARY.test(ask) || ask.length > 64
+		? decisionText("Answer yes")
+		: ask;
 }

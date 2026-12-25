@@ -1,10 +1,7 @@
 import { useContext } from "react";
 import { CardFaceContext } from "@/components/deck-presentation-context";
 import { ProposerContext } from "@/components/feed-deck-primitives";
-import {
-	decisionIdentifiers,
-	decisionProposalTitle,
-} from "@/components/decision-proposal-body";
+import { decisionIdentifiers } from "@/components/decision-proposal-body";
 import type { WorkDecisionCardProps } from "@/components/decision-card-types";
 import {
 	formatCardPresentationDates,
@@ -56,11 +53,9 @@ export function useDecisionCardMetadata({
 			)
 		: null;
 	// Use the summary's ask when it exists, otherwise the original title.
-	const heading = decisionProposalTitle(
-		plainDecisionText(
-			withoutListPrefix(face?.title ?? renderCardDateText(title)),
-		) || "Review this request?",
-	);
+	const heading = face
+		? withoutListPrefix(face.title)
+		: renderCardDateText(title);
 	const asker = plainAskerName(askedBy);
 	// "Your tedi" reads "your tedi" inside a sentence.
 	const askerInText = /^Your\b/.test(asker) ? `y${asker.slice(1)}` : asker;

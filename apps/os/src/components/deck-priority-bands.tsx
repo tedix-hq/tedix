@@ -1,3 +1,4 @@
+import { decisionText } from "@/shared/os-copy-decisions";
 import type {
 	DeckPriority,
 	DeckPriorityBand,
@@ -49,12 +50,18 @@ export function DeckPriorityBands({
 	return (
 		<PopoverRoot>
 			<PopoverTrigger
-				render={<Button variant="ghost" size="sm" aria-label="Priority" />}
+				render={
+					<Button
+						variant="ghost"
+						size="sm"
+						aria-label={decisionText("Priority")}
+					/>
+				}
 			>
-				<span className="hidden sm:inline">Priority · </span>
+				<span className="hidden sm:inline">{decisionText("Priority")} · </span>
 				{band === "all"
-					? `All ${rows.length}`
-					: `${BAND_LABELS[band]} ${counts[band]}`}
+					? decisionText("All")
+					: `${decisionText(BAND_LABELS[band])} ${counts[band]}`}
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-96 p-3">
 				<div className="fd-deck-bands" data-deck-bands>
@@ -109,7 +116,7 @@ export function DeckPriorityBands({
 						value={band}
 						onValueChange={onBandChange}
 						options={[
-							{ value: "all", label: `All ${rows.length}` },
+							{ value: "all", label: decisionText("All") },
 							...(["today", "week", "whenever"] as const).map((value) => ({
 								value,
 								label: `${BAND_LABELS[value]} ${counts[value]}`,

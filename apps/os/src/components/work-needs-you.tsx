@@ -1,3 +1,8 @@
+import { DecisionToolbarSlots } from "./decision-toolbar-slots";
+import { WorkGroupSelect } from "./work-group-select";
+import { Button } from "./kumo/button";
+import { PopoverRoot, PopoverTrigger, PopoverContent } from "./kumo/popover";
+import { decisionText } from "@/shared/os-copy-decisions";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
@@ -190,11 +195,16 @@ export function WorkNeedsYou({
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
 	const types: Record<NeedsYouType | "all", string> = {
-		all: `Everything${count(list.total, list.more)}`,
+		all:
+			type === "decisions"
+				? decisionText("Everything")
+				: `Everything${count(list.total, list.more)}`,
 		...(Object.fromEntries(
 			NEEDS_YOU_TYPES.map((value) => [
 				value,
-				`${NEEDS_YOU_LABELS[value]}${count(list.counts[value])}`,
+				type === "decisions"
+					? decisionText(NEEDS_YOU_LABELS[value])
+					: `${NEEDS_YOU_LABELS[value]}${count(list.counts[value])}`,
 			]),
 		) as Record<NeedsYouType, string>),
 	};
@@ -202,6 +212,70 @@ export function WorkNeedsYou({
 		...APPROVALS_VIEW_LABELS,
 		waiting: `Waiting${count(list.counts.approvals)}`,
 	};
+	const [searchSlot, setSearchSlot] = useState<HTMLDivElement | null>(null);
+	const [filterSlot, setFilterSlot] = useState<HTMLDivElement | null>(null);
+	const typeSelect = (
+		<Select
+			value={type ?? "all"}
+			items={types}
+			onValueChange={(value) =>
+				navigate({
+					tab: "needs-you",
+					...(search.group ? { group: search.group } : {}),
+					...(search.q ? { q: search.q } : {}),
+					...(search.project ? { project: search.project } : {}),
+					...(!value || value === "all" ? {} : { type: value as NeedsYouType }),
+				})
+			}
+		>
+			<SelectTrigger
+				aria-label={decisionText("Show")}
+				className="w-full lg:ms-auto lg:w-44"
+			>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				{Object.entries(types).map(([value, label]) => (
+					<SelectItem key={value} value={value}>
+						{label}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+	if (type === "decisions" && !scopedList)
+		return (
+			<DecisionToolbarSlots.Provider
+				value={{ search: searchSlot, filters: filterSlot }}
+			>
+				<ListLayout
+					filters={
+						<div className="flex w-full min-w-0 items-center gap-2">
+							<div className="min-w-0 overflow-x-auto">{toolbarLead}</div>
+							<div
+								ref={setSearchSlot}
+								className="ms-auto w-28 shrink-0 sm:w-36"
+							/>
+							<PopoverRoot>
+								<PopoverTrigger render={<Button variant="outline" size="sm" />}>
+									{decisionText("Filter")}
+								</PopoverTrigger>
+								<PopoverContent align="end" className="grid w-64 gap-2 p-3">
+									{typeSelect}
+									<WorkGroupSelect
+										value={search.group}
+										onChange={(group) => navigate({ ...search, group })}
+									/>
+									<div className="grid gap-2" ref={setFilterSlot} />
+								</PopoverContent>
+							</PopoverRoot>
+						</div>
+					}
+				>
+					<WorkRoleApp role="deck" />
+				</ListLayout>
+			</DecisionToolbarSlots.Provider>
+		);
 	return (
 		<ListLayout
 			toolbarProps={{
@@ -210,35 +284,7 @@ export function WorkNeedsYou({
 			filters={toolbarLead}
 			toolbar={
 				<>
-					<Select
-						value={type ?? "all"}
-						items={types}
-						onValueChange={(value) =>
-							navigate({
-								tab: "needs-you",
-								...(search.group ? { group: search.group } : {}),
-								...(search.q ? { q: search.q } : {}),
-								...(search.project ? { project: search.project } : {}),
-								...(!value || value === "all"
-									? {}
-									: { type: value as NeedsYouType }),
-							})
-						}
-					>
-						<SelectTrigger
-							aria-label="Show"
-							className="w-full lg:ms-auto lg:w-44"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Object.entries(types).map(([value, label]) => (
-								<SelectItem key={value} value={value}>
-									{label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+					{typeSelect}
 					{!scopedList && type === "approvals" ? (
 						<Select
 							value={search.approvals ?? "waiting"}
@@ -291,8 +337,6 @@ export function WorkNeedsYou({
 		>
 			{scopedList ? (
 				<NeedsYouTable list={scopedList} sort={sort} />
-			) : type === "decisions" ? (
-				<WorkRoleApp role="deck" />
 			) : type === "approvals" ? (
 				<Suspense fallback={<ListSkeleton rows={4} />}>
 					<WorkApprovalsPage

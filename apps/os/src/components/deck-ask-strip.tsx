@@ -2,6 +2,7 @@ import type { DeckAskKind } from "@tedix/api-contract/schemas/attention";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { shortDeadline } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 /**
  * The current card's state and its one date that matters, as quiet text for
@@ -31,8 +32,8 @@ export function DeckAskStrip({
 	const datedReason =
 		card.priority?.factor === "deadline" || card.priority?.factor === "overdue";
 	const parts = [
-		!card.expired && !card.handled && !datedReason
-			? card.priority?.reason
+		!card.expired && !card.handled && !datedReason && card.priority
+			? decisionText(card.priority.reason)
 			: null,
 		card.expired
 			? ask.expired

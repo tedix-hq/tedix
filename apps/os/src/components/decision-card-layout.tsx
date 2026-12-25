@@ -5,7 +5,11 @@ import type { DecisionCardView } from "@/components/decision-card-sections";
 import { DecisionFooter } from "@/components/decision-footer";
 import { DecisionProposalHeading } from "@/components/decision-proposal-body";
 import { DecisionRequestBody } from "@/components/decision-request-body";
-import { FeedDeckCard, ProposerChip } from "@/components/feed-deck-primitives";
+import {
+	DecisionSourceLinks,
+	FeedDeckCard,
+	ProposerChip,
+} from "@/components/feed-deck-primitives";
 import {
 	CardContent,
 	CardDescription,
@@ -17,7 +21,6 @@ import type { useDecisionGestures } from "@/components/use-decision-gestures";
 import type { useDecisionMotion } from "@/components/use-decision-motion";
 import { WorkLayoutRegion } from "@/components/work-layout";
 import { absoluteTime, relativeTime } from "@/lib/time";
-import { useMoreBelow } from "@/lib/use-more-below";
 
 export function DecisionCardLayout({
 	heading,
@@ -48,24 +51,25 @@ export function DecisionCardLayout({
 }) {
 	const { section, asker } = card;
 	const footer = useRef<HTMLDivElement>(null);
-	const cardBody = useMoreBelow<HTMLDivElement>();
+	useEffect(() => {
+		const node = section.current;
+		if (!node?.closest(".fd-deck-current")) return;
+		const page = node.closest('[data-slot="page"]') ?? document.documentElement;
+		const observer = new ResizeObserver(() => {
+			node.toggleAttribute(
+				"data-sticky-actions",
+				node.offsetHeight >
+					Math.min(page.clientHeight, document.documentElement.clientHeight),
+			);
+		});
+		observer.observe(page);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, [section]);
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [whyTarget, setWhyTarget] = useState<HTMLDivElement | null>(null);
 	// Closed panels and the More actions menu join on the render after the card appears.
 	const painted = useDeferredValue(true, false);
-	useEffect(() => {
-		const node = footer.current;
-		if (!node) return;
-		const update = () =>
-			section.current?.style.setProperty(
-				"--fd-footer-height",
-				`${node.getBoundingClientRect().height}px`,
-			);
-		const observer = new ResizeObserver(update);
-		observer.observe(node);
-		return () => observer.disconnect();
-	}, [section]);
-
 	const view: DecisionCardView = {
 		...card,
 		footer,
@@ -116,8 +120,9 @@ export function DecisionCardLayout({
 							</CardHeader>
 						),
 						request: (
-							<CardContent ref={cardBody}>
+							<CardContent>
 								<DecisionRequestBody view={view} />
+								<DecisionSourceLinks />
 							</CardContent>
 						),
 						actions: <DecisionFooter view={view} />,

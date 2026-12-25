@@ -4,8 +4,9 @@ import { readOsLocale as osLocale } from "@/shared/os-locale";
 
 /** Only call for interface labels, never for source text or exact action payloads. */
 export function decisionText(english: string): string {
-	return osLocale().startsWith("es")
-		? (SPANISH_DECISION_CONTROLS[english] ?? english)
+	return osLocale().startsWith("es") &&
+		Object.hasOwn(SPANISH_DECISION_CONTROLS, english)
+		? SPANISH_DECISION_CONTROLS[english]!
 		: english;
 }
 

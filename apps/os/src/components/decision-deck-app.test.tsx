@@ -355,6 +355,7 @@ it("shows a history read failure and reloads history on Retry", async () => {
 	);
 
 	const notice = () => host.querySelector('[role="alert"].fd-source-error');
+	await click("Filter");
 	await click("Decision history");
 	await vi.waitFor(async () => {
 		await act(async () => {});
@@ -484,6 +485,7 @@ it("requires confirmation after a consequential right swipe or keyboard approval
 		.spyOn(globalThis, "fetch")
 		.mockRejectedValue(new Error("Unexpected network in practice"));
 	await mount();
+	await click("Filter");
 	await click("Try examples");
 	await key("y");
 	expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();

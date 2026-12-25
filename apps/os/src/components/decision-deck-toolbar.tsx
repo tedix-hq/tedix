@@ -1,19 +1,19 @@
-import { MagnifyingGlassIcon } from "@phosphor-icons/react";
-import {
-	DecisionContextToolbar,
-	DecisionFilterChip,
-} from "./decision-context-toolbar";
-import { useDecisionRailPhone } from "./decision-rail-context";
+import { createPortal } from "react-dom";
+import { DecisionToolbarSlots } from "./decision-toolbar-slots";
+import { DecisionFilterChip } from "./decision-context-toolbar";
+import { PopoverRoot, PopoverTrigger, PopoverContent } from "./kumo/popover";
+import { Button } from "./kumo/button";
+import { Input } from "./kumo/input";
 import { CardSourceFilter } from "./card-source-filter";
 import { DeckPriorityBands, type DeckBandFilter } from "./deck-priority-bands";
-import { SegmentedControl } from "./kumo/segmented-control";
-import { Toolbar } from "./kumo/toolbar";
+
 import { DECK_ASK_KINDS } from "@tedix/api-contract/utils/deck-ask";
-import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
+
 import { OS_COPY } from "@/shared/os-copy";
+import { useOsLocale } from "@/lib/use-os-locale";
 import { decisionText } from "@/shared/os-copy-decisions";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
-import { memo, type ComponentProps } from "react";
+import { memo, useContext, type ComponentProps } from "react";
 
 type Option = { value: string; label: string };
 type Props = {
@@ -80,162 +80,125 @@ function DeckToolbar({
 	projectName,
 	sources,
 }: Props) {
+	useOsLocale();
 	const KIND_LABELS = OS_COPY.decisionDeck.kinds;
-	const phone = useDecisionRailPhone();
-	const activeFilterCount =
-		Number(kind !== "all") +
-		Number(mode === "decide" && source !== ALL_CARD_SOURCES) +
-		Number(project !== "all") +
-		Number(urgency !== "all") +
-		Number(search.trim().length > 0);
-	return (
-		<DecisionContextToolbar
-			activeFilterCount={activeFilterCount}
-			children={
-				<>
-					<SegmentedControl
-						ariaLabel={decisionText("Decisions view")}
-						value={mode}
-						onValueChange={(value) => {
-							setMode(value);
-							setIndex(0);
-						}}
-						options={[
-							"decide",
-							"waiting",
-							"history",
-							...(config.examples.length ? ["practice"] : []),
-						].map((value) => {
-							const fullLabel =
-								value === "decide"
-									? decisionText("For you")
-									: value === "waiting"
-										? decisionText("Everything waiting")
-										: value === "history"
-											? decisionText("Decision history")
-											: decisionText("Try examples");
-							const shortLabel =
-								value === "waiting"
-									? decisionText("Waiting")
-									: value === "history"
-										? decisionText("History")
-										: value === "practice"
-											? decisionText("Examples")
-											: null;
-							return {
-								value,
-								ariaLabel: fullLabel,
-								label: shortLabel ? (
-									<>
-										<span className="sm:hidden">{shortLabel}</span>
-										<span className="hidden sm:inline">{fullLabel}</span>
-									</>
-								) : (
-									fullLabel
-								),
-							};
-						})}
-					/>
-					{priority && (
-						<DeckPriorityBands
-							{...priority}
-							onBandChange={onBandChange}
-							onOpen={onOpen}
-						/>
-					)}
-				</>
-			}
-			filters={
-				<div className="fd-deck-filters">
-					<Toolbar
-						aria-label={decisionText("Filter decisions")}
-						size="sm"
-						orientation={phone ? "vertical" : "horizontal"}
-						className={
-							phone
-								? "flex w-full flex-col [&>*:first-child]:rounded-l-none [&>*:first-child]:rounded-t-lg [&>*:not([aria-hidden='true']):not(:first-child)]:border-l-0 [&>*:not([aria-hidden='true']):not(:first-child)]:border-t [&>*:not([aria-hidden='true']):not([type='hidden']):not(:has(~_:not([aria-hidden='true']):not([type='hidden'])))]:rounded-r-none [&>*:not([aria-hidden='true']):not([type='hidden']):not(:has(~_:not([aria-hidden='true']):not([type='hidden'])))]:rounded-b-lg"
-								: "flex w-full max-w-full"
-						}
-					>
-						<Toolbar.InputGroup
-							aria-label={decisionText("Find decisions")}
-							className={phone ? "w-full" : "min-w-28 flex-1"}
-						>
-							<Toolbar.InputGroup.Addon>
-								<MagnifyingGlassIcon size={14} aria-hidden="true" />
-							</Toolbar.InputGroup.Addon>
-							<Toolbar.InputGroup.Input
-								aria-label={decisionText("Find decisions")}
-								placeholder={decisionText("Find a decision")}
-								maxLength={200}
-								value={search}
-								onChange={(event) => {
-									setSearch(event.target.value);
-									setIndex(0);
-								}}
-							/>
-						</Toolbar.InputGroup>
-						<DecisionFilterChip
-							inToolbar
-							label={kind === "all" ? "Kind" : KIND_LABELS[kind]}
-							ariaLabel={decisionText("Decision kind")}
-							value={kind}
-							onValueChange={(value) => {
-								setKind(value);
-								setIndex(0);
-							}}
-							options={["all", ...DECK_ASK_KINDS, "drafted_not_sent"].map(
-								(value) => ({
-									value,
-									label: KIND_LABELS[value],
-								}),
-							)}
-						/>
-						<CardSourceFilter
-							inToolbar
-							value={source}
-							onValueChange={(value) => {
-								setSource(value);
-								setIndex(0);
-							}}
-							options={sources}
-						/>
-						<DecisionFilterChip
-							inToolbar
-							label={project === "all" ? "Project" : projectName}
-							ariaLabel={decisionText("Decision project")}
-							searchable
-							value={project}
-							onValueChange={(value) => {
-								setProject(value);
-								setIndex(0);
-							}}
-							options={projects}
-						/>
-						<DecisionFilterChip
-							inToolbar
-							label={
-								urgency === "all"
-									? "Urgency"
-									: urgency === "now"
-										? "Needs you now"
-										: "Can wait"
-							}
-							ariaLabel={decisionText("Decision urgency")}
-							value={urgency}
-							onValueChange={(value) => {
-								setUrgency(value);
-								setIndex(0);
-							}}
-							options={[
-								{ value: "all", label: decisionText("Any urgency") },
-								{ value: "now", label: decisionText("Needs you now") },
-								{ value: "later", label: decisionText("Can wait") },
-							]}
-						/>
-					</Toolbar>
-				</div>
-			}
+	const slots = useContext(DecisionToolbarSlots);
+	const input = (
+		<Input
+			aria-label={decisionText("Find decisions")}
+			placeholder={decisionText("Find a decision")}
+			maxLength={200}
+			value={search}
+			onChange={(event) => {
+				setSearch(event.target.value);
+				setIndex(0);
+			}}
 		/>
+	);
+	const filters = (
+		<>
+			{[
+				{ value: "decide", label: "For you" },
+				{ value: "waiting", label: "Everything waiting" },
+				{ value: "history", label: "Decision history" },
+				...(config.examples.length
+					? [{ value: "practice", label: "Try examples" }]
+					: []),
+			].map((option) => (
+				<Button
+					key={option.value}
+					variant="ghost"
+					size="sm"
+					aria-pressed={mode === option.value}
+					onClick={() => {
+						setMode(option.value);
+						setIndex(0);
+					}}
+				>
+					{decisionText(option.label)}
+				</Button>
+			))}
+			<DecisionFilterChip
+				label={kind === "all" ? decisionText("Kind") : KIND_LABELS[kind]}
+				ariaLabel={decisionText("Decision kind")}
+				value={kind}
+				onValueChange={(value) => {
+					setKind(value);
+					setIndex(0);
+				}}
+				options={["all", ...DECK_ASK_KINDS, "drafted_not_sent"].map(
+					(value) => ({
+						value,
+						label: KIND_LABELS[value],
+					}),
+				)}
+			/>
+			<CardSourceFilter
+				value={source}
+				onValueChange={(value) => {
+					setSource(value);
+					setIndex(0);
+				}}
+				options={sources}
+			/>
+			<DecisionFilterChip
+				label={project === "all" ? decisionText("Project") : projectName}
+				ariaLabel={decisionText("Decision project")}
+				searchable
+				value={project}
+				onValueChange={(value) => {
+					setProject(value);
+					setIndex(0);
+				}}
+				options={projects}
+			/>
+			<DecisionFilterChip
+				label={
+					urgency === "all"
+						? decisionText("Urgency")
+						: urgency === "now"
+							? decisionText("Needs you now")
+							: decisionText("Can wait")
+				}
+				ariaLabel={decisionText("Decision urgency")}
+				value={urgency}
+				onValueChange={(value) => {
+					setUrgency(value);
+					setIndex(0);
+				}}
+				options={[
+					{ value: "all", label: decisionText("Any urgency") },
+					{ value: "now", label: decisionText("Needs you now") },
+					{ value: "later", label: decisionText("Can wait") },
+				]}
+			/>
+			{priority && (
+				<DeckPriorityBands
+					{...priority}
+					onBandChange={onBandChange}
+					onOpen={onOpen}
+				/>
+			)}
+		</>
+	);
+	if (slots)
+		return (
+			<>
+				{slots.search && createPortal(input, slots.search)}
+				{slots.filters && createPortal(filters, slots.filters)}
+			</>
+		);
+	return (
+		<div className="flex min-w-0 items-center gap-2">
+			{input}
+			<PopoverRoot>
+				<PopoverTrigger render={<Button variant="outline" />}>
+					{decisionText("Filter")}
+				</PopoverTrigger>
+				<PopoverContent align="end" className="grid w-64 gap-2 p-3">
+					{filters}
+				</PopoverContent>
+			</PopoverRoot>
+		</div>
 	);
 }

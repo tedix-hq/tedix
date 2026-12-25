@@ -10,7 +10,6 @@ import type {
 	laneHandoffSchema,
 } from "@/components/decision-card-choices";
 import type { InteractionReplyDraft } from "@/components/work-interaction-draft";
-import type { decisionEnvelope } from "@/lib/decision-deck";
 import type { decisionOutcome } from "@/lib/decision-outcome";
 import {
 	type connectorApproval,
@@ -18,10 +17,7 @@ import {
 } from "@/lib/interaction-card-kind";
 import type { decisionCaptureSummary } from "@/lib/work-interaction-display";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	plainDecisionSource,
-	plainDecisionText,
-} from "@/lib/plain-decision-text";
+import { plainDecisionText } from "@/lib/plain-decision-text";
 import { OS_COPY } from "@/shared/os-copy";
 import { decisionText } from "@/shared/os-copy-decisions";
 import type { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
@@ -40,7 +36,6 @@ export function DecisionCardQuestion({
 	outcome,
 	choices,
 	capture,
-	decision,
 	presentation,
 	plan,
 	draft,
@@ -63,7 +58,6 @@ export function DecisionCardQuestion({
 	outcome: ReturnType<typeof decisionOutcome>;
 	choices: z.infer<typeof offeredChoices>;
 	capture: ReturnType<typeof decisionCaptureSummary>;
-	decision: ReturnType<typeof decisionEnvelope>;
 	presentation: z.infer<typeof DecisionCardPresentationSchema> | undefined;
 	plan: z.infer<typeof WorkProposalMetadataSchema>["proposal"] | undefined;
 	draft: InteractionReplyDraft | null;
@@ -168,11 +162,9 @@ export function DecisionCardQuestion({
 								? request.metadata.cardContent
 								: (outboundBody ?? presentation?.body ?? request.prompt)
 					}
-					inline={decision?.kind === "outbound"}
 				/>
 			) : (
-				// No written face yet: the asker's plain reason, then the ask
-				// without agent instructions; those stay in Details for agents.
+				// Without a summary, keep the asker's words intact.
 				<>
 					{typeof request.metadata.reason === "string" &&
 					request.metadata.reason.trim() ? (
@@ -180,11 +172,8 @@ export function DecisionCardQuestion({
 							{plainDecisionText(request.metadata.reason)}
 						</p>
 					) : null}
-					{plainDecisionSource(request.prompt) ? (
-						<DecisionProposalBody
-							key={request.id}
-							body={plainDecisionSource(request.prompt)}
-						/>
+					{request.prompt ? (
+						<DecisionProposalBody key={request.id} body={request.prompt} />
 					) : null}
 				</>
 			)}

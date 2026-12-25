@@ -15,7 +15,6 @@ import { decisionText } from "@/shared/os-copy-decisions";
 
 /** Row controls the phone overflow menu presses on the person's behalf. */
 const QUIET_CONTROLS = {
-	later: "[data-deck-later]",
 	notUseful: "[data-deck-not-useful] > button",
 	why: ".fd-card-why button",
 	steward: "[data-deck-steward]",
@@ -45,7 +44,6 @@ export function DecisionFooter({ view }: { view: DecisionCardView }) {
 		actionLabel,
 	} = view;
 	const [quiet, setQuiet] = useState({
-		later: false,
 		notUseful: false,
 		why: false,
 		steward: false,
@@ -82,7 +80,6 @@ export function DecisionFooter({ view }: { view: DecisionCardView }) {
 									onOpenChange={(open) => {
 										if (open)
 											setQuiet({
-												later: Boolean(quietControl("later")),
 												notUseful: Boolean(quietControl("notUseful")),
 												why: Boolean(quietControl("why")),
 												steward: Boolean(quietControl("steward")),
@@ -103,6 +100,31 @@ export function DecisionFooter({ view }: { view: DecisionCardView }) {
 										<DotsThree aria-hidden weight="bold" size={20} />
 									</DropdownMenuTrigger>
 									<DropdownMenuContent align="end">
+										{view.allowEdits &&
+										(view.kind === "outbound" || view.editAction) &&
+										!disabled ? (
+											<DropdownMenuItem
+												disabled={busy}
+												onClick={() => view.setEditing(!view.editing)}
+											>
+												{decisionText(view.editing ? "Preview" : "Change…")}
+											</DropdownMenuItem>
+										) : outcomeRow &&
+										  !disabled &&
+										  ((revision && !secureConnection) ||
+												view.feedbackAction) ? (
+											<DropdownMenuItem
+												disabled={busy}
+												onClick={() => {
+													if (revision) {
+														setRevisionsOpen(true);
+														view.setChangeRequest((value) => value + 1);
+													} else setFeedbackOpen(true);
+												}}
+											>
+												{decisionText("Change…")}
+											</DropdownMenuItem>
+										) : null}
 										{overflowActions.map((action) => (
 											<DropdownMenuItem
 												key={action.id}
@@ -133,13 +155,6 @@ export function DecisionFooter({ view }: { view: DecisionCardView }) {
 												onClick={() => quietControl("steward")?.click()}
 											>
 												{decisionText("Let the CTO tedi decide")}
-											</DropdownMenuItem>
-										)}
-										{quiet.later && !outcomeRow && (
-											<DropdownMenuItem
-												onClick={() => quietControl("later")?.click()}
-											>
-												{decisionText("Later")}
 											</DropdownMenuItem>
 										)}
 										{quiet.notUseful &&

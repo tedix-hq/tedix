@@ -434,13 +434,7 @@
 		stroke-dashoffset: 0;
 	}
 }
-.fd-proposal-preview {
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	overflow: hidden;
-}
-/* Keep actions visible; expanded details scroll inside the card. */
+/* The page scrolls; each card takes the height its question needs. */
 .fd-deck {
 	grid-template-columns: minmax(0, 1fr) auto;
 	position: relative;
@@ -452,14 +446,15 @@
 	grid-auto-rows: min-content;
 	padding: 0 0 1rem;
 	/* Scale with the Deck column, not the window, so an open rail never squeezes the card. */
-	--fd-space: clamp(1.25rem, 0.5rem + 3.5cqw, 2rem);
-	--fd-proposal: clamp(1.375rem, 1rem + 2.2cqw, 2.125rem);
+	--fd-space: clamp(1rem, 3cqw, 1.5rem);
+	--fd-card-pad-y: 1rem;
+	--fd-card-header-gap: 0.5rem;
+	--fd-proposal: clamp(1.125rem, 1rem + 1cqw, 1.5rem);
 }
 .fd-deck:has(.fd-deck-current) {
 	display: flex;
 	flex-direction: column;
-	height: var(--fd-available-height, calc(100dvh - 10rem));
-	overflow: hidden;
+	min-width: 0;
 }
 /* One quiet meta line above the card: state and date left, position right. */
 .fd-deck-ask {
@@ -483,77 +478,15 @@
 }
 .fd-deck:has(> .fd-practice-notice) {
 	row-gap: 0;
-	overflow: clip;
-	overflow-clip-margin: 0.25rem;
-}
-.fd-deck > * {
-	flex: none;
-}
-.fd-deck > .fd-deck-current {
-	flex: 0 1 auto;
 }
 .fd-deck-current {
-	justify-content: flex-start;
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0.5rem;
 }
-.fd-deck-current > * {
-	flex: none;
-}
-.fd-deck-current > .fd-decision-stack {
-	display: flex;
-	flex-direction: column;
-	flex: 0 1 auto;
-	min-height: 0;
-	max-height: 100%;
-	margin-bottom: 0;
-	padding-bottom: 0;
-}
-.fd-deck-current .fd-decision {
-	display: flex;
-	flex-direction: column;
-	flex: 0 1 auto;
-	height: auto;
-	max-height: 100%;
-	min-height: 0;
-}
 .fd-deck-current .fd-card {
-	flex: 0 1 auto;
-	height: auto;
-	max-height: 100%;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 1rem;
-	overflow: hidden;
-}
-.fd-deck-current [data-slot="card-header"] {
-	display: flex;
-	flex-direction: column;
-	flex: 0 1 auto;
-	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	scrollbar-width: thin;
-	touch-action: pan-y;
-}
-/*
- * This is a scroll container, so it clips at its padding box. A field's
- * outer ring sits 1px outside the field; the block padding keeps that ring
- * inside the clip.
- */
-.fd-deck-current [data-slot="card-content"] {
-	padding-top: 0.25rem;
-	padding-bottom: 0.5rem;
-	flex: 0 999 auto;
-	min-height: 2.75rem;
-	overflow: auto;
-	overscroll-behavior: contain;
-	scroll-padding-block: 0.5rem;
-	align-content: start;
-	scrollbar-width: thin;
+	overflow: visible;
+	overflow-wrap: anywhere;
 }
 .fd-deck-current .fd-card-body {
 	padding-bottom: 0;
@@ -561,11 +494,14 @@
 	align-content: start;
 }
 .fd-deck-current [data-slot="card-footer"] {
-	position: relative;
-	flex: none;
 	background: var(--fd-surface);
-	padding: 0.75rem var(--fd-space) 0;
+	padding: 0.75rem var(--fd-space);
 	border-top: 1px solid var(--fd-line);
+}
+.fd-deck-current [data-sticky-actions] [data-slot="card-footer"] {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
 }
 .fd-deck-current [data-decision-actions] {
 	width: 100%;
@@ -599,17 +535,6 @@
 	.feed-deck .fd-deck-current [data-slot="card-title"] {
 		font-size: var(--fd-proposal) !important;
 	}
-}
-
-/* Interaction cards include a status wrapper above the shared card. */
-.fd-deck-current .fd-decision-stack > :has(> .fd-decision) {
-	display: flex;
-	flex: 0 1 auto;
-	min-height: 0;
-	flex-direction: column;
-}
-.fd-deck-current .fd-decision-stack > :has(> .fd-decision) > .fd-decision {
-	flex: 0 1 auto;
 }
 
 @media (max-width: 639px) {
@@ -664,9 +589,6 @@
 }
 
 @media (max-width: 640px) and (max-height: 700px) {
-	.fd-deck-current [data-slot="card-description"] time {
-		display: none;
-	}
 	.fd-deck {
 		--fd-space: 0.5rem;
 		--fd-card-pad-y: 0.5rem;
@@ -738,7 +660,7 @@
 	outline: 2px solid var(--ring);
 	outline-offset: 2px;
 }
-/* The overflow-hidden Deck sits flush with the card, so its ring is drawn inside. */
+/* Draw the card focus ring inside its border. */
 .feed-deck .fd-decision:focus-visible {
 	outline-offset: -2px;
 }
@@ -754,19 +676,14 @@
 		0 0 0 1px var(--ring),
 		inset 0 0 0 1px var(--ring);
 }
-.feed-deck
-	[data-decision-actions]
-	> button:is([data-highlighted="true"], [data-decision-intent="approve"]) {
+.feed-deck [data-decision-actions] > button[data-highlighted="true"] {
 	background: var(--primary);
 	border: 1px solid transparent;
 	color: var(--primary-foreground);
 }
 .feed-deck
 	[data-decision-actions]
-	> button:is(
-		[data-highlighted="true"],
-		[data-decision-intent="approve"]
-	):hover:not(:disabled) {
+	> button[data-highlighted="true"]:hover:not(:disabled) {
 	background: color-mix(in oklch, var(--primary) 92%, var(--foreground));
 }
 .feed-deck
@@ -791,43 +708,15 @@
 	cursor: not-allowed;
 }
 /* The primary keeps its color while it waits for input, so the row still has one clear primary. */
-.feed-deck
-	[data-decision-actions]
-	> button:is(
-		[data-highlighted="true"],
-		[data-decision-intent="approve"]
-	):disabled {
+.feed-deck [data-decision-actions] > button[data-highlighted="true"]:disabled {
 	background: color-mix(in oklch, var(--primary) 45%, var(--fd-surface));
 	color: var(--primary-foreground);
-}
-/* Several ways to say yes: the first is the primary, the rest read as alternatives. */
-.feed-deck
-	[data-decision-actions]
-	> button[data-decision-intent="approve"]
-	~ button[data-decision-intent="approve"]:not(:disabled) {
-	background: transparent;
-	border: 1px solid var(--border);
-	color: var(--card-foreground);
-}
-.feed-deck
-	[data-decision-actions]
-	> button[data-decision-intent="approve"]
-	~ button[data-decision-intent="approve"]:hover:not(:disabled) {
-	background: var(--accent);
-}
-.feed-deck
-	[data-decision-actions]
-	> button[data-decision-intent="approve"]
-	~ button[data-decision-intent="approve"]:disabled {
-	background: var(--muted);
-	color: var(--muted-foreground);
 }
 .fd-card-body {
 	font-size: 0.9375rem;
 	line-height: 1.55;
 }
-.fd-card-summary,
-.fd-proposal-preview {
+.fd-card-summary {
 	color: var(--fd-muted);
 }
 .fd-stakes {
@@ -1235,7 +1124,7 @@
 }
 @media (max-width: 639px) {
 	.feed-deck .fd-deck-current [data-decision-actions] {
-		flex-wrap: nowrap;
+		flex-wrap: wrap;
 		gap: 0.375rem;
 	}
 	.feed-deck .fd-deck-current [data-decision-actions] > button {
@@ -1245,13 +1134,7 @@
 	.feed-deck
 		.fd-deck-current
 		[data-decision-actions]
-		> :is(
-			[data-deck-overflow],
-			[data-phone-overflow],
-			[data-deck-later],
-			[data-deck-steward],
-			.fd-card-why
-		),
+		> :is([data-deck-overflow], [data-deck-steward], .fd-card-why),
 	.feed-deck
 		.fd-deck-current
 		[data-decision-actions]
@@ -1271,35 +1154,6 @@
 		height: 2.75rem;
 		margin-left: auto;
 		color: var(--muted-foreground);
-	}
-	/* Multi-option cards stack option buttons cleanly full-width on narrow phones. */
-	.feed-deck .fd-deck-current [data-decision-actions][data-multi-option] {
-		flex-wrap: wrap;
-	}
-	.feed-deck
-		.fd-deck-current
-		[data-decision-actions][data-multi-option]
-		> button[data-decision-option] {
-		flex: 1 1 100%;
-		width: 100%;
-		justify-content: flex-start;
-		text-align: left;
-	}
-	/* Outcome rows: the primary takes the first line, the outcomes the second. */
-	.feed-deck .fd-deck-current [data-decision-actions][data-outcome-row] {
-		flex-wrap: wrap;
-	}
-	.feed-deck
-		.fd-deck-current
-		[data-decision-actions][data-outcome-row]
-		> [data-decision-intent="approve"] {
-		flex-basis: 100%;
-	}
-	.feed-deck
-		.fd-deck-current
-		[data-decision-actions][data-outcome-row]
-		> [data-deck-later] {
-		display: inline-flex;
 	}
 }
 @media (max-width: 639px) {

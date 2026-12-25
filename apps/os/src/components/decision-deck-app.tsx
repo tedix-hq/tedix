@@ -1,3 +1,4 @@
+import { AgentDecisions } from "./agent-decisions";
 import { ArrowLeft, ArrowRight } from "@phosphor-icons/react";
 import { recordDeckChoice } from "./deck-learning-events";
 import type { DeckBandFilter } from "@/components/deck-priority-bands";
@@ -310,6 +311,9 @@ function DecisionDeckContent({
 					onBandChange={onBandChange}
 					onOpen={onOpen}
 				/>
+				{mode === "history" &&
+					!config.projectId &&
+					config.showAgentDecisions !== false && <AgentDecisions />}
 				<DecisionDeckList
 					deck={deck}
 					config={config}

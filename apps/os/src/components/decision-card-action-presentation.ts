@@ -92,16 +92,13 @@ export function decisionCardActionPresentation({
 						? decisionText("Decide for me")
 						: action.label,
 		);
-	// In an outcome row a decline stays in view; on phones it moves to "⋯".
-	const overflowActions = outcomeRow
-		? actions.filter(
-				(action) => action.intent === "reject" && action !== suggested,
-			)
-		: actions.filter(
-				(action) =>
-					action.intent === "later" ||
-					(action.intent === "delegate" && !action.disabled && !hasRail),
-			);
+	const overflowActions = actions.filter(
+		(action) =>
+			action.intent === "delegate" &&
+			!action.disabled &&
+			!hasRail &&
+			!outcomeRow,
+	);
 	const approve = editing && editAction ? editAction : answerAction;
 	const reject = actions.find((action) => action.intent === "reject");
 	// "Wait — …" fills no button, so Yes never sits highlighted beside advice not to say yes.
@@ -111,16 +108,23 @@ export function decisionCardActionPresentation({
 			face && "recommendation" in face ? face.recommendation : null,
 		);
 	const primaryOption =
-		approve ??
 		displayRecommended ??
+		approve ??
 		actions.find((action) => action.primary && !action.disabled);
 	const highlighted =
 		suggested ??
 		(lean === "reject" ? reject : lean === "later" ? undefined : primaryOption);
 	const buttonLabel = (action: DecisionCardAction) => {
 		if (yesNoLabel && action === answerAction)
-			return typedAnswer ? decisionText("Send answer") : yesNoLabel;
-		return actionLabel(action);
+			return typedAnswer
+				? decisionText("Send answer")
+				: yesNoLabel === decisionText("Yes")
+					? decisionText("Answer yes")
+					: decisionText(yesNoLabel);
+		const label = actionLabel(action);
+		return action.intent === "approve" && /^(yes|sí)$/i.test(label)
+			? decisionText(kind === "approval" ? "Approve request" : "Answer yes")
+			: decisionText(label);
 	};
 	const effectOf = (action: DecisionCardAction) =>
 		action.description

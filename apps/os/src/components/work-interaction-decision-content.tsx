@@ -263,7 +263,6 @@ export function WorkInteractionDecisionContent({
 						outcome={outcome}
 						choices={choices}
 						capture={capture}
-						decision={decision}
 						presentation={presentation}
 						plan={plan}
 						draft={draft}

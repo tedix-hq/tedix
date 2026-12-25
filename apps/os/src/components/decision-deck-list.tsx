@@ -79,24 +79,13 @@ export function DecisionDeckList({
 	const historyRead = mode === "history" ? history : undefined;
 	return (
 		<>
-			{(counting ||
-				(progress.total > 0 &&
-					!waitingMode &&
-					(selected || (!decisions.failed && !learningQuery.isError)))) && (
+			{(counting || (!waitingMode && selected)) && (
 				<DeckProgress
 					counting={counting}
 					partial={countPartial}
-					total={progress.total}
-					completed={progress.completed}
-					position={Math.min(
-						progress.total,
-						progress.completed +
-							(selected
-								? filtered.findIndex((row) => row.id === selected.id) + 1
-								: 0),
-					)}
+					total={filtered.length}
+					position={filtered.findIndex((row) => row.id === selected?.id) + 1}
 					filtered={filtersActive}
-					saving={saving}
 					paging={paging}
 					leading={
 						mode === "decide" ? (

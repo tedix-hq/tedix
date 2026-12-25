@@ -1,3 +1,4 @@
+import { decisionText } from "@/shared/os-copy-decisions";
 import { lazy, Suspense, useEffect } from "react";
 import { WorkInsightWatch } from "./work-insight-watch";
 import { rememberWorkQueue } from "@/lib/work-queue-return";
@@ -138,7 +139,7 @@ export function WorkPage({
 	};
 	const segments = (
 		<SegmentedControl
-			ariaLabel="Show Work"
+			ariaLabel={decisionText("Show Work")}
 			className="lg:shrink-0"
 			value={tab ?? "needs-you"}
 			onValueChange={(value) =>
@@ -154,17 +155,17 @@ export function WorkPage({
 				value,
 				label: counts[value] ? (
 					<>
-						{TAB_LABELS[value]}{" "}
+						{decisionText(TAB_LABELS[value])}{" "}
 						<span className="text-kumo-subtle tabular-nums">
 							{counts[value]}
 						</span>
 					</>
 				) : (
-					TAB_LABELS[value]
+					decisionText(TAB_LABELS[value])
 				),
 				ariaLabel: counts[value]
-					? `${TAB_LABELS[value]}, ${counts[value]}`
-					: TAB_LABELS[value],
+					? `${decisionText(TAB_LABELS[value])}, ${counts[value]}`
+					: decisionText(TAB_LABELS[value]),
 			}))}
 		/>
 	);
@@ -189,7 +190,7 @@ export function WorkPage({
 		<PageShell width="full" className="max-sm:gap-4" title="Work">
 			{(tab === undefined ||
 				tab === "overview" ||
-				tab === "needs-you" ||
+				(tab === "needs-you" && search.type !== "decisions") ||
 				tab === "in-progress") && (
 				<WorkRightNow
 					progress={progress}
@@ -222,7 +223,9 @@ export function WorkPage({
 					list={needsYou}
 					search={search}
 					navigate={navigate}
-					toolbarLead={lead}
+					toolbarLead={
+						search.type === "decisions" && !needsYou.scoped ? segments : lead
+					}
 				/>
 			) : tab === "in-progress" ? (
 				<WorkInProgress

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { osApi } from "@/lib/api";
 import { Button } from "./kumo/button";
 import { DateTimePicker } from "./kumo/date-picker";
-import { PopoverRoot, PopoverTrigger, PopoverContent } from "./kumo/popover";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 function tomorrowMorning(now = new Date()) {
 	const tomorrow = new Date(now);
@@ -33,43 +33,33 @@ export function CardSnooze({
 			});
 			await onSnoozed();
 		} catch {
-			setError("Could not snooze this card. Refresh and try again.");
+			setError(
+				decisionText("Could not snooze this card. Refresh and try again."),
+			);
 		} finally {
 			setPending(false);
 		}
 	}
 	return (
-		<PopoverRoot>
-			<PopoverTrigger
-				render={
-					<Button variant="outline" data-deck-snooze disabled={pending} />
-				}
+		<>
+			<Button disabled={pending} onClick={() => void snooze(tomorrowMorning())}>
+				{decisionText("Snooze until tomorrow")}
+			</Button>
+			<DateTimePicker
+				aria-label={decisionText("Snooze until")}
+				value={until}
+				onChange={setUntil}
+				disabled={pending}
+			/>
+			<Button
+				disabled={pending || !until || until.getTime() <= Date.now()}
+				onClick={() => {
+					if (until) void snooze(until.toISOString());
+				}}
 			>
-				Snooze…
-			</PopoverTrigger>
-			<PopoverContent className="grid gap-3 p-3">
-				<Button
-					disabled={pending}
-					onClick={() => void snooze(tomorrowMorning())}
-				>
-					Until tomorrow
-				</Button>
-				<DateTimePicker
-					aria-label="Snooze until"
-					value={until}
-					onChange={setUntil}
-					disabled={pending}
-				/>
-				<Button
-					disabled={pending || !until || until.getTime() <= Date.now()}
-					onClick={() => {
-						if (until) void snooze(until.toISOString());
-					}}
-				>
-					Until chosen time
-				</Button>
-				{error && <p role="alert">{error}</p>}
-			</PopoverContent>
-		</PopoverRoot>
+				{decisionText("Snooze until chosen time")}
+			</Button>
+			{error && <p role="alert">{error}</p>}
+		</>
 	);
 }

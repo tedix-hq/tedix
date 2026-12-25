@@ -1,3 +1,5 @@
+import type { DecisionCardAction } from "./decision-card-types";
+import { PopoverRoot, PopoverTrigger, PopoverContent } from "./kumo/popover";
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { DecisionCardView } from "@/components/decision-card-sections";
@@ -82,10 +84,8 @@ export function DecisionFooterActions({
 	children: ReactNode;
 }) {
 	const {
-		secureConnection,
 		outcomeRow,
 		multiOption,
-		faceState,
 		kind,
 		actions,
 		editing,
@@ -106,51 +106,39 @@ export function DecisionFooterActions({
 		rail,
 		delegateAction,
 		recommended,
-		allowEdits,
-		disabled,
-		setEditing,
-		setRevisionsOpen,
-		setChangeRequest,
-		setFeedbackOpen,
-		feedbackAction,
-		revision,
 		body,
 		hasEdits,
 		submit,
 		deckFooter,
 		deckCuration,
 	} = view;
+	const unavailable = (action: DecisionCardAction) =>
+		busy ||
+		action.disabled ||
+		(kind === "question" &&
+			!yesNo &&
+			action.intent !== "reject" &&
+			!answer.trim()) ||
+		(editing && !draft.trim());
+	const laterAction = actions.find((action) => action.intent === "later");
 	return (
 		<div
 			data-decision-actions
 			data-outcome-row={outcomeRow || undefined}
 			data-multi-option={multiOption || undefined}
-			className={
-				faceState &&
-				(kind === "decision" ||
-					kind === "adr" ||
-					actions.some((action) => action.description))
-					? "grid grid-cols-1 gap-3 sm:grid-cols-2"
-					: "flex flex-wrap gap-2"
-			}
+			className="flex flex-wrap gap-2"
 		>
 			{actions
 				.filter(
 					(action) =>
+						action.intent !== "later" &&
 						!(action.intent === "delegate" && action.disabled) &&
 						(!editing || !editAction || action.intent === "reject"),
 				)
 				.map((action) => {
 					const label = buttonLabel(action);
 					const shortcut = ACTION_SHORTCUTS[action.intent ?? ""];
-					const inactive =
-						busy ||
-						action.disabled ||
-						(kind === "question" &&
-							!yesNo &&
-							action.intent !== "reject" &&
-							!answer.trim()) ||
-						(editing && !draft.trim());
+					const inactive = unavailable(action);
 					const control = (
 						<Button
 							data-decision-intent={action.intent}
@@ -165,22 +153,12 @@ export function DecisionFooterActions({
 									? true
 									: undefined
 							}
-							data-phone-overflow={
-								outcomeRow && overflowActions.includes(action)
-									? true
-									: undefined
-							}
 							style={
 								inactive && action !== approve
 									? DISABLED_ACTION_LABEL
 									: undefined
 							}
-							className={
-								faceState &&
-								(kind === "decision" || kind === "adr" || action.description)
-									? "h-auto min-h-11 w-full min-w-0 justify-start whitespace-normal text-left"
-									: "min-h-11 grow sm:grow-0"
-							}
+							className="h-auto min-h-11 min-w-0 max-w-full whitespace-normal"
 							data-suggested={action === suggested || undefined}
 							data-highlighted={(action === highlighted && !stale) || undefined}
 							variant={
@@ -239,46 +217,6 @@ export function DecisionFooterActions({
 					{editAction.label}
 				</Button>
 			) : null}
-			{allowEdits && (kind === "outbound" || editAction) && !disabled ? (
-				// Change stays on the action row, never in the rail.
-				<ShortcutTooltip
-					label={decisionText("Change…")}
-					shortcut="E"
-					keyshortcuts="E"
-				>
-					<Button
-						variant="outline"
-						className="min-h-11"
-						data-card-change
-						disabled={busy}
-						onClick={() => setEditing(!editing)}
-					>
-						{editing
-							? decisionText("Preview")
-							: outcomeRow
-								? decisionText("Change…")
-								: decisionText("Change")}
-					</Button>
-				</ShortcutTooltip>
-			) : outcomeRow &&
-			  !disabled &&
-			  ((revision && !secureConnection) || feedbackAction) ? (
-				// No editable draft: Change… asks for changes in a note.
-				<Button
-					variant="outline"
-					className="min-h-11"
-					data-card-change
-					disabled={busy}
-					onClick={() => {
-						if (revision && !secureConnection) {
-							setRevisionsOpen(true);
-							setChangeRequest((value) => value + 1);
-						} else setFeedbackOpen(true);
-					}}
-				>
-					{decisionText("Change…")}
-				</Button>
-			) : null}
 			{outcomeRow && !delegateAction && recommended ? (
 				<ShortcutTooltip
 					label={decisionText("Decide for me")}
@@ -296,7 +234,29 @@ export function DecisionFooterActions({
 					</Button>
 				</ShortcutTooltip>
 			) : null}
-			{!actions.some((action) => action.intent === "later") && deckFooter}
+			{(laterAction || deckFooter) && (
+				<PopoverRoot key={laterAction?.id ?? "later"}>
+					<PopoverTrigger
+						render={
+							<Button variant="outline" disabled={busy} aria-keyshortcuts="L" />
+						}
+					>
+						{decisionText("Later")}
+					</PopoverTrigger>
+					<PopoverContent align="end" className="grid gap-2 p-3">
+						{laterAction ? (
+							<Button
+								variant="ghost"
+								disabled={unavailable(laterAction)}
+								onClick={() => choose(laterAction)}
+							>
+								{buttonLabel(laterAction)}
+							</Button>
+						) : null}
+						{deckFooter}
+					</PopoverContent>
+				</PopoverRoot>
+			)}
 			{deckCuration}
 			<DecisionFooterWhy view={view} />
 			{children}

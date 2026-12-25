@@ -563,6 +563,14 @@ export function applyDemoPack(
 		observedAt: stamp(),
 	});
 	const metadataOf = (row: Request) => row.request.metadata as Row;
+	const visibleInInbox = (row: Request) => {
+		const followThrough = metadataOf(row).followThrough as Row | undefined;
+		return (
+			row.effectiveState !== "open" ||
+			typeof followThrough?.snoozedUntil !== "string" ||
+			followThrough.snoozedUntil <= stamp()
+		);
+	};
 	const view = (row: Request): Row => ({
 		request: row.request,
 		effectiveState: row.effectiveState,
@@ -572,6 +580,25 @@ export function applyDemoPack(
 		responseCount: row.responseCount,
 	});
 
+	h["workInteractions/snooze"] = (input: {
+		requestId: string;
+		expectedVersion: number;
+		until: string;
+	}) => {
+		const row = find(input.requestId);
+		if (
+			!row.canRespond ||
+			row.request.version !== input.expectedVersion ||
+			!(Date.parse(input.until) > Date.now())
+		)
+			throw new Error("Sample card changed or invalid wake time");
+		const metadata = metadataOf(row);
+		metadata.followThrough = {
+			...(metadata.followThrough as Row | undefined),
+			snoozedUntil: new Date(input.until).toISOString(),
+		};
+		return row.request;
+	};
 	h["workInteractions/listInbox"] = (input: {
 		projectId?: string;
 		states?: string[];
@@ -580,6 +607,7 @@ export function applyDemoPack(
 		data: requests
 			.filter(
 				(row) =>
+					visibleInInbox(row) &&
 					(!input?.projectId || row.request.projectId === input.projectId) &&
 					(!input?.states || input.states.includes(row.effectiveState)) &&
 					!input?.decisionKind,
@@ -653,7 +681,9 @@ export function applyDemoPack(
 		interaction: view(row),
 	});
 	h["attention/listDeckCards"] = () => {
-		const cards = requests.filter((row) => row.canRespond).map(deckCard);
+		const cards = requests
+			.filter((row) => row.canRespond && visibleInInbox(row))
+			.map(deckCard);
 		return { cards, count: cards.length, complete: true, observedAt: stamp() };
 	};
 	h["attention/getDeckCard"] = ({ cardId }: { cardId: string }) =>

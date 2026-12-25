@@ -1,3 +1,4 @@
+import { decisionText } from "@/shared/os-copy-decisions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	workSourceManifest,
@@ -35,7 +36,7 @@ export function WorkAppearance(props: Props) {
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogTrigger render={<Button variant="ghost" />}>
-				Customize
+				{decisionText("Customize")}
 			</DialogTrigger>
 			{open && <AppearanceForm {...props} close={() => setOpen(false)} />}
 		</Dialog>

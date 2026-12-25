@@ -1,3 +1,4 @@
+import { decisionText } from "@/shared/os-copy-decisions";
 import { useQuery } from "@tanstack/react-query";
 import type { AgentDecisionOutcome } from "@tedix/api-contract/schemas/agent-decisions";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -28,7 +29,9 @@ const OUTCOMES: Record<
 export function AgentDecisions() {
 	return (
 		<Collapsible className="mx-auto w-full max-w-3xl px-4 pb-2">
-			<CollapsibleDefaultTrigger>Decided by agents</CollapsibleDefaultTrigger>
+			<CollapsibleDefaultTrigger>
+				{decisionText("Decided by agents")}
+			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>
 				<AgentDecisionList />
 			</CollapsibleDefaultContent>

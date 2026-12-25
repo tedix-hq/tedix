@@ -64,20 +64,16 @@ const PATTERNS: [RegExp, string][] = [
 
 /** Tidy what removed identifiers leave behind: "( , )", " ,", doubled spaces. */
 function tidy(text: string): string {
-	return (
-		text
-			.replace(/``/g, "")
-			.replace(/\(\s*[,;·]?\s*\)/g, "")
-			.replace(/\(\s*[,;·]\s*/g, "(")
-			.replace(/\s*[,;·]\s*\)/g, ")")
-			.replace(/\(\s*\)/g, "")
-			.replace(/[ \t]+([,.;:!?)])/g, "$1")
-			// "Captured by <machine>." loses its machine: drop the dangling word.
-			.replace(/[ \t]+(?:by|for|on|from|at|to|of|with)(?=[.,;])/gi, "")
-			.replace(/([,;:])(?=[,;:.])/g, "")
-			.replace(/[ \t]{2,}/g, " ")
-			.replace(/^[ \t]+|[ \t]+$/gm, "")
-	);
+	return text
+		.replace(/``/g, "")
+		.replace(/\(\s*[,;·]?\s*\)/g, "")
+		.replace(/\(\s*[,;·]\s*/g, "(")
+		.replace(/\s*[,;·]\s*\)/g, ")")
+		.replace(/\(\s*\)/g, "")
+		.replace(/[ \t]+([,.;:!?)])/g, "$1")
+		.replace(/([,;:])(?=[,;:.])/g, "")
+		.replace(/[ \t]{2,}/g, " ")
+		.replace(/^[ \t]+|[ \t]+$/gm, "");
 }
 
 function replaceAll(text: string, rules: readonly [RegExp, string][]) {

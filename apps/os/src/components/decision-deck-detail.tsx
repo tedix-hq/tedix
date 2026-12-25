@@ -64,44 +64,27 @@ export function DecisionDeckDetail({
 			>
 				<DeckCurationContext.Provider
 					value={
-						mode === "decide" &&
-						!practiceMode &&
-						!laneFailureDecision &&
-						selected.row?.request ? (
-							<DeckNotUseful
-								key={`${selected.row.request.id}:${selected.row.request.version}`}
-								request={selected.row.request}
-								disabled={saving}
-							/>
-						) : null
-					}
-				>
-					<DeckFooterContext.Provider
-						value={
-							<>
-								{mode === "decide" &&
-									!laneFailureDecision &&
-									selected?.row?.request.kind === "question" &&
-									selected.row.request.metadata.approvalOperation ===
-										undefined && (
-										<DeckStewardHandoff
-											key={`${selected.row.request.id}:${selected.row.request.version}`}
-											request={selected.row.request}
-											reason={selected.priority.reason}
-											onRouted={async () => {
-												clearFocusCard();
-												setIndex(0);
-												await client.invalidateQueries({
-													queryKey: osQuery.workInteractions.key(),
-												});
-											}}
-										/>
-									)}
-								{mode === "decide" && !laneFailureDecision && selected?.row && (
-									<CardSnooze
-										key={`snooze:${selected.row.request.id}:${selected.row.request.version}`}
+						<>
+							{mode === "decide" &&
+							!practiceMode &&
+							!laneFailureDecision &&
+							selected.row?.request ? (
+								<DeckNotUseful
+									key={`${selected.row.request.id}:${selected.row.request.version}`}
+									request={selected.row.request}
+									disabled={saving}
+								/>
+							) : null}
+							{mode === "decide" &&
+								!laneFailureDecision &&
+								selected?.row?.request.kind === "question" &&
+								selected.row.request.metadata.approvalOperation ===
+									undefined && (
+									<DeckStewardHandoff
+										key={`steward:${selected.row.request.id}:${selected.row.request.version}`}
 										request={selected.row.request}
-										onSnoozed={async () => {
+										reason={selected.priority.reason}
+										onRouted={async () => {
 											clearFocusCard();
 											setIndex(0);
 											await client.invalidateQueries({
@@ -110,8 +93,29 @@ export function DecisionDeckDetail({
 										}}
 									/>
 								)}
-								{mode !== "history" &&
-									!current?.options.some(
+						</>
+					}
+				>
+					<DeckFooterContext.Provider
+						value={
+							mode !== "history" && (
+								<>
+									{mode === "decide" &&
+										!laneFailureDecision &&
+										selected?.row && (
+											<CardSnooze
+												key={`snooze:${selected.row.request.id}:${selected.row.request.version}`}
+												request={selected.row.request}
+												onSnoozed={async () => {
+													clearFocusCard();
+													setIndex(0);
+													await client.invalidateQueries({
+														queryKey: osQuery.workInteractions.key(),
+													});
+												}}
+											/>
+										)}
+									{!current?.options.some(
 										(option) => option.intent === "later",
 									) && (
 										<ShortcutTooltip
@@ -129,7 +133,8 @@ export function DecisionDeckDetail({
 											</Button>
 										</ShortcutTooltip>
 									)}
-							</>
+								</>
+							)
 						}
 					>
 						{" "}

@@ -1,3 +1,4 @@
+import { plainDecisionText } from "@/lib/plain-decision-text";
 import {
 	CardFaceContext,
 	DeckDraftContext,
@@ -167,7 +168,7 @@ it.each([
 				await vi.advanceTimersByTimeAsync(10000);
 			});
 			expect(decide).not.toHaveBeenCalled();
-			await click("Yes");
+			await click("Answer yes");
 			expect(decide).toHaveBeenCalledWith(
 				expect.objectContaining({ action: "yes" }),
 			);
@@ -214,9 +215,9 @@ it("binds the next plain Answer to the newer note it showed", async () => {
 		},
 		decide,
 	);
-	await click("Keep private");
+	await click("Keep dark-factory private");
 	expect(host.querySelector('[role="alert"]')).not.toBeNull();
-	await click("Keep private");
+	await click("Keep dark-factory private");
 	expect(decide).toHaveBeenLastCalledWith(
 		expect.objectContaining({
 			reviewedChangesThrough: "2026-11-04T09:20:00.000Z",
@@ -224,7 +225,7 @@ it("binds the next plain Answer to the newer note it showed", async () => {
 	);
 	// A note newer than the one read still blocks, and is shown in turn.
 	expect(host.querySelector('[role="alert"]')).not.toBeNull();
-	await click("Keep private");
+	await click("Keep dark-factory private");
 	expect(decide).toHaveBeenCalledTimes(3);
 	expect(decide).toHaveBeenLastCalledWith(
 		expect.objectContaining({
@@ -281,4 +282,17 @@ it("preserves an unsaved answer draft across remounts and clears it after save",
 		expect.objectContaining({ body: "Hold until Tuesday morning" }),
 	);
 	expect(store.has("decide:card-1:1")).toBe(false);
+});
+
+it("keeps the full question and the qualifying words at the end of its explanation", async () => {
+	const title =
+		"Should we move the workshop to a different room after every organizer confirms the revised seating plan, including the guests who need step-free access?";
+	const explanation = "All guests are accounted for.";
+	await mountFace(
+		{ presentation: { ...FACE, title, body: explanation }, confidence: null },
+		{ kind: "question", actions: [] },
+	);
+	expect(host.querySelector("h2")?.textContent).toBe(title);
+	expect(host.querySelector(".fd-face")?.textContent).toContain(explanation);
+	expect(plainDecisionText(explanation)).toBe(explanation);
 });

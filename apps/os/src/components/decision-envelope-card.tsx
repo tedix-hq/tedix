@@ -150,10 +150,7 @@ export function DecisionEnvelopeCard({
 			content={
 				<div className="grid min-w-0 gap-3 break-words">
 					{decision.preview && !delegation && (
-						<DecisionProposalBody
-							body={decision.preview.body}
-							inline={decision.kind === "outbound"}
-						/>
+						<DecisionProposalBody body={decision.preview.body} />
 					)}
 					{(!decision.preview || delegation) && (
 						<Text className="fd-card-summary">
