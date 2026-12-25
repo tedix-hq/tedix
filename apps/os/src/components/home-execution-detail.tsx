@@ -7,6 +7,8 @@ import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalo
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { Fragment, useState } from "react";
+import { delegationFromRun } from "@/components/chat-delegation-data";
+import { delegationOutcomeDetail } from "@/components/delegation-status";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { DelegationEvidence } from "@/components/home-execution-delegation-evidence";
 import { runBranch, safeText } from "@/components/home-execution-detail-data";
@@ -155,6 +157,8 @@ export function HomeExecutionDetailView({
 		: null;
 	const summary = traceSummary(trace, run.status, nameOfBranch);
 	const workItemId = safeText(metadata?.workItemId);
+	const delegatedWork = delegationFromRun(run);
+	const openDetail = delegatedWork && delegationOutcomeDetail(delegatedWork);
 
 	const toolNames = [
 		...new Set(
@@ -240,6 +244,11 @@ export function HomeExecutionDetailView({
 					routeReason ??
 					`This response ${run.status === "running" ? "is in progress" : run.status === "queued" ? "is waiting to start" : sentenceCase(run.status).toLowerCase()}.`}
 			</Text>
+			{openDetail ? (
+				<Text role="body" className="[overflow-wrap:anywhere]">
+					{openDetail}
+				</Text>
+			) : null}
 			{wakeNotification?.result === "accepted" && (
 				<Text role="body">
 					Notified{" "}

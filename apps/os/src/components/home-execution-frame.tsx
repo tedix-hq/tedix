@@ -1,6 +1,8 @@
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { RunStatusChip } from "@/components/chat-cards";
+import { delegationFromRun } from "@/components/chat-delegation-data";
+import { DelegationStatusChip } from "@/components/delegation-status";
 import { safeText } from "@/components/home-execution-detail-data";
 import {
 	DropdownMenuItem,
@@ -53,6 +55,7 @@ export function HomeExecutionFrame({
 	useOsFormattingPreferences();
 	const chargeShare = useCreditShare(run.settledCharge?.credits);
 	const workItemId = safeText(asRecord(run.metadata)?.workItemId);
+	const delegation = delegationFromRun(run);
 	return (
 		<DetailLayout
 			width="lg"
@@ -64,7 +67,13 @@ export function HomeExecutionFrame({
 				</PageBack>
 			}
 			title={title}
-			status={<RunStatusChip status={run.status} />}
+			status={
+				delegation ? (
+					<DelegationStatusChip work={delegation} />
+				) : (
+					<RunStatusChip status={run.status} />
+				)
+			}
 			meta={
 				<>
 					<li>

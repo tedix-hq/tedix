@@ -1,21 +1,23 @@
-import {
-	type CardRunLinkProps,
-	ExecutionLinkChip,
-	RunStatusChip,
-} from "./chat-cards";
+import { type CardRunLinkProps, ExecutionLinkChip } from "./chat-cards";
 import type { DelegationProof, DelegationWork } from "./chat-delegation-data";
+import {
+	DelegationStatusChip,
+	DelegationStatusIcon,
+	delegationOutcomeDetail,
+	delegationVerb,
+	PROOF_VERDICT_VARIANTS,
+} from "./delegation-status";
 import {
 	ArrowCounterClockwise,
 	CaretRight,
 	Check,
 	StopCircle,
-	TreeStructure,
 	Warning,
 	X,
 } from "@phosphor-icons/react";
 import type { ComponentType, ReactNode } from "react";
 import { useState } from "react";
-import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -40,18 +42,6 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { cn } from "@/lib/utils";
 
 export { type DelegationWork, dedupeDelegations } from "./chat-delegation-data";
-
-const PROOF_VERDICT_VARIANTS: Record<string, BadgeVariant> = {
-	verified: "success",
-	proven: "success",
-	passed: "success",
-	unverified: "warning",
-	partial: "warning",
-	inconclusive: "warning",
-	failed: "error",
-	refuted: "error",
-	rejected: "error",
-};
 
 function DelegationProofChip({ proof }: { proof: DelegationProof }) {
 	const verdict = sanitizeUntrustedText(proof.verdict);
@@ -96,13 +86,16 @@ export function DelegationWorkCard({
 	const active = work.status === "queued" || work.status === "running";
 	const who = sanitizeUntrustedText(tediName ?? "").trim() || "a tedi";
 	const stalled = live?.phase === "stalled";
-	const step = work.failure
-		? plainFailure({ ...work.failure, who })
-		: live
-			? live.currentStep
-			: work.activityLabel;
+	const detail = delegationOutcomeDetail(work);
+	const step =
+		detail ??
+		(work.failure
+			? plainFailure({ ...work.failure, who })
+			: live
+				? live.currentStep
+				: work.activityLabel);
 	// The runtime's own words stay one hover away.
-	const stepTitle = work.failure?.error ?? step;
+	const stepTitle = detail ?? work.failure?.error ?? step;
 	const meta = live
 		? [
 				live.phase === "queued"
@@ -136,7 +129,7 @@ export function DelegationWorkCard({
 						) : active ? (
 							<Loader aria-label={`${who} is working`} size={15} />
 						) : (
-							<TreeStructure size={15} />
+							<DelegationStatusIcon work={work} />
 						)}
 					</span>
 					<Text as="span" truncate className="flex-1">
@@ -149,10 +142,10 @@ export function DelegationWorkCard({
 						<Badge variant="warning" data-status="stalled">
 							May be stuck
 						</Badge>
-					) : !live || live.phase === "waiting" ? (
+					) : !live || live.phase === "waiting" || work.outcome ? (
 						// A live card says "Running" in its timing line; the chip
 						// stays for states that line does not name.
-						<RunStatusChip status={work.status} />
+						<DelegationStatusChip work={work} />
 					) : null}
 					{work.proof ? <DelegationProofChip proof={work.proof} /> : null}
 					<ExecutionLinkChip
@@ -167,8 +160,9 @@ export function DelegationWorkCard({
 						as="span"
 						role="label"
 						tone="secondary"
-						truncate
-						className="pl-7"
+						// What the person must act on is shown whole.
+						truncate={!detail}
+						className={cn("pl-7", detail && "[overflow-wrap:anywhere]")}
 						data-slot="delegation-step"
 						title={sanitizeUntrustedText(stepTitle ?? step)}
 					>
@@ -356,25 +350,15 @@ export function DelegationSummaryRow({
 				timing.completedAt ?? timing.updatedAt,
 			)
 		: null;
-	const verb =
-		work.outcome === "needs_you"
-			? "needs you"
-			: work.outcome === "blocked"
-				? "was blocked"
-				: work.status === "completed"
-					? "finished"
-					: work.status === "failed"
-						? "stopped with an error"
-						: work.status === "canceled"
-							? "was stopped"
-							: sentenceCase(work.status).toLowerCase();
+	const detail = delegationOutcomeDetail(work);
 	// Only the delegated run's own settled charge is its cost; the parent run's
 	// `usage.costUsd` is the kernel's routing call and would misstate it.
 	// Shown as a share of this month's credits, never a count; omitted when
 	// the viewer cannot read billing.
 	const share = useCreditShare(timing?.settledCharge?.credits);
 	const parts = [
-		`${who} ${verb}${duration ? ` in ${duration}` : ""}`,
+		`${who} ${delegationVerb(work)}${duration && !work.outcome ? ` in ${duration}` : ""}`,
+		duration && work.outcome ? `took ${duration}` : null,
 		share ? `${share.label} of this month's credits` : null,
 	].filter(Boolean);
 	return (
@@ -387,13 +371,7 @@ export function DelegationSummaryRow({
 				aria-hidden="true"
 				className="flex size-5 shrink-0 items-center justify-center"
 			>
-				{work.status === "completed" ? (
-					<Check size={14} className="text-kumo-success" />
-				) : work.status === "failed" ? (
-					<X size={14} className="text-kumo-danger" />
-				) : (
-					<TreeStructure size={14} />
-				)}
+				<DelegationStatusIcon work={work} />
 			</span>
 			<Text
 				as="span"
@@ -402,6 +380,16 @@ export function DelegationSummaryRow({
 				className="min-w-0 flex-1 tabular-nums [overflow-wrap:anywhere]"
 			>
 				{parts.join(" · ")}
+				{detail ? (
+					<Text
+						as="span"
+						role="label"
+						className="block"
+						data-slot="delegation-outcome-detail"
+					>
+						{detail}
+					</Text>
+				) : null}
 			</Text>
 			{work.proof ? <DelegationProofChip proof={work.proof} /> : null}
 			<ExecutionLinkChip

@@ -17,12 +17,12 @@ export type DelegationWork = {
 	activityLabel?: string | null;
 	/** The runtime's own failure record, kept for a hover title. */
 	failure?: { reason: string | null; error: string | null } | null;
+	outcome?: DelegationOutcome | null;
 	/**
-	 * How a terminal run that produced no result should read: `needs_you` when
-	 * the worker was blocked on something only the person can connect or
-	 * allow, `blocked` when it stopped before producing anything.
+	 * What the run recorded as missing (`childRunBlocker.detail`, else
+	 * `childRunStopDetail`). Set only for `needs_you` and `blocked`.
 	 */
-	outcome?: "needs_you" | "blocked" | null;
+	outcomeDetail?: string | null;
 	/**
 	 * `metadata.delegationProof` on the parent run: the kernel's verdict on the
 	 * delegated result's evidence. Rendered as a chip, never as prose — the
@@ -44,6 +44,18 @@ export type DelegationWork = {
 		| "settledCharge"
 	>;
 };
+
+/**
+ * What a finished run left open, separate from its run status: `needs_you`
+ * when the worker was blocked on something only the person can connect or
+ * allow, `blocked` when it stopped before producing anything, and
+ * `needs_follow_up` / `task_failed` when the worker declared its task unfinished.
+ */
+type DelegationOutcome =
+	| "needs_you"
+	| "blocked"
+	| "needs_follow_up"
+	| "task_failed";
 
 export type DelegationProof = { verdict: string; note: string | null };
 
@@ -68,7 +80,7 @@ function delegationProofFromRun(run: HomeRun): DelegationProof | null {
  * parent-stream `message.completed`/terminal payloads — the run set is the
  * durable join.
  */
-function delegationFromRun(run: HomeRun): DelegationWork | null {
+export function delegationFromRun(run: HomeRun): DelegationWork | null {
 	const childRunId = run.childRunId ?? null;
 	const delegatedTediId = run.delegatedTediId ?? null;
 	if (!childRunId && !delegatedTediId) return null;
@@ -81,6 +93,7 @@ function delegationFromRun(run: HomeRun): DelegationWork | null {
 			childStatus === "canceled")
 			? childStatus
 			: run.status;
+	const outcome = delegationOutcomeFromMetadata(status, metadata);
 	const envelope = asRecord(metadata?.delegationFailure);
 	const failure =
 		status === "failed"
@@ -102,7 +115,13 @@ function delegationFromRun(run: HomeRun): DelegationWork | null {
 			? plainFailure(failure)
 			: plainRuntimeLabel(run.progress?.label ?? run.progress?.detail),
 		failure,
-		outcome: delegationOutcomeFromMetadata(status, metadata),
+		outcome,
+		outcomeDetail:
+			outcome === "needs_you" || outcome === "blocked"
+				? asString(asRecord(metadata?.childRunBlocker)?.detail)?.trim() ||
+					asString(metadata?.childRunStopDetail)?.trim() ||
+					null
+				: null,
 		proof: delegationProofFromRun(run),
 		timing: {
 			progress: run.progress,
@@ -119,12 +138,13 @@ function delegationFromRun(run: HomeRun): DelegationWork | null {
 /**
  * A blocked child (`childRunStopReason: "blocked"` / `childRunBlocker`) needs
  * the person; a child that stopped before producing anything was blocked by
- * its own limits. Everything else keeps the status verb.
+ * its own limits. A completed child can still declare its task unfinished
+ * (`childTaskOutcome`). Everything else keeps the status verb.
  */
 function delegationOutcomeFromMetadata(
 	status: TediRunStatus,
 	metadata: Record<string, unknown> | null,
-): "needs_you" | "blocked" | null {
+): DelegationOutcome | null {
 	if (!metadata || (status !== "failed" && status !== "completed")) return null;
 	if (
 		metadata.childRunStopReason === "blocked" ||
@@ -132,12 +152,16 @@ function delegationOutcomeFromMetadata(
 	)
 		return "needs_you";
 	if (
-		status === "failed" &&
 		typeof metadata.childRunStopReason === "string" &&
 		typeof metadata.childRunPreview === "string" &&
 		/^No output was produced\b/.test(metadata.childRunPreview)
 	)
 		return "blocked";
+	if (status === "completed") {
+		if (metadata.childTaskOutcome === "needs_follow_up")
+			return "needs_follow_up";
+		if (metadata.childTaskOutcome === "failed") return "task_failed";
+	}
 	return null;
 }
 
