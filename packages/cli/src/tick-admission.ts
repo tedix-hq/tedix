@@ -157,6 +157,7 @@ export async function admitListedWork(
 		}
 		if (!admissionPause && offset === 0 && !recheckRound)
 			recordDispatcherAdmissionPoll(host.directory);
+		const routingWaits = new Map<string, string>();
 		const reads = pollWorkReads(
 			new Map(
 				page.data
@@ -164,7 +165,11 @@ export async function admitListedWork(
 					.map((item) => [item.id, item]),
 			),
 			host.call,
-			(item, readiness) => host.admission.rememberAttemptLimit(item, readiness),
+			(item, readiness) => {
+				host.admission.rememberAttemptLimit(item, readiness);
+				if (readiness.reassignmentWait)
+					routingWaits.set(item.id, readiness.reassignmentWait);
+			},
 		);
 		for (let item of page.data) {
 			if (host.admissionClosed) break;
@@ -247,7 +252,14 @@ export async function admitListedWork(
 					continue;
 				}
 				const selected = await host.selectAuto(item, previous, reads);
-				if (selected === null) continue;
+				if (selected === null) {
+					const wait = routingWaits.get(item.id);
+					if (wait) {
+						observeSkip(item, wait);
+						host.log("tool-choice-deferred", item.id, wait);
+					}
+					continue;
+				}
 				if (selected) {
 					if (
 						selected.id !== item.id ||
@@ -282,7 +294,11 @@ export async function admitListedWork(
 							},
 						)) !== false
 					) {
-						observeSkip(item, "Waiting for an eligible routing decision");
+						observeSkip(
+							item,
+							routingWaits.get(item.id) ??
+								"Waiting for an eligible routing decision",
+						);
 						continue;
 					}
 				}

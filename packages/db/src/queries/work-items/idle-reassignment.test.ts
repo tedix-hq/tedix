@@ -2,6 +2,9 @@ import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { reassignIdleWork } from "./idle-reassignment";
 import { deriveWorkItemReadiness } from "./readiness";
+import { updateWorkItemSpecification } from "./work-item-specification";
+import { runnerRecoveryStatements } from "./attempt-settlement-effects";
+import { sql } from "drizzle-orm";
 
 const now = "2026-11-07T22:00:00.000Z";
 const idleSince = "2026-11-07T21:45:00.000Z";
@@ -37,7 +40,11 @@ async function fixture() {
 		reason: "unreachable" as const,
 		now,
 	};
-	const attempt = async (n: number, outcome: string | null = "failed") => {
+	const attempt = async (
+		n: number,
+		outcome: string | null = "failed",
+		metadata = {},
+	) => {
 		const admissionId = `admission-${n}`;
 		const expiresAt = "2026-11-07T22:05:00.000Z";
 		await engine.query(
@@ -60,7 +67,7 @@ async function fixture() {
 				now,
 				outcome ? now : null,
 				expiresAt,
-				{ dispatchVersion: 3, failureSource: "agent" },
+				{ dispatchVersion: 3, failureSource: "agent", ...metadata },
 			],
 		);
 	};
@@ -93,6 +100,68 @@ async function fixture() {
 		);
 	return { engine, db, input, attempt, request };
 }
+
+async function capabilityHandoff() {
+	const f = await fixture();
+	await f.engine.exec(`
+		UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner',
+			metadata='{"runBlock":{"kind":"capability","version":2,"interactionId":"old"}}';
+		INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+		VALUES ('old','org-acme','work','handoff','Review a Work blocker','Waiting for an executor with missing checkout. Review routing or arrange access before another run.','system','tedix','external_agent','t3','${now}','{"source":"work-run-block"}');
+	`);
+	return f;
+}
+
+it.each([
+	{ startAt: null },
+	{ executorReference: { type: "external_agent" as const, id: "opencode" } },
+])("releases a stale capability wait on owner edit %j", async (edit) => {
+	const { db, input } = await capabilityHandoff();
+	const read = () => deriveWorkItemReadiness(db, { ...input, derivedAt: now });
+	expect(await read()).toMatchObject({
+		ready: false,
+		reasons: [{ detail: expect.stringContaining("missing checkout") }],
+	});
+	const edited = await updateWorkItemSpecification(db, {
+		orgId: input.orgId,
+		workItemId: input.workItemId,
+		actor: { type: "user", id: "owner" },
+		...edit,
+	});
+	expect(edited.metadata?.specificationUpdateId).toEqual(expect.any(String));
+	expect((await read()).ready).toBe(true);
+});
+
+it("clears a runner fault only after a later success on the affected lane", async () => {
+	const { db, engine, attempt } = await capabilityHandoff();
+	await attempt(1, "cancelled", {
+		laneResult: {
+			outcome: "blocked",
+			blocked: { kind: "capability", capability: "missing checkout" },
+		},
+	});
+	const recover = async (key: string, startedAt: string) => {
+		const [first, ...rest] = runnerRecoveryStatements(
+			db,
+			{
+				orgId: "org-acme",
+				executorId: "example-agent",
+				externalSessionKey: key,
+				startedAt,
+			},
+			"2026-11-08T01:00:00.000Z",
+			sql`true`,
+		);
+		await db.batch([first!, ...rest]);
+		return (
+			await engine.query("SELECT status FROM work_interactions WHERE id='old'")
+		).rows[0];
+	};
+	const later = "2026-11-08T00:00:00.000Z";
+	expect(await recover("codex:next", now)).toEqual({ status: "open" });
+	expect(await recover("t3:next", later)).toEqual({ status: "open" });
+	expect(await recover("codex:next", later)).toEqual({ status: "cancelled" });
+});
 
 it("moves at the idle threshold, keeps the failure tally, and records only the successful move", async () => {
 	const { engine, db, input, attempt } = await fixture();

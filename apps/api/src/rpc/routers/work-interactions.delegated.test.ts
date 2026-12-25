@@ -432,32 +432,50 @@ describe("standing approval delegation", () => {
 		expect((await timer()).rows).toHaveLength(0);
 	});
 
-	it("returns an unread question to its owner after an hour, keeping its ID and leaving it open", async () => {
-		const { db, owner } = await fixture(false);
-		const request = await ask(db, {
-			targetType: "external_agent",
-			targetId: agent,
-			metadata: { leadQuestionOwner: "owner" },
-			now: new Date(Date.now() - 3601000).toISOString(),
-		});
-		await markLeadQuestionsRead(db, org, agent, [request.id]);
-		const due = (
-			await claimWorkDue(db, now(), new Date(Date.now() + 300000).toISOString())
-		).filter((r) => r.kind === "unread-lead-question");
-		expect(await returnUnreadLeadQuestions(db, due)).toBe(1);
-		expect(await returnUnreadLeadQuestions(db, due)).toBe(0);
-		expect(await owner.get({ requestId: request.id })).toMatchObject({
-			effectiveState: "open",
-			canRespond: true,
-			request: {
-				requestedFromType: "user",
-				requestedFromId: "owner",
-				version: request.version + 1,
-				metadata: { returnedFromLead: agent },
-			},
-			responses: { data: [] },
-		});
-	});
+	it.each(["question", "handoff"] as const)(
+		"returns an unread %s to its owner after an hour, keeping its ID and leaving it open",
+		async (kind) => {
+			const { db, owner } = await fixture(false);
+			const request = await ask(db, {
+				kind,
+				targetType: "external_agent",
+				targetId: agent,
+				...(kind === "handoff"
+					? {
+							creator: { type: "system" as const, id: "tedix" },
+							metadata: { source: "work-run-block" },
+						}
+					: { metadata: { leadQuestionOwner: "owner" } }),
+				now: new Date(Date.now() - 3601000).toISOString(),
+			});
+			expect(
+				(await owner.listInbox({ states: ["open"] })).data.map(
+					(row) => row.request.id,
+				),
+			).toContain(request.id);
+			await markLeadQuestionsRead(db, org, agent, [request.id]);
+			const due = (
+				await claimWorkDue(
+					db,
+					now(),
+					new Date(Date.now() + 300000).toISOString(),
+				)
+			).filter((r) => r.kind === "unread-lead-question");
+			expect(await returnUnreadLeadQuestions(db, due)).toBe(1);
+			expect(await returnUnreadLeadQuestions(db, due)).toBe(0);
+			expect(await owner.get({ requestId: request.id })).toMatchObject({
+				effectiveState: "open",
+				canRespond: true,
+				request: {
+					requestedFromType: "user",
+					requestedFromId: "owner",
+					version: request.version + 1,
+					metadata: { returnedFromLead: agent },
+				},
+				responses: { data: [] },
+			});
+		},
+	);
 
 	it("delivers an ownerless proposal to the admin selected by the requester", async () => {
 		const { db, owner, member, person } = await fixture(false);

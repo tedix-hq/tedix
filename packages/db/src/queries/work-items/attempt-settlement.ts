@@ -273,7 +273,7 @@ export async function settleWorkItemAttempt(
 				settleEventId,
 			},
 		);
-		const { releaseResources, consumeBudgets, refuseLateFollowUps } =
+		const { releaseResources, consumeBudgets, refuseLateFollowUps, recovered } =
 			buildAttemptSettlementEffectStatements(db, params, {
 				prior,
 				winner,
@@ -297,6 +297,7 @@ export async function settleWorkItemAttempt(
 			settleEvent,
 			...runBlock,
 			...handIn,
+			...recovered,
 			releaseResources,
 			consumeBudgets,
 			...(actualCostMicros !== null && actualCostMicros > 0

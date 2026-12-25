@@ -836,6 +836,7 @@ it("leaves one 'Clef chose' comment when a pick moves Work, and keeps the note w
 });
 it.each([
 	["any-local", { ready: false, state: "approval_blocked" }],
+	["any-local", { ready: false, reassignmentWait: "Waiting on a handoff" }],
 	["codex", { ready: false, state: "approval_blocked" }],
 	[
 		"opencode",
@@ -852,6 +853,10 @@ it.each([
 	expect(f.control.toolChoices).toHaveLength(0);
 	expect(f.control.events).not.toContain("edit");
 	expect(f.control.events).not.toContain("start");
+	if ("reassignmentWait" in readiness)
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			readiness.reassignmentWait,
+		);
 	f.control.readiness = { ready: true };
 	await pass(runner);
 	expect(f.control.toolChoices.filter((choice) => !choice.shadow)).toHaveLength(

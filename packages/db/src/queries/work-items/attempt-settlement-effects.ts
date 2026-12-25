@@ -6,6 +6,8 @@ import {
 	workAttemptSteps,
 	workAttempts,
 	workBudgetReservations,
+	workInteractions,
+	workItems,
 	workResourceReservations,
 } from "../../schema-pg/core";
 import type { WorkAttempt } from "../../schema/work-attempts";
@@ -97,5 +99,71 @@ export function buildAttemptSettlementEffectStatements(
 				),
 			),
 	);
-	return { releaseResources, consumeBudgets, refuseLateFollowUps };
+	const recovered =
+		params.outcome === "succeeded" &&
+		prior.metadata.lane === true &&
+		prior.executorType === "external_agent" &&
+		prior.externalSessionKey
+			? runnerRecoveryStatements(db, prior, settledAt, winner)
+			: [];
+	return { releaseResources, consumeBudgets, refuseLateFollowUps, recovered };
+}
+
+// A later start by the same machine principal and harness proves runner
+// recovery. Provider sign-ins, grants and project access need separate proof.
+export function runnerRecoveryStatements(
+	db: DbQueryClient,
+	prior: Pick<
+		WorkAttempt,
+		"orgId" | "executorId" | "externalSessionKey" | "startedAt"
+	>,
+	at: string,
+	winner: SQL,
+) {
+	const q = workInteractions;
+	const fence = crypto.randomUUID();
+	return [
+		db
+			.update(q)
+			.set({
+				status: "cancelled",
+				cancelledAt: at,
+				resolutionFence: fence,
+				version: sql`${q.version} + 1`,
+			})
+			.where(
+				and(
+					winner,
+					eq(q.orgId, prior.orgId),
+					eq(q.status, "open"),
+					eq(q.source, "work-run-block"),
+					eq(q.kind, "handoff"),
+					eq(q.creatorType, "system"),
+					sql`${q.createdAt} < ${prior.startedAt}`,
+					sql`(${q.expiresAt} IS NULL OR ${q.expiresAt} > ${at})`,
+					sql`EXISTS (SELECT FROM ${workAttempts} a
+				WHERE a.org_id = ${q.orgId} AND a.work_item_id = ${q.workItemId}
+				AND a.finished_at = ${q.createdAt} AND a.executor_type = 'external_agent'
+				AND a.executor_id = ${prior.executorId}
+				AND split_part(a.external_session_key, ':', 1) = split_part(${prior.externalSessionKey}, ':', 1)
+				AND a.outcome = 'cancelled' AND a.metadata #>> '{laneResult,outcome}' = 'blocked'
+				AND a.metadata #>> '{laneResult,blocked,kind}' = 'capability'
+				AND lower(regexp_replace(a.metadata #>> '{laneResult,blocked,capability}', '[:_. -]+', ' ', 'g'))
+					~ '^(runner |dispatcher |tedix cli |lane )?(expired sign in|sign in expired|missing checkout|checkout missing|credential store version( mismatch)?)$')`,
+				),
+			),
+		db
+			.update(workItems)
+			.set({ metadata: sql`${workItems.metadata} - 'runBlock'` })
+			.where(
+				and(
+					eq(workItems.orgId, prior.orgId),
+					sql`${workItems.metadata} #>> '{runBlock,kind}' = 'capability'`,
+					sql`(${workItems.id}, ${workItems.metadata} #>> '{runBlock,interactionId}')
+					IN (SELECT r.work_item_id, r.id FROM ${q} r
+					WHERE r.org_id = ${prior.orgId} AND r.source = 'work-run-block'
+					AND r.status = 'cancelled' AND r.resolution_fence = ${fence})`,
+				),
+			),
+	];
 }

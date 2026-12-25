@@ -1,4 +1,8 @@
-import { workAttempts, workItems } from "../../schema-pg/core";
+import {
+	workAttempts,
+	workInteractions,
+	workItems,
+} from "../../schema-pg/core";
 import {
 	type LaneDispatchPlan,
 	isLaneReadyExecutorReference,
@@ -527,6 +531,34 @@ export async function updateWorkItemSpecification(
 	const [updatedRows] = await db.batch([
 		updateMutation,
 		updateEvent,
+		...(params.actor.type === "user" &&
+		prior.accountableOwnerType === "user" &&
+		prior.accountableOwnerId === params.actor.id &&
+		(params.startAt === null || reassignedTo)
+			? [
+					db
+						.update(workInteractions)
+						.set({
+							status: "cancelled",
+							cancelledAt: updatedAt,
+							resolutionFence: crypto.randomUUID(),
+							version: sql`${workInteractions.version} + 1`,
+						})
+						.where(
+							and(
+								eq(workInteractions.orgId, params.orgId),
+								eq(workInteractions.workItemId, prior.id),
+								eq(workInteractions.status, "open"),
+								eq(workInteractions.kind, "handoff"),
+								eq(workInteractions.creatorType, "system"),
+								eq(workInteractions.source, "work-run-block"),
+								sql`${workInteractions.prompt} LIKE 'Waiting for an executor with %'`,
+								sql`EXISTS (SELECT FROM ${workItems} w WHERE w.org_id = ${params.orgId}
+							AND w.id = ${prior.id} AND w.metadata->>'specificationUpdateId' = ${specificationUpdateId})`,
+							),
+						),
+				]
+			: []),
 		...(reassignedTo
 			? [
 					lifecycleEventInsert(db, {

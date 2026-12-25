@@ -26,7 +26,12 @@ export function reassignmentWait(db: DbQueryClient, now: string) {
 		string | null
 	>`CASE WHEN ${item.executorType} = 'external_agent' AND ${item.dispatchState} = 'ready'
 		THEN (SELECT 'Reassignment is waiting on ' || ${request.kind}
-		|| ' ' || ${request.id} || '. To withdraw it, run tedix work interaction-cancel ' || ${request.id}
+		|| ' ' || ${request.id}
+		|| CASE WHEN ${request.kind} = 'handoff' AND ${request.creatorType} = 'system'
+			AND ${request.source} = 'work-run-block'
+			AND ${request.prompt} LIKE 'Waiting for an executor with %' THEN ': ' ||
+			left(split_part(split_part(${request.prompt}, ' (runner wrote:', 1), '. Review routing', 1), 240) ELSE '' END
+		|| '. To withdraw it, run tedix work interaction-cancel ' || ${request.id}
 		|| ' --input ''{"expectedRequestVersion":' || ${request.version} || '}'''
 		FROM ${request} WHERE ${request.orgId} = ${item.orgId} AND ${request.workItemId} = ${item.id}
 		AND ${request.status} = 'open' AND (${request.expiresAt} IS NULL OR ${request.expiresAt} > ${now})

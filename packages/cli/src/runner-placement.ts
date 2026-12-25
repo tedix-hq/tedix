@@ -360,7 +360,11 @@ export class RunnerToolChoice {
 		}
 		// A routing decision is recorded by the server even if admission would
 		// refuse it. Use this pass's readiness before asking for a new pick.
-		if (await this.readinessBlock(item, reads)) return null;
+		const blocker = await this.readinessBlock(item, reads);
+		if (blocker) {
+			this.host.log("tool-choice-deferred", item.id, blocker);
+			return null;
+		}
 		const ask = async ({ tools = live.tools, shadow = false } = {}) => {
 			try {
 				return await this.host.call<ChooseWorkToolResult>([

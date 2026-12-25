@@ -140,6 +140,9 @@ export function evaluateWorkItemReadiness(
 					: "run_blocked"
 				: "deferred";
 		}
+	} else if (facts.reassignmentWait) {
+		state = "evaluation_required";
+		detail = facts.reassignmentWait;
 	}
 	const reasons: WorkItemReadinessReason[] =
 		state === "ready" ? [] : [{ code: state, detail: detail! }];
