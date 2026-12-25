@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { chromium, type Locator } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
 const provider = "ExampleEnterpriseDocumentManagementProvider";
@@ -35,18 +35,15 @@ try {
 				() => document.documentElement.scrollWidth <= innerWidth,
 			),
 		);
-		for (const element of [
-			item.getByText(provider, { exact: true }),
-			...(path === "/explore/apps" ? [item.getByText(`by ${provider}`)] : []),
-			...(await badges.all()),
-		]) {
+		async function assertFits(element: Locator) {
 			const fits = await element.evaluate((node) => {
 				const box = node.getBoundingClientRect();
 				const parent = node
-					.parentElement!.closest("a")!
+					.parentElement!.closest('a, [data-slot="banner"], [role="dialog"]')!
 					.getBoundingClientRect();
 				return (
 					box.width > 0 &&
+					box.left >= 0 &&
 					box.left >= parent.left &&
 					box.right <= parent.right &&
 					box.right <= innerWidth &&
@@ -55,6 +52,20 @@ try {
 				);
 			});
 			assert.ok(fits, `${path}: clipped ${await element.textContent()}`);
+		}
+		for (const element of [
+			item.getByText(provider, { exact: true }),
+			path === "/explore/apps"
+				? item.getByText(`by ${provider}`)
+				: page.getByText(`${provider} needs setup`, { exact: true }),
+			...(await badges.all()),
+		]) {
+			await assertFits(element);
+		}
+		if (path === "/apps") {
+			await item.getByLabel(`Actions for ${provider}`).click();
+			await page.getByText("Technical details", { exact: true }).click();
+			await assertFits(page.getByText(`Technical details · ${provider}`));
 		}
 	}
 } finally {

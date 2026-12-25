@@ -120,6 +120,7 @@ export function AppsPage({
 			{setupApp && setupApp.connectQuery != null && (
 				<Banner
 					variant="alert"
+					className="wrap-anywhere"
 					icon={<Plugs aria-hidden />}
 					title={`${setupApp.app.name} needs setup`}
 					description={
