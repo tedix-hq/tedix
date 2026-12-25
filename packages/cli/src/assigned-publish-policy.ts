@@ -2,13 +2,22 @@ import * as z from "zod";
 import { gitOutput, isCommitObjectId } from "./lane-git";
 
 const policyPath = "scripts/dev/assigned-publish-policy.json";
+const rule = z.strictObject({ pattern: z.string().min(1), reason: z.string() });
+/**
+ * `everyday` names the only areas that may skip review; every other path needs
+ * one. In those areas, a path that matches `review`, or a file whose old or new
+ * text matches `reviewContent`, still needs one. Prose is judged by path only.
+ */
 const policySchema = z.strictObject({
-	version: z.literal(1),
-	review: z
-		.array(z.strictObject({ pattern: z.string(), reason: z.string() }))
+	version: z.literal(2),
+	review: z.array(rule).nonempty(),
+	reviewContent: z.array(rule).nonempty(),
+	everyday: z
+		.array(rule.extend({ prose: z.literal(true).optional() }))
 		.nonempty(),
-	everyday: z.array(z.string()).nonempty(),
 });
+const compile = <T extends z.infer<typeof rule>>(rules: T[], flags?: string) =>
+	rules.map((entry) => ({ ...entry, regex: new RegExp(entry.pattern, flags) }));
 
 /** Read objects from the runner's source repository, never the candidate's files or index. */
 export async function assignedPublishReviewReason(input: {
@@ -33,11 +42,9 @@ export async function assignedPublishReviewReason(input: {
 		const policy = policySchema.parse(
 			JSON.parse(await git(["show", `${base}:${policyPath}`])),
 		);
-		const review = policy.review.map(({ pattern, reason }) => ({
-			pattern: new RegExp(pattern, "i"),
-			reason,
-		}));
-		const everyday = policy.everyday.map((pattern) => new RegExp(pattern));
+		const review = compile(policy.review, "i");
+		const reviewContent = compile(policy.reviewContent, "i");
+		const everyday = compile(policy.everyday);
 		const history = await git([
 			"rev-list",
 			"--reverse",
@@ -79,17 +86,24 @@ export async function assignedPublishReviewReason(input: {
 				return "Unreadable changed paths";
 			for (let i = 0; i < changes.length; i += 2) {
 				const path = changes[i + 1]!;
-				if (
-					!/^:(?:100644|000000) (?:100644|000000) [a-f0-9]+ [a-f0-9]+ [AMD]$/.test(
+				const entry =
+					/^:(?:100644|000000) (?:100644|000000) ([a-f0-9]+) ([a-f0-9]+) [AMD]$/.exec(
 						changes[i]!,
-					)
-				)
+					);
+				if (!entry)
 					return "A changed entry is not an ordinary non-executable file";
 				if (path === policyPath) return "Publication policy changed";
-				const sensitive = review.find((rule) => rule.pattern.test(path));
+				const sensitive = review.find((rule) => rule.regex.test(path));
 				if (sensitive) return `${sensitive.reason}: ${JSON.stringify(path)}`;
-				if (!everyday.some((pattern) => pattern.test(path)))
-					return `Unclassified path: ${JSON.stringify(path)}`;
+				const area = everyday.find((rule) => rule.regex.test(path));
+				if (!area) return `Not in an everyday area: ${JSON.stringify(path)}`;
+				if (area.prose) continue;
+				for (const blob of entry.slice(1)) {
+					if (/^0+$/.test(blob)) continue;
+					const text = await git(["cat-file", "blob", blob]);
+					const found = reviewContent.find((rule) => rule.regex.test(text));
+					if (found) return `${found.reason}: ${JSON.stringify(path)}`;
+				}
 			}
 			parent = sha;
 		}

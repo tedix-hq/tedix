@@ -41,17 +41,17 @@ test("judges each commit with the bare origin's policy, including changes remove
 		);
 		return candidate("rev-parse", "HEAD");
 	};
+	const approvals = "apps/os/src/components/composer-toolbar.tsx";
+	mkdirSync(join(repo, "apps/os/src/components"), { recursive: true });
+	writeFileSync(join(repo, approvals), "client.setApprovalMode(id, mode);\n");
 	const base = commit("Base");
 	candidate("push", "-q", "origin", "main");
 	mkdirSync(join(repo, "docs/public"), { recursive: true });
 	writeFileSync(join(repo, "docs/public/tables.md"), "Add a row.\n");
-	mkdirSync(join(repo, "apps/os/src/routes/_session"), { recursive: true });
 	writeFileSync(
-		join(repo, "apps/os/src/routes/_session/tables.tsx"),
-		"export {};\n",
+		join(repo, "apps/os/src/components/work-insights.tsx"),
+		"export const title = 'Rows';\n",
 	);
-	mkdirSync(join(repo, "packages/tables/src"), { recursive: true });
-	writeFileSync(join(repo, "packages/tables/src/rows.test.ts"), "export {};\n");
 	const ordinary = commit("Explain table rows");
 	const reason = (head: string, risk = "low") =>
 		assignedPublishReviewReason({
@@ -64,6 +64,19 @@ test("judges each commit with the bare origin's policy, including changes remove
 		});
 	expect(await reason(ordinary)).toBeUndefined();
 	expect(await reason(ordinary, "critical")).toContain("risk");
+	for (const path of [
+		"packages/cli/src/agent-traits.ts",
+		"apps/api/src/rpc/context.ts",
+		"packages/new-area/src/rows.ts",
+	]) {
+		mkdirSync(join(repo, path, ".."), { recursive: true });
+		writeFileSync(join(repo, path), "export {};\n");
+		expect(await reason(commit(`Add ${path}`))).toContain(path);
+		candidate("switch", "-q", "--detach", ordinary);
+	}
+	candidate("rm", "-q", approvals);
+	expect(await reason(commit("Remove the approval mode"))).toContain(approvals);
+	candidate("switch", "-q", "--detach", ordinary);
 	writeFileSync(join(repo, "docs/public/billing.md"), "Charges.\n");
 	const sensitive = commit("Edit billing");
 	candidate("rm", "-q", "docs/public/billing.md");
@@ -77,6 +90,6 @@ test("judges each commit with the bare origin's policy, including changes remove
 	);
 	expect(
 		await reason(commit("Replace policy and add an unknown file")),
-	).toContain("Unclassified path");
+	).toContain("Not in an everyday area");
 	expect(git("--git-dir", origin, "rev-parse", "main")).toBe(base);
-});
+}, 30_000);

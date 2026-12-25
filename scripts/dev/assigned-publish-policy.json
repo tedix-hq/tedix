@@ -1,12 +1,12 @@
 {
-	"version": 1,
+	"version": 2,
 	"review": [
 		{
-			"pattern": "auth|sign[-_]?(in|out|up)|login|logout|identity|descope|cookie|passkey|api-key|session-(broker|boundary|binding|store|core)|permission|approv|grant|consent|delegat|membership|owner|admi(n|ssion)|rbac|scope|invite|sharing|shared[-_]|guest|write-codemode|work-outbound|(^|[/._-])(acl|sso|access|roles?|shares?|policy|policies)([/._-]|$)",
-			"reason": "Identity, permissions or sharing"
+			"pattern": "auth|sign[-_]?(in|out|up)|login|logout|identity|descope|cookie|passkey|api-key|session-(broker|boundary|binding|store|core)|permission|approv|grant|consent|delegat|membership|owner|admi(n|ssion)|rbac|scope|invit|visibility|decision|interaction|proposal|promotion|staged|confirm|hand-in|request-check|(?<!p)review|security|jwt|crypto|egress|enroll|sharing|shared[-_]|guest|write-codemode|work-outbound|(^|[/._-])(acl|sso|access|roles?|shares?|policy|policies)([/._-]|$)",
+			"reason": "Identity, permissions, approvals or sharing"
 		},
 		{
-			"pattern": "secret|credential|password|token|keychain|private-key|delet|purge|retention|erasur|billing|payment|charge|stripe|invoice|wallet|credit|subscription",
+			"pattern": "secret|credential|password|token|keychain|private-key|delet|purge|decommission|retire|clean-?up|retention|erasur|billing|billable|cost|budget|spend|payment|charge|stripe|invoice|wallet|credit|subscription",
 			"reason": "Secrets, data removal or money"
 		},
 		{
@@ -18,13 +18,58 @@
 			"reason": "Runner isolation or publication checks"
 		},
 		{
-			"pattern": "(^|/)(\\.(?!changeset/)|package\\.json$|[^/]*lock(b|\\.yaml|\\.json)?$|[^/]*config[./-]|Dockerfile|wrangler|deploy|AGENTS\\.md$|CLAUDE\\.md$|SKILL\\.md$|skills?/|instructions?/)|agent-(brief|instructions)|system-prompt",
+			"pattern": "(^|/)(\\.(?!changeset/)|package\\.json$|[^/]*lock(b|\\.yaml|\\.json)?$|[^/]*config[./-]|Dockerfile|wrangler|deploy|AGENTS\\.md$|CLAUDE\\.md$|SKILL\\.md$|skills?/|instructions?/)|webmcp|agent-(brief|guide|start|instructions)|system-prompt",
 			"reason": "Dependencies, configuration or agent instructions"
 		}
 	],
+	"reviewContent": [
+		{
+			"pattern": "approval(Id|Mode|Card|Request|Notification)|chatApprovals|agentAccess|decide(Approval|All|\\()|onDecide|[\"']approve[\"']|onApprove|consent|grant(s|ed)?\\b|permissions?\\b|can(Manage|Invite|Edit|Share|Administer)|authori[sz]|authenticat|credential|secret|password|bearer|oauth|cookie|\\bguest|(set|confirm|change|update)Visibility|sharing|collaborator|\\brole\\b *[=!]==? *[\"'](owner|admin|member|build|edit|view)",
+			"reason": "Code for identity, permissions, approvals or sharing"
+		},
+		{
+			"pattern": "\\b(delete|remove|purge|erase|retire)[a-z]*\\.?mutat|delete permanently|billing|payment|\\bcredits?\\b",
+			"reason": "Code for data removal or money"
+		},
+		{
+			"pattern": "sandbox|redact|skipHtml|DOMPurify|escapeHtml|innerHTML(?! = [\"']{2})|srcdoc|postMessage|child_process|\\bspawn|\\beval\\(|new Function",
+			"reason": "Code for isolation or running other code"
+		}
+	],
 	"everyday": [
-		"^docs/public/[a-z0-9/_-]+\\.md$",
-		"^(apps|packages)/[a-z0-9-]+/src/(?:[a-zA-Z0-9_$-]+/)*[a-zA-Z0-9_$-]+(?:\\.[a-zA-Z0-9_-]+)*\\.(?:[cm]?[jt]sx?|css)$",
-		"^\\.changeset/[a-z0-9-]+\\.md$"
+		{
+			"pattern": "^(docs/(public|engineering)/[a-z0-9/_-]+|packages/cli/README)\\.md$",
+			"reason": "Guides and reference text",
+			"prose": true
+		},
+		{
+			"pattern": "^\\.changeset/[a-z0-9-]+\\.md$",
+			"reason": "Release notes",
+			"prose": true
+		},
+		{
+			"pattern": "^apps/os/src/components/(kumo/([a-z]+/)?|(use-)?(activity|apps-page|calendar|canvas|catalog|chat|composer|document|feed|focus-feed|list|memory|metric|needs-you|office|output|outputs|project|run|sheet|slide|work|workspace)-)[a-z0-9.-]+\\.(tsx?|css)$",
+			"reason": "Tedix OS controls and the screens for chat, documents, runs and Work"
+		},
+		{
+			"pattern": "^apps/os/src/lib/(diff/|query-options/work|(use-)?(activity|calendar|canvas|catalog|chat|composer|document|feed|focus-feed|list|memory|metric|needs-you|office|output|outputs|project|run|sheet|slide|work|workspace|rich-text|workbook)-|(format|theme|time|word-diff)\\.)[a-z0-9.-]+$",
+			"reason": "Display logic for those screens"
+		},
+		{
+			"pattern": "^apps/os/src/gadgets/(doc|sheet|slides)-[a-z0-9.-]+\\.ts$",
+			"reason": "Document, sheet and slide editors"
+		},
+		{
+			"pattern": "^apps/os/src/shared/os-copy[a-z-]*\\.ts$",
+			"reason": "Tedix OS wording and translations"
+		},
+		{
+			"pattern": "^packages/(design-tokens|widget-i18n|widget-ui)/src/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9._-]+\\.(tsx?|css)$",
+			"reason": "Shared styles, translations and visual parts"
+		},
+		{
+			"pattern": "^packages/cli/src/(activity-format|banner|composer|composer-[a-z]+|format|format-[a-z-]+|markdown|markdown-format|status-render|theme|tui-[a-z]+|work-format|work-render|work-query-render)(\\.[a-z0-9-]+)*\\.tsx?$",
+			"reason": "Command-line text layout"
+		}
 	]
 }
